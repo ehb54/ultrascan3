@@ -51,7 +51,9 @@ bool valid_abde_percentages( const QString& text, const QStringList& without_ran
       if ( percents.isEmpty() )
       {
          if ( without_ranges.contains( it.key() ) && channel.value( "percents" ).isObject() )
+         {
             continue;
+         }
          return false;
       }
       if ( percents.constBegin().value().isObject() )
@@ -991,11 +993,13 @@ void US_Norm_Profile::slt_loadAUC_auto_report(QMap<QString,QString> & protocol_d
   for (int i = 0; i < triples.size(); i++)
     {
       QStringList triple_n_list = triples[i].split(u'/');
-      const QString channel = triple_n_list[0].trimmed() + triple_n_list[1].trimmed();
+      const QString channel       = triple_n_list[0].trimmed() + triple_n_list[1].trimmed();
       if ( !protocol_details.value( "abde_analyzed_channels" ).split( ';' ).contains( channel ) )
+      {
          continue;
+      }
       channList << channel;
-      
+
       QStringList ccw = triples.at(i).split(u'/');
       US_DataIO::RawData rawData = allData.at(i);
       qDebug() << "RawData desc -- " << rawData.description;
@@ -1054,12 +1058,14 @@ void US_Norm_Profile::slt_loadAUC_auto( QMap<QString,QString> & protocol_details
     dirName = protocol_details["ssf_dir_name"];
   else //SWL
     dirName = protocol_details["directory_for_gmp"];
-  
+
   QStringList analyzed_channels;
   for ( const auto& entry : channels_ranges.split( ';' ) )
   {
      if ( entry.contains( ':' ) )
+     {
         analyzed_channels << entry.section( ':', 0, 0 );
+     }
   }
 
   QDir runDir( dirName );
@@ -1067,12 +1073,16 @@ void US_Norm_Profile::slt_loadAUC_auto( QMap<QString,QString> & protocol_details
   QStringList fPath;
   for (int i=0; i<fileList.size(); ++i )
     {
-      const auto fields = fileList[i].split( '.' );
-      if ( fields.size() < 5 )
-         continue;
-      const QString channel = fields[2] + fields[3];
-      if ( !analyzed_channels.contains( channel ) )
-         continue;
+       const auto fields = fileList[i].split( '.' );
+       if ( fields.size() < 5 )
+       {
+          continue;
+       }
+       const QString channel = fields[2] + fields[3];
+       if ( !analyzed_channels.contains( channel ) )
+       {
+          continue;
+       }
       fPath << dirName + "/" + fileList[i];
       channList << channel;
     }
@@ -1970,132 +1980,133 @@ void US_Norm_Profile::plotData(void){
 	    QStringList chann_ranges_c_l = chann_ranges_c.split(":");
 	    if ( chann_ranges_c_l[0] == channame )
 	      {
-		qDebug() << "channel " << channame << ", has range(s): "
-			 << chann_ranges_c_l.value( 1 );
-		qDebug() << "List -- " << chann_ranges_c_l.value( 1 ).split(",");
-		if ( !chann_ranges_c_l.value( 1 ).isEmpty() )
-                   c_ranges = chann_ranges_c_l[1].split(",");
-		break;
-	      }
-	  }
-	
-	for (int i=0; i<c_ranges.size(); ++i )
-	  {
-	    QString point1_s = c_ranges[ i ].split("-")[0];
-	    QString point2_s = c_ranges[ i ].split("-")[1];
-	    double point1 = point1_s.toDouble();
-	    double point2 = point2_s.toDouble();
-	    
-	    // find intercection of point1 & 2 with the 'yp_intN_protein'
-	    // use xp_intN_protein as index
-	    // yp_intN_protein = data_per_channel[ channame ]["integralN"].at(i).data();
-	    if ( !us_auto_mode_report )
-	      {
-		QStringList samples_list = xp_intN_sample.keys();
-		for ( int sl=0; sl< samples_list.size(); ++ sl )
-		  {
-		    QString c_sample = samples_list[sl];
-		    find_percent_from_range( channame, c_sample, point1_s, point2_s, xp_intN_sample[c_sample], yp_intN_sample[c_sample] );
-		  }
-		//find_percent_from_range( channame, "protein", point1_s, point2_s, xp_intN_protein, yp_intN_protein );
-		//find_percent_from_range( channame, "dna", point1_s, point2_s, xp_intN_dna, yp_intN_dna );
-	      }
-		
-	    QwtPlotCurve* v_line_peak1;
-	    double r1[ 2 ];
-	    r1[ 0 ] = point1;
-	    r1[ 1 ] = point1;
-	    
-	    QwtPlotCurve* v_line_peak2;
-	    double r2[ 2 ];
-	    r2[ 0 ] = point2;
-	    r2[ 1 ] = point2;
+            qDebug() << "channel " << channame << ", has range(s): " << chann_ranges_c_l.value( 1 );
+            qDebug() << "List -- " << chann_ranges_c_l.value( 1 ).split( "," );
+            if ( !chann_ranges_c_l.value( 1 ).isEmpty() )
+            {
+               c_ranges = chann_ranges_c_l[1].split( "," );
+            }
+            break;
+         }
+     }
 
-	    QwtScaleDiv* y_axis = (QwtScaleDiv*)&(plot->axisScaleDiv( QwtPlot::yLeft ));
-	    
-	    double padding = ( y_axis->upperBound() - y_axis->lowerBound() ) / 30.0;
+     for ( int i = 0; i < c_ranges.size(); ++i )
+     {
+        QString point1_s = c_ranges[i].split( "-" )[0];
+        QString point2_s = c_ranges[i].split( "-" )[1];
+        double  point1   = point1_s.toDouble();
+        double  point2   = point2_s.toDouble();
 
-	    qDebug() << "In Plotting ranges: y_axis->upperBound(), y_axis->lowerBound(), padding --- "
-		     << y_axis->upperBound() << y_axis->lowerBound() << padding;
-	    qDebug() << "In Plotting ranges: maxY, minY ---  "
-		     << maxY << minY;
-	    qDebug() << "In Plotting ranges: maxY_global, minY_global ---  "
-		     << maxY_global << minY_global;
-	    
-	    double v[ 2 ];
-	    // v [ 0 ] = y_axis->upperBound() - padding;
-	    // v [ 1 ] = y_axis->lowerBound();// + padding;
+        // find intercection of point1 & 2 with the 'yp_intN_protein'
+        // use xp_intN_protein as index
+        // yp_intN_protein = data_per_channel[ channame ]["integralN"].at(i).data();
+        if ( !us_auto_mode_report )
+        {
+           QStringList samples_list = xp_intN_sample.keys();
+           for ( int sl = 0; sl < samples_list.size(); ++sl )
+           {
+              QString c_sample = samples_list[sl];
+              find_percent_from_range( channame, c_sample, point1_s, point2_s, xp_intN_sample[c_sample], yp_intN_sample[c_sample] );
+           }
+           //find_percent_from_range( channame, "protein", point1_s, point2_s, xp_intN_protein, yp_intN_protein );
+           //find_percent_from_range( channame, "dna", point1_s, point2_s, xp_intN_dna, yp_intN_dna );
+        }
 
-	    double dy = (maxY_global - minY_global) * 0.05;
+        QwtPlotCurve* v_line_peak1;
+        double        r1[2];
+        r1[0] = point1;
+        r1[1] = point1;
 
-	    if ( ckb_integral->isChecked() )
-	      {
-		v [ 0 ] = maxY_global;// + dy;
-		v [ 1 ] = minY_global;// - dy;
-	      }
-	    else
-	      {
-		v [ 0 ] = y_axis->upperBound() - padding;
-		v [ 1 ] = y_axis->lowerBound() + padding;
-	      }
+        QwtPlotCurve* v_line_peak2;
+        double        r2[2];
+        r2[0] = point2;
+        r2[1] = point2;
 
-	    //[TEST]get new samples
-	    QVector<double> x_vals_1(60, point1);
-	    QVector<double> x_vals_2(60, point2);
-	    QVector<double> y_vals_1, y_vals_2;
-	    double delta_v = (v [ 0 ] - v [ 1 ]) / double(x_vals_1.size());
-	    for ( int x1=0; x1<x_vals_1.size(); ++x1)
-	      {
-		double c_val = v [ 1 ] + x1* delta_v;
-		y_vals_1.push_back( c_val );
-		y_vals_2.push_back( c_val );
-	      }
-	    
-	    
-	    QString vline_name1 = "Low "  + QString::number( i );
-	    QString vline_name2 = "High " + QString::number( i );
-	    
-	    // int color_index = i;
-	    // while ( color_index >= sz_clist )
-	    //   color_index -= sz_clist;
-	    
-	    // QPen pen1 = QPen( QBrush( color_list[ color_index ] ), 2.0, Qt::DotLine );
-	    // pen1.setColor("black");
-	    // int style_num = 0;
-	    // if ( i < penstyles_list.size() )
-	    //   style_num = i;
-	    // pen1.setStyle(penstyles_list[ style_num ]);
-	    QPen pen1;
-	    pen1.setColor(Qt::black);
-	    pen1.setWidth(1);
-	    pen1.setStyle(Qt::NoPen);
-	    //pen1.setStyle(Qt::SolidLine);
+        QwtScaleDiv* y_axis = (QwtScaleDiv*) &( plot->axisScaleDiv( QwtPlot::yLeft ) );
 
-	    int symbol_number = 0;
-	    if ( i < line_symbols.size() )
-	      symbol_number = i;
-	    
-	    v_line_peak1 = us_curve( plot, vline_name1 );
-	    //v_line_peak1 ->setSamples( r1, v, 2 );
-	    v_line_peak1 ->setSamples(x_vals_1, y_vals_1);
-	    
-	    v_line_peak2 = us_curve( plot, vline_name2 );
-	    //v_line_peak2 ->setSamples( r2, v, 2 );
-	    v_line_peak2 ->setSamples(x_vals_2, y_vals_2);
-	    
-	    v_line_peak1->setPen( pen1 );
-	    v_line_peak2->setPen( pen1 );
-	    v_line_peak1->setRenderHint(QwtPlotCurve::RenderAntialiased, true);
-	    v_line_peak2->setRenderHint(QwtPlotCurve::RenderAntialiased, true);
-	    v_line_peak1->setSymbol( line_symbols[ symbol_number ]);
-	    v_line_peak2->setSymbol( line_symbols[ symbol_number ]);
-	    
-	    v_line_peak1->setItemAttribute( QwtPlotItem::Legend, false );
-	    v_line_peak2->setItemAttribute( QwtPlotItem::Legend, false );
+        double       padding = ( y_axis->upperBound() - y_axis->lowerBound() ) / 30.0;
 
-	    qDebug() << "Finish plotting vertical ranges";
-	  }
-	//plot->replot();
+        qDebug() << "In Plotting ranges: y_axis->upperBound(), y_axis->lowerBound(), padding --- " << y_axis->upperBound()
+                 << y_axis->lowerBound() << padding;
+        qDebug() << "In Plotting ranges: maxY, minY ---  " << maxY << minY;
+        qDebug() << "In Plotting ranges: maxY_global, minY_global ---  " << maxY_global << minY_global;
+
+        double v[2];
+        // v [ 0 ] = y_axis->upperBound() - padding;
+        // v [ 1 ] = y_axis->lowerBound();// + padding;
+
+        double dy = ( maxY_global - minY_global ) * 0.05;
+
+        if ( ckb_integral->isChecked() )
+        {
+           v[0] = maxY_global; // + dy;
+           v[1] = minY_global; // - dy;
+        }
+        else
+        {
+           v[0] = y_axis->upperBound() - padding;
+           v[1] = y_axis->lowerBound() + padding;
+        }
+
+        //[TEST]get new samples
+        QVector<double> x_vals_1( 60, point1 );
+        QVector<double> x_vals_2( 60, point2 );
+        QVector<double> y_vals_1, y_vals_2;
+        double          delta_v = ( v[0] - v[1] ) / double( x_vals_1.size() );
+        for ( int x1 = 0; x1 < x_vals_1.size(); ++x1 )
+        {
+           double c_val = v[1] + x1 * delta_v;
+           y_vals_1.push_back( c_val );
+           y_vals_2.push_back( c_val );
+        }
+
+
+        QString vline_name1 = "Low " + QString::number( i );
+        QString vline_name2 = "High " + QString::number( i );
+
+        // int color_index = i;
+        // while ( color_index >= sz_clist )
+        //   color_index -= sz_clist;
+
+        // QPen pen1 = QPen( QBrush( color_list[ color_index ] ), 2.0, Qt::DotLine );
+        // pen1.setColor("black");
+        // int style_num = 0;
+        // if ( i < penstyles_list.size() )
+        //   style_num = i;
+        // pen1.setStyle(penstyles_list[ style_num ]);
+        QPen    pen1;
+        pen1.setColor( Qt::black );
+        pen1.setWidth( 1 );
+        pen1.setStyle( Qt::NoPen );
+        //pen1.setStyle(Qt::SolidLine);
+
+        int symbol_number = 0;
+        if ( i < line_symbols.size() )
+        {
+           symbol_number = i;
+        }
+
+        v_line_peak1 = us_curve( plot, vline_name1 );
+        //v_line_peak1 ->setSamples( r1, v, 2 );
+        v_line_peak1->setSamples( x_vals_1, y_vals_1 );
+
+        v_line_peak2 = us_curve( plot, vline_name2 );
+        //v_line_peak2 ->setSamples( r2, v, 2 );
+        v_line_peak2->setSamples( x_vals_2, y_vals_2 );
+
+        v_line_peak1->setPen( pen1 );
+        v_line_peak2->setPen( pen1 );
+        v_line_peak1->setRenderHint( QwtPlotCurve::RenderAntialiased, true );
+        v_line_peak2->setRenderHint( QwtPlotCurve::RenderAntialiased, true );
+        v_line_peak1->setSymbol( line_symbols[symbol_number] );
+        v_line_peak2->setSymbol( line_symbols[symbol_number] );
+
+        v_line_peak1->setItemAttribute( QwtPlotItem::Legend, false );
+        v_line_peak2->setItemAttribute( QwtPlotItem::Legend, false );
+
+        qDebug() << "Finish plotting vertical ranges";
+     }
+     //plot->replot();
       }
 
     if (ckb_legend->isChecked())
@@ -2520,12 +2531,14 @@ void US_Norm_Profile::save_auto( void )
        record.insert( "percents", samples );
        channels.insert( channel, record );
     }
-    QString json_p = QString::fromUtf8( QJsonDocument( channels ).toJson( QJsonDocument::Compact ) );
+    QString     json_p = QString::fromUtf8( QJsonDocument( channels ).toJson( QJsonDocument::Compact ) );
     QStringList without_ranges;
     for ( const auto& entry : channels_ranges.split( ';' ) )
     {
        if ( entry.endsWith( ':' ) )
+       {
           without_ranges << entry.section( ':', 0, 0 );
+       }
     }
     if ( !valid_abde_percentages( json_p, without_ranges ) )
     {
