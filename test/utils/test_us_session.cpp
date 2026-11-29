@@ -14,6 +14,9 @@
 #include <QSharedPointer>
 #include <QString>
 #include <QTemporaryFile>
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <utility>
 
 #ifndef Q_OS_WIN
@@ -21,6 +24,7 @@
 #include <chrono>
 #include <csignal>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string>
@@ -117,6 +121,11 @@ class US_SessionTest : public QtTestBase
       {
          store = QSharedPointer<MemoryStore>( new MemoryStore );
          US_Settings::set_UltraScanPW( syntheticHash );
+      }
+
+      void TearDown() override
+      {
+         US_Settings::set_UltraScanPWFormat( US_Session::CurrentHashFormat );
       }
 
       US_Session session() const
@@ -294,13 +303,141 @@ TEST_F( US_SessionTest, PromptSourcesAreUsedWhenSet )
    EXPECT_EQ( source->attempts.size(), 1 );
 }
 
+TEST_F( US_SessionTest, AFailedPromptSourceUnlockIsRememberedNotAskedAgain )
+{
+   for ( const US_CredentialSource::Outcome outcome :
+         { US_CredentialSource::Outcome::Provided, US_CredentialSource::Outcome::Cancelled } )
+   {
+      US_Session                     s = session();
+      QSharedPointer<ScriptedSource> source( new ScriptedSource( { { outcome, "wrong" } }, 1 ) );
+      s.setPromptSources( { source } );
+
+      const US_Session::Result first = s.unlockWithPromptSources();
+      EXPECT_NE( first, US_Session::Result::Ok );
+      EXPECT_EQ( s.unlockWithPromptSources(), first );
+      EXPECT_EQ( source->attempts.size(), 1 ) << "the failed password was asked for again";
+   }
+}
+
+TEST_F( US_SessionTest, NewPromptSourcesForgetAnEarlierFailure )
+{
+   US_Session                     s = session();
+   QSharedPointer<ScriptedSource> wrong( new ScriptedSource( { provided( "wrong" ) }, 1 ) );
+   s.setPromptSources( { wrong } );
+   EXPECT_EQ( s.unlockWithPromptSources(), US_Session::Result::Wrong );
+
+   QSharedPointer<ScriptedSource> right( new ScriptedSource( { provided( "synthetic-master" ) }, 1 ) );
+   s.setPromptSources( { right } );
+   EXPECT_EQ( s.unlockWithPromptSources(), US_Session::Result::Ok );
+}
+
+TEST_F( US_SessionTest, AnUnlockByAnotherProcessStillReachesARunWhosePromptFailed )
+{
+   US_Session                     s = session();
+   QSharedPointer<ScriptedSource> wrong( new ScriptedSource( { provided( "wrong" ) }, 1 ) );
+   s.setPromptSources( { wrong } );
+   EXPECT_EQ( s.unlockWithPromptSources(), US_Session::Result::Wrong );
+
+   store->value = "synthetic-master";
+   EXPECT_TRUE( s.isUnlocked() );
+   EXPECT_EQ( s.masterKey(), QString( "synthetic-master" ) );
+}
+
+TEST_F( US_SessionTest, AHashInAnUnknownFormatIsNeverChecked )
+{
+   US_Settings::set_UltraScanPWFormat( US_Session::CurrentHashFormat + 1 );
+   US_Session     s = session();
+   ScriptedSource source( { provided( "synthetic-master" ) } );
+
+   EXPECT_FALSE( US_Session::isHashFormatKnown() );
+   EXPECT_FALSE( s.matches( "synthetic-master" ) );
+   EXPECT_EQ( s.unlock( source ), US_Session::Result::UnknownFormat );
+   EXPECT_TRUE( source.attempts.isEmpty() ) << "a password was asked for that could not be checked";
+   EXPECT_EQ( s.unlock( QList<US_CredentialSource*>{ &source } ), US_Session::Result::UnknownFormat );
+   EXPECT_EQ( s.confirm( "sign-off", "synthetic-master" ), US_Session::Result::UnknownFormat );
+   EXPECT_FALSE( s.isUnlocked() );
+}
+
+TEST_F( US_SessionTest, OnlyPasswordsTheHashAndCacheKeepWholeCanBeStored )
+{
+   EXPECT_TRUE( US_Session::unstorableReason( "synthetic-master" ).isEmpty() );
+   EXPECT_TRUE( US_Session::unstorableReason( QString::fromUtf8( "caf\xc3\xa9" ) ).isEmpty() );
+   EXPECT_TRUE( US_Session::unstorableReason( QString( US_Global::PasswdBytes, QLatin1Char( 'x' ) ) ).isEmpty() );
+
+   // U+20AC and U+5BC6 are outside Latin-1; they would hash as '?'.
+   EXPECT_FALSE( US_Session::unstorableReason( QString::fromUtf8( "pa\xe2\x82\xacs" ) ).isEmpty() );
+   EXPECT_FALSE( US_Session::unstorableReason( QString::fromUtf8( "\xe5\xaf\x86" ) ).isEmpty() );
+   EXPECT_FALSE( US_Session::unstorableReason( QString( US_Global::PasswdBytes + 1, QLatin1Char( 'x' ) ) ).isEmpty() );
+}
+
+namespace
+{
+// Holds its first request until released, so a test can act while an unlock
+// is asking.
+class HeldSource : public US_CredentialSource
+{
+   public:
+      bool available() const override
+      {
+         return true;
+      }
+      Outcome request( const QString&, int, QString& secret ) override
+      {
+         asking = true;
+         while ( !released )
+         {
+            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+         }
+         secret = "synthetic-master";
+         return Outcome::Provided;
+      }
+      int maxAttempts() const override
+      {
+         return 1;
+      }
+
+      std::atomic<bool> asking{ false };
+      std::atomic<bool> released{ false };
+};
+} // namespace
+
+TEST_F( US_SessionTest, AnotherThreadWaitsForAnUnlockInProgress )
+{
+   US_Session         s = session();
+   HeldSource         source;
+   US_Session::Result result = US_Session::Result::Cancelled;
+   std::thread        unlocker( [&] { result = s.unlock( source ); } );
+   while ( !source.asking )
+   {
+      std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+   }
+
+   QString           key;
+   std::atomic<bool> read{ false };
+   std::thread       reader(
+      [&]
+      {
+         key  = s.masterKey();
+         read = true;
+      } );
+   std::this_thread::sleep_for( std::chrono::milliseconds( 50 ) );
+   EXPECT_FALSE( read ) << "the key was read while the unlock was still asking";
+
+   source.released = true;
+   unlocker.join();
+   reader.join();
+   EXPECT_EQ( result, US_Session::Result::Ok );
+   EXPECT_EQ( key, QString( "synthetic-master" ) );
+}
+
 TEST_F( US_SessionTest, EveryResultHasADescription )
 {
    for ( US_Session::Result result : { US_Session::Result::Ok,
                                        US_Session::Result::NotSet,
                                        US_Session::Result::Wrong,
                                        US_Session::Result::Cancelled,
-                                       US_Session::Result::Unavailable } )
+                                       US_Session::Result::Unavailable,
+                                       US_Session::Result::UnknownFormat } )
    {
       EXPECT_FALSE( US_Session::describe( result ).isEmpty() );
    }
@@ -327,20 +464,30 @@ TEST_F( US_CredentialSourceTest, EnvironmentSourceReadsTheVariableOnce )
    EXPECT_EQ( source.maxAttempts(), 1 );
    EXPECT_EQ( source.request( "Master password", 1, secret ), US_CredentialSource::Outcome::Provided );
    EXPECT_EQ( secret, QString( "synthetic-master" ) );
+   EXPECT_EQ( source.request( "Master password", 2, secret ), US_CredentialSource::Outcome::Unavailable );
+}
+
+TEST_F( US_CredentialSourceTest, EnvironmentSourceTakesTheVariableWhenMade )
+{
+   qputenv( variable, QByteArray( "synthetic-master" ) );
+   US_EnvironmentCredentialSource source( variable );
+
    EXPECT_FALSE( qEnvironmentVariableIsSet( variable ) ) << "child processes would inherit the password";
+   EXPECT_TRUE( source.available() );
 }
 
 TEST_F( US_CredentialSourceTest, EnvironmentSourceIsUnavailableWhenUnsetOrEmpty )
 {
-   US_EnvironmentCredentialSource source( variable );
-   QString                        secret;
+   QString secret;
 
    qunsetenv( variable );
-   EXPECT_FALSE( source.available() );
-   EXPECT_EQ( source.request( "Master password", 1, secret ), US_CredentialSource::Outcome::Unavailable );
+   US_EnvironmentCredentialSource unset( variable );
+   EXPECT_FALSE( unset.available() );
+   EXPECT_EQ( unset.request( "Master password", 1, secret ), US_CredentialSource::Outcome::Unavailable );
 
    qputenv( variable, QByteArray() );
-   EXPECT_FALSE( source.available() );
+   US_EnvironmentCredentialSource empty( variable );
+   EXPECT_FALSE( empty.available() );
 }
 
 TEST_F( US_CredentialSourceTest, WrongEnvironmentPasswordIsNotRetried )
@@ -611,6 +758,50 @@ TEST( US_TerminalCredentialSourcePty, ReadsWithEchoOffAndRestoresIt )
    EXPECT_TRUE( tty.echoing() ) << "echo was not restored";
 }
 
+namespace
+{
+// Everything written to the terminal so far, waiting briefly for more.
+std::string terminalOutput( int master )
+{
+   std::string text;
+   pollfd      ready{ master, POLLIN, 0 };
+   while ( poll( &ready, 1, 200 ) > 0 && ( ready.revents & POLLIN ) != 0 )
+   {
+      char          chunk[256];
+      const ssize_t got = read( master, chunk, sizeof chunk );
+      if ( got <= 0 )
+      {
+         break;
+      }
+      text.append( chunk, static_cast<size_t>( got ) );
+   }
+   return text;
+}
+} // namespace
+
+TEST( US_TerminalCredentialSourcePty, ThePromptAndRejectionAreShownOnTheInputsTerminal )
+{
+   PseudoTerminal tty;
+   ASSERT_TRUE( tty.valid() );
+
+   US_TerminalCredentialSource  source( tty.slave );
+   QString                      secret;
+   US_CredentialSource::Outcome outcome = US_CredentialSource::Outcome::Unavailable;
+   std::thread                  reader( [&] { outcome = source.request( "Master password", 1, secret ); } );
+
+   ASSERT_TRUE( tty.waitForEchoOff() );
+   const std::string prompt = terminalOutput( tty.master );
+   tty.type( "wrong\n" );
+   reader.join();
+   source.rejected();
+   const std::string after = terminalOutput( tty.master );
+
+   EXPECT_EQ( outcome, US_CredentialSource::Outcome::Provided );
+   EXPECT_NE( prompt.find( "Master password: " ), std::string::npos ) << "prompt not on the terminal: " << prompt;
+   EXPECT_NE( after.find( "The password is incorrect." ), std::string::npos ) << "rejection not on the terminal: " << after;
+   EXPECT_EQ( after.find( "wrong" ), std::string::npos ) << "the password was echoed";
+}
+
 TEST( US_TerminalCredentialSourcePty, AnInterruptRestoresEchoBeforeTheProgramsHandlerRuns )
 {
    PseudoTerminal tty;
@@ -647,12 +838,39 @@ TEST( US_TerminalCredentialSourcePty, AnInterruptRestoresEchoBeforeTheProgramsHa
 }
 namespace
 {
+// Reads what the terminal has shown so far from its master side, without
+// waiting.
+void drainTerminal( int master, std::string* shown )
+{
+   pollfd ready{ master, POLLIN, 0 };
+   while ( poll( &ready, 1, 0 ) > 0 && ( ready.revents & POLLIN ) != 0 )
+   {
+      char          chunk[256];
+      const ssize_t got = read( master, chunk, sizeof chunk );
+      if ( got <= 0 )
+      {
+         return;
+      }
+      if ( shown != nullptr )
+      {
+         shown->append( chunk, static_cast<size_t>( got ) );
+      }
+   }
+}
+
 // Waits for a child to exit (or, with WUNTRACED, to stop), killing it after
 // ten seconds so a broken prompt fails the test instead of hanging it.
-bool waitForChild( pid_t child, int flags, int& status )
+// With a terminal's master side, reads what the child shows meanwhile: a
+// process that wrote to its terminal cannot finish exiting until that output
+// has been read.
+bool waitForChild( pid_t child, int flags, int& status, int master = -1, std::string* shown = nullptr )
 {
    for ( int ii = 0; ii < 1000; ii++ )
    {
+      if ( master >= 0 )
+      {
+         drainTerminal( master, shown );
+      }
       const pid_t done = waitpid( child, &status, flags | WNOHANG );
       if ( done == child )
       {
@@ -661,7 +879,14 @@ bool waitForChild( pid_t child, int flags, int& status )
       std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
    }
    kill( child, SIGKILL );
-   waitpid( child, &status, 0 );
+   while ( waitpid( child, &status, WNOHANG ) != child )
+   {
+      if ( master >= 0 )
+      {
+         drainTerminal( master, shown );
+      }
+      std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
+   }
    return false;
 }
 
@@ -825,7 +1050,7 @@ TEST( US_TerminalCredentialSourcePty, CtrlZGivesTheTerminalBackAndThePromptResum
    }
 
    int status = 0;
-   ASSERT_TRUE( waitForChild( shell, 0, status ) );
+   ASSERT_TRUE( waitForChild( shell, 0, status, tty.master ) );
    ASSERT_TRUE( WIFEXITED( status ) );
    const char* const results[] = { "passed",
                                    "the shell could not open the terminal",
@@ -872,14 +1097,10 @@ TEST( US_TerminalCredentialSourcePty, CtrlZThatCannotStopTheProgramLeavesEchoOff
    }
    tty.type( "typed-after\n" );
 
-   int status = 0;
-   ASSERT_TRUE( waitForChild( child, 0, status ) );
+   int         status = 0;
    std::string shown;
-   ssize_t     got = 0;
-   while ( ( got = read( tty.master, drained, sizeof drained ) ) > 0 )
-   {
-      shown.append( drained, got );
-   }
+   ASSERT_TRUE( waitForChild( child, 0, status, tty.master, &shown ) );
+   drainTerminal( tty.master, &shown );
    ASSERT_TRUE( WIFEXITED( status ) );
    EXPECT_NE( WEXITSTATUS( status ), 3 ) << "the child could not open the terminal";
    EXPECT_EQ( WEXITSTATUS( status ), 0 ) << "the prompt did not go on reading";

@@ -1,15 +1,16 @@
 //! \file us_credential_source.cpp
 #include "us_credential_source.h"
 
-#include <QTextStream>
-
 #ifdef Q_OS_WIN
+#include <cstdio>
 #include <io.h>
 #include <windows.h>
 #else
 #include <cerrno>
+#include <climits>
 #include <csignal>
 #include <cstring>
+#include <fcntl.h>
 #include <pthread.h>
 #include <termios.h>
 #include <unistd.h>
@@ -22,6 +23,48 @@ bool isTerminal( int fd )
 {
    return _isatty( fd ) != 0;
 }
+
+// Where the prompt and its replies are shown: standard error when that is the
+// console, else the console itself, so a run whose standard error goes to a
+// file still shows the prompt.
+class TerminalOutput
+{
+   public:
+      explicit TerminalOutput( int )
+      {
+         if ( _isatty( _fileno( stderr ) ) == 0 )
+         {
+            if ( fopen_s( &file, "CONOUT$", "w" ) != 0 )
+            {
+               file = nullptr;
+            }
+         }
+         owned = file != nullptr;
+         if ( !owned )
+         {
+            file = stderr;
+         }
+      }
+      ~TerminalOutput()
+      {
+         if ( owned )
+         {
+            fclose( file );
+         }
+      }
+      TerminalOutput( const TerminalOutput& )            = delete;
+      TerminalOutput& operator=( const TerminalOutput& ) = delete;
+
+      void            write( const QByteArray& text )
+      {
+         fputs( text.constData(), file );
+         fflush( file );
+      }
+
+   private:
+      FILE* file  = nullptr;
+      bool  owned = false;
+};
 
 // The console mode to put back if Ctrl+C or a close ends the prompt.
 HANDLE      restore_handle = nullptr;
@@ -47,6 +90,51 @@ bool isTerminal( int fd )
    return isatty( fd ) != 0 && inForeground( fd );
 }
 
+// Where the prompt and its replies are shown: the terminal the password is
+// read from, so a run whose standard error goes to a file still shows the
+// prompt. Standard error when that terminal cannot be opened for writing.
+class TerminalOutput
+{
+   public:
+      explicit TerminalOutput( int input_fd )
+      {
+         char name[PATH_MAX];
+         if ( ttyname_r( input_fd, name, sizeof name ) == 0 )
+         {
+            fd = open( name, O_WRONLY | O_NOCTTY | O_CLOEXEC );
+         }
+         owned = fd >= 0;
+         if ( !owned )
+         {
+            fd = STDERR_FILENO;
+         }
+      }
+      ~TerminalOutput()
+      {
+         if ( owned )
+         {
+            close( fd );
+         }
+      }
+      TerminalOutput( const TerminalOutput& )            = delete;
+      TerminalOutput& operator=( const TerminalOutput& ) = delete;
+
+      void            write( const QByteArray& text ) const
+      {
+         ssize_t ignored = ::write( fd, text.constData(), static_cast<size_t>( text.size() ) );
+         static_cast<void>( ignored );
+      }
+
+      int handle() const
+      {
+         return fd;
+      }
+
+   private:
+      int  fd    = -1;
+      bool owned = false;
+};
+
 // One prompt runs at a time; its state is here so the signal handlers can
 // put the terminal back. Every handler forwards a signal delivered to another
 // thread to the thread that reads, so the reader always sees it.
@@ -56,6 +144,7 @@ volatile sig_atomic_t echo_lost       = 0; // echo could not be turned off again
 volatile sig_atomic_t resumed         = 0; // the job was continued after a stop
 volatile sig_atomic_t continues       = 0; // how many times the job was continued
 int                   restore_fd      = -1;
+int                   prompt_fd       = STDERR_FILENO;
 termios               restore_mode{};
 termios               quiet_mode{};
 pthread_t             reader{};
@@ -115,8 +204,8 @@ void quietTerminal( bool show_prompt )
    restore_pending = 1;
    if ( show_prompt )
    {
-      ssize_t ignored = write( STDERR_FILENO, "\n", 1 );
-      ignored         = write( STDERR_FILENO, prompt_text, prompt_size );
+      ssize_t ignored = write( prompt_fd, "\n", 1 );
+      ignored         = write( prompt_fd, prompt_text, prompt_size );
       static_cast<void>( ignored );
    }
 }
@@ -212,7 +301,7 @@ extern "C" void quietTerminalAgain( int sig )
 class EchoOff
 {
    public:
-      EchoOff( int fd, const QByteArray& prompt )
+      EchoOff( int fd, TerminalOutput& output, const QByteArray& prompt )
       {
 #ifdef Q_OS_WIN
          handle = reinterpret_cast<HANDLE>( _get_osfhandle( fd ) );
@@ -232,8 +321,7 @@ class EchoOff
             return;
          }
          active_ = true;
-         fputs( prompt.constData(), stderr );
-         fflush( stderr );
+         output.write( prompt );
 #else
          const PromptSignalsBlocked blocked;
          this->fd = fd;
@@ -243,6 +331,7 @@ class EchoOff
          }
 
          restore_fd   = fd;
+         prompt_fd    = output.handle();
          restore_mode = mode;
          quiet_mode   = mode;
          quiet_mode.c_lflag &= ~static_cast<tcflag_t>( ECHO );
@@ -282,9 +371,8 @@ class EchoOff
             restore();
             return;
          }
-         active_         = true;
-         ssize_t ignored = write( STDERR_FILENO, prompt_text, prompt_size );
-         static_cast<void>( ignored );
+         active_ = true;
+         output.write( QByteArray( prompt_text, static_cast<int>( prompt_size ) ) );
 #endif
       }
 
@@ -430,13 +518,16 @@ bool readSecret( int fd, QString& secret )
 }
 } // namespace
 
-US_EnvironmentCredentialSource::US_EnvironmentCredentialSource( const QByteArray& variable ) : variable( variable )
+US_EnvironmentCredentialSource::US_EnvironmentCredentialSource( const QByteArray& variable ) :
+    value( qEnvironmentVariable( variable.constData() ) )
 {
+   // Programs this process starts do not inherit the password.
+   qunsetenv( variable.constData() );
 }
 
 bool US_EnvironmentCredentialSource::available() const
 {
-   return !qEnvironmentVariableIsEmpty( variable.constData() );
+   return !value.isEmpty();
 }
 
 US_CredentialSource::Outcome US_EnvironmentCredentialSource::request( const QString&, int, QString& secret )
@@ -445,9 +536,8 @@ US_CredentialSource::Outcome US_EnvironmentCredentialSource::request( const QStr
    {
       return Outcome::Unavailable;
    }
-   secret = qEnvironmentVariable( variable.constData() );
-   // Programs this process starts do not inherit the password.
-   qunsetenv( variable.constData() );
+   secret = value;
+   value.clear();
    return Outcome::Provided;
 }
 
@@ -472,21 +562,21 @@ US_CredentialSource::Outcome US_TerminalCredentialSource::request( const QString
       return Outcome::Unavailable;
    }
 
-   QTextStream err( stderr );
-   QString     line;
-   bool        read_ok = false;
+   TerminalOutput output( input_fd );
+   QString        line;
+   bool           read_ok = false;
    {
-      EchoOff quiet( input_fd, ( prompt + QStringLiteral( ": " ) ).toLocal8Bit() );
+      EchoOff quiet( input_fd, output, ( prompt + QStringLiteral( ": " ) ).toLocal8Bit() );
       if ( !quiet.active() )
       {
          // Never read a password the terminal would show.
-         err << "Cannot turn off echo on the terminal, so the password is not asked for." << Qt::endl;
+         output.write( "Cannot turn off echo on the terminal, so the password is not asked for.\n" );
          return Outcome::Unavailable;
       }
       read_ok = readSecret( input_fd, line );
    }
    // The typed newline was not echoed.
-   err << Qt::endl;
+   output.write( "\n" );
 
    if ( !read_ok )
    {
@@ -498,7 +588,7 @@ US_CredentialSource::Outcome US_TerminalCredentialSource::request( const QString
 
 void US_TerminalCredentialSource::rejected()
 {
-   QTextStream( stderr ) << "The password is incorrect." << Qt::endl;
+   TerminalOutput( input_fd ).write( "The password is incorrect.\n" );
 }
 
 int US_TerminalCredentialSource::maxAttempts() const

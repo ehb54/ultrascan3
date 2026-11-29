@@ -96,6 +96,11 @@ void US_Admin::save( void )
 
    if ( US_Session::isPasswordSet() )
    {
+      if ( !US_Session::isHashFormatKnown() )
+      {
+         QMessageBox::information( this, tr( "Attention:" ), US_Session::describe( US_Session::Result::UnknownFormat ) );
+         return;
+      }
       if ( !session.matches( le_oldPasswd->text() ) )
       {
          QMessageBox::information( this, tr( "Attention:" ), tr( "The old password is incorrect. Please re-input.\n" ) );
@@ -122,6 +127,13 @@ void US_Admin::save( void )
         tr( "Attention:" ), 
         tr( "The new password cannot be empty. Please re-input.\n" ) );
     return;
+  }
+
+  const QString unstorable = US_Session::unstorableReason( newPW );
+  if ( !unstorable.isEmpty() )
+  {
+     QMessageBox::information( this, tr( "Attention:" ), unstorable + tr( " Please re-input.\n" ) );
+     return;
   }
 
 

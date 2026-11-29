@@ -95,6 +95,25 @@ bool US_Session::isPasswordSet()
    return !US_Settings::UltraScanPW().isEmpty();
 }
 
+bool US_Session::isHashFormatKnown()
+{
+   return US_Settings::UltraScanPWFormat() == CurrentHashFormat;
+}
+
+QString US_Session::unstorableReason( const QString& password )
+{
+   // toLatin1() turns each character outside Latin-1 into '?'.
+   if ( QString::fromLatin1( password.toLatin1() ) != password )
+   {
+      return QObject::tr( "The password can only use Latin-1 characters." );
+   }
+   if ( password.toLatin1().size() > US_Global::PasswdBytes )
+   {
+      return QObject::tr( "The password can be at most %1 characters long." ).arg( US_Global::PasswdBytes );
+   }
+   return QString();
+}
+
 QString US_Session::describe( Result result )
 {
    switch ( result )
@@ -109,6 +128,8 @@ QString US_Session::describe( Result result )
          return QObject::tr( "No master password was entered." );
       case Result::Unavailable:
          return QObject::tr( "The master password is not available: set US_MASTER_PASSWORD or run from a terminal." );
+      case Result::UnknownFormat:
+         return QObject::tr( "The master password was saved in a format this version of UltraScan cannot check." );
    }
    return QString();
 }
@@ -120,6 +141,7 @@ bool US_Session::isUnlocked() const
 
 US_Session::Result US_Session::unlock( US_CredentialSource& source )
 {
+   QMutexLocker locked( &mutex );
    if ( isUnlocked() )
    {
       return Result::Ok;
@@ -127,6 +149,10 @@ US_Session::Result US_Session::unlock( US_CredentialSource& source )
    if ( !isPasswordSet() )
    {
       return Result::NotSet;
+   }
+   if ( !isHashFormatKnown() )
+   {
+      return Result::UnknownFormat;
    }
 
    const int limit = source.maxAttempts();
@@ -156,6 +182,7 @@ US_Session::Result US_Session::unlock( US_CredentialSource& source )
 
 US_Session::Result US_Session::unlock( const QList<US_CredentialSource*>& sources )
 {
+   QMutexLocker locked( &mutex );
    if ( isUnlocked() )
    {
       return Result::Ok;
@@ -163,6 +190,10 @@ US_Session::Result US_Session::unlock( const QList<US_CredentialSource*>& source
    if ( !isPasswordSet() )
    {
       return Result::NotSet;
+   }
+   if ( !isHashFormatKnown() )
+   {
+      return Result::UnknownFormat;
    }
    for ( US_CredentialSource* source : sources )
    {
@@ -176,6 +207,7 @@ US_Session::Result US_Session::unlock( const QList<US_CredentialSource*>& source
 
 void US_Session::lock()
 {
+   QMutexLocker locked( &mutex );
    accepted.clear();
    store->save( QString() );
 }
@@ -186,6 +218,7 @@ QString US_Session::masterKey() const
    // reaches this one. The shared cache holds at most 64 Latin-1 bytes, so
    // while it still holds what this process accepted, that password is used
    // as entered rather than as read back.
+   QMutexLocker  locked( &mutex );
    const QString cached = store->load();
    if ( accepted.isEmpty() || cached.isEmpty() )
    {
@@ -207,17 +240,22 @@ US_Session::Result US_Session::confirm( const QString& reason, const QString& ca
    {
       return Result::NotSet;
    }
+   if ( !isHashFormatKnown() )
+   {
+      return Result::UnknownFormat;
+   }
    return matches( candidate ) ? Result::Ok : Result::Wrong;
 }
 
 bool US_Session::matches( const QString& candidate ) const
 {
    const QByteArray stored = US_Settings::UltraScanPW();
-   return !stored.isEmpty() && hashOf( candidate ) == stored;
+   return !stored.isEmpty() && isHashFormatKnown() && hashOf( candidate ) == stored;
 }
 
 void US_Session::storeMasterPassword( const QString& password )
 {
+   QMutexLocker locked( &mutex );
    US_Settings::set_UltraScanPW( hashOf( password ) );
    US_Settings::set_UltraScanPWFormat( CurrentHashFormat );
    accepted = password;
@@ -226,27 +264,37 @@ void US_Session::storeMasterPassword( const QString& password )
 
 void US_Session::keepUnlockInProcess()
 {
+   QMutexLocker locked( &mutex );
    store = QSharedPointer<Store>( new InProcessStore( store ) );
 }
 
 void US_Session::setPromptSources( const QList<QSharedPointer<US_CredentialSource>>& sources )
 {
+   QMutexLocker locked( &mutex );
    prompt_sources = sources;
+   prompt_failure = Result::Ok;
 }
 
 bool US_Session::hasPromptSources() const
 {
+   QMutexLocker locked( &mutex );
    return !prompt_sources.isEmpty();
 }
 
 US_Session::Result US_Session::unlockWithPromptSources()
 {
+   QMutexLocker locked( &mutex );
+   if ( prompt_failure != Result::Ok )
+   {
+      return prompt_failure;
+   }
    QList<US_CredentialSource*> sources;
    for ( const QSharedPointer<US_CredentialSource>& source : prompt_sources )
    {
       sources << source.data();
    }
-   return unlock( sources );
+   prompt_failure = unlock( sources );
+   return prompt_failure;
 }
 
 QByteArray US_Session::hashOf( const QString& password )
