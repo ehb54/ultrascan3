@@ -4,7 +4,8 @@
 usage: check-dependency-layers.py [--root <dir>]
 
 The libraries are layered: utils (us_utils) is the base, gui (us_gui) builds on
-utils, and the programs build on both. A library must never use code from a
+utils, and the programs build on both. gmp_signing (us_gmp_signing) builds on
+utils only and is used by programs. A library must never use code from a
 layer above it, or the programs and libraries become circular again.
 
   * A gui/ or utils/ source must not include a path into programs/, or a
@@ -14,9 +15,12 @@ layer above it, or the programs and libraries become circular again.
   * A gui/ or utils/ source must not include a header that exists only under
     programs/ (it would compile only where a program's directory is on the
     include path).
-  * A utils/ source must not include a header that exists only in gui/.
+  * A utils/ or gmp_signing/ source must not include a header that exists
+    only in gui/, and a utils/ or gui/ source must not include a header that
+    exists only in gmp_signing/.
   * The libraries' build files (CMakeLists.txt, libus_*.pro and library.pri)
-    must not name programs/, and utils' must not link the GUI library.
+    must not name programs/, and those of utils and gmp_signing must not link
+    the GUI library.
   * The program directories must not depend on each other in a cycle. One
     directory depends on another when it includes a header from it (by a
     "../dir/" path, or by a name that only that directory has) or lists one of
@@ -36,10 +40,15 @@ SOURCES = (".h", ".hh", ".hpp", ".c", ".cc", ".cpp", ".cxx")
 HEADERS = (".h", ".hh", ".hpp")
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
 
-LIBRARIES = ("utils", "gui")
+LIBRARIES = ("utils", "gui", "gmp_signing")
+# Libraries a tree may leave out.
+OPTIONAL_LIBRARIES = ("gmp_signing",)
+# Libraries that must not use gui.
+BELOW_GUI = ("utils", "gmp_signing")
 BUILD_FILES = {
     "utils": ("utils/CMakeLists.txt", "utils/libus_utils.pro", "library.pri"),
     "gui": ("gui/CMakeLists.txt", "gui/libus_gui.pro", "library.pri"),
+    "gmp_signing": ("gmp_signing/CMakeLists.txt", "gmp_signing/libus_gmp_signing.pro", "library.pri"),
 }
 # Ways the utils build files could name the GUI library or one of its variants
 # (us_gui, us_gui_static, UltraScan3::Gui, -lus_gui, ...).
@@ -159,8 +168,10 @@ def cycles(graph):
 
 def check(root):
     """Return the list of boundary violations under root."""
-    program_only = header_names(root, "programs") - header_names(root, "utils") - header_names(root, "gui")
+    library_headers = header_names(root, "utils") | header_names(root, "gui") | header_names(root, "gmp_signing")
+    program_only = header_names(root, "programs") - library_headers
     gui_only = header_names(root, "gui") - header_names(root, "utils")
+    signing_only = header_names(root, "gmp_signing") - header_names(root, "utils") - header_names(root, "gui")
     problems = []
 
     for library in LIBRARIES:
@@ -180,8 +191,10 @@ def check(root):
                     problems.append(where + ': a path that climbs out of the library with "../"')
                 elif name in program_only:
                     problems.append(where + ": a header that exists only under programs/")
-                elif library == "utils" and name in gui_only:
+                elif library in BELOW_GUI and name in gui_only:
                     problems.append(where + ": a header that exists only in gui/")
+                elif library != "gmp_signing" and name in signing_only:
+                    problems.append(where + ": a header that exists only in gmp_signing/")
 
         for path in BUILD_FILES[library]:
             if not os.path.isfile(os.path.join(root, path)):
@@ -189,10 +202,9 @@ def check(root):
             for number, line in enumerate(strip_build_comments(read(root, path)), 1):
                 if re.search(r"\bprograms\b", line):
                     problems.append("%s:%d: the %s build names programs/" % (path, number, library))
-                if library == "utils" and path != "library.pri" and GUI_LINK.search(line):
-                    problems.append("%s:%d: the utils build links the GUI library" % (path, number))
+                if library in BELOW_GUI and path != "library.pri" and GUI_LINK.search(line):
+                    problems.append("%s:%d: the %s build links the GUI library" % (path, number, library))
 
-    library_headers = header_names(root, "utils") | header_names(root, "gui")
     for group in cycles(program_graph(root, library_headers)):
         problems.append("programs/: these directories depend on each other in a cycle: " + ", ".join(group))
 
@@ -206,7 +218,7 @@ def main():
     args = parser.parse_args()
 
     for library in LIBRARIES:
-        if not os.path.isdir(os.path.join(args.root, library)):
+        if library not in OPTIONAL_LIBRARIES and not os.path.isdir(os.path.join(args.root, library)):
             print("error: %s has no %s/ directory" % (args.root, library), file=sys.stderr)
             return 2
 
