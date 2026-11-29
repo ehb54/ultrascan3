@@ -393,13 +393,27 @@ TEST_F( US_GmpSigningOperationTest, ReportFromAnotherRunIsRefusedBeforeAnythingE
    expectUnchanged();
 }
 
-TEST_F( US_GmpSigningOperationTest, UnreadableHtmlFails )
+// A report stored without HTML or archive, or with empty HTML, cannot be
+// signed until it is generated again, so retrying is pointless.
+TEST_F( US_GmpSigningOperationTest, ReportWithoutHtmlOrArchiveIsNotSignable )
 {
-   store.db.reports[kReport].html.clear();
-   const US_GmpSignResult r = sign( 1, request() );
-   EXPECT_EQ( r.outcome, US_GmpOutcome::Failed );
-   EXPECT_EQ( r.reason, QString( "report_html_unreadable" ) );
+   const QByteArray html = store.db.reports[kReport].html;
+   const QByteArray data = store.db.reports[kReport].data;
+   for ( const QByteArray& missing : { QByteArray(), QByteArray( "" ), QByteArray( " \n" ) } )
+   {
+      store.db.reports[kReport].html = missing;
+      const US_GmpSignResult r       = sign( 1, request() );
+      EXPECT_EQ( r.outcome, US_GmpOutcome::NotEligible ) << missing.isNull();
+      EXPECT_EQ( r.reason, QString( "report_html_missing" ) );
+   }
+   store.db.reports[kReport].html = html;
+   store.db.reports[kReport].data = QByteArray();
+   const US_GmpSignResult r       = sign( 1, request() );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::NotEligible );
+   EXPECT_EQ( r.reason, QString( "report_archive_missing" ) );
    EXPECT_EQ( store.commits, 0 );
+   store.db.reports[kReport].data = data;
+   EXPECT_EQ( sign( 1, request() ).outcome, US_GmpOutcome::Completed );
 }
 
 TEST_F( US_GmpSigningOperationTest, UnsafeArchiveFails )

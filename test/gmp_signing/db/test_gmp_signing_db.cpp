@@ -993,6 +993,23 @@ TEST_F( US_GmpSigningDb, ReassignmentWaitsForTheRunLockAndNeedsALiveRecord )
    EXPECT_EQ( store.reassign( reassignment( after.value, seededStatus ) ).reason, QString( "all_signed" ) );
 }
 
+// A NULL archive or HTML cannot be downloaded, and stays NULL until the report
+// is generated again: refused for good, before any download, writing nothing.
+TEST_F( US_GmpSigningDb, ReportStoredWithoutHtmlOrArchiveIsNotSignable )
+{
+   admin.exec( QString( "UPDATE autoflowGMPReport SET html_s = NULL WHERE ID = %1" ).arg( kReport ) );
+   US_GmpSignResult r = sign( 1, request( kOp, 1 ) );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::NotEligible ) << r.toJson().toStdString();
+   EXPECT_EQ( r.reason, QString( "report_html_missing" ) );
+   expectNothing( kOp );
+
+   admin.exec( QString( "UPDATE autoflowGMPReport SET html_s = '<h1>Report</h1>', data = NULL WHERE ID = %1" ).arg( kReport ) );
+   r = sign( 1, request( kOp, 1 ) );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::NotEligible ) << r.toJson().toStdString();
+   EXPECT_EQ( r.reason, QString( "report_archive_missing" ) );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+}
+
 TEST_F( US_GmpSigningDb, RunFlagsAndClaims )
 {
    const QString stage = QString( "UPDATE autoflowStages SET %1 = %2 WHERE autoflowID = " ) + QString::number( kRun );

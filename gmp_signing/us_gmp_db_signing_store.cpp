@@ -182,15 +182,27 @@ US_GmpResult< US_GmpSnapshot > US_GmpDbSigningStore::read( int reportID, int aut
 
    US_GmpSnapshot       s;
    QList< QStringList > found;
-   if ( !rows( d, QString( "SELECT autoflowHistoryID, autoflowHistoryName, fileNamePdf FROM autoflowGMPReport WHERE ID = %1" )
-                     .arg( reportID ),
-               3, found, error ) )
+   if ( !rows( d,
+               QString( "SELECT autoflowHistoryID, autoflowHistoryName, fileNamePdf, data IS NULL, html_s IS NULL "
+                        "FROM autoflowGMPReport WHERE ID = %1" )
+                  .arg( reportID ),
+               5, found, error ) )
    {
       return fail< US_GmpSnapshot >( statusOf( d ), error );
    }
    if ( found.isEmpty() || found[ 0 ][ 0 ].toInt() != autoflowID )
    {
       return fail< US_GmpSnapshot >( US_GmpStoreStatus::NotFound, "No such report for the run" );
+   }
+   // A report stored without its archive or HTML cannot be signed until it is
+   // generated again; downloading a NULL blob would fail as if it were retryable.
+   if ( found[ 0 ][ 3 ] == "1" )
+   {
+      return fail< US_GmpSnapshot >( US_GmpStoreStatus::Refused, "The report has no stored archive", "report_archive_missing" );
+   }
+   if ( found[ 0 ][ 4 ] == "1" )
+   {
+      return fail< US_GmpSnapshot >( US_GmpStoreStatus::Refused, "The report has no stored HTML", "report_html_missing" );
    }
    s.reportID    = reportID;
    s.autoflowID  = autoflowID;

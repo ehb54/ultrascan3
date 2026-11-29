@@ -217,7 +217,8 @@ US_GmpSignResult US_GmpSigningOperation::prepareAndCommit( const US_GmpSigner& s
    html.close();
    if ( storedHtml.trimmed().isEmpty() )
    {
-      return result( US_GmpOutcome::Failed, "report_html_unreadable", "The report HTML is empty" );
+      // Stored empty, it stays empty until the report is generated again.
+      return result( US_GmpOutcome::NotEligible, "report_html_missing", "The report has no stored HTML" );
    }
 
    const QString runPath   = QDir( extracted ).filePath( runDir );

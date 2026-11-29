@@ -126,7 +126,16 @@ class FakeGmpSigningStore : public IUS_GmpSigningStore
             return US_GmpResult<US_GmpSnapshot>::fail( US_GmpStoreStatus::NotFound, "no such report for the run" );
          }
          const FakeGmpDb::Report& r = db.reports[reportID];
-         US_GmpSnapshot           s;
+         // A null QByteArray is a NULL column.
+         if ( r.data.isNull() )
+         {
+            return US_GmpResult<US_GmpSnapshot>::fail( US_GmpStoreStatus::Refused, "no archive", "report_archive_missing" );
+         }
+         if ( r.html.isNull() )
+         {
+            return US_GmpResult<US_GmpSnapshot>::fail( US_GmpStoreStatus::Refused, "no HTML", "report_html_missing" );
+         }
+         US_GmpSnapshot s;
          s.reportID    = reportID;
          s.autoflowID  = autoflowID;
          s.runName     = r.runName;
