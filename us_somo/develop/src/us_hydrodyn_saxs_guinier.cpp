@@ -3028,15 +3028,8 @@ void US_Hydrodyn_Saxs::set_guinier()
          }
       }
 
-      if ( do_errorbars )
-      {
-         pb_saxs_legend->setEnabled( false );
-         if ( plot_saxs->legend() ) {
-            plot_saxs->legend()->setVisible( false );
-         }
-      } else {
-         pb_saxs_legend->setEnabled( true );
-      }
+      // the error bars and the Guinier lines are not in the legend: it lists the curves, as in the I(q) display
+      pb_saxs_legend->setEnabled( true );
    } else {
       pb_saxs_legend->setEnabled( true );
       plot_saxs->detachItems( QwtPlotItem::Rtti_PlotMarker );
@@ -3065,6 +3058,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                 2
                                                 );
                plotted_cs_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+               plotted_cs_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                plotted_cs_Gp_curves[ i ]->attach( plot_saxs );
                plotted_guinier_plotted[ i ] = true;
 
@@ -3085,6 +3079,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                 2
                                                 );
                   plotted_cs_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
+                  plotted_cs_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_cs_Gp_curves_full[ i ]->attach( plot_saxs );
                }
                plotted_guinier_plotted[ i ] = true;
@@ -3120,6 +3115,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                    2
                                                    );
                   plotted_Rt_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+                  plotted_Rt_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_Rt_Gp_curves[ i ]->attach( plot_saxs );
                   plotted_guinier_plotted[ i ] = true;
 
@@ -3140,6 +3136,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                            2
                                                            );
                      plotted_Rt_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
+                     plotted_Rt_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                      plotted_Rt_Gp_curves_full[ i ]->attach( plot_saxs );
                   }
                   plotted_guinier_plotted[ i ] = true;
@@ -3173,6 +3170,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                 2
                                                 );
                   plotted_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+                  plotted_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_Gp_curves[ i ]->attach( plot_saxs );
 
                   if ( plotted_q2[ i ].size() )
@@ -3192,6 +3190,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                         2
                                                         );
                      plotted_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine) );
+                     plotted_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                      plotted_Gp_curves_full[ i ]->attach( plot_saxs );
                   }
                   plotted_guinier_plotted[ i ] = true;
@@ -3433,15 +3432,8 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
          }
       }
 
-      if ( do_errorbars )
-      {
-         pb_saxs_legend->setEnabled( false );
-         if ( plot_saxs->legend() ) {
-            plot_saxs->legend()->setVisible( false );
-         }
-      } else {
-         pb_saxs_legend->setEnabled( true );
-      }
+      // the error bars and the Guinier lines are not in the legend: it lists the curves, as in the I(q) display
+      pb_saxs_legend->setEnabled( true );
    } else {
       pb_saxs_legend->setEnabled( true );
       plot_saxs->detachItems( QwtPlotItem::Rtti_PlotMarker );
@@ -3482,6 +3474,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                 2
                                                 );
                plotted_cs_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+               plotted_cs_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                plotted_cs_Gp_curves[ i ]->attach( plot_saxs );
                plotted_guinier_plotted[ i ] = true;
 
@@ -3502,6 +3495,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                 2
                                                 );
                   plotted_cs_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
+                  plotted_cs_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_cs_Gp_curves_full[ i ]->attach( plot_saxs );
                }
                plotted_guinier_plotted[ i ] = true;
@@ -3537,6 +3531,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                    2
                                                    );
                   plotted_Rt_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+                  plotted_Rt_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_Rt_Gp_curves[ i ]->attach( plot_saxs );
                   plotted_guinier_plotted[ i ] = true;
 
@@ -3557,6 +3552,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                            2
                                                            );
                      plotted_Rt_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
+                     plotted_Rt_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                      plotted_Rt_Gp_curves_full[ i ]->attach( plot_saxs );
                   }
                   plotted_guinier_plotted[ i ] = true;
@@ -3590,6 +3586,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                 2
                                                 );
                   plotted_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+                  plotted_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_Gp_curves[ i ]->attach( plot_saxs );
 
                   if ( plotted_q2[ i ].size() )
@@ -3609,6 +3606,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                         2
                                                         );
                      plotted_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine) );
+                     plotted_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                      plotted_Gp_curves_full[ i ]->attach( plot_saxs );
                   }
                   plotted_guinier_plotted[ i ] = true;
@@ -4070,6 +4068,7 @@ void US_Hydrodyn_Saxs::plot_guinier_error_bars( int i, bool cs, bool Rt )
                                                        (double *)&(y[0]),
                                                        2 );
             plotted_guinier_error_bars.back()->setPen( QPen( iq_color( i ), pen_width, Qt::SolidLine ) );
+            plotted_guinier_error_bars.back()->setItemAttribute( QwtPlotItem::Legend, false );
             plotted_guinier_error_bars.back()->attach( plot_saxs );
          }
       }
@@ -4093,6 +4092,7 @@ void US_Hydrodyn_Saxs::plot_guinier_error_bars( int i, bool cs, bool Rt )
                                                           (double *)&(y[0]),
                                                           2 );
                plotted_guinier_error_bars.back()->setPen( QPen( iq_color( i ), pen_width, Qt::SolidLine ) );
+               plotted_guinier_error_bars.back()->setItemAttribute( QwtPlotItem::Legend, false );
                plotted_guinier_error_bars.back()->attach( plot_saxs );
             }
          }
@@ -4116,6 +4116,7 @@ void US_Hydrodyn_Saxs::plot_guinier_error_bars( int i, bool cs, bool Rt )
                                                           (double *)&(y[0]),
                                                           2 );
                plotted_guinier_error_bars.back()->setPen( QPen( iq_color( i ), pen_width, Qt::SolidLine ) );
+               plotted_guinier_error_bars.back()->setItemAttribute( QwtPlotItem::Legend, false );
                plotted_guinier_error_bars.back()->attach( plot_saxs );
             }
          }
