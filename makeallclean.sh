@@ -1,6 +1,6 @@
 #!/bin/bash
 
-for d in utils gui programs/*
+for d in utils gui gmp_signing programs/*
 do
   pushd $d
   make clean
