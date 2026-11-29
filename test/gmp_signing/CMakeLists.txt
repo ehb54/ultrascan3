@@ -29,6 +29,11 @@ add_executable(test_gmp_signing_db
 target_link_libraries(test_gmp_signing_db PRIVATE UltraScan3::GmpSigning_Static Qt::Gui gtest)
 set_target_properties(test_gmp_signing_db PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 target_compile_definitions(test_gmp_signing_db PRIVATE GMP_SIGNING_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+# The program's end-to-end case, when the program is built (programs are added before test/).
+if(TARGET us_gmp_sign)
+    add_dependencies(test_gmp_signing_db us_gmp_sign)
+    target_compile_definitions(test_gmp_signing_db PRIVATE US_GMP_SIGN_EXE="$<TARGET_FILE:us_gmp_sign>")
+endif()
 gtest_discover_tests(test_gmp_signing_db
         PROPERTIES
             LABELS gtest-db-gmp-signing
