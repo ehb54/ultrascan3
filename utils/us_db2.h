@@ -262,6 +262,8 @@ public:
     */
     int lastInsertID() override;
 
+    int                          lastServerErrno() override;
+
     /*! \brief Returns the most recent debug statement. This is only used in the
                development of the MySQL stored routines. To use it, one would
                issue a statement like this inside a stored routine:
@@ -404,6 +406,8 @@ public:
     QString    caFile;
     QString    error;
     int        db_errno;
+    //! What lastServerErrno() returns.
+    int            server_errno = 0;
 
     //! \brief Consume and discard any result sets still pending on the
     //!        connection.

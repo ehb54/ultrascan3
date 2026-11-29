@@ -239,5 +239,47 @@ TEST_F( US_DB2_LiveBlob, MissingRecordReportsNoRows )
    ASSERT_TRUE( db.next() ) << db.lastError().toStdString();
    EXPECT_EQ( db.value( 0 ).toInt(), 1 );
 }
+
+// The server's code for each statement, so a caller running its own SQL can
+// tell a duplicate key, a lock wait timeout and a lost connection apart.
+TEST_F( US_DB2_LiveBlob, ServerErrnoNamesEachStatementsError )
+{
+   db.rawQuery( "INSERT INTO us3_test_blob VALUES ( 1, NULL )" );
+   EXPECT_EQ( db.lastServerErrno(), 1062 );
+   db.rawQuery( "SELECT 1" );
+   EXPECT_EQ( db.lastServerErrno(), 0 );
+   db.rawQuery( "SELECT * FROM us3_test_no_such_table" );
+   EXPECT_EQ( db.lastServerErrno(), 1146 );
+
+   // A statement refused without being sent.
+   QString error;
+   EXPECT_FALSE( db.commitTransaction( error ) );
+   EXPECT_EQ( db.lastServerErrno(), -1 );
+
+   // A lock another connection holds.
+   US_DB2 other;
+   ASSERT_TRUE( other.connect( qEnvironmentVariable( "US3_TEST_DB_HOST" ),
+                               qEnvironmentVariable( "US3_TEST_DB_NAME" ),
+                               qEnvironmentVariable( "US3_TEST_DB_USER" ),
+                               qEnvironmentVariable( "US3_TEST_DB_PASSWORD" ),
+                               error ) )
+      << error.toStdString();
+   ASSERT_TRUE( other.beginTransaction( error ) ) << error.toStdString();
+   other.rawQuery( "SELECT * FROM us3_test_blob WHERE id = 1 FOR UPDATE" );
+   db.rawQuery( "SET SESSION innodb_lock_wait_timeout = 1" );
+   ASSERT_TRUE( db.beginTransaction( error ) ) << error.toStdString();
+   db.rawQuery( "SELECT * FROM us3_test_blob WHERE id = 1 FOR UPDATE" );
+   EXPECT_EQ( db.lastServerErrno(), 1205 );
+   EXPECT_TRUE( db.rollbackTransaction( error ) ) << error.toStdString();
+   EXPECT_EQ( db.lastServerErrno(), 0 );
+   EXPECT_TRUE( other.rollbackTransaction( error ) );
+
+   // A connection the server killed.
+   db.rawQuery( "SELECT CONNECTION_ID()" );
+   ASSERT_TRUE( db.next() );
+   other.rawQuery( "KILL CONNECTION " + db.value( 0 ).toString() );
+   db.rawQuery( "SELECT 1" );
+   EXPECT_TRUE( db.lastServerErrno() == 2013 || db.lastServerErrno() == 2006 ) << db.lastServerErrno();
+}
 #endif
 } // namespace

@@ -170,6 +170,14 @@ public:
     virtual int lastErrno() = 0;
     virtual int lastInsertID() = 0;
 
+    /*! \brief The server's or client library's error code for the last
+        statement sent, commit or rollback: 0 when it succeeded, -1 when it was
+        refused without being sent.  A procedure's own status is lastErrno();
+        this tells a lock wait timeout, a deadlock, a duplicate key and a lost
+        connection apart for code that runs its own SQL.
+    */
+    virtual int           lastServerErrno() = 0;
+
     // Connection test methods (used in tests)
     virtual bool test_db_connection(const QString& host, const QString& dbname,
                                     const QString& user, const QString& password,
