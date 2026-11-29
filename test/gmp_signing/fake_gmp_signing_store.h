@@ -31,7 +31,7 @@ struct FakeGmpDb
       {
             int        id    = 0;
             int        runID = 0;
-            QString    operators, reviewers, approvers;
+            QString    operators, reviewers, approvers, sme, log;
             QString    status;
             QString    all = "NO";
             QByteArray data;
@@ -249,6 +249,64 @@ class FakeGmpSigningStore : public IUS_GmpSigningStore
             return R::fail( US_GmpStoreStatus::Unknown, "connection lost during COMMIT" );
          }
          return R::ok( prepared.receipt );
+      }
+
+      US_GmpResult<QByteArray> version( int autoflowID ) override
+      {
+         return US_GmpResult<QByteArray>::ok( db.version( autoflowID ) );
+      }
+
+      US_GmpResult<US_GmpSignResult> reassign( const US_GmpReassignment& r ) override
+      {
+         using R       = US_GmpResult<US_GmpSignResult>;
+         const int run = r.autoflowID;
+         if ( !db.stages.contains( run ) )
+         {
+            return R::fail( US_GmpStoreStatus::Failed, "the run has no stages row", "run_missing" );
+         }
+         const FakeGmpDb::Stages& st = db.stages[run];
+         if ( st.reportingClaimed || st.reporting == "STARTED" || st.esigning == "STARTED" )
+         {
+            return R::fail( US_GmpStoreStatus::Busy, "the run is locked", "run_locked" );
+         }
+         if ( !db.people.contains( r.admin.personID ) || db.people[r.admin.personID].guid != r.admin.personGUID )
+         {
+            return R::fail( US_GmpStoreStatus::Refused, "unknown administrator", "unknown_signer" );
+         }
+         if ( !db.people[r.admin.personID].activated || !db.people[r.admin.personID].enabled )
+         {
+            return R::fail( US_GmpStoreStatus::Refused, "inactive administrator", "inactive" );
+         }
+         const QString key = r.operationID.toString( QUuid::WithoutBraces );
+         if ( db.operations.contains( key ) )
+         {
+            US_GmpSignResult receipt;
+            if ( db.operations[key].requestSha256 != r.requestSha256 ||
+                 !US_GmpSignResult::fromJson( db.operations[key].receipt, receipt ) )
+            {
+               return R::fail( US_GmpStoreStatus::Refused, "a different request", "request_mismatch" );
+            }
+            return R::ok( receipt );
+         }
+         if ( db.version( run ) != r.expectedVersion )
+         {
+            return R::fail( US_GmpStoreStatus::Changed, "the report changed", "report_changed" );
+         }
+         if ( !db.esigns.contains( run ) )
+         {
+            return R::fail( US_GmpStoreStatus::Refused, "all signed", "all_signed" );
+         }
+         FakeGmpDb::Esign& e      = db.esigns[run];
+         e.operators              = r.operatorsJson;
+         e.reviewers              = r.reviewersJson;
+         e.approvers              = r.approversJson;
+         e.sme                    = r.smeJson;
+         e.status                 = r.eSignStatusJson;
+         e.log                    = r.logJson;
+         e.version                = db.next();
+         US_GmpSignResult receipt = US_GmpSignResult::make( US_GmpOutcome::Completed, "", "The signers were reassigned" );
+         db.operations[key]       = { r.requestSha256, receipt.toJson(), r.admin.personID };
+         return R::ok( receipt );
       }
 
    private:

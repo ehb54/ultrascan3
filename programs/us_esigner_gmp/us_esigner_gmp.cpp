@@ -2267,7 +2267,7 @@ void US_eSignaturesGMP::set_revOper_panel_gui( void )
   cb_choose_operator -> addItems( sl_operators );
 
   //Read autoflowGMPReportEsign record by autoflowID:
-  eSign_details = read_autoflowGMPReportEsign_record( gmp_run_details[ "autoflowID" ] );
+  eSign_details = read_esign_record_versioned( gmp_run_details["autoflowID"] );
 
   QJsonDocument jsonDocOperList = QJsonDocument::fromJson( eSign_details[ "operatorListJson" ] .toUtf8() );
   QString opers_a = get_assigned_oper_revs( jsonDocOperList );
@@ -2313,7 +2313,7 @@ void US_eSignaturesGMP::set_revOper_panel_gui_sa( void )
   cb_choose_operator -> addItems( sl_operators );
 
   //Read autoflowGMPReportEsign record by autoflowID:
-  eSign_details = read_autoflowGMPReportEsign_record( gmp_run_details[ "autoflowID" ] );
+  eSign_details = read_esign_record_versioned( gmp_run_details["autoflowID"] );
 
   //records created before "one person - one role" was enforced may violate it:
   //e-signatures are stored by person, so such a record cannot be reassigned correctly here
@@ -3504,19 +3504,14 @@ void US_eSignaturesGMP::assignOperRevs_sa( void )
        qDebug() << "logJsonUpdateTimeJsonObject -- " << logJsonUpdateTime;
 
 
-       qry.clear();
-       qry << "update_gmp_review_record_by_admin" << eSign_details["ID"] << gmp_run_details["autoflowID"] << operListJsonArray
-           << revListJsonArray << apprListJsonArray << eSign_details["smeListJson"] //do NOT change SME!
-           << eSignStatusJson_updated << logJsonUpdateTime;
-
-       qDebug() << "update_gmp_review_record_by_admin, qry -- " << qry;
-       int db_status = db->statusQuery( qry );
-
-       if ( db_status != US_DB2::OK )
+       if ( !reassign_with_library( u_ID,
+                                    operListJsonArray,
+                                    revListJsonArray,
+                                    apprListJsonArray,
+                                    eSign_details["smeListJson"], //do NOT change SME!
+                                    eSignStatusJson_updated,
+                                    logJsonUpdateTime ) )
        {
-          QMessageBox::warning( this,
-                                tr( "eSign Record Update Problem" ),
-                                tr( "autoflowGMPReportEsign: could not update the record!<br><br>%1" ).arg( db->lastError() ) );
           return;
        }
 
@@ -3828,22 +3823,13 @@ void US_eSignaturesGMP::assignOperRevs( void )
 								     old_revs, new_revs,
 								     old_apprs, new_apprs ) ;
 	  qDebug() << "logJsonUpdateTimeJsonObject -- "  << logJsonUpdateTime;
-	  
-	  qry. clear();
-	  qry << "update_gmp_review_record_by_admin"
-	      << eSign_details[ "ID" ]
-	      << gmp_run_details[ "autoflowID" ]
-	      << operListJsonArray
-	      << revListJsonArray
-	      << apprListJsonArray
-	      << smeListJsonArray
-	      << eSignStatusJson
-	      << logJsonUpdateTime;
 
-	  qDebug() << "update_gmp_review_record_by_admin, qry -- " << qry;
-	  qDebug() << "eSignStatusJson -- " << eSignStatusJson;
-	  db->query( qry );
-	}
+     if ( !reassign_with_library(
+             u_ID, operListJsonArray, revListJsonArray, apprListJsonArray, smeListJsonArray, eSignStatusJson, logJsonUpdateTime ) )
+     {
+        return;
+     }
+   }
       else
 	{
 	  qDebug() << "Canceling oper(s)/rev(s) change...";
@@ -3860,7 +3846,7 @@ bool US_eSignaturesGMP::is_eSignProcessBegan( void )
 {
   bool isBegan = false;
   eSign_details .clear();
-  eSign_details = read_autoflowGMPReportEsign_record( gmp_run_details[ "autoflowID" ] );
+  eSign_details = read_esign_record_versioned( gmp_run_details["autoflowID"] );
 
   if ( !isEsignRecord )
     return isBegan;
@@ -5054,15 +5040,7 @@ void US_eSignaturesGMP::esign_report( void )
   // run lock: the e-sign record, the signed report, the signature sheet and,
   // on the last signature, the move to history.  It checks eligibility and
   // order again under the lock, so the checks above only save a password.
-  qry.clear();
-  qry << "get_person_info" << QString::number( u_ID );
-  db->query( qry );
-  US_GmpSigner signer;
-  signer.personID = u_ID;
-  if ( db->next() )
-  {
-     signer.personGUID = db->value( 9 ).toString();
-  }
+  const US_GmpSigner signer{ u_ID, person_guid( db.get(), u_ID ) };
   db.reset();
 
   US_GmpSignRequest request;
@@ -5182,10 +5160,10 @@ void US_eSignaturesGMP::esign_report( void )
     QMessageBox::information( this, tr( "Successful e-Signing" ), msg_f );
 }
 
-US_GmpSignResult US_eSignaturesGMP::sign_with_library( const US_GmpSigner& signer, const US_GmpSignRequest& request )
+std::unique_ptr<US_GmpDbSigningStore> US_eSignaturesGMP::signing_store( void )
 {
-   QWidget* const       parent = this;
-   US_GmpDbSigningStore store(
+   QWidget* const parent = this;
+   return std::make_unique<US_GmpDbSigningStore>(
       [parent]( QString& error ) -> std::unique_ptr<IUS_DB2>
       {
          auto db = US_DBProvider::open( parent );
@@ -5197,8 +5175,98 @@ US_GmpSignResult US_eSignaturesGMP::sign_with_library( const US_GmpSigner& signe
          return db;
       },
       QString( "desktop/us_esigner_gmp " ) + US_Version );
-   US_SystemClock         clock;
-   US_GmpSigningOperation operation( store, clock, US_Settings::tmpDir() );
+}
+
+QString US_eSignaturesGMP::person_guid( IUS_DB2* db, int personID )
+{
+   db->query( QStringList() << "get_person_info" << QString::number( personID ) );
+   return db->next() ? db->value( 9 ).toString() : QString();
+}
+
+QMap<QString, QString> US_eSignaturesGMP::read_esign_record_versioned( QString aID )
+{
+   // The version first: anything written after it, even before the record is
+   // read, makes a reassignment based on this record a conflict.
+   const US_GmpResult<QByteArray> version = signing_store()->version( aID.toInt() );
+   eSign_version                          = version.status == US_GmpStoreStatus::Ok ? version.value : QByteArray();
+   return read_autoflowGMPReportEsign_record( aID );
+}
+
+bool US_eSignaturesGMP::reassign_with_library( int            adminID,
+                                               const QString& operators,
+                                               const QString& reviewers,
+                                               const QString& approvers,
+                                               const QString& sme,
+                                               const QString& eSignStatusJson,
+                                               const QString& logJson )
+{
+   auto db = US_DBProvider::open( this );
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+      return false;
+   }
+   US_GmpReassignment r;
+   r.operationID     = QUuid::createUuid();
+   r.admin           = { adminID, person_guid( db.get(), adminID ) };
+   r.autoflowID      = gmp_run_details["autoflowID"].toInt();
+   r.expectedVersion = eSign_version;
+   r.operatorsJson   = operators;
+   r.reviewersJson   = reviewers;
+   r.approversJson   = approvers;
+   r.smeJson         = sme;
+   r.eSignStatusJson = eSignStatusJson;
+   r.logJson         = logJson;
+   r.requestSha256   = r.valuesSha256();
+   db.reset();
+
+   const std::unique_ptr<US_GmpDbSigningStore> store = signing_store();
+   while ( true )
+   {
+      QApplication::setOverrideCursor( Qt::WaitCursor );
+      const US_GmpResult<US_GmpSignResult> done = store->reassign( r );
+      QApplication::restoreOverrideCursor();
+      if ( done.status == US_GmpStoreStatus::Ok )
+      {
+         return true;
+      }
+      if ( done.status == US_GmpStoreStatus::Changed )
+      {
+         QMessageBox::warning( this,
+                               tr( "eSign Record Changed" ),
+                               tr( "The run's e-signature record changed after it was loaded, "
+                                   "for example by a signature.<br><br>"
+                                   "Nothing was saved.  Reload the run and make the change again." ) );
+         return false;
+      }
+      if ( done.status == US_GmpStoreStatus::Refused || done.status == US_GmpStoreStatus::NotFound )
+      {
+         QMessageBox::warning(
+            this,
+            tr( "eSign Record Update Problem" ),
+            done.reason == "all_signed" ? tr( "Every signature has been collected; there is nothing to reassign." ) : done.error );
+         return false;
+      }
+      // Busy, failed or unknown: the same operation ID finds a reassignment
+      // that did commit instead of making it twice.
+      QString text = done.status == US_GmpStoreStatus::Busy
+                        ? tr( "The run is being reported or signed." )
+                        : tr( "autoflowGMPReportEsign: could not update the record!<br><br>%1" ).arg( done.error );
+      if ( QMessageBox::warning( this,
+                                 tr( "eSign Record Update Problem" ),
+                                 text + tr( "<br><br>Try again now?" ),
+                                 QMessageBox::Retry | QMessageBox::Cancel ) != QMessageBox::Retry )
+      {
+         return false;
+      }
+   }
+}
+
+US_GmpSignResult US_eSignaturesGMP::sign_with_library( const US_GmpSigner& signer, const US_GmpSignRequest& request )
+{
+   const std::unique_ptr<US_GmpDbSigningStore> store = signing_store();
+   US_SystemClock                              clock;
+   US_GmpSigningOperation                      operation( *store, clock, US_Settings::tmpDir() );
    QApplication::setOverrideCursor( Qt::WaitCursor );
    const US_GmpSignResult result = operation.sign( signer, request );
    QApplication::restoreOverrideCursor();

@@ -9,8 +9,13 @@
 
 #include "us_db2.h"
 #include "us_extern.h"
+#include "us_gmp_db_signing_store.h"
 #include "us_gmp_sign_request.h"
 #include "us_gmp_sign_result.h"
+
+#include <memory>
+
+class IUS_DB2;
 #include "us_help.h"
 #include "us_passwd.h"
 #include "us_protocol_util.h"
@@ -74,6 +79,7 @@ class US_eSignaturesGMP : public US_Widgets
     private:
         QMap<QString, QString> gmp_run_details; //!< Map of GMP run details.
         QMap<QString, QString> eSign_details; //!< Map of eSign details.
+        QByteArray                 eSign_version; //!< The report aggregate's version read just before eSign_details.
         QMap<QString, QString> eSign_details_auto; //!< Map of eSign details for auto mode.
         QMap<QString, QString> it_details; //!< Map of IT details.
         QStringList reassign; //!< List of reassigned items.
@@ -434,6 +440,26 @@ class US_eSignaturesGMP : public US_Widgets
 
         //! \brief Download the signed report over the local copy.
         void                   reload_signed_report( void );
+
+        //! \brief A signing store whose connections are this user's.
+        std::unique_ptr<US_GmpDbSigningStore> signing_store( void );
+
+        //! \brief The GUID of the person \a personID.
+        static QString                        person_guid( IUS_DB2* db, int personID );
+
+        //! \brief Read a run's e-sign record, and before it the report aggregate's version.
+        QMap<QString, QString>                read_esign_record_versioned( QString aID );
+
+        //! \brief Reassign the run's signers through the signing library, refusing
+        //! if the record changed since read_esign_record_versioned() read it.
+        //! \return true when the reassignment is saved.
+        bool                                  reassign_with_library( int            adminID,
+                                                                     const QString& operators,
+                                                                     const QString& reviewers,
+                                                                     const QString& approvers,
+                                                                     const QString& sme,
+                                                                     const QString& eSignStatusJson,
+                                                                     const QString& logJson );
 
 
         void help ( void )

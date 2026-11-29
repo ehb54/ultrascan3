@@ -33,9 +33,13 @@ class US_GmpDbSigningStore : public IUS_GmpSigningStore
       US_GmpResult< US_GmpSnapshot >   read( int reportID, int autoflowID, const QString& dir ) override;
       US_GmpResult< US_GmpOperation >  findOperation( const QUuid& operationID ) override;
       US_GmpResult< US_GmpSignResult > commit( const US_GmpSnapshot& snapshot, const US_GmpPrepared& prepared ) override;
+      US_GmpResult< QByteArray >       version( int autoflowID ) override;
+      US_GmpResult< US_GmpSignResult > reassign( const US_GmpReassignment& reassignment ) override;
 
-      //! The operation record's kind.
+      //! The operation record's kind for a signature.
       static const char* const kind;
+      //! The operation record's kind for a reassignment.
+      static const char* const reassignKind;
 
    private:
       Connect connect;

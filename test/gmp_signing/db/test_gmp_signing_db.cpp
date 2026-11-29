@@ -726,6 +726,14 @@ class InterposedStore : public IUS_GmpSigningStore
       {
          return real.findOperation( id );
       }
+      US_GmpResult<QByteArray> version( int a ) override
+      {
+         return real.version( a );
+      }
+      US_GmpResult<US_GmpSignResult> reassign( const US_GmpReassignment& r ) override
+      {
+         return real.reassign( r );
+      }
       US_GmpResult<US_GmpSignResult> commit( const US_GmpSnapshot& s, const US_GmpPrepared& p ) override
       {
          if ( between )
@@ -876,6 +884,113 @@ TEST_F( US_GmpSigningDb, MissingStagesRowFails )
    EXPECT_EQ( r.outcome, US_GmpOutcome::Failed );
    EXPECT_EQ( r.reason, QString( "run_missing" ) );
    EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+}
+
+// Reassignment: the admin's new lists, based on the aggregate as read.
+const char* const  kReassignOp = "6f1c1e5e-0000-4000-8000-0000000000a1";
+
+US_GmpReassignment reassignment( const QByteArray& version, const QString& status )
+{
+   US_GmpReassignment r;
+   r.operationID     = QUuid( QString( kReassignOp ) );
+   r.admin           = { kService, guidOf( kService ) };
+   r.autoflowID      = kRun;
+   r.expectedVersion = version;
+   r.operatorsJson   = R"(["1. Admin_UL4, Admin"])";
+   r.reviewersJson   = R"(["50. L50, F50"])";
+   r.approversJson   = R"(["102. Test, Level2"])";
+   r.smeJson         = "[]";
+   r.eSignStatusJson = status;
+   r.logJson         = R"([{"by":"900","reviewers":["50. L50, F50"]}])";
+   r.requestSha256   = r.valuesSha256();
+   return r;
+}
+
+TEST_F( US_GmpSigningDb, ReassignmentKeepsSignaturesAndIsRecordedOnce )
+{
+   ASSERT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Completed );
+   const QString signedStatus =
+      admin.one( QString( "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) );
+   US_GmpEsignStatus status;
+   QString           error;
+   ASSERT_TRUE( US_GmpEsignStatus::parse( signedStatus, status, error ) ) << error.toStdString();
+   // The operator's signature stays; the new reviewer signs before the approver.
+   QJsonObject next = QJsonDocument::fromJson( signedStatus.toUtf8() ).object();
+   next.insert( "to_sign", QJsonArray{ "50. L50, F50", "102. Test, Level2" } );
+   const QString                  nextStatus = QString::fromUtf8( QJsonDocument( next ).toJson( QJsonDocument::Compact ) );
+
+   US_GmpDbSigningStore           store( connector(), "desktop/us_esigner_gmp test", 5 );
+   const US_GmpResult<QByteArray> version = store.version( kRun );
+   ASSERT_EQ( version.status, US_GmpStoreStatus::Ok ) << version.error.toStdString();
+   const US_GmpReassignment             r    = reassignment( version.value, nextStatus );
+   const US_GmpResult<US_GmpSignResult> done = store.reassign( r );
+   ASSERT_EQ( done.status, US_GmpStoreStatus::Ok ) << done.reason.toStdString() << ": " << done.error.toStdString();
+   EXPECT_EQ( done.value.nextSignerID, 50 );
+
+   EXPECT_EQ( admin.row( QString( "SELECT reviewersListJson, eSignStatusJson, smeListJson, createUpdateLogJson, rowUpdatedBy, "
+                                  "rowUpdatedVia FROM autoflowGMPReportEsign WHERE ID = %1" )
+                            .arg( kEsign ),
+                         6 ),
+              QStringList() << r.reviewersJson << nextStatus << r.smeJson << r.logJson << QString::number( kService )
+                            << "desktop/us_esigner_gmp test" );
+   EXPECT_EQ(
+      admin.row( QString( "SELECT kind, actingPersonID FROM operationRecord WHERE operationID = '%1'" ).arg( kReassignOp ), 2 ),
+      QStringList() << "gmp.reassign" << QString::number( kService ) );
+   expectStagesFree();
+
+   // A retry returns the receipt and writes nothing; other values under the
+   // same ID are a different request.
+   const QString rowVersion = admin.one( QString( "SELECT rowVersion FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) );
+   const US_GmpResult<US_GmpSignResult> again = store.reassign( r );
+   EXPECT_EQ( again.status, US_GmpStoreStatus::Ok ) << again.error.toStdString();
+   EXPECT_EQ( again.value.nextSignerID, 50 );
+   US_GmpReassignment other = r;
+   other.reviewersJson      = R"(["103. Test, Level3"])";
+   other.requestSha256      = other.valuesSha256();
+   EXPECT_EQ( store.reassign( other ).reason, QString( "request_mismatch" ) );
+   EXPECT_EQ( admin.one( QString( "SELECT rowVersion FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ), rowVersion );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'gmp.reassign'" ), "1" );
+}
+
+TEST_F( US_GmpSigningDb, ReassignmentAfterASignatureLandsIsRefused )
+{
+   US_GmpDbSigningStore           store( connector(), kClient, 5 );
+   const US_GmpResult<QByteArray> version = store.version( kRun );
+   ASSERT_EQ( version.status, US_GmpStoreStatus::Ok );
+   // The operator signs while the admin edits the lists read before it.
+   ASSERT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Completed );
+   const QString signedStatus =
+      admin.one( QString( "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) );
+
+   const US_GmpResult<US_GmpSignResult> r = store.reassign( reassignment( version.value, seededStatus ) );
+   EXPECT_EQ( r.status, US_GmpStoreStatus::Changed );
+   EXPECT_EQ( r.reason, QString( "report_changed" ) );
+   EXPECT_EQ( admin.one( QString( "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ),
+              signedStatus );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'gmp.reassign'" ), "0" );
+}
+
+TEST_F( US_GmpSigningDb, ReassignmentWaitsForTheRunLockAndNeedsALiveRecord )
+{
+   US_GmpDbSigningStore           store( connector(), kClient, 1 );
+   const US_GmpResult<QByteArray> version = store.version( kRun );
+   ASSERT_EQ( version.status, US_GmpStoreStatus::Ok );
+
+   Admin   holder;
+   QString error;
+   ASSERT_TRUE( holder.open( env, error ) ) << error.toStdString();
+   ASSERT_TRUE( holder.db.beginTransaction( error ) ) << error.toStdString();
+   holder.row( QString( "SELECT reporting FROM autoflowStages WHERE autoflowID = %1 FOR UPDATE" ).arg( kRun ), 1 );
+   EXPECT_EQ( store.reassign( reassignment( version.value, seededStatus ) ).status, US_GmpStoreStatus::Busy );
+   ASSERT_TRUE( holder.db.rollbackTransaction( error ) ) << error.toStdString();
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+
+   // Once every signature is in, the record is in history and nothing is left
+   // to reassign.
+   seed( beforeFinal() );
+   ASSERT_EQ( sign( 102, request( kOp, 102 ) ).outcome, US_GmpOutcome::Completed );
+   const US_GmpResult<QByteArray> after = store.version( kRun );
+   EXPECT_EQ( store.reassign( reassignment( after.value, seededStatus ) ).reason, QString( "all_signed" ) );
 }
 
 TEST_F( US_GmpSigningDb, RunFlagsAndClaims )

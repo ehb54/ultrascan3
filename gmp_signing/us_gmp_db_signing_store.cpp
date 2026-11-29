@@ -7,8 +7,12 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
-const char* const US_GmpDbSigningStore::kind = "gmp.sign";
+const char* const US_GmpDbSigningStore::kind         = "gmp.sign";
+const char* const US_GmpDbSigningStore::reassignKind = "gmp.reassign";
 
 namespace
 {
@@ -451,4 +455,182 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::commit( const US_GmpSnaps
       return fail< US_GmpSignResult >( statusOf( d ), error );
    }
    return R::ok( prepared.receipt );
+}
+
+US_GmpResult< QByteArray > US_GmpDbSigningStore::version( int autoflowID )
+{
+   using R = US_GmpResult< QByteArray >;
+   QString                          error;
+   const std::unique_ptr< IUS_DB2 > db = connect( error );
+   if ( !db )
+   {
+      return fail< QByteArray >( US_GmpStoreStatus::Failed, "Could not connect: " + error );
+   }
+   QByteArray  version;
+   QStringList reportIDs;
+   if ( !aggregateVersion( *db, autoflowID, false, version, reportIDs, error ) )
+   {
+      return fail< QByteArray >( statusOf( *db ), error );
+   }
+   return R::ok( version );
+}
+
+US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::reassign( const US_GmpReassignment& r )
+{
+   using R = US_GmpResult< US_GmpSignResult >;
+   QString                          error;
+   const std::unique_ptr< IUS_DB2 > db = connect( error );
+   if ( !db )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "Could not connect: " + error );
+   }
+   IUS_DB2&      d   = *db;
+   const int     run = r.autoflowID;
+   const QString op  = literal( d, r.operationID.toString( QUuid::WithoutBraces ) );
+
+   if ( !::run( d,
+                QString( "SET @US3_ACTING_ID = %1, @US3_CLIENT = %2, @US3_COORDINATED = 1, "
+                         "SESSION innodb_lock_wait_timeout = %3" )
+                   .arg( r.admin.personID )
+                   .arg( literal( d, client.left( 64 ) ) )
+                   .arg( lockWaitSeconds ),
+                error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+
+   US_DB2Transaction transaction( db.get() );
+   if ( !transaction.begin( error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+
+   // The same locks, in the same order, as a signature.
+   QList< QStringList > found;
+   if ( !rows( d,
+               QString( "SELECT reporting, esigning, IF( claim_is_owned( reporting ), NOT claim_is_expired( reporting ), 0 ) "
+                        "FROM autoflowStages WHERE autoflowID = %1 FOR UPDATE" )
+                  .arg( run ),
+               3, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.isEmpty() )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The run has no stages row", "run_missing" );
+   }
+   if ( found[ 0 ][ 0 ] == "STARTED" || found[ 0 ][ 1 ] == "STARTED" || found[ 0 ][ 2 ] == "1" )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Busy, "The run is being reported or signed", "run_locked" );
+   }
+   QByteArray  version;
+   QStringList reportIDs;
+   if ( !aggregateVersion( d, run, true, version, reportIDs, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( !rows( d,
+               QString( "SELECT personGUID, activated, account_enabled FROM people WHERE personID = %1 LOCK IN SHARE MODE" )
+                  .arg( r.admin.personID ),
+               3, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.isEmpty() || found[ 0 ][ 0 ] != r.admin.personGUID )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The administrator is not this person", "unknown_signer" );
+   }
+   if ( found[ 0 ][ 1 ].toInt() == 0 || found[ 0 ][ 2 ].toInt() == 0 )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The administrator's account is not active", "inactive" );
+   }
+
+   if ( !::run( d,
+                QString( "INSERT INTO operationRecord ( operationID, kind, roots, actingPersonID, authPersonID, client, "
+                         "requestSHA256 ) VALUES ( %1, %2, %3, %4, NULLIF( @US3_ID, 0 ), @US3_CLIENT, %5 )" )
+                   .arg( op, literal( d, reassignKind ),
+                         literal( d, QString( "[{\"aggregate\":\"gmpReport\",\"id\":%1}]" ).arg( run ) ) )
+                   .arg( r.admin.personID )
+                   .arg( literal( d, QString::fromLatin1( r.requestSha256 ) ) ),
+                error ) )
+   {
+      if ( d.lastServerErrno() != kDuplicateKey )
+      {
+         return fail< US_GmpSignResult >( statusOf( d ), error );
+      }
+      // Another attempt recorded this ID first, and has committed: the insert
+      // waited for its lock.  The same reassignment gets its receipt.
+      if ( !rows( d,
+                  QString( "SELECT requestSHA256, receipt, kind FROM operationRecord WHERE operationID = %1 LOCK IN SHARE MODE" )
+                     .arg( op ),
+                  3, found, error ) )
+      {
+         return fail< US_GmpSignResult >( statusOf( d ), error );
+      }
+      US_GmpSignResult receipt;
+      if ( found.isEmpty() || found[ 0 ][ 2 ] != reassignKind || found[ 0 ][ 0 ].toLatin1() != r.requestSha256 ||
+           !US_GmpSignResult::fromJson( found[ 0 ][ 1 ].toUtf8(), receipt ) )
+      {
+         return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The operation ID belongs to a different request",
+                                          "request_mismatch" );
+      }
+      return R::ok( receipt );
+   }
+
+   if ( version != r.expectedVersion )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Changed, "The report changed after it was read", "report_changed" );
+   }
+   if ( !rows( d, QString( "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = %1" ).arg( run ), 1, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.isEmpty() )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "Every signature has been collected", "all_signed" );
+   }
+   const QString eSignID = found[ 0 ][ 0 ];
+
+   if ( !procedure( d,
+                    QStringList() << "update_gmp_review_record_by_admin" << eSignID << QString::number( run ) << r.operatorsJson
+                                  << r.reviewersJson << r.approversJson << r.smeJson << r.eSignStatusJson << r.logJson,
+                    error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( !rows( d,
+               QString( "SELECT operatorListJson, reviewersListJson, approversListJson, smeListJson, eSignStatusJson, "
+                        "createUpdateLogJson FROM autoflowGMPReportEsign WHERE ID = %1 AND autoflowID = %2" )
+                  .arg( eSignID, QString::number( run ) ),
+               6, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.size() != 1 ||
+        found[ 0 ] != QStringList{ r.operatorsJson, r.reviewersJson, r.approversJson, r.smeJson, r.eSignStatusJson, r.logJson } )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The reassignment did not read back as written" );
+   }
+
+   // The receipt names who signs next.
+   US_GmpSignResult receipt = US_GmpSignResult::make( US_GmpOutcome::Completed, "", "The signers were reassigned" );
+   const QJsonArray toSign  = QJsonDocument::fromJson( r.eSignStatusJson.toUtf8() ).object().value( "to_sign" ).toArray();
+   receipt.nextSignerID     = toSign.isEmpty() ? 0 : toSign.at( 0 ).toString().section( '.', 0, 0 ).toInt();
+   if ( !::run( d,
+                QString( "UPDATE operationRecord SET receipt = %1 WHERE operationID = %2" )
+                   .arg( literal( d, QString::fromUtf8( receipt.toJson() ) ), op ),
+                error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( !transaction.commit( error ) )
+   {
+      const int code = d.lastServerErrno();
+      if ( code == kServerLost || code == kServerGone )
+      {
+         return fail< US_GmpSignResult >( US_GmpStoreStatus::Unknown, error );
+      }
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   return R::ok( receipt );
 }

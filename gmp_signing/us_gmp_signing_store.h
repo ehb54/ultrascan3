@@ -86,6 +86,24 @@ struct US_GmpPrepared
    bool             isFinal() const { return eSignStatusAll == "YES"; }
 };
 
+//! New signer lists for a run, as an administrator set them.
+struct US_GmpReassignment
+{
+   QUuid        operationID;     //!< reused on every retry of this reassignment
+   QByteArray   requestSha256;   //!< of the values below; a retry must match it
+   US_GmpSigner admin;           //!< who reassigns
+   int          autoflowID = 0;  //!< the run
+   QByteArray   expectedVersion; //!< the gmpReport aggregate's version the lists were based on
+   QString      operatorsJson;
+   QString      reviewersJson;
+   QString      approversJson;
+   QString      smeJson;
+   QString      eSignStatusJson; //!< the new state: signatures kept, the rest to sign
+   QString      logJson;         //!< the new createUpdateLogJson
+   //! SHA-256 of the lists, state and log, lowercase hex.
+   QByteArray   valuesSha256() const;
+};
+
 //! A recorded operation.
 struct US_GmpOperation
 {
@@ -114,6 +132,14 @@ class IUS_GmpSigningStore
       //! attempt recorded the operation ID, and the report aggregate is as
       //! \a snapshot saw it.  Returns the receipt it recorded.
       virtual US_GmpResult< US_GmpSignResult > commit( const US_GmpSnapshot& snapshot, const US_GmpPrepared& prepared ) = 0;
+      //! The gmpReport aggregate's version for the run \a autoflowID, read
+      //! without locks.  Read it before what a reassignment is based on.
+      virtual US_GmpResult< QByteArray > version( int autoflowID ) = 0;
+      //! Writes \a reassignment in one transaction, under the same locks as a
+      //! signature, if the run is not locked, the aggregate is still at
+      //! \a reassignment.expectedVersion and the run's e-sign row has not moved
+      //! to history.  A retry of a committed reassignment returns its receipt.
+      virtual US_GmpResult< US_GmpSignResult > reassign( const US_GmpReassignment& reassignment ) = 0;
 };
 
 #endif
