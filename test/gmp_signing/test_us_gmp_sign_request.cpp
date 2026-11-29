@@ -7,6 +7,7 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTimeZone>
 
 namespace
 {
@@ -162,7 +163,7 @@ TEST( US_GmpSignRequest, RefusesMalformedInput )
 TEST( US_GmpSignResult, OutputIsTheProgramContract )
 {
    US_GmpSignResult r = US_GmpSignResult::make( US_GmpOutcome::Completed, "", "Signed" );
-   r.signedAt         = QDateTime( QDate( 2026, 11, 29 ), QTime( 12, 0, 0 ), Qt::UTC );
+   r.signedAt         = QDateTime( QDate( 2026, 11, 29 ), QTime( 12, 0, 0 ), QTimeZone::utc() );
    r.nextSignerID     = 962;
    EXPECT_EQ( r.toJson(),
               QByteArray( R"({"all_signed":false,"message":"Signed","next_signer_id":962,"reason":"",)"

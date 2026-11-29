@@ -9,6 +9,7 @@
 
 #include <QCryptographicHash>
 #include <QTemporaryDir>
+#include <QTimeZone>
 
 namespace
 {
@@ -20,7 +21,7 @@ const int     kEsign    = 7;
 class FixedClock : public IUS_Clock
 {
    public:
-      QDateTime now = QDateTime( QDate( 2026, 11, 29 ), QTime( 10, 0, 0, 250 ), Qt::UTC );
+      QDateTime now = QDateTime( QDate( 2026, 11, 29 ), QTime( 10, 0, 0, 250 ), QTimeZone::utc() );
       QDateTime nowUtc() const override
       {
          return now;
@@ -139,7 +140,7 @@ TEST_F( US_GmpSigningOperationTest, FirstSignatureIsWrittenWhole )
 {
    const US_GmpSignResult r = sign( 1, request() );
    ASSERT_EQ( r.outcome, US_GmpOutcome::Completed ) << r.reason.toStdString() << " " << r.message.toStdString();
-   EXPECT_EQ( r.signedAt, QDateTime( QDate( 2026, 11, 29 ), QTime( 10, 0, 0 ), Qt::UTC ) );
+   EXPECT_EQ( r.signedAt, QDateTime( QDate( 2026, 11, 29 ), QTime( 10, 0, 0 ), QTimeZone::utc() ) );
    EXPECT_FALSE( r.allSigned );
    EXPECT_EQ( r.nextSignerID, 103 );
 
@@ -212,7 +213,7 @@ TEST_F( US_GmpSigningOperationTest, SigningAgainIsAlreadySigned )
    const US_GmpSignResult r = sign( 1, request( "6f1c1e5e-0000-4000-8000-0000000000aa" ) );
    EXPECT_EQ( r.outcome, US_GmpOutcome::Conflict );
    EXPECT_EQ( r.reason, QString( "already_signed" ) );
-   EXPECT_EQ( r.signedAt, QDateTime( QDate( 2026, 11, 29 ), QTime( 10, 0, 0 ), Qt::UTC ) );
+   EXPECT_EQ( r.signedAt, QDateTime( QDate( 2026, 11, 29 ), QTime( 10, 0, 0 ), QTimeZone::utc() ) );
    EXPECT_TRUE( r.message.contains( "Approve" ) );
    EXPECT_EQ( store.commits, 1 );
 }

@@ -81,6 +81,11 @@ void useBundle( const QString& root )
    {
       qputenv( "QT_QPA_FONTDIR", QFile::encodeName( root + "/fonts" ) );
    }
+   // fontconfig reads only the bundle's fonts, whatever the host has.
+   if ( QFile::exists( root + "/fonts/fonts.conf" ) )
+   {
+      qputenv( "FONTCONFIG_FILE", QFile::encodeName( root + "/fonts/fonts.conf" ) );
+   }
 }
 
 //! Writes \a result to stdout and returns its exit code.
@@ -100,7 +105,11 @@ int invalid( const QString& message )
 QByteArray readStdin( bool& tooLong )
 {
    QFile in;
-   in.open( stdin, QIODevice::ReadOnly );
+   if ( !in.open( stdin, QIODevice::ReadOnly ) )
+   {
+      tooLong = false;
+      return QByteArray();
+   }
    QByteArray input = in.read( kMaxRequestBytes + 1 );
    tooLong          = input.size() > kMaxRequestBytes;
    return input;
@@ -153,7 +162,12 @@ int selfTest( const QString& root )
       ++files;
    }
 
-   if ( QFontDatabase().families().isEmpty() )
+#if QT_VERSION >= QT_VERSION_CHECK( 6, 0, 0 )
+   const QStringList families = QFontDatabase::families();
+#else
+   const QStringList families = QFontDatabase().families();
+#endif
+   if ( families.isEmpty() )
    {
       err() << "self-test failed: no fonts" << Qt::endl;
       return 1;
@@ -191,6 +205,14 @@ int main( int argc, char* argv[] )
 {
    const QString root = bundleRoot( argv[0] );
    useBundle( root );
+
+   // The XDG cache (fontconfig's) goes in a directory removed on exit, never
+   // under HOME.
+   QTemporaryDir cache;
+   if ( cache.isValid() )
+   {
+      qputenv( "XDG_CACHE_HOME", QFile::encodeName( cache.path() ) );
+   }
 
    QGuiApplication application( argc, argv );
    QCoreApplication::setApplicationName( "us_gmp_sign" );
