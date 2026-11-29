@@ -135,6 +135,11 @@ int US_DB2::lastErrno() {
     return db_errno;
 }
 
+int US_DB2::lastServerErrno()
+{
+   return server_errno;
+}
+
 #ifdef NO_DB
 bool US_DB2::test_db_connection( const QString&, const QString&,
       const QString&, const QString&, QString& ) { return false; }
@@ -524,12 +529,14 @@ bool US_DB2::beginTransaction( QString& transaction_error )
 {
    if ( !connected )
    {
+      server_errno      = -1;
       transaction_error = QObject::tr( notConnectedMessage ).arg( "beginTransaction" );
       return false;
    }
 
    if ( inTransaction )
    {
+      server_errno      = -1;
       transaction_error = QObject::tr( transactionOpenMessage ).arg( "beginTransaction" );
       return false;
    }
@@ -542,9 +549,11 @@ bool US_DB2::beginTransaction( QString& transaction_error )
    // that can fail after the transaction has already ended.
    if ( mysql_query( db, "START TRANSACTION" ) != 0 )
    {
+      server_errno      = mysql_errno( db );
       transaction_error = mysql_error( db );
       return false;
    }
+   server_errno = 0;
 
    inTransaction        = true;
    rolledBackByDeadlock = false;
@@ -558,12 +567,14 @@ bool US_DB2::commitTransaction( QString& transaction_error )
 {
    if ( !connected )
    {
+      server_errno      = -1;
       transaction_error = QObject::tr( notConnectedMessage ).arg( "commitTransaction" );
       return false;
    }
 
    if ( !inTransaction )
    {
+      server_errno      = -1;
       transaction_error = QObject::tr( noTransactionMessage ).arg( "commitTransaction" );
       return false;
    }
@@ -583,6 +594,7 @@ bool US_DB2::commitTransaction( QString& transaction_error )
    // or roll back on its own.
    if ( transactionEndedEarly() )
    {
+      server_errno      = -1;
       transaction_error = transactionLost ? transactionLostText : transactionEndedText();
       return false;
    }
@@ -592,6 +604,7 @@ bool US_DB2::commitTransaction( QString& transaction_error )
       // The server may have committed before the connection dropped; only a
       // lost connection leaves that open, so only then is the outcome unknown.
       const unsigned int code = mysql_errno( db );
+      server_errno            = static_cast<int>( code );
       if ( code == CR_SERVER_LOST || code == CR_SERVER_GONE_ERROR )
       {
          transaction_error = QObject::tr( commitUnknownMessage ).arg( mysql_error( db ) );
@@ -606,6 +619,7 @@ bool US_DB2::commitTransaction( QString& transaction_error )
    }
 
    inTransaction = false;
+   server_errno  = 0;
    transaction_error.clear();
    return true;
 }
@@ -615,12 +629,14 @@ bool US_DB2::rollbackTransaction( QString& transaction_error )
    if ( !connected )
    {
       inTransaction     = false;
+      server_errno      = -1;
       transaction_error = QObject::tr( notConnectedMessage ).arg( "rollbackTransaction" );
       return false;
    }
 
    if ( !inTransaction )
    {
+      server_errno      = -1;
       transaction_error = QObject::tr( noTransactionMessage ).arg( "rollbackTransaction" );
       return false;
    }
@@ -639,9 +655,11 @@ bool US_DB2::rollbackTransaction( QString& transaction_error )
 
    if ( mysql_rollback( db ) != 0 )
    {
+      server_errno      = mysql_errno( db );
       transaction_error = mysql_error( db );
       return false;
    }
+   server_errno = 0;
 
    if ( ended_early )
    {
@@ -739,9 +757,11 @@ void US_DB2::rawQuery( const QString& sqlQuery )
    }
 
    pendingStatement = sqlQuery;
+   server_errno     = 0;
    if ( mysql_query( db, sqlQuery.toUtf8() ) != 0 )
    {
-      error = QString( "MySQL error: " ) + mysql_error( db );
+      server_errno = mysql_errno( db );
+      error        = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
    }
 
@@ -753,7 +773,8 @@ void US_DB2::rawQuery( const QString& sqlQuery )
       // says that reading the result failed.
       if ( result == NULL && mysql_errno( db ) != 0 )
       {
-         error = QString( "MySQL error: " ) + mysql_error( db );
+         server_errno = mysql_errno( db );
+         error        = QString( "MySQL error: " ) + mysql_error( db );
          noteStatementError();
       }
       else
@@ -768,7 +789,8 @@ bool US_DB2::refuseAfterLostTransaction()
    statementRefused = inTransaction && transactionLost;
    if ( statementRefused )
    {
-      error = transactionLostText;
+      server_errno = -1;
+      error        = transactionLostText;
    }
    return statementRefused;
 }
@@ -1238,17 +1260,33 @@ int US_DB2::writeBlobToDB( const QString& filename,
       return DBERROR;
    }
 
+   server_errno = 0;
    if ( mysql_query( db, sqlQuery.data() ) != 0 )
    {
-     error = QString( "MySQL error: " ) + mysql_error( db ); // ALEXEY: writing huge blob, MySql server has gone away...
-     noteStatementError();
+      server_errno = mysql_errno( db );
+      error        = QString( "MySQL error: " ) + mysql_error( db ); // ALEXEY: writing huge blob, MySql server has gone away...
+      noteStatementError();
 
-     db_errno = DBERROR;
-     return DBERROR;
+      db_errno = DBERROR;
+      return DBERROR;
    }
 
-   result   = mysql_store_result( db );
-   row      = mysql_fetch_row( result );
+   result = mysql_store_result( db );
+   row    = result ? mysql_fetch_row( result ) : NULL;
+   if ( row == NULL || row[0] == NULL )
+   {
+      server_errno = mysql_errno( db );
+      if ( result )
+      {
+         mysql_free_result( result );
+         result = NULL;
+      }
+      statementEndedTransaction = false;
+      finishResults( "CALL " + procedure );
+      error    = QString( "writeBlob: " ) + procedure + " returned no status";
+      db_errno = DBERROR;
+      return DBERROR;
+   }
    db_errno = atoi( row[ 0 ] );
 
    mysql_free_result( result );
@@ -1332,9 +1370,11 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
+   server_errno = 0;
    if ( mysql_query( db, sqlQuery.toUtf8() ) != OK )
    {
-      error = QString( "MySQL error: " ) + mysql_error( db );
+      server_errno = mysql_errno( db );
+      error        = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
       db_errno = DBERROR;
       return DBERROR;
