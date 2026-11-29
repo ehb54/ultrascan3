@@ -4,7 +4,6 @@ include ( ../library.pri )
 
 CONFIG      += staticlib
 QT          += gui printsupport
-QT          -= widgets
 TARGET       = us_gmp_signing
 
 HEADERS      = $$files(*.h)
