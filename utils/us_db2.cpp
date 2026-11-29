@@ -38,6 +38,26 @@
 "AES256-SHA:" \
 "AES128-SHA"
 
+#ifndef NO_DB
+namespace
+{
+// Statements are sent as UTF-8 and results are read as UTF-8, so the
+// connection says so rather than taking the server's default, which some
+// servers apply whatever the client asked for in the handshake.  The server
+// converts to each column's own character set: text a latin1 column cannot
+// hold is refused there instead of being changed on the way.
+bool useUtf8mb4( MYSQL* handle, QString& error )
+{
+   if ( mysql_set_character_set( handle, "utf8mb4" ) != 0 )
+   {
+      error = QString( "Connect open error: cannot use utf8mb4: " ) + mysql_error( handle );
+      return false;
+   }
+   return true;
+}
+} // namespace
+#endif
+
 #if !defined( NO_DB ) && defined( LIBMARIADB ) && !defined( Q_OS_WIN )
 // Connector/C's dialog plugin, which PAM accounts use, asks for anything the
 // stored password did not satisfy -- a refused password, a second factor --
@@ -200,6 +220,12 @@ bool US_DB2::test_secure_connection(
       return false;
    }
 
+   if ( !useUtf8mb4( db, error ) )
+   {
+      err = error;
+      return false;
+   }
+
    // Let's see if the user can log in
    status    = false;
    // validate_user takes (guid, email, password): no guid yet, and the email
@@ -299,6 +325,16 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       db_errno = NOT_CONNECTED;
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
+      return false;
+   }
+
+   if ( !useUtf8mb4( db, error ) )
+   {
+      mysql_close( db );
+      db        = mysql_init( NULL );
+      connected = false;
+      db_errno  = NOT_CONNECTED;
+      err       = error;
       return false;
    }
 
@@ -402,6 +438,16 @@ bool US_DB2::connect(
       db_errno = NOT_CONNECTED;
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
+      return false;
+   }
+
+   if ( !useUtf8mb4( db, error ) )
+   {
+      mysql_close( db );
+      db        = mysql_init( NULL );
+      connected = false;
+      db_errno  = NOT_CONNECTED;
+      err       = error;
       return false;
    }
 
@@ -693,7 +739,7 @@ void US_DB2::rawQuery( const QString& sqlQuery )
    }
 
    pendingStatement = sqlQuery;
-   if ( mysql_query( db, sqlQuery.toLatin1() ) != 0 )
+   if ( mysql_query( db, sqlQuery.toUtf8() ) != 0 )
    {
       error = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
@@ -1153,12 +1199,13 @@ int US_DB2::writeBlobToDB( const QString& filename,
         QCryptographicHash::hash( blobData, QCryptographicHash::Md5 ).toHex();
 
    // Now let's start building the query
-   QString queryPart1 = "CALL " + procedure + "('" + escapeLiteral( guid ) + "', '" + escapeLiteral( userPW ) + "', " +
-                        QString::number( tableID ) + ", '";
+   const QByteArray queryPart1 = ( "CALL " + procedure + "('" + escapeLiteral( guid ) + "', '" + escapeLiteral( userPW ) + "', " +
+                                   QString::number( tableID ) + ", '" )
+                                    .toUtf8();
    QByteArray sqlQuery( escaped_length 
                       + queryPart1.size()
                       + checksum.size() + 7, '\0' );
-   strcpy( sqlQuery.data(), queryPart1.toLatin1().constData() );
+   memcpy( sqlQuery.data(), queryPart1.constData(), queryPart1.size() );
    char* queryPtr = sqlQuery.data() + queryPart1.size();
    memcpy( queryPtr, blobData_escaped.data(), escaped_length );
    queryPtr += escaped_length;
@@ -1285,7 +1332,7 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
-   if ( mysql_query( db, sqlQuery.toLatin1() ) != OK )
+   if ( mysql_query( db, sqlQuery.toUtf8() ) != OK )
    {
       error = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
@@ -1295,19 +1342,46 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
    // First result set is status
    result   = mysql_store_result( db );
-   row      = mysql_fetch_row( result );
+   row      = result ? mysql_fetch_row( result ) : NULL;
+   if ( !row )
+   {
+      if ( result )
+      {
+         mysql_free_result( result );
+         result = NULL;
+      }
+      error                     = QString( "readBlob: " ) + procedure + " returned no status";
+      db_errno                  = DBERROR;
+      statementEndedTransaction = false;
+      finishResults( "CALL " + procedure );
+      if ( statementEndedTransaction )
+      {
+         error = transactionLostText;
+      }
+      return db_errno;
+   }
    db_errno = atoi( row[ 0 ] );
 
    mysql_free_result( result );
    result = NULL;
 
-   // Now get the result data
-   if ( mysql_next_result( db ) == 0 )
+   // Now get the result data.  A procedure that finds no record returns only
+   // its status, and the next result is the CALL's own, which has no rows.
+   if ( mysql_next_result( db ) == 0 && ( result = mysql_store_result( db ) ) != NULL &&
+        ( row = mysql_fetch_row( result ) ) == NULL )
    {
-      result = mysql_store_result( db );
+      mysql_free_result( result );
+      result = NULL;
+      if ( db_errno == OK )
+      {
+         error    = QString( "readBlob: " ) + procedure + " returned no data";
+         db_errno = NOROWS;
+      }
+   }
 
+   if ( result )
+   {
       // Make sure we get the data and the right number of bytes
-      row    = mysql_fetch_row( result );
       ulong* lengths = mysql_fetch_lengths( result );
 
       // Now convert

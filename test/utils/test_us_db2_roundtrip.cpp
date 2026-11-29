@@ -20,10 +20,12 @@
 
 #include "us_db2.h"
 
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 
 namespace
 {
@@ -102,6 +104,140 @@ TEST_F( US_DB2_LiveRoundTrip, EscapedValuesArriveAsSent )
    {
       EXPECT_EQ( echoed( guid, password, value ), QStringList() << guid << password << value ) << "value: " << value.toStdString();
    }
+}
+
+// Text is sent as UTF-8 over a utf8mb4 connection, so characters outside
+// latin1 reach a utf8mb4 parameter unchanged.
+TEST_F( US_DB2_LiveRoundTrip, NonLatin1TextReachesUtf8mb4Unchanged )
+{
+   db.rawQuery( "SELECT @@character_set_connection" );
+   ASSERT_TRUE( db.next() ) << db.lastError().toStdString();
+   EXPECT_EQ( db.value( 0 ).toString(), QString( "utf8mb4" ) );
+
+   db.rawQuery( "DROP FUNCTION IF EXISTS us3_test_echo_utf8mb4" );
+   db.rawQuery( "CREATE FUNCTION us3_test_echo_utf8mb4( g TEXT, p TEXT, v LONGTEXT CHARACTER SET utf8mb4 ) "
+                "RETURNS LONGTEXT CHARACTER SET utf8mb4 RETURN v" );
+
+   const QString value = QString::fromUtf8( "\xc3\x9c"
+                                            "berpr\xc3\xbc"
+                                            "ft \xce\xbc \xe6\x97\xa5\xe6\x9c\xac \xf0\x9f\x98\x80" );
+   db.rawQuery( US_DB2::composeQuery( "SELECT", QStringList() << "us3_test_echo_utf8mb4" << value, "g", "p" ) );
+   ASSERT_TRUE( db.next() ) << db.lastError().toStdString();
+   EXPECT_EQ( db.value( 0 ).toString(), value );
+
+   db.rawQuery( "DROP FUNCTION IF EXISTS us3_test_echo_utf8mb4" );
+}
+
+// A latin1 parameter receives latin1 characters as themselves, and refuses
+// the others rather than taking something else.
+TEST_F( US_DB2_LiveRoundTrip, Latin1TargetKeepsLatin1AndRefusesTheRest )
+{
+   db.rawQuery( "SET SESSION sql_mode = 'STRICT_TRANS_TABLES'" );
+   db.rawQuery( "DROP FUNCTION IF EXISTS us3_test_hex_latin1" );
+   db.rawQuery( "CREATE FUNCTION us3_test_hex_latin1( g TEXT, p TEXT, v TEXT CHARACTER SET latin1 ) "
+                "RETURNS TEXT RETURN HEX( v )" );
+
+   const QString latin1 = QString::fromUtf8( "\xc3\x9c"
+                                             "berpr\xc3\xbc"
+                                             "ft \xc3\xa9 \xc2\xb5 \xc2\xb0" );
+   db.rawQuery( US_DB2::composeQuery( "SELECT", QStringList() << "us3_test_hex_latin1" << latin1, "g", "p" ) );
+   ASSERT_TRUE( db.next() ) << db.lastError().toStdString();
+   EXPECT_EQ( db.value( 0 ).toString(), QString( latin1.toLatin1().toHex().toUpper() ) );
+
+   db.rawQuery(
+      US_DB2::composeQuery( "SELECT", QStringList() << "us3_test_hex_latin1" << QString::fromUtf8( "\xe6\x97\xa5" ), "g", "p" ) );
+   EXPECT_FALSE( db.next() );
+   EXPECT_TRUE( db.lastError().contains( "Incorrect string value" ) ) << db.lastError().toStdString();
+
+   db.rawQuery( "DROP FUNCTION IF EXISTS us3_test_hex_latin1" );
+}
+
+// Blobs travel as bytes over the utf8mb4 connection, and a download whose
+// record does not exist reports it instead of crashing.
+class US_DB2_LiveBlob : public US_DB2_LiveRoundTrip
+{
+   protected:
+      void SetUp() override
+      {
+         US_DB2_LiveRoundTrip::SetUp();
+         if ( IsSkipped() || HasFatalFailure() )
+         {
+            return;
+         }
+         ASSERT_TRUE( work.isValid() );
+         drop();
+         db.rawQuery( "CREATE TABLE us3_test_blob ( id INT PRIMARY KEY, data LONGBLOB )" );
+         db.rawQuery( "INSERT INTO us3_test_blob VALUES ( 1, NULL )" );
+         db.rawQuery( "CREATE PROCEDURE us3_test_blob_up( g TEXT, p TEXT, i INT, d LONGBLOB, c CHAR(33) ) "
+                      "BEGIN "
+                      "  IF MD5( d ) <> c THEN SELECT 106 AS status; "
+                      "  ELSE UPDATE us3_test_blob SET data = d WHERE id = i; SELECT 0 AS status; END IF; "
+                      "END" );
+         db.rawQuery( "CREATE PROCEDURE us3_test_blob_down( g TEXT, p TEXT, i INT ) "
+                      "BEGIN "
+                      "  IF ( SELECT COUNT(*) FROM us3_test_blob WHERE id = i ) <> 1 THEN SELECT 301 AS status; "
+                      "  ELSE SELECT 0 AS status; SELECT data, MD5( data ) FROM us3_test_blob WHERE id = i; END IF; "
+                      "END" );
+         ASSERT_EQ( db.lastErrno(), 0 ) << db.lastError().toStdString();
+      }
+
+      void TearDown() override
+      {
+         if ( db.isConnected() )
+         {
+            drop();
+         }
+         US_DB2_LiveRoundTrip::TearDown();
+      }
+
+      void drop()
+      {
+         db.rawQuery( "DROP PROCEDURE IF EXISTS us3_test_blob_up" );
+         db.rawQuery( "DROP PROCEDURE IF EXISTS us3_test_blob_down" );
+         db.rawQuery( "DROP TABLE IF EXISTS us3_test_blob" );
+      }
+
+      QTemporaryDir work;
+};
+
+TEST_F( US_DB2_LiveBlob, EveryByteValueRoundTrips )
+{
+   QByteArray bytes;
+   for ( int repeat = 0; repeat < 4; ++repeat )
+   {
+      for ( int b = 0; b < 256; ++b )
+      {
+         bytes.append( char( b ) );
+      }
+   }
+   // Sequences that are valid UTF-8 and ones that are not.
+   bytes += QByteArray::fromHex( "c3bc e697a5 f09f9880 c3 e6 97 ff fe 80 bf 5c27 00" );
+
+   const QString up = work.filePath( "up.bin" );
+   QFile         out( up );
+   ASSERT_TRUE( out.open( QIODevice::WriteOnly ) );
+   out.write( bytes );
+   out.close();
+
+   ASSERT_EQ( db.writeBlobToDB( up, "us3_test_blob_up", 1 ), 0 ) << db.lastError().toStdString();
+
+   const QString down = work.filePath( "down.bin" );
+   ASSERT_EQ( db.readBlobFromDB( down, "us3_test_blob_down", 1 ), 0 ) << db.lastError().toStdString();
+   QFile in( down );
+   ASSERT_TRUE( in.open( QIODevice::ReadOnly ) );
+   EXPECT_EQ( in.readAll(), bytes );
+}
+
+TEST_F( US_DB2_LiveBlob, MissingRecordReportsNoRows )
+{
+   const QString down = work.filePath( "missing.bin" );
+   EXPECT_EQ( db.readBlobFromDB( down, "us3_test_blob_down", 2 ), int( US_DB2::NOROWS ) );
+   EXPECT_FALSE( QFile::exists( down ) );
+
+   // The connection is still usable afterwards.
+   db.rawQuery( "SELECT 1" );
+   ASSERT_TRUE( db.next() ) << db.lastError().toStdString();
+   EXPECT_EQ( db.value( 0 ).toInt(), 1 );
 }
 #endif
 } // namespace
