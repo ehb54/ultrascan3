@@ -1,0 +1,915 @@
+//! \file test_gmp_signing_db.cpp
+// The commit proof: signing through the database store on a disposable
+// database loaded with us3_sql (us3.sql, us3_procedures.sql,
+// us3_row_version_triggers.sql), as the service login, never an administrator.
+//
+// The connection is killed before and after every statement of the commit;
+// each case must leave no signature or one whole signature, and the retry
+// must then complete it once.  Concurrent commits, a reassignment and an
+// HTML-only change between prepare and commit, a held run lock, a missing
+// stages row and the run's legacy flags are run against the real locks.
+//
+//   US3_TEST_GMP_DB_HOST            host or host:port
+//   US3_TEST_GMP_DB_NAME            the loaded database; its signing tables are emptied
+//   US3_TEST_GMP_DB_USER            the service login: SELECT, INSERT, UPDATE, DELETE, EXECUTE
+//   US3_TEST_GMP_DB_PASSWORD
+//   US3_TEST_GMP_DB_ADMIN_USER      seeds the tables and kills connections
+//   US3_TEST_GMP_DB_ADMIN_PASSWORD
+#include <gtest/gtest.h>
+
+#include "us_db2.h"
+#include "us_gmp_db_signing_store.h"
+#include "us_gmp_esign_status.h"
+#include "us_gmp_report_archive.h"
+#include "us_gmp_signing_operation.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+
+#include <atomic>
+#include <thread>
+
+namespace
+{
+const QString kFixtures        = QString( GMP_SIGNING_FIXTURE_DIR ) + "/archives";
+const int     kRun             = 345;
+const int     kReport          = 12;
+const int     kEsign           = 7;
+const int     kService         = 900;
+const char*   kServicePassword = "service-pw";
+const char*   kClient          = "plugin/gmp-signing test";
+
+QString       guidOf( int person )
+{
+   return QString( "00000000-0000-4000-8000-%1" ).arg( person, 12, 10, QChar( '0' ) );
+}
+
+QByteArray contents( const QString& path )
+{
+   QFile f( path );
+   return f.open( QIODevice::ReadOnly ) ? f.readAll() : QByteArray();
+}
+
+QByteArray sha256( const QByteArray& bytes )
+{
+   return QCryptographicHash::hash( bytes, QCryptographicHash::Sha256 ).toHex();
+}
+
+class FixedClock : public IUS_Clock
+{
+   public:
+      QDateTime nowUtc() const override
+      {
+         return QDateTime( QDate( 2026, 11, 29 ), QTime( 10, 0, 0 ), Qt::UTC );
+      }
+};
+
+struct Env
+{
+      QString host, name, user, password, adminUser, adminPassword;
+      bool    set() const
+      {
+         return !host.isEmpty() && !name.isEmpty() && !user.isEmpty() && !adminUser.isEmpty();
+      }
+      static Env read()
+      {
+         return { qEnvironmentVariable( "US3_TEST_GMP_DB_HOST" ),       qEnvironmentVariable( "US3_TEST_GMP_DB_NAME" ),
+                  qEnvironmentVariable( "US3_TEST_GMP_DB_USER" ),       qEnvironmentVariable( "US3_TEST_GMP_DB_PASSWORD" ),
+                  qEnvironmentVariable( "US3_TEST_GMP_DB_ADMIN_USER" ), qEnvironmentVariable( "US3_TEST_GMP_DB_ADMIN_PASSWORD" ) };
+      }
+};
+
+//! An administrator's connection for seeding, inspecting and killing.
+class Admin
+{
+   public:
+      bool open( const Env& env, QString& error )
+      {
+         return db.connect( env.host, env.name, env.adminUser, env.adminPassword, error );
+      }
+
+      void exec( const QString& sql )
+      {
+         db.rawQuery( sql );
+         EXPECT_EQ( db.lastServerErrno(), 0 ) << sql.left( 200 ).toStdString() << ": " << db.lastError().toStdString();
+      }
+
+      QStringList row( const QString& sql, int columns )
+      {
+         db.rawQuery( sql );
+         EXPECT_EQ( db.lastServerErrno(), 0 ) << sql.toStdString() << ": " << db.lastError().toStdString();
+         QStringList out;
+         if ( db.next() )
+         {
+            for ( int i = 0; i < columns; ++i )
+            {
+               out << db.value( i ).toString();
+            }
+         }
+         return out;
+      }
+
+      QString one( const QString& sql )
+      {
+         return row( sql, 1 ).value( 0 );
+      }
+
+      US_DB2 db;
+};
+
+//! A connection that forwards everything, and can be killed by the
+//! administrator at one step, or lose the reply to its COMMIT.
+class KillableDb : public IUS_DB2
+{
+   public:
+      enum class Plan
+      {
+         None,
+         KillBefore,           //!< kill before step `at`
+         KillAfter,            //!< kill after step `at`
+         LoseReplyAfterCommit, //!< COMMIT takes effect, its reply is lost
+         LoseReplyBeforeCommit //!< the connection dies with COMMIT unsent, reported as a lost reply
+      };
+
+      KillableDb( std::unique_ptr<US_DB2> inner, Admin* admin, Plan plan, int at, std::atomic<int>* steps ) :
+          inner( std::move( inner ) ),
+          admin( admin ),
+          plan( plan ),
+          at( at ),
+          steps( steps )
+      {
+         this->inner->rawQuery( "SELECT CONNECTION_ID()" );
+         this->inner->next();
+         id = this->inner->value( 0 ).toString();
+      }
+
+      bool connect( const QString& m, QString& e ) override
+      {
+         return inner->connect( m, e );
+      }
+      bool connect( const QString& h, const QString& d, const QString& u, const QString& p, QString& e ) override
+      {
+         return inner->connect( h, d, u, p, e );
+      }
+      bool transactionActive() const override
+      {
+         return inner->transactionActive();
+      }
+      bool beginTransaction( QString& e ) override
+      {
+         return step( [&] { return inner->beginTransaction( e ); } );
+      }
+      bool commitTransaction( QString& e ) override
+      {
+         const int n = count++;
+         if ( steps )
+         {
+            ++*steps;
+         }
+         if ( plan == Plan::LoseReplyAfterCommit )
+         {
+            inner->commitTransaction( e );
+            forced = 2013;
+            e      = "Lost connection to server during query";
+            return false;
+         }
+         if ( plan == Plan::LoseReplyBeforeCommit )
+         {
+            kill();
+            inner->commitTransaction( e );
+            forced = 2013;
+            e      = "Lost connection to server during query";
+            return false;
+         }
+         if ( plan == Plan::KillBefore && n == at )
+         {
+            kill();
+         }
+         const bool ok = inner->commitTransaction( e );
+         if ( plan == Plan::KillAfter && n == at )
+         {
+            kill();
+         }
+         return ok;
+      }
+      bool rollbackTransaction( QString& e ) override
+      {
+         return inner->rollbackTransaction( e );
+      }
+      void query( const QString& q ) override
+      {
+         step(
+            [&]
+            {
+               inner->query( q );
+               return true;
+            } );
+      }
+      void query( const QStringList& a ) override
+      {
+         step(
+            [&]
+            {
+               inner->query( a );
+               return true;
+            } );
+      }
+      int statusQuery( const QString& q ) override
+      {
+         int s = 0;
+         step(
+            [&]
+            {
+               s = inner->statusQuery( q );
+               return true;
+            } );
+         return s;
+      }
+      int statusQuery( const QStringList& a ) override
+      {
+         int s = 0;
+         step(
+            [&]
+            {
+               s = inner->statusQuery( a );
+               return true;
+            } );
+         return s;
+      }
+      bool next() override
+      {
+         return inner->next();
+      }
+      QVariant value( unsigned i ) override
+      {
+         return inner->value( i );
+      }
+      bool isConnected() override
+      {
+         return inner->isConnected();
+      }
+      QString lastError() override
+      {
+         return inner->lastError();
+      }
+      int lastErrno() override
+      {
+         return inner->lastErrno();
+      }
+      int lastInsertID() override
+      {
+         return inner->lastInsertID();
+      }
+      int lastServerErrno() override
+      {
+         return forced ? forced : inner->lastServerErrno();
+      }
+      bool test_db_connection( const QString& h, const QString& d, const QString& u, const QString& p, QString& e ) override
+      {
+         return inner->test_db_connection( h, d, u, p, e );
+      }
+      bool test_secure_connection( const QString& h,
+                                   const QString& d,
+                                   const QString& u,
+                                   const QString& p,
+                                   const QString& m,
+                                   const QString& w,
+                                   QString&       e ) override
+      {
+         return inner->test_secure_connection( h, d, u, p, m, w, e );
+      }
+      int writeBlobToDB( const QString& f, const QString& p, const int id ) override
+      {
+         int s = 0;
+         step(
+            [&]
+            {
+               s = inner->writeBlobToDB( f, p, id );
+               return true;
+            } );
+         return s;
+      }
+      int readBlobFromDB( const QString& f, const QString& p, const int id ) override
+      {
+         int s = 0;
+         step(
+            [&]
+            {
+               s = inner->readBlobFromDB( f, p, id );
+               return true;
+            } );
+         return s;
+      }
+      void rawQuery( const QString& q ) override
+      {
+         step(
+            [&]
+            {
+               inner->rawQuery( q );
+               return true;
+            } );
+      }
+      int functionQuery( const QStringList& a ) override
+      {
+         int s = 0;
+         step(
+            [&]
+            {
+               s = inner->functionQuery( a );
+               return true;
+            } );
+         return s;
+      }
+      int numRows() override
+      {
+         return inner->numRows();
+      }
+      QString lastDebug() override
+      {
+         return inner->lastDebug();
+      }
+      unsigned long mysqlEscapeString( QByteArray& to, QByteArray& from, unsigned long n ) override
+      {
+         return inner->mysqlEscapeString( to, from, n );
+      }
+
+   private:
+      template <typename F> bool step( F f )
+      {
+         forced      = 0;
+         const int n = count++;
+         if ( steps )
+         {
+            ++*steps;
+         }
+         if ( plan == Plan::KillBefore && n == at )
+         {
+            kill();
+         }
+         const bool ok = f();
+         if ( plan == Plan::KillAfter && n == at )
+         {
+            kill();
+         }
+         return ok;
+      }
+
+      void kill()
+      {
+         admin->exec( "KILL CONNECTION " + id );
+      }
+
+      std::unique_ptr<US_DB2> inner;
+      Admin*                  admin;
+      Plan                    plan;
+      int                     at;
+      std::atomic<int>*       steps;
+      int                     count  = 0;
+      int                     forced = 0;
+      QString                 id;
+};
+
+class US_GmpSigningDb : public ::testing::Test
+{
+   protected:
+      void SetUp() override
+      {
+         env = Env::read();
+         if ( !env.set() )
+         {
+            GTEST_SKIP() << "US3_TEST_GMP_DB_HOST, _NAME, _USER and _ADMIN_USER not set";
+         }
+         ASSERT_TRUE( work.isValid() );
+         QString error;
+         ASSERT_TRUE( admin.open( env, error ) ) << error.toStdString();
+         archive = contents( kFixtures + "/standard.tar" );
+         ASSERT_FALSE( archive.isEmpty() );
+         reviewedPdf = sha256( contents( kFixtures + "/expected/standard.pdf" ) );
+         seed( R"({"signed":[],"to_sign":["1. Admin_UL4, Admin","103. Test, Level3","102. Test, Level2"]})" );
+      }
+
+      //! The run with its report and e-sign rows, the people, and no records.
+      void seed( const QString& status )
+      {
+         for ( const char* t : { "operationRecord",
+                                 "autoflowGMPReportEsignHistory",
+                                 "autoflowGMPReportEsign",
+                                 "autoflowGMPReport",
+                                 "autoflowStages" } )
+         {
+            admin.exec( QString( "DELETE FROM %1" ).arg( t ) );
+         }
+         admin.exec( "DELETE FROM people WHERE personID IN (1, 103, 102, 50, 900)" );
+         for ( int id : { 1, 103, 102, 50, kService } )
+         {
+            const QString pw = id == kService ? kServicePassword : "pw";
+            admin.exec( QString( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, "
+                                 "userlevel, gmpReviewerRole, userNamePAM ) VALUES ( %1, '%2', 'F%1', 'L%1', 'p%1@test', "
+                                 "MD5('%3'), 1, %4, 'NONE', 'pam%1' )" )
+                           .arg( id )
+                           .arg( guidOf( id ), pw )
+                           .arg( id == kService ? 3 : 2 ) );
+         }
+         admin.exec( QString( "INSERT INTO autoflowStages ( autoflowID ) VALUES ( %1 )" ).arg( kRun ) );
+         admin.exec( QString( "INSERT INTO autoflowGMPReport ( ID, autoflowHistoryID, autoflowHistoryName, fileNamePdf, data, "
+                              "html_s ) VALUES ( %1, %2, 'GMP-Run-Alpha', 'report_alpha.pdf', X'%3', '%4' )" )
+                        .arg( kReport )
+                        .arg( kRun )
+                        .arg( QString::fromLatin1( archive.toHex() ),
+                              "<h1>Report</h1><p>Body</p><img src=\"/home/op/r/GMP-Run-Alpha/plot.png\">" ) );
+         admin.exec( QString( "INSERT INTO autoflowGMPReportEsign ( ID, autoflowID, autoflowName, operatorListJson, "
+                              "reviewersListJson, approversListJson, eSignStatusJson, eSignStatusAll ) VALUES ( %1, %2, "
+                              "'GMP-Run-Alpha', '[\"1. Admin_UL4, Admin\"]', '[\"103. Test, Level3\"]', "
+                              "'[\"102. Test, Level2\"]', '%3', 'NO' )" )
+                        .arg( kEsign )
+                        .arg( kRun )
+                        .arg( status ) );
+         seededStatus = status;
+      }
+
+      //! New connections as the service login; the commit's (the third) is
+      //! killable.
+      US_GmpDbSigningStore::Connect connector( KillableDb::Plan  plan  = KillableDb::Plan::None,
+                                               int               at    = -1,
+                                               std::atomic<int>* steps = nullptr )
+      {
+         auto opened = std::make_shared<int>( 0 );
+         return [this, plan, at, steps, opened]( QString& error ) -> std::unique_ptr<IUS_DB2>
+         {
+            auto db = std::make_unique<US_DB2>();
+            if ( !db->connectAuthenticated(
+                    env.host, env.name, env.user, env.password, guidOf( kService ), kServicePassword, error ) )
+            {
+               return nullptr;
+            }
+            const bool commitConnection = ++*opened == 3;
+            return std::make_unique<KillableDb>(
+               std::move( db ), &admin, commitConnection ? plan : KillableDb::Plan::None, at, commitConnection ? steps : nullptr );
+         };
+      }
+
+      US_GmpSignRequest request( const char* operationID, int person ) const
+      {
+         US_GmpSignRequest q;
+         q.operationID       = QUuid( QString( operationID ) );
+         q.reportID          = kReport;
+         q.autoflowID        = kRun;
+         q.reviewedPdfSha256 = person == 1 ? reviewedPdf : QByteArray();
+         q.decision          = US_GmpDecision::Approve;
+         q.comment           = "Checked";
+         q.confirmMethod     = "password";
+         q.confirmedAt       = "2026-11-29T09:59:00Z";
+         return q;
+      }
+
+      US_GmpSignResult sign( IUS_GmpSigningStore& store, int person, const US_GmpSignRequest& q )
+      {
+         US_GmpSigningOperation op( store, clock, work.path() );
+         return op.sign( { person, guidOf( person ) }, q );
+      }
+
+      US_GmpSignResult sign( int person, const US_GmpSignRequest& q, int lockWait = 5 )
+      {
+         US_GmpDbSigningStore store( connector(), kClient, lockWait );
+         return sign( store, person, q );
+      }
+
+      //! The archive in the report row.
+      QStringList storedMembers()
+      {
+         const QByteArray bytes = QByteArray::fromHex(
+            admin.one( QString( "SELECT HEX(data) FROM autoflowGMPReport WHERE ID = %1" ).arg( kReport ) ).toLatin1() );
+         const QString path = work.filePath( "stored.tar" );
+         QFile         f( path );
+         EXPECT_TRUE( f.open( QIODevice::WriteOnly ) );
+         f.write( bytes );
+         f.close();
+         QStringList members;
+         QString     error;
+         EXPECT_TRUE( US_GmpReportArchive::list( path, members, error ) ) << error.toStdString();
+         return members;
+      }
+
+      //! Nothing of the signature is in the database.
+      void expectNothing( const char* operationID )
+      {
+         EXPECT_EQ( admin.one( QString( "SELECT COUNT(*) FROM operationRecord WHERE operationID = '%1'" ).arg( operationID ) ),
+                    "0" );
+         EXPECT_EQ( admin.one( QString( "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ),
+                    seededStatus );
+         EXPECT_EQ( admin.one( QString( "SELECT data IS NULL FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ), "1" );
+         EXPECT_EQ( admin.one( QString( "SELECT SHA2(data, 256) FROM autoflowGMPReport WHERE ID = %1" ).arg( kReport ) ),
+                    QString::fromLatin1( sha256( archive ) ) );
+         EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReportEsignHistory" ), "0" );
+         expectStagesFree();
+      }
+
+      //! The signature of \a person is there once, whole, with its receipt.
+      void expectWhole( const char* operationID, int person, bool final )
+      {
+         const QStringList op = admin.row( QString( "SELECT COUNT(*), receipt, actingPersonID, authPersonID, client, kind FROM "
+                                                    "operationRecord WHERE operationID = '%1'" )
+                                              .arg( operationID ),
+                                           6 );
+         ASSERT_EQ( op.value( 0 ), "1" );
+         US_GmpSignResult receipt;
+         EXPECT_TRUE( US_GmpSignResult::fromJson( op.value( 1 ).toUtf8(), receipt ) );
+         EXPECT_EQ( receipt.outcome, US_GmpOutcome::Completed );
+         EXPECT_EQ( op.value( 2 ), QString::number( person ) );
+         EXPECT_EQ( op.value( 3 ), QString::number( kService ) );
+         EXPECT_EQ( op.value( 4 ), QString( kClient ) );
+         EXPECT_EQ( op.value( 5 ), QString( "gmp.sign" ) );
+
+         const QString     table = final ? "autoflowGMPReportEsignHistory" : "autoflowGMPReportEsign";
+         const QStringList e     = admin.row(
+            QString( "SELECT eSignStatusJson, eSignStatusAll, LEFT(data, 5), rowUpdatedBy, rowUpdatedVia FROM %1 WHERE ID = %2" )
+               .arg( table )
+               .arg( kEsign ),
+            5 );
+         ASSERT_EQ( e.size(), 5 ) << table.toStdString();
+         US_GmpEsignStatus status;
+         QString           error;
+         ASSERT_TRUE( US_GmpEsignStatus::parse( e[0], status, error ) ) << error.toStdString();
+         int times = 0;
+         for ( const US_GmpSignature& s : status.signatures() )
+         {
+            times += US_GmpEsignStatus::personIdOf( s.label ) == person ? 1 : 0;
+         }
+         EXPECT_EQ( times, 1 );
+         EXPECT_EQ( e[1], final ? "YES" : "NO" );
+         EXPECT_EQ( e[2], "%PDF-" );
+         EXPECT_EQ( e[3], QString::number( person ) );
+         EXPECT_EQ( e[4], QString( kClient ) );
+         EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReportEsign" ), final ? "0" : "1" );
+         EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReportEsignHistory" ), final ? "1" : "0" );
+
+         EXPECT_NE( admin.one( QString( "SELECT SHA2(data, 256) FROM autoflowGMPReport WHERE ID = %1" ).arg( kReport ) ),
+                    QString::fromLatin1( sha256( archive ) ) );
+         const QStringList members = storedMembers();
+         EXPECT_TRUE( members.contains( "GMP-Run-Alpha/eSignatures.pdf" ) );
+         EXPECT_TRUE( members.contains( "GMP-Run-Alpha/report_alpha.pdf" ) );
+         expectStagesFree();
+      }
+
+      void expectStagesFree()
+      {
+         EXPECT_EQ( admin.row( QString( "SELECT reporting, esigning FROM autoflowStages WHERE autoflowID = %1" ).arg( kRun ), 2 ),
+                    QStringList() << "unknown" << "unknown" );
+      }
+
+      //! The e-sign state just before the final signature, by 102.
+      static QString beforeFinal()
+      {
+         return R"j({"signed":[{"1. Admin_UL4, Admin":{"Comment":"a","Decision":"Approve","timeDate":"11-28-2026 10:00:00 (UTC)"}},)j"
+                R"j({"103. Test, Level3":{"Comment":"b","Decision":"Approve","timeDate":"11-28-2026 11:00:00 (UTC)"}}],)j"
+                R"j("to_sign":["102. Test, Level2"]})j";
+      }
+
+      Env           env;
+      Admin         admin;
+      QTemporaryDir work;
+      FixedClock    clock;
+      QByteArray    archive;
+      QByteArray    reviewedPdf;
+      QString       seededStatus;
+};
+
+const char* const kOp = "6f1c1e5e-0000-4000-8000-000000000001";
+
+TEST_F( US_GmpSigningDb, SignsThroughTheProceduresAsTheSigner )
+{
+   const US_GmpSignResult r = sign( 1, request( kOp, 1 ) );
+   ASSERT_EQ( r.outcome, US_GmpOutcome::Completed ) << r.reason.toStdString() << ": " << r.message.toStdString();
+   EXPECT_EQ( r.nextSignerID, 103 );
+   expectWhole( kOp, 1, false );
+
+   // The retry returns the receipt; the e-sign row is untouched by it.
+   const QString version = admin.one( QString( "SELECT rowVersion FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) );
+   EXPECT_EQ( sign( 1, request( kOp, 1 ) ).toJson(), r.toJson() );
+   EXPECT_EQ( admin.one( QString( "SELECT rowVersion FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ), version );
+}
+
+TEST_F( US_GmpSigningDb, FinalSignatureMovesTheRecordToHistoryInTheSameCommit )
+{
+   seed( beforeFinal() );
+   const US_GmpSignResult r = sign( 102, request( kOp, 102 ) );
+   ASSERT_EQ( r.outcome, US_GmpOutcome::Completed ) << r.reason.toStdString() << ": " << r.message.toStdString();
+   EXPECT_TRUE( r.allSigned );
+   expectWhole( kOp, 102, true );
+   EXPECT_EQ( sign( 102, request( kOp, 102 ) ).toJson(), r.toJson() );
+   EXPECT_EQ( sign( 102, request( "6f1c1e5e-0000-4000-8000-0000000000ee", 102 ) ).reason, QString( "already_signed" ) );
+}
+
+TEST_F( US_GmpSigningDb, CommentReachesTheRecordUnchanged )
+{
+   US_GmpSignRequest q = request( kOp, 1 );
+   q.comment           = QString::fromUtf8( "Zeile eins: \xC3\xA4\xC3\xB6\xC3\xBC \xE6\x97\xA5\xE6\x9C\xAC \xF0\x9F\x99\x82\n"
+                                            "line two 'quoted' \"double\" \\ back <b>&</b>" );
+   while ( q.comment.toUtf8().size() < US_GmpSignRequest::maxCommentBytes - 4 )
+   {
+      q.comment += QString::fromUtf8( "\xE6\x97\xA5" );
+   }
+   const US_GmpSignResult r = sign( 1, q );
+   ASSERT_EQ( r.outcome, US_GmpOutcome::Completed ) << r.toJson().toStdString();
+   US_GmpEsignStatus status;
+   QString           error;
+   ASSERT_TRUE( US_GmpEsignStatus::parse(
+      admin.one( QString( "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ), status, error ) );
+   ASSERT_EQ( status.signatures().size(), 1 );
+   EXPECT_EQ( status.signatures().first().comment, q.comment );
+}
+
+TEST_F( US_GmpSigningDb, KilledConnectionLeavesNothingOrOneWholeSignature )
+{
+   const QString first = seededStatus;
+   for ( const bool final : { false, true } )
+   {
+      const int person = final ? 102 : 1;
+      seed( final ? beforeFinal() : first );
+
+      // Count the commit's steps.
+      std::atomic<int> steps( 0 );
+      {
+         US_GmpDbSigningStore store( connector( KillableDb::Plan::None, -1, &steps ), kClient, 5 );
+         ASSERT_EQ( sign( store, person, request( kOp, person ) ).outcome, US_GmpOutcome::Completed );
+      }
+      ASSERT_GT( steps.load(), 10 );
+      SCOPED_TRACE( QString( "final %1, %2 steps" ).arg( final ).arg( steps.load() ).toStdString() );
+
+      int whole = 0, nothing = 0;
+      for ( int at = 0; at < steps.load(); ++at )
+      {
+         for ( const KillableDb::Plan plan : { KillableDb::Plan::KillBefore, KillableDb::Plan::KillAfter } )
+         {
+            SCOPED_TRACE(
+               QString( "%1 step %2" ).arg( plan == KillableDb::Plan::KillBefore ? "before" : "after" ).arg( at ).toStdString() );
+            seed( final ? beforeFinal() : first );
+            US_GmpDbSigningStore   store( connector( plan, at ), kClient, 5 );
+            const US_GmpSignResult r = sign( store, person, request( kOp, person ) );
+            if ( r.outcome == US_GmpOutcome::Completed )
+            {
+               ++whole;
+               expectWhole( kOp, person, final );
+            }
+            else
+            {
+               ++nothing;
+               EXPECT_TRUE( r.outcome == US_GmpOutcome::Failed || r.outcome == US_GmpOutcome::Busy ) << r.toJson().toStdString();
+               expectNothing( kOp );
+            }
+            // The retry completes it, once, without waiting on a stranded lock.
+            const US_GmpSignResult retry = sign( person, request( kOp, person ) );
+            ASSERT_EQ( retry.outcome, US_GmpOutcome::Completed ) << retry.toJson().toStdString();
+            expectWhole( kOp, person, final );
+            if ( HasFatalFailure() )
+            {
+               return;
+            }
+         }
+      }
+      EXPECT_GT( nothing, 0 );
+      EXPECT_GT( whole, 0 );
+   }
+}
+
+TEST_F( US_GmpSigningDb, LostCommitReplyIsResolvedByTheRecord )
+{
+   {
+      US_GmpDbSigningStore   store( connector( KillableDb::Plan::LoseReplyAfterCommit ), kClient, 5 );
+      const US_GmpSignResult r = sign( store, 1, request( kOp, 1 ) );
+      EXPECT_EQ( r.outcome, US_GmpOutcome::Completed ) << r.toJson().toStdString();
+      expectWhole( kOp, 1, false );
+   }
+   seed( seededStatus );
+   {
+      US_GmpDbSigningStore   store( connector( KillableDb::Plan::LoseReplyBeforeCommit ), kClient, 5 );
+      const US_GmpSignResult r = sign( store, 1, request( kOp, 1 ) );
+      EXPECT_EQ( r.outcome, US_GmpOutcome::Failed ) << r.toJson().toStdString();
+      EXPECT_EQ( r.reason, QString( "not_committed" ) );
+      expectNothing( kOp );
+   }
+}
+
+//! Passes reads and lookups through; on commit it runs \a between first, as
+//! another writer between prepare and commit, or keeps the prepared commit
+//! instead of making it.
+class InterposedStore : public IUS_GmpSigningStore
+{
+   public:
+      InterposedStore( IUS_GmpSigningStore& real, const QString& keep ) : real( real ), keepDir( keep )
+      {
+      }
+
+      std::function<void()>        between;
+      bool                         hold = false;
+      US_GmpSnapshot               snapshot;
+      US_GmpPrepared               prepared;
+
+      US_GmpResult<US_GmpSnapshot> read( int r, int a, const QString& d ) override
+      {
+         return real.read( r, a, d );
+      }
+      US_GmpResult<US_GmpOperation> findOperation( const QUuid& id ) override
+      {
+         return real.findOperation( id );
+      }
+      US_GmpResult<US_GmpSignResult> commit( const US_GmpSnapshot& s, const US_GmpPrepared& p ) override
+      {
+         if ( between )
+         {
+            between();
+         }
+         if ( !hold )
+         {
+            return real.commit( s, p );
+         }
+         // The operation's work directory goes when it returns; keep its files.
+         snapshot = s;
+         prepared = p;
+         QDir().mkpath( keepDir );
+         prepared.archivePath = QDir( keepDir ).filePath( "signed.tar" );
+         prepared.sheetPath   = QDir( keepDir ).filePath( "eSignatures.pdf" );
+         QFile::copy( p.archivePath, prepared.archivePath );
+         QFile::copy( p.sheetPath, prepared.sheetPath );
+         return US_GmpResult<US_GmpSignResult>::fail( US_GmpStoreStatus::Failed, "held" );
+      }
+
+   private:
+      IUS_GmpSigningStore& real;
+      QString              keepDir;
+};
+
+TEST_F( US_GmpSigningDb, ConcurrentCommitsSignOnce )
+{
+   // Two attempts by the same signer, prepared from the same state, commit at once.
+   US_GmpDbSigningStore store( connector(), kClient, 10 );
+   InterposedStore      a( store, work.filePath( "a" ) ), b( store, work.filePath( "b" ) );
+   a.hold = b.hold = true;
+   sign( a, 1, request( "6f1c1e5e-0000-4000-8000-00000000000a", 1 ) );
+   sign( b, 1, request( "6f1c1e5e-0000-4000-8000-00000000000b", 1 ) );
+   ASSERT_FALSE( a.prepared.archivePath.isEmpty() );
+   ASSERT_FALSE( b.prepared.archivePath.isEmpty() );
+
+   US_GmpResult<US_GmpSignResult> ra, rb;
+   std::thread                    ta(
+      [&]
+      {
+         US_GmpDbSigningStore s( connector(), kClient, 10 );
+         ra = s.commit( a.snapshot, a.prepared );
+      } );
+   std::thread tb(
+      [&]
+      {
+         US_GmpDbSigningStore s( connector(), kClient, 10 );
+         rb = s.commit( b.snapshot, b.prepared );
+      } );
+   ta.join();
+   tb.join();
+   EXPECT_EQ( ( ra.status == US_GmpStoreStatus::Ok ) + ( rb.status == US_GmpStoreStatus::Ok ), 1 )
+      << ra.error.toStdString() << " / " << rb.error.toStdString();
+   const US_GmpResult<US_GmpSignResult>& loser = ra.status == US_GmpStoreStatus::Ok ? rb : ra;
+   EXPECT_EQ( loser.status, US_GmpStoreStatus::Changed ) << loser.error.toStdString();
+   expectWhole( ra.status == US_GmpStoreStatus::Ok ? "6f1c1e5e-0000-4000-8000-00000000000a"
+                                                   : "6f1c1e5e-0000-4000-8000-00000000000b",
+                1,
+                false );
+}
+
+TEST_F( US_GmpSigningDb, ConcurrentRetriesOfOneOperationRecordItOnce )
+{
+   US_GmpDbSigningStore store( connector(), kClient, 10 );
+   InterposedStore      a( store, work.filePath( "a" ) );
+   a.hold = true;
+   sign( a, 1, request( kOp, 1 ) );
+   ASSERT_FALSE( a.prepared.archivePath.isEmpty() );
+
+   US_GmpResult<US_GmpSignResult> r1, r2;
+   std::thread                    t1(
+      [&]
+      {
+         US_GmpDbSigningStore s( connector(), kClient, 10 );
+         r1 = s.commit( a.snapshot, a.prepared );
+      } );
+   std::thread t2(
+      [&]
+      {
+         US_GmpDbSigningStore s( connector(), kClient, 10 );
+         r2 = s.commit( a.snapshot, a.prepared );
+      } );
+   t1.join();
+   t2.join();
+   EXPECT_EQ( ( r1.status == US_GmpStoreStatus::Ok ) + ( r2.status == US_GmpStoreStatus::Ok ), 1 );
+   const US_GmpResult<US_GmpSignResult>& other = r1.status == US_GmpStoreStatus::Ok ? r2 : r1;
+   EXPECT_EQ( other.status, US_GmpStoreStatus::Duplicate ) << other.error.toStdString();
+   expectWhole( kOp, 1, false );
+}
+
+TEST_F( US_GmpSigningDb, ReassignmentBetweenPrepareAndCommitIsAConflict )
+{
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   InterposedStore      s( store, work.filePath( "s" ) );
+   s.between = [this]
+   {
+      admin.exec(
+         QString(
+            "UPDATE autoflowGMPReportEsign SET reviewersListJson = '[\"50. L50, F50\"]', "
+            "eSignStatusJson = '{\"signed\":[],\"to_sign\":[\"1. Admin_UL4, Admin\",\"50. L50, F50\",\"102. Test, Level2\"]}' "
+            "WHERE ID = %1" )
+            .arg( kEsign ) );
+   };
+   const US_GmpSignResult r = sign( s, 1, request( kOp, 1 ) );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::Conflict );
+   EXPECT_EQ( r.reason, QString( "report_changed" ) );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+   EXPECT_EQ( admin.one( QString( "SELECT SHA2(data, 256) FROM autoflowGMPReport WHERE ID = %1" ).arg( kReport ) ),
+              QString::fromLatin1( sha256( archive ) ) );
+}
+
+TEST_F( US_GmpSigningDb, HtmlOnlyChangeBetweenPrepareAndCommitIsAConflict )
+{
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   InterposedStore      s( store, work.filePath( "s" ) );
+   s.between = [this]
+   { admin.exec( QString( "UPDATE autoflowGMPReport SET html_s = '<h1>Regenerated</h1>' WHERE ID = %1" ).arg( kReport ) ); };
+   const US_GmpSignResult r = sign( s, 1, request( kOp, 1 ) );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::Conflict );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+   EXPECT_EQ( admin.one( QString( "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ),
+              seededStatus );
+}
+
+TEST_F( US_GmpSigningDb, HeldRunLockTimesOutAsBusy )
+{
+   Admin   holder;
+   QString error;
+   ASSERT_TRUE( holder.open( env, error ) ) << error.toStdString();
+   ASSERT_TRUE( holder.db.beginTransaction( error ) ) << error.toStdString();
+   holder.row( QString( "SELECT reporting FROM autoflowStages WHERE autoflowID = %1 FOR UPDATE" ).arg( kRun ), 1 );
+
+   const US_GmpSignResult r = sign( 1, request( kOp, 1 ), 1 );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::Busy ) << r.toJson().toStdString();
+   expectNothing( kOp );
+
+   ASSERT_TRUE( holder.db.rollbackTransaction( error ) ) << error.toStdString();
+   EXPECT_EQ( sign( 1, request( kOp, 1 ), 1 ).outcome, US_GmpOutcome::Completed );
+}
+
+TEST_F( US_GmpSigningDb, MissingStagesRowFails )
+{
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   InterposedStore      s( store, work.filePath( "s" ) );
+   s.between                = [this] { admin.exec( QString( "DELETE FROM autoflowStages WHERE autoflowID = %1" ).arg( kRun ) ); };
+   const US_GmpSignResult r = sign( s, 1, request( kOp, 1 ) );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::Failed );
+   EXPECT_EQ( r.reason, QString( "run_missing" ) );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+}
+
+TEST_F( US_GmpSigningDb, RunFlagsAndClaims )
+{
+   const QString stage = QString( "UPDATE autoflowStages SET %1 = %2 WHERE autoflowID = " ) + QString::number( kRun );
+   admin.exec( stage.arg( "reporting", "'STARTED'" ) );
+   EXPECT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Busy );
+   admin.exec( stage.arg( "reporting", "'unknown'" ) );
+   admin.exec( stage.arg( "esigning", "'STARTED'" ) );
+   EXPECT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Busy );
+   admin.exec( stage.arg( "esigning", "'unknown'" ) );
+
+   // A live claim on reporting is a lock; an expired one is not.
+   const QString claim = "JSON_OBJECT( 'owner', 'o-1', 'kind', 'person', 'person', 50, 'host', 'h', 'program', 'us_reporter_gmp', "
+                         "'since', UTC_TIMESTAMP(), 'renewed', UTC_TIMESTAMP(), 'expires', %1 )";
+   admin.exec( stage.arg( "reporting", claim.arg( "UTC_TIMESTAMP() + INTERVAL 5 MINUTE" ) ) );
+   EXPECT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Busy );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+   admin.exec( stage.arg( "reporting", claim.arg( "UTC_TIMESTAMP() - INTERVAL 1 MINUTE" ) ) );
+   EXPECT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Completed );
+}
+
+TEST_F( US_GmpSigningDb, SignerIsCheckedAtCommit )
+{
+   for ( const char* change : { "activated = 0", "account_enabled = 0", "userlevel = 1" } )
+   {
+      SCOPED_TRACE( change );
+      seed( seededStatus );
+      admin.exec( QString( "UPDATE people SET %1 WHERE personID = 1" ).arg( change ) );
+      EXPECT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::NotEligible );
+      expectNothing( kOp );
+   }
+   seed( seededStatus );
+   US_GmpDbSigningStore   store( connector(), kClient, 5 );
+   US_GmpSigningOperation op( store, clock, work.path() );
+   const US_GmpSignResult r = op.sign( { 1, guidOf( 103 ) }, request( kOp, 1 ) );
+   EXPECT_EQ( r.reason, QString( "unknown_signer" ) );
+   expectNothing( kOp );
+}
+
+TEST_F( US_GmpSigningDb, ReportOfAnotherRunIsRefused )
+{
+   US_GmpSignRequest q = request( kOp, 1 );
+   q.autoflowID        = kRun + 1;
+   EXPECT_EQ( sign( 1, q ).reason, QString( "unknown_report" ) );
+   expectNothing( kOp );
+}
+} // namespace

@@ -7,3 +7,7 @@ reporter's `tar -cvf` makes them.  `archives/expected/` holds the primary PDF
 the plugin's viewer serves from each.  The signing library is tested against
 the same files, so the viewer and the signer select the same PDF.  Update the
 copies together with the plugin's.
+
+`aggregate_version_vectors.json` is a copy of us3_sql
+`tests/aggregate_version_vectors.json` (branch issue-1352-row-versions at
+578d471), the agg-v1 encoding's test vectors.  Update it with us3_sql's.

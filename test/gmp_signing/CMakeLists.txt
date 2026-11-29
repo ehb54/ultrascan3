@@ -19,3 +19,20 @@ gtest_discover_tests(test_us_gmp_signing
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         DISCOVERY_TIMEOUT 60
         )
+
+# The commit proof on a disposable database loaded with us3_sql.  Skipped
+# unless US3_TEST_GMP_DB_* name one; see db/test_gmp_signing_db.cpp.
+add_executable(test_gmp_signing_db
+        test_us_gmp_signing_main.cpp
+        db/test_gmp_signing_db.cpp
+        )
+target_link_libraries(test_gmp_signing_db PRIVATE UltraScan3::GmpSigning_Static Qt::Gui gtest)
+set_target_properties(test_gmp_signing_db PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_compile_definitions(test_gmp_signing_db PRIVATE GMP_SIGNING_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+gtest_discover_tests(test_gmp_signing_db
+        PROPERTIES
+            LABELS gtest-db-gmp-signing
+            TIMEOUT 1800
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        DISCOVERY_TIMEOUT 60
+        )
