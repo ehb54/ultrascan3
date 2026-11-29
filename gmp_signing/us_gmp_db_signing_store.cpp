@@ -13,6 +13,7 @@
 
 const char* const US_GmpDbSigningStore::kind         = "gmp.sign";
 const char* const US_GmpDbSigningStore::reassignKind = "gmp.reassign";
+const char* const US_GmpDbSigningStore::publishKind  = "gmp.publish";
 
 namespace
 {
@@ -628,6 +629,288 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::reassign( const US_GmpRea
    US_GmpSignResult receipt = US_GmpSignResult::make( US_GmpOutcome::Completed, "", "The signers were reassigned" );
    const QJsonArray toSign  = QJsonDocument::fromJson( r.eSignStatusJson.toUtf8() ).object().value( "to_sign" ).toArray();
    receipt.nextSignerID     = toSign.isEmpty() ? 0 : toSign.at( 0 ).toString().section( '.', 0, 0 ).toInt();
+   if ( !::run( d,
+                QString( "UPDATE operationRecord SET receipt = %1 WHERE operationID = %2" )
+                   .arg( literal( d, QString::fromUtf8( receipt.toJson() ) ), op ),
+                error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( !transaction.commit( error ) )
+   {
+      const int code = d.lastServerErrno();
+      if ( code == kServerLost || code == kServerGone )
+      {
+         return fail< US_GmpSignResult >( US_GmpStoreStatus::Unknown, error );
+      }
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   return R::ok( receipt );
+}
+
+QByteArray US_GmpPublication::requestSha256() const
+{
+   bool             archiveOk = false, htmlOk = false;
+   const QByteArray archive   = fileSha256( archivePath, archiveOk );
+   const QByteArray html      = fileSha256( htmlPath, htmlOk );
+   if ( !archiveOk || !htmlOk )
+   {
+      return QByteArray();
+   }
+   QJsonObject o;
+   o.insert( "reporter_person_id", reporter.personID );
+   o.insert( "reporter_guid", reporter.personGUID );
+   o.insert( "autoflow_id", autoflowID );
+   o.insert( "autoflow_status_id", autoflowStatusID );
+   o.insert( "run_name", runName );
+   o.insert( "protocol_name", protocolName );
+   o.insert( "file_name_pdf", fileNamePdf );
+   o.insert( "archive_sha256", QString::fromLatin1( archive ) );
+   o.insert( "html_sha256", QString::fromLatin1( html ) );
+   o.insert( "reporting", reportingJson );
+   return QCryptographicHash::hash( QJsonDocument( o ).toJson( QJsonDocument::Compact ), QCryptographicHash::Sha256 ).toHex();
+}
+
+US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::publish( const US_GmpPublication& p )
+{
+   using R                        = US_GmpResult< US_GmpSignResult >;
+   const QByteArray requestSha256 = p.requestSha256();
+   if ( requestSha256.isEmpty() )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "Could not read the report files" );
+   }
+   QString                          error;
+   const std::unique_ptr< IUS_DB2 > db = connect( error );
+   if ( !db )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "Could not connect: " + error );
+   }
+   IUS_DB2&      d   = *db;
+   const int     run = p.autoflowID;
+   const QString op  = literal( d, p.operationID.toString( QUuid::WithoutBraces ) );
+
+   if ( !::run( d,
+                QString( "SET @US3_ACTING_ID = %1, @US3_CLIENT = %2, @US3_COORDINATED = 1, "
+                         "SESSION innodb_lock_wait_timeout = %3" )
+                   .arg( p.reporter.personID )
+                   .arg( literal( d, client.left( 64 ) ) )
+                   .arg( lockWaitSeconds ),
+                error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+
+   // A retry of a committed write gets its receipt, though the run has since
+   // moved on.  A locking read waits for a commit of it still in progress.
+   const auto recorded = [&]( US_GmpResult< US_GmpSignResult >& out ) -> bool
+   {
+      QList< QStringList > record;
+      if ( !rows( d,
+                  QString( "SELECT requestSHA256, receipt, kind FROM operationRecord WHERE operationID = %1 LOCK IN SHARE MODE" )
+                     .arg( op ),
+                  3, record, error ) )
+      {
+         out = fail< US_GmpSignResult >( statusOf( d ), error );
+         return true;
+      }
+      if ( record.isEmpty() )
+      {
+         return false;
+      }
+      US_GmpSignResult receipt;
+      if ( record[ 0 ][ 2 ] != publishKind || record[ 0 ][ 0 ].toLatin1() != requestSha256 ||
+           !US_GmpSignResult::fromJson( record[ 0 ][ 1 ].toUtf8(), receipt ) )
+      {
+         out = fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The operation ID belongs to a different request",
+                                         "request_mismatch" );
+         return true;
+      }
+      out = R::ok( receipt );
+      return true;
+   };
+   US_GmpResult< US_GmpSignResult > earlier;
+   if ( recorded( earlier ) )
+   {
+      return earlier;
+   }
+
+   US_DB2Transaction transaction( db.get() );
+   if ( !transaction.begin( error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+
+   // The run lock.  A report is written once: a reporting stage that is
+   // taken, started or done means it is being or has been written.
+   QList< QStringList > found;
+   if ( !rows( d, QString( "SELECT reporting, esigning FROM autoflowStages WHERE autoflowID = %1 FOR UPDATE" ).arg( run ), 2,
+               found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.isEmpty() )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The run has no stages row", "run_missing" );
+   }
+   if ( found[ 0 ][ 0 ] != "unknown" )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The run's report is being or has been written",
+                                       "report_exists" );
+   }
+   if ( found[ 0 ][ 1 ] == "STARTED" )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Busy, "The run is being signed", "run_locked" );
+   }
+   QByteArray  version;
+   QStringList reportIDs;
+   if ( !aggregateVersion( d, run, true, version, reportIDs, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( !rows( d,
+               QString( "SELECT personGUID, activated, account_enabled FROM people WHERE personID = %1 LOCK IN SHARE MODE" )
+                  .arg( p.reporter.personID ),
+               3, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.isEmpty() || found[ 0 ][ 0 ] != p.reporter.personGUID )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The reporter is not this person", "unknown_signer" );
+   }
+   if ( found[ 0 ][ 1 ].toInt() == 0 || found[ 0 ][ 2 ].toInt() == 0 )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The reporter's account is not active", "inactive" );
+   }
+
+   if ( !::run( d,
+                QString( "INSERT INTO operationRecord ( operationID, kind, roots, actingPersonID, authPersonID, client, "
+                         "requestSHA256 ) VALUES ( %1, %2, %3, %4, NULLIF( @US3_ID, 0 ), @US3_CLIENT, %5 )" )
+                   .arg( op, literal( d, publishKind ),
+                         literal( d, QString( "[{\"aggregate\":\"gmpReport\",\"id\":%1}]" ).arg( run ) ) )
+                   .arg( p.reporter.personID )
+                   .arg( literal( d, QString::fromLatin1( requestSha256 ) ) ),
+                error ) )
+   {
+      if ( d.lastServerErrno() != kDuplicateKey )
+      {
+         return fail< US_GmpSignResult >( statusOf( d ), error );
+      }
+      // Another attempt with this ID committed first.
+      US_GmpResult< US_GmpSignResult > other;
+      if ( recorded( other ) )
+      {
+         return other;
+      }
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The operation was recorded but cannot be read" );
+   }
+   if ( !reportIDs.isEmpty() )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The run already has a report", "report_exists" );
+   }
+
+   // The run moves to E-SIGNATURES from REPORT; one already there stays.
+   if ( !rows( d, QString( "SELECT status FROM autoflow WHERE ID = %1 FOR UPDATE" ).arg( run ), 1, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.isEmpty() )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The run is not in progress", "run_missing" );
+   }
+   const QString runStatus = found[ 0 ][ 0 ];
+   if ( runStatus != "REPORT" && runStatus != "E-SIGNATURES" )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The run is at " + runStatus + ", not ready for its report",
+                                       "run_not_reportable" );
+   }
+
+   // Signing starts from the assigned lists, in order, with nothing signed.
+   if ( !rows( d,
+               QString( "SELECT ID, operatorListJson, reviewersListJson, approversListJson "
+                        "FROM autoflowGMPReportEsign WHERE autoflowID = %1" )
+                  .arg( run ),
+               4, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.isEmpty() )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The run has no e-signature record", "esign_record_missing" );
+   }
+   const QString eSignID = found[ 0 ][ 0 ];
+   QJsonArray    toSign;
+   for ( int list = 1; list <= 3; ++list )
+   {
+      for ( const QJsonValue& v : QJsonDocument::fromJson( found[ 0 ][ list ].toUtf8() ).array() )
+      {
+         toSign.append( v.toString() );
+      }
+   }
+   if ( toSign.isEmpty() )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "No one is assigned to sign the report", "no_signers" );
+   }
+   QJsonObject start;
+   start.insert( "to_sign", toSign );
+   const QString eSignStatusJson = QString::fromUtf8( QJsonDocument( start ).toJson( QJsonDocument::Compact ) );
+
+   // The writes, each through its procedure.
+   if ( !procedure( d,
+                    QStringList() << "new_autoflow_gmp_report_record" << QString::number( run ) << p.runName << p.protocolName
+                                  << p.fileNamePdf,
+                    error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   const int reportID = d.lastInsertID();
+   if ( reportID <= 0 )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The report row was not created" );
+   }
+   if ( !upload( d, p.archivePath, "upload_gmpReportData", reportID, error ) ||
+        !upload( d, p.htmlPath, "upload_gmpReportData_html", reportID, error ) ||
+        !procedure( d,
+                    QStringList() << "update_autoflowStatusReport_record" << QString::number( p.autoflowStatusID )
+                                  << QString::number( run ) << p.reportingJson,
+                    error ) ||
+        ( runStatus == "REPORT" &&
+          !procedure( d, QStringList() << "update_autoflow_at_report_from" << QString::number( run ) << "REPORT", error ) ) ||
+        !procedure( d,
+                    QStringList() << "update_gmp_review_record_by_esigner" << eSignID << QString::number( run ) << eSignStatusJson
+                                  << "NO",
+                    error ) ||
+        !procedure( d, QStringList() << "new_autoflow_history_record" << QString::number( run ), error ) ||
+        !procedure( d, QStringList() << "delete_autoflow_record_by_id" << QString::number( run ), error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+
+   // The writes landed.
+   bool             archiveOk = false, htmlOk = false;
+   const QByteArray archive   = fileSha256( p.archivePath, archiveOk );
+   const QByteArray html      = fileSha256( p.htmlPath, htmlOk );
+   if ( !rows( d,
+               QString( "SELECT SHA2( r.data, 256 ), SHA2( r.html_s, 256 ), "
+                        "( SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %2 ), "
+                        "( SELECT COUNT(*) FROM autoflowHistory WHERE ID = %1 ), "
+                        "( SELECT COUNT(*) FROM autoflow WHERE ID = %1 ), "
+                        "( SELECT reporting FROM autoflowStages WHERE autoflowID = %1 ) "
+                        "FROM autoflowGMPReport r WHERE r.ID = %3 AND r.autoflowHistoryID = %1" )
+                  .arg( QString::number( run ), eSignID, QString::number( reportID ) ),
+               6, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( !archiveOk || !htmlOk || found.size() != 1 ||
+        found[ 0 ] != QStringList{ QString::fromLatin1( archive ), QString::fromLatin1( html ), eSignStatusJson, "1", "0",
+                                   "COMPLETED" } )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The report did not read back as written" );
+   }
+
+   US_GmpSignResult receipt = US_GmpSignResult::make( US_GmpOutcome::Completed, "", "The report was stored" );
+   receipt.nextSignerID     = toSign.at( 0 ).toString().section( '.', 0, 0 ).toInt();
    if ( !::run( d,
                 QString( "UPDATE operationRecord SET receipt = %1 WHERE operationID = %2" )
                    .arg( literal( d, QString::fromUtf8( receipt.toJson() ) ), op ),

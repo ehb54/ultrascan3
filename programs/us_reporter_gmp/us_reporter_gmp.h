@@ -186,6 +186,7 @@ class US_ReporterGMP : public US_Widgets
         QString JsonMask_perChan_loaded; //!< Loaded per-channel JSON mask
 
         bool GMP_report;                 //!< Flag for GMP report
+        bool                    report_published = false;   //!< write_gmp_report_DB stored the report
 
         US_Plot*                plotLayout1 = nullptr; //!< Plot layout 1
         US_Plot*                plotLayout2 = nullptr; //!< Plot layout 2

@@ -1010,6 +1010,151 @@ TEST_F( US_GmpSigningDb, ReportStoredWithoutHtmlOrArchiveIsNotSignable )
    EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
 }
 
+// Writing the run's report: once, in one transaction.
+class US_GmpReportPublish : public US_GmpSigningDb
+{
+   protected:
+      static constexpr int kStatusRow = 77;
+
+      //! The run at REPORT, with its status row, stages and e-sign lists, and
+      //! no report yet.
+      void                 seedReport()
+      {
+         admin.exec( "DELETE FROM autoflowGMPReport" );
+         admin.exec( QString( "DELETE FROM autoflow WHERE ID = %1" ).arg( kRun ) );
+         admin.exec( QString( "DELETE FROM autoflowHistory WHERE ID = %1" ).arg( kRun ) );
+         admin.exec( QString( "DELETE FROM autoflowStatus WHERE autoflowID = %1" ).arg( kRun ) );
+         admin.exec( QString( "INSERT INTO autoflow ( ID, protName, runName, status, corrRadii, expAborted, gmpRun, devRecord, "
+                              "expType ) VALUES ( %1, 'GMP-Prot', 'GMP-Run-Alpha', 'REPORT', 'YES', 'NO', 'YES', 'NO', "
+                              "'VELOCITY' )" )
+                        .arg( kRun ) );
+         admin.exec( QString( "INSERT INTO autoflowStatus ( ID, autoflowID ) VALUES ( %1, %2 )" ).arg( kStatusRow ).arg( kRun ) );
+         admin.exec( QString( "UPDATE autoflowGMPReportEsign SET eSignStatusJson = NULL WHERE ID = %1" ).arg( kEsign ) );
+         html = work.filePath( "html_string.html" );
+         QFile f( html );
+         ASSERT_TRUE( f.open( QIODevice::WriteOnly ) );
+         f.write( "<h1>Report</h1><p>Body</p>" );
+         f.close();
+         tar = work.filePath( "report.tar" );
+         QFile t( tar );
+         ASSERT_TRUE( t.open( QIODevice::WriteOnly ) );
+         t.write( archive );
+         t.close();
+      }
+
+      US_GmpPublication publication( const char* operationID ) const
+      {
+         US_GmpPublication p;
+         p.operationID      = QUuid( QString( operationID ) );
+         p.reporter         = { kService, guidOf( kService ) };
+         p.autoflowID       = kRun;
+         p.autoflowStatusID = kStatusRow;
+         p.runName          = "GMP-Run-Alpha";
+         p.protocolName     = "GMP-Prot";
+         p.fileNamePdf      = "report_alpha.pdf";
+         p.archivePath      = tar;
+         p.htmlPath         = html;
+         p.reportingJson    = R"({"Person":[{"ID":"900"}]})";
+         return p;
+      }
+
+      QString html, tar;
+};
+
+const char* const kPublishOp = "6f1c1e5e-0000-4000-8000-0000000000b1";
+
+TEST_F( US_GmpReportPublish, ReportIsWrittenOnceInOneTransactionAndCanBeSigned )
+{
+   seedReport();
+   US_GmpDbSigningStore                 store( connector(), "desktop/us_reporter_gmp test", 5 );
+   const US_GmpResult<US_GmpSignResult> r = store.publish( publication( kPublishOp ) );
+   ASSERT_EQ( r.status, US_GmpStoreStatus::Ok ) << r.reason.toStdString() << ": " << r.error.toStdString();
+   EXPECT_EQ( r.value.nextSignerID, 1 );
+
+   const QString report = admin.one( QString( "SELECT ID FROM autoflowGMPReport WHERE autoflowHistoryID = %1" ).arg( kRun ) );
+   EXPECT_EQ(
+      admin.row( QString( "SELECT SHA2(data, 256), html_s, fileNamePdf FROM autoflowGMPReport WHERE ID = %1" ).arg( report ), 3 ),
+      QStringList() << QString::fromLatin1( sha256( archive ) ) << "<h1>Report</h1><p>Body</p>" << "report_alpha.pdf" );
+   EXPECT_EQ( admin.one( QString( "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ),
+              R"({"to_sign":["1. Admin_UL4, Admin","103. Test, Level3","102. Test, Level2"]})" );
+   EXPECT_EQ( admin.one( QString( "SELECT status FROM autoflowHistory WHERE ID = %1" ).arg( kRun ) ), "E-SIGNATURES" );
+   EXPECT_EQ( admin.one( QString( "SELECT COUNT(*) FROM autoflow WHERE ID = %1" ).arg( kRun ) ), "0" );
+   EXPECT_EQ( admin.one( QString( "SELECT reporting FROM autoflowStages WHERE autoflowID = %1" ).arg( kRun ) ), "COMPLETED" );
+   EXPECT_EQ( admin.one( QString( "SELECT GMPreport FROM autoflowStatus WHERE ID = %1" ).arg( kStatusRow ) ),
+              R"({"Person":[{"ID":"900"}]})" );
+   EXPECT_EQ(
+      admin.row( QString( "SELECT kind, actingPersonID FROM operationRecord WHERE operationID = '%1'" ).arg( kPublishOp ), 2 ),
+      QStringList() << "gmp.publish" << QString::number( kService ) );
+
+   // A retry returns the receipt; another attempt finds the report written.
+   EXPECT_EQ( store.publish( publication( kPublishOp ) ).status, US_GmpStoreStatus::Ok );
+   const US_GmpResult<US_GmpSignResult> again = store.publish( publication( "6f1c1e5e-0000-4000-8000-0000000000b2" ) );
+   EXPECT_EQ( again.status, US_GmpStoreStatus::Refused );
+   EXPECT_EQ( again.reason, QString( "report_exists" ) );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "1" );
+
+   // The run's stages row stays, so the report can be signed.
+   US_GmpSignRequest q               = request( kOp, 1 );
+   q.reportID                        = report.toInt();
+   const US_GmpSignResult signedOnce = sign( 1, q );
+   EXPECT_EQ( signedOnce.outcome, US_GmpOutcome::Completed ) << signedOnce.toJson().toStdString();
+}
+
+TEST_F( US_GmpReportPublish, FailedWriteLeavesTheRunAsItWas )
+{
+   seedReport();
+   // No e-sign record: refused after the report row's insert would have run.
+   admin.exec( QString( "DELETE FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) );
+   US_GmpDbSigningStore                 store( connector(), kClient, 5 );
+   const US_GmpResult<US_GmpSignResult> r = store.publish( publication( kPublishOp ) );
+   EXPECT_EQ( r.status, US_GmpStoreStatus::Failed );
+   EXPECT_EQ( r.reason, QString( "esign_record_missing" ) );
+
+   // A failure inside the writes: the status row the reporter record names is gone.
+   admin.exec(
+      QString( "INSERT INTO autoflowGMPReportEsign ( ID, autoflowID, autoflowName, operatorListJson, reviewersListJson, "
+               "approversListJson, eSignStatusAll ) VALUES ( %1, %2, 'GMP-Run-Alpha', '[\"1. Admin_UL4, Admin\"]', '[]', '[]', "
+               "'NO' )" )
+         .arg( kEsign )
+         .arg( kRun ) );
+   admin.exec( QString( "DELETE FROM autoflowStatus WHERE ID = %1" ).arg( kStatusRow ) );
+   const US_GmpResult<US_GmpSignResult> f = store.publish( publication( kPublishOp ) );
+   EXPECT_EQ( f.status, US_GmpStoreStatus::Failed ) << f.error.toStdString();
+
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "0" );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+   EXPECT_EQ( admin.one( QString( "SELECT status FROM autoflow WHERE ID = %1" ).arg( kRun ) ), "REPORT" );
+   EXPECT_EQ( admin.one( QString( "SELECT COUNT(*) FROM autoflowHistory WHERE ID = %1" ).arg( kRun ) ), "0" );
+   EXPECT_EQ( admin.one( QString( "SELECT reporting FROM autoflowStages WHERE autoflowID = %1" ).arg( kRun ) ), "unknown" );
+   EXPECT_EQ( admin.one( QString( "SELECT eSignStatusJson IS NULL FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ),
+              "1" );
+}
+
+// The reporter takes runs at REPORT or already at E-SIGNATURES; others are refused.
+TEST_F( US_GmpReportPublish, RunStatusDecidesWhetherTheReportIsWritten )
+{
+   seedReport();
+   admin.exec( QString( "UPDATE autoflow SET status = 'ANALYSIS' WHERE ID = %1" ).arg( kRun ) );
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   EXPECT_EQ( store.publish( publication( kPublishOp ) ).reason, QString( "run_not_reportable" ) );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "0" );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+
+   admin.exec( QString( "UPDATE autoflow SET status = 'E-SIGNATURES' WHERE ID = %1" ).arg( kRun ) );
+   const US_GmpResult<US_GmpSignResult> r = store.publish( publication( kPublishOp ) );
+   EXPECT_EQ( r.status, US_GmpStoreStatus::Ok ) << r.reason.toStdString() << ": " << r.error.toStdString();
+   EXPECT_EQ( admin.one( QString( "SELECT status FROM autoflowHistory WHERE ID = %1" ).arg( kRun ) ), "E-SIGNATURES" );
+}
+
+TEST_F( US_GmpReportPublish, TakenReportingStageIsRefused )
+{
+   seedReport();
+   admin.exec( QString( "UPDATE autoflowStages SET reporting = 'STARTED' WHERE autoflowID = %1" ).arg( kRun ) );
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   EXPECT_EQ( store.publish( publication( kPublishOp ) ).reason, QString( "report_exists" ) );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "0" );
+}
+
 TEST_F( US_GmpSigningDb, RunFlagsAndClaims )
 {
    const QString stage = QString( "UPDATE autoflowStages SET %1 = %2 WHERE autoflowID = " ) + QString::number( kRun );

@@ -1,15 +1,18 @@
 #include "us_db_provider.h"
+#include "us_gmp_db_signing_store.h"
 #include <QCollator>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPrinter>
 #include <QTimer>
+#include <QUuid>
 
 #include <memory>
 
@@ -4271,95 +4274,14 @@ void US_ReporterGMP::generate_report( void )
       ************************************************************/
 
       //Update autoflow status to 'E-SIGNATURES':
-     
-
-      //Compose "{to_sign:["","",...]}" out of operatorListJson, reviewersListJson, approversListJson
-      //&& update 'eSignStatusJson' of the autoflowGMPReportEsign record with it
-      QMap< QString, QString> eSign_details = read_autoflowGMPReportEsign_record( AutoflowID_auto );
-      QStringList oper_rev_joinedList;
-
-      QJsonDocument jsonDocOperList = QJsonDocument::fromJson( eSign_details[ "operatorListJson" ] .toUtf8() );
-      get_assigned_oper_revs( jsonDocOperList, oper_rev_joinedList );
-      
-      QJsonDocument jsonDocRevList  = QJsonDocument::fromJson( eSign_details[ "reviewersListJson" ] .toUtf8() );
-      get_assigned_oper_revs( jsonDocRevList, oper_rev_joinedList );
-      
-      QJsonDocument jsonDocApprList  = QJsonDocument::fromJson( eSign_details[ "approversListJson" ] .toUtf8() );
-      get_assigned_oper_revs( jsonDocApprList, oper_rev_joinedList );
-
-      qDebug() << "OperRevAppr_list -- " << oper_rev_joinedList;
-
-      //Minimum structure of eSignStatusJson field:
-      QString eSignStatusJson = "{\"to_sign\":[";
-      for (int i=0; i<oper_rev_joinedList.size(); ++i )
-	{
-	  eSignStatusJson += "\"" + oper_rev_joinedList[i] + "\",";
-	}
-      eSignStatusJson. chop(1);
-      eSignStatusJson += "]}";
-       
-      qDebug() << "operRevToSignJsonObject -- "  << eSignStatusJson;
 
 
-      auto db = US_DBProvider::open();
-
-      if ( db->lastErrno() != US_DB2::OK )
-	{
-	  QApplication::restoreOverrideCursor();
-	  QMessageBox::information( this,
-				    tr( "DB Connection Problem" ),
-				    tr( "AutoflowHistory: there was an error connecting to the database:\n" )
-				    + db->lastError() );
-	  	  return;
-	}
-      QStringList qry;
-            
-      //Update autoflow record with 'E-SIGNATURES'
-      qry. clear();
-      // qry << "update_autoflow_at_report"
-      // 	  << runID
-      // 	  << optimaName;
-      qry << "update_autoflow_at_report"
-	  << AutoflowID_auto;
-      //db->query( qry );
-      
-      int status = db->statusQuery( qry );
-      
-      if ( status == US_DB2::NO_AUTOFLOW_RECORD )
-	{
-	  QMessageBox::warning( this,
-				tr( "Autoflow Record Not Updated" ),
-				tr( "No autoflow record\n"
-				    "associated with this experiment." ) );
-	  return;
-	}
-
-   //Update autoflowGMPReportEsign record with eSignStatusJson
-   qry.clear();
-   qry << "update_gmp_review_record_by_esigner" << eSign_details["ID"] << AutoflowID_auto << eSignStatusJson << "NO";
-
-   qDebug() << "Update \"to_sign\": qry -- " << qry;
-   db->query( qry );
-
-
-   /************************************************************************/
-   //copy autoflow record to autoflowHistory table:
-   //INSERT INTO autoflowHistory SELECT * FROM autoflow WHERE ID=${ID}//
-
-   qry.clear();
-   qry << "new_autoflow_history_record" << AutoflowID_auto;
-   qDebug() << "Query for autoflowHistory -- " << qry;
-   db->query( qry );
-
-   /*** TEST - DO NOT delete parent autoflow YET --------------------------------- **/
-   //delete autoflow record
-   qry.clear();
-   qry << "delete_autoflow_record_by_id" << AutoflowID_auto;
-   db->statusQuery( qry );
-   /****/
-
-   // Done with the database: release the connection before the modal dialog below
-   db.reset();
+      // write_gmp_report_DB stored the report, started the signatures and
+      // moved the run to history in one transaction; without it, stop here.
+      if ( !report_published )
+      {
+         return;
+      }
 
    //Inform user of the PDF location
    QMessageBox msgBox_a;
@@ -13458,162 +13380,119 @@ void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
 //write GMP report to DB
 void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf )
 {
-  QString report_filepath = US_Settings::reportDir() + "/" + filename;
-  qDebug() << "Writing Blob of filePath -- " << report_filepath;
+   report_published        = false;
+   QString report_filepath = US_Settings::reportDir() + "/" + filename;
 
-  auto db = US_DBProvider::open();
-
-  if ( db->lastErrno() != US_DB2::OK )
-  {
-     QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
-     return;
-  }
-
-  QStringList qry;
-  
-  //BEFORE writing, check if writing has been initiated, or completed from different session:
-  int status_report_unique = 0;
-  qry << "autoflow_report_status"
-      << AutoflowID_auto;
-
-  status_report_unique = db->statusQuery( qry );
-
-  qDebug() << "status_report_unique -- " << status_report_unique ;
-  
-  if ( !status_report_unique || status_report_unique < 0 )
-    {
-      QMessageBox::information( this,
-				tr( "The Program State Updated / Being Updated" ),
-				tr( "This happened because you, or different user "
-				    "has already saved the GMP Report into DB using "
-				    "different program session. \n\n"
-				    "You can still view generated GMP Report in .PDF format "
-				    "after closing this dialog window.") );
-      return;
-    }
-  ///////////////////////////////////////////////////////////////////////////////////////////
-     
-  qry. clear();
-  qry << "new_autoflow_gmp_report_record"
-      << AutoflowID_auto            
-      << FullRunName_auto           
-      << ProtocolName_auto
-      << filename_pdf;
-    
-  int autolfowGMPReportID = 0;
-  int state_new_gmpReport = db->statusQuery( qry );
-  autolfowGMPReportID     = db->lastInsertID();
-
-  bool clear_GMP_report_record = false;
-
-  qDebug() << "state_new_gmpReport, autolfowGMPReportID -- "
-	   << state_new_gmpReport
-	   << autolfowGMPReportID;
-  
-  if ( state_new_gmpReport == US_DB2::OK  && autolfowGMPReportID > 0 )
-    {
-       int writeStatus = db->writeBlobToDB( report_filepath, QString( "upload_gmpReportData" ), autolfowGMPReportID );
-
-       if ( writeStatus == US_DB2::DBERROR )
-       {
-          QMessageBox::warning( this,
-                                "Error",
-                                "Error processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" +
-                                   "Could not open file or no data \n" );
-          clear_GMP_report_record = true;
-       }
-
-      else if ( writeStatus != US_DB2::OK )
-	{
-      QMessageBox::warning( this, "Error", "returned processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" );
-
-      clear_GMP_report_record = true;
-   }
-
-      /*************************************************************************/
-      //Write HTML strign to file & later save to DB withing general archive
-      QString subDirName1  = runName + "-run" + runID;
-      QString dirName1     = US_Settings::reportDir() + "/" + subDirName1;
-      QString html_filePath = dirName1 + "/" + "html_string.html";
-      QFile file_html_str( html_filePath );
-      if(!file_html_str.open(QIODevice::WriteOnly))
-	file_html_str.close();
-      else
-	{
-	  file_html_str.write( html_assembled.toUtf8() );
-	  //QTextStream out(&file_html_str); out << html_assembled;
-	  file_html_str.close();
-	}
-
-   int writeStatus_html = db->writeBlobToDB( html_filePath, QString( "upload_gmpReportData_html" ), autolfowGMPReportID );
-
-   if ( writeStatus_html == US_DB2::DBERROR )
+   auto    db = US_DBProvider::open();
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      QMessageBox::warning( this,
-                            "Error",
-                            "Error processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" +
-                               "Could not open file or no data \n" );
-      clear_GMP_report_record = true;
+      QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+      return;
    }
 
-      else if ( writeStatus_html != US_DB2::OK )
-	{
-      QMessageBox::warning( this, "Error", "returned processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" );
+   //Who generates the report, for the run's status record
+   QStringList qry;
+   qry << QString( "get_user_info" );
+   db->query( qry );
+   db->next();
+   int         ID    = db->value( 0 ).toInt();
+   QString     fname = db->value( 1 ).toString();
+   QString     lname = db->value( 2 ).toString();
+   QString     email = db->value( 4 ).toString();
+   int         level = db->value( 5 ).toInt();
+   QJsonObject person;
+   person.insert( "ID", QString::number( ID ) );
+   person.insert( "fname", fname );
+   person.insert( "lname", lname );
+   person.insert( "email", email );
+   person.insert( "level", QString::number( level ) );
+   QJsonObject reporting;
+   reporting.insert( "Person", QJsonArray{ person } );
 
-      clear_GMP_report_record = true;
+   qry.clear();
+   qry << "get_person_info" << QString::number( ID );
+   db->query( qry );
+   const QString guid = db->next() ? db->value( 9 ).toString() : QString();
+   db.reset();
+
+   //The report HTML, stored beside the archive
+   QString subDirName1   = runName + "-run" + runID;
+   QString dirName1      = US_Settings::reportDir() + "/" + subDirName1;
+   QString html_filePath = dirName1 + "/" + "html_string.html";
+   QFile   file_html_str( html_filePath );
+   if ( !file_html_str.open( QIODevice::WriteOnly ) ||
+        file_html_str.write( html_assembled.toUtf8() ) != html_assembled.toUtf8().size() )
+   {
+      QMessageBox::warning( this, tr( "Error" ), tr( "Could not write the report HTML:\n" ) + html_filePath );
+      return;
    }
+   file_html_str.close();
 
-      /*************************************************************************/
-      
-      
-      if ( clear_GMP_report_record )
-	{
-	  qry.clear();
-	  qry << "clear_autoflowGMPReportRecord" << QString::number( autolfowGMPReportID );
-     db->query( qry );
+   US_GmpPublication publication;
+   publication.operationID      = QUuid::createUuid();
+   publication.reporter         = { ID, guid };
+   publication.autoflowID       = AutoflowID_auto.toInt();
+   publication.autoflowStatusID = autoflowStatusID.toInt();
+   publication.runName          = FullRunName_auto;
+   publication.protocolName     = ProtocolName_auto;
+   publication.fileNamePdf      = filename_pdf;
+   publication.archivePath      = report_filepath;
+   publication.htmlPath         = html_filePath;
+   publication.reportingJson    = QString::fromUtf8( QJsonDocument( reporting ).toJson( QJsonDocument::Compact ) );
 
-     //Maybe revert 'reporting' stage in the autoflowStages??
+   // The report is written once: the report row, its archive and HTML, the
+   // reporter record, the e-signatures' start and the run's move to history,
+   // in one transaction.  Busy, failed and unknown outcomes retry with the
+   // same operation ID, which finds a write that did commit.
+   QWidget* const       parent = this;
+   US_GmpDbSigningStore store(
+      [parent]( QString& error ) -> std::unique_ptr<IUS_DB2>
+      {
+         auto c = US_DBProvider::open( parent );
+         if ( c->lastErrno() != US_DB2::OK )
+         {
+            error = c->lastError();
+            return nullptr;
+         }
+         return c;
+      },
+      QString( "desktop/us_reporter_gmp " ) + US_Version );
+   while ( true )
+   {
+      QApplication::setOverrideCursor( Qt::WaitCursor );
+      const US_GmpResult<US_GmpSignResult> done = store.publish( publication );
+      QApplication::restoreOverrideCursor();
+      if ( done.status == US_GmpStoreStatus::Ok )
+      {
+         report_published = true;
+         return;
+      }
+      if ( done.reason == "report_exists" )
+      {
+         QMessageBox::information( this,
+                                   tr( "The Program State Updated / Being Updated" ),
+                                   tr( "This happened because you, or different user "
+                                       "has already saved the GMP Report into DB using "
+                                       "different program session. \n\n"
+                                       "You can still view generated GMP Report in .PDF format "
+                                       "after closing this dialog window." ) );
+         return;
+      }
+      if ( done.status == US_GmpStoreStatus::Refused || done.status == US_GmpStoreStatus::Changed )
+      {
+         QMessageBox::warning( this, tr( "GMP Report Not Saved" ), done.error + tr( "\n\nNothing was saved." ) );
+         return;
+      }
+      QString text = done.status == US_GmpStoreStatus::Unknown
+                        ? tr( "The report may have been saved.  Retrying finds it if it was." )
+                        : done.error + tr( "\n\nNothing was saved." );
+      if ( QMessageBox::warning(
+              this, tr( "GMP Report Not Saved" ), text + tr( "\n\nTry again now?" ), QMessageBox::Retry | QMessageBox::Cancel ) !=
+           QMessageBox::Retry )
+      {
+         return;
+      }
    }
-      else
-	{
-	  //Report generated && .PDF GMP report saved to autoflowGMPReport:
-	  //No, we can write information on who/when generated report: ///////////////////////
-
-	  //get user info
-	  qry.clear();
-	  qry <<  QString( "get_user_info" );
-     db->query( qry );
-     db->next();
-
-     int     ID    = db->value( 0 ).toInt();
-     QString fname = db->value( 1 ).toString();
-     QString lname = db->value( 2 ).toString();
-     QString email = db->value( 4 ).toString();
-     int     level = db->value( 5 ).toInt();
-
-     QString reporting_Json;
-
-     reporting_Json.clear();
-     reporting_Json += "{ \"Person\": ";
-
-     reporting_Json += "[{";
-     reporting_Json += "\"ID\":\"" + QString::number( ID ) + "\",";
-     reporting_Json += "\"fname\":\"" + fname + "\",";
-     reporting_Json += "\"lname\":\"" + lname + "\",";
-     reporting_Json += "\"email\":\"" + email + "\",";
-     reporting_Json += "\"level\":\"" + QString::number( level ) + "\"";
-     reporting_Json += "}]}";
-
-     qry.clear();
-     qry << "update_autoflowStatusReport_record" << autoflowStatusID << AutoflowID_auto << reporting_Json;
-
-     db->query( qry );
-   }
-    }
-  else
-    {
-       QMessageBox::warning( this, "Error returned processing file", "File: " + report_filepath + db->lastError() );
-    }
 }
 
 //remove files by extension from dirPath
