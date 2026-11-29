@@ -3320,7 +3320,6 @@ bool US_Analysis_auto::loadData( QMap < QString, QString > & triple_information 
 
    const auto fail = [this]( const QString& detail )
    {
-      QApplication::restoreOverrideCursor();
       QMessageBox::warning( this, tr( "Data Load Problem" ), detail );
       return false;
    };
@@ -3360,7 +3359,6 @@ bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information
 
   if ( db.lastErrno() != US_DB2::OK )
   {
-     QApplication::restoreOverrideCursor();
      QMessageBox::information(
         this, tr( "DB Connection Problem" ), tr( "There was an error connecting to the database:\n" ) + db.lastError() );
 
@@ -3494,14 +3492,14 @@ bool US_Analysis_auto::simulateModel()
    
   // Initialize simulation parameters using edited data information
   US_Passwd pw;
-  US_DB2* dbP = new US_DB2( pw.getPasswd() );
+  US_DB2    db( pw.getPasswd() );
 
   // Use the experiment speed steps if they cover the data; otherwise derive steps from the scans
   exp_steps = US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
   dat_steps = !exp_steps;
   QString     tmst_fpath = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
   QStringList check_results =
-     US_ModelSimulation::prepare( dbP, invID, *edata, model, adv_vals, exp_steps, speed_steps, tmst_fpath, simparams, *sdata );
+     US_ModelSimulation::prepare( &db, invID, *edata, model, adv_vals, exp_steps, speed_steps, tmst_fpath, simparams, *sdata );
   if ( !check_results.isEmpty() )
   {
      QMessageBox msgBox( this );
@@ -3520,15 +3518,14 @@ bool US_Analysis_auto::simulateModel()
         }
         msgBox.setInformativeText( tr( qPrintable( info ) ) );
      }
-     msgBox.addButton( tr( "Continue" ), QMessageBox::RejectRole );
-     QPushButton* bAbort = msgBox.addButton( tr( "Abort" ), QMessageBox::YesRole );
+     QPushButton* bContinue = msgBox.addButton( tr( "Continue" ), QMessageBox::AcceptRole );
+     QPushButton* bAbort    = msgBox.addButton( tr( "Abort" ), QMessageBox::RejectRole );
      msgBox.setDefaultButton( bAbort );
+     msgBox.setEscapeButton( bAbort );
      msgBox.exec();
 
-     if ( msgBox.clickedButton() == bAbort )
+     if ( msgBox.clickedButton() != bContinue )
      {
-        QApplication::restoreOverrideCursor();
-        qApp->processEvents();
         return false;
      }
   }
@@ -3605,7 +3602,6 @@ void US_Analysis_auto::show_results( )
 
 
    plotres();
-   QApplication::restoreOverrideCursor();
 }
 
 // Calculate residual absorbance values (data - sim - noise)
@@ -3748,6 +3744,34 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
     US_GmpProgress::acquire( this, progress_msg )->setWindowTitle( tr( "Autoflow Analysis" ) );
     progress_msg->setStage( 1, 0, tr( "Overlay plot generation" ), tr( "Downloading data and models..." ), 5 );
 
+    // A failed overlay discards its working data before the update timer resumes.
+    const auto cancelOverlay = [this]
+    {
+       edata = nullptr;
+       rdata = nullptr;
+       sdata = nullptr;
+       editedData.clear();
+       rawData.clear();
+       wsdata = US_DataIO::RawData{};
+       speed_steps.clear();
+       simparams    = US_SimulationParameters{};
+       model        = US_Model{};
+       model_loaded = US_Model{};
+       model_used   = US_Model{};
+       ti_noise     = US_Noise{};
+       ri_noise     = US_Noise{};
+       solution_rec = US_Solution{};
+       solution     = US_Math2::SolutionData{};
+       dataLoaded   = false;
+       buffLoaded   = false;
+       haveSim      = false;
+       is_dmga_mc   = false;
+       eID_global   = 0;
+       scanCount    = 0;
+       progress_msg->finish();
+       resplot_done();
+    };
+
     // msg_sim = new QMessageBox(this);
     // msg_sim->setIcon(QMessageBox::Information);
 
@@ -3822,8 +3846,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
 
     if ( !loadData( triple_info_map ) )
     {
-       progress_msg->close();
-       resplot_done(); // restart the update timer stopped above
+       cancelOverlay();
        return;
     }
     progress_msg->setValue( 1 );
@@ -3838,26 +3861,26 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
     QString     tmst_fpath = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
 
     US_Passwd   pw;
-    US_DB2*     dbP = new US_DB2( pw.getPasswd() );
+    US_DB2      db( pw.getPasswd() );
     QStringList query;
     QString     expID;
     int         idExp = 0;
     query << "get_experiment_info_by_runID" << FileName_parsed << QString::number( invID );
-    dbP->query( query );
+    db.query( query );
 
-    if ( dbP->lastErrno() == US_DB2::OK )
+    if ( db.lastErrno() == US_DB2::OK )
     {
-       dbP->next();
-       idExp = dbP->value( 1 ).toInt();
-       US_SimulationParameters::speedstepsFromDB( dbP, idExp, speed_steps );
+       db.next();
+       idExp = db.value( 1 ).toInt();
+       US_SimulationParameters::speedstepsFromDB( &db, idExp, speed_steps );
     }
 
-  // Check out whether we need to read TimeState from the DB
-  bool newfile       = US_TimeState::dbSyncToLF( dbP, tmst_fpath, idExp );
+    // Check out whether we need to read TimeState from the DB
+    US_TimeState::dbSyncToLF( &db, tmst_fpath, idExp );
 
-  //Get speed info
-  QFileInfo check_file( tmst_fpath );
-  if ( check_file.exists()  &&  check_file.isFile() )
+    //Get speed info
+    QFileInfo check_file( tmst_fpath );
+    if ( check_file.exists() && check_file.isFile() )
     {  // Get speed_steps from an existing timestate file
       simparams.simSpeedsFromTimeState( tmst_fpath );
       simparams.speedstepsFromSSprof();
@@ -3896,6 +3919,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
   //Read Solution/Buffer
   density      = DENS_20W;
   viscosity    = VISC_20W;
+  vbar         = TYPICAL_VBAR;
   compress     = 0.0;
   manual       = false;
   QString solID;
@@ -3906,19 +3930,18 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
   QString bvisc = QString::number( viscosity );
   QString bcomp = QString::number( compress );
   QString bmanu = manual ? "1" : "0";
-  QString svbar = QString::number( 0.7200 );
-  bool    bufvl = false;
+  QString svbar = QString::number( vbar );
   QString errmsg;
   qDebug() << "Fem:Upd: (0)svbar" << svbar;
-  
-  bufvl = US_SolutionVals::values( dbP, edata, solID, svbar, bdens,
-				   bvisc, bcomp, bmanu, errmsg );
+
+  const bool bufvl = US_SolutionVals::values( &db, edata, solID, svbar, bdens, bvisc, bcomp, bmanu, errmsg );
+
   // Read the solution; when that fails, use the default vbar, which later vbar calculations
   // also use for the cleared solution, since it has no analytes
   const auto read_solution = [&]( bool fromDb )
   {
-     const int     solstat = fromDb ? solution_rec.readFromDB( solID.toInt(), dbP ) : solution_rec.readFromDisk( solID );
-     const QString solerr  = fromDb ? dbP->lastError() : tr( "the solution file could not be read" );
+     const int     solstat = fromDb ? solution_rec.readFromDB( solID.toInt(), &db ) : solution_rec.readFromDisk( solID );
+     const QString solerr  = fromDb ? db.lastError() : tr( "the solution file could not be read" );
      if ( solstat != IUS_DB2::OK )
      {
         QMessageBox::warning( this,
@@ -3936,40 +3959,30 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
   //Hardwire compressibility to zero, for now
   bcomp="0.0";
   if ( bufvl )
-    {
-      buffLoaded  = false;
-      buffLoaded  = true;
-      density     = bdens.toDouble();
-      viscosity   = bvisc.toDouble();
-      compress    = bcomp.toDouble();
-      manual      = ( !bmanu.isEmpty()  &&  bmanu == "1" );
-      if ( solID.isEmpty() )
-	{
-	  QMessageBox::warning( this, tr( "Solution/Buffer Fetch" ),
-				tr( "Empty solution ID value!" ) );
-	}
-      
-      else if ( solID.length() < 36  &&  dbP != NULL )
-      {
-         read_solution( true );
-      }
+  {
+     buffLoaded = true;
+     density    = bdens.toDouble();
+     viscosity  = bvisc.toDouble();
+     compress   = bcomp.toDouble();
+     manual     = ( !bmanu.isEmpty() && bmanu == "1" );
+     if ( solID.isEmpty() )
+     {
+        QMessageBox::warning( this, tr( "Solution/Buffer Fetch" ), tr( "Empty solution ID value!" ) );
+     }
+     else
+     {
+        read_solution( solID.length() < 36 );
+     }
 
-      else
-      {
-         read_solution( false );
-      }
-
-      vbar          = solution_rec.commonVbar20;
-      svbar         = QString::number( vbar );
-      
-    }
+     vbar  = solution_rec.commonVbar20;
+     svbar = QString::number( vbar );
+  }
   else
-    {
-      QMessageBox::warning( this, tr( "Solution/Buffer Fetch" ),
-			    errmsg );
-      solution_rec.commonVbar20 = vbar;
-    }
-  
+  {
+     QMessageBox::warning( this, tr( "Solution/Buffer Fetch" ), errmsg );
+     solution_rec.commonVbar20 = vbar;
+  }
+
   ti_noise.count = 0;
   ri_noise.count = 0;
 
@@ -3989,8 +4002,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
   // A model that cannot be used ends the overlay as a failed data load does
   if ( !loadModel( triple_info_map ) )
   {
-     progress_msg->close();
-     resplot_done(); // restart the update timer stopped above
+     cancelOverlay();
      return;
   }
   progress_msg->setValue( 5 );
@@ -3999,8 +4011,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
   //Simulate Model; Abort in the acceleration message ends the overlay the same way
   if ( !simulateModel() )
   {
-     progress_msg->close();
-     resplot_done(); // restart the update timer stopped above
+     cancelOverlay();
      return;
   }
 

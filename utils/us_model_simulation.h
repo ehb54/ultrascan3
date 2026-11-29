@@ -57,8 +57,7 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! solver for an ideal, non-co-sedimenting model without
       //! compressibility, otherwise the finite volume solver. Emits component()
       //! for finite element progress.
-      //! \param buffer Set to \a compress and \a manual; the finite volume
-      //!               solver is given it, as in the worker threads.
+      //! \param buffer Updated with \a compress and \a manual on the finite element path.
       void               simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
