@@ -10,6 +10,7 @@ add_executable(us_esigner_gmp
 target_link_libraries(us_esigner_gmp
     PRIVATE
         us_program_common
+        UltraScan3::GmpSigning
 )
 
 target_include_directories(us_esigner_gmp

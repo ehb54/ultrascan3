@@ -6,10 +6,15 @@
 #include <QPrinter>
 #include <QProgressDialog>
 #include <QScopedPointer>
+#include <QUuid>
 
 
 #include "us_constants.h"
+#include "us_defines.h"
 #include "us_esigner_gmp.h"
+#include "us_gmp_clock.h"
+#include "us_gmp_db_signing_store.h"
+#include "us_gmp_signing_operation.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_math2.h"
@@ -1188,13 +1193,8 @@ void US_eSignaturesGMP::initPanel_auto( QMap < QString, QString > & protocol_det
   //read e-Sign record, to check e-Signing status of each reviewer/operator:
   eSign_details_auto. clear();
   eSign_details_auto = read_autoflowGMPReportEsign_record( autoflowID_passed );
-  // //DEBUG
-  // QMap<QString, QMap< QString, QString>> eSigned_so_fa = json_to_qmap( eSign_details_auto[ "eSignStatusJson" ]); 
-  // QStringList esigner_list = eSigned_so_fa.keys();
-  // qDebug() << "E-Signer's list -- " << esigner_list; 
-  // //DEBUG
 
-  
+
   //&& Set defined Operator/Reviewers (if any)
   display_reviewers_auto( row, eSign_details_auto, "operatorListJson" );
   display_reviewers_auto( row, eSign_details_auto, "reviewersListJson" );
@@ -5045,192 +5045,99 @@ void US_eSignaturesGMP::esign_report( void )
            << gmp_esigning_map.keys().isEmpty() << gmp_esigning_map["User:"] << gmp_esigning_map["Comment:"]
            << gmp_esigning_map["Decision:"];
 
-  if ( gmp_esigning_map_size == 0 ||  gmp_esigning_map.keys().isEmpty() ) 
-    return;
-  
-  //OK, eSign downloaded GMP Report /////////////////////////////////////////////////////////////////////////
-  //BEFORE writing, check if writing has been initiated, or completed from different session:
-  int status_esign_unique = 0;
-  qry. clear();
-  qry << "autoflow_esigning_status"
-      << gmpRunID_eSign;
+  if ( gmp_esigning_map_size == 0 || gmp_esigning_map.keys().isEmpty() )
+  {
+     return;
+  }
 
-  qDebug() << "Checking eSining autoflowStages -- " << qry;
-  status_esign_unique = db->statusQuery( qry );
-
-  qDebug() << "status_esign_unique -- " << status_esign_unique ;
-  
-  if ( !status_esign_unique )
-    {
-      QMessageBox::information( this,
-				tr( "The e-Signature record can NOT be updated" ),
-				tr( "The e-Signature record is currenlty being updated" 
-				    "by other reviewer(s), operator(s) and/or approver(s).\n\n"
-				    "Please try to e-Sign again later.") );
-      return;
-    }
-  ///////////////////////////////////////////////////////////////////////////////////////////
-
-  //Compose/Update eSignStatusJson && eSignStatusAll:
-  QString eSignStatusAll_updated;
-  QString eSignStatusJson_updated = compose_updated_eSign_Json( u_ID, u_fname, u_lname, to_esign_array,
-								esigned_array, gmp_esigning_map, eSignStatusAll_updated );
-  
+  // The signing library makes the whole signature one transaction under the
+  // run lock: the e-sign record, the signed report, the signature sheet and,
+  // on the last signature, the move to history.  It checks eligibility and
+  // order again under the lock, so the checks above only save a password.
   qry.clear();
-  qry << "update_gmp_review_record_by_esigner"
-      << eSignID
-      << gmpRunID_eSign
-      << eSignStatusJson_updated
-      << eSignStatusAll_updated;
-
-  qDebug() << "e-Sign(): qry -- " << qry;
-
+  qry << "get_person_info" << QString::number( u_ID );
   db->query( qry );
+  US_GmpSigner signer;
+  signer.personID = u_ID;
+  if ( db->next() )
+  {
+     signer.personGUID = db->value( 9 ).toString();
+  }
+  db.reset();
 
-  //generate .PDF with e-Signatires page && write to Db
-  QString html_eSignatures = write_pdf_eSignatures( filePath_db, eSignStatusJson_updated, operatorListJson, reviewersListJson, approversListJson );
+  US_GmpSignRequest request;
+  request.operationID   = QUuid::createUuid();
+  request.reportID      = autoflowGMPReport_id_selected.toInt();
+  request.autoflowID    = gmpRunID_eSign.toInt();
+  request.decision      = gmp_esigning_map["Decision:"] == "Reject" ? US_GmpDecision::Reject : US_GmpDecision::Approve;
+  request.comment       = gmp_esigning_map["Comment:"];
+  request.confirmMethod = "password";
+  request.confirmedAt   = QDateTime::currentDateTimeUtc().toString( Qt::ISODate );
 
-  //merge original && e-Signatures page??: *****************************************************/
-  /*** 
-       do we need to do this at all?
-       do we need to do this ONLY when ALL eSignatures collected??
-       OR
-       do we store eSignatures .PDF separately, in autoflowGMPReportEsign table??
-   ***/
-  //We need to paint new .PDF of the GMP report with e-Sigs out of html_string.html file:
-  // QString baseDir = filePath_db;
-  // baseDir. replace( filePath_db.section('/', -2), "" );
-  // QString filePath_to_html = baseDir + "html_string.html";
-  //QFile f_html( filePath_to_html );
-  QFile f_html( filePath_db_html );
-  qDebug() << "HTML filepath -- " << filePath_db_html;
+  US_GmpSignResult result = sign_with_library( signer, request );
+  // Busy, failed and unknown outcomes are retried with the same operation ID,
+  // so a signature that did commit is found rather than made twice.
+  while ( result.outcome == US_GmpOutcome::Busy || result.outcome == US_GmpOutcome::Failed ||
+          result.outcome == US_GmpOutcome::OutcomeUnknown )
+  {
+     const QString title =
+        result.outcome == US_GmpOutcome::Busy ? tr( "The e-Signature record can NOT be updated" ) : tr( "e-Signing Not Completed" );
+     QString text = result.outcome == US_GmpOutcome::Busy ? tr( "The e-Signature record is currently being updated "
+                                                                "by other reviewer(s), operator(s) and/or approver(s)." )
+                                                          : result.message;
+     if ( result.outcome == US_GmpOutcome::OutcomeUnknown )
+     {
+        text += tr( "\n\nThe signature may have been saved.  Retrying finds it if it was." );
+     }
+     else
+     {
+        text += tr( "\n\nNothing was saved." );
+     }
+     if ( QMessageBox::warning( this, title, text + tr( "\n\nTry again now?" ), QMessageBox::Retry | QMessageBox::Cancel ) !=
+          QMessageBox::Retry )
+     {
+        return;
+     }
+     result = sign_with_library( signer, request );
+  }
 
-  QString errMsg;
-  QFileDevice::FileError err = QFileDevice::NoError;
-  if (!f_html.open(QIODevice::ReadOnly))
-    {
-      errMsg = f_html.errorString();
-      err    = f_html.error();
-    }
-  qDebug() << "HTML opening errors: " << errMsg;
-  qDebug() << QString(" err %1").arg(err) ;
-  
-  
-  if (f_html.open(QFile::ReadOnly | QFile::Text))
-    return;
+  if ( result.outcome != US_GmpOutcome::Completed )
+  {
+     QString text;
+     if ( result.reason == "already_signed" )
+     {
+        text = tr( "<font color='red'><b>ATTENTION:</b> </font>"
+                   "You cannot e-Sign more than once!<br><br>"
+                   "You have already e-Signed current GMP Report." );
+     }
+     else if ( result.reason == "wrong_order" )
+     {
+        text = tr( "<font color='red'><b>WRONG E-SIGNING ORDER:</b> </font> <br>"
+                   "Another reviewer has to e-Sign before you.<br><br>"
+                   "You will be notified by e-mail on e-Signing status." );
+     }
+     else if ( result.reason == "not_listed" )
+     {
+        text = tr( "<font color='red'><b>ATTENTION:</b> </font>"
+                   "You cannot e-Sign!<br><br>"
+                   "You are not among assigned operator(s), or reviewer(s)<br>"
+                   "for downloaded GMP Report." );
+     }
+     else if ( result.reason == "all_signed" )
+     {
+        text = tr( "<font color='red'><b>ATTENTION:</b> </font>"
+                   "All parties e-Signed current GMP Report!" );
+     }
+     else
+     {
+        text = result.message;
+     }
+     QMessageBox::information( this, tr( "Not e-Signed" ), text );
+     return;
+  }
 
-  // if ( f_html.open(QFile::ReadOnly) )
-  //   return;
-  
-  qDebug() << "Painting && uploading updated .tar to DB!!!";
-  
-  QTextStream in_html(&f_html);
-  QString html_assembled = in_html.readAll();
-  qDebug() << "Size: " << f_html.size() << ", " << html_assembled;
-  f_html.close();
+  reload_signed_report();
 
-  //Process html_assembled string: put correct images' pathnames:
-  QRegularExpression rx("<img src=\"(.*)png\"");
-  QRegularExpressionMatch rx_match = rx.match( html_assembled );
-  qDebug() << "Captured regex, size(): " << rx_match.capturedTexts() << rx_match.capturedTexts().size();
-
-  QString old_path = QString("");
-  if ( !rx_match.capturedTexts()[0].isEmpty() )
-    {
-      QString path_t = rx_match.capturedTexts()[0].split(".png\"")[0];//.section('/', -1);
-      path_t. replace( path_t.section('/',-1), "" );
-      old_path = path_t. split("src=\"")[1];
-      old_path.chop(1);
-    }
-  
-  //Paths
-  QString pathToNewTar = filePath_db_html;
-  pathToNewTar. replace( filePath_db_html. section('/', -2), "" );
-  QString tarFilename_t = pathToNewTar  + "GMP_Report_with_eSigs_goto_DB.tar";
-  QString baseDir = pathToNewTar + folderRunName;
-  
-  qDebug() << "Image paths [old, new]: " << old_path << "\n" << baseDir;
-
-  if ( !old_path.isEmpty() ) 
-    html_assembled. replace( old_path, baseDir );
-  
-  //Extract info on the current e-Sinatures:
-  QMap< QString, QMap< QString, QString>> eSigners_info =  json_to_qmap( eSignStatusJson_updated );
-
-  //append HTML for eSigs:
-  html_assembled += html_eSignatures;
-  
-  QTextDocument textDocument;
-  textDocument.setHtml( html_assembled );
-  
-  qDebug() << "Default QtextDoc font: " << textDocument.defaultFont();
-  QFont t_f = textDocument.defaultFont();
-  t_f. setPointSize( 7 );
-  textDocument. setDefaultFont( t_f );
-  
-  QPrinter printer(QPrinter::PrinterResolution);//(QPrinter::HighResolution);//(QPrinter::PrinterResolution);
-  printer.setOutputFormat(QPrinter::PdfFormat);
-  printer.setPageSize( QPageSize( QPageSize::Letter ) );
-  
-  printer.setOutputFileName( filePath_db );
-  printer.setFullPage(true);
-  
-  printDocument(printer, &textDocument, eSigners_info); //, 0);
-  qApp->processEvents();
-  
-  //Finally, re-upload GMP Report with eSigs to DB
-  
-  qDebug() << "Paths: \n"
-	   << "baseDir: " << baseDir << "\n"
-	   << "tarFilename_t: " << tarFilename_t << "\n"
-	   << "subDirName: " <<  folderRunName  << "\n"
-	   << "pathToNewTar[workDir]: " << pathToNewTar;
-  
-  qDebug() << "ID to be updated GMPReport record: " << autoflowGMPReport_id_selected.toInt();
-  
-  // //Also, remove eSignatures.pdf before archiving...[will be regenerated every time..]
-  QDir w_dir( baseDir );
-  if ( w_dir.remove( "html_string.html" ) )
-    qDebug() << "HMTL removed !!";
-  
-  // qDebug() << "After removing eSignatures.pdf..";
-  
-  QProcess *process = new QProcess(this);
-  process->setWorkingDirectory( pathToNewTar );
-  process->start("tar", QStringList() << "-cvf" << tarFilename_t << folderRunName );
-  process -> waitForFinished();
-  process -> close();
-  
-  qApp->processEvents();
-
-  int writeStatus = db->writeBlobToDB( tarFilename_t, QString( "upload_gmpReportData" ), autoflowGMPReport_id_selected.toInt() );
-
-  if ( writeStatus == US_DB2::DBERROR )
-    {
-       QMessageBox::warning( this,
-                             "Error",
-                             "Error processing file:\n" + tarFilename_t + "\n" + db->lastError() + "\n" +
-                                "Could not open file or no data \n" );
-    }
-  
-  else if ( writeStatus != US_DB2::OK )
-    {
-       QMessageBox::warning( this, "Error", "returned processing file:\n" + tarFilename_t + "\n" + db->lastError() + "\n" );
-    }
-  
-  qDebug() << "ESign status, upload updated GMP Report -- " << writeStatus; 
-  
-  qApp->processEvents();
-        
-  /********* END of merging .PDFs ***************************************************************/
-
-  //Revert 'esigning' stage status back to DEFAULT for other reviewers to be able to e-sign:
-  qry. clear();
-  qry << "autoflow_esigning_status_revert"
-      << gmpRunID_eSign;
-  db->query( qry );
-  /**********************************************************************************************/
-  
   //update esign_status GUI elements:
   QString eSign_status = check_eSign_status_for_gmpReport();
   qDebug() << "Current eSigning Status -- " << eSign_status;
@@ -5241,437 +5148,95 @@ void US_eSignaturesGMP::esign_report( void )
       QString current_reviewer_name =  QString::number( u_ID ) + ". " + u_lname + ", " + u_fname;
       QString obj_name = "status: " + current_reviewer_name;
 
-      qDebug() << "u_ID, u_lname, u_fname, obj_name -- "
-	       << u_ID << u_lname << u_fname << obj_name;
       QLineEdit * lineedit_u_status = NULL;
-      lineedit_u_status = mainWidget_auto->findChild<QLineEdit *>(obj_name, Qt::FindDirectChildrenOnly);
-      qDebug() << "widget identified ?" ;
+      lineedit_u_status             = mainWidget_auto->findChild<QLineEdit*>( obj_name, Qt::FindDirectChildrenOnly );
 
       if ( lineedit_u_status != NULL )
-	{
-	  qDebug() << "YES, identified...";
-	  QString l_status = QString("SIGNED: ") + gmp_esigning_map[ "Decision:" ];
-	  lineedit_u_status-> setText( l_status );
-	  if( l_status.contains("Approve"))
-	    lineedit_u_status-> setStyleSheet( "QLineEdit { background-color:  rgb(50, 205, 50); }"); //green
-	  else if (l_status.contains("Reject"))
-	    lineedit_u_status -> setStyleSheet( "QLineEdit { background-color:  rgb(210, 0, 0); }"); //red
-	}
+      {
+         QString l_status = QString( "SIGNED: " ) + gmp_esigning_map["Decision:"];
+         lineedit_u_status->setText( l_status );
+         if ( l_status.contains( "Approve" ) )
+         {
+            lineedit_u_status->setStyleSheet( "QLineEdit { background-color:  rgb(50, 205, 50); }" ); //green
+         }
+         else if ( l_status.contains( "Reject" ) )
+         {
+            lineedit_u_status->setStyleSheet( "QLineEdit { background-color:  rgb(210, 0, 0); }" ); //red
+         }
+      }
     }
   
   //concluding msg:
-  QString msg_f = QString( tr("<font color='red'><b>SUCCESS:</b> </font><br><br>"
-			      "Operator | Reviewer | Approver <br><br>"
-			      "<b>%1</b><br><br>"
-			      "successfully e-Signed GMP report.")
-			   .arg( user_esignee ) );
-			
-  if ( eSignStatusAll_updated == "YES" )
-    msg_f += tr("<br><br>All parties e-Signed the report!"
-		"<br><br>The e-Sign record will be moved to the history...");
-  
-  QMessageBox::information( this, tr( "Successful e-Signing" ),
-			    msg_f );
+    QString msg_f = QString( tr( "<font color='red'><b>SUCCESS:</b> </font><br><br>"
+                                 "Operator | Reviewer | Approver <br><br>"
+                                 "<b>%1</b><br><br>"
+                                 "successfully e-Signed GMP report." )
+                                .arg( user_esignee ) );
 
-  //Move to history
-  if ( eSignStatusAll_updated == "YES" )
+    if ( result.allSigned )
     {
-      qry. clear();
-      //INSERT INTO autoflowGMPReportEsignHistory SELECT * FROM autoflowGMPReportEsign WHERE ID=${ID}//
-      
-      qry. clear();
-      qry << "new_gmp_review_history_record" << eSignID_global;
-      qDebug() << "Query for new_gmp_review_history_record -- " << qry;
-      db->query( qry );
-
-      //delete autoflowGMPRecordEsign record
-      qry.clear();
-      qry << "delete_gmp_review_record_by_id" << eSignID_global;
-      qDebug() << "Query for delete_gmp_review_record_by_id -- " << qry;
-      db->statusQuery( qry );
+       msg_f += tr( "<br><br>All parties e-Signed the report!"
+                    "<br><br>The e-Sign record has been moved to the history." );
     }
+
+    QMessageBox::information( this, tr( "Successful e-Signing" ), msg_f );
 }
 
-//transform
-QMap< QString, QMap< QString, QString>>  US_eSignaturesGMP::json_to_qmap( QString eSignStatusJson_updated )
+US_GmpSignResult US_eSignaturesGMP::sign_with_library( const US_GmpSigner& signer, const US_GmpSignRequest& request )
 {
-  QMap< QString, QMap< QString, QString>> esigners_info;
-  
-  QJsonDocument jsonDoc = QJsonDocument::fromJson( eSignStatusJson_updated.toUtf8() );
-  if (!jsonDoc.isObject())
-    {
-      qDebug() << "json_to_qmap(): eSignStatusJson: NOT a JSON Doc !!";
-      return esigners_info;
-    }
-  
-  const QJsonValue &to_esign = jsonDoc.object().value("to_sign");
-  const QJsonValue &esigned  = jsonDoc.object().value("signed");
-
-  QJsonArray to_esign_array  = to_esign .toArray();
-  QJsonArray esigned_array   = esigned  .toArray();
-  int r_counter = 0;
-  
-  for (int i=0; i < esigned_array.size(); ++i )
-    {
-      foreach(const QString& key, esigned_array[i].toObject().keys())
-	{
-	  QJsonObject newObj = esigned_array[i].toObject().value(key).toObject();
-
-	  QString comment  = newObj["Comment"]   .toString();
-	  QString decision = newObj["Decision"]  .toString();
-	  QString timeDate = newObj["timeDate"]  .toString();
-	  QString role = get_role_by_name( key );
-	  
-	  qDebug() << "E-Signed - " << key << ": Role, Comment, Decision, timeDate -- "
-		   << role
-		   << newObj["Comment"]   .toString()
-		   << newObj["Decision"]  .toString()
-		   << newObj["timeDate"]  .toString();
-
-	  ++r_counter;
-	  QString key1 = "(" + QString::number( r_counter ) + ") " + key;
-
-	  esigners_info[ key1 ][ "Role"     ] = role;
-	  esigners_info[ key1 ][ "Decision" ] = decision;
-	  esigners_info[ key1 ][ "Comment"  ] = comment;
-	  esigners_info[ key1 ][ "timeDate" ] = timeDate;
-	}
-    }
-  
-  return esigners_info;
+   QWidget* const       parent = this;
+   US_GmpDbSigningStore store(
+      [parent]( QString& error ) -> std::unique_ptr<IUS_DB2>
+      {
+         auto db = US_DBProvider::open( parent );
+         if ( db->lastErrno() != US_DB2::OK )
+         {
+            error = db->lastError();
+            return nullptr;
+         }
+         return db;
+      },
+      QString( "desktop/us_esigner_gmp " ) + US_Version );
+   US_SystemClock         clock;
+   US_GmpSigningOperation operation( store, clock, US_Settings::tmpDir() );
+   QApplication::setOverrideCursor( Qt::WaitCursor );
+   const US_GmpSignResult result = operation.sign( signer, request );
+   QApplication::restoreOverrideCursor();
+   return result;
 }
 
-QString US_eSignaturesGMP::get_role_by_name( QString u_name )
+// Downloads the signed report over the local copy, as loading it does.  The
+// archive holds the signature sheet (eSignatures.pdf), so it needs no separate
+// download, which would fail once the last signature moves the e-sign row to
+// history.
+void US_eSignaturesGMP::reload_signed_report( void )
 {
-  QJsonDocument jsonDocOperList = QJsonDocument::fromJson( eSign_details_auto[ "operatorListJson" ] .toUtf8() );
-  QString opers_a = get_assigned_oper_revs( jsonDocOperList );
+   auto db = US_DBProvider::open( this );
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+      return;
+   }
 
-  QJsonDocument jsonDocRevList  = QJsonDocument::fromJson( eSign_details_auto[ "reviewersListJson" ] .toUtf8() );
-  QString revs_a = get_assigned_oper_revs( jsonDocRevList );
+   // filePath_db is <report dir>/<run folder>/<primary PDF>.
+   QDir dir = QFileInfo( filePath_db ).dir();
+   dir.cdUp();
+   const QString tarName = "GMP_Report_from_DB.tar";
+   const int     status =
+      db->readBlobFromDB( dir.filePath( tarName ), "download_gmpReportData", autoflowGMPReport_id_selected.toInt() );
+   if ( status != US_DB2::OK )
+   {
+      QMessageBox::warning(
+         this, tr( "Error" ), tr( "The report was signed, but its signed copy could not be downloaded:\n" ) + db->lastError() );
+      return;
+   }
 
-  QJsonDocument jsonDocApprList  = QJsonDocument::fromJson( eSign_details_auto[ "approversListJson" ] .toUtf8() );
-  QString apprs_a = get_assigned_oper_revs( jsonDocApprList );
-
-  QString role;
-  if ( opers_a. contains( u_name ) )
-    role = "Operator";
-  else if ( revs_a. contains( u_name ) )
-    role = "Reviewer";
-  else if ( apprs_a. contains( u_name ) )
-    role = "Approver";
-
-  return role;
-
+   QProcess process;
+   process.setWorkingDirectory( dir.path() );
+   process.start( "tar", QStringList() << "-xvf" << tarName );
+   process.waitForFinished();
 }
 
-double US_eSignaturesGMP::mmToPixels(QPrinter& printer, int mm)
-{
-  return mm * 0.039370147 * printer.resolution();
-}
-
-void US_eSignaturesGMP::printDocument(QPrinter& printer, QTextDocument* doc, QMap< QString,
-				      QMap< QString, QString>> eSigners_info ) //, QWidget* parentWidget)
-{
-  int textMargins = 12; // in millimeters
-  
-  QPainter painter( &printer );
-  QSizeF pageSize = printer.pageLayout().paintRectPixels( printer.resolution() ).size(); // page size in pixels
-  // Calculate the rectangle where to lay out the text
-  const double tm = mmToPixels(printer, textMargins);
-  const qreal footerHeight = painter.fontMetrics().height();
-  const QRectF textRect(tm, tm, pageSize.width() - 2 * tm, pageSize.height() - 2 * tm - footerHeight);
-  qDebug() << "textRect=, width, height: " << textRect << textRect.width() << textRect.height();
-  qDebug() << "footerHeigh: " << footerHeight;
-  doc->setPageSize(textRect.size());
-  
-  const int pageCount = doc->pageCount();
-
-  QProgressDialog * progress_msg = new QProgressDialog ("Preparing .PDF...", QString(), 0, pageCount, this);
-  progress_msg->setWindowFlags(Qt::Tool | Qt::WindowTitleHint | Qt::CustomizeWindowHint);
-  progress_msg->setModal( true );
-  progress_msg->setWindowTitle(tr("Printing..."));
-  QFont font_d  = progress_msg->property("font").value<QFont>();
-  QFontMetrics fm(font_d);
-  int pixelsWide = fm.horizontalAdvance( progress_msg->windowTitle() );
-  qDebug() << "Progress_msg: pixelsWide -- " << pixelsWide;
-  progress_msg ->setMinimumWidth( pixelsWide*2 );
-  progress_msg->adjustSize();
-  progress_msg->setAutoClose( false );
-  progress_msg->setValue( 0 );
-  progress_msg->show();
-  qApp->processEvents();
-  
-  bool firstPage = true;
-  for (int pageIndex = 0; pageIndex < pageCount; ++pageIndex)
-    {
-
-      progress_msg->setValue( pageIndex );
-      if (!firstPage)
-	printer.newPage();
-      
-      paintPage( printer, pageIndex, pageCount, &painter, doc, textRect, footerHeight, eSigners_info );
-      firstPage = false;
-    }
-  progress_msg->close();
-}
-
-
-void US_eSignaturesGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
-				  QPainter* painter, QTextDocument* doc,
-				  const QRectF& textRect, qreal footerHeight,
-				  QMap< QString, QMap< QString, QString>> eSigners_info )
-{
-  int borderMargins = 10;  // in millimeters
-  qDebug() << "Printing page" << pageNumber;
-  const QSizeF pageSize = printer.pageLayout().fullRectPixels( printer.resolution() ).size();
-  qDebug() << "pageSize=" << pageSize;
-  qDebug() << "printerResolution=" << printer.resolution();
-  
-  const double bm = mmToPixels(printer, borderMargins);
-  const QRectF borderRect(bm, bm, pageSize.width() - 2 * bm, pageSize.height() - 2 * bm);
-  //painter->drawRect(borderRect);
-  
-  painter->save();
-  // textPageRect is the rectangle in the coordinate system of the QTextDocument, in pixels,
-  // and starting at (0,0) for the first page. Second page is at y=doc->pageSize().height().
-  const QRectF textPageRect(0, pageNumber * doc->pageSize().height(), doc->pageSize().width(), doc->pageSize().height());
-  // Clip the drawing so that the text of the other pages doesn't appear in the margins
-  painter->setClipRect(textRect);
-  // Translate so that 0,0 is now the page corner
-  painter->translate(0, -textPageRect.top());
-  // Translate so that 0,0 is the text rect corner
-  painter->translate(textRect.left(), textRect.top());
-
-  // qDebug() << "Painter's settings: font, metrics -- "
-  // 	   << painter->fontMetrics()
-  // 	   << painter->fontInfo()
-  // 	   << painter->font();
-
-  qDebug() << "Painter's settings: font, metrics -- "
-	   << painter->fontInfo().family()
-	   << painter->fontInfo().pointSizeF()
-	   << painter->fontInfo().pointSize();
-  
-  doc->drawContents(painter,textPageRect); //add second params, OR it appears to draw full QTextDoc.... (huge sizes)
-  painter->restore();
-
-  //Process eSigners_info QMap:
-  QStringList esigners_footer;
-  //NOTE: will be an order sorted by event, NOT alphabetically!!!
-  QStringList esigner_list = eSigners_info.keys();
-  
-  int eSigners_number = esigner_list.size();
-  for ( int i=0; i< eSigners_number; ++i )
-    {
-      QString esigner  = esigner_list[i];
-      QString role     = eSigners_info[ esigner ][ "Role" ];
-      QString decision = eSigners_info[ esigner ][ "Decision" ];
-      QString comment  = eSigners_info[ esigner ][ "Comment" ];
-      QString timeDate = eSigners_info[ esigner ][ "timeDate" ];
-
-      // QString c_es = esigner.split(".")[1].trimmed() + "; ID: " + esigner.split(".")[0].trimmed()
-      // 	+ "; Role: " + role + "; e-Signed on: " + timeDate;
-      QString c_es = esigner.split(".")[1].trimmed()
-	//+ "; Comment: " + comment
-	+ "; Role: " + role + "; e-Signed (" + decision + ") on: " + timeDate;
-      esigners_footer << c_es;
-    }
-  QString es_footer = esigners_footer.join("\n");
-  
-  // Footer: e-Signer comment && page number
-  QRectF footerRect = textRect;
-  footerRect.setTop(textRect.bottom());
-  footerRect.setHeight( eSigners_number*footerHeight ); //will a parameter on #of lines (footer height, depending on # reviewers...)
-
-  painter->setPen(Qt::blue);
-  QFont pfont = painter -> font();
-  qDebug() << "Paint page: painter: pixelSize(), pointSize() -- "
-	   << pfont. pixelSize()
-	   << pfont. pointSize();
-  int original_pfont_size = pfont. pointSize();
-  pfont. setPointSize( int ( original_pfont_size * 0.8 ) );
-  painter-> setFont(pfont);
-  
-  painter->drawText(footerRect, Qt::AlignLeft, es_footer );
-  //painter->drawText(footerRect, Qt::AlignLeft, QObject::tr( esigners_footer.join("\n") ) );
-  painter->drawText(footerRect, Qt::AlignVCenter | Qt::AlignRight, QObject::tr("Page %1/%2").arg(pageNumber+1).arg(pageCount));
-
-  // Footer: page number or "end"
-  // if (pageNumber == pageCount - 1)
-  //   painter->drawText(footerRect, Qt::AlignLeft, QObject::tr("Footer to be passed by e-Signers"));
-  // else
-  //   painter->drawText(footerRect, Qt::AlignVCenter | Qt::AlignRight, QObject::tr("Page %1/%2").arg(pageNumber+1).arg(pageCount));
-
-  //and restore painter's font:
-  pfont. setPointSize( original_pfont_size );
-  painter-> setFont(pfont);
-}
-
-//Compose /Update eSignStatusJson: for SA
-//Compose /Update eSignStatusJson:
-QString US_eSignaturesGMP::compose_updated_eSign_Json( int u_ID, QString u_fname, QString u_lname,
-						       QJsonArray to_esign_array,  QJsonArray esigned_array,
-						       QMap< QString, QString > gmp_esigning_map, QString& eSignStatusAll_updated )
-{
-  QString comment_esignee  = gmp_esigning_map[ "Comment:" ];
-  QString decision_esignee = gmp_esigning_map[ "Decision:" ];
-
-  // "to_sign" section: everybody except the current e-signee
-  QStringList to_sign_left;
-  QString     current_esignee_name;
-
-  for (int i=0; i < to_esign_array.size(); ++i )
-    {
-       QString current_reviewer    = to_esign_array[i].toString();
-       QString current_reviewer_id = current_reviewer.section( ".", 0, 0 );
-
-       qDebug() << "Curr reviewer: " << current_reviewer;
-
-       if ( u_ID == current_reviewer_id.toInt() )
-       {
-          current_esignee_name = current_reviewer;
-          continue;
-       }
-
-       to_sign_left << current_reviewer;
-    }
-
-    if ( current_esignee_name.isEmpty() ) //should not happen: current user not in "to_sign"
-    {
-       current_esignee_name = personLabel( u_ID, u_fname, u_lname );
-    }
-
-    //update global e-Sign status:
-    eSignStatusAll_updated = to_sign_left.isEmpty() ? "YES" : "NO";
-
-    // "signed" section: the existing ones, plus the current e-signee
-    QJsonObject current_esignee_data;
-    current_esignee_data["Comment"]  = comment_esignee;
-    current_esignee_data["Decision"] = decision_esignee; //(APPROVE | REJECT)
-    current_esignee_data["timeDate"] = QDateTime::currentDateTimeUtc().toString( "MM-dd-yyyy hh:mm:ss" ) + " (UTC)";
-
-    QJsonObject current_esignee;
-    current_esignee[current_esignee_name] = current_esignee_data;
-
-    QJsonArray esigned_updated = esigned_array; //existing e-signees stay untouched
-    esigned_updated.append( current_esignee );
-
-    return buildEsignStatusJson( to_sign_left, esigned_updated );
-}
-
-
-//write .PDF eSignatures page
-QString US_eSignaturesGMP::write_pdf_eSignatures( QString filePath, QString eSignStatusJson_upd,
-					       QString operList, QString revList, QString apprList )
-{
-  QString fpath = filePath;
-  fpath. replace( filePath.section('/', -1), "" );
-  qDebug() << "Writing .PDF: basename -- " << fpath;
-
-  //html string
-  QString html_assembled = tr( "<p class=\"pagebreak \">\n");
-  html_assembled += tr("<h2 align=left>Electronic Signatures:</h2>" );
-
-  //Parse JSON
-  QJsonDocument jsonDocEsign = QJsonDocument::fromJson( eSignStatusJson_upd.toUtf8() );
-  if (!jsonDocEsign.isObject())
-    {
-      qDebug() << "write_pdf_eSigns(): ERROR: eSignStatusJson_upd: NOT a JSON Doc !!";
-      html_assembled. clear();
-      return html_assembled;
-    }
-  
-  const QJsonValue &to_esign = jsonDocEsign.object().value("to_sign");
-  const QJsonValue &esigned  = jsonDocEsign.object().value("signed");
-
-  QJsonArray to_esign_array  = to_esign .toArray();
-  QJsonArray esigned_array   = esigned  .toArray();
-
-  int eSigner_counter = 0;
-  for (int i=0; i < esigned_array.size(); ++i )
-    {
-      foreach(const QString& key, esigned_array[i].toObject().keys())
-	{
-	  QJsonObject newObj = esigned_array[i].toObject().value(key).toObject();
-	  ++eSigner_counter;
-
-	  //role
-	  QString eSigner_role;
-	  if ( operList. contains( key ) )
-	    eSigner_role = "Operator";
-	  else if ( revList. contains( key ) )
-	    eSigner_role = "Reviewer";
-	  else if ( apprList. contains( key ) )
-	    eSigner_role = "Approver";
-	    
-	  qDebug() << "write_pdf_eSign() -- " << key
-		   << ": Comment, Decision, timeDate, eSigner_role -- "
-		   << newObj["Comment"]   .toString()
-		   << newObj["Decision"]  .toString()
-		   << newObj["timeDate"]  .toString()
-		   << eSigner_role;
-
-	  QString eSigner = (key. split(".")[1]).trimmed();
-	  //eSigner
-	  html_assembled += tr( "<h3 style=\"margin-left:10px\">%1. %2</h3>" )
-	    .arg( QString::number( eSigner_counter ) )
-	    .arg( eSigner );
-
-	  QString eStatus;
-	  if ( newObj["Decision"].toString().contains("NOT SIGNED") ) 
-	    eStatus = "<td style=\"color:rgb(139, 128, 0);\"><b><i>" + newObj["Decision"].toString() + "</i></b></td>";
-	  else
-	    {
-	      if ( newObj["Decision"].toString().contains("Approve"))
-		eStatus = "<td style=\"color:green;\"><b><i>" + newObj["Decision"].toString() + "</i></b></td>";
-	      else if ( newObj["Decision"].toString().contains("Reject") )
-		eStatus = "<td style=\"color:red;\"><b><i>" + newObj["Decision"].toString() + "</i></b></td>";
-	    }
-	  
-	  //details
-	  html_assembled += tr(
-			       "<table style=\"margin-left:30px\">"
-			       "<tr><td>Role:        </td> <td> %1 </td></tr>"
-			       "<tr><td>Status:      </td>      %2      </tr>"
-			       "<tr><td>Comment:     </td> <td> %3 </td></tr>"
-			       "<tr><td>e-Signed at: </td> <td> %4 </td></tr>"
-			       "</table>"
-			       )
-	    .arg( eSigner_role )                                      //1
-	    .arg( eStatus )                                           //2
-	    .arg( newObj["Comment"]   .toString() )                   //3
-	    .arg( newObj["timeDate"]  .toString() )                   //4
-	    ;
-	}
-    }
-  
-  
-  //write .PDF   
-  QTextDocument document;
-  document.setHtml( html_assembled );
-  
-  QPrinter printer(QPrinter::PrinterResolution);
-  printer.setOutputFormat(QPrinter::PdfFormat);
-  printer.setPageSize( QPageSize( QPageSize::Letter ) );
-  
-  filePath_eSign  = fpath + "eSignatures.pdf";
-  
-  printer.setOutputFileName( filePath_eSign );
-  printer.setFullPage(true);
-  printer.setPageMargins( QMarginsF(0, 0, 0, 0), QPageLayout::Millimeter );
-  
-  document.print(&printer);
-  qApp->processEvents();
-
-  //Write to autoflowGMPReportEsign table as blob
-  write_download_eSignatures_DB( filePath_db, "upload_gmpReportEsignData" );
-  qApp->processEvents();
-
-  return html_assembled;
-  
-}
-
-//write blob of eSignatures page
 void US_eSignaturesGMP::write_download_eSignatures_DB( QString filePath, QString proc_name )
 {
   QString fpath = filePath;

@@ -7,15 +7,17 @@
 #include <QPrinter>
 #include <QProgressDialog>
 
-#include "us_widgets.h"
 #include "us_db2.h"
-#include "us_passwd.h"
-#include "us_run_protocol.h"
-#include "us_protocol_util.h"
-#include "us_solution.h"
-#include "us_help.h"
 #include "us_extern.h"
+#include "us_gmp_sign_request.h"
+#include "us_gmp_sign_result.h"
+#include "us_help.h"
+#include "us_passwd.h"
+#include "us_protocol_util.h"
+#include "us_run_protocol.h"
 #include "us_select_item.h"
+#include "us_solution.h"
+#include "us_widgets.h"
 
 //! \class US_eSignaturesGMP
 //! \brief A class for managing electronic signatures for GMP compliance in UltraScan.
@@ -403,27 +405,6 @@ class US_eSignaturesGMP : public US_Widgets
         //! \brief eSign a report.
         void esign_report(void);
 
-        //! \brief Compose an updated eSign JSON.
-        //! \param adminID The admin ID.
-        //! \param date The date.
-        //! \param runID The run ID.
-        //! \param revIDs The reviewer IDs.
-        //! \param apprIDs The approver IDs.
-        //! \param gmp_esigning_map The eSign params.
-        //! \param eSignData The eSign data.
-        //! \return The composed JSON string.
-        QString compose_updated_eSign_Json(int adminID, QString date, QString runID, QJsonArray revIDs, QJsonArray apprIDs,
-                                            QMap< QString, QString > gmp_esigning_map, QString& eSignData);
-
-        //! \brief Write a PDF of eSignatures.
-        //! \param runID The run ID.
-        //! \param eSignID The eSign ID.
-        //! \param docType The document type.
-        //! \param eSignData The eSign data.
-        //! \param status The status.
-        //! \return The file path of the written PDF.
-        QString write_pdf_eSignatures(QString runID, QString eSignID, QString docType, QString eSignData, QString status);
-
         //! \brief Check the eSign status for a GMP report.
         //! \return The eSign status as a string.
         QString check_eSign_status_for_gmpReport(void);
@@ -445,41 +426,15 @@ class US_eSignaturesGMP : public US_Widgets
         //! \param eSignID The eSign ID.
         void write_download_eSignatures_DB(QString runID, QString eSignID);
 
+        //! \brief Sign through the signing library, as one transaction.
+        //! \param signer The signer.
+        //! \param request The signature, reused unchanged on a retry.
+        //! \return The outcome and its reason.
+        US_GmpSignResult       sign_with_library( const US_GmpSigner& signer, const US_GmpSignRequest& request );
 
-        //! \brief Paint a page with the given parameters.
-        //! \param printer The printer object.
-        //! \param pageNumber The page number.
-        //! \param pageCount The total number of pages.
-        //! \param painter The painter object.
-        //! \param doc The text document.
-        //! \param textRect The text rectangle.
-        //! \param footerHeight The height of the footer.
-        //! \param details The map of details.
-        void paintPage(QPrinter& printer, int pageNumber, int pageCount,
-                       QPainter* painter, QTextDocument* doc,
-                       const QRectF& textRect, qreal footerHeight, QMap<QString, QMap<QString, QString>> details);
+        //! \brief Download the signed report over the local copy.
+        void                   reload_signed_report( void );
 
-        //! \brief Print a document with the given parameters.
-        //! \param printer The printer object.
-        //! \param doc The text document.
-        //! \param details The map of details.
-        void printDocument(QPrinter& printer, QTextDocument* doc, QMap<QString, QMap<QString, QString>> details);
-
-        //! \brief Convert millimeters to pixels.
-        //! \param printer The printer object.
-        //! \param mm The millimeters.
-        //! \return The corresponding pixels.
-        double mmToPixels(QPrinter& printer, int mm);
-
-        //! \brief Convert a JSON string to a QMap.
-        //! \param json The JSON string.
-        //! \return The converted QMap.
-        QMap<QString, QMap<QString, QString>> json_to_qmap(QString json);
-
-        //! \brief Get the role by name.
-        //! \param name The name of the role.
-        //! \return The role as a string.
-        QString get_role_by_name(QString name);
 
         void help ( void )
         { showHelp.show_help( "manual/gmp/gmp_signature.html" ); };
