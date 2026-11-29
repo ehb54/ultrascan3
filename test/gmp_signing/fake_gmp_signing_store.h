@@ -301,9 +301,21 @@ class FakeGmpSigningStore : public IUS_GmpSigningStore
          {
             return R::fail( US_GmpStoreStatus::Changed, "the report changed", "report_changed" );
          }
-         if ( !db.esigns.contains( run ) )
+         if ( db.history.contains( run ) )
          {
             return R::fail( US_GmpStoreStatus::Refused, "all signed", "all_signed" );
+         }
+         if ( !db.esigns.contains( run ) )
+         {
+            int id = 0;
+            for ( const FakeGmpDb::Esign& other : db.esigns )
+            {
+               id = qMax( id, other.id );
+            }
+            FakeGmpDb::Esign created;
+            created.id     = id + 1;
+            created.runID  = run;
+            db.esigns[run] = created;
          }
          FakeGmpDb::Esign& e      = db.esigns[run];
          e.operators              = r.operatorsJson;

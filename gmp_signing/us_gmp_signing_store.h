@@ -93,6 +93,7 @@ struct US_GmpReassignment
    QByteArray   requestSha256;   //!< of the values below; a retry must match it
    US_GmpSigner admin;           //!< who reassigns
    int          autoflowID = 0;  //!< the run
+   QString      autoflowName;    //!< the e-sign row's name, when the run has none yet
    QByteArray   expectedVersion; //!< the gmpReport aggregate's version the lists were based on
    QString      operatorsJson;
    QString      reviewersJson;
@@ -138,7 +139,8 @@ class IUS_GmpSigningStore
       //! Writes \a reassignment in one transaction, under the same locks as a
       //! signature, if the run is not locked, the aggregate is still at
       //! \a reassignment.expectedVersion and the run's e-sign row has not moved
-      //! to history.  A retry of a committed reassignment returns its receipt.
+      //! to history.  A run with no e-sign row gets one, linked to the run.  A
+      //! retry of a committed reassignment returns its receipt.
       virtual US_GmpResult< US_GmpSignResult > reassign( const US_GmpReassignment& reassignment ) = 0;
 };
 

@@ -594,15 +594,52 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::reassign( const US_GmpRea
    {
       return fail< US_GmpSignResult >( US_GmpStoreStatus::Changed, "The report changed after it was read", "report_changed" );
    }
-   if ( !rows( d, QString( "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = %1" ).arg( run ), 1, found, error ) )
+   if ( !rows( d,
+               QString( "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = %1 UNION ALL "
+                        "SELECT 0 FROM autoflowGMPReportEsignHistory WHERE autoflowID = %1" )
+                  .arg( run ),
+               1, found, error ) )
    {
       return fail< US_GmpSignResult >( statusOf( d ), error );
    }
-   if ( found.isEmpty() )
+   QString eSignID = found.isEmpty() ? QString() : found[ 0 ][ 0 ];
+   if ( eSignID == "0" )
    {
       return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "Every signature has been collected", "all_signed" );
    }
-   const QString eSignID = found[ 0 ][ 0 ];
+   if ( eSignID.isEmpty() )
+   {
+      // The run has no e-sign row yet: create it and link the run to it.
+      if ( !procedure( d,
+                       QStringList() << "new_gmp_review_record" << QString::number( run ) << r.autoflowName << r.operatorsJson
+                                     << r.reviewersJson << r.approversJson << r.smeJson << r.logJson,
+                       error ) )
+      {
+         return fail< US_GmpSignResult >( statusOf( d ), error );
+      }
+      const int created = d.lastInsertID();
+      if ( created <= 0 )
+      {
+         return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The e-signature record was not created" );
+      }
+      eSignID = QString::number( created );
+      if ( !procedure( d, QStringList() << "update_autoflow_with_gmpReviewID" << QString::number( run ) << eSignID, error ) )
+      {
+         return fail< US_GmpSignResult >( statusOf( d ), error );
+      }
+      if ( !rows( d,
+                  QString( "SELECT ( SELECT COUNT(*) FROM autoflow WHERE ID = %1 AND gmpReviewID = %2 ) + "
+                           "( SELECT COUNT(*) FROM autoflowHistory WHERE ID = %1 AND gmpReviewID = %2 )" )
+                     .arg( QString::number( run ), eSignID ),
+                  1, found, error ) )
+      {
+         return fail< US_GmpSignResult >( statusOf( d ), error );
+      }
+      if ( found.size() != 1 || found[ 0 ][ 0 ].toInt() != 1 )
+      {
+         return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The run was not linked to its e-signature record" );
+      }
+   }
 
    if ( !procedure( d,
                     QStringList() << "update_gmp_review_record_by_admin" << eSignID << QString::number( run ) << r.operatorsJson

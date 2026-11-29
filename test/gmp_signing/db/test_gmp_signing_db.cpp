@@ -1155,6 +1155,56 @@ TEST_F( US_GmpReportPublish, TakenReportingStageIsRefused )
    EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "0" );
 }
 
+// An administrator assigning signers to a run with no e-sign row creates it
+// and links the run to it in one transaction; the report then starts from it.
+TEST_F( US_GmpReportPublish, AssigningSignersCreatesAMissingRecord )
+{
+   seedReport();
+   admin.exec( "DELETE FROM autoflowGMPReportEsign" );
+   US_GmpDbSigningStore           store( connector(), "desktop/us_esigner_gmp test", 5 );
+   const US_GmpResult<QByteArray> version = store.version( kRun );
+   ASSERT_EQ( version.status, US_GmpStoreStatus::Ok ) << version.error.toStdString();
+   const QString      status                 = R"({"to_sign":["1. Admin_UL4, Admin","50. L50, F50","102. Test, Level2"]})";
+   US_GmpReassignment r                      = reassignment( version.value, status );
+   r.autoflowName                            = "GMP-Prot";
+   r.requestSha256                           = r.valuesSha256();
+   const US_GmpResult<US_GmpSignResult> done = store.reassign( r );
+   ASSERT_EQ( done.status, US_GmpStoreStatus::Ok ) << done.reason.toStdString() << ": " << done.error.toStdString();
+   EXPECT_EQ( done.value.nextSignerID, 1 );
+
+   const QString eSign = admin.one( QString( "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = %1" ).arg( kRun ) );
+   EXPECT_EQ( admin.row( QString( "SELECT autoflowName, operatorListJson, reviewersListJson, approversListJson, smeListJson, "
+                                  "eSignStatusJson, createUpdateLogJson FROM autoflowGMPReportEsign WHERE ID = %1" )
+                            .arg( eSign ),
+                         7 ),
+              QStringList() << "GMP-Prot" << r.operatorsJson << r.reviewersJson << r.approversJson << r.smeJson << status
+                            << r.logJson );
+   EXPECT_EQ( admin.one( QString( "SELECT gmpReviewID FROM autoflow WHERE ID = %1" ).arg( kRun ) ), eSign );
+   EXPECT_EQ( store.reassign( r ).status, US_GmpStoreStatus::Ok );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReportEsign" ), "1" );
+
+   const US_GmpResult<US_GmpSignResult> published = store.publish( publication( kPublishOp ) );
+   ASSERT_EQ( published.status, US_GmpStoreStatus::Ok ) << published.reason.toStdString() << ": " << published.error.toStdString();
+   EXPECT_EQ( admin.one( QString( "SELECT gmpReviewID FROM autoflowHistory WHERE ID = %1" ).arg( kRun ) ), eSign );
+}
+
+// A run that cannot be linked keeps no e-sign row and no record.
+TEST_F( US_GmpReportPublish, AssigningSignersToAMissingRunWritesNothing )
+{
+   seedReport();
+   admin.exec( "DELETE FROM autoflowGMPReportEsign" );
+   admin.exec( QString( "DELETE FROM autoflow WHERE ID = %1" ).arg( kRun ) );
+   US_GmpDbSigningStore           store( connector(), "desktop/us_esigner_gmp test", 5 );
+   const US_GmpResult<QByteArray> version = store.version( kRun );
+   ASSERT_EQ( version.status, US_GmpStoreStatus::Ok ) << version.error.toStdString();
+   US_GmpReassignment r = reassignment( version.value, seededStatus );
+   r.autoflowName       = "GMP-Prot";
+   r.requestSha256      = r.valuesSha256();
+   EXPECT_EQ( store.reassign( r ).status, US_GmpStoreStatus::Failed );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReportEsign" ), "0" );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+}
+
 TEST_F( US_GmpSigningDb, RunFlagsAndClaims )
 {
    const QString stage = QString( "UPDATE autoflowStages SET %1 = %2 WHERE autoflowID = " ) + QString::number( kRun );

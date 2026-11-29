@@ -12,6 +12,7 @@ QByteArray US_GmpReassignment::valuesSha256() const
    o.insert( "admin_person_id", admin.personID );
    o.insert( "admin_guid", admin.personGUID );
    o.insert( "autoflow_id", autoflowID );
+   o.insert( "autoflow_name", autoflowName );
    o.insert( "expected_version", QString::fromLatin1( expectedVersion ) );
    o.insert( "operators", operatorsJson );
    o.insert( "reviewers", reviewersJson );

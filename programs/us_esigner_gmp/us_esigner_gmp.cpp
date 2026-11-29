@@ -3681,73 +3681,21 @@ void US_eSignaturesGMP::assignOperRevs( void )
   QString logJsonFirstTime = jsonToString( logFirstTimeObj );
   qDebug() << "logJsonFirstTimeJsonObject -- "  << logJsonFirstTime;
 
-   
-  /**  NEXT, 2 scenarios:
-     --- check if eSign record in Db exists;
-      1. if YES, update as ADMIN 
-        -- update_gmp_review_record_by_admin << p_eSignID       INT,
-					     << p_autoflowID    INT,
-					     << p_operListJson  TEXT,
-                                             << p_revListJson   TEXT,
-					     << p_apprListJson  TEXT,
-					     << p_logJson       TEXT
-     2. if NOT, create new one: 
-        --  new_gmp_review_record  <<	 p_autoflowID   INT,
-				   <<	 p_autoflowName TEXT,
-				   <<	 p_operListJson TEXT,
-				   <<	 p_revListJson  TEXT,
-                                   <<    p_apprListJson TEXT,
-				   <<    p_eSignStatusJson TEXT,
-				   <<    p_logJson      TEXT )
-			 
-     FINALLY. Update autolfow run's gmpReviewID with p_eSignID [if 3. "NO"]
-      
-   **/
 
-  /***********************************************************************/
+  // A run with no e-sign record gets one, linked to the run, in the same
+  // locked transaction as a reassignment.
+  if ( !isEsignRecord )
+  {
+     if ( !reassign_with_library(
+             u_ID, operListJsonArray, revListJsonArray, apprListJsonArray, smeListJsonArray, eSignStatusJson, logJsonFirstTime ) )
+     {
+        return;
+     }
+     te_operator_names->setText( oper_list );
+     te_reviewer_names->setText( rev_list );
+     te_appr_names->setText( appr_list );
+  }
 
-
-  if ( !isEsignRecord ) //No eSignature Record exists, so create new one, with minimal status, createupdatelog
-    {
-      //Update te fileds
-      te_operator_names -> setText( oper_list );
-      te_reviewer_names -> setText( rev_list );
-      te_appr_names     -> setText( appr_list );
-      
-      int eSignID_returned = 0;
-      
-      qry. clear();
-      qry << "new_gmp_review_record"
-      	  << gmp_run_details[ "autoflowID" ]
-      	  << gmp_run_details[ "protocolName" ]
-      	  << operListJsonArray
-      	  << revListJsonArray
-	  << apprListJsonArray
-	  << smeListJsonArray
-      	  << eSignStatusJson       
-      	  << logJsonFirstTime;     
-
-      qDebug() << "new_gmp_review_record qry -- " << qry;
-      db->statusQuery( qry );
-      eSignID_returned = db->lastInsertID();
-
-      if ( eSignID_returned == 0 )
-      	{
-      	  QMessageBox::warning( this, tr( "New eSign Record Problem" ),
-      				tr( "autoflowGMPRecordEsign: There was a problem with creating a new record! \n" ) );
-      	  return;
-      	}
-
-      //Update primary autolfow record with the new generated eSignID:
-      qry. clear();
-      qry << "update_autoflow_with_gmpReviewID"
-      	  <<  gmp_run_details[ "autoflowID" ]
-      	  <<  QString::number( eSignID_returned );
-
-      qDebug() << "update_autoflow_with_gmpReviewID qry -- " << qry;
-      db->query( qry );
-    }
-    
    else //exists eSign record: so update as ADMIN
     {
       qDebug() << "e-Signature record exists: will be updated by ADMIN!!";
@@ -5210,6 +5158,7 @@ bool US_eSignaturesGMP::reassign_with_library( int            adminID,
    r.operationID     = QUuid::createUuid();
    r.admin           = { adminID, person_guid( db.get(), adminID ) };
    r.autoflowID      = gmp_run_details["autoflowID"].toInt();
+   r.autoflowName    = gmp_run_details["protocolName"];
    r.expectedVersion = eSign_version;
    r.operatorsJson   = operators;
    r.reviewersJson   = reviewers;
