@@ -26,7 +26,15 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPageSize>
+#include <QPrinter>
+#include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QTextDocument>
 
 #include <atomic>
 #include <thread>
@@ -911,5 +919,214 @@ TEST_F( US_GmpSigningDb, ReportOfAnotherRunIsRefused )
    q.autoflowID        = kRun + 1;
    EXPECT_EQ( sign( 1, q ).reason, QString( "unknown_report" ) );
    expectNothing( kOp );
+}
+// The desktop e-signer's record of three signatures in order (milestone 1,
+// fixtures/desktop/sign_in_order.json), made again through the library: the
+// same run, archive, HTML, signers, comments and decisions, read back into the
+// same fields with the same normalization.
+class US_GmpSigningDesktopRecord : public US_GmpSigningDb
+{
+   protected:
+      static constexpr int kDeskRun = 9001;
+      const QString        runName  = "GMP-G1-fixA-run9001";
+      const QString        pdfName  = "GMP-G1-fixA-run9001.pdf";
+      QString              html;
+      QString              reportID, esignID;
+
+      void                 seedDesktopFixture()
+      {
+         const QString folder = work.filePath( "fixture/" + runName );
+         ASSERT_TRUE( QDir().mkpath( folder ) );
+         QImage plot( 40, 30, QImage::Format_RGB32 );
+         plot.fill( Qt::darkGreen );
+         ASSERT_TRUE( plot.save( folder + "/plot_1A.png" ) );
+         html = QString( "<html><body><h1>GMP report fixture %1</h1><p>Line one.</p>"
+                         "<img src=\"/home/reporter/ultrascan/reports/%1/plot_1A.png\">"
+                         "</body></html>" )
+                   .arg( runName );
+         {
+            QTextDocument doc;
+            doc.setHtml( html );
+            QPrinter printer( QPrinter::PrinterResolution );
+            printer.setOutputFormat( QPrinter::PdfFormat );
+            printer.setPageSize( QPageSize( QPageSize::Letter ) );
+            printer.setOutputFileName( folder + "/" + pdfName );
+            doc.print( &printer );
+         }
+         QString error;
+         ASSERT_TRUE( US_GmpReportArchive::pack( work.filePath( "fixture" ), runName, work.filePath( "fixture.tar" ), error ) )
+            << error.toStdString();
+
+         admin.exec( QString( "DELETE FROM autoflowStages WHERE autoflowID = %1" ).arg( kDeskRun ) );
+         admin.exec( QString( "INSERT INTO autoflowStages ( autoflowID ) VALUES ( %1 )" ).arg( kDeskRun ) );
+         admin.exec( QString( "INSERT INTO autoflowGMPReport ( autoflowHistoryID, autoflowHistoryName, protocolName, fileNamePdf, "
+                              "data, html_s ) VALUES ( %1, '%2', 'GMP-G1-fixA', '%3', X'%4', X'%5' )" )
+                        .arg( kDeskRun )
+                        .arg( runName,
+                              pdfName,
+                              QString::fromLatin1( contents( work.filePath( "fixture.tar" ) ).toHex() ),
+                              QString::fromLatin1( html.toUtf8().toHex() ) ) );
+         reportID = admin.one( QString( "SELECT ID FROM autoflowGMPReport WHERE autoflowHistoryID = %1" ).arg( kDeskRun ) );
+         admin.exec( QString( "INSERT INTO autoflowGMPReportEsign ( autoflowID, autoflowName, operatorListJson, reviewersListJson, "
+                              "approversListJson, smeListJson, eSignStatusJson, eSignStatusAll ) VALUES ( %1, 'GMP-G1-fixA', "
+                              "'[\"1. Admin_UL4, Admin\"]', '[\"103. Test, Level3\"]', '[\"102. Test, Level2\"]', '[]', "
+                              "'{\"to_sign\":[\"1. Admin_UL4, Admin\",\"103. Test, Level3\",\"102. Test, Level2\"]}', 'NO' )" )
+                        .arg( kDeskRun ) );
+         esignID = admin.one( QString( "SELECT ID FROM autoflowGMPReportEsign WHERE autoflowID = %1" ).arg( kDeskRun ) );
+      }
+
+      static int pdfPages( const QByteArray& pdf )
+      {
+         int pages = 0;
+         for ( int at = pdf.indexOf( "/Type /Page" ); at >= 0; at = pdf.indexOf( "/Type /Page", at + 1 ) )
+         {
+            pages += pdf.mid( at + 11, 1 ) != "s" ? 1 : 0;
+         }
+         return pages;
+      }
+
+      static QJsonValue statusJson( const QString& stored )
+      {
+         static const QRegularExpression stamp( "^\\d\\d-\\d\\d-\\d{4} \\d\\d:\\d\\d:\\d\\d \\(UTC\\)$" );
+         QJsonObject                     status = QJsonDocument::fromJson( stored.toUtf8() ).object();
+         QJsonArray                      signedList;
+         for ( const QJsonValue& entry : status.value( "signed" ).toArray() )
+         {
+            QJsonObject outer = entry.toObject();
+            for ( const QString& key : outer.keys() )
+            {
+               QJsonObject   inner = outer.value( key ).toObject();
+               const QString time  = inner.value( "timeDate" ).toString();
+               inner["timeDate"]   = stamp.match( time ).hasMatch() ? QString( "<MM-dd-yyyy hh:mm:ss (UTC)>" ) : time;
+               outer[key]          = inner;
+            }
+            signedList.append( outer );
+         }
+         if ( status.contains( "signed" ) )
+         {
+            status["signed"] = signedList;
+         }
+         return status;
+      }
+
+      QByteArray blob( const QString& sql )
+      {
+         return QByteArray::fromHex( admin.one( sql ).toLatin1() );
+      }
+
+      //! The milestone 1 snapshot's fields.
+      QJsonObject snapshot()
+      {
+         QJsonObject       state;
+         const QStringList e = admin.row( QString( "SELECT ID, eSignStatusJson, eSignStatusAll, LENGTH(data) FROM "
+                                                   "autoflowGMPReportEsign WHERE autoflowID = %1" )
+                                             .arg( kDeskRun ),
+                                          4 );
+         QJsonObject       live{ { "present", false } };
+         if ( !e.isEmpty() )
+         {
+            live = { { "present", true },
+                     { "sameID", e[0] == esignID },
+                     { "eSignStatusJson", statusJson( e[1] ) },
+                     { "eSignStatusAll", e[2] },
+                     { "signaturePdfStored", e[3].toInt() > 0 } };
+         }
+         state["esign"] = live;
+
+         QJsonArray        history;
+         const QStringList h = admin.row( QString( "SELECT ID, autoflowID, eSignStatusJson, eSignStatusAll, LENGTH(data) FROM "
+                                                   "autoflowGMPReportEsignHistory WHERE autoflowID = %1" )
+                                             .arg( kDeskRun ),
+                                          5 );
+         if ( !h.isEmpty() )
+         {
+            history.append( QJsonObject{ { "idIsLiveID", h[0] == esignID },
+                                         { "autoflowID", h[1].toInt() },
+                                         { "eSignStatusJson", statusJson( h[2] ) },
+                                         { "eSignStatusAll", h[3] },
+                                         { "signaturePdfStored", h[4].toInt() > 0 } } );
+         }
+         state["history"] = history;
+
+         const QStringList st =
+            admin.row( QString( "SELECT reporting, esigning FROM autoflowStages WHERE autoflowID = %1" ).arg( kDeskRun ), 2 );
+         state["stages"] = QJsonObject{ { "reporting", st.value( 0 ) }, { "esigning", st.value( 1 ) } };
+
+         QJsonObject   report;
+         const QString tar = work.filePath( "check.tar" );
+         QFile         f( tar );
+         f.open( QIODevice::WriteOnly );
+         f.write( blob( QString( "SELECT HEX(data) FROM autoflowGMPReport WHERE ID = %1" ).arg( reportID ) ) );
+         f.close();
+         QStringList   members;
+         QString       error;
+         QTemporaryDir out;
+         US_GmpReportArchive::unpack( tar, runName, out.path(), members, error );
+         // tar -tf names directories with a trailing "/".
+         QStringList named;
+         for ( const QString& m : members )
+         {
+            named << ( QFileInfo( out.filePath( m ) ).isDir() ? m + "/" : m );
+         }
+         named.sort();
+         report["archiveMembers"]  = QJsonArray::fromStringList( named );
+         report["primaryPdfPages"] = pdfPages( contents( out.filePath( runName + "/" + pdfName ) ) );
+         report["htmlUnchanged"] =
+            blob( QString( "SELECT HEX(html_s) FROM autoflowGMPReport WHERE ID = %1" ).arg( reportID ) ) == html.toUtf8();
+         if ( live["present"].toBool() )
+         {
+            const QByteArray sheet = blob( QString( "SELECT HEX(data) FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( esignID ) );
+            if ( !sheet.isEmpty() )
+            {
+               report["signaturePdfPages"] = pdfPages( sheet );
+            }
+         }
+         state["report"] = report;
+         return state;
+      }
+
+      US_GmpSignResult signAs( int person, const char* operationID, const QString& comment, US_GmpDecision decision )
+      {
+         US_GmpSignRequest q;
+         q.operationID   = QUuid( QString( operationID ) );
+         q.reportID      = reportID.toInt();
+         q.autoflowID    = kDeskRun;
+         q.decision      = decision;
+         q.comment       = comment;
+         q.confirmMethod = "password";
+         q.confirmedAt   = "2026-11-29T09:59:00Z";
+         return sign( person, q );
+      }
+};
+
+TEST_F( US_GmpSigningDesktopRecord, SigningInOrderMatchesTheDesktopsRecord )
+{
+   seedDesktopFixture();
+   if ( HasFatalFailure() )
+   {
+      return;
+   }
+   QFile file( QString( GMP_SIGNING_FIXTURE_DIR ) + "/desktop/sign_in_order.json" );
+   ASSERT_TRUE( file.open( QIODevice::ReadOnly ) );
+   const QJsonObject expected = QJsonDocument::fromJson( file.readAll() ).object();
+
+   const auto        compare = [&]( const char* step, const QJsonObject& actual )
+   {
+      const QJsonObject want = QString( step ) == "before" ? expected.value( step ).toObject()
+                                                           : expected.value( step ).toObject().value( "after" ).toObject();
+      EXPECT_EQ( actual, want ) << step << "\nlibrary: " << QJsonDocument( actual ).toJson().toStdString()
+                                << "\ndesktop: " << QJsonDocument( want ).toJson().toStdString();
+   };
+
+   compare( "before", snapshot() );
+   ASSERT_EQ( signAs( 1, "6f1c1e5e-0000-4000-8000-0000000090a1", "Operator check complete", US_GmpDecision::Approve ).outcome,
+              US_GmpOutcome::Completed );
+   compare( "first", snapshot() );
+   ASSERT_EQ( signAs( 103, "6f1c1e5e-0000-4000-8000-0000000090a2", "Deviation noted", US_GmpDecision::Reject ).outcome,
+              US_GmpOutcome::Completed );
+   compare( "second", snapshot() );
+   ASSERT_EQ( signAs( 102, "6f1c1e5e-0000-4000-8000-0000000090a3", "Approved for release", US_GmpDecision::Approve ).outcome,
+              US_GmpOutcome::Completed );
+   compare( "final", snapshot() );
 }
 } // namespace
