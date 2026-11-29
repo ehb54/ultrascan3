@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include "us_db2.h"
+#include "us_defines.h"
 #include "us_gmp_db_signing_store.h"
 #include "us_gmp_esign_status.h"
 #include "us_gmp_report_archive.h"
@@ -32,6 +33,7 @@
 #include <QJsonObject>
 #include <QPageSize>
 #include <QPrinter>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTextDocument>
@@ -515,7 +517,7 @@ class US_GmpSigningDb : public ::testing::Test
       }
 
       //! The signature of \a person is there once, whole, with its receipt.
-      void expectWhole( const char* operationID, int person, bool final )
+      void expectWhole( const char* operationID, int person, bool final, const QString& client = kClient )
       {
          const QStringList op = admin.row( QString( "SELECT COUNT(*), receipt, actingPersonID, authPersonID, client, kind FROM "
                                                     "operationRecord WHERE operationID = '%1'" )
@@ -527,7 +529,7 @@ class US_GmpSigningDb : public ::testing::Test
          EXPECT_EQ( receipt.outcome, US_GmpOutcome::Completed );
          EXPECT_EQ( op.value( 2 ), QString::number( person ) );
          EXPECT_EQ( op.value( 3 ), QString::number( kService ) );
-         EXPECT_EQ( op.value( 4 ), QString( kClient ) );
+         EXPECT_EQ( op.value( 4 ), client );
          EXPECT_EQ( op.value( 5 ), QString( "gmp.sign" ) );
 
          const QString     table = final ? "autoflowGMPReportEsignHistory" : "autoflowGMPReportEsign";
@@ -549,7 +551,7 @@ class US_GmpSigningDb : public ::testing::Test
          EXPECT_EQ( e[1], final ? "YES" : "NO" );
          EXPECT_EQ( e[2], "%PDF-" );
          EXPECT_EQ( e[3], QString::number( person ) );
-         EXPECT_EQ( e[4], QString( kClient ) );
+         EXPECT_EQ( e[4], client );
          EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReportEsign" ), final ? "0" : "1" );
          EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReportEsignHistory" ), final ? "1" : "0" );
 
@@ -920,6 +922,79 @@ TEST_F( US_GmpSigningDb, ReportOfAnotherRunIsRefused )
    EXPECT_EQ( sign( 1, q ).reason, QString( "unknown_report" ) );
    expectNothing( kOp );
 }
+#ifdef US_GMP_SIGN_EXE
+// The program as its caller runs it: its options, exactly the caller's
+// environment, the request on stdin and one JSON object on stdout.
+TEST_F( US_GmpSigningDb, ProgramSignsAsItsCallerRunsIt )
+{
+   const auto run = [this]( const QByteArray& input, QByteArray& out )
+   {
+      QProcess            p;
+      QProcessEnvironment e;
+      e.insert( "PATH", "/usr/bin:/bin" );
+      e.insert( "LANG", "C.UTF-8" );
+      e.insert( "QT_QPA_PLATFORM", "offscreen" );
+      e.insert( "HOME", work.path() );
+      e.insert( "US_DB_PASSWORD", env.password );
+      e.insert( "US_INV_PASSWORD", kServicePassword );
+      p.setProcessEnvironment( e );
+      p.start( US_GMP_SIGN_EXE,
+               { "sign",
+                 "--host",
+                 env.host,
+                 "--database",
+                 env.name,
+                 "--user",
+                 env.user,
+                 "--investigator-guid",
+                 guidOf( kService ),
+                 "--work-dir",
+                 work.path() } );
+      EXPECT_TRUE( p.waitForStarted() );
+      p.write( input );
+      p.closeWriteChannel();
+      EXPECT_TRUE( p.waitForFinished( 120000 ) );
+      out                  = p.readAllStandardOutput();
+      const QByteArray err = p.readAllStandardError();
+      EXPECT_FALSE( err.contains( "Checked by program" ) );
+      return p.exitCode();
+   };
+   QJsonObject request{ { "operation_id", kOp },
+                        { "report_id", kReport },
+                        { "autoflow_id", kRun },
+                        { "signer_person_id", 1 },
+                        { "signer_guid", guidOf( 1 ) },
+                        { "decision", "approve" },
+                        { "comment", "Checked by program" },
+                        { "reviewed_pdf_sha256", QString::fromLatin1( reviewedPdf ) },
+                        { "confirm_method", "password" },
+                        { "confirmed_at", "2026-11-29T09:59:00Z" } };
+   QByteArray  out;
+   ASSERT_EQ( run( QJsonDocument( request ).toJson(), out ), 0 ) << out.toStdString();
+   const QJsonObject result = QJsonDocument::fromJson( out ).object();
+   EXPECT_EQ( result.value( "result" ).toString(), QString( "completed" ) );
+   EXPECT_EQ( result.value( "next_signer_id" ).toInt(), 103 );
+   EXPECT_EQ( out.count( '\n' ), 1 );
+   expectWhole( kOp, 1, false, QString( "us_gmp_sign " ) + US_Version );
+
+   // The retry returns the same receipt; a changed request under the same ID is refused.
+   QByteArray again;
+   EXPECT_EQ( run( QJsonDocument( request ).toJson(), again ), 0 );
+   EXPECT_EQ( again, out );
+   request.insert( "comment", "Changed" );
+   EXPECT_EQ( run( QJsonDocument( request ).toJson(), again ), 5 );
+   EXPECT_EQ( QJsonDocument::fromJson( again ).object().value( "reason" ).toString(), QString( "request_mismatch" ) );
+
+   // The next signer, with the PDF the first signature changed, is a conflict.
+   request.insert( "operation_id", "6f1c1e5e-0000-4000-8000-0000000000f2" );
+   request.insert( "signer_person_id", 103 );
+   request.insert( "signer_guid", guidOf( 103 ) );
+   EXPECT_EQ( run( QJsonDocument( request ).toJson(), again ), 3 );
+   EXPECT_EQ( QJsonDocument::fromJson( again ).object().value( "reason" ).toString(), QString( "pdf_changed" ) );
+   EXPECT_TRUE( QDir( work.path() ).entryList( { "us_gmp_sign-*" }, QDir::Dirs ).isEmpty() );
+}
+#endif
+
 // The desktop e-signer's record of three signatures in order (milestone 1,
 // fixtures/desktop/sign_in_order.json), made again through the library: the
 // same run, archive, HTML, signers, comments and decisions, read back into the
