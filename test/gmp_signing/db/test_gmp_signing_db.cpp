@@ -37,6 +37,7 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTextDocument>
+#include <QTimeZone>
 
 #include <atomic>
 #include <thread>
@@ -72,7 +73,7 @@ class FixedClock : public IUS_Clock
    public:
       QDateTime nowUtc() const override
       {
-         return QDateTime( QDate( 2026, 11, 29 ), QTime( 10, 0, 0 ), Qt::UTC );
+         return QDateTime( QDate( 2026, 11, 29 ), QTime( 10, 0, 0 ), QTimeZone::utc() );
       }
 };
 

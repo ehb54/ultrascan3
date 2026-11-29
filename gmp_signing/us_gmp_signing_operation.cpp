@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QTimeZone>
 
 const char* const US_GmpSigningOperation::sheetFileName = "eSignatures.pdf";
 const char* const US_GmpSigningOperation::htmlFileName  = "html_string.html";
@@ -41,7 +42,7 @@ bool alreadySigned( const US_GmpEsignStatus& status, int personID, US_GmpSignRes
          QString when = s.timeDate;
          when.remove( " (UTC)" );
          out.signedAt = QDateTime::fromString( when, "MM-dd-yyyy hh:mm:ss" );
-         out.signedAt.setTimeSpec( Qt::UTC );
+         out.signedAt.setTimeZone( QTimeZone::utc() );
          out.allSigned = status.toSign().isEmpty();
          return true;
       }

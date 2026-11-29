@@ -1,0 +1,201 @@
+name: GMP signing bundle
+
+# Builds us_gmp_sign's native directory for the LIMS GMP Reports plugin on the
+# pinned Oracle Linux 8 toolchain, then checks it on a clean Oracle Linux 10
+# image that has no UltraScan, Qt, fontconfig or MariaDB client: --version,
+# --self-test (which checks every file against the bundle manifest and renders
+# a signed report), and the program's refusals without a database.
+#
+# With publish, the tarball and its SHA-256 are attached to a release named
+# gmp-sign-native-<version>-<short sha>, which the plugin's build pins.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or SHA"
+        required: false
+        default: main
+      publish:
+        description: "Attach the checked bundle to a release"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - "gmp_signing/**"
+      - "programs/us_gmp_sign/**"
+      - "admin/cmake/packaging/linux/GmpSignBundle.cmake"
+      - "utils/us_db2.*"
+      - "utils/ius_db2.h"
+      - ".github/workflows/gmp-sign-bundle.yml"
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: gmp-sign-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    name: Resolve the OL8 toolchain
+    runs-on: ubuntu-24.04
+    outputs:
+      container: ${{ steps.r.outputs.container }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 1
+      - name: Resolve pin
+        id: r
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, sys
+          pin = json.load(open("buildsys/toolchain.lock.json"))["targets"]["oraclelinux8-x64"]
+          if not pin.get("digest"):
+              sys.exit("the oraclelinux8-x64 toolchain pin has no image digest")
+          # Pinned by digest, not tag: a tag can be moved, a digest cannot.
+          print(f"container={pin['image']}@{pin['digest']}")
+          PY
+          cat "$GITHUB_OUTPUT"
+
+  build:
+    name: Build on OL8
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container:
+      image: ${{ needs.resolve.outputs.container }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      tarball: ${{ steps.stage.outputs.tarball }}
+      version: ${{ steps.stage.outputs.version }}
+      sha: ${{ steps.stage.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve dependency toolchain
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$PWD"
+          chmod +x scripts/fetch-toolchain.sh
+          scripts/fetch-toolchain.sh --github-env
+
+      - name: Build the bundle
+        shell: bash
+        env:
+          CI: "true"
+        run: |
+          set -euo pipefail
+          bash scripts/build.sh APP --qt6 --target us_gmp_sign_bundle
+
+      - name: Stage
+        id: stage
+        shell: bash
+        run: |
+          set -euo pipefail
+          tarball=$(ls build/*/gmp-sign-bundle/us_gmp_sign-native-linux-x86_64-*.tar.gz)
+          [ "$(echo "$tarball" | wc -l)" = 1 ] || { echo "expected one bundle: $tarball"; exit 1; }
+          mkdir -p upload
+          cp "$tarball" "$tarball.sha256" upload/
+          name=$(basename "$tarball")
+          version=${name#us_gmp_sign-native-linux-x86_64-}
+          echo "tarball=$name" >> "$GITHUB_OUTPUT"
+          echo "version=${version%.tar.gz}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          cat upload/*.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gmp-sign-native
+          path: upload/
+          retention-days: 14
+
+  check-ol10:
+    name: Check on a clean OL10
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: oraclelinux:10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gmp-sign-native
+          path: bundle
+
+      - name: Unpack and verify the tarball digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd bundle
+          sha256sum -c ./*.sha256
+          tar xzf ./*.tar.gz
+          # Nothing the bundle should bring itself is installed here.
+          if rpm -qa | grep -iE '^(qt[0-9]|fontconfig|mariadb|dejavu)'; then
+            echo "the check image must not have these installed"; exit 1
+          fi
+
+      - name: Version, self-test and refusals, with exactly the plugin's environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          prog=bundle/native/linux-x86_64/bin/us_gmp_sign
+          home=$(mktemp -d); work=$(mktemp -d)
+          run() { env -i PATH=/usr/bin:/bin LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen HOME="$home" "$@"; }
+
+          run "$prog" --version | tee version.json
+          python3 -c 'import json; v = json.load(open("version.json")); assert v["api"] == 1 and v["schema"] and v["version"], v'
+
+          run "$prog" --self-test
+
+          set +e
+          echo '{}' | run "$prog" sign --host 127.0.0.1:1 --database none --user none \
+            --investigator-guid 00000000-0000-4000-8000-000000000900 --work-dir "$work" > out.json
+          code=$?
+          set -e
+          cat out.json
+          [ "$code" = 5 ] || { echo "malformed request: expected exit 5, got $code"; exit 1; }
+          python3 -c 'import json; assert json.load(open("out.json"))["result"] == "invalid"'
+
+          # It leaves nothing behind.
+          [ -z "$(ls -A "$work")" ] || { ls -laR "$work"; exit 1; }
+          [ -z "$(ls -A "$home")" ] || { ls -laR "$home"; exit 1; }
+
+  publish:
+    name: Publish
+    needs: [build, check-ol10]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gmp-sign-native
+          path: bundle
+      - name: Attach to a release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          sha=${SHA:0:7}
+          tag="gmp-sign-native-${VERSION}-${sha}"
+          gh release create "$tag" bundle/* --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+            --title "us_gmp_sign native bundle ${VERSION} (${sha})" --prerelease \
+            --notes "us_gmp_sign for the LIMS GMP Reports plugin, built on the pinned Oracle Linux 8 toolchain and checked on a clean Oracle Linux 10. Pin the tarball by its SHA-256: $(cat bundle/*.sha256)"
