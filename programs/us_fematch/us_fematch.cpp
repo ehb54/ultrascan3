@@ -2015,8 +2015,13 @@ void US_FeMatch::simulate_model()
       simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
    }
 
-   // A second run must not start before this one shows its results
+   // Until this run shows its results, nothing may start another run or
+   // replace the data and model it reads
    pb_simumodel->setEnabled( false );
+   pb_load->setEnabled( false );
+   pb_loadmodel->setEnabled( false );
+   pb_reset->setEnabled( false );
+   lw_triples->setEnabled( false );
 
    start_time      = QDateTime::currentDateTime();
    const int ncomp = model.components.size();
@@ -2026,20 +2031,21 @@ void US_FeMatch::simulate_model()
 
    nthread = US_ModelSimulation::threadCount( ncomp );
 
-   // The simulation reads the buffer; compressibility is hardwired to zero where
-   // the buffer is loaded, and the run uses the program's manual flag
-   solution_rec.buffer.compressibility = compress;
-   solution_rec.buffer.manual          = manual;
+   // The run's buffer: the solution's, with the program's compressibility (hardwired
+   // to zero for now) and manual flag; the solution record keeps what was loaded
+   US_Buffer run_buffer       = solution_rec.buffer;
+   run_buffer.compressibility = compress;
+   run_buffer.manual          = manual;
 
    // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
    if ( nthread < 2 )
    {
-      simulation()->simulate( model, simparams, *sdata, solution_rec.buffer, dbg_level );
+      simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level );
       show_results();
    }
    else
    {
-      simulation()->start( model, simparams, *sdata, solution_rec.buffer, nthread );
+      simulation()->start( model, simparams, *sdata, run_buffer, nthread );
    }
 }
 
@@ -2072,6 +2078,10 @@ void US_FeMatch::show_results( )
 
    haveSim     = true;
    pb_simumodel->setEnabled( true );
+   pb_load->setEnabled( true );
+   pb_loadmodel->setEnabled( true );
+   pb_reset->setEnabled( true );
+   lw_triples->setEnabled( true );
    pb_distrib->setEnabled( true );
    pb_view   ->setEnabled( true );
    pb_save   ->setEnabled( true );

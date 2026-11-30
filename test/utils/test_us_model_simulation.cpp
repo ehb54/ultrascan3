@@ -1077,14 +1077,20 @@ TEST_F( TestUSModelSimulation, ThreadComponentMinimumComesFromTheDebugText )
    US_Settings::set_debug_text( {} );
    EXPECT_EQ( US_ModelSimulation::minThreadComponents(), 25 );
 
+   // Two threads, so the threshold decides between one thread and two
+   const int savedThreads = US_Settings::threads();
+   US_Settings::set_threads( 2 );
+   EXPECT_EQ( US_ModelSimulation::threadCount( 52 ), 2 ); // 26 per thread
+   EXPECT_EQ( US_ModelSimulation::threadCount( 50 ), 1 ); // 25 per thread
+
    US_Settings::set_debug_text( { "MinThreadComponents=5" } );
    EXPECT_EQ( US_ModelSimulation::minThreadComponents(), 5 );
-   const int threads = US_Settings::threads();
-   EXPECT_EQ( US_ModelSimulation::threadCount( 6 * threads ), threads > 1 ? threads : 1 );
-   EXPECT_EQ( US_ModelSimulation::threadCount( 5 * threads ), 1 );
+   EXPECT_EQ( US_ModelSimulation::threadCount( 12 ), 2 ); // 6 per thread
+   EXPECT_EQ( US_ModelSimulation::threadCount( 10 ), 1 ); // 5 per thread
 
    US_Settings::set_debug_text( { "MinThreadComponents=many" } );
    EXPECT_EQ( US_ModelSimulation::minThreadComponents(), 25 );
+   US_Settings::set_threads( savedThreads );
    US_Settings::set_debug_text( saved );
 }
 

@@ -3536,20 +3536,21 @@ void US_Analysis_auto::simulateModel( )
 
   nthread = US_ModelSimulation::threadCount( ncomp );
 
-  // The simulation reads the buffer; compressibility is hardwired to zero where
-  // the buffer is loaded, and the run uses the program's manual flag
-  solution_rec.buffer.compressibility = compress;
-  solution_rec.buffer.manual          = manual;
+  // The run's buffer: the solution's, with the program's compressibility (hardwired
+  // to zero for now) and manual flag; the solution record keeps what was loaded
+  US_Buffer run_buffer       = solution_rec.buffer;
+  run_buffer.compressibility = compress;
+  run_buffer.manual          = manual;
 
   // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
   if ( nthread < 2 )
   {
-     simulation()->simulate( model, simparams, *sdata, solution_rec.buffer, dbg_level );
+     simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level );
      show_results();
   }
   else
   {
-     simulation()->start( model, simparams, *sdata, solution_rec.buffer, nthread );
+     simulation()->start( model, simparams, *sdata, run_buffer, nthread );
   }
 }
 
@@ -3600,6 +3601,12 @@ void US_Analysis_auto::show_results( )
 
    plotres();
    QApplication::restoreOverrideCursor();
+
+   // Ends a threaded run's progress dialog; show_overlay() ends a single-thread run's
+   if ( simrun != nullptr && !simrun->running() )
+   {
+      progress_msg->finish();
+   }
 }
 
 // Calculate residual absorbance values (data - sim - noise)
@@ -3726,6 +3733,12 @@ double d20w=sc->D;
 //Slot to show overlay plot
 void US_Analysis_auto::show_overlay( const QString& triple_stage )
 {
+   // A threaded simulation still writes into this overlay's data until it shows its results
+   if ( simrun != nullptr && simrun->running() )
+   {
+      return;
+   }
+
   /** Stop update timer for now? ***/
   if ( timer_update -> isActive() ) 
     {
@@ -3987,11 +4000,13 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
   //Simulate Model
   simulateModel();
 
-  
-  qDebug() << "Closing sim_msg-- ";
-  //msg_sim->accept();
-  progress_msg->finish();
-  qApp->processEvents();
+
+  // A threaded simulation keeps the progress dialog up until show_results()
+  if ( !simulation()->running() )
+  {
+     progress_msg->finish();
+     qApp->processEvents();
+  }
 }
 
 
