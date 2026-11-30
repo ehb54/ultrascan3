@@ -21,6 +21,7 @@
 #include "us_gui_settings.h"
 #include "us_lamm_astfvm.h"
 #include "us_model_simulation.h"
+#include "us_notify.h"
 #include "us_protocol_util.h"
 #include "us_run_protocol.h"
 #include "us_settings.h"
@@ -3462,7 +3463,14 @@ bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information
 // Load the noise of the model, as autoflow analysis and the GMP reporter choose it
 bool US_Analysis_auto::loadNoises( const QMap<QString, QString>& triple_information )
 {
-   return US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise );
+   // View Fit is asked for by the user, so a reason no noise was loaded is shown
+   QString    problem;
+   const bool loaded = US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise, &problem );
+   if ( !problem.isEmpty() )
+   {
+      US_Notify::warning( this, tr( "Noise Not Loaded" ), problem );
+   }
+   return loaded;
 }
 
 //Simulate Model
@@ -3524,7 +3532,7 @@ bool US_Analysis_auto::simulateModel()
   const int ncomp = model.components.size();
   progress_msg->setRange( 0, ncomp );
 
-  nthread = US_ModelSimulation::threadCount( ncomp );
+  nthread = US_ModelSimulation::threadCount( model );
 
   // The run's buffer: the solution's, with the program's compressibility (hardwired
   // to zero for now) and manual flag; the solution record keeps what was loaded

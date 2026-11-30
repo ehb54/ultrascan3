@@ -1,7 +1,6 @@
 //! \file us_auto_noise.cpp
 #include "us_auto_noise.h"
 #include "us_db2.h"
-#include "us_notify.h"
 #include "us_passwd.h"
 #include "us_settings.h"
 
@@ -22,10 +21,16 @@ bool US_AutoNoise::load( QWidget*                      parent,
                          US_DataIO::EditedData*        edata,
                          US_Model&                     model,
                          US_Noise&                     ti_noise,
-                         US_Noise&                     ri_noise )
+                         US_Noise&                     ri_noise,
+                         QString*                      problem )
 {
    US_AutoNoise noise( parent, invID, edata, model, ti_noise, ri_noise );
-   return noise.loadNoises( triple_information );
+   const bool   loaded = noise.loadNoises( triple_information );
+   if ( problem != nullptr )
+   {
+      *problem = noise.problem;
+   }
+   return loaded;
 }
 
 US_AutoNoise::US_AutoNoise( QWidget*               parent,
@@ -291,10 +296,9 @@ int US_AutoNoise::count_noise_auto( QStringList& mieGUIDs, QStringList& nieGUIDs
       if ( !mieGUIDs.removeOne( modelGUID ) )
       {
          QApplication::restoreOverrideCursor();
-         US_Notify::warning( parent,
-                             tr( "Noise Not Loaded" ),
-                             tr( "The model is not among the models with noise for this edit, so no noise was "
-                                 "loaded. Residuals and RMSD are calculated without noise." ) );
+         problem = tr( "The model is not among the models with noise for this edit, so no noise was "
+                       "loaded. Residuals and RMSD are calculated without noise." );
+         qWarning().noquote() << "US_AutoNoise:" << problem;
          return 0;
       }
 

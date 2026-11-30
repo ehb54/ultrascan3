@@ -530,7 +530,7 @@ TEST_F( TestUSReportText, ModelTitlesNameEveryTypeAndSuffix )
       return US_ReportText::text_model( m, 2, false );
    };
 
-   EXPECT_EQ( title( US_Model::CUSTOMGRID, US_Model::NONE, 0 ), "2-Dimensional Spectrum Analysis (Custom Grid)" );
+   EXPECT_EQ( title( US_Model::CUSTOMGRID, US_Model::NONE, 0 ), "Custom Grid" );
    EXPECT_EQ( title( US_Model::DMGA_CONSTR, US_Model::NONE, 0 ), "Discrete Model Genetic Algorithm (Constraints)" );
    EXPECT_EQ( title( US_Model::TWODSA, US_Model::BOTTOM, 0 ), "2-Dimensional Spectrum Analysis (Bottom)" );
    EXPECT_EQ( title( US_Model::TWODSA, US_Model::MENIBOTT, 0 ), "2-Dimensional Spectrum Analysis (Menisc.+Bottom)" );

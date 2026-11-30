@@ -52,6 +52,10 @@ class US_GUI_EXTERN US_AutoNoise
       //! \param invID    Investigator whose noise and model records are listed
       //! \param edata    The model's edited data
       //! \param model    The loaded model
+      //! \param problem  If not null, set to why no noise was loaded although
+      //!                 the edit has noise, or emptied. The reason is also
+      //!                 logged; showing it is left to the caller, as a report
+      //!                 can run with no one to answer a message.
       //! \return False if the database cannot be reached.
       static bool load( QWidget*                      parent,
                         int                           invID,
@@ -59,7 +63,8 @@ class US_GUI_EXTERN US_AutoNoise
                         US_DataIO::EditedData*        edata,
                         US_Model&                     model,
                         US_Noise&                     ti_noise,
-                        US_Noise&                     ri_noise );
+                        US_Noise&                     ri_noise,
+                        QString*                      problem = nullptr );
 
    private:
       US_AutoNoise( QWidget*               parent,
@@ -91,6 +96,7 @@ class US_GUI_EXTERN US_AutoNoise
       QStringList            modIDs;   //!< Model GUIDs
       QStringList            modEdIDs; //!< Model edit GUIDs
       QStringList            modDescs; //!< Model descriptions
+      QString                problem;  //!< Why no noise was loaded, if the edit has noise
 };
 
 #endif

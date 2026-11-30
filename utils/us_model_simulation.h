@@ -66,6 +66,12 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! number, or 1 if any thread would get minThreadComponents() or fewer.
       static int         threadCount( int ncomp );
 
+      //! \brief Threads to use for \a model: threadCount() of its components,
+      //! or 1 if it has reversible associations or a co-sedimenting solute.
+      //! Their component indexes refer to the whole model, so its components
+      //! cannot be split among threads.
+      static int         threadCount( const US_Model& model );
+
       //! \brief The components each thread must get more of for start() to be
       //! used: 25, or the debug text value "MinThreadComponents=N".
       static int         minThreadComponents();
@@ -87,7 +93,9 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! done in all threads, and finished() once their results are added
       //! into \a sdata, which must stay valid until then.
       //! \param buffer  The workers get a copy
-      //! \param nthread Lowered to the number of components if it is above it
+      //! \param nthread Lowered to the number of components if it is above it,
+      //!                and to 1 for a model with associations or a
+      //!                co-sedimenting solute
       //! \return False, starting nothing, while an earlier run is still
       //! running or when \a model has no components.
       bool               start( US_Model&                model,

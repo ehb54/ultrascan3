@@ -2027,7 +2027,7 @@ void US_FeMatch::simulate_model()
    progress->setRange( 1, ncomp );
    progress->reset();
 
-   nthread = US_ModelSimulation::threadCount( ncomp );
+   nthread = US_ModelSimulation::threadCount( model );
 
    // The run's buffer: the solution's, with the program's compressibility (hardwired
    // to zero for now) and manual flag; the solution record keeps what was loaded

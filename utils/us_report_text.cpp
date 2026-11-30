@@ -86,7 +86,7 @@ QString US_ReportText::text_model( const US_Model& model, int width, bool mark_i
             break;
 
          case US_Model::CUSTOMGRID:
-            title = QObject::tr( "2-Dimensional Spectrum Analysis (Custom Grid)" );
+            title = QObject::tr( "Custom Grid" );
             break;
 
          case US_Model::MANUAL:

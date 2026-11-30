@@ -1136,27 +1136,73 @@ TEST_F( TestUSModelSimulation, ThreadComponentMinimumComesFromTheDebugText )
    US_Settings::set_debug_text( saved );
 }
 
-// Edited data with one point has no spacing to take: the default is kept,
-// with no division by zero
-TEST_F( TestUSModelSimulation, OnePointKeepsTheDefaultRadialResolution )
+// Edited data with one point has no spacing to take: the default is used,
+// not the spacing an earlier run left in the same parameters
+TEST_F( TestUSModelSimulation, OnePointUsesTheDefaultRadialResolution )
 {
    QTemporaryDir root;
    US_Settings::set_workBaseDir( root.path() );
-   std::mt19937          rng( 31 );
-   US_DataIO::EditedData edata = makeEdited( rng, false );
+   std::mt19937            rng( 31 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   const double            fallback = US_SimulationParameters().radial_resolution;
+
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare(
+      nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+   ASSERT_NE( simparams.radial_resolution, fallback );
+
    edata.xvalues.resize( 1 );
    for ( US_DataIO::Scan& scan : edata.scanData )
    {
       scan.rvalues.resize( 1 );
    }
-   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
-   US_SimulationParameters simparams;
-   const double            fallback = simparams.radial_resolution;
-   US_DataIO::RawData      grid;
    US_ModelSimulation::prepare(
       nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, root.path() + "/none.tmst", simparams, grid );
-
    EXPECT_EQ( simparams.radial_resolution, fallback );
+}
+
+// A run without a time state file does not keep the time state of an
+// earlier run that had one, so the solver builds this run's profile
+TEST_F( TestUSModelSimulation, ARunWithoutATimeStateDropsAnEarlierProfile )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937           rng( 37 );
+   US_DataIO::EditedData  edata = makeEdited( rng, false );
+   QMap<QString, QString> adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   const QString          tmst = root.path() + "/run.time_state.tmst";
+   writeOneSecond( tmst, edata );
+
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, tmst, simparams, grid );
+   ASSERT_NE( simparams.tsobj, nullptr );
+   ASSERT_FALSE( simparams.sim_speed_prof.isEmpty() );
+
+   US_ModelSimulation::prepare(
+      nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+   EXPECT_EQ( simparams.tsobj, nullptr );
+}
+
+// Association rules and a co-sedimenting solute name components by their
+// index in the whole model, so such a model is not split among threads
+TEST_F( TestUSModelSimulation, ModelsWithAssociationsOrACoSedimentingSoluteUseOneThread )
+{
+   const int savedThreads = US_Settings::threads();
+   US_Settings::set_threads( 2 );
+   US_Model model = manyComponents( 60 );
+   EXPECT_EQ( US_ModelSimulation::threadCount( model ), 2 );
+
+   US_Model associating = model;
+   associating.associations << US_Model::Association();
+   EXPECT_EQ( US_ModelSimulation::threadCount( associating ), 1 );
+
+   US_Model cosedimenting    = model;
+   cosedimenting.coSedSolute = 0;
+   EXPECT_EQ( US_ModelSimulation::threadCount( cosedimenting ), 1 );
+   US_Settings::set_threads( savedThreads );
 }
 
 // A second start() while the first run's workers still write their

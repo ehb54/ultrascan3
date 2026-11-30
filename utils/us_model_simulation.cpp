@@ -46,10 +46,15 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
    simparams.simpoints = adv_vals.value( "simpoints" ).toInt();
    simparams.meshType  = US_SimulationParameters::ASTFEM;
    simparams.gridType  = US_SimulationParameters::MOVING;
-   // The point spacing needs two points; with fewer the default is kept
+   // The point spacing needs two points; with fewer, the default spacing,
+   // not one left from an earlier run with the same parameters
    if ( nconc > 1 )
    {
       simparams.radial_resolution = ( edata.radius( nconc - 1 ) - edata.radius( 0 ) ) / ( nconc - 1 );
+   }
+   else
+   {
+      simparams.radial_resolution = US_SimulationParameters().radial_resolution;
    }
 
    if ( exp_steps )
@@ -113,6 +118,10 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
    }
    else
    {
+      // No time state file: without a time state the solver builds this
+      // run's profile from its speed steps, instead of reusing an earlier run's
+      simparams.tsobj = nullptr;
+
       if ( !simparams.sim )
       { // Compute acceleration rate for non-astfem_sim data
          const double tfac                    = ( 4.0 / 3.0 );
@@ -135,6 +144,15 @@ int US_ModelSimulation::threadCount( int ncomp )
    const int nthread = US_Settings::threads();
    const int ntc     = ( ncomp + nthread - 1 ) / nthread;
    return ( ntc > minThreadComponents() ) ? nthread : 1;
+}
+
+int US_ModelSimulation::threadCount( const US_Model& model )
+{
+   if ( !model.associations.isEmpty() || model.coSedSolute >= 0 )
+   {
+      return 1;
+   }
+   return threadCount( model.components.size() );
 }
 
 int US_ModelSimulation::minThreadComponents()
@@ -179,8 +197,10 @@ bool US_ModelSimulation::start( US_Model&                model,
       return false;
    }
 
-   sdata   = &a_sdata;
-   nthread = qBound( 1, a_nthread, ncomp );
+   // A model with associations or a co-sedimenting solute stays whole
+   const bool coupled = !model.associations.isEmpty() || model.coSedSolute >= 0;
+   sdata              = &a_sdata;
+   nthread            = qBound( 1, a_nthread, coupled ? 1 : ncomp );
    tsimdats.clear();
    tmodels.clear();
    kcomps.clear();
