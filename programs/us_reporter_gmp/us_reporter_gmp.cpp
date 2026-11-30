@@ -5689,23 +5689,10 @@ bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
   progress_msg->setValue( 0 );
   qApp->processEvents();
 
-  int lc=model_used.components.size()-1;
-  qDebug() << "SimMdl: 0) s D c"
-	   << model_used.components[ 0].s << model_used.components[ 0].D
-	   << model_used.components[ 0].signal_concentration << "  n" << lc;
-  qDebug() << "SimMdl: n) s D c"
-	   << model_used.components[lc].s << model_used.components[lc].D
-	   << model_used.components[lc].signal_concentration;
 
   adjustModel();
 
-  qDebug() << "SimMdl: 0) s D c"
-	   << model.components[ 0].s << model.components[ 0].D
-	   << model.components[ 0].signal_concentration;
-  qDebug() << "SimMdl: n) s D c"
-	   << model.components[lc].s << model.components[lc].D
-	   << model.components[lc].signal_concentration;
-   
+
   // Initialize simulation parameters using edited data information
   US_Passwd pw;
   std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );
@@ -5749,13 +5736,10 @@ bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
   sdata->description = rdata->description;
   
   if ( dbg_level > 0 )
-    simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
-  
-  //start_time = QDateTime::currentDateTime();
-  int ncomp  = model.components.size();
-  //compress   = le_compress->text().toDouble();
+     simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
+
+  int ncomp = model.components.size();
   progress_msg->setRange( 0, ncomp );
-  // progress_msg->reset();
 
   // The report simulates each triple in this thread, so it has the result before the next
   if ( simrun == nullptr )

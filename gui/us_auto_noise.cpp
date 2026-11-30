@@ -62,7 +62,7 @@ bool US_AutoNoise::loadNoises( const QMap<QString, QString>& triple_information 
    query << "get_noiseTypesIDs" << triple_information.value( "mID" );
    db->query( query );
 
-   qDebug() << "In loadNoises() Query: " << query;
+   DbgLv( 1 ) << "In loadNoises() Query: " << query;
 
    int latest_update_time_ti = 1e100;
    int latest_update_time_ri = 1e100;
@@ -73,12 +73,11 @@ bool US_AutoNoise::loadNoises( const QMap<QString, QString>& triple_information 
    {
       int       noiseID   = db->value( 0 ).toInt();
       QString   noiseType = db->value( 1 ).toString();
-      //QString  date                = US_Util::toUTCDatetimeText( db->value( 2 ).toDateTime().toString( "yyyy/MM/dd HH:mm" ), true );
       QDateTime date      = db->value( 2 ).toDateTime();
 
       QDateTime now = QDateTime::currentDateTime();
 
-      qDebug() << "Noises: noiseID, noiseType, date -- " << noiseID << noiseType << date;
+      DbgLv( 1 ) << "Noises: noiseID, noiseType, date -- " << noiseID << noiseType << date;
 
       if ( noiseType.contains( "ti_" ) )
       {
@@ -115,12 +114,12 @@ bool US_AutoNoise::loadNoises( const QMap<QString, QString>& triple_information 
    if ( nID_ti )
    {
       ti_noise.load( QString::number( nID_ti ), db.get() );
-      qDebug() << "loadNoises() NORMAL: ti_noise created: ID -- " << nID_ti;
+      DbgLv( 1 ) << "loadNoises() NORMAL: ti_noise created: ID -- " << nID_ti;
    }
    if ( nID_ri )
    {
       ri_noise.load( QString::number( nID_ri ), db.get() );
-      qDebug() << "loadNoises() NORMAL: ri_noise created: ID -- " << nID_ri;
+      DbgLv( 1 ) << "loadNoises() NORMAL: ri_noise created: ID -- " << nID_ri;
    }
 
    // noise loaded:  insure that counts jive with data
@@ -131,8 +130,8 @@ bool US_AutoNoise::loadNoises( const QMap<QString, QString>& triple_information 
    int npadded = 0;
 
 
-   qDebug() << "ti_noise.count, ri_noise.count: " << ti_noise.count << ri_noise.count;
-   qDebug() << "ti_noise.values.size(), ri_noise.values.size(): " << ti_noise.values.size() << ri_noise.values.size();
+   DbgLv( 1 ) << "ti_noise.count, ri_noise.count: " << ti_noise.count << ri_noise.count;
+   DbgLv( 1 ) << "ti_noise.values.size(), ri_noise.values.size(): " << ti_noise.values.size() << ri_noise.values.size();
 
    if ( ntinois > 0 && ntinois < npoints )
    { // pad out ti noise values to radius count
@@ -189,9 +188,9 @@ void US_AutoNoise::loadNoises_whenAbsent()
    int         noisdf = US_Settings::noise_dialog();
    int         nenois = count_noise_auto( mieGUIDs, nieGUIDs );
 
-   qDebug() << "load_noise_whenAbsent(): mieGUIDs, nieGUIDs, editGUID, modelGUID -- " << mieGUIDs << nieGUIDs << editGUID
-            << modelGUID;
-   qDebug() << "load_noise_whenAbsent(): noisdf, nenois -- " << noisdf << nenois;
+   DbgLv( 1 ) << "load_noise_whenAbsent(): mieGUIDs, nieGUIDs, editGUID, modelGUID -- " << mieGUIDs << nieGUIDs << editGUID
+              << modelGUID;
+   DbgLv( 1 ) << "load_noise_whenAbsent(): noisdf, nenois -- " << noisdf << nenois;
 
    if ( nenois > 0 )
    { // There is/are noise(s):  ask user if she wants to load
@@ -208,14 +207,14 @@ void US_AutoNoise::loadNoises_whenAbsent()
          if ( typen == "ti" )
          {
             ti_noise.load( true, noiID, dbP.get() );
-            qDebug() << "load_noise_whenAbsent(): ti_noise created: ID -- " << noiID;
-            qDebug() << "load_noise_whenAbsent(): ti_noise.count: -- " << ti_noise.count;
+            DbgLv( 1 ) << "load_noise_whenAbsent(): ti_noise created: ID -- " << noiID;
+            DbgLv( 1 ) << "load_noise_whenAbsent(): ti_noise.count: -- " << ti_noise.count;
          }
          else
          {
             ri_noise.load( true, noiID, dbP.get() );
-            qDebug() << "load_noise_whenAbsent(): ri_noise created: ID -- " << noiID;
-            qDebug() << "load_noise_whenAbsent(): ri_noise.count: -- " << ri_noise.count;
+            DbgLv( 1 ) << "load_noise_whenAbsent(): ri_noise created: ID -- " << noiID;
+            DbgLv( 1 ) << "load_noise_whenAbsent(): ri_noise.count: -- " << ri_noise.count;
          }
 
          descn          = nieGUIDs.at( 1 );
@@ -228,14 +227,14 @@ void US_AutoNoise::loadNoises_whenAbsent()
             if ( typen == "ti" )
             {
                ti_noise.load( true, noiID, dbP.get() );
-               qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti--" << noiID;
-               qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti_noise.count --" << ti_noise.count;
+               DbgLv( 1 ) << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti--" << noiID;
+               DbgLv( 1 ) << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti_noise.count --" << ti_noise.count;
             }
             else
             {
                ri_noise.load( true, noiID, dbP.get() );
-               qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri--" << noiID;
-               qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri_noise.count --" << ri_noise.count;
+               DbgLv( 1 ) << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri--" << noiID;
+               DbgLv( 1 ) << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri_noise.count --" << ri_noise.count;
             }
          }
       }
@@ -284,7 +283,6 @@ int US_AutoNoise::count_noise_auto( QStringList& mieGUIDs, QStringList& nieGUIDs
 
    if ( nemods == 0 )
    {
-      //QApplication::restoreOverrideCursor();
       return nemods; // Go no further if no models-with-noise for edit
    }
 

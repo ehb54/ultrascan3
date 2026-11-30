@@ -3480,23 +3480,10 @@ void US_Analysis_auto::simulateModel( )
   progress_msg->setLabelText( "Simulating model..." );
   progress_msg->setValue( 0 );
 
-  int lc=model_used.components.size()-1;
-  qDebug() << "SimMdl: 0) s D c"
-	   << model_used.components[ 0].s << model_used.components[ 0].D
-	   << model_used.components[ 0].signal_concentration << "  n" << lc;
-  qDebug() << "SimMdl: n) s D c"
-	   << model_used.components[lc].s << model_used.components[lc].D
-	   << model_used.components[lc].signal_concentration;
 
   adjustModel();
 
-  qDebug() << "SimMdl: 0) s D c"
-	   << model.components[ 0].s << model.components[ 0].D
-	   << model.components[ 0].signal_concentration;
-  qDebug() << "SimMdl: n) s D c"
-	   << model.components[lc].s << model.components[lc].D
-	   << model.components[lc].signal_concentration;
-   
+
   // Initialize simulation parameters using edited data information
   US_Passwd               pw;
   std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );
@@ -3543,12 +3530,9 @@ void US_Analysis_auto::simulateModel( )
   
   if ( dbg_level > 0 )
     simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
-  
-  //start_time = QDateTime::currentDateTime();
+
   const int ncomp = model.components.size();
-  //compress   = le_compress->text().toDouble();
   progress_msg->setRange( 0, ncomp );
-  // progress_msg->reset();
 
   nthread = US_ModelSimulation::threadCount( ncomp );
 
