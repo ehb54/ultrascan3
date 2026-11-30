@@ -937,7 +937,7 @@ TEST_F( TestUSModelSimulation, ThreadsMatchFeMatchsSplitAndSum )
       QSignalSpy         done( &sim, &US_ModelSimulation::finished );
       int                lastProgress = 0;
       QObject::connect( &sim, &US_ModelSimulation::progress, [&]( int k ) { lastProgress = k; } );
-      ASSERT_TRUE( sim.start( m, simparams, newData, buffer, 0.0, false, nthread ) );
+      ASSERT_TRUE( sim.start( m, simparams, newData, buffer, nthread ) );
       ASSERT_TRUE( done.wait( 300000 ) );
 
       EXPECT_EQ( dumpData( newData ), dumpData( oldData ) );
@@ -991,19 +991,39 @@ TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
 
       US_DataIO::RawData newData = grid;
       US_Buffer          buffer;
-      buffer.compressibility = 9.0;
-      buffer.manual          = true;
       US_ModelSimulation sim;
       int                components = 0;
       QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { components++; } );
-      sim.simulate( model, simparams, newData, buffer, 0.0, false, 0 );
+      sim.simulate( model, simparams, newData, buffer, 0 );
 
       EXPECT_EQ( dumpData( newData ), dumpData( oldData ) );
-      // The finite element path sets the buffer and reports each component
-      EXPECT_EQ( buffer.compressibility, sigma == 0.0 ? 0.0 : 9.0 );
-      EXPECT_EQ( buffer.manual, sigma != 0.0 );
+      // The finite element path reports each component
       EXPECT_EQ( components, sigma == 0.0 ? 4 : 0 ); // once per component and once at the end
    }
+
+   // A compressible buffer takes an ideal model to the finite volume solver,
+   // which is not given the buffer here
+   US_Model                model = manyComponents( 3 );
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+   US_DataIO::RawData oldData = grid;
+   US_LammAstfvm*     astfvm  = new US_LammAstfvm( model, simparams );
+   astfvm->calculate( oldData );
+
+   US_DataIO::RawData newData = grid;
+   US_Buffer          buffer;
+   buffer.compressibility = 9.0;
+   buffer.manual          = true;
+   US_ModelSimulation sim;
+   int                components = 0;
+   QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { components++; } );
+   sim.simulate( model, simparams, newData, buffer, 0 );
+
+   EXPECT_EQ( dumpData( newData ), dumpData( oldData ) );
+   EXPECT_EQ( components, 0 );
+   EXPECT_EQ( buffer.compressibility, 9.0 ); // the buffer is read, not changed
+   EXPECT_TRUE( buffer.manual );
    US_Settings::set_workBaseDir( saved );
 }
 
@@ -1034,7 +1054,7 @@ TEST_F( TestUSModelSimulation, WorkerThreadsEndWithTheSimulation )
       data        = grid;
       US_Model  m = model;
       US_Buffer buffer;
-      ASSERT_TRUE( sim.start( m, simparams, data, buffer, 0.0, false, 2 ) );
+      ASSERT_TRUE( sim.start( m, simparams, data, buffer, 2 ) );
       ASSERT_TRUE( done.wait( 300000 ) );
    }
    // Let finished threads end and deferred deletes run
@@ -1048,6 +1068,24 @@ TEST_F( TestUSModelSimulation, WorkerThreadsEndWithTheSimulation )
    }
    EXPECT_LE( processThreads(), before ) << "six worker threads were started";
    US_Settings::set_workBaseDir( saved );
+}
+
+// The components each thread must get: 25 unless the debug text sets it
+TEST_F( TestUSModelSimulation, ThreadComponentMinimumComesFromTheDebugText )
+{
+   const QStringList saved = US_Settings::debug_text();
+   US_Settings::set_debug_text( {} );
+   EXPECT_EQ( US_ModelSimulation::minThreadComponents(), 25 );
+
+   US_Settings::set_debug_text( { "MinThreadComponents=5" } );
+   EXPECT_EQ( US_ModelSimulation::minThreadComponents(), 5 );
+   const int threads = US_Settings::threads();
+   EXPECT_EQ( US_ModelSimulation::threadCount( 6 * threads ), threads > 1 ? threads : 1 );
+   EXPECT_EQ( US_ModelSimulation::threadCount( 5 * threads ), 1 );
+
+   US_Settings::set_debug_text( { "MinThreadComponents=many" } );
+   EXPECT_EQ( US_ModelSimulation::minThreadComponents(), 25 );
+   US_Settings::set_debug_text( saved );
 }
 
 // A second start() while the first run's workers still write their
@@ -1073,20 +1111,20 @@ TEST_F( TestUSModelSimulation, StartIsRefusedWhileARunIsInProgress )
    QSignalSpy         done( &sim, &US_ModelSimulation::finished );
 
    EXPECT_FALSE( sim.running() );
-   ASSERT_TRUE( sim.start( m, simparams, first, buffer, 0.0, false, 2 ) );
+   ASSERT_TRUE( sim.start( m, simparams, first, buffer, 2 ) );
    EXPECT_TRUE( sim.running() );
-   EXPECT_FALSE( sim.start( m, simparams, second, buffer, 0.0, false, 2 ) );
+   EXPECT_FALSE( sim.start( m, simparams, second, buffer, 2 ) );
    ASSERT_TRUE( done.wait( 300000 ) );
    EXPECT_FALSE( sim.running() );
    EXPECT_EQ( dumpData( second ), dumpData( grid ) ); // the refused run wrote nothing
 
-   ASSERT_TRUE( sim.start( m, simparams, second, buffer, 0.0, false, 2 ) );
+   ASSERT_TRUE( sim.start( m, simparams, second, buffer, 2 ) );
    ASSERT_TRUE( done.wait( 300000 ) );
    EXPECT_EQ( dumpData( second ), dumpData( first ) );
 
    US_Model empty = model;
    empty.components.clear();
-   EXPECT_FALSE( sim.start( empty, simparams, second, buffer, 0.0, false, 2 ) );
+   EXPECT_FALSE( sim.start( empty, simparams, second, buffer, 2 ) );
    US_Settings::set_workBaseDir( saved );
 }
 
@@ -1111,9 +1149,9 @@ TEST_F( TestUSModelSimulation, ThreadsAreLimitedToTheComponentCount )
    US_Buffer          buffer;
    US_ModelSimulation sim;
    QSignalSpy         done( &sim, &US_ModelSimulation::finished );
-   ASSERT_TRUE( sim.start( m, simparams, exact, buffer, 0.0, false, 3 ) );
+   ASSERT_TRUE( sim.start( m, simparams, exact, buffer, 3 ) );
    ASSERT_TRUE( done.wait( 300000 ) );
-   ASSERT_TRUE( sim.start( m, simparams, over, buffer, 0.0, false, 8 ) );
+   ASSERT_TRUE( sim.start( m, simparams, over, buffer, 8 ) );
    ASSERT_TRUE( done.wait( 300000 ) );
 
    EXPECT_EQ( dumpData( over ), dumpData( exact ) );
@@ -1147,7 +1185,7 @@ TEST_F( TestUSModelSimulation, ARunOutlivesItsArgumentsAndTheRunnerWaitsForIt )
       US_Buffer          buffer;
       US_ModelSimulation sim;
       QSignalSpy         done( &sim, &US_ModelSimulation::finished );
-      ASSERT_TRUE( sim.start( m, simparams, expected, buffer, 0.0, false, 2 ) );
+      ASSERT_TRUE( sim.start( m, simparams, expected, buffer, 2 ) );
       ASSERT_TRUE( done.wait( 300000 ) );
    }
 
@@ -1160,7 +1198,7 @@ TEST_F( TestUSModelSimulation, ARunOutlivesItsArgumentsAndTheRunnerWaitsForIt )
       US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, unused );
       US_Model  m = model;
       US_Buffer buffer;
-      ASSERT_TRUE( sim->start( m, simparams, result, buffer, 0.0, false, 2 ) );
+      ASSERT_TRUE( sim->start( m, simparams, result, buffer, 2 ) );
    } // the model, parameters and buffer are gone while the workers run
    ASSERT_TRUE( done.wait( 300000 ) );
    EXPECT_EQ( dumpData( result ), dumpData( expected ) );
@@ -1173,7 +1211,7 @@ TEST_F( TestUSModelSimulation, ARunOutlivesItsArgumentsAndTheRunnerWaitsForIt )
       US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, unused );
       US_Model  m = model;
       US_Buffer buffer;
-      ASSERT_TRUE( sim->start( m, simparams, result, buffer, 0.0, false, 2 ) );
+      ASSERT_TRUE( sim->start( m, simparams, result, buffer, 2 ) );
    }
    sim.reset();
    if ( before >= 0 )
@@ -1221,6 +1259,6 @@ TEST_F( TestUSModelSimulation, RefusedCoSedimentingSolverIsDeletedSafely )
    US_DataIO::RawData data2 = grid;
    US_Buffer          buffer;
    US_ModelSimulation sim;
-   sim.simulate( model, simparams, data2, buffer, 0.0, false, 0 );
+   sim.simulate( model, simparams, data2, buffer, 0 );
    US_Settings::set_workBaseDir( saved );
 }

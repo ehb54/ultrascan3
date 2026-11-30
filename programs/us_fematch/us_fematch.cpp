@@ -2028,14 +2028,21 @@ DbgLv(1) << "SimMdl: n) s D c"
 
    nthread = US_ModelSimulation::threadCount( ncomp );
 
+   // The simulation reads the buffer; compressibility is hardwired to zero where
+   // the buffer is loaded, and the run uses the program's manual flag
+   solution_rec.buffer.compressibility = compress;
+   solution_rec.buffer.manual          = manual;
+
    // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
    if ( nthread < 2 )
    {
-      simulation()->simulate( model, simparams, *sdata, solution_rec.buffer, compress, manual, dbg_level );
+      simulation()->simulate( model, simparams, *sdata, solution_rec.buffer, dbg_level );
       show_results();
    }
    else
-      simulation()->start( model, simparams, *sdata, solution_rec.buffer, compress, manual, nthread );
+   {
+      simulation()->start( model, simparams, *sdata, solution_rec.buffer, nthread );
+   }
 }
 
 // The simulation runner, connected to the progress bar and results

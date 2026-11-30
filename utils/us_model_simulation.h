@@ -64,37 +64,37 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
                                   US_DataIO::RawData&                                   sdata );
 
       //! \brief Threads to use for \a ncomp components: the configured
-      //! number, or 1 if any thread would get 25 components or fewer.
+      //! number, or 1 if any thread would get minThreadComponents() or fewer.
       static int         threadCount( int ncomp );
 
+      //! \brief The components each thread must get more of for start() to be
+      //! used: 25, or the debug text value "MinThreadComponents=N".
+      static int         minThreadComponents();
+
       //! \brief Solve \a model into \a sdata in this thread: the finite element
-      //! solver for an ideal, non-co-sedimenting model without
+      //! solver for an ideal, non-co-sedimenting model in a buffer without
       //! compressibility, otherwise the finite volume solver. Emits component()
       //! for finite element progress.
-      //! \param buffer Set to \a compress and \a manual for the finite element
-      //!               solver; neither solver is given it.
+      //! \param buffer Decides the solver by its compressibility; neither
+      //!               solver is given it.
       void               simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
-                                   US_Buffer&               buffer,
-                                   double                   compress,
-                                   bool                     manual,
+                                   const US_Buffer&         buffer,
                                    int                      dbg_level );
 
       //! \brief Split \a model's components round-robin among \a nthread
       //! worker threads and start them. Emits progress() with the components
       //! done in all threads, and finished() once their results are added
       //! into \a sdata, which must stay valid until then.
-      //! \param buffer  Set to \a compress and \a manual; the workers get a copy
+      //! \param buffer  The workers get a copy
       //! \param nthread Lowered to the number of components if it is above it
       //! \return False, starting nothing, while an earlier run is still
       //! running or when \a model has no components.
       bool               start( US_Model&                model,
                                 US_SimulationParameters& simparams,
                                 US_DataIO::RawData&      sdata,
-                                US_Buffer&               buffer,
-                                double                   compress,
-                                bool                     manual,
+                                const US_Buffer&         buffer,
                                 int                      nthread );
 
    signals:

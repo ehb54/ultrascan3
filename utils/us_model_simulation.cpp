@@ -7,9 +7,6 @@
 #include "us_settings.h"
 #include "us_thread_worker.h"
 
-// A thread gets more components than this, or the simulation runs in one thread
-#define MIN_NTC 25
-
 US_ModelSimulation::US_ModelSimulation( QObject* parent ) : QObject( parent )
 {
 }
@@ -143,27 +140,31 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
 
 int US_ModelSimulation::threadCount( int ncomp )
 {
-   int nthread = US_Settings::threads();
-   int ntc     = ( ncomp + nthread - 1 ) / nthread;
-   return ( ntc > MIN_NTC ) ? nthread : 1;
+   const int nthread = US_Settings::threads();
+   const int ntc     = ( ncomp + nthread - 1 ) / nthread;
+   return ( ntc > minThreadComponents() ) ? nthread : 1;
+}
+
+int US_ModelSimulation::minThreadComponents()
+{
+   bool      ok    = false;
+   const int value = US_Settings::debug_value( "MinThreadComponents" ).toInt( &ok );
+   return ( ok && value >= 0 ) ? value : 25;
 }
 
 void US_ModelSimulation::simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
-                                   US_Buffer&               buffer,
-                                   double                   compress,
-                                   bool                     manual,
+                                   const US_Buffer&         buffer,
                                    int                      dbg_level )
 {
-   if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 && model.coSedSolute < 0.0 && compress == 0.0 )
+   if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 && model.coSedSolute < 0.0 &&
+        buffer.compressibility == 0.0 )
    {
       US_Astfem_RSA astfem_rsa( model, simparams );
 
       connect( &astfem_rsa, &US_Astfem_RSA::current_component, this, &US_ModelSimulation::component );
       astfem_rsa.set_debug_flag( dbg_level );
-      buffer.compressibility = compress;
-      buffer.manual          = manual;
 
       astfem_rsa.calculate( sdata );
    }
@@ -177,9 +178,7 @@ void US_ModelSimulation::simulate( US_Model&                model,
 bool US_ModelSimulation::start( US_Model&                model,
                                 US_SimulationParameters& simparams,
                                 US_DataIO::RawData&      a_sdata,
-                                US_Buffer&               buffer,
-                                double                   compress,
-                                bool                     manual,
+                                const US_Buffer&         buffer,
                                 int                      a_nthread )
 {
    const int ncomp = model.components.size();
@@ -188,10 +187,8 @@ bool US_ModelSimulation::start( US_Model&                model,
       return false;
    }
 
-   sdata                  = &a_sdata;
-   nthread                = qBound( 1, a_nthread, ncomp );
-   buffer.compressibility = compress;
-   buffer.manual          = manual;
+   sdata   = &a_sdata;
+   nthread = qBound( 1, a_nthread, ncomp );
    tsimdats.clear();
    tmodels.clear();
    kcomps.clear();
@@ -218,8 +215,7 @@ bool US_ModelSimulation::start( US_Model&                model,
       tmodels[jj].components << model.components[ii];
    }
 
-   thrdone       = 0;
-   buffer.manual = manual;
+   thrdone = 0;
 
    // Build worker threads and begin running
    for ( int ii = 0; ii < nthread; ii++ )

@@ -5767,7 +5767,11 @@ bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
      simrun = new US_ModelSimulation( this );
      connect( simrun, &US_ModelSimulation::component, this, &US_ReporterGMP::update_progress );
   }
-  simrun->simulate( model, simparams, *sdata, solution_rec.buffer, compress, manual, dbg_level );
+  // The simulation reads the buffer; compressibility is hardwired to zero where
+  // the buffer is loaded, and the run uses the program's manual flag
+  solution_rec.buffer.compressibility = compress;
+  solution_rec.buffer.manual          = manual;
+  simrun->simulate( model, simparams, *sdata, solution_rec.buffer, dbg_level );
   show_results( triple_info_map );
 
   return true;
