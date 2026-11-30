@@ -9077,6 +9077,19 @@ DbgLv(1) << "DBSv:  files count" << files.size();
        }
    }
 
+   // The experiment, its raw data and its time state are saved in one
+   // transaction, so a failure part way through, including in a re-save,
+   // rolls back to the run as it was stored.  Every path out before the
+   // commit rolls back.
+   US_DB2Transaction transaction( db.get() );
+   QString           transaction_error;
+   if ( !transaction.begin( transaction_error ) )
+   {
+      QMessageBox::warning(
+         this, tr( "Database Error" ), tr( "The save could not start a database transaction:\n" ) + transaction_error );
+      return false;
+   }
+
    // If saveStatus == BOTH already, then it came from the db to begin with
    // and it should be updated. Otherwise, there shouldn't be any database
    // records with this runID found
@@ -9099,6 +9112,7 @@ DbgLv(1) << "DBSv:  files count" << files.size();
 
    if ( status == US_DB2::NO_PROJECT )
    {
+      transaction.rollback( transaction_error );
       QMessageBox::warning( this,
             tr( "Project missing" ),
             tr( "The project associated with this experiment could not be "
@@ -9108,6 +9122,7 @@ DbgLv(1) << "DBSv:  files count" << files.size();
 
    else if ( status == US_DB2::DUPFIELD )
    {
+      transaction.rollback( transaction_error );
       QMessageBox::warning( this,
             tr( "Duplicate runID" ),
             tr( "The runID already exists in the database.\n" ) );
@@ -9118,6 +9133,7 @@ DbgLv(1) << "DBSv:  files count" << files.size();
    {
       // The experiment, its details or a speed step could not be written. Do not
       // write raw data for an experiment that was not saved.
+      transaction.rollback( transaction_error );
       QMessageBox::warning( this,
                             tr( "Problem saving experiment information" ),
                             tr( "The experiment could not be saved to the database.\n"
@@ -9128,6 +9144,7 @@ DbgLv(1) << "DBSv:  files count" << files.size();
 
    else if ( status != US_DB2::OK )
    {
+      transaction.rollback( transaction_error );
       QMessageBox::warning( this,
                             tr( "Problem saving experiment information" ),
                             tr( "MySQL Error : " ) + db->lastError() + " (" + QString::number( status ) + ")" );
@@ -9149,9 +9166,25 @@ DbgLv(1) << "DBSv:  files count" << files.size();
 
    if ( ! writeStatus.isEmpty() )
    {
+      transaction.rollback( transaction_error );
       QMessageBox::warning( this,
             tr( "Problem saving experiment" ),
             tr( "Unspecified database error: " ) + writeStatus );
+      le_status->setText( tr( "*ERROR* Problem saving experiment." ) );
+      return false;
+   }
+
+   // Insure that we have a TimeState record in the DB for this run
+   le_status->setText( tr( "Writing Time State to DB..." ) );
+   const int tmst_status = writeTimeStateDB( db.get() );
+
+   if ( !transaction.commit( transaction_error ) )
+   {
+      QString rollback_error;
+      transaction.rollback( rollback_error );
+      QMessageBox::warning( this,
+                            tr( "Problem saving experiment" ),
+                            tr( "The save could not be committed, so nothing was changed:\n" ) + transaction_error );
       le_status->setText( tr( "*ERROR* Problem saving experiment." ) );
       return false;
    }
@@ -9167,10 +9200,6 @@ DbgLv(1) << "DBSv:  files count" << files.size();
       qApp->processEvents();
 DbgLv(1) << "DBSv:  REPEAT disk save for raw IDs";
    }
-
-   // Insure that we have a TimeState record in the DB for this run
-   le_status->setText( tr( "Writing Time State to DB..." ) );
-   const int tmst_status = writeTimeStateDB();
 
    le_status->setText( tmst_status == US_DB2::OK
                           ? tr( "DB data save complete. Saving reports..." )
@@ -11020,15 +11049,21 @@ DbgLv(1) << "wTS: use_exstsf" << use_exstsf << "ntimes nmscans nvalues"
 }
 
 // Function to write TimeState files to the database
-int US_ConvertGui::writeTimeStateDB()
+int US_ConvertGui::writeTimeStateDB( IUS_DB2* given )
 {
-   int status           = 0;
-   auto db               = US_DBProvider::open();
+   int                      status = 0;
+   std::unique_ptr<IUS_DB2> own;
+   IUS_DB2*                 db = given;
 
-   if ( db->lastErrno() != US_DB2::OK )
+   if ( db == nullptr )
    {
-      DbgLv( 1 ) << "wTSdb: connect" << db->lastErrno() << db->lastError();
-      return -99;
+      own = US_DBProvider::open();
+      if ( own->lastErrno() != US_DB2::OK )
+      {
+         DbgLv( 1 ) << "wTSdb: connect" << own->lastErrno() << own->lastError();
+         return -99;
+      }
+      db = own.get();
    }
 //DbgLv(1) << "wTSdb: connect" << db.lastErrno() << db.lastError();
 
@@ -11043,7 +11078,7 @@ int US_ConvertGui::writeTimeStateDB()
 
    // Create a new TimeState DB record, if need be. If one already exists,
    //  it may be updated or it may be deleted and recreated.
-   int timestateID = US_TimeState::dbCreate( db.get(), ExpData.expID, tmst_fname );
+   int timestateID = US_TimeState::dbCreate( db, ExpData.expID, tmst_fname );
    DbgLv( 1 ) << "wTSdb: post-create timestateID" << timestateID;
 
    // If a TimeState DB record now exists, check for binary data in it.
@@ -11051,12 +11086,12 @@ int US_ConvertGui::writeTimeStateDB()
    if ( timestateID > 0 )
    { // A record has been created/updated/affirmed, so check for data blob
       QString cksum;
-      status = US_TimeState::dbExamine( db.get(), &timestateID, NULL, NULL, NULL, &cksum, NULL );
+      status = US_TimeState::dbExamine( db, &timestateID, NULL, NULL, NULL, &cksum, NULL );
       DbgLv( 1 ) << "wTSdb:  examine status" << status << "cksum-db" << cksum;
 
       if ( status == US_DB2::OK && cksum != tmst_cksm )
       { // No or mismatched blob in DB, so upload it
-         status = US_TimeState::dbUpload( db.get(), timestateID, tmst_fname );
+         status = US_TimeState::dbUpload( db, timestateID, tmst_fname );
          DbgLv( 1 ) << "wTSdb:   upload status" << status;
       }
    }
