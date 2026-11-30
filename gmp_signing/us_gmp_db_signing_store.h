@@ -4,6 +4,7 @@
 #define US_GMP_DB_SIGNING_STORE_H
 
 #include "us_gmp_assign_request.h"
+#include "us_db_unit_of_work.h"
 #include "us_gmp_signing_store.h"
 
 #include <QString>
@@ -61,7 +62,9 @@ class US_GmpDbSigningStore : public IUS_GmpSigningStore
       using Connect = std::function< std::unique_ptr< IUS_DB2 >( QString& error ) >;
 
       //! \a client is recorded as @US3_CLIENT, such as "us_gmp_sign 4.3.0".
-      //! A lock not granted within \a lockWaitSeconds makes the call Busy.
+      //! Each write is a US_DbUnitOfWork.  A lock not granted within
+      //! \a lockWaitSeconds, or a deadlock, runs the write again, and makes the
+      //! call Busy after US_DbUnitOfWork::attempts tries.
       US_GmpDbSigningStore( Connect connect, const QString& client, int lockWaitSeconds = 15 );
 
       US_GmpResult< US_GmpSnapshot >   read( int reportID, int autoflowID, const QString& dir ) override;
@@ -104,6 +107,18 @@ class US_GmpDbSigningStore : public IUS_GmpSigningStore
       static const char* const publishKind;
 
    private:
+      //! One unit of work's description: its kind, run, acting person, request
+      //! hash, and the procedures it may call.
+      US_DbUnitOfWork::Operation operation( const QUuid& id, const QString& kind, int run, int acting,
+                                            const QByteArray& requestSha256, const QStringList& procedures ) const;
+
+      // One attempt at each write; the public methods run them again when a
+      // lock wait or deadlock ended the attempt.
+      US_GmpResult< US_GmpSignResult > commitOnce( const US_GmpSnapshot& snapshot, const US_GmpPrepared& prepared );
+      US_GmpResult< US_GmpSignResult > reassignOnce( const US_GmpReassignment& reassignment );
+      US_GmpResult< US_GmpSignResult > publishOnce( const US_GmpPublication& publication );
+      US_GmpResult< US_GmpSignResult > assignOnce( const US_GmpAssignRequest& request );
+
       Connect connect;
       QString client;
       int     lockWaitSeconds;
