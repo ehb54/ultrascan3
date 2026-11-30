@@ -50,7 +50,7 @@ class DialogSource : public US_CredentialSource
 
       void rejected() override
       {
-         QMessageBox::information( anchor, US_Passwd::tr( "Password Error" ), US_Passwd::tr( "The password is incorrect." ) );
+         US_Notify::information( anchor, US_Passwd::tr( "Password Error" ), US_Passwd::tr( "The password is incorrect." ) );
       }
 
       int maxAttempts() const override
@@ -79,7 +79,7 @@ QString US_Passwd::getPasswd( void )
       const US_Session::Result result = session.unlockWithPromptSources();
       if ( result != US_Session::Result::Ok )
       {
-         qWarning().noquote() << "Error:" << US_Session::describe( result );
+         US_Notify::critical( anchor_window( this ), tr( "Password Error" ), US_Session::describe( result ) );
          return QString();
       }
       return session.masterKey();
@@ -88,16 +88,17 @@ QString US_Passwd::getPasswd( void )
    // A headless run has no one to answer the password dialog.
    if ( qApp != nullptr && qApp->property( US_Notify::HeadlessProperty ).toBool() )
    {
-      qWarning() << "Error: the master password is not available to this "
-                    "headless run; start UltraScan to unlock the database, "
-                    "or use --no-db";
+      US_Notify::critical( anchor_window( this ),
+                           tr( "Password Error" ),
+                           tr( "The master password is not available to this headless run; "
+                               "start UltraScan to unlock the database, or use --no-db" ) );
       return QString();
    }
 
    // See if the master pasword has been set
    if ( !US_Session::isPasswordSet() )
    {
-      QMessageBox::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
+      US_Notify::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
 
       return QString();
    }
@@ -109,7 +110,7 @@ QString US_Passwd::getPasswd( void )
    {
       if ( result != US_Session::Result::Cancelled )
       {
-         QMessageBox::information( anchor_window( this ), tr( "Password Error" ), US_Session::describe( result ) );
+         US_Notify::information( anchor_window( this ), tr( "Password Error" ), US_Session::describe( result ) );
       }
       return QString();
    }
@@ -126,14 +127,14 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
    // See if the master pasword has been set
    if ( !US_Session::isPasswordSet() )
    {
-      QMessageBox::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
+      US_Notify::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
 
       return form_map;
    }
 
    if ( !US_Session::isHashFormatKnown() )
    {
-      QMessageBox::information(
+      US_Notify::information(
          anchor_window( this ), tr( "Password Error" ), US_Session::describe( US_Session::Result::UnknownFormat ) );
 
       return form_map;
@@ -257,10 +258,10 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
          break;
       }
 
-      QMessageBox::critical( anchor_window( this ),
-                             tr( "No Comment and/or Password Error" ),
-                             tr( "<font color='red'><b>ERROR:</b></font> The Comment field is empty, "
-                                 "or the password is incorrect." ) );
+      US_Notify::critical( anchor_window( this ),
+                           tr( "No Comment and/or Password Error" ),
+                           tr( "<font color='red'><b>ERROR:</b></font> The Comment field is empty, "
+                               "or the password is incorrect." ) );
    }
 
 
