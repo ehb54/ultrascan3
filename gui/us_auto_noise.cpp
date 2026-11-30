@@ -1,6 +1,7 @@
 //! \file us_auto_noise.cpp
 #include "us_auto_noise.h"
 #include "us_db2.h"
+#include "us_notify.h"
 #include "us_passwd.h"
 #include "us_settings.h"
 
@@ -289,8 +290,11 @@ int US_AutoNoise::count_noise_auto( QStringList& mieGUIDs, QStringList& nieGUIDs
    {
       if ( !mieGUIDs.removeOne( modelGUID ) )
       {
-         qDebug( "*ERROR* Loaded/Latest model not in model-in-edit list!" );
          QApplication::restoreOverrideCursor();
+         US_Notify::warning( parent,
+                             tr( "Noise Not Loaded" ),
+                             tr( "The model is not among the models with noise for this edit, so no noise was "
+                                 "loaded. Residuals and RMSD are calculated without noise." ) );
          return 0;
       }
 

@@ -453,8 +453,9 @@ TEST_F( TestUSReportText, SixCellRowClosesTheLastCellAndRow )
 }
 
 // Every analysis type with each suffix, description and width: FEMatch's
-// title without the (IT) mark, the reporter's with it
-TEST_F( TestUSReportText, ModelTitlesMatchBothCopies )
+// title without the (IT) mark, the reporter's with it. The cases the shared
+// version names differently are left to ModelTitlesNameEveryTypeAndSuffix.
+TEST_F( TestUSReportText, ModelTitlesMatchBothCopiesWhereUnchanged )
 {
    FrozenFeMatchText                   fe;
    FrozenReporterText                  re;
@@ -485,6 +486,13 @@ TEST_F( TestUSReportText, ModelTitlesMatchBothCopies )
                      {
                         m.associations << US_Model::Association();
                      }
+                     // The renamed types and fitted-bottom suffixes are checked in ModelTitlesNameEveryTypeAndSuffix
+                     const bool retitled = type == US_Model::CUSTOMGRID || type == US_Model::DMGA_CONSTR ||
+                                           global == US_Model::BOTTOM || global == US_Model::MENIBOTT;
+                     if ( width != 0 && retitled )
+                     {
+                        continue;
+                     }
                      if ( nassoc == 0 || width == 0 )
                      {
                         EXPECT_EQ( US_ReportText::text_model( m, width, false ), fe.text_model( m, width ) );
@@ -502,7 +510,40 @@ TEST_F( TestUSReportText, ModelTitlesMatchBothCopies )
          }
       }
    }
-   EXPECT_GT( compared, 3000 );
+   EXPECT_GT( compared, 1000 );
+}
+
+// The titles the old copies got wrong: two analysis types fell to the 2DSA
+// title and the fitted bottom had no suffix; (RA) follows typeText()'s -RA
+TEST_F( TestUSReportText, ModelTitlesNameEveryTypeAndSuffix )
+{
+   auto title = []( US_Model::AnalysisType type, US_Model::GlobalType global, int nassoc, const char* desc = "" )
+   {
+      US_Model m;
+      m.analysis    = type;
+      m.global      = global;
+      m.description = desc;
+      for ( int a = 0; a < nassoc; a++ )
+      {
+         m.associations << US_Model::Association();
+      }
+      return US_ReportText::text_model( m, 2, false );
+   };
+
+   EXPECT_EQ( title( US_Model::CUSTOMGRID, US_Model::NONE, 0 ), "2-Dimensional Spectrum Analysis (Custom Grid)" );
+   EXPECT_EQ( title( US_Model::DMGA_CONSTR, US_Model::NONE, 0 ), "Discrete Model Genetic Algorithm (Constraints)" );
+   EXPECT_EQ( title( US_Model::TWODSA, US_Model::BOTTOM, 0 ), "2-Dimensional Spectrum Analysis (Bottom)" );
+   EXPECT_EQ( title( US_Model::TWODSA, US_Model::MENIBOTT, 0 ), "2-Dimensional Spectrum Analysis (Menisc.+Bottom)" );
+   EXPECT_EQ( title( US_Model::TWODSA, US_Model::NONE, 1 ), "2-Dimensional Spectrum Analysis (RA)" );
+   EXPECT_EQ( title( US_Model::GA, US_Model::MENISCUS, 2 ), "Genetic Algorithm Analysis (RA) (Menisc.)" );
+   EXPECT_EQ( title( US_Model::PCSA, US_Model::NONE, 1, "run.1A260.e1_a1_PCSA-SL_01.model" ),
+              "Parametrically Constrained Spectrum Analysis\n(Straight Line) (RA)" );
+
+   // The short form, used in file names, stays the type text
+   US_Model m;
+   m.analysis = US_Model::CUSTOMGRID;
+   m.global   = US_Model::BOTTOM;
+   EXPECT_EQ( US_ReportText::text_model( m, 0, false ), m.typeText() );
 }
 
 // A model with reversible associations gets " (RA)" whatever its type
@@ -512,7 +553,10 @@ TEST_F( TestUSReportText, AssociationsAreMarkedForEveryType )
    {
       US_Model m;
       m.analysis = type;
-      m.associations << US_Model::Association() << US_Model::Association();
+      m.associations << US_Model::Association();
+      EXPECT_TRUE( US_ReportText::text_model( m, 2, false ).contains( " (RA)" ) )
+         << type; // one association, as typeText() marks -RA
+      m.associations << US_Model::Association();
       EXPECT_TRUE( US_ReportText::text_model( m, 2, false ).contains( " (RA)" ) ) << type;
       m.associations.clear();
       EXPECT_FALSE( US_ReportText::text_model( m, 2, false ).contains( " (RA)" ) ) << type;

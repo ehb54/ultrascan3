@@ -81,6 +81,14 @@ QString US_ReportText::text_model( const US_Model& model, int width, bool mark_i
             title = QObject::tr( "Discrete Model Genetic Algorithm" );
             break;
 
+         case US_Model::DMGA_CONSTR:
+            title = QObject::tr( "Discrete Model Genetic Algorithm (Constraints)" );
+            break;
+
+         case US_Model::CUSTOMGRID:
+            title = QObject::tr( "2-Dimensional Spectrum Analysis (Custom Grid)" );
+            break;
+
          case US_Model::MANUAL:
          default:
             title = QObject::tr( "2-Dimensional Spectrum Analysis" );
@@ -88,7 +96,8 @@ QString US_ReportText::text_model( const US_Model& model, int width, bool mark_i
       }
 
 
-      if ( model.associations.size() > 1 )
+      // Reversible associations, as typeText() marks them with -RA
+      if ( !model.associations.isEmpty() )
       {
          title = title + " (RA)";
       }
@@ -106,6 +115,16 @@ QString US_ReportText::text_model( const US_Model& model, int width, bool mark_i
       else if ( model.global == US_Model::SUPERGLOBAL )
       {
          title = title + " (S.Glob.)";
+      }
+
+      else if ( model.global == US_Model::BOTTOM )
+      {
+         title = title + " (Bottom)";
+      }
+
+      else if ( model.global == US_Model::MENIBOTT )
+      {
+         title = title + " (Menisc.+Bottom)";
       }
 
       if ( model.monteCarlo )

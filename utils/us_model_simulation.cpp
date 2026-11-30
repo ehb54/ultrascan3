@@ -39,16 +39,18 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
                                          US_SimulationParameters&                              simparams,
                                          US_DataIO::RawData&                                   sdata )
 {
-   int    nconc = edata.pointCount();
-   double radlo = edata.radius( 0 );
-   double radhi = edata.radius( nconc - 1 );
+   const int nconc = edata.pointCount();
 
    // Initialize simulation parameters using edited data information
    simparams.initFromData( db, edata, !exp_steps, invID );
-   simparams.simpoints         = adv_vals.value( "simpoints" ).toInt();
-   simparams.meshType          = US_SimulationParameters::ASTFEM;
-   simparams.gridType          = US_SimulationParameters::MOVING;
-   simparams.radial_resolution = (double) ( radhi - radlo ) / ( nconc - 1 );
+   simparams.simpoints = adv_vals.value( "simpoints" ).toInt();
+   simparams.meshType  = US_SimulationParameters::ASTFEM;
+   simparams.gridType  = US_SimulationParameters::MOVING;
+   // The point spacing needs two points; with fewer the default is kept
+   if ( nconc > 1 )
+   {
+      simparams.radial_resolution = ( edata.radius( nconc - 1 ) - edata.radius( 0 ) ) / ( nconc - 1 );
+   }
 
    if ( exp_steps )
    {

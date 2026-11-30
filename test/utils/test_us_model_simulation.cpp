@@ -1130,6 +1130,29 @@ TEST_F( TestUSModelSimulation, ThreadComponentMinimumComesFromTheDebugText )
    US_Settings::set_debug_text( saved );
 }
 
+// Edited data with one point has no spacing to take: the default is kept,
+// with no division by zero
+TEST_F( TestUSModelSimulation, OnePointKeepsTheDefaultRadialResolution )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937          rng( 31 );
+   US_DataIO::EditedData edata = makeEdited( rng, false );
+   edata.xvalues.resize( 1 );
+   for ( US_DataIO::Scan& scan : edata.scanData )
+   {
+      scan.rvalues.resize( 1 );
+   }
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   US_SimulationParameters simparams;
+   const double            fallback = simparams.radial_resolution;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare(
+      nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+
+   EXPECT_EQ( simparams.radial_resolution, fallback );
+}
+
 // A second start() while the first run's workers still write their
 // results would free what they write to; it is refused instead.
 TEST_F( TestUSModelSimulation, StartIsRefusedWhileARunIsInProgress )

@@ -24,9 +24,10 @@ template <class... Cells> QString table_row( const QString& first, const Cells&.
 }
 
 //! \brief The model's analysis type; with \a width above 0, the long
-//! title with its suffixes, centered in \a width characters if it is
-//! shorter. \a mark_iterative adds " (IT)" to the title of a 2DSA model
-//! whose description contains "-IT".
+//! title with its suffixes (reversible associations, the fitted meniscus or
+//! bottom, global fits and Monte Carlo), centered in \a width characters if
+//! it is shorter. \a mark_iterative adds " (IT)" to the title of a 2DSA
+//! model whose description contains "-IT".
 US_UTIL_EXTERN QString text_model( const US_Model& model, int width, bool mark_iterative );
 } // namespace US_ReportText
 
