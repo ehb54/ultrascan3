@@ -178,6 +178,7 @@ target_include_directories(us_comproject_academic PRIVATE
 # Link libraries
 target_link_libraries(us_comproject_academic PRIVATE
         us_program_common
+        UltraScan3::GmpSigning  # us_esigner_gmp.cpp signs through it
         Qt::DataVisualization
         )
 

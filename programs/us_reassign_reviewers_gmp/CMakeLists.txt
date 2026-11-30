@@ -10,6 +10,7 @@ add_executable(us_reassign_reviewers_gmp
 target_link_libraries(us_reassign_reviewers_gmp
     PRIVATE
         us_program_common
+        UltraScan3::GmpSigning  # us_esigner_gmp.cpp signs through it
 )
 
 target_include_directories(us_reassign_reviewers_gmp

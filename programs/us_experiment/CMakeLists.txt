@@ -62,6 +62,7 @@ target_include_directories(us_experiment PRIVATE
 # Link libraries
 target_link_libraries(us_experiment PRIVATE
         us_program_common
+        UltraScan3::GmpSigning  # us_esigner_gmp.cpp signs through it
         )
 
 # Install
