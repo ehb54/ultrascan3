@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QSet>
 #include <QTimer>
@@ -2371,10 +2372,9 @@ void US_Analysis_auto::process_velmwl_after_all_channels_decided( void )
    {
       qDebug() << "[US_Autoflow_analysis] "
                   "process_velmwl_after_all_channels_decided(): "
-                  "could not read channel decisions -- reverting completion claim.";
-      QStringList qry_revert;
-      qry_revert << "autoflow_velmwl_analysis_status_revert" << QString::number( autoflowID_passed );
-      db->query( qry_revert );
+                  "could not read channel decisions.";
+      // Nothing is claimed here, so there is nothing to release: the claim
+      // is taken later, in finalize_velmwl_species_selection().
       progress_msg_2dsa->hide();
       db.reset();
       return;
@@ -2832,8 +2832,12 @@ void US_Analysis_auto::finalize_velmwl_species_selection( void )
       return;
    }
 
-   // (6) switch to REPORT
-   update_autoflow_record_atAnalysis();
+   // (6) switch to REPORT; the run is still at ANALYSIS if that fails
+   if ( !update_autoflow_record_atAnalysis() )
+   {
+      db->query( qry_revert );
+      return;
+   }
    emit analysis_complete_auto( protocol_details_at_analysis );
 }
 
@@ -3263,7 +3267,7 @@ QMap<QString, QString> US_Analysis_auto::read_run_params( QString f_name_c )
 }
 
 //Update autoflow record upon Analysis completion
-void US_Analysis_auto::update_autoflow_record_atAnalysis( void )
+bool US_Analysis_auto::update_autoflow_record_atAnalysis( void )
 {
    // Check DB connection
    auto db = US_DBProvider::open();
@@ -3272,7 +3276,7 @@ void US_Analysis_auto::update_autoflow_record_atAnalysis( void )
    {
       QMessageBox::warning(
          this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-      return;
+      return false;
    }
 
    QStringList qry;
@@ -3285,16 +3289,20 @@ void US_Analysis_auto::update_autoflow_record_atAnalysis( void )
    //db->query( qry );
 
    int status = db->statusQuery( qry );
-   
-   if ( status == US_DB2::NO_AUTOFLOW_RECORD )
-     {
-       QMessageBox::warning( this,
-			     tr( "Autoflow Record Not Updated" ),
-			     tr( "No autoflow record\n"
-				 "associated with this experiment." ) );
-       return;
-     }
 
+   if ( status != US_DB2::OK )
+   {
+      QMessageBox::warning( this,
+                            tr( "Autoflow Record Not Updated" ),
+                            status == US_DB2::NO_AUTOFLOW_RECORD
+                               ? tr( "No autoflow record\n"
+                                     "associated with this experiment." )
+                               : tr( "The run could not be moved on to the report (status %1):\n" ).arg( status ) +
+                                    db->lastError() );
+      return false;
+   }
+
+   return true;
 }
 
 //Load rawData/editedData
@@ -4881,7 +4889,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
 
 
 //Cancel all jobs if FITMEN for a channel was processed by other means: NO FM modles
-void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple_info )
+void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_info, bool held_claim )
 {
   
   qDebug() << "At delete_jobs_at_fitmen: triple_name: " << triple_info[ "triple_name_key" ];
@@ -4898,9 +4906,13 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
   QString requestID = ana_details["requestID"];
   qDebug() << "RequestID -- " << requestID;
 
-  
-  //First, revert unique status, so it does not block execution:
-  revert_autoflow_analysis_stages_record( requestID );
+
+  //First, revert unique status, so it does not block execution.  Only a
+  //caller holding the claim releases it: otherwise it may be another session's.
+  if ( held_claim )
+  {
+     revert_autoflow_analysis_stages_record( requestID );
+  }
   //////////////
 
   
@@ -4972,7 +4984,7 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
 
       qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
 
-      if ( !status_fitmen_unique )
+      if ( status_fitmen_unique != 1 )
       {
          QMessageBox::information( this,
                                    tr( "FITMEN | Triple Analysis already processed" ),
@@ -5054,7 +5066,7 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
 
       qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
 
-      if ( !status_fitmen_unique )
+      if ( status_fitmen_unique != 1 )
       {
          QMessageBox::information( this,
                                    tr( "FITMEN | Triple Analysis already processed" ),
@@ -7117,7 +7129,7 @@ int US_Analysis_auto::read_autoflowAnalysisStages( const QString& requestID )
     {
       QMessageBox::warning( this, tr( "Connection Problem" ),
   			    tr( "FitMeniscus: Could not connect to database \n" ) + db->lastError() );
-      return status;
+      return US_DB2::DBERROR;
     }
 
 
@@ -7165,25 +7177,51 @@ void US_Analysis_auto::edit_update_auto( QMap < QString, QString > & triple_info
   status_fitmen_unique = read_autoflowAnalysisStages( requestID );
   
   qDebug() << "status_fitmen_unique -- " << status_fitmen_unique ;
-  
-  if ( !status_fitmen_unique )
-    {
-      QMessageBox::information( this,
-				tr( "FITMEN | Triple Analysis already processed" ),
-				tr( "It appears that FITMEN stage has already been OR being processed by "
-				    "a different user from different session. \n\n"
-				    "The program will return to the autoflow runs dialog where "
-				    "you can re-attach to the actual current stage of the run. "));
-      
-      
-      emit analysis_back_to_initAutoflow( );
-      //emit triple_analysis_processed( );
-      //close();
-      return;
-    }
+
+  // 1 means this session took the flag; 0 that another holds it, and below 0
+  // a database error, in which case nothing was taken either.
+  if ( status_fitmen_unique != 1 )
+  {
+     if ( status_fitmen_unique < 0 )
+     {
+        QMessageBox::warning( this,
+                              tr( "FITMEN | Stage Not Claimed" ),
+                              tr( "The FITMEN stage could not be claimed because of a database error.\n\n"
+                                  "The program will return to the autoflow runs dialog, where you can "
+                                  "re-attach to the run." ) );
+     }
+     else
+     {
+        QMessageBox::information( this,
+                                  tr( "FITMEN | Triple Analysis already processed" ),
+                                  tr( "It appears that FITMEN stage has already been OR being processed by "
+                                      "a different user from different session. \n\n"
+                                      "The program will return to the autoflow runs dialog where "
+                                      "you can re-attach to the actual current stage of the run. " ) );
+     }
+
+
+     emit analysis_back_to_initAutoflow();
+     //emit triple_analysis_processed( );
+     //close();
+     return;
+  }
   /****/
 
-  
+  // The FITMEN flag is now this session's.  It is released on every way out
+  // of this function, except a completed update and a cancelled triple, which
+  // leave it STARTED so that no other session processes the triple again.
+  bool fitmen_claimed = true;
+  auto release_fitmen = qScopeGuard(
+     [&]()
+     {
+        if ( fitmen_claimed )
+        {
+           revert_autoflow_analysis_stages_record( requestID );
+        }
+     } );
+
+
 #define MENI_HIGHVAL 7.0
 #define BOTT_LOWVAL 7.0
    QString fn = filedir + "/" + fname_edit;
@@ -7297,7 +7335,8 @@ DbgLv(1) << " eupd:  s_meni s_bott" << s_meni << s_bott;
      fitmen_bad_vals = true;
      QString reason_for_failure = mhdr + ", " + mmsg.split("!")[0];
      triple_information[ "failed" ] = reason_for_failure;
-     delete_jobs_at_fitmen( triple_information );
+     fitmen_claimed                 = false; // cancelled: it releases and takes the flag again
+     delete_jobs_at_fitmen( triple_information, true );
 
      return;
    }
@@ -7308,7 +7347,8 @@ DbgLv(1) << " eupd:  s_meni s_bott" << s_meni << s_bott;
        fitmen_bad_vals = true;
         QString reason_for_failure = "NaN meniscus position!";
        triple_information[ "failed" ] = reason_for_failure;
-       delete_jobs_at_fitmen( triple_information );
+       fitmen_claimed                 = false; // cancelled: it releases and takes the flag again
+       delete_jobs_at_fitmen( triple_information, true );
        return;
      }
    
@@ -7357,9 +7397,10 @@ DbgLv(1) << " eupd:   ixmlin ixblin" << ixmlin << ixblin << "ncmlin ncblin" << n
 	  .arg( lefval );
 	
 	triple_information[ "failed" ] = reason_for_failure;
-	delete_jobs_at_fitmen( triple_information );
-	
-	return;
+   fitmen_claimed                 = false; // cancelled: it releases and takes the flag again
+   delete_jobs_at_fitmen( triple_information, true );
+
+   return;
       }
 
       demval        = s_meni.length() - ncmval;  // Deltas old,new values
@@ -7421,11 +7462,6 @@ DbgLv(1) << " eupd:   ixmlin ixblin" << ixmlin << ixblin << "ncmlin ncblin" << n
 
       if ( ! fileo.open( QIODevice::WriteOnly | QIODevice::Text ) )
       {
-	//-- Revert autoflowAnalysisSatges back to 'unknown'
-	QString requestID = triple_information[ "requestID" ];
-	revert_autoflow_analysis_stages_record( requestID );
-	//---------------------------------------------------//
-	
          return;
       }
 
@@ -7525,7 +7561,8 @@ DbgLv(1) << " eupd:       ixmlin ixblin ixllin" << ixmlin << ixblin << ixllin;
           progress_msg_fmb->finish();
        }
 
-       delete_jobs_at_fitmen( triple_information );
+       fitmen_claimed = false; // cancelled: it releases and takes the flag again
+       delete_jobs_at_fitmen( triple_information, true );
 
        return; //ALEXEY - if one wvl in a triple fails, ALL fail!!!
                //continue;
@@ -7643,10 +7680,10 @@ DbgLv(1) << " eupd:       idEdit" << idEdit;
        qApp->processEvents();
      }
 
-   update_autoflowAnalysis_statuses( triple_information );
-   //emit editProfiles_updated( triple_information );
-   //close();
-   
+     fitmen_claimed = false;
+     update_autoflowAnalysis_statuses( triple_information );
+     //emit editProfiles_updated( triple_information );
+     //close();
 }
 
 // Update the DB edit record with a new meniscus and/or bottom value

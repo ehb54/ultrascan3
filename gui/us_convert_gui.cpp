@@ -7365,7 +7365,7 @@ int US_ConvertGui::read_autoflow_stages_record( int autoflowID  )
      {
        QMessageBox::warning( this, tr( "Connection Problem" ),
 			     tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-       return status;
+       return US_DB2::DBERROR;
      }
 
 
@@ -7520,24 +7520,36 @@ void US_ConvertGui::saveUS3( void )
 
       qDebug() << "status_import_unique -- " << status_import_unique ;
 
-      if ( !status_import_unique )
-  	{
-  	  QMessageBox::information( this,
-  				    tr( "The Program State Updated / Being Updated" ),
-  				    tr( "The program advanced or is advancing to the next stage!\n\n"
-  					"This happened because you or different user "
-  					"has already saved the data into DB using different program "
-  					"session and the program is proceeding to the next stage. \n\n"
-  					"The program will return to the autoflow runs dialog where "
-  					"you can re-attach to the actual current stage of the run. "
-  					"Please allow some time for the status to be updated.") );
-  	  
-  	  
-  	  resetAll_auto();
-  	  emit saving_complete_back_to_initAutoflow();
-  	  return;
-  	}
-   
+      // 1 means this session took the flag; 0 that another holds it, and
+      // below 0 a database error, in which case nothing was taken either.
+      if ( status_import_unique != 1 )
+      {
+         if ( status_import_unique < 0 )
+         {
+            QMessageBox::warning( this,
+                                  tr( "Import Stage Not Claimed" ),
+                                  tr( "The import stage could not be claimed because of a database error.\n\n"
+                                      "The program will return to the autoflow runs dialog, where you can "
+                                      "re-attach to the run." ) );
+         }
+         else
+         {
+            QMessageBox::information( this,
+                                      tr( "The Program State Updated / Being Updated" ),
+                                      tr( "The program advanced or is advancing to the next stage!\n\n"
+                                          "This happened because you or different user "
+                                          "has already saved the data into DB using different program "
+                                          "session and the program is proceeding to the next stage. \n\n"
+                                          "The program will return to the autoflow runs dialog where "
+                                          "you can re-attach to the actual current stage of the run. "
+                                          "Please allow some time for the status to be updated." ) );
+         }
+
+
+         resetAll_auto();
+         emit saving_complete_back_to_initAutoflow();
+         return;
+      }
     }
   /****/
 
@@ -7642,6 +7654,8 @@ void US_ConvertGui::saveUS3( void )
       if ( dbP->lastErrno() != US_DB2::OK )
       {
          QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database: \n" ) + dbP->lastError() );
+         revert_autoflow_stages_record( autoflowID_passed );
+         pb_saveUS3->setEnabled( true );
          return;
       }
 

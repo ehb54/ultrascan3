@@ -10282,7 +10282,7 @@ int US_Edit::read_autoflow_stages_record( int autoflowID  )
      {
        QMessageBox::warning( this, tr( "Connection Problem" ),
 			     tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-       return status;
+       return US_DB2::DBERROR;
      }
 
 
@@ -10758,24 +10758,36 @@ void US_Edit::write_auto( void )
 
   qDebug() << "status_edit_unique -- " << status_edit_unique ;
 
-  if ( !status_edit_unique )
-    {
+  // 1 means this session took the flag; 0 that another holds it, and below
+  // 0 a database error, in which case nothing was taken either.
+  if ( status_edit_unique != 1 )
+  {
+     if ( status_edit_unique < 0 )
+     {
+        QMessageBox::warning( this,
+                              tr( "Edit Stage Not Claimed" ),
+                              tr( "The edit stage could not be claimed because of a database error.\n\n"
+                                  "The program will return to the autoflow runs dialog, where you can "
+                                  "re-attach to the run." ) );
+     }
+     else
+     {
+        QMessageBox::information( this,
+                                  tr( "The Program State Updated / Being Updated" ),
+                                  tr( "The program advanced or is advancing to the next stage!\n\n"
+                                      "This happened because you or different user "
+                                      "has already saved edit profiles into DB using different program "
+                                      "session and the program is proceeding to the next stage. \n\n"
+                                      "The program will return to the autoflow runs dialog where "
+                                      "you can re-attach to the actual current stage of the run. "
+                                      "Please allow some time for the status to be updated." ) );
+     }
 
-      QMessageBox::information( this,
-  				tr( "The Program State Updated / Being Updated" ),
-  				tr( "The program advanced or is advancing to the next stage!\n\n"
-  				    "This happened because you or different user "
-  				    "has already saved edit profiles into DB using different program "
-  				    "session and the program is proceeding to the next stage. \n\n"
-  				    "The program will return to the autoflow runs dialog where "
-  				    "you can re-attach to the actual current stage of the run. "
-  				    "Please allow some time for the status to be updated.") );
 
-
-      reset();
-      emit back_to_initAutoflow( );
-      return;
-    }
+     reset();
+     emit back_to_initAutoflow();
+     return;
+  }
     //-------------------------------------------
   /***/
 
@@ -10948,6 +10960,8 @@ void US_Edit::write_auto( void )
         if ( dbP->lastErrno() != US_DB2::OK )
         {
            QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database: \n" ) + dbP->lastError() );
+           revert_autoflow_stages_record( autoflowID_passed );
+           pb_write->setEnabled( true );
            return;
         }
      }
