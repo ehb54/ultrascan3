@@ -10,21 +10,18 @@ double US_SimResiduals::calculate( US_DataIO::EditedData&    edited,
                                    int                       scanCount,
                                    QVector<QVector<double>>& resids )
 {
-   int             dsize = edited.pointCount();
-   int             ssize = simulated.pointCount();
+   const int       dsize = edited.pointCount();
+   const int       ssize = simulated.pointCount();
    QVector<double> vecxx( dsize );
    QVector<double> vecsx( ssize );
    QVector<double> vecsy( ssize );
-   double*         xx = vecxx.data();
-   double*         sx = vecsx.data();
-   double*         sy = vecsy.data();
-   double          yval;
-   double          sval;
+   double*         xx     = vecxx.data();
+   double*         sx     = vecsx.data();
+   double*         sy     = vecsy.data();
    double          rmsd   = 0.0;
-   double          tnoi   = 0.0;
-   double          rnoi   = 0.0;
-   bool            ftin   = ti_noise.count > 0;
-   bool            frin   = ri_noise.count > 0;
+   // Noise is used only where it covers every point or scan
+   const bool      ftin   = ti_noise.count > 0 && ti_noise.values.size() >= dsize;
+   const bool      frin   = ri_noise.count > 0 && ri_noise.values.size() >= scanCount;
    bool            matchd = ( dsize == ssize );
    int             kpts   = 0;
 
@@ -50,9 +47,8 @@ double US_SimResiduals::calculate( US_DataIO::EditedData&    edited,
 
    for ( int ii = 0; ii < scanCount; ii++ )
    {
-      bool usescan = !excluded.contains( ii );
-
-      rnoi = frin ? ri_noise.values[ii] : 0.0;
+      const bool   usescan = !excluded.contains( ii );
+      const double rnoi    = frin ? ri_noise.values[ii] : 0.0;
 
       for ( int jj = 0; jj < ssize; jj++ )
       {
@@ -61,18 +57,9 @@ double US_SimResiduals::calculate( US_DataIO::EditedData&    edited,
 
       for ( int jj = 0; jj < dsize; jj++ )
       {
-         tnoi = ftin ? ti_noise.values[jj] : 0.0;
-
-         if ( matchd )
-         {
-            sval = sy[jj];
-         }
-         else
-         {
-            sval = interpolate( xx[jj], sx, sy, ssize );
-         }
-
-         yval = edited.value( ii, jj ) - sval - rnoi - tnoi;
+         const double tnoi = ftin ? ti_noise.values[jj] : 0.0;
+         const double sval = matchd ? sy[jj] : interpolate( xx[jj], sx, sy, ssize );
+         const double yval = edited.value( ii, jj ) - sval - rnoi - tnoi;
 
          if ( usescan )
          {
@@ -100,17 +87,17 @@ double US_SimResiduals::interpolate( double xv, const double* sx, const double* 
 
       if ( xv < sx[jj] )
       { // Below this point: interpolate between it and the previous one
-         int    ii = jj - 1;
-         double dx = sx[jj] - sx[ii];
-         double dy = sy[jj] - sy[ii];
+         const int    ii = jj - 1;
+         const double dx = sx[jj] - sx[ii];
+         const double dy = sy[jj] - sy[ii];
          return ( sy[ii] + ( xv - sx[ii] ) * dy / dx );
       }
    }
 
    // Not below any point: extend the last two points
-   int    jj = ssize - 1;
-   int    ii = jj - 1;
-   double dx = sx[jj] - sx[ii];
-   double dy = sy[jj] - sy[ii];
+   const int    jj = ssize - 1;
+   const int    ii = jj - 1;
+   const double dx = sx[jj] - sx[ii];
+   const double dy = sy[jj] - sy[ii];
    return ( sy[ii] + ( xv - sx[ii] ) * dy / dx );
 }

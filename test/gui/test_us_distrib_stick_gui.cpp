@@ -300,6 +300,30 @@ class US_DistribStickTest : public QObject
          }
          QCOMPARE( compared, 18 );
       }
+
+      // A model without components gets the titles and no items, instead of
+      // axes stretched to the +/-1e30 starting bounds
+      void emptyModelDrawsNoItems()
+      {
+         US_DataIO::EditedData edata;
+         edata.runID      = "run";
+         edata.cell       = "2";
+         edata.wavelength = "280";
+         US_Widgets owner;
+         QwtPlot    plot;
+         US_Model   empty;
+
+         US_DistribStick::plot( &owner, &plot, &edata, empty, 0 );
+
+         QVERIFY( plot.title().text().contains( "s20,W Distribution" ) );
+         QVERIFY( plot.itemList().isEmpty() );
+         for ( int axis : { QwtPlot::xBottom, QwtPlot::yLeft } )
+         {
+            const QwtScaleDiv div = plot.axisScaleDiv( axis );
+            QVERIFY( qAbs( div.lowerBound() ) < 1e29 );
+            QVERIFY( qAbs( div.upperBound() ) < 1e29 );
+         }
+      }
 };
 
 US3_GUI_TEST_MAIN( US_DistribStickTest )

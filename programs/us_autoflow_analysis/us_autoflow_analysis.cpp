@@ -28,6 +28,8 @@
 #include "us_solution_vals.h"
 #include "us_thread_worker.h"
 
+#include <memory>
+
 
 const QColor colorRed       ( 210, 0, 0 );
 const QColor colorDarkGreen ( 2, 88, 57 );
@@ -3458,7 +3460,7 @@ bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information
 }
 
 // Load the noise of the model, as autoflow analysis and the GMP reporter choose it
-bool US_Analysis_auto::loadNoises( QMap < QString, QString > & triple_information )
+bool US_Analysis_auto::loadNoises( const QMap<QString, QString>& triple_information )
 {
    return US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise );
 }
@@ -3468,28 +3470,11 @@ bool US_Analysis_auto::simulateModel()
 {
   progress_msg->setLabelText( "Simulating model..." );
   progress_msg->setValue( 0 );
-  
-  int    nconc   = edata->pointCount();
-  double radlo   = edata->radius( 0 );
-  double radhi   = edata->radius( nconc - 1 );
 
-  int lc=model_used.components.size()-1;
-  qDebug() << "SimMdl: 0) s D c"
-	   << model_used.components[ 0].s << model_used.components[ 0].D
-	   << model_used.components[ 0].signal_concentration << "  n" << lc;
-  qDebug() << "SimMdl: n) s D c"
-	   << model_used.components[lc].s << model_used.components[lc].D
-	   << model_used.components[lc].signal_concentration;
 
   adjustModel();
 
-  qDebug() << "SimMdl: 0) s D c"
-	   << model.components[ 0].s << model.components[ 0].D
-	   << model.components[ 0].signal_concentration;
-  qDebug() << "SimMdl: n) s D c"
-	   << model.components[lc].s << model.components[lc].D
-	   << model.components[lc].signal_concentration;
-   
+
   // Initialize simulation parameters using edited data information
   US_Passwd pw;
   US_DB2    db( pw.getPasswd() );
@@ -3535,23 +3520,27 @@ bool US_Analysis_auto::simulateModel()
   
   if ( dbg_level > 0 )
     simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
-  
-  //start_time = QDateTime::currentDateTime();
-  int ncomp  = model.components.size();
-  //compress   = le_compress->text().toDouble();
+
+  const int ncomp = model.components.size();
   progress_msg->setRange( 0, ncomp );
-  // progress_msg->reset();
 
   nthread = US_ModelSimulation::threadCount( ncomp );
+
+  // The simulation reads the buffer; compressibility is hardwired to zero where
+  // the buffer is loaded, and the run uses the program's manual flag
+  solution_rec.buffer.compressibility = compress;
+  solution_rec.buffer.manual          = manual;
 
   // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
   if ( nthread < 2 )
   {
-     simulation()->simulate( model, simparams, *sdata, solution_rec.buffer, compress, manual, dbg_level );
+     simulation()->simulate( model, simparams, *sdata, solution_rec.buffer, dbg_level );
      show_results();
   }
   else
-     simulation()->start( model, simparams, *sdata, solution_rec.buffer, compress, manual, nthread );
+  {
+     simulation()->start( model, simparams, *sdata, solution_rec.buffer, nthread );
+  }
 
   return true;
 }

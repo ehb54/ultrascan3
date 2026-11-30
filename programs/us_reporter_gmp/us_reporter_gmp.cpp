@@ -5774,7 +5774,7 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 }
 
 // Load the noise of the model, as autoflow analysis and the GMP reporter choose it
-bool US_ReporterGMP::loadNoises( QMap < QString, QString > & triple_information )
+bool US_ReporterGMP::loadNoises( const QMap<QString, QString>& triple_information )
 {
    return US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise );
 }
@@ -5782,113 +5782,102 @@ bool US_ReporterGMP::loadNoises( QMap < QString, QString > & triple_information 
 //Simulate Model
 bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
 {
-  progress_msg->setLabelText( QString("Simulating model %1 for triple %2...")
-			      .arg( tripleInfo[ "stage_name" ])
-			      .arg( tripleInfo[ "triple_name" ] ) );
-  progress_msg->setValue( 0 );
-  qApp->processEvents();
-  
-  int    nconc   = edata->pointCount();
-  double radlo   = edata->radius( 0 );
-  double radhi   = edata->radius( nconc - 1 );
+   progress_msg->setLabelText(
+      QString( "Simulating model %1 for triple %2..." ).arg( tripleInfo["stage_name"] ).arg( tripleInfo["triple_name"] ) );
+   progress_msg->setValue( 0 );
+   qApp->processEvents();
 
-  int lc=model_used.components.size()-1;
-  qDebug() << "SimMdl: 0) s D c"
-	   << model_used.components[ 0].s << model_used.components[ 0].D
-	   << model_used.components[ 0].signal_concentration << "  n" << lc;
-  qDebug() << "SimMdl: n) s D c"
-	   << model_used.components[lc].s << model_used.components[lc].D
-	   << model_used.components[lc].signal_concentration;
 
-  adjustModel();
+   adjustModel();
 
-  qDebug() << "SimMdl: 0) s D c"
-	   << model.components[ 0].s << model.components[ 0].D
-	   << model.components[ 0].signal_concentration;
-  qDebug() << "SimMdl: n) s D c"
-	   << model.components[lc].s << model.components[lc].D
-	   << model.components[lc].signal_concentration;
-   
-  // Initialize simulation parameters using edited data information
-  US_Passwd pw;
-  std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );
 
-  // Use the experiment speed steps if they cover the data; otherwise derive steps from the scans
-  exp_steps = US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
-  dat_steps = !exp_steps;
-  QString     tmst_fpath    = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
-  QStringList check_results = US_ModelSimulation::prepare(
-     dbP.get(), invID, *edata, model, adv_vals, exp_steps, speed_steps, tmst_fpath, simparams, *sdata );
-  dbP.reset();
-  if ( !check_results.isEmpty() ) {
+   // Initialize simulation parameters using edited data information
+   US_Passwd               pw;
+   std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );
+
+   // Use the experiment speed steps if they cover the data; otherwise derive steps from the scans
+   exp_steps                 = US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
+   dat_steps                 = !exp_steps;
+   QString     tmst_fpath    = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
+   QStringList check_results = US_ModelSimulation::prepare(
+      dbP.get(), invID, *edata, model, adv_vals, exp_steps, speed_steps, tmst_fpath, simparams, *sdata );
+   dbP.reset();
+   if ( !check_results.isEmpty() )
+   {
       QMessageBox msgBox( this );
       msgBox.setWindowTitle( tr( qPrintable( check_results[0] ) ) );
-      if ( check_results.size() > 1 ) {
-          msgBox.setTextFormat( Qt::RichText );
-          msgBox.setText( tr( qPrintable( check_results[1] ) ) );
+      if ( check_results.size() > 1 )
+      {
+         msgBox.setTextFormat( Qt::RichText );
+         msgBox.setText( tr( qPrintable( check_results[1] ) ) );
       }
-      if ( check_results.size() > 2 ) {
-          QString info = "";
-          for ( int i = 2; i < check_results.size(); i++ ) {
-              info += check_results[i] + "\n";
-          }
-          msgBox.setInformativeText( tr( qPrintable( info ) ) );
+      if ( check_results.size() > 2 )
+      {
+         QString info = "";
+         for ( int i = 2; i < check_results.size(); i++ )
+         {
+            info += check_results[i] + "\n";
+         }
+         msgBox.setInformativeText( tr( qPrintable( info ) ) );
       }
       msgBox.addButton( tr( "Continue" ), QMessageBox::RejectRole );
-      QPushButton* bAbort = msgBox.addButton( tr( "Abort" ),
-                                                                                                      QMessageBox::YesRole );
+      QPushButton* bAbort = msgBox.addButton( tr( "Abort" ), QMessageBox::YesRole );
       msgBox.setDefaultButton( bAbort );
       msgBox.exec();
 
-      if ( msgBox.clickedButton() == bAbort ) {
-          QApplication::restoreOverrideCursor();
-          qApp->processEvents();
-          return false;
+      if ( msgBox.clickedButton() == bAbort )
+      {
+         QApplication::restoreOverrideCursor();
+         qApp->processEvents();
+         return false;
       }
-  }
+   }
 
-  sdata->cell        = rdata->cell;
-  sdata->channel     = rdata->channel;
-  sdata->description = rdata->description;
-  
-  if ( dbg_level > 0 )
-    simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
-  
-  //start_time = QDateTime::currentDateTime();
-  int ncomp  = model.components.size();
-  //compress   = le_compress->text().toDouble();
-  progress_msg->setRange( 0, ncomp );
-  // progress_msg->reset();
+   sdata->cell        = rdata->cell;
+   sdata->channel     = rdata->channel;
+   sdata->description = rdata->description;
 
-  // The report simulates each triple in this thread, so it has the result before the next
-  if ( simrun == nullptr )
-  {
-     simrun = new US_ModelSimulation( this );
-     connect( simrun, &US_ModelSimulation::component, this, &US_ReporterGMP::update_progress );
-  }
-  simrun->simulate( model, simparams, *sdata, solution_rec.buffer, compress, manual, dbg_level );
-  show_results( triple_info_map );
+   if ( dbg_level > 0 )
+   {
+      simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
+   }
 
-  return true;
+   int ncomp = model.components.size();
+   progress_msg->setRange( 0, ncomp );
+
+   // The report simulates each triple in this thread, so it has the result before the next
+   if ( simrun == nullptr )
+   {
+      simrun = new US_ModelSimulation( this );
+      connect( simrun, &US_ModelSimulation::component, this, &US_ReporterGMP::update_progress );
+   }
+   // The simulation reads the buffer; compressibility is hardwired to zero where
+   // the buffer is loaded, and the run uses the program's manual flag
+   solution_rec.buffer.compressibility = compress;
+   solution_rec.buffer.manual          = manual;
+   simrun->simulate( model, simparams, *sdata, solution_rec.buffer, dbg_level );
+   show_results( triple_info_map );
+
+   return true;
 }
 
 // Update progress bar as each component is completed
 void US_ReporterGMP::update_progress( int icomp )
 {
-  qDebug () << "Updating progress single thread, icomp  -- " << icomp;
-  
-  progress_msg->setValue( icomp );
+   qDebug() << "Updating progress single thread, icomp  -- " << icomp;
+
+   progress_msg->setValue( icomp );
 }
 
 
 // Show simulation and residual when the simulation is complete
-void US_ReporterGMP::show_results( QMap <QString, QString> & tripleInfo )
+void US_ReporterGMP::show_results( QMap<QString, QString>& tripleInfo )
 {
    progress_msg->setValue( progress_msg->maximum() );
    qApp->processEvents();
-   
-   haveSim     = true;
-   calc_residuals();             // calculate residuals
+
+   haveSim = true;
+   calc_residuals(); // calculate residuals
 
    //distrib_plot_resids();        // plot residuals
 
@@ -5897,128 +5886,128 @@ void US_ReporterGMP::show_results( QMap <QString, QString> & tripleInfo )
    assemble_distrib_html( tripleInfo );
 
    //assemble_integration_results_html( );
-   
+
    plotres( tripleInfo ); // <------- save plots into files locally
 
    //plot_pseudo3D( tripleInfo );       // <--- psedo3d per triple/model
 
-   
-   
+
    QApplication::restoreOverrideCursor();
 }
 
-//Check if model exists for particular stage (2DSA-IT, or 2DSA-MC...) by its modelGUID (across all triples) 
-bool US_ReporterGMP::modelGuidExistsForStage( QString model, QString mguid)
+//Check if model exists for particular stage (2DSA-IT, or 2DSA-MC...) by its modelGUID (across all triples)
+bool US_ReporterGMP::modelGuidExistsForStage( QString model, QString mguid )
 {
-  bool isModelGuid = false;
+   bool isModelGuid = false;
 
-  for ( int i=0; i < Array_of_tripleNames.size(); ++ i )
-    {
-      QMap< QString, QString > tmapguid =  Triple_to_ModelsDescGuid[ Array_of_tripleNames[ i ] ];
+   for ( int i = 0; i < Array_of_tripleNames.size(); ++i )
+   {
+      QMap<QString, QString> tmapguid = Triple_to_ModelsDescGuid[Array_of_tripleNames[i]];
 
-      if ( tmapguid[ model ] == mguid )
-	{
-	  qDebug() << "For stage: " << model << ", there is modelGuid: " << mguid << " (" <<  Array_of_tripleNames[ i ] << ")";
-	  
-	  isModelGuid = true;
-	  break;
-	}
-    }
-  
-  return isModelGuid;
+      if ( tmapguid[model] == mguid )
+      {
+         qDebug() << "For stage: " << model << ", there is modelGuid: " << mguid << " (" << Array_of_tripleNames[i] << ")";
+
+         isModelGuid = true;
+         break;
+      }
+   }
+
+   return isModelGuid;
 }
 
 
-//[IND] Check if model exists for particular stage (2DSA-IT, or 2DSA-MC...) by its modelGUID (for specified triple) 
-bool US_ReporterGMP::modelGuidExistsForStage_ind( QString triple_n, QString model, QString mguid)
+//[IND] Check if model exists for particular stage (2DSA-IT, or 2DSA-MC...) by its modelGUID (for specified triple)
+bool US_ReporterGMP::modelGuidExistsForStage_ind( QString triple_n, QString model, QString mguid )
 {
-  bool isModelGuid = false;
+   bool isModelGuid = false;
 
-  for ( int i=0; i < Array_of_tripleNames.size(); ++ i )
-    {
-      QString c_triple_n =  Array_of_tripleNames[ i ];
-      c_triple_n. replace(".","");
+   for ( int i = 0; i < Array_of_tripleNames.size(); ++i )
+   {
+      QString c_triple_n = Array_of_tripleNames[i];
+      c_triple_n.replace( ".", "" );
 
-      qDebug() << "IN modelGuidExistsForStage_ind(): triple_n, c_triple_n, model  -- "
-	       << triple_n << c_triple_n << model;
+      qDebug() << "IN modelGuidExistsForStage_ind(): triple_n, c_triple_n, model  -- " << triple_n << c_triple_n << model;
       qDebug() << "IN modelGuidExistsForStage_ind(): mguid, Triple_to_ModelsDescGuid[ Array_of_tripleNames[ i ] ][ model ] -- "
-	       << mguid << Triple_to_ModelsDescGuid[ Array_of_tripleNames[ i ] ][ model ];
-      
-      if ( c_triple_n == triple_n )
-	{
-	  QMap< QString, QString > tmapguid =  Triple_to_ModelsDescGuid[ Array_of_tripleNames[ i ] ];
-	  
-	  if ( tmapguid[ model ] == mguid )
-	    {
-	      qDebug() << "For triple, stage: " << triple_n << model << ", there is modelGuid: " << mguid << " (" <<  Array_of_tripleNames[ i ] << ")";
-	      
-	      isModelGuid = true;
-	      break;
-	    }
-	}
-    }
-  
-  return isModelGuid;
-}
+               << mguid << Triple_to_ModelsDescGuid[Array_of_tripleNames[i]][model];
 
+      if ( c_triple_n == triple_n )
+      {
+         QMap<QString, QString> tmapguid = Triple_to_ModelsDescGuid[Array_of_tripleNames[i]];
+
+         if ( tmapguid[model] == mguid )
+         {
+            qDebug() << "For triple, stage: " << triple_n << model << ", there is modelGuid: " << mguid << " ("
+                     << Array_of_tripleNames[i] << ")";
+
+            isModelGuid = true;
+            break;
+         }
+      }
+   }
+
+   return isModelGuid;
+}
 
 
 //Individual Combined Plots
-void US_ReporterGMP::process_combined_plots_individual ( QString triplesname_p, QString stage_model )
+void US_ReporterGMP::process_combined_plots_individual( QString triplesname_p, QString stage_model )
 {
-  QString triplesname_passed = triplesname_p;
-  qDebug() << "[in process_combined_plots_individual()]: triplesname_passed -- " << triplesname_passed;
-  QString filename_passed = get_filename( triplesname_p );
-  qDebug() << "[in process_combined_plots_individual()]: filename_passed -- " << filename_passed;
-  QString triplesname = triplesname_p.replace(".","");
-  qDebug() << "[in process_combined_plots_individual()]: triplesname -- " << triplesname;
+   QString triplesname_passed = triplesname_p;
+   qDebug() << "[in process_combined_plots_individual()]: triplesname_passed -- " << triplesname_passed;
+   QString filename_passed = get_filename( triplesname_p );
+   qDebug() << "[in process_combined_plots_individual()]: filename_passed -- " << filename_passed;
+   QString triplesname = triplesname_p.replace( ".", "" );
+   qDebug() << "[in process_combined_plots_individual()]: triplesname -- " << triplesname;
 
-  sdiag_combplot = new US_DDistr_Combine( "REPORT" );
-  QStringList runIDs_single;
-    
-  runIDs_single << filename_passed;
-  QStringList aDescrs = scan_dbase_models( runIDs_single );
-  //QStringList modelDescModified = sdiag_combplot->load_auto( runIDs_single, aDescrs );
-  QList < QStringList > modelDescModifiedList = sdiag_combplot->load_auto( runIDs_single, aDescrs );
-  QStringList modelDescModified     = modelDescModifiedList[ 0 ];
-  QStringList modelDescModifiedGuid = modelDescModifiedList[ 1 ];
-   
-  qDebug() << "[IND] ComboPlots generation: modelDescModified -- "     << modelDescModified;
-  qDebug() << "[IND] ComboPlots generation: modelDescModifiedGuid -- " << modelDescModifiedGuid;
+   sdiag_combplot = new US_DDistr_Combine( "REPORT" );
+   QStringList runIDs_single;
 
-  QString subDirName  = runName + "-run" + runID;
-  QString dirName     = US_Settings::reportDir() + "/" + subDirName;
-  mkdir( US_Settings::reportDir(), subDirName );
-  //mkdir( US_Settings::reportDir(), filename_passed );
-  const QString svgext( ".svgz" );
-  const QString pngext( ".png" );
-  const QString csvext( ".csv" );
-  QString basename = dirName + "/" + filename_passed + ".";
+   runIDs_single << filename_passed;
+   QStringList        aDescrs               = scan_dbase_models( runIDs_single );
+   //QStringList modelDescModified = sdiag_combplot->load_auto( runIDs_single, aDescrs );
+   QList<QStringList> modelDescModifiedList = sdiag_combplot->load_auto( runIDs_single, aDescrs );
+   QStringList        modelDescModified     = modelDescModifiedList[0];
+   QStringList        modelDescModifiedGuid = modelDescModifiedList[1];
+
+   qDebug() << "[IND] ComboPlots generation: modelDescModified -- " << modelDescModified;
+   qDebug() << "[IND] ComboPlots generation: modelDescModifiedGuid -- " << modelDescModifiedGuid;
+
+   QString subDirName = runName + "-run" + runID;
+   QString dirName    = US_Settings::reportDir() + "/" + subDirName;
+   mkdir( US_Settings::reportDir(), subDirName );
+   //mkdir( US_Settings::reportDir(), filename_passed );
+   const QString                    svgext( ".svgz" );
+   const QString                    pngext( ".png" );
+   const QString                    csvext( ".csv" );
+   QString                          basename = dirName + "/" + filename_passed + ".";
 
 
-  QStringList CombPlotsFileNames;
-  QStringList plottedIDs_s, plottedIDs_other_type;
+   QStringList                      CombPlotsFileNames;
+   QStringList                      plottedIDs_s, plottedIDs_other_type;
 
-  QMap< QStringList, QList< QColor > > plotted_ids_colors_map_s_type;
-  
-  //Choose model from modelDescModifiedGuid matching triplesname && stage_model:
-  //bool isModel = false;
-  //QString imgComb01File = basename + "Ind_combined" + "." + triplesname + "." + stage_model + ".s20" + svgext;
-  
-  for ( int ii = 0; ii < modelDescModified.size(); ii++ )  
-    {
-      QString triplesname_mod  = triplesname;
-      QString triplesname_chann;                   //Should be "1A:UV/vis." OR "1A:Interf."
+   QMap<QStringList, QList<QColor>> plotted_ids_colors_map_s_type;
 
-      if ( triplesname.contains("Interference") )
-	{
-	  triplesname_mod   = triplesname_mod.replace( "Interference" , "660");
-	  triplesname_chann = triplesname_passed.split(".")[0] + triplesname_passed.split(".")[1] + ":Interf.";
-	}
+   //Choose model from modelDescModifiedGuid matching triplesname && stage_model:
+   //bool isModel = false;
+   //QString imgComb01File = basename + "Ind_combined" + "." + triplesname + "." + stage_model + ".s20" + svgext;
+
+   for ( int ii = 0; ii < modelDescModified.size(); ii++ )
+   {
+      QString triplesname_mod = triplesname;
+      QString triplesname_chann; //Should be "1A:UV/vis." OR "1A:Interf."
+
+      if ( triplesname.contains( "Interference" ) )
+      {
+         triplesname_mod   = triplesname_mod.replace( "Interference", "660" );
+         triplesname_chann = triplesname_passed.split( "." )[0] + triplesname_passed.split( "." )[1] + ":Interf.";
+      }
       else
-	triplesname_chann = triplesname_passed.split(".")[0] + triplesname_passed.split(".")[1] + ":UV/vis.";
+      {
+         triplesname_chann = triplesname_passed.split( "." )[0] + triplesname_passed.split( "." )[1] + ":UV/vis.";
+      }
 
-      qDebug() << "INDCOMBO_1: " << modelDescModified[ ii ];
+      qDebug() << "INDCOMBO_1: " << modelDescModified[ii];
       qDebug() << "INDCOMBO_2: " << triplesname << stage_model << triplesname_chann;
 
       /**/
@@ -6223,8 +6212,8 @@ void US_ReporterGMP::process_combined_plots_individual ( QString triplesname_p, 
       //sdiag_combplot->reset_data_plot1();
        }
    }
-    }
-  
+   }
+
   //assemble IND combined plots into html
   assemble_plots_html( CombPlotsFileNames, "IndCombPlots"  );
   qApp->processEvents();
@@ -6660,8 +6649,8 @@ void US_ReporterGMP::plot_pseudo3D( QString triple_name,  QString stage_model)
 // Calculate residual absorbance values (data - sim - noise)
 void US_ReporterGMP::calc_residuals()
 {
-   double variance = US_SimResiduals::calculate( *edata, *sdata, ti_noise, ri_noise, excludedScans, scanCount, resids );
-   rmsd_global     = QString::number( sqrt( variance ) );
+   const double variance = US_SimResiduals::calculate( *edata, *sdata, ti_noise, ri_noise, excludedScans, scanCount, resids );
+   rmsd_global           = QString::number( sqrt( variance ) );
 }
 
 //output HTML string for run details

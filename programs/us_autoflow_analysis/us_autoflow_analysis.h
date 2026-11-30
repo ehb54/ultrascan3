@@ -558,7 +558,7 @@ class US_Analysis_auto : public US_Widgets
              * @param dataMap A map containing the noise data to load.
              * @return True if the noise data was loaded successfully, false otherwise.
              */
-      bool                                  loadNoises( QMap<QString, QString>& );
+      bool                                  loadNoises( const QMap<QString, QString>& );
 
       /**
              * @brief Retrieves the file name.

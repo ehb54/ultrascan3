@@ -32,6 +32,7 @@
 #include "us_time_state.h"
 #include "us_util.h"
 #include <QFileInfo>
+#include <memory>
 
 using US_ReportText::indent;
 using US_ReportText::table_row;
@@ -1943,69 +1944,64 @@ void US_FeMatch::load_noise( )
 }
 
 // Do model simulation
-void US_FeMatch::simulate_model( )
+void US_FeMatch::simulate_model()
 {
-   int    drow    = lw_triples->currentRow();
-   US_DataIO::RawData*    rdata   = &rawList[  drow ];
-   US_DataIO::EditedData* edata   = &dataList[ drow ];
-
-   int    nconc   = edata->pointCount();
-   double radlo   = edata->radius( 0 );
-   double radhi   = edata->radius( nconc - 1 );
+   int                    drow  = lw_triples->currentRow();
+   US_DataIO::RawData*    rdata = &rawList[drow];
+   US_DataIO::EditedData* edata = &dataList[drow];
 
    QApplication::setOverrideCursor( QCursor( Qt::WaitCursor ) );
-int lc=model_used.components.size()-1;
-DbgLv(1) << "SimMdl: 0) s D c"
- << model_used.components[ 0].s << model_used.components[ 0].D
- << model_used.components[ 0].signal_concentration << "  n" << lc;
-DbgLv(1) << "SimMdl: n) s D c"
- << model_used.components[lc].s << model_used.components[lc].D
- << model_used.components[lc].signal_concentration;
+   int lc = model_used.components.size() - 1;
+   DbgLv( 1 ) << "SimMdl: 0) s D c" << model_used.components[0].s << model_used.components[0].D
+              << model_used.components[0].signal_concentration << "  n" << lc;
+   DbgLv( 1 ) << "SimMdl: n) s D c" << model_used.components[lc].s << model_used.components[lc].D
+              << model_used.components[lc].signal_concentration;
    adjust_model();
-DbgLv(1) << "SimMdl: 0) s D c"
- << model.components[ 0].s << model.components[ 0].D
- << model.components[ 0].signal_concentration;
-DbgLv(1) << "SimMdl: n) s D c"
- << model.components[lc].s << model.components[lc].D
- << model.components[lc].signal_concentration;
+   DbgLv( 1 ) << "SimMdl: 0) s D c" << model.components[0].s << model.components[0].D << model.components[0].signal_concentration;
+   DbgLv( 1 ) << "SimMdl: n) s D c" << model.components[lc].s << model.components[lc].D
+              << model.components[lc].signal_concentration;
 
    // Initialize simulation parameters using edited data information
-   US_Passwd pw;
-   US_DB2* dbP = dkdb_cntrls->db() ? new US_DB2( pw.getPasswd() ) : NULL;
+   US_Passwd               pw;
+   std::unique_ptr<US_DB2> dbP( dkdb_cntrls->db() ? new US_DB2( pw.getPasswd() ) : nullptr );
 
    // As the fit decided: a model fitted to this triple alone uses the experiment's
    // steps if they cover this triple; a global model, if they cover every triple
-   const bool  global_fit  = ( model.global == US_Model::GLOBAL || model.global == US_Model::SUPERGLOBAL );
-   const bool  steps_cover = global_fit ? exp_steps : US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
+   const bool              global_fit = ( model.global == US_Model::GLOBAL || model.global == US_Model::SUPERGLOBAL );
+   const bool  steps_cover   = global_fit ? exp_steps : US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
    // Rebuild an older time state for this triple without changing the shared run files
-   QString     tmst_fpath  = US_Settings::resultDir() + "/" + runID + "/" + runID + ".time_state.tmst";
-   QStringList check_results =
-      US_ModelSimulation::prepare( dbP, -1, *edata, model, adv_vals, steps_cover, speed_steps, tmst_fpath, simparams, *sdata );
-   if ( !check_results.isEmpty() ) {
-       QMessageBox msgBox( this );
-       msgBox.setWindowTitle( tr( qPrintable( check_results[0] ) ) );
-       if ( check_results.size() > 1 ) {
-           msgBox.setTextFormat( Qt::RichText );
-           msgBox.setText( tr( qPrintable( check_results[1] ) ) );
-       }
-       if ( check_results.size() > 2 ) {
-           QString info = "";
-           for ( int i = 2; i < check_results.size(); i++ ) {
-               info += check_results[i] + "\n";
-           }
-           msgBox.setInformativeText( tr( qPrintable( info ) ) );
-       }
-       msgBox.addButton( tr( "Continue" ), QMessageBox::RejectRole );
-       QPushButton* bAbort = msgBox.addButton( tr( "Abort" ),
-         QMessageBox::YesRole );
-       msgBox.setDefaultButton( bAbort );
-       msgBox.exec();
+   QString     tmst_fpath    = US_Settings::resultDir() + "/" + runID + "/" + runID + ".time_state.tmst";
+   QStringList check_results = US_ModelSimulation::prepare(
+      dbP.get(), -1, *edata, model, adv_vals, steps_cover, speed_steps, tmst_fpath, simparams, *sdata );
+   if ( !check_results.isEmpty() )
+   {
+      QMessageBox msgBox( this );
+      msgBox.setWindowTitle( tr( qPrintable( check_results[0] ) ) );
+      if ( check_results.size() > 1 )
+      {
+         msgBox.setTextFormat( Qt::RichText );
+         msgBox.setText( tr( qPrintable( check_results[1] ) ) );
+      }
+      if ( check_results.size() > 2 )
+      {
+         QString info = "";
+         for ( int i = 2; i < check_results.size(); i++ )
+         {
+            info += check_results[i] + "\n";
+         }
+         msgBox.setInformativeText( tr( qPrintable( info ) ) );
+      }
+      msgBox.addButton( tr( "Continue" ), QMessageBox::RejectRole );
+      QPushButton* bAbort = msgBox.addButton( tr( "Abort" ), QMessageBox::YesRole );
+      msgBox.setDefaultButton( bAbort );
+      msgBox.exec();
 
-       if ( msgBox.clickedButton() == bAbort ) {
-           QApplication::restoreOverrideCursor();
-           qApp->processEvents();
-           return;
-       }
+      if ( msgBox.clickedButton() == bAbort )
+      {
+         QApplication::restoreOverrideCursor();
+         qApp->processEvents();
+         return;
+      }
    }
 
    sdata->cell        = rdata->cell;
@@ -2013,24 +2009,36 @@ DbgLv(1) << "SimMdl: n) s D c"
    sdata->description = rdata->description;
 
    if ( dbg_level > 0 )
+   {
       simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
+   }
 
-   start_time = QDateTime::currentDateTime();
-   int ncomp  = model.components.size();
-   compress   = le_compress->text().toDouble();
+   // A second run must not start before this one shows its results
+   pb_simumodel->setEnabled( false );
+
+   start_time      = QDateTime::currentDateTime();
+   const int ncomp = model.components.size();
+   compress        = le_compress->text().toDouble();
    progress->setRange( 1, ncomp );
    progress->reset();
 
    nthread = US_ModelSimulation::threadCount( ncomp );
 
+   // The simulation reads the buffer; compressibility is hardwired to zero where
+   // the buffer is loaded, and the run uses the program's manual flag
+   solution_rec.buffer.compressibility = compress;
+   solution_rec.buffer.manual          = manual;
+
    // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
    if ( nthread < 2 )
    {
-      simulation()->simulate( model, simparams, *sdata, solution_rec.buffer, compress, manual, dbg_level );
+      simulation()->simulate( model, simparams, *sdata, solution_rec.buffer, dbg_level );
       show_results();
    }
    else
-      simulation()->start( model, simparams, *sdata, solution_rec.buffer, compress, manual, nthread );
+   {
+      simulation()->start( model, simparams, *sdata, solution_rec.buffer, nthread );
+   }
 }
 
 // The simulation runner, connected to the progress bar and results
@@ -2061,6 +2069,7 @@ void US_FeMatch::show_results( )
 #endif
 
    haveSim     = true;
+   pb_simumodel->setEnabled( true );
    pb_distrib->setEnabled( true );
    pb_view   ->setEnabled( true );
    pb_save   ->setEnabled( true );
@@ -2158,9 +2167,6 @@ void US_FeMatch::comp_number( double cnbr )
 void US_FeMatch::write_report( QTextStream& ts )
 {
    ts << html_header( "US_Fematch", US_ReportText::text_model( model, 2, false ), edata );
-   //   ts << run_details();
-   //   ts << hydrodynamics();
-   //   ts << scan_info();
    ts << distrib_info();
    ts << "  </body>\n</html>\n";
 }
@@ -2225,7 +2231,7 @@ double US_FeMatch::calc_baseline( int drow ) const
 // Calculate residual absorbance values (data - sim - noise)
 void US_FeMatch::calc_residuals()
 {
-   double variance = US_SimResiduals::calculate( *edata, *sdata, ti_noise, ri_noise, excludedScans, scanCount, resids );
+   const double variance = US_SimResiduals::calculate( *edata, *sdata, ti_noise, ri_noise, excludedScans, scanCount, resids );
    le_variance->setText( QString::number( variance ) );
    le_rmsd->setText( QString::number( sqrt( variance ) ) );
 }

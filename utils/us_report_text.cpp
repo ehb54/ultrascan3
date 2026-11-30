@@ -13,7 +13,7 @@ QString US_ReportText::table_row( const QStringList& cells )
    return ( indent( 6 ) + "<tr><td>" + cells.join( "</td><td>" ) + "</td></tr>\n" );
 }
 
-QString US_ReportText::text_model( US_Model model, int width, bool mark_iterative )
+QString US_ReportText::text_model( const US_Model& model, int width, bool mark_iterative )
 {
    QString stitle = model.typeText();
    QString title  = stitle;
@@ -21,10 +21,10 @@ QString US_ReportText::text_model( US_Model model, int width, bool mark_iterativ
 
    if ( width != 0 )
    { // long title:  add any suffixes and check need to center
-      switch ( (int) model.analysis )
+      switch ( model.analysis )
       {
-         case (int) US_Model::TWODSA:
-         case (int) US_Model::TWODSA_MW:
+         case US_Model::TWODSA:
+         case US_Model::TWODSA_MW:
             title = QObject::tr( "2-Dimensional Spectrum Analysis" );
 
             if ( mark_iterative && m_desc.contains( "-IT" ) )
@@ -34,20 +34,20 @@ QString US_ReportText::text_model( US_Model model, int width, bool mark_iterativ
 
             break;
 
-         case (int) US_Model::GA:
-         case (int) US_Model::GA_MW:
+         case US_Model::GA:
+         case US_Model::GA_MW:
             title = QObject::tr( "Genetic Algorithm Analysis" );
             break;
 
-         case (int) US_Model::COFS:
+         case US_Model::COFS:
             title = QObject::tr( "C(s) Analysis" );
             break;
 
-         case (int) US_Model::FE:
+         case US_Model::FE:
             title = QObject::tr( "Finite Element Analysis" );
             break;
 
-         case (int) US_Model::PCSA:
+         case US_Model::PCSA:
             title = QObject::tr( "Parametrically Constrained Spectrum Analysis\n" );
 
             if ( stitle.contains( "-SL" ) )
@@ -77,11 +77,11 @@ QString US_ReportText::text_model( US_Model model, int width, bool mark_iterativ
 
             break;
 
-         case (int) US_Model::DMGA:
+         case US_Model::DMGA:
             title = QObject::tr( "Discrete Model Genetic Algorithm" );
             break;
 
-         case (int) US_Model::MANUAL:
+         case US_Model::MANUAL:
          default:
             title = QObject::tr( "2-Dimensional Spectrum Analysis" );
             break;

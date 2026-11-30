@@ -9,6 +9,9 @@
 #include "us_model.h"
 #include "us_simparms.h"
 
+#include <QPointer>
+#include <QThread>
+
 //! \brief The simulation of a model against edited data, as FEMatch, autoflow
 //! analysis and the GMP reporter run it.
 //!
@@ -16,12 +19,22 @@
 //! simulate() then solves in the calling thread; start() splits the model's
 //! components among worker threads, adds their results into the simulated
 //! data and emits finished().
+//!
+//! The worker threads use only copies the runner keeps, so a run outlives
+//! the caller's arguments except \a sdata. Destroying the runner waits for
+//! its threads to finish.
 class US_UTIL_EXTERN US_ModelSimulation : public QObject
 {
       Q_OBJECT
 
    public:
       explicit US_ModelSimulation( QObject* parent = nullptr );
+
+      //! \brief Waits for the worker threads of a run still in progress.
+      ~US_ModelSimulation() override;
+
+      //! \brief Whether a start() run has not yet emitted finished().
+      bool               running() const;
 
       //! \brief Set \a simparams and the time grid of \a sdata for simulating
       //! \a model against \a edata.
@@ -50,33 +63,37 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
                                   US_DataIO::RawData&                                   sdata );
 
       //! \brief Threads to use for \a ncomp components: the configured
-      //! number, or 1 if any thread would get 25 components or fewer.
+      //! number, or 1 if any thread would get minThreadComponents() or fewer.
       static int         threadCount( int ncomp );
 
+      //! \brief The components each thread must get more of for start() to be
+      //! used: 25, or the debug text value "MinThreadComponents=N".
+      static int         minThreadComponents();
+
       //! \brief Solve \a model into \a sdata in this thread: the finite element
-      //! solver for an ideal, non-co-sedimenting model without
+      //! solver for an ideal, non-co-sedimenting model in a buffer without
       //! compressibility, otherwise the finite volume solver. Emits component()
       //! for finite element progress.
-      //! \param buffer Updated with \a compress and \a manual on the finite element path.
+      //! \param buffer Decides the solver by its compressibility; neither
+      //!               solver is given it.
       void               simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
-                                   US_Buffer&               buffer,
-                                   double                   compress,
-                                   bool                     manual,
+                                   const US_Buffer&         buffer,
                                    int                      dbg_level );
 
       //! \brief Split \a model's components round-robin among \a nthread
       //! worker threads and start them. Emits progress() with the components
       //! done in all threads, and finished() once their results are added
       //! into \a sdata, which must stay valid until then.
-      //! \param buffer Set to \a compress and \a manual, and given to the workers
-      void               start( US_Model&                model,
+      //! \param buffer  The workers get a copy
+      //! \param nthread Lowered to the number of components if it is above it
+      //! \return False, starting nothing, while an earlier run is still
+      //! running or when \a model has no components.
+      bool               start( US_Model&                model,
                                 US_SimulationParameters& simparams,
                                 US_DataIO::RawData&      sdata,
-                                US_Buffer&               buffer,
-                                double                   compress,
-                                bool                     manual,
+                                const US_Buffer&         buffer,
                                 int                      nthread );
 
    signals:
@@ -92,12 +109,16 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       void thread_complete( int thr );
 
    private:
-      US_DataIO::RawData*       sdata   = nullptr;
-      int                       nthread = 0;
-      int                       thrdone = 0;
-      QVector<int>              kcomps;
-      QList<US_DataIO::RawData> tsimdats;
-      QList<US_Model>           tmodels;
+      US_DataIO::RawData*            sdata   = nullptr;
+      int                            nthread = 0;
+      int                            thrdone = 0;
+      QVector<int>                   kcomps;
+      QList<US_DataIO::RawData>      tsimdats;
+      QList<US_Model>                tmodels;
+      // One copy per thread: the solvers take them by non-const reference
+      QList<US_SimulationParameters> tsimparams;
+      QList<US_Buffer>               tbuffers;
+      QList<QPointer<QThread>>       threads;
 };
 
 #endif

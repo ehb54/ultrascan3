@@ -1705,7 +1705,8 @@ US_ExperGuiRotor::US_ExperGuiRotor( QWidget* topw )
                 panel->addStretch();
 
                 US_Passwd pw;
-                US_DB2*   dbP = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? new US_DB2( pw.getPasswd() ) : NULL;
+                std::unique_ptr<US_DB2> db( sibSValue( "general", "dbdisk" ) == "DB" ? new US_DB2( pw.getPasswd() ) : nullptr );
+                US_DB2*                 dbP = db.get();
                 if ( dbP != NULL )
                 {
                    // On a failed read the lab list stays empty
@@ -2993,8 +2994,7 @@ qDebug() << "ASSIGNING INSTRUMENTS: " << instrument.name;
    cb_optima->clear();
    cb_optima->addItems( sl_optimas );
 
-   connect( cb_optima,    qOverload< int >( &QComboBox::activated ),
-            this,         &US_ExperGuiRotor::changeOptima );
+   connect( cb_optima, qOverload<int>( &QComboBox::activated ), this, &US_ExperGuiRotor::changeOptima, Qt::UniqueConnection );
 
    changeOptima(0);
 
@@ -3146,8 +3146,8 @@ DbgLv(1) << "EGR: chgRotor rotID desc" << rotID << descr;
    cb_calibr->clear();
 
    US_Passwd pw;
-   US_DB2* dbP         = ( sibSValue( "general", "dbdisk" ) == "DB" )
-                         ? new US_DB2( pw.getPasswd() ) : NULL;
+   std::unique_ptr<US_DB2> db( sibSValue( "general", "dbdisk" ) == "DB" ? new US_DB2( pw.getPasswd() ) : nullptr );
+   US_DB2*                 dbP = db.get();
    if ( dbP != NULL )
    {
       US_Rotor::readCalibrationProfilesDB( calibs, rotID, dbP );
@@ -5683,8 +5683,8 @@ DbgLv(1) << "EGSo:solDat:    OLDfound descr" << soludata.solutionDesc;
       else
       { // Not fetched before:  do so now and map it if read
          US_Passwd pw;
-         US_DB2* dbP   = ( sibSValue( "general", "dbdisk" ) == "DB" )
-                         ? new US_DB2( pw.getPasswd() ) : NULL;
+         std::unique_ptr<US_DB2> db( sibSValue( "general", "dbdisk" ) == "DB" ? new US_DB2( pw.getPasswd() ) : nullptr );
+         US_DB2*                 dbP = db.get();
          QString   error;
          if ( dbP != NULL )
          {
@@ -5725,9 +5725,9 @@ int US_ExperGuiSolutions::allSolutions()
    qDebug() << "In allSolutions(), currProto->investigator 1 -- " << mainw->currProto.investigator;
    
    US_Passwd pw;
-   US_DB2* dbP       = ( sibSValue( "general", "dbdisk" ) == "DB" )
-                       ? new US_DB2( pw.getPasswd() ) : NULL;
-//DbgLv(1) << "EGSo: allSo: dbP" << dbP;
+   std::unique_ptr<US_DB2> db( sibSValue( "general", "dbdisk" ) == "DB" ? new US_DB2( pw.getPasswd() ) : nullptr );
+   US_DB2*                 dbP = db.get();
+   //DbgLv(1) << "EGSo: allSo: dbP" << dbP;
    if ( dbP != NULL )
    {  // Read all the solutions in the database
       soids << "-1";
@@ -7535,8 +7535,8 @@ DbgLv(1) << "EGAp:svAP: new_file" << new_file << "xmlopath" <<  xmlopath;
    
    // Write an analysis profile entry to the database
    US_Passwd  pw;
-   US_DB2* dbP         = ( sibSValue( "general", "dbdisk" ) == "DB" )
-                         ? new US_DB2( pw.getPasswd() ) : NULL;
+   std::unique_ptr<US_DB2> db( sibSValue( "general", "dbdisk" ) == "DB" ? new US_DB2( pw.getPasswd() ) : nullptr );
+   US_DB2*                 dbP            = db.get();
    bool fromdisk       = US_Settings::debug_match( "protocolFromDisk" );
    dbP                 = fromdisk ? NULL : dbP;
    if ( dbP != NULL )
@@ -7713,8 +7713,8 @@ DbgLv(1) << "EGUp:svRP:    xml(e)" << QString(rpSubmt->us_xml).mid(xe);
 
    // Save the new protocol to database and/or disk
    US_Passwd  pw;
-   US_DB2* dbP         = ( sibSValue( "general", "dbdisk" ) == "DB" )
-                         ? new US_DB2( pw.getPasswd() ) : NULL;
+   std::unique_ptr<US_DB2> db( sibSValue( "general", "dbdisk" ) == "DB" ? new US_DB2( pw.getPasswd() ) : nullptr );
+   US_DB2*                 dbP            = db.get();
    bool fromdisk       = US_Settings::debug_match( "protocolFromDisk" );
    dbP                 = fromdisk ? NULL : dbP;
 

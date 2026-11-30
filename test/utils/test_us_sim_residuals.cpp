@@ -663,6 +663,21 @@ TEST_F( TestUSSimResiduals, WorkedExample )
    EXPECT_TRUE( std::isnan( US_SimResiduals::calculate( edited, simulated, US_Noise(), US_Noise(), { 0, 1 }, 2, resids ) ) );
 }
 
+// Noise shorter than the data is not read past its end: it is left out
+TEST_F( TestUSSimResiduals, ShortNoiseIsLeftOut )
+{
+   auto                     edited = makeData<US_DataIO::EditedData>( { 6.0, 6.1, 6.2 }, { { 1.0, 2.0, 3.0 }, { 2.0, 2.0, 2.0 } } );
+   auto                     simulated = makeData<US_DataIO::RawData>( { 6.0, 6.1, 6.2 }, { { 0.5, 1.5, 2.0 }, { 1.0, 1.0, 1.0 } } );
+   QVector<QVector<double>> without;
+   QVector<QVector<double>> resids;
+   const double             expected = US_SimResiduals::calculate( edited, simulated, US_Noise(), US_Noise(), {}, 2, without );
+
+   // Two TI values for three points, one RI value for two scans
+   EXPECT_DOUBLE_EQ( US_SimResiduals::calculate( edited, simulated, noiseOf( { 0.25, 0.0 } ), noiseOf( { 0.5 } ), {}, 2, resids ),
+                     expected );
+   EXPECT_EQ( resids, without );
+}
+
 // Other simulation radii are interpolated linearly, and extended past the last point
 TEST_F( TestUSSimResiduals, InterpolatesTheSimulation )
 {

@@ -7,11 +7,25 @@
 #include "us_settings.h"
 #include "us_thread_worker.h"
 
-// A thread gets more components than this, or the simulation runs in one thread
-#define MIN_NTC 25
-
 US_ModelSimulation::US_ModelSimulation( QObject* parent ) : QObject( parent )
 {
+}
+
+US_ModelSimulation::~US_ModelSimulation()
+{
+   // The workers write into this object's lists until their threads end
+   for ( const QPointer<QThread>& thread : threads )
+   {
+      if ( thread != nullptr )
+      {
+         thread->wait();
+      }
+   }
+}
+
+bool US_ModelSimulation::running() const
+{
+   return thrdone < nthread;
 }
 
 QStringList US_ModelSimulation::prepare( IUS_DB2*                                              db,
@@ -116,27 +130,31 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
 
 int US_ModelSimulation::threadCount( int ncomp )
 {
-   int nthread = US_Settings::threads();
-   int ntc     = ( ncomp + nthread - 1 ) / nthread;
-   return ( ntc > MIN_NTC ) ? nthread : 1;
+   const int nthread = US_Settings::threads();
+   const int ntc     = ( ncomp + nthread - 1 ) / nthread;
+   return ( ntc > minThreadComponents() ) ? nthread : 1;
+}
+
+int US_ModelSimulation::minThreadComponents()
+{
+   bool      ok    = false;
+   const int value = US_Settings::debug_value( "MinThreadComponents" ).toInt( &ok );
+   return ( ok && value >= 0 ) ? value : 25;
 }
 
 void US_ModelSimulation::simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
-                                   US_Buffer&               buffer,
-                                   double                   compress,
-                                   bool                     manual,
+                                   const US_Buffer&         buffer,
                                    int                      dbg_level )
 {
-   if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 && model.coSedSolute < 0.0 && compress == 0.0 )
+   if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 && model.coSedSolute < 0.0 &&
+        buffer.compressibility == 0.0 )
    {
       US_Astfem_RSA astfem_rsa( model, simparams );
 
       connect( &astfem_rsa, &US_Astfem_RSA::current_component, this, &US_ModelSimulation::component );
       astfem_rsa.set_debug_flag( dbg_level );
-      buffer.compressibility = compress;
-      buffer.manual          = manual;
 
       astfem_rsa.calculate( sdata );
    }
@@ -147,22 +165,26 @@ void US_ModelSimulation::simulate( US_Model&                model,
    }
 }
 
-void US_ModelSimulation::start( US_Model&                model,
+bool US_ModelSimulation::start( US_Model&                model,
                                 US_SimulationParameters& simparams,
                                 US_DataIO::RawData&      a_sdata,
-                                US_Buffer&               buffer,
-                                double                   compress,
-                                bool                     manual,
+                                const US_Buffer&         buffer,
                                 int                      a_nthread )
 {
-   int ncomp              = model.components.size();
-   sdata                  = &a_sdata;
-   nthread                = a_nthread;
-   buffer.compressibility = compress;
-   buffer.manual          = manual;
+   const int ncomp = model.components.size();
+   if ( running() || ncomp == 0 )
+   {
+      return false;
+   }
+
+   sdata   = &a_sdata;
+   nthread = qBound( 1, a_nthread, ncomp );
    tsimdats.clear();
    tmodels.clear();
    kcomps.clear();
+   tsimparams.clear();
+   tbuffers.clear();
+   threads.clear();
 
    // Build models for each thread
    for ( int ii = 0; ii < ncomp; ii++ )
@@ -174,6 +196,8 @@ void US_ModelSimulation::start( US_Model&                model,
          US_DataIO::RawData sdat = *sdata;
          tsimdats << sdat;
          kcomps << 0;
+         tsimparams << simparams;
+         tbuffers << buffer;
       }
 
       // Partition thread models from round-robin fetch of components
@@ -181,13 +205,12 @@ void US_ModelSimulation::start( US_Model&                model,
       tmodels[jj].components << model.components[ii];
    }
 
-   thrdone       = 0;
-   buffer.manual = manual;
+   thrdone = 0;
 
    // Build worker threads and begin running
    for ( int ii = 0; ii < nthread; ii++ )
    {
-      US_ThreadWorker* tworker = new US_ThreadWorker( tmodels[ii], simparams, tsimdats[ii], buffer, ii );
+      US_ThreadWorker* tworker = new US_ThreadWorker( tmodels[ii], tsimparams[ii], tsimdats[ii], tbuffers[ii], ii );
       US_ThreadEx*     wthread = new US_ThreadEx();
 
       tworker->moveToThread( wthread );
@@ -196,13 +219,16 @@ void US_ModelSimulation::start( US_Model&                model,
 
       connect( tworker, &US_ThreadWorker::work_progress, this, &US_ModelSimulation::thread_progress );
       connect( tworker, &US_ThreadWorker::work_complete, this, &US_ModelSimulation::thread_complete );
-      // Once its part is done, the thread stops; then it and its worker are deleted
-      connect( tworker, &US_ThreadWorker::work_complete, wthread, &QThread::quit );
+      // Once its part is done, the thread stops; then it and its worker are
+      // deleted. The stop is direct, so the destructor's wait() needs no event loop.
+      connect( tworker, &US_ThreadWorker::work_complete, wthread, &QThread::quit, Qt::DirectConnection );
       connect( wthread, &QThread::finished, tworker, &QObject::deleteLater );
       connect( wthread, &QThread::finished, wthread, &QObject::deleteLater );
 
+      threads << wthread;
       wthread->start();
    }
+   return true;
 }
 
 // Update the count of components done in all threads
