@@ -1,6 +1,7 @@
 #include "us_sim_params_gui.h"
 #include "us_constants.h"
 #include "us_gui_settings.h"
+#include "us_notify.h"
 #include "us_settings.h"
 
 //!< level-conditioned debug print
@@ -856,20 +857,20 @@ void US_SimParamsGui::save( void )
 
    if ( simparams.save_simparms( fn ) == 0 )
    {
-      QMessageBox::information( this, 
-            tr( "UltraScan Information" ),
-            tr( "Please note:\n\n"
-                "The Simulation Profile was successfully saved to:\n\n" ) + 
-                fn );
+      US_Notify::information( this,
+                              tr( "UltraScan Information" ),
+                              tr( "Please note:\n\n"
+                                  "The Simulation Profile was successfully saved to:\n\n" ) +
+                                 fn );
       le_status->setText( tr( "Settings have been saved." ) );
    }
    else
    {
-      QMessageBox::information( this, 
-            tr( "UltraScan Error" ),
-            tr( "Please note:\n\n"
-                "The Simulation Profile could not be saved to:\n\n" ) + 
-                fn );
+      US_Notify::information( this,
+                              tr( "UltraScan Error" ),
+                              tr( "Please note:\n\n"
+                                  "The Simulation Profile could not be saved to:\n\n" ) +
+                                 fn );
    }
 }
 
@@ -961,11 +962,11 @@ void US_SimParamsGui::load( void )
 
    else
    {
-      QMessageBox::information( this, 
-            tr( "UltraScan Error" ),
-            tr( "Please note:\n\n"
-                "Could not read the Simulation Profile:\n\n" ) + 
-                fn );
+      US_Notify::information( this,
+                              tr( "UltraScan Error" ),
+                              tr( "Please note:\n\n"
+                                  "Could not read the Simulation Profile:\n\n" ) +
+                                 fn );
    }
 }
    
@@ -978,18 +979,18 @@ void US_SimParamsGui::update_mesh( int mesh )
 
    if ( mesh == 3 )
    {
-      QMessageBox::information( this, 
-            tr( "UltraScan Information" ),
-            tr( "Please note:\n\n"
-                "The radial mesh file should have\n"
-                "the following format:\n\n"
-                "radius_value1\n"
-                "radius_value2\n"
-                "radius_value3\n"
-                "etc...\n\n"
-                "Radius values smaller than the meniscus or\n"
-                "larger than the bottom of the cell will be\n"
-                "excluded from the concentration vector." ) );
+      US_Notify::information( this,
+                              tr( "UltraScan Information" ),
+                              tr( "Please note:\n\n"
+                                  "The radial mesh file should have\n"
+                                  "the following format:\n\n"
+                                  "radius_value1\n"
+                                  "radius_value2\n"
+                                  "radius_value3\n"
+                                  "etc...\n\n"
+                                  "Radius values smaller than the meniscus or\n"
+                                  "larger than the bottom of the cell will be\n"
+                                  "excluded from the concentration vector." ) );
 
       QFile meshfile( US_Settings::appBaseDir() + "/mesh.dat");
       
@@ -1042,17 +1043,18 @@ void US_SimParamsGui::update_mesh( int mesh )
       {
          //simparams.mesh = 0; // Set to default mesh
          cmb_mesh->setCurrentIndex( 0 );
-         
-         // By default, the simpoints can be set by the user 
-         cnt_simpoints->setEnabled( true ); 
-         
-         QMessageBox::warning( this, 
-               tr( "UltraScan Warning" ),
-               tr( "Please note:\n\n"
-                   "UltraScan could not open the mesh file!\n"
-                   "The file:\n\n" ) +  
-                   US_Settings::appBaseDir() + tr( "/mesh.dat\n\n"
-                   "could not be opened." ) );
+
+         // By default, the simpoints can be set by the user
+         cnt_simpoints->setEnabled( true );
+
+         US_Notify::warning( this,
+                             tr( "UltraScan Warning" ),
+                             tr( "Please note:\n\n"
+                                 "UltraScan could not open the mesh file!\n"
+                                 "The file:\n\n" ) +
+                                US_Settings::appBaseDir() +
+                                tr( "/mesh.dat\n\n"
+                                    "could not be opened." ) );
       }
    }
    report_mods();

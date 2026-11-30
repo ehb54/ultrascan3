@@ -1440,7 +1440,8 @@ void US_BufferGuiNew::create_new_buffer_component() {
    DbgLv(1) << "BufN:New BComp";
    // check if connected to database
    if (!from_db) { // if not, exceed
-      US_Notify::critical( this, tr( "No database connection" ), tr( "Without a database you can create new buffer components." ) );
+      US_Notify::critical(
+         this, tr( "No database connection" ), tr( "Without a database you cannot create new buffer components." ) );
       return;
    }
    // check user level against database
