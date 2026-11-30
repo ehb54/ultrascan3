@@ -35,7 +35,7 @@ class US_UTIL_EXTERN US_Session
          Wrong,        //!< Every candidate was wrong
          Cancelled,    //!< The person declined to enter one
          Unavailable,  //!< No source could supply a candidate
-         UnknownFormat //!< The stored hash is in a format this version cannot check
+         UnknownFormat //!< The stored hash was saved by a newer version, in a format this one cannot check
       };
 
       //! \brief Where the accepted password is kept between processes.

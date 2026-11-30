@@ -130,7 +130,8 @@ QString US_Session::describe( Result result )
       case Result::Unavailable:
          return QObject::tr( "The master password is not available: set US_MASTER_PASSWORD or run from a terminal." );
       case Result::UnknownFormat:
-         return QObject::tr( "The master password was saved in a format this version of UltraScan cannot check." );
+         return QObject::tr( "The master password was saved by a newer version of UltraScan, which this version "
+                             "cannot check. Use the newer version to unlock the database or change the password." );
    }
    return QString();
 }
