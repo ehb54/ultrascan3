@@ -1,8 +1,8 @@
 //! \file us_passwd.cpp
 #include "us_passwd.h"
-#include "us_global.h"
+#include "us_credential_source.h"
 #include "us_notify.h"
-#include "us_settings.h"
+#include "us_session.h"
 #include <QApplication>
 
 // Window to anchor (and center) the password dialogs against: the owner's
@@ -20,203 +20,250 @@ static QWidget* anchor_window( QWidget* self )
    return QApplication::activeWindow(); // may be nullptr -> centered on screen
 }
 
-QString US_Passwd::getPasswd( void  )
+namespace
 {
-  // If the pw is in global memory, return it
-  QString pw = g.passwd();
-  if ( ! pw.isEmpty() ) return pw;
+// Asks for the master password with a dialog until one matches or the
+// person cancels.
+class DialogSource : public US_CredentialSource
+{
+   public:
+      explicit DialogSource( QWidget* anchor ) : anchor( anchor )
+      {
+      }
 
-  // A headless run has no one to answer the password dialog.
-  if ( qApp != nullptr && qApp->property( US_Notify::HeadlessProperty ).toBool() )
-  {
-     qWarning() << "Error: the master password is not available to this "
-                   "headless run; start UltraScan to unlock the database, "
-                   "or use --no-db";
-     return QString();
-  }
+      bool available() const override
+      {
+         return true;
+      }
 
-  // See if the master pasword has been set
-  QByteArray currentHash = US_Settings::UltraScanPW();
+      Outcome request( const QString&, int, QString& secret ) override
+      {
+         bool ok = false;
+         secret  = QInputDialog::getText( anchor,
+                                         US_Passwd::tr( "Master Password" ),
+                                         US_Passwd::tr( "Please input your Master Password" ),
+                                         QLineEdit::Password,
+                                         QString(),
+                                         &ok );
+         return ok ? Outcome::Provided : Outcome::Cancelled;
+      }
 
-  if ( currentHash.isEmpty() )
-  {
-     QMessageBox::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
+      void rejected() override
+      {
+         US_Notify::information( anchor, US_Passwd::tr( "Password Error" ), US_Passwd::tr( "The password is incorrect." ) );
+      }
 
-     return QString();
-  }
+      int maxAttempts() const override
+      {
+         return 0;
+      }
 
-  // Ask the user to input the password
-  while ( true ) 
-  {
-    bool ok;
-    pw = QInputDialog::getText( anchor_window( this ),
-                                tr( "Master Password" ),
-                                tr( "Please input your Master Password" ),
-                                QLineEdit::Password,
-                                QString(),
-                                &ok );
+   private:
+      QWidget* anchor;
+};
+} // namespace
 
-    // If the user cancelled, return a null string
-    if ( ! ok ) return QString();
-    
-    // Check the hash
-    QByteArray hash =
-          QCryptographicHash::hash( pw.toLatin1(), QCryptographicHash::Sha1 );
+QString US_Passwd::getPasswd( void )
+{
+   US_Session& session = US_Session::instance();
 
-    if ( hash == currentHash ) break;
+   // If the pw is in global memory, return it
+   if ( session.isUnlocked() )
+   {
+      return session.masterKey();
+   }
 
-    QMessageBox::information( anchor_window( this ), tr( "Password Error" ), tr( "The password is incorrect." ) );
-  }
+   // A command-line tool that set prompt sources unlocks without a dialog.
+   if ( session.hasPromptSources() )
+   {
+      const US_Session::Result result = session.unlockWithPromptSources();
+      if ( result != US_Session::Result::Ok )
+      {
+         US_Notify::critical( anchor_window( this ), tr( "Password Error" ), US_Session::describe( result ) );
+         return QString();
+      }
+      return session.masterKey();
+   }
 
-  // Save the password in global memory and return
-  g.setPasswd( pw );
-  return pw;
+   // A headless run has no one to answer the password dialog.
+   if ( qApp != nullptr && qApp->property( US_Notify::HeadlessProperty ).toBool() )
+   {
+      US_Notify::critical( anchor_window( this ),
+                           tr( "Password Error" ),
+                           tr( "The master password is not available to this headless run; "
+                               "start UltraScan to unlock the database, or use --no-db" ) );
+      return QString();
+   }
+
+   // See if the master pasword has been set
+   if ( !US_Session::isPasswordSet() )
+   {
+      US_Notify::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
+
+      return QString();
+   }
+
+   // Ask until the password matches or the user cancels; unlock caches it.
+   DialogSource             dialog( anchor_window( this ) );
+   const US_Session::Result result = session.unlock( dialog );
+   if ( result != US_Session::Result::Ok )
+   {
+      if ( result != US_Session::Result::Cancelled )
+      {
+         US_Notify::information( anchor_window( this ), tr( "Password Error" ), US_Session::describe( result ) );
+      }
+      return QString();
+   }
+
+   return session.masterKey();
 }
 
 
-QMap < QString, QString >  US_Passwd::getPasswd_auditTrail( QString title, QString i_text, QString user_s )
+QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i_text, QString user_s )
 {
-  // // If the pw is in global memory, return it
-  // QString pw = g.passwd();
-  // if ( ! pw.isEmpty() ) return pw;
+   QMap<QString, QString> form_map;
+   QString                pw;
 
-  QMap < QString, QString > form_map;
-  QString pw;
+   // See if the master pasword has been set
+   if ( !US_Session::isPasswordSet() )
+   {
+      US_Notify::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
 
-  // See if the master pasword has been set
-  QByteArray currentHash = US_Settings::UltraScanPW();
+      return form_map;
+   }
 
-  if ( currentHash.isEmpty() )
-  {
-     QMessageBox::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
+   if ( !US_Session::isHashFormatKnown() )
+   {
+      US_Notify::information(
+         anchor_window( this ), tr( "Password Error" ), US_Session::describe( US_Session::Result::UnknownFormat ) );
 
-     return form_map;
-  }
+      return form_map;
+   }
 
-  bool reject_chosen = false;
-  
-  // Ask the user to input the password
-  while ( true ) 
-  {
-     QDialog dialog( anchor_window( this ) );
-     dialog.setWindowTitle( title );
-     QFont        font_d = dialog.property( "font" ).value<QFont>();
-     QFontMetrics fm( font_d );
-     int          pixelsWide = fm.horizontalAdvance( dialog.windowTitle() );
-     qDebug() << "pixelsWide -- " << pixelsWide;
-     dialog.setMinimumWidth( pixelsWide * 3 );
-     QFormLayout form( &dialog );
+   bool reject_chosen = false;
 
-     // Add some text above the fields
-     form.addRow( new QLabel( i_text ) );
+   // Ask the user to input the password
+   while ( true )
+   {
+      QDialog dialog( anchor_window( this ) );
+      dialog.setWindowTitle( title );
+      QFont        font_d = dialog.property( "font" ).value<QFont>();
+      QFontMetrics fm( font_d );
+      int          pixelsWide = fm.horizontalAdvance( dialog.windowTitle() );
+      dialog.setMinimumWidth( pixelsWide * 3 );
+      QFormLayout form( &dialog );
 
-     // Add the lineEdits with their respective labels
-     QList<QLineEdit*> fields;
-     QStringList       form_labels = { "User:", "Comment:", "Master Password:" };
-     for ( int i = 0; i < form_labels.size(); ++i )
-     {
-        //QLineEdit *lineEdit = new QLineEdit(&dialog);
-        QLineEdit* lineEdit = us_lineedit();
-        //QString label = form_labels[i];
+      // Add some text above the fields
+      form.addRow( new QLabel( i_text ) );
 
-        QLabel*    label = us_label( form_labels[i] );
-
-        lineEdit->setObjectName( form_labels[i] );
-        lineEdit->setAccessibleName( form_labels[i].left( form_labels[i].length() - 1 ) );
-        label->setBuddy( lineEdit );
-
-        if ( form_labels[i] == "Master Password:" )
-        {
-           lineEdit->setEchoMode( QLineEdit::Password );
-        }
-
-
-        if ( form_labels[i] == "User:" )
-        {
-           lineEdit->setText( user_s );
-           us_setReadOnly( lineEdit, true );
-        }
-
-        form.addRow( label, lineEdit );
-
-        fields << lineEdit;
-     }
-    //for e-Sigs, add RadioButtons Approve | Reject
-    QList<QRadioButton*> fields_radio;
-    QStringList form_labels_radio = { "Approve", "Reject" }; 
-    if( title.contains("GMP e-Signing Form") )
+      // Add the lineEdits with their respective labels
+      QList<QLineEdit*> fields;
+      QStringList       form_labels = { "User:", "Comment:", "Master Password:" };
+      for ( int i = 0; i < form_labels.size(); ++i )
       {
-	QHBoxLayout *hLayout = new QHBoxLayout();
-	for(int i = 0; i < form_labels_radio.size(); ++i)
-	  {
-	    QRadioButton *radioB = new QRadioButton(form_labels_radio[i]);
-	    radioB->setObjectName( form_labels_radio[i] );
+         QLineEdit* lineEdit = us_lineedit();
 
-	    if ( form_labels_radio[i] == QString("Approve") )
-	      radioB->setChecked(true);
-	    
-	    hLayout->addWidget(radioB);
-	    fields_radio << radioB;
-	  }
-	form.addRow( "DECISION:", hLayout);
-      }  
-    // Add some standard buttons (Cancel/Ok) at the bottom of the dialog
-    QDialogButtonBox buttonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-			       Qt::Horizontal, &dialog);
-    form.addRow(&buttonBox);
-    connect(&buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(&buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    
-    // Show the dialog as modal
-    if (dialog.exec() == QDialog::Accepted)
-      {
-	// If the user didn't dismiss the dialog, do something with the fields
-	foreach(QLineEdit * lineEdit, fields)
-	  {
-	    if ( lineEdit->objectName() == "Master Password:" )
-	      {
-		pw = lineEdit->text();
-	      }
-         // Log field names only: values include the master password.
-         qDebug() << "Audit form field:" << lineEdit->objectName();
+         QLabel*    label = us_label( form_labels[i] );
 
-         form_map[lineEdit->objectName()] = lineEdit->text();
-     }
-     //for e-Sigs, capture Approve/Reject status to form_map
-     foreach ( QRadioButton* radioB, fields_radio )
-     {
-        if ( radioB->isChecked() )
-        {
-           qDebug() << "RadioB checked-- " << radioB->objectName();
-           form_map["Decision:"] = radioB->objectName();
-        }
-     }
+         lineEdit->setObjectName( form_labels[i] );
+         lineEdit->setAccessibleName( form_labels[i].left( form_labels[i].length() - 1 ) );
+         label->setBuddy( lineEdit );
+
+         if ( form_labels[i] == "Master Password:" )
+         {
+            lineEdit->setEchoMode( QLineEdit::Password );
+         }
+
+
+         if ( form_labels[i] == "User:" )
+         {
+            lineEdit->setText( user_s );
+            us_setReadOnly( lineEdit, true );
+         }
+
+         form.addRow( label, lineEdit );
+
+         fields << lineEdit;
       }
-    else 
+      //for e-Sigs, add RadioButtons Approve | Reject
+      QList<QRadioButton*> fields_radio;
+      QStringList          form_labels_radio = { "Approve", "Reject" };
+      if ( title.contains( "GMP e-Signing Form" ) )
       {
-	form_map. clear();
-	reject_chosen = true;
+         QHBoxLayout* hLayout = new QHBoxLayout();
+         for ( int i = 0; i < form_labels_radio.size(); ++i )
+         {
+            QRadioButton* radioB = new QRadioButton( form_labels_radio[i] );
+            radioB->setObjectName( form_labels_radio[i] );
+
+            if ( form_labels_radio[i] == QString( "Approve" ) )
+            {
+               radioB->setChecked( true );
+            }
+
+            hLayout->addWidget( radioB );
+            fields_radio << radioB;
+         }
+         form.addRow( "DECISION:", hLayout );
+      }
+      // Add some standard buttons (Cancel/Ok) at the bottom of the dialog
+      QDialogButtonBox buttonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Horizontal, &dialog );
+      form.addRow( &buttonBox );
+      connect( &buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept );
+      connect( &buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
+
+      // Show the dialog as modal
+      if ( dialog.exec() == QDialog::Accepted )
+      {
+         // If the user didn't dismiss the dialog, do something with the fields
+         foreach ( QLineEdit* lineEdit, fields )
+         {
+            // The password is checked here and never returned to the caller.
+            if ( lineEdit->objectName() == "Master Password:" )
+            {
+               pw = lineEdit->text();
+               continue;
+            }
+            qDebug() << "Audit form field:" << lineEdit->objectName();
+
+            form_map[lineEdit->objectName()] = lineEdit->text();
+         }
+         //for e-Sigs, capture Approve/Reject status to form_map
+         foreach ( QRadioButton* radioB, fields_radio )
+         {
+            if ( radioB->isChecked() )
+            {
+               qDebug() << "RadioB checked-- " << radioB->objectName();
+               form_map["Decision:"] = radioB->objectName();
+            }
+         }
+      }
+      else
+      {
+         form_map.clear();
+         reject_chosen = true;
       }
 
-    //break if Cancelled
-    if ( reject_chosen )
-      break;
-    
-    // Check the hash
-    QByteArray hash =
-          QCryptographicHash::hash( pw.toLatin1(), QCryptographicHash::Sha1 );
+      //break if Cancelled
+      if ( reject_chosen )
+      {
+         break;
+      }
 
-    if ( hash == currentHash && !form_map["Comment:"].isEmpty()  )
-      break;
+      // Check the password; a sign-off never uses or updates the cached unlock.
+      const bool pw_ok = US_Session::instance().confirm( title, pw ) == US_Session::Result::Ok;
 
-    QMessageBox::critical( anchor_window( this ),
+      if ( pw_ok && !form_map["Comment:"].isEmpty() )
+      {
+         break;
+      }
+
+      US_Notify::critical( anchor_window( this ),
                            tr( "No Comment and/or Password Error" ),
                            tr( "<font color='red'><b>ERROR:</b></font> The Comment field is empty, "
                                "or the password is incorrect." ) );
-  }
+   }
 
-  // // Save the password in global memory and return
-  // g.setPasswd( pw );
-  
-  return form_map;
+
+   return form_map;
 }
