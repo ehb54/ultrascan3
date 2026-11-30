@@ -14,6 +14,23 @@ US_ModelSimulation::US_ModelSimulation( QObject* parent ) : QObject( parent )
 {
 }
 
+US_ModelSimulation::~US_ModelSimulation()
+{
+   // The workers write into this object's lists until their threads end
+   for ( const QPointer<QThread>& thread : threads )
+   {
+      if ( thread != nullptr )
+      {
+         thread->wait();
+      }
+   }
+}
+
+bool US_ModelSimulation::running() const
+{
+   return thrdone < nthread;
+}
+
 QStringList US_ModelSimulation::prepare( IUS_DB2*                                              db,
                                          US_DataIO::EditedData&                                edata,
                                          const US_Model&                                       model,
@@ -157,7 +174,7 @@ void US_ModelSimulation::simulate( US_Model&                model,
    }
 }
 
-void US_ModelSimulation::start( US_Model&                model,
+bool US_ModelSimulation::start( US_Model&                model,
                                 US_SimulationParameters& simparams,
                                 US_DataIO::RawData&      a_sdata,
                                 US_Buffer&               buffer,
@@ -165,14 +182,22 @@ void US_ModelSimulation::start( US_Model&                model,
                                 bool                     manual,
                                 int                      a_nthread )
 {
-   int ncomp              = model.components.size();
+   const int ncomp = model.components.size();
+   if ( running() || ncomp == 0 )
+   {
+      return false;
+   }
+
    sdata                  = &a_sdata;
-   nthread                = a_nthread;
+   nthread                = qBound( 1, a_nthread, ncomp );
    buffer.compressibility = compress;
    buffer.manual          = manual;
    tsimdats.clear();
    tmodels.clear();
    kcomps.clear();
+   tsimparams.clear();
+   tbuffers.clear();
+   threads.clear();
 
    // Build models for each thread
    for ( int ii = 0; ii < ncomp; ii++ )
@@ -184,6 +209,8 @@ void US_ModelSimulation::start( US_Model&                model,
          US_DataIO::RawData sdat = *sdata;
          tsimdats << sdat;
          kcomps << 0;
+         tsimparams << simparams;
+         tbuffers << buffer;
       }
 
       // Partition thread models from round-robin fetch of components
@@ -197,7 +224,7 @@ void US_ModelSimulation::start( US_Model&                model,
    // Build worker threads and begin running
    for ( int ii = 0; ii < nthread; ii++ )
    {
-      US_ThreadWorker* tworker = new US_ThreadWorker( tmodels[ii], simparams, tsimdats[ii], buffer, ii );
+      US_ThreadWorker* tworker = new US_ThreadWorker( tmodels[ii], tsimparams[ii], tsimdats[ii], tbuffers[ii], ii );
       US_ThreadEx*     wthread = new US_ThreadEx();
 
       tworker->moveToThread( wthread );
@@ -206,13 +233,16 @@ void US_ModelSimulation::start( US_Model&                model,
 
       connect( tworker, &US_ThreadWorker::work_progress, this, &US_ModelSimulation::thread_progress );
       connect( tworker, &US_ThreadWorker::work_complete, this, &US_ModelSimulation::thread_complete );
-      // Once its part is done, the thread stops; then it and its worker are deleted
-      connect( tworker, &US_ThreadWorker::work_complete, wthread, &QThread::quit );
+      // Once its part is done, the thread stops; then it and its worker are
+      // deleted. The stop is direct, so the destructor's wait() needs no event loop.
+      connect( tworker, &US_ThreadWorker::work_complete, wthread, &QThread::quit, Qt::DirectConnection );
       connect( wthread, &QThread::finished, tworker, &QObject::deleteLater );
       connect( wthread, &QThread::finished, wthread, &QObject::deleteLater );
 
+      threads << wthread;
       wthread->start();
    }
+   return true;
 }
 
 // Update the count of components done in all threads

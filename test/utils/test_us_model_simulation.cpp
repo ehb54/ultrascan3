@@ -21,9 +21,9 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QThread>
-#include <QTimer>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -934,13 +934,11 @@ TEST_F( TestUSModelSimulation, ThreadsMatchFeMatchsSplitAndSum )
       US_Model           m       = model;
       US_Buffer          buffer;
       US_ModelSimulation sim;
-      QEventLoop         loop;
+      QSignalSpy         done( &sim, &US_ModelSimulation::finished );
       int                lastProgress = 0;
       QObject::connect( &sim, &US_ModelSimulation::progress, [&]( int k ) { lastProgress = k; } );
-      QObject::connect( &sim, &US_ModelSimulation::finished, &loop, &QEventLoop::quit );
-      QTimer::singleShot( 300000, &loop, &QEventLoop::quit );
-      sim.start( m, simparams, newData, buffer, 0.0, false, nthread );
-      loop.exec();
+      ASSERT_TRUE( sim.start( m, simparams, newData, buffer, 0.0, false, nthread ) );
+      ASSERT_TRUE( done.wait( 300000 ) );
 
       EXPECT_EQ( dumpData( newData ), dumpData( oldData ) );
       EXPECT_EQ( lastProgress, -nthread ); // each worker ends by reporting -1, as FEMatch summed them
@@ -1027,18 +1025,17 @@ TEST_F( TestUSModelSimulation, WorkerThreadsEndWithTheSimulation )
    US_DataIO::RawData      grid;
    US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
 
+   const int          before = processThreads();
+   US_DataIO::RawData data;
    US_ModelSimulation sim;
-   QEventLoop         loop;
-   QObject::connect( &sim, &US_ModelSimulation::finished, &loop, &QEventLoop::quit );
-   const int before = processThreads();
+   QSignalSpy         done( &sim, &US_ModelSimulation::finished );
    for ( int run = 0; run < 3; run++ )
    {
-      US_DataIO::RawData data = grid;
-      US_Model           m    = model;
-      US_Buffer          buffer;
-      QTimer::singleShot( 300000, &loop, &QEventLoop::quit );
-      sim.start( m, simparams, data, buffer, 0.0, false, 2 );
-      loop.exec();
+      data        = grid;
+      US_Model  m = model;
+      US_Buffer buffer;
+      ASSERT_TRUE( sim.start( m, simparams, data, buffer, 0.0, false, 2 ) );
+      ASSERT_TRUE( done.wait( 300000 ) );
    }
    // Let finished threads end and deferred deletes run
    QElapsedTimer wait;
@@ -1050,6 +1047,147 @@ TEST_F( TestUSModelSimulation, WorkerThreadsEndWithTheSimulation )
       QThread::msleep( 20 );
    }
    EXPECT_LE( processThreads(), before ) << "six worker threads were started";
+   US_Settings::set_workBaseDir( saved );
+}
+
+// A second start() while the first run's workers still write their
+// results would free what they write to; it is refused instead.
+TEST_F( TestUSModelSimulation, StartIsRefusedWhileARunIsInProgress )
+{
+   const QString saved = US_Settings::workBaseDir();
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937            rng( 19 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   const US_Model          model = manyComponents( 2 * 26 + 1 );
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+
+   US_DataIO::RawData first  = grid;
+   US_DataIO::RawData second = grid;
+   US_Model           m      = model;
+   US_Buffer          buffer;
+   US_ModelSimulation sim;
+   QSignalSpy         done( &sim, &US_ModelSimulation::finished );
+
+   EXPECT_FALSE( sim.running() );
+   ASSERT_TRUE( sim.start( m, simparams, first, buffer, 0.0, false, 2 ) );
+   EXPECT_TRUE( sim.running() );
+   EXPECT_FALSE( sim.start( m, simparams, second, buffer, 0.0, false, 2 ) );
+   ASSERT_TRUE( done.wait( 300000 ) );
+   EXPECT_FALSE( sim.running() );
+   EXPECT_EQ( dumpData( second ), dumpData( grid ) ); // the refused run wrote nothing
+
+   ASSERT_TRUE( sim.start( m, simparams, second, buffer, 0.0, false, 2 ) );
+   ASSERT_TRUE( done.wait( 300000 ) );
+   EXPECT_EQ( dumpData( second ), dumpData( first ) );
+
+   US_Model empty = model;
+   empty.components.clear();
+   EXPECT_FALSE( sim.start( empty, simparams, second, buffer, 0.0, false, 2 ) );
+   US_Settings::set_workBaseDir( saved );
+}
+
+// More threads than components: one thread per component, the same split
+// as asking for exactly that many
+TEST_F( TestUSModelSimulation, ThreadsAreLimitedToTheComponentCount )
+{
+   const QString saved = US_Settings::workBaseDir();
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937            rng( 23 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   const US_Model          model = manyComponents( 3 );
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+
+   US_DataIO::RawData exact = grid;
+   US_DataIO::RawData over  = grid;
+   US_Model           m     = model;
+   US_Buffer          buffer;
+   US_ModelSimulation sim;
+   QSignalSpy         done( &sim, &US_ModelSimulation::finished );
+   ASSERT_TRUE( sim.start( m, simparams, exact, buffer, 0.0, false, 3 ) );
+   ASSERT_TRUE( done.wait( 300000 ) );
+   ASSERT_TRUE( sim.start( m, simparams, over, buffer, 0.0, false, 8 ) );
+   ASSERT_TRUE( done.wait( 300000 ) );
+
+   EXPECT_EQ( dumpData( over ), dumpData( exact ) );
+   US_Settings::set_workBaseDir( saved );
+}
+
+// The workers use the runner's copies of the model, parameters and buffer,
+// so the caller's may go away during the run; destroying the runner waits
+// for its threads instead of freeing what they write to.
+TEST_F( TestUSModelSimulation, ARunOutlivesItsArgumentsAndTheRunnerWaitsForIt )
+{
+   const QString saved = US_Settings::workBaseDir();
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937           rng( 29 );
+   US_DataIO::EditedData  edata = makeEdited( rng, false );
+   QMap<QString, QString> adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   const US_Model         model = manyComponents( 2 * 26 + 1 );
+   US_DataIO::RawData     grid;
+   {
+      US_SimulationParameters simparams;
+      US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+   }
+
+   US_DataIO::RawData expected = grid;
+   {
+      US_SimulationParameters simparams;
+      US_DataIO::RawData      unused;
+      US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, unused );
+      US_Model           m = model;
+      US_Buffer          buffer;
+      US_ModelSimulation sim;
+      QSignalSpy         done( &sim, &US_ModelSimulation::finished );
+      ASSERT_TRUE( sim.start( m, simparams, expected, buffer, 0.0, false, 2 ) );
+      ASSERT_TRUE( done.wait( 300000 ) );
+   }
+
+   US_DataIO::RawData                  result = grid;
+   std::unique_ptr<US_ModelSimulation> sim( new US_ModelSimulation );
+   QSignalSpy                          done( sim.get(), &US_ModelSimulation::finished );
+   {
+      US_SimulationParameters simparams;
+      US_DataIO::RawData      unused;
+      US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, unused );
+      US_Model  m = model;
+      US_Buffer buffer;
+      ASSERT_TRUE( sim->start( m, simparams, result, buffer, 0.0, false, 2 ) );
+   } // the model, parameters and buffer are gone while the workers run
+   ASSERT_TRUE( done.wait( 300000 ) );
+   EXPECT_EQ( dumpData( result ), dumpData( expected ) );
+
+   // Destroyed mid-run: returns only once the workers are done
+   const int before = processThreads();
+   {
+      US_SimulationParameters simparams;
+      US_DataIO::RawData      unused;
+      US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, unused );
+      US_Model  m = model;
+      US_Buffer buffer;
+      ASSERT_TRUE( sim->start( m, simparams, result, buffer, 0.0, false, 2 ) );
+   }
+   sim.reset();
+   if ( before >= 0 )
+   {
+      QElapsedTimer wait;
+      wait.start();
+      while ( processThreads() > before && wait.elapsed() < 10000 )
+      {
+         QCoreApplication::sendPostedEvents( nullptr, QEvent::DeferredDelete );
+         QCoreApplication::processEvents( QEventLoop::AllEvents, 50 );
+         QThread::msleep( 20 );
+      }
+      EXPECT_LE( processThreads(), before );
+   }
    US_Settings::set_workBaseDir( saved );
 }
 

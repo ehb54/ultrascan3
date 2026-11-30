@@ -1959,6 +1959,8 @@ void US_FeMatch::simulate_model( )
    double radlo   = edata->radius( 0 );
    double radhi   = edata->radius( nconc - 1 );
 
+   // A second run must not start before this one shows its results
+   pb_simumodel->setEnabled( false );
    QApplication::setOverrideCursor( QCursor( Qt::WaitCursor ) );
 int lc=model_used.components.size()-1;
 DbgLv(1) << "SimMdl: 0) s D c"
@@ -2004,9 +2006,10 @@ DbgLv(1) << "SimMdl: n) s D c"
        msgBox.exec();
 
        if ( msgBox.clickedButton() == bAbort ) {
-           QApplication::restoreOverrideCursor();
-           qApp->processEvents();
-           return;
+          pb_simumodel->setEnabled( true );
+          QApplication::restoreOverrideCursor();
+          qApp->processEvents();
+          return;
        }
    }
 
@@ -2063,6 +2066,7 @@ void US_FeMatch::show_results( )
 #endif
 
    haveSim     = true;
+   pb_simumodel->setEnabled( true );
    pb_distrib->setEnabled( true );
    pb_view   ->setEnabled( true );
    pb_save   ->setEnabled( true );
