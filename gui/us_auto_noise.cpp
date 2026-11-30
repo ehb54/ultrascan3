@@ -15,13 +15,13 @@
    qDebug()
 #endif
 
-bool US_AutoNoise::load( QWidget*                parent,
-                         int                     invID,
-                         QMap<QString, QString>& triple_information,
-                         US_DataIO::EditedData*  edata,
-                         US_Model&               model,
-                         US_Noise&               ti_noise,
-                         US_Noise&               ri_noise )
+bool US_AutoNoise::load( QWidget*                      parent,
+                         int                           invID,
+                         const QMap<QString, QString>& triple_information,
+                         US_DataIO::EditedData*        edata,
+                         US_Model&                     model,
+                         US_Noise&                     ti_noise,
+                         US_Noise&                     ri_noise )
 {
    US_AutoNoise noise( parent, invID, edata, model, ti_noise, ri_noise );
    return noise.loadNoises( triple_information );
@@ -43,7 +43,7 @@ US_AutoNoise::US_AutoNoise( QWidget*               parent,
 {
 }
 
-bool US_AutoNoise::loadNoises( QMap<QString, QString>& triple_information )
+bool US_AutoNoise::loadNoises( const QMap<QString, QString>& triple_information )
 {
    US_Passwd               pw;
    std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) );
@@ -51,16 +51,15 @@ bool US_AutoNoise::loadNoises( QMap<QString, QString>& triple_information )
    if ( db->lastErrno() != US_DB2::OK )
    {
       QApplication::restoreOverrideCursor();
-      QMessageBox::information( parent,
-                                QObject::tr( "DB Connection Problem" ),
-                                QObject::tr( "There was an error connecting to the database:\n" ) + db->lastError() );
+      QMessageBox::information(
+         parent, tr( "DB Connection Problem" ), tr( "There was an error connecting to the database:\n" ) + db->lastError() );
 
       return false;
    }
 
    // get noiseIDs, types & lastUpd by modelID
    QStringList query;
-   query << "get_noiseTypesIDs" << triple_information["mID"];
+   query << "get_noiseTypesIDs" << triple_information.value( "mID" );
    db->query( query );
 
    qDebug() << "In loadNoises() Query: " << query;
@@ -104,15 +103,15 @@ bool US_AutoNoise::loadNoises( QMap<QString, QString>& triple_information )
    }
 
 
-   //ALEXEY: treat the case when model (like -MC does not possess its own noises -- use latest available noises for prior model like -IT  )
-   //int US_LoadableNoise::count_noise() in ../../gui/us_loadable_noise.cpp
-   //void US_FeMatch::load_noise( ) in us_fematch.cpp
+   // A model without its own noise (like -MC) uses the latest noise of a
+   // prior model of the edit (like -IT), as US_LoadableNoise::count_noise()
+   // and US_FeMatch::load_noise() do
    if ( !nID_ti && !nID_ri )
    {
       loadNoises_whenAbsent();
    }
 
-   //creare US_noise objects
+   // Create the US_Noise objects
    if ( nID_ti )
    {
       ti_noise.load( QString::number( nID_ti ), db.get() );
@@ -163,16 +162,16 @@ bool US_AutoNoise::loadNoises( QMap<QString, QString>& triple_information )
 
       if ( npadded == 1 )
       {
-         pmsg = QObject::tr( "The noise file was padded out with zeroes\n"
-                             "in order to match the data range." );
+         pmsg = tr( "The noise file was padded out with zeroes\n"
+                    "in order to match the data range." );
       }
       else
       {
-         pmsg = QObject::tr( "The noise files were padded out with zeroes\n"
-                             "in order to match the data ranges." );
+         pmsg = tr( "The noise files were padded out with zeroes\n"
+                    "in order to match the data ranges." );
       }
 
-      QMessageBox::information( parent, QObject::tr( "Noise Padded Out" ), pmsg );
+      QMessageBox::information( parent, tr( "Noise Padded Out" ), pmsg );
    }
 
    //test:
@@ -188,7 +187,7 @@ void US_AutoNoise::loadNoises_whenAbsent()
    QString     modelGUID = model.modelGUID; // loaded model GUID
 
    int         noisdf = US_Settings::noise_dialog();
-   int         nenois = count_noise_auto( edata, &model, mieGUIDs, nieGUIDs );
+   int         nenois = count_noise_auto( mieGUIDs, nieGUIDs );
 
    qDebug() << "load_noise_whenAbsent(): mieGUIDs, nieGUIDs, editGUID, modelGUID -- " << mieGUIDs << nieGUIDs << editGUID
             << modelGUID;
@@ -259,13 +258,13 @@ void US_AutoNoise::loadNoises_whenAbsent()
    }
 }
 
-int US_AutoNoise::count_noise_auto( US_DataIO::EditedData* edata, US_Model* model, QStringList& mieGUIDs, QStringList& nieGUIDs )
+int US_AutoNoise::count_noise_auto( QStringList& mieGUIDs, QStringList& nieGUIDs )
 {
    int noidiag = US_Settings::noise_dialog();
 
    int nenois = 0; // number of edited-data-related noises
 
-   if ( edata == NULL )
+   if ( edata == nullptr )
    {
       return nenois;
    }
@@ -273,12 +272,10 @@ int US_AutoNoise::count_noise_auto( US_DataIO::EditedData* edata, US_Model* mode
    QStringList nimGUIDs;                     // list of GUIDs:type:index of noises-in-models
    QStringList tmpGUIDs;                     // temporary noises-in-model list
    QString     daEditGUID = edata->editGUID; // loaded edit GUID
-   QString     modelGUID  = ( model == 0 ) ? // loaded model GUID
-                          ""
-                                           : model->modelGUID;
-   QString     lmodlGUID; // list model GUID
-   QString     lnoisGUID; // list noise GUID
-   QString     modelIndx; // "0001" style model index
+   QString     modelGUID  = model.modelGUID; // loaded model GUID
+   QString     lmodlGUID;                    // list model GUID
+   QString     lnoisGUID;                    // list noise GUID
+   QString     modelIndx;                    // "0001" style model index
 
    id_list_db_auto( daEditGUID );
 
@@ -292,12 +289,6 @@ int US_AutoNoise::count_noise_auto( US_DataIO::EditedData* edata, US_Model* mode
    }
 
    int latemx = 0; // Index to latest model-in-edit
-
-   // If no model is loaded, pick the model GUID of the latest noise
-   if ( model == 0 )
-   {
-      modelGUID = mieGUIDs[latemx];
-   }
 
    // Get a list of noises tied to the loaded model
    int nmnois = noises_in_model_auto( modelGUID, nimGUIDs );
@@ -364,19 +355,11 @@ int US_AutoNoise::count_noise_auto( US_DataIO::EditedData* edata, US_Model* mode
       QString     amsg;
       QString     msg;
 
-      if ( model == 0 )
-      {
-         amsg = QObject::tr( ", associated with the loaded edit.\n" );
-      }
-
-      else
-      {
-         amsg = QObject::tr( ", associated with the loaded edit/model.\n" );
-      }
+      amsg = tr( ", associated with the loaded edit/model.\n" );
 
       if ( nenois > 1 )
       {
-         msg = QObject::tr( "There are noise files" ) + amsg + QObject::tr( "Do you want to load some of them?" );
+         msg = tr( "There are noise files" ) + amsg + tr( "Do you want to load some of them?" );
       }
 
       else
@@ -413,16 +396,16 @@ int US_AutoNoise::count_noise_auto( US_DataIO::EditedData* edata, US_Model* mode
 
          if ( ( noimax - noimin ) > ( datmax - datmin ) )
          { // Insert a warning if noise appears corrupt or unusual
-            amsg = amsg + QObject::tr( "\nBUT THE NOISE HAS AN UNUSUALLY LARGE DATA RANGE.\n\n" );
+            amsg = amsg + tr( "\nBUT THE NOISE HAS AN UNUSUALLY LARGE DATA RANGE.\n\n" );
          }
 
-         msg = QObject::tr( "There is a noise file" ) + amsg + QObject::tr( "Do you want to load it?" );
+         msg = tr( "There is a noise file" ) + amsg + tr( "Do you want to load it?" );
       }
 
       DbgLv( 2 ) << "LaNoi:noidiag  " << noidiag;
       if ( noidiag > 0 )
       {
-         msgBox.setWindowTitle( QObject::tr( "Edit/Model Associated Noise" ) );
+         msgBox.setWindowTitle( tr( "Edit/Model Associated Noise" ) );
          msgBox.setText( msg );
          msgBox.setStandardButtons( QMessageBox::No | QMessageBox::Yes );
          msgBox.setDefaultButton( QMessageBox::Yes );

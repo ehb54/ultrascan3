@@ -7,6 +7,7 @@
 #include "us_model.h"
 #include "us_noise.h"
 
+#include <QCoreApplication>
 #include <QWidget>
 
 //! \brief The noise that autoflow analysis and the GMP reporter load for a
@@ -15,6 +16,8 @@
 //! list orders them. Noise shorter than the data is padded with zeroes.
 class US_GUI_EXTERN US_AutoNoise
 {
+      Q_DECLARE_TR_FUNCTIONS( US_AutoNoise )
+
    public:
       //! \brief Load the noise of model \a triple_information["mID"] into
       //! \a ti_noise and \a ri_noise.
@@ -23,13 +26,13 @@ class US_GUI_EXTERN US_AutoNoise
       //! \param edata    The model's edited data
       //! \param model    The loaded model
       //! \return False if the database cannot be reached.
-      static bool load( QWidget*                parent,
-                        int                     invID,
-                        QMap<QString, QString>& triple_information,
-                        US_DataIO::EditedData*  edata,
-                        US_Model&               model,
-                        US_Noise&               ti_noise,
-                        US_Noise&               ri_noise );
+      static bool load( QWidget*                      parent,
+                        int                           invID,
+                        const QMap<QString, QString>& triple_information,
+                        US_DataIO::EditedData*        edata,
+                        US_Model&                     model,
+                        US_Noise&                     ti_noise,
+                        US_Noise&                     ri_noise );
 
    private:
       US_AutoNoise( QWidget*               parent,
@@ -39,9 +42,9 @@ class US_GUI_EXTERN US_AutoNoise
                     US_Noise&              ti_noise,
                     US_Noise&              ri_noise );
 
-      bool                   loadNoises( QMap<QString, QString>& triple_information );
+      bool                   loadNoises( const QMap<QString, QString>& triple_information );
       void                   loadNoises_whenAbsent();
-      int                    count_noise_auto( US_DataIO::EditedData*, US_Model*, QStringList&, QStringList& );
+      int                    count_noise_auto( QStringList& mieGUIDs, QStringList& nieGUIDs );
       int                    noises_in_model_auto( QString, QStringList& );
       int                    models_in_edit_auto( QString, QStringList& );
       int                    id_list_db_auto( QString );

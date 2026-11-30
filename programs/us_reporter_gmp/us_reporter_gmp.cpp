@@ -5675,7 +5675,7 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 }
 
 // Load the noise of the model, as autoflow analysis and the GMP reporter choose it
-bool US_ReporterGMP::loadNoises( QMap < QString, QString > & triple_information )
+bool US_ReporterGMP::loadNoises( const QMap<QString, QString>& triple_information )
 {
    return US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise );
 }
@@ -5688,10 +5688,6 @@ bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
 			      .arg( tripleInfo[ "triple_name" ] ) );
   progress_msg->setValue( 0 );
   qApp->processEvents();
-  
-  int    nconc   = edata->pointCount();
-  double radlo   = edata->radius( 0 );
-  double radhi   = edata->radius( nconc - 1 );
 
   int lc=model_used.components.size()-1;
   qDebug() << "SimMdl: 0) s D c"
@@ -6565,8 +6561,8 @@ void US_ReporterGMP::plot_pseudo3D( QString triple_name,  QString stage_model)
 // Calculate residual absorbance values (data - sim - noise)
 void US_ReporterGMP::calc_residuals()
 {
-   double variance = US_SimResiduals::calculate( *edata, *sdata, ti_noise, ri_noise, excludedScans, scanCount, resids );
-   rmsd_global     = QString::number( sqrt( variance ) );
+   const double variance = US_SimResiduals::calculate( *edata, *sdata, ti_noise, ri_noise, excludedScans, scanCount, resids );
+   rmsd_global           = QString::number( sqrt( variance ) );
 }
 
 //output HTML string for run details

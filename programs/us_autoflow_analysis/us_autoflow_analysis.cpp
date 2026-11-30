@@ -28,6 +28,8 @@
 #include "us_solution_vals.h"
 #include "us_thread_worker.h"
 
+#include <memory>
+
 
 const QColor colorRed       ( 210, 0, 0 );
 const QColor colorDarkGreen ( 2, 88, 57 );
@@ -3467,7 +3469,7 @@ bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information
 }
 
 // Load the noise of the model, as autoflow analysis and the GMP reporter choose it
-bool US_Analysis_auto::loadNoises( QMap < QString, QString > & triple_information )
+bool US_Analysis_auto::loadNoises( const QMap<QString, QString>& triple_information )
 {
    return US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise );
 }
@@ -3477,10 +3479,6 @@ void US_Analysis_auto::simulateModel( )
 {
   progress_msg->setLabelText( "Simulating model..." );
   progress_msg->setValue( 0 );
-  
-  int    nconc   = edata->pointCount();
-  double radlo   = edata->radius( 0 );
-  double radhi   = edata->radius( nconc - 1 );
 
   int lc=model_used.components.size()-1;
   qDebug() << "SimMdl: 0) s D c"
@@ -3500,15 +3498,15 @@ void US_Analysis_auto::simulateModel( )
 	   << model.components[lc].signal_concentration;
    
   // Initialize simulation parameters using edited data information
-  US_Passwd pw;
-  US_DB2* dbP = new US_DB2( pw.getPasswd() );
+  US_Passwd               pw;
+  std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );
 
   // Use the experiment speed steps if they cover the data; otherwise derive steps from the scans
   exp_steps = US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
   dat_steps = !exp_steps;
   QString     tmst_fpath = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
   QStringList check_results =
-     US_ModelSimulation::prepare( dbP, *edata, model, adv_vals, exp_steps, speed_steps, tmst_fpath, true, simparams, *sdata );
+     US_ModelSimulation::prepare( dbP.get(), *edata, model, adv_vals, exp_steps, speed_steps, tmst_fpath, true, simparams, *sdata );
   if ( !check_results.isEmpty() )
   {
      QMessageBox msgBox( this );
@@ -3547,7 +3545,7 @@ void US_Analysis_auto::simulateModel( )
     simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
   
   //start_time = QDateTime::currentDateTime();
-  int ncomp  = model.components.size();
+  const int ncomp = model.components.size();
   //compress   = le_compress->text().toDouble();
   progress_msg->setRange( 0, ncomp );
   // progress_msg->reset();

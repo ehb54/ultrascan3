@@ -19,7 +19,9 @@ class US_UTIL_EXTERN US_SimResiduals
       //! \param edited    Experimental data
       //! \param simulated Simulated data
       //! \param ti_noise  Time-invariant noise, used if its count is above 0
+      //!                  and it has a value for every data point
       //! \param ri_noise  Radially-invariant noise, used if its count is above 0
+      //!                  and it has a value for each of \a scanCount scans
       //! \param excluded  Scan indexes left out of the variance
       //! \param scanCount Number of scans to calculate
       //! \param resids    Residuals, replaced

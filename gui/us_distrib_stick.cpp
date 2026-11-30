@@ -14,22 +14,20 @@ void US_DistribStick::plot( US_Widgets* owner, QwtPlot* data_plot1, US_DataIO::E
    QString xatitle;
    QString yatitle = QObject::tr( "Rel. Concentr." );
 
-   if ( type == 0 )
+   switch ( type )
    {
-      pltitle = pltitle + QObject::tr( "\ns20,W Distribution" );
-      xatitle = QObject::tr( "Corrected Sedimentation Coefficient" );
-   }
-
-   else if ( type == 1 )
-   {
-      pltitle = pltitle + QObject::tr( "\nMW Distribution" );
-      xatitle = QObject::tr( "Molecular Weight (Dalton)" );
-   }
-
-   else if ( type == 2 )
-   {
-      pltitle = pltitle + QObject::tr( "\nD20,W Distribution" );
-      xatitle = QObject::tr( "D20,W (cm^2/sec)" );
+      case 0:
+         pltitle = pltitle + QObject::tr( "\ns20,W Distribution" );
+         xatitle = QObject::tr( "Corrected Sedimentation Coefficient" );
+         break;
+      case 1:
+         pltitle = pltitle + QObject::tr( "\nMW Distribution" );
+         xatitle = QObject::tr( "Molecular Weight (Dalton)" );
+         break;
+      case 2:
+         pltitle = pltitle + QObject::tr( "\nD20,W Distribution" );
+         xatitle = QObject::tr( "D20,W (cm^2/sec)" );
+         break;
    }
 
    dataPlotClear( data_plot1 );
@@ -37,6 +35,13 @@ void US_DistribStick::plot( US_Widgets* owner, QwtPlot* data_plot1, US_DataIO::E
    data_plot1->setTitle( pltitle );
    data_plot1->setAxisTitle( QwtPlot::yLeft, yatitle );
    data_plot1->setAxisTitle( QwtPlot::xBottom, xatitle );
+
+   // No components: titles only, with the axes left to scale themselves
+   if ( model_used.components.isEmpty() )
+   {
+      data_plot1->replot();
+      return;
+   }
 
    QwtPlotGrid*    data_grid = owner->us_grid( data_plot1 );
    QwtPlotCurve*   data_curv = owner->us_curve( data_plot1, "distro" );
@@ -51,21 +56,31 @@ void US_DistribStick::plot( US_Widgets* owner, QwtPlot* data_plot1, US_DataIO::E
    double          xmax = -1.0e30;
    double          ymin = 1.0e30;
    double          ymax = -1.0e30;
-   double          xval;
-   double          yval;
    double          rdif;
 
    for ( int jj = 0; jj < dsize; jj++ )
    {
-      xval   = ( type == 0 ) ? model_used.components[jj].s
-                             : ( ( type == 1 ) ? model_used.components[jj].mw : model_used.components[jj].D );
-      yval   = model_used.components[jj].signal_concentration;
-      xx[jj] = xval;
-      yy[jj] = yval;
-      xmin   = qMin( xval, xmin );
-      xmax   = qMax( xval, xmax );
-      ymin   = qMin( yval, ymin );
-      ymax   = qMax( yval, ymax );
+      const US_Model::SimulationComponent& component = model_used.components[jj];
+      double                               xval;
+      switch ( type )
+      {
+         case 0:
+            xval = component.s;
+            break;
+         case 1:
+            xval = component.mw;
+            break;
+         default:
+            xval = component.D;
+            break;
+      }
+      const double yval = component.signal_concentration;
+      xx[jj]            = xval;
+      yy[jj]            = yval;
+      xmin              = qMin( xval, xmin );
+      xmax              = qMax( xval, xmax );
+      ymin              = qMin( yval, ymin );
+      ymax              = qMax( yval, ymax );
    }
 
    rdif = ( xmax - xmin ) / 20.0;

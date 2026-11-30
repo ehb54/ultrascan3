@@ -36,7 +36,7 @@ US_UTIL_EXTERN QString table_row_unclosed( const QString& s1,
 //! title with its suffixes, centered in \a width characters if it is
 //! shorter. \a mark_iterative adds " (IT)" to the title of a 2DSA model
 //! whose description contains "-IT".
-US_UTIL_EXTERN QString text_model( US_Model model, int width, bool mark_iterative );
+US_UTIL_EXTERN QString text_model( const US_Model& model, int width, bool mark_iterative );
 } // namespace US_ReportText
 
 #endif
