@@ -3,6 +3,7 @@
 #ifndef US_GMP_DB_SIGNING_STORE_H
 #define US_GMP_DB_SIGNING_STORE_H
 
+#include "us_gmp_assign_request.h"
 #include "us_gmp_signing_store.h"
 
 #include <QString>
@@ -27,6 +28,22 @@ struct US_GmpPublication
    QString      reportingJson; //!< who generated it, for autoflowStatus.GMPreport
    //! SHA-256 of the fields and both files, lowercase hex; empty if a file cannot be read.
    QByteArray   requestSha256() const;
+};
+
+//! A person who may take a role.
+struct US_GmpCandidate
+{
+   int     personID = 0;
+   QString label; //!< "12. Last, First"
+};
+
+//! A run's report aggregate version, and who may take each role.
+struct US_GmpAssignmentView
+{
+   QByteArray               version;
+   QList< US_GmpCandidate > operators; //!< permitted on the run's instrument
+   QList< US_GmpCandidate > reviewers; //!< gmpReviewerRole REVIEWER
+   QList< US_GmpCandidate > approvers; //!< gmpReviewerRole APPROVER
 };
 
 //! Reads and commits a signature through the e-sign procedures, under the
@@ -60,6 +77,24 @@ class US_GmpDbSigningStore : public IUS_GmpSigningStore
       //! has a report or its reporting stage is taken or done; a report is
       //! never overwritten.  A retry of a committed write returns its receipt.
       US_GmpResult< US_GmpSignResult > publish( const US_GmpPublication& publication );
+
+      //! The run's report aggregate version, read first, then who may take
+      //! each role: active, enabled people of userlevel 2 or more who meet the
+      //! role's rule, leaving out anyone who signed in another role.  Takes
+      //! no lock and writes nothing.
+      US_GmpResult< US_GmpAssignmentView > candidates( int autoflowID );
+
+      //! Changes who signs the run's report, by person ID, in one transaction
+      //! under the same locks as a signature.  The rules are
+      //! US_GmpAssignment's; the names, signing order and log entry are built
+      //! here from the database, and every check is made under the locks.
+      //! Refused, writing nothing, with: unknown_signer, not_permitted,
+      //! esign_record_missing, esign_complete, record_inconsistent,
+      //! role_complete, person_not_eligible, multiple_roles or no_change;
+      //! Changed with assignment_changed when the aggregate is no longer at
+      //! the expected version.  A retry of a committed request returns its
+      //! receipt, which carries the new signing order.
+      US_GmpResult< US_GmpSignResult > assign( const US_GmpAssignRequest& request );
 
       //! The operation record's kind for a signature.
       static const char* const kind;

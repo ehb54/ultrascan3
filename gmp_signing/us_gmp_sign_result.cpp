@@ -1,6 +1,7 @@
 //! \file us_gmp_sign_result.cpp
 #include "us_gmp_sign_result.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -60,6 +61,10 @@ QByteArray US_GmpSignResult::toJson() const
                                              : QJsonValue( QJsonValue::Null ) );
    o.insert( "all_signed", allSigned );
    o.insert( "next_signer_id", nextSignerID > 0 ? QJsonValue( nextSignerID ) : QJsonValue( QJsonValue::Null ) );
+   if ( !toSign.isEmpty() )
+   {
+      o.insert( "to_sign", QJsonArray::fromStringList( toSign ) );
+   }
    return QJsonDocument( o ).toJson( QJsonDocument::Compact );
 }
 
@@ -101,6 +106,10 @@ bool US_GmpSignResult::fromJson( const QByteArray& json, US_GmpSignResult& resul
    if ( o.value( "next_signer_id" ).isDouble() )
    {
       r.nextSignerID = o.value( "next_signer_id" ).toInt();
+   }
+   for ( const QJsonValue& v : o.value( "to_sign" ).toArray() )
+   {
+      r.toSign << v.toString();
    }
    result = r;
    return true;

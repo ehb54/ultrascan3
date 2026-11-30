@@ -3,8 +3,15 @@
 //!
 //!   us_gmp_sign sign --host HOST[:PORT] --database DB --user LOGIN
 //!                    --investigator-guid SERVICE_GUID --work-dir DIR  < request.json
+//!   us_gmp_sign version  (same database options)  < {"autoflow_id": N}
+//!   us_gmp_sign reassign (same database options)  < request.json
 //!   us_gmp_sign --version
 //!   us_gmp_sign --self-test
+//!
+//! version prints the run's report aggregate version and who may take each
+//! role, writing nothing.  reassign changes who signs, by person ID; see
+//! US_GmpAssignRequest and US_GmpDbSigningStore::assign.  --work-dir is
+//! optional for both.
 //!
 //! sign reads one JSON request on stdin and writes one JSON result on stdout,
 //! with the result's exit code (0 completed, 2 busy, 3 conflict, 4 not
@@ -15,6 +22,7 @@
 //! settings or anything under HOME.
 #include "us_db2.h"
 #include "us_defines.h"
+#include "us_gmp_assign_request.h"
 #include "us_gmp_clock.h"
 #include "us_gmp_db_signing_store.h"
 #include "us_gmp_esign_status.h"
@@ -32,6 +40,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -128,6 +137,87 @@ int version()
    o.insert( "schema", kSchema );
    std::printf( "%s\n", QJsonDocument( o ).toJson( QJsonDocument::Compact ).constData() );
    return 0;
+}
+
+//! The result of a store call that did not complete.
+US_GmpSignResult storeFailure( US_GmpStoreStatus status, const QString& reason, const QString& error )
+{
+   switch ( status )
+   {
+      case US_GmpStoreStatus::Busy:
+         return US_GmpSignResult::make( US_GmpOutcome::Busy, reason, error );
+      case US_GmpStoreStatus::Changed:
+         return US_GmpSignResult::make( US_GmpOutcome::Conflict, reason, error );
+      case US_GmpStoreStatus::Refused:
+      case US_GmpStoreStatus::NotFound:
+         return US_GmpSignResult::make(
+            reason == "request_mismatch" ? US_GmpOutcome::Invalid : US_GmpOutcome::NotEligible, reason, error );
+      case US_GmpStoreStatus::Unknown:
+         return US_GmpSignResult::make( US_GmpOutcome::OutcomeUnknown, reason, error );
+      default:
+         return US_GmpSignResult::make( US_GmpOutcome::Failed, reason, error );
+   }
+}
+
+QJsonArray candidateList( const QList<US_GmpCandidate>& people )
+{
+   QJsonArray a;
+   for ( const US_GmpCandidate& c : people )
+   {
+      QJsonObject o;
+      o.insert( "person_id", c.personID );
+      o.insert( "label", c.label );
+      a.append( o );
+   }
+   return a;
+}
+
+//! The version command: the aggregate version and the candidates.
+int versionCommand( US_GmpDbSigningStore& store, const QByteArray& input )
+{
+   int     autoflowID = 0;
+   QString error;
+   if ( !US_GmpAssignRequest::autoflowFromProgramInput( input, autoflowID, error ) )
+   {
+      return invalid( "Invalid request: " + error );
+   }
+   const US_GmpResult<US_GmpAssignmentView> view = store.candidates( autoflowID );
+   if ( view.status != US_GmpStoreStatus::Ok )
+   {
+      err() << "version " << autoflowID << ": " << view.reason << " " << view.error << Qt::endl;
+      return answer( storeFailure( view.status, view.reason, view.error ) );
+   }
+   QJsonObject candidates;
+   candidates.insert( "operators", candidateList( view.value.operators ) );
+   candidates.insert( "reviewers", candidateList( view.value.reviewers ) );
+   candidates.insert( "approvers", candidateList( view.value.approvers ) );
+   QJsonObject o;
+   o.insert( "result", "completed" );
+   o.insert( "version", QString::fromLatin1( view.value.version ) );
+   o.insert( "candidates", candidates );
+   const QByteArray json = QJsonDocument( o ).toJson( QJsonDocument::Compact ) + "\n";
+   std::fwrite( json.constData(), 1, static_cast<size_t>( json.size() ), stdout );
+   std::fflush( stdout );
+   return 0;
+}
+
+//! The reassign command.
+int reassignCommand( US_GmpDbSigningStore& store, const QByteArray& input )
+{
+   US_GmpAssignRequest request;
+   QString             error;
+   if ( !US_GmpAssignRequest::fromProgramInput( input, request, error ) )
+   {
+      return invalid( "Invalid request: " + error );
+   }
+   const US_GmpResult<US_GmpSignResult> done = store.assign( request );
+   if ( done.status == US_GmpStoreStatus::Ok )
+   {
+      return answer( done.value );
+   }
+   err() << "operation " << request.operationID.toString( QUuid::WithoutBraces ) << ": " << done.reason << " " << done.error
+         << Qt::endl;
+   return answer( storeFailure( done.status, done.reason, done.error ) );
 }
 
 //! Checks the bundle's files against manifest.sha256 ("<sha256>  <path>" per
@@ -229,7 +319,7 @@ int main( int argc, char* argv[] )
       "investigator-guid", "personGUID of the service person; its password is read from $US_INV_PASSWORD", "guid" );
    const QCommandLineOption work_option( "work-dir", "Existing directory to make the request's workspace in", "path" );
    parser.addOptions( { version_option, self_test_option, host_option, db_option, user_option, guid_option, work_option } );
-   parser.addPositionalArgument( "command", "sign" );
+   parser.addPositionalArgument( "command", "sign, version or reassign" );
 
    if ( !parser.parse( QCoreApplication::arguments() ) )
    {
@@ -244,20 +334,24 @@ int main( int argc, char* argv[] )
    {
       return selfTest( root );
    }
-   if ( parser.positionalArguments() != QStringList{ "sign" } )
+   const QStringList commands = parser.positionalArguments();
+   const QString     command  = commands.size() == 1 ? commands.first() : QString();
+   if ( command != "sign" && command != "version" && command != "reassign" )
    {
-      err() << "usage: us_gmp_sign sign --host H --database D --user U --investigator-guid G --work-dir DIR" << Qt::endl;
-      return invalid( "Expected the sign command" );
+      err() << "usage: us_gmp_sign sign|version|reassign --host H --database D --user U --investigator-guid G [--work-dir DIR]"
+            << Qt::endl;
+      return invalid( "Expected the sign, version or reassign command" );
    }
    for ( const QCommandLineOption* o : { &host_option, &db_option, &user_option, &guid_option, &work_option } )
    {
-      if ( parser.value( *o ).isEmpty() )
+      if ( parser.value( *o ).isEmpty() && ( o != &work_option || command == "sign" ) )
       {
          err() << "--" << o->names().first() << " is required" << Qt::endl;
          return invalid( "Missing option --" + o->names().first() );
       }
    }
-   const QString workDir = QDir( parser.value( work_option ) ).absolutePath();
+   const QString workDir =
+      parser.value( work_option ).isEmpty() ? QDir::tempPath() : QDir( parser.value( work_option ) ).absolutePath();
    if ( !QFileInfo( workDir ).isDir() || !QFileInfo( workDir ).isWritable() )
    {
       err() << "--work-dir is not a writable directory: " << workDir << Qt::endl;
@@ -280,13 +374,6 @@ int main( int argc, char* argv[] )
    {
       return invalid( "The request is too long" );
    }
-   US_GmpSignRequest request;
-   US_GmpSigner      signer;
-   QString           error;
-   if ( !US_GmpSignRequest::fromProgramInput( input, request, signer, error ) )
-   {
-      return invalid( "Invalid request: " + error );
-   }
 
    const QString        host        = parser.value( host_option );
    const QString        database    = parser.value( db_option );
@@ -306,6 +393,23 @@ int main( int argc, char* argv[] )
          return db;
       },
       QString( "us_gmp_sign " ) + US_Version );
+   if ( command == "version" )
+   {
+      return versionCommand( store, input );
+   }
+   if ( command == "reassign" )
+   {
+      return reassignCommand( store, input );
+   }
+
+   US_GmpSignRequest request;
+   US_GmpSigner      signer;
+   QString           error;
+   if ( !US_GmpSignRequest::fromProgramInput( input, request, signer, error ) )
+   {
+      return invalid( "Invalid request: " + error );
+   }
+
    US_SystemClock         clock;
    US_GmpSigningOperation operation( store, clock, requestDir.path() );
    const US_GmpSignResult result = operation.sign( signer, request );

@@ -12,8 +12,10 @@
 #include "us_constants.h"
 #include "us_defines.h"
 #include "us_esigner_gmp.h"
+#include "us_gmp_assignment.h"
 #include "us_gmp_clock.h"
 #include "us_gmp_db_signing_store.h"
+#include "us_gmp_esign_status.h"
 #include "us_gmp_signing_operation.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
@@ -156,16 +158,13 @@ struct RoleMerge
 //  new_ora      : text of the "... to Assign" box (one party per line), OR the red
 //                 "cannot be reassigned" message when the role is locked
 //
-//  Rules, applied per role:
-//   - parties who ALREADY eSigned are always kept (cannot be reassigned);
-//   - if the role is locked (all signed) -> nothing else is added;
-//   - if new parties were specified      -> they REPLACE the not-yet-signed parties;
-//   - if nothing was specified           -> not-yet-signed parties are KEPT as they are.
+//  The rules are US_GmpAssignment::mergeRole's: parties who signed stay, a locked role
+//  changes no further, new parties replace those who have not signed, and an empty box
+//  keeps them.
 RoleMerge mergeRole( const QString& existing_ora, const QString& new_ora )
 {
-   RoleMerge              r;
-
-   QStringList            signed_names, unsigned_names;
+   QStringList            stored;
+   QSet<int>              signed_ids;
    QMap<QString, QString> signed_decision;
    QStringList            existing_lines = existing_ora.split( "\n" );
    existing_lines.removeAll( QString( "" ) );
@@ -176,14 +175,10 @@ RoleMerge mergeRole( const QString& existing_ora, const QString& new_ora )
       {
          continue;
       }
-
-      if ( line.contains( "NOT SIGNED" ) )
+      stored << name;
+      if ( !line.contains( "NOT SIGNED" ) )
       {
-         unsigned_names << name;
-      }
-      else
-      {
-         signed_names << name;
+         signed_ids.insert( US_GmpEsignStatus::personIdOf( name ) );
          //line looks like "12. Name(SIGNED: APPROVE)" or "12. Name(SIGNED)"
          if ( line.contains( "SIGNED:" ) )
          {
@@ -192,41 +187,20 @@ RoleMerge mergeRole( const QString& existing_ora, const QString& new_ora )
       }
    }
 
-   //Already eSigned: always kept
-   for ( const QString& n : signed_names )
+   QStringList           requested = new_ora.contains( "cannot be reassigned" ) ? QStringList() : namesFromLines( new_ora );
+   const US_GmpRoleMerge merged    = US_GmpAssignment::mergeRole(
+      stored, signed_ids, requested.isEmpty() ? std::nullopt : std::optional<QStringList>( requested ) );
+
+   RoleMerge r;
+   r.names   = merged.names;
+   r.to_sign = merged.toSign;
+   for ( const QString& n : merged.names )
    {
-      r.names << n;
-      r.html += n + signedLabelHtml( signed_decision.value( n ) ) + "<br>";
+      r.html += n +
+                ( merged.toSign.contains( n ) ? QString( "(<font color=\"Blue\"><b>NOT SIGNED</b></font>)" )
+                                              : signedLabelHtml( signed_decision.value( n ) ) ) +
+                "<br>";
    }
-
-   //Locked role (all eSigned): nothing more to add
-   if ( new_ora.contains( "cannot be reassigned" ) )
-   {
-      return r;
-   }
-
-   //Parties requested for this role (no blanks, no duplicates, none already signed)
-   QStringList requested = namesFromLines( new_ora );
-   bool        specified = !requested.isEmpty();
-   QStringList new_names;
-   for ( const QString& n : requested )
-   {
-      if ( !signed_names.contains( n ) )
-      {
-         new_names << n;
-      }
-   }
-
-   //Nothing specified -> keep the not-yet-signed parties as they are
-   QStringList to_add = specified ? new_names : unsigned_names;
-
-   for ( const QString& n : to_add )
-   {
-      r.names << n;
-      r.to_sign << n;
-      r.html += n + "(<font color=\"Blue\"><b>NOT SIGNED</b></font>)<br>";
-   }
-
    return r;
 }
 
@@ -3330,11 +3304,12 @@ void US_eSignaturesGMP::assignOperRevs_sa( void )
   QString     revs_updated  = revs.html;
   QString     apprs_updated = apprs.html;
 
-  //those who still have to eSign (a person holding several roles is listed once)
-  QStringList updated_to_sign_list;
-  appendUnique( updated_to_sign_list, opers.to_sign );
-  appendUnique( updated_to_sign_list, revs.to_sign );
-  appendUnique( updated_to_sign_list, apprs.to_sign );
+  //those who still have to eSign, in order, each person once
+  US_GmpRoleMerge role_opers, role_revs, role_apprs;
+  role_opers.toSign                = opers.to_sign;
+  role_revs.toSign                 = revs.to_sign;
+  role_apprs.toSign                = apprs.to_sign;
+  QStringList updated_to_sign_list = US_GmpAssignment::toSign( { role_opers, role_revs, role_apprs } );
 
   //JSON arrays for the DB
   QString operListJsonArray = jsonToString( namesToJsonArray( opers.names ) );
@@ -3875,38 +3850,21 @@ QString US_eSignaturesGMP::compose_updated_admin_logJson( int u_ID, QString u_fn
 							  QString old_revs, QString new_revs,
 							  QString old_apprs, QString new_apprs )
 {
-  QString e_logJson   = eSign_details[ "createUpdateLogJson" ];
+   QString comment = "Operator(s) replacement:" + compare_ora_lists( old_opers, new_opers ) + ";" +
+                     "Reviewer(s) replacement:" + compare_ora_lists( old_revs, new_revs ) + ";" +
+                     "Approver(s) replacement:" + compare_ora_lists( old_apprs, new_apprs );
 
-  QJsonDocument jsonDoc = QJsonDocument::fromJson( e_logJson.toUtf8() );
-  if (!jsonDoc.isObject())
-    {
+   QString current_date = QDateTime::currentDateTime().toString( "MM-dd-yyyy hh:mm:ss" );
+
+   //Appended portion: "Updated by (N)":[{ Person, timeDate, Comment }]
+   QString logJson;
+   if ( !US_GmpAssignment::withUpdate(
+           eSign_details["createUpdateLogJson"], personLabel( u_ID, u_fname, u_lname ), current_date, comment, {}, logJson ) )
+   {
       qDebug() << "compose_updated_admin_logJson(): createUpdateLogJson: NOT a JSON Doc !!";
-      return e_logJson;
-    }
-
-    QJsonObject logObj = jsonDoc.object();
-
-    //count keys containing "Updated by":
-    int         update_count = 0;
-    for ( const QString& key : logObj.keys() )
-    {
-       if ( key.contains( "Updated by" ) )
-       {
-          ++update_count;
-       }
-    }
-
-    QString comment = "Operator(s) replacement:" + compare_ora_lists( old_opers, new_opers ) + ";" +
-                      "Reviewer(s) replacement:" + compare_ora_lists( old_revs, new_revs ) + ";" +
-                      "Approver(s) replacement:" + compare_ora_lists( old_apprs, new_apprs );
-
-    QString current_date = QDateTime::currentDateTime().toString( "MM-dd-yyyy hh:mm:ss" );
-
-    //Appended portion: "Updated by (N)":[{ Person, timeDate, Comment }]
-    logObj[QString( "Updated by (%1)" ).arg( update_count )] =
-       QJsonArray{ buildLogEntry( personLabel( u_ID, u_fname, u_lname ), current_date, comment ) };
-
-    return jsonToString( logObj );
+      return eSign_details["createUpdateLogJson"];
+   }
+   return logJson;
 }
 
 //check for ora lists

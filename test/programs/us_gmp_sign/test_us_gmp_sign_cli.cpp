@@ -195,3 +195,26 @@ TEST_F( US_GmpSignCli, SelfTestNeedsTheBundleManifest )
    EXPECT_TRUE( changed.err.contains( "bin/us_gmp_sign" ) );
 }
 } // namespace
+
+TEST_F( US_GmpSignCli, VersionAndReassignNeedNoWorkDirectoryAndCheckTheirInput )
+{
+   QStringList args = signArgs();
+   args.removeAt( args.indexOf( "--work-dir" ) + 1 );
+   args.removeAll( "--work-dir" );
+   for ( const QString& command : { QString( "version" ), QString( "reassign" ) } )
+   {
+      args[0]     = command;
+      const Ran r = run( exe, args, "{\"autoflow_id\":\"345\"}", home.path() );
+      EXPECT_EQ( r.exitCode, 5 ) << command.toStdString();
+      EXPECT_EQ( onlyJson( r.out ).value( "result" ).toString(), QString( "invalid" ) );
+   }
+   args[0]     = "version";
+   const Ran r = run( exe, args, "{\"autoflow_id\":345}", home.path() );
+   EXPECT_EQ( r.exitCode, 6 ) << r.err.toStdString();
+   EXPECT_EQ( onlyJson( r.out ).value( "result" ).toString(), QString( "failed" ) );
+   EXPECT_FALSE( r.err.contains( "db-secret-value" ) );
+   EXPECT_EQ( everything( home.path() ), QStringList() );
+
+   args[0] = "unsign";
+   EXPECT_EQ( run( exe, args, "{}", home.path() ).exitCode, 5 );
+}

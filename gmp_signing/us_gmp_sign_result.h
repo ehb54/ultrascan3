@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QString>
+#include <QStringList>
 
 //! What happened to a request.  Each has the program's exit code.
 enum class US_GmpOutcome
@@ -28,6 +29,7 @@ struct US_GmpSignResult
    QDateTime     signedAt;      //!< the recorded signing time (UTC), when there is one
    bool          allSigned    = false;
    int           nextSignerID = 0; //!< the person to sign next, or 0
+   QStringList   toSign;           //!< after a reassignment: who signs, in order; else empty
 
    static US_GmpSignResult make( US_GmpOutcome outcome, const QString& reason, const QString& message );
 
@@ -40,7 +42,7 @@ struct US_GmpSignResult
    int exitCode() const { return exitCode( outcome ); }
 
    //! The program's output: result, reason, message, signed_at, all_signed
-   //! and next_signer_id, compact.  signed_at and next_signer_id are null
+   //! and next_signer_id, compact, plus to_sign when it is not empty.  signed_at and next_signer_id are null
    //! when there is none.  This is also the receipt an operation record keeps.
    QByteArray toJson() const;
 

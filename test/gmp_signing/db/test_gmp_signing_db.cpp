@@ -1533,3 +1533,278 @@ TEST_F( US_GmpSigningDesktopRecord, SigningInOrderMatchesTheDesktopsRecord )
    compare( "final", snapshot() );
 }
 } // namespace
+
+// Changing who signs by person ID, as us_gmp_sign's reassign does: the run is
+// owned by 102 and uses instrument 5, on which 1 and 50 hold permits; 50 and
+// 103 are reviewers and 102 an approver.
+class US_GmpAssign : public US_GmpSigningDb
+{
+   protected:
+      void SetUp() override
+      {
+         US_GmpSigningDb::SetUp();
+         admin.exec( QString( "DELETE FROM autoflow WHERE ID = %1" ).arg( kRun ) );
+         admin.exec( QString( "DELETE FROM autoflowHistory WHERE ID = %1" ).arg( kRun ) );
+         admin.exec( "DELETE FROM permits" );
+         admin.exec( "DELETE FROM protocol WHERE description = 'GMP-Prot'" );
+         admin.exec( QString( "INSERT INTO autoflow ( ID, protName, runName, status, invID, gmpRun ) VALUES ( %1, 'GMP-Prot', "
+                              "'GMP-Run-Alpha', 'E-SIGNATURES', 102, 'YES' )" )
+                        .arg( kRun ) );
+         admin.exec( "INSERT INTO protocol ( protocolGUID, description, xml, optimaHost ) VALUES ( "
+                     "'6f1c1e5e-0000-4000-8000-0000000000c0', 'GMP-Prot', "
+                     "'<?xml version=\"1.0\"?><ProtocolData><protocol><rotor rotor=\"R\" instid=\"5\" instname=\"Optima\"/>"
+                     "</protocol></ProtocolData>', 'h' )" );
+         admin.exec( "INSERT INTO permits ( personID, instrumentID ) VALUES ( 1, 5 ), ( 50, 5 ), ( 103, 6 )" );
+         admin.exec( "UPDATE people SET gmpReviewerRole = 'REVIEWER' WHERE personID IN ( 50, 103 )" );
+         admin.exec( "UPDATE people SET gmpReviewerRole = 'APPROVER' WHERE personID = 102" );
+      }
+
+      US_GmpAssignRequest assignment( const QByteArray& version, int adminID = kService ) const
+      {
+         US_GmpAssignRequest q;
+         q.operationID     = QUuid( QString( "6f1c1e5e-0000-4000-8000-0000000000c1" ) );
+         q.autoflowID      = kRun;
+         q.admin           = { adminID, guidOf( adminID ) };
+         q.expectedVersion = version;
+         q.confirmMethod   = "password";
+         q.confirmedAt     = "2026-11-30T10:00:00Z";
+         return q;
+      }
+
+      static QList<int> ids( const QList<US_GmpCandidate>& people )
+      {
+         QList<int> out;
+         for ( const US_GmpCandidate& c : people )
+         {
+            out << c.personID;
+         }
+         return out;
+      }
+};
+
+TEST_F( US_GmpAssign, CandidatesFollowEachRolesRule )
+{
+   US_GmpDbSigningStore                     store( connector(), kClient, 5 );
+   const US_GmpResult<US_GmpAssignmentView> view = store.candidates( kRun );
+   ASSERT_EQ( view.status, US_GmpStoreStatus::Ok ) << view.error.toStdString();
+   EXPECT_EQ( view.value.version, store.version( kRun ).value );
+   EXPECT_EQ( ids( view.value.operators ), QList<int>( { 1, 50 } ) );
+   EXPECT_EQ( ids( view.value.reviewers ), QList<int>( { 50, 103 } ) );
+   EXPECT_EQ( ids( view.value.approvers ), QList<int>{ 102 } );
+   EXPECT_EQ( view.value.reviewers.at( 0 ).label, QString( "50. L50, F50" ) );
+
+   // Someone who signed in one role is offered for no other; an inactive
+   // person for none.
+   admin.exec( "UPDATE people SET gmpReviewerRole = 'REVIEWER' WHERE personID = 1" );
+   admin.exec( "UPDATE people SET activated = 0 WHERE personID = 50" );
+   ASSERT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Completed );
+   const US_GmpResult<US_GmpAssignmentView> after = store.candidates( kRun );
+   ASSERT_EQ( after.status, US_GmpStoreStatus::Ok ) << after.error.toStdString();
+   EXPECT_EQ( ids( after.value.operators ), QList<int>{ 1 } );
+   EXPECT_EQ( ids( after.value.reviewers ), QList<int>{ 103 } );
+
+   // Without a protocol there is no instrument, so no operator.
+   admin.exec( "DELETE FROM protocol WHERE description = 'GMP-Prot'" );
+   EXPECT_TRUE( store.candidates( kRun ).value.operators.isEmpty() );
+}
+
+TEST_F( US_GmpAssign, ReassignByIdKeepsSignaturesAndIsRecordedOnce )
+{
+   ASSERT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Completed );
+   US_GmpDbSigningStore store( connector(), "us_gmp_sign test", 5 );
+   US_GmpAssignRequest  q                    = assignment( store.version( kRun ).value );
+   q.reviewers                               = QList<int>{ 50 };
+   const US_GmpResult<US_GmpSignResult> done = store.assign( q );
+   ASSERT_EQ( done.status, US_GmpStoreStatus::Ok ) << done.reason.toStdString() << ": " << done.error.toStdString();
+   EXPECT_EQ( done.value.toSign, QStringList( { "50. L50, F50", "102. Test, Level2" } ) );
+   EXPECT_EQ( done.value.nextSignerID, 50 );
+
+   const QStringList row =
+      admin.row( QString( "SELECT operatorListJson, reviewersListJson, approversListJson, eSignStatusJson, createUpdateLogJson "
+                          "FROM autoflowGMPReportEsign WHERE ID = %1" )
+                    .arg( kEsign ),
+                 5 );
+   EXPECT_EQ( row[0], R"(["1. Admin_UL4, Admin"])" );
+   EXPECT_EQ( row[1], R"(["50. L50, F50"])" );
+   EXPECT_EQ( row[2], R"(["102. Test, Level2"])" );
+   const QJsonObject state = QJsonDocument::fromJson( row[3].toUtf8() ).object();
+   EXPECT_EQ( state.value( "to_sign" ).toArray(), QJsonArray( { "50. L50, F50", "102. Test, Level2" } ) );
+   EXPECT_EQ( state.value( "signed" ).toArray().size(), 1 );
+   EXPECT_TRUE( state.value( "signed" ).toArray().at( 0 ).toObject().contains( "1. Admin_UL4, Admin" ) );
+   const QJsonObject entry =
+      QJsonDocument::fromJson( row[4].toUtf8() ).object().value( "Updated by (0)" ).toArray().at( 0 ).toObject();
+   EXPECT_EQ( entry.value( "Person" ).toString(), QString( "900. L900, F900" ) );
+   EXPECT_EQ( entry.value( "Comment" ).toString(),
+              QString( "Operator(s) replacement:NONE;Reviewer(s) replacement:(103. Test, Level3) to (50. L50, F50);"
+                       "Approver(s) replacement:NONE" ) );
+   EXPECT_EQ( entry.value( "ConfirmMethod" ).toString(), QString( "password" ) );
+   EXPECT_EQ( entry.value( "ConfirmedAt" ).toString(), QString( "2026-11-30T10:00:00Z" ) );
+   EXPECT_EQ( admin.row( "SELECT kind, actingPersonID, client FROM operationRecord WHERE operationID = "
+                         "'6f1c1e5e-0000-4000-8000-0000000000c1'",
+                         3 ),
+              QStringList() << "gmp.reassign" << QString::number( kService ) << "us_gmp_sign test" );
+   expectStagesFree();
+
+   // A retry returns the receipt and writes nothing; other values under the
+   // same ID are a different request.
+   const QString rowVersion = admin.one( QString( "SELECT rowVersion FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) );
+   const US_GmpResult<US_GmpSignResult> again = store.assign( q );
+   ASSERT_EQ( again.status, US_GmpStoreStatus::Ok ) << again.error.toStdString();
+   EXPECT_EQ( again.value.toSign, done.value.toSign );
+   US_GmpAssignRequest other = q;
+   other.reviewers           = QList<int>{ 103 };
+   EXPECT_EQ( store.assign( other ).reason, QString( "request_mismatch" ) );
+   EXPECT_EQ( admin.one( QString( "SELECT rowVersion FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ), rowVersion );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'gmp.reassign'" ), "1" );
+
+   // The new reviewer signs next.
+   ASSERT_EQ( sign( 50, request( "6f1c1e5e-0000-4000-8000-0000000000c2", 50 ) ).outcome, US_GmpOutcome::Completed );
+}
+
+TEST_F( US_GmpAssign, EveryRuleRefusesAndWritesNothing )
+{
+   ASSERT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Completed );
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   const QByteArray     version = store.version( kRun ).value;
+   const QString       before = admin.one( QString( "SELECT rowVersion FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) );
+   auto                reason = [&]( US_GmpAssignRequest q ) { return store.assign( q ).reason.toStdString(); };
+
+   US_GmpAssignRequest q = assignment( version );
+   q.reviewers           = QList<int>{ 102 };
+   EXPECT_EQ( reason( q ), "person_not_eligible" ); // an approver, not a reviewer
+   q.reviewers.reset();
+   q.operators = QList<int>{ 50 };
+   EXPECT_EQ( reason( q ), "role_complete" ); // the operator has signed
+   q.operators.reset();
+   q.reviewers = QList<int>{ 103 };
+   EXPECT_EQ( reason( q ), "no_change" );
+   q.reviewers.reset();
+   q.approvers = QList<int>{ 50, 102 };
+   EXPECT_EQ( reason( q ), "person_not_eligible" ); // 50 is a reviewer, not an approver
+   q.approvers.reset();
+
+   // Level 2 may change only their own runs: 102 owns the run, 103 does not.
+   US_GmpAssignRequest notOwner = assignment( version, 103 );
+   notOwner.reviewers           = QList<int>{ 50 };
+   EXPECT_EQ( reason( notOwner ), "not_permitted" );
+   US_GmpAssignRequest wrongGuid = assignment( version );
+   wrongGuid.admin.personGUID    = guidOf( 1 );
+   wrongGuid.reviewers           = QList<int>{ 50 };
+   EXPECT_EQ( reason( wrongGuid ), "unknown_signer" );
+
+   US_GmpAssignRequest stale                    = assignment( QByteArray( 64, 'a' ) );
+   stale.reviewers                              = QList<int>{ 50 };
+   const US_GmpResult<US_GmpSignResult> changed = store.assign( stale );
+   EXPECT_EQ( changed.status, US_GmpStoreStatus::Changed );
+   EXPECT_EQ( changed.reason, QString( "assignment_changed" ) );
+
+   EXPECT_EQ( admin.one( QString( "SELECT rowVersion FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ), before );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'gmp.reassign'" ), "0" );
+
+   // The owner at level 2 may.
+   US_GmpAssignRequest owner = assignment( version, 102 );
+   owner.reviewers           = QList<int>{ 50 };
+   EXPECT_EQ( store.assign( owner ).status, US_GmpStoreStatus::Ok );
+}
+
+TEST_F( US_GmpAssign, OnePersonOneRoleAndARecordToChange )
+{
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   // 103 holds a permit for instrument 6 only; on instrument 5 too, they may
+   // be an operator, but not while staying a reviewer.
+   admin.exec( "INSERT INTO permits ( personID, instrumentID ) VALUES ( 103, 5 )" );
+   US_GmpAssignRequest q = assignment( store.version( kRun ).value );
+   q.operators           = QList<int>{ 103 };
+   EXPECT_EQ( store.assign( q ).reason, QString( "multiple_roles" ) );
+
+   admin.exec(
+      QString( "UPDATE autoflowGMPReportEsign SET approversListJson = '[\"103. Test, Level3\"]' WHERE ID = %1" ).arg( kEsign ) );
+   q           = assignment( store.version( kRun ).value );
+   q.reviewers = QList<int>{ 50 };
+   EXPECT_EQ( store.assign( q ).reason, QString( "record_inconsistent" ) );
+
+   admin.exec( "DELETE FROM autoflowGMPReportEsign" );
+   q           = assignment( store.version( kRun ).value );
+   q.reviewers = QList<int>{ 50 };
+   EXPECT_EQ( store.assign( q ).reason, QString( "esign_record_missing" ) );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+}
+
+#ifdef US_GMP_SIGN_EXE
+// The version and reassign commands as their caller runs them, without
+// --work-dir.
+TEST_F( US_GmpAssign, ProgramReportsCandidatesAndReassignsAsItsCallerRunsIt )
+{
+   const auto run = [this]( const QString& command, const QJsonObject& input, QJsonObject& out )
+   {
+      QProcess            p;
+      QProcessEnvironment e;
+      e.insert( "PATH", "/usr/bin:/bin" );
+      e.insert( "LANG", "C.UTF-8" );
+      e.insert( "QT_QPA_PLATFORM", "offscreen" );
+      e.insert( "HOME", work.path() );
+      e.insert( "TMPDIR", work.path() );
+      e.insert( "US_DB_PASSWORD", env.password );
+      e.insert( "US_INV_PASSWORD", kServicePassword );
+      p.setProcessEnvironment( e );
+      p.start(
+         US_GMP_SIGN_EXE,
+         { command, "--host", env.host, "--database", env.name, "--user", env.user, "--investigator-guid", guidOf( kService ) } );
+      EXPECT_TRUE( p.waitForStarted() );
+      p.write( QJsonDocument( input ).toJson( QJsonDocument::Compact ) );
+      p.closeWriteChannel();
+      EXPECT_TRUE( p.waitForFinished( 120000 ) );
+      const QByteArray stdoutBytes = p.readAllStandardOutput();
+      EXPECT_EQ( stdoutBytes.count( '\n' ), 1 ) << stdoutBytes.toStdString();
+      out = QJsonDocument::fromJson( stdoutBytes ).object();
+      return p.exitCode();
+   };
+   ASSERT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Completed );
+
+   QJsonObject version;
+   ASSERT_EQ( run( "version", { { "autoflow_id", kRun } }, version ), 0 ) << QJsonDocument( version ).toJson().toStdString();
+   EXPECT_EQ( version.value( "result" ).toString(), QString( "completed" ) );
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   EXPECT_EQ( version.value( "version" ).toString().toLatin1(), store.version( kRun ).value );
+   const QJsonArray reviewers = version.value( "candidates" ).toObject().value( "reviewers" ).toArray();
+   ASSERT_EQ( reviewers.size(), 2 );
+   EXPECT_EQ( reviewers.at( 0 ).toObject(), QJsonObject( { { "person_id", 50 }, { "label", "50. L50, F50" } } ) );
+
+   QJsonObject request{ { "operation_id", "6f1c1e5e-0000-4000-8000-0000000000c3" },
+                        { "autoflow_id", kRun },
+                        { "admin_person_id", kService },
+                        { "admin_guid", guidOf( kService ) },
+                        { "expected_version", version.value( "version" ) },
+                        { "operators", QJsonValue::Null },
+                        { "reviewers", QJsonArray{ 50 } },
+                        { "approvers", QJsonValue::Null },
+                        { "confirm_method", "pam" },
+                        { "confirmed_at", "2026-11-30T10:00:00Z" } };
+   QJsonObject done;
+   ASSERT_EQ( run( "reassign", request, done ), 0 ) << QJsonDocument( done ).toJson().toStdString();
+   EXPECT_EQ( done.value( "result" ).toString(), QString( "completed" ) );
+   EXPECT_EQ( done.value( "to_sign" ).toArray(), QJsonArray( { "50. L50, F50", "102. Test, Level2" } ) );
+   EXPECT_EQ( done.value( "next_signer_id" ).toInt(), 50 );
+   QJsonObject again;
+   EXPECT_EQ( run( "reassign", request, again ), 0 );
+   EXPECT_EQ( again, done );
+   EXPECT_EQ( admin.one( "SELECT client FROM operationRecord WHERE kind = 'gmp.reassign'" ),
+              QString( "us_gmp_sign " ) + US_Version );
+
+   // The page read before the change is stale now.
+   request["operation_id"] = "6f1c1e5e-0000-4000-8000-0000000000c4";
+   request["reviewers"]    = QJsonArray{ 103 };
+   QJsonObject stale;
+   EXPECT_EQ( run( "reassign", request, stale ), 3 );
+   EXPECT_EQ( stale.value( "reason" ).toString(), QString( "assignment_changed" ) );
+   request["expected_version"] = QString::fromLatin1( store.version( kRun ).value );
+   request["reviewers"]        = QJsonArray{ 102 };
+   QJsonObject refused;
+   EXPECT_EQ( run( "reassign", request, refused ), 4 );
+   EXPECT_EQ( refused.value( "reason" ).toString(), QString( "person_not_eligible" ) );
+   request["reviewers"] = QJsonArray{};
+   QJsonObject invalid;
+   EXPECT_EQ( run( "reassign", request, invalid ), 5 );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'gmp.reassign'" ), "1" );
+}
+#endif

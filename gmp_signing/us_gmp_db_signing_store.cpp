@@ -3,6 +3,8 @@
 
 #include "ius_db2.h"
 #include "us_gmp_aggregate_version.h"
+#include "us_gmp_assignment.h"
+#include "us_gmp_esign_status.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -10,6 +12,11 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QDateTime>
+#include <QSet>
+#include <QXmlStreamReader>
+
+#include <algorithm>
 
 const char* const US_GmpDbSigningStore::kind         = "gmp.sign";
 const char* const US_GmpDbSigningStore::reassignKind = "gmp.reassign";
@@ -948,6 +955,497 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::publish( const US_GmpPubl
 
    US_GmpSignResult receipt = US_GmpSignResult::make( US_GmpOutcome::Completed, "", "The report was stored" );
    receipt.nextSignerID     = toSign.at( 0 ).toString().section( '.', 0, 0 ).toInt();
+   if ( !::run( d,
+                QString( "UPDATE operationRecord SET receipt = %1 WHERE operationID = %2" )
+                   .arg( literal( d, QString::fromUtf8( receipt.toJson() ) ), op ),
+                error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( !transaction.commit( error ) )
+   {
+      const int code = d.lastServerErrno();
+      if ( code == kServerLost || code == kServerGone )
+      {
+         return fail< US_GmpSignResult >( US_GmpStoreStatus::Unknown, error );
+      }
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   return R::ok( receipt );
+}
+
+namespace
+{
+const char* const kRoleNames[] = { "operators", "reviewers", "approvers" };
+
+//! The run's owner and protocol name, from autoflow or, once its report is
+//! written, autoflowHistory.  False with an empty \a error when there is no run.
+bool runOf( IUS_DB2& d, int run, int& invID, QString& protocol, QString& error )
+{
+   QList< QStringList > found;
+   if ( !rows( d,
+               QString( "SELECT invID, protName FROM autoflow WHERE ID = %1 UNION ALL "
+                        "SELECT invID, protName FROM autoflowHistory WHERE ID = %1" )
+                  .arg( run ),
+               2, found, error ) )
+   {
+      return false;
+   }
+   if ( found.isEmpty() )
+   {
+      error.clear();
+      return false;
+   }
+   invID    = found[ 0 ][ 0 ].toInt();
+   protocol = found[ 0 ][ 1 ];
+   return true;
+}
+
+//! The instrument the run's protocol names (its rotor's instid), or 0.
+bool instrumentOf( IUS_DB2& d, const QString& protocol, int& instrument, QString& error )
+{
+   instrument = 0;
+   QList< QStringList > found;
+   if ( !rows( d, QString( "SELECT xml FROM protocol WHERE description = %1" ).arg( literal( d, protocol ) ), 1, found, error ) )
+   {
+      return false;
+   }
+   if ( found.isEmpty() )
+   {
+      return true;
+   }
+   QXmlStreamReader xml( found[ 0 ][ 0 ] );
+   while ( !xml.atEnd() )
+   {
+      if ( xml.readNext() == QXmlStreamReader::StartElement && xml.name() == QLatin1String( "rotor" ) )
+      {
+         instrument = xml.attributes().value( "instid" ).toString().toInt();
+         break;
+      }
+   }
+   return true;
+}
+
+//! The people who may take role \a role (0 operators, 1 reviewers, 2
+//! approvers), by ID ascending, as [ID, label]; only \a only when it is not
+//! empty, their rows locked in share mode when \a lock.
+bool eligible( IUS_DB2& d, int role, int instrument, const QList< int >& only, bool lock, QList< US_GmpCandidate >& out,
+               QString& error )
+{
+   out.clear();
+   const QString rule = role == 0 ? QString( "EXISTS ( SELECT 1 FROM permits m WHERE m.personID = p.personID AND "
+                                             "m.instrumentID = %1 )" )
+                                       .arg( instrument )
+                                  : QString( "p.gmpReviewerRole = '%1'" ).arg( role == 1 ? "REVIEWER" : "APPROVER" );
+   QStringList ids;
+   for ( int id : only )
+   {
+      ids << QString::number( id );
+   }
+   QList< QStringList > found;
+   if ( !rows( d,
+               QString( "SELECT p.personID, p.lname, p.fname FROM people p WHERE p.activated = 1 AND p.account_enabled = 1 "
+                        "AND p.userlevel >= 2 AND %1%2 ORDER BY p.personID%3" )
+                  .arg( rule,
+                        ids.isEmpty() ? QString() : " AND p.personID IN ( " + ids.join( ", " ) + " )",
+                        lock ? " LOCK IN SHARE MODE" : "" ),
+               3, found, error ) )
+   {
+      return false;
+   }
+   for ( const QStringList& r : found )
+   {
+      out << US_GmpCandidate{ r[ 0 ].toInt(), US_GmpAssignment::label( r[ 0 ].toInt(), r[ 1 ], r[ 2 ] ) };
+   }
+   return true;
+}
+
+QStringList labelsOf( const QString& jsonArray )
+{
+   QStringList out;
+   for ( const QJsonValue& v : QJsonDocument::fromJson( jsonArray.toUtf8() ).array() )
+   {
+      const QString l = v.toString().trimmed();
+      if ( !l.isEmpty() )
+      {
+         out << l;
+      }
+   }
+   return out;
+}
+
+QSet< int > signedIDs( const US_GmpEsignStatus& status )
+{
+   QSet< int > ids;
+   for ( const US_GmpSignature& s : status.signatures() )
+   {
+      ids.insert( US_GmpEsignStatus::personIdOf( s.label ) );
+   }
+   return ids;
+}
+
+QString jsonArrayOf( const QStringList& labels )
+{
+   return QString::fromUtf8( QJsonDocument( QJsonArray::fromStringList( labels ) ).toJson( QJsonDocument::Compact ) );
+}
+} // namespace
+
+US_GmpResult< US_GmpAssignmentView > US_GmpDbSigningStore::candidates( int autoflowID )
+{
+   using R = US_GmpResult< US_GmpAssignmentView >;
+   QString                          error;
+   const std::unique_ptr< IUS_DB2 > db = connect( error );
+   if ( !db )
+   {
+      return fail< US_GmpAssignmentView >( US_GmpStoreStatus::Failed, "Could not connect: " + error );
+   }
+   IUS_DB2&             d = *db;
+   US_GmpAssignmentView view;
+   QStringList          reportIDs;
+   if ( !aggregateVersion( d, autoflowID, false, view.version, reportIDs, error ) )
+   {
+      return fail< US_GmpAssignmentView >( statusOf( d ), error );
+   }
+   int     invID = 0, instrument = 0;
+   QString protocol;
+   if ( !runOf( d, autoflowID, invID, protocol, error ) )
+   {
+      return error.isEmpty() ? fail< US_GmpAssignmentView >( US_GmpStoreStatus::Refused, "There is no such run", "run_missing" )
+                             : fail< US_GmpAssignmentView >( statusOf( d ), error );
+   }
+   if ( !instrumentOf( d, protocol, instrument, error ) )
+   {
+      return fail< US_GmpAssignmentView >( statusOf( d ), error );
+   }
+
+   // Who signed, and in which role: they stay where they are.
+   QList< QStringList > found;
+   if ( !rows( d,
+               QString( "SELECT operatorListJson, reviewersListJson, approversListJson, eSignStatusJson "
+                        "FROM autoflowGMPReportEsign WHERE autoflowID = %1" )
+                  .arg( autoflowID ),
+               4, found, error ) )
+   {
+      return fail< US_GmpAssignmentView >( statusOf( d ), error );
+   }
+   QList< QSet< int > > signedIn = { {}, {}, {} };
+   if ( !found.isEmpty() )
+   {
+      US_GmpEsignStatus status;
+      QString           ignored;
+      if ( US_GmpEsignStatus::parse( found[ 0 ][ 3 ], status, ignored ) )
+      {
+         const QSet< int > done = signedIDs( status );
+         for ( int role = 0; role < 3; ++role )
+         {
+            for ( const QString& l : labelsOf( found[ 0 ][ role ] ) )
+            {
+               const int id = US_GmpEsignStatus::personIdOf( l );
+               if ( done.contains( id ) )
+               {
+                  signedIn[ role ].insert( id );
+               }
+            }
+         }
+      }
+   }
+
+   QList< US_GmpCandidate >* lists[] = { &view.operators, &view.reviewers, &view.approvers };
+   for ( int role = 0; role < 3; ++role )
+   {
+      QList< US_GmpCandidate > all;
+      if ( !eligible( d, role, instrument, {}, false, all, error ) )
+      {
+         return fail< US_GmpAssignmentView >( statusOf( d ), error );
+      }
+      for ( const US_GmpCandidate& c : all )
+      {
+         bool elsewhere = false;
+         for ( int other = 0; other < 3; ++other )
+         {
+            elsewhere = elsewhere || ( other != role && signedIn[ other ].contains( c.personID ) );
+         }
+         if ( !elsewhere )
+         {
+            *lists[ role ] << c;
+         }
+      }
+   }
+   return R::ok( view );
+}
+
+US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::assign( const US_GmpAssignRequest& q )
+{
+   using R = US_GmpResult< US_GmpSignResult >;
+   auto refuse = []( const QString& message, const QString& reason )
+   { return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, message, reason ); };
+
+   QString                          error;
+   const std::unique_ptr< IUS_DB2 > db = connect( error );
+   if ( !db )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "Could not connect: " + error );
+   }
+   IUS_DB2&         d          = *db;
+   const int        run        = q.autoflowID;
+   const QString    op         = literal( d, q.operationID.toString( QUuid::WithoutBraces ) );
+   const QByteArray requestSha = q.requestSha256();
+
+   if ( !::run( d,
+                QString( "SET @US3_ACTING_ID = %1, @US3_CLIENT = %2, @US3_COORDINATED = 1, "
+                         "SESSION innodb_lock_wait_timeout = %3" )
+                   .arg( q.admin.personID )
+                   .arg( literal( d, client.left( 64 ) ) )
+                   .arg( lockWaitSeconds ),
+                error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   US_DB2Transaction transaction( db.get() );
+   if ( !transaction.begin( error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+
+   // The same locks, in the same order, as a signature.
+   QList< QStringList > found;
+   if ( !rows( d,
+               QString( "SELECT reporting, esigning, IF( claim_is_owned( reporting ), NOT claim_is_expired( reporting ), 0 ) "
+                        "FROM autoflowStages WHERE autoflowID = %1 FOR UPDATE" )
+                  .arg( run ),
+               3, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.isEmpty() )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The run has no stages row", "run_missing" );
+   }
+   if ( found[ 0 ][ 0 ] == "STARTED" || found[ 0 ][ 1 ] == "STARTED" || found[ 0 ][ 2 ] == "1" )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Busy, "The run is being reported or signed", "run_locked" );
+   }
+   QByteArray  version;
+   QStringList reportIDs;
+   if ( !aggregateVersion( d, run, true, version, reportIDs, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( !rows( d,
+               QString( "SELECT personGUID, activated, account_enabled, userlevel, lname, fname FROM people "
+                        "WHERE personID = %1 LOCK IN SHARE MODE" )
+                  .arg( q.admin.personID ),
+               6, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.isEmpty() || found[ 0 ][ 0 ] != q.admin.personGUID )
+   {
+      return refuse( "The administrator is not this person", "unknown_signer" );
+   }
+   const bool    adminActive = found[ 0 ][ 1 ].toInt() != 0 && found[ 0 ][ 2 ].toInt() != 0;
+   const int     adminLevel  = found[ 0 ][ 3 ].toInt();
+   const QString adminLabel  = US_GmpAssignment::label( q.admin.personID, found[ 0 ][ 4 ], found[ 0 ][ 5 ] );
+
+   // The operation record, after the locks: a concurrent attempt with this
+   // ID waits here, then finds the key taken.
+   if ( !::run( d,
+                QString( "INSERT INTO operationRecord ( operationID, kind, roots, actingPersonID, authPersonID, client, "
+                         "requestSHA256 ) VALUES ( %1, %2, %3, %4, NULLIF( @US3_ID, 0 ), @US3_CLIENT, %5 )" )
+                   .arg( op, literal( d, reassignKind ),
+                         literal( d, QString( "[{\"aggregate\":\"gmpReport\",\"id\":%1}]" ).arg( run ) ) )
+                   .arg( q.admin.personID )
+                   .arg( literal( d, QString::fromLatin1( requestSha ) ) ),
+                error ) )
+   {
+      if ( d.lastServerErrno() != kDuplicateKey )
+      {
+         return fail< US_GmpSignResult >( statusOf( d ), error );
+      }
+      if ( !rows( d,
+                  QString( "SELECT requestSHA256, receipt, kind FROM operationRecord WHERE operationID = %1 LOCK IN SHARE MODE" )
+                     .arg( op ),
+                  3, found, error ) )
+      {
+         return fail< US_GmpSignResult >( statusOf( d ), error );
+      }
+      US_GmpSignResult receipt;
+      if ( found.isEmpty() || found[ 0 ][ 2 ] != reassignKind || found[ 0 ][ 0 ].toLatin1() != requestSha ||
+           !US_GmpSignResult::fromJson( found[ 0 ][ 1 ].toUtf8(), receipt ) )
+      {
+         return refuse( "The operation ID belongs to a different request", "request_mismatch" );
+      }
+      return R::ok( receipt );
+   }
+
+   // Who may change this run's signers.
+   int     invID = 0, instrument = 0;
+   QString protocol;
+   if ( !runOf( d, run, invID, protocol, error ) )
+   {
+      return error.isEmpty() ? fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "There is no such run", "run_missing" )
+                             : fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( !adminActive || !( adminLevel >= 3 || ( adminLevel == 2 && invID == q.admin.personID ) ) )
+   {
+      return refuse( "The administrator may not change this run's signers", "not_permitted" );
+   }
+
+   if ( version != q.expectedVersion )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Changed, "The signers changed after they were read",
+                                       "assignment_changed" );
+   }
+
+   // The record, already locked with the aggregate.
+   if ( !rows( d,
+               QString( "SELECT ID, operatorListJson, reviewersListJson, approversListJson, smeListJson, eSignStatusJson, "
+                        "createUpdateLogJson FROM autoflowGMPReportEsign WHERE autoflowID = %1" )
+                  .arg( run ),
+               7, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.isEmpty() )
+   {
+      QList< QStringList > history;
+      if ( !rows( d, QString( "SELECT ID FROM autoflowGMPReportEsignHistory WHERE autoflowID = %1" ).arg( run ), 1, history,
+                  error ) )
+      {
+         return fail< US_GmpSignResult >( statusOf( d ), error );
+      }
+      return history.isEmpty() ? refuse( "The run has no e-signature record", "esign_record_missing" )
+                               : refuse( "Every signature has been collected", "esign_complete" );
+   }
+   const QStringList record = found[ 0 ];
+   US_GmpEsignStatus status;
+   if ( !US_GmpEsignStatus::parse( record[ 5 ], status, error ) )
+   {
+      return refuse( "The e-signature record's state cannot be read: " + error, "record_inconsistent" );
+   }
+   if ( status.toSign().isEmpty() )
+   {
+      return refuse( "Every signature has been collected", "esign_complete" );
+   }
+   const QList< QStringList > before = { labelsOf( record[ 1 ] ), labelsOf( record[ 2 ] ), labelsOf( record[ 3 ] ) };
+   if ( !US_GmpAssignment::multipleRoles( before ).isEmpty() )
+   {
+      return refuse( "The e-signature record lists a person in more than one role", "record_inconsistent" );
+   }
+   const QSet< int > done = signedIDs( status );
+
+   // The requested people, each eligible for the role, their rows locked.
+   if ( !instrumentOf( d, protocol, instrument, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   const std::optional< QList< int > >* requested[] = { &q.operators, &q.reviewers, &q.approvers };
+   QList< US_GmpRoleMerge >             merged;
+   QList< QStringList >                 after;
+   for ( int role = 0; role < 3; ++role )
+   {
+      std::optional< QStringList > labels;
+      const US_GmpRoleMerge        current = US_GmpAssignment::mergeRole( before[ role ], done, std::nullopt );
+      if ( *requested[ role ] )
+      {
+         if ( current.complete )
+         {
+            return refuse( QString( "Everyone in %1 has signed" ).arg( kRoleNames[ role ] ), "role_complete" );
+         }
+         // Someone who signed in this role stays in it, eligible or not.
+         QSet< int > signedHere;
+         for ( const QString& l : before[ role ] )
+         {
+            const int id = US_GmpEsignStatus::personIdOf( l );
+            if ( done.contains( id ) )
+            {
+               signedHere.insert( id );
+            }
+         }
+         QList< US_GmpCandidate > people;
+         if ( !eligible( d, role, instrument, **requested[ role ], true, people, error ) )
+         {
+            return fail< US_GmpSignResult >( statusOf( d ), error );
+         }
+         labels = QStringList();
+         for ( int id : **requested[ role ] )
+         {
+            const auto person = std::find_if( people.begin(), people.end(),
+                                              [ id ]( const US_GmpCandidate& c ) { return c.personID == id; } );
+            if ( person != people.end() )
+            {
+               *labels << person->label;
+            }
+            else if ( !signedHere.contains( id ) )
+            {
+               return refuse( QString( "Person %1 may not be one of the %2" ).arg( id ).arg( kRoleNames[ role ] ),
+                              "person_not_eligible" );
+            }
+         }
+      }
+      merged << US_GmpAssignment::mergeRole( before[ role ], done, labels );
+      after << merged.last().names;
+   }
+   const QList< int > twice = US_GmpAssignment::multipleRoles( after );
+   if ( !twice.isEmpty() )
+   {
+      return refuse( QString( "Person %1 would hold more than one role" ).arg( twice.first() ), "multiple_roles" );
+   }
+   bool changed = false;
+   for ( int role = 0; role < 3; ++role )
+   {
+      changed = changed || !US_GmpAssignment::sameParties( before[ role ], after[ role ] );
+   }
+   if ( !changed )
+   {
+      return refuse( "The signers would not change", "no_change" );
+   }
+
+   // The new state keeps every signature; the log records the change.
+   const QStringList toSign = US_GmpAssignment::toSign( merged );
+   QJsonObject       state  = QJsonDocument::fromJson( record[ 5 ].toUtf8() ).object();
+   state[ "to_sign" ]       = QJsonArray::fromStringList( toSign );
+   if ( !state.contains( "signed" ) )
+   {
+      state[ "signed" ] = QJsonArray();
+   }
+   const QString stateJson = QString::fromUtf8( QJsonDocument( state ).toJson( QJsonDocument::Compact ) );
+   QString       logJson;
+   if ( !US_GmpAssignment::withUpdate( record[ 6 ],
+                                       adminLabel,
+                                       QDateTime::currentDateTime().toString( "MM-dd-yyyy hh:mm:ss" ),
+                                       US_GmpAssignment::changeComment( before, after ),
+                                       { { "ConfirmMethod", q.confirmMethod }, { "ConfirmedAt", q.confirmedAt } },
+                                       logJson ) )
+   {
+      return refuse( "The e-signature record's log cannot be read", "record_inconsistent" );
+   }
+   const QString     eSignID = record[ 0 ];
+   // The SME list is not changed; one never set is written as the empty list
+   // the desktop writes for new records.
+   const QString     sme    = record[ 4 ].trimmed().isEmpty() ? QString( "[]" ) : record[ 4 ];
+   const QStringList values = {
+      jsonArrayOf( after[ 0 ] ), jsonArrayOf( after[ 1 ] ), jsonArrayOf( after[ 2 ] ), sme, stateJson, logJson };
+   if ( !procedure( d, QStringList() << "update_gmp_review_record_by_admin" << eSignID << QString::number( run ) << values, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( !rows( d,
+               QString( "SELECT operatorListJson, reviewersListJson, approversListJson, smeListJson, eSignStatusJson, "
+                        "createUpdateLogJson FROM autoflowGMPReportEsign WHERE ID = %1 AND autoflowID = %2" )
+                  .arg( eSignID, QString::number( run ) ),
+               6, found, error ) )
+   {
+      return fail< US_GmpSignResult >( statusOf( d ), error );
+   }
+   if ( found.size() != 1 || found[ 0 ] != values )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The reassignment did not read back as written" );
+   }
+
+   US_GmpSignResult receipt = US_GmpSignResult::make( US_GmpOutcome::Completed, "", "The signers were reassigned" );
+   receipt.toSign           = toSign;
+   receipt.nextSignerID     = US_GmpEsignStatus::personIdOf( toSign.value( 0 ) );
    if ( !::run( d,
                 QString( "UPDATE operationRecord SET receipt = %1 WHERE operationID = %2" )
                    .arg( literal( d, QString::fromUtf8( receipt.toJson() ) ), op ),

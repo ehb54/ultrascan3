@@ -2,9 +2,11 @@
 // The signing program's input rules, its request hash, and its output.
 #include <gtest/gtest.h>
 
+#include "us_gmp_assign_request.h"
 #include "us_gmp_sign_request.h"
 #include "us_gmp_sign_result.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimeZone>
@@ -191,3 +193,75 @@ TEST( US_GmpSignResult, ExitCodesAreTheProgramContract )
    EXPECT_EQ( US_GmpSignResult::outcomeText( US_GmpOutcome::OutcomeUnknown ), QString( "outcome_unknown" ) );
 }
 } // namespace
+
+// The reassign and version input.
+namespace
+{
+QJsonObject goodAssign()
+{
+   return { { "operation_id", "6f1c1e5e-0000-4000-8000-0000000000c1" },
+            { "autoflow_id", 345 },
+            { "admin_person_id", 900 },
+            { "admin_guid", "00000000-0000-4000-8000-000000000900" },
+            { "expected_version", QString( 64, 'a' ) },
+            { "operators", QJsonValue::Null },
+            { "reviewers", QJsonArray{ 50, 103 } },
+            { "approvers", QJsonValue::Null },
+            { "confirm_method", "password" },
+            { "confirmed_at", "2026-11-30T10:00:00Z" } };
+}
+
+bool parseAssign( const QJsonObject& o, US_GmpAssignRequest& r, QString& error )
+{
+   return US_GmpAssignRequest::fromProgramInput( QJsonDocument( o ).toJson(), r, error );
+}
+} // namespace
+
+TEST( US_GmpAssignRequestTest, ReadsRolesAsIdsOrNull )
+{
+   US_GmpAssignRequest r;
+   QString             error;
+   ASSERT_TRUE( parseAssign( goodAssign(), r, error ) ) << error.toStdString();
+   EXPECT_FALSE( r.operators.has_value() );
+   EXPECT_EQ( *r.reviewers, QList<int>( { 50, 103 } ) );
+   EXPECT_EQ( r.admin.personID, 900 );
+   EXPECT_EQ( r.expectedVersion, QByteArray( 64, 'a' ) );
+   // The hash leaves out the operation ID and tells null from a list.
+   US_GmpAssignRequest same = r;
+   same.operationID         = QUuid::createUuid();
+   EXPECT_EQ( same.requestSha256(), r.requestSha256() );
+   same.operators = QList<int>{ 1 };
+   EXPECT_NE( same.requestSha256(), r.requestSha256() );
+}
+
+TEST( US_GmpAssignRequestTest, RefusesAnythingElse )
+{
+   const QList<QPair<QString, QJsonValue>> bad = {
+      { "reviewers", QJsonArray{} }, { "reviewers", QJsonArray{ 0 } }, { "reviewers", QJsonArray{ "50" } },
+      { "approvers", "102" },        { "expected_version", "ABC" },    { "admin_guid", "x" },
+      { "operation_id", "x" },       { "confirmed_at", "yesterday" },  { "confirm_method", "Pass Word" },
+      { "autoflow_id", -1 }
+   };
+   for ( const auto& b : bad )
+   {
+      QJsonObject o = goodAssign();
+      o[b.first]    = b.second;
+      US_GmpAssignRequest r;
+      QString             error;
+      EXPECT_FALSE( parseAssign( o, r, error ) ) << b.first.toStdString();
+      EXPECT_TRUE( error.startsWith( b.first ) ) << error.toStdString();
+   }
+   QJsonObject extra = goodAssign();
+   extra["sme"]      = QJsonValue::Null;
+   US_GmpAssignRequest r;
+   QString             error;
+   EXPECT_FALSE( parseAssign( extra, r, error ) );
+   QJsonObject missing = goodAssign();
+   missing.remove( "approvers" );
+   EXPECT_FALSE( parseAssign( missing, r, error ) );
+
+   int id = 0;
+   EXPECT_TRUE( US_GmpAssignRequest::autoflowFromProgramInput( R"({"autoflow_id":345})", id, error ) );
+   EXPECT_EQ( id, 345 );
+   EXPECT_FALSE( US_GmpAssignRequest::autoflowFromProgramInput( R"({"autoflow_id":345,"x":1})", id, error ) );
+}
