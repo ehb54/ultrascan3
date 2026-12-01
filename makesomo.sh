@@ -87,6 +87,43 @@ if [ $ISWIN -eq 1 ]; then
   exit 0
 fi
 
+# SOMO looks for its manual in $ULTRASCAN/somo/doc. Without it, a user's first run tries to create it and
+# exits if it can't. Link it to us_somo/somo/doc, or stop here with exit status 1, so that
+# "makeall.sh && makesomo.sh" callers report the failure.
+if [ "`uname -s`" = "Linux" ]; then
+    SOMODOC="$ULTRASCAN/somo/doc"
+    SOMODOCSRC="$SOMO3/somo/doc"
+
+    if [ ! -d "$SOMODOCSRC" ]; then
+        echo "ERROR: $SOMODOCSRC is not a directory"
+        exit 1
+    fi
+
+    # -ef: both name the same directory, so a correct link is left alone
+    if [ ! "$SOMODOC" -ef "$SOMODOCSRC" ]; then
+        # A broken link, or an empty directory (SOMO makes one when it can), holds nothing: replace it
+        if [ -L "$SOMODOC" ] && [ ! -e "$SOMODOC" ]; then
+            rm "$SOMODOC"
+        elif [ -d "$SOMODOC" ] && [ ! -L "$SOMODOC" ]; then
+            rmdir "$SOMODOC" 2>/dev/null
+        fi
+
+        # Anything else is someone's data or their own link: leave it and stop
+        if [ -e "$SOMODOC" ] || [ -L "$SOMODOC" ]; then
+            echo "ERROR: $SOMODOC exists and is not a link to $SOMODOCSRC, manually fix"
+            exit 1
+        fi
+
+        echo "creating $SOMODOC symlink"
+        ln -s "$SOMODOCSRC" "$SOMODOC"
+    fi
+
+    if [ ! "$SOMODOC" -ef "$SOMODOCSRC" ]; then
+        echo "ERROR: could not link $SOMODOC to $SOMODOCSRC"
+        exit 1
+    fi
+fi
+
 # Do makes for Linux,Mac
 echo "rsync -av --exclude .svn $SOMO3/etc $ULTRASCAN"
 rsync -av --exclude .svn $SOMO3/etc $ULTRASCAN
