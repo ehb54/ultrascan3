@@ -1,6 +1,7 @@
 //! \file us_passwd.cpp
 #include "us_passwd.h"
 #include "us_credential_source.h"
+#include "us_notify.h"
 #include "us_session.h"
 #include <QApplication>
 
@@ -49,7 +50,7 @@ class DialogSource : public US_CredentialSource
 
       void rejected() override
       {
-         QMessageBox::information( anchor, US_Passwd::tr( "Password Error" ), US_Passwd::tr( "The password is incorrect." ) );
+         US_Notify::information( anchor, US_Passwd::tr( "Password Error" ), US_Passwd::tr( "The password is incorrect." ) );
       }
 
       int maxAttempts() const override
@@ -62,7 +63,7 @@ class DialogSource : public US_CredentialSource
 };
 } // namespace
 
-QString US_Passwd::getPasswd( void  )
+QString US_Passwd::getPasswd( void )
 {
    US_Session& session = US_Session::instance();
 
@@ -78,41 +79,47 @@ QString US_Passwd::getPasswd( void  )
       const US_Session::Result result = session.unlockWithPromptSources();
       if ( result != US_Session::Result::Ok )
       {
-         qWarning().noquote() << "Error:" << US_Session::describe( result );
+         US_Notify::critical( anchor_window( this ), tr( "Password Error" ), US_Session::describe( result ) );
          return QString();
       }
       return session.masterKey();
    }
 
-  // A headless run has no one to answer the password dialog.
-  if ( qApp != nullptr && qApp->property( "us3_headless" ).toBool() )
-  {
-     qWarning() << "Error: the master password is not available to this "
-                   "headless run; start UltraScan to unlock the database, "
-                   "or use --no-db";
-     return QString();
-  }
+   // A headless run has no one to answer the password dialog.
+   if ( qApp != nullptr && qApp->property( US_Notify::HeadlessProperty ).toBool() )
+   {
+      US_Notify::critical( anchor_window( this ),
+                           tr( "Password Error" ),
+                           tr( "The master password is not available to this headless run; "
+                               "start UltraScan to unlock the database, or use --no-db" ) );
+      return QString();
+   }
 
-  // See if the master pasword has been set
-  if ( !US_Session::isPasswordSet() )
-  {
-     QMessageBox::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
+   // See if the master pasword has been set
+   if ( !US_Session::isPasswordSet() )
+   {
+      US_Notify::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
 
-     return QString();
-  }
+      return QString();
+   }
 
-  // Ask until the password matches or the user cancels; unlock caches it.
-  DialogSource dialog( anchor_window( this ) );
-  if ( session.unlock( dialog ) != US_Session::Result::Ok )
-  {
-     return QString();
-  }
+   // Ask until the password matches or the user cancels; unlock caches it.
+   DialogSource             dialog( anchor_window( this ) );
+   const US_Session::Result result = session.unlock( dialog );
+   if ( result != US_Session::Result::Ok )
+   {
+      if ( result != US_Session::Result::Cancelled )
+      {
+         US_Notify::information( anchor_window( this ), tr( "Password Error" ), US_Session::describe( result ) );
+      }
+      return QString();
+   }
 
-  return session.masterKey();
+   return session.masterKey();
 }
 
 
-QMap < QString, QString >  US_Passwd::getPasswd_auditTrail( QString title, QString i_text, QString user_s )
+QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i_text, QString user_s )
 {
    QMap<QString, QString> form_map;
    QString                pw;
@@ -120,7 +127,15 @@ QMap < QString, QString >  US_Passwd::getPasswd_auditTrail( QString title, QStri
    // See if the master pasword has been set
    if ( !US_Session::isPasswordSet() )
    {
-      QMessageBox::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
+      US_Notify::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
+
+      return form_map;
+   }
+
+   if ( !US_Session::isHashFormatKnown() )
+   {
+      US_Notify::information(
+         anchor_window( this ), tr( "Password Error" ), US_Session::describe( US_Session::Result::UnknownFormat ) );
 
       return form_map;
    }
@@ -135,7 +150,6 @@ QMap < QString, QString >  US_Passwd::getPasswd_auditTrail( QString title, QStri
       QFont        font_d = dialog.property( "font" ).value<QFont>();
       QFontMetrics fm( font_d );
       int          pixelsWide = fm.horizontalAdvance( dialog.windowTitle() );
-      qDebug() << "pixelsWide -- " << pixelsWide;
       dialog.setMinimumWidth( pixelsWide * 3 );
       QFormLayout form( &dialog );
 
@@ -176,77 +190,80 @@ QMap < QString, QString >  US_Passwd::getPasswd_auditTrail( QString title, QStri
       QStringList          form_labels_radio = { "Approve", "Reject" };
       if ( title.contains( "GMP e-Signing Form" ) )
       {
-	QHBoxLayout *hLayout = new QHBoxLayout();
-	for(int i = 0; i < form_labels_radio.size(); ++i)
-	  {
-	    QRadioButton *radioB = new QRadioButton(form_labels_radio[i]);
-	    radioB->setObjectName( form_labels_radio[i] );
+         QHBoxLayout* hLayout = new QHBoxLayout();
+         for ( int i = 0; i < form_labels_radio.size(); ++i )
+         {
+            QRadioButton* radioB = new QRadioButton( form_labels_radio[i] );
+            radioB->setObjectName( form_labels_radio[i] );
 
-	    if ( form_labels_radio[i] == QString("Approve") )
-	      radioB->setChecked(true);
-	    
-	    hLayout->addWidget(radioB);
-	    fields_radio << radioB;
-	  }
-	form.addRow( "DECISION:", hLayout);
-      }  
-    // Add some standard buttons (Cancel/Ok) at the bottom of the dialog
-    QDialogButtonBox buttonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-			       Qt::Horizontal, &dialog);
-    form.addRow(&buttonBox);
-    connect(&buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(&buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    
-    // Show the dialog as modal
-    if (dialog.exec() == QDialog::Accepted)
-      {
-	// If the user didn't dismiss the dialog, do something with the fields
-	foreach(QLineEdit * lineEdit, fields)
-	  {
-        // The password is checked here and never returned to the caller.
-        if ( lineEdit->objectName() == "Master Password:" )
-        {
-           pw = lineEdit->text();
-           continue;
-        }
-         qDebug() << "Audit form field:" << lineEdit->objectName();
+            if ( form_labels_radio[i] == QString( "Approve" ) )
+            {
+               radioB->setChecked( true );
+            }
 
-         form_map[lineEdit->objectName()] = lineEdit->text();
-     }
-     //for e-Sigs, capture Approve/Reject status to form_map
-     foreach ( QRadioButton* radioB, fields_radio )
-     {
-        if ( radioB->isChecked() )
-        {
-           qDebug() << "RadioB checked-- " << radioB->objectName();
-           form_map["Decision:"] = radioB->objectName();
-        }
-     }
+            hLayout->addWidget( radioB );
+            fields_radio << radioB;
+         }
+         form.addRow( "DECISION:", hLayout );
       }
-    else 
+      // Add some standard buttons (Cancel/Ok) at the bottom of the dialog
+      QDialogButtonBox buttonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Horizontal, &dialog );
+      form.addRow( &buttonBox );
+      connect( &buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept );
+      connect( &buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
+
+      // Show the dialog as modal
+      if ( dialog.exec() == QDialog::Accepted )
       {
-	form_map. clear();
-	reject_chosen = true;
+         // If the user didn't dismiss the dialog, do something with the fields
+         foreach ( QLineEdit* lineEdit, fields )
+         {
+            // The password is checked here and never returned to the caller.
+            if ( lineEdit->objectName() == "Master Password:" )
+            {
+               pw = lineEdit->text();
+               continue;
+            }
+            qDebug() << "Audit form field:" << lineEdit->objectName();
+
+            form_map[lineEdit->objectName()] = lineEdit->text();
+         }
+         //for e-Sigs, capture Approve/Reject status to form_map
+         foreach ( QRadioButton* radioB, fields_radio )
+         {
+            if ( radioB->isChecked() )
+            {
+               qDebug() << "RadioB checked-- " << radioB->objectName();
+               form_map["Decision:"] = radioB->objectName();
+            }
+         }
+      }
+      else
+      {
+         form_map.clear();
+         reject_chosen = true;
       }
 
-    //break if Cancelled
-    if ( reject_chosen )
-       break;
+      //break if Cancelled
+      if ( reject_chosen )
+      {
+         break;
+      }
 
-    // Check the password; a sign-off never uses or updates the cached unlock.
-    const bool pw_ok = US_Session::instance().confirm( title, pw ) == US_Session::Result::Ok;
+      // Check the password; a sign-off never uses or updates the cached unlock.
+      const bool pw_ok = US_Session::instance().confirm( title, pw ) == US_Session::Result::Ok;
 
-    if ( pw_ok && !form_map["Comment:"].isEmpty() )
-    {
-       break;
-    }
+      if ( pw_ok && !form_map["Comment:"].isEmpty() )
+      {
+         break;
+      }
 
-    QMessageBox::critical( anchor_window( this ),
+      US_Notify::critical( anchor_window( this ),
                            tr( "No Comment and/or Password Error" ),
                            tr( "<font color='red'><b>ERROR:</b></font> The Comment field is empty, "
                                "or the password is incorrect." ) );
    }
 
 
-  return form_map;
+   return form_map;
 }

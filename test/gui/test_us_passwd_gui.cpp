@@ -1,14 +1,14 @@
 //! \file test_us_passwd_gui.cpp
 // US_Passwd's dialogs, retry loop and caching, driven through the modal
-// dialogs it opens. The session uses an in-memory store so the user's shared
-// memory is never touched.
+// dialogs it opens. Its messages are recorded through US_Notify instead of
+// shown. The session uses an in-memory store so the user's shared memory is
+// never touched.
 
 #include "us3_gui_test_main.h"
 
 #include <QDialogButtonBox>
 #include <QInputDialog>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QTimer>
@@ -42,6 +42,35 @@ class MemoryStore : public US_Session::Store
       QString value;
 };
 
+// Records each message US_Passwd reports, instead of showing it.
+class RecordingNotifier : public US_Notifier
+{
+   public:
+      struct Message
+      {
+            Kind    kind;
+            QString title;
+            QString text;
+      };
+
+      void notify( Kind kind, QWidget*, const QString& title, const QString& text ) override
+      {
+         messages << Message{ kind, title, text };
+      }
+
+      QStringList texts() const
+      {
+         QStringList result;
+         for ( const Message& message : messages )
+         {
+            result << message.text;
+         }
+         return result;
+      }
+
+      QList<Message> messages;
+};
+
 // Answers each modal dialog in turn with the next scripted action, and
 // records what each dialog showed.
 class DialogScript : public QObject
@@ -70,14 +99,7 @@ class DialogScript : public QObject
             return;
          }
          last = modal;
-         if ( auto* box = qobject_cast<QMessageBox*>( modal ) )
-         {
-            seen << box->text();
-         }
-         else
-         {
-            seen << modal->windowTitle();
-         }
+         seen << modal->windowTitle();
          actions.takeFirst()( modal );
       }
 
@@ -100,11 +122,6 @@ DialogScript::Action typePassword( const QString& password )
 DialogScript::Action cancel()
 {
    return []( QWidget* w ) { qobject_cast<QDialog*>( w )->reject(); };
-}
-
-DialogScript::Action acknowledge()
-{
-   return []( QWidget* w ) { qobject_cast<QDialog*>( w )->accept(); };
 }
 
 DialogScript::Action fillSignoff( const QString& comment, const QString& password )
@@ -134,18 +151,6 @@ class HandingProvider : public IUS_DBProvider
       int      opened = 0;
 };
 
-class RecordingNotifier : public US_Notifier
-{
-   public:
-      void notify( Kind kind, QWidget*, const QString& title, const QString& text ) override
-      {
-         kinds << kind;
-         messages << title + ": " + text;
-      }
-
-      QList<Kind> kinds;
-      QStringList messages;
-};
 } // namespace
 
 class US_PasswdGuiTest : public QObject
@@ -153,6 +158,7 @@ class US_PasswdGuiTest : public QObject
       Q_OBJECT
 
       QSharedPointer<MemoryStore>         store;
+      QSharedPointer<RecordingNotifier>   notifier;
       std::unique_ptr<US_SessionOverride> session;
 
    private slots:
@@ -162,7 +168,14 @@ class US_PasswdGuiTest : public QObject
          session.reset();
          session.reset( new US_SessionOverride( store ) );
          US_Settings::set_UltraScanPW( syntheticHash );
-         qApp->setProperty( "us3_headless", QVariant() );
+         qApp->setProperty( US_Notify::HeadlessProperty, QVariant() );
+         notifier = QSharedPointer<RecordingNotifier>( new RecordingNotifier );
+         US_Notify::setNotifierForTests( notifier );
+      }
+
+      void cleanup()
+      {
+         US_Notify::setNotifierForTests( nullptr );
       }
 
       void cachedPasswordOpensNoDialog()
@@ -177,18 +190,20 @@ class US_PasswdGuiTest : public QObject
       void unsetPasswordIsReported()
       {
          US_Settings::set_UltraScanPW( {} );
-         DialogScript script( { acknowledge() } );
+         DialogScript script( { cancel() } );
 
          QVERIFY( US_Passwd().getPasswd().isEmpty() );
-         QCOMPARE( script.seen, QStringList( { "The Master Password has not been set." } ) );
+         QCOMPARE( script.remaining(), 1 );
+         QCOMPARE( notifier->texts(), QStringList( { "The Master Password has not been set." } ) );
       }
 
       void wrongPasswordIsReportedThenRetried()
       {
-         DialogScript script( { typePassword( "wrong" ), acknowledge(), typePassword( "synthetic-master" ) } );
+         DialogScript script( { typePassword( "wrong" ), typePassword( "synthetic-master" ) } );
 
          QCOMPARE( US_Passwd().getPasswd(), QString( "synthetic-master" ) );
-         QCOMPARE( script.seen, QStringList( { "Master Password", "The password is incorrect.", "Master Password" } ) );
+         QCOMPARE( script.seen, QStringList( { "Master Password", "Master Password" } ) );
+         QCOMPARE( notifier->texts(), QStringList( { "The password is incorrect." } ) );
          QCOMPARE( store->value, QString( "synthetic-master" ) );
       }
 
@@ -198,15 +213,19 @@ class US_PasswdGuiTest : public QObject
 
          QVERIFY( US_Passwd().getPasswd().isEmpty() );
          QVERIFY( store->value.isEmpty() );
+         QVERIFY( notifier->messages.isEmpty() );
       }
 
       void headlessRunWithoutSourcesOpensNoDialog()
       {
-         qApp->setProperty( "us3_headless", true );
+         qApp->setProperty( US_Notify::HeadlessProperty, true );
          DialogScript script( { cancel() } );
 
          QVERIFY( US_Passwd().getPasswd().isEmpty() );
          QCOMPARE( script.remaining(), 1 );
+         QCOMPARE( notifier->messages.size(), 1 );
+         QCOMPARE( notifier->messages.at( 0 ).kind, US_Notifier::Kind::Critical );
+         QVERIFY2( notifier->messages.at( 0 ).text.contains( "--no-db" ), qPrintable( notifier->messages.at( 0 ).text ) );
       }
 
       void promptSourcesUnlockWithoutADialog()
@@ -218,7 +237,22 @@ class US_PasswdGuiTest : public QObject
 
          QCOMPARE( US_Passwd().getPasswd(), QString( "synthetic-master" ) );
          QCOMPARE( script.remaining(), 1 );
+         QVERIFY( notifier->messages.isEmpty() );
          qunsetenv( "US_PASSWD_GUI_TEST_SECRET" );
+      }
+
+      void failedPromptSourcesAreReportedWithoutADialog()
+      {
+         qunsetenv( "US_PASSWD_GUI_TEST_SECRET" );
+         US_Session::instance().setPromptSources(
+            { QSharedPointer<US_CredentialSource>( new US_EnvironmentCredentialSource( "US_PASSWD_GUI_TEST_SECRET" ) ) } );
+         DialogScript script( { cancel() } );
+
+         QVERIFY( US_Passwd().getPasswd().isEmpty() );
+         QCOMPARE( script.remaining(), 1 );
+         QCOMPARE( notifier->messages.size(), 1 );
+         QCOMPARE( notifier->messages.at( 0 ).kind, US_Notifier::Kind::Critical );
+         QCOMPARE( notifier->messages.at( 0 ).title, QString( "Password Error" ) );
       }
 
 #ifndef NO_DB
@@ -257,30 +291,6 @@ class US_PasswdGuiTest : public QObject
       }
 #endif
 
-      void notifierReplacesTheMessageBox()
-      {
-         QSharedPointer<RecordingNotifier> notifier( new RecordingNotifier );
-         US_Notify::setNotifier( notifier );
-         DialogScript script( { acknowledge() } );
-
-         US_Notify::warning( nullptr, "Connection Problem", "Could not connect" );
-         US_Notify::critical( nullptr, "Error", "Failed" );
-         US_Notify::setNotifier( {} );
-
-         QCOMPARE( notifier->messages, QStringList( { "Connection Problem: Could not connect", "Error: Failed" } ) );
-         QCOMPARE( notifier->kinds, QList<US_Notifier::Kind>( { US_Notifier::Kind::Warning, US_Notifier::Kind::Critical } ) );
-         QCOMPARE( script.remaining(), 1 );
-      }
-
-      void withoutANotifierAMessageBoxIsShown()
-      {
-         DialogScript script( { acknowledge() } );
-
-         US_Notify::information( nullptr, "Saved", "The buffer was saved." );
-
-         QCOMPARE( script.seen, QStringList( { "The buffer was saved." } ) );
-      }
-
       void signoffReturnsTheFormWithoutThePassword()
       {
          DialogScript                 script( { fillSignoff( "synthetic comment", "synthetic-master" ) } );
@@ -296,20 +306,23 @@ class US_PasswdGuiTest : public QObject
 
       void signoffRefusesAWrongPassword()
       {
-         DialogScript                 script( { fillSignoff( "synthetic comment", "wrong" ), acknowledge(), cancel() } );
+         DialogScript                 script( { fillSignoff( "synthetic comment", "wrong" ), cancel() } );
 
          const QMap<QString, QString> form =
             US_Passwd().getPasswd_auditTrail( "GMP Run EDIT Form", "Please fill out the form:", "Synthetic, User" );
 
          QVERIFY( form.isEmpty() );
-         QCOMPARE( script.seen.size(), 3 );
-         QVERIFY2( script.seen.at( 1 ).contains( "the password is incorrect" ), qPrintable( script.seen.at( 1 ) ) );
+         QCOMPARE( script.seen.size(), 2 );
+         QCOMPARE( notifier->messages.size(), 1 );
+         QCOMPARE( notifier->messages.at( 0 ).kind, US_Notifier::Kind::Critical );
+         QVERIFY2( notifier->messages.at( 0 ).text.contains( "the password is incorrect" ),
+                   qPrintable( notifier->messages.at( 0 ).text ) );
       }
 
       void signoffIgnoresTheCachedUnlock()
       {
          store->value = "synthetic-master";
-         DialogScript script( { fillSignoff( "synthetic comment", "wrong" ), acknowledge(), cancel() } );
+         DialogScript script( { fillSignoff( "synthetic comment", "wrong" ), cancel() } );
 
          QVERIFY(
             US_Passwd().getPasswd_auditTrail( "GMP Run EDIT Form", "Please fill out the form:", "Synthetic, User" ).isEmpty() );

@@ -3,6 +3,7 @@
 #define US_SESSION_H
 
 #include <QList>
+#include <QRecursiveMutex>
 #include <QSharedPointer>
 #include <QString>
 
@@ -18,20 +19,23 @@
 //! Candidates come from a US_CredentialSource: the GUI passes a dialog,
 //! command-line tools the environment or the terminal.
 //!
-//! The process-wide settings (store, prompt sources, provider) are made at
-//! startup, before other threads use the session; tests replace the whole
-//! session with US_SessionOverride.
+//! Every member may be called from any thread; one mutex serializes them,
+//! and an unlock holds it while it asks, so other threads wait for the
+//! answer. The process-wide settings (store, prompt sources and provider)
+//! are made at startup; tests replace the whole session with
+//! US_SessionOverride.
 class US_UTIL_EXTERN US_Session
 {
    public:
       //! \brief The result of an unlock or a confirmation.
       enum class Result
       {
-         Ok,         //!< Unlocked, or the candidate matched
-         NotSet,     //!< No master password has been set
-         Wrong,      //!< Every candidate was wrong
-         Cancelled,  //!< The person declined to enter one
-         Unavailable //!< No source could supply a candidate
+         Ok,           //!< Unlocked, or the candidate matched
+         NotSet,       //!< No master password has been set
+         Wrong,        //!< Every candidate was wrong
+         Cancelled,    //!< The person declined to enter one
+         Unavailable,  //!< No source could supply a candidate
+         UnknownFormat //!< The stored hash was saved by a newer version, in a format this one cannot check
       };
 
       //! \brief Where the accepted password is kept between processes.
@@ -69,6 +73,15 @@ class US_UTIL_EXTERN US_Session
 
       //! \brief Whether a master password has been set on this install.
       static bool              isPasswordSet();
+
+      //! \brief Whether this version can check the stored hash's format.
+      static bool              isHashFormatKnown();
+
+      //! \brief Why a new master password cannot be stored, or empty when it can.
+      //! The hash and the shared cache keep Latin-1 bytes, and the cache at
+      //! most US_Global::PasswdBytes of them; a password that does not fit
+      //! would not be the one the person typed.
+      static QString           unstorableReason( const QString& password );
 
       //! \brief A sentence describing a result, for messages and logs.
       static QString           describe( Result result );
@@ -124,6 +137,8 @@ class US_UTIL_EXTERN US_Session
       bool                     hasPromptSources() const;
 
       //! \brief unlock() with the prompt sources.
+      //! The first result other than Ok is kept and returned again, so a
+      //! wrong or cancelled password is not asked for on every database access.
       [[nodiscard]] Result     unlockWithPromptSources();
 
       //! \brief A database connection from the current provider; never null.
@@ -145,10 +160,12 @@ class US_UTIL_EXTERN US_Session
       static constexpr int     CurrentHashFormat = 1;
 
    private:
+      mutable QRecursiveMutex                    mutex;
       QSharedPointer<Store>                      store;
       QString                                    accepted; // as entered in this process
       QList<QSharedPointer<US_CredentialSource>> prompt_sources;
       QSharedPointer<IUS_DBProvider>             provider;
+      Result                                     prompt_failure = Result::Ok; // Ok until a prompt-source unlock fails
 
       static QByteArray                          hashOf( const QString& password );
 
