@@ -171,8 +171,8 @@ RUN cd $ULTRASCAN && export PATH=$QTDIR/bin:$PATH && nohup ./makesomo.sh -j$para
 # copy demo data (should really be in makesomo.sh)
 RUN cp -rp $ULTRASCAN/us_somo/somo/demo/* $ULTRASCAN/somo/demo/
 
-# copy manual data (should really be in makesomo.sh)
-RUN cp -rp $ULTRASCAN/us_somo/somo/doc $ULTRASCAN/somo/
+# copy manual data, unless makesomo.sh has already linked it (cp fails on the link)
+RUN [ $ULTRASCAN/somo/doc -ef $ULTRASCAN/us_somo/somo/doc ] || cp -rp $ULTRASCAN/us_somo/somo/doc $ULTRASCAN/somo/
 
 # get ssl confs
 ADD https://api.github.com/repos/ehb54/openssl.cnf.d/git/refs/heads/main openssl_version.json
