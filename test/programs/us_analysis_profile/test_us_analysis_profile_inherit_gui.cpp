@@ -3,6 +3,7 @@
 #include "profile_snapshot.h"
 #include "us3_gui_test_main.h"
 #include "us_analysis_profile.h"
+#include "us_notify.h"
 #include <QCheckBox>
 #include <QJsonDocument>
 #include <QLineEdit>
@@ -121,7 +122,7 @@ class US_AnalysisProfileInheritTest : public QObject
             QSKIP( "Set US3_PROFILE_DB_HOST for the disposable fixture server" );
          }
          US_Settings::set_default_data_location( 2 );
-         qApp->setProperty( "us3_headless", true );
+         qApp->setProperty( US_Notify::HeadlessProperty, true );
          QVERIFY( QDir().mkpath( US_Settings::dataDir() + "/projects" ) );
          auto                  f = ProfileFixture::make( name );
          US_AnalysisProfileGui window;
