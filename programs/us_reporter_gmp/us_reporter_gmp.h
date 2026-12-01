@@ -17,6 +17,7 @@
 #include "us_passwd.h"
 #include "us_plot_control_fem.h"
 #include "us_protocol_util.h"
+#include "us_report_results.h"
 #include "us_resplot_fem.h"
 #include "us_run_protocol.h"
 #include "us_select_item.h"
@@ -243,6 +244,8 @@ class US_ReporterGMP : public US_Widgets
         US_SelectItem*                  pdiag_autoflow_db = nullptr; //!< Autoflow select item dialog for DB
 
         QString html_assembled;              //!< Assembled HTML string
+        US_ReportResults                report_results;              //!< Results of the report, stored as JSON
+        QByteArray                      report_results_json;         //!< report_results as saved, once the PDF is written
         QString html_failed;                 //!< Failed HTML string
         QString html_general;                //!< General HTML string
         QString html_lab_rotor;              //!< Lab rotor HTML string

@@ -3956,6 +3956,8 @@ void US_ReporterGMP::generate_report( void )
   ///////////////////////////////////////////////////
 
   report_aborted = false;
+  report_results.clear();
+  report_results_json.clear();
   unsaved_plots.clear();
 
   int msg_range = currProto.rpSolut.nschan + 5;
@@ -4559,6 +4561,12 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
       double rmsd = ( vari > 0.0 ) ? sqrt( vari ) : 0.0;
       mstr += table_row( tr( "Residual RMS Deviation, " ) + species[im] + ":",
                          ( rmsd > 0.0 ) ? QString::number( rmsd ) : tr( "(none)" ) );
+      QJsonObject entry;
+      entry.insert( "channel_tag", chan_tag );
+      entry.insert( "species", species[im] );
+      entry.insert( "model_guid", models[im].modelGUID );
+      entry.insert( "rmsd", ( rmsd > 0.0 ) ? US_ReportResults::number( rmsd ) : QJsonValue( QJsonValue::Null ) );
+      report_results.add( "rmsd", entry );
       mstr += table_row( tr( "Number of Components, " ) + species[im] + ":", QString::number( models[im].components.size() ) );
    }
    mstr += indent( 2 ) + "</table>\n";
@@ -4642,6 +4650,26 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
             // The fraction and pass/fail (US_Calc "velmwl_report_item")
             const US_Calc::Gmp::VelMwlItemResult item_result = US_Calc::Gmp::evaluate_velmwl_item(
                models[im].calc_model(), { type, curr_item.method, low, high, frac_tot_r, tol_r } );
+            QJsonObject entry;
+            entry.insert( "channel_tag", chan_tag );
+            entry.insert( "species", species[im] );
+            entry.insert( "model_guid", models[im].modelGUID );
+            entry.insert( "type", type );
+            entry.insert( "method", curr_item.method );
+            entry.insert( "range_low", US_ReportResults::number( low ) );
+            entry.insert( "range_high", US_ReportResults::number( high ) );
+            entry.insert( "fraction_target", US_ReportResults::number( frac_tot_r ) );
+            entry.insert( "tolerance", US_ReportResults::number( tol_r ) );
+            if ( item_result.supported )
+            {
+               entry.insert( "fraction_model", US_ReportResults::number( item_result.fraction_percent ) );
+               entry.insert( "passed", item_result.passed );
+            }
+            else
+            {
+               entry.insert( "passed", QJsonValue( QJsonValue::Null ) ); // printed as n/a
+            }
+            report_results.add( "velmwl", entry );
 
             if ( !item_result.supported )
             {
@@ -6764,6 +6792,7 @@ void  US_ReporterGMP::assemble_run_details_html( void )
 
           html_assembled += US_ReportText::table_row_unclosed(
              tr( "Duration" ), val_target_hh_mm, QString::number( val_tol ) + "%", val_measured_hh_mm, "", val_passed );
+          report_results.add( "run_checks", US_ReportResults::check( "duration", "s", duration_check ) );
        }
 
        //Temperature
@@ -6784,6 +6813,9 @@ void  US_ReporterGMP::assemble_run_details_html( void )
                                                                QString::number( val_measured ),
                                                                QString::number( val_measured_stdd ),
                                                                val_passed );
+          QJsonObject entry = US_ReportResults::check( "temperature", "C", check );
+          entry.insert( "stdev", US_ReportResults::number( val_measured_stdd ) );
+          report_results.add( "run_checks", entry );
 
           //Plot Temp. plot
           QString img01File = dirName + "/" + "RunDetails_Temperature" + svgext;
@@ -6808,6 +6840,7 @@ void  US_ReporterGMP::assemble_run_details_html( void )
                                                                QString::number( val_measured ),
                                                                "",
                                                                val_passed );
+          report_results.add( "run_checks", US_ReportResults::check( "speed", "rpm", check ) );
 
           //Plot Raw Speed plot
           QString img01File = dirName + "/" + "RunDetails_Speed" + svgext;
@@ -8395,6 +8428,12 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
        
        mstr += table_row( tr( "Residual RMS Deviation:" ),
 			  QString::number( abde_rmsd[abde_channame] )  );
+       {
+          QJsonObject entry;
+          entry.insert( "channel_tag", abde_channame );
+          entry.insert( "rmsd", US_ReportResults::number( abde_rmsd[abde_channame] ) );
+          report_results.add( "rmsd", entry );
+       }
        mstr += indent( 2 ) + "</table>\n";
      }
 
@@ -8584,10 +8623,23 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
 					 QString::asprintf( "%5.2f%%", frac_tot_m ) + " (" + QString::number( frac_tot_r ) + "%)",
 					 QString::number( frac_tot_tol_r ),
 					 tot_frac_passed );
-	     }
-	    mstr_sample   += indent( 2 ) + "</table>\n";
-	    mstr          += mstr_sample;
-	 }
+          QJsonObject entry;
+          entry.insert( "channel_tag", abde_channame );
+          entry.insert( "signal", c_sample );
+          entry.insert( "signal_display", c_sample_display );
+          entry.insert( "type", type );
+          entry.insert( "method", method );
+          entry.insert( "range_low", US_ReportResults::number( low ) );
+          entry.insert( "range_high", US_ReportResults::number( high ) );
+          entry.insert( "fraction_model", US_ReportResults::number( frac_tot_m ) );
+          entry.insert( "fraction_target", US_ReportResults::number( frac_tot_r ) );
+          entry.insert( "tolerance", US_ReportResults::number( frac_tot_tol_r ) );
+          entry.insert( "passed", tot_frac_passed == "YES" );
+          report_results.add( "abde", entry );
+        }
+        mstr_sample += indent( 2 ) + "</table>\n";
+        mstr += mstr_sample;
+    }
        //End of integration results
      }
    
@@ -9017,6 +9069,50 @@ QString US_ReporterGMP::calc_replicates_averages( void )
               percent_std_dev,
               QString::number( frac_tot_tol_r ),
               group.passed ? "YES" : "NO" );
+
+           // The triples of the subgroup and the models their integration rows came from
+           QJsonArray       triples;
+           QJsonArray       guids;
+           const QJsonArray integration = report_results.entries( "integration" );
+           for ( const QString& channel : subgroup.channels )
+           {
+              const QJsonObject id = US_ReportResults::triple( channel + "." + u_wvl );
+              triples.append( id );
+              QJsonValue guid( QJsonValue::Null );
+              for ( const QJsonValue& value : integration )
+              {
+                 const QJsonObject row = value.toObject();
+                 if ( row["cell"] == id["cell"] && row["channel"] == id["channel"] && row["wavelength"] == id["wavelength"] &&
+                      row["method"].toString() == ref_group_item.method )
+                 {
+                    guid = row["model_guid"];
+                    break;
+                 }
+              }
+              guids.append( guid );
+           }
+           QJsonObject entry;
+           entry.insert( "group", replicate_group_number.toInt() );
+           entry.insert( "subgroup", j + 1 );
+           entry.insert( "wavelength", u_wvl );
+           entry.insert( "triples", triples );
+           entry.insert( "model_guids", guids );
+           entry.insert( "type", type );
+           entry.insert( "method", method );
+           entry.insert( "range_low", US_ReportResults::number( low ) );
+           entry.insert( "range_high", US_ReportResults::number( high ) );
+           entry.insert( "integration_model_avg", US_ReportResults::number( group.mean_range_concentration ) );
+           entry.insert( "integration_target", US_ReportResults::number( ref_group_item.integration_val ) );
+           entry.insert( "integration_stdev",
+                         group.show_sd ? US_ReportResults::number( group.sd_range_concentration )
+                                       : QJsonValue( QJsonValue::Null ) );
+           entry.insert( "fraction_model_avg", US_ReportResults::number( group.mean_fraction_percent ) );
+           entry.insert( "fraction_target", US_ReportResults::number( frac_tot_r ) );
+           entry.insert( "fraction_stdev",
+                         group.show_sd ? US_ReportResults::number( group.sd_fraction_percent ) : QJsonValue( QJsonValue::Null ) );
+           entry.insert( "tolerance", US_ReportResults::number( frac_tot_tol_r ) );
+           entry.insert( "passed", group.passed );
+           report_results.add( "replicate_average", entry );
         }
 
         html_str_replicate_av += indent( 3 ) + "</table>\n";
@@ -9462,6 +9558,18 @@ model_used.components[ ii ].vbar20 ),
    const int                                 channel_index        = parts.ok ? US_Calc::Gmp::report_channel_index(
                                            chndescs_alt.mid( 0, nchna ), parts.triple, interference_triple, simulated_absorbance )
                                                                              : -1;
+
+   // The model's identity in the stored results, and its RMSD as printed above
+   QJsonObject                               result_id = US_ReportResults::triple( parts.triple );
+   result_id.insert( "analysis", parts.model_name );
+   result_id.insert( "model_guid", model_used.modelGUID );
+   result_id.insert( "model_description", model_used.description );
+   {
+      QJsonObject entry = result_id;
+      entry.insert( "rmsd", US_ReportResults::number( rmsd_global.toDouble() ) );
+      entry.insert( "model_rmsd", ( rmsd_m > 0.0 ) ? US_ReportResults::number( rmsd_m ) : QJsonValue( QJsonValue::Null ) );
+      report_results.add( "rmsd", entry );
+   }
    if ( channel_index < 0 )
    {
       // Without the triple's report there is nothing to compare with.
@@ -9509,11 +9617,24 @@ model_used.components[ ii ].vbar20 ),
       US_Calc::Gmp::check_total_concentration( sum_c, tot_conc_r, tot_conc_r_factor, tot_conc_tol_r );
    tot_conc_r              = tot_conc_check.check.target;
    QString tot_conc_passed = yes_no( tot_conc_check );
-   QString exp_dur_passed  = yes_no( US_Calc::Gmp::check_experiment_duration( last_f, exp_dur_r, exp_dur_tol_r ) );
-   QString rmsd_passed     = yes_no( US_Calc::Gmp::check_rmsd( rmsd_global.toDouble(), rmsd_r ) );
-   QString av_int_passed   = yes_no( US_Calc::Gmp::check_minimum_intensity( av_int_exp, av_int_r ) );
-   QString loading_volume_passed =
-      yes_no( US_Calc::Gmp::check_loading_volume( loading_volume_measured, loading_volume_r, loading_volume_tol_r ) );
+   const US_Calc::Gmp::RunCheckResult exp_dur_check   = US_Calc::Gmp::check_experiment_duration( last_f, exp_dur_r, exp_dur_tol_r );
+   const US_Calc::Gmp::RunCheckResult rmsd_check      = US_Calc::Gmp::check_rmsd( rmsd_global.toDouble(), rmsd_r );
+   const US_Calc::Gmp::RunCheckResult av_int_check    = US_Calc::Gmp::check_minimum_intensity( av_int_exp, av_int_r );
+   const US_Calc::Gmp::RunCheckResult loading_volume_check =
+      US_Calc::Gmp::check_loading_volume( loading_volume_measured, loading_volume_r, loading_volume_tol_r );
+   QString exp_dur_passed        = yes_no( exp_dur_check );
+   QString rmsd_passed           = yes_no( rmsd_check );
+   QString av_int_passed         = yes_no( av_int_check );
+   QString loading_volume_passed = yes_no( loading_volume_check );
+   auto    add_triple_check      = [&]( const QString& name, const QString& unit, const US_Calc::Gmp::RunCheckResult& result )
+   {
+      QJsonObject entry = US_ReportResults::check( name, unit, result );
+      for ( auto it = result_id.constBegin(); it != result_id.constEnd(); ++it )
+      {
+         entry.insert( it.key(), it.value() );
+      }
+      report_results.add( "triple_checks", entry );
+   };
 
    //check what to show on the report
    t_name                            = US_Calc::Gmp::mask_triple( t_name, interference_triple );
@@ -9546,8 +9667,9 @@ model_used.components[ ii ].vbar20 ),
 			      QString::number(tot_conc_tol_r) + "%",
 			      QString::asprintf( "%6.4e", sum_c ),
 			      tot_conc_passed) ;
-	 }
-       
+      add_triple_check( "total_concentration", "", tot_conc_check );
+    }
+
        if ( show_rmsd )
 	 {
 	   mstr += table_row( tr( "RMSD limit" ),
@@ -9555,8 +9677,9 @@ model_used.components[ ii ].vbar20 ),
 			      QString(""),
 			      rmsd_global,
 			      rmsd_passed );
-	 }
-       
+      add_triple_check( "rmsd", "", rmsd_check );
+    }
+
        if ( show_exp_dur )
 	 {
 	   mstr += table_row( tr( "Experiment Duration" ),
@@ -9564,7 +9687,8 @@ model_used.components[ ii ].vbar20 ),
 			      QString::number(exp_dur_tol_r) + "%",
 			      wks,
 			      exp_dur_passed ) ;
-	 }
+      add_triple_check( "experiment_duration", "s", exp_dur_check );
+    }
 
        // Show only if not Absorbance || not Interference
        qDebug() << "Show_INTENSITY: dataSource -- " << dataSource;
@@ -9578,7 +9702,8 @@ model_used.components[ ii ].vbar20 ),
 			      QString(""),
 			      QString::number( av_int_exp ) ,
 			      av_int_passed );
-	 }
+      add_triple_check( "minimum_intensity", "", av_int_check );
+    }
 
        if ( show_loading_vol ) 
 	 {
@@ -9587,7 +9712,8 @@ model_used.components[ ii ].vbar20 ),
 			      QString::number( loading_volume_tol_r) + "%",
 			      QString::number( loading_volume_measured ) ,
 			      loading_volume_passed );
-	 }
+      add_triple_check( "loading_volume", "uL", loading_volume_check );
+    }
 
        mstr += indent( 2 ) + "</table>\n";
      }
@@ -9657,6 +9783,20 @@ model_used.components[ ii ].vbar20 ),
                              QString::asprintf( "%5.2f%%", frac_tot_m ) + " (" + QString::number( frac_tot_r ) + "%)",
                              QString::number( frac_tot_tol_r ),
                              tot_frac_passed );
+
+          QJsonObject entry = result_id;
+          entry.insert( "type", type );
+          entry.insert( "method", curr_item.method );
+          entry.insert( "range_low", US_ReportResults::number( low ) );
+          entry.insert( "range_high", US_ReportResults::number( high ) );
+          entry.insert( "weight_average", US_ReportResults::number( wav_variable_within_range ) );
+          entry.insert( "integration_model", US_ReportResults::number( int_val_m ) );
+          entry.insert( "integration_target", US_ReportResults::number( curr_item.integration_val ) );
+          entry.insert( "fraction_model", US_ReportResults::number( frac_tot_m ) );
+          entry.insert( "fraction_target", US_ReportResults::number( frac_tot_r ) );
+          entry.insert( "tolerance", US_ReportResults::number( frac_tot_tol_r ) );
+          entry.insert( "passed", item_result.passed );
+          report_results.add( "integration", entry );
        }
     }
        mstr += indent( 2 ) + "</table>\n";
@@ -10600,6 +10740,23 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
                       "</div>" )
                      .arg( current_date )
                      .arg( us_version );
+   if ( auto_mode )
+   {
+      // The checksum of the stored results, filled in by write_pdf_report()
+      html_header.insert( html_header.lastIndexOf( "</div>" ),
+                          tr( "Results checksum (SHA-256): %1<br>" ).arg( US_ReportResults::checksum_placeholder ) );
+   }
+   report_results.set_run( "autoflow_id", AutoflowID_auto.toLongLong() );
+   report_results.set_run( "run_id", runID );
+   report_results.set_run( "run_name", FullRunName_auto );
+   report_results.set_run( "protocol", ProtocolName_auto );
+   report_results.set_run( "analysis_profile", currAProf.aprofname );
+   report_results.set_run( "analysis_profile_guid", AProfileGUID );
+   report_results.set_run( "experiment_type", expType );
+   report_results.set_run( "report_created", current_date );
+   report_results.set_run( "reporter_version", QString( US_Version ) );
+   report_results.set_run( "reporter_build", QString( TOSTRING( BUILDNUM ) ) );
+   report_results.set_run( "os", QString( TOSTRING( OS_TITLE ) ) );
    //HEADER: end
 
 
@@ -11910,6 +12067,11 @@ void US_ReporterGMP::write_pdf_report( void )
   
   html_assembled += html_footer;
 
+  // Every result is in report_results now; the header shows the checksum of
+  // the JSON that write_gmp_report_DB() stores
+  report_results_json = report_results.to_json();
+  html_assembled.replace( US_ReportResults::checksum_placeholder, US_ReportResults::sha256( report_results_json ) );
+
   QString subDirName  = runName + "-run" + runID;
   QString dirName     = US_Settings::reportDir() + "/" + subDirName;
   mkdir( US_Settings::reportDir(), subDirName );
@@ -12421,8 +12583,34 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 	}
 
       /*************************************************************************/
-      
-      
+
+
+   // The results as JSON. A database without the results column or its
+   // procedure keeps the report without them.
+   if ( !clear_GMP_report_record )
+   {
+      const QString results_filePath = dirName1 + "/" + "results.json";
+      QFile         file_results( results_filePath );
+      bool          results_saved = false;
+      QString       results_error = tr( "Could not write " ) + results_filePath;
+      if ( file_results.open( QIODevice::WriteOnly ) )
+      {
+         file_results.write( report_results_json );
+         file_results.close();
+         results_saved =
+            db.writeBlobToDB( results_filePath, QString( "upload_gmpReportData_results" ), autolfowGMPReportID ) == US_DB2::OK;
+         results_error = db.lastError();
+      }
+      if ( !results_saved )
+      {
+         QMessageBox::warning( this,
+                               tr( "Results Not Saved" ),
+                               tr( "The GMP report was saved, but its results could not be stored "
+                                   "as JSON (autoflowGMPReport.results):\n" ) +
+                                  results_error );
+      }
+   }
+
       if ( clear_GMP_report_record )
 	{
 	  qry.clear();
