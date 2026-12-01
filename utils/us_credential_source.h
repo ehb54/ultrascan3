@@ -43,11 +43,13 @@ class US_UTIL_EXTERN US_CredentialSource
 
 //! \brief Reads the secret from an environment variable, once.
 //! For scripts and unattended runs; a wrong value is not retried. The
-//! variable is removed once read, so child processes do not inherit it.
+//! variable is read and removed from this process's environment when the
+//! source is made, so programs this process starts do not inherit it. The
+//! shell or script that set it keeps it.
 class US_UTIL_EXTERN US_EnvironmentCredentialSource : public US_CredentialSource
 {
    public:
-      //! \param variable The environment variable to read
+      //! \param variable The environment variable to take the secret from
       explicit US_EnvironmentCredentialSource( const QByteArray& variable );
 
       bool    available() const override;
@@ -55,7 +57,7 @@ class US_UTIL_EXTERN US_EnvironmentCredentialSource : public US_CredentialSource
       int     maxAttempts() const override;
 
    private:
-      QByteArray variable;
+      QString value;
 };
 
 //! \brief Prompts on the terminal with echo turned off.
@@ -63,8 +65,10 @@ class US_UTIL_EXTERN US_EnvironmentCredentialSource : public US_CredentialSource
 //! is a background job, so a script never blocks or stops on a prompt nobody
 //! will answer. Ctrl+Z gives the terminal back with echo on and the prompt is
 //! shown again when the job returns to the foreground; an interrupted prompt
-//! is cancelled, never used. On Windows only programs with a console can
-//! prompt: the shipped GUI-subsystem programs take US_MASTER_PASSWORD.
+//! is cancelled, never used. The prompt is shown on the terminal the input
+//! comes from, so it stays visible when standard error is redirected. On
+//! Windows only programs with a console can prompt: the shipped
+//! GUI-subsystem programs take US_MASTER_PASSWORD.
 class US_UTIL_EXTERN US_TerminalCredentialSource : public US_CredentialSource
 {
    public:

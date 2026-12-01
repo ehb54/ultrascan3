@@ -688,18 +688,18 @@ DbgLv(1) << "BufS-info values" << buffer->extinction.values();
 // Display a spectrum dialog for list/manage
 void US_BufferGuiSelect::spectrum( void )
 {
-  qDebug() << buffer->extinction;
-  
-  if (buffer->extinction.isEmpty())
-    {
-       US_Notify::information( this, tr( "WARNING" ), tr( "Buffer does not have spectrum data!" ) );
-    }
-  else
-    {
-      US_ViewSpectrum *w = new US_ViewSpectrum(buffer->extinction);
-      w->setParent(this, Qt::Window);
+   qDebug() << buffer->extinction;
+
+   if ( buffer->extinction.isEmpty() )
+   {
+      US_Notify::information( this, tr( "WARNING" ), tr( "Buffer does not have spectrum data!" ) );
+   }
+   else
+   {
+      US_ViewSpectrum* w = new US_ViewSpectrum( buffer->extinction );
+      w->setParent( this, Qt::Window );
       w->show();
-    }
+   }
 }
 
 // Remove a selected buffer
@@ -1440,7 +1440,8 @@ void US_BufferGuiNew::create_new_buffer_component() {
    DbgLv(1) << "BufN:New BComp";
    // check if connected to database
    if (!from_db) { // if not, exceed
-      US_Notify::critical( this, tr( "No database connection" ), tr( "Without a database you can create new buffer components." ) );
+      US_Notify::critical(
+         this, tr( "No database connection" ), tr( "Without a database you cannot create new buffer components." ) );
       return;
    }
    // check user level against database
@@ -1449,7 +1450,6 @@ void US_BufferGuiNew::create_new_buffer_component() {
    if ( db->lastErrno() != IUS_DB2::OK )
    {
       US_Notify::information( this, tr( "Error" ), tr( "Error making the DB connection.\n" ) );
-
       return;
    }
 
