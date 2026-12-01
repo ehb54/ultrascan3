@@ -3958,7 +3958,11 @@ void US_ReporterGMP::generate_report( void )
   report_aborted = false;
   report_results.clear();
   report_results_json.clear();
+  integration_model_guids.clear();
   unsaved_plots.clear();
+  // An automatic report prints the results checksum and stores the results
+  // only on a database that has the results procedures; it is kept either way.
+  results_storable = auto_mode && results_procedures_exist();
 
   int msg_range = currProto.rpSolut.nschan + 5;
 
@@ -9070,26 +9074,17 @@ QString US_ReporterGMP::calc_replicates_averages( void )
               QString::number( frac_tot_tol_r ),
               group.passed ? "YES" : "NO" );
 
-           // The triples of the subgroup and the models their integration rows came from
-           QJsonArray       triples;
-           QJsonArray       guids;
-           const QJsonArray integration = report_results.entries( "integration" );
+           // The triples of the subgroup and the models behind the values averaged
+           QJsonArray        triples;
+           QJsonArray        guids;
+           const QStringList channel_descs = chndescs_alt.mid( 0, currAProf.pchans.count() );
            for ( const QString& channel : subgroup.channels )
            {
-              const QJsonObject id = US_ReportResults::triple( channel + "." + u_wvl );
-              triples.append( id );
-              QJsonValue guid( QJsonValue::Null );
-              for ( const QJsonValue& value : integration )
-              {
-                 const QJsonObject row = value.toObject();
-                 if ( row["cell"] == id["cell"] && row["channel"] == id["channel"] && row["wavelength"] == id["wavelength"] &&
-                      row["method"].toString() == ref_group_item.method )
-                 {
-                    guid = row["model_guid"];
-                    break;
-                 }
-              }
-              guids.append( guid );
+              triples.append( US_ReportResults::triple( channel + "." + u_wvl ) );
+              const int     index = US_Calc::Gmp::replicate_channel_index( channel_descs, channel + ":" + o_type );
+              const QString key   = index >= 0 ? channel_descs[index] + "|" + u_wvl + "|" + ref_group_item.method : QString();
+              guids.append( integration_model_guids.contains( key ) ? QJsonValue( integration_model_guids[key] )
+                                                                    : QJsonValue( QJsonValue::Null ) );
            }
            QJsonObject entry;
            entry.insert( "group", replicate_group_number.toInt() );
@@ -9771,6 +9766,7 @@ model_used.components[ ii ].vbar20 ),
           reportGMP->reportItems[kk].integration_val_sim = int_val_m;
           reportGMP->reportItems[kk].total_percent_sim   = frac_tot_m;
           reportGMP->reportItems[kk].passed              = tot_frac_passed;
+          integration_model_guids[channel_desc_alt + "|" + wvl + "|" + curr_item.method] = model_used.modelGUID;
 
           qDebug() << "In distrib_info(), fill simulated integration vals: for chann/wvl/type/method/low/high, "
                    << "Inter. val. Sim -- " << wvl << curr_item.type << curr_item.method << curr_item.range_low
@@ -10740,7 +10736,7 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
                       "</div>" )
                      .arg( current_date )
                      .arg( us_version );
-   if ( auto_mode )
+   if ( results_storable )
    {
       // The checksum of the stored results, filled in by write_pdf_report()
       html_header.insert( html_header.lastIndexOf( "</div>" ),
@@ -12467,6 +12463,19 @@ void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
 }
 
 
+// Whether the database has the results procedures: an unknown report ID
+// gives NOROWS where they exist, and a server error where they do not.
+bool US_ReporterGMP::results_procedures_exist( void )
+{
+   US_Passwd pw;
+   US_DB2    db( pw.getPasswd() );
+   if ( db.lastErrno() != US_DB2::OK )
+   {
+      return false;
+   }
+   const int status = db.statusQuery( QStringList() << "download_gmpReportData_results" << "0" );
+   return status == US_DB2::NOROWS || status == US_DB2::OK;
+}
 
 //write GMP report to DB
 void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf )
@@ -12552,6 +12561,40 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
       QString subDirName1  = runName + "-run" + runID;
       QString dirName1     = US_Settings::reportDir() + "/" + subDirName1;
       QString html_filePath = dirName1 + "/" + "html_string.html";
+
+      // The results as JSON, stored before html_s, which prints their
+      // checksum.  If they cannot be stored, the report is kept and its
+      // html_s says so in place of the checksum.
+      if ( results_storable && !clear_GMP_report_record )
+      {
+         const QString results_filePath = dirName1 + "/" + "results.json";
+         QFile         file_results( results_filePath );
+         bool          results_saved = false;
+         QString       results_error = tr( "Could not write " ) + results_filePath;
+         if ( file_results.open( QIODevice::WriteOnly ) )
+         {
+            const bool written = file_results.write( report_results_json ) == report_results_json.size();
+            file_results.close();
+            if ( written )
+            {
+               results_saved = db.writeBlobToDB(
+                                  results_filePath, QString( "upload_gmpReportData_results" ), autolfowGMPReportID ) == US_DB2::OK;
+               results_error = db.lastError();
+            }
+         }
+         if ( !results_saved )
+         {
+            html_assembled.replace(
+               tr( "Results checksum (SHA-256): %1<br>" ).arg( US_ReportResults::sha256( report_results_json ) ),
+               tr( "Results checksum (SHA-256): results not stored<br>" ) );
+            QMessageBox::warning( this,
+                                  tr( "Results Not Saved" ),
+                                  tr( "The GMP report was saved, but its results could not be stored "
+                                      "as JSON (autoflowGMPReport.results):\n" ) +
+                                     results_error );
+         }
+      }
+
       QFile file_html_str( html_filePath );
       if(!file_html_str.open(QIODevice::WriteOnly))
 	file_html_str.close();
@@ -12584,32 +12627,6 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 
       /*************************************************************************/
 
-
-   // The results as JSON. A database without the results column or its
-   // procedure keeps the report without them.
-   if ( !clear_GMP_report_record )
-   {
-      const QString results_filePath = dirName1 + "/" + "results.json";
-      QFile         file_results( results_filePath );
-      bool          results_saved = false;
-      QString       results_error = tr( "Could not write " ) + results_filePath;
-      if ( file_results.open( QIODevice::WriteOnly ) )
-      {
-         file_results.write( report_results_json );
-         file_results.close();
-         results_saved =
-            db.writeBlobToDB( results_filePath, QString( "upload_gmpReportData_results" ), autolfowGMPReportID ) == US_DB2::OK;
-         results_error = db.lastError();
-      }
-      if ( !results_saved )
-      {
-         QMessageBox::warning( this,
-                               tr( "Results Not Saved" ),
-                               tr( "The GMP report was saved, but its results could not be stored "
-                                   "as JSON (autoflowGMPReport.results):\n" ) +
-                                  results_error );
-      }
-   }
 
       if ( clear_GMP_report_record )
 	{

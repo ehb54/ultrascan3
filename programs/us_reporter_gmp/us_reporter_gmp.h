@@ -246,6 +246,9 @@ class US_ReporterGMP : public US_Widgets
         QString html_assembled;              //!< Assembled HTML string
         US_ReportResults                report_results;              //!< Results of the report, stored as JSON
         QByteArray                      report_results_json;         //!< report_results as saved, once the PDF is written
+        bool results_storable = false; //!< The database has the results procedures (checked when a report starts)
+        QMap<QString, QString>
+                integration_model_guids;     //!< Model GUID behind each stored integration value, by channel, wavelength and method
         QString html_failed;                 //!< Failed HTML string
         QString html_general;                //!< General HTML string
         QString html_lab_rotor;              //!< Lab rotor HTML string
@@ -375,6 +378,7 @@ class US_ReporterGMP : public US_Widgets
         void write_pdf_report(void); //!< Write PDF report
         void remove_files_by_mask(QString, QStringList); //!< Remove files by mask
         void write_gmp_report_DB(QString, QString); //!< Write GMP report to DB
+        bool                   results_procedures_exist( void );      //!< Whether the database has the results procedures
         QString display_scan_excls( QList<int>, QList<int>, QList<int>, int, bool&, QString );
         
         void assemble_user_inputs_html(void); //!< Assemble user inputs in HTML
