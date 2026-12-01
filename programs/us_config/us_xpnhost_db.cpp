@@ -1,12 +1,13 @@
 //! \file us_xpnhost.cpp
 #include "us_xpnhost_db.h"
-#include "us_xpn_data.h"
-#include "us_gui_settings.h"
-#include "us_settings.h"
-#include "us_passwd.h"
-#include "us_help.h"
 #include "us_crypto.h"
 #include "us_db2.h"
+#include "us_gui_settings.h"
+#include "us_help.h"
+#include "us_passwd.h"
+#include "us_session.h"
+#include "us_settings.h"
+#include "us_xpn_data.h"
 
 #define def_desc QString("place-holder")
 #define def_host QString("192.168.1.1")
@@ -24,11 +25,9 @@ US_XpnHostDB::US_XpnHostDB( QWidget* w, Qt::WindowFlags flags )
    setWindowTitle( "Instrument Configuration" );
    setAttribute( Qt::WA_DeleteOnClose );
 
-   use_db              = ( US_Settings::default_data_location() < 2 );
-   
-   QByteArray currentHash = US_Settings::UltraScanPW();
+   use_db = ( US_Settings::default_data_location() < 2 );
 
-   if ( currentHash.isEmpty() )
+   if ( !US_Session::isPasswordSet() )
    {
        QMessageBox::information( this,
           tr( "No master password" ),
