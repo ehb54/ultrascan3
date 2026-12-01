@@ -10236,17 +10236,9 @@ void US_ExperGuiUpload::add_autoflow_record_dataDisk( QMap< QString, QString> & 
 
       if ( db != NULL )
    {
-     qry. clear();
-     //first, check max(ID) in the autoflowHistory table && set AUTO_INCREMENT in the autoflow table to:
-     //greater of:
-     //- max(ID) autoflowHistory
-     //- current AUTO_INCREMENT
-     QString current_db = US_Settings::defaultDB().at(2);
-     qry << "set_autoflow_auto_increment" << current_db;
-     int auto_incr = db->statusQuery( qry );
-     qDebug() << "Autoflow table: AUTO_INCREMENT: " << auto_incr;
-     
-     /* SET THE FOLLOWING:
+      qry.clear();
+
+      /* SET THE FOLLOWING:
 	1. dataPath   = protocol_details[ "dataPath" ]
 	2. status     = protocol_details[ "status" ]      (which is 'EDITING' i.e. 3. IMPORT )
 	3. optimaName = protocol_details[ "OptimaName" ]  (i chose 'dataDisk' but see how it affects... )
@@ -10256,48 +10248,38 @@ void US_ExperGuiUpload::add_autoflow_record_dataDisk( QMap< QString, QString> & 
 	     protocol_details[ "correctRadii" ] ? SET to "NO" ?
       */
 
-     
-     //Now add autoflow record
-     qry.clear();
-     qry << "add_autoflow_record_datadisk"
-	 << protocol_details[ "protocolName" ]
-	 << protocol_details[ "CellChNumber" ]
-	 << protocol_details[ "TripleNumber" ]
-	 << protocol_details[ "duration" ]
-	 << protocol_details[ "experimentName" ]
-       
-       // << protocol_details[ "experimentId" ]  NULL DEFAULT
-       
-	 << protocol_details[ "invID_passed" ]
-	 << protocol_details[ "label" ]
-	 << protocol_details[ "gmpRun" ]
-	 << protocol_details[ "aprofileguid" ]
-	 << protocol_details[ "operatorID" ]
-         << protocol_details[ "expType" ]
 
-	 << protocol_details[ "dataPath" ]
-	 << protocol_details[ "OptimaName" ]  // Optima 'name' will be set to 'dataDisk'
-	 << protocol_details[ "dataSource" ];  // will be set to 'dataDiskAUC' or other...
-	
-         /***
+      //Now add autoflow record
+      qry.clear();
+      qry << "add_autoflow_record_datadisk" << protocol_details["protocolName"] << protocol_details["CellChNumber"]
+          << protocol_details["TripleNumber"] << protocol_details["duration"]
+          << protocol_details["experimentName"]
+
+          // << protocol_details[ "experimentId" ]  NULL DEFAULT
+
+          << protocol_details["invID_passed"] << protocol_details["label"] << protocol_details["gmpRun"]
+          << protocol_details["aprofileguid"] << protocol_details["operatorID"] << protocol_details["expType"]
+
+          << protocol_details["dataPath"] << protocol_details["OptimaName"] // Optima 'name' will be set to 'dataDisk'
+          << protocol_details["dataSource"];                                // will be set to 'dataDiskAUC' or other...
+
+      /***
 	     status    'EDITING' will be set in stored proc!
 	     corrRadii 'NO'      will be set in stored proc!
 	     //// <------- Should we add
 	     protocol_details[ "correctRadii" ] = "NO"; ???
 	  ***/
 
-     qDebug() << "[autoflow_record dataDisk, qry: ] "
-	      << qry;
-     
-     db->statusQuery( qry );
-     //db->query( qry );
-     
-     autoflowID_returned = db->lastInsertID();
-     //protocol_details[ "autoflowID" ] = QString::number( db->lastInsertID() );
-     protocol_details[ "autoflowID" ] = QString::number( autoflowID_returned );
-        
-     qDebug() << "[DataDisk]Generated AUTOFLOW ID : " <<  protocol_details[ "autoflowID" ];
-     
+      qDebug() << "[autoflow_record dataDisk, qry: ] " << qry;
+
+      db->statusQuery( qry );
+      //db->query( qry );
+
+      autoflowID_returned            = db->lastInsertID();
+      //protocol_details[ "autoflowID" ] = QString::number( db->lastInsertID() );
+      protocol_details["autoflowID"] = QString::number( autoflowID_returned );
+
+      qDebug() << "[DataDisk]Generated AUTOFLOW ID : " << protocol_details["autoflowID"];
    }
    
    if ( autoflowID_returned == 0 )
@@ -10591,43 +10573,25 @@ void US_ExperGuiUpload::add_autoflow_record( QMap< QString, QString> & protocol_
    
    if ( db != NULL )
    {
-     qry. clear();
-     //first, check max(ID) in the autoflowHistory table && set AUTO_INCREMENT in the autoflow table to:
-     //greater of:
-     //- max(ID) autoflowHistory
-     //- current AUTO_INCREMENT
-     QString current_db = US_Settings::defaultDB().at(2);
-     qry << "set_autoflow_auto_increment" << current_db;
-     int auto_incr = db->statusQuery( qry );
-     qDebug() << "Autoflow table: AUTO_INCREMENT: " << auto_incr;
-     
-     
-     //Now add autoflow record
-     qry.clear();
-     qry << "add_autoflow_record"
-	 << protocol_details[ "protocolName" ]
-	 << protocol_details[ "CellChNumber" ]
-	 << protocol_details[ "TripleNumber" ]
-	 << protocol_details[ "duration" ]
-	 << protocol_details[ "experimentName" ]
-	 << protocol_details[ "experimentId" ]
-	 << protocol_details[ "OptimaName" ]
-	 << protocol_details[ "invID_passed" ]
-	 << protocol_details[ "label" ]
-	 << protocol_details[ "gmpRun" ]
-	 << protocol_details[ "aprofileguid" ]
-	 << protocol_details[ "operatorID" ]
-         << protocol_details[ "expType" ];
-     
-     db->statusQuery( qry );
-     //db->query( qry );
-     
-     autoflowID_returned = db->lastInsertID();
-     //protocol_details[ "autoflowID" ] = QString::number( db->lastInsertID() );
-     protocol_details[ "autoflowID" ] = QString::number( autoflowID_returned );
-        
-     qDebug() << "Generated AUTOFLOW ID : " <<  protocol_details[ "autoflowID" ];
-     
+      qry.clear();
+
+
+      //Now add autoflow record
+      qry.clear();
+      qry << "add_autoflow_record" << protocol_details["protocolName"] << protocol_details["CellChNumber"]
+          << protocol_details["TripleNumber"] << protocol_details["duration"] << protocol_details["experimentName"]
+          << protocol_details["experimentId"] << protocol_details["OptimaName"] << protocol_details["invID_passed"]
+          << protocol_details["label"] << protocol_details["gmpRun"] << protocol_details["aprofileguid"]
+          << protocol_details["operatorID"] << protocol_details["expType"];
+
+      db->statusQuery( qry );
+      //db->query( qry );
+
+      autoflowID_returned            = db->lastInsertID();
+      //protocol_details[ "autoflowID" ] = QString::number( db->lastInsertID() );
+      protocol_details["autoflowID"] = QString::number( autoflowID_returned );
+
+      qDebug() << "Generated AUTOFLOW ID : " << protocol_details["autoflowID"];
    }
    
    if ( autoflowID_returned == 0 )
@@ -10926,66 +10890,54 @@ void US_ExperGuiUpload::add_autoflow_record_protDev( QMap< QString, QString> & p
    
    if ( db != NULL )
      {
+        qry.clear();
 
-       qry. clear();
-      //first, check max(ID) in the autoflowHistory table && set AUTO_INCREMENT in the autoflow table to:
-      //greater of:
-      //- max(ID) autoflowHistory
-      //- current AUTO_INCREMENT
-      QString current_db = US_Settings::defaultDB().at(2);
-      qry << "set_autoflow_auto_increment" << current_db;
-      int auto_incr = db->statusQuery( qry );
-      qDebug() << "ProtDev:: Autoflow table: AUTO_INCREMENT: " << auto_incr;
-      
-      //Now add autoflow record
-      qry.clear();
-      qry << "add_autoflow_record_dev"
-	  << protocol_details[ "protocolName" ]   
-	  << protocol_details[ "CellChNumber" ]   
-	  << protocol_details[ "TripleNumber" ]   
-	  << protocol_details[ "duration" ]       
-	  << protocol_details[ "experimentName" ] 
-	  << protocol_details[ "experimentId" ]   
+        //Now add autoflow record
+        qry.clear();
+        qry << "add_autoflow_record_dev" << protocol_details["protocolName"] << protocol_details["CellChNumber"]
+            << protocol_details["TripleNumber"] << protocol_details["duration"] << protocol_details["experimentName"]
+            << protocol_details["experimentId"]
 
-	// << protocol_details[ "runID" ]          
-	// << protocol_details[ "dataPath" ]        
+            // << protocol_details[ "runID" ]
+            // << protocol_details[ "dataPath" ]
 
-	  << protocol_details[ "OptimaName" ]     
+            << protocol_details["OptimaName"]
 
-	// << protocol_details[ "runStarted" ]     
+            // << protocol_details[ "runStarted" ]
 
-	  << protocol_details[ "invID_passed" ]   
+            << protocol_details["invID_passed"]
 
-	//  << protocol_details[ "correctRadii" ]   
-	//  << protocol_details[ "expAborted" ]     
+            //  << protocol_details[ "correctRadii" ]
+            //  << protocol_details[ "expAborted" ]
 
-	  << protocol_details[ "label" ]          
+            << protocol_details["label"]
 
-	//  << protocol_details[ "filename" ]       
+            //  << protocol_details[ "filename" ]
 
-	  << protocol_details[ "aprofileguid" ]   
-	  << protocol_details[ "operatorID" ]
+            << protocol_details["aprofileguid"]
+            << protocol_details["operatorID"]
 
-	//new: needed to differentiate btw. INSTR. & dataDisk, && VEL. vs. ABDE
-	  << protocol_details[ "expType" ]     // inherited from parent
-	  << protocol_details[ "dataPath" ]      // generated based on downloaded form DB!!!
-	  << protocol_details[ "dataSource" ]  // inherited from parent
-	  << protocol_details[ "status" ]       // defined based on Optima OR dataDisk
-	  << protocol_details[ "filenameProtDevDataDisk" ]; // inherited 
-	;   
+            //new: needed to differentiate btw. INSTR. & dataDisk, && VEL. vs. ABDE
+            << protocol_details["expType"]                  // inherited from parent
+            << protocol_details["dataPath"]                 // generated based on downloaded form DB!!!
+            << protocol_details["dataSource"]               // inherited from parent
+            << protocol_details["status"]                   // defined based on Optima OR dataDisk
+            << protocol_details["filenameProtDevDataDisk"]; // inherited
+        ;
 
-      qDebug() << "add_autoflow_record_protDev( ), qry -- " << qry;
-      db->statusQuery( qry );
-      //db->query( qry );
-      new_autoflowID = db->lastInsertID();
-      protocol_details[ "autoflowID" ] = QString::number( new_autoflowID );
+        qDebug() << "add_autoflow_record_protDev( ), qry -- " << qry;
+        db->statusQuery( qry );
+        //db->query( qry );
+        new_autoflowID                 = db->lastInsertID();
+        protocol_details["autoflowID"] = QString::number( new_autoflowID );
 
-      if ( new_autoflowID == 0 )
-	{
-	  QMessageBox::warning( this, tr( "New Autoflow Record Problem" ),
-				tr( "autoflow: There was a problem with creating a new autoflow record! \n" ) );
-	  return;
-	}
+        if ( new_autoflowID == 0 )
+        {
+           QMessageBox::warning( this,
+                                 tr( "New Autoflow Record Problem" ),
+                                 tr( "autoflow: There was a problem with creating a new autoflow record! \n" ) );
+           return;
+        }
    }
 
    qDebug() << "ProtDev:: Generated AUTOFLOW ID : " <<  protocol_details[ "autoflowID" ];

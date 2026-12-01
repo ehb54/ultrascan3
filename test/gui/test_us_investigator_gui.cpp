@@ -1,6 +1,6 @@
 //! \file test_us_investigator_gui.cpp
 // The investigator dialog's update, with connections supplied through the
-// session's provider so no server is involved.
+// session's provider or scripted directly, so no server is involved.
 
 #include "us3_gui_test_main.h"
 
@@ -74,6 +74,63 @@ class EmptyDatabase : public US_DB2
       {
          return {};
       }
+};
+
+// Answers get_user_info with the signed-in person's ID, and the
+// operationRecord check with whether the table is there.
+class PeopleDatabase : public US_DB2
+{
+   public:
+      using US_DB2::query;
+
+      PeopleDatabase( int ownID, bool keepsPasswords ) : ownID( ownID ), keepsPasswords( keepsPasswords )
+      {
+      }
+
+      void query( const QStringList& arguments ) override
+      {
+         calls << arguments.value( 0 );
+         row    = ownID > 0 ? QVariant( ownID ) : QVariant();
+         errno_ = ownID > 0 ? US_DB2::OK : US_DB2::NOROWS;
+      }
+      void rawQuery( const QString& sql ) override
+      {
+         calls << "raw";
+         if ( sql.contains( "information_schema.TABLES" ) && sql.contains( "operationRecord" ) )
+         {
+            row    = keepsPasswords ? 1 : 0;
+            errno_ = US_DB2::OK;
+         }
+         else
+         {
+            row    = QVariant();
+            errno_ = US_DB2::DBERROR;
+         }
+      }
+      bool next() override
+      {
+         const bool has = row.isValid();
+         current        = row;
+         row            = QVariant();
+         return has;
+      }
+      QVariant value( unsigned ) override
+      {
+         return current;
+      }
+      int lastErrno() override
+      {
+         return errno_;
+      }
+
+      QStringList calls;
+
+   private:
+      int      ownID;
+      bool     keepsPasswords;
+      QVariant row;
+      QVariant current;
+      int      errno_ = US_DB2::OK;
 };
 
 class EmptyDatabaseProvider : public IUS_DBProvider
@@ -197,6 +254,44 @@ class US_InvestigatorGuiTest : public QObject
 
          QVERIFY2( script.seen.size() == 2, qPrintable( script.seen.join( " | " ) ) );
          QVERIFY2( !statusCalls.contains( "update_person" ), qPrintable( statusCalls.join( ", " ) ) );
+      }
+
+      // Editing one's own record sends one's own password, as before.
+      void theSignedInPersonsOwnRecordGetsTheirOwnPassword()
+      {
+         PeopleDatabase db( 7, false );
+         QString        argument;
+         QVERIFY( US_Investigator::newPasswordArgument( &db, 7, "own-pw", argument ) );
+         QCOMPARE( argument, QString( "own-pw" ) );
+         QVERIFY2( !db.calls.contains( "raw" ), qPrintable( db.calls.join( ", " ) ) );
+      }
+
+      // Someone else's record gets an empty password, which a database that
+      // has the operationRecord table keeps the stored password for.
+      void anotherPersonsRecordKeepsTheirPassword()
+      {
+         PeopleDatabase db( 7, true );
+         QString        argument = "unchanged";
+         QVERIFY( US_Investigator::newPasswordArgument( &db, 12, "own-pw", argument ) );
+         QVERIFY( argument.isEmpty() );
+      }
+
+      // An older database would store the empty password, so nothing is sent.
+      void anotherPersonsRecordIsRefusedByAnOlderDatabase()
+      {
+         PeopleDatabase db( 7, false );
+         QString        argument = "unchanged";
+         QVERIFY( !US_Investigator::newPasswordArgument( &db, 12, "own-pw", argument ) );
+         QVERIFY( argument.isEmpty() );
+      }
+
+      // Without knowing who is signed in, nothing is sent.
+      void anUnknownSignedInPersonSendsNothing()
+      {
+         PeopleDatabase db( 0, true );
+         QString        argument = "unchanged";
+         QVERIFY( !US_Investigator::newPasswordArgument( &db, 7, "own-pw", argument ) );
+         QVERIFY( argument.isEmpty() );
       }
 #endif
 };

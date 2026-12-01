@@ -32,6 +32,7 @@ target_link_libraries(us_reporter_gmp_lib PUBLIC
         us_edited_data_loaders_lib
         us_integral_lib
         us_pseudo3d_combine_lib
+        UltraScan3::GmpSigning
         Qt::DataVisualization
         )
 

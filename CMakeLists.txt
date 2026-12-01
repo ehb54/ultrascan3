@@ -970,6 +970,8 @@ endif()
 
 if(NOT US3_NO_DB)
     add_subdirectory(gui)
+    # GMP report signing, shared by us_esigner_gmp and the headless us_gmp_sign.
+    add_subdirectory(gmp_signing)
 endif()
 
 # APP: full programs suite (requires GUI + DB)
@@ -981,6 +983,7 @@ elseif(BUILD_TESTING AND NOT US3_NO_DB)
     # CLI tests.
     add_subdirectory(programs/us_sim_inputs_gen)
     add_subdirectory(programs/us_import_run)
+    add_subdirectory(programs/us_gmp_sign)
 endif()
 
 if(US3_BUILD_PROGRAMS AND NOT US3_NO_DB)

@@ -63,6 +63,9 @@ jobs:
               - *utils
               - *qwtplot3d
               - gui/**
+            gmp_signing: &gmp_signing
+              - *utils
+              - gmp_signing/**
             common: &common
               - gui.pri
               - programs/main1.inc
@@ -73,6 +76,7 @@ jobs:
               - library.pri
             programs: &programs
               - *gui
+              - *gmp_signing
               - gui.pri
               - programs/**
               - '!programs/us_mpi_analysis/**'
@@ -255,6 +259,11 @@ jobs:
       - name: Build gui
         run: |
           cd gui
+          qmake
+          make -j$(( $(nproc) + 1 ))
+      - name: Build gmp_signing
+        run: |
+          cd gmp_signing
           qmake
           make -j$(( $(nproc) + 1 ))
       - name: Build programs

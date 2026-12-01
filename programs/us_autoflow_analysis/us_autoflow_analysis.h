@@ -732,7 +732,8 @@ class US_Analysis_auto : public US_Widgets
         /**
          * @brief Updates the autoflow record at the time of analysis.
          */
-        void update_autoflow_record_atAnalysis( void );
+        //! Move the run on to REPORT.  \return false if it was not moved.
+        bool   update_autoflow_record_atAnalysis( void );
 
         /**
          * @brief VELOCITY-MWL: final ANALYSIS -> REPORT step, run once every
@@ -924,7 +925,8 @@ class US_Analysis_auto : public US_Widgets
          * @brief Deletes the jobs at the fit meniscus stage.
          * @param jobData A map containing the job data.
          */
-        void delete_jobs_at_fitmen ( QMap< QString, QString > & );
+        //! Cancel a triple's jobs.  \p held_claim says the caller holds its FITMEN flag.
+        void   delete_jobs_at_fitmen( QMap<QString, QString>&, bool held_claim = false );
 
         /**
          * @brief Shows the overlay for the given analysis.

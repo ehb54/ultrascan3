@@ -146,6 +146,10 @@ class FakeDB : public IUS_DB2
       {
          return -1;
       }
+      int lastServerErrno() override
+      {
+         return 0;
+      }
       bool test_db_connection( const QString&, const QString&, const QString&, const QString&, QString& ) override
       {
          return true;
