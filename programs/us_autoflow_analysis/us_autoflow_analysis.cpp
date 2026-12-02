@@ -1,4 +1,3 @@
-#include <memory>
 #include <QCheckBox>
 #include <QCollator>
 #include <QDialog>
@@ -13,6 +12,7 @@
 #include <QTimer>
 #include <QXmlStreamReader>
 #include <QtNumeric>
+#include <memory>
 
 #include "us_autoflow_analysis.h"
 #include "us_constants.h"
@@ -3284,7 +3284,7 @@ void US_Analysis_auto::update_autoflow_record_atAnalysis( void )
    // Check DB connection
    US_Passwd pw;
    QString   masterpw = pw.getPasswd();
-   US_DB2  db( masterpw );   // on the stack: the connection is closed on every return
+   US_DB2    db( masterpw ); // on the stack: the connection is closed on every return
 
    if ( db.lastErrno() != US_DB2::OK )
    {
@@ -3303,7 +3303,7 @@ void US_Analysis_auto::update_autoflow_record_atAnalysis( void )
    //db.query( qry );
 
    int status = db.statusQuery( qry );
-   
+
    if ( status == US_DB2::NO_AUTOFLOW_RECORD )
      {
        QMessageBox::warning( this,
@@ -3359,8 +3359,8 @@ bool US_Analysis_auto::loadData( QMap < QString, QString > & triple_information 
 bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information )
 {
   US_Passwd   pw;
-  std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) );   // freed on every return
-    
+  std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) ); // freed on every return
+
   if ( db->lastErrno() != US_DB2::OK )
     {
       QApplication::restoreOverrideCursor();
@@ -3434,7 +3434,7 @@ bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information
   
   int  rc      = 0;
   qDebug() << "ModelID to retrieve: -- " << mID;
-  rc   = model.load( QString::number( mID ), db.get() );
+  rc = model.load( QString::number( mID ), db.get() );
   qDebug() << "LdM:  model load rc" << rc;
   qApp->processEvents();
 
@@ -3473,8 +3473,8 @@ bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information
 bool US_Analysis_auto::loadNoises( QMap < QString, QString > & triple_information )
 {
   US_Passwd   pw;
-  std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) );   // freed on every return
-    
+  std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) ); // freed on every return
+
   if ( db->lastErrno() != US_DB2::OK )
     {
       QApplication::restoreOverrideCursor();
@@ -3541,13 +3541,13 @@ bool US_Analysis_auto::loadNoises( QMap < QString, QString > & triple_informatio
   //creare US_noise objects
   if ( nID_ti )
     {
-      ti_noise.load( QString::number( nID_ti ), db.get() );
-      qDebug() << "loadNoises() NORMAL: ti_noise created: ID -- " << nID_ti;
+       ti_noise.load( QString::number( nID_ti ), db.get() );
+       qDebug() << "loadNoises() NORMAL: ti_noise created: ID -- " << nID_ti;
     }
   if ( nID_ri )
     {
-      ri_noise.load( QString::number( nID_ri ), db.get() );
-      qDebug() << "loadNoises() NORMAL: ri_noise created: ID -- " << nID_ri;
+       ri_noise.load( QString::number( nID_ri ), db.get() );
+       qDebug() << "loadNoises() NORMAL: ri_noise created: ID -- " << nID_ri;
     }
   
   // noise loaded:  insure that counts jive with data
@@ -3613,7 +3613,7 @@ void US_Analysis_auto::loadNoises_whenAbsent( )
    if ( nenois > 0 )
    {  // There is/are noise(s):  ask user if she wants to load
       US_Passwd pw;
-      std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );   // freed on every return
+      std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) ); // freed on every return
 
       if ( nenois > 1  &&  noisdf == 0 )
       {  // Noise exists and noise-dialog flag set to "Auto-load"
@@ -3624,15 +3624,15 @@ void US_Analysis_auto::loadNoises_whenAbsent( )
 
          if ( typen == "ti" )
 	   {
-	     ti_noise.load( true, noiID, dbP.get() );
-	     qDebug() << "load_noise_whenAbsent(): ti_noise created: ID -- " << noiID;
-	     qDebug() << "load_noise_whenAbsent(): ti_noise.count: -- " << ti_noise.count;
+         ti_noise.load( true, noiID, dbP.get() );
+         qDebug() << "load_noise_whenAbsent(): ti_noise created: ID -- " << noiID;
+         qDebug() << "load_noise_whenAbsent(): ti_noise.count: -- " << ti_noise.count;
 	   }
          else
 	   {
-	     ri_noise.load( true, noiID, dbP.get() );
-	     qDebug() << "load_noise_whenAbsent(): ri_noise created: ID -- " << noiID;
-	     qDebug() << "load_noise_whenAbsent(): ri_noise.count: -- " << ri_noise.count;
+         ri_noise.load( true, noiID, dbP.get() );
+         qDebug() << "load_noise_whenAbsent(): ri_noise created: ID -- " << noiID;
+         qDebug() << "load_noise_whenAbsent(): ri_noise.count: -- " << ri_noise.count;
 	   }
 	 
          descn         = nieGUIDs.at( 1 );
@@ -3644,15 +3644,15 @@ void US_Analysis_auto::loadNoises_whenAbsent( )
             typen         = descn.section( ":", 1, 1 );
             if ( typen == "ti" )
 	      {
-		ti_noise.load( true, noiID, dbP.get() );
-		qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti--" << noiID;
-		qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti_noise.count --" << ti_noise.count;
+            ti_noise.load( true, noiID, dbP.get() );
+            qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti--" << noiID;
+            qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti_noise.count --" << ti_noise.count;
 	      }
             else
 	      {
-		ri_noise.load( true, noiID, dbP.get() );
-		qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri--" << noiID;
-		qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri_noise.count --" << ri_noise.count;
+            ri_noise.load( true, noiID, dbP.get() );
+            qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri--" << noiID;
+            qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri_noise.count --" << ri_noise.count;
 	      }
 	 }
 
@@ -3664,10 +3664,10 @@ void US_Analysis_auto::loadNoises_whenAbsent( )
          noiID         = noiID.section( ":", 0, 0 );
 
          if ( typen == "ti" )
-	   ti_noise.load( true, noiID, dbP.get() );
-	 
+            ti_noise.load( true, noiID, dbP.get() );
+
          else
-	   ri_noise.load( true, noiID, dbP.get() );
+            ri_noise.load( true, noiID, dbP.get() );
       }
      
    }
@@ -4041,7 +4041,7 @@ void US_Analysis_auto::simulateModel( )
    
   // Initialize simulation parameters using edited data information
   US_Passwd pw;
-  std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );   // freed on every return
+  std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) ); // freed on every return
 
   // Use the experiment speed steps if they cover the data; otherwise derive steps from the scans
   exp_steps = US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
@@ -4743,7 +4743,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
     QString     tmst_fpath = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
 
     US_Passwd   pw;
-    std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );   // freed on every return
+    std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) ); // freed on every return
     QStringList query;
     QString     expID;
     int         idExp = 0;
@@ -4758,11 +4758,11 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
     }
 
   // Check out whether we need to read TimeState from the DB
-  bool newfile       = US_TimeState::dbSyncToLF( dbP.get(), tmst_fpath, idExp );
+    bool      newfile = US_TimeState::dbSyncToLF( dbP.get(), tmst_fpath, idExp );
 
-  //Get speed info
-  QFileInfo check_file( tmst_fpath );
-  if ( check_file.exists()  &&  check_file.isFile() )
+    //Get speed info
+    QFileInfo check_file( tmst_fpath );
+    if ( check_file.exists() && check_file.isFile() )
     {  // Get speed_steps from an existing timestate file
       simparams.simSpeedsFromTimeState( tmst_fpath );
       simparams.speedstepsFromSSprof();
@@ -4815,9 +4815,8 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
   bool    bufvl = false;
   QString errmsg;
   qDebug() << "Fem:Upd: (0)svbar" << svbar;
-  
-  bufvl = US_SolutionVals::values( dbP.get(), edata, solID, svbar, bdens,
-				   bvisc, bcomp, bmanu, errmsg );
+
+  bufvl                    = US_SolutionVals::values( dbP.get(), edata, solID, svbar, bdens, bvisc, bcomp, bmanu, errmsg );
   // Read the solution; when that fails, use the default vbar, which later vbar calculations
   // also use for the cleared solution, since it has no analytes
   const auto read_solution = [&]( bool fromDb )
@@ -4853,10 +4852,10 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
 	  QMessageBox::warning( this, tr( "Solution/Buffer Fetch" ),
 				tr( "Empty solution ID value!" ) );
 	}
-      
-      else if ( solID.length() < 36  &&  dbP.get() != NULL )
-      {
-         read_solution( true );
+
+   else if ( solID.length() < 36 && dbP.get() != NULL )
+   {
+      read_solution( true );
       }
 
       else
@@ -4907,7 +4906,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
 
 
 //Cancel all jobs if FITMEN for a channel was processed by other means: NO FM modles
-void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple_info, bool lock_held )
+void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_info, bool lock_held )
 {
   
   qDebug() << "At delete_jobs_at_fitmen: triple_name: " << triple_info[ "triple_name_key" ];
@@ -4924,21 +4923,23 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
   QString requestID = ana_details["requestID"];
   qDebug() << "RequestID -- " << requestID;
 
-  
+
   // The FITMEN lock (autoflowAnalysisStages.analysisFitmen) must NOT be reverted here: reverting it
   // would make the check below always pass, even when another session holds it (or has already finished
   // the triple). Callers that took the lock themselves pass lock_held = true; all others have to take it
   // below, and nothing is canceled if it is refused.
-  const QString requestID_lock = requestID;
-  auto take_fitmen_lock = [&]() -> bool
+  const QString requestID_lock   = requestID;
+  auto          take_fitmen_lock = [&]() -> bool
   {
      if ( lock_held )
+     {
         return true;
+     }
 
      return read_autoflowAnalysisStages( requestID_lock ) != 0;
   };
 
-  
+
   bool mwl_channel = false;
   QStringList triple_list_affected;
 
@@ -5023,12 +5024,12 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
 	      return;
 	    }
 
-	  //block triple processing again (refused if another session holds the FITMEN lock):
-	  int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
-  
-	  qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique ;
-  
-	  if ( !status_fitmen_unique )
+       //block triple processing again (refused if another session holds the FITMEN lock):
+       int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
+
+       qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
+
+       if ( !status_fitmen_unique )
 	    {
 	      QMessageBox::information( this,
 					tr( "FITMEN | Triple Analysis already processed" ),
@@ -5141,12 +5142,12 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
 	      return;
 	    }
 
-	  //block triple processing again (refused if another session holds the FITMEN lock):
-	  int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
-  
-	  qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique ;
-  
-	  if ( !status_fitmen_unique )
+       //block triple processing again (refused if another session holds the FITMEN lock):
+       int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
+
+       qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
+
+       if ( !status_fitmen_unique )
 	    {
 	      QMessageBox::information( this,
 					tr( "FITMEN | Triple Analysis already processed" ),
@@ -5398,11 +5399,11 @@ void US_Analysis_auto::update_autoflowAnalysis_statuses (  QMap < QString, QStri
  
   //Update autoflowStatus's 'analysis' field: per-channel (reference triple) basis, by whom:
   US_Passwd pw;
-  std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );   // freed on every return
-    
+  std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) ); // freed on every return
+
   record_or_update_analysis_meniscus_status( dbP.get(), triple_curr_key, FMB_changed );
-   
-  
+
+
   // Now update autoflowAnalysis records:
   QStringList requestID_list; 
 
@@ -6607,8 +6608,8 @@ void US_Analysis_auto::get_editProfile_copy( QMap < QString, QString > & triple_
   
   US_Passwd pw;
   QString masterpw = pw.getPasswd();
-  US_DB2  db( masterpw );   // on the stack: the connection is closed on every return
-  
+  US_DB2              db( masterpw ); // on the stack: the connection is closed on every return
+
   // To be extracted from editedData table ('filename' field)
   // QMap below - establish correspondence btw EditProfile filename && EditDataID
   // select filename, editedDataID from editedData where label='ISSF-KulkarniJ_NP1-pDNA-D2O-0_091020-run822-2A';
@@ -6619,13 +6620,13 @@ void US_Analysis_auto::get_editProfile_copy( QMap < QString, QString > & triple_
   db.query( query );
 
   qDebug() << "Query: " << query;
-  
-  while ( db.next() )
-    {
-      QString  filename  = db.value( 0 ).toString();
-      int      ID        = db.value( 1 ).toInt();
 
-      EProfs_to_IDs[ filename ] = ID;
+  while ( db.next() )
+  {
+     QString filename = db.value( 0 ).toString();
+     int     ID       = db.value( 1 ).toInt();
+
+     EProfs_to_IDs[filename] = ID;
     }
   
    QMap<QString, int>::iterator fn;
@@ -6646,9 +6647,9 @@ qDebug() << "EditProfile file: " << filepath << " exists";
 	{
 	  if ( !QDir( dirpath ).exists() )
 	    QDir().mkdir( dirpath );
-	    
-	  db.readBlobFromDB( filepath, "download_editData", editedDataID );
-	}
+
+     db.readBlobFromDB( filepath, "download_editData", editedDataID );
+   }
    }
 }
 
@@ -6807,15 +6808,15 @@ if(nedtfs>1) DbgLv(1) << "   f1" << edtfiles.at(1);
    // minimum_curve_sel->setPen( QPen( QBrush( Qt::red ), 3.0 ) );
    
 
-   // Load data && process data depending on if it's 2d (Fit Men. || Fit Bott.) OR 3d (Fit Men. && Bott.) 
+   // Load data && process data depending on if it's 2d (Fit Men. || Fit Bott.) OR 3d (Fit Men. && Bott.)
    if ( !load_data_auto( text_content ) )
-     {
-       // Invalid table (NaN/Inf or missing value): leave the results NaN, so that edit_update_auto() fails the triple
-       fit_xvl = qQNaN();
-       f_meni  = qQNaN();
-       f_bott  = qQNaN();
-       return true;
-     }
+   {
+      // Invalid table (NaN/Inf or missing value): leave the results NaN, so that edit_update_auto() fails the triple
+      fit_xvl = qQNaN();
+      f_meni  = qQNaN();
+      f_bott  = qQNaN();
+      return true;
+   }
 
    if ( have3val )
      {
@@ -6830,7 +6831,7 @@ if(nedtfs>1) DbgLv(1) << "   f1" << edtfiles.at(1);
 }
 
 //Load data from text_content
-bool US_Analysis_auto::load_data_auto( const QString& text_content  )
+bool US_Analysis_auto::load_data_auto( const QString& text_content )
 {
    QStringList parsed;
    QString     error;
@@ -6838,20 +6839,19 @@ bool US_Analysis_auto::load_data_auto( const QString& text_content  )
    bott_fit          = fname_load.contains( "fitbot" );
 DbgLv(1) << "LD:  bott_fit" << bott_fit << "fname_load" << fname_load;
 
-   // Same parser as the manual FITMEN window: a NaN/Inf or missing value is never dropped or shifted,
-   // it invalidates the table, and the triple fails (see edit_update_auto())
-   if ( !US_FitMeniscus::parse_fit_table( text_content, v_meni, v_bott, v_rmsd, parsed, error ) )
-   {
-      fitmen_fail_reason = error;
-      qDebug() << "FITMEN_AUTO: invalid fit table -- " << error;
-      return false;
+// Same parser as the manual FITMEN window: a NaN/Inf or missing value is never dropped or shifted,
+// it invalidates the table, and the triple fails (see edit_update_auto())
+if ( !US_FitMeniscus::parse_fit_table( text_content, v_meni, v_bott, v_rmsd, parsed, error ) )
+{
+   fitmen_fail_reason = error;
+   qDebug() << "FITMEN_AUTO: invalid fit table -- " << error;
+   return false;
    }
 
    bool was3val  = have3val;
    have3val      = ( v_bott.count() > 0 );
-DbgLv(1) << "LD:  was3val have3val" << was3val << have3val
- << "v_rmsd size" << v_rmsd.size() << "parsed length"
- << parsed.length();
+   DbgLv( 1 ) << "LD:  was3val have3val" << was3val << have3val << "v_rmsd size" << v_rmsd.size() << "parsed length"
+              << parsed.length();
 
    return true;
 }
@@ -6958,10 +6958,10 @@ void US_Analysis_auto::process_2d( void )
    if ( order == 2 )
    {
       // The extremum is a minimum only if the parabola opens upward (c2 > 0); otherwise it is the HIGHEST rmsd => bad fit
-      if ( !( c[ 2 ] > 0.0 ) )
+      if ( !( c[2] > 0.0 ) )
       {
          fit_xvl            = qQNaN();
-         fitmen_fail_reason = QString( "The 2nd order fit has no minimum: the curve does not open upward (c2 = %1)" ).arg( c[ 2 ] );
+         fitmen_fail_reason = QString( "The 2nd order fit has no minimum: the curve does not open upward (c2 = %1)" ).arg( c[2] );
          qDebug() << "FITMEN_AUTO: " << fitmen_fail_reason;
          return;
       }
@@ -7187,13 +7187,13 @@ int US_Analysis_auto::read_autoflowAnalysisStages( const QString& requestID )
   int status = 0;
 
   US_Passwd pw;
-  US_DB2  db( pw.getPasswd() );   // on the stack: the connection is closed on every return
-  
+  US_DB2    db( pw.getPasswd() ); // on the stack: the connection is closed on every return
+
   if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-  			    tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
-      return status;
+  {
+     QMessageBox::warning(
+        this, tr( "Connection Problem" ), tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
+     return status;
     }
 
 
@@ -7213,13 +7213,13 @@ void US_Analysis_auto::revert_autoflow_analysis_stages_record( const QString& re
    // Check DB connection
    US_Passwd pw;
    QString masterpw = pw.getPasswd();
-   US_DB2  db( masterpw );   // on the stack: the connection is closed on every return
+   US_DB2    db( masterpw ); // on the stack: the connection is closed on every return
 
    if ( db.lastErrno() != US_DB2::OK )
-     {
-       QMessageBox::warning( this, tr( "Connection Problem" ),
-			     tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
-       return;
+   {
+      QMessageBox::warning(
+         this, tr( "Connection Problem" ), tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
+      return;
      }
 
    QStringList qry;
@@ -7330,8 +7330,9 @@ DbgLv(1) << " eupd:  fn" << fn;
    if ( !qIsFinite( mennew ) || !qIsFinite( botnew ) )
    {
       fitmen_bad_vals                   = true;
-      triple_information["failed"]      = !fitmen_fail_reason.isEmpty() ? fitmen_fail_reason
-                                          : QString( "NaN %1 position!" ).arg( ( !have3val && bott_fit ) ? "bottom" : "meniscus" );
+      triple_information["failed"]      = !fitmen_fail_reason.isEmpty()
+                                             ? fitmen_fail_reason
+                                             : QString( "NaN %1 position!" ).arg( ( !have3val && bott_fit ) ? "bottom" : "meniscus" );
       triple_information["failed_type"] = "nan";
       fitmen_fail_reason.clear();
       delete_jobs_at_fitmen( triple_information, true );
