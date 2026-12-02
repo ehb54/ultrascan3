@@ -7212,12 +7212,12 @@ void US_Analysis_auto::revert_autoflow_analysis_stages_record( const QString& re
    // Check DB connection
    US_Passwd pw;
    QString masterpw = pw.getPasswd();
-   US_DB2* db = new US_DB2( masterpw );
+   US_DB2  db( masterpw );   // on the stack: the connection is closed on every return
 
-   if ( db->lastErrno() != US_DB2::OK )
+   if ( db.lastErrno() != US_DB2::OK )
      {
        QMessageBox::warning( this, tr( "Connection Problem" ),
-			     tr( "FitMen revert: Could not connect to database \n" ) + db->lastError() );
+			     tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
        return;
      }
 
@@ -7225,7 +7225,7 @@ void US_Analysis_auto::revert_autoflow_analysis_stages_record( const QString& re
    qry << "fitmen_autoflow_analysis_status_revert"
        << requestID;
 
-   db->query( qry );
+   db.query( qry );
 }
 
 
