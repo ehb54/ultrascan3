@@ -3634,7 +3634,7 @@ void US_Analysis_auto::loadNoises_whenAbsent( )
          qDebug() << "load_noise_whenAbsent(): ri_noise created: ID -- " << noiID;
          qDebug() << "load_noise_whenAbsent(): ri_noise.count: -- " << ri_noise.count;
       }
-	 
+
          descn         = nieGUIDs.at( 1 );
          QString mdlx2 = descn.section( ":", 2, 2 );
          int kenois    = ( mdlx1 == mdlx2 ) ? 2 : 1;
@@ -3654,7 +3654,7 @@ void US_Analysis_auto::loadNoises_whenAbsent( )
             qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri--" << noiID;
             qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri_noise.count --" << ri_noise.count;
          }
-	 }
+    }
 
       }
       else
@@ -5031,20 +5031,20 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
 
        if ( !status_fitmen_unique )
        {
-	      QMessageBox::information( this,
-					tr( "FITMEN | Triple Analysis already processed" ),
-					tr( "It appears that FITMEN stage has already been OR being processed by "
-					    "a different user from different session. \n\n"
-					    "The program will return to the autoflow runs dialog where "
-					    "you can re-attach to the actual current stage of the run. "));
-	      
-	      
-	      emit analysis_back_to_initAutoflow( );
-	      //emit triple_analysis_processed( );
-	      //close();
-	      return;
-	    }
-	  /****/
+          QMessageBox::information( this,
+                                    tr( "FITMEN | Triple Analysis already processed" ),
+                                    tr( "It appears that FITMEN stage has already been OR being processed by "
+                                        "a different user from different session. \n\n"
+                                        "The program will return to the autoflow runs dialog where "
+                                        "you can re-attach to the actual current stage of the run. " ) );
+
+
+          emit analysis_back_to_initAutoflow();
+          //emit triple_analysis_processed( );
+          //close();
+          return;
+       }
+     /****/
 	  
 	  
 	  /** DEBUG **/
@@ -5149,20 +5149,20 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
 
        if ( !status_fitmen_unique )
        {
-	      QMessageBox::information( this,
-					tr( "FITMEN | Triple Analysis already processed" ),
-					tr( "It appears that FITMEN stage has already been OR being processed by "
-					    "a different user from different session. \n\n"
-					    "The program will return to the autoflow runs dialog where "
-					    "you can re-attach to the actual current stage of the run. "));
-	      
-	      
-	      emit analysis_back_to_initAutoflow( );
-	      //emit triple_analysis_processed( );
-	      //close();
-	      return;
-	    }
-	  /****/
+          QMessageBox::information( this,
+                                    tr( "FITMEN | Triple Analysis already processed" ),
+                                    tr( "It appears that FITMEN stage has already been OR being processed by "
+                                        "a different user from different session. \n\n"
+                                        "The program will return to the autoflow runs dialog where "
+                                        "you can re-attach to the actual current stage of the run. " ) );
+
+
+          emit analysis_back_to_initAutoflow();
+          //emit triple_analysis_processed( );
+          //close();
+          return;
+       }
+     /****/
 	  
 	  
 	  update_autoflowAnalysis_uponDeletion( &db, requestID );
@@ -6802,9 +6802,9 @@ if(nedtfs>1) DbgLv(1) << "   f1" << edtfiles.at(1);
    //plot_data();
    
    //le_status->setText( tr( "Data loaded:  " ) + runID + "/" + fname_load );
-   
+
    // //Meniscus position, user specified curve
-   // minimum_curve_sel = us_curve( meniscus_plot, tr( "Minimum Pointer" ) ); 
+   // minimum_curve_sel = us_curve( meniscus_plot, tr( "Minimum Pointer" ) );
    // minimum_curve_sel->setPen( QPen( QBrush( Qt::red ), 3.0 ) );
 
 
