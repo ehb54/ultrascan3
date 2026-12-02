@@ -4267,6 +4267,7 @@ void US_ReporterGMP::generate_report( void )
   //End of Part 2
 
   //Create .PDF file && write to Db:
+  report_saved_to_db = false;
   write_pdf_report( );
   gmp_progress_hide(); // end of the progress dialog's life for this run
   qApp->processEvents();
@@ -4280,6 +4281,16 @@ void US_ReporterGMP::generate_report( void )
     {
 
       pb_view_report_auto->setVisible( true );
+
+      // The GMP report was NOT saved into the DB by this session: another session did (and has moved the autoflow
+      // record on, or is doing so), or saving failed (DB connection, blob write). Either way write_gmp_report_DB()
+      // has already informed the user. This session only keeps its .PDF: updating the autoflow status, the e-Sign
+      // record and autoflowHistory, or deleting the autoflow record, would be wrong (or a duplicate).
+      if ( !report_saved_to_db )
+      {
+         qDebug() << "GMP report not saved into DB by this session: autoflow state left untouched";
+         return;
+      }
 
       /******* NOTES *******************************************
 	       
@@ -13770,6 +13781,8 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 	      << reporting_Json;
 	  
 	  db.query( qry );
+
+	  report_saved_to_db = true;   // report and its record are in the DB
       	}
     }
   else

@@ -7186,12 +7186,12 @@ int US_Analysis_auto::read_autoflowAnalysisStages( const QString& requestID )
   int status = 0;
 
   US_Passwd pw;
-  US_DB2* db = new US_DB2( pw.getPasswd() );
+  US_DB2  db( pw.getPasswd() );   // on the stack: the connection is closed on every return
   
-  if ( db->lastErrno() != US_DB2::OK )
+  if ( db.lastErrno() != US_DB2::OK )
     {
       QMessageBox::warning( this, tr( "Connection Problem" ),
-  			    tr( "FitMeniscus: Could not connect to database \n" ) + db->lastError() );
+  			    tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
       return status;
     }
 
@@ -7200,7 +7200,7 @@ int US_Analysis_auto::read_autoflowAnalysisStages( const QString& requestID )
   qry << "fitmen_autoflow_analysis_status"
       << requestID;
 
-  status = db->statusQuery( qry );
+  status = db.statusQuery( qry );
 
   return status;
 }

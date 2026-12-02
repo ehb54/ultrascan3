@@ -277,6 +277,7 @@ class US_ReporterGMP : public US_Widgets
         QString AProfileGUID;                //!< Analysis profile GUID
         QString ProtocolName_auto;           //!< Auto protocol name
         QString AutoflowID_auto;             //!< Auto autoflow ID
+        bool report_saved_to_db = false;     //!< Set by write_gmp_report_DB() only when THIS session saved the GMP report into the DB; otherwise (other session did, DB/blob error) the autoflow state must not be touched
         QString FullRunName_auto;            //!< Auto full run name
         int invID;                           //!< Investigator ID
         QString runID;                       //!< Run ID
