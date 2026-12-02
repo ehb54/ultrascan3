@@ -654,8 +654,7 @@ void US_FitMeniscus::plot_data( int )
 // Plot the data
 void US_FitMeniscus::plot_data( void )
 {
-   if ( v_meni.count() < 1  &&
-        te_data->e->toPlainText().length() > 20 )
+   if ( v_meni.count() < 1 && te_data->e->toPlainText().length() > 20 )
    {
       if ( !load_data() )
       {
@@ -1467,7 +1466,7 @@ int US_FitMeniscus::read_autoflowAnalysisStages( const QString& requestID )
      QMessageBox::warning(
         this, tr( "Connection Problem" ), tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
      return status;
-    }
+  }
 
 
   //qDebug() << "BEFORE query ";
@@ -1494,11 +1493,10 @@ QMap< QString, QString> US_FitMeniscus::read_autoflowAnalysis_record( const QStr
      QMessageBox::warning(
         this, tr( "Connection Problem" ), tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
      return analysis_details;
-    }
+  }
 
   QStringList qry;
-  qry << "read_autoflowAnalysis_record"
-      << requestID;
+  qry << "read_autoflowAnalysis_record" << requestID;
 
   db.query( qry );
 
@@ -1521,8 +1519,8 @@ QMap< QString, QString> US_FitMeniscus::read_autoflowAnalysis_record( const QStr
      analysis_details["update_user"]       = db.value( 14 ).toString();
      analysis_details["nextWaitStatus"]    = db.value( 15 ).toString();
      analysis_details["nextWaitStatusMsg"] = db.value( 16 ).toString();
-    }
-  
+  }
+
   return analysis_details;
 }
 
@@ -2396,8 +2394,8 @@ void US_FitMeniscus::revert_autoflow_analysis_stages_record( const QString& requ
       QMessageBox::warning(
          this, tr( "Connection Problem" ), tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
       return;
-     }
-   
+   }
+
    //qDebug() << "BEFORE query ";
    QStringList qry;
    qry << "fitmen_autoflow_analysis_status_revert"
@@ -2537,8 +2535,8 @@ void US_FitMeniscus::get_editProfile_copy( QMap < QString, QString > & triple_in
      int     ID       = db.value( 1 ).toInt();
 
      EProfs_to_IDs[filename] = ID;
-    }
-  
+  }
+
    QMap<QString, int>::iterator fn;
    for ( fn = EProfs_to_IDs.begin(); fn != EProfs_to_IDs.end(); ++fn )
    {

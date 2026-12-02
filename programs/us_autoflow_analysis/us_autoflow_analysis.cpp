@@ -3627,13 +3627,13 @@ void US_Analysis_auto::loadNoises_whenAbsent( )
          ti_noise.load( true, noiID, dbP.get() );
          qDebug() << "load_noise_whenAbsent(): ti_noise created: ID -- " << noiID;
          qDebug() << "load_noise_whenAbsent(): ti_noise.count: -- " << ti_noise.count;
-	   }
+      }
          else
 	   {
          ri_noise.load( true, noiID, dbP.get() );
          qDebug() << "load_noise_whenAbsent(): ri_noise created: ID -- " << noiID;
          qDebug() << "load_noise_whenAbsent(): ri_noise.count: -- " << ri_noise.count;
-	   }
+      }
 	 
          descn         = nieGUIDs.at( 1 );
          QString mdlx2 = descn.section( ":", 2, 2 );
@@ -3647,13 +3647,13 @@ void US_Analysis_auto::loadNoises_whenAbsent( )
             ti_noise.load( true, noiID, dbP.get() );
             qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti--" << noiID;
             qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti_noise.count --" << ti_noise.count;
-	      }
+         }
             else
 	      {
             ri_noise.load( true, noiID, dbP.get() );
             qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri--" << noiID;
             qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri_noise.count --" << ri_noise.count;
-	      }
+         }
 	 }
 
       }
@@ -4856,7 +4856,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
    else if ( solID.length() < 36 && dbP.get() != NULL )
    {
       read_solution( true );
-      }
+   }
 
       else
       {
@@ -5030,7 +5030,7 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
        qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
 
        if ( !status_fitmen_unique )
-	    {
+       {
 	      QMessageBox::information( this,
 					tr( "FITMEN | Triple Analysis already processed" ),
 					tr( "It appears that FITMEN stage has already been OR being processed by "
@@ -5148,7 +5148,7 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
        qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
 
        if ( !status_fitmen_unique )
-	    {
+       {
 	      QMessageBox::information( this,
 					tr( "FITMEN | Triple Analysis already processed" ),
 					tr( "It appears that FITMEN stage has already been OR being processed by "
@@ -6627,8 +6627,8 @@ void US_Analysis_auto::get_editProfile_copy( QMap < QString, QString > & triple_
      int     ID       = db.value( 1 ).toInt();
 
      EProfs_to_IDs[filename] = ID;
-    }
-  
+  }
+
    QMap<QString, int>::iterator fn;
    for ( fn = EProfs_to_IDs.begin(); fn != EProfs_to_IDs.end(); ++fn )
    {
@@ -6806,7 +6806,7 @@ if(nedtfs>1) DbgLv(1) << "   f1" << edtfiles.at(1);
    // //Meniscus position, user specified curve
    // minimum_curve_sel = us_curve( meniscus_plot, tr( "Minimum Pointer" ) ); 
    // minimum_curve_sel->setPen( QPen( QBrush( Qt::red ), 3.0 ) );
-   
+
 
    // Load data && process data depending on if it's 2d (Fit Men. || Fit Bott.) OR 3d (Fit Men. && Bott.)
    if ( !load_data_auto( text_content ) )
@@ -6846,7 +6846,7 @@ if ( !US_FitMeniscus::parse_fit_table( text_content, v_meni, v_bott, v_rmsd, par
    fitmen_fail_reason = error;
    qDebug() << "FITMEN_AUTO: invalid fit table -- " << error;
    return false;
-   }
+}
 
    bool was3val  = have3val;
    have3val      = ( v_bott.count() > 0 );
@@ -7194,7 +7194,7 @@ int US_Analysis_auto::read_autoflowAnalysisStages( const QString& requestID )
      QMessageBox::warning(
         this, tr( "Connection Problem" ), tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
      return status;
-    }
+  }
 
 
   QStringList qry;
@@ -7220,7 +7220,7 @@ void US_Analysis_auto::revert_autoflow_analysis_stages_record( const QString& re
       QMessageBox::warning(
          this, tr( "Connection Problem" ), tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
       return;
-     }
+   }
 
    QStringList qry;
    qry << "fitmen_autoflow_analysis_status_revert"
