@@ -654,12 +654,11 @@ void US_FitMeniscus::plot_data( int )
 // Plot the data
 void US_FitMeniscus::plot_data( void )
 {
-   if ( v_meni.count() < 1 && te_data->e->toPlainText().length() > 20 )
+   if ( v_meni.count() < 1  &&
+        te_data->e->toPlainText().length() > 20 ) 
    {
       if ( !load_data() )
-      {
-         return; // fit table has a NaN/Inf or missing value: nothing to plot or fit
-      }
+         return;   // fit table has a NaN/Inf or missing value: nothing to plot or fit
    }
 
    if ( have3val )
@@ -674,77 +673,65 @@ void US_FitMeniscus::plot_data( void )
 
 namespace
 {
-// Classification of one token of a fit table row
-enum FitTok
-{
-   FT_TEXT,
-   FT_NUMBER,
-   FT_NONFINITE
-};
+   // Classification of one token of a fit table row
+   enum FitTok { FT_TEXT, FT_NUMBER, FT_NONFINITE };
 
-FitTok fit_token( const QString& tok, double& value )
-{
-   static const QRegularExpression re_num( "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$" );
-   static const QRegularExpression re_nf( "^[+-]?(nan|inf|infinity)(\\(.*\\))?$", QRegularExpression::CaseInsensitiveOption );
-   value = 0.0;
-
-   if ( re_num.match( tok ).hasMatch() )
+   FitTok fit_token( const QString& tok, double& value )
    {
-      bool   ok = false;
-      double d  = tok.toDouble( &ok );
+      static const QRegularExpression re_num( "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$" );
+      static const QRegularExpression re_nf ( "^[+-]?(nan|inf|infinity)(\\(.*\\))?$",
+                                              QRegularExpression::CaseInsensitiveOption );
+      value = 0.0;
 
-      if ( ok && qIsFinite( d ) )
+      if ( re_num.match( tok ).hasMatch() )
       {
-         value = d;
-         return FT_NUMBER;
+         bool   ok = false;
+         double d  = tok.toDouble( &ok );
+
+         if ( ok && qIsFinite( d ) )
+         {
+            value = d;
+            return FT_NUMBER;
+         }
+
+         return FT_NONFINITE;     // e.g. 1e999: overflows
       }
 
-      return FT_NONFINITE; // e.g. 1e999: overflows
-   }
+      if ( re_nf.match( tok ).hasMatch() || tok.contains( '#' ) )   // nan, -inf, 1.#QNAN, ...
+         return FT_NONFINITE;
 
-   if ( re_nf.match( tok ).hasMatch() || tok.contains( '#' ) ) // nan, -inf, 1.#QNAN, ...
-   {
-      return FT_NONFINITE;
+      return FT_TEXT;
    }
-
-   return FT_TEXT;
-}
 }
 
 // Parse the text of a fit table. Never drops or shifts a row: a NaN/Inf or missing value invalidates the table
-bool US_FitMeniscus::parse_fit_table( const QString&   text,
-                                      QVector<double>& meni,
-                                      QVector<double>& bott,
-                                      QVector<double>& rmsd,
-                                      QStringList&     parsed,
-                                      QString&         error )
+bool US_FitMeniscus::parse_fit_table( const QString& text, QVector<double>& meni, QVector<double>& bott,
+                                      QVector<double>& rmsd, QStringList& parsed, QString& error )
 {
    static const QRegularExpression re_sep( "[\\s,:]+" );
 
-   meni.clear();
-   bott.clear();
-   rmsd.clear();
+   meni  .clear();
+   bott  .clear();
+   rmsd  .clear();
    parsed.clear();
-   error.clear();
+   error .clear();
 
    int         count = 0;
    QStringList lines = text.split( '\n' );
 
    for ( int ii = 0; ii < lines.size(); ii++ )
    {
-      QStringList   tokens = lines[ii].split( re_sep, Qt::SkipEmptyParts );
+      QStringList tokens = lines[ ii ].split( re_sep, Qt::SkipEmptyParts );
       QList<double> values;
       bool          nonfinite = false;
 
       for ( int jj = 0; jj < tokens.size(); jj++ )
       {
          double d;
-         FitTok kind = fit_token( tokens[jj], d );
+         FitTok kind = fit_token( tokens[ jj ], d );
 
          if ( kind == FT_NUMBER )
-         {
             values << d;
-         }
          else if ( kind == FT_NONFINITE )
          {
             nonfinite = true;
@@ -754,49 +741,37 @@ bool US_FitMeniscus::parse_fit_table( const QString&   text,
       }
 
       if ( values.isEmpty() )
-      {
-         continue; // header / blank line
-      }
+         continue;                // header / blank line
 
-      QString row = lines[ii].simplified();
+      QString row = lines[ ii ].simplified();
 
       if ( nonfinite )
       {
          error = tr( "Fit table line %1 has a non-finite (NaN/Inf) value: \"%2\"" ).arg( ii + 1 ).arg( row );
-         meni.clear();
-         bott.clear();
-         rmsd.clear();
-         parsed.clear();
+         meni.clear(); bott.clear(); rmsd.clear(); parsed.clear();
          return false;
       }
 
       if ( values.size() == 1 )
       {
-         if ( values[0] >= 5.0 && values[0] <= 8.0 )
-         { // looks like a radius with its RMSD missing
+         if ( values[ 0 ] >= 5.0 && values[ 0 ] <= 8.0 )
+         {  // looks like a radius with its RMSD missing
             error = tr( "Fit table line %1 has a missing value: \"%2\"" ).arg( ii + 1 ).arg( row );
-            meni.clear();
-            bott.clear();
-            rmsd.clear();
-            parsed.clear();
+            meni.clear(); bott.clear(); rmsd.clear(); parsed.clear();
             return false;
          }
 
-         continue; // stray number, not a data row
+         continue;                // stray number, not a data row
       }
 
       if ( values.size() > 3 )
-      {
-         values.removeFirst(); // leading index
-      }
+         values.removeFirst();    // leading index
 
       if ( values.size() > 3 )
-      {
-         continue; // not a data row
-      }
+         continue;                // not a data row
 
-      double rmeni = values[0];
-      double rbott = values[1];
+      double rmeni = values[ 0 ];
+      double rbott = values[ 1 ];
 
       if ( rmeni < 5.0  || rmeni > 8.0 )  continue;
 
@@ -804,21 +779,24 @@ bool US_FitMeniscus::parse_fit_table( const QString&   text,
 
       if ( values.size() == 3 )
       {
-         double rmsdv = values[2];
+         double rmsdv = values[ 2 ];
          meni << rmeni;
          bott << rbott;
          rmsd << rmsdv;
 
-         parsed << QString::asprintf( "%3d : ", count ) + QString::number( rmeni, 'f', 5 ) + ", " +
-                      QString::number( rbott, 'f', 5 ) + ", " + QString::number( rmsdv, 'f', 8 );
+         parsed << QString::asprintf( "%3d : ", count ) +
+                   QString::number( rmeni, 'f', 5 ) + ", " +
+                   QString::number( rbott, 'f', 5 ) + ", " +
+                   QString::number( rmsdv, 'f', 8 );
       }
       else
       {
          meni << rmeni;
-         rmsd << rbott; // 2nd value is the RMSD
+         rmsd << rbott;           // 2nd value is the RMSD
 
-         parsed << QString::asprintf( "%3d : ", count ) + QString::number( rmeni, 'f', 5 ) + ", " +
-                      QString::number( rbott, 'f', 8 );
+         parsed << QString::asprintf( "%3d : ", count ) +
+                   QString::number( rmeni, 'f', 5 ) + ", " +
+                   QString::number( rbott, 'f', 8 );
       }
    }
 
@@ -830,19 +808,20 @@ bool US_FitMeniscus::load_data()
 {
    QStringList parsed;
    QString     error;
-   bott_fit = fname_load.contains( "fitbot" );
-   DbgLv( 1 ) << "LD:  bott_fit" << bott_fit << "fname_load" << fname_load;
+   bott_fit          = fname_load.contains( "fitbot" );
+DbgLv(1) << "LD:  bott_fit" << bott_fit << "fname_load" << fname_load;
 
    if ( !parse_fit_table( te_data->e->toPlainText(), v_meni, v_bott, v_rmsd, parsed, error ) )
    {
       if ( auto_mode )
-      { // GMP: the triple is stopped (reported to the caller via bad_men_vals / fail_type / fail_reason)
+      {  // GMP: the triple is stopped (reported to the caller via bad_men_vals / fail_type / fail_reason)
          flag_bad_fit( "nan", error );
          le_men_sel->setText( "NaN" );
       }
       else
       {
-         QMessageBox::warning( this, tr( "Data Problem" ), tr( "The fit table cannot be used:\n\n" ) + error );
+         QMessageBox::warning( this, tr( "Data Problem" ),
+                               tr( "The fit table cannot be used:\n\n" ) + error );
       }
 
       return false;
@@ -1303,10 +1282,10 @@ void US_FitMeniscus::plot_2d( void )
 
    // GMP: the extremum of a 2nd order fit is a minimum only if the parabola opens upward (c[2] > 0);
    // otherwise it is the HIGHEST rmsd (or there is none at all): bad fit
-   if ( auto_mode && order == 2 && !( c[2] > 0.0 ) )
+   if ( auto_mode && order == 2 && !( c[ 2 ] > 0.0 ) )
    {
-      flag_bad_fit( "nan",
-                    tr( "The 2nd order fit has no minimum: the curve does not open upward (c2 = %1) (bad fit)" ).arg( c[2] ) );
+      flag_bad_fit( "nan", tr( "The 2nd order fit has no minimum: the curve does not open upward (c2 = %1) (bad fit)" )
+                              .arg( c[ 2 ] ) );
       le_men_sel->setText( "NaN" );
       meniscus_plot->replot();
       return;
@@ -1459,14 +1438,14 @@ int US_FitMeniscus::read_autoflowAnalysisStages( const QString& requestID )
   int status = 0;
 
   US_Passwd pw;
-  US_DB2    db( pw.getPasswd() ); // on the stack: the connection is closed on every return
-
+  US_DB2  db( pw.getPasswd() );   // on the stack: the connection is closed on every return
+  
   if ( db.lastErrno() != US_DB2::OK )
-  {
-     QMessageBox::warning(
-        this, tr( "Connection Problem" ), tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
-     return status;
-  }
+    {
+      QMessageBox::warning( this, tr( "Connection Problem" ),
+  			    tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
+      return status;
+    }
 
 
   //qDebug() << "BEFORE query ";
@@ -1486,12 +1465,12 @@ QMap< QString, QString> US_FitMeniscus::read_autoflowAnalysis_record( const QStr
   QMap <QString, QString> analysis_details;
 
   US_Passwd pw;
-  US_DB2* db = new US_DB2( pw.getPasswd() );
+  US_DB2  db( pw.getPasswd() );   // on the stack: the connection is closed on every return
   
-  if ( db->lastErrno() != US_DB2::OK )
+  if ( db.lastErrno() != US_DB2::OK )
     {
       QMessageBox::warning( this, tr( "Connection Problem" ),
-  			    tr( "FitMeniscus: Could not connect to database \n" ) + db->lastError() );
+  			    tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
       return analysis_details;
     }
 
@@ -1499,27 +1478,27 @@ QMap< QString, QString> US_FitMeniscus::read_autoflowAnalysis_record( const QStr
   qry << "read_autoflowAnalysis_record"
       << requestID;
   
-  db->query( qry );
+  db.query( qry );
 
-  while ( db->next() )
+  while ( db.next() )
     {
-      analysis_details[ "requestID" ]      = db->value( 0 ).toString();
-      analysis_details[ "triple_name" ]    = db->value( 1 ).toString();
-      analysis_details[ "cluster" ]        = db->value( 2 ).toString();
-      analysis_details[ "filename" ]       = db->value( 3 ).toString();
-      analysis_details[ "aprofileGUID" ]   = db->value( 4 ).toString();
-      analysis_details[ "invID" ]          = db->value( 5 ).toString();
-      analysis_details[ "CurrentGfacID" ]  = db->value( 6 ).toString();
-      analysis_details[ "currentHPCARID" ] = db->value( 7 ).toString();
-      analysis_details[ "status_json" ]    = db->value( 8 ).toString();
-      analysis_details[ "status" ]         = db->value( 9 ).toString();
-      analysis_details[ "status_msg" ]     = db->value( 10 ).toString();
-      analysis_details[ "create_time" ]    = db->value( 11 ).toString();   
-      analysis_details[ "update_time" ]    = db->value( 12 ).toString();
-      analysis_details[ "create_userd" ]   = db->value( 13 ).toString();
-      analysis_details[ "update_user" ]    = db->value( 14 ).toString();
-      analysis_details[ "nextWaitStatus" ] = db->value( 15 ).toString();
-      analysis_details[ "nextWaitStatusMsg" ] = db->value( 16 ).toString();
+      analysis_details[ "requestID" ]      = db.value( 0 ).toString();
+      analysis_details[ "triple_name" ]    = db.value( 1 ).toString();
+      analysis_details[ "cluster" ]        = db.value( 2 ).toString();
+      analysis_details[ "filename" ]       = db.value( 3 ).toString();
+      analysis_details[ "aprofileGUID" ]   = db.value( 4 ).toString();
+      analysis_details[ "invID" ]          = db.value( 5 ).toString();
+      analysis_details[ "CurrentGfacID" ]  = db.value( 6 ).toString();
+      analysis_details[ "currentHPCARID" ] = db.value( 7 ).toString();
+      analysis_details[ "status_json" ]    = db.value( 8 ).toString();
+      analysis_details[ "status" ]         = db.value( 9 ).toString();
+      analysis_details[ "status_msg" ]     = db.value( 10 ).toString();
+      analysis_details[ "create_time" ]    = db.value( 11 ).toString();   
+      analysis_details[ "update_time" ]    = db.value( 12 ).toString();
+      analysis_details[ "create_userd" ]   = db.value( 13 ).toString();
+      analysis_details[ "update_user" ]    = db.value( 14 ).toString();
+      analysis_details[ "nextWaitStatus" ] = db.value( 15 ).toString();
+      analysis_details[ "nextWaitStatusMsg" ] = db.value( 16 ).toString();
     }
   
   return analysis_details;
@@ -2388,20 +2367,20 @@ void US_FitMeniscus::revert_autoflow_analysis_stages_record( const QString& requ
    // Check DB connection
    US_Passwd pw;
    QString masterpw = pw.getPasswd();
-   US_DB2    db( masterpw ); // on the stack: the connection is closed on every return
+   US_DB2  db( masterpw );   // on the stack: the connection is closed on every return
 
    if ( db.lastErrno() != US_DB2::OK )
-   {
-      QMessageBox::warning(
-         this, tr( "Connection Problem" ), tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
-      return;
-   }
-
+     {
+       QMessageBox::warning( this, tr( "Connection Problem" ),
+			     tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
+       return;
+     }
+   
    //qDebug() << "BEFORE query ";
    QStringList qry;
    qry << "fitmen_autoflow_analysis_status_revert"
        << requestID;
-
+   
    db.query( qry );
    //qDebug() << "AFTER query ";
 }
@@ -2517,7 +2496,7 @@ void US_FitMeniscus::get_editProfile_copy( QMap < QString, QString > & triple_in
   
   US_Passwd pw;
   QString masterpw = pw.getPasswd();
-  US_DB2* db = new US_DB2( masterpw );
+  US_DB2  db( masterpw );   // on the stack: the connection is closed on every return
   
   // To be extracted from editedData table ('filename' field)
   // QMap below - establish correspondence btw EditProfile filename && EditDataID
@@ -2526,14 +2505,14 @@ void US_FitMeniscus::get_editProfile_copy( QMap < QString, QString > & triple_in
   
   QStringList query;
   query << "get_editedDataFilenamesIDs" << triple_information["filename"];
-  db->query( query );
+  db.query( query );
 
   qDebug() << "Query: " << query;
   
-  while ( db->next() )
+  while ( db.next() )
     {
-      QString  filename  = db->value( 0 ).toString();
-      int      ID        = db->value( 1 ).toInt();
+      QString  filename  = db.value( 0 ).toString();
+      int      ID        = db.value( 1 ).toInt();
 
       EProfs_to_IDs[ filename ] = ID;
     }
@@ -2557,7 +2536,7 @@ qDebug() << "EditProfile file: " << filepath << " exists";
 	  if ( !QDir( dirpath ).exists() )
 	    QDir().mkdir( dirpath );
 	    
-	  db->readBlobFromDB( filepath, "download_editData", editedDataID );
+	  db.readBlobFromDB( filepath, "download_editData", editedDataID );
 	}
    }
 }
