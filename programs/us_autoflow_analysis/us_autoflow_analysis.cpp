@@ -5044,12 +5044,12 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
           //close();
           return;
        }
-     /****/
-	  
-	  
-	  /** DEBUG **/
-	  // QMap <QString, QString > current_analysis;
-	  // current_analysis = read_autoflowAnalysis_record( &db, requestID );
+       /****/
+
+
+       /** DEBUG **/
+       // QMap <QString, QString > current_analysis;
+       // current_analysis = read_autoflowAnalysis_record( &db, requestID );
 
        // qDebug() << "GUID to DETETE! -- " << current_analysis[ "CurrentGfacID" ];
        // qDebug() << "Status && statusMsg to DETETE! -- " << current_analysis[ "status" ] << current_analysis[ "status_msg" ];
@@ -5162,15 +5162,15 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
           //close();
           return;
        }
-     /****/
-	  
-	  
-	  update_autoflowAnalysis_uponDeletion( &db, requestID );
-	  //maybe if mwl_channel=true?
-	  update_autoflowAnalysis_uponDeletion_other_wvl( &db, requestID_list );
+       /****/
 
-     //Record the cancellation and its reason in autoflowStatus.analysisCancel (shown in the GMP Report):
-     record_or_update_analysis_cancel_status( &db, triple_name, triple_list_affected.join( "," ), fitmen_cancel_comment( true ) );
+
+       update_autoflowAnalysis_uponDeletion( &db, requestID );
+       //maybe if mwl_channel=true?
+       update_autoflowAnalysis_uponDeletion_other_wvl( &db, requestID_list );
+
+       //Record the cancellation and its reason in autoflowStatus.analysisCancel (shown in the GMP Report):
+       record_or_update_analysis_cancel_status( &db, triple_name, triple_list_affected.join( "," ), fitmen_cancel_comment( true ) );
    }
     }
       
