@@ -13783,7 +13783,7 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 	  db.query( qry );
 
      report_saved_to_db = true; // report and its record are in the DB
-         }
+   }
     }
   else
     {

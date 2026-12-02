@@ -654,8 +654,7 @@ void US_FitMeniscus::plot_data( int )
 // Plot the data
 void US_FitMeniscus::plot_data( void )
 {
-   if ( v_meni.count() < 1  &&
-        te_data->e->toPlainText().length() > 20 )
+   if ( v_meni.count() < 1 && te_data->e->toPlainText().length() > 20 )
    {
       if ( !load_data() )
       {
@@ -1467,7 +1466,7 @@ int US_FitMeniscus::read_autoflowAnalysisStages( const QString& requestID )
      QMessageBox::warning(
         this, tr( "Connection Problem" ), tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
      return status;
-    }
+  }
 
 
   //qDebug() << "BEFORE query ";
@@ -2396,8 +2395,8 @@ void US_FitMeniscus::revert_autoflow_analysis_stages_record( const QString& requ
       QMessageBox::warning(
          this, tr( "Connection Problem" ), tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
       return;
-     }
-   
+   }
+
    //qDebug() << "BEFORE query ";
    QStringList qry;
    qry << "fitmen_autoflow_analysis_status_revert"
