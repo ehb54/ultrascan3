@@ -1,12 +1,13 @@
 //! \file us_database.cpp
 #include "us_database.h"
-#include "us_gui_settings.h"
-#include "us_settings.h"
-#include "us_passwd.h"
-#include "us_help.h"
 #include "us_crypto.h"
 #include "us_db2.h"
+#include "us_gui_settings.h"
+#include "us_help.h"
 #include "us_local_server.h"
+#include "us_passwd.h"
+#include "us_session.h"
+#include "us_settings.h"
 
 #ifndef DbgLv
 #define DbgLv(a) if(dbg_level>=a)qDebug() //!< debug-level-conditioned qDebug()
@@ -24,9 +25,7 @@ US_Database::US_Database( QWidget* w, Qt::WindowFlags flags )
   setWindowTitle( "Database Configuration" );
   setAttribute( Qt::WA_DeleteOnClose );
 
-  QByteArray currentHash = US_Settings::UltraScanPW();
-
-  if ( currentHash.isEmpty() )
+  if ( !US_Session::isPasswordSet() )
   {
      QMessageBox::information( this,
         tr( "No master password" ),

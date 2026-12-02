@@ -5,19 +5,17 @@
 #include <QPrinter>
 #include <QProgressDialog>
 #include <QScopedPointer>
-//#include <QThread>    
 
 
+#include "us_constants.h"
 #include "us_esigner_gmp.h"
-#include "us_settings.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
+#include "us_math2.h"
 #include "us_protocol_util.h"
 #include "us_run_protocol.h"
-#include "us_math2.h"
-#include "us_constants.h"
+#include "us_settings.h"
 #include "us_solution_vals.h"
-#include "us_tar.h"
 
 #define MIN_NTC 25
 
@@ -3414,8 +3412,9 @@ void US_eSignaturesGMP::assignOperRevs_sa( void )
   //JSON for logJsonUpdateTime - compose updated;
   //DB 
   US_Passwd pw( this );
-  US_DB2* db = new US_DB2( pw.getPasswd() );
-  
+  QScopedPointer<US_DB2> db_holder( new US_DB2( pw.getPasswd() ) ); // closed on every return path
+  US_DB2*                db = db_holder.data();
+
   if ( db->lastErrno() != US_DB2::OK )
     {
       QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
@@ -3685,8 +3684,9 @@ void US_eSignaturesGMP::assignOperRevs( void )
 
   //DB 
   US_Passwd pw( this );
-  US_DB2* db = new US_DB2( pw.getPasswd() );
-  
+  QScopedPointer<US_DB2> db_holder( new US_DB2( pw.getPasswd() ) ); // closed on every return path
+  US_DB2*                db = db_holder.data();
+
   if ( db->lastErrno() != US_DB2::OK )
     {
       QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
