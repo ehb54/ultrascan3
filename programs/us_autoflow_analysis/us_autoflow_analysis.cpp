@@ -4906,7 +4906,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
 
 
 //Cancel all jobs if FITMEN for a channel was processed by other means: NO FM modles
-void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple_info, bool lock_held )
+void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_info, bool lock_held )
 {
   
   qDebug() << "At delete_jobs_at_fitmen: triple_name: " << triple_info[ "triple_name_key" ];
@@ -4923,21 +4923,23 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
   QString requestID = ana_details["requestID"];
   qDebug() << "RequestID -- " << requestID;
 
-  
+
   // The FITMEN lock (autoflowAnalysisStages.analysisFitmen) must NOT be reverted here: reverting it
   // would make the check below always pass, even when another session holds it (or has already finished
   // the triple). Callers that took the lock themselves pass lock_held = true; all others have to take it
   // below, and nothing is canceled if it is refused.
-  const QString requestID_lock = requestID;
-  auto take_fitmen_lock = [&]() -> bool
+  const QString requestID_lock   = requestID;
+  auto          take_fitmen_lock = [&]() -> bool
   {
      if ( lock_held )
+     {
         return true;
+     }
 
      return read_autoflowAnalysisStages( requestID_lock ) != 0;
   };
 
-  
+
   bool mwl_channel = false;
   QStringList triple_list_affected;
 
@@ -5022,12 +5024,12 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
 	      return;
 	    }
 
-	  //block triple processing again (refused if another session holds the FITMEN lock):
-	  int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
-  
-	  qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique ;
-  
-	  if ( !status_fitmen_unique )
+       //block triple processing again (refused if another session holds the FITMEN lock):
+       int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
+
+       qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
+
+       if ( !status_fitmen_unique )
 	    {
 	      QMessageBox::information( this,
 					tr( "FITMEN | Triple Analysis already processed" ),
@@ -5140,12 +5142,12 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
 	      return;
 	    }
 
-	  //block triple processing again (refused if another session holds the FITMEN lock):
-	  int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
-  
-	  qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique ;
-  
-	  if ( !status_fitmen_unique )
+       //block triple processing again (refused if another session holds the FITMEN lock):
+       int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
+
+       qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
+
+       if ( !status_fitmen_unique )
 	    {
 	      QMessageBox::information( this,
 					tr( "FITMEN | Triple Analysis already processed" ),
@@ -6806,15 +6808,15 @@ if(nedtfs>1) DbgLv(1) << "   f1" << edtfiles.at(1);
    // minimum_curve_sel->setPen( QPen( QBrush( Qt::red ), 3.0 ) );
    
 
-   // Load data && process data depending on if it's 2d (Fit Men. || Fit Bott.) OR 3d (Fit Men. && Bott.) 
+   // Load data && process data depending on if it's 2d (Fit Men. || Fit Bott.) OR 3d (Fit Men. && Bott.)
    if ( !load_data_auto( text_content ) )
-     {
-       // Invalid table (NaN/Inf or missing value): leave the results NaN, so that edit_update_auto() fails the triple
-       fit_xvl = qQNaN();
-       f_meni  = qQNaN();
-       f_bott  = qQNaN();
-       return true;
-     }
+   {
+      // Invalid table (NaN/Inf or missing value): leave the results NaN, so that edit_update_auto() fails the triple
+      fit_xvl = qQNaN();
+      f_meni  = qQNaN();
+      f_bott  = qQNaN();
+      return true;
+   }
 
    if ( have3val )
      {
@@ -6829,7 +6831,7 @@ if(nedtfs>1) DbgLv(1) << "   f1" << edtfiles.at(1);
 }
 
 //Load data from text_content
-bool US_Analysis_auto::load_data_auto( const QString& text_content  )
+bool US_Analysis_auto::load_data_auto( const QString& text_content )
 {
    QStringList parsed;
    QString     error;
@@ -6837,20 +6839,19 @@ bool US_Analysis_auto::load_data_auto( const QString& text_content  )
    bott_fit          = fname_load.contains( "fitbot" );
 DbgLv(1) << "LD:  bott_fit" << bott_fit << "fname_load" << fname_load;
 
-   // Same parser as the manual FITMEN window: a NaN/Inf or missing value is never dropped or shifted,
-   // it invalidates the table, and the triple fails (see edit_update_auto())
-   if ( !US_FitMeniscus::parse_fit_table( text_content, v_meni, v_bott, v_rmsd, parsed, error ) )
-   {
-      fitmen_fail_reason = error;
-      qDebug() << "FITMEN_AUTO: invalid fit table -- " << error;
-      return false;
+// Same parser as the manual FITMEN window: a NaN/Inf or missing value is never dropped or shifted,
+// it invalidates the table, and the triple fails (see edit_update_auto())
+if ( !US_FitMeniscus::parse_fit_table( text_content, v_meni, v_bott, v_rmsd, parsed, error ) )
+{
+   fitmen_fail_reason = error;
+   qDebug() << "FITMEN_AUTO: invalid fit table -- " << error;
+   return false;
    }
 
    bool was3val  = have3val;
    have3val      = ( v_bott.count() > 0 );
-DbgLv(1) << "LD:  was3val have3val" << was3val << have3val
- << "v_rmsd size" << v_rmsd.size() << "parsed length"
- << parsed.length();
+   DbgLv( 1 ) << "LD:  was3val have3val" << was3val << have3val << "v_rmsd size" << v_rmsd.size() << "parsed length"
+              << parsed.length();
 
    return true;
 }
@@ -6957,10 +6958,10 @@ void US_Analysis_auto::process_2d( void )
    if ( order == 2 )
    {
       // The extremum is a minimum only if the parabola opens upward (c2 > 0); otherwise it is the HIGHEST rmsd => bad fit
-      if ( !( c[ 2 ] > 0.0 ) )
+      if ( !( c[2] > 0.0 ) )
       {
          fit_xvl            = qQNaN();
-         fitmen_fail_reason = QString( "The 2nd order fit has no minimum: the curve does not open upward (c2 = %1)" ).arg( c[ 2 ] );
+         fitmen_fail_reason = QString( "The 2nd order fit has no minimum: the curve does not open upward (c2 = %1)" ).arg( c[2] );
          qDebug() << "FITMEN_AUTO: " << fitmen_fail_reason;
          return;
       }
@@ -7186,13 +7187,13 @@ int US_Analysis_auto::read_autoflowAnalysisStages( const QString& requestID )
   int status = 0;
 
   US_Passwd pw;
-  US_DB2  db( pw.getPasswd() );   // on the stack: the connection is closed on every return
-  
+  US_DB2    db( pw.getPasswd() ); // on the stack: the connection is closed on every return
+
   if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-  			    tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
-      return status;
+  {
+     QMessageBox::warning(
+        this, tr( "Connection Problem" ), tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
+     return status;
     }
 
 
@@ -7212,13 +7213,13 @@ void US_Analysis_auto::revert_autoflow_analysis_stages_record( const QString& re
    // Check DB connection
    US_Passwd pw;
    QString masterpw = pw.getPasswd();
-   US_DB2  db( masterpw );   // on the stack: the connection is closed on every return
+   US_DB2    db( masterpw ); // on the stack: the connection is closed on every return
 
    if ( db.lastErrno() != US_DB2::OK )
-     {
-       QMessageBox::warning( this, tr( "Connection Problem" ),
-			     tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
-       return;
+   {
+      QMessageBox::warning(
+         this, tr( "Connection Problem" ), tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
+      return;
      }
 
    QStringList qry;
@@ -7329,8 +7330,9 @@ DbgLv(1) << " eupd:  fn" << fn;
    if ( !qIsFinite( mennew ) || !qIsFinite( botnew ) )
    {
       fitmen_bad_vals                   = true;
-      triple_information["failed"]      = !fitmen_fail_reason.isEmpty() ? fitmen_fail_reason
-                                          : QString( "NaN %1 position!" ).arg( ( !have3val && bott_fit ) ? "bottom" : "meniscus" );
+      triple_information["failed"]      = !fitmen_fail_reason.isEmpty()
+                                             ? fitmen_fail_reason
+                                             : QString( "NaN %1 position!" ).arg( ( !have3val && bott_fit ) ? "bottom" : "meniscus" );
       triple_information["failed_type"] = "nan";
       fitmen_fail_reason.clear();
       delete_jobs_at_fitmen( triple_information, true );

@@ -4267,17 +4267,17 @@ void US_ReporterGMP::generate_report( void )
   //End of Part 2
 
   //Create .PDF file && write to Db:
-  report_saved_to_db = false;
-  write_pdf_report( );
-  gmp_progress_hide(); // end of the progress dialog's life for this run
-  qApp->processEvents();
+    report_saved_to_db = false;
+    write_pdf_report();
+    gmp_progress_hide(); // end of the progress dialog's life for this run
+    qApp->processEvents();
 
-  pb_view_report -> setEnabled( true );
+    pb_view_report->setEnabled( true );
 
 
-  //TEST !!!!!!!!1
-  //auto_mode = false; //REMOVE!!!
-  if ( auto_mode )
+    //TEST !!!!!!!!1
+    //auto_mode = false; //REMOVE!!!
+    if ( auto_mode )
     {
 
       pb_view_report_auto->setVisible( true );
@@ -13782,8 +13782,8 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 	  
 	  db.query( qry );
 
-	  report_saved_to_db = true;   // report and its record are in the DB
-      	}
+     report_saved_to_db = true; // report and its record are in the DB
+         }
     }
   else
     {

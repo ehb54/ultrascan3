@@ -49,8 +49,12 @@ class US_FitMeniscus : public US_Widgets
         //! \param parsed Output: formatted rows for display.
         //! \param error  Output: human-readable reason when the table is invalid.
         //! \return True if every row was read; false if the table is invalid (outputs are then empty).
-        static bool parse_fit_table( const QString& text, QVector<double>& meni, QVector<double>& bott,
-                                     QVector<double>& rmsd, QStringList& parsed, QString& error );
+        static bool      parse_fit_table( const QString&   text,
+                                          QVector<double>& meni,
+                                          QVector<double>& bott,
+                                          QVector<double>& rmsd,
+                                          QStringList&     parsed,
+                                          QString&         error );
 
         bool auto_mode; //!< Flag for auto mode.
         bool no_fm_data; //!< Flag for no fit meniscus data.
@@ -212,7 +216,7 @@ class US_FitMeniscus : public US_Widgets
 
         //! \brief Slot to load data.
         //! \return False if the fit table has a NaN/Inf or missing value (in GMP: the triple is flagged as a bad fit).
-        bool load_data();
+        bool                   load_data();
 
         //! \brief Slot to plot data.
         void plot_data();
