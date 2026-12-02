@@ -37,6 +37,21 @@ class US_FitMeniscus : public US_Widgets
         //! \param triple_info_map A map containing triple information.
         US_FitMeniscus(QMap<QString, QString> triple_info_map);
 
+        //! \brief Parse the text of a .fitmen.dat / .fitbot.dat fit table (shared with US_Analysis_auto).
+        //!
+        //! Rows are "meniscus rmsd", "bottom rmsd" or "meniscus bottom rmsd" (an optional leading index is ignored).
+        //! Lines without numbers (headers) are ignored. Nothing is silently dropped or shifted: a row with a
+        //! NaN/Inf value, or with a missing value, makes the whole table invalid.
+        //! \param text   The text of the fit table.
+        //! \param meni   Output: meniscus values.
+        //! \param bott   Output: bottom values (only for 3-value rows).
+        //! \param rmsd   Output: RMSD values.
+        //! \param parsed Output: formatted rows for display.
+        //! \param error  Output: human-readable reason when the table is invalid.
+        //! \return True if every row was read; false if the table is invalid (outputs are then empty).
+        static bool parse_fit_table( const QString& text, QVector<double>& meni, QVector<double>& bott,
+                                     QVector<double>& rmsd, QStringList& parsed, QString& error );
+
         bool auto_mode; //!< Flag for auto mode.
         bool no_fm_data; //!< Flag for no fit meniscus data.
         bool bad_men_vals; //!< Flag for bad meniscus values.
@@ -196,7 +211,8 @@ class US_FitMeniscus : public US_Widgets
         void reset();
 
         //! \brief Slot to load data.
-        void load_data();
+        //! \return False if the fit table has a NaN/Inf or missing value (in GMP: the triple is flagged as a bad fit).
+        bool load_data();
 
         //! \brief Slot to plot data.
         void plot_data();
