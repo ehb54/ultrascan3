@@ -1,5 +1,5 @@
-//! \file us_reporter_gmp_rerun_main.cpp
-//! \brief Entry point for us_reporter_gmp_rerun.
+//! \file us_reporter_historical_main.cpp
+//! \brief Entry point for us_reporter_historical.
 
 #include <QApplication>
 #include <QJsonDocument>
@@ -9,7 +9,7 @@
 #include "us_defines.h"
 #include "us_license_t.h"
 #include "us_notify.h"
-#include "us_reporter_rerun.h"
+#include "us_reporter_historical.h"
 #include "us_session.h"
 
 namespace
@@ -26,7 +26,7 @@ QJsonObject failed( const QJsonObject& failure )
 }
 } // namespace
 
-//! \brief Reruns one completed run's report with no window and no dialog.
+//! \brief Generates the historical report of one completed run with no window and no dialog.
 int main( int argc, char* argv[] )
 {
    if ( !qEnvironmentVariableIsSet( "QT_QPA_PLATFORM" ) )
@@ -34,14 +34,14 @@ int main( int argc, char* argv[] )
       qputenv( "QT_QPA_PLATFORM", "offscreen" );
    }
    QApplication application( argc, argv );
-   QApplication::setApplicationName( "us_reporter_gmp_rerun" );
+   QApplication::setApplicationName( "us_reporter_historical" );
    QApplication::setApplicationVersion( US_Version );
    QApplication::setOrganizationDomain( "ultrascan.aucsolutions.com" );
    QApplication::setOrganizationName( "AUC Solutions, LLC" );
 
-   US_ReporterRerunOptions options;
+   US_ReporterHistoricalOptions options;
    QString                 message;
-   const int               parsed = US_ReporterRerun::parse( QApplication::arguments(), options, message );
+   const int               parsed = US_ReporterHistorical::parse( QApplication::arguments(), options, message );
    if ( parsed >= 0 )
    {
       QTextStream( parsed == 0 ? stdout : stderr ) << message << Qt::endl;
@@ -58,7 +58,7 @@ int main( int argc, char* argv[] )
    // The master password comes from US_MASTER_PASSWORD and is never asked for.
    if ( !qEnvironmentVariableIsSet( "US_MASTER_PASSWORD" ) )
    {
-      return finish( failed( US_ReporterRerun::missing_input( "US_MASTER_PASSWORD", "environment variable is not set" ) ), 3 );
+      return finish( failed( US_ReporterHistorical::missing_input( "US_MASTER_PASSWORD", "environment variable is not set" ) ), 3 );
    }
    US_Session& session = US_Session::instance();
    session.keepUnlockInProcess();
@@ -66,6 +66,6 @@ int main( int argc, char* argv[] )
       { QSharedPointer<US_CredentialSource>( new US_EnvironmentCredentialSource( "US_MASTER_PASSWORD" ) ) } );
 
    QJsonObject result;
-   const int   exit_code = US_ReporterRerun::run( options, result );
+   const int   exit_code = US_ReporterHistorical::run( options, result );
    return finish( result, exit_code );
 }

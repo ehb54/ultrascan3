@@ -1,5 +1,5 @@
-//! \file us_reporter_rerun.cpp
-#include "us_reporter_rerun.h"
+//! \file us_reporter_historical.cpp
+#include "us_reporter_historical.h"
 
 #include <QDir>
 #include <QFile>
@@ -23,14 +23,14 @@ QString sha256_of_file( const QString& path )
 
 QString usage()
 {
-   return "Usage: us_reporter_gmp_rerun --autoflow-id ID --investigator-id ID --output-dir DIR [--keep-work]\n"
-          "Reruns the report of one completed VELOCITY run from its autoflowHistory ID.\n"
+   return "Usage: us_reporter_historical --autoflow-id ID --investigator-id ID --output-dir DIR [--keep-work]\n"
+          "Generates the historical report of one completed VELOCITY run from its autoflowHistory ID.\n"
           "The database password comes from US_MASTER_PASSWORD. The program never writes report or workflow state to the database.\n"
           "Prints one JSON object on standard output; the exit status is 0 only if the outputs were produced with no failure.";
 }
 } // namespace
 
-int US_ReporterRerun::parse( const QStringList& args, US_ReporterRerunOptions& options, QString& message )
+int US_ReporterHistorical::parse( const QStringList& args, US_ReporterHistoricalOptions& options, QString& message )
 {
    for ( int ii = 1; ii < args.size(); ii++ )
    {
@@ -76,12 +76,12 @@ int US_ReporterRerun::parse( const QStringList& args, US_ReporterRerunOptions& o
    return -1;
 }
 
-QJsonObject US_ReporterRerun::missing_input( const QString& input, const QString& detail )
+QJsonObject US_ReporterHistorical::missing_input( const QString& input, const QString& detail )
 {
    return QJsonObject{ { "kind", "missing_input" }, { "input", input }, { "detail", detail } };
 }
 
-int US_ReporterRerun::run( const US_ReporterRerunOptions& options, QJsonObject& result )
+int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJsonObject& result )
 {
    QJsonArray  failures;
    QJsonObject manifest;
@@ -110,10 +110,10 @@ int US_ReporterRerun::run( const US_ReporterRerunOptions& options, QJsonObject& 
       QWidget host;
       auto*   reporter = new US_ReporterGMP( QString( "AUTO" ) );
       reporter->setParent( &host, Qt::Widget );
-      reporter->enable_rerun();
+      reporter->enable_historical();
 
       QMap<QString, QString> details = reporter->read_autoflow_record( options.autoflow_id );
-      if ( !reporter->rerun_failed() )
+      if ( !reporter->historical_failed() )
       {
          if ( details.value( "protocolName" ).isEmpty() )
          {
@@ -132,12 +132,12 @@ int US_ReporterRerun::run( const US_ReporterRerunOptions& options, QJsonObject& 
          }
       }
 
-      if ( failures.isEmpty() && !reporter->rerun_failed() )
+      if ( failures.isEmpty() && !reporter->historical_failed() )
       {
          details["autoflowID"] = QString::number( options.autoflow_id );
          reporter->loadRun_auto( details );
       }
-      for ( const QJsonValue& failure : reporter->rerun_failures )
+      for ( const QJsonValue& failure : reporter->historical_failures )
       {
          failures.append( failure );
       }
@@ -164,8 +164,8 @@ int US_ReporterRerun::run( const US_ReporterRerunOptions& options, QJsonObject& 
          QFile::remove( out.absoluteFilePath( "results.json" ) );
          bool copied = QFile::copy( pdf, out.absoluteFilePath( "report.pdf" ) );
          copied      = QFile::copy( results, out.absoluteFilePath( "results.json" ) ) && copied;
-         QFile spike_html( out.absoluteFilePath( "report.html" ) );
-         if ( spike_html.open( QIODevice::WriteOnly ) ) spike_html.write( reporter->html_assembled.toUtf8() ); // spike
+         QFile report_html( out.absoluteFilePath( "report.html" ) );
+         if ( report_html.open( QIODevice::WriteOnly ) ) report_html.write( reporter->html_assembled.toUtf8() ); // kept for comparing the text with the desktop report
          files["report_pdf"]   = "report.pdf";
          files["results_json"] = "results.json";
          QJsonArray plots;
@@ -185,7 +185,7 @@ int US_ReporterRerun::run( const US_ReporterRerunOptions& options, QJsonObject& 
 
       manifest = QJsonObject{
          { "autoflow_history_id", options.autoflow_id },
-         { "generator", QJsonObject{ { "program", "us_reporter_gmp_rerun" }, { "version", QString( US_Version ) } } },
+         { "generator", QJsonObject{ { "program", "us_reporter_historical" }, { "version", QString( US_Version ) } } },
          { "run",
            QJsonObject{ { "run_id", reporter->runID },
                         { "run_name", reporter->runName },
@@ -197,9 +197,9 @@ int US_ReporterRerun::run( const US_ReporterRerunOptions& options, QJsonObject& 
                         { "data_source", reporter->dataSource } } },
          { "investigator",
            QJsonObject{ { "explicit_id", options.investigator_id }, { "autoflow_record_id", details.value( "invID_passed" ).toInt() } } },
-         { "protocol", reporter->rerun_manifest.value( "protocol" ) },
-         { "analysis_profile", reporter->rerun_manifest.value( "analysis_profile" ) },
-         { "triples", reporter->rerun_triples },
+         { "protocol", reporter->historical_manifest.value( "protocol" ) },
+         { "analysis_profile", reporter->historical_manifest.value( "analysis_profile" ) },
+         { "triples", reporter->historical_triples },
          { "settings",
            QJsonObject{ { "threads", US_Settings::threads() },
                         { "us_debug", US_Settings::us_debug() },

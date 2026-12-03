@@ -199,19 +199,19 @@ class US_ReporterGMP : public US_Widgets
         QwtPlot*                data_plot1 = nullptr; //!< Data plot 1
         QwtPlot*                data_plot2 = nullptr; //!< Data plot 2
 
-        //! Headless rerun: every dialog becomes a recorded failure, and the the database is never written.
-        void                    enable_rerun();
-        bool                    rerun_failed( void ) const { return !rerun_failures.isEmpty(); } //!< A dialog was shown during a rerun
+        //! Headless historical report: every dialog becomes a recorded failure, and the database is never written.
+        void                    enable_historical();
+        bool                    historical_failed( void ) const { return !historical_failures.isEmpty(); } //!< A dialog was shown during a historical report
         bool                    eventFilter( QObject*, QEvent* ) override;                       //!< Records and closes dialogs
-        QJsonArray              rerun_failures;                                                  //!< Dialogs shown during a rerun
-        QJsonObject             rerun_manifest;                                                  //!< Protocol and profile a rerun read
-        QJsonArray              rerun_triples;                                                   //!< Data and model each simulation used
+        QJsonArray              historical_failures;                                                  //!< Dialogs shown during a historical report
+        QJsonObject             historical_manifest;                                                  //!< Protocol and profile a historical report read
+        QJsonArray              historical_triples;                                                   //!< Data and model each simulation used
 
      private:
-        friend class US_ReporterRerun;
-        bool                    rerun_mode  = false; //!< Headless rerun: outputs only
-        QString                 rerun_stage;         //!< Title of the report stage in progress
-        void                    rerun_note_inputs( const QMap<QString, QString>& ); //!< Records the data and model a simulation used
+        friend class US_ReporterHistorical;
+        bool                    historical_mode  = false; //!< Headless historical report: outputs only
+        QString                 historical_stage;         //!< Title of the report stage in progress
+        void                    historical_note_inputs( const QMap<QString, QString>& ); //!< Records the data and model a simulation used
         QJsonObject json;                         //!< JSON object
         QMap<QString, QTreeWidgetItem*> topItem;  //!< Map of top items
         QMap<QString, QTreeWidgetItem*> solutionItem; //!< Map of solution items

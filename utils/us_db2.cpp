@@ -36,7 +36,7 @@
 "AES256-SHA:" \
 "AES128-SHA"
 
-// Spike: one process-wide connection under one REPEATABLE READ snapshot.
+// Historical report worker: one process-wide connection under one REPEATABLE READ snapshot.
 static MYSQL* sharedDb = nullptr;
 static bool   sharedWanted() { return qEnvironmentVariableIsSet( "US3_DB_SHARED_SNAPSHOT" ); }
 
