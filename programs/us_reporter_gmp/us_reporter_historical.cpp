@@ -234,7 +234,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
                                           { "requested_id", options.investigator_id },
                                           { "run_record_id", details.value( "invID_passed" ).toInt() } } );
          }
-         else if ( details.value( "expType" ) != "VELOCITY" )
+         else if ( !QStringList{ "VELOCITY", "VELOCITY-MWL", "ABDE" }.contains( details.value( "expType" ) ) )
          {
             failures.append( QJsonObject{ { "kind", "unsupported" }, { "experiment_type", details.value( "expType" ) } } );
          }
