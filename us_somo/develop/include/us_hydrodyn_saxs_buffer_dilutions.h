@@ -22,7 +22,10 @@ using namespace std;
 // The same fit over a second q range checks that the ratio does not depend on q (if it does, interactions
 // rather than the concentration are at play). Stated concentrations come from the Concentrations table or
 // the file header, and can be typed in where there are none. The new series is a copy of the curves, their
-// intensities unchanged, each with the stated or the revised concentration, as chosen per curve.
+// intensities unchanged, each with the stated or the revised concentration, as chosen per curve. Revised concentrations
+// are written with three decimals below 10 mg/ml and two from 10 mg/ml up, and the new series gets the value written.
+// Under the table, the average dilution factors: revised / stated over the curves other than the reference, and the
+// step between successive curves next to the stated step.
 
 class US_EXTERN US_Hydrodyn_Saxs_Buffer_Dilutions : public QFrame
 {
@@ -31,6 +34,11 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Dilutions : public QFrame
    public:
       US_Hydrodyn_Saxs_Buffer_Dilutions( US_Hydrodyn_Saxs_Buffer * buffer, QStringList files, QWidget * p = 0 );
       ~US_Hydrodyn_Saxs_Buffer_Dilutions();
+
+      // a concentration [mg/ml] as revised concentrations are written: three decimals below 10 mg/ml, two from 10 mg/ml up
+      // (0.213, 5.314, 12.35); one below 0.0005 mg/ml keeps three significant digits. conc_rounded is the value written.
+      static double                   conc_rounded( double c, int * decimals = 0 );
+      static QString                  conc_text( double c );
 
    private:
       US_Hydrodyn_Saxs_Buffer *       buffer;
@@ -48,6 +56,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Dilutions : public QFrame
       QCheckBox *                     cb_offset;
       QPushButton *                   pb_fit;
       QTableWidget *                  t_results;
+      QLabel *                        lbl_factors;  // the average dilution factors of the last fit
       QLabel *                        lbl_status;
       QPushButton *                   pb_help;
       QPushButton *                   pb_make;
@@ -59,7 +68,9 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Dilutions : public QFrame
       double                          fit_q_from;
       double                          fit_q_to;
       map < QString, double >         fit_ratio_val;
-      map < QString, double >         fit_implied;
+      map < QString, double >         fit_implied;  // ratio x the reference's concentration, unrounded
+      map < QString, double >         fit_revised;  // fit_implied as written (conc_rounded): what the new series gets
+      QString                         fit_factors;  // the average dilution factors, one per line
 
       void                            setupGUI();
       bool                            fit_ratio( const QString & file, const QString & ref, double q_from, double q_to,
@@ -67,6 +78,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Dilutions : public QFrame
                                                  double & chi2r, int & npts, QString & err );
       QTableWidgetItem *              cell( const QString & text, bool numeric = true );
       void                            read_stated();
+      void                            compute_factors();
 
    private slots:
       void                            fit();
