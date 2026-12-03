@@ -212,6 +212,7 @@ class US_ReporterGMP : public US_Widgets
         bool                    historical_mode  = false; //!< Headless historical report: outputs only
         QString                 historical_stage;         //!< Title of the report stage in progress
         void                    historical_note_inputs( const QMap<QString, QString>& ); //!< Records the data and model a simulation used
+        void                    historical_missing( const QString& input, const QString& detail ); //!< Records an input the run needs and the database does not have
         QJsonObject json;                         //!< JSON object
         QMap<QString, QTreeWidgetItem*> topItem;  //!< Map of top items
         QMap<QString, QTreeWidgetItem*> solutionItem; //!< Map of solution items

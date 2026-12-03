@@ -8,6 +8,11 @@
 #include <QJsonDocument>
 #include <QWidget>
 
+#include <csignal>
+#include <cstring>
+#include <unistd.h>
+
+#include "us_db2.h"
 #include "us_defines.h"
 #include "us_report_results.h"
 #include "us_reporter_gmp.h"
@@ -15,6 +20,38 @@
 
 namespace
 {
+// The stage for the crash handler: plain bytes, no Qt, safe to read in a signal handler
+char crash_stage[ 160 ] = "start";
+
+void crash_handler( int signal_number )
+{
+   char number[ 12 ];
+   int  digits = 0;
+   int  value  = signal_number;
+   do
+   {
+      number[ digits++ ] = (char) ( '0' + value % 10 );
+      value /= 10;
+   } while ( value > 0 && digits < 11 );
+
+   const char head[] = "{\"failures\":[{\"kind\":\"crash\",\"signal\":";
+   const char mid[]  = ",\"stage\":\"";
+   const char tail[] = "\"}],\"status\":\"failed\"}\n";
+   ssize_t    ignored;
+   ignored = write( STDOUT_FILENO, head, sizeof( head ) - 1 );
+   for ( int ii = digits - 1; ii >= 0; ii-- )
+   {
+      ignored = write( STDOUT_FILENO, &number[ ii ], 1 );
+   }
+   ignored = write( STDOUT_FILENO, mid, sizeof( mid ) - 1 );
+   ignored = write( STDOUT_FILENO, crash_stage, strlen( crash_stage ) );
+   ignored = write( STDOUT_FILENO, tail, sizeof( tail ) - 1 );
+   (void) ignored;
+
+   signal( signal_number, SIG_DFL );
+   raise( signal_number );
+}
+
 QString sha256_of_file( const QString& path )
 {
    QFile file( path );
@@ -29,6 +66,30 @@ QString usage()
           "Prints one JSON object on standard output; the exit status is 0 only if the outputs were produced with no failure.";
 }
 } // namespace
+
+void US_ReporterHistorical::note_stage( const QString& stage )
+{
+   const QByteArray bytes = stage.toLatin1();
+   int              used  = 0;
+   for ( char ch : bytes )
+   {
+      if ( used + 1 >= (int) sizeof( crash_stage ) )
+      {
+         break;
+      }
+      // Printable ASCII without quotes or backslashes keeps the JSON line valid
+      crash_stage[ used++ ] = ( ch >= 32 && ch < 127 && ch != '"' && ch != '\\' ) ? ch : ' ';
+   }
+   crash_stage[ used ] = '\0';
+}
+
+void US_ReporterHistorical::install_crash_report()
+{
+   for ( int signal_number : { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL } )
+   {
+      signal( signal_number, crash_handler );
+   }
+}
 
 int US_ReporterHistorical::parse( const QStringList& args, US_ReporterHistoricalOptions& options, QString& message )
 {
@@ -81,6 +142,31 @@ QJsonObject US_ReporterHistorical::missing_input( const QString& input, const QS
    return QJsonObject{ { "kind", "missing_input" }, { "input", input }, { "detail", detail } };
 }
 
+// Every read the run made, with the data's digest, merged where a call repeated with the same data
+QJsonArray US_ReporterHistorical::db_reads()
+{
+   QMap<QString, QJsonObject> merged;
+   for ( const US_DB2::ReadRecord& read : US_DB2::readLog() )
+   {
+      const QString key = read.call + "|" + QString::number( read.status ) + "|" + read.sha256;
+      if ( merged.contains( key ) )
+      {
+         merged[ key ][ "count" ] = merged[ key ].value( "count" ).toInt() + 1;
+      }
+      else
+      {
+         merged[ key ] = QJsonObject{ { "call", read.call }, { "status", read.status }, { "rows", read.rows },
+                                      { "sha256", read.sha256 }, { "count", 1 } };
+      }
+   }
+   QJsonArray out;
+   for ( const QJsonObject& item : merged )
+   {
+      out.append( item );
+   }
+   return out;
+}
+
 int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJsonObject& result )
 {
    QJsonArray  failures;
@@ -105,6 +191,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
    US_Settings::set_workBaseDir_override( work );
    US_Settings::set_us_inv_ID_override( options.investigator_id );
    US_Settings::set_default_data_location_override( 1 ); // database
+   US_DB2::setReadLog( true );
 
    {
       QWidget host;
@@ -200,6 +287,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          { "protocol", reporter->historical_manifest.value( "protocol" ) },
          { "analysis_profile", reporter->historical_manifest.value( "analysis_profile" ) },
          { "triples", reporter->historical_triples },
+         { "db_reads", db_reads() },
          { "settings",
            QJsonObject{ { "threads", US_Settings::threads() },
                         { "us_debug", US_Settings::us_debug() },

@@ -39,6 +39,8 @@ int main( int argc, char* argv[] )
    QApplication::setOrganizationDomain( "ultrascan.aucsolutions.com" );
    QApplication::setOrganizationName( "AUC Solutions, LLC" );
 
+   US_ReporterHistorical::install_crash_report();
+
    US_ReporterHistoricalOptions options;
    QString                 message;
    const int               parsed = US_ReporterHistorical::parse( QApplication::arguments(), options, message );

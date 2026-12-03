@@ -3,6 +3,7 @@
 #ifndef US_REPORTER_HISTORICAL_H
 #define US_REPORTER_HISTORICAL_H
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -30,7 +31,16 @@ class US_ReporterHistorical
       static int  run( const US_ReporterHistoricalOptions& options, QJsonObject& result );
 
       //! \brief A failure of the kind "missing_input" for \a input.
+      static QJsonArray  db_reads();
+
       static QJsonObject missing_input( const QString& input, const QString& detail );
+
+      //! \brief Remembers the report stage in progress for a crash report.
+      static void note_stage( const QString& stage );
+
+      //! \brief On SIGSEGV, SIGABRT, SIGBUS, SIGFPE or SIGILL, prints one JSON line with
+      //! kind "crash", the signal and the last stage, then ends with the signal's usual status.
+      static void install_crash_report();
 };
 
 #endif

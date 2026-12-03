@@ -635,6 +635,10 @@ DbgLv(1) << "APG: ipro:  db stat nrow" << status << numrow << "lerr" << dbP->las
          if ( status != US_DB2::OK  ||  numrow < 1 )
          {
             load_db              = false;
+            if ( missing_input_cb )
+            {
+               missing_input_cb( "analysis_profile", currProf.aprofGUID );
+            }
 DbgLv(1) << "APG: ipro:   load_db" << load_db;
          }
          else

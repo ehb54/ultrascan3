@@ -32,6 +32,7 @@
 #include "us_math2.h"
 #include "us_protocol_util.h"
 #include "us_reporter_gmp.h"
+#include "us_reporter_historical.h"
 #include "us_reporter_gmp_duration.h"
 #include "us_thread_worker.h"
 
@@ -2170,7 +2171,13 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
      qApp->processEvents();
   };
 
+  if ( historical_mode )
+    {
+      // The profile loader falls back to a local file or a default profile when its row is gone
+      sdiag->missing_input_cb = [this]( const QString& input, const QString& detail ) { historical_missing( input, detail ); };
+    }
   sdiag->inherit_protocol( &currProto );
+  sdiag->missing_input_cb = nullptr; // lambda captures this: clear it
   sdiag->progress_cb = nullptr; // lambda captures a local: clear it
 
   if ( in_subrange ) // restore the stage's own scale
@@ -2351,6 +2358,10 @@ QMap< QString, QString > US_ReporterGMP::read_autoflowIntensity( QString ID, US_
     }
 
   qDebug() << "iJson: " << iJson;
+  if ( historical_mode && ID.toInt() > 0 && iJson.isEmpty() )
+    {
+      historical_missing( "autoflow_intensity_record", ID );
+    }
   //parse JSON into QMap
   if ( !iJson.isEmpty() )
     {
@@ -3893,6 +3904,7 @@ US_GmpProgress* US_ReporterGMP::gmp_progress( void )
 void US_ReporterGMP::gmp_stage( int n, const QString& title, const QString& detail, int step_max )
 {
    historical_stage = title;
+   US_ReporterHistorical::note_stage( title );
    int num   = n;
    int total = 4;
    if ( !auto_mode )
@@ -8232,10 +8244,12 @@ void US_ReporterGMP::read_autoflowStatus_record( QString& importRIJson,
 
   db.query( qry );
 
+  bool status_found = false;
   if ( db.lastErrno() == US_DB2::OK )    
     {
       while ( db.next() )
 	{
+	  status_found  = true;
 	  importRIJson  = db.value( 0 ).toString();
 	  importRIts    = db.value( 1 ).toString();
 	  importIPJson  = db.value( 2 ).toString();
@@ -8264,6 +8278,11 @@ void US_ReporterGMP::read_autoflowStatus_record( QString& importRIJson,
      analysisVelMwlJson = db.value( 18 ).toString();
      analysisVelMwlts   = db.value( 19 ).toString();
    }
+    }
+
+  if ( !status_found && !autoflowStatusID.isEmpty() )
+    {
+      historical_missing( "autoflow_status_record", autoflowStatusID );
     }
 
   qDebug() << "Read_autoflow_status: stopOptimaJson, skipOptimaJson, analysisJson -- "
@@ -10191,6 +10210,7 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
   if ( centerpieceID_read.isEmpty() )
     {
       qDebug() << "In get_loading_volume(): Couldn't read centerpiece name ! ";
+      historical_missing( "abstract_centerpiece", "no centerpiece matches the run's centerpiece name" );
 
       return vol;
     }
@@ -10199,7 +10219,10 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
   query.clear();
   query << "get_abstractCenterpiece_info" << centerpieceID_read;
   db.query( query );
-  db.next();
+  if ( !db.next() )
+    {
+      historical_missing( "abstract_centerpiece", centerpieceID_read );
+    }
   
   QString c_name       = db.value( 1 ).toString();
   double  c_bottom     = db.value( 3 ).toString().toDouble();
@@ -12585,6 +12608,19 @@ bool US_ReporterGMP::eventFilter( QObject* obj, QEvent* event )
 }
 
 // The data and model a simulation read
+// A required input the database does not hold is recorded; the report is not produced
+void US_ReporterGMP::historical_missing( const QString& input, const QString& detail )
+{
+   if ( historical_mode )
+   {
+      historical_failures.append( QJsonObject{ { "kind", "missing_input" },
+                                               { "input", input },
+                                               { "detail", detail },
+                                               { "stage", historical_stage },
+                                               { "triple", currentTripleName } } );
+   }
+}
+
 void US_ReporterGMP::historical_note_inputs( const QMap<QString, QString>& info )
 {
    historical_triples.append( QJsonObject{ { "triple", info.value( "triple_name" ) },

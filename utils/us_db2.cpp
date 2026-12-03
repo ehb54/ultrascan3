@@ -40,6 +40,33 @@
 static MYSQL* sharedDb = nullptr;
 static bool   sharedWanted() { return qEnvironmentVariableIsSet( "US3_DB_SHARED_SNAPSHOT" ); }
 
+// Reads recorded for the historical report's manifest
+static QMutex                    readLogLock;
+static bool                      readLogOn = false;
+static QList<US_DB2::ReadRecord> readLogList;
+
+void US_DB2::setReadLog( bool on )
+{
+   QMutexLocker lock( &readLogLock );
+   readLogOn = on;
+   readLogList.clear();
+}
+
+QList<US_DB2::ReadRecord> US_DB2::readLog()
+{
+   QMutexLocker lock( &readLogLock );
+   return readLogList;
+}
+
+static void noteRead( const QString& call, int status, int rows, const QString& sha256 )
+{
+   QMutexLocker lock( &readLogLock );
+   if ( readLogOn )
+   {
+      readLogList.append( { call, status, rows, sha256 } );
+   }
+}
+
 US_DB2::US_DB2()
 {
 #ifndef NO_DB
@@ -884,6 +911,33 @@ void US_DB2::query( const QStringList& arguments )
    }
 
    query( composed );
+
+   // The password and GUID are not in \a arguments; logins are not recorded
+   if ( readLogOn && arguments.value( 0 ) != "validate_user" )
+   {
+      QCryptographicHash hash( QCryptographicHash::Sha256 );
+      int                rows = 0;
+      if ( result != NULL )
+      {
+         const unsigned int fields = mysql_num_fields( result );
+         while ( ( row = mysql_fetch_row( result ) ) != NULL )
+         {
+            const unsigned long* lengths = mysql_fetch_lengths( result );
+            for ( unsigned int ii = 0; ii < fields; ii++ )
+            {
+               const qint64 length = row[ ii ] == NULL ? -1 : (qint64) lengths[ ii ];
+               hash.addData( QByteArray::number( length ) + ":" );
+               if ( length > 0 )
+               {
+                  hash.addData( row[ ii ], (int) length );
+               }
+            }
+            rows++;
+         }
+         mysql_data_seek( result, 0 );
+      }
+      noteRead( arguments.join( " " ), db_errno, rows, QString( hash.result().toHex() ) );
+   }
 }
 
 QString US_DB2::escapeLiteral( QString value )
@@ -1154,11 +1208,30 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
    // First result set is status
    result   = mysql_store_result( db );
-   row      = mysql_fetch_row( result );
+   row      = result != NULL ? mysql_fetch_row( result ) : NULL;
+   if ( row == NULL || row[ 0 ] == NULL )
+   {
+      if ( result != NULL )
+      {
+         mysql_free_result( result );
+         result = NULL;
+      }
+      error    = QString( "readBlob: no status returned by " ) + procedure;
+      db_errno = DBERROR;
+      return db_errno;
+   }
    db_errno = atoi( row[ 0 ] );
 
    mysql_free_result( result );
    result = NULL;
+
+   // A failed status has no data to read
+   if ( db_errno != OK )
+   {
+      drainResults();
+      noteRead( procedure + " " + QString::number( tableID ), db_errno, 0, QString() );
+      return db_errno;
+   }
 
    // Now get the result data
    if ( mysql_next_result( db ) == 0 )
@@ -1166,7 +1239,18 @@ int US_DB2::readBlobFromDB( const QString& filename,
       result = mysql_store_result( db );
 
       // Make sure we get the data and the right number of bytes
-      row    = mysql_fetch_row( result );
+      row    = result != NULL ? mysql_fetch_row( result ) : NULL;
+      if ( row == NULL || row[ 0 ] == NULL || row[ 1 ] == NULL )
+      {
+         if ( result != NULL )
+         {
+            mysql_free_result( result );
+            result = NULL;
+         }
+         error    = QString( "readBlob: " ) + procedure + " returned no data for ID " + QString::number( tableID );
+         db_errno = NOROWS;
+         return db_errno;
+      }
       ulong* lengths = mysql_fetch_lengths( result );
 
       // Now convert
@@ -1177,6 +1261,9 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
       mysql_free_result( result );
       result = NULL;
+
+      noteRead( procedure + " " + QString::number( tableID ), db_errno, aucData.size(),
+                QString( QCryptographicHash::hash( aucData, QCryptographicHash::Sha256 ).toHex() ) );
 
       // Since we got data, let's write it out
       if ( checksum != calculated )
