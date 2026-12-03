@@ -89,6 +89,9 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::setupGUI()
                                  "taken as correct, so all the revised concentrations scale with its concentration: choose the curve whose "
                                  "concentration is best known. Use a q range where interactions play no role (high q); the ratio over the check "
                                  "range should agree, and when it does not the difference is not just the concentration.\n"
+                                 "Under the table, the average dilution factors: revised / stated over the curves other than the reference "
+                                 "(all the curves off by one factor: an error they share, e.g. the stock), and the step between successive "
+                                 "curves next to the stated one (serial dilutions, where an error adds up at each step).\n"
                                  "Type a stated concentration where there is none (or to change one), then press Fit. Make the new series "
                                  "copies the curves, unchanged, each with its stated or its revised concentration (Use revised)." ), this );
    lbl_info->setWordWrap( true );
@@ -178,6 +181,8 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::setupGUI()
    filling = true;
    t_results = new QTableWidget( (int) files.size(), hdr.size(), this );
    t_results->setHorizontalHeaderLabels( hdr );
+   t_results->horizontalHeaderItem( DIL_REVISED )->setToolTip( us_tr( "Written with three decimals below 10 mg/ml and two from 10 mg/ml up;\n"
+                                                                      "the new series gets the value written" ) );
    t_results->verticalHeader()->hide();
    t_results->setPalette( PALET_EDIT );
    AUTFBACK( t_results );
@@ -203,6 +208,20 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::setupGUI()
    t_results->horizontalHeader()->setSectionResizeMode( QHeaderView::ResizeToContents );
    t_results->horizontalHeader()->setStretchLastSection( true );
    connect( t_results, SIGNAL( cellChanged( int, int ) ), SLOT( table_changed( int, int ) ) );
+
+   lbl_factors = new QLabel( "", this );
+   lbl_factors->setWordWrap( true );
+   lbl_factors->setPalette( PALET_NORMAL );
+   AUTFBACK( lbl_factors );
+   lbl_factors->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
+   lbl_factors->setTextInteractionFlags( Qt::TextSelectableByMouse );
+   lbl_factors->setToolTip( us_tr( "Revised / stated: mean \302\261 sd over the curves other than the reference. A mean away from 1 with a small sd:\n"
+                                   "the curves share one error relative to the reference (e.g. dilutions each made from one stock, or\n"
+                                   "the reference's own concentration).\n"
+                                   "Dilution step: each curve's revised concentration over the next one's, by stated concentration\n"
+                                   "(curves with the same stated concentration left out), next to the stated step. For serial dilutions,\n"
+                                   "where an error in each step adds up along the series.\n"
+                                   "Both from the unrounded revised concentrations." ) );
 
    lbl_status = new QLabel( "", this );
    lbl_status->setWordWrap( true );
@@ -250,8 +269,41 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::setupGUI()
    background->addWidget( lbl_info );
    background->addLayout( hbl_opts );
    background->addWidget( t_results, 1 );
+   background->addWidget( lbl_factors );
    background->addWidget( lbl_status );
    background->addLayout( hbl_bottom );
+}
+
+// a concentration [mg/ml] as the revised concentrations are written: three decimals below 10 mg/ml (0.213, 5.314), two from
+// 10 mg/ml up (12.35); below 0.0005 mg/ml, where three decimals would leave nothing, three significant digits. The value
+// returned is the one written.
+double US_Hydrodyn_Saxs_Buffer_Dilutions::conc_rounded( double c, int * decimals )
+{
+   int d = 3;
+   double a = fabs( c );
+   if ( a > 0e0 && a < 5e-4 )
+   {
+      d = 2 - (int) floor( log10( a ) );
+   }
+   double s = pow( 10e0, d );
+   double r = round( c * s ) / s;
+   if ( fabs( r ) >= 10e0 )
+   {
+      d = 2;
+      r = round( c * 1e2 ) / 1e2;
+   }
+   if ( decimals )
+   {
+      *decimals = d;
+   }
+   return r;
+}
+
+QString US_Hydrodyn_Saxs_Buffer_Dilutions::conc_text( double c )
+{
+   int d;
+   double r = conc_rounded( c, &d );
+   return QString::number( r, 'f', d );
 }
 
 QTableWidgetItem * US_Hydrodyn_Saxs_Buffer_Dilutions::cell( const QString & text, bool numeric )
@@ -544,6 +596,9 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::fit()
    read_stated();
    fit_ratio_val.clear();
    fit_implied.clear();
+   fit_revised.clear();
+   fit_factors.clear();
+   lbl_factors->setText( "" );
    fit_ref = cmb_ref->currentText();
    pb_make->setEnabled( false );
 
@@ -596,7 +651,7 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::fit()
       {
          fit_implied[ f ] = c_ref;
          t_results->setItem( i, DIL_RATIO, cell( "1" ) );
-         t_results->setItem( i, DIL_REVISED, cell( QString( "%1" ).arg( c_ref ) ) );
+         t_results->setItem( i, DIL_REVISED, cell( conc_text( c_ref ) ) );
          t_results->setItem( i, DIL_DIFF, cell( us_tr( "reference" ) ) );
          continue;
       }
@@ -613,12 +668,14 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::fit()
       fit_ratio_val[ f ] = ratio;
       double implied = ratio * c_ref;
       fit_implied[ f ] = implied;
+      fit_revised[ f ] = conc_rounded( implied );
       t_results->setItem( i, DIL_RATIO, cell( QString( "%1 \302\261 %2" ).arg( ratio, 0, 'g', 5 ).arg( ratio_sd, 0, 'g', 2 ) ) );
-      t_results->setItem( i, DIL_REVISED, cell( QString::number( implied, 'g', 5 ) ) );
+      t_results->setItem( i, DIL_REVISED, cell( conc_text( implied ) ) );
       if ( stated.count( f ) )
       {
-         t_results->setItem( i, DIL_DIFF, cell( QString( "%1%2 %" ).arg( implied / stated[ f ] >= 1e0 ? "+" : "" )
-                                                .arg( 100e0 * ( implied / stated[ f ] - 1e0 ), 0, 'f', 1 ) ) );
+         double rs = fit_revised[ f ] / stated[ f ];
+         t_results->setItem( i, DIL_DIFF, cell( QString( "%1%2 %" ).arg( rs >= 1e0 ? "+" : "" )
+                                                .arg( 100e0 * ( rs - 1e0 ), 0, 'f', 1 ) ) );
       }
       t_results->setItem( i, DIL_OFFSET, cell( QString::number( off, 'g', 3 ) ) );
       t_results->setItem( i, DIL_CHI2R, cell( chi2r > 0e0 ? QString::number( chi2r, 'f', 2 ) : QString( "" ) ) );
@@ -671,8 +728,99 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::fit()
                       "(its revised values from the fit range are not affected by that)." );
       }
    }
+   compute_factors();
+   lbl_factors->setText( fit_factors );
    lbl_status->setText( st + missing_note );
    pb_make->setEnabled( true );
+}
+
+// the average dilution factors of the last fit, from the unrounded revised concentrations (fit_implied), as mean +- sd
+// (sample sd) with two decimals:
+// - revised / stated over the curves other than the reference: one factor shared by all the curves is an error they
+//   share relative to the reference (e.g. dilutions each made from one stock);
+// - the step between successive curves, by stated concentration (curves with the same stated concentration are repeats,
+//   not a step), next to the stated step: in a serial dilution an error in each step adds up along the series.
+// Curves without a stated concentration, or without a positive revised one, are left out.
+void US_Hydrodyn_Saxs_Buffer_Dilutions::compute_factors()
+{
+   fit_factors.clear();
+   auto mean_sd = []( const vector < double > & v, double & mean, double & sd ) {
+      mean = 0e0;
+      sd   = 0e0;
+      for ( double x : v )
+      {
+         mean += x;
+      }
+      mean /= (double) v.size();
+      if ( v.size() > 1 )
+      {
+         for ( double x : v )
+         {
+            sd += ( x - mean ) * ( x - mean );
+         }
+         sd = sqrt( sd / (double) ( v.size() - 1 ) );
+      }
+   };
+   auto text = [ & ]( const vector < double > & v ) {
+      double mean;
+      double sd;
+      mean_sd( v, mean, sd );
+      return v.size() > 1
+         ? QString( "%1 \302\261 %2" ).arg( mean, 0, 'f', 2 ).arg( sd, 0, 'f', 2 )
+         : QString::number( mean, 'f', 2 );
+   };
+
+   vector < pair < double, QString > > by_stated;
+   vector < double > rel;
+   for ( int i = 0; i < (int) files.size(); i++ )
+   {
+      const QString & f = files[ i ];
+      if ( !stated.count( f ) || !fit_implied.count( f ) || !( fit_implied[ f ] > 0e0 ) )
+      {
+         continue;
+      }
+      by_stated.push_back( pair < double, QString >( -stated[ f ], f ) );
+      if ( f != fit_ref )
+      {
+         rel.push_back( fit_implied[ f ] / stated[ f ] );
+      }
+   }
+   stable_sort( by_stated.begin(), by_stated.end(),
+                []( const pair < double, QString > & a, const pair < double, QString > & b ) { return a.first < b.first; } );
+   vector < double > step;
+   vector < double > step_stated;
+   for ( int i = 0; i + 1 < (int) by_stated.size(); i++ )
+   {
+      const QString & a = by_stated[ i ].second;
+      const QString & b = by_stated[ i + 1 ].second;
+      if ( stated[ a ] <= stated[ b ] * ( 1e0 + 1e-9 ) )
+      {
+         continue;
+      }
+      step       .push_back( fit_implied[ a ] / fit_implied[ b ] );
+      step_stated.push_back( stated[ a ] / stated[ b ] );
+   }
+
+   QStringList lines;
+   if ( rel.size() )
+   {
+      lines << QString( us_tr( "Average dilution factor, revised / stated concentration: %1 (%2 curve(s), the reference left out)" ) )
+         .arg( text( rel ) ).arg( rel.size() );
+   }
+   if ( step.size() )
+   {
+      double lo = *min_element( step_stated.begin(), step_stated.end() );
+      double hi = *max_element( step_stated.begin(), step_stated.end() );
+      double mean;
+      double sd;
+      mean_sd( step_stated, mean, sd );
+      lines << QString( us_tr( "Average dilution step between successive curves, revised: %1 (%2 step(s)); %3" ) )
+         .arg( text( step ) ).arg( step.size() )
+         .arg( hi <= lo * 1.01
+               ? QString( us_tr( "stated %1" ) ).arg( mean, 0, 'f', 2 )
+               : QString( us_tr( "the stated steps differ, from %1 to %2" ) ).arg( lo, 0, 'f', 2 ).arg( hi, 0, 'f', 2 ) );
+   }
+   fit_factors = lines.join( "\n" );
 }
 
 // the new series: a copy of every curve, intensities unchanged, with the revised or the stated concentration
@@ -690,7 +838,7 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::make_series()
       {
          use_rev = false;
       }
-      double c = use_rev ? fit_implied[ f ] : ( stated.count( f ) ? stated[ f ] : 0e0 );
+      double c = use_rev ? fit_revised[ f ] : ( stated.count( f ) ? stated[ f ] : 0e0 );
       if ( !( c > 0e0 ) )
       {
          skipped << f;
@@ -698,7 +846,7 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::make_series()
       }
       chosen [ f ] = c;
       revised[ f ] = use_rev;
-      summary << QString( "%1: %2 mg/ml (%3)" ).arg( f ).arg( c, 0, 'g', 6 )
+      summary << QString( "%1: %2 mg/ml (%3)" ).arg( f ).arg( use_rev ? conc_text( c ) : QString::number( c, 'g', 6 ) )
          .arg( f == fit_ref ? us_tr( "reference" ) : use_rev ? us_tr( "revised" ) : us_tr( "stated" ) );
    }
    if ( !chosen.size() )
@@ -768,14 +916,14 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::make_series()
       else if ( revised[ f ] )
       {
          how = QString( us_tr( "concentration revised to %1 mg/ml (stated %2) from its intensity ratio %3 to %4 at %5 mg/ml over q %6 to %7" ) )
-            .arg( chosen[ f ], 0, 'g', 6 )
+            .arg( conc_text( chosen[ f ] ) )
             .arg( stated.count( f ) ? QString( "%1" ).arg( stated[ f ] ) : us_tr( "none" ) )
             .arg( fit_ratio_val[ f ], 0, 'g', 6 ).arg( fit_ref ).arg( stated[ fit_ref ] ).arg( fit_q_from ).arg( fit_q_to );
       }
       else
       {
          how = QString( us_tr( "stated concentration %1 mg/ml kept (revised value %2 not used)" ) ).arg( chosen[ f ], 0, 'g', 6 )
-            .arg( fit_implied.count( f ) ? QString::number( fit_implied[ f ], 'g', 6 ) : us_tr( "none" ) );
+            .arg( fit_implied.count( f ) ? conc_text( fit_implied[ f ] ) : us_tr( "none" ) );
       }
       buffer->f_header[ name ] = QString( us_tr( " Dilution checked: %1, %2" ) ).arg( f ).arg( how );
 
@@ -784,11 +932,17 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::make_series()
       {
          if ( buffer->csv_conc.data[ r ].size() > 1 && buffer->csv_conc.data[ r ][ 0 ] == name )
          {
-            buffer->csv_conc.data[ r ][ 1 ] = QString::number( chosen[ f ], 'g', 6 );
+            buffer->csv_conc.data[ r ][ 1 ] = revised[ f ] ? conc_text( chosen[ f ] ) : QString::number( chosen[ f ], 'g', 6 );
          }
       }
       buffer->editor_msg( "black", QString( us_tr( "Check dilutions: %1 made from %2, %3" ) ).arg( name ).arg( f ).arg( how ) );
       n_made++;
+   }
+   if ( n_made && !fit_factors.isEmpty() )
+   {
+      buffer->editor_msg( "black", QString( us_tr( "Check dilutions, reference %1 at %2 mg/ml, fitted over q %3 to %4: %5" ) )
+                          .arg( fit_ref ).arg( stated[ fit_ref ] ).arg( fit_q_from ).arg( fit_q_to )
+                          .arg( fit_factors.split( "\n" ).join( "; " ) ) );
    }
    buffer->update_csv_conc();
    if ( buffer->conc_widget )
