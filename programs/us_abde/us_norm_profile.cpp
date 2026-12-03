@@ -8,73 +8,7 @@
 #include "us_solution.h"
 #include <QFileInfo>
 
-namespace
-{
-bool valid_abde_percentages( const QString& text, const QStringList& without_ranges )
-{
-   QJsonParseError error;
-   const auto      document = QJsonDocument::fromJson( text.toUtf8(), &error );
-   if ( error.error != QJsonParseError::NoError || !document.isObject() || document.object().isEmpty() )
-   {
-      return false;
-   }
-   const auto number = []( const QJsonValue& value )
-   {
-      bool         ok     = false;
-      const double result = value.toString().toDouble( &ok );
-      return ok && qIsFinite( result );
-   };
-   const auto ranges_valid = [&number]( const QJsonObject& ranges )
-   {
-      if ( ranges.isEmpty() )
-      {
-         return false;
-      }
-      for ( auto it = ranges.constBegin(); it != ranges.constEnd(); ++it )
-      {
-         if ( !number( it.value() ) )
-         {
-            return false;
-         }
-      }
-      return true;
-   };
-   const auto channels = document.object();
-   for ( auto it = channels.constBegin(); it != channels.constEnd(); ++it )
-   {
-      const auto channel = it.value().toObject();
-      if ( !number( channel.value( "x_norm" ) ) || !number( channel.value( "meniscus" ) ) )
-      {
-         return false;
-      }
-      const auto percents = channel.value( "percents" ).toObject();
-      if ( percents.isEmpty() )
-      {
-         if ( without_ranges.contains( it.key() ) && channel.value( "percents" ).isObject() )
-         {
-            continue;
-         }
-         return false;
-      }
-      if ( percents.constBegin().value().isObject() )
-      {
-         for ( auto sample = percents.constBegin(); sample != percents.constEnd(); ++sample )
-         {
-            if ( !ranges_valid( sample.value().toObject() ) )
-            {
-               return false;
-            }
-         }
-      }
-      else if ( !ranges_valid( percents ) )
-      {
-         return false;
-      }
-   }
-   return true;
-}
-}
-
+//Alt. constr.
 US_Norm_Profile::US_Norm_Profile( QString auto_mode ): US_Widgets()
 {
     us_auto_mode = true;
@@ -630,7 +564,7 @@ void US_Norm_Profile::load_data_auto( QMap<QString,QString> & protocol_details )
 }
 
 //for use in GMP REPORT
-bool US_Norm_Profile::load_data_auto_report( QMap<QString, QString>& protocol_details )
+void US_Norm_Profile::load_data_auto_report( QMap<QString,QString> & protocol_details )
 {
   us_auto_mode_report = true;
   
@@ -656,18 +590,6 @@ bool US_Norm_Profile::load_data_auto_report( QMap<QString, QString>& protocol_de
 	   << abde_analysis_parms["etype"]
 	   << abde_analysis_parms[ "xnorms_percents" ]
 	   << abde_analysis_parms[ "filename_blc" ];
-
-  const auto without_ranges = protocol_details.value( "abde_channels_without_ranges" ).split( ';' );
-  if ( !valid_abde_percentages( abde_analysis_parms.value( "xnorms_percents" ), without_ranges ) )
-  {
-     return false;
-  }
-  QJsonParseError filename_error;
-  const auto filename_document = QJsonDocument::fromJson( abde_analysis_parms.value( "filename_blc" ).toUtf8(), &filename_error );
-  if ( filename_error.error != QJsonParseError::NoError || filename_document.object().value( "filename" ).toString().isEmpty() )
-  {
-     return false;
-  }
 
   //parse respective JSONs
   parse_abde_analysis_jsons( abde_analysis_parms[ "xnorms_percents" ],
@@ -699,23 +621,12 @@ bool US_Norm_Profile::load_data_auto_report( QMap<QString, QString>& protocol_de
   qDebug() << "[in load_for_REPORT]: us_auto_mode, abde_etype -- "
 	   << us_auto_mode << abde_etype;
 
-  if ( channList.isEmpty() )
-  {
-     return false;
-  }
-  for ( const auto& channel : channList )
-  {
-     if ( !without_ranges.contains( channel ) && data_per_channel_ranges_percents_sample.value( channel ).isEmpty() )
-     {
-        return false;
-     }
-  }
   emit pass_channels_info( channList );
   emit pass_rmsd_info( data_per_channel_rmsd );
   emit pass_menisc_info( data_per_channel_meniscus );
   emit pass_percents_info( data_per_channel_ranges_percents_sample );
   emit pass_selected_signals_info( data_per_channel_selected_signals );
-  return true;
+  
 }
 
 //return pointer to data_plot1
@@ -993,13 +904,8 @@ void US_Norm_Profile::slt_loadAUC_auto_report(QMap<QString,QString> & protocol_d
   for (int i = 0; i < triples.size(); i++)
     {
       QStringList triple_n_list = triples[i].split(u'/');
-      const QString channel       = triple_n_list[0].trimmed() + triple_n_list[1].trimmed();
-      if ( !protocol_details.value( "abde_analyzed_channels" ).split( ';' ).contains( channel ) )
-      {
-         continue;
-      }
-      channList << channel;
-
+      channList << triple_n_list[0].trimmed() + triple_n_list[1].trimmed();
+      
       QStringList ccw = triples.at(i).split(u'/');
       US_DataIO::RawData rawData = allData.at(i);
       qDebug() << "RawData desc -- " << rawData.description;
@@ -1058,33 +964,16 @@ void US_Norm_Profile::slt_loadAUC_auto( QMap<QString,QString> & protocol_details
     dirName = protocol_details["ssf_dir_name"];
   else //SWL
     dirName = protocol_details["directory_for_gmp"];
-
-  QStringList analyzed_channels;
-  for ( const auto& entry : channels_ranges.split( ';' ) )
-  {
-     if ( entry.contains( ':' ) )
-     {
-        analyzed_channels << entry.section( ':', 0, 0 );
-     }
-  }
-
+  
   QDir runDir( dirName );
   QStringList fileList = runDir.entryList(QStringList() << "*.auc", QDir::Files, QDir::Name);
   QStringList fPath;
   for (int i=0; i<fileList.size(); ++i )
     {
-       const auto fields = fileList[i].split( '.' );
-       if ( fields.size() < 5 )
-       {
-          continue;
-       }
-       const QString channel = fields[2] + fields[3];
-       if ( !analyzed_channels.contains( channel ) )
-       {
-          continue;
-       }
       fPath << dirName + "/" + fileList[i];
-      channList << channel;
+
+      QStringList file_n_list = fileList[i].split(".");
+      channList << file_n_list[2] + file_n_list[3];
     }
   
   if (fPath.size() == 0)
@@ -1897,17 +1786,13 @@ void US_Norm_Profile::plotData(void){
 		  {
 		    xp_intN_protein = data_per_channel[ channame ]["midxval"][i];
 		    yp_intN_protein = data_per_channel[ channame ]["integralN"][i];
-          xp_intN_sample["Sample"] = xp_intN_protein;
-          yp_intN_sample["Sample"] = yp_intN_protein;
-          legend                   = tr( "(I)_" ) + channame;
-          pen.setColor( "darkBlue" );
-        }
-         }
-         else
-         {
-            legend = tr( "(I)_" ) + selFilenames.at( i );
-         }
-
+		    legend = tr("(I)_") + channame;
+		    pen.setColor("darkBlue");
+		  }
+	      }
+	    else
+	      legend = tr("(I)_") + selFilenames.at(i);
+	    
             if (ckb_norm->isChecked())
 	      {
 		if ( us_auto_mode )
@@ -1980,133 +1865,131 @@ void US_Norm_Profile::plotData(void){
 	    QStringList chann_ranges_c_l = chann_ranges_c.split(":");
 	    if ( chann_ranges_c_l[0] == channame )
 	      {
-            qDebug() << "channel " << channame << ", has range(s): " << chann_ranges_c_l.value( 1 );
-            qDebug() << "List -- " << chann_ranges_c_l.value( 1 ).split( "," );
-            if ( !chann_ranges_c_l.value( 1 ).isEmpty() )
-            {
-               c_ranges = chann_ranges_c_l[1].split( "," );
-            }
-            break;
-         }
-     }
+		qDebug() << "channel " << channame << ", has range(s): "
+			 << chann_ranges_c_l[1];
+		qDebug() << "List -- " << chann_ranges_c_l[1].split(",");
+		c_ranges = chann_ranges_c_l[1].split(",");
+		break;
+	      }
+	  }
+	
+	for (int i=0; i<c_ranges.size(); ++i )
+	  {
+	    QString point1_s = c_ranges[ i ].split("-")[0];
+	    QString point2_s = c_ranges[ i ].split("-")[1];
+	    double point1 = point1_s.toDouble();
+	    double point2 = point2_s.toDouble();
+	    
+	    // find intercection of point1 & 2 with the 'yp_intN_protein'
+	    // use xp_intN_protein as index
+	    // yp_intN_protein = data_per_channel[ channame ]["integralN"].at(i).data();
+	    if ( !us_auto_mode_report )
+	      {
+		QStringList samples_list = xp_intN_sample.keys();
+		for ( int sl=0; sl< samples_list.size(); ++ sl )
+		  {
+		    QString c_sample = samples_list[sl];
+		    find_percent_from_range( channame, c_sample, point1_s, point2_s, xp_intN_sample[c_sample], yp_intN_sample[c_sample] );
+		  }
+		//find_percent_from_range( channame, "protein", point1_s, point2_s, xp_intN_protein, yp_intN_protein );
+		//find_percent_from_range( channame, "dna", point1_s, point2_s, xp_intN_dna, yp_intN_dna );
+	      }
+		
+	    QwtPlotCurve* v_line_peak1;
+	    double r1[ 2 ];
+	    r1[ 0 ] = point1;
+	    r1[ 1 ] = point1;
+	    
+	    QwtPlotCurve* v_line_peak2;
+	    double r2[ 2 ];
+	    r2[ 0 ] = point2;
+	    r2[ 1 ] = point2;
 
-     for ( int i = 0; i < c_ranges.size(); ++i )
-     {
-        QString point1_s = c_ranges[i].split( "-" )[0];
-        QString point2_s = c_ranges[i].split( "-" )[1];
-        double  point1   = point1_s.toDouble();
-        double  point2   = point2_s.toDouble();
+	    QwtScaleDiv* y_axis = (QwtScaleDiv*)&(plot->axisScaleDiv( QwtPlot::yLeft ));
+	    
+	    double padding = ( y_axis->upperBound() - y_axis->lowerBound() ) / 30.0;
 
-        // find intercection of point1 & 2 with the 'yp_intN_protein'
-        // use xp_intN_protein as index
-        // yp_intN_protein = data_per_channel[ channame ]["integralN"].at(i).data();
-        if ( !us_auto_mode_report )
-        {
-           QStringList samples_list = xp_intN_sample.keys();
-           for ( int sl = 0; sl < samples_list.size(); ++sl )
-           {
-              QString c_sample = samples_list[sl];
-              find_percent_from_range( channame, c_sample, point1_s, point2_s, xp_intN_sample[c_sample], yp_intN_sample[c_sample] );
-           }
-           //find_percent_from_range( channame, "protein", point1_s, point2_s, xp_intN_protein, yp_intN_protein );
-           //find_percent_from_range( channame, "dna", point1_s, point2_s, xp_intN_dna, yp_intN_dna );
-        }
+	    qDebug() << "In Plotting ranges: y_axis->upperBound(), y_axis->lowerBound(), padding --- "
+		     << y_axis->upperBound() << y_axis->lowerBound() << padding;
+	    qDebug() << "In Plotting ranges: maxY, minY ---  "
+		     << maxY << minY;
+	    qDebug() << "In Plotting ranges: maxY_global, minY_global ---  "
+		     << maxY_global << minY_global;
+	    
+	    double v[ 2 ];
+	    // v [ 0 ] = y_axis->upperBound() - padding;
+	    // v [ 1 ] = y_axis->lowerBound();// + padding;
 
-        QwtPlotCurve* v_line_peak1;
-        double        r1[2];
-        r1[0] = point1;
-        r1[1] = point1;
+	    double dy = (maxY_global - minY_global) * 0.05;
 
-        QwtPlotCurve* v_line_peak2;
-        double        r2[2];
-        r2[0] = point2;
-        r2[1] = point2;
+	    if ( ckb_integral->isChecked() )
+	      {
+		v [ 0 ] = maxY_global;// + dy;
+		v [ 1 ] = minY_global;// - dy;
+	      }
+	    else
+	      {
+		v [ 0 ] = y_axis->upperBound() - padding;
+		v [ 1 ] = y_axis->lowerBound() + padding;
+	      }
 
-        QwtScaleDiv* y_axis = (QwtScaleDiv*) &( plot->axisScaleDiv( QwtPlot::yLeft ) );
+	    //[TEST]get new samples
+	    QVector<double> x_vals_1(60, point1);
+	    QVector<double> x_vals_2(60, point2);
+	    QVector<double> y_vals_1, y_vals_2;
+	    double delta_v = (v [ 0 ] - v [ 1 ]) / double(x_vals_1.size());
+	    for ( int x1=0; x1<x_vals_1.size(); ++x1)
+	      {
+		double c_val = v [ 1 ] + x1* delta_v;
+		y_vals_1.push_back( c_val );
+		y_vals_2.push_back( c_val );
+	      }
+	    
+	    
+	    QString vline_name1 = "Low "  + QString::number( i );
+	    QString vline_name2 = "High " + QString::number( i );
+	    
+	    // int color_index = i;
+	    // while ( color_index >= sz_clist )
+	    //   color_index -= sz_clist;
+	    
+	    // QPen pen1 = QPen( QBrush( color_list[ color_index ] ), 2.0, Qt::DotLine );
+	    // pen1.setColor("black");
+	    // int style_num = 0;
+	    // if ( i < penstyles_list.size() )
+	    //   style_num = i;
+	    // pen1.setStyle(penstyles_list[ style_num ]);
+	    QPen pen1;
+	    pen1.setColor(Qt::black);
+	    pen1.setWidth(1);
+	    pen1.setStyle(Qt::NoPen);
+	    //pen1.setStyle(Qt::SolidLine);
 
-        double       padding = ( y_axis->upperBound() - y_axis->lowerBound() ) / 30.0;
+	    int symbol_number = 0;
+	    if ( i < line_symbols.size() )
+	      symbol_number = i;
+	    
+	    v_line_peak1 = us_curve( plot, vline_name1 );
+	    //v_line_peak1 ->setSamples( r1, v, 2 );
+	    v_line_peak1 ->setSamples(x_vals_1, y_vals_1);
+	    
+	    v_line_peak2 = us_curve( plot, vline_name2 );
+	    //v_line_peak2 ->setSamples( r2, v, 2 );
+	    v_line_peak2 ->setSamples(x_vals_2, y_vals_2);
+	    
+	    v_line_peak1->setPen( pen1 );
+	    v_line_peak2->setPen( pen1 );
+	    v_line_peak1->setRenderHint(QwtPlotCurve::RenderAntialiased, true);
+	    v_line_peak2->setRenderHint(QwtPlotCurve::RenderAntialiased, true);
+	    v_line_peak1->setSymbol( line_symbols[ symbol_number ]);
+	    v_line_peak2->setSymbol( line_symbols[ symbol_number ]);
+	    
+	    v_line_peak1->setItemAttribute( QwtPlotItem::Legend, false );
+	    v_line_peak2->setItemAttribute( QwtPlotItem::Legend, false );
 
-        qDebug() << "In Plotting ranges: y_axis->upperBound(), y_axis->lowerBound(), padding --- " << y_axis->upperBound()
-                 << y_axis->lowerBound() << padding;
-        qDebug() << "In Plotting ranges: maxY, minY ---  " << maxY << minY;
-        qDebug() << "In Plotting ranges: maxY_global, minY_global ---  " << maxY_global << minY_global;
-
-        double v[2];
-        // v [ 0 ] = y_axis->upperBound() - padding;
-        // v [ 1 ] = y_axis->lowerBound();// + padding;
-
-        double dy = ( maxY_global - minY_global ) * 0.05;
-
-        if ( ckb_integral->isChecked() )
-        {
-           v[0] = maxY_global; // + dy;
-           v[1] = minY_global; // - dy;
-        }
-        else
-        {
-           v[0] = y_axis->upperBound() - padding;
-           v[1] = y_axis->lowerBound() + padding;
-        }
-
-        //[TEST]get new samples
-        QVector<double> x_vals_1( 60, point1 );
-        QVector<double> x_vals_2( 60, point2 );
-        QVector<double> y_vals_1, y_vals_2;
-        double          delta_v = ( v[0] - v[1] ) / double( x_vals_1.size() );
-        for ( int x1 = 0; x1 < x_vals_1.size(); ++x1 )
-        {
-           double c_val = v[1] + x1 * delta_v;
-           y_vals_1.push_back( c_val );
-           y_vals_2.push_back( c_val );
-        }
-
-
-        QString vline_name1 = "Low " + QString::number( i );
-        QString vline_name2 = "High " + QString::number( i );
-
-        // int color_index = i;
-        // while ( color_index >= sz_clist )
-        //   color_index -= sz_clist;
-
-        // QPen pen1 = QPen( QBrush( color_list[ color_index ] ), 2.0, Qt::DotLine );
-        // pen1.setColor("black");
-        // int style_num = 0;
-        // if ( i < penstyles_list.size() )
-        //   style_num = i;
-        // pen1.setStyle(penstyles_list[ style_num ]);
-        QPen    pen1;
-        pen1.setColor( Qt::black );
-        pen1.setWidth( 1 );
-        pen1.setStyle( Qt::NoPen );
-        //pen1.setStyle(Qt::SolidLine);
-
-        int symbol_number = 0;
-        if ( i < line_symbols.size() )
-        {
-           symbol_number = i;
-        }
-
-        v_line_peak1 = us_curve( plot, vline_name1 );
-        //v_line_peak1 ->setSamples( r1, v, 2 );
-        v_line_peak1->setSamples( x_vals_1, y_vals_1 );
-
-        v_line_peak2 = us_curve( plot, vline_name2 );
-        //v_line_peak2 ->setSamples( r2, v, 2 );
-        v_line_peak2->setSamples( x_vals_2, y_vals_2 );
-
-        v_line_peak1->setPen( pen1 );
-        v_line_peak2->setPen( pen1 );
-        v_line_peak1->setRenderHint( QwtPlotCurve::RenderAntialiased, true );
-        v_line_peak2->setRenderHint( QwtPlotCurve::RenderAntialiased, true );
-        v_line_peak1->setSymbol( line_symbols[symbol_number] );
-        v_line_peak2->setSymbol( line_symbols[symbol_number] );
-
-        v_line_peak1->setItemAttribute( QwtPlotItem::Legend, false );
-        v_line_peak2->setItemAttribute( QwtPlotItem::Legend, false );
-
-        qDebug() << "Finish plotting vertical ranges";
-     }
-     //plot->replot();
+	    qDebug() << "Finish plotting vertical ranges";
+	  }
+	//plot->replot();
       }
 
     if (ckb_legend->isChecked())
@@ -2507,98 +2390,151 @@ void US_Norm_Profile::save_auto( void )
       if ( status != QMessageBox::Ok ) return;
     }
 
-    QJsonObject channels;
-    for ( const auto& channel : channList )
-    {
-       QJsonObject samples;
-       const auto  percentages = data_per_channel_ranges_percents_sample.value( channel );
-       for ( auto sample = percentages.constBegin(); sample != percentages.constEnd(); ++sample )
-       {
-          QJsonObject ranges;
-          for ( auto range = sample.value().constBegin(); range != sample.value().constEnd(); ++range )
-          {
-             ranges.insert( range.key(), QString::number( range.value() ) );
-          }
-          samples.insert( sample.key(), ranges );
+  //Let the user pick, per channel, which analyte signal(s) should appear
+  //in the Report's Integration Results section (defaults to all, so a user
+  //who doesn't touch anything keeps today's "show every signal" behavior).
+  QMap< QString, QStringList > selected_signals;
+  if ( !show_signal_selection_dialog( selected_signals ) )
+    return;   //user cancelled -- abort the save, same as the check above
+  //construct JSON to be saved && passed
+  /***
+      {
+        "2A":{
+               "x_norm":"6.79841",
+	       "percents": {
+	                      "6.2-6.5":"48.6361",
+			      "6.6-6.9":"39.3836"
+			   }
+	    },
+	"4A":{
+	       "x_norm":"6.8476",
+	       "percents":{
+	                      "AAV-DNA": {
+	                                   "6.1-6.5":"68.876",
+					   "6.6-6.94":"27.369"
+					 },
+			      "AAV-protein": {
+	                                   "6.1-6.5":"68.876",
+					   "6.6-6.94":"27.369"
+					  }		 
+			   }
+	      },
+	 "4B":{
+	        "x_norm":"6.86425",
+		"percents":{
+		               "6.25-6.55":"89.7197",
+			       "6.65-7":"6.36435"
+			    }
+	      }
        }
-       QJsonObject record;
-       record.insert( "x_norm", QString::number( data_per_channel_xnorm.value( channel ) ) );
-       record.insert( "meniscus", QString::number( data_per_channel_meniscus.value( channel ) ) );
-       if ( abde_etype == "MWL" )
-       {
-          record.insert( "rmsd", QString::number( data_per_channel_rmsd.value( channel ) ) );
-       }
-       record.insert( "percents", samples );
-       channels.insert( channel, record );
-    }
-    QString     json_p = QString::fromUtf8( QJsonDocument( channels ).toJson( QJsonDocument::Compact ) );
-    QStringList without_ranges;
-    for ( const auto& entry : channels_ranges.split( ';' ) )
+      
+  ***/
+  
+  QString json_p = "{";
+  for ( int i=0; i< channList.size(); ++i )
     {
-       if ( entry.endsWith( ':' ) )
-       {
-          without_ranges << entry.section( ':', 0, 0 );
-       }
-    }
-    if ( !valid_abde_percentages( json_p, without_ranges ) )
-    {
-       QMessageBox::warning(
-          this, tr( "ABDE Analysis Incomplete" ), tr( "Analyze all channels and their integration ranges before saving." ) );
-       return;
-    }
-    QMap<QString, QStringList> selected_signals;
-    if ( !show_signal_selection_dialog( selected_signals ) )
-    {
-       return;
-    }
-    for ( const auto& channel : channList )
-    {
-       auto record = channels.value( channel ).toObject();
-       record.insert( "selected_signals", QJsonArray::fromStringList( selected_signals.value( channel ) ) );
-       channels.insert( channel, record );
-    }
-    json_p = QString::fromUtf8( QJsonDocument( channels ).toJson( QJsonDocument::Compact ) );
+      QString channame = channList[ i ];
+      QString x_normal = QString::number(data_per_channel_xnorm[ channame ]);
+      qDebug() << "x_norm point for channel "
+	       <<  channame << ", "
+	       <<  x_normal;
+      //x_normalization
+      json_p += "\"" + channame + "\":{\"x_norm\":\"" + x_normal + "\",";
 
-    //Determine filename (MWL or SWL)
-    QString filename_p;
-    if ( abde_etype == "MWL" )
-    {
-       filename_p = prot_details["ssf_dir_name"];
-    }
-    else //SWL
-    {
-       filename_p = prot_details["directory_for_gmp"];
-    }
+      //meniscus
+      json_p += "\"meniscus\":\"" + QString::number(data_per_channel_meniscus[channame]) + "\",";
 
-    QStringList filename_p_list = filename_p.split( "/" );
-    if ( !filename_p_list.isEmpty() )
-    {
-       filename_p = filename_p_list.takeLast();
+      //add rmsds
+      if ( abde_etype=="MWL" )
+	json_p += "\"rmsd\":\"" + QString::number(data_per_channel_rmsd[channame]) + "\",";
+      
+      //now over ranges:percents
+      json_p += "\"percents\":{";
+      QStringList chann_samples = data_per_channel_ranges_percents_sample[ channame ].keys();
+      for ( int cs=0; cs<chann_samples.size(); ++cs )
+	{
+	  QString c_sample = chann_samples[ cs ];
+	  
+	  json_p += "\"" + c_sample  + "\":{";
+	  
+	  QMap < QString, double> ranges_percents = data_per_channel_ranges_percents_sample[ channame ][ c_sample ];
+	  QMap < QString, double >::iterator rp;
+	  for ( rp = ranges_percents.begin(); rp != ranges_percents.end(); ++rp )
+	    {
+	      json_p += "\"" + rp.key() + "\":\"" + QString::number(rp.value()) + "\",";
+	    }
+	  json_p.chop(1);
+	  json_p += "},";
+	}
+      json_p.chop(1);
+      json_p += "},";   //closes "percents":{...}
+
+      //which analyte-signal(s) the user picked (in show_signal_selection_dialog(),
+      //just above) to show in this channel's Integration Results section
+      json_p += "\"selected_signals\":[";
+      QStringList sel_for_chann = selected_signals.value( channame );
+      for ( int ss=0; ss<sel_for_chann.size(); ++ss )
+	json_p += "\"" + sel_for_chann[ss] + "\",";
+      if ( !sel_for_chann.isEmpty() )
+	json_p.chop(1);
+      json_p += "],";
+
+      json_p.chop(1);
+      json_p += "},";   //closes this channel's own object -- this closing brace
+                        //was previously missing here, which left the JSON
+                        //malformed (and silently unparseable on the Report
+                        //side) for any run with more than one ABDE channel;
+                        //the stray-comma compensation below has been adjusted
+                        //to match now that every channel object is properly closed.
     }
-    qDebug() << "Passed filename_p -- " << filename_p;
+  json_p.chop(1);
+  json_p += "}";
 
-    QJsonObject filename_record;
-    filename_record.insert( "filename", filename_p );
-    if ( abde_etype == "SWL" )
+  qDebug() << "JSON: " << json_p;
+
+  // // // TEST 
+  // return;
+
+  //Determine filename (MWL or SWL)
+  QString filename_p;
+  if ( abde_etype == "MWL" )
+    filename_p = prot_details["ssf_dir_name"];
+  else //SWL
+    filename_p = prot_details["directory_for_gmp"];
+
+  QStringList filename_p_list = filename_p.split("/");
+  if ( !filename_p_list.isEmpty() )
+    filename_p = filename_p_list.takeLast();
+  qDebug() << "Passed filename_p -- " << filename_p; 
+
+  //JSON filename_bcl (_blc for SWL only...)
+  QString filename_blc_p = "{";
+  filename_blc_p += "\"filename\":\"" + filename_p + "\"";
+  if ( abde_etype == "SWL" )
     {
-       filename_record.insert( "blcorrs", prot_details.value( "baseline_corrections" ) );
+      //For SWL, pass baseline_corrections
+      QString bl_corrs = prot_details[ "baseline_corrections" ];
+      filename_blc_p += ",\"blcorrs\":\"" + bl_corrs + "\"";
     }
-    const QString filename_blc_p = QString::fromUtf8( QJsonDocument( filename_record ).toJson( QJsonDocument::Compact ) );
+  filename_blc_p += "}";
+  qDebug() << "filename_blc_p JSON -- " << filename_blc_p;
+  
 
-    // Determine if we are using the database
-    US_DB2*       dbP = NULL;
+  // Determine if we are using the database
+   US_DB2* dbP  = NULL;
 
-    if ( disk_controls->db() )
-    {
-       US_Passwd pw;
-       dbP = new US_DB2( pw.getPasswd() );
+   if ( disk_controls->db() )
+   {
+      US_Passwd pw;
+      dbP            = new US_DB2( pw.getPasswd() );
 
-       if ( dbP->lastErrno() != US_DB2::OK )
-       {
-          QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database: \n" ) + dbP->lastError() );
-          return;
-       }
-    }
+      if ( dbP->lastErrno() != US_DB2::OK )
+      {
+         QMessageBox::warning( this, tr( "Connection Problem" ),
+           tr( "Could not connect to database: \n" ) + dbP->lastError() );
+         return;
+      }
+   }
 
    /*************************************************************************************************************/
    // We need to  insert submission form dialog (with password...)

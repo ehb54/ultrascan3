@@ -742,11 +742,7 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
     }
   else if ( expType == "ABDE" )
      {
-        if ( !build_perChanTree_abde() )
-        {
-           gmp_progress_hide();
-           return;
-        }
+       build_perChanTree_abde();
        progress_msg->setValue( 10 );
        qApp->processEvents();
      }
@@ -1790,11 +1786,7 @@ void US_ReporterGMP::load_gmp_run ( void )
     }
    else if ( expType == "ABDE" )
      {
-        if ( !build_perChanTree_abde() )
-        {
-           gmp_progress_hide();
-           return;
-        }
+       build_perChanTree_abde();
        progress_msg->setValue( 9 );
        qApp->processEvents();
      }
@@ -2933,7 +2925,7 @@ void US_ReporterGMP::build_perChanTree_velmwl( void )
 }
 
 //build perChanTree:ABDE
-bool US_ReporterGMP::build_perChanTree_abde( void )
+void US_ReporterGMP::build_perChanTree_abde ( void )
 {
   //trees
   QStringList chanItemNameList, tripleMaskItemNameList;
@@ -2945,11 +2937,8 @@ bool US_ReporterGMP::build_perChanTree_abde( void )
   QString indent( "  " );
   int wiubase = (int)QTreeWidgetItem::UserType;
 
-  if ( !process_abde_plots() )
-  {
-     return false;
-  }
-
+  process_abde_plots();
+  
   int nchna   = currAProf.pchans.count();
   
   for (int ac=0; ac<abde_channList.size(); ++ac)
@@ -3043,7 +3032,6 @@ bool US_ReporterGMP::build_perChanTree_abde( void )
   
   connect( perChanTree, &QTreeWidget::itemChanged,
   	   this,        &US_ReporterGMP::changedItem );
-  return true;
 }
   
 //build perChanTree
@@ -3938,10 +3926,6 @@ int US_ReporterGMP::count_part2_jobs( void )
 //Generate report
 void US_ReporterGMP::generate_report( void )
 {
-   if ( expType == "ABDE" && !abde_report_valid )
-   {
-      return;
-   }
    // Whatever path leaves this function (incl. early returns), the progress
    // dialog gets hidden
    struct ProgressGuard
@@ -4105,10 +4089,7 @@ void US_ReporterGMP::generate_report( void )
    else if ( expType == "ABDE" )
    {
       gmp_busy( tr( "Processing ABDE plots..." ) );
-      if ( !process_abde_plots() )
-      {
-         return;
-      }
+      process_abde_plots();
 
       for ( int ac = 0; ac < abde_channList.size(); ++ac )
       {
@@ -4244,10 +4225,7 @@ void US_ReporterGMP::generate_report( void )
 
           qDebug() << "Assembling plots ABDE!";
           gmp_busy( tr( "Processing ABDE plots..." ) );
-          if ( !process_abde_plots() )
-          {
-             return;
-          }
+          process_abde_plots();
           for ( int ac = 0; ac < abde_channList.size(); ++ac )
           {
              QString key_m = "Channel " + abde_channList[ac];
@@ -4844,82 +4822,24 @@ void US_ReporterGMP::process_velmwl_analysis( void )
    }
 }
 
-bool US_ReporterGMP::process_abde_plots( void )
+void US_ReporterGMP::process_abde_plots( void )
 {
-   abde_report_valid  = false;
-   //read, parse
-   sdiag_norm_profile = new US_Norm_Profile( "AUTO" );
-   connect( sdiag_norm_profile, &US_Norm_Profile::pass_channels_info, this, &US_ReporterGMP::get_abde_channels );
-   connect( sdiag_norm_profile, &US_Norm_Profile::pass_rmsd_info, this, &US_ReporterGMP::get_abde_rmsds );
-   connect( sdiag_norm_profile, &US_Norm_Profile::pass_menisc_info, this, &US_ReporterGMP::get_abde_menisc );
-   connect( sdiag_norm_profile, &US_Norm_Profile::pass_percents_info, this, &US_ReporterGMP::get_abde_percents );
-   connect( sdiag_norm_profile, &US_Norm_Profile::pass_data_per_channel, this, &US_ReporterGMP::get_abde_data_per_channel );
-   connect( sdiag_norm_profile, &US_Norm_Profile::pass_selected_signals_info, this, &US_ReporterGMP::get_abde_selected_signals );
+  //read, parse
+  sdiag_norm_profile = new US_Norm_Profile("AUTO");
+  connect( sdiag_norm_profile, &US_Norm_Profile::pass_channels_info,
+	   this, &US_ReporterGMP::get_abde_channels );
+  connect( sdiag_norm_profile, &US_Norm_Profile::pass_rmsd_info,
+	   this, &US_ReporterGMP::get_abde_rmsds );
+  connect( sdiag_norm_profile, &US_Norm_Profile::pass_menisc_info,
+	   this, &US_ReporterGMP::get_abde_menisc );
+  connect( sdiag_norm_profile, &US_Norm_Profile::pass_percents_info,
+	   this, &US_ReporterGMP::get_abde_percents );
+  connect( sdiag_norm_profile, &US_Norm_Profile::pass_data_per_channel,
+	   this, &US_ReporterGMP::get_abde_data_per_channel );
+  connect( sdiag_norm_profile, &US_Norm_Profile::pass_selected_signals_info,
+	   this, &US_ReporterGMP::get_abde_selected_signals );
 
-   QStringList analyzed_channels, without_ranges;
-   for ( int i = 0; i < chndescs_alt.size(); ++i )
-   {
-      if ( !analysis_runs.value( i ) )
-      {
-         continue;
-      }
-      const auto& description = chndescs_alt[i];
-      const auto  channel     = description.section( ':', 0, 0 );
-      analyzed_channels << channel;
-      const auto wavelengths = ch_wvls.value( description );
-      if ( wavelengths.isEmpty() )
-      {
-         continue;
-      }
-      const auto reports = ch_reports.value( description );
-      const auto report  = reports.constFind( QString::number( wavelengths.first() ) );
-      if ( report == reports.constEnd() )
-      {
-         continue;
-      }
-      bool has_radius = false;
-      for ( const auto& item : report->reportItems )
-      {
-         has_radius |= item.type == "Radius";
-      }
-      if ( !has_radius )
-      {
-         without_ranges << channel;
-      }
-   }
-   prot_details_at_report["abde_analyzed_channels"]       = analyzed_channels.join( ';' );
-   prot_details_at_report["abde_channels_without_ranges"] = without_ranges.join( ';' );
-
-   if ( !sdiag_norm_profile->load_data_auto_report( prot_details_at_report ) )
-   {
-      abde_channList.clear();
-      abde_ranges_percents.clear();
-      html_assembled.clear();
-      if ( pb_gen_report )
-      {
-         pb_gen_report->setEnabled( false );
-      }
-      if ( pb_view_report )
-      {
-         pb_view_report->setEnabled( false );
-      }
-      if ( te_fpath_info )
-      {
-         te_fpath_info->clear();
-      }
-      if ( pb_view_report_auto )
-      {
-         pb_view_report_auto->hide();
-      }
-      filePath.clear();
-      report_aborted = true;
-      gmp_progress_hide();
-      QMessageBox::warning(
-         this,
-         tr( "Invalid ABDE Analysis Results" ),
-         tr( "Stored ABDE analysis results are invalid or empty. Analyze this run again before generating a report." ) );
-      return false;
-   }
+  sdiag_norm_profile->load_data_auto_report( prot_details_at_report );
 
   //Build channel -> {"Analyte #1:":pretty, ...} map so the norm-profile plot
   //legends can show human-readable analyte names instead of the sanitized
@@ -4935,7 +4855,7 @@ bool US_ReporterGMP::process_abde_plots( void )
   //Process all channels & capture plots
   QString subDirName  = runName + "-run" + runID;
   QString dirName     = US_Settings::reportDir() + "/" + subDirName;
-  mkdir( US_Settings::reportDir(), subDirName );
+  //mkdir( US_Settings::reportDir(), subDirName );
   const QString svgext( ".svgz" );
   const QString pngext( ".png" );
   const QString csvext( ".csv" );
@@ -4956,8 +4876,6 @@ bool US_ReporterGMP::process_abde_plots( void )
     }
   
   //assemble_plots_html(ABDEPlotsFileNames);
-    abde_report_valid = true;
-    return true;
 }
 
 void US_ReporterGMP::get_abde_channels( QStringList& abde_cl_p)
@@ -5865,20 +5783,20 @@ bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
 // Update progress bar as each component is completed
 void US_ReporterGMP::update_progress( int icomp )
 {
-   qDebug() << "Updating progress single thread, icomp  -- " << icomp;
-
-   progress_msg->setValue( icomp );
+  qDebug () << "Updating progress single thread, icomp  -- " << icomp;
+  
+  progress_msg->setValue( icomp );
 }
 
 
 // Show simulation and residual when the simulation is complete
-void US_ReporterGMP::show_results( QMap<QString, QString>& tripleInfo )
+void US_ReporterGMP::show_results( QMap <QString, QString> & tripleInfo )
 {
    progress_msg->setValue( progress_msg->maximum() );
    qApp->processEvents();
-
-   haveSim = true;
-   calc_residuals(); // calculate residuals
+   
+   haveSim     = true;
+   calc_residuals();             // calculate residuals
 
    //distrib_plot_resids();        // plot residuals
 
@@ -5887,135 +5805,135 @@ void US_ReporterGMP::show_results( QMap<QString, QString>& tripleInfo )
    assemble_distrib_html( tripleInfo );
 
    //assemble_integration_results_html( );
-
+   
    plotres( tripleInfo ); // <------- save plots into files locally
 
    //plot_pseudo3D( tripleInfo );       // <--- psedo3d per triple/model
 
-
+   
+   
    QApplication::restoreOverrideCursor();
 }
 
-//Check if model exists for particular stage (2DSA-IT, or 2DSA-MC...) by its modelGUID (across all triples)
-bool US_ReporterGMP::modelGuidExistsForStage( QString model, QString mguid )
+//Check if model exists for particular stage (2DSA-IT, or 2DSA-MC...) by its modelGUID (across all triples) 
+bool US_ReporterGMP::modelGuidExistsForStage( QString model, QString mguid)
 {
-   bool isModelGuid = false;
+  bool isModelGuid = false;
 
-   for ( int i = 0; i < Array_of_tripleNames.size(); ++i )
-   {
-      QMap<QString, QString> tmapguid = Triple_to_ModelsDescGuid[Array_of_tripleNames[i]];
+  for ( int i=0; i < Array_of_tripleNames.size(); ++ i )
+    {
+      QMap< QString, QString > tmapguid =  Triple_to_ModelsDescGuid[ Array_of_tripleNames[ i ] ];
 
-      if ( tmapguid[model] == mguid )
-      {
-         qDebug() << "For stage: " << model << ", there is modelGuid: " << mguid << " (" << Array_of_tripleNames[i] << ")";
-
-         isModelGuid = true;
-         break;
-      }
-   }
-
-   return isModelGuid;
+      if ( tmapguid[ model ] == mguid )
+	{
+	  qDebug() << "For stage: " << model << ", there is modelGuid: " << mguid << " (" <<  Array_of_tripleNames[ i ] << ")";
+	  
+	  isModelGuid = true;
+	  break;
+	}
+    }
+  
+  return isModelGuid;
 }
 
 
-//[IND] Check if model exists for particular stage (2DSA-IT, or 2DSA-MC...) by its modelGUID (for specified triple)
-bool US_ReporterGMP::modelGuidExistsForStage_ind( QString triple_n, QString model, QString mguid )
+//[IND] Check if model exists for particular stage (2DSA-IT, or 2DSA-MC...) by its modelGUID (for specified triple) 
+bool US_ReporterGMP::modelGuidExistsForStage_ind( QString triple_n, QString model, QString mguid)
 {
-   bool isModelGuid = false;
+  bool isModelGuid = false;
 
-   for ( int i = 0; i < Array_of_tripleNames.size(); ++i )
-   {
-      QString c_triple_n = Array_of_tripleNames[i];
-      c_triple_n.replace( ".", "" );
+  for ( int i=0; i < Array_of_tripleNames.size(); ++ i )
+    {
+      QString c_triple_n =  Array_of_tripleNames[ i ];
+      c_triple_n. replace(".","");
 
-      qDebug() << "IN modelGuidExistsForStage_ind(): triple_n, c_triple_n, model  -- " << triple_n << c_triple_n << model;
+      qDebug() << "IN modelGuidExistsForStage_ind(): triple_n, c_triple_n, model  -- "
+	       << triple_n << c_triple_n << model;
       qDebug() << "IN modelGuidExistsForStage_ind(): mguid, Triple_to_ModelsDescGuid[ Array_of_tripleNames[ i ] ][ model ] -- "
-               << mguid << Triple_to_ModelsDescGuid[Array_of_tripleNames[i]][model];
-
+	       << mguid << Triple_to_ModelsDescGuid[ Array_of_tripleNames[ i ] ][ model ];
+      
       if ( c_triple_n == triple_n )
-      {
-         QMap<QString, QString> tmapguid = Triple_to_ModelsDescGuid[Array_of_tripleNames[i]];
-
-         if ( tmapguid[model] == mguid )
-         {
-            qDebug() << "For triple, stage: " << triple_n << model << ", there is modelGuid: " << mguid << " ("
-                     << Array_of_tripleNames[i] << ")";
-
-            isModelGuid = true;
-            break;
-         }
-      }
-   }
-
-   return isModelGuid;
+	{
+	  QMap< QString, QString > tmapguid =  Triple_to_ModelsDescGuid[ Array_of_tripleNames[ i ] ];
+	  
+	  if ( tmapguid[ model ] == mguid )
+	    {
+	      qDebug() << "For triple, stage: " << triple_n << model << ", there is modelGuid: " << mguid << " (" <<  Array_of_tripleNames[ i ] << ")";
+	      
+	      isModelGuid = true;
+	      break;
+	    }
+	}
+    }
+  
+  return isModelGuid;
 }
+
 
 
 //Individual Combined Plots
-void US_ReporterGMP::process_combined_plots_individual( QString triplesname_p, QString stage_model )
+void US_ReporterGMP::process_combined_plots_individual ( QString triplesname_p, QString stage_model )
 {
-   QString triplesname_passed = triplesname_p;
-   qDebug() << "[in process_combined_plots_individual()]: triplesname_passed -- " << triplesname_passed;
-   QString filename_passed = get_filename( triplesname_p );
-   qDebug() << "[in process_combined_plots_individual()]: filename_passed -- " << filename_passed;
-   QString triplesname = triplesname_p.replace( ".", "" );
-   qDebug() << "[in process_combined_plots_individual()]: triplesname -- " << triplesname;
+  QString triplesname_passed = triplesname_p;
+  qDebug() << "[in process_combined_plots_individual()]: triplesname_passed -- " << triplesname_passed;
+  QString filename_passed = get_filename( triplesname_p );
+  qDebug() << "[in process_combined_plots_individual()]: filename_passed -- " << filename_passed;
+  QString triplesname = triplesname_p.replace(".","");
+  qDebug() << "[in process_combined_plots_individual()]: triplesname -- " << triplesname;
 
-   sdiag_combplot = new US_DDistr_Combine( "REPORT" );
-   QStringList runIDs_single;
+  sdiag_combplot = new US_DDistr_Combine( "REPORT" );
+  QStringList runIDs_single;
+    
+  runIDs_single << filename_passed;
+  QStringList aDescrs = scan_dbase_models( runIDs_single );
+  //QStringList modelDescModified = sdiag_combplot->load_auto( runIDs_single, aDescrs );
+  QList < QStringList > modelDescModifiedList = sdiag_combplot->load_auto( runIDs_single, aDescrs );
+  QStringList modelDescModified     = modelDescModifiedList[ 0 ];
+  QStringList modelDescModifiedGuid = modelDescModifiedList[ 1 ];
+   
+  qDebug() << "[IND] ComboPlots generation: modelDescModified -- "     << modelDescModified;
+  qDebug() << "[IND] ComboPlots generation: modelDescModifiedGuid -- " << modelDescModifiedGuid;
 
-   runIDs_single << filename_passed;
-   QStringList        aDescrs               = scan_dbase_models( runIDs_single );
-   //QStringList modelDescModified = sdiag_combplot->load_auto( runIDs_single, aDescrs );
-   QList<QStringList> modelDescModifiedList = sdiag_combplot->load_auto( runIDs_single, aDescrs );
-   QStringList        modelDescModified     = modelDescModifiedList[0];
-   QStringList        modelDescModifiedGuid = modelDescModifiedList[1];
-
-   qDebug() << "[IND] ComboPlots generation: modelDescModified -- " << modelDescModified;
-   qDebug() << "[IND] ComboPlots generation: modelDescModifiedGuid -- " << modelDescModifiedGuid;
-
-   QString subDirName = runName + "-run" + runID;
-   QString dirName    = US_Settings::reportDir() + "/" + subDirName;
-   mkdir( US_Settings::reportDir(), subDirName );
-   //mkdir( US_Settings::reportDir(), filename_passed );
-   const QString                    svgext( ".svgz" );
-   const QString                    pngext( ".png" );
-   const QString                    csvext( ".csv" );
-   QString                          basename = dirName + "/" + filename_passed + ".";
+  QString subDirName  = runName + "-run" + runID;
+  QString dirName     = US_Settings::reportDir() + "/" + subDirName;
+  mkdir( US_Settings::reportDir(), subDirName );
+  //mkdir( US_Settings::reportDir(), filename_passed );
+  const QString svgext( ".svgz" );
+  const QString pngext( ".png" );
+  const QString csvext( ".csv" );
+  QString basename = dirName + "/" + filename_passed + ".";
 
 
-   QStringList                      CombPlotsFileNames;
-   QStringList                      plottedIDs_s, plottedIDs_other_type;
+  QStringList CombPlotsFileNames;
+  QStringList plottedIDs_s, plottedIDs_other_type;
 
-   QMap<QStringList, QList<QColor>> plotted_ids_colors_map_s_type;
+  QMap< QStringList, QList< QColor > > plotted_ids_colors_map_s_type;
+  
+  //Choose model from modelDescModifiedGuid matching triplesname && stage_model:
+  //bool isModel = false;
+  //QString imgComb01File = basename + "Ind_combined" + "." + triplesname + "." + stage_model + ".s20" + svgext;
+  
+  for ( int ii = 0; ii < modelDescModified.size(); ii++ )  
+    {
+      QString triplesname_mod  = triplesname;
+      QString triplesname_chann;                   //Should be "1A:UV/vis." OR "1A:Interf."
 
-   //Choose model from modelDescModifiedGuid matching triplesname && stage_model:
-   //bool isModel = false;
-   //QString imgComb01File = basename + "Ind_combined" + "." + triplesname + "." + stage_model + ".s20" + svgext;
-
-   for ( int ii = 0; ii < modelDescModified.size(); ii++ )
-   {
-      QString triplesname_mod = triplesname;
-      QString triplesname_chann; //Should be "1A:UV/vis." OR "1A:Interf."
-
-      if ( triplesname.contains( "Interference" ) )
-      {
-         triplesname_mod   = triplesname_mod.replace( "Interference", "660" );
-         triplesname_chann = triplesname_passed.split( "." )[0] + triplesname_passed.split( "." )[1] + ":Interf.";
-      }
+      if ( triplesname.contains("Interference") )
+	{
+	  triplesname_mod   = triplesname_mod.replace( "Interference" , "660");
+	  triplesname_chann = triplesname_passed.split(".")[0] + triplesname_passed.split(".")[1] + ":Interf.";
+	}
       else
-      {
-         triplesname_chann = triplesname_passed.split( "." )[0] + triplesname_passed.split( "." )[1] + ":UV/vis.";
-      }
+	triplesname_chann = triplesname_passed.split(".")[0] + triplesname_passed.split(".")[1] + ":UV/vis.";
 
-      qDebug() << "INDCOMBO_1: " << modelDescModified[ii];
+      qDebug() << "INDCOMBO_1: " << modelDescModified[ ii ];
       qDebug() << "INDCOMBO_2: " << triplesname << stage_model << triplesname_chann;
 
       /**/
       QString reg_exp_sm = stage_model;
-      reg_exp_sm         = reg_exp_sm.replace( "-", ".*" );
+      reg_exp_sm = reg_exp_sm.replace("-",".*");
       qDebug() << "INDCOMBO_2a: reg_exp_sm -- " << reg_exp_sm;
-      QRegularExpression re_sm( reg_exp_sm );
+      QRegularExpression re_sm(reg_exp_sm);
       /**/
 
       // //DEBUG
@@ -6213,8 +6131,8 @@ void US_ReporterGMP::process_combined_plots_individual( QString triplesname_p, Q
       //sdiag_combplot->reset_data_plot1();
        }
    }
-   }
-
+    }
+  
   //assemble IND combined plots into html
   assemble_plots_html( CombPlotsFileNames, "IndCombPlots"  );
   qApp->processEvents();
@@ -8464,10 +8382,16 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
    mstr += table_row( tr( "Analysed at:" ), analysis_time_abde + " (UTC)");
    mstr += indent( 2 ) + "</table>\n";
 
-   // A mixed protocol can contain a channel with only one loaded signal.
-   // Use this channel's data, not another channel's wavelength count.
-   QMap<QString, QVector<QVector<double>>> abde_data = abde_data_per_channel.value( abde_channame );
-   const bool                              mwl_abde  = abde_data.value( "yvaluesN" ).size() > 1;
+   //if MWL-Deconv., add info on which analytes' ext. profiles have been used
+   bool mwl_abde = false;
+   for ( int ii = 0; ii < currProto.rpRange. nranges; ii++ )
+     {
+       if ( currProto.rpRange. chrngs[ii].wvlens.size() > 1 )
+	 {
+	   mwl_abde = true;
+	   break;
+	 }
+     }
    //Hoisted out of the if(mwl_abde) block below so the Integration Results
    //section further down can reuse it to show human-readable analyte names
    //instead of the sanitized sample keys, without a second DB round-trip.
@@ -8513,6 +8437,7 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
      abde_dist_info = "Radial Pos., Sample Data (Norm.), Sample Integral (Norm.)";
    html_abde_s += abde_dist_info + "<br>";
 
+   QMap < QString, QVector<QVector<double>>> abde_data = abde_data_per_channel[abde_channame];
    const double *xp, *yp_dna, *yp_protein, *yp_int_dna, *yp_int_protein;
    xp = abde_data[ "xvalues" ].at(0).data();
    int xvals_size = abde_data[ "xvalues" ].at(0).size();
@@ -8623,74 +8548,68 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
 			  tr( "Tolerance, %:"),
 			  tr( "PASSED ?" ));
 
-       const auto  channel_percentages = abde_ranges_percents.value( abde_channame );
-       QStringList chann_samples       = channel_percentages.keys();
+       QStringList chann_samples = abde_ranges_percents[abde_channame].keys();
        //If the user recorded a signal selection for this channel (via
        //show_signal_selection_dialog() at Save-Profiles time), only include
        //the samples they left checked. A channel absent from the map means
        //no selection was recorded (a run saved before this feature existed)
        //-- keep today's behavior and show every signal in that case.
        bool have_selection = abde_selected_signals.contains( abde_channame );
-       if ( have_selection && abde_selected_signals.value( abde_channame ).isEmpty() )
-       {
-          mstr += "<p>" + tr( "No signals selected for this channel" ) + "</p>\n";
-       }
        for (int cs=0; cs< chann_samples.size(); ++cs )
 	 {
 	   QString c_sample = chann_samples[cs];
-      const auto sample_percentages = channel_percentages.value( c_sample );
-      if ( have_selection && !abde_selected_signals[abde_channame].contains( c_sample ) )
-      {
-         continue;
-      }
-      QString c_sample_display = prettify_abde_sample_name( channs_analytes_buffers, c_sample );
-
-      QString mstr_sample = "<h4>" + c_sample_display + " signal</h4>\n";
-      mstr_sample += indent( 2 ) + "<table>\n";
-      mstr_sample += header_trftp;
-
-      for ( int kk = 0; kk < report_items_number; ++kk )
-      {
-         US_ReportGMP::ReportItem curr_item = reportGMP->reportItems[kk];
-         QString                  type      = curr_item.type;
-         QString                  method    = curr_item.method;
-
-         QString                  int_val_r      = QString::number( curr_item.integration_val );
-         double                   frac_tot_r     = curr_item.total_percent;
-         double                   frac_tot_tol_r = curr_item.tolerance;
-         double                   low            = curr_item.range_low;
-         double                   high           = curr_item.range_high;
-
-         QString                  range     = "[" + QString::number( low ) + " - " + QString::number( high ) + "]";
-         QString                  range_alt = QString::number( low ) + "-" + QString::number( high );
-
-         //integrate over model_used
-         double                   int_val_m = 0;
-
-         const auto               fraction      = sample_percentages.constFind( range_alt );
-         const bool               have_fraction = fraction != sample_percentages.constEnd();
-         const double             frac_tot_m    = have_fraction ? fraction.value() : 0.0;
-         const QString            fraction_text = have_fraction ? QString::asprintf( "%5.2f%%", frac_tot_m ) : tr( "missing" );
-
-         QString tot_frac_passed = ( have_fraction && qAbs( frac_tot_m - frac_tot_r ) <= frac_tot_tol_r ) ? "YES" : "NO";
-
-         // reportGMP-> reportItems[ kk ]. integration_val_sim = int_val_m;
-         // reportGMP-> reportItems[ kk ]. total_percent_sim   = frac_tot_m;
-         // reportGMP-> reportItems[ kk ]. passed              = tot_frac_passed;
-
-         qDebug() << "In distrib_info(), fill simulated integration vals: for chann/wvl/type/method/low/high, "
-                  << "Inter. val. Sim -- " << wvl_abde << curr_item.type << curr_item.method << curr_item.range_low
-                  << curr_item.range_high << int_val_m;
-
-         mstr_sample += table_row( type,
-                                   range,
-                                   fraction_text + " (" + QString::number( frac_tot_r ) + "%)",
-                                   QString::number( frac_tot_tol_r ),
-                                   tot_frac_passed );
-      }
-      mstr_sample += indent( 2 ) + "</table>\n";
-      mstr += mstr_sample;
-    }
+	   if ( have_selection && !abde_selected_signals[abde_channame].contains( c_sample ) )
+	     continue;
+	   QString c_sample_display = prettify_abde_sample_name( channs_analytes_buffers, c_sample );
+	   
+	   QString mstr_sample = "<h4>" + c_sample_display + " signal</h4>\n";
+	   mstr_sample += indent( 2 ) + "<table>\n";
+	   mstr_sample += header_trftp;
+       
+	   for ( int kk = 0; kk < report_items_number; ++kk )
+	     {
+	       US_ReportGMP::ReportItem curr_item = reportGMP-> reportItems[ kk ];
+	       QString type           = curr_item.type;
+	       QString method         = curr_item.method;
+	       
+	       QString int_val_r      = QString::number( curr_item.integration_val );
+	       double  frac_tot_r     = curr_item.total_percent;
+	       double  frac_tot_tol_r = curr_item.tolerance ;
+	       double  low            = curr_item.range_low;
+	       double  high           = curr_item.range_high;
+	       
+	       QString range     = "[" + QString::number(low) + " - " + QString::number(high) + "]";
+	       QString range_alt = QString::number(low) + "-" + QString::number(high);
+	       
+	       //integrate over model_used
+	       double int_val_m = 0;
+	       
+	       double frac_tot_m     = abde_ranges_percents[abde_channame][ c_sample ][range_alt];
+	       
+	       QString tot_frac_passed = ( qAbs( frac_tot_m - frac_tot_r ) <= frac_tot_tol_r ) ? "YES" : "NO";
+	       
+	       // reportGMP-> reportItems[ kk ]. integration_val_sim = int_val_m;
+	       // reportGMP-> reportItems[ kk ]. total_percent_sim   = frac_tot_m;
+	       // reportGMP-> reportItems[ kk ]. passed              = tot_frac_passed;
+	       
+	       qDebug() << "In distrib_info(), fill simulated integration vals: for chann/wvl/type/method/low/high, "
+			<< "Inter. val. Sim -- "
+			<< wvl_abde
+			<< curr_item.type
+			<< curr_item.method
+			<< curr_item.range_low
+			<< curr_item.range_high
+			<< int_val_m;
+	       
+	       mstr_sample += table_row( type,
+					 range,
+					 QString::asprintf( "%5.2f%%", frac_tot_m ) + " (" + QString::number( frac_tot_r ) + "%)",
+					 QString::number( frac_tot_tol_r ),
+					 tot_frac_passed );
+	     }
+	    mstr_sample   += indent( 2 ) + "</table>\n";
+	    mstr          += mstr_sample;
+	 }
        //End of integration results
      }
    
@@ -8905,7 +8824,16 @@ QString US_ReporterGMP::html_header_abde( QString title, QString runName,
   qDebug() << "[in html_header_abde()], title, runName, abde_chanName -- "
 	   << title << runName << abde_chanName;
 
-  const bool mwl_abde   = abde_data_per_channel.value( abde_chanName ).value( "yvaluesN" ).size() > 1;
+  //check if MWL-Doconv.
+  bool mwl_abde = false;
+  for ( int ii = 0; ii < currProto.rpRange. nranges; ii++ )
+    {
+      if ( currProto.rpRange. chrngs[ii].wvlens.size() > 1 )
+	{
+	  mwl_abde = true;
+	  break;
+	}
+    }
   QString etype_abde = mwl_abde ? " (MWL-DECONV.)" : "";
   
    QString s = QString( "<?xml version=\"1.0\"?>\n" );
