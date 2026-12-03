@@ -505,11 +505,33 @@ void US_SelectItem::advanced_search()
    if ( dlg.exec() != QDialog::Accepted )
       return;
 
-   adv_runs   = dlg.matchingRunNames();
+   // The search covers all GMP runs; only some of them may be in this list
+   // (e.g. a list of completed runs does not contain a run still in progress)
+   QSet< QString > found = dlg.matchingRunNames();
+   int             inlist = 0;
+
+   for ( int ii = 0; ii < items.count(); ii++ )
+      if ( found.contains( items[ ii ][ 1 ] ) )
+         inlist++;
+
+   if ( inlist == 0 )
+   {
+      QStringList names = found.values();
+      names.sort();
+      QMessageBox::information( this, tr( "No Matching Runs in This List" ),
+         tr( "%1 GMP run(s) match the search, but none of them is in this "
+             "list (for example, the run may not be completed yet, or may "
+             "not be in the history).\n\nMatching run(s):\n%2\n\n"
+             "The list has not been filtered." )
+         .arg( found.size() ).arg( names.join( "\n" ) ) );
+      return;
+   }
+
+   adv_runs   = found;
    adv_active = true;
 
-   lb_adv_info->setText( tr( "Advanced search (%1): %2" )
-                         .arg( adv_runs.size() ).arg( dlg.criteriaSummary() ) );
+   lb_adv_info->setText( tr( "Advanced search (%1 in this list): %2" )
+                         .arg( inlist ).arg( dlg.criteriaSummary() ) );
    lb_adv_info->show();
    pb_adv_clear->show();
 
