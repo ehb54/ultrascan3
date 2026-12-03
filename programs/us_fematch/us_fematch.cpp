@@ -404,26 +404,17 @@ US_FeMatch::US_FeMatch() : US_Widgets()
    data_plot2->replot();
 }
 
-// public function to get pointer to edit data
-US_DataIO::EditedData*      US_FeMatch::fem_editdata() { return edata;     }
-
-// public function to get pointer to list of excluded scans
-QList< int >*               US_FeMatch::fem_excllist() { return &excludedScans;}
-
-// public function to get pointer to sim data
-US_DataIO::RawData*         US_FeMatch::fem_simdata()  { return sdata;     }
-
-// public function to get pointer to load model
-US_Model*                   US_FeMatch::fem_model()    { return &model;    }
-
-// public function to get pointer to TI noise
-US_Noise*                   US_FeMatch::fem_ti_noise() { return &ti_noise; }
-
-// public function to get pointer to RI noise
-US_Noise*                   US_FeMatch::fem_ri_noise() { return &ri_noise; }
-
-// public function to get pointer to resid bitmap diag
-QPointer< US_ResidsBitmap > US_FeMatch::fem_resbmap()  { return rbmapd;    }
+// Use the experiment's speed steps only if they cover every loaded triple.
+void US_FeMatch::choose_speed_steps( void )
+{
+   exp_steps          = !speed_steps.isEmpty();
+   const int ntriples = triples.size();
+   for ( int ds = 0; ds < ntriples && exp_steps; ds++ )
+   {
+      exp_steps = US_SimulationParameters::speedStepsCoverData( speed_steps, dataList[ds] );
+   }
+   dat_steps = !exp_steps;
+}
 
 // Load data
 void US_FeMatch::load( void )
@@ -532,84 +523,26 @@ DbgLv(0) << "LD: newfile" << newfile << "idExp" << idExp
    {  // Get speed_steps from an existing timestate file
       simparams.simSpeedsFromTimeState( tmst_fpath );
       simparams.speedstepsFromSSprof();
-//*DEBUG*
-int essknt=speed_steps.count();
-int tssknt=simparams.speed_step.count();
-DbgLv(1) << "LD: (e)ss knt" << essknt << "(t)ss knt" << tssknt;
-for ( int jj = 0; jj < qMin( essknt, tssknt ); jj++ )
-{
-  DbgLv(1) << "LD:  jj" << jj << "(e) tf tl wf wl scns"
-	   << speed_steps[jj].time_first
-	   << speed_steps[jj].time_last
-	   << speed_steps[jj].w2t_first
-	   << speed_steps[jj].w2t_last
-	   << speed_steps[jj].scans;
-  DbgLv(1) << "LD:    (t) tf tl wf wl scns"
-	   << simparams.speed_step[jj].time_first
-	   << simparams.speed_step[jj].time_last
-	   << simparams.speed_step[jj].w2t_first
-	   << simparams.speed_step[jj].w2t_last
-	   << simparams.speed_step[jj].scans;
- }
-//*DEBUG*
-      int kstep      = speed_steps.count();
-      int kscan      = speed_steps[ 0 ].scans;
-
-      //ALEXEY: #speed steps from TimeStamp can be bigger than what's read from DB?? 
-      for ( int jj = 0; jj < simparams.speed_step.count(); jj++ ) 
+      //*DEBUG*
+      int essknt = speed_steps.count();
+      int tssknt = simparams.speed_step.count();
+      DbgLv( 1 ) << "LD: (e)ss knt" << essknt << "(t)ss knt" << tssknt;
+      for ( int jj = 0; jj < qMin( essknt, tssknt ); jj++ )
       {
-         if ( jj < kstep )
-         {
-            kscan          = speed_steps[ jj ].scans;
-            speed_steps[ jj ] = simparams.speed_step[ jj ];
-         }
-         else
-            speed_steps << simparams.speed_step[ jj ];
-         
-         speed_steps[ jj ].scans = kscan;
-         simparams.speed_step[ jj ].scans = kscan;
-	 DbgLv(1) << "LD:    (s) tf tl wf wl scns"
-		  << speed_steps[jj].time_first
-		  << speed_steps[jj].time_last
-		  << speed_steps[jj].w2t_first
-		  << speed_steps[jj].w2t_last
-		  << speed_steps[jj].scans;
+         DbgLv( 1 ) << "LD:  jj" << jj << "(e) tf tl wf wl scns" << speed_steps[jj].time_first << speed_steps[jj].time_last
+                    << speed_steps[jj].w2t_first << speed_steps[jj].w2t_last << speed_steps[jj].scans;
+         DbgLv( 1 ) << "LD:    (t) tf tl wf wl scns" << simparams.speed_step[jj].time_first << simparams.speed_step[jj].time_last
+                    << simparams.speed_step[jj].w2t_first << simparams.speed_step[jj].w2t_last << simparams.speed_step[jj].scans;
       }
+      //*DEBUG*
+      US_SimulationParameters::mergeTimeStateSteps( speed_steps, simparams.speed_step );
    }
-   
-   int nssp       = speed_steps.count();
+
    int ntriples   = triples.size();
-   DbgLv(1) << "LD: Load: no of speed steps" << nssp;
-   
-   if ( nssp > 0 )
-     {
-      for ( int ii = 0; ii < nssp; ii++ )
-      {
-         int stm1   = speed_steps[ ii ].time_first;
-         int stm2   = speed_steps[ ii ].time_last;
-         for ( int ds = 0; ds < ntriples; ds++ )
-         {   // Scan data time ranges and compare to experiment speed steps
-            edata      = &dataList[ ds ];
-            int lesc   = edata->scanCount() - 1;
-            int etm1   = edata->scanData[    0 ].seconds;
-            int etm2   = edata->scanData[ lesc ].seconds;
-DbgLv(1) << "LD:  ds" << ds << "step" << ii << "stimes" << stm1 << stm2
- << "etimes" << etm1 << etm2 << "lesc" << lesc;
+   DbgLv( 1 ) << "LD: Load: no of speed steps" << speed_steps.count();
 
-            if ( etm1 < stm1  ||  etm2 > stm2 )
-            {  // Data times beyond speed step ranges, so flag use of data ranges
-               nssp       = 0;
-               qDebug() << "Data is beyond range ex:" << etm1 << etm2 << "ss:" << stm1 << stm2;
-               //speed_steps.clear();
-               break;
-            }
-         }
-      }
-   }
-
-   exp_steps  = ( nssp > 0 );
-   dat_steps  = !exp_steps;
-DbgLv(1) << "LD: after if block, nssp=" << nssp << "   exp_steps" << exp_steps;
+   choose_speed_steps();
+   DbgLv( 1 ) << "LD: exp_steps" << exp_steps;
 
    qApp->processEvents();
 
@@ -1204,33 +1137,42 @@ DbgLv(1) << "cnstvb" << cnstvb << "img06File" << img06File;
    write_plot( img11File, NULL );
    update_filelist( files, img11File );
 
-   // Save the upper experiment-simulation overlay plot
-   if ( resplotd == 0 )
+   // Save the upper experiment-simulation overlay plot.  Without an open
+   // residual dialog, the plots come from one that is laid out but never
+   // shown on screen, and closed (deleting itself) after the export.
+   QPointer<US_ResidPlotFem> rpexport = resplotd;
+   const bool                rptemp   = rpexport.isNull();
+   if ( rptemp )
    {
-      resplotd = new US_ResidPlotFem( this );
-      resplotd->move( rpd_pos );
-      resplotd->show();
-      connect( resplotd, &QObject::destroyed, this, &US_FeMatch::resplot_done );
+      rpexport = new US_ResidPlotFem( resplot_inputs(), US_ResidPlotFem::Standalone, this );
+      rpexport->setAttribute( Qt::WA_DontShowOnScreen );
+      rpexport->move( rpd_pos );
+      rpexport->show();
    }
 
-   write_plot( img14File, resplotd->rp_data_plot1() );
+   write_plot( img14File, rpexport->rp_data_plot1() );
    update_filelist( files, img14File );
 
    // save any noise plots
    if ( ti_noise.count > 0 )
    {
-      resplotd->set_plot( 1 );
-      QwtPlot* nois_plot = resplotd->rp_data_plot2();
+      rpexport->set_plot( 1 );
+      QwtPlot* nois_plot = rpexport->rp_data_plot2();
       write_plot( img12File, nois_plot );
       update_filelist( files, img12File );
    }
 
    if ( ri_noise.count > 0 )
    {
-      resplotd->set_plot( 2 );
-      QwtPlot* nois_plot = resplotd->rp_data_plot2();
+      rpexport->set_plot( 2 );
+      QwtPlot* nois_plot = rpexport->rp_data_plot2();
       write_plot( img13File, nois_plot );
       update_filelist( files, img13File );
+   }
+
+   if ( rptemp && rpexport )
+   {
+      rpexport->close();
    }
 
    // Create the model distributions table CSV
@@ -1344,6 +1286,11 @@ void US_FeMatch::exclude( void )
    allExcls[ drow ]     = excludedScans;
 
    data_plot();
+
+   if ( resplotd )
+   {
+      resplotd->set_inputs( resplot_inputs() );
+   }
 
    pb_reset_exclude->setEnabled( true );
 }
@@ -1774,10 +1721,22 @@ void US_FeMatch::plotres( )
       resplotd->close();
    }
 
-   resplotd = new US_ResidPlotFem( this );
+   resplotd = new US_ResidPlotFem( resplot_inputs(), US_ResidPlotFem::Standalone, this );
    resplotd->move( rpd_pos );
    resplotd->show();
-   connect( resplotd, &QObject::destroyed, this, &US_FeMatch::resplot_done );
+}
+
+// The data the residual plot shows: the current data, its simulation and noise
+US_ResidPlotInputs US_FeMatch::resplot_inputs()
+{
+   US_ResidPlotInputs inputs;
+   inputs.edited    = *edata;
+   inputs.simulated = *sdata;
+   inputs.excluded  = excludedScans;
+   inputs.ti_noise  = ti_noise;
+   inputs.ri_noise  = ri_noise;
+   inputs.bitmap    = rbmapd;
+   return inputs;
 }
 
 // Load the model data and detect if it is RA
@@ -1845,9 +1804,18 @@ DbgLv(1) << "post-Load mC" << model.monteCarlo << "is_dmga_mc" << is_dmga_mc
 
    if ( is_dmga_mc )
    {  // For DMGA-MC loaded model, build the vector of iteration models
-      US_DmgaMcStats::build_imodels( model_loaded, imodels );
-      // Default the used model to a "Mean" model
-      US_DmgaMcStats::build_used_model( "mean", 0, imodels, model_used );
+      if ( US_DmgaMcStats::build_imodels( model_loaded, imodels ) > 0 )
+      { // Default the used model to a "Mean" model
+         US_DmgaMcStats::build_used_model( "mean", 0, imodels, model_used );
+      }
+      else
+      { // No iteration loaded: keep the used model and offer no iteration choices
+         pb_adv_dmga->setEnabled( false );
+         QMessageBox::warning( this,
+                               tr( "DMGA-MC Iterations" ),
+                               tr( "None of the model's Monte Carlo iterations could be read, so the "
+                                   "loaded model is used as it is." ) );
+      }
    }
 }
 
@@ -2337,8 +2305,8 @@ DbgLv(1) << "SimMdl: (fematch:)Finite Volume Solver is called";
       tsimdats.clear();
       tmodels .clear();
       kcomps  .clear();
-      QList< ThreadWorker* >         tworkers;
-      QList< QThreadEx* >            wthreads;
+      QList<US_ThreadWorker*> tworkers;
+      QList<US_ThreadEx*>     wthreads;
 
       // Build models for each thread
       for ( int ii = 0; ii < ncomp; ii++ )
@@ -2363,22 +2331,18 @@ DbgLv(1) << "SimMdl: (fematch:)Finite Volume Solver is called";
       // Build worker threads and begin running
       for ( int ii = 0; ii < nthread; ii++ )
       {
-         ThreadWorker* tworker = new ThreadWorker( tmodels[ ii ], simparams,
-               tsimdats[ ii ], solution_rec.buffer, ii );
-         QThreadEx*    wthread = new QThreadEx();
+         US_ThreadWorker* tworker = new US_ThreadWorker( tmodels[ii], simparams, tsimdats[ii], solution_rec.buffer, ii );
+         US_ThreadEx*     wthread = new US_ThreadEx();
 
          tworker->moveToThread( wthread );
 
          tworkers << tworker;
          wthreads << wthread;
 
-         connect( wthread, &QThread::started,
-                  tworker, &ThreadWorker::calc_simulation );
+         connect( wthread, &QThread::started, tworker, &US_ThreadWorker::calc_simulation );
 
-         connect( tworker, &ThreadWorker::work_progress,
-                  this,    &US_FeMatch::thread_progress );
-         connect( tworker, &ThreadWorker::work_complete,
-                  this,    &US_FeMatch::thread_complete );
+         connect( tworker, &US_ThreadWorker::work_progress, this, &US_FeMatch::thread_progress );
+         connect( tworker, &US_ThreadWorker::work_complete, this, &US_FeMatch::thread_complete );
 
          wthread->start();
       }
@@ -3483,8 +3447,9 @@ void US_FeMatch::write_plot( const QString& filename, const QwtPlot* plot )
    if ( filename.contains( ".svg" ) )
    {  // Save an SVG file and a PNG copy
       if ( US_GuiUtil::save_plot( filename, plot ) != 0 )
-         QMessageBox::warning( this, tr( "File Write Error" ),
-            tr( "Unable to write file" ) + filename );
+      {
+         QMessageBox::warning( this, tr( "File Write Error" ), tr( "Unable to write file:\n%1" ).arg( filename ) );
+      }
    }
 
    else if ( filename.endsWith( "rbitmap.png" ) )
@@ -3512,8 +3477,9 @@ void US_FeMatch::write_plot( const QString& filename, const QwtPlot* plot )
 #endif
 
       if ( ! pixmap.save( filename ) )
-         QMessageBox::warning( this, tr( "File Write Error" ),
-            tr( "Unable to write file" ) + filename );
+      {
+         QMessageBox::warning( this, tr( "File Write Error" ), tr( "Unable to write file:\n%1" ).arg( filename ) );
+      }
    }
 
    else if ( filename.endsWith( "3dplot.png" ) )
@@ -3536,15 +3502,17 @@ void US_FeMatch::write_plot( const QString& filename, const QwtPlot* plot )
 #endif
 
       if ( ! ok )
-         QMessageBox::warning( this, tr( "File Write Error" ),
-            tr( "Unable to write file" ) + filename );
+      {
+         QMessageBox::warning( this, tr( "File Write Error" ), tr( "Unable to write file:\n%1" ).arg( filename ) );
+      }
    }
 
    else if ( filename.endsWith( ".png" ) )
    {  // General case of PNG
       if ( US_GuiUtil::save_png( filename, plot ) != 0 )
-         QMessageBox::warning( this, tr( "File Write Error" ),
-            tr( "Unable to write file" ) + filename );
+      {
+         QMessageBox::warning( this, tr( "File Write Error" ), tr( "Unable to write file:\n%1" ).arg( filename ) );
+      }
    }
 }
 
@@ -3690,6 +3658,11 @@ void US_FeMatch::reset_excludes( void )
 
    pb_reset_exclude->setEnabled( false );
    allExcls[ index ] = excludedScans;
+
+   if ( resplotd )
+   {
+      resplotd->set_inputs( resplot_inputs() );
+   }
 }
 
 // Reset data set
@@ -4005,12 +3978,6 @@ void US_FeMatch::simulate()
    simulate_model();
 }
 
-// Public slot to mark residuals plot dialog closed
-void US_FeMatch::resplot_done()
-{
-   resplotd   = 0;
-}
-
 // Determine if a run has an intensity profile
 bool US_FeMatch::has_intensity_profile( const QString& runID, const bool in_db )
 {
@@ -4117,64 +4084,14 @@ void US_FeMatch::auto_load_simulate( US_DataIO::RawData i_rdata,
                   << simparams.speed_step[jj].scans;
       }
       //*DEBUG*
-      int kstep      = speed_steps.count();
-      int kscan      = speed_steps[ 0 ].scans;
-
-      //ALEXEY: #speed steps from TimeStamp can be bigger than what's read from DB??
-      for ( int jj = 0; jj < simparams.speed_step.count(); jj++ )
-      {
-         if ( jj < kstep )
-         {
-            kscan          = speed_steps[ jj ].scans;
-            speed_steps[ jj ] = simparams.speed_step[ jj ];
-         }
-         else
-            speed_steps << simparams.speed_step[ jj ];
-
-         speed_steps[ jj ].scans = kscan;
-         simparams.speed_step[ jj ].scans = kscan;
-         DbgLv(1) << "LD:    (s) tf tl wf wl scns"
-                  << speed_steps[jj].time_first
-                  << speed_steps[jj].time_last
-                  << speed_steps[jj].w2t_first
-                  << speed_steps[jj].w2t_last
-                  << speed_steps[jj].scans;
-      }
+      US_SimulationParameters::mergeTimeStateSteps( speed_steps, simparams.speed_step );
    }
 
-   int nssp       = speed_steps.count();
    int ntriples   = triples.size();
-   DbgLv(1) << "LD: Load: no of speed steps" << nssp;
+   DbgLv( 1 ) << "LD: Load: no of speed steps" << speed_steps.count();
 
-   if ( nssp > 0 )
-   {
-      for ( int ii = 0; ii < nssp; ii++ )
-      {
-         int stm1   = speed_steps[ ii ].time_first;
-         int stm2   = speed_steps[ ii ].time_last;
-         for ( int ds = 0; ds < ntriples; ds++ )
-         {   // Scan data time ranges and compare to experiment speed steps
-            edata      = &dataList[ ds ];
-            int lesc   = edata->scanCount() - 1;
-            int etm1   = edata->scanData[    0 ].seconds;
-            int etm2   = edata->scanData[ lesc ].seconds;
-            DbgLv(1) << "LD:  ds" << ds << "step" << ii << "stimes" << stm1 << stm2
-                     << "etimes" << etm1 << etm2 << "lesc" << lesc;
-
-            if ( etm1 < stm1  ||  etm2 > stm2 )
-            {  // Data times beyond speed step ranges, so flag use of data ranges
-               nssp       = 0;
-               qDebug() << "Data is beyond range ex:" << etm1 << etm2 << "ss:" << stm1 << stm2;
-               //speed_steps.clear();
-               break;
-            }
-         }
-      }
-   }
-
-   exp_steps  = ( nssp > 0 );
-   dat_steps  = !exp_steps;
-   DbgLv(1) << "LD: after if block, nssp=" << nssp << "   exp_steps" << exp_steps;
+   choose_speed_steps();
+   DbgLv( 1 ) << "LD: exp_steps" << exp_steps;
 
    qApp->processEvents();
 
@@ -4240,9 +4157,18 @@ void US_FeMatch::auto_load_simulate( US_DataIO::RawData i_rdata,
 
    if ( is_dmga_mc )
    {  // For DMGA-MC loaded model, build the vector of iteration models
-      US_DmgaMcStats::build_imodels( model_loaded, imodels );
-      // Default the used model to a "Mean" model
-      US_DmgaMcStats::build_used_model( "mean", 0, imodels, model_used );
+      if ( US_DmgaMcStats::build_imodels( model_loaded, imodels ) > 0 )
+      { // Default the used model to a "Mean" model
+         US_DmgaMcStats::build_used_model( "mean", 0, imodels, model_used );
+      }
+      else
+      { // No iteration loaded: keep the used model and offer no iteration choices
+         pb_adv_dmga->setEnabled( false );
+         QMessageBox::warning( this,
+                               tr( "DMGA-MC Iterations" ),
+                               tr( "None of the model's Monte Carlo iterations could be read, so the "
+                                   "loaded model is used as it is." ) );
+      }
    }
    else {
       if ( US_Settings::advanced_level() > 0)

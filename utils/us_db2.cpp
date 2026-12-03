@@ -4,9 +4,8 @@
 #include "errmsg.h"
 #include "mysqld_error.h"
 #endif
-#include "us_settings.h"
 #include "us_crypto.h"
-#include "us_gzip.h"
+#include "us_settings.h"
 #include "us_util.h"
 
 #include <QRegularExpression>
@@ -40,10 +39,7 @@
 US_DB2::US_DB2()
 {
 #ifndef NO_DB
-   QString certPath = US_Settings::appBaseDir() + QString( "/etc/mysql/" );
-   keyFile    = certPath + QString( "server-key.pem" );
-   certFile   = certPath + QString( "server-cert.pem" );
-   caFile     = certPath + QString( "ca-cert.pem" );
+   caFile = US_Settings::appBaseDir() + QString( "/etc/mysql/ca-cert.pem" );
 
    connected  = false;
    result     = NULL;
@@ -56,10 +52,7 @@ US_DB2::US_DB2( const QString& ){}
 #else
 US_DB2::US_DB2( const QString& masterPW )
 {
-   QString certPath = US_Settings::appBaseDir() + QString( "/etc/mysql/" );
-   keyFile    = certPath + QString( "server-key.pem" );
-   certFile   = certPath + QString( "server-cert.pem" );
-   caFile     = certPath + QString( "ca-cert.pem" );
+   caFile = US_Settings::appBaseDir() + QString( "/etc/mysql/ca-cert.pem" );
 
    connected  = false;
    result     = NULL;
@@ -226,6 +219,18 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
        error = "US_DB2 error: DB not configured";
        err = error;
        return false;
+   }
+
+   // Without the master password the stored passwords cannot be decrypted,
+   // and an empty login would only be refused by the server -- or, for an
+   // account that authenticates through PAM, be asked for again on the
+   // terminal, which a headless run never answers.
+   if ( masterPW.isEmpty() )
+   {
+      db_errno = NOT_CONNECTED;
+      error    = QObject::tr( "US_DB2 error: the master password was not entered" );
+      err      = error;
+      return false;
    }
 
    QString user     = defaultDB.at( 1 );
@@ -682,6 +687,16 @@ int US_DB2::statusQuery( const QString& sqlQuery )
    db_errno = DBERROR;
 
    this->rawQuery( sqlQuery );
+
+   // A statement the server refused itself -- a duplicate key, a wrong
+   // argument count -- has its reason in the MySQL error rawQuery() kept.
+   // last_error() holds only what a procedure recorded, possibly for an
+   // earlier call, so it is asked only when the statement ran.
+   if ( mysql_errno( db ) != 0 )
+   {
+      return db_errno;
+   }
+
    if ( result )
    {
       row       = mysql_fetch_row( result );
@@ -1053,6 +1068,30 @@ int US_DB2::writeBlobToDB( const QString& filename,
 }
 #endif
 
+int US_DB2::writeBlobFile( const QString& filename, const QByteArray& data, QString& error )
+{
+   QFile fout( filename );
+   if ( !fout.open( QIODevice::WriteOnly ) )
+   {
+      error = QString( "readBlob: could not write file " ) + filename;
+      return DBERROR;
+   }
+
+   const qint64  written = fout.write( data );
+   const bool    flushed = fout.flush();
+   const bool    failed  = written != data.size() || !flushed || fout.error() != QFileDevice::NoError;
+   const QString reason  = fout.errorString();
+   fout.close();
+
+   if ( failed )
+   {
+      error = QString( "readBlob: could not write all %1 bytes to %2: %3" ).arg( data.size() ).arg( filename, reason );
+      QFile::remove( filename );
+      return DBERROR;
+   }
+   return OK;
+}
+
 #ifdef NO_DB
 int US_DB2::readBlobFromDB( const QString& , const QString& , const int ) { return 0; }
 #else
@@ -1108,7 +1147,6 @@ int US_DB2::readBlobFromDB( const QString& filename,
       result = NULL;
 
       // Since we got data, let's write it out
-      QFile fout( filename );
       if ( checksum != calculated )
       {
          error = QString( "readBlob: data transmission error (MD5 checksum)" ) ;
@@ -1116,17 +1154,13 @@ int US_DB2::readBlobFromDB( const QString& filename,
          db_errno = BAD_CHECKSUM;
       }
 
-      else if ( ! fout.open( QIODevice::WriteOnly ) )
-      {
-         error = QString( "readBlob: could not write file " ) + filename;
-
-         db_errno = DBERROR;
-      }
-
       else
       {
-         fout.write( aucData );
-         fout.close();
+         const int written = writeBlobFile( filename, aucData, error );
+         if ( written != OK )
+         {
+            db_errno = written;
+         }
       }
 if(!error.isEmpty()) qDebug() << error;
    }
@@ -1201,64 +1235,6 @@ unsigned long US_DB2::mysqlEscapeString( QByteArray& to, QByteArray& from, unsig
 #endif
 
 #ifdef NO_DB
-int US_DB2::writeAucToDB( const QString&, int ) { return 0; }
-#else
-int US_DB2::writeAucToDB( const QString& filename, int tableID ) 
-{
-   // First compress th file
-   US_Gzip gz;
-   int     retCode = gz.gzip( filename );
-   
-   QString fn = filename;
-
-   if ( retCode == 0 )
-   {  
-      fn  += ".gz";  // gzip renames the file
-      retCode = writeBlobToDB( fn, "upload_aucData", tableID );
-
-      // Now uncompress the file
-      gz.gzip( fn );
-   }
-
-   return retCode;
-}
-#endif
-
-#ifdef NO_DB
-int US_DB2::readAucFromDB( const QString&, int ) { return 0; }
-#else
-int US_DB2::readAucFromDB( const QString& filename, int tableID ) 
-{
-   QString fn = filename + ".gz";
-
-   int retCode = readBlobFromDB( fn, "download_aucData", tableID );
-
-   if ( retCode == OK )
-   {
-      // Check to see if it is a gzipped file
-      char  buf[ 2 ];
-      QFile t( fn );
-      t.open( QIODevice::ReadOnly );
-      t.peek( buf, 2 );
-      t.close();
-
-      // Look for gzip magic number
-      if ( buf[ 0 ] == '\037'  &&  buf[ 1 ] == '\213' )
-      {
-         US_Gzip gz;
-         retCode = gz.gunzip( fn );
-      }
-      else // not a gz file, jsut rename it
-      {
-         QFile::rename( fn, filename ); 
-      }
-   }
-
-   return retCode;
-}
-#endif
-
-#ifdef NO_DB
 bool US_DB2::configure_ssl( QString& err )
 {
    error = "";
@@ -1271,19 +1247,12 @@ bool US_DB2::configure_ssl( QString& err )
    int success = -1;
    error = "";
    err = error;
-   // Set connection to use ssl encryption
-   success = mysql_options( db, MYSQL_OPT_SSL_KEY, keyFile.toLatin1().constData() );
-   if ( success != 0 ) {
-      error = QString( "Error setting SSL key file: " ) + keyFile;
-      err = error;
-      return false;
-   }
-   success = mysql_options( db, MYSQL_OPT_SSL_CERT, certFile.toLatin1().constData() );
-   if ( success != 0 ) {
-      error = QString( "Error setting SSL cert file: " ) + certFile;
-      err = error;
-      return false;
-   }
+   // Set connection to use ssl encryption.
+   // No client certificate is sent.  No database account requires one, and a
+   // server whose TLS library refuses SHA-1 certificate signatures rejected the
+   // handshake when the shared one formerly in etc/mysql was sent.  TLS stays
+   // on: libmariadb enables it when a CA file is set, libmysql through
+   // MYSQL_OPT_SSL_MODE below.
    success = mysql_options( db, MYSQL_OPT_SSL_CA, caFile.toLatin1().constData() );
    if ( success != 0 ) {
       error = QString( "Error setting SSL CA file: " ) + caFile;

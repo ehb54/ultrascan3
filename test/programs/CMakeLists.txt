@@ -1,5 +1,8 @@
+add_subdirectory(us_2dsa)
 add_subdirectory(us_astfem_sim)
 add_subdirectory(us_import_run)
 add_subdirectory(us_mwl_species_sim)
 add_subdirectory(us_edited_data_loaders)
+add_subdirectory(us_experiment)
+add_subdirectory(us_resplot_fem)
 add_subdirectory(us_sim_inputs_gen)

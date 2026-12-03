@@ -1,9 +1,7 @@
 include ( ../library.pri )
 
 QT            += opengl
-greaterThan( QT_VERSION, 4.99 ) {
 QT            += printsupport
-}
 
 unix:   TARGET = us_gui
 macx:   LIBS  += -L../lib -lus_utils
@@ -57,6 +55,7 @@ HEADERS      = \
                us_mwl_data.h            \
                us_new_spectrum.h        \
                us_noise_loader.h        \
+               us_notify.h              \
                us_passwd.h              \
                us_plot.h                \
                us_plot3d.h              \
@@ -64,6 +63,8 @@ HEADERS      = \
                us_project_gui.h         \
                us_properties.h          \
                us_resids_bitmap.h       \
+               us_resplot_fem.h         \
+               us_plot_control_fem.h    \
                us_report_gui.h          \
                us_report_general_gui.h  \
                us_rotor_gui.h           \
@@ -121,6 +122,7 @@ SOURCES      = \
                us_mwl_data.cpp            \
                us_new_spectrum.cpp        \
                us_noise_loader.cpp        \
+               us_notify.cpp              \
                us_passwd.cpp              \
                us_plot.cpp                \
                us_plot3d.cpp              \
@@ -128,6 +130,8 @@ SOURCES      = \
                us_project_gui.cpp         \
                us_properties.cpp          \
                us_resids_bitmap.cpp       \
+               us_resplot_fem.cpp         \
+               us_plot_control_fem.cpp    \
                us_report_gui.cpp          \
                us_report_general_gui.cpp  \
                us_rotor_gui.cpp           \

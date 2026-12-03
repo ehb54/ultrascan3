@@ -2,27 +2,28 @@
 
 #include <QSslKey>
 
-#include "us_experiment_gui_optima.h"
+#include "../../utils/us_convert.h"
 #include "../us_analysis_profile/us_analysis_profile.h"
-#include "us_rotor_gui.h"
-#include "us_solution_gui.h"
-#include "us_extinction_gui.h"
-#include "us_table.h"
-#include "us_xpn_data.h"
-#include "us_license.h"
-#include "us_license_t.h"
-#include "us_sleep.h"
-#include "us_util.h"
+#include "us_constants.h"
 #include "us_crypto.h"
 #include "us_datafiles.h"
-#include "us_select_item.h"
+#include "us_experiment_gui_optima.h"
+#include "us_extinction_gui.h"
 #include "us_gui_util.h"
+#include "us_license.h"
+#include "us_license_t.h"
+#include "us_rotor_gui.h"
 #include "us_run_details2.h"
-#include "../../utils/us_convert.h"
-#include "../us_esigner_gmp/us_esigner_gmp.h"
+#include "us_select_item.h"
+#include "us_sleep.h"
+#include "us_solution_gui.h"
+#include "us_table.h"
+#include "us_util.h"
+#include "us_xpn_data.h"
 
 #include <QCollator>
 #include <algorithm>
+#include <memory>
 
 
 #ifndef DbgLv
@@ -1707,7 +1708,14 @@ US_ExperGuiRotor::US_ExperGuiRotor( QWidget* topw )
                 US_DB2*   dbP = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? new US_DB2( pw.getPasswd() ) : NULL;
                 if ( dbP != NULL )
                 {
-                   US_Rotor::readLabsDB( labs, dbP );
+                   // On a failed read the lab list stays empty
+                   const US_Rotor::Status labStatus =
+                      ( dbP->lastErrno() == US_DB2::OK ) ? US_Rotor::readLabsDB( labs, dbP ) : US_Rotor::MISC_ERROR;
+                   if ( labStatus != US_Rotor::ROTOR_OK && labStatus != US_Rotor::NOT_FOUND )
+                   {
+                      QMessageBox::warning(
+                         this, tr( "Database Problem" ), tr( "Could not read the labs from the database:\n" ) + dbP->lastError() );
+                   }
                 }
                 else
                 {
@@ -2889,8 +2897,8 @@ DbgLv(1) << "EGR: chgLab labID desc" << labID << descr;
    rotors .clear();
 
    US_Passwd pw;
-   US_DB2* dbP              = ( sibSValue( "general", "dbdisk" ) == "DB" )
-                              ? new US_DB2( pw.getPasswd() ) : NULL;
+   std::unique_ptr<US_DB2> db( sibSValue( "general", "dbdisk" ) == "DB" ? new US_DB2( pw.getPasswd() ) : nullptr );
+   US_DB2*                 dbP = db.get();
    if ( dbP != NULL )
    {
       US_Rotor::readAbstractRotorsDB( arotors, dbP );
@@ -2930,7 +2938,10 @@ DbgLv(1) << "EGR: chgLab   rot_ent" << rot_ent << "rndx" << rndx;
 
    //ALEXEY identify instruments & operators, fill Gui elements
    US_Rotor::Lab lab_selected;
-   lab_selected.readDB( labID, dbP );
+   if ( dbP != NULL )
+   {
+      lab_selected.readDB( labID, dbP );
+   }
    instruments = lab_selected.instruments;   //ALEXEY: operators (per instrument) are read here
 
    //Instruments
@@ -5598,10 +5609,18 @@ DbgLv(1) << "EGSo:detS:      chanu" << chanuse[sdescr];
    for ( int ii = 0; ii < sdescrs.count(); ii++ )
    {
       US_Solution soludata;
-      QString sdescr     = sdescrs[ ii ];
-      solutionData( sdescr, soludata );
+      QString     sdescr = sdescrs[ii];
 
       dtext   += tr( "  Solution:      " ) + sdescr + "\n";
+
+      if ( !solutionData( sdescr, soludata ) )
+      { // Show the channels, but no buffer or analytes, for an unread solution
+         dtext += tr( "    (solution details could not be read)\n" );
+         dtext += tr( "    Channels used:  " ) + chanuse[sdescr] + "\n";
+         dtext += "\n";
+         continue;
+      }
+
       dtext   += tr( "    Buffer:        " ) + soludata.buffer.description + "\n";
       for ( int jj = 0; jj < soludata.buffer.component.count(); jj++ )
       {
@@ -5662,21 +5681,34 @@ DbgLv(1) << "EGSo:solDat:    OLDfound descr" << soludata.solutionDesc;
       }
 
       else
-      {  // Not fetched before:  do so now and map it
+      { // Not fetched before:  do so now and map it if read
          US_Passwd pw;
          US_DB2* dbP   = ( sibSValue( "general", "dbdisk" ) == "DB" )
                          ? new US_DB2( pw.getPasswd() ) : NULL;
+         QString   error;
          if ( dbP != NULL )
          {
             int stat      = soludata.readFromDB( solID.toInt(), dbP );
             found         = ( stat == US_DB2::OK );
-DbgLv(1) << "EGSo:solDat:    NEWfound descr" << soludata.solutionDesc << stat;
+            error         = dbP->lastError();
+            DbgLv( 1 ) << "EGSo:solDat:    NEWfound descr" << soludata.solutionDesc << stat;
          }
          else
          {
-            found = ( soludata.readFromDisk( solID ) == US_DB2::OK );
+            int stat = soludata.readFromDisk( solID );
+            found    = ( stat == US_DB2::OK );
+            error    = tr( "Disk read status %1" ).arg( stat );
          }
-         solu_data[ sdescr ] = soludata;
+
+         if ( found )
+         {
+            solu_data[sdescr] = soludata;
+         }
+         else
+         { // Not mapped, so the next lookup reads it again
+            QMessageBox::warning(
+               this, tr( "Solution Not Read" ), tr( "Could not read solution \"%1\":\n" ).arg( sdescr ) + error );
+         }
       }
    }
 
@@ -5975,8 +6007,7 @@ void US_ExperGuiSolutions::commentStrings( const QString solname,
                                            QString& comment, QStringList& comstrngs,
                                            const int row )
 {
-   US_Solution soludata;
-   solutionData( solname, soludata );
+   // The comment uses the solution name only, so no solution data is read
    comstrngs.clear();
 
    // Start with solution name/description
