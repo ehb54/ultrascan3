@@ -418,6 +418,17 @@ TEST_F( US_SimulationParametersTest, SpeedStepsCoverData_ScansOutsideStep )
    EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 200, 5001 ) ) );
 }
 
+// Scan times count in whole seconds, as the cluster fit (us_mpi_analysis) counts them
+TEST_F( US_SimulationParametersTest, SpeedStepsCoverData_WholeSeconds )
+{
+   const QVector<US_SimulationParameters::SpeedProfile> steps{ stepWithTimes( 100, 5000 ) };
+
+   EXPECT_TRUE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 100.0, 5000.4 ) ) );
+   EXPECT_TRUE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 100.9, 5000.9 ) ) );
+   EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 99.9, 4000.0 ) ) );
+   EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 200.0, 5001.0 ) ) );
+}
+
 TEST_F( US_SimulationParametersTest, SpeedStepsCoverData_NoStepsOrNoScans )
 {
    const QVector<US_SimulationParameters::SpeedProfile> steps{ stepWithTimes( 100, 5000 ) };

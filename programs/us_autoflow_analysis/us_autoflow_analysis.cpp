@@ -3383,8 +3383,6 @@ bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information
      int         modelID     = db.value( 1 ).toInt();
      QDateTime   date        = db.value( 2 ).toDateTime();
 
-     QDateTime   now = QDateTime::currentDateTime();
-
      QStringList a_stage_types  = triple_information["stage_name"].split( "-" );
      bool        stage_identity = true;
      for ( const QString& sub : a_stage_types )
@@ -3402,12 +3400,12 @@ bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information
            if ( !description.contains( "-FM_" ) && !description.contains( "-IT_" ) && !description.contains( "-MC_" ) &&
                 !description.contains( "_mcN" ) )
            {
-              newest.offer( modelID, date.secsTo( now ) );
+              newest.offer( modelID, date );
            }
         }
         else
         {
-           newest.offer( modelID, date.secsTo( now ) );
+           newest.offer( modelID, date );
         }
      }
   }
@@ -3543,12 +3541,15 @@ bool US_Analysis_auto::simulateModel()
   // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
   if ( nthread < 2 )
   {
-     simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level );
+     if ( !simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level ) )
+     {
+        return false;
+     }
      show_results();
   }
-  else
+  else if ( !simulation()->start( model, simparams, *sdata, run_buffer, nthread ) )
   {
-     simulation()->start( model, simparams, *sdata, run_buffer, nthread );
+     return false;
   }
 
   return true;

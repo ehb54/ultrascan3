@@ -8,21 +8,22 @@
 #include "us_noise.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QWidget>
-#include <limits>
 
 //! \brief The record updated most recently among those offered
 class US_GUI_EXTERN US_NewestRecord
 {
    public:
-      //! \brief Offer record \a id, updated \a age seconds ago; it is kept if
-      //! it is newer than every record offered before.
-      void offer( int id, int age )
+      //! \brief Offer record \a id, last updated at \a updated; it is kept if
+      //! it is newer than every record offered before. A record without a
+      //! valid time is not kept.
+      void offer( int id, const QDateTime& updated )
       {
-         if ( age < newest_age )
+         if ( updated.isValid() && ( !newest_time.isValid() || updated > newest_time ) )
          {
-            newest_age = age;
-            newest_id  = id;
+            newest_time = updated;
+            newest_id   = id;
          }
       }
 
@@ -33,8 +34,8 @@ class US_GUI_EXTERN US_NewestRecord
       }
 
    private:
-      int newest_age = std::numeric_limits<int>::max();
-      int newest_id  = 0;
+      QDateTime newest_time;
+      int       newest_id = 0;
 };
 
 //! \brief The noise that autoflow analysis and the GMP reporter load for a

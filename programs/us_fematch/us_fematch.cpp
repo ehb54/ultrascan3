@@ -1946,6 +1946,12 @@ void US_FeMatch::load_noise( )
 // Do model simulation
 void US_FeMatch::simulate_model()
 {
+   // A second run would resize the simulated data the running threads add into
+   if ( simulation_running() )
+   {
+      return;
+   }
+
    int                    drow  = lw_triples->currentRow();
    US_DataIO::RawData*    rdata = &rawList[drow];
    US_DataIO::EditedData* edata = &dataList[drow];
@@ -1991,12 +1997,14 @@ void US_FeMatch::simulate_model()
          }
          msgBox.setInformativeText( tr( qPrintable( info ) ) );
       }
-      msgBox.addButton( tr( "Continue" ), QMessageBox::RejectRole );
-      QPushButton* bAbort = msgBox.addButton( tr( "Abort" ), QMessageBox::YesRole );
+      // Escape and closing the box abort, as in autoflow analysis
+      QPushButton* bContinue = msgBox.addButton( tr( "Continue" ), QMessageBox::AcceptRole );
+      QPushButton* bAbort    = msgBox.addButton( tr( "Abort" ), QMessageBox::RejectRole );
       msgBox.setDefaultButton( bAbort );
+      msgBox.setEscapeButton( bAbort );
       msgBox.exec();
 
-      if ( msgBox.clickedButton() == bAbort )
+      if ( msgBox.clickedButton() != bContinue )
       {
          QApplication::restoreOverrideCursor();
          qApp->processEvents();
@@ -2015,11 +2023,7 @@ void US_FeMatch::simulate_model()
 
    // Until this run shows its results, nothing may start another run or
    // replace the data and model it reads
-   pb_simumodel->setEnabled( false );
-   pb_load->setEnabled( false );
-   pb_loadmodel->setEnabled( false );
-   pb_reset->setEnabled( false );
-   lw_triples->setEnabled( false );
+   hold_run_controls( true );
 
    start_time      = QDateTime::currentDateTime();
    const int ncomp = model.components.size();
@@ -2036,14 +2040,25 @@ void US_FeMatch::simulate_model()
    run_buffer.manual          = manual;
 
    // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
+   bool started = false;
    if ( nthread < 2 )
    {
-      simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level );
-      show_results();
+      started = simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level );
+      if ( started )
+      {
+         show_results();
+      }
    }
    else
    {
-      simulation()->start( model, simparams, *sdata, run_buffer, nthread );
+      started = simulation()->start( model, simparams, *sdata, run_buffer, nthread );
+   }
+
+   // Nothing ran, so no results come to give the controls back
+   if ( !started )
+   {
+      hold_run_controls( false );
+      QApplication::restoreOverrideCursor();
    }
 }
 
@@ -2061,6 +2076,35 @@ US_ModelSimulation* US_FeMatch::simulation()
    return simrun;
 }
 
+bool US_FeMatch::simulation_running() const
+{
+   return simrun != nullptr && simrun->running();
+}
+
+void US_FeMatch::hold_run_controls( bool hold )
+{
+   const QList<QWidget*> controls = { pb_simumodel, pb_load,     pb_loadmodel, pb_reset,   lw_triples,
+                                      pb_advanced,  pb_adv_dmga, pb_solution,  pb_exclude, pb_reset_exclude,
+                                      pb_view,      pb_save,     pb_distrib,   pb_plot3d,  pb_plotres };
+   if ( hold )
+   {
+      held_enabled.clear();
+      for ( QWidget* control : controls )
+      {
+         held_enabled << control->isEnabled();
+         control->setEnabled( false );
+      }
+   }
+   else
+   {
+      for ( int ii = 0; ii < held_enabled.size() && ii < controls.size(); ii++ )
+      {
+         controls[ii]->setEnabled( held_enabled[ii] );
+      }
+      held_enabled.clear();
+   }
+}
+
 // Show simulation and residual when the simulation is complete
 void US_FeMatch::show_results( )
 {
@@ -2075,6 +2119,7 @@ void US_FeMatch::show_results( )
 #endif
 
    haveSim     = true;
+   hold_run_controls( false );
    pb_simumodel->setEnabled( true );
    pb_load->setEnabled( true );
    pb_loadmodel->setEnabled( true );
@@ -3481,6 +3526,16 @@ void US_FeMatch::auto_load_simulate( US_DataIO::RawData i_rdata,
                                     int idExp,
                                     QPoint pos)
 {
+   // The running threads add into the data a reset and reload would replace
+   if ( simulation_running() )
+   {
+      QMessageBox::information( this,
+                                tr( "Simulation Running" ),
+                                tr( "FEMatch is still simulating the previous model. "
+                                    "Simulate this one when it has finished." ) );
+      return;
+   }
+
    reset();
    QString     file;
    QStringList files;

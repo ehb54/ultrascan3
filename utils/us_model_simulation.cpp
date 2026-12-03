@@ -70,7 +70,8 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
       simparams.gridType = US_SimulationParameters::FIXED;
    }
 
-   if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 )
+   // A model without components keeps the finite element mesh; simulate() refuses it
+   if ( model.components.isEmpty() || ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 ) )
    {
       simparams.meshType = US_SimulationParameters::ASTFEM;
    }
@@ -120,7 +121,8 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
    {
       // No time state file: without a time state the solver builds this
       // run's profile from its speed steps, instead of reusing an earlier run's
-      simparams.tsobj = nullptr;
+      simparams.tsobj          = nullptr;
+      simparams.sim_speed_prof = US_SimulationParameters().sim_speed_prof;
 
       if ( !simparams.sim )
       { // Compute acceleration rate for non-astfem_sim data
@@ -162,12 +164,18 @@ int US_ModelSimulation::minThreadComponents()
    return ( ok && value >= 0 ) ? value : 25;
 }
 
-void US_ModelSimulation::simulate( US_Model&                model,
+bool US_ModelSimulation::simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
                                    const US_Buffer&         buffer,
                                    int                      dbg_level )
 {
+   // A start() run's threads still add into their caller's data
+   if ( running() || model.components.isEmpty() )
+   {
+      return false;
+   }
+
    if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 && model.coSedSolute < 0.0 &&
         buffer.compressibility == 0.0 )
    {
@@ -181,8 +189,10 @@ void US_ModelSimulation::simulate( US_Model&                model,
    else
    {
       US_LammAstfvm astfvm( model, simparams );
+      connect( &astfvm, &US_LammAstfvm::comp_progress, this, &US_ModelSimulation::component );
       astfvm.calculate( sdata );
    }
+   return true;
 }
 
 bool US_ModelSimulation::start( US_Model&                model,

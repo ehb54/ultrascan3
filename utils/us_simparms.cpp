@@ -716,8 +716,9 @@ bool US_SimulationParameters::speedStepsCoverData( const QVector<SpeedProfile>& 
       return false;
    }
 
-   const double first = editdata.scanData.first().seconds;
-   const double last  = editdata.scanData.last().seconds;
+   // In whole seconds, as the cluster fit (us_mpi_analysis) compares them
+   const int first = static_cast<int>( editdata.scanData.first().seconds );
+   const int last  = static_cast<int>( editdata.scanData.last().seconds );
 
    // The scans must lie within the run the steps describe
    return first >= speedsteps.first().time_first && last <= speedsteps.last().time_last;

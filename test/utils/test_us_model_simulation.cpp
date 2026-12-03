@@ -620,7 +620,7 @@ QString dumpParms( US_SimulationParameters& sp, const QString& dir )
    const QString file = dir + "/parms.xml";
    sp.save_simparms( file );
    QFile f( file );
-   f.open( QIODevice::ReadOnly );
+   EXPECT_TRUE( f.open( QIODevice::ReadOnly ) );
    QString s = QString::fromUtf8( f.readAll() );
    f.remove();
    s += QString( "\nsim %1 band %2 bandvol %3 first %4 rcal %5 coeffs %6 %7 tsobj %8 res %9" )
@@ -693,7 +693,7 @@ QString dumpFiles( const QString& dir )
    {
       const QString path = it.next();
       QFile         f( path );
-      f.open( QIODevice::ReadOnly );
+      EXPECT_TRUE( f.open( QIODevice::ReadOnly ) );
       out << QDir( dir ).relativeFilePath( path ) + " " +
                 QCryptographicHash::hash( f.readAll(), QCryptographicHash::Sha256 ).toHex();
    }
@@ -1039,11 +1039,11 @@ TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
       US_ModelSimulation sim;
       int                components = 0;
       QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { components++; } );
-      sim.simulate( model, simparams, newData, buffer, 0 );
+      EXPECT_TRUE( sim.simulate( model, simparams, newData, buffer, 0 ) );
 
       EXPECT_EQ( dumpData( newData ), dumpData( oldData ) );
-      // The finite element path reports each component
-      EXPECT_EQ( components, sigma == 0.0 ? 4 : 0 ); // once per component and once at the end
+      // Finite element: once per component and once at the end; finite volume: once per component
+      EXPECT_EQ( components, sigma == 0.0 ? 4 : 3 );
    }
 
    // A compressible buffer takes an ideal model to the finite volume solver,
@@ -1063,12 +1063,73 @@ TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
    US_ModelSimulation sim;
    int                components = 0;
    QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { components++; } );
-   sim.simulate( model, simparams, newData, buffer, 0 );
+   EXPECT_TRUE( sim.simulate( model, simparams, newData, buffer, 0 ) );
 
    EXPECT_EQ( dumpData( newData ), dumpData( oldData ) );
-   EXPECT_EQ( components, 0 );
+   EXPECT_EQ( components, 3 );
    EXPECT_EQ( buffer.compressibility, 9.0 ); // the buffer is read, not changed
    EXPECT_TRUE( buffer.manual );
+}
+
+// Nothing is solved for a model without components, or while a start() run's
+// threads still add into their data; the run's data is left to the run.
+TEST_F( TestUSModelSimulation, OneRunAtATime )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937            rng( 19 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   US_Model                model = manyComponents( 4 );
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+   US_Buffer          buffer;
+   US_ModelSimulation sim;
+
+   US_Model           empty = model;
+   empty.components.clear();
+   US_DataIO::RawData other = grid;
+   EXPECT_FALSE( sim.simulate( empty, simparams, other, buffer, 0 ) );
+   EXPECT_FALSE( sim.start( empty, simparams, other, buffer, 2 ) );
+   EXPECT_EQ( dumpData( other ), dumpData( grid ) );
+
+   // The workers' results are added in this thread's event loop, so the run
+   // is still running until it is entered
+   US_DataIO::RawData data = grid;
+   QSignalSpy         done( &sim, &US_ModelSimulation::finished );
+   ASSERT_TRUE( sim.start( model, simparams, data, buffer, 2 ) );
+   EXPECT_TRUE( sim.running() );
+   EXPECT_FALSE( sim.simulate( model, simparams, other, buffer, 0 ) );
+   EXPECT_FALSE( sim.start( model, simparams, other, buffer, 2 ) );
+   EXPECT_EQ( dumpData( other ), dumpData( grid ) );
+
+   ASSERT_TRUE( done.wait( 300000 ) );
+   EXPECT_FALSE( sim.running() );
+   EXPECT_NE( dumpData( data ), dumpData( grid ) );
+   EXPECT_TRUE( sim.simulate( model, simparams, other, buffer, 0 ) );
+   EXPECT_NE( dumpData( other ), dumpData( grid ) );
+}
+
+// Without a time state file, an earlier run's speed profile is not kept: the
+// parameters hold the profile new parameters start with
+TEST_F( TestUSModelSimulation, PrepareWithoutTimeStateDropsAnEarlierSpeedProfile )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937            rng( 23 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   US_Model                model = manyComponents( 2 );
+   US_SimulationParameters fresh;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", fresh, grid );
+
+   US_SimulationParameters reused;
+   reused.sim_speed_prof.resize( 3 );
+   reused.sim_speed_prof[0].rotorspeed = 12345;
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", reused, grid );
+   EXPECT_EQ( dumpParms( reused, root.path() ), dumpParms( fresh, root.path() ) );
 }
 
 // The worker threads stop and are deleted once their results are added.
@@ -1369,5 +1430,5 @@ TEST_F( TestUSModelSimulation, RefusedCoSedimentingSolverIsDeletedSafely )
    US_DataIO::RawData data2 = grid;
    US_Buffer          buffer;
    US_ModelSimulation sim;
-   sim.simulate( model, simparams, data2, buffer, 0 );
+   EXPECT_TRUE( sim.simulate( model, simparams, data2, buffer, 0 ) );
 }

@@ -5632,9 +5632,17 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
     const QString triple = triple_information.value( "triple_name" );
     const QString stage  = triple_information.value( "stage_name" );
     const int     mID    = Triple_to_ModelsDesc.value( triple ).value( stage ).toInt();
+
+    // The report says why the triple and model are missing, without a message
+    // box that would stop an unattended report
+    auto          skipped = [this]( const QString& reason )
+    {
+       qWarning().noquote() << "US_ReporterGMP:" << reason;
+       html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
+    };
     if ( mID <= 0 )
     {
-       QMessageBox::warning( this, tr( "No Stage Model" ), tr( "No model was found for %1 (%2)." ).arg( triple, stage ) );
+       skipped( tr( "No model was found for %1 (%2)." ).arg( triple, stage ) );
        return false;
     }
 
@@ -5648,8 +5656,7 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
   qDebug() << "LdM:  model load rc" << rc;
   if ( rc != US_DB2::OK )
   {
-     QMessageBox::critical(
-        this, tr( "Model Load Failed" ), tr( "Could not load model %1 for %2 (%3)." ).arg( mID ).arg( triple, stage ) );
+     skipped( tr( "Could not load model %1 for %2 (%3)." ).arg( mID ).arg( triple, stage ) );
      return false;
   }
   qApp->processEvents();
@@ -5694,7 +5701,9 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 // Load the noise of the model, as autoflow analysis and the GMP reporter choose it
 bool US_ReporterGMP::loadNoises( const QMap<QString, QString>& triple_information )
 {
-   return US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise );
+   // The report says why, without a message box that would stop an unattended report
+   noise_problem.clear();
+   return US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise, &noise_problem );
 }
 
 //Simulate Model
@@ -5738,12 +5747,14 @@ bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
          }
          msgBox.setInformativeText( tr( qPrintable( info ) ) );
       }
-      msgBox.addButton( tr( "Continue" ), QMessageBox::RejectRole );
-      QPushButton* bAbort = msgBox.addButton( tr( "Abort" ), QMessageBox::YesRole );
+      // Escape and closing the box abort, as in autoflow analysis
+      QPushButton* bContinue = msgBox.addButton( tr( "Continue" ), QMessageBox::AcceptRole );
+      QPushButton* bAbort    = msgBox.addButton( tr( "Abort" ), QMessageBox::RejectRole );
       msgBox.setDefaultButton( bAbort );
+      msgBox.setEscapeButton( bAbort );
       msgBox.exec();
 
-      if ( msgBox.clickedButton() == bAbort )
+      if ( msgBox.clickedButton() != bContinue )
       {
          QApplication::restoreOverrideCursor();
          qApp->processEvents();
@@ -5774,7 +5785,10 @@ bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
    US_Buffer run_buffer       = solution_rec.buffer;
    run_buffer.compressibility = compress;
    run_buffer.manual          = manual;
-   simrun->simulate( model, simparams, *sdata, run_buffer, dbg_level );
+   if ( !simrun->simulate( model, simparams, *sdata, run_buffer, dbg_level ) )
+   {
+      return false;
+   }
    show_results( triple_info_map );
 
    return true;
@@ -8355,6 +8369,10 @@ void  US_ReporterGMP::assemble_distrib_html( QMap < QString, QString> & tripleIn
   //QString html_distibutions = distrib_info();
   html_assembled += "<p class=\"pagebreak \">\n";
   html_assembled += html_header( "US_Fematch", US_ReportText::text_model( model, 2, true ), edata );
+  if ( !noise_problem.isEmpty() )
+  {
+     html_assembled += indent( 2 ) + "<p><b>" + tr( "Warning:" ) + "</b> " + noise_problem.toHtmlEscaped() + "</p>\n";
+  }
   html_assembled += distrib_info( tripleInfo );
   html_assembled += "</p>\n";
   html_assembled += "</body></html>";

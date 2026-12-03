@@ -79,10 +79,12 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! \brief Solve \a model into \a sdata in this thread: the finite element
       //! solver for an ideal, non-co-sedimenting model in a buffer without
       //! compressibility, otherwise the finite volume solver. Emits component()
-      //! for finite element progress.
+      //! as each component starts or finishes.
       //! \param buffer Decides the solver by its compressibility; neither
       //!               solver is given it.
-      void               simulate( US_Model&                model,
+      //! \return False, solving nothing, while a start() run is still running
+      //! or when \a model has no components.
+      bool               simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
                                    const US_Buffer&         buffer,

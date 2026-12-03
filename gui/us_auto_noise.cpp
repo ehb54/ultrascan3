@@ -79,15 +79,13 @@ bool US_AutoNoise::loadNoises( const QMap<QString, QString>& triple_information 
       QString   noiseType = db->value( 1 ).toString();
       QDateTime date      = db->value( 2 ).toDateTime();
 
-      QDateTime now = QDateTime::currentDateTime();
-
       if ( noiseType.contains( "ti_" ) )
       {
-         newest_ti.offer( noiseID, date.secsTo( now ) );
+         newest_ti.offer( noiseID, date );
       }
       if ( noiseType.contains( "ri_" ) )
       {
-         newest_ri.offer( noiseID, date.secsTo( now ) );
+         newest_ri.offer( noiseID, date );
       }
    }
 
@@ -295,7 +293,6 @@ int US_AutoNoise::count_noise_auto( QStringList& mieGUIDs, QStringList& nieGUIDs
    {
       if ( !mieGUIDs.removeOne( modelGUID ) )
       {
-         QApplication::restoreOverrideCursor();
          problem = tr( "The model is not among the models with noise for this edit, so no noise was "
                        "loaded. Residuals and RMSD are calculated without noise." );
          qWarning().noquote() << "US_AutoNoise:" << problem;
