@@ -36,6 +36,10 @@
 "AES256-SHA:" \
 "AES128-SHA"
 
+// Spike: one process-wide connection under one REPEATABLE READ snapshot.
+static MYSQL* sharedDb = nullptr;
+static bool   sharedWanted() { return qEnvironmentVariableIsSet( "US3_DB_SHARED_SNAPSHOT" ); }
+
 US_DB2::US_DB2()
 {
 #ifndef NO_DB
@@ -84,7 +88,7 @@ US_DB2::~US_DB2()
    }
 
   mysql_free_result( result );
-  mysql_close(db);
+  if ( db != sharedDb ) mysql_close(db);
 
   result      = NULL;
   connected   = false;
@@ -240,14 +244,21 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
    QString iv       = defaultDB.at( 5 );  // Initialization vector
 
    QString password = US_Crypto::decrypt( cipher, masterPW, iv );
-   const bool config_status = configure_ssl( err );
+   const bool reuse = sharedWanted() && sharedDb != nullptr;
+   if ( reuse )
+   {
+      mysql_close( db );
+      db        = sharedDb;
+      connected = true;
+   }
+   const bool config_status = reuse ? true : configure_ssl( err );
    if ( ! config_status ) {
       db_errno = NOT_CONNECTED;
       error = QString( "Connect open error:\n" ) + err;
       err = error;
       return false;
    }
-   try
+   if ( ! reuse ) try
    {
       // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
       //   multiple result sets from a single stored procedure. It is required
@@ -285,6 +296,27 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
       return false;
+   }
+
+   if ( ! reuse && sharedWanted() )
+   {
+      // The worker's reads must not record a login, and must not hold a row lock that blocks one.
+      // Any failure to establish the snapshot aborts the connection.
+      const char* setup[] = { "SET @US3_NO_LOGIN_UPDATE = 1",
+                              "SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+                              qgetenv( "US3_DB_SHARED_SNAPSHOT" ) == "ro" ? "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"
+                                                                          : "START TRANSACTION WITH CONSISTENT SNAPSHOT" };
+      for ( const char* statement : setup )
+      {
+         if ( mysql_query( db, statement ) != 0 )
+         {
+            db_errno = NOT_CONNECTED;
+            error    = QString( "Snapshot setup failed: " ) + QString( statement ) + ": " + mysql_error( db );
+            err      = error;
+            return false;
+         }
+      }
+      sharedDb = db;
    }
 
    email  = defaultDB.at( 6 );  // Save for later

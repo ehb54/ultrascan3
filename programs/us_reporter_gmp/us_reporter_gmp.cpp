@@ -702,6 +702,10 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
   
   //Now, read protocol's 'reportMask' && reportItems masks && populate trees
   read_protocol_and_reportMasks( );
+  if ( rerun_failed() )
+    {
+      return;
+    }
   progress_msg->setValue( 7 );
   qApp->processEvents();
 
@@ -724,6 +728,10 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
   check_for_dropped_triples();
   ////
     
+  if ( rerun_failed() )
+    {
+      return;
+    }
   
   //build Trees
   build_genTree();  
@@ -778,6 +786,11 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
                                     .arg( msg_missing_models ) );
     }
   
+  if ( rerun_failed() )
+    {
+      return;
+    }
+
   //generate report (download models, simulate, create PDFs)
   generate_report();
   
@@ -2100,6 +2113,22 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
   US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID,  &xmlstr, NULL, &db );
   QXmlStreamReader xmli( xmlstr );
   currProto. fromXml( xmli );
+  if ( rerun_mode )
+    {
+      if ( xmlstr.isEmpty() )
+        {
+          rerun_failures.append( QJsonObject{ { "kind", "missing_input" },
+                                              { "input", "protocol" },
+                                              { "name", ProtocolName_auto },
+                                              { "investigator_id", invID } } );
+          return;
+        }
+      rerun_manifest[ "protocol" ] = QJsonObject{ { "name", ProtocolName_auto },
+                                                  { "protocol_id", currProto.protoID },
+                                                  { "protocol_guid", currProto.protoGUID },
+                                                  { "investigator", currProto.investigator },
+                                                  { "xml_sha256", US_ReportResults::sha256( xmlstr.toUtf8() ) } };
+    }
   progress_msg->setValue( 3 );
   qApp->processEvents();
   
@@ -2155,6 +2184,18 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
   qDebug() << "After Inheriting Protocol -- ";
   
   currAProf              = sdiag->currProf;
+  if ( rerun_mode )
+    {
+      QString       aprof_xml;
+      QXmlStreamWriter aprof_writer( &aprof_xml );
+      // toXml inserts empty map entries, so it runs on a copy
+      auto aprof_copy = currAProf;
+      aprof_copy.toXml( aprof_writer );
+      rerun_manifest[ "analysis_profile" ] = QJsonObject{ { "name", currAProf.aprofname },
+                                                          { "autoflow_guid", AProfileGUID },
+                                                          { "guid", currAProf.aprofGUID },
+                                                          { "xml_sha256", US_ReportResults::sha256( aprof_xml.toUtf8() ) } };
+    }
   currAProf.protoGUID    = currProto.protoGUID;
   currAProf.protoID      = currProto.protoID;
   currAProf.protoname    = currProto.protoname;
@@ -3851,6 +3892,7 @@ US_GmpProgress* US_ReporterGMP::gmp_progress( void )
 
 void US_ReporterGMP::gmp_stage( int n, const QString& title, const QString& detail, int step_max )
 {
+   rerun_stage = title;
    int num   = n;
    int total = 4;
    if ( !auto_mode )
@@ -3962,7 +4004,9 @@ void US_ReporterGMP::generate_report( void )
   unsaved_plots.clear();
   // An automatic report prints the results checksum and stores the results
   // only on a database that has the results procedures; it is kept either way.
-  results_storable = auto_mode && results_procedures_exist();
+  // A rerun that does not store keeps its results beside the PDF
+  results_storable = auto_mode && ( rerun_mode || results_procedures_exist() );
+  rerun_triples    = QJsonArray();
 
   int msg_range = currProto.rpSolut.nschan + 5;
 
@@ -4054,6 +4098,11 @@ void US_ReporterGMP::generate_report( void )
 
              for ( int j = 0; j < models_to_do.size(); ++j )
              {
+                if ( rerun_failed() )
+                {
+                   return;
+                }
+
                 // Without its data, this triple's plots would show the last one's.
                 if ( !simulate_triple( currentTripleName, models_to_do[j] ) )
                 {
@@ -4279,12 +4328,27 @@ void US_ReporterGMP::generate_report( void )
     }
   //End of Part 2
 
+  if ( rerun_failed() )
+  {
+     return;
+  }
+
   //Create .PDF file && write to Db:
   write_pdf_report( );
+  if ( rerun_mode && !unsaved_plots.isEmpty() )
+  {
+     rerun_failures.append( QJsonObject{ { "kind", "plot_write" }, { "files", QJsonArray::fromStringList( unsaved_plots ) } } );
+  }
   gmp_progress_hide(); // end of the progress dialog's life for this run
   qApp->processEvents();
 
   pb_view_report -> setEnabled( true );
+
+  // A rerun has no stage to move on and no one to tell
+  if ( rerun_mode )
+  {
+     return;
+  }
 
 
   //TEST !!!!!!!!1
@@ -4394,6 +4458,11 @@ void US_ReporterGMP::generate_report( void )
 
    // Done with the database: release the connection before the modal dialog below
    db.reset();
+
+   if ( rerun_mode )
+   {
+      return;
+   }
 
    //Inform user of the PDF location
    QMessageBox msgBox_a;
@@ -5477,6 +5546,15 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
 
   //Load Model (latest ) && noise(s)
   loadModel( triple_info_map  );
+
+  if ( rerun_mode )
+  {
+     rerun_note_inputs( triple_info_map );
+     if ( rerun_failed() )
+     {
+        return false;
+     }
+  }
 
   // triple_info_map[ "stage_name" ] = QString("2DSA-IT");
   // if ( !loadModel( triple_info_map  ) && !model_exists )
@@ -12242,6 +12320,16 @@ void US_ReporterGMP::write_pdf_report( void )
       file_exts << "*.svgz" << "*.html" << "*.txt";                // retain *pngs (BUT remove *html) for further assembly at e-Signing
       remove_files_by_mask( dirName, file_exts );
 
+      // A rerun keeps the results beside the PDF
+      if ( rerun_mode )
+      {
+         QFile results_file( dirName + "/results.json" );
+         if ( !results_file.open( QIODevice::WriteOnly ) || results_file.write( report_results_json ) != report_results_json.size() )
+         {
+            rerun_failures.append( QJsonObject{ { "kind", "write" }, { "file", results_file.fileName() } } );
+         }
+         return;
+      }
 
       //Archive using system TAR: do NOT use gZip (.tgz, .tar.gz)!!! 
       //<------ TESTING!!!! ***************************************************************
@@ -12462,6 +12550,57 @@ void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
   painter-> setFont(pfont);
 }
 
+
+// Dialogs of a headless rerun are recorded and closed; they never wait for an answer
+void US_ReporterGMP::enable_rerun()
+{
+   rerun_mode  = true;
+   qApp->installEventFilter( this );
+}
+
+bool US_ReporterGMP::eventFilter( QObject* obj, QEvent* event )
+{
+   if ( rerun_mode && event->type() == QEvent::Show )
+   {
+      QDialog* dialog = qobject_cast<QDialog*>( obj );
+      if ( dialog != nullptr && dynamic_cast<US_GmpProgress*>( dialog ) == nullptr )
+      {
+         QJsonObject failure{ { "kind", "dialog" },
+                              { "class", dialog->metaObject()->className() },
+                              { "title", dialog->windowTitle() },
+                              { "stage", rerun_stage },
+                              { "triple", currentTripleName } };
+         QMessageBox* box = qobject_cast<QMessageBox*>( dialog );
+         if ( box != nullptr )
+         {
+            failure[ "text" ]   = box->text();
+            failure[ "detail" ] = box->informativeText();
+         }
+         rerun_failures.append( failure );
+         qWarning() << "Rerun: dialog recorded as a failure:" << dialog->windowTitle();
+         QMetaObject::invokeMethod( dialog, box != nullptr ? "accept" : "reject", Qt::QueuedConnection );
+      }
+   }
+   return QWidget::eventFilter( obj, event );
+}
+
+// The data and model a simulation read
+void US_ReporterGMP::rerun_note_inputs( const QMap<QString, QString>& info )
+{
+   rerun_triples.append( QJsonObject{ { "triple", info.value( "triple_name" ) },
+                                      { "model_stage", info.value( "stage_name" ) },
+                                      { "run_file", info.value( "filename" ) },
+                                      { "edit_id", info.value( "eID" ).toInt() },
+                                      { "edit_updated", info.value( "eID_updated" ) },
+                                      { "edit_guid", edata != nullptr ? edata->editGUID : QString() },
+                                      { "data_guid", edata != nullptr ? edata->dataGUID : QString() },
+                                      { "model_id", info.value( "mID" ).toInt() },
+                                      { "model_guid", model.modelGUID },
+                                      { "model_description", model.description },
+                                      { "model_edit_guid", model.editGUID },
+                                      { "noise_ti_count", ti_noise.count },
+                                      { "noise_ri_count", ri_noise.count } } );
+}
 
 // Whether the database has the results procedures: an unknown report ID
 // gives NOROWS where they exist, and a server error where they do not.

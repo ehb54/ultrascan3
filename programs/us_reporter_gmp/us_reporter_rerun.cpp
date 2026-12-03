@@ -1,0 +1,242 @@
+//! \file us_reporter_rerun.cpp
+#include "us_reporter_rerun.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QWidget>
+
+#include "us_defines.h"
+#include "us_report_results.h"
+#include "us_reporter_gmp.h"
+#include "us_settings.h"
+
+namespace
+{
+QString sha256_of_file( const QString& path )
+{
+   QFile file( path );
+   return file.open( QIODevice::ReadOnly ) ? US_ReportResults::sha256( file.readAll() ) : QString();
+}
+
+QString usage()
+{
+   return "Usage: us_reporter_gmp_rerun --autoflow-id ID --investigator-id ID --output-dir DIR [--keep-work]\n"
+          "Reruns the report of one completed VELOCITY run from its autoflowHistory ID.\n"
+          "The database password comes from US_MASTER_PASSWORD. The program never writes report or workflow state to the database.\n"
+          "Prints one JSON object on standard output; the exit status is 0 only if the outputs were produced with no failure.";
+}
+} // namespace
+
+int US_ReporterRerun::parse( const QStringList& args, US_ReporterRerunOptions& options, QString& message )
+{
+   for ( int ii = 1; ii < args.size(); ii++ )
+   {
+      const QString& arg = args[ii];
+      if ( arg == "--help" || arg == "-h" )
+      {
+         message = usage();
+         return 0;
+      }
+      if ( arg == "--keep-work" )
+      {
+         options.keep_work = true;
+      }
+      else if ( ( arg == "--autoflow-id" || arg == "--investigator-id" || arg == "--output-dir" ) && ii + 1 < args.size() )
+      {
+         const QString value = args[++ii];
+         if ( arg == "--output-dir" )
+         {
+            options.output_dir = value;
+            continue;
+         }
+         bool      ok = false;
+         const int id = value.toInt( &ok );
+         if ( !ok || id <= 0 )
+         {
+            message = arg + " needs a positive integer\n" + usage();
+            return 2;
+         }
+         ( arg == "--autoflow-id" ? options.autoflow_id : options.investigator_id ) = id;
+      }
+      else
+      {
+         message = "Unknown or incomplete option " + arg + "\n" + usage();
+         return 2;
+      }
+   }
+
+   if ( options.autoflow_id == 0 || options.investigator_id == 0 || options.output_dir.isEmpty() )
+   {
+      message = "--autoflow-id, --investigator-id and --output-dir are required\n" + usage();
+      return 2;
+   }
+   return -1;
+}
+
+QJsonObject US_ReporterRerun::missing_input( const QString& input, const QString& detail )
+{
+   return QJsonObject{ { "kind", "missing_input" }, { "input", input }, { "detail", detail } };
+}
+
+int US_ReporterRerun::run( const US_ReporterRerunOptions& options, QJsonObject& result )
+{
+   QJsonArray  failures;
+   QJsonObject manifest;
+   QJsonObject files;
+   const QDir  out( QDir::cleanPath( QDir::current().absoluteFilePath( options.output_dir ) ) );
+   const QString work = out.absoluteFilePath( "work" );
+
+   // Everything the reporter writes goes under this run's own directory
+   bool made = out.mkpath( "." );
+   for ( const char* dir : { "reports", "results", "tmp", "data", "etc" } )
+   {
+      made = QDir( work ).mkpath( dir ) && made;
+   }
+   if ( !made )
+   {
+      failures.append( QJsonObject{ { "kind", "write" }, { "file", out.absolutePath() } } );
+      result = QJsonObject{ { "status", "failed" }, { "autoflow_id", options.autoflow_id }, { "failures", failures } };
+      return 1;
+   }
+
+   US_Settings::set_workBaseDir_override( work );
+   US_Settings::set_us_inv_ID_override( options.investigator_id );
+   US_Settings::set_default_data_location_override( 1 ); // database
+
+   {
+      QWidget host;
+      auto*   reporter = new US_ReporterGMP( QString( "AUTO" ) );
+      reporter->setParent( &host, Qt::Widget );
+      reporter->enable_rerun();
+
+      QMap<QString, QString> details = reporter->read_autoflow_record( options.autoflow_id );
+      if ( !reporter->rerun_failed() )
+      {
+         if ( details.value( "protocolName" ).isEmpty() )
+         {
+            failures.append( missing_input( "autoflow_history_record", QString::number( options.autoflow_id ) ) );
+         }
+         else if ( details.value( "expType" ) != "VELOCITY" )
+         {
+            failures.append( QJsonObject{ { "kind", "unsupported" }, { "experiment_type", details.value( "expType" ) } } );
+         }
+      }
+
+      if ( failures.isEmpty() && !reporter->rerun_failed() )
+      {
+         details["autoflowID"] = QString::number( options.autoflow_id );
+         reporter->loadRun_auto( details );
+      }
+      for ( const QJsonValue& failure : reporter->rerun_failures )
+      {
+         failures.append( failure );
+      }
+
+      const QString run_dir = US_Settings::reportDir() + "/" + reporter->runName + "-run" + reporter->runID;
+      const QString pdf     = reporter->filePath;
+      const QString results = run_dir + "/results.json";
+      if ( failures.isEmpty() )
+      {
+         if ( pdf.isEmpty() || !QFileInfo::exists( pdf ) )
+         {
+            failures.append( QJsonObject{ { "kind", "no_output" }, { "file", "report.pdf" } } );
+         }
+         if ( !QFileInfo::exists( results ) )
+         {
+            failures.append( QJsonObject{ { "kind", "no_output" }, { "file", "results.json" } } );
+         }
+      }
+
+      if ( failures.isEmpty() )
+      {
+         out.mkpath( "plots" );
+         QFile::remove( out.absoluteFilePath( "report.pdf" ) );
+         QFile::remove( out.absoluteFilePath( "results.json" ) );
+         bool copied = QFile::copy( pdf, out.absoluteFilePath( "report.pdf" ) );
+         copied      = QFile::copy( results, out.absoluteFilePath( "results.json" ) ) && copied;
+         QFile spike_html( out.absoluteFilePath( "report.html" ) );
+         if ( spike_html.open( QIODevice::WriteOnly ) ) spike_html.write( reporter->html_assembled.toUtf8() ); // spike
+         files["report_pdf"]   = "report.pdf";
+         files["results_json"] = "results.json";
+         QJsonArray plots;
+         for ( const QFileInfo& png : QDir( run_dir ).entryInfoList( QStringList( "*.png" ), QDir::Files, QDir::Name ) )
+         {
+            const QString target = out.absoluteFilePath( "plots/" + png.fileName() );
+            QFile::remove( target );
+            copied = QFile::copy( png.absoluteFilePath(), target ) && copied;
+            plots.append( "plots/" + png.fileName() );
+         }
+         files["plots"] = plots;
+         if ( !copied )
+         {
+            failures.append( QJsonObject{ { "kind", "write" }, { "file", out.absolutePath() } } );
+         }
+      }
+
+      manifest = QJsonObject{
+         { "autoflow_history_id", options.autoflow_id },
+         { "generator", QJsonObject{ { "program", "us_reporter_gmp_rerun" }, { "version", QString( US_Version ) } } },
+         { "run",
+           QJsonObject{ { "run_id", reporter->runID },
+                        { "run_name", reporter->runName },
+                        { "file_name", reporter->FileName },
+                        { "experiment_type", reporter->expType },
+                        { "protocol_name", reporter->ProtocolName_auto },
+                        { "analysis_profile_guid", reporter->AProfileGUID },
+                        { "analysis_ids", reporter->analysisIDs },
+                        { "data_source", reporter->dataSource } } },
+         { "investigator",
+           QJsonObject{ { "explicit_id", options.investigator_id }, { "autoflow_record_id", details.value( "invID_passed" ).toInt() } } },
+         { "protocol", reporter->rerun_manifest.value( "protocol" ) },
+         { "analysis_profile", reporter->rerun_manifest.value( "analysis_profile" ) },
+         { "triples", reporter->rerun_triples },
+         { "settings",
+           QJsonObject{ { "threads", US_Settings::threads() },
+                        { "us_debug", US_Settings::us_debug() },
+                        { "noise_dialog", US_Settings::noise_dialog() },
+                        { "data_location", "database" } } } };
+   }
+
+   if ( failures.isEmpty() )
+   {
+      files["results_sha256"] = sha256_of_file( out.absoluteFilePath( "results.json" ) );
+      manifest["results_sha256"] = files["results_sha256"];
+   }
+   QJsonObject hashes;
+   for ( const QString& name : { "report.pdf", "results.json" } )
+   {
+      if ( QFileInfo::exists( out.absoluteFilePath( name ) ) )
+      {
+         hashes[name] = sha256_of_file( out.absoluteFilePath( name ) );
+      }
+   }
+   manifest["output_sha256"] = hashes;
+   manifest["failures"]      = failures;
+
+   QFile manifest_file( out.absoluteFilePath( "manifest.json" ) );
+   if ( manifest_file.open( QIODevice::WriteOnly ) )
+   {
+      manifest_file.write( QJsonDocument( manifest ).toJson() );
+      manifest_file.close();
+      files["manifest"] = "manifest.json";
+   }
+   else
+   {
+      failures.append( QJsonObject{ { "kind", "write" }, { "file", manifest_file.fileName() } } );
+   }
+
+   if ( !options.keep_work )
+   {
+      QDir( work ).removeRecursively();
+   }
+
+   result = QJsonObject{ { "status", failures.isEmpty() ? "ok" : "failed" },
+                         { "autoflow_id", options.autoflow_id },
+                         { "output_dir", out.absolutePath() },
+                         { "files", files },
+                         { "failures", failures } };
+   return failures.isEmpty() ? 0 : 1;
+}

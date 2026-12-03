@@ -2,6 +2,8 @@
 #ifndef US_REPORTER_GMP_H
 #define US_REPORTER_GMP_H
 
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QPrinter>
 
 #include "../us_abde/us_norm_profile.h"
@@ -197,7 +199,19 @@ class US_ReporterGMP : public US_Widgets
         QwtPlot*                data_plot1 = nullptr; //!< Data plot 1
         QwtPlot*                data_plot2 = nullptr; //!< Data plot 2
 
+        //! Headless rerun: every dialog becomes a recorded failure, and the the database is never written.
+        void                    enable_rerun();
+        bool                    rerun_failed( void ) const { return !rerun_failures.isEmpty(); } //!< A dialog was shown during a rerun
+        bool                    eventFilter( QObject*, QEvent* ) override;                       //!< Records and closes dialogs
+        QJsonArray              rerun_failures;                                                  //!< Dialogs shown during a rerun
+        QJsonObject             rerun_manifest;                                                  //!< Protocol and profile a rerun read
+        QJsonArray              rerun_triples;                                                   //!< Data and model each simulation used
+
      private:
+        friend class US_ReporterRerun;
+        bool                    rerun_mode  = false; //!< Headless rerun: outputs only
+        QString                 rerun_stage;         //!< Title of the report stage in progress
+        void                    rerun_note_inputs( const QMap<QString, QString>& ); //!< Records the data and model a simulation used
         QJsonObject json;                         //!< JSON object
         QMap<QString, QTreeWidgetItem*> topItem;  //!< Map of top items
         QMap<QString, QTreeWidgetItem*> solutionItem; //!< Map of solution items
@@ -246,7 +260,7 @@ class US_ReporterGMP : public US_Widgets
         QString html_assembled;              //!< Assembled HTML string
         US_ReportResults                report_results;              //!< Results of the report, stored as JSON
         QByteArray                      report_results_json;         //!< report_results as saved, once the PDF is written
-        bool results_storable = false; //!< The database has the results procedures (checked when a report starts)
+        bool results_storable = false; //!< The report prints its results' checksum and keeps the results
         QMap<QString, QString>
                 integration_model_guids;     //!< Model GUID behind each stored integration value, by channel, wavelength and method
         QString html_failed;                 //!< Failed HTML string
