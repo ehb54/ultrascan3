@@ -9,7 +9,8 @@
 #include "us_advanced_search_form.h"
 
 //! \brief Dialog to find GMP runs by several separate search criteria
-//!        (ultrascan-tickets #1217).
+//!        (ultrascan-tickets #1217).  The scope selects current runs,
+//!        completed runs (autoflowHistory) or both.
 //!
 //! Each criterion is a separate line edit; every non-empty one must match
 //! (logical AND, case-insensitive substring).  The search itself is done in
@@ -19,7 +20,8 @@
 //! which is used by us_audit_trail_gmp, us_esigner_gmp and us_reporter_gmp.
 //!
 //! \code
-//!    US_AdvancedSearch dlg( US_AdvancedSearch::RunName | US_AdvancedSearch::SampleComment, this );
+//!    US_AdvancedSearch dlg( US_AdvancedSearch::RunName | US_AdvancedSearch::SampleComment,
+//!                           this, US_AdvancedSearch::Completed );
 //!    if ( dlg.exec() == QDialog::Accepted )
 //!       QSet< QString > runs = dlg.matchingRunNames();
 //! \endcode
@@ -41,9 +43,19 @@ class US_GUI_EXTERN US_AdvancedSearch : public US_WidgetsDialog
          AllFields        = US_AdvancedSearchForm::AllFields
       };
 
+      //! Which GMP runs are searched
+      enum Scope
+      {
+         Current,    //!< Runs in progress (autoflow table)
+         Completed,  //!< Completed runs (autoflowHistory table)
+         Both        //!< Both
+      };
+
       //! \param fields  Bit mask of the Field values to show
       //! \param parent  Parent widget (normally not specified)
-      US_AdvancedSearch( int fields = AllFields, QWidget* parent = nullptr );
+      //! \param scope   Which GMP runs to search (default: both)
+      US_AdvancedSearch( int fields = AllFields, QWidget* parent = nullptr,
+                         Scope scope = Both );
 
       //! Run names of the GMP runs (current and history) that matched
       QSet< QString > matchingRunNames( void ) const { return run_names; }
@@ -60,6 +72,7 @@ class US_GUI_EXTERN US_AdvancedSearch : public US_WidgetsDialog
    private:
 
       US_AdvancedSearchForm* form;
+      Scope                  scope;
       QSet< QString >        run_names;
       QList< int >           ids_autoflow;
       QList< int >           ids_history;

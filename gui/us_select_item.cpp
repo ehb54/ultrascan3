@@ -71,7 +71,6 @@ US_SelectItem::US_SelectItem( QList< QStringList >& items,
 	   deleted_button_autoflow  = true;
 	   set_unset_failed_button_autoflow = true;
 	   refresh_state_autoflow = true;
-	   adv_search_button = true;
 	 }
        if ( add_label == "AUTOFLOW_DEV" )
 	 {
@@ -392,7 +391,7 @@ void US_SelectItem::list_data()
          if ( have_search  &&  ! iname.contains( dsearch, Qt::CaseInsensitive ) )
             continue;
 
-         if ( adv_active  &&  ! adv_runs.contains( items[ ii ][ 1 ] ) )
+         if ( adv_active  &&  ! adv_row_matches( ii ) )
             continue;
 
          nrows++;
@@ -432,7 +431,7 @@ void US_SelectItem::list_data()
          continue;
 
       // Skip runs not found by the advanced search
-      if ( adv_active  &&  ! adv_runs.contains( items[ ii ][ 1 ] ) )
+      if ( adv_active  &&  ! adv_row_matches( ii ) )
          continue;
 
       // Set the column 0 name field
@@ -497,44 +496,73 @@ qDebug() << "SelI: listd: adj tw size" << tw_data->size();
 qDebug() << "SelI: listd: adj ma size" << size();
 }
 
+// Does list item ii belong to a run found by the advanced search?  The items
+// are matched by the ID of their autoflowHistory record (not by name: the name
+// stored with a GMP report can differ from the run name).
+bool US_SelectItem::adv_row_matches( int ii ) const
+{
+   if ( ii < 0  ||  ii >= items.count()  ||  items[ ii ].size() <= adv_id_col )
+      return false;
+
+   return adv_ids.contains( items[ ii ][ adv_id_col ].toInt() );
+}
+
+// Show or hide the "Advanced search" button (a caller whose list holds runs
+// the search does not cover, e.g. runs in progress, can switch it off)
+void US_SelectItem::set_advanced_search( bool enable, int idColumn )
+{
+   adv_search_button = enable;
+   adv_id_col        = idColumn;
+   pb_adv_search->setVisible( enable );
+
+   if ( ! enable  &&  adv_active )
+      clear_advanced_search();
+}
+
 // Advanced search: ask for separate criteria; filter the list by the result
 void US_SelectItem::advanced_search()
 {
-   // GMP runs (autoflow): the import comments are always empty there and the
+   // Completed GMP runs (autoflowHistory): the import comments are always empty there and the
    // ASCII description equals the sample description, so they are not offered.
    // The import label is kept: in many GMP runs it differs from the run name
    // and holds a free-text description typed at import.
    US_AdvancedSearch dlg( US_AdvancedSearch::RunName       |
                           US_AdvancedSearch::SolutionName  |
                           US_AdvancedSearch::SampleComment |
-                          US_AdvancedSearch::ImportLabel, this );
+                          US_AdvancedSearch::ImportLabel,
+                          this, US_AdvancedSearch::Completed );
 
    if ( dlg.exec() != QDialog::Accepted )
       return;
 
-   // The search covers all GMP runs; only some of them may be in this list
-   // (e.g. a list of completed runs does not contain a run still in progress)
-   QSet< QString > found = dlg.matchingRunNames();
-   int             inlist = 0;
+   // Only some of the matching runs may be in this list
+   QSet< int > found;
+   for ( int id : dlg.matchingHistoryIDs() )
+      found << id;
 
+   const QSet< int > previous_ids = adv_ids;
+   adv_ids = found;
+
+   int inlist = 0;
    for ( int ii = 0; ii < items.count(); ii++ )
-      if ( found.contains( items[ ii ][ 1 ] ) )
+      if ( adv_row_matches( ii ) )
          inlist++;
 
    if ( inlist == 0 )
    {
-      QStringList names = found.values();
+      adv_ids = previous_ids;
+
+      QStringList names = dlg.matchingRunNames().values();
       names.sort();
       QMessageBox::information( this, tr( "No Matching Runs in This List" ),
-         tr( "%1 GMP run(s) match the search, but none of them is in this "
-             "list (for example, the run may not be completed yet, or may "
-             "not be in the history).\n\nMatching run(s):\n%2\n\n"
+         tr( "%1 completed GMP run(s) match the search, but none of them is "
+             "in this list (for example, no report has been generated for "
+             "them).\n\nMatching run(s):\n%2\n\n"
              "The list has not been filtered." )
          .arg( found.size() ).arg( names.join( "\n" ) ) );
       return;
    }
 
-   adv_runs   = found;
    adv_active = true;
 
    lb_adv_info->setText( tr( "Advanced search (%1 in this list): %2" )
@@ -549,7 +577,7 @@ void US_SelectItem::advanced_search()
 void US_SelectItem::clear_advanced_search()
 {
    adv_active = false;
-   adv_runs.clear();
+   adv_ids.clear();
 
    lb_adv_info ->hide();
    pb_adv_clear->hide();

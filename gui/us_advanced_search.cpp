@@ -5,10 +5,11 @@
 #include "us_passwd.h"
 #include "us_db2.h"
 
-US_AdvancedSearch::US_AdvancedSearch( int fields, QWidget* parent )
-   : US_WidgetsDialog( parent, Qt::WindowFlags() )
+US_AdvancedSearch::US_AdvancedSearch( int fields, QWidget* parent, Scope scope_in )
+   : US_WidgetsDialog( parent, Qt::WindowFlags() ), scope( scope_in )
 {
-   setWindowTitle( tr( "Advanced Search for GMP Runs" ) );
+   setWindowTitle( scope == Completed ? tr( "Advanced Search for Completed GMP Runs" )
+                                       : tr( "Advanced Search for GMP Runs" ) );
    setPalette    ( US_GuiSettings::frameColor() );
    setMinimumWidth( 520 );
 
@@ -16,7 +17,8 @@ US_AdvancedSearch::US_AdvancedSearch( int fields, QWidget* parent )
    main->setContentsMargins( 2, 2, 2, 2 );
    main->setSpacing        ( 2 );
 
-   main->addWidget( us_banner( tr( "Find GMP runs matching all of the following" ) ) );
+   main->addWidget( us_banner( scope == Completed ? tr( "Find completed GMP runs matching all of the following" )
+                                                  : tr( "Find GMP runs matching all of the following" ) ) );
 
    QLabel* lb_info = us_label(
       tr( "Fill in one or more fields; empty fields are ignored. "
@@ -39,7 +41,8 @@ US_AdvancedSearch::US_AdvancedSearch( int fields, QWidget* parent )
    buttons->addWidget( pb_search );
    main->addLayout( buttons );
 
-   connect( form,      &US_AdvancedSearchForm::returnPressed, this, &US_AdvancedSearch::search );
+   // Enter in a field runs the search through the default button (Search);
+   // do not also connect returnPressed, or the search would run twice
    connect( pb_clear,  &QPushButton::clicked, form, &US_AdvancedSearchForm::clear );
    connect( pb_cancel, &QPushButton::clicked, this, &QDialog::reject );
    connect( pb_search, &QPushButton::clicked, this, &US_AdvancedSearch::search );
@@ -73,8 +76,12 @@ void US_AdvancedSearch::search( void )
    QList< int >    idsAutoflow;
    QList< int >    idsHistory;
 
-   // Search the current GMP runs (0) and the history of GMP runs (1)
-   for ( int history = 0; history <= 1; history++ )
+   // Search the current GMP runs (0) and/or the completed GMP runs (1, the
+   // autoflowHistory table), depending on the scope
+   const int first = ( scope == Completed ) ? 1 : 0;
+   const int last  = ( scope == Current   ) ? 0 : 1;
+
+   for ( int history = first; history <= last; history++ )
    {
       QStringList q;
       q << "search_autoflow_gmp"
@@ -107,7 +114,8 @@ void US_AdvancedSearch::search( void )
    if ( names.isEmpty() )
    {
       QMessageBox::information( this, tr( "No Matching Runs" ),
-         tr( "No GMP run matches all of the criteria:\n" ) + used.replace( "; ", "\n" ) );
+         ( scope == Completed ? tr( "No completed GMP run matches all of the criteria:\n" )
+                                                 : tr( "No GMP run matches all of the criteria:\n" ) ) + used.replace( "; ", "\n" ) );
       return;
    }
 

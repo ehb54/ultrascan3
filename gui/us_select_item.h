@@ -18,6 +18,14 @@ class US_GUI_EXTERN US_SelectItem : public US_WidgetsDialog
    Q_OBJECT
 
    public:
+      //! Show (default for AUTOFLOW_GMP_REPORT lists) or hide the "Advanced search"
+      //! button.  The search covers completed GMP runs (autoflowHistory) only.
+      //! \param enable    Show the button
+      //! \param idColumn  Column of each list item that holds the ID of its
+      //!                  autoflowHistory record: 0 for lists of completed runs
+      //!                  (default), 4 for the GMP report lists, whose items are
+      //!                  (report ID, name, created, PDF file, autoflowHistory ID)
+      void set_advanced_search( bool enable, int idColumn = 0 );
 
       //! \brief Main constructor for dialog to select one item
       //! \param items    A list of item string lists to comprise select list
@@ -77,7 +85,9 @@ class US_GUI_EXTERN US_SelectItem : public US_WidgetsDialog
       bool           autoflow_dev = false;
       bool           adv_search_button = false;  //!< Show the "Advanced search" button (GMP run lists)
       bool           adv_active = false;         //!< Flag: list is filtered by an advanced search
-      QSet< QString > adv_runs;          //!< Run names found by the advanced search
+      QSet< int >    adv_ids;            //!< autoflowHistory IDs found by the advanced search
+      int            adv_id_col = 0;     //!< Column of an item holding its autoflowHistory ID
+      bool           adv_row_matches( int ) const;
       QPushButton*   pb_adv_search;
       QPushButton*   pb_adv_clear;
       QLabel*        lb_adv_info;

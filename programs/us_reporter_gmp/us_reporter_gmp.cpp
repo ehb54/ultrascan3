@@ -1484,6 +1484,8 @@ void US_ReporterGMP::load_gmp_report_db ( void )
   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
 
   pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -3 );
+  // GMP report list: items are (report ID, name, created, PDF, autoflowHistory ID)
+  pdiag_autoflow_db->set_advanced_search( true, 4 );
 
   QString gmpReport_id_selected("");
   QString gmpReport_runname_selected("");
@@ -1619,7 +1621,8 @@ int US_ReporterGMP::list_all_gmp_reports_db( QList< QStringList >& gmpReportsDBd
       // gmpreportentry << id << autoflowHistoryName // << protocolName
       // 		     << time_created.toString() << filenamePdf;
       gmpreportentry << id << autoflowHistoryName // << protocolName
-		     << ptime_created << filenamePdf;
+		     << ptime_created << filenamePdf
+		     << autoflowHistoryID;   // used by the advanced search
       
       gmpReportsDBdata << gmpreportentry;
       nrecs++;
