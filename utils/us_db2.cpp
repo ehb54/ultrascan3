@@ -37,8 +37,69 @@
 "AES128-SHA"
 
 // Historical report worker: one process-wide connection under one REPEATABLE READ snapshot.
+// One job at a time, from one thread; the connection is published only after its login succeeds.
+#ifndef NO_DB
 static MYSQL* sharedDb = nullptr;
+static QMutex sharedLock;
 static bool   sharedWanted() { return qEnvironmentVariableIsSet( "US3_DB_SHARED_SNAPSHOT" ); }
+
+void US_DB2::endSharedSnapshot()
+{
+   QMutexLocker lock( &sharedLock );
+   if ( sharedDb != nullptr )
+   {
+      mysql_query( sharedDb, "ROLLBACK" );
+      mysql_close( sharedDb );
+      sharedDb = nullptr;
+   }
+}
+
+int US_DB2::sharedSessionWrites( QString& problem )
+{
+   QMutexLocker lock( &sharedLock );
+   if ( sharedDb == nullptr )
+   {
+      problem = "no shared connection";
+      return -1;
+   }
+   int writes = 0;
+   // A procedure's trailing result sets may still be unread
+   while ( mysql_more_results( sharedDb ) )
+   {
+      if ( mysql_next_result( sharedDb ) > 0 )
+      {
+         break;
+      }
+      MYSQL_RES* leftover = mysql_store_result( sharedDb );
+      if ( leftover != NULL )
+      {
+         mysql_free_result( leftover );
+      }
+   }
+   if ( mysql_query( sharedDb, "SHOW SESSION STATUS WHERE Variable_name IN ('Handler_update','Handler_delete')" ) != 0 )
+   {
+      problem = mysql_error( sharedDb );
+      return -1;
+   }
+   MYSQL_RES* res = mysql_store_result( sharedDb );
+   if ( res == NULL )
+   {
+      problem = mysql_error( sharedDb );
+      return -1;
+   }
+   MYSQL_ROW r;
+   while ( ( r = mysql_fetch_row( res ) ) != NULL )
+   {
+      writes += r[ 1 ] != NULL ? atoi( r[ 1 ] ) : 0;
+   }
+   mysql_free_result( res );
+   return writes;
+}
+#else
+static bool sharedWanted() { return false; }
+void US_DB2::endSharedSnapshot() {}
+int  US_DB2::sharedSessionWrites( QString& problem ) { problem = "no database"; return -1; }
+#endif
 
 // Reads recorded for the historical report's manifest
 static QMutex                    readLogLock;
@@ -271,6 +332,7 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
    QString iv       = defaultDB.at( 5 );  // Initialization vector
 
    QString password = US_Crypto::decrypt( cipher, masterPW, iv );
+   QMutexLocker sharedGuard( sharedWanted() ? &sharedLock : nullptr );
    const bool reuse = sharedWanted() && sharedDb != nullptr;
    if ( reuse )
    {
@@ -338,12 +400,12 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
          if ( mysql_query( db, statement ) != 0 )
          {
             db_errno = NOT_CONNECTED;
-            error    = QString( "Snapshot setup failed: " ) + QString( statement ) + ": " + mysql_error( db );
-            err      = error;
+            error     = QString( "Snapshot setup failed: " ) + QString( statement ) + ": " + mysql_error( db );
+            err       = error;
+            connected = false;
             return false;
          }
       }
-      sharedDb = db;
    }
 
    email  = defaultDB.at( 6 );  // Save for later
@@ -362,14 +424,21 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
 
    if ( db_errno != OK )
    {
-      err = error;
+      err       = error;
+      connected = false;
       return false;
+   }
+
+   // The shared connection is published only once its login has succeeded
+   if ( ! reuse && sharedWanted() )
+   {
+      sharedDb = db;
    }
    
    next();  // Setup for calling routine to just use value()
 
-   // See if email was changed in the database
-   if ( email != this->value( 1 ).toString() )
+   // See if email was changed in the database; a worker does not write the host's settings
+   if ( ! sharedWanted() && email != this->value( 1 ).toString() )
    {
       QList< QStringList > dbinfo = US_Settings::databases();
 
@@ -912,6 +981,7 @@ void US_DB2::query( const QStringList& arguments )
 
    query( composed );
 
+#ifndef NO_DB
    // The password and GUID are not in \a arguments; logins are not recorded
    if ( readLogOn && arguments.value( 0 ) != "validate_user" )
    {
@@ -938,6 +1008,7 @@ void US_DB2::query( const QStringList& arguments )
       }
       noteRead( arguments.join( " " ), db_errno, rows, QString( hash.result().toHex() ) );
    }
+#endif
 }
 
 QString US_DB2::escapeLiteral( QString value )

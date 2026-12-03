@@ -2,6 +2,9 @@
 //! \brief Entry point for us_reporter_historical.
 
 #include <QApplication>
+#include <QFile>
+
+#include <unistd.h>
 #include <QJsonDocument>
 #include <QTextStream>
 
@@ -14,9 +17,13 @@
 
 namespace
 {
+// The result line has its own descriptor; library diagnostics that print to stdout go to stderr
+QFile result_out;
+
 int finish( const QJsonObject& result, int exit_code )
 {
-   QTextStream( stdout ) << QJsonDocument( result ).toJson( QJsonDocument::Compact ) << Qt::endl;
+   QTextStream( &result_out ) << QJsonDocument( result ).toJson( QJsonDocument::Compact ) << Qt::endl;
+   result_out.flush();
    return exit_code;
 }
 
@@ -29,6 +36,13 @@ QJsonObject failed( const QJsonObject& failure )
 //! \brief Generates the historical report of one completed run with no window and no dialog.
 int main( int argc, char* argv[] )
 {
+   result_out.open( dup( STDOUT_FILENO ), QIODevice::WriteOnly, QFileDevice::AutoCloseHandle );
+   dup2( STDERR_FILENO, STDOUT_FILENO );
+   US_ReporterHistorical::set_result_fd( (int) result_out.handle() );
+
+   // Reads go through one snapshot connection that does not record logins; this is not optional
+   qputenv( "US3_DB_SHARED_SNAPSHOT", "1" );
+
    if ( !qEnvironmentVariableIsSet( "QT_QPA_PLATFORM" ) )
    {
       qputenv( "QT_QPA_PLATFORM", "offscreen" );
@@ -46,7 +60,14 @@ int main( int argc, char* argv[] )
    const int               parsed = US_ReporterHistorical::parse( QApplication::arguments(), options, message );
    if ( parsed >= 0 )
    {
-      QTextStream( parsed == 0 ? stdout : stderr ) << message << Qt::endl;
+      if ( parsed == 0 )
+      {
+         QTextStream( &result_out ) << message << Qt::endl;
+      }
+      else
+      {
+         QTextStream( stderr ) << message << Qt::endl;
+      }
       return parsed;
    }
 

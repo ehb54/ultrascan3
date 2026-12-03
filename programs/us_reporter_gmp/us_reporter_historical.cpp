@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QWidget>
 
 #include <csignal>
@@ -22,6 +23,7 @@ namespace
 {
 // The stage for the crash handler: plain bytes, no Qt, safe to read in a signal handler
 char crash_stage[ 160 ] = "start";
+int  result_fd          = STDOUT_FILENO; // where the JSON result line goes
 
 void crash_handler( int signal_number )
 {
@@ -38,14 +40,14 @@ void crash_handler( int signal_number )
    const char mid[]  = ",\"stage\":\"";
    const char tail[] = "\"}],\"status\":\"failed\"}\n";
    ssize_t    ignored;
-   ignored = write( STDOUT_FILENO, head, sizeof( head ) - 1 );
+   ignored = write( result_fd, head, sizeof( head ) - 1 );
    for ( int ii = digits - 1; ii >= 0; ii-- )
    {
-      ignored = write( STDOUT_FILENO, &number[ ii ], 1 );
+      ignored = write( result_fd, &number[ ii ], 1 );
    }
-   ignored = write( STDOUT_FILENO, mid, sizeof( mid ) - 1 );
-   ignored = write( STDOUT_FILENO, crash_stage, strlen( crash_stage ) );
-   ignored = write( STDOUT_FILENO, tail, sizeof( tail ) - 1 );
+   ignored = write( result_fd, mid, sizeof( mid ) - 1 );
+   ignored = write( result_fd, crash_stage, strlen( crash_stage ) );
+   ignored = write( result_fd, tail, sizeof( tail ) - 1 );
    (void) ignored;
 
    signal( signal_number, SIG_DFL );
@@ -81,6 +83,11 @@ void US_ReporterHistorical::note_stage( const QString& stage )
       crash_stage[ used++ ] = ( ch >= 32 && ch < 127 && ch != '"' && ch != '\\' ) ? ch : ' ';
    }
    crash_stage[ used ] = '\0';
+}
+
+void US_ReporterHistorical::set_result_fd( int fd )
+{
+   result_fd = fd;
 }
 
 void US_ReporterHistorical::install_crash_report()
@@ -175,6 +182,14 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
    const QDir  out( QDir::cleanPath( QDir::current().absoluteFilePath( options.output_dir ) ) );
    const QString work = out.absoluteFilePath( "work" );
 
+   // A directory that already holds files may hold another run's report; nothing is adopted or removed
+   if ( out.exists() && !out.entryList( QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden ).isEmpty() )
+   {
+      failures.append( QJsonObject{ { "kind", "output_dir_not_empty" }, { "file", out.absolutePath() } } );
+      result = QJsonObject{ { "status", "failed" }, { "autoflow_id", options.autoflow_id }, { "failures", failures } };
+      return 1;
+   }
+
    // Everything the reporter writes goes under this run's own directory
    bool made = out.mkpath( "." );
    for ( const char* dir : { "reports", "results", "tmp", "data", "etc" } )
@@ -206,6 +221,12 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          {
             failures.append( missing_input( "autoflow_history_record", QString::number( options.autoflow_id ) ) );
          }
+         else if ( details.value( "experimentName" ).contains( '/' ) || details.value( "experimentName" ).contains( '\\' )
+                   || details.value( "experimentName" ).contains( ".." ) || details.value( "experimentName" ).isEmpty() )
+         {
+            // The report directory is named from the run name
+            failures.append( QJsonObject{ { "kind", "unsafe_run_name" }, { "run_name", details.value( "experimentName" ) } } );
+         }
          else if ( details.value( "invID_passed" ).toInt() != options.investigator_id )
          {
             // The catalogues and models are looked up by investigator; a different one would change the report silently
@@ -216,6 +237,22 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          else if ( details.value( "expType" ) != "VELOCITY" )
          {
             failures.append( QJsonObject{ { "kind", "unsupported" }, { "experiment_type", details.value( "expType" ) } } );
+         }
+      }
+
+      if ( failures.isEmpty() && !reporter->historical_failed() )
+      {
+         // The logins so far must not have written; procedures that still record them stop the report before any calculation
+         QString login_problem;
+         const int login_writes = US_DB2::sharedSessionWrites( login_problem );
+         if ( login_writes < 0 )
+         {
+            failures.append( QJsonObject{ { "kind", "snapshot_unverified" }, { "detail", login_problem } } );
+         }
+         else if ( login_writes > 0 )
+         {
+            failures.append( QJsonObject{ { "kind", "worker_wrote" }, { "rows_updated_or_deleted", login_writes },
+                                          { "detail", "the database's login procedures do not honor @US3_NO_LOGIN_UPDATE" } } );
          }
       }
 
@@ -252,7 +289,13 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          bool copied = QFile::copy( pdf, out.absoluteFilePath( "report.pdf" ) );
          copied      = QFile::copy( results, out.absoluteFilePath( "results.json" ) ) && copied;
          QFile report_html( out.absoluteFilePath( "report.html" ) );
-         if ( report_html.open( QIODevice::WriteOnly ) ) report_html.write( reporter->html_assembled.toUtf8() ); // kept for comparing the text with the desktop report
+         // A copy of the assembled text for comparison with the desktop report; its images are the files in plots/
+         QString html_text = reporter->html_assembled;
+         html_text.replace( QRegularExpression( "src=\"[^\"]*/([^/\"]+\\.png)\"" ), "src=\"plots/\\1\"" );
+         if ( !report_html.open( QIODevice::WriteOnly ) || report_html.write( html_text.toUtf8() ) != html_text.toUtf8().size() )
+         {
+            failures.append( QJsonObject{ { "kind", "write" }, { "file", report_html.fileName() } } );
+         }
          files["report_pdf"]   = "report.pdf";
          files["results_json"] = "results.json";
          QJsonArray plots;
@@ -295,6 +338,24 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
                         { "data_location", "database" } } } };
    }
 
+   // Proof from the worker's own session that it wrote nothing; an older procedure set that still
+   // records logins, or any other write, fails the report. The shared connection ends here.
+   QString session_problem;
+   const int session_writes = US_DB2::sharedSessionWrites( session_problem );
+   if ( failures.isEmpty() )
+   {
+      if ( session_writes < 0 )
+      {
+         failures.append( QJsonObject{ { "kind", "snapshot_unverified" }, { "detail", session_problem } } );
+      }
+      else if ( session_writes > 0 )
+      {
+         failures.append( QJsonObject{ { "kind", "worker_wrote" }, { "rows_updated_or_deleted", session_writes } } );
+      }
+   }
+   manifest["worker_session_writes"] = session_writes;
+   US_DB2::endSharedSnapshot();
+
    if ( failures.isEmpty() )
    {
       files["results_sha256"] = sha256_of_file( out.absoluteFilePath( "results.json" ) );
@@ -312,9 +373,9 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
    manifest["failures"]      = failures;
 
    QFile manifest_file( out.absoluteFilePath( "manifest.json" ) );
-   if ( manifest_file.open( QIODevice::WriteOnly ) )
+   const QByteArray manifest_bytes = QJsonDocument( manifest ).toJson();
+   if ( manifest_file.open( QIODevice::WriteOnly ) && manifest_file.write( manifest_bytes ) == manifest_bytes.size() && manifest_file.flush() )
    {
-      manifest_file.write( QJsonDocument( manifest ).toJson() );
       manifest_file.close();
       files["manifest"] = "manifest.json";
    }

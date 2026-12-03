@@ -383,6 +383,11 @@ public:
     //! \brief The reads recorded since setReadLog( true ), in the order made.
     static QList<ReadRecord>     readLog();
 
+    //! \brief Ends the process-wide worker connection (US3_DB_SHARED_SNAPSHOT) with a rollback. No US_DB2 object may be used afterwards.
+    static void                  endSharedSnapshot();
+    //! \brief Row updates and deletes the worker connection's session has made, or -1 with \a problem set.
+    static int                   sharedSessionWrites( QString& problem );
+
  private:
     bool       connected;
     bool       inTransaction        = false;

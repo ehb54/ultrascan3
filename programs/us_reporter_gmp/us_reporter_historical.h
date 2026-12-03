@@ -35,6 +35,9 @@ class US_ReporterHistorical
 
       static QJsonObject missing_input( const QString& input, const QString& detail );
 
+      //! \brief Where the JSON result line is written (the crash handler uses it too).
+      static void set_result_fd( int fd );
+
       //! \brief Remembers the report stage in progress for a crash report.
       static void note_stage( const QString& stage );
 
