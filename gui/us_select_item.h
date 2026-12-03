@@ -6,6 +6,7 @@
 #include "us_widgets_dialog.h"
 #include "us_widgets.h"
 #include "us_help.h"
+#include <QSet>
 
 //! This class presents a Table Widget for selecting one or more items.
 //! It is designed to be generic; so that title, headers, column contents
@@ -65,27 +66,35 @@ class US_GUI_EXTERN US_SelectItem : public US_WidgetsDialog
       //! row's column-0 item so it survives sorting and filtering.
       int                    source_index( int ) const;
 
-      bool           multi_sel;   //!< Flag: multiple selections enabled?
-      bool           deleted_button; //If Delete button is present
-      bool           deleted_button_autoflow; //If Delete Autoflow button is present
-      bool           autoflow_button; //If autoflow, Cancel becomes define another Experiment
-      bool           autoflow_da;  // If called by non-GMP us_comproject (DA)
-      bool           autoflow_gmp_report;
-      bool           set_unset_failed_button_autoflow;
-      bool           refresh_state_autoflow;
-      bool           autoflow_dev;
+      bool           multi_sel = false;   //!< Flag: multiple selections enabled?
+      bool           deleted_button = false; //If Delete button is present
+      bool           deleted_button_autoflow = false; //If Delete Autoflow button is present
+      bool           autoflow_button = false; //If autoflow, Cancel becomes define another Experiment
+      bool           autoflow_da = false;  // If called by non-GMP us_comproject (DA)
+      bool           autoflow_gmp_report = false;
+      bool           set_unset_failed_button_autoflow = false;
+      bool           refresh_state_autoflow = false;
+      bool           autoflow_dev = false;
+      bool           adv_search_button = false;  //!< Show the "Advanced search" button (GMP run lists)
+      bool           adv_active = false;         //!< Flag: list is filtered by an advanced search
+      QSet< QString > adv_runs;          //!< Run names found by the advanced search
+      QPushButton*   pb_adv_search;
+      QPushButton*   pb_adv_clear;
+      QLabel*        lb_adv_info;
       
       Qt::SortOrder  sort_ord;    //!< Default sort order flag
       int            sort_col;    //!< Default sort column
       int            nitems;      //!< Number of items (rows)
       int            ncols;       //!< Number of columns (hdrs.count())
-      int            failed_run_row;
+      int            failed_run_row = 0;
 
    private slots:
       void build_layout   ( const QString );
       void list_data      ( void );
       void search         ( const QString& );
       void cancelled      ( void );
+      void advanced_search( void );
+      void clear_advanced_search( void );
       void accepted       ( void );
       void deleted        ( void );
       bool check_protocol_for_autoflow( QString, QString );
