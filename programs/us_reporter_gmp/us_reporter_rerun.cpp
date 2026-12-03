@@ -119,6 +119,13 @@ int US_ReporterRerun::run( const US_ReporterRerunOptions& options, QJsonObject& 
          {
             failures.append( missing_input( "autoflow_history_record", QString::number( options.autoflow_id ) ) );
          }
+         else if ( details.value( "invID_passed" ).toInt() != options.investigator_id )
+         {
+            // The catalogues and models are looked up by investigator; a different one would change the report silently
+            failures.append( QJsonObject{ { "kind", "investigator_mismatch" },
+                                          { "requested_id", options.investigator_id },
+                                          { "run_record_id", details.value( "invID_passed" ).toInt() } } );
+         }
          else if ( details.value( "expType" ) != "VELOCITY" )
          {
             failures.append( QJsonObject{ { "kind", "unsupported" }, { "experiment_type", details.value( "expType" ) } } );
