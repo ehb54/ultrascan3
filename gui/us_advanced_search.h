@@ -6,7 +6,7 @@
 
 #include "us_extern.h"
 #include "us_widgets_dialog.h"
-#include "us_help.h"
+#include "us_advanced_search_form.h"
 
 //! \brief Dialog to find GMP runs by several separate search criteria
 //!        (ultrascan-tickets #1217).
@@ -19,7 +19,7 @@
 //! which is used by us_audit_trail_gmp, us_esigner_gmp and us_reporter_gmp.
 //!
 //! \code
-//!    US_AdvancedSearch dlg( US_AdvancedSearch::AllFields, this );
+//!    US_AdvancedSearch dlg( US_AdvancedSearch::RunName | US_AdvancedSearch::SampleComment, this );
 //!    if ( dlg.exec() == QDialog::Accepted )
 //!       QSet< QString > runs = dlg.matchingRunNames();
 //! \endcode
@@ -29,16 +29,16 @@ class US_GUI_EXTERN US_AdvancedSearch : public US_WidgetsDialog
 
    public:
 
-      //! Criteria that can be offered; combine with | to choose a subset
+      //! Criteria that can be offered (same values as US_AdvancedSearchForm::Field)
       enum Field
       {
-         RunName          = 0x01,  //!< Run name of the GMP run
-         SolutionName     = 0x02,  //!< Solution name in the run protocol
-         SampleComment    = 0x04,  //!< Sample description (channel comment) entered beneath the solution
-         AsciiDescription = 0x08,  //!< Line 1 of the Beckman ASCII files
-         ImportComment    = 0x10,  //!< "Comments" of the run import
-         ImportLabel      = 0x20,  //!< Run label of the import
-         AllFields        = 0x3f
+         RunName          = US_AdvancedSearchForm::RunName,
+         SolutionName     = US_AdvancedSearchForm::SolutionName,
+         SampleComment    = US_AdvancedSearchForm::SampleComment,
+         AsciiDescription = US_AdvancedSearchForm::AsciiDescription,
+         ImportComment    = US_AdvancedSearchForm::ImportComment,
+         ImportLabel      = US_AdvancedSearchForm::ImportLabel,
+         AllFields        = US_AdvancedSearchForm::AllFields
       };
 
       //! \param fields  Bit mask of the Field values to show
@@ -59,24 +59,13 @@ class US_GUI_EXTERN US_AdvancedSearch : public US_WidgetsDialog
 
    private:
 
-      struct Criterion
-      {
-         int        field;
-         QString    key;       //!< Name used in the summary
-         QLineEdit* le;
-      };
-
-      QList< Criterion > criteria;
-      QSet< QString >    run_names;
-      QList< int >       ids_autoflow;
-      QList< int >       ids_history;
-      QString            summary;
-      US_Help            showHelp;
-
-      QString value_of( int ) const;
+      US_AdvancedSearchForm* form;
+      QSet< QString >        run_names;
+      QList< int >           ids_autoflow;
+      QList< int >           ids_history;
+      QString                summary;
 
    private slots:
       void search( void );
-      void clear_fields( void );
 };
 #endif

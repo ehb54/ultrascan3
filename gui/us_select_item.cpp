@@ -500,7 +500,14 @@ qDebug() << "SelI: listd: adj ma size" << size();
 // Advanced search: ask for separate criteria; filter the list by the result
 void US_SelectItem::advanced_search()
 {
-   US_AdvancedSearch dlg( US_AdvancedSearch::AllFields, this );
+   // GMP runs (autoflow): the import comments are always empty there and the
+   // ASCII description equals the sample description, so they are not offered.
+   // The import label is kept: in many GMP runs it differs from the run name
+   // and holds a free-text description typed at import.
+   US_AdvancedSearch dlg( US_AdvancedSearch::RunName       |
+                          US_AdvancedSearch::SolutionName  |
+                          US_AdvancedSearch::SampleComment |
+                          US_AdvancedSearch::ImportLabel, this );
 
    if ( dlg.exec() != QDialog::Accepted )
       return;

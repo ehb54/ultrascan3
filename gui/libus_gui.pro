@@ -73,6 +73,7 @@ HEADERS      = \
                us_scan_excl_gui.h       \
                us_select_edits.h        \
                us_advanced_search.h     \
+               us_advanced_search_form.h \
                us_select_item.h         \
                us_select_runs.h         \
                us_select_triples.h      \
@@ -140,6 +141,7 @@ SOURCES      = \
                us_sassoc.cpp              \
                us_scan_excl_gui.cpp       \
                us_advanced_search.cpp      \
+               us_advanced_search_form.cpp \
                us_select_item.cpp         \
                us_select_edits.cpp        \
                us_select_runs.cpp         \

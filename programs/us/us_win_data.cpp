@@ -208,6 +208,8 @@ Process p[] = {
 
    { P_VIEWTMST, 0, 0, "us_tmst_viewer", QObject::tr( "Loading View Time State" ), QObject::tr( "View Time State" ) },
 
+   { P_SEARCHRUNS, 0, 0, "us_search_runs", QObject::tr( "Loading Search Runs" ), QObject::tr( "Search Runs" ) },
+
    { P_DENSMTCH, 0, 0, "us_density_match", QObject::tr( "Loading Density Matching" ), QObject::tr( "Density Matching" ) },
 
    { P_SPECFIT,

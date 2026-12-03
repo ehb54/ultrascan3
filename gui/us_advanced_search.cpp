@@ -25,52 +25,8 @@ US_AdvancedSearch::US_AdvancedSearch( int fields, QWidget* parent )
    lb_info->setWordWrap( true );
    main->addWidget( lb_info );
 
-   struct Def { int field; const char* label; const char* key; const char* tip; };
-   const Def defs[] =
-   {
-      { RunName,          "Run name:",
-        "Run name",
-        "Part of the run name of the GMP run" },
-      { SolutionName,     "Solution name:",
-        "Solution",
-        "Part of the name of a solution used in the run protocol" },
-      { SampleComment,    "Sample description (solution comment):",
-        "Sample description",
-        "The sample description entered in the GMP experiment module, "
-        "beneath the solution info of a cell/channel" },
-      { AsciiDescription, "Beckman ASCII file description (line 1):",
-        "ASCII description",
-        "The text in line 1 of the Beckman ASCII files, as imported" },
-      { ImportComment,    "Run import comments:",
-        "Import comments",
-        "The Comments entered in the run import" },
-      { ImportLabel,      "Run import label:",
-        "Import label",
-        "The run label entered in the run import" }
-   };
-
-   QGridLayout* grid = new QGridLayout;
-   int row = 0;
-
-   for ( const Def& d : defs )
-   {
-      if ( ( fields & d.field ) == 0 ) continue;
-
-      QLabel*    lb = us_label   ( tr( d.label ) );
-      QLineEdit* le = us_lineedit( "", 0 );
-      le->setAccessibleName( tr( d.key ) );
-      le->setToolTip       ( tr( d.tip ) );
-      lb->setBuddy( le );
-      connect( le, &QLineEdit::returnPressed, this, &US_AdvancedSearch::search );
-
-      grid->addWidget( lb, row,   0 );
-      grid->addWidget( le, row++, 1 );
-
-      criteria << Criterion{ d.field, tr( d.key ), le };
-   }
-
-   grid->setColumnStretch( 1, 1 );
-   main->addLayout( grid );
+   form = new US_AdvancedSearchForm( fields, this );
+   main->addWidget( form );
 
    QHBoxLayout* buttons = new QHBoxLayout;
    QPushButton* pb_clear  = us_pushbutton( tr( "Clear Fields" ) );
@@ -83,43 +39,25 @@ US_AdvancedSearch::US_AdvancedSearch( int fields, QWidget* parent )
    buttons->addWidget( pb_search );
    main->addLayout( buttons );
 
-   connect( pb_clear,  &QPushButton::clicked, this, &US_AdvancedSearch::clear_fields );
+   connect( form,      &US_AdvancedSearchForm::returnPressed, this, &US_AdvancedSearch::search );
+   connect( pb_clear,  &QPushButton::clicked, form, &US_AdvancedSearchForm::clear );
    connect( pb_cancel, &QPushButton::clicked, this, &QDialog::reject );
    connect( pb_search, &QPushButton::clicked, this, &US_AdvancedSearch::search );
 
-   if ( ! criteria.isEmpty() ) criteria.first().le->setFocus();
-}
-
-// Trimmed text of the line edit for a field ("" if the field is not shown)
-QString US_AdvancedSearch::value_of( int field ) const
-{
-   for ( const Criterion& c : criteria )
-      if ( c.field == field ) return c.le->text().trimmed();
-
-   return QString();
-}
-
-void US_AdvancedSearch::clear_fields( void )
-{
-   for ( const Criterion& c : criteria ) c.le->clear();
-
-   if ( ! criteria.isEmpty() ) criteria.first().le->setFocus();
+   form->focusFirst();
 }
 
 // Run the search in the database; accept the dialog when something matched
 void US_AdvancedSearch::search( void )
 {
-   QStringList used;
-   for ( const Criterion& c : criteria )
-      if ( ! c.le->text().trimmed().isEmpty() )
-         used << QString( "%1: \"%2\"" ).arg( c.key, c.le->text().trimmed() );
-
-   if ( used.isEmpty() )
+   if ( ! form->hasInput() )
    {
       QMessageBox::information( this, tr( "Nothing to Search For" ),
          tr( "Please enter text in at least one of the fields." ) );
       return;
    }
+
+   QString used = form->summary();
 
    US_Passwd pw;
    US_DB2    db( pw.getPasswd() );
@@ -141,12 +79,12 @@ void US_AdvancedSearch::search( void )
       QStringList q;
       q << "search_autoflow_gmp"
         << QString::number( history )
-        << value_of( RunName )
-        << value_of( SolutionName )
-        << value_of( SampleComment )
-        << value_of( AsciiDescription )
-        << value_of( ImportComment )
-        << value_of( ImportLabel );
+        << form->value( US_AdvancedSearchForm::RunName )
+        << form->value( US_AdvancedSearchForm::SolutionName )
+        << form->value( US_AdvancedSearchForm::SampleComment )
+        << form->value( US_AdvancedSearchForm::AsciiDescription )
+        << form->value( US_AdvancedSearchForm::ImportComment )
+        << form->value( US_AdvancedSearchForm::ImportLabel );
 
       db.query( q );
 
@@ -169,14 +107,14 @@ void US_AdvancedSearch::search( void )
    if ( names.isEmpty() )
    {
       QMessageBox::information( this, tr( "No Matching Runs" ),
-         tr( "No GMP run matches all of the criteria:\n" ) + used.join( "\n" ) );
+         tr( "No GMP run matches all of the criteria:\n" ) + used.replace( "; ", "\n" ) );
       return;
    }
 
    run_names    = names;
    ids_autoflow = idsAutoflow;
    ids_history  = idsHistory;
-   summary      = used.join( "; " );
+   summary      = form->summary();
 
    accept();
 }
