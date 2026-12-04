@@ -204,7 +204,7 @@ class US_UTIL_EXTERN US_Model
       //! \brief Model type text
       //! \param subtype Optional PCSA/GLOBAL subtype (1,2,4...->SL,IS,DS...)
       //! \returns    - A short text string describing the type of model
-      QString typeText( int = 0 );
+      QString                   typeText( int = 0 ) const;
 
       //! \brief Flag constant f/f0
       //! \returns - A boolean flag of whether component f/f0's are constant
@@ -322,6 +322,6 @@ class US_UTIL_EXTERN US_Model
       //! \brief Write to a multiple model text stream
       void write_mm_stream ( QTextStream&      );
       //! \brief Flag match of subtype to a given subtype flag
-      bool subtype_match   ( const int, const int );
+      bool subtype_match( const int, const int ) const;
 };
 #endif
