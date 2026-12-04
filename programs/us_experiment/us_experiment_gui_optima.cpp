@@ -2984,8 +2984,7 @@ qDebug() << "ASSIGNING INSTRUMENTS: " << instrument.name;
    cb_optima->clear();
    cb_optima->addItems( sl_optimas );
 
-   connect( cb_optima,    qOverload< int >( &QComboBox::activated ),
-            this,         &US_ExperGuiRotor::changeOptima );
+   connect( cb_optima, qOverload<int>( &QComboBox::activated ), this, &US_ExperGuiRotor::changeOptima, Qt::UniqueConnection );
 
    changeOptima(0);
 
