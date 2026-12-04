@@ -182,7 +182,7 @@ add_custom_target(package_fixture
                 self.assertEqual("us_mpi_analysis" in inventory, mpi)
                 self.assertEqual("us_comproject_academic" in inventory, not apple)
                 self.assertEqual("us_protocoldev" in inventory, not apple)
-                self.assertEqual(len(inventory), 62 if apple else 72 if mpi else 70)
+                self.assertEqual(len(inventory), 63 if apple else 72 if mpi else 71)
 
     def test_linux_qt_without_vcpkg_stages_its_plugins(self):
         with tempfile.TemporaryDirectory(prefix="us3 package ") as d:
