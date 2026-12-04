@@ -119,6 +119,32 @@ class US_BufferGuiTest : public QObject
          QVERIFY2( notifier->messages.first().contains( "the saved person's login was refused" ),
                    qPrintable( notifier->messages.first() ) );
       }
+
+      // Synchronizing components reports the refused login, not the
+      // component query's error
+      void aRefusedLoginStopsComponentSynchronization()
+      {
+         US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
+         US_Session::instance().setProvider( QSharedPointer<HandingProvider>( new HandingProvider( new RefusedLogin ) ) );
+
+         int                  investigator = 1;
+         int                  from_db      = 1;
+         US_BufferGuiSettings panel( &investigator, &from_db );
+         QVERIFY( QMetaObject::invokeMethod( &panel, "synch_components" ) );
+
+         US_Session::instance().setProvider( {} );
+
+         QStringList statuses;
+         for ( const QLineEdit* line : panel.findChildren<QLineEdit*>() )
+         {
+            if ( line->text().startsWith( "Not synchronized" ) )
+            {
+               statuses << line->text();
+            }
+         }
+         QCOMPARE( statuses.size(), 1 );
+         QVERIFY2( statuses.first().contains( "the saved person's login was refused" ), qPrintable( statuses.first() ) );
+      }
 #endif
 };
 
