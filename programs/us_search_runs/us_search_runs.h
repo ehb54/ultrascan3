@@ -10,10 +10,11 @@
 #include "us_advanced_search_form.h"
 
 //! \class US_SearchRuns
-//! \brief Finds runs by several separate criteria, in one of three modes:
-//!        GMP runs and non-GMP R&D runs (both generated through the autoflow
-//!        framework, so they have a protocol; four search fields), or manually
-//!        imported data (no protocol; the fields entered at import).
+//! \brief Finds runs by several separate criteria, in one of two modes:
+//!        GMP runs (autoflow framework; ongoing runs from the autoflow table,
+//!        completed runs from autoflowHistory; four search fields) or non-GMP
+//!        data (R&D runs and manually imported data, found through experiment
+//!        and rawData; the fields entered at import).
 class US_SearchRuns : public US_Widgets
 {
    Q_OBJECT
@@ -22,11 +23,10 @@ class US_SearchRuns : public US_Widgets
       US_SearchRuns();
 
    private:
-      enum Mode { GMP, RND, MANUAL };
+      enum Mode { GMP, NONGMP };
 
       QRadioButton*          rb_gmp;
-      QRadioButton*          rb_rnd;
-      QRadioButton*          rb_manual;
+      QRadioButton*          rb_nongmp;
       US_AdvancedSearchForm* form;
       QTableWidget*          tw_results;
       QLabel*                lb_status;
@@ -35,12 +35,12 @@ class US_SearchRuns : public US_Widgets
       Mode    mode( void ) const;
 
       // Fields offered in each mode
-      static int autoflowFields( void );   // GMP and R&D runs
-      static int manualFields( void );
+      static int gmpFields( void );
+      static int nonGmpFields( void );
 
       void    set_headers( const QStringList& );
-      bool    search_autoflow( bool gmp );
-      bool    search_manual( void );
+      bool    search_gmp   ( void );
+      bool    search_nongmp( void );
 
    private slots:
       void mode_changed( void );

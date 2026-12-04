@@ -21,14 +21,12 @@ US_SearchRuns::US_SearchRuns() : US_Widgets()
    QHBoxLayout* modeRow = new QHBoxLayout;
    modeRow->addWidget( us_label( tr( "Search in:" ) ) );
 
-   rb_gmp    = new QRadioButton( tr( "GMP runs" ),                        this );
-   rb_rnd    = new QRadioButton( tr( "Non-GMP: autoflow R&D runs" ),      this );
-   rb_manual = new QRadioButton( tr( "Non-GMP: manually imported data" ), this );
+   rb_gmp    = new QRadioButton( tr( "GMP runs" ),                                   this );
+   rb_nongmp = new QRadioButton( tr( "Non-GMP data (R&D and manually imported)" ),   this );
    rb_gmp->setChecked( true );
 
    modeRow->addWidget( rb_gmp );
-   modeRow->addWidget( rb_rnd );
-   modeRow->addWidget( rb_manual );
+   modeRow->addWidget( rb_nongmp );
    modeRow->addStretch( 1 );
    main->addLayout( modeRow );
 
@@ -36,7 +34,7 @@ US_SearchRuns::US_SearchRuns() : US_Widgets()
    lb_mode_info->setWordWrap( true );
    main->addWidget( lb_mode_info );
 
-   form = new US_AdvancedSearchForm( autoflowFields(), this );
+   form = new US_AdvancedSearchForm( gmpFields(), this );
    main->addWidget( form );
 
    QHBoxLayout* buttons = new QHBoxLayout;
@@ -60,7 +58,6 @@ US_SearchRuns::US_SearchRuns() : US_Widgets()
    main->addWidget( tw_results, 1 );
 
    connect( rb_gmp,    &QRadioButton::toggled, this, &US_SearchRuns::mode_changed );
-   connect( rb_rnd,    &QRadioButton::toggled, this, &US_SearchRuns::mode_changed );
    connect( form,      &US_AdvancedSearchForm::returnPressed, this, &US_SearchRuns::search );
    connect( pb_search, &QPushButton::clicked, this, &US_SearchRuns::search );
    connect( pb_clear,  &QPushButton::clicked, this, &US_SearchRuns::clear_all );
@@ -69,10 +66,9 @@ US_SearchRuns::US_SearchRuns() : US_Widgets()
    mode_changed();
 }
 
-// Fields for runs generated through the autoflow framework (GMP and R&D): the
-// ASCII description (= sample description) and the import comments (empty) are
-// not offered
-int US_SearchRuns::autoflowFields( void )
+// Fields for GMP runs: the ASCII description (= sample description) and the
+// import comments (always empty) are not offered
+int US_SearchRuns::gmpFields( void )
 {
    return US_AdvancedSearchForm::RunName       |
           US_AdvancedSearchForm::SolutionName  |
@@ -80,9 +76,11 @@ int US_SearchRuns::autoflowFields( void )
           US_AdvancedSearchForm::ImportLabel;
 }
 
-// Fields for manually imported runs: what the user can enter at import.  These
-// runs have no protocol, hence no sample description.
-int US_SearchRuns::manualFields( void )
+// Fields for non-GMP data.  Completed R&D runs leave no autoflow record, so they
+// are found with the manually imported data through experiment and rawData and
+// there is no protocol to search: the ASCII description field finds the sample
+// description of autoflow-generated data and line 1 of imported Beckman files.
+int US_SearchRuns::nonGmpFields( void )
 {
    return US_AdvancedSearchForm::RunName          |
           US_AdvancedSearchForm::SolutionName     |
@@ -93,37 +91,23 @@ int US_SearchRuns::manualFields( void )
 
 US_SearchRuns::Mode US_SearchRuns::mode( void ) const
 {
-   if ( rb_gmp->isChecked() ) return GMP;
-   if ( rb_rnd->isChecked() ) return RND;
-   return MANUAL;
+   return rb_gmp->isChecked() ? GMP : NONGMP;
 }
 
 void US_SearchRuns::mode_changed( void )
 {
-   const Mode m = mode();
+   const bool gmp = ( mode() == GMP );
 
-   form->setFields( m == MANUAL ? manualFields() : autoflowFields() );
+   form->setFields( gmp ? gmpFields() : nonGmpFields() );
 
-   switch ( m )
-   {
-      case GMP:
-         lb_mode_info->setText( tr( "GMP runs: data generated through the autoflow "
-            "framework as GMP runs (current and completed). Every filled-in field "
-            "must match." ) );
-         break;
-
-      case RND:
-         lb_mode_info->setText( tr( "Non-GMP R&D runs: data generated through the "
-            "autoflow framework (Data Acquisition R&D), flagged as non-GMP; "
-            "current and completed. Every filled-in field must match." ) );
-         break;
-
-      case MANUAL:
-         lb_mode_info->setText( tr( "Manually imported data (Import Experimental "
-            "Data): not part of the autoflow framework and without a protocol. "
-            "Every filled-in field must match." ) );
-         break;
-   }
+   lb_mode_info->setText( gmp
+      ? tr( "GMP runs: data generated through the autoflow framework as GMP "
+            "runs, ongoing and completed. Every filled-in field must match." )
+      : tr( "Non-GMP data: R&D runs (Data Acquisition R&D) and data imported "
+            "manually (Import Experimental Data). Completed R&D runs keep no "
+            "autoflow record, so they are searched together with the manual "
+            "imports. For autoflow-generated data the ASCII description is the "
+            "sample description. Every filled-in field must match." ) );
 
    tw_results->clear();
    tw_results->setRowCount   ( 0 );
@@ -159,17 +143,15 @@ void US_SearchRuns::search( void )
       return;
    }
 
-   const bool ok = ( mode() == MANUAL ) ? search_manual()
-                                        : search_autoflow( mode() == GMP );
+   const bool ok = ( mode() == GMP ) ? search_gmp() : search_nongmp();
 
    if ( ok )
       lb_status->setText( tr( "%1 run(s) found.   Criteria: %2" )
                           .arg( tw_results->rowCount() ).arg( form->summary() ) );
 }
 
-// Runs generated through the autoflow framework, GMP or non-GMP (R&D):
-// current (autoflow) and completed (autoflowHistory) records
-bool US_SearchRuns::search_autoflow( bool gmp )
+// GMP runs: ongoing (autoflow) and completed (autoflowHistory) records
+bool US_SearchRuns::search_gmp( void )
 {
    US_Passwd pw;
    US_DB2    db( pw.getPasswd() );
@@ -186,8 +168,7 @@ bool US_SearchRuns::search_autoflow( bool gmp )
    for ( int history = 0; history <= 1; history++ )
    {
       QStringList q;
-      q << "search_autoflow_runs"
-        << QString( gmp ? "YES" : "NO" )
+      q << "search_autoflow_gmp"
         << QString::number( history )
         << form->value( US_AdvancedSearchForm::RunName )
         << form->value( US_AdvancedSearchForm::SolutionName )
@@ -202,7 +183,7 @@ bool US_SearchRuns::search_autoflow( bool gmp )
       {
          QMessageBox::warning( this, tr( "Search Failed" ),
             tr( "The database search failed:\n" ) + db.lastError() +
-            tr( "\n\nThe stored procedure search_autoflow_runs may be "
+            tr( "\n\nThe stored procedure search_autoflow_gmp may be "
                 "missing or outdated; reload us3_autoflow_procs.sql." ) );
          return false;
       }
@@ -242,8 +223,8 @@ bool US_SearchRuns::search_autoflow( bool gmp )
    return true;
 }
 
-// Non-GMP runs: experiments that are not part of a GMP run
-bool US_SearchRuns::search_manual( void )
+// Non-GMP data: experiments that are not part of a GMP run
+bool US_SearchRuns::search_nongmp( void )
 {
    US_Passwd pw;
    US_DB2    db( pw.getPasswd() );
