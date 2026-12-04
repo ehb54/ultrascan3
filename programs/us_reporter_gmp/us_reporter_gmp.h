@@ -675,6 +675,7 @@ class US_ReporterGMP : public US_Widgets
         void                   process_velmwl_analysis( void );
         int                    load_velmwl_models( const QString&, QList<US_Model>&,
                                                    QStringList& );      //!< load channel's species models by GUID
+        QString                abde_criteria_wavelength( const QString& ); //!< wavelength holding a channel's ABDE/MWL report items
         US_ReportGMP*          velmwl_channel_report( const QString& ); //!< channel's report (1st wavelength) from the
                                                                         //!< analysis profile
         QString                html_header_velmwl( QString, QString,

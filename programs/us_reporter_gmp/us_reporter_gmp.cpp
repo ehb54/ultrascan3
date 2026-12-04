@@ -4553,6 +4553,30 @@ void US_ReporterGMP::generate_report( void )
     }
 }
 
+// ABDE and VELOCITY-MWL define the report items per channel, stored at one wavelength. That is the
+// protocol's first wavelength, unless the stored criteria sit at another one and are the channel's
+// only; looking up the first wavelength anyway would create an empty report with default criteria.
+QString US_ReporterGMP::abde_criteria_wavelength( const QString& channel_desc_alt )
+{
+   const QList<double> wvls  = ch_wvls.value( channel_desc_alt );
+   const QString       first = wvls.isEmpty() ? QString() : QString::number( wvls[ 0 ] );
+   // The stored reports, not ch_reports: looking a wavelength up there elsewhere adds an empty one.
+   // A report read from the database has DBread; one made by default does not.
+   const QMap<QString, US_ReportGMP> reports = currAProf.ch_reports.value( channel_desc_alt );
+   QStringList stored;
+   for ( auto r = reports.constBegin(); r != reports.constEnd(); ++r )
+      if ( r.value().DBread )
+         stored << r.key();
+   if ( stored.contains( first ) || stored.isEmpty() )
+      return first;
+   if ( stored.size() == 1 )
+      return stored.first();
+   if ( historical_mode )
+      historical_missing( "analysis_profile_report_items",
+                          channel_desc_alt.split( ":" )[0] + " at " + first + " nm: the stored criteria are at " + stored.join( ", " ) + " nm" );
+   return first;
+}
+
 // VELOCITY-MWL: the channel's report (parameters + report items), defined
 // per channel: first wavelength's, as for ABDE. nullptr if not found.
 US_ReportGMP* US_ReporterGMP::velmwl_channel_report( const QString& chan_tag )
@@ -8709,6 +8733,7 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
        wvl_abde                 = QString::number( chann_wvls[0] );
        if ( channame == abde_channame )
 	 {
+	   wvl_abde  = abde_criteria_wavelength( channel_desc_alt );
 	   reportGMP = &( ch_reports[ channel_desc_alt ][ wvl_abde ] );
 	   break;
 	 }
@@ -11678,7 +11703,7 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
      // for ABDE and VELOCITY-MWL, identify only 1st wvl in the cahnnel,
      // and proceed with it only! (report parameters/items are defined per
      //channel there, not per wavelength)
-     QString                        wvl_abde = QString::number( chann_wvls[0] );
+     QString                        wvl_abde = abde_criteria_wavelength( channel_desc_alt );
 
      for ( int jj = 0; jj < chann_wvl_number; ++jj )
      {
