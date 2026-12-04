@@ -39,6 +39,7 @@ class US_SearchRuns : public US_Widgets
       static int nonGmpFields( void );
 
       void    set_headers( const QStringList& );
+      void    fit_window_to_results( void );
       bool    search_gmp   ( void );
       bool    search_nongmp( void );
 

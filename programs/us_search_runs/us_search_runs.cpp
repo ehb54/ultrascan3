@@ -5,6 +5,9 @@
 #include "us_passwd.h"
 #include "us_db2.h"
 
+#include <QGuiApplication>
+#include <QScreen>
+
 US_SearchRuns::US_SearchRuns() : US_Widgets()
 {
    setWindowTitle( tr( "Search Runs" ) );
@@ -21,13 +24,37 @@ US_SearchRuns::US_SearchRuns() : US_Widgets()
    QHBoxLayout* modeRow = new QHBoxLayout;
    modeRow->addWidget( us_label( tr( "Search in:" ) ) );
 
+   // A double ampersand: a single one would mark a keyboard shortcut and hide the "&"
    rb_gmp    = new QRadioButton( tr( "GMP runs" ),                                   this );
-   rb_nongmp = new QRadioButton( tr( "Non-GMP data (R&D and manually imported)" ),   this );
+   rb_nongmp = new QRadioButton( tr( "Non-GMP data (R&&D and manually imported)" ),  this );
    rb_gmp->setChecked( true );
 
-   modeRow->addWidget( rb_gmp );
-   modeRow->addWidget( rb_nongmp );
-   modeRow->addStretch( 1 );
+   // Black bold text on a light gray background (the background colour can be
+   // changed here)
+   for ( QRadioButton* rb : { rb_gmp, rb_nongmp } )
+   {
+      // The circle is drawn explicitly (white disc, dark border, dark dot when
+      // selected): with the palette colours the empty circle was invisible
+      rb->setStyleSheet(
+         "QRadioButton { color: black; background-color: #c8c8c8;"
+         "               font-weight: bold; padding: 3px; spacing: 6px; }"
+         "QRadioButton::indicator { width: 12px; height: 12px;"
+         "               border: 2px solid #202020; border-radius: 8px;"
+         "               background-color: white; }"
+         "QRadioButton::indicator:checked {"
+         "               background-color: qradialgradient( cx:0.5, cy:0.5,"
+         "               radius:0.5, fx:0.5, fy:0.5,"
+         "               stop:0 #202020, stop:0.5 #202020,"
+         "               stop:0.6 white, stop:1 white ); }" );
+      rb->setFont( QFont( US_GuiSettings::fontFamily(),
+                          US_GuiSettings::fontSize(), QFont::Bold ) );
+      rb->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Preferred );
+   }
+
+   // The two buttons share the rest of the row after the "Search in:" label
+   modeRow->setSpacing( 2 );
+   modeRow->addWidget( rb_gmp,    1 );
+   modeRow->addWidget( rb_nongmp, 1 );
    main->addLayout( modeRow );
 
    lb_mode_info = us_label( "", -1 );
@@ -150,6 +177,44 @@ void US_SearchRuns::search( void )
                           .arg( tw_results->rowCount() ).arg( form->summary() ) );
 }
 
+// Widen the window, if needed, so that all columns of the results are visible.
+// The window only grows, and never beyond 90% of the width of the screen.
+void US_SearchRuns::fit_window_to_results( void )
+{
+   // Measure the columns at their content width: with a stretched last column
+   // its width would be the width of the window, not of its contents
+   QHeaderView* hh = tw_results->horizontalHeader();
+   hh->setStretchLastSection( false );
+   tw_results->resizeColumnsToContents();
+
+   int need = tw_results->verticalHeader()->width() + 2 * tw_results->frameWidth();
+
+   for ( int cc = 0; cc < tw_results->columnCount(); cc++ )
+      need += tw_results->columnWidth( cc );
+
+   hh->setStretchLastSection( true );
+
+   need += tw_results->verticalScrollBar()->sizeHint().width();
+
+   const int delta = need - tw_results->width();
+
+   if ( delta <= 0 ) return;
+
+   const QRect avail = QGuiApplication::primaryScreen()->availableGeometry();
+   const int   maxw  = int( avail.width() * 0.9 );
+   const int   neww  = qMin( width() + delta, maxw );
+
+   if ( neww > width() )
+   {
+      resize( neww, height() );
+
+      // Keep the whole window on the screen
+      const QRect fr = frameGeometry();
+      if ( fr.right() > avail.right() )
+         move( qMax( avail.left(), avail.right() - fr.width() ), y() );
+   }
+}
+
 // GMP runs: ongoing (autoflow) and completed (autoflowHistory) records
 bool US_SearchRuns::search_gmp( void )
 {
@@ -220,6 +285,7 @@ bool US_SearchRuns::search_gmp( void )
 
    tw_results->resizeColumnsToContents();
    tw_results->setSortingEnabled( true );
+   fit_window_to_results();
    return true;
 }
 
@@ -285,5 +351,6 @@ bool US_SearchRuns::search_nongmp( void )
 
    tw_results->resizeColumnsToContents();
    tw_results->setSortingEnabled( true );
+   fit_window_to_results();
    return true;
 }
