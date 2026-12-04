@@ -2222,7 +2222,12 @@ DbgLv(1) << "setB:synchc read to HD from DB";
    component_list.clear();
    QString error;
    auto    db = US_DBProvider::open();
-   if ( !US_BufferComponent::getAllFromDB( *db, component_list, &error ) )
+   // A refused login leaves the connection open, so check the login itself.
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      error = db->lastError();
+   }
+   if ( !error.isEmpty() || !US_BufferComponent::getAllFromDB( *db, component_list, &error ) )
    {
       le_syncstat->setText( tr( "Not synchronized; the database could not be read: %1" ).arg( error ) );
       return;
