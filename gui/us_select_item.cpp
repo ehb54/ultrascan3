@@ -8,6 +8,7 @@
 #include "us_crypto.h"
 #include "us_db2.h"
 #include "us_failed_gmp_run_gui.h"
+#include "us_advanced_search.h"
 
 //! \brief Class for simple table widget display of
 //!        a list of item columns.
@@ -18,6 +19,8 @@ US_SelectItem::US_SelectItem( QList< QStringList >& items,
    const int def_sort )
    : US_WidgetsDialog( nullptr, Qt::WindowFlags() ), items( items ), hdrs( hdrs )
 {
+   adv_search_button   = false;
+   adv_active          = false;
    multi_sel           = false;
    deleted_button      = false;
    autoflow_button     = false;
@@ -45,6 +48,8 @@ US_SelectItem::US_SelectItem( QList< QStringList >& items,
 			      const int def_sort )
   : US_WidgetsDialog( nullptr, Qt::WindowFlags() ), items( items ), hdrs( hdrs )
 {
+   adv_search_button = false;
+   adv_active        = false;
    multi_sel         = false;
    deleted_button    = false;
    deleted_button_autoflow    = false;
@@ -86,6 +91,7 @@ US_SelectItem::US_SelectItem( QList< QStringList >& items,
        if( add_label == "AUTOFLOW_GMP_REPORT")
 	 {
 	   autoflow_gmp_report = true;
+	   adv_search_button = true;
 	   refresh_state_autoflow = true;   // reuse the existing "refresh" button/signal plumbing
 	 }
      }
@@ -109,6 +115,8 @@ US_SelectItem::US_SelectItem( QList< QStringList >& items,
    const int def_sort )
    : US_WidgetsDialog( nullptr, Qt::WindowFlags() ), items( items ), hdrs( hdrs )
 {
+   adv_search_button = false;
+   adv_active        = false;
    multi_sel         = true;
    deleted_button    = false;
    selxP             = NULL;
@@ -190,6 +198,22 @@ void US_SelectItem::build_layout( const QString titl )
 
    connect( le_dfilter,  &QLineEdit::textChanged,
                          this, &US_SelectItem::search );
+
+   // Advanced search (GMP run lists only): separate criteria in a dialog
+   pb_adv_search = us_pushbutton( tr( "Advanced search" ) );
+   pb_adv_clear  = us_pushbutton( tr( "Clear advanced search" ) );
+   lb_adv_info   = us_label( "", -1 );
+   lb_adv_info->setWordWrap( true );
+   pb_adv_clear->hide();
+   lb_adv_info ->hide();
+   top->addWidget( pb_adv_search, 0, 4, 1, 1 );
+   top->addWidget( pb_adv_clear,  0, 5, 1, 1 );
+   top->addWidget( lb_adv_info,   1, 0, 1, 6 );
+   connect( pb_adv_search, &QPushButton::clicked, this, &US_SelectItem::advanced_search );
+   connect( pb_adv_clear,  &QPushButton::clicked, this, &US_SelectItem::clear_advanced_search );
+
+   if ( ! adv_search_button )
+      pb_adv_search->hide();
 
    main->addLayout( top );
 
@@ -352,11 +376,11 @@ void US_SelectItem::list_data()
    tw_data->setSortingEnabled( false );     // Temporarily turn off sorting
 
    // Determine how many rows will be displayed
-   if ( have_search )
-   {  // We have search text, so we must count the filtered items
+   if ( have_search  ||  adv_active )
+   {  // We have search text or an advanced search, so count the filtered items
       nrows            = 0;
       for ( int ii = 0; ii < mxrows; ii++ )
-      {  // Bump therow count for each item name matching the filter
+      {  // Bump therow count for each item matching the filters
          //QString iname    = itemlist.at( ii );
 	 QString iname;
 	 if ( autoflow_button || autoflow_gmp_report)
@@ -364,8 +388,13 @@ void US_SelectItem::list_data()
 	 else
 	   iname    = itemlist.at( ii );
 	 
-         if ( iname.contains( dsearch, Qt::CaseInsensitive ) )
-            nrows++;
+         if ( have_search  &&  ! iname.contains( dsearch, Qt::CaseInsensitive ) )
+            continue;
+
+         if ( adv_active  &&  ! adv_row_matches( ii ) )
+            continue;
+
+         nrows++;
       }
    }
    else
@@ -399,6 +428,10 @@ void US_SelectItem::list_data()
       // Skip where name does not match the filter
       if ( have_search  &&
            ! iname.contains( dsearch, Qt::CaseInsensitive ) )
+         continue;
+
+      // Skip runs not found by the advanced search
+      if ( adv_active  &&  ! adv_row_matches( ii ) )
          continue;
 
       // Set the column 0 name field
@@ -461,6 +494,95 @@ void US_SelectItem::list_data()
 qDebug() << "SelI: listd: rco tw size" << tw_data->size();
 qDebug() << "SelI: listd: adj tw size" << tw_data->size();
 qDebug() << "SelI: listd: adj ma size" << size();
+}
+
+// Does list item ii belong to a run found by the advanced search?  The items
+// are matched by the ID of their autoflowHistory record (not by name: the name
+// stored with a GMP report can differ from the run name).
+bool US_SelectItem::adv_row_matches( int ii ) const
+{
+   if ( ii < 0  ||  ii >= items.count()  ||  items[ ii ].size() <= adv_id_col )
+      return false;
+
+   return adv_ids.contains( items[ ii ][ adv_id_col ].toInt() );
+}
+
+// Show or hide the "Advanced search" button (a caller whose list holds runs
+// the search does not cover, e.g. runs in progress, can switch it off)
+void US_SelectItem::set_advanced_search( bool enable, int idColumn )
+{
+   adv_search_button = enable;
+   adv_id_col        = idColumn;
+   pb_adv_search->setVisible( enable );
+
+   if ( ! enable  &&  adv_active )
+      clear_advanced_search();
+}
+
+// Advanced search: ask for separate criteria; filter the list by the result
+void US_SelectItem::advanced_search()
+{
+   // Completed GMP runs (autoflowHistory): the import comments are always empty there and the
+   // ASCII description equals the sample description, so they are not offered.
+   // The import label is kept: in many GMP runs it differs from the run name
+   // and holds a free-text description typed at import.
+   US_AdvancedSearch dlg( US_AdvancedSearch::RunName       |
+                          US_AdvancedSearch::SolutionName  |
+                          US_AdvancedSearch::SampleComment |
+                          US_AdvancedSearch::ImportLabel,
+                          this, US_AdvancedSearch::Completed );
+
+   if ( dlg.exec() != QDialog::Accepted )
+      return;
+
+   // Only some of the matching runs may be in this list
+   QSet< int > found;
+   for ( int id : dlg.matchingHistoryIDs() )
+      found << id;
+
+   const QSet< int > previous_ids = adv_ids;
+   adv_ids = found;
+
+   int inlist = 0;
+   for ( int ii = 0; ii < items.count(); ii++ )
+      if ( adv_row_matches( ii ) )
+         inlist++;
+
+   if ( inlist == 0 )
+   {
+      adv_ids = previous_ids;
+
+      QStringList names = dlg.matchingRunNames().values();
+      names.sort();
+      QMessageBox::information( this, tr( "No Matching Runs in This List" ),
+         tr( "%1 completed GMP run(s) match the search, but none of them is "
+             "in this list (for example, no report has been generated for "
+             "them).\n\nMatching run(s):\n%2\n\n"
+             "The list has not been filtered." )
+         .arg( found.size() ).arg( names.join( "\n" ) ) );
+      return;
+   }
+
+   adv_active = true;
+
+   lb_adv_info->setText( tr( "Advanced search (%1 in this list): %2" )
+                         .arg( inlist ).arg( dlg.criteriaSummary() ) );
+   lb_adv_info->show();
+   pb_adv_clear->show();
+
+   list_data();
+}
+
+// Remove the advanced-search filter and list all items again
+void US_SelectItem::clear_advanced_search()
+{
+   adv_active = false;
+   adv_ids.clear();
+
+   lb_adv_info ->hide();
+   pb_adv_clear->hide();
+
+   list_data();
 }
 
 // Index into items of the record shown in a table row

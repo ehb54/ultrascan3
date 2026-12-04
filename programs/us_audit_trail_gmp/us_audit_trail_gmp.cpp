@@ -276,6 +276,8 @@ void US_auditTrailGMP::loadGMPReport( void )
   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
 
   pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -3 );
+  // GMP report list: items are (report ID, name, created, PDF, autoflowHistory ID)
+  pdiag_autoflow_db->set_advanced_search( true, 4 );
 
   connect( pdiag_autoflow_db, &US_SelectItem::accept_refresh_states, this, &US_auditTrailGMP::refreshGMPReportsList );
 
