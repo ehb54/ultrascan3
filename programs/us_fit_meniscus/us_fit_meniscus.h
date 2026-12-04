@@ -37,9 +37,30 @@ class US_FitMeniscus : public US_Widgets
         //! \param triple_info_map A map containing triple information.
         US_FitMeniscus(QMap<QString, QString> triple_info_map);
 
+        //! \brief Parse the text of a .fitmen.dat / .fitbot.dat fit table (shared with US_Analysis_auto).
+        //!
+        //! Rows are "meniscus rmsd", "bottom rmsd" or "meniscus bottom rmsd" (an optional leading index is ignored).
+        //! Lines without numbers (headers) are ignored. Nothing is silently dropped or shifted: a row with a
+        //! NaN/Inf value, or with a missing value, makes the whole table invalid.
+        //! \param text   The text of the fit table.
+        //! \param meni   Output: meniscus values.
+        //! \param bott   Output: bottom values (only for 3-value rows).
+        //! \param rmsd   Output: RMSD values.
+        //! \param parsed Output: formatted rows for display.
+        //! \param error  Output: human-readable reason when the table is invalid.
+        //! \return True if every row was read; false if the table is invalid (outputs are then empty).
+        static bool      parse_fit_table( const QString&   text,
+                                          QVector<double>& meni,
+                                          QVector<double>& bott,
+                                          QVector<double>& rmsd,
+                                          QStringList&     parsed,
+                                          QString&         error );
+
         bool auto_mode; //!< Flag for auto mode.
         bool no_fm_data; //!< Flag for no fit meniscus data.
         bool bad_men_vals; //!< Flag for bad meniscus values.
+        QString          fail_type;    //!< Failure type: "nan", "range" (empty if none).
+        QString          fail_reason;  //!< Human-readable reason the triple has to be stopped.
 
         QProgressDialog* progress_msg; //!< Progress dialog.
 
@@ -159,6 +180,9 @@ class US_FitMeniscus : public US_Widgets
 
         bool have3val; //!< Flag for having 3 values.
         bool bott_fit; //!< Flag for bottom fit.
+        bool                   fit_out_of_range; //!< Flag: calculated fit position lies outside the fitted radial range.
+        double                 fit_range_min;    //!< Lower end of the radial range of the 2DSA-FM models.
+        double                 fit_range_max;    //!< Upper end of the radial range of the 2DSA-FM models.
 
         double dy_global; //!< Global Y value.
         double miny_global; //!< Global minimum Y value.
@@ -168,12 +192,31 @@ class US_FitMeniscus : public US_Widgets
   
         QMap<QString, QString> triple_information; //!< Map of triple information.
 
-    private slots:
+     private:
+        //! \brief Flag the current triple as having a bad fit (GMP only; no signal is emitted here).
+        //! \param type Failure type ("nan" or "range").
+        //! \param reason Human-readable reason.
+        void flag_bad_fit( const QString& type, const QString& reason );
+
+        //! \brief Check that the user-selected 2-D position lies within the fitted radial range (GMP only).
+        //! \return True if the selection is acceptable; otherwise a message has been shown.
+        bool selection_in_range();
+
+     private slots:
+        //! \brief Evaluate the fit result once the window is up (NaN / out-of-range handling in GMP).
+        void                   check_fit_result();
+
+        //! \brief Stop processing this triple: close window and emit bad_meniscus_values().
+        //! \param type Failure type ("nan" or "range").
+        //! \param reason Human-readable reason.
+        void                   stop_triple( const QString& type, const QString& reason );
+
         //! \brief Slot to reset data.
         void reset();
 
         //! \brief Slot to load data.
-        void load_data();
+        //! \return False if the fit table has a NaN/Inf or missing value (in GMP: the triple is flagged as a bad fit).
+        bool                   load_data();
 
         //! \brief Slot to plot data.
         void plot_data();

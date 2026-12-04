@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QXmlStreamReader>
 #include <QtNumeric>
+#include <memory>
 
 #include "us_auto_noise.h"
 #include "us_autoflow_analysis.h"
@@ -1186,11 +1187,13 @@ void US_Analysis_auto::gui_update( )
 	      connect( FitMen, &US_FitMeniscus::triple_analysis_processed,
 		       this, &US_Analysis_auto::triple_analysis_processed );
 
-	      // connect( FitMen, SIGNAL( bad_meniscus_values( QMap < QString, QString > & ) ),  //This will take care of BAD values
-	      // 	       this, SLOT( delete_jobs_at_fitmen( QMap < QString, QString > & ) ) );
-		      
-		       
-	      FitMen->show();
+         connect( FitMen,
+                  &US_FitMeniscus::bad_meniscus_values, //NaN | user chose to stop an out-of-range triple
+                  this,
+                  &US_Analysis_auto::fitmen_failed );
+
+
+         FitMen->show();
 
          Manual_update[triple_curr_key] = true;
 
@@ -1213,6 +1216,8 @@ void US_Analysis_auto::gui_update( )
          {
             FitMen->close();
             fitmen_bad_vals = true;
+            triple_info_map["failed"]      = FitMen->fail_reason; // e.g. NaN meniscus position
+            triple_info_map["failed_type"] = FitMen->fail_type;
 
             delete_jobs_at_fitmen( triple_info_map );
          }
@@ -3283,12 +3288,12 @@ void US_Analysis_auto::update_autoflow_record_atAnalysis( void )
    // Check DB connection
    US_Passwd pw;
    QString   masterpw = pw.getPasswd();
-   US_DB2*   db       = new US_DB2( masterpw );
+   US_DB2    db( masterpw ); // on the stack: the connection is closed on every return
 
-   if ( db->lastErrno() != US_DB2::OK )
+   if ( db.lastErrno() != US_DB2::OK )
    {
       QMessageBox::warning(
-         this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+         this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
       return;
    }
 
@@ -3299,10 +3304,10 @@ void US_Analysis_auto::update_autoflow_record_atAnalysis( void )
    qry << "update_autoflow_at_analysis"
        << QString::number( autoflowID_passed );
 
-   //db->query( qry );
+   //db.query( qry );
 
-   int status = db->statusQuery( qry );
-   
+   int status = db.statusQuery( qry );
+
    if ( status == US_DB2::NO_AUTOFLOW_RECORD )
      {
        QMessageBox::warning( this,
@@ -3358,8 +3363,8 @@ bool US_Analysis_auto::loadData( QMap < QString, QString > & triple_information 
 bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information )
 {
   US_Passwd   pw;
-  US_DB2* db = new US_DB2( pw.getPasswd() );
-    
+  std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) ); // freed on every return
+
   if ( db->lastErrno() != US_DB2::OK )
     {
       QApplication::restoreOverrideCursor();
@@ -3433,7 +3438,7 @@ bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information
   
   int  rc      = 0;
   qDebug() << "ModelID to retrieve: -- " << mID;
-  rc   = model.load( QString::number( mID ), db );
+  rc = model.load( QString::number( mID ), db.get() );
   qDebug() << "LdM:  model load rc" << rc;
   qApp->processEvents();
 
@@ -3845,7 +3850,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
     QString     tmst_fpath = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
 
     US_Passwd   pw;
-    US_DB2*     dbP = new US_DB2( pw.getPasswd() );
+    std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) ); // freed on every return
     QStringList query;
     QString     expID;
     int         idExp = 0;
@@ -3856,15 +3861,15 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
     {
        dbP->next();
        idExp = dbP->value( 1 ).toInt();
-       US_SimulationParameters::speedstepsFromDB( dbP, idExp, speed_steps );
+       US_SimulationParameters::speedstepsFromDB( dbP.get(), idExp, speed_steps );
     }
 
   // Check out whether we need to read TimeState from the DB
-  bool newfile       = US_TimeState::dbSyncToLF( dbP, tmst_fpath, idExp );
+    bool      newfile = US_TimeState::dbSyncToLF( dbP.get(), tmst_fpath, idExp );
 
-  //Get speed info
-  QFileInfo check_file( tmst_fpath );
-  if ( check_file.exists()  &&  check_file.isFile() )
+    //Get speed info
+    QFileInfo check_file( tmst_fpath );
+    if ( check_file.exists() && check_file.isFile() )
     {  // Get speed_steps from an existing timestate file
       simparams.simSpeedsFromTimeState( tmst_fpath );
       simparams.speedstepsFromSSprof();
@@ -3917,14 +3922,13 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
   bool    bufvl = false;
   QString errmsg;
   qDebug() << "Fem:Upd: (0)svbar" << svbar;
-  
-  bufvl = US_SolutionVals::values( dbP, edata, solID, svbar, bdens,
-				   bvisc, bcomp, bmanu, errmsg );
+
+  bufvl                    = US_SolutionVals::values( dbP.get(), edata, solID, svbar, bdens, bvisc, bcomp, bmanu, errmsg );
   // Read the solution; when that fails, use the default vbar, which later vbar calculations
   // also use for the cleared solution, since it has no analytes
   const auto read_solution = [&]( bool fromDb )
   {
-     const int     solstat = fromDb ? solution_rec.readFromDB( solID.toInt(), dbP ) : solution_rec.readFromDisk( solID );
+     const int     solstat = fromDb ? solution_rec.readFromDB( solID.toInt(), dbP.get() ) : solution_rec.readFromDisk( solID );
      const QString solerr  = fromDb ? dbP->lastError() : tr( "the solution file could not be read" );
      if ( solstat != IUS_DB2::OK )
      {
@@ -3955,11 +3959,11 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
 	  QMessageBox::warning( this, tr( "Solution/Buffer Fetch" ),
 				tr( "Empty solution ID value!" ) );
 	}
-      
-      else if ( solID.length() < 36  &&  dbP != NULL )
-      {
-         read_solution( true );
-      }
+
+   else if ( solID.length() < 36 && dbP.get() != NULL )
+   {
+      read_solution( true );
+   }
 
       else
       {
@@ -4011,7 +4015,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
 
 
 //Cancel all jobs if FITMEN for a channel was processed by other means: NO FM modles
-void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple_info )
+void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_info, bool lock_held )
 {
   
   qDebug() << "At delete_jobs_at_fitmen: triple_name: " << triple_info[ "triple_name_key" ];
@@ -4028,15 +4032,46 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
   QString requestID = ana_details["requestID"];
   qDebug() << "RequestID -- " << requestID;
 
-  
-  //First, revert unique status, so it does not block execution:
-  revert_autoflow_analysis_stages_record( requestID );
-  //////////////
 
-  
+  // The FITMEN lock (autoflowAnalysisStages.analysisFitmen) must NOT be reverted here: reverting it
+  // would make the check below always pass, even when another session holds it (or has already finished
+  // the triple). Callers that took the lock themselves pass lock_held = true; all others have to take it
+  // below, and nothing is canceled if it is refused.
+  const QString requestID_lock   = requestID;
+  auto          take_fitmen_lock = [&]() -> bool
+  {
+     if ( lock_held )
+     {
+        return true;
+     }
+
+     return read_autoflowAnalysisStages( requestID_lock ) != 0;
+  };
+
+
   bool mwl_channel = false;
   QStringList triple_list_affected;
-  
+
+  // Text recorded in autoflowStatus.analysisCancel, so that the cancellation and its reason appear in the GMP Report:
+  //   "FITMEN FAILURE [<TYPE>]: <reason>"  (parsed in US_ReporterGMP::user_interactions_analysis())
+  auto        fitmen_cancel_comment = [&]( bool bad_vals ) -> QString
+  {
+     QString type, reason;
+     if ( !bad_vals )
+     {
+        type   = "NO_FM_MODELS";
+        reason = "No -FM models found for the triple (not generated, or data analyzed outside of the GMP framework)";
+     }
+     else
+     {
+        QString ft = triple_info["failed_type"];
+        type = ( ft == "nan" ) ? "NAN" : ( ft == "range" ) ? "OUT_OF_RANGE" : ( ft == "data_range" ) ? "DATA_RANGE" : "BAD_VALUES";
+        reason = triple_info["failed"];
+     }
+     reason.replace( ";", "," ).replace( "\n", " " ); // ';' delimits fields of the stored record
+     return QString( "FITMEN FAILURE [%1]: %2" ).arg( type ).arg( reason.simplified() );
+  };
+
   if ( requestID_list.size() > 1 ) 
     {
       mwl_channel = true;
@@ -4098,39 +4133,44 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
 	      return;
 	    }
 
-	  //block triple processing again:
-	  int status_fitmen_unique;
-	  status_fitmen_unique = read_autoflowAnalysisStages( requestID );
-  
-	  qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique ;
-  
-	  if ( !status_fitmen_unique )
-	    {
-	      QMessageBox::information( this,
-					tr( "FITMEN | Triple Analysis already processed" ),
-					tr( "It appears that FITMEN stage has already been OR being processed by "
-					    "a different user from different session. \n\n"
-					    "The program will return to the autoflow runs dialog where "
-					    "you can re-attach to the actual current stage of the run. "));
-	      
-	      
-	      emit analysis_back_to_initAutoflow( );
-	      //emit triple_analysis_processed( );
-	      //close();
-	      return;
-	    }
-	  /****/
-	  
-	  
-	  /** DEBUG **/
-	  // QMap <QString, QString > current_analysis;
-	  // current_analysis = read_autoflowAnalysis_record( &db, requestID );
+       //block triple processing again (refused if another session holds the FITMEN lock):
+       int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
 
+       qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
+
+       if ( !status_fitmen_unique )
+       {
+          QMessageBox::information( this,
+                                    tr( "FITMEN | Triple Analysis already processed" ),
+                                    tr( "It appears that FITMEN stage has already been OR being processed by "
+                                        "a different user from different session. \n\n"
+                                        "The program will return to the autoflow runs dialog where "
+                                        "you can re-attach to the actual current stage of the run. " ) );
+
+
+          emit analysis_back_to_initAutoflow();
+          //emit triple_analysis_processed( );
+          //close();
+          return;
+       }
+       /****/
+
+
+       /** DEBUG **/
+       // QMap <QString, QString > current_analysis;
+       // current_analysis = read_autoflowAnalysis_record( &db, requestID );
+
+       // qDebug() << "GUID to DETETE! -- " << current_analysis[ "CurrentGfacID" ];
+       // qDebug() << "Status && statusMsg to DETETE! -- " << current_analysis[ "status" ] << current_analysis[ "status_msg" ];
        /* **********/
 
        update_autoflowAnalysis_uponDeletion( &db, requestID );
        //maybe if mwl_channel=true?
        update_autoflowAnalysis_uponDeletion_other_wvl( &db, requestID_list );
+
+       //Record the cancellation and its reason in autoflowStatus.analysisCancel (shown in the GMP Report):
+       record_or_update_analysis_cancel_status(
+          &db, triple_name, triple_list_affected.join( "," ), fitmen_cancel_comment( false ) );
    }
     }
   else
@@ -4142,18 +4182,47 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
       msg_delete_bad_vals.setIcon(QMessageBox::Critical);
       msg_delete_bad_vals.setWindowFlags ( Qt::CustomizeWindowHint | Qt::WindowTitleHint);
       msg_delete_bad_vals.setWindowTitle(tr("Job Cancelation!"));
-      
-      QString msg_sys_text_bv = QString( tr("ATTENTION!\n\n The meniscus fit for tiple %1 resulted in a best-fit value that lies outside "
-					    "of the considered range for the meniscus. "
-					    "This should not happen, unless: \n\n"
-					    "1. The initial meniscus was not selected correctly; \n"
-					    "2. The experimental data are non-ideal and cannot be modeled with the standard finite element model;\n"
-					    "3. The radial calibration of the instrument is incorrect. \n\n"
-					    "The user should examine the data manually and determine the cause for this discrepancy."
-					    "The automatic GMP processing for this triple cannot continue.\n"
-					    "All scheduled jobs will be canceled for this triple."
-					    ) ).arg( triple_name );
-	      
+
+      QString failed_type   = triple_info["failed_type"];
+      QString failed_reason = triple_info["failed"];
+      QString msg_sys_text_bv;
+
+      if ( failed_type == "nan" )
+      {
+         msg_sys_text_bv = QString( tr( "ATTENTION!\n\nThe meniscus fit for triple %1 failed: "
+                                        "the fit produced an invalid (NaN) result.\n\n"
+                                        "This usually means that the experimental data are non-ideal and the 2DSA-FM "
+                                        "models could not be fitted reliably.\n\n"
+                                        "The user should examine the data manually and determine the cause.\n"
+                                        "The automatic GMP processing for this triple cannot continue.\n"
+                                        "All scheduled jobs will be canceled for this triple." ) )
+                              .arg( triple_name );
+
+         if ( !failed_reason.isEmpty() )
+         {
+            msg_sys_text_bv += QString( "\n\n" ) + failed_reason;
+         }
+      }
+      else
+      {
+         msg_sys_text_bv =
+            QString( tr( "ATTENTION!\n\n The meniscus fit for triple %1 resulted in a best-fit value that lies outside "
+                         "of the considered range for the meniscus. "
+                         "This should not happen, unless: \n\n"
+                         "1. The initial meniscus was not selected correctly; \n"
+                         "2. The experimental data are non-ideal and cannot be modeled with the standard finite element model;\n"
+                         "3. The radial calibration of the instrument is incorrect. \n\n"
+                         "The user should examine the data manually and determine the cause for this discrepancy. "
+                         "The automatic GMP processing for this triple cannot continue.\n"
+                         "All scheduled jobs will be canceled for this triple." ) )
+               .arg( triple_name );
+
+         if ( failed_type == "range" && !failed_reason.isEmpty() )
+         {
+            msg_sys_text_bv += QString( "\n\n" ) + failed_reason;
+         }
+      }
+
       //if ( mwl_channel && ( stage_n == "2DSA" || stage_n == "2DSA-FM" ) )
       if ( mwl_channel ) 
 	msg_sys_text_bv += QString("\n\nSince this is a multi-wavelength analysis, scheduled jobs for the following same-channel triples will be canceled as well: \n\n%1")
@@ -4182,34 +4251,36 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
 	      return;
 	    }
 
-	  //block triple processing again:
-	  int status_fitmen_unique;
-	  status_fitmen_unique = read_autoflowAnalysisStages( requestID );
-  
-	  qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique ;
-  
-	  if ( !status_fitmen_unique )
-	    {
-	      QMessageBox::information( this,
-					tr( "FITMEN | Triple Analysis already processed" ),
-					tr( "It appears that FITMEN stage has already been OR being processed by "
-					    "a different user from different session. \n\n"
-					    "The program will return to the autoflow runs dialog where "
-					    "you can re-attach to the actual current stage of the run. "));
-	      
-	      
-	      emit analysis_back_to_initAutoflow( );
-	      //emit triple_analysis_processed( );
-	      //close();
-	      return;
-	    }
-	  /****/
-	  
-	  
-	  update_autoflowAnalysis_uponDeletion( &db, requestID );
-	  //maybe if mwl_channel=true?
-	  update_autoflowAnalysis_uponDeletion_other_wvl( &db, requestID_list );
-	}
+       //block triple processing again (refused if another session holds the FITMEN lock):
+       int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
+
+       qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
+
+       if ( !status_fitmen_unique )
+       {
+          QMessageBox::information( this,
+                                    tr( "FITMEN | Triple Analysis already processed" ),
+                                    tr( "It appears that FITMEN stage has already been OR being processed by "
+                                        "a different user from different session. \n\n"
+                                        "The program will return to the autoflow runs dialog where "
+                                        "you can re-attach to the actual current stage of the run. " ) );
+
+
+          emit analysis_back_to_initAutoflow();
+          //emit triple_analysis_processed( );
+          //close();
+          return;
+       }
+       /****/
+
+
+       update_autoflowAnalysis_uponDeletion( &db, requestID );
+       //maybe if mwl_channel=true?
+       update_autoflowAnalysis_uponDeletion_other_wvl( &db, requestID_list );
+
+       //Record the cancellation and its reason in autoflowStatus.analysisCancel (shown in the GMP Report):
+       record_or_update_analysis_cancel_status( &db, triple_name, triple_list_affected.join( "," ), fitmen_cancel_comment( true ) );
+   }
     }
       
   //Restart timer:
@@ -4217,6 +4288,16 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap < QString, QString > & triple
   timer_update->start(5000);
 
   qDebug() << "Timer restarted after Canceling jobs at FITMEN (processed by other means) for channel -- " << channel_n;
+}
+
+//Slot: FITMEN (manual) reported a failed triple (NaN, or user chose "Stop" for an out-of-range position)
+void US_Analysis_auto::fitmen_failed( QMap<QString, QString>& triple_info )
+{
+   qDebug() << "FITMEN failed for triple: " << triple_info["triple_name_key"] << ", type: " << triple_info["failed_type"]
+            << ", reason: " << triple_info["failed"];
+
+   fitmen_bad_vals = true;
+   delete_jobs_at_fitmen( triple_info );
 }
 
 //Slot to delete Job
@@ -4427,11 +4508,11 @@ void US_Analysis_auto::update_autoflowAnalysis_statuses (  QMap < QString, QStri
  
   //Update autoflowStatus's 'analysis' field: per-channel (reference triple) basis, by whom:
   US_Passwd pw;
-  US_DB2* dbP = new US_DB2( pw.getPasswd() );
-    
-  record_or_update_analysis_meniscus_status( dbP, triple_curr_key, FMB_changed );
-   
-  
+  std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) ); // freed on every return
+
+  record_or_update_analysis_meniscus_status( dbP.get(), triple_curr_key, FMB_changed );
+
+
   // Now update autoflowAnalysis records:
   QStringList requestID_list; 
 
@@ -4447,7 +4528,7 @@ void US_Analysis_auto::update_autoflowAnalysis_statuses (  QMap < QString, QStri
   // --- Before updating autoflowAnalysis records ---
   // --- MAKE sure that ALL original 2DSA stages for other wavelength in a channel (besides representative wvl) are completed
   // --- i.e. are in WAIT status
-  update_autoflowAnalysis_status_at_fitmen( dbP, requestID_list );
+  update_autoflowAnalysis_status_at_fitmen( dbP.get(), requestID_list );
 
   //Restart timer:
   connect(timer_update, &QTimer::timeout, this, &US_Analysis_auto::gui_update);
@@ -5636,8 +5717,8 @@ void US_Analysis_auto::get_editProfile_copy( QMap < QString, QString > & triple_
   
   US_Passwd pw;
   QString masterpw = pw.getPasswd();
-  US_DB2* db = new US_DB2( masterpw );
-  
+  US_DB2              db( masterpw ); // on the stack: the connection is closed on every return
+
   // To be extracted from editedData table ('filename' field)
   // QMap below - establish correspondence btw EditProfile filename && EditDataID
   // select filename, editedDataID from editedData where label='ISSF-KulkarniJ_NP1-pDNA-D2O-0_091020-run822-2A';
@@ -5645,18 +5726,18 @@ void US_Analysis_auto::get_editProfile_copy( QMap < QString, QString > & triple_
   
   QStringList query;
   query << "get_editedDataFilenamesIDs" << triple_information["filename"];
-  db->query( query );
+  db.query( query );
 
   qDebug() << "Query: " << query;
-  
-  while ( db->next() )
-    {
-      QString  filename  = db->value( 0 ).toString();
-      int      ID        = db->value( 1 ).toInt();
 
-      EProfs_to_IDs[ filename ] = ID;
-    }
-  
+  while ( db.next() )
+  {
+     QString filename = db.value( 0 ).toString();
+     int     ID       = db.value( 1 ).toInt();
+
+     EProfs_to_IDs[filename] = ID;
+  }
+
    QMap<QString, int>::iterator fn;
    for ( fn = EProfs_to_IDs.begin(); fn != EProfs_to_IDs.end(); ++fn )
    {
@@ -5675,9 +5756,9 @@ qDebug() << "EditProfile file: " << filepath << " exists";
 	{
 	  if ( !QDir( dirpath ).exists() )
 	    QDir().mkdir( dirpath );
-	    
-	  db->readBlobFromDB( filepath, "download_editData", editedDataID );
-	}
+
+     db.readBlobFromDB( filepath, "download_editData", editedDataID );
+   }
    }
 }
 
@@ -5830,14 +5911,22 @@ if(nedtfs>1) DbgLv(1) << "   f1" << edtfiles.at(1);
    //plot_data();
    
    //le_status->setText( tr( "Data loaded:  " ) + runID + "/" + fname_load );
-   
-   // //Meniscus position, user specified curve
-   // minimum_curve_sel = us_curve( meniscus_plot, tr( "Minimum Pointer" ) ); 
-   // minimum_curve_sel->setPen( QPen( QBrush( Qt::red ), 3.0 ) );
-   
 
-   // Load data && process data depending on if it's 2d (Fit Men. || Fit Bott.) OR 3d (Fit Men. && Bott.) 
-   load_data_auto( text_content );
+   // //Meniscus position, user specified curve
+   // minimum_curve_sel = us_curve( meniscus_plot, tr( "Minimum Pointer" ) );
+   // minimum_curve_sel->setPen( QPen( QBrush( Qt::red ), 3.0 ) );
+
+
+   // Load data && process data depending on if it's 2d (Fit Men. || Fit Bott.) OR 3d (Fit Men. && Bott.)
+   if ( !load_data_auto( text_content ) )
+   {
+      // Invalid table (NaN/Inf or missing value): leave the results NaN, so that edit_update_auto() fails the triple
+      fit_xvl = qQNaN();
+      f_meni  = qQNaN();
+      f_bott  = qQNaN();
+      return true;
+   }
+
    if ( have3val )
      {
        process_3d();
@@ -5851,84 +5940,36 @@ if(nedtfs>1) DbgLv(1) << "   f1" << edtfiles.at(1);
 }
 
 //Load data from text_content
-void US_Analysis_auto::load_data_auto( const QString& text_content  )
+bool US_Analysis_auto::load_data_auto( const QString& text_content )
 {
-   int count         = 0;
-   QString contents  = text_content;
-   contents.replace( QRegularExpression( "[^0-9eE\\.\\n\\+\\-]+" ), " " );
-
-   QStringList lines = contents.split( "\n", Qt::SkipEmptyParts );
    QStringList parsed;
-   v_meni.clear();
-   v_bott.clear();
-   v_rmsd.clear();
+   QString     error;
+   fitmen_fail_reason.clear();
    bott_fit          = fname_load.contains( "fitbot" );
 DbgLv(1) << "LD:  bott_fit" << bott_fit << "fname_load" << fname_load;
 
-   for ( int ii = 0; ii < lines.size(); ii++ )
-   {
-      QStringList values = lines[ ii ].split( ' ', Qt::SkipEmptyParts );
-
-      int valsize        = values.size();
-DbgLv(1) << "LD:  ii" << ii << "valsize" << valsize;
-
-      if ( valsize < 2 )   continue;
-
-      if ( valsize > 3 )
-      {
-         values.removeFirst();
-         valsize--;
-      }
-
-      double rmeni  = values[ 0 ].toDouble();
-      double rbott  = values[ 1 ].toDouble();
-      double rmsdv  = rbott;
-
-      if ( rmeni < 5.0  || rmeni > 8.0 )  continue;
-
-      count++;
-
-      if ( valsize == 3 ) 
-      {
-         rmsdv         = values[ 2 ].toDouble();
-         v_meni << rmeni;
-         v_bott << rbott;
-         v_rmsd << rmsdv;
-
-         parsed << QString::asprintf( "%3d : ", count ) +
-                   QString::number( rmeni, 'f', 5 ) + ", " +
-                   QString::number( rbott, 'f', 5 ) + ", " +
-                   QString::number( rmsdv, 'f', 8 ); 
-
-      }
-
-      else if ( valsize == 2 )
-      {
-         v_meni << rmeni;
-         v_rmsd << rmsdv;
-
-         parsed << QString::asprintf( "%3d : ", count ) +
-                   QString::number( rmeni, 'f', 5 ) + ", " +
-                   QString::number( rmsdv, 'f', 8 ); 
-      }
-   }
+// Same parser as the manual FITMEN window: a NaN/Inf or missing value is never dropped or shifted,
+// it invalidates the table, and the triple fails (see edit_update_auto())
+if ( !US_FitMeniscus::parse_fit_table( text_content, v_meni, v_bott, v_rmsd, parsed, error ) )
+{
+   fitmen_fail_reason = error;
+   qDebug() << "FITMEN_AUTO: invalid fit table -- " << error;
+   return false;
+}
 
    bool was3val  = have3val;
    have3val      = ( v_bott.count() > 0 );
-   //te_data->e->setPlainText( parsed.join( "\n" ) );
-DbgLv(1) << "LD:  was3val have3val" << was3val << have3val
- << "v_rmsd size" << v_rmsd.size() << "parsed length"
- << parsed.length();
+   DbgLv( 1 ) << "LD:  was3val have3val" << was3val << have3val << "v_rmsd size" << v_rmsd.size() << "parsed length"
+              << parsed.length();
 
-   // if ( ( have3val && !was3val )  || 
-   //      ( !have3val && was3val ) )
-   //   change_plot_type();
+   return true;
 }
 
 
 //process 2d data
 void US_Analysis_auto::process_2d( void )
 {
+   fit_xvl               = qQNaN(); // FITMEN_AUTO: stays NaN if the fit cannot be done => triple fails in edit_update_auto()
    int     count = v_meni.count();
    double* radius_values = v_meni.data();
    double* rmsd_values   = v_rmsd.data();
@@ -5976,10 +6017,8 @@ void US_Analysis_auto::process_2d( void )
 
    if ( ! US_Matrix::lsfit( c, radius_values, rmsd_values, count, order + 1 ) )
    {
-      QMessageBox::warning( this,
-            tr( "Data Problem" ),
-            tr( "The data is inadequate for this fit order" ) );
-      
+      qDebug() << "FITMEN_AUTO: data is inadequate for this fit order => NaN"; // reported in edit_update_auto()
+
       // le_men_fit   ->clear();
       // le_bot_fit   ->clear();
       // le_mprads    ->clear();
@@ -6027,6 +6066,15 @@ void US_Analysis_auto::process_2d( void )
    // Find the minimum
    if ( order == 2 )
    {
+      // The extremum is a minimum only if the parabola opens upward (c2 > 0); otherwise it is the HIGHEST rmsd => bad fit
+      if ( !( c[2] > 0.0 ) )
+      {
+         fit_xvl            = qQNaN();
+         fitmen_fail_reason = QString( "The 2nd order fit has no minimum: the curve does not open upward (c2 = %1)" ).arg( c[2] );
+         qDebug() << "FITMEN_AUTO: " << fitmen_fail_reason;
+         return;
+      }
+
       // Take the derivitive and get the minimum
       // c1 + 2 * c2 * x = 0
       fit_xvl = - c[ 1 ] / ( 2.0 * c[ 2 ] );
@@ -6146,6 +6194,8 @@ void US_Analysis_auto::process_2d( void )
 //process 3d data
 void US_Analysis_auto::process_3d( void )
 {
+   f_meni           = qQNaN(); // FITMEN_AUTO: see process_2d()
+   f_bott           = qQNaN();
    bool auto_lim = false;
    double min_x  = 1.0e+99;
    double min_y  = 1.0e+99;
@@ -6246,21 +6296,21 @@ int US_Analysis_auto::read_autoflowAnalysisStages( const QString& requestID )
   int status = 0;
 
   US_Passwd pw;
-  US_DB2* db = new US_DB2( pw.getPasswd() );
-  
-  if ( db->lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-  			    tr( "FitMeniscus: Could not connect to database \n" ) + db->lastError() );
-      return status;
-    }
+  US_DB2    db( pw.getPasswd() ); // on the stack: the connection is closed on every return
+
+  if ( db.lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning(
+        this, tr( "Connection Problem" ), tr( "FitMeniscus: Could not connect to database \n" ) + db.lastError() );
+     return status;
+  }
 
 
   QStringList qry;
   qry << "fitmen_autoflow_analysis_status"
       << requestID;
 
-  status = db->statusQuery( qry );
+  status = db.statusQuery( qry );
 
   return status;
 }
@@ -6272,20 +6322,20 @@ void US_Analysis_auto::revert_autoflow_analysis_stages_record( const QString& re
    // Check DB connection
    US_Passwd pw;
    QString masterpw = pw.getPasswd();
-   US_DB2* db = new US_DB2( masterpw );
+   US_DB2    db( masterpw ); // on the stack: the connection is closed on every return
 
-   if ( db->lastErrno() != US_DB2::OK )
-     {
-       QMessageBox::warning( this, tr( "Connection Problem" ),
-			     tr( "FitMen revert: Could not connect to database \n" ) + db->lastError() );
-       return;
-     }
+   if ( db.lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning(
+         this, tr( "Connection Problem" ), tr( "FitMen revert: Could not connect to database \n" ) + db.lastError() );
+      return;
+   }
 
    QStringList qry;
    qry << "fitmen_autoflow_analysis_status_revert"
        << requestID;
 
-   db->query( qry );
+   db.query( qry );
 }
 
 
@@ -6384,6 +6434,90 @@ DbgLv(1) << " eupd:  fn" << fn;
      botnew = fit_xvl;
    }
 
+   // FITMEN_AUTO: NaN (or otherwise non-finite) fit result, for meniscus or bottom, SWL && MWL:
+   // fail the triple and cancel all subsequent sub-stages
+   if ( !qIsFinite( mennew ) || !qIsFinite( botnew ) )
+   {
+      fitmen_bad_vals                   = true;
+      triple_information["failed"]      = !fitmen_fail_reason.isEmpty()
+                                             ? fitmen_fail_reason
+                                             : QString( "NaN %1 position!" ).arg( ( !have3val && bott_fit ) ? "bottom" : "meniscus" );
+      triple_information["failed_type"] = "nan";
+      fitmen_fail_reason.clear();
+      delete_jobs_at_fitmen( triple_information, true );
+      return;
+   }
+
+   // FITMEN_AUTO: extrapolation (left or right) outside of the original radial fitting range:
+   // fail the triple and cancel all subsequent sub-stages
+   {
+      const double eps  = 1.0e-5;
+      double       mmin = 1.0e+99, mmax = -1.0e+99; // meniscus (or fitted-parameter) range
+      double       bmin = 1.0e+99, bmax = -1.0e+99; // bottom range (3-D fit only)
+
+      for ( int ii = 0; ii < v_meni.size(); ii++ )
+      {
+         mmin = qMin( mmin, v_meni[ii] );
+         mmax = qMax( mmax, v_meni[ii] );
+      }
+      if ( have3val )
+      {
+         for ( int ii = 0; ii < v_bott.size(); ii++ )
+         {
+            bmin = qMin( bmin, v_bott[ii] );
+            bmax = qMax( bmax, v_bott[ii] );
+         }
+      }
+
+      QString range_msg;
+      if ( have3val )
+      {
+         if ( mennew < mmin - eps || mennew > mmax + eps )
+         {
+            range_msg =
+               QString(
+                  "Calculated meniscus position %1 is outside of the original fitting range ( %2 - %3 ): extrapolation to the %4" )
+                  .arg( mennew, 0, 'f', 5 )
+                  .arg( mmin, 0, 'f', 5 )
+                  .arg( mmax, 0, 'f', 5 )
+                  .arg( mennew < mmin ? "left" : "right" );
+         }
+         else if ( botnew < bmin - eps || botnew > bmax + eps )
+         {
+            range_msg =
+               QString(
+                  "Calculated bottom position %1 is outside of the original fitting range ( %2 - %3 ): extrapolation to the %4" )
+                  .arg( botnew, 0, 'f', 5 )
+                  .arg( bmin, 0, 'f', 5 )
+                  .arg( bmax, 0, 'f', 5 )
+                  .arg( botnew < bmin ? "left" : "right" );
+         }
+      }
+      else
+      {
+         double fval = bott_fit ? botnew : mennew;
+         if ( fval < mmin - eps || fval > mmax + eps )
+         {
+            range_msg =
+               QString( "Calculated %1 position %2 is outside of the original fitting range ( %3 - %4 ): extrapolation to the %5" )
+                  .arg( bott_fit ? "bottom" : "meniscus" )
+                  .arg( fval, 0, 'f', 5 )
+                  .arg( mmin, 0, 'f', 5 )
+                  .arg( mmax, 0, 'f', 5 )
+                  .arg( fval < mmin ? "left" : "right" );
+         }
+      }
+
+      if ( !range_msg.isEmpty() )
+      {
+         fitmen_bad_vals                   = true;
+         triple_information["failed"]      = range_msg;
+         triple_information["failed_type"] = "range";
+         delete_jobs_at_fitmen( triple_information, true );
+         return;
+      }
+   }
+
    QString s_meni = QString::asprintf( "%.5f", mennew );
    QString s_bott = QString::asprintf( "%.5f", botnew );
 DbgLv(1) << " eupd:  s_meni s_bott" << s_meni << s_bott;
@@ -6434,22 +6568,12 @@ DbgLv(1) << " eupd:  s_meni s_bott" << s_meni << s_bott;
      fitmen_bad_vals = true;
      QString reason_for_failure = mhdr + ", " + mmsg.split("!")[0];
      triple_information[ "failed" ] = reason_for_failure;
-     delete_jobs_at_fitmen( triple_information );
+     triple_information["failed_type"] = "bad_values";
+     delete_jobs_at_fitmen( triple_information, true );
 
      return;
    }
-   
-   //Capture, when fit_men = NAN, for both SWL && MWL
-   if ( qIsNaN(mennew) )
-     {
-       fitmen_bad_vals = true;
-        QString reason_for_failure = "NaN meniscus position!";
-       triple_information[ "failed" ] = reason_for_failure;
-       delete_jobs_at_fitmen( triple_information );
-       return;
-     }
-   
-   
+
    mmsg           = "";
 
    //ALEXEY: Set progressDialog
@@ -6494,9 +6618,10 @@ DbgLv(1) << " eupd:   ixmlin ixblin" << ixmlin << ixblin << "ncmlin ncblin" << n
 	  .arg( lefval );
 	
 	triple_information[ "failed" ] = reason_for_failure;
-	delete_jobs_at_fitmen( triple_information );
-	
-	return;
+   triple_information["failed_type"] = "data_range";
+   delete_jobs_at_fitmen( triple_information, true );
+
+   return;
       }
 
       demval        = s_meni.length() - ncmval;  // Deltas old,new values
@@ -6655,6 +6780,7 @@ DbgLv(1) << " eupd:       ixmlin ixblin ixllin" << ixmlin << ixblin << ixllin;
              .arg( lefval );
 
        triple_information["failed"] = reason_for_failure;
+       triple_information["failed_type"] = "data_range";
 
        // progress dialog is not user-closable: hide it on this early exit
        if ( progress_msg_fmb != NULL )
@@ -6662,7 +6788,7 @@ DbgLv(1) << " eupd:       ixmlin ixblin ixllin" << ixmlin << ixblin << ixllin;
           progress_msg_fmb->finish();
        }
 
-       delete_jobs_at_fitmen( triple_information );
+       delete_jobs_at_fitmen( triple_information, true );
 
        return; //ALEXEY - if one wvl in a triple fails, ALL fail!!!
                //continue;
