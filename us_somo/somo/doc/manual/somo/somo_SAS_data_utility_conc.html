@@ -23,7 +23,7 @@
 <h2>
 SOMO - SAS Data Utility: Solution Concentrations</h2>
 <p>
-<h3><center>Last updated: November 2026</center></h3><p>
+<h3><center>Last updated: December 2026</center></h3><p>
 </center>
 
 <hr>
@@ -47,7 +47,13 @@ when it is sent to the <b><i>SAS</i></b> module <i>I(q)</i> panel with the <b><i
 </ul>
 
 <h3>The table</h3>
-
+<p>
+<center>
+<img SRC="Conc_window.png" ALT="The solution concentration panel opened on top of the Data screen" width="900">
+<p>
+The <b><i>Solution Concentrations</i></b> window opened after loading a dilution series batch SAXS data.
+</center>
+<p>
 The table has one row per curve, with the columns <b><i>File</i></b> and
 <b><i>Concentration mg/ml</i></b>. It is kept in step with the <b><i>Data files</i></b> list
 automatically: curves added to the module appear here, curves removed from it disappear, and curves
@@ -71,7 +77,13 @@ column, alternating between ascending and descending order; clicking a row headi
 <p>
 
 <h3>Buttons</h3>
-
+<p>
+<center>
+<img SRC="Conc_window_buttons.png" ALT="The solution concentration panel buttons" width="500">
+<p>
+The buttons present in the <b><i>Solution Concentrations</i></b> window.
+</center>
+<p>
 <ul>
 <li>
 <b><i>Copy values</i></b>, active when exactly one row is selected, takes the values of that row.<p>
@@ -98,7 +110,14 @@ supply it, and prompting before overwriting an existing file.<p>
 <b><i>Save into data files</i></b> writes each curve's concentration, as <b><i>Conc:</i></b>, into the first line
 of the <b>.dat</b> file it was loaded from or last saved as, where it is read when the file is loaded again;
 nothing else in the file changes. The files are listed, and you are asked, before anything is written; curves
-without a concentration or without such a file are listed as not written. The values are also applied, as with
+without a concentration or without such a file are listed as not written.
+<p>
+<center>
+<img SRC="Conc_window_save_into_data_files.png" ALT="The solution concentration pop-up when saving into data files" width="500">
+<p>
+</center>
+
+The values are also applied, as with
 <b><i>Save values</i></b>, and the window stays open. See
 <a href="somo_SAS_data_utility.html#SaveIntoFiles">Saving the values into the data files</a>.<p>
 <li>
@@ -134,7 +153,7 @@ distribution. <br><a href=copyright.html>Copyright &copy; notice</a>.<br><br> Th
 </font>
 <p>
 <font face="helvetica" size="-1">
-Last modified on November 27, 2026
+Last modified on December 3, 2026
 </font>
 </body>
 </html>

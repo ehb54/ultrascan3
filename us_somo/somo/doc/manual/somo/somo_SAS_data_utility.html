@@ -38,7 +38,7 @@ Advanced buffer subtraction utility<p>
 </table>
 </h3>
 <p>
-<h3><center>Last updated: November 2026</center></h3><p>
+<h3><center>Last updated: December 2026</center></h3><p>
 </center>
 
 <hr>
@@ -278,17 +278,24 @@ of that point's reduced &chi;<sup>2</sup>, so that it becomes &radic;(&Sigma; <i
 the sample standard deviation divided by &radic;<i>n</i> for curves of equal &sigma;. This also includes variation the
 curves' own standard deviations do not, such as drift, but with few curves it is very uncertain. The saved header
 then says <i>sd of the mean from their scatter</i> instead of <i>sd of the mean propagated from their sd</i>, and the
-name of the result has <tt>avgs</tt> instead of <tt>avgp</tt> (see <a href="#Names">names</a>).<p>
+name of the result has <i>avgs</i> instead of <i>avgp</i> (see <a href="#Names">names</a>).<p>
 <li><b><i>Leave out spikes</i></b>, with <b><i>Spike threshold...</i></b> (6 by default): at each <i>q</i>, the curve whose
 point is farthest from the weighted mean of the other curves, in standard deviations of their difference, is left out
 of that point's average if it is more than the threshold away; this is repeated while three or more curves remain.
 It needs standard deviations on every curve, and relies on most of the curves being free of a spike at each
 <i>q</i>: where most of them have one, the test cannot tell the spikes from the others. The points left out, per curve, are listed in the <b><i>Messages</i></b>
-area. Their number and the frames (or curves) they came from are written into the saved header, and a <tt>d</tt> is
-added to the name's code (<tt>avgpd</tt>, <tt>avgsd</tt>).<p>
+area. Their number and the frames (or curves) they came from are written into the saved header, and a <i>d</i> is
+added to the name's code (<i>avgpd</i>, <i>avgsd</i>).<p>
 </ul>
+<p>
+<center>
+<img SRC="Average_buffer.png" ALT="Displaying the average of the selected buffer frames" width="900">
+<p>
+The average of the previously shown buffer frames, after selecting the <b><i>Err</i></b> checkbox.
+</center>
+<p>
 The saved header of an average lists the averaged curves: when their names are numbered frames, as ranges of
-frame numbers with any gaps (<i>e.g.</i> <tt>frames 00104-00110,00115</tt>) rather than every name. It also says
+frame numbers with any gaps (<i>e.g.</i> <i>frames 00104-00110,00115</i>) rather than every name. It also says
 which standard deviation the average has.
 The concentration of the result is the mean of those of the contributing curves;
 its PSV and <i>I</i>(0) standard are the means over the contributing curves that have one.<p>
@@ -335,8 +342,22 @@ interparticle interactions play no role, the curves of a series should scale wit
 error in a concentration (or in the intensity normalization) shows up as a ratio between two curves that
 differs from the ratio of their concentrations by the same factor at every <i>q</i>. If the concentrations
 were measured independently (e.g. by UV absorbance) and still disagree with the intensities, something other
-than the dilution is wrong.
+than the dilution is wrong.<p>
+This utility is demonstrated using a dilution series of the protein glucose isomerase collected in July 2019 at the B21 beamline of the Diamond Light Source Synchrotron (Harwell, UK) as a part of the Round Robin assessment of biomolecular small-angle scattering data reproducibility (Trewhella et al., Acta Cryst. (2022). D78, 1315-1336).
 <p>
+<center>
+<img SRC="Loaded_glucose_isomerase_with_conc.png" ALT="Displaying glucose isomerase dilution series" width="800">
+<p>
+Loading the seven dilutions of the glucose isomerase batch SAXS data. The <b><i>Concentrations</i></b> window has also been opened. 
+</center>
+<p>
+Pressing the <b><i>Check dilutions</i></b> button will open a new window:<p>
+<p>
+<center>
+<img SRC="Check_dilutions_opened.png" ALT="Check dilutions window with glucose isomerase dilution series" width="900">
+</center>
+<p>
+
 The window lists the selected curves, most concentrated first, with their stated concentration: the value in
 the <a href="#Conc">Concentrations</a> table or, when that is blank, the <i>Conc</i> found in the file header
 (the <i>Stated from</i> column says which). Where there is none the cell is red: double-click it and type the
@@ -350,7 +371,7 @@ a noisy reference, such as a dilute curve, does not bias the ratios, and fitting
 gives the inverse of fitting the curve to the reference.
 The table gives the ratio with its standard error (enlarged by the square root of the reduced
 &chi;<sup>2</sup> when that is above 1), the revised concentration (<i>ratio</i> &times; the reference's
-concentration) and its difference from the stated one, the offset and the reduced &chi;<sup>2</sup>.
+concentration), written with three decimals below 10 mg/ml and two from 10 mg/ml up (the value the new series gets), and its difference from the stated one, the offset and the reduced &chi;<sup>2</sup>.
 <ul>
 <li><b><i>Reference</i></b>: the curve whose concentration is taken as correct; by default the most
 concentrated. The intensities fix only the ratios between the curves: all the revised concentrations, and
@@ -362,20 +383,50 @@ common <i>q</i> range when it ends below 0.2 A<sup>-1</sup>) to the end of the <
 cover. Choose a range where interactions play no role and the curves are above the noise.<p>
 <li><b><i>Check range</i></b>: the same fit over a second range, by default from 0.03 A<sup>-1</sup> to the
 start of the fit range (leave it empty for none). When a curve's ratio over the check range differs from its
-ratio over the fit range by more than 2% plus three standard errors, the two cells are shown in red: the
+ratio over the fit range by more than 2% plus three standard errors, the two cells are shown in pink: the
 difference between that curve and the reference depends on <i>q</i>, so over the check range it is not just
 the concentration (interactions, aggregation, a subtraction problem). The revised value, from the fit range,
 is still offered. When most curves are flagged, the reference itself probably shows interactions over the
-check range: a concentrated reference often does, without affecting the high-<i>q</i> ratios.<p>
+check range: a concentrated reference often does, without affecting the high-<i>q</i> ratios. In the image below, the results obtained on the same series changing the <i>Fit</i> and the <i>Check</i> ranges are shown:<p>
+</ul>
+
+<p>
+<center>
+<img SRC="Check_dilutions_redone.png" ALT="Check dilutions window with glucose isomerase dilution series checked over a different range" width="900"><p>
+</center>
+<p>
+<ul>
 <li><b><i>Offset</i></b>: also fit a constant offset (on by default), e.g. for a small error in the buffer
 subtraction.<p>
 </ul>
+<p>
+Under the table, two average dilution factors (mean &plusmn; sd, two decimals) show whether an error is systematic:
+<ul>
+<li><b>revised / stated concentration</b>, over the curves other than the reference: a mean away from 1 with a small sd means that all the curves are off by the same factor relative to the reference, as when the dilutions are each made from one stock (or when the reference's own concentration is off);<p>
+<li><b>the step between successive curves</b> (their revised concentrations, the curves taken by stated concentration), next to the stated step: for serial dilutions, where a small error in each step adds up along the series, so that in the first factor the curves drift instead of sharing one value. When the stated steps are not all the same, their range is given; curves with the same stated concentration are repeats, not a step.<br>
+</ul>
+Both are computed from the unrounded revised concentrations; curves without a stated concentration are left out. The same line goes to the message area when the new series is made.<br>
+In the image above, it seems that the dilution steps were slightly smaller than the stated factor of 2, whether they were done directly from the starting stock or in a serial manner (with the sixth dilution not following a regular pattern as the others do), resulting in higher "real" concentrations at each dilution. The pink shaded areas indicate that besides the concentration factor the curves present significant differences in the low-<i>q</i> region.<p>
+<p>
 <b><i>Use revised</i></b> chooses, for each curve, which concentration goes with it: checked, the revised one;
-unchecked, the stated one. <b><i>Make the new series</i></b> lists the choices, asks for confirmation, and adds
-a copy <i>name</i><tt>_dc</tt> of each curve to the <a href="#Produced">Produced Data</a>: its intensities
+unchecked, the stated one.<p>
+<b><i>Make the new series</i></b> lists the choices, asks for confirmation:
+<p>
+<center>
+<img SRC="Save_new_conc_pop_up.png" ALT="Pop-up asking for confirming saving the revised Concentrations" width="500"><p>
+</center>
+<p>
+and adds a copy <i>name_dc</i> of each curve to the <a href="#Produced">Produced Data</a>: its intensities
 unchanged, its concentration the chosen one (in the Concentrations table, and in the file header once saved
 with <b><i>Save</i></b>), and a header line saying where the concentration came from. The original curves are
-not changed. After changing a concentration, the reference or the ranges, press <b><i>Fit</i></b> again.
+not changed. After changing a concentration, the reference or the ranges, press <b><i>Fit</i></b> again.<br>
+Below, a screenshot where the original glucose isomerase serial dilution <i>I</i>(<i>q</i>) and the same series with the concentrations adjusted are perfectly superimposed. The new filenames are present both in the <b><i>Data files</i></b> and in the <b><i>Produced</i></b> sections, and the progress is reported in the bottom-left window. The <b><i>Concentrations</i></b> panel has also been superimposed.
+<p>
+<center>
+<img SRC="Final_glucose_isomerase_with_conc.png" ALT="Final glucose isomerase dilution series with new concs." width="800">
+<p>
+</center>
+<p>
 <p>
 
 <hr>
@@ -397,9 +448,11 @@ the end of the solute's Guinier range, with
 [erf(<i>q R<sub>a</sub></i>/&radic;6)<sup>3</sup>/<i>q</i>]<sup><i>P</i></sup>
 </center>
 <p>
-a Guinier term for the solute (<i>I</i>(0) <i>G</i>, radius of gyration <i>R<sub>g</sub></i>) plus a
-Beaucage unified level for the large scatterer (radius of gyration <i>R<sub>a</sub></i>, power-law slope
-<i>P</i> between 1 and 4.5, the power law cut off at the solute's size). The fit ends at
+a Guinier term for the solute (<i>I</i>(0) <i>G</i>, radius of gyration <i>R<sub>g</sub></i>) plus one level
+of Beaucage's unified equation [1&ndash;3] for the large scatterer (radius of gyration <i>R<sub>a</sub></i>,
+power-law slope <i>P</i> between 1 and 4.5): its power law is cut off at high <i>q</i> by the solute's
+Guinier factor, as in Beaucage's form for several structural levels [2], also used by the Unified Fit of
+Irena [4]. The fit ends at
 <i>q</i> = 1.3/<i>R<sub>g</sub></i> (the factor can be changed), iterated as <i>R<sub>g</sub></i> is refitted;
 it is a Levenberg-Marquardt least squares weighted by the curve's standard deviations, started from several
 large-scatterer sizes and slopes.
@@ -425,6 +478,21 @@ the fit, the reliable limit and the splice. <b><i>Make corrected copies</i></b> 
 <i>name</i><tt>_upc</tt> of each curve with an upturn to the <a href="#Produced">Produced Data</a>, with the
 curve's concentration, PSV and <i>I</i>(0) standard, and a header line saying what was subtracted.
 <p>
+<b>References</b>
+<ol>
+<li>G. Beaucage and D. W. Schaefer (1994). Structural studies of complex systems using small-angle scattering: a
+unified Guinier/power-law approach. <i>J. Non-Cryst. Solids</i> <b>172-174</b>, 797-805.
+<a href="https://doi.org/10.1016/0022-3093(94)90581-9">doi:10.1016/0022-3093(94)90581-9</a><p>
+<li>G. Beaucage (1995). Approximations leading to a unified exponential/power-law approach to small-angle
+scattering. <i>J. Appl. Cryst.</i> <b>28</b>, 717-728.
+<a href="https://doi.org/10.1107/S0021889895005292">doi:10.1107/S0021889895005292</a><p>
+<li>G. Beaucage (1996). Small-angle scattering from polymeric mass fractals of arbitrary mass-fractal dimension.
+<i>J. Appl. Cryst.</i> <b>29</b>, 134-146.
+<a href="https://doi.org/10.1107/S0021889895011605">doi:10.1107/S0021889895011605</a><p>
+<li>J. Ilavsky and P. R. Jemian (2009). <i>Irena</i>: tool suite for modeling and analysis of small-angle
+scattering. <i>J. Appl. Cryst.</i> <b>42</b>, 347-353.
+<a href="https://doi.org/10.1107/S0021889809002222">doi:10.1107/S0021889809002222</a><p>
+</ol>
 
 <hr>
 
@@ -987,7 +1055,7 @@ distribution. <br><a href=copyright.html>Copyright &copy; notice</a>.<br><br> Th
 </font>
 <p>
 <font face="helvetica" size="-1">
-Last modified on November 27, 2026
+Last modified on December 6, 2026
 </font>
 </body>
 </html>
