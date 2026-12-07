@@ -147,6 +147,12 @@ public:
     virtual bool next() = 0;
     virtual QVariant value(unsigned index) = 0;
     virtual bool isConnected() = 0;
+    //! \brief The installation this connection reached, as "host[:port]/database",
+    //! or empty when it has not connected or cannot say.
+    virtual QString              instance() const
+    {
+       return {};
+    }
 
     // Guard a possibly-null connection pointer, reporting a formatted error.
     // Static, so it is safe to call before db is known to be non-null, and

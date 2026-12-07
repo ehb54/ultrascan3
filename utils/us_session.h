@@ -6,7 +6,10 @@
 #include <QRecursiveMutex>
 #include <QSharedPointer>
 #include <QString>
+#include <functional>
+#include <memory>
 
+#include "ius_authentication_provider.h"
 #include "ius_db_provider.h"
 #include "us_credential_source.h"
 #include "us_extern.h"
@@ -21,9 +24,9 @@
 //!
 //! Every member may be called from any thread; one mutex serializes them,
 //! and an unlock holds it while it asks, so other threads wait for the
-//! answer. The process-wide settings (store, prompt sources and provider)
-//! are made at startup; tests replace the whole session with
-//! US_SessionOverride.
+//! answer. The process-wide settings (store, prompt sources, database and
+//! authentication providers) are made at startup; tests replace the whole
+//! session with US_SessionOverride.
 class US_UTIL_EXTERN US_Session
 {
    public:
@@ -154,6 +157,21 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
 
+      //! \brief Makes the authentication provider for the connection an action
+      //! will use.
+      using AuthenticationFactory = std::function<std::unique_ptr<IUS_AuthenticationProvider>( IUS_DB2& )>;
+
+      //! \brief Who is signed in, for an action on this connection.
+      //! Asks anew every time and keeps no identity. Without an installed
+      //! factory it is the saved profile's person, read on the connection. An
+      //! installed factory that makes no provider yields Unavailable, never
+      //! the profile's person.
+      US_AuthenticationResult  resolveActor( IUS_DB2& db );
+
+      //! \brief Install what resolveActor() asks, at startup; null restores the
+      //! saved-profile provider.
+      void                     setAuthenticationFactory( AuthenticationFactory factory );
+
       //! \brief The format of the stored password hash.
       //! 1 is an unsalted SHA-1 of the Latin-1 bytes, also assumed when no
       //! format has been recorded.
@@ -165,6 +183,7 @@ class US_UTIL_EXTERN US_Session
       QString                                    accepted; // as entered in this process
       QList<QSharedPointer<US_CredentialSource>> prompt_sources;
       QSharedPointer<IUS_DBProvider>             provider;
+      AuthenticationFactory                      authentication_factory;
       Result                                     prompt_failure = Result::Ok; // Ok until a prompt-source unlock fails
 
       static QByteArray                          hashOf( const QString& password );

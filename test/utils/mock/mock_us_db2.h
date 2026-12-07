@@ -55,6 +55,7 @@ public:
     MOCK_METHOD(bool, next, (), (override));
     MOCK_METHOD(QVariant, value, (unsigned index), (override));
     MOCK_METHOD(bool, isConnected, (), (override));
+    MOCK_METHOD( QString, instance, (), ( const, override ) );
     MOCK_METHOD(int, numRows, (), (override));
 
     // Error handling methods

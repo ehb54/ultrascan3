@@ -26,7 +26,6 @@
 #include "us_crypto.h"
 #include "us_db2.h"
 #include "us_notify.h"
-#include "us_profile_authentication_provider.h"
 #include "us_session.h"
 
 #ifndef NO_DB
@@ -65,6 +64,13 @@ class ScriptedAuthentication : public IUS_AuthenticationProvider
 
       US_AuthenticationResult answer;
 };
+
+// Install a backend that gives whatever answer holds when it is asked.
+void substituteAuthentication( const US_AuthenticationResult& answer )
+{
+   US_Session::instance().setAuthenticationFactory(
+      [answer]( IUS_DB2& ) { return std::unique_ptr<IUS_AuthenticationProvider>( new ScriptedAuthentication( answer ) ); } );
+}
 } // namespace
 #endif
 
@@ -165,8 +171,14 @@ class US_BufferAuthLiveTest : public QObject
       {
          auto db = US_Session::instance().openDatabase();
          QVERIFY2( db->lastErrno() == US_DB2::OK, qPrintable( db->lastError() ) );
-         US_ProfileAuthenticationProvider provider( *db, US_ProfileAuthenticationProvider::profileInstance() );
-         const auto                       actor = provider.resolveSession();
+         // The instance comes from the connection, so settings that change
+         // after it opened do not relabel it.
+         const QStringList profile = US_Settings::defaultDB();
+         QStringList       other   = profile;
+         other[2]                  = "another_database";
+         US_Settings::set_defaultDB( other );
+         const auto actor = US_Session::instance().resolveActor( *db );
+         US_Settings::set_defaultDB( profile );
 
          qInfo() << "  actor: person" << actor.personID() << "level" << actor.userLevel() << "instance" << actor.instance()
                  << "| Alice" << alice << "Bob (selected)" << bob;
@@ -210,9 +222,8 @@ class US_BufferAuthLiveTest : public QObject
          QCOMPARE( stored( "live-alice-denied" ), 0 );
          QVERIFY2( lastMessage().contains( "Error making the DB connection" ), qPrintable( lastMessage() ) );
 
-         auto                             db = US_Session::instance().openDatabase();
-         US_ProfileAuthenticationProvider provider( *db, US_ProfileAuthenticationProvider::profileInstance() );
-         const auto                       actor = provider.resolveSession();
+         auto       db    = US_Session::instance().openDatabase();
+         const auto actor = US_Session::instance().resolveActor( *db );
          qInfo() << "  provider says:" << actor.message();
          QVERIFY( actor.status() == US_AuthenticationResult::Status::Refused );
          QCOMPARE( actor.personID(), 0 );
@@ -250,22 +261,20 @@ class US_BufferAuthLiveTest : public QObject
 
       void aSubstituteProviderStopsASaveRightAfterASuccess()
       {
-         int                                    investigator = bob;
-         int                                    from_db      = 1;
-         US_Buffer                              buffer;
-         US_BufferGuiNew                        panel( &investigator, &from_db, &buffer );
-         QSharedPointer<ScriptedAuthentication> substitute(
-            new ScriptedAuthentication( US_AuthenticationResult::authenticated( "test/instance", alice, 2 ) ) );
-         panel.setAuthenticationProvider( substitute );
+         int             investigator = bob;
+         int             from_db      = 1;
+         US_Buffer       buffer;
+         US_BufferGuiNew panel( &investigator, &from_db, &buffer );
+         substituteAuthentication( US_AuthenticationResult::authenticated( "test/instance", alice, 2 ) );
 
          QVERIFY( us3_test::createComponent( panel, "live-substitute-first" ) );
          QCOMPARE( stored( "live-substitute-first" ), 1 );
 
-         substitute->answer = US_AuthenticationResult::unavailable( "substitute: unavailable" );
+         substituteAuthentication( US_AuthenticationResult::unavailable( "substitute: unavailable" ) );
          QVERIFY( !us3_test::createComponent( panel, "live-substitute-unavailable" ) );
-         substitute->answer = US_AuthenticationResult::refused( "substitute: refused" );
+         substituteAuthentication( US_AuthenticationResult::refused( "substitute: refused" ) );
          QVERIFY( !us3_test::createComponent( panel, "live-substitute-refused" ) );
-         substitute->answer = US_AuthenticationResult::cancelled( "substitute: cancelled" );
+         substituteAuthentication( US_AuthenticationResult::cancelled( "substitute: cancelled" ) );
          QVERIFY( !us3_test::createComponent( panel, "live-substitute-cancelled" ) );
 
          QCOMPARE( stored( "live-substitute-unavailable" ), 0 );
@@ -287,13 +296,17 @@ class US_BufferAuthLiveTest : public QObject
                   return US_AuthenticationResult::authenticated( "test/instance", test->alice, 4 );
                }
          };
-         QSharedPointer<DemoteWhenAsked> substitute( new DemoteWhenAsked );
-         substitute->test             = this;
+         US_Session::instance().setAuthenticationFactory(
+            [this]( IUS_DB2& )
+            {
+               std::unique_ptr<DemoteWhenAsked> substitute( new DemoteWhenAsked );
+               substitute->test = this;
+               return std::unique_ptr<IUS_AuthenticationProvider>( std::move( substitute ) );
+            } );
          int             investigator = bob;
          int             from_db      = 1;
          US_Buffer       buffer;
          US_BufferGuiNew panel( &investigator, &from_db, &buffer );
-         panel.setAuthenticationProvider( substitute );
 
          QVERIFY( us3_test::createComponent( panel, "live-server-denied" ) );
          QCOMPARE( stored( "live-server-denied" ), 0 );
@@ -328,15 +341,16 @@ class US_BufferAuthLiveTest : public QObject
          layout.addWidget( &panel );
          connect( &offline,
                   &QCheckBox::toggled,
-                  [&]( bool on )
+                  []( bool on )
                   {
-                     QSharedPointer<IUS_AuthenticationProvider> substitute;
                      if ( on )
                      {
-                        substitute.reset(
-                           new ScriptedAuthentication( US_AuthenticationResult::unavailable( "substitute: unavailable" ) ) );
+                        substituteAuthentication( US_AuthenticationResult::unavailable( "substitute: unavailable" ) );
                      }
-                     panel.setAuthenticationProvider( substitute );
+                     else
+                     {
+                        US_Session::instance().setAuthenticationFactory( {} );
+                     }
                   } );
          connect( &create, &QPushButton::clicked, [&] { QMetaObject::invokeMethod( &panel, "create_new_buffer_component" ); } );
          panel.init_buffer();

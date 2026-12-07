@@ -9,7 +9,7 @@
 #include "us_investigator.h"
 #include "us_math2.h"
 #include "us_notify.h"
-#include "us_profile_authentication_provider.h"
+#include "us_session.h"
 #include "us_settings.h"
 #include "us_table.h"
 #include "us_util.h"
@@ -1456,9 +1456,7 @@ void US_BufferGuiNew::create_new_buffer_component() {
 
    // The signed-in person, asked on the connection the save uses. The selected
    // investigator (personID) has no say in what is permitted.
-   US_ProfileAuthenticationProvider profile( *db, US_ProfileAuthenticationProvider::profileInstance() );
-   IUS_AuthenticationProvider&      authentication = authentication_provider ? *authentication_provider : profile;
-   const US_AuthenticationResult    actor          = authentication.resolveSession();
+   const US_AuthenticationResult actor = US_Session::instance().resolveActor( *db );
    if ( !actor.isAuthenticated() )
    {
       US_Notify::warning( this,

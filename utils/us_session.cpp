@@ -8,6 +8,7 @@
 
 #include "us_db2.h"
 #include "us_global.h"
+#include "us_profile_authentication_provider.h"
 #include "us_settings.h"
 
 namespace
@@ -324,6 +325,32 @@ bool US_Session::hasProvider() const
 {
    QMutexLocker locked( &mutex );
    return !provider.isNull();
+}
+
+US_AuthenticationResult US_Session::resolveActor( IUS_DB2& db )
+{
+   // Ask outside the lock, so other threads do not wait on the server.
+   AuthenticationFactory factory;
+   {
+      QMutexLocker locked( &mutex );
+      factory = authentication_factory;
+   }
+   if ( !factory )
+   {
+      return US_ProfileAuthenticationProvider( db ).resolveSession();
+   }
+   const std::unique_ptr<IUS_AuthenticationProvider> authentication = factory( db );
+   if ( !authentication )
+   {
+      return US_AuthenticationResult::unavailable( QStringLiteral( "No authentication provider is available." ) );
+   }
+   return authentication->resolveSession();
+}
+
+void US_Session::setAuthenticationFactory( AuthenticationFactory factory )
+{
+   QMutexLocker locked( &mutex );
+   authentication_factory = std::move( factory );
 }
 
 QByteArray US_Session::hashOf( const QString& password )

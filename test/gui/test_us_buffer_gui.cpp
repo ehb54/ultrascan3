@@ -144,6 +144,10 @@ class RecordingDatabase : public US_DB2
       {
          return true;
       }
+      QString instance() const override
+      {
+         return "recording/db";
+      }
       int lastErrno() override
       {
          return status;
@@ -180,18 +184,27 @@ class RecordingProvider : public IUS_DBProvider
       ServerLog& log;
 };
 
-// Stands in for another sign-in backend; it knows nothing about connections.
+// Stands in for another sign-in backend.
+struct ScriptedSignIn
+{
+      US_AuthenticationResult answer = US_AuthenticationResult::authenticated( "test/instance", 5, 2 );
+      int                     asked  = 0;
+};
+
 class ScriptedAuthentication : public IUS_AuthenticationProvider
 {
    public:
-      US_AuthenticationResult answer = US_AuthenticationResult::authenticated( "test/instance", 5, 2 );
-      int                     asked  = 0;
+      explicit ScriptedAuthentication( ScriptedSignIn& script ) : script( script )
+      {
+      }
 
       US_AuthenticationResult resolveSession() override
       {
-         ++asked;
-         return answer;
+         ++script.asked;
+         return script.answer;
       }
+
+      ScriptedSignIn& script;
 };
 #endif
 
@@ -297,10 +310,10 @@ class US_BufferGuiTest : public QObject
       void aSubstituteProviderReplacesTheDefault()
       {
          NewComponent action;
-         auto         substitute = action.substitute();
+         auto&        substitute = action.substitute();
 
          QVERIFY( action.run() );
-         QCOMPARE( substitute->asked, 1 );
+         QCOMPARE( substitute.asked, 1 );
          QCOMPARE( action.log.saves(), 1 );
          QVERIFY( action.log.calls.filter( "get_user_info" ).isEmpty() );
       }
@@ -320,8 +333,8 @@ class US_BufferGuiTest : public QObject
          QFETCH( int, outcome );
          QFETCH( QString, title );
          NewComponent action;
-         auto         substitute = action.substitute();
-         substitute->answer      = denial( outcome );
+         auto&        substitute = action.substitute();
+         substitute.answer       = denial( outcome );
 
          QVERIFY( !action.run() );
          QCOMPARE( action.log.saves(), 0 );
@@ -339,13 +352,13 @@ class US_BufferGuiTest : public QObject
          QFETCH( int, outcome );
          QFETCH( QString, title );
          NewComponent action;
-         auto         substitute = action.substitute();
+         auto&        substitute = action.substitute();
          QVERIFY( action.run() );
          QCOMPARE( action.log.saves(), 1 );
 
-         substitute->answer = denial( outcome );
+         substitute.answer = denial( outcome );
          QVERIFY( !action.run() );
-         QCOMPARE( substitute->asked, 2 );
+         QCOMPARE( substitute.asked, 2 );
          QCOMPARE( action.log.saves(), 1 );
          QVERIFY2( action.lastMessage().startsWith( title ), qPrintable( action.lastMessage() ) );
       }
@@ -353,8 +366,8 @@ class US_BufferGuiTest : public QObject
       void aNullSubstituteRestoresTheDefault()
       {
          NewComponent action;
-         action.substitute()->answer = US_AuthenticationResult::unavailable( "offline" );
-         action.panel.setAuthenticationProvider( {} );
+         action.substitute().answer = US_AuthenticationResult::unavailable( "offline" );
+         US_Session::instance().setAuthenticationFactory( {} );
 
          QVERIFY( action.run() );
          QCOMPARE( action.log.calls.filter( "get_user_info" ).size(), 1 );
@@ -393,11 +406,13 @@ class US_BufferGuiTest : public QObject
                US_Settings::set_defaultDB( {} );
             }
 
-            QSharedPointer<ScriptedAuthentication> substitute()
+            // Installed on the session; the panel is not told.
+            ScriptedSignIn& substitute()
             {
-               QSharedPointer<ScriptedAuthentication> provider( new ScriptedAuthentication );
-               panel.setAuthenticationProvider( provider );
-               return provider;
+               US_Session::instance().setAuthenticationFactory(
+                  [this]( IUS_DB2& )
+                  { return std::unique_ptr<IUS_AuthenticationProvider>( new ScriptedAuthentication( script ) ); } );
+               return script;
             }
             // Whether the component dialog was shown.
             bool run()
@@ -409,6 +424,7 @@ class US_BufferGuiTest : public QObject
                return notifier->messages.value( notifier->messages.size() - 1 );
             }
 
+            ScriptedSignIn                    script;
             US_SessionOverride                session{ QSharedPointer<MemoryStore>( new MemoryStore ) };
             ServerLog                         log;
             QSharedPointer<RecordingNotifier> notifier{ new RecordingNotifier };
