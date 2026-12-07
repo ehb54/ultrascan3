@@ -1,12 +1,10 @@
 //! \file us_database.cpp
 #include "us_database.h"
-#include "us_crypto.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
 #include "us_gui_settings.h"
 #include "us_help.h"
 #include "us_local_server.h"
-#include "us_passwd.h"
 #include "us_session.h"
 #include "us_settings.h"
 
@@ -26,11 +24,12 @@ US_Database::US_Database( QWidget* w, Qt::WindowFlags flags )
   setWindowTitle( "Database Configuration" );
   setAttribute( Qt::WA_DeleteOnClose );
 
-  if ( !US_Session::isPasswordSet() )
+  security = US_Session::instance().securityProvider();
+
+  const QString unavailable = security->unavailableReason();
+  if ( !unavailable.isEmpty() )
   {
-     QMessageBox::information( this,
-        tr( "No master password" ),
-        tr( "The Master Password has not been set." ) );
+     QMessageBox::information( this, tr( "Passwords Unavailable" ), unavailable );
      close();
   }
 
@@ -150,6 +149,15 @@ US_Database::US_Database( QWidget* w, Qt::WindowFlags flags )
       &US_Database::values_updated);
   topbox->addLayout( details );
 
+  if ( !typed_here() )
+  {
+     for ( QLineEdit* field : { le_password, le_investigator_pw } )
+     {
+        field->setEnabled( false );
+        field->setPlaceholderText( tr( "From your secret source" ) );
+     }
+  }
+
   //Pushbuttons
   row = 0;
   int col = 0;
@@ -224,9 +232,10 @@ void US_Database::select_db( QListWidgetItem* entry )
   QString item = entry->text().remove( " (default)" );
   DbgLv( 1 ) << "USCFG: seldb: item" << item;
 
-  // Get the master PW
-  US_Passwd pw;
-  QString master_pw = pw.getPasswd();
+  if ( typed_here() )
+  {
+     US_DBProvider::signIn( this );
+  }
   QString email     = dblist.at( 0 ).at( 6 );
   if ( email.isEmpty() )
   {
@@ -260,17 +269,17 @@ void US_Database::select_db( QListWidgetItem* entry )
       le_host              ->setText( dblist.at( i ).at( 3 ) );
       le_investigator_email->setText( dblist.at( i ).at( 6 ) );
 
-      // DB Logon PW
-      QString cipher    = dblist.at( i ).at( 4 );
-      QString iv        = dblist.at( i ).at( 5 );
-      QString pw_string = US_Crypto::decrypt( cipher, master_pw, iv );
-      le_password->setText( pw_string );
-
-      // DB Internal PW
-      cipher    = dblist.at( i ).at( 7 );
-      iv        = dblist.at( i ).at( 8 );
-      pw_string = US_Crypto::decrypt( cipher, master_pw, iv );
-      le_investigator_pw->setText( pw_string );
+      if ( typed_here() )
+      {
+         // A password that cannot be read is left blank to be typed again.
+         QString value;
+         QString error;
+         security->passwords()->read( IUS_PasswordStore::Secret::Database, dblist.at( i ), value, error );
+         le_password->setText( value );
+         value.clear();
+         security->passwords()->read( IUS_PasswordStore::Secret::Person, dblist.at( i ), value, error );
+         le_investigator_pw->setText( value );
+      }
       values_updated();
       uuid = dblist.at( i ).at( 9 );
 //qDebug() << "USCFG: dbl 0,6,9"
@@ -370,7 +379,7 @@ void US_Database::check_add()
   {
     problems << status;
   }
-  status = validate_value( le_password, "password" );
+  status = typed_here() ? validate_value( le_password, "password" ) : QString();
   if ( ! status.isEmpty() )
   {
     problems << status;
@@ -390,7 +399,7 @@ void US_Database::check_add()
   {
     problems << status;
   }
-  status = validate_value( le_investigator_pw, "investigator password" );
+  status = typed_here() ? validate_value( le_investigator_pw, "investigator password" ) : QString();
   if ( ! status.isEmpty() )
   {
     problems << status;
@@ -413,16 +422,10 @@ void US_Database::check_add()
     }
   }
 
-  // Get the master PW
-  US_Passwd pw;
-  QString   master_pw = pw.getPasswd();
-
-  // Encrypt the DB and investigator passwords with the master password
-  QString     password = le_password->text();
-  QStringList pw_list  = US_Crypto::encrypt( password , master_pw );
-
-  password             = le_investigator_pw->text();
-  QStringList inv_pw   = US_Crypto::encrypt( password, master_pw );
+  if ( !US_DBProvider::signIn( this ) )
+  {
+     return;
+  }
 
   // Save the DB entry
   dblist = US_Settings::databases();
@@ -435,13 +438,14 @@ void US_Database::check_add()
      {
         db.replace( 1, le_username->text() );
         db.replace( 2, le_dbname  ->text() );
-        db.replace( 3, le_host    ->text() );
-        db.replace( 4, pw_list.at( 0 )     );  // Encrypted password
-        db.replace( 5, pw_list.at( 1 )     );  // Initialization vector
+        db.replace( 3, le_host->text() );
         db.replace( 6, le_investigator_email->text() );
-        db.replace( 7, inv_pw.at( 0 )      );
-        db.replace( 8, inv_pw.at( 1 )      );
         db.replace( 9, uuid                );
+
+        if ( !save_passwords( db ) )
+        {
+           return;
+        }
 
         dblist.replace( i, db );
         updated = true;
@@ -452,16 +456,13 @@ void US_Database::check_add()
   if ( ! updated )
   {
     QStringList entry;
-    entry << le_description->text()
-          << le_username->text()
-          << le_dbname->text()
-          << le_host->text()
-          << pw_list.at( 0 )
-          << pw_list.at( 1 )
-          << le_investigator_email->text()
-          << inv_pw.at( 0 )
-          << inv_pw.at( 1 )
-          << uuid;
+    entry << le_description->text() << le_username->text() << le_dbname->text() << le_host->text() << QString() << QString()
+          << le_investigator_email->text() << QString() << QString() << uuid;
+
+    if ( !save_passwords( entry ) )
+    {
+       return;
+    }
 
     dblist << entry;
   }
@@ -691,22 +692,71 @@ void US_Database::values_updated() const
   QStringList problems;
   problems << validate_value( le_description, "description" );
   problems << validate_value( le_username, "database username" );
-  problems << validate_value( le_password, "database password" );
+  if ( typed_here() )
+  {
+     problems << validate_value( le_password, "database password" );
+  }
   problems << validate_value( le_dbname, "database name" );
   problems << validate_value( le_host, "database host address" );
   problems << validate_value( le_investigator_email, "investigator email" );
-  problems << validate_value( le_investigator_pw, "investigator password" );
+  if ( typed_here() )
+  {
+     problems << validate_value( le_investigator_pw, "investigator password" );
+  }
   qDebug() << "USCFG: values_updated: status" << problems.join( "\n" );
+}
+
+bool US_Database::typed_here() const
+{
+   return security->passwords() != nullptr && security->passwords()->editable();
+}
+
+bool US_Database::save_passwords( QStringList& entry )
+{
+   QString error;
+   if ( security->passwords() == nullptr ||
+        security->passwords()->write( entry, le_password->text(), le_investigator_pw->text(), error ) )
+   {
+      return true;
+   }
+   QMessageBox::warning( this, tr( "Passwords Unavailable" ), error );
+   return false;
+}
+
+bool US_Database::form_passwords( QString& database, QString& person, QString& error ) const
+{
+   if ( typed_here() )
+   {
+      database = le_password->text();
+      person   = le_investigator_pw->text();
+      return true;
+   }
+
+   if ( security->passwords() == nullptr )
+   {
+      error = tr( "This sign-in method uses no database passwords, so a profile cannot be tested here." );
+      return false;
+   }
+
+   const QStringList entry = { le_description->text(),
+                               le_username->text(),
+                               le_dbname->text(),
+                               le_host->text(),
+                               QString(),
+                               QString(),
+                               le_investigator_email->text(),
+                               QString(),
+                               QString(),
+                               uuid };
+   return security->passwords()->read( IUS_PasswordStore::Secret::Database, entry, database, error ) &&
+          security->passwords()->read( IUS_PasswordStore::Secret::Person, entry, person, error );
 }
 
 bool US_Database::test_connect( )
 {
-   if ( le_host              ->text().isEmpty() ||
-        le_dbname            ->text().isEmpty() ||
-        le_username          ->text().isEmpty() ||
-        le_password          ->text().isEmpty() ||
+   if ( le_host->text().isEmpty() || le_dbname->text().isEmpty() || le_username->text().isEmpty() ||
         le_investigator_email->text().isEmpty() ||
-        le_investigator_pw   ->text().isEmpty() )
+        ( typed_here() && ( le_password->text().isEmpty() || le_investigator_pw->text().isEmpty() ) ) )
    {
       QMessageBox::warning( this,
         tr( "Missing Data" ),
@@ -715,15 +765,16 @@ bool US_Database::test_connect( )
       return false;
    }
 
+   QString database_pw;
+   QString person_pw;
    QString error;
    US_DB2  db;
 //qDebug() << "USCFG: call test_secure...  db" << &db;
-   bool ok = db.test_secure_connection(
-               le_host              ->text(), le_dbname         ->text(),
-               le_username          ->text(), le_password       ->text(),
-               le_investigator_email->text(), le_investigator_pw->text(),
-               error );
-//qDebug() << "USCFG:  ok=" << ok;
+   bool    ok =
+      form_passwords( database_pw, person_pw, error ) &&
+      db.test_secure_connection(
+         le_host->text(), le_dbname->text(), le_username->text(), database_pw, le_investigator_email->text(), person_pw, error );
+   //qDebug() << "USCFG:  ok=" << ok;
    if ( ok )
    {
       uuid = db.value( 0 ).toString();   // Set class variable uuid

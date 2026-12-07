@@ -119,6 +119,16 @@ class US_UTIL_EXTERN US_Settings
     //! \brief Set the format of the master password hash
     static void               set_UltraScanPWFormat( int );
 
+    //! \brief The security provider's name (see US_SecurityRegistry). Empty
+    //! means the master password.
+    static QString            securityProvider( void );
+    static void               set_securityProvider( const QString& );
+
+    //! \brief The program and arguments the "keychain" provider runs.
+    static QStringList        securitySecretCommand( void );
+    static void               set_securitySecretCommand( const QStringList& );
+
+
     // Misc
     
     //! \brief Get the temperature tolerance for runs

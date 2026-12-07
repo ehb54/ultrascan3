@@ -58,8 +58,12 @@ HEADERS      = us_ana_profile.h   \
                us_model.h         \
                us_noise.h         \
                us_pcsa_modelrec.h \
-               us_profile_authentication_provider.h \
                us_profile_person_verifier.h \
+               us_keychain_provider.h \
+               us_master_password_provider.h \
+               us_password_provider.h \
+               us_security_registry.h \
+               us_level_authorization.h \
                us_project.h       \
                us_protocol_util.h \
                us_report.h        \
@@ -129,8 +133,12 @@ SOURCES      = us_ana_profile.cpp   \
                us_model.cpp         \
                us_noise.cpp         \
                us_pcsa_modelrec.cpp \
-               us_profile_authentication_provider.cpp \
                us_profile_person_verifier.cpp \
+               us_keychain_provider.cpp \
+               us_master_password_provider.cpp \
+               us_password_provider.cpp \
+               us_security_registry.cpp \
+               us_level_authorization.cpp \
                us_project.cpp       \
                us_protocol_util.cpp \
                us_report.cpp        \

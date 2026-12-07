@@ -1,6 +1,6 @@
-//! \file ius_authentication_provider.h
-#ifndef IUS_AUTHENTICATION_PROVIDER_H
-#define IUS_AUTHENTICATION_PROVIDER_H
+//! \file us_authentication_result.h
+#ifndef US_AUTHENTICATION_RESULT_H
+#define US_AUTHENTICATION_RESULT_H
 
 #include <QString>
 
@@ -85,19 +85,6 @@ class US_AuthenticationResult
       QString instance_id;
       int     person_id  = 0;
       int     user_level = 0;
-};
-
-//! \brief Establishes who is signed in to the desktop, so callers need not
-//! know how. Connections stay with IUS_DBProvider.
-class IUS_AuthenticationProvider
-{
-   public:
-      virtual ~IUS_AuthenticationProvider() = default;
-
-      //! \brief Establish or resolve the signed-in session.
-      //! Callers ask for each protected action and keep no earlier answer.
-      //! This is ordinary identity, not the fresh confirmation a signature needs.
-      virtual US_AuthenticationResult resolveSession() = 0;
 };
 
 #endif

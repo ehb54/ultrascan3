@@ -25,6 +25,7 @@
 #include "us_component_dialog_driver.h"
 #include "us_crypto.h"
 #include "us_db2.h"
+#include "us_master_password_provider.h"
 #include "us_notify.h"
 #include "us_session.h"
 
@@ -50,14 +51,14 @@ class RecordingNotifier : public US_Notifier
       QStringList messages;
 };
 
-class ScriptedAuthentication : public IUS_AuthenticationProvider
+class ScriptedAuthentication : public US_MasterPasswordProvider
 {
    public:
       explicit ScriptedAuthentication( const US_AuthenticationResult& answer ) : answer( answer )
       {
       }
 
-      US_AuthenticationResult resolveSession() override
+      US_AuthenticationResult identify( IUS_DB2& ) override
       {
          return answer;
       }
@@ -68,8 +69,7 @@ class ScriptedAuthentication : public IUS_AuthenticationProvider
 // Install a backend that gives whatever answer holds when it is asked.
 void substituteAuthentication( const US_AuthenticationResult& answer )
 {
-   US_Session::instance().setAuthenticationFactory(
-      [answer]( IUS_DB2& ) { return std::unique_ptr<IUS_AuthenticationProvider>( new ScriptedAuthentication( answer ) ); } );
+   US_Session::instance().setSecurityProvider( QSharedPointer<ScriptedAuthentication>( new ScriptedAuthentication( answer ) ) );
 }
 } // namespace
 #endif
@@ -286,23 +286,19 @@ class US_BufferAuthLiveTest : public QObject
       // connection's own person.
       void theStoredProcedureStillDecidesTheSave()
       {
-         class DemoteWhenAsked : public IUS_AuthenticationProvider
+         class DemoteWhenAsked : public US_MasterPasswordProvider
          {
             public:
                US_BufferAuthLiveTest*  test = nullptr;
-               US_AuthenticationResult resolveSession() override
+               US_AuthenticationResult identify( IUS_DB2& ) override
                {
                   test->setLevel( alice_guid, 1 );
                   return US_AuthenticationResult::authenticated( "test/instance", test->alice, 4 );
                }
          };
-         US_Session::instance().setAuthenticationFactory(
-            [this]( IUS_DB2& )
-            {
-               std::unique_ptr<DemoteWhenAsked> substitute( new DemoteWhenAsked );
-               substitute->test = this;
-               return std::unique_ptr<IUS_AuthenticationProvider>( std::move( substitute ) );
-            } );
+         QSharedPointer<DemoteWhenAsked> substitute( new DemoteWhenAsked );
+         substitute->test = this;
+         US_Session::instance().setSecurityProvider( substitute );
          int             investigator = bob;
          int             from_db      = 1;
          US_Buffer       buffer;
@@ -349,7 +345,7 @@ class US_BufferAuthLiveTest : public QObject
                      }
                      else
                      {
-                        US_Session::instance().setAuthenticationFactory( {} );
+                        US_Session::instance().setSecurityProvider( {} );
                      }
                   } );
          connect( &create, &QPushButton::clicked, [&] { QMetaObject::invokeMethod( &panel, "create_new_buffer_component" ); } );

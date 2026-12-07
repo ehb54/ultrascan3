@@ -1,6 +1,7 @@
 //! \file us_passwd.cpp
 #include "us_passwd.h"
 #include "us_credential_source.h"
+#include "us_db_provider.h"
 #include "us_notify.h"
 #include "us_session.h"
 #include <QApplication>
@@ -124,21 +125,17 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
    QMap<QString, QString> form_map;
    QString                pw;
 
-   // See if the master pasword has been set
-   if ( !US_Session::isPasswordSet() )
+   // What proves who is signing: the master password unless configured otherwise
+   const QSharedPointer<IUS_SecurityProvider> security    = US_Session::instance().securityProvider();
+   const QString                              unavailable = security->signingUnavailableReason();
+   if ( !unavailable.isEmpty() )
    {
-      US_Notify::information( anchor_window( this ), tr( "Password Error" ), tr( "The Master Password has not been set." ) );
+      US_Notify::information( anchor_window( this ), tr( "Password Error" ), unavailable );
 
       return form_map;
    }
-
-   if ( !US_Session::isHashFormatKnown() )
-   {
-      US_Notify::information(
-         anchor_window( this ), tr( "Password Error" ), US_Session::describe( US_Session::Result::UnknownFormat ) );
-
-      return form_map;
-   }
+   const QString   secret_label = security->signingLabel().isEmpty() ? QString() : security->signingLabel() + ":";
+   US_DialogPrompt prompt( anchor_window( this ) );
 
    bool reject_chosen = false;
 
@@ -158,7 +155,12 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
 
       // Add the lineEdits with their respective labels
       QList<QLineEdit*> fields;
-      QStringList       form_labels = { "User:", "Comment:", "Master Password:" };
+      QStringList       form_labels = { "User:", "Comment:" };
+      QLineEdit*        secret_edit = nullptr;
+      if ( !secret_label.isEmpty() )
+      {
+         form_labels << secret_label;
+      }
       for ( int i = 0; i < form_labels.size(); ++i )
       {
          QLineEdit* lineEdit = us_lineedit();
@@ -169,9 +171,10 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
          lineEdit->setAccessibleName( form_labels[i].left( form_labels[i].length() - 1 ) );
          label->setBuddy( lineEdit );
 
-         if ( form_labels[i] == "Master Password:" )
+         if ( form_labels[i] == secret_label )
          {
             lineEdit->setEchoMode( QLineEdit::Password );
+            secret_edit = lineEdit;
          }
 
 
@@ -219,7 +222,7 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
          foreach ( QLineEdit* lineEdit, fields )
          {
             // The password is checked here and never returned to the caller.
-            if ( lineEdit->objectName() == "Master Password:" )
+            if ( lineEdit == secret_edit )
             {
                pw = lineEdit->text();
                continue;
@@ -251,9 +254,16 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
       }
 
       // Check the password; a sign-off never uses or updates the cached unlock.
-      const bool pw_ok = US_Session::instance().confirm( title, pw ) == US_Session::Result::Ok;
+      const US_SigningResult confirmation = security->reconfirm( title, pw, prompt );
 
-      if ( pw_ok && !form_map["Comment:"].isEmpty() )
+      if ( confirmation.status() == US_SigningResult::Status::Unavailable )
+      {
+         US_Notify::critical( anchor_window( this ), tr( "Signing Unavailable" ), confirmation.message() );
+         form_map.clear();
+         break;
+      }
+
+      if ( confirmation.isConfirmed() && !form_map["Comment:"].isEmpty() )
       {
          break;
       }

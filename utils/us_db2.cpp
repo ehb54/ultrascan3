@@ -259,108 +259,50 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       return false;
    }
 
-   QString user     = defaultDB.at( 1 );
-   QString dbname   = defaultDB.at( 2 );
-   QString host     = defaultDB.at( 3 );
-   QString cipher   = defaultDB.at( 4 );
-   QString iv       = defaultDB.at( 5 );  // Initialization vector
+   const QString password = US_Crypto::decrypt( defaultDB.at( 4 ), masterPW, defaultDB.at( 5 ) );
+   const QString own      = US_Crypto::decrypt( defaultDB.at( 7 ), masterPW, defaultDB.at( 8 ) );
 
-   QString password = US_Crypto::decrypt( cipher, masterPW, iv );
-   const bool config_status = configure_ssl( err );
-   if ( ! config_status ) {
-      db_errno = NOT_CONNECTED;
-      error = QString( "Connect open error:\n" ) + err;
-      err = error;
-      return false;
-   }
-   try
+   return connectProfile( defaultDB, password, own, err );
+}
+
+bool US_DB2::connectProfile( const QStringList& profile,
+                             const QString&     databasePassword,
+                             const QString&     personPassword,
+                             QString&           err )
+{
+   if ( profile.size() < 10 )
    {
-      // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
-      //   multiple result sets from a single stored procedure. It is required
-      //   for any stored procedure that returns result sets.
-      QString uhost  = host.section( ":", 0, 0 ).simplified();
-      int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
-
-      connected = mysql_real_connect(
-                  db,
-                  uhost   .toLatin1().constData(),
-                  user    .toLatin1().constData(),
-                  password.toLatin1().constData(),
-                  dbname  .toLatin1().constData(),
-                  uport, NULL, CLIENT_MULTI_STATEMENTS );
- 
+      err = "US_DB2 error: DB not configured";
    }
-
-   catch ( std::exception &e )
+   else if ( connectAuthenticated(
+                profile.at( 3 ), profile.at( 2 ), profile.at( 1 ), databasePassword, profile.at( 9 ), personPassword, err ) )
    {
-      db_errno = NOT_CONNECTED;
-      error = e.what();
-      err = "US_DB2: uncaught exception " + error;
-      return false;
-   }
-
-   db_errno = OK;
-   error = "";
-   inTransaction        = false;
-   rolledBackByDeadlock = false;
-
-   if ( ! connected )
-   {
-      db_errno = NOT_CONNECTED;
-      error = QString( "Connect open error: " ) + mysql_error( db );
-      err = error;
-      return false;
-   }
-
-   reached = installationName( host, dbname );
-
-   email  = defaultDB.at( 6 );  // Save for later
-
-   // DB Internal PW
-   cipher = defaultDB.at( 7 );
-   iv     = defaultDB.at( 8 );
-   userPW = US_Crypto::decrypt( cipher, masterPW, iv );
-   guid   = defaultDB.at( 9 );
-
-   // validate_user takes (guid, email, password), so the password goes in the
-   // first caller-argument slot and the empty email in the password slot.
-   QString q = composeQuery( "CALL", QStringList() << "validate_user" << userPW, guid, QString() );
-
-   this->query( q );
-
-   if ( db_errno != OK )
-   {
-      // The server refused the login, so there is no connection to use
-      connected = false;
-      err       = error;
-      return false;
-   }
-   
-   next();  // Setup for calling routine to just use value()
-
-   // See if email was changed in the database
-   if ( email != this->value( 1 ).toString() )
-   {
-      QList< QStringList > dbinfo = US_Settings::databases();
-
-      for ( int i = 0; i < dbinfo.size(); i++ )
+      // See if email was changed in the database
+      if ( email != profile.at( 6 ) )
       {
-         QStringList info = dbinfo.at( i );
-         
-         if ( info.at( 9 ) == guid )  // Found it
-         {
-            email = this->value( 1 ).toString();
-            info.replace( 6, email );
-            US_Settings::set_defaultDB( info );  // Update the current DB 
-            dbinfo.replace( i, info );
-            break;
-         }
-      }
+         QList<QStringList> dbinfo = US_Settings::databases();
 
-      US_Settings::set_databases( dbinfo );  // Update the full DB list
+         for ( int i = 0; i < dbinfo.size(); i++ )
+         {
+            QStringList info = dbinfo.at( i );
+
+            if ( info.at( 9 ) == guid ) // Found it
+            {
+               info.replace( 6, email );
+               US_Settings::set_defaultDB( info ); // Update the current DB
+               dbinfo.replace( i, info );
+               break;
+            }
+         }
+
+         US_Settings::set_databases( dbinfo ); // Update the full DB list
+      }
+      return true;
    }
 
-   return connected;
+   db_errno = NOT_CONNECTED;
+   error    = "US_DB2 error: could not connect\n" + err;
+   return false;
 }
 #endif
 
@@ -426,6 +368,12 @@ bool US_DB2::connect(
 #endif
 
 #ifdef NO_DB
+bool US_DB2::connectProfile( const QStringList&, const QString&, const QString&, QString& err )
+{
+   err = "Database support is disabled";
+   return false;
+}
+
 bool US_DB2::connectAuthenticated( const QString&,
                                    const QString&,
                                    const QString&,

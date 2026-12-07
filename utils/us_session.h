@@ -9,12 +9,16 @@
 #include <functional>
 #include <memory>
 
-#include "ius_authentication_provider.h"
+#include "ius_authorization_provider.h"
 #include "ius_db_provider.h"
+#include "ius_security_provider.h"
 #include "us_credential_source.h"
 #include "us_extern.h"
 
-//! \brief The process's unlocked state for the master password.
+//! \brief The process's unlocked state for the master password, and where the
+//! security mechanisms are chosen: one IUS_SecurityProvider for authentication
+//! and one IUS_AuthorizationProvider. A configured name that is not known
+//! fails; it is never replaced by another mechanism.
 //!
 //! Unlocking checks a candidate against the hash US_Settings stores and
 //! caches the accepted password where every UltraScan process of this user
@@ -145,9 +149,8 @@ class US_UTIL_EXTERN US_Session
       [[nodiscard]] Result     unlockWithPromptSources();
 
       //! \brief A database connection from the current provider; never null.
-      //! Without an installed provider, connects with the saved profile and
-      //! the master password; when none was entered that fails at once,
-      //! without contacting the server.
+      //! Without an installed connection provider, the security provider
+      //! connects to the saved profile.
       std::unique_ptr<IUS_DB2> openDatabase();
 
       //! \brief Install the provider openDatabase() uses, at startup; null
@@ -157,20 +160,21 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
 
-      //! \brief Makes the authentication provider for the connection an action
-      //! will use.
-      using AuthenticationFactory = std::function<std::unique_ptr<IUS_AuthenticationProvider>( IUS_DB2& )>;
+      //! \brief The identity mechanism in use; never null. Unless one is
+      //! installed, the name in US_SECURITY_PROVIDER, else in
+      //! US_Settings::securityProvider(), else "master-password".
+      QSharedPointer<IUS_SecurityProvider>      securityProvider();
+      //! \brief Install a provider; null returns to the configuration.
+      void                                      setSecurityProvider( QSharedPointer<IUS_SecurityProvider> provider );
 
-      //! \brief Who is signed in, for an action on this connection.
-      //! Asks anew every time and keeps no identity. Without an installed
-      //! factory it is the saved profile's person, read on the connection. An
-      //! installed factory that makes no provider yields Unavailable, never
-      //! the profile's person.
-      US_AuthenticationResult  resolveActor( IUS_DB2& db );
+      //! \brief Who is signed in, for an action on this connection, as the
+      //! security provider identifies it. Asks anew every time.
+      US_AuthenticationResult                   resolveActor( IUS_DB2& db );
 
-      //! \brief Install what resolveActor() asks, at startup; null restores the
-      //! saved-profile provider.
-      void                     setAuthenticationFactory( AuthenticationFactory factory );
+      //! \brief Who may do what; never null.
+      QSharedPointer<IUS_AuthorizationProvider> authorization();
+      //! \brief Install an authorization provider; null restores user levels.
+      void                                      setAuthorization( QSharedPointer<IUS_AuthorizationProvider> provider );
 
       //! \brief The format of the stored password hash.
       //! 1 is an unsalted SHA-1 of the Latin-1 bytes, also assumed when no
@@ -183,7 +187,10 @@ class US_UTIL_EXTERN US_Session
       QString                                    accepted; // as entered in this process
       QList<QSharedPointer<US_CredentialSource>> prompt_sources;
       QSharedPointer<IUS_DBProvider>             provider;
-      AuthenticationFactory                      authentication_factory;
+      QSharedPointer<IUS_SecurityProvider>       installed_security;
+      QSharedPointer<IUS_SecurityProvider>       configured_security;
+      QString                                    configured_name;
+      QSharedPointer<IUS_AuthorizationProvider>  authorization_provider;
       Result                                     prompt_failure = Result::Ok; // Ok until a prompt-source unlock fails
 
       static QByteArray                          hashOf( const QString& password );

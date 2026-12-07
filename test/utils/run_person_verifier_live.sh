@@ -19,7 +19,8 @@ image=${US3_PAM_IMAGE:-us-pam-mariadb:1182}
 pam_pw=${US3_PAM_PASSWORD:-pam-linux-pw}
 
 test_bin=$(find "$build" -type f -name test_us_utils_db -perm -u+x | head -1)
-[[ -n $test_bin ]] || { echo "Build first: scripts/build.sh TEST" >&2; exit 1; }
+setup_bin=$(find "$build" -type f -name test_us_database_setup_live -perm -u+x | head -1)
+[[ -n $test_bin && -n $setup_bin ]] || { echo "Build first: scripts/build.sh TEST" >&2; exit 1; }
 
 work=$(mktemp -d)
 name=us3-verify-live-$$
@@ -94,9 +95,26 @@ export US3_VERIFY_PAM_INSTANCE=127.0.0.1:$port/$database
 US3_VERIFY_PAM_PERSON_ID=$(sql -N "$database" -e "SELECT personID FROM people WHERE userNamePAM = 'pamuser'")
 export US3_VERIFY_PAM_PERSON_ID
 
+# Stands in for a keychain or secrets manager: <which> <server/database> <account>
+cat >"$work/secrets" <<'SH'
+#!/bin/sh
+case "$1:$3" in
+  database:us3php) printf '%s\n' "$US3_VERIFY_SHARED_PASSWORD" ;;
+  database:pamuser) printf '%s\n' "$US3_VERIFY_PAM_PASSWORD" ;;
+  person:alice@example.invalid) printf '%s\n' "$US3_VERIFY_ALICE_PASSWORD" ;;
+  person:pat@example.invalid) ;;
+  *) exit 1 ;;
+esac
+SH
+chmod 700 "$work/secrets"
+export US3_VERIFY_SECRET_COMMAND=$work/secrets
+
 status=0
 # No terminal input: a PAM prompt must fail rather than wait.
 "$test_bin" --gtest_filter='PersonVerifierLive.*' </dev/null >"$work/output" 2>&1 || status=1
+
+echo "--- Database Setup without a master password" >>"$work/output"
+"$setup_bin" </dev/null >>"$work/output" 2>&1 || status=1
 
 echo "--- stopping the PAM backend" >>"$work/output"
 docker exec "$name" sh -c 'kill $(cat /var/run/sssd.pid)'

@@ -191,17 +191,30 @@ struct ScriptedSignIn
       int                     asked  = 0;
 };
 
-class ScriptedAuthentication : public IUS_AuthenticationProvider
+// Built on the interface alone: no passwords, no master password.
+class ScriptedAuthentication : public IUS_SecurityProvider
 {
    public:
       explicit ScriptedAuthentication( ScriptedSignIn& script ) : script( script )
       {
       }
 
-      US_AuthenticationResult resolveSession() override
+      US_AuthenticationResult identify( IUS_DB2& ) override
       {
          ++script.asked;
          return script.answer;
+      }
+      std::unique_ptr<IUS_DB2> connect( const QStringList& ) override
+      {
+         return nullptr; // the tests install the connection
+      }
+      QString signingLabel() const override
+      {
+         return {};
+      }
+      US_SigningResult reconfirm( const QString&, const QString&, IUS_Prompt& ) override
+      {
+         return US_SigningResult::unavailable( "not used" );
       }
 
       ScriptedSignIn& script;
@@ -367,7 +380,7 @@ class US_BufferGuiTest : public QObject
       {
          NewComponent action;
          action.substitute().answer = US_AuthenticationResult::unavailable( "offline" );
-         US_Session::instance().setAuthenticationFactory( {} );
+         US_Session::instance().setSecurityProvider( {} );
 
          QVERIFY( action.run() );
          QCOMPARE( action.log.calls.filter( "get_user_info" ).size(), 1 );
@@ -409,9 +422,8 @@ class US_BufferGuiTest : public QObject
             // Installed on the session; the panel is not told.
             ScriptedSignIn& substitute()
             {
-               US_Session::instance().setAuthenticationFactory(
-                  [this]( IUS_DB2& )
-                  { return std::unique_ptr<IUS_AuthenticationProvider>( new ScriptedAuthentication( script ) ); } );
+               US_Session::instance().setSecurityProvider(
+                  QSharedPointer<ScriptedAuthentication>( new ScriptedAuthentication( script ) ) );
                return script;
             }
             // Whether the component dialog was shown.

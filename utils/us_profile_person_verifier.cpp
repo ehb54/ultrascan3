@@ -6,7 +6,6 @@
 #include <QUuid>
 #include <utility>
 
-#include "us_crypto.h"
 #include "us_db2.h"
 #include "us_settings.h"
 
@@ -60,19 +59,12 @@ US_ProfilePersonVerifier::US_ProfilePersonVerifier( Connect connect, const QStri
 {
 }
 
-US_ProfilePersonVerifier US_ProfilePersonVerifier::forDefaultProfile( const QString& masterKey )
+US_ProfilePersonVerifier US_ProfilePersonVerifier::forDefaultProfile( const QString& databasePassword )
 {
    const QStringList profile = US_Settings::defaultDB();
-   // Without a profile and a master key there is no password to log in with,
-   // and confirm() answers Unavailable.
-   QString           password;
-   if ( profile.size() > 9 && !masterKey.isEmpty() )
-   {
-      password = US_Crypto::decrypt( profile.at( 4 ), masterKey, profile.at( 5 ) );
-   }
-   return US_ProfilePersonVerifier( [profile]( const QString& databasePassword, const QString& personPassword )
-                                    { return loginAs( profile, databasePassword, personPassword ); },
-                                    password );
+   return US_ProfilePersonVerifier( [profile]( const QString& database, const QString& person )
+                                    { return loginAs( profile, database, person ); },
+                                    databasePassword );
 }
 
 US_PersonConfirmation US_ProfilePersonVerifier::confirm( const US_AuthenticationResult& actor, const QString& secret )

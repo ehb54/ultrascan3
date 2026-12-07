@@ -1,11 +1,11 @@
 //! \file test_us_authentication_provider.cpp
-// The authentication result's contract, the saved-profile provider on a
-// given connection, and how the session picks a provider. test/gui/test_us_buffer_auth_live.cpp runs the provider
-// against a real server.
+// The authentication result's contract, how the password providers identify a
+// connection's person, and how the session asks its provider.
+// test/gui/test_us_buffer_auth_live.cpp runs this against a real server.
 
 #include "mock_us_db2.h"
 #include "qt_test_base.h"
-#include "us_profile_authentication_provider.h"
+#include "us_master_password_provider.h"
 #include "us_session.h"
 
 using ::testing::Eq;
@@ -73,8 +73,8 @@ TEST_F( ProfileAuthentication, ReadsThePersonAndLevelFromTheGivenConnection )
    InSequence sequence;
    expectPerson( 12, 3 );
 
-   US_ProfileAuthenticationProvider provider( db );
-   const auto                       result = provider.resolveSession();
+   US_MasterPasswordProvider provider;
+   const auto                result = provider.identify( db );
    ASSERT_TRUE( result.isAuthenticated() );
    EXPECT_EQ( QString( "lims.example/uslims3_a" ), result.instance() );
    EXPECT_EQ( 12, result.personID() );
@@ -88,7 +88,7 @@ TEST_F( ProfileAuthentication, DistinguishesARefusalFromAnUnavailableAnswer )
       { IUS_DB2::BADPASS, Status::Refused },           { IUS_DB2::NOTPERMITTED, Status::Refused },
       { IUS_DB2::NOT_CONNECTED, Status::Unavailable }, { IUS_DB2::DBERROR, Status::Unavailable }
    };
-   US_ProfileAuthenticationProvider provider( db );
+   US_MasterPasswordProvider provider;
    for ( const auto& item : cases )
    {
       SCOPED_TRACE( item.first );
@@ -96,7 +96,7 @@ TEST_F( ProfileAuthentication, DistinguishesARefusalFromAnUnavailableAnswer )
       expectQuery( item.first );
       EXPECT_CALL( db, lastError() ).WillOnce( Return( QString( "the server's reason" ) ) );
 
-      const auto result = provider.resolveSession();
+      const auto result = provider.identify( db );
       expectNoActor( result, item.second );
       EXPECT_EQ( QString( "the server's reason" ), result.message() );
    }
@@ -109,8 +109,8 @@ TEST_F( ProfileAuthentication, AnAnswerWithoutAPersonIsUnavailable )
    EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
    EXPECT_CALL( db, lastError() ).WillOnce( Return( QString() ) );
 
-   US_ProfileAuthenticationProvider provider( db );
-   expectNoActor( provider.resolveSession(), Status::Unavailable );
+   US_MasterPasswordProvider provider;
+   expectNoActor( provider.identify( db ), Status::Unavailable );
 }
 
 TEST_F( ProfileAuthentication, KeepsNoActorFromAnEarlierAnswer )
@@ -120,9 +120,9 @@ TEST_F( ProfileAuthentication, KeepsNoActorFromAnEarlierAnswer )
    expectQuery( IUS_DB2::NOT_CONNECTED );
    EXPECT_CALL( db, lastError() ).WillOnce( Return( QString( "gone" ) ) );
 
-   US_ProfileAuthenticationProvider provider( db );
-   ASSERT_TRUE( provider.resolveSession().isAuthenticated() );
-   expectNoActor( provider.resolveSession(), Status::Unavailable );
+   US_MasterPasswordProvider provider;
+   ASSERT_TRUE( provider.identify( db ).isAuthenticated() );
+   expectNoActor( provider.identify( db ), Status::Unavailable );
 }
 
 TEST_F( ProfileAuthentication, AConnectionThatCannotSayWhereItIsHasNoActor )
@@ -131,17 +131,19 @@ TEST_F( ProfileAuthentication, AConnectionThatCannotSayWhereItIsHasNoActor )
    InSequence sequence;
    expectPerson( 12, 4 );
 
-   US_ProfileAuthenticationProvider provider( db );
-   expectNoActor( provider.resolveSession(), Status::Unavailable );
+   US_MasterPasswordProvider provider;
+   expectNoActor( provider.identify( db ), Status::Unavailable );
 }
 
-class FixedAuthentication : public IUS_AuthenticationProvider
+class FixedIdentity : public US_MasterPasswordProvider
 {
    public:
-      US_AuthenticationResult resolveSession() override
+      US_AuthenticationResult identify( IUS_DB2& connection ) override
       {
+         asked_about << &connection;
          return US_AuthenticationResult::authenticated( "other/backend", 31, 2 );
       }
+      QList<IUS_DB2*> asked_about;
 };
 
 class SessionActor : public ProfileAuthentication
@@ -162,37 +164,28 @@ TEST_F( SessionActor, IsTheProfilePersonByDefault )
    EXPECT_EQ( QString( "lims.example/uslims3_a" ), actor.instance() );
 }
 
-TEST_F( SessionActor, ComesFromAProviderMadeForTheOperationsConnectionEveryTime )
+TEST_F( SessionActor, IsAskedOfTheInstalledProviderForEachConnectionEveryTime )
 {
-   QList<IUS_DB2*> made_for;
-   session.setAuthenticationFactory(
-      [&made_for]( IUS_DB2& connection )
-      {
-         made_for << &connection;
-         return std::unique_ptr<IUS_AuthenticationProvider>( new FixedAuthentication );
-      } );
+   const QSharedPointer<FixedIdentity> provider( new FixedIdentity );
+   session.setSecurityProvider( provider );
 
-   // The strict mock fails if the connection is asked who it is.
+   // The strict mock fails if the connection is queried behind its back.
    EXPECT_EQ( 31, session.resolveActor( db ).personID() );
    EXPECT_EQ( 31, session.resolveActor( db ).personID() );
-   EXPECT_EQ( QList<IUS_DB2*>( { &db, &db } ), made_for );
+   EXPECT_EQ( QList<IUS_DB2*>( { &db, &db } ), provider->asked_about );
+
+   session.setSecurityProvider( {} );
+   InSequence sequence;
+   expectPerson( 12, 3 );
+   EXPECT_EQ( 12, session.resolveActor( db ).personID() );
 }
 
-TEST_F( SessionActor, IsUnavailableWhenTheInstalledFactoryMakesNoProvider )
+TEST_F( SessionActor, IsUnavailableUnderAnUnknownProvider )
 {
-   session.setAuthenticationFactory( []( IUS_DB2& ) { return std::unique_ptr<IUS_AuthenticationProvider>(); } );
+   qputenv( "US_SECURITY_PROVIDER", "no-such-provider" );
 
    // No fallback to the profile: the strict mock would see the query.
    expectNoActor( session.resolveActor( db ), Status::Unavailable );
-}
-
-TEST_F( SessionActor, ReturnsToTheProfilePersonWhenTheFactoryIsRemoved )
-{
-   session.setAuthenticationFactory( []( IUS_DB2& ) { return std::unique_ptr<IUS_AuthenticationProvider>(); } );
-   session.setAuthenticationFactory( {} );
-   InSequence sequence;
-   expectPerson( 12, 3 );
-
-   EXPECT_EQ( 12, session.resolveActor( db ).personID() );
+   qunsetenv( "US_SECURITY_PROVIDER" );
 }
 } // namespace
