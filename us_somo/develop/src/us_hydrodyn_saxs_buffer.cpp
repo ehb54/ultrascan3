@@ -2597,6 +2597,10 @@ void US_Hydrodyn_Saxs_Buffer::zero_sd_resolve()
       if ( keep_e )
       {
          f_errors[ name ] = e;
+         // corrected: also a produced curve, not saved yet, its header saying what was done, so Save can write it
+         f_header[ name ] = " " + descs[ k ] + ": " + what;
+         to_created( name );
+         what += us_tr( "; the curve is also in the produced data, not saved yet" );
       }
       else
       {

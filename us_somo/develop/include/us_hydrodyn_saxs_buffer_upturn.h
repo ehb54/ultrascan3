@@ -29,7 +29,7 @@ using namespace std;
 // subtraction to be reliable, the user is asked whether to cut those points or keep them (noted).
 // With a common start q set, every copy starts there instead (so a series shares its q range): a curve without an
 // upturn is copied unchanged, and the points kept below a curve's reliable limit have their errors increased by how
-// far the term exceeds the reliable fraction of the solute's intensity.
+// far the term exceeds the reliable fraction of the solute's intensity, at most to a multiple of the error at that limit.
 
 class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
 {
@@ -74,6 +74,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       QLineEdit *                     le_end_sd;
       QLineEdit *                     le_rel;
       QLineEdit *                     le_start;
+      QLineEdit *                     le_sd_max;
       QPushButton *                   pb_fit;
       QTableWidget *                  t_results;
       QComboBox *                     cmb_curve;
@@ -93,6 +94,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       QTableWidgetItem *              cell( const QString & text, bool numeric = true );
       double                          rel_fraction();                   // le_rel, 0.25 when not valid
       bool                            common_start( double & q_start ); // le_start: 0 when empty; false when not valid
+      bool                            sd_max_factor( double & k );      // le_sd_max: 0 when empty (no limit); false when not valid
 
    private slots:
       void                            fit();

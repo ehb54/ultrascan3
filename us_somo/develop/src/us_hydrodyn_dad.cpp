@@ -2159,6 +2159,10 @@ void US_Hydrodyn_Dad::zero_sd_resolve()
       if ( keep_e )
       {
          f_errors[ name ] = e;
+         // corrected: also a produced curve, not saved yet, its header saying what was done, so Save can write it
+         f_header[ name ] = " " + descs[ k ] + ": " + what;
+         to_created( name );
+         what += us_tr( "; the curve is also in the produced data, not saved yet" );
       }
       else
       {
@@ -4250,7 +4254,7 @@ bool US_Hydrodyn_Dad::save_file( QString file, bool &cancel, bool &overwrite_all
       //    .arg( f_header.count( file ) ? f_header[ file ] : QString( "" ) )
       //    ;
 
-      ts << QString( windowTitle() + us_tr( " %1data: %2%3%4%5%6%7%8%9%10%11%12%13%14%15%16%17%18%19%20%21%22%23%24%25%26%27\n" ) )
+      ts << QString( windowTitle() + us_tr( " %1data: %2%3%4%5%6%7%8%9%10%11%12%13%14%15%16%17%18%19%20%21%22%23%24%25%26\n" ) )
          .arg( ( f_is_time.count( file ) && f_is_time[ file ] ? "Frame " : "" ) )
          .arg( file )
          .arg( units )
@@ -4267,7 +4271,6 @@ bool US_Hydrodyn_Dad::save_file( QString file, bool &cancel, bool &overwrite_all
          .arg( f_e_nucleon_ratio.count( file ) ? QString( " Electron/nucleon ratio Z/A: %1" ).arg( f_e_nucleon_ratio[ file ] ) : QString("") )
          .arg( f_nucleon_mass.count( file ) ? QString( " Nucleon mass: %1 [g]" ).arg( f_nucleon_mass[ file ] ) : QString("") )
          .arg( f_solvent_e_dens.count( file ) ? QString( " Solvent e density: %1 [e A^-3]" ).arg( f_solvent_e_dens[ file ] ) : QString("") )
-         .arg( f_header.count( file ) ? f_header[ file ] : QString( "" ) )
          .arg( dad_angles.loaded_filename.isEmpty() ? QString("") : QString( " Angles loaded from:%1" ).arg( dad_angles.loaded_filename ) )
          .arg( f_ri_corr.count( file ) ? QString( " RI-Corr scatt. angle:%1"  ).arg( f_ri_corr[ file ] ) : QString( "" ) )
          .arg( f_ri_corrs.count( file ) ? QString( " RI-Corr scatt. angles:%1"  ).arg( f_ri_corrs[ file ] ) : QString( "" ) )
@@ -6391,7 +6394,7 @@ void US_Hydrodyn_Dad::view()
                //    .arg( f_header.count( file ) ? f_header[ file ] : QString( "" ) )
                //    ;
 
-               text += QString( windowTitle() + us_tr( " %1data: %2%3%4%5%6%7%8%9%10%11%12%13%14%15%16%17%18%19%20%21%22%23%24%25%26%27\n" ) )
+               text += QString( windowTitle() + us_tr( " %1data: %2%3%4%5%6%7%8%9%10%11%12%13%14%15%16%17%18%19%20%21%22%23%24%25%26\n" ) )
                   .arg( ( f_is_time.count( file ) && f_is_time[ file ] ? "Frame " : "" ) )
                   .arg( file )
                   .arg( units )
@@ -6408,7 +6411,6 @@ void US_Hydrodyn_Dad::view()
                   .arg( f_e_nucleon_ratio.count( file ) ? QString( " Electron/nucleon ratio Z/A: %1" ).arg( f_e_nucleon_ratio[ file ] ) : QString("") )
                   .arg( f_nucleon_mass.count( file ) ? QString( " Nucleon mass: %1 [g]" ).arg( f_nucleon_mass[ file ] ) : QString("") )
                   .arg( f_solvent_e_dens.count( file ) ? QString( " Solvent e density: %1 [e A^-3]" ).arg( f_solvent_e_dens[ file ] ) : QString("") )
-                  .arg( f_header.count( file ) ? f_header[ file ] : QString( "" ) )
                   .arg( dad_angles.loaded_filename.isEmpty() ? QString("") : QString( " Angles loaded from:%1" ).arg( dad_angles.loaded_filename ) )
                   .arg( f_ri_corr.count( file ) ? QString( " RI-Corr scatt. angle:%1"  ).arg( f_ri_corr[ file ] ) : QString( "" ) )
                   .arg( f_ri_corrs.count( file ) ? QString( " RI-Corr scatt. angles:%1"  ).arg( f_ri_corrs[ file ] ) : QString( "" ) )
