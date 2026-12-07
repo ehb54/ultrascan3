@@ -87,3 +87,13 @@ us3_add_gui_test(test_us_investigator_gui
         LABELS
             gui
         )
+
+# Skips without a server; run_buffer_auth_live.sh provides a disposable one.
+us3_add_gui_test(test_us_buffer_auth_live
+        SOURCES
+            test_us_buffer_auth_live.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
