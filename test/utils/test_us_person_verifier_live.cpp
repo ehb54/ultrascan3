@@ -1,0 +1,192 @@
+//! \file test_us_person_verifier_live.cpp
+// US_ProfilePersonVerifier against a server with the US3 procedures and PAM,
+// with the saved profile and the session as a desktop program has them.
+// It changes account flags, so it needs a disposable database;
+// run_person_verifier_live.sh makes one. It skips without
+// US3_VERIFY_DB_HOST.
+
+#include "qt_test_base.h"
+#include "us_crypto.h"
+#include "us_db2.h"
+#include "us_profile_person_verifier.h"
+#include "us_session.h"
+#include "us_settings.h"
+
+#include <QSharedPointer>
+#include <QStringList>
+#include <memory>
+
+namespace
+{
+#ifndef NO_DB
+using Status = US_PersonConfirmation::Status;
+using Method = US_PersonConfirmation::Method;
+
+const QString master     = "synthetic-master";
+const QString alice_guid = "aaaaaaaa-0000-0000-0000-000000000001";
+const QString bob_guid   = "bbbbbbbb-0000-0000-0000-000000000002";
+const QString pat_guid   = "dddddddd-0000-0000-0000-000000000004";
+const QString admin_guid = "cccccccc-0000-0000-0000-000000000003";
+
+class PersonVerifierLive : public QtTestBase
+{
+   protected:
+      void SetUp() override
+      {
+         host = qEnvironmentVariable( "US3_VERIFY_DB_HOST" );
+         if ( host.isEmpty() )
+         {
+            GTEST_SKIP() << "US3_VERIFY_DB_HOST not set; see run_person_verifier_live.sh";
+         }
+         QString error;
+         ASSERT_TRUE( admin.connectAuthenticated(
+            host, database(), env( "ADMIN_USER" ), env( "ADMIN_PASSWORD" ), admin_guid, env( "ADMIN_PASSWORD" ), error ) )
+            << error.toStdString();
+         sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
+         sql( QString( "UPDATE people SET userlevel = 4 WHERE personGUID = '%1'" ).arg( admin_guid ) );
+         session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
+         US_Session::instance().storeMasterPassword( master );
+      }
+
+      static QString env( const char* name )
+      {
+         return qEnvironmentVariable( QByteArray( "US3_VERIFY_" ).append( name ).constData() );
+      }
+      static QString database()
+      {
+         return env( "DB_NAME" );
+      }
+      void sql( const QString& statement )
+      {
+         admin.rawQuery( statement );
+      }
+
+      // Save a profile as us_config does.
+      void useProfile( const QString& user, const QString& databasePassword, const QString& guid, const QString& personPassword )
+      {
+         const QStringList account = US_Crypto::encrypt( databasePassword, master );
+         const QStringList person  = US_Crypto::encrypt( personPassword, master );
+         US_Settings::set_defaultDB(
+            { "Disposable", user, database(), host, account[0], account[1], "", person[0], person[1], guid } );
+      }
+      void useAlice()
+      {
+         useProfile( env( "SHARED_USER" ), env( "SHARED_PASSWORD" ), alice_guid, env( "ALICE_PASSWORD" ) );
+      }
+      void useBob()
+      {
+         useProfile( env( "SHARED_USER" ), env( "SHARED_PASSWORD" ), bob_guid, env( "BOB_PASSWORD" ) );
+      }
+      void usePat()
+      {
+         useProfile( env( "PAM_USER" ), env( "PAM_PASSWORD" ), pat_guid, "unused" );
+      }
+      static US_AuthenticationResult signIn()
+      {
+         auto db = US_Session::instance().openDatabase();
+         EXPECT_EQ( US_DB2::OK, db->lastErrno() ) << db->lastError().toStdString();
+         return US_Session::instance().resolveActor( *db );
+      }
+
+      static US_PersonConfirmation confirm( const US_AuthenticationResult& actor, const QString& secret )
+      {
+         return US_ProfilePersonVerifier::forDefaultProfile( US_Session::instance().masterKey() ).confirm( actor, secret );
+      }
+
+      US_DB2                              admin;
+      std::unique_ptr<US_SessionOverride> session;
+      QString                             host;
+};
+
+TEST_F( PersonVerifierLive, TwoPeopleSharingADatabaseLoginEachConfirmOnlyAsThemselves )
+{
+   useAlice();
+   const auto alice = signIn();
+   ASSERT_TRUE( alice.isAuthenticated() ) << alice.message().toStdString();
+   EXPECT_EQ( Method::Password, confirm( alice, env( "ALICE_PASSWORD" ) ).method() );
+   EXPECT_EQ( Status::Refused, confirm( alice, env( "BOB_PASSWORD" ) ).status() );
+   EXPECT_EQ( Status::Refused, confirm( alice, env( "SHARED_PASSWORD" ) ).status() );
+   EXPECT_EQ( Status::Refused, confirm( alice, master ).status() );
+   EXPECT_EQ( Status::Refused, confirm( alice, "" ).status() );
+
+   useBob();
+   const auto bob = signIn();
+   ASSERT_TRUE( bob.isAuthenticated() );
+   EXPECT_TRUE( confirm( bob, env( "BOB_PASSWORD" ) ).isConfirmed() );
+   EXPECT_EQ( Status::Refused, confirm( bob, env( "ALICE_PASSWORD" ) ).status() );
+   // Alice's earlier sign-in with Bob's profile now saved is not Bob's.
+   EXPECT_EQ( Status::Refused, confirm( alice, env( "BOB_PASSWORD" ) ).status() );
+}
+
+TEST_F( PersonVerifierLive, APamPersonConfirmsOnlyWithThePamPassword )
+{
+   usePat();
+   const auto pat = signIn();
+   ASSERT_TRUE( pat.isAuthenticated() ) << pat.message().toStdString();
+
+   // Why the verifier probes: over the saved login the server takes any
+   // person password for a PAM account.
+   US_DB2  db;
+   QString error;
+   EXPECT_TRUE(
+      db.connectAuthenticated( host, database(), env( "PAM_USER" ), env( "PAM_PASSWORD" ), pat_guid, "not-a-password", error ) )
+      << error.toStdString();
+
+   EXPECT_EQ( Method::Pam, confirm( pat, env( "PAM_PASSWORD" ) ).method() );
+   EXPECT_EQ( Status::Refused, confirm( pat, "not-a-password" ).status() );
+   EXPECT_EQ( Status::Refused, confirm( pat, env( "ALICE_PASSWORD" ) ).status() );
+   EXPECT_EQ( Status::Refused, confirm( pat, master ).status() );
+}
+
+TEST_F( PersonVerifierLive, ADisabledInactiveOrLowLevelPersonCannotConfirm )
+{
+   useAlice();
+   const auto alice = signIn();
+   usePat();
+   const auto pat = signIn();
+   for ( const char* change : { "account_enabled = 0", "activated = 0", "userlevel = 1" } )
+   {
+      SCOPED_TRACE( change );
+      sql( QString( "UPDATE people SET %1" ).arg( change ) );
+      usePat();
+      EXPECT_EQ( Status::Refused, confirm( pat, env( "PAM_PASSWORD" ) ).status() );
+      useAlice();
+      EXPECT_EQ( Status::Refused, confirm( alice, env( "ALICE_PASSWORD" ) ).status() );
+      sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
+      EXPECT_TRUE( confirm( alice, env( "ALICE_PASSWORD" ) ).isConfirmed() );
+   }
+}
+
+TEST_F( PersonVerifierLive, ConfirmingChangesNoSettingsAndNoUnlock )
+{
+   useAlice();
+   const auto        alice    = signIn();
+   const QStringList profile  = US_Settings::defaultDB();
+   const auto        profiles = US_Settings::databases();
+
+   confirm( alice, env( "ALICE_PASSWORD" ) );
+   confirm( alice, "not-a-password" );
+
+   EXPECT_EQ( profile, US_Settings::defaultDB() );
+   EXPECT_EQ( profiles, US_Settings::databases() );
+   EXPECT_EQ( master, US_Session::instance().masterKey() );
+}
+
+// The runner stops the PAM backend before running only this test.
+TEST_F( PersonVerifierLive, NeverConfirmsWhilePamIsDown )
+{
+   if ( env( "PAM_STOPPED" ) != "1" )
+   {
+      GTEST_SKIP() << "PAM is running";
+   }
+   // The actor signed in while PAM still worked.
+   const auto        actor   = US_AuthenticationResult::authenticated( env( "PAM_INSTANCE" ), env( "PAM_PERSON_ID" ).toInt(), 2 );
+   const QStringList account = US_Crypto::encrypt( env( "PAM_PASSWORD" ), master );
+   US_Settings::set_defaultDB(
+      { "Disposable", env( "PAM_USER" ), database(), host, account[0], account[1], "", "00", "00", pat_guid } );
+
+   EXPECT_FALSE( confirm( actor, env( "PAM_PASSWORD" ) ).isConfirmed() );
+   EXPECT_FALSE( confirm( actor, "not-a-password" ).isConfirmed() );
+}
+#endif
+} // namespace
