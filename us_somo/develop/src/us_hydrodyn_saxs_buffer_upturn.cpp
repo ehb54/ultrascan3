@@ -192,7 +192,8 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
                                  "A curve without an upturn is left as it is.\n"
                                  "With All copies start at q set, every copy starts at that q instead, and each curve without an upturn "
                                  "is copied unchanged from it, so a series keeps one q range; the points kept below a curve's reliable "
-                                 "limit have their SD increased by how much the upturn exceeds the reliable fraction of the solute's I(q)." ), this );
+                                 "limit have their SD increased by how much the upturn exceeds the reliable fraction of the solute's I(q), "
+                                 "at most to a multiple of the SD at that limit." ), this );
    lbl_info->setWordWrap( true );
    lbl_info->setPalette( PALET_LABEL );
    AUTFBACK( lbl_info );
@@ -205,8 +206,10 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    QLabel * lbl_rel    = new QLabel( us_tr( "  Reliable where the upturn is at most" ), this );
    QLabel * lbl_rel2   = new QLabel( us_tr( "x the solute's I(q)" ), this );
    QLabel * lbl_start  = new QLabel( us_tr( "  All copies start at q" ), this );
-   QLabel * labels[]   = { lbl_q_from, lbl_qrg, lbl_end, lbl_end2, lbl_rel, lbl_rel2, lbl_start };
-   for ( int k = 0; k < 7; k++ )
+   QLabel * lbl_sd_max = new QLabel( us_tr( "  SDs below the reliable limit at most" ), this );
+   QLabel * lbl_sd_max2 = new QLabel( us_tr( "x the SD at the limit" ), this );
+   QLabel * labels[]   = { lbl_q_from, lbl_qrg, lbl_end, lbl_end2, lbl_rel, lbl_rel2, lbl_start, lbl_sd_max, lbl_sd_max2 };
+   for ( int k = 0; k < 9; k++ )
    {
       labels[ k ]->setPalette( PALET_NORMAL );
       AUTFBACK( labels[ k ] );
@@ -218,6 +221,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    le_end_sd = new QLineEdit( "0.5", this );
    le_rel    = new QLineEdit( "0.25", this );
    le_start  = new QLineEdit( "", this );
+   le_sd_max = new QLineEdit( "4", this );
    le_q_from->setToolTip( us_tr( "First q of the fit [1/Angstrom]; empty: the curve's first point" ) );
    le_qrg   ->setToolTip( us_tr( "The fit ends at q = this / (the solute's fitted Rg): the end of its Guinier range" ) );
    le_end_sd->setToolTip( us_tr( "The upturn is subtracted below the q from which it stays under this many of the data's standard deviations\n"
@@ -227,21 +231,27 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    le_start ->setToolTip( us_tr( "Empty: Make corrected copies asks whether to cut each copy below its reliable limit or keep all points.\n"
                                  "Set [1/Angstrom]: every copy starts at this q, and each curve without an upturn is copied unchanged from it,\n"
                                  "so a series keeps one q range. The points kept below a curve's reliable limit have their SD increased\n"
-                                 "by how much the upturn exceeds the reliable fraction of the solute's I(q), in quadrature" ) );
-   QLineEdit * edits[] = { le_q_from, le_qrg, le_end_sd, le_rel, le_start };
-   for ( int k = 0; k < 5; k++ )
+                                 "by how much the upturn exceeds the reliable fraction of the solute's I(q), in quadrature, at most to a\n"
+                                 "multiple of the SD at that limit" ) );
+   le_sd_max->setToolTip( us_tr( "With All copies start at q set: the SD of a point kept below a curve's reliable limit is increased at most\n"
+                                 "to this many times the SD at the limit (the mean SD of the copy's first 5 reliable points), and never\n"
+                                 "below its SD without the increase. Empty: no limit" ) );
+   QLineEdit * edits[] = { le_q_from, le_qrg, le_end_sd, le_rel, le_start, le_sd_max };
+   for ( int k = 0; k < 6; k++ )
    {
       edits[ k ]->setPalette( PALET_NORMAL );
       AUTFBACK( edits[ k ] );
       edits[ k ]->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
       edits[ k ]->setMinimumHeight( minHeight1 );
       edits[ k ]->setMaximumWidth( 70 );
-      if ( edits[ k ] != le_start )
+      if ( edits[ k ] != le_start && edits[ k ] != le_sd_max )
       {
          connect( edits[ k ], SIGNAL( textChanged( const QString & ) ), SLOT( inputs_changed() ) );
       }
    }
    connect( le_start, SIGNAL( textChanged( const QString & ) ), SLOT( start_changed() ) );
+   connect( le_sd_max, SIGNAL( textChanged( const QString & ) ), SLOT( start_changed() ) );
+   le_sd_max->setEnabled( false );   // with All copies start at q set
 
    pb_fit = new QPushButton( us_tr( "Fit" ), this );
    pb_fit->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
@@ -335,10 +345,16 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    hbl_opts2->addWidget( lbl_rel );
    hbl_opts2->addWidget( le_rel );
    hbl_opts2->addWidget( lbl_rel2 );
-   hbl_opts2->addWidget( lbl_start );
-   hbl_opts2->addWidget( le_start );
    hbl_opts2->addStretch( 1 );
    hbl_opts2->addWidget( cmb_curve, 1 );
+
+   QHBoxLayout * hbl_opts3 = new QHBoxLayout; hbl_opts3->setContentsMargins( 0, 0, 0, 0 ); hbl_opts3->setSpacing( 2 );
+   hbl_opts3->addWidget( lbl_start );
+   hbl_opts3->addWidget( le_start );
+   hbl_opts3->addWidget( lbl_sd_max );
+   hbl_opts3->addWidget( le_sd_max );
+   hbl_opts3->addWidget( lbl_sd_max2 );
+   hbl_opts3->addStretch( 1 );
 
    QHBoxLayout * hbl_bottom = new QHBoxLayout; hbl_bottom->setContentsMargins( 0, 0, 0, 0 ); hbl_bottom->setSpacing( 0 );
    hbl_bottom->addWidget( pb_help );
@@ -349,6 +365,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    background->addWidget( lbl_info );
    background->addLayout( hbl_opts );
    background->addLayout( hbl_opts2 );
+   background->addLayout( hbl_opts3 );
    background->addWidget( t_results );
    background->addWidget( plot, 1 );
    background->addWidget( lbl_status );
@@ -368,15 +385,23 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::inputs_changed()
    pb_make->setEnabled( false );
 }
 
-// the common start needs no new fit: the plot shows it
+// the common start and the SD limit need no new fit: the plot shows the common start
 void US_Hydrodyn_Saxs_Buffer_Upturn::start_changed()
 {
    double q_start = 0e0;
-   if ( !common_start( q_start ) )
+   double sd_max  = 0e0;
+   bool   start_ok = common_start( q_start );
+   le_sd_max->setEnabled( start_ok && q_start > 0e0 );
+   if ( !start_ok )
    {
       lbl_status->setText( us_tr( "All copies start at q is not a valid q." ) );
    }
-   else if ( lbl_status->text().startsWith( us_tr( "All copies start at q is not a valid q" ) ) )
+   else if ( q_start > 0e0 && !sd_max_factor( sd_max ) )
+   {
+      lbl_status->setText( us_tr( "SDs below the reliable limit at most is not a valid factor." ) );
+   }
+   else if ( lbl_status->text().startsWith( us_tr( "All copies start at q is not a valid q" ) ) ||
+             lbl_status->text().startsWith( us_tr( "SDs below the reliable limit at most is not a valid factor" ) ) )
    {
       lbl_status->setText( "" );
    }
@@ -388,6 +413,23 @@ double US_Hydrodyn_Saxs_Buffer_Upturn::rel_fraction()
    bool   ok;
    double rel = le_rel->text().toDouble( &ok );
    return ( !ok || rel <= 0e0 ) ? 0.25 : rel;
+}
+
+bool US_Hydrodyn_Saxs_Buffer_Upturn::sd_max_factor( double & k )
+{
+   k = 0e0;
+   if ( le_sd_max->text().trimmed().isEmpty() )
+   {
+      return true;
+   }
+   bool ok;
+   k = le_sd_max->text().toDouble( &ok );
+   if ( !ok || !( k > 0e0 ) || !std::isfinite( k ) )
+   {
+      k = 0e0;
+      return false;
+   }
+   return true;
 }
 
 bool US_Hydrodyn_Saxs_Buffer_Upturn::common_start( double & q_start )
@@ -943,6 +985,14 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
    bool    start_set = q_start > 0e0;
    double  rel       = rel_fraction();
    QString rel_text  = QString::number( rel, 'g', 4 );
+   // the limit on the SD increase below the reliable limit (with a common start; 0: none)
+   double  sd_max    = 0e0;
+   if ( start_set && !sd_max_factor( sd_max ) )
+   {
+      lbl_status->setText( us_tr( "SDs below the reliable limit at most is not a valid factor: no copies made." ) );
+      return;
+   }
+   QString sd_max_text = QString::number( sd_max, 'g', 4 );
 
    map < QString, bool > existing;
    for ( int i = 0; i < buffer->lb_files->count(); i++ )
@@ -1035,11 +1085,31 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
       }
       existing[ name ] = true;
 
+      // the SD at the reliable limit: the mean SD of the copy's first (up to) 5 reliable points; the SDs increased below
+      // it are limited to sd_max times that
+      double sd_ref = 0e0;
+      int    n_ref  = 0;
+      if ( start_set && sd_max > 0e0 && have_err && !copy_only && i_first < r.i_reliable )
+      {
+         for ( int i = r.i_reliable; i < n && n_ref < 5; i++, n_ref++ )
+         {
+            double e = buffer->f_errors[ file ][ i ];
+            double v = e * e + ( i < r.i_end ? r.large_sd[ i ] * r.large_sd[ i ] : 0e0 );
+            sd_ref += sqrt( v );
+         }
+         if ( n_ref )
+         {
+            sd_ref /= (double) n_ref;
+         }
+      }
+      double sd_lim = sd_max * sd_ref;
+
       vector < double > nq;
       vector < double > nI;
       vector < double > ne;
       vector < QString > nqs;
-      int n_raised = 0;
+      int n_raised  = 0;
+      int n_limited = 0;
       for ( int i = i_first; i < n; i++ )
       {
          nq.push_back( q[ i ] );
@@ -1055,8 +1125,14 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
                double x = r.large[ i ] - rel * r.solute[ i ];
                if ( start_set && i < r.i_reliable && x > 0e0 )
                {
+                  double v0 = v;   // without the increase
                   v += x * x;
                   n_raised++;
+                  if ( sd_lim > 0e0 && v > sd_lim * sd_lim )
+                  {
+                     v = max( v0, sd_lim * sd_lim );
+                     n_limited++;
+                  }
                }
                ne.push_back( sqrt( v ) );
             }
@@ -1111,6 +1187,11 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
                ? QString( us_tr( ": the SD of %1 point(s) there increased by the term's excess over %2 x the solute, in quadrature" ) )
                .arg( n_raised ).arg( rel_text )
                : QString( us_tr( ": no SD to increase" ) );
+            if ( have_err && sd_lim > 0e0 )
+            {
+               below += QString( us_tr( ", at most to %1 x %2 (the mean SD of the first %3 reliable points): %4 limited" ) )
+                  .arg( sd_max_text ).arg( sd_ref, 0, 'g', 5 ).arg( n_ref ).arg( n_limited );
+            }
          }
       }
       else

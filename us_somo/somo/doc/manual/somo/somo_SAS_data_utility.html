@@ -152,7 +152,10 @@ the nearest positive standard deviations on either side, or at the start or the 
 <li><b><i>Drop those points</i></b>, which leaves the curve without the <i>q</i> values of the rest of its series;<p>
 <li><b><i>Drop all SDs</i></b> of the file.<p>
 </ul>
-The choice is noted for each file in the <b><i>Messages</i></b> area. A file with some points lacking the
+The choice is noted for each file in the <b><i>Messages</i></b> area. After <b><i>Interpolate</i></b> or
+<b><i>Drop those points</i></b>, the curve is also added to the <a href="#Produced">Produced Data</a>, not yet
+saved, with a header line saying what was done, so that <b><i>Save</i></b> can write it with its corrected standard
+deviations. A file with some points lacking the
 column, or with every standard deviation zero, is loaded without standard deviations. This matters, because most
 of the operations below propagate errors only when errors are present on all the curves involved;<p>
 <li>a file whose name is already in the list is not loaded a second time. Curves are identified
@@ -500,8 +503,13 @@ standard deviation is increased by how much the upturn exceeds the reliable frac
 <p>
 with &sigma; the data's standard deviation, <i>I<sub>a</sub></i> the upturn and &sigma;<sub>a</sub> its
 uncertainty, <i>I<sub>s</sub></i> the solute term and <i>f</i> the reliable fraction (0.25), so nothing is
-added at the reliable limit. Each copy's header says where it starts and how many standard deviations were
-increased.
+added at the reliable limit. Deep in the upturn this can give a point a standard deviation many times its
+intensity, so that it counts for almost nothing in a fit; <b><i>SDs below the reliable limit at most</i></b> ...
+<b><i>x the SD at the limit</i></b> (4 by default, used with <b><i>All copies start at q</i></b> set) limits
+&sigma;' to that many times the mean standard deviation of the copy's first five reliable points, and never below
+(&sigma;<sup>2</sup> + &sigma;<sub>a</sub><sup>2</sup>)<sup>1/2</sup>, its value without the increase. Left empty,
+there is no limit. Each copy's header says where it starts, how many standard deviations were increased, and how
+many of them were limited, and to what.
 <p>
 <b>References</b>
 <ol>

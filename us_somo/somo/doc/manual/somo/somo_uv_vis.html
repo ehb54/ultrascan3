@@ -495,7 +495,9 @@ between the nearest positive SDs on either side, or at the start or the end of t
 <b><i>Drop those points</i></b>, or <b><i>Drop all SDs</i></b> of the file. The choice is noted for each file in the
 <b><i>Messages</i></b> section. Such a curve whose SDs are all zero is loaded without them, also noted. Time curves keep
 their SDs as read. A curve thus has SDs that are all positive, or none, and the operations that weight by the SDs use
-them.<p>
+them. After <b><i>Interpolate</i></b> or <b><i>Drop those points</i></b>, the curve is also
+added to the produced data, not yet saved, with a header line saying what was done, so that it can be saved with its
+corrected SDs.<p>
 
 Pressing <i><b>Fit</i></b> will launch it, with these results:
 <p>
