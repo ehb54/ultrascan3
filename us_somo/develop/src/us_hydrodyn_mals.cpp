@@ -3,6 +3,7 @@
 #include "../include/us_hydrodyn.h"
 #include "../include/us_revision.h"
 #include "../include/us_hydrodyn_mals.h"
+#include "../include/us_hydrodyn_zero_sd.h"
 #include "../include/us_hydrodyn_mals_ciq.h"
 #include "../include/us_hydrodyn_mals_fit.h"
 #include "../include/us_hydrodyn_mals_fit_global.h"
@@ -1715,6 +1716,8 @@ void US_Hydrodyn_Mals::add_files( bool load_conc, bool from_dir ) {
       } 
    }
 
+   zero_sd_resolve();
+
    if ( errors.isEmpty() )
    {
       editor_msg( "blue", us_tr( "Files loaded ok" ) );
@@ -1826,6 +1829,8 @@ void US_Hydrodyn_Mals::add_files( QStringList filenames )
          errors += QString( us_tr( "Duplicate name not loaded %1%2" ) ).arg( basename ).arg( errors.isEmpty() ? "" : "\n" );
       }
    }
+
+   zero_sd_resolve();
 
    if ( errors.isEmpty() )
    {
@@ -1965,6 +1970,48 @@ void US_Hydrodyn_Mals::select_all_created()
    }
    disable_updates = false;
    update_enables();
+}
+
+void US_Hydrodyn_Mals::zero_sd_resolve()
+{
+   if ( !zero_sd_names.size() )
+   {
+      zero_sd_pending.clear();
+      return;
+   }
+
+   QStringList lines;   // for the question: one per file
+   QStringList descs;   // for the messages
+   for ( int k = 0; k < (int) zero_sd_names.size(); k++ )
+   {
+      QString line;
+      QString notice;
+      US_Hydrodyn_Zero_SD::describe( zero_sd_names[ k ], f_qs[ zero_sd_names[ k ] ], zero_sd_pending[ zero_sd_names[ k ] ],
+                                     line, notice );
+      lines << line;
+      descs << notice;
+   }
+
+   US_Hydrodyn_Zero_SD::choice choice = US_Hydrodyn_Zero_SD::ask( this, windowTitle(), lines );
+
+   for ( int k = 0; k < (int) zero_sd_names.size(); k++ )
+   {
+      const QString & name = zero_sd_names[ k ];
+      vector < double > e = zero_sd_pending[ name ];
+      bool keep_e = false;
+      QString what = US_Hydrodyn_Zero_SD::apply( choice, f_qs_string[ name ], f_qs[ name ], f_Is[ name ], e, keep_e );
+      if ( keep_e )
+      {
+         f_errors[ name ] = e;
+      }
+      else
+      {
+         f_errors.erase( name );
+      }
+      editor_msg( "dark red", QString( us_tr( "Notice: %1: %2" ) ).arg( descs[ k ] ).arg( what ) );
+   }
+   zero_sd_names.clear();
+   zero_sd_pending.clear();
 }
 
 bool US_Hydrodyn_Mals::load_file( QString filename, bool load_conc )
@@ -3228,14 +3275,27 @@ bool US_Hydrodyn_Mals::load_file( QString filename, bool load_conc )
    f_qs_string [ basename ] = q_string;
    f_qs        [ basename ] = q;
    f_Is        [ basename ] = I;
-   if ( e.size() == q.size() )
+   if ( e.size() == q.size() && !is_time && US_Hydrodyn_Zero_SD::none_positive( e ) )
    {
+      // a curve other than a time curve whose standard deviations are all zero (or less): loaded without them
+      editor_msg( "dark red", QString( us_tr( "Notice: File %1 has standard deviations, but all are zero or less, so it is loaded without them" ) )
+                  .arg( filename ) );
+      f_errors    .erase( basename );
+   } else if ( e.size() == q.size() && !is_time && US_Hydrodyn_Zero_SD::some_zero( e ) ) {
+      // some zero or less, at least one positive: zero_sd_resolve() asks what to do, after the load
+      if ( !zero_sd_pending.count( basename ) )
+      {
+         zero_sd_names << basename;
+      }
+      zero_sd_pending[ basename ] = e;
+      f_errors    .erase( basename );
+   } else if ( e.size() == q.size() ) {
       f_errors        [ basename ] = e;
    } else {
       if ( e.size() )
       {
          editor->append( 
-                        QString( us_tr( "Notice: File %1 appeared to have standard deviations, but some were zero or less, so all were dropped\n" ) 
+                        QString( us_tr( "Notice: File %1 appeared to have standard deviations, but some were missing, so all were dropped\n" ) 
                                  ).arg( filename ) 
                         );
       }
