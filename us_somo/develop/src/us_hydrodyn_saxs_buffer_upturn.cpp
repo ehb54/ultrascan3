@@ -262,7 +262,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    QStringList hdr;
    hdr << us_tr( "Curve" ) << us_tr( "Fit q range" ) << us_tr( "Solute\nI(0)" ) << us_tr( "Solute\nRg [A]" )
        << us_tr( "Large scatterer\nRg [A]" ) << us_tr( "Power-law\nslope" ) << us_tr( "Reduced\nchi^2" )
-       << us_tr( "Reliable\nfrom q" ) << us_tr( "Subtracted\nbelow q" ) << us_tr( "Result" );
+       << us_tr( "Reliable\nfrom q" ) << us_tr( "Subtracted\nbelow q" ) << us_tr( "Term SD /\ncorrected I" ) << us_tr( "Result" );
    t_results = new QTableWidget( (int) files.size(), hdr.size(), this );
    t_results->setHorizontalHeaderLabels( hdr );
    t_results->verticalHeader()->hide();
@@ -683,9 +683,10 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
    }
    double cov_scale = have_err ? max( 1e0, r.chi2r ) : r.chi2r;
 
-   r.large   .resize( n );
-   r.large_sd.resize( n );
-   r.solute  .resize( n );
+   r.large     .resize( n );
+   r.large_sd  .resize( n );
+   r.solute    .resize( n );
+   r.sd_bounded.assign( n, false );
    for ( int i = 0; i < n; i++ )
    {
       r.large [ i ] = us_upturn_large ( q[ i ], &best[ 0 ] );
@@ -711,7 +712,17 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
          }
          var *= cov_scale;
       }
-      r.large_sd[ i ] = ( var > 0e0 && std::isfinite( var ) ) ? sqrt( var ) : 0e0;
+      // linearized from the covariance, the term's SD can exceed anything the data allow when the fit is poorly
+      // determined; with both parts not negative, the term is off by at most the larger of itself and the rest of the
+      // intensity (and an SD that is not finite is taken as that)
+      double bound = max( fabs( r.large[ i ] ), fabs( I[ i ] - r.large[ i ] ) );
+      double sd    = ( var > 0e0 && std::isfinite( var ) ) ? sqrt( var ) : 0e0;
+      if ( ( have_cov && !std::isfinite( var ) ) || sd > bound )
+      {
+         sd = bound;
+         r.sd_bounded[ i ] = true;
+      }
+      r.large_sd[ i ] = sd;
    }
 
    // an upturn: the term is well above the noise and not negligible next to the solute at the first point
@@ -763,6 +774,26 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
    r.msg = r.i_reliable
       ? QString( us_tr( "upturn; %1 point(s) below q %2 not reliable" ) ).arg( r.i_reliable ).arg( q[ r.i_reliable ], 0, 'g', 4 )
       : us_tr( "upturn; corrected throughout" );
+
+   // above the reliable limit, the term's SD against the corrected intensity: above half of it, the fit can not tell
+   // how much of the low-q intensity belongs to each term
+   r.sd_ratio   = 0e0;
+   r.q_sd_ratio = 0e0;
+   for ( int i = r.i_reliable; i < r.i_end; i++ )
+   {
+      double rest = fabs( I[ i ] - r.large[ i ] );
+      if ( rest > 0e0 && r.large_sd[ i ] / rest > r.sd_ratio )
+      {
+         r.sd_ratio   = r.large_sd[ i ] / rest;
+         r.q_sd_ratio = q[ i ];
+      }
+   }
+   r.poor = r.sd_ratio > 0.5;
+   if ( r.poor )
+   {
+      r.msg += QString( us_tr( "; poorly determined: the term's SD is up to %1 x the corrected I(q) (q %2)" ) )
+         .arg( r.sd_ratio, 0, 'g', 3 ).arg( r.q_sd_ratio, 0, 'g', 4 );
+   }
    return true;
 }
 
@@ -770,6 +801,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::fit()
 {
    results.clear();
    int n_corr = 0;
+   int n_poor = 0;
    for ( int k = 0; k < (int) files.size(); k++ )
    {
       fit_result r;
@@ -792,12 +824,18 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::fit()
          {
             t_results->setItem( k, 7, cell( QString::number( q[ r.i_reliable ], 'g', 4 ) ) );
             t_results->setItem( k, 8, cell( r.i_end < (int) q.size() ? QString::number( q[ r.i_end ], 'g', 4 ) : us_tr( "all" ) ) );
+            t_results->setItem( k, 9, cell( QString::number( r.sd_ratio, 'g', 3 ) ) );
             n_corr++;
+            n_poor += r.poor ? 1 : 0;
          }
       }
-      t_results->setItem( k, 9, cell( r.msg, false ) );
+      t_results->setItem( k, 10, cell( r.msg, false ) );
    }
-   lbl_status->setText( QString( us_tr( "%1 of %2 curve(s) have an upturn to correct." ) ).arg( n_corr ).arg( files.size() ) );
+   lbl_status->setText( QString( us_tr( "%1 of %2 curve(s) have an upturn to correct." ) ).arg( n_corr ).arg( files.size() )
+                        + ( n_poor
+                            ? QString( us_tr( " %1 of them poorly determined: the term's SD is above half the corrected I(q) "
+                                              "above the reliable limit (see the table)." ) ).arg( n_poor )
+                            : QString( "" ) ) );
    pb_make->setEnabled( n_corr > 0 );
    show_curve( cmb_curve->currentIndex() );
 }
@@ -1201,6 +1239,25 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
             .arg( r.i_reliable ).arg( q[ r.i_reliable ], 0, 'g', 5 ).arg( rel_text )
             : QString( us_tr( "; below q %1, where the term exceeds %2 x the solute, the correction is not reliable" ) )
             .arg( q[ r.i_reliable ], 0, 'g', 5 ).arg( rel_text );
+      }
+      // the term's SD: where the copy has it bounded; a poorly determined fit
+      if ( !copy_only )
+      {
+         int n_bounded = 0;
+         for ( int i = i_first; i < r.i_end && i < (int) r.sd_bounded.size(); i++ )
+         {
+            n_bounded += r.sd_bounded[ i ] ? 1 : 0;
+         }
+         if ( have_err && n_bounded )
+         {
+            below += QString( us_tr( "; the term's SD limited at %1 point(s) to the larger of the term and the rest of the intensity" ) )
+               .arg( n_bounded );
+         }
+         if ( r.poor )
+         {
+            below += QString( us_tr( "; poorly determined: above the reliable limit, the term's SD is up to %1 x the corrected I(q) (at q %2)" ) )
+               .arg( r.sd_ratio, 0, 'g', 3 ).arg( r.q_sd_ratio, 0, 'g', 5 );
+         }
       }
       if ( copy_only )
       {
