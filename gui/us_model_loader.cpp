@@ -428,6 +428,7 @@ int US_ModelLoader::load_model( US_Model& model, int index )
                   tr( "DB Connection Problem" ),
                   tr( "There was an error connecting to the database:\n" )
                   + dbP->lastError() );
+            dbP = NULL; // so the next call connects again
             return rc;
          }
       }
@@ -610,6 +611,7 @@ qDebug() << "  listdesc listedit listsing" << listdesc << listedit << listsing;
                   tr( "DB Connection Problem" ),
                   tr( "There was an error connecting to the database:\n" )
                   + dbP->lastError() );
+            dbP = NULL; // so the next call connects again
             return;
          }
       }
@@ -1120,6 +1122,7 @@ qDebug() << "  listdesc listedit listsing" << listdesc << listedit << listsing;
                   tr( "DB Connection Problem" ),
                   tr( "There was an error connecting to the database:\n" )
                   + dbP->lastError() );
+            dbP = NULL; // so the next call connects again
             return;
          }
       }

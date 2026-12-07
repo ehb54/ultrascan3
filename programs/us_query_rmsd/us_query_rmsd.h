@@ -8,7 +8,6 @@
 #include "us_help.h"
 #include "us_model.h"
 #include "us_noise.h"
-#include "us_passwd.h"
 #include "us_widgets.h"
 #include <memory>
 
@@ -55,9 +54,8 @@ class US_QueryRmsd : public US_Widgets {
         double threshold;              //!< RMSD threshold
         QTableWidget *tw_rmsd;         //!< Table widget for RMSD values
         QHeaderView *hheader;          //!< Header view for table
-        US_Passwd pw;                  //!< Password object
-        IUS_DB2*                         dbCon;               //!< Database connection
-        std::unique_ptr<IUS_DB2>         dbCon_owned;         //!< The connection dbCon points to
+        IUS_DB2*                         dbCon;            //!< Database connection
+        std::unique_ptr<IUS_DB2>         dbCon_owned;      //!< The connection dbCon points to
         US_Help showHelp;              //!< US_Help
         QVector<DataBundle> allData;   //!< Vector of all data bundles
         QVector<int> selIndex;         //!< Vector of selected indices

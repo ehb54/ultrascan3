@@ -1121,23 +1121,21 @@ void US_XpnHostDB::deleteDB( void )
 
    if ( instID )
      {
-       US_Passwd pw;
-       std::unique_ptr<IUS_DB2> db = use_db ? US_DBProvider::open() : nullptr;
-       QStringList q( "" );
-       q.clear();
-       q  << QString( "delete_instrument" )
-	  << QString::number( instID );      
-       
-       int status = db->statusQuery( q );
-       
-       if ( status == US_DB2::INSTRUMENT_IN_USE )
-	 {
-	   QMessageBox::warning( this,
-				 tr( "Instrument Not Deleted" ),
-				 tr( "This instrument could not be deleted since\n"
-				     "it is in use in one or more experiments." ) );
-	   return;
-	 }
+        std::unique_ptr<IUS_DB2> db = use_db ? US_DBProvider::open() : nullptr;
+        QStringList              q( "" );
+        q.clear();
+        q << QString( "delete_instrument" ) << QString::number( instID );
+
+        int status = db->statusQuery( q );
+
+        if ( status == US_DB2::INSTRUMENT_IN_USE )
+        {
+           QMessageBox::warning( this,
+                                 tr( "Instrument Not Deleted" ),
+                                 tr( "This instrument could not be deleted since\n"
+                                     "it is in use in one or more experiments." ) );
+           return;
+        }
 
        instruments.removeAt( inst_count );
        update_lw( );

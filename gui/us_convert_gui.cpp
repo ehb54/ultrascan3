@@ -3784,7 +3784,7 @@ void US_ConvertGui::getLabInstrumentOperatorInfo_auto( void )
    all_tripinfo[i].centerpiece     = cpID;
    all_tripinfo[i].centerpieceName = cpName;
 
-   //DUPL
+   // For MWL, duplicate solution & centerpices to all triples of the channel
    int idax = out_chandatx[i];
    int ldax = i + 1;
 

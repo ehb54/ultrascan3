@@ -715,7 +715,6 @@ DbgLv(1) << "Fem:Upd: (0)svbar" << svbar;
    if ( dbP != NULL )
    {
       dbP.reset();
-      dbP = nullptr;
    }
 
    pb_view     ->setEnabled( false );
@@ -1934,7 +1933,6 @@ void US_FeMatch::load_noise( )
       if ( dbP != NULL )
       {
          dbP.reset();
-         dbP = nullptr;
       }
    }
    te_desc->setText( edata->description );

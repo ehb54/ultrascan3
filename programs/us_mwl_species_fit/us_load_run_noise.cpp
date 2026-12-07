@@ -153,7 +153,10 @@ int US_LoadRunNoise::scan_db( const QString runID )
    DbgLv( 1 ) << "LRNoi:scdb:  dbP" << dbP << "invID" << invID << "runID" << runID;
 
    if ( dbP->lastErrno() != US_DB2::OK )
+   {
+      dbP = NULL;
       return 0;
+   }
 
    query.clear();
    query << "get_edit_desc_by_runID" << invID << runID;
@@ -373,6 +376,9 @@ DbgLv(1) << "LRNoi:scdb: krnois" << krnois;
 // Build a list of latest edit GUIDs and related noises from local files
 int US_LoadRunNoise::scan_disk( const QString runID )
 {
+   // The noises are now read from their files
+   dbP = NULL;
+
    QVector< QString   > vNedtIDs;     // Noise info vectors
    QVector< QString   > vNedtGIs;
    QVector< QString   > vNnoiIDs;

@@ -811,8 +811,7 @@ void US_ExperGuiGeneral::check_user_level()
        
        // if ( instr_opers.count() < 1 )
        // 	 {  // Must read lab/instrument/operator info one time
-       US_Passwd pw;
-       auto      db = US_DBProvider::open();
+       auto db = US_DBProvider::open();
 
        if ( db->lastErrno() != US_DB2::OK )
        {

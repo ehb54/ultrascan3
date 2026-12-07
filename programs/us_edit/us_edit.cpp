@@ -11834,6 +11834,7 @@ void US_Edit::write_triple_auto( int trx )
       if ( dbP == NULL || dbP->lastErrno() != US_DB2::OK )
       {
          QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + dbP->lastError() );
+         dbP = NULL; // so the next call connects again
          return;
       }
    }
@@ -12233,6 +12234,7 @@ DbgLv(1) << "EDT:WrTripl:   triple" << triple;
          {
             QMessageBox::warning( this, tr( "Connection Problem" ),
               tr( "Could not connect to database \n" ) + dbP->lastError() );
+            dbP = NULL; // so the next call connects again
             return;
          }
       }
@@ -13563,8 +13565,7 @@ void US_Edit::write_mwl_auto( int trx )
 {
    mwl_auto_write_ok = false; // every early 'return' below is a failure
 
-   US_Passwd pw;
-   auto      dbP = US_DBProvider::open();
+   auto dbP = US_DBProvider::open();
 
    if ( dbP->lastErrno() != US_DB2::OK )
    {
@@ -14043,6 +14044,7 @@ DbgLv(1) << "EDT:WrMwl:     write_xml_file stat" << wrstat;
             {
                QMessageBox::warning( this, tr( "Connection Problem" ),
                  tr( "Could not connect to database \n" ) + dbP->lastError() );
+               dbP = NULL; // so the next call connects again
                return;
             }
          }

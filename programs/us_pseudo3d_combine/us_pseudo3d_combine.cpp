@@ -2,22 +2,21 @@
 
 #include <QApplication>
 
-#include "us_pseudo3d_combine.h"
-#include "us_spectrodata.h"
-#include "us_remove_distros.h"
-#include "us_select_runs.h"
-#include "us_model.h"
-#include "us_license_t.h"
-#include "us_license.h"
-#include "us_settings.h"
+#include "us_constants.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
+#include "us_license.h"
+#include "us_license_t.h"
 #include "us_math2.h"
 #include "us_matrix.h"
-#include "us_sleep.h"
-#include "us_passwd.h"
+#include "us_model.h"
+#include "us_pseudo3d_combine.h"
+#include "us_remove_distros.h"
 #include "us_report.h"
-#include "us_constants.h"
+#include "us_select_runs.h"
+#include "us_settings.h"
+#include "us_sleep.h"
+#include "us_spectrodata.h"
 
 #include "us_db_provider.h"
 

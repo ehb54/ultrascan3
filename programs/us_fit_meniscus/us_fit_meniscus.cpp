@@ -19,7 +19,6 @@
 #include "us_matrix.h"
 #include "us_model.h"
 #include "us_noise.h"
-#include "us_passwd.h"
 #include "us_report.h"
 #include "us_settings.h"
 
@@ -2395,8 +2394,7 @@ DbgLv(1) << "FL: aplmwl: nedtfs" << nedtfs << "edtfilt" << edtfilt;
 // Scan the database for models to use to write local fit table files
 void US_FitMeniscus::scan_dbase()
 {
-   QVector< ModelDesc > mDescrs;   // Vector of model description objects
-   US_Passwd pw;                   // DB password
+   QVector<ModelDesc>   mDescrs;                    // Vector of model description objects
    auto                 db = US_DBProvider::open(); // DB control
    QStringList query;              // DB query string list
    QStringList mfnams;             // List of FM model fit file names
@@ -2798,8 +2796,7 @@ DbgLv(1) << "Number of FM EXISTING sets: " << nfexss;
 // Scan the database for models to use to write local fit table files
 void US_FitMeniscus::scan_dbase_auto( QMap <QString, QString> & triple_information )
 {
-   QVector< ModelDesc > mDescrs;   // Vector of model description objects
-   US_Passwd pw;                   // DB password
+   QVector<ModelDesc>   mDescrs;                    // Vector of model description objects
    auto                 db = US_DBProvider::open(); // DB control
    QStringList query;              // DB query string list
    QStringList mfnams;             // List of FM model fit file names
@@ -3833,7 +3830,6 @@ else DbgLv(1) << "     DB record deleted";
          if ( dbP != NULL )
          {
             dbP.reset();
-            dbP = nullptr;
          }
 
          for ( int ii = 0; ii < rnoiIDs.size(); ii++ )

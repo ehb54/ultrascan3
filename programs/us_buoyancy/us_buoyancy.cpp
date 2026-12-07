@@ -1401,7 +1401,6 @@ void US_Buoyancy::load( void )
    expIsBuoyancy = ( expType.compare( "Buoyancy", Qt::CaseInsensitive ) == 0 );
    if (expIsBuoyancy)
    {
-      auto db = US_DBProvider::open();
       update_speedData();
       pick     ->disconnect();
 

@@ -3,16 +3,15 @@
 #include <QApplication>
 #include <QtSvg>
 
-#include "us_vhw_enhanced.h"
-#include "us_license_t.h"
-#include "us_license.h"
-#include "us_settings.h"
+#include "us_astfem_rsa.h"
+#include "us_constants.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
+#include "us_license.h"
+#include "us_license_t.h"
 #include "us_matrix.h"
-#include "us_passwd.h"
-#include "us_constants.h"
-#include "us_astfem_rsa.h"
+#include "us_settings.h"
+#include "us_vhw_enhanced.h"
 
 #include "us_db_provider.h"
 

@@ -6,7 +6,6 @@
 #include "us_dataIO.h"
 #include "us_db2.h"
 #include "us_images.h"
-#include "us_passwd.h"
 #include "us_plot.h"
 #include "us_refScan_dataIO.h"
 #include "us_settings.h"
@@ -209,7 +208,6 @@ class US_AddRefScan : public US_Widgets
         QRadioButton *rb_db; ///< Radio button for database
         QTabWidget* tabs; ///< Tab widget
         // US_Disk_DB_Controls* dkdb_ctrl; ///< Disk/DB controls
-        US_Passwd pw; ///< Password object
         IUS_DB2*                          dbCon;       ///< Database connection
         std::unique_ptr<IUS_DB2>          dbCon_owned; //!< The connection dbCon points to
 

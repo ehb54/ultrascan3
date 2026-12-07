@@ -561,20 +561,25 @@ void US_Investigator::update( void )
       // Unlocked by the connection above, so this does not ask again unless
       // another program locked it meanwhile. Without it the saved password
       // cannot be decrypted, and the update would set an empty one.
-      US_Passwd   pw;
-      QString     masterPW = pw.getPasswd();
+      US_Passwd pw( this );
+      QString   masterPW = pw.getPasswd();
       if ( masterPW.isEmpty() )
       {
          return;
       }
 
-      QStringList info = US_Settings::defaultDB();
-      
       // DB Internal PW
-      QString cipher = info.at( 7 );
-      QString iv     = info.at( 8 );
-      QString userPW = US_Crypto::decrypt( cipher, masterPW, iv );
-      
+      const QStringList info   = US_Settings::defaultDB();
+      const QString     userPW = info.size() > 8 ? US_Crypto::decrypt( info.at( 7 ), masterPW, info.at( 8 ) ) : QString();
+      if ( userPW.isEmpty() )
+      {
+         QMessageBox::warning( this,
+                               tr( "Database Error" ),
+                               tr( "Your password for this database could not be read from the saved\n"
+                                   "database settings, so the entry was not updated." ) );
+         return;
+      }
+
       QStringList query;
       query << "update_person";
       query << le_invID  ->text();

@@ -318,7 +318,9 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
 
    if ( db_errno != OK )
    {
-      err = error;
+      // The server refused the login, so there is no connection to use
+      connected = false;
+      err       = error;
       return false;
    }
    
@@ -444,7 +446,8 @@ bool US_DB2::connectAuthenticated( const QString& host,
 
    if ( db_errno != OK )
    {
-      err = error;
+      connected = false;
+      err       = error;
       return false;
    }
 
@@ -535,9 +538,18 @@ bool US_DB2::commitTransaction( QString& transaction_error )
    // first or lost writes would be reported as committed.  The client does
    // not always see what ended it: a procedure can catch a deadlock itself,
    // or roll back on its own.
-   if ( transactionEndedEarly() )
+   if ( !transactionLost && transactionEndedEarly() )
    {
-      transaction_error = transactionLost ? transactionLostText : transactionEndedText();
+      // Later statements are refused, or they would commit on their own
+      const unsigned int code = mysql_errno( db );
+      transactionLost         = true;
+      transactionLostText =
+         ( code == CR_SERVER_LOST || code == CR_SERVER_GONE_ERROR ) ? QString( mysql_error( db ) ) : transactionEndedText();
+   }
+
+   if ( transactionLost )
+   {
+      transaction_error = transactionLostText;
       return false;
    }
 
@@ -756,7 +768,7 @@ void US_DB2::noteTransactionEnd( const QString& sqlQuery )
    error                             = transactionLostText;
 }
 
-void US_DB2::finishResults( const QString& sqlQuery )
+bool US_DB2::finishResults( const QString& sqlQuery )
 {
    // A procedure's last packet carries the final transaction status; the
    // autoflow procedures return a result set before their own COMMIT, so it
@@ -770,12 +782,31 @@ void US_DB2::finishResults( const QString& sqlQuery )
          mysql_free_result( extra );
       }
    }
+   QString failure;
    if ( next > 0 )
    {
-      noteStatementError();
+      failure = noteResultError();
    }
    pendingStatement.clear();
    noteTransactionEnd( sqlQuery );
+   if ( !failure.isEmpty() )
+   {
+      error = failure;
+   }
+   return next <= 0;
+}
+
+QString US_DB2::noteResultError()
+{
+   const QString reason   = QString( "MySQL error: " ) + mysql_error( db );
+   const bool    was_lost = transactionLost;
+   noteStatementError();
+   if ( was_lost || !transactionLost )
+   {
+      return reason;
+   }
+   statementEndedTransaction = true;
+   return transactionLostText;
 }
 
 void US_DB2::notePendingStatementEnd()
@@ -823,7 +854,11 @@ int US_DB2::statusQuery( const QString& sqlQuery )
       db_errno     = atoi( row[ 0 ] );
       mysql_free_result( result );
       result = NULL;
-      finishResults( sqlQuery );
+      if ( !finishResults( sqlQuery ) )
+      {
+         db_errno = DBERROR;
+         return db_errno;
+      }
       ended_transaction = ended_transaction || statementEndedTransaction;
    }
 
@@ -939,7 +974,13 @@ void US_DB2::query( const QString& sqlQuery )
       }
 
       // The data set is stored, so the rest can be read now.
-      finishResults( sqlQuery );
+      if ( !finishResults( sqlQuery ) )
+      {
+         mysql_free_result( result );
+         result   = NULL;
+         db_errno = DBERROR;
+         return;
+      }
       ended_transaction = ended_transaction || statementEndedTransaction;
    }
 
@@ -982,6 +1023,8 @@ void US_DB2::query( const QString& sqlQuery )
    // The call itself ran, but the caller's transaction did not survive it.
    if ( ended_transaction )
    {
+      mysql_free_result( result );
+      result   = NULL;
       db_errno = DBERROR;
       error    = transactionLostText;
    }
@@ -1208,11 +1251,14 @@ int US_DB2::writeBlobToDB( const QString& filename,
    result = NULL;
 
    statementEndedTransaction = false;
-   finishResults( "CALL " + procedure );
-   if ( statementEndedTransaction )
+   const bool finished       = finishResults( "CALL " + procedure );
+   if ( !finished || statementEndedTransaction )
    {
       db_errno = DBERROR;
-      error    = transactionLostText;
+      if ( finished )
+      {
+         error = transactionLostText;
+      }
       return DBERROR;
    }
 
@@ -1302,7 +1348,17 @@ int US_DB2::readBlobFromDB( const QString& filename,
    result = NULL;
 
    // Now get the result data
-   if ( mysql_next_result( db ) == 0 )
+   QByteArray data;
+   bool       have_data = false;
+   const int  next      = mysql_next_result( db );
+   if ( next > 0 )
+   {
+      error    = noteResultError();
+      db_errno = DBERROR;
+      return DBERROR;
+   }
+
+   if ( next == 0 )
    {
       result = mysql_store_result( db );
 
@@ -1319,7 +1375,6 @@ int US_DB2::readBlobFromDB( const QString& filename,
       mysql_free_result( result );
       result = NULL;
 
-      // Since we got data, let's write it out
       if ( checksum != calculated )
       {
          error = QString( "readBlob: data transmission error (MD5 checksum)" ) ;
@@ -1329,21 +1384,34 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
       else
       {
-         const int written = writeBlobFile( filename, aucData, error );
-         if ( written != OK )
-         {
-            db_errno = written;
-         }
+         data      = aucData;
+         have_data = true;
       }
-if(!error.isEmpty()) qDebug() << error;
    }
 
    statementEndedTransaction = false;
-   finishResults( "CALL " + procedure );
-   if ( statementEndedTransaction )
+   const bool finished       = finishResults( "CALL " + procedure );
+   if ( !finished || statementEndedTransaction )
    {
       db_errno = DBERROR;
-      error    = transactionLostText;
+      if ( finished )
+      {
+         error = transactionLostText;
+      }
+      return db_errno;
+   }
+
+   if ( have_data )
+   {
+      const int written = writeBlobFile( filename, data, error );
+      if ( written != OK )
+      {
+         db_errno = written;
+      }
+   }
+   if ( !error.isEmpty() )
+   {
+      qDebug() << error;
    }
 
    return db_errno;

@@ -995,15 +995,14 @@ void US_eSignaturesGMP::loadGMPReportDB_assigned_separate( void )
   // it instead of hitting the database and re-running the full scan again.
   if ( gmpReportsDBdata.isEmpty() )
     {
-      US_Passwd pw( this );
-      auto      db = US_DBProvider::open();
+       auto db = US_DBProvider::open( this );
 
-      if ( db->lastErrno() != US_DB2::OK )
-      {
-         QMessageBox::warning(
-            this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
-         return;
-      }
+       if ( db->lastErrno() != US_DB2::OK )
+       {
+          QMessageBox::warning(
+             this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+          return;
+       }
 
       // Show a busy progress dialog while the (potentially long) DB query runs.
       // Frameless + CustomizeWindowHint removes the title bar entirely, so there
@@ -2510,9 +2509,8 @@ int US_eSignaturesGMP::list_all_autoflow_records( QList< QStringList >& autoflow
   autoflowdata.clear();
 
   QStringList qry;
-  
-  US_Passwd pw( this );
-  std::unique_ptr<IUS_DB2> db_holder = US_DBProvider::open(); // closed on every return path
+
+  std::unique_ptr<IUS_DB2> db_holder = US_DBProvider::open( this ); // closed on every return path
   IUS_DB2*                 db        = db_holder.get();
 
   if ( db->lastErrno() != US_DB2::OK )
@@ -2865,9 +2863,8 @@ QMap< QString, QString>  US_eSignaturesGMP::read_autoflow_record( int autoflowID
 QStringList US_eSignaturesGMP::read_operators( QString optima_id )
 {
   QStringList instr_opers;
-  
-  US_Passwd pw( this );
-  std::unique_ptr<IUS_DB2> db_holder = US_DBProvider::open(); // closed on every return path
+
+  std::unique_ptr<IUS_DB2> db_holder = US_DBProvider::open( this ); // closed on every return path
   IUS_DB2*                 db        = db_holder.get();
 
   if ( db->lastErrno() != US_DB2::OK )
@@ -2915,8 +2912,7 @@ QMap<QString, QString> US_eSignaturesGMP::read_autoflowGMPReportEsign_record( QS
 
    if ( !db )
    {
-      US_Passwd pw( this );
-      db_own = US_DBProvider::open();
+      db_own = US_DBProvider::open( this );
       db     = db_own.get();
 
       if ( db->lastErrno() != US_DB2::OK )
@@ -3372,11 +3368,10 @@ void US_eSignaturesGMP::assignOperRevs_sa( void )
   QJsonArray to_esign_array  = to_esign .toArray();
   QJsonArray esigned_array   = esigned  .toArray();
 
-  
+
   //JSON for logJsonUpdateTime - compose updated;
-  //DB 
-  US_Passwd pw( this );
-  std::unique_ptr<IUS_DB2> db_holder = US_DBProvider::open(); // closed on every return path
+  //DB
+  std::unique_ptr<IUS_DB2> db_holder = US_DBProvider::open( this ); // closed on every return path
   IUS_DB2*                 db        = db_holder.get();
 
   if ( db->lastErrno() != US_DB2::OK )
@@ -3646,9 +3641,8 @@ void US_eSignaturesGMP::assignOperRevs( void )
 
   qDebug() << "operRevToSignJsonObject -- "  << eSignStatusJson;
 
-  //DB 
-  US_Passwd pw( this );
-  std::unique_ptr<IUS_DB2> db_holder = US_DBProvider::open(); // closed on every return path
+  //DB
+  std::unique_ptr<IUS_DB2> db_holder = US_DBProvider::open( this ); // closed on every return path
   IUS_DB2*                 db        = db_holder.get();
 
   if ( db->lastErrno() != US_DB2::OK )
@@ -3989,14 +3983,13 @@ QString US_eSignaturesGMP::compare_ora_lists( QString old_ora, QString new_ora )
 //For auto: Load GMP Report form Db with assigned operator(s) && reviewer(s)
 void US_eSignaturesGMP::loadGMPReportDB_assigned_auto( QString aID_passed )
 {
-  US_Passwd pw( this );
-  auto      db = US_DBProvider::open();
+   auto db = US_DBProvider::open( this );
 
-  if ( db->lastErrno() != US_DB2::OK )
-  {
-     QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
-     return;
-  }
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+      return;
+   }
 
   QStringList qry;
   qry << "get_autoflowGMPReport_desc";
@@ -4127,14 +4120,13 @@ void US_eSignaturesGMP::loadGMPReportDB_assigned_auto( QString aID_passed )
 //Load GMP Report form Db with assigned operator(s) && reviewer(s)
 void US_eSignaturesGMP::loadGMPReportDB_assigned( void )
 {
-  US_Passwd pw( this );
-  auto      db = US_DBProvider::open();
+   auto db = US_DBProvider::open( this );
 
-  if ( db->lastErrno() != US_DB2::OK )
-  {
-     QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
-     return;
-  }
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+      return;
+   }
 
   // If the report list was already fetched earlier in this session, reuse
   // it instead of re-running the full scan again.
@@ -4455,14 +4447,13 @@ int US_eSignaturesGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDB
 // cancelled -- if the user does, the previously loaded list is left untouched.
 void US_eSignaturesGMP::refreshGMPReportsList( void )
 {
-  US_Passwd pw( this );
-  auto      db = US_DBProvider::open();
+   auto db = US_DBProvider::open( this );
 
-  if ( db->lastErrno() != US_DB2::OK )
-  {
-     QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
-     return;
-  }
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+      return;
+   }
 
   QString scanText = auto_separate_status ?
     tr( "Scanning for GMP runs where you are an assigned operator, reviewer, or approver..." ) :
@@ -4859,8 +4850,7 @@ void US_eSignaturesGMP::esign_report( void )
   qDebug() << "temp debug -- ";
   
   //first, check if you (as logged in user) are among listed operators && reviewers
-  US_Passwd pw( this );
-  auto      db = US_DBProvider::open();
+  auto db = US_DBProvider::open( this );
 
   if ( db->lastErrno() != US_DB2::OK )
   {
@@ -5682,9 +5672,8 @@ void US_eSignaturesGMP::write_download_eSignatures_DB( QString filePath, QString
    
   qDebug() << "write_eSignatures_DB():: Writing Blob of final_fpath, eSignID -- "
 	   << final_fpath << eSignID_global.toInt();
-  
-  US_Passwd pw( this );
-  auto      db = US_DBProvider::open();
+
+  auto db = US_DBProvider::open( this );
 
   if ( db->lastErrno() != US_DB2::OK )
   {

@@ -6,15 +6,14 @@
 #include <QPrinter>
 #include <QProgressDialog>
 
-#include "us_widgets.h"
 #include "us_db2.h"
-#include "us_passwd.h"
-#include "us_run_protocol.h"
-#include "us_protocol_util.h"
-#include "us_solution.h"
-#include "us_help.h"
 #include "us_extern.h"
+#include "us_help.h"
+#include "us_protocol_util.h"
+#include "us_run_protocol.h"
 #include "us_select_item.h"
+#include "us_solution.h"
+#include "us_widgets.h"
 
 //! \class US_auditTrailGMP
 //! \brief A class for handling the GMP audit trail functionality.

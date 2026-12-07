@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 
+#include "us_crypto.h"
 #include "us_db2.h"
 #include "us_investigator.h"
 #include "us_session.h"
@@ -40,8 +41,9 @@ class MemoryStore : public US_Session::Store
 };
 
 #ifndef NO_DB
-// The procedures each connection was asked to run.
-QStringList statusCalls;
+// The procedures each connection was asked to run, and their arguments.
+QStringList        statusCalls;
+QList<QStringList> statusArguments;
 
 // An open connection with nothing in the database.
 class EmptyDatabase : public US_DB2
@@ -56,6 +58,7 @@ class EmptyDatabase : public US_DB2
       int statusQuery( const QStringList& arguments ) override
       {
          statusCalls << arguments.value( 0 );
+         statusArguments << arguments;
          return US_DB2::OK;
       }
       bool next() override
@@ -143,6 +146,45 @@ DialogScript::Action acknowledge()
 {
    return []( QWidget* w ) { qobject_cast<QDialog*>( w )->accept(); };
 }
+#ifndef NO_DB
+// A saved profile whose person password is the given cipher text, with
+// connections supplied by the provider.
+void useSyntheticDatabase( const QString& cipher, const QString& iv )
+{
+   US_Settings::set_UltraScanPW( syntheticHash );
+   US_Settings::set_defaultDB( { "Synthetic", "user", "db", "127.0.0.1:1", "00", "00", "a@example.invalid", cipher, iv, "guid" } );
+   US_Session::instance().setProvider( QSharedPointer<EmptyDatabaseProvider>( new EmptyDatabaseProvider ) );
+   statusCalls.clear();
+   statusArguments.clear();
+}
+
+// Fills the dialog as if an investigator had been picked and edited, and
+// returns its update button.
+QPushButton* editedEntry( US_Investigator* dialog )
+{
+   dialog->override_permit( true );
+   for ( QLineEdit* field : dialog->findChildren<QLineEdit*>() )
+   {
+      if ( field->accessibleName() == "Investigator ID" )
+      {
+         field->setText( "7" ); // as if picked from the list
+      }
+      else if ( !field->isReadOnly() && field->accessibleName() != "Search" )
+      {
+         field->setText( "synthetic" );
+      }
+   }
+   QPushButton* update = nullptr;
+   for ( QPushButton* button : dialog->findChildren<QPushButton*>() )
+   {
+      if ( button->text() == "Update DB" )
+      {
+         update = button;
+      }
+   }
+   return update;
+}
+#endif
 } // namespace
 
 class US_InvestigatorGuiTest : public QObject
@@ -158,33 +200,10 @@ class US_InvestigatorGuiTest : public QObject
       void aCancelledPasswordPromptSendsNoUpdate()
       {
          US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
-         US_Settings::set_UltraScanPW( syntheticHash );
-         US_Settings::set_defaultDB(
-            { "Synthetic", "user", "db", "127.0.0.1:1", "00", "00", "a@example.invalid", "00", "00", "guid" } );
-         US_Session::instance().setProvider( QSharedPointer<EmptyDatabaseProvider>( new EmptyDatabaseProvider ) );
-         statusCalls.clear();
+         useSyntheticDatabase( "00", "00" );
 
          QPointer<US_Investigator> dialog = new US_Investigator;
-         dialog->override_permit( true );
-         for ( QLineEdit* field : dialog->findChildren<QLineEdit*>() )
-         {
-            if ( field->accessibleName() == "Investigator ID" )
-            {
-               field->setText( "7" ); // as if picked from the list
-            }
-            else if ( !field->isReadOnly() && field->accessibleName() != "Search" )
-            {
-               field->setText( "synthetic" );
-            }
-         }
-         QPushButton* update = nullptr;
-         for ( QPushButton* button : dialog->findChildren<QPushButton*>() )
-         {
-            if ( button->text() == "Update DB" )
-            {
-               update = button;
-            }
-         }
+         QPushButton*              update = editedEntry( dialog );
          QVERIFY( update != nullptr );
 
          // Confirm the update, cancel the password prompt; a third dialog
@@ -196,6 +215,58 @@ class US_InvestigatorGuiTest : public QObject
          delete dialog.data();
 
          QVERIFY2( script.seen.size() == 2, qPrintable( script.seen.join( " | " ) ) );
+         QVERIFY2( !statusCalls.contains( "update_person" ), qPrintable( statusCalls.join( ", " ) ) );
+      }
+
+      // The update sends the entry with the saved person password, decrypted
+      void anUpdateSendsTheEntryAndTheSavedPersonPassword()
+      {
+         const QStringList  saved = US_Crypto::encrypt( "person-password", "synthetic-master" );
+         const auto         store = QSharedPointer<MemoryStore>( new MemoryStore );
+         US_SessionOverride session( store );
+         useSyntheticDatabase( saved.at( 0 ), saved.at( 1 ) );
+         US_Session::instance().storeMasterPassword( "synthetic-master" );
+
+         QPointer<US_Investigator> dialog = new US_Investigator;
+         QPushButton*              update = editedEntry( dialog );
+         QVERIFY( update != nullptr );
+
+         DialogScript script( { pressOk(), acknowledge() } );
+         update->click();
+
+         US_Session::instance().setProvider( {} );
+         delete dialog.data();
+
+         QVERIFY2( script.seen.join( " | " ).contains( "The entry was updated" ), qPrintable( script.seen.join( " | " ) ) );
+         const int sent = statusCalls.indexOf( "update_person" );
+         QVERIFY( sent >= 0 );
+         QStringList expected{ "update_person", "7" };
+         for ( int ii = 0; ii < 9; ii++ )
+         {
+            expected << "synthetic";
+         }
+         expected << "person-password";
+         QCOMPARE( statusArguments.at( sent ), expected );
+      }
+
+      // A saved password that does not decrypt must not become the new one
+      void anUnreadableSavedPasswordSendsNoUpdate()
+      {
+         US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
+         useSyntheticDatabase( "00", "00" );
+         US_Session::instance().storeMasterPassword( "synthetic-master" );
+
+         QPointer<US_Investigator> dialog = new US_Investigator;
+         QPushButton*              update = editedEntry( dialog );
+         QVERIFY( update != nullptr );
+
+         DialogScript script( { pressOk(), acknowledge() } );
+         update->click();
+
+         US_Session::instance().setProvider( {} );
+         delete dialog.data();
+
+         QVERIFY2( script.seen.join( " | " ).contains( "could not be read" ), qPrintable( script.seen.join( " | " ) ) );
          QVERIFY2( !statusCalls.contains( "update_person" ), qPrintable( statusCalls.join( ", " ) ) );
       }
 #endif
