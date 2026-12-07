@@ -2,9 +2,11 @@
 #include "us_database.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
+#include "us_directory_provider.h"
 #include "us_gui_settings.h"
 #include "us_help.h"
 #include "us_local_server.h"
+#include "us_security_registry.h"
 #include "us_session.h"
 #include "us_settings.h"
 
@@ -26,11 +28,15 @@ US_Database::US_Database( QWidget* w, Qt::WindowFlags flags )
 
   security = US_Session::instance().securityProvider();
 
+  // The window stays open: a database signed in to with a network account needs
+  // no master password. test_connect() refuses the entries that do.
   const QString unavailable = security->unavailableReason();
   if ( !unavailable.isEmpty() )
   {
-     QMessageBox::information( this, tr( "Passwords Unavailable" ), unavailable );
-     close();
+     QMessageBox::information( this,
+                               tr( "Passwords Unavailable" ),
+                               unavailable + tr( "\n\nSet it before adding a database that saves passwords. A database "
+                                                 "you sign in to with your network account does not need it." ) );
   }
 
   // check if DA (com/acad) opened
@@ -147,16 +153,18 @@ US_Database::US_Database( QWidget* w, Qt::WindowFlags flags )
   details->addWidget( le_investigator_pw, row, 1 );
   connect(le_investigator_pw, &QLineEdit::editingFinished,this,
       &US_Database::values_updated);
+  // Row 8
+  details->addWidget( us_label( "Sign in with:" ), ++row, 0 );
+  cb_sign_in = us_comboBox();
+  for ( const auto& choice : US_SecurityRegistry::choices() )
+  {
+     cb_sign_in->addItem( choice.label, choice.name );
+  }
+  details->addWidget( cb_sign_in, row, 1 );
   topbox->addLayout( details );
 
-  if ( !typed_here() )
-  {
-     for ( QLineEdit* field : { le_password, le_investigator_pw } )
-     {
-        field->setEnabled( false );
-        field->setPlaceholderText( tr( "From your secret source" ) );
-     }
-  }
+  connect( cb_sign_in, qOverload<int>( &QComboBox::currentIndexChanged ), this, [this] { use_sign_in(); } );
+  show_sign_in( US_Settings::defaultDB().value( 10 ) );
 
   //Pushbuttons
   row = 0;
@@ -232,9 +240,16 @@ void US_Database::select_db( QListWidgetItem* entry )
   QString item = entry->text().remove( " (default)" );
   DbgLv( 1 ) << "USCFG: seldb: item" << item;
 
-  if ( typed_here() )
+  for ( const QStringList& known : dblist )
   {
-     US_DBProvider::signIn( this );
+     if ( known.value( 0 ) == item )
+     {
+        show_sign_in( known.value( 10 ) );
+     }
+  }
+  if ( typed_here() && security->unavailableReason().isEmpty() )
+  {
+     sign_in();
   }
   QString email     = dblist.at( 0 ).at( 6 );
   if ( email.isEmpty() )
@@ -422,7 +437,7 @@ void US_Database::check_add()
     }
   }
 
-  if ( !US_DBProvider::signIn( this ) )
+  if ( !sign_in() )
   {
      return;
   }
@@ -441,10 +456,18 @@ void US_Database::check_add()
         db.replace( 3, le_host->text() );
         db.replace( 6, le_investigator_email->text() );
         db.replace( 9, uuid                );
+        const QString method_was = db.value( 10 );
+        db                       = db.mid( 0, 10 ) + form_entry().mid( 10 );
 
         if ( !save_passwords( db ) )
         {
            return;
+        }
+
+        // The default is a copy, which must follow a change of sign-in method.
+        if ( db.value( 10 ) != method_was && US_Settings::defaultDB().value( 0 ) == db.value( 0 ) )
+        {
+           US_Settings::set_defaultDB( db );
         }
 
         dblist.replace( i, db );
@@ -455,14 +478,12 @@ void US_Database::check_add()
 
   if ( ! updated )
   {
-    QStringList entry;
-    entry << le_description->text() << le_username->text() << le_dbname->text() << le_host->text() << QString() << QString()
-          << le_investigator_email->text() << QString() << QString() << uuid;
+     QStringList entry = form_entry();
 
-    if ( !save_passwords( entry ) )
-    {
-       return;
-    }
+     if ( !save_passwords( entry ) )
+     {
+        return;
+     }
 
     dblist << entry;
   }
@@ -706,6 +727,64 @@ void US_Database::values_updated() const
   qDebug() << "USCFG: values_updated: status" << problems.join( "\n" );
 }
 
+bool US_Database::network() const
+{
+   return cb_sign_in->currentData().toString() == "directory";
+}
+
+void US_Database::show_sign_in( const QString& name )
+{
+   // A profile set up some other way keeps its method.
+   if ( cb_sign_in->findData( name ) < 0 )
+   {
+      cb_sign_in->addItem( name, name );
+   }
+   cb_sign_in->setCurrentIndex( cb_sign_in->findData( name ) );
+   use_sign_in();
+}
+
+void US_Database::use_sign_in()
+{
+   security = US_Session::instance().securityProvider( form_entry() );
+   for ( QLineEdit* field : { le_password, le_investigator_pw } )
+   {
+      field->setEnabled( typed_here() );
+      field->setPlaceholderText( typed_here() ? QString()
+                                 : network()  ? tr( "Not saved: asked when you sign in" )
+                                              : tr( "From your secret source" ) );
+      if ( !typed_here() )
+      {
+         field->clear();
+      }
+   }
+}
+
+QStringList US_Database::form_entry() const
+{
+   QStringList   entry  = { le_description->text(),
+                            le_username->text(),
+                            le_dbname->text(),
+                            le_host->text(),
+                            QString(),
+                            QString(),
+                            le_investigator_email->text(),
+                            QString(),
+                            QString(),
+                            uuid };
+   const QString method = cb_sign_in->currentData().toString();
+   if ( !method.isEmpty() )
+   {
+      entry << method;
+   }
+   return entry;
+}
+
+bool US_Database::sign_in()
+{
+   US_DialogPrompt prompt( this );
+   return security->signInTo( form_entry(), prompt );
+}
+
 bool US_Database::typed_here() const
 {
    return security->passwords() != nullptr && security->passwords()->editable();
@@ -738,22 +817,28 @@ bool US_Database::form_passwords( QString& database, QString& person, QString& e
       return false;
    }
 
-   const QStringList entry = { le_description->text(),
-                               le_username->text(),
-                               le_dbname->text(),
-                               le_host->text(),
-                               QString(),
-                               QString(),
-                               le_investigator_email->text(),
-                               QString(),
-                               QString(),
-                               uuid };
-   return security->passwords()->read( IUS_PasswordStore::Secret::Database, entry, database, error ) &&
-          security->passwords()->read( IUS_PasswordStore::Secret::Person, entry, person, error );
+   const QStringList entry = form_entry();
+   if ( !security->passwords()->read( IUS_PasswordStore::Secret::Database, entry, database, error ) )
+   {
+      return false;
+   }
+   if ( network() )
+   {
+      person = US_DirectoryProvider::noPersonPassword();
+      return true;
+   }
+   return security->passwords()->read( IUS_PasswordStore::Secret::Person, entry, person, error );
 }
 
 bool US_Database::test_connect( )
 {
+   const QString unavailable = security->unavailableReason();
+   if ( !unavailable.isEmpty() )
+   {
+      QMessageBox::warning( this, tr( "Passwords Unavailable" ), unavailable );
+      return false;
+   }
+
    if ( le_host->text().isEmpty() || le_dbname->text().isEmpty() || le_username->text().isEmpty() ||
         le_investigator_email->text().isEmpty() ||
         ( typed_here() && ( le_password->text().isEmpty() || le_investigator_pw->text().isEmpty() ) ) )
@@ -769,8 +854,13 @@ bool US_Database::test_connect( )
    QString person_pw;
    QString error;
    US_DB2  db;
-//qDebug() << "USCFG: call test_secure...  db" << &db;
-   bool    ok =
+   //qDebug() << "USCFG: call test_secure...  db" << &db;
+   // A failure to sign in is reported by form_passwords().
+   if ( !typed_here() )
+   {
+      sign_in();
+   }
+   bool ok =
       form_passwords( database_pw, person_pw, error ) &&
       db.test_secure_connection(
          le_host->text(), le_dbname->text(), le_username->text(), database_pw, le_investigator_email->text(), person_pw, error );

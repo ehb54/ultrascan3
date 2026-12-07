@@ -17,6 +17,10 @@ class US_UTIL_EXTERN US_PasswordProvider : public IUS_SecurityProvider, public I
       QString                  signingUnavailableReason() override;
       US_SigningResult         reconfirm( const QString& reason, const QString& secret, IUS_Prompt& prompt ) override;
       IUS_PasswordStore*       passwords() override;
+
+   protected:
+      //! \brief A connection that was never attempted, saying why
+      static std::unique_ptr<IUS_DB2> noConnection( const QString& why );
 };
 
 #endif

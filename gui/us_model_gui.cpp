@@ -35,7 +35,7 @@ US_ModelGui::US_ModelGui( US_Model& current_model )
    // Start widgets
    QPushButton* pb_investigator = us_pushbutton( tr( "Select Investigator" ) );
 
-   if ( !US_Session::instance().authorization()->offers( US_Action::SelectOtherInvestigator ) )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
    {
       pb_investigator->setEnabled( false );
    }

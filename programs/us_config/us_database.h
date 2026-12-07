@@ -2,6 +2,7 @@
 #ifndef US_DATABASE_H
 #define US_DATABASE_H
 
+#include <QComboBox>
 #include <QtCore>
 
 #include "ius_security_provider.h"
@@ -28,6 +29,18 @@ class US_Database : public US_Widgets
 
     //! Whether passwords are typed into this window
     bool                                 typed_here() const;
+    //! How the form's database is signed in to
+    QComboBox*                           cb_sign_in;
+    //! Whether that is with the person's network account
+    bool                                 network() const;
+    //! Select a profile's way of signing in
+    void                                 show_sign_in( const QString& );
+    //! The form as a profile, without passwords
+    QStringList                          form_entry() const;
+    //! Let the form's sign-in method ask for what it needs
+    bool                                 sign_in();
+    //! Follow the list: its sign-in method, and which fields are typed
+    void                                 use_sign_in();
     QString            uuid;
 
     QPushButton* pb_delete;

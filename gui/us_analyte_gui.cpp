@@ -3102,7 +3102,7 @@ US_AnalyteMgrSettings::US_AnalyteMgrSettings( int *invID, int *select_db_disk )
    QPushButton* pb_investigator = us_pushbutton( tr( "Select Investigator" ) );
    QPushButton* pb_help         = us_pushbutton( tr( "Help" ) );
 
-   if ( !US_Session::instance().authorization()->offers( US_Action::SelectOtherInvestigator ) )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
    {
       pb_investigator->setEnabled( false );
    }

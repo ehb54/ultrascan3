@@ -1,12 +1,27 @@
 //! \file us_db_provider.cpp
 #include "us_db_provider.h"
 
+#include <QInputDialog>
+
 #include "us_passwd.h"
 #include "us_session.h"
 
 bool US_DialogPrompt::masterPassword()
 {
    return !US_Passwd( parent ).getPasswd().isEmpty();
+}
+
+bool US_DialogPrompt::password( const QString& database, const QString& user, const QString& problem, QString& value )
+{
+   QString text = QObject::tr( "Username: %1\nPassword:" ).arg( user );
+   if ( !problem.isEmpty() )
+   {
+      text = problem + "\n\n" + text;
+   }
+   bool accepted = false;
+   value         = QInputDialog::getText(
+      parent, QObject::tr( "Sign in to %1" ).arg( database ), text, QLineEdit::Password, QString(), &accepted );
+   return accepted;
 }
 
 bool US_DBProvider::signIn( QWidget* parent )

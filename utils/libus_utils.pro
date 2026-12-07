@@ -63,6 +63,7 @@ HEADERS      = us_ana_profile.h   \
                us_master_password_provider.h \
                us_password_provider.h \
                us_security_registry.h \
+               us_shared_secret.h \
                us_level_authorization.h \
                us_project.h       \
                us_protocol_util.h \
@@ -70,6 +71,7 @@ HEADERS      = us_ana_profile.h   \
                us_report_gmp.h    \
                us_rotor.h         \
                us_run_protocol.h  \
+               us_directory_provider.h \
                us_session.h       \
                us_settings.h      \
                us_sim_cli.h       \
@@ -138,6 +140,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_master_password_provider.cpp \
                us_password_provider.cpp \
                us_security_registry.cpp \
+               us_shared_secret.cpp \
                us_level_authorization.cpp \
                us_project.cpp       \
                us_protocol_util.cpp \
@@ -145,6 +148,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_report_gmp.cpp    \
                us_rotor.cpp         \
                us_run_protocol.cpp  \
+               us_directory_provider.cpp \
                us_session.cpp       \
                us_settings.cpp      \
                us_sim_input_loader.cpp \

@@ -160,10 +160,13 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
 
-      //! \brief The identity mechanism in use; never null. Unless one is
-      //! installed, the name in US_SECURITY_PROVIDER, else in
-      //! US_Settings::securityProvider(), else "master-password".
+      //! \brief The identity mechanism for the saved database; never null.
       QSharedPointer<IUS_SecurityProvider>      securityProvider();
+      //! \brief The mechanism for a database profile; never null. Unless one is
+      //! installed, the name in US_SECURITY_PROVIDER, else the profile's own
+      //! (its eleventh entry), else US_Settings::securityProvider(), else
+      //! "master-password".
+      QSharedPointer<IUS_SecurityProvider>      securityProvider( const QStringList& profile );
       //! \brief Install a provider; null returns to the configuration.
       void                                      setSecurityProvider( QSharedPointer<IUS_SecurityProvider> provider );
 

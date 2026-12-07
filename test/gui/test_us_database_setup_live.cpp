@@ -5,6 +5,8 @@
 
 #include "us3_gui_test_main.h"
 
+#include <QComboBox>
+#include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPointer>
@@ -21,8 +23,37 @@ class US_DatabaseSetupLiveTest : public QObject
       QStringList       messages;
       QPointer<QWidget> answered;
       QTimer            timer;
+      QString           typed; //!< What to answer a password box with
+      int               asked = 0;
 
    private slots:
+      void initTestCase()
+      {
+         // Close each message the window shows, and keep its text.
+         connect( &timer,
+                  &QTimer::timeout,
+                  this,
+                  [this]
+                  {
+                     auto* ask = qobject_cast<QInputDialog*>( QApplication::activeModalWidget() );
+                     if ( ask != nullptr && ask != answered )
+                     {
+                        answered = ask;
+                        asked++;
+                        ask->setTextValue( typed );
+                        ask->accept();
+                     }
+                     auto* box = qobject_cast<QMessageBox*>( QApplication::activeModalWidget() );
+                     if ( box != nullptr && box != answered )
+                     {
+                        answered = box;
+                        messages << box->text();
+                        box->accept();
+                     }
+                  } );
+         timer.start( 10 );
+      }
+
       void setsUpADatabaseWithoutAMasterPassword()
       {
          const QString host = qEnvironmentVariable( "US3_VERIFY_DB_HOST" );
@@ -36,22 +67,6 @@ class US_DatabaseSetupLiveTest : public QObject
          US_Settings::set_UltraScanPW( {} );
          US_Settings::set_databases( {} );
          US_Settings::set_defaultDB( {} );
-
-         // Close each message the window shows, and keep its text.
-         connect( &timer,
-                  &QTimer::timeout,
-                  this,
-                  [this]
-                  {
-                     auto* box = qobject_cast<QMessageBox*>( QApplication::activeModalWidget() );
-                     if ( box != nullptr && box != answered )
-                     {
-                        answered = box;
-                        messages << box->text();
-                        box->accept();
-                     }
-                  } );
-         timer.start( 10 );
 
          auto* window = new US_Database;
          window->show();
@@ -80,6 +95,59 @@ class US_DatabaseSetupLiveTest : public QObject
          }
          QCOMPARE( US_Settings::us_inv_name(), QString( "Shared, Alice" ) );
          QVERIFY( US_Session::instance().masterKey().isEmpty() );
+         delete window;
+      }
+
+      void setsUpADirectoryDatabaseAskingForThePasswordOnce()
+      {
+         const QString host = qEnvironmentVariable( "US3_VERIFY_DB_HOST" );
+         if ( host.isEmpty() )
+         {
+            QSKIP( "US3_VERIFY_DB_HOST not set" );
+         }
+         // A new desktop: no master password, no profiles, nothing chosen.
+         qunsetenv( "US_SECURITY_PROVIDER" );
+         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
+         US_Settings::set_UltraScanPW( {} );
+         US_Settings::set_databases( {} );
+         US_Settings::set_defaultDB( {} );
+         messages.clear();
+         typed = qEnvironmentVariable( "US3_VERIFY_PAM_PASSWORD" );
+
+         auto* window = new US_Database;
+         window->show();
+         // A window that closed itself would be deleted by now.
+         const QPointer<US_Database> alive( window );
+         QTest::qWait( 50 );
+         QVERIFY( !alive.isNull() && alive->isVisible() );
+         const QList<QLineEdit*> fields  = window->findChildren<QLineEdit*>();
+         auto*                   sign_in = window->findChild<QComboBox*>();
+         QVERIFY( sign_in != nullptr );
+         QCOMPARE( sign_in->currentText(), QString( "Master password" ) );
+         QVERIFY( fields[2]->isEnabled() );
+         sign_in->setCurrentIndex( sign_in->findData( "directory" ) );
+         QVERIFY( !fields[2]->isEnabled() );
+         QVERIFY( !fields[6]->isEnabled() );
+         fields[0]->setText( "Directory" );
+         fields[1]->setText( qEnvironmentVariable( "US3_VERIFY_PAM_USER" ) );
+         fields[3]->setText( qEnvironmentVariable( "US3_VERIFY_DB_NAME" ) );
+         fields[4]->setText( host );
+         fields[5]->setText( "pat@example.invalid" );
+
+         QVERIFY( QMetaObject::invokeMethod( window, "check_add" ) );
+         QVERIFY2( messages.contains( "The connection was successful." ), qPrintable( messages.join( " / " ) ) );
+         QCOMPARE( asked, 1 );
+
+         const QStringList saved = US_Settings::defaultDB();
+         QCOMPARE( saved.size(), 11 );
+         QCOMPARE( saved.at( 10 ), QString( "directory" ) );
+         QCOMPARE( saved.at( 9 ), QString( "dddddddd-0000-0000-0000-000000000004" ) );
+         for ( int at : { 4, 5, 7, 8 } )
+         {
+            QVERIFY( saved.at( at ).isEmpty() );
+         }
+         QCOMPARE( US_Settings::us_inv_name(), QString( "Pam, Pat" ) );
+         US_Session::instance().securityProvider()->signOut();
          delete window;
       }
 };
