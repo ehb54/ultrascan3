@@ -64,6 +64,7 @@ HEADERS      = us_ana_profile.h   \
                us_password_provider.h \
                us_security_registry.h \
                us_shared_secret.h \
+               us_session_token_provider.h \
                us_level_authorization.h \
                us_project.h       \
                us_protocol_util.h \
@@ -141,6 +142,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_password_provider.cpp \
                us_security_registry.cpp \
                us_shared_secret.cpp \
+               us_session_token_provider.cpp \
                us_level_authorization.cpp \
                us_project.cpp       \
                us_protocol_util.cpp \

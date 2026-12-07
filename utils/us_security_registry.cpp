@@ -9,6 +9,7 @@
 #include "us_keychain_provider.h"
 #include "us_master_password_provider.h"
 #include "us_password_provider.h"
+#include "us_session_token_provider.h"
 
 namespace
 {
@@ -20,6 +21,14 @@ const QMap<QString, Factory>& providers()
       { "master-password", []( const US_Session* session ) { return new US_MasterPasswordProvider( session ); } },
       { "keychain", []( const US_Session* ) { return new US_KeychainProvider; } },
       { "directory", []( const US_Session* ) { return new US_DirectoryProvider; } },
+      // The same sources of passwords, with session tokens on the connections
+      { "master-password-session",
+        []( const US_Session* session ) {
+           return new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( new US_MasterPasswordProvider( session ) ) );
+        } },
+      { "keychain-session",
+        []( const US_Session* )
+        { return new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( new US_KeychainProvider ) ); } },
    };
    return all;
 }
