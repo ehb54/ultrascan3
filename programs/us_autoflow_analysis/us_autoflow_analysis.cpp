@@ -651,6 +651,12 @@ void US_Analysis_auto::gui_update( )
       return; //  skip starting a new one
    }
 
+   // Without analyses, every one of them would count as complete
+   if ( Array_of_analysis.isEmpty() )
+   {
+      return;
+   }
+
    in_gui_update = true; // Flag in the midst of a reload
 
    /**** JSON structure ****************************************************************/
@@ -1959,10 +1965,7 @@ void US_Analysis_auto::start_next_velmwl_channel( void )
                                       "did not finish, and the record could not be reset.\n\n"
                                       "Re-attach to retry." )
                                      .arg( chan_norm_c ) );
-            if ( progress_msg_mwlsim )
-            {
-               progress_msg_mwlsim->finish();
-            }
+            abort_profile_setup( false );
             return;
          }
       }
@@ -2028,13 +2031,13 @@ void US_Analysis_auto::start_next_velmwl_channel( void )
 
       /**
        -- Next: define buffer
-       sdiag_mwlsim -> define_buffer_auto: encode Water
+       mwl_sim -> define_buffer_auto: encode Water
        -- Next: define sim parameters
-       sdiag_mwlsim -> sim_params_auto
+       mwl_sim -> sim_params_auto
        -- Next: set Rotor to "Simulation" one
-       sdiag_mwlsim -> select_rotor_auto
+       mwl_sim -> select_rotor_auto
        -- Next: Start Simulation
-       sdiag_mwlsim -> start_sims_auto
+       mwl_sim -> start_sims_auto
     **/
       mwl_sim->define_buffer_auto( invID );
 
@@ -2265,8 +2268,11 @@ void US_Analysis_auto::process_velmwl_after_all_channels_decided( void )
       qDebug() << "[US_Autoflow_analysis] "
                   "process_velmwl_after_all_channels_decided(): "
                   "DB connection failed -- aborting, run stays 'unknown' for retry.";
-      progress_msg_2dsa->hide();
+      const QString error = db->lastError();
       delete db;
+      progress_msg_2dsa->hide();
+      QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + error );
+      abort_profile_setup( false );
       return;
    }
 
@@ -2356,8 +2362,10 @@ void US_Analysis_auto::process_velmwl_after_all_channels_decided( void )
       QStringList qry_revert;
       qry_revert << "autoflow_velmwl_analysis_status_revert" << QString::number( autoflowID_passed );
       db->query( qry_revert );
-      progress_msg_2dsa->hide();
       delete db;
+      progress_msg_2dsa->hide();
+      QMessageBox::warning( this, tr( "VELOCITY-MWL" ), tr( "Could not read the channel decisions." ) );
+      abort_profile_setup( false );
       return;
    }
 
@@ -2381,7 +2389,9 @@ void US_Analysis_auto::process_velmwl_after_all_channels_decided( void )
       US_RunProtocol protocol;
       if ( db_ap.lastErrno() != US_DB2::OK || !US_AnaProfileLoader::readProtocol( ProtocolName_auto, invID, db_ap, protocol ) )
       {
-         QMessageBox::warning( this, tr( "Analysis Profile" ), tr( "Could not read the run protocol for 2DSA analysis." ) );
+         const QString reason = db_ap.lastErrno() != US_DB2::OK ? "\n" + db_ap.lastError() : QString();
+         QMessageBox::warning(
+            this, tr( "Analysis Profile" ), tr( "Could not read the run protocol for 2DSA analysis." ) + reason );
          abort_profile_setup( false );
          return;
       }
@@ -2521,7 +2531,7 @@ void US_Analysis_auto::start_next_2dsa_channel( void )
    // auto constructor to pick up -- see US_AnalysisControl2D::
    // apply_auto_fit_params(), called from US_2dsa::run_2dsa_auto() before
    // each species' Start Fit. Matched with whitespace/"/" stripped from
-   // both sides: US_AnalysisProfileGui::inherit_protocol() builds
+   // both sides: US_AnaProfileLoader builds
    // parms[].channel via chname.replace(" / ", ""), so a channel this
    // codebase calls "2 / S" is stored there as the compact "2S" -- not
    // chan_norm's own "N / X" form.
@@ -4575,6 +4585,7 @@ void US_Analysis_auto::abort_profile_setup( bool initializing )
 {
    twodsa_profile_ready = false;
    in_gui_update        = false;
+   all_processed        = true; // Nothing to poll, so nothing restarts the updates
    timer_update->stop();
    disconnect( timer_update, &QTimer::timeout, this, &US_Analysis_auto::gui_update );
 

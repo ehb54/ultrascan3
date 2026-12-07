@@ -153,6 +153,8 @@ class US_AnalysisProfileRunReportTest : public QObject
       void report_on_without_a_reference();
       void unusable_profile_keeps_the_one_shown();
       void saveEligibilityFollowsProtocolInputs();
+      void renaming_the_protocol_keeps_the_edits();
+      void a_reference_turned_back_on_gets_the_limit_of_the_others();
 };
 
 void US_AnalysisProfileRunReportTest::load_keeps_saved_values_data()
@@ -462,6 +464,7 @@ void US_AnalysisProfileRunReportTest::unusable_profile_keeps_the_one_shown()
    close.start( 10 );
    window.load();
    QCOMPARE( shown.size(), 1 );
+   QVERIFY( !window.window.profileUsableFor( window.protocol ) );
    QVERIFY( window.window.currProf == before );
    QCOMPARE( window.window.currProf.chndescs, before.chndescs );
 }
@@ -497,6 +500,44 @@ void US_AnalysisProfileRunReportTest::saveEligibilityFollowsProtocolInputs()
    window.protocol.rpSolut = solutions;
    window.load();
    QVERIFY( window.window.profileUsableFor( window.protocol ) );
+}
+
+//! The experiment program gives a protocol a new name and GUID when it is renamed
+void US_AnalysisProfileRunReportTest::renaming_the_protocol_keeps_the_edits()
+{
+   Window window( false );
+   window.load();
+   const QString unedited = text( window.values() );
+   QVERIFY( window.click( "1: RunReport" ) );
+   const QString edited = text( window.save() );
+   QVERIFY( edited != unedited );
+
+   window.protocol.protoname = "renamed";
+   window.protocol.protoGUID = "renamed-guid";
+   QVERIFY( !window.window.profileUsableFor( window.protocol ) );
+   window.load();
+   QVERIFY( window.window.profileUsableFor( window.protocol ) );
+   QCOMPARE( text( window.values() ), edited );
+
+   // Another protocol's analysis profile does not get them
+   window.protocol.rpAprof.aprofGUID = "other-profile";
+   window.load();
+   QCOMPARE( text( window.values() ), unedited );
+}
+
+void US_AnalysisProfileRunReportTest::a_reference_turned_back_on_gets_the_limit_of_the_others()
+{
+   Window window( true );
+   window.load();
+   QVERIFY( window.click( "0: RunReport" ) );
+   QVERIFY( window.click( "2: RunReport" ) );
+   QVERIFY( window.click( "0: RunReport" ) );
+
+   // Channels 1B and 2A are the references left, so channel 1A's limit is 2
+   auto* use = window.window.findChild<QSpinBox*>( "0: RefUseChan --chann_name--1A:UV/vis.:Sample" );
+   QVERIFY( use != nullptr );
+   QCOMPARE( use->maximum(), 2 );
+   QCOMPARE( use->value(), 0 );
 }
 
 US3_GUI_TEST_MAIN( US_AnalysisProfileRunReportTest )

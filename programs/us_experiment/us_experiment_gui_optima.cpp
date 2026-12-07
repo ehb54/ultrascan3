@@ -7724,6 +7724,7 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
 
    // Now that we have protocol name,guid; save the Analysis Profile
    saveAnalysisProfile();
+   mainw->aprofile_saved_as( previous_protocol ); // Also if the write below fails
 
    // us_xml string has to be cleared each time Protocol is saved
    rpSubmt->us_xml.clear();
@@ -7790,7 +7791,6 @@ DbgLv(1) << "EGUp:svRP:   dbP" << dbP;
 
    qDebug() << "Updated proto list: " << prentry;
 
-   mainw->aprofile_saved_as( previous_protocol );
    mainw->updateProtos( prentry );            // Update existing protocols list
    proto_svd           = true;
    ck_prot_svd->setChecked( true );

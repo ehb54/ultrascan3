@@ -173,6 +173,13 @@ void US_AnalysisProfileGui::auto_name_passed( QString& p_protname, QString& p_ap
 DbgLv(1) << "APG: pass_names" << p_protname << p_aproname;
 }
 
+// Whether the profile being edited is still the one for this protocol. Renaming a
+// protocol gives it a new name and GUID but keeps its ID and analysis profile.
+static bool sameEditedProfile( const US_RunProtocol& a, const US_RunProtocol& b )
+{
+   return a.protoID == b.protoID && a.rpAprof.aprofGUID == b.rpAprof.aprofGUID && a.rpAprof.aprofname == b.rpAprof.aprofname;
+}
+
 static bool sameProfileProtocol( const US_RunProtocol& a, const US_RunProtocol& b )
 {
    return a.protoGUID == b.protoGUID && a.protoID == b.protoID && a.protoname == b.protoname &&
@@ -203,20 +210,20 @@ void US_AnalysisProfileGui::profileSavedAs( const US_RunProtocol& previous, cons
 // Update analysis profile based on inherited protocol
 void US_AnalysisProfileGui::inherit_protocol( US_RunProtocol* iProto )
 {
-   profile_usable                             = false;
-   const US_RunProtocol         requested     = *iProto;
-   const bool                   same_protocol = have_profile_snapshot && sameProfileProtocol( profile_protocol, requested );
+   profile_usable                            = false;
+   const US_RunProtocol         requested    = *iProto;
+   const bool                   same_profile = have_profile_snapshot && sameEditedProfile( profile_protocol, requested );
    // Re-read the saved profile on a protocol switch or when there is no cached XML.
-   const bool                   read_saved    = ap_xml.isEmpty() || !same_protocol;
+   const bool                   read_saved   = ap_xml.isEmpty() || !same_profile;
    US_Passwd                    pw;
    QScopedPointer<US_DB2>       db;
 
    US_AnaProfileLoader::Options options;
    options.abde       = abde_mode_aprofile;
    options.read_saved = read_saved;
-   options.start      = same_protocol || !have_profile_snapshot ? &currProf : nullptr;
+   options.start      = same_profile || !have_profile_snapshot ? &currProf : nullptr;
    options.progress   = progress_cb;
-   options.xml        = same_protocol ? ap_xml : QString();
+   options.xml        = same_profile ? ap_xml : QString();
    options.connect    = [&]() -> IUS_DB2*
    {
       db.reset( new US_DB2( pw.getPasswd() ) );

@@ -413,6 +413,7 @@ class US_ReporterGMP : public US_Widgets
         //! \brief Read protocol and report masks
         //! \returns false if the analysis profile cannot be used
         bool        read_protocol_and_reportMasks( void );
+        void        report_load_refused();                               //!< Offer to load the automatic report's run again
         QMap<QString, QString> read_autoflowIntensity(QString, US_DB2*); //!< Read autoflow intensity
         QMap<QString, QString> read_autoflowGMPReportEsign_record(US_DB2*); //!< Read autoflow GMP report electronic signature record
         QString get_assigned_oper_revs(QJsonDocument); //!< Get assigned operator revisions

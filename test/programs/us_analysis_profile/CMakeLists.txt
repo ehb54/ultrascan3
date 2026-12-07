@@ -27,10 +27,14 @@ set_property(TEST test_us_analysis_profile_run_report_gui APPEND PROPERTY ENVIRO
 set_tests_properties(test_us_analysis_profile_run_report_gui PROPERTIES TIMEOUT 180)
 
 # Runs each case in its own process and compares it with its record
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_package(Python3 COMPONENTS Interpreter)
 add_executable(test_us_analysis_profile_inherit_gui test_us_analysis_profile_inherit_gui.cpp)
 target_link_libraries(test_us_analysis_profile_inherit_gui PRIVATE us3_gui_test_support us_analysis_profile_lib)
-add_test(NAME test_us_analysis_profile_inherit_gui
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_snapshots.py
-                $<TARGET_FILE:test_us_analysis_profile_inherit_gui>)
-set_tests_properties(test_us_analysis_profile_inherit_gui PROPERTIES LABELS "qtest;headless;programs" TIMEOUT 180)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME test_us_analysis_profile_inherit_gui
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_snapshots.py
+                    $<TARGET_FILE:test_us_analysis_profile_inherit_gui>)
+    set_tests_properties(test_us_analysis_profile_inherit_gui PROPERTIES LABELS "qtest;headless;programs" TIMEOUT 180)
+else()
+    message(STATUS "Python 3 not found: test_us_analysis_profile_inherit_gui is not registered")
+endif()

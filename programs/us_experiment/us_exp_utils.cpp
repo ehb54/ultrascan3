@@ -3975,9 +3975,6 @@ sdiag->currProf.protoGUID = currProto->protoGUID;
 sdiag->currProf.protoID   = currProto->protoID;
 sdiag->initPanels();
 mainw->currAProf = sdiag->currProf;
-
-
-qDebug() << "EXP_APROFILE_GUI -- initPanel(): sdiag->currProf.aprofname -- " << sdiag->currProf.aprofname;
 }
 
 void US_ExperGuiAProfile::reset_sdiag( void )

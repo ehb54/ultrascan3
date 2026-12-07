@@ -2,9 +2,10 @@
 #ifndef US_ANA_PROFILE_LOAD_GUI_H
 #define US_ANA_PROFILE_LOAD_GUI_H
 
-#include <QMessageBox>
+#include <QCoreApplication>
 
 #include "us_ana_profile_loader.h"
+#include "us_notify.h"
 
 namespace US_AnaProfileLoadGui
 {
@@ -14,14 +15,14 @@ inline bool usable( QWidget* parent, const US_AnaProfileLoader::Result& result, 
 {
    for ( const US_AnaProfileLoader::Message& message : result.messages )
    {
-      QMessageBox::warning( parent, message.title, message.text );
+      US_Notify::warning( parent, message.title, message.text );
    }
 
    if ( warn_if_empty && result.loaded && !result.has_channels )
    {
-      QMessageBox::warning( parent,
-                            QCoreApplication::translate( "US_AnalysisProfileGui", "Analysis Profile" ),
-                            QCoreApplication::translate( "US_AnalysisProfileGui", "The run protocol has no analysis channels." ) );
+      US_Notify::warning( parent,
+                          QCoreApplication::translate( "US_AnalysisProfileGui", "Analysis Profile" ),
+                          QCoreApplication::translate( "US_AnalysisProfileGui", "The run protocol has no analysis channels." ) );
    }
 
    return result.loaded && result.has_channels;

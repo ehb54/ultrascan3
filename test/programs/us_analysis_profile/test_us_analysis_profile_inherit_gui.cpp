@@ -4,11 +4,13 @@
 #include "us3_gui_test_main.h"
 #include "us_analysis_profile.h"
 #include "us_notify.h"
+#include "us_session.h"
 #include <QCheckBox>
 #include <QJsonDocument>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -16,6 +18,26 @@
 
 namespace
 {
+//! Records the profile windows' notifications with the text of their message boxes
+class SnapshotNotifier : public US_Notifier
+{
+   public:
+      explicit SnapshotNotifier( QJsonArray& messages ) : messages_( messages )
+      {
+      }
+
+      void notify( Kind, QWidget* parent, const QString&, const QString& text ) override
+      {
+         if ( qobject_cast<US_AnalysisProfileGui*>( parent ) != nullptr )
+         {
+            messages_.append( text );
+         }
+      }
+
+   private:
+      QJsonArray& messages_;
+};
+
 //! Values, limits and states of the boxes and fields of the General tab, by object name
 QJsonObject boxes( const QWidget& window )
 {
@@ -123,6 +145,8 @@ class US_AnalysisProfileInheritTest : public QObject
          }
          US_Settings::set_default_data_location( 2 );
          qApp->setProperty( US_Notify::HeadlessProperty, true );
+         // Never the master password cached for this user
+         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
          QVERIFY( QDir().mkpath( US_Settings::dataDir() + "/projects" ) );
          auto                  f = ProfileFixture::make( name );
          US_AnalysisProfileGui window;
@@ -140,7 +164,9 @@ class US_AnalysisProfileInheritTest : public QObject
          window.abde_mode_aprofile = f.abde;
          QJsonArray messages;
          QJsonArray progress;
-         window.progress_cb = [&]( int done, int total, const QString& detail )
+         US_Notify::setNotifierForTests( QSharedPointer<US_Notifier>( new SnapshotNotifier( messages ) ) );
+         const auto restoreNotifier = qScopeGuard( [] { US_Notify::setNotifierForTests( {} ); } );
+         window.progress_cb         = [&]( int done, int total, const QString& detail )
          { progress.append( QJsonArray{ done, total, detail } ); };
          QTimer closeMessages;
          connect( &closeMessages,
@@ -171,6 +197,8 @@ class US_AnalysisProfileInheritTest : public QObject
                const QString host = qEnvironmentVariable( "US3_PROFILE_DB_HOST" );
 
 
+               // The window opens its connection with the master password
+               session.session().storeMasterPassword( "fixture" );
                US_Settings::set_defaultDB(
                   { "fixture", "fixture", "profile1329", host, "", "", "fixture@example.invalid", "", "", "fixture-guid" } );
                US_DB2  db;

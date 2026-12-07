@@ -268,7 +268,14 @@ class Connection
                db_ = options_.connect();
             }
             // Queries on a connection that did not open replace this
-            error_ = ( db_ != nullptr && !db_->isConnected() ) ? db_->lastError() : QString();
+            if ( db_ == nullptr )
+            {
+               error_ = tr_gui( "No database connection was made." );
+            }
+            else
+            {
+               error_ = db_->isConnected() ? QString() : db_->lastError();
+            }
          }
          return db_;
       }
@@ -558,6 +565,14 @@ bool keep_rows( US_AnaProfile& p, int old_count, int count )
       }
       AppendCopy copy( from );
       each_channel_list( p, copy );
+
+      // A copy of a reference is not a reference
+      if ( ii >= old_count && p.ref_channels.last() > 0 )
+      {
+         p.ref_channels.last() = 0;
+         p.analysis_run.last() = 1;
+         p.report_run.last()   = 1;
+      }
    }
    return true;
 }
@@ -912,11 +927,11 @@ QString US_AnaProfileLoader::prepare( US_AnaProfile& p, bool abde, Channels& val
       const int kk = qMin( ii, last );
       values.run << ( p.analysis_run[kk] ? 1 : 0 );
       values.report << ( p.report_run[kk] ? 1 : 0 );
-      values.ref << p.ref_channels[kk];
+      values.ref << qBound( 0, p.ref_channels[kk], count );
       replicates << qBound( 0, p.replicates[kk], values.group_max );
       if ( p.report_run[kk] == 0 )
       {
-         largest_ref = qMax( largest_ref, p.ref_channels[kk] );
+         largest_ref = qMax( largest_ref, values.ref.last() );
       }
    }
    for ( int ii = 0; ii < count; ii++ )
@@ -1092,12 +1107,16 @@ int US_AnaProfileLoader::Channels::largestRef() const
 
 void US_AnaProfileLoader::Channels::setUse( int channel, int value )
 {
+   if ( channel < 0 || channel >= use.size() )
+   {
+      return;
+   }
    use[channel] = qBound( 0, value, use_max[channel] );
 }
 
 void US_AnaProfileLoader::Channels::setRun( int channel, bool on, bool abde )
 {
-   if ( ( run[channel] != 0 ) == on )
+   if ( channel < 0 || channel >= run.size() || ( run[channel] != 0 ) == on )
    {
       return;
    }
@@ -1110,7 +1129,7 @@ void US_AnaProfileLoader::Channels::setRun( int channel, bool on, bool abde )
 
 void US_AnaProfileLoader::Channels::setReport( int channel, bool on )
 {
-   if ( ( report[channel] != 0 ) == on )
+   if ( channel < 0 || channel >= report.size() || ( report[channel] != 0 ) == on )
    {
       return;
    }
@@ -1147,7 +1166,8 @@ void US_AnaProfileLoader::Channels::setReport( int channel, bool on )
    }
    for ( int ii = 0; ii < use.size(); ii++ )
    {
-      if ( ii == channel )
+      // A channel turned into a reference keeps no choice of one
+      if ( ii == channel && !on )
       {
          continue;
       }
