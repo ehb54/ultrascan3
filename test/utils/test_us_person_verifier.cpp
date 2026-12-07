@@ -20,7 +20,12 @@ const QString instance = "lims.example/uslims3_a";
 
 Login         answer( int status, int personID = 0, bool connected = true )
 {
-   return { connected, status, instance, personID, status == IUS_DB2::OK ? QString() : QString( "server reason" ) };
+   return { connected,
+            status,
+            instance,
+            personID,
+            status == IUS_DB2::OK ? QString()
+                                  : QString( status == IUS_DB2::BADPASS ? "MySQL: Invalid password" : "server reason" ) };
 }
 
 // A server holding one account, recording what it was sent.
@@ -128,6 +133,26 @@ TEST( PersonVerifier, SendsTheSecretNowhereWhenTheProbeDecidesNothing )
       EXPECT_EQ( item.second, verifier.confirm( signedIn(), "own-password" ).status() );
       EXPECT_EQ( 1, logins );
    }
+}
+
+// A low user level is BADPASS too, and a PAM account can have one: the secret,
+// a network password there, must not go out as a procedure argument.
+TEST( PersonVerifier, SendsTheSecretNowhereForABadpassThatIsNotAboutThePassword )
+{
+   QStringList              sent;
+   US_ProfilePersonVerifier verifier(
+      [&sent]( const QString& database, const QString& personal )
+      {
+         sent << database << personal;
+         US_ProfilePersonVerifier::Login login = answer( IUS_DB2::BADPASS );
+         login.error                           = "MySQL: Invalid user level";
+         return login;
+      },
+      saved );
+
+   EXPECT_EQ( Status::Refused, verifier.confirm( signedIn(), "network-password" ).status() );
+   EXPECT_EQ( 2, sent.size() ) << "the probe only";
+   EXPECT_FALSE( sent.contains( "network-password" ) );
 }
 
 TEST( PersonVerifier, DoesNotLogInWithoutAnActorASecretOrASavedPassword )
