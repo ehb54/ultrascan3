@@ -7,7 +7,7 @@
 class US_Session;
 
 //! \brief The interaction the master password provider needs.
-class US_MasterPasswordPrompt : public IUS_Prompt
+class US_MasterPasswordPrompt : public virtual IUS_Prompt
 {
    public:
       //! \brief Get the master password unlocked, asking if needed.

@@ -52,7 +52,12 @@ std::unique_ptr<IUS_DB2> US_PasswordProvider::connect( const QStringList& profil
       db->connectProfile( profile, database_password, person_password, error );
       return std::unique_ptr<IUS_DB2>( db.release() );
    }
-   return std::unique_ptr<IUS_DB2>( new NoConnection( error ) );
+   return noConnection( error );
+}
+
+std::unique_ptr<IUS_DB2> US_PasswordProvider::noConnection( const QString& why )
+{
+   return std::unique_ptr<IUS_DB2>( new NoConnection( why ) );
 }
 
 US_AuthenticationResult US_PasswordProvider::identify( IUS_DB2& db )

@@ -8,12 +8,14 @@
 #include "qt_test_base.h"
 #include "us_crypto.h"
 #include "us_db2.h"
+#include "us_directory_provider.h"
 #include "us_profile_person_verifier.h"
 #include "us_session.h"
 #include "us_settings.h"
 
 #include <QSharedPointer>
 #include <QStringList>
+#include <QUuid>
 #include <memory>
 
 namespace
@@ -231,6 +233,134 @@ TEST_F( PersonVerifierLive, NeverConfirmsWhilePamIsDown )
 
    EXPECT_FALSE( confirm( actor, env( "PAM_PASSWORD" ) ).isConfirmed() );
    EXPECT_FALSE( confirm( actor, "not-a-password" ).isConfirmed() );
+}
+
+// Answers with the given passwords in turn, then cancels.
+class Typed : public US_PasswordPrompt
+{
+   public:
+      explicit Typed( const QStringList& answers = {} ) : answers( answers )
+      {
+      }
+      bool password( const QString&, const QString&, const QString& problem, QString& value ) override
+      {
+         problems << problem;
+         if ( asked >= answers.size() )
+         {
+            return false;
+         }
+         value = answers.at( asked++ );
+         return true;
+      }
+      QStringList answers;
+      QStringList problems;
+      int         asked = 0;
+};
+
+class DirectoryLive : public PersonVerifierLive
+{
+   protected:
+      void SetUp() override
+      {
+         PersonVerifierLive::SetUp();
+         if ( IsSkipped() )
+         {
+            return;
+         }
+         // No master password anywhere, and a segment of this test's own.
+         // Overrides nest, so the first goes before the next is made.
+         session.reset();
+         session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
+         segment  = "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
+         provider = program();
+         US_Session::instance().setSecurityProvider( provider );
+         profile = QStringList{ "Disposable", env( "PAM_USER" ), database(), host, "", "", "pat@example.invalid", "",
+                                "",           pat_guid,          "directory" };
+         US_Settings::set_defaultDB( profile );
+      }
+      // Another program's provider, sharing the segment
+      QSharedPointer<US_DirectoryProvider> program( int lifetime = US_DirectoryProvider::Lifetime )
+      {
+         return QSharedPointer<US_DirectoryProvider>( new US_DirectoryProvider( segment, lifetime ) );
+      }
+      int statementsContaining( const QString& text )
+      {
+         admin.rawQuery( QString( "SELECT COUNT(*) FROM mysql.general_log WHERE LOCATE( UNHEX('%1'), argument ) > 0" )
+                            .arg( QString::fromLatin1( text.toLatin1().toHex() ) ) );
+         return admin.next() ? admin.value( 0 ).toInt() : -1;
+      }
+
+      QString                              segment;
+      QStringList                          profile;
+      QSharedPointer<US_DirectoryProvider> provider;
+};
+
+TEST_F( DirectoryLive, OneSignInServesEveryProgramAndNothingSecretIsSavedOrSent )
+{
+   Typed prompt( { env( "PAM_PASSWORD" ) } );
+   EXPECT_NE( US_DB2::OK, US_Session::instance().openDatabase()->lastErrno() ) << "not signed in yet";
+   ASSERT_TRUE( provider->signIn( prompt ) ) << prompt.problems.join( "/" ).toStdString();
+
+   const auto pat = signIn();
+   ASSERT_TRUE( pat.isAuthenticated() ) << pat.message().toStdString();
+   EXPECT_EQ( env( "PAM_PERSON_ID" ).toInt(), pat.personID() );
+
+   Typed never;
+   auto  other = program();
+   EXPECT_TRUE( other->signIn( never ) );
+   EXPECT_EQ( 0, never.problems.size() ) << "asked only once";
+   EXPECT_EQ( US_DB2::OK, other->connect( profile )->lastErrno() );
+
+   EXPECT_EQ( profile, US_Settings::defaultDB() ) << "nothing was added to the profile";
+   EXPECT_GT( statementsContaining( "get_user_info" ), 0 ) << "the log is recording";
+   EXPECT_EQ( 0, statementsContaining( env( "PAM_PASSWORD" ) ) ) << "the password only logs in";
+}
+
+TEST_F( DirectoryLive, AWrongPasswordIsTriedThreeTimesAndNotHeld )
+{
+   Typed prompt( { "wrong-1", "", "wrong-3", env( "PAM_PASSWORD" ) } );
+   EXPECT_FALSE( provider->signIn( prompt ) );
+   EXPECT_EQ( 3, prompt.asked );
+   EXPECT_TRUE( prompt.problems.value( 1 ).contains( "Access denied" ) );
+   const auto db = US_Session::instance().openDatabase();
+   EXPECT_NE( US_DB2::OK, db->lastErrno() );
+}
+
+TEST_F( DirectoryLive, ARejectedPasswordIsForgottenAtOnce )
+{
+   US_SharedSecret held( segment );
+   const QString   owner = QStringList{ host, database(), env( "PAM_USER" ) }.join( "\n" );
+   ASSERT_TRUE( held.save( owner, "changed-since", 600 ) );
+   EXPECT_NE( US_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
+   EXPECT_TRUE( held.load( owner ).isEmpty() );
+
+   Typed prompt( { env( "PAM_PASSWORD" ) } );
+   EXPECT_TRUE( provider->signIn( prompt ) );
+   EXPECT_EQ( 1, prompt.asked );
+}
+
+TEST_F( DirectoryLive, ThePasswordExpiresAndSigningOutForgetsIt )
+{
+   Typed prompt( { env( "PAM_PASSWORD" ), env( "PAM_PASSWORD" ) } );
+   auto  brief = program( 0 );
+   EXPECT_TRUE( brief->signIn( prompt ) );
+   EXPECT_NE( US_DB2::OK, brief->connect( profile )->lastErrno() ) << "already expired";
+
+   ASSERT_TRUE( provider->signIn( prompt ) );
+   EXPECT_EQ( 2, prompt.asked );
+   provider->signOut();
+   EXPECT_NE( US_DB2::OK, program()->connect( profile )->lastErrno() );
+}
+
+TEST_F( DirectoryLive, SigningTakesTheSignersOwnNetworkPassword )
+{
+   Typed prompt( { env( "PAM_PASSWORD" ) } );
+   ASSERT_TRUE( provider->signIn( prompt ) );
+   const auto confirmed = provider->reconfirm( "form", env( "PAM_PASSWORD" ), prompt );
+   EXPECT_EQ( US_SigningResult::Status::Confirmed, confirmed.status() ) << confirmed.message().toStdString();
+   EXPECT_EQ( "pam", confirmed.method() );
+   EXPECT_EQ( US_SigningResult::Status::Refused, provider->reconfirm( "form", "wrong", prompt ).status() );
+   EXPECT_EQ( US_SigningResult::Status::Refused, provider->reconfirm( "form", "-", prompt ).status() );
 }
 #endif
 } // namespace

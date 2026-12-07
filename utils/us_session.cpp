@@ -336,13 +336,22 @@ US_AuthenticationResult US_Session::resolveActor( IUS_DB2& db )
 
 QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
 {
+   return securityProvider( US_Settings::defaultDB() );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QStringList& profile )
+{
    QMutexLocker locked( &mutex );
    if ( installed_security )
    {
       return installed_security;
    }
-   // The environment overrides the saved setting.
+   // The environment overrides what is saved.
    QString name = qEnvironmentVariable( "US_SECURITY_PROVIDER" );
+   if ( name.isEmpty() )
+   {
+      name = profile.value( 10 );
+   }
    if ( name.isEmpty() )
    {
       name = US_Settings::securityProvider();

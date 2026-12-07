@@ -48,7 +48,7 @@ US_LoadAUC::US_LoadAUC( bool local, QMap<QString,QString>& prot_det, QVector< US
    pb_invest = us_pushbutton( tr( "Select Investigator" ) );
    connect( pb_invest, &QAbstractButton::clicked, this, &US_LoadAUC::sel_investigator );
    investigator->addWidget( pb_invest );
-   if ( !US_Session::instance().authorization()->offers( US_Action::SelectOtherInvestigator ) )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
    {
       pb_invest->setEnabled( false );
    }
@@ -180,7 +180,7 @@ US_LoadAUC::US_LoadAUC( bool local, QString auto_mode, QVector< US_DataIO::RawDa
    pb_invest = us_pushbutton( tr( "Select Investigator" ) );
    connect( pb_invest, &QAbstractButton::clicked, this, &US_LoadAUC::sel_investigator );
    investigator->addWidget( pb_invest );
-   if ( !US_Session::instance().authorization()->offers( US_Action::SelectOtherInvestigator ) )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
    {
       pb_invest->setEnabled( false );
    }
@@ -310,7 +310,7 @@ US_LoadAUC::US_LoadAUC( bool local, QVector< US_DataIO::RawData >& rData,
    pb_invest = us_pushbutton( tr( "Select Investigator" ) );
    connect( pb_invest, &QAbstractButton::clicked, this, &US_LoadAUC::sel_investigator );
    investigator->addWidget( pb_invest );
-   if ( !US_Session::instance().authorization()->offers( US_Action::SelectOtherInvestigator ) )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
    {
       pb_invest->setEnabled( false );
    }

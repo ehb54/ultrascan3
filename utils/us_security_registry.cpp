@@ -5,6 +5,7 @@
 #include <QObject>
 #include <functional>
 
+#include "us_directory_provider.h"
 #include "us_keychain_provider.h"
 #include "us_master_password_provider.h"
 #include "us_password_provider.h"
@@ -18,6 +19,7 @@ const QMap<QString, Factory>& providers()
    static const QMap<QString, Factory> all = {
       { "master-password", []( const US_Session* session ) { return new US_MasterPasswordProvider( session ); } },
       { "keychain", []( const US_Session* ) { return new US_KeychainProvider; } },
+      { "directory", []( const US_Session* ) { return new US_DirectoryProvider; } },
    };
    return all;
 }
@@ -54,6 +56,12 @@ class UnknownProvider : public US_PasswordProvider
       QString name;
 };
 } // namespace
+
+QList<US_SecurityRegistry::Choice> US_SecurityRegistry::choices()
+{
+   return { { QString(), QObject::tr( "Master password" ) },
+            { QStringLiteral( "directory" ), QObject::tr( "Network account (AD/LDAP)" ) } };
+}
 
 QStringList US_SecurityRegistry::names()
 {

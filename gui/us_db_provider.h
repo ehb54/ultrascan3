@@ -5,19 +5,21 @@
 #include <memory>
 
 #include "ius_db2.h"
+#include "us_directory_provider.h"
 #include "us_extern.h"
 #include "us_master_password_provider.h"
 
 class QWidget;
 
 //! \brief What the desktop can do when a security provider needs the person.
-class US_GUI_EXTERN US_DialogPrompt : public US_MasterPasswordPrompt
+class US_GUI_EXTERN US_DialogPrompt : public US_MasterPasswordPrompt, public US_PasswordPrompt
 {
    public:
       explicit US_DialogPrompt( QWidget* parent ) : parent( parent )
       {
       }
       bool masterPassword() override;
+      bool password( const QString& database, const QString& user, const QString& problem, QString& value ) override;
 
    private:
       QWidget* parent;

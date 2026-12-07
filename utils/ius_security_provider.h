@@ -81,6 +81,19 @@ class IUS_SecurityProvider
          return true;
       }
 
+      //! \brief signIn() for a profile other than the saved one, as when a
+      //! database is being set up.
+      virtual bool signInTo( const QStringList&, IUS_Prompt& prompt )
+      {
+         return signIn( prompt );
+      }
+
+      //! \brief End what signing in left for the person's other programs, when
+      //! the person is done with UltraScan.
+      virtual void signOut()
+      {
+      }
+
       //! \brief A new connection for a database profile; never null. A failed
       //! one reports why through lastErrno() and lastError().
       virtual std::unique_ptr<IUS_DB2> connect( const QStringList& profile ) = 0;

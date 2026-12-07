@@ -45,7 +45,7 @@ US_SelectRuns::US_SelectRuns( bool dbase, QStringList& runIDs )
    le_invest           = us_lineedit( invnum + invusr, 0, true );
    connect( pb_invest, &QPushButton::clicked,
                        this, &US_SelectRuns::get_person );
-   if ( !US_Session::instance().authorization()->offers( US_Action::SelectOtherInvestigator ) )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
    {
       pb_invest->setEnabled( false );
    }

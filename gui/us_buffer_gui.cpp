@@ -1467,7 +1467,7 @@ void US_BufferGuiNew::create_new_buffer_component() {
       return;
    }
 
-   if ( !US_Session::instance().authorization()->permits( actor, US_Action::CreateBufferComponent ) )
+   if ( !US_Session::instance().authorization()->permits( actor, US_Permission::CreateBufferComponent ) )
    {
       US_Notify::critical( this,
                            tr( "Insufficient permissions" ),
@@ -2133,7 +2133,7 @@ US_BufferGuiSettings::US_BufferGuiSettings( int *invID, int *select_db_disk )
                                                      " components with DB" ) );
    QPushButton* pb_help         = us_pushbutton( tr( "Help" ) );
 
-   if ( !US_Session::instance().authorization()->offers( US_Action::SelectOtherInvestigator ) )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
    {
       pb_investigator->setEnabled( false );
    }

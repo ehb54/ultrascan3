@@ -9,11 +9,11 @@
 class US_UTIL_EXTERN US_LevelAuthorization : public IUS_AuthorizationProvider
 {
    public:
-      static int minimumLevel( US_Action action );
+      static int minimumLevel( US_Permission action );
 
-      bool       permits( const US_AuthenticationResult& actor, US_Action action ) override;
+      bool       permits( const US_AuthenticationResult& actor, US_Permission action ) override;
       //! \brief Judged by the level saved at the last database login.
-      bool       offers( US_Action action ) override;
+      bool       offers( US_Permission action ) override;
 };
 
 #endif

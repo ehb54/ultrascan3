@@ -9,10 +9,12 @@
 #include "us_security_registry.h"
 #include "us_session.h"
 #include "us_settings.h"
+#include "us_shared_secret.h"
 
 #include <QFile>
 #include <QSharedPointer>
 #include <QTemporaryDir>
+#include <QUuid>
 #include <memory>
 
 namespace
@@ -84,12 +86,23 @@ TEST_F( SecurityProviders, TheEnvironmentOverridesTheSettingAndTheInstanceIsKept
 
 TEST_F( SecurityProviders, EveryRegisteredNameGivesItsOwnProvider )
 {
-   EXPECT_EQ( QStringList( { "keychain", "master-password" } ), US_SecurityRegistry::names() );
+   EXPECT_EQ( QStringList( { "directory", "keychain", "master-password" } ), US_SecurityRegistry::names() );
    for ( const QString& name : US_SecurityRegistry::names() )
    {
       const auto provider = US_SecurityRegistry::create( name, nullptr );
       EXPECT_FALSE( provider->unavailableReason().contains( "Unknown" ) ) << name.toStdString();
       EXPECT_FALSE( provider->signingLabel().isEmpty() ) << name.toStdString();
+   }
+}
+
+TEST_F( SecurityProviders, TheOfferedChoicesAreRegisteredAndTheDefaultComesFirst )
+{
+   const auto choices = US_SecurityRegistry::choices();
+   ASSERT_EQ( 2, choices.size() );
+   EXPECT_TRUE( choices.first().name.isEmpty() ) << "a default profile records nothing";
+   for ( const auto& choice : choices.mid( 1 ) )
+   {
+      EXPECT_TRUE( US_SecurityRegistry::names().contains( choice.name ) ) << choice.name.toStdString();
    }
 }
 
@@ -165,18 +178,60 @@ TEST_F( SecurityProviders, UserLevelsDecideForTheResolvedActorOnly )
    US_LevelAuthorization levels;
    const auto            at = []( int level ) { return US_AuthenticationResult::authenticated( "h/d", 7, level ); };
 
-   EXPECT_FALSE( levels.permits( at( 1 ), US_Action::CreateBufferComponent ) );
-   EXPECT_TRUE( levels.permits( at( 2 ), US_Action::CreateBufferComponent ) );
-   EXPECT_FALSE( levels.permits( at( 2 ), US_Action::SelectOtherInvestigator ) );
-   EXPECT_TRUE( levels.permits( at( 3 ), US_Action::SelectOtherInvestigator ) );
-   EXPECT_FALSE( levels.permits( US_AuthenticationResult::refused( "no" ), US_Action::CreateBufferComponent ) );
+   EXPECT_FALSE( levels.permits( at( 1 ), US_Permission::CreateBufferComponent ) );
+   EXPECT_TRUE( levels.permits( at( 2 ), US_Permission::CreateBufferComponent ) );
+   EXPECT_FALSE( levels.permits( at( 2 ), US_Permission::SelectOtherInvestigator ) );
+   EXPECT_TRUE( levels.permits( at( 3 ), US_Permission::SelectOtherInvestigator ) );
+   EXPECT_FALSE( levels.permits( US_AuthenticationResult::refused( "no" ), US_Permission::CreateBufferComponent ) );
 
    const int saved = US_Settings::us_inv_level();
    US_Settings::set_us_inv_level( 2 );
-   EXPECT_FALSE( levels.offers( US_Action::SelectOtherInvestigator ) );
+   EXPECT_FALSE( levels.offers( US_Permission::SelectOtherInvestigator ) );
    US_Settings::set_us_inv_level( 3 );
-   EXPECT_TRUE( levels.offers( US_Action::SelectOtherInvestigator ) );
+   EXPECT_TRUE( levels.offers( US_Permission::SelectOtherInvestigator ) );
    US_Settings::set_us_inv_level( saved );
+}
+
+TEST( SharedSecretTest, HoldsOneOwnersSecretForItsTime )
+{
+   const QString name   = "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
+   const QString secret = QString::fromUtf8( "pass w\xc3\xb6rd" );
+   {
+      US_SharedSecret first( name );
+      US_SharedSecret second( name );
+      EXPECT_TRUE( first.load( "alice" ).isEmpty() );
+      EXPECT_TRUE( first.save( "alice", secret, 60 ) );
+      EXPECT_EQ( secret, second.load( "alice" ) );
+      EXPECT_TRUE( second.load( "bob" ).isEmpty() );
+
+      second.clear( "bob" );
+      EXPECT_EQ( secret, first.load( "alice" ) ) << "only its owner clears it";
+      second.clear( "alice" );
+      EXPECT_TRUE( first.load( "alice" ).isEmpty() );
+
+      EXPECT_TRUE( first.save( "alice", secret, 0 ) );
+      EXPECT_TRUE( second.load( "alice" ).isEmpty() ) << "expired";
+
+      const QString longest( US_SharedSecret::Capacity, 'x' );
+      EXPECT_TRUE( first.save( "alice", longest, 60 ) );
+      EXPECT_EQ( longest, second.load( "alice" ) );
+      EXPECT_FALSE( first.save( "alice", longest + "x", 60 ) ) << "too long to hold whole";
+   }
+   US_SharedSecret later( name );
+   EXPECT_TRUE( later.load( "alice" ).isEmpty() ) << "gone once no program holds it";
+}
+
+TEST_F( SecurityProviders, AProfileChoosesItsOwnSignInMethod )
+{
+   qunsetenv( "US_SECURITY_PROVIDER" );
+   QStringList profile;
+   for ( int i = 0; i < 10; i++ )
+   {
+      profile << QString::number( i );
+   }
+   EXPECT_EQ( "Master Password", US_Session::instance().securityProvider( profile )->signingLabel() );
+   profile << "directory";
+   EXPECT_EQ( "Your Network Password", US_Session::instance().securityProvider( profile )->signingLabel() );
 }
 
 #ifndef Q_OS_WIN

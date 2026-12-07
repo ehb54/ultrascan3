@@ -53,7 +53,7 @@ bob_pw=$(openssl rand -hex 12)
 docker run -d --pull=never --name "$name" -p 127.0.0.1::3306 \
   -e MARIADB_ROOT_PASSWORD="$root_pw" -e MARIADB_DATABASE="$database" \
   -v "$work/certs:/certs:ro" -v "$work/sql:/sql:ro" \
-  "$image" mariadbd --ssl-ca=/certs/ca.pem --ssl-cert=/certs/cert.pem --ssl-key=/certs/key.pem >/dev/null
+  "$image" mariadbd --ssl-ca=/certs/ca.pem --ssl-cert=/certs/cert.pem --ssl-key=/certs/key.pem --general-log=1 --log-output=TABLE >/dev/null
 
 sql() { docker exec -i -w /sql -e MYSQL_PWD="$root_pw" "$name" mariadb -uroot "$@"; }
 
@@ -76,6 +76,7 @@ CREATE USER 'pamuser'@'%' IDENTIFIED VIA pam USING 'mariadb';
 GRANT EXECUTE ON $database.* TO 'pamuser'@'%';
 CREATE USER 'testadmin'@'%' IDENTIFIED BY '$admin_pw';
 GRANT ALL ON $database.* TO 'testadmin'@'%';
+GRANT SELECT ON mysql.general_log TO 'testadmin'@'%';
 INSERT INTO people
  (personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM, authenticatePAM)
 VALUES
@@ -111,7 +112,7 @@ export US3_VERIFY_SECRET_COMMAND=$work/secrets
 
 status=0
 # No terminal input: a PAM prompt must fail rather than wait.
-"$test_bin" --gtest_filter='PersonVerifierLive.*' </dev/null >"$work/output" 2>&1 || status=1
+"$test_bin" --gtest_filter='PersonVerifierLive.*:DirectoryLive.*' </dev/null >"$work/output" 2>&1 || status=1
 
 echo "--- Database Setup without a master password" >>"$work/output"
 "$setup_bin" </dev/null >>"$work/output" 2>&1 || status=1
