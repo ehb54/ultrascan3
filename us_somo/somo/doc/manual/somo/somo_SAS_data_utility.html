@@ -142,10 +142,18 @@ Note the following behavior while reading:
 <li>reading of a file <i>stops</i> at the first point whose <i>q</i> is not larger than the previous one,
 which conveniently truncates files that contain several concatenated blocks;<p>
 <li>points with <i>I</i>(<i>q</i>) exactly zero are dropped;<p>
-<li>a standard deviation column is used only if <i>every</i> point has a positive standard deviation.
-If any value is zero or negative, <i>all</i> of the standard deviations are discarded and a notice is
-issued in the <b><i>Messages</i></b> area. This matters, because most of the operations below
-propagate errors only when errors are present on all the curves involved;<p>
+<li>a standard deviation column is used only if <i>every</i> point has one. When some of a file's standard
+deviations are zero or negative (and at least one is positive), a question lists each such file of the load, with
+how many there are, their <i>q</i> range and the longest run of consecutive ones, and offers to
+<ul>
+<li><b><i>Interpolate</i></b> them (the default): each is replaced by linear interpolation in <i>q</i> between
+the nearest positive standard deviations on either side, or at the start or the end of the curve by the nearest one;<p>
+<li><b><i>Drop those points</i></b>, which leaves the curve without the <i>q</i> values of the rest of its series;<p>
+<li><b><i>Drop all SDs</i></b> of the file.<p>
+</ul>
+The choice is noted for each file in the <b><i>Messages</i></b> area. A file with some points lacking the
+column, or with every standard deviation zero, is loaded without standard deviations. This matters, because most
+of the operations below propagate errors only when errors are present on all the curves involved;<p>
 <li>a file whose name is already in the list is not loaded a second time. Curves are identified
 throughout the module by their base name, without directory or extension.<p>
 </ul>
@@ -460,15 +468,15 @@ large-scatterer sizes and slopes.
 A curve has an upturn when the large-scatterer term at its first point is above three standard deviations of
 the data and above 5% of the solute term; a curve without one is left unchanged. For a curve with an upturn:
 <ul>
-<li>the term is subtracted below the <i>q</i> from which it stays under 0.5 standard deviations of the data
-(the factor can be changed), and at least up to the end of the fit; above that point, the splice, the curve
-is unchanged;<p>
+<li>the large-scatterer term, the upturn, is subtracted below the <i>q</i> from which it stays under 0.5
+standard deviations of the data (<b><i>Subtract until the upturn is below</i></b> ... <b><i>x the data's SD</i></b>),
+and at least up to the end of the fit; above that point, the splice, the curve is unchanged;<p>
 <li>the standard deviations of the corrected points include the uncertainty of the subtracted term,
 propagated from the fit;<p>
-<li>where the term is more than 0.25 times the solute's fitted intensity (the factor can be changed), the
-corrected intensity depends too much on the assumed shape of the term to be trusted (orange in the plot).
-When the copies are made, a question lists these points for each curve and offers to cut them from the
-corrected copies or keep them, corrected and noted in the header.<p>
+<li>where the upturn is more than 0.25 times the solute's fitted intensity (<b><i>Reliable where the upturn
+is at most</i></b> ... <b><i>x the solute's I(q)</i></b>), the corrected intensity depends too much on the assumed
+shape of the upturn to be trusted (orange in the plot). When the copies are made, a question lists these points
+for each curve and offers to cut them from the corrected copies or keep them, corrected and noted in the header.<p>
 </ul>
 The table lists, for each curve, the fit range, the solute's <i>I</i>(0) and <i>R<sub>g</sub></i>, the large
 scatterer's <i>R<sub>g</sub></i> and slope, the reduced &chi;<sup>2</sup>, the <i>q</i> from which the
@@ -477,6 +485,22 @@ above it (or clicked in the table) with the fit, its two terms and the corrected
 the fit, the reliable limit and the splice. <b><i>Make corrected copies</i></b> adds a copy
 <i>name</i><tt>_upc</tt> of each curve with an upturn to the <a href="#Produced">Produced Data</a>, with the
 curve's concentration, PSV and <i>I</i>(0) standard, and a header line saying what was subtracted.
+<p>
+For a series, such as the curves of a dilution series to be extrapolated to zero concentration, the copies can
+share one <i>q</i> range. With <b><i>All copies start at q</i></b> set (marked in the plot), every copy starts at
+that <i>q</i> and no question is asked; each selected curve without an upturn is also copied, unchanged, from that
+<i>q</i>. The points of a corrected copy that lie below its reliable limit are kept and corrected, and their
+standard deviation is increased by how much the upturn exceeds the reliable fraction of the solute's intensity:
+<p>
+<center>
+&sigma;'<sup>2</sup> = &sigma;<sup>2</sup> + &sigma;<sub>a</sub><sup>2</sup>
++ (<i>I<sub>a</sub></i> &minus; <i>f I<sub>s</sub></i>)<sup>2</sup>
+</center>
+<p>
+with &sigma; the data's standard deviation, <i>I<sub>a</sub></i> the upturn and &sigma;<sub>a</sub> its
+uncertainty, <i>I<sub>s</sub></i> the solute term and <i>f</i> the reliable fraction (0.25), so nothing is
+added at the reliable limit. Each copy's header says where it starts and how many standard deviations were
+increased.
 <p>
 <b>References</b>
 <ol>
@@ -1055,7 +1079,7 @@ distribution. <br><a href=copyright.html>Copyright &copy; notice</a>.<br><br> Th
 </font>
 <p>
 <font face="helvetica" size="-1">
-Last modified on December 6, 2026
+Last modified on December 7, 2026
 </font>
 </body>
 </html>
