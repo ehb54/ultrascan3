@@ -215,7 +215,7 @@ bool US_Model::model_path( QString& path, bool is_perm )
 }
 
 // Short text string describing the model type
-QString US_Model::typeText( int subtype )
+QString US_Model::typeText( int subtype ) const
 {
    struct typemap
    {
@@ -1771,7 +1771,7 @@ int US_Model::mc_iter_xmls( QStringList& mcixs )
 }
 
 // Flag if subtype values matches a given flag
-bool US_Model::subtype_match( const int subtype, const int stflag )
+bool US_Model::subtype_match( const int subtype, const int stflag ) const
 {
    return ( ( subtype & stflag ) != 0 );
 }
