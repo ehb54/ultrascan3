@@ -79,8 +79,9 @@ class US_PersonConfirmation
 //! there it ignores that password and trusts the database login. So each
 //! confirmation first logs in with a random person password. If the server
 //! accepts it, the account is PAM and the secret is checked as the database
-//! password; if the server rejects the password, the secret is checked as the
-//! person password. Any other answer decides nothing.
+//! password; if the server says the password is wrong, the secret is checked as
+//! the person password. Any other answer decides nothing, and the secret is not
+//! sent.
 class US_UTIL_EXTERN US_ProfilePersonVerifier
 {
    public:

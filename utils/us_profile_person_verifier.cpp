@@ -90,8 +90,12 @@ US_PersonConfirmation US_ProfilePersonVerifier::confirm( const US_Authentication
       return US_PersonConfirmation::unavailable( probe.error );
    }
 
-   const bool pam = probe.status == IUS_DB2::OK;
-   if ( !pam && probe.status != IUS_DB2::BADPASS )
+   // The server gives BADPASS for other things too, such as a low user level,
+   // which a PAM account can have. Only its words for a wrong password say that
+   // this account has an UltraScan password to compare with.
+   const bool pam      = probe.status == IUS_DB2::OK;
+   const bool password = probe.status == IUS_DB2::BADPASS && probe.error.contains( QStringLiteral( "Invalid password" ) );
+   if ( !pam && !password )
    {
       // Not knowing the account type, the secret is sent nowhere.
       return rejectsThePerson( probe.status ) ? US_PersonConfirmation::refused( probe.error )
