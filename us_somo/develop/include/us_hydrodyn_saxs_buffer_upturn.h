@@ -25,7 +25,9 @@ using namespace std;
 // large-scatterer term (a Beaucage unified level: a Guinier knee with a power-law tail cut off at the
 // solute's size); the fit runs up to q Rg = 1.3 of the solute. A corrected copy has the large-scatterer
 // term subtracted up to where it falls below a fraction of the data's errors (the splice), its errors
-// include the term's uncertainty. Where the term is too large next to the solute's signal for the
+// include the term's uncertainty (at most the larger of the term and the rest of the intensity; a fit whose term
+// uncertainty exceeds half the corrected intensity above the reliable limit is flagged as poorly determined). Where
+// the term is too large next to the solute's signal for the
 // subtraction to be reliable, the user is asked whether to cut those points or keep them (noted).
 // With a common start q set, every copy starts there instead (so a series shares its q range): a curve without an
 // upturn is copied unchanged, and the points kept below a curve's reliable limit have their errors increased by how
@@ -60,6 +62,10 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
          vector < double > solute;       // solute Guinier term
          int               i_reliable  = 0;     // first point the correction is trusted at
          int               i_end       = 0;     // first point not corrected (the splice)
+         vector < bool >   sd_bounded;   // the term's SD bounded at that point (by the larger of the term and the rest)
+         double            sd_ratio    = 0e0;   // the largest term SD / corrected intensity above the reliable limit
+         double            q_sd_ratio  = 0e0;   // its q
+         bool              poor        = false; // sd_ratio above 0.5: the fit can not tell the two terms apart
       };
 
    private:

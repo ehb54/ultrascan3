@@ -477,7 +477,17 @@ the data and above 5% of the solute term; a curve without one is left unchanged.
 standard deviations of the data (<b><i>Subtract until the upturn is below</i></b> ... <b><i>x the data's SD</i></b>),
 and at least up to the end of the fit; above that point, the splice, the curve is unchanged;<p>
 <li>the standard deviations of the corrected points include the uncertainty of the subtracted term,
-propagated from the fit;<p>
+propagated (linearized) from the fit's covariance, which is scaled by the reduced &chi;<sup>2</sup> when that is
+above 1. This uncertainty is smooth and correlated along <i>q</i>, as it comes from one fit, so it can not be
+judged by the scatter of the points. At each point it is at most the larger of the term and the rest of the
+intensity, the most the subtraction can be off by when both parts are not negative: a linearized uncertainty can
+exceed that when the fit is poorly determined. The copy's header says at how many points it was limited;<p>
+<li>when, above the reliable limit, the term's uncertainty exceeds half the corrected intensity, the curve is
+flagged as <i>poorly determined</i>, in the table, the status line and its copy's header: the fit can not tell
+how much of the low-<i>q</i> intensity belongs to each term, and the corrected curve may be off by much more than
+its original standard deviations. This happens when the large scatterer is not much larger than the solute (its
+Guinier region within the solute's fit range) or contributes a large part of the intensity; the correction is
+meant for a small amount of much larger scatterers;<p>
 <li>where the upturn is more than 0.25 times the solute's fitted intensity (<b><i>Reliable where the upturn
 is at most</i></b> ... <b><i>x the solute's I(q)</i></b>), the corrected intensity depends too much on the assumed
 shape of the upturn to be trusted (orange in the plot). When the copies are made, a question lists these points
@@ -485,7 +495,8 @@ for each curve and offers to cut them from the corrected copies or keep them, co
 </ul>
 The table lists, for each curve, the fit range, the solute's <i>I</i>(0) and <i>R<sub>g</sub></i>, the large
 scatterer's <i>R<sub>g</sub></i> and slope, the reduced &chi;<sup>2</sup>, the <i>q</i> from which the
-correction is reliable and the <i>q</i> below which the term is subtracted. The plot shows the curve chosen
+correction is reliable, the <i>q</i> below which the term is subtracted, and the largest ratio of the term's
+uncertainty to the corrected intensity above the reliable limit. The plot shows the curve chosen
 above it (or clicked in the table) with the fit, its two terms and the corrected curve, and marks the end of
 the fit, the reliable limit and the splice. <b><i>Make corrected copies</i></b> adds a copy
 <i>name</i><tt>_upc</tt> of each curve with an upturn to the <a href="#Produced">Produced Data</a>, with the
