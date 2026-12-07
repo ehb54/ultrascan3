@@ -6,6 +6,7 @@
 #include <QMutexLocker>
 #include <QObject>
 
+#include "us_db2.h"
 #include "us_global.h"
 #include "us_settings.h"
 
@@ -129,7 +130,8 @@ QString US_Session::describe( Result result )
       case Result::Unavailable:
          return QObject::tr( "The master password is not available: set US_MASTER_PASSWORD or run from a terminal." );
       case Result::UnknownFormat:
-         return QObject::tr( "The master password was saved in a format this version of UltraScan cannot check." );
+         return QObject::tr( "The master password was saved by a newer version of UltraScan, which this version "
+                             "cannot check. Use the newer version to unlock the database or change the password." );
    }
    return QString();
 }
@@ -295,6 +297,33 @@ US_Session::Result US_Session::unlockWithPromptSources()
    }
    prompt_failure = unlock( sources );
    return prompt_failure;
+}
+
+std::unique_ptr<IUS_DB2> US_Session::openDatabase()
+{
+   // Connect outside the lock, so other threads do not wait on the server.
+   QSharedPointer<IUS_DBProvider> current;
+   {
+      QMutexLocker locked( &mutex );
+      current = provider;
+   }
+   if ( current )
+   {
+      return current->open();
+   }
+   return std::unique_ptr<IUS_DB2>( new US_DB2( masterKey() ) );
+}
+
+void US_Session::setProvider( QSharedPointer<IUS_DBProvider> provider )
+{
+   QMutexLocker locked( &mutex );
+   this->provider = provider;
+}
+
+bool US_Session::hasProvider() const
+{
+   QMutexLocker locked( &mutex );
+   return !provider.isNull();
 }
 
 QByteArray US_Session::hashOf( const QString& password )
