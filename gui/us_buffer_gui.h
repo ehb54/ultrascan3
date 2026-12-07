@@ -2,11 +2,14 @@
 #ifndef US_BUFFER_GUI_H
 #define US_BUFFER_GUI_H
 
-#include "us_extern.h"
-#include "us_widgets_dialog.h"
-#include "us_widgets.h"
+#include <QSharedPointer>
+
+#include "ius_authentication_provider.h"
 #include "us_buffer.h"
+#include "us_extern.h"
 #include "us_help.h"
+#include "us_widgets.h"
+#include "us_widgets_dialog.h"
 
 #include "us_minimize.h"
 #include "us_extinction_gui.h"
@@ -154,8 +157,15 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       //!                         buffer (for editing and adding new buffers)
       US_BufferGuiNew( int*, int*, US_Buffer* );
       //US_Extinction *w;
-      
-            
+
+      //! \brief Replace who says who is signed in; null restores the default,
+      //! the saved profile's person on the connection each action uses.
+      void setAuthenticationProvider( QSharedPointer<IUS_AuthenticationProvider> provider )
+      {
+         authentication_provider = provider;
+      }
+
+
    signals:
       void newBufAccepted( void );  //! New buffer accepted
       void newBufCanceled( void );
@@ -171,6 +181,8 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       //! GUID of the buffer being created; kept across failed saves so a
       //!   retry updates anything already stored instead of adding a second buffer
       QString                             pendingGUID;
+
+      QSharedPointer<IUS_AuthenticationProvider> authentication_provider;
 
       QPushButton*  pb_accept;
       QPushButton*  pb_spectrum;

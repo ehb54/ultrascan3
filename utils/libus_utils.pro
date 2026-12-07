@@ -58,6 +58,7 @@ HEADERS      = us_ana_profile.h   \
                us_model.h         \
                us_noise.h         \
                us_pcsa_modelrec.h \
+               us_profile_authentication_provider.h \
                us_project.h       \
                us_protocol_util.h \
                us_report.h        \
@@ -127,6 +128,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_model.cpp         \
                us_noise.cpp         \
                us_pcsa_modelrec.cpp \
+               us_profile_authentication_provider.cpp \
                us_project.cpp       \
                us_protocol_util.cpp \
                us_report.cpp        \

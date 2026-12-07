@@ -9,6 +9,7 @@
 #include "us_investigator.h"
 #include "us_math2.h"
 #include "us_notify.h"
+#include "us_profile_authentication_provider.h"
 #include "us_settings.h"
 #include "us_table.h"
 #include "us_util.h"
@@ -1453,23 +1454,23 @@ void US_BufferGuiNew::create_new_buffer_component() {
       return;
    }
 
-   QStringList q( "get_user_info" );
-   db->query( q );
-   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+   // The signed-in person, asked on the connection the save uses. The selected
+   // investigator (personID) has no say in what is permitted.
+   US_ProfileAuthenticationProvider profile( *db, US_ProfileAuthenticationProvider::profileInstance() );
+   IUS_AuthenticationProvider&      authentication = authentication_provider ? *authentication_provider : profile;
+   const US_AuthenticationResult    actor          = authentication.resolveSession();
+   if ( !actor.isAuthenticated() )
    {
       US_Notify::warning( this,
                           tr( "User Level Unknown" ),
                           tr( "Your user level could not be read from the database, so new buffer "
                               "components cannot be created:\n%1" )
-                             .arg( db->lastError() ) );
+                             .arg( actor.message() ) );
       return;
    }
 
-   int     ID    = db->value( 0 ).toInt();
-   QString fname = db->value( 1 ).toString();
-   QString lname = db->value( 2 ).toString();
-   int     level = db->value( 5 ).toInt();
-   if (level < 2){
+   if ( actor.userLevel() < 2 )
+   {
       US_Notify::critical( this,
                            tr( "Insufficient permissions" ),
                            tr( "You have not enough permissions on the currently selected database to create "
