@@ -649,8 +649,8 @@ void US_Win::closeProcs( void )
 
 void US_Win::closeEvent( QCloseEvent* e )
 {
-   // Programs left running or still closing still need the sign-in; what they
-   // share goes with the last of them.
+   // Programs left running or still closing keep the session; it ends when
+   // none of them renews it.
    if ( !procs.isEmpty() )
    {
       closeProcs();

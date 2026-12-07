@@ -87,7 +87,8 @@ TEST_F( SecurityProviders, TheEnvironmentOverridesTheSettingAndTheInstanceIsKept
 
 TEST_F( SecurityProviders, EveryRegisteredNameGivesItsOwnProvider )
 {
-   EXPECT_EQ( QStringList( { "directory", "keychain", "master-password" } ), US_SecurityRegistry::names() );
+   EXPECT_EQ( QStringList( { "directory", "keychain", "keychain-session", "master-password", "master-password-session" } ),
+              US_SecurityRegistry::names() );
    for ( const QString& name : US_SecurityRegistry::names() )
    {
       const auto provider = US_SecurityRegistry::create( name, nullptr );

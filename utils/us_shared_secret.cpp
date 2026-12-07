@@ -33,7 +33,9 @@ QString US_SharedSecret::userSegment( const QString& purpose )
 
 void US_SharedSecret::holdForProcess()
 {
+   static US_SharedSecret session( userSegment( QStringLiteral( "Session" ) ) );
    static US_SharedSecret network( userSegment( QStringLiteral( "Network" ) ) );
+   session.attached();
    network.attached();
 }
 

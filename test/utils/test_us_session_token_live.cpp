@@ -1,0 +1,428 @@
+//! \file test_us_session_token_live.cpp
+// Session tokens against a real server with the session procedures of us3_sql.
+// run_session_token_live.sh makes the disposable database; without
+// US3_TOKEN_DB_HOST these tests skip.
+
+#include "qt_test_base.h"
+#include "us_crypto.h"
+#include "us_db2.h"
+#include "us_master_password_provider.h"
+#include "us_profile_person_verifier.h"
+#include "us_session.h"
+#include "us_session_token_provider.h"
+#include "us_settings.h"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QProcess>
+#include <QSharedPointer>
+#include <QUuid>
+#include <memory>
+
+namespace
+{
+#ifndef NO_DB
+using Status = US_SigningResult::Status;
+
+const QString master     = "synthetic-master";
+const QString alice_guid = "aaaaaaaa-0000-0000-0000-000000000001";
+const QString bob_guid   = "bbbbbbbb-0000-0000-0000-000000000002";
+const QString pat_guid   = "dddddddd-0000-0000-0000-000000000004";
+const QString admin_guid = "cccccccc-0000-0000-0000-000000000003";
+
+class SessionTokenLive : public QtTestBase
+{
+   protected:
+      void SetUp() override
+      {
+         host = qEnvironmentVariable( "US3_TOKEN_DB_HOST" );
+         if ( host.isEmpty() )
+         {
+            GTEST_SKIP() << "US3_TOKEN_DB_HOST not set; see run_session_token_live.sh";
+         }
+         QString error;
+         ASSERT_TRUE( admin.connectAuthenticated(
+            host, database(), env( "ADMIN_USER" ), env( "ADMIN_PASSWORD" ), admin_guid, env( "ADMIN_PASSWORD" ), error ) )
+            << error.toStdString();
+         sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
+         // The second program shares the first one's session.
+         if ( env( "ACTION" ).isEmpty() )
+         {
+            sql( "DELETE FROM authSession" );
+         }
+
+         session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
+         US_Session::instance().storeMasterPassword( master );
+         // A segment of this test's own, never the user's. The second program
+         // is told the first one's.
+         segment = env( "SEGMENT" );
+         if ( segment.isEmpty() )
+         {
+            segment = "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
+         }
+         provider.reset(
+            new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( new US_MasterPasswordProvider ), 3600, segment ) );
+         US_Session::instance().setSecurityProvider( provider );
+
+         const QStringList account = US_Crypto::encrypt( env( "SHARED_PASSWORD" ), master );
+         const QStringList person  = US_Crypto::encrypt( env( "ALICE_PASSWORD" ), master );
+         US_Settings::set_defaultDB( { "Disposable",
+                                       env( "SHARED_USER" ),
+                                       database(),
+                                       host,
+                                       account[0],
+                                       account[1],
+                                       "alice@example.invalid",
+                                       person[0],
+                                       person[1],
+                                       alice_guid } );
+      }
+
+      static QString env( const char* name )
+      {
+         return qEnvironmentVariable( QByteArray( "US3_TOKEN_" ).append( name ).constData() );
+      }
+      static QString database()
+      {
+         return env( "DB_NAME" );
+      }
+      void sql( const QString& statement )
+      {
+         admin.rawQuery( statement );
+      }
+      QString one( const QString& query )
+      {
+         admin.rawQuery( query );
+         return admin.next() ? admin.value( 0 ).toString() : QString( "(no row)" );
+      }
+      // How many statements the server has received that contain the text.
+      int statementsContaining( const QString& text )
+      {
+         return one( QString( "SELECT COUNT(*) FROM mysql.general_log WHERE LOCATE( UNHEX('%1'), argument ) > 0" )
+                        .arg( QString::fromLatin1( text.toLatin1().toHex() ) ) )
+            .toInt();
+      }
+      // The shared database login, as some person with some secret
+      bool login( const QString& guid, const QString& secret )
+      {
+         US_DB2  db;
+         QString error;
+         return db.connectAuthenticated( host, database(), env( "SHARED_USER" ), env( "SHARED_PASSWORD" ), guid, secret, error );
+      }
+      std::unique_ptr<IUS_DB2> open()
+      {
+         auto db = US_Session::instance().openDatabase();
+         EXPECT_EQ( IUS_DB2::OK, db->lastErrno() ) << db->lastError().toStdString();
+         return db;
+      }
+      // A call every window makes: does the server still accept this connection?
+      static bool works( IUS_DB2& db )
+      {
+         db.query( QStringList( "get_user_info" ) );
+         return db.lastErrno() == IUS_DB2::OK && db.next();
+      }
+      QString serviceToken( const QString& guid )
+      {
+         US_DB2  service;
+         QString error;
+         EXPECT_TRUE( service.connect( host, database(), "us3signin", env( "SERVICE_PASSWORD" ), error ) ) << error.toStdString();
+         const QString token = QUuid::createUuid().toString( QUuid::Id128 ) + QUuid::createUuid().toString( QUuid::Id128 );
+         service.rawQuery( QString( "CALL create_session_for('%1', '%2', 'oidc', 600)" ).arg( guid, token ) );
+         const bool created = service.next() && service.value( 0 ).toInt() == IUS_DB2::OK;
+         return created ? token : QString();
+      }
+
+      US_DB2                                  admin;
+      std::unique_ptr<US_SessionOverride>     session;
+      QSharedPointer<US_SessionTokenProvider> provider;
+      IUS_Prompt                              prompt;
+      QString                                 host;
+      QString                                 segment;
+
+      // This test binary again, as another program using the same shared
+      // segment but holding the wrong person password: only a shared session
+      // can sign it in.
+      void                                    runSecondProgram( const QString& action )
+      {
+         QProcess            child;
+         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+         environment.insert( "US3_TOKEN_SEGMENT", segment );
+         environment.insert( "US3_TOKEN_ACTION", action );
+         child.setProcessEnvironment( environment );
+         child.setProcessChannelMode( QProcess::MergedChannels );
+         child.start( QCoreApplication::applicationFilePath(), { "--gtest_filter=SessionTokenLive.SecondProgram" } );
+         ASSERT_TRUE( child.waitForFinished( 60000 ) );
+         const QString output = QString::fromUtf8( child.readAll() );
+         EXPECT_EQ( 0, child.exitCode() ) << output.toStdString();
+         EXPECT_TRUE( output.contains( "[  PASSED  ] 1 test." ) ) << output.toStdString();
+      }
+      int sessions()
+      {
+         return one( "SELECT COUNT(*) FROM authSession" ).toInt();
+      }
+      // The next program's profile: the right database password, a wrong person one
+      void forgetThePersonPassword()
+      {
+         QStringList       profile = US_Settings::defaultDB();
+         const QStringList wrong   = US_Crypto::encrypt( "not-the-password", master );
+         profile.replace( 7, wrong[0] );
+         profile.replace( 8, wrong[1] );
+         US_Settings::set_defaultDB( profile );
+      }
+};
+
+TEST_F( SessionTokenLive, AfterSignInNoCallCarriesThePassword )
+{
+   auto          first = open();
+   const QString token = provider->currentToken();
+   ASSERT_EQ( 64, token.size() );
+   const int password_before = statementsContaining( env( "ALICE_PASSWORD" ) );
+   const int token_before    = statementsContaining( token );
+
+   EXPECT_TRUE( works( *first ) );
+   auto second = open();
+   EXPECT_TRUE( works( *second ) );
+   const auto actor = US_Session::instance().resolveActor( *second );
+   EXPECT_TRUE( actor.isAuthenticated() ) << actor.message().toStdString();
+
+   EXPECT_EQ( password_before, statementsContaining( env( "ALICE_PASSWORD" ) ) );
+   EXPECT_GE( statementsContaining( token ), token_before + 4 ) << "the log is recording";
+   EXPECT_EQ( token, provider->currentToken() ) << "one session serves later connections";
+   EXPECT_EQ( "0", one( QString( "SELECT COUNT(*) FROM authSession WHERE tokenHash = '%1'" ).arg( token ) ) )
+      << "only a hash is stored";
+}
+
+TEST_F( SessionTokenLive, AnExpiredOrEndedSessionIsRefusedAndANewOneStarted )
+{
+   auto          db    = open();
+   const QString first = provider->currentToken();
+   sql( "UPDATE authSession SET expires = NOW() - INTERVAL 1 SECOND" );
+   EXPECT_FALSE( works( *db ) ) << "an open connection stops working too";
+   EXPECT_FALSE( login( alice_guid, first ) );
+
+   auto renewed = open();
+   EXPECT_TRUE( works( *renewed ) );
+   const QString second = provider->currentToken();
+   EXPECT_NE( first, second );
+
+   EXPECT_EQ( IUS_DB2::OK, renewed->statusQuery( QStringList( "end_session" ) ) );
+   EXPECT_FALSE( login( alice_guid, second ) );
+}
+
+TEST_F( SessionTokenLive, ADisabledPersonsTokenIsRefused )
+{
+   for ( const char* change : { "account_enabled = 0", "activated = 0", "userlevel = 1" } )
+   {
+      SCOPED_TRACE( change );
+      open();
+      const QString token = provider->currentToken();
+      ASSERT_TRUE( login( alice_guid, token ) );
+      sql( QString( "UPDATE people SET %1" ).arg( change ) );
+      EXPECT_FALSE( login( alice_guid, token ) );
+      sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
+   }
+}
+
+TEST_F( SessionTokenLive, AChangedPasswordEndsThePersonsSessionsAndNoOneElses )
+{
+   open();
+   const QString alice = provider->currentToken();
+   const QString bob   = serviceToken( bob_guid );
+   sql( "UPDATE people SET password = password" );
+   EXPECT_TRUE( login( alice_guid, alice ) ) << "saving a person unchanged keeps the session";
+
+   const QString hash = one( QString( "SELECT password FROM people WHERE personGUID = '%1'" ).arg( alice_guid ) );
+   sql( QString( "UPDATE people SET password = MD5('changed') WHERE personGUID = '%1'" ).arg( alice_guid ) );
+   EXPECT_FALSE( login( alice_guid, alice ) );
+   EXPECT_TRUE( login( bob_guid, bob ) );
+   sql( QString( "UPDATE people SET password = '%1' WHERE personGUID = '%2'" ).arg( hash, alice_guid ) );
+}
+
+TEST_F( SessionTokenLive, RenewingPutsOffTheIdleEndButNotTheHardOne )
+{
+   open();
+   sql( "UPDATE authSession SET expires = NOW() + INTERVAL 5 SECOND" );
+   provider->renew();
+   EXPECT_GT( one( "SELECT TIMESTAMPDIFF( SECOND, NOW(), expires ) FROM authSession" ).toInt(), 3500 );
+
+   sql( "UPDATE authSession SET hardExpires = NOW() + INTERVAL 20 SECOND" );
+   provider->renew();
+   EXPECT_LE( one( "SELECT TIMESTAMPDIFF( SECOND, NOW(), expires ) FROM authSession" ).toInt(), 20 );
+
+   sql( "UPDATE authSession SET hardExpires = NOW() - INTERVAL 1 SECOND" );
+   EXPECT_FALSE( login( alice_guid, provider->currentToken() ) );
+}
+
+TEST_F( SessionTokenLive, ARunningProgramKeepsItsOpenConnectionPastTheIdleTime )
+{
+   provider.reset(
+      new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( new US_MasterPasswordProvider ), 3, segment ) );
+   US_Session::instance().setSecurityProvider( provider );
+   auto          db    = open();
+   const QString token = provider->currentToken();
+
+   QElapsedTimer waited;
+   waited.start();
+   while ( waited.elapsed() < 6000 )
+   {
+      QCoreApplication::processEvents( QEventLoop::AllEvents, 50 );
+   }
+   EXPECT_TRUE( works( *db ) );
+   EXPECT_EQ( token, provider->currentToken() );
+}
+
+TEST_F( SessionTokenLive, SigningOutRemovesTheSession )
+{
+   auto          db    = open();
+   const QString token = provider->currentToken();
+   provider->signOut();
+   EXPECT_TRUE( provider->currentToken().isEmpty() );
+   EXPECT_FALSE( login( alice_guid, token ) );
+   EXPECT_FALSE( works( *db ) );
+}
+
+TEST_F( SessionTokenLive, OnlyAWellFormedTokenStartsASession )
+{
+   US_DB2  db;
+   QString error;
+   ASSERT_TRUE( db.connectAuthenticated(
+      host, database(), env( "SHARED_USER" ), env( "SHARED_PASSWORD" ), alice_guid, env( "ALICE_PASSWORD" ), error ) );
+   for ( const QString& weak : { QString(), QString( "1234" ), QString( 64, 'A' ), QString( 63, 'a' ) } )
+   {
+      EXPECT_NE( IUS_DB2::OK, db.statusQuery( QStringList{ "create_session", weak, "600" } ) ) << weak.toStdString();
+   }
+   EXPECT_EQ( 0, sessions() );
+}
+
+TEST_F( SessionTokenLive, TheOrdinaryPasswordConfirmationAlsoRefusesAToken )
+{
+   auto          db       = open();
+   const auto    actor    = US_Session::instance().resolveActor( *db );
+   const QString token    = provider->currentToken();
+   auto          verifier = US_ProfilePersonVerifier::forDefaultProfile( env( "SHARED_PASSWORD" ) );
+   EXPECT_EQ( US_PersonConfirmation::Status::Confirmed, verifier.confirm( actor, env( "ALICE_PASSWORD" ) ).status() );
+   EXPECT_EQ( US_PersonConfirmation::Status::Refused, verifier.confirm( actor, token ).status() );
+}
+
+TEST_F( SessionTokenLive, ATokenBelongsToOnePersonAndCannotMintAnother )
+{
+   open();
+   const QString token = provider->currentToken();
+   EXPECT_FALSE( login( bob_guid, token ) );
+
+   US_DB2  db;
+   QString error;
+   ASSERT_TRUE(
+      db.connectAuthenticated( host, database(), env( "SHARED_USER" ), env( "SHARED_PASSWORD" ), alice_guid, token, error ) );
+   EXPECT_NE( IUS_DB2::OK, db.statusQuery( QStringList{ "create_session", QString( 64, 'b' ), "600" } ) );
+}
+
+TEST_F( SessionTokenLive, ATokenIsNotASignature )
+{
+   open();
+   const QString token = provider->currentToken();
+   EXPECT_EQ( "password", provider->reconfirm( "form", env( "ALICE_PASSWORD" ), prompt ).method() );
+   EXPECT_EQ( Status::Refused, provider->reconfirm( "form", token, prompt ).status() );
+   EXPECT_EQ( Status::Refused, provider->reconfirm( "form", env( "BOB_PASSWORD" ), prompt ).status() );
+   EXPECT_EQ( Status::Refused, provider->reconfirm( "form", "", prompt ).status() );
+
+   // Why signing needs its own procedure: the login check takes the token.
+   EXPECT_TRUE( login( alice_guid, token ) );
+}
+
+TEST_F( SessionTokenLive, OnlyTheSignInServiceStartsASessionWithoutAPassword )
+{
+   US_DB2  shared;
+   QString error;
+   ASSERT_TRUE( shared.connect( host, database(), env( "SHARED_USER" ), env( "SHARED_PASSWORD" ), error ) );
+   shared.rawQuery( QString( "CALL create_session_for('%1', '%2', 'oidc', 600)" ).arg( alice_guid, QString( 64, 'a' ) ) );
+   ASSERT_TRUE( shared.next() );
+   EXPECT_EQ( IUS_DB2::NOTPERMITTED, shared.value( 0 ).toInt() );
+   // A refused raw query leaves a message; its error number stays OK.
+   for ( const char* statement : { "SELECT * FROM authSession",
+                                   "UPDATE authSession SET hardExpires = NOW() + INTERVAL 1 YEAR",
+                                   "INSERT INTO authSessionIssuer VALUES ('us3php')" } )
+   {
+      SCOPED_TRACE( statement );
+      shared.rawQuery( statement );
+      EXPECT_TRUE( shared.lastError().contains( "command denied" ) ) << shared.lastError().toStdString();
+   }
+   EXPECT_FALSE( login( alice_guid, "x" ) );
+
+   // What the service issues works with no password anywhere, which is the
+   // route an OIDC sign-in would take, and for a PAM person too.
+   for ( const QString& guid : { alice_guid, pat_guid } )
+   {
+      const QString token = serviceToken( guid );
+      ASSERT_EQ( 64, token.size() );
+      EXPECT_TRUE( login( guid, token ) );
+   }
+   EXPECT_TRUE( serviceToken( "00000000-0000-0000-0000-000000000000" ).isEmpty() );
+}
+
+TEST_F( SessionTokenLive, PasswordsStillWorkForDesktopsThatSendThem )
+{
+   EXPECT_TRUE( login( alice_guid, env( "ALICE_PASSWORD" ) ) );
+   EXPECT_FALSE( login( alice_guid, env( "BOB_PASSWORD" ) ) );
+   EXPECT_FALSE( login( pat_guid, "anything" ) ) << "a PAM person still cannot use the shared login";
+}
+
+// Run only as the child of the tests below.
+TEST_F( SessionTokenLive, SecondProgram )
+{
+   const QString action = env( "ACTION" );
+   if ( action.isEmpty() )
+   {
+      GTEST_SKIP() << "run by the two-program tests";
+   }
+   forgetThePersonPassword();
+   if ( action == "refused" )
+   {
+      EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
+      return;
+   }
+   auto db = open();
+   EXPECT_TRUE( works( *db ) );
+   EXPECT_TRUE( US_Session::instance().resolveActor( *db ).isAuthenticated() );
+   if ( action == "end" )
+   {
+      EXPECT_EQ( IUS_DB2::OK, db->statusQuery( QStringList( "end_session" ) ) );
+   }
+}
+
+TEST_F( SessionTokenLive, ASecondProgramUsesTheFirstOnesSessionWithoutThePassword )
+{
+   runSecondProgram( "refused" ); // with no session yet it cannot sign in
+
+   auto          db             = open();
+   const QString token          = provider->currentToken();
+   const int     password_calls = statementsContaining( env( "ALICE_PASSWORD" ) );
+   const int     wrong_calls    = statementsContaining( "not-the-password" );
+
+   runSecondProgram( "use" );
+
+   EXPECT_EQ( 1, sessions() );
+   EXPECT_EQ( password_calls, statementsContaining( env( "ALICE_PASSWORD" ) ) );
+   EXPECT_EQ( wrong_calls, statementsContaining( "not-the-password" ) );
+   EXPECT_EQ( token, provider->currentToken() );
+   EXPECT_TRUE( works( *db ) );
+}
+
+TEST_F( SessionTokenLive, SigningOutInOneProgramEndsItForTheOthers )
+{
+   auto          db    = open();
+   const QString first = provider->currentToken();
+
+   runSecondProgram( "end" );
+   EXPECT_FALSE( works( *db ) );
+   runSecondProgram( "refused" );
+
+   // The program that has the password starts the next session for everyone.
+   auto again = open();
+   EXPECT_TRUE( works( *again ) );
+   EXPECT_NE( first, provider->currentToken() );
+   runSecondProgram( "use" );
+   EXPECT_EQ( 1, sessions() ) << "the ended one is gone";
+}
+#endif
+} // namespace

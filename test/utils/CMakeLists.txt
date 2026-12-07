@@ -59,7 +59,8 @@ set(DB_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_roundtrip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_transactions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_person_verifier_live.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_session_db_connect.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_session_db_connect.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_session_token_live.cpp)
 set(HOST_TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/test_us_memory.cpp)
 set(SOURCE_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_help_pages.cpp

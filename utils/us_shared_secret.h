@@ -26,8 +26,9 @@ class US_UTIL_EXTERN US_SharedSecret
       //! \brief This user's segment for a purpose
       static QString userSegment( const QString& purpose );
 
-      //! \brief Keep the network sign-in's segment for as long as this process
-      //! runs. The launcher does, so it lasts while UltraScan is open.
+      //! \brief Keep the segments of the session and network sign-ins for as
+      //! long as this process runs. The launcher does, so they last while
+      //! UltraScan is open.
       static void    holdForProcess();
 
       //! \brief The secret held for this owner, or empty if none or expired.
