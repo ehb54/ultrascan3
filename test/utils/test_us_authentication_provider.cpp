@@ -1,12 +1,12 @@
 //! \file test_us_authentication_provider.cpp
-// The authentication result's contract and the saved-profile provider on a
-// given connection. test/gui/test_us_buffer_auth_live.cpp runs the provider
+// The authentication result's contract, the saved-profile provider on a
+// given connection, and how the session picks a provider. test/gui/test_us_buffer_auth_live.cpp runs the provider
 // against a real server.
 
 #include "mock_us_db2.h"
 #include "qt_test_base.h"
 #include "us_profile_authentication_provider.h"
-#include "us_settings.h"
+#include "us_session.h"
 
 using ::testing::Eq;
 using ::testing::InSequence;
@@ -49,7 +49,12 @@ class ProfileAuthentication : public QtTestBase
    protected:
       StrictMock<US_DB2_Mock> db;
 
-      void                    expectQuery( int status )
+      void                    SetUp() override
+      {
+         EXPECT_CALL( db, instance() ).WillRepeatedly( Return( QString( "lims.example/uslims3_a" ) ) );
+      }
+
+      void expectQuery( int status )
       {
          EXPECT_CALL( db, query( Matcher<const QStringList&>( Eq( QStringList{ "get_user_info" } ) ) ) );
          EXPECT_CALL( db, lastErrno() ).WillOnce( Return( status ) );
@@ -68,7 +73,7 @@ TEST_F( ProfileAuthentication, ReadsThePersonAndLevelFromTheGivenConnection )
    InSequence sequence;
    expectPerson( 12, 3 );
 
-   US_ProfileAuthenticationProvider provider( db, "lims.example/uslims3_a" );
+   US_ProfileAuthenticationProvider provider( db );
    const auto                       result = provider.resolveSession();
    ASSERT_TRUE( result.isAuthenticated() );
    EXPECT_EQ( QString( "lims.example/uslims3_a" ), result.instance() );
@@ -83,7 +88,7 @@ TEST_F( ProfileAuthentication, DistinguishesARefusalFromAnUnavailableAnswer )
       { IUS_DB2::BADPASS, Status::Refused },           { IUS_DB2::NOTPERMITTED, Status::Refused },
       { IUS_DB2::NOT_CONNECTED, Status::Unavailable }, { IUS_DB2::DBERROR, Status::Unavailable }
    };
-   US_ProfileAuthenticationProvider provider( db, "lims.example/uslims3_a" );
+   US_ProfileAuthenticationProvider provider( db );
    for ( const auto& item : cases )
    {
       SCOPED_TRACE( item.first );
@@ -104,7 +109,7 @@ TEST_F( ProfileAuthentication, AnAnswerWithoutAPersonIsUnavailable )
    EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
    EXPECT_CALL( db, lastError() ).WillOnce( Return( QString() ) );
 
-   US_ProfileAuthenticationProvider provider( db, "lims.example/uslims3_a" );
+   US_ProfileAuthenticationProvider provider( db );
    expectNoActor( provider.resolveSession(), Status::Unavailable );
 }
 
@@ -115,18 +120,79 @@ TEST_F( ProfileAuthentication, KeepsNoActorFromAnEarlierAnswer )
    expectQuery( IUS_DB2::NOT_CONNECTED );
    EXPECT_CALL( db, lastError() ).WillOnce( Return( QString( "gone" ) ) );
 
-   US_ProfileAuthenticationProvider provider( db, "lims.example/uslims3_a" );
+   US_ProfileAuthenticationProvider provider( db );
    ASSERT_TRUE( provider.resolveSession().isAuthenticated() );
    expectNoActor( provider.resolveSession(), Status::Unavailable );
 }
 
-TEST_F( ProfileAuthentication, TheInstanceIsTheServerAndDatabaseOfTheDefaultProfile )
+TEST_F( ProfileAuthentication, AConnectionThatCannotSayWhereItIsHasNoActor )
 {
-   US_Settings::set_defaultDB(
-      { "Any label", "user", "uslims3_a", "LIMS.Example:3306", "00", "00", "a@example.invalid", "00", "00", "guid" } );
-   EXPECT_EQ( QString( "lims.example:3306/uslims3_a" ), US_ProfileAuthenticationProvider::profileInstance() );
+   EXPECT_CALL( db, instance() ).WillOnce( Return( QString() ) );
+   InSequence sequence;
+   expectPerson( 12, 4 );
 
-   US_Settings::set_defaultDB( {} );
-   EXPECT_TRUE( US_ProfileAuthenticationProvider::profileInstance().isEmpty() );
+   US_ProfileAuthenticationProvider provider( db );
+   expectNoActor( provider.resolveSession(), Status::Unavailable );
+}
+
+class FixedAuthentication : public IUS_AuthenticationProvider
+{
+   public:
+      US_AuthenticationResult resolveSession() override
+      {
+         return US_AuthenticationResult::authenticated( "other/backend", 31, 2 );
+      }
+};
+
+class SessionActor : public ProfileAuthentication
+{
+   protected:
+      US_SessionOverride override_session{ QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) };
+      US_Session&        session = override_session.session();
+};
+
+TEST_F( SessionActor, IsTheProfilePersonByDefault )
+{
+   InSequence sequence;
+   expectPerson( 12, 3 );
+
+   const auto actor = session.resolveActor( db );
+   ASSERT_TRUE( actor.isAuthenticated() );
+   EXPECT_EQ( 12, actor.personID() );
+   EXPECT_EQ( QString( "lims.example/uslims3_a" ), actor.instance() );
+}
+
+TEST_F( SessionActor, ComesFromAProviderMadeForTheOperationsConnectionEveryTime )
+{
+   QList<IUS_DB2*> made_for;
+   session.setAuthenticationFactory(
+      [&made_for]( IUS_DB2& connection )
+      {
+         made_for << &connection;
+         return std::unique_ptr<IUS_AuthenticationProvider>( new FixedAuthentication );
+      } );
+
+   // The strict mock fails if the connection is asked who it is.
+   EXPECT_EQ( 31, session.resolveActor( db ).personID() );
+   EXPECT_EQ( 31, session.resolveActor( db ).personID() );
+   EXPECT_EQ( QList<IUS_DB2*>( { &db, &db } ), made_for );
+}
+
+TEST_F( SessionActor, IsUnavailableWhenTheInstalledFactoryMakesNoProvider )
+{
+   session.setAuthenticationFactory( []( IUS_DB2& ) { return std::unique_ptr<IUS_AuthenticationProvider>(); } );
+
+   // No fallback to the profile: the strict mock would see the query.
+   expectNoActor( session.resolveActor( db ), Status::Unavailable );
+}
+
+TEST_F( SessionActor, ReturnsToTheProfilePersonWhenTheFactoryIsRemoved )
+{
+   session.setAuthenticationFactory( []( IUS_DB2& ) { return std::unique_ptr<IUS_AuthenticationProvider>(); } );
+   session.setAuthenticationFactory( {} );
+   InSequence sequence;
+   expectPerson( 12, 3 );
+
+   EXPECT_EQ( 12, session.resolveActor( db ).personID() );
 }
 } // namespace

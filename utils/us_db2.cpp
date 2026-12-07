@@ -52,6 +52,16 @@ extern "C" __attribute__( ( visibility( "default" ) ) ) char* mariadb_auth_dialo
 }
 #endif
 
+#ifndef NO_DB
+namespace
+{
+QString installationName( const QString& host, const QString& dbname )
+{
+   return host.simplified().toLower() + "/" + dbname.simplified();
+}
+} // namespace
+#endif
+
 US_DB2::US_DB2()
 {
 #ifndef NO_DB
@@ -302,6 +312,8 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       return false;
    }
 
+   reached = installationName( host, dbname );
+
    email  = defaultDB.at( 6 );  // Save for later
 
    // DB Internal PW
@@ -407,7 +419,9 @@ bool US_DB2::connect(
       return false;
    }
 
-  return connected;
+   reached = installationName( host, dbname );
+
+   return connected;
 }
 #endif
 

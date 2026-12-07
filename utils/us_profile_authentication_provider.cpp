@@ -3,26 +3,8 @@
 
 #include <QStringList>
 
-#include "us_settings.h"
-
-US_ProfileAuthenticationProvider::US_ProfileAuthenticationProvider( IUS_DB2& db, const QString& instance ) :
-    db( db ),
-    instance( instance )
+US_ProfileAuthenticationProvider::US_ProfileAuthenticationProvider( IUS_DB2& db ) : db( db )
 {
-}
-
-QString US_ProfileAuthenticationProvider::profileInstance()
-{
-   // The profile's name is a label the person can change; the server and
-   // database say which installation it is.
-   const QStringList profile  = US_Settings::defaultDB();
-   const QString     database = profile.value( 2 ).simplified();
-   const QString     host     = profile.value( 3 ).simplified().toLower();
-   if ( database.isEmpty() || host.isEmpty() )
-   {
-      return {};
-   }
-   return host + "/" + database;
 }
 
 US_AuthenticationResult US_ProfileAuthenticationProvider::resolveSession()
@@ -44,5 +26,7 @@ US_AuthenticationResult US_ProfileAuthenticationProvider::resolveSession()
    }
 
    // get_user_info: ID, firstName, lastName, phone, email, userLevel
-   return US_AuthenticationResult::authenticated( instance, db.value( 0 ).toInt(), db.value( 5 ).toInt() );
+   const int personID  = db.value( 0 ).toInt();
+   const int userLevel = db.value( 5 ).toInt();
+   return US_AuthenticationResult::authenticated( db.instance(), personID, userLevel );
 }
