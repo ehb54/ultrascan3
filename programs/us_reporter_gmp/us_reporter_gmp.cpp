@@ -5638,6 +5638,7 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
     auto          skipped = [this]( const QString& reason )
     {
        qWarning().noquote() << "US_ReporterGMP:" << reason;
+       html_assembled += "<p class=\"pagebreak \">\n";
        html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
     };
     if ( mID <= 0 )
@@ -5671,14 +5672,13 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 		   model.description.contains( "_mcN" ) );
   qDebug() << "post-Load mC" << model.monteCarlo << "is_dmga_mc" << is_dmga_mc
 	   << "description" << model.description;
-  
-  if ( model.components.size() == 0 )
-    {
-      QMessageBox::critical( this, tr( "Empty Model" ),
-			     tr( "Loaded model has ZERO components!" ) );
-      return false;
-    }
-  
+
+  if ( model.components.isEmpty() )
+  {
+     skipped( tr( "Model %1 for %2 (%3) has no components." ).arg( mID ).arg( triple, stage ) );
+     return false;
+  }
+
   ti_noise.count = 0;
   ri_noise.count = 0;
   ti_noise.values.clear();

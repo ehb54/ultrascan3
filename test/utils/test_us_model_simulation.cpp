@@ -1304,6 +1304,49 @@ TEST_F( TestUSModelSimulation, StartIsRefusedWhileARunIsInProgress )
    EXPECT_FALSE( sim.start( empty, simparams, second, buffer, 2 ) );
 }
 
+// The solvers process events, so a second run can be asked for from inside
+// simulate(); it is refused and the first run is unchanged.
+TEST_F( TestUSModelSimulation, ASecondRunIsRefusedWhileSimulateIsSolving )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937            rng( 29 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   const US_Model          model = manyComponents( 3 );
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+
+   US_DataIO::RawData alone  = grid;
+   US_DataIO::RawData first  = grid;
+   US_DataIO::RawData second = grid;
+   US_Model           m      = model;
+   US_Buffer          buffer;
+   US_ModelSimulation reference;
+   ASSERT_TRUE( reference.simulate( m, simparams, alone, buffer, 0 ) );
+
+   US_ModelSimulation sim;
+   int                asked = 0;
+   QObject::connect( &sim,
+                     &US_ModelSimulation::component,
+                     &sim,
+                     [&]()
+                     {
+                        ++asked;
+                        EXPECT_TRUE( sim.running() );
+                        EXPECT_FALSE( sim.simulate( m, simparams, second, buffer, 0 ) );
+                        EXPECT_FALSE( sim.start( m, simparams, second, buffer, 2 ) );
+                     } );
+   m = model;
+   ASSERT_TRUE( sim.simulate( m, simparams, first, buffer, 0 ) );
+
+   EXPECT_GT( asked, 0 );
+   EXPECT_FALSE( sim.running() );
+   EXPECT_EQ( dumpData( first ), dumpData( alone ) );
+   EXPECT_EQ( dumpData( second ), dumpData( grid ) );
+}
+
 // More threads than components: one thread per component, the same split
 // as asking for exactly that many
 TEST_F( TestUSModelSimulation, ThreadsAreLimitedToTheComponentCount )

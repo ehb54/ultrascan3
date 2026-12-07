@@ -6,6 +6,7 @@
 #include "us_math2.h"
 #include "us_settings.h"
 #include "us_thread_worker.h"
+#include <QScopedValueRollback>
 
 US_ModelSimulation::US_ModelSimulation( QObject* parent ) : QObject( parent )
 {
@@ -25,7 +26,7 @@ US_ModelSimulation::~US_ModelSimulation()
 
 bool US_ModelSimulation::running() const
 {
-   return thrdone < nthread;
+   return solving || thrdone < nthread;
 }
 
 QStringList US_ModelSimulation::prepare( IUS_DB2*                                              db,
@@ -170,11 +171,14 @@ bool US_ModelSimulation::simulate( US_Model&                model,
                                    const US_Buffer&         buffer,
                                    int                      dbg_level )
 {
-   // A start() run's threads still add into their caller's data
+   // A run still going writes into its caller's data
    if ( running() || model.components.isEmpty() )
    {
       return false;
    }
+
+   // The solvers process events, from which another run may be asked for
+   const QScopedValueRollback<bool> in_solve( solving, true );
 
    if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 && model.coSedSolute < 0.0 &&
         buffer.compressibility == 0.0 )

@@ -33,7 +33,8 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! \brief Waits for the worker threads of a run still in progress.
       ~US_ModelSimulation() override;
 
-      //! \brief Whether a start() run has not yet emitted finished().
+      //! \brief Whether simulate() is solving or a start() run has not yet
+      //! emitted finished().
       bool               running() const;
 
       //! \brief Set \a simparams and the time grid of \a sdata for simulating
@@ -82,8 +83,8 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! as each component starts or finishes.
       //! \param buffer Decides the solver by its compressibility; neither
       //!               solver is given it.
-      //! \return False, solving nothing, while a start() run is still running
-      //! or when \a model has no components.
+      //! \return False, solving nothing, while a run is still running or when
+      //! \a model has no components.
       bool               simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
@@ -122,6 +123,7 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       US_DataIO::RawData*            sdata   = nullptr;
       int                            nthread = 0;
       int                            thrdone = 0;
+      bool                           solving = false; //!< Inside simulate()
       QVector<int>                   kcomps;
       QList<US_DataIO::RawData>      tsimdats;
       QList<US_Model>                tmodels;
