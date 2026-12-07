@@ -97,3 +97,15 @@ us3_add_gui_test(test_us_buffer_auth_live
         LABELS
             gui
         )
+
+# Skips without a server; test/utils/run_person_verifier_live.sh provides one.
+us3_add_gui_test(test_us_database_setup_live
+        SOURCES
+            test_us_database_setup_live.cpp
+            ${CMAKE_SOURCE_DIR}/programs/us_config/us_database.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+target_include_directories(test_us_database_setup_live PRIVATE ${CMAKE_SOURCE_DIR}/programs/us_config)

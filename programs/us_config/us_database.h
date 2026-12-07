@@ -4,6 +4,7 @@
 
 #include <QtCore>
 
+#include "ius_security_provider.h"
 #include "us_widgets.h"
 
 /*! \brief A class to allow the user to set, modify or delete
@@ -21,6 +22,12 @@ class US_Database : public US_Widgets
     
   private:
     QList<QStringList> dblist;
+    //! Keeps the passwords of the profiles this window edits, for as long as
+    //! the window is open
+    QSharedPointer<IUS_SecurityProvider> security;
+
+    //! Whether passwords are typed into this window
+    bool                                 typed_here() const;
     QString            uuid;
 
     QPushButton* pb_delete;
@@ -41,8 +48,12 @@ class US_Database : public US_Widgets
     void update_lw               ( const QString& = nullptr );
     bool parse_database_url      ( const QString& );
     static QString validate_value( QLineEdit*, const QString&);
-    
-  private slots:
+    //! The passwords for the form's entry, typed or from the secret source
+    bool                                 form_passwords( QString&, QString&, QString& ) const;
+    //! Put the form's passwords into an entry, reporting a failure
+    bool                                 save_passwords( QStringList& );
+
+ private slots:
     void help                ( );
     int  get_autoflow_records( );
     void select_db           ( QListWidgetItem* );

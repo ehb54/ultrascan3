@@ -88,9 +88,18 @@ class PersonVerifierLive : public QtTestBase
          return US_Session::instance().resolveActor( *db );
       }
 
+      static QString savedDatabasePassword()
+      {
+         QString value;
+         QString error;
+         US_Session::instance().securityProvider()->passwords()->read(
+            IUS_PasswordStore::Secret::Database, US_Settings::defaultDB(), value, error );
+         return value;
+      }
+
       static US_PersonConfirmation confirm( const US_AuthenticationResult& actor, const QString& secret )
       {
-         return US_ProfilePersonVerifier::forDefaultProfile( US_Session::instance().masterKey() ).confirm( actor, secret );
+         return US_ProfilePersonVerifier::forDefaultProfile( savedDatabasePassword() ).confirm( actor, secret );
       }
 
       US_DB2                              admin;
@@ -170,6 +179,41 @@ TEST_F( PersonVerifierLive, ConfirmingChangesNoSettingsAndNoUnlock )
    EXPECT_EQ( profile, US_Settings::defaultDB() );
    EXPECT_EQ( profiles, US_Settings::databases() );
    EXPECT_EQ( master, US_Session::instance().masterKey() );
+}
+
+// The whole path with no master password anywhere: the runner's secret command
+// supplies the passwords, as a keychain or secrets manager wrapper would.
+TEST_F( PersonVerifierLive, TheKeychainProviderNeedsNoMasterPassword )
+{
+   qputenv( "US_SECURITY_PROVIDER", "keychain" );
+   qputenv( "US_SECRET_COMMAND", env( "SECRET_COMMAND" ).toLocal8Bit() );
+   session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
+   US_Settings::set_UltraScanPW( {} );
+   const auto use = [this]( const QString& user, const QString& email, const QString& guid )
+   { US_Settings::set_defaultDB( { "Disposable", user, database(), host, "", "", email, "", "", guid } ); };
+   IUS_Prompt prompt;
+   const auto signing = [] { return US_Session::instance().securityProvider(); };
+
+   use( env( "SHARED_USER" ), "alice@example.invalid", alice_guid );
+   ASSERT_TRUE( signIn().isAuthenticated() );
+   EXPECT_EQ( "Your Password", signing()->signingLabel() );
+   EXPECT_EQ( "password", signing()->reconfirm( "form", env( "ALICE_PASSWORD" ), prompt ).method() );
+   EXPECT_FALSE( signing()->reconfirm( "form", env( "BOB_PASSWORD" ), prompt ).isConfirmed() );
+
+   use( env( "PAM_USER" ), "pat@example.invalid", pat_guid );
+   ASSERT_TRUE( signIn().isAuthenticated() );
+   EXPECT_EQ( "pam", signing()->reconfirm( "form", env( "PAM_PASSWORD" ), prompt ).method() );
+   EXPECT_FALSE( signing()->reconfirm( "form", "not-a-password", prompt ).isConfirmed() );
+
+   // A profile the command knows nothing about does not connect.
+   use( "nobody", "alice@example.invalid", alice_guid );
+   auto db = US_Session::instance().openDatabase();
+   EXPECT_NE( US_DB2::OK, db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "secret command" ) ) << db->lastError().toStdString();
+
+   EXPECT_TRUE( US_Session::instance().masterKey().isEmpty() );
+   qunsetenv( "US_SECURITY_PROVIDER" );
+   qunsetenv( "US_SECRET_COMMAND" );
 }
 
 // The runner stops the PAM backend before running only this test.
