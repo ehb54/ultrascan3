@@ -1,4 +1,5 @@
 #include "../include/us_hydrodyn_saxs_buffer.h"
+#include "../include/us_hydrodyn.h"
 
 void US_Hydrodyn_Saxs_Buffer::setupGUI()
 {
@@ -1117,10 +1118,7 @@ void US_Hydrodyn_Saxs_Buffer::setupGUI()
    background->addLayout ( gl_bottom );
    background->addSpacing( 1 );
 
-   if ( !U_EXPT )
-   {
-      pb_asum->hide();
-   }
+   set_expert( ( (US_Hydrodyn *) us_hydrodyn )->advanced_config.expert_mode );
 
    // setup fit widget
 
@@ -1180,4 +1178,9 @@ void US_Hydrodyn_Saxs_Buffer::setupGUI()
    fit_widget = (QWidget *) fit_frame;
 
    //   fit_frame->setWindowFlags( fit_frame->windowFlags() & ~Qt::WindowCloseButtonHint );
+}
+
+void US_Hydrodyn_Saxs_Buffer::set_expert( bool expert )
+{
+   pb_asum->setVisible( expert );
 }

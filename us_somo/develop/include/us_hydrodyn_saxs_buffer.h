@@ -89,6 +89,10 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
                      double            psv  = -1e0,
                      double            I0se = -1e0 );
 
+      // the WS (weighted sum) button: shown in the advanced configuration's expert mode (set when the window opens,
+      // and by US_Hydrodyn::set_expert when expert mode changes)
+      void set_expert( bool expert );
+
    private:
       csv           csv1;
 
