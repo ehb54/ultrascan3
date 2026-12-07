@@ -363,6 +363,15 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
 
       bool load_file( QString file );
 
+      // files of the current load whose points all have a standard deviation, some zero or less and at least one
+      // positive, with the standard deviations as read; zero_sd_resolve(), after the load, asks once what to do with them
+      QStringList                         zero_sd_names;
+      map < QString, vector < double > >  zero_sd_pending;
+      void                                zero_sd_resolve();
+      // standard deviations at zero or less replaced by linear interpolation in q between the nearest positive ones;
+      // a run at the start or the end takes the nearest positive one. False (e unchanged) when none is positive.
+      static bool                         zero_sd_fill( const vector < double > & q, vector < double > & e );
+
       void plot_files();
       bool plot_file( QString file,
                       double &minx,

@@ -27,6 +27,9 @@ using namespace std;
 // term subtracted up to where it falls below a fraction of the data's errors (the splice), its errors
 // include the term's uncertainty. Where the term is too large next to the solute's signal for the
 // subtraction to be reliable, the user is asked whether to cut those points or keep them (noted).
+// With a common start q set, every copy starts there instead (so a series shares its q range): a curve without an
+// upturn is copied unchanged, and the points kept below a curve's reliable limit have their errors increased by how
+// far the term exceeds the reliable fraction of the solute's intensity.
 
 class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
 {
@@ -70,6 +73,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       QLineEdit *                     le_qrg;
       QLineEdit *                     le_end_sd;
       QLineEdit *                     le_rel;
+      QLineEdit *                     le_start;
       QPushButton *                   pb_fit;
       QTableWidget *                  t_results;
       QComboBox *                     cmb_curve;
@@ -87,12 +91,15 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       bool                            fit_one( const QString & file, fit_result & r );
       void                            clear_plot();
       QTableWidgetItem *              cell( const QString & text, bool numeric = true );
+      double                          rel_fraction();                   // le_rel, 0.25 when not valid
+      bool                            common_start( double & q_start ); // le_start: 0 when empty; false when not valid
 
    private slots:
       void                            fit();
       void                            make();
       void                            show_curve( int );
       void                            inputs_changed();
+      void                            start_changed();
       void                            help();
       void                            usp_config_plot( const QPoint & );
 

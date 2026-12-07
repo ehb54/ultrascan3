@@ -1848,6 +1848,8 @@ void US_Hydrodyn_Saxs_Buffer::add_files()
       }
    }
 
+   zero_sd_resolve();
+
    if ( errors.isEmpty() )
    {
       editor_msg( "blue", us_tr( "Files loaded ok" ) );
@@ -1927,6 +1929,8 @@ void US_Hydrodyn_Saxs_Buffer::add_files( QStringList filenames )
          errors += QString( us_tr( "Duplicate name not loaded %1%2" ) ).arg( basename ).arg( errors.isEmpty() ? "" : "\n" );
       }
    }
+
+   zero_sd_resolve();
 
    if ( errors.isEmpty() )
    {
@@ -2439,6 +2443,7 @@ bool US_Hydrodyn_Saxs_Buffer::load_file( QString filename )
    vector < double >  q;
    vector < double >  I;
    vector < double >  e;
+   vector < double >  e_all;   // the standard deviations as read, zero or less included
 
    QRegularExpression rx_ok_line("^(\\s+(-|)|\\d+|\\.|\\d(E|e)(\\+|-|\\d))+$");
    rx_ok_line.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
@@ -2492,6 +2497,10 @@ bool US_Hydrodyn_Saxs_Buffer::load_file( QString filename )
             {
                e.push_back( this_e );
             }
+            if ( (int)tokens.size() > 2 + offset )
+            {
+               e_all.push_back( this_e );
+            }
          }
       }
    }
@@ -2535,16 +2544,182 @@ bool US_Hydrodyn_Saxs_Buffer::load_file( QString filename )
    {
       f_errors        [ basename ] = e;
    } else {
-      if ( e.size() )
+      if ( e.size() && e_all.size() == q.size() )
+      {
+         // every point has one, some are zero or less: zero_sd_resolve() asks what to do, after the load
+         if ( !zero_sd_pending.count( basename ) )
+         {
+            zero_sd_names << basename;
+         }
+         zero_sd_pending[ basename ] = e_all;
+      }
+      else if ( e.size() )
       {
          editor->append( 
-                        QString( us_tr( "Notice: File %1 appeared to have standard deviations, but some were zero or less, so all were dropped\n" ) 
+                        QString( us_tr( "Notice: File %1 appeared to have standard deviations, but some were missing, so all were dropped\n" ) 
                                  ).arg( filename ) 
                         );
       }
       f_errors    .erase( basename );
    }
    return true;
+}
+
+bool US_Hydrodyn_Saxs_Buffer::zero_sd_fill( const vector < double > & q, vector < double > & e )
+{
+   int n = (int) e.size();
+   if ( (int) q.size() != n )
+   {
+      return false;
+   }
+   vector < int > pos;
+   for ( int i = 0; i < n; i++ )
+   {
+      if ( e[ i ] > 0e0 )
+      {
+         pos.push_back( i );
+      }
+   }
+   if ( !pos.size() )
+   {
+      return false;
+   }
+   vector < double > filled = e;
+   int k = 0;                    // pos[ k ]: the first positive one after i
+   for ( int i = 0; i < n; i++ )
+   {
+      if ( e[ i ] > 0e0 )
+      {
+         continue;
+      }
+      while ( k < (int) pos.size() && pos[ k ] < i )
+      {
+         k++;
+      }
+      if ( k == 0 )
+      {
+         filled[ i ] = e[ pos[ 0 ] ];
+      }
+      else if ( k == (int) pos.size() )
+      {
+         filled[ i ] = e[ pos.back() ];
+      }
+      else
+      {
+         int a = pos[ k - 1 ];
+         int b = pos[ k ];
+         filled[ i ] = e[ a ] + ( q[ i ] - q[ a ] ) / ( q[ b ] - q[ a ] ) * ( e[ b ] - e[ a ] );
+      }
+   }
+   e = filled;
+   return true;
+}
+
+void US_Hydrodyn_Saxs_Buffer::zero_sd_resolve()
+{
+   if ( !zero_sd_names.size() )
+   {
+      zero_sd_pending.clear();
+      return;
+   }
+
+   QStringList lines;   // for the dialog: one per file
+   QStringList descs;   // for the messages
+   for ( int k = 0; k < (int) zero_sd_names.size(); k++ )
+   {
+      const QString            & name = zero_sd_names[ k ];
+      const vector < double >  & e    = zero_sd_pending[ name ];
+      const vector < double >  & q    = f_qs[ name ];
+      int count   = 0;
+      int run     = 0;
+      int longest = 0;
+      int first   = -1;
+      int last    = -1;
+      for ( int i = 0; i < (int) e.size(); i++ )
+      {
+         if ( e[ i ] > 0e0 )
+         {
+            run = 0;
+            continue;
+         }
+         count++;
+         run++;
+         longest = max( longest, run );
+         if ( first < 0 )
+         {
+            first = i;
+         }
+         last = i;
+      }
+      QString where = first == last
+         ? QString( us_tr( "at q %1" ) ).arg( q[ first ], 0, 'g', 5 )
+         : QString( us_tr( "q %1 to %2, longest run %3" ) ).arg( q[ first ], 0, 'g', 5 ).arg( q[ last ], 0, 'g', 5 ).arg( longest );
+      lines << QString( us_tr( "%1: %2 of %3 points, %4" ) ).arg( name ).arg( count ).arg( (int) e.size() ).arg( where );
+      descs << QString( us_tr( "%1 has %2 of %3 standard deviations at zero or less (%4)" ) )
+         .arg( name ).arg( count ).arg( (int) e.size() ).arg( where );
+   }
+
+   const int max_shown = 12;
+   QString list = QStringList( lines.mid( 0, max_shown ) ).join( "\n" );
+   if ( lines.size() > max_shown )
+   {
+      list += QString( us_tr( "\n... and %1 more file(s), listed in the messages" ) ).arg( lines.size() - max_shown );
+   }
+   QMessageBox mb( QMessageBox::Question, windowTitle(),
+                   QString( us_tr( "Some standard deviations are zero or less in %1 file(s):\n\n%2\n\n"
+                                   "Interpolate them in q between the nearest positive ones (at the start or the end of a "
+                                   "curve, the nearest one), drop those points, or drop all of the file's standard deviations?" ) )
+                   .arg( lines.size() ).arg( list ),
+                   QMessageBox::NoButton, this );
+   QPushButton * b_interp = mb.addButton( us_tr( "Interpolate" ), QMessageBox::AcceptRole );
+   QPushButton * b_points = mb.addButton( us_tr( "Drop those points" ), QMessageBox::AcceptRole );
+   QPushButton * b_all    = mb.addButton( us_tr( "Drop all SDs" ), QMessageBox::RejectRole );
+   mb.setDefaultButton( b_interp );
+   mb.setEscapeButton( b_all );
+   mb.exec();
+   int choice = mb.clickedButton() == b_interp ? 0 : ( mb.clickedButton() == b_points ? 1 : 2 );
+
+   for ( int k = 0; k < (int) zero_sd_names.size(); k++ )
+   {
+      const QString & name = zero_sd_names[ k ];
+      vector < double > e = zero_sd_pending[ name ];
+      QString what;
+      if ( choice == 0 && zero_sd_fill( f_qs[ name ], e ) )
+      {
+         f_errors[ name ] = e;
+         what = us_tr( "interpolated" );
+      }
+      else if ( choice == 1 )
+      {
+         vector < QString > nqs;
+         vector < double >  nq;
+         vector < double >  nI;
+         vector < double >  ne;
+         for ( int i = 0; i < (int) e.size(); i++ )
+         {
+            if ( e[ i ] > 0e0 )
+            {
+               nqs.push_back( f_qs_string[ name ][ i ] );
+               nq .push_back( f_qs       [ name ][ i ] );
+               nI .push_back( f_Is       [ name ][ i ] );
+               ne .push_back( e[ i ] );
+            }
+         }
+         f_qs_string[ name ] = nqs;
+         f_qs       [ name ] = nq;
+         f_Is       [ name ] = nI;
+         f_errors   [ name ] = ne;
+         what = us_tr( "those points dropped" );
+      }
+      else
+      {
+         f_errors.erase( name );
+         what = us_tr( "all of its standard deviations dropped" );
+      }
+      editor_msg( "dark red", QString( us_tr( "Notice: %1: %2" ) ).arg( descs[ k ] ).arg( what ) );
+   }
+   zero_sd_names.clear();
+   zero_sd_pending.clear();
 }
 
 void US_Hydrodyn_Saxs_Buffer::set_buffer()
