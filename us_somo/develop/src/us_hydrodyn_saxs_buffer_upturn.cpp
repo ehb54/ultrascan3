@@ -183,13 +183,16 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
 {
    int minHeight1 = 24;
 
-   lbl_info = new QLabel( us_tr( "Each curve's low-q region is fitted with a Guinier term for the solute plus a large-scatterer term "
-                                 "(Guinier knee and power-law tail), up to the end of the solute's Guinier range. The corrected copy "
-                                 "has the large-scatterer term subtracted, up to where it falls below a fraction of the data's errors "
+   lbl_info = new QLabel( us_tr( "Each curve's low-q region is fitted with a Guinier term for the solute plus a large-scatterer term, "
+                                 "the upturn (Guinier knee and power-law tail), up to the end of the solute's Guinier range. The corrected "
+                                 "copy has the upturn subtracted, up to where it falls below a fraction of the data's SD "
                                  "(the splice); above that the curve is unchanged.\n"
-                                 "Where the term is large next to the solute's signal the subtraction depends on the model (orange in the "
+                                 "Where the upturn is large next to the solute's I(q) the subtraction depends on the model (orange in the "
                                  "plot): Make corrected copies asks whether to cut those points or keep them, noted in the header. "
-                                 "A curve without an upturn is left as it is." ), this );
+                                 "A curve without an upturn is left as it is.\n"
+                                 "With All copies start at q set, every copy starts at that q instead, and each curve without an upturn "
+                                 "is copied unchanged from it, so a series keeps one q range; the points kept below a curve's reliable "
+                                 "limit have their SD increased by how much the upturn exceeds the reliable fraction of the solute's I(q)." ), this );
    lbl_info->setWordWrap( true );
    lbl_info->setPalette( PALET_LABEL );
    AUTFBACK( lbl_info );
@@ -197,12 +200,13 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
 
    QLabel * lbl_q_from = new QLabel( us_tr( " Fit from q" ), this );
    QLabel * lbl_qrg    = new QLabel( us_tr( "  up to q Rg =" ), this );
-   QLabel * lbl_end    = new QLabel( us_tr( "  Subtract until the term is below" ), this );
-   QLabel * lbl_end2   = new QLabel( us_tr( "x SD" ), this );
-   QLabel * lbl_rel    = new QLabel( us_tr( "  Reliable while the term is at most" ), this );
-   QLabel * lbl_rel2   = new QLabel( us_tr( "x the solute's" ), this );
-   QLabel * labels[]   = { lbl_q_from, lbl_qrg, lbl_end, lbl_end2, lbl_rel, lbl_rel2 };
-   for ( int k = 0; k < 6; k++ )
+   QLabel * lbl_end    = new QLabel( us_tr( "  Subtract until the upturn is below" ), this );
+   QLabel * lbl_end2   = new QLabel( us_tr( "x the data's SD" ), this );
+   QLabel * lbl_rel    = new QLabel( us_tr( "  Reliable where the upturn is at most" ), this );
+   QLabel * lbl_rel2   = new QLabel( us_tr( "x the solute's I(q)" ), this );
+   QLabel * lbl_start  = new QLabel( us_tr( "  All copies start at q" ), this );
+   QLabel * labels[]   = { lbl_q_from, lbl_qrg, lbl_end, lbl_end2, lbl_rel, lbl_rel2, lbl_start };
+   for ( int k = 0; k < 7; k++ )
    {
       labels[ k ]->setPalette( PALET_NORMAL );
       AUTFBACK( labels[ k ] );
@@ -213,22 +217,31 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    le_qrg    = new QLineEdit( "1.3", this );
    le_end_sd = new QLineEdit( "0.5", this );
    le_rel    = new QLineEdit( "0.25", this );
+   le_start  = new QLineEdit( "", this );
    le_q_from->setToolTip( us_tr( "First q of the fit [1/Angstrom]; empty: the curve's first point" ) );
    le_qrg   ->setToolTip( us_tr( "The fit ends at q = this / (the solute's fitted Rg): the end of its Guinier range" ) );
-   le_end_sd->setToolTip( us_tr( "The term is subtracted below the q from which it stays under this many of the data's standard deviations\n"
+   le_end_sd->setToolTip( us_tr( "The upturn is subtracted below the q from which it stays under this many of the data's standard deviations\n"
                                  "(but at least up to the end of the fit); above that the curve is unchanged" ) );
-   le_rel   ->setToolTip( us_tr( "Below the q where the large-scatterer term exceeds this fraction of the solute's fitted intensity,\n"
+   le_rel   ->setToolTip( us_tr( "Below the q where the upturn exceeds this fraction of the solute's fitted I(q),\n"
                                  "the corrected points depend too much on the model to be trusted" ) );
-   QLineEdit * edits[] = { le_q_from, le_qrg, le_end_sd, le_rel };
-   for ( int k = 0; k < 4; k++ )
+   le_start ->setToolTip( us_tr( "Empty: Make corrected copies asks whether to cut each copy below its reliable limit or keep all points.\n"
+                                 "Set [1/Angstrom]: every copy starts at this q, and each curve without an upturn is copied unchanged from it,\n"
+                                 "so a series keeps one q range. The points kept below a curve's reliable limit have their SD increased\n"
+                                 "by how much the upturn exceeds the reliable fraction of the solute's I(q), in quadrature" ) );
+   QLineEdit * edits[] = { le_q_from, le_qrg, le_end_sd, le_rel, le_start };
+   for ( int k = 0; k < 5; k++ )
    {
       edits[ k ]->setPalette( PALET_NORMAL );
       AUTFBACK( edits[ k ] );
       edits[ k ]->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
       edits[ k ]->setMinimumHeight( minHeight1 );
       edits[ k ]->setMaximumWidth( 70 );
-      connect( edits[ k ], SIGNAL( textChanged( const QString & ) ), SLOT( inputs_changed() ) );
+      if ( edits[ k ] != le_start )
+      {
+         connect( edits[ k ], SIGNAL( textChanged( const QString & ) ), SLOT( inputs_changed() ) );
+      }
    }
+   connect( le_start, SIGNAL( textChanged( const QString & ) ), SLOT( start_changed() ) );
 
    pb_fit = new QPushButton( us_tr( "Fit" ), this );
    pb_fit->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
@@ -301,7 +314,8 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
       buttons[ k ]->setMinimumHeight( minHeight1 );
       buttons[ k ]->setPalette( PALET_PUSHB );
    }
-   pb_make->setToolTip( us_tr( "Add a corrected copy (<name>_upc) of each curve with an upturn to the produced data" ) );
+   pb_make->setToolTip( us_tr( "Add a corrected copy (<name>_upc) of each curve with an upturn to the produced data;\n"
+                               "with All copies start at q set, also an unchanged copy of each curve without an upturn" ) );
    connect( pb_help,  SIGNAL( clicked() ), SLOT( help() ) );
    connect( pb_make,  SIGNAL( clicked() ), SLOT( make() ) );
    connect( pb_close, SIGNAL( clicked() ), SLOT( close() ) );
@@ -321,6 +335,8 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    hbl_opts2->addWidget( lbl_rel );
    hbl_opts2->addWidget( le_rel );
    hbl_opts2->addWidget( lbl_rel2 );
+   hbl_opts2->addWidget( lbl_start );
+   hbl_opts2->addWidget( le_start );
    hbl_opts2->addStretch( 1 );
    hbl_opts2->addWidget( cmb_curve, 1 );
 
@@ -350,6 +366,45 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::inputs_changed()
 {
    lbl_status->setText( us_tr( "Settings changed: press Fit to update." ) );
    pb_make->setEnabled( false );
+}
+
+// the common start needs no new fit: the plot shows it
+void US_Hydrodyn_Saxs_Buffer_Upturn::start_changed()
+{
+   double q_start = 0e0;
+   if ( !common_start( q_start ) )
+   {
+      lbl_status->setText( us_tr( "All copies start at q is not a valid q." ) );
+   }
+   else if ( lbl_status->text().startsWith( us_tr( "All copies start at q is not a valid q" ) ) )
+   {
+      lbl_status->setText( "" );
+   }
+   show_curve( cmb_curve->currentIndex() );
+}
+
+double US_Hydrodyn_Saxs_Buffer_Upturn::rel_fraction()
+{
+   bool   ok;
+   double rel = le_rel->text().toDouble( &ok );
+   return ( !ok || rel <= 0e0 ) ? 0.25 : rel;
+}
+
+bool US_Hydrodyn_Saxs_Buffer_Upturn::common_start( double & q_start )
+{
+   q_start = 0e0;
+   if ( le_start->text().trimmed().isEmpty() )
+   {
+      return true;
+   }
+   bool ok;
+   q_start = le_start->text().toDouble( &ok );
+   if ( !ok || !( q_start > 0e0 ) )
+   {
+      q_start = 0e0;
+      return false;
+   }
+   return true;
 }
 
 // fit one curve; the fit range starts at "Fit from q" and ends at q = ( q Rg ) / Rg, iterated as Rg changes
@@ -647,11 +702,7 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
    r.i_end = min( n, max( last_big + 1, i1 + 1 ) );
 
    // reliable from the point above which the term stays at most rel times the solute's intensity
-   double rel = le_rel->text().toDouble( &ok );
-   if ( !ok || rel <= 0e0 )
-   {
-      rel = 0.25;
-   }
+   double rel = rel_fraction();
    r.i_reliable = i0;
    for ( int i = i0; i < r.i_end; i++ )
    {
@@ -855,7 +906,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::show_curve( int k )
          add_curve( us_tr( "corrected, not reliable" ), xu, yu, QPen( QColor( 255, 140, 0 ) ), true );
       }
       add_curve( us_tr( "fit" ), xq, clip( tot ), QPen( Qt::green, 2 ), false );
-      add_curve( us_tr( "large scatterer" ), xq, clip( lg ), QPen( Qt::red, 1, Qt::DashLine ), false );
+      add_curve( us_tr( "upturn (large scatterer)" ), xq, clip( lg ), QPen( Qt::red, 1, Qt::DashLine ), false );
       add_curve( us_tr( "solute" ), xq, clip( so ), QPen( Qt::cyan, 1, Qt::DashDotLine ), false );
       if ( r.upturn )
       {
@@ -868,6 +919,12 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::show_curve( int k )
       }
       add_marker( r.q_fit_to, Qt::green, at_fit_end ? us_tr( "fit end = splice" ) : us_tr( "fit end" ) );
    }
+   double q_start = 0e0;
+   if ( common_start( q_start ) && q_start > 0e0 )
+   {
+      add_marker( q_start, Qt::magenta, us_tr( "common start" ) );
+      plot_markers.back()->setLabelAlignment( Qt::AlignRight | Qt::AlignBottom );   // clear of the reliable limit's label
+   }
    plot->setTitle( QwtText( file, QwtText::PlainText ) );
    plot->setAxisAutoScale( QwtPlot::xBottom );
    plot->setAxisScale( QwtPlot::yLeft, y_lo, y_hi );
@@ -876,6 +933,17 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::show_curve( int k )
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::make()
 {
+   // a common start: every copy starts there (curves without an upturn copied unchanged), no question asked
+   double q_start = 0e0;
+   if ( !common_start( q_start ) )
+   {
+      lbl_status->setText( us_tr( "All copies start at q is not a valid q: no copies made." ) );
+      return;
+   }
+   bool    start_set = q_start > 0e0;
+   double  rel       = rel_fraction();
+   QString rel_text  = QString::number( rel, 'g', 4 );
+
    map < QString, bool > existing;
    for ( int i = 0; i < buffer->lb_files->count(); i++ )
    {
@@ -885,7 +953,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
 
    // the points below the reliable limit: proposed to the user, cut or keep
    QStringList unreliable;
-   for ( int k = 0; k < (int) files.size(); k++ )
+   for ( int k = 0; !start_set && k < (int) files.size(); k++ )
    {
       if ( results.count( files[ k ] ) && results[ files[ k ] ].ok && results[ files[ k ] ].upturn && results[ files[ k ] ].i_reliable > 0 )
       {
@@ -898,10 +966,10 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
    if ( unreliable.size() )
    {
       QMessageBox mb( QMessageBox::Question, windowTitle(),
-                      QString( us_tr( "Below these points the large-scatterer term is more than %1 x the solute's intensity, so the "
+                      QString( us_tr( "Below these points the upturn is more than %1 x the solute's I(q), so the "
                                       "corrected values depend on the model (orange in the plot):\n\n%2\n\n"
                                       "Cut them from the corrected copies, or keep them (corrected, and noted in the header)?" ) )
-                      .arg( le_rel->text() ).arg( unreliable.join( "\n" ) ),
+                      .arg( rel_text ).arg( unreliable.join( "\n" ) ),
                       QMessageBox::NoButton, this );
       QPushButton * b_cut  = mb.addButton( us_tr( "Cut them" ), QMessageBox::AcceptRole );
       QPushButton * b_keep = mb.addButton( us_tr( "Keep them, noted" ), QMessageBox::AcceptRole );
@@ -921,7 +989,8 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
          return;
       }
    }
-   int n_made = 0;
+   int n_made   = 0;
+   int n_copied = 0;
    for ( int k = 0; k < (int) files.size(); k++ )
    {
       const QString & file = files[ k ];
@@ -930,7 +999,8 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
          continue;
       }
       const fit_result & r = results[ file ];
-      if ( !r.ok || !r.upturn )
+      bool copy_only = start_set && r.ok && !r.upturn;   // no upturn: copied unchanged from the common start
+      if ( ( !r.ok || !r.upturn ) && !copy_only )
       {
          buffer->editor_msg( "dark blue", QString( us_tr( "Upturn correction: %1: %2" ) ).arg( file ).arg( r.msg ) );
          continue;
@@ -940,6 +1010,22 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
       const vector < QString > & qs = buffer->f_qs_string[ file ];
       bool have_err = buffer->f_errors.count( file ) && buffer->f_errors[ file ].size() == q.size();
       int n = (int) q.size();
+
+      int i_first = cut ? r.i_reliable : 0;
+      if ( start_set )
+      {
+         i_first = 0;
+         while ( i_first < n && q[ i_first ] < q_start )
+         {
+            i_first++;
+         }
+         if ( i_first >= n )
+         {
+            buffer->editor_msg( "dark red", QString( us_tr( "Upturn correction: %1: no point at or above q %2 (the common start): no copy made" ) )
+                                .arg( file ).arg( q_start, 0, 'g', 5 ) );
+            continue;
+         }
+      }
 
       QString name = file + "_upc";
       int ext = 0;
@@ -953,17 +1039,26 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
       vector < double > nI;
       vector < double > ne;
       vector < QString > nqs;
-      for ( int i = cut ? r.i_reliable : 0; i < n; i++ )
+      int n_raised = 0;
+      for ( int i = i_first; i < n; i++ )
       {
          nq.push_back( q[ i ] );
          nqs.push_back( i < (int) qs.size() ? qs[ i ] : QString::number( q[ i ] ) );
-         if ( i < r.i_end )
+         if ( !copy_only && i < r.i_end )
          {
             nI.push_back( I[ i ] - r.large[ i ] );
             if ( have_err )
             {
                double e = buffer->f_errors[ file ][ i ];
-               ne.push_back( sqrt( e * e + r.large_sd[ i ] * r.large_sd[ i ] ) );
+               double v = e * e + r.large_sd[ i ] * r.large_sd[ i ];
+               // kept below the reliable limit by the common start: the term's excess over the reliable fraction added
+               double x = r.large[ i ] - rel * r.solute[ i ];
+               if ( start_set && i < r.i_reliable && x > 0e0 )
+               {
+                  v += x * x;
+                  n_raised++;
+               }
+               ne.push_back( sqrt( v ) );
             }
          }
          else
@@ -1001,21 +1096,48 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
       {
          buffer->f_conc[ name ] = buffer->f_conc[ file ];
       }
-      QString below = cut
-         ? QString( us_tr( "; the %1 point(s) below q %2, where the term exceeds %3 x the solute, cut" ) )
-         .arg( r.i_reliable ).arg( q[ r.i_reliable ], 0, 'g', 5 ).arg( le_rel->text() )
-         : QString( us_tr( "; below q %1, where the term exceeds %2 x the solute, the correction is not reliable" ) )
-         .arg( q[ r.i_reliable ], 0, 'g', 5 ).arg( le_rel->text() );
-      buffer->f_header[ name ] = QString( us_tr( " Upturn corrected: %1 minus a large-scatterer term (Guinier + power law, Rg %2 A, "
-                                                 "slope %3) fitted with a solute Guinier (Rg %4 A) over q %5 to %6, subtracted below q %7%8" ) )
-         .arg( file )
-         .arg( r.Ra, 0, 'f', 0 )
-         .arg( r.Pa, 0, 'f', 2 )
-         .arg( r.Rg, 0, 'f', 2 )
-         .arg( r.q_fit_from, 0, 'g', 5 )
-         .arg( r.q_fit_to, 0, 'g', 5 )
-         .arg( r.i_end < n ? QString::number( q[ r.i_end ], 'g', 5 ) : us_tr( "the end" ) )
-         .arg( below );
+      QString below;
+      if ( start_set )
+      {
+         if ( i_first > 0 )
+         {
+            below = QString( us_tr( "; the %1 point(s) below q %2 (the common start) cut" ) ).arg( i_first ).arg( q_start, 0, 'g', 5 );
+         }
+         if ( !copy_only && i_first < r.i_reliable )
+         {
+            below += QString( us_tr( "; from q %1 to below q %2, where the term exceeds %3 x the solute, the correction is not reliable" ) )
+               .arg( q[ i_first ], 0, 'g', 5 ).arg( q[ r.i_reliable ], 0, 'g', 5 ).arg( rel_text );
+            below += have_err
+               ? QString( us_tr( ": the SD of %1 point(s) there increased by the term's excess over %2 x the solute, in quadrature" ) )
+               .arg( n_raised ).arg( rel_text )
+               : QString( us_tr( ": no SD to increase" ) );
+         }
+      }
+      else
+      {
+         below = cut
+            ? QString( us_tr( "; the %1 point(s) below q %2, where the term exceeds %3 x the solute, cut" ) )
+            .arg( r.i_reliable ).arg( q[ r.i_reliable ], 0, 'g', 5 ).arg( rel_text )
+            : QString( us_tr( "; below q %1, where the term exceeds %2 x the solute, the correction is not reliable" ) )
+            .arg( q[ r.i_reliable ], 0, 'g', 5 ).arg( rel_text );
+      }
+      if ( copy_only )
+      {
+         buffer->f_header[ name ] = QString( us_tr( " Upturn correction: %1 has no upturn; copied unchanged%2" ) ).arg( file ).arg( below );
+      }
+      else
+      {
+         buffer->f_header[ name ] = QString( us_tr( " Upturn corrected: %1 minus a large-scatterer term (Guinier + power law, Rg %2 A, "
+                                                    "slope %3) fitted with a solute Guinier (Rg %4 A) over q %5 to %6, subtracted below q %7%8" ) )
+            .arg( file )
+            .arg( r.Ra, 0, 'f', 0 )
+            .arg( r.Pa, 0, 'f', 2 )
+            .arg( r.Rg, 0, 'f', 2 )
+            .arg( r.q_fit_from, 0, 'g', 5 )
+            .arg( r.q_fit_to, 0, 'g', 5 )
+            .arg( r.i_end < n ? QString::number( q[ r.i_end ], 'g', 5 ) : us_tr( "the end" ) )
+            .arg( below );
+      }
 
       buffer->update_csv_conc();
       if ( concs.count( file ) && concs[ file ] != 0e0 )
@@ -1028,15 +1150,26 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
             }
          }
       }
-      buffer->editor_msg( "black", QString( us_tr( "Upturn correction: %1 made from %2%3" ) ).arg( name ).arg( file ).arg( below ) );
-      n_made++;
+      if ( copy_only )
+      {
+         buffer->editor_msg( "black", QString( us_tr( "Upturn correction: %1 copied unchanged from %2 (no upturn)%3" ) ).arg( name ).arg( file ).arg( below ) );
+         n_copied++;
+      }
+      else
+      {
+         buffer->editor_msg( "black", QString( us_tr( "Upturn correction: %1 made from %2%3" ) ).arg( name ).arg( file ).arg( below ) );
+         n_made++;
+      }
    }
    if ( buffer->conc_widget )
    {
       buffer->conc_window->refresh( buffer->csv_conc );
    }
    buffer->update_enables();
-   lbl_status->setText( QString( us_tr( "%1 corrected cop(ies) added to the produced data." ) ).arg( n_made ) );
+   lbl_status->setText( n_copied
+                        ? QString( us_tr( "%1 corrected cop(ies) and %2 unchanged cop(ies) of curves without an upturn, all from q %3, "
+                                          "added to the produced data." ) ).arg( n_made ).arg( n_copied ).arg( q_start, 0, 'g', 5 )
+                        : QString( us_tr( "%1 corrected cop(ies) added to the produced data." ) ).arg( n_made ) );
 }
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::help()
