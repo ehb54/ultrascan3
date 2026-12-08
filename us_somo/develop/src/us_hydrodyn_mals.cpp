@@ -3199,8 +3199,13 @@ bool US_Hydrodyn_Mals::load_file( QString filename, bool load_conc )
    vector < double >  I;
    vector < double >  e;
 
-   QRegularExpression rx_ok_line("^(\\s+(-|)|\\d+|\\.|\\d(E|e)(\\+|-|\\d))+$");
-   rx_ok_line.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
+   // a line of numbers, tested one character at a time: it accepts exactly the lines that
+   // ^(\s+(-|)|\d+|\.|\d(E|e)(\+|-|\d))+$ did, without that pattern's exponential backtracking on lines that fail
+   QRegularExpression rx_ok_line( "^(?:[\\s\\d.]|(?<=\\s)-|(?<=[Ee])[+-]|(?<=\\d)(?<![Ee]\\d)[Ee](?=[+\\-\\d]))+$" );
+   // built once, not for every line
+   QRegularExpression rxl_hash( QStringLiteral( "^#" ) );
+   QRegularExpression rxl_lead( QStringLiteral( "^\\s+" ) );
+   QRegularExpression rxl_ws  ( QStringLiteral( "\\s+" ) );
    // a file without a header line starts with its first point (the SAS window's loader reads it so too)
    if ( row_offset == 1 && US_Saxs_Util::first_line_is_data( qv, q_offset, I_offset + 1 ) )
    {
@@ -3209,7 +3214,7 @@ bool US_Hydrodyn_Mals::load_file( QString filename, bool load_conc )
    for ( int i = row_offset; i < (int) qv.size(); i++ )
    {
       QRegularExpressionMatch rx_ok_line_m = rx_ok_line.match( qv[i] );
-      if ( qv[i].contains(QRegularExpression( QStringLiteral( "^#" ) )) ||
+      if ( qv[i].contains( rxl_hash ) ||
            !rx_ok_line_m.hasMatch() )
       {
          continue;
@@ -3220,8 +3225,8 @@ bool US_Hydrodyn_Mals::load_file( QString filename, bool load_conc )
       // QStringList tokens = (qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts ),""));
       QStringList tokens;
       {
-         QString qs = qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ),"");
-         tokens = (qs ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts );
+         QString qs = qv[i].replace( rxl_lead, "" );
+         tokens = qs.split( rxl_ws, Qt::SkipEmptyParts );
       }
 
       if ( (int)tokens.size() > I_offset )

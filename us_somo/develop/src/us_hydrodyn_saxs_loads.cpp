@@ -2314,13 +2314,18 @@ void US_Hydrodyn_Saxs::load_saxs( QString filename, bool just_plotted_curves, QS
          }
       }
 
-      QRegularExpression rx_ok_line("^(\\s+|-\\d+|\\d+|\\.|\\d(E|e)(\\+|-|\\d))+$");
-      rx_ok_line.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
+      // a line of numbers, tested one character at a time: it accepts exactly the lines that
+      // ^(\s+|-\d+|\d+|\.|\d(E|e)(\+|-|\d))+$ did, without that pattern's exponential backtracking on lines that fail
+      QRegularExpression rx_ok_line( "^(?:[\\s\\d.]|-(?=\\d)|(?<=[Ee])[+-]|(?<=^\\d|[^Ee\\-]\\d|[Ee]-\\d)[Ee](?=[+\\-\\d]))+$" );
+      // built once, not for every line
+      QRegularExpression rxl_hash( QStringLiteral( "^#" ) );
+      QRegularExpression rxl_lead( QStringLiteral( "^\\s+" ) );
+      QRegularExpression rxl_ws  ( QStringLiteral( "\\s+" ) );
       for ( unsigned int i = startline; i < (unsigned int) qv.size(); i++ )
       {
          // QTextStream(stdout) << QString( "load line %1 : %2\n" ).arg( i ).arg( qv[i] );
          QRegularExpressionMatch rx_ok_line_m = rx_ok_line.match( qv[i] );
-         if ( qv[i].contains(QRegularExpression( QStringLiteral( "^#" ) )) ||
+         if ( qv[i].contains( rxl_hash ) ||
               !rx_ok_line_m.hasMatch() )
          {
             TSO << "not ok: " << qv[i] << Qt::endl; 
@@ -2330,8 +2335,8 @@ void US_Hydrodyn_Saxs::load_saxs( QString filename, bool just_plotted_curves, QS
          // QStringList tokens = (qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts ),""));
          QStringList tokens;
          {
-            QString qs = qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ),"");
-            tokens = (qs ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts );
+            QString qs = qv[i].replace( rxl_lead, "" );
+            tokens = qs.split( rxl_ws, Qt::SkipEmptyParts );
          }
          
          // --- Multi-curve .fit format handling ---
@@ -4922,12 +4927,17 @@ void US_Hydrodyn_Saxs::load_sans( QString filename, bool just_plotted_curves )
          }
       }
 
-      QRegularExpression rx_ok_line("^(\\s+|-\\d+|\\d+|\\.|\\d(E|e)(\\+|-|\\d))+$");
-      rx_ok_line.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
+      // a line of numbers, tested one character at a time: it accepts exactly the lines that
+      // ^(\s+|-\d+|\d+|\.|\d(E|e)(\+|-|\d))+$ did, without that pattern's exponential backtracking on lines that fail
+      QRegularExpression rx_ok_line( "^(?:[\\s\\d.]|-(?=\\d)|(?<=[Ee])[+-]|(?<=^\\d|[^Ee\\-]\\d|[Ee]-\\d)[Ee](?=[+\\-\\d]))+$" );
+      // built once, not for every line
+      QRegularExpression rxl_hash( QStringLiteral( "^#" ) );
+      QRegularExpression rxl_lead( QStringLiteral( "^\\s+" ) );
+      QRegularExpression rxl_ws  ( QStringLiteral( "\\s+" ) );
       for ( unsigned int i = 1; i < (unsigned int) qv.size(); i++ )
       {
          QRegularExpressionMatch rx_ok_line_m = rx_ok_line.match( qv[i] );
-         if ( qv[i].contains(QRegularExpression( QStringLiteral( "^#" ) )) ||
+         if ( qv[i].contains( rxl_hash ) ||
               !rx_ok_line_m.hasMatch() )
          {
             TSO << "not ok: " << qv[i] << Qt::endl; 
@@ -4937,8 +4947,8 @@ void US_Hydrodyn_Saxs::load_sans( QString filename, bool just_plotted_curves )
          // QStringList tokens = (qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts ),""));
          QStringList tokens;
          {
-            QString qs = qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ),"");
-            tokens = (qs ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts );
+            QString qs = qv[i].replace( rxl_lead, "" );
+            tokens = qs.split( rxl_ws, Qt::SkipEmptyParts );
          }
          if ( (unsigned int) tokens.size() > Icolumn )
          {
