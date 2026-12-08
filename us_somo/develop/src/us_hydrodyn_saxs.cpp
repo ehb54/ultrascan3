@@ -8762,6 +8762,7 @@ void US_Hydrodyn_Saxs::ask_iq_target_grid( bool force )
 
    //    if ( new_exact_q != exact_q )
    exact_q = new_exact_q;
+   if ( exact_q.size() )
    {
       QString gridmsg = 
          QString( us_tr( "Current exact grid is now:"
@@ -8771,7 +8772,10 @@ void US_Hydrodyn_Saxs::ask_iq_target_grid( bool force )
          .arg( exact_q.size() )
          ;
       editor_msg("blue", gridmsg);
-   }      
+   } else {
+      // reverted to no exact grid (as before the first one was set): the start, end and delta q are used
+      editor_msg( "blue", us_tr( "Current exact grid is now: none; the grid of the start, end and delta q above is used.\n" ) );
+   }
 
    if ( 
         our_saxs_options->start_q != save_start_q ||
