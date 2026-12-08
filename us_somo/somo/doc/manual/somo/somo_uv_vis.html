@@ -24,7 +24,7 @@
 SOMO - SAXS/SANS (SAS) UV-Vis Module</h2>
 <p>
 <p>
-<h3><center>Last updated: June 2024 </center></h3><p>
+<h3><center>Last updated: December 2026 </center></h3><p>
 </center>
 
 <center>
@@ -488,6 +488,16 @@ In the <i>Fit controls:</i> line, we have first the fitter <i>&epsilon;:</i> val
 <td align=justify>
 <p>
 Since <i>DAD</i>- or <i>CCD</i>-produced data usually do not carry associated SD values, the <b>default</b> method is <b>no weighting</b>. The options are listed in the image above. For instance, SD weighting can be used if the analyzed spectrum was produced within this module as an average of a number of spectra each without associated errors, resulting in the SD of the average having been calculated.<p>
+When every point of a loaded curve other than a time curve (such as a spectrum) has a standard deviation (SD), some of them zero or negative and at least one
+positive, a question after the load lists each such file, with how many there are, their <i>q</i> range and the longest
+run of consecutive ones, and offers to <b><i>Interpolate</i></b> them (the default: linear interpolation in <i>q</i>
+between the nearest positive SDs on either side, or at the start or the end of the curve the nearest one),
+<b><i>Drop those points</i></b>, or <b><i>Drop all SDs</i></b> of the file. The choice is noted for each file in the
+<b><i>Messages</i></b> section. Such a curve whose SDs are all zero is loaded without them, also noted. Time curves keep
+their SDs as read. A curve thus has SDs that are all positive, or none, and the operations that weight by the SDs use
+them. After <b><i>Interpolate</i></b> or <b><i>Drop those points</i></b>, the curve is also
+added to the produced data, not yet saved, with a header line saying what was done, so that it can be saved with its
+corrected SDs.<p>
 
 Pressing <i><b>Fit</i></b> will launch it, with these results:
 <p>
@@ -609,7 +619,7 @@ distribution. <br><a href=copyright.html>Copyright &copy; notice</a>.<br><br> Th
 </font>
 <p>
 <font face="helvetica" size="-1">
-Last modified on June 24, 2024
+Last modified on December 7, 2026
 </font>
 </body>
 </html>
