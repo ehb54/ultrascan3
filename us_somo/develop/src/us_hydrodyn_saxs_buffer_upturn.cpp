@@ -222,7 +222,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    le_rel    = new QLineEdit( "0.25", this );
    le_start  = new QLineEdit( "", this );
    le_sd_max = new QLineEdit( "4", this );
-   le_q_from->setToolTip( us_tr( "First q of the fit [1/Angstrom]; empty: the curve's first point" ) );
+   le_q_from->setToolTip( us_tr( "First q of the fit [1/Angstrom], marked in the plot (fit start); empty: the curve's first point" ) );
    le_qrg   ->setToolTip( us_tr( "The fit ends at q = this / (the solute's fitted Rg): the end of its Guinier range" ) );
    le_end_sd->setToolTip( us_tr( "The upturn is subtracted below the q from which it stays under this many of the data's standard deviations\n"
                                  "(but at least up to the end of the fit); above that the curve is unchanged" ) );
@@ -244,12 +244,13 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
       edits[ k ]->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
       edits[ k ]->setMinimumHeight( minHeight1 );
       edits[ k ]->setMaximumWidth( 70 );
-      if ( edits[ k ] != le_start && edits[ k ] != le_sd_max )
+      if ( edits[ k ] != le_start && edits[ k ] != le_sd_max && edits[ k ] != le_q_from )
       {
          connect( edits[ k ], SIGNAL( textChanged( const QString & ) ), SLOT( inputs_changed() ) );
       }
    }
    connect( le_start, SIGNAL( textChanged( const QString & ) ), SLOT( start_changed() ) );
+   connect( le_q_from, SIGNAL( textChanged( const QString & ) ), SLOT( q_from_changed() ) );
    connect( le_sd_max, SIGNAL( textChanged( const QString & ) ), SLOT( start_changed() ) );
    le_sd_max->setEnabled( false );   // with All copies start at q set
 
@@ -383,6 +384,13 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::inputs_changed()
 {
    lbl_status->setText( us_tr( "Settings changed: press Fit to update." ) );
    pb_make->setEnabled( false );
+}
+
+// Fit from q: a new fit is needed, and the plot marks the value at once
+void US_Hydrodyn_Saxs_Buffer_Upturn::q_from_changed()
+{
+   inputs_changed();
+   show_curve( cmb_curve->currentIndex() );
 }
 
 // the common start and the SD limit need no new fit: the plot shows the common start
@@ -622,6 +630,7 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
    r.ok         = true;
    r.par        = best;
    r.q_fit_from = q[ i0 ];
+   r.ra_min     = 1.3e0 / q[ i0 ];
    r.q_fit_to   = q[ i1 ];
    r.npts       = m;
    r.chi2r      = best_chi2 / (double) max( 1, m - UPT_NPAR );
@@ -794,6 +803,15 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
       r.msg += QString( us_tr( "; poorly determined: the term's SD is up to %1 x the corrected I(q) (q %2)" ) )
          .arg( r.sd_ratio, 0, 'g', 3 ).arg( r.q_sd_ratio, 0, 'g', 4 );
    }
+   // the large scatterer's Rg is measured by its Guinier region (q Ra below about 1.3): with Ra above 1.3 / the first
+   // fitted q, that region is below the fitted data, and Ra is set by where the model's term turns into its power law,
+   // which depends on the model's shape
+   r.ra_undetermined = r.Ra > r.ra_min;
+   if ( r.ra_undetermined )
+   {
+      r.msg += QString( us_tr( "; the large scatterer's Rg is not determined: it is above %1 A (1.3 / the first fitted q), "
+                               "its Guinier region below the fitted data" ) ).arg( r.ra_min, 0, 'f', 0 );
+   }
    return true;
 }
 
@@ -817,7 +835,19 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::fit()
          t_results->setItem( k, 1, cell( QString( "%1 - %2" ).arg( r.q_fit_from, 0, 'g', 4 ).arg( r.q_fit_to, 0, 'g', 4 ) ) );
          t_results->setItem( k, 2, cell( QString::number( r.G, 'g', 4 ) ) );
          t_results->setItem( k, 3, cell( QString::number( r.Rg, 'f', 1 ) ) );
-         t_results->setItem( k, 4, cell( QString::number( r.Ra, 'f', 0 ) ) );
+         if ( r.ra_undetermined )
+         {
+            QTableWidgetItem * it = cell( QString( us_tr( "%1 (not determined)" ) ).arg( r.Ra, 0, 'f', 0 ) );
+            it->setToolTip( QString( us_tr( "Above %1 A (1.3 / the first fitted q, %2), the large scatterer's Guinier region (q Rg below about 1.3)\n"
+                                            "is below the fitted data: its Rg is then set by where the model's term turns into its power law,\n"
+                                            "which depends on the model's shape. It is not a measured Rg; the subtraction over the data can still be right." ) )
+                            .arg( r.ra_min, 0, 'f', 0 ).arg( r.q_fit_from, 0, 'g', 4 ) );
+            t_results->setItem( k, 4, it );
+         }
+         else
+         {
+            t_results->setItem( k, 4, cell( QString::number( r.Ra, 'f', 0 ) ) );
+         }
          t_results->setItem( k, 5, cell( QString::number( r.Pa, 'f', 2 ) ) );
          t_results->setItem( k, 6, cell( QString::number( r.chi2r, 'f', 2 ) ) );
          if ( ok && r.upturn )
@@ -998,6 +1028,14 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::show_curve( int k )
          add_marker( q[ r.i_end ], Qt::yellow, us_tr( "splice" ) );
       }
       add_marker( r.q_fit_to, Qt::green, at_fit_end ? us_tr( "fit end = splice" ) : us_tr( "fit end" ) );
+   }
+   // Fit from q, as entered (before Fit is pressed too), when above the curve's first point
+   bool   from_ok = false;
+   double q_from  = le_q_from->text().trimmed().toDouble( &from_ok );
+   if ( from_ok && n_show > 0 && q_from > q[ 0 ] && q_from <= q[ n_show - 1 ] )
+   {
+      add_marker( q_from, Qt::green, us_tr( "fit start" ) );
+      plot_markers.back()->setLabelAlignment( Qt::AlignRight | Qt::AlignVCenter );   // the other labels are at the top or the bottom
    }
    double q_start = 0e0;
    if ( common_start( q_start ) && q_start > 0e0 )
@@ -1265,10 +1303,12 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
       }
       else
       {
-         buffer->f_header[ name ] = QString( us_tr( " Upturn corrected: %1 minus a large-scatterer term (Guinier + power law, Rg %2 A, "
+         buffer->f_header[ name ] = QString( us_tr( " Upturn corrected: %1 minus a large-scatterer term (Guinier + power law, Rg %2, "
                                                     "slope %3) fitted with a solute Guinier (Rg %4 A) over q %5 to %6, subtracted below q %7%8" ) )
             .arg( file )
-            .arg( r.Ra, 0, 'f', 0 )
+            .arg( r.ra_undetermined
+                  ? QString( us_tr( "%1 A (not determined: above 1.3 / the first fitted q = %2 A)" ) ).arg( r.Ra, 0, 'f', 0 ).arg( r.ra_min, 0, 'f', 0 )
+                  : QString( us_tr( "%1 A" ) ).arg( r.Ra, 0, 'f', 0 ) )
             .arg( r.Pa, 0, 'f', 2 )
             .arg( r.Rg, 0, 'f', 2 )
             .arg( r.q_fit_from, 0, 'g', 5 )

@@ -66,6 +66,8 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
          double            sd_ratio    = 0e0;   // the largest term SD / corrected intensity above the reliable limit
          double            q_sd_ratio  = 0e0;   // its q
          bool              poor        = false; // sd_ratio above 0.5: the fit can not tell the two terms apart
+         double            ra_min      = 0e0;   // 1.3 / the first fitted q: the largest Ra whose Guinier region is in the data
+         bool              ra_undetermined = false; // with an upturn, Ra above ra_min: its Guinier region below the fitted data
       };
 
    private:
@@ -107,6 +109,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       void                            make();
       void                            show_curve( int );
       void                            inputs_changed();
+      void                            q_from_changed();
       void                            start_changed();
       void                            help();
       void                            usp_config_plot( const QPoint & );
