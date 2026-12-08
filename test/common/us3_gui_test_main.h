@@ -1,4 +1,5 @@
-#pragma once
+#ifndef US3_GUI_TEST_MAIN_H
+#define US3_GUI_TEST_MAIN_H
 
 #include <QApplication>
 #include <QDir>
@@ -43,6 +44,8 @@ int main(int argc, char** argv)                                                \
     qputenv("US3_TEST_WORK_ROOT", QFile::encodeName(workRoot));                \
     /* Use INI files; setPath cannot redirect native macOS/Windows stores. */\
     qputenv("US3_SETTINGS_ROOT", QFile::encodeName(settingsRoot));             \
+    qunsetenv("US3_DEBUG_DEFAULTS");                                           \
+    qunsetenv("US3_DEBUG_DEFAULTS_FILE");                                      \
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,              \
                        settingsRoot);                                           \
     QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope,            \
@@ -52,6 +55,7 @@ int main(int argc, char** argv)                                                \
     QCoreApplication::setApplicationName("ultrascan3-qtest");                 \
     QCoreApplication::setOrganizationName(US3);                                \
                                                                                \
+    US_Settings::reload_debug_defaults();                                       \
     US_Settings::set_workBaseDir(workRoot);                                     \
     US_Settings::set_importDir(importRoot);                                     \
     US_Settings::set_tmpDir(temporaryRoot);                                     \
@@ -59,3 +63,5 @@ int main(int argc, char** argv)                                                \
     TestClass testObject;                                                       \
     return QTest::qExec(&testObject, argc, argv);                               \
 }
+
+#endif

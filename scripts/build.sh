@@ -28,6 +28,13 @@ PROFILE="APP"          # default profile
 QT_VARIANT="qt6"       # qt6 | qt5
 ARCH=""
 US3_VCPKG_ROOT="${US3_VCPKG_ROOT:-}"
+DEFAULT_DEBUG_TEXT_SET=false
+if [ "${US3_DEFAULT_DEBUG_TEXT+x}" = "x" ]; then
+  DEFAULT_DEBUG_TEXT="$US3_DEFAULT_DEBUG_TEXT"
+  DEFAULT_DEBUG_TEXT_SET=true
+else
+  DEFAULT_DEBUG_TEXT=""
+fi
 
 # Parse options
 while [[ $# -gt 0 ]]; do
@@ -47,6 +54,11 @@ while [[ $# -gt 0 ]]; do
       ;;
     --vcpkg-root)
       US3_VCPKG_ROOT="$2"; shift 2
+      ;;
+    --default-debug-text)
+      DEFAULT_DEBUG_TEXT="$2"
+      DEFAULT_DEBUG_TEXT_SET=true
+      shift 2
       ;;
     --pkg)
       BUILD_PKG=true
@@ -82,6 +94,8 @@ while [[ $# -gt 0 ]]; do
       echo "  --arch x64           Target x64 architecture [default: auto-detect]"
       echo "  --arch arm64         Target ARM64 architecture"
       echo "  --vcpkg-root <path>  Path to vcpkg installation"
+      echo "  --default-debug-text <list>  Default debug_text entries baked into binaries"
+      echo "                         (comma-separated, e.g. SimFloat=on,SimFloatNNLS=on)"
       echo "  --help               Show this help message"
       echo ""
       echo "PROFILE:"
@@ -112,6 +126,7 @@ while [[ $# -gt 0 ]]; do
       echo "  US3_VCPKG_CACHE     Override binary cache path (default: \$HOME/.vcpkg-cache)"
       echo "  US3_VCPKG_DOWNLOADS Override downloads cache path"
       echo "  US3_SCRATCH_ROOT    Override Linux CI scratch root"
+      echo "  US3_DEFAULT_DEBUG_TEXT  Default debug_text entries baked into binaries"
       exit 0
       ;;
     [Aa][Pp][Pp]|[Tt][Ee][Ss][Tt]|[Hh][Pp][Cc])
@@ -910,11 +925,16 @@ FEATURE_ARGS=()
 if [ "$PROFILE" = "TEST" ]; then
   FEATURE_ARGS=(-DVCPKG_MANIFEST_FEATURES="${QT_VARIANT}-app;test")
 fi
+DEBUG_TEXT_ARGS=()
+if [ "$DEFAULT_DEBUG_TEXT_SET" = true ]; then
+  DEBUG_TEXT_ARGS=(-DUS3_DEFAULT_DEBUG_TEXT="${DEFAULT_DEBUG_TEXT}")
+fi
 cmake --preset "$CONFIGURE_PRESET" \
   -DUS3_PROFILE="${PROFILE}" \
   -DVCPKG_ROOT="$US3_VCPKG_ROOT" \
   -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS" \
-  ${FEATURE_ARGS[@]+"${FEATURE_ARGS[@]}"}
+  ${FEATURE_ARGS[@]+"${FEATURE_ARGS[@]}"} \
+  ${DEBUG_TEXT_ARGS[@]+"${DEBUG_TEXT_ARGS[@]}"}
 
 # Read back what the toolchain resolved rather than recomputing its rule.
 VCPKG_INSTALLED_DIR="$(sed -n 's|^VCPKG_INSTALLED_DIR:PATH=||p' \

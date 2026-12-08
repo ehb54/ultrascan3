@@ -170,8 +170,17 @@ class US_UTIL_EXTERN US_Settings
     //! \brief Set the last set investigator ID
     static void        set_us_inv_ID( int );
 
-    //! \brief Get the Debug text setting as a string list
+    //! \brief Get the effective Debug text setting as a string list
+    //!        (user entries merged over installation defaults in desktop builds;
+    //!        process-local effective list in NO_DB builds)
     static QStringList debug_text(     void );
+    //! \brief Get the raw user Debug text entries without installation defaults
+    static QStringList        debug_text_user();
+    //! \brief Get the resolved installation default Debug text entries
+    static QStringList        debug_text_defaults();
+    //! \brief Clear the cached installation default Debug text entries so they
+    //!        are reloaded on next access
+    static void               reload_debug_defaults();
     //! \brief Get a flag if given string matches any in debug text
     static bool        debug_match(    QString );
     //! \brief Get the string value for a match in debug_text

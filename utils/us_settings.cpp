@@ -1,10 +1,13 @@
 //! \file us_settings.cpp
 #include "us_settings.h"
+#include "us_debug_text.h"
 #include "us_defines.h"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QLibraryInfo>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QtNumeric>
 
 QSettings::Format US_SettingsStore::format( void )
@@ -137,6 +140,11 @@ QString US_Settings::etcDir( void )
 // Base to application directory
 QString US_Settings::appBaseDir( void )
 {
+   if ( !QCoreApplication::instance() )
+   {
+      return QString();
+   }
+
    QString base = qApp->applicationDirPath().remove( QRegularExpression( "/bin$" ) );
 
    if ( base.contains( ".app/Contents" ) )
@@ -434,6 +442,45 @@ void US_Settings::set_us_debug( int level )
 #endif
 
 // debug text
+namespace
+{
+QMutex& debug_defaults_mutex()
+{
+   static QMutex mutex;
+   return mutex;
+}
+
+bool& debug_defaults_loaded()
+{
+   static bool loaded = false;
+   return loaded;
+}
+
+QStringList& debug_defaults_cache()
+{
+   static QStringList cached;
+   return cached;
+}
+} // namespace
+
+QStringList US_Settings::debug_text_defaults()
+{
+   QMutexLocker lock( &debug_defaults_mutex() );
+   if ( !debug_defaults_loaded() )
+   {
+      debug_defaults_cache()  = US_DebugText::load_installation_defaults().texts();
+      debug_defaults_loaded() = true;
+   }
+   return debug_defaults_cache();
+}
+
+void US_Settings::reload_debug_defaults()
+{
+   QMutexLocker lock( &debug_defaults_mutex() );
+   debug_defaults_loaded() = false;
+   debug_defaults_cache().clear();
+}
+
 #ifndef NO_DB
 void US_Settings::set_debug_text( QStringList debuglist )
 {
@@ -444,10 +491,21 @@ void US_Settings::set_debug_text( QStringList debuglist )
       settings.setValue( "debug_text", debuglist );
 }
 
-QStringList US_Settings::debug_text( void )
+QStringList US_Settings::debug_text_user()
 {
    US_SettingsStore settings;
-   return settings.value( "debug_text", "" ).toStringList();
+   return settings.value( "debug_text", QStringList() ).toStringList();
+}
+
+QStringList US_Settings::debug_text( void )
+{
+   const QStringList defaults = debug_text_defaults();
+   const QStringList user     = debug_text_user();
+   if ( defaults.isEmpty() )
+   {
+      return user;
+   }
+   return US_DebugText::merge( defaults, user );
 }
 
 #else
@@ -458,6 +516,11 @@ void US_Settings::set_debug_text( QStringList debuglist )
       us_sett_debug_text.clear();
    else
       us_sett_debug_text  = debuglist;
+}
+
+QStringList US_Settings::debug_text_user()
+{
+   return us_sett_debug_text;
 }
 
 QStringList US_Settings::debug_text( void )

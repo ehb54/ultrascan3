@@ -17,7 +17,7 @@ class Us3SettingsGuard
    public:
       Us3SettingsGuard() :
           debug_( US_Settings::us_debug() ),
-          debugText_( US_Settings::debug_text() ),
+          debugText_( US_Settings::debug_text_user() ),
           override_( US_Settings::default_data_location_override() )
       {
          US_SettingsStore settings;

@@ -25,6 +25,8 @@ unix {
   # libmysqlclient and libqca, define the following 
 
 ##  DEFINES   += NO_DB
+  # Optional compiled-in default debug_text entries (comma-separated, e.g. SimFloat=on,SimFloatNNLS=on)
+##  US3_DEFAULT_DEBUG_TEXT = SimFloat=on,SimFloatNNLS=on
   # MPI path and libs for comet
 ##  QMAKE_CC   = icpc
 ##  QMAKE_CXX  = icpc
