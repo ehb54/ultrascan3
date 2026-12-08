@@ -311,7 +311,7 @@ jobs:
           if [ -n "$FILES_TO_ANALYZE" ]; then
             # Focus on critical issues only
             timeout 300 cppcheck \
-              --enable=error,warning \
+              --enable=warning,performance \
               --inconclusive --xml --xml-version=2 \
               --suppress=missingIncludeSystem \
               --suppress=unmatchedSuppression \
