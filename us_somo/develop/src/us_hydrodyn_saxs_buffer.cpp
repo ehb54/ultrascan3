@@ -2165,7 +2165,7 @@ bool US_Hydrodyn_Saxs_Buffer::plot_file( QString file,
 #endif
    }
 #if QT_VERSION >= 0x040000
-   // Err: a curve with sd as points (diamonds with a white fill, as in the SAS window), its sd as bars (plot_eb(),
+   // Err: a curve with sd as points (diamonds in the curve's color, fill and outline), its sd as bars (plot_eb(),
    // drawn below the points); a curve without sd stays a line
    bool as_points =
       cb_eb->isChecked() &&
@@ -2187,9 +2187,10 @@ bool US_Hydrodyn_Saxs_Buffer::plot_file( QString file,
    if ( as_points )
    {
       curve->setStyle( QwtPlotCurve::NoCurve );
+      QColor color = plot_colors[ f_pos[ file ] % plot_colors.size() ];
       curve->setSymbol( new QwtSymbol( QwtSymbol::Diamond,
-                                       QBrush( Qt::white ),
-                                       QPen( plot_colors[ f_pos[ file ] % plot_colors.size() ], 1, Qt::SolidLine ),
+                                       QBrush( color ),
+                                       QPen( color, 1, Qt::SolidLine ),
                                        QSize( 6, 6 ) ) );
    }
 #endif
