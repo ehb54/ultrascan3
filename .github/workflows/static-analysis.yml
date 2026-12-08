@@ -21,7 +21,7 @@ jobs:
     outputs:
       # reference: https://github.com/tj-actions/changed-files#outputs-
       relevant: ${{ steps.changed-files.outputs.relevant_any_modified == 'true' }}
-      cpp_files: ${{ steps.changed-files.outputs.cpp_files_all_modified_files }}
+      cpp_files: ${{ steps.changed-files.outputs.cpp_files_all_changed_files }}
 
     steps:
       - uses: actions/checkout@v5
@@ -97,7 +97,7 @@ jobs:
           fi
           
           # Filter to only C++ files we care about
-          CPP_FILES=$(echo "$CHANGED_FILES" | grep -E '\.(cpp|h)' | grep -E '^(gui|utils|programs)/' || true)
+          CPP_FILES=$(printf '%s\n' "$CHANGED_FILES" | sed 's/\\$//' | grep -E '\.(cpp|h)$' | grep -E '^(gui|utils|programs)/' || true)
           
           echo "Changed C++ files:"
           echo "$CPP_FILES"
@@ -335,10 +335,12 @@ jobs:
           # Parse Cppcheck results
           CPPCHECK_ERRORS=0
           CPPCHECK_WARNINGS=0
+          CPPCHECK_PERFORMANCES=0
           
           if [ -f cppcheck-report.xml ] && [ -s cppcheck-report.xml ]; then
             TEMP_ERRORS=$(grep -c 'severity="error"' cppcheck-report.xml 2>/dev/null || echo "0")
             TEMP_WARNINGS=$(grep -c 'severity="warning"' cppcheck-report.xml 2>/dev/null || echo "0")
+            TEMP_PERFORMANCES=$(grep -c 'severity="performance"' cppcheck-report.xml 2>/dev/null || echo "0")
           
             # Validate numbers
             case "$TEMP_ERRORS" in
@@ -349,17 +351,23 @@ jobs:
                 ''|*[!0-9]*) CPPCHECK_WARNINGS=0 ;;
                 *) CPPCHECK_WARNINGS="$TEMP_WARNINGS" ;;
             esac
+            case "$TEMP_PERFORMANCES" in
+                ''|*[!0-9]*) CPPCHECK_PERFORMANCES=0 ;;
+                *) CPPCHECK_PERFORMANCES="$TEMP_PERFORMANCES" ;;
+            esac
           fi
           
           echo "CPPCHECK_ERRORS=$CPPCHECK_ERRORS" >> $GITHUB_ENV
           echo "CPPCHECK_WARNINGS=$CPPCHECK_WARNINGS" >> $GITHUB_ENV
+          echo "CPPCHECK_PERFORMANCES=$CPPCHECK_PERFORMANCES" >> $GITHUB_ENV
           
           # Extract top Cppcheck issues
           if [ -f cppcheck-report.xml ] && [ -s cppcheck-report.xml ]; then
-            if [ "$CPPCHECK_ERRORS" -gt 0 ] || [ "$CPPCHECK_WARNINGS" -gt 0 ]; then
+            if [ "$CPPCHECK_ERRORS" -gt 0 ] || [ "$CPPCHECK_WARNINGS" -gt 0 ] || [ "$CPPCHECK_PERFORMANCES" -gt 0 ]; then
               echo "=== Cppcheck Critical Issues ===" > cppcheck-summary.txt
               xmllint --xpath "//error[@severity='error']" cppcheck-report.xml 2>/dev/null | head -5 >> cppcheck-summary.txt || true
               xmllint --xpath "//error[@severity='warning']" cppcheck-report.xml 2>/dev/null | head -5 >> cppcheck-summary.txt || true
+              xmllint --xpath "//error[@severity='performance']" cppcheck-report.xml 2>/dev/null | head -5 >> cppcheck-summary.txt || true
             fi
           fi
 
@@ -408,7 +416,7 @@ jobs:
           printf "| Tool | Critical Issues | Status |\n" >> pr-comment.md
           printf "|------|-----------------|--------|\n" >> pr-comment.md
           printf "| Clang-Tidy | %s | %s |\n" "$CLANG_TIDY_TOTAL" "$CLANG_TIDY_STATUS" >> pr-comment.md
-          printf "| Cppcheck | %s | %s |\n" "$(($CPPCHECK_ERRORS + $CPPCHECK_WARNINGS))" "$CPPCHECK_STATUS" >> pr-comment.md
+          printf "| Cppcheck | %s | %s |\n" "$(($CPPCHECK_ERRORS + $CPPCHECK_WARNINGS + $CPPCHECK_PERFORMANCES))" "$CPPCHECK_STATUS" >> pr-comment.md
           printf "\n**Focus:** Security vulnerabilities, null pointer issues, use-after-free, crashes\n\n" >> pr-comment.md
           
           # Add issues section if there are any
@@ -424,8 +432,8 @@ jobs:
             fi
           
             # Add Cppcheck issues
-            if [ -f cppcheck-summary.txt ] && [ $((CPPCHECK_ERRORS + CPPCHECK_WARNINGS)) -gt 0 ]; then
-              printf "#### Static Analysis Issues (%s errors, %s warnings)\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS" >> pr-comment.md
+            if [ -f cppcheck-summary.txt ] && [ $((CPPCHECK_ERRORS + CPPCHECK_WARNINGS + CPPCHECK_PERFORMANCES)) -gt 0 ]; then
+              printf "#### Static Analysis Issues (%s errors, %s warnings, %s performance)\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS" "$CPPCHECK_PERFORMANCES" >> pr-comment.md
               printf '```\n' >> pr-comment.md
               head -10 cppcheck-summary.txt >> pr-comment.md
               printf '```\n\n' >> pr-comment.md
