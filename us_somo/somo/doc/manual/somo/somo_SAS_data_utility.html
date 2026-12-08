@@ -469,7 +469,13 @@ Guinier factor, as in Beaucage's form for several structural levels [2], also us
 Irena [4]. The fit ends at
 <i>q</i> = 1.3/<i>R<sub>g</sub></i> (the factor can be changed), iterated as <i>R<sub>g</sub></i> is refitted;
 it is a Levenberg-Marquardt least squares weighted by the curve's standard deviations, started from several
-large-scatterer sizes and slopes.
+large-scatterer sizes and slopes. A <b><i>Fit from q</i></b> above the curve's first point is marked in the plot
+(<i>fit start</i>) as soon as it is entered. The large scatterer's radius of gyration is measured by its Guinier
+region, about <i>q R<sub>a</sub></i> &lt; 1.3: when <i>R<sub>a</sub></i> times the first fitted <i>q</i> is above
+1.3, that region lies below the fitted data, and <i>R<sub>a</sub></i> is set by where the model's term turns into
+its power law, which depends on the model's shape. For a curve with an upturn, the table, the
+<b><i>Result</i></b> and the copy's header then say that <i>R<sub>a</sub></i> is not determined; the subtraction
+over the data can still be right.
 <p>
 A curve has an upturn when the large-scatterer term at its first point is above three standard deviations of
 the data and above 5% of the solute term; a curve without one is left unchanged. For a curve with an upturn:
@@ -1107,7 +1113,7 @@ distribution. <br><a href=copyright.html>Copyright &copy; notice</a>.<br><br> Th
 </font>
 <p>
 <font face="helvetica" size="-1">
-Last modified on December 7, 2026
+Last modified on December 8, 2026
 </font>
 </body>
 </html>
