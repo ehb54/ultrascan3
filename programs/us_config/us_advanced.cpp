@@ -28,6 +28,17 @@ US_Advanced::US_Advanced( QWidget* w, Qt::WindowFlags flags )
 
   topbox->addWidget( te_dbgtext );
 
+  lb_dbgdefaults = us_banner( tr( "Installation Debug Defaults (Read-Only)" ) );
+  te_dbgdefaults = new QTextEdit();
+  te_dbgdefaults->setFont( QFont( US_GuiSettings::fontFamily(), US_GuiSettings::fontSize() ) );
+  us_setReadOnly( te_dbgdefaults, true );
+  te_dbgdefaults->setMaximumHeight( 90 );
+  te_dbgdefaults->setToolTip( tr( "Defaults configured for this installation. "
+                                  "User entries above override matching keys; "
+                                  "enter -Key to drop a default." ) );
+  topbox->addWidget( lb_dbgdefaults );
+  topbox->addWidget( te_dbgdefaults );
+
   // Detail info
   QLabel* info = us_banner( tr( "Advanced Counters" ) );
   topbox->addWidget( info );
@@ -116,24 +127,19 @@ US_Advanced::US_Advanced( QWidget* w, Qt::WindowFlags flags )
 // set values as they were at last save
 void US_Advanced::reset()
 {
-   QStringList dbg_text  = US_Settings::debug_text();
-   int         dbg_level = US_Settings::us_debug();
-   int         adv_level = US_Settings::advanced_level();
-   int         threads   = US_Settings::threads();
-   int         noisdiag  = US_Settings::noise_dialog();
+   QStringList dbg_text     = US_Settings::debug_text_user();
+   QStringList dbg_defaults = US_Settings::debug_text_defaults();
+   int         dbg_level    = US_Settings::us_debug();
+   int         adv_level    = US_Settings::advanced_level();
+   int         threads      = US_Settings::threads();
+   int         noisdiag     = US_Settings::noise_dialog();
 
-   QString dbg_str = "";
+   te_dbgtext->setPlainText( dbg_text.join( "\n" ) );
 
-   if ( dbg_text.size() > 0 )
-   {
-
-      for ( int ii = 0; ii < dbg_text.size() - 1; ii++ )
-         dbg_str += dbg_text.at( ii ) + "\n";
-
-      dbg_str += dbg_text.last();
-   }
-
-   te_dbgtext ->setPlainText(  dbg_str   );
+   const bool has_defaults = !dbg_defaults.isEmpty();
+   lb_dbgdefaults->setVisible( has_defaults );
+   te_dbgdefaults->setVisible( has_defaults );
+   te_dbgdefaults->setPlainText( dbg_defaults.join( "\n" ) );
 
    sb_debug   ->setValue(      dbg_level );
    sb_advanced->setValue(      adv_level );
@@ -150,6 +156,7 @@ void US_Advanced::save()
    {
       dbg_text.replace( ii, dbg_text.at( ii ).simplified() );
    }
+   dbg_text.removeAll( QString() );
 
 
    US_Settings::set_debug_text(     dbg_text  );

@@ -1,3 +1,4 @@
+#include "us_debug_text.h"
 #include "us_mpi_analysis.h"
 #include "us_mpi_jobconfig.h"
 #include "us_settings.h"
@@ -80,10 +81,41 @@ void US_MPI_Analysis::read_job_config( const QString& xmlfile )
    US_Settings::set_us_debug( ( my_rank < 2 || my_rank == 15 ) ? dbg_level : 0 );
    dbg_timing = job_config.debug_timings();
 
-   if ( job_config.parameters.contains( "debug_text" ) )
+   // Installation debug_text defaults: read on rank 0 and broadcast to all
+   //  ranks so every node uses the exact same settings (build < site < env < job)
+   const QString build_raw = shared_text( ( my_rank == 0 ) ? US_DebugText::build_defaults_raw() : QString() );
+   QString       site_path;
+   int           read_site = 0;
+   if ( my_rank == 0 )
    {
-      US_Settings::set_debug_text( job_config.debug_text() );
+      bool env_override = false;
+      site_path         = US_DebugText::site_defaults_path( &env_override );
+      if ( !site_path.isEmpty() && ( env_override || QFileInfo::exists( site_path ) ) )
+      {
+         read_site = 1;
+      }
    }
+   MPI_Bcast( &read_site, 1, MPI_INT, 0, MPI_COMM_WORLD );
+
+   QByteArray  site_bytes;
+   QStringList default_warnings;
+   if ( read_site )
+   {
+      if ( !read_shared_file( site_path, site_bytes ) && my_rank == 0 )
+      {
+         default_warnings << QString( "Cannot open site debug defaults file \"%1\"" ).arg( site_path );
+      }
+   }
+
+   const QString env_raw = shared_text( ( my_rank == 0 ) ? qEnvironmentVariable( "US3_DEBUG_DEFAULTS" ) : QString() );
+
+   QVector<US_DebugText::Layer> default_layers;
+   default_layers.append( US_DebugText::Layer{ US_DebugText::Source::Build, US_DebugText::parse_list( build_raw ) } );
+   default_layers.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, US_DebugText::parse_file_content( site_bytes ) } );
+   default_layers.append( US_DebugText::Layer{ US_DebugText::Source::Environment, US_DebugText::parse_list( env_raw ) } );
+   job_config.set_debug_defaults( default_layers, default_warnings );
+
+   US_Settings::set_debug_text( job_config.debug_text() );
 
    for ( const US_MPI_JobConfig::Bucket& jb : job_config.buckets )
    {
@@ -108,6 +140,19 @@ void US_MPI_Analysis::read_job_config( const QString& xmlfile )
 
    if ( my_rank == 0 )
    {
+      const US_DebugText::Resolution dbg_res = job_config.resolved_debug_text();
+      if ( !dbg_res.entries.isEmpty() )
+      {
+         QStringList items;
+         for ( const US_DebugText::Entry& entry : dbg_res.entries )
+         {
+            const QString origin =
+               ( entry.source == US_DebugText::Source::User ) ? QStringLiteral( "job" ) : US_DebugText::source_name( entry.source );
+            items << QString( "%1 (%2)" ).arg( entry.text, origin );
+         }
+         printf( "  Debug text: %s\n", qPrintable( items.join( ", " ) ) );
+      }
+
       for ( const QString& warning : job_config.warnings )
       {
          printf( "  Warning: %s\n", qPrintable( warning ) );

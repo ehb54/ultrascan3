@@ -30,6 +30,8 @@ class US_Advanced : public US_Widgets
     QSpinBox*    sb_threads;
     QSpinBox*    sb_noisdiag;
 
+    QLabel*      lb_dbgdefaults;
+    QTextEdit*   te_dbgdefaults;
     QTextEdit*   te_dbgtext;
 
   private slots:

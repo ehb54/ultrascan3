@@ -224,6 +224,12 @@ SETUP
 USAGE
   mpirun -np <N> /path/to/UltraScan3-HPC/bin/us_mpi_analysis <options>
 
+SITE DEFAULTS
+  Default debug_text entries for all jobs on this installation can be placed in
+  etc/us3_debug_defaults (one entry per line, '#' for comments) or supplied via
+  US3_DEBUG_DEFAULTS / US3_DEBUG_DEFAULTS_FILE. Job debug_text always overrides
+  installation defaults (use -Key to drop a default flag).
+
 WEBSITE
   https://ultrascan.aucsolutions.com
 

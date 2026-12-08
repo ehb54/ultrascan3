@@ -146,6 +146,9 @@ set(US_MPI_INPUT_CASES
     feature_2dsa_cache_no_limit
     feature_2dsa_cache_host_size
     feature_2dsa_cache_room
+    feature_debug_defaults_env
+    feature_debug_defaults_override
+    feature_debug_defaults_site_file
     feature_no_early_stop
     feature_invalid_soft
     feature_invalid_step

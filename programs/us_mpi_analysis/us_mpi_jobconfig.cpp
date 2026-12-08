@@ -607,19 +607,28 @@ bool US_MPI_JobConfig::debug_timings() const
    return parameters.value( "debug_timings", "0" ).toInt() != 0;
 }
 
-QStringList US_MPI_JobConfig::debug_text() const
+void US_MPI_JobConfig::set_debug_defaults( const QVector<US_DebugText::Layer>& layers, const QStringList& load_warnings )
 {
-   QStringList entries;
+   debug_default_layers   = layers;
+   debug_default_warnings = load_warnings;
+}
 
+US_DebugText::Resolution US_MPI_JobConfig::resolved_debug_text() const
+{
+   QVector<US_DebugText::Layer> layers = debug_default_layers;
    if ( parameters.contains( "debug_text" ) )
    {
-      for ( const QString& entry : parameters.value( "debug_text" ).split( ',' ) )
-      {
-         entries << entry.simplified();
-      }
+      layers.append(
+         US_DebugText::Layer{ US_DebugText::Source::User, US_DebugText::parse_list( parameters.value( "debug_text" ) ) } );
    }
+   US_DebugText::Resolution res = US_DebugText::resolve( layers );
+   res.warnings                 = debug_default_warnings + res.warnings;
+   return res;
+}
 
-   return entries;
+QStringList US_MPI_JobConfig::debug_text() const
+{
+   return resolved_debug_text().texts();
 }
 
 QList<US_SolveSim::DataSet*> US_MPI_JobConfig::make_datasets() const
@@ -926,6 +935,18 @@ void US_MPI_JobConfig::validate()
    // debug_text entries this program reads with a value: one that does not
    //  parse falls back to the default, so report it.  Entries are separated
    //  by commas; the former form "g_redo_inc 5 base_sig 0.3" is one entry.
+   const US_DebugText::Resolution dbg_res = resolved_debug_text();
+   warnings << dbg_res.warnings;
+   auto source_suffix = [&dbg_res]( const QString& key ) -> QString
+   {
+      US_DebugText::Source src = US_DebugText::Source::User;
+      if ( dbg_res.source_of( key, &src ) && src != US_DebugText::Source::User )
+      {
+         return QString( " [from %1]" ).arg( US_DebugText::source_name( src ) );
+      }
+      return QString();
+   };
+
    struct DebugKnob
    {
          const char* key;
@@ -960,8 +981,12 @@ void US_MPI_JobConfig::validate()
       if ( !ok )
       {
          warnings << QString( "debug_text %1 \"%2\" is not a valid %3%4 value: the default is used (separate "
-                              "debug_text entries by commas, e.g. g_redo_inc=5,base_sig=0.3)" )
-                        .arg( knob.key, value, knob.positive ? "positive " : "", knob.integer ? "integer" : "number" );
+                              "debug_text entries by commas, e.g. g_redo_inc=5,base_sig=0.3)%5" )
+                        .arg( knob.key,
+                              value,
+                              knob.positive ? "positive " : "",
+                              knob.integer ? "integer" : "number",
+                              source_suffix( knob.key ) );
       }
    }
 
@@ -971,20 +996,22 @@ void US_MPI_JobConfig::validate()
    if ( sc_found &&
         !QStringList( { "on", "off", "1", "0", "true", "false", "yes", "no" } ).contains( sc_value, Qt::CaseInsensitive ) )
    {
-      warnings << QString( "debug_text SimCache \"%1\" is not on or off: the cache stays on" ).arg( sc_value );
+      warnings << QString( "debug_text SimCache \"%1\" is not on or off: the cache stays on%2" )
+                     .arg( sc_value, source_suffix( "SimCache" ) );
    }
 
    // debug_text SimFloat and SimFloatNNLS turn the float modes on (any value
    //  but on, 1, true or yes leaves them off). They are read as
    //  US_SimCache::float_sims() and US_SolveSim::float_nnls() read them:
    //  the first entry whose name before "=" is the key, in any case
+   const QStringList effective_debug = dbg_res.texts();
    for ( const QString key : { QString( "SimFloat" ), QString( "SimFloatNNLS" ) } )
    {
       bool    sf_found = false;
       QString sf_value;
       QString sf_spaced; // an entry "key value", which the switch ignores
 
-      for ( const QString& entry : debug_text() )
+      for ( const QString& entry : effective_debug )
       {
          const QString name = entry.section( "=", 0, 0 ).trimmed();
          if ( name.compare( key, Qt::CaseInsensitive ) == 0 )
@@ -1002,11 +1029,13 @@ void US_MPI_JobConfig::validate()
       if ( sf_found &&
            !QStringList( { "on", "off", "1", "0", "true", "false", "yes", "no" } ).contains( sf_value, Qt::CaseInsensitive ) )
       {
-         warnings << QString( "debug_text %1 \"%2\" is not on or off: the fit stays in double precision" ).arg( key, sf_value );
+         warnings << QString( "debug_text %1 \"%2\" is not on or off: the fit stays in double precision%3" )
+                        .arg( key, sf_value, source_suffix( key ) );
       }
       else if ( !sf_found && !sf_spaced.isEmpty() )
       {
-         warnings << QString( "debug_text \"%1\" is not %2=on or %2=off: the fit stays in double precision" ).arg( sf_spaced, key );
+         warnings << QString( "debug_text \"%1\" is not %2=on or %2=off: the fit stays in double precision%3" )
+                        .arg( sf_spaced, key, source_suffix( key ) );
       }
    }
 
@@ -1014,8 +1043,8 @@ void US_MPI_JobConfig::validate()
    const QString sp_value = debug_value( "SimCachePolicy", &sc_found );
    if ( sc_found && !QStringList( { "first", "recent" } ).contains( sp_value, Qt::CaseInsensitive ) )
    {
-      warnings
-         << QString( "debug_text SimCachePolicy \"%1\" is not first or recent: the method's default is used" ).arg( sp_value );
+      warnings << QString( "debug_text SimCachePolicy \"%1\" is not first or recent: the method's default is used%2" )
+                     .arg( sp_value, source_suffix( "SimCachePolicy" ) );
    }
 
    // Ranges given by a pair of parameters; allow_equal admits a range of
@@ -1126,12 +1155,23 @@ void US_MPI_JobConfig::validate()
 QString US_MPI_JobConfig::debug_value( const QString& key, bool* found ) const
 {
    for ( const QString& entry : debug_text() )
-   { // "key=value", "key value" or "key"
-      const int     sep   = entry.indexOf( QRegularExpression( "[= ]" ) );
-      const QString ekey  = ( sep < 0 ) ? entry : entry.left( sep );
-      QString       value = ( sep < 0 ) ? QString() : entry.mid( sep + 1 ).trimmed();
+   { // "key=value", "key = value", "key value" or "key"
+      const int eq = entry.indexOf( QLatin1Char( '=' ) );
+      QString   ekey;
+      QString   value;
+      if ( eq >= 0 && !entry.left( eq ).trimmed().contains( QLatin1Char( ' ' ) ) )
+      {
+         ekey  = entry.left( eq ).trimmed();
+         value = entry.mid( eq + 1 ).trimmed();
+      }
+      else
+      {
+         const int sp = entry.indexOf( QLatin1Char( ' ' ) );
+         ekey         = ( sp < 0 ) ? entry : entry.left( sp );
+         value        = ( sp < 0 ) ? QString() : entry.mid( sp + 1 ).trimmed();
+      }
 
-      if ( ekey == key )
+      if ( ekey.compare( key, Qt::CaseInsensitive ) == 0 )
       {
          if ( found )
          {

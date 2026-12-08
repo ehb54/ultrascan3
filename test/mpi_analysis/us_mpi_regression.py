@@ -610,6 +610,25 @@ FEATURE_CASES = {
         "2dsa_refine_np4", debug_log=True, params=lambda p: dict(p, debug_text="SimCacheLimitMB=8192"),
         expect={"same_as": "2dsa_refine_np4",
                 "log": r"job memory limit 8192 MB; room \d+ MB for a predicted peak of [1-9]\d* MB"}),
+    # Per-installation debug_text defaults (env and site file) and job overrides
+    "feature_debug_defaults_env": input_case(
+        "2dsa_refine_np4", debug_log=True,
+        env={"US3_SIM_CACHE_MB": "64", "US3_DEBUG_DEFAULTS": "SimFloat=on,SimFloatNNLS=on"},
+        expect={"finite": True,
+                "log": r"(?s)Debug text: SimFloat=on \(US3_DEBUG_DEFAULTS\), SimFloatNNLS=on \(US3_DEBUG_DEFAULTS\).*readings stored as floats"}),
+    "feature_debug_defaults_override": input_case(
+        "2dsa_basic", debug_log=True,
+        env={"US3_DEBUG_DEFAULTS": "SimFloat=on,SimFloatNNLS=on"},
+        params=lambda p: dict(p, debug_text="SimFloat=off,-SimFloatNNLS"),
+        expect={"same_as": "2dsa_basic",
+                "log": r"Debug text: SimFloat=off \(job\)",
+                "log_absent": r"SimFloatNNLS"}),
+    "feature_debug_defaults_site_file": input_case(
+        "2dsa_refine_np4", debug_log=True,
+        env={"US3_SIM_CACHE_MB": "64"},
+        site_defaults_text="# Cluster defaults\nSimFloat=on\nfail_load_rank=1\n",
+        expect={"finite": True,
+                "log": r"(?s)Debug text: SimFloat=on \(site defaults\).*Warning: debug_text fail_load_rank in site defaults is a test hook and is ignored.*readings stored as floats"}),
     # A wrong value is an orderly abort
     "feature_invalid_soft": input_case(
         "ga_np2", params=dict(GA_PARAMS, bucket_soft="3"),
@@ -770,10 +789,16 @@ def run_job(name, case, args):
     archive = build_archive(name, case, args.testdata, casedir)
 
     env = dict(os.environ)
+    env.pop("US3_DEBUG_DEFAULTS", None)
+    env.pop("US3_DEBUG_DEFAULTS_FILE", None)
     env.setdefault("OMPI_ALLOW_RUN_AS_ROOT", "1")
     env.setdefault("OMPI_ALLOW_RUN_AS_ROOT_CONFIRM", "1")
     env.setdefault("OMPI_MCA_rmaps_base_oversubscribe", "1")
     env["QT_LOGGING_RULES"] = "*.debug=false"
+    if "site_defaults_text" in case:
+        defaults_path = casedir / "us3_debug_defaults"
+        defaults_path.write_text(case["site_defaults_text"], encoding="utf-8")
+        env["US3_DEBUG_DEFAULTS_FILE"] = str(defaults_path)
     env.update(case.get("env", {}))
 
     if case.get("debug_log"):

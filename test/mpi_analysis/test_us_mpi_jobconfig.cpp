@@ -77,7 +77,7 @@ TEST( US_MPI_JobConfig, Lims2dsaJob )
    EXPECT_FALSE( p.contains( "ytype" ) );    // No buckets
    EXPECT_EQ( config.debug_level(), 0 );
    EXPECT_FALSE( config.debug_timings() );
-   EXPECT_EQ( config.debug_text(), QStringList( "" ) );
+   EXPECT_TRUE( config.debug_text().isEmpty() );
    EXPECT_TRUE( config.buckets.isEmpty() );
 
    ASSERT_EQ( config.datasets.size(), 1 );
@@ -646,16 +646,70 @@ TEST( US_MPI_JobConfig, DatasetCount )
 
 TEST( US_MPI_JobConfig, DebugValues )
 {
-   Config config = parse( job( "<debug_text value=\"SetSpeedLowA=100, base_sig 0.3,flag, base_sig2 5\"/>" ) );
+   Config config = parse( job( "<debug_text value=\"SetSpeedLowA=100, base_sig 0.3,flag, base_sig2 5, SimFloat = on\"/>" ) );
    bool   found  = false;
    EXPECT_EQ( config.debug_value( "SetSpeedLowA", &found ), "100" );
    EXPECT_TRUE( found );
+   EXPECT_EQ( config.debug_value( "setspeedlowa", &found ), "100" ); // Case-insensitive
+   EXPECT_TRUE( found );
+   EXPECT_EQ( config.debug_value( "SimFloat", &found ), "on" ); // Spaces around '='
+   EXPECT_TRUE( found );
+   EXPECT_EQ( config.debug_value( "simfloat" ), "on" );
    EXPECT_EQ( config.debug_value( "base_sig" ), "0.3" ); // Not base_sig2
    EXPECT_EQ( config.debug_value( "flag", &found ), "" );
    EXPECT_TRUE( found );
    EXPECT_EQ( config.debug_value( "g_redo_inc", &found ), "" );
    EXPECT_FALSE( found );
    EXPECT_EQ( config.debug_value( "base" ), "" ); // Exact keys only
+}
+
+TEST( US_MPI_JobConfig, DebugDefaultsMergeOverrideRemoveAndWarnWithSource )
+{
+   QVector<US_DebugText::Layer> defaults;
+   defaults.append( US_DebugText::Layer{ US_DebugText::Source::Build, { "SimFloat=on", "SimFloatNNLS=on" } } );
+   defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "SimCachePolicy=first" } } );
+
+   // Job with no debug_text parameter inherits all installation defaults
+   Config no_param = parse( job( GRID_2DSA, DATASET ) );
+   no_param.set_debug_defaults( defaults );
+   no_param.validate();
+   EXPECT_TRUE( no_param.warnings.isEmpty() ) << all_of( no_param );
+   EXPECT_EQ( no_param.debug_value( "SimFloat" ), "on" );
+   EXPECT_EQ( no_param.debug_value( "SimFloatNNLS" ), "on" );
+   EXPECT_EQ( no_param.debug_value( "SimCachePolicy" ), "first" );
+
+   // Job with empty debug_text="" also inherits defaults cleanly
+   Config empty_param = parse( job( GRID_2DSA + "<debug_text value=\"\"/>", DATASET ) );
+   empty_param.set_debug_defaults( defaults );
+   empty_param.validate();
+   EXPECT_EQ( empty_param.debug_text(), QStringList( { "SimCachePolicy=first", "SimFloat=on", "SimFloatNNLS=on" } ) );
+
+   // Job overrides SimFloat=off (case-insensitive) and removes SimFloatNNLS with -SimFloatNNLS
+   Config overridden =
+      parse( job( GRID_2DSA + "<debug_text value=\"simfloat=off,-SimFloatNNLS,simcachepolicy=recent\"/>", DATASET ) );
+   overridden.set_debug_defaults( defaults );
+   overridden.validate();
+   EXPECT_TRUE( overridden.warnings.isEmpty() ) << all_of( overridden );
+   EXPECT_EQ( overridden.debug_value( "SimFloat" ), "off" );
+   bool found = true;
+   EXPECT_EQ( overridden.debug_value( "SimFloatNNLS", &found ), "" );
+   EXPECT_FALSE( found );
+   EXPECT_EQ( overridden.debug_value( "SimCachePolicy" ), "recent" );
+
+   // Invalid default value and test hook in defaults warn with their origin
+   QVector<US_DebugText::Layer> bad_defaults;
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::Build, { "SimFloat=maybe" } } );
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "fail_load_rank=1", "SimCachePolicy=lru" } } );
+   Config bad = parse( job( GRID_2DSA, DATASET ) );
+   bad.set_debug_defaults( bad_defaults, { "Cannot open site debug defaults file \"/bad\"" } );
+   bad.validate();
+   EXPECT_TRUE( bad.errors.isEmpty() ) << all_of( bad );
+   EXPECT_FALSE( bad.debug_value( "fail_load_rank", &found ).size() > 0 || found );
+   ASSERT_EQ( bad.warnings.size(), 4 ) << all_of( bad );
+   EXPECT_TRUE( bad.warnings[0].contains( "/bad" ) );
+   EXPECT_TRUE( bad.warnings[1].contains( "fail_load_rank" ) && bad.warnings[1].contains( "site defaults" ) );
+   EXPECT_TRUE( bad.warnings[2].contains( "SimFloat" ) && bad.warnings[2].contains( "[from build defaults]" ) );
+   EXPECT_TRUE( bad.warnings[3].contains( "SimCachePolicy" ) && bad.warnings[3].contains( "[from site defaults]" ) );
 }
 
 // --- GA feature parameters ---------------------------------------------------

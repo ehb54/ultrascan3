@@ -213,7 +213,9 @@ Adv. Config. Functions
   :header-rows: 0
   
   * - **Debug Text List**
-    -  Additional debugging to aid in trouble-shooting can be turned on or off based on a debug text phrase. One or more of such phrases may be entered in this list. Leading or trailing blanks and multiple consecutive blanks are ignored.
+    -  Additional debugging to aid in trouble-shooting can be turned on or off based on a debug text phrase. One or more of such phrases may be entered in this list. Leading or trailing blanks and multiple consecutive blanks are ignored. Entries entered here override any matching keys from installation defaults; prefix a key with ``-`` (e.g. ``-SimFloat``) to drop a default.
+  * - **Installation Debug Defaults (Read-Only)**
+    - Displayed when build-time, site-file, or environment debug text defaults are configured for the installation. These entries are read-only and are not copied into the user's saved settings.
   * - **Debug Level**
     - The quantity of debug outputs may be determined by the magnitude of the value selected here. The greater the count,the greater the number of debug lines output for applications that take advantage of the debug level value. 
   * -  **Advanced Level**
@@ -267,6 +269,20 @@ Adv. Config. Functions
       - Flag to enforce the use of the OS configured default SSL security level for database connections, instead of lowering it to for UltraScan database connections to zero.
     * - auto_positioning
       - Flag to enable the legacy window positioning behavior from UltraScan instead of relying on the OS window manager.
+
+**Installation Debug Text Defaults**
+
+Site administrators can configure default debug text entries for an installation (for example, enabling ``SimFloat=on,SimFloatNNLS=on`` by default on an HPC cluster or shared desktop installation) while allowing users and jobs to override them. Precedence from lowest to highest:
+
+1. **Built-in defaults** in the program code.
+2. **Build-time defaults**: set ``-DUS3_DEFAULT_DEBUG_TEXT="SimFloat=on,SimFloatNNLS=on"`` with CMake (or ``--default-debug-text`` / ``US3_DEFAULT_DEBUG_TEXT`` with ``scripts/build.sh`` and ``scripts/build.ps1``; in qmake, set ``US3_DEFAULT_DEBUG_TEXT`` in ``local.pri``).
+3. **Site defaults file**: ``<install_dir>/etc/us3_debug_defaults`` (or the path in ``US3_DEBUG_DEFAULTS_FILE``), with one entry per line (comma-separated entries on a line are also accepted; ``#`` starts a comment).
+4. **Environment defaults**: comma-separated entries in ``US3_DEBUG_DEFAULTS``.
+5. **User / job debug text**: entries in this panel (desktop applications) or the job XML ``debug_text`` parameter (``us_mpi_analysis``).
+
+User or job entries always take precedence over matching keys (case-insensitive) from lower layers. To disable a default option that has an explicit value, set the overriding value (e.g. ``SimFloat=off``). To remove any default flag or option completely so the built-in default applies, prefix the key with ``-`` (e.g. ``-SimFloat`` or ``-2dsaTiming``). Internal test hooks (``fail_load_rank``, ``NodeSplit``, ``SimCacheStress``, ``SimCacheLimitMB``) are ignored if placed in installation defaults.
+
+In ``us_mpi_analysis``, rank 0 reads the site defaults file and environment defaults and broadcasts them to all MPI ranks so every node runs with identical settings, then logs the effective debug text and the origin of each entry. On the desktop, any active installation defaults are displayed as read-only in this panel and are not copied into the user's saved settings.
 
 |
 
