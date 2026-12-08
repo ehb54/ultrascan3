@@ -290,9 +290,12 @@ void US_Hydrodyn_Saxs_Buffer_Frames::setupGUI()
    le_r1_to   = frame_edit( us_tr( "Last buffer frame before the elution" ) );
    pb_suggest = button( us_tr( "Suggest" ) );
    pb_suggest->setToolTip( us_tr( "Suggest the buffer frames: I(t)'s baseline level and noise are estimated (first from the first fifth of the\n"
-                                  "frames); the elution starts where I(t) is more than 3 noise sd above the baseline for 3 frames in a row;\n"
-                                  "the region before it ends 3 frames earlier and goes back while I(t) stays within 4 sd of the baseline.\n"
-                                  "After the largest peak, the second region starts 2 frames after I(t) is back within 4 sd for good, if it is." ) );
+                                  "frames, then from the stable frames before the elution); the elution starts where I(t) is more than 3 noise\n"
+                                  "sd above the baseline for 3 frames in a row. Among the frames ending at least 10 frames before it and going\n"
+                                  "back while I(t) stays within 4 sd of the baseline, the 50 whose I(t) is flattest (lowest chi^2 about their\n"
+                                  "mean) are proposed, widened a frame at a time on the flatter side while their\n"
+                                  "chi^2 stays within its statistical spread, to at most 100 frames. After the largest peak, if I(t) is back within\n"
+                                  "4 sd of that region's level for good, the same from 10 frames after it is." ) );
    connect( pb_suggest, SIGNAL( clicked() ), SLOT( suggest() ) );
 
    cb_r2 = new QCheckBox( us_tr( " After the elution: from" ), this );
@@ -1127,8 +1130,79 @@ static void us_frames_level( const vector < double > & It, const vector < double
    }
 }
 
+// chi^2 of I(t) about its mean over frames lo..hi, per degree of freedom, weighted by the frames' I(t) sd when they
+// have one (else the plain variance)
+static double us_frames_flatness( const vector < double > & It, const vector < double > & It_sd, bool have_sd, int lo, int hi )
+{
+   if ( hi <= lo )
+   {
+      return 0e0;
+   }
+   double S  = 0e0;
+   double Sy = 0e0;
+   for ( int k = lo; k <= hi; k++ )
+   {
+      double w = have_sd && It_sd[ k ] > 0e0 ? 1e0 / ( It_sd[ k ] * It_sd[ k ] ) : 1e0;
+      S  += w;
+      Sy += w * It[ k ];
+   }
+   double m  = Sy / S;
+   double ss = 0e0;
+   for ( int k = lo; k <= hi; k++ )
+   {
+      double w = have_sd && It_sd[ k ] > 0e0 ? 1e0 / ( It_sd[ k ] * It_sd[ k ] ) : 1e0;
+      ss += w * ( It[ k ] - m ) * ( It[ k ] - m );
+   }
+   return ss / ( hi - lo );
+}
+
+// within frames lo..hi: the flattest window of min( 50, their number ) frames (the first, of equally flat ones), widened
+// a frame at a time on the flatter side (the earlier one when equal) while its flatness stays within the statistical
+// spread of the window's, chi^2 x ( 1 + 2 sqrt( 2 / ( n - 1 ) ) ), to at most 100 frames; w0: the window's size
+static void us_frames_flattest( const vector < double > & It, const vector < double > & It_sd, bool have_sd, int lo, int hi,
+                                int & a, int & b, int & w0 )
+{
+   const int win     = 50;
+   const int win_max = 100;
+   w0 = min( win, hi - lo + 1 );
+   a  = lo;
+   double best = 1e300;
+   for ( int s = lo; s + w0 - 1 <= hi; s++ )
+   {
+      double f = us_frames_flatness( It, It_sd, have_sd, s, s + w0 - 1 );
+      if ( f < best )
+      {
+         best = f;
+         a    = s;
+      }
+   }
+   b = a + w0 - 1;
+   if ( w0 < 2 )
+   {
+      return;
+   }
+   double limit = best * ( 1e0 + 2e0 * sqrt( 2e0 / ( w0 - 1 ) ) );
+   while ( b - a + 1 < win_max )
+   {
+      double fl = a > lo ? us_frames_flatness( It, It_sd, have_sd, a - 1, b ) : 1e300;
+      double fr = b < hi ? us_frames_flatness( It, It_sd, have_sd, a, b + 1 ) : 1e300;
+      double f  = min( fl, fr );
+      if ( !( f <= limit ) )
+      {
+         break;
+      }
+      if ( fl <= fr )
+      {
+         a--;
+      } else {
+         b++;
+      }
+   }
+}
+
 bool US_Hydrodyn_Saxs_Buffer_Frames::suggest_regions( int & a0, int & a1, int & b0, int & b1, QString & msg )
 {
+   const int guard = 10;   // frames kept between a region and the rise (or the fall) of I(t)
    int n = (int) It.size();
    a0 = a1 = b0 = b1 = -1;
    if ( !It_ok || n < 6 )
@@ -1139,45 +1213,58 @@ bool US_Hydrodyn_Saxs_Buffer_Frames::suggest_regions( int & a0, int & a1, int & 
    double level;
    double noise;
    us_frames_level( It, It_sd, have_sd, 0, max( 3, n / 5 ) - 1, level, noise );
-   int e = -1;
+   // the elution starts where I(t) is more than 3 sd above the baseline for 3 frames in a row (the earlier start of two
+   // passes). The candidate frames end guard frames before it and go back while I(t) stays within 4 sd of the baseline;
+   // the baseline is first from the first fifth of the frames, then from the candidates of the first pass
+   int e  = n;
+   int c0 = -1;
+   int c1 = -1;
    for ( int pass = 0; pass < 2; pass++ )
    {
-      // the elution starts where I(t) is more than 3 sd above the baseline for 3 frames in a row
-      e = -1;
+      int ep = -1;
       for ( int i = 0; i + 2 < n; i++ )
       {
          if ( It[ i ] > level + 3e0 * noise && It[ i + 1 ] > level + 3e0 * noise && It[ i + 2 ] > level + 3e0 * noise )
          {
-            e = i;
+            ep = i;
             break;
          }
       }
-      if ( e < 0 )
+      if ( ep < 0 )
       {
          msg = us_tr( "no elution found: I(t) does not rise above its baseline" );
          return false;
       }
-      // the region ends 3 frames before and goes back while I(t) stays within 4 sd of the baseline
-      a1 = e - 4;
-      while ( a1 >= 0 && fabs( It[ a1 ] - level ) > 4e0 * noise )
+      e  = min( e, ep );
+      c1 = e - guard - 1;
+      while ( c1 >= 0 && fabs( It[ c1 ] - level ) > 4e0 * noise )
       {
-         a1--;
+         c1--;
       }
-      a0 = a1;
-      while ( a0 > 0 && fabs( It[ a0 - 1 ] - level ) <= 4e0 * noise )
+      c0 = c1;
+      while ( c0 > 0 && fabs( It[ c0 - 1 ] - level ) <= 4e0 * noise )
       {
-         a0--;
+         c0--;
       }
-      if ( a1 < 0 || a1 - a0 + 1 < 2 )
+      if ( c1 < 0 || c1 - c0 + 1 < 3 )
       {
-         msg = us_tr( "no stable frames before the elution" );
-         a0 = a1 = -1;
+         msg = QString( us_tr( "no stable frames %1 frames before the elution" ) ).arg( guard );
          return false;
       }
-      us_frames_level( It, It_sd, have_sd, a0, a1, level, noise );
+      us_frames_level( It, It_sd, have_sd, c0, c1, level, noise );
    }
 
-   // after the largest peak, the frames from which I(t) is back within 4 sd of the baseline for good
+   // before the elution: the flattest of the candidate frames
+   int w0;
+   us_frames_flattest( It, It_sd, have_sd, c0, c1, a0, a1, w0 );
+   msg = w0 < 50
+      ? QString( us_tr( "Suggested: before the elution, all %1 stable frames ending at least %2 frames before I(t) rises "
+                        "(fewer than 50)" ) ).arg( a1 - a0 + 1 ).arg( guard )
+      : QString( us_tr( "Suggested: before the elution, the flattest 50 stable frames ending at least %1 frames before I(t) "
+                        "rises, widened while as flat to %2 (at most 100)" ) ).arg( guard ).arg( a1 - a0 + 1 );
+
+   // after the largest peak, from guard frames after I(t) is back within 4 sd of the first region's level for good
+   us_frames_level( It, It_sd, have_sd, a0, a1, level, noise );
    int p = e;
    for ( int i = e; i < n; i++ )
    {
@@ -1196,13 +1283,17 @@ bool US_Hydrodyn_Saxs_Buffer_Frames::suggest_regions( int & a0, int & a1, int & 
          break;
       }
    }
-   if ( back >= 0 && n - 1 - ( back + 2 ) + 1 >= 3 )
+   if ( back >= 0 && n - ( back + guard ) >= 3 )
    {
-      b0 = back + 2;
-      b1 = n - 1;
-      msg = us_tr( "Suggested: the buffer frames before the elution and after it, where I(t) is back at the baseline." );
+      int w1;
+      us_frames_flattest( It, It_sd, have_sd, back + guard, n - 1, b0, b1, w1 );
+      msg += w1 < 50
+         ? QString( us_tr( "; after it, all %1 frames from %2 frames after I(t) is back at that level (fewer than 50)." ) )
+         .arg( b1 - b0 + 1 ).arg( guard )
+         : QString( us_tr( "; after it, the flattest 50 frames from %1 frames after I(t) is back at that level, widened while as "
+                           "flat to %2." ) ).arg( guard ).arg( b1 - b0 + 1 );
    } else {
-      msg = us_tr( "Suggested: the buffer frames before the elution; I(t) does not return to its baseline after it." );
+      msg += us_tr( "; I(t) does not return to that level after it." );
    }
    return true;
 }

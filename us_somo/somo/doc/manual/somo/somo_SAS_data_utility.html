@@ -576,11 +576,17 @@ average, &Sigma; ((<i>I</i>(<i>t</i>) &minus; average) / &sigma;)<sup>2</sup> / 
 <li><b><i>Suggest</i></b>, also run when the window opens, proposes the regions. The baseline level and noise of
 <i>I</i>(<i>t</i>) are estimated as their median and 1.4826 times their median absolute deviation (at least the
 frames' own <i>I</i>(<i>t</i>) standard deviation), first over the first fifth of the frames and then over the
-suggested region. The elution starts where <i>I</i>(<i>t</i>) is more than 3 noise standard deviations above the
-baseline for three frames in a row; the region before it ends three frames earlier and extends back while
-<i>I</i>(<i>t</i>) stays within 4 standard deviations of the baseline. After the largest peak, the second region
-starts two frames after <i>I</i>(<i>t</i>) is back within 4 standard deviations of the baseline for good, if it
-is; otherwise only the first region is suggested. Check the suggestion on the plots, and adjust it as needed.<p>
+stable frames before the elution. The elution starts where <i>I</i>(<i>t</i>) is more than 3 noise standard
+deviations above the baseline for three frames in a row. Among the frames that end at least 10 frames before it and
+go back while <i>I</i>(<i>t</i>) stays within 4 standard deviations of the baseline, the 50 whose
+<i>I</i>(<i>t</i>) is flattest (the lowest &chi;<sup>2</sup> about their average) are proposed; they are then
+widened a frame at a time, on the flatter side, while their &chi;<sup>2</sup> stays within its statistical spread,
+&chi;<sup>2</sup> &times; (1 + 2 &radic;(2/49)), to at most 100 frames (with fewer than 50 frames there, all of them
+are proposed). This keeps the region away from a slow rise before the elution, such as the start of something
+eluting near the void volume, and from a drifting baseline. After the largest peak, if <i>I</i>(<i>t</i>) is back
+within 4 standard deviations of that region's level for good, the second region is chosen the same way from 10
+frames after it is; otherwise only the first region is suggested. Check the suggestion on the plots, and adjust it
+as needed.<p>
 <li>For each region, the text below the plots gives its frames, the mean of <i>I</i>(<i>t</i>), the drift of
 <i>I</i>(<i>t</i>) across it from a straight line fitted to it (drawn in the region's color; weighted by
 1/&sigma;<sup>2</sup> when the frames have standard deviations) with its standard deviation, and the reduced
