@@ -21,7 +21,7 @@ jobs:
     outputs:
       # reference: https://github.com/tj-actions/changed-files#outputs-
       relevant: ${{ steps.changed-files.outputs.relevant_any_modified == 'true' }}
-      cpp_files: ${{ steps.changed-files.outputs.cpp_files_all_changed_files }}
+      cpp_files: ${{ steps.changed-files.outputs.cpp_files_all_modified_files }}
 
     steps:
       - uses: actions/checkout@v5
@@ -97,7 +97,7 @@ jobs:
           fi
           
           # Filter to only C++ files we care about
-          CPP_FILES=$(echo "$CHANGED_FILES" | grep -E '\.(cpp|h)$' | grep -E '^(gui|utils|programs)/' || true)
+          CPP_FILES=$(echo "$CHANGED_FILES" | grep -E '\.(cpp|h)' | grep -E '^(gui|utils|programs)/' || true)
           
           echo "Changed C++ files:"
           echo "$CPP_FILES"
@@ -205,14 +205,6 @@ jobs:
           
             if [ -f compile_commands.json ]; then
               echo "Using CMake-generated compile commands database"
-          
-              # Limit analysis to first 10 files for performance
-              FILE_COUNT=$(wc -l < changed_cpp_files.txt)
-              if [ "$FILE_COUNT" -gt 10 ]; then
-                echo "Limiting analysis to first 10 files (found $FILE_COUNT total)"
-                head -10 changed_cpp_files.txt > changed_cpp_files_limited.txt
-                mv changed_cpp_files_limited.txt changed_cpp_files.txt
-              fi
           
               while IFS= read -r file; do
                 if [ -n "$file" ] && [ -f "$file" ]; then
