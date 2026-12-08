@@ -76,12 +76,17 @@ bool US_Saxs_Util::read_sas_data(
       offset = 1;
    }      
 
-   QRegularExpression rx_ok_line("^(\\s+|\\d+|\\.|\\d(E|e)(\\+|-|\\d))+$");
-   rx_ok_line.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
+   // a line of numbers, tested one character at a time: it accepts exactly the lines that
+   // ^(\s+|\d+|\.|\d(E|e)(\+|-|\d))+$ did, without that pattern's exponential backtracking on lines that fail
+   QRegularExpression rx_ok_line( "^(?:[\\s\\d.]|(?<=[Ee])[+-]|(?<=\\d)(?<![Ee]\\d)[Ee](?=[+\\-\\d]))+$" );
+   // built once, not for every line
+   QRegularExpression rxl_hash( QStringLiteral( "^#" ) );
+   QRegularExpression rxl_lead( QStringLiteral( "^\\s+" ) );
+   QRegularExpression rxl_ws  ( QStringLiteral( "\\s+" ) );
    for ( int i = 1; i < (int) qv.size(); i++ )
    {
       QRegularExpressionMatch rx_ok_line_m = rx_ok_line.match( qv[i] );
-      if ( qv[i].contains(QRegularExpression( QStringLiteral( "^#" ) )) ||
+      if ( qv[i].contains( rxl_hash ) ||
            !rx_ok_line_m.hasMatch() )
       {
          continue;
@@ -90,8 +95,8 @@ bool US_Saxs_Util::read_sas_data(
       // QStringList tokens = (qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts ),""));
       QStringList tokens;
       {
-         QString qs = qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ),"");
-         tokens = (qs ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts );
+         QString qs = qv[i].replace( rxl_lead, "" );
+         tokens = qs.split( rxl_ws, Qt::SkipEmptyParts );
       }
 
       if ( (int)tokens.size() > 1 + offset )
@@ -12124,15 +12129,18 @@ bool US_Saxs_Util::transpose_vvd(
 bool US_Saxs_Util::first_line_is_data( const vector < QString > & lines, int q_col, int min_cols )
 {
    // the loaders' test for a data line
-   QRegularExpression rx_ok_line( "^(\\s+(-|)|\\d+|\\.|\\d(E|e)(\\+|-|\\d))+$" );
-   rx_ok_line.setPatternOptions( QRegularExpression::InvertedGreedinessOption );
+   // a line of numbers, tested one character at a time: it accepts exactly the lines that
+   // ^(\s+(-|)|\d+|\.|\d(E|e)(\+|-|\d))+$ did, without that pattern's exponential backtracking on lines that fail
+   QRegularExpression rx_ok_line( "^(?:[\\s\\d.]|(?<=\\s)-|(?<=[Ee])[+-]|(?<=\\d)(?<![Ee]\\d)[Ee](?=[+\\-\\d]))+$" );
+   // built once, not for every line
+   QRegularExpression rxl_ws  ( QStringLiteral( "\\s+" ) );
    auto numeric = [ & ]( const QString & line, double & v ) -> bool
    {
       if ( line.startsWith( "#" ) || !rx_ok_line.match( line ).hasMatch() )
       {
          return false;
       }
-      QStringList tokens = line.trimmed().split( QRegularExpression( QStringLiteral( "\\s+" ) ), Qt::SkipEmptyParts );
+      QStringList tokens = line.trimmed().split( rxl_ws, Qt::SkipEmptyParts );
       if ( (int) tokens.size() < min_cols || q_col >= (int) tokens.size() )
       {
          return false;
