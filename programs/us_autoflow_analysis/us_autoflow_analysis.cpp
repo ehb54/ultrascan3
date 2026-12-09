@@ -4028,7 +4028,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
 
 
 //Cancel all jobs if FITMEN for a channel was processed by other means: NO FM modles
-void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_info, bool held_claim )
+void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_info, bool lock_held )
 {
   
   qDebug() << "At delete_jobs_at_fitmen: triple_name: " << triple_info[ "triple_name_key" ];
@@ -4046,15 +4046,62 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
   qDebug() << "RequestID -- " << requestID;
 
 
-  //First, revert unique status, so it does not block execution.  Only a
-  //caller holding the claim releases it: otherwise it may be another session's.
-  if ( held_claim )
+  // The FITMEN lock (autoflowAnalysisStages.analysisFitmen) is not released and taken again here: another
+  // session could take it in between, while the dialog below is open. A caller that holds it (lock_held,
+  // from edit_update_auto) keeps it through the cancellation. Any other caller takes it once, and nothing is
+  // canceled if it is refused.
+  auto take_fitmen_lock = [&]() -> bool
   {
-     revert_autoflow_analysis_stages_record( requestID );
-  }
-  //////////////
+     if ( lock_held )
+     {
+        return true;
+     }
 
-  
+     const int status_fitmen_unique = read_autoflowAnalysisStages( requestID );
+
+     qDebug() << "[in delete_jobs_at_fitmen] status_fitmen_unique -- " << status_fitmen_unique;
+
+     // 1 means this session took the flag; 0 that another holds it; below 0 a database error, in which
+     // case nothing was taken either.
+     if ( status_fitmen_unique == 1 )
+     {
+        return true;
+     }
+
+     if ( status_fitmen_unique < 0 )
+     {
+        QMessageBox::warning( this,
+                              tr( "FITMEN | Stage Not Claimed" ),
+                              tr( "The FITMEN stage could not be claimed because of a database error.\n\n"
+                                  "The program will return to the autoflow runs dialog, where you can "
+                                  "re-attach to the run." ) );
+     }
+     else
+     {
+        QMessageBox::information( this,
+                                  tr( "FITMEN | Triple Analysis already processed" ),
+                                  tr( "It appears that FITMEN stage has already been OR being processed by "
+                                      "a different user from different session. \n\n"
+                                      "The program will return to the autoflow runs dialog where "
+                                      "you can re-attach to the actual current stage of the run. " ) );
+     }
+
+     emit analysis_back_to_initAutoflow();
+
+     return false;
+  };
+
+  // A caller that holds the lock leaves it STARTED when the triple is canceled; on any other way out
+  // nothing was canceled, so it is released.
+  auto release_if_held = [&]()
+  {
+     if ( lock_held )
+     {
+        revert_autoflow_analysis_stages_record( requestID );
+     }
+  };
+
+
   bool mwl_channel = false;
   QStringList triple_list_affected;
   
@@ -4114,28 +4161,13 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
       if ( db->lastErrno() != US_DB2::OK )
       {
          QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+         release_if_held();
          return;
       }
 
-      //block triple processing again:
-      int status_fitmen_unique;
-      status_fitmen_unique = read_autoflowAnalysisStages( requestID );
-
-      qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
-
-      if ( status_fitmen_unique != 1 )
+      //block triple processing again (refused if another session holds the FITMEN lock):
+      if ( !take_fitmen_lock() )
       {
-         QMessageBox::information( this,
-                                   tr( "FITMEN | Triple Analysis already processed" ),
-                                   tr( "It appears that FITMEN stage has already been OR being processed by "
-                                       "a different user from different session. \n\n"
-                                       "The program will return to the autoflow runs dialog where "
-                                       "you can re-attach to the actual current stage of the run. " ) );
-
-
-         emit analysis_back_to_initAutoflow();
-         //emit triple_analysis_processed( );
-         //close();
          return;
       }
       /****/
@@ -4196,28 +4228,13 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
       if ( db->lastErrno() != US_DB2::OK )
       {
          QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+         release_if_held();
          return;
       }
 
-      //block triple processing again:
-      int status_fitmen_unique;
-      status_fitmen_unique = read_autoflowAnalysisStages( requestID );
-
-      qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
-
-      if ( status_fitmen_unique != 1 )
+      //block triple processing again (refused if another session holds the FITMEN lock):
+      if ( !take_fitmen_lock() )
       {
-         QMessageBox::information( this,
-                                   tr( "FITMEN | Triple Analysis already processed" ),
-                                   tr( "It appears that FITMEN stage has already been OR being processed by "
-                                       "a different user from different session. \n\n"
-                                       "The program will return to the autoflow runs dialog where "
-                                       "you can re-attach to the actual current stage of the run. " ) );
-
-
-         emit analysis_back_to_initAutoflow();
-         //emit triple_analysis_processed( );
-         //close();
          return;
       }
       /****/
@@ -6473,7 +6490,7 @@ DbgLv(1) << " eupd:  s_meni s_bott" << s_meni << s_bott;
      fitmen_bad_vals = true;
      QString reason_for_failure = mhdr + ", " + mmsg.split("!")[0];
      triple_information[ "failed" ] = reason_for_failure;
-     fitmen_claimed                 = false; // cancelled: it releases and takes the flag again
+     fitmen_claimed                 = false; // cancelled: the flag stays STARTED
      delete_jobs_at_fitmen( triple_information, true );
 
      return;
@@ -6485,7 +6502,7 @@ DbgLv(1) << " eupd:  s_meni s_bott" << s_meni << s_bott;
        fitmen_bad_vals = true;
         QString reason_for_failure = "NaN meniscus position!";
        triple_information[ "failed" ] = reason_for_failure;
-       fitmen_claimed                 = false; // cancelled: it releases and takes the flag again
+       fitmen_claimed                 = false; // cancelled: the flag stays STARTED
        delete_jobs_at_fitmen( triple_information, true );
        return;
      }
@@ -6535,7 +6552,7 @@ DbgLv(1) << " eupd:   ixmlin ixblin" << ixmlin << ixblin << "ncmlin ncblin" << n
 	  .arg( lefval );
 	
 	triple_information[ "failed" ] = reason_for_failure;
-   fitmen_claimed                 = false; // cancelled: it releases and takes the flag again
+   fitmen_claimed                 = false; // cancelled: the flag stays STARTED
    delete_jobs_at_fitmen( triple_information, true );
 
    return;
@@ -6699,7 +6716,7 @@ DbgLv(1) << " eupd:       ixmlin ixblin ixllin" << ixmlin << ixblin << ixllin;
           progress_msg_fmb->finish();
        }
 
-       fitmen_claimed = false; // cancelled: it releases and takes the flag again
+       fitmen_claimed = false; // cancelled: the flag stays STARTED
        delete_jobs_at_fitmen( triple_information, true );
 
        return; //ALEXEY - if one wvl in a triple fails, ALL fail!!!

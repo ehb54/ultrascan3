@@ -879,8 +879,9 @@ class US_Analysis_auto : public US_Widgets
          * @brief Deletes the jobs at the fit meniscus stage.
          * @param jobData A map containing the job data.
          */
-      //! Cancel a triple's jobs.  \p held_claim says the caller holds its FITMEN flag.
-      void delete_jobs_at_fitmen( QMap<QString, QString>&, bool held_claim = false );
+      //! Cancel a triple's jobs.  \p lock_held says the caller already holds the FITMEN lock, which is then kept
+      //! through the cancellation; otherwise the lock is taken here, and nothing is canceled if it is refused.
+      void delete_jobs_at_fitmen( QMap<QString, QString>&, bool lock_held = false );
 
       /**
          * @brief Shows the overlay for the given analysis.
