@@ -36,10 +36,8 @@ on:
       - ".dockerignore"
       - ".github/workflows/toolchain-build.yml"
 
-permissions:
-  contents: write
-  packages: write
-  pull-requests: write
+# Each job requests only what it needs.
+permissions: {}
 
 concurrency:
   group: us3-toolchain
@@ -53,6 +51,8 @@ jobs:
     # Forks build toolchains only by manual dispatch.
     if: github.repository == 'ehb54/ultrascan3' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     outputs:
       release_tag:    ${{ steps.lock.outputs.release_tag }}
       vcpkg_commit:   ${{ steps.lock.outputs.vcpkg_commit }}
@@ -61,7 +61,7 @@ jobs:
       fingerprints:  ${{ steps.lock.outputs.fingerprints }}
       build_any:     ${{ steps.lock.outputs.build_any }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 1 }
 
       - name: Read toolchain pin
@@ -168,27 +168,31 @@ jobs:
       matrix: ${{ fromJson(needs.plan.outputs.archive_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 1 }
 
       - name: Resolve paths
         id: paths
         shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           # Windows keeps the cache on a short path: Qt's source trees are deep
           # enough to hit the 260-character limit from a workspace-relative one.
-          if [ "${{ runner.os }}" = "Windows" ]; then
+          if [ "$RUNNER_OS" = "Windows" ]; then
             echo "cache=D:/us3tc" >> "$GITHUB_OUTPUT"
           else
             echo "cache=${RUNNER_TEMP}/us3-toolchain-cache" >> "$GITHUB_OUTPUT"
           fi
           # Unique names preserve the active archive until validation succeeds.
-          echo "asset=us3-toolchain-${{ matrix.target }}-qt6-${{ github.run_id }}.${{ github.run_attempt }}.tar.zst" >> "$GITHUB_OUTPUT"
+          echo "asset=us3-toolchain-${TARGET}-qt6-${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.tar.zst" >> "$GITHUB_OUTPUT"
 
       # Resume completed dependency packages across attempts.
       - name: Restore partial toolchain from previous attempt
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.paths.outputs.cache }}
           key: us3-toolchain-wip-${{ matrix.target }}-${{ needs.plan.outputs.vcpkg_commit }}-${{ hashFiles('vcpkg.json', 'buildsys/vcpkg/overlay-ports/**', 'qwtplot3d/**', 'admin/cmake/triplets/**', 'admin/cmake/toolchain.cmake') }}
@@ -212,10 +216,11 @@ jobs:
         shell: bash
         env:
           CI: "true"
+          CACHE_DIR: ${{ steps.paths.outputs.cache }}
         run: |
           chmod +x scripts/build-toolchain.sh scripts/bootstrap-macos.sh
           scripts/build-toolchain.sh \
-            --cache-dir "${{ steps.paths.outputs.cache }}" \
+            --cache-dir "$CACHE_DIR" \
             --qt6 --profiles "APP"
 
       - name: Build toolchain (Windows)
@@ -223,43 +228,50 @@ jobs:
         shell: pwsh
         env:
           CI: "true"
+          CACHE_DIR: ${{ steps.paths.outputs.cache }}
         run: |
           ./scripts/build-toolchain.ps1 `
-            -CacheDir "${{ steps.paths.outputs.cache }}" `
+            -CacheDir "$env:CACHE_DIR" `
             -QtVariant qt6 -Profiles APP
 
       # Preserve complete vcpkg entries even when the overall build fails.
       - name: Save partial toolchain for retry
         if: always()
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.paths.outputs.cache }}
           key: us3-toolchain-wip-${{ matrix.target }}-${{ needs.plan.outputs.vcpkg_commit }}-${{ hashFiles('vcpkg.json', 'buildsys/vcpkg/overlay-ports/**', 'qwtplot3d/**', 'admin/cmake/triplets/**', 'admin/cmake/toolchain.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Archive toolchain
         shell: bash
+        env:
+          ASSET: ${{ steps.paths.outputs.asset }}
+          CACHE_DIR: ${{ steps.paths.outputs.cache }}
         run: |
           set -euo pipefail
           tar --use-compress-program='zstd -19 -T0' \
-              -cf "${{ steps.paths.outputs.asset }}" \
-              -C "${{ steps.paths.outputs.cache }}" .
-          ls -lh "${{ steps.paths.outputs.asset }}"
+              -cf "$ASSET" \
+              -C "$CACHE_DIR" .
+          ls -lh "$ASSET"
 
       - name: Record checksum
         id: sum
         shell: bash
+        env:
+          ASSET: ${{ steps.paths.outputs.asset }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           if command -v sha256sum >/dev/null; then
-            SUM=$(sha256sum "${{ steps.paths.outputs.asset }}" | awk '{print $1}')
+            SUM=$(sha256sum "$ASSET" | awk '{print $1}')
           else
-            SUM=$(shasum -a 256 "${{ steps.paths.outputs.asset }}" | awk '{print $1}')
+            SUM=$(shasum -a 256 "$ASSET" | awk '{print $1}')
           fi
           echo "sha256=${SUM}" >> "$GITHUB_OUTPUT"
-          printf '%s  %s\n' "$SUM" "${{ steps.paths.outputs.asset }}" > "${{ matrix.target }}.sha256"
+          printf '%s  %s\n' "$SUM" "$ASSET" > "${TARGET}.sha256"
 
       - name: Upload toolchain archive
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: toolchain-${{ matrix.target }}
           overwrite: true
@@ -276,25 +288,28 @@ jobs:
     if: fromJson(needs.plan.outputs.image_matrix).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.image_matrix) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 1 }
 
       # Building the toolchain image needs far more room than the runner ships
-      # with. tool-cache is deliberately left in place: it holds the runner's
-      # Python and other preinstalled tooling that later steps still resolve.
+      # with. Preinstalled runtimes are deliberately left in place: they hold the
+      # runner's Python and other tooling that later steps still resolve.
       - name: Free disk space
-        uses: jlumbroso/free-disk-space@v1.3.1
+        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
-          tool-cache: false
+          preinstalled-runtimes: false
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -316,7 +331,7 @@ jobs:
       # github.repository_owner does not guarantee.
       - name: Resolve image tags
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
           flavor: latest=false
@@ -326,7 +341,7 @@ jobs:
 
       - name: Build and push
         id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -357,7 +372,7 @@ jobs:
           PY
 
       - name: Upload digest
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.target }}
           overwrite: true
@@ -370,15 +385,18 @@ jobs:
     needs: [plan, archive, image]
     if: always() && needs.plan.result == 'success' && needs.plan.outputs.build_any == 'true' && !cancelled()
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write        # release upload and pin commit
+      pull-requests: write   # pin PR on main
     outputs:
       pin_any:    ${{ steps.pin.outputs.any }}
       pin_branch: ${{ steps.propose.outputs.branch }}
       pin_pr:     ${{ steps.propose.outputs.number }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: incoming
           pattern: "{toolchain-*,digest-*}"
@@ -492,15 +510,16 @@ jobs:
         if: steps.pin.outputs.any == 'true' && (inputs.open_pr == null || inputs.open_pr)
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANGED: ${{ steps.pin.outputs.changed }}
         shell: bash
         run: |
           set -euo pipefail
 
           # Keep subjects readable when a run updates many targets.
-          CHANGED="${{ steps.pin.outputs.changed }}"
-          COUNT=$(printf '%s\n' $CHANGED | wc -w | tr -d ' ')
+          read -r -a TARGETS <<< "$CHANGED"
+          COUNT=${#TARGETS[@]}
           if [ "$COUNT" -le 3 ]; then
-            WHAT=$(printf '%s\n' $CHANGED | paste -sd, - | sed 's/,/, /g')
+            WHAT=$(printf '%s\n' "${TARGETS[@]}" | paste -sd, - | sed 's/,/, /g')
           else
             WHAT="${COUNT} targets"
           fi
@@ -569,6 +588,9 @@ jobs:
     name: "Validate ${{ matrix.label }}"
     needs: publish
     if: needs.publish.outputs.pin_any == 'true' && needs.publish.outputs.pin_branch != ''
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -599,8 +621,11 @@ jobs:
     needs: [publish, validate]
     if: always() && needs.publish.outputs.pin_pr != ''
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 1 }
 
       - name: Merge pin update
