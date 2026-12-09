@@ -46,13 +46,13 @@ jobs:
       changed_programs: ${{ steps.changed-programs.outputs.all_changed_files }}
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Get changed files
         if: ${{ github.event_name != 'schedule' || !env.ACT }}
         id: changed-files
-        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
           files_yaml: |
             workflow: &workflow
@@ -112,7 +112,7 @@ jobs:
       - name: Get changed programs
         if: ${{ github.event_name != 'schedule' || !env.ACT }}
         id: changed-programs
-        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
           files: |
             programs/**
@@ -134,7 +134,7 @@ jobs:
       runner: ${{ steps.resolve.outputs.runner }}
       container: ${{ steps.resolve.outputs.container }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Resolve toolchain
@@ -167,13 +167,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Allow CI to access repo directory
         run: git config --global --add safe.directory /__w/ultrascan3/ultrascan3
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           # These jobs perform a manual build (not autobuild), so say so.
@@ -201,7 +201,7 @@ jobs:
           make -j$(( $(nproc) + 1 ))
           cd ../..
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
 
   analyze-gui:
     needs: [ changed-files ]
@@ -225,13 +225,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Allow CI to access repo directory
         run: git config --global --add safe.directory /__w/ultrascan3/ultrascan3
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           # These jobs perform a manual build (not autobuild), so say so.
@@ -316,7 +316,7 @@ jobs:
             fi
           done
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
 
   analyze-somo:
     needs: [ changed-files ]
@@ -342,13 +342,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Allow CI to access repo directory
         run: git config --global --add safe.directory /__w/ultrascan3/ultrascan3
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           # These jobs perform a manual build (not autobuild), so say so.
@@ -387,7 +387,7 @@ jobs:
           qmake us_somo.pro
           make -j$(( $(nproc) + 1 ))
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
 
   # Qt6 is analyzed with the CMake build inside the pinned toolchain container
   # (buildsys/toolchain.lock.json), so the analyzed dependency stack is the
@@ -413,7 +413,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Set up dependency toolchain
@@ -457,7 +457,7 @@ jobs:
             -DVCPKG_ROOT="$VCPKG_ROOT" \
             -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: cpp
           build-mode: manual
@@ -472,7 +472,7 @@ jobs:
           LD_LIBRARY_PATH="${PWD}/build/linux-debug-qt6/vcpkg_installed/x64-linux-dynamic/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
             cmake --build --preset build-linux-debug-qt6 --target "${targets[@]}" --parallel "$(nproc)"
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:cpp/build:cmake-app-qt6"
 
@@ -496,7 +496,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Set up dependency toolchain
@@ -510,7 +510,7 @@ jobs:
             -DVCPKG_ROOT="$VCPKG_ROOT" \
             -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: cpp
           build-mode: manual
@@ -520,7 +520,7 @@ jobs:
           LD_LIBRARY_PATH="${PWD}/build/linux-hpc-release-qt6/vcpkg_installed/x64-linux-dynamic/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
             cmake --build --preset build-linux-hpc-release-qt6 --target us_mpi_analysis --parallel "$(nproc)"
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:cpp/build:cmake-hpc-qt6"
 
