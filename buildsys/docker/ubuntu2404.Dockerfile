@@ -19,7 +19,6 @@ WORKDIR /src
 
 # Key this layer to dependency inputs.
 COPY vcpkg.json vcpkg-configuration.json ./
-COPY buildsys/toolchain.lock.json        ./buildsys/
 COPY buildsys/vcpkg/overlay-ports        ./buildsys/vcpkg/overlay-ports
 COPY qwtplot3d                           ./qwtplot3d
 COPY admin/cmake/triplets                ./admin/cmake/triplets
@@ -38,6 +37,11 @@ RUN bash scripts/build-toolchain.sh \
            "${US3_VCPKG_ROOT}"/installed-toolchain-* \
            "${US3_VCPKG_DOWNLOADS}" \
  && du -sh "${US3_VCPKG_CACHE}"
+
+# OpenMPI for the HPC profile, so HPC jobs find mpicxx in the image.
+# Installed after the toolchain build so it cannot affect the vcpkg cache.
+RUN bash scripts/bootstrap-linux.sh --hpc \
+ && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /
 RUN rm -rf /src
