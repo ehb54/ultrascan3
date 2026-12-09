@@ -10,9 +10,9 @@ ENV US3_TOOLCHAIN_ROOT=/opt/us3-toolchain \
     CI=true
 
 # Install the prerequisites for scripts/bootstrap-linux.sh.
-RUN dnf -y install git python3.9 sudo which findutils tar zstd \
+RUN dnf -y install git python3.12 sudo which findutils tar zstd \
     && dnf clean all \
-    && alternatives --install /usr/bin/python3 python3 /usr/bin/python3.9 100
+    && alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 100
 
 WORKDIR /src
 

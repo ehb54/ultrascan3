@@ -413,13 +413,13 @@ elif [ "$PLATFORM" = "Linux" ]; then
 
   # ---------------------------------------------------------------------------
   # RHEL/Rocky 8: Python 3.6 is the system default but vcpkg's meson port
-  # requires >= 3.7. bootstrap-linux.sh registers python3.9 via
+  # requires >= 3.10. bootstrap-linux.sh registers python3.12 via
   # update-alternatives, but that only affects that shell's hash table.
   # Create a shim in a temp dir so every subprocess (including cmake/vcpkg)
-  # sees python3 >= 3.9 without needing a new login shell.
-  if [ -x /usr/bin/python3.9 ]; then
+  # sees python3 >= 3.12 without needing a new login shell.
+  if [ -x /usr/bin/python3.12 ]; then
     _PYTHON_SHIM_DIR="$(mktemp -d)"
-    ln -sf /usr/bin/python3.9 "${_PYTHON_SHIM_DIR}/python3"
+    ln -sf /usr/bin/python3.12 "${_PYTHON_SHIM_DIR}/python3"
     export PATH="${_PYTHON_SHIM_DIR}:${PATH}"
     echo "python3 shimmed to: $(python3 --version 2>&1)"
   fi

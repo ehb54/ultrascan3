@@ -446,12 +446,12 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
 
   # --- Python (Sphinx documentation) ----------------------------------------
   # python3 / python3-pip: same role as on Debian.
-  # python39 / python39-pip: Rocky/RHEL 8 ships Python 3.6 as the system default,
-  #   which is too old for vcpkg's meson port (requires >= 3.7).  python39 installs
+  # python3.12 / python3.12-pip: Rocky/RHEL 8 ships Python 3.6 as the system default,
+  #   which is too old for vcpkg's meson port (requires >= 3.10).  python3.12 installs
   #   as a parallel alternative; the post-install section below registers it via
-  #   update-alternatives so that `python3` resolves to 3.9 for vcpkg and Sphinx.
+  #   update-alternatives so that `python3` resolves to 3.12 for vcpkg and Sphinx.
   #   Newer RHEL-family releases (e.g. Rocky/RHEL/OL 9) already ship a
-  #   sufficiently new python3 by default and may not even offer a "python39"
+  #   sufficiently new python3 by default and may not even offer a "python3.12"
   #   package, so only request it when the currently active python3 is too old
   #   -- otherwise it shows up as "to install" on every run and can fail outright
   #   on distros where that package doesn't exist.
@@ -460,8 +460,8 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
     python3-pip
   )
   if ! command -v python3 >/dev/null 2>&1 || \
-     ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 7) else 1)' 2>/dev/null; then
-    PKGS_PYTHON+=(python39 python39-pip)
+     ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
+    PKGS_PYTHON+=(python3.12 python3.12-pip)
   fi
 
   # --- OpenGL / graphics headers --------------------------------------------
@@ -627,7 +627,7 @@ if [ "$DRY_RUN" = true ]; then
     log "  ${SUDO:+$SUDO }dnf install -y epel-release"
     log "  ${SUDO:+$SUDO }dnf config-manager --set-enabled crb  # or powertools on older Rocky 8"
     log "  ${SUDO:+$SUDO }dnf install -y ${ALL_PKGS[*]}"
-    log "  update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.9 39"
+    log "  update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 312"
   fi
   exit 0
 fi
@@ -777,25 +777,25 @@ EOF
 fi
 
 # =============================================================================
-# POST-INSTALL: RHEL PYTHON 3.9 ALTERNATIVES
+# POST-INSTALL: RHEL PYTHON 3.12 ALTERNATIVES
 # =============================================================================
 # Rocky/RHEL 8 ships Python 3.6 as the system default, which is too old for
-# vcpkg's meson port (requires >= 3.7).  python39 installs as a parallel
-# alternative at /usr/bin/python3.9.  We register it via update-alternatives
+# vcpkg's meson port (requires >= 3.10).  python3.12 installs as a parallel
+# alternative at /usr/bin/python3.12.  We register it via update-alternatives
 # with priority 100 (higher than any typical system alternative) and then
 # explicitly set it as the current default so the change takes effect
 # immediately in this shell session without relying on priority ordering.
 # Only touch update-alternatives (which requires sudo) when the currently
 # active python3 is actually too old; otherwise this would re-run on every
 # invocation and prompt for sudo even when nothing needs to change.
-if [ "$DISTRO_FAMILY" = "rhel" ] && [ -x /usr/bin/python3.9 ]; then
-  if ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 7) else 1)' 2>/dev/null; then
-    log "Registering python3.9 as the default python3 via update-alternatives..."
-    ${SUDO:+$SUDO} update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.9 100
-    ${SUDO:+$SUDO} update-alternatives --set python3 /usr/bin/python3.9
+if [ "$DISTRO_FAMILY" = "rhel" ] && [ -x /usr/bin/python3.12 ]; then
+  if ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
+    log "Registering python3.12 as the default python3 via update-alternatives..."
+    ${SUDO:+$SUDO} update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 100
+    ${SUDO:+$SUDO} update-alternatives --set python3 /usr/bin/python3.12
     log "python3 now resolves to: $(python3 --version 2>&1) at $(command -v python3)"
   else
-    log "python3 ($(python3 --version 2>&1)) already satisfies >= 3.7; skipping update-alternatives."
+    log "python3 ($(python3 --version 2>&1)) already satisfies >= 3.10; skipping update-alternatives."
   fi
 fi
 
