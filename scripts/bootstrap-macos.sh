@@ -25,8 +25,7 @@
 #
 # SUPPORTED PLATFORMS
 # -------------------
-#   macOS 13 Ventura
-#   macOS 14 Sonoma
+#   macOS 14 Sonoma (14.5 or later, for Xcode 16)
 #   macOS 15 Sequoia  <-- primary GitHub Actions runner target (macos-15)
 #   Both Apple Silicon (arm64) and Intel (x64)
 #
@@ -89,8 +88,8 @@ MACOS_VERSION=$(sw_vers -productVersion 2>/dev/null || echo "unknown")
 MACOS_MAJOR=$(echo "$MACOS_VERSION" | cut -d. -f1)
 log "Detected: macOS ${MACOS_VERSION}"
 
-if [ "$MACOS_MAJOR" -lt 13 ] 2>/dev/null; then
-  die "macOS 13 or later is required. Detected: ${MACOS_VERSION}"
+if [ "$MACOS_MAJOR" -lt 14 ] 2>/dev/null; then
+  die "macOS 14 or later is required (Xcode 16). Detected: ${MACOS_VERSION}"
 fi
 
 log ""
@@ -135,7 +134,8 @@ log "Xcode Command Line Tools are present: ${CLT_PATH}"
 log ""
 
 # =============================================================================
-# XCODE 15/16 DETECTION AND SELECTION
+# XCODE 16+ DETECTION AND SELECTION
+# Qt 6.12 refuses to configure with Xcode older than 16 (macOS SDK 15).
 # This belongs in bootstrap because selecting the active developer directory is
 # part of preparing the macOS machine to build UltraScan3 successfully.
 # =============================================================================
@@ -150,7 +150,7 @@ log ""
 DESIRED_XCODE_PATH=""
 XCODE_CANDIDATES=()
 
-for app in /Applications/Xcode-15*.app /Applications/Xcode-16*.app; do
+for app in /Applications/Xcode-16*.app; do
   [ -d "$app" ] && XCODE_CANDIDATES+=("$app/Contents/Developer")
 done
 XCODE_CANDIDATES+=("$XCODE_DEFAULT_PATH")
@@ -162,7 +162,7 @@ for XCODE_CANDIDATE in "${XCODE_CANDIDATES[@]}"; do
     if [ -f "$XCODE_PLIST" ]; then
       XCODE_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$XCODE_PLIST" 2>/dev/null || echo "0")
       XCODE_MAJOR="$(echo "$XCODE_VERSION" | cut -d. -f1)"
-      if [ "$XCODE_MAJOR" -ge 15 ] 2>/dev/null; then
+      if [ "$XCODE_MAJOR" -ge 16 ] 2>/dev/null; then
         DESIRED_XCODE_PATH="$XCODE_CANDIDATE"
         log "Found Xcode ${XCODE_VERSION} at: ${XCODE_CANDIDATE}"
         break
@@ -174,7 +174,7 @@ done
 if [ -n "$DESIRED_XCODE_PATH" ]; then
   log "Compatible Xcode path: ${DESIRED_XCODE_PATH}"
   if [ "$CURRENT_XCODE_PATH" != "$DESIRED_XCODE_PATH" ]; then
-    log "Xcode 15/16 is installed but not active."
+    log "Xcode 16+ is installed but not active."
     if [ "$NON_INTERACTIVE" = false ]; then
       log "About to switch Xcode to:"
       log "  ${DESIRED_XCODE_PATH}"
@@ -196,12 +196,11 @@ if [ -n "$DESIRED_XCODE_PATH" ]; then
     log "Compatible Xcode is already active."
   fi
 else
-  die "Xcode 15 or 16 not found. Checked:
-    /Applications/Xcode-15*.app
+  die "Xcode 16 or later not found. Checked:
     /Applications/Xcode-16*.app
     ${XCODE_DEFAULT_PATH}
 
-    Please install Xcode 15 or 16 from the App Store or developer.apple.com."
+    Please install Xcode 16 or later from the App Store or developer.apple.com."
 fi
 
 log ""
