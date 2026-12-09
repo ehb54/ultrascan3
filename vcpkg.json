@@ -1,7 +1,7 @@
 {
   "name": "ultrascan3",
   "version": "4.3.0-dev",
-  "builtin-baseline": "a44707152fabbedcf1c17fe80d7bfb7d9370d8d5",
+  "builtin-baseline": "cdf9806d2285c3a1894247ee2f53172f75f315e8",
   "dependencies": [
     "libarchive",
     "openssl",
