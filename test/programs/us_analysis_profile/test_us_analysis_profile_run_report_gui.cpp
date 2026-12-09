@@ -153,6 +153,8 @@ class US_AnalysisProfileRunReportTest : public QObject
       void report_on_without_a_reference();
       void unusable_profile_keeps_the_one_shown();
       void saveEligibilityFollowsProtocolInputs();
+      void timingChangesRequireReload_data();
+      void timingChangesRequireReload();
       void renaming_the_protocol_keeps_the_edits();
       void a_reference_turned_back_on_gets_the_limit_of_the_others();
 };
@@ -498,6 +500,37 @@ void US_AnalysisProfileRunReportTest::saveEligibilityFollowsProtocolInputs()
    QCOMPARE( window.window.currProf.chndescs, before.chndescs );
 
    window.protocol.rpSolut = solutions;
+   window.load();
+   QVERIFY( window.window.profileUsableFor( window.protocol ) );
+}
+
+void US_AnalysisProfileRunReportTest::timingChangesRequireReload_data()
+{
+   QTest::addColumn<double>( "stageDelayChange" );
+   QTest::addColumn<int>( "scanCountChange" );
+   QTest::addColumn<int>( "interferenceCountChange" );
+
+   QTest::newRow( "stage delay" ) << 60.0 << 0 << 0;
+   QTest::newRow( "UV-visible scan count" ) << 0.0 << 1 << 0;
+   QTest::newRow( "interference scan count" ) << 0.0 << 0 << 1;
+}
+
+void US_AnalysisProfileRunReportTest::timingChangesRequireReload()
+{
+   QFETCH( double, stageDelayChange );
+   QFETCH( int, scanCountChange );
+   QFETCH( int, interferenceCountChange );
+
+   Window window( false );
+   window.load();
+   QVERIFY( window.window.profileUsableFor( window.protocol ) );
+
+   auto& step = window.protocol.rpSpeed.ssteps.first();
+   step.delay_stage += stageDelayChange;
+   step.scancount += scanCountChange;
+   step.scancount_int += interferenceCountChange;
+   QVERIFY( !window.window.profileUsableFor( window.protocol ) );
+
    window.load();
    QVERIFY( window.window.profileUsableFor( window.protocol ) );
 }
