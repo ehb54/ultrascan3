@@ -125,6 +125,9 @@ On macOS, build.sh handles Xcode selection and brew-based MPI hints directly."
     ;;
 esac
 
+# Major release (8, 10, ...) for RHEL-family repo and package names.
+OS_MAJOR="${OS_VERSION_ID%%.*}"
+
 log "Detected: ${OS_ID} ${OS_VERSION_ID} (${OS_CODENAME:-n/a}) [family: ${DISTRO_FAMILY}]"
 log ""
 
@@ -375,16 +378,20 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   # git: vcpkg clones itself and its ports from GitHub
   # pkgconf-pkg-config: provides pkg-config on RHEL 8 (pkg-config is an alias)
   # make: required by some vcpkg port build systems that fall back from ninja
+  #   RHEL 10 ships GCC 14 as the system compiler and has no gcc-toolset-13,
+  #   so the toolset is only requested on older releases.
   PKGS_TOOLCHAIN=(
     cmake
     ninja-build
     gcc
     gcc-c++
-    gcc-toolset-13
     make
     git
     pkgconf-pkg-config
   )
+  if [ "${OS_MAJOR:-0}" -lt 10 ] 2>/dev/null; then
+    PKGS_TOOLCHAIN+=(gcc-toolset-13)
+  fi
 
   # --- Autotools chain ------------------------------------------------------
   # Same logical role as on Debian. autoconf-archive is in EPEL on Rocky/RHEL
@@ -433,12 +440,17 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   # perl-open: provides the 'open' pragma used by vcpkg port build-aux scripts
   #   (e.g. expand-selected-hashes in libxcrypt).  Not installed by default in
   #   the Rocky 8 container — its absence causes "Can't locate open.pm" failures.
+  # perl: the full Perl distribution with every core module.  RHEL 10 splits
+  #   even FindBin (used by the OpenSSL Configure script) into its own package,
+  #   so listing modules one by one keeps breaking; the explicit entries above
+  #   stay for older releases where they are not part of this set.
   PKGS_CODEGEN=(
     nasm
     gperf
     bison
     flex
     file
+    perl
     perl-IPC-Cmd
     perl-Time-Piece
     perl-open
@@ -724,10 +736,10 @@ if [ "$DISTRO_FAMILY" = "debian" ]; then
 elif [ "$DISTRO_FAMILY" = "rhel" ]; then
 
   # Enable EPEL — provides ninja-build, patchelf, nasm, autoconf-archive
-  # On Oracle Linux 8 the EPEL release package has a different name.
+  # On Oracle Linux the EPEL release package is named per major release.
   log "Enabling EPEL repository..."
   if [ "$OS_ID" = "ol" ]; then
-    ${SUDO:+$SUDO} dnf install -y oracle-epel-release-el8
+    ${SUDO:+$SUDO} dnf install -y "oracle-epel-release-el${OS_MAJOR}"
   else
     ${SUDO:+$SUDO} dnf install -y epel-release
   fi
@@ -737,11 +749,11 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   # Repo name varies by distro and version:
   #   Rocky 8.5 and earlier:  powertools
   #   Rocky 8.6 and later:    crb
-  #   Oracle Linux 8:         ol8_codeready_builder
+  #   Oracle Linux 8 / 10:    ol8_codeready_builder / ol10_codeready_builder
   # Try each name in turn; warn but continue if none succeed.
   log "Enabling CRB/PowerTools repository..."
   CRB_ENABLED=false
-  for crb_name in crb ol8_codeready_builder powertools; do
+  for crb_name in crb "ol${OS_MAJOR}_codeready_builder" powertools; do
     if ${SUDO:+$SUDO} dnf config-manager --set-enabled "$crb_name" 2>/dev/null; then
       log "Enabled repo: $crb_name"
       CRB_ENABLED=true
@@ -749,7 +761,7 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
     fi
   done
   if [ "$CRB_ENABLED" = false ]; then
-    warn "Could not enable CRB/PowerTools/ol8_codeready_builder repo. Some packages may not be available."
+    warn "Could not enable CRB/PowerTools/ol${OS_MAJOR}_codeready_builder repo. Some packages may not be available."
   fi
 
   log "Installing packages..."
