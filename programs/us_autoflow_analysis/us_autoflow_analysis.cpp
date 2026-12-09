@@ -3343,15 +3343,15 @@ bool US_Analysis_auto::loadData( QMap < QString, QString > & triple_information 
 //Load rawData/editedData
 bool US_Analysis_auto::loadModel( QMap < QString, QString > & triple_information )
 {
-  auto db = US_DBProvider::open();
+   auto db = US_DBProvider::open();
 
-  if ( db->lastErrno() != US_DB2::OK )
-  {
-     QMessageBox::information(
-        this, tr( "DB Connection Problem" ), tr( "There was an error connecting to the database:\n" ) + db->lastError() );
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::information(
+         this, tr( "DB Connection Problem" ), tr( "There was an error connecting to the database:\n" ) + db->lastError() );
 
-     return false;
-  }
+      return false;
+   }
 
   //first, get ModelIDs corresponding to editedDataID AND triple_stage && select latest one
   QStringList query;
@@ -3855,7 +3855,7 @@ void US_Analysis_auto::show_overlay( const QString& triple_stage )
     // Get speed steps from DB experiment (and maybe timestate)
     QString     tmst_fpath = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
 
-    auto db = US_DBProvider::open();
+    auto        db = US_DBProvider::open();
     QStringList query;
     QString     expID;
     int         idExp = 0;
