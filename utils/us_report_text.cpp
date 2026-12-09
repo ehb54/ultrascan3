@@ -13,17 +13,6 @@ QString US_ReportText::table_row( const QStringList& cells )
    return ( indent( 6 ) + "<tr><td>" + cells.join( "</td><td>" ) + "</td></tr>\n" );
 }
 
-QString US_ReportText::table_row_unclosed( const QString& s1,
-                                           const QString& s2,
-                                           const QString& s3,
-                                           const QString& s4,
-                                           const QString& s5,
-                                           const QString& s6 )
-{
-   return ( indent( 6 ) + "<tr><td>" + s1 + "</td><td>" + s2 + "</td><td>" + s3 + "</td><td>" + s4 + "</td><td>" + s5 +
-            "</td><td>" + s6 + "</td><td>\n" );
-}
-
 QString US_ReportText::text_model( const US_Model& model, int width, bool mark_iterative )
 {
    QString stitle = model.typeText();
@@ -92,6 +81,14 @@ QString US_ReportText::text_model( const US_Model& model, int width, bool mark_i
             title = QObject::tr( "Discrete Model Genetic Algorithm" );
             break;
 
+         case US_Model::DMGA_CONSTR:
+            title = QObject::tr( "Discrete Model Genetic Algorithm (Constraints)" );
+            break;
+
+         case US_Model::CUSTOMGRID:
+            title = QObject::tr( "Custom Grid" );
+            break;
+
          case US_Model::MANUAL:
          default:
             title = QObject::tr( "2-Dimensional Spectrum Analysis" );
@@ -99,12 +96,10 @@ QString US_ReportText::text_model( const US_Model& model, int width, bool mark_i
       }
 
 
-      if ( stitle.contains( "-SL" ) )
+      // Reversible associations, as typeText() marks them with -RA
+      if ( !model.associations.isEmpty() )
       {
-         if ( model.associations.size() > 1 )
-         {
-            title = title + " (RA)";
-         }
+         title = title + " (RA)";
       }
 
       if ( model.global == US_Model::MENISCUS )
@@ -120,6 +115,16 @@ QString US_ReportText::text_model( const US_Model& model, int width, bool mark_i
       else if ( model.global == US_Model::SUPERGLOBAL )
       {
          title = title + " (S.Glob.)";
+      }
+
+      else if ( model.global == US_Model::BOTTOM )
+      {
+         title = title + " (Bottom)";
+      }
+
+      else if ( model.global == US_Model::MENIBOTT )
+      {
+         title = title + " (Menisc.+Bottom)";
       }
 
       if ( model.monteCarlo )

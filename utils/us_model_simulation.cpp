@@ -6,6 +6,7 @@
 #include "us_math2.h"
 #include "us_settings.h"
 #include "us_thread_worker.h"
+#include <QScopedValueRollback>
 
 US_ModelSimulation::US_ModelSimulation( QObject* parent ) : QObject( parent )
 {
@@ -25,30 +26,37 @@ US_ModelSimulation::~US_ModelSimulation()
 
 bool US_ModelSimulation::running() const
 {
-   return thrdone < nthread;
+   return solving || thrdone < nthread;
 }
 
 QStringList US_ModelSimulation::prepare( IUS_DB2*                                              db,
+                                         int                                                   invID,
                                          US_DataIO::EditedData&                                edata,
                                          const US_Model&                                       model,
                                          const QMap<QString, QString>&                         adv_vals,
                                          bool                                                  exp_steps,
                                          const QVector<US_SimulationParameters::SpeedProfile>& speed_steps,
                                          const QString&                                        tmst_fpath,
-                                         bool                                                  rewrite_timestate,
                                          US_SimulationParameters&                              simparams,
                                          US_DataIO::RawData&                                   sdata )
 {
-   int    nconc = edata.pointCount();
-   double radlo = edata.radius( 0 );
-   double radhi = edata.radius( nconc - 1 );
+   const int nconc = edata.pointCount();
 
    // Initialize simulation parameters using edited data information
-   simparams.initFromData( db, edata, !exp_steps );
-   simparams.simpoints         = adv_vals.value( "simpoints" ).toInt();
-   simparams.meshType          = US_SimulationParameters::ASTFEM;
-   simparams.gridType          = US_SimulationParameters::MOVING;
-   simparams.radial_resolution = (double) ( radhi - radlo ) / ( nconc - 1 );
+   simparams.initFromData( db, edata, !exp_steps, invID );
+   simparams.simpoints = adv_vals.value( "simpoints" ).toInt();
+   simparams.meshType  = US_SimulationParameters::ASTFEM;
+   simparams.gridType  = US_SimulationParameters::MOVING;
+   // The point spacing needs two points; with fewer, the default spacing,
+   // not one left from an earlier run with the same parameters
+   if ( nconc > 1 )
+   {
+      simparams.radial_resolution = ( edata.radius( nconc - 1 ) - edata.radius( 0 ) ) / ( nconc - 1 );
+   }
+   else
+   {
+      simparams.radial_resolution = US_SimulationParameters().radial_resolution;
+   }
 
    if ( exp_steps )
    {
@@ -63,7 +71,8 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
       simparams.gridType = US_SimulationParameters::FIXED;
    }
 
-   if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 )
+   // A model without components keeps the finite element mesh; simulate() refuses it
+   if ( model.components.isEmpty() || ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 ) )
    {
       simparams.meshType = US_SimulationParameters::ASTFEM;
    }
@@ -100,27 +109,22 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
       }
 
       else
-      { // Replace timestate with a new one that is at 1-second-intervals
-         if ( rewrite_timestate )
+      {
+         // Build the profile from this simulation's speed steps without changing the run files.
+         simparams.tsobj = nullptr;
+         if ( US_AstfemMath::timestate_from_speedsteps( simparams, sdata ) > 0 )
          {
-            QString tmst_fdefs = QString( tmst_fpath ).replace( ".tmst", ".xml" );
-            QString tmst_fpsav = tmst_fpath + "-orig";
-            QString tmst_fdsav = tmst_fdefs + "-orig";
-            simparams.sim      = ( edata.channel == "S" );
-
-            // Rename existing (non-1sec-intv) files
-            QFile::rename( tmst_fpath, tmst_fpsav );
-            QFile::rename( tmst_fdefs, tmst_fdsav );
-            // Create a new 1-second-interval file set
-            US_AstfemMath::writetimestate( tmst_fpath, simparams, sdata );
+            simparams.speedstepsFromSSprof();
          }
-
-         simparams.simSpeedsFromTimeState( tmst_fpath );
-         simparams.speedstepsFromSSprof();
       }
    }
    else
    {
+      // No time state file: without a time state the solver builds this
+      // run's profile from its speed steps, instead of reusing an earlier run's
+      simparams.tsobj          = nullptr;
+      simparams.sim_speed_prof = US_SimulationParameters().sim_speed_prof;
+
       if ( !simparams.sim )
       { // Compute acceleration rate for non-astfem_sim data
          const double tfac                    = ( 4.0 / 3.0 );
@@ -145,6 +149,15 @@ int US_ModelSimulation::threadCount( int ncomp )
    return ( ntc > minThreadComponents() ) ? nthread : 1;
 }
 
+int US_ModelSimulation::threadCount( const US_Model& model )
+{
+   if ( !model.associations.isEmpty() || model.coSedSolute >= 0 )
+   {
+      return 1;
+   }
+   return threadCount( model.components.size() );
+}
+
 int US_ModelSimulation::minThreadComponents()
 {
    bool      ok    = false;
@@ -152,12 +165,21 @@ int US_ModelSimulation::minThreadComponents()
    return ( ok && value >= 0 ) ? value : 25;
 }
 
-void US_ModelSimulation::simulate( US_Model&                model,
+bool US_ModelSimulation::simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
                                    const US_Buffer&         buffer,
                                    int                      dbg_level )
 {
+   // A run still going writes into its caller's data
+   if ( running() || model.components.isEmpty() )
+   {
+      return false;
+   }
+
+   // The solvers process events, from which another run may be asked for
+   const QScopedValueRollback<bool> in_solve( solving, true );
+
    if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 && model.coSedSolute < 0.0 &&
         buffer.compressibility == 0.0 )
    {
@@ -171,8 +193,10 @@ void US_ModelSimulation::simulate( US_Model&                model,
    else
    {
       US_LammAstfvm astfvm( model, simparams );
+      connect( &astfvm, &US_LammAstfvm::comp_progress, this, &US_ModelSimulation::component );
       astfvm.calculate( sdata );
    }
+   return true;
 }
 
 bool US_ModelSimulation::start( US_Model&                model,
@@ -187,8 +211,10 @@ bool US_ModelSimulation::start( US_Model&                model,
       return false;
    }
 
-   sdata   = &a_sdata;
-   nthread = qBound( 1, a_nthread, ncomp );
+   // A model with associations or a co-sedimenting solute stays whole
+   const bool coupled = !model.associations.isEmpty() || model.coSedSolute >= 0;
+   sdata              = &a_sdata;
+   nthread            = qBound( 1, a_nthread, coupled ? 1 : ncomp );
    tsimdats.clear();
    tmodels.clear();
    kcomps.clear();
