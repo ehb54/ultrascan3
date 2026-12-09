@@ -188,8 +188,21 @@ static bool sameProfileProtocol( const US_RunProtocol& a, const US_RunProtocol& 
 
 static bool sameProfileInputs( const US_RunProtocol& a, const US_RunProtocol& b )
 {
-   return sameProfileProtocol( a, b ) && a.rpSpeed == b.rpSpeed && a.rpSolut == b.rpSolut && a.rpOptic == b.rpOptic &&
-          a.rpRange == b.rpRange;
+   if ( !sameProfileProtocol( a, b ) || a.rpSpeed != b.rpSpeed || a.rpSolut != b.rpSolut || a.rpOptic != b.rpOptic ||
+        a.rpRange != b.rpRange )
+   {
+      return false;
+   }
+   if ( a.rpSpeed.ssteps.isEmpty() )
+   {
+      return true; // The speed comparison above also checks the step lists have equal length.
+   }
+
+   // SpeedStep equality omits the first step's stage delay and scan counts used by the profile.
+   const auto& first_a = a.rpSpeed.ssteps.first();
+   const auto& first_b = b.rpSpeed.ssteps.first();
+   return first_a.delay_stage == first_b.delay_stage && first_a.scancount == first_b.scancount &&
+          first_a.scancount_int == first_b.scancount_int;
 }
 
 bool US_AnalysisProfileGui::profileUsableFor( const US_RunProtocol& protocol ) const
