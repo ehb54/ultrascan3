@@ -333,6 +333,21 @@ Its concentration is the sum of each curve's multiplier times its concentration,
 and <i>I</i>(0) standard are taken as for <b><i>Average</i></b>. This button is only shown while the
 <a href=somo_advanced_config.html>advanced configuration</a> <b><i>expert mode</i></b> is enabled; turning
 expert mode on or off shows or hides it at once.<p>
+<li>
+<b><i>Noise</i></b> makes copies of the selected curves with a standard deviation, for tests on synthetic data such
+as computed <i>I</i>(<i>q</i>) curves, which have none. With <b><i>Add noise</i></b> (the default), each copy,
+<i>name</i>_noise_<i>k</i>, is <i>I</i>(<i>q</i>) plus the standard deviation times a value drawn from a standard
+Gaussian, independently at each point; without it, one copy of each curve, <i>name</i>_sd, keeps <i>I</i>(<i>q</i>)
+unchanged. Each copy has the standard deviation as its own. The standard deviation is each curve's own (the
+default; a curve without a positive one at every point is skipped), a fraction of |<i>I</i>(<i>q</i>)|, or
+|<i>I</i>(<i>q</i>)| times the relative standard deviation of another loaded curve, such as a measurement, at the
+same <i>q</i> (interpolated linearly; beyond its <i>q</i> range, its first or last value); in each case times a
+factor. With noise, it also asks for the number of copies (5 by default) and a seed (1 by default). The noise
+depends only on the seed, the curve's name and the copy's number, so the same seed gives the same copies, while
+different curves and copies get independent noise: curves made noisy one by one can then be combined, for example
+with <b><i>WS</i></b>, whose standard deviations add in quadrature. Each copy's header says how it was made, and
+the copy keeps the curve's concentration, PSV and <i>I</i>(0) standard. Like <b><i>WS</i></b>, this button is only
+shown while expert mode is enabled.<p>
 </ul>
 
 The buffer and the blank, if assigned, are excluded from

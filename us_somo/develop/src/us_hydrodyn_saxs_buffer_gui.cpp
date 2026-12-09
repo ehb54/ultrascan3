@@ -174,6 +174,14 @@ void US_Hydrodyn_Saxs_Buffer::setupGUI()
    pb_asum->setPalette( PALET_PUSHB );
    connect(pb_asum, SIGNAL(clicked()), SLOT(asum()));
 
+   pb_noise = new QPushButton(us_tr("Noise"), this);
+   pb_noise->setFont(QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ));
+   pb_noise->setMinimumHeight(minHeight1);
+   pb_noise->setPalette( PALET_PUSHB );
+   pb_noise->setToolTip( us_tr( "Copies of the selected curves with a standard deviation, for tests on synthetic data: noisy\n"
+                                "(I(q) plus the SD times a standard Gaussian at each point) or with I(q) unchanged (shown in expert mode)" ) );
+   connect(pb_noise, SIGNAL(clicked()), SLOT(noise()));
+
    pb_avg = new QPushButton(us_tr("Average"), this);
    pb_avg->setFont(QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ));
    pb_avg->setMinimumHeight(minHeight1);
@@ -940,6 +948,7 @@ void US_Hydrodyn_Saxs_Buffer::setupGUI()
    hbl_file_buttons_3->addWidget ( pb_conc_avg );
    hbl_file_buttons_3->addWidget ( pb_normalize );
    hbl_file_buttons_3->addWidget ( pb_asum );
+   hbl_file_buttons_3->addWidget ( pb_noise );
    hbl_file_buttons_3->addWidget ( pb_avg );
 
    QBoxLayout * hbl_file_buttons_4 = new QHBoxLayout(); hbl_file_buttons_4->setContentsMargins( 0, 0, 0, 0 ); hbl_file_buttons_4->setSpacing( 0 );
@@ -1175,4 +1184,5 @@ void US_Hydrodyn_Saxs_Buffer::setupGUI()
 void US_Hydrodyn_Saxs_Buffer::set_expert( bool expert )
 {
    pb_asum->setVisible( expert );
+   pb_noise->setVisible( expert );
 }
