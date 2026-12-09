@@ -549,14 +549,32 @@ QStringList shown_keys( const US_AnaProfile& p )
    return keys;
 }
 
-//! A copied reference becomes a regular channel, retaining its inherited use-reference.
-void reset_copied_reference( int& reference, int& run, int& report )
+//! A copied reference becomes a regular channel; returns whether it was one
+bool reset_copied_reference( int& reference, int& run, int& report )
 {
-   if ( reference > 0 )
+   if ( reference <= 0 )
    {
-      reference = 0;
-      run       = 1;
-      report    = 1;
+      return false;
+   }
+   reference = 0;
+   run       = 1;
+   report    = 1;
+   return true;
+}
+
+//! With exactly one reference, a channel that was a reference and now reports uses it, as Channels::setReport() does
+void select_sole_reference( US_AnaProfile& p, int row )
+{
+   int references = 0;
+   int number     = 0;
+   for ( int each : p.ref_channels )
+   {
+      references += each > 0 ? 1 : 0;
+      number = qMax( number, each );
+   }
+   if ( references == 1 )
+   {
+      p.ref_use_channels[row] = number;
    }
 }
 
@@ -577,9 +595,9 @@ bool keep_rows( US_AnaProfile& p, int old_count, int count )
       AppendCopy copy( from );
       each_channel_list( p, copy );
 
-      if ( ii >= old_count )
+      if ( ii >= old_count && reset_copied_reference( p.ref_channels.last(), p.analysis_run.last(), p.report_run.last() ) )
       {
-         reset_copied_reference( p.ref_channels.last(), p.analysis_run.last(), p.report_run.last() );
+         select_sole_reference( p, int( p.ref_channels.size() ) - 1 );
       }
    }
    return true;
@@ -705,14 +723,20 @@ bool keep_channels( US_AnaProfile& p, const QStringList& old_keys, const QString
    }
    each_channel_list( p, copy );
 
+   QList<int> reset_rows;
    for ( int ii = 0; ii < sources.size(); ii++ )
    {
-      if ( sources[ii].copied )
+      if ( sources[ii].copied && reset_copied_reference( p.ref_channels[ii], p.analysis_run[ii], p.report_run[ii] ) )
       {
-         reset_copied_reference( p.ref_channels[ii], p.analysis_run[ii], p.report_run[ii] );
+         reset_rows << ii;
       }
    }
    renumber_references( p, old_refs );
+   // After the renumbering, as the references that remain are the ones to count
+   for ( int ii : reset_rows )
+   {
+      select_sole_reference( p, ii );
+   }
 
    // Scan exclusions have an entry for each channel, with the shown ones first
    while ( p.scan_excl_begin.size() < p.pchans.size() )

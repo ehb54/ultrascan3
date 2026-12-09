@@ -743,16 +743,24 @@ TEST_F( ChannelChanges, CopyOfAReferenceIsNotOne )
    {
       first( "1A:U 1B:U 3A:U" );
       set_boxes( { 1, 1, 1 }, { 1, 0, 1 }, { 0, 1, 0 }, { 1, 0, 1 } );
-      EXPECT_EQ( "run 1,1,1,1 report 1,0,1,1 ref 0,1,0,0 use 1,0,0,1", references( second( "1A:U 1B:U 2A:U 3A:U", abde ) ) );
+      EXPECT_EQ( "run 1,1,1,1 report 1,0,1,1 ref 0,1,0,0 use 1,0,1,1", references( second( "1A:U 1B:U 2A:U 3A:U", abde ) ) );
       // With Run off, as ABDE makes references
       set_boxes( { 1, 0, 1 }, { 1, 0, 1 }, { 0, 1, 0 }, { 1, 0, 1 } );
-      EXPECT_EQ( "run 1,0,1,1 report 1,0,1,1 ref 0,1,0,0 use 1,0,0,1", references( second( "1A:U 1B:U 2A:U 3A:U", abde ) ) );
+      EXPECT_EQ( "run 1,0,1,1 report 1,0,1,1 ref 0,1,0,0 use 1,0,1,1", references( second( "1A:U 1B:U 2A:U 3A:U", abde ) ) );
       // Channels added at the end copy the last one
       EXPECT_EQ( "run 1,0,1,1,1 report 1,0,1,1,1 ref 0,1,0,0,0 use 1,0,1,1,1",
                  references( second( "1A:U 1B:U 3A:U 4A:U 5A:U", abde ) ) );
       first( "1A:U 1B:U" );
       set_boxes( { 1, 1 }, { 1, 0 }, { 0, 1 }, { 1, 0 } );
-      EXPECT_EQ( "run 1,1,1 report 1,0,1 ref 0,1,0 use 1,0,0", references( second( "1A:U 1B:U 2A:U", abde ) ) );
+      EXPECT_EQ( "run 1,1,1 report 1,0,1 ref 0,1,0 use 1,0,1", references( second( "1A:U 1B:U 2A:U", abde ) ) );
+      // With two references there is no sole one to select: the copy keeps the use-reference of its source
+      first( "1A:U 1B:U 2B:U" );
+      set_boxes( { 1, 1, 1 }, { 1, 0, 0 }, { 0, 1, 2 }, { 1, 0, 0 } );
+      EXPECT_EQ( "run 1,1,1,1 report 1,0,0,1 ref 0,1,2,0 use 1,0,0,0", references( second( "1A:U 1B:U 2B:U 3B:U", abde ) ) );
+      // A reference that goes leaves one: a channel that used the removed one then uses none, and the copy uses the one left
+      first( "1A:U 1B:U 2B:U" );
+      set_boxes( { 1, 1, 1 }, { 1, 0, 0 }, { 0, 1, 2 }, { 1, 0, 0 } );
+      EXPECT_EQ( "run 1,1,1 report 1,0,1 ref 0,1,0 use 0,0,1", references( second( "1A:U 2B:U 3B:U", abde ) ) );
    }
 }
 }
