@@ -6,6 +6,9 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QHeaderView>
+#include <QScrollBar>
+#include <QResizeEvent>
+#include <QTimer>
 #include <QMessageBox>
 #include <QCloseEvent>
 #include <qwt_symbol.h>
@@ -278,8 +281,15 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
       t_results->setItem( i, 0, cell( files[ i ], false ) );
    }
    t_results->horizontalHeader()->setSectionResizeMode( QHeaderView::ResizeToContents );
-   t_results->horizontalHeader()->setStretchLastSection( true );
+   // the Result: the width the other columns leave (at least about 40 characters), its lines wrapped to it, each
+   // row as tall as its text (set by size_table)
+   t_results->horizontalHeader()->setStretchLastSection( false );
+   t_results->horizontalHeader()->setSectionResizeMode( hdr.size() - 1, QHeaderView::Fixed );
+   t_results->setWordWrap( true );
+   t_results->setTextElideMode( Qt::ElideNone );
+   t_results->verticalHeader()->setSectionResizeMode( QHeaderView::ResizeToContents );
    t_results->setMaximumHeight( 60 + 26 * min( (int) files.size(), 6 ) );
+   sizing_table = false;
 
    cmb_curve = new QComboBox( this );
    cmb_curve->setPalette( PALET_NORMAL );
@@ -378,6 +388,47 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::usp_config_plot( const QPoint & )
    US_PlotChoices * uspc = new US_PlotChoices( usp_plot );
    uspc->exec();
    delete uspc;
+}
+
+// the Result column: the width the other columns leave, at least about 40 characters (the table then scrolls
+// sideways); the table as tall as its rows, up to six, so that no row is scrolled within; more rows scroll
+void US_Hydrodyn_Saxs_Buffer_Upturn::size_table()
+{
+   if ( sizing_table )
+   {
+      return;
+   }
+   sizing_table = true;
+   int last   = t_results->columnCount() - 1;
+   int others = 0;
+   for ( int c = 0; c < last; c++ )
+   {
+      t_results->resizeColumnToContents( c );
+      others += t_results->columnWidth( c );
+   }
+   int avail  = t_results->width() - 2 * t_results->frameWidth()
+      - ( t_results->rowCount() > 6 ? t_results->verticalScrollBar()->sizeHint().width() : 0 );
+   int result = max( avail - others, 40 * t_results->fontMetrics().averageCharWidth() );
+   t_results->setColumnWidth( last, result );
+   t_results->resizeRowsToContents();
+   int rows = min( t_results->rowCount(), 6 );
+   int h    = t_results->horizontalHeader()->sizeHint().height() + 2 * t_results->frameWidth();
+   for ( int i = 0; i < rows; i++ )
+   {
+      h += t_results->rowHeight( i );
+   }
+   if ( others + result > avail )
+   {
+      h += t_results->horizontalScrollBar()->sizeHint().height();
+   }
+   t_results->setFixedHeight( h );
+   sizing_table = false;
+}
+
+void US_Hydrodyn_Saxs_Buffer_Upturn::resizeEvent( QResizeEvent * e )
+{
+   QFrame::resizeEvent( e );
+   QTimer::singleShot( 0, this, SLOT( size_table() ) );
 }
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::inputs_changed()
@@ -783,6 +834,7 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
    r.msg = r.i_reliable
       ? QString( us_tr( "upturn; %1 point(s) below q %2 not reliable" ) ).arg( r.i_reliable ).arg( q[ r.i_reliable ], 0, 'g', 4 )
       : us_tr( "upturn; corrected throughout" );
+   r.msg_lines = QStringList() << r.msg;
 
    // above the reliable limit, the term's SD against the corrected intensity: above half of it, the fit can not tell
    // how much of the low-q intensity belongs to each term
@@ -800,8 +852,9 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
    r.poor = r.sd_ratio > 0.5;
    if ( r.poor )
    {
-      r.msg += QString( us_tr( "; poorly determined: the term's SD is up to %1 x the corrected I(q) (q %2)" ) )
+      r.msg_lines << QString( us_tr( "poorly determined: the term's SD is up to %1 x the corrected I(q) (q %2)" ) )
          .arg( r.sd_ratio, 0, 'g', 3 ).arg( r.q_sd_ratio, 0, 'g', 4 );
+      r.msg += "; " + r.msg_lines.back();
    }
    // the large scatterer's Rg is measured by its Guinier region (q Ra below about 1.3): with Ra above 1.3 / the first
    // fitted q, that region is below the fitted data, and Ra is set by where the model's term turns into its power law,
@@ -809,8 +862,9 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
    r.ra_undetermined = r.Ra > r.ra_min;
    if ( r.ra_undetermined )
    {
-      r.msg += QString( us_tr( "; the large scatterer's Rg is not determined: it is above %1 A (1.3 / the first fitted q), "
-                               "its Guinier region below the fitted data" ) ).arg( r.ra_min, 0, 'f', 0 );
+      r.msg_lines << QString( us_tr( "the large scatterer's Rg is not determined: it is above %1 A (1.3 / the first fitted q), "
+                                     "its Guinier region below the fitted data" ) ).arg( r.ra_min, 0, 'f', 0 );
+      r.msg += "; " + r.msg_lines.back();
    }
    return true;
 }
@@ -859,8 +913,13 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::fit()
             n_poor += r.poor ? 1 : 0;
          }
       }
-      t_results->setItem( k, 10, cell( r.msg, false ) );
+      // the outcome and each note on a line of its own (the main window gets the one-line message)
+      QString result = r.msg_lines.size() ? r.msg_lines.join( "\n" ) : r.msg;
+      QTableWidgetItem * it_result = cell( result, false );
+      it_result->setToolTip( result );
+      t_results->setItem( k, 10, it_result );
    }
+   size_table();
    lbl_status->setText( QString( us_tr( "%1 of %2 curve(s) have an upturn to correct." ) ).arg( n_corr ).arg( files.size() )
                         + ( n_poor
                             ? QString( us_tr( " %1 of them poorly determined: the term's SD is above half the corrected I(q) "
