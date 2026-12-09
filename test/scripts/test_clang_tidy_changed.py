@@ -174,6 +174,65 @@ sys.exit(0)
             )
             self.assertEqual(proc_block.returncode, 1)
 
+    def test_compile_errors_crash_and_bad_db_exit_2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db1, _db2, _fake, _log = self._setup_repo(root)
+
+            diag_tidy = root / "diag-clang-tidy"
+            diag_tidy.write_text(
+                """#!/usr/bin/env python3
+import sys
+unit = sys.argv[-1]
+if unit == "test/c.cpp":
+    print("test/c.cpp:1:10: error: 'missing.moc' file not found [clang-diagnostic-error]")
+    sys.exit(1)
+sys.exit(0)
+""",
+                encoding="utf-8",
+            )
+            diag_tidy.chmod(0o755)
+
+            proc_diag = subprocess.run(
+                ["bash", "scripts/run-clang-tidy-diff.sh", "HEAD~1", str(db1)],
+                cwd=root,
+                env={**os.environ, "CLANG_TIDY": str(diag_tidy), "TIDY_SECURITY_BLOCKING": "false"},
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(proc_diag.returncode, 2)
+            summary = json.loads((root / "tidy-summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["compile_errors"], 1)
+            self.assertEqual(summary["style_count"], 0)
+            self.assertIn("compile error", proc_diag.stdout)
+
+            crash_tidy = root / "crash-clang-tidy"
+            crash_tidy.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
+            crash_tidy.chmod(0o755)
+            for cmd in (
+                [sys.executable, "scripts/clang-tidy-changed.py", "HEAD~1", str(db1)],
+                ["bash", "scripts/run-clang-tidy-diff.sh", "HEAD~1", str(db1)],
+            ):
+                proc_crash = subprocess.run(
+                    cmd,
+                    cwd=root,
+                    env={**os.environ, "CLANG_TIDY": str(crash_tidy)},
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(proc_crash.returncode, 2)
+
+            (db1 / "compile_commands.json").write_text("{not-json", encoding="utf-8")
+            proc_bad_json = subprocess.run(
+                [sys.executable, "scripts/clang-tidy-changed.py", "HEAD~1", str(db1)],
+                cwd=root,
+                env={**os.environ, "CLANG_TIDY": str(diag_tidy)},
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(proc_bad_json.returncode, 2)
+            self.assertIn("error:", proc_bad_json.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
