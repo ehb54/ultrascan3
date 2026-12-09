@@ -93,9 +93,16 @@ bool US_SharedSecret::save( const QString& owner, const QString& secret, int sec
 
 void US_SharedSecret::clear( const QString& owner )
 {
-   if ( !load( owner ).isEmpty() && memory.lock() )
+   // Checked and wiped under one lock, so another program's secret saved in
+   // between is not lost.
+   if ( !attached() || !memory.lock() )
+   {
+      return;
+   }
+   const Slot* slot = static_cast<const Slot*>( memory.constData() );
+   if ( digest( owner ) == QByteArray( slot->owner, static_cast<qsizetype>( strnlen( slot->owner, sizeof( slot->owner ) ) ) ) )
    {
       std::memset( memory.data(), 0, sizeof( Slot ) );
-      memory.unlock();
    }
+   memory.unlock();
 }
