@@ -23,13 +23,32 @@ load changes. Four report fields nothing initializes (`scan_number`,
 
 ## Running
 
-Build the TEST profile and run `ctest -R test_us_analysis_profile`. The
-`database` cases are skipped unless `US3_PROFILE_DB_HOST` is set to the
-`host:port` of a disposable MariaDB server with TLS, the root password
-`profile1329` and a database named `profile1329` with `fixture_database.sql`
-loaded. That file creates an account without a password, so do not load it on a
-shared server. On Linux the client checks the server's certificate with
-`etc/mysql/ca-cert.pem` in the build directory.
+Build the TEST profile and run `ctest -R test_us_analysis_profile`. The five
+database snapshots run when `US3_PROFILE_DB_HOST` is set. They use the
+`fixture` account and require `US3_PROFILE_DB_PASSWORD` for both seeding
+the table and loading the profile through the GUI.
+
+For a fresh disposable MariaDB server with TLS, run the following from this
+directory. The `mariadb` commands use your local administrative connection.
+The example assumes MariaDB sees the test client at `127.0.0.1`. For a
+container or remote server, substitute the exact client address in both grants
+and the account declaration, and set the host and port for the test client.
+
+```sh
+mariadb -e 'CREATE DATABASE profile1329'
+mariadb profile1329 < fixture_database.sql
+export US3_PROFILE_DB_HOST=127.0.0.1:3306
+US3_PROFILE_DB_PASSWORD=$(openssl rand -hex 24) || exit 1
+export US3_PROFILE_DB_PASSWORD
+mariadb <<SQL
+CREATE USER 'fixture'@'127.0.0.1' IDENTIFIED BY '${US3_PROFILE_DB_PASSWORD}' REQUIRE SSL;
+GRANT INSERT, DELETE ON profile1329.fixture_profile TO 'fixture'@'127.0.0.1';
+GRANT EXECUTE ON profile1329.* TO 'fixture'@'127.0.0.1';
+SQL
+```
+
+Keep the disposable server and its credentials for the duration of the test run.
+On Linux the client needs `etc/mysql/ca-cert.pem` in the build directory.
 
 With qmake, build `utils`, `qwtplot3d`, `gui` and `programlibs/analysis`, then
 run qmake and make in this directory and `check_snapshots.py` on the program.

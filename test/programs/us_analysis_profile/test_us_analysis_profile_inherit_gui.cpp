@@ -3,6 +3,7 @@
 #include "profile_snapshot.h"
 #include "us3_gui_test_main.h"
 #include "us_analysis_profile.h"
+#include "us_crypto.h"
 #include "us_notify.h"
 #include "us_session.h"
 #include <QCheckBox>
@@ -194,16 +195,28 @@ class US_AnalysisProfileInheritTest : public QObject
             QVERIFY( f.saved.toXml( writer ) );
             if ( f.storage == "database" )
             {
-               const QString host = qEnvironmentVariable( "US3_PROFILE_DB_HOST" );
+               const QString host     = qEnvironmentVariable( "US3_PROFILE_DB_HOST" );
+               const QString password = qEnvironmentVariable( "US3_PROFILE_DB_PASSWORD" );
+               QVERIFY2( !password.isEmpty(), "Set US3_PROFILE_DB_PASSWORD for the fixture account" );
 
-
-               // The window opens its connection with the master password
-               session.session().storeMasterPassword( "fixture" );
-               US_Settings::set_defaultDB(
-                  { "fixture", "fixture", "profile1329", host, "", "", "fixture@example.invalid", "", "", "fixture-guid" } );
+               // The window reads its connection settings through the session's master password.
+               const QString     master = "fixture";
+               const QStringList secret = US_Crypto::encrypt( password, master );
+               QCOMPARE( secret.size(), 2 );
+               session.session().storeMasterPassword( master );
+               US_Settings::set_defaultDB( { "fixture",
+                                             "fixture",
+                                             "profile1329",
+                                             host,
+                                             secret.at( 0 ),
+                                             secret.at( 1 ),
+                                             "fixture@example.invalid",
+                                             "",
+                                             "",
+                                             "fixture-guid" } );
                US_DB2  db;
                QString error;
-               QVERIFY2( db.connect( host, "profile1329", "root", "profile1329", error ), qPrintable( error ) );
+               QVERIFY2( db.connect( host, "profile1329", "fixture", password, error ), qPrintable( error ) );
                if ( name == "database-no-row" )
                {
                   db.rawQuery( "DELETE FROM fixture_profile" );

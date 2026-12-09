@@ -1,8 +1,5 @@
--- Load only into a disposable database dedicated to #1329 fixtures. USE comes
--- first, so loading this on a server without that database creates no account.
+-- Schema and procedures for the disposable profile-loading fixture.
 USE profile1329;
-CREATE USER 'fixture'@'%' IDENTIFIED BY '';
-GRANT ALL ON profile1329.* TO 'fixture'@'%';
 CREATE TABLE fixture_profile (id INT PRIMARY KEY, xml LONGTEXT);
 DELIMITER //
 CREATE PROCEDURE validate_user(g TEXT,e TEXT,p TEXT)
