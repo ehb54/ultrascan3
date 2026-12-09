@@ -13,8 +13,28 @@
 #include <QTimer>
 
 #include "us_database.h"
+#include "us_notify.h"
 #include "us_session.h"
 #include "us_settings.h"
+
+namespace
+{
+class AskedNotifier : public US_Notifier
+{
+   public:
+      void notify( Kind, QWidget*, const QString&, const QString& ) override
+      {
+      }
+
+      bool confirm( QWidget*, const QString&, const QString& text, Choices ) override
+      {
+         questions << text;
+         return true;
+      }
+
+      QStringList questions;
+};
+} // namespace
 
 class US_DatabaseSetupLiveTest : public QObject
 {
@@ -147,6 +167,53 @@ class US_DatabaseSetupLiveTest : public QObject
             QVERIFY( saved.at( at ).isEmpty() );
          }
          QCOMPARE( US_Settings::us_inv_name(), QString( "Pam, Pat" ) );
+         US_Session::instance().securityProvider()->signOut();
+         delete window;
+      }
+
+      void signingInToAnotherDirectoryDatabaseAsksTheQuestionOnce()
+      {
+         const QString host = qEnvironmentVariable( "US3_VERIFY_DB_HOST" );
+         if ( host.isEmpty() )
+         {
+            QSKIP( "US3_VERIFY_DB_HOST not set" );
+         }
+         qunsetenv( "US_SECURITY_PROVIDER" );
+         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
+         US_Settings::set_UltraScanPW( {} );
+         US_Settings::set_databases( {} );
+         // UltraScan is using another directory database now
+         US_Settings::set_defaultDB( { "In use",
+                                       "someone",
+                                       "other_db",
+                                       "other.example.invalid",
+                                       "",
+                                       "",
+                                       "someone@example.invalid",
+                                       "",
+                                       "",
+                                       "eeeeeeee-0000-0000-0000-000000000005",
+                                       "directory" } );
+         QSharedPointer<AskedNotifier> notifier( new AskedNotifier );
+         US_Notify::setNotifierForTests( notifier );
+         messages.clear();
+         asked = 0;
+         typed = qEnvironmentVariable( "US3_VERIFY_PAM_PASSWORD" );
+
+         auto* window = new US_Database;
+         window->show();
+         const QList<QLineEdit*> fields = window->findChildren<QLineEdit*>();
+         fields[0]->setText( "Directory" );
+         fields[1]->setText( qEnvironmentVariable( "US3_VERIFY_PAM_USER" ) );
+         fields[3]->setText( qEnvironmentVariable( "US3_VERIFY_DB_NAME" ) );
+         fields[4]->setText( host );
+         fields[5]->setText( "pat@example.invalid" );
+
+         QVERIFY( QMetaObject::invokeMethod( window, "check_add" ) );
+         US_Notify::setNotifierForTests( {} );
+         QVERIFY2( messages.contains( "The connection was successful." ), qPrintable( messages.join( " / " ) ) );
+         QCOMPARE( asked, 1 );
+         QCOMPARE( notifier->questions.size(), 1 );
          US_Session::instance().securityProvider()->signOut();
          delete window;
       }

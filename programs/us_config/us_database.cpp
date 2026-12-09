@@ -786,7 +786,8 @@ bool US_Database::sign_in()
    // database replaces the one they are using.
    const QStringList current = US_Settings::defaultDB();
    const QStringList form    = form_entry();
-   if ( network() && current.value( 10 ) == "directory" &&
+   const QString     target  = QStringList{ form.value( 3 ), form.value( 2 ), form.value( 1 ) }.join( '\n' );
+   if ( network() && current.value( 10 ) == "directory" && target != signed_in_to &&
         ( current.value( 3 ) != form.value( 3 ) || current.value( 2 ) != form.value( 2 ) ||
           current.value( 1 ) != form.value( 1 ) ) &&
         !US_Notify::confirm( this,
@@ -799,7 +800,12 @@ bool US_Database::sign_in()
    }
 
    US_DialogPrompt prompt( this );
-   return security->signInTo( form_entry(), prompt );
+   if ( !security->signInTo( form_entry(), prompt ) )
+   {
+      return false;
+   }
+   signed_in_to = target;
+   return true;
 }
 
 bool US_Database::typed_here() const
