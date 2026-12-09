@@ -27,9 +27,10 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
    public:
       static constexpr int Lifetime = 12 * 3600;
 
-      //! \brief Sent where a procedure takes the person's UltraScan password,
-      //! which the server ignores for these accounts. The network password is
-      //! only ever used to log in.
+      //! \brief Sent to log in, where the server ignores the person's UltraScan
+      //! password for these accounts. The network password is only ever used
+      //! to log in. read(Secret::Person) gives a different, unguessable value
+      //! for the procedures that write one.
       static QString       noPersonPassword();
 
       //! \param segment  The shared segment's name; empty means this user's

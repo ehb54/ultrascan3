@@ -104,6 +104,28 @@ class PersonVerifierLive : public QtTestBase
          return US_ProfilePersonVerifier::forDefaultProfile( savedDatabasePassword() ).confirm( actor, secret );
       }
 
+      // What the investigator window sends to change a person's record.
+      static int updatePerson( IUS_DB2&       db,
+                               int            personID,
+                               const QString& first,
+                               const QString& last,
+                               const QString& email,
+                               const QString& phone,
+                               const QString& password )
+      {
+         QStringList query;
+         query << "update_person" << QString::number( personID ) << first << last << "" << "" << "" << "" << phone << email << ""
+               << password;
+         return db.statusQuery( query );
+      }
+      // A person's stored password and phone, as the database holds them
+      QStringList storedRow( const QString& guid )
+      {
+         admin.rawQuery( QString( "SELECT personID, password, phone FROM people WHERE personGUID = '%1'" ).arg( guid ) );
+         return admin.next() ? QStringList{ admin.value( 0 ).toString(), admin.value( 1 ).toString(), admin.value( 2 ).toString() }
+                             : QStringList();
+      }
+
       US_DB2                              admin;
       std::unique_ptr<US_SessionOverride> session;
       QString                             host;
@@ -361,6 +383,49 @@ TEST_F( DirectoryLive, SigningTakesTheSignersOwnNetworkPassword )
    EXPECT_EQ( "pam", confirmed.method() );
    EXPECT_EQ( US_SigningResult::Status::Refused, provider->reconfirm( "form", "wrong", prompt ).status() );
    EXPECT_EQ( US_SigningResult::Status::Refused, provider->reconfirm( "form", "-", prompt ).status() );
+}
+TEST_F( DirectoryLive, UpdatingAPamPersonKeepsTheirStoredPassword )
+{
+   // As the edit-users page creates a PAM person: a password nothing matches.
+   sql( QString( "UPDATE people SET password = '__invalid__' WHERE personGUID = '%1'" ).arg( pat_guid ) );
+
+   Typed prompt( { env( "PAM_PASSWORD" ) } );
+   ASSERT_TRUE( provider->signIn( prompt ) );
+   QString placeholder;
+   QString error;
+   ASSERT_TRUE( provider->read( IUS_PasswordStore::Secret::Person, profile, placeholder, error ) ) << error.toStdString();
+   ASSERT_FALSE( placeholder.isEmpty() );
+
+   const auto db = US_Session::instance().openDatabase();
+   ASSERT_EQ( US_DB2::OK, db->lastErrno() ) << db->lastError().toStdString();
+   const int status =
+      updatePerson( *db, env( "PAM_PERSON_ID" ).toInt(), "Pat", "Pam", "pat@example.invalid", "555-0100", placeholder );
+   EXPECT_EQ( US_DB2::OK, status ) << db->lastError().toStdString();
+
+   const QStringList row = storedRow( pat_guid );
+   ASSERT_EQ( 3, row.size() );
+   EXPECT_EQ( "555-0100", row.at( 2 ) ) << "the update itself took effect";
+   EXPECT_EQ( "__invalid__", row.at( 1 ) ) << "the password was not replaced by what the client sent";
+}
+
+TEST_F( PersonVerifierLive, UpdatingAPersonWithAPasswordStillSetsThePassword )
+{
+   useAlice();
+   auto db = US_Session::instance().openDatabase();
+   ASSERT_EQ( US_DB2::OK, db->lastErrno() ) << db->lastError().toStdString();
+   const int personID = storedRow( alice_guid ).value( 0 ).toInt();
+   ASSERT_GT( personID, 0 );
+
+   const int changed = updatePerson( *db, personID, "Alice", "Shared", "alice@example.invalid", "555-0101", "a-new-password" );
+   admin.rawQuery( QString( "SELECT password = MD5( 'a-new-password' ) FROM people WHERE personID = %1" ).arg( personID ) );
+   const bool set = admin.next() && admin.value( 0 ).toInt() == 1;
+
+   // Put it back before checking, so a failure does not break the other tests.
+   sql( QString( "UPDATE people SET password = MD5( '%1' ), phone = '' WHERE personID = %2" )
+           .arg( env( "ALICE_PASSWORD" ) )
+           .arg( personID ) );
+   EXPECT_EQ( US_DB2::OK, changed ) << db->lastError().toStdString();
+   EXPECT_TRUE( set ) << "a normal account's password is still set by the update";
 }
 #endif
 } // namespace

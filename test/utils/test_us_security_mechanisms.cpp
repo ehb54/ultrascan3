@@ -3,6 +3,7 @@
 // keychain providers do, and the level authorization. No server is needed.
 
 #include "qt_test_base.h"
+#include "us_directory_provider.h"
 #include "us_keychain_provider.h"
 #include "us_level_authorization.h"
 #include "us_master_password_provider.h"
@@ -219,6 +220,40 @@ TEST( SharedSecretTest, HoldsOneOwnersSecretForItsTime )
    }
    US_SharedSecret later( name );
    EXPECT_TRUE( later.load( "alice" ).isEmpty() ) << "gone once no program holds it";
+}
+
+TEST_F( SecurityProviders, ADirectoryAccountSendsADifferentUnguessablePersonPasswordEachTime )
+{
+   QStringList profile;
+   for ( int i = 0; i < 10; i++ )
+   {
+      profile << QString::number( i );
+   }
+   US_DirectoryProvider provider( "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 ), 60 );
+   QString              first;
+   QString              second;
+   QString              error;
+   EXPECT_TRUE( provider.read( Secret::Person, profile, first, error ) );
+   EXPECT_TRUE( provider.read( Secret::Person, profile, second, error ) );
+   EXPECT_FALSE( first.isEmpty() );
+   EXPECT_NE( first, second );
+   EXPECT_NE( US_DirectoryProvider::noPersonPassword(), first );
+}
+
+TEST_F( SecurityProviders, ADirectorySignInWithoutAPasswordPromptSaysWhy )
+{
+   QStringList profile;
+   for ( int i = 0; i < 10; i++ )
+   {
+      profile << QString::number( i );
+   }
+   US_DirectoryProvider provider( "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 ), 60 );
+   EXPECT_FALSE( provider.signInTo( profile, prompt ) ) << "the test prompt cannot ask for a password";
+   QString value;
+   QString error;
+   EXPECT_FALSE( provider.read( Secret::Database, profile, value, error ) );
+   EXPECT_FALSE( error.isEmpty() );
+   EXPECT_NE( "You are not signed in.", error ) << "the reason sign-in failed is kept";
 }
 
 TEST_F( SecurityProviders, AProfileChoosesItsOwnSignInMethod )

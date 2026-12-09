@@ -2,6 +2,7 @@
 #include "us_directory_provider.h"
 
 #include <QObject>
+#include <QUuid>
 
 #include "us_db2.h"
 #include "us_settings.h"
@@ -49,6 +50,7 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
    auto* ask = dynamic_cast<US_PasswordPrompt*>( &prompt );
    if ( ask == nullptr )
    {
+      problem = QObject::tr( "Signing in with a network account needs a password prompt." );
       return false;
    }
 
@@ -136,8 +138,12 @@ bool US_DirectoryProvider::read( Secret which, const QStringList& profile, QStri
 {
    if ( which == Secret::Person )
    {
-      error = QObject::tr( "An account that signs in with its network password has no UltraScan password here." );
-      return false;
+      // The server ignores this account's UltraScan password, but a procedure
+      // such as update_person still takes one, and an older server writes it
+      // as the person's password. A different value every time leaves nobody
+      // knowing what that password is.
+      value = QUuid::createUuid().toString( QUuid::WithoutBraces );
+      return true;
    }
    value = held.load( ownerOf( profile ) );
    if ( !value.isEmpty() )
