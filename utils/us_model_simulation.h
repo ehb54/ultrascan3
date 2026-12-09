@@ -33,39 +33,45 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! \brief Waits for the worker threads of a run still in progress.
       ~US_ModelSimulation() override;
 
-      //! \brief Whether a start() run has not yet emitted finished().
+      //! \brief Whether simulate() is solving or a start() run has not yet
+      //! emitted finished().
       bool               running() const;
 
       //! \brief Set \a simparams and the time grid of \a sdata for simulating
       //! \a model against \a edata.
       //! \param db          Connection for the rotor and centerpiece, or null
+      //! \param invID       Investigator who owns the run; -1 for the current one
       //! \param edata       Experimental data
       //! \param model       The adjusted model; its first component decides the mesh
       //! \param adv_vals    Advanced settings: simpoints, gridtype, bandvolume
       //! \param exp_steps   Use \a speed_steps, the experiment's; otherwise
       //!                    the steps come from the data
       //! \param speed_steps The experiment's speed steps
-      //! \param tmst_fpath  The run's time state file
-      //! \param rewrite_timestate Replace a time state that is not at
-      //!                    1-second intervals with one that is
+      //! \param tmst_fpath  The run's time state file. Older files are rebuilt temporarily.
       //! \param simparams   Set
       //! \param sdata       Set to the data's time grid, with no readings
       //! \return The acceleration check's title, text and details; empty if
       //! the acceleration is acceptable.
       static QStringList prepare( IUS_DB2*                                              db,
+                                  int                                                   invID,
                                   US_DataIO::EditedData&                                edata,
                                   const US_Model&                                       model,
                                   const QMap<QString, QString>&                         adv_vals,
                                   bool                                                  exp_steps,
                                   const QVector<US_SimulationParameters::SpeedProfile>& speed_steps,
                                   const QString&                                        tmst_fpath,
-                                  bool                                                  rewrite_timestate,
                                   US_SimulationParameters&                              simparams,
                                   US_DataIO::RawData&                                   sdata );
 
       //! \brief Threads to use for \a ncomp components: the configured
       //! number, or 1 if any thread would get minThreadComponents() or fewer.
       static int         threadCount( int ncomp );
+
+      //! \brief Threads to use for \a model: threadCount() of its components,
+      //! or 1 if it has reversible associations or a co-sedimenting solute.
+      //! Their component indexes refer to the whole model, so its components
+      //! cannot be split among threads.
+      static int         threadCount( const US_Model& model );
 
       //! \brief The components each thread must get more of for start() to be
       //! used: 25, or the debug text value "MinThreadComponents=N".
@@ -74,10 +80,12 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! \brief Solve \a model into \a sdata in this thread: the finite element
       //! solver for an ideal, non-co-sedimenting model in a buffer without
       //! compressibility, otherwise the finite volume solver. Emits component()
-      //! for finite element progress.
+      //! as each component starts or finishes.
       //! \param buffer Decides the solver by its compressibility; neither
       //!               solver is given it.
-      void               simulate( US_Model&                model,
+      //! \return False, solving nothing, while a run is still running or when
+      //! \a model has no components.
+      bool               simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
                                    const US_Buffer&         buffer,
@@ -88,7 +96,9 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! done in all threads, and finished() once their results are added
       //! into \a sdata, which must stay valid until then.
       //! \param buffer  The workers get a copy
-      //! \param nthread Lowered to the number of components if it is above it
+      //! \param nthread Lowered to the number of components if it is above it,
+      //!                and to 1 for a model with associations or a
+      //!                co-sedimenting solute
       //! \return False, starting nothing, while an earlier run is still
       //! running or when \a model has no components.
       bool               start( US_Model&                model,
@@ -113,6 +123,7 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       US_DataIO::RawData*            sdata   = nullptr;
       int                            nthread = 0;
       int                            thrdone = 0;
+      bool                           solving = false; //!< Inside simulate()
       QVector<int>                   kcomps;
       QList<US_DataIO::RawData>      tsimdats;
       QList<US_Model>                tmodels;

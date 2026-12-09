@@ -21,10 +21,16 @@ bool US_AutoNoise::load( QWidget*                      parent,
                          US_DataIO::EditedData*        edata,
                          US_Model&                     model,
                          US_Noise&                     ti_noise,
-                         US_Noise&                     ri_noise )
+                         US_Noise&                     ri_noise,
+                         QString*                      problem )
 {
    US_AutoNoise noise( parent, invID, edata, model, ti_noise, ri_noise );
-   return noise.loadNoises( triple_information );
+   const bool   loaded = noise.loadNoises( triple_information );
+   if ( problem != nullptr )
+   {
+      *problem = noise.problem;
+   }
+   return loaded;
 }
 
 US_AutoNoise::US_AutoNoise( QWidget*               parent,
@@ -63,10 +69,8 @@ bool US_AutoNoise::loadNoises( const QMap<QString, QString>& triple_information 
 
    DbgLv( 1 ) << "In loadNoises() Query: " << query;
 
-   int latest_update_time_ti = 1e100;
-   int latest_update_time_ri = 1e100;
-   int nID_ti                = 0;
-   int nID_ri                = 0;
+   US_NewestRecord newest_ti;
+   US_NewestRecord newest_ri;
 
    while ( db->next() )
    {
@@ -74,32 +78,18 @@ bool US_AutoNoise::loadNoises( const QMap<QString, QString>& triple_information 
       QString   noiseType = db->value( 1 ).toString();
       QDateTime date      = db->value( 2 ).toDateTime();
 
-      QDateTime now = QDateTime::currentDateTime();
-
-      DbgLv( 1 ) << "Noises: noiseID, noiseType, date -- " << noiseID << noiseType << date;
-
       if ( noiseType.contains( "ti_" ) )
       {
-         int time_to_now = date.secsTo( now );
-         if ( time_to_now < latest_update_time_ti )
-         {
-            latest_update_time_ti = time_to_now;
-
-            nID_ti = noiseID;
-         }
+         newest_ti.offer( noiseID, date );
       }
       if ( noiseType.contains( "ri_" ) )
       {
-         int time_to_now = date.secsTo( now );
-         if ( time_to_now < latest_update_time_ri )
-         {
-            latest_update_time_ri = time_to_now;
-
-            nID_ri = noiseID;
-         }
+         newest_ri.offer( noiseID, date );
       }
    }
 
+   int nID_ti = newest_ti.id();
+   int nID_ri = newest_ri.id();
 
    // A model without its own noise (like -MC) uses the latest noise of a
    // prior model of the edit (like -IT), as US_LoadableNoise::count_noise()
@@ -301,8 +291,9 @@ int US_AutoNoise::count_noise_auto( QStringList& mieGUIDs, QStringList& nieGUIDs
    {
       if ( !mieGUIDs.removeOne( modelGUID ) )
       {
-         qDebug( "*ERROR* Loaded/Latest model not in model-in-edit list!" );
-         QApplication::restoreOverrideCursor();
+         problem = tr( "The model is not among the models with noise for this edit, so no noise was "
+                       "loaded. Residuals and RMSD are calculated without noise." );
+         qWarning().noquote() << "US_AutoNoise:" << problem;
          return 0;
       }
 

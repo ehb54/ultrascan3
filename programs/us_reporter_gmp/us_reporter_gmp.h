@@ -541,6 +541,7 @@ class US_ReporterGMP : public US_Widgets
 
         US_Noise ri_noise; //!< RI noise
         US_Noise ti_noise; //!< TI noise
+        QString                   noise_problem; //!< Why the current model's noise was not loaded, for the report
         QList<int> excludedScans; //!< Excluded scans list
         US_Solution solution_rec; //!< Solution record
 
