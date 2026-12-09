@@ -91,6 +91,9 @@ jobs:
         uses: ./.github/actions/resolve-toolchain
         with:
           target: ${{ inputs.target }}
+          # Keep app-build compatible with partial toolchain-build dispatches and
+          # in-flight pin PRs; PR-time CI workflows opt into strict freshness checks.
+          check_freshness: "false"
 
   # Linux: build inside the pinned toolchain image.
   build-container:

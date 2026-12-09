@@ -6,6 +6,7 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -58,7 +59,7 @@ class ResolveToolchainTest(unittest.TestCase):
             p.write_text(f"placeholder {rel}\n", encoding="utf-8")
         subprocess.run(["git", "add", "."], cwd=root, check=True)
 
-    def test_live_lock_all_targets_resolve_and_match_digest(self) -> None:
+    def test_live_lock_all_targets_validate(self) -> None:
         expected_runners = {
             "macos-arm64": ("macos-15", "archive", "false"),
             "macos-x64": ("macos-15-intel", "archive", "false"),
@@ -74,11 +75,13 @@ class ResolveToolchainTest(unittest.TestCase):
                     repo_root=REPO_ROOT,
                     allowed_owners={"ehb54"},
                     allowed_repos={"ehb54/ultrascan3"},
+                    skip_freshness_check=True,
                 )
                 self.assertEqual(outputs["runner"], runner)
                 self.assertEqual(outputs["kind"], kind)
                 self.assertEqual(outputs["needs_container"], needs_container)
                 self.assertEqual(outputs["inputs_digest"], self.live_lock["targets"][target]["inputs_digest"])
+                self.assertRegex(rt.compute_inputs_digest(target, REPO_ROOT), r"^[0-9a-f]{64}$")
                 if kind == "container":
                     pin = self.live_lock["targets"][target]
                     self.assertEqual(outputs["container"], f"{pin['image']}@{pin['digest']}")
@@ -250,6 +253,7 @@ class ResolveToolchainTest(unittest.TestCase):
                     "ubuntu2404-x64",
                     "--repo-root",
                     str(REPO_ROOT),
+                    "--skip-freshness-check",
                     "--github-output",
                     str(out_file),
                 ],

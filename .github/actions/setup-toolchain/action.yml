@@ -80,6 +80,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        # US3_VCPKG_ROOT is set via ENV in the Linux toolchain Dockerfiles.
         if [ -n "${US3_VCPKG_ROOT:-}" ]; then
           echo "VCPKG_ROOT=${US3_VCPKG_ROOT}" >> "$GITHUB_ENV"
         fi

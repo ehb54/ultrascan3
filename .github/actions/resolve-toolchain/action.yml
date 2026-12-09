@@ -14,7 +14,7 @@ inputs:
   check_freshness:
     description: "Verify lock inputs_digest matches committed toolchain inputs (true | false)"
     required: false
-    default: "true"
+    default: "false"
 
 outputs:
   runner:

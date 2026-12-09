@@ -43,6 +43,7 @@ TARGETS: dict[str, dict[str, str]] = {
     },
 }
 
+# Keep in sync with .github/workflows/toolchain-build.yml (plan job).
 COMMON_PATHS = [
     "vcpkg.json",
     "vcpkg-configuration.json",
