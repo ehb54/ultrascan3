@@ -130,15 +130,18 @@ jobs:
       - name: Get Changed Files
         id: changed-files
         run: |
-          if [ -n "${CHANGED_FILES:-}" ]; then
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "Full-tree scan event (${EVENT_NAME}) - listing repository C++ files"
+            RAW_FILES=$(find gui utils programs test -type f \( -name '*.cpp' -o -name '*.cc' -o -name '*.cxx' -o -name '*.h' -o -name '*.hpp' \) 2>/dev/null | sort || true)
+          elif [ -n "${CHANGED_FILES:-}" ]; then
             echo "Changed files detected from changed-files job"
             RAW_FILES="$CHANGED_FILES"
           elif [ "$EVENT_NAME" = "push" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
             echo "Push event fallback - diffing HEAD~1..HEAD"
             RAW_FILES=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD)
           else
-            echo "Full-tree scan event (${EVENT_NAME}) - listing repository C++ files"
-            RAW_FILES=$(find gui utils programs test -type f \( -name '*.cpp' -o -name '*.cc' -o -name '*.cxx' -o -name '*.h' -o -name '*.hpp' \) 2>/dev/null | sort || true)
+            echo "No changed C++ files detected for ${EVENT_NAME} event"
+            RAW_FILES=""
           fi
 
           FILTERED=$(printf '%s\n' "$RAW_FILES" \
@@ -175,17 +178,23 @@ jobs:
             -DUS3_PROFILE= \
             -DBUILD_TESTING=ON \
             -DBUILD_DOCUMENTATION=OFF \
+            -DCMAKE_GLOBAL_AUTOGEN_TARGET=ON \
             -DVCPKG_ROOT="$VCPKG_ROOT" \
             -DVCPKG_MANIFEST_FEATURES="qt6-app;test" \
             -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
 
-          cmake --build --preset build-linux-debug-qt6 --target us_version_headers
+          LD_LIBRARY_PATH="${PWD}/build/linux-debug-qt6/vcpkg_installed/x64-linux-dynamic/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
+            cmake --build --preset build-linux-debug-qt6 --target us_version_headers autogen --parallel "$(nproc)"
 
           echo "Configuring DB2 (HPC / NO_DB)..."
           cmake --preset linux-hpc-release-qt6 \
             -DUS3_PROFILE=HPC \
+            -DCMAKE_GLOBAL_AUTOGEN_TARGET=ON \
             -DVCPKG_ROOT="$VCPKG_ROOT" \
             -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
+
+          LD_LIBRARY_PATH="${PWD}/build/linux-hpc-release-qt6/vcpkg_installed/x64-linux-dynamic/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
+            cmake --build --preset build-linux-hpc-release-qt6 --target us_version_headers autogen --parallel "$(nproc)"
 
           test -s build/linux-debug-qt6/compile_commands.json
           test -s build/linux-hpc-release-qt6/compile_commands.json
@@ -220,7 +229,7 @@ jobs:
               BASE=$(git rev-parse HEAD~1)
               scripts/run-clang-tidy-diff.sh "$BASE" build/linux-debug-qt6 build/linux-hpc-release-qt6
             else
-              printf '{"security_count":0,"style_count":0,"files_with_issues":0,"security_files_with_issues":0,"security_findings":[],"style_findings":[]}\n' > tidy-summary.json
+              printf '{"compile_errors":0,"security_count":0,"style_count":0,"files_with_issues":0,"security_files_with_issues":0,"compile_error_findings":[],"security_findings":[],"style_findings":[]}\n' > tidy-summary.json
               : > tidy.log
             fi
           fi
@@ -244,7 +253,7 @@ jobs:
                   fp = os.path.realpath(entry["file"])
                   if fp not in changed or not os.path.isfile(fp):
                       continue
-                  key = (fp, "NO_DB=1" in entry.get("command", ""))
+                  key = (fp, db)
                   if key in seen:
                       continue
                   seen.add(key)
@@ -255,8 +264,16 @@ jobs:
           print(f"cppcheck project entries: {len(merged)}")
           PY
 
-          if [ "$(jq length cppcheck-compile-commands.json)" -gt 0 ]; then
-            timeout 300 cppcheck \
+          CPPCHECK_TU_COUNT=$(jq length cppcheck-compile-commands.json)
+          echo "CPPCHECK_TU_COUNT=$CPPCHECK_TU_COUNT" >> "$GITHUB_ENV"
+
+          if [ "$CPPCHECK_TU_COUNT" -gt 0 ]; then
+            TIMEOUT_SEC=300
+            if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              TIMEOUT_SEC=600
+            fi
+            timeout "$TIMEOUT_SEC" cppcheck \
+              -j "$(nproc)" \
               --project=cppcheck-compile-commands.json \
               --enable=warning \
               --inconclusive --xml --xml-version=2 \
@@ -277,6 +294,7 @@ jobs:
           test -s tidy-summary.json
           jq empty tidy-summary.json
 
+          TIDY_COMPILE_ERRORS=$(jq -r '.compile_errors // 0' tidy-summary.json)
           TIDY_SECURITY=$(jq -r '.security_count' tidy-summary.json)
           TIDY_STYLE=$(jq -r '.style_count' tidy-summary.json)
           TIDY_FILES=$(jq -r '.files_with_issues' tidy-summary.json)
@@ -286,6 +304,7 @@ jobs:
           CPPCHECK_ERRORS=${CPPCHECK_ERRORS:-0}
           CPPCHECK_WARNINGS=${CPPCHECK_WARNINGS:-0}
 
+          echo "TIDY_COMPILE_ERRORS=$TIDY_COMPILE_ERRORS" >> "$GITHUB_ENV"
           echo "TIDY_SECURITY=$TIDY_SECURITY" >> "$GITHUB_ENV"
           echo "TIDY_STYLE=$TIDY_STYLE" >> "$GITHUB_ENV"
           echo "CPPCHECK_ERRORS=$CPPCHECK_ERRORS" >> "$GITHUB_ENV"
@@ -298,12 +317,14 @@ jobs:
             xmllint --xpath "//error[@severity='warning']" cppcheck-report.xml 2>/dev/null | head -n 10 >> cppcheck-summary.txt || true
           fi
 
-          if [ "$TIDY_SECURITY" -eq 0 ]; then
-            CLANG_TIDY_STATUS="Clean"
-          else
+          if [ "$TIDY_COMPILE_ERRORS" -gt 0 ] || [ "$TIDY_SECURITY" -gt 0 ]; then
             CLANG_TIDY_STATUS="Needs attention"
+          else
+            CLANG_TIDY_STATUS="Clean"
           fi
-          if [ "$CPPCHECK_ERRORS" -eq 0 ]; then
+          if [ "${CPPCHECK_TU_COUNT:-0}" -eq 0 ]; then
+            CPPCHECK_STATUS="Skipped (header-only)"
+          elif [ "$CPPCHECK_ERRORS" -eq 0 ]; then
             CPPCHECK_STATUS="Clean"
           else
             CPPCHECK_STATUS="Needs attention"

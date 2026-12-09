@@ -41,7 +41,7 @@ import sys
 root = sys.argv[1].rstrip("/") + "/"
 root_real = os.path.realpath(sys.argv[1]).rstrip("/") + "/"
 pat = re.compile(r"^(?P<file>/?[^\s:]+):(?P<line>\d+):(?P<col>\d+): (?P<sev>warning|error): (?P<msg>.*) \[(?P<check>[^\]]+)\]$")
-seen, sec, style = set(), [], []
+seen, sec, style, compile_errors = set(), [], [], []
 for raw in open("tidy.log", errors="replace"):
     m = pat.match(raw.rstrip("\n"))
     if not m:
@@ -51,31 +51,51 @@ for raw in open("tidy.log", errors="replace"):
     if key in seen or not f.startswith(("gui/", "utils/", "programs/", "test/")):
         continue
     seen.add(key)
-    is_sec = m["check"].startswith(("clang-analyzer-", "bugprone-"))
-    (sec if is_sec else style).append((f, m["line"], m["col"], m["check"], m["msg"]))
+    chk = m["check"]
+    if chk == "clang-diagnostic-error" or (
+        m["sev"] == "error" and not chk.startswith(("clang-analyzer-", "bugprone-"))
+    ):
+        compile_errors.append((f, m["line"], m["col"], chk, m["msg"]))
+    elif chk.startswith(("clang-analyzer-", "bugprone-")):
+        sec.append((f, m["line"], m["col"], chk, m["msg"]))
+    else:
+        style.append((f, m["line"], m["col"], chk, m["msg"]))
 
-# security first
+# compile errors and security findings first
+for f, ln, c, chk, msg in compile_errors:
+    print("::error file=%s,line=%s,col=%s,title=clang-tidy compile error (%s)::%s" % (f, ln, c, chk, msg))
 for f, ln, c, chk, msg in sec:
     print("::error file=%s,line=%s,col=%s,title=clang-tidy %s::%s" % (f, ln, c, chk.split(",")[0], msg))
 for f, ln, c, chk, msg in style:
     print("::warning file=%s,line=%s,col=%s,title=clang-tidy %s::%s" % (f, ln, c, chk.split(",")[0], msg))
-print("clang-tidy: %d security finding(s), %d style finding(s) on changed lines" % (len(sec), len(style)))
+print(
+    "clang-tidy: %d compile error(s), %d security finding(s), %d style finding(s) on changed lines"
+    % (len(compile_errors), len(sec), len(style))
+)
 
 with open("tidy.security.count", "w", encoding="utf-8") as fh:
     fh.write(str(len(sec)))
 
 summary = {
+    "compile_errors": len(compile_errors),
     "security_count": len(sec),
     "style_count": len(style),
     "files_with_issues": len({item[0] for item in sec + style}),
     "security_files_with_issues": len({item[0] for item in sec}),
+    "compile_error_findings": [f"{f}:{ln}: [{chk}] {msg}" for f, ln, _c, chk, msg in compile_errors],
     "security_findings": [f"{f}:{ln}: [{chk}] {msg}" for f, ln, _c, chk, msg in sec],
     "style_findings": [f"{f}:{ln}: [{chk}] {msg}" for f, ln, _c, chk, msg in style],
 }
 with open("tidy-summary.json", "w", encoding="utf-8") as fh:
     json.dump(summary, fh, indent=2)
     fh.write("\n")
+
+if compile_errors:
+    sys.stderr.write(f"error: clang-tidy encountered {len(compile_errors)} fatal compile error(s)\n")
+    sys.exit(2)
 PY
+rc=$?
+[ "$rc" -ne 0 ] && exit "$rc"
 
 [ "${TIDY_SECURITY_BLOCKING:-false}" = true ] && [ "$(cat tidy.security.count)" != 0 ] && exit 1
 exit 0
