@@ -781,6 +781,24 @@ QStringList US_Database::form_entry() const
 
 bool US_Database::sign_in()
 {
+   // One network sign-in is held for all programs, so signing in to another
+   // database replaces the one they are using.
+   const QStringList current = US_Settings::defaultDB();
+   const QStringList form    = form_entry();
+   if ( network() && current.value( 10 ) == "directory" &&
+        ( current.value( 3 ) != form.value( 3 ) || current.value( 2 ) != form.value( 2 ) ||
+          current.value( 1 ) != form.value( 1 ) ) &&
+        QMessageBox::warning( this,
+                              tr( "Sign in to another database" ),
+                              tr( "Signing in to this database signs you out of \"%1\", the database UltraScan is using now. "
+                                  "Programs that are open may need you to sign in again.\n\nContinue?" )
+                                 .arg( current.value( 0 ) ),
+                              QMessageBox::Yes | QMessageBox::Cancel,
+                              QMessageBox::Cancel ) != QMessageBox::Yes )
+   {
+      return false;
+   }
+
    US_DialogPrompt prompt( this );
    return security->signInTo( form_entry(), prompt );
 }
