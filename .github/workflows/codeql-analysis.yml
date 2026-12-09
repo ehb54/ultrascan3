@@ -44,8 +44,6 @@ jobs:
       programs: ${{ steps.changed-files.outputs.programs_any_modified == 'true' }}
       cmake: ${{ steps.changed-files.outputs.cmake_any_modified == 'true' }}
       changed_programs: ${{ steps.changed-programs.outputs.all_changed_files }}
-      runner: ${{ steps.resolve.outputs.runner }}
-      container: ${{ steps.resolve.outputs.container }}
 
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -122,13 +120,30 @@ jobs:
             programs/us_mpi_analysis/**
           separator: " "
           json: false
+
+  # Separate from changed-files so a stale toolchain lock only blocks the
+  # CMake jobs that use the container, not the Qt5 and SOMO qmake legs.
+  resolve-toolchain:
+    needs: [ changed-files ]
+    name: Resolve toolchain
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    if: ${{ needs.changed-files.outputs.programs == 'true' || needs.changed-files.outputs.mpi == 'true' || needs.changed-files.outputs.cmake == 'true' || github.event_name == 'schedule' || github.event.act == 'true' }}
+    outputs:
+      runner: ${{ steps.resolve.outputs.runner }}
+      container: ${{ steps.resolve.outputs.container }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 1
       - name: Resolve toolchain
         id: resolve
-        if: ${{ github.event_name == 'schedule' || github.event.act == 'true' || steps.changed-files.outputs.cmake_any_modified == 'true' || steps.changed-files.outputs.programs_any_modified == 'true' || steps.changed-files.outputs.mpi_any_modified == 'true' }}
         uses: ./.github/actions/resolve-toolchain
         with:
           target: ubuntu2404-x64
           check_freshness: "true"
+
   analyze-mpi:
     needs: [ changed-files ]
     name: Analyze mpi
@@ -379,12 +394,12 @@ jobs:
   # one release builds ship. CMake configure restores vcpkg packages before
   # CodeQL init, so only UltraScan3 sources are traced.
   analyze-app:
-    needs: [ changed-files ]
+    needs: [ changed-files, resolve-toolchain ]
     name: Analyze app (cpp, CMake Qt6 toolchain)
-    runs-on: ${{ needs.changed-files.outputs.runner }}
+    runs-on: ${{ needs.resolve-toolchain.outputs.runner }}
     timeout-minutes: 240
     container:
-      image: ${{ needs.changed-files.outputs.container }}
+      image: ${{ needs.resolve-toolchain.outputs.container }}
     permissions:
       contents: read
       security-events: write
@@ -420,13 +435,14 @@ jobs:
           elif [ -n "$CHANGED_FILES" ]; then
             read -r -a changed_files <<< "$CHANGED_FILES"
             # Resolve program paths and transitive dependents from the program-area graph.
+            affected=$(python3 scripts/check-program-libraries.py --affected-programs "${changed_files[@]}")
             while IFS= read -r dir; do
               # Ninja exposes a <dir>/all target per CMake subdirectory, which
               # avoids mapping directory names to executable target names.
               if [ -n "$dir" ] && [ -f "$dir/CMakeLists.txt" ]; then
                 targets+=("$dir/all")
               fi
-            done < <(python3 scripts/check-program-libraries.py --affected-programs "${changed_files[@]}" | sort -u)
+            done < <(printf '%s\n' "$affected" | sort -u)
           fi
           if [ "${#targets[@]}" -eq 0 ]; then
             echo "No specific program targets found. Default to all."
@@ -461,12 +477,12 @@ jobs:
           category: "/language:cpp/build:cmake-app-qt6"
 
   analyze-hpc:
-    needs: [ changed-files ]
+    needs: [ changed-files, resolve-toolchain ]
     name: Analyze hpc (cpp, CMake Qt6 toolchain)
-    runs-on: ${{ needs.changed-files.outputs.runner }}
+    runs-on: ${{ needs.resolve-toolchain.outputs.runner }}
     timeout-minutes: 90
     container:
-      image: ${{ needs.changed-files.outputs.container }}
+      image: ${{ needs.resolve-toolchain.outputs.container }}
     permissions:
       contents: read
       security-events: write
@@ -510,24 +526,28 @@ jobs:
 
   check-status:
     if: always()
-    needs: [ changed-files, analyze-mpi, analyze-gui, analyze-somo, analyze-app, analyze-hpc ]
+    needs: [ changed-files, resolve-toolchain, analyze-mpi, analyze-gui, analyze-somo, analyze-app, analyze-hpc ]
     name: Check CodeQL job statuses
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - name: Check statuses
+        env:
+          # Passed through env: needs.changed-files.outputs carries PR file names.
+          NEEDS_JSON: ${{ toJson(needs) }}
         run: |
-          echo "Changed files job status: ${{ needs.changed-files.result }}"
-          echo "Analyze MPI job status: ${{ needs.analyze-mpi.result }}"
-          echo "Analyze GUI job status: ${{ needs.analyze-gui.result }}"
-          echo "Analyze SOMO job status: ${{ needs.analyze-somo.result }}"
-          echo "Analyze APP (CMake Qt6) job status: ${{ needs.analyze-app.result }}"
-          echo "Analyze HPC (CMake Qt6) job status: ${{ needs.analyze-hpc.result }}"
-          RESULTS='${{ toJson(needs) }}'
-          # Check for failures
-          if echo $RESULTS | grep -q '"result": "failure"'; then
-            echo "At least one CodeQL analysis job failed."
-            exit 1
-          fi
-          echo "No CodeQL analysis job failed."
-          exit 0
+          python3 - <<'PY'
+          import json, os, sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          for name, info in needs.items():
+              print(f"{name}: {info.get('result')}")
+          bad = {
+              name: info.get("result")
+              for name, info in needs.items()
+              if info.get("result") in ("failure", "cancelled")
+          }
+          if bad:
+              sys.exit(f"CodeQL workflow failed/cancelled: {bad}")
+          print("All CodeQL jobs completed successfully or were skipped.")
+          PY
