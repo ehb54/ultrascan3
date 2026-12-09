@@ -68,6 +68,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
          bool              poor        = false; // sd_ratio above 0.5: the fit can not tell the two terms apart
          double            ra_min      = 0e0;   // 1.3 / the first fitted q: the largest Ra whose Guinier region is in the data
          bool              ra_undetermined = false; // with an upturn, Ra above ra_min: its Guinier region below the fitted data
+         QStringList       msg_lines;    // with an upturn, the Result's lines: the outcome, then each note (msg joins them)
       };
 
    private:
@@ -95,6 +96,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       QPushButton *                   pb_help;
       QPushButton *                   pb_make;
       QPushButton *                   pb_close;
+      bool                            sizing_table;                     // size_table() running
 
       void                            setupGUI();
       bool                            fit_one( const QString & file, fit_result & r );
@@ -113,6 +115,10 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       void                            start_changed();
       void                            help();
       void                            usp_config_plot( const QPoint & );
+      void                            size_table();                     // as tall as its rows, up to six
+
+   protected:
+      void                            resizeEvent( QResizeEvent * );   // the table follows the width (size_table)
 
    protected slots:
       void                            closeEvent( QCloseEvent * );
