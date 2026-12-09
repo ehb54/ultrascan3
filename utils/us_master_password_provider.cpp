@@ -3,7 +3,9 @@
 
 #include <QObject>
 
+#ifndef NO_DB
 #include "us_crypto.h"
+#endif
 #include "us_session.h"
 
 US_MasterPasswordProvider::US_MasterPasswordProvider( const US_Session* session ) : session( session )
@@ -73,9 +75,16 @@ bool US_MasterPasswordProvider::read( Secret which, const QStringList& profile, 
       error = QObject::tr( "No database profile is configured." );
       return false;
    }
+#ifdef NO_DB
+   Q_UNUSED( which );
+   value.clear();
+   error = QObject::tr( "Saved database passwords are not available without database support." );
+   return false;
+#else
    const int at = which == Secret::Database ? 4 : 7;
    value        = US_Crypto::decrypt( profile.at( at ), master, profile.at( at + 1 ) );
    return true;
+#endif
 }
 
 bool US_MasterPasswordProvider::write( QStringList& profile, const QString& database, const QString& person, QString& error )
@@ -91,6 +100,12 @@ bool US_MasterPasswordProvider::write( QStringList& profile, const QString& data
       error = QObject::tr( "No database profile is configured." );
       return false;
    }
+#ifdef NO_DB
+   Q_UNUSED( database );
+   Q_UNUSED( person );
+   error = QObject::tr( "Saved database passwords are not available without database support." );
+   return false;
+#else
    const QStringList account = US_Crypto::encrypt( database, master );
    const QStringList own     = US_Crypto::encrypt( person, master );
    profile.replace( 4, account.at( 0 ) );
@@ -98,4 +113,5 @@ bool US_MasterPasswordProvider::write( QStringList& profile, const QString& data
    profile.replace( 7, own.at( 0 ) );
    profile.replace( 8, own.at( 1 ) );
    return true;
+#endif
 }
