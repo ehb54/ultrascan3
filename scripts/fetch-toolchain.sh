@@ -67,7 +67,14 @@ case "$_uname_s" in
       # shellcheck disable=SC1091
       . /etc/os-release
       case "${ID:-}" in
-        ol|rhel|rocky|almalinux) TARGET="oraclelinux8-${ARCH}" ;;
+        ol|rhel|rocky|almalinux)
+          # RHEL 10 gets its own toolchain; older releases use the RHEL 8 one.
+          if [ "${VERSION_ID%%.*}" -ge 10 ] 2>/dev/null; then
+            TARGET="oraclelinux10-${ARCH}"
+          else
+            TARGET="oraclelinux8-${ARCH}"
+          fi
+          ;;
         ubuntu|debian)           TARGET="ubuntu2404-${ARCH}" ;;
         *) echo "ERROR: unrecognised Linux distribution: ${ID:-unknown}" >&2; exit 1 ;;
       esac

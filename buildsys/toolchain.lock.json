@@ -46,6 +46,12 @@
       "image": "ghcr.io/ehb54/us3-toolchain-oraclelinux8",
       "digest": "sha256:ee4fd84c02abcc1dea254915844c0ebd905fccfb8fc45124871e36f4ca2f46dd",
       "inputs_digest": "394933110a1a611f0e659a804c190d414250c6ce13e2ca73129eaa1c021acf04"
+    },
+    "oraclelinux10-x64": {
+      "kind": "container",
+      "image": "ghcr.io/ehb54/us3-toolchain-oraclelinux10",
+      "digest": "",
+      "inputs_digest": ""
     }
   }
 }

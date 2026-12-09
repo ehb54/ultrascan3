@@ -92,6 +92,9 @@ jobs:
               {"target": "oraclelinux8-x64",
                "dockerfile": "buildsys/docker/oraclelinux8.Dockerfile",
                "image": "us3-toolchain-oraclelinux8", "group": "linux"},
+              {"target": "oraclelinux10-x64",
+               "dockerfile": "buildsys/docker/oraclelinux10.Dockerfile",
+               "image": "us3-toolchain-oraclelinux10", "group": "linux"},
               {"target": "ubuntu2404-x64",
                "dockerfile": "buildsys/docker/ubuntu2404.Dockerfile",
                "image": "us3-toolchain-ubuntu2404", "group": "linux"},
@@ -599,6 +602,8 @@ jobs:
           - { target: ubuntu2404-x64,   profile: HPC, label: "Ubuntu 24.04 HPC",   platform: HPC-Ubuntu-24.04-x86_64 }
           - { target: oraclelinux8-x64, profile: APP, label: "Oracle Linux 8 APP", platform: RHEL-8-x86_64 }
           - { target: oraclelinux8-x64, profile: HPC, label: "Oracle Linux 8 HPC", platform: HPC-RHEL-8-x86_64 }
+          - { target: oraclelinux10-x64, profile: APP, label: "Oracle Linux 10 APP", platform: RHEL-10-x86_64 }
+          - { target: oraclelinux10-x64, profile: HPC, label: "Oracle Linux 10 HPC", platform: HPC-RHEL-10-x86_64 }
           - { target: macos-arm64,      profile: APP, label: "macOS arm64 APP",    platform: macOS-arm64 }
           - { target: macos-x64,        profile: APP, label: "macOS x86_64 APP",   platform: macOS-x86_64 }
           - { target: windows-x64,      profile: APP, label: "Windows x86_64 APP", platform: Windows-x86_64 }
