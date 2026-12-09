@@ -1706,10 +1706,10 @@ double US_MPI_Analysis::bucket_penalty( const Gene& gene, int npoints )
 
 // Per-solute simulation cache of a GA rank, kept over generations and Monte
 //  Carlo iterations (the key does not depend on the data readings).  Only a
-//  fallback:  a GA uses the cache shared by the node's ranks, sized by the
-//  debug_text sim_cache_mb and sim_cache_lru (create_sim_cache).  Made
-//  here only if that cache was wanted but its shared window could not be
-//  allocated, with the same size per rank.
+//  fallback:  a GA uses the cache shared by the node's ranks
+//  (create_sim_cache).  Made here only if that cache was wanted but shared
+//  memory is too small or its window could not be allocated:  the node's
+//  size divided among its ranks, with the node cache's policy.
 void US_MPI_Analysis::setup_ga_simcache( void )
 {
    if ( ga_simcache != nullptr || sim_cache != nullptr || rank_cache_bytes <= 0 )
@@ -1720,8 +1720,9 @@ void US_MPI_Analysis::setup_ga_simcache( void )
    // Data sets live for the whole job:  their keys can be memorized
    ga_simcache = new US_SimCache( rank_cache_bytes, US_SimCache::float_sims() ); // ("SimFloat=on":  floats)
    ga_simcache->set_key_memo( true );
-   // Nearly every GA solute survives some NNLS:  evict by recent use
-   ga_simcache->set_lru( job_config.params.ga.sim_cache_lru != 0 );
+   // Nearly every GA solute survives some NNLS:  evict by recent use (as
+   //  the node's cache does, unless SimCachePolicy=first)
+   ga_simcache->set_lru( rank_cache_recent );
 
    if ( my_rank == 1 )
    {

@@ -27,7 +27,9 @@ unix {
 ##  DEFINES   += NO_DB
   # Optional compiled-in default debug_text entries (comma-separated key=value
   # without spaces, e.g. SimFloat=on,SimFloatNNLS=on; qmake splits values with
-  # spaces into separate DEFINES — use etc/us3_debug_defaults for spaced forms)
+  # spaces into separate DEFINES — use etc/us3_debug_defaults for spaced forms.
+  # The value is macro-expanded before it is stringified:  avoid tokens that
+  # are macros, e.g. TRUE, or linux and unix in GCC's GNU modes)
 ##  US3_DEFAULT_DEBUG_TEXT = SimFloat=on,SimFloatNNLS=on
   # MPI path and libs for comet
 ##  QMAKE_CC   = icpc

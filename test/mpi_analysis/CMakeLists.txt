@@ -123,6 +123,8 @@ set(US_MPI_INPUT_CASES
     input_centerpiece_bottom_default
     feature_cache_off
     feature_cache_default_policy
+    feature_cache_host_size
+    feature_cache_job_over_default
     feature_cache_large
     feature_cache_small
     feature_cache_reused

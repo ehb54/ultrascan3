@@ -116,7 +116,9 @@ void US_MPI_Analysis::read_job_config( const QString& xmlfile )
    default_layers.append( US_DebugText::Layer{ US_DebugText::Source::Environment, US_DebugText::parse_list( env_raw ) } );
    job_config.set_debug_defaults( default_layers, default_warnings );
 
-   US_Settings::set_debug_text( job_config.debug_text() );
+   // Every reader in the job sees the job's resolved list, also in a build
+   //  without NO_DB; the user's saved debug text stays as it is
+   US_Settings::set_debug_text_session( job_config.debug_text() );
 
    for ( const US_MPI_JobConfig::Bucket& jb : job_config.buckets )
    {

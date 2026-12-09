@@ -493,17 +493,28 @@ def ga_feature(params=None, base_params=None, debug_text="", **changes):
 FEATURE_CASES = {
     # The simulation cache must not change the fit, in any configuration
     "feature_cache_off": ga_feature(
-        debug_text="sim_cache_mb=0",
+        debug_text="SimCache=off",
         expect={"same_as": "ga_np2", "log_absent": "Simulation cache:"}),
     "feature_cache_default_policy": ga_feature(
-        debug_text="sim_cache_lru=0",
+        debug_text="SimCachePolicy=first",
         expect={"same_as": "ga_np2", "log": "Simulation cache:"}),
+    # The host's size (US3_SIM_CACHE_MB) bounds a GA's default size too:
+    #  64 MB for the node's 2 ranks
+    "feature_cache_host_size": ga_feature(
+        env={"US3_SIM_CACHE_MB": "64"},
+        expect={"same_as": "ga_np2", "log": r"GA simulation cache per rank \(MB\): 32 "}),
+    # A job's SimCacheMB overrides an installation default SimCache=off
+    "feature_cache_job_over_default": ga_feature(
+        debug_text="SimCacheMB=64", env={"US3_DEBUG_DEFAULTS": "SimCache=off"},
+        expect={"same_as": "ga_np2",
+                "log": r"Simulation cache: shared by the ranks of each node, 64 MB"
+                       r"|GA simulation cache in each rank instead \(MB\): 32"}),
     # Evicting must not change the fit either:  the smallest cap, in a run
     #  that needs about 46 MB of simulations
     "feature_cache_large": ga_feature(
         base_params=GA_LONGER, expect={"log": r" 0 evicted, 0 rejected"}),
     "feature_cache_small": ga_feature(
-        debug_text="sim_cache_mb=16", base_params=GA_LONGER,
+        debug_text="SimCacheMB=32", base_params=GA_LONGER,
         expect={"same_as": "feature_cache_large",
                 "log": r"[1-9]\d* evicted, 0 rejected"}),
     "feature_cache_reused": ga_feature(
@@ -795,6 +806,7 @@ def run_job(name, case, args):
     env = dict(os.environ)
     env.pop("US3_DEBUG_DEFAULTS", None)
     env.pop("US3_DEBUG_DEFAULTS_FILE", None)
+    env.pop("US3_SIM_CACHE_MB", None)
     env["US3_DEBUG_DEFAULTS_IGNORE_BUILD"] = "1"
     env["US3_DEBUG_DEFAULTS_IGNORE_SITE"] = "1"
     env.setdefault("OMPI_ALLOW_RUN_AS_ROOT", "1")

@@ -232,3 +232,53 @@ TEST_F( US_DebugTextTest, SettingsAppliesDefaultsAndUserOverrides )
    EXPECT_FALSE( US_SimCache::float_sims() );
 #endif
 }
+
+// A process's session list (us_mpi_analysis:  the job's resolved list) is
+//  what every reader sees, in builds with and without NO_DB:  installation
+//  defaults are not merged over it again, and the user's saved list stays
+TEST_F( US_DebugTextTest, SessionListIsNotMergedAgainAndNotSaved )
+{
+   DebugDefaultsEnvGuard env_guard;
+   qputenv( "US3_DEBUG_DEFAULTS", "SimFloat=on" );
+   US_Settings::reload_debug_defaults();
+
+   US_Settings::set_debug_text( QStringList( { "2dsaTiming" } ) );
+
+   // A job's -SimFloat resolves the default away:  the list is empty
+   US_Settings::set_debug_text_session( QStringList() );
+   EXPECT_TRUE( US_Settings::debug_text().isEmpty() );
+   EXPECT_FALSE( US_SimCache::float_sims() );
+   EXPECT_EQ( US_Settings::debug_text_user(), QStringList( { "2dsaTiming" } ) );
+
+   US_Settings::set_debug_text_session( QStringList( { "SimCacheMB=64" } ) );
+   EXPECT_EQ( US_Settings::debug_text(), QStringList( { "SimCacheMB=64" } ) );
+   EXPECT_EQ( US_Settings::debug_text_user(), QStringList( { "2dsaTiming" } ) );
+
+   US_Settings::clear_debug_text_session();
+#ifndef NO_DB
+   EXPECT_EQ( US_Settings::debug_text(), QStringList( { "2dsaTiming", "SimFloat=on" } ) );
+   EXPECT_TRUE( US_SimCache::float_sims() );
+#else
+   EXPECT_EQ( US_Settings::debug_text(), QStringList( { "2dsaTiming" } ) );
+#endif
+   US_Settings::set_debug_text( QStringList() );
+}
+
+// Of SimCache and SimCacheMB, the first entry in the effective list decides:
+//  a user's or job's entry of either key overrides a default of the other
+TEST_F( US_DebugTextTest, SimCacheSizeFirstEntryDecides )
+{
+   const qint64 MB    = 1024 * 1024;
+   qint64       bytes = -1;
+
+   EXPECT_FALSE( US_SimCache::debug_size( QStringList( { "SimFloat=on", "SimCache=on" } ), bytes ) );
+
+   EXPECT_TRUE( US_SimCache::debug_size( US_DebugText::merge( { "SimCache=off" }, { "SimCacheMB=64" } ), bytes ) );
+   EXPECT_EQ( bytes, 64 * MB );
+
+   EXPECT_TRUE( US_SimCache::debug_size( US_DebugText::merge( { "SimCacheMB=64" }, { "SimCache=off" } ), bytes ) );
+   EXPECT_EQ( bytes, 0 );
+
+   EXPECT_TRUE( US_SimCache::debug_size( QStringList( { "simcachemb=-3" } ), bytes ) );
+   EXPECT_EQ( bytes, 0 );
+}

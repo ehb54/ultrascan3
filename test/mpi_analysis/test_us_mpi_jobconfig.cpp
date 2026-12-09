@@ -732,8 +732,6 @@ TEST( US_MPI_JobConfig, GaFeatureDefaults )
    EXPECT_EQ( ga.bucket_soft, 0 );
    EXPECT_EQ( ga.bucket_lambda, 1.0 );
    EXPECT_EQ( ga.bucket_margin, 0.5 );
-   EXPECT_EQ( ga.sim_cache_mb, -1 ); // Not given: automatic size
-   EXPECT_EQ( ga.sim_cache_lru, 1 );
    EXPECT_EQ( ga.ga_normal, 0 );
    EXPECT_EQ( ga.ga_normal_check, 0 );
    EXPECT_EQ( ga.early_stop, 1 );
@@ -743,7 +741,6 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreReadFromDebugText )
 {
    Config config = validated( GA_JOB + "<debug_text value=\"s_step=0.05,k_step=0.02,bucket_soft=2,"
                                        "bucket_lambda=3.5,bucket_margin=0.25,"
-                                       "sim_cache_mb=0,sim_cache_lru=0,"
                                        "ga_normal=1,ga_normal_check=1,early_stop=0\"/>",
                               "GA" );
    EXPECT_TRUE( config.errors.isEmpty() ) << all_of( config );
@@ -755,8 +752,6 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreReadFromDebugText )
    EXPECT_EQ( ga.bucket_soft, 2 );
    EXPECT_EQ( ga.bucket_lambda, 3.5 );
    EXPECT_EQ( ga.bucket_margin, 0.25 );
-   EXPECT_EQ( ga.sim_cache_mb, 0 ); // Given as 0: off, not automatic
-   EXPECT_EQ( ga.sim_cache_lru, 0 );
    EXPECT_EQ( ga.ga_normal, 1 );
    EXPECT_EQ( ga.ga_normal_check, 1 );
    EXPECT_EQ( ga.early_stop, 0 );
@@ -807,8 +802,6 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreRangeChecked )
                              "bucket_soft=-1",
                              "bucket_lambda=-0.5",
                              "bucket_margin=-0.5",
-                             "sim_cache_mb=-1",
-                             "sim_cache_lru=2",
                              "ga_normal=2",
                              "ga_normal_check=2",
                              "early_stop=2" } )
@@ -822,7 +815,7 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreRangeChecked )
    QVector<US_DebugText::Layer> bad_defaults;
    bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::Build, { "early_stop=2" } } );
    bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "bucket_soft=3", "bucket_lambda=-0.5" } } );
-   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::Environment, { "sim_cache_mb=-5" } } );
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::Environment, { "ga_normal=5" } } );
    Config from_defaults = parse( job( GA_JOB, DATASET, "GA" ) );
    from_defaults.set_debug_defaults( bad_defaults );
    from_defaults.validate();
@@ -835,7 +828,7 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreRangeChecked )
    EXPECT_TRUE( from_defaults.warnings[1].contains( "bucket_lambda" ) &&
                 from_defaults.warnings[1].contains( "[from site defaults]" ) )
       << all_of( from_defaults );
-   EXPECT_TRUE( from_defaults.warnings[2].contains( "sim_cache_mb" ) &&
+   EXPECT_TRUE( from_defaults.warnings[2].contains( "ga_normal" ) &&
                 from_defaults.warnings[2].contains( "[from US3_DEBUG_DEFAULTS]" ) )
       << all_of( from_defaults );
    EXPECT_TRUE( from_defaults.warnings[3].contains( "early_stop" ) &&
@@ -843,6 +836,6 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreRangeChecked )
       << all_of( from_defaults );
    EXPECT_EQ( from_defaults.params.ga.bucket_soft, 0 );
    EXPECT_DOUBLE_EQ( from_defaults.params.ga.bucket_lambda, 1.0 );
-   EXPECT_EQ( from_defaults.params.ga.sim_cache_mb, -1 );
+   EXPECT_EQ( from_defaults.params.ga.ga_normal, 0 );
    EXPECT_EQ( from_defaults.params.ga.early_stop, 1 );
 }

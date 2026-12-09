@@ -287,8 +287,9 @@ USAGE
 SITE DEFAULTS
   Default debug_text entries for all jobs on this installation can be placed in
   etc/us3_debug_defaults (one entry per line, '#' for comments) or supplied via
-  US3_DEBUG_DEFAULTS / US3_DEBUG_DEFAULTS_FILE. Job debug_text always overrides
-  installation defaults (use -Key to drop a default flag).
+  US3_DEBUG_DEFAULTS / US3_DEBUG_DEFAULTS_FILE. Job debug_text overrides
+  installation defaults key by key (a job's SimCache or SimCacheMB overrides
+  a default of either; use -Key to drop a default flag).
 
 NOTE
   macOS System Integrity Protection (SIP) may block DYLD_LIBRARY_PATH in some

@@ -112,12 +112,11 @@ void US_SimCache::round_to_float( US_DataIO::RawData& simdat )
    }
 }
 
-// Default memory cap from debug text or available memory (0 for no cache)
-qint64 US_SimCache::default_max_bytes()
+// The cache size set by debug text:  the first entry SimCache=off or
+//  SimCacheMB=N decides (higher layers come first in the effective list)
+bool US_SimCache::debug_size( const QStringList& debug_text, qint64& bytes )
 {
-   const QStringList dbgtxt = US_Settings::debug_text();
-
-   for ( const QString& dtext : dbgtxt )
+   for ( const QString& dtext : debug_text )
    {
       QString name  = dtext.section( "=", 0, 0 ).trimmed();
       QString value = dtext.section( "=", 1, 1 ).trimmed();
@@ -126,7 +125,8 @@ qint64 US_SimCache::default_max_bytes()
       {
          if ( QStringList( { "off", "0", "false", "no" } ).contains( value, Qt::CaseInsensitive ) )
          {
-            return 0;
+            bytes = 0;
+            return true;
          }
       }
 
@@ -137,9 +137,23 @@ qint64 US_SimCache::default_max_bytes()
 
          if ( ok )
          {
-            return qMax( (qint64) 0, capmb ) * MB;
+            bytes = qMax( (qint64) 0, capmb ) * MB;
+            return true;
          }
       }
+   }
+
+   return false;
+}
+
+// Default memory cap from debug text or available memory (0 for no cache)
+qint64 US_SimCache::default_max_bytes()
+{
+   qint64 bytes = 0;
+
+   if ( debug_size( US_Settings::debug_text(), bytes ) )
+   {
+      return bytes;
    }
 
    int memavail = 0;

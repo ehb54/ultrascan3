@@ -636,8 +636,6 @@ void US_MPI_JobConfig::read_ga_debug_parameters()
    ga.bucket_soft      = (int) integer_or( "bucket_soft", 0, 0, 2 );
    ga.bucket_lambda    = number_or( "bucket_lambda", 1.0, 0.0, inf );
    ga.bucket_margin    = number_or( "bucket_margin", 0.5, 0.0, inf );
-   ga.sim_cache_mb     = integer_or( "sim_cache_mb", -1, 0, max );
-   ga.sim_cache_lru    = (int) integer_or( "sim_cache_lru", 1, 0, 1 );
    ga.ga_normal        = (int) integer_or( "ga_normal", 0, 0, 1 );
    ga.ga_normal_check  = (int) integer_or( "ga_normal_check", 0, 0, 1 );
    ga.early_stop       = (int) integer_or( "early_stop", 1, 0, 1 );
@@ -1025,8 +1023,7 @@ void US_MPI_JobConfig::validate()
    static const ParamSpec GA_DEBUG_PARAMS[] = {
       { "s_step", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },        { "k_step", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },
       { "bucket_soft", Kind::Int, M_GA, 0, 0, 2, nullptr },          { "bucket_lambda", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },
-      { "bucket_margin", Kind::Double, M_GA, 0, 0, NOLIM, nullptr }, { "sim_cache_mb", Kind::Int, M_GA, 0, 0, NOLIM, nullptr },
-      { "sim_cache_lru", Kind::Int, M_GA, 0, 0, 1, nullptr },        { "ga_normal", Kind::Int, M_GA, 0, 0, 1, nullptr },
+      { "bucket_margin", Kind::Double, M_GA, 0, 0, NOLIM, nullptr }, { "ga_normal", Kind::Int, M_GA, 0, 0, 1, nullptr },
       { "ga_normal_check", Kind::Int, M_GA, 0, 0, 1, nullptr },      { "early_stop", Kind::Int, M_GA, 0, 0, 1, nullptr },
    };
 

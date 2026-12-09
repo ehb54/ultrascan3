@@ -187,6 +187,13 @@ class US_UTIL_EXTERN US_Settings
     static QString     debug_value(    QString );
     //! \brief Set the Debug text setting as a string list
     static void        set_debug_text( QStringList );
+    //! \brief Use a fixed, already resolved Debug text list for the rest of
+    //!        this process (e.g. a us_mpi_analysis job's list):  debug_text()
+    //!        returns it as is, without merging installation defaults, and
+    //!        nothing is saved to the user's settings
+    static void               set_debug_text_session( const QStringList& resolved );
+    //! \brief Return to the saved (and default) Debug text lists
+    static void               clear_debug_text_session();
 
     //! \brief Get the advanced level setting
     static int         advanced_level( void );

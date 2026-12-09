@@ -147,6 +147,8 @@ if (${help}) {
     Write-Host "  --arch arm64             Target ARM64 architecture"
     Write-Host "  --vcpkg-root <path>      Path to vcpkg installation"
     Write-Host "  --default-debug-text <list>  Default debug_text entries baked into binaries"
+    Write-Host "                           (comma-separated, e.g. SimFloat=on,SimFloatNNLS=on; kept in the"
+    Write-Host "                           CMake cache by later configures that omit it; --default-debug-text \"\" clears it)"
     Write-Host "  --repair-vcpkg           Reset and clean an existing vcpkg git repo before use"
     Write-Host "  --help                   Show this help message"
     Write-Host ""

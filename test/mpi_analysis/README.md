@@ -224,17 +224,19 @@ most half of it and must fit the free space of the file system that holds
 the shared window.  That place depends on the MPI implementation (MPICH:
 `/dev/shm`; Open MPI: its session directory, which may be on a disk; System
 V shared memory; MS-MPI: the paging file), so the node's first rank maps a
-small window at the start and looks it up in `/proc/self/maps`.  A GA sizes
-its cache with the `debug_text` options `sim_cache_mb` (MB per rank, the node's
-cache gets that times its ranks; 0 turns it off) and `sim_cache_lru`; by
-default a quarter of the memory its ranks may use, at most 4 GB per rank,
-and no cache below 16 MB per rank.  `sim_cache_lru=0` makes the node's
-cache keep the first simulations (KEEP_FIRST, nothing more is stored once
-it is full).  Should the shared window not be allocated, or shared memory hold
-less than half of the GA's cache (a container's 64 MB `/dev/shm`), a GA
-falls back to a cache in each rank, in the rank's own memory, for which
-`sim_cache_lru=0` selects `US_SimCache`'s own policy (it evicts
-non-survivors first).
+small window at the start and looks it up in `/proc/self/maps`.
+
+Every method takes the same settings:  `SimCacheMB=N` sets the node's cache
+to N MB, `SimCache=off` turns it off (of the two, the first in the effective
+`debug_text` decides, so a job's entry overrides an installation default of
+the other key), and `SimCachePolicy=first` or `recent` chooses what a full
+cache keeps.  Without a size, a GA takes a quarter of the memory its ranks
+may use, at most 4 GB per rank, and no cache below 16 MB per rank; the
+host's size `US3_SIM_CACHE_MB` (below) bounds that too.  Should the shared
+window not be allocated, or shared memory hold less than half of the GA's
+cache (a container's 64 MB `/dev/shm`), a GA falls back to a cache in each
+rank, in the rank's own memory:  the node's size divided by its ranks, with
+the node cache's policy.
 
 The whole window, its slot table included, is fitted to 90 % of the free
 space of its file system (a page touched beyond the free space kills the
@@ -288,7 +290,9 @@ which makes two groups of ranks act as separate nodes with separate caches
 (a test switch for multi-node behavior on one machine), with
 `SimCacheLimitMB=1`, with a limit that leaves no room for the predicted peak
 (`SimCacheLimitMB=200`), and with `SimCacheStress=1` and a 4 GB limit.  Input cases check
-that 2DSA without a limit has no cache, and has one with `US3_SIM_CACHE_MB`.
+that 2DSA without a limit has no cache, and has one with `US3_SIM_CACHE_MB`,
+that `US3_SIM_CACHE_MB` bounds a GA's cache, and that a job's `SimCacheMB`
+overrides an installation default `SimCache=off`.
 
 ### Benchmark
 

@@ -258,11 +258,11 @@ Adv. Config. Functions
     * - pcsaTiming
       - Flag to print debug timings in us_pcsa.
     * - SimCache
-      - ``SimCache=off`` (also ``0``, ``false``, or ``no``) turns off the cache of solute simulations in ``us_2dsa``, ``us_pcsa``, and ``us_mpi_analysis`` (on by default).
+      - ``SimCache=off`` (also ``0``, ``false``, or ``no``) turns off the cache of solute simulations in ``us_2dsa``, ``us_pcsa``, and ``us_mpi_analysis`` (on by default). ``SimCache`` and ``SimCacheMB`` are read together: the first of them in the effective debug text decides, so a user's or job's entry for either key overrides an installation default of the other.
     * - SimCacheMB
-      - Memory cap of the solute simulation cache in MB (``0`` disables the cache). Applies to ``us_2dsa``, ``us_pcsa`` (default: 25% of available memory, from 256 MB to 4096 MB), and ``us_mpi_analysis`` (default depends on method, job memory limit, and ``US3_SIM_CACHE_MB``).
+      - Memory cap of the solute simulation cache in MB (``0`` disables the cache). Applies to ``us_2dsa``, ``us_pcsa`` (default: 25% of available memory, from 256 MB to 4096 MB), and ``us_mpi_analysis``, where it is the size of the cache shared by the ranks of each node, for every method (default depends on the method and the job memory limit, and is bounded by the host's ``US3_SIM_CACHE_MB``). When shared memory is too small for a GA's cache, each rank keeps its own cache of the node's size divided by its ranks.
     * - SimCachePolicy
-      - ``SimCachePolicy=first`` or ``SimCachePolicy=recent`` overrides what the ``us_mpi_analysis`` node-shared simulation cache keeps when full (default: ``recent`` for GA, DMGA, and multi-master-group jobs; ``first`` otherwise).
+      - ``SimCachePolicy=first`` or ``SimCachePolicy=recent`` overrides what the ``us_mpi_analysis`` simulation cache keeps when full, for the node-shared cache and a GA's fallback cache in each rank (default: ``recent`` for GA, DMGA, and multi-master-group jobs; ``first`` otherwise).
     * - SimFloat
       - `SimFloat=on` rounds the solute simulations of us_2dsa and us_pcsa fits to float precision, and the simulation cache stores them as floats (half the cache memory). Results differ slightly from the default double-precision fit. In us_mpi_analysis (job `debug_text`) the simulations are rounded as well, and its simulation caches (the node's shared cache and the per-rank caches, e.g. of the GA) keep them as floats; the node's cache report then says "readings stored as floats". A band-forming fit (with thresholds) keeps the simulations it uses in double; only its cache holds floats. Off by default.
     * - SimFloatNNLS
@@ -293,8 +293,6 @@ Adv. Config. Functions
       - Maximum extension outside each GA bucket in bucket widths when ``bucket_soft`` is non-zero in ``us_mpi_analysis``. Default: ``bucket_margin=0.5``.
     * - s_step, k_step
       - Absolute GA grid step in ``s`` and ``f/f0`` in ``us_mpi_analysis`` (``> 0`` replaces ``s_grid`` / ``k_grid``). Default: ``0`` (use ``s_grid`` / ``k_grid``).
-    * - sim_cache_mb, sim_cache_lru
-      - GA simulation cache cap per rank in MB (``0`` off; unset uses automatic sizing) and LRU policy (``1`` recent [default], ``0`` keep first / non-LRU) in ``us_mpi_analysis``.
     * - early_stop
       - GA early termination in ``us_mpi_analysis`` (``1`` enabled [default], ``0`` run all generations).
     * - SimCacheLimitMB, SimCacheStress, NodeSplit, fail_load_rank
@@ -310,7 +308,7 @@ Site administrators can configure default debug text entries for an installation
 4. **Environment defaults**: comma-separated entries in ``US3_DEBUG_DEFAULTS``.
 5. **User / job debug text**: entries in this panel (desktop applications) or the job XML ``debug_text`` parameter (``us_mpi_analysis``).
 
-User or job entries always take precedence over matching keys (case-insensitive) from lower layers. To disable a default option that has an explicit value, set the overriding value (e.g. ``SimFloat=off``). To remove any default flag or option completely so the built-in default applies, prefix the key with ``-`` (e.g. ``-SimFloat`` or ``-2dsaTiming``). Internal test hooks (``fail_load_rank``, ``NodeSplit``, ``SimCacheStress``, ``SimCacheLimitMB``) are ignored if placed in installation defaults.
+User or job entries always take precedence over matching keys (case-insensitive) from lower layers. Overriding is per key; of the related keys, ``SimCache`` and ``SimCacheMB`` are read together, so a job's ``SimCacheMB=64`` also overrides an installation default ``SimCache=off``. To disable a default option that has an explicit value, set the overriding value (e.g. ``SimFloat=off``). To remove any default flag or option completely so the built-in default applies, prefix the key with ``-`` (e.g. ``-SimFloat`` or ``-2dsaTiming``). Internal test hooks (``fail_load_rank``, ``NodeSplit``, ``SimCacheStress``, ``SimCacheLimitMB``) are ignored if placed in installation defaults.
 
 In ``us_mpi_analysis``, rank 0 reads the site defaults file and environment defaults and broadcasts them to all MPI ranks so every node runs with identical settings, then logs the effective debug text and the origin of each entry. Invalid values in installation default layers emit a warning citing their origin and fall back to the built-in default so a misconfigured default does not abort jobs, whereas invalid GA option values in a job's own ``debug_text`` abort the job. On the desktop, any active installation defaults are displayed as read-only in this panel and are not copied into the user's saved settings.
 
