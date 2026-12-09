@@ -6,6 +6,7 @@
 #include "us_gui_settings.h"
 #include "us_help.h"
 #include "us_local_server.h"
+#include "us_notify.h"
 #include "us_security_registry.h"
 #include "us_session.h"
 #include "us_settings.h"
@@ -788,13 +789,11 @@ bool US_Database::sign_in()
    if ( network() && current.value( 10 ) == "directory" &&
         ( current.value( 3 ) != form.value( 3 ) || current.value( 2 ) != form.value( 2 ) ||
           current.value( 1 ) != form.value( 1 ) ) &&
-        QMessageBox::warning( this,
-                              tr( "Sign in to another database" ),
-                              tr( "Signing in to this database signs you out of \"%1\", the database UltraScan is using now. "
-                                  "Programs that are open may need you to sign in again.\n\nContinue?" )
-                                 .arg( current.value( 0 ) ),
-                              QMessageBox::Yes | QMessageBox::Cancel,
-                              QMessageBox::Cancel ) != QMessageBox::Yes )
+        !US_Notify::confirm( this,
+                             tr( "Sign in to another database" ),
+                             tr( "Signing in to this database signs you out of \"%1\", the database UltraScan is using now. "
+                                 "Programs that are open may need you to sign in again.\n\nContinue?" )
+                                .arg( current.value( 0 ) ) ) )
    {
       return false;
    }

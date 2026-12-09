@@ -1,11 +1,10 @@
 //! \file test_us_database_sign_in_warning_gui.cpp
-// Database Setup warns before a network sign-in to another database replaces the one
-// UltraScan is using now. It needs no server: the window is closed or answered at the
-// password box, before any connection is made.
+// Database Setup asks before a network sign-in to another database replaces the one
+// UltraScan is using now. It needs no server: the question is answered through the
+// notifier and the password box is closed, before any connection is made.
 
 #include "us3_gui_test_main.h"
 
-#include <QAbstractButton>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -13,23 +12,43 @@
 #include <QTimer>
 
 #include "us_database.h"
+#include "us_notify.h"
 #include "us_session.h"
 #include "us_settings.h"
+
+namespace
+{
+class AskedNotifier : public US_Notifier
+{
+   public:
+      void notify( Kind, QWidget*, const QString&, const QString& ) override
+      {
+      }
+
+      bool confirm( QWidget*, const QString& title, const QString& text, Choices ) override
+      {
+         questions << title + ": " + text;
+         return agree;
+      }
+
+      QStringList questions;
+      bool        agree = false;
+};
+} // namespace
 
 class US_DatabaseSignInWarningTest : public QObject
 {
       Q_OBJECT
 
-      QStringList                  messages;
-      QPointer<QWidget>            answered;
-      QTimer                       timer;
-      QMessageBox::StandardButton  warningAnswer = QMessageBox::Cancel;
-      int                          asked         = 0; //!< Password boxes shown
+      QPointer<QWidget>             answered;
+      QTimer                        timer;
+      QSharedPointer<AskedNotifier> notifier;
+      int                           asked = 0; //!< Password boxes shown
 
-      static constexpr const char* current_name = "Current database";
+      static constexpr const char*  current_name = "Current database";
 
       //! The window as a person left it: a network sign-in to the current database
-      US_Database*                 open( const QString& host )
+      US_Database*                  open( const QString& host )
       {
          US_Settings::set_UltraScanPW( {} );
          US_Settings::set_databases( {} );
@@ -44,7 +63,8 @@ class US_DatabaseSignInWarningTest : public QObject
                                        "",
                                        "aaaaaaaa-0000-0000-0000-000000000001",
                                        "directory" } );
-         messages.clear();
+         notifier.reset( new AskedNotifier );
+         US_Notify::setNotifierForTests( notifier );
          asked = 0;
 
          auto* window = new US_Database;
@@ -63,7 +83,7 @@ class US_DatabaseSignInWarningTest : public QObject
    private slots:
       void initTestCase()
       {
-         // Answer what the window shows, and keep what the messages say.
+         // Close the password box and any other message the window shows.
          connect( &timer,
                   &QTimer::timeout,
                   this,
@@ -82,25 +102,28 @@ class US_DatabaseSignInWarningTest : public QObject
                      }
                      else if ( auto* box = qobject_cast<QMessageBox*>( modal ) )
                      {
-                        messages << box->text();
-                        QAbstractButton* choice = box->text().contains( "signs you out" ) ? box->button( warningAnswer ) : nullptr;
-                        choice != nullptr ? choice->click() : box->accept();
+                        box->accept();
                      }
                   } );
          timer.start( 10 );
       }
 
+      void cleanup()
+      {
+         US_Notify::setNotifierForTests( {} );
+      }
+
       void signingInToAnotherDatabaseAsksFirstAndCancelStopsBeforeAnyPassword()
       {
          US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
-         warningAnswer = QMessageBox::Cancel;
 
-         auto* window = open( "another.example.invalid" );
+         auto*              window = open( "another.example.invalid" );
+         notifier->agree           = false;
          QVERIFY( QMetaObject::invokeMethod( window, "check_add" ) );
 
-         QStringList warnings = messages.filter( "signs you out" );
-         QCOMPARE( warnings.size(), 1 );
-         QVERIFY2( warnings.first().contains( current_name ), qPrintable( warnings.first() ) );
+         QCOMPARE( notifier->questions.size(), 1 );
+         QVERIFY2( notifier->questions.first().contains( current_name ), qPrintable( notifier->questions.first() ) );
+         QVERIFY2( notifier->questions.first().contains( "signs you out" ), qPrintable( notifier->questions.first() ) );
          QCOMPARE( asked, 0 );
          QCOMPARE( US_Settings::defaultDB().value( 2 ), QString( "current_db" ) );
          delete window;
@@ -109,12 +132,12 @@ class US_DatabaseSignInWarningTest : public QObject
       void agreeingGoesOnToTheNetworkPassword()
       {
          US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
-         warningAnswer = QMessageBox::Yes;
 
-         auto* window = open( "another.example.invalid" );
+         auto*              window = open( "another.example.invalid" );
+         notifier->agree           = true;
          QVERIFY( QMetaObject::invokeMethod( window, "check_add" ) );
 
-         QCOMPARE( messages.filter( "signs you out" ).size(), 1 );
+         QCOMPARE( notifier->questions.size(), 1 );
          QCOMPARE( asked, 1 );
          delete window;
       }
@@ -122,12 +145,11 @@ class US_DatabaseSignInWarningTest : public QObject
       void theCurrentDatabaseAsksNoQuestionBeforeThePassword()
       {
          US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
-         warningAnswer = QMessageBox::Cancel;
 
-         auto* window = open( "current.example.invalid" );
+         auto*              window = open( "current.example.invalid" );
          QVERIFY( QMetaObject::invokeMethod( window, "check_add" ) );
 
-         QCOMPARE( messages.filter( "signs you out" ).size(), 0 );
+         QCOMPARE( notifier->questions.size(), 0 );
          QCOMPARE( asked, 1 );
          delete window;
       }
