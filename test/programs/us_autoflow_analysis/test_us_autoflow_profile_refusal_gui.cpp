@@ -24,6 +24,7 @@ class US_AutoflowProfileRefusalTest : public QObject
          US_Analysis_auto analysis;
          QSignalSpy       close_setup( &analysis, &US_Analysis_auto::close_analysissetup_msg );
          QSignalSpy       back_to_runs( &analysis, &US_Analysis_auto::analysis_back_to_initAutoflow );
+         analysis.all_processed = false;
          analysis.timer_update->start( 5000 );
          US_GmpProgress::acquire( &analysis, analysis.progress_msg_mwlsim )->show();
          US_GmpProgress::acquire( &analysis, analysis.progress_msg_2dsa )->show();
@@ -38,6 +39,7 @@ class US_AutoflowProfileRefusalTest : public QObject
                   this,
                   [&]()
                   {
+                     QVERIFY( analysis.all_processed );
                      QVERIFY( !analysis.timer_update->isActive() );
                      QVERIFY( !analysis.progress_msg_mwlsim->isVisible() );
                      QVERIFY( !analysis.progress_msg_2dsa->isVisible() );

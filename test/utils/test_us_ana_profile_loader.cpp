@@ -748,7 +748,8 @@ TEST_F( ChannelChanges, CopyOfAReferenceIsNotOne )
       set_boxes( { 1, 0, 1 }, { 1, 0, 1 }, { 0, 1, 0 }, { 1, 0, 1 } );
       EXPECT_EQ( "run 1,0,1,1 report 1,0,1,1 ref 0,1,0,0 use 1,0,0,1", references( second( "1A:U 1B:U 2A:U 3A:U", abde ) ) );
       // Channels added at the end copy the last one
-      EXPECT_EQ( "run 1,0,1,1,1 report 1,0,1,1,1", references( second( "1A:U 1B:U 3A:U 4A:U 5A:U", abde ) ).left( 30 ) );
+      EXPECT_EQ( "run 1,0,1,1,1 report 1,0,1,1,1 ref 0,1,0,0,0 use 1,0,1,1,1",
+                 references( second( "1A:U 1B:U 3A:U 4A:U 5A:U", abde ) ) );
       first( "1A:U 1B:U" );
       set_boxes( { 1, 1 }, { 1, 0 }, { 0, 1 }, { 1, 0 } );
       EXPECT_EQ( "run 1,1,1 report 1,0,1 ref 0,1,0 use 1,0,0", references( second( "1A:U 1B:U 2A:U", abde ) ) );

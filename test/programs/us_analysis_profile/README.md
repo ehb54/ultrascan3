@@ -63,6 +63,10 @@ difference.
 - Replicate group numbers are limited to the number of channels, and
   use-references to half of it or, with a report off, to the highest reference
   of such a channel. ABDE with a report off limits them to the highest reference.
+- When a new channel copies a reference channel, Run and Report turn on and
+  the copy ceases to be a reference. It keeps the source channel's use-reference
+  setting (normally zero). Manually turning Report on selects the sole remaining
+  reference when there is one.
 - ABDE with every report on clears Run and Report of the first B channel.
 - The reports of an "(unspecified)" channel replace the reports after it and keep
   their durations.

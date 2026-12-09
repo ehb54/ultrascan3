@@ -549,6 +549,17 @@ QStringList shown_keys( const US_AnaProfile& p )
    return keys;
 }
 
+//! A copied reference becomes a regular channel, retaining its inherited use-reference.
+void reset_copied_reference( int& reference, int& run, int& report )
+{
+   if ( reference > 0 )
+   {
+      reference = 0;
+      run       = 1;
+      report    = 1;
+   }
+}
+
 //! Values keep their rows; rows at the end have the values of the one before
 bool keep_rows( US_AnaProfile& p, int old_count, int count )
 {
@@ -566,12 +577,9 @@ bool keep_rows( US_AnaProfile& p, int old_count, int count )
       AppendCopy copy( from );
       each_channel_list( p, copy );
 
-      // A copy of a reference is not a reference
-      if ( ii >= old_count && p.ref_channels.last() > 0 )
+      if ( ii >= old_count )
       {
-         p.ref_channels.last() = 0;
-         p.analysis_run.last() = 1;
-         p.report_run.last()   = 1;
+         reset_copied_reference( p.ref_channels.last(), p.analysis_run.last(), p.report_run.last() );
       }
    }
    return true;
@@ -697,14 +705,11 @@ bool keep_channels( US_AnaProfile& p, const QStringList& old_keys, const QString
    }
    each_channel_list( p, copy );
 
-   // A copy of a reference is not a reference
    for ( int ii = 0; ii < sources.size(); ii++ )
    {
-      if ( sources[ii].copied && p.ref_channels[ii] > 0 )
+      if ( sources[ii].copied )
       {
-         p.ref_channels[ii] = 0;
-         p.analysis_run[ii] = 1;
-         p.report_run[ii]   = 1;
+         reset_copied_reference( p.ref_channels[ii], p.analysis_run[ii], p.report_run[ii] );
       }
    }
    renumber_references( p, old_refs );
