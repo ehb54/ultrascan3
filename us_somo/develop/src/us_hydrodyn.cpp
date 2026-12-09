@@ -2078,6 +2078,10 @@ void US_Hydrodyn::set_expert( bool expert )
    }
    expert ? pb_equi_grid_bead_model->show() : pb_equi_grid_bead_model->hide();
    expert ? pb_rescale_bead_model->show() : pb_rescale_bead_model->hide();
+   if ( saxs_buffer_widget && saxs_buffer_window )
+   {
+      saxs_buffer_window->set_expert( expert );
+   }
 }
 
 void US_Hydrodyn::set_disabled( bool clear_bead_model_file )
