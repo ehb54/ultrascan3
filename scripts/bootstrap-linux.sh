@@ -450,11 +450,15 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   #   which is too old for vcpkg's meson port (requires >= 3.10).  python3.12 installs
   #   as a parallel alternative; the post-install section below registers it via
   #   update-alternatives so that `python3` resolves to 3.12 for vcpkg and Sphinx.
-  #   Newer RHEL-family releases (e.g. Rocky/RHEL/OL 9) already ship a
+  #   Newer RHEL-family releases (e.g. RHEL/OL 10) already ship a
   #   sufficiently new python3 by default and may not even offer a "python3.12"
   #   package, so only request it when the currently active python3 is too old
   #   -- otherwise it shows up as "to install" on every run and can fail outright
   #   on distros where that package doesn't exist.
+  #   When python3.12 is already installed (e.g. by the toolchain image) and
+  #   already registered as python3, the version check passes, but its pip
+  #   still has to be requested: python3-pip only serves the system Python
+  #   3.6, and build.sh installs Sphinx with `python3 -m pip`.
   PKGS_PYTHON=(
     python3
     python3-pip
@@ -462,6 +466,8 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   if ! command -v python3 >/dev/null 2>&1 || \
      ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
     PKGS_PYTHON+=(python3.12 python3.12-pip)
+  elif rpm -q python3.12 >/dev/null 2>&1; then
+    PKGS_PYTHON+=(python3.12-pip)
   fi
 
   # --- OpenGL / graphics headers --------------------------------------------
