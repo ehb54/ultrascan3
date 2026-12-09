@@ -135,7 +135,9 @@ jobs:
             RAW_FILES=$(find gui utils programs test -type f \( -name '*.cpp' -o -name '*.cc' -o -name '*.cxx' -o -name '*.h' -o -name '*.hpp' \) 2>/dev/null | sort || true)
           elif [ -n "${CHANGED_FILES:-}" ]; then
             echo "Changed files detected from changed-files job"
-            RAW_FILES="$CHANGED_FILES"
+            # tj-actions/changed-files escapes the newline separator (safe_output),
+            # leaving a trailing backslash on every entry except the last.
+            RAW_FILES=$(printf '%s\n' "$CHANGED_FILES" | sed 's/\\$//')
           elif [ "$EVENT_NAME" = "push" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
             echo "Push event fallback - diffing HEAD~1..HEAD"
             RAW_FILES=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD)
@@ -275,7 +277,7 @@ jobs:
             timeout "$TIMEOUT_SEC" cppcheck \
               -j "$(nproc)" \
               --project=cppcheck-compile-commands.json \
-              --enable=warning \
+              --enable=warning,performance \
               --inconclusive --xml --xml-version=2 \
               --suppress=missingIncludeSystem \
               --suppress=unmatchedSuppression \
@@ -301,20 +303,25 @@ jobs:
 
           CPPCHECK_ERRORS=$(grep -c 'severity="error"' cppcheck-report.xml || true)
           CPPCHECK_WARNINGS=$(grep -c 'severity="warning"' cppcheck-report.xml || true)
+          CPPCHECK_PERFORMANCE=$(grep -c 'severity="performance"' cppcheck-report.xml || true)
           CPPCHECK_ERRORS=${CPPCHECK_ERRORS:-0}
           CPPCHECK_WARNINGS=${CPPCHECK_WARNINGS:-0}
+          CPPCHECK_PERFORMANCE=${CPPCHECK_PERFORMANCE:-0}
+          CPPCHECK_TOTAL=$((CPPCHECK_ERRORS + CPPCHECK_WARNINGS + CPPCHECK_PERFORMANCE))
 
           echo "TIDY_COMPILE_ERRORS=$TIDY_COMPILE_ERRORS" >> "$GITHUB_ENV"
           echo "TIDY_SECURITY=$TIDY_SECURITY" >> "$GITHUB_ENV"
           echo "TIDY_STYLE=$TIDY_STYLE" >> "$GITHUB_ENV"
           echo "CPPCHECK_ERRORS=$CPPCHECK_ERRORS" >> "$GITHUB_ENV"
           echo "CPPCHECK_WARNINGS=$CPPCHECK_WARNINGS" >> "$GITHUB_ENV"
+          echo "CPPCHECK_PERFORMANCE=$CPPCHECK_PERFORMANCE" >> "$GITHUB_ENV"
 
           : > cppcheck-summary.txt
-          if [ "$CPPCHECK_ERRORS" -gt 0 ] || [ "$CPPCHECK_WARNINGS" -gt 0 ]; then
+          if [ "$CPPCHECK_TOTAL" -gt 0 ]; then
             echo "=== Cppcheck Issues ===" > cppcheck-summary.txt
             xmllint --xpath "//error[@severity='error']" cppcheck-report.xml 2>/dev/null | head -n 10 >> cppcheck-summary.txt || true
             xmllint --xpath "//error[@severity='warning']" cppcheck-report.xml 2>/dev/null | head -n 10 >> cppcheck-summary.txt || true
+            xmllint --xpath "//error[@severity='performance']" cppcheck-report.xml 2>/dev/null | head -n 10 >> cppcheck-summary.txt || true
           fi
 
           if [ "$TIDY_COMPILE_ERRORS" -gt 0 ] || [ "$TIDY_SECURITY" -gt 0 ]; then
@@ -339,9 +346,9 @@ jobs:
             printf "|------|----------|--------|\n"
             printf "| Clang-Tidy (Security/Correctness) | %s (%s file(s)) | %s |\n" "$TIDY_SECURITY" "$TIDY_FILES" "$CLANG_TIDY_STATUS"
             printf "| Clang-Tidy (Style on changed lines) | %s | Informational |\n" "$TIDY_STYLE"
-            printf "| Cppcheck | %s error(s), %s warning(s) | %s |\n\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS" "$CPPCHECK_STATUS"
+            printf "| Cppcheck | %s error(s), %s warning(s), %s performance | %s |\n\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS" "$CPPCHECK_PERFORMANCE" "$CPPCHECK_STATUS"
 
-            if [ "$TIDY_SECURITY" -gt 0 ] || [ "$((CPPCHECK_ERRORS + CPPCHECK_WARNINGS))" -gt 0 ]; then
+            if [ "$TIDY_SECURITY" -gt 0 ] || [ "$CPPCHECK_TOTAL" -gt 0 ]; then
               printf "### Findings Requiring Review\n\n"
               if [ "$TIDY_SECURITY" -gt 0 ]; then
                 printf "#### Clang-Tidy Security/Correctness (%s)\n" "$TIDY_SECURITY"
@@ -349,8 +356,8 @@ jobs:
                 jq -r '.security_findings[:20][]' tidy-summary.json
                 printf '```\n\n'
               fi
-              if [ "$((CPPCHECK_ERRORS + CPPCHECK_WARNINGS))" -gt 0 ] && [ -s cppcheck-summary.txt ]; then
-                printf "#### Cppcheck Issues (%s errors, %s warnings)\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS"
+              if [ "$CPPCHECK_TOTAL" -gt 0 ] && [ -s cppcheck-summary.txt ]; then
+                printf "#### Cppcheck Issues (%s errors, %s warnings, %s performance)\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS" "$CPPCHECK_PERFORMANCE"
                 printf '```\n'
                 head -n 20 cppcheck-summary.txt
                 printf '```\n\n'
@@ -381,7 +388,7 @@ jobs:
           else
             echo "Files analyzed: ${CHANGED_FILE_COUNT:-0}"
             echo "Clang-Tidy: ${TIDY_SECURITY:-0} security, ${TIDY_STYLE:-0} style"
-            echo "Cppcheck: ${CPPCHECK_ERRORS:-0} errors, ${CPPCHECK_WARNINGS:-0} warnings"
+            echo "Cppcheck: ${CPPCHECK_ERRORS:-0} errors, ${CPPCHECK_WARNINGS:-0} warnings, ${CPPCHECK_PERFORMANCE:-0} performance"
           fi
           echo ""
           cat pr-comment.md || echo "No PR comment generated"
