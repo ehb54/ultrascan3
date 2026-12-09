@@ -563,6 +563,7 @@ bool reset_copied_reference( int& reference, int& run, int& report )
 }
 
 //! With exactly one reference, a channel that was a reference and now reports uses it, as Channels::setReport() does
+//! The row must be one whose report was just set to 1
 void select_sole_reference( US_AnaProfile& p, int row )
 {
    int references = 0;
