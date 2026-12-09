@@ -12,8 +12,8 @@
 
 #ifndef US3_COMPILED_DEFAULT_DEBUG_TEXT
 #ifdef US3_DEFAULT_DEBUG_TEXT
-#define US3_DBG_STRINGIFY_IMPL( x ) #x
-#define US3_DBG_STRINGIFY( x ) US3_DBG_STRINGIFY_IMPL( x )
+#define US3_DBG_STRINGIFY_IMPL( ... ) #__VA_ARGS__
+#define US3_DBG_STRINGIFY( ... ) US3_DBG_STRINGIFY_IMPL( __VA_ARGS__ )
 #define US3_COMPILED_DEFAULT_DEBUG_TEXT US3_DBG_STRINGIFY( US3_DEFAULT_DEBUG_TEXT )
 #else
 #define US3_COMPILED_DEFAULT_DEBUG_TEXT ""
@@ -138,6 +138,18 @@ QStringList US_DebugText::build_defaults()
    return parse_list( build_defaults_raw() );
 }
 
+bool US_DebugText::ignore_build_defaults()
+{
+   const QString value = qEnvironmentVariable( "US3_DEBUG_DEFAULTS_IGNORE_BUILD" ).trimmed();
+   return !value.isEmpty() && value != QLatin1String( "0" );
+}
+
+bool US_DebugText::ignore_site_defaults()
+{
+   const QString value = qEnvironmentVariable( "US3_DEBUG_DEFAULTS_IGNORE_SITE" ).trimmed();
+   return !value.isEmpty() && value != QLatin1String( "0" );
+}
+
 QString US_DebugText::site_defaults_path( bool* env_override )
 {
    const QString env_path = qEnvironmentVariable( "US3_DEBUG_DEFAULTS_FILE" ).trimmed();
@@ -153,6 +165,11 @@ QString US_DebugText::site_defaults_path( bool* env_override )
    if ( env_override )
    {
       *env_override = false;
+   }
+
+   if ( ignore_site_defaults() )
+   {
+      return QString();
    }
 
    const QString base = US_Settings::appBaseDir();
@@ -306,5 +323,6 @@ US_DebugText::Resolution US_DebugText::load_installation_defaults()
 {
    bool          env_override = false;
    const QString site_path    = site_defaults_path( &env_override );
-   return load_installation_defaults( build_defaults_raw(), site_path, env_override, qEnvironmentVariable( "US3_DEBUG_DEFAULTS" ) );
+   const QString build_raw    = ignore_build_defaults() ? QString() : build_defaults_raw();
+   return load_installation_defaults( build_raw, site_path, env_override, qEnvironmentVariable( "US3_DEBUG_DEFAULTS" ) );
 }

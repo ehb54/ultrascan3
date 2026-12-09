@@ -81,6 +81,16 @@ class US_UTIL_EXTERN US_DebugText
       //! \brief Parsed compiled-in build defaults
       static QStringList build_defaults();
 
+      //! \brief True when US3_DEBUG_DEFAULTS_IGNORE_BUILD is set to a non-empty,
+      //!        non-"0" value (used by test harnesses to ignore compiled-in defaults).
+      static bool        ignore_build_defaults();
+
+      //! \brief True when US3_DEBUG_DEFAULTS_IGNORE_SITE is set to a non-empty,
+      //!        non-"0" value (used by test harnesses to ignore the implicit
+      //!        <appBaseDir>/etc/us3_debug_defaults file unless
+      //!        US3_DEBUG_DEFAULTS_FILE is explicitly set).
+      static bool        ignore_site_defaults();
+
       //! \brief Path of the site defaults file: US3_DEBUG_DEFAULTS_FILE when set,
       //!        otherwise <appBaseDir>/etc/us3_debug_defaults (empty if no QCoreApplication).
       static QString     site_defaults_path( bool* env_override = nullptr );

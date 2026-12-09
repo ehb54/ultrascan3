@@ -17,6 +17,8 @@ class DebugDefaultsEnvGuard
       {
          qunsetenv( "US3_DEBUG_DEFAULTS" );
          qunsetenv( "US3_DEBUG_DEFAULTS_FILE" );
+         qputenv( "US3_DEBUG_DEFAULTS_IGNORE_BUILD", "1" );
+         qputenv( "US3_DEBUG_DEFAULTS_IGNORE_SITE", "1" );
          US_Settings::reload_debug_defaults();
       }
 
@@ -24,6 +26,8 @@ class DebugDefaultsEnvGuard
       {
          qunsetenv( "US3_DEBUG_DEFAULTS" );
          qunsetenv( "US3_DEBUG_DEFAULTS_FILE" );
+         qputenv( "US3_DEBUG_DEFAULTS_IGNORE_BUILD", "1" );
+         qputenv( "US3_DEBUG_DEFAULTS_IGNORE_SITE", "1" );
          US_Settings::reload_debug_defaults();
       }
 };
@@ -170,6 +174,18 @@ TEST_F( US_DebugTextTest, LoadInstallationDefaultsReadsSiteFileAndReportsMissing
    ASSERT_EQ( absent_req.warnings.size(), 1 );
    EXPECT_TRUE( absent_req.warnings[0].contains( "missing" ) );
    EXPECT_EQ( absent_req.texts(), QStringList( { "SimFloat=on" } ) );
+
+   // US3_DEBUG_DEFAULTS_IGNORE_SITE suppresses implicit appBaseDir lookup,
+   // while an explicit US3_DEBUG_DEFAULTS_FILE still takes effect.
+   DebugDefaultsEnvGuard env_guard;
+   bool                  env_override = true;
+   EXPECT_TRUE( US_DebugText::ignore_site_defaults() );
+   EXPECT_TRUE( US_DebugText::site_defaults_path( &env_override ).isEmpty() );
+   EXPECT_FALSE( env_override );
+
+   qputenv( "US3_DEBUG_DEFAULTS_FILE", QFile::encodeName( site_file ) );
+   EXPECT_EQ( US_DebugText::site_defaults_path( &env_override ), site_file );
+   EXPECT_TRUE( env_override );
 }
 
 TEST_F( US_DebugTextTest, SettingsAppliesDefaultsAndUserOverrides )

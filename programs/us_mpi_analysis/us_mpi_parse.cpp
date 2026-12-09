@@ -83,9 +83,10 @@ void US_MPI_Analysis::read_job_config( const QString& xmlfile )
 
    // Installation debug_text defaults: read on rank 0 and broadcast to all
    //  ranks so every node uses the exact same settings (build < site < env < job)
-   const QString build_raw = shared_text( ( my_rank == 0 ) ? US_DebugText::build_defaults_raw() : QString() );
-   QString       site_path;
-   int           read_site = 0;
+   const QString build_raw =
+      shared_text( ( my_rank == 0 && !US_DebugText::ignore_build_defaults() ) ? US_DebugText::build_defaults_raw() : QString() );
+   QString site_path;
+   int     read_site = 0;
    if ( my_rank == 0 )
    {
       bool env_override = false;

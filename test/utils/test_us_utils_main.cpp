@@ -93,9 +93,11 @@ class QtTestEnvironment : public ::testing::Environment
          // Optional: Suppress Qt debug output during tests
          qputenv( "QT_LOGGING_RULES", "*.debug=false" );
 
-         // Isolate from ambient debug-defaults environment variables.
+         // Isolate from ambient debug-defaults environment variables, site file, and compiled-in build defaults.
          qunsetenv( "US3_DEBUG_DEFAULTS" );
          qunsetenv( "US3_DEBUG_DEFAULTS_FILE" );
+         qputenv( "US3_DEBUG_DEFAULTS_IGNORE_BUILD", "1" );
+         qputenv( "US3_DEBUG_DEFAULTS_IGNORE_SITE", "1" );
          US_Settings::reload_debug_defaults();
 
          // Initialize writable paths in this process's sandbox before tests run.

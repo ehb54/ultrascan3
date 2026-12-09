@@ -173,5 +173,8 @@ contains( DEFINES, NO_DB ) {
 }
 
 !isEmpty( US3_DEFAULT_DEBUG_TEXT ) {
+   # qmake splits whitespace-separated tokens into separate DEFINES; use
+   # comma-separated key=value entries without spaces here, or place
+   # space-separated entries in etc/us3_debug_defaults instead.
    DEFINES      += US3_DEFAULT_DEBUG_TEXT=$$US3_DEFAULT_DEBUG_TEXT
 }

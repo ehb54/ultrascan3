@@ -817,13 +817,32 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreRangeChecked )
       EXPECT_EQ( config.errors.size(), 1 ) << bad << ": " << all_of( config );
    }
 
-   // Invalid GA debug_text value from installation defaults cites its origin
+   // Invalid GA debug_text value from installation defaults warns with its origin
+   //  and falls back to the built-in default instead of aborting every GA job
    QVector<US_DebugText::Layer> bad_defaults;
-   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "bucket_soft=3" } } );
-   Config from_site = parse( job( GA_JOB, DATASET, "GA" ) );
-   from_site.set_debug_defaults( bad_defaults );
-   from_site.validate();
-   ASSERT_EQ( from_site.errors.size(), 1 ) << all_of( from_site );
-   EXPECT_TRUE( from_site.errors[0].contains( "bucket_soft" ) && from_site.errors[0].contains( "[from site defaults]" ) )
-      << all_of( from_site );
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::Build, { "early_stop=2" } } );
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "bucket_soft=3", "bucket_lambda=-0.5" } } );
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::Environment, { "sim_cache_mb=-5" } } );
+   Config from_defaults = parse( job( GA_JOB, DATASET, "GA" ) );
+   from_defaults.set_debug_defaults( bad_defaults );
+   from_defaults.validate();
+   EXPECT_TRUE( from_defaults.errors.isEmpty() ) << all_of( from_defaults );
+   ASSERT_EQ( from_defaults.warnings.size(), 4 ) << all_of( from_defaults );
+   EXPECT_TRUE( from_defaults.warnings[0].contains( "bucket_soft" ) &&
+                from_defaults.warnings[0].contains( "the default is used" ) &&
+                from_defaults.warnings[0].contains( "[from site defaults]" ) )
+      << all_of( from_defaults );
+   EXPECT_TRUE( from_defaults.warnings[1].contains( "bucket_lambda" ) &&
+                from_defaults.warnings[1].contains( "[from site defaults]" ) )
+      << all_of( from_defaults );
+   EXPECT_TRUE( from_defaults.warnings[2].contains( "sim_cache_mb" ) &&
+                from_defaults.warnings[2].contains( "[from US3_DEBUG_DEFAULTS]" ) )
+      << all_of( from_defaults );
+   EXPECT_TRUE( from_defaults.warnings[3].contains( "early_stop" ) &&
+                from_defaults.warnings[3].contains( "[from build defaults]" ) )
+      << all_of( from_defaults );
+   EXPECT_EQ( from_defaults.params.ga.bucket_soft, 0 );
+   EXPECT_DOUBLE_EQ( from_defaults.params.ga.bucket_lambda, 1.0 );
+   EXPECT_EQ( from_defaults.params.ga.sim_cache_mb, -1 );
+   EXPECT_EQ( from_defaults.params.ga.early_stop, 1 );
 }

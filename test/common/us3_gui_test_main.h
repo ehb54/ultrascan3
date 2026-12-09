@@ -53,6 +53,8 @@
       qputenv( "US3_SETTINGS_ROOT", QFile::encodeName( settingsRoot ) );                                                           \
       qunsetenv( "US3_DEBUG_DEFAULTS" );                                                                                           \
       qunsetenv( "US3_DEBUG_DEFAULTS_FILE" );                                                                                      \
+      qputenv( "US3_DEBUG_DEFAULTS_IGNORE_BUILD", "1" );                                                                           \
+      qputenv( "US3_DEBUG_DEFAULTS_IGNORE_SITE", "1" );                                                                            \
       QSettings::setPath( QSettings::IniFormat, QSettings::UserScope, settingsRoot );                                              \
       QSettings::setPath( QSettings::IniFormat, QSettings::SystemScope, settingsRoot );                                            \
                                                                                                                                    \

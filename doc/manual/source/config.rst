@@ -244,7 +244,7 @@ Adv. Config. Functions
     * - SpeedStepLowSec
       - Minimum time in seconds for a constant speed zone without scans to be treated as distinct speed step. Default: `SpeedStepLowSec=20`
     * - normCutoff
-      - The norm cut off, value for which a solute gets removed from the grid space (case-sensitive key ``normCutoff=<value>``; applies to ``us_2dsa``, ``us_pcsa``, and ``us_mpi_analysis``). Default: ``normCutoff=1.0``.
+      - The norm cut off, value for which a solute gets removed from the grid space (case-sensitive key ``normCutoff=<value>``; applies to ``us_2dsa``, ``us_pcsa``, and ``us_mpi_analysis``). Default: ``normCutoff=1.0``. Use the exact casing ``normCutoff=<value>`` when overriding an installation default: a differently cased entry such as ``normcutoff=...`` suppresses the default (override matching is case-insensitive) while being ignored by the reader.
     * - 2dsaFinalNoiseOnly
       - Flag to apply any noise correction only on the final iteration.
     * - MC-GaussianSmooth
@@ -305,14 +305,14 @@ Adv. Config. Functions
 Site administrators can configure default debug text entries for an installation (for example, enabling ``SimFloat=on,SimFloatNNLS=on`` by default on an HPC cluster or shared desktop installation) while allowing users and jobs to override them. Precedence from lowest to highest:
 
 1. **Built-in defaults** in the program code.
-2. **Build-time defaults**: set ``-DUS3_DEFAULT_DEBUG_TEXT="SimFloat=on,SimFloatNNLS=on"`` with CMake (or ``--default-debug-text`` / ``US3_DEFAULT_DEBUG_TEXT`` with ``scripts/build.sh`` and ``scripts/build.ps1``; in qmake, set ``US3_DEFAULT_DEBUG_TEXT`` in ``local.pri``).
+2. **Build-time defaults**: set ``-DUS3_DEFAULT_DEBUG_TEXT="SimFloat=on,SimFloatNNLS=on"`` with CMake (or ``--default-debug-text`` / ``US3_DEFAULT_DEBUG_TEXT`` with ``scripts/build.sh`` and ``scripts/build.ps1``; in qmake, set ``US3_DEFAULT_DEBUG_TEXT`` in ``local.pri`` using comma-separated ``key=value`` entries without spaces, as qmake splits whitespace into separate ``DEFINES``).
 3. **Site defaults file**: ``<install_dir>/etc/us3_debug_defaults`` (or the path in ``US3_DEBUG_DEFAULTS_FILE``), with one entry per line (comma-separated entries on a line are also accepted; ``#`` starts a comment).
 4. **Environment defaults**: comma-separated entries in ``US3_DEBUG_DEFAULTS``.
 5. **User / job debug text**: entries in this panel (desktop applications) or the job XML ``debug_text`` parameter (``us_mpi_analysis``).
 
 User or job entries always take precedence over matching keys (case-insensitive) from lower layers. To disable a default option that has an explicit value, set the overriding value (e.g. ``SimFloat=off``). To remove any default flag or option completely so the built-in default applies, prefix the key with ``-`` (e.g. ``-SimFloat`` or ``-2dsaTiming``). Internal test hooks (``fail_load_rank``, ``NodeSplit``, ``SimCacheStress``, ``SimCacheLimitMB``) are ignored if placed in installation defaults.
 
-In ``us_mpi_analysis``, rank 0 reads the site defaults file and environment defaults and broadcasts them to all MPI ranks so every node runs with identical settings, then logs the effective debug text and the origin of each entry. On the desktop, any active installation defaults are displayed as read-only in this panel and are not copied into the user's saved settings.
+In ``us_mpi_analysis``, rank 0 reads the site defaults file and environment defaults and broadcasts them to all MPI ranks so every node runs with identical settings, then logs the effective debug text and the origin of each entry. Invalid values in installation default layers emit a warning citing their origin and fall back to the built-in default so a misconfigured default does not abort jobs, whereas invalid GA option values in a job's own ``debug_text`` abort the job. On the desktop, any active installation defaults are displayed as read-only in this panel and are not copied into the user's saved settings.
 
 |
 

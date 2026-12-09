@@ -601,7 +601,9 @@ bool US_MPI_JobConfig::debug_timings() const
 
 void US_MPI_JobConfig::read_ga_debug_parameters()
 {
-   auto number_or = [this]( const char* key, const double fallback ) -> double
+   // Invalid or out-of-range values fall back to built-in defaults so a bad
+   //  installation default cannot leave an out-of-range value in params.ga.
+   auto number_or = [this]( const char* key, const double fallback, const double lo, const double hi ) -> double
    {
       bool          found = false;
       const QString text  = debug_value( key, &found );
@@ -611,9 +613,9 @@ void US_MPI_JobConfig::read_ga_debug_parameters()
       }
       bool         ok  = false;
       const double val = text.toDouble( &ok );
-      return ( ok && std::isfinite( val ) ) ? val : fallback;
+      return ( ok && std::isfinite( val ) && val >= lo && val <= hi ) ? val : fallback;
    };
-   auto integer_or = [this]( const char* key, const qint64 fallback ) -> qint64
+   auto integer_or = [this]( const char* key, const qint64 fallback, const qint64 lo, const qint64 hi ) -> qint64
    {
       bool          found = false;
       const QString text  = debug_value( key, &found );
@@ -623,20 +625,22 @@ void US_MPI_JobConfig::read_ga_debug_parameters()
       }
       bool         ok  = false;
       const qint64 val = text.toLongLong( &ok );
-      return ok ? val : fallback;
+      return ( ok && val >= lo && val <= hi ) ? val : fallback;
    };
 
-   Parameters::Ga& ga = params.ga;
-   ga.s_step          = number_or( "s_step", 0.0 );
-   ga.k_step          = number_or( "k_step", 0.0 );
-   ga.bucket_soft     = (int) integer_or( "bucket_soft", 0 );
-   ga.bucket_lambda   = number_or( "bucket_lambda", 1.0 );
-   ga.bucket_margin   = number_or( "bucket_margin", 0.5 );
-   ga.sim_cache_mb    = integer_or( "sim_cache_mb", -1 );
-   ga.sim_cache_lru   = (int) integer_or( "sim_cache_lru", 1 );
-   ga.ga_normal       = (int) integer_or( "ga_normal", 0 );
-   ga.ga_normal_check = (int) integer_or( "ga_normal_check", 0 );
-   ga.early_stop      = (int) integer_or( "early_stop", 1 );
+   const double    inf = std::numeric_limits<double>::infinity();
+   const qint64    max = std::numeric_limits<qint64>::max();
+   Parameters::Ga& ga  = params.ga;
+   ga.s_step           = number_or( "s_step", 0.0, 0.0, inf );
+   ga.k_step           = number_or( "k_step", 0.0, 0.0, inf );
+   ga.bucket_soft      = (int) integer_or( "bucket_soft", 0, 0, 2 );
+   ga.bucket_lambda    = number_or( "bucket_lambda", 1.0, 0.0, inf );
+   ga.bucket_margin    = number_or( "bucket_margin", 0.5, 0.0, inf );
+   ga.sim_cache_mb     = integer_or( "sim_cache_mb", -1, 0, max );
+   ga.sim_cache_lru    = (int) integer_or( "sim_cache_lru", 1, 0, 1 );
+   ga.ga_normal        = (int) integer_or( "ga_normal", 0, 0, 1 );
+   ga.ga_normal_check  = (int) integer_or( "ga_normal_check", 0, 0, 1 );
+   ga.early_stop       = (int) integer_or( "early_stop", 1, 0, 1 );
 }
 
 void US_MPI_JobConfig::set_debug_defaults( const QVector<US_DebugText::Layer>& layers, const QStringList& load_warnings )
@@ -1014,8 +1018,10 @@ void US_MPI_JobConfig::validate()
    }
 
    // GA options configured through debug_text (so LIMS jobs and installation
-   //  defaults can set them without XML schema changes). Out-of-range or
-   //  unparseable values on a GA job are errors.
+   //  defaults can set them without XML schema changes). Invalid values in a
+   //  job's own debug_text are errors; invalid values in installation default
+   //  layers warn with their origin and fall back to the built-in default so a
+   //  bad site/env/build default does not abort every GA job.
    static const ParamSpec GA_DEBUG_PARAMS[] = {
       { "s_step", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },        { "k_step", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },
       { "bucket_soft", Kind::Int, M_GA, 0, 0, 2, nullptr },          { "bucket_lambda", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },
@@ -1037,7 +1043,16 @@ void US_MPI_JobConfig::validate()
          const QString problem = check_value( spec, value );
          if ( !problem.isEmpty() )
          {
-            errors << QString( "debug_text %1%2" ).arg( problem, source_suffix( spec.key ) );
+            US_DebugText::Source src = US_DebugText::Source::User;
+            dbg_res.source_of( spec.key, &src );
+            if ( src == US_DebugText::Source::User )
+            {
+               errors << QString( "debug_text %1" ).arg( problem );
+            }
+            else
+            {
+               warnings << QString( "debug_text %1: the default is used%2" ).arg( problem, source_suffix( spec.key ) );
+            }
          }
       }
    }

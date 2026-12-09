@@ -795,6 +795,8 @@ def run_job(name, case, args):
     env = dict(os.environ)
     env.pop("US3_DEBUG_DEFAULTS", None)
     env.pop("US3_DEBUG_DEFAULTS_FILE", None)
+    env["US3_DEBUG_DEFAULTS_IGNORE_BUILD"] = "1"
+    env["US3_DEBUG_DEFAULTS_IGNORE_SITE"] = "1"
     env.setdefault("OMPI_ALLOW_RUN_AS_ROOT", "1")
     env.setdefault("OMPI_ALLOW_RUN_AS_ROOT_CONFIRM", "1")
     env.setdefault("OMPI_MCA_rmaps_base_oversubscribe", "1")

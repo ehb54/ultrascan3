@@ -31,6 +31,8 @@ class US_AdvancedGuiTest : public QObject
       {
          qunsetenv( "US3_DEBUG_DEFAULTS" );
          qunsetenv( "US3_DEBUG_DEFAULTS_FILE" );
+         qputenv( "US3_DEBUG_DEFAULTS_IGNORE_BUILD", "1" );
+         qputenv( "US3_DEBUG_DEFAULTS_IGNORE_SITE", "1" );
          US_Settings::reload_debug_defaults();
          US_Settings::set_debug_text( QStringList() );
       }
