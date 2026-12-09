@@ -427,5 +427,30 @@ TEST_F( PersonVerifierLive, UpdatingAPersonWithAPasswordStillSetsThePassword )
    EXPECT_EQ( US_DB2::OK, changed ) << db->lastError().toStdString();
    EXPECT_TRUE( set ) << "a normal account's password is still set by the update";
 }
+
+TEST_F( PersonVerifierLive, AnAdminEditingAnotherPersonKeepsThatPersonsPasswordAndLastLogin )
+{
+   const int personID = storedRow( alice_guid ).value( 0 ).toInt();
+   ASSERT_GT( personID, 0 );
+   sql( QString( "UPDATE people SET lastLogin = '2020-01-02 03:04:05' WHERE personID = %1" ).arg( personID ) );
+
+   // The investigator window sends the signed-in user's own password with the update.
+   const int changed =
+      updatePerson( admin, personID, "Alice", "Shared", "alice@example.invalid", "555-0102", env( "ADMIN_PASSWORD" ) );
+   admin.rawQuery(
+      QString( "SELECT password = MD5( '%1' ), lastLogin = '2020-01-02 03:04:05', phone FROM people WHERE personID = %2" )
+         .arg( env( "ALICE_PASSWORD" ) )
+         .arg( personID ) );
+   const bool    next      = admin.next();
+   const bool    keptPw    = next && admin.value( 0 ).toInt() == 1;
+   const bool    keptLogin = next && admin.value( 1 ).toInt() == 1;
+   const QString phone     = next ? admin.value( 2 ).toString() : QString();
+
+   sql( QString( "UPDATE people SET phone = '' WHERE personID = %1" ).arg( personID ) );
+   EXPECT_EQ( US_DB2::OK, changed ) << admin.lastError().toStdString();
+   EXPECT_EQ( "555-0102", phone ) << "the update itself took effect";
+   EXPECT_TRUE( keptPw ) << "the person's password is not replaced by the admin's";
+   EXPECT_TRUE( keptLogin ) << "an admin's edit is not a login by that person";
+}
 #endif
 } // namespace
