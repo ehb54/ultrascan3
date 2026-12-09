@@ -144,9 +144,12 @@ endif()
 if(UNIX AND NOT APPLE)
     target_link_libraries(us_program_common INTERFACE OpenSSL::Crypto)
 endif()
-# windows with MSVC needs openssl applink shim to work properly at runtime
+# windows with MSVC needs openssl applink shim to work properly at runtime.
+# Only executables take it, so the program area libraries do not each compile
+# their own copy of applink.c.
 if(WIN32 AND MSVC AND TARGET OpenSSL::SSL AND TARGET OpenSSL::applink)
-    target_link_libraries(us_program_common INTERFACE OpenSSL::applink)
+    target_link_libraries(us_program_common INTERFACE
+        "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:OpenSSL::applink>")
 endif()
 
 # 2) Utils

@@ -1099,8 +1099,7 @@ void US_ExperGuiGeneral::sel_investigator( void )
 
       bool fromdisk         = US_Settings::debug_match( "protocolFromDisk" );
       bool load_db          = fromdisk ? false : use_db;
-      US_Passwd  pw;
-      std::unique_ptr<IUS_DB2> dbP = load_db ? US_DBProvider::open() : nullptr;
+      std::unique_ptr<IUS_DB2> dbP              = load_db ? US_DBProvider::open() : nullptr;
 
       US_ProtocolUtil::list_all( protdata, dbP.get() );
       //US_ProtocolUtil::list_all_auto( protdata, dbP );
@@ -2984,8 +2983,7 @@ qDebug() << "ASSIGNING INSTRUMENTS: " << instrument.name;
    cb_optima->clear();
    cb_optima->addItems( sl_optimas );
 
-   connect( cb_optima,    qOverload< int >( &QComboBox::activated ),
-            this,         &US_ExperGuiRotor::changeOptima );
+   connect( cb_optima, qOverload<int>( &QComboBox::activated ), this, &US_ExperGuiRotor::changeOptima, Qt::UniqueConnection );
 
    changeOptima(0);
 

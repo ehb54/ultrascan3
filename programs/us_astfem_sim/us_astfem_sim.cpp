@@ -293,7 +293,7 @@ int US_Astfem_Sim::init_from_args( const US_SimCliArgs& args )
          simparams.rotorcoeffs[0] = choice.coeff1;
          simparams.rotorcoeffs[1] = choice.coeff2;
          simparams.rotorCalID     = QString::number( choice.calibration.ID );
-         rotor_holes              = US_Rotor::holeCount( this->rotor, inputs_db.get() );
+         rotor_holes              = choice.holes;
       }
       else
       {

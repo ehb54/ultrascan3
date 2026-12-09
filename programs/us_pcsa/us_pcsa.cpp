@@ -784,7 +784,6 @@ DbgLv(1) << "SV:  Post-write tno rno" << tino << rino;
    if ( dbP != NULL )
    {
       dbP.reset();
-      dbP = nullptr;
    }
 
    reppath           = reppath + "/" + runID + "/";
@@ -1022,7 +1021,6 @@ DbgLv(1) << "Bottom" << dset.simparams.bottom << "rotorcoeffs"
    if ( dbP != NULL )
    {
       dbP.reset();
-      dbP = nullptr;
    }
 
    if ( analcd )

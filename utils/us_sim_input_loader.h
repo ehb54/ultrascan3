@@ -45,6 +45,8 @@ class US_UTIL_EXTERN US_SimInputLoader
             US_Rotor::RotorCalibration calibration;
             double                     coeff1 = 0.0;
             double                     coeff2 = 0.0;
+            //! The rotor's cell positions, or -1 when they are not known.
+            int                        holes  = -1;
       };
 
       //! \brief Find a rotor given as "c1:c2" coefficients, or as a rotor ID,
@@ -59,7 +61,7 @@ class US_UTIL_EXTERN US_SimInputLoader
       static bool rotorEntryMatches( const QString& entry, const QString& spec );
 
       //! \brief Parse "c1:c2" rotor coefficients; false when the argument is
-      //! not two colon-separated parts.
+      //! not two colon-separated finite numbers.
       static bool rotorCoefficients( const QString& spec, double& coeff1, double& coeff2 );
 };
 

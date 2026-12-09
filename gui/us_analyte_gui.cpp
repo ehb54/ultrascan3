@@ -3172,7 +3172,6 @@ void US_AnalyteMgrSettings::assign_investigator( int invID )
 // Get buffer components from DB and write to */etc/bufferComponents.xml
 void US_AnalyteMgrSettings::synch_components( void )
 {
-   US_Passwd pw;
    qApp->processEvents();
 DbgLv(1) << "setB:synchc read to HD from DB";
 

@@ -1082,7 +1082,6 @@ DbgLv(1) << "2DSA:SV: cusGrid" << cusGrid << "desc" << model.description;
    if ( dbP != NULL )
    {
       dbP.reset();
-      dbP = nullptr;
    }
 
    reppath           = reppath + "/" + runID + "/";
@@ -1465,7 +1464,6 @@ bool US_2dsa::prep_fit_dataset( int drow )
    if ( dbP != NULL )
    {
       dbP.reset();
-      dbP = nullptr;
    }
 
    return true;

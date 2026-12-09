@@ -24,7 +24,9 @@
 
 #include "us_db2.h"
 
+#include <QFile>
 #include <QString>
+#include <QTemporaryDir>
 
 #include <chrono>
 #include <memory>
@@ -152,6 +154,10 @@ class US_DB2_LiveTransaction : public ::testing::Test
       {
          if ( first )
          {
+            // An open transaction would keep the table from being dropped
+            QString ignored;
+            first->rollbackTransaction( ignored );
+            second->rollbackTransaction( ignored );
             first->rawQuery( QString( "DROP TABLE IF EXISTS %1" ).arg( table ) );
             first->rawQuery( QString( "DROP PROCEDURE IF EXISTS %1" ).arg( rollbackProcedure ) );
             first->rawQuery( QString( "DROP PROCEDURE IF EXISTS %1" ).arg( failingProcedure ) );
@@ -218,7 +224,6 @@ class US_DB2_LiveTransaction : public ::testing::Test
 TEST_F( US_DB2_LiveTransaction, RollbackAfterDeadlockNamesTheDeadlock )
 {
    US_DB2* victim = deadlock();
-   scalar( *victim, "SELECT 1" );
 
    QString error;
    EXPECT_FALSE( victim->rollbackTransaction( error ) );
@@ -409,8 +414,13 @@ TEST_F( US_DB2_LiveTransaction, CommitAfterSilentRollbackIsRefused )
    EXPECT_FALSE( first->commitTransaction( error ) );
    EXPECT_TRUE( error.contains( "may have been kept" ) ) << error.toStdString();
 
+   // Until the caller rolls back, a write would commit on its own
+   first->query( QString( "UPDATE %1 SET v = 1 WHERE id = 2" ).arg( table ) );
+   EXPECT_EQ( first->lastErrno(), IUS_DB2::DBERROR );
+
    EXPECT_FALSE( first->rollbackTransaction( error ) );
    EXPECT_EQ( scalar( *first, QString( "SELECT v FROM %1 WHERE id = 1" ).arg( table ) ), "0" );
+   EXPECT_EQ( scalar( *first, QString( "SELECT v FROM %1 WHERE id = 2" ).arg( table ) ), "0" );
 }
 
 // With innodb_rollback_on_timeout off, the default, a timeout undoes only the
@@ -498,3 +508,131 @@ TEST_F( US_DB2_LiveTransaction, StatusQueryKeepsTheServersReasonForARefusedCall 
 }
 #endif
 } // namespace
+
+// A statement that fails after a procedure's status set fails the call, with
+// the server's reason, however the call was made.
+TEST_F( US_DB2_LiveTransaction, AFailureAfterTheStatusSetFailsTheCall )
+{
+   const QString after_status = "us3_test_fails_after_status";
+   const QString after_data   = "us3_test_fails_after_data";
+   first->rawQuery( QString( "DROP PROCEDURE IF EXISTS %1" ).arg( after_status ) );
+   first->rawQuery(
+      QString( "CREATE PROCEDURE %1() BEGIN SELECT 0; INSERT INTO %2 VALUES ( 1, 0 ); END" ).arg( after_status, table ) );
+   first->rawQuery( QString( "DROP PROCEDURE IF EXISTS %1" ).arg( after_data ) );
+   first->rawQuery(
+      QString( "CREATE PROCEDURE %1() BEGIN SELECT 0; SELECT 7; INSERT INTO %2 VALUES ( 1, 0 ); END" ).arg( after_data, table ) );
+
+   EXPECT_EQ( first->statusQuery( QString( "CALL %1()" ).arg( after_status ) ), IUS_DB2::DBERROR );
+   EXPECT_TRUE( first->lastError().contains( "Duplicate" ) ) << first->lastError().toStdString();
+
+   first->query( QString( "CALL %1()" ).arg( after_data ) );
+   EXPECT_EQ( first->lastErrno(), IUS_DB2::DBERROR );
+   EXPECT_TRUE( first->lastError().contains( "Duplicate" ) ) << first->lastError().toStdString();
+   EXPECT_FALSE( first->next() );
+
+   first->rawQuery( QString( "DROP PROCEDURE %1" ).arg( after_status ) );
+   first->rawQuery( QString( "DROP PROCEDURE %1" ).arg( after_data ) );
+}
+
+// A deadlock after the status set rolls the transaction back: the call says
+// so, and nothing after it runs.
+TEST_F( US_DB2_LiveTransaction, ADeadlockAfterTheStatusSetStopsTheTransactionThere )
+{
+   const QString procedure = "us3_test_deadlocks_after_status";
+   first->rawQuery( QString( "DROP PROCEDURE IF EXISTS %1" ).arg( procedure ) );
+   first->rawQuery( QString( "CREATE PROCEDURE %1() BEGIN SELECT 0; "
+                             "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213; END" )
+                       .arg( procedure ) );
+
+   QString error;
+   ASSERT_TRUE( first->beginTransaction( error ) ) << error.toStdString();
+   EXPECT_EQ( first->statusQuery( QString( "CALL %1()" ).arg( procedure ) ), IUS_DB2::DBERROR );
+   EXPECT_TRUE( first->lastError().contains( "deadlock" ) ) << first->lastError().toStdString();
+
+   first->query( QString( "INSERT INTO %1 VALUES ( 3, 9 )" ).arg( table ) );
+   EXPECT_TRUE( first->lastError().contains( "deadlock" ) ) << first->lastError().toStdString();
+   EXPECT_FALSE( first->commitTransaction( error ) );
+   first->rollbackTransaction( error );
+   EXPECT_EQ( scalar( *second, QString( "SELECT COUNT(*) FROM %1 WHERE id = 3" ).arg( table ) ), "0" );
+
+   first->rawQuery( QString( "DROP PROCEDURE %1" ).arg( procedure ) );
+}
+
+// A blob is written to its file only when the whole call succeeded
+TEST_F( US_DB2_LiveTransaction, AFailedBlobReadWritesNoFile )
+{
+   const QString whole  = "us3_test_blob";
+   const QString failed = "us3_test_blob_then_fails";
+   for ( const QString& name : { whole, failed } )
+   {
+      first->rawQuery( QString( "DROP PROCEDURE IF EXISTS %1" ).arg( name ) );
+   }
+   first->rawQuery(
+      QString( "CREATE PROCEDURE %1( g TEXT, p TEXT, i INT ) BEGIN SELECT 0; SELECT 'abc', MD5( 'abc' ); END" ).arg( whole ) );
+   first->rawQuery( QString( "CREATE PROCEDURE %1( g TEXT, p TEXT, i INT ) BEGIN SELECT 0; SELECT 'abc', MD5( 'abc' ); "
+                             "INSERT INTO %2 VALUES ( 1, 0 ); END" )
+                       .arg( failed, table ) );
+
+   QTemporaryDir dir;
+   EXPECT_EQ( first->readBlobFromDB( dir.filePath( "whole" ), whole, 1 ), IUS_DB2::OK ) << first->lastError().toStdString();
+   EXPECT_TRUE( QFile::exists( dir.filePath( "whole" ) ) );
+   EXPECT_EQ( first->readBlobFromDB( dir.filePath( "failed" ), failed, 1 ), IUS_DB2::DBERROR );
+   EXPECT_TRUE( first->lastError().contains( "Duplicate" ) ) << first->lastError().toStdString();
+   EXPECT_FALSE( QFile::exists( dir.filePath( "failed" ) ) );
+
+   for ( const QString& name : { whole, failed } )
+   {
+      first->rawQuery( QString( "DROP PROCEDURE %1" ).arg( name ) );
+   }
+}
+
+// Every way of calling the database is refused once the transaction is lost,
+// and the scope object that owns it rolls it back on leaving.
+TEST_F( US_DB2_LiveTransaction, EveryCallIsRefusedUntilTheOwningScopeRollsBack )
+{
+   QTemporaryDir dir;
+   const QString file = dir.filePath( "blob" );
+   QFile         blob( file );
+   ASSERT_TRUE( blob.open( QIODevice::WriteOnly ) );
+   blob.write( "abc" );
+   blob.close();
+
+   QString error;
+   {
+      US_DB2Transaction scope( first.get() );
+      ASSERT_TRUE( scope.begin( error ) ) << error.toStdString();
+      first->statusQuery( QString( "CALL %1()" ).arg( committingProcedure ) );
+
+      EXPECT_EQ( first->statusQuery( QStringList{ silentProcedure } ), IUS_DB2::DBERROR );
+      EXPECT_TRUE( first->lastError().contains( "were not run" ) ) << first->lastError().toStdString();
+      EXPECT_EQ( first->functionQuery( QStringList{ "last_errno" } ), IUS_DB2::DBERROR );
+      EXPECT_EQ( first->writeBlobToDB( file, "us3_test_no_such_procedure", 1 ), IUS_DB2::DBERROR );
+      EXPECT_TRUE( first->lastError().contains( "were not run" ) ) << first->lastError().toStdString();
+      EXPECT_EQ( first->readBlobFromDB( dir.filePath( "out" ), "us3_test_no_such_procedure", 1 ), IUS_DB2::DBERROR );
+      EXPECT_TRUE( first->lastError().contains( "were not run" ) ) << first->lastError().toStdString();
+   }
+   EXPECT_FALSE( first->transactionActive() );
+   EXPECT_EQ( scalar( *first, "SELECT 1" ), "1" );
+}
+
+// A failed statement carries no server status, so when it rolled back first,
+// only the commit finds out. A write after that would commit on its own.
+TEST_F( US_DB2_LiveTransaction, NothingRunsAfterACommitFindsTheTransactionGone )
+{
+   const QString procedure = "us3_test_rolls_back_then_fails";
+   first->rawQuery( QString( "DROP PROCEDURE IF EXISTS %1" ).arg( procedure ) );
+   first->rawQuery( QString( "CREATE PROCEDURE %1() BEGIN ROLLBACK; SIGNAL SQLSTATE '45000'; END" ).arg( procedure ) );
+
+   QString error;
+   ASSERT_TRUE( first->beginTransaction( error ) ) << error.toStdString();
+   first->rawQuery( QString( "UPDATE %1 SET v = 1 WHERE id = 1" ).arg( table ) );
+   first->rawQuery( QString( "CALL %1()" ).arg( procedure ) );
+   EXPECT_FALSE( first->commitTransaction( error ) );
+
+   first->query( QString( "UPDATE %1 SET v = 1 WHERE id = 2" ).arg( table ) );
+   EXPECT_EQ( first->lastErrno(), IUS_DB2::DBERROR );
+   first->rollbackTransaction( error );
+   EXPECT_EQ( scalar( *second, QString( "SELECT v FROM %1 WHERE id = 2" ).arg( table ) ), "0" );
+
+   first->rawQuery( QString( "DROP PROCEDURE %1" ).arg( procedure ) );
+}

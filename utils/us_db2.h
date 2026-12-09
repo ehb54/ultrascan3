@@ -376,7 +376,7 @@ public:
     static int                   writeBlobFile( const QString& filename, const QByteArray& data, QString& error );
 
  private:
-    bool       connected;
+    bool       connected            = false;
     bool       inTransaction        = false;
     //! A deadlock in the open transaction, after which the server rolled it back.
     bool       rolledBackByDeadlock = false;
@@ -397,7 +397,7 @@ public:
 #ifndef NO_DB
     MYSQL*     db;
     MYSQL_RES* result;
-    MYSQL_ROW  row;
+    MYSQL_ROW  row = nullptr;
 #endif
     QString    email;
     QString    userPW;
@@ -405,7 +405,7 @@ public:
 
     QString    caFile;
     QString    error;
-    int        db_errno;
+    int            db_errno = NOT_CONNECTED;
     //! What lastServerErrno() returns.
     int            server_errno = 0;
 
@@ -442,7 +442,13 @@ public:
     //! \brief Reads the result sets \p sqlQuery still has pending, leaving
     //!        `result` alone, then checks whether it ended the transaction.
     //!        Sets statementEndedTransaction if it did.
-    void           finishResults( const QString& sqlQuery );
+    //! \return False, with the reason in `error`, when a statement after the
+    //!         results already read failed.
+    bool           finishResults( const QString& sqlQuery );
+
+    //! \brief Records a failure reading a statement's result sets, and returns
+    //!        why: the server's error, or that it rolled the transaction back.
+    QString        noteResultError();
 
     //! \brief After drainResults(): records whether the statement whose
     //!        results were drained ended the transaction, naming it.

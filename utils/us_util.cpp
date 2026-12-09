@@ -65,7 +65,8 @@ void US_Util::setGuidSource( QSharedPointer<US_GuidSource> source )
 
 QString US_Util::new_guid( void )
 {
-   // One copy, so the source cannot change between the check and the call.
+   // setGuidSource() runs at startup, before other threads create GUIDs, so
+   // the source is read without a lock.
    const QSharedPointer<US_GuidSource> source = guidSource();
    if ( source )
    {

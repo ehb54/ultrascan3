@@ -224,6 +224,43 @@ TEST_F( US_SimInputLoaderTest, ADatabaseRotorComesWithItsFirstCalibration )
    }
 }
 
+TEST_F( US_SimInputLoaderTest, ARotorWithoutACalibrationStillReportsItsCellPositions )
+{
+   ScriptedDb db;
+   scriptRotor( db );
+   db.answer( "get_abstractRotor_info 1", { { "guid", "AN50", "titanium", "8", "50000", "0", "6.5", "Beckman" } } );
+   db.answer( "get_rotor_calibration_profiles 3", {} );
+
+   US_SimInputLoader::RotorChoice choice;
+   QString                        error;
+   US_SimInputLoader::rotor( "3", &db, choice, error );
+   EXPECT_EQ( choice.holes, 8 ) << error.toStdString();
+}
+
+TEST_F( US_SimInputLoaderTest, AListThatCannotBeReadIsReportedAsSuch )
+{
+   QString    error;
+
+   ScriptedDb models;
+   models.fail( "get_model_desc 7" );
+   US_Model model;
+   EXPECT_FALSE( US_SimInputLoader::model( kModelGuid, &models, 7, model, error ) );
+   EXPECT_TRUE( error.contains( "model list could not be read: scripted failure" ) ) << error.toStdString();
+
+   ScriptedDb buffers;
+   buffers.fail( "get_buffer_desc 7" );
+   US_Buffer buffer;
+   EXPECT_FALSE( US_SimInputLoader::buffer( kBufferGuid, &buffers, 7, buffer, error ) );
+   EXPECT_TRUE( error.contains( "buffer list could not be read: scripted failure" ) ) << error.toStdString();
+
+   ScriptedDb rotors;
+   scriptRotor( rotors );
+   rotors.fail( "get_rotor_names 1" );
+   US_SimInputLoader::RotorChoice choice;
+   EXPECT_FALSE( US_SimInputLoader::rotor( "3", &rotors, choice, error ) );
+   EXPECT_TRUE( error.contains( "rotor list could not be read: scripted failure" ) ) << error.toStdString();
+}
+
 TEST_F( US_SimInputLoaderTest, ARotorThatCannotBeReadIsReported )
 {
    ScriptedDb db;
@@ -319,6 +356,10 @@ TEST_F( US_SimInputLoaderTest, RotorCoefficientsAreTwoNumbers )
    EXPECT_DOUBLE_EQ( c2, 5.7e-12 );
    EXPECT_FALSE( US_SimInputLoader::rotorCoefficients( "3", c1, c2 ) );
    EXPECT_FALSE( US_SimInputLoader::rotorCoefficients( "1:2:3", c1, c2 ) );
+   for ( const char* spec : { "C:\\rotor.xml", "1.0:", ":2.0", "nan:1.0", "1.0:inf" } )
+   {
+      EXPECT_FALSE( US_SimInputLoader::rotorCoefficients( spec, c1, c2 ) ) << spec;
+   }
 }
 
 TEST_F( US_SimInputLoaderTest, RotorEntriesMatchAnyWholePart )
@@ -343,6 +384,8 @@ TEST_F( US_SimInputLoaderTest, CoefficientsNeedNoRotorOrDatabase )
    EXPECT_DOUBLE_EQ( choice.coeff2, 2.0e-12 );
 }
 
+#ifndef NO_DB
+// Writing a local model needs database support
 TEST_F( US_SimInputLoaderTest, ALocalModelIsFoundByGuid )
 {
    QString path;
@@ -359,6 +402,7 @@ TEST_F( US_SimInputLoaderTest, ALocalModelIsFoundByGuid )
    EXPECT_FALSE( US_SimInputLoader::model( "no-such-guid", nullptr, -1, loaded, error ) );
    EXPECT_TRUE( error.contains( "no-such-guid" ) ) << error.toStdString();
 }
+#endif
 
 TEST_F( US_SimInputLoaderTest, AModelFilePathIsLoadedDirectly )
 {

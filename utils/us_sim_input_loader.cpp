@@ -7,6 +7,7 @@
 #include <QMap>
 #include <QObject>
 #include <QXmlStreamReader>
+#include <cmath>
 
 #include "us_settings.h"
 
@@ -43,6 +44,17 @@ bool unusable( IUS_DB2* db, QString& error )
       return false;
    }
    error = QObject::tr( "the database is not connected: %1" ).arg( db->lastError() );
+   return true;
+}
+
+// A listing query that failed says why; no rows is an empty list.
+bool listingFailed( IUS_DB2* db, const QString& what, QString& error )
+{
+   if ( db->lastErrno() == IUS_DB2::OK || db->lastErrno() == IUS_DB2::NOROWS )
+   {
+      return false;
+   }
+   error = QObject::tr( "the %1 list could not be read: %2" ).arg( what, db->lastError() );
    return true;
 }
 
@@ -129,6 +141,10 @@ bool US_SimInputLoader::model( const QString& spec, IUS_DB2* db, int investigato
    // A model GUID or ID among the investigator's models.
    QStringList ids;
    db->query( QStringList{ "get_model_desc", QString::number( investigator ) } );
+   if ( listingFailed( db, "model", error ) )
+   {
+      return false;
+   }
    while ( db->next() )
    {
       if ( db->value( 0 ).toString() == spec || db->value( 1 ).toString() == spec )
@@ -220,6 +236,10 @@ bool US_SimInputLoader::buffer( const QString& spec, IUS_DB2* db, int investigat
    // A buffer ID or GUID among the investigator's buffers, as the dialog lists them.
    QMap<QString, QString> listed;
    db->query( QStringList{ "get_buffer_desc", QString::number( investigator ) } );
+   if ( listingFailed( db, "buffer", error ) )
+   {
+      return false;
+   }
    while ( db->next() )
    {
       listed.insert( db->value( 0 ).toString(), db->value( 1 ).toString() );
@@ -267,8 +287,17 @@ bool US_SimInputLoader::rotorCoefficients( const QString& spec, double& coeff1, 
    {
       return false;
    }
-   coeff1 = parts[0].toDouble();
-   coeff2 = parts[1].toDouble();
+   // Only numbers, so that a path such as C:\rotor.xml is not taken for two
+   bool         ok1 = false;
+   bool         ok2 = false;
+   const double c1  = parts[0].toDouble( &ok1 );
+   const double c2  = parts[1].toDouble( &ok2 );
+   if ( !ok1 || !ok2 || !std::isfinite( c1 ) || !std::isfinite( c2 ) )
+   {
+      return false;
+   }
+   coeff1 = c1;
+   coeff2 = c2;
    return true;
 }
 
@@ -306,6 +335,10 @@ bool US_SimInputLoader::rotor( const QString& spec, IUS_DB2* db, RotorChoice& ch
       if ( db != nullptr )
       {
          db->query( QStringList{ "get_rotor_names", QString::number( lab.ID ) } );
+         if ( listingFailed( db, "rotor", error ) )
+         {
+            return false;
+         }
          while ( db->next() )
          {
             entries << db->value( 0 ).toString() + ":" + db->value( 1 ).toString() + ":" + QString::number( lab.ID );
@@ -347,6 +380,10 @@ bool US_SimInputLoader::rotor( const QString& spec, IUS_DB2* db, RotorChoice& ch
       error = QObject::tr( "rotor %1 could not be read" ).arg( rotorID );
       return false;
    }
+
+   // Read now: a rotor without a calibration profile leaves the database's
+   // last status at "no rows", where holeCount() reads the local files
+   choice.holes = US_Rotor::holeCount( choice.rotor, db );
 
    // The first calibration profile, as the dialog selects it.
    int calibrationID = -1;

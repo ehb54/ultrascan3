@@ -5,11 +5,16 @@ cd ..\gui
 nmake -nologo -f Makefile.Release
 
 rem Build shared program libraries before the programs that link them.
+rem Only these builds stop the script, since a failed area library leaves
+rem every program that links it unable to build.
 cd ..\programlibs
 for %%A in (data results analysis experiment gmp comproject) do (
   pushd %%A
   nmake -nologo -f Makefile.Release
-  if errorlevel 1 exit /b 1
+  if errorlevel 1 (
+    popd
+    exit /b 1
+  )
   popd
 )
 

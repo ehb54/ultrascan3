@@ -122,14 +122,13 @@ bool US_auditTrailGMP::eventFilter( QObject* obj, QEvent* event )
 // left untouched.
 void US_auditTrailGMP::refreshGMPReportsList( void )
 {
-  US_Passwd pw( this );
-  auto      db = US_DBProvider::open();
+   auto db = US_DBProvider::open( this );
 
-  if ( db->lastErrno() != US_DB2::OK )
-  {
-     QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
-     return;
-  }
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+      return;
+   }
 
   QProgressDialog progress( tr( "<b>Please Wait</b><br>Loading GMP runs from database..." ),
 			     tr( "Cancel" ), 0, 0, pdiag_autoflow_db );
@@ -226,15 +225,14 @@ void US_auditTrailGMP::loadGMPReport( void )
   // it instead of hitting the database and re-running the full scan again.
   if ( gmpReportsDBdata.isEmpty() )
     {
-      US_Passwd pw( this );
-      auto      db = US_DBProvider::open();
+       auto db = US_DBProvider::open( this );
 
-      if ( db->lastErrno() != US_DB2::OK )
-      {
-         QMessageBox::warning(
-            this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
-         return;
-      }
+       if ( db->lastErrno() != US_DB2::OK )
+       {
+          QMessageBox::warning(
+             this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+          return;
+       }
 
       // Show a busy progress dialog while the (potentially long) DB query runs.
       // Frameless + CustomizeWindowHint removes the title bar entirely, so there
@@ -461,9 +459,8 @@ int US_auditTrailGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDBd
 QMap< QString, QString> US_auditTrailGMP::read_autoflowGMPReportEsign_record( QString aID)
 {
   QMap< QString, QString> eSign_record;
-  
-  US_Passwd pw( this );
-  auto                    db = US_DBProvider::open();
+
+  auto                    db = US_DBProvider::open( this );
 
   if ( db->lastErrno() != US_DB2::OK )
     {
@@ -2141,8 +2138,7 @@ void US_auditTrailGMP::user_interactions_analysis_velmwl( QString              n
    //decisions, column 2 - speciesSelections)
    QString species_txt, species_html, species_html_gui;
    {
-      US_Passwd pw_sp( this );
-      auto      db_sp = US_DBProvider::open();
+      auto db_sp = US_DBProvider::open( this );
 
       if ( db_sp->lastErrno() == US_DB2::OK )
       {
@@ -2564,8 +2560,7 @@ void US_auditTrailGMP::read_reportLists_from_aprofile( QStringList & dropped_tri
   QString aprofile_xml;
   
   // Check DB connection
-  US_Passwd pw( this );
-  auto                    db = US_DBProvider::open();
+  auto                    db = US_DBProvider::open( this );
 
   if ( db->lastErrno() != US_DB2::OK )
   {
@@ -2766,8 +2761,7 @@ void US_auditTrailGMP::read_autoflowStatus_record( QString& importRIJson,
    analysisVelMwlJson.clear();
    analysisVelMwlts.clear();
 
-   US_Passwd pw( this );
-   auto      db = US_DBProvider::open();
+   auto db = US_DBProvider::open( this );
 
    if ( db->lastErrno() != US_DB2::OK )
    {
