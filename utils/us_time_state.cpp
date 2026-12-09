@@ -2,6 +2,8 @@
 #include "us_time_state.h"
 #include "us_settings.h"
 
+#include <cstring>
+
 #ifndef _TR_
 #define _TR_(a) QObject::tr(a)
 #endif
@@ -1247,10 +1249,10 @@ int US_TimeState::iword( char* cbuf )
 // Utility to extract a float (F4) from a data byte array.
 float US_TimeState::fword( char* cbuf )
 {
-   int    ival  = iword( cbuf );
-   int*   iptr  = &ival;
-   float* fptr  = (float*)iptr;
-   return *fptr;
+   int   ival = iword( cbuf );
+   float fval;
+   memcpy( &fval, &ival, sizeof( fval ) );
+   return fval;
 }
 
 // Utility to extract a double (F4) from a data byte array.
@@ -1263,8 +1265,7 @@ double US_TimeState::dword( char* cbuf )
 // Utility to extract a double (F8) from a data byte array.
 double US_TimeState::d8word( char* cbuf )
 {
-   int iwork[ 2 ];
-   double *dptr = (double*)iwork;
+   int iwork[2] = { 0, 0 };
    int ival     = iword( cbuf );
    int hx       = lit_endian ? 1 : 0;
    int lx       = 1 - hx;
@@ -1277,7 +1278,9 @@ double US_TimeState::d8word( char* cbuf )
    else
       iwork[ 0 ]   = ival;
 
-   return *dptr;
+   double dval;
+   memcpy( &dval, iwork, sizeof( dval ) );
+   return dval;
 }
 
 // Utility to store an integer as a half-word (I2) in a data byte array.

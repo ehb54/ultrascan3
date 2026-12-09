@@ -32,6 +32,10 @@ public:
      */
     ~QInstances();
 
+    // Owns a raw QLocalServer pointer; copying would double-delete it
+    QInstances( const QInstances& )            = delete;
+    QInstances& operator=( const QInstances& ) = delete;
+
     /*!
      * \brief Create a unique instance.
      * \return True if the instance was created successfully, otherwise false.

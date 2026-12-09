@@ -41,19 +41,19 @@ public:
     };
     
     QString  		cur_dir;  	//!< Currently selected i/p data directory
-    QLineEdit*    le_status;  //!< Status report LineEdit
-    int       		dbg_level;  //!< Debug level
-    int           nfile;      //! #  files to read
+    QLineEdit*          le_status = nullptr; //!< Status report LineEdit
+    int                 dbg_level = 0;       //!< Debug level
+    int                 nfile     = 0;       //! #  files to read
 
     // xml-data read by read_runxml()
     QString   		runID;      //!< Run ID
-    double        radius;     //! measured radius position as double
+    double              radius = 0.0; //! measured radius position as double
     QStringList		cellchans;   //! vector: cell and channel
     QStringList		samplenames; //! vector: sample name in corresponding channel
     QVector<double>	menisci;	    //! vector: solution meniscus
     QVector<double>	bottoms;	    //! vector: cell bottom
 
-    double 		Temperature;	//! measurement temperature
+    double              Temperature = 0.0; //! measurement temperature
 
 
     // data read from filenames
@@ -76,12 +76,12 @@ private:
     QVector< QVector< int > >    ex_wavelns;  //!< Export Wavelengths, ea. cc
     QStringList         fpaths;      	// Input file paths
     QStringList         fnames;      	// Input file names
-    int       ncelchn;             //!< Number of Cell/Channels
-    int       nlambda;             //!< Number of wavelengths (output)
-    int       nlamb_i;             //!< Number of wavelengths (raw input)
-    int       curccx;              //!< Current cell/chan index
-    int       slambda;             //!< Starting output lambda
-    int       elambda;             //!< Ending output lambda
+    int                          ncelchn = 0;   //!< Number of Cell/Channels
+    int                          nlambda = 0;   //!< Number of wavelengths (output)
+    int                          nlamb_i = 0;   //!< Number of wavelengths (raw input)
+    int                          curccx  = 0;   //!< Current cell/chan index
+    int                          slambda = 0;   //!< Starting output lambda
+    int                          elambda = 0;   //!< Ending output lambda
     QMap< QString, int >  counts;  //!< Map of counts ('File','Scan',...)
 
 private slots:

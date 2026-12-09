@@ -230,3 +230,46 @@ TEST_F( ReadUS3DiskTest, LeavesTripleGuidAndFilenameForTheExperimentToSupply )
    EXPECT_EQ( triples[0].tripleID, 0 );
    EXPECT_FALSE( triples[0].excluded );
 }
+
+TEST_F( ReadUS3DiskTest, ConvertLegacyDataInterferenceGapUsesNextReadingAndMarksInterpolated )
+{
+   US_DataIO::RawData defaultRaw;
+   EXPECT_EQ( defaultRaw.cell, 0 );
+   EXPECT_EQ( defaultRaw.channel, '\0' );
+
+   US_DataIO::BeckmanRawScan scan;
+   scan.description = "IP 0.001 gap regression";
+   scan.type        = 'P';
+   scan.channel     = 'A';
+   scan.cell        = 1;
+   scan.temperature = 20.0;
+   scan.rpm         = 45000.0;
+   scan.seconds     = 100.0;
+   scan.omega2t     = 1.0e8;
+   scan.rpoint      = 660.0;
+   scan.nz_stddev   = false;
+   // Uniform 0.001 cm grid with a missing point at 6.002 cm
+   scan.xvalues << 6.000 << 6.001 << 6.003 << 6.004;
+   scan.rvalues << 1.0 << 2.0 << 4.0 << 5.0;
+   scan.count = scan.xvalues.size();
+
+   QList<US_DataIO::BeckmanRawScan> rawLegacyData;
+   rawLegacyData << scan;
+   QVector<US_DataIO::RawData>   converted;
+   QList<US_Convert::TripleInfo> convertedTriples;
+
+   US_Convert::convertLegacyData( rawLegacyData, converted, convertedTriples, "IP", 5.0 );
+
+   ASSERT_EQ( converted.size(), 1 );
+   ASSERT_EQ( converted[0].scanData.size(), 1 );
+   const US_DataIO::Scan& outScan = converted[0].scanData[0];
+   ASSERT_EQ( outScan.rvalues.size(), 5 );
+   EXPECT_DOUBLE_EQ( outScan.rvalues[0], 1.0 );
+   EXPECT_DOUBLE_EQ( outScan.rvalues[1], 2.0 );
+   EXPECT_DOUBLE_EQ( outScan.rvalues[2], 4.0 );
+   EXPECT_DOUBLE_EQ( outScan.rvalues[3], 4.0 );
+   EXPECT_DOUBLE_EQ( outScan.rvalues[4], 5.0 );
+   ASSERT_FALSE( outScan.interpolated.isEmpty() );
+   // Index 2 (6.002 cm) is marked interpolated (bit 2 in byte 0, MSB-first or LSB-first non-zero).
+   EXPECT_NE( static_cast<unsigned char>( outScan.interpolated[0] ), 0u );
+}

@@ -323,3 +323,35 @@ TEST_F(US_TimeStateTest, ErrorMessageUnknown) {
     QString msg = timeState->error_message(999999);
     EXPECT_EQ(msg, "UNKNOWN");
 }
+
+TEST_F( US_TimeStateTest, FloatAndDoubleFieldsRoundTrip )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( filePath, 1.0, 0.0 ), 0 );
+   ASSERT_EQ( timeState->set_key( "f4key", "F4" ), 0 );
+   ASSERT_EQ( timeState->set_key( "f8key", "F8" ), 0 );
+
+   const float  expectedFloat  = 3.25f;
+   const double expectedDouble = 12345.6789012345;
+   ASSERT_EQ( timeState->set_value( "f4key", expectedFloat ), 0 );
+   ASSERT_EQ( timeState->set_value( "f8key", expectedDouble ), 0 );
+   ASSERT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->write_defs( 1.0 ), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
+
+   US_TimeState reader;
+   ASSERT_EQ( reader.open_read_data( filePath ), 0 );
+   ASSERT_EQ( reader.read_record(), 0 );
+
+   int          status    = -1;
+   const double readFloat = reader.time_dvalue( "f4key", &status );
+   EXPECT_EQ( status, 0 );
+   EXPECT_NEAR( readFloat, static_cast<double>( expectedFloat ), 1e-6 );
+
+   status                  = -1;
+   const double readDouble = reader.time_dvalue( "f8key", &status );
+   EXPECT_EQ( status, 0 );
+   EXPECT_DOUBLE_EQ( readDouble, expectedDouble );
+
+   EXPECT_EQ( reader.close_read_data(), 0 );
+}

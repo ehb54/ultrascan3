@@ -91,13 +91,13 @@ public:
     bool pseudo3d_pcsa_mw_d;          ///< Pseudo3D PCSA mw vs D mask.
 
     //Rest of parameters following from protocol: not used so far
-    int scan_number;                  ///< Number of scans.
-    double load_volume;               ///< Load volume.
-    double av_rotor_speed;            ///< Average rotor speed.
+    int                 scan_number    = 0;       ///< Number of scans.
+    double              load_volume    = 0.0;     ///< Load volume.
+    double              av_rotor_speed = 0.0;     ///< Average rotor speed.
     QString instrument_used;          ///< Instrument used.
     QString technician;               ///< Technician.
     QString data_owner;               ///< Data owner.
-    double av_temperature;            ///< Average temperature.
+    double              av_temperature = 0.0;     ///< Average temperature.
     QString rotor;                    ///< Rotor.
     QString calibration;              ///< Calibration.
 

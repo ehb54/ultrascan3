@@ -61,8 +61,8 @@ class US_UTIL_EXTERN US_ModelRecord
       QVector< double >     ri_noise;   //!< Computed RI noise
 
       US_Model              model;      //!< Computed model
-      US_DataIO::RawData    sim_data;   //!< Simulation data from this fit
-      US_DataIO::RawData    residuals;  //!< Residuals data from this fit
+      US_DataIO::RawData    sim_data{}; //!< Simulation data from this fit
+      US_DataIO::RawData    residuals{}; //!< Residuals data from this fit
 
       //! \brief A test for ordering model descriptions. Sort by variance.
       bool operator< ( const US_ModelRecord& mrec ) const

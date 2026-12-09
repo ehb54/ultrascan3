@@ -361,11 +361,11 @@ class US_UTIL_EXTERN US_AstfemMath
       class MfemScan
       {
          public:
-         double            time;        //!< Time of the scan
-         double            omega_s_t;   //!< Omega^2 t 
-         double            temperature; //!< Temperature at the time of the scan
-         double            rpm;         //!< Rotor speed
-         QVector< double > conc;        //!< List of concentration values
+            double          time        = 0.0; //!< Time of the scan
+            double          omega_s_t   = 0.0; //!< Omega^2 t
+            double          temperature = 0.0; //!< Temperature at the time of the scan
+            double          rpm         = 0.0; //!< Rotor speed
+            QVector<double> conc;              //!< List of concentration values
       };
 
       //! \brief A data set comprised of scans from one sample

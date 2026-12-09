@@ -390,8 +390,17 @@ DbgLv(1) << "ASC:      defined: nasubm" << nasubm;
       sv_nnls_b.clear();
    }
 
-   lgv           = 0  -(int)qFloor( log10( varmx ) );
-   lgx           = -1 -(int)qFloor( log10( xnomx ) );
+   // A zero maximum (no alphas, or a perfect fit) has no logarithm: no scaling
+   lgv = 0;
+   lgx = 0;
+   if ( varmx > 0.0 )
+   {
+      lgv = 0 - (int) qFloor( log10( varmx ) );
+   }
+   if ( xnomx > 0.0 )
+   {
+      lgx = -1 - (int) qFloor( log10( xnomx ) );
+   }
    vscl          = qPow( 10.0, lgv );
    xscl          = qPow( 10.0, lgx );
 DbgLv(1) << "Log-varia Log-xnorm" << lgv << lgx << "vscl xscl" << vscl << xscl;

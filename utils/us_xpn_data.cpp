@@ -1965,12 +1965,12 @@ DbgLv(1) << "XpDa:LdMw:      NEW triple" << triple << trnode;
    ncell    = cells    .size();
    nchan    = chans    .size();
    ncelchn  = cellchans.size();
-   nlambda  = wavelns  .size();;
-   slambda  = wavelns[ 0 ];
-   elambda  = wavelns[ nlambda - 1 ];
-DbgLv(1) << "XpDa:LdMw: ncell nchan nlambda" << ncell << nchan << nlambda;
-DbgLv(1) << "XpDa:LdMw:   ncelchn ntriple" << ncelchn << ntriple;
-DbgLv(1) << "XpDa:LdMw:   wlns size" << wavelns.size();
+   nlambda  = wavelns.size();
+   slambda  = ( nlambda > 0 ) ? wavelns[0] : 0;
+   elambda  = ( nlambda > 0 ) ? wavelns[nlambda - 1] : 0;
+   DbgLv( 1 ) << "XpDa:LdMw: ncell nchan nlambda" << ncell << nchan << nlambda;
+   DbgLv( 1 ) << "XpDa:LdMw:   ncelchn ntriple" << ncelchn << ntriple;
+   DbgLv( 1 ) << "XpDa:LdMw:   wlns size" << wavelns.size();
 
    QString stat_text = tr( "%1 triples loaded from %2 ..." )
                       .arg( ntriple ).arg( runID );

@@ -98,7 +98,7 @@ class TerminalOutput
    public:
       explicit TerminalOutput( int input_fd )
       {
-         char name[PATH_MAX];
+         char name[PATH_MAX] = {};
          if ( ttyname_r( input_fd, name, sizeof name ) == 0 )
          {
             fd = open( name, O_WRONLY | O_NOCTTY | O_CLOEXEC );

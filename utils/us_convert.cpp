@@ -252,7 +252,7 @@ int US_Convert::saveToDisk(
       return NODATA;
 
    // Write the data
-   int status;
+   int         status = US_DataIO::OK;
 
    // Make sure directory is empty
    QDir d( dirname );
@@ -620,6 +620,12 @@ qDebug() << "Cvt:  rad" << radius << "rCount" << rCount << radius_count;
             else if ( radius > rLast || k >= rCount ) // After the last
             {
                rvalue = ccwLegacyData[ i ].rvalues[ rCount - 1 ];
+               setInterpolated( interpolated, j );
+            }
+
+            else // A gap between readings: take the next actual reading
+            {
+               rvalue = ccwLegacyData[i].rvalues[k];
                setInterpolated( interpolated, j );
             }
 
