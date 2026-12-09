@@ -19,6 +19,8 @@ on:
   schedule:
     - cron: '20 18 * * 1'
 
+permissions: {}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name  || github.run_id }}
   cancel-in-progress: true
@@ -28,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest  # windows-latest || macos-latest
     name: Get changed files
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       # reference: https://github.com/tj-actions/changed-files#outputs-
@@ -39,16 +42,19 @@ jobs:
       mpi: ${{ steps.changed-files.outputs.mpi_any_modified == 'true' }}
       common: ${{ steps.changed-files.outputs.common_any_modified == 'true' }}
       programs: ${{ steps.changed-files.outputs.programs_any_modified == 'true' }}
+      cmake: ${{ steps.changed-files.outputs.cmake_any_modified == 'true' }}
       changed_programs: ${{ steps.changed-programs.outputs.all_changed_files }}
+      runner: ${{ steps.resolve.outputs.runner }}
+      container: ${{ steps.resolve.outputs.container }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 1
       - name: Get changed files
         if: ${{ github.event_name != 'schedule' || !env.ACT }}
         id: changed-files
-        uses: tj-actions/changed-files@v47
+        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
         with:
           files_yaml: |
             workflow: &workflow
@@ -88,10 +94,27 @@ jobs:
               - us_somo/**
               - admin/codeql/docker/local.pri.somo
               - *workflow
+            # CMake build and pinned toolchain inputs used by the Qt6 analyze-app/analyze-hpc jobs.
+            cmake: &cmake
+              - .github/actions/resolve-toolchain/**
+              - .github/actions/setup-toolchain/**
+              - scripts/resolve-toolchain.py
+              - scripts/fetch-toolchain.sh
+              - scripts/bootstrap-linux.sh
+              - scripts/build-toolchain.sh
+              - buildsys/**
+              - vcpkg.json
+              - vcpkg-configuration.json
+              - CMakePresets.json
+              - CMakeLists.txt
+              - programs/CMakeLists.txt
+              - admin/cmake/**
+              - '**/*.cmake'
+              - *workflow
       - name: Get changed programs
         if: ${{ github.event_name != 'schedule' || !env.ACT }}
         id: changed-programs
-        uses: tj-actions/changed-files@v47
+        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
         with:
           files: |
             programs/**
@@ -99,6 +122,13 @@ jobs:
             programs/us_mpi_analysis/**
           separator: " "
           json: false
+      - name: Resolve toolchain
+        id: resolve
+        if: ${{ github.event_name == 'schedule' || github.event.act == 'true' || steps.changed-files.outputs.cmake_any_modified == 'true' || steps.changed-files.outputs.programs_any_modified == 'true' || steps.changed-files.outputs.mpi_any_modified == 'true' }}
+        uses: ./.github/actions/resolve-toolchain
+        with:
+          target: ubuntu2404-x64
+          check_freshness: "true"
   analyze-mpi:
     needs: [ changed-files ]
     name: Analyze mpi
@@ -115,8 +145,6 @@ jobs:
         language: [ cpp ]
         container:
           - "ehb1/usbuildtest:ubuntu22.04-qt5.15.10-qwt6.3.0"
-          - "ehb1/usbuildtest:ubuntu24.04-qt6.8.3-qwt6.3.0"
-          - "ehb1/usbuildtest:ubuntu24.04-qt6.10.0-qwt6.3.0"
 
     # Specify the container in which actions will run
     container:
@@ -124,13 +152,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 1
       - name: Allow CI to access repo directory
         run: git config --global --add safe.directory /__w/ultrascan3/ultrascan3
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: ${{ matrix.language }}
           # These jobs perform a manual build (not autobuild), so say so.
@@ -158,7 +186,7 @@ jobs:
           make -j$(( $(nproc) + 1 ))
           cd ../..
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
 
   analyze-gui:
     needs: [ changed-files ]
@@ -175,8 +203,6 @@ jobs:
         language: [ cpp ]
         container:
           - "ehb1/usbuildtest:ubuntu22.04-qt5.15.10-qwt6.3.0"
-          - "ehb1/usbuildtest:ubuntu24.04-qt6.8.3-qwt6.3.0"
-          - "ehb1/usbuildtest:ubuntu24.04-qt6.10.0-qwt6.3.0"
 
     # Specify the container in which actions will run
     container:
@@ -184,13 +210,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 1
       - name: Allow CI to access repo directory
         run: git config --global --add safe.directory /__w/ultrascan3/ultrascan3
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: ${{ matrix.language }}
           # These jobs perform a manual build (not autobuild), so say so.
@@ -275,7 +301,7 @@ jobs:
             fi
           done
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
 
   analyze-somo:
     needs: [ changed-files ]
@@ -293,7 +319,6 @@ jobs:
         language: [ cpp ]
         container:
           - "ehb1/usbuildtest:ubuntu22.04-qt5.15.10-qwt6.3.0"
-          - "ehb1/usbuildtest:ubuntu24.04-qt6.8.3-qwt6.3.0"
           - "ehb1/usbuildtest:ubuntu24.04-qt6.10.0-qwt6.3.0"
 
     # Specify the container in which actions will run
@@ -302,13 +327,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 1
       - name: Allow CI to access repo directory
         run: git config --global --add safe.directory /__w/ultrascan3/ultrascan3
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: ${{ matrix.language }}
           # These jobs perform a manual build (not autobuild), so say so.
@@ -347,19 +372,157 @@ jobs:
           qmake us_somo.pro
           make -j$(( $(nproc) + 1 ))
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+
+  # Qt6 is analyzed with the CMake build inside the pinned toolchain container
+  # (buildsys/toolchain.lock.json), so the analyzed dependency stack is the
+  # one release builds ship. CMake configure restores vcpkg packages before
+  # CodeQL init, so only UltraScan3 sources are traced.
+  analyze-app:
+    needs: [ changed-files ]
+    name: Analyze app (cpp, CMake Qt6 toolchain)
+    runs-on: ${{ needs.changed-files.outputs.runner }}
+    timeout-minutes: 240
+    container:
+      image: ${{ needs.changed-files.outputs.container }}
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+
+    if: ${{ needs.changed-files.outputs.programs == 'true' || needs.changed-files.outputs.cmake == 'true' || github.event_name == 'schedule' || github.event.act == 'true' }}
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 1
+      - name: Set up dependency toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          export_vcpkg_env: "true"
+      - name: Calculate Build Targets
+        id: calc-targets
+        env:
+          CHANGED_FILES: ${{ needs.changed-files.outputs.changed_programs }}
+          LIBS_CHANGED: ${{ needs.changed-files.outputs.utils == 'true' || needs.changed-files.outputs.qwtplot3d == 'true' || needs.changed-files.outputs.gui == 'true' }}
+          COMMON_CHANGED: ${{ needs.changed-files.outputs.workflow == 'true' || needs.changed-files.outputs.common == 'true' || needs.changed-files.outputs.cmake == 'true' }}
+          FORCE_ALL: ${{ github.event_name == 'schedule' || github.event_name == 'push' || github.event.act == 'true' }}
+        run: |
+          set -euo pipefail
+          targets=()
+          if [ "$FORCE_ALL" = "true" ] || [ "$COMMON_CHANGED" = "true" ] || [ "$LIBS_CHANGED" = "true" ]; then
+            echo "Global rebuild with all programs"
+          elif [ -n "$CHANGED_FILES" ]; then
+            read -r -a changed_files <<< "$CHANGED_FILES"
+            # Resolve program paths and transitive dependents from the program-area graph.
+            while IFS= read -r dir; do
+              # Ninja exposes a <dir>/all target per CMake subdirectory, which
+              # avoids mapping directory names to executable target names.
+              if [ -n "$dir" ] && [ -f "$dir/CMakeLists.txt" ]; then
+                targets+=("$dir/all")
+              fi
+            done < <(python3 scripts/check-program-libraries.py --affected-programs "${changed_files[@]}" | sort -u)
+          fi
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "No specific program targets found. Default to all."
+            targets=(all)
+          fi
+          echo "Final Build List: ${targets[*]}"
+          echo "build_list=${targets[*]}" >> "$GITHUB_OUTPUT"
+      - name: Configure (restore vcpkg dependencies)
+        run: |
+          cmake --preset linux-debug-qt6 \
+            -DBUILD_DOCUMENTATION=OFF \
+            -DVCPKG_ROOT="$VCPKG_ROOT" \
+            -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          languages: cpp
+          build-mode: manual
+          # Matrix legs and jobs build the same language concurrently; see the
+          # qmake jobs above for why TRAP caching stays disabled.
+          trap-caching: false
+      - name: Build
+        env:
+          TARGETS: ${{ steps.calc-targets.outputs.build_list }}
+        run: |
+          read -r -a targets <<< "$TARGETS"
+          LD_LIBRARY_PATH="${PWD}/build/linux-debug-qt6/vcpkg_installed/x64-linux-dynamic/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
+            cmake --build --preset build-linux-debug-qt6 --target "${targets[@]}" --parallel "$(nproc)"
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          category: "/language:cpp/build:cmake-app-qt6"
+
+  analyze-hpc:
+    needs: [ changed-files ]
+    name: Analyze hpc (cpp, CMake Qt6 toolchain)
+    runs-on: ${{ needs.changed-files.outputs.runner }}
+    timeout-minutes: 90
+    container:
+      image: ${{ needs.changed-files.outputs.container }}
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+
+    if: ${{ needs.changed-files.outputs.mpi == 'true' || needs.changed-files.outputs.cmake == 'true' || github.event_name == 'schedule' || github.event.act == 'true' }}
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 1
+      - name: Set up dependency toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          export_vcpkg_env: "true"
+          hpc: "true"
+      - name: Configure (restore vcpkg dependencies)
+        run: |
+          cmake --preset linux-hpc-release-qt6 \
+            -DVCPKG_ROOT="$VCPKG_ROOT" \
+            -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          languages: cpp
+          build-mode: manual
+          trap-caching: false
+      - name: Build
+        run: |
+          LD_LIBRARY_PATH="${PWD}/build/linux-hpc-release-qt6/vcpkg_installed/x64-linux-dynamic/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
+            cmake --build --preset build-linux-hpc-release-qt6 --target us_mpi_analysis --parallel "$(nproc)"
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          category: "/language:cpp/build:cmake-hpc-qt6"
 
   check-status:
     if: always()
-    needs: [ analyze-mpi, analyze-gui, analyze-somo ]
+    needs: [ changed-files, analyze-mpi, analyze-gui, analyze-somo, analyze-app, analyze-hpc ]
     name: Check CodeQL job statuses
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
       - name: Check statuses
         run: |
+          echo "Changed files job status: ${{ needs.changed-files.result }}"
           echo "Analyze MPI job status: ${{ needs.analyze-mpi.result }}"
           echo "Analyze GUI job status: ${{ needs.analyze-gui.result }}"
           echo "Analyze SOMO job status: ${{ needs.analyze-somo.result }}"
+          echo "Analyze APP (CMake Qt6) job status: ${{ needs.analyze-app.result }}"
+          echo "Analyze HPC (CMake Qt6) job status: ${{ needs.analyze-hpc.result }}"
           RESULTS='${{ toJson(needs) }}'
           # Check for failures
           if echo $RESULTS | grep -q '"result": "failure"'; then
