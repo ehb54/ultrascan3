@@ -27,7 +27,8 @@ on:
           - macos-intel
           - windows
           - oraclelinux8
-          - linux          # ubuntu + oraclelinux8
+          - oraclelinux10
+          - linux          # ubuntu + oraclelinux8 + oraclelinux10
           - macos          # macos-arm + macos-intel
 
       clean_tier:
@@ -108,6 +109,8 @@ jobs:
             {"target": "ubuntu2404-x64",   "profile": "HPC", "label": "Ubuntu 24.04 HPC",   "platform": "HPC-Ubuntu-24.04-x86_64", "groups": ["ubuntu", "linux"]},
             {"target": "oraclelinux8-x64", "profile": "APP", "label": "Oracle Linux 8 APP", "platform": "RHEL-8-x86_64",           "groups": ["oraclelinux8", "linux"]},
             {"target": "oraclelinux8-x64", "profile": "HPC", "label": "Oracle Linux 8 HPC", "platform": "HPC-RHEL-8-x86_64",       "groups": ["oraclelinux8", "linux"]},
+            {"target": "oraclelinux10-x64", "profile": "APP", "label": "Oracle Linux 10 APP", "platform": "RHEL-10-x86_64",         "groups": ["oraclelinux10", "linux"]},
+            {"target": "oraclelinux10-x64", "profile": "HPC", "label": "Oracle Linux 10 HPC", "platform": "HPC-RHEL-10-x86_64",     "groups": ["oraclelinux10", "linux"]},
             {"target": "macos-arm64",      "profile": "APP", "label": "macOS arm64 APP",    "platform": "macOS-arm64",             "groups": ["macos-arm", "macos"]},
             {"target": "macos-x64",        "profile": "APP", "label": "macOS x86_64 APP",   "platform": "macOS-x86_64",            "groups": ["macos-intel", "macos"]},
             {"target": "windows-x64",      "profile": "APP", "label": "Windows x86_64 APP", "platform": "Windows-x86_64",          "groups": ["windows"]},

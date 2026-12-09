@@ -135,6 +135,8 @@ jobs:
           - { target: ubuntu2404-x64,   profile: HPC, label: "Ubuntu 24.04 HPC",     platform: HPC-Ubuntu-24.04-x86_64 }
           - { target: oraclelinux8-x64, profile: APP, label: "Oracle Linux 8 APP",   platform: RHEL-8-x86_64 }
           - { target: oraclelinux8-x64, profile: HPC, label: "Oracle Linux 8 HPC",   platform: HPC-RHEL-8-x86_64 }
+          - { target: oraclelinux10-x64, profile: APP, label: "Oracle Linux 10 APP", platform: RHEL-10-x86_64 }
+          - { target: oraclelinux10-x64, profile: HPC, label: "Oracle Linux 10 HPC", platform: HPC-RHEL-10-x86_64 }
           - { target: macos-arm64,      profile: APP, label: "macOS arm64 APP",      platform: macOS-arm64 }
           - { target: macos-x64,        profile: APP, label: "macOS x86_64 APP",     platform: macOS-x86_64 }
           - { target: windows-x64,      profile: APP, label: "Windows x86_64 APP",   platform: Windows-x86_64 }
@@ -223,6 +225,12 @@ jobs:
           cp_first "artifacts/nightly-${GITHUB_RUN_ID}-HPC-RHEL-8-x86_64/UltraScan3-HPC-*-Linux-*.tar.xz" \
             "us3-HPC-redhat-8.10-x86_64-${LABEL}.tar.xz"
 
+          # Oracle Linux 10 / RHEL 10 (.tar.xz from build system)
+          cp_first "artifacts/nightly-${GITHUB_RUN_ID}-RHEL-10-x86_64/UltraScan3-*-Linux-*.tar.xz" \
+            "us3-redhat-10-x86_64-${LABEL}.tar.xz"
+          cp_first "artifacts/nightly-${GITHUB_RUN_ID}-HPC-RHEL-10-x86_64/UltraScan3-HPC-*-Linux-*.tar.xz" \
+            "us3-HPC-redhat-10-x86_64-${LABEL}.tar.xz"
+
           echo "Assets ready:"
           ls -lh release-assets/
 
@@ -266,7 +274,9 @@ jobs:
           | \`us3-ubuntu-24.04-x86_64-${LABEL}.tar.xz\`               | Ubuntu 24.04 x86_64         | Desktop |
           | \`us3-HPC-ubuntu-24.04-x86_64-${LABEL}.tar.xz\`           | Ubuntu 24.04 x86_64         | HPC/MPI |
           | \`us3-redhat-8.10-x86_64-${LABEL}.tar.xz\`               | Oracle Linux 8 / RHEL 8 x86_64 | Desktop |
-          | \`us3-HPC-redhat-8.10-x86_64-${LABEL}.tar.xz\`           | Oracle Linux 8 / RHEL 8 x86_64 | HPC/MPI |"
+          | \`us3-HPC-redhat-8.10-x86_64-${LABEL}.tar.xz\`           | Oracle Linux 8 / RHEL 8 x86_64 | HPC/MPI |
+          | \`us3-redhat-10-x86_64-${LABEL}.tar.xz\`                 | Oracle Linux 10 / RHEL 10 x86_64 | Desktop |
+          | \`us3-HPC-redhat-10-x86_64-${LABEL}.tar.xz\`             | Oracle Linux 10 / RHEL 10 x86_64 | HPC/MPI |"
 
           if gh release view nightly >/dev/null 2>&1; then
             # Capture the old asset names before uploading anything. The new
