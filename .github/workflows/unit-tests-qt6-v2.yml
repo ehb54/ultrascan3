@@ -16,18 +16,11 @@ on:
         required: false
         default: false
         type: boolean
-  workflow_call:
-    inputs:
-      ref:
-        description: "Branch, tag, or SHA to test (defaults to workflow ref)"
-        required: false
-        default: ""
-        type: string
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || inputs.ref || github.ref_name || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -44,18 +37,20 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ inputs.ref || '' }}
           fetch-depth: 1
       - name: Get changed files
-        if: ${{ !( github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' ) || !env.ACT }}
+        if: ${{ !( github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ) || !env.ACT }}
         id: changed-files
         uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
         with:
           files_yaml: |
             relevant:
               - .github/workflows/unit-tests-qt6-v2.yml
+              - .github/workflows/toolchain-build.yml
               - .github/actions/resolve-toolchain/**
               - .github/actions/setup-toolchain/**
+              - .dockerignore
+              - qwtplot3d/**
               - utils/**.c
               - utils/**.cpp
               - utils/**.h
@@ -72,6 +67,7 @@ jobs:
               - test/**
               - scripts/check-gtest-filter.sh
               - scripts/build.sh
+              - scripts/build-toolchain.sh
               - scripts/fetch-toolchain.sh
               - scripts/bootstrap-linux.sh
               - scripts/resolve-toolchain.py
@@ -90,7 +86,7 @@ jobs:
               - .github/actions/build-package/**
       - name: Resolve toolchain
         id: resolve
-        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || github.event.act == 'true' || steps.changed-files.outputs.relevant_any_modified == 'true' }}
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.act == 'true' || steps.changed-files.outputs.relevant_any_modified == 'true' }}
         uses: ./.github/actions/resolve-toolchain
         with:
           target: ubuntu2404-x64
@@ -103,7 +99,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || github.event.act == 'true' || needs.changed-files.outputs.relevant == 'true' }}
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.act == 'true' || needs.changed-files.outputs.relevant == 'true' }}
 
     container:
       image: ${{ needs.changed-files.outputs.container }}
@@ -116,7 +112,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ inputs.ref || '' }}
           fetch-depth: 1
 
       - name: Set up dependency toolchain
@@ -151,13 +146,11 @@ jobs:
             exit "$RESULT"
           fi
 
-          _vcpkg_prefix="${PWD}/build/linux-debug-qt6/vcpkg_installed/x64-linux-dynamic"
-          echo "LD_LIBRARY_PATH=${_vcpkg_prefix}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" >> "$GITHUB_ENV"
-          echo "QT_PLUGIN_PATH=${_vcpkg_prefix}/Qt6/plugins" >> "$GITHUB_ENV"
-
       - name: Build
         run: |
           set -o pipefail
+          _vcpkg_lib="${PWD}/build/linux-debug-qt6/vcpkg_installed/x64-linux-dynamic/lib"
+          export LD_LIBRARY_PATH="${_vcpkg_lib}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
           cmake --build --preset build-linux-debug-qt6 --parallel "$(nproc)" 2>&1 | tee build.log
 
       - name: Run tests
@@ -167,6 +160,9 @@ jobs:
           TEST_FILTER: ${{ inputs.test_filter }}
         run: |
           set -o pipefail
+          _vcpkg_prefix="${PWD}/build/linux-debug-qt6/vcpkg_installed/x64-linux-dynamic"
+          export LD_LIBRARY_PATH="${_vcpkg_prefix}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          export QT_PLUGIN_PATH="${_vcpkg_prefix}/Qt6/plugins"
           cd build/linux-debug-qt6
 
           echo '=== TEST SUITE STATISTICS ==='
