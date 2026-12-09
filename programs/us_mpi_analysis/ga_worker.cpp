@@ -1562,7 +1562,7 @@ void US_MPI_Analysis::solutes_from_gene( Gene& solutes, int nsols )
 
 
 // Grid of each bucket and, for soft buckets, the range beyond it.
-//  s_step, k_step (job parameters, > 0):  absolute grid step in s and f/f0,
+//  s_step, k_step (debug_text, > 0):  absolute grid step in s and f/f0,
 //   rounded so that the grid ends on the bucket edges;  otherwise s_grid,
 //   k_grid points per bucket (default 100).
 //  bucket_soft:  0 hard buckets (default);  1 soft walls (no penalty inside
@@ -1707,7 +1707,7 @@ double US_MPI_Analysis::bucket_penalty( const Gene& gene, int npoints )
 // Per-solute simulation cache of a GA rank, kept over generations and Monte
 //  Carlo iterations (the key does not depend on the data readings).  Only a
 //  fallback:  a GA uses the cache shared by the node's ranks, sized by the
-//  job parameters sim_cache_mb and sim_cache_lru (create_sim_cache).  Made
+//  debug_text sim_cache_mb and sim_cache_lru (create_sim_cache).  Made
 //  here only if that cache was wanted but its shared window could not be
 //  allocated, with the same size per rank.
 void US_MPI_Analysis::setup_ga_simcache( void )

@@ -482,37 +482,40 @@ MISPLACED = [(1.5, 3.5, 1.0, 1.6), (3.5, 4.2, 1.3, 2.0), (5.5, 8.5, 1.7, 2.6)]
 GA_LONGER = {"population": "60", "generations": "40", "regularization": "0"}
 
 
-def ga_feature(params=None, base_params=None, **changes):
+def ga_feature(params=None, base_params=None, debug_text="", **changes):
     merged = dict(GA_PARAMS, **(base_params or {}), **(params or {}))
+    if debug_text:
+        own = merged.get("debug_text", "")
+        merged["debug_text"] = ",".join(t for t in (own, debug_text) if t)
     return input_case("ga_np2", params=merged, debug_log=True, **changes)
 
 
 FEATURE_CASES = {
     # The simulation cache must not change the fit, in any configuration
     "feature_cache_off": ga_feature(
-        {"sim_cache_mb": "0"},
+        debug_text="sim_cache_mb=0",
         expect={"same_as": "ga_np2", "log_absent": "Simulation cache:"}),
     "feature_cache_default_policy": ga_feature(
-        {"sim_cache_lru": "0"},
+        debug_text="sim_cache_lru=0",
         expect={"same_as": "ga_np2", "log": "Simulation cache:"}),
     # Evicting must not change the fit either:  the smallest cap, in a run
     #  that needs about 46 MB of simulations
     "feature_cache_large": ga_feature(
         base_params=GA_LONGER, expect={"log": r" 0 evicted, 0 rejected"}),
     "feature_cache_small": ga_feature(
-        {"sim_cache_mb": "16"}, base_params=GA_LONGER,
+        debug_text="sim_cache_mb=16", base_params=GA_LONGER,
         expect={"same_as": "feature_cache_large",
                 "log": r"[1-9]\d* evicted, 0 rejected"}),
     "feature_cache_reused": ga_feature(
         expect={"same_as": "ga_np2", "log_min": {r"simulations reused \((\d+\.\d+)%\)": 20.0}}),
     # Normal equations:  same quality, agreement with QR for every gene
     "feature_normal": ga_feature(
-        {"ga_normal": "1"},
+        debug_text="ga_normal=1",
         expect={"loose_vs": "ga_np2",
                 "log_min": {r"(\d+) fitness values from the normal equations": 1},
                 "log": r" 0 from QR"}),
     "feature_normal_check": ga_feature(
-        {"ga_normal": "1", "ga_normal_check": "1"},
+        debug_text="ga_normal=1,ga_normal_check=1",
         expect={"loose_vs": "ga_np2",
                 "log_max": {r"max rel\. variance diff\. ([\d.eE+-]+)": 1.0e-7,
                             r"max conc\. diff\. / total ([\d.eE+-]+)": 1.0e-5}}),
@@ -521,17 +524,17 @@ FEATURE_CASES = {
     "feature_noise_qr": ga_feature(
         {"tinoise_option": "1"}, expect={"has_noise": True}),
     "feature_normal_noise": ga_feature(
-        {"ga_normal": "1", "tinoise_option": "1"},
+        {"tinoise_option": "1"}, debug_text="ga_normal=1",
         expect={"finite": True, "has_noise": True, "loose_vs": "feature_noise_qr",
                 "log_min": {r"(\d+) fitness values from the normal equations": 1}}),
     # Absolute grid step:  points per bucket from the step (debug level 1 logs
     #  the grid), rounded so that the grid ends on the bucket edges
     "feature_grid_step": ga_feature(
-        {"s_step": "1.0", "k_step": "0.25", "debug_level": "1"},
+        {"debug_level": "1"}, debug_text="s_step=1.0,k_step=0.25",
         expect={"within": GA_BUCKETS, "finite": True,
                 "log": r"(?s)bucket 0 ns nk 3 3 .*bucket 1 ns nk 3 4 .*bucket 2 ns nk 4 5 "}),
     "feature_grid_step_one_axis": ga_feature(
-        {"k_step": "0.25", "debug_level": "1"},
+        {"debug_level": "1"}, debug_text="k_step=0.25",
         expect={"within": GA_BUCKETS,
                 "log": r"(?s)bucket 0 ns nk 100 3 .*bucket 2 ns nk 100 5 "}),
     # Soft buckets:  a true species outside its bucket
@@ -539,32 +542,33 @@ FEATURE_CASES = {
         base_params=GA_LONGER, buckets=MISPLACED,
         expect={"within": MISPLACED, "rmsd_above": 0.0055}),
     "feature_soft_walls": ga_feature(
-        {"bucket_soft": "1", "bucket_lambda": "0"}, base_params=GA_LONGER, buckets=MISPLACED,
+        debug_text="bucket_soft=1,bucket_lambda=0", base_params=GA_LONGER, buckets=MISPLACED,
         expect={"leaves": MISPLACED, "rmsd_below": 0.0045,
                 "within": [(1.0, 4.5, 1.0, 1.9), (3.15, 4.55, 1.0, 2.35), (4.0, 10.0, 1.25, 3.05)]}),
     "feature_soft_gaussian": ga_feature(
-        {"bucket_soft": "2", "bucket_lambda": "0"}, base_params=GA_LONGER, buckets=MISPLACED,
+        debug_text="bucket_soft=2,bucket_lambda=0", base_params=GA_LONGER, buckets=MISPLACED,
         expect={"leaves": MISPLACED, "rmsd_below": 0.0045}),
     # Margin 0 leaves no room, and walls cost nothing inside:  as hard buckets
     "feature_soft_no_margin": ga_feature(
-        {"bucket_soft": "1", "bucket_margin": "0"},
+        debug_text="bucket_soft=1,bucket_margin=0",
         expect={"same_as": "ga_np2", "within": GA_BUCKETS}),
     # The margin limits how far a solute may go (0.1 widths, bucket 2 of 0.7)
     "feature_soft_margin": ga_feature(
-        {"bucket_soft": "1", "bucket_lambda": "0", "bucket_margin": "0.1"},
+        debug_text="bucket_soft=1,bucket_lambda=0,bucket_margin=0.1",
         base_params=GA_LONGER, buckets=MISPLACED,
         expect={"rmsd_above": 0.0045,
                 "within": [(1.3, 3.7, 0.94, 1.66), (3.43, 4.27, 1.23, 2.07), (5.2, 8.8, 1.61, 2.69)]}),
     # A heavy prior holds each solute near its bucket centre
     "feature_soft_prior_strong": ga_feature(
-        {"bucket_soft": "2", "bucket_lambda": "1000000"}, base_params=GA_LONGER,
+        debug_text="bucket_soft=2,bucket_lambda=1000000", base_params=GA_LONGER,
         expect={"within": [(2.3, 2.7, 1.2, 1.4), (4.3, 4.7, 1.55, 1.75), (6.8, 7.2, 2.05, 2.25)]}),
     # Early termination, and running all generations
     "feature_early_stop": ga_feature(
         {"population": "10", "generations": "400", "regularization": "0"},
         expect={"log": "Early Termination"}),
     "feature_no_early_stop": ga_feature(
-        {"population": "10", "generations": "150", "regularization": "0", "early_stop": "0"},
+        {"population": "10", "generations": "150", "regularization": "0"},
+        debug_text="early_stop=0",
         expect={"log_absent": "Early Termination", "log": r"for 1500 checks"}),
     # Seed 0 (the LIMS default):  every deme must get its own random
     #  sequence.  Demes with the same sequence evolve identically and report
@@ -631,10 +635,10 @@ FEATURE_CASES = {
                 "log": r"(?s)Debug text: SimFloat=on \(site defaults\).*Warning: debug_text fail_load_rank in site defaults is a test hook and is ignored.*readings stored as floats"}),
     # A wrong value is an orderly abort
     "feature_invalid_soft": input_case(
-        "ga_np2", params=dict(GA_PARAMS, bucket_soft="3"),
+        "ga_np2", params=dict(GA_PARAMS, debug_text="bucket_soft=3"),
         expect={"abort": "bucket_soft"}),
     "feature_invalid_step": input_case(
-        "ga_np2", params=dict(GA_PARAMS, s_step="-1"),
+        "ga_np2", params=dict(GA_PARAMS, debug_text="s_step=-1"),
         expect={"abort": "s_step"}),
 }
 INPUT_CASES.update(FEATURE_CASES)

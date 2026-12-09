@@ -225,7 +225,7 @@ the shared window.  That place depends on the MPI implementation (MPICH:
 `/dev/shm`; Open MPI: its session directory, which may be on a disk; System
 V shared memory; MS-MPI: the paging file), so the node's first rank maps a
 small window at the start and looks it up in `/proc/self/maps`.  A GA sizes
-its cache with the job parameters `sim_cache_mb` (MB per rank, the node's
+its cache with the `debug_text` options `sim_cache_mb` (MB per rank, the node's
 cache gets that times its ranks; 0 turns it off) and `sim_cache_lru`; by
 default a quarter of the memory its ranks may use, at most 4 GB per rank,
 and no cache below 16 MB per rank.  `sim_cache_lru=0` makes the node's

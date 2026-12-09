@@ -1375,7 +1375,7 @@ US_SimCache* US_MPI_Analysis::solver_cache( void ) const
 //  over node_comm).  Its size comes from the node's first rank.
 void US_MPI_Analysis::create_sim_cache( void )
 {
-   // The GA job parameters sim_cache_mb and sim_cache_lru set the cache of
+   // The GA debug_text options sim_cache_mb and sim_cache_lru set the cache of
    //  a GA (as for a cache of each rank:  the node gets the size per rank
    //  times its ranks).  The GA keeps the simulations used last, unless
    //  sim_cache_lru is 0; the other methods repeat the same solutes and keep
@@ -1611,7 +1611,7 @@ qint64 US_MPI_Analysis::job_memory_limit( const US_MPI_MemLimit::Cgroup& cgroup 
 // Bytes of the simulation cache of this node, which must fit the free bytes
 //  of the file system holding it (shm_bytes, negative: unknown).  Debug text
 //  "SimCache=off" turns caching off and "SimCacheMB=N" sets N megabytes.
-//  A GA takes the job parameter sim_cache_mb (MB per rank, 0 off) or else a
+//  A GA takes debug_text sim_cache_mb (MB per rank, 0 off) or else a
 //  quarter of the memory its ranks may use on this node, at most 4 GB per
 //  rank;  less than 16 MB per rank is not worth a cache.  (A GA's size is
 //  not fitted to shared memory here:  the caller decides between the node's

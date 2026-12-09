@@ -289,6 +289,7 @@ class US_MPI_JobConfig
       QStringList                  debug_default_warnings;
 
       void read_parameters( void );
+      void                         read_ga_debug_parameters();
       void read_job( QXmlStreamReader& );
       void read_job_parameters( QXmlStreamReader& );
       void read_bucket( const QXmlStreamAttributes&, QString& );

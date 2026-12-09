@@ -739,15 +739,15 @@ TEST( US_MPI_JobConfig, GaFeatureDefaults )
    EXPECT_EQ( ga.early_stop, 1 );
 }
 
-TEST( US_MPI_JobConfig, GaFeatureValuesAreReadAndKnown )
+TEST( US_MPI_JobConfig, GaFeatureValuesAreReadFromDebugText )
 {
-   Config config = validated( GA_JOB + "<s_step value=\"0.05\"/><k_step value=\"0.02\"/><bucket_soft value=\"2\"/>"
-                                       "<bucket_lambda value=\"3.5\"/><bucket_margin value=\"0.25\"/>"
-                                       "<sim_cache_mb value=\"0\"/><sim_cache_lru value=\"0\"/>"
-                                       "<ga_normal value=\"1\"/><ga_normal_check value=\"1\"/><early_stop value=\"0\"/>",
+   Config config = validated( GA_JOB + "<debug_text value=\"s_step=0.05,k_step=0.02,bucket_soft=2,"
+                                       "bucket_lambda=3.5,bucket_margin=0.25,"
+                                       "sim_cache_mb=0,sim_cache_lru=0,"
+                                       "ga_normal=1,ga_normal_check=1,early_stop=0\"/>",
                               "GA" );
    EXPECT_TRUE( config.errors.isEmpty() ) << all_of( config );
-   EXPECT_TRUE( config.warnings.isEmpty() ) << all_of( config ); // None is an unknown parameter
+   EXPECT_TRUE( config.warnings.isEmpty() ) << all_of( config );
 
    const auto& ga = config.params.ga;
    EXPECT_EQ( ga.s_step, 0.05 );
@@ -760,23 +760,70 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreReadAndKnown )
    EXPECT_EQ( ga.ga_normal, 1 );
    EXPECT_EQ( ga.ga_normal_check, 1 );
    EXPECT_EQ( ga.early_stop, 0 );
+
+   // Old XML tags are no longer recognized as job parameters
+   Config xml_tags = validated( GA_JOB + "<ga_normal value=\"1\"/><bucket_soft value=\"2\"/>", "GA" );
+   EXPECT_TRUE( xml_tags.errors.isEmpty() ) << all_of( xml_tags );
+   EXPECT_EQ( xml_tags.warnings.size(), 2 ) << all_of( xml_tags );
+   EXPECT_EQ( xml_tags.params.ga.ga_normal, 0 );
+   EXPECT_EQ( xml_tags.params.ga.bucket_soft, 0 );
+}
+
+TEST( US_MPI_JobConfig, GaFeatureValuesWorkWithInstallationDefaultsAndOverrides )
+{
+   QVector<US_DebugText::Layer> defaults;
+   defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "ga_normal=1", "bucket_soft=2", "early_stop=0" } } );
+
+   // GA job inherits installation defaults
+   Config inherited = parse( job( GA_JOB, DATASET, "GA" ) );
+   inherited.set_debug_defaults( defaults );
+   inherited.validate();
+   EXPECT_TRUE( inherited.errors.isEmpty() ) << all_of( inherited );
+   EXPECT_EQ( inherited.params.ga.ga_normal, 1 );
+   EXPECT_EQ( inherited.params.ga.bucket_soft, 2 );
+   EXPECT_EQ( inherited.params.ga.early_stop, 0 );
+
+   // Job debug_text overrides or drops installation defaults
+   Config overridden = parse( job( GA_JOB + "<debug_text value=\"ga_normal=0,-bucket_soft,-early_stop\"/>", DATASET, "GA" ) );
+   overridden.set_debug_defaults( defaults );
+   overridden.validate();
+   EXPECT_TRUE( overridden.errors.isEmpty() ) << all_of( overridden );
+   EXPECT_EQ( overridden.params.ga.ga_normal, 0 );
+   EXPECT_EQ( overridden.params.ga.bucket_soft, 0 );
+   EXPECT_EQ( overridden.params.ga.early_stop, 1 );
+
+   // Non-GA job ignores GA-only debug_text defaults without error
+   Config twodsa = parse( job( GRID_2DSA, DATASET, "2DSA" ) );
+   twodsa.set_debug_defaults( defaults );
+   twodsa.validate();
+   EXPECT_TRUE( twodsa.errors.isEmpty() ) << all_of( twodsa );
 }
 
 TEST( US_MPI_JobConfig, GaFeatureValuesAreRangeChecked )
 {
-   for ( const char* bad : { "<s_step value=\"-1\"/>",
-                             "<k_step value=\"abc\"/>",
-                             "<bucket_soft value=\"3\"/>",
-                             "<bucket_soft value=\"-1\"/>",
-                             "<bucket_lambda value=\"-0.5\"/>",
-                             "<bucket_margin value=\"-0.5\"/>",
-                             "<sim_cache_mb value=\"-1\"/>",
-                             "<sim_cache_lru value=\"2\"/>",
-                             "<ga_normal value=\"2\"/>",
-                             "<ga_normal_check value=\"2\"/>",
-                             "<early_stop value=\"2\"/>" } )
+   for ( const char* bad : { "s_step=-1",
+                             "k_step=abc",
+                             "bucket_soft=3",
+                             "bucket_soft=-1",
+                             "bucket_lambda=-0.5",
+                             "bucket_margin=-0.5",
+                             "sim_cache_mb=-1",
+                             "sim_cache_lru=2",
+                             "ga_normal=2",
+                             "ga_normal_check=2",
+                             "early_stop=2" } )
    {
-      Config config = validated( GA_JOB + bad, "GA" );
+      Config config = validated( GA_JOB + QString( "<debug_text value=\"%1\"/>" ).arg( bad ), "GA" );
       EXPECT_EQ( config.errors.size(), 1 ) << bad << ": " << all_of( config );
    }
+
+   // Invalid GA debug_text value from installation defaults cites its origin
+   QVector<US_DebugText::Layer> bad_defaults;
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "bucket_soft=3" } } );
+   Config from_site = parse( job( GA_JOB, DATASET, "GA" ) );
+   from_site.set_debug_defaults( bad_defaults );
+   from_site.validate();
+   ASSERT_EQ( from_site.errors.size(), 1 ) << all_of( from_site );
+   EXPECT_TRUE( from_site.errors[0].contains( "bucket_soft" ) && from_site.errors[0].contains( "[from site defaults]" ) )
+      << all_of( from_site );
 }

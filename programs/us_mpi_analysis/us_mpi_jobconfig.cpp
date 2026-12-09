@@ -155,20 +155,12 @@ void US_MPI_JobConfig::read_parameters( void )
    ga.s_grid          = integer_or( "s_grid", 100 );
    ga.k_grid          = integer_or( "k_grid", 100 );
    ga.p_grid          = integer_or( "p_grid", 100 );
-   ga.s_step          = number( "s_step" );
-   ga.k_step          = number( "k_step" );
-   ga.bucket_soft     = integer( "bucket_soft" );
-   ga.bucket_lambda   = p.contains( "bucket_lambda" ) ? number( "bucket_lambda" ) : 1.0;
-   ga.bucket_margin   = p.contains( "bucket_margin" ) ? number( "bucket_margin" ) : 0.5;
-   ga.sim_cache_mb    = integer_or( "sim_cache_mb", -1 );
-   ga.sim_cache_lru   = integer_or( "sim_cache_lru", 1 );
-   ga.ga_normal       = integer( "ga_normal" );
-   ga.ga_normal_check = integer( "ga_normal_check" );
-   ga.early_stop      = integer_or( "early_stop", 1 );
    ga.bucket_fixed    = number( "bucket_fixed" );
    ga.xtype           = p.value( "xtype" );
    ga.ytype           = p.value( "ytype" );
    ga.ztype           = p.value( "ztype" );
+
+   read_ga_debug_parameters();
 
    Parameters::Pcsa& pcsa = pp.pcsa;
    pcsa.curve_type        = p.value( "curve_type" );
@@ -607,10 +599,51 @@ bool US_MPI_JobConfig::debug_timings() const
    return parameters.value( "debug_timings", "0" ).toInt() != 0;
 }
 
+void US_MPI_JobConfig::read_ga_debug_parameters()
+{
+   auto number_or = [this]( const char* key, const double fallback ) -> double
+   {
+      bool          found = false;
+      const QString text  = debug_value( key, &found );
+      if ( !found )
+      {
+         return fallback;
+      }
+      bool         ok  = false;
+      const double val = text.toDouble( &ok );
+      return ( ok && std::isfinite( val ) ) ? val : fallback;
+   };
+   auto integer_or = [this]( const char* key, const qint64 fallback ) -> qint64
+   {
+      bool          found = false;
+      const QString text  = debug_value( key, &found );
+      if ( !found )
+      {
+         return fallback;
+      }
+      bool         ok  = false;
+      const qint64 val = text.toLongLong( &ok );
+      return ok ? val : fallback;
+   };
+
+   Parameters::Ga& ga = params.ga;
+   ga.s_step          = number_or( "s_step", 0.0 );
+   ga.k_step          = number_or( "k_step", 0.0 );
+   ga.bucket_soft     = (int) integer_or( "bucket_soft", 0 );
+   ga.bucket_lambda   = number_or( "bucket_lambda", 1.0 );
+   ga.bucket_margin   = number_or( "bucket_margin", 0.5 );
+   ga.sim_cache_mb    = integer_or( "sim_cache_mb", -1 );
+   ga.sim_cache_lru   = (int) integer_or( "sim_cache_lru", 1 );
+   ga.ga_normal       = (int) integer_or( "ga_normal", 0 );
+   ga.ga_normal_check = (int) integer_or( "ga_normal_check", 0 );
+   ga.early_stop      = (int) integer_or( "early_stop", 1 );
+}
+
 void US_MPI_JobConfig::set_debug_defaults( const QVector<US_DebugText::Layer>& layers, const QStringList& load_warnings )
 {
    debug_default_layers   = layers;
    debug_default_warnings = load_warnings;
+   read_ga_debug_parameters();
 }
 
 US_DebugText::Resolution US_MPI_JobConfig::resolved_debug_text() const
@@ -789,16 +822,6 @@ const ParamSpec PARAMS[] = {
    { "s_grid", Kind::Int, M_GA, 0, 1, NOLIM, nullptr },
    { "k_grid", Kind::Int, M_GA, 0, 1, NOLIM, nullptr },
    { "p_grid", Kind::Int, M_DMGA, 0, 1, NOLIM, nullptr },
-   { "s_step", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },
-   { "k_step", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },
-   { "bucket_soft", Kind::Int, M_GA, 0, 0, 2, nullptr },
-   { "bucket_lambda", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },
-   { "bucket_margin", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },
-   { "sim_cache_mb", Kind::Int, M_GA, 0, 0, NOLIM, nullptr },
-   { "sim_cache_lru", Kind::Int, M_GA, 0, 0, 1, nullptr },
-   { "ga_normal", Kind::Int, M_GA, 0, 0, 1, nullptr },
-   { "ga_normal_check", Kind::Int, M_GA, 0, 0, 1, nullptr },
-   { "early_stop", Kind::Int, M_GA, 0, 0, 1, nullptr },
    { "demes", Kind::Int, M_GA | M_DMGA, 0, 0, NOLIM, nullptr }, // Sent by the LIMS, not used
    { "DC_model", Kind::File, M_DMGA, M_DMGA, 0, 0, nullptr },
    // PCSA
@@ -987,6 +1010,35 @@ void US_MPI_JobConfig::validate()
                               knob.positive ? "positive " : "",
                               knob.integer ? "integer" : "number",
                               source_suffix( knob.key ) );
+      }
+   }
+
+   // GA options configured through debug_text (so LIMS jobs and installation
+   //  defaults can set them without XML schema changes). Out-of-range or
+   //  unparseable values on a GA job are errors.
+   static const ParamSpec GA_DEBUG_PARAMS[] = {
+      { "s_step", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },        { "k_step", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },
+      { "bucket_soft", Kind::Int, M_GA, 0, 0, 2, nullptr },          { "bucket_lambda", Kind::Double, M_GA, 0, 0, NOLIM, nullptr },
+      { "bucket_margin", Kind::Double, M_GA, 0, 0, NOLIM, nullptr }, { "sim_cache_mb", Kind::Int, M_GA, 0, 0, NOLIM, nullptr },
+      { "sim_cache_lru", Kind::Int, M_GA, 0, 0, 1, nullptr },        { "ga_normal", Kind::Int, M_GA, 0, 0, 1, nullptr },
+      { "ga_normal_check", Kind::Int, M_GA, 0, 0, 1, nullptr },      { "early_stop", Kind::Int, M_GA, 0, 0, 1, nullptr },
+   };
+
+   if ( mbit == M_GA )
+   {
+      for ( const ParamSpec& spec : GA_DEBUG_PARAMS )
+      {
+         bool          found = false;
+         const QString value = debug_value( spec.key, &found );
+         if ( !found )
+         {
+            continue;
+         }
+         const QString problem = check_value( spec, value );
+         if ( !problem.isEmpty() )
+         {
+            errors << QString( "debug_text %1%2" ).arg( problem, source_suffix( spec.key ) );
+         }
       }
    }
 
