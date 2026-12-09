@@ -134,6 +134,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
       // QPushButton   *pb_plot_files;
       QPushButton   *pb_avg;
       QPushButton   *pb_asum;
+      QPushButton   *pb_noise;
       QPushButton   *pb_normalize;
       QPushButton   *pb_conc_avg;
       QPushButton   *pb_fit;
@@ -420,6 +421,11 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
 
       void                         avg     ( QStringList files );
       void                         asum    ( QStringList files );
+      // Noise: copies of curves with a standard deviation: each curve's own (source 0), rel x |I(q)| (1) or |I(q)| x
+      // the relative SD of the curve like (2), times scale; with add_noise, noisy copies, else one copy with I(q)
+      // unchanged; returns the number of copies made
+      int                          noise_copies( QStringList files, int source, double rel, QString like, double scale,
+                                                 int copies, int seed, bool add_noise = true );
       void                         conc_avg( QStringList files );
       QString                      last_created_file;
       void                         zoom_info();
@@ -521,6 +527,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
       void rescale();
       void avg();
       void asum();
+      void noise();
       void normalize();
       void conc_avg();
       void fit();

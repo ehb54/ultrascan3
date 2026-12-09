@@ -32,6 +32,15 @@
 #endif
 #include <QRegularExpression>
 #include <QTimer>
+#include <QFormLayout>
+#include <QLineEdit>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QSpinBox>
+#include <QCheckBox>
+#include <QCryptographicHash>
+#include <random>
+#include <algorithm>
 
 // note: this program uses cout and/or cerr and this should be replaced
 
@@ -1247,6 +1256,7 @@ void US_Hydrodyn_Saxs_Buffer::update_enables()
                                        non_buffer_non_empty_files_selected_count > 0 );
    pb_avg                ->setEnabled( files_selected_count > 1 );
    pb_asum               ->setEnabled( files_selected_count );
+   pb_noise              ->setEnabled( files_selected_count );
    pb_normalize          ->setEnabled( all_selected_have_nonzero_conc() );
    pb_conc_avg           ->setEnabled( all_selected_have_nonzero_conc() );
    pb_check_dilutions    ->setEnabled( non_buffer_non_empty_files_selected_count > 1 );
@@ -2698,6 +2708,339 @@ void US_Hydrodyn_Saxs_Buffer::asum()
       }
    }
    asum( files );
+}
+
+// Noise (expert mode): copies of the selected curves with a standard deviation, for tests on synthetic data, noisy or
+// with I(q) unchanged; asks for the standard deviation's source, a factor and, for noise, the number of copies and a seed
+void US_Hydrodyn_Saxs_Buffer::noise()
+{
+   QStringList files;
+   for ( int i = 0; i < lb_files->count(); i++ )
+   {
+      if ( lb_files->item( i )->isSelected() )
+      {
+         files << lb_files->item( i )->text();
+      }
+   }
+   if ( !files.size() )
+   {
+      return;
+   }
+   // the curves a relative SD can be taken from: some point with a positive SD and a non-zero I(q)
+   QStringList likes;
+   for ( int i = 0; i < lb_files->count(); i++ )
+   {
+      QString f = lb_files->item( i )->text();
+      if ( !f_qs.count( f ) || !f_Is.count( f ) || !f_errors.count( f ) )
+      {
+         continue;
+      }
+      for ( int j = 0; j < (int) f_errors[ f ].size() && j < (int) f_Is[ f ].size(); j++ )
+      {
+         if ( f_errors[ f ][ j ] > 0e0 && f_Is[ f ][ j ] != 0e0 )
+         {
+            likes << f;
+            break;
+         }
+      }
+   }
+
+   QDialog dlg( this );
+   dlg.setWindowTitle( windowTitle() + us_tr( ": Noise" ) );
+   QFormLayout * fl = new QFormLayout( &dlg );
+   QLabel * lbl = new QLabel( QString( us_tr( "Copies of %1 curve(s) with the standard deviation below as their own. With Add noise, "
+                                              "each copy is I(q) plus that standard deviation times a value drawn from a standard "
+                                              "Gaussian at each point; without, one copy of each curve with I(q) unchanged." ) )
+                              .arg( files.size() ), &dlg );
+   lbl->setWordWrap( true );
+   fl->addRow( lbl );
+   QComboBox * cmb_source = new QComboBox( &dlg );
+   cmb_source->setObjectName( "noise_source" );
+   cmb_source->addItem( us_tr( "each curve's own" ) );
+   cmb_source->addItem( us_tr( "a fraction of |I(q)|" ) );
+   cmb_source->addItem( us_tr( "|I(q)| x the relative SD of a loaded curve" ) );
+   fl->addRow( us_tr( "Standard deviation:" ), cmb_source );
+   QLineEdit * le_fraction = new QLineEdit( "0.01", &dlg );
+   le_fraction->setObjectName( "noise_fraction" );
+   fl->addRow( us_tr( "Fraction:" ), le_fraction );
+   QComboBox * cmb_like = new QComboBox( &dlg );
+   cmb_like->setObjectName( "noise_like" );
+   cmb_like->addItems( likes );
+   cmb_like->setToolTip( us_tr( "Interpolated linearly at each q; beyond its q range, its first or last value" ) );
+   fl->addRow( us_tr( "Relative SD of:" ), cmb_like );
+   QLineEdit * le_scale = new QLineEdit( "1", &dlg );
+   le_scale->setObjectName( "noise_scale" );
+   fl->addRow( us_tr( "Times:" ), le_scale );
+   QCheckBox * cb_add = new QCheckBox( us_tr( "Add noise" ), &dlg );
+   cb_add->setObjectName( "noise_add" );
+   cb_add->setChecked( true );
+   cb_add->setToolTip( us_tr( "Unchecked: one copy of each curve, <name>_sd, with I(q) unchanged and the standard deviation above" ) );
+   fl->addRow( cb_add );
+   QSpinBox * sb_copies = new QSpinBox( &dlg );
+   sb_copies->setObjectName( "noise_copies" );
+   sb_copies->setRange( 1, 1000 );
+   sb_copies->setValue( 5 );
+   fl->addRow( us_tr( "Copies of each curve:" ), sb_copies );
+   QSpinBox * sb_seed = new QSpinBox( &dlg );
+   sb_seed->setObjectName( "noise_seed" );
+   sb_seed->setRange( 0, 2147483647 );
+   sb_seed->setValue( 1 );
+   sb_seed->setToolTip( us_tr( "The noise depends only on the seed, the curve's name and the copy's number:\n"
+                               "the same seed gives the same copies; different curves and copies get independent noise" ) );
+   fl->addRow( us_tr( "Seed:" ), sb_seed );
+   QDialogButtonBox * bb = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg );
+   connect( bb, SIGNAL( accepted() ), &dlg, SLOT( accept() ) );
+   connect( bb, SIGNAL( rejected() ), &dlg, SLOT( reject() ) );
+   fl->addRow( bb );
+   auto enables = [ le_fraction, cmb_like ]( int source ) {
+      le_fraction->setEnabled( source == 1 );
+      cmb_like   ->setEnabled( source == 2 );
+   };
+   enables( 0 );
+   connect( cmb_source, QOverload< int >::of( &QComboBox::currentIndexChanged ), &dlg, enables );
+   connect( cb_add, &QCheckBox::toggled, &dlg, [ sb_copies, sb_seed ]( bool on ) {
+         sb_copies->setEnabled( on );
+         sb_seed  ->setEnabled( on );
+      } );
+   if ( dlg.exec() != QDialog::Accepted )
+   {
+      return;
+   }
+
+   int    source = cmb_source->currentIndex();
+   bool   ok_fraction;
+   bool   ok_scale;
+   double fraction = le_fraction->text().trimmed().toDouble( &ok_fraction );
+   double scale    = le_scale->text().trimmed().toDouble( &ok_scale );
+   if ( source == 1 && !( ok_fraction && fraction > 0e0 ) )
+   {
+      editor_msg( "red", us_tr( "Noise: the fraction must be a number above 0: no copies made" ) );
+      return;
+   }
+   if ( !( ok_scale && scale > 0e0 ) )
+   {
+      editor_msg( "red", us_tr( "Noise: the factor must be a number above 0: no copies made" ) );
+      return;
+   }
+   if ( source == 2 && !likes.size() )
+   {
+      editor_msg( "red", us_tr( "Noise: no loaded curve has standard deviations to take relative ones from: no copies made" ) );
+      return;
+   }
+   noise_copies( files, source, fraction, cmb_like->currentText(), scale, sb_copies->value(), sb_seed->value(),
+                 cb_add->isChecked() );
+}
+
+// Noise: for each curve and copy k = 1 .. copies, <curve>_noise_<k> = I(q) + sd(q) x g, g drawn from a standard
+// Gaussian independently at each point, with sd(q) as its standard deviation; without add_noise, one copy <curve>_sd
+// with I(q) unchanged. sd(q) is the curve's own SD (source 0, every point positive, else the curve is skipped),
+// rel x |I(q)| (1) or |I(q)| x the relative SD of the curve like at the same q (2: linear interpolation; beyond its q
+// range, its first or last value), each times scale. The noise depends only on the seed, the curve's name and k (a
+// 64-bit Mersenne Twister seeded from their SHA-256, Box-Muller pairs), so a run can be repeated, and different curves
+// and copies get independent noise.
+int US_Hydrodyn_Saxs_Buffer::noise_copies( QStringList files, int source, double rel, QString like, double scale,
+                                           int copies, int seed, bool add_noise )
+{
+   vector < double > lq;
+   vector < double > lr;
+   if ( source == 2 )
+   {
+      if ( f_qs.count( like ) && f_Is.count( like ) && f_errors.count( like ) )
+      {
+         const vector < double > & q = f_qs    [ like ];
+         const vector < double > & I = f_Is    [ like ];
+         const vector < double > & e = f_errors[ like ];
+         for ( int i = 0; i < (int) q.size() && i < (int) I.size() && i < (int) e.size(); i++ )
+         {
+            if ( e[ i ] > 0e0 && I[ i ] != 0e0 && std::isfinite( e[ i ] / fabs( I[ i ] ) ) )
+            {
+               lq.push_back( q[ i ] );
+               lr.push_back( e[ i ] / fabs( I[ i ] ) );
+            }
+         }
+      }
+      if ( !lq.size() )
+      {
+         editor_msg( "red", QString( us_tr( "Noise: %1 has no standard deviations to take relative ones from: no copies made" ) ).arg( like ) );
+         return 0;
+      }
+   }
+   auto rel_sd_at = [ &lq, &lr ]( double x ) {
+      if ( x <= lq.front() )
+      {
+         return lr.front();
+      }
+      if ( x >= lq.back() )
+      {
+         return lr.back();
+      }
+      int j = (int) ( std::upper_bound( lq.begin(), lq.end(), x ) - lq.begin() );   // lq[ j - 1 ] <= x < lq[ j ]
+      double t = ( x - lq[ j - 1 ] ) / ( lq[ j ] - lq[ j - 1 ] );
+      return lr[ j - 1 ] + t * ( lr[ j ] - lr[ j - 1 ] );
+   };
+
+   QString what =
+      source == 0 ? us_tr( "its own SD" )
+      : source == 1 ? QString( us_tr( "%1 x |I(q)|" ) ).arg( rel )
+      : QString( us_tr( "|I(q)| x the relative SD of %1" ) ).arg( like );
+   if ( scale != 1e0 )
+   {
+      what += QString( us_tr( ", times %1" ) ).arg( scale );
+   }
+
+   map < QString, bool > existing;
+   for ( int i = 0; i < lb_files->count(); i++ )
+   {
+      existing[ lb_files->item( i )->text() ] = true;
+   }
+   map < QString, double > concs = current_concs( true );
+   if ( !add_noise )
+   {
+      copies = 1;
+   }
+   const double two_pi = 2e0 * acos( -1e0 );
+   const double two_m53 = 1e0 / 9007199254740992e0;   // 2^-53
+
+   int made = 0;
+   for ( int f = 0; f < (int) files.size(); f++ )
+   {
+      QString file = files[ f ];
+      if ( !f_qs.count( file ) || !f_Is.count( file ) )
+      {
+         continue;
+      }
+      const vector < double > & q = f_qs[ file ];
+      const vector < double > & I = f_Is[ file ];
+      int n = (int) min( q.size(), I.size() );
+      if ( !n )
+      {
+         continue;
+      }
+      vector < double > sd( n );
+      if ( source == 0 )
+      {
+         bool ok = f_errors.count( file ) && (int) f_errors[ file ].size() >= n;
+         for ( int i = 0; ok && i < n; i++ )
+         {
+            ok = f_errors[ file ][ i ] > 0e0 && std::isfinite( f_errors[ file ][ i ] );
+         }
+         if ( !ok )
+         {
+            editor_msg( "dark red", QString( us_tr( "Noise: %1: not every point has a positive standard deviation; use a fraction "
+                                                    "of |I(q)| or another curve's relative SD for it. Skipped" ) ).arg( file ) );
+            continue;
+         }
+      }
+      int n_zero  = 0;
+      int outside = 0;
+      for ( int i = 0; i < n; i++ )
+      {
+         sd[ i ] =
+            source == 0 ? f_errors[ file ][ i ] * scale
+            : source == 1 ? fabs( I[ i ] ) * rel * scale
+            : fabs( I[ i ] ) * rel_sd_at( q[ i ] ) * scale;
+         n_zero += sd[ i ] == 0e0 ? 1 : 0;
+         outside += source == 2 && ( q[ i ] < lq.front() || q[ i ] > lq.back() ) ? 1 : 0;
+      }
+      vector < QString > qs( n );
+      for ( int i = 0; i < n; i++ )
+      {
+         qs[ i ] = f_qs_string.count( file ) && i < (int) f_qs_string[ file ].size() ? f_qs_string[ file ][ i ] : QString::number( q[ i ] );
+      }
+
+      for ( int k = 1; k <= copies; k++ )
+      {
+         QString base = add_noise ? file + QString( "_noise_%1" ).arg( k ) : file + "_sd";
+         QString name = base;
+         int ext = 0;
+         while ( existing.count( name ) )
+         {
+            name = base + QString( "-%1" ).arg( ++ext );
+         }
+         existing[ name ] = true;
+
+         QByteArray digest = QCryptographicHash::hash( QString( "%1|%2|%3" ).arg( seed ).arg( file ).arg( k ).toUtf8(),
+                                                       QCryptographicHash::Sha256 );
+         quint64 key = 0;
+         for ( int b = 0; b < 8; b++ )
+         {
+            key = ( key << 8 ) | (quint64) (unsigned char) digest[ b ];
+         }
+         std::mt19937_64 gen( key );
+         vector < double > nI( I.begin(), I.begin() + n );
+         for ( int i = 0; add_noise && i < n; i += 2 )
+         {
+            double u1 = ( (double) ( gen() >> 11 ) + 0.5 ) * two_m53;   // in (0, 1)
+            double u2 = (double) ( gen() >> 11 ) * two_m53;             // in [0, 1)
+            double r  = sqrt( -2e0 * log( u1 ) );
+            nI[ i ] = I[ i ] + sd[ i ] * r * cos( two_pi * u2 );
+            if ( i + 1 < n )
+            {
+               nI[ i + 1 ] = I[ i + 1 ] + sd[ i + 1 ] * r * sin( two_pi * u2 );
+            }
+         }
+
+         lb_created_files->addItem( name );
+         lb_created_files->scrollToItem( lb_created_files->item( lb_created_files->count() - 1 ) );
+         lb_files->addItem( name );
+         lb_files->scrollToItem( lb_files->item( lb_files->count() - 1 ) );
+         created_files_not_saved[ name ] = true;
+         f_pos      [ name ] = f_qs.size();
+         f_qs_string[ name ] = qs;
+         f_qs       [ name ] = vector < double >( q.begin(), q.begin() + n );
+         f_Is       [ name ] = nI;
+         f_errors   [ name ] = sd;
+         if ( f_psv.count( file ) )
+         {
+            f_psv[ name ] = f_psv[ file ];
+         }
+         if ( f_I0se.count( file ) )
+         {
+            f_I0se[ name ] = f_I0se[ file ];
+         }
+         if ( f_conc.count( file ) )
+         {
+            f_conc[ name ] = f_conc[ file ];
+         }
+         f_header[ name ] = add_noise
+            ? QString( us_tr( " Noise added: %1 plus SD x a standard Gaussian drawn at each point, SD = %2 "
+                              "(seed %3, copy %4 of %5)" ) )
+            .arg( file ).arg( what ).arg( seed ).arg( k ).arg( copies )
+            : QString( us_tr( " SD set: %1 with I(q) unchanged, SD = %2" ) ).arg( file ).arg( what );
+         update_csv_conc();
+         if ( concs.count( file ) && concs[ file ] != 0e0 )
+         {
+            for ( int i = 0; i < (int) csv_conc.data.size(); i++ )
+            {
+               if ( csv_conc.data[ i ].size() > 1 && csv_conc.data[ i ][ 0 ] == name )
+               {
+                  csv_conc.data[ i ][ 1 ] = QString( "%1" ).arg( concs[ file ] );
+               }
+            }
+         }
+         made++;
+      }
+      editor_msg( "black", add_noise
+                  ? QString( us_tr( "Noise: %1 noisy cop%2 of %3 made, SD = %4" ) )
+                  .arg( copies ).arg( copies == 1 ? "y" : "ies" ).arg( file ).arg( what )
+                  : QString( us_tr( "Noise: a copy of %1 made with I(q) unchanged, SD = %2" ) ).arg( file ).arg( what ) );
+      if ( n_zero )
+      {
+         editor_msg( "dark red", QString( us_tr( "Noise: %1: %2 point(s) with a zero standard deviation" ) )
+                     .arg( file ).arg( n_zero ) );
+      }
+      if ( outside )
+      {
+         editor_msg( "dark red", QString( us_tr( "Noise: %1: %2 point(s) outside the q range of %3 took its end values" ) )
+                     .arg( file ).arg( outside ).arg( like ) );
+      }
+   }
+   if ( conc_widget )
+   {
+      conc_window->refresh( csv_conc );
+   }
+   update_enables();
+   return made;
 }
 
 void US_Hydrodyn_Saxs_Buffer::avg( QStringList files )
@@ -7937,6 +8280,7 @@ void US_Hydrodyn_Saxs_Buffer::disable_all()
    pb_subtract_buffer    ->setEnabled( false );
    pb_frames             ->setEnabled( false );
    pb_asum               ->setEnabled( false );
+   pb_noise              ->setEnabled( false );
    pb_avg                ->setEnabled( false );
    pb_normalize          ->setEnabled( false );
    pb_conc_avg           ->setEnabled( false );
