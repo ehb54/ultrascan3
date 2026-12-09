@@ -24,11 +24,13 @@ US_ProfilePersonVerifier::Login loginAs( const QStringList& profile,
                                                   profile.value( 9 ),
                                                   personPassword,
                                                   login.error );
-   login.connected                          = db.isConnected();
+   // A login the server refuses leaves the connection closed, but the server
+   // was reached; only NOT_CONNECTED says it was not.
+   login.connected                          = accepted || db.lastErrno() != IUS_DB2::NOT_CONNECTED;
    login.instance                           = db.instance();
    if ( !accepted )
    {
-      login.status = login.connected ? db.lastErrno() : static_cast<int>( IUS_DB2::NOT_CONNECTED );
+      login.status = db.lastErrno();
       return login;
    }
 
