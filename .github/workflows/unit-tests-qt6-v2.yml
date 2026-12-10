@@ -71,6 +71,9 @@ jobs:
               - scripts/fetch-toolchain.sh
               - scripts/bootstrap-linux.sh
               - scripts/resolve-toolchain.py
+              # test/scripts tests these.
+              - scripts/clang-tidy-changed.py
+              - scripts/run-clang-tidy-diff.sh
               - buildsys/**
               - '**/*.json'
               - admin/cmake/**
