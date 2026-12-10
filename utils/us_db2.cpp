@@ -869,6 +869,31 @@ void US_DB2::query( const QStringList& arguments )
    query( composed );
 }
 
+#ifdef NO_DB
+void US_DB2::resultQuery( const QStringList& ) {}
+#else
+void US_DB2::resultQuery( const QStringList& arguments )
+{
+   const QString composed = buildQuery( arguments );
+   if ( composed.isEmpty() )
+   {
+      refuseArguments( arguments );
+      return;
+   }
+
+   db_errno = DBERROR;
+   rawQuery( composed );
+
+   if ( mysql_errno( db ) != 0 )
+   {
+      return;
+   }
+
+   db_errno = OK;
+   error    = "";
+}
+#endif
+
 QString US_DB2::escapeLiteral( QString value )
 {
    // Backslash first:  escaping the quotes first would then double the
@@ -908,7 +933,7 @@ QString US_DB2::composeQuery( const QString& keyword, const QStringList& argumen
 
    for ( int i = 1; i < arguments.size(); i++ )
    {
-      newquery += ", '" + escapeLiteral( arguments[i] ) + "'";
+      newquery += isNullArgument( arguments[i] ) ? QString( ", NULL" ) : ", '" + escapeLiteral( arguments[i] ) + "'";
    }
 
    newquery += ")";
