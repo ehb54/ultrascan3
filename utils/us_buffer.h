@@ -131,6 +131,7 @@ class US_UTIL_EXTERN US_Buffer
       //! and leave spectrum flags pending. Requires transactional tables and
       //! procedures without implicit commits (see IUS_DB2::beginTransaction).
       //! An unconfirmed rollback (-10) requires reconciliation before retrying.
+      //! Desktop save: owner from settings, upserts by GUID, writes the local file. New code uses US_BufferCreate.
       int            saveToDB( IUS_DB2* = 0, const QString = "1", QString* error = nullptr );
 
       //! \brief Read a buffer from the DB

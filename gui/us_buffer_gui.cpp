@@ -1,5 +1,6 @@
 //! \file us_buffer_gui.cpp
 #include "us_buffer_gui.h"
+#include "us_buffer_calc.h"
 #include "us_constants.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
@@ -1027,15 +1028,7 @@ void US_BufferGuiSelect::calc_visc_dent_temp()
    double density_tb = buffer->density;
    double viscosity_tb = buffer->viscosity;
    if (temp != 20 && !buffer->manual) {
-      US_Math2::SolutionData sol;
-      sol.manual = false;
-      sol.viscosity = buffer->viscosity;
-      sol.density = buffer->density;
-      sol.vbar20 = 0.5;
-      sol.vbar = 0.5;
-      US_Math2::data_correction(temp, sol);
-      density_tb = sol.density_tb;
-      viscosity_tb = sol.viscosity_tb;
+      US_BufferCalc::atTemperature( temp, buffer->density, buffer->viscosity, density_tb, viscosity_tb );
    }
    le_density->setText( QString::number( density_tb ) );
    le_viscosity->setText( QString::number( viscosity_tb ) );
@@ -1360,23 +1353,13 @@ DbgLv(1) << "BufN:SL: add_component()";
 DbgLv(1) << "BufN:SL: adco:" << item->text();
 
    // Verify that concentration is within a valid range
-   QString prange = QString( bcomp.range ).section( " ", 0, 0 );
-   QString runit  = QString( bcomp.range ).section( " ", 1, 1 ).simplified();
-   double rlow    = prange.section( "-", 0, 0 ).toDouble();
-   double rhigh   = prange.section( "-", 1, 1 ).toDouble();
-
-   if ( bcomp.unit != runit )
-   { // Change limits to component (not range) units
-      if ( runit == "M" )
-      { // Range in M, Concentration in mM; so multiple by 1000
-         rlow          *= 1000.0;
-         rhigh         *= 1000.0;
-      }
-DbgLv(1) << "BufN:SL: adco:  runit" << runit << "cunit" << bcomp.unit
+   double rlow;
+   double rhigh;
+   US_BufferCalc::concentrationLimits( bcomp, rlow, rhigh );
+DbgLv(1) << "BufN:SL: adco:  runit" << bcomp.range << "cunit" << bcomp.unit
  << "rlow rhigh" << rlow << rhigh;
-   }
 
-   if ( concen < rlow  ||  concen > rhigh )
+   if ( !US_BufferCalc::concentrationInRange( bcomp, concen ) )
    {
       US_Notify::critical( this,
                            tr( "Concentration Out of Range" ),
@@ -1625,31 +1608,8 @@ void US_BufferGuiNew::recalc_density( void )
        le_density->setText( "" );
        return;
      }
-   buffer->density   = DENS_20W;
+   buffer->density   = US_BufferCalc::density( buffer->component, buffer->concentration );
 DbgLv(1) << "BufN:SL: recalc_density()" << buffer->component[bcsize-1].name;
-
-   // Iterate over all components in this buffer
-   for ( int ii = 0; ii < bcsize; ii++ )
-   {
-      US_BufferComponent* bc = &buffer->component[ ii ];
-
-      double c1 = buffer->concentration[ ii ];
-      c1        = ( bc->unit == "mM" ) ? ( c1 / 1000.0 ) : c1;
-      double c2 = c1 * c1;      // c1^2
-      double c3 = c2 * c1;      // c1^3
-      double c4 = c3 * c1;      // c1^4
-
-      if ( c1 > 0.0 )
-      {
-         buffer->density += ( bc->dens_coeff[ 0 ]
-                            + bc->dens_coeff[ 1 ] * 1.0e-3 * sqrt( c1 )
-                            + bc->dens_coeff[ 2 ] * 1.0e-2 * c1
-                            + bc->dens_coeff[ 3 ] * 1.0e-3 * c2
-                            + bc->dens_coeff[ 4 ] * 1.0e-4 * c3
-                            + bc->dens_coeff[ 5 ] * 1.0e-6 * c4 
-                            - DENS_20W );
-      }
-   }
 
    le_density->setText( QString::number( buffer->density ) );
 }
@@ -1664,29 +1624,8 @@ void US_BufferGuiNew::recalc_viscosity( void )
        return;
      }
    
-   buffer->viscosity = VISC_20W;
+   buffer->viscosity = US_BufferCalc::viscosity( buffer->component, buffer->concentration );
 DbgLv(1) << "BufN:SL: recalc_viscosity()" << buffer->component[bcsize-1].name;
-
-   // Iterate over all components in this buffer
-   for ( int ii = 0; ii < bcsize; ii++ )
-   {
-      US_BufferComponent* bc = &buffer->component[ ii ];
-
-      double c1 = buffer->concentration[ ii ];
-      c1        = ( bc->unit == "mM" ) ? ( c1 / 1000.0 ) : c1;
-      double c2 = c1 * c1;      // c1^2
-      double c3 = c2 * c1;      // c1^3
-
-      if ( c1 > 0.0 )
-      {
-         buffer->viscosity += ( bc->visc_coeff[ 0 ]
-                              + bc->visc_coeff[ 1 ] * 1.0e-3 * sqrt( c1 )
-                              + bc->visc_coeff[ 2 ] * 1.0e-2 * c1
-                              + bc->visc_coeff[ 3 ] * 1.0e-3 * c2
-                              + bc->visc_coeff[ 4 ] * 1.0e-4 * c3
-                              - 1.0 ) * VISC_20W ;
-      }
-   }
 
    le_viscos->setText( QString::number( buffer->viscosity ) );
 }
@@ -1706,15 +1645,7 @@ void US_BufferGuiNew::calc_visc_dent_temp()
       density_tb = buffer->density;
       viscosity_tb = buffer->viscosity;
    } else {
-      US_Math2::SolutionData sol;
-      sol.manual = false;
-      sol.viscosity = buffer->viscosity;
-      sol.density = buffer->density;
-      sol.vbar20 = 0.5;
-      sol.vbar = 0.5;
-      US_Math2::data_correction(temp, sol);
-      density_tb = sol.density_tb;
-      viscosity_tb = sol.viscosity_tb;
+      US_BufferCalc::atTemperature( temp, buffer->density, buffer->viscosity, density_tb, viscosity_tb );
    }
    le_density->setText( QString::number( density_tb ) );
    le_viscos->setText( QString::number( viscosity_tb ) );
