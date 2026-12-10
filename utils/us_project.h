@@ -83,6 +83,38 @@ public:
     */
     int saveToDB_auto( int invID_passed, IUS_DB2* db );
 
+    //! The outcome of one atomic save; the outcome name is what callers branch on.
+    struct SaveResult
+    {
+        QString    outcome;               //!< SAVED, REPLAYED, STALE_REVISION, ..., or UNCHANGED when nothing was sent
+        int        projectID    = 0;      //!< Set for SAVED and REPLAYED
+        QString    projectGUID;           //!< Set for SAVED and REPLAYED
+        qulonglong revision     = 0;      //!< The project's revision, for SAVED and REPLAYED
+        QString    detail;                //!< The connection's error text, or why nothing was sent
+
+        //! True when the project is stored: SAVED or REPLAYED
+        bool       stored() const { return outcome == "SAVED" || outcome == "REPLAYED"; }
+    };
+
+    /*! \brief   Builds the save payload JSON: a create when \p stored is null, otherwise an edit
+                 that carries only what differs from \p stored (the project as last read).
+        \param    ownerID  The person who owns the project
+        \param    stored   The stored project, or null for a create
+        \param    changed  Set false for an edit that changes nothing; the payload is then empty
+        \param    error    Set when the project cannot be sent
+    */
+    QString buildSavePayload( int ownerID, const US_Project* stored, bool& changed, QString& error ) const;
+
+    /*! \brief   Saves through the atomic routine; an edit that changes nothing is not sent.
+        \param    db                An open authenticated connection
+        \param    ownerID           The person who owns the project
+        \param    stored            The stored project for an edit, null for a create
+        \param    expectedRevision  The revision the edit is based on; unused for a create
+        \param    requestKey        A GUID to retry a request under; a new one when empty
+    */
+    SaveResult saveAtomic( IUS_DB2* db, int ownerID, const US_Project* stored = nullptr,
+                           qulonglong expectedRevision = 0, const QString& requestKey = QString() );
+
     //! \brief    Function to delete the current project from disk, if it exists
     void deleteFromDisk();
 
