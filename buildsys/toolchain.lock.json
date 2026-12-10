@@ -38,20 +38,20 @@
     "ubuntu2404-x64": {
       "kind": "container",
       "image": "ghcr.io/ehb54/us3-toolchain-ubuntu2404",
-      "digest": "sha256:ecd2f8fb54142d5585a8b06d873829ebe41b3e7be68c4ae1de8ce6440447e1c9",
-      "inputs_digest": "048204cba00eb4a161d3a2ef169f77a1e282a38054daacd4076dfbc07bd3bf82"
+      "digest": "sha256:d6365417ab2b467f0f00d3bf58af5f904f122c95e6d5bd6cd17d72011f3f9c52",
+      "inputs_digest": "b8181bc1c91a6e596f9724d06e7fcb0aed7d7eb3b753a67009322306f5c9ade5"
     },
     "oraclelinux8-x64": {
       "kind": "container",
       "image": "ghcr.io/ehb54/us3-toolchain-oraclelinux8",
-      "digest": "sha256:ee4fd84c02abcc1dea254915844c0ebd905fccfb8fc45124871e36f4ca2f46dd",
-      "inputs_digest": "394933110a1a611f0e659a804c190d414250c6ce13e2ca73129eaa1c021acf04"
+      "digest": "sha256:c10613fc85b63e6e700c2034cadc99e20db622259ea8354980e9f6901aa1576a",
+      "inputs_digest": "910fa2d533eb30cd78650cb31da67936b1855453d6723d6d53fe2a7eeb79d2f2"
     },
     "oraclelinux10-x64": {
       "kind": "container",
       "image": "ghcr.io/ehb54/us3-toolchain-oraclelinux10",
-      "digest": "",
-      "inputs_digest": ""
+      "digest": "sha256:a48069fe7707bc3a1379b8d3e75edcab14267b0df450f691e0ce78ec6d8a0fe9",
+      "inputs_digest": "a359f307915a478be0c468836daf5f06752a0cdc25579357ff0a3f1fd28ba891"
     }
   }
 }
