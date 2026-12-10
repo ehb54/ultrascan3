@@ -22,6 +22,7 @@ win32 {
 
 HEADERS      = us_ana_profile.h   \
                us_analyte.h       \
+               us_analyte_save.h  \
                us_archive.h       \
                us_astfem_math.h   \
                us_astfem_rsa.h    \
@@ -102,6 +103,7 @@ HEADERS      = us_ana_profile.h   \
          
 SOURCES      = us_ana_profile.cpp   \
                us_analyte.cpp       \
+               us_analyte_save.cpp  \
                us_archive.cpp       \
                us_astfem_math.cpp   \
                us_astfem_rsa.cpp    \
