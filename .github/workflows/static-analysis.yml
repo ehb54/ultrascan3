@@ -105,8 +105,12 @@ jobs:
     env:
       CHANGED_FILES: ${{ needs.changed-files.outputs.cpp_files }}
       CONTAINER_IMAGE: ${{ needs.changed-files.outputs.container }}
-      # Security findings (clang-analyzer-*, bugprone-*) on changed lines are always shown as errors and
-      # reported first. Set to 'true' to make them fail the job; style findings never fail it.
+      # Findings are informational: security findings (clang-analyzer-*, bugprone-*) on changed lines
+      # are shown as errors and reported first, style findings as warnings. Set to 'true' to make
+      # security findings fail the job; style findings never fail it.
+      # Tool and setup failures always fail the job so that a broken analysis cannot report "Clean":
+      # a missing clang-tidy binary or compile database, clang-tidy compile errors, a failed package
+      # install, a Cppcheck timeout, or an invalid Cppcheck report.
       TIDY_SECURITY_BLOCKING: 'false'
       BASE_REF: ${{ github.base_ref }}
       EVENT_NAME: ${{ github.event_name }}
