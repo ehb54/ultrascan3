@@ -26,9 +26,9 @@ const double RADIUS_MAX = 8.0;
 //! \brief Classification of one token of a fit table row.
 enum TokenKind
 {
-   TOKEN_TEXT,      //!< Not a number (header, label).
-   TOKEN_NUMBER,    //!< A finite number.
-   TOKEN_NONFINITE  //!< NaN, Inf (any spelling) or a number that overflows.
+   TOKEN_TEXT,     //!< Not a number (header, label).
+   TOKEN_NUMBER,   //!< A finite number.
+   TOKEN_NONFINITE //!< NaN, Inf (any spelling) or a number that overflows.
 };
 
 //! \brief Classify a token and read its value.
@@ -108,12 +108,12 @@ inline bool parse( const QString&   text,
       error = why;
       return false;
    };
-   auto in_range = []( double r ) { return r >= RADIUS_MIN && r <= RADIUS_MAX; };
-   auto tr       = []( const char* s ) { return QCoreApplication::translate( "US_FitMeniscus", s ); };
+   auto              in_range = []( double r ) { return r >= RADIUS_MIN && r <= RADIUS_MAX; };
+   auto              tr       = []( const char* s ) { return QCoreApplication::translate( "US_FitMeniscus", s ); };
 
-   int  columns = 0;     // 0: not known yet; 2: meniscus rmsd; 3: meniscus bottom rmsd
-   bool indexed = false; // each row starts with an index
-   int  count   = 0;
+   int               columns = 0;     // 0: not known yet; 2: meniscus rmsd; 3: meniscus bottom rmsd
+   bool              indexed = false; // each row starts with an index
+   int               count   = 0;
 
    const QStringList lines = text.split( '\n' );
 

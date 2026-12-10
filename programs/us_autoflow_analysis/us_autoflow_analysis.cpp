@@ -4069,7 +4069,7 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
   // >0: this session holds the lock; 0: refused (another session holds it, or has finished the triple);
   // <0: the database failed (statusQuery() returns -1), so it is not known who holds the lock.
   // Only a positive result is a claim.
-  auto take_fitmen_lock = [&]() -> int
+  auto          take_fitmen_lock = [&]() -> int
   {
      if ( lock_held )
      {
@@ -4202,8 +4202,8 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
 	    {
 	      QMessageBox::warning( this, tr( "Connection Problem" ),
 				    tr( "Could not connect to database \n" ) +  db.lastError() );
-	      release_held_lock(); // do not leave the caller's lock STARTED
-	      return;
+         release_held_lock(); // do not leave the caller's lock STARTED
+         return;
 	    }
 
        //block triple processing again (not taken if another session holds the FITMEN lock, or on a database error):
@@ -4310,8 +4310,8 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
 	    {
 	      QMessageBox::warning( this, tr( "Connection Problem" ),
 				    tr( "Could not connect to database \n" ) +  db.lastError() );
-	      release_held_lock(); // do not leave the caller's lock STARTED
-	      return;
+         release_held_lock(); // do not leave the caller's lock STARTED
+         return;
 	    }
 
        //block triple processing again (not taken if another session holds the FITMEN lock, or on a database error):
@@ -6404,30 +6404,34 @@ void US_Analysis_auto::edit_update_auto( QMap < QString, QString > & triple_info
   status_fitmen_unique = read_autoflowAnalysisStages( requestID );
   
   qDebug() << "status_fitmen_unique -- " << status_fitmen_unique ;
-  
+
   // statusQuery() returns -1 on a database error: only a positive result is a claim
   if ( status_fitmen_unique <= 0 )
-    {
-      if ( status_fitmen_unique < 0 )
-	QMessageBox::warning( this,
-			      tr( "FITMEN | Database error" ),
-			      tr( "The FITMEN stage of this triple could not be locked because of a database error, "
-				  "so nothing has been changed. \n\n"
-				  "The program will return to the autoflow runs dialog where "
-				  "you can re-attach to the run and try again. " ) );
-      else
-      QMessageBox::information( this,
-				tr( "FITMEN | Triple Analysis already processed" ),
-				tr( "It appears that FITMEN stage has already been OR being processed by "
-				    "a different user from different session. \n\n"
-				    "The program will return to the autoflow runs dialog where "
-				    "you can re-attach to the actual current stage of the run. "));
-      
-      
-      emit analysis_back_to_initAutoflow( );
-      //emit triple_analysis_processed( );
-      //close();
-      return;
+  {
+     if ( status_fitmen_unique < 0 )
+     {
+        QMessageBox::warning( this,
+                              tr( "FITMEN | Database error" ),
+                              tr( "The FITMEN stage of this triple could not be locked because of a database error, "
+                                  "so nothing has been changed. \n\n"
+                                  "The program will return to the autoflow runs dialog where "
+                                  "you can re-attach to the run and try again. " ) );
+     }
+     else
+     {
+        QMessageBox::information( this,
+                                  tr( "FITMEN | Triple Analysis already processed" ),
+                                  tr( "It appears that FITMEN stage has already been OR being processed by "
+                                      "a different user from different session. \n\n"
+                                      "The program will return to the autoflow runs dialog where "
+                                      "you can re-attach to the actual current stage of the run. " ) );
+     }
+
+
+     emit analysis_back_to_initAutoflow();
+     //emit triple_analysis_processed( );
+     //close();
+     return;
     }
   /****/
 

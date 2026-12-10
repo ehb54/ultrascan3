@@ -211,10 +211,9 @@ class US_Analysis_auto : public US_Widgets
                                                       per-channel by
                                                       start_next_2dsa_channel().
                                                     */
-            bool fitmen_bad_vals;                                    /**< Flag for bad FitMeniscus values. */
-            QString
-                 fitmen_fail_reason; /**< Reason of a FITMEN_AUTO failure found while reading/fitting the table (empty if none). */
-            bool no_fm_data_auto;                                    /**< Flag indicating no FitMeniscus data automatically. */
+      bool                                  fitmen_bad_vals;                   /**< Flag for bad FitMeniscus values. */
+      QString fitmen_fail_reason; /**< Reason of a FITMEN_AUTO failure found while reading/fitting the table (empty if none). */
+      bool    no_fm_data_auto;    /**< Flag indicating no FitMeniscus data automatically. */
 
       US_GmpProgress*                       progress_msg_fmb = nullptr; /**< Progress dialog for FitMeniscus. */
 
@@ -444,7 +443,7 @@ class US_Analysis_auto : public US_Widgets
              * @brief Loads the data automatically.
              * @param fileName The name of the file to load.
              */
-            bool    load_data_auto( const QString& ); /**< Parse the fit table; false if it has a NaN/Inf or missing value. */
+      bool load_data_auto( const QString& ); /**< Parse the fit table; false if it has a NaN/Inf or missing value. */
 
       /**
              * @brief Processes the 2D data.
@@ -882,14 +881,14 @@ class US_Analysis_auto : public US_Widgets
          * @param lock_held True if the caller already holds the FITMEN lock (edit_update_auto); otherwise the lock
          *        is taken here without reverting it first, and nothing is canceled if another session holds it.
          */
-        void   delete_jobs_at_fitmen( QMap<QString, QString>&, bool lock_held = false );
+      void delete_jobs_at_fitmen( QMap<QString, QString>&, bool lock_held = false );
 
-        /**
+      /**
          * @brief Slot for US_FitMeniscus::bad_meniscus_values (manual FITMEN: NaN, or the user chose
          *        to stop an out-of-range triple). Marks the failure and cancels the triple's jobs.
          * @param triple_info Triple information; "failed" and "failed_type" hold the reason.
          */
-        void   fitmen_failed( QMap<QString, QString>& triple_info );
+      void fitmen_failed( QMap<QString, QString>& triple_info );
 
       /**
          * @brief Shows the overlay for the given analysis.

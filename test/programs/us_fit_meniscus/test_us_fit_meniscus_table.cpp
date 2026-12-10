@@ -14,12 +14,12 @@ namespace
 {
 struct Parsed
 {
-   bool            ok = false;
-   QVector<double> meni;
-   QVector<double> bott;
-   QVector<double> rmsd;
-   QStringList     rows;
-   QString         error;
+      bool            ok = false;
+      QVector<double> meni;
+      QVector<double> bott;
+      QVector<double> rmsd;
+      QStringList     rows;
+      QString         error;
 };
 
 Parsed read( const QString& text, bool strict = true )
@@ -43,17 +43,17 @@ QString joined( const QVector<double>& v )
 } // namespace
 
 // The table must be refused, with nothing left over for the caller to use, and the error must contain 'needle'.
-#define VERIFY_INVALID( text, needle )                                                                                 \
-   do                                                                                                                  \
-   {                                                                                                                   \
-      const Parsed p_ = read( text );                                                                                  \
-      QVERIFY2( !p_.ok, qPrintable( QString( text ) ) );                                                               \
-      QVERIFY( !p_.error.isEmpty() );                                                                                  \
-      QVERIFY( p_.meni.isEmpty() );                                                                                    \
-      QVERIFY( p_.bott.isEmpty() );                                                                                    \
-      QVERIFY( p_.rmsd.isEmpty() );                                                                                    \
-      QVERIFY( p_.rows.isEmpty() );                                                                                    \
-      QVERIFY2( p_.error.contains( QString( needle ) ), qPrintable( p_.error ) );                                      \
+#define VERIFY_INVALID( text, needle )                                                                                             \
+   do                                                                                                                              \
+   {                                                                                                                               \
+      const Parsed p_ = read( text );                                                                                              \
+      QVERIFY2( !p_.ok, qPrintable( QString( text ) ) );                                                                           \
+      QVERIFY( !p_.error.isEmpty() );                                                                                              \
+      QVERIFY( p_.meni.isEmpty() );                                                                                                \
+      QVERIFY( p_.bott.isEmpty() );                                                                                                \
+      QVERIFY( p_.rmsd.isEmpty() );                                                                                                \
+      QVERIFY( p_.rows.isEmpty() );                                                                                                \
+      QVERIFY2( p_.error.contains( QString( needle ) ), qPrintable( p_.error ) );                                                  \
    } while ( 0 )
 
 class US_FitMeniscusTableTest : public QObject
@@ -148,23 +148,38 @@ class US_FitMeniscusTableTest : public QObject
          QTest::addColumn<QString>( "needle" ); // must be in the error
 
          // NaN / Inf: these rows used to be dropped, or shifted into a different layout
-         QTest::newRow( "nan rmsd" ) << "5.9 1.0e-02\n6.0 nan\n6.1 4.0e-03\n" << "line 2";
-         QTest::newRow( "nan bottom, 3 columns" ) << "5.9 7.2 1.0e-02\n6.0 nan 5.0e-03\n" << "line 2";
-         QTest::newRow( "nan meniscus" ) << "nan 1.0e-02\n6.0 5.0e-03\n" << "line 1";
-         QTest::newRow( "non-finite in a text line" ) << "fit 6.0 nan\n5.9 1.0e-02\n" << "non-finite";
+         QTest::newRow( "nan rmsd" ) << "5.9 1.0e-02\n6.0 nan\n6.1 4.0e-03\n"
+                                     << "line 2";
+         QTest::newRow( "nan bottom, 3 columns" ) << "5.9 7.2 1.0e-02\n6.0 nan 5.0e-03\n"
+                                                  << "line 2";
+         QTest::newRow( "nan meniscus" ) << "nan 1.0e-02\n6.0 5.0e-03\n"
+                                         << "line 1";
+         QTest::newRow( "non-finite in a text line" ) << "fit 6.0 nan\n5.9 1.0e-02\n"
+                                                      << "non-finite";
 
          // missing values
-         QTest::newRow( "lone radius" ) << "5.9 1.0e-02\n6.0\n6.1 4.0e-03\n" << "line 2";
-         QTest::newRow( "lone radius first" ) << "5.9\n" << "missing";
-         QTest::newRow( "missing rmsd, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 6.9\n6.0 7.3 5.0e-03\n" << "line 2";
-         QTest::newRow( "missing bottom, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 0.0008\n6.0 7.3 5.0e-03\n" << "line 2";
-         QTest::newRow( "missing radius, 3 columns" ) << "5.9 7.2 1.0e-02\n7.2 1.0e-02\n6.0 7.3 5.0e-03\n" << "line 2";
-         QTest::newRow( "missing value, indexed" ) << "1 5.9 7.2 1.0e-02\n2 5.85 6.9\n3 6.0 7.3 5.0e-03\n" << "line 2";
-         QTest::newRow( "missing value, indexed, last" ) << "1 5.9 7.2 1.0e-02\n2 6.0 7.3 5.0e-03\n3 6.1 7.4\n" << "line 3";
-         QTest::newRow( "extra value, 2 columns" ) << "5.9 1.0e-02\n6.0 5.0e-03 0.1\n" << "line 2";
-         QTest::newRow( "extra value, 3 columns" ) << "5.9 7.2 1.0e-02\n6.0 7.3 5.0e-03 1.0e-03 7\n" << "line 2";
-         QTest::newRow( "first row decides the columns" ) << "5.9 1.0e-02\n6.0 7.3 5.0e-03\n6.1 7.4 4.0e-03\n" << "line 2";
-         QTest::newRow( "index not an integer" ) << "1.5 5.9 7.2 1.0e-02\n" << "index";
+         QTest::newRow( "lone radius" ) << "5.9 1.0e-02\n6.0\n6.1 4.0e-03\n"
+                                        << "line 2";
+         QTest::newRow( "lone radius first" ) << "5.9\n"
+                                              << "missing";
+         QTest::newRow( "missing rmsd, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 6.9\n6.0 7.3 5.0e-03\n"
+                                                    << "line 2";
+         QTest::newRow( "missing bottom, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 0.0008\n6.0 7.3 5.0e-03\n"
+                                                      << "line 2";
+         QTest::newRow( "missing radius, 3 columns" ) << "5.9 7.2 1.0e-02\n7.2 1.0e-02\n6.0 7.3 5.0e-03\n"
+                                                      << "line 2";
+         QTest::newRow( "missing value, indexed" ) << "1 5.9 7.2 1.0e-02\n2 5.85 6.9\n3 6.0 7.3 5.0e-03\n"
+                                                   << "line 2";
+         QTest::newRow( "missing value, indexed, last" ) << "1 5.9 7.2 1.0e-02\n2 6.0 7.3 5.0e-03\n3 6.1 7.4\n"
+                                                         << "line 3";
+         QTest::newRow( "extra value, 2 columns" ) << "5.9 1.0e-02\n6.0 5.0e-03 0.1\n"
+                                                   << "line 2";
+         QTest::newRow( "extra value, 3 columns" ) << "5.9 7.2 1.0e-02\n6.0 7.3 5.0e-03 1.0e-03 7\n"
+                                                   << "line 2";
+         QTest::newRow( "first row decides the columns" ) << "5.9 1.0e-02\n6.0 7.3 5.0e-03\n6.1 7.4 4.0e-03\n"
+                                                          << "line 2";
+         QTest::newRow( "index not an integer" ) << "1.5 5.9 7.2 1.0e-02\n"
+                                                 << "index";
       }
 
       void invalidTables()
@@ -178,9 +193,9 @@ class US_FitMeniscusTableTest : public QObject
       {
          QTest::addColumn<QString>( "token" );
 
-         const char* bad[] = { "nan",       "NaN",       "NAN",       "-nan",     "+nan",    "nan(0x8000000000000)",
-                               "inf",       "Inf",       "-inf",      "+INF",     "infinity", "-Infinity",
-                               "1.#QNAN",   "-1.#IND",   "1.#INF",    "1e999",    "-1e999" };
+         const char* bad[] = { "nan",     "NaN",     "NAN",    "-nan",  "+nan",     "nan(0x8000000000000)",
+                               "inf",     "Inf",     "-inf",   "+INF",  "infinity", "-Infinity",
+                               "1.#QNAN", "-1.#IND", "1.#INF", "1e999", "-1e999" };
 
          for ( const char* tok : bad )
          {
@@ -202,18 +217,28 @@ class US_FitMeniscusTableTest : public QObject
          QTest::addColumn<QString>( "meniscus" ); // the rows that are kept, as "5.9 6.1"
          QTest::addColumn<bool>( "threeColumns" );
 
-         QTest::newRow( "nan rmsd" ) << "5.9 1.0e-02\n6.0 nan\n6.1 4.0e-03\n" << "5.9 6.1" << false;
-         QTest::newRow( "inf rmsd" ) << "5.9 1.0e-02\n6.0 -inf\n6.1 4.0e-03\n" << "5.9 6.1" << false;
-         QTest::newRow( "nan meniscus" ) << "nan 1.0e-02\n6.0 5.0e-03\n" << "6" << false;
-         QTest::newRow( "nan bottom" ) << "5.9 7.2 1.0e-02\n6.0 nan 5.0e-03\n6.1 7.4 4.0e-03\n" << "5.9 6.1" << true;
-         QTest::newRow( "lone radius" ) << "5.9 1.0e-02\n6.0\n6.1 4.0e-03\n" << "5.9 6.1" << false;
-         QTest::newRow( "missing rmsd, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 6.9\n6.1 7.4 4.0e-03\n" << "5.9 6.1" << true;
-         QTest::newRow( "missing bottom, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 0.0008\n6.1 7.4 4.0e-03\n" << "5.9 6.1" << true;
-         QTest::newRow( "extra value" ) << "5.9 1.0e-02\n6.0 5.0e-03 0.1\n6.1 4.0e-03\n" << "5.9 6.1" << false;
-         QTest::newRow( "missing value, indexed" )
-            << "1 5.9 7.2 1.0e-02\n2 5.85 6.9\n3 6.1 7.4 4.0e-03\n" << "5.9 6.1" << true;
-         QTest::newRow( "index not an integer" ) << "1 5.9 7.2 1.0e-02\n1.5 6.0 7.3 5.0e-03\n3 6.1 7.4 4.0e-03\n" << "5.9 6.1" << true;
-         QTest::newRow( "first row bad, others decide" ) << "5.9 nan\n6.0 7.3 5.0e-03\n6.1 7.4 4.0e-03\n" << "6 6.1" << true;
+         QTest::newRow( "nan rmsd" ) << "5.9 1.0e-02\n6.0 nan\n6.1 4.0e-03\n"
+                                     << "5.9 6.1" << false;
+         QTest::newRow( "inf rmsd" ) << "5.9 1.0e-02\n6.0 -inf\n6.1 4.0e-03\n"
+                                     << "5.9 6.1" << false;
+         QTest::newRow( "nan meniscus" ) << "nan 1.0e-02\n6.0 5.0e-03\n"
+                                         << "6" << false;
+         QTest::newRow( "nan bottom" ) << "5.9 7.2 1.0e-02\n6.0 nan 5.0e-03\n6.1 7.4 4.0e-03\n"
+                                       << "5.9 6.1" << true;
+         QTest::newRow( "lone radius" ) << "5.9 1.0e-02\n6.0\n6.1 4.0e-03\n"
+                                        << "5.9 6.1" << false;
+         QTest::newRow( "missing rmsd, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 6.9\n6.1 7.4 4.0e-03\n"
+                                                    << "5.9 6.1" << true;
+         QTest::newRow( "missing bottom, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 0.0008\n6.1 7.4 4.0e-03\n"
+                                                      << "5.9 6.1" << true;
+         QTest::newRow( "extra value" ) << "5.9 1.0e-02\n6.0 5.0e-03 0.1\n6.1 4.0e-03\n"
+                                        << "5.9 6.1" << false;
+         QTest::newRow( "missing value, indexed" ) << "1 5.9 7.2 1.0e-02\n2 5.85 6.9\n3 6.1 7.4 4.0e-03\n"
+                                                   << "5.9 6.1" << true;
+         QTest::newRow( "index not an integer" ) << "1 5.9 7.2 1.0e-02\n1.5 6.0 7.3 5.0e-03\n3 6.1 7.4 4.0e-03\n"
+                                                 << "5.9 6.1" << true;
+         QTest::newRow( "first row bad, others decide" ) << "5.9 nan\n6.0 7.3 5.0e-03\n6.1 7.4 4.0e-03\n"
+                                                         << "6 6.1" << true;
       }
 
       void standaloneSkipsABadRow()

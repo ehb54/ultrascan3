@@ -5,13 +5,13 @@
 
 #include <QApplication>
 
-#include "us_fit_meniscus_table.h"
-#include "us_extern.h"
-#include "us_widgets.h"
-#include "us_help.h"
 #include "us_editor.h"
+#include "us_extern.h"
+#include "us_fit_meniscus_table.h"
+#include "us_help.h"
 #include "us_plot.h"
 #include "us_spectrodata.h"
+#include "us_widgets.h"
 
 #include "qwt_plot_marker.h"
 #include "qwt_plot_spectrogram.h"
