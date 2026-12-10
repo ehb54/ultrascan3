@@ -37,6 +37,8 @@
 using US_ReportText::indent;
 using US_ReportText::table_row;
 
+static double baselineAverage( const US_DataIO::EditedData& ed );
+
 
 // US_FeMatch class constructor
 US_FeMatch::US_FeMatch() : US_Widgets()
@@ -819,15 +821,7 @@ void US_FeMatch::data_plot( void )
    US_Math2::data_correction( avgTemp, solution );
 
    dscan           = &edata->scanData.last();
-   int    point    = US_DataIO::index( dataList[ drow ].xvalues,
-                                       dataList[ drow ].baseline );
-   point           = ( point < 5 ) ? 5 : point;
-   double baseline = 0.0;
-
-   for ( int jj = point - 5; jj < point + 6; jj++ )
-      baseline       += dscan->rvalues[ jj ];
-
-   baseline       /= 11.0;
+   double baseline = baselineAverage( dataList[drow] );
 
    // Draw curves
    for ( int ii = 0; ii < scanCount; ii++ )
@@ -1942,6 +1936,12 @@ void US_FeMatch::load_noise( )
 // Do model simulation
 void US_FeMatch::simulate_model()
 {
+   // A second run would resize the simulated data the running threads add into
+   if ( simulation_running() )
+   {
+      return;
+   }
+
    int                    drow  = lw_triples->currentRow();
    US_DataIO::RawData*    rdata = &rawList[drow];
    US_DataIO::EditedData* edata = &dataList[drow];
@@ -1960,10 +1960,14 @@ void US_FeMatch::simulate_model()
    // Initialize simulation parameters using edited data information
    std::unique_ptr<IUS_DB2> dbP = dkdb_cntrls->db() ? US_DBProvider::open() : nullptr;
 
-   // The time state is replaced only from the first triple
-   QString                 tmst_fpath    = US_Settings::resultDir() + "/" + runID + "/" + runID + ".time_state.tmst";
-   QStringList             check_results = US_ModelSimulation::prepare(
-      dbP.get(), *edata, model, adv_vals, exp_steps, speed_steps, tmst_fpath, drow == 0, simparams, *sdata );
+   // As the fit decided: a model fitted to this triple alone uses the experiment's
+   // steps if they cover this triple; a global model, if they cover every triple
+   const bool              global_fit = ( model.global == US_Model::GLOBAL || model.global == US_Model::SUPERGLOBAL );
+   const bool  steps_cover   = global_fit ? exp_steps : US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
+   // Rebuild an older time state for this triple without changing the shared run files
+   QString     tmst_fpath    = US_Settings::resultDir() + "/" + runID + "/" + runID + ".time_state.tmst";
+   QStringList check_results = US_ModelSimulation::prepare(
+      dbP.get(), -1, *edata, model, adv_vals, steps_cover, speed_steps, tmst_fpath, simparams, *sdata );
    if ( !check_results.isEmpty() )
    {
       QMessageBox msgBox( this );
@@ -1982,12 +1986,14 @@ void US_FeMatch::simulate_model()
          }
          msgBox.setInformativeText( tr( qPrintable( info ) ) );
       }
-      msgBox.addButton( tr( "Continue" ), QMessageBox::RejectRole );
-      QPushButton* bAbort = msgBox.addButton( tr( "Abort" ), QMessageBox::YesRole );
+      // Escape and closing the box abort, as in autoflow analysis
+      QPushButton* bContinue = msgBox.addButton( tr( "Continue" ), QMessageBox::AcceptRole );
+      QPushButton* bAbort    = msgBox.addButton( tr( "Abort" ), QMessageBox::RejectRole );
       msgBox.setDefaultButton( bAbort );
+      msgBox.setEscapeButton( bAbort );
       msgBox.exec();
 
-      if ( msgBox.clickedButton() == bAbort )
+      if ( msgBox.clickedButton() != bContinue )
       {
          QApplication::restoreOverrideCursor();
          qApp->processEvents();
@@ -2006,11 +2012,7 @@ void US_FeMatch::simulate_model()
 
    // Until this run shows its results, nothing may start another run or
    // replace the data and model it reads
-   pb_simumodel->setEnabled( false );
-   pb_load->setEnabled( false );
-   pb_loadmodel->setEnabled( false );
-   pb_reset->setEnabled( false );
-   lw_triples->setEnabled( false );
+   hold_run_controls( true );
 
    start_time      = QDateTime::currentDateTime();
    const int ncomp = model.components.size();
@@ -2018,7 +2020,7 @@ void US_FeMatch::simulate_model()
    progress->setRange( 1, ncomp );
    progress->reset();
 
-   nthread = US_ModelSimulation::threadCount( ncomp );
+   nthread = US_ModelSimulation::threadCount( model );
 
    // The run's buffer: the solution's, with the program's compressibility (hardwired
    // to zero for now) and manual flag; the solution record keeps what was loaded
@@ -2027,14 +2029,25 @@ void US_FeMatch::simulate_model()
    run_buffer.manual          = manual;
 
    // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
+   bool started = false;
    if ( nthread < 2 )
    {
-      simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level );
-      show_results();
+      started = simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level );
+      if ( started )
+      {
+         show_results();
+      }
    }
    else
    {
-      simulation()->start( model, simparams, *sdata, run_buffer, nthread );
+      started = simulation()->start( model, simparams, *sdata, run_buffer, nthread );
+   }
+
+   // Nothing ran, so no results come to give the controls back
+   if ( !started )
+   {
+      hold_run_controls( false );
+      QApplication::restoreOverrideCursor();
    }
 }
 
@@ -2052,6 +2065,35 @@ US_ModelSimulation* US_FeMatch::simulation()
    return simrun;
 }
 
+bool US_FeMatch::simulation_running() const
+{
+   return simrun != nullptr && simrun->running();
+}
+
+void US_FeMatch::hold_run_controls( bool hold )
+{
+   const QList<QWidget*> controls = { pb_simumodel, pb_load,     pb_loadmodel, pb_reset,   lw_triples,
+                                      pb_advanced,  pb_adv_dmga, pb_solution,  pb_exclude, pb_reset_exclude,
+                                      pb_view,      pb_save,     pb_distrib,   pb_plot3d,  pb_plotres };
+   if ( hold )
+   {
+      held_enabled.clear();
+      for ( QWidget* control : controls )
+      {
+         held_enabled << control->isEnabled();
+         control->setEnabled( false );
+      }
+   }
+   else
+   {
+      for ( int ii = 0; ii < held_enabled.size() && ii < controls.size(); ii++ )
+      {
+         controls[ii]->setEnabled( held_enabled[ii] );
+      }
+      held_enabled.clear();
+   }
+}
+
 // Show simulation and residual when the simulation is complete
 void US_FeMatch::show_results( )
 {
@@ -2066,6 +2108,7 @@ void US_FeMatch::show_results( )
 #endif
 
    haveSim     = true;
+   hold_run_controls( false );
    pb_simumodel->setEnabled( true );
    pb_load->setEnabled( true );
    pb_loadmodel->setEnabled( true );
@@ -2198,18 +2241,35 @@ void US_FeMatch::write_dset_report( QString& dsfname )
    return;
 }
 
+// The average of the last scan's 11 readings around the baseline radius,
+// moved inside the data where the baseline lies near or past its ends
+static double baselineAverage( const US_DataIO::EditedData& ed )
+{
+   const QVector<double>& last  = ed.scanData.last().rvalues;
+   const int              count = last.size();
+   if ( count < 11 )
+   {
+      double sum = 0.0;
+      for ( double v : last )
+      {
+         sum += v;
+      }
+      return count > 0 ? sum / count : 0.0;
+   }
+   const int point = US_DataIO::index( ed.xvalues, ed.baseline );
+   const int first = qBound( 0, point - 5, count - 11 );
+   double    bl    = 0.0;
+   for ( int jj = first; jj < first + 11; jj++ )
+   {
+      bl += last[jj];
+   }
+   return ( bl / 11.0 );
+}
+
 // Calculate average baseline absorbance
 double US_FeMatch::calc_baseline( int drow ) const
 {
-   const US_DataIO::EditedData* dd = &dataList[ drow ];
-   const US_DataIO::Scan*       ss = &dd->scanData.last();
-   int     nn    = US_DataIO::index( dd->xvalues, dd->baseline );
-   double  bl    = 0.0;
-
-   for ( int jj = nn - 5; jj < nn + 6; jj++ )
-      bl += ss->rvalues[ jj ];
-
-   return ( bl / 11.0 );
+   return baselineAverage( dataList[drow] );
 }
 
 // Calculate residual absorbance values (data - sim - noise)
@@ -3452,6 +3512,16 @@ void US_FeMatch::auto_load_simulate( US_DataIO::RawData i_rdata,
                                     int idExp,
                                     QPoint pos)
 {
+   // The running threads add into the data a reset and reload would replace
+   if ( simulation_running() )
+   {
+      QMessageBox::information( this,
+                                tr( "Simulation Running" ),
+                                tr( "FEMatch is still simulating the previous model. "
+                                    "Simulate this one when it has finished." ) );
+      return;
+   }
+
    reset();
    QString     file;
    QStringList files;
