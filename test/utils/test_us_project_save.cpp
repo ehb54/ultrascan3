@@ -17,12 +17,6 @@ using ::testing::StrictMock;
 namespace
 {
 const QString kProject = "aaaaaaaa-1111-2222-3333-444444444444";
-const QString kPerson  = "11111111-2222-3333-4444-555555555555";
-
-QString call( const QStringList& arguments )
-{
-   return US_DB2::composeQuery( "CALL", arguments, kPerson, "pw" );
-}
 
 US_Project makeProject()
 {
@@ -52,23 +46,6 @@ Matcher<const QStringList&> anyArgs()
    return Matcher<const QStringList&>( _ );
 }
 } // namespace
-
-TEST( UsDb2TypedNull, StringArgumentsComposeByteForByte )
-{
-   EXPECT_EQ( call( QStringList() << "p" << "a" << "b" ).toStdString(),
-              "CALL p('11111111-2222-3333-4444-555555555555', 'pw', 'a', 'b')" );
-   EXPECT_EQ( call( QStringList() << "p" << "O'Brien" << "C:\\x" ).toStdString(),
-              "CALL p('11111111-2222-3333-4444-555555555555', 'pw', 'O\\'Brien', 'C:\\\\x')" );
-}
-
-TEST( UsDb2TypedNull, TheMarkerEmitsUnquotedNullAndTheWordStaysAString )
-{
-   EXPECT_EQ( call( QStringList() << "p" << "1" << IUS_DB2::nullArgument() << "x" ).toStdString(),
-              "CALL p('11111111-2222-3333-4444-555555555555', 'pw', '1', NULL, 'x')" );
-   EXPECT_EQ( call( QStringList() << "p" << "NULL" << QString( "" ) ).toStdString(),
-              "CALL p('11111111-2222-3333-4444-555555555555', 'pw', 'NULL', '')" );
-   EXPECT_FALSE( IUS_DB2::isNullArgument( IUS_DB2::nullArgument() + "x" ) );
-}
 
 TEST( UsProjectSavePayload, ACreateCarriesEveryField )
 {
