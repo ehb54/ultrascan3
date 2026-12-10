@@ -38,6 +38,14 @@ target_compile_definitions(test_us_calc_fixtures PRIVATE
 set_target_properties(test_us_calc_fixtures PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 gtest_discover_tests(test_us_calc_fixtures PROPERTIES LABELS gtest-unit-calc TIMEOUT 60)
 
+# The model inspection operations on the calculation fixtures.
+add_executable(test_us_model_inspect test_us_model_inspect.cpp)
+target_link_libraries(test_us_model_inspect PRIVATE ${US_CALC_LINK_TARGET} Qt::Core gtest gtest_main)
+target_compile_definitions(test_us_model_inspect PRIVATE
+        CALC_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+set_target_properties(test_us_model_inspect PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+gtest_discover_tests(test_us_model_inspect PROPERTIES LABELS gtest-unit-calc TIMEOUT 60)
+
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME calc_oracle_selftest
