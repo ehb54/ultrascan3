@@ -1200,6 +1200,7 @@ DbgLv(1) << "EGGe:ldPro: Disk-B: load_db" << load_db;
    bool               from_shared = false;
    QList<QStringList> shareddata;
    QString            shared_owner;
+   QString            chosen_inv;
    if ( load_db && US_SharedRun::listShared( shareddata, dbP ) > 0 )
    {
       QMessageBox sbox( this );
@@ -1252,12 +1253,15 @@ DbgLv(1) << "EGGe:ldPro: Disk-B: load_db" << load_db;
       // load
       mainw->load_progress()->setStage( 1, 0, tr( "Loading Protocol" ), tr( "Resetting experiment panels..." ), 100 );
       mainw->load_progress()->setValue( 1 );
-      DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT  prx" << prx << "sel proto" << protdata[prx][0] << "protID" << protdata[prx][2];
+      DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT  prx" << prx << "sel proto" << ( from_shared ? shareddata : protdata )[prx][0] << "protID"
+                 << ( from_shared ? shareddata : protdata )[prx][2];
 
       qDebug() << "In load_protocol: before RESET, currProto->investigator: -- " << currProto->investigator;
       //ALEXEY: need to reset everything:
       mainw->reset();
       qDebug() << "In load_protocol: after RESET, currProto->investigator: -- " << currProto->investigator;
+      // The investigator selected in this panel before the load
+      chosen_inv = le_investigator->text();
 
       QString pname = from_shared ? shareddata[prx][0] : protdata[prx][0];
 
@@ -1297,22 +1301,28 @@ DbgLv(1) << "EGGe:ldPro:  REJECT";
    mainw->currProto      = mainw->loadProto;
 
    // Remember what was reviewed; for a shared protocol the experiment data
-   // owner is the signed-in person, not the investigator in the XML
+   // owner is the selected investigator, not the investigator in the XML
    mainw->reviewed_protoID = ( load_db && protoID > 0 ) ? protoID : 0;
    mainw->reviewed_xml     = xmlstr;
    mainw->reviewed_shared  = from_shared;
    mainw->reviewed_owner   = shared_owner;
    if ( from_shared )
    {
-      QStringList uq;
-      uq << "get_user_info";
-      dbP->query( uq );
-      if ( dbP->next() )
+      // The experiment data owner is the investigator selected before the load,
+      // by default the signed-in person; the investigator in the XML is the owner's
+      QString who = chosen_inv;
+      if ( who.split( ":" )[0].toInt() <= 0 )
       {
-         QString who = dbP->value( 0 ).toString() + ": " + dbP->value( 2 ).toString() + ", " + dbP->value( 1 ).toString();
-         mainw->currProto.investigator = who;
-         le_investigator->setText( who );
+         QStringList uq;
+         uq << "get_user_info";
+         dbP->query( uq );
+         if ( dbP->next() )
+         {
+            who = dbP->value( 0 ).toString() + ": " + dbP->value( 2 ).toString() + ", " + dbP->value( 1 ).toString();
+         }
       }
+      mainw->currProto.investigator = who;
+      le_investigator->setText( who );
       le_protocol->setToolTip( tr( "Shared protocol %1 from person %2 (read-only)" ).arg( protoID ).arg( shared_owner ) );
    }
    ct_tempera->setValue( mainw->currProto.temperature );
