@@ -73,6 +73,8 @@ class ScriptedDb : public StrictMock<US_DB2_Mock>
       QStringList                called;  //!< procedure names, in call order
       QStringList                blobs;   //!< blob procedures, in call order
       QMap<QString, QStringList> argsFor; //!< last status-query arguments
+      QStringList                rawDataChannels; //!< channel argument of each new_rawData
+      QList<QStringList>         associations;    //!< experiment, solution, channel rows kept like experimentSolutionChannel
       QMap<QString, int>         statusFor;
       int                        blobStatus = IUS_DB2::OK;
       int                        insertID   = 55;
@@ -91,6 +93,14 @@ class ScriptedDb : public StrictMock<US_DB2_Mock>
          pending.clear();
          current.clear();
 
+         if ( errno_ == IUS_DB2::OK && procedure == "get_solutionIDs" )
+         {
+            for ( const QStringList& row : associations )
+            {
+               pending.enqueue( QStringList() << row[1] );
+            }
+         }
+
          if ( errno_ == IUS_DB2::OK )
          {
             for ( const QStringList& row : rowsFor.value( procedure ) )
@@ -106,6 +116,21 @@ class ScriptedDb : public StrictMock<US_DB2_Mock>
          called << procedure;
          argsFor[procedure] = args;
          errno_             = scripted( procedure );
+
+         if ( procedure == "new_rawData" )
+         {
+            rawDataChannels << args.last();
+         }
+
+         if ( errno_ == IUS_DB2::OK && procedure == "new_experiment_solution" )
+         {
+            associations << args.mid( 1 );
+         }
+         else if ( errno_ == IUS_DB2::OK && ( procedure == "delete_experiment_solutions" || procedure == "delete_experiment" ) )
+         {
+            associations.clear();
+         }
+
          return errno_;
       }
 
@@ -167,6 +192,20 @@ QList<US_Convert::TripleInfo> sampleTriples()
 
    return QList<US_Convert::TripleInfo>() << triple;
 }
+
+// Two channels of one cell that use the same solution.
+QList<US_Convert::TripleInfo> twoChannelTriples()
+{
+   QList<US_Convert::TripleInfo> triples = sampleTriples();
+   US_Convert::TripleInfo        second  = triples[0];
+   second.tripleID                       = 2;
+   second.tripleDesc                     = "1 / B / 280";
+   second.tripleFilename                 = "inject-run.RA.1.B.280.auc";
+   US_Util::uuid_parse( "66666666-7777-8888-9999-bbbbbbbbbbbb", (unsigned char*) second.tripleGUID );
+   triples << second;
+
+   return triples;
+}
 }
 
 class WriteRawDataInjectionTest : public ::testing::Test
@@ -209,7 +248,6 @@ TEST_F( WriteRawDataInjectionTest, WritesARunAndDoesNotCleanUpAfterItself )
                              "get_solutionID_from_GUID",
                              "new_rawData",
                              "all_cell_experiments",
-                             "get_solutionIDs",
                              "new_cell_experiment",
                              "new_experiment_solution" } ) );
    EXPECT_EQ( db.blobs, QStringList{ "upload_aucData" } );
@@ -229,6 +267,26 @@ TEST_F( WriteRawDataInjectionTest, WritesARunAndDoesNotCleanUpAfterItself )
       << cell[1].toStdString();
    EXPECT_EQ( cell.mid( 2 ), ( QStringList{ "1", "1", "1", "11" } ) );
    EXPECT_EQ( db.argsFor["new_experiment_solution"], ( QStringList{ "new_experiment_solution", "11", "7", "1" } ) );
+}
+
+TEST_F( WriteRawDataInjectionTest, KeepsEachChannelsAssociationWhenChannelsShareASolutionAndTheWriteIsRetried )
+{
+   const QList<QStringList>      both{ { "11", "7", "1" }, { "11", "7", "2" } };
+
+   // First attempt: the uploads fail, so the run is rolled back.
+   QList<US_Convert::TripleInfo> triples    = twoChannelTriples();
+   US_Experiment                 experiment = sampleExperiment();
+   db.blobStatus                            = IUS_DB2::DBERROR;
+   EXPECT_FALSE( US_ConvertIO::writeRawDataToDB( experiment, triples, "/runs/inject/", &db ).isEmpty() );
+   EXPECT_TRUE( db.associations.isEmpty() );
+   db.blobStatus = IUS_DB2::OK;
+   db.rawDataChannels.clear();
+
+   // The retry starts over and must again associate the solution with each channel.
+   triples = twoChannelTriples();
+   EXPECT_TRUE( US_ConvertIO::writeRawDataToDB( experiment, triples, "/runs/inject/", &db ).isEmpty() );
+   EXPECT_EQ( db.associations, both );
+   EXPECT_EQ( db.rawDataChannels, ( QStringList{ "1", "2" } ) );
 }
 
 TEST_F( WriteRawDataInjectionTest, StopsBeforeTheTriplesWhenTheRawDeleteFails )

@@ -2,6 +2,7 @@
 
 #include <QDomDocument>
 #include <QRegularExpression>
+#include <QSet>
 
 #include "us_settings.h"
 #include "us_db2.h"
@@ -543,8 +544,10 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       return QObject::tr( IUS_DB2::notConnectedMessage ).arg( "writeRawDataToDB" );
    }
 
-   const int channelID = 1;
    QString error = QString( "" );
+   // Experiment/solution/channel associations written by this call.  The
+   // experiment's associations were deleted above, so these are all there are.
+   QSet<QString> associations;
    QString sInvID = QString::number( ExpData.invID );
 
    // Delete any pcsa_modelrecs records to avoid constraints problems
@@ -593,6 +596,17 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       US_Convert::TripleInfo* triple = &triples[ trx ];
       if ( triple->excluded ) continue;
 
+      // The channel is the one named in the triple's description (A is 1, B is 2)
+      const QStringList parts      = triple->tripleDesc.split( " / " );
+      const QString     letters    = US_Util::channel_letters();
+      const int         channelNum = parts.size() > 1 ? letters.indexOf( parts[1] ) : -1;
+      if ( channelNum < 1 )
+      {
+         error += QObject::tr( "Triple description \"%1\" does not name a channel" ).arg( triple->tripleDesc );
+         continue;
+      }
+      const int channelID = channelNum;
+
       // Convert uuid's to long form
       QString triple_uuidc = US_Util::uuid_unparse( 
                              (unsigned char*) triple->tripleGUID );
@@ -619,7 +633,6 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
       else if ( status == US_DB2::NOROWS )
       {
          // Solution is not in db, so try to add it
-         // figure out channelID later ??
          int diskStatus = US_DB2::NO_SOLUTION;
          if ( !triple->solution.solutionGUID.isEmpty() )
          {
@@ -650,14 +663,9 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
       }
 
       q.clear();
-      q  << "new_rawData"
-         << triple_uuidc
-         << ExpData.label
-         << triple->tripleFilename       // needs to be base name only
-         << ExpData.comments
-         << QString::number( ExpData.expID )
-         << QString::number( triple->solution.solutionID )
-         << QString::number( channelID ); // only channel 1 implemented
+      q << "new_rawData" << triple_uuidc << ExpData.label << triple->tripleFilename // needs to be base name only
+        << ExpData.comments << QString::number( ExpData.expID ) << QString::number( triple->solution.solutionID )
+        << QString::number( channelID );
 
       status = db->statusQuery( q );
       QString staterr = db->lastError();
@@ -692,8 +700,7 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
       }
 
       int status;
-      QStringList ecccs; 
-      QStringList esols;
+      QStringList ecccs;
       QString s_expID      = QString::number( ExpData.expID );
       // Get lists of cells, channels, centerpieces, solutions
       q.clear();
@@ -709,23 +716,8 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
             ecccs << eccc;
       }
 
-      q.clear();
-      q << "get_solutionIDs"
-        << s_expID;
-      db->query( q );
-      while ( db->next() )
-      {
-         QString solID = db->value(0).toString();
-         if ( !esols.contains( solID ) )
-            esols << solID;
-      }
-
       // Write cell table record
-      QStringList parts    = triple->tripleDesc.split(" / ");
-      const QString& cell         = parts[ 0 ];
-      QString        letters      = US_Util::channel_letters();
-      const QString& channel      = parts[ 1 ];
-      int     channelNum   = letters.indexOf( channel );
+      const QString& cell         = parts[0];
       QString eccc         = cell + ":" + QString::number( channelNum )
                              + ":" + QString::number( triple->centerpiece );
       if ( !ecccs.contains( eccc ) )
@@ -746,8 +738,10 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
 
       // Associate solution in this triple with experiment
       QString esolID       = QString::number( triple->solution.solutionID );
-      if ( !esols.contains( esolID ) )
+      const QString association  = s_expID + ":" + esolID + ":" + QString::number( channelID );
+      if ( !associations.contains( association ) )
       {  // Add any new experimentSolutionChannel record
+         associations.insert( association );
          q.clear();
          q  << "new_experiment_solution"
             << s_expID
