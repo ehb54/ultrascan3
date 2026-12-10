@@ -4204,7 +4204,7 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
 				    tr( "Could not connect to database \n" ) +  db.lastError() );
          release_held_lock(); // do not leave the caller's lock STARTED
          return;
-	    }
+       }
 
        //block triple processing again (not taken if another session holds the FITMEN lock, or on a database error):
        const int lock_state = take_fitmen_lock();
@@ -4312,7 +4312,7 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
 				    tr( "Could not connect to database \n" ) +  db.lastError() );
          release_held_lock(); // do not leave the caller's lock STARTED
          return;
-	    }
+       }
 
        //block triple processing again (not taken if another session holds the FITMEN lock, or on a database error):
        const int lock_state = take_fitmen_lock();
@@ -6432,7 +6432,7 @@ void US_Analysis_auto::edit_update_auto( QMap < QString, QString > & triple_info
      //emit triple_analysis_processed( );
      //close();
      return;
-    }
+  }
   /****/
 
   

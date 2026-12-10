@@ -1545,7 +1545,7 @@ void US_FitMeniscus::edit_update( void )
          emit triple_analysis_processed();
          close();
          return;
-	}
+      }
     }
   /****/
   
