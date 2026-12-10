@@ -41,21 +41,23 @@ class US_FitMeniscus : public US_Widgets
         //! \brief Parse the text of a .fitmen.dat / .fitbot.dat fit table (shared with US_Analysis_auto).
         //!
         //! Rows are "meniscus rmsd", "bottom rmsd" or "meniscus bottom rmsd" (an optional leading index is ignored).
-        //! Lines without numbers (headers) are ignored. Nothing is silently dropped or shifted: a row with a
-        //! NaN/Inf value, or with a missing value, makes the whole table invalid.
+        //! Lines without numbers (headers) are ignored. A row with a NaN/Inf value, or with a missing value, makes
+        //! the whole table invalid if \a strict (GMP); otherwise (standalone window) the row is skipped.
         //! \param text   The text of the fit table.
         //! \param meni   Output: meniscus values.
         //! \param bott   Output: bottom values (only for 3-value rows).
         //! \param rmsd   Output: RMSD values.
         //! \param parsed Output: formatted rows for display.
         //! \param error  Output: human-readable reason when the table is invalid.
-        //! \return True if every row was read; false if the table is invalid (outputs are then empty).
+        //! \param strict True (default, GMP): a bad row invalidates the table; false: a bad row is skipped.
+        //! \return True if the table is valid (always if not strict); false if it is invalid (outputs are then empty).
         static bool      parse_fit_table( const QString&   text,
                                           QVector<double>& meni,
                                           QVector<double>& bott,
                                           QVector<double>& rmsd,
                                           QStringList&     parsed,
-                                          QString&         error );
+                                          QString&         error,
+                                          bool             strict = true );
 
         bool auto_mode; //!< Flag for auto mode.
         bool no_fm_data; //!< Flag for no fit meniscus data.

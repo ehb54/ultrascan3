@@ -672,15 +672,16 @@ void US_FitMeniscus::plot_data( void )
    }
 }
 
-// Parse the text of a fit table (see US_FitMeniscusTable::parse()): a NaN/Inf or missing value invalidates the table
+// Parse the text of a fit table (see US_FitMeniscusTable::parse()): if strict, a NaN/Inf or missing value invalidates it
 bool US_FitMeniscus::parse_fit_table( const QString&   text,
                                       QVector<double>& meni,
                                       QVector<double>& bott,
                                       QVector<double>& rmsd,
                                       QStringList&     parsed,
-                                      QString&         error )
+                                      QString&         error,
+                                      bool             strict )
 {
-   return US_FitMeniscusTable::parse( text, meni, bott, rmsd, parsed, error );
+   return US_FitMeniscusTable::parse( text, meni, bott, rmsd, parsed, error, strict );
 }
 
 // Load data from lines loaded to text box
@@ -691,18 +692,12 @@ bool US_FitMeniscus::load_data()
    bott_fit = fname_load.contains( "fitbot" );
    DbgLv( 1 ) << "LD:  bott_fit" << bott_fit << "fname_load" << fname_load;
 
-   if ( !parse_fit_table( te_data->e->toPlainText(), v_meni, v_bott, v_rmsd, parsed, error ) )
-   {
-      if ( auto_mode )
-      { // GMP: the triple is stopped (reported to the caller via bad_men_vals / fail_type / fail_reason)
-         flag_bad_fit( "nan", error );
-         le_men_sel->setText( "NaN" );
-      }
-      else
-      {
-         QMessageBox::warning( this, tr( "Data Problem" ), tr( "The fit table cannot be used:\n\n" ) + error );
-      }
-
+   // GMP (auto_mode): a NaN/Inf or missing value invalidates the table and the triple is stopped.
+   // Standalone window: unchanged behaviour, such a row is skipped and no message is shown.
+   if ( !parse_fit_table( te_data->e->toPlainText(), v_meni, v_bott, v_rmsd, parsed, error, auto_mode ) )
+   { // only reachable if auto_mode (reported to the caller via bad_men_vals / fail_type / fail_reason)
+      flag_bad_fit( "nan", error );
+      le_men_sel->setText( "NaN" );
       return false;
    }
 

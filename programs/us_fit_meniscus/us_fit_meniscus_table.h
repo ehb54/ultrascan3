@@ -68,23 +68,28 @@ inline TokenKind classify_token( const QString& token, double& value )
 //! A row is "meniscus rmsd" (2 columns) or "meniscus bottom rmsd" (3 columns); the 3-column rows may have a leading
 //! integer index (4 values).  Header lines and other lines that are not data (text, no radius in range) are ignored.
 //!
-//! The columns of the table are those of its first data row, and nothing is dropped or shifted afterwards: a row
-//! with a NaN/Inf value, or with another number of values than the first data row (a missing value), makes the whole
-//! table invalid.  Rows whose meniscus (bottom) is outside the radius range are not data and are skipped.
+//! The columns of the table are those of its first data row, and nothing is shifted afterwards.  A row with a
+//! NaN/Inf value, or with another number of values than the first data row (a missing value), is a bad row:
+//! - strict (GMP): the whole table is invalid;
+//! - not strict (standalone window): the bad row is skipped, as it always was; the rows that are kept still have
+//!   the columns of the table, so the outputs are consistent.
+//! Rows whose meniscus (bottom) is outside the radius range are not data and are skipped in both modes.
 //!
 //! \param text   The text of the fit table.
 //! \param meni   Output: meniscus values.
 //! \param bott   Output: bottom values (empty for a 2-column table; else as many as meni).
 //! \param rmsd   Output: RMSD values (as many as meni).
 //! \param parsed Output: the rows formatted for display.
-//! \param error  Output: why the table is invalid.
-//! \return True if the table is valid; false otherwise (all outputs but error are then empty).
+//! \param error  Output: why the table is invalid (strict only).
+//! \param strict True (default, GMP): a bad row invalidates the table; false: a bad row is skipped.
+//! \return True if the table is valid (always, if not strict); false otherwise (all outputs but error are then empty).
 inline bool parse( const QString&   text,
                    QVector<double>& meni,
                    QVector<double>& bott,
                    QVector<double>& rmsd,
                    QStringList&     parsed,
-                   QString&         error )
+                   QString&         error,
+                   bool             strict = true )
 {
    static const QRegularExpression re_sep( "[\\s,:]+" );
 
@@ -145,7 +150,12 @@ inline bool parse( const QString&   text,
 
       if ( nonfinite )
       {
-         return fail( tr( "Fit table line %1 has a non-finite (NaN/Inf) value: \"%2\"" ).arg( ii + 1 ).arg( row ) );
+         if ( strict )
+         {
+            return fail( tr( "Fit table line %1 has a non-finite (NaN/Inf) value: \"%2\"" ).arg( ii + 1 ).arg( row ) );
+         }
+
+         continue; // not strict: skip the row
       }
 
       if ( columns == 0 )
@@ -153,12 +163,12 @@ inline bool parse( const QString&   text,
          // The first row that looks like data fixes the columns of the table
          if ( n == 1 )
          {
-            if ( in_range( values[0] ) )
+            if ( in_range( values[0] ) && strict )
             { // looks like a radius with its RMSD missing
                return fail( tr( "Fit table line %1 has a missing value: \"%2\"" ).arg( ii + 1 ).arg( row ) );
             }
 
-            continue; // stray number
+            continue; // stray number, or (not strict) a row to skip
          }
 
          if ( n > 4 || !in_range( values[n == 4 ? 1 : 0] ) )
@@ -183,6 +193,11 @@ inline bool parse( const QString&   text,
             continue; // text line that happens to have numbers
          }
 
+         if ( !strict )
+         {
+            continue; // skip the row: it does not have the columns of the table
+         }
+
          return fail( tr( "Fit table line %1 has %2 values, not the %3 of the first data row (a missing value?): \"%4\"" )
                          .arg( ii + 1 )
                          .arg( n )
@@ -194,7 +209,12 @@ inline bool parse( const QString&   text,
 
       if ( indexed && values[0] != std::floor( values[0] ) )
       {
-         return fail( tr( "Fit table line %1 does not start with an integer index: \"%2\"" ).arg( ii + 1 ).arg( row ) );
+         if ( strict )
+         {
+            return fail( tr( "Fit table line %1 does not start with an integer index: \"%2\"" ).arg( ii + 1 ).arg( row ) );
+         }
+
+         continue; // not strict: skip the row
       }
 
       if ( !in_range( values[ix] ) )

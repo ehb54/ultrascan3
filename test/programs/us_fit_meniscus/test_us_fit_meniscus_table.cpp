@@ -22,11 +22,23 @@ struct Parsed
    QString         error;
 };
 
-Parsed read( const QString& text )
+Parsed read( const QString& text, bool strict = true )
 {
    Parsed p;
-   p.ok = parse( text, p.meni, p.bott, p.rmsd, p.rows, p.error );
+   p.ok = parse( text, p.meni, p.bott, p.rmsd, p.rows, p.error, strict );
    return p;
+}
+
+QString joined( const QVector<double>& v )
+{
+   QStringList l;
+
+   for ( double d : v )
+   {
+      l << QString::number( d );
+   }
+
+   return l.join( ' ' );
 }
 } // namespace
 
@@ -180,6 +192,65 @@ class US_FitMeniscusTableTest : public QObject
       {
          QFETCH( QString, token );
          VERIFY_INVALID( QString( "5.9 1.0e-02\n6.0 %1\n" ).arg( token ), "non-finite" );
+      }
+
+      // ---- not strict (standalone window): a bad row is skipped, as it always was -------------------------------
+
+      void standaloneSkipsABadRow_data()
+      {
+         QTest::addColumn<QString>( "text" );
+         QTest::addColumn<QString>( "meniscus" ); // the rows that are kept, as "5.9 6.1"
+         QTest::addColumn<bool>( "threeColumns" );
+
+         QTest::newRow( "nan rmsd" ) << "5.9 1.0e-02\n6.0 nan\n6.1 4.0e-03\n" << "5.9 6.1" << false;
+         QTest::newRow( "inf rmsd" ) << "5.9 1.0e-02\n6.0 -inf\n6.1 4.0e-03\n" << "5.9 6.1" << false;
+         QTest::newRow( "nan meniscus" ) << "nan 1.0e-02\n6.0 5.0e-03\n" << "6" << false;
+         QTest::newRow( "nan bottom" ) << "5.9 7.2 1.0e-02\n6.0 nan 5.0e-03\n6.1 7.4 4.0e-03\n" << "5.9 6.1" << true;
+         QTest::newRow( "lone radius" ) << "5.9 1.0e-02\n6.0\n6.1 4.0e-03\n" << "5.9 6.1" << false;
+         QTest::newRow( "missing rmsd, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 6.9\n6.1 7.4 4.0e-03\n" << "5.9 6.1" << true;
+         QTest::newRow( "missing bottom, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 0.0008\n6.1 7.4 4.0e-03\n" << "5.9 6.1" << true;
+         QTest::newRow( "extra value" ) << "5.9 1.0e-02\n6.0 5.0e-03 0.1\n6.1 4.0e-03\n" << "5.9 6.1" << false;
+         QTest::newRow( "missing value, indexed" )
+            << "1 5.9 7.2 1.0e-02\n2 5.85 6.9\n3 6.1 7.4 4.0e-03\n" << "5.9 6.1" << true;
+         QTest::newRow( "index not an integer" ) << "1 5.9 7.2 1.0e-02\n1.5 6.0 7.3 5.0e-03\n3 6.1 7.4 4.0e-03\n" << "5.9 6.1" << true;
+         QTest::newRow( "first row bad, others decide" ) << "5.9 nan\n6.0 7.3 5.0e-03\n6.1 7.4 4.0e-03\n" << "6 6.1" << true;
+      }
+
+      void standaloneSkipsABadRow()
+      {
+         QFETCH( QString, text );
+         QFETCH( QString, meniscus );
+         QFETCH( bool, threeColumns );
+
+         const Parsed p = read( text, false ); // no error, no failure: the window just uses the good rows
+         QVERIFY( p.ok );
+         QVERIFY( p.error.isEmpty() );
+         QCOMPARE( joined( p.meni ), meniscus );
+         QCOMPARE( p.rmsd.size(), p.meni.size() );
+         QCOMPARE( p.bott.size(), threeColumns ? p.meni.size() : 0 ); // the columns stay consistent
+         QCOMPARE( p.rows.size(), p.meni.size() );
+      }
+
+      void standaloneAndStrictAgreeOnAGoodTable()
+      {
+         const QString text = "5.9 7.2 1.0e-02\n6.0 7.3 5.0e-03\nMeniscus RMSD\n9.5 7.0 1.0\n";
+         const Parsed  a    = read( text, true );
+         const Parsed  b    = read( text, false );
+         QVERIFY( a.ok && b.ok );
+         QCOMPARE( a.meni, b.meni );
+         QCOMPARE( a.bott, b.bott );
+         QCOMPARE( a.rmsd, b.rmsd );
+         QCOMPARE( a.rows, b.rows );
+      }
+
+      void strictIsTheDefault()
+      {
+         // GMP must never get the lenient reading by leaving the argument out.
+         QVector<double> m, b, r;
+         QStringList     rows;
+         QString         error;
+         QVERIFY( !parse( "5.9 1.0e-02\n6.0 nan\n", m, b, r, rows, error ) );
+         QVERIFY( !error.isEmpty() );
       }
 
       void failureClearsEverythingReadSoFar()
