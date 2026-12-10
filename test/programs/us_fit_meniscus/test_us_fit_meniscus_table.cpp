@@ -1,0 +1,247 @@
+//! \file test_us_fit_meniscus_table.cpp
+// The fit-meniscus table reader (US_FitMeniscusTable::parse) and the rule for a usable 2nd order fit.
+// In GMP a table that cannot be read exactly must fail the triple: no row may be dropped or shifted.
+
+#include "us3_gui_test_main.h"
+
+#include <limits>
+
+#include "us_fit_meniscus_table.h"
+
+using namespace US_FitMeniscusTable;
+
+namespace
+{
+struct Parsed
+{
+   bool            ok = false;
+   QVector<double> meni;
+   QVector<double> bott;
+   QVector<double> rmsd;
+   QStringList     rows;
+   QString         error;
+};
+
+Parsed read( const QString& text )
+{
+   Parsed p;
+   p.ok = parse( text, p.meni, p.bott, p.rmsd, p.rows, p.error );
+   return p;
+}
+} // namespace
+
+// The table must be refused, with nothing left over for the caller to use, and the error must contain 'needle'.
+#define VERIFY_INVALID( text, needle )                                                                                 \
+   do                                                                                                                  \
+   {                                                                                                                   \
+      const Parsed p_ = read( text );                                                                                  \
+      QVERIFY2( !p_.ok, qPrintable( QString( text ) ) );                                                               \
+      QVERIFY( !p_.error.isEmpty() );                                                                                  \
+      QVERIFY( p_.meni.isEmpty() );                                                                                    \
+      QVERIFY( p_.bott.isEmpty() );                                                                                    \
+      QVERIFY( p_.rmsd.isEmpty() );                                                                                    \
+      QVERIFY( p_.rows.isEmpty() );                                                                                    \
+      QVERIFY2( p_.error.contains( QString( needle ) ), qPrintable( p_.error ) );                                      \
+   } while ( 0 )
+
+class US_FitMeniscusTableTest : public QObject
+{
+      Q_OBJECT
+
+   private slots:
+      // ---- valid tables --------------------------------------------------------------------------------------
+
+      void twoColumns()
+      {
+         const Parsed p = read( "5.900000 1.000000e-02\n6.000000 5.000000e-03\n6.100000 4.000000e-03\n" );
+         QVERIFY2( p.ok, qPrintable( p.error ) );
+         QCOMPARE( p.meni.size(), 3 );
+         QCOMPARE( p.rmsd.size(), 3 );
+         QVERIFY( p.bott.isEmpty() ); // no bottom column: have3val is false
+         QCOMPARE( p.meni[1], 6.0 );
+         QCOMPARE( p.rmsd[1], 5.0e-3 );
+         QCOMPARE( p.rows.size(), 3 );
+         QCOMPARE( p.rows[0], QString( "  1 : 5.90000, 0.01000000" ) );
+      }
+
+      void threeColumns()
+      {
+         const Parsed p = read( "5.9 7.2 1.0e-02\n6.0 7.3 5.0e-03\n" );
+         QVERIFY2( p.ok, qPrintable( p.error ) );
+         QCOMPARE( p.meni.size(), 2 );
+         QCOMPARE( p.bott.size(), 2 ); // as many bottoms as meniscus values
+         QCOMPARE( p.rmsd.size(), 2 );
+         QCOMPARE( p.bott[1], 7.3 );
+         QCOMPARE( p.rmsd[1], 5.0e-3 );
+         QCOMPARE( p.rows[1], QString( "  2 : 6.00000, 7.30000, 0.00500000" ) );
+      }
+
+      void optionalIndexColumn()
+      {
+         // An index in front of a 3-column row is read and ignored.
+         const Parsed p = read( "1 5.9 7.2 1.0e-02\n2 6.0 7.3 5.0e-03\n  3 : 6.1, 7.4, 4.0e-03\n" );
+         QVERIFY2( p.ok, qPrintable( p.error ) );
+         QCOMPARE( p.meni.size(), 3 );
+         QCOMPARE( p.meni[0], 5.9 );
+         QCOMPARE( p.bott[2], 7.4 );
+         QCOMPARE( p.rmsd[2], 4.0e-3 );
+      }
+
+      void separatorsAndLineEndings()
+      {
+         const Parsed p = read( "5.9,\t1.0e-02\r\n\r\n 6.0   5.0e-03 \r\n" );
+         QVERIFY2( p.ok, qPrintable( p.error ) );
+         QCOMPARE( p.meni.size(), 2 );
+      }
+
+      void headerAndTitleLinesAreIgnored()
+      {
+         const Parsed p = read( "Meniscus   RMSD\n"
+                                "Run 1207 2B\n"     // text with one number
+                                "Date 2024 03 15\n" // text with three numbers, none a radius
+                                "5.9 1.0e-02\n"
+                                "6.0 5.0e-03\n" );
+         QVERIFY2( p.ok, qPrintable( p.error ) );
+         QCOMPARE( p.meni.size(), 2 );
+         QVERIFY( p.bott.isEmpty() ); // the 3-number title must not decide the columns
+      }
+
+      void rowsOutsideTheRadiusRangeAreNotData()
+      {
+         const Parsed p = read( "9.5 1.0e-02\n5.9 1.0e-02\n3.0 2.0e-02\n6.0 5.0e-03\n" );
+         QVERIFY2( p.ok, qPrintable( p.error ) );
+         QCOMPARE( p.meni.size(), 2 );
+         QCOMPARE( p.meni[0], 5.9 );
+         QCOMPARE( p.meni[1], 6.0 );
+      }
+
+      void strayNumberIsNotData()
+      {
+         const Parsed p = read( "12\n5.9 1.0e-02\n6.0 5.0e-03\n" );
+         QVERIFY2( p.ok, qPrintable( p.error ) );
+         QCOMPARE( p.meni.size(), 2 );
+      }
+
+      void emptyOrHeaderOnlyTextIsValidButEmpty()
+      {
+         QVERIFY( read( "" ).ok );
+         QVERIFY( read( "Meniscus RMSD\n" ).meni.isEmpty() );
+      }
+
+      // ---- NaN / Inf and missing values: the table is refused -------------------------------------------------
+
+      void invalidTables_data()
+      {
+         QTest::addColumn<QString>( "text" );
+         QTest::addColumn<QString>( "needle" ); // must be in the error
+
+         // NaN / Inf: these rows used to be dropped, or shifted into a different layout
+         QTest::newRow( "nan rmsd" ) << "5.9 1.0e-02\n6.0 nan\n6.1 4.0e-03\n" << "line 2";
+         QTest::newRow( "nan bottom, 3 columns" ) << "5.9 7.2 1.0e-02\n6.0 nan 5.0e-03\n" << "line 2";
+         QTest::newRow( "nan meniscus" ) << "nan 1.0e-02\n6.0 5.0e-03\n" << "line 1";
+         QTest::newRow( "non-finite in a text line" ) << "fit 6.0 nan\n5.9 1.0e-02\n" << "non-finite";
+
+         // missing values
+         QTest::newRow( "lone radius" ) << "5.9 1.0e-02\n6.0\n6.1 4.0e-03\n" << "line 2";
+         QTest::newRow( "lone radius first" ) << "5.9\n" << "missing";
+         QTest::newRow( "missing rmsd, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 6.9\n6.0 7.3 5.0e-03\n" << "line 2";
+         QTest::newRow( "missing bottom, 3 columns" ) << "5.9 7.2 1.0e-02\n5.85 0.0008\n6.0 7.3 5.0e-03\n" << "line 2";
+         QTest::newRow( "missing radius, 3 columns" ) << "5.9 7.2 1.0e-02\n7.2 1.0e-02\n6.0 7.3 5.0e-03\n" << "line 2";
+         QTest::newRow( "missing value, indexed" ) << "1 5.9 7.2 1.0e-02\n2 5.85 6.9\n3 6.0 7.3 5.0e-03\n" << "line 2";
+         QTest::newRow( "missing value, indexed, last" ) << "1 5.9 7.2 1.0e-02\n2 6.0 7.3 5.0e-03\n3 6.1 7.4\n" << "line 3";
+         QTest::newRow( "extra value, 2 columns" ) << "5.9 1.0e-02\n6.0 5.0e-03 0.1\n" << "line 2";
+         QTest::newRow( "extra value, 3 columns" ) << "5.9 7.2 1.0e-02\n6.0 7.3 5.0e-03 1.0e-03 7\n" << "line 2";
+         QTest::newRow( "first row decides the columns" ) << "5.9 1.0e-02\n6.0 7.3 5.0e-03\n6.1 7.4 4.0e-03\n" << "line 2";
+         QTest::newRow( "index not an integer" ) << "1.5 5.9 7.2 1.0e-02\n" << "index";
+      }
+
+      void invalidTables()
+      {
+         QFETCH( QString, text );
+         QFETCH( QString, needle );
+         VERIFY_INVALID( text, needle );
+      }
+
+      void nonFiniteSpellings_data()
+      {
+         QTest::addColumn<QString>( "token" );
+
+         const char* bad[] = { "nan",       "NaN",       "NAN",       "-nan",     "+nan",    "nan(0x8000000000000)",
+                               "inf",       "Inf",       "-inf",      "+INF",     "infinity", "-Infinity",
+                               "1.#QNAN",   "-1.#IND",   "1.#INF",    "1e999",    "-1e999" };
+
+         for ( const char* tok : bad )
+         {
+            QTest::newRow( tok ) << QString( tok );
+         }
+      }
+
+      void nonFiniteSpellings()
+      {
+         QFETCH( QString, token );
+         VERIFY_INVALID( QString( "5.9 1.0e-02\n6.0 %1\n" ).arg( token ), "non-finite" );
+      }
+
+      void failureClearsEverythingReadSoFar()
+      {
+         // The rows before the bad one must not be left behind.
+         const Parsed p = read( "5.9 1.0e-02\n6.0 5.0e-03\n6.1 nan\n" );
+         QVERIFY( !p.ok );
+         QVERIFY( p.meni.isEmpty() );
+         QVERIFY( p.rmsd.isEmpty() );
+         QVERIFY( p.rows.isEmpty() );
+      }
+
+      void errorNamesTheLineAndTheRow()
+      {
+         const Parsed p = read( "Meniscus RMSD\n5.9 1.0e-02\n6.0 nan\n" );
+         QVERIFY( !p.ok );
+         QVERIFY2( p.error.contains( "line 3" ), qPrintable( p.error ) );
+         QVERIFY2( p.error.contains( "6.0 nan" ), qPrintable( p.error ) );
+      }
+
+      // ---- 2nd order fit --------------------------------------------------------------------------------------
+
+      void onlyAnUpwardParabolaHasAMinimum()
+      {
+         const double inf = std::numeric_limits<double>::infinity();
+         const double nan = std::numeric_limits<double>::quiet_NaN();
+
+         QVERIFY( second_order_has_minimum( 2.5e-3 ) );
+         QVERIFY( second_order_has_minimum( std::numeric_limits<double>::min() ) );
+
+         // Opens downward: the vertex is the HIGHEST rmsd.
+         QVERIFY( !second_order_has_minimum( -2.5e-3 ) );
+         QVERIFY( !second_order_has_minimum( -std::numeric_limits<double>::min() ) );
+
+         // A line, or no usable coefficient: no vertex at all.
+         QVERIFY( !second_order_has_minimum( 0.0 ) );
+         QVERIFY( !second_order_has_minimum( -0.0 ) );
+         QVERIFY( !second_order_has_minimum( nan ) );
+         QVERIFY( !second_order_has_minimum( inf ) );
+         QVERIFY( !second_order_has_minimum( -inf ) );
+      }
+
+      void vertexOfTheAcceptedFitIsItsMinimum()
+      {
+         // y = c0 + c1 x + c2 x^2 with c2 > 0: the vertex -c1 / (2 c2) has the smallest y, as the callers use it.
+         const double c0 = 3.0e-2, c1 = -1.2e-2, c2 = 1.0e-3;
+         QVERIFY( second_order_has_minimum( c2 ) );
+         const double xv = -c1 / ( 2.0 * c2 );
+         const auto   y  = [&]( double x ) { return c0 + c1 * x + c2 * x * x; };
+         QVERIFY( y( xv ) < y( xv - 0.5 ) );
+         QVERIFY( y( xv ) < y( xv + 0.5 ) );
+
+         // With c2 < 0 the same formula gives a vertex that is the maximum, which is what the rule keeps out.
+         const double c2n = -c2;
+         QVERIFY( !second_order_has_minimum( c2n ) );
+         const double xvn = -c1 / ( 2.0 * c2n );
+         const auto   yn  = [&]( double x ) { return c0 + c1 * x + c2n * x * x; };
+         QVERIFY( yn( xvn ) > yn( xvn - 0.5 ) );
+         QVERIFY( yn( xvn ) > yn( xvn + 0.5 ) );
+      }
+};
+
+US3_GUI_TEST_MAIN( US_FitMeniscusTableTest )
+
+#include "test_us_fit_meniscus_table.moc"
