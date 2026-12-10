@@ -64,6 +64,7 @@ HEADERS      = us_ana_profile.h   \
                us_report.h        \
                us_report_gmp.h    \
                us_rotor.h         \
+               us_rotor_view.h    \
                us_run_protocol.h  \
                us_session.h       \
                us_settings.h      \
@@ -133,6 +134,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_report.cpp        \
                us_report_gmp.cpp    \
                us_rotor.cpp         \
+               us_rotor_view.cpp    \
                us_run_protocol.cpp  \
                us_session.cpp       \
                us_settings.cpp      \
