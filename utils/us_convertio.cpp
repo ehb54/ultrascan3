@@ -544,10 +544,7 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       return QObject::tr( IUS_DB2::notConnectedMessage ).arg( "writeRawDataToDB" );
    }
 
-   QString error = QString( "" );
-   // Experiment/solution/channel associations written by this call.  The
-   // experiment's associations were deleted above, so these are all there are.
-   QSet<QString> associations;
+   QString error  = QString( "" );
    QString sInvID = QString::number( ExpData.invID );
 
    // Delete any pcsa_modelrecs records to avoid constraints problems
@@ -588,6 +585,9 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       return error;
    }
 
+   // The associations written by this call; the experiment's were all deleted above.
+   QSet<QString> associations;
+
    // We assume there are files, because calling program checked
 
    // Read all data
@@ -604,7 +604,7 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       const int         channelNum = parts.size() > 1 ? letters.indexOf( parts[1] ) : -1;
       if ( channelNum < 0 )
       {
-         error += QObject::tr( "Triple description \"%1\" does not name a channel" ).arg( triple->tripleDesc );
+         error += QObject::tr( noChannelMessage ).arg( triple->tripleDesc );
          continue;
       }
       const int channelID = channelNum == 2 ? 2 : 1;
