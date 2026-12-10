@@ -281,3 +281,43 @@ TEST( ModelInspectModel, SummaryHoldsIdentityAndMeansInModelUnits )
    EXPECT_LT( i.means.s, 1e-12 );
    EXPECT_GT( i.means.mw, 1e3 );
 }
+
+// The access rule alone: every account state against every ownership state.
+TEST( ModelInspectAccess, RuleTableFollowsVerifyModelPermission )
+{
+   struct Case
+   {
+         const char* name;
+         int         level;
+         bool        activated;
+         bool        enabled;
+         bool        found;
+   };
+   const Case actors[] = {
+      { "ordinary", 2, true, true, true },     { "admin", 3, true, true, true },    { "super", 4, true, true, true },
+      { "level1", 1, true, true, true },       { "level0", 0, true, true, true },   { "unactivated", 2, false, true, true },
+      { "disabled", 2, true, false, true },    { "admin disabled", 3, true, false, true }, { "unknown", 2, true, true, false },
+   };
+   for ( const Case& c : actors )
+   {
+      for ( const bool exists : { true, false } )
+      {
+         for ( const bool owns : { true, false } )
+         {
+            SCOPED_TRACE( std::string( c.name ) + ( exists ? " exists" : " missing" ) + ( owns ? " owns" : " not owner" ) );
+            ActorFacts a;
+            a.found      = c.found;
+            a.user_level = c.level;
+            a.activated  = c.activated;
+            a.enabled    = c.enabled;
+            ModelFacts m;
+            m.exists         = exists;
+            m.owned_by_actor = owns;
+
+            const bool account = c.found && c.activated && c.enabled && c.level >= 2;
+            const bool expect  = account && exists && ( c.level >= 3 || owns );
+            EXPECT_EQ( model_access_allowed( a, m ), expect );
+         }
+      }
+   }
+}

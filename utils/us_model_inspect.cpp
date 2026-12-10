@@ -26,7 +26,7 @@ bool usable( IUS_DB2* db )
 bool run( IUS_DB2* db, const QString& sql, QString& error )
 {
    db->rawQuery( sql );
-   if ( db->lastErrno() != IUS_DB2::OK )
+   if ( db->numRows() < 0 ) // rawQuery leaves no result set when the statement failed
    {
       error = db->lastError();
       return false;
