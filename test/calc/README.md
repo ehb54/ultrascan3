@@ -18,6 +18,8 @@ decision, recorded with the change.
 | `fixtures/expected/tolerances.json` | Acceptance tolerances. |
 | `make_fitted_models.py` | Fits the samples, reusing `../mpi_analysis/us_mpi_regression.py`. |
 | `calc_oracle.py` | Independent expected values for the reporter's range and replicate calculations. |
+| `test_us_model_inspect.cpp` | `US_ModelInspect` (`utils/us_model_inspect.*`) on the fixture models against the oracle, `range_summary` and the reporter's report-item path, plus the access rule table. |
+| `test_us_model_inspect_live.cpp` | The model access check, list, inspect and range operations against a scratch database with the real procedures; skips without `US3_TEST_DB_HOST`, `US3_TEST_DB_NAME`, `US3_TEST_DB_USER`, `US3_TEST_DB_PASSWORD`; set `US3_TEST_PROCS_FIX_43=1` when the procedures take the caller from `p_personGUID`. |
 | `test_calc_legacy_gui.cpp` | Runs the desktop calculations on the fixtures and compares with the captured outputs. |
 
 ## Samples and fits
