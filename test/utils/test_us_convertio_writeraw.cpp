@@ -301,6 +301,18 @@ TEST_F( WriteRawDataInjectionTest, StoresASingleChannelTripleAsChannelOne )
    EXPECT_EQ( db.argsFor["new_cell_experiment"].mid( 2 ), ( QStringList{ "1", "0", "1", "11" } ) );
 }
 
+TEST_F( WriteRawDataInjectionTest, StoresAChannelAfterBAsChannelOneAndKeepsItsCellRecord )
+{
+   US_Experiment                 experiment = sampleExperiment();
+   QList<US_Convert::TripleInfo> triples    = sampleTriples();
+   triples[0].tripleDesc                    = "1 / C / 280";
+
+   EXPECT_TRUE( US_ConvertIO::writeRawDataToDB( experiment, triples, "/runs/inject/", &db ).isEmpty() );
+   EXPECT_EQ( db.rawDataChannels, ( QStringList{ "1" } ) );
+   EXPECT_EQ( db.argsFor["new_experiment_solution"], ( QStringList{ "new_experiment_solution", "11", "7", "1" } ) );
+   EXPECT_EQ( db.argsFor["new_cell_experiment"].mid( 2 ), ( QStringList{ "1", "3", "1", "11" } ) );
+}
+
 TEST_F( WriteRawDataInjectionTest, ReportsATripleThatNamesNoChannelAndRollsTheRunBack )
 {
    US_Experiment                 experiment = sampleExperiment();
