@@ -1,0 +1,287 @@
+//! \file us_analyte_save.cpp
+#include "us_analyte_save.h"
+#include "us_util.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocale>
+#include <cmath>
+
+namespace
+{
+   // A FLOAT column stores single precision, so compare at that precision
+   bool sameFloat( double a, double b )
+   {
+      return static_cast<float>( a ) == static_cast<float>( b );
+   }
+
+   // Non-ASCII as \u escapes, so the connection charset cannot change the text
+   QString asciiJson( const QByteArray& json )
+   {
+      const QString text = QString::fromUtf8( json );
+      QString       out;
+      for ( const QChar c : text )
+      {
+         if ( c.unicode() < 0x80 )
+         {
+            out += c;
+         }
+         else
+         {
+            out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
+         }
+      }
+      return out;
+   }
+
+   QString typeName( US_Analyte::analyte_t type )
+   {
+      switch ( type )
+      {
+         case US_Analyte::PROTEIN: return "Protein";
+         case US_Analyte::DNA:     return "DNA";
+         case US_Analyte::RNA:     return "RNA";
+         default:                  return "Other";
+      }
+   }
+
+   bool isNucleotide( const US_Analyte& a )
+   {
+      return a.type == US_Analyte::DNA || a.type == US_Analyte::RNA;
+   }
+
+   struct Field
+   {
+         const char* name;
+         double      value;
+   };
+
+   QList<Field> ions( const US_Analyte& a )
+   {
+      return { { "sodium", a.sodium }, { "potassium", a.potassium }, { "lithium", a.lithium },
+               { "magnesium", a.magnesium }, { "calcium", a.calcium } };
+   }
+} // namespace
+
+QString US_AnalyteSave::formatDecimal( double value )
+{
+   if ( !std::isfinite( value ) )
+   {
+      return QString();
+   }
+   if ( value == 0 )
+   {
+      return "0";
+   }
+
+   QString text = QString::number( value, 'f', QLocale::FloatingPointShortest );
+   if ( text.size() > 40 )
+   {
+      text = QString::number( value, 'e', QLocale::FloatingPointShortest );
+   }
+   return text;
+}
+
+QString US_AnalyteSave::formatExtinction( double value )
+{
+   return QLocale::c().toString( value, 'g', QLocale::FloatingPointShortest );
+}
+
+QString US_AnalyteSave::spectrumSummary( const US_Analyte& analyte )
+{
+   double lambda = 0.0;
+   double coeff  = 0.0;
+   if ( !analyte.extinction.isEmpty() )
+   {
+      lambda = analyte.extinction.firstKey();
+      coeff  = analyte.extinction.first();
+   }
+   else if ( !analyte.refraction.isEmpty() )
+   {
+      lambda = analyte.refraction.firstKey();
+      coeff  = analyte.refraction.first();
+   }
+   else if ( !analyte.fluorescence.isEmpty() )
+   {
+      lambda = analyte.fluorescence.firstKey();
+      coeff  = analyte.fluorescence.first();
+   }
+   return coeff != 0.0 ? QString::number( lambda ) + "/" + QString::number( coeff ) : QString();
+}
+
+QString US_AnalyteSave::checkValues( const US_Analyte& analyte )
+{
+   if ( !std::isfinite( analyte.vbar20 ) || !std::isfinite( analyte.mw ) )
+   {
+      return QObject::tr( "The vbar and the molecular weight must be numbers." );
+   }
+   if ( analyte.type == US_Analyte::PROTEIN && ( analyte.vbar20 <= 0.0 || analyte.vbar20 > 2.0 ) )
+   {
+      return QObject::tr( "The vbar entry (%1) is not a reasonable value." ).arg( analyte.vbar20 );
+   }
+   if ( analyte.mw <= 0.0 )
+   {
+      return QObject::tr( "The Molecular Weight entry (%1) is not a reasonable value." ).arg( analyte.mw );
+   }
+   return QString();
+}
+
+QString US_AnalyteSave::buildPayload( const US_Analyte& analyte, int ownerID, const US_Analyte* stored, bool& changed,
+                                      QString& error )
+{
+   changed = true;
+   error.clear();
+
+   if ( !US_Util::UUID_REGEX.match( analyte.analyteGUID ).hasMatch() )
+   {
+      error = "the analyte has no GUID";
+      return QString();
+   }
+
+   const bool create = ( stored == nullptr );
+
+   QJsonObject fields;
+   const auto  addText = [&]( const char* name, const QString& value, const QString& old )
+   {
+      if ( create || value != old )
+      {
+         fields.insert( name, value );
+      }
+   };
+   const auto addFloat = [&]( const char* name, double value, double old, bool single )
+   {
+      if ( !create && ( single ? sameFloat( value, old ) : value == old ) )
+      {
+         return true;
+      }
+      const QString text = formatDecimal( value );
+      if ( text.isEmpty() )
+      {
+         error = QString( "%1 is not a number" ).arg( name );
+         return false;
+      }
+      fields.insert( name, text );
+      return true;
+   };
+   const auto addFlag = [&]( const char* name, bool value, bool old )
+   {
+      if ( create || value != old )
+      {
+         fields.insert( name, value ? 1 : 0 );
+      }
+   };
+
+   const QString type = typeName( analyte.type );
+   addText( "type", type, create ? QString() : typeName( stored->type ) );
+   addText( "sequence", analyte.sequence, create ? QString() : stored->sequence );
+   addText( "description", analyte.description, create ? QString() : stored->description );
+   addText( "spectrum", spectrumSummary( analyte ), create ? QString() : spectrumSummary( *stored ) );
+   if ( !addFloat( "vbar", analyte.vbar20, create ? 0.0 : stored->vbar20, true ) ||
+        !addFloat( "molecular_weight", analyte.mw, create ? 0.0 : stored->mw, true ) )
+   {
+      return QString();
+   }
+   addFlag( "gradient_forming", analyte.grad_form, create ? false : stored->grad_form );
+
+   if ( isNucleotide( analyte ) )
+   {
+      addFlag( "double_stranded", analyte.doubleStranded, create ? false : stored->doubleStranded );
+      addFlag( "complement", analyte.complement, create ? false : stored->complement );
+      addFlag( "three_prime", analyte._3prime, create ? false : stored->_3prime );
+      addFlag( "five_prime", analyte._5prime, create ? false : stored->_5prime );
+      const QList<Field> now = ions( analyte );
+      const QList<Field> old = create ? now : ions( *stored );
+      for ( int ii = 0; ii < now.size(); ii++ )
+      {
+         if ( !addFloat( now[ ii ].name, now[ ii ].value, old[ ii ].value, false ) )
+         {
+            return QString();
+         }
+      }
+   }
+
+   QJsonValue extinction = QJsonValue::Null;
+   if ( !analyte.extinction.isEmpty() && ( create || analyte.extinction != stored->extinction ) )
+   {
+      QJsonArray pairs;
+      for ( auto it = analyte.extinction.constBegin(); it != analyte.extinction.constEnd(); ++it )
+      {
+         if ( !std::isfinite( it.key() ) || !std::isfinite( it.value() ) )
+         {
+            error = "an extinction value is not a number";
+            return QString();
+         }
+         QJsonObject pair;
+         pair.insert( "wavelength", formatExtinction( it.key() ) );
+         pair.insert( "value", formatExtinction( it.value() ) );
+         pairs.append( pair );
+      }
+      extinction = pairs;
+   }
+
+   if ( !create && fields.isEmpty() && extinction.isNull() )
+   {
+      changed = false;
+      return QString();
+   }
+
+   QJsonObject payload;
+   payload.insert( "intent", create ? "create" : "edit" );
+   payload.insert( "analyte_guid", analyte.analyteGUID );
+   payload.insert( "owner_id", ownerID );
+   payload.insert( "fields", fields );
+   payload.insert( "extinction", extinction );
+
+   return asciiJson( QJsonDocument( payload ).toJson( QJsonDocument::Compact ) );
+}
+
+US_AnalyteSave::SaveResult US_AnalyteSave::save( IUS_DB2* db, const US_Analyte& analyte, int ownerID, const US_Analyte* stored,
+                                                 qulonglong expectedRevision, const QString& requestKey )
+{
+   SaveResult result;
+
+   bool          changed = true;
+   QString       error;
+   const QString payload = buildPayload( analyte, ownerID, stored, changed, error );
+   if ( !error.isEmpty() )
+   {
+      result.outcome = "INVALID_PAYLOAD";
+      result.detail  = error;
+      return result;
+   }
+   if ( !changed )
+   {
+      result.outcome = "UNCHANGED";
+      result.detail  = "the edit changes nothing";
+      return result;
+   }
+
+   QStringList q;
+   q << "save_analyte"
+     << "1"
+     << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
+     << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )
+     << payload;
+
+   db->resultQuery( q );
+
+   if ( db->lastErrno() != IUS_DB2::OK )
+   {
+      result.outcome = "DB_ERROR";
+      result.detail  = db->lastError();
+      return result;
+   }
+   if ( !db->next() )
+   {
+      result.outcome = "NO_RESULT";
+      result.detail  = "the save returned no outcome";
+      return result;
+   }
+
+   result.outcome     = db->value( 0 ).toString();
+   result.analyteID   = db->value( 1 ).toInt();
+   result.analyteGUID = db->value( 2 ).toString();
+   result.revision    = db->value( 3 ).toULongLong();
+   return result;
+}
