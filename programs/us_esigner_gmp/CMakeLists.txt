@@ -10,6 +10,7 @@ add_library(us_esigner_gmp_lib STATIC
 target_link_libraries(us_esigner_gmp_lib
     PUBLIC
         us_program_common
+        UltraScan3::GmpSigning
 )
 
 target_include_directories(us_esigner_gmp_lib

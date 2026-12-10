@@ -492,7 +492,8 @@ class US_GUI_EXTERN US_ConvertGui : public US_Widgets
       int  countSpeeds       ( QVector< int >&, int* );
       int  writeTimeStateDisk( void );
       int  prepareTimeState  ( void );
-      int  writeTimeStateDB  ( void );
+      //! Write the run's time state on \p db, or on a connection of its own when none is given.
+      int                       writeTimeStateDB( IUS_DB2* = nullptr );
       void help              ( void )
         { showHelp.show_help( "convert.html" ); };
 };

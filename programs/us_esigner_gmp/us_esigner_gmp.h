@@ -7,15 +7,22 @@
 #include <QPrinter>
 #include <QProgressDialog>
 
-#include "us_widgets.h"
 #include "us_db2.h"
-#include "us_passwd.h"
-#include "us_run_protocol.h"
-#include "us_protocol_util.h"
-#include "us_solution.h"
-#include "us_help.h"
 #include "us_extern.h"
+#include "us_gmp_db_signing_store.h"
+#include "us_gmp_sign_request.h"
+#include "us_gmp_sign_result.h"
+
+#include <memory>
+
+class IUS_DB2;
+#include "us_help.h"
+#include "us_passwd.h"
+#include "us_protocol_util.h"
+#include "us_run_protocol.h"
 #include "us_select_item.h"
+#include "us_solution.h"
+#include "us_widgets.h"
 
 //! \class US_eSignaturesGMP
 //! \brief A class for managing electronic signatures for GMP compliance in UltraScan.
@@ -72,6 +79,7 @@ class US_eSignaturesGMP : public US_Widgets
     private:
         QMap<QString, QString> gmp_run_details; //!< Map of GMP run details.
         QMap<QString, QString> eSign_details; //!< Map of eSign details.
+        QByteArray                 eSign_version; //!< The report aggregate's version read just before eSign_details.
         QMap<QString, QString> eSign_details_auto; //!< Map of eSign details for auto mode.
         QMap<QString, QString> it_details; //!< Map of IT details.
         QStringList reassign; //!< List of reassigned items.
@@ -403,27 +411,6 @@ class US_eSignaturesGMP : public US_Widgets
         //! \brief eSign a report.
         void esign_report(void);
 
-        //! \brief Compose an updated eSign JSON.
-        //! \param adminID The admin ID.
-        //! \param date The date.
-        //! \param runID The run ID.
-        //! \param revIDs The reviewer IDs.
-        //! \param apprIDs The approver IDs.
-        //! \param gmp_esigning_map The eSign params.
-        //! \param eSignData The eSign data.
-        //! \return The composed JSON string.
-        QString compose_updated_eSign_Json(int adminID, QString date, QString runID, QJsonArray revIDs, QJsonArray apprIDs,
-                                            QMap< QString, QString > gmp_esigning_map, QString& eSignData);
-
-        //! \brief Write a PDF of eSignatures.
-        //! \param runID The run ID.
-        //! \param eSignID The eSign ID.
-        //! \param docType The document type.
-        //! \param eSignData The eSign data.
-        //! \param status The status.
-        //! \return The file path of the written PDF.
-        QString write_pdf_eSignatures(QString runID, QString eSignID, QString docType, QString eSignData, QString status);
-
         //! \brief Check the eSign status for a GMP report.
         //! \return The eSign status as a string.
         QString check_eSign_status_for_gmpReport(void);
@@ -445,41 +432,35 @@ class US_eSignaturesGMP : public US_Widgets
         //! \param eSignID The eSign ID.
         void write_download_eSignatures_DB(QString runID, QString eSignID);
 
+        //! \brief Sign through the signing library, as one transaction.
+        //! \param signer The signer.
+        //! \param request The signature, reused unchanged on a retry.
+        //! \return The outcome and its reason.
+        US_GmpSignResult       sign_with_library( const US_GmpSigner& signer, const US_GmpSignRequest& request );
 
-        //! \brief Paint a page with the given parameters.
-        //! \param printer The printer object.
-        //! \param pageNumber The page number.
-        //! \param pageCount The total number of pages.
-        //! \param painter The painter object.
-        //! \param doc The text document.
-        //! \param textRect The text rectangle.
-        //! \param footerHeight The height of the footer.
-        //! \param details The map of details.
-        void paintPage(QPrinter& printer, int pageNumber, int pageCount,
-                       QPainter* painter, QTextDocument* doc,
-                       const QRectF& textRect, qreal footerHeight, QMap<QString, QMap<QString, QString>> details);
+        //! \brief Download the signed report over the local copy.
+        void                   reload_signed_report( void );
 
-        //! \brief Print a document with the given parameters.
-        //! \param printer The printer object.
-        //! \param doc The text document.
-        //! \param details The map of details.
-        void printDocument(QPrinter& printer, QTextDocument* doc, QMap<QString, QMap<QString, QString>> details);
+        //! \brief A signing store whose connections are this user's.
+        std::unique_ptr<US_GmpDbSigningStore> signing_store( void );
 
-        //! \brief Convert millimeters to pixels.
-        //! \param printer The printer object.
-        //! \param mm The millimeters.
-        //! \return The corresponding pixels.
-        double mmToPixels(QPrinter& printer, int mm);
+        //! \brief The GUID of the person \a personID.
+        static QString                        person_guid( IUS_DB2* db, int personID );
 
-        //! \brief Convert a JSON string to a QMap.
-        //! \param json The JSON string.
-        //! \return The converted QMap.
-        QMap<QString, QMap<QString, QString>> json_to_qmap(QString json);
+        //! \brief Read a run's e-sign record, and before it the report aggregate's version.
+        QMap<QString, QString>                read_esign_record_versioned( QString aID );
 
-        //! \brief Get the role by name.
-        //! \param name The name of the role.
-        //! \return The role as a string.
-        QString get_role_by_name(QString name);
+        //! \brief Reassign the run's signers through the signing library, refusing
+        //! if the record changed since read_esign_record_versioned() read it.
+        //! \return true when the reassignment is saved.
+        bool                                  reassign_with_library( int            adminID,
+                                                                     const QString& operators,
+                                                                     const QString& reviewers,
+                                                                     const QString& approvers,
+                                                                     const QString& sme,
+                                                                     const QString& eSignStatusJson,
+                                                                     const QString& logJson );
+
 
         void help ( void )
         { showHelp.show_help( "manual/gmp/gmp_signature.html" ); };

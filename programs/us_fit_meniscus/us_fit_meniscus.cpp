@@ -1,10 +1,11 @@
 //! \file us_fit_meniscus.cpp
 //#include <QApplication>
 
-#include <QJsonDocument>
-#include <QJsonValue>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
+#include <QScopeGuard>
 
 #include "us_convertio.h"
 #include "us_db2.h"
@@ -1338,26 +1339,52 @@ void US_FitMeniscus::edit_update( void )
       status_fitmen_unique = read_autoflowAnalysisStages( requestID );
 
       qDebug() << "status_fitmen_unique -- " << status_fitmen_unique ;
-      //status_fitmen_unique is 0 if already STARTED:
-      
-      if ( !status_fitmen_unique )
-	{
-	  QMessageBox::information( this,
-				    tr( "FITMEN | Triple Analysis already processed" ),
-				    tr( "It appears that FITMEN stage has already been processed by "
-					"a different user from different session. \n\n"
-					"The program will return to the autoflow runs dialog where "
-					"you can re-attach to the actual current stage of the run. "));
-	  
-	  
-	  emit triple_analysis_processed( );
-	  close();
-	  return;
-	}
+      //status_fitmen_unique is 0 if already STARTED, and below 0 after a
+      //database error; either way this session took nothing.
+
+      if ( status_fitmen_unique != 1 )
+      {
+         if ( status_fitmen_unique < 0 )
+         {
+            QMessageBox::warning( this,
+                                  tr( "FITMEN | Stage Not Claimed" ),
+                                  tr( "The FITMEN stage could not be claimed because of a database error.\n\n"
+                                      "The program will return to the autoflow runs dialog, where you can "
+                                      "re-attach to the run." ) );
+         }
+         else
+         {
+            QMessageBox::information( this,
+                                      tr( "FITMEN | Triple Analysis already processed" ),
+                                      tr( "It appears that FITMEN stage has already been processed by "
+                                          "a different user from different session. \n\n"
+                                          "The program will return to the autoflow runs dialog where "
+                                          "you can re-attach to the actual current stage of the run. " ) );
+         }
+
+
+         emit triple_analysis_processed();
+         close();
+         return;
+      }
     }
   /****/
-  
-      /*
+
+    // In auto mode the FITMEN flag is now this session's.  It is released on
+    // every way out of this function except a completed update, which leaves it
+    // STARTED so that no other session updates the triple again.
+    bool          fitmen_claimed = auto_mode;
+    const QString fitmen_request = triple_information["requestID"];
+    auto          release_fitmen = qScopeGuard(
+       [&]()
+       {
+          if ( fitmen_claimed )
+          {
+             revert_autoflow_analysis_stages_record( fitmen_request );
+          }
+       } );
+
+    /*
       //-- CHECK status --//
       // Regular procedure
       // if (started | done)
@@ -1381,6 +1408,7 @@ void US_FitMeniscus::edit_update( void )
 					"you can re-attach to the actual current stage of the run. "));
 					
 	  
+	  fitmen_claimed = false; // already processed: STARTED marks it done
 	  emit triple_analysis_processed( );
 	  close();
 	  
@@ -1416,6 +1444,7 @@ void US_FitMeniscus::edit_update( void )
 						"The program will return to ANALYSIS tab where "
 						"you can continue to monitor the overall analysis progress." ) );
 		  
+		  fitmen_claimed = false; // already processed: STARTED marks it done
 		  emit editProfiles_updated_earlier();
 		  close();
 		  
@@ -1432,6 +1461,7 @@ void US_FitMeniscus::edit_update( void )
 					    "The program will return to ANALYSIS tab where "
 					    "you can continue to monitor the overall analysis progress." ) );
 	      
+	      fitmen_claimed = false; // already processed: STARTED marks it done
 	      emit editProfiles_updated_earlier();
 	      close();
 	      
@@ -1440,9 +1470,9 @@ void US_FitMeniscus::edit_update( void )
 	}
     }
    */
-  //-- End check for FITMEN stage status in autoflow ---- //
-  //-- However, it's not complete: upon updating edit profile below, the row needs to be locked while updating --//
-  
+    //-- End check for FITMEN stage status in autoflow ---- //
+    //-- However, it's not complete: upon updating edit profile below, the row needs to be locked while updating --//
+
 #define MENI_HIGHVAL 7.0
 #define BOTT_LOWVAL 7.0
    QString fn = filedir + "/" + fname_edit;
@@ -1704,14 +1734,6 @@ DbgLv(1) << " eupd:  s_meni s_bott" << s_meni << s_bott;
 
       if ( ! fileo.open( QIODevice::WriteOnly | QIODevice::Text ) )
       {
-	//-- Revert autoflowAnalysisSatges back to 'unknown'
-	if ( auto_mode )
-	  {
-	    QString requestID = triple_information[ "requestID" ];
-	    revert_autoflow_analysis_stages_record( requestID );
-	  }
-	//---------------------------------------------------//
-	
          return;
       }
 
@@ -2050,8 +2072,9 @@ DbgLv(1) << " call Remove Models";
 	     triple_information[ "FMB_changed" ] = QString("NO");
 	 }
 
-       emit editProfiles_updated( triple_information );
-       close();
+    fitmen_claimed = false;
+    emit editProfiles_updated( triple_information );
+    close();
      }
 }
 
