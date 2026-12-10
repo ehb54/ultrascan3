@@ -81,52 +81,19 @@ jobs:
       container:   ${{ steps.r.outputs.container }}
       needs_container: ${{ steps.r.outputs.needs_container }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ inputs.ref || 'main' }}
           fetch-depth: 1
 
       - name: Resolve target
         id: r
-        shell: bash
-        env:
-          TARGET: ${{ inputs.target }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, sys
-
-          target = os.environ["TARGET"]
-          lock = json.load(open("buildsys/toolchain.lock.json"))
-          pin = lock["targets"].get(target)
-          if pin is None:
-              sys.exit(f"no toolchain pin for target '{target}'")
-
-          runners = {
-              "macos-arm64":      "macos-15",
-              "macos-x64":        "macos-15-intel",
-              "windows-x64":      "windows-2022",
-              "ubuntu2404-x64":   "ubuntu-24.04",
-              "oraclelinux8-x64": "ubuntu-24.04",
-          }
-          print(f"runner={runners[target]}")
-
-          if pin["kind"] == "container":
-              digest = pin.get("digest") or ""
-              if not digest:
-                  sys.exit(
-                      f"toolchain pin for '{target}' has no image digest.\n"
-                      "Run the Toolchain workflow and merge the pin update."
-                  )
-              # Pinned by digest, not tag: a tag can be moved, a digest cannot.
-              print(f"container={pin['image']}@{digest}")
-              print("needs_container=true")
-          else:
-              print("container=")
-              print("needs_container=false")
-          PY
-
-          echo "--- resolved ---"; cat "$GITHUB_OUTPUT"
+        uses: ./.github/actions/resolve-toolchain
+        with:
+          target: ${{ inputs.target }}
+          # Keep app-build compatible with partial toolchain-build dispatches and
+          # in-flight pin PRs; PR-time CI workflows opt into strict freshness checks.
+          check_freshness: "false"
 
   # Linux: build inside the pinned toolchain image.
   build-container:
@@ -143,7 +110,7 @@ jobs:
     steps:
       # Version metadata requires a full Git checkout.
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ inputs.ref || 'main' }}
           fetch-depth: 0
@@ -151,7 +118,7 @@ jobs:
       - name: Verify build metadata
         shell: bash
         run: |
-          git config --global --add safe.directory "$PWD"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo "describe: $(git describe --tags --always --dirty 2>/dev/null || echo none)"
           echo "sha     : $(git rev-parse HEAD)"
 
@@ -172,30 +139,10 @@ jobs:
     timeout-minutes: 360
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ inputs.ref || 'main' }}
           fetch-depth: 0
-
-      - name: Pin CMake for macOS arm64
-        if: runner.os == 'macOS' && runner.arch == 'ARM64'
-        shell: bash
-        run: |
-          # Keep vcpkg's CMake ABI input compatible with the pinned arm64 cache.
-          set -euo pipefail
-          dir="$(mktemp -d "$RUNNER_TEMP/cmake-4.5.0.XXXXXX")"
-          archive="$dir/cmake.tar.gz"
-          curl -fsSL --retry 3 \
-            https://github.com/Kitware/CMake/releases/download/v4.5.0/cmake-4.5.0-macos-universal.tar.gz \
-            -o "$archive"
-          printf '%s  %s\n' \
-            a645d69fd21e521759cc0c64e7c60462d43faf0c7214ac05f75c80f7c5037dde \
-            "$archive" | shasum -a 256 -c -
-          tar -xzf "$archive" -C "$dir"
-          cmake="$(find "$dir" -path '*/CMake.app/Contents/bin/cmake' -print -quit)"
-          test -x "$cmake"
-          "$cmake" --version
-          dirname "$cmake" >> "$GITHUB_PATH"
 
       - uses: ./.github/actions/build-package
         with:
