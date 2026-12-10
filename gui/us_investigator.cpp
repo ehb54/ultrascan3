@@ -529,6 +529,7 @@ qDebug() << "INV:qDB: inv" << inv << "lev" << lev;
    }
 }
 
+// Keeps the desktop behavior; new code saves contact fields with US_InvestigatorSave.
 void US_Investigator::update( void )
 {
    if ( le_invID->text().isEmpty() )
