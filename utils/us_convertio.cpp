@@ -596,16 +596,17 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       US_Convert::TripleInfo* triple = &triples[ trx ];
       if ( triple->excluded ) continue;
 
-      // The channel is the one named in the triple's description (A is 1, B is 2)
+      // The channel is the one named in the triple's description (A is 1, B is 2).
+      // S, the single-channel case, is stored as channel 1.
       const QStringList parts      = triple->tripleDesc.split( " / " );
       const QString     letters    = US_Util::channel_letters();
       const int         channelNum = parts.size() > 1 ? letters.indexOf( parts[1] ) : -1;
-      if ( channelNum < 1 )
+      if ( channelNum < 0 )
       {
          error += QObject::tr( "Triple description \"%1\" does not name a channel" ).arg( triple->tripleDesc );
          continue;
       }
-      const int channelID = channelNum;
+      const int channelID = channelNum > 0 ? channelNum : 1;
 
       // Convert uuid's to long form
       QString triple_uuidc = US_Util::uuid_unparse( 

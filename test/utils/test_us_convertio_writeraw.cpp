@@ -289,6 +289,30 @@ TEST_F( WriteRawDataInjectionTest, KeepsEachChannelsAssociationWhenChannelsShare
    EXPECT_EQ( db.rawDataChannels, ( QStringList{ "1", "2" } ) );
 }
 
+TEST_F( WriteRawDataInjectionTest, StoresASingleChannelTripleAsChannelOne )
+{
+   US_Experiment                 experiment = sampleExperiment();
+   QList<US_Convert::TripleInfo> triples    = sampleTriples();
+   triples[0].tripleDesc                    = "1 / S / 280";
+
+   EXPECT_TRUE( US_ConvertIO::writeRawDataToDB( experiment, triples, "/runs/inject/", &db ).isEmpty() );
+   EXPECT_EQ( db.rawDataChannels, ( QStringList{ "1" } ) );
+   EXPECT_EQ( db.argsFor["new_experiment_solution"], ( QStringList{ "new_experiment_solution", "11", "7", "1" } ) );
+   EXPECT_EQ( db.argsFor["new_cell_experiment"].mid( 2 ), ( QStringList{ "1", "0", "1", "11" } ) );
+}
+
+TEST_F( WriteRawDataInjectionTest, ReportsATripleThatNamesNoChannelAndRollsTheRunBack )
+{
+   US_Experiment                 experiment = sampleExperiment();
+   QList<US_Convert::TripleInfo> triples    = sampleTriples();
+   triples[0].tripleDesc                    = "1 / Z / 280";
+
+   const QString error = US_ConvertIO::writeRawDataToDB( experiment, triples, "/runs/inject/", &db );
+   EXPECT_TRUE( error.contains( "does not name a channel" ) ) << error.toStdString();
+   EXPECT_TRUE( db.rawDataChannels.isEmpty() );
+   EXPECT_TRUE( db.called.contains( "delete_experiment" ) );
+}
+
 TEST_F( WriteRawDataInjectionTest, StopsBeforeTheTriplesWhenTheRawDeleteFails )
 {
    db.fail( "delete_rawData" );
