@@ -5,6 +5,7 @@
 
 #include <QApplication>
 
+#include "us_fit_meniscus_table.h"
 #include "us_extern.h"
 #include "us_widgets.h"
 #include "us_help.h"

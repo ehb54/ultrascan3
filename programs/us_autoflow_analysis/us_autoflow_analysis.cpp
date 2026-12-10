@@ -4036,16 +4036,61 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
   // The FITMEN lock (autoflowAnalysisStages.analysisFitmen) must NOT be reverted here: reverting it
   // would make the check below always pass, even when another session holds it (or has already finished
   // the triple). Callers that took the lock themselves pass lock_held = true; all others have to take it
-  // below, and nothing is canceled if it is refused.
-  const QString requestID_lock   = requestID;
-  auto          take_fitmen_lock = [&]() -> bool
+  // below, and nothing is canceled if it is not taken.
+  const QString requestID_lock = requestID;
+
+  // >0: this session holds the lock; 0: refused (another session holds it, or has finished the triple);
+  // <0: the database failed (statusQuery() returns -1), so it is not known who holds the lock.
+  // Only a positive result is a claim.
+  auto take_fitmen_lock = [&]() -> int
   {
      if ( lock_held )
      {
-        return true;
+        return 1;
      }
 
-     return read_autoflowAnalysisStages( requestID_lock ) != 0;
+     return read_autoflowAnalysisStages( requestID_lock );
+  };
+
+  // Tells the user why the lock was not taken and sends them back to the autoflow runs dialog; nothing is canceled.
+  // Returns true if the caller must return.
+  auto lock_not_taken = [&]( int lock_state ) -> bool
+  {
+     if ( lock_state > 0 )
+     {
+        return false;
+     }
+
+     if ( lock_state < 0 )
+     {
+        QMessageBox::warning( this,
+                              tr( "FITMEN | Database error" ),
+                              tr( "The FITMEN stage of this triple could not be locked because of a database error, "
+                                  "so no jobs have been canceled. \n\n"
+                                  "The program will return to the autoflow runs dialog where "
+                                  "you can re-attach to the run and try again. " ) );
+     }
+     else
+     {
+        QMessageBox::information( this,
+                                  tr( "FITMEN | Triple Analysis already processed" ),
+                                  tr( "It appears that FITMEN stage has already been OR being processed by "
+                                      "a different user from different session. \n\n"
+                                      "The program will return to the autoflow runs dialog where "
+                                      "you can re-attach to the actual current stage of the run. " ) );
+     }
+
+     emit analysis_back_to_initAutoflow();
+     return true;
+  };
+
+  // A lock the caller took (lock_held) must not stay STARTED when this function leaves without canceling the jobs
+  auto release_held_lock = [&]()
+  {
+     if ( lock_held )
+     {
+        revert_autoflow_analysis_stages_record( requestID_lock );
+     }
   };
 
 
@@ -4130,27 +4175,17 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
 	    {
 	      QMessageBox::warning( this, tr( "Connection Problem" ),
 				    tr( "Could not connect to database \n" ) +  db.lastError() );
+	      release_held_lock(); // do not leave the caller's lock STARTED
 	      return;
 	    }
 
-       //block triple processing again (refused if another session holds the FITMEN lock):
-       int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
+       //block triple processing again (not taken if another session holds the FITMEN lock, or on a database error):
+       const int lock_state = take_fitmen_lock();
 
-       qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
+       qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] lock_state -- " << lock_state;
 
-       if ( !status_fitmen_unique )
+       if ( lock_not_taken( lock_state ) )
        {
-          QMessageBox::information( this,
-                                    tr( "FITMEN | Triple Analysis already processed" ),
-                                    tr( "It appears that FITMEN stage has already been OR being processed by "
-                                        "a different user from different session. \n\n"
-                                        "The program will return to the autoflow runs dialog where "
-                                        "you can re-attach to the actual current stage of the run. " ) );
-
-
-          emit analysis_back_to_initAutoflow();
-          //emit triple_analysis_processed( );
-          //close();
           return;
        }
        /****/
@@ -4248,27 +4283,17 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
 	    {
 	      QMessageBox::warning( this, tr( "Connection Problem" ),
 				    tr( "Could not connect to database \n" ) +  db.lastError() );
+	      release_held_lock(); // do not leave the caller's lock STARTED
 	      return;
 	    }
 
-       //block triple processing again (refused if another session holds the FITMEN lock):
-       int status_fitmen_unique = take_fitmen_lock() ? 1 : 0;
+       //block triple processing again (not taken if another session holds the FITMEN lock, or on a database error):
+       const int lock_state = take_fitmen_lock();
 
-       qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] status_fitmen_unique -- " << status_fitmen_unique;
+       qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] lock_state -- " << lock_state;
 
-       if ( !status_fitmen_unique )
+       if ( lock_not_taken( lock_state ) )
        {
-          QMessageBox::information( this,
-                                    tr( "FITMEN | Triple Analysis already processed" ),
-                                    tr( "It appears that FITMEN stage has already been OR being processed by "
-                                        "a different user from different session. \n\n"
-                                        "The program will return to the autoflow runs dialog where "
-                                        "you can re-attach to the actual current stage of the run. " ) );
-
-
-          emit analysis_back_to_initAutoflow();
-          //emit triple_analysis_processed( );
-          //close();
           return;
        }
        /****/
@@ -6067,7 +6092,7 @@ void US_Analysis_auto::process_2d( void )
    if ( order == 2 )
    {
       // The extremum is a minimum only if the parabola opens upward (c2 > 0); otherwise it is the HIGHEST rmsd => bad fit
-      if ( !( c[2] > 0.0 ) )
+      if ( !US_FitMeniscusTable::second_order_has_minimum( c[2] ) )
       {
          fit_xvl            = qQNaN();
          fitmen_fail_reason = QString( "The 2nd order fit has no minimum: the curve does not open upward (c2 = %1)" ).arg( c[2] );

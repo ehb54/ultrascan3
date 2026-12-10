@@ -2,7 +2,10 @@
 
 # Program sources as specified in .pro file, without us_fit_meniscus_main.cpp
 set(FIT_MENISCUS_SOURCES us_fit_meniscus.cpp)
-set(FIT_MENISCUS_HEADERS us_fit_meniscus.h)
+set(FIT_MENISCUS_HEADERS
+        us_fit_meniscus.h
+        us_fit_meniscus_table.h
+        )
 
 # Everything but main(), which other programs use too, goes into us_programs_analysis.
 add_library(us_fit_meniscus_lib STATIC

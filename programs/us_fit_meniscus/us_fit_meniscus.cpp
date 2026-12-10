@@ -672,46 +672,7 @@ void US_FitMeniscus::plot_data( void )
    }
 }
 
-namespace
-{
-// Classification of one token of a fit table row
-enum FitTok
-{
-   FT_TEXT,
-   FT_NUMBER,
-   FT_NONFINITE
-};
-
-FitTok fit_token( const QString& tok, double& value )
-{
-   static const QRegularExpression re_num( "^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$" );
-   static const QRegularExpression re_nf( "^[+-]?(nan|inf|infinity)(\\(.*\\))?$", QRegularExpression::CaseInsensitiveOption );
-   value = 0.0;
-
-   if ( re_num.match( tok ).hasMatch() )
-   {
-      bool   ok = false;
-      double d  = tok.toDouble( &ok );
-
-      if ( ok && qIsFinite( d ) )
-      {
-         value = d;
-         return FT_NUMBER;
-      }
-
-      return FT_NONFINITE; // e.g. 1e999: overflows
-   }
-
-   if ( re_nf.match( tok ).hasMatch() || tok.contains( '#' ) ) // nan, -inf, 1.#QNAN, ...
-   {
-      return FT_NONFINITE;
-   }
-
-   return FT_TEXT;
-}
-}
-
-// Parse the text of a fit table. Never drops or shifts a row: a NaN/Inf or missing value invalidates the table
+// Parse the text of a fit table (see US_FitMeniscusTable::parse()): a NaN/Inf or missing value invalidates the table
 bool US_FitMeniscus::parse_fit_table( const QString&   text,
                                       QVector<double>& meni,
                                       QVector<double>& bott,
@@ -719,110 +680,7 @@ bool US_FitMeniscus::parse_fit_table( const QString&   text,
                                       QStringList&     parsed,
                                       QString&         error )
 {
-   static const QRegularExpression re_sep( "[\\s,:]+" );
-
-   meni.clear();
-   bott.clear();
-   rmsd.clear();
-   parsed.clear();
-   error.clear();
-
-   int         count = 0;
-   QStringList lines = text.split( '\n' );
-
-   for ( int ii = 0; ii < lines.size(); ii++ )
-   {
-      QStringList   tokens = lines[ii].split( re_sep, Qt::SkipEmptyParts );
-      QList<double> values;
-      bool          nonfinite = false;
-
-      for ( int jj = 0; jj < tokens.size(); jj++ )
-      {
-         double d;
-         FitTok kind = fit_token( tokens[jj], d );
-
-         if ( kind == FT_NUMBER )
-         {
-            values << d;
-         }
-         else if ( kind == FT_NONFINITE )
-         {
-            nonfinite = true;
-            values << qQNaN();
-         }
-         // text tokens (headers, labels) are ignored
-      }
-
-      if ( values.isEmpty() )
-      {
-         continue; // header / blank line
-      }
-
-      QString row = lines[ii].simplified();
-
-      if ( nonfinite )
-      {
-         error = tr( "Fit table line %1 has a non-finite (NaN/Inf) value: \"%2\"" ).arg( ii + 1 ).arg( row );
-         meni.clear();
-         bott.clear();
-         rmsd.clear();
-         parsed.clear();
-         return false;
-      }
-
-      if ( values.size() == 1 )
-      {
-         if ( values[0] >= 5.0 && values[0] <= 8.0 )
-         { // looks like a radius with its RMSD missing
-            error = tr( "Fit table line %1 has a missing value: \"%2\"" ).arg( ii + 1 ).arg( row );
-            meni.clear();
-            bott.clear();
-            rmsd.clear();
-            parsed.clear();
-            return false;
-         }
-
-         continue; // stray number, not a data row
-      }
-
-      if ( values.size() > 3 )
-      {
-         values.removeFirst(); // leading index
-      }
-
-      if ( values.size() > 3 )
-      {
-         continue; // not a data row
-      }
-
-      double rmeni = values[0];
-      double rbott = values[1];
-
-      if ( rmeni < 5.0  || rmeni > 8.0 )  continue;
-
-      count++;
-
-      if ( values.size() == 3 )
-      {
-         double rmsdv = values[2];
-         meni << rmeni;
-         bott << rbott;
-         rmsd << rmsdv;
-
-         parsed << QString::asprintf( "%3d : ", count ) + QString::number( rmeni, 'f', 5 ) + ", " +
-                      QString::number( rbott, 'f', 5 ) + ", " + QString::number( rmsdv, 'f', 8 );
-      }
-      else
-      {
-         meni << rmeni;
-         rmsd << rbott; // 2nd value is the RMSD
-
-         parsed << QString::asprintf( "%3d : ", count ) + QString::number( rmeni, 'f', 5 ) + ", " +
-                      QString::number( rbott, 'f', 8 );
-      }
-   }
-
-   return true;
+   return US_FitMeniscusTable::parse( text, meni, bott, rmsd, parsed, error );
 }
 
 // Load data from lines loaded to text box
@@ -1303,7 +1161,7 @@ void US_FitMeniscus::plot_2d( void )
 
    // GMP: the extremum of a 2nd order fit is a minimum only if the parabola opens upward (c[2] > 0);
    // otherwise it is the HIGHEST rmsd (or there is none at all): bad fit
-   if ( auto_mode && order == 2 && !( c[2] > 0.0 ) )
+   if ( auto_mode && order == 2 && !US_FitMeniscusTable::second_order_has_minimum( c[2] ) )
    {
       flag_bad_fit( "nan",
                     tr( "The 2nd order fit has no minimum: the curve does not open upward (c2 = %1) (bad fit)" ).arg( c[2] ) );
