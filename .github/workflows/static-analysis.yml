@@ -322,7 +322,7 @@ jobs:
           TIDY_COMPILE_ERRORS=$(jq -r '.compile_errors // 0' tidy-summary.json)
           TIDY_SECURITY=$(jq -r '.security_count' tidy-summary.json)
           TIDY_STYLE=$(jq -r '.style_count' tidy-summary.json)
-          TIDY_FILES=$(jq -r '.files_with_issues' tidy-summary.json)
+          TIDY_SECURITY_FILES=$(jq -r '.security_files_with_issues' tidy-summary.json)
 
           CPPCHECK_ERRORS=$(grep -c 'severity="error"' cppcheck-report.xml || true)
           CPPCHECK_WARNINGS=$(grep -c 'severity="warning"' cppcheck-report.xml || true)
@@ -372,7 +372,7 @@ jobs:
             printf "### Summary\n"
             printf "| Tool | Findings | Status |\n"
             printf "|------|----------|--------|\n"
-            printf "| Clang-Tidy (Security/Correctness) | %s (%s file(s)) | %s |\n" "$TIDY_SECURITY" "$TIDY_FILES" "$CLANG_TIDY_STATUS"
+            printf "| Clang-Tidy (Security/Correctness) | %s (%s file(s)) | %s |\n" "$TIDY_SECURITY" "$TIDY_SECURITY_FILES" "$CLANG_TIDY_STATUS"
             printf "| Clang-Tidy (Style on changed lines) | %s | Informational |\n" "$TIDY_STYLE"
             printf "| Cppcheck | %s error(s), %s warning(s), %s performance | %s |\n\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS" "$CPPCHECK_PERFORMANCE" "$CPPCHECK_STATUS"
 
