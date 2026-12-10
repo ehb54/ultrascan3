@@ -7698,7 +7698,11 @@ DbgLv(1) << "EGUp:svRP:   prnames" << prnames;
    QString old_protoname = protoname;
 //DbgLv(1) << "EGUp:svRP:  protoname" << protoname << "prdats0" << prdats[0];  //ALEXEY: important: this statement caused bug when no protocols existed in the DB
 
-   if ( prnames.contains( protoname ) ||  protoname.trimmed().isEmpty() )
+   // An edited copy of a protocol shared by someone else is a new protocol of
+   // the signed-in person, so it needs a name of its own
+   const bool shared_copy = mainw->reviewed_shared;
+
+   if ( prnames.contains( protoname ) || protoname.trimmed().isEmpty() || shared_copy )
    {  // Cannot save until a new protocol name is given
       QString mtitle  = tr( "Protocol Name not New" );
       QString message = tr( "The current Run Protocol cannot be saved until\n"
@@ -7727,7 +7731,7 @@ DbgLv(1) << "EGUp:svRP:   prnames" << prnames;
                                     "characters, underscore or hyphen. It has been changed to:\n  " ) +
                                    newpname );
    }
-   while( prnames.contains( newpname )  ||  newpname.trimmed().isEmpty() )
+   while ( prnames.contains( newpname ) || newpname.trimmed().isEmpty() || ( shared_copy && newpname == old_protoname ) )
    {
       newpname            = QInputDialog::getText( this,
                                tr( "Enter New Run Protocol Name/Description" ),
