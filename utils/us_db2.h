@@ -177,6 +177,15 @@ public:
     */
     int statusQuery( const QStringList& arguments ) override;
 
+    /*! \brief Like statusQuery(), but returns the columns of the first result
+        row in \a firstRow, the status first.
+
+        \param arguments A list that contains the function name and any
+                         additional arguments needed.
+        \param firstRow  Receives the columns of the first row.
+    */
+    int                          statusQueryRow( const QStringList& arguments, QStringList& firstRow ) override;
+
     /*! \brief Implements a query on the active database connection,
         cleaning up any unused results from a previous query. FunctionQuery()
         returns the integer status of the query from the US3 database,
