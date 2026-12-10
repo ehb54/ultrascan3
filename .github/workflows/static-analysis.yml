@@ -1,4 +1,5 @@
 name: Static Analysis (Smart & Actionable)
+
 on:
   push:
     branches: [ main ]
@@ -8,33 +9,43 @@ on:
     - cron: '20 18 * * 1'
   workflow_dispatch:
 
+permissions: {}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changed-files:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     name: Get changed files
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       # reference: https://github.com/tj-actions/changed-files#outputs-
       relevant: ${{ steps.changed-files.outputs.relevant_any_modified == 'true' }}
       cpp_files: ${{ steps.changed-files.outputs.cpp_files_all_changed_files }}
+      runner: ${{ steps.resolve.outputs.runner }}
+      container: ${{ steps.resolve.outputs.container }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 1
       - name: Get changed files
         if: ${{ !( github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ) || !env.ACT }}
         id: changed-files
-        uses: tj-actions/changed-files@v47
+        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
         with:
           files_yaml: |
             relevant:
               - .github/workflows/static-analysis.yml
+              - .github/workflows/toolchain-build.yml
+              - .github/actions/resolve-toolchain/**
+              - .github/actions/setup-toolchain/**
+              - .clang-tidy
+              - .dockerignore
               - gui/**.cpp
               - gui/**.h
               - programs/**/*.cpp
@@ -42,14 +53,24 @@ jobs:
               - programs/main1.inc
               - utils/**.cpp
               - utils/**.h
-              - qwtplot3d/**/*.cpp
-              - qwtplot3d/**/*.h
-              - qwtplot3d/**/*.hpp
-              - qwtplot3d/**/*.c
+              - test/**/*.cpp
+              - test/**/*.h
+              - test/**/*.hpp
+              - qwtplot3d/**
+              - scripts/clang-tidy-changed.py
+              - scripts/run-clang-tidy-diff.sh
+              - scripts/build-toolchain.sh
+              - scripts/bootstrap-linux.sh
+              - scripts/fetch-toolchain.sh
+              - scripts/resolve-toolchain.py
+              - buildsys/**
+              - vcpkg.json
+              - vcpkg-configuration.json
+              - CMakePresets.json
+              - admin/cmake/**
               - CMakeLists.txt
               - '**/CMakeLists.txt'
               - '**/*.cmake'
-              - CMakeLists.txt
             cpp_files:
               - gui/**.cpp
               - gui/**.h
@@ -57,475 +78,450 @@ jobs:
               - programs/**/*.h
               - utils/**.cpp
               - utils/**.h
+              - test/**/*.cpp
+              - test/**/*.h
+              - test/**/*.hpp
           separator: "\n"
           json: false
+      - name: Resolve toolchain
+        id: resolve
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.act == 'true' || steps.changed-files.outputs.relevant_any_modified == 'true' }}
+        uses: ./.github/actions/resolve-toolchain
+        with:
+          target: ubuntu2404-x64
+          check_freshness: "true"
+
   static-analysis:
     name: Static Analysis
     needs: [ changed-files ]
     if: ${{ needs.changed-files.outputs.relevant == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.act == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changed-files.outputs.runner }}
+    timeout-minutes: 90
     container:
-      image: ehb1/us3comp:latest
+      image: ${{ needs.changed-files.outputs.container }}
     permissions:
       contents: read
-      pull-requests: write   # lets the suggester post fix suggestions (not available for fork PRs)
 
     env:
       CHANGED_FILES: ${{ needs.changed-files.outputs.cpp_files }}
-      # Security findings (clang-analyzer-*, bugprone-*) on changed lines are always shown as errors and
-      # reported first. Set to 'true' to make them fail the job; style findings never fail it.
+      CONTAINER_IMAGE: ${{ needs.changed-files.outputs.container }}
+      # Findings are informational: security findings (clang-analyzer-*, bugprone-*) on changed lines
+      # are shown as errors and reported first, style findings as warnings. Set to 'true' to make
+      # security findings fail the job; style findings never fail it.
+      # Tool and setup failures always fail the job so that a broken analysis cannot report "Clean":
+      # a missing clang-tidy binary or compile database, clang-tidy compile errors, a failed package
+      # install, a Cppcheck timeout, or an invalid Cppcheck report.
       TIDY_SECURITY_BLOCKING: 'false'
+      BASE_REF: ${{ github.base_ref }}
+      EVENT_NAME: ${{ github.event_name }}
+
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0   # clang-tidy runs on the lines changed against the base branch
 
-      - name: Allow CI to access repo directory
-        run: git config --global --add safe.directory /__w/ultrascan3/ultrascan3
+      - name: Set up dependency toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          export_vcpkg_env: "true"
+          hpc: "true"
 
       - name: Get Changed Files
         id: changed-files
         run: |
-          if [ -n "$CHANGED_FILES" ]; then
-            echo "Changed files detected from previous step"
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "Full-tree scan event (${EVENT_NAME}) - listing repository C++ files"
+            RAW_FILES=$(find gui utils programs test -type f \( -name '*.cpp' -o -name '*.cc' -o -name '*.cxx' -o -name '*.h' -o -name '*.hpp' \) 2>/dev/null | sort || true)
+          elif [ -n "${CHANGED_FILES:-}" ]; then
+            echo "Changed files detected from changed-files job"
+            # tj-actions/changed-files escapes the newline separator (safe_output),
+            # leaving a trailing backslash on every entry except the last.
+            RAW_FILES=$(printf '%s\n' "$CHANGED_FILES" | sed 's/\\$//')
+          elif [ "$EVENT_NAME" = "push" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            echo "Push event fallback - diffing HEAD~1..HEAD"
+            RAW_FILES=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD)
           else
-            # First commit, analyze all files
-            echo "First commit - analyzing all files"
-            CHANGED_FILES=$(find gui utils programs -name "*.cpp" -o -name "*.h" 2>/dev/null || true)
+            echo "No changed C++ files detected for ${EVENT_NAME} event"
+            RAW_FILES=""
           fi
-          
-          # Filter to only C++ files we care about
-          CPP_FILES=$(echo "$CHANGED_FILES" | grep -E '\.(cpp|h)$' | grep -E '^(gui|utils|programs)/' || true)
-          
+
+          FILTERED=$(printf '%s\n' "$RAW_FILES" \
+            | grep -E '\.(cpp|cc|cxx|h|hpp)$' \
+            | grep -E '^(gui|utils|programs|test)/' \
+            | sort -u || true)
+
+          : > changed_cpp_files.txt
+          while IFS= read -r file; do
+            if [ -n "$file" ] && [ -f "$file" ]; then
+              printf '%s\n' "$file" >> changed_cpp_files.txt
+            fi
+          done <<< "$FILTERED"
+
           echo "Changed C++ files:"
-          echo "$CPP_FILES"
-          
-          # Save to file for later steps
-          echo "$CPP_FILES" > changed_cpp_files.txt
-          
-          # Count files - handle empty case properly
-          if [ -n "$CPP_FILES" ] && [ "$CPP_FILES" != "" ]; then
-            FILE_COUNT=$(echo "$CPP_FILES" | wc -l)
-            # Remove any leading/trailing whitespace
-            FILE_COUNT=$(echo "$FILE_COUNT" | tr -d ' ')
-          else
-            FILE_COUNT=0
+          cat changed_cpp_files.txt
+
+          FILE_COUNT=$(wc -l < changed_cpp_files.txt | tr -d ' ')
+          echo "CHANGED_FILE_COUNT=$FILE_COUNT" >> "$GITHUB_ENV"
+
+          # Scheduled and manual runs have no base branch: Cppcheck scans the whole tree, and
+          # clang-tidy checks the lines that changed on this branch in the last 7 days.
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TIDY_BASE=$(git rev-list -1 --first-parent --before="7 days ago" HEAD)
+            if [ -z "$TIDY_BASE" ]; then
+              TIDY_BASE=$(git hash-object -t tree /dev/null)   # history younger than 7 days
+            fi
+            TIDY_CHANGED=$(git diff --name-only --diff-filter=AM "$TIDY_BASE" HEAD)
+            TIDY_FILE_COUNT=$(grep -cE '^(gui|utils|programs|test)/.*\.(cpp|cc|cxx|h|hpp)$' <<< "$TIDY_CHANGED" || true)
+            echo "clang-tidy scope: lines changed since $TIDY_BASE ($TIDY_FILE_COUNT file(s))"
+            echo "TIDY_BASE=$TIDY_BASE" >> "$GITHUB_ENV"
+            echo "TIDY_FILE_COUNT=$TIDY_FILE_COUNT" >> "$GITHUB_ENV"
           fi
-          
-          echo "CHANGED_FILE_COUNT=$FILE_COUNT" >> $GITHUB_ENV
-          
+
           if [ "$FILE_COUNT" -eq 0 ]; then
             echo "No C++ files changed - static analysis will be skipped"
-            echo "SKIP_ANALYSIS=true" >> $GITHUB_ENV
+            echo "SKIP_ANALYSIS=true" >> "$GITHUB_ENV"
+          elif [ -n "${TIDY_BASE:-}" ]; then
+            echo "Will analyze $FILE_COUNT C++ files with Cppcheck (full tree)"
+            echo "SKIP_ANALYSIS=false" >> "$GITHUB_ENV"
           else
             echo "Will analyze $FILE_COUNT changed C++ files"
-            echo "SKIP_ANALYSIS=false" >> $GITHUB_ENV
+            echo "SKIP_ANALYSIS=false" >> "$GITHUB_ENV"
           fi
 
-      - name: Install Analysis Tools and CMake Dependencies
+      - name: Configure Compilation Databases
         if: env.SKIP_ANALYSIS != 'true'
         run: |
-          apt-get update || true
-          # Install CMake first - it's needed for everything
-          apt-get install -y cmake || true
-          apt-get install -y clang-tidy cppcheck clang-format libxml2-utils jq || true
-          # Install all development libraries that CMake expects
-          apt-get install -y libqwt-qt5-dev libarchive-dev libgl2ps-dev libssl-dev || true
-          apt-get install -y iwyu ninja-build python3 || true
-          apt-get install -y libqt5svg5-dev libqt5datavisualization5-dev qtmultimedia5-dev libqt5opengl5-dev libmysqlclient-dev libqt5sql5-mysql || true
-          # Install comprehensive Qt5 development environment
-          apt-get install -y qtbase5-dev qt5-qmake qt5-default || true
-          apt-get install -y qttools5-dev qttools5-dev-tools || true
+          echo "Configuring DB1 (profile-less APP + tests)..."
+          cmake --preset linux-debug-qt6 \
+            -DUS3_PROFILE= \
+            -DBUILD_TESTING=ON \
+            -DBUILD_DOCUMENTATION=OFF \
+            -DCMAKE_GLOBAL_AUTOGEN_TARGET=ON \
+            -DVCPKG_ROOT="$VCPKG_ROOT" \
+            -DVCPKG_MANIFEST_FEATURES="qt6-app;test" \
+            -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
 
-      - name: Setup Build Environment
-        if: env.SKIP_ANALYSIS != 'true'
-        run: |
-          export ULTRASCAN=$(pwd)
-          export us3=$(pwd)
-          echo "ULTRASCAN=$(pwd)" >> $GITHUB_ENV
-          echo "us3=$(pwd)" >> $GITHUB_ENV
-          
-          if [ -d programs/us ]; then
-            (cd programs/us && sh revision.sh) || true
-          fi
+          LD_LIBRARY_PATH="${PWD}/build/linux-debug-qt6/vcpkg_installed/x64-linux-dynamic/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
+            cmake --build --preset build-linux-debug-qt6 --target us_version_headers autogen --parallel "$(nproc)"
 
-      - name: Configure with CMake and Generate Compile Commands
+          echo "Configuring DB2 (HPC / NO_DB)..."
+          cmake --preset linux-hpc-release-qt6 \
+            -DUS3_PROFILE=HPC \
+            -DCMAKE_GLOBAL_AUTOGEN_TARGET=ON \
+            -DVCPKG_ROOT="$VCPKG_ROOT" \
+            -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
+
+          LD_LIBRARY_PATH="${PWD}/build/linux-hpc-release-qt6/vcpkg_installed/x64-linux-dynamic/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
+            cmake --build --preset build-linux-hpc-release-qt6 --target us_version_headers autogen --parallel "$(nproc)"
+
+          test -s build/linux-debug-qt6/compile_commands.json
+          test -s build/linux-hpc-release-qt6/compile_commands.json
+          echo "DB1 entries: $(python3 -c 'import json; print(len(json.load(open("build/linux-debug-qt6/compile_commands.json"))))')"
+          echo "DB2 entries: $(python3 -c 'import json; print(len(json.load(open("build/linux-hpc-release-qt6/compile_commands.json"))))')"
+
+      - name: Install Analysis Tools
         if: env.SKIP_ANALYSIS != 'true'
         run: |
-          echo "Configuring build with CMake..."
-          # Clean any existing build cache to avoid path conflicts
-          rm -rf build CMakeCache.txt CMakeFiles
-          mkdir -p build
-          cd build
-          
-          # Set Qt environment
-          export QT_SELECT=qt5
-          
-          cmake .. \
-            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-            -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_VERBOSE_MAKEFILE=ON \
-            -DQT_QMAKE_EXECUTABLE=$(which qmake) \
-            -G "Unix Makefiles"
-          
-          if [ -f compile_commands.json ]; then
-            cp compile_commands.json ../
-            echo "Generated compile_commands.json with CMake"
-            echo "Compile database contains $(jq length compile_commands.json) entries"
+          # Installed after vcpkg restore so compiler/tool packages cannot alter vcpkg ABI hashes.
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends clang-tidy-18 cppcheck jq libxml2-utils
+          clang-tidy-18 --version | grep -q 'version 18'
+          cppcheck --version
+          echo "CLANG_TIDY=clang-tidy-18" >> "$GITHUB_ENV"
+
+      - name: Run clang-tidy on changed lines
+        if: env.SKIP_ANALYSIS != 'true'
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch origin "$BASE_REF"
+            BASE=$(git merge-base HEAD "origin/$BASE_REF")
+            rc=0
+            scripts/run-clang-tidy-diff.sh --fix "$BASE" build/linux-debug-qt6 build/linux-hpc-release-qt6 || rc=$?
+            git diff > clang-tidy-fixes.patch
+            git checkout -- .
+            echo "Auto-fixable findings: $(grep -c '^@@' clang-tidy-fixes.patch || true) hunk(s)"
+            exit "$rc"
           else
-            echo "Warning: Failed to generate compile_commands.json"
-            exit 1
-          fi
-          cd ..
-
-      - name: Run Critical Security Analysis
-        if: env.SKIP_ANALYSIS != 'true'
-        continue-on-error: true
-        run: |
-          if command -v clang-tidy >/dev/null 2>&1; then
-            echo "Running critical security and correctness analysis..."
-            clang-tidy --version
-          
-            if [ ! -s changed_cpp_files.txt ]; then
-              echo "No changed files to analyze"
-              echo '{"files": [], "summary": {"total_issues": 0, "files_with_issues": 0}}' > clang-tidy-results.json
-              exit 0
-            fi
-          
-            # Initialize results
-            echo '{"files": [], "summary": {"total_issues": 0, "files_with_issues": 0}}' > clang-tidy-results.json
-          
-            TOTAL_ISSUES=0
-            FILES_WITH_ISSUES=0
-          
-            # Create analysis summary file
-            > clang-tidy-summary.txt
-          
-            if [ -f compile_commands.json ]; then
-              echo "Using CMake-generated compile commands database"
-          
-              # Limit analysis to first 10 files for performance
-              FILE_COUNT=$(wc -l < changed_cpp_files.txt)
-              if [ "$FILE_COUNT" -gt 10 ]; then
-                echo "Limiting analysis to first 10 files (found $FILE_COUNT total)"
-                head -10 changed_cpp_files.txt > changed_cpp_files_limited.txt
-                mv changed_cpp_files_limited.txt changed_cpp_files.txt
-              fi
-          
-              while IFS= read -r file; do
-                if [ -n "$file" ] && [ -f "$file" ]; then
-                  echo "Analyzing: $file"
-          
-                  # Focus only on critical security and correctness issues
-                  set +e  # Don't exit on clang-tidy errors
-                  OUTPUT=$(timeout 60 clang-tidy "$file" \
-                    -p . \
-                    --checks="-*,clang-analyzer-core.*,clang-analyzer-security.*,bugprone-use-after-move,bugprone-dangling-handle,bugprone-assert-side-effect" \
-                    --format-style=none \
-                    2>&1 || true)
-                  set -e
-          
-                  # Count actual warnings/errors
-                  if [ -n "$OUTPUT" ]; then
-                    FILE_ISSUES=$(echo "$OUTPUT" | grep -c "warning.*\[.*\]" 2>/dev/null || echo "0")
-                    case "$FILE_ISSUES" in
-                        ''|*[!0-9]*) FILE_ISSUES=0 ;;
-                    esac
-          
-                    if [ "$FILE_ISSUES" -gt 0 ]; then
-                      FILES_WITH_ISSUES=$((FILES_WITH_ISSUES + 1))
-                      TOTAL_ISSUES=$((TOTAL_ISSUES + FILE_ISSUES))
-          
-                      echo "=== Critical Issues in $file ===" >> clang-tidy-summary.txt
-                      echo "$OUTPUT" | grep -E "warning.*\[.*\]" | head -10 >> clang-tidy-summary.txt || true
-                      echo "" >> clang-tidy-summary.txt
-                    fi
-                  fi
-                fi
-              done < changed_cpp_files.txt
+            : > clang-tidy-fixes.patch
+            if [ -n "${TIDY_BASE:-}" ]; then
+              scripts/run-clang-tidy-diff.sh "$TIDY_BASE" build/linux-debug-qt6 build/linux-hpc-release-qt6
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              BASE=$(git rev-parse HEAD~1)
+              scripts/run-clang-tidy-diff.sh "$BASE" build/linux-debug-qt6 build/linux-hpc-release-qt6
             else
-              echo "No compile_commands.json found - cannot proceed with analysis"
-              exit 1
+              printf '{"compile_errors":0,"security_count":0,"style_count":0,"files_with_issues":0,"security_files_with_issues":0,"compile_error_findings":[],"security_findings":[],"style_findings":[]}\n' > tidy-summary.json
+              : > tidy.log
             fi
-          
-            # Update summary with counts
-            jq --argjson total "$TOTAL_ISSUES" \
-               --argjson files "$FILES_WITH_ISSUES" \
-               '.summary.total_issues = $total | .summary.files_with_issues = $files' \
-               clang-tidy-results.json > temp.json && mv temp.json clang-tidy-results.json || true
-          
-            echo "Critical analysis completed: $TOTAL_ISSUES issues in $FILES_WITH_ISSUES files"
-          else
-            echo "Clang-tidy not available"
-            echo '{"files": [], "summary": {"total_issues": 0, "files_with_issues": 0}}' > clang-tidy-results.json
           fi
-
-      - name: clang-tidy on changed lines (annotations and auto-fixes)
-        if: env.SKIP_ANALYSIS != 'true' && github.event_name == 'pull_request'
-        continue-on-error: ${{ env.TIDY_SECURITY_BLOCKING != 'true' }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git fetch origin "${{ github.base_ref }}"
-          BASE=$(git merge-base HEAD "origin/${{ github.base_ref }}")
-          # applies the auto-fixable style fixes (modernize-*) to the worktree, annotates everything
-          scripts/run-clang-tidy-diff.sh --fix "$BASE" .
-          git diff > clang-tidy-fixes.patch
-          echo "Auto-fixable findings: $(grep -c '^@@' clang-tidy-fixes.patch || true) hunk(s)"
-
-      - name: Suggest clang-tidy fixes on the pull request
-        if: env.SKIP_ANALYSIS != 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        continue-on-error: true
-        uses: reviewdog/action-suggester@v1
-        with:
-          tool_name: clang-tidy
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          fail_level: none
-
-      - name: Upload clang-tidy fix patch
-        if: env.SKIP_ANALYSIS != 'true' && github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: clang-tidy-fixes
-          path: clang-tidy-fixes.patch
-          if-no-files-found: ignore
-
-      - name: Restore worktree after fixes
-        if: env.SKIP_ANALYSIS != 'true' && github.event_name == 'pull_request'
-        continue-on-error: true
-        run: git checkout -- .
 
       - name: Run Cppcheck Analysis
         if: env.SKIP_ANALYSIS != 'true'
-        continue-on-error: true
         run: |
           echo "Running Cppcheck analysis..."
-          
-          if [ ! -s changed_cpp_files.txt ]; then
-            echo '<?xml version="1.0" encoding="UTF-8"?><results version="2"></results>' > cppcheck-report.xml
-            exit 0
-          fi
-          
-          # Create a list of files to analyze
-          FILES_TO_ANALYZE=""
-          while IFS= read -r file; do
-            if [ -n "$file" ] && [ -f "$file" ]; then
-              FILES_TO_ANALYZE="$FILES_TO_ANALYZE $file"
+          python3 - <<'PY'
+          import json, os
+
+          changed = {
+              os.path.realpath(line.strip())
+              for line in open("changed_cpp_files.txt", encoding="utf-8")
+              if line.strip()
+          }
+          merged = []
+          seen = set()
+          for db in ("build/linux-debug-qt6/compile_commands.json", "build/linux-hpc-release-qt6/compile_commands.json"):
+              for entry in json.load(open(db, encoding="utf-8")):
+                  fp = os.path.realpath(entry["file"])
+                  if fp not in changed or not os.path.isfile(fp):
+                      continue
+                  key = (fp, db)
+                  if key in seen:
+                      continue
+                  seen.add(key)
+                  merged.append(entry)
+
+          with open("cppcheck-compile-commands.json", "w", encoding="utf-8") as fh:
+              json.dump(merged, fh, indent=2)
+          print(f"cppcheck project entries: {len(merged)}")
+          PY
+
+          CPPCHECK_TU_COUNT=$(jq length cppcheck-compile-commands.json)
+          echo "CPPCHECK_TU_COUNT=$CPPCHECK_TU_COUNT" >> "$GITHUB_ENV"
+
+          if [ "$CPPCHECK_TU_COUNT" -gt 0 ]; then
+            TIMEOUT_SEC=300
+            if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              TIMEOUT_SEC=600
             fi
-          done < changed_cpp_files.txt
-          
-          if [ -n "$FILES_TO_ANALYZE" ]; then
-            # Focus on critical issues only
-            timeout 300 cppcheck \
-              --enable=error,warning \
+            timeout "$TIMEOUT_SEC" cppcheck \
+              -j "$(nproc)" \
+              --project=cppcheck-compile-commands.json \
+              --enable=warning,performance \
               --inconclusive --xml --xml-version=2 \
               --suppress=missingIncludeSystem \
               --suppress=unmatchedSuppression \
               --suppress=unusedFunction \
               --library=qt --library=posix \
-              --platform=unix64 \
               --max-ctu-depth=5 \
-              -I./gui -I./utils -I./qwtplot3d/include \
-              -DINTEL -DLINUX \
-              $FILES_TO_ANALYZE 2> cppcheck-report.xml || true
+              2> cppcheck-report.xml
           else
-            echo '<?xml version="1.0" encoding="UTF-8"?><results version="2"></results>' > cppcheck-report.xml
+            printf '<?xml version="1.0" encoding="UTF-8"?><results version="2"></results>\n' > cppcheck-report.xml
+          fi
+          xmllint --noout cppcheck-report.xml
+
+      - name: Parse Analysis Results & Generate PR Comment
+        if: env.SKIP_ANALYSIS != 'true'
+        run: |
+          test -s tidy-summary.json
+          jq empty tidy-summary.json
+
+          TIDY_COMPILE_ERRORS=$(jq -r '.compile_errors // 0' tidy-summary.json)
+          TIDY_SECURITY=$(jq -r '.security_count' tidy-summary.json)
+          TIDY_STYLE=$(jq -r '.style_count' tidy-summary.json)
+          TIDY_FILES=$(jq -r '.files_with_issues' tidy-summary.json)
+
+          CPPCHECK_ERRORS=$(grep -c 'severity="error"' cppcheck-report.xml || true)
+          CPPCHECK_WARNINGS=$(grep -c 'severity="warning"' cppcheck-report.xml || true)
+          CPPCHECK_PERFORMANCE=$(grep -c 'severity="performance"' cppcheck-report.xml || true)
+          CPPCHECK_ERRORS=${CPPCHECK_ERRORS:-0}
+          CPPCHECK_WARNINGS=${CPPCHECK_WARNINGS:-0}
+          CPPCHECK_PERFORMANCE=${CPPCHECK_PERFORMANCE:-0}
+          CPPCHECK_TOTAL=$((CPPCHECK_ERRORS + CPPCHECK_WARNINGS + CPPCHECK_PERFORMANCE))
+
+          echo "TIDY_COMPILE_ERRORS=$TIDY_COMPILE_ERRORS" >> "$GITHUB_ENV"
+          echo "TIDY_SECURITY=$TIDY_SECURITY" >> "$GITHUB_ENV"
+          echo "TIDY_STYLE=$TIDY_STYLE" >> "$GITHUB_ENV"
+          echo "CPPCHECK_ERRORS=$CPPCHECK_ERRORS" >> "$GITHUB_ENV"
+          echo "CPPCHECK_WARNINGS=$CPPCHECK_WARNINGS" >> "$GITHUB_ENV"
+          echo "CPPCHECK_PERFORMANCE=$CPPCHECK_PERFORMANCE" >> "$GITHUB_ENV"
+
+          : > cppcheck-summary.txt
+          if [ "$CPPCHECK_TOTAL" -gt 0 ]; then
+            echo "=== Cppcheck Issues ===" > cppcheck-summary.txt
+            xmllint --xpath "//error[@severity='error']" cppcheck-report.xml 2>/dev/null | head -n 10 >> cppcheck-summary.txt || true
+            xmllint --xpath "//error[@severity='warning']" cppcheck-report.xml 2>/dev/null | head -n 10 >> cppcheck-summary.txt || true
+            xmllint --xpath "//error[@severity='performance']" cppcheck-report.xml 2>/dev/null | head -n 10 >> cppcheck-summary.txt || true
           fi
 
-      - name: Parse Analysis Results
-        if: env.SKIP_ANALYSIS != 'true'
-        continue-on-error: true
-        run: |
-          echo "Parsing analysis results..."
-          
-          # Parse Cppcheck results
-          CPPCHECK_ERRORS=0
-          CPPCHECK_WARNINGS=0
-          
-          if [ -f cppcheck-report.xml ] && [ -s cppcheck-report.xml ]; then
-            TEMP_ERRORS=$(grep -c 'severity="error"' cppcheck-report.xml 2>/dev/null || echo "0")
-            TEMP_WARNINGS=$(grep -c 'severity="warning"' cppcheck-report.xml 2>/dev/null || echo "0")
-          
-            # Validate numbers
-            case "$TEMP_ERRORS" in
-                ''|*[!0-9]*) CPPCHECK_ERRORS=0 ;;
-                *) CPPCHECK_ERRORS="$TEMP_ERRORS" ;;
-            esac
-            case "$TEMP_WARNINGS" in
-                ''|*[!0-9]*) CPPCHECK_WARNINGS=0 ;;
-                *) CPPCHECK_WARNINGS="$TEMP_WARNINGS" ;;
-            esac
-          fi
-          
-          echo "CPPCHECK_ERRORS=$CPPCHECK_ERRORS" >> $GITHUB_ENV
-          echo "CPPCHECK_WARNINGS=$CPPCHECK_WARNINGS" >> $GITHUB_ENV
-          
-          # Extract top Cppcheck issues
-          if [ -f cppcheck-report.xml ] && [ -s cppcheck-report.xml ]; then
-            if [ "$CPPCHECK_ERRORS" -gt 0 ] || [ "$CPPCHECK_WARNINGS" -gt 0 ]; then
-              echo "=== Cppcheck Critical Issues ===" > cppcheck-summary.txt
-              xmllint --xpath "//error[@severity='error']" cppcheck-report.xml 2>/dev/null | head -5 >> cppcheck-summary.txt || true
-              xmllint --xpath "//error[@severity='warning']" cppcheck-report.xml 2>/dev/null | head -5 >> cppcheck-summary.txt || true
-            fi
-          fi
-
-      - name: Generate PR Comment
-        if: env.SKIP_ANALYSIS != 'true'
-        continue-on-error: true
-        run: |
-          # Read clang-tidy results
-          CLANG_TIDY_TOTAL=0
-          CLANG_TIDY_FILES=0
-          
-          if [ -f clang-tidy-results.json ]; then
-            if jq empty clang-tidy-results.json >/dev/null 2>&1; then
-              TEMP_TOTAL=$(jq -r '.summary.total_issues // 0' clang-tidy-results.json 2>/dev/null || echo "0")
-              TEMP_FILES=$(jq -r '.summary.files_with_issues // 0' clang-tidy-results.json 2>/dev/null || echo "0")
-          
-              case "$TEMP_TOTAL" in
-                  ''|*[!0-9]*) CLANG_TIDY_TOTAL=0 ;;
-                  *) CLANG_TIDY_TOTAL="$TEMP_TOTAL" ;;
-              esac
-              case "$TEMP_FILES" in
-                  ''|*[!0-9]*) CLANG_TIDY_FILES=0 ;;
-                  *) CLANG_TIDY_FILES="$TEMP_FILES" ;;
-              esac
-            fi
-          fi
-          
-          # Determine status text
-          if [ $CLANG_TIDY_TOTAL -eq 0 ]; then
-            CLANG_TIDY_STATUS="Clean"
-          else
+          if [ "$TIDY_COMPILE_ERRORS" -gt 0 ] || [ "$TIDY_SECURITY" -gt 0 ]; then
             CLANG_TIDY_STATUS="Needs attention"
+          else
+            CLANG_TIDY_STATUS="Clean"
           fi
-          
-          if [ $CPPCHECK_ERRORS -eq 0 ]; then
+          if [ "${CPPCHECK_TU_COUNT:-0}" -eq 0 ]; then
+            CPPCHECK_STATUS="Skipped (header-only)"
+          elif [ "$CPPCHECK_ERRORS" -eq 0 ]; then
             CPPCHECK_STATUS="Clean"
           else
             CPPCHECK_STATUS="Needs attention"
           fi
-          
-          # Generate summary using printf (safer than heredoc in YAML)
-          printf "## Static Analysis Results\n\n" > pr-comment.md
-          printf "**Container:** %s\n" "${{ matrix.container }}" >> pr-comment.md
-          printf "**Files analyzed:** %s changed files\n\n" "$CHANGED_FILE_COUNT" >> pr-comment.md
-          printf "### Summary\n" >> pr-comment.md
-          printf "| Tool | Critical Issues | Status |\n" >> pr-comment.md
-          printf "|------|-----------------|--------|\n" >> pr-comment.md
-          printf "| Clang-Tidy | %s | %s |\n" "$CLANG_TIDY_TOTAL" "$CLANG_TIDY_STATUS" >> pr-comment.md
-          printf "| Cppcheck | %s | %s |\n" "$(($CPPCHECK_ERRORS + $CPPCHECK_WARNINGS))" "$CPPCHECK_STATUS" >> pr-comment.md
-          printf "\n**Focus:** Security vulnerabilities, null pointer issues, use-after-free, crashes\n\n" >> pr-comment.md
-          
-          # Add issues section if there are any
-          if [ $CLANG_TIDY_TOTAL -gt 0 ] || [ $((CPPCHECK_ERRORS + CPPCHECK_WARNINGS)) -gt 0 ]; then
-            printf "### Critical Issues Found\n\n" >> pr-comment.md
-          
-            # Add Clang-Tidy issues
-            if [ -f clang-tidy-summary.txt ] && [ $CLANG_TIDY_TOTAL -gt 0 ]; then
-              printf "#### Security/Correctness Issues (%s)\n" "$CLANG_TIDY_TOTAL" >> pr-comment.md
-              printf '```\n' >> pr-comment.md
-              head -20 clang-tidy-summary.txt >> pr-comment.md
-              printf '```\n\n' >> pr-comment.md
+
+          {
+            printf "## Static Analysis Results\n\n"
+            printf "**Container:** \`%s\`\n" "$CONTAINER_IMAGE"
+            if [ -n "${TIDY_BASE:-}" ]; then
+              printf "**Clang-Tidy scope:** lines changed in the last 7 days (since \`%s\`), %s file(s)\n" "${TIDY_BASE:0:9}" "$TIDY_FILE_COUNT"
+              printf "**Cppcheck scope:** full tree, %s file(s)\n\n" "$CHANGED_FILE_COUNT"
+            else
+              printf "**Files analyzed:** %s changed file(s)\n\n" "$CHANGED_FILE_COUNT"
             fi
-          
-            # Add Cppcheck issues
-            if [ -f cppcheck-summary.txt ] && [ $((CPPCHECK_ERRORS + CPPCHECK_WARNINGS)) -gt 0 ]; then
-              printf "#### Static Analysis Issues (%s errors, %s warnings)\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS" >> pr-comment.md
-              printf '```\n' >> pr-comment.md
-              head -10 cppcheck-summary.txt >> pr-comment.md
-              printf '```\n\n' >> pr-comment.md
+            printf "### Summary\n"
+            printf "| Tool | Findings | Status |\n"
+            printf "|------|----------|--------|\n"
+            printf "| Clang-Tidy (Security/Correctness) | %s (%s file(s)) | %s |\n" "$TIDY_SECURITY" "$TIDY_FILES" "$CLANG_TIDY_STATUS"
+            printf "| Clang-Tidy (Style on changed lines) | %s | Informational |\n" "$TIDY_STYLE"
+            printf "| Cppcheck | %s error(s), %s warning(s), %s performance | %s |\n\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS" "$CPPCHECK_PERFORMANCE" "$CPPCHECK_STATUS"
+
+            if [ "$TIDY_SECURITY" -gt 0 ] || [ "$CPPCHECK_TOTAL" -gt 0 ]; then
+              printf "### Findings Requiring Review\n\n"
+              if [ "$TIDY_SECURITY" -gt 0 ]; then
+                printf "#### Clang-Tidy Security/Correctness (%s)\n" "$TIDY_SECURITY"
+                printf '```\n'
+                jq -r '.security_findings[:20][]' tidy-summary.json
+                printf '```\n\n'
+              fi
+              if [ "$CPPCHECK_TOTAL" -gt 0 ] && [ -s cppcheck-summary.txt ]; then
+                printf "#### Cppcheck Issues (%s errors, %s warnings, %s performance)\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS" "$CPPCHECK_PERFORMANCE"
+                printf '```\n'
+                head -n 20 cppcheck-summary.txt
+                printf '```\n\n'
+              fi
+            else
+              printf "No critical security or correctness issues found on changed lines.\n\n"
             fi
-          else
-            printf "### Excellent!\n\n" >> pr-comment.md
-            printf "No critical security or correctness issues found in the changed files.\n\n" >> pr-comment.md
-          fi
-          
-          # Add footer
-          printf "\n---\n" >> pr-comment.md
-          printf "*Analysis focused on critical issues only: security vulnerabilities, crashes, memory safety*\n" >> pr-comment.md
+
+            printf -- "---\n"
+            printf "*Analyzed against pinned Qt6/vcpkg DB (APP+tests) and HPC (NO_DB) compilation databases.*\n"
+          } > pr-comment.md
 
       - name: Generate Skip Analysis Comment
         if: env.SKIP_ANALYSIS == 'true'
         run: |
-          printf "## Static Analysis Results\n\n" > pr-comment.md
-          printf "**No C++ files were changed in this PR** - static analysis was skipped.\n\n" >> pr-comment.md
-          printf "Only changes to documentation, configuration, or non-C++ files were detected.\n" >> pr-comment.md
+          {
+            printf "## Static Analysis Results\n\n"
+            printf "**No C++ files were changed in this PR** - static analysis was skipped.\n\n"
+            printf "Only changes to documentation, configuration, or non-C++ files were detected.\n"
+          } > pr-comment.md
 
       - name: Display Results Summary
         if: always()
         run: |
-          echo "=== CRITICAL SECURITY ANALYSIS COMPLETE ==="
-          echo ""
-          
-          if [ "$SKIP_ANALYSIS" = "true" ]; then
+          echo "=== STATIC ANALYSIS COMPLETE ==="
+          if [ "${SKIP_ANALYSIS:-false}" = "true" ]; then
             echo "No C++ files changed - analysis was skipped"
           else
-            echo "Files analyzed: $CHANGED_FILE_COUNT"
-          
-            if [ -f clang-tidy-results.json ]; then
-              TOTAL=$(jq -r '.summary.total_issues // 0' clang-tidy-results.json)
-              FILES=$(jq -r '.summary.files_with_issues // 0' clang-tidy-results.json)
-              echo "Critical issues found: $TOTAL issues in $FILES files"
+            if [ -n "${TIDY_BASE:-}" ]; then
+              echo "Clang-Tidy scope: lines changed since ${TIDY_BASE} (${TIDY_FILE_COUNT:-0} file(s))"
+              echo "Cppcheck scope: full tree (${CHANGED_FILE_COUNT:-0} file(s))"
+            else
+              echo "Files analyzed: ${CHANGED_FILE_COUNT:-0}"
             fi
-          
-            if [ -n "${CPPCHECK_ERRORS:-}" ]; then
-              echo "Cppcheck: ${CPPCHECK_ERRORS:-0} errors, ${CPPCHECK_WARNINGS:-0} warnings"
-            fi
+            echo "Clang-Tidy: ${TIDY_SECURITY:-0} security, ${TIDY_STYLE:-0} style"
+            echo "Cppcheck: ${CPPCHECK_ERRORS:-0} errors, ${CPPCHECK_WARNINGS:-0} warnings, ${CPPCHECK_PERFORMANCE:-0} performance"
           fi
-          
           echo ""
-          echo "PR Comment preview:"
-          echo "==================="
           cat pr-comment.md || echo "No PR comment generated"
 
       - name: Upload Analysis Reports
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: critical-analysis-reports
           overwrite: true
           path: |
-            clang-tidy-results.json
-            clang-tidy-summary.txt
+            tidy.log
+            tidy-summary.json
+            clang-tidy-fixes.patch
             cppcheck-report.xml
             cppcheck-summary.txt
             pr-comment.md
             changed_cpp_files.txt
-            compile_commands.json
+          if-no-files-found: ignore
+
+      - name: Set Analysis Status
+        if: env.SKIP_ANALYSIS != 'true'
+        run: |
+          if [ "${TIDY_SECURITY:-0}" -gt 0 ]; then
+            echo "::notice::Found ${TIDY_SECURITY} critical security/correctness issues - please review"
+          fi
+          if [ "${CPPCHECK_ERRORS:-0}" -gt 0 ]; then
+            echo "::notice::Found ${CPPCHECK_ERRORS} Cppcheck critical errors - please review"
+          fi
+          echo "Static analysis completed."
+
+  comment:
+    name: Comment Static Analysis Results
+    needs: [ static-analysis ]
+    if: needs.static-analysis.result == 'success' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 1
+
+      - name: Download analysis reports
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: critical-analysis-reports
+          path: analysis-reports
+
+      - name: Apply clang-tidy fix patch
+        id: fixes
+        shell: bash
+        run: |
+          if [ -s analysis-reports/clang-tidy-fixes.patch ]; then
+            git apply analysis-reports/clang-tidy-fixes.patch
+            echo "has_fixes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_fixes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Suggest clang-tidy fixes on the pull request
+        if: steps.fixes.outputs.has_fixes == 'true'
+        continue-on-error: true
+        uses: reviewdog/action-suggester@fd22a83b1ebc13fd8aee5d57b06793fce6f20fb9 # v1
+        with:
+          tool_name: clang-tidy
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          fail_level: none
 
       - name: Comment PR with Results
-        uses: actions/github-script@v8
-        if: github.event_name == 'pull_request'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        if: always() && !cancelled()
         continue-on-error: true
         with:
           script: |
             const fs = require('fs');
-            
-            if (!fs.existsSync('pr-comment.md')) {
+            const commentPath = 'analysis-reports/pr-comment.md';
+
+            if (!fs.existsSync(commentPath)) {
               console.log('No PR comment file found');
               return;
             }
-            
-            const comment = fs.readFileSync('pr-comment.md', 'utf8');
-            
-            // Check if we already commented on this PR
+
+            const comment = fs.readFileSync(commentPath, 'utf8');
+
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
             });
-            
-            // Look for existing static analysis comment
-            const botComment = comments.find(comment => 
-              comment.user.type === 'Bot' && 
-              comment.body.includes('Static Analysis Results')
+
+            const botComment = comments.find(c =>
+              c.user.type === 'Bot' &&
+              c.body.includes('Static Analysis Results')
             );
-            
+
             if (botComment) {
-              // Update existing comment
               await github.rest.issues.updateComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -534,7 +530,6 @@ jobs:
               });
               console.log('Updated existing static analysis comment');
             } else {
-              // Create new comment
               await github.rest.issues.createComment({
                 issue_number: context.issue.number,
                 owner: context.repo.owner,
@@ -544,43 +539,29 @@ jobs:
               console.log('Created new static analysis comment');
             }
 
-      - name: Set Analysis Status
-        if: env.SKIP_ANALYSIS != 'true'
-        run: |
-          # Report findings as informational only - never fail the build
-          
-          if [ -f clang-tidy-results.json ]; then
-            TOTAL=$(jq -r '.summary.total_issues // 0' clang-tidy-results.json)
-          
-            if [ "$TOTAL" -gt 0 ]; then
-              echo "::notice::Found $TOTAL critical security/correctness issues - please review"
-            fi
-          fi
-          
-          if [ -n "${CPPCHECK_ERRORS:-}" ] && [ "${CPPCHECK_ERRORS:-0}" -gt 0 ]; then
-            echo "::notice::Found ${CPPCHECK_ERRORS} Cppcheck critical errors - please review"
-          fi
-          
-          echo "Critical security analysis completed - all findings are informational only"
-
   check-status:
     if: always()
-    needs: [ static-analysis ]
+    needs: [ changed-files, static-analysis ]
     name: Check Static analysis statuses
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions: {}
     steps:
       - name: Check statuses
+        env:
+          NEEDS_JSON: ${{ toJson(needs) }}
         run: |
-          RESULTS='${{ toJson(needs) }}'
-          # Check for failures
-          if echo $RESULTS | grep -q '"result": "failure"'; then
-            echo "At least one Static analysis job failed."
-            exit 1
-          fi
-          # Check for cancelled jobs
-          if echo $RESULTS | grep -q '"result": "cancelled"'; then
-            echo "At least one Static analysis job was cancelled."
-            exit 1
-          fi
-          echo "All Static analysis jobs completed successfully or were skipped."
-          exit 0
+          python3 - <<'PY'
+          import json, os, sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          for name, info in needs.items():
+              print(f"{name}: {info.get('result')}")
+          bad = {
+              name: info.get("result")
+              for name, info in needs.items()
+              if info.get("result") in ("failure", "cancelled")
+          }
+          if bad:
+              sys.exit(f"Static analysis workflow failed/cancelled: {bad}")
+          print("All Static analysis jobs completed successfully or were skipped.")
+          PY

@@ -1,0 +1,66 @@
+name: "Resolve UltraScan3 dependency toolchain"
+description: >-
+  Resolve runner, pinned container image digest, and freshness metadata from
+  buildsys/toolchain.lock.json with strict owner and repository validation.
+
+inputs:
+  target:
+    description: "Toolchain target key in buildsys/toolchain.lock.json"
+    required: true
+  lock_file:
+    description: "Path to toolchain.lock.json relative to the repository root"
+    required: false
+    default: buildsys/toolchain.lock.json
+  check_freshness:
+    description: "Verify lock inputs_digest matches committed toolchain inputs (true | false)"
+    required: false
+    default: "false"
+
+outputs:
+  runner:
+    description: "GitHub Actions runner label for the target"
+    value: ${{ steps.resolve.outputs.runner }}
+  container:
+    description: "Digest-pinned container image reference (empty for archive targets)"
+    value: ${{ steps.resolve.outputs.container }}
+  needs_container:
+    description: "true for container targets, false for archive targets"
+    value: ${{ steps.resolve.outputs.needs_container }}
+  kind:
+    description: "Target artifact kind (container | archive)"
+    value: ${{ steps.resolve.outputs.kind }}
+  inputs_digest:
+    description: "Recorded toolchain inputs_digest"
+    value: ${{ steps.resolve.outputs.inputs_digest }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve toolchain target
+      id: resolve
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        LOCK_FILE: ${{ inputs.lock_file }}
+        CHECK_FRESHNESS: ${{ inputs.check_freshness }}
+        ALLOWED_OWNERS: "ehb54,${{ github.repository_owner }}"
+        ALLOWED_REPOS: "ehb54/ultrascan3,${{ github.repository }}"
+      run: |
+        set -euo pipefail
+        args=(
+          --target "$TARGET"
+          --lock-file "$LOCK_FILE"
+          --repo-root "$PWD"
+          --allowed-owners "$ALLOWED_OWNERS"
+          --allowed-repos "$ALLOWED_REPOS"
+          --github-output "$GITHUB_OUTPUT"
+        )
+        case "$CHECK_FRESHNESS" in
+          true) ;;
+          false) args+=(--skip-freshness-check) ;;
+          *)
+            echo "::error::Invalid check_freshness input '$CHECK_FRESHNESS' (expected 'true' or 'false')" >&2
+            exit 1
+            ;;
+        esac
+        python3 scripts/resolve-toolchain.py "${args[@]}"
