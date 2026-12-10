@@ -168,9 +168,26 @@ jobs:
           FILE_COUNT=$(wc -l < changed_cpp_files.txt | tr -d ' ')
           echo "CHANGED_FILE_COUNT=$FILE_COUNT" >> "$GITHUB_ENV"
 
+          # Scheduled and manual runs have no base branch: Cppcheck scans the whole tree, and
+          # clang-tidy checks the lines that changed on this branch in the last 7 days.
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TIDY_BASE=$(git rev-list -1 --first-parent --before="7 days ago" HEAD)
+            if [ -z "$TIDY_BASE" ]; then
+              TIDY_BASE=$(git hash-object -t tree /dev/null)   # history younger than 7 days
+            fi
+            TIDY_CHANGED=$(git diff --name-only --diff-filter=AM "$TIDY_BASE" HEAD)
+            TIDY_FILE_COUNT=$(grep -cE '^(gui|utils|programs|test)/.*\.(cpp|cc|cxx|h|hpp)$' <<< "$TIDY_CHANGED" || true)
+            echo "clang-tidy scope: lines changed since $TIDY_BASE ($TIDY_FILE_COUNT file(s))"
+            echo "TIDY_BASE=$TIDY_BASE" >> "$GITHUB_ENV"
+            echo "TIDY_FILE_COUNT=$TIDY_FILE_COUNT" >> "$GITHUB_ENV"
+          fi
+
           if [ "$FILE_COUNT" -eq 0 ]; then
             echo "No C++ files changed - static analysis will be skipped"
             echo "SKIP_ANALYSIS=true" >> "$GITHUB_ENV"
+          elif [ -n "${TIDY_BASE:-}" ]; then
+            echo "Will analyze $FILE_COUNT C++ files with Cppcheck (full tree)"
+            echo "SKIP_ANALYSIS=false" >> "$GITHUB_ENV"
           else
             echo "Will analyze $FILE_COUNT changed C++ files"
             echo "SKIP_ANALYSIS=false" >> "$GITHUB_ENV"
@@ -231,7 +248,9 @@ jobs:
             exit "$rc"
           else
             : > clang-tidy-fixes.patch
-            if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            if [ -n "${TIDY_BASE:-}" ]; then
+              scripts/run-clang-tidy-diff.sh "$TIDY_BASE" build/linux-debug-qt6 build/linux-hpc-release-qt6
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
               BASE=$(git rev-parse HEAD~1)
               scripts/run-clang-tidy-diff.sh "$BASE" build/linux-debug-qt6 build/linux-hpc-release-qt6
             else
@@ -344,7 +363,12 @@ jobs:
           {
             printf "## Static Analysis Results\n\n"
             printf "**Container:** \`%s\`\n" "$CONTAINER_IMAGE"
-            printf "**Files analyzed:** %s changed file(s)\n\n" "$CHANGED_FILE_COUNT"
+            if [ -n "${TIDY_BASE:-}" ]; then
+              printf "**Clang-Tidy scope:** lines changed in the last 7 days (since \`%s\`), %s file(s)\n" "${TIDY_BASE:0:9}" "$TIDY_FILE_COUNT"
+              printf "**Cppcheck scope:** full tree, %s file(s)\n\n" "$CHANGED_FILE_COUNT"
+            else
+              printf "**Files analyzed:** %s changed file(s)\n\n" "$CHANGED_FILE_COUNT"
+            fi
             printf "### Summary\n"
             printf "| Tool | Findings | Status |\n"
             printf "|------|----------|--------|\n"
@@ -390,7 +414,12 @@ jobs:
           if [ "${SKIP_ANALYSIS:-false}" = "true" ]; then
             echo "No C++ files changed - analysis was skipped"
           else
-            echo "Files analyzed: ${CHANGED_FILE_COUNT:-0}"
+            if [ -n "${TIDY_BASE:-}" ]; then
+              echo "Clang-Tidy scope: lines changed since ${TIDY_BASE} (${TIDY_FILE_COUNT:-0} file(s))"
+              echo "Cppcheck scope: full tree (${CHANGED_FILE_COUNT:-0} file(s))"
+            else
+              echo "Files analyzed: ${CHANGED_FILE_COUNT:-0}"
+            fi
             echo "Clang-Tidy: ${TIDY_SECURITY:-0} security, ${TIDY_STYLE:-0} style"
             echo "Cppcheck: ${CPPCHECK_ERRORS:-0} errors, ${CPPCHECK_WARNINGS:-0} warnings, ${CPPCHECK_PERFORMANCE:-0} performance"
           fi
