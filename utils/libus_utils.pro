@@ -37,6 +37,7 @@ HEADERS      = us_ana_profile.h   \
                us_convertio.h     \
                us_data_access.h   \
                us_data_inventory.h \
+               us_data_download.h  \
                us_crc.h           \
                us_credential_source.h \
                us_csv_data.h      \
@@ -108,6 +109,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_convertio.cpp     \
                us_data_access.cpp   \
                us_data_inventory.cpp \
+               us_data_download.cpp  \
                us_crc.cpp           \
                us_credential_source.cpp \
                us_csv_data.cpp      \
