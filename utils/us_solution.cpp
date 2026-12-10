@@ -8,6 +8,11 @@
 #include "us_datafiles.h"
 #include "us_eprofile.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <cmath>
+
 constexpr int US_Solution::descriptionLimit;
 
 // The constructor clears out the data structure
@@ -1112,3 +1117,216 @@ qDebug() << "solInPro: MATCH" << name << soid << test;
    return solFound;
 }
 
+
+// Amounts are decimal text, formatted only here
+QString US_Solution::formatAmount( double amount )
+{
+   if ( !std::isfinite( amount ) || amount < 0 )
+   {
+      return QString();
+   }
+   if ( amount == 0 )
+   {
+      return "0";
+   }
+
+   QString text = QString::number( amount, 'f', QLocale::FloatingPointShortest );
+   if ( text.size() > 40 )
+   {
+      text = QString::number( amount, 'e', QLocale::FloatingPointShortest );
+   }
+   return text;
+}
+
+namespace
+{
+   // Non-ASCII as \u escapes, so the connection charset cannot change the text
+   QString asciiJson( const QByteArray& json )
+   {
+      const QString text = QString::fromUtf8( json );
+      QString       out;
+      for ( const QChar c : text )
+      {
+         if ( c.unicode() < 0x80 )
+         {
+            out += c;
+         }
+         else
+         {
+            out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
+         }
+      }
+      return out;
+   }
+
+   // A FLOAT column stores single precision, so compare at that precision
+   bool sameFloat( double a, double b )
+   {
+      return static_cast<float>( a ) == static_cast<float>( b );
+   }
+}
+
+QString US_Solution::buildSavePayload( int ownerID, const US_Solution* stored, bool& changed, QString& error ) const
+{
+   changed = true;
+   error.clear();
+
+   if ( !US_Util::UUID_REGEX.match( solutionGUID ).hasMatch() )
+   {
+      error = "the solution has no GUID";
+      return QString();
+   }
+
+   const bool create = ( stored == nullptr );
+
+   QJsonObject fields;
+   if ( create || solutionDesc != stored->solutionDesc )
+   {
+      fields.insert( "description", solutionDesc );
+   }
+   if ( create || commonVbar20 != stored->commonVbar20 )
+   {
+      fields.insert( "common_vbar20", commonVbar20 );
+   }
+   if ( create || !sameFloat( storageTemp, stored->storageTemp ) )
+   {
+      fields.insert( "storage_temp", storageTemp );
+   }
+   if ( create || notes != stored->notes )
+   {
+      fields.insert( "notes", notes );
+   }
+
+   QJsonObject constituents;
+   if ( !buffer.GUID.isEmpty() && ( create || buffer.GUID.compare( stored->buffer.GUID, Qt::CaseInsensitive ) != 0 ) )
+   {
+      constituents.insert( "buffer_guid", buffer.GUID );
+   }
+
+   QJsonArray upsert;
+   for ( const AnalyteInfo& info : analyteInfo )
+   {
+      bool untouched = false;
+      if ( !create )
+      {
+         for ( const AnalyteInfo& old : stored->analyteInfo )
+         {
+            if ( old.analyte.analyteGUID.compare( info.analyte.analyteGUID, Qt::CaseInsensitive ) == 0 )
+            {
+               untouched = sameFloat( old.amount, info.amount );
+               break;
+            }
+         }
+      }
+      if ( untouched )
+      {
+         continue;
+      }
+
+      const QString amount = formatAmount( info.amount );
+      if ( amount.isEmpty() )
+      {
+         error = "an analyte amount is negative or not a number";
+         return QString();
+      }
+      QJsonObject entry;
+      entry.insert( "analyte_guid", info.analyte.analyteGUID );
+      entry.insert( "amount", amount );
+      upsert.append( entry );
+   }
+   if ( create || !upsert.isEmpty() )
+   {
+      constituents.insert( "upsert", upsert );
+   }
+
+   QJsonArray remove;
+   if ( !create )
+   {
+      for ( const AnalyteInfo& old : stored->analyteInfo )
+      {
+         bool kept = false;
+         for ( const AnalyteInfo& info : analyteInfo )
+         {
+            kept = kept || old.analyte.analyteGUID.compare( info.analyte.analyteGUID, Qt::CaseInsensitive ) == 0;
+         }
+         if ( !kept )
+         {
+            remove.append( old.analyte.analyteGUID );
+         }
+      }
+      if ( !remove.isEmpty() )
+      {
+         constituents.insert( "remove", remove );
+      }
+   }
+
+   if ( !create && fields.isEmpty() && constituents.isEmpty() )
+   {
+      changed = false;
+      return QString();
+   }
+
+   QJsonObject payload;
+   payload.insert( "intent", create ? "create" : "edit" );
+   payload.insert( "solution_guid", solutionGUID );
+   payload.insert( "owner_id", ownerID );
+   payload.insert( "fields", fields );
+   payload.insert( "constituents", constituents );
+
+   return asciiJson( QJsonDocument( payload ).toJson( QJsonDocument::Compact ) );
+}
+
+US_Solution::SaveResult US_Solution::saveAtomic( IUS_DB2* db, int ownerID, const US_Solution* stored,
+                                                 qulonglong expectedRevision, const QString& requestKey )
+{
+   SaveResult result;
+
+   if ( stored == nullptr && !US_Util::UUID_REGEX.match( solutionGUID ).hasMatch() )
+   {
+      solutionGUID = US_Util::new_guid();
+   }
+
+   bool    changed = true;
+   QString error;
+   const QString payload = buildSavePayload( ownerID, stored, changed, error );
+   if ( !error.isEmpty() )
+   {
+      result.outcome = "INVALID_PAYLOAD";
+      result.detail  = error;
+      return result;
+   }
+   if ( !changed )
+   {
+      result.outcome = "UNCHANGED";
+      result.detail  = "the edit changes nothing";
+      return result;
+   }
+
+   QStringList q;
+   q << "save_solution"
+     << "1"
+     << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
+     << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )
+     << payload;
+
+   db->resultQuery( q );
+
+   if ( db->lastErrno() != IUS_DB2::OK )
+   {
+      result.outcome = "DB_ERROR";
+      result.detail  = db->lastError();
+      return result;
+   }
+   if ( !db->next() )
+   {
+      result.outcome = "NO_RESULT";
+      result.detail  = "the save returned no outcome";
+      return result;
+   }
+
+   result.outcome      = db->value( 0 ).toString();
+   result.solutionID   = db->value( 1 ).toInt();
+   result.solutionGUID = db->value( 2 ).toString();
+   result.revision     = db->value( 3 ).toULongLong();
+   return result;
+}

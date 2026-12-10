@@ -177,6 +177,9 @@ public:
     */
     int statusQuery( const QStringList& arguments ) override;
 
+    //! \brief Runs the authenticated CALL and leaves the first result set unread.
+    void resultQuery( const QStringList& arguments ) override;
+
     /*! \brief Implements a query on the active database connection,
         cleaning up any unused results from a previous query. FunctionQuery()
         returns the integer status of the query from the US3 database,

@@ -143,6 +143,18 @@ public:
     virtual int statusQuery(const QString& sqlQuery) = 0;
     virtual int statusQuery(const QStringList& arguments) = 0;
 
+    //! An argument that composes to SQL NULL; every other argument stays a quoted string.
+    static QString nullArgument() { return QString( QChar( 0xFFFF ) ) + QStringLiteral( "SQL NULL" ); }
+
+    //! True if \p argument is exactly the nullArgument() marker.
+    static bool    isNullArgument( const QString& argument ) { return argument == nullArgument(); }
+
+    /*! \brief Runs the authenticated CALL and leaves its first result set for
+        next() and value(), without reading a status row from it. For routines
+        that return their outcome as a row. lastErrno() is OK once the call ran.
+    */
+    virtual void resultQuery( const QStringList& arguments ) { query( arguments ); }
+
     // Result methods (used in US_Project)
     virtual bool next() = 0;
     virtual QVariant value(unsigned index) = 0;
