@@ -6378,8 +6378,17 @@ void US_Analysis_auto::edit_update_auto( QMap < QString, QString > & triple_info
   
   qDebug() << "status_fitmen_unique -- " << status_fitmen_unique ;
   
-  if ( !status_fitmen_unique )
+  // statusQuery() returns -1 on a database error: only a positive result is a claim
+  if ( status_fitmen_unique <= 0 )
     {
+      if ( status_fitmen_unique < 0 )
+	QMessageBox::warning( this,
+			      tr( "FITMEN | Database error" ),
+			      tr( "The FITMEN stage of this triple could not be locked because of a database error, "
+				  "so nothing has been changed. \n\n"
+				  "The program will return to the autoflow runs dialog where "
+				  "you can re-attach to the run and try again. " ) );
+      else
       QMessageBox::information( this,
 				tr( "FITMEN | Triple Analysis already processed" ),
 				tr( "It appears that FITMEN stage has already been OR being processed by "
