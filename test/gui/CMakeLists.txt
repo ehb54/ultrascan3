@@ -70,6 +70,15 @@ us3_add_gui_test(test_us_passwd_gui
             gui
         )
 
+us3_add_gui_test(test_us_buffer_calc_gui
+        SOURCES
+            test_us_buffer_calc_gui.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+
 us3_add_gui_test(test_us_buffer_gui
         SOURCES
             test_us_buffer_gui.cpp
