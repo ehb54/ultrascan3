@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 
 #include "us_authentication_result.h"
 #include "us_db2.h"
@@ -13,7 +14,7 @@
 
 namespace
 {
-const int max_request_bytes = 4096;
+const int max_request_bytes = 262144;
 
 // Statuses that mean the server refused the person, not that it was unreachable.
 bool refusal( int status )
@@ -79,6 +80,27 @@ bool US_TokenSaveHelper::parseRequest( const QByteArray& input, Request& request
    }
    request.personGuid = guid.toString();
    request.token      = token.toString();
+
+   // The save fields are optional here so that the connection can be tested alone
+   const QJsonValue key     = doc.object().value( "request_key" );
+   const QJsonValue payload = doc.object().value( "payload" );
+   const QJsonValue rev     = doc.object().value( "expected_revision" );
+   if ( !key.isUndefined() || !payload.isUndefined() )
+   {
+      if ( !key.isString() || !US_Util::UUID_REGEX.match( key.toString() ).hasMatch() || !payload.isObject() )
+      {
+         error = QStringLiteral( "request_key must be a GUID and payload a JSON object." );
+         return false;
+      }
+      if ( !rev.isUndefined() && !rev.isNull() && !( rev.isString() && QRegularExpression( "^[0-9]{1,20}$" ).match( rev.toString() ).hasMatch() ) )
+      {
+         error = QStringLiteral( "expected_revision must be null or a decimal string." );
+         return false;
+      }
+      request.requestKey       = key.toString();
+      request.expectedRevision = rev.isString() ? rev.toString() : QString();
+      request.payload          = QString::fromUtf8( QJsonDocument( payload.toObject() ).toJson( QJsonDocument::Compact ) );
+   }
    return true;
 }
 
@@ -138,6 +160,37 @@ US_TokenSaveHelper::Connector US_TokenSaveHelper::usDb2Connector()
       db->connectProfile( profile, databasePassword, token, error );
       return std::unique_ptr<IUS_DB2>( db.release() );
    };
+}
+
+int US_TokenSaveHelper::saveSolution( IUS_DB2& db, const Request& request, QString& resultJson, QString& error )
+{
+   if ( request.payload.isEmpty() )
+   {
+      error = QStringLiteral( "The request has no save payload." );
+      return IUS_DB2::DBERROR;
+   }
+   QStringList q;
+   q << "save_solution" << "1" << request.requestKey
+     << ( request.expectedRevision.isEmpty() ? IUS_DB2::nullArgument() : request.expectedRevision ) << request.payload;
+   db.resultQuery( q );
+   if ( db.lastErrno() != IUS_DB2::OK || !db.next() )
+   {
+      error = QStringLiteral( "The save returned no outcome." );
+      return IUS_DB2::DBERROR;
+   }
+   const QString outcome = db.value( 0 ).toString();
+   QJsonObject   o;
+   o["outcome"]       = outcome;
+   o["solution_id"]   = db.value( 1 ).toInt();
+   o["solution_guid"] = db.value( 2 ).toString();
+   o["revision"]      = db.value( 3 ).toString();
+   resultJson         = QString::fromUtf8( QJsonDocument( o ).toJson( QJsonDocument::Compact ) );
+   if ( outcome != QLatin1String( "SAVED" ) && outcome != QLatin1String( "REPLAYED" ) )
+   {
+      error = QStringLiteral( "The save was refused: " ) + outcome;
+      return IUS_DB2::DBERROR;
+   }
+   return IUS_DB2::OK;
 }
 
 US_TokenSaveHelper::Outcome US_TokenSaveHelper::run( const Config&    config,

@@ -31,23 +31,25 @@ int main( int argc, char* argv[] )
    QFile in;
    in.open( stdin, QIODevice::ReadOnly );
    US_TokenSaveHelper::Request request;
-   if ( !US_TokenSaveHelper::parseRequest( in.read( 8192 ), request, error ) )
+   if ( !US_TokenSaveHelper::parseRequest( in.read( 262144 ), request, error ) )
    {
       err << error << Qt::endl;
       return US_TokenSaveHelper::BadInput;
    }
 
-   // The save itself is not built yet; it receives the authenticated connection.
-   const auto save = []( IUS_DB2&, QString& why )
-   {
-      why = QStringLiteral( "No save is implemented yet." );
-      return IUS_DB2::DBERROR;
-   };
+   // One JSON line on standard output carries the save's outcome, solution and revision
+   QString resultJson;
+   const auto save = [&request, &resultJson]( IUS_DB2& db, QString& why )
+   { return US_TokenSaveHelper::saveSolution( db, request, resultJson, why ); };
 
    const auto outcome = US_TokenSaveHelper::run( config, request, US_TokenSaveHelper::usDb2Connector(), save );
    if ( outcome.exitCode != US_TokenSaveHelper::Ok )
    {
       err << outcome.message << Qt::endl;
+   }
+   if ( !resultJson.isEmpty() )
+   {
+      QTextStream( stdout ) << resultJson << Qt::endl;
    }
    return outcome.exitCode;
 }

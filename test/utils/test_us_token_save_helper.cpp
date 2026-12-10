@@ -200,7 +200,7 @@ TEST( TokenSaveRequest, RejectsMalformedInput )
       R"({"person_guid":"nope","token":"abc"})",
       R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":""})",
       R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":5})",
-      QByteArray( R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":")" ) + QByteArray( 5000, 'x' ) + "\"}" };
+      QByteArray( R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":")" ) + QByteArray( 300000, 'x' ) + "\"}" };
    for ( const QByteArray& input : bad )
    {
       Helper::Request request;
@@ -236,5 +236,74 @@ TEST( TokenSaveConfig, ReadsProfileAndPasswordFile )
    QFile::setPermissions( secret, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadOther );
    EXPECT_FALSE( Helper::loadConfig( path, config, error ) );
    EXPECT_FALSE( Helper::loadConfig( dir.filePath( "missing.json" ), config, error ) );
+}
+
+const QString key = "bbbbbbbb-0000-0000-0000-000000000009";
+
+TEST( TokenSaveRequest, SaveFieldsAreParsedAndThePayloadIsKept )
+{
+   Helper::Request r;
+   QString         error;
+   const auto      doc = QString( R"({"person_guid":")" + guid + R"(","token":"t","request_key":")" + key +
+                             R"(","expected_revision":null,"payload":{"intent":"create"}})" ).toUtf8();
+   ASSERT_TRUE( Helper::parseRequest( doc, r, error ) ) << error.toStdString();
+   EXPECT_EQ( key, r.requestKey );
+   EXPECT_TRUE( r.expectedRevision.isEmpty() );
+   EXPECT_EQ( QString( R"({"intent":"create"})" ), r.payload );
+
+   const auto edit = QString( R"({"person_guid":")" + guid + R"(","token":"t","request_key":")" + key +
+                              R"(","expected_revision":"41","payload":{}})" ).toUtf8();
+   ASSERT_TRUE( Helper::parseRequest( edit, r, error ) );
+   EXPECT_EQ( QString( "41" ), r.expectedRevision );
+
+   const auto badKey = QString( R"({"person_guid":")" + guid + R"(","token":"t","request_key":"nope","payload":{}})" ).toUtf8();
+   EXPECT_FALSE( Helper::parseRequest( badKey, r, error ) );
+   const auto badRev = QString( R"({"person_guid":")" + guid + R"(","token":"t","request_key":")" + key +
+                                R"(","expected_revision":41,"payload":{}})" ).toUtf8();
+   EXPECT_FALSE( Helper::parseRequest( badRev, r, error ) );
+}
+
+TEST( TokenSaveRequest, ACreateSendsSqlNullAndAnEditSendsTheRevision )
+{
+   for ( const QString& rev : { QString(), QString( "41" ) } )
+   {
+      NiceMock<US_DB2_Mock> db;
+      Helper::Request       r;
+      r.requestKey       = key;
+      r.expectedRevision = rev;
+      r.payload          = R"({"intent":"x"})";
+      QStringList sent;
+      EXPECT_CALL( db, resultQuery( _ ) ).WillOnce( [&sent]( const QStringList& a ) { sent = a; } );
+      ON_CALL( db, lastErrno() ).WillByDefault( Return( 0 ) );
+      ON_CALL( db, next() ).WillByDefault( Return( true ) );
+      ON_CALL( db, value( 0 ) ).WillByDefault( Return( QVariant( "SAVED" ) ) );
+      ON_CALL( db, value( 1 ) ).WillByDefault( Return( QVariant( 7 ) ) );
+      ON_CALL( db, value( 2 ) ).WillByDefault( Return( QVariant( "g" ) ) );
+      ON_CALL( db, value( 3 ) ).WillByDefault( Return( QVariant( "12" ) ) );
+      QString json, error;
+      EXPECT_EQ( 0, Helper::saveSolution( db, r, json, error ) );
+      ASSERT_EQ( 5, sent.size() );
+      EXPECT_EQ( QString( "save_solution" ), sent.at( 0 ) );
+      EXPECT_EQ( key, sent.at( 2 ) );
+      if ( rev.isEmpty() )
+         EXPECT_TRUE( IUS_DB2::isNullArgument( sent.at( 3 ) ) );
+      else
+         EXPECT_EQ( rev, sent.at( 3 ) );
+      EXPECT_TRUE( json.contains( "\"outcome\":\"SAVED\"" ) );
+   }
+}
+
+TEST( TokenSaveRequest, ARefusedOutcomeIsAFailureThatStillReportsTheOutcome )
+{
+   NiceMock<US_DB2_Mock> db;
+   Helper::Request       r;
+   r.requestKey = key;
+   r.payload    = "{}";
+   ON_CALL( db, lastErrno() ).WillByDefault( Return( 0 ) );
+   ON_CALL( db, next() ).WillByDefault( Return( true ) );
+   ON_CALL( db, value( 0 ) ).WillByDefault( Return( QVariant( "STALE_REVISION" ) ) );
+   QString json, error;
+   EXPECT_NE( 0, Helper::saveSolution( db, r, json, error ) );
+   EXPECT_TRUE( json.contains( "STALE_REVISION" ) );
 }
 } // namespace
