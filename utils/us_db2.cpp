@@ -300,8 +300,12 @@ bool US_DB2::connectProfile( const QStringList& profile,
       return true;
    }
 
-   db_errno = NOT_CONNECTED;
-   error    = "US_DB2 error: could not connect\n" + err;
+   // Keep the server's refusal status so callers can tell it from an outage.
+   if ( db_errno == OK )
+   {
+      db_errno = NOT_CONNECTED;
+   }
+   error = "US_DB2 error: could not connect\n" + err;
    return false;
 }
 #endif

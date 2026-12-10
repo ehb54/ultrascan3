@@ -171,6 +171,16 @@ class SessionTokenLive : public QtTestBase
       }
 };
 
+TEST_F( SessionTokenLive, ARefusedSecretAtConnectKeepsTheServersRefusalStatus )
+{
+   const QStringList profile{ "Disposable", env( "SHARED_USER" ), database(), host, "", "", "", "", "", alice_guid };
+   US_DB2            db;
+   QString           error;
+   EXPECT_FALSE( db.connectProfile( profile, env( "SHARED_PASSWORD" ), QString( 64, 'a' ), error ) );
+   EXPECT_NE( IUS_DB2::OK, db.lastErrno() );
+   EXPECT_NE( IUS_DB2::NOT_CONNECTED, db.lastErrno() ) << "a refusal must not read as an outage";
+}
+
 TEST_F( SessionTokenLive, AfterSignInNoCallCarriesThePassword )
 {
    auto          first = open();
