@@ -38,13 +38,13 @@
     "ubuntu2404-x64": {
       "kind": "container",
       "image": "ghcr.io/ehb54/us3-toolchain-ubuntu2404",
-      "digest": "sha256:ecd2f8fb54142d5585a8b06d873829ebe41b3e7be68c4ae1de8ce6440447e1c9",
-      "inputs_digest": "048204cba00eb4a161d3a2ef169f77a1e282a38054daacd4076dfbc07bd3bf82"
+      "digest": "sha256:0cb837d42f248bd01b9e7cb164e237cd465ccd1f4f27608dc1de2dabedae3c15",
+      "inputs_digest": "e98749206dec249d909c15b7a2783f9f6c3f4c697a01c22831e818e8baa19238"
     },
     "oraclelinux8-x64": {
       "kind": "container",
       "image": "ghcr.io/ehb54/us3-toolchain-oraclelinux8",
-      "digest": "sha256:ee4fd84c02abcc1dea254915844c0ebd905fccfb8fc45124871e36f4ca2f46dd",
+      "digest": "sha256:6638f4a4771ceb32a339c735310faf922aa3a84ba5abc98fc1257363d7d44a59",
       "inputs_digest": "394933110a1a611f0e659a804c190d414250c6ce13e2ca73129eaa1c021acf04"
     }
   }
