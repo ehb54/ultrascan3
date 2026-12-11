@@ -13,11 +13,11 @@
   "targets": {
     "macos-arm64": {
       "kind": "archive",
-      "asset": "us3-toolchain-macos-arm64-qt6-48361254796.1.tar.zst",
-      "sha256": "66a514fe183cd0a8f1107542342ea28f351ecd9b619ce293c6e0455e684c1d24",
+      "asset": "us3-toolchain-macos-arm64-qt6-48802332192.1.tar.zst",
+      "sha256": "3d93df382b95870101eebd740fd6e11b56670aa57b34a4cd906dd90cfd5f23cc",
       "repository": "ehb54/ultrascan3",
       "release_tag": "toolchain",
-      "inputs_digest": "ea47ecb275bcb34d81c2d9d2d3f5bf230469c709ff4c15eb3de1e5183552f01c"
+      "inputs_digest": "f7d53b53fca902b98e06ffc100b771e3e7ee1b06c58b81edb3ec0390533e6d6c"
     },
     "macos-x64": {
       "kind": "archive",
@@ -29,23 +29,23 @@
     },
     "windows-x64": {
       "kind": "archive",
-      "asset": "us3-toolchain-windows-x64-qt6-48361254796.1.tar.zst",
-      "sha256": "7dd6e9e2886b21ecbaff702d40b78b4d68783fa26470a3459ef2d06ca965ee11",
+      "asset": "us3-toolchain-windows-x64-qt6-48802332192.1.tar.zst",
+      "sha256": "f662f9a6be084e3a2ad557e01d3b1951a362b58b76310f783d8aade0b69487cc",
       "repository": "ehb54/ultrascan3",
       "release_tag": "toolchain",
-      "inputs_digest": "36c985bd7474e02350c01a644a1e83cc15cc36f458b8819dd00a9d34fb59ae11"
+      "inputs_digest": "492cb2e344bbd0539244256d66b69e2111a4fd10fc9a75786db43cc5991d242f"
     },
     "ubuntu2404-x64": {
       "kind": "container",
       "image": "ghcr.io/ehb54/us3-toolchain-ubuntu2404",
-      "digest": "sha256:0cb837d42f248bd01b9e7cb164e237cd465ccd1f4f27608dc1de2dabedae3c15",
-      "inputs_digest": "e98749206dec249d909c15b7a2783f9f6c3f4c697a01c22831e818e8baa19238"
+      "digest": "sha256:1890f1cb8039ff2f19a9976209bbcf87a6464b5374142a6c860fc83acdb7e115",
+      "inputs_digest": "4f198dc013970edab9d8b84f45ea68668ed88d79f21a52451cc6094c4c4a264f"
     },
     "oraclelinux8-x64": {
       "kind": "container",
       "image": "ghcr.io/ehb54/us3-toolchain-oraclelinux8",
-      "digest": "sha256:6638f4a4771ceb32a339c735310faf922aa3a84ba5abc98fc1257363d7d44a59",
-      "inputs_digest": "394933110a1a611f0e659a804c190d414250c6ce13e2ca73129eaa1c021acf04"
+      "digest": "sha256:d42342a89f4a7054a269fcdc297d4175b0f1a8de775ac28c29fffa736f3432ff",
+      "inputs_digest": "a83cde45104934e8627ae4a37a45f24e660df484b3ecd8b3cd49bbfef8d00f78"
     }
   }
 }
