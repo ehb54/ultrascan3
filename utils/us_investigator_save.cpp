@@ -1,5 +1,6 @@
 //! \file us_investigator_save.cpp
 #include "us_investigator_save.h"
+#include "us_capability.h"
 #include "us_db2.h"
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -174,32 +175,12 @@ US_InvestigatorSave::Status US_InvestigatorSave::read( IUS_DB2* db, const QStrin
 
 US_InvestigatorSave::Mode US_InvestigatorSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
 {
-   if ( queried && outcome == "OK" && operations.contains( Operation( "save_investigator", contractVersion ) ) )
-   {
-      return Atomic;
-   }
-   return Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_investigator", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_InvestigatorSave::Mode US_InvestigatorSave::chooseMode( IUS_DB2* db )
 {
-   db->resultQuery( QStringList( "investigator_save_capabilities" ) );
-   if ( db->lastErrno() != IUS_DB2::OK )
-   {
-      return Legacy;
-   }
-
-   QString          outcome;
-   QList<Operation> operations;
-   while ( db->next() )
-   {
-      outcome = db->value( 0 ).toString();
-      if ( outcome == "OK" )
-      {
-         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
-      }
-   }
-   return modeFromCapabilities( true, outcome, operations );
+   return US_Capability::query( db, "investigator_save_capabilities", { Operation( "save_investigator", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_InvestigatorSave::Base US_InvestigatorSave::readBase( IUS_DB2* db, const QString& guid, const QString& credential,

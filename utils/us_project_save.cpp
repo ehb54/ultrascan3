@@ -1,35 +1,16 @@
 //! \file us_project_save.cpp
 #include "us_project_save.h"
+#include "us_capability.h"
 #include "us_settings.h"
 
 US_ProjectSave::Mode US_ProjectSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
 {
-   if ( queried && outcome == "OK" && operations.contains( Operation( "save_project", contractVersion ) ) )
-   {
-      return Atomic;
-   }
-   return Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_project", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_ProjectSave::Mode US_ProjectSave::chooseMode( IUS_DB2* db )
 {
-   db->resultQuery( QStringList( "project_save_capabilities" ) );
-   if ( db->lastErrno() != IUS_DB2::OK )
-   {
-      return Legacy;
-   }
-
-   QString          outcome;
-   QList<Operation> operations;
-   while ( db->next() )
-   {
-      outcome = db->value( 0 ).toString();
-      if ( outcome == "OK" )
-      {
-         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
-      }
-   }
-   return modeFromCapabilities( true, outcome, operations );
+   return US_Capability::query( db, "project_save_capabilities", { Operation( "save_project", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 namespace

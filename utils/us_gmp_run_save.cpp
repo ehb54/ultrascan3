@@ -1,5 +1,6 @@
 //! \file us_gmp_run_save.cpp
 #include "us_gmp_run_save.h"
+#include "us_capability.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -11,32 +12,12 @@
 US_GmpRunSave::Mode US_GmpRunSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations,
                                                          const QString& operation )
 {
-   if ( queried && outcome == "OK" && operations.contains( Operation( operation, contractVersion ) ) )
-   {
-      return Atomic;
-   }
-   return Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( operation, contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_GmpRunSave::Mode US_GmpRunSave::chooseMode( IUS_DB2* db, const QString& operation )
 {
-   db->resultQuery( QStringList( "gmp_run_capabilities" ) );
-   if ( db->lastErrno() != IUS_DB2::OK )
-   {
-      return Legacy;
-   }
-
-   QString          outcome;
-   QList<Operation> operations;
-   while ( db->next() )
-   {
-      outcome = db->value( 0 ).toString();
-      if ( outcome == "OK" )
-      {
-         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
-      }
-   }
-   return modeFromCapabilities( true, outcome, operations, operation );
+   return US_Capability::query( db, "gmp_run_capabilities", { Operation( operation, contractVersion ) } ) ? Atomic : Legacy;
 }
 
 namespace

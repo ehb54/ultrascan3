@@ -1,5 +1,6 @@
 //! \file us_gmp_esign_save.cpp
 #include "us_gmp_esign_save.h"
+#include "us_capability.h"
 #include "us_util.h"
 
 #include <QJsonDocument>
@@ -7,33 +8,12 @@
 
 US_GmpEsignSave::Mode US_GmpEsignSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
 {
-   if ( queried && outcome == "OK" && operations.contains( Operation( "sign_gmp_review_record", contractVersion ) ) &&
-        operations.contains( Operation( "archive_gmp_review_record", contractVersion ) ) )
-   {
-      return Atomic;
-   }
-   return Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "sign_gmp_review_record", contractVersion ), Operation( "archive_gmp_review_record", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_GmpEsignSave::Mode US_GmpEsignSave::chooseMode( IUS_DB2* db )
 {
-   db->resultQuery( QStringList( "gmp_review_capabilities" ) );
-   if ( db->lastErrno() != IUS_DB2::OK )
-   {
-      return Legacy;
-   }
-
-   QString          outcome;
-   QList<Operation> operations;
-   while ( db->next() )
-   {
-      outcome = db->value( 0 ).toString();
-      if ( outcome == "OK" )
-      {
-         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
-      }
-   }
-   return modeFromCapabilities( true, outcome, operations );
+   return US_Capability::query( db, "gmp_review_capabilities", { Operation( "sign_gmp_review_record", contractVersion ), Operation( "archive_gmp_review_record", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_GmpEsignSave::Base US_GmpEsignSave::readBase( IUS_DB2* db, int autoflowID )

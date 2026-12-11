@@ -32,6 +32,7 @@ HEADERS      = us_ana_profile.h   \
                us_report_text.h \
                us_buffer.h        \
                us_buffer_calc.h   \
+               us_capability.h    \
                us_investigator_save.h \
                us_buffer_save.h \
                us_project_save.h \
@@ -121,6 +122,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_report_text.cpp \
                us_buffer.cpp        \
                us_buffer_calc.cpp   \
+               us_capability.cpp    \
                us_investigator_save.cpp \
                us_buffer_save.cpp \
                us_project_save.cpp \

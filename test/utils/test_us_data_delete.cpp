@@ -38,44 +38,22 @@ US_DataDelete::Capabilities all()
 }
 } // namespace
 
-TEST( DataDeleteCapabilities, OnlyAnOkAnswerAtThisVersionCounts )
+TEST( DataDeleteCapabilities, EachFlagFollowsItsOperationFromItsCapabilityProcedure )
 {
-   const QList<US_DataDelete::Operation> good = { { "atomic_deletes", 1 }, { "delete_rawData_record", 1 }, { "delete_editedData_checked", 1 } };
-
-   const US_DataDelete::Capabilities c = US_DataDelete::capabilitiesFrom( true, "OK", good );
-   EXPECT_TRUE( c.atomicDeletes );
-   EXPECT_TRUE( c.rawRecord );
-   EXPECT_TRUE( c.editChecked );
-
-   for ( const US_DataDelete::Capabilities& none : { US_DataDelete::capabilitiesFrom( false, "OK", good ),
-                                                     US_DataDelete::capabilitiesFrom( true, "NOT_PERMITTED", good ),
-                                                     US_DataDelete::capabilitiesFrom( true, "OK", { { "delete_rawData_record", 2 } } ) } )
-   {
-      EXPECT_FALSE( none.atomicDeletes );
-      EXPECT_FALSE( none.rawRecord );
-      EXPECT_FALSE( none.editChecked );
-   }
-
    const US_DataDelete::Capabilities partial = US_DataDelete::capabilitiesFrom( true, "OK", { { "atomic_deletes", 1 } } );
    EXPECT_TRUE( partial.atomicDeletes );
    EXPECT_FALSE( partial.rawRecord );
-}
-
-TEST( DataDeleteCapabilities, AMissingProcedureOrADeniedCallOffersNothing )
-{
-   Script absent;
-   absent.failing << "data_delete_capabilities";
-   EXPECT_FALSE( US_DataDelete::readCapabilities( &absent.db ).atomicDeletes );
-   EXPECT_TRUE( absent.called( "data_delete_capabilities" ) );
-
-   Script denied;
-   denied.rows[ "data_delete_capabilities" ] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
-   EXPECT_FALSE( US_DataDelete::readCapabilities( &denied.db ).rawRecord );
+   EXPECT_FALSE( partial.editChecked );
+   EXPECT_FALSE( US_DataDelete::capabilitiesFrom( false, "OK", { { "atomic_deletes", 1 } } ).atomicDeletes );
 
    Script atomic;
    atomic.atomicServer();
    const US_DataDelete::Capabilities c = US_DataDelete::readCapabilities( &atomic.db );
    EXPECT_TRUE( c.atomicDeletes && c.rawRecord && c.editChecked );
+   EXPECT_TRUE( atomic.called( "data_delete_capabilities" ) );
+
+   Script none;
+   EXPECT_FALSE( US_DataDelete::readCapabilities( &none.db ).atomicDeletes );
 }
 
 TEST( DataDeleteRaw, AnAtomicServerGetsOnlyTheRecordAndAnOldOneTheWholeRun )

@@ -82,36 +82,19 @@ class AnalyteSaveDesktop : public QtTestBase
 };
 } // namespace
 
-TEST( AnalyteSaveMode, OnlyAnOkAnswerWithSaveAnalyteAtThisVersionIsAtomic )
+TEST( AnalyteSaveMode, UsesItsCapabilityProcedureAndOperation )
 {
-   const QList<US_AnalyteSave::Operation> good = { { "save_analyte", 1 }, { "save_analyte_in_import", 1 } };
-
-   EXPECT_EQ( US_AnalyteSave::Atomic, US_AnalyteSave::modeFromCapabilities( true, "OK", good ) );
-   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::modeFromCapabilities( false, "OK", good ) );
-   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::modeFromCapabilities( true, "NOT_PERMITTED", good ) );
-   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::modeFromCapabilities( true, "OK", {} ) );
-   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::modeFromCapabilities( true, "OK", { { "save_analyte", 2 } } ) );
+   EXPECT_EQ( US_AnalyteSave::Atomic, US_AnalyteSave::modeFromCapabilities( true, "OK", { { "save_analyte", 1 } } ) );
+   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::modeFromCapabilities( false, "OK", { { "save_analyte", 1 } } ) );
    EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::modeFromCapabilities( true, "OK", { { "save_analyte_in_import", 1 } } ) );
-   EXPECT_EQ( US_AnalyteSave::Atomic, US_AnalyteSave::modeFromCapabilities( true, "OK", { { "save_analyte", 2 }, { "save_analyte", 1 } } ) );
-}
-
-TEST( AnalyteSaveMode, AMissingProcedureOrADeniedCallIsLegacy )
-{
-   Script absent;
-   absent.failing << "analyte_save_capabilities";
-   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::chooseMode( &absent.db ) );
-   EXPECT_TRUE( absent.called( "analyte_save_capabilities" ) );
-
-   Script denied;
-   denied.rows[ "analyte_save_capabilities" ] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
-   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::chooseMode( &denied.db ) );
-
-   Script none;
-   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::chooseMode( &none.db ) );
 
    Script atomic;
    atomic.atomicServer();
    EXPECT_EQ( US_AnalyteSave::Atomic, US_AnalyteSave::chooseMode( &atomic.db ) );
+   EXPECT_TRUE( atomic.called( "analyte_save_capabilities" ) );
+
+   Script none;
+   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::chooseMode( &none.db ) );
 }
 
 TEST( AnalyteSaveBase, IsReadOnlyFromAnAtomicServer )

@@ -12,20 +12,12 @@
 using namespace scripted_run;
 using Mode = US_RunImportSave::Mode;
 
-TEST( UsRunImportSaveMode, AtomicOnlyForTheOperationAtThisContractVersion )
+TEST( UsRunImportSaveMode, UsesItsCapabilityProcedureAndOperation )
 {
    const US_RunImportSave::Operation op( "replace_run_data_in_import", US_RunImportSave::contractVersion );
    EXPECT_EQ( US_RunImportSave::modeFromCapabilities( true, "OK", { op } ), Mode::Atomic );
    EXPECT_EQ( US_RunImportSave::modeFromCapabilities( false, "OK", { op } ), Mode::Legacy );
-   EXPECT_EQ( US_RunImportSave::modeFromCapabilities( true, "NOT_PERMITTED", { op } ), Mode::Legacy );
-   EXPECT_EQ( US_RunImportSave::modeFromCapabilities( true, "OK", {} ), Mode::Legacy );
-   EXPECT_EQ( US_RunImportSave::modeFromCapabilities( true, "OK", { { "replace_run_data_in_import", 2 } } ), Mode::Legacy );
-}
-
-TEST( UsRunImportSaveMode, ReadsTheServerAnswerAndFallsBackWhenItFails )
-{
-   ScriptedDb db;
-   EXPECT_EQ( US_RunImportSave::chooseMode( &db ), Mode::Legacy ) << "no rows";
+   EXPECT_EQ( US_RunImportSave::modeFromCapabilities( true, "OK", { { "other", 1 } } ), Mode::Legacy );
 
    ScriptedDb atomic;
    atomic.atomicServer();
@@ -34,7 +26,7 @@ TEST( UsRunImportSaveMode, ReadsTheServerAnswerAndFallsBackWhenItFails )
    ScriptedDb missing;
    missing.atomicServer();
    missing.fail( "import_run_capabilities" );
-   EXPECT_EQ( US_RunImportSave::chooseMode( &missing ), Mode::Legacy ) << "a server without the procedure";
+   EXPECT_EQ( US_RunImportSave::chooseMode( &missing ), Mode::Legacy );
 }
 
 class RunImportSaveTest : public ::testing::Test

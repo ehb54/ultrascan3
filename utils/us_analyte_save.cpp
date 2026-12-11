@@ -1,5 +1,6 @@
 //! \file us_analyte_save.cpp
 #include "us_analyte_save.h"
+#include "us_capability.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -289,32 +290,12 @@ US_AnalyteSave::SaveResult US_AnalyteSave::save( IUS_DB2* db, const US_Analyte& 
 
 US_AnalyteSave::Mode US_AnalyteSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
 {
-   if ( queried && outcome == "OK" && operations.contains( Operation( "save_analyte", contractVersion ) ) )
-   {
-      return Atomic;
-   }
-   return Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_analyte", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_AnalyteSave::Mode US_AnalyteSave::chooseMode( IUS_DB2* db )
 {
-   db->resultQuery( QStringList( "analyte_save_capabilities" ) );
-   if ( db->lastErrno() != IUS_DB2::OK )
-   {
-      return Legacy;
-   }
-
-   QString          outcome;
-   QList<Operation> operations;
-   while ( db->next() )
-   {
-      outcome = db->value( 0 ).toString();
-      if ( outcome == "OK" )
-      {
-         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
-      }
-   }
-   return modeFromCapabilities( true, outcome, operations );
+   return US_Capability::query( db, "analyte_save_capabilities", { Operation( "save_analyte", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 namespace

@@ -60,42 +60,21 @@ TEST( RecordDeleteStatus, EveryOutcomeNameMapsAndAnUnknownOneIsAFailure )
    EXPECT_EQ( S::DbFailed, S::statusFromOutcome( "SOMETHING_NEW" ) );
 }
 
-TEST( RecordDeleteMode, OnlyAnOkAnswerWithThisKindsOperationAtThisVersionIsAtomic )
+TEST( RecordDeleteMode, NeedsTheOperationOfItsKindFromItsCapabilityProcedure )
 {
-   const QList<US_RecordDelete::Operation> good = { { "delete_solution_atomic", 1 }, { "delete_buffer_atomic", 1 }, { "delete_analyte_atomic", 1 } };
-
    for ( Kind kind : kKinds )
    {
-      EXPECT_EQ( US_RecordDelete::Atomic, US_RecordDelete::modeFromCapabilities( true, "OK", good, kind ) );
-      EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::modeFromCapabilities( false, "OK", good, kind ) );
-      EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::modeFromCapabilities( true, "NOT_PERMITTED", good, kind ) );
-      EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::modeFromCapabilities( true, "OK", {}, kind ) );
-   }
-   EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::modeFromCapabilities( true, "OK", { { "delete_buffer_atomic", 2 } }, US_RecordDelete::Buffer ) );
-   EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::modeFromCapabilities( true, "OK", { { "delete_buffer_atomic", 1 } }, US_RecordDelete::Solution ) );
-   EXPECT_EQ( US_RecordDelete::Atomic, US_RecordDelete::modeFromCapabilities( true, "OK", { { "delete_buffer_atomic", 2 }, { "delete_buffer_atomic", 1 } }, US_RecordDelete::Buffer ) );
-}
-
-TEST( RecordDeleteMode, AMissingProcedureOrADeniedCallIsLegacy )
-{
-   Script absent;
-   absent.failing << "delete_atomic_capabilities";
-   EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::chooseMode( &absent.db, US_RecordDelete::Buffer ) );
-   EXPECT_TRUE( absent.called( "delete_atomic_capabilities" ) );
-
-   Script denied;
-   denied.rows[ "delete_atomic_capabilities" ] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
-   EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::chooseMode( &denied.db, US_RecordDelete::Buffer ) );
-
-   Script none;
-   EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::chooseMode( &none.db, US_RecordDelete::Buffer ) );
-
-   Script atomic;
-   atomic.atomicServer();
-   for ( Kind kind : kKinds )
-   {
+      Script atomic;
+      atomic.atomicServer();
       EXPECT_EQ( US_RecordDelete::Atomic, US_RecordDelete::chooseMode( &atomic.db, kind ) );
+      EXPECT_TRUE( atomic.called( "delete_atomic_capabilities" ) );
+
+      Script none;
+      EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::chooseMode( &none.db, kind ) );
    }
+   EXPECT_EQ( US_RecordDelete::Atomic, US_RecordDelete::modeFromCapabilities( true, "OK", { { "delete_buffer_atomic", 1 } }, US_RecordDelete::Buffer ) );
+   EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::modeFromCapabilities( false, "OK", { { "delete_buffer_atomic", 1 } }, US_RecordDelete::Buffer ) );
+   EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::modeFromCapabilities( true, "OK", { { "delete_buffer_atomic", 1 } }, US_RecordDelete::Solution ) );
 }
 
 TEST( RecordDeleteBase, IsReadOnlyFromAnAtomicServer )

@@ -1,5 +1,6 @@
 //! \file us_buffer_save.cpp
 #include "us_buffer_save.h"
+#include "us_capability.h"
 #include "us_buffer_calc.h"
 #include "us_settings.h"
 #include "us_util.h"
@@ -408,32 +409,12 @@ US_BufferSave::Status US_BufferSave::readRevision( IUS_DB2* db, int bufferID, qu
 
 US_BufferSave::Mode US_BufferSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
 {
-   if ( queried && outcome == "OK" && operations.contains( Operation( "save_buffer", contractVersion ) ) )
-   {
-      return Atomic;
-   }
-   return Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_buffer", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_BufferSave::Mode US_BufferSave::chooseMode( IUS_DB2* db )
 {
-   db->resultQuery( QStringList( "buffer_save_capabilities" ) );
-   if ( db->lastErrno() != IUS_DB2::OK )
-   {
-      return Legacy;
-   }
-
-   QString          outcome;
-   QList<Operation> operations;
-   while ( db->next() )
-   {
-      outcome = db->value( 0 ).toString();
-      if ( outcome == "OK" )
-      {
-         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
-      }
-   }
-   return modeFromCapabilities( true, outcome, operations );
+   return US_Capability::query( db, "buffer_save_capabilities", { Operation( "save_buffer", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 namespace

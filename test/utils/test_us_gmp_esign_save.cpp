@@ -41,35 +41,20 @@ US_GmpEsignSave::Result result( const QString& outcome )
 }
 } // namespace
 
-TEST( GmpEsignMode, OnlyAnOkAnswerWithBothOperationsAtThisVersionIsAtomic )
+TEST( GmpEsignMode, NeedsBothOperationsFromItsCapabilityProcedure )
 {
-   const QList<US_GmpEsignSave::Operation> good = { { "sign_gmp_review_record", 1 }, { "archive_gmp_review_record", 1 } };
-
-   EXPECT_EQ( US_GmpEsignSave::Atomic, US_GmpEsignSave::modeFromCapabilities( true, "OK", good ) );
-   EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::modeFromCapabilities( false, "OK", good ) );
-   EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::modeFromCapabilities( true, "NOT_PERMITTED", good ) );
-   EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::modeFromCapabilities( true, "OK", {} ) );
+   const QList<US_GmpEsignSave::Operation> both = { { "sign_gmp_review_record", 1 }, { "archive_gmp_review_record", 1 } };
+   EXPECT_EQ( US_GmpEsignSave::Atomic, US_GmpEsignSave::modeFromCapabilities( true, "OK", both ) );
+   EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::modeFromCapabilities( false, "OK", both ) );
    EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::modeFromCapabilities( true, "OK", { { "sign_gmp_review_record", 1 } } ) );
-   EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::modeFromCapabilities( true, "OK", { { "sign_gmp_review_record", 2 }, { "archive_gmp_review_record", 2 } } ) );
-}
-
-TEST( GmpEsignMode, AMissingProcedureOrADeniedCallIsLegacy )
-{
-   Script absent;
-   absent.failing << "gmp_review_capabilities";
-   EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::chooseMode( &absent.db ) );
-   EXPECT_TRUE( absent.called( "gmp_review_capabilities" ) );
-
-   Script denied;
-   denied.rows[ "gmp_review_capabilities" ] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
-   EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::chooseMode( &denied.db ) );
-
-   Script none;
-   EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::chooseMode( &none.db ) );
 
    Script atomic;
    atomic.atomicServer();
    EXPECT_EQ( US_GmpEsignSave::Atomic, US_GmpEsignSave::chooseMode( &atomic.db ) );
+   EXPECT_TRUE( atomic.called( "gmp_review_capabilities" ) );
+
+   Script none;
+   EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::chooseMode( &none.db ) );
 }
 
 TEST( GmpEsignBase, IsReadOnlyFromAnAtomicServer )

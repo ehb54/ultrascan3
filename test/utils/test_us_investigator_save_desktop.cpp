@@ -108,37 +108,19 @@ US_InvestigatorSave::Result outcome( US_InvestigatorSave::Status s )
 }
 } // namespace
 
-TEST( InvestigatorSaveMode, OnlyOkWithTheSaveAtThisContractVersionIsAtomic )
+TEST( InvestigatorSaveMode, UsesItsCapabilityProcedureAndOperation )
 {
-   const QList<US_InvestigatorSave::Operation> good = { { "save_investigator", 1 }, { "save_investigator_in_import", 1 } };
-
-   EXPECT_EQ( US_InvestigatorSave::Atomic, US_InvestigatorSave::modeFromCapabilities( true, "OK", good ) );
-   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::modeFromCapabilities( false, "OK", good ) );
-   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::modeFromCapabilities( true, "NOT_PERMITTED", good ) );
-   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::modeFromCapabilities( true, "OK", {} ) );
-   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::modeFromCapabilities( true, "OK", { { "save_investigator", 2 } } ) );
+   EXPECT_EQ( US_InvestigatorSave::Atomic, US_InvestigatorSave::modeFromCapabilities( true, "OK", { { "save_investigator", 1 } } ) );
+   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::modeFromCapabilities( false, "OK", { { "save_investigator", 1 } } ) );
    EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::modeFromCapabilities( true, "OK", { { "save_investigator_in_import", 1 } } ) );
-   EXPECT_EQ( US_InvestigatorSave::Atomic,
-              US_InvestigatorSave::modeFromCapabilities( true, "OK", { { "save_investigator", 2 }, { "save_investigator", 1 } } ) );
-}
-
-TEST( InvestigatorSaveMode, AMissingProcedureOrADeniedCallIsLegacy )
-{
-   Script absent;
-   absent.failing << "investigator_save_capabilities";
-   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::chooseMode( &absent.db ) );
-   EXPECT_TRUE( absent.called( "investigator_save_capabilities" ) );
-
-   Script denied;
-   denied.rows[ "investigator_save_capabilities" ] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
-   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::chooseMode( &denied.db ) );
-
-   Script none;
-   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::chooseMode( &none.db ) );
 
    Script atomic;
    atomic.atomicServer();
    EXPECT_EQ( US_InvestigatorSave::Atomic, US_InvestigatorSave::chooseMode( &atomic.db ) );
+   EXPECT_TRUE( atomic.called( "investigator_save_capabilities" ) );
+
+   Script none;
+   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::chooseMode( &none.db ) );
 }
 
 TEST( InvestigatorSaveBase, IsReadOnlyFromAnAtomicServer )

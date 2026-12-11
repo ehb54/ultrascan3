@@ -1,5 +1,6 @@
 //! \file us_data_delete.cpp
 #include "us_data_delete.h"
+#include "us_capability.h"
 
 US_DataDelete::Capabilities US_DataDelete::capabilitiesFrom( bool queried, const QString& outcome, const QList<Operation>& operations )
 {
@@ -16,21 +17,11 @@ US_DataDelete::Capabilities US_DataDelete::capabilitiesFrom( bool queried, const
 
 US_DataDelete::Capabilities US_DataDelete::readCapabilities( IUS_DB2* db )
 {
-   db->resultQuery( QStringList( "data_delete_capabilities" ) );
-   if ( db->lastErrno() != IUS_DB2::OK )
-   {
-      return Capabilities();
-   }
-
    QString          outcome;
    QList<Operation> operations;
-   while ( db->next() )
+   if ( !US_Capability::read( db, "data_delete_capabilities", outcome, operations ) )
    {
-      outcome = db->value( 0 ).toString();
-      if ( outcome == "OK" )
-      {
-         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
-      }
+      return Capabilities();
    }
    return capabilitiesFrom( true, outcome, operations );
 }

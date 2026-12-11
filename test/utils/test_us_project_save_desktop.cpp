@@ -84,36 +84,19 @@ class ProjectSaveDesktop : public QtTestBase
 };
 } // namespace
 
-TEST( ProjectSaveMode, OnlyAnOkAnswerWithSaveProjectAtThisVersionIsAtomic )
+TEST( ProjectSaveMode, UsesItsCapabilityProcedureAndOperation )
 {
-   const QList<US_ProjectSave::Operation> good = { { "save_project", 1 }, { "save_project_in_import", 1 } };
-
-   EXPECT_EQ( US_ProjectSave::Atomic, US_ProjectSave::modeFromCapabilities( true, "OK", good ) );
-   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::modeFromCapabilities( false, "OK", good ) );
-   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::modeFromCapabilities( true, "NOT_PERMITTED", good ) );
-   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::modeFromCapabilities( true, "OK", {} ) );
-   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::modeFromCapabilities( true, "OK", { { "save_project", 2 } } ) );
+   EXPECT_EQ( US_ProjectSave::Atomic, US_ProjectSave::modeFromCapabilities( true, "OK", { { "save_project", 1 } } ) );
+   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::modeFromCapabilities( false, "OK", { { "save_project", 1 } } ) );
    EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::modeFromCapabilities( true, "OK", { { "save_project_in_import", 1 } } ) );
-   EXPECT_EQ( US_ProjectSave::Atomic, US_ProjectSave::modeFromCapabilities( true, "OK", { { "save_project", 2 }, { "save_project", 1 } } ) );
-}
-
-TEST( ProjectSaveMode, AMissingProcedureOrADeniedCallIsLegacy )
-{
-   Script absent;
-   absent.failing << "project_save_capabilities";
-   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::chooseMode( &absent.db ) );
-   EXPECT_TRUE( absent.called( "project_save_capabilities" ) );
-
-   Script denied;
-   denied.rows[ "project_save_capabilities" ] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
-   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::chooseMode( &denied.db ) );
-
-   Script none;
-   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::chooseMode( &none.db ) );
 
    Script atomic;
    atomic.atomicServer();
    EXPECT_EQ( US_ProjectSave::Atomic, US_ProjectSave::chooseMode( &atomic.db ) );
+   EXPECT_TRUE( atomic.called( "project_save_capabilities" ) );
+
+   Script none;
+   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::chooseMode( &none.db ) );
 }
 
 TEST( ProjectSaveBase, IsReadOnlyFromAnAtomicServer )

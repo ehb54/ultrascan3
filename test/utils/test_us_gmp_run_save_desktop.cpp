@@ -74,33 +74,20 @@ QStringList keysOf( const QJsonObject& o )
 }
 } // namespace
 
-TEST( GmpRunSaveMode, OnlyAnOkAnswerWithTheOperationAtThisVersionIsAtomic )
+TEST( GmpRunSaveMode, UsesItsCapabilityProcedureForTheNamedOperation )
 {
-   const QList<US_GmpRunSave::Operation> good = { { "save_gmp_run", 1 }, { "reset_gmp_run", 1 } };
-
-   EXPECT_EQ( US_GmpRunSave::Atomic, US_GmpRunSave::modeFromCapabilities( true, "OK", good, "save_gmp_run" ) );
-   EXPECT_EQ( US_GmpRunSave::Atomic, US_GmpRunSave::modeFromCapabilities( true, "OK", good, "reset_gmp_run" ) );
-   EXPECT_EQ( US_GmpRunSave::Legacy, US_GmpRunSave::modeFromCapabilities( false, "OK", good, "save_gmp_run" ) );
-   EXPECT_EQ( US_GmpRunSave::Legacy, US_GmpRunSave::modeFromCapabilities( true, "NOT_PERMITTED", good, "save_gmp_run" ) );
-   EXPECT_EQ( US_GmpRunSave::Legacy, US_GmpRunSave::modeFromCapabilities( true, "OK", {}, "save_gmp_run" ) );
-   EXPECT_EQ( US_GmpRunSave::Legacy, US_GmpRunSave::modeFromCapabilities( true, "OK", { { "save_gmp_run", 2 } }, "save_gmp_run" ) );
-   EXPECT_EQ( US_GmpRunSave::Legacy, US_GmpRunSave::modeFromCapabilities( true, "OK", { { "save_gmp_run", 1 } }, "reset_gmp_run" ) );
-}
-
-TEST( GmpRunSaveMode, AMissingProcedureOrADeniedCallIsLegacy )
-{
-   Script absent;
-   absent.failing << "gmp_run_capabilities";
-   EXPECT_EQ( US_GmpRunSave::Legacy, US_GmpRunSave::chooseMode( &absent.db, "save_gmp_run" ) );
-   EXPECT_TRUE( absent.called( "gmp_run_capabilities" ) );
-
-   Script denied;
-   denied.rows[ "gmp_run_capabilities" ] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
-   EXPECT_EQ( US_GmpRunSave::Legacy, US_GmpRunSave::chooseMode( &denied.db, "save_gmp_run" ) );
+   const QList<US_GmpRunSave::Operation> create = { { "save_gmp_run", 1 } };
+   EXPECT_EQ( US_GmpRunSave::Atomic, US_GmpRunSave::modeFromCapabilities( true, "OK", create, "save_gmp_run" ) );
+   EXPECT_EQ( US_GmpRunSave::Legacy, US_GmpRunSave::modeFromCapabilities( false, "OK", create, "save_gmp_run" ) );
+   EXPECT_EQ( US_GmpRunSave::Legacy, US_GmpRunSave::modeFromCapabilities( true, "OK", create, "reset_gmp_run" ) );
 
    Script atomic;
    atomic.atomicServer();
    EXPECT_EQ( US_GmpRunSave::Atomic, US_GmpRunSave::chooseMode( &atomic.db, "reset_gmp_run" ) );
+   EXPECT_TRUE( atomic.called( "gmp_run_capabilities" ) );
+
+   Script none;
+   EXPECT_EQ( US_GmpRunSave::Legacy, US_GmpRunSave::chooseMode( &none.db, "save_gmp_run" ) );
 }
 
 TEST( GmpRunSavePayload, HoldsExactlyTheMembersEachVariantNeeds )

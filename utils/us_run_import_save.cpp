@@ -1,35 +1,16 @@
 //! \file us_run_import_save.cpp
 #include "us_run_import_save.h"
+#include "us_capability.h"
 #include "us_convertio.h"
 
 US_RunImportSave::Mode US_RunImportSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
 {
-   if ( queried && outcome == "OK" && operations.contains( Operation( "replace_run_data_in_import", contractVersion ) ) )
-   {
-      return Atomic;
-   }
-   return Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "replace_run_data_in_import", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_RunImportSave::Mode US_RunImportSave::chooseMode( IUS_DB2* db )
 {
-   db->resultQuery( QStringList( "import_run_capabilities" ) );
-   if ( db->lastErrno() != IUS_DB2::OK )
-   {
-      return Legacy;
-   }
-
-   QString          outcome;
-   QList<Operation> operations;
-   while ( db->next() )
-   {
-      outcome = db->value( 0 ).toString();
-      if ( outcome == "OK" )
-      {
-         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
-      }
-   }
-   return modeFromCapabilities( true, outcome, operations );
+   return US_Capability::query( db, "import_run_capabilities", { Operation( "replace_run_data_in_import", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_RunImportSave::ReplaceResult US_RunImportSave::replaceRunData( IUS_DB2* db, int experimentID, qlonglong expectedRevision )

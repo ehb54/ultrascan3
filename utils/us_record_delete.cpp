@@ -1,5 +1,6 @@
 //! \file us_record_delete.cpp
 #include "us_record_delete.h"
+#include "us_capability.h"
 #include "us_util.h"
 
 #include <QMap>
@@ -237,32 +238,12 @@ US_RecordDelete::Status US_RecordDelete::readRevision( IUS_DB2* db, Kind kind, i
 
 US_RecordDelete::Mode US_RecordDelete::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations, Kind kind )
 {
-   if ( queried && outcome == "OK" && operations.contains( Operation( operationName( kind ), contractVersion ) ) )
-   {
-      return Atomic;
-   }
-   return Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( operationName( kind ), contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_RecordDelete::Mode US_RecordDelete::chooseMode( IUS_DB2* db, Kind kind )
 {
-   db->resultQuery( QStringList( "delete_atomic_capabilities" ) );
-   if ( db->lastErrno() != IUS_DB2::OK )
-   {
-      return Legacy;
-   }
-
-   QString          outcome;
-   QList<Operation> operations;
-   while ( db->next() )
-   {
-      outcome = db->value( 0 ).toString();
-      if ( outcome == "OK" )
-      {
-         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
-      }
-   }
-   return modeFromCapabilities( true, outcome, operations, kind );
+   return US_Capability::query( db, "delete_atomic_capabilities", { Operation( operationName( kind ), contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_RecordDelete::Base US_RecordDelete::readBase( IUS_DB2* db, Kind kind, int id )

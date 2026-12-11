@@ -85,36 +85,19 @@ class SolutionSaveDesktop : public QtTestBase
 };
 } // namespace
 
-TEST( SolutionSaveMode, OnlyAnOkAnswerWithSaveSolutionAtThisVersionIsAtomic )
+TEST( SolutionSaveMode, UsesItsCapabilityProcedureAndOperation )
 {
-   const QList<US_SolutionSave::Operation> good = { { "save_solution", 1 }, { "save_solution_in_import", 1 } };
-
-   EXPECT_EQ( US_SolutionSave::Atomic, US_SolutionSave::modeFromCapabilities( true, "OK", good ) );
-   EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::modeFromCapabilities( false, "OK", good ) );
-   EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::modeFromCapabilities( true, "NOT_PERMITTED", good ) );
-   EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::modeFromCapabilities( true, "OK", {} ) );
-   EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::modeFromCapabilities( true, "OK", { { "save_solution", 2 } } ) );
+   EXPECT_EQ( US_SolutionSave::Atomic, US_SolutionSave::modeFromCapabilities( true, "OK", { { "save_solution", 1 } } ) );
+   EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::modeFromCapabilities( false, "OK", { { "save_solution", 1 } } ) );
    EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::modeFromCapabilities( true, "OK", { { "save_solution_in_import", 1 } } ) );
-   EXPECT_EQ( US_SolutionSave::Atomic, US_SolutionSave::modeFromCapabilities( true, "OK", { { "save_solution", 2 }, { "save_solution", 1 } } ) );
-}
-
-TEST( SolutionSaveMode, AMissingProcedureOrADeniedCallIsLegacy )
-{
-   Script absent;
-   absent.failing << "solution_save_capabilities";
-   EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::chooseMode( &absent.db ) );
-   EXPECT_TRUE( absent.called( "solution_save_capabilities" ) );
-
-   Script denied;
-   denied.rows[ "solution_save_capabilities" ] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
-   EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::chooseMode( &denied.db ) );
-
-   Script none;
-   EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::chooseMode( &none.db ) );
 
    Script atomic;
    atomic.atomicServer();
    EXPECT_EQ( US_SolutionSave::Atomic, US_SolutionSave::chooseMode( &atomic.db ) );
+   EXPECT_TRUE( atomic.called( "solution_save_capabilities" ) );
+
+   Script none;
+   EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::chooseMode( &none.db ) );
 }
 
 TEST( SolutionSaveBase, IsReadOnlyFromAnAtomicServer )

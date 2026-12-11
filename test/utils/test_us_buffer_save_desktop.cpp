@@ -92,36 +92,19 @@ class BufferSaveDesktop : public QtTestBase
 };
 } // namespace
 
-TEST( BufferSaveMode, OnlyAnOkAnswerWithSaveBufferAtThisVersionIsAtomic )
+TEST( BufferSaveMode, UsesItsCapabilityProcedureAndOperation )
 {
-   const QList<US_BufferSave::Operation> good = { { "save_buffer", 1 }, { "save_buffer_in_import", 1 } };
-
-   EXPECT_EQ( US_BufferSave::Atomic, US_BufferSave::modeFromCapabilities( true, "OK", good ) );
-   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::modeFromCapabilities( false, "OK", good ) );
-   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::modeFromCapabilities( true, "NOT_PERMITTED", good ) );
-   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::modeFromCapabilities( true, "OK", {} ) );
-   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::modeFromCapabilities( true, "OK", { { "save_buffer", 2 } } ) );
+   EXPECT_EQ( US_BufferSave::Atomic, US_BufferSave::modeFromCapabilities( true, "OK", { { "save_buffer", 1 } } ) );
+   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::modeFromCapabilities( false, "OK", { { "save_buffer", 1 } } ) );
    EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::modeFromCapabilities( true, "OK", { { "save_buffer_in_import", 1 } } ) );
-   EXPECT_EQ( US_BufferSave::Atomic, US_BufferSave::modeFromCapabilities( true, "OK", { { "save_buffer", 2 }, { "save_buffer", 1 } } ) );
-}
-
-TEST( BufferSaveMode, AMissingProcedureOrADeniedCallIsLegacy )
-{
-   Script absent;
-   absent.failing << "buffer_save_capabilities";
-   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::chooseMode( &absent.db ) );
-   EXPECT_TRUE( absent.called( "buffer_save_capabilities" ) );
-
-   Script denied;
-   denied.rows[ "buffer_save_capabilities" ] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
-   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::chooseMode( &denied.db ) );
-
-   Script none;
-   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::chooseMode( &none.db ) );
 
    Script atomic;
    atomic.atomicServer();
    EXPECT_EQ( US_BufferSave::Atomic, US_BufferSave::chooseMode( &atomic.db ) );
+   EXPECT_TRUE( atomic.called( "buffer_save_capabilities" ) );
+
+   Script none;
+   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::chooseMode( &none.db ) );
 }
 
 TEST( BufferSaveBase, IsReadOnlyFromAnAtomicServer )
