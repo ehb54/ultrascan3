@@ -10341,7 +10341,7 @@ bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QStr
       }
    }
 
-   const QString key = gmpRunKeys.keyFor( US_GmpRunSave::createPayload( request ) );
+   const QString key = gmpRunKeys.keyFor( US_GmpRunSave::keyPayload( request ) );
    const US_GmpRunSave::Result result = US_GmpRunSave::create( db.get(), request, key );
 
    protocol_details[ "autoflowID" ] = QString::number( result.autoflowID );

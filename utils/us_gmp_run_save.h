@@ -109,6 +109,9 @@ class US_UTIL_EXTERN US_GmpRunSave
       //! The JSON payload of save_gmp_run.
       static QString createPayload( const CreateRequest& request );
 
+      //! The payload without the log, whose timestamp changes between attempts; the text a request key is kept for.
+      static QString keyPayload( const CreateRequest& request );
+
       //! The JSON payload of reset_gmp_run.
       static QString resetPayload( const ResetRequest& request );
 

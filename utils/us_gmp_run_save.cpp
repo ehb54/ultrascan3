@@ -109,6 +109,13 @@ QString US_GmpRunSave::KeyMemory::keyFor( const QString& payload )
    return key;
 }
 
+QString US_GmpRunSave::keyPayload( const CreateRequest& request )
+{
+   CreateRequest stable = request;
+   stable.review.log.clear();
+   return createPayload( stable );
+}
+
 QString US_GmpRunSave::createPayload( const CreateRequest& request )
 {
    const QMap<QString, QString>& d = request.details;

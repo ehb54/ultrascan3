@@ -219,6 +219,22 @@ TEST( GmpRunSavePayload, ReviewStatusAndTypeFollowTheRequest )
    EXPECT_TRUE( velocity[ "abde_etype" ].isNull() );
 }
 
+TEST( GmpRunSaveKey, AFixedRequestKeepsItsKeyWhateverTheLogTimestampIs )
+{
+   US_GmpRunSave::KeyMemory keys;
+   US_GmpRunSave::CreateRequest first = request( US_GmpRunSave::Instrument );
+   first.review.log = "{\"Created by\":[{\"timeDate\":\"12-01-2026 10:00:01\"}]}";
+   US_GmpRunSave::CreateRequest again = first;
+   again.review.log = "{\"Created by\":[{\"timeDate\":\"12-01-2026 10:00:09\"}]}";
+
+   const QString key = keys.keyFor( US_GmpRunSave::keyPayload( first ) );
+   EXPECT_EQ( key, keys.keyFor( US_GmpRunSave::keyPayload( again ) ) );
+
+   US_GmpRunSave::CreateRequest other = again;
+   other.details[ "experimentName" ] = "run2";
+   EXPECT_NE( key, keys.keyFor( US_GmpRunSave::keyPayload( other ) ) );
+}
+
 TEST( GmpRunSavePayload, ResetHoldsTheIdsAndNullsForMissingOnes )
 {
    const QJsonObject p = QJsonDocument::fromJson( US_GmpRunSave::resetPayload( resetRequest() ).toUtf8() ).object();
