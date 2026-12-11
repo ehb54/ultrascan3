@@ -156,3 +156,128 @@ bool US_SharedRun::accept( int            protocolID,
 
    return true;
 }
+
+int US_SharedRun::DeleteImpact::count( const QString& item ) const
+{
+   for ( const auto& entry : items )
+   {
+      if ( entry.first == item )
+      {
+         return entry.second;
+      }
+   }
+   return 0;
+}
+
+QString US_SharedRun::refusalText( int status, const QString& detail )
+{
+   QString text = ( status == IUS_DB2::NOTPERMITTED )
+                     ? QObject::tr( "The server refused this action: you do not have permission for it." )
+                     : QObject::tr( "The server could not perform this action (status %1)." ).arg( status );
+   if ( !detail.isEmpty() )
+   {
+      text += "\n" + detail;
+   }
+   return text;
+}
+
+bool US_SharedRun::deleteImpact( int experimentID, DeleteImpact* impact, IUS_DB2* dbP, QString* error, int* status )
+{
+   if ( impact != nullptr )
+   {
+      *impact = DeleteImpact();
+   }
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
+
+   QStringList        qry;
+   QStringList        first;
+   QList<QStringList> rows;
+   qry << "experiment_delete_impact" << QString::number( experimentID );
+   int stat = dbP->statusQueryRows( qry, first, rows );
+   if ( status != nullptr )
+   {
+      *status = stat;
+   }
+
+   if ( stat != IUS_DB2::OK )
+   {
+      if ( error != nullptr )
+      {
+         *error = refusalText( stat, dbP->lastError() );
+      }
+      return false;
+   }
+
+   if ( impact != nullptr )
+   {
+      impact->bound = first.size() > 1 && first[1].toInt() != 0;
+      for ( const QStringList& row : rows )
+      {
+         if ( row.size() > 1 )
+         {
+            impact->items << qMakePair( row[0], row[1].toInt() );
+         }
+      }
+   }
+
+   return true;
+}
+
+QString US_SharedRun::impactText( const DeleteImpact& impact )
+{
+   // What goes with the raw data, in the server's order, with the label shown to the person
+   static const QList<QPair<QString, QString>> labels = { { "editedData", QObject::tr( "edited data" ) },
+                                                          { "model", QObject::tr( "models" ) },
+                                                          { "noise", QObject::tr( "noise records" ) },
+                                                          { "pcsa_modelrecs", QObject::tr( "PCSA model records" ) },
+                                                          { "report", QObject::tr( "reports" ) },
+                                                          { "reportDocument", QObject::tr( "report documents" ) },
+                                                          { "HPCAnalysisRequest", QObject::tr( "analysis requests" ) },
+                                                          { "autoflow", QObject::tr( "autoflow records" ) } };
+
+   QStringList                                 lines;
+   for ( const auto& label : labels )
+   {
+      int n = impact.count( label.first );
+      if ( n > 0 )
+      {
+         lines << QObject::tr( "%1 %2" ).arg( n ).arg( label.second );
+      }
+   }
+
+   QString text;
+   if ( !lines.isEmpty() )
+   {
+      text = QObject::tr( "Deleting the raw data of this run also removes:\n" ) + lines.join( "\n" );
+   }
+   if ( impact.bound )
+   {
+      text = QObject::tr( "This run is bound to an accepted run. The server will not delete it.\n" ) + text;
+   }
+   return text;
+}
+
+bool US_SharedRun::discardRun( int acceptID, IUS_DB2* dbP, QString* error )
+{
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
+
+   QStringList qry;
+   qry << "access_run_discard" << QString::number( acceptID );
+   int stat = dbP->statusQuery( qry );
+   if ( stat != IUS_DB2::OK )
+   {
+      if ( error != nullptr )
+      {
+         *error = refusalText( stat, dbP->lastError() );
+      }
+      return false;
+   }
+
+   return true;
+}

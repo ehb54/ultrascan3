@@ -200,6 +200,16 @@ public:
        firstRow.clear();
        return statusQuery( arguments );
     }
+
+    /*! \brief Like statusQueryRow(), and when the status is zero also returns
+        the rows of the next result set. For a procedure that answers a status
+        row followed by a list. The default returns no rows.
+    */
+    virtual int statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows )
+    {
+       rows.clear();
+       return statusQueryRow( arguments, firstRow );
+    }
 };
 
 /*! \brief One write's part in a transaction on an IUS_DB2 connection.

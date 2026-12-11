@@ -804,6 +804,43 @@ int US_DB2::statusQueryRow( const QStringList& arguments, QStringList& firstRow 
 }
 #endif
 
+#ifdef NO_DB
+int US_DB2::statusQueryRows( const QStringList&, QStringList& firstRow, QList<QStringList>& rows )
+{
+   firstRow.clear();
+   rows.clear();
+   return 0;
+}
+#else
+int US_DB2::statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows )
+{
+   rows.clear();
+   int stat = statusQueryRow( arguments, firstRow );
+
+   if ( stat == 0 && mysql_next_result( db ) == 0 )
+   {
+      result = mysql_store_result( db );
+      if ( result )
+      {
+         const unsigned int ncols = mysql_num_fields( result );
+         while ( ( row = mysql_fetch_row( result ) ) != NULL )
+         {
+            QStringList one;
+            for ( unsigned int ii = 0; ii < ncols; ii++ )
+            {
+               one << ( row[ii] != NULL ? QString::fromUtf8( row[ii] ) : QString() );
+            }
+            rows << one;
+         }
+         mysql_free_result( result );
+         result = NULL;
+      }
+   }
+
+   return stat;
+}
+#endif
+
 int US_DB2::functionQuery( const QStringList& arguments )
 {
    const QString composed = buildQuerySelect( arguments );

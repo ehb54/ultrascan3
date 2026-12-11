@@ -3,6 +3,7 @@
 #define US_SHARED_RUN_H
 
 #include <QList>
+#include <QPair>
 #include <QString>
 #include <QStringList>
 
@@ -58,6 +59,44 @@ class US_UTIL_EXTERN US_SharedRun
 
       //! \brief Text for a server status code of the run procedures.
       static QString statusText( int status );
+
+      //! \brief What deleting the data of an experiment removes, as the server counts it.
+      struct DeleteImpact
+      {
+            bool                       bound = false; //!< The run is bound to an accepted run
+            QList<QPair<QString, int>> items;         //!< Server item name and count
+
+            //! \brief The count of an item, 0 if the server gave none.
+            int                        count( const QString& item ) const;
+      };
+
+      //! \brief Ask the server what deleting the data of an experiment removes.
+      //! \param experimentID  Database id of the experiment.
+      //! \param impact        Receives the bound flag and the counts.
+      //! \param dbP           DB connector.
+      //! \param error         Receives the refusal text when the server refuses.
+      //! \param status        Receives the server status, if not NULL.
+      //! \returns            true if the server gave the preview.
+      static bool    deleteImpact( int           experimentID,
+                                   DeleteImpact* impact,
+                                   IUS_DB2*      dbP,
+                                   QString*      error  = nullptr,
+                                   int*          status = nullptr );
+
+      //! \brief Text for the confirmation before a delete: what else goes with the data.
+      //!        Empty if only the raw data itself goes.
+      static QString impactText( const DeleteImpact& impact );
+
+      //! \brief Text for an access operation the server refused or failed.
+      //! \param status  Server status code.
+      //! \param detail  The server's own explanation, may be empty.
+      static QString refusalText( int status, const QString& detail );
+
+      //! \brief Discard the imported data of an accepted run that has no derived data.
+      //! \param acceptID  The accept id the run was accepted under.
+      //! \param error     Receives the refusal text on failure.
+      //! \returns        true if the server discarded the run.
+      static bool    discardRun( int acceptID, IUS_DB2* dbP, QString* error = nullptr );
 };
 
 #endif

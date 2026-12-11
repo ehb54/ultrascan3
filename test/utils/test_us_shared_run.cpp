@@ -31,6 +31,28 @@ class RowDb : public StrictMock<US_DB2_Mock>
       }
 };
 
+// A connector that answers a status row followed by a list of rows
+class RowsDb : public StrictMock<US_DB2_Mock>
+{
+   public:
+      QStringList        lastArgs;
+      int                status = 0;
+      QStringList        first;
+      QList<QStringList> more;
+      int                statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override
+      {
+         lastArgs = arguments;
+         firstRow = first;
+         rows     = more;
+         return status;
+      }
+      int statusQuery( const QStringList& arguments ) override
+      {
+         lastArgs = arguments;
+         return status;
+      }
+};
+
 class SharedRun : public QtTestBase
 {
    protected:
@@ -143,4 +165,95 @@ TEST_F( SharedRun, RefusedAcceptReturnsFalseWithServerText )
 TEST_F( SharedRun, ChangedProtocolStatusSaysToReload )
 {
    EXPECT_TRUE( US_SharedRun::statusText( 561 ).contains( "changed" ) );
+}
+
+TEST_F( SharedRun, ImpactPreviewReadsTheBoundFlagAndTheCounts )
+{
+   RowsDb rdb;
+   rdb.first = QStringList{ "0", "0" };
+   rdb.more  = QList<QStringList>{ { "rawData", "2" }, { "editedData", "3" }, { "model", "0" }, { "noise", "4" } };
+   EXPECT_CALL( rdb, lastError() ).Times( AnyNumber() ).WillRepeatedly( Return( QString() ) );
+
+   US_SharedRun::DeleteImpact impact;
+   QString                    err;
+   ASSERT_TRUE( US_SharedRun::deleteImpact( 9402, &impact, &rdb, &err ) );
+   EXPECT_EQ( ( QStringList{ "experiment_delete_impact", "9402" } ), rdb.lastArgs );
+   EXPECT_FALSE( impact.bound );
+   EXPECT_EQ( 3, impact.count( "editedData" ) );
+   EXPECT_EQ( 4, impact.count( "noise" ) );
+   EXPECT_EQ( 0, impact.count( "model" ) );
+   EXPECT_EQ( 0, impact.count( "report" ) );
+}
+
+TEST_F( SharedRun, ImpactPreviewOfABoundRunSaysSo )
+{
+   RowsDb rdb;
+   rdb.first = QStringList{ "0", "1" };
+   rdb.more  = QList<QStringList>{ { "rawData", "1" } };
+   EXPECT_CALL( rdb, lastError() ).Times( AnyNumber() ).WillRepeatedly( Return( QString() ) );
+
+   US_SharedRun::DeleteImpact impact;
+   ASSERT_TRUE( US_SharedRun::deleteImpact( 9401, &impact, &rdb ) );
+   EXPECT_TRUE( impact.bound );
+   EXPECT_TRUE( US_SharedRun::impactText( impact ).contains( "bound" ) );
+}
+
+TEST_F( SharedRun, RefusedImpactPreviewReturnsStatusAndRefusalText )
+{
+   RowsDb rdb;
+   rdb.status = IUS_DB2::NOTPERMITTED;
+   EXPECT_CALL( rdb, lastError() ).Times( AnyNumber() ).WillRepeatedly( Return( QString( "no write permission" ) ) );
+
+   US_SharedRun::DeleteImpact impact;
+   QString                    err;
+   int                        status = 0;
+   EXPECT_FALSE( US_SharedRun::deleteImpact( 9403, &impact, &rdb, &err, &status ) );
+   EXPECT_EQ( static_cast<int>( IUS_DB2::NOTPERMITTED ), status );
+   EXPECT_TRUE( err.contains( "no write permission" ) );
+   EXPECT_TRUE( err.contains( "permission" ) );
+}
+
+TEST_F( SharedRun, ImpactTextListsOnlyWhatGoesWithTheRawData )
+{
+   US_SharedRun::DeleteImpact impact;
+   impact.items       = { { "rawData", 1 }, { "editedData", 2 }, { "model", 0 }, { "noise", 3 }, { "report", 1 } };
+   const QString text = US_SharedRun::impactText( impact );
+   EXPECT_TRUE( text.contains( "2" ) && text.contains( "edited" ) );
+   EXPECT_TRUE( text.contains( "3" ) && text.contains( "noise" ) );
+   EXPECT_TRUE( text.contains( "report" ) );
+   EXPECT_FALSE( text.contains( "model" ) );
+
+   US_SharedRun::DeleteImpact only_raw;
+   only_raw.items = { { "rawData", 1 }, { "editedData", 0 } };
+   EXPECT_TRUE( US_SharedRun::impactText( only_raw ).isEmpty() );
+}
+
+TEST_F( SharedRun, RefusalTextCarriesTheServerExplanation )
+{
+   const QString text =
+      US_SharedRun::refusalText( IUS_DB2::NOTPERMITTED, "this experiment is bound to an accepted run and cannot be deleted" );
+   EXPECT_TRUE( text.contains( "permission" ) );
+   EXPECT_TRUE( text.contains( "bound to an accepted run" ) );
+   EXPECT_TRUE( US_SharedRun::refusalText( IUS_DB2::NOTPERMITTED, QString() ).contains( "permission" ) );
+   EXPECT_TRUE( US_SharedRun::refusalText( 999, QString() ).contains( "999" ) );
+}
+
+TEST_F( SharedRun, DiscardSendsTheAcceptIdAndSucceeds )
+{
+   RowsDb rdb;
+   EXPECT_CALL( rdb, lastError() ).Times( AnyNumber() ).WillRepeatedly( Return( QString() ) );
+   QString err;
+   EXPECT_TRUE( US_SharedRun::discardRun( 41, &rdb, &err ) );
+   EXPECT_EQ( ( QStringList{ "access_run_discard", "41" } ), rdb.lastArgs );
+   EXPECT_TRUE( err.isEmpty() );
+}
+
+TEST_F( SharedRun, RefusedDiscardGivesTheRefusalText )
+{
+   RowsDb rdb;
+   rdb.status = IUS_DB2::NOTPERMITTED;
+   EXPECT_CALL( rdb, lastError() ).Times( AnyNumber() ).WillRepeatedly( Return( QString() ) );
+   QString err;
+   EXPECT_FALSE( US_SharedRun::discardRun( 41, &rdb, &err ) );
+   EXPECT_TRUE( err.contains( "permission" ) );
 }

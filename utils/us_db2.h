@@ -186,6 +186,11 @@ public:
     */
     int                          statusQueryRow( const QStringList& arguments, QStringList& firstRow ) override;
 
+    /*! \brief Like statusQueryRow(), and when the status is zero also returns
+        the rows of the next result set in \a rows.
+    */
+    int           statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override;
+
     /*! \brief Implements a query on the active database connection,
         cleaning up any unused results from a previous query. FunctionQuery()
         returns the integer status of the query from the US3 database,
