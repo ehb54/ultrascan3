@@ -67,6 +67,7 @@ set(DB_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_investigator_save_live.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_person_verifier_live.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_project_save_live.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_record_delete_live.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_session_db_connect.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_session_token_live.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_solution_save_live.cpp)

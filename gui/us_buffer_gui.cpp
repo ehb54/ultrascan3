@@ -11,6 +11,7 @@
 #include "us_investigator.h"
 #include "us_math2.h"
 #include "us_notify.h"
+#include "us_record_delete.h"
 #include "us_session.h"
 #include "us_settings.h"
 #include "us_table.h"
@@ -383,6 +384,7 @@ bool US_BufferGuiSelect::read_from_db( QListWidgetItem* item )
 // and the buffer is unchanged.
 bool US_BufferGuiSelect::read_from_db( const QString& bufferID )
 {
+   delete_base = US_RecordDelete::Base();
    auto db = US_DBProvider::open();
 
    // Get the buffer data from the database
@@ -408,6 +410,7 @@ bool US_BufferGuiSelect::read_from_db( const QString& bufferID )
       DbgLv( 1 ) << "BufS-rddb-bfid   comp0 nm,rng,un,id" << buffer->component[0].name << buffer->component[0].range
                  << buffer->component[0].unit << buffer->component[0].componentID;
    }
+   delete_base = US_RecordDelete::readBase( db.get(), US_RecordDelete::Buffer, bufferID.toInt() );
    return true;
 }
 
@@ -808,30 +811,23 @@ void US_BufferGuiSelect::delete_db( void )
 
    int status = db->lastErrno();
 
+   US_RecordDelete::Report report;
    if (  status == IUS_DB2::OK )
    {
       db->next();
-      QString bufferID = db->value( 0 ).toString();
+      const int bufferID = db->value( 0 ).toInt();
 
-      q[ 0 ] = "delete_buffer";
-      q[ 1 ] = bufferID;
-      status = db->statusQuery( q );
-
-      QString compType("Buffer");
+      report = US_RecordDelete::deleteForDesktop( db.get(), US_RecordDelete::Buffer, bufferID, &delete_base );
+   }
+   else
+   {
+      report = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Buffer, status, db->lastError() );
    }
 
-   if ( status == IUS_DB2::BUFFR_IN_USE )
+   delete_base = US_RecordDelete::Base();
+   if ( !report.deleted )
    {
-      US_Notify::warning( this,
-                          tr( "Buffer Not Deleted" ),
-                          tr( "This buffer could not be deleted since\n"
-                              "it is in use in one or more solutions." ) );
-      return;
-   }
-
-   if ( status != IUS_DB2::OK )
-   {
-      US_Notify::warning( this, tr( "Attention" ), tr( "Delete failed.\n\n" ) + db->lastError() );
+      US_Notify::warning( this, report.title, report.text );
    }
 }
 

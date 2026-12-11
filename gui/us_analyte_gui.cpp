@@ -10,6 +10,7 @@
 #include "us_gui_settings.h"
 #include "us_investigator.h"
 #include "us_math2.h"
+#include "us_record_delete.h"
 #include "us_session.h"
 #include "us_settings.h"
 #include "us_table.h"
@@ -459,6 +460,7 @@ bool US_AnalyteMgrSelect::read_from_db( QListWidgetItem* item )
 bool US_AnalyteMgrSelect::read_from_db( const QString& analyGUID )
 {
    DbgLv( 1 ) << "agS: rddb: anaID" << analyGUID;
+   delete_base = US_RecordDelete::Base();
    auto db = US_DBProvider::open();
 
    // Get the analyte data from the database
@@ -480,6 +482,7 @@ bool US_AnalyteMgrSelect::read_from_db( const QString& analyGUID )
    }
 
    *analyte = candidate;
+   delete_base = US_RecordDelete::readBase( db.get(), US_RecordDelete::Analyte, analyte->analyteID.toInt() );
    return true;
 }
 
@@ -989,28 +992,23 @@ void US_AnalyteMgrSelect::delete_db( void )
 
    int status = db->lastErrno();
 
+   US_RecordDelete::Report report;
    if (  status == US_DB2::OK )
    {
       db->next();
-      QString analyteID = db->value( 0 ).toString();
+      const int analyteID = db->value( 0 ).toInt();
 
-      q[ 0 ] = "delete_analyte";
-      q[ 1 ] = analyteID;
-      status = db->statusQuery( q );
+      report = US_RecordDelete::deleteForDesktop( db.get(), US_RecordDelete::Analyte, analyteID, &delete_base );
+   }
+   else
+   {
+      report = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Analyte, status, db->lastError() );
    }
 
-   if ( status == US_DB2::ANALY_IN_USE )
+   delete_base = US_RecordDelete::Base();
+   if ( !report.deleted )
    {
-      QMessageBox::warning( this,
-         tr( "Analyte Not Deleted" ),
-         tr( "This analyte could not be deleted since\n"
-             "it is in use in one or more solutions." ) );
-      return;
-   }
-
-   if ( status != US_DB2::OK )
-   {
-      QMessageBox::warning( this, tr( "Attention" ), tr( "Delete failed.\n\n" ) + db->lastError() );
+      QMessageBox::warning( this, report.title, report.text );
    }
 }
 
