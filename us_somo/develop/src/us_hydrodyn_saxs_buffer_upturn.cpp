@@ -9,6 +9,8 @@
 #include <QScrollBar>
 #include <QResizeEvent>
 #include <QTimer>
+#include <QScreen>
+#include <QGuiApplication>
 #include <QMessageBox>
 #include <QCloseEvent>
 #include <qwt_symbol.h>
@@ -165,7 +167,36 @@ US_Hydrodyn_Saxs_Buffer_Upturn::US_Hydrodyn_Saxs_Buffer_Upturn(
 
    global_Xpos += 30;
    global_Ypos += 30;
-   setGeometry( global_Xpos, global_Ypos, 1050, 760 );
+   // no larger than the screen, so that the buttons at the bottom can be reached
+   int want_w = 1050;
+   int want_h = 760;
+   int x0     = global_Xpos;
+   int y0     = global_Ypos;
+   {
+      QScreen * screen = buffer ? QGuiApplication::screenAt( buffer->frameGeometry().center() ) : (QScreen *) 0;
+      if ( !screen )
+      {
+         screen = QGuiApplication::primaryScreen();
+      }
+      if ( screen )
+      {
+         // room for this window's frame: about 20 pixels in width, 40 in height with its title
+         QRect area  = screen->availableGeometry();
+         int   max_w = area.width() - 20;
+         int   max_h = area.height() - 40;
+         if ( max_w > 400 && want_w > max_w )
+         {
+            want_w = max_w;
+         }
+         if ( max_h > 200 && want_h > max_h )
+         {
+            want_h = max_h;
+         }
+         x0 = qMax( area.x() + 10, qMin( x0, area.x() + area.width() - want_w - 10 ) );
+         y0 = qMax( area.y() + 30, qMin( y0, area.y() + area.height() - want_h - 10 ) );
+      }
+   }
+   setGeometry( x0, y0, want_w, want_h );
 
    fit();
 }
@@ -282,14 +313,19 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    }
    t_results->horizontalHeader()->setSectionResizeMode( QHeaderView::ResizeToContents );
    // the Result: the width the other columns leave (at least about 40 characters), its lines wrapped to it, each
-   // row as tall as its text (set by size_table)
+   // row as tall as its text; the table's height shared with the plot (set by size_table and the handle); scrolled by
+   // pixel, so that a row taller than the table can be read
    t_results->horizontalHeader()->setStretchLastSection( false );
    t_results->horizontalHeader()->setSectionResizeMode( hdr.size() - 1, QHeaderView::Fixed );
    t_results->setWordWrap( true );
    t_results->setTextElideMode( Qt::ElideNone );
    t_results->verticalHeader()->setSectionResizeMode( QHeaderView::ResizeToContents );
-   t_results->setMaximumHeight( 60 + 26 * min( (int) files.size(), 6 ) );
-   sizing_table = false;
+   t_results->setVerticalScrollMode( QAbstractItemView::ScrollPerPixel );
+   sizing_table  = false;
+   split_moved   = false;
+   split_pending = true;
+   split_width   = -1;
+   split_fitted  = 0;
 
    cmb_curve = new QComboBox( this );
    cmb_curve->setPalette( PALET_NORMAL );
@@ -317,7 +353,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    grid->setMajorPen( QPen( USglobal->global_colors.major_ticks, 0, Qt::DotLine ) );
    grid->setMinorPen( QPen( USglobal->global_colors.minor_ticks, 0, Qt::DotLine ) );
    grid->attach( plot );
-   plot->setMinimumHeight( 300 );
+   plot->setMinimumHeight( 200 );
 
    lbl_status = new QLabel( "", this );
    lbl_status->setWordWrap( true );
@@ -372,13 +408,23 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    hbl_bottom->addWidget( pb_make, 1 );
    hbl_bottom->addWidget( pb_close );
 
+   // the table and the plot share the height left by the fields and the text, by the handle between them (where it
+   // starts: size_table); a taller or shorter window changes the plot only, until it is at its minimum
+   qs_split = new QSplitter( Qt::Vertical, this );
+   qs_split->addWidget( t_results );
+   qs_split->addWidget( plot );
+   qs_split->setChildrenCollapsible( false );
+   qs_split->setStretchFactor( 0, 0 );
+   qs_split->setStretchFactor( 1, 1 );
+   qs_split->handle( 1 )->setToolTip( us_tr( "Drag to share the height between the table and the plot" ) );
+   connect( qs_split, SIGNAL( splitterMoved( int, int ) ), SLOT( split_handle_moved( int, int ) ) );
+
    QVBoxLayout * background = new QVBoxLayout( this ); background->setContentsMargins( 0, 0, 0, 0 ); background->setSpacing( 1 );
    background->addWidget( lbl_info );
    background->addLayout( hbl_opts );
    background->addLayout( hbl_opts2 );
    background->addLayout( hbl_opts3 );
-   background->addWidget( t_results );
-   background->addWidget( plot, 1 );
+   background->addWidget( qs_split, 1 );
    background->addWidget( lbl_status );
    background->addLayout( hbl_bottom );
 }
@@ -390,8 +436,13 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::usp_config_plot( const QPoint & )
    delete uspc;
 }
 
-// the Result column: the width the other columns leave, at least about 40 characters (the table then scrolls
-// sideways); the table as tall as its rows, up to six, so that no row is scrolled within; more rows scroll
+// The Result column: the width the other columns leave, at least about 40 characters (the table then scrolls
+// sideways), less the vertical scroll bar when the rows are taller than the table.
+// The table's height, shared with the plot by the handle between them: until the handle is moved, the table is
+// fitted to its rows when the window is first shown, after each fit and when its width changes: as tall as its rows,
+// up to six, but no taller than leaves the plot 300 pixels; more rows scroll. As the window's height changes, it
+// keeps that height, less what the plot needs for its minimum. Once the handle is moved, the table keeps the height
+// set by it (the splitter keeps it, less what the plot needs). It keeps at least its header and one line.
 void US_Hydrodyn_Saxs_Buffer_Upturn::size_table()
 {
    if ( sizing_table )
@@ -399,6 +450,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::size_table()
       return;
    }
    sizing_table = true;
+   fit_texts();
    int last   = t_results->columnCount() - 1;
    int others = 0;
    for ( int c = 0; c < last; c++ )
@@ -406,22 +458,59 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::size_table()
       t_results->resizeColumnToContents( c );
       others += t_results->columnWidth( c );
    }
-   int avail  = t_results->width() - 2 * t_results->frameWidth()
-      - ( t_results->rowCount() > 6 ? t_results->verticalScrollBar()->sizeHint().width() : 0 );
-   int result = max( avail - others, 40 * t_results->fontMetrics().averageCharWidth() );
-   t_results->setColumnWidth( last, result );
-   t_results->resizeRowsToContents();
-   int rows = min( t_results->rowCount(), 6 );
-   int h    = t_results->horizontalHeader()->sizeHint().height() + 2 * t_results->frameWidth();
-   for ( int i = 0; i < rows; i++ )
+   int frame      = 2 * t_results->frameWidth();
+   int header     = t_results->horizontalHeader()->sizeHint().height();
+   int h_bar      = t_results->horizontalScrollBar()->sizeHint().height();
+   int v_bar      = t_results->verticalScrollBar()->sizeHint().width();
+   int result_min = 40 * t_results->fontMetrics().averageCharWidth();
+   int line       = t_results->fontMetrics().lineSpacing();
+   // the height of the table and the plot together (not the handle)
+   QList < int > sizes = qs_split->sizes();
+   int  split_h   = sizes.size() == 2 ? sizes[ 0 ] + sizes[ 1 ] : 0;
+   bool auto_h    = !split_moved && isVisible() && split_h > 0;
+   bool fit_rows  = auto_h && ( split_pending || t_results->width() != split_width );
+   int  height    = t_results->height();
+   bool h_scroll  = false;
+   // without the vertical scroll bar, then with it when the rows are taller than the table
+   for ( int pass = 0; pass < 2; pass++ )
    {
-      h += t_results->rowHeight( i );
+      int avail  = t_results->width() - frame - ( pass ? v_bar : 0 );
+      int result = max( avail - others, result_min );
+      t_results->setColumnWidth( last, result );
+      t_results->resizeRowsToContents();
+      h_scroll = others + result > avail;
+      int rows_all = 0;
+      int rows_six = 0;
+      for ( int i = 0; i < t_results->rowCount(); i++ )
+      {
+         rows_all += t_results->rowHeight( i );
+         rows_six += i < 6 ? t_results->rowHeight( i ) : 0;
+      }
+      int around = header + frame + ( h_scroll ? h_bar : 0 );
+      if ( fit_rows )
+      {
+         height = min( around + rows_six, max( split_h - 300, around + line ) );
+      }
+      else if ( auto_h )
+      {
+         height = max( min( split_fitted, split_h - plot->minimumHeight() ), around + line );
+      }
+      if ( around + rows_all <= height )
+      {
+         break;
+      }
    }
-   if ( others + result > avail )
+   t_results->setMinimumHeight( header + frame + ( h_scroll ? h_bar : 0 ) + line );
+   if ( fit_rows )
    {
-      h += t_results->horizontalScrollBar()->sizeHint().height();
+      split_pending = false;
+      split_width   = t_results->width();
+      split_fitted  = height;
    }
-   t_results->setFixedHeight( h );
+   if ( auto_h && height != sizes[ 0 ] )
+   {
+      qs_split->setSizes( QList < int >() << height << split_h - height );
+   }
    sizing_table = false;
 }
 
@@ -429,6 +518,39 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::resizeEvent( QResizeEvent * e )
 {
    QFrame::resizeEvent( e );
    QTimer::singleShot( 0, this, SLOT( size_table() ) );
+}
+
+// from now on the table keeps the height set by the handle; the Result's width follows the vertical scroll bar
+void US_Hydrodyn_Saxs_Buffer_Upturn::split_handle_moved( int, int )
+{
+   split_moved = true;
+   QTimer::singleShot( 0, this, SLOT( size_table() ) );
+}
+
+// The wrapped texts (the explanation above and the status line) kept at least as tall as their lines at their
+// width: a label's minimum height does not follow its width, and the window's minimum height is the sum of its parts'
+// minimums, so that the window could otherwise be made too short for what it holds (the plot over the buttons)
+void US_Hydrodyn_Saxs_Buffer_Upturn::fit_texts()
+{
+   if ( !isVisible() )
+   {
+      return;
+   }
+   QLabel * texts[] = { lbl_info, lbl_status };
+   for ( int k = 0; k < 2; k++ )
+   {
+      texts[ k ]->setMinimumHeight( texts[ k ]->heightForWidth( texts[ k ]->width() ) );
+   }
+}
+
+// a text or a part changed its size: the wrapped texts' heights again (a change of width: size_table)
+bool US_Hydrodyn_Saxs_Buffer_Upturn::event( QEvent * e )
+{
+   if ( e->type() == QEvent::LayoutRequest )
+   {
+      QTimer::singleShot( 0, this, SLOT( fit_texts() ) );
+   }
+   return QFrame::event( e );
 }
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::inputs_changed()
@@ -919,6 +1041,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::fit()
       it_result->setToolTip( result );
       t_results->setItem( k, 10, it_result );
    }
+   split_pending = true;
    size_table();
    lbl_status->setText( QString( us_tr( "%1 of %2 curve(s) have an upturn to correct." ) ).arg( n_corr ).arg( files.size() )
                         + ( n_poor
