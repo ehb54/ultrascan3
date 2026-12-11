@@ -79,10 +79,8 @@ class US_UTIL_EXTERN US_RunImportSave
             bool begin( QString& error );
             //! True when begin opened or joined a transaction.
             bool atomic() const;
-            //! Takes the run in the open transaction before the experiment is saved: the replace refuses the import when the
-            //! run's revision is no longer \p base's, and its lock holds the run until the end. The experiment save changes the
-            //! revision, so this is the only point where the read revision can still be compared.
-            //! Does nothing without an open transaction, a valid \p base for \p experimentID or a stored run. False with the reason in \p error.
+            //! Locks the run and refuses the import if its revision is no longer \p base's; it must run before the experiment save.
+            //! Does nothing without an open transaction, a valid \p base or a stored run. False with the reason in \p error.
             bool claimRun( const RunBase& base, int experimentID, QString& error );
             //! Commits an owned transaction. On false the outcome is unknown or the commit was refused, and \p error says which.
             bool commit( QString& error );

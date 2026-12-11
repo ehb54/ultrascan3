@@ -97,7 +97,7 @@ class US_UTIL_EXTERN US_AnalyteSave
 
       //! Saves through the atomic routine; an edit that changes nothing is not sent and no local file is written.
       //! A new GUID is used when \p requestKey is empty.
-      //! \p inImport saves inside the caller's open transaction (save_analyte_in_import).
+      //! \p inImport saves in the caller's open transaction.
       static SaveResult save( IUS_DB2* db, const US_Analyte& analyte, int ownerID, const US_Analyte* stored = nullptr,
                               qulonglong expectedRevision = 0, const QString& requestKey = QString(), bool inImport = false );
 };

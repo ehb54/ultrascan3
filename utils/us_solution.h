@@ -109,7 +109,7 @@ class US_UTIL_EXTERN US_Solution
       bool                   saveToDisk( void );
 
       //! \brief    Stores the buffer and analytes the database does not hold yet.
-      //! \param    inImport Inside a run import's transaction, through the in-import entries when the server has them
+      //! \param    inImport Save in the import's open transaction
       //! \return   OK, NO_BUFFER, NO_ANALYTE or a failed query's status
       int saveConstituents   ( IUS_DB2*, bool inImport = false );
 

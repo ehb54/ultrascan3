@@ -111,7 +111,7 @@ class US_UTIL_EXTERN US_BufferSave
 
       //! The desktop save: atomic or legacy as the server allows, then the spectrum and the local copy.
       //! A new buffer is saved private for the investigator in the settings.
-      //! \p inImport saves inside the caller's open transaction, through save_buffer_in_import when the server has it.
+      //! \p inImport saves in the caller's open transaction when the server has the in-import entry.
       static Report saveForDesktop( IUS_DB2*        db,
                                     US_Buffer&      buffer,
                                     const US_Buffer* original,
