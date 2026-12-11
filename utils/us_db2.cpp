@@ -754,6 +754,17 @@ int US_DB2::statusQueryRow( const QStringList&, QStringList& firstRow )
    return 0;
 }
 #else
+// One result row as strings, NULL as empty
+static QStringList rowStrings( MYSQL_ROW row, unsigned int ncols )
+{
+   QStringList cols;
+   for ( unsigned int ii = 0; ii < ncols; ii++ )
+   {
+      cols << ( row[ii] != NULL ? QString::fromUtf8( row[ii] ) : QString() );
+   }
+   return cols;
+}
+
 int US_DB2::statusQueryRow( const QStringList& arguments, QStringList& firstRow )
 {
    firstRow.clear();
@@ -777,11 +788,7 @@ int US_DB2::statusQueryRow( const QStringList& arguments, QStringList& firstRow 
       row = mysql_fetch_row( result );
       if ( row != NULL )
       {
-         const unsigned int ncols = mysql_num_fields( result );
-         for ( unsigned int ii = 0; ii < ncols; ii++ )
-         {
-            firstRow << ( row[ii] != NULL ? QString::fromUtf8( row[ii] ) : QString() );
-         }
+         firstRow = rowStrings( row, mysql_num_fields( result ) );
          db_errno = atoi( row[0] );
       }
       mysql_free_result( result );
@@ -825,12 +832,7 @@ int US_DB2::statusQueryRows( const QStringList& arguments, QStringList& firstRow
          const unsigned int ncols = mysql_num_fields( result );
          while ( ( row = mysql_fetch_row( result ) ) != NULL )
          {
-            QStringList one;
-            for ( unsigned int ii = 0; ii < ncols; ii++ )
-            {
-               one << ( row[ii] != NULL ? QString::fromUtf8( row[ii] ) : QString() );
-            }
-            rows << one;
+            rows << rowStrings( row, ncols );
          }
          mysql_free_result( result );
          result = NULL;
