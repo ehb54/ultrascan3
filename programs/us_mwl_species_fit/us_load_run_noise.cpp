@@ -1,15 +1,15 @@
 //! \file us_load_run_noise.cpp
 
+#include "us_db_provider.h"
 #include <QtGui>
 
-#include "us_load_run_noise.h"
-#include "us_license_t.h"
-#include "us_license.h"
-#include "us_settings.h"
 #include "us_gui_settings.h"
-#include "us_passwd.h"
-#include "us_util.h"
 #include "us_investigator.h"
+#include "us_license.h"
+#include "us_license_t.h"
+#include "us_load_run_noise.h"
+#include "us_settings.h"
+#include "us_util.h"
 
 
 // Constructor
@@ -148,12 +148,15 @@ int US_LoadRunNoise::scan_db( const QString runID )
    QVector< QDateTime > vNntimes;
    QVector< QString   > vNdescrs;
 
-   US_Passwd pw;
-   dbP            = new US_DB2( pw.getPasswd() );
-DbgLv(1) << "LRNoi:scdb:  dbP" << dbP << "invID" << invID << "runID" << runID;
+   dbP_owned = US_DBProvider::open();
+   dbP       = dbP_owned.get();
+   DbgLv( 1 ) << "LRNoi:scdb:  dbP" << dbP << "invID" << invID << "runID" << runID;
 
    if ( dbP->lastErrno() != US_DB2::OK )
+   {
+      dbP = NULL;
       return 0;
+   }
 
    query.clear();
    query << "get_edit_desc_by_runID" << invID << runID;
@@ -373,6 +376,9 @@ DbgLv(1) << "LRNoi:scdb: krnois" << krnois;
 // Build a list of latest edit GUIDs and related noises from local files
 int US_LoadRunNoise::scan_disk( const QString runID )
 {
+   // The noises are now read from their files
+   dbP = NULL;
+
    QVector< QString   > vNedtIDs;     // Noise info vectors
    QVector< QString   > vNedtGIs;
    QVector< QString   > vNnoiIDs;

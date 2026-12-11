@@ -97,6 +97,7 @@ TEST_F( US_DB2_LiveConnectAuthenticated, ConnectsOnlyWhenValidateUserAcceptsTheC
    error.clear();
    EXPECT_FALSE( refused.connectAuthenticated( host, name, user, password, "guid-1", "wrong", error ) );
    EXPECT_FALSE( error.isEmpty() );
+   EXPECT_FALSE( refused.isConnected() );
 }
 #endif
 } // namespace

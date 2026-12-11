@@ -30,26 +30,25 @@
 #include "../us_reporter_gmp/us_reporter_gmp.h"
 #include "../us_esigner_gmp/us_esigner_gmp.h"
 
-#include "us_protocol_util.h"
-#include "us_project_gui.h"
-#include "us_editor.h"
-#include "us_settings.h"
-#include "us_gui_settings.h"
-#include "us_investigator.h"
-#include "us_util.h"
-#include "us_rotor.h"
-#include "us_solution.h"
-#include "us_passwd.h"
 #include "us_db2.h"
+#include "us_editor.h"
+#include "us_gui_settings.h"
 #include "us_hardware.h"
-#include "us_select_runs.h"
-#include "us_plot.h"
-#include "us_select_item.h"
-#include "us_license_t.h"
+#include "us_investigator.h"
 #include "us_license.h"
+#include "us_license_t.h"
 #include "us_local_server.h"
+#include "us_plot.h"
+#include "us_project_gui.h"
+#include "us_protocol_util.h"
 #include "us_report_gmp.h"
 #include "us_report_gui.h"
+#include "us_rotor.h"
+#include "us_select_item.h"
+#include "us_select_runs.h"
+#include "us_settings.h"
+#include "us_solution.h"
+#include "us_util.h"
 
 
 class US_ComProjectMain;
@@ -125,9 +124,9 @@ class US_InitDialogueGui : public US_WidgetsDialog
     bool isOperRev( int, QString );
     QMap < QString, QString > read_autoflow_record( int );
     QMap < QString, QString > read_autoflow_failed_record( QString );
-    int list_all_autoflow_records( QList< QStringList >&, US_DB2* );
-    
-    void read_optima_machines( US_DB2* = 0 ); 
+    int                             list_all_autoflow_records( QList<QStringList>&, IUS_DB2* );
+
+    void                            read_optima_machines( IUS_DB2* = 0 );
     QList< QMap<QString, QString> > instruments;
     QMap<QString, QString> selectCurrentOptima( QString );
 

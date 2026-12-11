@@ -3,6 +3,7 @@
 #include "us_analysis_profile.h"
 #include "us_ana_profile_load_gui.h"
 #include "us_datafiles.h"
+#include "us_db_provider.h"
 #include "us_license.h"
 #include "us_report_gmp.h"
 #include "us_sleep.h"
@@ -228,8 +229,7 @@ void US_AnalysisProfileGui::inherit_protocol( US_RunProtocol* iProto )
    const bool                   same_profile = have_profile_snapshot && sameEditedProfile( profile_protocol, requested );
    // Re-read the saved profile on a protocol switch or when there is no cached XML.
    const bool                   read_saved   = ap_xml.isEmpty() || !same_profile;
-   US_Passwd                    pw;
-   QScopedPointer<US_DB2>       db;
+   std::unique_ptr<IUS_DB2>     db;
 
    US_AnaProfileLoader::Options options;
    options.abde       = abde_mode_aprofile;
@@ -239,8 +239,8 @@ void US_AnalysisProfileGui::inherit_protocol( US_RunProtocol* iProto )
    options.xml        = same_profile ? ap_xml : QString();
    options.connect    = [&]() -> IUS_DB2*
    {
-      db.reset( new US_DB2( pw.getPasswd() ) );
-      return db.data();
+      db = US_DBProvider::open();
+      return db.get();
    };
 
    const US_AnaProfileLoader::Result result = US_AnaProfileLoader::load( requested, nullptr, options );
@@ -2402,22 +2402,22 @@ void US_AnaprofPan2DSA::cust_grid_clicked( )
   QString m_guid = model.modelGUID;
 
   //also get modelID from GUID
-  US_Passwd pw;
-  US_DB2    db( pw.getPasswd() );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Could not connect to database \n" ) +  db.lastError() );
-      return;
-    }
+  auto    db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+     return;
+  }
   QStringList q;
   q << "get_modelID" << m_guid;
-  db.query( q );
-  if ( db.lastErrno() != US_DB2::OK )
-    return;
-  db.next();
-  QString m_id = db.value( 0 ).toString();
+  db->query( q );
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     return;
+  }
+  db->next();
+  QString m_id = db->value( 0 ).toString();
 
   //assign
   QString m_id_name = m_id + ":" + m_desc;  
