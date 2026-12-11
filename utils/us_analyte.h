@@ -83,6 +83,9 @@ class US_UTIL_EXTERN US_Analyte
       //! a confirmed commit; when it fails, the DB keeps the analyte.
       int  write( bool, const QString&, IUS_DB2* = 0 );
 
+      //! Write the local copy in the data directory's analytes folder; message says what failed.
+      int  write_local_copy( void );
+
       //! Read/write XML through a caller-owned, already-open device.
       //! Consume from the current position; never open, close or flush the device.
       //! Read the requested GUID, or the first analyte when guid is empty.

@@ -11,6 +11,7 @@
 #include "us_db2.h"
 #include "us_constants.h"
 #include "us_analyte.h"
+#include "us_analyte_save.h"
 #include <qwt_counter.h>
 
 #include "us_minimize.h"
@@ -247,6 +248,7 @@ class US_GUI_EXTERN US_AnalyteMgrNew : public US_Widgets
 
       US_Analyte*   analyte;
       US_Analyte    orig_analyte;
+      QString       pendingKey;
       
       QPushButton*  pb_sequence;
       QPushButton*  pb_spectrum;
@@ -401,6 +403,7 @@ class US_GUI_EXTERN US_AnalyteMgrEdit : public US_Widgets
 
       US_Analyte*   analyte;
       US_Analyte    orig_analyte;
+      US_AnalyteSave::Base edit_base;
 
       QPushButton*  pb_accept;
       QLineEdit*    le_descrip;

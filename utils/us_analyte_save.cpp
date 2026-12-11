@@ -1,5 +1,6 @@
 //! \file us_analyte_save.cpp
 #include "us_analyte_save.h"
+#include "us_settings.h"
 #include "us_util.h"
 
 #include <QJsonArray>
@@ -284,4 +285,189 @@ US_AnalyteSave::SaveResult US_AnalyteSave::save( IUS_DB2* db, const US_Analyte& 
    result.analyteGUID = db->value( 2 ).toString();
    result.revision    = db->value( 3 ).toULongLong();
    return result;
+}
+
+US_AnalyteSave::Mode US_AnalyteSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+{
+   if ( queried && outcome == "OK" && operations.contains( Operation( "save_analyte", contractVersion ) ) )
+   {
+      return Atomic;
+   }
+   return Legacy;
+}
+
+US_AnalyteSave::Mode US_AnalyteSave::chooseMode( IUS_DB2* db )
+{
+   db->resultQuery( QStringList( "analyte_save_capabilities" ) );
+   if ( db->lastErrno() != IUS_DB2::OK )
+   {
+      return Legacy;
+   }
+
+   QString          outcome;
+   QList<Operation> operations;
+   while ( db->next() )
+   {
+      outcome = db->value( 0 ).toString();
+      if ( outcome == "OK" )
+      {
+         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
+      }
+   }
+   return modeFromCapabilities( true, outcome, operations );
+}
+
+namespace
+{
+   US_AnalyteSave::Base readStored( IUS_DB2* db, int analyteID )
+   {
+      US_AnalyteSave::Base base;
+
+      db->query( QStringList{ "get_analyte_info", QString::number( analyteID ) } );
+      if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+      {
+         return base;
+      }
+      base.ownerID = db->value( 8 ).toInt();
+
+      db->resultQuery( QStringList{ "get_analyte_revision", QString::number( analyteID ) } );
+      if ( db->lastErrno() != IUS_DB2::OK || !db->next() || db->value( 0 ).toString() != "OK" )
+      {
+         return base;
+      }
+      base.revision = db->value( 1 ).toULongLong();
+      base.valid    = base.ownerID > 0;
+      return base;
+   }
+
+   US_AnalyteSave::Report failure( const QString& text )
+   {
+      US_AnalyteSave::Report report;
+      report.title = QObject::tr( "Analyte Save Error" );
+      report.text  = text;
+      return report;
+   }
+} // namespace
+
+US_AnalyteSave::Base US_AnalyteSave::readBase( IUS_DB2* db, int analyteID )
+{
+   return chooseMode( db ) == Atomic ? readStored( db, analyteID ) : Base();
+}
+
+US_AnalyteSave::Report US_AnalyteSave::reportForLegacyCode( int code, const QString& message, const QString& dbError )
+{
+   Report report;
+   report.stored = code == IUS_DB2::OK;
+   if ( !report.stored )
+   {
+      report.title = QObject::tr( "Analyte Save Error" );
+      report.text  = QObject::tr( "The analyte save did not finish:\n" ) + QObject::tr( "(Return Code = %1 ) " ).arg( code ) + message +
+                    "\n" + dbError;
+   }
+   return report;
+}
+
+US_AnalyteSave::Report US_AnalyteSave::reportForResult( const SaveResult& result )
+{
+   Report report;
+   report.stored = result.stored() || result.outcome == "UNCHANGED";
+   if ( report.stored )
+   {
+      return report;
+   }
+
+   report.title = QObject::tr( "Analyte Save Error" );
+   if ( result.outcome == "STALE_REVISION" )
+   {
+      report.text = QObject::tr( "The analyte has changed since it was read, so nothing was saved.\n"
+                                 "Cancel, select it again and repeat the change." );
+   }
+   else if ( result.outcome == "DUPLICATE_GUID" )
+   {
+      report.text = QObject::tr( "An analyte with this GUID already exists, so nothing was saved." );
+   }
+   else if ( result.outcome == "NOT_FOUND" )
+   {
+      report.text = QObject::tr( "The analyte no longer exists, so nothing was saved." );
+   }
+   else if ( result.outcome == "NOT_PERMITTED" )
+   {
+      report.text = QObject::tr( "Saving this analyte is not permitted for your account." );
+   }
+   else if ( result.outcome == "KEY_CONFLICT" )
+   {
+      report.text = QObject::tr( "This save was already used for another analyte or by another person.\n"
+                                 "Cancel and enter the analyte again." );
+   }
+   else if ( result.outcome == "INCOMPATIBLE_CONTRACT" )
+   {
+      report.text = QObject::tr( "The database does not support this analyte save." );
+   }
+   else if ( result.outcome == "INVALID_PAYLOAD" )
+   {
+      report.text = QObject::tr( "The analyte cannot be saved:\n" ) + result.detail;
+   }
+   else
+   {
+      report.text = QObject::tr( "Error saving the analyte to the database:\n" ) + result.detail;
+   }
+   return report;
+}
+
+US_AnalyteSave::Report US_AnalyteSave::saveForDesktop( IUS_DB2* db, US_Analyte& analyte, const US_Analyte* original, Base* base,
+                                                       const QString& requestKey )
+{
+   if ( chooseMode( db ) == Legacy )
+   {
+      const int code = analyte.write( true, "", db );
+      return reportForLegacyCode( code, analyte.message, db->lastError() );
+   }
+
+   int        ownerID = US_Settings::us_inv_ID();
+   Base       fresh;
+   qulonglong revision = 0;
+   if ( original != nullptr )
+   {
+      if ( base == nullptr || !base->valid )
+      {
+         fresh = readStored( db, original->analyteID.toInt() );
+         if ( !fresh.valid )
+         {
+            return failure( QObject::tr( "The analyte could not be read to save the change:\n" ) + db->lastError() );
+         }
+         if ( base != nullptr )
+         {
+            *base = fresh;
+         }
+      }
+      const Base& use = ( base != nullptr ) ? *base : fresh;
+      ownerID         = use.ownerID;
+      revision        = use.revision;
+   }
+
+   const SaveResult result = save( db, analyte, ownerID, original, revision, requestKey );
+   const Report     report = reportForResult( result );
+   if ( !report.stored )
+   {
+      return report;
+   }
+   if ( result.stored() )
+   {
+      analyte.analyteID = QString::number( result.analyteID );
+      if ( base != nullptr )
+      {
+         base->revision = result.revision;
+      }
+      if ( !analyte.extinction.isEmpty() )
+      {
+         analyte.replace_spectrum        = false;
+         analyte.new_or_changed_spectrum = false;
+      }
+   }
+
+   if ( analyte.write_local_copy() != IUS_DB2::OK )
+   {
+      return failure( QObject::tr( "The analyte save did not finish:\n" ) + analyte.message );
+   }
+   return report;
 }

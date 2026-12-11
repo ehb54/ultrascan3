@@ -24,6 +24,60 @@ class US_UTIL_EXTERN US_AnalyteSave
          bool stored() const { return outcome == "SAVED" || outcome == "REPLAYED"; }
       };
 
+      //! Which save a server supports.
+      enum Mode
+      {
+         Atomic, //!< The server offers save_analyte at this contract version.
+         Legacy  //!< The older procedures; also the answer when the capability check fails.
+      };
+
+      //! The contract version this class speaks.
+      static constexpr int contractVersion = 1;
+
+      //! One operation and contract version pair of analyte_save_capabilities.
+      using Operation = QPair<QString, int>;
+
+      //! The decision from the capability answer: Atomic only for outcome OK and save_analyte at this contract version.
+      static Mode modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations );
+
+      //! Asks analyte_save_capabilities; a missing procedure or a failed call gives Legacy.
+      static Mode chooseMode( IUS_DB2* db );
+
+      //! What an edit is based on, read when the analyte is loaded.
+      struct Base
+      {
+            bool       valid{ false };
+            int        ownerID{ 0 };
+            qulonglong revision{ 0 };
+      };
+
+      //! Reads the owner and revision of a stored analyte; not valid on a legacy server or when a read fails.
+      static Base readBase( IUS_DB2* db, int analyteID );
+
+      //! What the desktop panels show after a save.
+      struct Report
+      {
+            bool    stored{ false }; //!< The database holds the analyte and its local copy is written.
+            QString title;
+            QString text;            //!< Empty when there is nothing to show.
+      };
+
+      //! The message for a legacy US_Analyte::write result.
+      static Report reportForLegacyCode( int code, const QString& message, const QString& dbError );
+
+      //! The message for an atomic save result.
+      static Report reportForResult( const SaveResult& result );
+
+      /*! \brief The desktop save: the atomic save or the legacy one as the server allows, then the local copy.
+          \param analyte     The analyte to store; its analyteID is set when stored.
+          \param original    The analyte as loaded, for an edit; null for a new analyte.
+          \param base        The edit's base from readBase, updated after a save; null for a new analyte.
+          \param requestKey  Kept by the caller across retries of one new analyte; empty for a fresh key.
+          The owner of a new analyte is the investigator in the settings, as before.
+      */
+      static Report saveForDesktop( IUS_DB2* db, US_Analyte& analyte, const US_Analyte* original, Base* base,
+                                    const QString& requestKey = QString() );
+
       //! Decimal text of a finite number, as the request carries it. Empty for a non-finite number.
       static QString formatDecimal( double );
 
