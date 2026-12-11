@@ -793,6 +793,12 @@ void US_DataTree::record_type( int recType, QString& item_act )
 // Format an item action text for a message box
 QString US_DataTree::action_text( QString exstext, QString acttext )
 {
+   QString warn;
+   if ( acttext.contains( "remove" ) && !exstext.startsWith( "Local" ) && cdesc.recType == 1
+        && da_process->raw_remove_is_whole_run() )
+      warn = tr( "<b>On this server a raw data remove deletes all raw data of the run, "
+                 "with their edits and models.</b><br>" );
+
    QString lines = ( selitems.size() == 1 )
                  ?  tr( "This item exists on %1.<br>"
                         "Are you sure you want to proceed with a %2?<ul>" )
@@ -800,7 +806,7 @@ QString US_DataTree::action_text( QString exstext, QString acttext )
                  :  tr( "These items exists on %1.<br>"
                         "Are you sure you want to proceed with %2s?<ul>" )
                     .arg( exstext ).arg( acttext );
-   return lines +
+   return warn + lines +
            tr( "<li><b>No </b> to cancel the action;</li>"
                "<li><b>Yes</b> to proceed with the action.</li></ul>" );
 }
