@@ -3,6 +3,7 @@
 #define US_BUFFER_GUI_H
 
 #include "us_buffer.h"
+#include "us_buffer_save.h"
 #include "us_extern.h"
 #include "us_help.h"
 #include "us_widgets.h"
@@ -171,6 +172,7 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       //! GUID of the buffer being created; kept across failed saves so a
       //!   retry updates anything already stored instead of adding a second buffer
       QString                             pendingGUID;
+      QString                             pendingKey;
 
       QPushButton*  pb_accept;
       QPushButton*  pb_spectrum;
@@ -264,6 +266,7 @@ class US_GUI_EXTERN US_BufferGuiEdit : public US_Widgets
 
       US_Buffer*    buffer;
       US_Buffer     orig_buffer;
+      US_BufferSave::Base edit_base;
 
       QPushButton*  pb_accept;
       QLineEdit*    le_descrip;
