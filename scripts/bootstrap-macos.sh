@@ -497,6 +497,69 @@ else
   fi
 
   # =============================================================================
+  # SEED GNU SOURCE DOWNLOADS
+  # Homebrew no longer builds bottles for Intel macOS (Tier 3), so formulae
+  # updated since then (e.g. automake 1.20, autoconf-archive) build from source.
+  # Their sources come from ftpmirror.gnu.org with ftp.gnu.org as fallback, and
+  # both intermittently time out from CI runners. For formulae without a macOS
+  # bottle for this architecture, put a checksum-verified copy from one of
+  # several GNU mirrors into Homebrew's download cache first. brew uses a cached
+  # file whose checksum matches; if seeding fails, it downloads as usual.
+  # =============================================================================
+  GNU_MIRRORS=(
+    https://ftpmirror.gnu.org
+    https://ftp.gnu.org/gnu
+    https://mirrors.kernel.org/gnu
+    https://mirrors.ocf.berkeley.edu/gnu
+    https://mirror.csclub.uwaterloo.ca/gnu
+  )
+
+  # Prints "<url> <sha256>" when the formula has no macOS bottle for this
+  # architecture, and nothing otherwise.
+  source_without_bottle() {
+    brew info --json=v2 --formula "$1" 2>/dev/null | python3 -c '
+import json, platform, sys
+f = json.load(sys.stdin)["formulae"][0]
+arm = platform.machine() == "arm64"
+files = f.get("bottle", {}).get("stable", {}).get("files", {})
+if not any(not k.endswith("_linux") and k.startswith("arm64_") == arm for k in files):
+    s = f["urls"]["stable"]
+    if s.get("checksum"):
+        print(s["url"], s["checksum"])
+'
+  }
+
+  seed_gnu_source() {
+    local pkg="$1" url sha rel cache mirror tmp
+    read -r url sha < <(source_without_bottle "$pkg" || true) || return 0
+    [ -n "${url:-}" ] && [ -n "${sha:-}" ] || return 0
+    case "$url" in
+      https://ftpmirror.gnu.org/*) rel="${url#https://ftpmirror.gnu.org/}" ;;
+      https://ftp.gnu.org/gnu/*)   rel="${url#https://ftp.gnu.org/gnu/}" ;;
+      *) return 0 ;;
+    esac
+    cache="$(brew --cache --build-from-source --formula "$pkg" 2>/dev/null)" || return 0
+    [ -n "$cache" ] || return 0
+    [ -f "$cache" ] && return 0
+    mkdir -p "$(dirname "$cache")"
+    tmp="${cache}.us3-seed"
+    for mirror in "${GNU_MIRRORS[@]}"; do
+      if curl -fsSL --connect-timeout 10 --max-time 180 --retry 2 -o "$tmp" "${mirror}/${rel}" \
+         && [ "$(shasum -a 256 "$tmp" | awk '{print $1}')" = "$sha" ]; then
+        mv -f "$tmp" "$cache"
+        log "Seeded the $pkg source from ${mirror}."
+        return 0
+      fi
+    done
+    rm -f "$tmp"
+    warn "Could not seed the $pkg source from a GNU mirror; brew will download it itself."
+  }
+
+  for pkg in "${PKGS_TO_INSTALL[@]}"; do
+    seed_gnu_source "$pkg" || true
+  done
+
+  # =============================================================================
   # INSTALL
   # =============================================================================
   if [ "$NON_INTERACTIVE" = true ]; then
