@@ -92,6 +92,10 @@ bool US_SharedRun::needsAcceptance( bool sharedProtocol, int investigatorID, int
    return sharedProtocol || investigatorID != signedInID;
 }
 
+// Server statuses for a protocol that is gone or changed since it was loaded
+static const int PROTOCOL_MISSING = 526;
+static const int PROTOCOL_CHANGED = 561;
+
 QString US_SharedRun::statusText( int status )
 {
    switch ( status )
@@ -102,9 +106,9 @@ QString US_SharedRun::statusText( int status )
          return QObject::tr( "This submission was already accepted with different contents." );
       case IUS_DB2::CONSTRAINT_FAILED:
          return QObject::tr( "The submission request was incomplete." );
-      case 526:
+      case PROTOCOL_MISSING:
          return QObject::tr( "The protocol no longer exists." );
-      case 561:
+      case PROTOCOL_CHANGED:
          return QObject::tr( "The protocol has changed since it was loaded. Load it again and review it." );
       default:
          return QObject::tr( "The run was not accepted (status %1)." ).arg( status );
@@ -229,7 +233,7 @@ bool US_SharedRun::deleteImpact( int experimentID, DeleteImpact* impact, IUS_DB2
 QString US_SharedRun::impactText( const DeleteImpact& impact )
 {
    // What goes with the raw data, in the server's order, with the label shown to the person
-   static const QList<QPair<QString, QString>> labels = { { "editedData", QObject::tr( "edited data" ) },
+   const QList<QPair<QString, QString>>        labels = { { "editedData", QObject::tr( "edited data" ) },
                                                           { "model", QObject::tr( "models" ) },
                                                           { "noise", QObject::tr( "noise records" ) },
                                                           { "pcsa_modelrecs", QObject::tr( "PCSA model records" ) },
