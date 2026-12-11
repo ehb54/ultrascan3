@@ -276,6 +276,28 @@ TEST( UsSolutionSaveAtomic, AnUnchangedEditIsNotSubmitted )
    EXPECT_EQ( r.outcome.toStdString(), "UNCHANGED" );
 }
 
+TEST( UsSolutionSaveAtomic, AnInvalidPayloadCarriesTheServersDetail )
+{
+   StrictMock<US_DB2_Mock> db;
+   US_Solution             s = makeSolution();
+
+   EXPECT_CALL( db, resultQuery( anyArgs() ) );
+   EXPECT_CALL( db, lastErrno() ).WillRepeatedly( Return( IUS_DB2::OK ) );
+   EXPECT_CALL( db, rawQuery( QString( "SELECT last_error()" ) ) );
+   EXPECT_CALL( db, next() ).WillOnce( Return( true ) ).WillOnce( Return( true ) );
+   EXPECT_CALL( db, value( 0 ) )
+      .WillOnce( Return( QVariant( "INVALID_PAYLOAD" ) ) )
+      .WillOnce( Return( QVariant( "owner_id is not an existing person" ) ) );
+   EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant() ) );
+   EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant() ) );
+   EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant() ) );
+
+   const US_Solution::SaveResult r = s.saveAtomic( &db, 7 );
+
+   EXPECT_EQ( r.outcome.toStdString(), "INVALID_PAYLOAD" );
+   EXPECT_EQ( r.detail.toStdString(), "owner_id is not an existing person" );
+}
+
 TEST( UsSolutionSaveAtomic, AStatementFailureIsReportedWithoutReadingARow )
 {
    StrictMock<US_DB2_Mock> db;

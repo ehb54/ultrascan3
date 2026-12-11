@@ -328,6 +328,15 @@ TEST_F( UsSolutionSaveLive, AnAdminEditsAnotherInvestigatorsSolutionAndItStaysTh
    EXPECT_EQ( QString( "2" ), scalar( "SELECT personID FROM solutionPerson WHERE solutionID = " + id ) );
 }
 
+TEST_F( UsSolutionSaveLive, AnInvalidPayloadReportsTheServersReason )
+{
+   US_Solution s = make( "11111111-aaaa-4bbb-8ccc-000000000031", 0.1, 2.5 );
+   s.analyteInfo[ 1 ].analyte.analyteGUID = kAnalyteA;
+   const US_Solution::SaveResult r = s.saveAtomic( &db, 2 );
+   EXPECT_EQ( r.outcome.toStdString(), "INVALID_PAYLOAD" );
+   EXPECT_FALSE( r.detail.isEmpty() );
+}
+
 TEST_F( UsSolutionSaveLive, TheDesktopSaveFallsBackToTheLegacyProceduresWithoutTheCapabilityCheck )
 {
    US_Settings::set_us_inv_ID( 2 );

@@ -1352,5 +1352,14 @@ US_Solution::SaveResult US_Solution::saveAtomic( IUS_DB2* db, int ownerID, const
    result.solutionID   = db->value( 1 ).toInt();
    result.solutionGUID = db->value( 2 ).toString();
    result.revision     = db->value( 3 ).toULongLong();
+   if ( result.outcome == "INVALID_PAYLOAD" )
+   {
+      // The procedure leaves its reason in the session, not in the result row
+      db->rawQuery( "SELECT last_error()" );
+      if ( db->next() )
+      {
+         result.detail = db->value( 0 ).toString();
+      }
+   }
    return result;
 }
