@@ -1301,7 +1301,7 @@ QString US_Solution::buildSavePayload( int ownerID, const US_Solution* stored, b
 }
 
 US_Solution::SaveResult US_Solution::saveAtomic( IUS_DB2* db, int ownerID, const US_Solution* stored,
-                                                 qulonglong expectedRevision, const QString& requestKey )
+                                                 qulonglong expectedRevision, const QString& requestKey, bool inImport )
 {
    SaveResult result;
 
@@ -1327,7 +1327,7 @@ US_Solution::SaveResult US_Solution::saveAtomic( IUS_DB2* db, int ownerID, const
    }
 
    QStringList q;
-   q << "save_solution"
+   q << ( inImport ? "save_solution_in_import" : "save_solution" )
      << "1"
      << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
      << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )
