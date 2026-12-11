@@ -983,8 +983,9 @@ elseif(BUILD_TESTING AND NOT US3_NO_DB)
     add_subdirectory(programs/us_import_run)
 endif()
 
-# Headless token save: needs only Utils and the database
-if(NOT US3_NO_DB AND NOT US3_PROFILE STREQUAL "HPC")
+# Headless token save: needs only Utils and the database. With the programs
+# suite, programs/CMakeLists.txt adds it with the other program directories.
+if(NOT US3_BUILD_PROGRAMS AND NOT US3_NO_DB AND NOT US3_PROFILE STREQUAL "HPC")
     add_subdirectory(programs/us_token_save)
 endif()
 
