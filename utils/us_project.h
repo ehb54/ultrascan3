@@ -121,8 +121,10 @@ public:
     /*! \brief    Function to delete the current project from the db, if it exists
 
         \param    db For database access, an open database connection
+        \param    error Set to the server's text when it refuses; cleared otherwise
+        \return   OK when deleted or not stored, else the server's status. A refused project is kept as it was.
     */
-    void deleteFromDB( IUS_DB2* db );
+    int deleteFromDB( IUS_DB2* db, QString* error = nullptr );
 
     /*! \brief    Function to find the filename of a project on disk, if it exists.
                   Returns true if successful, false otherwise

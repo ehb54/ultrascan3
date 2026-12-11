@@ -615,7 +615,14 @@ void US_ProjectGui::deleteProject( void )
          return;
       }
 
-      project.deleteFromDB( db.get() );
+      QString error;
+      if ( project.deleteFromDB( db.get(), &error ) != IUS_DB2::OK )
+      {
+         QMessageBox::warning( this,
+               tr( "Delete results" ),
+               error.isEmpty() ? tr( "The project could not be deleted." ) : error );
+         return;
+      }
    }
 
    else

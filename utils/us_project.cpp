@@ -368,8 +368,12 @@ void US_Project::deleteFromDisk( void )
 }
 
 // Function to delete a project from db
-void US_Project::deleteFromDB( IUS_DB2* db )
+int US_Project::deleteFromDB( IUS_DB2* db, QString* error )
 {
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
    QStringList q;
    if ( projectID == 0 )
    {
@@ -393,13 +397,21 @@ void US_Project::deleteFromDB( IUS_DB2* db )
    
       int status = db->statusQuery( q );
       if ( status != IUS_DB2::OK )
+      {
          qDebug() << "MySQL error: " << db->lastError();
+         if ( error != nullptr )
+         {
+            *error = db->lastError();
+         }
+         return status;
+      }
 
    }
 
    clear();
 
    saveStatus = ( saveStatus == BOTH ) ? HD_ONLY : NOT_SAVED;
+   return IUS_DB2::OK;
 }
 
 // Function to find the file name of a project on disk, if it exists
