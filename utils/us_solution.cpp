@@ -411,15 +411,11 @@ bool US_Solution::saveToDisk( void )
    return true;
 }
 
-// Function to save solution information to db
-int US_Solution::saveToDB( int expID, int channelID, IUS_DB2* db )
+// Stores the buffer and analytes the database does not hold yet
+int US_Solution::saveConstituents( IUS_DB2* db )
 {
    QStringList q;
    int status;
-
-   // Save to disk too
-   saveToDisk();
-qDebug() << "SolSvDB: ToDisk complete" << "expID,chnID" << expID << channelID;
 
    if ( ! buffer.GUID.isEmpty() )
    {
@@ -466,6 +462,54 @@ qDebug() << "SolSvDB: anaID stat" << status;
 
       else if ( status != IUS_DB2::OK )
          return status;
+   }
+
+   return IUS_DB2::OK;
+}
+
+// Stores a new or changed spectrum of the stored solution
+int US_Solution::saveSpectrum( IUS_DB2* db )
+{
+   QString compType("Sample");
+   QString valType("molarExtinction");
+   qDebug() << "SampleID for extProfile: " << solutionID;
+   
+   //if ( !extinction.isEmpty() )
+   if ( !extinction.isEmpty() && new_or_changed_spectrum )
+   {
+      // Create the profile, or replace a stored one (whose old values are discarded).
+      QMap<double, double> stored;
+      int profileID = replace_spectrum ? US_ExtProfile::fetch_eprofile( db, solutionID, compType, valType, stored ) : -1;
+
+      // A failed create returns -1; update reports success directly.
+      if ( profileID == -1 ? US_ExtProfile::create_eprofile( db, solutionID, compType, valType, extinction ) < 1
+                           : !US_ExtProfile::update_eprofile( db, profileID, solutionID, compType, valType, extinction ) )
+      { // The spectrum is still new or changed; a later save retries it
+         qDebug() << "extinction profile write failed for solution" << solutionID;
+         return IUS_DB2::DBERROR;
+      }
+
+      replace_spectrum        = false;
+      new_or_changed_spectrum = false;
+   }
+
+   return IUS_DB2::OK;
+}
+
+// Function to save solution information to db
+int US_Solution::saveToDB( int expID, int channelID, IUS_DB2* db )
+{
+   QStringList q;
+   int status;
+
+   // Save to disk too
+   saveToDisk();
+qDebug() << "SolSvDB: ToDisk complete" << "expID,chnID" << expID << channelID;
+
+   const int constituents = saveConstituents( db );
+   if ( constituents != IUS_DB2::OK )
+   {
+      return constituents;
    }
 
    // Make sure we have a solutionGUID
@@ -602,31 +646,11 @@ qDebug() << "SolSvDB: soAna stat" << status << db->lastError();
       }
    }
 
-   /// Write extinctionProfile /////////////////////////////
-   QString compType("Sample");
-   QString valType("molarExtinction");
-   qDebug() << "SampleID for extProfile: " << solutionID;
-   
-   //if ( !extinction.isEmpty() )
-   if ( !extinction.isEmpty() && new_or_changed_spectrum )
+   const int spectrum = saveSpectrum( db );
+   if ( spectrum != IUS_DB2::OK )
    {
-      // Create the profile, or replace a stored one (whose old values are discarded).
-      QMap<double, double> stored;
-      int profileID = replace_spectrum ? US_ExtProfile::fetch_eprofile( db, solutionID, compType, valType, stored ) : -1;
-
-      // A failed create returns -1; update reports success directly.
-      if ( profileID == -1 ? US_ExtProfile::create_eprofile( db, solutionID, compType, valType, extinction ) < 1
-                           : !US_ExtProfile::update_eprofile( db, profileID, solutionID, compType, valType, extinction ) )
-      { // The spectrum is still new or changed; a later save retries it
-         qDebug() << "extinction profile write failed for solution" << solutionID;
-         return IUS_DB2::DBERROR;
-      }
-
-      replace_spectrum        = false;
-      new_or_changed_spectrum = false;
+      return spectrum;
    }
-   ////////////////////////////////////////    
-
 
    saveStatus = BOTH;
 qDebug() << "SolSvDB: END: svstat" << saveStatus;

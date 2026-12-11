@@ -8,6 +8,7 @@
 #include "us_convert.h"
 #include "us_convertio.h"
 #include "us_experiment.h"
+#include "us_solution_save.h"
 #include "us_util.h"
 
 // Generic constructor
@@ -621,12 +622,14 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
          // Solution is not in db, so try to add it
          // figure out channelID later ??
          int diskStatus = US_DB2::NO_SOLUTION;
+         QString saveMessage;
          if ( !triple->solution.solutionGUID.isEmpty() )
          {
             triple->solution.solutionID = 0;
-            diskStatus = triple->solution.saveToDB( ExpData.expID, 
-                                                    channelID,
-                                                    db );
+            const US_SolutionSave::Report saved = US_SolutionSave::saveForDesktop(
+               db, triple->solution, nullptr, nullptr, US_SolutionSave::Import, ExpData.expID, channelID );
+            diskStatus  = saved.status;
+            saveMessage = saved.text;
          }
       
 //qDebug() << "cvio:WrRDB:   dkStat" << diskStatus << US_DB2::NO_SOLUTION;
@@ -640,7 +643,7 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
             error += QObject::tr( solutionNotFoundMessage ).arg( triple->solution.solutionGUID );
 
          else if ( diskStatus != US_DB2::OK )
-            error += QObject::tr( saveSolutionFailedMessage ).arg( db->lastError() );
+            error += QObject::tr( saveSolutionFailedMessage ).arg( saveMessage );
       }
       
       if ( triple->solution.solutionID == 0 )
