@@ -61,6 +61,62 @@ class US_UTIL_EXTERN US_BufferSave
       //! The contract version this class speaks.
       static constexpr int contractVersion = 1;
 
+      //! Which save a server supports.
+      enum Mode
+      {
+         Atomic, //!< The server offers save_buffer at this contract version.
+         Legacy  //!< The older procedures; also the answer when the capability check fails.
+      };
+
+      //! One operation and contract version pair of buffer_save_capabilities.
+      using Operation = QPair<QString, int>;
+
+      //! The decision from the capability answer: Atomic only for outcome OK and save_buffer at this contract version.
+      static Mode modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations );
+
+      //! Asks buffer_save_capabilities; a missing procedure or a failed call gives Legacy.
+      static Mode chooseMode( IUS_DB2* db );
+
+      //! What an edit is based on, read when the buffer is loaded.
+      struct Base
+      {
+            bool       valid{ false };
+            int        ownerID{ 0 };
+            bool       isPrivate{ true };
+            qulonglong revision{ 0 };
+      };
+
+      //! Reads the owner, privacy and revision of a stored buffer; not valid on a legacy server or when a read fails.
+      static Base readBase( IUS_DB2* db, int bufferID );
+
+      //! What the desktop panels show after a save.
+      struct Report
+      {
+            bool    stored{ false };  //!< The database holds the buffer.
+            bool    warning{ false }; //!< Show as a warning, not an error; set with a stored buffer or an unchanged one.
+            QString title;
+            QString text;             //!< Empty when there is nothing to show.
+      };
+
+      //! The message for a legacy saveToDB result code.
+      static Report reportForLegacyCode( int code, const QString& error );
+
+      //! The message for an atomic save result.
+      static Report reportForResult( const Result& result );
+
+      /*! \brief The desktop save: the atomic save or the legacy one as the server allows, then the spectrum and the local copy.
+          \param buffer       The buffer to store; its bufferID is set when stored. Components need their coefficients.
+          \param original     The buffer as loaded, for an edit; null for a new buffer.
+          \param base         The edit's base from readBase, updated after a save; null for a new buffer.
+          \param requestKey   Kept by the caller across retries of one new buffer; empty for a fresh key.
+          The owner of a new buffer is the investigator in the settings and every buffer is saved private, as before.
+      */
+      static Report saveForDesktop( IUS_DB2*        db,
+                                    US_Buffer&      buffer,
+                                    const US_Buffer* original,
+                                    Base*           base,
+                                    const QString&  requestKey = QString() );
+
       //! Map the database's outcome name to a status. An unknown name is DbFailed.
       static Status statusFromOutcome( const QString& outcome );
 

@@ -1,6 +1,7 @@
 //! \file us_buffer_save.cpp
 #include "us_buffer_save.h"
 #include "us_buffer_calc.h"
+#include "us_settings.h"
 #include "us_util.h"
 
 #include <QJsonArray>
@@ -403,4 +404,221 @@ US_BufferSave::Status US_BufferSave::readRevision( IUS_DB2* db, int bufferID, qu
       return fail( QObject::tr( "The buffer may not be read." ), NotPermitted );
    }
    return fail( QObject::tr( "The buffer revision could not be read." ), DbFailed );
+}
+
+US_BufferSave::Mode US_BufferSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+{
+   if ( queried && outcome == "OK" && operations.contains( Operation( "save_buffer", contractVersion ) ) )
+   {
+      return Atomic;
+   }
+   return Legacy;
+}
+
+US_BufferSave::Mode US_BufferSave::chooseMode( IUS_DB2* db )
+{
+   db->resultQuery( QStringList( "buffer_save_capabilities" ) );
+   if ( db->lastErrno() != IUS_DB2::OK )
+   {
+      return Legacy;
+   }
+
+   QString          outcome;
+   QList<Operation> operations;
+   while ( db->next() )
+   {
+      outcome = db->value( 0 ).toString();
+      if ( outcome == "OK" )
+      {
+         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
+      }
+   }
+   return modeFromCapabilities( true, outcome, operations );
+}
+
+namespace
+{
+   US_BufferSave::Base readStored( IUS_DB2* db, int bufferID )
+   {
+      US_BufferSave::Base base;
+
+      db->query( QStringList{ "get_buffer_info", QString::number( bufferID ) } );
+      if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+      {
+         return base;
+      }
+      base.ownerID   = db->value( 7 ).toInt();
+      base.isPrivate = db->value( 8 ).toInt() != 0;
+
+      base.valid = US_BufferSave::readRevision( db, bufferID, base.revision ) == US_BufferSave::Saved && base.ownerID > 0;
+      return base;
+   }
+
+   US_BufferSave::Report failure( const QString& text )
+   {
+      US_BufferSave::Report report;
+      report.title = QObject::tr( "DB Buffer Write Error" );
+      report.text  = text;
+      return report;
+   }
+} // namespace
+
+US_BufferSave::Base US_BufferSave::readBase( IUS_DB2* db, int bufferID )
+{
+   return chooseMode( db ) == Atomic ? readStored( db, bufferID ) : Base();
+}
+
+US_BufferSave::Report US_BufferSave::reportForLegacyCode( int code, const QString& error )
+{
+   Report report;
+   report.stored = code >= 0 || code == -6;
+   if ( code == -6 )
+   {
+      report.warning = true;
+      report.title   = QObject::tr( "Local Buffer Copy Error" );
+      report.text    = QObject::tr( "The buffer was saved to the database, but its local disk copy could not be written.\n"
+                                    "You do not need to save it to the database again.\n\n" ) +
+                    error;
+   }
+   else if ( code < 0 )
+   {
+      // -8: the commit failed and the rollback was confirmed, so nothing was kept.
+      // -10: the rollback could not be confirmed; the error text gives what is known.
+      const QString message =
+         code == -8    ? QObject::tr( "The database commit failed and the save was rolled back, so the buffer was "
+                                      "not stored. You can save it again.\n" )
+         : code == -10 ? QObject::tr( "The buffer save failed and its rollback could not be confirmed, so some of it "
+                                      "may be stored. Check the stored buffer before retrying.\n" )
+                       : QObject::tr( "Error saving the buffer to the database:\n" );
+      report.title = QObject::tr( "DB Buffer Write Error" );
+      report.text  = message + QObject::tr( "(Return Code = %1) " ).arg( code ) + error;
+   }
+   return report;
+}
+
+US_BufferSave::Report US_BufferSave::reportForResult( const Result& result )
+{
+   Report report;
+   report.stored = result.stored() || result.status == Unchanged;
+   if ( report.stored )
+   {
+      return report;
+   }
+
+   report.title = QObject::tr( "DB Buffer Write Error" );
+   switch ( result.status )
+   {
+      case StaleRevision:
+         report.text = QObject::tr( "The buffer has changed since it was read, so nothing was saved.\n"
+                                    "Cancel, select it again and repeat the change." );
+         break;
+      case DuplicateGuid:
+         report.text = QObject::tr( "A buffer with this GUID already exists, so nothing was saved." );
+         break;
+      case NotFound:
+         report.text = QObject::tr( "The buffer no longer exists, so nothing was saved." );
+         break;
+      case NotPermitted:
+         report.text = QObject::tr( "Saving this buffer is not permitted for your account." );
+         break;
+      case ComponentNotFound:
+         report.text = QObject::tr( "A buffer component is not in the database, so nothing was saved." );
+         break;
+      case KeyConflict:
+         report.text = QObject::tr( "This save was already used for another buffer or by another person.\n"
+                                    "Cancel and enter the buffer again." );
+         break;
+      case Unsupported:
+         report.text = QObject::tr( "The database does not support this buffer save." );
+         break;
+      default:
+         report.text = QObject::tr( "Error saving the buffer to the database:\n" ) + result.error;
+         break;
+   }
+   return report;
+}
+
+US_BufferSave::Report US_BufferSave::saveForDesktop( IUS_DB2*         db,
+                                                     US_Buffer&       buffer,
+                                                     const US_Buffer* original,
+                                                     Base*            base,
+                                                     const QString&   requestKey )
+{
+   if ( chooseMode( db ) == Legacy )
+   {
+      QString   error;
+      const int code = buffer.saveToDB( db, "1", &error );
+      return reportForLegacyCode( code, error );
+   }
+
+   Request request;
+   request.buffer     = buffer;
+   request.isPrivate  = true;
+   request.requestKey = requestKey;
+   request.stored     = original;
+
+   // The legacy save keeps the description without its manual marker
+   const int marker = request.buffer.description.indexOf( "  [M]" );
+   if ( marker > 0 )
+   {
+      request.buffer.description = request.buffer.description.left( marker ).simplified();
+   }
+
+   Base fresh;
+   if ( original == nullptr )
+   {
+      request.ownerID = US_Settings::us_inv_ID();
+   }
+   else
+   {
+      if ( base == nullptr || !base->valid )
+      {
+         fresh = readStored( db, original->bufferID.toInt() );
+         if ( !fresh.valid )
+         {
+            return failure( QObject::tr( "The buffer could not be read to save the change:\n" ) + db->lastError() );
+         }
+         if ( base != nullptr )
+         {
+            *base = fresh;
+         }
+      }
+      const Base& use         = ( base != nullptr ) ? *base : fresh;
+      request.ownerID          = use.ownerID;
+      request.storedPrivate    = use.isPrivate;
+      request.expectedRevision = use.revision;
+   }
+
+   const Result result = save( db, request );
+   const Report report = reportForResult( result );
+   if ( !report.stored )
+   {
+      return report;
+   }
+   if ( result.stored() )
+   {
+      buffer.bufferID = QString::number( result.bufferID );
+      if ( base != nullptr )
+      {
+         base->revision = result.revision;
+      }
+   }
+
+   if ( !buffer.writeProfile( db ) )
+   { // The buffer is stored; a save repeated from the panel retries the spectrum
+      return failure( QObject::tr( "The buffer was saved, but its spectrum could not be saved.\n"
+                                   "Save again to retry the spectrum." ) );
+   }
+   if ( !buffer.extinction.isEmpty() && buffer.new_or_changed_spectrum )
+   {
+      buffer.replace_spectrum        = false;
+      buffer.new_or_changed_spectrum = false;
+   }
+
+   QString file;
+   if ( !buffer.writeLocalCopy( &file ) )
+   {
+      return reportForLegacyCode( -6, QObject::tr( "Could not write local buffer file: %1" ).arg( file ) );
+   }
+   return report;
 }
