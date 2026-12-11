@@ -297,6 +297,110 @@ TEST_F( RunImportSaveTest, ScopeReportsATransactionThatCannotStart )
    EXPECT_FALSE( scope.atomic() );
 }
 
+TEST_F( RunImportSaveTest, TheRunRevisionIsReadWithGetRunRevision )
+{
+   db.rowsFor["get_run_revision"] << ( QStringList() << "OK" << "42" );
+
+   const auto base = US_RunImportSave::readRunBase( &db, 11 );
+
+   EXPECT_TRUE( base.valid );
+   EXPECT_EQ( base.experimentID, 11 );
+   EXPECT_EQ( base.revision, 42u );
+   EXPECT_EQ( db.argsFor["get_run_revision"], ( QStringList{ "get_run_revision", "11" } ) );
+}
+
+TEST_F( RunImportSaveTest, NoRunRevisionIsReadForARefusedMissingOrUnstoredRun )
+{
+   for ( const QString outcome : { "NOT_FOUND", "NOT_PERMITTED" } )
+   {
+      ScriptedDb refused;
+      refused.atomicServer();
+      refused.rowsFor["get_run_revision"] << ( QStringList() << outcome << QString() );
+      EXPECT_FALSE( US_RunImportSave::readRunBase( &refused, 11 ).valid ) << outcome.toStdString();
+   }
+
+   ScriptedDb missing;
+   missing.atomicServer();
+   missing.fail( "get_run_revision" );
+   EXPECT_FALSE( US_RunImportSave::readRunBase( &missing, 11 ).valid ) << "a server without the procedure keeps today's behavior";
+
+   EXPECT_FALSE( US_RunImportSave::readRunBase( &db, 0 ).valid );
+   EXPECT_FALSE( db.called.contains( "get_run_revision" ) ) << "a new run has no revision";
+
+   ScriptedDb legacy;
+   EXPECT_FALSE( US_RunImportSave::readRunBase( &legacy, 11 ).valid );
+   EXPECT_FALSE( legacy.called.contains( "get_run_revision" ) );
+}
+
+TEST_F( RunImportSaveTest, ClaimingARunPassesItsRevisionToTheReplace )
+{
+   db.rowsFor["get_run_revision"] << ( QStringList() << "OK" << "42" );
+   const auto base = US_RunImportSave::readRunBase( &db, 11 );
+
+   US_RunImportSave::Scope scope( &db );
+   QString                 error;
+   ASSERT_TRUE( scope.begin( error ) );
+   db.called.clear();
+
+   EXPECT_TRUE( scope.claimRun( base, 11, error ) ) << error.toStdString();
+
+   EXPECT_EQ( db.called, QStringList{ "replace_run_data_in_import" } );
+   EXPECT_EQ( db.argsFor["replace_run_data_in_import"].value( 3 ), QString( "42" ) );
+}
+
+TEST_F( RunImportSaveTest, AStaleClaimIsRefusedWithAClearMessageAndWritesNothing )
+{
+   db.refuseReplace( "STALE_REVISION", "the run changed since it was read" );
+   US_RunImportSave::RunBase base;
+   base.experimentID = 11;
+   base.valid        = true;
+   base.revision     = 41;
+
+   US_RunImportSave::Scope scope( &db );
+   QString                 error;
+   ASSERT_TRUE( scope.begin( error ) );
+
+   EXPECT_FALSE( scope.claimRun( base, 11, error ) );
+
+   EXPECT_TRUE( error.contains( "changed since it was read" ) ) << error.toStdString();
+   EXPECT_TRUE( error.contains( "import was undone" ) ) << error.toStdString();
+   EXPECT_FALSE( db.called.contains( "new_rawData" ) );
+   EXPECT_TRUE( scope.rollback( error ) );
+   EXPECT_EQ( db.txn, ( QStringList{ "begin", "rollback" } ) );
+}
+
+TEST_F( RunImportSaveTest, ClaimingDoesNothingWithoutAnAtomicScopeAValidRevisionOrTheSameRun )
+{
+   US_RunImportSave::RunBase base;
+   base.experimentID = 11;
+   base.valid        = true;
+   base.revision     = 41;
+   QString error;
+
+   ScriptedDb              legacy;
+   US_RunImportSave::Scope legacyScope( &legacy );
+   ASSERT_TRUE( legacyScope.begin( error ) );
+   EXPECT_TRUE( legacyScope.claimRun( base, 11, error ) );
+   EXPECT_TRUE( legacy.called.contains( "replace_run_data_in_import" ) == false );
+
+   US_RunImportSave::Scope scope( &db );
+   ASSERT_TRUE( scope.begin( error ) );
+   db.called.clear();
+   EXPECT_TRUE( scope.claimRun( US_RunImportSave::RunBase(), 11, error ) ) << "no revision was read";
+   EXPECT_TRUE( scope.claimRun( base, 12, error ) ) << "the revision belongs to another run";
+   EXPECT_TRUE( scope.claimRun( base, 0, error ) ) << "a new run";
+   EXPECT_TRUE( db.called.isEmpty() );
+}
+
+TEST_F( RunImportSaveTest, AStaleRevisionMessageSaysTheRunChangedAndWhatToDo )
+{
+   US_RunImportSave::ReplaceResult result;
+   result.outcome = "STALE_REVISION";
+   const QString text = US_RunImportSave::messageForResult( result );
+   EXPECT_TRUE( text.contains( "changed since it was read" ) ) << text.toStdString();
+   EXPECT_TRUE( text.contains( "Load the run again" ) ) << text.toStdString();
+}
+
 TEST_F( RunImportSaveTest, TheExperimentsProjectIsSavedThroughTheInImportEntryInTheImportsTransaction )
 {
    db.txnActive = true;

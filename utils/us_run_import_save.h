@@ -44,6 +44,17 @@ class US_UTIL_EXTERN US_RunImportSave
             }
       };
 
+      //! The run's revision as read with get_run_revision, for the replace to check.
+      struct RunBase
+      {
+            int        experimentID{ 0 }; //!< The run the revision belongs to.
+            bool       valid{ false };    //!< False on a server without get_run_revision, a refusal or a failed read.
+            qulonglong revision{ 0 };
+      };
+
+      //! Reads the revision of a stored run; not valid for a new run, on a legacy server or when the read fails.
+      static RunBase readRunBase( IUS_DB2* db, int experimentID );
+
       //! Removes a run's raw data, edits, models, noise, reports, cells and solution links in the open transaction.
       //! Refused when the run's row version differs from \p expectedRevision; negative skips the check.
       static ReplaceResult replaceRunData( IUS_DB2* db, int experimentID, qlonglong expectedRevision = -1 );
@@ -68,6 +79,11 @@ class US_UTIL_EXTERN US_RunImportSave
             bool begin( QString& error );
             //! True when begin opened or joined a transaction.
             bool atomic() const;
+            //! Takes the run in the open transaction before the experiment is saved: the replace refuses the import when the
+            //! run's revision is no longer \p base's, and its lock holds the run until the end. The experiment save changes the
+            //! revision, so this is the only point where the read revision can still be compared.
+            //! Does nothing without an open transaction, a valid \p base for \p experimentID or a stored run. False with the reason in \p error.
+            bool claimRun( const RunBase& base, int experimentID, QString& error );
             //! Commits an owned transaction. On false the outcome is unknown or the commit was refused, and \p error says which.
             bool commit( QString& error );
             //! Rolls back an owned transaction. False with the reason in \p error when the rollback was not confirmed.

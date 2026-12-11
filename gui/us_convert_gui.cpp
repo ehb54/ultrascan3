@@ -4583,6 +4583,7 @@ DbgLv(1) << "CGui: ldUS3DB: call ldUS3Dk";
 
    saveStatus = BOTH;         // override from loadUS3Disk()
    ExpData.syncOK = true;     // since we just read it from there
+   runBase        = US_RunImportSave::readRunBase( db.get(), ExpData.expID );
 
    enableControls();
 
@@ -9097,6 +9098,14 @@ DbgLv(1) << "DBSv:  files count" << files.size();
       ExpData.expID = expIDBeforeSave;
    };
 
+   QString claimError;
+   if ( !importScope.claimRun( runBase, ExpData.expID, claimError ) )
+   {
+      QMessageBox::warning( this, tr( "Problem saving experiment" ), claimError );
+      abandonImport();
+      return false;
+   }
+
    QApplication::setOverrideCursor( QCursor( Qt::WaitCursor ) );
    le_status->setText( tr( "Saving Experiment to DB ..." ) );
    qApp->processEvents();
@@ -9214,6 +9223,7 @@ DbgLv(1) << "DBSv:  REPEAT disk save for raw IDs";
 
    le_status->setText( tr( "DB data and reports save IS COMPLETE." ) );
    qApp->processEvents();
+   runBase = US_RunImportSave::readRunBase( db.get(), ExpData.expID );   // a later save of this session starts from the stored run
    return true;
 }
 

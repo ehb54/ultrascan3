@@ -427,6 +427,72 @@ TEST_F( UsRunImportSaveLive, AServerWithoutTheInImportEntriesStillSavesTheNewRec
    EXPECT_EQ( runState(), before );
 }
 
+TEST_F( UsRunImportSaveLive, AReImportWithTheCurrentRevisionSucceeds )
+{
+   const auto base = US_RunImportSave::readRunBase( &db, kRun );
+   ASSERT_TRUE( base.valid );
+   EXPECT_GT( base.revision, 0u );
+
+   auto exp = experiment();
+   auto t   = triples( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
+
+   US_RunImportSave::Scope scope( &db );
+   QString                 error;
+   ASSERT_TRUE( scope.begin( error ) ) << error.toStdString();
+   ASSERT_TRUE( scope.claimRun( base, kRun, error ) ) << error.toStdString();
+   // The experiment save moves the revision, so the replace after it cannot compare the one that was read
+   db.rawQuery( "UPDATE experiment SET label = 'changed by the import' WHERE experimentID = 10" );
+   EXPECT_EQ( US_RunImportSave::replaceRunData( &db, kRun, qlonglong( base.revision ) ).outcome, QString( "STALE_REVISION" ) );
+   const QString written = US_ConvertIO::writeRawDataToDB( exp, t, dirPath(), &db );
+   ASSERT_TRUE( written.isEmpty() ) << written.toStdString();
+   ASSERT_TRUE( scope.commit( error ) ) << error.toStdString();
+
+   EXPECT_EQ( scalar( "SELECT label FROM experiment WHERE experimentID = 10" ), QString( "changed by the import" ) );
+   EXPECT_EQ( scalar( "SELECT data FROM rawData WHERE experimentID = 10 AND filename LIKE '%.A.280.auc'" ), QString( "NEWDATA-run-ten.RA.1.A.280.auc" ) );
+   EXPECT_GT( US_RunImportSave::readRunBase( &db, kRun ).revision, base.revision );
+}
+
+TEST_F( UsRunImportSaveLive, AReImportOfARunAnotherSessionChangedIsRefusedAndLeavesThePreviousRunIntact )
+{
+   const auto base = US_RunImportSave::readRunBase( &db, kRun );
+   ASSERT_TRUE( base.valid );
+
+   // A second session re-imports or edits the run after this one read it
+   ASSERT_TRUE( run( dbName, "UPDATE experiment SET label = 'second session' WHERE experimentID = 10" ) );
+   const QString before = runState();
+   auto          exp    = experiment();
+   auto          t      = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
+   const QString none   = newRecordCounts();
+
+   US_RunImportSave::Scope scope( &db );
+   QString                 error;
+   ASSERT_TRUE( scope.begin( error ) ) << error.toStdString();
+   EXPECT_FALSE( scope.claimRun( base, kRun, error ) );
+   EXPECT_TRUE( error.contains( "changed since it was read" ) ) << error.toStdString();
+   EXPECT_TRUE( error.contains( US_RunImportSave::previousKeptMessage ) ) << error.toStdString();
+   ASSERT_TRUE( scope.rollback( error ) ) << error.toStdString();
+
+   EXPECT_EQ( runState(), before ) << "raw data, edits, models, noise, reports, cells and links are as before";
+   EXPECT_EQ( scalar( "SELECT label FROM experiment WHERE experimentID = 10" ), QString( "second session" ) );
+   EXPECT_EQ( newRecordCounts(), none );
+
+   // Read again, the same import is accepted
+   const auto fresh = US_RunImportSave::readRunBase( &db, kRun );
+   ASSERT_TRUE( scope.begin( error ) ) << error.toStdString();
+   EXPECT_TRUE( scope.claimRun( fresh, kRun, error ) ) << error.toStdString();
+   ASSERT_TRUE( scope.rollback( error ) );
+}
+
+TEST_F( UsRunImportSaveLive, AServerWithoutGetRunRevisionImportsWithoutARevision )
+{
+   ASSERT_TRUE( run( dbName, "DROP PROCEDURE get_run_revision" ) );
+   EXPECT_FALSE( US_RunImportSave::readRunBase( &db, kRun ).valid );
+
+   auto exp = experiment();
+   auto t   = triples( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
+   EXPECT_TRUE( US_ConvertIO::writeRawDataToDB( exp, t, dirPath(), &db ).isEmpty() );
+}
+
 TEST_F( UsRunImportSaveLive, AServerWithoutTheProceduresKeepsTheOldBehavior )
 {
    // A nonatomic import: a failure after the first triple leaves the run without its data

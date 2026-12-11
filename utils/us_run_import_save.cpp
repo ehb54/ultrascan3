@@ -52,6 +52,25 @@ US_RunImportSave::ReplaceResult US_RunImportSave::replaceRunData( IUS_DB2* db, i
    return result;
 }
 
+US_RunImportSave::RunBase US_RunImportSave::readRunBase( IUS_DB2* db, int experimentID )
+{
+   RunBase base;
+   if ( experimentID <= 0 || chooseMode( db ) != Atomic )
+   {
+      return base;
+   }
+
+   db->resultQuery( QStringList{ "get_run_revision", QString::number( experimentID ) } );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() || db->value( 0 ).toString() != "OK" )
+   {
+      return base;
+   }
+   base.experimentID = experimentID;
+   base.revision     = db->value( 1 ).toULongLong();
+   base.valid        = true;
+   return base;
+}
+
 QString US_RunImportSave::messageForResult( const ReplaceResult& result )
 {
    const QString& o = result.outcome;
@@ -66,7 +85,7 @@ QString US_RunImportSave::messageForResult( const ReplaceResult& result )
    }
    else if ( o == "STALE_REVISION" )
    {
-      reason = QObject::tr( "The run was changed by someone else after it was read." );
+      reason = QObject::tr( "The run changed since it was read. Load the run again and repeat the import." );
    }
    else if ( o == "TRANSACTION_LOST" )
    {
@@ -166,6 +185,23 @@ bool US_RunImportSave::Scope::begin( QString& error )
 bool US_RunImportSave::Scope::atomic() const
 {
    return active;
+}
+
+bool US_RunImportSave::Scope::claimRun( const RunBase& base, int experimentID, QString& error )
+{
+   error.clear();
+   if ( !active || !base.valid || experimentID <= 0 || base.experimentID != experimentID )
+   {
+      return true;
+   }
+
+   const ReplaceResult replaced = replaceRunData( db, experimentID, qlonglong( base.revision ) );
+   if ( replaced.replaced() )
+   {
+      return true;
+   }
+   error = messageForResult( replaced ) + QObject::tr( previousKeptMessage );
+   return false;
 }
 
 bool US_RunImportSave::Scope::commit( QString& error )
