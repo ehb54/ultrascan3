@@ -431,7 +431,7 @@ class US_GUI_EXTERN US_ProjectGui : public US_WidgetsDialog
 
       QPushButton*            pb_accept;
 
-      bool                           confirmDelete( void );
+      bool                           confirmDelete();
       void                           inUseWarning( const QStringList& );
 
    public slots:

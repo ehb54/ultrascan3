@@ -690,7 +690,7 @@ void US_ProjectGui::deleteProject( void )
 }
 
 // Function to ask the user to confirm deleting the current project
-bool US_ProjectGui::confirmDelete( void )
+bool US_ProjectGui::confirmDelete()
 {
    QString source = generalTab->disk_controls->db() ? tr( "the database" ) : tr( "disk" );
 
@@ -719,9 +719,7 @@ void US_ProjectGui::inUseWarning( const QStringList& runIDs )
    QMessageBox msgBox( QMessageBox::Warning,
                        tr( "Project Not Deleted" ),
                        tr( "Project \"%1\" was not deleted, because %2 experiment(s)\n"
-                           "are linked to it:\n\n   %3\n\n"
-                           "Move them to another project or delete them\n"
-                           "before deleting this project." )
+                           "are linked to it:\n\n   %3" )
                           .arg( project.projectDesc, QString::number( runIDs.size() ), runs ),
                        QMessageBox::Ok,
                        this );
