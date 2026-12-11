@@ -12,6 +12,7 @@
 #include "us_db2.h"
 #include "us_settings.h"
 #include "us_project.h"
+#include "us_project_save.h"
 
 #include <QDir>
 #include <QProcess>
@@ -237,6 +238,73 @@ TEST_F( UsProjectSaveLive, IncumbentSaveToDbStoresTheSameColumns )
    const QString cols = "CONCAT_WS( '|', goals, molecules, purity, expense, bufferComponents, saltInformation, AUC_questions, expDesign, notes, description, status )";
    EXPECT_EQ( scalar( "SELECT " + cols + " FROM project WHERE projectGUID = '" + old.projectGUID + "'" ).toStdString(),
               scalar( "SELECT " + cols + " FROM project WHERE projectGUID = '" + now.projectGUID + "'" ).toStdString() );
+}
+
+TEST_F( UsProjectSaveLive, TheDesktopSaveCreatesAndEditsThroughTheAtomicProcedure )
+{
+   US_Settings::set_us_inv_ID( 2 );
+   ASSERT_EQ( US_ProjectSave::Atomic, US_ProjectSave::chooseMode( &db ) );
+
+   US_Project created = make( "11111111-aaaa-4bbb-8ccc-00000000000a" );
+   const auto made    = US_ProjectSave::saveForDesktop( &db, created, nullptr, nullptr );
+   ASSERT_TRUE( made.stored ) << made.text.toStdString();
+   ASSERT_GT( created.projectID, 0 );
+   const QString id = QString::number( created.projectID );
+   EXPECT_EQ( QString( "2" ), scalar( "SELECT personID FROM projectPerson WHERE projectID = " + id ) );
+
+   US_Project original;
+   ASSERT_EQ( (int) IUS_DB2::OK, original.readFromDB( created.projectID, &db ) );
+   US_ProjectSave::Base base = US_ProjectSave::readBase( &db, created.projectID );
+   ASSERT_TRUE( base.valid );
+   EXPECT_EQ( 2, base.ownerID );
+
+   US_Project edited = original;
+   edited.notes      = "edited";
+   const auto edit   = US_ProjectSave::saveForDesktop( &db, edited, &original, &base );
+   ASSERT_TRUE( edit.stored ) << edit.text.toStdString();
+   EXPECT_EQ( QString( "edited" ), scalar( "SELECT notes FROM project WHERE projectID = " + id ) );
+   EXPECT_EQ( QString( "goals" ), scalar( "SELECT goals FROM project WHERE projectID = " + id ) );
+
+   // The base read before the edit is now old, as when someone else saved in between
+   US_ProjectSave::Base old = base;
+   old.revision             = base.revision - 1;
+   US_Project again         = original;
+   again.notes              = "late";
+   const auto stale         = US_ProjectSave::saveForDesktop( &db, again, &original, &old );
+   EXPECT_FALSE( stale.stored );
+   EXPECT_TRUE( stale.text.contains( "changed since" ) ) << stale.text.toStdString();
+   EXPECT_EQ( QString( "edited" ), scalar( "SELECT notes FROM project WHERE projectID = " + id ) );
+
+   // A project not loaded from the database is edited from a fresh read of its GUID
+   US_Project fromDisk = make( "11111111-aaaa-4bbb-8ccc-00000000000a" );
+   fromDisk.notes      = "from disk";
+   ASSERT_TRUE( US_ProjectSave::saveForDesktop( &db, fromDisk, nullptr, nullptr ).stored );
+   EXPECT_EQ( QString( "from disk" ), scalar( "SELECT notes FROM project WHERE projectID = " + id ) );
+   EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM project" ) );
+}
+
+TEST_F( UsProjectSaveLive, TheDesktopSaveFallsBackToTheLegacyProceduresWithoutTheCapabilityCheck )
+{
+   US_Settings::set_us_inv_ID( 2 );
+   ASSERT_TRUE( run( dbName, "DROP PROCEDURE project_save_capabilities" ) );
+   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::chooseMode( &db ) );
+
+   US_Project created = make( "11111111-aaaa-4bbb-8ccc-00000000000b" );
+   const auto made    = US_ProjectSave::saveForDesktop( &db, created, nullptr, nullptr );
+   ASSERT_TRUE( made.stored ) << made.text.toStdString();
+   ASSERT_GT( created.projectID, 0 );
+   const QString id = QString::number( created.projectID );
+   EXPECT_EQ( QString( "2" ), scalar( "SELECT personID FROM projectPerson WHERE projectID = " + id ) );
+
+   US_Project original;
+   ASSERT_EQ( (int) IUS_DB2::OK, original.readFromDB( created.projectID, &db ) );
+   EXPECT_FALSE( US_ProjectSave::readBase( &db, created.projectID ).valid );
+   US_Project edited = original;
+   edited.notes      = "edited";
+   US_ProjectSave::Base none;
+   ASSERT_TRUE( US_ProjectSave::saveForDesktop( &db, edited, &original, &none ).stored );
+   EXPECT_EQ( QString( "edited" ), scalar( "SELECT notes FROM project WHERE projectID = " + id ) );
+   EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM project" ) );
 }
 #endif
 } // namespace
