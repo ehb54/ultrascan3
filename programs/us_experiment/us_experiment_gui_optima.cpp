@@ -10311,7 +10311,7 @@ bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest
    return true;
 }
 
-// Creates the run and its records. The autoflowID of protocol_details is the new run's, or 0 when none was made.
+// Creates the run and its records; protocol_details changes only when the run is stored.
 bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QString, QString >& protocol_details )
 {
    // Check DB connection
@@ -10324,15 +10324,9 @@ bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QStr
       return false;
    }
 
-   US_GmpRunSave::CreateRequest request;
-   request.variant = variant;
-   request.details = protocol_details;
-   if ( variant == US_GmpRunSave::ProtDev )
-   {
-      request.historyID = protocol_details[ "autoflowID" ].toInt();  // the finished run this one continues
-   }
+   US_GmpRunSave::CreateRequest request = US_GmpRunSave::requestFor( variant, protocol_details );
 
-   //eSign's record and status -- only for GMP !!!
+   // eSign record and status, for a GMP run only
    if ( !mainw->usmode || protocol_details[ "gmpRun" ] == "YES" )
    {
       if ( !fillGmpReview( db.get(), request, variant == US_GmpRunSave::ProtDev ) )
@@ -10343,24 +10337,14 @@ bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QStr
 
    const QString key = gmpRunKeys.keyFor( US_GmpRunSave::keyPayload( request ) );
    const US_GmpRunSave::Result result = US_GmpRunSave::create( db.get(), request, key );
-
-   protocol_details[ "autoflowID" ] = QString::number( result.autoflowID );
-   qDebug() << "Generated AUTOFLOW ID : " << protocol_details[ "autoflowID" ];
+   US_GmpRunSave::recordResult( result, protocol_details );
+   qDebug() << "Generated AUTOFLOW ID : " << result.autoflowID;
 
    if ( !result.stored() )
    {
       const US_GmpRunSave::Report report = US_GmpRunSave::reportForResult( result, false );
       QMessageBox::warning( this, report.title, report.text );
       return false;
-   }
-
-   if ( result.reviewID > 0 )
-   {
-      protocol_details[ "gmpReviewID" ] = QString::number( result.reviewID );
-   }
-   if ( result.statusID > 0 )
-   {
-      protocol_details[ "statusID" ] = QString::number( result.statusID );
    }
    return true;
 }

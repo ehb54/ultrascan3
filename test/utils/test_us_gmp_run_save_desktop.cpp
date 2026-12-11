@@ -235,6 +235,30 @@ TEST( GmpRunSaveKey, AFixedRequestKeepsItsKeyWhateverTheLogTimestampIs )
    EXPECT_NE( key, keys.keyFor( US_GmpRunSave::keyPayload( other ) ) );
 }
 
+TEST( GmpRunSaveKey, AFailedCreateLeavesTheDetailsAndARetryStartsFromThem )
+{
+   QMap<QString, QString> details = request( US_GmpRunSave::ProtDev ).details;
+   details[ "autoflowID" ] = "100";
+   const QMap<QString, QString> before = details;
+
+   Script failing;
+   failing.rows[ "save_gmp_run" ] = { { "INVALID_PAYLOAD", 55, QVariant(), QVariant() } };
+   const US_GmpRunSave::Result bad = US_GmpRunSave::createAtomic( &failing.db, US_GmpRunSave::requestFor( US_GmpRunSave::ProtDev, details ), "k" );
+   US_GmpRunSave::recordResult( bad, details );
+   EXPECT_FALSE( bad.stored() );
+   EXPECT_EQ( before, details );
+
+   const US_GmpRunSave::CreateRequest retry = US_GmpRunSave::requestFor( US_GmpRunSave::ProtDev, details );
+   EXPECT_EQ( 100, retry.historyID );
+
+   Script ok;
+   ok.rows[ "save_gmp_run" ] = { { "SAVED", 200, 13, 14 } };
+   US_GmpRunSave::recordResult( US_GmpRunSave::createAtomic( &ok.db, retry, "k" ), details );
+   EXPECT_EQ( "200", details[ "autoflowID" ].toStdString() );
+   EXPECT_EQ( "13", details[ "gmpReviewID" ].toStdString() );
+   EXPECT_EQ( "14", details[ "statusID" ].toStdString() );
+}
+
 TEST( GmpRunSavePayload, ResetHoldsTheIdsAndNullsForMissingOnes )
 {
    const QJsonObject p = QJsonDocument::fromJson( US_GmpRunSave::resetPayload( resetRequest() ).toUtf8() ).object();

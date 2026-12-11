@@ -112,6 +112,12 @@ class US_UTIL_EXTERN US_GmpRunSave
       //! The payload without the log, whose timestamp changes between attempts; the text a request key is kept for.
       static QString keyPayload( const CreateRequest& request );
 
+      //! The request for \p variant built from the protocol details; a ProtDev run continues the run named by autoflowID.
+      static CreateRequest requestFor( Variant variant, const QMap<QString, QString>& details );
+
+      //! Writes the new run's IDs into \p details when \p result is stored, otherwise leaves them unchanged.
+      static void recordResult( const Result& result, QMap<QString, QString>& details );
+
       //! The JSON payload of reset_gmp_run.
       static QString resetPayload( const ResetRequest& request );
 

@@ -116,6 +116,35 @@ QString US_GmpRunSave::keyPayload( const CreateRequest& request )
    return createPayload( stable );
 }
 
+US_GmpRunSave::CreateRequest US_GmpRunSave::requestFor( Variant variant, const QMap<QString, QString>& details )
+{
+   CreateRequest request;
+   request.variant = variant;
+   request.details = details;
+   if ( variant == ProtDev )
+   {
+      request.historyID = details.value( "autoflowID" ).toInt();
+   }
+   return request;
+}
+
+void US_GmpRunSave::recordResult( const Result& result, QMap<QString, QString>& details )
+{
+   if ( !result.stored() )
+   {
+      return;
+   }
+   details[ "autoflowID" ] = QString::number( result.autoflowID );
+   if ( result.reviewID > 0 )
+   {
+      details[ "gmpReviewID" ] = QString::number( result.reviewID );
+   }
+   if ( result.statusID > 0 )
+   {
+      details[ "statusID" ] = QString::number( result.statusID );
+   }
+}
+
 QString US_GmpRunSave::createPayload( const CreateRequest& request )
 {
    const QMap<QString, QString>& d = request.details;
