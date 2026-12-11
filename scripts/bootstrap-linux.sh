@@ -365,9 +365,9 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   # --- Core build toolchain -------------------------------------------------
   # gcc-c++: the g++ equivalent on RHEL/Rocky — vcpkg checks for c++ compiler
   # gcc-toolset-13: provides GCC 13 on Rocky/RHEL 8 via SCL.
-  #   Rocky 8's default GCC 8.5 is incompatible with Qt 6.10's C++17 noexcept
-  #   correctness checks (static_assert failures in qcomparehelpers.h).
-  #   GCC 13 matches the compiler used on Ubuntu 24.04 and builds Qt 6.10 cleanly.
+  #   Rocky 8's default GCC 8.5 cannot build Qt 6.12: since Qt 6.10 its C++17
+  #   noexcept correctness checks fail (static_assert in qcomparehelpers.h).
+  #   GCC 13 matches the compiler used on Ubuntu 24.04 and builds Qt 6.12 cleanly.
   #   Activation: build-toolchain.sh and build.sh source the toolset environment
   #   before invoking vcpkg.
   # ninja-build: from EPEL — the generator used by every CMake preset
@@ -517,7 +517,7 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   # xcb-util-keysyms-devel: xcb-keysyms — required by Qt xcb syslibs test (CRB)
   # xcb-util-renderutil-devel: xcb-renderutil — required by Qt xcb syslibs test (CRB)
   # xcb-util-wm-devel: xcb-wm — required by Qt xcb syslibs test (CRB)
-  # Qt 6.10 hard-errors if FEATURE_xcb_syslibs=ON but TEST_xcb_syslibs fails;
+  # Qt 6.12 hard-errors if FEATURE_xcb_syslibs=ON but TEST_xcb_syslibs fails;
   # all packages above must be present for the test to pass.
  PKGS_XCB=(
      libxcb-devel
@@ -772,7 +772,7 @@ if [ "$DISTRO_FAMILY" = "rhel" ] && [ -f /opt/rh/gcc-toolset-13/enable ]; then
     ${SUDO:+$SUDO} bash -c "cat > ${GCC13_PROFILE}" <<'EOF'
 # Added by UltraScan3 bootstrap-linux.sh
 # Activates GCC 13 from gcc-toolset-13 for all shells on Rocky/RHEL 8.
-# Rocky 8's default GCC 8.5 cannot build Qt 6.10 (C++17 noexcept failures).
+# Rocky 8's default GCC 8.5 cannot build Qt 6.12 (C++17 noexcept failures).
 source /opt/rh/gcc-toolset-13/enable
 EOF
   fi
