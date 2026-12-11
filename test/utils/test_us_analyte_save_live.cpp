@@ -282,16 +282,17 @@ TEST_F( UsAnalyteSaveLive, ARetryWithTheSameKeyIsReplayedAndAStaleEditIsRefused 
    EXPECT_EQ( QString( "Lysozyme" ), scalar( "SELECT description FROM analyte WHERE analyteGUID = '" + guid + "'" ) );
 }
 
-TEST_F( UsAnalyteSaveLive, RefusesAnExistingGuidAnotherOwnerAndAnotherPersonsAnalyte )
+TEST_F( UsAnalyteSaveLive, RefusesAnExistingGuidAndAnotherPersonsAnalyte )
 {
    const QString guid = "aaaaaaaa-1111-2222-3333-444444444447";
    const auto    one  = US_AnalyteSave::save( &db, protein( guid ), 2 );
    ASSERT_EQ( QString( "SAVED" ), one.outcome );
 
    EXPECT_EQ( QString( "DUPLICATE_GUID" ), US_AnalyteSave::save( &db, protein( guid ), 2 ).outcome );
-   EXPECT_EQ( QString( "NOT_PERMITTED" ),
+   // Any existing person may own a new analyte, as in the legacy save.
+   EXPECT_EQ( QString( "SAVED" ),
               US_AnalyteSave::save( &db, protein( "aaaaaaaa-1111-2222-3333-444444444448" ), 3 ).outcome );
-   EXPECT_EQ( QString( "0" ), scalar( "SELECT COUNT(*) FROM analyte WHERE analyteGUID = 'aaaaaaaa-1111-2222-3333-444444444448'" ) );
+   EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM analyte WHERE analyteGUID = 'aaaaaaaa-1111-2222-3333-444444444448'" ) );
 
    US_Analyte stored;
    ASSERT_EQ( IUS_DB2::OK, stored.load( true, guid, &db ) );
