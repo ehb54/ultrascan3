@@ -13,6 +13,7 @@
 #include <memory>
 
 #include "../us/us_revision.h"
+#include "us_ana_profile_load_gui.h"
 #include "us_calc_matching.h"
 #include "us_calc_range.h"
 #include "us_calc_replicate.h"
@@ -639,46 +640,47 @@ US_ReporterGMP::US_ReporterGMP( QString a_mode ) : US_Widgets()
 //Autoflow: loadRun_auto
 void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details )
 {
-  AProfileGUID       = protocol_details[ "aprofileguid" ];
-  ProtocolName_auto  = protocol_details[ "protocolName" ];
-  invID              = protocol_details[ "invID_passed" ].toInt();
-  runID              = protocol_details[ "runID" ];
-  runName            = protocol_details[ "experimentName" ];
-  FileName           = protocol_details[ "filename" ];
-  intensityID        = protocol_details[ "intensityID" ];
-  AutoflowID_auto    = protocol_details[ "autoflowID" ];
-  analysisIDs        = protocol_details[ "analysisIDs" ];
-  autoflowStatusID   = protocol_details[ "statusID" ];
-  optimaName         = protocol_details[ "OptimaName" ] ;
-  dataSource         = protocol_details[ "dataSource" ] ;
-  expType            = protocol_details[ "expType" ] ;
-  simulatedData      = false;
-  abde_channList. clear();
-  abde_ranges_percents. clear();
-  abde_rmsd. clear();
-  abde_menisc. clear();
-  abde_plots_filenames. clear();
-  abde_data_per_channel. clear();
-  velmwl_channList.clear();
-  velmwl_chan_species.clear();
-  velmwl_chan_guids.clear();
-  velmwl_chan_fname.clear();
-  velmwl_chan_selected_species.clear();
-  editing_time_velmwl.clear();
+   reset_report_panel();
+   AProfileGUID      = protocol_details["aprofileguid"];
+   ProtocolName_auto = protocol_details["protocolName"];
+   invID             = protocol_details["invID_passed"].toInt();
+   runID             = protocol_details["runID"];
+   runName           = protocol_details["experimentName"];
+   FileName          = protocol_details["filename"];
+   intensityID       = protocol_details["intensityID"];
+   AutoflowID_auto   = protocol_details["autoflowID"];
+   analysisIDs       = protocol_details["analysisIDs"];
+   autoflowStatusID  = protocol_details["statusID"];
+   optimaName        = protocol_details["OptimaName"];
+   dataSource        = protocol_details["dataSource"];
+   expType           = protocol_details["expType"];
+   simulatedData     = false;
+   abde_channList.clear();
+   abde_ranges_percents.clear();
+   abde_rmsd.clear();
+   abde_menisc.clear();
+   abde_plots_filenames.clear();
+   abde_data_per_channel.clear();
+   velmwl_channList.clear();
+   velmwl_chan_species.clear();
+   velmwl_chan_guids.clear();
+   velmwl_chan_fname.clear();
+   velmwl_chan_selected_species.clear();
+   editing_time_velmwl.clear();
 
-  prot_details_at_report = protocol_details;
-  
-  QString full_runname = protocol_details[ "filename" ];
-  FullRunName_auto = runName + "-run" + runID;
-  if ( full_runname.contains(",") && full_runname.contains("IP") && full_runname.contains("RI") )
-    {
+   prot_details_at_report = protocol_details;
+
+   QString full_runname = protocol_details["filename"];
+   FullRunName_auto     = runName + "-run" + runID;
+   if ( full_runname.contains( "," ) && full_runname.contains( "IP" ) && full_runname.contains( "RI" ) )
+   {
       QString full_runname_edited  = full_runname.split(",")[0];
       full_runname_edited.chop(3);
       full_runname = full_runname_edited + " (combined RI+IP) ";
 
       FullRunName_auto += " (combined RI+IP) ";   //Captures protDev names...
-    }
-  
+   }
+
   //lb_hdr1 ->setText( QString( tr("Report for run: %1") ).arg(FileName) );
   lb_hdr1 ->setText( QString( tr("Report for run: %1") ).arg( FullRunName_auto ) );
   lb_hdr1->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
@@ -701,7 +703,11 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
 
   
   //Now, read protocol's 'reportMask' && reportItems masks && populate trees
-  read_protocol_and_reportMasks( );
+  if ( !read_protocol_and_reportMasks() )
+  {
+     report_load_refused();
+     return;
+  }
   progress_msg->setValue( 7 );
   qApp->processEvents();
 
@@ -1721,7 +1727,11 @@ void US_ReporterGMP::load_gmp_run ( void )
   qDebug() << "aprofileguid: " << AProfileGUID;
 
   // Now, read protocol's 'reportMask' && reportItems masks && populate trees
-  read_protocol_and_reportMasks();
+  if ( !read_protocol_and_reportMasks() )
+  {
+     gmp_progress_hide();
+     return;
+  }
 
   if ( expType == "VELOCITY" )
   {
@@ -2077,8 +2087,32 @@ QMap< QString, QString>  US_ReporterGMP::read_autoflow_record( int autoflowID  )
      return protocol_details;
 }
 
+// The automatic report stage has no button that loads the run again, so offer it here
+void US_ReporterGMP::report_load_refused()
+{
+   gmp_progress_hide();
+
+   QMessageBox msgBox( this );
+   msgBox.setIcon( QMessageBox::Information );
+   msgBox.setWindowTitle( tr( "Report Not Loaded" ) );
+   msgBox.setText( tr( "The run's protocol or analysis profile could not be loaded." ) );
+   msgBox.setInformativeText( tr( "Correct the problem and select Load Again." ) );
+   QPushButton* bRetry = msgBox.addButton( tr( "Load Again" ), QMessageBox::AcceptRole );
+   QPushButton* bClose = msgBox.addButton( tr( "Close" ), QMessageBox::RejectRole );
+   msgBox.setDefaultButton( bClose );
+   msgBox.setEscapeButton( bClose );
+   msgBox.exec();
+
+   if ( msgBox.clickedButton() == bRetry )
+   {
+      // After loadRun_auto has returned, so the retry does not run inside it
+      QMap<QString, QString> details = prot_details_at_report;
+      QTimer::singleShot( 0, this, [this, details]() mutable { loadRun_auto( details ); } );
+   }
+}
+
 //read protocol's rpeortMask
-void US_ReporterGMP::read_protocol_and_reportMasks( void )
+bool US_ReporterGMP::read_protocol_and_reportMasks( void )
 {
   //read protocol into US_RunProtocol structure:
   US_Passwd pw;
@@ -2087,42 +2121,35 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
   
   if ( db.lastErrno() != US_DB2::OK )
     {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
-      return;
+       gmp_progress_hide();
+       QMessageBox::warning(
+          this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
+       return false;
     }
 
 
   //read protocol
   progress_msg->setValue( 2 );
   qApp->processEvents();
-  QString xmlstr( "" );
-  US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID,  &xmlstr, NULL, &db );
-  QXmlStreamReader xmli( xmlstr );
-  currProto. fromXml( xmli );
+  US_RunProtocol protocol;
+  if ( !US_AnaProfileLoader::readProtocol( ProtocolName_auto, invID, db, protocol ) )
+  {
+     gmp_progress_hide();
+     QMessageBox::warning( this, tr( "Analysis Profile" ), tr( "Could not read the run protocol." ) );
+     return false;
+  }
   progress_msg->setValue( 3 );
   qApp->processEvents();
-  
-  //Debug: protocol
-  qDebug() << "Protocols' details: -- "
-	   << currProto.investigator
-	   << currProto.runname
-	   << currProto.protoname
-	   << currProto.protoID
-	   << currProto.project
-	   << currProto.temperature
-	   << currProto.temeq_delay
-	   << currProto.exp_label;
 
   //read AProfile into US_AnaProfile structure
-  sdiag = new US_AnalysisProfileGui;
+  US_AnaProfileLoader::Options options;
 
   // Reflect the (slow) DB reading of reports/reportItems in the progress bar
   const int     stage_max   = progress_msg->maximum(); // 12 / 11 depending on load path
   const QString stage_dt    = tr( "Accessing run's protocol..." );
   bool          in_subrange = false;
 
-  sdiag->progress_cb = [this, stage_max, &in_subrange]( int done, int total, const QString& detail )
+  options.progress = [this, stage_max, &in_subrange]( int done, int total, const QString& detail )
   {
      if ( total <= 0 )
      {
@@ -2141,8 +2168,7 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
      qApp->processEvents();
   };
 
-  sdiag->inherit_protocol( &currProto );
-  sdiag->progress_cb = nullptr; // lambda captures a local: clear it
+  const US_AnaProfileLoader::Result loaded = US_AnaProfileLoader::load( protocol, &db, options );
 
   if ( in_subrange ) // restore the stage's own scale
   {
@@ -2152,9 +2178,17 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
   progress_msg->setValue( 4 );
   qApp->processEvents();
 
-  qDebug() << "After Inheriting Protocol -- ";
-  
-  currAProf              = sdiag->currProf;
+  if ( !loaded.loaded || !loaded.has_channels )
+  {
+     gmp_progress_hide(); // The reason is shown on its own
+  }
+  if ( !US_AnaProfileLoadGui::usable( this, loaded ) )
+  {
+     return false;
+  }
+
+  currProto                     = protocol;
+  currAProf                     = loaded.profile;
   currAProf.protoGUID    = currProto.protoGUID;
   currAProf.protoID      = currProto.protoID;
   currAProf.protoname    = currProto.protoname;
@@ -2251,7 +2285,8 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
   //read eSign record for opers, revs, apprs.
   eSign_details. clear();
   eSign_details = read_autoflowGMPReportEsign_record( &db );
-    
+
+  return true;
 }
 
 //combPlots parms
@@ -3691,9 +3726,15 @@ void US_ReporterGMP::reset_report_panel ( void )
 
   if ( !auto_mode )
     {
-      te_fpath_info    -> setText( "" );
-      le_loaded_run_db -> setText( "" );
-      te_fpath_info_db -> setText( "" );
+       pb_gen_report->setEnabled( false );
+       pb_view_report->setEnabled( false );
+       pb_select_all->setEnabled( false );
+       pb_unselect_all->setEnabled( false );
+       pb_expand_all->setEnabled( false );
+       pb_collapse_all->setEnabled( false );
+       te_fpath_info->setText( "" );
+       le_loaded_run_db->setText( "" );
+       te_fpath_info_db->setText( "" );
     }
       
   //cleaning genTree && it's objects
@@ -5441,10 +5482,14 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   solution.vbar      = US_Math2::calcCommonVbar( solution_rec, avgTemp );
   
   US_Math2::data_correction( avgTemp, solution );
-  
+
 
   //Load Model (latest ) && noise(s)
-  loadModel( triple_info_map  );
+  // A model that cannot be used skips this triple and model, as missing data does
+  if ( !loadModel( triple_info_map ) )
+  {
+     return false;
+  }
 
   // triple_info_map[ "stage_name" ] = QString("2DSA-IT");
   // if ( !loadModel( triple_info_map  ) && !model_exists )
@@ -5625,8 +5670,24 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
   //   }
 
 
-  int mID = Triple_to_ModelsDesc[ triple_information[ "triple_name" ] ] [ triple_information[ "stage_name" ] ].toInt();
-  
+    const QString triple = triple_information.value( "triple_name" );
+    const QString stage  = triple_information.value( "stage_name" );
+    const int     mID    = Triple_to_ModelsDesc.value( triple ).value( stage ).toInt();
+
+    // The report says why the triple and model are missing, without a message
+    // box that would stop an unattended report
+    auto          skipped = [this]( const QString& reason )
+    {
+       qWarning().noquote() << "US_ReporterGMP:" << reason;
+       html_assembled += "<p class=\"pagebreak \">\n";
+       html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
+    };
+    if ( mID <= 0 )
+    {
+       skipped( tr( "No model was found for %1 (%2)." ).arg( triple, stage ) );
+       return false;
+    }
+
   int  rc      = 0;
   qDebug() << "ModelID to retrieve for triple, stage: -- "
 	   << triple_information[ "triple_name" ]
@@ -5635,6 +5696,11 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 
   rc = model.load( QString::number( mID ), db.get() );
   qDebug() << "LdM:  model load rc" << rc;
+  if ( rc != US_DB2::OK )
+  {
+     skipped( tr( "Could not load model %1 for %2 (%3)." ).arg( mID ).arg( triple, stage ) );
+     return false;
+  }
   qApp->processEvents();
 
   //EditDataUpdated for the model:
@@ -5647,14 +5713,13 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 		   model.description.contains( "_mcN" ) );
   qDebug() << "post-Load mC" << model.monteCarlo << "is_dmga_mc" << is_dmga_mc
 	   << "description" << model.description;
-  
-  if ( model.components.size() == 0 )
-    {
-      QMessageBox::critical( this, tr( "Empty Model" ),
-			     tr( "Loaded model has ZERO components!" ) );
-      return false;
-    }
-  
+
+  if ( model.components.isEmpty() )
+  {
+     skipped( tr( "Model %1 for %2 (%3) has no components." ).arg( mID ).arg( triple, stage ) );
+     return false;
+  }
+
   ti_noise.count = 0;
   ri_noise.count = 0;
   ti_noise.values.clear();
@@ -5677,85 +5742,97 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 // Load the noise of the model, as autoflow analysis and the GMP reporter choose it
 bool US_ReporterGMP::loadNoises( const QMap<QString, QString>& triple_information )
 {
-   return US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise );
+   // The report says why, without a message box that would stop an unattended report
+   noise_problem.clear();
+   return US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise, &noise_problem );
 }
 
 //Simulate Model
 bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
 {
-  progress_msg->setLabelText( QString("Simulating model %1 for triple %2...")
-			      .arg( tripleInfo[ "stage_name" ])
-			      .arg( tripleInfo[ "triple_name" ] ) );
-  progress_msg->setValue( 0 );
-  qApp->processEvents();
+   progress_msg->setLabelText(
+      QString( "Simulating model %1 for triple %2..." ).arg( tripleInfo["stage_name"] ).arg( tripleInfo["triple_name"] ) );
+   progress_msg->setValue( 0 );
+   qApp->processEvents();
 
 
-  adjustModel();
+   adjustModel();
 
 
-  // Initialize simulation parameters using edited data information
-  US_Passwd pw;
-  std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );
+   // Initialize simulation parameters using edited data information
+   US_Passwd               pw;
+   std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );
 
-  // Use the experiment speed steps if they cover the data; otherwise derive steps from the scans
-  exp_steps = US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
-  dat_steps = !exp_steps;
-  QString     tmst_fpath = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
-  QStringList check_results =
-     US_ModelSimulation::prepare( dbP.get(), *edata, model, adv_vals, exp_steps, speed_steps, tmst_fpath, true, simparams, *sdata );
-  dbP.reset();
-  if ( !check_results.isEmpty() ) {
+   // Use the experiment speed steps if they cover the data; otherwise derive steps from the scans
+   exp_steps                 = US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
+   dat_steps                 = !exp_steps;
+   QString     tmst_fpath    = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
+   QStringList check_results = US_ModelSimulation::prepare(
+      dbP.get(), invID, *edata, model, adv_vals, exp_steps, speed_steps, tmst_fpath, simparams, *sdata );
+   dbP.reset();
+   if ( !check_results.isEmpty() )
+   {
       QMessageBox msgBox( this );
       msgBox.setWindowTitle( tr( qPrintable( check_results[0] ) ) );
-      if ( check_results.size() > 1 ) {
-          msgBox.setTextFormat( Qt::RichText );
-          msgBox.setText( tr( qPrintable( check_results[1] ) ) );
+      if ( check_results.size() > 1 )
+      {
+         msgBox.setTextFormat( Qt::RichText );
+         msgBox.setText( tr( qPrintable( check_results[1] ) ) );
       }
-      if ( check_results.size() > 2 ) {
-          QString info = "";
-          for ( int i = 2; i < check_results.size(); i++ ) {
-              info += check_results[i] + "\n";
-          }
-          msgBox.setInformativeText( tr( qPrintable( info ) ) );
+      if ( check_results.size() > 2 )
+      {
+         QString info = "";
+         for ( int i = 2; i < check_results.size(); i++ )
+         {
+            info += check_results[i] + "\n";
+         }
+         msgBox.setInformativeText( tr( qPrintable( info ) ) );
       }
-      msgBox.addButton( tr( "Continue" ), QMessageBox::RejectRole );
-      QPushButton* bAbort = msgBox.addButton( tr( "Abort" ),
-                                                                                                      QMessageBox::YesRole );
+      // Escape and closing the box abort, as in autoflow analysis
+      QPushButton* bContinue = msgBox.addButton( tr( "Continue" ), QMessageBox::AcceptRole );
+      QPushButton* bAbort    = msgBox.addButton( tr( "Abort" ), QMessageBox::RejectRole );
       msgBox.setDefaultButton( bAbort );
+      msgBox.setEscapeButton( bAbort );
       msgBox.exec();
 
-      if ( msgBox.clickedButton() == bAbort ) {
-          QApplication::restoreOverrideCursor();
-          qApp->processEvents();
-          return false;
+      if ( msgBox.clickedButton() != bContinue )
+      {
+         QApplication::restoreOverrideCursor();
+         qApp->processEvents();
+         return false;
       }
-  }
+   }
 
-  sdata->cell        = rdata->cell;
-  sdata->channel     = rdata->channel;
-  sdata->description = rdata->description;
-  
-  if ( dbg_level > 0 )
-     simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
+   sdata->cell        = rdata->cell;
+   sdata->channel     = rdata->channel;
+   sdata->description = rdata->description;
 
-  int ncomp = model.components.size();
-  progress_msg->setRange( 0, ncomp );
+   if ( dbg_level > 0 )
+   {
+      simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
+   }
 
-  // The report simulates each triple in this thread, so it has the result before the next
-  if ( simrun == nullptr )
-  {
-     simrun = new US_ModelSimulation( this );
-     connect( simrun, &US_ModelSimulation::component, this, &US_ReporterGMP::update_progress );
-  }
-  // The run's buffer: the solution's, with the program's compressibility (hardwired
-  // to zero for now) and manual flag; the solution record keeps what was loaded
-  US_Buffer run_buffer       = solution_rec.buffer;
-  run_buffer.compressibility = compress;
-  run_buffer.manual          = manual;
-  simrun->simulate( model, simparams, *sdata, run_buffer, dbg_level );
-  show_results( triple_info_map );
+   int ncomp = model.components.size();
+   progress_msg->setRange( 0, ncomp );
 
-  return true;
+   // The report simulates each triple in this thread, so it has the result before the next
+   if ( simrun == nullptr )
+   {
+      simrun = new US_ModelSimulation( this );
+      connect( simrun, &US_ModelSimulation::component, this, &US_ReporterGMP::update_progress );
+   }
+   // The run's buffer: the solution's, with the program's compressibility (hardwired
+   // to zero for now) and manual flag; the solution record keeps what was loaded
+   US_Buffer run_buffer       = solution_rec.buffer;
+   run_buffer.compressibility = compress;
+   run_buffer.manual          = manual;
+   if ( !simrun->simulate( model, simparams, *sdata, run_buffer, dbg_level ) )
+   {
+      return false;
+   }
+   show_results( triple_info_map );
+
+   return true;
 }
 
 // Update progress bar as each component is completed
@@ -6722,12 +6799,12 @@ void  US_ReporterGMP::assemble_run_details_html( void )
 			     "<table style=\"margin-left:10px\">"
 			   );
 
-      html_assembled += US_ReportText::table_row_unclosed( tr( "Parameter: " ),
-                                                           tr( "Target Value:" ),
-                                                           tr( "Tolerance:" ),
-                                                           tr( "Measured Value:" ),
-                                                           tr( "Std. Dev." ),
-                                                           tr( "PASSED ?" ) );
+      html_assembled += table_row( tr( "Parameter: " ),
+                                   tr( "Target Value:" ),
+                                   tr( "Tolerance:" ),
+                                   tr( "Measured Value:" ),
+                                   tr( "Std. Dev." ),
+                                   tr( "PASSED ?" ) );
 
 
       //Iterate over Time Stamp params...
@@ -6762,8 +6839,8 @@ void  US_ReporterGMP::assemble_run_details_html( void )
           QString                            val_measured_hh_mm = US_ReporterGmp::duration_hours_minutes( duration_check.value );
           val_passed                                            = duration_check.passed ? "YES" : "NO";
 
-          html_assembled += US_ReportText::table_row_unclosed(
-             tr( "Duration" ), val_target_hh_mm, QString::number( val_tol ) + "%", val_measured_hh_mm, "", val_passed );
+          html_assembled +=
+             table_row( tr( "Duration" ), val_target_hh_mm, QString::number( val_tol ) + "%", val_measured_hh_mm, "", val_passed );
        }
 
        //Temperature
@@ -6778,12 +6855,12 @@ void  US_ReporterGMP::assemble_run_details_html( void )
 
           val_measured_stdd = davgs_stdd_first_scan[dkeys[i]]["Stdd"];
 
-          html_assembled += US_ReportText::table_row_unclosed( dkeys[i] + " (&#8451;)",
-                                                               QString::number( val_target ),
-                                                               "&#177;" + QString::number( val_tol ),
-                                                               QString::number( val_measured ),
-                                                               QString::number( val_measured_stdd ),
-                                                               val_passed );
+          html_assembled += table_row( dkeys[i] + " (&#8451;)",
+                                       QString::number( val_target ),
+                                       "&#177;" + QString::number( val_tol ),
+                                       QString::number( val_measured ),
+                                       QString::number( val_measured_stdd ),
+                                       val_passed );
 
           //Plot Temp. plot
           QString img01File = dirName + "/" + "RunDetails_Temperature" + svgext;
@@ -6802,12 +6879,12 @@ void  US_ReporterGMP::assemble_run_details_html( void )
           val_measured = check.value;
           val_passed   = check.passed ? "YES" : "NO";
 
-          html_assembled += US_ReportText::table_row_unclosed( "Speed (RPM)",
-                                                               QString::number( val_target ),
-                                                               "&#177;" + QString::number( val_tol ),
-                                                               QString::number( val_measured ),
-                                                               "",
-                                                               val_passed );
+          html_assembled += table_row( "Speed (RPM)",
+                                       QString::number( val_target ),
+                                       "&#177;" + QString::number( val_tol ),
+                                       QString::number( val_measured ),
+                                       "",
+                                       val_passed );
 
           //Plot Raw Speed plot
           QString img01File = dirName + "/" + "RunDetails_Speed" + svgext;
@@ -8333,6 +8410,10 @@ void  US_ReporterGMP::assemble_distrib_html( QMap < QString, QString> & tripleIn
   //QString html_distibutions = distrib_info();
   html_assembled += "<p class=\"pagebreak \">\n";
   html_assembled += html_header( "US_Fematch", US_ReportText::text_model( model, 2, true ), edata );
+  if ( !noise_problem.isEmpty() )
+  {
+     html_assembled += indent( 2 ) + "<p><b>" + tr( "Warning:" ) + "</b> " + noise_problem.toHtmlEscaped() + "</p>\n";
+  }
   html_assembled += distrib_info( tripleInfo );
   html_assembled += "</p>\n";
   html_assembled += "</body></html>";

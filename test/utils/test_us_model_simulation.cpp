@@ -620,7 +620,7 @@ QString dumpParms( US_SimulationParameters& sp, const QString& dir )
    const QString file = dir + "/parms.xml";
    sp.save_simparms( file );
    QFile f( file );
-   f.open( QIODevice::ReadOnly );
+   EXPECT_TRUE( f.open( QIODevice::ReadOnly ) );
    QString s = QString::fromUtf8( f.readAll() );
    f.remove();
    s += QString( "\nsim %1 band %2 bandvol %3 first %4 rcal %5 coeffs %6 %7 tsobj %8 res %9" )
@@ -693,7 +693,7 @@ QString dumpFiles( const QString& dir )
    {
       const QString path = it.next();
       QFile         f( path );
-      f.open( QIODevice::ReadOnly );
+      EXPECT_TRUE( f.open( QIODevice::ReadOnly ) );
       out << QDir( dir ).relativeFilePath( path ) + " " +
                 QCryptographicHash::hash( f.readAll(), QCryptographicHash::Sha256 ).toHex();
    }
@@ -781,13 +781,13 @@ template <class Frozen> Outcome runFrozen( Frozen& f, SetupCase c, const QTempor
    return { dumpParms( f.simparams, root.path() ), dumpData( sdata ), results.join( "|" ), dumpFiles( US_Settings::resultDir() ) };
 }
 
-Outcome runShared( SetupCase c, bool exp_steps, bool rewrite, const QTemporaryDir& root, const QString& name )
+Outcome runShared( SetupCase c, bool exp_steps, const QTemporaryDir& root, const QString& name )
 {
    const QString           tmst = freshResults( root, name, c );
    US_DataIO::RawData      sdata;
    US_SimulationParameters simparams;
-   const QStringList       results = US_ModelSimulation::prepare(
-      nullptr, c.edata, c.model, c.adv_vals, exp_steps, c.speed_steps, tmst, rewrite, simparams, sdata );
+   const QStringList       results =
+      US_ModelSimulation::prepare( nullptr, -1, c.edata, c.model, c.adv_vals, exp_steps, c.speed_steps, tmst, simparams, sdata );
    return { dumpParms( simparams, root.path() ), dumpData( sdata ), results.join( "|" ), dumpFiles( US_Settings::resultDir() ) };
 }
 
@@ -852,20 +852,33 @@ US_Model manyComponents( int n )
 
 class TestUSModelSimulation : public QtTestBase
 {
+   protected:
+      void TearDown() override
+      {
+         US_Settings::set_workBaseDir( savedWorkBaseDir );
+         QtTestBase::TearDown();
+      }
+
+   private:
+      const QString savedWorkBaseDir = US_Settings::workBaseDir();
 };
 
 // The parameters, the simulated data's time grid, the acceleration check and
 // the time state files are as each program's old code left them.
 TEST_F( TestUSModelSimulation, PrepareMatchesTheThreeOldCopies )
 {
-   const QString saved = US_Settings::workBaseDir();
    QTemporaryDir root;
    std::mt19937  rng( 1243 );
-   int           cases = 0, replaced = 0, rewriteSkipped = 0, finiteVolume = 0, checkMessages = 0;
+   int           cases = 0, finiteVolume = 0, checkMessages = 0;
    for ( int n = 0; n < 120; n++ )
    {
       SetupCase c = randomSetup( rng );
       SCOPED_TRACE( n );
+      // Older files now use temporary profiles and are covered separately.
+      if ( c.timestate == 2 )
+      {
+         continue;
+      }
       const bool         cover = US_SimulationParameters::speedStepsCoverData( c.speed_steps, c.edata );
 
       FrozenFeMatchSetup fe;
@@ -874,39 +887,73 @@ TEST_F( TestUSModelSimulation, PrepareMatchesTheThreeOldCopies )
       fe.exp_steps        = c.fematch_exp_steps;
       fe.dat_steps        = !c.fematch_exp_steps;
       const Outcome feOld = runFrozen( fe, c, root, QString( "fe-old-%1" ).arg( n ) );
-      const Outcome feNew = runShared( c, c.fematch_exp_steps, c.drow == 0, root, QString( "fe-new-%1" ).arg( n ) );
+      const Outcome feNew = runShared( c, c.fematch_exp_steps, root, QString( "fe-new-%1" ).arg( n ) );
       expectSame( feOld, feNew );
 
       FrozenAutoflowSetup au;
       au.FileName_parsed  = c.edata.runID;
       const Outcome auOld = runFrozen( au, c, root, QString( "au-old-%1" ).arg( n ) );
-      const Outcome auNew = runShared( c, cover, true, root, QString( "au-new-%1" ).arg( n ) );
+      const Outcome auNew = runShared( c, cover, root, QString( "au-new-%1" ).arg( n ) );
       expectSame( auOld, auNew );
 
       FrozenReporterSetup re;
       re.FileName_parsed  = c.edata.runID;
       const Outcome reOld = runFrozen( re, c, root, QString( "re-old-%1" ).arg( n ) );
-      const Outcome reNew = runShared( c, cover, true, root, QString( "re-new-%1" ).arg( n ) );
+      const Outcome reNew = runShared( c, cover, root, QString( "re-new-%1" ).arg( n ) );
       expectSame( reOld, reNew );
 
       cases++;
-      replaced += c.timestate == 2;
-      rewriteSkipped += c.timestate == 2 && c.drow != 0;
       finiteVolume += c.model.components[0].sigma != 0.0 || c.model.components[0].delta != 0.0;
       checkMessages += !auNew.results.isEmpty();
    }
-   US_Settings::set_workBaseDir( saved );
-   EXPECT_EQ( cases, 120 );
-   EXPECT_GT( replaced, 20 );
-   EXPECT_GT( rewriteSkipped, 5 );
+   EXPECT_GT( cases, 60 );
    EXPECT_GT( finiteVolume, 10 );
    RecordProperty( "acceleration_messages", checkMessages );
+}
+
+TEST_F( TestUSModelSimulation, TemporaryTimeStateUsesEachTriplesSpeedSteps )
+{
+   QTemporaryDir root;
+   ASSERT_TRUE( root.isValid() );
+   std::mt19937 rng( 1344 );
+   SetupCase    covered = randomSetup( rng );
+   covered.timestate    = 2;
+   US_SimulationParameters::computeSpeedSteps( &covered.edata.scanData, covered.speed_steps );
+   ASSERT_TRUE( US_SimulationParameters::speedStepsCoverData( covered.speed_steps, covered.edata ) );
+
+   SetupCase uncovered = covered;
+   for ( auto& scan : uncovered.edata.scanData )
+   {
+      scan.seconds += 1000;
+      scan.rpm += 1000;
+      scan.omega2t = sq( scan.rpm * M_PI / 30.0 ) * ( scan.seconds - 150.0 );
+   }
+   ASSERT_FALSE( US_SimulationParameters::speedStepsCoverData( covered.speed_steps, uncovered.edata ) );
+
+   const QString           tmst  = freshResults( root, "temporary", covered );
+   const QString           files = dumpFiles( US_Settings::resultDir() );
+   US_DataIO::RawData      sdata;
+   US_SimulationParameters simparams;
+
+   // Reuse the parameters and the run path, as FEMatch does on a triple change.
+   for ( bool exp_steps : { false, true, true, false } )
+   {
+      auto& c = exp_steps ? covered : uncovered;
+      US_ModelSimulation::prepare(
+         nullptr, -1, c.edata, c.model, c.adv_vals, exp_steps, covered.speed_steps, tmst, simparams, sdata );
+      EXPECT_NE( simparams.tsobj, nullptr );
+      EXPECT_FALSE( simparams.sim_speed_prof.isEmpty() );
+      if ( !simparams.sim_speed_prof.isEmpty() )
+      {
+         EXPECT_EQ( simparams.sim_speed_prof.first().rotorspeed, qRound( c.edata.scanData.first().rpm ) );
+      }
+      EXPECT_EQ( dumpFiles( US_Settings::resultDir() ), files );
+   }
 }
 
 // Split among threads and added up, the simulation is FEMatch's to the bit.
 TEST_F( TestUSModelSimulation, ThreadsMatchFeMatchsSplitAndSum )
 {
-   const QString saved = US_Settings::workBaseDir();
    QTemporaryDir root;
    US_Settings::set_workBaseDir( root.path() );
    std::mt19937           rng( 7 );
@@ -919,7 +966,7 @@ TEST_F( TestUSModelSimulation, ThreadsMatchFeMatchsSplitAndSum )
       const US_Model          model = manyComponents( 26 * nthread + 1 );
       US_SimulationParameters simparams;
       US_DataIO::RawData      grid;
-      US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+      US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
 
       FrozenFeMatchThreads old;
       US_DataIO::RawData   oldData = grid;
@@ -952,14 +999,12 @@ TEST_F( TestUSModelSimulation, ThreadsMatchFeMatchsSplitAndSum )
       }
       EXPECT_GT( total, 0.0 );
    }
-   US_Settings::set_workBaseDir( saved );
 }
 
 // In one thread: the finite element solver for an ideal model, otherwise
 // finite volume, as the programs ran them
 TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
 {
-   const QString saved = US_Settings::workBaseDir();
    QTemporaryDir root;
    US_Settings::set_workBaseDir( root.path() );
    std::mt19937           rng( 11 );
@@ -973,7 +1018,7 @@ TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
       model.components[0].sigma = sigma;
       US_SimulationParameters simparams;
       US_DataIO::RawData      grid;
-      US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+      US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
 
       // The old code: a new solver of the same kind, given no buffer
       US_DataIO::RawData oldData = grid;
@@ -994,11 +1039,11 @@ TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
       US_ModelSimulation sim;
       int                components = 0;
       QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { components++; } );
-      sim.simulate( model, simparams, newData, buffer, 0 );
+      EXPECT_TRUE( sim.simulate( model, simparams, newData, buffer, 0 ) );
 
       EXPECT_EQ( dumpData( newData ), dumpData( oldData ) );
-      // The finite element path reports each component
-      EXPECT_EQ( components, sigma == 0.0 ? 4 : 0 ); // once per component and once at the end
+      // Finite element: once per component and once at the end; finite volume: once per component
+      EXPECT_EQ( components, sigma == 0.0 ? 4 : 3 );
    }
 
    // A compressible buffer takes an ideal model to the finite volume solver,
@@ -1006,7 +1051,7 @@ TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
    US_Model                model = manyComponents( 3 );
    US_SimulationParameters simparams;
    US_DataIO::RawData      grid;
-   US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
    US_DataIO::RawData oldData = grid;
    US_LammAstfvm*     astfvm  = new US_LammAstfvm( model, simparams );
    astfvm->calculate( oldData );
@@ -1018,13 +1063,73 @@ TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
    US_ModelSimulation sim;
    int                components = 0;
    QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { components++; } );
-   sim.simulate( model, simparams, newData, buffer, 0 );
+   EXPECT_TRUE( sim.simulate( model, simparams, newData, buffer, 0 ) );
 
    EXPECT_EQ( dumpData( newData ), dumpData( oldData ) );
-   EXPECT_EQ( components, 0 );
+   EXPECT_EQ( components, 3 );
    EXPECT_EQ( buffer.compressibility, 9.0 ); // the buffer is read, not changed
    EXPECT_TRUE( buffer.manual );
-   US_Settings::set_workBaseDir( saved );
+}
+
+// Nothing is solved for a model without components, or while a start() run's
+// threads still add into their data; the run's data is left to the run.
+TEST_F( TestUSModelSimulation, OneRunAtATime )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937            rng( 19 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   US_Model                model = manyComponents( 4 );
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+   US_Buffer          buffer;
+   US_ModelSimulation sim;
+
+   US_Model           empty = model;
+   empty.components.clear();
+   US_DataIO::RawData other = grid;
+   EXPECT_FALSE( sim.simulate( empty, simparams, other, buffer, 0 ) );
+   EXPECT_FALSE( sim.start( empty, simparams, other, buffer, 2 ) );
+   EXPECT_EQ( dumpData( other ), dumpData( grid ) );
+
+   // The workers' results are added in this thread's event loop, so the run
+   // is still running until it is entered
+   US_DataIO::RawData data = grid;
+   QSignalSpy         done( &sim, &US_ModelSimulation::finished );
+   ASSERT_TRUE( sim.start( model, simparams, data, buffer, 2 ) );
+   EXPECT_TRUE( sim.running() );
+   EXPECT_FALSE( sim.simulate( model, simparams, other, buffer, 0 ) );
+   EXPECT_FALSE( sim.start( model, simparams, other, buffer, 2 ) );
+   EXPECT_EQ( dumpData( other ), dumpData( grid ) );
+
+   ASSERT_TRUE( done.wait( 300000 ) );
+   EXPECT_FALSE( sim.running() );
+   EXPECT_NE( dumpData( data ), dumpData( grid ) );
+   EXPECT_TRUE( sim.simulate( model, simparams, other, buffer, 0 ) );
+   EXPECT_NE( dumpData( other ), dumpData( grid ) );
+}
+
+// Without a time state file, an earlier run's speed profile is not kept: the
+// parameters hold the profile new parameters start with
+TEST_F( TestUSModelSimulation, PrepareWithoutTimeStateDropsAnEarlierSpeedProfile )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937            rng( 23 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   US_Model                model = manyComponents( 2 );
+   US_SimulationParameters fresh;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", fresh, grid );
+
+   US_SimulationParameters reused;
+   reused.sim_speed_prof.resize( 3 );
+   reused.sim_speed_prof[0].rotorspeed = 12345;
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", reused, grid );
+   EXPECT_EQ( dumpParms( reused, root.path() ), dumpParms( fresh, root.path() ) );
 }
 
 // The worker threads stop and are deleted once their results are added.
@@ -1034,7 +1139,6 @@ TEST_F( TestUSModelSimulation, WorkerThreadsEndWithTheSimulation )
    {
       GTEST_SKIP() << "no thread count on this platform";
    }
-   const QString saved = US_Settings::workBaseDir();
    QTemporaryDir root;
    US_Settings::set_workBaseDir( root.path() );
    std::mt19937            rng( 13 );
@@ -1043,7 +1147,7 @@ TEST_F( TestUSModelSimulation, WorkerThreadsEndWithTheSimulation )
    const US_Model          model = manyComponents( 2 * 26 + 1 );
    US_SimulationParameters simparams;
    US_DataIO::RawData      grid;
-   US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
 
    const int          before = processThreads();
    US_DataIO::RawData data;
@@ -1067,7 +1171,6 @@ TEST_F( TestUSModelSimulation, WorkerThreadsEndWithTheSimulation )
       QThread::msleep( 20 );
    }
    EXPECT_LE( processThreads(), before ) << "six worker threads were started";
-   US_Settings::set_workBaseDir( saved );
 }
 
 // The components each thread must get: 25 unless the debug text sets it
@@ -1094,11 +1197,79 @@ TEST_F( TestUSModelSimulation, ThreadComponentMinimumComesFromTheDebugText )
    US_Settings::set_debug_text( saved );
 }
 
+// Edited data with one point has no spacing to take: the default is used,
+// not the spacing an earlier run left in the same parameters
+TEST_F( TestUSModelSimulation, OnePointUsesTheDefaultRadialResolution )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937            rng( 31 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   const double            fallback = US_SimulationParameters().radial_resolution;
+
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare(
+      nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+   ASSERT_NE( simparams.radial_resolution, fallback );
+
+   edata.xvalues.resize( 1 );
+   for ( US_DataIO::Scan& scan : edata.scanData )
+   {
+      scan.rvalues.resize( 1 );
+   }
+   US_ModelSimulation::prepare(
+      nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+   EXPECT_EQ( simparams.radial_resolution, fallback );
+}
+
+// A run without a time state file does not keep the time state of an
+// earlier run that had one, so the solver builds this run's profile
+TEST_F( TestUSModelSimulation, ARunWithoutATimeStateDropsAnEarlierProfile )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937           rng( 37 );
+   US_DataIO::EditedData  edata = makeEdited( rng, false );
+   QMap<QString, QString> adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   const QString          tmst = root.path() + "/run.time_state.tmst";
+   writeOneSecond( tmst, edata );
+
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, tmst, simparams, grid );
+   ASSERT_NE( simparams.tsobj, nullptr );
+   ASSERT_FALSE( simparams.sim_speed_prof.isEmpty() );
+
+   US_ModelSimulation::prepare(
+      nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+   EXPECT_EQ( simparams.tsobj, nullptr );
+}
+
+// Association rules and a co-sedimenting solute name components by their
+// index in the whole model, so such a model is not split among threads
+TEST_F( TestUSModelSimulation, ModelsWithAssociationsOrACoSedimentingSoluteUseOneThread )
+{
+   const int savedThreads = US_Settings::threads();
+   US_Settings::set_threads( 2 );
+   US_Model model = manyComponents( 60 );
+   EXPECT_EQ( US_ModelSimulation::threadCount( model ), 2 );
+
+   US_Model associating = model;
+   associating.associations << US_Model::Association();
+   EXPECT_EQ( US_ModelSimulation::threadCount( associating ), 1 );
+
+   US_Model cosedimenting    = model;
+   cosedimenting.coSedSolute = 0;
+   EXPECT_EQ( US_ModelSimulation::threadCount( cosedimenting ), 1 );
+   US_Settings::set_threads( savedThreads );
+}
+
 // A second start() while the first run's workers still write their
 // results would free what they write to; it is refused instead.
 TEST_F( TestUSModelSimulation, StartIsRefusedWhileARunIsInProgress )
 {
-   const QString saved = US_Settings::workBaseDir();
    QTemporaryDir root;
    US_Settings::set_workBaseDir( root.path() );
    std::mt19937            rng( 19 );
@@ -1107,7 +1278,7 @@ TEST_F( TestUSModelSimulation, StartIsRefusedWhileARunIsInProgress )
    const US_Model          model = manyComponents( 2 * 26 + 1 );
    US_SimulationParameters simparams;
    US_DataIO::RawData      grid;
-   US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
 
    US_DataIO::RawData first  = grid;
    US_DataIO::RawData second = grid;
@@ -1131,14 +1302,55 @@ TEST_F( TestUSModelSimulation, StartIsRefusedWhileARunIsInProgress )
    US_Model empty = model;
    empty.components.clear();
    EXPECT_FALSE( sim.start( empty, simparams, second, buffer, 2 ) );
-   US_Settings::set_workBaseDir( saved );
+}
+
+// The solvers process events, so a second run can be asked for from inside
+// simulate(); it is refused and the first run is unchanged.
+TEST_F( TestUSModelSimulation, ASecondRunIsRefusedWhileSimulateIsSolving )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937            rng( 29 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   const US_Model          model = manyComponents( 3 );
+   US_SimulationParameters simparams;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+
+   US_DataIO::RawData alone  = grid;
+   US_DataIO::RawData first  = grid;
+   US_DataIO::RawData second = grid;
+   US_Model           m      = model;
+   US_Buffer          buffer;
+   US_ModelSimulation reference;
+   ASSERT_TRUE( reference.simulate( m, simparams, alone, buffer, 0 ) );
+
+   US_ModelSimulation sim;
+   int                asked = 0;
+   QObject::connect( &sim,
+                     &US_ModelSimulation::component,
+                     &sim,
+                     [&]()
+                     {
+                        ++asked;
+                        EXPECT_TRUE( sim.running() );
+                        EXPECT_FALSE( sim.simulate( m, simparams, second, buffer, 0 ) );
+                        EXPECT_FALSE( sim.start( m, simparams, second, buffer, 2 ) );
+                     } );
+   m = model;
+   ASSERT_TRUE( sim.simulate( m, simparams, first, buffer, 0 ) );
+
+   EXPECT_GT( asked, 0 );
+   EXPECT_FALSE( sim.running() );
+   EXPECT_EQ( dumpData( first ), dumpData( alone ) );
+   EXPECT_EQ( dumpData( second ), dumpData( grid ) );
 }
 
 // More threads than components: one thread per component, the same split
 // as asking for exactly that many
 TEST_F( TestUSModelSimulation, ThreadsAreLimitedToTheComponentCount )
 {
-   const QString saved = US_Settings::workBaseDir();
    QTemporaryDir root;
    US_Settings::set_workBaseDir( root.path() );
    std::mt19937            rng( 23 );
@@ -1147,7 +1359,7 @@ TEST_F( TestUSModelSimulation, ThreadsAreLimitedToTheComponentCount )
    const US_Model          model = manyComponents( 3 );
    US_SimulationParameters simparams;
    US_DataIO::RawData      grid;
-   US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
 
    US_DataIO::RawData exact = grid;
    US_DataIO::RawData over  = grid;
@@ -1161,7 +1373,6 @@ TEST_F( TestUSModelSimulation, ThreadsAreLimitedToTheComponentCount )
    ASSERT_TRUE( done.wait( 300000 ) );
 
    EXPECT_EQ( dumpData( over ), dumpData( exact ) );
-   US_Settings::set_workBaseDir( saved );
 }
 
 // The workers use the runner's copies of the model, parameters and buffer,
@@ -1169,7 +1380,6 @@ TEST_F( TestUSModelSimulation, ThreadsAreLimitedToTheComponentCount )
 // for its threads instead of freeing what they write to.
 TEST_F( TestUSModelSimulation, ARunOutlivesItsArgumentsAndTheRunnerWaitsForIt )
 {
-   const QString saved = US_Settings::workBaseDir();
    QTemporaryDir root;
    US_Settings::set_workBaseDir( root.path() );
    std::mt19937           rng( 29 );
@@ -1179,14 +1389,14 @@ TEST_F( TestUSModelSimulation, ARunOutlivesItsArgumentsAndTheRunnerWaitsForIt )
    US_DataIO::RawData     grid;
    {
       US_SimulationParameters simparams;
-      US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+      US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
    }
 
    US_DataIO::RawData expected = grid;
    {
       US_SimulationParameters simparams;
       US_DataIO::RawData      unused;
-      US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, unused );
+      US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, unused );
       US_Model           m = model;
       US_Buffer          buffer;
       US_ModelSimulation sim;
@@ -1201,7 +1411,7 @@ TEST_F( TestUSModelSimulation, ARunOutlivesItsArgumentsAndTheRunnerWaitsForIt )
    {
       US_SimulationParameters simparams;
       US_DataIO::RawData      unused;
-      US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, unused );
+      US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, unused );
       US_Model  m = model;
       US_Buffer buffer;
       ASSERT_TRUE( sim->start( m, simparams, result, buffer, 2 ) );
@@ -1214,7 +1424,7 @@ TEST_F( TestUSModelSimulation, ARunOutlivesItsArgumentsAndTheRunnerWaitsForIt )
    {
       US_SimulationParameters simparams;
       US_DataIO::RawData      unused;
-      US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, unused );
+      US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, unused );
       US_Model  m = model;
       US_Buffer buffer;
       ASSERT_TRUE( sim->start( m, simparams, result, buffer, 2 ) );
@@ -1232,7 +1442,6 @@ TEST_F( TestUSModelSimulation, ARunOutlivesItsArgumentsAndTheRunnerWaitsForIt )
       }
       EXPECT_LE( processThreads(), before );
    }
-   US_Settings::set_workBaseDir( saved );
 }
 
 // A co-sedimenting model whose first component also has sigma is refused
@@ -1240,7 +1449,6 @@ TEST_F( TestUSModelSimulation, ARunOutlivesItsArgumentsAndTheRunnerWaitsForIt )
 // data pointer it never set.
 TEST_F( TestUSModelSimulation, RefusedCoSedimentingSolverIsDeletedSafely )
 {
-   const QString saved = US_Settings::workBaseDir();
    QTemporaryDir root;
    US_Settings::set_workBaseDir( root.path() );
    std::mt19937           rng( 17 );
@@ -1251,7 +1459,7 @@ TEST_F( TestUSModelSimulation, RefusedCoSedimentingSolverIsDeletedSafely )
    model.components[0].sigma    = 0.01;
    US_SimulationParameters simparams;
    US_DataIO::RawData      grid;
-   US_ModelSimulation::prepare( nullptr, edata, model, adv, false, {}, root.path() + "/none.tmst", true, simparams, grid );
+   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
 
    // Build the solver over memory that is not zero, as the stack can be
    alignas( US_LammAstfvm ) unsigned char storage[sizeof( US_LammAstfvm )];
@@ -1265,6 +1473,5 @@ TEST_F( TestUSModelSimulation, RefusedCoSedimentingSolverIsDeletedSafely )
    US_DataIO::RawData data2 = grid;
    US_Buffer          buffer;
    US_ModelSimulation sim;
-   sim.simulate( model, simparams, data2, buffer, 0 );
-   US_Settings::set_workBaseDir( saved );
+   EXPECT_TRUE( sim.simulate( model, simparams, data2, buffer, 0 ) );
 }

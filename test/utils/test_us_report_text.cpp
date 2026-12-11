@@ -46,12 +46,6 @@ struct FrozenReporterText
                          const QString& s3,
                          const QString& s4,
                          const QString& s5,
-                         const QString& s6 ) const;
-      QString table_row( const QString& s1,
-                         const QString& s2,
-                         const QString& s3,
-                         const QString& s4,
-                         const QString& s5,
                          const QString& s6,
                          const QString& s7 ) const;
       QString table_row( const QString& s1,
@@ -254,17 +248,6 @@ QString FrozenReporterText::table_row( const QString& s1,
                                        const QString& s3,
                                        const QString& s4,
                                        const QString& s5,
-                                       const QString& s6 ) const
-{
-   return ( indent( 6 ) + "<tr><td>" + s1 + "</td><td>" + s2 + "</td><td>" + s3 + "</td><td>" + s4 + "</td><td>" + s5 +
-            "</td><td>" + s6 + "</td><td>\n" );
-}
-
-QString FrozenReporterText::table_row( const QString& s1,
-                                       const QString& s2,
-                                       const QString& s3,
-                                       const QString& s4,
-                                       const QString& s5,
                                        const QString& s6,
                                        const QString& s7 ) const
 {
@@ -436,8 +419,8 @@ TEST_F( TestUSReportText, IndentMatchesBothCopies )
    }
 }
 
-// Every table_row overload of both programs, with random cells
-TEST_F( TestUSReportText, TableRowsMatchEveryOldOverload )
+// Compare the unchanged table rows with the old overloads, using random cells
+TEST_F( TestUSReportText, UnchangedTableRowsMatchTheOldOverloads )
 {
    FrozenFeMatchText  fe;
    FrozenReporterText re;
@@ -455,9 +438,6 @@ TEST_F( TestUSReportText, TableRowsMatchEveryOldOverload )
       EXPECT_EQ( table_row( c[0], c[1], c[2] ), re.table_row( c[0], c[1], c[2] ) );
       EXPECT_EQ( table_row( c[0], c[1], c[2], c[3] ), re.table_row( c[0], c[1], c[2], c[3] ) );
       EXPECT_EQ( table_row( c[0], c[1], c[2], c[3], c[4] ), re.table_row( c[0], c[1], c[2], c[3], c[4] ) );
-      // The reporter's six-cell row ends with an opened cell; its callers use table_row_unclosed
-      EXPECT_EQ( US_ReportText::table_row_unclosed( c[0], c[1], c[2], c[3], c[4], c[5] ),
-                 re.table_row( c[0], c[1], c[2], c[3], c[4], c[5] ) );
       EXPECT_EQ( table_row( c[0], c[1], c[2], c[3], c[4], c[5], c[6] ), re.table_row( c[0], c[1], c[2], c[3], c[4], c[5], c[6] ) );
       EXPECT_EQ( table_row( c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7] ),
                  re.table_row( c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7] ) );
@@ -466,9 +446,16 @@ TEST_F( TestUSReportText, TableRowsMatchEveryOldOverload )
    }
 }
 
+TEST_F( TestUSReportText, SixCellRowClosesTheLastCellAndRow )
+{
+   EXPECT_EQ( US_ReportText::table_row( "Speed", "60000", "100", "59995", "", "YES" ),
+              QStringLiteral( "      <tr><td>Speed</td><td>60000</td><td>100</td><td>59995</td><td></td><td>YES</td></tr>\n" ) );
+}
+
 // Every analysis type with each suffix, description and width: FEMatch's
-// title without the (IT) mark, the reporter's with it
-TEST_F( TestUSReportText, ModelTitlesMatchBothCopies )
+// title without the (IT) mark, the reporter's with it. The cases the shared
+// version names differently are left to ModelTitlesNameEveryTypeAndSuffix.
+TEST_F( TestUSReportText, ModelTitlesMatchBothCopiesWhereUnchanged )
 {
    FrozenFeMatchText                   fe;
    FrozenReporterText                  re;
@@ -499,8 +486,23 @@ TEST_F( TestUSReportText, ModelTitlesMatchBothCopies )
                      {
                         m.associations << US_Model::Association();
                      }
-                     EXPECT_EQ( US_ReportText::text_model( m, width, false ), fe.text_model( m, width ) );
-                     EXPECT_EQ( US_ReportText::text_model( m, width, true ), re.text_model( m, width ) );
+                     // The renamed types and fitted-bottom suffixes are checked in ModelTitlesNameEveryTypeAndSuffix
+                     const bool retitled = type == US_Model::CUSTOMGRID || type == US_Model::DMGA_CONSTR ||
+                                           global == US_Model::BOTTOM || global == US_Model::MENIBOTT;
+                     if ( width != 0 && retitled )
+                     {
+                        continue;
+                     }
+                     if ( nassoc == 0 || width == 0 )
+                     {
+                        EXPECT_EQ( US_ReportText::text_model( m, width, false ), fe.text_model( m, width ) );
+                        EXPECT_EQ( US_ReportText::text_model( m, width, true ), re.text_model( m, width ) );
+                     }
+                     else
+                     { // the old title left out " (RA)" unless the type ended in -SL
+                        EXPECT_TRUE( US_ReportText::text_model( m, width, false ).contains( " (RA)" ) );
+                        EXPECT_TRUE( US_ReportText::text_model( m, width, true ).contains( " (RA)" ) );
+                     }
                      compared++;
                   }
                }
@@ -508,5 +510,55 @@ TEST_F( TestUSReportText, ModelTitlesMatchBothCopies )
          }
       }
    }
-   EXPECT_GT( compared, 3000 );
+   EXPECT_GT( compared, 1000 );
+}
+
+// The titles the old copies got wrong: two analysis types fell to the 2DSA
+// title and the fitted bottom had no suffix; (RA) follows typeText()'s -RA
+TEST_F( TestUSReportText, ModelTitlesNameEveryTypeAndSuffix )
+{
+   auto title = []( US_Model::AnalysisType type, US_Model::GlobalType global, int nassoc, const char* desc = "" )
+   {
+      US_Model m;
+      m.analysis    = type;
+      m.global      = global;
+      m.description = desc;
+      for ( int a = 0; a < nassoc; a++ )
+      {
+         m.associations << US_Model::Association();
+      }
+      return US_ReportText::text_model( m, 2, false );
+   };
+
+   EXPECT_EQ( title( US_Model::CUSTOMGRID, US_Model::NONE, 0 ), "Custom Grid" );
+   EXPECT_EQ( title( US_Model::DMGA_CONSTR, US_Model::NONE, 0 ), "Discrete Model Genetic Algorithm (Constraints)" );
+   EXPECT_EQ( title( US_Model::TWODSA, US_Model::BOTTOM, 0 ), "2-Dimensional Spectrum Analysis (Bottom)" );
+   EXPECT_EQ( title( US_Model::TWODSA, US_Model::MENIBOTT, 0 ), "2-Dimensional Spectrum Analysis (Menisc.+Bottom)" );
+   EXPECT_EQ( title( US_Model::TWODSA, US_Model::NONE, 1 ), "2-Dimensional Spectrum Analysis (RA)" );
+   EXPECT_EQ( title( US_Model::GA, US_Model::MENISCUS, 2 ), "Genetic Algorithm Analysis (RA) (Menisc.)" );
+   EXPECT_EQ( title( US_Model::PCSA, US_Model::NONE, 1, "run.1A260.e1_a1_PCSA-SL_01.model" ),
+              "Parametrically Constrained Spectrum Analysis\n(Straight Line) (RA)" );
+
+   // The short form, used in file names, stays the type text
+   US_Model m;
+   m.analysis = US_Model::CUSTOMGRID;
+   m.global   = US_Model::BOTTOM;
+   EXPECT_EQ( US_ReportText::text_model( m, 0, false ), m.typeText() );
+}
+
+// A model with reversible associations gets " (RA)" whatever its type
+TEST_F( TestUSReportText, AssociationsAreMarkedForEveryType )
+{
+   for ( US_Model::AnalysisType type : { US_Model::TWODSA, US_Model::GA, US_Model::PCSA, US_Model::DMGA } )
+   {
+      US_Model m;
+      m.analysis = type;
+      m.associations << US_Model::Association();
+      EXPECT_TRUE( US_ReportText::text_model( m, 2, false ).contains( " (RA)" ) )
+         << type; // one association, as typeText() marks -RA
+      m.associations << US_Model::Association();
+      EXPECT_TRUE( US_ReportText::text_model( m, 2, false ).contains( " (RA)" ) ) << type;
+      m.associations.clear();
+      EXPECT_FALSE( US_ReportText::text_model( m, 2, false ).contains( " (RA)" ) ) << type;
+   }
 }

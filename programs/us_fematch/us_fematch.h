@@ -163,6 +163,16 @@ class US_FeMatch : public US_Widgets
       //! \brief The simulation runner, made and connected on first use.
       US_ModelSimulation*         simulation();
 
+      //! \brief Whether a simulation is still running.
+      bool                        simulation_running() const;
+
+      //! \brief Disable the controls that start a run or change its data, model
+      //! or results while it runs; with \a hold false, give them back the state
+      //! they had.
+      void                        hold_run_controls( bool hold );
+
+      QList<bool>                 held_enabled; //!< Enabled states saved by hold_run_controls().
+
       US_DataIO::RawData          wsdata; //!< Workspace raw data.
 
       US_Model                    model;        //!< Current model.
