@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QSplitter>
 #include <QCloseEvent>
 #include <qwt_plot.h>
 #include <qwt_plot_curve.h>
@@ -86,6 +87,11 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       QLineEdit *                     le_sd_max;
       QPushButton *                   pb_fit;
       QTableWidget *                  t_results;
+      QSplitter *                     qs_split;                         // the table and the plot
+      bool                            split_moved;                      // the handle moved: the table keeps its height
+      bool                            split_pending;                    // the table to be fitted to its rows (shown, fit)
+      int                             split_width;                      // the table's width when last fitted to its rows
+      int                             split_fitted;                     // the table's height then
       QComboBox *                     cmb_curve;
       mQwtPlot *                      plot;
       US_Plot *                       usp_plot;
@@ -115,10 +121,13 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       void                            start_changed();
       void                            help();
       void                            usp_config_plot( const QPoint & );
-      void                            size_table();                     // as tall as its rows, up to six
+      void                            size_table();                     // the Result's width; the table's height
+      void                            split_handle_moved( int, int );   // by the user
+      void                            fit_texts();                      // the wrapped texts' minimum heights
 
    protected:
-      void                            resizeEvent( QResizeEvent * );   // the table follows the width (size_table)
+      void                            resizeEvent( QResizeEvent * );   // the table follows the window (size_table)
+      bool                            event( QEvent * );               // a layout request: fit_texts
 
    protected slots:
       void                            closeEvent( QCloseEvent * );
