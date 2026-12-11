@@ -432,5 +432,70 @@ TEST_F( UsBufferSaveLive, TheDesktopLocalFileIsNotWritten )
    US_Buffer::get_filename( US_Settings::dataDir() + "/buffers", guid, newFile );
    EXPECT_TRUE( newFile );
 }
+
+TEST_F( UsBufferSaveLive, TheDesktopSaveCreatesAndEditsThroughTheAtomicProcedure )
+{
+   US_Settings::set_us_inv_ID( 2 );
+   ASSERT_EQ( US_BufferSave::Atomic, US_BufferSave::chooseMode( &db ) );
+
+   const QString guid   = "bbbbbbbb-1111-2222-3333-44444444444d";
+   US_Buffer     buffer = recipe( guid );
+   const auto    made   = US_BufferSave::saveForDesktop( &db, buffer, nullptr, nullptr );
+   ASSERT_TRUE( made.stored ) << made.text.toStdString();
+   const int id = buffer.bufferID.toInt();
+   ASSERT_GT( id, 0 );
+   EXPECT_EQ( QString( "2" ), scalar( "SELECT personID FROM bufferPerson WHERE bufferID = " + QString::number( id ) ) );
+
+   US_Buffer original;
+   ASSERT_TRUE( original.readFromDB( &db, QString::number( id ) ) );
+   US_BufferSave::Base base = US_BufferSave::readBase( &db, id );
+   ASSERT_TRUE( base.valid );
+   EXPECT_EQ( 2, base.ownerID );
+
+   US_Buffer edited = original;
+   edited.pH        = 8.25;
+   const auto edit  = US_BufferSave::saveForDesktop( &db, edited, &original, &base );
+   ASSERT_TRUE( edit.stored ) << edit.text.toStdString();
+   US_Buffer read;
+   ASSERT_TRUE( read.readFromDB( &db, QString::number( id ) ) );
+   EXPECT_NEAR( 8.25, read.pH, 1e-5 );
+
+   // The base read before the edit is now old, as when someone else saved in between
+   US_BufferSave::Base old = base;
+   old.revision            = base.revision - 1;
+   US_Buffer again         = original;
+   again.pH                = 6.5;
+   const auto stale        = US_BufferSave::saveForDesktop( &db, again, &original, &old );
+   EXPECT_FALSE( stale.stored );
+   EXPECT_TRUE( stale.text.contains( "changed since" ) ) << stale.text.toStdString();
+   ASSERT_TRUE( read.readFromDB( &db, QString::number( id ) ) );
+   EXPECT_NEAR( 8.25, read.pH, 1e-5 );
+}
+
+TEST_F( UsBufferSaveLive, TheDesktopSaveFallsBackToTheLegacyProceduresWithoutTheCapabilityCheck )
+{
+   US_Settings::set_us_inv_ID( 2 );
+   ASSERT_TRUE( run( dbName, "DROP PROCEDURE buffer_save_capabilities" ) );
+   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::chooseMode( &db ) );
+
+   const QString guid   = "bbbbbbbb-1111-2222-3333-44444444444e";
+   US_Buffer     buffer = recipe( guid );
+   const auto    made   = US_BufferSave::saveForDesktop( &db, buffer, nullptr, nullptr );
+   ASSERT_TRUE( made.stored ) << made.text.toStdString();
+   const int id = buffer.bufferID.toInt();
+   ASSERT_GT( id, 0 );
+
+   US_Buffer original;
+   ASSERT_TRUE( original.readFromDB( &db, QString::number( id ) ) );
+   EXPECT_FALSE( US_BufferSave::readBase( &db, id ).valid );
+   US_Buffer edited = original;
+   edited.pH        = 8.25;
+   US_BufferSave::Base none;
+   ASSERT_TRUE( US_BufferSave::saveForDesktop( &db, edited, &original, &none ).stored );
+   US_Buffer read;
+   ASSERT_TRUE( read.readFromDB( &db, QString::number( id ) ) );
+   EXPECT_NEAR( 8.25, read.pH, 1e-5 );
+   EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM buffer" ) );
+}
 #endif
 } // namespace
