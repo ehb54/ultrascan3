@@ -4346,7 +4346,15 @@ void US_ReporterGMP::generate_report( void )
    qry << "update_gmp_review_record_by_esigner" << eSign_details["ID"] << AutoflowID_auto << eSignStatusJson << "NO";
 
    qDebug() << "Update \"to_sign\": qry -- " << qry;
-   db->query( qry );
+   const int esign_status = db->statusQuery( qry );
+
+   if ( esign_status == US_DB2::NOTPERMITTED )
+   {
+      QMessageBox::warning( this,
+			    tr( "e-Signature Record Not Updated" ),
+			    tr( "Your account is not permitted to set up the e-Signature record for this run:\n" ) + db->lastError() );
+      return;
+   }
 
 
    /************************************************************************/
