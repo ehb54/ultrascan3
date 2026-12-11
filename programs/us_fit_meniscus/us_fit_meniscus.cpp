@@ -1389,7 +1389,7 @@ void US_FitMeniscus::flag_bad_fit( const QString& type, const QString& reason )
 }
 
 // GMP: is the position selected by the user within the range of the 2DSA-FM models?
-bool US_FitMeniscus::selection_in_range( void )
+bool US_FitMeniscus::selection_in_range()
 {
    if ( have3val || fit_range_max <= fit_range_min )
    {
