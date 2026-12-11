@@ -935,6 +935,7 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       US_ConvertGui*    sdiag_convert;
 
    private:
+      US_GmpRunSave::KeyMemory gmpRunKeys;  // Request keys kept for retries
       US_ExperimentMain*   mainw;
       US_RunProtocol*       loadProto;  // Loaded RunProtocol controls pointer
       US_RunProtocol*       currProto;  // Current RunProtocol controls pointer
@@ -1030,7 +1031,6 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       void    add_autoflow_record_dataDisk( QMap< QString, QString> &protocol_details );
       bool    createGmpRun( US_GmpRunSave::Variant, QMap< QString, QString >& );
       bool    fillGmpReview( IUS_DB2*, US_GmpRunSave::CreateRequest&, bool );
-      US_GmpRunSave::KeyMemory gmpRunKeys;
 
       void    do_accept_reviewers( QMap< QString, QString >& );
       void    cancel_reviewers( QMap< QString, QString >& );
