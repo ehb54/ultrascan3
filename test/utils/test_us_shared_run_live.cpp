@@ -1,5 +1,5 @@
 //! \file test_us_shared_run_live.cpp
-// The shared-run delete preview, the refusal text and the run discard against a
+// The shared-run delete preview and the refusal text against a
 // server that has the US3 procedures. They skip without one. Set
 //   US3_TEST_DB_HOST, US3_TEST_DB_NAME, US3_TEST_DB_USER, US3_TEST_DB_PASSWORD
 //   US3_TEST_PERSON_GUID, US3_TEST_PERSON_PASSWORD  a person of user level 2 or more
@@ -97,13 +97,6 @@ TEST_F( SharedRunLive, PreviewOfARunTheServerWillNotLetYouDeleteIsRefusedWithIts
    int                        status = 0;
    EXPECT_FALSE( US_SharedRun::deleteImpact( 9002, &impact, &person, &err, &status ) );
    EXPECT_EQ( static_cast<int>( IUS_DB2::NOTPERMITTED ), status );
-   EXPECT_TRUE( err.contains( "permission" ) );
-}
-
-TEST_F( SharedRunLive, DiscardOfAnUnknownAcceptanceIsRefused )
-{
-   QString err;
-   EXPECT_FALSE( US_SharedRun::discardRun( 987654, &person, &err ) );
    EXPECT_TRUE( err.contains( "permission" ) );
 }
 #endif

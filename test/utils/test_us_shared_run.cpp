@@ -237,23 +237,3 @@ TEST_F( SharedRun, RefusalTextCarriesTheServerExplanation )
    EXPECT_TRUE( US_SharedRun::refusalText( IUS_DB2::NOTPERMITTED, QString() ).contains( "permission" ) );
    EXPECT_TRUE( US_SharedRun::refusalText( 999, QString() ).contains( "999" ) );
 }
-
-TEST_F( SharedRun, DiscardSendsTheAcceptIdAndSucceeds )
-{
-   RowsDb rdb;
-   EXPECT_CALL( rdb, lastError() ).Times( AnyNumber() ).WillRepeatedly( Return( QString() ) );
-   QString err;
-   EXPECT_TRUE( US_SharedRun::discardRun( 41, &rdb, &err ) );
-   EXPECT_EQ( ( QStringList{ "access_run_discard", "41" } ), rdb.lastArgs );
-   EXPECT_TRUE( err.isEmpty() );
-}
-
-TEST_F( SharedRun, RefusedDiscardGivesTheRefusalText )
-{
-   RowsDb rdb;
-   rdb.status = IUS_DB2::NOTPERMITTED;
-   EXPECT_CALL( rdb, lastError() ).Times( AnyNumber() ).WillRepeatedly( Return( QString() ) );
-   QString err;
-   EXPECT_FALSE( US_SharedRun::discardRun( 41, &rdb, &err ) );
-   EXPECT_TRUE( err.contains( "permission" ) );
-}

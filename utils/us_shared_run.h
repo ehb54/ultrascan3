@@ -91,12 +91,6 @@ class US_UTIL_EXTERN US_SharedRun
       //! \param status  Server status code.
       //! \param detail  The server's own explanation, may be empty.
       static QString refusalText( int status, const QString& detail );
-
-      //! \brief Discard the imported data of an accepted run that has no derived data.
-      //! \param acceptID  The accept id the run was accepted under.
-      //! \param error     Receives the refusal text on failure.
-      //! \returns        true if the server discarded the run.
-      static bool    discardRun( int acceptID, IUS_DB2* dbP, QString* error = nullptr );
 };
 
 #endif

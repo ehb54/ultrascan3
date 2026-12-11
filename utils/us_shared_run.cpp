@@ -259,25 +259,3 @@ QString US_SharedRun::impactText( const DeleteImpact& impact )
    }
    return text;
 }
-
-bool US_SharedRun::discardRun( int acceptID, IUS_DB2* dbP, QString* error )
-{
-   if ( error != nullptr )
-   {
-      error->clear();
-   }
-
-   QStringList qry;
-   qry << "access_run_discard" << QString::number( acceptID );
-   int stat = dbP->statusQuery( qry );
-   if ( stat != IUS_DB2::OK )
-   {
-      if ( error != nullptr )
-      {
-         *error = refusalText( stat, dbP->lastError() );
-      }
-      return false;
-   }
-
-   return true;
-}
