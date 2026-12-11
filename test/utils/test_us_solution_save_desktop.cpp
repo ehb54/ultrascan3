@@ -165,22 +165,27 @@ TEST( SolutionSaveMode, AMissingProcedureOrADeniedCallIsLegacy )
 TEST( SolutionSaveBase, IsReadOnlyFromAnAtomicServer )
 {
    Script legacy;
-   EXPECT_FALSE( US_SolutionSave::readBase( &legacy.db, 12, 5 ).valid );
+   EXPECT_FALSE( US_SolutionSave::readBase( &legacy.db, 12 ).valid );
    EXPECT_FALSE( legacy.called( "get_solution_revision" ) );
 
    Script atomic;
    atomic.atomicServer();
-   atomic.rows[ "get_solution_revision" ] = { { "OK", 77 } };
-   const US_SolutionSave::Base base       = US_SolutionSave::readBase( &atomic.db, 12, 5 );
+   atomic.rows[ "get_solution_revision" ] = { { "OK", 77, 5 } };
+   const US_SolutionSave::Base base       = US_SolutionSave::readBase( &atomic.db, 12 );
    EXPECT_TRUE( base.valid );
    EXPECT_EQ( 5, base.ownerID );
    EXPECT_EQ( 77u, base.revision );
 
    Script gone;
    gone.atomicServer();
-   gone.rows[ "get_solution_revision" ] = { { "NOT_FOUND", QVariant() } };
-   EXPECT_FALSE( US_SolutionSave::readBase( &gone.db, 12, 5 ).valid );
-   EXPECT_FALSE( US_SolutionSave::readBase( &atomic.db, 12, 0 ).valid );
+   gone.rows[ "get_solution_revision" ] = { { "NOT_FOUND", QVariant(), QVariant() } };
+   EXPECT_FALSE( US_SolutionSave::readBase( &gone.db, 12 ).valid );
+
+   Script ownerless;
+   ownerless.atomicServer();
+   ownerless.rows[ "get_solution_revision" ] = { { "OK", 77, QVariant() } };
+   EXPECT_FALSE( US_SolutionSave::readBase( &ownerless.db, 12 ).valid );
+   EXPECT_FALSE( US_SolutionSave::readBase( &atomic.db, 0 ).valid );
 }
 
 TEST( SolutionSaveReport, NewOutcomesGetAClearMessage )
@@ -392,7 +397,7 @@ TEST_F( SolutionSaveDesktop, AnEditWithoutABaseReadsItAndRefusesWhenItCannot )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "get_solution_revision" ] = { { "OK", 77 } };
+   s.rows[ "get_solution_revision" ] = { { "OK", 77, 5 } };
    s.rows[ "save_solution" ]         = { { "SAVED", 12, kSolution, 78 } };
 
    US_Solution original = makeSolution();
@@ -403,6 +408,7 @@ TEST_F( SolutionSaveDesktop, AnEditWithoutABaseReadsItAndRefusesWhenItCannot )
 
    EXPECT_TRUE( save( s, solution, &original, &none, US_SolutionSave::EditSolution ).stored );
    EXPECT_EQ( "77", s.call( "save_solution" )[ 3 ].toStdString() );
+   EXPECT_EQ( 5, payloadOf( s.call( "save_solution" ) )[ "owner_id" ].toInt() );
    EXPECT_EQ( 78u, none.revision );
 
    Script broken;

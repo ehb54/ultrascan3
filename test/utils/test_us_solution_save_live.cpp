@@ -252,7 +252,7 @@ TEST_F( UsSolutionSaveLive, TheDesktopSaveCreatesAndEditsThroughTheAtomicProcedu
 
    US_Solution original;
    ASSERT_EQ( original.readFromDB( id, &db ), (int) IUS_DB2::OK );
-   US_SolutionSave::Base base = US_SolutionSave::readBase( &db, id, 2 );
+   US_SolutionSave::Base base = US_SolutionSave::readBase( &db, id );
    ASSERT_TRUE( base.valid );
    EXPECT_EQ( 2, base.ownerID );
 
@@ -290,6 +290,44 @@ TEST_F( UsSolutionSaveLive, TheDesktopSaveCreatesAndEditsThroughTheAtomicProcedu
    EXPECT_TRUE( dupResult.text.contains( "already exists" ) ) << dupResult.text.toStdString();
 }
 
+TEST_F( UsSolutionSaveLive, AnAdminEditsAnotherInvestigatorsSolutionAndItStaysTheirs )
+{
+   const QString adminGuid = "00000000-0000-4000-8000-000000000004";
+   ASSERT_TRUE( run( dbName,
+      "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
+      "VALUES ( 4, '" + adminGuid + "', 'ad', 'min', 'ad@example.org', MD5( 'admin-pw' ), 1, 4, 'NONE', 'ad' )" ) );
+
+   US_Settings::set_us_inv_ID( 2 );
+   US_Solution made = make( "11111111-aaaa-4bbb-8ccc-000000000030", 0.1, 2.5 );
+   ASSERT_TRUE( US_SolutionSave::saveForDesktop( &db, made, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1 ).stored );
+   const QString id = QString::number( made.solutionID );
+
+   US_DB2  admin;
+   QString error;
+   ASSERT_TRUE( admin.connectAuthenticated( host, dbName, "root", rootPw, adminGuid, "admin-pw", error ) ) << error.toStdString();
+   US_Settings::set_us_inv_ID( 4 );
+
+   US_Solution original;
+   ASSERT_EQ( original.readFromDB( made.solutionID, &admin ), (int) IUS_DB2::OK );
+   US_SolutionSave::Base base = US_SolutionSave::readBase( &admin, made.solutionID );
+   ASSERT_TRUE( base.valid );
+   EXPECT_EQ( 2, base.ownerID );
+
+   US_Solution edited = original;
+   edited.notes       = "by admin";
+   const auto edit    = US_SolutionSave::saveForDesktop( &admin, edited, &original, &base, US_SolutionSave::EditSolution, 1, 1 );
+   ASSERT_TRUE( edit.stored ) << edit.text.toStdString();
+   EXPECT_EQ( QString( "by admin" ), scalar( "SELECT notes FROM solution WHERE solutionID = " + id ) );
+   EXPECT_EQ( QString( "2" ), scalar( "SELECT personID FROM solutionPerson WHERE solutionID = " + id ) );
+
+   // Without a base the owner is read from the server too
+   US_Solution again = edited;
+   again.notes       = "again";
+   US_SolutionSave::Base none;
+   ASSERT_TRUE( US_SolutionSave::saveForDesktop( &admin, again, &edited, &none, US_SolutionSave::EditSolution, 1, 1 ).stored );
+   EXPECT_EQ( QString( "2" ), scalar( "SELECT personID FROM solutionPerson WHERE solutionID = " + id ) );
+}
+
 TEST_F( UsSolutionSaveLive, TheDesktopSaveFallsBackToTheLegacyProceduresWithoutTheCapabilityCheck )
 {
    US_Settings::set_us_inv_ID( 2 );
@@ -305,7 +343,7 @@ TEST_F( UsSolutionSaveLive, TheDesktopSaveFallsBackToTheLegacyProceduresWithoutT
 
    US_Solution original;
    ASSERT_EQ( original.readFromDB( id, &db ), (int) IUS_DB2::OK );
-   EXPECT_FALSE( US_SolutionSave::readBase( &db, id, 2 ).valid );
+   EXPECT_FALSE( US_SolutionSave::readBase( &db, id ).valid );
    US_Solution edited = original;
    edited.notes       = "edited";
    US_SolutionSave::Base none;

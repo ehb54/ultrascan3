@@ -35,8 +35,8 @@ US_SolutionSave::Mode US_SolutionSave::chooseMode( IUS_DB2* db )
 
 namespace
 {
-   // The revision of a stored solution, or false with the reason in the connection's error text
-   bool readRevision( IUS_DB2* db, int solutionID, qulonglong& revision )
+   // The revision and owner of a stored solution, or false with the reason in the connection's error text
+   bool readRevision( IUS_DB2* db, int solutionID, qulonglong& revision, int& ownerID )
    {
       db->resultQuery( QStringList{ "get_solution_revision", QString::number( solutionID ) } );
       if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
@@ -48,14 +48,16 @@ namespace
          return false;
       }
       revision = db->value( 1 ).toULongLong();
-      return true;
+      ownerID  = db->value( 2 ).toInt();
+      return ownerID > 0;
    }
 
-   US_SolutionSave::Base readStored( IUS_DB2* db, int solutionID, int ownerID )
+   US_SolutionSave::Base readStored( IUS_DB2* db, int solutionID )
    {
       US_SolutionSave::Base base;
       qulonglong            revision = 0;
-      if ( ownerID > 0 && solutionID > 0 && readRevision( db, solutionID, revision ) )
+      int                   ownerID  = 0;
+      if ( solutionID > 0 && readRevision( db, solutionID, revision, ownerID ) )
       {
          base.valid    = true;
          base.ownerID  = ownerID;
@@ -101,9 +103,9 @@ namespace
    }
 } // namespace
 
-US_SolutionSave::Base US_SolutionSave::readBase( IUS_DB2* db, int solutionID, int ownerID )
+US_SolutionSave::Base US_SolutionSave::readBase( IUS_DB2* db, int solutionID )
 {
-   return chooseMode( db ) == Atomic ? readStored( db, solutionID, ownerID ) : Base();
+   return chooseMode( db ) == Atomic ? readStored( db, solutionID ) : Base();
 }
 
 US_SolutionSave::Report US_SolutionSave::reportForLegacyStatus( int status, IUS_DB2* db, Context context, int experimentID, int channelID )
@@ -242,7 +244,7 @@ US_SolutionSave::Report US_SolutionSave::saveForDesktop( IUS_DB2*           db,
    {
       if ( base == nullptr || !base->valid )
       {
-         fresh = readStored( db, original->solutionID, ownerID );
+         fresh = readStored( db, original->solutionID );
          if ( !fresh.valid )
          {
             return failure( titleFor( context ), QObject::tr( "The solution could not be read to save the change:\n" ) + db->lastError() );

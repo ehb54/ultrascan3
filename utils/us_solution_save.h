@@ -33,12 +33,12 @@ class US_UTIL_EXTERN US_SolutionSave
       struct Base
       {
             bool       valid{ false };   //!< False for a legacy server or when the read failed.
-            int        ownerID{ 0 };     //!< The owner the edit names; the investigator whose solutions are listed.
+            int        ownerID{ 0 };     //!< The stored owner of the solution, which the edit names.
             qulonglong revision{ 0 };    //!< The stored revision the edit expects.
       };
 
       //! The base of an edit of a stored solution; not valid for a legacy server.
-      static Base readBase( IUS_DB2* db, int solutionID, int ownerID );
+      static Base readBase( IUS_DB2* db, int solutionID );
 
       //! Which panel saves, which sets the wording of its messages.
       enum Context

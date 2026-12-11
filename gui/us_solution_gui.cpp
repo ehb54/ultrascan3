@@ -1634,8 +1634,7 @@ void US_SolutionMgrEdit::init_solution( void )
       auto db = US_DBProvider::open();
       if ( db->lastErrno() == IUS_DB2::OK )
       {
-         const int owner = ( *personID > 0 ) ? *personID : US_Settings::us_inv_ID();
-         edit_base       = US_SolutionSave::readBase( db.get(), solution->solutionID, owner );
+         edit_base = US_SolutionSave::readBase( db.get(), solution->solutionID );
       }
    }
 }
