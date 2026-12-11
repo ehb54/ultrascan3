@@ -4,6 +4,9 @@
 #include "us_util.h"
 #include "us_project.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
+
 // The constructor clears out the data structure
 US_Project::US_Project()
 {
@@ -365,8 +368,12 @@ void US_Project::deleteFromDisk( void )
 }
 
 // Function to delete a project from db
-void US_Project::deleteFromDB( IUS_DB2* db )
+int US_Project::deleteFromDB( IUS_DB2* db, QString* error )
 {
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
    QStringList q;
    if ( projectID == 0 )
    {
@@ -390,13 +397,21 @@ void US_Project::deleteFromDB( IUS_DB2* db )
    
       int status = db->statusQuery( q );
       if ( status != IUS_DB2::OK )
+      {
          qDebug() << "MySQL error: " << db->lastError();
+         if ( error != nullptr )
+         {
+            *error = db->lastError();
+         }
+         return status;
+      }
 
    }
 
    clear();
 
    saveStatus = ( saveStatus == BOTH ) ? HD_ONLY : NOT_SAVED;
+   return IUS_DB2::OK;
 }
 
 // Function to find the file name of a project on disk, if it exists
@@ -556,4 +571,142 @@ void US_Project::show( void )
             << "projectDesc      = " << projectDesc      << '\n'
             << "status           = " << status           << '\n'
             << "saveStatus       = " << saveStatus       << '\n';
+}
+
+namespace
+{
+   // Non-ASCII as \u escapes, so the connection charset cannot change the text
+   QString asciiJson( const QByteArray& json )
+   {
+      const QString text = QString::fromUtf8( json );
+      QString       out;
+      for ( const QChar c : text )
+      {
+         if ( c.unicode() < 0x80 )
+         {
+            out += c;
+         }
+         else
+         {
+            out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
+         }
+      }
+      return out;
+   }
+
+   const QStringList kStatuses = { "submitted", "designed", "scheduled", "uploaded", "anlyzed", "invoiced", "paid", "other" };
+}
+
+QString US_Project::buildSavePayload( int ownerID, const US_Project* stored, bool& changed, QString& error ) const
+{
+   changed = true;
+   error.clear();
+
+   if ( !US_Util::UUID_REGEX.match( projectGUID ).hasMatch() )
+   {
+      error = "the project has no GUID";
+      return QString();
+   }
+   if ( !kStatuses.contains( status ) )
+   {
+      error = "the project status is not one the database holds";
+      return QString();
+   }
+
+   const bool create = ( stored == nullptr );
+
+   QJsonObject fields;
+   const auto  put = [&]( const char* name, const QString& value, const QString* old )
+   {
+      if ( create || value != *old )
+      {
+         fields.insert( name, value );
+      }
+   };
+   const US_Project none;
+   const US_Project& was = create ? none : *stored;
+   put( "goals",             goals,            &was.goals );
+   put( "molecules",         molecules,        &was.molecules );
+   put( "purity",            purity,           &was.purity );
+   put( "expense",           expense,          &was.expense );
+   put( "buffer_components", bufferComponents, &was.bufferComponents );
+   put( "salt_information",  saltInformation,  &was.saltInformation );
+   put( "auc_questions",     AUC_questions,    &was.AUC_questions );
+   put( "exp_design",        expDesign,        &was.expDesign );
+   put( "notes",             notes,            &was.notes );
+   put( "description",       projectDesc,      &was.projectDesc );
+   put( "status",            status,           &was.status );
+
+   if ( !create && fields.isEmpty() )
+   {
+      changed = false;
+      return QString();
+   }
+
+   QJsonObject payload;
+   payload.insert( "intent", create ? "create" : "edit" );
+   payload.insert( "project_guid", projectGUID );
+   payload.insert( "owner_id", ownerID );
+   payload.insert( "fields", fields );
+
+   return asciiJson( QJsonDocument( payload ).toJson( QJsonDocument::Compact ) );
+}
+
+US_Project::SaveResult US_Project::saveAtomic( IUS_DB2* db, int ownerID, const US_Project* stored,
+                                               qulonglong expectedRevision, const QString& requestKey, bool inImport )
+{
+   SaveResult result;
+
+   if ( stored == nullptr && !US_Util::UUID_REGEX.match( projectGUID ).hasMatch() )
+   {
+      projectGUID = US_Util::new_guid();
+   }
+
+   bool          changed = true;
+   QString       error;
+   const QString payload = buildSavePayload( ownerID, stored, changed, error );
+   if ( !error.isEmpty() )
+   {
+      result.outcome = "INVALID_PAYLOAD";
+      result.detail  = error;
+      return result;
+   }
+   if ( !changed )
+   {
+      result.outcome = "UNCHANGED";
+      result.detail  = "the edit changes nothing";
+      return result;
+   }
+
+   QStringList q;
+   q << ( inImport ? "save_project_in_import" : "save_project" )
+     << "1"
+     << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
+     << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )
+     << payload;
+
+   db->resultQuery( q );
+
+   if ( db->lastErrno() != IUS_DB2::OK )
+   {
+      result.outcome = "DB_ERROR";
+      result.detail  = db->lastError();
+      return result;
+   }
+   if ( !db->next() )
+   {
+      result.outcome = "NO_RESULT";
+      result.detail  = "the save returned no outcome";
+      return result;
+   }
+
+   result.outcome     = db->value( 0 ).toString();
+   result.projectID   = db->value( 1 ).toInt();
+   result.projectGUID = db->value( 2 ).toString();
+   result.revision    = db->value( 3 ).toULongLong();
+   if ( result.stored() )
+   {
+      projectID = result.projectID;
+   }
+   return result;
 }

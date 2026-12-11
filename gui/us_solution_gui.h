@@ -8,6 +8,8 @@
 #include "us_buffer.h"
 #include "us_analyte.h"
 #include "us_solution.h"
+#include "us_solution_save.h"
+#include "us_record_delete.h"
 #include "us_help.h"
 
 #include "us_minimize.h"
@@ -88,6 +90,7 @@ class US_GUI_EXTERN US_SolutionMgrSelect: public US_Widgets
       };
 
       QList< SolutionInfo >  info;
+      US_RecordDelete::Base  delete_base;   // The revision of the selected stored solution, for the delete
       int                         investigatorID;
       int                         experimentID;
       int                         channelID;
@@ -185,6 +188,7 @@ class US_GUI_EXTERN US_SolutionMgrNew : public US_Widgets
       int           channelID;
       
       US_Solution*  solution;
+      QString       pendingKey;
 
       QLabel*       lb_descrip;
       QLineEdit*    le_descrip;
@@ -284,6 +288,7 @@ class US_GUI_EXTERN US_SolutionMgrEdit : public US_Widgets
 
       US_Solution*    solution;
       US_Solution     orig_solution;
+      US_SolutionSave::Base edit_base;
 
       QPushButton*  pb_accept;
       QLineEdit*    le_descrip;

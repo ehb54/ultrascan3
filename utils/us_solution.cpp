@@ -5,8 +5,15 @@
 #include "us_solution.h"
 #include "us_buffer.h"
 #include "us_analyte.h"
+#include "us_analyte_save.h"
+#include "us_buffer_save.h"
 #include "us_datafiles.h"
 #include "us_eprofile.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <cmath>
 
 constexpr int US_Solution::descriptionLimit;
 
@@ -406,15 +413,11 @@ bool US_Solution::saveToDisk( void )
    return true;
 }
 
-// Function to save solution information to db
-int US_Solution::saveToDB( int expID, int channelID, IUS_DB2* db )
+// Stores the buffer and analytes the database does not hold yet
+int US_Solution::saveConstituents( IUS_DB2* db, bool inImport )
 {
    QStringList q;
    int status;
-
-   // Save to disk too
-   saveToDisk();
-qDebug() << "SolSvDB: ToDisk complete" << "expID,chnID" << expID << channelID;
 
    if ( ! buffer.GUID.isEmpty() )
    {
@@ -430,10 +433,20 @@ qDebug() << "SolSvDB: bufID stat" << status;
       {
          // -6: the buffer is committed and only its local disk copy failed,
          // so the solution can still link to it.
-         const int bufferResult = buffer.saveToDB( db, QString::number( 1 ) ); // 1 = private
-         if ( bufferResult < 0 && bufferResult != -6 )
+         if ( inImport )
          {
-            return IUS_DB2::NO_BUFFER;
+            if ( !US_BufferSave::saveForDesktop( db, buffer, nullptr, nullptr, QString(), true ).stored )
+            {
+               return IUS_DB2::NO_BUFFER;
+            }
+         }
+         else
+         {
+            const int bufferResult = buffer.saveToDB( db, QString::number( 1 ) ); // 1 = private
+            if ( bufferResult < 0 && bufferResult != -6 )
+            {
+               return IUS_DB2::NO_BUFFER;
+            }
          }
       }
 
@@ -453,7 +466,9 @@ qDebug() << "SolSvDB: bufID stat" << status;
 qDebug() << "SolSvDB: anaID stat" << status;
       if ( status == IUS_DB2::NOROWS )
       {
-         if ( newInfo.analyte.write( true, "", db ) != IUS_DB2::OK )
+         const bool written = inImport ? US_AnalyteSave::saveForDesktop( db, newInfo.analyte, nullptr, nullptr, QString(), true ).stored
+                                       : newInfo.analyte.write( true, "", db ) == IUS_DB2::OK;
+         if ( !written )
          {
             return IUS_DB2::NO_ANALYTE;
          }
@@ -461,6 +476,54 @@ qDebug() << "SolSvDB: anaID stat" << status;
 
       else if ( status != IUS_DB2::OK )
          return status;
+   }
+
+   return IUS_DB2::OK;
+}
+
+// Stores a new or changed spectrum of the stored solution
+int US_Solution::saveSpectrum( IUS_DB2* db )
+{
+   QString compType("Sample");
+   QString valType("molarExtinction");
+   qDebug() << "SampleID for extProfile: " << solutionID;
+   
+   //if ( !extinction.isEmpty() )
+   if ( !extinction.isEmpty() && new_or_changed_spectrum )
+   {
+      // Create the profile, or replace a stored one (whose old values are discarded).
+      QMap<double, double> stored;
+      int profileID = replace_spectrum ? US_ExtProfile::fetch_eprofile( db, solutionID, compType, valType, stored ) : -1;
+
+      // A failed create returns -1; update reports success directly.
+      if ( profileID == -1 ? US_ExtProfile::create_eprofile( db, solutionID, compType, valType, extinction ) < 1
+                           : !US_ExtProfile::update_eprofile( db, profileID, solutionID, compType, valType, extinction ) )
+      { // The spectrum is still new or changed; a later save retries it
+         qDebug() << "extinction profile write failed for solution" << solutionID;
+         return IUS_DB2::DBERROR;
+      }
+
+      replace_spectrum        = false;
+      new_or_changed_spectrum = false;
+   }
+
+   return IUS_DB2::OK;
+}
+
+// Function to save solution information to db
+int US_Solution::saveToDB( int expID, int channelID, IUS_DB2* db )
+{
+   QStringList q;
+   int status;
+
+   // Save to disk too
+   saveToDisk();
+qDebug() << "SolSvDB: ToDisk complete" << "expID,chnID" << expID << channelID;
+
+   const int constituents = saveConstituents( db );
+   if ( constituents != IUS_DB2::OK )
+   {
+      return constituents;
    }
 
    // Make sure we have a solutionGUID
@@ -597,31 +660,11 @@ qDebug() << "SolSvDB: soAna stat" << status << db->lastError();
       }
    }
 
-   /// Write extinctionProfile /////////////////////////////
-   QString compType("Sample");
-   QString valType("molarExtinction");
-   qDebug() << "SampleID for extProfile: " << solutionID;
-   
-   //if ( !extinction.isEmpty() )
-   if ( !extinction.isEmpty() && new_or_changed_spectrum )
+   const int spectrum = saveSpectrum( db );
+   if ( spectrum != IUS_DB2::OK )
    {
-      // Create the profile, or replace a stored one (whose old values are discarded).
-      QMap<double, double> stored;
-      int profileID = replace_spectrum ? US_ExtProfile::fetch_eprofile( db, solutionID, compType, valType, stored ) : -1;
-
-      // A failed create returns -1; update reports success directly.
-      if ( profileID == -1 ? US_ExtProfile::create_eprofile( db, solutionID, compType, valType, extinction ) < 1
-                           : !US_ExtProfile::update_eprofile( db, profileID, solutionID, compType, valType, extinction ) )
-      { // The spectrum is still new or changed; a later save retries it
-         qDebug() << "extinction profile write failed for solution" << solutionID;
-         return IUS_DB2::DBERROR;
-      }
-
-      replace_spectrum        = false;
-      new_or_changed_spectrum = false;
+      return spectrum;
    }
-   ////////////////////////////////////////    
-
 
    saveStatus = BOTH;
 qDebug() << "SolSvDB: END: svstat" << saveStatus;
@@ -748,18 +791,20 @@ int US_Solution::deleteFromDisk( void )
    return status;
 }
 
-// Function to delete a solution from db
-int US_Solution::deleteFromDB( IUS_DB2* db )
+namespace
 {
-   int status = IUS_DB2::OK;
-   QStringList q;
-   if ( solutionID == 0 )
+   // The database ID of a stored solution: 0 when it is not in the database. Returns a database error code.
+   int storedSolutionID( IUS_DB2* db, const QString& guid, int& solutionID )
    {
+      if ( solutionID != 0 )
+      {
+         return IUS_DB2::OK;
+      }
+
       // Then probably user selected from disk but is trying to delete from db,
       // so let's try to get the db solutionID from the GUID
-      q.clear();
-      q << "get_solutionID_from_GUID"
-        << solutionGUID;
+      QStringList q;
+      q << "get_solutionID_from_GUID" << guid;
       db->query( q );
 
       // NOROWS: the solution is not in the DB, so there is nothing to delete.
@@ -773,11 +818,22 @@ int US_Solution::deleteFromDB( IUS_DB2* db )
       {
          solutionID = db->value( 0 ).toInt();
       }
-    }
+      return IUS_DB2::OK;
+   }
+} // namespace
+
+// Function to delete a solution from db
+int US_Solution::deleteFromDB( IUS_DB2* db )
+{
+   int status = storedSolutionID( db, solutionGUID, solutionID );
+   if ( status != IUS_DB2::OK )
+   {
+      return status;
+   }
 
    if ( solutionID > 0 ) // otherwise it's not there to delete
    {
-      q.clear();
+      QStringList q;
       q << "delete_solution"
         << QString::number( solutionID );
 
@@ -792,6 +848,38 @@ int US_Solution::deleteFromDB( IUS_DB2* db )
 
    saveStatus = ( saveStatus == BOTH ) ? HD_ONLY : NOT_SAVED;
    return status;
+}
+
+// The same delete with the atomic procedure where the server has it
+int US_Solution::deleteFromDB( IUS_DB2* db, US_RecordDelete::Report* report, const US_RecordDelete::Base* base )
+{
+   int status = storedSolutionID( db, solutionGUID, solutionID );
+   if ( status != IUS_DB2::OK )
+   {
+      return status;
+   }
+
+   US_RecordDelete::Report result;
+   result.deleted    = true;
+   result.outcome    = US_RecordDelete::Report::Removed;
+   result.legacyCode = IUS_DB2::OK;
+   if ( solutionID > 0 ) // otherwise it's not there to delete
+   {
+      result = US_RecordDelete::deleteForDesktop( db, US_RecordDelete::Solution, solutionID, base );
+      status = result.legacyCode;
+   }
+   if ( report != nullptr )
+   {
+      *report = result;
+   }
+   if ( !result.deleted )
+   { // Refused or failed: still saved as before
+      qDebug() << "delete solution status:" << status;
+      return status == IUS_DB2::OK ? static_cast<int>( IUS_DB2::DBERROR ) : status;
+   }
+
+   saveStatus = ( saveStatus == BOTH ) ? HD_ONLY : NOT_SAVED;
+   return IUS_DB2::OK;
 }
 
 // Function to find the file name of a solution on disk, if it exists
@@ -1112,3 +1200,225 @@ qDebug() << "solInPro: MATCH" << name << soid << test;
    return solFound;
 }
 
+
+// Amounts are decimal text, formatted only here
+QString US_Solution::formatAmount( double amount )
+{
+   if ( !std::isfinite( amount ) || amount < 0 )
+   {
+      return QString();
+   }
+   if ( amount == 0 )
+   {
+      return "0";
+   }
+
+   QString text = QString::number( amount, 'f', QLocale::FloatingPointShortest );
+   if ( text.size() > 40 )
+   {
+      text = QString::number( amount, 'e', QLocale::FloatingPointShortest );
+   }
+   return text;
+}
+
+namespace
+{
+   // Non-ASCII as \u escapes, so the connection charset cannot change the text
+   QString asciiJson( const QByteArray& json )
+   {
+      const QString text = QString::fromUtf8( json );
+      QString       out;
+      for ( const QChar c : text )
+      {
+         if ( c.unicode() < 0x80 )
+         {
+            out += c;
+         }
+         else
+         {
+            out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
+         }
+      }
+      return out;
+   }
+
+   // A FLOAT column stores single precision, so compare at that precision
+   bool sameFloat( double a, double b )
+   {
+      return static_cast<float>( a ) == static_cast<float>( b );
+   }
+}
+
+QString US_Solution::buildSavePayload( int ownerID, const US_Solution* stored, bool& changed, QString& error ) const
+{
+   changed = true;
+   error.clear();
+
+   if ( !US_Util::UUID_REGEX.match( solutionGUID ).hasMatch() )
+   {
+      error = "the solution has no GUID";
+      return QString();
+   }
+
+   const bool create = ( stored == nullptr );
+
+   QJsonObject fields;
+   if ( create || solutionDesc != stored->solutionDesc )
+   {
+      fields.insert( "description", solutionDesc );
+   }
+   if ( create || commonVbar20 != stored->commonVbar20 )
+   {
+      fields.insert( "common_vbar20", commonVbar20 );
+   }
+   if ( create || !sameFloat( storageTemp, stored->storageTemp ) )
+   {
+      fields.insert( "storage_temp", storageTemp );
+   }
+   if ( create || notes != stored->notes )
+   {
+      fields.insert( "notes", notes );
+   }
+
+   QJsonObject constituents;
+   if ( !buffer.GUID.isEmpty() && ( create || buffer.GUID.compare( stored->buffer.GUID, Qt::CaseInsensitive ) != 0 ) )
+   {
+      constituents.insert( "buffer_guid", buffer.GUID );
+   }
+
+   QJsonArray upsert;
+   for ( const AnalyteInfo& info : analyteInfo )
+   {
+      bool untouched = false;
+      if ( !create )
+      {
+         for ( const AnalyteInfo& old : stored->analyteInfo )
+         {
+            if ( old.analyte.analyteGUID.compare( info.analyte.analyteGUID, Qt::CaseInsensitive ) == 0 )
+            {
+               untouched = sameFloat( old.amount, info.amount );
+               break;
+            }
+         }
+      }
+      if ( untouched )
+      {
+         continue;
+      }
+
+      const QString amount = formatAmount( info.amount );
+      if ( amount.isEmpty() )
+      {
+         error = "an analyte amount is negative or not a number";
+         return QString();
+      }
+      QJsonObject entry;
+      entry.insert( "analyte_guid", info.analyte.analyteGUID );
+      entry.insert( "amount", amount );
+      upsert.append( entry );
+   }
+   if ( create || !upsert.isEmpty() )
+   {
+      constituents.insert( "upsert", upsert );
+   }
+
+   QJsonArray remove;
+   if ( !create )
+   {
+      for ( const AnalyteInfo& old : stored->analyteInfo )
+      {
+         bool kept = false;
+         for ( const AnalyteInfo& info : analyteInfo )
+         {
+            kept = kept || old.analyte.analyteGUID.compare( info.analyte.analyteGUID, Qt::CaseInsensitive ) == 0;
+         }
+         if ( !kept )
+         {
+            remove.append( old.analyte.analyteGUID );
+         }
+      }
+      if ( !remove.isEmpty() )
+      {
+         constituents.insert( "remove", remove );
+      }
+   }
+
+   if ( !create && fields.isEmpty() && constituents.isEmpty() )
+   {
+      changed = false;
+      return QString();
+   }
+
+   QJsonObject payload;
+   payload.insert( "intent", create ? "create" : "edit" );
+   payload.insert( "solution_guid", solutionGUID );
+   payload.insert( "owner_id", ownerID );
+   payload.insert( "fields", fields );
+   payload.insert( "constituents", constituents );
+
+   return asciiJson( QJsonDocument( payload ).toJson( QJsonDocument::Compact ) );
+}
+
+US_Solution::SaveResult US_Solution::saveAtomic( IUS_DB2* db, int ownerID, const US_Solution* stored,
+                                                 qulonglong expectedRevision, const QString& requestKey, bool inImport )
+{
+   SaveResult result;
+
+   if ( stored == nullptr && !US_Util::UUID_REGEX.match( solutionGUID ).hasMatch() )
+   {
+      solutionGUID = US_Util::new_guid();
+   }
+
+   bool    changed = true;
+   QString error;
+   const QString payload = buildSavePayload( ownerID, stored, changed, error );
+   if ( !error.isEmpty() )
+   {
+      result.outcome = "INVALID_PAYLOAD";
+      result.detail  = error;
+      return result;
+   }
+   if ( !changed )
+   {
+      result.outcome = "UNCHANGED";
+      result.detail  = "the edit changes nothing";
+      return result;
+   }
+
+   QStringList q;
+   q << ( inImport ? "save_solution_in_import" : "save_solution" )
+     << "1"
+     << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
+     << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )
+     << payload;
+
+   db->resultQuery( q );
+
+   if ( db->lastErrno() != IUS_DB2::OK )
+   {
+      result.outcome = "DB_ERROR";
+      result.detail  = db->lastError();
+      return result;
+   }
+   if ( !db->next() )
+   {
+      result.outcome = "NO_RESULT";
+      result.detail  = "the save returned no outcome";
+      return result;
+   }
+
+   result.outcome      = db->value( 0 ).toString();
+   result.solutionID   = db->value( 1 ).toInt();
+   result.solutionGUID = db->value( 2 ).toString();
+   result.revision     = db->value( 3 ).toULongLong();
+   if ( result.outcome == "INVALID_PAYLOAD" )
+   {
+      // The procedure leaves its reason in the session, not in the result row
+      db->rawQuery( "SELECT last_error()" );
+      if ( db->next() )
+      {
+         result.detail = db->value( 0 ).toString();
+      }
+   }
+   return result;
+}

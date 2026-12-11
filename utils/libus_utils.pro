@@ -23,6 +23,7 @@ win32 {
 HEADERS      = us_ana_profile.h   \
                us_ana_profile_loader.h \
                us_analyte.h       \
+               us_analyte_save.h  \
                us_archive.h       \
                us_astfem_math.h   \
                us_astfem_rsa.h    \
@@ -31,6 +32,17 @@ HEADERS      = us_ana_profile.h   \
                us_model_simulation.h \
                us_report_text.h \
                us_buffer.h        \
+               us_buffer_calc.h   \
+               us_capability.h    \
+               us_investigator_save.h \
+               us_buffer_save.h \
+               us_project_save.h \
+               us_solution_save.h \
+               us_record_delete.h \
+               us_data_delete.h \
+               us_gmp_run_save.h \
+               us_gmp_esign_save.h \
+               us_run_import_save.h \
                us_cfa_data.h      \
                us_constants.h     \
                us_convert.h       \
@@ -102,6 +114,7 @@ HEADERS      = us_ana_profile.h   \
 SOURCES      = us_ana_profile.cpp   \
                us_ana_profile_loader.cpp \
                us_analyte.cpp       \
+               us_analyte_save.cpp  \
                us_archive.cpp       \
                us_astfem_math.cpp   \
                us_astfem_rsa.cpp    \
@@ -110,6 +123,17 @@ SOURCES      = us_ana_profile.cpp   \
                us_model_simulation.cpp \
                us_report_text.cpp \
                us_buffer.cpp        \
+               us_buffer_calc.cpp   \
+               us_capability.cpp    \
+               us_investigator_save.cpp \
+               us_buffer_save.cpp \
+               us_project_save.cpp \
+               us_solution_save.cpp \
+               us_record_delete.cpp \
+               us_data_delete.cpp \
+               us_gmp_run_save.cpp \
+               us_gmp_esign_save.cpp \
+               us_run_import_save.cpp \
                us_cfa_data.cpp      \
                us_constants.cpp     \
                us_convert.cpp       \

@@ -6,6 +6,7 @@
 #include "us_gui_settings.h"
 #include "us_investigator.h"
 #include "us_project.h"
+#include "us_project_save.h"
 #include "us_settings.h"
 
 US_ProjectGui::US_ProjectGui( 
@@ -239,6 +240,7 @@ void US_ProjectGui::resetAll( void )
 
    info.clear();
    project.clear();
+   loadedBase = US_ProjectSave::Base();
 
    generalTab->lw_projects->clear();
    reset();
@@ -465,6 +467,7 @@ void US_ProjectGui::selectProject( QListWidgetItem* item )
    QString projectGUID = info[ ndx ].GUID;
 
    project.clear();
+   loadedBase = US_ProjectSave::Base();
 
    int status = IUS_DB2::OK;
 
@@ -491,6 +494,12 @@ void US_ProjectGui::selectProject( QListWidgetItem* item )
       
       else if ( status != IUS_DB2::OK )
          db_error( db->lastError() );
+
+      else
+      {
+         loadedProject = project;
+         loadedBase    = US_ProjectSave::readBase( db.get(), projectID );
+      }
    }
 
    else
@@ -561,22 +570,14 @@ void US_ProjectGui::saveProject( void )
          return;
       }
 
-      int status = project.saveToDB( db.get() );
+      const US_ProjectSave::Report report
+         = US_ProjectSave::saveForDesktop( db.get(), project, &loadedProject, &loadedBase );
 
-      if ( status == IUS_DB2::NO_PROJECT )
+      if ( ! report.stored )
       {
-         QMessageBox::information( this,
-               tr( "Attention" ),
-               tr( "There was a problem saving the project to the database.\n" ) );
+         QMessageBox::warning( this, report.title, report.text );
          return;
       }
-
-      else if ( status != IUS_DB2::OK )
-      {
-         db_error( db->lastError() );
-         return;
-      }
-
    }
 
    else
@@ -615,13 +616,21 @@ void US_ProjectGui::deleteProject( void )
          return;
       }
 
-      project.deleteFromDB( db.get() );
+      QString error;
+      if ( project.deleteFromDB( db.get(), &error ) != IUS_DB2::OK )
+      {
+         QMessageBox::warning( this,
+               tr( "Delete results" ),
+               error.isEmpty() ? tr( "The project could not be deleted." ) : error );
+         return;
+      }
    }
 
    else
       project.deleteFromDisk();
 
    project.clear();
+   loadedBase = US_ProjectSave::Base();
    load();
    reset();
 

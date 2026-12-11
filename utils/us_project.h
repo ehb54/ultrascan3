@@ -83,14 +83,38 @@ public:
     */
     int saveToDB_auto( int invID_passed, IUS_DB2* db );
 
+    //! The outcome of one atomic save; the outcome name is what callers branch on.
+    struct SaveResult
+    {
+        QString    outcome;               //!< SAVED, REPLAYED, STALE_REVISION, ..., or UNCHANGED when nothing was sent
+        int        projectID    = 0;      //!< Set for SAVED and REPLAYED
+        QString    projectGUID;           //!< Set for SAVED and REPLAYED
+        qulonglong revision     = 0;      //!< The project's revision, for SAVED and REPLAYED
+        QString    detail;                //!< The connection's error text, or why nothing was sent
+
+        //! True when the project is stored: SAVED or REPLAYED
+        bool       stored() const { return outcome == "SAVED" || outcome == "REPLAYED"; }
+    };
+
+    //! Builds the save payload JSON: a create when \p stored is null, otherwise an edit of only what differs from it.
+    //! \p changed is false for an edit that changes nothing; \p error is set when the project cannot be sent.
+    QString buildSavePayload( int ownerID, const US_Project* stored, bool& changed, QString& error ) const;
+
+    //! Saves through the atomic routine; an edit that changes nothing is not sent. A new GUID is used when \p requestKey is empty.
+    //! \p inImport saves inside the caller's open transaction (save_project_in_import).
+    SaveResult saveAtomic( IUS_DB2* db, int ownerID, const US_Project* stored = nullptr,
+                           qulonglong expectedRevision = 0, const QString& requestKey = QString(), bool inImport = false );
+
     //! \brief    Function to delete the current project from disk, if it exists
     void deleteFromDisk();
 
     /*! \brief    Function to delete the current project from the db, if it exists
 
         \param    db For database access, an open database connection
+        \param    error Set to the server's text when it refuses; cleared otherwise
+        \return   OK when deleted or not stored, else the server's status. A refused project is kept as it was.
     */
-    void deleteFromDB( IUS_DB2* db );
+    int deleteFromDB( IUS_DB2* db, QString* error = nullptr );
 
     /*! \brief    Function to find the filename of a project on disk, if it exists.
                   Returns true if successful, false otherwise

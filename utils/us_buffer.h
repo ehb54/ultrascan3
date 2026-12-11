@@ -131,7 +131,16 @@ class US_UTIL_EXTERN US_Buffer
       //! and leave spectrum flags pending. Requires transactional tables and
       //! procedures without implicit commits (see IUS_DB2::beginTransaction).
       //! An unconfirmed rollback (-10) requires reconciliation before retrying.
+      //! Desktop save: owner from settings, upserts by GUID, writes the local file.
       int            saveToDB( IUS_DB2* = 0, const QString = "1", QString* error = nullptr );
+
+      //! \brief Write the new or changed extinction profile of a stored buffer, if there is one.
+      //! \return False when the write failed; the spectrum then stays pending
+      bool writeProfile( IUS_DB2* db );
+
+      //! \brief Write the local copy in the data directory's buffers folder.
+      //! \param filename  Set to the file name used
+      bool writeLocalCopy( QString* filename = nullptr ) const;
 
       //! \brief Read a buffer from the DB
       //! \param db  An open database connection

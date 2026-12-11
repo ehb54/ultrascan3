@@ -6,6 +6,7 @@
 #include "us_widgets.h"
 #include "us_widgets_dialog.h"
 #include "us_project.h"
+#include "us_project_save.h"
 #include "us_help.h"
 
 /*! \class US_ProjectGuiGeneral
@@ -380,6 +381,8 @@ class US_GUI_EXTERN US_ProjectGui : public US_WidgetsDialog
       QList< ProjectInfo >  info;      //!< Information to populate the project list widget
       int           investigatorID;    //!< Stores the ID of the current investigator
       US_Project    project;           //!< Stores all the information about the project
+      US_Project    loadedProject;     //!< The project as read from the database, the base of an edit
+      US_ProjectSave::Base loadedBase; //!< The owner and revision read with it
    
       QStringList   IDs;               //!< The IDs of the items in the project list
       QStringList   descriptions;      //!< The descriptions in the project list

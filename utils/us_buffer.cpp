@@ -711,23 +711,9 @@ int US_Buffer::saveToDB( IUS_DB2* db, const QString private_buffer, QString* err
    
    qDebug() << "bufferID before putSpectrum() called: " << bufferID;
 
-   QString compType("Buffer");
-   QString valType("molarExtinction");
-   qDebug() << "bufferID for extProfile: " << bufferID;
-
-   if ( !extinction.isEmpty() && new_or_changed_spectrum )
-   {
-      // Create the profile, or replace a stored one (whose old values are discarded).
-      QMap<double, double> stored;
-      int profileID = replace_spectrum ? US_ExtProfile::fetch_eprofile( db, bufferID.toInt(), compType, valType, stored ) : -1;
-
-      // A failed create returns -1; update reports success directly.
-      if ( profileID == -1 ? US_ExtProfile::create_eprofile( db, bufferID.toInt(), compType, valType, extinction ) < 1
-                           : !US_ExtProfile::update_eprofile( db, profileID, bufferID.toInt(), compType, valType, extinction ) )
-      { // The spectrum is still new or changed; a later save retries it
-         qDebug() << "extinction profile write failed for buffer" << bufferID;
-         return fail( -5 );
-      }
+   if ( !writeProfile( db ) )
+   { // The spectrum is still new or changed; a later save retries it
+      return fail( -5 );
    }
    //putSpectrum( db, "Extinction" );
    //putSpectrum( db, "Refraction" );
@@ -757,13 +743,8 @@ int US_Buffer::saveToDB( IUS_DB2* db, const QString private_buffer, QString* err
    }
 
    // The disk copy is made only after a confirmed DB commit.
-   // Also write to to disk
-   // A missing buffers directory is created; only a real write failure is reported.
-   bool    newFile;
-   QString path     = US_Settings::dataDir() + "/buffers";
-   QDir().mkpath( path );
-   QString filename = get_filename( path, GUID, newFile );
-   if ( !writeToDisk( filename ) )
+   QString filename;
+   if ( !writeLocalCopy( &filename ) )
    {
       if ( error != nullptr )
       {
@@ -778,6 +759,43 @@ int US_Buffer::saveToDB( IUS_DB2* db, const QString private_buffer, QString* err
    return bufferID.toInt();
 }
 
+
+bool US_Buffer::writeProfile( IUS_DB2* db )
+{
+   if ( extinction.isEmpty() || !new_or_changed_spectrum )
+   {
+      return true;
+   }
+
+   QString compType( "Buffer" );
+   QString valType( "molarExtinction" );
+   // Create the profile, or replace a stored one (whose old values are discarded).
+   QMap<double, double> stored;
+   int profileID = replace_spectrum ? US_ExtProfile::fetch_eprofile( db, bufferID.toInt(), compType, valType, stored ) : -1;
+
+   // A failed create returns -1; update reports success directly.
+   if ( profileID == -1 ? US_ExtProfile::create_eprofile( db, bufferID.toInt(), compType, valType, extinction ) < 1
+                        : !US_ExtProfile::update_eprofile( db, profileID, bufferID.toInt(), compType, valType, extinction ) )
+   {
+      qDebug() << "extinction profile write failed for buffer" << bufferID;
+      return false;
+   }
+   return true;
+}
+
+bool US_Buffer::writeLocalCopy( QString* filename ) const
+{
+   // A missing buffers directory is created; only a real write failure is reported.
+   bool    newFile;
+   QString path = US_Settings::dataDir() + "/buffers";
+   QDir().mkpath( path );
+   QString file = get_filename( path, GUID, newFile );
+   if ( filename != nullptr )
+   {
+      *filename = file;
+   }
+   return writeToDisk( file );
+}
 
 bool US_Buffer::readFromDisk( const QString& filename ) 
 {

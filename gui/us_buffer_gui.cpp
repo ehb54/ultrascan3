@@ -1,5 +1,7 @@
 //! \file us_buffer_gui.cpp
 #include "us_buffer_gui.h"
+#include "us_buffer_calc.h"
+#include "us_buffer_save.h"
 #include "us_constants.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
@@ -9,6 +11,7 @@
 #include "us_investigator.h"
 #include "us_math2.h"
 #include "us_notify.h"
+#include "us_record_delete.h"
 #include "us_session.h"
 #include "us_settings.h"
 #include "us_table.h"
@@ -16,28 +19,19 @@
 
 namespace
 {
-void showBufferSaveError( QWidget* parent, int result, const QString& error )
+void showBufferSaveReport( QWidget* parent, const US_BufferSave::Report& report )
 {
-   if ( result == -6 )
+   if ( report.text.isEmpty() )
    {
-      US_Notify::warning( parent,
-                          QObject::tr( "Local Buffer Copy Error" ),
-                          QObject::tr( "The buffer was saved to the database, but its local disk copy could not be written.\n"
-                                       "You do not need to save it to the database again.\n\n" ) +
-                             error );
+      return;
    }
-   else if ( result < 0 )
+   if ( report.warning )
    {
-      // -8: the commit failed and the rollback was confirmed, so nothing was kept.
-      // -10: the rollback could not be confirmed; the error text gives what is known.
-      const QString message =
-         result == -8    ? QObject::tr( "The database commit failed and the save was rolled back, so the buffer was "
-                                        "not stored. You can save it again.\n" )
-         : result == -10 ? QObject::tr( "The buffer save failed and its rollback could not be confirmed, so some of it "
-                                        "may be stored. Check the stored buffer before retrying.\n" )
-                         : QObject::tr( "Error saving the buffer to the database:\n" );
-      US_Notify::critical(
-         parent, QObject::tr( "DB Buffer Write Error" ), message + QObject::tr( "(Return Code = %1) " ).arg( result ) + error );
+      US_Notify::warning( parent, report.title, report.text );
+   }
+   else
+   {
+      US_Notify::critical( parent, report.title, report.text );
    }
 }
 }
@@ -390,6 +384,7 @@ bool US_BufferGuiSelect::read_from_db( QListWidgetItem* item )
 // and the buffer is unchanged.
 bool US_BufferGuiSelect::read_from_db( const QString& bufferID )
 {
+   delete_base = US_RecordDelete::Base();
    auto db = US_DBProvider::open();
 
    // Get the buffer data from the database
@@ -415,6 +410,7 @@ bool US_BufferGuiSelect::read_from_db( const QString& bufferID )
       DbgLv( 1 ) << "BufS-rddb-bfid   comp0 nm,rng,un,id" << buffer->component[0].name << buffer->component[0].range
                  << buffer->component[0].unit << buffer->component[0].componentID;
    }
+   delete_base = US_RecordDelete::readBase( db.get(), US_RecordDelete::Buffer, bufferID.toInt() );
    return true;
 }
 
@@ -815,30 +811,23 @@ void US_BufferGuiSelect::delete_db( void )
 
    int status = db->lastErrno();
 
+   US_RecordDelete::Report report;
    if (  status == IUS_DB2::OK )
    {
       db->next();
-      QString bufferID = db->value( 0 ).toString();
+      const int bufferID = db->value( 0 ).toInt();
 
-      q[ 0 ] = "delete_buffer";
-      q[ 1 ] = bufferID;
-      status = db->statusQuery( q );
-
-      QString compType("Buffer");
+      report = US_RecordDelete::deleteForDesktop( db.get(), US_RecordDelete::Buffer, bufferID, &delete_base );
+   }
+   else
+   {
+      report = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Buffer, status, db->lastError() );
    }
 
-   if ( status == IUS_DB2::BUFFR_IN_USE )
+   delete_base = US_RecordDelete::Base();
+   if ( !report.deleted )
    {
-      US_Notify::warning( this,
-                          tr( "Buffer Not Deleted" ),
-                          tr( "This buffer could not be deleted since\n"
-                              "it is in use in one or more solutions." ) );
-      return;
-   }
-
-   if ( status != IUS_DB2::OK )
-   {
-      US_Notify::warning( this, tr( "Attention" ), tr( "Delete failed.\n\n" ) + db->lastError() );
+      US_Notify::warning( this, report.title, report.text );
    }
 }
 
@@ -1027,15 +1016,7 @@ void US_BufferGuiSelect::calc_visc_dent_temp()
    double density_tb = buffer->density;
    double viscosity_tb = buffer->viscosity;
    if (temp != 20 && !buffer->manual) {
-      US_Math2::SolutionData sol;
-      sol.manual = false;
-      sol.viscosity = buffer->viscosity;
-      sol.density = buffer->density;
-      sol.vbar20 = 0.5;
-      sol.vbar = 0.5;
-      US_Math2::data_correction(temp, sol);
-      density_tb = sol.density_tb;
-      viscosity_tb = sol.viscosity_tb;
+      US_BufferCalc::atTemperature( temp, buffer->density, buffer->viscosity, density_tb, viscosity_tb );
    }
    le_density->setText( QString::number( density_tb ) );
    le_viscosity->setText( QString::number( viscosity_tb ) );
@@ -1360,23 +1341,13 @@ DbgLv(1) << "BufN:SL: add_component()";
 DbgLv(1) << "BufN:SL: adco:" << item->text();
 
    // Verify that concentration is within a valid range
-   QString prange = QString( bcomp.range ).section( " ", 0, 0 );
-   QString runit  = QString( bcomp.range ).section( " ", 1, 1 ).simplified();
-   double rlow    = prange.section( "-", 0, 0 ).toDouble();
-   double rhigh   = prange.section( "-", 1, 1 ).toDouble();
-
-   if ( bcomp.unit != runit )
-   { // Change limits to component (not range) units
-      if ( runit == "M" )
-      { // Range in M, Concentration in mM; so multiple by 1000
-         rlow          *= 1000.0;
-         rhigh         *= 1000.0;
-      }
-DbgLv(1) << "BufN:SL: adco:  runit" << runit << "cunit" << bcomp.unit
+   double rlow;
+   double rhigh;
+   US_BufferCalc::concentrationLimits( bcomp, rlow, rhigh );
+DbgLv(1) << "BufN:SL: adco:  runit" << bcomp.range << "cunit" << bcomp.unit
  << "rlow rhigh" << rlow << rhigh;
-   }
 
-   if ( concen < rlow  ||  concen > rhigh )
+   if ( !US_BufferCalc::concentrationInRange( bcomp, concen ) )
    {
       US_Notify::critical( this,
                            tr( "Concentration Out of Range" ),
@@ -1625,31 +1596,8 @@ void US_BufferGuiNew::recalc_density( void )
        le_density->setText( "" );
        return;
      }
-   buffer->density   = DENS_20W;
+   buffer->density   = US_BufferCalc::density( buffer->component, buffer->concentration );
 DbgLv(1) << "BufN:SL: recalc_density()" << buffer->component[bcsize-1].name;
-
-   // Iterate over all components in this buffer
-   for ( int ii = 0; ii < bcsize; ii++ )
-   {
-      US_BufferComponent* bc = &buffer->component[ ii ];
-
-      double c1 = buffer->concentration[ ii ];
-      c1        = ( bc->unit == "mM" ) ? ( c1 / 1000.0 ) : c1;
-      double c2 = c1 * c1;      // c1^2
-      double c3 = c2 * c1;      // c1^3
-      double c4 = c3 * c1;      // c1^4
-
-      if ( c1 > 0.0 )
-      {
-         buffer->density += ( bc->dens_coeff[ 0 ]
-                            + bc->dens_coeff[ 1 ] * 1.0e-3 * sqrt( c1 )
-                            + bc->dens_coeff[ 2 ] * 1.0e-2 * c1
-                            + bc->dens_coeff[ 3 ] * 1.0e-3 * c2
-                            + bc->dens_coeff[ 4 ] * 1.0e-4 * c3
-                            + bc->dens_coeff[ 5 ] * 1.0e-6 * c4 
-                            - DENS_20W );
-      }
-   }
 
    le_density->setText( QString::number( buffer->density ) );
 }
@@ -1664,29 +1612,8 @@ void US_BufferGuiNew::recalc_viscosity( void )
        return;
      }
    
-   buffer->viscosity = VISC_20W;
+   buffer->viscosity = US_BufferCalc::viscosity( buffer->component, buffer->concentration );
 DbgLv(1) << "BufN:SL: recalc_viscosity()" << buffer->component[bcsize-1].name;
-
-   // Iterate over all components in this buffer
-   for ( int ii = 0; ii < bcsize; ii++ )
-   {
-      US_BufferComponent* bc = &buffer->component[ ii ];
-
-      double c1 = buffer->concentration[ ii ];
-      c1        = ( bc->unit == "mM" ) ? ( c1 / 1000.0 ) : c1;
-      double c2 = c1 * c1;      // c1^2
-      double c3 = c2 * c1;      // c1^3
-
-      if ( c1 > 0.0 )
-      {
-         buffer->viscosity += ( bc->visc_coeff[ 0 ]
-                              + bc->visc_coeff[ 1 ] * 1.0e-3 * sqrt( c1 )
-                              + bc->visc_coeff[ 2 ] * 1.0e-2 * c1
-                              + bc->visc_coeff[ 3 ] * 1.0e-3 * c2
-                              + bc->visc_coeff[ 4 ] * 1.0e-4 * c3
-                              - 1.0 ) * VISC_20W ;
-      }
-   }
 
    le_viscos->setText( QString::number( buffer->viscosity ) );
 }
@@ -1706,15 +1633,7 @@ void US_BufferGuiNew::calc_visc_dent_temp()
       density_tb = buffer->density;
       viscosity_tb = buffer->viscosity;
    } else {
-      US_Math2::SolutionData sol;
-      sol.manual = false;
-      sol.viscosity = buffer->viscosity;
-      sol.density = buffer->density;
-      sol.vbar20 = 0.5;
-      sol.vbar = 0.5;
-      US_Math2::data_correction(temp, sol);
-      density_tb = sol.density_tb;
-      viscosity_tb = sol.viscosity_tb;
+      US_BufferCalc::atTemperature( temp, buffer->density, buffer->viscosity, density_tb, viscosity_tb );
    }
    le_density->setText( QString::number( density_tb ) );
    le_viscos->setText( QString::number( viscosity_tb ) );
@@ -1810,6 +1729,7 @@ void US_BufferGuiNew::newCanceled()
 {
    DbgLv( 1 ) << "BufN:SL: newCanceled()";
    pendingGUID.clear();
+   pendingKey .clear();
    buffer->person       = "";
    buffer->bufferID     = "-1";
    buffer->GUID         = "";
@@ -1862,6 +1782,7 @@ void US_BufferGuiNew::newAccepted()
    }
 
    pendingGUID.clear();
+   pendingKey .clear();
    buffer->person       = "";
    buffer->bufferID     = "-1";
    buffer->GUID         = "";
@@ -1882,18 +1803,19 @@ void US_BufferGuiNew::newAccepted()
 bool US_BufferGuiNew::write_db()
 {
    DbgLv( 1 ) << "BufN:SL: write_db()  bufID" << buffer->bufferID;
-   auto    db = US_DBProvider::open();
-   QString error;
-   int     idBuf = buffer->saveToDB( db.get(), "1", &error );
-   // saveToDB manages bufferID: rollback restores the old ID, while a disk
-   // copy failure (-6) retains the committed ID. Never store an error as an ID.
+   auto db = US_DBProvider::open();
+   // The key stays with the pending GUID, so a retry of an unconfirmed save is recognised
+   if ( pendingKey.isEmpty() )
+   {
+      pendingKey = US_Util::new_guid();
+   }
+   const US_BufferSave::Report report = US_BufferSave::saveForDesktop( db.get(), *buffer, nullptr, nullptr, pendingKey );
 
-   showBufferSaveError( this, idBuf, error );
+   showBufferSaveReport( this, report );
 
    qDebug() << "BufferID: " << buffer->bufferID << ", Description: " << buffer->description
             << ", Extintcion key #: " << buffer->extinction.keys().count();
-   // -6: the database save committed and only the local copy failed
-   return idBuf >= 0 || idBuf == -6;
+   return report.stored;
 }
 
 // Write new buffer to local disk file; true when the file was written
@@ -1988,6 +1910,17 @@ DbgLv(1) << "BufE: init: bufGUIDs" << buffer->GUID << orig_buffer.GUID;
    pb_accept  ->setEnabled( false );
 
    edit_buffer_description = le_descrip->text();
+
+   // The revision the edit is based on, read with the buffer so a change by someone else is caught
+   edit_base = US_BufferSave::Base();
+   if ( from_db && orig_buffer.bufferID.toInt() > 0 )
+   {
+      auto db = US_DBProvider::open();
+      if ( db->lastErrno() == IUS_DB2::OK )
+      {
+         edit_base = US_BufferSave::readBase( db.get(), orig_buffer.bufferID.toInt() );
+      }
+   }
 }
 
 // Slot for manually changed pH
@@ -2082,13 +2015,11 @@ DbgLv(1) << "BufE:SL:  edtAcc: DB  id" << buffer->bufferID;
 bool US_BufferGuiEdit::write_db()
 {
    DbgLv( 1 ) << "BufE:SL: write_db()  bufID" << buffer->bufferID;
-   auto    db = US_DBProvider::open();
-   QString error;
-   int     idBuf = buffer->saveToDB( db.get(), "1", &error );
+   auto db = US_DBProvider::open();
+   const US_BufferSave::Report report = US_BufferSave::saveForDesktop( db.get(), *buffer, &orig_buffer, &edit_base );
 
-   showBufferSaveError( this, idBuf, error );
-   // -6: the database save committed and only the local copy failed
-   return idBuf >= 0 || idBuf == -6;
+   showBufferSaveReport( this, report );
+   return report.stored;
 }
 
 // Write updated buffer to local disk file; true when the file was written

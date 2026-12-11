@@ -1,5 +1,6 @@
 //! \file us_analyte_gui.cpp
 #include "us_analyte_gui.h"
+#include "us_analyte_save.h"
 #include "us_constants.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
@@ -9,6 +10,7 @@
 #include "us_gui_settings.h"
 #include "us_investigator.h"
 #include "us_math2.h"
+#include "us_record_delete.h"
 #include "us_session.h"
 #include "us_settings.h"
 #include "us_table.h"
@@ -16,6 +18,18 @@
 
 #include "us_new_spectrum.h"
 #include "us_edit_spectrum.h"
+
+namespace
+{
+bool showAnalyteSaveReport( QWidget* parent, const US_AnalyteSave::Report& report )
+{
+   if ( !report.text.isEmpty() )
+   {
+      QMessageBox::critical( parent, report.title, report.text );
+   }
+   return report.stored;
+}
+}
 
 /*  Class US_SequenceEditor */
 US_SequenceEditor::US_SequenceEditor( const QString& sequence ) 
@@ -446,6 +460,7 @@ bool US_AnalyteMgrSelect::read_from_db( QListWidgetItem* item )
 bool US_AnalyteMgrSelect::read_from_db( const QString& analyGUID )
 {
    DbgLv( 1 ) << "agS: rddb: anaID" << analyGUID;
+   delete_base = US_RecordDelete::Base();
    auto db = US_DBProvider::open();
 
    // Get the analyte data from the database
@@ -467,6 +482,7 @@ bool US_AnalyteMgrSelect::read_from_db( const QString& analyGUID )
    }
 
    *analyte = candidate;
+   delete_base = US_RecordDelete::readBase( db.get(), US_RecordDelete::Analyte, analyte->analyteID.toInt() );
    return true;
 }
 
@@ -976,28 +992,23 @@ void US_AnalyteMgrSelect::delete_db( void )
 
    int status = db->lastErrno();
 
+   US_RecordDelete::Report report;
    if (  status == US_DB2::OK )
    {
       db->next();
-      QString analyteID = db->value( 0 ).toString();
+      const int analyteID = db->value( 0 ).toInt();
 
-      q[ 0 ] = "delete_analyte";
-      q[ 1 ] = analyteID;
-      status = db->statusQuery( q );
+      report = US_RecordDelete::deleteForDesktop( db.get(), US_RecordDelete::Analyte, analyteID, &delete_base );
+   }
+   else
+   {
+      report = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Analyte, status, db->lastError() );
    }
 
-   if ( status == US_DB2::ANALY_IN_USE )
+   delete_base = US_RecordDelete::Base();
+   if ( !report.deleted )
    {
-      QMessageBox::warning( this,
-         tr( "Analyte Not Deleted" ),
-         tr( "This analyte could not be deleted since\n"
-             "it is in use in one or more solutions." ) );
-      return;
-   }
-
-   if ( status != US_DB2::OK )
-   {
-      QMessageBox::warning( this, tr( "Attention" ), tr( "Delete failed.\n\n" ) + db->lastError() );
+      QMessageBox::warning( this, report.title, report.text );
    }
 }
 
@@ -2652,6 +2663,7 @@ void US_AnalyteMgrNew::newAccepted()
    if ( analyte->analyteGUID.isEmpty() )
    {
       analyte->analyteGUID = US_Util::new_guid();
+      pendingKey.clear();
    }
 
 DbgLv(1) << "AnaN: Analyte Type: " << analyte->type;
@@ -2726,18 +2738,13 @@ bool US_AnalyteMgrNew::write_db()
    DbgLv( 1 ) << "AnaN:SL: write_db()  anaID" << analyte->analyteID;
    auto db                          = US_DBProvider::open();
    analyte->new_or_changed_spectrum = true;
-   int status                       = analyte->write( true, "", db.get() );
-
-   if ( status != IUS_DB2::OK )
+   // The key stays with the pending GUID, so a retry of an unconfirmed save is recognised
+   if ( pendingKey.isEmpty() )
    {
-      QString msg = tr( "(Return Code = %1 ) " ).arg( status ) + analyte->message + "\n" + db->lastError();
-      // The message says whether the DB kept the analyte and only its
-      //  local copy failed, or what part of the DB save failed
-      QMessageBox::critical( this, tr( "Analyte Save Error" ), tr( "The analyte save did not finish:\n" ) + msg );
-      return false;
+      pendingKey = US_Util::new_guid();
    }
 
-   return true;
+   return showAnalyteSaveReport( this, US_AnalyteSave::saveForDesktop( db.get(), *analyte, nullptr, nullptr, pendingKey ) );
 }
 
 // Write new analyte to local disk file; true when the save succeeded
@@ -3006,6 +3013,17 @@ DbgLv(1) << "agE: init_a  from_db" << from_db << "dkordk" << *db_or_disk;
 
    le_descrip ->setText( analyte->description );
    pb_accept  ->setEnabled( false );
+
+   // The revision the edit is based on, read with the analyte so a change by someone else is caught
+   edit_base = US_AnalyteSave::Base();
+   if ( from_db && orig_analyte.analyteID.toInt() > 0 )
+   {
+      auto db = US_DBProvider::open();
+      if ( db->lastErrno() == IUS_DB2::OK )
+      {
+         edit_base = US_AnalyteSave::readBase( db.get(), orig_analyte.analyteID.toInt() );
+      }
+   }
 }
 
 // Slot to cancel edited analyte
@@ -3047,19 +3065,9 @@ void US_AnalyteMgrEdit::editAccepted()
 bool US_AnalyteMgrEdit::write_db()
 {
    DbgLv( 1 ) << "AnaE:SL: write_db()  bufID" << analyte->analyteID;
-   auto db     = US_DBProvider::open();
-   int  status = analyte->write( true, "", db.get() );
+   auto db = US_DBProvider::open();
 
-   if ( status != IUS_DB2::OK )
-   {
-      QString msg = tr( "(Return Code = %1 ) " ).arg( status ) + analyte->message + "\n" + db->lastError();
-      // The message says whether the DB kept the analyte and only its
-      //  local copy failed, or what part of the DB save failed
-      QMessageBox::critical( this, tr( "Analyte Save Error" ), tr( "The analyte save did not finish:\n" ) + msg );
-      return false;
-   }
-
-   return true;
+   return showAnalyteSaveReport( this, US_AnalyteSave::saveForDesktop( db.get(), *analyte, &orig_analyte, &edit_base ) );
 }
 
 // Write updated analyte to local disk file; true when the save succeeded

@@ -10,6 +10,7 @@
 
 #include "us_constants.h"
 #include "us_esigner_gmp.h"
+#include "us_gmp_esign_save.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_math2.h"
@@ -3836,7 +3837,14 @@ void US_eSignaturesGMP::assignOperRevs( void )
 
 	  qDebug() << "update_gmp_review_record_by_admin, qry -- " << qry;
 	  qDebug() << "eSignStatusJson -- " << eSignStatusJson;
-	  db->query( qry );
+	  const int db_status = db->statusQuery( qry );
+	  if ( db_status != US_DB2::OK )
+	    {
+	      QMessageBox::warning( this,
+				    tr( "eSign Record Update Problem" ),
+				    tr( "autoflowGMPReportEsign: could not update the record!<br><br>%1" ).arg( db->lastError() ) );
+	      return;
+	    }
 	}
       else
 	{
@@ -4871,6 +4879,14 @@ void US_eSignaturesGMP::esign_report( void )
   qDebug() << "eSign: user_id, gmpRunID_eSign -- "
 	   << u_ID << gmpRunID_eSign;
   
+  //The revision is read before the record: a write in between makes the signature refused as stale, never lost
+  const US_GmpEsignSave::Mode esignMode = US_GmpEsignSave::chooseMode( db.get() );
+  US_GmpEsignSave::Base       esignBase;
+  if ( esignMode == US_GmpEsignSave::Atomic )
+    {
+      esignBase = US_GmpEsignSave::readBase( db.get(), gmpRunID_eSign.toInt() );
+    }
+
   QMap< QString, QString > eSign = read_autoflowGMPReportEsign_record( gmpRunID_eSign );
   QString operatorListJson  = eSign[ "operatorListJson" ];
   QString reviewersListJson = eSign[ "reviewersListJson" ];
@@ -5063,19 +5079,55 @@ void US_eSignaturesGMP::esign_report( void )
 
   //Compose/Update eSignStatusJson && eSignStatusAll:
   QString eSignStatusAll_updated;
-  QString eSignStatusJson_updated = compose_updated_eSign_Json( u_ID, u_fname, u_lname, to_esign_array,
-								esigned_array, gmp_esigning_map, eSignStatusAll_updated );
-  
-  qry.clear();
-  qry << "update_gmp_review_record_by_esigner"
-      << eSignID
-      << gmpRunID_eSign
-      << eSignStatusJson_updated
-      << eSignStatusAll_updated;
+  QString eSignStatusJson_updated;
+  US_GmpEsignSave::Report signReport;
 
-  qDebug() << "e-Sign(): qry -- " << qry;
+  if ( esignMode == US_GmpEsignSave::Atomic && esignBase.valid )
+    {
+      //The server moves this user's entry from to_sign to signed, if the record is still at the revision read
+      const QString timeDate = QDateTime::currentDateTimeUtc().toString( "MM-dd-yyyy hh:mm:ss" ) + " (UTC)";
+      const US_GmpEsignSave::Result signResult =
+	US_GmpEsignSave::sign( db.get(), eSignID.toInt(), gmpRunID_eSign.toInt(), gmp_esigning_map[ "Comment:" ],
+			       gmp_esigning_map[ "Decision:" ], timeDate, esignBase.revision );
+      signReport = US_GmpEsignSave::reportForSign( signResult );
 
-  db->query( qry );
+      if ( signReport.done )
+	{
+	  //The stored record is what the report is built from
+	  QMap< QString, QString > eSign_now = read_autoflowGMPReportEsign_record( gmpRunID_eSign );
+	  eSignStatusJson_updated = eSign_now[ "eSignStatusJson" ];
+	  eSignStatusAll_updated  = eSign_now[ "eSignStatusAll" ];
+	}
+    }
+  else
+    {
+      eSignStatusJson_updated = compose_updated_eSign_Json( u_ID, u_fname, u_lname, to_esign_array,
+							    esigned_array, gmp_esigning_map, eSignStatusAll_updated );
+      
+      qry.clear();
+      qry << "update_gmp_review_record_by_esigner"
+	  << eSignID
+	  << gmpRunID_eSign
+	  << eSignStatusJson_updated
+	  << eSignStatusAll_updated;
+
+      qDebug() << "e-Sign(): qry -- " << qry;
+
+      signReport = US_GmpEsignSave::reportForLegacyStatus( db->statusQuery( qry ), db->lastError(),
+							   tr( "save the e-Signature" ) );
+    }
+
+  if ( !signReport.done )
+    {
+      //Nothing was signed: let others e-Sign, and tell the user
+      qry.clear();
+      qry << "autoflow_esigning_status_revert"
+	  << gmpRunID_eSign;
+      db->query( qry );
+
+      QMessageBox::warning( this, signReport.title, signReport.text );
+      return;
+    }
 
   //generate .PDF with e-Signatires page && write to Db
   QString html_eSignatures = write_pdf_eSignatures( filePath_db, eSignStatusJson_updated, operatorListJson, reviewersListJson, approversListJson );
@@ -5266,19 +5318,31 @@ void US_eSignaturesGMP::esign_report( void )
   //Move to history
   if ( eSignStatusAll_updated == "YES" )
     {
-      qry. clear();
-      //INSERT INTO autoflowGMPReportEsignHistory SELECT * FROM autoflowGMPReportEsign WHERE ID=${ID}//
-      
-      qry. clear();
-      qry << "new_gmp_review_history_record" << eSignID_global;
-      qDebug() << "Query for new_gmp_review_history_record -- " << qry;
-      db->query( qry );
+      //Copy to history and delete the live record: one transaction on a current server, each status checked otherwise
+      US_GmpEsignSave::Report archiveReport;
+      if ( esignMode == US_GmpEsignSave::Atomic && esignBase.valid )
+	{
+	  const US_GmpEsignSave::Base now = US_GmpEsignSave::readBase( db.get(), gmpRunID_eSign.toInt() );
+	  if ( now.valid )
+	    {
+	      archiveReport = US_GmpEsignSave::reportForArchive(
+		 US_GmpEsignSave::archive( db.get(), now.esignID, gmpRunID_eSign.toInt(), now.revision ) );
+	    }
+	  else
+	    {
+	      archiveReport.title = tr( "e-Signature Record Not Moved to History" );
+	      archiveReport.text  = tr( "The e-Signature record could not be read, so it was kept." );
+	    }
+	}
+      else
+	{
+	  archiveReport = US_GmpEsignSave::archiveLegacy( db.get(), eSignID_global.toInt() );
+	}
 
-      //delete autoflowGMPRecordEsign record
-      qry.clear();
-      qry << "delete_gmp_review_record_by_id" << eSignID_global;
-      qDebug() << "Query for delete_gmp_review_record_by_id -- " << qry;
-      db->statusQuery( qry );
+      if ( !archiveReport.done )
+	{
+	  QMessageBox::warning( this, archiveReport.title, archiveReport.text );
+	}
     }
 }
 

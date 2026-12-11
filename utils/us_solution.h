@@ -6,6 +6,7 @@
 #include "us_db2.h"
 #include "us_buffer.h"
 #include "us_analyte.h"
+#include "us_record_delete.h"
 
 /*! \class US_Solution
            This class provides the ability to associate the solution
@@ -107,6 +108,15 @@ class US_UTIL_EXTERN US_Solution
       */
       bool                   saveToDisk( void );
 
+      //! \brief    Stores the buffer and analytes the database does not hold yet.
+      //! \param    inImport Save in the import's open transaction
+      //! \return   OK, NO_BUFFER, NO_ANALYTE or a failed query's status
+      int saveConstituents   ( IUS_DB2*, bool inImport = false );
+
+      //! \brief    Stores a new or changed spectrum of the stored solution.
+      //! \return   OK, or DBERROR when the spectrum could not be written
+      int saveSpectrum       ( IUS_DB2* );
+
       /*! \brief    Function to save the solution information to db
 
           \param    expID The ID of the experiment this solution is associated with
@@ -124,6 +134,10 @@ class US_UTIL_EXTERN US_Solution
       */
       int deleteFromDB      ( IUS_DB2* = 0 );
 
+      //! The same delete through US_RecordDelete: atomic when the server has it, otherwise the legacy procedure.
+      //! \p base is read now when null or not valid.
+      int deleteFromDB      ( IUS_DB2* db, US_RecordDelete::Report* report, const US_RecordDelete::Base* base );
+
       /*! \brief    Function to find the filename of a solution on disk, if it exists.
                     Returns true if successful, false otherwise
 
@@ -138,6 +152,41 @@ class US_UTIL_EXTERN US_Solution
           \param    path The function will return the path here if it is found
       */
       bool diskPath          ( QString& );
+
+      //! The outcome of one atomic save; the outcome name is what callers branch on.
+      struct SaveResult
+      {
+         QString    outcome;                //!< SAVED, REPLAYED, STALE_REVISION, ..., or UNCHANGED when nothing was sent
+         int        solutionID    = 0;      //!< Set for SAVED and REPLAYED
+         QString    solutionGUID;           //!< Set for SAVED and REPLAYED
+         qulonglong revision      = 0;      //!< The solution's revision, for SAVED and REPLAYED
+         QString    detail;                 //!< The connection's error text, or why nothing was sent
+
+         //! True when the solution is stored: SAVED or REPLAYED
+         bool       stored() const { return outcome == "SAVED" || outcome == "REPLAYED"; }
+      };
+
+      //! \brief Decimal text of an amount, as the save payload carries it. Empty for a negative or non-finite amount.
+      static QString formatAmount( double );
+
+      /*! \brief Builds the save payload JSON: a create when \p stored is null, otherwise an edit
+                 that carries only what differs from \p stored (the solution as last read).
+          \param ownerID  The person who owns the solution
+          \param stored   The stored solution, or null for a create
+          \param changed  Set false for an edit that changes nothing; the payload is then empty
+          \param error    Set when the solution cannot be sent
+      */
+      QString buildSavePayload( int, const US_Solution*, bool&, QString& ) const;
+
+      /*! \brief Saves through the atomic routine; an edit that changes nothing is not sent.
+          \param db               An open authenticated connection
+          \param ownerID          The person who owns the solution
+          \param stored           The stored solution for an edit, null for a create
+          \param expectedRevision The revision the edit is based on; unused for a create
+          \param requestKey       A GUID to retry a request under; a new one when empty
+          \param inImport         Save inside the caller's open transaction (save_solution_in_import)
+      */
+      SaveResult saveAtomic  ( IUS_DB2*, int, const US_Solution* = nullptr, qulonglong = 0, const QString& = QString(), bool = false );
 
       //! \brief Function to count occurrences of solution in protocols
       //! \param    dbP  Pointer to database connection or NULL if local test
