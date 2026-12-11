@@ -17,7 +17,7 @@ namespace
 const int max_request_bytes = 262144;
 
 // Statuses that mean the server refused the person, not that it was unreachable.
-bool refusal( int status )
+bool      refusal( int status )
 {
    return status == IUS_DB2::BADPASS || status == IUS_DB2::NO_ACCT || status == IUS_DB2::INACTIVE ||
           status == IUS_DB2::NOTPERMITTED || status == IUS_DB2::BADGUID;
@@ -92,7 +92,8 @@ bool US_TokenSaveHelper::parseRequest( const QByteArray& input, Request& request
          error = QStringLiteral( "request_key must be a GUID and payload a JSON object." );
          return false;
       }
-      if ( !rev.isUndefined() && !rev.isNull() && !( rev.isString() && QRegularExpression( "^[0-9]{1,20}$" ).match( rev.toString() ).hasMatch() ) )
+      if ( !rev.isUndefined() && !rev.isNull() &&
+           !( rev.isString() && QRegularExpression( "^[0-9]{1,20}$" ).match( rev.toString() ).hasMatch() ) )
       {
          error = QStringLiteral( "expected_revision must be null or a decimal string." );
          return false;
@@ -130,7 +131,7 @@ bool US_TokenSaveHelper::loadConfig( const QString& path, Config& config, QStrin
       return false;
    }
 
-   const QString  password_path = object.value( "database_password_file" ).toString();
+   const QString   password_path = object.value( "database_password_file" ).toString();
    const QFileInfo info( password_path );
    const auto      unsafe = QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther;
    QFile           secret( password_path );
@@ -243,8 +244,8 @@ US_TokenSaveHelper::Outcome US_TokenSaveHelper::run( const Config&    config,
       return { IdentityMismatch, QStringLiteral( "The connection reached a different instance." ) };
    }
 
-   QString    error;
-   const int  status = save( *db, error );
+   QString   error;
+   const int status = save( *db, error );
    if ( status != 0 )
    {
       return { SaveFailed, QStringLiteral( "The save failed: " ) + error };
