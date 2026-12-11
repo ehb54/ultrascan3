@@ -1445,7 +1445,7 @@ void US_FitMeniscus::stop_triple( const QString& type, const QString& reason )
 }
 
 // GMP: called (deferred) once the window has been created and shown
-void US_FitMeniscus::check_fit_result( void )
+void US_FitMeniscus::check_fit_result()
 {
    // NaN / no data are handled synchronously by the caller via bad_men_vals / no_fm_data
    if ( !auto_mode || no_fm_data || bad_men_vals || !fit_out_of_range )
