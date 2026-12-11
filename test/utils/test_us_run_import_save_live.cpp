@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include "support/scratch_db_fixture.h"
+
 #include "us_convert.h"
 #include "us_convertio.h"
 #include "us_db2.h"
@@ -35,28 +37,13 @@ const QString kBuffer     = "bbbbbbbb-1111-2222-3333-444444444444";
 const QString kAnalyte    = "cccccccc-1111-2222-3333-444444444444";
 const int     kRun        = 10;
 
-class UsRunImportSaveLive : public ::testing::Test
+class UsRunImportSaveLive : public ScratchDbFixture
 {
    protected:
-      void SetUp() override
+      QString prefix() const override { return "us3_ri_"; }
+
+      void seed() override
       {
-         host   = qEnvironmentVariable( "US3_TEST_DB_HOST" );
-         rootPw = qEnvironmentVariable( "US3_TEST_DB_ROOT_PASSWORD" );
-         sqlDir = qEnvironmentVariable( "US3_TEST_SQL_DIR" );
-         mysql  = qEnvironmentVariable( "US3_TEST_MYSQL", "mysql" );
-         if ( host.isEmpty() || rootPw.isEmpty() || sqlDir.isEmpty() )
-         {
-            GTEST_SKIP() << "US3_TEST_DB_HOST, US3_TEST_DB_ROOT_PASSWORD and US3_TEST_SQL_DIR not set";
-         }
-
-         dbName = "us3_ri_" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
-         ASSERT_TRUE( run( "", "CREATE DATABASE `" + dbName + "`" ) );
-         created = true;
-         ASSERT_TRUE( load( "us3.sql", "SET FOREIGN_KEY_CHECKS=0" ) );
-         ASSERT_TRUE( load( "us3_procedures.sql" ) );
-         ASSERT_TRUE( load( "us3_counter_reset.sql" ) );
-         ASSERT_TRUE( load( "us3_row_version_triggers.sql" ) );
-
          // Run 10 as an earlier import and analysis left it: two triples with edits, a model with noise,
          // modelrecs, a report, a cell and a solution link. Run 11 must never change.
          ASSERT_TRUE( run( dbName,
@@ -93,7 +80,10 @@ class UsRunImportSaveLive : public ::testing::Test
             "INSERT INTO cell ( cellID, cellGUID, name, holeNumber, experimentID ) VALUES "
             "( 801, '00000000-0000-4000-8000-000000100801', '1', 0, 10 );"
             "INSERT INTO experimentSolutionChannel ( experimentID, solutionID, channelID ) VALUES ( 10, 1, 1 ), ( 11, 1, 1 );" ) );
+      }
 
+      void connect() override
+      {
          QString error;
          ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) ) << error.toStdString();
          US_Settings::set_us_inv_ID( 2 );
@@ -105,66 +95,6 @@ class UsRunImportSaveLive : public ::testing::Test
             ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
             file.write( ( "NEWDATA-" + name ).toUtf8() );
          }
-      }
-
-      void TearDown() override
-      {
-         if ( created )
-         {
-            run( "", "DROP DATABASE IF EXISTS `" + dbName + "`" );
-         }
-      }
-
-      bool run( const QString& database, const QString& sql )
-      {
-         QStringList   args    = mysql.split( ' ', Qt::SkipEmptyParts );
-         const QString program = args.takeFirst();
-         args << "-h" << host.section( ':', 0, 0 ) << "-P" << host.section( ':', 1, 1 ) << "-uroot" << ( "-p" + rootPw )
-              << "--skip-ssl-verify-server-cert";
-         if ( !database.isEmpty() )
-         {
-            args << database;
-         }
-         args << "-e" << sql;
-         QProcess p;
-         p.start( program, args );
-         p.waitForFinished( 120000 );
-         if ( p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0 )
-         {
-            ADD_FAILURE() << p.readAllStandardError().toStdString();
-            return false;
-         }
-         return true;
-      }
-
-      bool load( const QString& file, const QString& init = QString() )
-      {
-         QStringList   args    = mysql.split( ' ', Qt::SkipEmptyParts );
-         const QString program = args.takeFirst();
-         args << "-h" << host.section( ':', 0, 0 ) << "-P" << host.section( ':', 1, 1 ) << "-uroot" << ( "-p" + rootPw )
-              << "--skip-ssl-verify-server-cert";
-         if ( !init.isEmpty() )
-         {
-            args << ( "--init-command=" + init );
-         }
-         args << dbName;
-         QProcess p;
-         p.setWorkingDirectory( sqlDir );
-         p.setStandardInputFile( sqlDir + "/" + file );
-         p.start( program, args );
-         p.waitForFinished( 300000 );
-         if ( p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0 )
-         {
-            ADD_FAILURE() << file.toStdString() << ": " << p.readAllStandardError().toStdString();
-            return false;
-         }
-         return true;
-      }
-
-      QString scalar( const QString& sql )
-      {
-         db.rawQuery( sql );
-         return db.next() ? db.value( 0 ).toString() : QString( "<no row>" );
       }
 
       //! Row counts under run 10 and a digest of its blobs and edits: equal before and after means nothing changed.
@@ -230,10 +160,7 @@ class UsRunImportSaveLive : public ::testing::Test
          return dir.path() + "/";
       }
 
-      US_DB2         db;
       QTemporaryDir  dir;
-      QString        host, rootPw, sqlDir, mysql, dbName;
-      bool           created = false;
 };
 
 TEST_F( UsRunImportSaveLive, TheServerOffersTheAtomicImport )

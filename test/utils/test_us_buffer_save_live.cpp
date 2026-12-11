@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include "support/scratch_db_fixture.h"
+
 #include "us_buffer.h"
 #include "us_buffer_calc.h"
 #include "us_buffer_save.h"
@@ -26,95 +28,24 @@ const QString kOwnerGuid = "00000000-0000-4000-8000-000000000002";
 const QString kOtherGuid = "00000000-0000-4000-8000-000000000003";
 const QString kPw        = "analyst-pw";
 
-class UsBufferSaveLive : public ::testing::Test
+class UsBufferSaveLive : public ScratchDbFixture
 {
    protected:
-      void SetUp() override
+      QString prefix() const override { return "us3_bufs_"; }
+
+      void seed() override
       {
-         host   = qEnvironmentVariable( "US3_TEST_DB_HOST" );
-         rootPw = qEnvironmentVariable( "US3_TEST_DB_ROOT_PASSWORD" );
-         sqlDir = qEnvironmentVariable( "US3_TEST_SQL_DIR" );
-         mysql  = qEnvironmentVariable( "US3_TEST_MYSQL", "mysql" );
-         if ( host.isEmpty() || rootPw.isEmpty() || sqlDir.isEmpty() )
-         {
-            GTEST_SKIP() << "US3_TEST_DB_HOST, US3_TEST_DB_ROOT_PASSWORD and US3_TEST_SQL_DIR not set";
-         }
-
-         dbName = "us3_bufs_" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
-         ASSERT_TRUE( run( "", "CREATE DATABASE `" + dbName + "`" ) );
-         created = true;
-         ASSERT_TRUE( load( "us3.sql", "SET FOREIGN_KEY_CHECKS=0" ) );
-         ASSERT_TRUE( load( "us3_procedures.sql" ) );
-         ASSERT_TRUE( load( "us3_counter_reset.sql" ) );
-         ASSERT_TRUE( load( "us3_row_version_triggers.sql" ) );
-
          ASSERT_TRUE( run( dbName,
             "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
             "VALUES ( 2, '" + kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'a' ),"
             "( 3, '" + kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
+      }
+
+      void connect() override
+      {
          QString error;
          ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kOwnerGuid, kPw, error ) ) << error.toStdString();
          ASSERT_TRUE( other.connectAuthenticated( host, dbName, "root", rootPw, kOtherGuid, kPw, error ) ) << error.toStdString();
-      }
-
-      void TearDown() override
-      {
-         if ( created )
-         {
-            run( "", "DROP DATABASE IF EXISTS `" + dbName + "`" );
-         }
-      }
-
-      bool run( const QString& database, const QString& sql )
-      {
-         QStringList   args    = mysql.split( ' ', Qt::SkipEmptyParts );
-         const QString program = args.takeFirst();
-         args << "-h" << host.section( ':', 0, 0 ) << "-P" << host.section( ':', 1, 1 ) << "-uroot" << ( "-p" + rootPw )
-              << "--skip-ssl-verify-server-cert";
-         if ( !database.isEmpty() )
-         {
-            args << database;
-         }
-         args << "-e" << sql;
-         QProcess p;
-         p.start( program, args );
-         p.waitForFinished( 120000 );
-         if ( p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0 )
-         {
-            ADD_FAILURE() << p.readAllStandardError().toStdString();
-            return false;
-         }
-         return true;
-      }
-
-      bool load( const QString& file, const QString& init = QString() )
-      {
-         QStringList   args    = mysql.split( ' ', Qt::SkipEmptyParts );
-         const QString program = args.takeFirst();
-         args << "-h" << host.section( ':', 0, 0 ) << "-P" << host.section( ':', 1, 1 ) << "-uroot" << ( "-p" + rootPw )
-              << "--skip-ssl-verify-server-cert";
-         if ( !init.isEmpty() )
-         {
-            args << ( "--init-command=" + init );
-         }
-         args << dbName;
-         QProcess p;
-         p.setWorkingDirectory( sqlDir );
-         p.setStandardInputFile( sqlDir + "/" + file );
-         p.start( program, args );
-         p.waitForFinished( 300000 );
-         if ( p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0 )
-         {
-            ADD_FAILURE() << file.toStdString() << ": " << p.readAllStandardError().toStdString();
-            return false;
-         }
-         return true;
-      }
-
-      QString scalar( const QString& sql )
-      {
-         db.rawQuery( sql );
-         return db.next() ? db.value( 0 ).toString() : QString( "<no row>" );
       }
 
       QString descriptionOf( const QString& guid )
@@ -166,9 +97,7 @@ class UsBufferSaveLive : public ::testing::Test
                 US_BufferSave::readRevision( conn, id, revision ) == US_BufferSave::Saved;
       }
 
-      US_DB2  db, other;
-      QString host, rootPw, sqlDir, mysql, dbName;
-      bool    created = false;
+      US_DB2 other;
 };
 
 TEST_F( UsBufferSaveLive, CreatesABufferAndTheDesktopReadsItBack )

@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include "support/scratch_db_fixture.h"
+
 #include "us_db2.h"
 #include "us_gmp_esign_save.h"
 
@@ -31,97 +33,24 @@ QString personRow( int id, const QString& guid )
                    "VALUES ( %1, '%2', 'p%1', 'T', 'p%1@example.org', MD5( '%3' ), 1, 2, 'NONE', 'p%1' );" ).arg( id ).arg( guid ).arg( kPw );
 }
 
-class UsGmpEsignLive : public ::testing::Test
+class UsGmpEsignLive : public ScratchDbFixture
 {
    protected:
-      void SetUp() override
+      QString prefix() const override { return "us3_gesg_"; }
+
+      void seed() override
       {
-         host    = qEnvironmentVariable( "US3_TEST_DB_HOST" );
-         rootPw  = qEnvironmentVariable( "US3_TEST_DB_ROOT_PASSWORD" );
-         sqlDir  = qEnvironmentVariable( "US3_TEST_SQL_DIR" );
-         mysql   = qEnvironmentVariable( "US3_TEST_MYSQL", "mysql" );
-         if ( host.isEmpty() || rootPw.isEmpty() || sqlDir.isEmpty() )
-         {
-            GTEST_SKIP() << "US3_TEST_DB_HOST, US3_TEST_DB_ROOT_PASSWORD and US3_TEST_SQL_DIR not set";
-         }
-
-         dbName = "us3_gesg_" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
-         ASSERT_TRUE( run( "", "CREATE DATABASE `" + dbName + "`" ) );
-         created = true;
-         ASSERT_TRUE( load( "us3.sql", "SET FOREIGN_KEY_CHECKS=0" ) );
-         ASSERT_TRUE( load( "us3_procedures.sql" ) );
-         ASSERT_TRUE( load( "us3_counter_reset.sql" ) );
-         ASSERT_TRUE( load( "us3_row_version_triggers.sql" ) );
-
          ASSERT_TRUE( run( dbName, personRow( 2, kOwnerGuid ) + personRow( 3, kFirstGuid ) + personRow( 5, kSecondGuid ) + personRow( 6, kOtherGuid ) +
             "INSERT INTO autoflow ( ID, runName, invID ) VALUES ( 100, 'run100', 2 ), ( 101, 'run101', 2 );"
             "INSERT INTO autoflowGMPReportEsign ( ID, autoflowID, autoflowName, operatorListJson, reviewersListJson, approversListJson, eSignStatusJson, eSignStatusAll ) VALUES "
             "( 11, 100, 'run100', '[]', '[]', '[]', '{\"to_sign\":[\"3. T, first\",\"5. T, second\"],\"signed\":[]}', 'NO' ),"
             "( 12, 101, 'run101', '[]', '[]', '[]', '{\"to_sign\":[],\"signed\":[{\"3. T, first\":{\"Comment\":\"\",\"Decision\":\"Approve\",\"timeDate\":\"t\"}}]}', 'YES' )" ) );
+      }
 
+      void connect() override
+      {
          QString error;
          ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kFirstGuid, kPw, error ) ) << error.toStdString();
-      }
-
-      void TearDown() override
-      {
-         if ( created )
-         {
-            run( "", "DROP DATABASE IF EXISTS `" + dbName + "`" );
-         }
-      }
-
-      bool run( const QString& database, const QString& sql )
-      {
-         QStringList args = mysql.split( ' ', Qt::SkipEmptyParts );
-         const QString program = args.takeFirst();
-         const QString hostName = host.section( ':', 0, 0 );
-         args << "-h" << hostName << "-P" << host.section( ':', 1, 1 ) << "-uroot" << ( "-p" + rootPw ) << "--skip-ssl-verify-server-cert";
-         if ( !database.isEmpty() )
-         {
-            args << database;
-         }
-         args << "-e" << sql;
-         QProcess p;
-         p.start( program, args );
-         p.waitForFinished( 120000 );
-         if ( p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0 )
-         {
-            ADD_FAILURE() << p.readAllStandardError().toStdString();
-            return false;
-         }
-         return true;
-      }
-
-      bool load( const QString& file, const QString& init = QString() )
-      {
-         QStringList args = mysql.split( ' ', Qt::SkipEmptyParts );
-         const QString program = args.takeFirst();
-         args << "-h" << host.section( ':', 0, 0 ) << "-P" << host.section( ':', 1, 1 ) << "-uroot" << ( "-p" + rootPw )
-              << "--skip-ssl-verify-server-cert";
-         if ( !init.isEmpty() )
-         {
-            args << ( "--init-command=" + init );
-         }
-         args << dbName;
-         QProcess p;
-         p.setWorkingDirectory( sqlDir );
-         p.setStandardInputFile( sqlDir + "/" + file );
-         p.start( program, args );
-         p.waitForFinished( 300000 );
-         if ( p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0 )
-         {
-            ADD_FAILURE() << file.toStdString() << ": " << p.readAllStandardError().toStdString();
-            return false;
-         }
-         return true;
-      }
-
-      //! One value of a query through the scratch connection.
-      QString scalar( const QString& sql )
-      {
-         db.rawQuery( sql );
-         return db.next() ? db.value( 0 ).toString() : QString( "<no row>" );
       }
 
       //! Another person's connection.
@@ -132,10 +61,6 @@ class UsGmpEsignLive : public ::testing::Test
          EXPECT_TRUE( c->connectAuthenticated( host, dbName, "root", rootPw, guid, kPw, error ) ) << error.toStdString();
          return c;
       }
-
-      US_DB2  db;
-      QString host, rootPw, sqlDir, mysql, dbName;
-      bool    created = false;
 };
 
 TEST_F( UsGmpEsignLive, TheHeadOfToSignSignsAndTheRevisionMoves )
