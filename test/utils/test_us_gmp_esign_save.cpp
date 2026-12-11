@@ -2,6 +2,7 @@
 // The desktop e-signature writes: the atomic or legacy choice, the requests sent and the messages.
 
 #include "mock_us_db2.h"
+#include "support/scripted_db.h"
 #include "qt_test_base.h"
 #include "us_gmp_esign_save.h"
 
@@ -15,70 +16,15 @@ using ::testing::Return;
 
 namespace
 {
-Matcher<const QStringList&> anyArgs()
+using scripted_db::anyArgs;
+using scripted_db::Rows;
+
+struct Script : scripted_db::Script
 {
-   return Matcher<const QStringList&>( _ );
-}
-
-using Rows = QList<QVariantList>;
-
-// A database that answers each procedure with canned rows and records what was called
-class Script
-{
-   public:
-      NiceMock<US_DB2_Mock> db;
-      QMap<QString, Rows>   rows;
-      QMap<QString, int>    status;
-      QSet<QString>         failing;
-      QList<QStringList>    sent;
-
-      Script()
-      {
-         const auto run = [this]( const QStringList& a )
-         {
-            sent << a;
-            current = a.value( 0 );
-            pos     = -1;
-         };
-         ON_CALL( db, resultQuery( anyArgs() ) ).WillByDefault( run );
-         ON_CALL( db, query( anyArgs() ) ).WillByDefault( run );
-         ON_CALL( db, statusQuery( anyArgs() ) ).WillByDefault( [this]( const QStringList& a )
-         {
-            sent << a;
-            current = a.value( 0 );
-            return status.value( current, static_cast<int>( IUS_DB2::OK ) );
-         } );
-         ON_CALL( db, lastErrno() ).WillByDefault( [this]()
-         {
-            return failing.contains( current ) ? static_cast<int>( IUS_DB2::DBERROR ) : static_cast<int>( IUS_DB2::OK );
-         } );
-         ON_CALL( db, lastError() ).WillByDefault( Return( QString( "database said no" ) ) );
-         ON_CALL( db, next() ).WillByDefault( [this]() { return ++pos < rows.value( current ).size(); } );
-         ON_CALL( db, value( _ ) ).WillByDefault( [this]( unsigned i ) { return rows.value( current ).value( pos ).value( static_cast<int>( i ) ); } );
-      }
-
-      QStringList call( const QString& name ) const
-      {
-         for ( const QStringList& a : sent )
-         {
-            if ( a.value( 0 ) == name )
-            {
-               return a;
-            }
-         }
-         return QStringList();
-      }
-
-      bool called( const QString& name ) const { return !call( name ).isEmpty(); }
-
-      void atomicServer()
-      {
-         rows[ "gmp_review_capabilities" ] = { { "OK", "sign_gmp_review_record", 1 }, { "OK", "archive_gmp_review_record", 1 } };
-      }
-
-   private:
-      QString current;
-      int     pos{ -1 };
+   void atomicServer()
+   {
+      rows[ "gmp_review_capabilities" ] = { { "OK", "sign_gmp_review_record", 1 }, { "OK", "archive_gmp_review_record", 1 } };
+   }
 };
 
 QJsonObject payloadOf( const QStringList& call )
@@ -265,7 +211,7 @@ TEST( GmpEsignLegacy, TheDeleteRunsOnlyAfterAHistoryCopyThatSucceeded )
    for ( const int copyStatus : { static_cast<int>( IUS_DB2::NO_AUTOFLOW_RECORD ), static_cast<int>( IUS_DB2::DBERROR ), static_cast<int>( IUS_DB2::NOTPERMITTED ) } )
    {
       Script copyFails;
-      copyFails.status[ "new_gmp_review_history_record" ] = copyStatus;
+      copyFails.statuses[ "new_gmp_review_history_record" ] = copyStatus;
       const US_GmpEsignSave::Report r = US_GmpEsignSave::archiveLegacy( &copyFails.db, 12 );
       EXPECT_FALSE( r.done ) << copyStatus;
       EXPECT_FALSE( copyFails.called( "delete_gmp_review_record_by_id" ) ) << "the record must not be deleted without a history copy";
@@ -273,7 +219,7 @@ TEST( GmpEsignLegacy, TheDeleteRunsOnlyAfterAHistoryCopyThatSucceeded )
    }
 
    Script deleteFails;
-   deleteFails.status[ "delete_gmp_review_record_by_id" ] = IUS_DB2::NOTPERMITTED;
+   deleteFails.statuses[ "delete_gmp_review_record_by_id" ] = IUS_DB2::NOTPERMITTED;
    const US_GmpEsignSave::Report d = US_GmpEsignSave::archiveLegacy( &deleteFails.db, 12 );
    EXPECT_FALSE( d.done );
    EXPECT_TRUE( d.text.contains( "Not permitted" ) );

@@ -2,6 +2,7 @@
 // The desktop data deletes: the atomic or legacy choice, the arguments sent and the messages.
 
 #include "mock_us_db2.h"
+#include "support/scripted_db.h"
 #include "qt_test_base.h"
 #include "us_data_delete.h"
 
@@ -12,69 +13,21 @@ using ::testing::Return;
 
 namespace
 {
-Matcher<const QStringList&> anyArgs()
+using scripted_db::anyArgs;
+using scripted_db::Rows;
+
+struct Script : scripted_db::Script
 {
-   return Matcher<const QStringList&>( _ );
-}
+   Script()
+   {
+      ON_CALL( db, lastError() ).WillByDefault( Return( QString( "server text" ) ) );
+   }
 
-using Rows = QList<QVariantList>;
-
-// A database that answers each procedure with canned rows and records what was called
-class Script
-{
-   public:
-      NiceMock<US_DB2_Mock> db;
-      QMap<QString, Rows>   rows;
-      QSet<QString>         failing;
-      QMap<QString, int>    status;
-      QList<QStringList>    sent;
-
-      Script()
-      {
-         const auto run = [this]( const QStringList& a )
-         {
-            sent << a;
-            current = a.value( 0 );
-            pos     = -1;
-         };
-         ON_CALL( db, resultQuery( anyArgs() ) ).WillByDefault( run );
-         ON_CALL( db, statusQuery( anyArgs() ) ).WillByDefault( [this]( const QStringList& a )
-         {
-            sent << a;
-            return status.value( a.value( 0 ), static_cast<int>( IUS_DB2::OK ) );
-         } );
-         ON_CALL( db, lastErrno() ).WillByDefault( [this]()
-         {
-            return failing.contains( current ) ? static_cast<int>( IUS_DB2::DBERROR ) : static_cast<int>( IUS_DB2::OK );
-         } );
-         ON_CALL( db, lastError() ).WillByDefault( Return( QString( "server text" ) ) );
-         ON_CALL( db, next() ).WillByDefault( [this]() { return ++pos < rows.value( current ).size(); } );
-         ON_CALL( db, value( _ ) ).WillByDefault( [this]( unsigned i ) { return rows.value( current ).value( pos ).value( static_cast<int>( i ) ); } );
-      }
-
-      QStringList call( const QString& name ) const
-      {
-         for ( const QStringList& a : sent )
-         {
-            if ( a.value( 0 ) == name )
-            {
-               return a;
-            }
-         }
-         return QStringList();
-      }
-
-      bool called( const QString& name ) const { return !call( name ).isEmpty(); }
-
-      void atomicServer()
-      {
-         rows[ "data_delete_capabilities" ] = { { "OK", "atomic_deletes", 1 }, { "OK", "delete_rawData_record", 1 },
-                                                { "OK", "delete_editedData_checked", 1 } };
-      }
-
-   private:
-      QString current;
-      int     pos{ -1 };
+   void atomicServer()
+   {
+      rows[ "data_delete_capabilities" ] = { { "OK", "atomic_deletes", 1 }, { "OK", "delete_rawData_record", 1 },
+                                             { "OK", "delete_editedData_checked", 1 } };
+   }
 };
 
 US_DataDelete::Capabilities all()
@@ -204,8 +157,8 @@ TEST( DataDeleteReport, AFailedLegacyCallIsWordedFromTheServersCapabilities )
 TEST( DataDeleteRefusal, AServerRefusalIsShownNotSwallowed )
 {
    Script s;
-   s.status[ "delete_rawData_record" ]       = US_DataDelete::DataInUse;
-   s.status[ "delete_editedData_checked" ]   = US_DataDelete::StaleRevision;
+   s.statuses[ "delete_rawData_record" ]       = US_DataDelete::DataInUse;
+   s.statuses[ "delete_editedData_checked" ]   = US_DataDelete::StaleRevision;
    EXPECT_FALSE( US_DataDelete::deleteRawRecord( &s.db, 1, 2, all() ).deleted );
    EXPECT_FALSE( US_DataDelete::deleteEdit( &s.db, 3, all() ).deleted );
    EXPECT_EQ( US_DataDelete::DataInUse, US_DataDelete::deleteRawRecord( &s.db, 1, 2, all() ).status );

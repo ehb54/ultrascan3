@@ -3,6 +3,7 @@
 // sequence stopping at its first failure.
 
 #include "mock_us_db2.h"
+#include "support/scripted_db.h"
 #include "qt_test_base.h"
 #include "us_gmp_run_save.h"
 
@@ -17,89 +18,15 @@ using ::testing::Return;
 
 namespace
 {
-Matcher<const QStringList&> anyArgs()
+using scripted_db::anyArgs;
+using scripted_db::Rows;
+
+struct Script : scripted_db::Script
 {
-   return Matcher<const QStringList&>( _ );
-}
-
-using Rows = QList<QVariantList>;
-
-// A database that answers each procedure with canned rows or statuses and records the calls in order
-class Script
-{
-   public:
-      NiceMock<US_DB2_Mock> db;
-      QMap<QString, Rows>   rows;
-      QMap<QString, int>    statuses;  //!< A status other than OK for a status procedure
-      QMap<QString, int>    functions; //!< The ID a function returns; default 5
-      QSet<QString>         failing;   //!< Procedures whose call fails outright
-      QList<QStringList>    sent;
-      int                   insertID{ 41 };
-
-      Script()
-      {
-         const auto run = [this]( const QStringList& a )
-         {
-            sent << a;
-            current = a.value( 0 );
-            pos     = -1;
-         };
-         ON_CALL( db, resultQuery( anyArgs() ) ).WillByDefault( run );
-         ON_CALL( db, query( anyArgs() ) ).WillByDefault( run );
-         ON_CALL( db, statusQuery( anyArgs() ) ).WillByDefault( [this]( const QStringList& a )
-         {
-            sent << a;
-            current = a.value( 0 );
-            return statuses.value( current, static_cast<int>( IUS_DB2::OK ) );
-         } );
-         ON_CALL( db, functionQuery( anyArgs() ) ).WillByDefault( [this]( const QStringList& a )
-         {
-            sent << a;
-            current = a.value( 0 );
-            return functions.value( current, 5 );
-         } );
-         ON_CALL( db, lastInsertID() ).WillByDefault( [this]() { return insertID; } );
-         ON_CALL( db, lastErrno() ).WillByDefault( [this]()
-         {
-            return failing.contains( current ) ? static_cast<int>( IUS_DB2::DBERROR ) : static_cast<int>( IUS_DB2::OK );
-         } );
-         ON_CALL( db, lastError() ).WillByDefault( Return( QString( "database said no" ) ) );
-         ON_CALL( db, next() ).WillByDefault( [this]() { return ++pos < rows.value( current ).size(); } );
-         ON_CALL( db, value( _ ) ).WillByDefault( [this]( unsigned i ) { return rows.value( current ).value( pos ).value( static_cast<int>( i ) ); } );
-      }
-
-      QStringList names() const
-      {
-         QStringList out;
-         for ( const QStringList& a : sent )
-         {
-            out << a.value( 0 );
-         }
-         return out;
-      }
-
-      QStringList call( const QString& name ) const
-      {
-         for ( const QStringList& a : sent )
-         {
-            if ( a.value( 0 ) == name )
-            {
-               return a;
-            }
-         }
-         return QStringList();
-      }
-
-      bool called( const QString& name ) const { return !call( name ).isEmpty(); }
-
-      void atomicServer()
-      {
-         rows[ "gmp_run_capabilities" ] = { { "OK", "save_gmp_run", 1 }, { "OK", "reset_gmp_run", 1 } };
-      }
-
-   private:
-      QString current;
-      int     pos{ -1 };
+   void atomicServer()
+   {
+      rows[ "gmp_run_capabilities" ] = { { "OK", "save_gmp_run", 1 }, { "OK", "reset_gmp_run", 1 } };
+   }
 };
 
 US_GmpRunSave::CreateRequest request( US_GmpRunSave::Variant variant, const QString& expType = "VELOCITY", bool review = true )

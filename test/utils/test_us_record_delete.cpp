@@ -2,6 +2,7 @@
 // The atomic delete of a solution, buffer or analyte: the capability choice, the request, the messages and the desktop fallback.
 
 #include "mock_us_db2.h"
+#include "support/scripted_db.h"
 #include "qt_test_base.h"
 #include "us_record_delete.h"
 #include "us_solution.h"
@@ -16,68 +17,17 @@ const QString kKey = "aaaaaaaa-1111-2222-3333-444444444444";
 
 using Kind = US_RecordDelete::Kind;
 
-Matcher<const QStringList&> anyArgs()
+using scripted_db::anyArgs;
+using scripted_db::Rows;
+
+struct Script : scripted_db::Script
 {
-   return Matcher<const QStringList&>( _ );
-}
-
-using Rows = QList<QVariantList>;
-
-// A database that answers each procedure with canned rows and records what was called
-class Script
-{
-   public:
-      NiceMock<US_DB2_Mock> db;
-      QMap<QString, Rows>   rows;
-      QSet<QString>         failing;
-      QMap<QString, int>    statuses;
-      QList<QStringList>    sent;
-
-      Script()
-      {
-         const auto run = [this]( const QStringList& a )
-         {
-            sent << a;
-            current = a.value( 0 );
-            pos     = -1;
-         };
-         ON_CALL( db, resultQuery( anyArgs() ) ).WillByDefault( run );
-         ON_CALL( db, query( anyArgs() ) ).WillByDefault( run );
-         ON_CALL( db, statusQuery( anyArgs() ) ).WillByDefault( [this]( const QStringList& a )
-         {
-            sent << a;
-            return statuses.value( a.value( 0 ), static_cast<int>( IUS_DB2::OK ) );
-         } );
-         ON_CALL( db, lastErrno() ).WillByDefault( [this]() { return failing.contains( current ) ? IUS_DB2::DBERROR : IUS_DB2::OK; } );
-         ON_CALL( db, lastError() ).WillByDefault( ::testing::Return( QString( "database said no" ) ) );
-         ON_CALL( db, next() ).WillByDefault( [this]() { return ++pos < rows.value( current ).size(); } );
-         ON_CALL( db, value( _ ) ).WillByDefault( [this]( unsigned i ) { return rows.value( current ).value( pos ).value( static_cast<int>( i ) ); } );
-      }
-
-      QStringList call( const QString& name ) const
-      {
-         for ( const QStringList& a : sent )
-         {
-            if ( a.value( 0 ) == name )
-            {
-               return a;
-            }
-         }
-         return QStringList();
-      }
-
-      bool called( const QString& name ) const { return !call( name ).isEmpty(); }
-
-      void atomicServer()
-      {
-         rows[ "delete_atomic_capabilities" ] = { { "OK", "delete_solution_atomic", 1 },
-                                                  { "OK", "delete_buffer_atomic", 1 },
-                                                  { "OK", "delete_analyte_atomic", 1 } };
-      }
-
-   private:
-      QString current;
-      int     pos{ -1 };
+   void atomicServer()
+   {
+      rows[ "delete_atomic_capabilities" ] = { { "OK", "delete_solution_atomic", 1 },
+                                               { "OK", "delete_buffer_atomic", 1 },
+                                               { "OK", "delete_analyte_atomic", 1 } };
+   }
 };
 
 const QList<Kind> kKinds = { US_RecordDelete::Solution, US_RecordDelete::Buffer, US_RecordDelete::Analyte };

@@ -2,6 +2,7 @@
 // The desktop solution save: the atomic or legacy choice, the messages and the steps around the save.
 
 #include "mock_us_db2.h"
+#include "support/scripted_db.h"
 #include "qt_test_base.h"
 #include "us_settings.h"
 #include "us_solution_save.h"
@@ -21,66 +22,20 @@ const QString kSolution = "aaaaaaaa-1111-2222-3333-444444444444";
 const QString kBuffer   = "bbbbbbbb-1111-2222-3333-444444444444";
 const QString kAnalyte  = "cccccccc-1111-2222-3333-444444444444";
 
-Matcher<const QStringList&> anyArgs()
+using scripted_db::anyArgs;
+using scripted_db::Rows;
+
+struct Script : scripted_db::Script
 {
-   return Matcher<const QStringList&>( _ );
-}
+   Script()
+   {
+      insertID = 9;
+   }
 
-using Rows = QList<QVariantList>;
-
-// A database that answers each procedure with canned rows and records what was called
-class Script
-{
-   public:
-      NiceMock<US_DB2_Mock> db;
-      QMap<QString, Rows>   rows;
-      QSet<QString>         failing;
-      QSet<QString>         noRows;
-      QList<QStringList>    sent;
-
-      Script()
-      {
-         const auto run = [this]( const QStringList& a )
-         {
-            sent << a;
-            current = a.value( 0 );
-            pos     = -1;
-         };
-         ON_CALL( db, resultQuery( anyArgs() ) ).WillByDefault( run );
-         ON_CALL( db, query( anyArgs() ) ).WillByDefault( run );
-         ON_CALL( db, statusQuery( anyArgs() ) ).WillByDefault( [this]( const QStringList& a ) { sent << a; return static_cast<int>( IUS_DB2::OK ); } );
-         ON_CALL( db, lastInsertID() ).WillByDefault( Return( 9 ) );
-         ON_CALL( db, lastErrno() ).WillByDefault( [this]()
-         {
-            return failing.contains( current ) ? IUS_DB2::DBERROR : noRows.contains( current ) ? IUS_DB2::NOROWS : IUS_DB2::OK;
-         } );
-         ON_CALL( db, lastError() ).WillByDefault( Return( QString( "database said no" ) ) );
-         ON_CALL( db, next() ).WillByDefault( [this]() { return ++pos < rows.value( current ).size(); } );
-         ON_CALL( db, value( _ ) ).WillByDefault( [this]( unsigned i ) { return rows.value( current ).value( pos ).value( static_cast<int>( i ) ); } );
-      }
-
-      QStringList call( const QString& name ) const
-      {
-         for ( const QStringList& a : sent )
-         {
-            if ( a.value( 0 ) == name )
-            {
-               return a;
-            }
-         }
-         return QStringList();
-      }
-
-      bool called( const QString& name ) const { return !call( name ).isEmpty(); }
-
-      void atomicServer()
-      {
-         rows[ "solution_save_capabilities" ] = { { "OK", "save_solution", 1 }, { "OK", "save_solution_in_import", 1 } };
-      }
-
-   private:
-      QString current;
-      int     pos{ -1 };
+   void atomicServer()
+   {
+      rows[ "solution_save_capabilities" ] = { { "OK", "save_solution", 1 }, { "OK", "save_solution_in_import", 1 } };
+   }
 };
 
 US_Solution makeSolution()
