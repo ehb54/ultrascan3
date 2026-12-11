@@ -974,8 +974,7 @@ US_SolutionMgrNew::US_SolutionMgrNew( int *invID, int *select_db_disk,
    db_or_disk   = select_db_disk;
    from_db      = ( (*db_or_disk) == 1 );
    dbg_level    = US_Settings::us_debug();
-//   experimentID = tmp_experimentID;
-   experimentID = 1;
+   experimentID = 0; // a new solution belongs to no experiment
    channelID    = tmp_channelID;
 
    setPalette( US_GuiSettings::frameColor() );
