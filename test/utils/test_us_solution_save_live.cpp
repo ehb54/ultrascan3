@@ -12,6 +12,7 @@
 #include "us_db2.h"
 #include "us_settings.h"
 #include "us_solution.h"
+#include "us_solution_save.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -234,6 +235,83 @@ TEST_F( UsSolutionSaveLive, IncumbentSaveToDbStoresAZeroAmountAnalyte )
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM solutionAnalyte WHERE solutionID = " + id ).toInt(), 2 );
    EXPECT_EQ( scalar( "SELECT amount FROM solutionAnalyte WHERE analyteID = 1 AND solutionID = " + id ).toDouble(), 0.0 );
    EXPECT_EQ( scalar( "SELECT amount FROM solutionAnalyte WHERE analyteID = 2 AND solutionID = " + id ).toDouble(), 2.5 );
+}
+
+TEST_F( UsSolutionSaveLive, TheDesktopSaveCreatesAndEditsThroughTheAtomicProcedure )
+{
+   US_Settings::set_us_inv_ID( 2 );
+   ASSERT_EQ( US_SolutionSave::Atomic, US_SolutionSave::chooseMode( &db ) );
+
+   const QString guid = "11111111-aaaa-4bbb-8ccc-000000000010";
+   US_Solution   made = make( guid, 0.1, 2.5 );
+   const auto    r    = US_SolutionSave::saveForDesktop( &db, made, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1 );
+   ASSERT_TRUE( r.stored ) << r.text.toStdString();
+   const int id = made.solutionID;
+   ASSERT_GT( id, 0 );
+   EXPECT_EQ( QString( "2" ), scalar( "SELECT personID FROM solutionPerson WHERE solutionID = " + QString::number( id ) ) );
+
+   US_Solution original;
+   ASSERT_EQ( original.readFromDB( id, &db ), (int) IUS_DB2::OK );
+   US_SolutionSave::Base base = US_SolutionSave::readBase( &db, id, 2 );
+   ASSERT_TRUE( base.valid );
+   EXPECT_EQ( 2, base.ownerID );
+
+   US_Solution edited = original;
+   edited.notes       = "edited";
+   const auto edit    = US_SolutionSave::saveForDesktop( &db, edited, &original, &base, US_SolutionSave::EditSolution, 1, 1 );
+   ASSERT_TRUE( edit.stored ) << edit.text.toStdString();
+   EXPECT_EQ( QString( "edited" ), scalar( "SELECT notes FROM solution WHERE solutionID = " + QString::number( id ) ) );
+
+   // The base read before the edit is now old, as when someone else saved in between
+   US_SolutionSave::Base old = base;
+   old.revision              = base.revision - 1;
+   US_Solution again         = original;
+   again.notes               = "later";
+   const auto stale          = US_SolutionSave::saveForDesktop( &db, again, &original, &old, US_SolutionSave::EditSolution, 1, 1 );
+   EXPECT_FALSE( stale.stored );
+   EXPECT_TRUE( stale.text.contains( "changed since" ) ) << stale.text.toStdString();
+   EXPECT_EQ( QString( "edited" ), scalar( "SELECT notes FROM solution WHERE solutionID = " + QString::number( id ) ) );
+
+   // The retry of a create under its key is recognised
+   US_Solution   twin = make( "11111111-aaaa-4bbb-8ccc-000000000011", 0.1, 2.5 );
+   const QString key  = "22222222-aaaa-4bbb-8ccc-000000000012";
+   const auto    one  = US_SolutionSave::saveForDesktop( &db, twin, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1, key );
+   const int     oneID = twin.solutionID;
+   US_Solution   retry = make( "11111111-aaaa-4bbb-8ccc-000000000011", 0.1, 2.5 );
+   const auto    two  = US_SolutionSave::saveForDesktop( &db, retry, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1, key );
+   EXPECT_TRUE( one.stored );
+   EXPECT_TRUE( two.stored ) << two.text.toStdString();
+   EXPECT_EQ( oneID, retry.solutionID );
+
+   // A GUID that is already stored is refused for a create
+   US_Solution dup = make( guid, 0.1, 2.5 );
+   const auto  dupResult = US_SolutionSave::saveForDesktop( &db, dup, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1 );
+   EXPECT_FALSE( dupResult.stored );
+   EXPECT_TRUE( dupResult.text.contains( "already exists" ) ) << dupResult.text.toStdString();
+}
+
+TEST_F( UsSolutionSaveLive, TheDesktopSaveFallsBackToTheLegacyProceduresWithoutTheCapabilityCheck )
+{
+   US_Settings::set_us_inv_ID( 2 );
+   ASSERT_TRUE( run( dbName, "DROP PROCEDURE solution_save_capabilities" ) );
+   EXPECT_EQ( US_SolutionSave::Legacy, US_SolutionSave::chooseMode( &db ) );
+
+   const QString guid = "11111111-aaaa-4bbb-8ccc-000000000020";
+   US_Solution   made = make( guid, 0.1, 2.5 );
+   const auto    r    = US_SolutionSave::saveForDesktop( &db, made, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1 );
+   ASSERT_TRUE( r.stored ) << r.text.toStdString();
+   const int id = made.solutionID;
+   ASSERT_GT( id, 0 );
+
+   US_Solution original;
+   ASSERT_EQ( original.readFromDB( id, &db ), (int) IUS_DB2::OK );
+   EXPECT_FALSE( US_SolutionSave::readBase( &db, id, 2 ).valid );
+   US_Solution edited = original;
+   edited.notes       = "edited";
+   US_SolutionSave::Base none;
+   ASSERT_TRUE( US_SolutionSave::saveForDesktop( &db, edited, &original, &none, US_SolutionSave::EditSolution, 1, 1 ).stored );
+   EXPECT_EQ( QString( "edited" ), scalar( "SELECT notes FROM solution WHERE solutionID = " + QString::number( id ) ) );
+   EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM solution" ) );
 }
 #endif
 } // namespace
