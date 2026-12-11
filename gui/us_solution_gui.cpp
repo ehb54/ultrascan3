@@ -10,7 +10,32 @@
 #include "us_session.h"
 #include "us_settings.h"
 #include "us_solution.h"
+#include "us_solution_save.h"
 #include "us_theme.h"
+#include "us_util.h"
+
+namespace
+{
+void showSolutionSaveReport( QWidget* parent, const US_SolutionSave::Report& report )
+{
+   if ( report.text.isEmpty() )
+   {
+      return;
+   }
+   switch ( report.severity )
+   {
+      case US_SolutionSave::Report::Info:
+         QMessageBox::information( parent, report.title, report.text );
+         break;
+      case US_SolutionSave::Report::Critical:
+         QMessageBox::critical( parent, report.title, report.text );
+         break;
+      default:
+         QMessageBox::warning( parent, report.title, report.text );
+         break;
+   }
+}
+}
 
 US_SolutionMgrSelect::US_SolutionMgrSelect( int *invID, int *select_db_disk,
       US_Solution *tmp_solution, int tmp_experimentID, int tmp_channelID ) : US_Widgets()
@@ -827,9 +852,10 @@ DbgLv(1) << "UplSol: solutionGUID" << solutionGUID;
    US_Solution solution_db  = *solution;
    solution_db.buffer.bufferID = "-1";  // Force skip of disk re-save
 
-   status = solution_db.saveToDB( experimentID, channelID, db.get() );
+   const US_SolutionSave::Report report =
+      US_SolutionSave::saveForDesktop( db.get(), solution_db, nullptr, nullptr, US_SolutionSave::Upload, experimentID, channelID );
 
-   if ( status == US_DB2::OK )
+   if ( report.stored )
    {  // Report successful upload
       QMessageBox::information( this,
          tr( "Solution Upload Successful" ),
@@ -840,10 +866,7 @@ DbgLv(1) << "UplSol: solutionGUID" << solutionGUID;
 
    else
    {  // Report any problems uploading
-      QMessageBox::critical( this,
-                             tr( "Solution Upload Error" ),
-                             tr( "The solution upload encountered an error:\n" ) + db->lastError() + " " +
-                                QString::number( status ) );
+      showSolutionSaveReport( this, report );
    }
 }
 
@@ -1152,37 +1175,21 @@ void US_SolutionMgrNew::newAccepted()
          return;
       }
       DbgLv(1) << "Inside newAccepted(): " << "ExpID: " << experimentID << ", cID: " << channelID;
-      int status = solution->saveToDB( experimentID, channelID, db.get() );
-
-      // if ( status != US_DB2::OK && ! display_status )  // then we return but no status msg
-      //    return;
-
-      if ( status == US_DB2::NO_BUFFER )
+      // The key stays with the pending solution, so a retry of an unconfirmed save is recognised
+      if ( pendingKey.isEmpty() )
       {
-         QMessageBox::warning( this,
-               tr( "Solution DB Save Error" ),
-               tr( "There was a problem saving the buffer to the database.\n" ) );
-         return;
+         pendingKey = US_Util::new_guid();
+      }
+      const US_SolutionSave::Report report = US_SolutionSave::saveForDesktop(
+         db.get(), *solution, nullptr, nullptr, US_SolutionSave::NewSolution, experimentID, channelID, pendingKey );
+      if ( report.stored || !report.keepKey )
+      {
+         pendingKey.clear();
       }
 
-      else if ( status == US_DB2::NOROWS )
+      if ( !report.stored )
       {
-         QMessageBox::warning( this,
-               tr( "Solution DB Save Error" ),
-               tr( "A solution component is missing from the database, "
-                   "and the attempt to save it failed.\n") );
-         return;
-      }
-
-      else if ( status != US_DB2::OK )
-      {
-         QString emsg = "solSv2DB: status=" + QString::number( status ) + " " + QString::number( db->lastErrno() ) + " LErr=\"" +
-                        db->lastError() + "\"\n" + "expID,chnID " + QString::number( experimentID ) + " " +
-                        QString::number( channelID );
-         QMessageBox::warning( this,
-                               tr( "Solution DB Save Error" ),
-                               //               db.lastError() );
-                               emsg );
+         showSolutionSaveReport( this, report );
          return;
       }
    }
@@ -1236,6 +1243,7 @@ void US_SolutionMgrNew::newSolution( void )
 {
    from_db       = ( (*db_or_disk) == 1 );
 
+   pendingKey.clear();
    solution->clear();
    analyteMap.clear();
    reset();
@@ -1618,6 +1626,18 @@ void US_SolutionMgrEdit::init_solution( void )
    le_storageTemp -> setText( QString::number( solution->storageTemp  ) );
 
    edit_solution_description = le_descrip->text();
+
+   // The revision the edit is based on, read with the solution so a change by someone else is caught
+   edit_base = US_SolutionSave::Base();
+   if ( from_db && solution->solutionID > 0 )
+   {
+      auto db = US_DBProvider::open();
+      if ( db->lastErrno() == IUS_DB2::OK )
+      {
+         const int owner = ( *personID > 0 ) ? *personID : US_Settings::us_inv_ID();
+         edit_base       = US_SolutionSave::readBase( db.get(), solution->solutionID, owner );
+      }
+   }
 }
 
 // Initialize analyte settings, possibly after re-entry to Edit panel
@@ -1665,32 +1685,14 @@ void US_SolutionMgrEdit::editAccepted( void )
          return;
       }
       DbgLv( 1 ) << "Inside editAccepted(): " << "ExpID: " << experimentID << ", cID: " << channelID;
-      int status = solution->saveToDB( experimentID, channelID, db.get() );
+      const US_SolutionSave::Report report = US_SolutionSave::saveForDesktop(
+         db.get(), *solution, &orig_solution, &edit_base, US_SolutionSave::EditSolution, experimentID, channelID );
 
-
-      if ( status != US_DB2::OK )
+      if ( !report.stored )
       {
-         QMessageBox::information( this, tr( "Attention" ), db->lastError() );
+         showSolutionSaveReport( this, report );
          return;
       }
-
-      else if ( status == US_DB2::NO_BUFFER )
-      {
-         QMessageBox::information( this,
-               tr( "Attention" ),
-               tr( "There was a problem saving the buffer to the database.\n" ) );
-         return;
-      }
-
-      else if ( status == US_DB2::NOROWS )
-      {
-         QMessageBox::information( this,
-               tr( "Attention" ) ,
-               tr( "A solution component is missing from the database, "
-                   "and the attempt to save it failed.\n") );
-         return;
-      }
-
    }
 
    else if ( !solution->saveToDisk() )
