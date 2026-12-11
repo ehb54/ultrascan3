@@ -52,12 +52,14 @@ class UsGmpRunSaveLive : public ::testing::Test
             "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
             "VALUES ( 3, '" + kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'c' )" ) );
 
+         US_Settings::set_defaultDB( { "scratch", "user", dbName, host, "00", "00", "a@example.invalid", "00", "00", "guid" } );
          QString error;
          ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) ) << error.toStdString();
       }
 
       void TearDown() override
       {
+         US_Settings::set_defaultDB( QStringList() );
          if ( created )
          {
             run( "", "DROP DATABASE IF EXISTS `" + dbName + "`" );
