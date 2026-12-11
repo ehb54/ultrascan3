@@ -271,12 +271,14 @@ void US_SolutionMgrSelect::delete_solution( void )
       }
       else
       {
-         status = solution->deleteFromDB( db.get() );
-#if 0
- QMessageBox::warning( this,
-  tr( "Delete (DB) proceeds" ),
-  tr( "Solution would be Deleted" ) );
-#endif
+         US_RecordDelete::Report report;
+         status = solution->deleteFromDB( db.get(), &report, &delete_base );
+         delete_base = US_RecordDelete::Base();
+         if ( status != IUS_DB2::OK && !report.inUse )
+         {
+            QMessageBox::warning( this, report.title, report.text );
+            return;
+         }
       }
    }
 
@@ -726,6 +728,7 @@ DbgLv(2) << "INFO_index: "<< info[i].index;
 DbgLv(1) << "Inside Select: Extinction_1 " << solution->extinction.keys().count();
 
    solution->clear();
+   delete_base = US_RecordDelete::Base();
 DbgLv(1) << "Inside Select: Extinction_2 " << solution->extinction.keys().count();
 
 DbgLv(1) << "SolutionID: " << solutionID;
@@ -763,6 +766,9 @@ DbgLv(1) << "SolutionID: " << solutionID;
 
       else if ( status != US_DB2::OK )
          db_error( db->lastError() );
+
+      else
+         delete_base = US_RecordDelete::readBase( db.get(), US_RecordDelete::Solution, solutionID );
    }
 
    else
