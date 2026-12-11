@@ -17,6 +17,7 @@
 #include "us_db2.h"
 #include "us_editor.h"
 #include "us_gmp_progress.h"
+#include "us_gmp_run_save.h"
 #include "us_gui_settings.h"
 #include "us_hardware.h"
 #include "us_investigator.h"
@@ -1027,6 +1028,9 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       void    add_autoflow_record( QMap< QString, QString> &protocol_details );
       void    add_autoflow_record_protDev( QMap< QString, QString> &protocol_details );
       void    add_autoflow_record_dataDisk( QMap< QString, QString> &protocol_details );
+      bool    createGmpRun( US_GmpRunSave::Variant, QMap< QString, QString >& );
+      bool    fillGmpReview( IUS_DB2*, US_GmpRunSave::CreateRequest&, bool );
+      US_GmpRunSave::KeyMemory gmpRunKeys;
 
       void    do_accept_reviewers( QMap< QString, QString >& );
       void    cancel_reviewers( QMap< QString, QString >& );
