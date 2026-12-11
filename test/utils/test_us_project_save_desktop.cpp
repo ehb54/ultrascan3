@@ -392,3 +392,23 @@ TEST_F( ProjectSaveDesktop, AFailedLookupOfTheGuidIsReportedAndNothingIsSaved )
    EXPECT_TRUE( r.text.contains( "database said no" ) );
    EXPECT_FALSE( s.called( "save_project" ) );
 }
+
+TEST_F( ProjectSaveDesktop, ABaseOfAnotherProjectIsNotUsed )
+{
+   Script s;
+   s.atomicServer();
+   s.noRows << "get_projectID_from_GUID";
+   s.rows[ "save_project" ] = { { "SAVED", 31, kGuid, 4 } };
+
+   US_Project original = project();
+   original.projectGUID = "bbbbbbbb-1111-2222-3333-444444444444";
+   original.projectID   = 12;
+   US_Project p         = project();
+   US_ProjectSave::Base base;
+   base.valid    = true;
+   base.ownerID  = 5;
+   base.revision = 77;
+
+   EXPECT_TRUE( US_ProjectSave::saveForDesktop( &s.db, p, &original, &base ).stored );
+   EXPECT_EQ( "create", payloadOf( s.call( "save_project" ) )[ "intent" ].toString().toStdString() );
+}
