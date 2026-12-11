@@ -188,8 +188,9 @@ class US_UTIL_EXTERN US_Solution
           \param stored           The stored solution for an edit, null for a create
           \param expectedRevision The revision the edit is based on; unused for a create
           \param requestKey       A GUID to retry a request under; a new one when empty
+          \param inImport         Save inside the caller's open transaction (save_solution_in_import)
       */
-      SaveResult saveAtomic  ( IUS_DB2*, int, const US_Solution* = nullptr, qulonglong = 0, const QString& = QString() );
+      SaveResult saveAtomic  ( IUS_DB2*, int, const US_Solution* = nullptr, qulonglong = 0, const QString& = QString(), bool = false );
 
       //! \brief Function to count occurrences of solution in protocols
       //! \param    dbP  Pointer to database connection or NULL if local test

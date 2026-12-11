@@ -241,6 +241,27 @@ TEST( UsSolutionSaveAtomic, ACreateSendsSqlNullForTheRevisionAndReadsTheRow )
    EXPECT_EQ( r.revision, 1u );
 }
 
+TEST( UsSolutionSaveAtomic, AnImportSendsTheInImportEntry )
+{
+   StrictMock<US_DB2_Mock> db;
+   US_Solution             s = makeSolution();
+
+   QStringList sent;
+   EXPECT_CALL( db, resultQuery( anyArgs() ) ).WillOnce( [&]( const QStringList& a ) { sent = a; } );
+   EXPECT_CALL( db, lastErrno() ).WillRepeatedly( Return( IUS_DB2::OK ) );
+   EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+   EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "SAVED" ) ) );
+   EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( "12" ) ) );
+   EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( kSolution ) ) );
+   EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( "1" ) ) );
+
+   const US_Solution::SaveResult r = s.saveAtomic( &db, 7, nullptr, 0, QString(), true );
+
+   ASSERT_EQ( sent.size(), 5 );
+   EXPECT_EQ( sent[0].toStdString(), "save_solution_in_import" );
+   EXPECT_TRUE( r.stored() );
+}
+
 TEST( UsSolutionSaveAtomic, AnEditSendsTheExpectedRevisionAndReportsStale )
 {
    StrictMock<US_DB2_Mock> db;

@@ -323,6 +323,14 @@ class US_UTIL_EXTERN US_ConvertIO
       */
       static QString writeRawDataToDB( US_Experiment&, QList<US_Convert::TripleInfo>&, const QString&, IUS_DB2* = nullptr );
 
+      /*! \brief Writes the rawData, blob, cell and solution link of each triple
+
+          The step of writeRawDataToDB() that follows the clearing of the run, shared with
+          US_RunImportSave.  With \p stopOnError the first failing step ends the write and the
+          caller decides what undoes the rows already written.
+      */
+      static QString writeTriples( US_Experiment&, QList<US_Convert::TripleInfo>&, const QString&, IUS_DB2*, bool stopOnError );
+
       /*! \brief Checks some info that was read from disk with values from DB
 
           \param ExpData A reference to a structure provided by the calling

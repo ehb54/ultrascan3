@@ -259,7 +259,8 @@ US_SolutionSave::Report US_SolutionSave::saveForDesktop( IUS_DB2*           db,
    }
 
    const qulonglong expected = edit ? ( ( base != nullptr && base->valid ) ? base->revision : fresh.revision ) : 0;
-   const US_Solution::SaveResult result = solution.saveAtomic( db, ownerID, edit ? original : nullptr, expected, requestKey );
+   const US_Solution::SaveResult result = solution.saveAtomic( db, ownerID, edit ? original : nullptr, expected, requestKey,
+                                                                     context == Import && db->transactionActive() );
    Report                        report = reportForResult( result, context );
    if ( !report.stored )
    {

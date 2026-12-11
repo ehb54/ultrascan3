@@ -7,6 +7,7 @@
 #include "us_db2.h"
 #include "us_convert.h"
 #include "us_convertio.h"
+#include "us_run_import_save.h"
 #include "us_experiment.h"
 #include "us_solution_save.h"
 #include "us_util.h"
@@ -544,7 +545,11 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       return QObject::tr( IUS_DB2::notConnectedMessage ).arg( "writeRawDataToDB" );
    }
 
-   const int channelID = 1;
+   if ( US_RunImportSave::chooseMode( db ) == US_RunImportSave::Atomic )
+   {
+      return US_RunImportSave::writeRun( ExpData, triples, dir, db );
+   }
+
    QString error = QString( "" );
    QString sInvID = QString::number( ExpData.invID );
 
@@ -585,6 +590,45 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
       error += QObject::tr( deleteCellExperimentsFailedMessage ).arg( QString::number( status ), db->lastError() );
       return error;
    }
+
+   error = writeTriples( ExpData, triples, dir, db, false );
+
+   if ( error != QString( "" ) )
+   {
+      // Most likely the data is not in a desirable state in the db, 
+      // for instance the raw data record might have been written but 
+      // the blob upload failed. So let's delete the experiment and 
+      // rawData. That way, the runID has not become tainted and 
+      // we can try again.
+      q.clear();
+      q  << "delete_experiment"
+         << QString::number( ExpData.expID );
+      
+      int delete_status = db->statusQuery( q );
+
+      if ( delete_status != US_DB2::OK )
+      {
+         error += QObject::tr( deleteExperimentFailedMessage ).arg( QString::number( ExpData.expID ), db->lastError() );
+      }
+
+//qDebug() << "cvio:WrRDB: OUT *ERR*" << error;
+      return error;
+   }
+//qDebug() << "cvio:WrRDB: OUT";
+
+   return( QString( "" ) );
+}
+
+QString US_ConvertIO::writeTriples( US_Experiment&                 ExpData,
+                                    QList<US_Convert::TripleInfo>& triples,
+                                    const QString&                 dir,
+                                    IUS_DB2*                       db,
+                                    bool                           stopOnError )
+{
+   const int channelID = 1;
+   QString   error;
+   QStringList q;
+   int       status = US_DB2::OK;
 
    // We assume there are files, because calling program checked
 
@@ -652,6 +696,11 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
          error += QObject::tr( solutionNotFoundMessage ).arg( triple->solution.solutionGUID );
       }
 
+      if ( stopOnError && !error.isEmpty() )
+      {
+         return error;
+      }
+
       q.clear();
       q  << "new_rawData"
          << triple_uuidc
@@ -694,7 +743,11 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
          error += QObject::tr( aucFileFailedMessage ).arg( dir + triple->tripleFilename, db->lastError() );
       }
 
-      int status;
+      if ( stopOnError && !error.isEmpty() )
+      {
+         return error;
+      }
+
       QStringList ecccs; 
       QStringList esols;
       QString s_expID      = QString::number( ExpData.expID );
@@ -747,6 +800,11 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
             error += QObject::tr( cellRecordFailedMessage ).arg( cellGUID, QString::number( status ), db->lastError() );
       }
 
+      if ( stopOnError && !error.isEmpty() )
+      {
+         return error;
+      }
+
       // Associate solution in this triple with experiment
       QString esolID       = QString::number( triple->solution.solutionID );
       if ( !esols.contains( esolID ) )
@@ -767,32 +825,14 @@ qDebug() << "cvio:WrRDB: newExp id solID chnID" << ExpData.expID
                      QString::number( ExpData.expID ), triple->solution.solutionGUID, QString::number( status ), db->lastError() );
          }
       }
-   }
 
-   if ( error != QString( "" ) )
-   {
-      // Most likely the data is not in a desirable state in the db, 
-      // for instance the raw data record might have been written but 
-      // the blob upload failed. So let's delete the experiment and 
-      // rawData. That way, the runID has not become tainted and 
-      // we can try again.
-      q.clear();
-      q  << "delete_experiment"
-         << QString::number( ExpData.expID );
-      
-      int delete_status = db->statusQuery( q );
-
-      if ( delete_status != US_DB2::OK )
+      if ( stopOnError && !error.isEmpty() )
       {
-         error += QObject::tr( deleteExperimentFailedMessage ).arg( QString::number( ExpData.expID ), db->lastError() );
+         return error;
       }
-
-//qDebug() << "cvio:WrRDB: OUT *ERR*" << error;
-      return error;
    }
-//qDebug() << "cvio:WrRDB: OUT";
 
-   return( QString( "" ) );
+   return error;
 }
 
 // Function to read the experiment info and binary auc files to disk
