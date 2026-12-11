@@ -318,6 +318,31 @@ void US_Settings::set_UltraScanPWFormat( int format )
    settings.setValue( "UltraScanPWFormat", format );
 }
 
+// Security mechanisms
+QString US_Settings::securityProvider( void )
+{
+   US_SettingsStore settings;
+   return settings.value( "securityProvider" ).toString();
+}
+
+void US_Settings::set_securityProvider( const QString& name )
+{
+   US_SettingsStore settings;
+   settings.setValue( "securityProvider", name );
+}
+
+QStringList US_Settings::securitySecretCommand( void )
+{
+   US_SettingsStore settings;
+   return settings.value( "securitySecretCommand" ).toStringList();
+}
+
+void US_Settings::set_securitySecretCommand( const QStringList& command )
+{
+   US_SettingsStore settings;
+   settings.setValue( "securitySecretCommand", command );
+}
+
 // Temperature Tolerance
 double US_Settings::tempTolerance( void )
 {

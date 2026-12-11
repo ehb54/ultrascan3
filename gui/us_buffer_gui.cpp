@@ -9,6 +9,7 @@
 #include "us_investigator.h"
 #include "us_math2.h"
 #include "us_notify.h"
+#include "us_session.h"
 #include "us_settings.h"
 #include "us_table.h"
 #include "us_util.h"
@@ -1453,23 +1454,21 @@ void US_BufferGuiNew::create_new_buffer_component() {
       return;
    }
 
-   QStringList q( "get_user_info" );
-   db->query( q );
-   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+   // The signed-in person, asked on the connection the save uses. The selected
+   // investigator (personID) has no say in what is permitted.
+   const US_AuthenticationResult actor = US_Session::instance().resolveActor( *db );
+   if ( !actor.isAuthenticated() )
    {
       US_Notify::warning( this,
                           tr( "User Level Unknown" ),
                           tr( "Your user level could not be read from the database, so new buffer "
                               "components cannot be created:\n%1" )
-                             .arg( db->lastError() ) );
+                             .arg( actor.message() ) );
       return;
    }
 
-   int     ID    = db->value( 0 ).toInt();
-   QString fname = db->value( 1 ).toString();
-   QString lname = db->value( 2 ).toString();
-   int     level = db->value( 5 ).toInt();
-   if (level < 2){
+   if ( !US_Session::instance().authorization()->permits( actor, US_Permission::CreateBufferComponent ) )
+   {
       US_Notify::critical( this,
                            tr( "Insufficient permissions" ),
                            tr( "You have not enough permissions on the currently selected database to create "
@@ -2134,8 +2133,10 @@ US_BufferGuiSettings::US_BufferGuiSettings( int *invID, int *select_db_disk )
                                                      " components with DB" ) );
    QPushButton* pb_help         = us_pushbutton( tr( "Help" ) );
 
-   if ( US_Settings::us_inv_level() < 3 )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
+   {
       pb_investigator->setEnabled( false );
+   }
 
    QString number  = ( (*personID) > 0 )
       ? QString::number( US_Settings::us_inv_ID() ) + ": "

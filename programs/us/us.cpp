@@ -14,7 +14,9 @@
 #include "us_license.h"
 #include "us_license_t.h"
 #include "us_revision.h"
+#include "us_session.h"
 #include "us_settings.h"
+#include "us_shared_secret.h"
 #include "us_sleep.h"
 #include "us_theme.h"
 #include "us_win_data.h"
@@ -361,6 +363,10 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
       connect( &notices_get_url, &US_GetUrl::downloaded, this, &US_Win::notices_ready, Qt::UniqueConnection );
       notices_get_url.get("https://ultrascan.aucsolutions.com/notices.json");
    }
+
+   // What the programs launched from this window share to sign in lasts as
+   // long as the window does.
+   US_SharedSecret::holdForProcess();
 }
 
 US_Win::~US_Win()
@@ -643,8 +649,17 @@ void US_Win::closeProcs( void )
 
 void US_Win::closeEvent( QCloseEvent* e )
 {
-  if ( ! procs.isEmpty() ) closeProcs();
-  e->accept();
+   // Programs left running or still closing still need the sign-in; what they
+   // share goes with the last of them.
+   if ( !procs.isEmpty() )
+   {
+      closeProcs();
+   }
+   else
+   {
+      US_Session::instance().securityProvider()->signOut();
+   }
+   e->accept();
 }
 
 
