@@ -586,8 +586,16 @@ jobs:
   # Validate the proposed pin against every application target before merging.
   validate:
     name: "Validate ${{ matrix.label }}"
-    needs: publish
-    if: needs.publish.outputs.pin_any == 'true' && needs.publish.outputs.pin_branch != ''
+    needs: [archive, image, publish]
+    # !cancelled() replaces the implicit success(), which also requires every
+    # ancestor job to succeed: a run that rebuilds only some targets skips the
+    # archive or image job, and that used to skip validation altogether. A
+    # skipped build job is fine; a failed one still blocks validation (and so
+    # `land`), as before.
+    if: >-
+      !cancelled() && needs.publish.result == 'success'
+      && needs.archive.result != 'failure' && needs.image.result != 'failure'
+      && needs.publish.outputs.pin_any == 'true' && needs.publish.outputs.pin_branch != ''
     permissions:
       contents: read
       packages: read
