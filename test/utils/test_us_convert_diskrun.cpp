@@ -230,3 +230,62 @@ TEST_F( ReadUS3DiskTest, LeavesTripleGuidAndFilenameForTheExperimentToSupply )
    EXPECT_EQ( triples[0].tripleID, 0 );
    EXPECT_FALSE( triples[0].excluded );
 }
+
+TEST_F( ReadUS3DiskTest, ConvertLegacyDataInterferenceGapUsesNextReadingAndMarksInterpolated )
+{
+   US_DataIO::RawData defaultRaw;
+   EXPECT_EQ( defaultRaw.cell, 0 );
+   EXPECT_EQ( defaultRaw.channel, '\0' );
+
+   US_DataIO::BeckmanRawScan scan;
+   scan.description = "IP 0.001 gap regression";
+   scan.type        = 'P';
+   scan.channel     = 'A';
+   scan.cell        = 1;
+   scan.temperature = 20.0;
+   scan.rpm         = 45000.0;
+   scan.seconds     = 100.0;
+   scan.omega2t     = 1.0e8;
+   scan.rpoint      = 660.0;
+   scan.nz_stddev   = false;
+   // Uniform 0.001 cm grid with a missing point at 6.002 cm
+   scan.xvalues << 6.000 << 6.001 << 6.003 << 6.004;
+   scan.rvalues << 1.0 << 2.0 << 4.0 << 5.0;
+   scan.count = scan.xvalues.size();
+
+   QList<US_DataIO::BeckmanRawScan> rawLegacyData;
+   rawLegacyData << scan;
+   QVector<US_DataIO::RawData>   converted;
+   QList<US_Convert::TripleInfo> convertedTriples;
+
+   US_Convert::convertLegacyData( rawLegacyData, converted, convertedTriples, "IP", 5.0 );
+
+   ASSERT_EQ( converted.size(), 1 );
+   ASSERT_EQ( converted[0].scanData.size(), 1 );
+   const US_DataIO::Scan& outScan = converted[0].scanData[0];
+   ASSERT_EQ( outScan.rvalues.size(), 5 );
+   EXPECT_DOUBLE_EQ( outScan.rvalues[0], 1.0 );
+   EXPECT_DOUBLE_EQ( outScan.rvalues[1], 2.0 );
+   EXPECT_DOUBLE_EQ( outScan.rvalues[2], 4.0 );
+   EXPECT_DOUBLE_EQ( outScan.rvalues[3], 4.0 );
+   EXPECT_DOUBLE_EQ( outScan.rvalues[4], 5.0 );
+   ASSERT_FALSE( outScan.interpolated.isEmpty() );
+   // Only index 2 (6.002 cm) is interpolated: bit 2 of byte 0, counted from the MSB.
+   EXPECT_EQ( static_cast<unsigned char>( outScan.interpolated[0] ), 0x20u );
+}
+
+TEST_F( ReadUS3DiskTest, SaveToDiskWithEveryTripleExcludedReportsNoDataAndKeepsExistingFiles )
+{
+   const DiskRun run = us3test::writeDiskRun( parentDir(), "all-excluded-run", "RA", { DatasetSpec{ 1, 'A', "280" } } );
+   ASSERT_FALSE( run.dir.isEmpty() );
+   ASSERT_EQ( read( run ), US_Convert::OK );
+   ASSERT_EQ( triples.size(), 1 );
+
+   triples[0].excluded = true;
+   QVector<US_DataIO::RawData*>  rawData{ &allData[0] };
+   QVector<US_Convert::Excludes> excludes( 1 );
+
+   EXPECT_EQ( US_Convert::saveToDisk( rawData, triples, excludes, runType, "all-excluded-run", run.dir, false ),
+              US_Convert::NODATA );
+   EXPECT_TRUE( QFile::exists( run.dir + run.aucFiles[0] ) );
+}

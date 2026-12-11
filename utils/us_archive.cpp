@@ -347,7 +347,7 @@ void US_Archive::list_files(const QString& abs_path, const QString& base_dir) {
 
     // Loop folders recursively to list all files
     QDir dir(abs_path);
-    QDir::Filters filter = QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::NoDotAndDotDot | QDir::NoSymLinks;
+    QDir::Filters filter = QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::NoSymLinks;
     QFileInfoList list = dir.entryInfoList(filter);
     foreach (const QFileInfo item, list) {
         QString rel_dir = base_dir + "/" + item.fileName();

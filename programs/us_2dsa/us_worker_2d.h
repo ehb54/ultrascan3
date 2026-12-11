@@ -87,28 +87,28 @@ class WorkerThread2D : public QThread
 //      void calculate_norm   ( QVector< double >, QVector< double >  );
       long int max_rss      ( void );
 
-      long int maxrss;
+      long int                       maxrss = 0;
 
-      double  llim_s;        // lower limit in s (UGRID)
-      double  llim_k;        // lower limit in k (UGRID)
+      double                         llim_s = 0.0; // lower limit in s (UGRID)
+      double                         llim_k = 0.0; // lower limit in k (UGRID)
 
       int     thrn;          // thread number (1,...)
-      int     taskx;         // grid refinement task index
-      int     depth;         // depth index
-      int     iter;          // iteration index
-      int     menmcx;        // meniscus / monte carlo index
-      int     typeref;       // type of refinement (0=UGRID, ...)
-      int     nscans;        // number of scans in experiment
-      int     npoints;       // number of radius points in experiment
-      int     nsolutes;      // number of input solutes for this task
-      int     noisflag;      // noise flag (0-3 for NONE|TI|RI|BOTH)
+      int                            taskx    = 0;  // grid refinement task index
+      int                            depth    = 0;  // depth index
+      int                            iter     = 0;  // iteration index
+      int                            menmcx   = 0;  // meniscus / monte carlo index
+      int                            typeref  = 0;  // type of refinement (0=UGRID, ...)
+      int                            nscans   = 0;  // number of scans in experiment
+      int                            npoints  = 0;  // number of radius points in experiment
+      int                            nsolutes = 0;  // number of input solutes for this task
+      int                            noisflag = 0;  // noise flag (0-3 for NONE|TI|RI|BOTH)
       int     dbg_level;     // debug flag
 
       bool    abort;         // should this thread be aborted?
 
-      US_DataIO::EditedData*  edata;       // experiment data (pointer)
-      US_DataIO::RawData      sdata;       // simulation data
-      US_DataIO::RawData      rdata;       // residuals
+      US_DataIO::EditedData*         edata = nullptr; // experiment data (pointer)
+      US_DataIO::RawData             sdata{};         // simulation data
+      US_DataIO::RawData             rdata{};         // residuals
       US_Model                model;       // output model
       US_Noise                ri_noise;    // computed radially-invariant noise
       US_Noise                ti_noise;    // computed time-invariant noise
@@ -119,7 +119,7 @@ class WorkerThread2D : public QThread
       US_SolveSim::Simulation        sim_vals;  // simulation values
       US_SolveSim*                   solvesim;  // object for calc_residuals()
       std::shared_ptr<US_SimCache>   simcache;  // simulation cache (or none)
-      US_SolveSim::DataSet           dset_wk;   // local copy of data set
+      US_SolveSim::DataSet           dset_wk{}; // local copy of data set
 
       QVector< US_Solute >    solutes_i;   // solutes input
       QVector< US_Solute >    solutes_c;   // solutes computed

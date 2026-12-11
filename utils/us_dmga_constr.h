@@ -158,10 +158,10 @@ class US_UTIL_EXTERN US_dmGA_Constraints
       int            nccomp;    // Number of constraints components
       int            nbassoc;   // Number of base model associations
       int            ncassoc;   // Number of constraints associations
-      int            nfvari;    // Number of float variations
+      int                    nfvari = 0; // Number of float variations
       int            dbg_level;
 
-      double         xfinc;     // Change-float increment (1.0/nfcomb)
+      double                 xfinc = 0.0; // Change-float increment (1.0/nfcomb)
 
    private slots:
       void constraints_from_model( void );       // Build constraints from model

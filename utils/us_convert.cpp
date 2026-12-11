@@ -251,8 +251,19 @@ int US_Convert::saveToDisk(
    if ( rawConvertedData[ 0 ]->scanData.empty() )
       return NODATA;
 
+   // With every triple excluded there is nothing to write: keep existing files
+   bool anyIncluded = false;
+   for ( const TripleInfo& tripinfo : triples )
+   {
+      anyIncluded = anyIncluded || !tripinfo.excluded;
+   }
+   if ( !anyIncluded )
+   {
+      return NODATA;
+   }
+
    // Write the data
-   int status;
+   int         status = US_DataIO::OK;
 
    // Make sure directory is empty
    QDir d( dirname );
@@ -620,6 +631,12 @@ qDebug() << "Cvt:  rad" << radius << "rCount" << rCount << radius_count;
             else if ( radius > rLast || k >= rCount ) // After the last
             {
                rvalue = ccwLegacyData[ i ].rvalues[ rCount - 1 ];
+               setInterpolated( interpolated, j );
+            }
+
+            else // A gap between readings: take the next actual reading
+            {
+               rvalue = ccwLegacyData[i].rvalues[k];
                setInterpolated( interpolated, j );
             }
 

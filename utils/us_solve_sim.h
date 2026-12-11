@@ -79,8 +79,8 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
          int                   noisflag;   //!< Calculated-noise flag: 0-3
          int                   dbg_level;  //!< Debug level
          bool                  dbg_timing; //!< Debug-timing-prints flag
-         US_DataIO::RawData    sim_data;   //!< Simulation data
-         US_DataIO::RawData    residuals;  //!< Residuals data (run-sim-noi)
+         US_DataIO::RawData    sim_data{}; //!< Simulation data
+         US_DataIO::RawData    residuals{}; //!< Residuals data (run-sim-noi)
     };
 
     //! Constructor for the SolveSim class

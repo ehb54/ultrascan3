@@ -243,7 +243,7 @@ class US_UTIL_EXTERN US_TimeState : public QObject
       bool         wr_open;         //!< Flag:  file opened for write.
       bool         rd_open;         //!< Flag:  file opened for read.
       bool         const_ti;        //!< Flag:  constant time increment?
-      bool         pre_fetch;       //!< Flag:  data pre-fetched from file.
+      bool           pre_fetch = false; //!< Flag:  data pre-fetched from file.
 
       int          dbg_level;       //!< Debug level.
       int          int_size;        //!< Size of integer on this machine.
@@ -254,13 +254,13 @@ class US_UTIL_EXTERN US_TimeState : public QObject
       int          rec_size;        //!< Data record size in bytes.
       int          ss_reso;         //!< SetSpeed Resolution (default 100).
 
-      double       time_inc;        //!< Time increment between records.
-      double       time_first;      //!< Time at first data record.
+      double         time_inc   = 0.0; //!< Time increment between records.
+      double         time_first = 0.0; //!< Time at first data record.
 
       qint64       file_size;       //!< Input file total size in bytes.
 
       char*        cdata;           //!< Data pointer.
-      char         cwork[ 256 ];    //!< Character work array.
+      char           cwork[256]{};    //!< Character work array.
 
       QStringList  keys;            //!< List of value field keys.
       QStringList  fmts;            //!< List of value field formats.
