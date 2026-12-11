@@ -72,6 +72,41 @@ TEST_F( US_DebugTextTest, EntryKeyHandlesFormsAndRemovals )
    EXPECT_TRUE( removed );
 }
 
+// The value after the key, for every form debug_value() and
+//  US_SimCache::debug_size() read
+TEST_F( US_DebugTextTest, EntryKeySplitsValue )
+{
+   bool    removed = true;
+   QString value   = "stale";
+
+   EXPECT_EQ( US_DebugText::entry_key( "SimCacheMB=32", &removed, &value ), "SimCacheMB" );
+   EXPECT_EQ( value, "32" );
+   EXPECT_FALSE( removed );
+
+   EXPECT_EQ( US_DebugText::entry_key( " SimCacheMB = 16 ", &removed, &value ), "SimCacheMB" );
+   EXPECT_EQ( value, "16" );
+
+   EXPECT_EQ( US_DebugText::entry_key( "SimCache off", &removed, &value ), "SimCache" );
+   EXPECT_EQ( value, "off" );
+
+   EXPECT_EQ( US_DebugText::entry_key( "g_redo_inc 5 base_sig=0.3", &removed, &value ), "g_redo_inc" );
+   EXPECT_EQ( value, "5 base_sig=0.3" );
+
+   EXPECT_EQ( US_DebugText::entry_key( "ksame_base=a=b", &removed, &value ), "ksame_base" );
+   EXPECT_EQ( value, "a=b" );
+
+   EXPECT_EQ( US_DebugText::entry_key( "2dsaTiming", &removed, &value ), "2dsaTiming" );
+   EXPECT_EQ( value, "" );
+
+   EXPECT_EQ( US_DebugText::entry_key( "-SimFloat=off", &removed, &value ), "SimFloat" );
+   EXPECT_EQ( value, "off" );
+   EXPECT_TRUE( removed );
+
+   EXPECT_EQ( US_DebugText::entry_key( "SimCacheMB=", &removed, &value ), "SimCacheMB" );
+   EXPECT_EQ( value, "" );
+   EXPECT_FALSE( removed );
+}
+
 TEST_F( US_DebugTextTest, ParseListAndFileContent )
 {
    EXPECT_EQ( US_DebugText::parse_list( " SimFloat=on , , SimFloatNNLS=on,  base_sig   0.3 " ),
@@ -281,4 +316,42 @@ TEST_F( US_DebugTextTest, SimCacheSizeFirstEntryDecides )
 
    EXPECT_TRUE( US_SimCache::debug_size( QStringList( { "simcachemb=-3" } ), bytes ) );
    EXPECT_EQ( bytes, 0 );
+}
+
+// The "key value" and "key = value" forms, which the us_mpi_analysis
+//  validator accepts, set the size as "key=value" does
+TEST_F( US_DebugTextTest, SimCacheSizeSpacedForms )
+{
+   const qint64 MB    = 1024 * 1024;
+   qint64       bytes = -1;
+
+   EXPECT_TRUE( US_SimCache::debug_size( QStringList( { "SimCache off" } ), bytes ) );
+   EXPECT_EQ( bytes, 0 );
+
+   bytes = -1;
+   EXPECT_TRUE( US_SimCache::debug_size( QStringList( { "SimCacheMB 32" } ), bytes ) );
+   EXPECT_EQ( bytes, 32 * MB );
+
+   bytes = -1;
+   EXPECT_TRUE( US_SimCache::debug_size( QStringList( { "SimCacheMB = 16" } ), bytes ) );
+   EXPECT_EQ( bytes, 16 * MB );
+
+   EXPECT_FALSE( US_SimCache::debug_size( QStringList( { "SimCache maybe", "SimCacheMB x" } ), bytes ) );
+}
+
+// A user's or job's SimCache=on keeps the cache on against a default that
+//  turns it off; a size given after it still applies
+TEST_F( US_DebugTextTest, SimCacheOnOverridesDefaultOff )
+{
+   const qint64 MB    = 1024 * 1024;
+   qint64       bytes = -1;
+
+   EXPECT_FALSE( US_SimCache::debug_size( US_DebugText::merge( { "SimCacheMB=0" }, { "SimCache=on" } ), bytes ) );
+   EXPECT_FALSE( US_SimCache::debug_size( US_DebugText::merge( { "SimCache=off" }, { "SimCache=on" } ), bytes ) );
+
+   EXPECT_TRUE( US_SimCache::debug_size( US_DebugText::merge( { "SimCacheMB=64" }, { "SimCache=on" } ), bytes ) );
+   EXPECT_EQ( bytes, 64 * MB );
+
+   EXPECT_TRUE( US_SimCache::debug_size( QStringList( { "SimCache=on", "SimCacheMB=32" } ), bytes ) );
+   EXPECT_EQ( bytes, 32 * MB );
 }

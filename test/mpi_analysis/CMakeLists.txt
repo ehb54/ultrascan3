@@ -125,6 +125,8 @@ set(US_MPI_INPUT_CASES
     feature_cache_default_policy
     feature_cache_host_size
     feature_cache_job_over_default
+    feature_cache_on_over_default
+    feature_cache_spaced
     feature_cache_large
     feature_cache_small
     feature_cache_reused

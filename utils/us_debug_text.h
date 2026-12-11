@@ -63,9 +63,13 @@ class US_UTIL_EXTERN US_DebugText
             bool           source_of( const QString& key, Source* source = nullptr ) const;
       };
 
-      //! \brief Extract the key of an entry (text before first '=' or whitespace).
+      //! \brief Extract the key of an entry:  "key=value", "key = value",
+      //!        "key value" or "key" (text before the first '=' if no space
+      //!        precedes it, else before the first space).
       //!        If the entry starts with '-', sets removed=true and strips '-'.
-      static QString     entry_key( const QString& entry, bool* removed = nullptr );
+      //!        If value is given, it is set to the trimmed text after the key
+      //!        and its '=' (empty for a bare key).
+      static QString     entry_key( const QString& entry, bool* removed = nullptr, QString* value = nullptr );
 
       //! \brief Parse a comma-separated debug_text string (e.g. build default,
       //!        env var, or job XML debug_text). Trims whitespace and skips empty entries.

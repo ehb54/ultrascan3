@@ -47,11 +47,15 @@ bool US_DebugText::Resolution::source_of( const QString& key, Source* source ) c
    return false;
 }
 
-QString US_DebugText::entry_key( const QString& entry, bool* removed )
+QString US_DebugText::entry_key( const QString& entry, bool* removed, QString* value )
 {
    if ( removed )
    {
       *removed = false;
+   }
+   if ( value )
+   {
+      value->clear();
    }
 
    QString text = entry.simplified();
@@ -79,12 +83,24 @@ QString US_DebugText::entry_key( const QString& entry, bool* removed )
       const QString before_eq = text.left( eq ).trimmed();
       if ( !before_eq.contains( QLatin1Char( ' ' ) ) )
       {
+         if ( value )
+         {
+            *value = text.mid( eq + 1 ).trimmed();
+         }
          return before_eq;
       }
    }
 
    const int sp = text.indexOf( QLatin1Char( ' ' ) );
-   return ( sp < 0 ) ? text : text.left( sp );
+   if ( sp < 0 )
+   {
+      return text;
+   }
+   if ( value )
+   {
+      *value = text.mid( sp + 1 ).trimmed();
+   }
+   return text.left( sp );
 }
 
 QStringList US_DebugText::parse_list( const QString& text )

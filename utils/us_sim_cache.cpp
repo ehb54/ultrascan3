@@ -1,5 +1,6 @@
 //! \file us_sim_cache.cpp
 #include "us_sim_cache.h"
+#include "us_debug_text.h"
 #include "us_memory.h"
 #include "us_settings.h"
 
@@ -112,18 +113,34 @@ void US_SimCache::round_to_float( US_DataIO::RawData& simdat )
    }
 }
 
-// The cache size set by debug text:  the first entry SimCache=off or
-//  SimCacheMB=N decides (higher layers come first in the effective list)
+// The cache size set by debug text.  Entries are "key=value", "key = value"
+//  or "key value", split by US_DebugText::entry_key().  Higher
+//  layers come first in the effective list, so the first entry SimCache=off
+//  or SimCacheMB=N decides.  An earlier SimCache=on keeps the cache on:  a
+//  later SimCache=off or SimCacheMB=0 is then ignored, while a later
+//  SimCacheMB=N (N > 0) still sets the size.
 bool US_SimCache::debug_size( const QStringList& debug_text, qint64& bytes )
 {
+   bool kept_on = false;
+
    for ( const QString& dtext : debug_text )
    {
-      QString name  = dtext.section( "=", 0, 0 ).trimmed();
-      QString value = dtext.section( "=", 1, 1 ).trimmed();
+      bool          removed = false;
+      QString       value;
+      const QString name = US_DebugText::entry_key( dtext, &removed, &value );
+
+      if ( removed )
+      {
+         continue;
+      }
 
       if ( name.compare( "SimCache", Qt::CaseInsensitive ) == 0 )
       {
-         if ( QStringList( { "off", "0", "false", "no" } ).contains( value, Qt::CaseInsensitive ) )
+         if ( QStringList( { "on", "1", "true", "yes" } ).contains( value, Qt::CaseInsensitive ) )
+         {
+            kept_on = true;
+         }
+         else if ( !kept_on && QStringList( { "off", "0", "false", "no" } ).contains( value, Qt::CaseInsensitive ) )
          {
             bytes = 0;
             return true;
@@ -132,12 +149,12 @@ bool US_SimCache::debug_size( const QStringList& debug_text, qint64& bytes )
 
       else if ( name.compare( "SimCacheMB", Qt::CaseInsensitive ) == 0 )
       {
-         bool   ok    = false;
-         qint64 capmb = value.toLongLong( &ok );
+         bool         ok    = false;
+         const qint64 capmb = qMax( (qint64) 0, value.toLongLong( &ok ) );
 
-         if ( ok )
+         if ( ok && ( capmb > 0 || !kept_on ) )
          {
-            bytes = qMax( (qint64) 0, capmb ) * MB;
+            bytes = capmb * MB;
             return true;
          }
       }

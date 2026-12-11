@@ -258,7 +258,7 @@ Adv. Config. Functions
     * - pcsaTiming
       - Flag to print debug timings in us_pcsa.
     * - SimCache
-      - ``SimCache=off`` (also ``0``, ``false``, or ``no``) turns off the cache of solute simulations in ``us_2dsa``, ``us_pcsa``, and ``us_mpi_analysis`` (on by default). ``SimCache`` and ``SimCacheMB`` are read together: the first of them in the effective debug text decides, so a user's or job's entry for either key overrides an installation default of the other.
+      - ``SimCache=off`` (also ``0``, ``false``, or ``no``) turns off the cache of solute simulations in ``us_2dsa``, ``us_pcsa``, and ``us_mpi_analysis`` (on by default). ``SimCache`` and ``SimCacheMB`` are read together: the first of them in the effective debug text decides, so a user's or job's entry for either key overrides an installation default of the other. A user's or job's ``SimCache=on`` keeps the cache on against a default ``SimCache=off`` or ``SimCacheMB=0`` (with the default size, or a ``SimCacheMB`` size above 0).
     * - SimCacheMB
       - Memory cap of the solute simulation cache in MB (``0`` disables the cache). Applies to ``us_2dsa``, ``us_pcsa`` (default: 25% of available memory, from 256 MB to 4096 MB), and ``us_mpi_analysis``, where it is the size of the cache shared by the ranks of each node, for every method (default depends on the method and the job memory limit, and is bounded by the host's ``US3_SIM_CACHE_MB``). When shared memory is too small for a GA's cache, each rank keeps its own cache of the node's size divided by its ranks.
     * - SimCachePolicy

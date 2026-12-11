@@ -509,6 +509,17 @@ FEATURE_CASES = {
         expect={"same_as": "ga_np2",
                 "log": r"Simulation cache: shared by the ranks of each node, 64 MB"
                        r"|GA simulation cache in each rank instead \(MB\): 32"}),
+    # A job's SimCache=on keeps the cache on against a default SimCacheMB=0
+    "feature_cache_on_over_default": ga_feature(
+        debug_text="SimCache=on", env={"US3_DEBUG_DEFAULTS": "SimCacheMB=0"},
+        expect={"same_as": "ga_np2",
+                "log": r"Simulation cache: shared|GA simulation cache in each rank instead"}),
+    # The "key value" form the validator accepts sets the size, too
+    "feature_cache_spaced": ga_feature(
+        debug_text="SimCacheMB 64",
+        expect={"same_as": "ga_np2",
+                "log": r"Simulation cache: shared by the ranks of each node, 64 MB"
+                       r"|GA simulation cache in each rank instead \(MB\): 32"}),
     # Evicting must not change the fit either:  the smallest cap, in a run
     #  that needs about 46 MB of simulations
     "feature_cache_large": ga_feature(

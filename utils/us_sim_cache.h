@@ -169,7 +169,9 @@ class US_UTIL_EXTERN US_SimCache
       //! The first entry "SimCache=off" (or 0, false, no) or "SimCacheMB=N"
       //! decides:  the effective list holds the user's or job's entries
       //! before the installation defaults, so either key given by the job
-      //! overrides a default of the other one.
+      //! overrides a default of the other one.  An earlier "SimCache=on"
+      //! (or 1, true, yes) keeps the cache on against a later off or size 0.
+      //! Entries may be "key=value", "key = value" or "key value".
       //! \param debug_text  Effective debug text entries
       //! \param bytes       Set to the size in bytes (0:  caching off)
       //! \returns           True if the list sets the size

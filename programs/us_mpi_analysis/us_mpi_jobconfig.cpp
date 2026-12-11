@@ -629,7 +629,6 @@ void US_MPI_JobConfig::read_ga_debug_parameters()
    };
 
    const double    inf = std::numeric_limits<double>::infinity();
-   const qint64    max = std::numeric_limits<qint64>::max();
    Parameters::Ga& ga  = params.ga;
    ga.s_step           = number_or( "s_step", 0.0, 0.0, inf );
    ga.k_step           = number_or( "k_step", 0.0, 0.0, inf );
@@ -1220,22 +1219,11 @@ QString US_MPI_JobConfig::debug_value( const QString& key, bool* found ) const
 {
    for ( const QString& entry : debug_text() )
    { // "key=value", "key = value", "key value" or "key"
-      const int eq = entry.indexOf( QLatin1Char( '=' ) );
-      QString   ekey;
-      QString   value;
-      if ( eq >= 0 && !entry.left( eq ).trimmed().contains( QLatin1Char( ' ' ) ) )
-      {
-         ekey  = entry.left( eq ).trimmed();
-         value = entry.mid( eq + 1 ).trimmed();
-      }
-      else
-      {
-         const int sp = entry.indexOf( QLatin1Char( ' ' ) );
-         ekey         = ( sp < 0 ) ? entry : entry.left( sp );
-         value        = ( sp < 0 ) ? QString() : entry.mid( sp + 1 ).trimmed();
-      }
+      bool          removed = false;
+      QString       value;
+      const QString ekey = US_DebugText::entry_key( entry, &removed, &value );
 
-      if ( ekey.compare( key, Qt::CaseInsensitive ) == 0 )
+      if ( !removed && ekey.compare( key, Qt::CaseInsensitive ) == 0 )
       {
          if ( found )
          {
