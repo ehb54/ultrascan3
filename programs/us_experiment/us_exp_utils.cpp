@@ -4074,8 +4074,7 @@ void US_ExperGuiUpload::initPanel()
    
    rps_differ = false;
 
-   // For a shared protocol the investigator is who the run is for, not part of
-   // what was shared, so it does not make the protocol count as edited
+   // A shared protocol's investigator is who the run is for, not an edit
    US_RunProtocol loaded_cmp = mainw->loadProto;
    if ( mainw->reviewed_shared )
    {

@@ -1149,16 +1149,15 @@ class US_ExperimentMain : public US_Widgets
 
       US_RunProtocol  loadProto;   // Controls as loaded from an RP record
       US_RunProtocol  currProto;   // Current RunProtocol controls
-      US_AnaProfile   currAProf;   // Current AnaProfile controls
+      US_AnaProfile                                   currAProf;   // Current AnaProfile controls
+      US_AnaProfile                                   loadAProf;   // Current AnaProfile controls
 
-      // The protocol as loaded for review: its database id and XML as stored.
-      // A shared protocol belongs to someone else and is read-only.
+      // The protocol as loaded for review, as stored
       int                                             reviewed_protoID = 0;
       QString                                         reviewed_xml;
       bool                                            reviewed_shared = false;
       QString                                         reviewed_owner;
-      US_AnaProfile   loadAProf;   // Current AnaProfile controls
-  
+
       QPushButton* pb_next;
       QPushButton* pb_prev;
       QPushButton* pb_close;
