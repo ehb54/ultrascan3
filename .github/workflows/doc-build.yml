@@ -20,15 +20,18 @@ jobs:
       # reference: https://github.com/tj-actions/changed-files#outputs-
       workflow: ${{ steps.changed-files.outputs.workflow_any_modified == 'true' }}
       docs: ${{ steps.changed-files.outputs.docs_any_modified == 'true' }}
+      toolchain: ${{ steps.changed-files.outputs.toolchain_any_modified == 'true' }}
+      runner: ${{ steps.resolve.outputs.runner }}
+      container: ${{ steps.resolve.outputs.container }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Get changed files
         if: ${{ !( github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ) || !env.ACT }}
         id: changed-files
-        uses: tj-actions/changed-files@v47
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
           files_yaml: |
             workflow: &workflow
@@ -36,6 +39,20 @@ jobs:
             docs: &docs
               - *workflow
               - doc/manual/**
+            toolchain:
+              - buildsys/toolchain.lock.json
+              - .github/actions/resolve-toolchain/**
+              - .github/actions/setup-toolchain/**
+      # Qt 6 docs build with qhelpgenerator from the pinned dependency
+      # toolchain (buildsys/toolchain.lock.json), the Qt release builds ship.
+      - name: Resolve toolchain
+        id: resolve
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.act == 'true' || steps.changed-files.outputs.docs_any_modified == 'true' || steps.changed-files.outputs.toolchain_any_modified == 'true' }}
+        uses: ./.github/actions/resolve-toolchain
+        with:
+          target: ubuntu2404-x64
+          check_freshness: "true"
+  # Qt 5 keeps the legacy prebuilt container and the doc/manual Makefile.
   build-docs:
     name: "Build Documentation"
     runs-on: ubuntu-latest
@@ -51,8 +68,6 @@ jobs:
       matrix:
         container:
           - "ehb1/usbuildtest:ubuntu22.04-qt5.15.10-qwt6.3.0"
-          - "ehb1/usbuildtest:ubuntu24.04-qt6.8.3-qwt6.3.0"
-          - "ehb1/usbuildtest:ubuntu24.04-qt6.10.0-qwt6.3.0"
 
     # Specify the container in which actions will run
     container:
@@ -61,7 +76,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
 
@@ -69,9 +84,68 @@ jobs:
         run: |
           cd doc/manual
           make -j1 qch
+
+  # Qt 6 builds the CMake `documentation` target, as release builds do, with
+  # Qt 6.12 restored from the pinned toolchain image's vcpkg binary cache.
+  build-docs-qt6:
+    name: "Build Documentation (Qt6 toolchain)"
+    needs: [ changed-files ]
+    if: ${{ needs.changed-files.outputs.docs == 'true' || needs.changed-files.outputs.toolchain == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.act == 'true' }}
+    runs-on: ${{ needs.changed-files.outputs.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    container:
+      image: ${{ needs.changed-files.outputs.container }}
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Set up dependency toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          export_vcpkg_env: "true"
+
+      - name: Install Sphinx
+        run: |
+          set -euo pipefail
+          python3 -m pip install --break-system-packages -q -r doc/manual/source/requirements.txt
+          sphinx-build --version
+
+      - name: Configure
+        run: |
+          set -euo pipefail
+          cmake --preset linux-release-qt6 \
+            -DVCPKG_ROOT="$VCPKG_ROOT" \
+            -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS" \
+            2>&1 | tee configure.log
+          if ! grep -q 'qhelpgenerator: /' configure.log; then
+            echo "::error::qhelpgenerator was not found in the Qt 6 toolchain; the Qt help files would be skipped."
+            exit 1
+          fi
+
+      - name: Build Documentation
+        run: |
+          set -euo pipefail
+          cache=build/linux-release-qt6/CMakeCache.txt
+          installed="$(sed -n 's|^VCPKG_INSTALLED_DIR:PATH=||p' "$cache" | head -1)"
+          triplet="$(sed -n 's|^VCPKG_TARGET_TRIPLET:STRING=||p' "$cache" | head -1)"
+          # Qt's host tools (qhelpgenerator) link vcpkg's shared libraries.
+          export LD_LIBRARY_PATH="${installed}/${triplet}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          cmake --build build/linux-release-qt6 --target documentation
+          ls -l build/linux-release-qt6/bin/manual.qch build/linux-release-qt6/bin/manual.qhc
+
   check-status:
     if: always()
-    needs: [ build-docs ]
+    needs: [ build-docs, build-docs-qt6 ]
     name: Check Documentation build status
     runs-on: ubuntu-latest
     steps:
