@@ -777,18 +777,20 @@ int US_Solution::deleteFromDisk( void )
    return status;
 }
 
-// Function to delete a solution from db
-int US_Solution::deleteFromDB( IUS_DB2* db )
+namespace
 {
-   int status = IUS_DB2::OK;
-   QStringList q;
-   if ( solutionID == 0 )
+   // The database ID of a stored solution: 0 when it is not in the database. Returns a database error code.
+   int storedSolutionID( IUS_DB2* db, const QString& guid, int& solutionID )
    {
+      if ( solutionID != 0 )
+      {
+         return IUS_DB2::OK;
+      }
+
       // Then probably user selected from disk but is trying to delete from db,
       // so let's try to get the db solutionID from the GUID
-      q.clear();
-      q << "get_solutionID_from_GUID"
-        << solutionGUID;
+      QStringList q;
+      q << "get_solutionID_from_GUID" << guid;
       db->query( q );
 
       // NOROWS: the solution is not in the DB, so there is nothing to delete.
@@ -802,11 +804,22 @@ int US_Solution::deleteFromDB( IUS_DB2* db )
       {
          solutionID = db->value( 0 ).toInt();
       }
-    }
+      return IUS_DB2::OK;
+   }
+} // namespace
+
+// Function to delete a solution from db
+int US_Solution::deleteFromDB( IUS_DB2* db )
+{
+   int status = storedSolutionID( db, solutionGUID, solutionID );
+   if ( status != IUS_DB2::OK )
+   {
+      return status;
+   }
 
    if ( solutionID > 0 ) // otherwise it's not there to delete
    {
-      q.clear();
+      QStringList q;
       q << "delete_solution"
         << QString::number( solutionID );
 
@@ -821,6 +834,38 @@ int US_Solution::deleteFromDB( IUS_DB2* db )
 
    saveStatus = ( saveStatus == BOTH ) ? HD_ONLY : NOT_SAVED;
    return status;
+}
+
+// The same delete with the atomic procedure where the server has it
+int US_Solution::deleteFromDB( IUS_DB2* db, US_RecordDelete::Report* report, const US_RecordDelete::Base* base )
+{
+   int status = storedSolutionID( db, solutionGUID, solutionID );
+   if ( status != IUS_DB2::OK )
+   {
+      return status;
+   }
+
+   US_RecordDelete::Report result;
+   result.deleted    = true;
+   result.outcome    = US_RecordDelete::Report::Removed;
+   result.legacyCode = IUS_DB2::OK;
+   if ( solutionID > 0 ) // otherwise it's not there to delete
+   {
+      result = US_RecordDelete::deleteForDesktop( db, US_RecordDelete::Solution, solutionID, base );
+      status = result.legacyCode;
+   }
+   if ( report != nullptr )
+   {
+      *report = result;
+   }
+   if ( !result.deleted )
+   { // Refused or failed: still saved as before
+      qDebug() << "delete solution status:" << status;
+      return status == IUS_DB2::OK ? static_cast<int>( IUS_DB2::DBERROR ) : status;
+   }
+
+   saveStatus = ( saveStatus == BOTH ) ? HD_ONLY : NOT_SAVED;
+   return IUS_DB2::OK;
 }
 
 // Function to find the file name of a solution on disk, if it exists
