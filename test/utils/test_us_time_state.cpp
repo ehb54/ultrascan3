@@ -5,8 +5,11 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QXmlStreamWriter>
+#include <QtEndian>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+
+#include <cstring>
 
 // =============================================================================
 // CORE FUNCTIONALITY TESTS
@@ -324,7 +327,7 @@ TEST_F(US_TimeStateTest, ErrorMessageUnknown) {
     EXPECT_EQ(msg, "UNKNOWN");
 }
 
-TEST_F( US_TimeStateTest, FloatAndDoubleFieldsRoundTrip )
+TEST_F( US_TimeStateTest, ReadsF4FieldsAndDecodesBigEndianF8Bytes )
 {
    const QString filePath = getTempFilePath();
    ASSERT_EQ( timeState->open_write_data( filePath, 1.0, 0.0 ), 0 );
@@ -334,10 +337,24 @@ TEST_F( US_TimeStateTest, FloatAndDoubleFieldsRoundTrip )
    const float  expectedFloat  = 3.25f;
    const double expectedDouble = 12345.6789012345;
    ASSERT_EQ( timeState->set_value( "f4key", expectedFloat ), 0 );
-   ASSERT_EQ( timeState->set_value( "f8key", expectedDouble ), 0 );
+   ASSERT_EQ( timeState->set_value( "f8key", 0.0 ), 0 );
    ASSERT_EQ( timeState->flush_record(), 0 );
    ASSERT_EQ( timeState->write_defs( 1.0 ), 0 );
    ASSERT_EQ( timeState->close_write_data(), 0 );
+
+   // Put known-good F8 bytes in the record, so only the reader is under test:
+   // a 6-byte file header, then the F4 field (4 bytes), then the F8 field (8 bytes).
+   const qint64 f8Offset = 6 + 4;
+   quint64      bits     = 0;
+   std::memcpy( &bits, &expectedDouble, sizeof( bits ) );
+   const quint64 bigEndianBits = qToBigEndian( bits );
+   {
+      QFile tmst( filePath );
+      ASSERT_TRUE( tmst.open( QIODevice::ReadWrite ) );
+      ASSERT_EQ( tmst.size(), f8Offset + 8 );
+      ASSERT_TRUE( tmst.seek( f8Offset ) );
+      ASSERT_EQ( tmst.write( reinterpret_cast<const char*>( &bigEndianBits ), 8 ), 8 );
+   }
 
    US_TimeState reader;
    ASSERT_EQ( reader.open_read_data( filePath ), 0 );

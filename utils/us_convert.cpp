@@ -251,6 +251,17 @@ int US_Convert::saveToDisk(
    if ( rawConvertedData[ 0 ]->scanData.empty() )
       return NODATA;
 
+   // With every triple excluded there is nothing to write: keep existing files
+   bool anyIncluded = false;
+   for ( const TripleInfo& tripinfo : triples )
+   {
+      anyIncluded = anyIncluded || !tripinfo.excluded;
+   }
+   if ( !anyIncluded )
+   {
+      return NODATA;
+   }
+
    // Write the data
    int         status = US_DataIO::OK;
 

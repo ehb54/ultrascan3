@@ -270,6 +270,22 @@ TEST_F( ReadUS3DiskTest, ConvertLegacyDataInterferenceGapUsesNextReadingAndMarks
    EXPECT_DOUBLE_EQ( outScan.rvalues[3], 4.0 );
    EXPECT_DOUBLE_EQ( outScan.rvalues[4], 5.0 );
    ASSERT_FALSE( outScan.interpolated.isEmpty() );
-   // Index 2 (6.002 cm) is marked interpolated (bit 2 in byte 0, MSB-first or LSB-first non-zero).
-   EXPECT_NE( static_cast<unsigned char>( outScan.interpolated[0] ), 0u );
+   // Only index 2 (6.002 cm) is interpolated: bit 2 of byte 0, counted from the MSB.
+   EXPECT_EQ( static_cast<unsigned char>( outScan.interpolated[0] ), 0x20u );
+}
+
+TEST_F( ReadUS3DiskTest, SaveToDiskWithEveryTripleExcludedReportsNoDataAndKeepsExistingFiles )
+{
+   const DiskRun run = us3test::writeDiskRun( parentDir(), "all-excluded-run", "RA", { DatasetSpec{ 1, 'A', "280" } } );
+   ASSERT_FALSE( run.dir.isEmpty() );
+   ASSERT_EQ( read( run ), US_Convert::OK );
+   ASSERT_EQ( triples.size(), 1 );
+
+   triples[0].excluded = true;
+   QVector<US_DataIO::RawData*>  rawData{ &allData[0] };
+   QVector<US_Convert::Excludes> excludes( 1 );
+
+   EXPECT_EQ( US_Convert::saveToDisk( rawData, triples, excludes, runType, "all-excluded-run", run.dir, false ),
+              US_Convert::NODATA );
+   EXPECT_TRUE( QFile::exists( run.dir + run.aucFiles[0] ) );
 }
