@@ -11,7 +11,6 @@
 
 #include "us_buffer.h"
 #include "us_buffer_calc.h"
-#include "us_buffer_create.h"
 #include "us_buffer_save.h"
 #include "us_db2.h"
 #include "us_settings.h"
@@ -213,19 +212,22 @@ QString storedAs( US_DB2& conn, int id )
                QString::number( id ) );
 }
 
+// The ID of a buffer created by the legacy US_Buffer::saveToDB with the calculated density and viscosity, or 0
+int legacyCreate( US_DB2& conn, US_Buffer b )
+{
+   US_Settings::set_us_inv_ID( 2 );
+   b.density   = US_BufferCalc::density( b.component, b.concentration );
+   b.viscosity = US_BufferCalc::viscosity( b.component, b.concentration );
+   QString error;
+   const int id = b.saveToDB( &conn, "1", &error );
+   EXPECT_GT( id, 0 ) << error.toStdString();
+   return id;
+}
+
 TEST_F( UsBufferSaveLive, StoresTheSameValuesAsTheLegacyCreate )
 {
-   US_BufferCreate::Request legacy;
-   legacy.guid           = "bbbbbbbb-1111-2222-3333-444444444442";
-   legacy.description    = "Tris and salt";
-   legacy.compressibility = 4.5e-6;
-   legacy.pH             = 7.4;
-   legacy.componentIDs   = { "1", "2" };
-   legacy.concentrations = { 20.0, 0.123456 };
-   legacy.actorID        = 2;
-   legacy.ownerID        = 2;
-   const auto made = US_BufferCreate::create( &db, legacy );
-   ASSERT_EQ( US_BufferCreate::Created, made.status ) << made.error.toStdString();
+   const int madeID = legacyCreate( db, recipe( "bbbbbbbb-1111-2222-3333-444444444442" ) );
+   ASSERT_GT( madeID, 0 );
 
    // The density and viscosity the caller carries are not used for a recipe
    US_Buffer b = recipe( "bbbbbbbb-1111-2222-3333-444444444443" );
@@ -233,7 +235,7 @@ TEST_F( UsBufferSaveLive, StoresTheSameValuesAsTheLegacyCreate )
    b.viscosity = 6.0;
    const auto r = US_BufferSave::save( &db, create( b ) );
    ASSERT_EQ( US_BufferSave::Saved, r.status ) << r.error.toStdString();
-   EXPECT_EQ( storedAs( db, made.bufferID ).toStdString(), storedAs( db, r.bufferID ).toStdString() );
+   EXPECT_EQ( storedAs( db, madeID ).toStdString(), storedAs( db, r.bufferID ).toStdString() );
    EXPECT_NE( QString( "1" ), scalar( "SELECT CAST( density AS CHAR ) FROM buffer WHERE bufferID = " + QString::number( r.bufferID ) ) );
 }
 
@@ -255,18 +257,17 @@ TEST_F( UsBufferSaveLive, AnEditOfTheComponentsStoresTheDensityAndViscosityOfThe
    const auto e               = US_BufferSave::save( &db, req );
    ASSERT_EQ( US_BufferSave::Saved, e.status ) << e.error.toStdString();
 
-   US_BufferCreate::Request legacy;
-   legacy.guid            = "bbbbbbbb-1111-2222-3333-44444444444e";
-   legacy.description     = stored.description;
-   legacy.compressibility = stored.compressibility;
-   legacy.pH              = stored.pH;
-   legacy.componentIDs    = { "1", "2", "3" };
-   legacy.concentrations  = { 300.0, 0.123456, 50.0 };
-   legacy.actorID         = 2;
-   legacy.ownerID         = 2;
-   const auto made        = US_BufferCreate::create( &db, legacy );
-   ASSERT_EQ( US_BufferCreate::Created, made.status ) << made.error.toStdString();
-   EXPECT_EQ( storedAs( db, made.bufferID ).toStdString(), storedAs( db, e.bufferID ).toStdString() );
+   US_Buffer legacy = stored;
+   legacy.GUID      = "bbbbbbbb-1111-2222-3333-44444444444e";
+   legacy.component.clear();
+   legacy.componentIDs.clear();
+   legacy.concentration.clear();
+   addComponent( legacy, "1", 300.0 );
+   addComponent( legacy, "2", 0.123456 );
+   addComponent( legacy, "3", 50.0 );
+   const int madeID = legacyCreate( db, legacy );
+   ASSERT_GT( madeID, 0 );
+   EXPECT_EQ( storedAs( db, madeID ).toStdString(), storedAs( db, e.bufferID ).toStdString() );
    EXPECT_NE( before.toStdString(),
               scalar( "SELECT CONCAT( density, '|', viscosity ) FROM buffer WHERE bufferID = " + QString::number( one.bufferID ) ).toStdString() );
 }
