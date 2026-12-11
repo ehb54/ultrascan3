@@ -13,19 +13,19 @@
   "targets": {
     "macos-arm64": {
       "kind": "archive",
-      "asset": "us3-toolchain-macos-arm64-qt6-48802332192.1.tar.zst",
+      "asset": "us3-toolchain-macos-arm64-qt6-48822872898.1.tar.zst",
       "sha256": "3d93df382b95870101eebd740fd6e11b56670aa57b34a4cd906dd90cfd5f23cc",
       "repository": "ehb54/ultrascan3",
       "release_tag": "toolchain",
-      "inputs_digest": "f7d53b53fca902b98e06ffc100b771e3e7ee1b06c58b81edb3ec0390533e6d6c"
+      "inputs_digest": "9ce30325583251e967d729eb0f85a70b4b182017a480b351cc2a07f759fb962e"
     },
     "macos-x64": {
       "kind": "archive",
-      "asset": "us3-toolchain-macos-x64-qt6-48361254796.1.tar.zst",
-      "sha256": "fe99f8de8229e78aafe509e6cabb58d344e2f16264f8ef37c378bab56384ad19",
+      "asset": "us3-toolchain-macos-x64-qt6-48822872898.1.tar.zst",
+      "sha256": "a7d44b0066345f18aae7686486fa56d1a2cdef875df536ee06744d8ea75c4c99",
       "repository": "ehb54/ultrascan3",
       "release_tag": "toolchain",
-      "inputs_digest": "7daade4f2c7f673a77eaf6db744fb9b24b80eb181bd559222b2360c4e0d9fbea"
+      "inputs_digest": "e8e02aab61f152fcfdcfffde5ef4df5e4a880918352f65f23893462327e0aba8"
     },
     "windows-x64": {
       "kind": "archive",
