@@ -6,8 +6,8 @@
 #include "qt_test_base.h"
 #include "us_token_save_helper.h"
 
-#include <QTemporaryDir>
 #include <QFile>
+#include <QTemporaryDir>
 #include <memory>
 
 using ::testing::_;
@@ -25,25 +25,26 @@ const QString instance = "lims.example/uslims3_a";
 class TokenSave : public QtTestBase
 {
    protected:
-      QStringList events;                //!< What happened, in order
-      QStringList seenProfile;           //!< The profile the connector received
-      QString     seenToken;             //!< The person credential the connector received
-      int         connects     = 0;
-      IUS_DB2*    connected    = nullptr; //!< The connection the connector made
-      IUS_DB2*    saved        = nullptr; //!< The connection the save received
-      bool        isConnected  = true;
-      int         connectError = IUS_DB2::OK;
-      int         infoStatus   = IUS_DB2::OK;
-      QString     answerGuid   = guid;
-      QString     answerInstance = instance;
-      int         saveStatus   = 0;
+      QStringList     events;      //!< What happened, in order
+      QStringList     seenProfile; //!< The profile the connector received
+      QString         seenToken;   //!< The person credential the connector received
+      int             connects       = 0;
+      IUS_DB2*        connected      = nullptr; //!< The connection the connector made
+      IUS_DB2*        saved          = nullptr; //!< The connection the save received
+      bool            isConnected    = true;
+      int             connectError   = IUS_DB2::OK;
+      int             infoStatus     = IUS_DB2::OK;
+      QString         answerGuid     = guid;
+      QString         answerInstance = instance;
+      int             saveStatus     = 0;
 
       Helper::Config  config;
       Helper::Request request{ guid, "tok-123" };
 
-      void SetUp() override
+      void            SetUp() override
       {
-         config.profile = { "name", "dbuser", "uslims3_a", "lims.example", "", "", "", "stored-person", "stored-secret", "other-guid" };
+         config.profile          = { "name", "dbuser", "uslims3_a",     "lims.example",  "",
+                                     "",     "",       "stored-person", "stored-secret", "other-guid" };
          config.databasePassword = "dbpass";
       }
 
@@ -56,26 +57,33 @@ class TokenSave : public QtTestBase
             seenProfile = profile;
             seenToken   = token;
             EXPECT_EQ( QString( "dbpass" ), dbpw );
-            auto* db = new NiceMock<US_DB2_Mock>;
+            auto* db  = new NiceMock<US_DB2_Mock>;
             connected = db;
             ON_CALL( *db, isConnected() ).WillByDefault( Return( isConnected ) );
             ON_CALL( *db, lastErrno() ).WillByDefault( [this] { return events.last() == "connect" ? connectError : infoStatus; } );
             ON_CALL( *db, lastError() ).WillByDefault( Return( QString( "server said no" ) ) );
             ON_CALL( *db, instance() ).WillByDefault( [this] { return answerInstance; } );
-            ON_CALL( *db, query( Matcher<const QStringList&>( _ ) ) ).WillByDefault( [this]( const QStringList& q ) { events << q.first(); } );
+            ON_CALL( *db, query( Matcher<const QStringList&>( _ ) ) )
+               .WillByDefault( [this]( const QStringList& q ) { events << q.first(); } );
             ON_CALL( *db, next() ).WillByDefault( Return( true ) );
-            ON_CALL( *db, value( _ ) ).WillByDefault( [this]( unsigned i ) -> QVariant {
-               if ( events.last() == "get_user_info" )
-                  return i == 0 ? QVariant( 7 ) : QVariant( 2 );
-               return i == 9 ? QVariant( answerGuid ) : QVariant();
-            } );
+            ON_CALL( *db, value( _ ) )
+               .WillByDefault(
+                  [this]( unsigned i ) -> QVariant
+                  {
+                     if ( events.last() == "get_user_info" )
+                     {
+                        return i == 0 ? QVariant( 7 ) : QVariant( 2 );
+                     }
+                     return i == 9 ? QVariant( answerGuid ) : QVariant();
+                  } );
             return std::unique_ptr<IUS_DB2>( db );
          };
       }
 
       Helper::Save save()
       {
-         return [this]( IUS_DB2& db, QString& error ) {
+         return [this]( IUS_DB2& db, QString& error )
+         {
             events << "save";
             saved = &db;
             error = "save said no";
@@ -110,7 +118,7 @@ TEST_F( TokenSave, StoredPersonPasswordIsNeverPassedOn )
 
 TEST_F( TokenSave, PersonMismatchDoesNotSave )
 {
-   answerGuid = "bbbbbbbb-0000-0000-0000-000000000002";
+   answerGuid         = "bbbbbbbb-0000-0000-0000-000000000002";
    const auto outcome = run();
    EXPECT_EQ( Helper::IdentityMismatch, outcome.exitCode );
    EXPECT_EQ( nullptr, saved );
@@ -118,7 +126,7 @@ TEST_F( TokenSave, PersonMismatchDoesNotSave )
 
 TEST_F( TokenSave, InstanceMismatchDoesNotSave )
 {
-   answerInstance = "other.example/uslims3_b";
+   answerInstance     = "other.example/uslims3_b";
    const auto outcome = run();
    EXPECT_EQ( Helper::IdentityMismatch, outcome.exitCode );
    EXPECT_EQ( nullptr, saved );
@@ -133,8 +141,8 @@ TEST_F( TokenSave, ConfiguredInstanceOverridesTheProfileDefault )
 
 TEST_F( TokenSave, RefusedTokenIsAnAuthenticationFailureWithoutFallback )
 {
-   isConnected  = false;
-   connectError = IUS_DB2::BADPASS;
+   isConnected        = false;
+   connectError       = IUS_DB2::BADPASS;
    const auto outcome = run();
    EXPECT_EQ( Helper::AuthenticationFailed, outcome.exitCode );
    EXPECT_TRUE( outcome.message.contains( "Authentication failed" ) );
@@ -161,13 +169,14 @@ TEST_F( TokenSave, UnreachableDatabaseIsNotAnAuthenticationFailure )
 
 TEST_F( TokenSave, NullConnectionIsUnavailable )
 {
-   const auto outcome = Helper::run( config, request, []( const QStringList&, const QString&, const QString& ) { return std::unique_ptr<IUS_DB2>(); }, save() );
+   const auto outcome = Helper::run(
+      config, request, []( const QStringList&, const QString&, const QString& ) { return std::unique_ptr<IUS_DB2>(); }, save() );
    EXPECT_EQ( Helper::DatabaseUnavailable, outcome.exitCode );
 }
 
 TEST_F( TokenSave, SaveFailureHasItsOwnExitCode )
 {
-   saveStatus = IUS_DB2::DBERROR;
+   saveStatus         = IUS_DB2::DBERROR;
    const auto outcome = run();
    EXPECT_EQ( Helper::SaveFailed, outcome.exitCode );
    EXPECT_TRUE( outcome.message.contains( "save said no" ) );
@@ -184,23 +193,26 @@ TEST( TokenSaveRequest, ParsesTheJsonObject )
 {
    Helper::Request request;
    QString         error;
-   ASSERT_TRUE( Helper::parseRequest( QByteArray( R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":"abc"})" + QByteArray( "\n" ) ), request, error ) );
+   ASSERT_TRUE( Helper::parseRequest(
+      QByteArray( R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":"abc"})" + QByteArray( "\n" ) ),
+      request,
+      error ) );
    EXPECT_EQ( guid, request.personGuid );
    EXPECT_EQ( QString( "abc" ), request.token );
 }
 
 TEST( TokenSaveRequest, RejectsMalformedInput )
 {
-   const QList<QByteArray> bad = {
-      "",
-      "not json",
-      "[]",
-      R"({"token":"abc"})",
-      R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001"})",
-      R"({"person_guid":"nope","token":"abc"})",
-      R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":""})",
-      R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":5})",
-      QByteArray( R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":")" ) + QByteArray( 5000, 'x' ) + "\"}" };
+   const QList<QByteArray> bad = { "",
+                                   "not json",
+                                   "[]",
+                                   R"({"token":"abc"})",
+                                   R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001"})",
+                                   R"({"person_guid":"nope","token":"abc"})",
+                                   R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":""})",
+                                   R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":5})",
+                                   QByteArray( R"({"person_guid":"aaaaaaaa-0000-0000-0000-000000000001","token":")" ) +
+                                      QByteArray( 5000, 'x' ) + "\"}" };
    for ( const QByteArray& input : bad )
    {
       Helper::Request request;

@@ -11,8 +11,8 @@
 
 int main( int argc, char* argv[] )
 {
-   QCoreApplication app( argc, argv );
-   QTextStream      err( stderr );
+   QCoreApplication   app( argc, argv );
+   QTextStream        err( stderr );
 
    QCommandLineParser parser;
    parser.setApplicationDescription( "Save as a person with a session token read from standard input." );
