@@ -121,7 +121,6 @@ class UsRecordDeleteLive : public ::testing::Test
       {
          ASSERT_TRUE( run( dbName,
             "SET FOREIGN_KEY_CHECKS = 0;"
-            "INSERT INTO bufferComponent ( bufferComponentID, units, description, viscosity, density, c_range, gradientForming ) VALUES ( 1, 'mM', 'NaCl', '0', '0', '0.0 - 1000.0 mM', 0 );"
             "INSERT INTO buffer ( bufferID, bufferGUID, description, pH ) VALUES ( 1, 'bbbbbbbb-1111-2222-3333-444444444441', 'B1', 7 ), ( 2, 'bbbbbbbb-1111-2222-3333-444444444442', 'B2', 7 );"
             "INSERT INTO bufferPerson ( bufferID, personID, private ) VALUES ( 1, 2, 0 ), ( 2, 2, 0 );"
             "INSERT INTO bufferLink ( bufferID, bufferComponentID, concentration ) VALUES ( 1, 1, 5 ), ( 2, 1, 5 );"
