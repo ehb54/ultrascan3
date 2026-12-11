@@ -107,6 +107,14 @@ class US_UTIL_EXTERN US_Solution
       */
       bool                   saveToDisk( void );
 
+      //! \brief    Stores the buffer and analytes the database does not hold yet.
+      //! \return   OK, NO_BUFFER, NO_ANALYTE or a failed query's status
+      int saveConstituents   ( IUS_DB2* );
+
+      //! \brief    Stores a new or changed spectrum of the stored solution.
+      //! \return   OK, or DBERROR when the spectrum could not be written
+      int saveSpectrum       ( IUS_DB2* );
+
       /*! \brief    Function to save the solution information to db
 
           \param    expID The ID of the experiment this solution is associated with
