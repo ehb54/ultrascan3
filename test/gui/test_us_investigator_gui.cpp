@@ -9,6 +9,7 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSharedPointer>
 #include <QStringList>
 #include <QTimer>
@@ -87,6 +88,128 @@ class EmptyDatabaseProvider : public IUS_DBProvider
          return std::unique_ptr<IUS_DB2>( new EmptyDatabase );
       }
 };
+
+// Answers each procedure with canned rows, as a server with or without the atomic investigator procedures
+QMap<QString, QList<QVariantList>> scriptRows;
+QSet<QString>                      scriptFailing;
+QStringList                        scriptNames;
+QStringList                        scriptSql;
+
+class ScriptedDatabase : public US_DB2
+{
+   public:
+      using US_DB2::query;
+      using US_DB2::statusQuery;
+
+      void query( const QStringList& arguments ) override
+      {
+         begin( arguments.value( 0 ), arguments.join( " " ) );
+      }
+      void resultQuery( const QStringList& arguments ) override
+      {
+         begin( arguments.value( 0 ), arguments.join( " " ) );
+      }
+      void rawQuery( const QString& sql ) override
+      {
+         begin( QRegularExpression( "^CALL (\\w+)" ).match( sql ).captured( 1 ), sql );
+      }
+      int statusQuery( const QStringList& arguments ) override
+      {
+         statusCalls << arguments.value( 0 );
+         statusArguments << arguments;
+         return US_DB2::OK;
+      }
+      bool next() override
+      {
+         return ++pos < scriptRows.value( current ).size();
+      }
+      QVariant value( unsigned index ) override
+      {
+         return scriptRows.value( current ).value( pos ).value( static_cast<int>( index ) );
+      }
+      bool isConnected() override
+      {
+         return true;
+      }
+      int lastErrno() override
+      {
+         return scriptFailing.contains( current ) ? US_DB2::DBERROR : US_DB2::OK;
+      }
+      QString lastError() override
+      {
+         return {};
+      }
+
+   private:
+      void begin( const QString& name, const QString& text )
+      {
+         current = name;
+         pos     = -1;
+         scriptNames << name;
+         scriptSql << text;
+      }
+
+      QString current;
+      int     pos{ -1 };
+};
+
+class ScriptedDatabaseProvider : public IUS_DBProvider
+{
+   public:
+      std::unique_ptr<IUS_DB2> open() override
+      {
+         return std::unique_ptr<IUS_DB2>( new ScriptedDatabase );
+      }
+};
+
+const QString personGuid = "00000000-0000-4000-8000-000000000007";
+
+// An investigator on the server, with the atomic procedures present or not
+void useScriptedServer( bool atomic, const QString& saveOutcome = "SAVED" )
+{
+   scriptRows.clear();
+   scriptFailing.clear();
+   scriptNames.clear();
+   scriptSql.clear();
+   scriptRows[ "get_person_info" ] = { { "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555-0100", "Org", "a@example.org", personGuid } };
+   if ( atomic )
+   {
+      scriptRows[ "investigator_save_capabilities" ] = { { "OK", "save_investigator", 1 } };
+      scriptRows[ "get_investigator" ] = { { "OK", 7, personGuid, "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555-0100", "a@example.org", "Org", 41, 1 } };
+      scriptRows[ "save_investigator" ] = { { saveOutcome, 7, personGuid, 42 } };
+   }
+   else
+   {
+      scriptFailing << "investigator_save_capabilities";
+   }
+}
+
+// Picks investigator 7 from the list as the dialog does, then changes the phone and the state
+QPushButton* loadedAndEdited( US_Investigator* dialog )
+{
+   dialog->override_permit( true );
+   QListWidgetItem item( "InvID: (7), Lee, Ann" );
+   QMetaObject::invokeMethod( dialog, "get_inv_data", Q_ARG( QListWidgetItem*, &item ) );
+   for ( QLineEdit* field : dialog->findChildren<QLineEdit*>() )
+   {
+      if ( field->accessibleName() == "Phone" )
+      {
+         field->setText( "555-0199" );
+      }
+      else if ( field->accessibleName() == "State" )
+      {
+         field->setText( QString( 20, 'S' ) );
+      }
+   }
+   for ( QPushButton* button : dialog->findChildren<QPushButton*>() )
+   {
+      if ( button->text() == "Update DB" )
+      {
+         return button;
+      }
+   }
+   return nullptr;
+}
 #endif
 
 // Answers each modal dialog in turn with the next scripted action.
@@ -268,6 +391,91 @@ class US_InvestigatorGuiTest : public QObject
 
          QVERIFY2( script.seen.join( " | " ).contains( "could not be read" ), qPrintable( script.seen.join( " | " ) ) );
          QVERIFY2( !statusCalls.contains( "update_person" ), qPrintable( statusCalls.join( ", " ) ) );
+      }
+
+      // On an atomic server the save sends only the changed contact fields at the revision read when the
+      // investigator was loaded, and never an update_person with the password
+      void anAtomicServerSavesTheContactFieldsAtTheLoadedRevision()
+      {
+         const QStringList  saved = US_Crypto::encrypt( "person-password", "synthetic-master" );
+         US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
+         useSyntheticDatabase( saved.at( 0 ), saved.at( 1 ) );
+         US_Session::instance().storeMasterPassword( "synthetic-master" );
+         US_Session::instance().setProvider( QSharedPointer<ScriptedDatabaseProvider>( new ScriptedDatabaseProvider ) );
+         useScriptedServer( true );
+
+         QPointer<US_Investigator> dialog = new US_Investigator;
+         QPushButton*              update = loadedAndEdited( dialog );
+         QVERIFY( update != nullptr );
+
+         DialogScript script( { pressOk(), acknowledge() } );
+         update->click();
+
+         US_Session::instance().setProvider( {} );
+         delete dialog.data();
+
+         QVERIFY2( script.seen.join( " | " ).contains( "The entry was updated" ), qPrintable( script.seen.join( " | " ) ) );
+         QVERIFY( scriptNames.contains( "get_investigator" ) );
+         QVERIFY( !statusCalls.contains( "update_person" ) );
+         const int sent = scriptNames.indexOf( "save_investigator" );
+         QVERIFY( sent >= 0 );
+         const QString sql = scriptSql.at( sent );
+         QVERIFY2( sql.contains( "'41'" ), qPrintable( sql ) );
+         QVERIFY2( sql.contains( "\"phone\":\"555-0199\"" ) && sql.contains( "\"state\":\"SSSSSSSSSSSSSSSSSSSS\"" ), qPrintable( sql ) );
+         QVERIFY2( !sql.contains( "\"fname\"" ) && !sql.contains( "\"password\"" ), qPrintable( sql ) );
+      }
+
+      // Someone else changed the investigator after it was loaded: the save is refused with its own message
+      void aStaleRevisionIsRefusedWithAClearMessage()
+      {
+         const QStringList  saved = US_Crypto::encrypt( "person-password", "synthetic-master" );
+         US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
+         useSyntheticDatabase( saved.at( 0 ), saved.at( 1 ) );
+         US_Session::instance().storeMasterPassword( "synthetic-master" );
+         US_Session::instance().setProvider( QSharedPointer<ScriptedDatabaseProvider>( new ScriptedDatabaseProvider ) );
+         useScriptedServer( true, "STALE_REVISION" );
+
+         QPointer<US_Investigator> dialog = new US_Investigator;
+         QPushButton*              update = loadedAndEdited( dialog );
+         QVERIFY( update != nullptr );
+
+         DialogScript script( { pressOk(), acknowledge() } );
+         update->click();
+
+         US_Session::instance().setProvider( {} );
+         delete dialog.data();
+
+         QVERIFY2( script.seen.join( " | " ).contains( "changed by someone else" ), qPrintable( script.seen.join( " | " ) ) );
+         QVERIFY( !script.seen.join( " | " ).contains( "The entry was updated" ) );
+         QVERIFY( !statusCalls.contains( "update_person" ) );
+      }
+
+      // Without the capability check the old update_person runs with the saved password, as before
+      void aServerWithoutTheAtomicProceduresStillUsesUpdatePerson()
+      {
+         const QStringList  saved = US_Crypto::encrypt( "person-password", "synthetic-master" );
+         US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
+         useSyntheticDatabase( saved.at( 0 ), saved.at( 1 ) );
+         US_Session::instance().storeMasterPassword( "synthetic-master" );
+         US_Session::instance().setProvider( QSharedPointer<ScriptedDatabaseProvider>( new ScriptedDatabaseProvider ) );
+         useScriptedServer( false );
+
+         QPointer<US_Investigator> dialog = new US_Investigator;
+         QPushButton*              update = loadedAndEdited( dialog );
+         QVERIFY( update != nullptr );
+
+         DialogScript script( { pressOk(), acknowledge() } );
+         update->click();
+
+         US_Session::instance().setProvider( {} );
+         delete dialog.data();
+
+         QVERIFY2( script.seen.join( " | " ).contains( "The entry was updated" ), qPrintable( script.seen.join( " | " ) ) );
+         QVERIFY( !scriptNames.contains( "get_investigator" ) );
+         QVERIFY( !scriptNames.contains( "save_investigator" ) );
+         const int sent = statusCalls.indexOf( "update_person" );
+         QVERIFY( sent >= 0 );
+         QCOMPARE( statusArguments.at( sent ).last(), QString( "person-password" ) );
       }
 #endif
 };
