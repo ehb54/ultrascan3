@@ -365,38 +365,134 @@ void US_Project::deleteFromDisk( void )
 }
 
 // Function to delete a project from db
-void US_Project::deleteFromDB( IUS_DB2* db )
+int US_Project::deleteFromDB( IUS_DB2* db )
 {
-   QStringList q;
-   if ( projectID == 0 )
+   if ( db == nullptr )
    {
-      // Then probably user selected from disk but is trying to delete from db,
-      // so let's try to get the db projectID from the GUID
-      q.clear();
-      q << "get_projectID_from_GUID"
-        << projectGUID;
-      db->query( q );
-   
-      if ( db->next() )
-         projectID = db->value( 0 ).toInt();
+      return IUS_DB2::NOT_CONNECTED;
+   }
 
-    }
+   const int lookupStatus = lookupProjectID( db );
+   if ( lookupStatus != IUS_DB2::OK )
+   {
+      return lookupStatus;
+   }
 
    if ( projectID > 0 ) // otherwise it's not there to delete
    {
-      q.clear();
-      q << "delete_project"
-        << QString::number( projectID );
-   
-      int status = db->statusQuery( q );
-      if ( status != IUS_DB2::OK )
-         qDebug() << "MySQL error: " << db->lastError();
+      QStringList q;
+      q << "delete_project" << QString::number( projectID );
 
+      // Keep the project if it is in use or the delete failed
+      const int status = db->statusQuery( q );
+      if ( status != IUS_DB2::OK )
+      {
+         qDebug() << "MySQL error: " << db->lastError();
+         return status;
+      }
    }
 
    clear();
 
    saveStatus = ( saveStatus == BOTH ) ? HD_ONLY : NOT_SAVED;
+   return IUS_DB2::OK;
+}
+
+// Function to list the run IDs of the db experiments linked to the project
+int US_Project::linkedExperiments( IUS_DB2* db, QStringList& runIDs )
+{
+   runIDs.clear();
+
+   if ( db == nullptr )
+   {
+      return IUS_DB2::NOT_CONNECTED;
+   }
+
+   const int lookupStatus = lookupProjectID( db );
+   if ( lookupStatus != IUS_DB2::OK )
+   {
+      return lookupStatus;
+   }
+
+   if ( projectID <= 0 ) // not in the db, so nothing is linked to it
+   {
+      return IUS_DB2::OK;
+   }
+
+   QStringList q;
+   q << "get_project_experiments" << QString::number( projectID );
+   db->query( q );
+
+   // A db that predates get_project_experiments reports DBERROR here
+   const int status = db->lastErrno();
+   if ( status == IUS_DB2::NOROWS )
+   {
+      return IUS_DB2::OK;
+   }
+
+   if ( status != IUS_DB2::OK )
+   {
+      return status;
+   }
+
+   QStringList found;
+   while ( db->next() )
+   {
+      found << db->value( 1 ).toString();
+   }
+
+   // The status promised rows, so an empty list means the rows were lost
+   if ( found.isEmpty() )
+   {
+      const int rowStatus = db->lastErrno();
+      return rowStatus == IUS_DB2::OK || rowStatus == IUS_DB2::NOROWS ? IUS_DB2::DBERROR : rowStatus;
+   }
+
+   runIDs = found;
+   return IUS_DB2::OK;
+}
+
+// Function to get the db projectID from the GUID, if it is not known yet.
+//  Returns OK, with projectID still 0, when the project is not in the db
+int US_Project::lookupProjectID( IUS_DB2* db )
+{
+   if ( projectID != 0 )
+   {
+      return IUS_DB2::OK;
+   }
+
+   // Then probably user selected from disk but is working with the db,
+   // so let's try to get the db projectID from the GUID
+   QStringList q;
+   q << "get_projectID_from_GUID" << projectGUID;
+   db->query( q );
+
+   const int status = db->lastErrno();
+   if ( status == IUS_DB2::NOROWS )
+   {
+      return IUS_DB2::OK;
+   }
+
+   if ( status != IUS_DB2::OK )
+   {
+      return status;
+   }
+
+   if ( !db->next() )
+   {
+      const int rowStatus = db->lastErrno();
+      return rowStatus == IUS_DB2::OK || rowStatus == IUS_DB2::NOROWS ? IUS_DB2::NO_PROJECT : rowStatus;
+   }
+
+   bool      validID = false;
+   const int foundID = db->value( 0 ).toInt( &validID );
+   if ( !validID || foundID <= 0 )
+   {
+      return IUS_DB2::NO_PROJECT;
+   }
+
+   projectID = foundID;
+   return IUS_DB2::OK;
 }
 
 // Function to find the file name of a project on disk, if it exists
