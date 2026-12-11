@@ -165,7 +165,7 @@ TEST_F( UsRecordDeleteLive, ARecordInUseIsRefusedWithTheOldMessage )
    EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM operationRecord" ) );
 }
 
-TEST_F( UsRecordDeleteLive, AnotherPersonIsNotPermittedAndAMissingRecordIsNotFound )
+TEST_F( UsRecordDeleteLive, AnotherPersonAndAMissingRecordAreNotPermittedForANonAdministrator )
 {
    seedRecords();
    auto b = base( US_RecordDelete::Solution, 2 );
@@ -179,7 +179,8 @@ TEST_F( UsRecordDeleteLive, AnotherPersonIsNotPermittedAndAMissingRecordIsNotFou
    request.kind             = US_RecordDelete::Buffer;
    request.id               = 999;
    request.expectedRevision = 1;
-   EXPECT_EQ( US_RecordDelete::NotFound, US_RecordDelete::remove( &db, request ).status );
+   // Authority is checked before existence, so a non-administrator learns nothing about an ID.
+   EXPECT_EQ( US_RecordDelete::NotPermitted, US_RecordDelete::remove( &db, request ).status );
    const auto report = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Buffer, 999 );
    EXPECT_FALSE( report.deleted );
 }
