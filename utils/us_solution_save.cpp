@@ -1,4 +1,3 @@
-//! \file us_solution_save.cpp
 #include "us_solution_save.h"
 #include "us_capability.h"
 #include "us_settings.h"
@@ -204,7 +203,7 @@ US_SolutionSave::Report US_SolutionSave::saveForDesktop( IUS_DB2*           db,
 
    const bool edit = original != nullptr && original->solutionID > 0;
 
-   // The legacy save created only a named solution
+   // A solution needs a name
    if ( !edit && ( solution.solutionDesc.isEmpty() || solution.solutionDesc.startsWith( "New Sol" ) ) )
    {
       return reportForLegacyStatus( IUS_DB2::NOROWS, db, context, experimentID, channelID );

@@ -1,4 +1,3 @@
-//! \file test_us_run_import_save.cpp
 // The atomic run import against a scripted connection: what it calls, in which order, and how it ends the transaction.
 
 #include <gmock/gmock.h>

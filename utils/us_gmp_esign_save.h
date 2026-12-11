@@ -1,4 +1,3 @@
-//! \file us_gmp_esign_save.h
 #ifndef US_GMP_ESIGN_SAVE_H
 #define US_GMP_ESIGN_SAVE_H
 
@@ -76,11 +75,7 @@ class US_UTIL_EXTERN US_GmpEsignSave
       //! The message for the status of a legacy procedure call.
       static Report reportForLegacyStatus( int status, const QString& error, const QString& what );
 
-      /*! \brief The legacy history copy then delete, each status checked: the delete runs only when the copy succeeded.
-          \param db       An open authenticated connection
-          \param esignID  The record to move
-          A refusal of either step is returned and the record is then kept.
-      */
+      //! The legacy history copy then delete, each status checked; a refusal of either keeps the record.
       static Report archiveLegacy( IUS_DB2* db, int esignID );
 };
 #endif

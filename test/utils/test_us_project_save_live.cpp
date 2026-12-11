@@ -1,11 +1,5 @@
-//! \file test_us_project_save_live.cpp
-// The atomic project save through the real US_DB2 builder, against a scratch database.
-//
-// It needs a MariaDB server with TLS and the us3_sql checkout that holds save_project; it skips without them.
-//   US3_TEST_DB_HOST           host:port
-//   US3_TEST_DB_ROOT_PASSWORD  root password; root creates and drops a uniquely named scratch database
-//   US3_TEST_SQL_DIR           the us3_sql directory (us3.sql, us3_procedures.sql, ...)
-//   US3_TEST_MYSQL             the mysql client command (default: mysql)
+// The atomic project save against a scratch database.
+// The environment is described in support/scratch_db_fixture.h.
 
 #include <gtest/gtest.h>
 
@@ -101,7 +95,7 @@ TEST_F( UsProjectSaveLive, CreateReadBackEditAndReplay )
    EXPECT_EQ( scalar( "SELECT notes FROM project WHERE projectID = " + id ).toStdString(), "second" );
    EXPECT_EQ( scalar( "SELECT goals FROM project WHERE projectID = " + id ).toStdString(), "goals" );
 
-   // A second edit on the old revision is stale, and an edit that changes nothing is not sent
+   // A second edit on an outdated revision is stale; an edit that changes nothing is not sent
    US_Project again = edited;
    again.notes = "third";
    EXPECT_EQ( again.saveAtomic( &db, 2, &edited, created1.revision ).outcome.toStdString(), "STALE_REVISION" );

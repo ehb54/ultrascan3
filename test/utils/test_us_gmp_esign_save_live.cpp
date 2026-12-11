@@ -1,11 +1,5 @@
-//! \file test_us_gmp_esign_save_live.cpp
-// The e-signature writes through the real US_DB2 builder, against a scratch database.
-//
-// It needs a MariaDB server with TLS and the us3_sql checkout that holds sign_gmp_review_record; it skips without them.
-//   US3_TEST_DB_HOST           host:port
-//   US3_TEST_DB_ROOT_PASSWORD  root password; root creates and drops a uniquely named scratch database
-//   US3_TEST_SQL_DIR           the us3_sql directory (us3.sql, us3_procedures.sql, ...)
-//   US3_TEST_MYSQL             the mysql client command (default: mysql)
+// The e-signature writes against a scratch database.
+// The environment is described in support/scratch_db_fixture.h.
 
 #include <gtest/gtest.h>
 
@@ -147,7 +141,7 @@ TEST_F( UsGmpEsignLive, TheLegacyProceduresRefuseAnUnrelatedPerson )
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM autoflowGMPReportEsign" ).toStdString(), "2" );
    EXPECT_EQ( scalar( "SELECT eSignStatusAll FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "NO" );
 
-   // A person who signed may move a fully signed record the old way
+   // A person who signed may move a fully signed record
    const auto moved = US_GmpEsignSave::archiveLegacy( &db, 12 );
    EXPECT_TRUE( moved.done ) << moved.text.toStdString();
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM autoflowGMPReportEsignHistory WHERE ID = 12" ).toStdString(), "1" );
@@ -159,7 +153,7 @@ TEST_F( UsGmpEsignLive, WithoutTheCapabilityCheckTheDesktopStaysOnTheLegacyProce
    EXPECT_EQ( US_GmpEsignSave::Legacy, US_GmpEsignSave::chooseMode( &db ) );
    EXPECT_FALSE( US_GmpEsignSave::readBase( &db, 100 ).valid );
 
-   // The head of to_sign may still write the whole JSON through the old procedure
+   // The head of to_sign may write the whole JSON through the legacy procedure
    const QString json = "{\"to_sign\":[\"5. T, second\"],\"signed\":[{\"3. T, first\":{\"Comment\":\"\",\"Decision\":\"Approve\",\"timeDate\":\"t\"}}]}";
    EXPECT_EQ( db.statusQuery( QStringList{ "update_gmp_review_record_by_esigner", "11", "100", json, "NO" } ), (int) IUS_DB2::OK );
    EXPECT_EQ( scalar( "SELECT JSON_LENGTH( eSignStatusJson, '$.signed' ) FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "1" );

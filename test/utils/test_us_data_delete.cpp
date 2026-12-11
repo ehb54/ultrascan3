@@ -1,4 +1,3 @@
-//! \file test_us_data_delete.cpp
 // The desktop data deletes: the atomic or legacy choice, the arguments sent and the messages.
 
 #include "mock_us_db2.h"

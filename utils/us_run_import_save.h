@@ -1,4 +1,3 @@
-//! \file us_run_import_save.h
 #ifndef US_RUN_IMPORT_SAVE_H
 #define US_RUN_IMPORT_SAVE_H
 
@@ -7,7 +6,7 @@
 #include "us_experiment.h"
 #include "us_extern.h"
 
-//! The run import in one transaction: the old data of a re-imported run is replaced only if the new data is stored.
+//! The run import in one transaction: a re-imported run keeps its data unless the new data is stored.
 class US_UTIL_EXTERN US_RunImportSave
 {
    public:
@@ -45,21 +44,15 @@ class US_UTIL_EXTERN US_RunImportSave
             }
       };
 
-      /*! \brief Removes a run's raw data, edits, models, noise, reports, cells and solution links in the open transaction.
-          \param expectedRevision Refuse if the run's row version differs; negative skips the check.
-      */
+      //! Removes a run's raw data, edits, models, noise, reports, cells and solution links in the open transaction.
+      //! Refused when the run's row version differs from \p expectedRevision; negative skips the check.
       static ReplaceResult replaceRunData( IUS_DB2* db, int experimentID, qlonglong expectedRevision = -1 );
 
       //! The text the user sees for a result that is not REPLACED.
       static QString messageForResult( const ReplaceResult& result );
 
-      /*! \brief Replaces the run's data with the triples' data in one transaction.
-
-          Opens a transaction, or joins the caller's. An owned transaction is committed when everything
-          is stored and rolled back otherwise, so a failure leaves the previous data of the run. In a
-          joined transaction the caller commits, and rolls back when the result is not empty.
-          \return Empty when stored, otherwise the reason.
-      */
+      //! Replaces the run's data with the triples' data in one transaction, or in the caller's, which then commits.
+      //! Empty when stored, otherwise the reason; an owned transaction is rolled back on failure.
       static QString writeRun( US_Experiment& experiment, QList<US_Convert::TripleInfo>& triples, const QString& dir, IUS_DB2* db );
 
       //! The caller's transaction around the experiment save and writeRun, so a new run is undone as well.

@@ -133,13 +133,8 @@ class US_UTIL_EXTERN US_Solution
       */
       int deleteFromDB      ( IUS_DB2* = 0 );
 
-      /*! \brief    The same delete through US_RecordDelete: the atomic delete when the server has it, with the
-                    legacy procedure as the fallback
-
-          \param    db For database access, an open database connection
-          \param    report Receives the message to show
-          \param    base The revision read when the solution was selected; read now when null or not valid
-      */
+      //! The same delete through US_RecordDelete: atomic when the server has it, otherwise the legacy procedure.
+      //! \p base is read now when null or not valid.
       int deleteFromDB      ( IUS_DB2* db, US_RecordDelete::Report* report, const US_RecordDelete::Base* base );
 
       /*! \brief    Function to find the filename of a solution on disk, if it exists.

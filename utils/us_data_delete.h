@@ -1,4 +1,3 @@
-//! \file us_data_delete.h
 #ifndef US_DATA_DELETE_H
 #define US_DATA_DELETE_H
 
@@ -48,10 +47,7 @@ class US_UTIL_EXTERN US_DataDelete
       //! The message for a failed legacy delete, reading the server's capabilities to word it; the error text is read from \p db first.
       static Report reportForFailedCall( IUS_DB2* db, int status, const QString& what );
 
-      /*! \brief Deletes one raw record (and its edits, models and noise).
-          A server without the per-record entry has only the call that deletes all raw data of the
-          experiment, so there \p experimentID is used and the whole run's raw data goes.
-      */
+      //! Deletes one raw record with its edits, models and noise; a server without the per-record call deletes the whole run's raw data.
       static Report deleteRawRecord( IUS_DB2* db, int rawDataID, int experimentID, const Capabilities& caps );
 
       //! Deletes one edit (and its models and noise), refusing data a GMP run needs where the server can.

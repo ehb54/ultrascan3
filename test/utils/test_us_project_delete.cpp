@@ -1,4 +1,3 @@
-//! \file test_us_project_delete.cpp
 // Deleting a project from the database reports the server's refusal and keeps the project.
 
 #include "mock_us_db2.h"

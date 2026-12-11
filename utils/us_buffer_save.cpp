@@ -1,4 +1,3 @@
-//! \file us_buffer_save.cpp
 #include "us_buffer_save.h"
 #include "us_capability.h"
 #include "us_buffer_calc.h"
@@ -538,7 +537,7 @@ US_BufferSave::Report US_BufferSave::saveForDesktop( IUS_DB2*         db,
    request.requestKey = requestKey;
    request.stored     = original;
 
-   // The legacy save keeps the description without its manual marker
+   // The description is stored without its manual marker
    const int marker = request.buffer.description.indexOf( "  [M]" );
    if ( marker > 0 )
    {

@@ -1,4 +1,3 @@
-//! \file test_us_buffer_calc_gui.cpp
 // Characterizes the New Buffer panel's range check, density, viscosity and
 // temperature results so they can be moved without changing.
 

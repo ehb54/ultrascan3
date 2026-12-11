@@ -1,4 +1,3 @@
-//! \file us_buffer_calc.cpp
 #include "us_buffer_calc.h"
 #include "us_constants.h"
 #include "us_math2.h"

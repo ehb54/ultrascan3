@@ -1,4 +1,3 @@
-//! \file us_analyte_save.h
 #ifndef US_ANALYTE_SAVE_H
 #define US_ANALYTE_SAVE_H
 
@@ -68,13 +67,7 @@ class US_UTIL_EXTERN US_AnalyteSave
       //! The message for an atomic save result.
       static Report reportForResult( const SaveResult& result );
 
-      /*! \brief The desktop save: the atomic save or the legacy one as the server allows, then the local copy.
-          \param analyte     The analyte to store; its analyteID is set when stored.
-          \param original    The analyte as loaded, for an edit; null for a new analyte.
-          \param base        The edit's base from readBase, updated after a save; null for a new analyte.
-          \param requestKey  Kept by the caller across retries of one new analyte; empty for a fresh key.
-          The owner of a new analyte is the investigator in the settings, as before.
-      */
+      //! The desktop save: atomic or legacy as the server allows, then the local copy. A new analyte is owned by the investigator in the settings.
       static Report saveForDesktop( IUS_DB2* db, US_Analyte& analyte, const US_Analyte* original, Base* base,
                                     const QString& requestKey = QString() );
 
@@ -88,32 +81,15 @@ class US_UTIL_EXTERN US_AnalyteSave
       //! Empty when the analyte has no pair or its first value is zero.
       static QString spectrumSummary( const US_Analyte& );
 
-      /*! \brief The rules the New Analyte panel applies before it saves: a protein vbar in (0, 2],
-                 a molecular weight above zero, finite numbers. Empty when the analyte passes.
-          Not applied by the save, which accepts what the columns hold.
-      */
+      //! The rules the New Analyte panel applies before it saves; empty when the analyte passes. The save does not apply them.
       static QString checkValues( const US_Analyte& );
 
-      /*! \brief Builds the request JSON: a create when \p stored is null, otherwise an edit that carries
-                 only what differs from \p stored (the analyte as last read).
-          Nucleotide columns are carried for DNA and RNA, as the desktop writes them. An extinction profile
-          is carried when the analyte has one and it differs from the stored one; an empty profile is never sent.
-          \param ownerID  The person who owns the analyte
-          \param stored   The stored analyte, or null for a create
-          \param changed  Set false for an edit that changes nothing; the request is then empty
-          \param error    Set when the analyte cannot be sent
-      */
+      //! Builds the request JSON: a create when \p stored is null, otherwise an edit of only what differs from it.
+      //! \p changed is false for an edit that changes nothing; \p error is set when the analyte cannot be sent.
       static QString buildPayload( const US_Analyte& analyte, int ownerID, const US_Analyte* stored, bool& changed, QString& error );
 
-      /*! \brief Saves through the atomic routine; an edit that changes nothing is not sent.
-          Writes no local file. Refused by the database inside an open transaction.
-          \param db               An open authenticated connection
-          \param analyte          The analyte to store
-          \param ownerID          The person who owns the analyte
-          \param stored           The stored analyte for an edit, null for a create
-          \param expectedRevision The revision the edit is based on; unused for a create
-          \param requestKey       A GUID to retry a request under; a new one when empty
-      */
+      //! Saves through the atomic routine; an edit that changes nothing is not sent and no local file is written.
+      //! A new GUID is used when \p requestKey is empty.
       static SaveResult save( IUS_DB2* db, const US_Analyte& analyte, int ownerID, const US_Analyte* stored = nullptr,
                               qulonglong expectedRevision = 0, const QString& requestKey = QString() );
 };

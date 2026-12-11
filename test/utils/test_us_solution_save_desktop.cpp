@@ -1,4 +1,3 @@
-//! \file test_us_solution_save_desktop.cpp
 // The desktop solution save: the atomic or legacy choice, the messages and the steps around the save.
 
 #include "mock_us_db2.h"

@@ -1,4 +1,3 @@
-//! \file test_us_analyte_save_desktop.cpp
 // The desktop analyte save: the atomic or legacy choice, the messages and the steps around the save.
 
 #include "mock_us_db2.h"

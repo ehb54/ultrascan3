@@ -1,4 +1,3 @@
-//! \file test_us_buffer_save.cpp
 // The atomic buffer save: validation, request bytes, outcome mapping and the call.
 
 #include "mock_us_db2.h"

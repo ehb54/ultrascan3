@@ -1,4 +1,3 @@
-//! \file us_investigator_save.h
 #ifndef US_INVESTIGATOR_SAVE_H
 #define US_INVESTIGATOR_SAVE_H
 
@@ -78,10 +77,7 @@ class US_UTIL_EXTERN US_InvestigatorSave
       //! Map the database's outcome name to a status.
       static Status statusFromOutcome( const QString& outcome );
 
-      //! Validate, check authority, and call save_investigator on an open connection. The call owns
-      //! its transaction, so it must not run inside one.
-      //! \param guid The signed-in person's GUID, as the connection was opened with.
-      //! \param credential The password or session token the connection was opened with.
+      //! Validates, checks authority and calls save_investigator; it owns its transaction, so it must not run inside one.
       static Result save( IUS_DB2* db, const QString& guid, const QString& credential, const Request& request );
 
       //! Read one investigator and the revision a save should expect, with get_investigator.
@@ -129,12 +125,7 @@ class US_UTIL_EXTERN US_InvestigatorSave
       //! The message for an atomic save result.
       static Report reportForResult( const Result& result );
 
-      /*! \brief The desktop save on an atomic server: sends only the fields that differ from the base.
-          \param entered     All contact fields as entered.
-          \param base        From readBase; read again when not valid. Updated after a save.
-          \param requestKey  Kept by the caller across retries; cleared unless the outcome is unknown.
-          The database decides who may save, from the signed-in person and the target.
-      */
+      //! The desktop save on an atomic server: sends only the fields that differ from the base. The database decides who may save.
       static Report saveForDesktop( IUS_DB2* db, const QString& guid, const QString& credential,
                                     const QString& personGuid, const Fields& entered, Base* base,
                                     QString& requestKey );

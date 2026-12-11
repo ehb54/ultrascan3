@@ -1,4 +1,3 @@
-//! \file us_analyte_save.cpp
 #include "us_analyte_save.h"
 #include "us_capability.h"
 #include "us_settings.h"

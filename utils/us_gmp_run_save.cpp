@@ -1,4 +1,3 @@
-//! \file us_gmp_run_save.cpp
 #include "us_gmp_run_save.h"
 #include "us_capability.h"
 #include "us_settings.h"

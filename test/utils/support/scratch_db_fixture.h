@@ -1,6 +1,5 @@
-//! \file scratch_db_fixture.h
-// A live-test fixture: a scratch database made by the root CLI from the us3_sql checkout, dropped afterwards.
-// Needs US3_TEST_DB_HOST, US3_TEST_DB_ROOT_PASSWORD and US3_TEST_SQL_DIR; the test skips without them.
+// A live-test fixture: a scratch database made by the root CLI from the us3_sql checkout.
+// Needs US3_TEST_DB_HOST, US3_TEST_DB_ROOT_PASSWORD and US3_TEST_SQL_DIR; skips without them.
 #ifndef SCRATCH_DB_FIXTURE_H
 #define SCRATCH_DB_FIXTURE_H
 

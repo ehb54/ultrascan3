@@ -1939,15 +1939,7 @@ bool US_InitDialogueGui::do_run_tables_cleanup( QMap < QString, QString > run_de
 	}
     }
 
-  /*
-    One call (or, on a server without it, the separate calls, stopping at the first failure):
-    - revert 'liveUpdate, import, editing' fields in autoflowStages to DEFAULT
-    - delete autoflowIntensity, autoflowStatus and autoflowFailed records
-    - cancel autoflowAnalysis records, delete autoflowAnalysisHistory and autoflowModelsLink records
-    - delete autoflowHistory record (if exists)
-    - reset the autoflow record's fields for re-initializing from 2. LIVE_UPDATE
-    - restore autoflowReports' records 'tripleDropped'
-  */
+  // Resets the run in one call, or on a server without it by the separate calls, stopping at the first failure.
   const US_GmpRunSave::Result result = US_GmpRunSave::reset( db.get(), request, US_Util::new_guid() );
   if ( !result.stored() )
     {

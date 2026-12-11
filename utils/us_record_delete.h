@@ -1,4 +1,3 @@
-//! \file us_record_delete.h
 #ifndef US_RECORD_DELETE_H
 #define US_RECORD_DELETE_H
 
@@ -9,9 +8,7 @@
 #include <QPair>
 #include <QString>
 
-//! The atomic delete of a solution, buffer or analyte: builds the request and calls delete_solution_atomic,
-//! delete_buffer_atomic or delete_analyte_atomic, or the legacy procedure when the server lacks them.
-//! No window, setting or local file is used.
+//! The atomic delete of a solution, buffer or analyte, or the legacy procedure when the server lacks it.
 class US_UTIL_EXTERN US_RecordDelete
 {
    public:
@@ -125,13 +122,7 @@ class US_UTIL_EXTERN US_RecordDelete
       //! The message for an atomic delete result.
       static Report reportForResult( Kind kind, const Result& result );
 
-      /*! \brief The desktop delete: the atomic delete or the legacy one as the server allows.
-          \param db          An open authenticated connection.
-          \param kind        The kind of record.
-          \param id          The record ID.
-          \param base        The revision read when the record was selected; read now when null or not valid for this record.
-          \param requestKey  Kept by the caller across retries of one delete; empty for a fresh key.
-      */
+      //! The desktop delete: atomic or legacy as the server allows; \p base is read now when null or not valid for this record.
       static Report deleteForDesktop( IUS_DB2* db, Kind kind, int id, const Base* base = nullptr, const QString& requestKey = QString() );
 
       //! Map the database's outcome name to a status. An unknown name is DbFailed.

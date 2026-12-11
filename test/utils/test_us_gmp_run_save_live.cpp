@@ -1,11 +1,5 @@
-//! \file test_us_gmp_run_save_live.cpp
-// GMP run creation and the failed-run reset through the real US_DB2 builder, against a scratch database.
-//
-// It needs a MariaDB server with TLS and the us3_sql checkout that holds save_gmp_run; it skips without them.
-//   US3_TEST_DB_HOST           host:port
-//   US3_TEST_DB_ROOT_PASSWORD  root password; root creates and drops a uniquely named scratch database
-//   US3_TEST_SQL_DIR           the us3_sql directory (us3.sql, us3_procedures.sql, ...)
-//   US3_TEST_MYSQL             the mysql client command (default: mysql)
+// GMP run creation and the failed-run reset against a scratch database.
+// The environment is described in support/scratch_db_fixture.h.
 
 #include <gtest/gtest.h>
 
@@ -149,7 +143,7 @@ TEST_F( UsGmpRunSaveLive, ARetryUnderTheSameKeyReplaysAndAnotherRequestIsRefused
 
 TEST_F( UsGmpRunSaveLive, AMissingParentRunIsReportedByBothPaths )
 {
-   // No history row 100: the separate procedure reports no record, which used to be ignored
+   // No history row 100: both paths report no record
    const auto legacy = US_GmpRunSave::createLegacy( &db, makeRequest( US_GmpRunSave::ProtDev, "VELOCITY", true, "p1" ) );
    EXPECT_EQ( "STEP_FAILED", legacy.outcome.toStdString() );
    EXPECT_EQ( "mark_autoflowHistoryDevRun_Processed", legacy.step.toStdString() );

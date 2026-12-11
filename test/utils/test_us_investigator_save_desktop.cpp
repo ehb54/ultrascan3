@@ -1,4 +1,3 @@
-//! \file test_us_investigator_save_desktop.cpp
 // The desktop investigator save: the atomic or legacy choice, the base read at load, the messages and the diff sent.
 
 #include "mock_us_db2.h"

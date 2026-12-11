@@ -595,11 +595,7 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
 
    if ( error != QString( "" ) )
    {
-      // Most likely the data is not in a desirable state in the db, 
-      // for instance the raw data record might have been written but 
-      // the blob upload failed. So let's delete the experiment and 
-      // rawData. That way, the runID has not become tainted and 
-      // we can try again.
+      // The data may be partly written, so delete the experiment and rawData to keep the runID usable for a retry.
       q.clear();
       q  << "delete_experiment"
          << QString::number( ExpData.expID );

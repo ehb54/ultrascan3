@@ -1,4 +1,3 @@
-//! \file test_us_gmp_esign_save.cpp
 // The desktop e-signature writes: the atomic or legacy choice, the requests sent and the messages.
 
 #include "mock_us_db2.h"

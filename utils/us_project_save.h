@@ -1,4 +1,3 @@
-//! \file us_project_save.h
 #ifndef US_PROJECT_SAVE_H
 #define US_PROJECT_SAVE_H
 
@@ -53,13 +52,7 @@ class US_UTIL_EXTERN US_ProjectSave
       //! The message for an atomic save result.
       static Report reportForResult( const US_Project::SaveResult& result );
 
-      /*! \brief The desktop save to the database.
-          \param project   The project to store; its projectID is set when stored.
-          \param original  The project as loaded, for an edit; null when not loaded from the database.
-          \param base      The edit's base from readBase, updated after a save; may be null.
-          A project without a valid base is looked up by GUID: a stored one is edited from a fresh read, otherwise it is created.
-          The owner of a new project is the investigator in the settings.
-      */
+      //! The desktop save. A project without a valid base is looked up by GUID, edited when stored and created otherwise.
       static Report saveForDesktop( IUS_DB2* db, US_Project& project, const US_Project* original, Base* base );
 };
 #endif

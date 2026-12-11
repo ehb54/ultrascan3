@@ -1,4 +1,3 @@
-//! \file us_investigator_save.cpp
 #include "us_investigator_save.h"
 #include "us_capability.h"
 #include "us_db2.h"

@@ -1,4 +1,3 @@
-//! \file us_buffer_save.h
 #ifndef US_BUFFER_SAVE_H
 #define US_BUFFER_SAVE_H
 
@@ -7,8 +6,7 @@
 #include "ius_db2.h"
 
 //! The atomic buffer save: validates, builds the request and calls save_buffer.
-//! One call stores the buffer row, its owner link and its component list, for a create or an edit.
-//! Spectra are not touched. No window, setting or local file is used.
+//! Spectra and local files are not touched.
 class US_UTIL_EXTERN US_BufferSave
 {
    public:
@@ -104,13 +102,8 @@ class US_UTIL_EXTERN US_BufferSave
       //! The message for an atomic save result.
       static Report reportForResult( const Result& result );
 
-      /*! \brief The desktop save: the atomic save or the legacy one as the server allows, then the spectrum and the local copy.
-          \param buffer       The buffer to store; its bufferID is set when stored. Components need their coefficients.
-          \param original     The buffer as loaded, for an edit; null for a new buffer.
-          \param base         The edit's base from readBase, updated after a save; null for a new buffer.
-          \param requestKey   Kept by the caller across retries of one new buffer; empty for a fresh key.
-          The owner of a new buffer is the investigator in the settings and every buffer is saved private, as before.
-      */
+      //! The desktop save: atomic or legacy as the server allows, then the spectrum and the local copy.
+      //! A new buffer is saved private for the investigator in the settings.
       static Report saveForDesktop( IUS_DB2*        db,
                                     US_Buffer&      buffer,
                                     const US_Buffer* original,
@@ -120,29 +113,17 @@ class US_UTIL_EXTERN US_BufferSave
       //! Map the database's outcome name to a status. An unknown name is DbFailed.
       static Status statusFromOutcome( const QString& outcome );
 
-      /*! \brief The rules the New Buffer and Edit panels apply: a description, finite numbers, each new or
-                 changed concentration inside its component's range, a manual buffer with no components and a
-                 positive density and viscosity, any other buffer with at least one component.
-          \return An empty string when the request passes, otherwise the reason.
-      */
+      //! The rules the New Buffer and Edit panels apply; empty when the request passes, otherwise the reason.
       static QString validate( const Request& request );
 
-      /*! \brief Builds the request JSON: a create carries every field, an edit only what differs from the
-                 stored buffer. Density and viscosity of a recipe are computed from its components, a manual buffer keeps the given ones.
-          Numbers are written in the precision the legacy procedures store.
-          \param changed  Set false for an edit that changes nothing; the payload is then empty
-          \param error    Set when the buffer cannot be sent
-      */
+      //! Builds the request JSON: a create carries every field, an edit only what differs from the stored buffer.
+      //! \p changed is false for an edit that changes nothing; \p error is set when the buffer cannot be sent.
       static QString buildPayload( const Request& request, bool& changed, QString& error );
 
-      /*! \brief Validates, then saves through save_buffer on an open authenticated connection.
-          An edit that changes nothing is not sent. Writes no local file. Refused by the database inside an open transaction.
-      */
+      //! Validates, then saves through save_buffer; an edit that changes nothing is not sent.
       static Result save( IUS_DB2* db, const Request& request );
 
-      /*! \brief Reads the revision an edit should expect, with get_buffer_revision.
-          \return Saved when read, otherwise NotFound, NotPermitted or DbFailed
-      */
+      //! Reads the revision an edit should expect with get_buffer_revision.
       static Status readRevision( IUS_DB2* db, int bufferID, qulonglong& revision, QString* error = nullptr );
 };
 #endif

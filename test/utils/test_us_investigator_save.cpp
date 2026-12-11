@@ -1,4 +1,3 @@
-//! \file test_us_investigator_save.cpp
 #include "mock_us_db2.h"
 #include "qt_test_base.h"
 #include "us_db2.h"

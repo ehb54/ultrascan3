@@ -1,4 +1,3 @@
-//! \file test_us_gmp_run_save_desktop.cpp
 // GMP run creation and the failed-run reset: the atomic or legacy choice, the requests, and the legacy
 // sequence stopping at its first failure.
 
@@ -260,7 +259,6 @@ TEST( GmpRunSaveAtomic, ResetReadsTheOutcomeAndTheStatus )
    EXPECT_TRUE( report.text.contains( "ANALYSIS" ) );
 }
 
-// ---- The legacy sequence ----
 
 namespace
 {
@@ -389,7 +387,7 @@ TEST( GmpRunSaveLegacy, CreateStopsWhenNoRunIDComesBack )
    Script noReview;
    noReview.insertID = 41;
    noReview.statuses.clear();
-   // The review record ID is read right after the review call; a zero stops there
+   // A review call that returns no ID stops the sequence
    Script z;
    int calls = 0;
    ON_CALL( z.db, lastInsertID() ).WillByDefault( [&calls]() { return ++calls == 1 ? 41 : 0; } );

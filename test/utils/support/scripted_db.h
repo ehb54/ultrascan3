@@ -1,4 +1,3 @@
-//! \file scripted_db.h
 // A mock connection that answers each procedure with canned rows or statuses and records the calls.
 #ifndef SCRIPTED_DB_H
 #define SCRIPTED_DB_H

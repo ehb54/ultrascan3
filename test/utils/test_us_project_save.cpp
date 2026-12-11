@@ -1,4 +1,3 @@
-//! \file test_us_project_save.cpp
 // Typed NULL in the authenticated routine builder, and the atomic project save payload.
 
 #include "mock_us_db2.h"

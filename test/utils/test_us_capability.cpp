@@ -1,4 +1,3 @@
-//! \file test_us_capability.cpp
 // The shared capability decision: which answers of a *_capabilities procedure count as offering an operation.
 
 #include "qt_test_base.h"

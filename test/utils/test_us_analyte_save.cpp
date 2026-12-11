@@ -1,4 +1,3 @@
-//! \file test_us_analyte_save.cpp
 // The atomic analyte save request and its call.
 
 #include "mock_us_db2.h"

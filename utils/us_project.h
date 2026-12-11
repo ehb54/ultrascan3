@@ -96,22 +96,11 @@ public:
         bool       stored() const { return outcome == "SAVED" || outcome == "REPLAYED"; }
     };
 
-    /*! \brief   Builds the save payload JSON: a create when \p stored is null, otherwise an edit
-                 that carries only what differs from \p stored (the project as last read).
-        \param    ownerID  The person who owns the project
-        \param    stored   The stored project, or null for a create
-        \param    changed  Set false for an edit that changes nothing; the payload is then empty
-        \param    error    Set when the project cannot be sent
-    */
+    //! Builds the save payload JSON: a create when \p stored is null, otherwise an edit of only what differs from it.
+    //! \p changed is false for an edit that changes nothing; \p error is set when the project cannot be sent.
     QString buildSavePayload( int ownerID, const US_Project* stored, bool& changed, QString& error ) const;
 
-    /*! \brief   Saves through the atomic routine; an edit that changes nothing is not sent.
-        \param    db                An open authenticated connection
-        \param    ownerID           The person who owns the project
-        \param    stored            The stored project for an edit, null for a create
-        \param    expectedRevision  The revision the edit is based on; unused for a create
-        \param    requestKey        A GUID to retry a request under; a new one when empty
-    */
+    //! Saves through the atomic routine; an edit that changes nothing is not sent. A new GUID is used when \p requestKey is empty.
     SaveResult saveAtomic( IUS_DB2* db, int ownerID, const US_Project* stored = nullptr,
                            qulonglong expectedRevision = 0, const QString& requestKey = QString() );
 

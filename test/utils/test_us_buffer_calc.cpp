@@ -1,4 +1,3 @@
-//! \file test_us_buffer_calc.cpp
 #include "qt_test_base.h"
 #include "us_buffer_calc.h"
 #include <cmath>

@@ -1,4 +1,3 @@
-//! \file us_gmp_run_save.h
 #ifndef US_GMP_RUN_SAVE_H
 #define US_GMP_RUN_SAVE_H
 

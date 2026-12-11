@@ -1,11 +1,5 @@
-//! \file test_us_data_delete_live.cpp
-// The desktop data deletes through the real US_DB2 builder, against a scratch database.
-//
-// It needs a MariaDB server with TLS and the us3_sql checkout that holds the delete procedures; it skips without them.
-//   US3_TEST_DB_HOST           host:port
-//   US3_TEST_DB_ROOT_PASSWORD  root password; root creates and drops a uniquely named scratch database
-//   US3_TEST_SQL_DIR           the us3_sql directory (us3.sql, us3_procedures.sql, ...)
-//   US3_TEST_MYSQL             the mysql client command (default: mysql)
+// The desktop data deletes against a scratch database.
+// The environment is described in support/scratch_db_fixture.h.
 
 #include <gtest/gtest.h>
 

@@ -1,11 +1,5 @@
-//! \file test_us_buffer_save_live.cpp
-// The atomic buffer save through the real US_DB2 and the real procedures, against a scratch database.
-//
-// It needs a MariaDB server with TLS and the us3_sql checkout that holds save_buffer; it skips without them.
-//   US3_TEST_DB_HOST           host:port
-//   US3_TEST_DB_ROOT_PASSWORD  root password; root creates and drops a uniquely named scratch database
-//   US3_TEST_SQL_DIR           the us3_sql directory (us3.sql, us3_procedures.sql, ...)
-//   US3_TEST_MYSQL             the mysql client command (default: mysql)
+// The atomic buffer save against a scratch database.
+// The environment is described in support/scratch_db_fixture.h.
 
 #include <gtest/gtest.h>
 

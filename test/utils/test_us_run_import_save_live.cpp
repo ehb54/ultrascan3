@@ -1,11 +1,5 @@
-//! \file test_us_run_import_save_live.cpp
-// The atomic run import through the real US_DB2 builder, against a scratch database.
-//
-// It needs a MariaDB server with TLS and the us3_sql checkout that holds replace_run_data_in_import; it skips without them.
-//   US3_TEST_DB_HOST           host:port
-//   US3_TEST_DB_ROOT_PASSWORD  root password; root creates and drops a uniquely named scratch database
-//   US3_TEST_SQL_DIR           the us3_sql directory (us3.sql, us3_procedures.sql, ...)
-//   US3_TEST_MYSQL             the mysql client command (default: mysql)
+// The atomic run import against a scratch database.
+// The environment is described in support/scratch_db_fixture.h.
 
 #include <gtest/gtest.h>
 
@@ -298,8 +292,8 @@ TEST_F( UsRunImportSaveLive, TheScopeUndoesTheExperimentChangeWithAFailedImport 
 
 TEST_F( UsRunImportSaveLive, AServerWithoutTheProceduresKeepsTheOldBehavior )
 {
-   // The earlier, nonatomic import: a failure after the first triple leaves the run without its data
-   // The old path leaves a modelrec the program cannot find, which its delete then trips over, so none is stored here
+   // A nonatomic import: a failure after the first triple leaves the run without its data
+   // No modelrec is stored, as the program cannot find one
    ASSERT_TRUE( run( dbName, "DELETE FROM pcsa_modelrecs; DROP PROCEDURE import_run_capabilities; DROP PROCEDURE replace_run_data_in_import" ) );
    EXPECT_EQ( US_RunImportSave::chooseMode( &db ), US_RunImportSave::Legacy );
 

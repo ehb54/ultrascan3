@@ -1,4 +1,3 @@
-//! \file us_buffer_calc.h
 #ifndef US_BUFFER_CALC_H
 #define US_BUFFER_CALC_H
 
@@ -9,12 +8,7 @@
 class US_UTIL_EXTERN US_BufferCalc
 {
    public:
-      //! Concentration limits of a component, in the component's own unit.
-      //! A range stated in M for a component in another unit is scaled by 1000;
-      //! any other range is used as written.
-      //! \param comp The component, with its range text such as "0-5.326 M".
-      //! \param low Receives the lower limit.
-      //! \param high Receives the upper limit.
+      //! Concentration limits of a component in its own unit; a range stated in M is scaled by 1000 for other units.
       static void concentrationLimits( const US_BufferComponent& comp, double& low, double& high );
 
       //! True when the concentration lies within the component's limits, inclusive.

@@ -1,4 +1,3 @@
-//! \file test_us_record_delete.cpp
 // The atomic delete of a solution, buffer or analyte: the capability choice, the request, the messages and the desktop fallback.
 
 #include "mock_us_db2.h"

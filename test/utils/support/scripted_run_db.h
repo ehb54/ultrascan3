@@ -1,4 +1,3 @@
-//! \file scripted_run_db.h
 // A scripted connection for the run writer tests: each stored procedure can be told what to return.
 #ifndef SCRIPTED_RUN_DB_H
 #define SCRIPTED_RUN_DB_H
@@ -25,11 +24,7 @@ using ::testing::StrictMock;
 
 namespace scripted_run
 {
-// A connection whose every stored procedure can be told what to return.
-//
-// Rows are scripted per procedure so the writer's two listing loops and its
-// solution lookup behave; anything not scripted returns OK with no rows.
-// Calls outside the scripted methods fail the test.
+// A connection whose stored procedures return scripted rows and statuses; unscripted ones return OK with no rows.
 class ScriptedDb : public StrictMock<US_DB2_Mock>
 {
    public:

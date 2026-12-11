@@ -1,4 +1,3 @@
-//! \file us_data_delete.cpp
 #include "us_data_delete.h"
 #include "us_capability.h"
 

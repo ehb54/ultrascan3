@@ -1,4 +1,3 @@
-//! \file us_solution_save.h
 #ifndef US_SOLUTION_SAVE_H
 #define US_SOLUTION_SAVE_H
 
@@ -66,14 +65,7 @@ class US_UTIL_EXTERN US_SolutionSave
       //! The message for an atomic save result.
       static Report reportForResult( const US_Solution::SaveResult& result, Context context );
 
-      /*! \brief The desktop save, then the spectrum.
-          \param solution    The solution to store; its ID and GUID are set when stored.
-          \param original    The solution as loaded, for an edit; null for a new solution.
-          \param base        The edit's base from readBase, updated after a save; null for a new solution.
-          \param requestKey  Kept by the caller across retries of one new solution; empty for a fresh key.
-          The owner of a new solution is the investigator in the settings. A buffer or analyte that is not
-          stored yet is stored first by its own save, as before.
-      */
+      //! The desktop save, then the spectrum; a buffer or analyte not yet stored is stored first by its own save.
       static Report saveForDesktop( IUS_DB2*            db,
                                     US_Solution&        solution,
                                     const US_Solution*  original,

@@ -450,7 +450,7 @@ class US_InvestigatorGuiTest : public QObject
          QVERIFY( !statusCalls.contains( "update_person" ) );
       }
 
-      // Without the capability check the old update_person runs with the saved password, as before
+      // Without the capability check update_person runs with the saved password
       void aServerWithoutTheAtomicProceduresStillUsesUpdatePerson()
       {
          const QStringList  saved = US_Crypto::encrypt( "person-password", "synthetic-master" );

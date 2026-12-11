@@ -1,4 +1,3 @@
-//! \file us_record_delete.cpp
 #include "us_record_delete.h"
 #include "us_capability.h"
 #include "us_util.h"
