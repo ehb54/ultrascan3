@@ -1176,7 +1176,7 @@ TEST_F( TestUSModelSimulation, WorkerThreadsEndWithTheSimulation )
 // The components each thread must get: 25 unless the debug text sets it
 TEST_F( TestUSModelSimulation, ThreadComponentMinimumComesFromTheDebugText )
 {
-   const QStringList saved = US_Settings::debug_text();
+   const QStringList saved = US_Settings::debug_text_user();
    US_Settings::set_debug_text( {} );
    EXPECT_EQ( US_ModelSimulation::minThreadComponents(), 25 );
 

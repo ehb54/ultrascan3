@@ -62,7 +62,7 @@ GA = {"population": "200", "generations": "100", "crossover": "50", "mutation": 
       "conc_threshold": "0.000001", "s_grid": "100", "k_grid": "100", "mutate_sigma": "2",
       "p_mutate_s": "20", "p_mutate_k": "20", "p_mutate_sk": "20", "minimize_opt": "0",
       "mc_iterations": "1", "tinoise_option": "0", "rinoise_option": "0", "debug_level": "0"}
-BRANCH_EXTRA = {"ga_normal": "1"}   # speedup switch (branch only)
+BRANCH_EXTRA = {"debug_text": "ga_normal=1"}   # speedup switch (branch only)
 BUCKET_GRID_STEPS = 8               # autoassign box size in 2DSA grid steps
 PEAK_MIN_FRACTION = 0.01            # peaks below 1% of the signal are not counted
 PEAK_LINK_STEPS = 2.0               # solutes within this many grid steps form one peak

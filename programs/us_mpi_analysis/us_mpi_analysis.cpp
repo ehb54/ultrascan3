@@ -1375,20 +1375,14 @@ US_SimCache* US_MPI_Analysis::solver_cache( void ) const
 //  over node_comm).  Its size comes from the node's first rank.
 void US_MPI_Analysis::create_sim_cache( void )
 {
-   // The GA job parameters sim_cache_mb and sim_cache_lru set the cache of
-   //  a GA (as for a cache of each rank:  the node gets the size per rank
-   //  times its ranks).  The GA keeps the simulations used last, unless
-   //  sim_cache_lru is 0; the other methods repeat the same solutes and keep
-   //  the first ones.  Debug text SimCachePolicy=first or recent overrides.
+   // A GA (and DMGA) keeps the simulations used last; the other methods
+   //  repeat the same solutes and keep the first ones.  Debug text
+   //  SimCachePolicy=first or recent overrides, also for the GA's fallback
+   //  cache in each rank (setup_ga_simcache).
    const bool                  is_ga       = analysis_type.startsWith( "GA" );
    const QString               policy_text = job_config.debug_value( "SimCachePolicy" ).toLower();
    US_MPI_NodeSimCache::Policy policy =
       ( is_ga || analysis_type.startsWith( "DMGA" ) ) ? US_MPI_NodeSimCache::RECENT : US_MPI_NodeSimCache::KEEP_FIRST;
-
-   if ( is_ga && job_config.params.ga.sim_cache_lru == 0 )
-   {
-      policy = US_MPI_NodeSimCache::KEEP_FIRST;
-   }
 
    // Parallel masters groups fit different datasets or meniscus/bottom
    //  points at once, so no master may clear the cache when its own fit
@@ -1412,6 +1406,7 @@ void US_MPI_Analysis::create_sim_cache( void )
    // Where this MPI implementation keeps shared windows:  the cache must fit
    //  the free space there
    const std::string backing = US_MPI_NodeSimCache::probe_backing( node_comm );
+   rank_cache_recent         = ( policy == US_MPI_NodeSimCache::RECENT );
 
    // The job's predicted peak on this node (2DSA, PCSA, DMGA:  a GA keeps
    //  its own sizing, as with a cache of each rank)
@@ -1610,42 +1605,43 @@ qint64 US_MPI_Analysis::job_memory_limit( const US_MPI_MemLimit::Cgroup& cgroup 
 
 // Bytes of the simulation cache of this node, which must fit the free bytes
 //  of the file system holding it (shm_bytes, negative: unknown).  Debug text
-//  "SimCache=off" turns caching off and "SimCacheMB=N" sets N megabytes.
-//  A GA takes the job parameter sim_cache_mb (MB per rank, 0 off) or else a
-//  quarter of the memory its ranks may use on this node, at most 4 GB per
-//  rank;  less than 16 MB per rank is not worth a cache.  (A GA's size is
-//  not fitted to shared memory here:  the caller decides between the node's
-//  cache and one in each rank.)  The other methods
-//  get a cache only with a job memory limit or a size set by the host
-//  (US3_SIM_CACHE_MB):  by default their share (ranks / cores) of 80% of the
-//  node memory, but at most a quarter of the memory now available, half of
-//  the job's limit, the host's size and most of the free shared memory.  A
-//  cache of recent simulations needs little:  a GA reuses nearly as much
-//  with 4 GB per data set as with all it can get.
+//  "SimCache=off" turns caching off and "SimCacheMB=N" sets N megabytes per
+//  node, for every method (US_SimCache::debug_size:  the first of the two in
+//  the effective list decides, so a job's entry overrides an installation
+//  default of the other key).  Without them, the host's size for the cache
+//  of one job (US3_SIM_CACHE_MB) bounds the default size of every method.
+//  A GA by default takes a quarter of the memory its ranks may use on this
+//  node, at most 4 GB per rank;  less than 16 MB per rank is not worth a
+//  cache.  (A GA's size is not fitted to shared memory here:  the caller
+//  decides between the node's cache and one in each rank.)  The other
+//  methods get a cache only with a job memory limit or the host's size:  by
+//  default their share (ranks / cores) of 80% of the node memory, but at
+//  most a quarter of the memory now available, half of the job's limit,
+//  the host's size and most of the free shared memory.  A cache of recent
+//  simulations needs little:  a GA reuses nearly as much with 4 GB per data
+//  set as with all it can get.
 qint64 US_MPI_Analysis::sim_cache_bytes( qint64 job_limit, bool recent, bool is_ga, qint64 shm_bytes )
 {
-   const qint64 MB = 1024 * 1024;
+   const qint64 MB    = 1024 * 1024;
+   qint64       bytes = 0;
 
-   if ( QStringList( { "off", "0", "false", "no" } ).contains( job_config.debug_value( "SimCache" ), Qt::CaseInsensitive ) )
+   if ( US_SimCache::debug_size( job_config.debug_text(), bytes ) )
    {
-      return 0;
+      return is_ga ? bytes : US_MPI_MemLimit::fit_shared_memory( bytes, shm_bytes );
    }
 
-   bool          found  = false;
-   bool          ok     = false;
-   const QString mbtext = job_config.debug_value( "SimCacheMB", &found );
-   const qint64  mbset  = mbtext.toLongLong( &ok );
-
-   if ( found && ok )
-   {
-      return US_MPI_MemLimit::fit_shared_memory( qMax( (qint64) 0, mbset ) * MB, shm_bytes );
-   }
+   // The host's size for the cache of one job on it (environment variable
+   //  US3_SIM_CACHE_MB, e.g. set by a LIMS server for its jobs; 0: none)
+   bool         host_set = false;
+   const qint64 host_mb  = qEnvironmentVariable( "US3_SIM_CACHE_MB" ).trimmed().toLongLong( &host_set );
+   host_set              = host_set && host_mb >= 0;
 
    if ( is_ga )
    {
       static const qint64 MAX_MB      = 4096; // Largest default size per rank
       static const qint64 FALLBACK_MB = 512;  // Default size per rank if no memory size is known
       static const qint64 MIN_MB      = 16;   // Smallest cache worth having per rank
+      const int           nranks      = qMax( 1, node_size );
       qint64              node_total  = -1;
       qint64              node_avail  = -1;
 
@@ -1654,36 +1650,28 @@ qint64 US_MPI_Analysis::sim_cache_bytes( qint64 job_limit, bool recent, bool is_
          node_avail = -1;
       }
 
-      const qint64 mbpar = job_config.params.ga.sim_cache_mb;
-      qint64       rank_cap =
-         ( mbpar >= 0 )
-                  ? mbpar * MB
-                  : US_MPI_MemLimit::default_cache_bytes( job_limit, node_avail, node_size, 0.25, MAX_MB * MB, FALLBACK_MB * MB );
+      qint64 rank_cap =
+         US_MPI_MemLimit::default_cache_bytes( job_limit, node_avail, node_size, 0.25, MAX_MB * MB, FALLBACK_MB * MB );
+
+      if ( host_set )
+      {
+         rank_cap = qMin( rank_cap, host_mb * MB / nranks );
+      }
+
       rank_cap = ( rank_cap >= MIN_MB * MB ) ? rank_cap : 0;
 
       if ( my_rank == 0 )
       {
          DbgLv( 0 ) << "GA simulation cache per rank (MB):" << rank_cap / MB << "ranks on node" << node_size
                     << "job memory limit on node (MB, 0 none)" << job_limit / MB << "node available (MB)"
-                    << ( ( node_avail >= 0 ) ? node_avail / MB : -1 );
-
-         if ( mbpar > 0 && job_limit > 0 && rank_cap > job_limit / qMax( 1, node_size ) / 2 )
-         {
-            DbgLv( 0 ) << "Warning:  sim_cache_mb" << rank_cap / MB << "is more than half of the job memory per rank on this node"
-                       << job_limit / qMax( 1, node_size ) / MB << "MB";
-         }
+                    << ( ( node_avail >= 0 ) ? node_avail / MB : -1 ) << "host size US3_SIM_CACHE_MB"
+                    << ( host_set ? host_mb : -1 );
       }
 
       // (Fitted to shared memory by the caller, which falls back to a cache
       //  in each rank if shared memory is too small)
-      return rank_cap * qMax( 1, node_size );
+      return rank_cap * nranks;
    }
-
-   // The host's size for the cache of one job on it (environment variable
-   //  US3_SIM_CACHE_MB, e.g. set by a LIMS server for its jobs; 0: none)
-   bool         host_set = false;
-   const qint64 host_mb  = qEnvironmentVariable( "US3_SIM_CACHE_MB" ).trimmed().toLongLong( &host_set );
-   host_set              = host_set && host_mb >= 0;
 
    if ( job_limit <= 0 && !host_set )
    { // Without a limit nothing bounds the caches of all jobs on the node:

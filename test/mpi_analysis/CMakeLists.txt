@@ -123,6 +123,10 @@ set(US_MPI_INPUT_CASES
     input_centerpiece_bottom_default
     feature_cache_off
     feature_cache_default_policy
+    feature_cache_host_size
+    feature_cache_job_over_default
+    feature_cache_on_over_default
+    feature_cache_spaced
     feature_cache_large
     feature_cache_small
     feature_cache_reused
@@ -146,6 +150,9 @@ set(US_MPI_INPUT_CASES
     feature_2dsa_cache_no_limit
     feature_2dsa_cache_host_size
     feature_2dsa_cache_room
+    feature_debug_defaults_env
+    feature_debug_defaults_override
+    feature_debug_defaults_site_file
     feature_no_early_stop
     feature_invalid_soft
     feature_invalid_step

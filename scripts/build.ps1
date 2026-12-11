@@ -112,6 +112,7 @@ param(
     [switch]$qt5,
     [string]${arch}       = "",
     [string]${vcpkg-root} = "",
+    [string]${default-debug-text} = $null,
     [switch]${repair-vcpkg},
     [switch]${help}
 )
@@ -145,6 +146,9 @@ if (${help}) {
     Write-Host "  --arch x64               Target x64 architecture [default: auto-detect]"
     Write-Host "  --arch arm64             Target ARM64 architecture"
     Write-Host "  --vcpkg-root <path>      Path to vcpkg installation"
+    Write-Host "  --default-debug-text <list>  Default debug_text entries baked into binaries"
+    Write-Host "                           (comma-separated, e.g. SimFloat=on,SimFloatNNLS=on; kept in the"
+    Write-Host "                           CMake cache by later configures that omit it; --default-debug-text \"\" clears it)"
     Write-Host "  --repair-vcpkg           Reset and clean an existing vcpkg git repo before use"
     Write-Host "  --help                   Show this help message"
     Write-Host ""
@@ -1114,7 +1118,13 @@ $FeatureArgs = @()
 if ($profile -eq "TEST") {
     $FeatureArgs = @("-DVCPKG_MANIFEST_FEATURES=$($QtSuffix.TrimStart('-'))-app;test")
 }
-cmake --preset $Preset -DUS3_PROFILE="${profile}" -DVCPKG_INSTALL_OPTIONS="$VcpkgInstallOptions" @FeatureArgs
+$DebugTextArgs = @()
+if ($PSBoundParameters.ContainsKey('default-debug-text')) {
+    $DebugTextArgs = @("-DUS3_DEFAULT_DEBUG_TEXT=${default-debug-text}")
+} elseif (Test-Path Env:US3_DEFAULT_DEBUG_TEXT) {
+    $DebugTextArgs = @("-DUS3_DEFAULT_DEBUG_TEXT=$($env:US3_DEFAULT_DEBUG_TEXT)")
+}
+cmake --preset $Preset -DUS3_PROFILE="${profile}" -DVCPKG_INSTALL_OPTIONS="$VcpkgInstallOptions" @FeatureArgs @DebugTextArgs
 if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: CMake configuration failed." -ForegroundColor Red; exit $LASTEXITCODE }
 
 # Read back what the toolchain resolved rather than recomputing its rule.

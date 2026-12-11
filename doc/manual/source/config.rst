@@ -213,7 +213,9 @@ Adv. Config. Functions
   :header-rows: 0
   
   * - **Debug Text List**
-    -  Additional debugging to aid in trouble-shooting can be turned on or off based on a debug text phrase. One or more of such phrases may be entered in this list. Leading or trailing blanks and multiple consecutive blanks are ignored.
+    -  Additional debugging to aid in trouble-shooting can be turned on or off based on a debug text phrase. One or more of such phrases may be entered in this list. Leading or trailing blanks and multiple consecutive blanks are ignored. Entries entered here override any matching keys from installation defaults; prefix a key with ``-`` (e.g. ``-SimFloat``) to drop a default.
+  * - **Installation Debug Defaults (Read-Only)**
+    - Displayed when build-time, site-file, or environment debug text defaults are configured for the installation. These entries are read-only and are not copied into the user's saved settings.
   * - **Debug Level**
     - The quantity of debug outputs may be determined by the magnitude of the value selected here. The greater the count,the greater the number of debug lines output for applications that take advantage of the debug level value. 
   * -  **Advanced Level**
@@ -234,7 +236,7 @@ Adv. Config. Functions
     * - Debug Text Option
       - Description
     * - SetSpeedResolution
-      - The resolution of the speed (raw_speed/speed_resolution)*speed_resolution. Default: `SetSpeedResolution=100`
+      - The resolution of the speed ``(raw_speed/speed_resolution)*speed_resolution``. Matched by the prefix ``SetSpeedReso`` (positive number for speed rounding; positive integer when writing TimeState files). Default: ``SetSpeedResolution=100``.
     * - SetSpeedLowAcc
       - The threshold for the acceleration rate to be considered low acceleration. Default: `SetSpeedLowAcc=250`
     * - SetSpeedLowR
@@ -242,7 +244,7 @@ Adv. Config. Functions
     * - SpeedStepLowSec
       - Minimum time in seconds for a constant speed zone without scans to be treated as distinct speed step. Default: `SpeedStepLowSec=20`
     * - normCutoff
-      - The norm cut off, value for which a solute gets removed from the grid space. Default: `normCutoff=1.0`
+      - The norm cut off, value for which a solute gets removed from the grid space (case-sensitive key ``normCutoff=<value>``; applies to ``us_2dsa``, ``us_pcsa``, and ``us_mpi_analysis``). Default: ``normCutoff=1.0``. Use the exact casing ``normCutoff=<value>`` when overriding an installation default: a differently cased entry such as ``normcutoff=...`` suppresses the default (override matching is case-insensitive) while being ignored by the reader.
     * - 2dsaFinalNoiseOnly
       - Flag to apply any noise correction only on the final iteration.
     * - MC-GaussianSmooth
@@ -256,17 +258,59 @@ Adv. Config. Functions
     * - pcsaTiming
       - Flag to print debug timings in us_pcsa.
     * - SimCache
-      - `SimCache=off` turns off the cache of solute simulations that us_2dsa and us_pcsa reuse within a fit (on by default).
+      - ``SimCache=off`` (also ``0``, ``false``, or ``no``) turns off the cache of solute simulations in ``us_2dsa``, ``us_pcsa``, and ``us_mpi_analysis`` (on by default). ``SimCache`` and ``SimCacheMB`` are read together: the first of them in the effective debug text decides, so a user's or job's entry for either key overrides an installation default of the other. A user's or job's ``SimCache=on`` keeps the cache on against a default ``SimCache=off`` or ``SimCacheMB=0`` (with the default size, or a ``SimCacheMB`` size above 0).
     * - SimCacheMB
-      - Memory cap of the solute simulation cache in MB. Default: 25% of the available memory, from 256 MB to 4096 MB.
+      - Memory cap of the solute simulation cache in MB (``0`` disables the cache). Applies to ``us_2dsa``, ``us_pcsa`` (default: 25% of available memory, from 256 MB to 4096 MB), and ``us_mpi_analysis``, where it is the size of the cache shared by the ranks of each node, for every method (default depends on the method and the job memory limit, and is bounded by the host's ``US3_SIM_CACHE_MB``). When shared memory is too small for a GA's cache, each rank keeps its own cache of the node's size divided by its ranks.
+    * - SimCachePolicy
+      - ``SimCachePolicy=first`` or ``SimCachePolicy=recent`` overrides what the ``us_mpi_analysis`` simulation cache keeps when full, for the node-shared cache and a GA's fallback cache in each rank (default: ``recent`` for GA, DMGA, and multi-master-group jobs; ``first`` otherwise).
     * - SimFloat
       - `SimFloat=on` rounds the solute simulations of us_2dsa and us_pcsa fits to float precision, and the simulation cache stores them as floats (half the cache memory). Results differ slightly from the default double-precision fit. In us_mpi_analysis (job `debug_text`) the simulations are rounded as well, and its simulation caches (the node's shared cache and the per-rank caches, e.g. of the GA) keep them as floats; the node's cache report then says "readings stored as floats". A band-forming fit (with thresholds) keeps the simulations it uses in double; only its cache holds floats. Off by default.
     * - SimFloatNNLS
       - `SimFloatNNLS=on` builds the A matrix and data vector of the us_2dsa, us_pcsa and us_mpi_analysis fits in float precision and solves the NNLS (with any TI/RI noise) in float precision, halving the memory of the A matrix, the largest memory use of a fit. Sums and products are computed in double; the fitted noise, residuals and variance are computed in double. Results differ slightly from the default double-precision fit. Rarely, a solute of negligible concentration is kept or dropped, and on fine grids (e.g. 192 x 192) a solute can move to a neighbouring grid point, with little change of the mean s and f/f0 and of the RMSD. Independent of `SimFloat`. The fast normal-equation path of us_mpi_analysis (few solutes, no noise) stays in double. Off by default.
+    * - MinThreadComponents
+      - Minimum components per thread before multi-threaded ASTFEM simulation is used. Default: ``MinThreadComponents=25``.
+    * - g_redo_inc
+      - Positive integer generation interval for rebuilding the DMGA search grid in ``us_mpi_analysis``. Default: ``g_redo_inc=10``.
+    * - base_sig
+      - Base mutation sigma for DMGA workers in ``us_mpi_analysis``. Default: ``base_sig=0.2``.
+    * - ksame_base
+      - Base generation count for DMGA early termination in ``us_mpi_analysis`` (clamped to at least 2). Default: ``ksame_base=6``.
+    * - ksame_step
+      - Step size scaling DMGA early-termination patience with the number of floating parameters in ``us_mpi_analysis`` (clamped to at least 1). Default: ``ksame_step=3``.
     * - DB_ENFORCE_DEFAULT_SSL_SECURITY
-      - Flag to enforce the use of the OS configured default SSL security level for database connections, instead of lowering it to for UltraScan database connections to zero.
+      - Flag to enforce the use of the OS configured default SSL security level for database connections, instead of lowering it to zero for UltraScan database connections.
     * - auto_positioning
-      - Flag to enable the legacy window positioning behavior from UltraScan instead of relying on the OS window manager.
+      - ``auto_positioning=true`` enables the legacy window positioning behavior on Linux and macOS instead of relying on the OS window manager (must include ``=true``, not a bare flag; ignored on Windows).
+    * - ga_normal
+      - ``ga_normal=1`` computes GA fitness in ``us_mpi_analysis`` from the normal equations (Cholesky + NNLS on the Gram matrix) when eligible instead of QR. Default: ``ga_normal=0``.
+    * - ga_normal_check
+      - ``ga_normal_check=1`` compares normal-equation GA fitness against the QR path on every gene in ``us_mpi_analysis`` and logs the maximum difference. Default: ``ga_normal_check=0``.
+    * - bucket_soft
+      - GA soft-bucket mode in ``us_mpi_analysis``: ``0`` hard buckets (default), ``1`` soft walls (no penalty inside the bucket, quadratic outside), ``2`` Gaussian prior around the bucket centre.
+    * - bucket_lambda
+      - Penalty weight for GA soft buckets in ``us_mpi_analysis``. Default: ``bucket_lambda=1.0``.
+    * - bucket_margin
+      - Maximum extension outside each GA bucket in bucket widths when ``bucket_soft`` is non-zero in ``us_mpi_analysis``. Default: ``bucket_margin=0.5``.
+    * - s_step, k_step
+      - Absolute GA grid step in ``s`` and ``f/f0`` in ``us_mpi_analysis`` (``> 0`` replaces ``s_grid`` / ``k_grid``). Default: ``0`` (use ``s_grid`` / ``k_grid``).
+    * - early_stop
+      - GA early termination in ``us_mpi_analysis`` (``1`` enabled [default], ``0`` run all generations).
+    * - SimCacheLimitMB, SimCacheStress, NodeSplit, fail_load_rank
+      - Internal ``us_mpi_analysis`` regression-test hooks (override memory limit in MB, stress-empty the simulation cache, split ranks into pseudo-nodes, or force a data load failure on a specific rank). Ignored in installation defaults.
+
+**Installation Debug Text Defaults**
+
+Site administrators can configure default debug text entries for an installation (for example, enabling ``SimFloat=on,SimFloatNNLS=on`` by default on an HPC cluster or shared desktop installation) while allowing users and jobs to override them. Precedence from lowest to highest:
+
+1. **Built-in defaults** in the program code.
+2. **Build-time defaults**: set ``-DUS3_DEFAULT_DEBUG_TEXT="SimFloat=on,SimFloatNNLS=on"`` with CMake (or ``--default-debug-text`` / ``US3_DEFAULT_DEBUG_TEXT`` with ``scripts/build.sh`` and ``scripts/build.ps1``; in qmake, set ``US3_DEFAULT_DEBUG_TEXT`` in ``local.pri`` using comma-separated ``key=value`` entries without spaces, as qmake splits whitespace into separate ``DEFINES``).
+3. **Site defaults file**: ``<install_dir>/etc/us3_debug_defaults`` (or the path in ``US3_DEBUG_DEFAULTS_FILE``), with one entry per line (comma-separated entries on a line are also accepted; ``#`` starts a comment).
+4. **Environment defaults**: comma-separated entries in ``US3_DEBUG_DEFAULTS``.
+5. **User / job debug text**: entries in this panel (desktop applications) or the job XML ``debug_text`` parameter (``us_mpi_analysis``).
+
+User or job entries always take precedence over matching keys (case-insensitive) from lower layers. Overriding is per key; of the related keys, ``SimCache`` and ``SimCacheMB`` are read together, so a job's ``SimCacheMB=64`` also overrides an installation default ``SimCache=off``. To disable a default option that has an explicit value, set the overriding value (e.g. ``SimFloat=off``). To remove any default flag or option completely so the built-in default applies, prefix the key with ``-`` (e.g. ``-SimFloat`` or ``-2dsaTiming``). Internal test hooks (``fail_load_rank``, ``NodeSplit``, ``SimCacheStress``, ``SimCacheLimitMB``) are ignored if placed in installation defaults.
+
+In ``us_mpi_analysis``, rank 0 reads the site defaults file and environment defaults and broadcasts them to all MPI ranks so every node runs with identical settings, then logs the effective debug text and the origin of each entry. Invalid values in installation default layers emit a warning citing their origin and fall back to the built-in default so a misconfigured default does not abort jobs, whereas invalid GA option values in a job's own ``debug_text`` abort the job. On the desktop, any active installation defaults are displayed as read-only in this panel and are not copied into the user's saved settings.
 
 |
 
