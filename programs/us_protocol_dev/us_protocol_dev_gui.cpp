@@ -11,6 +11,7 @@
 #include "us_sleep.h"
 #include "us_solution_gui.h"
 #include "us_table.h"
+#include "us_gmp_run_save.h"
 #include "us_util.h"
 #include "us_xpn_data.h"
 #include <QTimer>
@@ -1211,7 +1212,11 @@ void US_InitDialogueGui::initRecordsDialogue( void )
        			 - analysisIDs
 
        	  */
-       	  do_run_tables_cleanup( protocol_details );
+       	  if ( !do_run_tables_cleanup( protocol_details ) )
+       	    {
+       	      initAutoflowPanel();
+       	      return;
+       	    }
 
        	  do_run_data_cleanup( protocol_details );
 
@@ -1300,7 +1305,7 @@ void US_InitDialogueGui::initRecordsDialogue( void )
 
 
 //Cleanup failed run for further re-initializaiton:
-void US_InitDialogueGui::do_run_tables_cleanup( QMap < QString, QString > run_details )
+bool US_InitDialogueGui::do_run_tables_cleanup( QMap < QString, QString > run_details )
 {
   // Check DB connection
   auto db = US_DBProvider::open();
@@ -1309,120 +1314,89 @@ void US_InitDialogueGui::do_run_tables_cleanup( QMap < QString, QString > run_de
     {
       QMessageBox::warning( this, tr( "Connection Problem: Failed Run Cleanup" ),
 			    tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-      return;
+      return false;
     }
 
   QStringList qry;
 
-  //reverting autoflowSatges
-  qry << "autoflow_stages_revert"
-      << run_details[ "autoflowID" ];
-  db->query( qry );
-  
-  //deleting autoflowIntensity Record
-  qry. clear();
-  qry << "delete_autoflow_intensity_record"
-      << run_details[ "autoflowID" ]
-      << run_details[ "intensityID" ];
-  db->query( qry );
-
-  //deleting autoflowStatus Record
-  qry. clear();
-  qry << "delete_autoflow_status_record"
-      << run_details[ "autoflowID" ]
-      << run_details[ "statusID" ];
-  db->query( qry );
-
-  //deleting autoflowFailed Record
-  qry. clear();
-  qry << "delete_autoflow_failed_record"
-      << run_details[ "autoflowID" ]
-      << run_details[ "failedID" ];
-  db->query( qry );
-
-  //set autoflowAnalysis records for deletion (status = 'CANCELED')
-  QStringList analysisIDs_list = run_details[ "analysisIDs" ].split(",");
-  for( int i=0; i < analysisIDs_list.size(); ++i )
-    {
-      QString requestID = analysisIDs_list[i];
-      
-      qry.clear();
-      qry << "update_autoflow_analysis_record_at_deletion"
-	  << QString("Canceled for Failed run, top-level")
-	  << requestID;
-      
-      db->query( qry );
-    }
-
-  //delete autoflowAnalysisHistory records for given autoflowID : 
-  qry.clear();
-  qry << "delete_autoflow_analysis_history_records_by_autoflowID"
-      << run_details[ "autoflowID" ];
-  db->query( qry );
-
-  //delete autoflowModelsLink records for given autoflowID :
-  qry.clear();
-  qry << "delete_autoflow_model_links_records_by_autoflowID"
-      << run_details[ "autoflowID" ];
-  db->query( qry );
-  
-  
-  //deleting autoflowHistory Record (if exists)
-  qry. clear();
-  qry << "delete_autoflow_history_record"
-      << run_details[ "autoflowID" ];
-  db->query( qry );
-
-  //Clean certain field in autoflow record for re-initializing from 2. LIVE_UPDATE
-  qry. clear();
-  qry << "update_autoflow_at_reset_live_update"
-      << run_details[ "autoflowID" ];
-  db->query( qry );
-
-  //Restore autoflowReports' records 'tripleDropped' to DEFAULT ('none')
+  //Reports' records 'tripleDropped' are restored to DEFAULT ('none'):
   // 1. Create reportIDs list from protocol's AProfile;
-  // 2. Go over reports in the autoflowReport table & SET 'tripleDropped' to 'none'  
-
   channels_report. clear();
   QString aprofile_xml;
-  
-  qry. clear();
+
   qry << "get_aprofile_info" << run_details[ "aprofileguid" ];
   db->query( qry );
-  
+  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
+    {
+      QMessageBox::warning( this, tr( "Failed Run Cleanup" ),
+			    tr( "The analysis profile of the run could not be read; nothing was reset:\n" ) + db->lastError() );
+      return false;
+    }
+
   while ( db->next() )
     {
       aprofile_xml         = db->value( 2 ).toString();
     }
-  
+
   if ( !aprofile_xml.isEmpty() )
     {
       QXmlStreamReader xmli( aprofile_xml );
       readAProfileBasicParms_auto( xmli );
     }
 
+  US_GmpRunSave::ResetRequest request;
+  request.autoflowID     = run_details[ "autoflowID" ].toInt();
+  request.intensityID    = run_details[ "intensityID" ].toInt();
+  request.statusID       = run_details[ "statusID" ].toInt();
+  request.failedID       = run_details[ "failedID" ].toInt();
+  request.expectedStatus = run_details[ "status" ];
+
+  //autoflowAnalysis records are set for deletion (status = 'CANCELED')
+  const QStringList analysisIDs_list = run_details[ "analysisIDs" ].split(",");
+  for( int i=0; i < analysisIDs_list.size(); ++i )
+    {
+      bool ok = false;
+      const int requestID = analysisIDs_list[i].trimmed().toInt( &ok );
+      if ( ok && requestID > 0 )
+	request.analysisIDs << requestID;
+    }
+
+  // 2. Go over reports of the channels & SET 'tripleDropped' to 'none'
   QMap<QString, QString>::iterator chan_rep;
   for ( chan_rep = channels_report.begin(); chan_rep != channels_report.end(); ++chan_rep )
     {
       QString chan_key  = chan_rep.key();
       QString reportIDs = chan_rep.value();
       qDebug() << "Channel name -- " << chan_key << ", reportIDs -- " << reportIDs;
-      
-      QStringList reportIDs_list = reportIDs.split(",");
+
+      const QStringList reportIDs_list = reportIDs.split(",");
       for (int i=0; i<reportIDs_list.size(); ++i)
 	{
-	  qry. clear();
-	  QString rID = reportIDs_list[i];
-	  
-	  qry << "update_autoflow_report_at_import"
-	      << rID
-	      << QString("none");
-	  
-	  qDebug() << "Reverting 'tripleDropped' autoflowReport record: query, rID -- " << qry << rID;
-	  db->query( qry );
+	  bool ok = false;
+	  const int rID = reportIDs_list[i].trimmed().toInt( &ok );
+	  if ( ok && rID > 0 )
+	    request.reportIDs << rID;
 	}
     }
-  
+
+  /*
+    One call (or, on a server without it, the separate calls, stopping at the first failure):
+    - revert 'liveUpdate, import, editing' fields in autoflowStages to DEFAULT
+    - delete autoflowIntensity, autoflowStatus and autoflowFailed records
+    - cancel autoflowAnalysis records, delete autoflowAnalysisHistory and autoflowModelsLink records
+    - delete autoflowHistory record (if exists)
+    - reset the autoflow record's fields for re-initializing from 2. LIVE_UPDATE
+    - restore autoflowReports' records 'tripleDropped'
+  */
+  const US_GmpRunSave::Result result = US_GmpRunSave::reset( db.get(), request, US_Util::new_guid() );
+  if ( !result.stored() )
+    {
+      const US_GmpRunSave::Report report = US_GmpRunSave::reportForResult( result, true );
+      QMessageBox::warning( this, report.title, report.text );
+      return false;
+    }
+
+  return true;
 }
 
 
@@ -1445,7 +1419,12 @@ void US_InitDialogueGui::do_create_autoflowStatus_for_failedRun( QMap < QString,
   qry.clear();
   qry <<  QString( "get_user_info" );
   db -> query( qry );
-  db -> next();
+  if ( db->lastErrno() != US_DB2::OK || !db->next() )
+    {
+      QMessageBox::warning( this, tr( "Connection Problem: Failed Run Cleanup" ),
+			    tr( "The person re-initializing the run could not be read:\n" ) + db->lastError() );
+      return;
+    }
   int     u_ID    = db->value( 0 ).toInt();
   QString u_fname = db->value( 1 ).toString();
   QString u_lname = db->value( 2 ).toString();
@@ -1500,7 +1479,12 @@ void US_InitDialogueGui::do_create_autoflowStatus_for_failedRun( QMap < QString,
       <<  QString::number( autoflowStatusID );
   
   qDebug() << "[FAILED run init]: update_autoflow_with_statusID qry -- " << qry;
-  db->query( qry );
+  if ( db->statusQuery( qry ) != US_DB2::OK )
+    {
+      QMessageBox::warning( this, tr( "AutoflowStatus Record Problem" ),
+			    tr( "autoflowStatus (FAILED GMP run re-INIT): "
+				"The new record could not be linked to the run \n" ) + db->lastError() );
+    }
 
 }
 
