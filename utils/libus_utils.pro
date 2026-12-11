@@ -34,6 +34,14 @@ HEADERS      = us_ana_profile.h   \
                us_buffer_calc.h   \
                us_buffer_create.h \
                us_investigator_save.h \
+               us_buffer_save.h \
+               us_project_save.h \
+               us_solution_save.h \
+               us_record_delete.h \
+               us_data_delete.h \
+               us_gmp_run_save.h \
+               us_gmp_esign_save.h \
+               us_run_import_save.h \
                us_cfa_data.h      \
                us_constants.h     \
                us_convert.h       \
@@ -116,6 +124,14 @@ SOURCES      = us_ana_profile.cpp   \
                us_buffer_calc.cpp   \
                us_buffer_create.cpp \
                us_investigator_save.cpp \
+               us_buffer_save.cpp \
+               us_project_save.cpp \
+               us_solution_save.cpp \
+               us_record_delete.cpp \
+               us_data_delete.cpp \
+               us_gmp_run_save.cpp \
+               us_gmp_esign_save.cpp \
+               us_run_import_save.cpp \
                us_cfa_data.cpp      \
                us_constants.cpp     \
                us_convert.cpp       \
