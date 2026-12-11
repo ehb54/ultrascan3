@@ -6,6 +6,7 @@
 #include "us_data_model.h"
 #include "us_datafiles.h"
 #include "us_settings.h"
+#include "us_shared_run.h"
 #include "us_sync_exper.h"
 #include "us_util.h"
 
@@ -321,6 +322,42 @@ int US_DataProcess::record_download( int row )
 
    return stat;
 }
+// What deleting the raw data of a run also removes, as the server counts it.
+//  Returns 0 to go on (text is empty when only the raw data goes, or when the
+//  server has no preview), or the refusal status with the message in lastError().
+int US_DataProcess::remove_preview( int row, QString& text )
+{
+   text.clear();
+   US_DataModel::DataDesc ddesc = da_model->row_datadesc( row );
+
+   if ( ddesc.recType != 1 )
+   {
+      return 0;
+   }
+
+   const US_DataDelete::Report rep = US_DataDelete::previewRawDelete( db, ddesc.parentID );
+
+   if ( rep.status != 0 )
+   {
+      errMsg = rep.text;
+      return rep.status;
+   }
+
+   text = rep.text;
+   return 0;
+}
+
+// The message for a refused or failed record remove
+QString US_DataProcess::remove_error( const QString& procedure, int stat )
+{
+   if ( stat == US_DB2::NOTPERMITTED )
+   {
+      return US_SharedRun::refusalText( stat, db->lastError() );
+   }
+
+   return tr( "%1 status=%2" ).arg( procedure ).arg( stat );
+}
+
 // the delete capabilities of the server, read once
 const US_DataDelete::Capabilities& US_DataProcess::deleteCaps( void )
 {
@@ -385,9 +422,9 @@ DbgLv(1) << "EDT_RMV:    stat" << stat;
 
       if ( ( stat = db->statusQuery( query ) ) != 0 )
       {
-         errMsg = tr( "delete_model status=%1" ).arg( stat );
-DbgLv(1) << "MOD_RMV:   dataID" << dataID << "errMsg:" << errMsg;
-DbgLv(1) << "MOD_RMV:    lastErr" << db->lastError() << db->lastErrno();
+         errMsg = remove_error( "delete_model", stat );
+         DbgLv( 1 ) << "MOD_RMV:   dataID" << dataID << "errMsg:" << errMsg;
+         DbgLv( 1 ) << "MOD_RMV:    lastErr" << db->lastError() << db->lastErrno();
          stat   = 2013;
       }
       else
@@ -401,9 +438,9 @@ DbgLv(1) << "MOD_RMV:    lastErr" << db->lastError() << db->lastErrno();
 
       if ( ( stat = db->statusQuery( query ) ) != 0 )
       {
-         errMsg = tr( "delete_noise status=%1" ).arg( stat );
-DbgLv(1) << "NOI_RMV:   dataID" << dataID << "errMsg:" << errMsg;
-DbgLv(1) << "NOI_RMV:    lastErr" << db->lastError() << db->lastErrno();
+         errMsg = remove_error( "delete_noise", stat );
+         DbgLv( 1 ) << "NOI_RMV:   dataID" << dataID << "errMsg:" << errMsg;
+         DbgLv( 1 ) << "NOI_RMV:    lastErr" << db->lastError() << db->lastErrno();
          stat   = 2014;
       }
       else

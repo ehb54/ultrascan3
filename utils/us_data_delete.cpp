@@ -1,5 +1,6 @@
 #include "us_data_delete.h"
 #include "us_capability.h"
+#include "us_shared_run.h"
 
 US_DataDelete::Capabilities US_DataDelete::capabilitiesFrom( bool queried, const QString& outcome, const QList<Operation>& operations )
 {
@@ -54,6 +55,10 @@ US_DataDelete::Report US_DataDelete::reportForStatus( int status, const QString&
          break;
       case IUS_DB2::NOTPERMITTED:
          report.text = QObject::tr( "Deleting this %1 is not permitted for your account." ).arg( what );
+         if ( !error.isEmpty() )
+         {
+            report.text += "\n" + error;
+         }
          break;
       default:
          report.text = caps.atomicDeletes
@@ -95,4 +100,37 @@ US_DataDelete::Report US_DataDelete::deleteEdit( IUS_DB2* db, int editedDataID, 
    }
    const int status = db->statusQuery( query );
    return reportForStatus( status, db->lastError(), caps, QObject::tr( "edit profile" ) );
+}
+
+bool US_DataDelete::offersPreview( IUS_DB2* db )
+{
+   return US_Capability::query( db, "delete_impact_capabilities", { Operation( "delete_impact", contractVersion ) } );
+}
+
+US_DataDelete::Report US_DataDelete::previewRawDelete( IUS_DB2* db, int experimentID )
+{
+   Report report;
+   if ( !offersPreview( db ) )
+   {
+      return report;
+   }
+
+   US_SharedRun::DeleteImpact impact;
+   QString                    error;
+   int                        status = 0;
+   if ( !US_SharedRun::deleteImpact( experimentID, &impact, db, &error, &status ) )
+   {
+      report.status = status;
+      report.title  = QObject::tr( "Error / Warning" );
+      report.text   = error;
+      return report;
+   }
+
+   report.text = US_SharedRun::impactText( impact );
+   if ( impact.bound )
+   { // the server never deletes a bound run
+      report.status = IUS_DB2::NOTPERMITTED;
+      report.title  = QObject::tr( "Error / Warning" );
+   }
+   return report;
 }

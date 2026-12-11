@@ -208,6 +208,26 @@ public:
     virtual int numRows() = 0;
     virtual QString lastDebug() = 0;
     virtual unsigned long mysqlEscapeString(QByteArray& to, QByteArray& from, unsigned long length) = 0;
+
+    /*! \brief Like statusQuery(), but also returns the columns of the first
+        row, the status first. For a procedure whose only result is one
+        status row that carries further values. The default returns no row.
+    */
+    virtual int           statusQueryRow( const QStringList& arguments, QStringList& firstRow )
+    {
+       firstRow.clear();
+       return statusQuery( arguments );
+    }
+
+    /*! \brief Like statusQueryRow(), and when the status is zero also returns
+        the rows of the next result set. For a procedure that answers a status
+        row followed by a list. The default returns no rows.
+    */
+    virtual int statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows )
+    {
+       rows.clear();
+       return statusQueryRow( arguments, firstRow );
+    }
 };
 
 /*! \brief One write's part in a transaction on an IUS_DB2 connection.

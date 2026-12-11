@@ -17,6 +17,7 @@
 #include "us_rotor_gui.h"
 #include "us_run_details2.h"
 #include "us_select_item.h"
+#include "us_shared_run.h"
 #include "us_sleep.h"
 #include "us_solution_gui.h"
 #include "us_table.h"
@@ -31,6 +32,22 @@
 #ifndef DbgLv
 #define DbgLv(a) if(dbg_level>=a)qDebug()
 #endif
+
+// The signed-in person as the server reports it: id, and "last, first"
+static bool signedInUser( IUS_DB2* dbP, QString* idText, QString* name )
+{
+   QStringList uq;
+   uq << "get_user_info";
+   dbP->query( uq );
+   if ( !dbP->next() )
+   {
+      return false;
+   }
+
+   *idText = dbP->value( 0 ).toString();
+   *name   = dbP->value( 2 ).toString() + ", " + dbP->value( 1 ).toString();
+   return true;
+}
 
 // Constructor:  build the main layout with tab widget panels
 US_ExperimentMain::US_ExperimentMain() : US_Widgets()
@@ -183,6 +200,10 @@ void US_ExperimentMain::switch_to_run_manager( void )
 void US_ExperimentMain::reset( void )
 {
   global_reset = true;
+  reviewed_protoID = 0;
+  reviewed_xml.clear();
+  reviewed_shared = false;
+  reviewed_owner.clear();
 
   // //Clean Reset
   // currProto = US_RunProtocol();
@@ -1185,33 +1206,86 @@ void US_ExperGuiGeneral::load_protocol( void )
    hdrs << "Protocol Name"
         << "Created" << ( load_db ? "DbID" : "File Name" );
 
+   // Source of the protocol: own, or shared with the signed-in person
+   bool               from_shared = false;
+   QList<QStringList> shareddata;
+   QString            shared_owner;
+   QString            chosen_inv;
+   if ( load_db && US_SharedRun::listShared( shareddata, dbP.get() ) > 0 )
+   {
+      QMessageBox sbox( this );
+      sbox.setWindowTitle( tr( "Protocol Source" ) );
+      sbox.setText( tr( "Load a protocol from your own protocols,\n"
+                        "or from those shared with you to run?" ) );
+      QPushButton* pb_own    = sbox.addButton( tr( "My protocols" ), QMessageBox::AcceptRole );
+      QPushButton* pb_shared = sbox.addButton( tr( "Shared with me" ), QMessageBox::AcceptRole );
+      sbox.addButton( tr( "Cancel" ), QMessageBox::RejectRole );
+      sbox.exec();
+      if ( sbox.clickedButton() == pb_shared )
+      {
+         from_shared = true;
+      }
+      else if ( sbox.clickedButton() != pb_own )
+      {
+         return;
+      }
+   }
+
    // Select a protocol
-   QString        delete_button = "DELETE";
+   QString     delete_button = "DELETE";
+   QStringList shdrs;
+   shdrs << "Protocol Name" << "Updated" << "DbID" << "Owner";
    //US_SelectItem pdiag( protdata, hdrs, pdtitle, &prx, -2 );
    US_SelectItem* pdiag =
-      new US_SelectItem( protdata, hdrs, pdtitle, &prx, delete_button, -2 ); //ALEXEY <-- with Delete button and functionality
+      from_shared
+         ? new US_SelectItem( shareddata, shdrs, tr( "Select a Shared Protocol (read-only)" ), &prx, -2 )
+         : new US_SelectItem( protdata, hdrs, pdtitle, &prx, delete_button, -2 ); //ALEXEY <-- with Delete button and functionality
 
-   connect( pdiag, &US_SelectItem::accept_deletion, this, &US_ExperGuiGeneral::update_protdata );
+   if ( !from_shared )
+   {
+      connect( pdiag, &US_SelectItem::accept_deletion, this, &US_ExperGuiGeneral::update_protdata );
+   }
 
    if ( pdiag->exec() == QDialog::Accepted )
    { // Accept in dialog:  get selected protocol name and its XML
+      if ( from_shared )
+      { // Read the shared protocol before anything is reset
+         QString rerr;
+         int     sid = shareddata[prx][2].toInt();
+         if ( !US_SharedRun::readShared( sid, &xmlstr, &shared_owner, dbP.get(), &rerr ) )
+         {
+            QMessageBox::critical(
+               this, tr( "Shared Protocol Not Loaded" ), tr( "The shared protocol could not be read:\n%1" ).arg( rerr ) );
+            return;
+         }
+      }
       // One progress dialog, attached to the top-level window, for the whole
       // load
       mainw->load_progress()->setStage( 1, 0, tr( "Loading Protocol" ), tr( "Resetting experiment panels..." ), 100 );
       mainw->load_progress()->setValue( 1 );
-      DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT  prx" << prx << "sel proto" << protdata[prx][0] << "protID" << protdata[prx][2];
+      DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT  prx" << prx << "sel proto" << ( from_shared ? shareddata : protdata )[prx][0] << "protID"
+                 << ( from_shared ? shareddata : protdata )[prx][2];
 
       qDebug() << "In load_protocol: before RESET, currProto->investigator: -- " << currProto->investigator;
       //ALEXEY: need to reset everything:
       mainw->reset();
       qDebug() << "In load_protocol: after RESET, currProto->investigator: -- " << currProto->investigator;
+      // The investigator selected in this panel before the load
+      chosen_inv = le_investigator->text();
 
-      QString pname = protdata[prx][0];
+      QString pname = from_shared ? shareddata[prx][0] : protdata[prx][0];
 
       // Get the protocol XML that matches the selected protocol name
       mainw->load_progress()->setLabelText( tr( "Reading protocol..." ) );
       mainw->load_progress()->setValue( 4 );
-      protoID = US_ProtocolUtil::read_record( pname, &xmlstr, NULL, dbP.get() );
+      if ( from_shared )
+      {
+         protoID = shareddata[prx][2].toInt();
+      }
+      else
+      {
+         protoID = US_ProtocolUtil::read_record( pname, &xmlstr, NULL, dbP.get() );
+      }
       DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT   read_record return len(xml)" << xmlstr.length() << "protoID" << protoID;
 
       le_protocol->setText( pname );
@@ -1234,6 +1308,28 @@ DbgLv(1) << "EGGe:ldPro:  REJECT";
 
    // Initialize the current protocol from the loaded one; set temperature
    mainw->currProto      = mainw->loadProto;
+
+   // What was reviewed; a shared protocol's data owner is the selected investigator
+   mainw->reviewed_protoID = ( load_db && protoID > 0 ) ? protoID : 0;
+   mainw->reviewed_xml     = xmlstr;
+   mainw->reviewed_shared  = from_shared;
+   mainw->reviewed_owner   = shared_owner;
+   if ( from_shared )
+   {
+      // The data owner is the investigator selected before the load
+      QString who = chosen_inv;
+      if ( who.split( ":" )[0].toInt() <= 0 )
+      {
+         QString uid, uname;
+         if ( signedInUser( dbP.get(), &uid, &uname ) )
+         {
+            who = uid + ": " + uname;
+         }
+      }
+      mainw->currProto.investigator = who;
+      le_investigator->setText( who );
+      le_protocol->setToolTip( tr( "Shared protocol %1 from person %2 (read-only)" ).arg( protoID ).arg( shared_owner ) );
+   }
    ct_tempera->setValue( mainw->currProto.temperature );
    ct_tedelay->setValue( mainw->currProto.temeq_delay );
    //ALEXEY: set Project name
@@ -7618,7 +7714,10 @@ DbgLv(1) << "EGUp:svRP:   prnames" << prnames;
    QString old_protoname = protoname;
 //DbgLv(1) << "EGUp:svRP:  protoname" << protoname << "prdats0" << prdats[0];  //ALEXEY: important: this statement caused bug when no protocols existed in the DB
 
-   if ( prnames.contains( protoname ) ||  protoname.trimmed().isEmpty() )
+   // An edited copy of a shared protocol is a new protocol and needs its own name
+   const bool shared_copy = mainw->reviewed_shared;
+
+   if ( prnames.contains( protoname ) || protoname.trimmed().isEmpty() || shared_copy )
    {  // Cannot save until a new protocol name is given
       QString mtitle  = tr( "Protocol Name not New" );
       QString message = tr( "The current Run Protocol cannot be saved until\n"
@@ -7647,7 +7746,7 @@ DbgLv(1) << "EGUp:svRP:   prnames" << prnames;
                                     "characters, underscore or hyphen. It has been changed to:\n  " ) +
                                    newpname );
    }
-   while( prnames.contains( newpname )  ||  newpname.trimmed().isEmpty() )
+   while ( prnames.contains( newpname ) || newpname.trimmed().isEmpty() || ( shared_copy && newpname == old_protoname ) )
    {
       newpname            = QInputDialog::getText( this,
                                tr( "Enter New Run Protocol Name/Description" ),
@@ -7767,6 +7866,13 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
    qDebug() << "Updated proto list: " << prentry;
 
    mainw->updateProtos( prentry );            // Update existing protocols list
+   if ( dbP != NULL )
+   { // The saved copy is the signed-in person's own protocol
+      mainw->reviewed_protoID = idProt;
+      mainw->reviewed_xml     = rpSubmt->us_xml;
+      mainw->reviewed_shared  = false;
+      mainw->reviewed_owner.clear();
+   }
    proto_svd           = true;
    ck_prot_svd->setChecked( true );
 
@@ -8324,7 +8430,23 @@ void US_ExperGuiUpload::submitExperiment_confirm()
     .arg(alias)
     .arg(dbhost)
     .arg(dbport);
-  
+
+  QString op_id;
+  QString op_text;
+  if ( !signedInUser( dbP.get(), &op_id, &op_text ) )
+  {
+     op_text = tr( "unknown" );
+  }
+  info_text += QString( tr( "<br><b>Signed-in operator:</b> %1 <br><b>Experiment data owner:</b> %2" ) )
+                  .arg( op_text )
+                  .arg( currProto->investigator );
+  if ( mainw->reviewed_shared )
+  {
+     info_text += QString( tr( "<br><b>Shared protocol:</b> id %1, owner person %2 (read-only)" ) )
+                     .arg( mainw->reviewed_protoID )
+                     .arg( mainw->reviewed_owner );
+  }
+
   if ( !mainw->usmode )
     {
       info_text  += QString( tr(  "<br><br>"
@@ -9148,8 +9270,69 @@ void US_ExperGuiUpload::submitExperiment_protDev()
 
 
 // Slot to submit the experiment to the Optima DB
+// Accept a shared or delegated run on the server; false means do not submit
+bool US_ExperGuiUpload::acceptSharedRun( void )
+{
+   accept_id = 0;
+
+   US_Passwd pw;
+   US_DB2    db( pw.getPasswd() );
+   if ( db.lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning(
+         this, tr( "Connection Problem" ), tr( "Could not connect to the database to accept the run:\n" ) + db.lastError() );
+      return false;
+   }
+
+   QString uid, uname;
+   int     signed_in = signedInUser( &db, &uid, &uname ) ? uid.toInt() : 0;
+   int     inv_id    = currProto->investigator.split( ":" )[0].toInt();
+
+   // No investigator in the protocol means the signed-in person, as before
+   if ( inv_id <= 0 )
+   {
+      inv_id = signed_in;
+   }
+
+   if ( !US_SharedRun::needsAcceptance( mainw->reviewed_shared, inv_id, signed_in ) )
+   {
+      return true;
+   }
+
+   if ( sibSValue( "general", "dbdisk" ) != "DB" || mainw->reviewed_protoID <= 0 || mainw->reviewed_xml.isEmpty() )
+   {
+      QMessageBox::critical( this,
+                             tr( "Run Not Accepted" ),
+                             tr( "A shared run, or a run for another investigator, needs a protocol\n"
+                                 "loaded from or saved to the database." ) );
+      return false;
+   }
+
+   QString key =
+      QString( "%1|%2|%3" ).arg( mainw->reviewed_protoID ).arg( inv_id ).arg( US_SharedRun::xmlDigest( mainw->reviewed_xml ) );
+   if ( submission_id.isEmpty() || key != submission_key )
+   {
+      submission_id  = US_SharedRun::newSubmissionId();
+      submission_key = key;
+   }
+
+   QString err;
+   if ( !US_SharedRun::accept( mainw->reviewed_protoID, inv_id, submission_id, mainw->reviewed_xml, &accept_id, &db, &err ) )
+   {
+      QMessageBox::critical( this, tr( "Run Not Accepted" ), tr( "The run was not submitted.\n\n%1" ).arg( err ) );
+      return false;
+   }
+
+   return true;
+}
+
 void US_ExperGuiUpload::submitExperiment()
 {
+   // Shared or delegated runs are accepted by the server before anything is written
+   if ( !acceptSharedRun() )
+   {
+      return;
+   }
 
    // //ALEXEY connect to DB AUC: old way
    // US_Passwd pw;
@@ -9183,6 +9366,10 @@ void US_ExperGuiUpload::submitExperiment()
 
 
    QMap <QString, QString > protocol_details;                          // QMap to pass later to US_com_project' Live Updates
+   if ( accept_id > 0 )
+   {
+      protocol_details["acceptID"] = QString::number( accept_id );
+   }
 
    //US_XpnData* xpn_data = new US_XpnData();
    // connected           = xpn_data->connect_data( xpnhost, xpnport, dbname, dbuser,  dbpasw );
@@ -10232,9 +10419,13 @@ void US_ExperGuiUpload::submitExperiment()
 	    Add audit trail who submitted - the owner himself OR an admin on his behalf
        ***/
      }
-      
-   //Finish, emit, switch to 2. LIVE_UPDATE
-   emit expdef_submitted( protocol_details );
+
+     // The attempt is done; the next one gets a new submission id
+     submission_id.clear();
+     submission_key.clear();
+
+     //Finish, emit, switch to 2. LIVE_UPDATE
+     emit expdef_submitted( protocol_details );
 }
 
 void US_ExperGuiUpload::do_accept_reviewers( QMap< QString, QString >& protocol_details  )

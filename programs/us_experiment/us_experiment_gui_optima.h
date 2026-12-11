@@ -986,6 +986,13 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       bool         connected;   // We are Connected to the Optima
       QString      json_upl;    // JSON to upload
 
+      QString                             submission_id;  // Stable id of this submit attempt, reused on retry
+      QString                             submission_key; // Protocol, investigator and digest the id belongs to
+      int                                 accept_id = 0;  // Accepted-run id from the server, 0 if none was needed
+
+      // Accept a shared or delegated run on the server before anything is written
+      bool                                acceptSharedRun( void );
+
       QMap<QString,QString> gmp_submitter_map;
 
       QJsonObject absorbanceObject;
@@ -1148,9 +1155,15 @@ class US_ExperimentMain : public US_Widgets
 
       US_RunProtocol  loadProto;   // Controls as loaded from an RP record
       US_RunProtocol  currProto;   // Current RunProtocol controls
-      US_AnaProfile   currAProf;   // Current AnaProfile controls
-      US_AnaProfile   loadAProf;   // Current AnaProfile controls
-  
+      US_AnaProfile                                   currAProf;   // Current AnaProfile controls
+      US_AnaProfile                                   loadAProf;   // Current AnaProfile controls
+
+      // The protocol as loaded for review, as stored
+      int                                             reviewed_protoID = 0;
+      QString                                         reviewed_xml;
+      bool                                            reviewed_shared = false;
+      QString                                         reviewed_owner;
+
       QPushButton* pb_next;
       QPushButton* pb_prev;
       QPushButton* pb_close;
