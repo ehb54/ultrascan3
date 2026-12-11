@@ -101,8 +101,9 @@ public:
     QString buildSavePayload( int ownerID, const US_Project* stored, bool& changed, QString& error ) const;
 
     //! Saves through the atomic routine; an edit that changes nothing is not sent. A new GUID is used when \p requestKey is empty.
+    //! \p inImport saves inside the caller's open transaction (save_project_in_import).
     SaveResult saveAtomic( IUS_DB2* db, int ownerID, const US_Project* stored = nullptr,
-                           qulonglong expectedRevision = 0, const QString& requestKey = QString() );
+                           qulonglong expectedRevision = 0, const QString& requestKey = QString(), bool inImport = false );
 
     //! \brief    Function to delete the current project from disk, if it exists
     void deleteFromDisk();

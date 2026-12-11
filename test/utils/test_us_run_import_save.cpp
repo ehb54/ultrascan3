@@ -296,3 +296,44 @@ TEST_F( RunImportSaveTest, ScopeReportsATransactionThatCannotStart )
    EXPECT_FALSE( error.isEmpty() );
    EXPECT_FALSE( scope.atomic() );
 }
+
+TEST_F( RunImportSaveTest, TheExperimentsProjectIsSavedThroughTheInImportEntryInTheImportsTransaction )
+{
+   db.txnActive = true;
+   db.rowsFor["project_save_capabilities"] << ( QStringList() << "OK" << "save_project" << "1" )
+                                           << ( QStringList() << "OK" << "save_project_in_import" << "1" );
+   db.rowsFor["save_project_in_import"] << ( QStringList() << "SAVED" << "31" << "aaaaaaaa-1111-2222-3333-444444444444" << "4" );
+   db.fail( "get_projectID_from_GUID", IUS_DB2::NOROWS );
+   db.fail( "get_experiment_info_by_runID", IUS_DB2::NOROWS );
+
+   US_Experiment experiment = sampleExperiment();
+   experiment.project.projectGUID = "aaaaaaaa-1111-2222-3333-444444444444";
+   experiment.project.projectDesc = "Project";
+   experiment.expID               = 0;
+   QVector<SP_SPEEDPROFILE> steps;
+
+   experiment.saveToDB_auto( false, &db, steps, 3 );
+
+   EXPECT_TRUE( db.called.contains( "save_project_in_import" ) );
+   EXPECT_FALSE( db.called.contains( "save_project" ) );
+   EXPECT_FALSE( db.called.contains( "new_project2" ) );
+   EXPECT_EQ( experiment.project.projectID, 31 );
+}
+
+TEST_F( RunImportSaveTest, TheExperimentsProjectKeepsTheLegacyWriterOutsideATransaction )
+{
+   db.rowsFor["project_save_capabilities"] << ( QStringList() << "OK" << "save_project" << "1" )
+                                           << ( QStringList() << "OK" << "save_project_in_import" << "1" );
+   db.fail( "get_projectID_from_GUID", IUS_DB2::NOROWS );
+   db.fail( "get_experiment_info_by_runID", IUS_DB2::NOROWS );
+
+   US_Experiment experiment = sampleExperiment();
+   experiment.project.projectGUID = "aaaaaaaa-1111-2222-3333-444444444444";
+   experiment.expID               = 0;
+   QVector<SP_SPEEDPROFILE> steps;
+
+   experiment.saveToDB_auto( false, &db, steps, 3 );
+
+   EXPECT_TRUE( db.called.contains( "new_project2" ) );
+   EXPECT_FALSE( db.called.contains( "save_project_in_import" ) );
+}

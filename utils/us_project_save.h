@@ -27,6 +27,12 @@ class US_UTIL_EXTERN US_ProjectSave
       //! Asks project_save_capabilities; a missing procedure or a failed call gives Legacy.
       static Mode chooseMode( IUS_DB2* db );
 
+      //! Atomic only for outcome OK and save_project_in_import at this contract version.
+      static Mode modeFromImportCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations );
+
+      //! Asks project_save_capabilities for the in-import entry; a missing procedure or a failed call gives Legacy.
+      static Mode chooseImportMode( IUS_DB2* db );
+
       //! What an edit is based on, read when the project is loaded.
       struct Base
       {
@@ -54,5 +60,9 @@ class US_UTIL_EXTERN US_ProjectSave
 
       //! The desktop save. A project without a valid base is looked up by GUID, edited when stored and created otherwise.
       static Report saveForDesktop( IUS_DB2* db, US_Project& project, const US_Project* original, Base* base );
+
+      //! The project save of a run import, inside the open transaction; the legacy writer when the server lacks the in-import entry.
+      //! A new project is owned by \p ownerID. Returns an IUS_DB2 status; \p error gets the reason of a refusal.
+      static int saveForImport( IUS_DB2* db, US_Project& project, int ownerID, QString* error = nullptr );
 };
 #endif

@@ -653,7 +653,7 @@ QString US_Project::buildSavePayload( int ownerID, const US_Project* stored, boo
 }
 
 US_Project::SaveResult US_Project::saveAtomic( IUS_DB2* db, int ownerID, const US_Project* stored,
-                                               qulonglong expectedRevision, const QString& requestKey )
+                                               qulonglong expectedRevision, const QString& requestKey, bool inImport )
 {
    SaveResult result;
 
@@ -679,7 +679,7 @@ US_Project::SaveResult US_Project::saveAtomic( IUS_DB2* db, int ownerID, const U
    }
 
    QStringList q;
-   q << "save_project"
+   q << ( inImport ? "save_project_in_import" : "save_project" )
      << "1"
      << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
      << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )

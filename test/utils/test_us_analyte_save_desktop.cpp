@@ -327,3 +327,58 @@ TEST_F( AnalyteSaveDesktop, AnAnalyteWithoutAGuidIsNotSent )
    EXPECT_FALSE( s.called( "save_analyte" ) );
    EXPECT_TRUE( r.text.contains( "GUID" ) );
 }
+
+TEST( AnalyteSaveMode, TheImportEntryIsChosenOnItsOwnOperation )
+{
+   EXPECT_EQ( US_AnalyteSave::Atomic, US_AnalyteSave::modeFromImportCapabilities( true, "OK", { { "save_analyte_in_import", 1 } } ) );
+   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::modeFromImportCapabilities( true, "OK", { { "save_analyte", 1 } } ) );
+   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::modeFromImportCapabilities( false, "OK", { { "save_analyte_in_import", 1 } } ) );
+
+   Script atomic;
+   atomic.atomicServer();
+   EXPECT_EQ( US_AnalyteSave::Atomic, US_AnalyteSave::chooseImportMode( &atomic.db ) );
+   Script none;
+   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::chooseImportMode( &none.db ) );
+}
+
+TEST_F( AnalyteSaveDesktop, AnImportSavesThroughTheInImportEntry )
+{
+   Script s;
+   s.atomicServer();
+   s.rows[ "save_analyte_in_import" ] = { { "SAVED", 31, kGuid, 4 } };
+
+   US_Analyte                   analyte = protein();
+   const US_AnalyteSave::Report r       = US_AnalyteSave::saveForDesktop( &s.db, analyte, nullptr, nullptr, QString(), true );
+
+   EXPECT_TRUE( r.stored );
+   EXPECT_EQ( "31", analyte.analyteID.toStdString() );
+   EXPECT_FALSE( s.called( "save_analyte" ) );
+   const QStringList call = s.call( "save_analyte_in_import" );
+   ASSERT_EQ( 5, call.size() );
+   EXPECT_EQ( 23, payloadOf( call )[ "owner_id" ].toInt() );
+}
+
+TEST_F( AnalyteSaveDesktop, AnImportFallsBackToTheLegacyWriterWithoutTheInImportEntry )
+{
+   Script s;
+   s.rows[ "analyte_save_capabilities" ] = { { "OK", "save_analyte", 1 } };
+   s.noRows << "get_analyteID";
+   ON_CALL( s.db, beginTransaction( ::testing::_ ) ).WillByDefault( Return( true ) );
+
+   US_Analyte analyte = protein();
+   US_AnalyteSave::saveForDesktop( &s.db, analyte, nullptr, nullptr, QString(), true );
+
+   EXPECT_FALSE( s.called( "save_analyte_in_import" ) );
+   EXPECT_FALSE( s.called( "save_analyte" ) );
+   EXPECT_TRUE( s.called( "new_analyte" ) );
+}
+
+TEST_F( AnalyteSaveDesktop, ARefusedImportSaveIsNotStored )
+{
+   Script s;
+   s.atomicServer();
+   s.rows[ "save_analyte_in_import" ] = { { "TRANSACTION_LOST", QVariant(), QVariant(), QVariant() } };
+
+   US_Analyte analyte = protein();
+   EXPECT_FALSE( US_AnalyteSave::saveForDesktop( &s.db, analyte, nullptr, nullptr, QString(), true ).stored );
+}

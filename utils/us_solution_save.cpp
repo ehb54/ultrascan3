@@ -212,7 +212,7 @@ US_SolutionSave::Report US_SolutionSave::saveForDesktop( IUS_DB2*           db,
    // The legacy save also wrote the local copy first, and ignored a failure
    solution.saveToDisk();
 
-   const int constituents = solution.saveConstituents( db );
+   const int constituents = solution.saveConstituents( db, context == Import && db->transactionActive() );
    if ( constituents != IUS_DB2::OK )
    {
       return reportForLegacyStatus( constituents, db, context, experimentID, channelID );

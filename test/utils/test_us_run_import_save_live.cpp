@@ -5,10 +5,13 @@
 
 #include "support/scratch_db_fixture.h"
 
+#include "us_analyte.h"
+#include "us_buffer.h"
 #include "us_convert.h"
 #include "us_convertio.h"
 #include "us_db2.h"
 #include "us_experiment.h"
+#include "us_project_save.h"
 #include "us_run_import_save.h"
 #include "us_settings.h"
 #include "us_solution.h"
@@ -30,6 +33,12 @@ const QString kSolution   = "12121212-0000-4000-8000-000000000001";
 const QString kBuffer     = "bbbbbbbb-1111-2222-3333-444444444444";
 const QString kAnalyte    = "cccccccc-1111-2222-3333-444444444444";
 const int     kRun        = 10;
+
+// A project, buffer and analyte no stored record holds, for a solution an import adds.
+const QString kNewProject = "56565656-0000-4000-8000-000000000001";
+const QString kNewBuffer  = "56565656-0000-4000-8000-000000000002";
+const QString kNewAnalyte = "56565656-0000-4000-8000-000000000003";
+const QString kNewSol     = "56565656-0000-4000-8000-000000000004";
 
 class UsRunImportSaveLive : public ScratchDbFixture
 {
@@ -147,6 +156,63 @@ class UsRunImportSaveLive : public ScratchDbFixture
             ++n;
          }
          return list;
+      }
+
+      //! The experiment's project, and a solution with a buffer and an analyte the database does not hold.
+      US_Project newProject()
+      {
+         US_Project p;
+         p.projectGUID = kNewProject;
+         p.projectDesc = "Imported project";
+         p.status      = "submitted";
+         return p;
+      }
+
+      QList<US_Convert::TripleInfo> triplesWithNewConstituents( const QStringList& files )
+      {
+         auto list = triples( files, kNewSol );
+         for ( auto& triple : list )
+         {
+            triple.solution.solutionDesc      = "Imported";
+            triple.solution.buffer.GUID       = kNewBuffer;
+            triple.solution.buffer.description = "Imported buffer";
+            triple.solution.buffer.pH         = 7.4;
+            US_BufferComponent component;
+            component.componentID = "1";
+            component.name        = "Tris";
+            component.unit        = "mM";
+            component.range       = "0-1000 mM";
+            triple.solution.buffer.component << component;
+            triple.solution.buffer.componentIDs << "1";
+            triple.solution.buffer.concentration << 20.0;
+            US_Solution::AnalyteInfo info;
+            info.analyte.analyteGUID  = kNewAnalyte;
+            info.analyte.description  = "Imported analyte";
+            info.analyte.type         = US_Analyte::PROTEIN;
+            info.analyte.sequence     = "ACDEFGHIK";
+            info.analyte.vbar20       = 0.72;
+            info.analyte.mw           = 14300.5;
+            info.amount               = 1.0;
+            triple.solution.analyteInfo << info;
+         }
+         return list;
+      }
+
+      //! How many of the import's new project, buffer, analyte and solution the database holds.
+      QString newRecordCounts()
+      {
+         return scalar( "SELECT CONCAT_WS( '|', "
+                        "( SELECT COUNT(*) FROM project WHERE projectGUID = '" + kNewProject + "' ), "
+                        "( SELECT COUNT(*) FROM buffer WHERE bufferGUID = '" + kNewBuffer + "' ), "
+                        "( SELECT COUNT(*) FROM analyte WHERE analyteGUID = '" + kNewAnalyte + "' ), "
+                        "( SELECT COUNT(*) FROM solution WHERE solutionGUID = '" + kNewSol + "' ) )" );
+      }
+
+      //! The atomic saves the in-import entries recorded.
+      QString atomicRecords()
+      {
+         return scalar( "SELECT COALESCE( GROUP_CONCAT( kind ORDER BY kind ), '-' ) FROM operationRecord "
+                        "WHERE kind IN ( 'project.save', 'buffer.save', 'analyte.save', 'solution.save' )" );
       }
 
       QString dirPath() const
@@ -288,6 +354,77 @@ TEST_F( UsRunImportSaveLive, TheScopeUndoesTheExperimentChangeWithAFailedImport 
    ASSERT_TRUE( scope.rollback( error ) ) << error.toStdString();
 
    EXPECT_EQ( runState(), before ) << "including the experiment label";
+}
+
+TEST_F( UsRunImportSaveLive, ANewProjectBufferAndAnalyteAreRolledBackWithAFailedImport )
+{
+   const QString before = runState();
+   const QString none   = newRecordCounts();
+   auto          exp    = experiment();
+   auto          t      = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
+
+   US_RunImportSave::Scope scope( &db );
+   QString                 error;
+   ASSERT_TRUE( scope.begin( error ) ) << error.toStdString();
+   US_Project project = newProject();
+   ASSERT_EQ( US_ProjectSave::saveForImport( &db, project, 2, &error ), (int) IUS_DB2::OK ) << error.toStdString();
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM project WHERE projectGUID = '" + kNewProject + "'" ), QString( "1" ) ) << "visible inside the transaction";
+
+   const QString written = US_ConvertIO::writeRawDataToDB( exp, t, dirPath(), &db );
+   EXPECT_FALSE( written.isEmpty() );
+   EXPECT_TRUE( db.transactionActive() );
+   EXPECT_EQ( newRecordCounts(), QString( "1|1|1|1" ) ) << "the new constituents were written before the failure";
+   ASSERT_TRUE( scope.rollback( error ) ) << error.toStdString();
+
+   EXPECT_EQ( newRecordCounts(), none );
+   EXPECT_EQ( atomicRecords(), QString( "-" ) ) << "the operation records are undone with them";
+   EXPECT_EQ( runState(), before );
+}
+
+TEST_F( UsRunImportSaveLive, ANewProjectBufferAndAnalyteAreStoredThroughTheInImportEntriesWithASuccessfulImport )
+{
+   auto exp = experiment();
+   auto t   = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
+
+   US_RunImportSave::Scope scope( &db );
+   QString                 error;
+   ASSERT_TRUE( scope.begin( error ) ) << error.toStdString();
+   US_Project project = newProject();
+   ASSERT_EQ( US_ProjectSave::saveForImport( &db, project, 2, &error ), (int) IUS_DB2::OK ) << error.toStdString();
+   const QString written = US_ConvertIO::writeRawDataToDB( exp, t, dirPath(), &db );
+   ASSERT_TRUE( written.isEmpty() ) << written.toStdString();
+   ASSERT_TRUE( scope.commit( error ) ) << error.toStdString();
+
+   EXPECT_FALSE( db.transactionActive() );
+   EXPECT_EQ( newRecordCounts(), QString( "1|1|1|1" ) );
+   EXPECT_EQ( atomicRecords(), QString( "analyte.save,buffer.save,project.save,solution.save" ) ) << "each went through its in-import entry";
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM projectPerson WHERE personID = 2 AND projectID = ( SELECT projectID FROM project WHERE projectGUID = '" +
+                      kNewProject + "' )" ),
+              QString( "1" ) );
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM solutionBuffer WHERE bufferID = ( SELECT bufferID FROM buffer WHERE bufferGUID = '" + kNewBuffer + "' )" ),
+              QString( "1" ) );
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM rawData WHERE experimentID = 10" ), QString( "2" ) );
+}
+
+TEST_F( UsRunImportSaveLive, AServerWithoutTheInImportEntriesStillSavesTheNewRecordsInTheImportsTransaction )
+{
+   ASSERT_TRUE( run( dbName, "DROP PROCEDURE save_project_in_import; DROP PROCEDURE save_buffer_in_import; DROP PROCEDURE save_analyte_in_import; "
+                             "DROP PROCEDURE project_save_capabilities; DROP PROCEDURE buffer_save_capabilities; DROP PROCEDURE analyte_save_capabilities" ) );
+   const QString before = runState();
+   const QString none   = newRecordCounts();
+   auto          exp    = experiment();
+   auto          t      = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
+
+   US_RunImportSave::Scope scope( &db );
+   QString                 error;
+   ASSERT_TRUE( scope.begin( error ) ) << error.toStdString();
+   US_Project project = newProject();
+   ASSERT_EQ( US_ProjectSave::saveForImport( &db, project, 2, &error ), (int) IUS_DB2::OK ) << error.toStdString();
+   EXPECT_FALSE( US_ConvertIO::writeRawDataToDB( exp, t, dirPath(), &db ).isEmpty() );
+   ASSERT_TRUE( scope.rollback( error ) ) << error.toStdString();
+
+   EXPECT_EQ( newRecordCounts(), none ) << "the legacy writers joined the transaction";
+   EXPECT_EQ( runState(), before );
 }
 
 TEST_F( UsRunImportSaveLive, AServerWithoutTheProceduresKeepsTheOldBehavior )

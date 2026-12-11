@@ -328,7 +328,7 @@ US_BufferSave::Result US_BufferSave::save( IUS_DB2* db, const Request& request )
    }
 
    QStringList q;
-   q << "save_buffer"
+   q << ( request.inImport ? "save_buffer_in_import" : "save_buffer" )
      << QString::number( contractVersion )
      << ( request.requestKey.isEmpty() ? US_Util::new_guid() : request.requestKey )
      << ( request.stored == nullptr ? IUS_DB2::nullArgument() : QString::number( request.expectedRevision ) )
@@ -414,6 +414,16 @@ US_BufferSave::Mode US_BufferSave::modeFromCapabilities( bool queried, const QSt
 US_BufferSave::Mode US_BufferSave::chooseMode( IUS_DB2* db )
 {
    return US_Capability::query( db, "buffer_save_capabilities", { Operation( "save_buffer", contractVersion ) } ) ? Atomic : Legacy;
+}
+
+US_BufferSave::Mode US_BufferSave::modeFromImportCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+{
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_buffer_in_import", contractVersion ) } ) ? Atomic : Legacy;
+}
+
+US_BufferSave::Mode US_BufferSave::chooseImportMode( IUS_DB2* db )
+{
+   return US_Capability::query( db, "buffer_save_capabilities", { Operation( "save_buffer_in_import", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 namespace
@@ -522,9 +532,10 @@ US_BufferSave::Report US_BufferSave::saveForDesktop( IUS_DB2*         db,
                                                      US_Buffer&       buffer,
                                                      const US_Buffer* original,
                                                      Base*            base,
-                                                     const QString&   requestKey )
+                                                     const QString&   requestKey,
+                                                     bool             inImport )
 {
-   if ( chooseMode( db ) == Legacy )
+   if ( ( inImport ? chooseImportMode( db ) : chooseMode( db ) ) == Legacy )
    {
       QString   error;
       const int code = buffer.saveToDB( db, "1", &error );
@@ -536,6 +547,7 @@ US_BufferSave::Report US_BufferSave::saveForDesktop( IUS_DB2*         db,
    request.isPrivate  = true;
    request.requestKey = requestKey;
    request.stored     = original;
+   request.inImport   = inImport;
 
    // The description is stored without its manual marker
    const int marker = request.buffer.description.indexOf( "  [M]" );

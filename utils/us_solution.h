@@ -109,8 +109,9 @@ class US_UTIL_EXTERN US_Solution
       bool                   saveToDisk( void );
 
       //! \brief    Stores the buffer and analytes the database does not hold yet.
+      //! \param    inImport Inside a run import's transaction, through the in-import entries when the server has them
       //! \return   OK, NO_BUFFER, NO_ANALYTE or a failed query's status
-      int saveConstituents   ( IUS_DB2* );
+      int saveConstituents   ( IUS_DB2*, bool inImport = false );
 
       //! \brief    Stores a new or changed spectrum of the stored solution.
       //! \return   OK, or DBERROR when the spectrum could not be written

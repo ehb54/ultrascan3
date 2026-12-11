@@ -238,7 +238,7 @@ QString US_AnalyteSave::buildPayload( const US_Analyte& analyte, int ownerID, co
 }
 
 US_AnalyteSave::SaveResult US_AnalyteSave::save( IUS_DB2* db, const US_Analyte& analyte, int ownerID, const US_Analyte* stored,
-                                                 qulonglong expectedRevision, const QString& requestKey )
+                                                 qulonglong expectedRevision, const QString& requestKey, bool inImport )
 {
    SaveResult result;
 
@@ -259,7 +259,7 @@ US_AnalyteSave::SaveResult US_AnalyteSave::save( IUS_DB2* db, const US_Analyte& 
    }
 
    QStringList q;
-   q << "save_analyte"
+   q << ( inImport ? "save_analyte_in_import" : "save_analyte" )
      << "1"
      << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
      << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )
@@ -295,6 +295,16 @@ US_AnalyteSave::Mode US_AnalyteSave::modeFromCapabilities( bool queried, const Q
 US_AnalyteSave::Mode US_AnalyteSave::chooseMode( IUS_DB2* db )
 {
    return US_Capability::query( db, "analyte_save_capabilities", { Operation( "save_analyte", contractVersion ) } ) ? Atomic : Legacy;
+}
+
+US_AnalyteSave::Mode US_AnalyteSave::modeFromImportCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+{
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_analyte_in_import", contractVersion ) } ) ? Atomic : Legacy;
+}
+
+US_AnalyteSave::Mode US_AnalyteSave::chooseImportMode( IUS_DB2* db )
+{
+   return US_Capability::query( db, "analyte_save_capabilities", { Operation( "save_analyte_in_import", contractVersion ) } ) ? Atomic : Legacy;
 }
 
 namespace
@@ -395,9 +405,9 @@ US_AnalyteSave::Report US_AnalyteSave::reportForResult( const SaveResult& result
 }
 
 US_AnalyteSave::Report US_AnalyteSave::saveForDesktop( IUS_DB2* db, US_Analyte& analyte, const US_Analyte* original, Base* base,
-                                                       const QString& requestKey )
+                                                       const QString& requestKey, bool inImport )
 {
-   if ( chooseMode( db ) == Legacy )
+   if ( ( inImport ? chooseImportMode( db ) : chooseMode( db ) ) == Legacy )
    {
       const int code = analyte.write( true, "", db );
       return reportForLegacyCode( code, analyte.message, db->lastError() );
@@ -425,7 +435,7 @@ US_AnalyteSave::Report US_AnalyteSave::saveForDesktop( IUS_DB2* db, US_Analyte& 
       revision        = use.revision;
    }
 
-   const SaveResult result = save( db, analyte, ownerID, original, revision, requestKey );
+   const SaveResult result = save( db, analyte, ownerID, original, revision, requestKey, inImport );
    const Report     report = reportForResult( result );
    if ( !report.stored )
    {

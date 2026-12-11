@@ -347,3 +347,80 @@ TEST_F( ProjectSaveDesktop, ABaseOfAnotherProjectIsNotUsed )
    EXPECT_TRUE( US_ProjectSave::saveForDesktop( &s.db, p, &original, &base ).stored );
    EXPECT_EQ( "create", payloadOf( s.call( "save_project" ) )[ "intent" ].toString().toStdString() );
 }
+
+TEST( ProjectSaveMode, TheImportEntryIsChosenOnItsOwnOperation )
+{
+   EXPECT_EQ( US_ProjectSave::Atomic, US_ProjectSave::modeFromImportCapabilities( true, "OK", { { "save_project_in_import", 1 } } ) );
+   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::modeFromImportCapabilities( true, "OK", { { "save_project", 1 } } ) );
+   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::modeFromImportCapabilities( false, "OK", { { "save_project_in_import", 1 } } ) );
+
+   Script atomic;
+   atomic.atomicServer();
+   EXPECT_EQ( US_ProjectSave::Atomic, US_ProjectSave::chooseImportMode( &atomic.db ) );
+
+   Script none;
+   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::chooseImportMode( &none.db ) );
+}
+
+TEST_F( ProjectSaveDesktop, AnImportCreatesThroughTheInImportEntryForTheGivenOwner )
+{
+   Script s;
+   s.atomicServer();
+   s.noRows << "get_projectID_from_GUID";
+   s.rows[ "save_project_in_import" ] = { { "SAVED", 31, kGuid, 4 } };
+
+   US_Project p      = project();
+   const int  status = US_ProjectSave::saveForImport( &s.db, p, 41 );
+
+   EXPECT_EQ( IUS_DB2::OK, status );
+   EXPECT_FALSE( s.called( "save_project" ) );
+   EXPECT_FALSE( s.called( "new_project2" ) );
+   const QStringList call = s.call( "save_project_in_import" );
+   ASSERT_EQ( 5, call.size() );
+   EXPECT_TRUE( IUS_DB2::isNullArgument( call[ 3 ] ) );
+   EXPECT_EQ( 41, payloadOf( call )[ "owner_id" ].toInt() );
+   EXPECT_EQ( 31, p.projectID );
+}
+
+TEST_F( ProjectSaveDesktop, AnImportOfAStoredProjectEditsItWithItsRevisionAndKeepsItsOwner )
+{
+   Script s;
+   s.atomicServer();
+   s.storedProject( 12, 5, 77 );
+   s.rows[ "save_project_in_import" ] = { { "SAVED", 12, kGuid, 78 } };
+
+   US_Project p = project();
+   p.notes      = "new notes";
+   EXPECT_EQ( IUS_DB2::OK, US_ProjectSave::saveForImport( &s.db, p, 41 ) );
+
+   const QStringList call = s.call( "save_project_in_import" );
+   EXPECT_EQ( "77", call[ 3 ].toStdString() );
+   EXPECT_EQ( 5, payloadOf( call )[ "owner_id" ].toInt() );
+}
+
+TEST_F( ProjectSaveDesktop, AnImportFallsBackToTheLegacyWriterWithoutTheInImportEntry )
+{
+   Script s;
+   s.rows[ "project_save_capabilities" ] = { { "OK", "save_project", 1 } };
+   s.noRows << "get_projectID_from_GUID";
+
+   US_Project p = project();
+   EXPECT_EQ( IUS_DB2::OK, US_ProjectSave::saveForImport( &s.db, p, 41 ) );
+
+   EXPECT_FALSE( s.called( "save_project_in_import" ) );
+   EXPECT_FALSE( s.called( "save_project" ) );
+   EXPECT_EQ( "41", s.call( "new_project2" ).last().toStdString() );
+}
+
+TEST_F( ProjectSaveDesktop, ARefusedImportSaveReportsAFailureWithItsReason )
+{
+   Script s;
+   s.atomicServer();
+   s.noRows << "get_projectID_from_GUID";
+   s.rows[ "save_project_in_import" ] = { { "NOT_PERMITTED", QVariant(), QVariant(), QVariant() } };
+
+   US_Project p = project();
+   QString    error;
+   EXPECT_EQ( IUS_DB2::NO_PROJECT, US_ProjectSave::saveForImport( &s.db, p, 41, &error ) );
+   EXPECT_TRUE( error.contains( "not permitted" ) ) << error.toStdString();
+}

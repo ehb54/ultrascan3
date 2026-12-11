@@ -370,3 +370,125 @@ TEST_F( SolutionSaveDesktop, AnUnknownOutcomeKeepsTheRequestKeyForARetry )
    EXPECT_FALSE( r.stored );
    EXPECT_TRUE( r.keepKey );
 }
+
+namespace
+{
+void atomicConstituentServer( Script& s )
+{
+   s.atomicServer();
+   s.rows[ "buffer_save_capabilities" ]  = { { "OK", "save_buffer", 1 }, { "OK", "save_buffer_in_import", 1 } };
+   s.rows[ "analyte_save_capabilities" ] = { { "OK", "save_analyte", 1 }, { "OK", "save_analyte_in_import", 1 } };
+   s.rows[ "save_solution_in_import" ]   = { { "SAVED", 31, kSolution, 4 } };
+   s.rows[ "save_buffer_in_import" ]     = { { "SAVED", 8, kBuffer, 4 } };
+   s.rows[ "save_analyte_in_import" ]    = { { "SAVED", 9, kAnalyte, 4 } };
+   s.noRows << "get_bufferID" << "get_analyteID";
+}
+
+US_Solution newConstituentSolution()
+{
+   US_Solution solution                = makeSolution();
+   solution.buffer.description         = "Tris";
+   solution.buffer.pH                  = 7.4;
+   solution.buffer.compressibility     = 4.5e-6;
+   solution.buffer.density             = 1.0;
+   solution.buffer.viscosity           = 1.0;
+   US_BufferComponent component;
+   component.componentID = "1";
+   component.name        = "Tris";
+   component.unit        = "mM";
+   component.range       = "0-1000 mM";
+   solution.buffer.component << component;
+   solution.buffer.componentIDs << "1";
+   solution.buffer.concentration << 20.0;
+   solution.analyteInfo[ 0 ].analyte.description = "Lysozyme";
+   solution.analyteInfo[ 0 ].analyte.sequence    = "ACDEFGHIK";
+   solution.analyteInfo[ 0 ].analyte.type        = US_Analyte::PROTEIN;
+   solution.analyteInfo[ 0 ].analyte.vbar20      = 0.72;
+   solution.analyteInfo[ 0 ].analyte.mw          = 14300.5;
+   return solution;
+}
+} // namespace
+
+TEST_F( SolutionSaveDesktop, AMissingBufferAndAnalyteOfAnImportAreSavedThroughTheInImportEntries )
+{
+   Script s;
+   atomicConstituentServer( s );
+   ON_CALL( s.db, transactionActive() ).WillByDefault( Return( true ) );
+
+   US_Solution solution = newConstituentSolution();
+   const auto  r        = save( s, solution, nullptr, nullptr, US_SolutionSave::Import );
+
+   EXPECT_TRUE( r.stored ) << r.text.toStdString() << " status " << r.status << " calls " << s.names().join( "," ).toStdString();
+   EXPECT_TRUE( s.called( "save_buffer_in_import" ) );
+   EXPECT_TRUE( s.called( "save_analyte_in_import" ) );
+   EXPECT_TRUE( s.called( "save_solution_in_import" ) );
+   for ( const char* standalone : { "save_buffer", "save_analyte", "save_solution", "new_analyte" } )
+   {
+      EXPECT_FALSE( s.called( standalone ) ) << standalone;
+   }
+}
+
+TEST_F( SolutionSaveDesktop, AnImportOutsideATransactionKeepsTheLegacyBufferAndAnalyteWriters )
+{
+   Script s;
+   atomicConstituentServer( s );
+   s.rows[ "save_solution" ] = { { "SAVED", 31, kSolution, 4 } };
+   ON_CALL( s.db, beginTransaction( _ ) ).WillByDefault( Return( true ) );
+   ON_CALL( s.db, commitTransaction( _ ) ).WillByDefault( Return( true ) );
+
+   US_Solution solution = newConstituentSolution();
+   save( s, solution, nullptr, nullptr, US_SolutionSave::Import );
+
+   EXPECT_FALSE( s.called( "save_buffer_in_import" ) );
+   EXPECT_FALSE( s.called( "save_analyte_in_import" ) );
+   EXPECT_FALSE( s.called( "save_buffer" ) );
+   EXPECT_TRUE( s.called( "new_buffer" ) );
+   EXPECT_TRUE( s.called( "new_analyte" ) );
+}
+
+TEST_F( SolutionSaveDesktop, AnImportOfAServerWithoutTheConstituentEntriesUsesTheLegacyWritersInTheTransaction )
+{
+   Script s;
+   atomicConstituentServer( s );
+   s.rows[ "buffer_save_capabilities" ]  = { { "OK", "save_buffer", 1 } };
+   s.rows[ "analyte_save_capabilities" ] = { { "OK", "save_analyte", 1 } };
+   ON_CALL( s.db, transactionActive() ).WillByDefault( Return( true ) );
+   ON_CALL( s.db, beginTransaction( _ ) ).WillByDefault( Return( true ) );
+
+   US_Solution solution = newConstituentSolution();
+   save( s, solution, nullptr, nullptr, US_SolutionSave::Import );
+
+   EXPECT_FALSE( s.called( "save_buffer_in_import" ) );
+   EXPECT_FALSE( s.called( "save_analyte_in_import" ) );
+   EXPECT_TRUE( s.called( "new_analyte" ) );
+}
+
+TEST_F( SolutionSaveDesktop, AnImportBufferThatTheServerRefusesIsReportedAsAMissingBuffer )
+{
+   Script s;
+   atomicConstituentServer( s );
+   s.rows[ "save_buffer_in_import" ] = { { "COMPONENT_NOT_FOUND", QVariant(), QVariant(), QVariant() } };
+   ON_CALL( s.db, transactionActive() ).WillByDefault( Return( true ) );
+
+   US_Solution solution = newConstituentSolution();
+   const auto  r        = save( s, solution, nullptr, nullptr, US_SolutionSave::Import );
+
+   EXPECT_FALSE( r.stored );
+   EXPECT_EQ( IUS_DB2::NO_BUFFER, r.status );
+   EXPECT_FALSE( s.called( "save_solution_in_import" ) );
+}
+
+TEST_F( SolutionSaveDesktop, AnImportAnalyteThatTheServerRefusesIsReportedAsAMissingAnalyte )
+{
+   Script s;
+   atomicConstituentServer( s );
+   s.rows[ "save_analyte_in_import" ] = { { "TRANSACTION_LOST", QVariant(), QVariant(), QVariant() } };
+   ON_CALL( s.db, transactionActive() ).WillByDefault( Return( true ) );
+
+   US_Solution solution = newConstituentSolution();
+   const auto  r        = save( s, solution, nullptr, nullptr, US_SolutionSave::Import );
+
+   EXPECT_FALSE( r.stored );
+   EXPECT_EQ( IUS_DB2::NO_ANALYTE, r.status );
+   EXPECT_FALSE( s.called( "save_solution_in_import" ) );
+}

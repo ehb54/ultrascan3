@@ -5,6 +5,8 @@
 #include "us_solution.h"
 #include "us_buffer.h"
 #include "us_analyte.h"
+#include "us_analyte_save.h"
+#include "us_buffer_save.h"
 #include "us_datafiles.h"
 #include "us_eprofile.h"
 
@@ -412,7 +414,7 @@ bool US_Solution::saveToDisk( void )
 }
 
 // Stores the buffer and analytes the database does not hold yet
-int US_Solution::saveConstituents( IUS_DB2* db )
+int US_Solution::saveConstituents( IUS_DB2* db, bool inImport )
 {
    QStringList q;
    int status;
@@ -431,10 +433,20 @@ qDebug() << "SolSvDB: bufID stat" << status;
       {
          // -6: the buffer is committed and only its local disk copy failed,
          // so the solution can still link to it.
-         const int bufferResult = buffer.saveToDB( db, QString::number( 1 ) ); // 1 = private
-         if ( bufferResult < 0 && bufferResult != -6 )
+         if ( inImport )
          {
-            return IUS_DB2::NO_BUFFER;
+            if ( !US_BufferSave::saveForDesktop( db, buffer, nullptr, nullptr, QString(), true ).stored )
+            {
+               return IUS_DB2::NO_BUFFER;
+            }
+         }
+         else
+         {
+            const int bufferResult = buffer.saveToDB( db, QString::number( 1 ) ); // 1 = private
+            if ( bufferResult < 0 && bufferResult != -6 )
+            {
+               return IUS_DB2::NO_BUFFER;
+            }
          }
       }
 
@@ -454,7 +466,9 @@ qDebug() << "SolSvDB: bufID stat" << status;
 qDebug() << "SolSvDB: anaID stat" << status;
       if ( status == IUS_DB2::NOROWS )
       {
-         if ( newInfo.analyte.write( true, "", db ) != IUS_DB2::OK )
+         const bool written = inImport ? US_AnalyteSave::saveForDesktop( db, newInfo.analyte, nullptr, nullptr, QString(), true ).stored
+                                       : newInfo.analyte.write( true, "", db ) == IUS_DB2::OK;
+         if ( !written )
          {
             return IUS_DB2::NO_ANALYTE;
          }

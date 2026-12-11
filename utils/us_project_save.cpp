@@ -12,6 +12,16 @@ US_ProjectSave::Mode US_ProjectSave::chooseMode( IUS_DB2* db )
    return US_Capability::query( db, "project_save_capabilities", { Operation( "save_project", contractVersion ) } ) ? Atomic : Legacy;
 }
 
+US_ProjectSave::Mode US_ProjectSave::modeFromImportCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+{
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_project_in_import", contractVersion ) } ) ? Atomic : Legacy;
+}
+
+US_ProjectSave::Mode US_ProjectSave::chooseImportMode( IUS_DB2* db )
+{
+   return US_Capability::query( db, "project_save_capabilities", { Operation( "save_project_in_import", contractVersion ) } ) ? Atomic : Legacy;
+}
+
 namespace
 {
    US_ProjectSave::Base readStored( IUS_DB2* db, int projectID )
@@ -114,6 +124,79 @@ US_ProjectSave::Report US_ProjectSave::reportForResult( const US_Project::SaveRe
    return report;
 }
 
+namespace
+{
+   // The atomic save from the lookup on; a project without a valid base is looked up by GUID.
+   US_ProjectSave::Report saveAtomically( IUS_DB2* db, US_Project& project, const US_Project* original, US_ProjectSave::Base* base, int newOwnerID,
+                                          bool inImport )
+   {
+      using Base = US_ProjectSave::Base;
+      // The legacy save writes the disk copy first and does not count it as a database save
+      project.saveToDisk();
+      if ( project.saveStatus == US_Project::BOTH )
+      {
+         project.saveStatus = US_Project::HD_ONLY;
+      }
+
+      US_Project        fresh;
+      const US_Project* stored = original;
+      Base              use;
+      if ( original != nullptr && base != nullptr && base->valid && original->projectGUID == project.projectGUID )
+      {
+         use = *base;
+      }
+      else
+      {
+         stored = nullptr;
+         db->query( QStringList{ "get_projectID_from_GUID", project.projectGUID } );
+         const int lookup = db->lastErrno();
+         if ( lookup == IUS_DB2::OK )
+         {
+            int  id = 0;
+            bool ok = false;
+            if ( db->next() )
+            {
+               id = db->value( 0 ).toInt( &ok );
+            }
+            if ( !ok || id <= 0 )
+            {
+               return US_ProjectSave::reportForLegacyStatus( IUS_DB2::NO_PROJECT, QString() );
+            }
+            use = readStored( db, id );
+            if ( fresh.readFromDB( id, db ) != IUS_DB2::OK || !use.valid )
+            {
+               return failure( QObject::tr( "The project could not be read to save the change:\n" ) + db->lastError() );
+            }
+            stored = &fresh;
+            if ( base != nullptr )
+            {
+               *base = use;
+            }
+         }
+         else if ( lookup != IUS_DB2::NOROWS )
+         {
+            return US_ProjectSave::reportForLegacyStatus( lookup, db->lastError() );
+         }
+      }
+
+      const int ownerID = stored == nullptr ? newOwnerID : use.ownerID;
+
+      const US_Project::SaveResult result = project.saveAtomic( db, ownerID, stored, use.revision, QString(), inImport );
+      const US_ProjectSave::Report report = US_ProjectSave::reportForResult( result );
+      if ( result.stored() )
+      {
+         project.saveStatus = US_Project::BOTH;
+         if ( base != nullptr )
+         {
+            base->valid    = true;
+            base->ownerID  = ownerID;
+            base->revision = result.revision;
+         }
+      }
+      return report;
+   }
+} // namespace
+
 US_ProjectSave::Report US_ProjectSave::saveForDesktop( IUS_DB2* db, US_Project& project, const US_Project* original, Base* base )
 {
    if ( chooseMode( db ) == Legacy )
@@ -121,68 +204,29 @@ US_ProjectSave::Report US_ProjectSave::saveForDesktop( IUS_DB2* db, US_Project& 
       const int status = project.saveToDB( db );
       return reportForLegacyStatus( status, db->lastError() );
    }
+   return saveAtomically( db, project, original, base, US_Settings::us_inv_ID(), false );
+}
 
-   // The legacy save writes the disk copy first and does not count it as a database save
-   project.saveToDisk();
-   if ( project.saveStatus == US_Project::BOTH )
+int US_ProjectSave::saveForImport( IUS_DB2* db, US_Project& project, int ownerID, QString* error )
+{
+   if ( error != nullptr )
    {
-      project.saveStatus = US_Project::HD_ONLY;
+      error->clear();
+   }
+   if ( chooseImportMode( db ) == Legacy )
+   {
+      return project.saveToDB_auto( ownerID, db );
    }
 
-   US_Project         fresh;
-   const US_Project*  stored = original;
-   Base               use;
-   if ( original != nullptr && base != nullptr && base->valid && original->projectGUID == project.projectGUID )
+   const Report report = saveAtomically( db, project, nullptr, nullptr, ownerID, true );
+   if ( report.stored )
    {
-      use = *base;
+      return IUS_DB2::OK;
    }
-   else
+   if ( error != nullptr )
    {
-      stored = nullptr;
-      db->query( QStringList{ "get_projectID_from_GUID", project.projectGUID } );
-      const int lookup = db->lastErrno();
-      if ( lookup == IUS_DB2::OK )
-      {
-         int       id = 0;
-         bool      ok = false;
-         if ( db->next() )
-         {
-            id = db->value( 0 ).toInt( &ok );
-         }
-         if ( !ok || id <= 0 )
-         {
-            return reportForLegacyStatus( IUS_DB2::NO_PROJECT, QString() );
-         }
-         use = readStored( db, id );
-         if ( fresh.readFromDB( id, db ) != IUS_DB2::OK || !use.valid )
-         {
-            return failure( QObject::tr( "The project could not be read to save the change:\n" ) + db->lastError() );
-         }
-         stored = &fresh;
-         if ( base != nullptr )
-         {
-            *base = use;
-         }
-      }
-      else if ( lookup != IUS_DB2::NOROWS )
-      {
-         return reportForLegacyStatus( lookup, db->lastError() );
-      }
+      *error = report.text;
    }
-
-   const int ownerID = stored == nullptr ? US_Settings::us_inv_ID() : use.ownerID;
-
-   const US_Project::SaveResult result = project.saveAtomic( db, ownerID, stored, use.revision );
-   const Report                 report = reportForResult( result );
-   if ( result.stored() )
-   {
-      project.saveStatus = US_Project::BOTH;
-      if ( base != nullptr )
-      {
-         base->valid    = true;
-         base->ownerID  = ownerID;
-         base->revision = result.revision;
-      }
-   }
-   return report;
+   const int dbStatus = db->lastErrno();
+   return dbStatus != IUS_DB2::OK && dbStatus != IUS_DB2::NOROWS ? dbStatus : IUS_DB2::NO_PROJECT;
 }

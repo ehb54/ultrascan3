@@ -40,6 +40,7 @@ class US_UTIL_EXTERN US_BufferSave
             bool             storedPrivate{ true };  //!< The stored privacy, for an edit.
             qulonglong       expectedRevision{ 0 }; //!< The revision the edit is based on; unused for a create.
             QString          requestKey;             //!< A GUID to retry a request under; a new one when empty.
+            bool             inImport{ false };      //!< Save inside the caller's open transaction (save_buffer_in_import).
       };
 
       //! Result of a save; the error text carries no record contents.
@@ -75,6 +76,12 @@ class US_UTIL_EXTERN US_BufferSave
       //! Asks buffer_save_capabilities; a missing procedure or a failed call gives Legacy.
       static Mode chooseMode( IUS_DB2* db );
 
+      //! Atomic only for outcome OK and save_buffer_in_import at this contract version.
+      static Mode modeFromImportCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations );
+
+      //! Asks buffer_save_capabilities for the in-import entry; a missing procedure or a failed call gives Legacy.
+      static Mode chooseImportMode( IUS_DB2* db );
+
       //! What an edit is based on, read when the buffer is loaded.
       struct Base
       {
@@ -104,11 +111,13 @@ class US_UTIL_EXTERN US_BufferSave
 
       //! The desktop save: atomic or legacy as the server allows, then the spectrum and the local copy.
       //! A new buffer is saved private for the investigator in the settings.
+      //! \p inImport saves inside the caller's open transaction, through save_buffer_in_import when the server has it.
       static Report saveForDesktop( IUS_DB2*        db,
                                     US_Buffer&      buffer,
                                     const US_Buffer* original,
                                     Base*           base,
-                                    const QString&  requestKey = QString() );
+                                    const QString&  requestKey = QString(),
+                                    bool            inImport   = false );
 
       //! Map the database's outcome name to a status. An unknown name is DbFailed.
       static Status statusFromOutcome( const QString& outcome );

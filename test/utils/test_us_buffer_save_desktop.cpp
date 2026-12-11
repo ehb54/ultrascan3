@@ -379,3 +379,57 @@ TEST_F( BufferSaveDesktop, ABufferThatFailsValidationIsNotSent )
    EXPECT_FALSE( s.called( "save_buffer" ) );
    EXPECT_TRUE( r.text.contains( "description" ) );
 }
+
+TEST( BufferSaveMode, TheImportEntryIsChosenOnItsOwnOperation )
+{
+   EXPECT_EQ( US_BufferSave::Atomic, US_BufferSave::modeFromImportCapabilities( true, "OK", { { "save_buffer_in_import", 1 } } ) );
+   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::modeFromImportCapabilities( true, "OK", { { "save_buffer", 1 } } ) );
+   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::modeFromImportCapabilities( false, "OK", { { "save_buffer_in_import", 1 } } ) );
+
+   Script atomic;
+   atomic.atomicServer();
+   EXPECT_EQ( US_BufferSave::Atomic, US_BufferSave::chooseImportMode( &atomic.db ) );
+   Script none;
+   EXPECT_EQ( US_BufferSave::Legacy, US_BufferSave::chooseImportMode( &none.db ) );
+}
+
+TEST_F( BufferSaveDesktop, AnImportSavesThroughTheInImportEntry )
+{
+   Script s;
+   s.atomicServer();
+   s.rows[ "save_buffer_in_import" ] = { { "SAVED", 31, kGuid, 4 } };
+
+   US_Buffer                   buffer = recipe();
+   const US_BufferSave::Report r      = US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr, QString(), true );
+
+   EXPECT_TRUE( r.stored );
+   EXPECT_EQ( "31", buffer.bufferID.toStdString() );
+   EXPECT_FALSE( s.called( "save_buffer" ) );
+   const QStringList call = s.call( "save_buffer_in_import" );
+   ASSERT_EQ( 5, call.size() );
+   EXPECT_EQ( 23, payloadOf( call )[ "owner_id" ].toInt() );
+}
+
+TEST_F( BufferSaveDesktop, AnImportFallsBackToTheLegacyWriterWithoutTheInImportEntry )
+{
+   Script s;
+   s.rows[ "buffer_save_capabilities" ] = { { "OK", "save_buffer", 1 } };
+   s.failing << "get_bufferID";
+
+   US_Buffer buffer = recipe();
+   US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr, QString(), true );
+
+   EXPECT_TRUE( s.called( "get_bufferID" ) );
+   EXPECT_FALSE( s.called( "save_buffer_in_import" ) );
+   EXPECT_FALSE( s.called( "save_buffer" ) );
+}
+
+TEST_F( BufferSaveDesktop, ARefusedImportSaveIsNotStored )
+{
+   Script s;
+   s.atomicServer();
+   s.rows[ "save_buffer_in_import" ] = { { "TRANSACTION_LOST", QVariant(), QVariant(), QVariant() } };
+
+   US_Buffer buffer = recipe();
+   EXPECT_FALSE( US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr, QString(), true ).stored );
+}

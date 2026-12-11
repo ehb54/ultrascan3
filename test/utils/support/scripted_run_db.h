@@ -96,6 +96,7 @@ class ScriptedDb : public StrictMock<US_DB2_Mock>
       QMap<QString, int>         statusFor;
       int                        blobStatus = IUS_DB2::OK;
       int                        insertID   = 55;
+      QMap<QString, QList<QStringList>> rowsFor; //!< rows a procedure returns
 
    private:
       int scripted( const QString& procedure )
@@ -200,7 +201,6 @@ class ScriptedDb : public StrictMock<US_DB2_Mock>
          return blobStatus;
       }
 
-      QMap<QString, QList<QStringList>> rowsFor;
       QQueue<QStringList>               pending;
       QStringList                       current;
       int                               errno_ = IUS_DB2::OK;

@@ -42,6 +42,12 @@ class US_UTIL_EXTERN US_AnalyteSave
       //! Asks analyte_save_capabilities; a missing procedure or a failed call gives Legacy.
       static Mode chooseMode( IUS_DB2* db );
 
+      //! Atomic only for outcome OK and save_analyte_in_import at this contract version.
+      static Mode modeFromImportCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations );
+
+      //! Asks analyte_save_capabilities for the in-import entry; a missing procedure or a failed call gives Legacy.
+      static Mode chooseImportMode( IUS_DB2* db );
+
       //! What an edit is based on, read when the analyte is loaded.
       struct Base
       {
@@ -68,8 +74,9 @@ class US_UTIL_EXTERN US_AnalyteSave
       static Report reportForResult( const SaveResult& result );
 
       //! The desktop save: atomic or legacy as the server allows, then the local copy. A new analyte is owned by the investigator in the settings.
+      //! \p inImport saves inside the caller's open transaction, through save_analyte_in_import when the server has it.
       static Report saveForDesktop( IUS_DB2* db, US_Analyte& analyte, const US_Analyte* original, Base* base,
-                                    const QString& requestKey = QString() );
+                                    const QString& requestKey = QString(), bool inImport = false );
 
       //! Decimal text of a finite number, as the request carries it. Empty for a non-finite number.
       static QString formatDecimal( double );
@@ -90,7 +97,8 @@ class US_UTIL_EXTERN US_AnalyteSave
 
       //! Saves through the atomic routine; an edit that changes nothing is not sent and no local file is written.
       //! A new GUID is used when \p requestKey is empty.
+      //! \p inImport saves inside the caller's open transaction (save_analyte_in_import).
       static SaveResult save( IUS_DB2* db, const US_Analyte& analyte, int ownerID, const US_Analyte* stored = nullptr,
-                              qulonglong expectedRevision = 0, const QString& requestKey = QString() );
+                              qulonglong expectedRevision = 0, const QString& requestKey = QString(), bool inImport = false );
 };
 #endif
