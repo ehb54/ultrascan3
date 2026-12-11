@@ -31,6 +31,22 @@
 #define DbgLv(a) if(dbg_level>=a)qDebug()
 #endif
 
+// The signed-in person as the server reports it: id, and "last, first"
+static bool signedInUser( IUS_DB2* dbP, QString* idText, QString* name )
+{
+   QStringList uq;
+   uq << "get_user_info";
+   dbP->query( uq );
+   if ( !dbP->next() )
+   {
+      return false;
+   }
+
+   *idText = dbP->value( 0 ).toString();
+   *name   = dbP->value( 2 ).toString() + ", " + dbP->value( 1 ).toString();
+   return true;
+}
+
 // Constructor:  build the main layout with tab widget panels
 US_ExperimentMain::US_ExperimentMain() : US_Widgets()
 {
@@ -1300,25 +1316,21 @@ DbgLv(1) << "EGGe:ldPro:  REJECT";
    // Initialize the current protocol from the loaded one; set temperature
    mainw->currProto      = mainw->loadProto;
 
-   // Remember what was reviewed; for a shared protocol the experiment data
-   // owner is the selected investigator, not the investigator in the XML
+   // What was reviewed; a shared protocol's data owner is the selected investigator
    mainw->reviewed_protoID = ( load_db && protoID > 0 ) ? protoID : 0;
    mainw->reviewed_xml     = xmlstr;
    mainw->reviewed_shared  = from_shared;
    mainw->reviewed_owner   = shared_owner;
    if ( from_shared )
    {
-      // The experiment data owner is the investigator selected before the load,
-      // by default the signed-in person; the investigator in the XML is the owner's
+      // The data owner is the investigator selected before the load
       QString who = chosen_inv;
       if ( who.split( ":" )[0].toInt() <= 0 )
       {
-         QStringList uq;
-         uq << "get_user_info";
-         dbP->query( uq );
-         if ( dbP->next() )
+         QString uid, uname;
+         if ( signedInUser( dbP, &uid, &uname ) )
          {
-            who = dbP->value( 0 ).toString() + ": " + dbP->value( 2 ).toString() + ", " + dbP->value( 1 ).toString();
+            who = uid + ": " + uname;
          }
       }
       mainw->currProto.investigator = who;
@@ -7698,8 +7710,7 @@ DbgLv(1) << "EGUp:svRP:   prnames" << prnames;
    QString old_protoname = protoname;
 //DbgLv(1) << "EGUp:svRP:  protoname" << protoname << "prdats0" << prdats[0];  //ALEXEY: important: this statement caused bug when no protocols existed in the DB
 
-   // An edited copy of a protocol shared by someone else is a new protocol of
-   // the signed-in person, so it needs a name of its own
+   // An edited copy of a shared protocol is a new protocol and needs its own name
    const bool shared_copy = mainw->reviewed_shared;
 
    if ( prnames.contains( protoname ) || protoname.trimmed().isEmpty() || shared_copy )
@@ -8401,24 +8412,20 @@ void US_ExperGuiUpload::submitExperiment_confirm()
     .arg(dbhost)
     .arg(dbport);
 
+  QString op_id;
+  QString op_text;
+  if ( !signedInUser( dbP, &op_id, &op_text ) )
   {
-     QString     op_text( tr( "unknown" ) );
-     QStringList uq;
-     uq << "get_user_info";
-     dbP->query( uq );
-     if ( dbP->next() )
-     {
-        op_text = dbP->value( 2 ).toString() + ", " + dbP->value( 1 ).toString();
-     }
-     info_text += QString( tr( "<br><b>Signed-in operator:</b> %1 <br><b>Experiment data owner:</b> %2" ) )
-                     .arg( op_text )
-                     .arg( currProto->investigator );
-     if ( mainw->reviewed_shared )
-     {
-        info_text += QString( tr( "<br><b>Shared protocol:</b> id %1, owner person %2 (read-only)" ) )
-                        .arg( mainw->reviewed_protoID )
-                        .arg( mainw->reviewed_owner );
-     }
+     op_text = tr( "unknown" );
+  }
+  info_text += QString( tr( "<br><b>Signed-in operator:</b> %1 <br><b>Experiment data owner:</b> %2" ) )
+                  .arg( op_text )
+                  .arg( currProto->investigator );
+  if ( mainw->reviewed_shared )
+  {
+     info_text += QString( tr( "<br><b>Shared protocol:</b> id %1, owner person %2 (read-only)" ) )
+                     .arg( mainw->reviewed_protoID )
+                     .arg( mainw->reviewed_owner );
   }
 
   if ( !mainw->usmode )
@@ -9259,10 +9266,8 @@ bool US_ExperGuiUpload::acceptSharedRun( void )
       return false;
    }
 
-   QStringList uq;
-   uq << "get_user_info";
-   db.query( uq );
-   int signed_in = db.next() ? db.value( 0 ).toInt() : 0;
+   QString uid, uname;
+   int     signed_in = signedInUser( &db, &uid, &uname ) ? uid.toInt() : 0;
    int inv_id    = currProto->investigator.split( ":" )[0].toInt();
 
    // No investigator in the protocol means the signed-in person, as before
