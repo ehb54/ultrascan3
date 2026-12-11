@@ -424,7 +424,11 @@ elif [ "$PLATFORM" = "Linux" ]; then
   if [ -x /usr/bin/python3.12 ] && \
      ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
     _PYTHON_SHIM_DIR="$(mktemp -d)"
-    ln -sf /usr/bin/python3.12 "${_PYTHON_SHIM_DIR}/python3"
+    # A wrapper, not a symlink: through a symlink sys.executable would be the
+    # temp path, and pip writes it into the shebang of every script it installs
+    # (sphinx-build), which then breaks once this temp dir is gone.
+    printf '#!/bin/sh\nexec /usr/bin/python3.12 "$@"\n' > "${_PYTHON_SHIM_DIR}/python3"
+    chmod +x "${_PYTHON_SHIM_DIR}/python3"
     export PATH="${_PYTHON_SHIM_DIR}:${PATH}"
     echo "python3 shimmed to: $(python3 --version 2>&1)"
   fi
@@ -787,6 +791,14 @@ _add_user_bin_to_path() {
 # Add user bin dirs to PATH now, before any sphinx check, so that a
 # previously installed sphinx-build is found in CI without .bash_profile.
 _add_user_bin_to_path
+
+# An earlier build.sh could leave a sphinx-build whose shebang names a deleted
+# temporary python3 shim. pip treats it as installed, so reinstall Sphinx to
+# rewrite the script.
+if command -v sphinx-build &>/dev/null && ! sphinx-build --version &>/dev/null; then
+  echo "sphinx-build at $(command -v sphinx-build) does not run - reinstalling Sphinx..."
+  _pip_install --force-reinstall --no-deps -r "$SPHINX_REQUIREMENTS"
+fi
 
 if ! command -v sphinx-build &>/dev/null; then
   echo "sphinx-build not found - attempting to install from requirements.txt..."
