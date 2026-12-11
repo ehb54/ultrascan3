@@ -59,6 +59,7 @@ set(DB_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_buffer_create_live.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_buffer_save_live.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_connect_authenticated.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_gmp_esign_save_live.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_roundtrip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_transactions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_investigator_save_live.cpp
