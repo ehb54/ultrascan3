@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include "us_buffer.h"
+#include "us_buffer_calc.h"
 #include "us_buffer_create.h"
 #include "us_buffer_save.h"
 #include "us_db2.h"
@@ -122,18 +123,21 @@ class UsBufferSaveLive : public ::testing::Test
          return scalar( "SELECT description FROM buffer WHERE bufferGUID = '" + guid + "'" );
       }
 
-      static void addComponent( US_Buffer& b, const QString& id, double conc )
+      void addComponent( US_Buffer& b, const QString& id, double conc )
       {
          US_BufferComponent c;
          c.componentID = id;
-         c.unit        = "mM";
-         c.range       = "0-1000 mM";
+         if ( !c.getInfoFromDB( &db ) )
+         {
+            c.unit  = "mM";
+            c.range = "0-1000 mM";
+         }
          b.component << c;
          b.componentIDs << id;
          b.concentration << conc;
       }
 
-      static US_Buffer recipe( const QString& guid )
+      US_Buffer recipe( const QString& guid )
       {
          US_Buffer b;
          b.GUID            = guid;
@@ -182,8 +186,9 @@ TEST_F( UsBufferSaveLive, CreatesABufferAndTheDesktopReadsItBack )
    EXPECT_EQ( QString( "Tris and salt" ), read.description );
    EXPECT_NEAR( 4.5e-6, read.compressibility, 1e-9 );
    EXPECT_NEAR( 7.4, read.pH, 1e-5 );
-   EXPECT_NEAR( 1.005, read.density, 1e-6 );
-   EXPECT_NEAR( 1.02, read.viscosity, 1e-6 );
+   const US_Buffer settled = recipe( guid );
+   EXPECT_NEAR( US_BufferCalc::density( settled.component, settled.concentration ), read.density, 1e-6 );
+   EXPECT_NEAR( US_BufferCalc::viscosity( settled.component, settled.concentration ), read.viscosity, 1e-5 );
    EXPECT_FALSE( read.manual );
    ASSERT_EQ( 2, read.component.size() );
    EXPECT_EQ( QStringList( { "1", "2" } ), read.componentIDs );
@@ -193,20 +198,77 @@ TEST_F( UsBufferSaveLive, CreatesABufferAndTheDesktopReadsItBack )
    EXPECT_EQ( QString( "1" ), scalar( "SELECT private FROM bufferPerson WHERE bufferID = " + QString::number( r.bufferID ) ) );
 }
 
+// The columns and links a buffer was stored with
+QString storedAs( US_DB2& conn, int id )
+{
+   const auto one = [&]( const QString& sql )
+   {
+      conn.rawQuery( sql );
+      return conn.next() ? conn.value( 0 ).toString() : QString( "<no row>" );
+   };
+   return one( "SELECT CONCAT_WS( '|', description, compressibility, pH, density, viscosity, manual ) FROM buffer WHERE bufferID = " +
+               QString::number( id ) ) +
+          " # " +
+          one( "SELECT GROUP_CONCAT( CONCAT( bufferComponentID, ':', concentration ) ORDER BY bufferComponentID ) FROM bufferLink WHERE bufferID = " +
+               QString::number( id ) );
+}
+
 TEST_F( UsBufferSaveLive, StoresTheSameValuesAsTheLegacyCreate )
 {
-   const US_Buffer legacy = recipe( "bbbbbbbb-1111-2222-3333-444444444442" );
-   int             id     = 0;
-   QString         error;
-   ASSERT_EQ( US_BufferCreate::Created, US_BufferCreate::insertBuffer( &db, legacy, 2, true, id, &error ) ) << error.toStdString();
-   const auto r = US_BufferSave::save( &db, create( recipe( "bbbbbbbb-1111-2222-3333-444444444443" ) ) );
-   ASSERT_EQ( US_BufferSave::Saved, r.status ) << r.error.toStdString();
+   US_BufferCreate::Request legacy;
+   legacy.guid           = "bbbbbbbb-1111-2222-3333-444444444442";
+   legacy.description    = "Tris and salt";
+   legacy.compressibility = 4.5e-6;
+   legacy.pH             = 7.4;
+   legacy.componentIDs   = { "1", "2" };
+   legacy.concentrations = { 20.0, 0.123456 };
+   legacy.actorID        = 2;
+   legacy.ownerID        = 2;
+   const auto made = US_BufferCreate::create( &db, legacy );
+   ASSERT_EQ( US_BufferCreate::Created, made.status ) << made.error.toStdString();
 
-   const QString cols = "CONCAT_WS( '|', description, compressibility, pH, density, viscosity, manual )";
-   EXPECT_EQ( scalar( "SELECT " + cols + " FROM buffer WHERE bufferID = " + QString::number( id ) ).toStdString(),
-              scalar( "SELECT " + cols + " FROM buffer WHERE bufferID = " + QString::number( r.bufferID ) ).toStdString() );
-   const QString links = "SELECT GROUP_CONCAT( CONCAT( bufferComponentID, ':', concentration ) ORDER BY bufferComponentID ) FROM bufferLink WHERE bufferID = ";
-   EXPECT_EQ( scalar( links + QString::number( id ) ).toStdString(), scalar( links + QString::number( r.bufferID ) ).toStdString() );
+   // The density and viscosity the caller carries are not used for a recipe
+   US_Buffer b = recipe( "bbbbbbbb-1111-2222-3333-444444444443" );
+   b.density   = 5.0;
+   b.viscosity = 6.0;
+   const auto r = US_BufferSave::save( &db, create( b ) );
+   ASSERT_EQ( US_BufferSave::Saved, r.status ) << r.error.toStdString();
+   EXPECT_EQ( storedAs( db, made.bufferID ).toStdString(), storedAs( db, r.bufferID ).toStdString() );
+   EXPECT_NE( QString( "1" ), scalar( "SELECT CAST( density AS CHAR ) FROM buffer WHERE bufferID = " + QString::number( r.bufferID ) ) );
+}
+
+TEST_F( UsBufferSaveLive, AnEditOfTheComponentsStoresTheDensityAndViscosityOfTheNewRecipe )
+{
+   const auto one = US_BufferSave::save( &db, create( recipe( "bbbbbbbb-1111-2222-3333-44444444444d" ) ) );
+   ASSERT_EQ( US_BufferSave::Saved, one.status ) << one.error.toStdString();
+   US_Buffer  stored;
+   qulonglong revision = 0;
+   ASSERT_TRUE( reread( &db, one.bufferID, stored, revision ) );
+   const QString before = scalar( "SELECT CONCAT( density, '|', viscosity ) FROM buffer WHERE bufferID = " + QString::number( one.bufferID ) );
+
+   US_Buffer edited = stored;
+   edited.concentration[ 0 ] = 300.0;
+   addComponent( edited, "3", 50.0 );
+   US_BufferSave::Request req = create( edited );
+   req.stored                 = &stored;
+   req.expectedRevision       = revision;
+   const auto e               = US_BufferSave::save( &db, req );
+   ASSERT_EQ( US_BufferSave::Saved, e.status ) << e.error.toStdString();
+
+   US_BufferCreate::Request legacy;
+   legacy.guid            = "bbbbbbbb-1111-2222-3333-44444444444e";
+   legacy.description     = stored.description;
+   legacy.compressibility = stored.compressibility;
+   legacy.pH              = stored.pH;
+   legacy.componentIDs    = { "1", "2", "3" };
+   legacy.concentrations  = { 300.0, 0.123456, 50.0 };
+   legacy.actorID         = 2;
+   legacy.ownerID         = 2;
+   const auto made        = US_BufferCreate::create( &db, legacy );
+   ASSERT_EQ( US_BufferCreate::Created, made.status ) << made.error.toStdString();
+   EXPECT_EQ( storedAs( db, made.bufferID ).toStdString(), storedAs( db, e.bufferID ).toStdString() );
+   EXPECT_NE( before.toStdString(),
+              scalar( "SELECT CONCAT( density, '|', viscosity ) FROM buffer WHERE bufferID = " + QString::number( one.bufferID ) ).toStdString() );
 }
 
 TEST_F( UsBufferSaveLive, ARetryWithTheSameKeyIsReplayed )

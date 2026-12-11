@@ -3,6 +3,7 @@
 
 #include "mock_us_db2.h"
 #include "qt_test_base.h"
+#include "us_buffer_calc.h"
 #include "us_buffer_save.h"
 
 #include <QJsonArray>
@@ -28,6 +29,8 @@ US_BufferComponent comp( const QString& id, const QString& unit = "mM", const QS
    c.name        = "component " + id;
    c.unit        = unit;
    c.range       = range;
+   c.dens_coeff[ 1 ] = 0.002 * id.toInt();
+   c.visc_coeff[ 1 ] = 0.001 * id.toInt();
    return c;
 }
 
@@ -36,6 +39,13 @@ void addComponent( US_Buffer& b, const QString& id, double conc, const QString& 
    b.component << comp( id, "mM", range );
    b.componentIDs << id;
    b.concentration << conc;
+}
+
+// Density and viscosity as the save computes them from the recipe
+void settle( US_Buffer& b )
+{
+   b.density   = US_BufferCalc::density( b.component, b.concentration );
+   b.viscosity = US_BufferCalc::viscosity( b.component, b.concentration );
 }
 
 US_Buffer recipe()
@@ -50,6 +60,7 @@ US_Buffer recipe()
    b.manual          = false;
    addComponent( b, "1", 20.0 );
    addComponent( b, "2", 0.5 );
+   settle( b );
    return b;
 }
 
@@ -158,8 +169,10 @@ TEST( UsBufferSaveValidate, TheBufferFieldsFollowTheNewBufferPanel )
    EXPECT_TRUE( bad( []( US_Buffer& b ) { b.description = "Tris  [M]"; } ) );
    EXPECT_TRUE( bad( []( US_Buffer& b ) { b.pH = std::nan( "" ); } ) );
    EXPECT_TRUE( bad( []( US_Buffer& b ) { b.compressibility = INFINITY; } ) );
-   EXPECT_TRUE( bad( []( US_Buffer& b ) { b.density = std::nan( "" ); } ) );
-   EXPECT_TRUE( bad( []( US_Buffer& b ) { b.viscosity = INFINITY; } ) );
+   // A recipe's density and viscosity are computed, so only a manual buffer's are checked
+   EXPECT_FALSE( bad( []( US_Buffer& b ) { b.density = std::nan( "" ); } ) );
+   EXPECT_TRUE( bad( []( US_Buffer& b ) { b.manual = true; b.component.clear(); b.componentIDs.clear(); b.concentration.clear(); b.density = std::nan( "" ); } ) );
+   EXPECT_TRUE( bad( []( US_Buffer& b ) { b.manual = true; b.component.clear(); b.componentIDs.clear(); b.concentration.clear(); b.viscosity = INFINITY; } ) );
    EXPECT_TRUE( bad( []( US_Buffer& b ) { b.compressibility = 1e39; } ) );
    // The panel puts no bound on pH or on the size of a computed density
    EXPECT_FALSE( bad( []( US_Buffer& b ) { b.pH = 14.5; } ) );
@@ -264,8 +277,8 @@ TEST( UsBufferSavePayload, ACreateCarriesEveryFieldAndComponentInTheLegacyPrecis
    EXPECT_EQ( "Tris and salt", f[ "description" ].toString().toStdString() );
    EXPECT_EQ( "4.5000e-06", f[ "compressibility" ].toString().toStdString() );
    EXPECT_EQ( "7.4000", f[ "ph" ].toString().toStdString() );
-   EXPECT_EQ( "1.005000", f[ "density" ].toString().toStdString() );
-   EXPECT_EQ( "1.02000", f[ "viscosity" ].toString().toStdString() );
+   EXPECT_EQ( QString::number( recipe().density, 'f', 6 ).toStdString(), f[ "density" ].toString().toStdString() );
+   EXPECT_EQ( QString::number( recipe().viscosity, 'f', 5 ).toStdString(), f[ "viscosity" ].toString().toStdString() );
    EXPECT_TRUE( f[ "compressibility" ].isString() );
    EXPECT_EQ( 0, f[ "manual" ].toInt() );
    EXPECT_EQ( 1, f[ "private" ].toInt() );
@@ -327,7 +340,10 @@ TEST( UsBufferSavePayload, AnEditCarriesOnlyTheDifference )
    EXPECT_EQ( 7, p[ "owner_id" ].toInt() );
 
    const QJsonObject f = p[ "fields" ].toObject();
-   EXPECT_EQ( f.keys(), ( QStringList{ "description", "ph", "private" } ) );
+   EXPECT_EQ( f.keys(), ( QStringList{ "density", "description", "ph", "private", "viscosity" } ) );
+   US_Buffer settled = now;
+   settle( settled );
+   EXPECT_EQ( QString::number( settled.density, 'f', 6 ).toStdString(), f[ "density" ].toString().toStdString() );
    EXPECT_EQ( "8.0000", f[ "ph" ].toString().toStdString() );
    EXPECT_EQ( 0, f[ "private" ].toInt() );
 
@@ -356,7 +372,7 @@ TEST( UsBufferSavePayload, ValuesTheStoredColumnHoldsAreNotSentAgain )
    // A FLOAT column keeps single precision: the stored value read back is not the double that was typed
    US_Buffer stored = recipe();
    stored.pH        = static_cast<double>( static_cast<float>( 7.4 ) );
-   stored.density   = static_cast<double>( static_cast<float>( 1.005 ) );
+   stored.density   = static_cast<double>( static_cast<float>( stored.density ) );
    bool    changed  = true;
    QString error;
    US_BufferSave::buildPayload( edit( stored, recipe() ), changed, error );
@@ -377,7 +393,7 @@ TEST( UsBufferSavePayload, ChangingToManualSendsTheFlagAndRemovesTheComponents )
 
 TEST( UsBufferSavePayload, AnUnsendableNumberIsReported )
 {
-   US_Buffer b = recipe();
+   US_Buffer b = manualBuffer();
    b.density   = 1e36; // text longer than the 40 characters the database takes
    bool    changed = true;
    QString error;
@@ -559,4 +575,32 @@ TEST( UsBufferSaveRevision, RefusalsAndFailuresLeaveTheRevisionAlone )
    EXPECT_CALL( failed, lastError() ).WillRepeatedly( Return( QString( "gone" ) ) );
    qulonglong revision = 9;
    EXPECT_EQ( US_BufferSave::DbFailed, US_BufferSave::readRevision( &failed, 12, revision ) );
+}
+
+TEST( UsBufferSavePayload, ADensityAndViscosityGivenForARecipeAreReplacedByTheComputedOnes )
+{
+   US_Buffer b = recipe();
+   b.density   = 9.0;
+   b.viscosity = 8.0;
+   const QJsonObject f = build( create( b ) )[ "fields" ].toObject();
+   EXPECT_EQ( QString::number( recipe().density, 'f', 6 ).toStdString(), f[ "density" ].toString().toStdString() );
+   EXPECT_EQ( QString::number( recipe().viscosity, 'f', 5 ).toStdString(), f[ "viscosity" ].toString().toStdString() );
+   EXPECT_NE( "9.000000", f[ "density" ].toString().toStdString() );
+}
+
+TEST( UsBufferSavePayload, AChangedComponentListSendsTheRecomputedProperties )
+{
+   US_Buffer now = recipe();
+   now.concentration[ 0 ] = 40.0;
+   const QJsonObject f = build( edit( recipe(), now ) )[ "fields" ].toObject();
+   US_Buffer settled = now;
+   settle( settled );
+   EXPECT_EQ( QString::number( settled.density, 'f', 6 ).toStdString(), f[ "density" ].toString().toStdString() );
+}
+
+TEST( UsBufferSavePayload, AManualBufferKeepsTheSuppliedProperties )
+{
+   const QJsonObject f = build( create( manualBuffer() ) )[ "fields" ].toObject();
+   EXPECT_EQ( "1.234567", f[ "density" ].toString().toStdString() );
+   EXPECT_EQ( "0.98765", f[ "viscosity" ].toString().toStdString() );
 }

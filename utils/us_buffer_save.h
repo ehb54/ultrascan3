@@ -72,7 +72,8 @@ class US_UTIL_EXTERN US_BufferSave
       static QString validate( const Request& request );
 
       /*! \brief Builds the request JSON: a create carries every field, an edit only what differs from the
-                 stored buffer. Numbers are written in the precision the legacy procedures store.
+                 stored buffer. Density and viscosity of a recipe are computed from its components, a manual buffer keeps the given ones.
+          Numbers are written in the precision the legacy procedures store.
           \param changed  Set false for an edit that changes nothing; the payload is then empty
           \param error    Set when the buffer cannot be sent
       */

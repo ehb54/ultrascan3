@@ -121,7 +121,8 @@ QString US_BufferSave::validate( const Request& request )
    {
       return QObject::tr( "The description must not end in the manual marker; use the manual flag." );
    }
-   if ( !fitsFloat( b.compressibility ) || !fitsFloat( b.pH ) || !fitsFloat( b.density ) || !fitsFloat( b.viscosity ) )
+   if ( !fitsFloat( b.compressibility ) || !fitsFloat( b.pH ) ||
+        ( b.manual && ( !fitsFloat( b.density ) || !fitsFloat( b.viscosity ) ) ) )
    {
       return QObject::tr( "Compressibility, pH, density and viscosity must be numbers in range." );
    }
@@ -200,6 +201,15 @@ QString US_BufferSave::buildPayload( const Request& request, bool& changed, QStr
    const US_Buffer* stored = request.stored;
    const bool       create = ( stored == nullptr );
 
+   // A recipe's density and viscosity come from its components; a manual buffer keeps the given ones
+   const double density   = b.manual ? b.density : US_BufferCalc::density( b.component, b.concentration );
+   const double viscosity = b.manual ? b.viscosity : US_BufferCalc::viscosity( b.component, b.concentration );
+   if ( !fitsFloat( density ) || !fitsFloat( viscosity ) )
+   {
+      error = "the density or viscosity of the recipe is not a number in range";
+      return QString();
+   }
+
    QJsonObject fields;
    if ( create || b.description != stored->description )
    {
@@ -207,7 +217,8 @@ QString US_BufferSave::buildPayload( const Request& request, bool& changed, QStr
    }
    const auto addNumber = [&]( const char* name, double now, double was, const QString& text )
    {
-      if ( !create && sameFloat( now, was ) )
+      // The stored value is the rounded text as a FLOAT, so either form of the new value may match it
+      if ( !create && ( sameFloat( text.toDouble(), was ) || sameFloat( now, was ) ) )
       {
          return true;
       }
@@ -224,8 +235,8 @@ QString US_BufferSave::buildPayload( const Request& request, bool& changed, QStr
    const double d0 = create ? 0.0 : stored->density;
    const double v0 = create ? 0.0 : stored->viscosity;
    if ( !addNumber( "compressibility", b.compressibility, c0, compressibilityText( b.compressibility ) ) ||
-        !addNumber( "ph", b.pH, p0, phText( b.pH ) ) || !addNumber( "density", b.density, d0, densityText( b.density ) ) ||
-        !addNumber( "viscosity", b.viscosity, v0, viscosityText( b.viscosity ) ) )
+        !addNumber( "ph", b.pH, p0, phText( b.pH ) ) || !addNumber( "density", density, d0, densityText( density ) ) ||
+        !addNumber( "viscosity", viscosity, v0, viscosityText( viscosity ) ) )
    {
       return QString();
    }
