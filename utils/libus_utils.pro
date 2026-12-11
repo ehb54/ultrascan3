@@ -21,6 +21,7 @@ win32 {
 # progressed to a point where us_femglobal can be removed
 
 HEADERS      = us_ana_profile.h   \
+               us_ana_profile_loader.h \
                us_analyte.h       \
                us_analyte_save.h  \
                us_archive.h       \
@@ -111,6 +112,7 @@ HEADERS      = us_ana_profile.h   \
                us_utils_qt.h      
          
 SOURCES      = us_ana_profile.cpp   \
+               us_ana_profile_loader.cpp \
                us_analyte.cpp       \
                us_analyte_save.cpp  \
                us_archive.cpp       \

@@ -14,6 +14,7 @@
 #include <memory>
 
 #include "../us/us_revision.h"
+#include "us_ana_profile_load_gui.h"
 #include "us_calc_matching.h"
 #include "us_calc_range.h"
 #include "us_calc_replicate.h"
@@ -634,46 +635,47 @@ US_ReporterGMP::US_ReporterGMP( QString a_mode ) : US_Widgets()
 //Autoflow: loadRun_auto
 void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details )
 {
-  AProfileGUID       = protocol_details[ "aprofileguid" ];
-  ProtocolName_auto  = protocol_details[ "protocolName" ];
-  invID              = protocol_details[ "invID_passed" ].toInt();
-  runID              = protocol_details[ "runID" ];
-  runName            = protocol_details[ "experimentName" ];
-  FileName           = protocol_details[ "filename" ];
-  intensityID        = protocol_details[ "intensityID" ];
-  AutoflowID_auto    = protocol_details[ "autoflowID" ];
-  analysisIDs        = protocol_details[ "analysisIDs" ];
-  autoflowStatusID   = protocol_details[ "statusID" ];
-  optimaName         = protocol_details[ "OptimaName" ] ;
-  dataSource         = protocol_details[ "dataSource" ] ;
-  expType            = protocol_details[ "expType" ] ;
-  simulatedData      = false;
-  abde_channList. clear();
-  abde_ranges_percents. clear();
-  abde_rmsd. clear();
-  abde_menisc. clear();
-  abde_plots_filenames. clear();
-  abde_data_per_channel. clear();
-  velmwl_channList.clear();
-  velmwl_chan_species.clear();
-  velmwl_chan_guids.clear();
-  velmwl_chan_fname.clear();
-  velmwl_chan_selected_species.clear();
-  editing_time_velmwl.clear();
+   reset_report_panel();
+   AProfileGUID      = protocol_details["aprofileguid"];
+   ProtocolName_auto = protocol_details["protocolName"];
+   invID             = protocol_details["invID_passed"].toInt();
+   runID             = protocol_details["runID"];
+   runName           = protocol_details["experimentName"];
+   FileName          = protocol_details["filename"];
+   intensityID       = protocol_details["intensityID"];
+   AutoflowID_auto   = protocol_details["autoflowID"];
+   analysisIDs       = protocol_details["analysisIDs"];
+   autoflowStatusID  = protocol_details["statusID"];
+   optimaName        = protocol_details["OptimaName"];
+   dataSource        = protocol_details["dataSource"];
+   expType           = protocol_details["expType"];
+   simulatedData     = false;
+   abde_channList.clear();
+   abde_ranges_percents.clear();
+   abde_rmsd.clear();
+   abde_menisc.clear();
+   abde_plots_filenames.clear();
+   abde_data_per_channel.clear();
+   velmwl_channList.clear();
+   velmwl_chan_species.clear();
+   velmwl_chan_guids.clear();
+   velmwl_chan_fname.clear();
+   velmwl_chan_selected_species.clear();
+   editing_time_velmwl.clear();
 
-  prot_details_at_report = protocol_details;
-  
-  QString full_runname = protocol_details[ "filename" ];
-  FullRunName_auto = runName + "-run" + runID;
-  if ( full_runname.contains(",") && full_runname.contains("IP") && full_runname.contains("RI") )
-    {
+   prot_details_at_report = protocol_details;
+
+   QString full_runname = protocol_details["filename"];
+   FullRunName_auto     = runName + "-run" + runID;
+   if ( full_runname.contains( "," ) && full_runname.contains( "IP" ) && full_runname.contains( "RI" ) )
+   {
       QString full_runname_edited  = full_runname.split(",")[0];
       full_runname_edited.chop(3);
       full_runname = full_runname_edited + " (combined RI+IP) ";
 
       FullRunName_auto += " (combined RI+IP) ";   //Captures protDev names...
-    }
-  
+   }
+
   //lb_hdr1 ->setText( QString( tr("Report for run: %1") ).arg(FileName) );
   lb_hdr1 ->setText( QString( tr("Report for run: %1") ).arg( FullRunName_auto ) );
   lb_hdr1->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
@@ -696,7 +698,11 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
 
   
   //Now, read protocol's 'reportMask' && reportItems masks && populate trees
-  read_protocol_and_reportMasks( );
+  if ( !read_protocol_and_reportMasks() )
+  {
+     report_load_refused();
+     return;
+  }
   progress_msg->setValue( 7 );
   qApp->processEvents();
 
@@ -1708,7 +1714,11 @@ void US_ReporterGMP::load_gmp_run ( void )
   qDebug() << "aprofileguid: " << AProfileGUID;
 
   // Now, read protocol's 'reportMask' && reportItems masks && populate trees
-  read_protocol_and_reportMasks();
+  if ( !read_protocol_and_reportMasks() )
+  {
+     gmp_progress_hide();
+     return;
+  }
 
   if ( expType == "VELOCITY" )
   {
@@ -2061,50 +2071,67 @@ QMap< QString, QString>  US_ReporterGMP::read_autoflow_record( int autoflowID  )
      return protocol_details;
 }
 
+// The automatic report stage has no button that loads the run again, so offer it here
+void US_ReporterGMP::report_load_refused()
+{
+   gmp_progress_hide();
+
+   QMessageBox msgBox( this );
+   msgBox.setIcon( QMessageBox::Information );
+   msgBox.setWindowTitle( tr( "Report Not Loaded" ) );
+   msgBox.setText( tr( "The run's protocol or analysis profile could not be loaded." ) );
+   msgBox.setInformativeText( tr( "Correct the problem and select Load Again." ) );
+   QPushButton* bRetry = msgBox.addButton( tr( "Load Again" ), QMessageBox::AcceptRole );
+   QPushButton* bClose = msgBox.addButton( tr( "Close" ), QMessageBox::RejectRole );
+   msgBox.setDefaultButton( bClose );
+   msgBox.setEscapeButton( bClose );
+   msgBox.exec();
+
+   if ( msgBox.clickedButton() == bRetry )
+   {
+      // After loadRun_auto has returned, so the retry does not run inside it
+      QMap<QString, QString> details = prot_details_at_report;
+      QTimer::singleShot( 0, this, [this, details]() mutable { loadRun_auto( details ); } );
+   }
+}
+
 //read protocol's rpeortMask
-void US_ReporterGMP::read_protocol_and_reportMasks( void )
+bool US_ReporterGMP::read_protocol_and_reportMasks( void )
 {
   //read protocol into US_RunProtocol structure:
   auto db = US_DBProvider::open();
 
   if ( db->lastErrno() != US_DB2::OK )
   {
+     gmp_progress_hide();
      QMessageBox::warning(
         this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-     return;
+     return false;
   }
 
 
   //read protocol
   progress_msg->setValue( 2 );
   qApp->processEvents();
-  QString xmlstr( "" );
-  US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID, &xmlstr, NULL, db.get() );
-  QXmlStreamReader xmli( xmlstr );
-  currProto. fromXml( xmli );
+  US_RunProtocol protocol;
+  if ( !US_AnaProfileLoader::readProtocol( ProtocolName_auto, invID, *db, protocol ) )
+  {
+     gmp_progress_hide();
+     QMessageBox::warning( this, tr( "Analysis Profile" ), tr( "Could not read the run protocol." ) );
+     return false;
+  }
   progress_msg->setValue( 3 );
   qApp->processEvents();
-  
-  //Debug: protocol
-  qDebug() << "Protocols' details: -- "
-	   << currProto.investigator
-	   << currProto.runname
-	   << currProto.protoname
-	   << currProto.protoID
-	   << currProto.project
-	   << currProto.temperature
-	   << currProto.temeq_delay
-	   << currProto.exp_label;
 
   //read AProfile into US_AnaProfile structure
-  sdiag = new US_AnalysisProfileGui;
+  US_AnaProfileLoader::Options options;
 
   // Reflect the (slow) DB reading of reports/reportItems in the progress bar
   const int     stage_max   = progress_msg->maximum(); // 12 / 11 depending on load path
   const QString stage_dt    = tr( "Accessing run's protocol..." );
   bool          in_subrange = false;
 
-  sdiag->progress_cb = [this, stage_max, &in_subrange]( int done, int total, const QString& detail )
+  options.progress = [this, stage_max, &in_subrange]( int done, int total, const QString& detail )
   {
      if ( total <= 0 )
      {
@@ -2123,8 +2150,7 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
      qApp->processEvents();
   };
 
-  sdiag->inherit_protocol( &currProto );
-  sdiag->progress_cb = nullptr; // lambda captures a local: clear it
+  const US_AnaProfileLoader::Result loaded = US_AnaProfileLoader::load( protocol, db.get(), options );
 
   if ( in_subrange ) // restore the stage's own scale
   {
@@ -2134,9 +2160,17 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
   progress_msg->setValue( 4 );
   qApp->processEvents();
 
-  qDebug() << "After Inheriting Protocol -- ";
-  
-  currAProf              = sdiag->currProf;
+  if ( !loaded.loaded || !loaded.has_channels )
+  {
+     gmp_progress_hide(); // The reason is shown on its own
+  }
+  if ( !US_AnaProfileLoadGui::usable( this, loaded ) )
+  {
+     return false;
+  }
+
+  currProto                     = protocol;
+  currAProf                     = loaded.profile;
   currAProf.protoGUID    = currProto.protoGUID;
   currAProf.protoID      = currProto.protoID;
   currAProf.protoname    = currProto.protoname;
@@ -2233,6 +2267,8 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
   //read eSign record for opers, revs, apprs.
   eSign_details. clear();
   eSign_details = read_autoflowGMPReportEsign_record( db.get() );
+
+  return true;
 }
 
 //combPlots parms
@@ -3671,9 +3707,15 @@ void US_ReporterGMP::reset_report_panel ( void )
 
   if ( !auto_mode )
     {
-      te_fpath_info    -> setText( "" );
-      le_loaded_run_db -> setText( "" );
-      te_fpath_info_db -> setText( "" );
+       pb_gen_report->setEnabled( false );
+       pb_view_report->setEnabled( false );
+       pb_select_all->setEnabled( false );
+       pb_unselect_all->setEnabled( false );
+       pb_expand_all->setEnabled( false );
+       pb_collapse_all->setEnabled( false );
+       te_fpath_info->setText( "" );
+       le_loaded_run_db->setText( "" );
+       te_fpath_info_db->setText( "" );
     }
       
   //cleaning genTree && it's objects

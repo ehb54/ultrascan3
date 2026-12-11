@@ -11,8 +11,8 @@
 
 int main( int argc, char* argv[] )
 {
-   QCoreApplication app( argc, argv );
-   QTextStream      err( stderr );
+   QCoreApplication   app( argc, argv );
+   QTextStream        err( stderr );
 
    QCommandLineParser parser;
    parser.setApplicationDescription( "Save as a person with a session token read from standard input." );
@@ -38,7 +38,7 @@ int main( int argc, char* argv[] )
    }
 
    // One JSON line on standard output carries the save's outcome, solution and revision
-   QString resultJson;
+   QString    resultJson;
    const auto save = [&request, &resultJson]( IUS_DB2& db, QString& why )
    { return US_TokenSaveHelper::saveSolution( db, request, resultJson, why ); };
 

@@ -30,13 +30,13 @@ jobs:
       container: ${{ steps.resolve.outputs.container }}
 
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Get changed files
         if: ${{ !( github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ) || !env.ACT }}
         id: changed-files
-        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
           files_yaml: |
             relevant:
@@ -121,7 +121,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # clang-tidy runs on the lines changed against the base branch
 
@@ -322,7 +322,7 @@ jobs:
           TIDY_COMPILE_ERRORS=$(jq -r '.compile_errors // 0' tidy-summary.json)
           TIDY_SECURITY=$(jq -r '.security_count' tidy-summary.json)
           TIDY_STYLE=$(jq -r '.style_count' tidy-summary.json)
-          TIDY_FILES=$(jq -r '.files_with_issues' tidy-summary.json)
+          TIDY_SECURITY_FILES=$(jq -r '.security_files_with_issues' tidy-summary.json)
 
           CPPCHECK_ERRORS=$(grep -c 'severity="error"' cppcheck-report.xml || true)
           CPPCHECK_WARNINGS=$(grep -c 'severity="warning"' cppcheck-report.xml || true)
@@ -372,7 +372,7 @@ jobs:
             printf "### Summary\n"
             printf "| Tool | Findings | Status |\n"
             printf "|------|----------|--------|\n"
-            printf "| Clang-Tidy (Security/Correctness) | %s (%s file(s)) | %s |\n" "$TIDY_SECURITY" "$TIDY_FILES" "$CLANG_TIDY_STATUS"
+            printf "| Clang-Tidy (Security/Correctness) | %s (%s file(s)) | %s |\n" "$TIDY_SECURITY" "$TIDY_SECURITY_FILES" "$CLANG_TIDY_STATUS"
             printf "| Clang-Tidy (Style on changed lines) | %s | Informational |\n" "$TIDY_STYLE"
             printf "| Cppcheck | %s error(s), %s warning(s), %s performance | %s |\n\n" "$CPPCHECK_ERRORS" "$CPPCHECK_WARNINGS" "$CPPCHECK_PERFORMANCE" "$CPPCHECK_STATUS"
 
@@ -427,7 +427,7 @@ jobs:
           cat pr-comment.md || echo "No PR comment generated"
 
       - name: Upload Analysis Reports
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: critical-analysis-reports
@@ -464,12 +464,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
 
       - name: Download analysis reports
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: critical-analysis-reports
           path: analysis-reports
@@ -488,14 +488,14 @@ jobs:
       - name: Suggest clang-tidy fixes on the pull request
         if: steps.fixes.outputs.has_fixes == 'true'
         continue-on-error: true
-        uses: reviewdog/action-suggester@fd22a83b1ebc13fd8aee5d57b06793fce6f20fb9 # v1
+        uses: reviewdog/action-suggester@fd22a83b1ebc13fd8aee5d57b06793fce6f20fb9 # v1.27.1
         with:
           tool_name: clang-tidy
           github_token: ${{ secrets.GITHUB_TOKEN }}
           fail_level: none
 
       - name: Comment PR with Results
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         if: always() && !cancelled()
         continue-on-error: true
         with:
