@@ -87,5 +87,56 @@ class US_UTIL_EXTERN US_InvestigatorSave
       //! Read one investigator and the revision a save should expect, with get_investigator.
       static Status read( IUS_DB2* db, const QString& guid, const QString& credential,
                           const QString& personGuid, Person& person, QString* error = nullptr );
+
+      //! Which save a server supports.
+      enum Mode
+      {
+         Atomic, //!< The server offers save_investigator at this contract version.
+         Legacy  //!< update_person; also the answer when the capability check fails.
+      };
+
+      //! One operation and contract version pair of investigator_save_capabilities.
+      using Operation = QPair<QString, int>;
+
+      //! Atomic only for outcome OK and save_investigator at this contract version.
+      static Mode modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations );
+
+      //! Asks investigator_save_capabilities; a missing procedure or a failed call gives Legacy.
+      static Mode chooseMode( IUS_DB2* db );
+
+      //! What an edit is based on, read when the investigator is loaded.
+      struct Base
+      {
+            bool       valid{ false };
+            int        personID{ 0 };
+            bool       editable{ false };
+            qulonglong revision{ 0 };
+            Fields     fields;           //!< The stored values the edit is compared with.
+      };
+
+      //! Reads the stored values and revision; not valid on a legacy server or when the read fails.
+      static Base readBase( IUS_DB2* db, const QString& guid, const QString& credential, const QString& personGuid );
+
+      //! What the desktop panel shows after a save.
+      struct Report
+      {
+            bool    stored{ false };  //!< The database holds the entered values.
+            bool    warning{ false }; //!< Show as a notice, not an error; set when nothing needed saving.
+            QString title;
+            QString text;             //!< Empty after a stored save.
+      };
+
+      //! The message for an atomic save result.
+      static Report reportForResult( const Result& result );
+
+      /*! \brief The desktop save on an atomic server: sends only the fields that differ from the base.
+          \param entered     All contact fields as entered.
+          \param base        From readBase; read again when not valid. Updated after a save.
+          \param requestKey  Kept by the caller across retries; cleared unless the outcome is unknown.
+          The database decides who may save, from the signed-in person and the target.
+      */
+      static Report saveForDesktop( IUS_DB2* db, const QString& guid, const QString& credential,
+                                    const QString& personGuid, const Fields& entered, Base* base,
+                                    QString& requestKey );
 };
 #endif

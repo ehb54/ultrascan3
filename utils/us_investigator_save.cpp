@@ -171,3 +171,173 @@ US_InvestigatorSave::Status US_InvestigatorSave::read( IUS_DB2* db, const QStrin
    person.editable = db->value( 13 ).toInt() == 1;
    return Saved;
 }
+
+US_InvestigatorSave::Mode US_InvestigatorSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+{
+   if ( queried && outcome == "OK" && operations.contains( Operation( "save_investigator", contractVersion ) ) )
+   {
+      return Atomic;
+   }
+   return Legacy;
+}
+
+US_InvestigatorSave::Mode US_InvestigatorSave::chooseMode( IUS_DB2* db )
+{
+   db->resultQuery( QStringList( "investigator_save_capabilities" ) );
+   if ( db->lastErrno() != IUS_DB2::OK )
+   {
+      return Legacy;
+   }
+
+   QString          outcome;
+   QList<Operation> operations;
+   while ( db->next() )
+   {
+      outcome = db->value( 0 ).toString();
+      if ( outcome == "OK" )
+      {
+         operations << Operation( db->value( 1 ).toString(), db->value( 2 ).toInt() );
+      }
+   }
+   return modeFromCapabilities( true, outcome, operations );
+}
+
+US_InvestigatorSave::Base US_InvestigatorSave::readBase( IUS_DB2* db, const QString& guid, const QString& credential,
+                                                         const QString& personGuid )
+{
+   Base base;
+   if ( chooseMode( db ) != Atomic )
+   {
+      return base;
+   }
+
+   Person person;
+   if ( read( db, guid, credential, personGuid, person ) != Saved )
+   {
+      return base;
+   }
+   base.valid    = true;
+   base.personID = person.personID;
+   base.editable = person.editable;
+   base.revision = person.revision;
+   base.fields   = person.fields;
+   return base;
+}
+
+US_InvestigatorSave::Report US_InvestigatorSave::reportForResult( const Result& result )
+{
+   Report report;
+   report.stored = result.status == Saved || result.status == Replayed;
+   if ( report.stored )
+   {
+      return report;
+   }
+
+   report.title = QObject::tr( "Database Error" );
+   switch ( result.status )
+   {
+      case StaleRevision:
+         report.text = QObject::tr( "This investigator was changed by someone else after it was loaded, so nothing was saved.\n"
+                                    "Select the investigator again and repeat the change." );
+         break;
+      case DuplicateEmail:
+         report.text = QObject::tr( "Another investigator already has this email address, so nothing was saved." );
+         break;
+      case NotFound:
+         report.text = QObject::tr( "The investigator no longer exists, so nothing was saved." );
+         break;
+      case NotPermitted:
+         report.text = QObject::tr( "You may change only your own record unless you are an administrator, so nothing was saved." );
+         break;
+      case KeyConflict:
+         report.text = QObject::tr( "This save was already used for other contents.\nSelect the investigator again and repeat the change." );
+         break;
+      case Unsupported:
+         report.text = QObject::tr( "The database does not support this investigator save." );
+         break;
+      case TransactionOpen:
+         report.text = QObject::tr( "The investigator cannot be saved while another database change is open." );
+         break;
+      default:
+         report.text = QObject::tr( "US_Investigator::save_investigator: Could not update DB\n" ) + result.error;
+         break;
+   }
+   return report;
+}
+
+US_InvestigatorSave::Report US_InvestigatorSave::saveForDesktop( IUS_DB2* db, const QString& guid, const QString& credential,
+                                                                 const QString& personGuid, const Fields& entered, Base* base,
+                                                                 QString& requestKey )
+{
+   const auto refuse = []( const QString& text, bool warning = false )
+   {
+      Report report;
+      report.warning = warning;
+      report.title   = warning ? QObject::tr( "Attention" ) : QObject::tr( "Database Error" );
+      report.text    = text;
+      return report;
+   };
+
+   Base fresh;
+   if ( base == nullptr || !base->valid )
+   {
+      fresh = readBase( db, guid, credential, personGuid );
+      if ( !fresh.valid )
+      {
+         return refuse( QObject::tr( "The investigator could not be read to save the change:\n" ) + db->lastError() );
+      }
+      if ( base != nullptr )
+      {
+         *base = fresh;
+      }
+   }
+   Base& use = ( base != nullptr ) ? *base : fresh;
+
+   if ( !use.editable )
+   {
+      return reportForResult( Result{ NotPermitted, 0, QString() } );
+   }
+
+   Fields changed;
+   for ( auto it = entered.constBegin(); it != entered.constEnd(); ++it )
+   {
+      if ( it.value() != use.fields.value( it.key() ) )
+      {
+         changed.insert( it.key(), it.value() );
+      }
+   }
+   if ( changed.isEmpty() )
+   {
+      return refuse( QObject::tr( "Nothing has changed." ), true );
+   }
+
+   if ( requestKey.isEmpty() )
+   {
+      requestKey = QUuid::createUuid().toString( QUuid::WithoutBraces );
+   }
+
+   Request request;
+   request.personGuid       = personGuid;
+   request.fields           = changed;
+   request.expectedRevision = use.revision;
+   request.requestKey       = requestKey;
+   // The database decides who may save; the person it verified is the target when it reported the record editable
+   request.actorID          = use.personID;
+   request.actorLevel       = 0;
+   request.targetID         = use.personID;
+
+   const Result result = save( db, guid, credential, request );
+   if ( result.status != DbFailed )
+   {
+      requestKey.clear();
+   }
+   if ( result.status == Saved || result.status == Replayed )
+   {
+      use.revision = result.revision;
+      for ( auto it = changed.constBegin(); it != changed.constEnd(); ++it )
+      {
+         use.fields[ it.key() ] = it.value();
+      }
+   }
+   return reportForResult( result );
+}
