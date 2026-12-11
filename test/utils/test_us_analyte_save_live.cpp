@@ -320,5 +320,65 @@ TEST_F( UsAnalyteSaveLive, TheDesktopLocalFileIsNotWritten )
    US_Analyte::analyte_path( path );
    EXPECT_TRUE( US_Analyte::get_filename( path, guid ).isEmpty() || !QFile::exists( US_Analyte::get_filename( path, guid ) ) );
 }
+
+TEST_F( UsAnalyteSaveLive, TheDesktopSaveCreatesAndEditsThroughTheAtomicProcedure )
+{
+   US_Settings::set_us_inv_ID( 2 );
+   ASSERT_EQ( US_AnalyteSave::Atomic, US_AnalyteSave::chooseMode( &db ) );
+
+   const QString guid    = "aaaaaaaa-1111-2222-3333-44444444444b";
+   US_Analyte    analyte = protein( guid );
+   const auto    made    = US_AnalyteSave::saveForDesktop( &db, analyte, nullptr, nullptr );
+   ASSERT_TRUE( made.stored ) << made.text.toStdString();
+   const int id = analyte.analyteID.toInt();
+   ASSERT_GT( id, 0 );
+   EXPECT_EQ( QString( "2" ), scalar( "SELECT personID FROM analytePerson WHERE analyteID = " + QString::number( id ) ) );
+
+   US_Analyte original;
+   ASSERT_EQ( IUS_DB2::OK, original.load( true, guid, &db ) );
+   US_AnalyteSave::Base base = US_AnalyteSave::readBase( &db, id );
+   ASSERT_TRUE( base.valid );
+   EXPECT_EQ( 2, base.ownerID );
+
+   US_Analyte edited  = original;
+   edited.description = "Edited";
+   const auto edit    = US_AnalyteSave::saveForDesktop( &db, edited, &original, &base );
+   ASSERT_TRUE( edit.stored ) << edit.text.toStdString();
+   EXPECT_EQ( QString( "Edited" ), scalar( "SELECT description FROM analyte WHERE analyteGUID = '" + guid + "'" ) );
+
+   // The base read before the edit is now old, as when someone else saved in between
+   US_AnalyteSave::Base old = base;
+   old.revision             = base.revision - 1;
+   US_Analyte again         = original;
+   again.description        = "Lost";
+   const auto stale         = US_AnalyteSave::saveForDesktop( &db, again, &original, &old );
+   EXPECT_FALSE( stale.stored );
+   EXPECT_TRUE( stale.text.contains( "changed since" ) ) << stale.text.toStdString();
+   EXPECT_EQ( QString( "Edited" ), scalar( "SELECT description FROM analyte WHERE analyteGUID = '" + guid + "'" ) );
+}
+
+TEST_F( UsAnalyteSaveLive, TheDesktopSaveFallsBackToTheLegacyProceduresWithoutTheCapabilityCheck )
+{
+   US_Settings::set_us_inv_ID( 2 );
+   ASSERT_TRUE( run( dbName, "DROP PROCEDURE analyte_save_capabilities" ) );
+   EXPECT_EQ( US_AnalyteSave::Legacy, US_AnalyteSave::chooseMode( &db ) );
+
+   const QString guid    = "aaaaaaaa-1111-2222-3333-44444444444c";
+   US_Analyte    analyte = protein( guid );
+   const auto    made    = US_AnalyteSave::saveForDesktop( &db, analyte, nullptr, nullptr );
+   ASSERT_TRUE( made.stored ) << made.text.toStdString();
+   const int id = analyte.analyteID.toInt();
+   ASSERT_GT( id, 0 );
+
+   US_Analyte original;
+   ASSERT_EQ( IUS_DB2::OK, original.load( true, guid, &db ) );
+   EXPECT_FALSE( US_AnalyteSave::readBase( &db, id ).valid );
+   US_Analyte edited  = original;
+   edited.description = "Edited";
+   US_AnalyteSave::Base none;
+   ASSERT_TRUE( US_AnalyteSave::saveForDesktop( &db, edited, &original, &none ).stored );
+   EXPECT_EQ( QString( "Edited" ), scalar( "SELECT description FROM analyte WHERE analyteGUID = '" + guid + "'" ) );
+   EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM analyte" ) );
+}
 #endif
 } // namespace
