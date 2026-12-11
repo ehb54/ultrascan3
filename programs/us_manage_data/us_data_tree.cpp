@@ -997,6 +997,24 @@ DbgLv(1) << "ITEM do_actions" << narows << item_exs << item_act;
       int  lrtyp  = 9;   // last remove type
       int  karows = 0;
 
+      // Show what else the server removes with each run's raw data, and stop if it refuses
+      for ( int jj = 0; jj < narows; jj++ )
+      {
+         QString impact;
+         int     pstat = da_process->remove_preview( actrows[jj], impact );
+
+         if ( pstat != 0 )
+         {
+            return pstat;
+         }
+
+         if ( !impact.isEmpty() &&
+              QMessageBox::question( parentw, tr( "Confirm Remove" ), impact + "\n\n" + tr( "Remove it?" ) ) != QMessageBox::Yes )
+         {
+            return 999;
+         }
+      }
+
       for ( int jj = 0; jj < narows; jj++ )
       {
          int irow   = actrows[ jj ];
