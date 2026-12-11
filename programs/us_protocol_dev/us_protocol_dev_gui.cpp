@@ -2,6 +2,7 @@
 #include "us_protocol_dev_gui.h"
 #include "us_crypto.h"
 #include "us_db_provider.h"
+#include "us_data_delete.h"
 #include "us_extinction_gui.h"
 #include "us_images.h"
 #include "us_license.h"
@@ -1636,10 +1637,8 @@ void US_InitDialogueGui::do_run_data_cleanup( QMap < QString, QString > run_deta
       
       if ( status != US_DB2::OK )
        	{
-       	  QMessageBox::information( this,
-       				    tr( "Error / Warning" ),
-       				    db -> lastError() + tr( " (error=%1, expID=%2)" )
-       				    .arg( status ).arg( expID ) );
+          const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
+          QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
        	}
       
       // // Now delete the experiment and all existing rawData, 

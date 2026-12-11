@@ -1,6 +1,7 @@
 //! \file us_experiment/us_experiment_gui_optima.cpp
 
 #include "us_db_provider.h"
+#include "us_data_delete.h"
 #include <QSslKey>
 
 #include "../../utils/us_convert.h"
@@ -8846,10 +8847,8 @@ void US_ExperGuiUpload::clearData_protDev()
       
       if ( status != US_DB2::OK )
        	{
-       	  QMessageBox::information( this,
-       				    tr( "Error / Warning" ),
-       				    db -> lastError() + tr( " (error=%1, expID=%2)" )
-       				    .arg( status ).arg( expID ) );
+          const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
+          QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
        	}
     }
 

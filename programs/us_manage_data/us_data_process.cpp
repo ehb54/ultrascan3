@@ -2,6 +2,7 @@
 
 #include "us_data_process.h"
 #include "us_convertio.h"
+#include "us_data_delete.h"
 #include "us_data_model.h"
 #include "us_datafiles.h"
 #include "us_settings.h"
@@ -15,6 +16,7 @@ US_DataProcess::US_DataProcess( US_DataModel* dmodel, QWidget* parent /*=0*/ )
    da_model         = dmodel;
    db               = da_model->dbase();
    dbg_level        = US_Settings::us_debug();
+   delCapsRead      = false;
 
    syncExper        = new US_SyncExperiment( db, parent );
 }
@@ -319,6 +321,23 @@ int US_DataProcess::record_download( int row )
 
    return stat;
 }
+// the delete capabilities of the server, read once
+const US_DataDelete::Capabilities& US_DataProcess::deleteCaps( void )
+{
+   if ( !delCapsRead )
+   {
+      delCaps     = US_DataDelete::readCapabilities( db );
+      delCapsRead = true;
+   }
+   return delCaps;
+}
+
+// true when a raw record remove takes all raw data of the run with it
+bool US_DataProcess::raw_remove_is_whole_run( void )
+{
+   return US_DataDelete::rawDeleteRemovesWholeRun( deleteCaps() );
+}
+
 // perform a record remove from the database
 int US_DataProcess::record_remove_db( int row )
 {
@@ -331,13 +350,12 @@ int US_DataProcess::record_remove_db( int row )
 
    if      ( cdesc.recType == 1 )
    { // remove a Raw record
-      query.clear();
-      query << "delete_rawData" << QString::number( cdesc.parentID );
 DbgLv(1) << "REC_RMV: exp ID" << cdesc.parentID;
+      const US_DataDelete::Report rep = US_DataDelete::deleteRawRecord( db, irecID, cdesc.parentID, deleteCaps() );
 
-      if ( ( stat = db->statusQuery( query ) ) != 0 )
+      if ( !rep.deleted )
       {
-         errMsg = tr( "delete_rawData status=%1" ).arg( stat );
+         errMsg = rep.text;
          stat   = 2011;
       }
       else
@@ -346,14 +364,12 @@ DbgLv(1) << "REC_RMV: exp ID" << cdesc.parentID;
 
    else if ( cdesc.recType == 2 )
    {  // remove an EditedData record
-      query.clear();
-      query << "delete_editedData" << dataID;
-DbgLv(1) << "EDT_RMV:" << query;
+      const US_DataDelete::Report rep = US_DataDelete::deleteEdit( db, irecID, deleteCaps() );
+DbgLv(1) << "EDT_RMV:" << dataID << rep.status;
 
-      if ( ( stat = db->statusQuery( query ) ) != 0 )
+      if ( !rep.deleted )
       {
-         errMsg = tr( "delete_editedData status=%1" ).arg( stat );
-DbgLv(1) << "EDT_RMV:   stat" << stat << db->lastError() << db->lastErrno();
+         errMsg = rep.text;
 DbgLv(1) << "EDT_RMV:   dataID" << dataID << "errMsg:" << errMsg;
          stat   = 2012;
       }
