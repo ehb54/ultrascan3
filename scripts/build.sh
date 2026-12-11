@@ -417,7 +417,12 @@ elif [ "$PLATFORM" = "Linux" ]; then
   # update-alternatives, but that only affects that shell's hash table.
   # Create a shim in a temp dir so every subprocess (including cmake/vcpkg)
   # sees python3 >= 3.12 without needing a new login shell.
-  if [ -x /usr/bin/python3.12 ]; then
+  # Only shim when the active python3 is too old: distros whose python3 is
+  # already 3.12 (e.g. Ubuntu 24.04) also ship /usr/bin/python3.12, and a
+  # shim there would shadow an activated venv/conda python3, sending the
+  # Sphinx `python3 -m pip install` below to the system interpreter.
+  if [ -x /usr/bin/python3.12 ] && \
+     ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
     _PYTHON_SHIM_DIR="$(mktemp -d)"
     ln -sf /usr/bin/python3.12 "${_PYTHON_SHIM_DIR}/python3"
     export PATH="${_PYTHON_SHIM_DIR}:${PATH}"
