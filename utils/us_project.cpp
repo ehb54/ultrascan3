@@ -506,6 +506,48 @@ int US_Project::lookupProjectID( IUS_DB2* db )
    return IUS_DB2::OK;
 }
 
+// The same delete with the atomic procedure where the server has it
+int US_Project::deleteFromDB( IUS_DB2* db, US_RecordDelete::Report* report, const US_RecordDelete::Base* base )
+{
+   if ( db == nullptr )
+   {
+      return IUS_DB2::NOT_CONNECTED;
+   }
+
+   const int lookupStatus = lookupProjectID( db );
+   if ( lookupStatus != IUS_DB2::OK )
+   {
+      if ( report != nullptr )
+      {
+         *report = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Project, lookupStatus, db->lastError() );
+      }
+      return lookupStatus;
+   }
+
+   US_RecordDelete::Report result;
+   result.deleted    = true;
+   result.outcome    = US_RecordDelete::Report::Removed;
+   result.legacyCode = IUS_DB2::OK;
+   if ( projectID > 0 ) // otherwise it's not there to delete
+   {
+      result = US_RecordDelete::deleteForDesktop( db, US_RecordDelete::Project, projectID, base );
+   }
+   if ( report != nullptr )
+   {
+      *report = result;
+   }
+   if ( !result.deleted )
+   { // Refused or failed: the project is kept as it was
+      qDebug() << "delete project status:" << result.legacyCode;
+      return result.legacyCode == IUS_DB2::OK ? static_cast<int>( IUS_DB2::DBERROR ) : result.legacyCode;
+   }
+
+   clear();
+
+   saveStatus = ( saveStatus == BOTH ) ? HD_ONLY : NOT_SAVED;
+   return IUS_DB2::OK;
+}
+
 // Function to find the file name of a project on disk, if it exists
 bool US_Project::diskFilename( const QString& guid, QString& filename )
 {

@@ -241,6 +241,7 @@ void US_ProjectGui::resetAll( void )
    info.clear();
    project.clear();
    loadedBase = US_ProjectSave::Base();
+   deleteBase = US_RecordDelete::Base();
 
    generalTab->lw_projects->clear();
    reset();
@@ -468,6 +469,7 @@ void US_ProjectGui::selectProject( QListWidgetItem* item )
 
    project.clear();
    loadedBase = US_ProjectSave::Base();
+   deleteBase = US_RecordDelete::Base();
 
    int status = IUS_DB2::OK;
 
@@ -499,6 +501,7 @@ void US_ProjectGui::selectProject( QListWidgetItem* item )
       {
          loadedProject = project;
          loadedBase    = US_ProjectSave::readBase( db.get(), projectID );
+         deleteBase    = US_RecordDelete::readBase( db.get(), US_RecordDelete::Project, projectID );
       }
    }
 
@@ -648,20 +651,24 @@ void US_ProjectGui::deleteProject( void )
          return;
       }
 
-      status = project.deleteFromDB( db.get() );
+      US_RecordDelete::Report report;
+      status     = project.deleteFromDB( db.get(), &report, &deleteBase );
+      deleteBase = US_RecordDelete::Base();
 
       if ( status == IUS_DB2::PROJECT_IN_USE )
       {
          // An experiment was linked after the check above
          QMessageBox::warning( this,
                                tr( "Project Not Deleted" ),
-                               tr( "Project \"%1\" was not deleted:\n%2" ).arg( project.projectDesc, db->lastError() ) );
+                               tr( "Project \"%1\" was not deleted:\n%2" )
+                                  .arg( project.projectDesc, report.text.isEmpty() ? db->lastError() : report.text ) );
          return;
       }
 
       if ( status != IUS_DB2::OK )
       {
-         db_error( db->lastError() );
+         QMessageBox::warning(
+            this, tr( "Delete results" ), report.text.isEmpty() ? tr( "The project could not be deleted." ) : report.text );
          return;
       }
    }
@@ -678,6 +685,7 @@ void US_ProjectGui::deleteProject( void )
 
    project.clear();
    loadedBase = US_ProjectSave::Base();
+   deleteBase = US_RecordDelete::Base();
    load();
    reset();
 

@@ -2,8 +2,9 @@
 #ifndef US_PROJECT_H
 #define US_PROJECT_H
 
-#include "us_extern.h"
 #include "ius_db2.h"
+#include "us_extern.h"
+#include "us_record_delete.h"
 
 /*! \class US_Project
            This class provides the ability to enter information about a
@@ -127,6 +128,14 @@ public:
                   get_project_experiments procedure.
     */
     int        linkedExperiments( IUS_DB2* db, QStringList& runIDs );
+
+    /*! \brief   The same delete through the atomic procedure where the server has it, else the legacy one.
+
+        \param    report Set to the message to show; may be null
+        \param    base The revision the project was selected with; read now when null or not for this project
+        \return   OK when deleted or not stored, else a status; a refused project is kept as it was.
+    */
+    int        deleteFromDB( IUS_DB2* db, US_RecordDelete::Report* report, const US_RecordDelete::Base* base );
 
     /*! \brief    Function to find the filename of a project on disk, if it exists.
                   Returns true if successful, false otherwise

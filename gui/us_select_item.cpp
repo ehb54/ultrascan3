@@ -7,6 +7,7 @@
 #include "us_failed_gmp_run_gui.h"
 #include "us_gui_settings.h"
 #include "us_help.h"
+#include "us_record_delete.h"
 #include "us_settings.h"
 
 //! \brief Class for simple table widget display of
@@ -715,31 +716,29 @@ void US_SelectItem::deleted()
        
        return;
      }
-   
-   int response = QMessageBox::question( this,
-					 tr( "Delete Protocol?" ),
-					 tr( "You have selected the following Protocol to delete:\n    \"" )
-					 + items[ ProtRow ][ 0 ] + tr( "\"\n\nProceed?" ),
-					 QMessageBox::Yes, QMessageBox::Cancel );
-   
-   if ( response != QMessageBox::Yes )
-     return;
 
-   auto        db = US_DBProvider::open();
-   QStringList q( "" );
-   q.clear();
-   q  << QString( "delete_protocol" )
-      << ProtID;      
-   
-   int status = db->statusQuery( q );
+     // The revision the user is shown, so a protocol changed since then is not deleted
+     auto db   = US_DBProvider::open();
+     auto base = US_RecordDelete::readBase( db.get(), US_RecordDelete::Protocol, ProtID.toInt() );
 
-   if ( status == US_DB2::PROTOCOL_IN_USE )
+     int  response = QMessageBox::question( this,
+                                           tr( "Delete Protocol?" ),
+                                           tr( "You have selected the following Protocol to delete:\n    \"" ) + items[ProtRow][0] +
+                                              tr( "\"\n\nProceed?" ),
+                                           QMessageBox::Yes,
+                                           QMessageBox::Cancel );
+
+     if ( response != QMessageBox::Yes )
      {
-       QMessageBox::warning( this,
-			     tr( "Protocol Not Deleted" ),
-			     tr( "This protocol could not be deleted since\n"
-				 "it is in use in one or more experiments." ) );
-       return;
+        return;
+     }
+
+     const auto report = US_RecordDelete::deleteForDesktop( db.get(), US_RecordDelete::Protocol, ProtID.toInt(), &base );
+
+     if ( !report.deleted )
+     {
+        QMessageBox::warning( this, report.title, report.text );
+        return;
      }
 
    qDebug() << "Items.size() BEROFE deletion: " << items.size();

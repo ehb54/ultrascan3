@@ -2,13 +2,14 @@
 #ifndef US_MODEL_GUI_H
 #define US_MODEL_GUI_H
 
-#include "us_widgets.h"
-#include "us_model.h"
-#include "us_help.h"
-#include "us_predict1.h"
 #include "us_analyte_gui.h"
 #include "us_buffer.h"
 #include "us_extern.h"
+#include "us_help.h"
+#include "us_model.h"
+#include "us_predict1.h"
+#include "us_record_delete.h"
+#include "us_widgets.h"
 
 //! \brief A window to edit a model for simulation
 
@@ -62,7 +63,8 @@ class US_GUI_EXTERN US_ModelGui : public US_WidgetsDialog
 
       QList< ModelDesc > model_descriptions;
       QString modelID_global;
-      
+      US_RecordDelete::Base delete_base; //!< The revision of the selected model, read when it was loaded
+
       QLineEdit*     le_mlfilt;              
       QLineEdit*     le_nlines;              
       QLineEdit*     le_description;              
@@ -104,6 +106,7 @@ class US_GUI_EXTERN US_ModelGui : public US_WidgetsDialog
       void new_model         ( void );
       void delete_model      ( void );
       bool is_modelIDs_from_autoflow  ( QString );
+      bool delete_is_legacy( void );
       bool parse_models_desc_json( QStringList, QString );
       void associations      ( void );
       void update_assoc      ( void );

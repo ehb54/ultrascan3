@@ -39,6 +39,8 @@ HEADERS      = us_ana_profile.h   \
                us_project_save.h \
                us_solution_save.h \
                us_record_delete.h \
+               us_model_save.h \
+               us_run_protocol_save.h \
                us_data_delete.h \
                us_gmp_run_save.h \
                us_gmp_esign_save.h \
@@ -130,6 +132,8 @@ SOURCES      = us_ana_profile.cpp   \
                us_project_save.cpp \
                us_solution_save.cpp \
                us_record_delete.cpp \
+               us_model_save.cpp \
+               us_run_protocol_save.cpp \
                us_data_delete.cpp \
                us_gmp_run_save.cpp \
                us_gmp_esign_save.cpp \

@@ -5,6 +5,7 @@
 #include "us_data_delete.h"
 #include "us_data_model.h"
 #include "us_datafiles.h"
+#include "us_record_delete.h"
 #include "us_settings.h"
 #include "us_shared_run.h"
 #include "us_sync_exper.h"
@@ -417,12 +418,12 @@ DbgLv(1) << "EDT_RMV:    stat" << stat;
 
    else if ( cdesc.recType == 3 )
    {  // remove a Model record
-      query.clear();
-      query << "delete_model" << dataID;
+      const US_RecordDelete::Report rep = US_RecordDelete::deleteForDesktop( db, US_RecordDelete::Model, dataID.toInt() );
 
-      if ( ( stat = db->statusQuery( query ) ) != 0 )
+      if ( !rep.deleted )
       {
-         errMsg = remove_error( "delete_model", stat );
+         errMsg = ( rep.legacyCode == IUS_DB2::NOTPERMITTED || rep.text.isEmpty() ) ? remove_error( "delete_model", rep.legacyCode )
+                                                                                    : rep.text;
          DbgLv( 1 ) << "MOD_RMV:   dataID" << dataID << "errMsg:" << errMsg;
          DbgLv( 1 ) << "MOD_RMV:    lastErr" << db->lastError() << db->lastErrno();
          stat   = 2013;
@@ -433,12 +434,12 @@ DbgLv(1) << "EDT_RMV:    stat" << stat;
 
    else if ( cdesc.recType == 4 )
    {  // remove a Noise record
-      query.clear();
-      query << "delete_noise" << dataID;
+      const US_RecordDelete::Report rep = US_RecordDelete::deleteForDesktop( db, US_RecordDelete::Noise, dataID.toInt() );
 
-      if ( ( stat = db->statusQuery( query ) ) != 0 )
+      if ( !rep.deleted )
       {
-         errMsg = remove_error( "delete_noise", stat );
+         errMsg = ( rep.legacyCode == IUS_DB2::NOTPERMITTED || rep.text.isEmpty() ) ? remove_error( "delete_noise", rep.legacyCode )
+                                                                                    : rep.text;
          DbgLv( 1 ) << "NOI_RMV:   dataID" << dataID << "errMsg:" << errMsg;
          DbgLv( 1 ) << "NOI_RMV:    lastErr" << db->lastError() << db->lastErrno();
          stat   = 2014;

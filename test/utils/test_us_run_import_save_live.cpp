@@ -251,6 +251,27 @@ TEST_F( UsRunImportSaveLive, AReImportReplacesTheRunAndKeepsItsIdentity )
    EXPECT_EQ( runState( 11 ), otherRun );
 }
 
+TEST_F( UsRunImportSaveLive, AReplaceAfterReadingTheExperimentInTheTransactionSucceeds )
+{
+   const auto base = US_RunImportSave::readRunBase( &db, kRun );
+   ASSERT_TRUE( base.valid );
+
+   US_RunImportSave::Scope scope( &db );
+   QString                 error;
+   ASSERT_TRUE( scope.begin( error ) ) << error.toStdString();
+   ASSERT_TRUE( scope.claimRun( base, kRun, error ) ) << error.toStdString();
+   // get_experiment_info reads timestamp2UTC; the replace after it takes a savepoint
+   QStringList q;
+   q << "get_experiment_info" << QString::number( kRun );
+   db.query( q );
+   ASSERT_EQ( db.lastErrno(), int( IUS_DB2::OK ) );
+   while ( db.next() )
+   {
+   }
+   EXPECT_TRUE( US_RunImportSave::replaceRunData( &db, kRun ).replaced() );
+   ASSERT_TRUE( scope.rollback( error ) ) << error.toStdString();
+}
+
 TEST_F( UsRunImportSaveLive, AFailureMidwayKeepsThePreviousRunReadable )
 {
    const QString before = runState();
