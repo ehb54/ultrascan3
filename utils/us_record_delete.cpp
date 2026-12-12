@@ -84,7 +84,7 @@ namespace
             return IUS_DB2::BUFFR_IN_USE;
          case US_RecordDelete::Model:
          case US_RecordDelete::Noise:
-            return 0; // never reported: a model or noise file is deleted whatever names it
+            return 0; // the legacy delete has no in-use status for these
          default:
             return IUS_DB2::ANALY_IN_USE;
       }
@@ -125,6 +125,9 @@ namespace
             report.text  = QObject::tr( "This buffer could not be deleted since\nit is in use in one or more solutions." );
             break;
          case US_RecordDelete::Model:
+            report.title = QObject::tr( "Not Deleted" );
+            report.text  = QObject::tr( "This model could not be deleted since it\nwas produced within the GMP framework." );
+            break;
          case US_RecordDelete::Noise:
             report.title = QObject::tr( "Not Deleted" );
             report.text  = QObject::tr( "This %1 could not be deleted since\nit is in use." ).arg( noun( kind ) );

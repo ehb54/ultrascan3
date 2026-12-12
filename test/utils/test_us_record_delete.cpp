@@ -234,6 +234,16 @@ TEST( RecordDeleteReport, EachOutcomeHasItsMessageForEveryKind )
    }
 }
 
+TEST( RecordDeleteReport, AModelRefusedAsInUseIsSaidToBeAGmpModel )
+{
+   US_RecordDelete::Result result;
+   result.status = US_RecordDelete::InUse;
+   const US_RecordDelete::Report model = US_RecordDelete::reportForResult( US_RecordDelete::Model, result );
+   EXPECT_TRUE( model.inUse );
+   EXPECT_TRUE( model.text.contains( "GMP" ) ) << model.text.toStdString();
+   EXPECT_FALSE( US_RecordDelete::reportForResult( US_RecordDelete::Noise, result ).text.contains( "GMP" ) );
+}
+
 TEST( RecordDeleteReport, LegacyCodesKeepTheirMessages )
 {
    const US_RecordDelete::Report ok = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Buffer, IUS_DB2::OK, QString() );

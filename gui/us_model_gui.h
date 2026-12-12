@@ -106,6 +106,7 @@ class US_GUI_EXTERN US_ModelGui : public US_WidgetsDialog
       void new_model         ( void );
       void delete_model      ( void );
       bool is_modelIDs_from_autoflow  ( QString );
+      bool delete_is_legacy           ( void );
       bool parse_models_desc_json( QStringList, QString );
       void associations      ( void );
       void update_assoc      ( void );

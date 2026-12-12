@@ -165,6 +165,32 @@ TEST_F( UsRecordDeleteLive, ARecordInUseIsRefusedWithTheOldMessage )
    EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM operationRecord" ) );
 }
 
+TEST_F( UsRecordDeleteLive, AModelNamedByAGmpAnalysisLinkIsRefusedAndAnotherIsDeleted )
+{
+   seedRecords();
+   ASSERT_TRUE( run( dbName,
+      "SET FOREIGN_KEY_CHECKS = 0;"
+      "INSERT INTO model ( modelID, editedDataID, modelGUID, description, xml, variance, meniscus ) VALUES"
+      " ( 1, 1, 'dddddddd-1111-2222-3333-444444444441', 'M1', '<m/>', 0.5, 6.25 ), ( 2, 1, 'dddddddd-1111-2222-3333-444444444442', 'M2', '<m/>', 0.5, 6.25 );"
+      "INSERT INTO modelPerson ( modelID, personID ) VALUES ( 1, 2 ), ( 2, 2 );"
+      "INSERT INTO autoflowModelsLink ( autoflowAnalysisID, modelsDesc, autoflowID ) VALUES"
+      " ( 1, JSON_OBJECT( '2DSA_IT', JSON_ARRAY( JSON_OBJECT( 'modelID', '1' ) ) ), 1 );"
+      "SET FOREIGN_KEY_CHECKS = 1;" ) );
+
+   auto used = base( US_RecordDelete::Model, 1 );
+   ASSERT_TRUE( used.valid );
+   const auto refused = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Model, 1, &used );
+   EXPECT_FALSE( refused.deleted );
+   EXPECT_TRUE( refused.inUse );
+   EXPECT_TRUE( refused.text.contains( "GMP" ) ) << refused.text.toStdString();
+   EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM model WHERE modelID = 1" ) );
+
+   auto free = base( US_RecordDelete::Model, 2 );
+   ASSERT_TRUE( free.valid );
+   EXPECT_TRUE( US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Model, 2, &free ).deleted );
+   EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM model WHERE modelID = 2" ) );
+}
+
 TEST_F( UsRecordDeleteLive, AnotherPersonAndAMissingRecordAreNotPermittedForANonAdministrator )
 {
    seedRecords();

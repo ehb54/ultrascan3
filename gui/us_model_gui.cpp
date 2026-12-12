@@ -570,10 +570,25 @@ qDebug() << "SelMdl:  index modlx" << index << modlx << "mdesc" << mdesc;
                                   .arg( mdesc ) );
 
        pb_save      ->setEnabled( false );
-       pb_delete->setEnabled( false );
+       // An atomic server refuses the delete itself; only the legacy delete needs this check
+       if ( delete_is_legacy() )
+          pb_delete->setEnabled( false );
        pb_components->setEnabled( false );
        pb_associations ->setEnabled( false );
      }
+}
+
+bool US_ModelGui::delete_is_legacy( void )
+{
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     connect_error( db->lastError() );
+     return true;
+  }
+
+  return US_RecordDelete::chooseMode( db.get(), US_RecordDelete::Model ) != US_RecordDelete::Atomic;
 }
 
 bool US_ModelGui::is_modelIDs_from_autoflow( QString mID )
