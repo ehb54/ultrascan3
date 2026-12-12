@@ -265,14 +265,15 @@ void US_auditTrailGMP::loadGMPReport( void )
   QString pdtitle( tr( "Select GMP Report for Audit Trail" ) );
   QStringList hdrs;
   int         prx;
-  
+
   hdrs << "ID"
        << "Run Name"
-    //<< "Protocol Name"
+       //<< "Protocol Name"
        << "Created"
        << "Filename (.pdf)"
-       << "GMP Run ID";
-         
+       << "GMP Run ID"
+       << "Run Label";
+
   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
 
   pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -3 );
@@ -289,8 +290,7 @@ void US_auditTrailGMP::loadGMPReport( void )
       gmpReport_id_selected        = gmpReportsDBdata[ prx ][ 0 ];
       gmpReport_runname_selected_c = gmpReportsDBdata[ prx ][ 1 ];
       gmpReport_filename_pdf       = gmpReportsDBdata[ prx ][ 3 ];
-      gmpRunID_eSign               = gmpReportsDBdata[ prx ][ 4 ];
-
+      gmpRunID_eSign               = gmpReportsDBdata[prx][4];
     }
   else
     return;
@@ -360,6 +360,7 @@ int US_auditTrailGMP::list_all_gmp_reports_db( QList< QStringList >& gmpReportsD
     QString autoflowHistoryName;
     QString ptime_created;
     QString filenamePdf;
+    QString label;
   };
 
   QList< GmpBaseRow > baseRows;
@@ -378,6 +379,7 @@ int US_auditTrailGMP::list_all_gmp_reports_db( QList< QStringList >& gmpReportsD
 	                                                           .section( ":", 0, 1 ) + " UTC";
 
       row.filenamePdf          = db->value( 5 ).toString();
+      row.label                = db->value( 6 ).toString();
 
       baseRows << row;
     }
@@ -424,24 +426,22 @@ int US_auditTrailGMP::list_all_gmp_reports_db( QList< QStringList >& gmpReportsD
       if ( jsonDocRevList. isArray() && jsonDocOperList. isArray()
       	   && !operatorListJson.isEmpty() && !reviewersListJson.isEmpty() )
       	{
-	  gmpreportentry << row.id << row.autoflowHistoryName
-			 << row.ptime_created
-			 << row.filenamePdf
-			 << row.autoflowHistoryID;
+            gmpreportentry << row.id << row.autoflowHistoryName << row.ptime_created << row.filenamePdf << row.autoflowHistoryID
+                           << row.label;
 
-	  // //additionally filter by userID for {operator, reviewer, appr.} in case of SEPARATE const.
-	  // if ( operatorListJson.contains( logged_user ) ||
-	  //      	   reviewersListJson.contains( logged_user ) ||
-	  //      	   approversListJson.contains( logged_user )  )
-	  // 	gmpReportsDBdata << gmpreportentry;
-	  //   }
-	  // else
-	  //   gmpReportsDBdata << gmpreportentry;
+            // //additionally filter by userID for {operator, reviewer, appr.} in case of SEPARATE const.
+            // if ( operatorListJson.contains( logged_user ) ||
+            //      	   reviewersListJson.contains( logged_user ) ||
+            //      	   approversListJson.contains( logged_user )  )
+            // 	gmpReportsDBdata << gmpreportentry;
+            //   }
+            // else
+            //   gmpReportsDBdata << gmpreportentry;
 
-	  
-	  gmpReportsDBdata << gmpreportentry;
-	  nrecs++;
-	}
+
+            gmpReportsDBdata << gmpreportentry;
+            nrecs++;
+         }
 
       if ( progress )
 	{
@@ -652,11 +652,12 @@ void US_auditTrailGMP::initPanel_auto( QMap < QString, QString > & protocol_deta
   //Stages Interactions:
   QStringList stages_i;
   stages_i << "GMP Run Initiation"
-	   << "LIVE UPDATE"
-	   << "IMPORT"
-	   << "EDITING"
-	   << "ANALYSIS"
-	   << "E-SIGNATURES";
+           << "LIVE UPDATE"
+           << "IMPORT"
+           << "EDITING"
+           << "ANALYSIS"
+           << "REPORT"
+           << "E-SIGNATURES";
 
   for ( int i=0; i< stages_i.size(); ++i )
     {
@@ -782,6 +783,7 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
   QString editRIJson, editIPJson, editRIts, editIPts, analysisJson, analysisCancelJson;
   QString analysisABDEJson, analysisABDEts;
   QString                   analysisVelMwlJson, analysisVelMwlts;
+  QString                   GMPreportJson, GMPreportts;
 
   read_autoflowStatus_record( importRIJson,
                               importRIts,
@@ -802,7 +804,9 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
                               analysisABDEJson,
                               analysisABDEts,
                               analysisVelMwlJson,
-                              analysisVelMwlts );
+                              analysisVelMwlts,
+                              GMPreportJson,
+                              GMPreportts );
 
   QMap< QString, QMap < QString, QString > > status_map;
   QMap < QString, QString >::iterator im;
@@ -1702,7 +1706,12 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
          user_interactions_analysis_velmwl( name, analysisVelMwlJson, analysisVelMwlts, groupBoxes );
       }
     }
- 
+
+    else if ( s_name == "REPORT" )
+    {
+       user_interactions_report( name, GMPreportJson, GMPreportts, groupBoxes );
+    }
+
   else if ( s_name == "E-SIGNATURES" )
     {
       html_assembled += tr( "<h3 align=left>Information on Reassigning Reviewers (E-SIGNING)</h3>" );
@@ -2051,6 +2060,126 @@ void US_auditTrailGMP::user_interactions_analysis_abde( QString name, QString an
 }
 
 // do user-interactions-analysis separately:VELOCITY-MWL
+void US_auditTrailGMP::user_interactions_report( QString              name,
+                                                 QString              GMPreportJson,
+                                                 QString              GMPreportts,
+                                                 QVector<QGroupBox*>& groupBoxes )
+{
+   html_assembled += tr( "<h3 align=left>GMP Report Generation (6. REPORT)</h3>" );
+
+   QHBoxLayout* genL = new QHBoxLayout();
+   genL->setSpacing( 2 );
+   genL->setContentsMargins( 20, 10, 20, 15 );
+
+   if ( GMPreportJson.isEmpty() )
+   {
+      html_assembled += tr( "<table>"
+                            "<tr><td> There was NO report generation. </td></tr>"
+                            "</table>" );
+
+      QTextEdit* te_none = us_textedit();
+      te_none->setFixedHeight( RowHeight * 2 );
+      te_none->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
+      us_setReadOnly( te_none, true );
+      te_none->setText( tr( "There was NO report generation." ) );
+      genL->addWidget( te_none );
+   }
+   else
+   {
+      QMap<QString, QMap<QString, QString>> status_map = parse_autoflowStatus_json( GMPreportJson, "" );
+
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<caption align=left> <b><i>Report generated by: </i></b> </caption>"
+                            "</table>"
+
+                            "<table style=\"margin-left:25px\">"
+                            "<tr><td>User ID: </td> <td>%1</td></tr>"
+                            "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                            "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                            "<tr><td>Level: </td><td> %5 </td></tr>"
+                            "</table>"
+
+                            "<table style=\"margin-left:10px\">"
+                            "<caption align=left> <b><i>Time of GMP Report Generation: </i></b> </caption>"
+                            "</table>"
+
+                            "<table style=\"margin-left:25px\">"
+                            "<tr><td> Generated at: %6 (UTC)</td></tr>"
+                            "</table>" )
+                           .arg( status_map["Person"]["ID"] )
+                           .arg( status_map["Person"]["lname"] )
+                           .arg( status_map["Person"]["fname"] )
+                           .arg( status_map["Person"]["email"] )
+                           .arg( status_map["Person"]["level"] )
+                           .arg( GMPreportts );
+
+      QLabel*      lb_init  = us_label( tr( "Generated by:" ) );
+      QLabel*      lb_ID    = us_label( tr( "User ID:" ) );
+      QLabel*      lb_name  = us_label( tr( "Name:" ) );
+      QLabel*      lb_email = us_label( tr( "E-mail:" ) );
+      QLabel*      lb_level = us_label( tr( "Level:" ) );
+      QLineEdit*   le_ID    = us_lineedit( status_map["Person"]["ID"], 0, true );
+      QLineEdit*   le_name  = us_lineedit( status_map["Person"]["lname"] + "," + status_map["Person"]["fname"], 0, true );
+      QLineEdit*   le_email = us_lineedit( status_map["Person"]["email"], 0, true );
+      QLineEdit*   le_level = us_lineedit( status_map["Person"]["level"], 0, true );
+
+      QGridLayout* genL1  = new QGridLayout();
+      QVBoxLayout* genL11 = new QVBoxLayout();
+
+      int          row = 0;
+      genL1->addWidget( lb_init, row++, 0, 1, 6 );
+      genL1->addWidget( lb_ID, row, 1, 1, 2 );
+      genL1->addWidget( le_ID, row++, 3, 1, 3 );
+      genL1->addWidget( lb_name, row, 1, 1, 2 );
+      genL1->addWidget( le_name, row++, 3, 1, 3 );
+      genL1->addWidget( lb_email, row, 1, 1, 2 );
+      genL1->addWidget( le_email, row++, 3, 1, 3 );
+      genL1->addWidget( lb_level, row, 1, 1, 2 );
+      genL1->addWidget( le_level, row++, 3, 1, 3 );
+
+      genL11->addLayout( genL1 );
+      genL11->addStretch();
+
+      QGridLayout* genL2  = new QGridLayout();
+      QVBoxLayout* genL21 = new QVBoxLayout();
+
+      QLabel*      lb_time = us_label( tr( "Time of GMP report generation:" ) );
+      lb_time->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+      QLabel*    lb_time1 = us_label( tr( "Generated at:" ) );
+      QLineEdit* le_time1 = us_lineedit( GMPreportts + " (UTC)", 0, true );
+
+      row = 0;
+      genL2->addWidget( lb_time, row++, 0, 1, 6 );
+      genL2->addWidget( lb_time1, row, 1, 1, 2 );
+      genL2->addWidget( le_time1, row++, 3, 1, 3 );
+
+      genL21->addLayout( genL2 );
+      genL21->addStretch();
+
+      genL->addLayout( genL11 );
+      genL->addLayout( genL21 );
+   }
+
+   QGroupBox* groupBox = new QGroupBox( name );
+   QPalette   p        = groupBox->palette();
+   p.setColor( QPalette::Dark, Qt::white );
+   groupBox->setPalette( p );
+
+   groupBox->setStyleSheet(
+      "QGroupBox { font: bold;  background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #E0E0E0, stop: 1 #FFFFFF); "
+      "border: 2px solid gray; border-radius: 10px; margin-top: 20px; margin-bottom: 10px; padding-top: 5px; } QGroupBox::title { "
+      "subcontrol-origin: margin; subcontrol-position: top left; left: 10px; margin: 0 5px; background-color: black; color: white; "
+      "padding: 0 3px;}  QGroupBox::indicator { width: 13px; height: 13px; border: 1px solid grey; background-color: rgba(204, "
+      "204, 204, 255);} QGroupBox::indicator:hover {background-color: rgba(235, 235, 235, 255);} QLabel {background-color: "
+      "rgb(105,105,105);}" );
+
+   groupBox->setFlat( true );
+   groupBox->setLayout( genL );
+   groupBoxes.push_back( groupBox );
+
+   html_assembled += tr( "<hr>" );
+}
+
 void US_auditTrailGMP::user_interactions_analysis_velmwl( QString              name,
                                                           QString              analysisVelMwlJson,
                                                           QString              analysisVelMwlts,
@@ -2747,7 +2876,9 @@ void US_auditTrailGMP::read_autoflowStatus_record( QString& importRIJson,
                                                    QString& analysisABDEJson,
                                                    QString& analysisABDEts,
                                                    QString& analysisVelMwlJson,
-                                                   QString& analysisVelMwlts )
+                                                   QString& analysisVelMwlts,
+                                                   QString& GMPreportJson,
+                                                   QString& GMPreportts )
 {
    importRIJson.clear();
    importRIts.clear();
@@ -2769,6 +2900,8 @@ void US_auditTrailGMP::read_autoflowStatus_record( QString& importRIJson,
    analysisABDEts.clear();
    analysisVelMwlJson.clear();
    analysisVelMwlts.clear();
+   GMPreportJson.clear();
+   GMPreportts.clear();
 
    US_Passwd pw( this );
    US_DB2    db( pw.getPasswd() );
@@ -2819,6 +2952,9 @@ void US_auditTrailGMP::read_autoflowStatus_record( QString& importRIJson,
 
      analysisVelMwlJson = db.value( 18 ).toString();
      analysisVelMwlts   = db.value( 19 ).toString();
+
+     GMPreportJson = db.value( 20 ).toString();
+     GMPreportts   = db.value( 21 ).toString();
    }
     }
 

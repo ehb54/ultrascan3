@@ -1487,13 +1487,14 @@ void US_ReporterGMP::load_gmp_report_db ( void )
   QString pdtitle( tr( "Select GMP Report" ) );
   QStringList hdrs;
   int         prx;
-  
+
   hdrs << "ID"
        << "Run Name"
-    //<< "Protocol Name"
+       //<< "Protocol Name"
        << "Created"
-       << "Filename (.pdf)";
-         
+       << "Filename (.pdf)"
+       << "Run Label";
+
   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
 
   pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -3 );
@@ -1628,12 +1629,13 @@ int US_ReporterGMP::list_all_gmp_reports_db( QList< QStringList >& gmpReportsDBd
 	                                             .section( ":", 0, 1 ) + " UTC";
       
       QString filenamePdf            = db->value( 5 ).toString();
-         
+      QString runLabel               = db->value( 6 ).toString();
+
       // gmpreportentry << id << autoflowHistoryName // << protocolName
       // 		     << time_created.toString() << filenamePdf;
       gmpreportentry << id << autoflowHistoryName // << protocolName
-		     << ptime_created << filenamePdf;
-      
+                     << ptime_created << filenamePdf << runLabel;
+
       gmpReportsDBdata << gmpreportentry;
       nrecs++;
     }
@@ -10721,64 +10723,63 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
 			
 			
   //GENERAL: begin
-  html_general = tr(
-    
-    "<h3 align=left>General Settings</h3>"
-      "<table>"
-        "<tr><td>Investigator: </td>                           <td>%1</td></tr>"
-        "<tr><td>Protocol Name: </td>                          <td>%2</td></tr>"
-        "<tr><td>Project:</td>                                 <td>%3</td></tr>"
-        "<tr><td>Run Temperature (&#8451;):</td>               <td>%4</td></tr>"
-        "<tr><td>Temperature-Equilibration Delay (mins):</td>  <td>%5</td></tr>"
-      "</table>"
-    "<hr>"
-			    )
-    .arg( currProto. investigator)  //1
-    .arg( currProto. protoname )    //2
-    .arg( currProto. project)       //3
-    .arg( currProto. temperature)   //4
-    .arg( currProto. temeq_delay)   //5
-    ;
-  //GENERAL: end
+   html_general = tr(
+
+                     "<h3 align=left>General Settings</h3>"
+                     "<table>"
+                     "<tr><td>Investigator: </td>                           <td>%1</td></tr>"
+                     "<tr><td>Protocol Name: </td>                          <td>%2</td></tr>"
+                     "<tr><td>Run Label: </td>                              <td>%6</td></tr>"
+                     "<tr><td>Project:</td>                                 <td>%3</td></tr>"
+                     "<tr><td>Run Temperature (&#8451;):</td>               <td>%4</td></tr>"
+                     "<tr><td>Temperature-Equilibration Delay (mins):</td>  <td>%5</td></tr>"
+                     "</table>"
+                     "<hr>" )
+                     .arg( currProto.investigator )                          //1
+                     .arg( currProto.protoname )                             //2
+                     .arg( currProto.project )                               //3
+                     .arg( currProto.temperature )                           //4
+                     .arg( currProto.temeq_delay )                           //5
+                     .arg( prot_details_at_report["label"].toHtmlEscaped() ) //6
+      ;
+   //GENERAL: end
 
 
-  //ROTOR/LAB: begin
-  html_lab_rotor = tr(
-    "<h3 align=left>Lab/Rotor Parameters</h3>"
-      "<table>"
-        "<tr><td>Laboratory:</td>      <td>%1</td></tr>"
-        "<tr><td>Rotor: </td>          <td>%2</td></tr>"
-        "<tr><td>Calibration Date:</td><td>%3</td></tr>"
-      "</table>"
-    "<hr>"
-			      )
-    .arg( currProto. rpRotor.laboratory )  //1
-    .arg( currProto. rpRotor.rotor )       //2
-    .arg( currProto. rpRotor.calibration)  //3
-    ;
-  //ROTOR/LAB: end 	      
-  
-  //OPERATOR | REVIEWERS | APPROVERS: begin
-  QJsonDocument jsonDocOperList = QJsonDocument::fromJson( eSign_details[ "operatorListJson" ] .toUtf8() );
-  QString opers_a = get_assigned_oper_revs( jsonDocOperList );
+   //ROTOR/LAB: begin
+   html_lab_rotor = tr( "<h3 align=left>Lab/Rotor Parameters</h3>"
+                        "<table>"
+                        "<tr><td>Laboratory:</td>      <td>%1</td></tr>"
+                        "<tr><td>Rotor: </td>          <td>%2</td></tr>"
+                        "<tr><td>Calibration Date:</td><td>%3</td></tr>"
+                        "</table>"
+                        "<hr>" )
+                       .arg( currProto.rpRotor.laboratory )  //1
+                       .arg( currProto.rpRotor.rotor )       //2
+                       .arg( currProto.rpRotor.calibration ) //3
+      ;
+   //ROTOR/LAB: end
 
-  QJsonDocument jsonDocRevList  = QJsonDocument::fromJson( eSign_details[ "reviewersListJson" ] .toUtf8() );
-  QString revs_a = get_assigned_oper_revs( jsonDocRevList );
+   //OPERATOR | REVIEWERS | APPROVERS: begin
+   QJsonDocument jsonDocOperList = QJsonDocument::fromJson( eSign_details["operatorListJson"].toUtf8() );
+   QString       opers_a         = get_assigned_oper_revs( jsonDocOperList );
 
-  QJsonDocument jsonDocApprList  = QJsonDocument::fromJson( eSign_details[ "approversListJson" ] .toUtf8() );
-  QString apprs_a = get_assigned_oper_revs( jsonDocApprList );
+   QJsonDocument jsonDocRevList = QJsonDocument::fromJson( eSign_details["reviewersListJson"].toUtf8() );
+   QString       revs_a         = get_assigned_oper_revs( jsonDocRevList );
 
-  QString run_id = ( dataSource == "INSTRUMENT" ) ? runID : "N/A";
-  QString instr_name = ( dataSource == "INSTRUMENT" ) ? currProto. rpRotor.instrname : "dataDisk";
+   QJsonDocument jsonDocApprList = QJsonDocument::fromJson( eSign_details["approversListJson"].toUtf8() );
+   QString       apprs_a         = get_assigned_oper_revs( jsonDocApprList );
 
-  // Experiment type as shown in the report: protocol's rpRotor.exptype is just
-  // "Velocity" for VELOCITY-MWL runs, so use the run's expType to report it
-  // correctly
-  QString       exp_type_disp = currProto.rpRotor.exptype;
-  if ( expType == "VELOCITY-MWL" )
-  {
-     exp_type_disp = "Velocity-MWL";
-  }
+   QString       run_id     = ( dataSource == "INSTRUMENT" ) ? runID : "N/A";
+   QString       instr_name = ( dataSource == "INSTRUMENT" ) ? currProto.rpRotor.instrname : "dataDisk";
+
+   // Experiment type as shown in the report: protocol's rpRotor.exptype is just
+   // "Velocity" for VELOCITY-MWL runs, so use the run's expType to report it
+   // correctly
+   QString       exp_type_disp = currProto.rpRotor.exptype;
+   if ( expType == "VELOCITY-MWL" )
+   {
+      exp_type_disp = "Velocity-MWL";
+   }
 
   html_operator = tr( "<h3 align=left>Optima Machine/Operator </h3>"
                       "<table>"

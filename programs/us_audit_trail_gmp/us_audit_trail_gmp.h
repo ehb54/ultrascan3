@@ -110,6 +110,7 @@ class US_auditTrailGMP : public US_Widgets
   void user_interactions_analysis( QString, QString, QString,  QVector< QGroupBox * >&);
   void user_interactions_analysis_abde( QString, QString, QString, QVector< QGroupBox * >& );
   void                         user_interactions_analysis_velmwl( QString, QString, QString, QVector<QGroupBox*>& );
+  void                         user_interactions_report( QString, QString, QString, QVector<QGroupBox*>& );
 
   //! \brief Reset the panel.
   void                         reset_panel( void );
@@ -160,26 +161,28 @@ class US_auditTrailGMP : public US_Widgets
   //! \param aprofileName The analysis profile name.
   //! \param aprofileGUID The analysis profile GUID.
   //! \param dataSource The data source.
-  void                   read_autoflowStatus_record( QString& status,
-                                                     QString& runID,
-                                                     QString& protocolName,
-                                                     QString& investigatorName,
-                                                     QString& expType,
-                                                     QString& date,
-                                                     QString& filename,
-                                                     QString& projectName,
-                                                     QString& solutionName,
-                                                     QString& bufferName,
-                                                     QString& analyteName,
-                                                     QString& gradientName,
-                                                     QString& hardwareName,
-                                                     QString& aprofileName,
-                                                     QString& aprofileGUID,
-                                                     QString& dataSource,
-                                                     QString&,
-                                                     QString&,
-                                                     QString& /*analysisVelMwlJson*/,
-                                                     QString& /*analysisVelMwlts*/ );
+  void                         read_autoflowStatus_record( QString& status,
+                                                           QString& runID,
+                                                           QString& protocolName,
+                                                           QString& investigatorName,
+                                                           QString& expType,
+                                                           QString& date,
+                                                           QString& filename,
+                                                           QString& projectName,
+                                                           QString& solutionName,
+                                                           QString& bufferName,
+                                                           QString& analyteName,
+                                                           QString& gradientName,
+                                                           QString& hardwareName,
+                                                           QString& aprofileName,
+                                                           QString& aprofileGUID,
+                                                           QString& dataSource,
+                                                           QString&,
+                                                           QString&,
+                                                           QString& /*analysisVelMwlJson*/,
+                                                           QString& /*analysisVelMwlts*/,
+                                                           QString& /*GMPreportJson*/,
+                                                           QString& /*GMPreportts*/ );
 
   //! \brief Parse the autoflow status JSON.
   //! \param json The JSON string.
