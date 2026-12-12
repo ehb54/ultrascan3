@@ -145,7 +145,7 @@ jobs:
 
   check-status:
     if: always()
-    needs: [ build-docs, build-docs-qt6 ]
+    needs: [ changed-files, build-docs, build-docs-qt6 ]
     name: Check Documentation build status
     runs-on: ubuntu-latest
     steps:

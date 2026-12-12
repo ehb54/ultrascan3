@@ -19,3 +19,11 @@ set(VCPKG_CMAKE_CONFIGURE_OPTIONS
     -DFEATURE_xcb_syslibs=ON
     -DFEATURE_x86intrin=OFF
 )
+
+# Qt 6.12's private multimedia test library (MultimediaTestLibPrivate) includes
+# linux/udmabuf.h, which needs kernel 4.20+ headers; RHEL 8 ships 4.18. That
+# library only serves Qt's own tests, so hide Qt6Test from qtmultimedia where
+# the header is missing. Systems with newer headers build it as usual.
+if(PORT STREQUAL "qtmultimedia" AND NOT EXISTS "/usr/include/linux/udmabuf.h")
+    list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Test=ON)
+endif()
