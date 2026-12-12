@@ -3,6 +3,7 @@
 #include "us_data_process.h"
 #include "us_convertio.h"
 #include "us_data_model.h"
+#include "us_data_download.h"
 #include "us_datafiles.h"
 #include "us_settings.h"
 #include "us_sync_exper.h"
@@ -237,71 +238,31 @@ int US_DataProcess::record_download( int row )
                   + "\n " + filepath;
    }
 
-   else if ( cdesc.recType == 2 )
-   {  // download an EditedData record
-      stat   = db->readBlobFromDB( filepath, "download_editData", idData );
-      if ( stat != 0 )
-         errMsg = tr( "Edited download status %1" ).arg( stat )
-                  + "\n " + filepath;
-   }
+   else if ( cdesc.recType == 2  ||  cdesc.recType == 3  ||  cdesc.recType == 4 )
+   {  // download an Edit, Model or Noise record through the shared operation
+      if ( cdesc.recType == 3 )
+         filepath = get_model_filename( &cdesc );
+      else if ( cdesc.recType == 4 )
+         filepath = get_noise_filename( &cdesc );
 
-   else if ( cdesc.recType == 3 )
-   {  // download a Model record
-//QTime timer3;
-//timer3.start();
-      filepath = get_model_filename( &cdesc );
-//qDebug() << "DwnLd:  model time1" << timer3.elapsed();
-      QStringList query;
-      query << "get_model_info" << dataID;
-      db->query( query );
-      stat       = db->lastErrno();
-      if ( stat == US_DB2::OK )
+      US_DataDownload::Item item;
+      item.recType  = cdesc.recType;
+      item.recordID = idData;
+      item.destPath = filepath;
+      QString dnError;
+
+      if ( US_DataDownload::fetch( db, da_model->actor(), item, dnError ) )
       {
-         db->next();
-//qDebug() << "DwnLd:   model time2" << timer3.elapsed();
-         QString contents = db->value( 2 ).toString();
-         QFile fileo( filepath );
-         if ( fileo.open( QIODevice::WriteOnly | QIODevice::Text ) )
-         {
-            QTextStream tso( &fileo );
-            tso << contents;
-            fileo.close();
-//qDebug() << "DwnLd:   model time3" << timer3.elapsed();
-         }
-      }
-
-      else
-      {
-         errMsg = tr( "Model load for download, status %1" ).arg( stat );
-         stat   = 3033;     // download read error
-      }
-   }
-
-   else if ( cdesc.recType == 4 )
-   {  // download a Noise record
-      US_Noise noise;
-
-      filepath = get_noise_filename( &cdesc );
-      stat     = noise.load( dataID, db );
-
-      if ( stat == US_DB2::OK )
-      {
-         stat     = noise.write( filepath );
-
-         if ( stat != US_DB2::OK )
-         {
-            errMsg = tr( "Noise write for download, status %1" ).arg( stat );
-            stat   = 3024;  // download write error
-         }
-
-         else
+         if ( cdesc.recType == 4 )
             cdesc.filename = filepath;
       }
 
       else
       {
-         errMsg = tr( "Noise load for download, status %1" ).arg( stat );
-         stat   = 3034;     // download read error
+         static const char* names[] = { "", "", "Edited", "Model", "Noise" };
+         errMsg = tr( "%1 download failed: %2" ).arg( names[ cdesc.recType ] ).arg( dnError )
+                  + "\n " + filepath;
+         stat   = ( cdesc.recType == 2 ) ? 3032 : ( ( cdesc.recType == 3 ) ? 3033 : 3034 );
       }
    }
 
