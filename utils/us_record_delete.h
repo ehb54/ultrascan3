@@ -8,7 +8,7 @@
 #include <QPair>
 #include <QString>
 
-//! The atomic delete of a solution, buffer or analyte, or the legacy procedure when the server lacks it.
+//! The atomic delete of a solution, buffer, analyte or project, or the legacy procedure when the server lacks it.
 class US_UTIL_EXTERN US_RecordDelete
 {
    public:
@@ -17,7 +17,8 @@ class US_UTIL_EXTERN US_RecordDelete
       {
          Solution,
          Buffer,
-         Analyte
+         Analyte,
+         Project
       };
 
       //! Outcome of a delete, from the database's outcome names.
@@ -95,7 +96,7 @@ class US_UTIL_EXTERN US_RecordDelete
       //! Reads the revision of a stored record; not valid on a legacy server or when a read fails.
       static Base readBase( IUS_DB2* db, Kind kind, int id );
 
-      //! Reads the revision to expect, with get_solution_revision, get_buffer_revision or get_analyte_revision.
+      //! Reads the revision to expect, with get_solution_revision, get_buffer_revision, get_analyte_revision or get_project_revision.
       //! \return Deleted when read, otherwise NotFound, NotPermitted or DbFailed
       static Status readRevision( IUS_DB2* db, Kind kind, int id, qulonglong& revision, QString* error = nullptr );
 

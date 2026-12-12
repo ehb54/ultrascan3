@@ -367,6 +367,23 @@ void US_Project::deleteFromDisk( void )
    saveStatus = ( saveStatus == BOTH ) ? DB_ONLY : NOT_SAVED;
 }
 
+namespace
+{
+   // The stored ID of a project selected from disk, from its GUID
+   void resolveStoredID( IUS_DB2* db, const QString& guid, int& projectID )
+   {
+      if ( projectID != 0 )
+      {
+         return;
+      }
+      db->query( QStringList{ "get_projectID_from_GUID", guid } );
+      if ( db->next() )
+      {
+         projectID = db->value( 0 ).toInt();
+      }
+   }
+} // namespace
+
 // Function to delete a project from db
 int US_Project::deleteFromDB( IUS_DB2* db, QString* error )
 {
@@ -374,24 +391,11 @@ int US_Project::deleteFromDB( IUS_DB2* db, QString* error )
    {
       error->clear();
    }
-   QStringList q;
-   if ( projectID == 0 )
-   {
-      // Then probably user selected from disk but is trying to delete from db,
-      // so let's try to get the db projectID from the GUID
-      q.clear();
-      q << "get_projectID_from_GUID"
-        << projectGUID;
-      db->query( q );
-   
-      if ( db->next() )
-         projectID = db->value( 0 ).toInt();
-
-    }
+   resolveStoredID( db, projectGUID, projectID );
 
    if ( projectID > 0 ) // otherwise it's not there to delete
    {
-      q.clear();
+      QStringList q;
       q << "delete_project"
         << QString::number( projectID );
    
@@ -406,6 +410,35 @@ int US_Project::deleteFromDB( IUS_DB2* db, QString* error )
          return status;
       }
 
+   }
+
+   clear();
+
+   saveStatus = ( saveStatus == BOTH ) ? HD_ONLY : NOT_SAVED;
+   return IUS_DB2::OK;
+}
+
+// The same delete with the atomic procedure where the server has it
+int US_Project::deleteFromDB( IUS_DB2* db, US_RecordDelete::Report* report, const US_RecordDelete::Base* base )
+{
+   resolveStoredID( db, projectGUID, projectID );
+
+   US_RecordDelete::Report result;
+   result.deleted    = true;
+   result.outcome    = US_RecordDelete::Report::Removed;
+   result.legacyCode = IUS_DB2::OK;
+   if ( projectID > 0 ) // otherwise it's not there to delete
+   {
+      result = US_RecordDelete::deleteForDesktop( db, US_RecordDelete::Project, projectID, base );
+   }
+   if ( report != nullptr )
+   {
+      *report = result;
+   }
+   if ( !result.deleted )
+   { // Refused or failed: the project is kept as it was
+      qDebug() << "delete project status:" << result.legacyCode;
+      return result.legacyCode == IUS_DB2::OK ? static_cast<int>( IUS_DB2::DBERROR ) : result.legacyCode;
    }
 
    clear();

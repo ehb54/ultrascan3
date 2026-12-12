@@ -1,4 +1,4 @@
-// The atomic delete of a solution, buffer and analyte against a scratch database.
+// The atomic delete of a solution, buffer, analyte and project against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
 #include <gtest/gtest.h>
@@ -6,6 +6,7 @@
 #include "support/scratch_db_fixture.h"
 
 #include "us_db2.h"
+#include "us_project.h"
 #include "us_record_delete.h"
 #include "us_solution.h"
 
@@ -41,7 +42,7 @@ class UsRecordDeleteLive : public ScratchDbFixture
       }
 
       // The seed: buffers 1 (free) and 2 (used), analytes 1 (used) and 2 (free), solutions 1 (used by an experiment),
-      // 2 (free, with a sample extinction profile) and 3 (Carol's). Every component has a spectrum and an extinction profile.
+      // 2 (free, with a sample extinction profile) and 3 (Carol's); projects 1 (free, two owners), 2 (used by an experiment) and 3 (Carol's). Every component has a spectrum and an extinction profile.
       void seedRecords()
       {
          ASSERT_TRUE( run( dbName,
@@ -58,7 +59,9 @@ class UsRecordDeleteLive : public ScratchDbFixture
             "INSERT INTO spectrum ( componentID, componentType, opticsType, lambda, molarCoefficient ) VALUES ( 1, 'Buffer', 'Extinction', 280, 1 ), ( 2, 'Analyte', 'Extinction', 280, 1 );"
             "INSERT INTO extinctionProfile ( componentID, componentType, valueType, xml ) VALUES ( 1, 'Buffer', 'molarExtinction', '<p/>' ), ( 2, 'Analyte', 'molarExtinction', '<p/>' ), ( 2, 'Sample', 'molarExtinction', '<p/>' );"
             "INSERT INTO channel ( channelID, channelGUID ) VALUES ( 1, '00000000-0000-4000-8000-0000000005a1' );"
-            "INSERT INTO experiment ( experimentID, projectID, runID, instrumentID, dateBegin ) VALUES ( 1, NULL, 'run-1', 1, '2026-01-01' );"
+            "INSERT INTO project ( projectID, projectGUID, description ) VALUES ( 1, 'dddddddd-1111-2222-3333-444444444441', 'P1' ), ( 2, 'dddddddd-1111-2222-3333-444444444442', 'P2' ), ( 3, 'dddddddd-1111-2222-3333-444444444443', 'P3' );"
+            "INSERT INTO projectPerson ( projectID, personID ) VALUES ( 1, 2 ), ( 1, 3 ), ( 2, 2 ), ( 3, 3 );"
+            "INSERT INTO experiment ( experimentID, projectID, runID, instrumentID, dateBegin ) VALUES ( 1, NULL, 'run-1', 1, '2026-01-01' ), ( 2, 2, 'run-2', 1, '2026-01-02' );"
             "INSERT INTO experimentSolutionChannel ( experimentID, solutionID, channelID ) VALUES ( 1, 1, 1 );"
             "SET FOREIGN_KEY_CHECKS = 1;" ) );
       }
@@ -73,9 +76,9 @@ class UsRecordDeleteLive : public ScratchDbFixture
       US_DB2 other;
 };
 
-TEST_F( UsRecordDeleteLive, TheServerOffersTheThreeDeletes )
+TEST_F( UsRecordDeleteLive, TheServerOffersTheFourDeletes )
 {
-   for ( auto kind : { US_RecordDelete::Solution, US_RecordDelete::Buffer, US_RecordDelete::Analyte } )
+   for ( auto kind : { US_RecordDelete::Solution, US_RecordDelete::Buffer, US_RecordDelete::Analyte, US_RecordDelete::Project } )
    {
       EXPECT_EQ( US_RecordDelete::Atomic, US_RecordDelete::chooseMode( &db, kind ) );
    }
@@ -123,15 +126,28 @@ TEST_F( UsRecordDeleteLive, DeletesEachKindWithItsDependentRowsAndNothingElse )
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM buffer WHERE bufferID = 2" ) );
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM analyte WHERE analyteID = 1" ) );
    EXPECT_EQ( 2, count( "SELECT COUNT(*) FROM solution" ) );
+
+   // A free project: its owner links go; the other projects, their links and the experiments stay
+   auto projectBase = base( US_RecordDelete::Project, 1 );
+   ASSERT_TRUE( projectBase.valid );
+   report = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Project, 1, &projectBase );
+   EXPECT_TRUE( report.deleted ) << report.text.toStdString();
+   EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM project WHERE projectID = 1" ) );
+   EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM projectPerson WHERE projectID = 1" ) );
+   EXPECT_EQ( 2, count( "SELECT COUNT(*) FROM project" ) );
+   EXPECT_EQ( 2, count( "SELECT COUNT(*) FROM projectPerson" ) );
+   EXPECT_EQ( 2, count( "SELECT COUNT(*) FROM experiment" ) );
+   EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'project.delete'" ) );
 }
 
 TEST_F( UsRecordDeleteLive, AStaleRevisionIsRefusedWithItsMessageAndTheRecordStays )
 {
    seedRecords();
-   for ( auto kind : { US_RecordDelete::Buffer, US_RecordDelete::Analyte, US_RecordDelete::Solution } )
+   for ( auto kind : { US_RecordDelete::Buffer, US_RecordDelete::Analyte, US_RecordDelete::Solution, US_RecordDelete::Project } )
    {
-      const int     id    = kind == US_RecordDelete::Buffer ? 1 : 2;
-      const QString table = kind == US_RecordDelete::Buffer ? "buffer" : kind == US_RecordDelete::Analyte ? "analyte" : "solution";
+      const int     id    = kind == US_RecordDelete::Buffer || kind == US_RecordDelete::Project ? 1 : 2;
+      const QString table = kind == US_RecordDelete::Buffer ? "buffer" : kind == US_RecordDelete::Analyte ? "analyte"
+                          : kind == US_RecordDelete::Project ? "project" : "solution";
       auto          b     = base( kind, id );
       ASSERT_TRUE( b.valid );
       ASSERT_TRUE( run( dbName, "UPDATE " + table + " SET description = 'changed' WHERE " + table + "ID = " + QString::number( id ) ) );
@@ -151,7 +167,8 @@ TEST_F( UsRecordDeleteLive, ARecordInUseIsRefusedWithTheOldMessage )
    struct Case { US_RecordDelete::Kind kind; int id; QString table; QString title; };
    const QList<Case> cases = { { US_RecordDelete::Buffer, 2, "buffer", "Buffer Not Deleted" },
                                { US_RecordDelete::Analyte, 1, "analyte", "Analyte Not Deleted" },
-                               { US_RecordDelete::Solution, 1, "solution", "Delete aborted" } };
+                               { US_RecordDelete::Solution, 1, "solution", "Delete aborted" },
+                               { US_RecordDelete::Project, 2, "project", "Project Not Deleted" } };
    for ( const Case& c : cases )
    {
       auto b = base( c.kind, c.id );
@@ -183,6 +200,14 @@ TEST_F( UsRecordDeleteLive, AnotherPersonAndAMissingRecordAreNotPermittedForANon
    EXPECT_EQ( US_RecordDelete::NotPermitted, US_RecordDelete::remove( &db, request ).status );
    const auto report = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Buffer, 999 );
    EXPECT_FALSE( report.deleted );
+
+   // The legacy delete_project gives the same split: another person is refused, an owner deletes
+   EXPECT_FALSE( base( US_RecordDelete::Project, 3 ).valid );
+   const auto projectDenied = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Project, 3 );
+   EXPECT_FALSE( projectDenied.deleted );
+   EXPECT_TRUE( projectDenied.text.contains( "not permitted" ) ) << projectDenied.text.toStdString();
+   EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM project WHERE projectID = 3" ) );
+   EXPECT_TRUE( US_RecordDelete::deleteForDesktop( &other, US_RecordDelete::Project, 3 ).deleted );
 }
 
 TEST_F( UsRecordDeleteLive, ARepeatedRequestIsReplayedAndAKeyForAnotherRecordConflicts )
@@ -214,7 +239,7 @@ TEST_F( UsRecordDeleteLive, ALegacyServerFallsBackToTheOldProcedures )
 {
    seedRecords();
    ASSERT_TRUE( run( dbName, "DROP PROCEDURE delete_atomic_capabilities" ) );
-   for ( auto kind : { US_RecordDelete::Solution, US_RecordDelete::Buffer, US_RecordDelete::Analyte } )
+   for ( auto kind : { US_RecordDelete::Solution, US_RecordDelete::Buffer, US_RecordDelete::Analyte, US_RecordDelete::Project } )
    {
       EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::chooseMode( &db, kind ) );
       EXPECT_FALSE( base( kind, 2 ).valid );
@@ -222,12 +247,18 @@ TEST_F( UsRecordDeleteLive, ALegacyServerFallsBackToTheOldProcedures )
    EXPECT_TRUE( US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Solution, 2 ).deleted );
    EXPECT_TRUE( US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Buffer, 1 ).deleted );
    EXPECT_TRUE( US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Analyte, 2 ).deleted );
+   EXPECT_TRUE( US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Project, 1 ).deleted );
    EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM operationRecord" ) );
    EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM solution WHERE solutionID = 2" ) );
 
    const auto used = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Buffer, 2 );
    EXPECT_FALSE( used.deleted );
    EXPECT_TRUE( used.inUse );
+
+   const auto projectUsed = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Project, 2 );
+   EXPECT_FALSE( projectUsed.deleted );
+   EXPECT_TRUE( projectUsed.inUse );
+   EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM project WHERE projectID = 2" ) );
 }
 
 TEST_F( UsRecordDeleteLive, TheSolutionDeleteFromTheSolutionClassUsesTheNewPath )
@@ -249,6 +280,28 @@ TEST_F( UsRecordDeleteLive, TheSolutionDeleteFromTheSolutionClassUsesTheNewPath 
    EXPECT_EQ( static_cast<int>( IUS_DB2::SOLUT_IN_USE ), used.deleteFromDB( &db, &report, nullptr ) );
    EXPECT_TRUE( report.inUse );
    EXPECT_EQ( US_Solution::BOTH, used.saveStatus );
+}
+
+TEST_F( UsRecordDeleteLive, TheProjectDeleteFromTheProjectClassUsesTheNewPath )
+{
+   seedRecords();
+   US_Project project;
+   project.projectID  = 1;
+   project.saveStatus = US_Project::BOTH;
+   auto b = base( US_RecordDelete::Project, 1 );
+   US_RecordDelete::Report report;
+   EXPECT_EQ( IUS_DB2::OK, project.deleteFromDB( &db, &report, &b ) );
+   EXPECT_TRUE( report.deleted );
+   EXPECT_EQ( US_Project::NOT_SAVED, project.saveStatus );
+   EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'project.delete'" ) );
+
+   US_Project used;
+   used.projectID  = 2;
+   used.saveStatus = US_Project::BOTH;
+   EXPECT_EQ( static_cast<int>( IUS_DB2::PROJECT_IN_USE ), used.deleteFromDB( &db, &report, nullptr ) );
+   EXPECT_TRUE( report.inUse );
+   EXPECT_EQ( US_Project::BOTH, used.saveStatus );
+   EXPECT_EQ( 2, used.projectID );
 }
 #endif
 } // namespace
