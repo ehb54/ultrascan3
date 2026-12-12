@@ -237,9 +237,15 @@ TEST( US_GmpFitmenFit, CoefficientsGiveTheCurve )
       for ( int i = 0; i < f.curveX.size(); i += 7 )
       {
          double y = f.coefficients[ 0 ];
+         double scale = fabs( y );
          for ( int j = 1; j <= order; j++ )
-            y += f.coefficients[ j ] * pow( f.curveX[ i ], j );
-         EXPECT_EQ( y, f.curveY[ i ] ) << "order " << order << " point " << i;
+         {
+            const double term = f.coefficients[ j ] * pow( f.curveX[ i ], j );
+            y += term;
+            scale += fabs( term );
+         }
+         // The terms cancel, so rounding (and fused multiply-add on arm64) scales with their size
+         EXPECT_NEAR( y, f.curveY[ i ], 1e-13 * scale ) << "order " << order << " point " << i;
       }
    }
 }

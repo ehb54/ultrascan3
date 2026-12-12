@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 
+#include <QIODevice>
+#include <QStringList>
 #include <QTextStream>
 
 namespace
