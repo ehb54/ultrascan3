@@ -1,6 +1,7 @@
 //! \file us_model_gui.cpp
 
 #include "us_model_gui.h"
+#include "us_model_inspect.h"
 #include "us_associations_gui.h"
 #include "us_constants.h"
 #include "us_db_provider.h"
@@ -268,23 +269,7 @@ bool US_ModelGui::load_model( const QString& load_init, US_Model& modelIn )
                   return false;
                }
 
-               QStringList q;
-               q << "get_model_desc" << QString::number( investigator );
-
-               db->query( q );
-
-               while ( db->next() )
-               {
-                  ModelDesc md;
-
-                  md.DB_id       = db->value( 0 ).toString();
-                  md.modelGUID   = db->value( 1 ).toString();
-                  md.description = db->value( 2 ).toString();
-                  md.editGUID    = db->value( 5 ).toString();
-                  md.filename.clear();
-
-                  model_descriptions << md;
-               }
+               if ( ! append_db_models( db.get() ) ) return false;
             }
             // Check if we have a matching model
             for (auto & model_description : model_descriptions)
@@ -334,6 +319,36 @@ bool US_ModelGui::load_model( const QString& load_init, US_Model& modelIn )
       return false;
    }
    return false;
+}
+
+// Adds the selected investigator's database models to the list (shared model listing)
+bool US_ModelGui::append_db_models( IUS_DB2* db )
+{
+   US_ModelInspect::Actor            actor;
+   actor.person_id  = US_Settings::us_inv_ID();
+   actor.user_level = US_Settings::us_inv_level();
+   const US_ModelInspect::ModelList  list = US_ModelInspect::list_models( db, actor, investigator );
+
+   if ( list.error != US_ModelInspect::Error::None && list.error != US_ModelInspect::Error::NotAvailable )
+   {
+      connect_error( list.error_detail );
+      return false;
+   }
+
+   for ( const US_ModelInspect::ModelListEntry& e : list.models )
+   {
+      ModelDesc md;
+
+      md.DB_id       = QString::number( e.model_id );
+      md.modelGUID   = e.model_guid;
+      md.description = e.description;
+      md.editGUID    = e.edit_guid;
+      md.filename.clear();
+
+      model_descriptions << md;
+   }
+
+   return true;
 }
 
 void US_ModelGui::new_model( void )
@@ -1065,22 +1080,11 @@ qDebug() << "LsMdl: path" << path;
             return;
          }
 
-         QStringList q;
-         q << "get_model_desc" << QString::number( investigator );
-
-         db->query( q );
-
-         while ( db->next() )
+         if ( ! append_db_models( db.get() ) )
          {
-            ModelDesc md;
-
-            md.DB_id       = db->value( 0 ).toString();
-            md.modelGUID   = db->value( 1 ).toString();
-            md.description = db->value( 2 ).toString();
-            md.editGUID    = db->value( 5 ).toString();
-            md.filename.clear();
-
-            model_descriptions << md;
+            QApplication::restoreOverrideCursor();
+            QApplication::restoreOverrideCursor();
+            return;
          }
       }
       QApplication::restoreOverrideCursor();

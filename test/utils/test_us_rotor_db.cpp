@@ -428,6 +428,57 @@ TEST_F( RotorDb, CalibrationProfilesReadEveryProfileOrNone )
    EXPECT_EQ( US_Rotor::NOT_FOUND, US_Rotor::readCalibrationProfilesDB( profiles, 6, &db ) );
 }
 
+TEST_F( RotorDb, CalibrationProfilesMapColumnsAndKeepDoublePrecision )
+{
+   const QString coefficient = "0.123456789012345";
+   QVector<US_Rotor::RotorCalibration> profiles;
+   {
+      InSequence sequence;
+      expectIds( { "get_rotor_calibration_profiles", "6" }, { "10" } );
+      expectQuery( { "get_rotor_calibration_info", "10" }, IUS_DB2::OK, true );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "cal-guid" ) ) );
+      EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( "6" ) ) );
+      EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "rotor-guid" ) ) );
+      EXPECT_CALL( db, value( 8 ) ).WillOnce( Return( QVariant( "44" ) ) );
+      EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( coefficient ) ) );
+      EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( "-1.5" ) ) );
+      EXPECT_CALL( db, value( 9 ) ).WillOnce( Return( QVariant( "Calibration 1" ) ) );
+      EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( "report text" ) ) );
+      EXPECT_CALL( db, value( 7 ) ).WillOnce( Return( QVariant( "2026-11-14 10:00:00" ) ) );
+      EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0.5" ) ) );
+   }
+   ASSERT_EQ( US_Rotor::ROTOR_OK, US_Rotor::readCalibrationProfilesDB( profiles, 6, &db ) );
+   ASSERT_EQ( 1, profiles.size() );
+   EXPECT_EQ( 10, profiles[0].ID );
+   EXPECT_EQ( QDate( 2026, 11, 14 ), profiles[0].lastUpdated );
+   EXPECT_DOUBLE_EQ( coefficient.toDouble(), profiles[0].coeff1 );
+   EXPECT_EQ( QString( "report text" ), profiles[0].report );
+}
+
+// Finding: RotorCalibration::readDB narrows the coefficients to float, the profile list keeps double.
+TEST_F( RotorDb, CalibrationReadNarrowsCoefficientsToFloat )
+{
+   const QString coefficient = "0.123456789012345";
+   {
+      InSequence sequence;
+      expectQuery( { "get_rotor_calibration_info", "10" }, IUS_DB2::OK, true );
+      for ( unsigned col : { 0u, 1u, 2u, 8u } )
+      {
+         EXPECT_CALL( db, value( col ) ).WillOnce( Return( QVariant( "1" ) ) );
+      }
+      EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( coefficient ) ) );
+      for ( unsigned col : { 5u, 9u, 3u, 7u, 6u } )
+      {
+         EXPECT_CALL( db, value( col ) ).WillOnce( Return( QVariant( "1" ) ) );
+      }
+   }
+   US_Rotor::RotorCalibration rc;
+   ASSERT_EQ( US_Rotor::ROTOR_OK, rc.readDB( 10, &db ) );
+   EXPECT_NE( coefficient.toDouble(), rc.coeff1 );
+   EXPECT_DOUBLE_EQ( static_cast<double>( coefficient.toFloat() ), rc.coeff1 );
+   EXPECT_EQ( QString::number( coefficient.toDouble() ), QString::number( rc.coeff1 ) );
+}
+
 TEST_F( RotorDb, CalibrationSaveSetsTheIdOnlyOnSuccess )
 {
    US_Rotor::RotorCalibration rc;

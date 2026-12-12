@@ -28,6 +28,7 @@ HEADERS      = us_ana_profile.h   \
                us_astfem_rsa.h    \
                us_thread_worker.h \
                us_sim_residuals.h \
+               us_model_inspect.h \
                us_model_simulation.h \
                us_report_text.h \
                us_buffer.h        \
@@ -35,6 +36,9 @@ HEADERS      = us_ana_profile.h   \
                us_constants.h     \
                us_convert.h       \
                us_convertio.h     \
+               us_data_access.h   \
+               us_data_inventory.h \
+               us_data_download.h  \
                us_crc.h           \
                us_credential_source.h \
                us_csv_data.h      \
@@ -64,6 +68,7 @@ HEADERS      = us_ana_profile.h   \
                us_report.h        \
                us_report_gmp.h    \
                us_rotor.h         \
+               us_rotor_view.h    \
                us_run_protocol.h  \
                us_session.h       \
                us_settings.h      \
@@ -97,6 +102,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_astfem_rsa.cpp    \
                us_thread_worker.cpp \
                us_sim_residuals.cpp \
+               us_model_inspect.cpp \
                us_model_simulation.cpp \
                us_report_text.cpp \
                us_buffer.cpp        \
@@ -104,6 +110,9 @@ SOURCES      = us_ana_profile.cpp   \
                us_constants.cpp     \
                us_convert.cpp       \
                us_convertio.cpp     \
+               us_data_access.cpp   \
+               us_data_inventory.cpp \
+               us_data_download.cpp  \
                us_crc.cpp           \
                us_credential_source.cpp \
                us_csv_data.cpp      \
@@ -133,6 +142,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_report.cpp        \
                us_report_gmp.cpp    \
                us_rotor.cpp         \
+               us_rotor_view.cpp    \
                us_run_protocol.cpp  \
                us_session.cpp       \
                us_settings.cpp      \

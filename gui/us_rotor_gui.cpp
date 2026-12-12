@@ -6,6 +6,7 @@
 #include "us_gui_settings.h"
 #include "us_notify.h"
 #include "us_rotor.h"
+#include "us_rotor_view.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -652,6 +653,18 @@ void US_RotorGui::deleteRotor( void )
    reset();
 }
 
+// The signed-in person, as the database procedures verify them
+US_RotorView::Actor US_RotorGui::viewActor() const
+{
+   const QStringList        DB = US_Settings::defaultDB();
+   US_RotorView::Actor      actor;
+   actor.personGUID     = DB.size() > 9 ? DB[ 9 ] : QString();
+   actor.userLevel      = US_Settings::us_inv_level();
+   actor.activated      = true;   // the connection was accepted
+   actor.accountEnabled = true;
+   return actor;
+}
+
 bool US_RotorGui::readCalibrationProfiles( int rotorID )
 {
    QStringList calibrationDescriptions;
@@ -667,18 +680,18 @@ bool US_RotorGui::readCalibrationProfiles( int rotorID )
          return( false );
       }
       
-      QStringList q( "get_rotor_calibration_profiles" );
-      q  << QString::number( rotorID );
-      db->query( q );
+      const US_RotorView::CalibrationResult view = US_RotorView::readCalibrations( db.get(), viewActor(), rotorID );
+      if ( view.status != US_RotorView::Ok )
+      {
+         US_Notify::warning( this, tr( "Database Problem" ), tr( "Could not read rotor calibration profiles \n" ) );
+         return( false );
+      }
 
       lw_calibrations->clear();
-      while ( db->next() )
+      for ( const US_RotorView::Calibration& calibration : view.calibrations )
       {
-         QString     ID          = db->value( 0 ).toString();
-         QStringList dateParts   = db->value( 1 ).toString().split( " " );
-         QDate dateUpdated = QDate::fromString( dateParts[ 0 ], "yyyy-MM-dd"  );
-         QString     label       = db->value( 2 ).toString();
-         calibrationDescriptions << ( ID + ": " + label + dateUpdated.toString( " (d MMMM yyyy)" ) );
+         calibrationDescriptions << ( QString::number( calibration.ID ) + ": " + calibration.label +
+                                      calibration.dateUpdated.toString( " (d MMMM yyyy)" ) );
       }
 
    }
@@ -1102,15 +1115,19 @@ bool US_RotorGui::loadRotors( const int labID )
          return( false );
       }
    
-      QStringList q( "get_rotor_names" );
-      q << QString::number( labID );     // find rotors from this lab
-      db->query( q );
-
-      while ( db->next() )
+      const US_RotorView::Result view = US_RotorView::read( db.get(), viewActor(), labID, false );
+      if ( view.status != US_RotorView::Ok )
       {
-         QString rotorID   = db->value( 0 ).toString();
-         QString rotorDesc = db->value( 1 ).toString();
-         rotorDescriptions << ( rotorID + ": " + rotorDesc );
+         US_Notify::warning( this, tr( "Database Problem" ), tr( "Could not read rotor information \n" ) );
+         return( false );
+      }
+
+      for ( const US_RotorView::Lab& lab : view.labs )
+      {
+         for ( const US_RotorView::Rotor& rotor : lab.rotors )
+         {
+            rotorDescriptions << ( QString::number( rotor.ID ) + ": " + rotor.name );
+         }
       }
 
    }

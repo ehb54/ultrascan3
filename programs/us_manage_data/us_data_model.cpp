@@ -8,6 +8,8 @@
 #include "us_model.h"
 #include "us_noise.h"
 #include "us_editor.h"
+#include "us_data_inventory.h"
+#include <QMessageBox>
 
 #define timeFmt QString("hh:mm:ss")
 #define nowTime() "T="+QDateTime::currentDateTime().toString(timeFmt)
@@ -85,19 +87,14 @@ void US_DataModel::getRunIDs( QStringList& runIDs, int& source )
    // Get a list of runIDs from the database (unless Source==Local)
    if ( source != 2 )
    {
-      QStringList query;
-      query << "get_experiment_desc" << invID;
-      db->query( query );
+      QString error;
 
-      while ( db->next() )
+      if ( ! US_DataInventory::runIDs( db, actor(), invID.toInt(), runIDs, error )
+           &&  lb_status != NULL )
       {
-         QString runID = db->value( 1 ).toString();
-
-         if ( ! runIDs.contains( runID ) )
-            runIDs << runID;
+         lb_status->setText( error );
       }
    }
-DbgLv(1) << "gRI: db runs" << runIDs.size();
 
    // Add any local runIDs not already represented (unless Source==DB)
    if ( source != 1 )
@@ -138,32 +135,14 @@ void US_DataModel::getTriples( QStringList& triples, QString runID )
    triples.clear();
 
    // Browse raw data with matching runID to accumulate triples
-   QStringList query;
-   query << "get_experiment_info_by_runID" << runID << invID;
-   db->query( query );
-   db->next();
-   QString     expID    = db->value( 1 ).toString();
+   QString error;
 
-   query.clear();
-   query << "get_rawDataIDs" << expID;
-   db->query( query );
-DbgLv(1) << "gTr: runID" << runID << "expID" << expID;
-
-   while ( db->next() )
+   if ( ! US_DataInventory::triples( db, actor(), invID.toInt(), runID, triples, error ) )
    {
-      QString     fname    = db->value( 2 ).toString().section( "/", -1, -1 );
-      QString     rrID     = fname.section( ".",  0,  0 );
-//DbgLv(1) << "gTr:  rrID" << rrID << "fname" << fname;
-
-      if ( rrID == runID )
-      { // Matching runID, so add triple (if need be)
-         QString     triple   = fname.section( ".", -4, -2 );
-
-         if ( ! triples.contains( triple ) )
-            triples << triple;
-      }
+      if ( lb_status != NULL )
+         lb_status->setText( error );
+      triples.clear();
    }
-DbgLv(1) << "gTr: db triples" << triples.size();
 
    // Add any local triples not already represented
    QString     aucdir   = US_Settings::resultDir() + "/" + runID + "/";
@@ -274,24 +253,8 @@ int US_DataModel::recCountLoc()
 // scan the database for R/E/M/N data sets
 void US_DataModel::scan_dbase( )
 {
-   const int max_qrec = 200;
-   QStringList rawIDs;
-   QStringList edtIDs;
-   QStringList modIDs;
-   QStringList noiIDs;
-   QStringList modDescs;
-   QStringList query;
-   QMap< QString, int > edtMap;
-   QMap< QString, QString > rawGUIDs;
-   QString     dmyGUID  = "00000000-0000-0000-0000-000000000000";
-   QString     recID;
-   QString     rawGUID;
-   QString     contents;
-   int         irecID;
-   int         istep = 0;
-   int         nstep = 1;
-   progress->setMaximum( nstep );
-   progress->setValue  ( istep );
+   progress->setMaximum( 1 );
+   progress->setValue  ( 0 );
 
    if ( ! filt_source.isEmpty()  &&  filt_source == "Local Only" )
    {  // If source filter is "Local-only", skip DB scan
@@ -305,749 +268,66 @@ void US_DataModel::scan_dbase( )
       return;
    }
 
-   lb_status->setText( tr( "Reading DataBase Data..." ) );
-   qApp->processEvents();
    ddescs.clear();
 
-   if ( dbg_level > 1 )
+   US_DataInventory::Progress sink;
+   sink.status = [ this ]( const QString& text )
    {
-      query.clear();
-      query << "get_experiment_desc" << invID;
-      db->query( query );
-      QStringList expIDs;
-
-      while ( db->next() )
-      {
-         QString expID = db->value( 0 ).toString();
-         QString runID = db->value( 1 ).toString();
-         QString etype = db->value( 2 ).toString();
-         expIDs << expID;
-DbgLv(2) << " expID runID type" << expID << runID << etype;
-      }
-
-      lb_status->setText( tr( "Reading Experiments" ) );
-DbgLv(2) << "  expID expGUID runID label comment date";
+      lb_status->setText( text );
       qApp->processEvents();
-
-      for ( int ii = 0; ii < expIDs.size(); ii++ )
-      {
-         QString expID = expIDs[ ii ];
-         query.clear();
-         query << "get_experiment_info" << expID;
-         db->query( query );
-         db->next();
-         QString expGUID = db->value( 0 ).toString();
-         QString runID   = db->value( 2 ).toString();
-         QString label   = db->value( 9 ).toString();
-         QString comment = db->value( 10 ).toString();
-         QString date    = US_Util::toUTCDatetimeText( db->value( 12 )
-                           .toDateTime().toString( Qt::ISODate ), true );
-DbgLv(2) << "  " << expID << expGUID << runID << label << comment << date;
-      }
-   }
-QDateTime basetime=QDateTime::currentDateTime();
-
-   // Count raws, edits, models, noises
-   rawIDs  .clear();
-   edtIDs  .clear();
-   modIDs  .clear();
-   noiIDs  .clear();
-   bool rfilt  = ( ! filt_run   .isEmpty()  &&  filt_run    != "ALL" );
-   bool tfilt  = ( ! filt_triple.isEmpty()  &&  filt_triple != "ALL" );
-
-   QString expID;
-   QString expGUID;
-   int nraws   = 0;
-   int nedts   = 0;
-   int nmods   = 0;
-   int nnois   = 0;
-
-   if ( rfilt )
-   {  // Count records when run/triple filtering
-DbgLv(1) << "BrDb:  filt'd Count start" << nowTime();
-      query.clear();
-      query << "get_experiment_info_by_runID" << filt_run << invID;
-      db->query( query );
-      db->next();
-      expID       = db->value( 1 ).toString();
-      expGUID     = db->value( 2 ).toString();
-
-      query.clear();
-      query << "count_rawData_by_experiment" << expID;
-      nraws       = db->functionQuery( query );
-DbgLv(1) << "BrDb: nraws" << nraws;
-      rawIDs  .reserve( nraws );
-
-DbgLv(1) << "BrDb:  Count raws" << nowTime();
-      query.clear();
-      query << "get_rawDataIDs" << expID;
-      db->query( query );
-      nraws       = 0;
-      while ( db->next() )
-      {
-         QString rawID     = db->value( 0 ).toString();
-         QString filename  = db->value( 2 ).toString().replace( "\\", "/" );
-         QString filebase  = filename.section( "/", -1, -1 );
-         QString triple    = filebase.section( ".", -4, -2 );
-         if ( tfilt  &&  triple != filt_triple )  continue;
-         rawIDs << rawID;
-         nraws++;
-      }
-DbgLv(1) << "BrDb: nraws" << nraws;
-
-DbgLv(1) << "BrDb:  Count edits" << nowTime();
-      if ( nraws < max_qrec )
-      {
-         for ( int ii = 0; ii < nraws; ii++ )
-         {
-            QString rawID     = rawIDs[ ii ];
-            query.clear();
-            query << "get_editedDataIDs" << rawID;
-            db->query( query );
-            while ( db->next() )
-            {
-               QString edtID     = db->value( 0 ).toString();
-               QString filename  = db->value( 2 ).toString()
-                                   .replace( "\\", "/" );
-               QString filebase  = filename.section( "/", -1, -1 );
-               QString triple    = filebase.section( ".", -4, -2 );
-               if ( tfilt  &&  triple != filt_triple )  continue;
-               edtIDs << edtID;
-               nedts++;
-            }
-         }
-      }
-
-      else
-      {
-         query.clear();
-         query << "all_editedDataIDs" << invID;
-         db->query( query );
-         while ( db->next() )
-         {
-            QString edtID     = db->value( 0 ).toString();
-            QString expIDed   = db->value( 4 ).toString();
-            if ( expIDed != expID )                  continue;
-            QString filename  = db->value( 2 ).toString().replace( "\\", "/" );
-            QString filebase  = filename.section( "/", -1, -1 );
-            QString triple    = filebase.section( ".", -4, -2 );
-            if ( tfilt  &&  triple != filt_triple )  continue;
-            edtIDs << edtID;
-            nedts++;
-         }
-      }
-DbgLv(1) << "BrDb: nedts" << nedts;
-
-DbgLv(1) << "BrDb:  Count models,noises" << nowTime();
-      if ( nedts < max_qrec )
-      {
-         for ( int ii = 0; ii < nedts; ii++ )
-         {
-            QString edtID     = edtIDs[ ii ];
-            query.clear();
-            query << "get_model_desc_by_editID" << invID << edtID;
-            db->query( query );
-            while ( db->next() )
-            {
-               QString modID     = db->value( 0 ).toString();
-               modIDs << modID;
-               nmods++;
-            }
-            query.clear();
-            query << "get_noise_desc_by_editID" << invID << edtID;
-            db->query( query );
-            while ( db->next() )
-            {
-               QString noiID     = db->value( 0 ).toString();
-               noiIDs << noiID;
-               nnois++;
-            }
-         }
-      }
-
-      else
-      {
-         query.clear();
-         query << "get_model_desc" << invID;
-         db->query( query );
-         while ( db->next() )
-         {
-            QString modID     = db->value( 0 ).toString();
-            QString edtID     = db->value( 6 ).toString();
-            if ( edtIDs.contains( edtID ) )
-            {
-               modIDs << modID;
-               nmods++;
-            }
-         }
-         query.clear();
-         query << "get_noise_desc" << invID;
-         db->query( query );
-         while ( db->next() )
-         {
-            QString noiID     = db->value( 0 ).toString();
-            QString edtID     = db->value( 2 ).toString();
-            if ( edtIDs.contains( edtID ) )
-            {
-               noiIDs << noiID;
-               nnois++;
-            }
-         }
-      }
-DbgLv(1) << "BrDb: nmods" << nmods << "nnois" << nnois;
-   }
-
-   else
-   {  // Count records when not run/triple filtering
-      query.clear();
-      query << "count_rawData" << invID;
-      nraws       = db->functionQuery( query );
-DbgLv(1) << "BrDb: nraws" << nraws;
-
-      query.clear();
-      query << "count_editedData" << invID;
-      nedts       = db->functionQuery( query );
-DbgLv(1) << "BrDb: nedts" << nedts;
-
-      query.clear();
-      query << "count_models" << invID;
-      nmods       = db->functionQuery( query );
-DbgLv(1) << "BrDb: nmods" << nmods;
-
-      query.clear();
-      query << "count_noise" << invID;
-      nnois       = db->functionQuery( query );
-DbgLv(1) << "BrDb: nnois" << nnois;
-   }
-
-   nstep       = nraws + nedts + nmods + nnois;
-   int incre   = nraws + nedts;
-DbgLv(1) << "BrDb:  nstep" << nstep << "incre" << incre;
-   incre       = qMax( incre, 1 );
-   incre       = ( nmods + nnois + incre - 1 ) / ( incre * 4 );
-   incre       = qMax( incre, 1 );
-DbgLv(1) << "BrDb:   incre" << incre;
-   nstep      += ( nraws + nedts ) * ( incre - 1 );
-   nstep       = qMax( nstep, 1 );
-   istep       = 0;
-DbgLv(1) << "BrDb:   nstep" << nstep;
-//nstep=(nstep<1)?1000:nstep;
-   progress->setMaximum( nstep );
-   progress->setValue  ( istep );
-   qApp->processEvents();
-DbgLv(1) << "BrDb: # steps raws edts mods nois" << nstep << nraws << nedts
- << nmods << nnois << "incre" << incre;
-DbgLv(1) << "BrDb:  count time:"
- << basetime.msecsTo(QDateTime::currentDateTime())/1000.0;
-
-   if ( !rfilt )
+   };
+   sink.step   = [ this ]( int maximum, int value )
    {
-      rawIDs  .reserve( nraws );
-      edtIDs  .reserve( nedts );
-      modIDs  .reserve( nmods );
-      noiIDs  .reserve( nnois );
-   }
+      progress->setMaximum( maximum );
+      progress->setValue  ( value );
+      qApp->processEvents();
+   };
 
-   modDescs.reserve( nmods );
+   QVector< US_DataInventory::Record > recs;
+   QString                             error;
 
-   // get raw data IDs
-   lb_status->setText( tr( "Reading Raws" ) );
-   qApp->processEvents();
-   int nqry     = rfilt ? rawIDs.size() : qMin( nraws, 1 );
-   bool rfilt_q = rfilt && ( nqry < max_qrec );
-   nqry         = rfilt_q ? nqry : qMin( nraws, 1 );
-
-DbgLv(1) << "BrDb:  Query Raws" << nowTime() << "nqry" << nqry;
-   for ( int jq = 0; jq < nqry; jq++ )
+   if ( ! US_DataInventory::scan( db, actor(), invID.toInt(), filt_run, filt_triple,
+                                  recs, error, sink ) )
    {
-      QString rawID;
-      query.clear();
-      if ( rfilt_q )
-      {
-         rawID             = rawIDs[ jq ];
-         query << "get_rawData" << rawID;
-      }
-      else
-      {
-         query << "all_rawDataIDs" << invID;
-      }
-      db->query( query );
-
-      while ( db->next() )
-      {  // Read Raw records
-         recID             = db->value( 0 ).toString();
-         QString label     = db->value( 1 ).toString();
-         QString filename  = db->value( 2 ).toString().replace( "\\", "/" );
-         QString filebase  = filename.section( "/", -1, -1 );
-         QString runID     = filebase.section( ".", 0, 0 );
-         QString triple    = filebase.section( ".", -4, -2 );
-
-         if ( rfilt  &&  runID  != filt_run )     continue;
-         if ( tfilt  &&  triple != filt_triple )  continue;
-
-         QString experID;
-         QString date;
-         QString cksum;
-         QString recsize;
-         QString comment;
-
-         if ( rfilt_q )
-         {
-            recID             = rawID;
-            experID           = db->value( 4 ).toString();
-            date              = US_Util::toUTCDatetimeText( db->value( 7 )
-                                .toDateTime().toString( Qt::ISODate ), true );
-            cksum             = db->value( 8 ).toString();
-            recsize           = db->value( 9 ).toString();
-            rawGUID           = db->value( 0 ).toString();
-            comment           = db->value( 3 ).toString();
-         }
-
-         else
-         {
-            experID           = db->value( 3 ).toString();
-            date              = US_Util::toUTCDatetimeText( db->value( 5 )
-                                .toDateTime().toString( Qt::ISODate ), true );
-            cksum             = db->value( 6 ).toString();
-            recsize           = db->value( 7 ).toString();
-            rawGUID           = db->value( 9 ).toString();
-            comment           = db->value( 10 ).toString();
-            expGUID           = db->value( 11 ).toString();
-         }
-
-         rawGUIDs[ recID ] = rawGUID;
-         irecID            = recID.toInt();
-DbgLv(1) << "BrDb: RAW id" << recID << " expID" << experID;
-         QString subType   = "";
-         contents          = cksum + " " + recsize;
-
-         if ( comment.isEmpty() )
-            comment        = filename.section( ".", 0, -2 );
-
-         if ( ! label.contains( "." ) )
-            label          = filename.section( ".", 0, -2 );
-
-         if ( ! rfilt )
-            rawIDs   << recID;
-
-DbgLv(2) << "BrDb:     raw expGid" << expGUID;
-DbgLv(2) << "BrDb:      label filename comment" << label << filename << comment;
-
-//DbgLv(2) << "BrDb:       (R)contents" << contents;
-
-         cdesc.recordID    = irecID;
-         cdesc.recType     = 1;
-         cdesc.subType     = subType;
-         cdesc.recState    = REC_DB;
-         cdesc.dataGUID    = rawGUID.simplified();
-         cdesc.parentGUID  = expGUID.simplified();
-         cdesc.parentID    = experID.toInt();
-         cdesc.filename    = filename;
-         cdesc.contents    = contents;
-         cdesc.label       = label;
-         cdesc.description = comment;
-         cdesc.filemodDate = "";
-         cdesc.lastmodDate = date;
-
-         if ( cdesc.dataGUID.length() != 36  ||  cdesc.dataGUID == dmyGUID )
-            cdesc.dataGUID    = US_Util::new_guid();
-
-         cdesc.parentGUID  = cdesc.parentGUID.length() == 36 ?
-                             cdesc.parentGUID : dmyGUID;
-
-         ddescs << cdesc;
-         istep            += incre;
-         progress->setValue( istep );
-         qApp->processEvents();
-      }
+      lb_status->setText( tr( "Database read failed" ) );
+      QMessageBox::warning( parentw, tr( "Database Read Failed" ), error );
+      return;
    }
 
-   int kraw    = rawIDs.size();
-   if ( rfilt  &&   kraw == 1 )
-   {
-      nstep      /= qMax( nraws, 1 );
-      progress->setMaximum( nstep );
+   for ( int ii = 0; ii < recs.size(); ii++ )
+   {  // Convert inventory records to descriptions
+      const US_DataInventory::Record& rec = recs[ ii ];
+      DataDesc ddesc;
+      ddesc.recordID    = rec.recordID;
+      ddesc.recType     = rec.recType;
+      ddesc.parentID    = rec.parentID;
+      ddesc.recState    = REC_DB;
+      ddesc.subType     = rec.subType;
+      ddesc.dataGUID    = rec.dataGUID;
+      ddesc.parentGUID  = rec.parentGUID;
+      ddesc.filename    = rec.filename;
+      ddesc.contents    = rec.contents;
+      ddesc.label       = rec.label;
+      ddesc.description = rec.description;
+      ddesc.filemodDate = "";
+      ddesc.lastmodDate = rec.lastmodDate;
+
+      if ( rec.recType == 2  &&  ! ddesc.filename.contains( "/" ) )
+         ddesc.filename = US_Settings::resultDir() + "/"
+                          + ddesc.filename.section( ".", 0, 0 ) + "/" + ddesc.filename;
+
+      ddescs << ddesc;
    }
-   // get edited data IDs
-   lb_status->setText( tr( "Reading Edits" ) );
-   qApp->processEvents();
-   nqry         = rfilt ? edtIDs.size() : qMin( nedts, 1 );
-   rfilt_q      = rfilt && ( nqry < max_qrec );
-   nqry         = rfilt_q ? nqry : qMin( nedts, 1 );
+}
 
-DbgLv(1) << "BrDb:  Query Edits" << nowTime() << "nqry" << nqry;
-   for ( int jq = 0; jq < nqry; jq++ )
-   {
-      QString edtID;
-      query.clear();
-      if ( rfilt_q )
-      {
-         edtID             = edtIDs[ jq ];
-         query << "get_editedData" << edtID;
-      }
-      else
-      {
-         query << "all_editedDataIDs" << invID;
-      }
-      db->query( query );
-
-      while ( db->next() )
-      {  // Read Edit records
-         QString label;
-         QString filename;
-         QString filebase;
-         QString runID;
-         QString triple;
-         QString experID;
-         QString date;
-         QString cksum;
-         QString recsize;
-         QString comment;
-         QString rawID;
-         QString editGUID;
-
-         if ( rfilt_q )
-         {
-            recID             = edtID;
-            rawID             = db->value( 0 ).toString();
-            editGUID          = db->value( 1 ).toString();
-            label             = db->value( 2 ).toString();
-            filename          = db->value( 3 ).toString().replace( "\\", "/" );
-            filebase          = filename.section( "/", -1, -1 );
-            date              = US_Util::toUTCDatetimeText( db->value( 5 )
-                                .toDateTime().toString( Qt::ISODate ), true );
-            comment           = db->value( 4 ).toString();
-            cksum             = db->value( 6 ).toString();
-            recsize           = db->value( 7 ).toString();
-            runID             = filebase.section( ".", 0, 0 );
-            triple            = filebase.section( ".", -4, -2 );
-            if ( runID  != filt_run )                continue;
-            if ( tfilt  &&  triple != filt_triple )  continue;
-         }
-         else
-         {
-            recID             = db->value( 0 ).toString();
-            label             = db->value( 1 ).toString();
-            filename          = db->value( 2 ).toString().replace( "\\", "/" );
-            filebase          = filename.section( "/", -1, -1 );
-            rawID             = db->value( 3 ).toString();
-            expID             = db->value( 4 ).toString();
-            date              = US_Util::toUTCDatetimeText( db->value( 5 )
-                                .toDateTime().toString( Qt::ISODate ), true );
-            cksum             = db->value( 6 ).toString();
-            recsize           = db->value( 7 ).toString();
-            editGUID          = db->value( 9 ).toString();
-            comment           = "";
-            runID             = filebase.section( ".", 0, 0 );
-            triple            = filebase.section( ".", -4, -2 );
-            if ( rfilt  &&  runID  != filt_run )     continue;
-            if ( tfilt  &&  triple != filt_triple )  continue;
-         }
-
-         irecID            = recID.toInt();
-DbgLv(2) << "BrDb: EDT id" << recID << " raID" << db->value(3).toString()
- << " expID" << db->value(4).toString();
-         rawGUID           = rawGUIDs[ rawID ];
-
-         if ( ! rfilt )
-            edtIDs << recID;
-
-         QString subType   = filebase.section( ".", 2, 2 );
-         contents          = cksum + " " + recsize;
-DbgLv(2) << "BrDb:     edt  id eGID rGID label date"
- << irecID << editGUID << rawGUID << label << date;
-//DbgLv(2) << "BrDb:       (E)contents" << contents;
-
-         if ( ! filename.contains( "/" ) )
-            filename          = US_Settings::resultDir() + "/"
-                                + filename.section( ".", 0, 0 ) + "/"
-                                + filename;
-//DbgLv(2) << "BrDb:       fname" << filename;
-
-         cdesc.recordID    = irecID;
-         cdesc.recType     = 2;
-         cdesc.subType     = subType;
-         cdesc.recState    = REC_DB;
-         cdesc.dataGUID    = editGUID.simplified();
-         cdesc.parentGUID  = rawGUID.simplified();
-         cdesc.parentID    = rawID.toInt();
-         cdesc.filename    = filename;
-         cdesc.contents    = contents;
-         cdesc.description = ( comment.isEmpty() ) ?
-                             filebase.section( ".", 0, 2 ) :
-                             comment;
-         cdesc.label       = cdesc.description;
-         cdesc.filemodDate = "";
-         cdesc.lastmodDate = date;
-
-         if ( cdesc.dataGUID.length() != 36  ||  cdesc.dataGUID == dmyGUID )
-            cdesc.dataGUID    = US_Util::new_guid();
-
-         cdesc.parentGUID  = cdesc.parentGUID.simplified().length() == 36 ?
-                             cdesc.parentGUID.simplified() : dmyGUID;
-         edtMap[ cdesc.dataGUID ] = cdesc.recordID;    // save edit ID for GUID
-
-         ddescs << cdesc;
-         istep            += incre;
-         progress->setValue( istep );
-         qApp->processEvents();
-      }
-   }
-DbgLv(1) << "BrDb: EDT loop done";
-
-   // get model IDs
-   const int _M_LARGE_ = 65000;     // Model large size indicating CUSTOMGRID
-   QStringList  tmodels;
-   QList< int > tmodnxs;
-   lb_status->setText ( tr( "Reading Models" ) );
-   progress ->setValue( istep );
-   qApp->processEvents();
-DbgLv(1) << "BrDb: Reading Models";
-   nqry         = rfilt ? edtIDs.size() : 1;
-   rfilt_q      = rfilt && ( nqry < max_qrec );
-   nqry         = rfilt_q ? nqry : qMin( nedts, 1 );
-
-DbgLv(1) << "BrDb:  Query Models" << nowTime();
-   for ( int jq = 0; jq < nqry; jq++ )
-   {
-      query.clear();
-
-      if ( rfilt_q )
-         query << "get_model_desc_by_editID" << invID << edtIDs[ jq ];
-      else
-         query << "get_model_desc" << invID;
-
-DbgLv(2) << "BrDb:  Query Models" << nowTime();
-int kmdl=0;
-      db->query( query );
-DbgLv(2) << "BrDb:  Query Return" << nowTime();
-
-      while ( db->next() )
-      {  // get model information from DB
-         recID             = db->value( 0 ).toString();
-         QString editID    = db->value( 6 ).toString();
-if( (++kmdl) == 1 )
-DbgLv(2) << "BrDb:  First Model " << nowTime();
-         if ( rfilt )
-         {
-            if ( ! edtIDs.contains( editID ) )   continue;
-         }
-         else
-            modIDs << recID;
-
-         irecID            = recID.toInt();
-         QString modelGUID = db->value( 1 ).toString();
-         QString descript  = db->value( 2 ).toString();
-         modDescs << descript;
-
-         if ( descript.length() == 80 )
-         {  // Truncated description?  save for later testing/replacement
-            tmodels << recID;
-            tmodnxs << ddescs.size();
-         }
-
-         QString editGUID  = db->value( 5 ).toString();
-DbgLv(2) << "BrDb: MOD id" << recID << " edID" << editID << " edGID" << editGUID;
-DbgLv(2) << "BrDb: MOD id" << recID << " desc" << descript;
-         QString date      = US_Util::toUTCDatetimeText( db->value( 7 )
-                             .toDateTime().toString( Qt::ISODate ), true );
-         QString cksum     = db->value( 8 ).toString();
-         QString recsize   = db->value( 9 ).toString();
-         QString label     = descript.section( ".", 0, -2 );
-
-         if ( label.length() > 40 )
-            label = label.left( 13 ) + "..." + label.right( 24 );
-
-         // Get the sub-analysis-type
-         QString subType   = descript.section( ".", -2, -2 ).section( "_",2,2 );
-
-         // Set as CUSTOMGRID if so marked or large non-MC
-         if ( descript.contains( "CustomGrid" )  ||
-              ( !descript.contains( "_mc" )  && recsize.toInt() > _M_LARGE_ ) )
-            subType           = "CUSTOMGRID";
-
-         // If empty subtype, mark as MANUAL
-         else if ( subType.isEmpty() )
-            subType           = "MANUAL";
-
-         contents          = cksum + " " + recsize;
-//DbgLv(2) << "BrDb:         det: cont" << contents;
-         cdesc.recordID    = irecID;
-         cdesc.recType     = 3;
-         cdesc.subType     = subType;
-         cdesc.recState    = REC_DB;
-         cdesc.dataGUID    = modelGUID.simplified();
-         cdesc.parentGUID  = editGUID;
-         cdesc.parentID    = edtMap[ editGUID ];
-         cdesc.filename    = "";
-         cdesc.contents    = contents;
-         cdesc.label       = label;
-         cdesc.description = descript;
-         cdesc.filemodDate = "";
-         cdesc.lastmodDate = date;
-
-         if ( cdesc.dataGUID.length() != 36  ||  cdesc.dataGUID == dmyGUID )
-            cdesc.dataGUID    = US_Util::new_guid();
-
-         cdesc.parentGUID  = cdesc.parentGUID.simplified().length() == 36 ?
-                             cdesc.parentGUID.simplified() : dmyGUID;
-
-         ddescs << cdesc;
-         progress->setValue( ++istep );
-         qApp->processEvents();
-      }
-   }
-DbgLv(2) << "BrDb:  Last  Model " << nowTime();
-
-   // Get noise IDs
-   QStringList  tnoises;
-   QList< int > tnoinxs;
-   lb_status->setText( tr( "Reading Noises" ) );
-   qApp->processEvents();
-
-   for ( int jq = 0; jq < nqry; jq++ )
-   {
-      query.clear();
-
-      if ( rfilt_q )
-         query << "get_noise_desc_by_editID" << invID << edtIDs[ jq ];
-      else
-         query << "get_noise_desc" << invID;
-
-DbgLv(2) << "BrDb:  Query Noises" << nowTime();
-      db->query( query );
-
-      while ( db->next() )
-      {  // Get noise information from DB
-         recID             = db->value( 0 ).toString();
-         irecID            = recID.toInt();
-         QString editID    = db->value( 2 ).toString();
-         if ( rfilt )
-         {
-            if ( ! edtIDs.contains( editID ) )   continue;
-         }
-         else
-            noiIDs << recID;
-
-         QString noiseGUID = db->value( 1 ).toString();
-         QString modelID   = db->value( 3 ).toString();
-         QString noiseType = db->value( 4 ).toString();
-         QString modelGUID = db->value( 5 ).toString();
-         QString date      = US_Util::toUTCDatetimeText( db->value( 6 )
-                             .toDateTime().toString( Qt::ISODate ), true );
-         QString cksum     = db->value( 7 ).toString();
-         QString recsize   = db->value( 8 ).toString();
-         QString descript  = db->value( 9 ).toString();
-DbgLv(2) << "BrDb: NOI id" << recID << " edID" << editID << " moID" << modelID
- << " descript" << descript;
-
-         if ( descript.isEmpty()  ||  descript.length() == 80 )
-         {
-            int     jmod      = modIDs.indexOf( modelID );
-            if ( jmod >= 0 )
-            {
-               descript = modDescs.at( jmod );
-
-               if ( descript.length() == 80 )
-               {  // Truncated description?  Save for later review/replace
-                  tnoises << recID;
-                  tnoinxs << ddescs.size();
-               }
-
-               descript = descript.replace( ".model", "." + noiseType );
-DbgLv(2) << "BrDb:     jmod" << jmod << " descript" << descript;
-            }
-         }
-//DbgLv(3) << "BrDb: contents================================================";
-//DbgLv(3) << contents.left( 200 );
-//DbgLv(3) << "BrDb: contents================================================";
-
-         contents          = cksum + " " + recsize;
-         QString label     = descript.section( ".", 0, -2 );
-
-         if ( label.length() > 40 )
-            label = label.left( 13 ) + "..." + label.right( 24 );
-
-         cdesc.recordID    = irecID;
-         cdesc.recType     = 4;
-         cdesc.subType     = ( noiseType == "ti_noise" ) ? "TI" : "RI";
-         cdesc.recState    = REC_DB;
-         cdesc.dataGUID    = noiseGUID.simplified();
-         cdesc.parentGUID  = modelGUID.simplified();
-         cdesc.parentID    = modelID.toInt();
-         cdesc.filename    = "";
-         cdesc.contents    = contents;
-         cdesc.label       = label;
-         cdesc.description = descript;
-         cdesc.filemodDate = "";
-         cdesc.lastmodDate = date;
-DbgLv(2) << "BrDb:       noi id nGID dsc typ noityp"
-   << irecID << noiseGUID << descript << cdesc.subType << noiseType;
-
-         if ( cdesc.dataGUID.length() != 36  ||  cdesc.dataGUID == dmyGUID )
-            cdesc.dataGUID    = US_Util::new_guid();
-
-         cdesc.parentGUID  = cdesc.parentGUID.simplified().length() == 36 ?
-                             cdesc.parentGUID.simplified() : dmyGUID;
-
-         ddescs << cdesc;
-         progress->setValue( ++istep );
-         qApp->processEvents();
-      }
-DbgLv(2) << "BrDb:  Noise IDs" << nowTime() << "size" << noiIDs.size();
-   }
-
-   for ( int ii = 0; ii < tmodels.size(); ii++ )
-   {  // Change truncated model descriptions
-      recID    = tmodels[ ii ];
-      int jdsc = tmodnxs[ ii ];
-      cdesc    = ddescs.at( jdsc );
-      US_Model model1;
-      model1.load( recID, db );
-      QString descript  = model1.description;
-      QString label     = descript.section( ".", 0, -2 );
-
-      if ( label.length() > 40 )
-         label = label.left( 13 ) + "..." + label.right( 24 );
-
-DbgLv(2) << "BrDb:   ii jdsc" << ii << jdsc << "dsc1" << cdesc.description
- << "dsc2" << descript;
-      cdesc.description = descript;
-      cdesc.label       = label;
-      ddescs.replace( jdsc, cdesc );
-   }
-
-   for ( int ii = 0; ii < tnoises.size(); ii++ )
-   {  // Change truncated noise descriptions
-      recID    = tnoises[ ii ];
-      int jdsc = tnoinxs[ ii ];
-      cdesc    = ddescs.at( jdsc );
-      US_Noise noise1;
-      noise1.load( recID, db );
-      QString descript  = noise1.description;
-      QString label     = descript.section( ".", 0, -2 );
-
-      if ( label.length() > 40 )
-         label = label.left( 13 ) + "..." + label.right( 24 );
-
-DbgLv(2) << "BrDb:   ii jdsc" << ii << jdsc << "dsc1" << cdesc.description
- << "dsc2" << descript;
-      cdesc.description = descript;
-      cdesc.label       = label;
-      ddescs.replace( jdsc, cdesc );
-   }
-
-
-   progress->setMaximum( nstep );
-   qApp->processEvents();
-DbgLv(1) << "BrDb: kr ke km kn"
- << rawIDs.size() << edtIDs.size() << modIDs.size() << noiIDs.size();
-DbgLv(1) << "BrDb:  scan time:"
- << basetime.msecsTo(QDateTime::currentDateTime())/1000.0;
-
-   progress->setValue( nstep );
-   lb_status->setText( tr( "Database Review Complete" ) );
-   qApp->processEvents();
+// The signed-in person's rights; the selected investigator is separate
+US_DataAccess::Actor US_DataModel::actor( void )
+{
+   US_DataAccess::Actor who;
+   who.personID  = US_Settings::us_inv_ID();
+   who.userLevel = US_Settings::us_inv_level();
+   who.verified  = true;                    // the open connection was verified at login
+   return who;
 }
 
 // scan the local disk for R/E/M/N data sets
