@@ -5,6 +5,8 @@
 // expected JSON is the compact, key-sorted form it writes.
 #include <gtest/gtest.h>
 
+#include <QTimeZone>
+
 #include "us_gmp_esign_status.h"
 
 namespace
@@ -113,7 +115,7 @@ TEST( US_GmpEsignStatus, CommentIsStoredUnchanged )
 
 TEST( US_GmpEsignStatus, SigningTimeIsStoredInUtcToTheSecond )
 {
-   const QDateTime local = QDateTime( QDate( 2026, 11, 29 ), QTime( 4, 0, 0, 999 ), Qt::OffsetFromUTC, -6 * 3600 );
+   const QDateTime local = QDateTime( QDate( 2026, 11, 29 ), QTime( 4, 0, 0, 999 ), QTimeZone( -6 * 3600 ) );
    EXPECT_EQ( US_GmpEsignStatus::timeDateText( local ), QString( "11-29-2026 10:00:00 (UTC)" ) );
 }
 

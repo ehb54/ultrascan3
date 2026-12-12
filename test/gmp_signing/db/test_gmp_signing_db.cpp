@@ -404,13 +404,14 @@ class US_GmpSigningDb : public ::testing::Test
       //! The run with its report and e-sign rows, the people, and no records.
       void seed( const QString& status )
       {
+         // Evidence rows are never deleted; TRUNCATE fires no trigger.
          for ( const char* t : { "operationRecord",
                                  "autoflowGMPReportEsignHistory",
                                  "autoflowGMPReportEsign",
                                  "autoflowGMPReport",
                                  "autoflowStages" } )
          {
-            admin.exec( QString( "DELETE FROM %1" ).arg( t ) );
+            admin.exec( QString( "TRUNCATE TABLE %1" ).arg( t ) );
          }
          admin.exec( "DELETE FROM people WHERE personID IN (1, 103, 102, 50, 900)" );
          for ( int id : { 1, 103, 102, 50, kService } )
@@ -418,10 +419,11 @@ class US_GmpSigningDb : public ::testing::Test
             const QString pw = id == kService ? kServicePassword : "pw";
             admin.exec( QString( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, "
                                  "userlevel, gmpReviewerRole, userNamePAM ) VALUES ( %1, '%2', 'F%1', 'L%1', 'p%1@test', "
-                                 "MD5('%3'), 1, %4, 'NONE', 'pam%1' )" )
+                                 "MD5('%3'), 1, %4, '%5', 'pam%1' )" )
                            .arg( id )
                            .arg( guidOf( id ), pw )
-                           .arg( id == kService ? 3 : 2 ) );
+                           .arg( id == kService ? 3 : 2 )
+                           .arg( id == 50 || id == 103 ? "REVIEWER" : id == 102 ? "APPROVER" : "NONE" ) );
          }
          admin.exec( QString( "INSERT INTO autoflowStages ( autoflowID ) VALUES ( %1 )" ).arg( kRun ) );
          admin.exec( QString( "INSERT INTO autoflowGMPReport ( ID, autoflowHistoryID, autoflowHistoryName, fileNamePdf, data, "
@@ -1535,14 +1537,16 @@ TEST_F( US_GmpSigningDesktopRecord, SigningInOrderMatchesTheDesktopsRecord )
 } // namespace
 
 // Changing who signs by person ID, as us_gmp_sign's reassign does: the run is
-// owned by 102 and uses instrument 5, on which 1 and 50 hold permits; 50 and
-// 103 are reviewers and 102 an approver.
+// owned by 102 and uses instrument 5, on which 1 and 50 hold permits; the seed
+// makes 50 and 103 reviewers and 102 an approver.
 class US_GmpAssign : public US_GmpSigningDb
 {
    protected:
       void SetUp() override
       {
          US_GmpSigningDb::SetUp();
+         if ( IsSkipped() || HasFatalFailure() )
+            return;
          admin.exec( QString( "DELETE FROM autoflow WHERE ID = %1" ).arg( kRun ) );
          admin.exec( QString( "DELETE FROM autoflowHistory WHERE ID = %1" ).arg( kRun ) );
          admin.exec( "DELETE FROM permits" );
@@ -1555,8 +1559,6 @@ class US_GmpAssign : public US_GmpSigningDb
                      "'<?xml version=\"1.0\"?><ProtocolData><protocol><rotor rotor=\"R\" instid=\"5\" instname=\"Optima\"/>"
                      "</protocol></ProtocolData>', 'h' )" );
          admin.exec( "INSERT INTO permits ( personID, instrumentID ) VALUES ( 1, 5 ), ( 50, 5 ), ( 103, 6 )" );
-         admin.exec( "UPDATE people SET gmpReviewerRole = 'REVIEWER' WHERE personID IN ( 50, 103 )" );
-         admin.exec( "UPDATE people SET gmpReviewerRole = 'APPROVER' WHERE personID = 102" );
       }
 
       US_GmpAssignRequest assignment( const QByteArray& version, int adminID = kService ) const
