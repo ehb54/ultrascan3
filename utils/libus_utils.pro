@@ -30,6 +30,7 @@ HEADERS      = us_ana_profile.h   \
                us_sim_residuals.h \
                us_model_simulation.h \
                us_report_text.h \
+               us_report_results.h \
                us_buffer.h        \
                us_cfa_data.h      \
                us_constants.h     \
@@ -99,6 +100,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_sim_residuals.cpp \
                us_model_simulation.cpp \
                us_report_text.cpp \
+               us_report_results.cpp \
                us_buffer.cpp        \
                us_cfa_data.cpp      \
                us_constants.cpp     \
