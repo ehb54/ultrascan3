@@ -5,7 +5,6 @@
 #include <QMutexLocker>
 #include <QObject>
 #include <QRandomGenerator>
-#include <QRegularExpression>
 #include <QThread>
 
 #include "us_db2.h"
@@ -106,8 +105,8 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
    if ( login->statusQuery( QStringList{ "create_session", token, QString::number( idle ) } ) != IUS_DB2::OK )
    {
       // A server that predates session tokens has no create_session: sign in with the password alone.
-      static const QRegularExpression missing( "create_session\\s+does not exist" );
-      if ( missing.match( login->lastError() ).hasMatch() )
+      constexpr int unknownProcedure = 1305; // ER_SP_DOES_NOT_EXIST
+      if ( login->lastFailure().serverCode == unknownProcedure )
       {
          return credentials->connect( profile );
       }

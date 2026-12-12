@@ -125,6 +125,11 @@ int US_DB2::lastErrno() {
     return db_errno;
 }
 
+IUS_DB2::Failure US_DB2::lastFailure()
+{
+   return Failure{ db_errno, server_errno, error };
+}
+
 #ifdef NO_DB
 bool US_DB2::test_db_connection( const QString&, const QString&,
       const QString&, const QString&, QString& ) { return false; }
@@ -659,6 +664,7 @@ void US_DB2::rawQuery( const QString& )
 void US_DB2::rawQuery( const QString& sqlQuery )
 {
    statementEndedTransaction = false;
+   server_errno              = 0;
 
    // Make sure that we clear out any unused
    //   result sets
@@ -673,7 +679,8 @@ void US_DB2::rawQuery( const QString& sqlQuery )
    pendingStatement = sqlQuery;
    if ( mysql_query( db, sqlQuery.toLatin1() ) != 0 )
    {
-      error = QString( "MySQL error: " ) + mysql_error( db );
+      server_errno = static_cast<int>( mysql_errno( db ) );
+      error        = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
    }
 

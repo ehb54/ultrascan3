@@ -103,5 +103,19 @@ TEST_F( US_DB2_LiveRoundTrip, EscapedValuesArriveAsSent )
       EXPECT_EQ( echoed( guid, password, value ), QStringList() << guid << password << value ) << "value: " << value.toStdString();
    }
 }
+
+TEST_F( US_DB2_LiveRoundTrip, TheServersOwnErrorNumberIsKeptForARefusedStatement )
+{
+   EXPECT_EQ( 0, db.lastFailure().serverCode );
+
+   // An unknown procedure is error 1305, in whatever language the server writes its messages
+   const int status = db.statusQuery( QStringList() << "us3_test_no_such_procedure" );
+   EXPECT_NE( static_cast<int>( IUS_DB2::OK ), status );
+   EXPECT_EQ( 1305, db.lastFailure().serverCode );
+
+   // The next statement that runs clears it
+   db.rawQuery( "SELECT 1" );
+   EXPECT_EQ( 0, db.lastFailure().serverCode );
+}
 #endif
 } // namespace

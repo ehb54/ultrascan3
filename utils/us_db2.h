@@ -271,6 +271,7 @@ public:
         for a text string describing the error.
     */
     int lastErrno() override;
+    Failure                      lastFailure() override;
 
     /*! \brief Returns the ID of the row resulting from the most recent INSERT or
         UPDATE statement.
@@ -421,6 +422,7 @@ public:
     QString    caFile;
     QString    error;
     int            db_errno = NOT_CONNECTED;
+    int            server_errno = 0; //!< mysql_errno() of the last refused statement
 
     //! \brief Consume and discard any result sets still pending on the
     //!        connection.
