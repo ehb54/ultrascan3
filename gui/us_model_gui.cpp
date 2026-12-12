@@ -475,6 +475,7 @@ qDebug() << "SelMdl:  ignore_changes FALSE";
    if ( model_descriptions.size() == 0 )
       return;
 
+   delete_base   = US_RecordDelete::Base();
    int     index = item->listWidget()-> currentRow();
    QString mdesc = item->text();
    int     modlx = modelIndex( mdesc, model_descriptions );
@@ -502,6 +503,8 @@ qDebug() << "SelMdl:  index modlx" << index << modlx << "mdesc" << mdesc;
 
       QString modelID = model_descriptions[ modlx ].DB_id;
       const int status  = model.load( modelID, db.get() );
+      delete_base       = status == IUS_DB2::OK ? US_RecordDelete::readBase( db.get(), US_RecordDelete::Model, modelID.toInt() )
+                                                : US_RecordDelete::Base();
 
       if ( status != IUS_DB2::OK )
       {
@@ -669,11 +672,21 @@ void US_ModelGui::delete_model( void )
    }
    else // Remove from DB
    {
-      QStringList q;
-      q << "delete_model" << md.DB_id;
+      auto db = US_DBProvider::open();
 
-      if ( status_query( q ) )
+      if ( db->lastErrno() != US_DB2::OK )
+      {
+         connect_error( db->lastError() );
+         return;
+      }
+
+      const US_RecordDelete::Report report = US_RecordDelete::deleteForDesktop( db.get(), US_RecordDelete::Model, md.DB_id.toInt(), &delete_base );
+      delete_base = US_RecordDelete::Base();
+
+      if ( report.deleted )
          US_Notify::information( this, tr( "Model Deleted" ), tr( "The model has been deleted from the database." ) );
+      else
+         US_Notify::information( this, report.title, report.text );
    }
 }
 

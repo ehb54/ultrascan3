@@ -25,11 +25,14 @@ struct Script : scripted_db::Script
    {
       rows[ "delete_atomic_capabilities" ] = { { "OK", "delete_solution_atomic", 1 },
                                                { "OK", "delete_buffer_atomic", 1 },
-                                               { "OK", "delete_analyte_atomic", 1 } };
+                                               { "OK", "delete_analyte_atomic", 1 },
+                                               { "OK", "delete_model_atomic", 1 },
+                                               { "OK", "delete_noise_atomic", 1 } };
    }
 };
 
-const QList<Kind> kKinds = { US_RecordDelete::Solution, US_RecordDelete::Buffer, US_RecordDelete::Analyte };
+const QList<Kind> kKinds = { US_RecordDelete::Solution, US_RecordDelete::Buffer, US_RecordDelete::Analyte, US_RecordDelete::Model,
+                             US_RecordDelete::Noise };
 } // namespace
 
 TEST( RecordDeleteNames, EachKindHasItsOperationsAndItsLegacyProcedure )
@@ -40,6 +43,10 @@ TEST( RecordDeleteNames, EachKindHasItsOperationsAndItsLegacyProcedure )
    EXPECT_EQ( "delete_solution", US_RecordDelete::legacyName( US_RecordDelete::Solution ).toStdString() );
    EXPECT_EQ( "delete_buffer", US_RecordDelete::legacyName( US_RecordDelete::Buffer ).toStdString() );
    EXPECT_EQ( "delete_analyte", US_RecordDelete::legacyName( US_RecordDelete::Analyte ).toStdString() );
+   EXPECT_EQ( "delete_model_atomic", US_RecordDelete::operationName( US_RecordDelete::Model ).toStdString() );
+   EXPECT_EQ( "delete_noise_atomic", US_RecordDelete::operationName( US_RecordDelete::Noise ).toStdString() );
+   EXPECT_EQ( "delete_model", US_RecordDelete::legacyName( US_RecordDelete::Model ).toStdString() );
+   EXPECT_EQ( "delete_noise", US_RecordDelete::legacyName( US_RecordDelete::Noise ).toStdString() );
 }
 
 TEST( RecordDeleteStatus, EveryOutcomeNameMapsAndAnUnknownOneIsAFailure )
@@ -84,7 +91,9 @@ TEST( RecordDeleteBase, IsReadOnlyFromAnAtomicServer )
 
    const QMap<Kind, QString> procedures = { { US_RecordDelete::Solution, "get_solution_revision" },
                                             { US_RecordDelete::Buffer, "get_buffer_revision" },
-                                            { US_RecordDelete::Analyte, "get_analyte_revision" } };
+                                            { US_RecordDelete::Analyte, "get_analyte_revision" },
+                                            { US_RecordDelete::Model, "get_model_revision" },
+                                            { US_RecordDelete::Noise, "get_noise_revision" } };
    for ( Kind kind : kKinds )
    {
       Script atomic;
@@ -263,6 +272,17 @@ TEST( RecordDeleteDesktop, ALegacyServerGetsTheLegacyProcedureAndItsOldMessages 
       EXPECT_TRUE( ok.deleted );
       EXPECT_EQ( QStringList( { US_RecordDelete::legacyName( kind ), "12" } ), s.call( US_RecordDelete::legacyName( kind ) ) );
       EXPECT_FALSE( s.called( US_RecordDelete::operationName( kind ) ) );
+
+      if ( kind == US_RecordDelete::Model || kind == US_RecordDelete::Noise )
+      {
+         // These are deleted whatever names them, so the legacy delete has no in-use status
+         Script failed;
+         failed.statuses[ US_RecordDelete::legacyName( kind ) ] = IUS_DB2::NOTPERMITTED;
+         const US_RecordDelete::Report refused = US_RecordDelete::deleteForDesktop( &failed.db, kind, 12 );
+         EXPECT_FALSE( refused.deleted );
+         EXPECT_FALSE( refused.inUse );
+         continue;
+      }
 
       Script used;
       used.statuses[ US_RecordDelete::legacyName( kind ) ] = kind == US_RecordDelete::Solution ? IUS_DB2::SOLUT_IN_USE
