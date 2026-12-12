@@ -134,7 +134,7 @@ class ModelInspectLive : public ::testing::Test
          }
       }
 
-      static Actor actor( const Person& p ) { return { p.guid() }; }
+      static Actor actor( const Person& p ) { return { p.id, p.level, p.activated != 0, p.enabled != 0 }; }
 
       const Person& person( const QString& n ) const
       {
@@ -220,7 +220,7 @@ TEST_F( ModelInspectLive, WhoMaySeeWhat )
    EXPECT_FALSE( sees( "ownerless", 9101 ) );
    EXPECT_TRUE( sees( "other", 9102 ) );
    EXPECT_FALSE( sees( "owner", 9102 ) );  // a direct request for another user's model
-   EXPECT_EQ( check_model_access( &svc, { "5e5e5e5e-0000-4000-8000-000000009999" }, 9101, detail ), Error::NotAvailable );
+   EXPECT_EQ( check_model_access( &svc, Actor{}, 9101, detail ), Error::NotAvailable ); // no person
 }
 
 TEST_F( ModelInspectLive, ARefusedModelAndAMissingModelLookTheSame )
@@ -241,18 +241,6 @@ TEST_F( ModelInspectLive, ARefusedModelAndAMissingModelLookTheSame )
    EXPECT_EQ( b.error, Error::NotAvailable );
    EXPECT_EQ( a.error_detail, b.error_detail );
    EXPECT_TRUE( a.model.model_guid.isEmpty() );
-}
-
-TEST_F( ModelInspectLive, AnActorThatIsNotAGuidIsRefusedWithoutAQuery )
-{
-   QString detail;
-   for ( const QString& bad : { QString( "' OR '1'='1" ), QString( "" ), QString( "9001" ), QString( "x; DROP TABLE model" ) } )
-   {
-      EXPECT_EQ( check_model_access( &svc, { bad }, 9101, detail ), Error::NotAvailable ) << bad.toStdString();
-   }
-   svc.rawQuery( "SELECT COUNT(*) FROM model" );
-   ASSERT_TRUE( svc.next() );
-   EXPECT_EQ( svc.value( 0 ).toInt(), kModels.size() );
 }
 
 TEST_F( ModelInspectLive, TheActorDecidesWhateverAccountTheConnectionUses )

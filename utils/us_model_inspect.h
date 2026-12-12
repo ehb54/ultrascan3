@@ -19,10 +19,13 @@
 //! model give the same error.
 namespace US_ModelInspect
 {
-//! The person making the request; the caller has already verified them.
+//! The person making the request, as the caller knows them; the caller has already verified them.
 struct Actor
 {
-      QString person_guid;
+      int  person_id  = 0;     //!< people.personID; 0 means no person
+      int  user_level = 0;     //!< people.userlevel
+      bool activated  = true;  //!< people.activated
+      bool enabled    = true;  //!< people.account_enabled
 };
 
 //! Why an operation returned no result.
@@ -63,8 +66,8 @@ US_UTIL_EXTERN bool model_access_allowed( const ActorFacts& actor, const ModelFa
 //! The user level that counts as administrator in the procedures.
 constexpr int admin_level = 3;
 
-//! Reads the actor facts from the database.  False when the query fails.
-US_UTIL_EXTERN bool read_actor_facts( IUS_DB2* db, const Actor& actor, ActorFacts& facts, QString& error );
+//! The rule's view of the actor.
+US_UTIL_EXTERN ActorFacts actor_facts( const Actor& actor );
 
 //! The shared check: true only when the actor may see model_id.
 //! \param error Set when the check could not run (not for a refusal).

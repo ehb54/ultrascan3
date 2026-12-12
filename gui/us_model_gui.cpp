@@ -324,7 +324,9 @@ bool US_ModelGui::load_model( const QString& load_init, US_Model& modelIn )
 // Adds the selected investigator's database models to the list (shared model listing)
 bool US_ModelGui::append_db_models( IUS_DB2* db )
 {
-   const US_ModelInspect::Actor      actor{ US_Settings::defaultDB().value( 9 ) };
+   US_ModelInspect::Actor            actor;
+   actor.person_id  = US_Settings::us_inv_ID();
+   actor.user_level = US_Settings::us_inv_level();
    const US_ModelInspect::ModelList  list = US_ModelInspect::list_models( db, actor, investigator );
 
    if ( list.error != US_ModelInspect::Error::None && list.error != US_ModelInspect::Error::NotAvailable )

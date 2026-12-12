@@ -4,19 +4,12 @@
 #include "us_calc_range.h"
 #include "us_calc_units.h"
 
-#include <QRegularExpression>
 #include <QtMath>
 
 namespace US_ModelInspect
 {
 namespace
 {
-bool plainGuid( const QString& guid )
-{
-   static const QRegularExpression pattern( "^[0-9A-Fa-f-]{1,36}$" );
-   return pattern.match( guid ).hasMatch();
-}
-
 bool usable( IUS_DB2* db )
 {
    return db != nullptr && db->isConnected();
@@ -54,29 +47,15 @@ bool model_access_allowed( const ActorFacts& actor, const ModelFacts& model )
    return actor.user_level >= admin_level || model.owned_by_actor;
 }
 
-bool read_actor_facts( IUS_DB2* db, const Actor& actor, ActorFacts& facts, QString& error )
+ActorFacts actor_facts( const Actor& actor )
 {
-   facts = ActorFacts();
-   if ( !plainGuid( actor.person_guid ) )
-   {
-      return true; // not a person: found stays false
-   }
-   const QString sql = QStringLiteral( "SELECT personID, userlevel, COALESCE( activated, 0 ), "
-                                       "COALESCE( account_enabled, 1 ) FROM people WHERE personGUID = '%1'" )
-                          .arg( actor.person_guid );
-   if ( !run( db, sql, error ) )
-   {
-      return false;
-   }
-   if ( db->next() )
-   {
-      facts.found     = true;
-      facts.person_id = db->value( 0 ).toInt();
-      facts.user_level = db->value( 1 ).toInt();
-      facts.activated = db->value( 2 ).toInt() != 0;
-      facts.enabled   = db->value( 3 ).toInt() != 0;
-   }
-   return true;
+   ActorFacts facts;
+   facts.found      = actor.person_id > 0;
+   facts.person_id  = actor.person_id;
+   facts.user_level = actor.user_level;
+   facts.activated  = actor.activated;
+   facts.enabled    = actor.enabled;
+   return facts;
 }
 
 Error check_model_access( IUS_DB2* db, const Actor& actor, int model_id, QString& error )
@@ -91,11 +70,7 @@ Error check_model_access( IUS_DB2* db, const Actor& actor, int model_id, QString
       return Error::NotAvailable;
    }
 
-   ActorFacts actor_facts;
-   if ( !read_actor_facts( db, actor, actor_facts, error ) )
-   {
-      return Error::Database;
-   }
+   const ActorFacts actor_facts = US_ModelInspect::actor_facts( actor );
 
    ModelFacts model_facts;
    if ( actor_facts.found )
@@ -133,12 +108,7 @@ ModelList list_models( IUS_DB2* db, const Actor& actor, int owner_id )
       return list;
    }
 
-   ActorFacts facts;
-   if ( !read_actor_facts( db, actor, facts, list.error_detail ) )
-   {
-      list.error = Error::Database;
-      return list;
-   }
+   const ActorFacts facts = actor_facts( actor );
    const bool allowed = facts.found && facts.activated && facts.enabled && facts.user_level >= 2;
    const bool admin   = allowed && facts.user_level >= admin_level;
    if ( !allowed || ( !admin && owner_id != 0 && owner_id != facts.person_id ) )
