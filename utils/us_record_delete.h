@@ -33,12 +33,12 @@ class US_UTIL_EXTERN US_RecordDelete
          NotPermitted,   //!< NOT_PERMITTED: bad credentials, or no authority over the record.
          InvalidRequest, //!< INVALID_PAYLOAD, or a request that failed validation before it was sent.
          NotFound,       //!< NOT_FOUND: the record does not exist.
-         InUse,          //!< IN_USE: an experiment, protocol, solution or GMP run still uses the record, or a GMP run produced the model.
-         StaleRevision,  //!< STALE_REVISION: the record changed since the revision that was read.
-         KeyConflict,    //!< KEY_CONFLICT: the request key was used for other contents or by another person.
-         Unsupported,    //!< INCOMPATIBLE_CONTRACT: the database does not support this contract version.
+         InUse, //!< IN_USE: an experiment, protocol, solution or GMP run still uses the record, or a GMP run produced the model.
+         StaleRevision,   //!< STALE_REVISION: the record changed since the revision that was read.
+         KeyConflict,     //!< KEY_CONFLICT: the request key was used for other contents or by another person.
+         Unsupported,     //!< INCOMPATIBLE_CONTRACT: the database does not support this contract version.
          TransactionLost, //!< TRANSACTION_LOST: the database ended the caller's whole transaction.
-         DbFailed        //!< WRITE_FAILED, a failed call or an unknown outcome; nothing was kept.
+         DbFailed         //!< WRITE_FAILED, a failed call or an unknown outcome; nothing was kept.
       };
 
       //! What the caller supplies.

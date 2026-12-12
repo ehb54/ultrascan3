@@ -1,8 +1,9 @@
+//! \file test_us_model_save_desktop.cpp
 // The desktop model and noise writes: the atomic or legacy choice, the request and the messages.
 
 #include "mock_us_db2.h"
-#include "support/scripted_db.h"
 #include "qt_test_base.h"
+#include "support/scripted_db.h"
 #include "us_model.h"
 #include "us_model_save.h"
 #include "us_noise.h"
@@ -19,10 +20,10 @@ const QString kNoiseGuid = "dddddddd-1111-2222-3333-444444444444";
 
 struct Script : scripted_db::Script
 {
-   void atomicServer()
-   {
-      rows[ "model_save_capabilities" ] = { { "OK", "save_model", 1 }, { "OK", "save_noise", 1 } };
-   }
+      void atomicServer()
+      {
+         rows["model_save_capabilities"] = { { "OK", "save_model", 1 }, { "OK", "save_noise", 1 } };
+      }
 };
 
 QJsonObject payloadOf( const QStringList& call )
@@ -33,11 +34,11 @@ QJsonObject payloadOf( const QStringList& call )
 class ModelSaveDesktop : public QtTestBase
 {
    protected:
-      Script    s;
-      US_Model  model;
-      US_Noise  noise;
+      Script   s;
+      US_Model model;
+      US_Noise noise;
 
-      void SetUp() override
+      void     SetUp() override
       {
          ASSERT_NO_FATAL_FAILURE( QtTestBase::SetUp() );
          US_Settings::set_us_inv_ID( 23 );
@@ -67,8 +68,8 @@ class ModelSaveDesktop : public QtTestBase
 
       void noiseLookups()
       {
-         s.rows[ "get_modelID" ]   = { { 42 } };
-         s.rows[ "get_model_desc" ] = { { 42, kModelGuid, "d", 0.1, 5.9, kEditGuid, 77 } };
+         s.rows["get_modelID"]    = { { 42 } };
+         s.rows["get_model_desc"] = { { 42, kModelGuid, "d", 0.1, 5.9, kEditGuid, 77 } };
       }
 };
 
@@ -76,7 +77,7 @@ TEST_F( ModelSaveDesktop, ANewModelIsCreatedThroughTheAtomicSave )
 {
    s.atomicServer();
    s.noRows << "get_modelID";
-   s.rows[ "save_model" ] = { { "SAVED", 42, kModelGuid, 901 } };
+   s.rows["save_model"] = { { "SAVED", 42, kModelGuid, 901 } };
 
    EXPECT_EQ( IUS_DB2::OK, model.write( true, QString(), &s.db ) );
    EXPECT_EQ( QString( "created" ), model.message );
@@ -97,9 +98,9 @@ TEST_F( ModelSaveDesktop, ANewModelIsCreatedThroughTheAtomicSave )
 TEST_F( ModelSaveDesktop, AStoredModelIsEditedWithItsCurrentRevision )
 {
    s.atomicServer();
-   s.rows[ "get_modelID" ]        = { { 42 } };
-   s.rows[ "get_model_revision" ] = { { "OK", 555 } };
-   s.rows[ "save_model" ]         = { { "SAVED", 42, kModelGuid, 556 } };
+   s.rows["get_modelID"]        = { { 42 } };
+   s.rows["get_model_revision"] = { { "OK", 555 } };
+   s.rows["save_model"]         = { { "SAVED", 42, kModelGuid, 556 } };
 
    EXPECT_EQ( IUS_DB2::OK, model.write( true, QString(), &s.db ) );
    EXPECT_EQ( QString( "updated" ), model.message );
@@ -115,22 +116,23 @@ TEST_F( ModelSaveDesktop, AStoredModelIsEditedWithItsCurrentRevision )
 TEST_F( ModelSaveDesktop, ARefusedModelSaveReturnsAStatusAndSaysWhy )
 {
    s.atomicServer();
-   s.rows[ "get_modelID" ]        = { { 42 } };
-   s.rows[ "get_model_revision" ] = { { "OK", 555 } };
-   s.rows[ "save_model" ]         = { { "STALE_REVISION", QVariant(), QVariant(), QVariant() } };
+   s.rows["get_modelID"]        = { { 42 } };
+   s.rows["get_model_revision"] = { { "OK", 555 } };
+   s.rows["save_model"]         = { { "STALE_REVISION", QVariant(), QVariant(), QVariant() } };
 
    EXPECT_EQ( IUS_DB2::DBERROR, model.write( true, QString(), &s.db ) );
-   EXPECT_TRUE( model.message.startsWith( "could not be written: the model changed since it was read" ) ) << model.message.toStdString();
+   EXPECT_TRUE( model.message.startsWith( "could not be written: the model changed since it was read" ) )
+      << model.message.toStdString();
 
-   s.rows[ "save_model" ] = { { "NOT_PERMITTED", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_model"] = { { "NOT_PERMITTED", QVariant(), QVariant(), QVariant() } };
    EXPECT_EQ( IUS_DB2::NOTPERMITTED, model.write( true, QString(), &s.db ) );
 }
 
 TEST_F( ModelSaveDesktop, AModelWhoseRevisionCannotBeReadSendsNoSave )
 {
    s.atomicServer();
-   s.rows[ "get_modelID" ]        = { { 42 } };
-   s.rows[ "get_model_revision" ] = { { "NOT_PERMITTED", QVariant() } };
+   s.rows["get_modelID"]        = { { 42 } };
+   s.rows["get_model_revision"] = { { "NOT_PERMITTED", QVariant() } };
 
    EXPECT_EQ( IUS_DB2::DBERROR, model.write( true, QString(), &s.db ) );
    EXPECT_FALSE( s.called( "save_model" ) );
@@ -146,8 +148,8 @@ TEST_F( ModelSaveDesktop, ALegacyServerGetsTheLegacyProcedures )
    EXPECT_FALSE( s.called( "save_model" ) );
 
    Script legacy;
-   legacy.rows[ "get_modelID" ] = { { 42 } };
-   US_Model second              = model;
+   legacy.rows["get_modelID"] = { { 42 } };
+   US_Model second            = model;
    EXPECT_EQ( IUS_DB2::OK, second.write( true, QString(), &legacy.db ) );
    EXPECT_TRUE( legacy.called( "update_model" ) );
    EXPECT_FALSE( legacy.called( "save_model" ) );
@@ -158,7 +160,7 @@ TEST_F( ModelSaveDesktop, ANewNoiseFileIsCreatedUnderItsModelAndEdit )
    s.atomicServer();
    noiseLookups();
    s.noRows << "get_noiseID";
-   s.rows[ "save_noise" ] = { { "SAVED", 7, kNoiseGuid, 901 } };
+   s.rows["save_noise"] = { { "SAVED", 7, kNoiseGuid, 901 } };
 
    EXPECT_EQ( IUS_DB2::OK, noise.write( true, QString(), &s.db ) );
    EXPECT_EQ( QString( "created" ), noise.message );
@@ -178,9 +180,9 @@ TEST_F( ModelSaveDesktop, AStoredNoiseFileIsEditedWithItsModelsRevision )
 {
    s.atomicServer();
    noiseLookups();
-   s.rows[ "get_noiseID" ]        = { { 12 } };
-   s.rows[ "get_noise_revision" ] = { { "OK", 600 } };
-   s.rows[ "save_noise" ]         = { { "SAVED", 12, kNoiseGuid, 601 } };
+   s.rows["get_noiseID"]        = { { 12 } };
+   s.rows["get_noise_revision"] = { { "OK", 600 } };
+   s.rows["save_noise"]         = { { "SAVED", 12, kNoiseGuid, 601 } };
 
    EXPECT_EQ( IUS_DB2::OK, noise.write( true, QString(), &s.db ) );
    EXPECT_EQ( QString( "updated" ), noise.message );
@@ -194,12 +196,13 @@ TEST_F( ModelSaveDesktop, ARefusedNoiseSaveReturnsItsStatusAndSaysWhy )
    s.atomicServer();
    noiseLookups();
    s.noRows << "get_noiseID";
-   s.rows[ "save_noise" ] = { { "NOT_FOUND", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_noise"] = { { "NOT_FOUND", QVariant(), QVariant(), QVariant() } };
 
    EXPECT_EQ( IUS_DB2::NO_MODEL, noise.write( true, QString(), &s.db ) );
-   EXPECT_TRUE( noise.message.startsWith( "could not be written: the noise file no longer exists" ) ) << noise.message.toStdString();
+   EXPECT_TRUE( noise.message.startsWith( "could not be written: the noise file no longer exists" ) )
+      << noise.message.toStdString();
 
-   s.rows[ "save_noise" ] = { { "STALE_REVISION", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_noise"] = { { "STALE_REVISION", QVariant(), QVariant(), QVariant() } };
    EXPECT_EQ( IUS_DB2::DBERROR, noise.write( true, QString(), &s.db ) );
 }
 
@@ -212,9 +215,9 @@ TEST_F( ModelSaveDesktop, ALegacyServerGetsTheLegacyNoiseProcedures )
    EXPECT_FALSE( s.called( "save_noise" ) );
 
    Script legacy;
-   legacy.rows[ "get_modelID" ]    = { { 42 } };
-   legacy.rows[ "get_model_desc" ] = { { 42, kModelGuid, "d", 0.1, 5.9, kEditGuid, 77 } };
-   legacy.rows[ "get_noiseID" ]    = { { 12 } };
+   legacy.rows["get_modelID"]    = { { 42 } };
+   legacy.rows["get_model_desc"] = { { 42, kModelGuid, "d", 0.1, 5.9, kEditGuid, 77 } };
+   legacy.rows["get_noiseID"]    = { { 12 } };
    EXPECT_EQ( IUS_DB2::OK, noise.write( true, QString(), &legacy.db ) );
    EXPECT_EQ( QString( "updated" ), noise.message );
    EXPECT_TRUE( legacy.called( "update_noise" ) );

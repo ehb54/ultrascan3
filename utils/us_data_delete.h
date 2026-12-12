@@ -41,6 +41,14 @@ class US_UTIL_EXTERN US_DataDelete
             QString text;            //!< Empty when there is nothing to show.
       };
 
+      //! True when the server offers the preview of what a delete of a run's raw data also removes (the delete_impact capability).
+      static bool   offersPreview( IUS_DB2* db );
+
+      //! What deleting the raw data of the experiment also removes. A report with status 0 means go on; its text is the
+      //! list of what goes along and is empty when only the raw data goes or the server has no preview. A refusal, or a run
+      //! bound to an accepted run, comes back as a failed report with the refusal text.
+      static Report previewRawDelete( IUS_DB2* db, int experimentID );
+
       //! The message for the status a delete procedure returned.
       static Report reportForStatus( int status, const QString& error, const Capabilities& caps, const QString& what );
 

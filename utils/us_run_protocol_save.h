@@ -1,8 +1,9 @@
+//! \file us_run_protocol_save.h
 #ifndef US_RUN_PROTOCOL_SAVE_H
 #define US_RUN_PROTOCOL_SAVE_H
 
-#include "us_extern.h"
 #include "ius_db2.h"
+#include "us_extern.h"
 #include "us_report_gmp.h"
 
 #include <QByteArray>
@@ -54,7 +55,7 @@ class US_UTIL_EXTERN US_RunProtocolSave
       {
             QString guid;
             QString name;
-            QString xml;           //!< Names its reports by placeholderID( 0 ), placeholderID( 1 ) and so on.
+            QString xml; //!< Names its reports by placeholderID( 0 ), placeholderID( 1 ) and so on.
             QString reportMask;
             QString combinedPlots;
       };
@@ -69,26 +70,29 @@ class US_UTIL_EXTERN US_RunProtocolSave
       //! What the caller supplies.
       struct Request
       {
-            ProtocolFields      protocol;
-            ProfileFields       profile;
-            QList<ReportEntry>  reports;
-            QString             requestKey; //!< A GUID to retry a request under; a new one when empty.
+            ProtocolFields     protocol;
+            ProfileFields      profile;
+            QList<ReportEntry> reports;
+            QString            requestKey; //!< A GUID to retry a request under; a new one when empty.
       };
 
       //! Result of a save; the error text carries no record contents.
       struct Result
       {
             Status     status{ InvalidRequest };
-            QString    outcome;            //!< The database's outcome name, or the reason nothing was sent.
-            int        protocolID{ 0 };    //!< Set for Saved and Replayed.
+            QString    outcome;         //!< The database's outcome name, or the reason nothing was sent.
+            int        protocolID{ 0 }; //!< Set for Saved and Replayed.
             int        aprofileID{ 0 };
             qulonglong protocolRevision{ 0 };
             qulonglong aprofileRevision{ 0 };
-            QList<int> reportIDs;          //!< The new report IDs, in the order of the request.
+            QList<int> reportIDs; //!< The new report IDs, in the order of the request.
             QString    error;
 
             //! True when the set is stored: Saved or Replayed
-            bool stored() const { return status == Saved || status == Replayed; }
+            bool       stored() const
+            {
+               return status == Saved || status == Replayed;
+            }
       };
 
       //! The contract version this class speaks.
@@ -111,35 +115,38 @@ class US_UTIL_EXTERN US_RunProtocolSave
       static Mode chooseMode( IUS_DB2* db );
 
       //! The report ID the profile XML holds for the report at \p index until the database assigns the real one.
-      static int placeholderID( int index ) { return -( index + 1 ); }
+      static int  placeholderID( int index )
+      {
+         return -( index + 1 );
+      }
 
       //! The GUID of the report at \p index, derived from the protocol GUID so a retried save sends the same request.
-      static QString reportGuid( const QString& protocolGuid, int index );
+      static QString        reportGuid( const QString& protocolGuid, int index );
 
       //! The protocol row fields from the protocol XML; \p valid is false when the XML names no protocol.
       static ProtocolFields fieldsFromXml( const QString& xml, bool* valid = nullptr );
 
       //! The JSON text of a report's mask, as stored with the report.
-      static QString reportMaskJson( const US_ReportGMP& report );
+      static QString        reportMaskJson( const US_ReportGMP& report );
 
       //! The reason the request cannot be sent; empty when it passes.
-      static QString validate( const Request& request );
+      static QString        validate( const Request& request );
 
       //! The request JSON, with decimal numbers as text in the form the separate procedures were given.
-      static QString buildPayload( const Request& request );
+      static QString        buildPayload( const Request& request );
 
       //! Map the database's outcome name to a status. An unknown name is DbFailed.
-      static Status statusFromOutcome( const QString& outcome );
+      static Status         statusFromOutcome( const QString& outcome );
 
       //! Validates, then saves through save_run_protocol on an open authenticated connection.
-      static Result save( IUS_DB2* db, const Request& request );
+      static Result         save( IUS_DB2* db, const Request& request );
 
       //! What the desktop panel shows after a save.
       struct Report
       {
             bool    stored{ false };
             QString title;
-            QString text;   //!< Empty when there is nothing to show.
+            QString text; //!< Empty when there is nothing to show.
       };
 
       //! The message for a save result.

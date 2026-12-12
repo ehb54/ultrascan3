@@ -141,3 +141,81 @@ TEST( DataDeleteRefusal, AServerRefusalIsShownNotSwallowed )
    EXPECT_EQ( US_DataDelete::DataInUse, US_DataDelete::deleteRawRecord( &s.db, 1, 2, all() ).status );
    EXPECT_EQ( US_DataDelete::StaleRevision, US_DataDelete::deleteEdit( &s.db, 3, all() ).status );
 }
+
+namespace
+{
+// A script whose experiment_delete_impact answers a status row and the counts
+void answerImpact( Script& s, int status, const QStringList& first, const QList<QStringList>& more )
+{
+   ON_CALL( s.db, statusQueryRows( anyArgs(), _, _ ) )
+      .WillByDefault(
+         [&s, status, first, more]( const QStringList& a, QStringList& firstRow, QList<QStringList>& rows )
+         {
+            s.sent << a;
+            firstRow = first;
+            rows     = more;
+            return status;
+         } );
+}
+} // namespace
+
+TEST( DataDeletePreview, ARunIsPreviewedOnlyWhenTheServerOffersTheCapability )
+{
+   Script none;
+   answerImpact( none, IUS_DB2::OK, { "0", "0" }, { { "editedData", "3" } } );
+   const US_DataDelete::Report old = US_DataDelete::previewRawDelete( &none.db, 9 );
+   EXPECT_EQ( 0, old.status );
+   EXPECT_TRUE( old.text.isEmpty() );
+   EXPECT_FALSE( none.called( "experiment_delete_impact" ) );
+
+   Script failing;
+   failing.failing << "delete_impact_capabilities";
+   answerImpact( failing, IUS_DB2::OK, { "0", "0" }, { { "editedData", "3" } } );
+   EXPECT_EQ( 0, US_DataDelete::previewRawDelete( &failing.db, 9 ).status );
+   EXPECT_FALSE( failing.called( "experiment_delete_impact" ) );
+
+   Script s;
+   s.rows["delete_impact_capabilities"] = { { "OK", "delete_impact", 1 } };
+   answerImpact( s, IUS_DB2::OK, { "0", "0" }, { { "editedData", "3" }, { "model", "0" } } );
+   const US_DataDelete::Report rep = US_DataDelete::previewRawDelete( &s.db, 9 );
+   EXPECT_EQ( 0, rep.status );
+   EXPECT_TRUE( rep.text.contains( "3 edited data" ) );
+   EXPECT_EQ( QStringList( { "experiment_delete_impact", "9" } ), s.call( "experiment_delete_impact" ) );
+
+   Script v2;
+   v2.rows["delete_impact_capabilities"] = { { "OK", "delete_impact", 2 } };
+   EXPECT_FALSE( US_DataDelete::offersPreview( &v2.db ) );
+}
+
+TEST( DataDeletePreview, ARefusalAndABoundRunCarryTheirTextInTheReport )
+{
+   Script refused;
+   refused.rows["delete_impact_capabilities"] = { { "OK", "delete_impact", 1 } };
+   answerImpact( refused, IUS_DB2::NOTPERMITTED, {}, {} );
+   const US_DataDelete::Report no = US_DataDelete::previewRawDelete( &refused.db, 9 );
+   EXPECT_EQ( static_cast<int>( IUS_DB2::NOTPERMITTED ), no.status );
+   EXPECT_TRUE( no.text.contains( "permission" ) );
+   EXPECT_TRUE( no.text.contains( "server text" ) );
+
+   Script other;
+   other.rows["delete_impact_capabilities"] = { { "OK", "delete_impact", 1 } };
+   answerImpact( other, IUS_DB2::DBERROR, {}, {} );
+   const US_DataDelete::Report bad = US_DataDelete::previewRawDelete( &other.db, 9 );
+   EXPECT_EQ( static_cast<int>( IUS_DB2::DBERROR ), bad.status );
+   EXPECT_TRUE( bad.text.contains( "could not perform" ) );
+
+   Script bound;
+   bound.rows["delete_impact_capabilities"] = { { "OK", "delete_impact", 1 } };
+   answerImpact( bound, IUS_DB2::OK, { "0", "1" }, { { "rawData", "1" } } );
+   const US_DataDelete::Report b = US_DataDelete::previewRawDelete( &bound.db, 9 );
+   EXPECT_EQ( static_cast<int>( IUS_DB2::NOTPERMITTED ), b.status );
+   EXPECT_TRUE( b.text.contains( "bound" ) );
+}
+
+TEST( DataDeleteReport, ARefusedDeleteShowsTheServersExplanation )
+{
+   const US_DataDelete::Report rep =
+      US_DataDelete::reportForStatus( IUS_DB2::NOTPERMITTED, "bound to an accepted run", all(), "raw data" );
+   EXPECT_TRUE( rep.text.contains( "not permitted" ) );
+   EXPECT_TRUE( rep.text.contains( "bound to an accepted run" ) );
+}

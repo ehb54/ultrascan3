@@ -7352,9 +7352,12 @@ DbgLv(1) << "  Delete: " << recID << recFname.section("/",-1,-1) << recDesc;
 
             if ( recID != "-1"  &&  dbP != NULL )
             {  // Delete model (and any child noise) from DB
-               const US_RecordDelete::Report rep = US_RecordDelete::deleteForDesktop( dbP.get(), US_RecordDelete::Model, recID.toInt() );
+               const US_RecordDelete::Report rep =
+                  US_RecordDelete::deleteForDesktop( dbP.get(), US_RecordDelete::Model, recID.toInt() );
                if ( !rep.deleted )
+               {
                   qDebug() << "delete_model error" << rep.legacyCode << rep.text;
+               }
 else DbgLv(1) << "     DB record deleted";
             }
          }

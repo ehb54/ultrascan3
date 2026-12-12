@@ -1,8 +1,9 @@
+//! \file test_us_model_save.cpp
 // The atomic save of a model and a noise file: the capability choice, the request, the outcome mapping and the revision read.
 
 #include "mock_us_db2.h"
-#include "support/scripted_db.h"
 #include "qt_test_base.h"
+#include "support/scripted_db.h"
 #include "us_model_save.h"
 #include "us_util.h"
 
@@ -20,10 +21,10 @@ using Kind = US_ModelSave::Kind;
 
 struct Script : scripted_db::Script
 {
-   void atomicServer()
-   {
-      rows[ "model_save_capabilities" ] = { { "OK", "save_model", 1 }, { "OK", "save_noise", 1 } };
-   }
+      void atomicServer()
+      {
+         rows["model_save_capabilities"] = { { "OK", "save_model", 1 }, { "OK", "save_noise", 1 } };
+      }
 };
 
 US_ModelSave::ModelRequest modelRequest( bool create = true )
@@ -97,11 +98,16 @@ TEST( ModelSaveMode, NeedsTheOperationOfItsKindFromItsCapabilityProcedure )
       Script none;
       EXPECT_EQ( US_ModelSave::Legacy, US_ModelSave::chooseMode( &none.db, kind ) );
    }
-   EXPECT_EQ( US_ModelSave::Atomic, US_ModelSave::modeFromCapabilities( true, "OK", { { "save_noise", 1 } }, US_ModelSave::Noise ) );
-   EXPECT_EQ( US_ModelSave::Legacy, US_ModelSave::modeFromCapabilities( true, "OK", { { "save_noise", 1 } }, US_ModelSave::Model ) );
-   EXPECT_EQ( US_ModelSave::Legacy, US_ModelSave::modeFromCapabilities( false, "OK", { { "save_model", 1 } }, US_ModelSave::Model ) );
-   EXPECT_EQ( US_ModelSave::Legacy, US_ModelSave::modeFromCapabilities( true, "OK", { { "save_model", 2 } }, US_ModelSave::Model ) );
-   EXPECT_EQ( US_ModelSave::Legacy, US_ModelSave::modeFromCapabilities( true, "NOT_PERMITTED", { { "save_model", 1 } }, US_ModelSave::Model ) );
+   EXPECT_EQ( US_ModelSave::Atomic,
+              US_ModelSave::modeFromCapabilities( true, "OK", { { "save_noise", 1 } }, US_ModelSave::Noise ) );
+   EXPECT_EQ( US_ModelSave::Legacy,
+              US_ModelSave::modeFromCapabilities( true, "OK", { { "save_noise", 1 } }, US_ModelSave::Model ) );
+   EXPECT_EQ( US_ModelSave::Legacy,
+              US_ModelSave::modeFromCapabilities( false, "OK", { { "save_model", 1 } }, US_ModelSave::Model ) );
+   EXPECT_EQ( US_ModelSave::Legacy,
+              US_ModelSave::modeFromCapabilities( true, "OK", { { "save_model", 2 } }, US_ModelSave::Model ) );
+   EXPECT_EQ( US_ModelSave::Legacy,
+              US_ModelSave::modeFromCapabilities( true, "NOT_PERMITTED", { { "save_model", 1 } }, US_ModelSave::Model ) );
 }
 
 TEST( ModelSaveValidate, RefusesWhatTheDatabaseWouldRefuse )
@@ -123,8 +129,8 @@ TEST( ModelSaveValidate, RefusesWhatTheDatabaseWouldRefuse )
    m          = modelRequest();
    m.meniscus = INFINITY;
    EXPECT_FALSE( US_ModelSave::validate( m ).isEmpty() );
-   m          = modelRequest();
-   m.ownerID  = 0;
+   m         = modelRequest();
+   m.ownerID = 0;
    EXPECT_FALSE( US_ModelSave::validate( m ).isEmpty() );
    m.create = false;
    EXPECT_TRUE( US_ModelSave::validate( m ).isEmpty() ) << "an edit needs no owner";
@@ -153,7 +159,8 @@ TEST( ModelSaveValidate, RefusesWhatTheDatabaseWouldRefuse )
 TEST( ModelSavePayload, ACreateCarriesTheOwnerAndAnEditDoesNot )
 {
    const QJsonObject create = payloadOf( US_ModelSave::buildPayload( modelRequest( true ) ) );
-   EXPECT_EQ( ( QStringList{ "description", "edit_guid", "intent", "meniscus", "model_guid", "owner_id", "variance", "xml" } ), create.keys() );
+   EXPECT_EQ( ( QStringList{ "description", "edit_guid", "intent", "meniscus", "model_guid", "owner_id", "variance", "xml" } ),
+              create.keys() );
    EXPECT_EQ( QString( "create" ), create.value( "intent" ).toString() );
    EXPECT_EQ( 23, create.value( "owner_id" ).toInt() );
    EXPECT_EQ( 0.25, create.value( "variance" ).toDouble() );
@@ -167,7 +174,8 @@ TEST( ModelSavePayload, ACreateCarriesTheOwnerAndAnEditDoesNot )
 TEST( ModelSavePayload, ANoisePayloadNamesTheModelAndTheEditAndTheTypeVerbatim )
 {
    const QJsonObject p = payloadOf( US_ModelSave::buildPayload( noiseRequest() ) );
-   EXPECT_EQ( ( QStringList{ "description", "edit_id", "intent", "model_guid", "model_id", "noise_guid", "noise_type", "xml" } ), p.keys() );
+   EXPECT_EQ( ( QStringList{ "description", "edit_id", "intent", "model_guid", "model_id", "noise_guid", "noise_type", "xml" } ),
+              p.keys() );
    EXPECT_EQ( 42, p.value( "model_id" ).toInt() );
    EXPECT_EQ( 9, p.value( "edit_id" ).toInt() );
    EXPECT_EQ( kModelGuid, p.value( "model_guid" ).toString() );
@@ -176,9 +184,9 @@ TEST( ModelSavePayload, ANoisePayloadNamesTheModelAndTheEditAndTheTypeVerbatim )
 
 TEST( ModelSavePayload, TextIsSentAsAsciiEscapesAndReadsBackIntact )
 {
-   auto m       = modelRequest();
-   m.description = QString::fromUtf8( "Fit \"A\" \xc3\xa9 \xf0\x9f\x98\x80" );
-   m.xml         = QString::fromUtf8( "<m a='1'>\xc3\xa9\n\t</m>" ).toUtf8();
+   auto m             = modelRequest();
+   m.description      = QString::fromUtf8( "Fit \"A\" \xc3\xa9 \xf0\x9f\x98\x80" );
+   m.xml              = QString::fromUtf8( "<m a='1'>\xc3\xa9\n\t</m>" ).toUtf8();
    const QString json = US_ModelSave::buildPayload( m );
    for ( const QChar c : json )
    {
@@ -202,10 +210,10 @@ TEST( ModelSavePayload, ARefusedRequestHasNoPayload )
 TEST( ModelSaveSend, ACreateSendsANullRevisionAndReadsTheIdentity )
 {
    Script s;
-   s.rows[ "save_model" ] = { { "SAVED", 42, kModelGuid, 901 } };
-   auto m                 = modelRequest( true );
-   m.requestKey           = kKey;
-   const auto r           = US_ModelSave::save( &s.db, m );
+   s.rows["save_model"] = { { "SAVED", 42, kModelGuid, 901 } };
+   auto m               = modelRequest( true );
+   m.requestKey         = kKey;
+   const auto r         = US_ModelSave::save( &s.db, m );
    EXPECT_EQ( US_ModelSave::Saved, r.status );
    EXPECT_TRUE( r.stored() );
    EXPECT_EQ( 42, r.id );
@@ -214,17 +222,17 @@ TEST( ModelSaveSend, ACreateSendsANullRevisionAndReadsTheIdentity )
 
    const QStringList call = s.call( "save_model" );
    ASSERT_EQ( 5, call.size() );
-   EXPECT_EQ( QString( "1" ), call[ 1 ] );
-   EXPECT_EQ( kKey, call[ 2 ] );
-   EXPECT_TRUE( IUS_DB2::isNullArgument( call[ 3 ] ) );
-   EXPECT_EQ( US_ModelSave::buildPayload( m ), call[ 4 ] );
+   EXPECT_EQ( QString( "1" ), call[1] );
+   EXPECT_EQ( kKey, call[2] );
+   EXPECT_TRUE( IUS_DB2::isNullArgument( call[3] ) );
+   EXPECT_EQ( US_ModelSave::buildPayload( m ), call[4] );
 }
 
 TEST( ModelSaveSend, AnEditSendsTheRevisionAndANoiseUsesItsOwnOperation )
 {
    Script s;
-   s.rows[ "save_model" ] = { { "SAVED", 42, kModelGuid, 902 } };
-   s.rows[ "save_noise" ] = { { "REPLAYED", 7, kNoiseGuid, 903 } };
+   s.rows["save_model"] = { { "SAVED", 42, kModelGuid, 902 } };
+   s.rows["save_noise"] = { { "REPLAYED", 7, kNoiseGuid, 903 } };
 
    const auto m = US_ModelSave::save( &s.db, modelRequest( false ) );
    EXPECT_TRUE( m.stored() );
@@ -243,17 +251,20 @@ TEST( ModelSaveSend, AnEditSendsTheRevisionAndANoiseUsesItsOwnOperation )
 
 TEST( ModelSaveSend, EachRefusalIsMappedAndCarriesNoIdentity )
 {
-   const QMap<QString, US_ModelSave::Status> cases = {
-      { "NOT_PERMITTED", US_ModelSave::NotPermitted }, { "NOT_FOUND", US_ModelSave::NotFound },
-      { "DUPLICATE_GUID", US_ModelSave::DuplicateGuid }, { "STALE_REVISION", US_ModelSave::StaleRevision },
-      { "KEY_CONFLICT", US_ModelSave::KeyConflict }, { "INVALID_PAYLOAD", US_ModelSave::InvalidRequest },
-      { "INCOMPATIBLE_CONTRACT", US_ModelSave::Unsupported }, { "TRANSACTION_LOST", US_ModelSave::TransactionLost },
-      { "WRITE_FAILED", US_ModelSave::DbFailed } };
+   const QMap<QString, US_ModelSave::Status> cases = { { "NOT_PERMITTED", US_ModelSave::NotPermitted },
+                                                       { "NOT_FOUND", US_ModelSave::NotFound },
+                                                       { "DUPLICATE_GUID", US_ModelSave::DuplicateGuid },
+                                                       { "STALE_REVISION", US_ModelSave::StaleRevision },
+                                                       { "KEY_CONFLICT", US_ModelSave::KeyConflict },
+                                                       { "INVALID_PAYLOAD", US_ModelSave::InvalidRequest },
+                                                       { "INCOMPATIBLE_CONTRACT", US_ModelSave::Unsupported },
+                                                       { "TRANSACTION_LOST", US_ModelSave::TransactionLost },
+                                                       { "WRITE_FAILED", US_ModelSave::DbFailed } };
    for ( auto it = cases.begin(); it != cases.end(); ++it )
    {
       Script s;
-      s.rows[ "save_model" ] = { { it.key(), QVariant(), QVariant(), QVariant() } };
-      const auto r           = US_ModelSave::save( &s.db, modelRequest( false ) );
+      s.rows["save_model"] = { { it.key(), QVariant(), QVariant(), QVariant() } };
+      const auto r         = US_ModelSave::save( &s.db, modelRequest( false ) );
       EXPECT_EQ( it.value(), r.status ) << it.key().toStdString();
       EXPECT_FALSE( r.stored() );
       EXPECT_EQ( 0, r.id );
@@ -270,9 +281,9 @@ TEST( ModelSaveSend, ARequestThatFailsValidationIsNotSentAndADatabaseFailureIsRe
    EXPECT_EQ( US_ModelSave::InvalidRequest, r.status );
    EXPECT_TRUE( s.sent.isEmpty() );
 
-   m              = modelRequest();
-   m.requestKey   = "not a guid";
-   r              = US_ModelSave::save( &s.db, m );
+   m            = modelRequest();
+   m.requestKey = "not a guid";
+   r            = US_ModelSave::save( &s.db, m );
    EXPECT_EQ( US_ModelSave::InvalidRequest, r.status );
    EXPECT_TRUE( s.sent.isEmpty() );
 
@@ -283,8 +294,8 @@ TEST( ModelSaveSend, ARequestThatFailsValidationIsNotSentAndADatabaseFailureIsRe
    EXPECT_EQ( QString( "database said no" ), r.error );
 
    Script none;
-   none.rows[ "save_model" ] = {};
-   r                         = US_ModelSave::save( &none.db, modelRequest() );
+   none.rows["save_model"] = {};
+   r                       = US_ModelSave::save( &none.db, modelRequest() );
    EXPECT_EQ( US_ModelSave::DbFailed, r.status );
    EXPECT_EQ( QString( "NO_RESULT" ), r.outcome );
 }
@@ -292,9 +303,9 @@ TEST( ModelSaveSend, ARequestThatFailsValidationIsNotSentAndADatabaseFailureIsRe
 TEST( ModelSaveRevision, ReadsTheRevisionOfAModelAndOfANoiseFileFromTheirProcedures )
 {
    Script s;
-   s.rows[ "get_model_revision" ] = { { "OK", 555 } };
-   s.rows[ "get_noise_revision" ] = { { "OK", 556 } };
-   qulonglong revision            = 0;
+   s.rows["get_model_revision"] = { { "OK", 555 } };
+   s.rows["get_noise_revision"] = { { "OK", 556 } };
+   qulonglong revision          = 0;
    EXPECT_EQ( US_ModelSave::Saved, US_ModelSave::readRevision( &s.db, US_ModelSave::Model, 42, revision ) );
    EXPECT_EQ( 555ULL, revision );
    EXPECT_EQ( QStringList( { "get_model_revision", "42" } ), s.call( "get_model_revision" ) );
@@ -305,14 +316,14 @@ TEST( ModelSaveRevision, ReadsTheRevisionOfAModelAndOfANoiseFileFromTheirProcedu
 
 TEST( ModelSaveRevision, ARefusedOrFailedReadIsReportedAndKeepsTheValue )
 {
-   QString error;
+   QString    error;
    qulonglong revision = 12;
    for ( const auto& c : QList<QPair<QString, US_ModelSave::Status>>{ { "NOT_FOUND", US_ModelSave::NotFound },
                                                                       { "NOT_PERMITTED", US_ModelSave::NotPermitted },
                                                                       { "SOMETHING", US_ModelSave::DbFailed } } )
    {
       Script s;
-      s.rows[ "get_model_revision" ] = { { c.first, QVariant() } };
+      s.rows["get_model_revision"] = { { c.first, QVariant() } };
       EXPECT_EQ( c.second, US_ModelSave::readRevision( &s.db, US_ModelSave::Model, 1, revision, &error ) ) << c.first.toStdString();
       EXPECT_FALSE( error.isEmpty() );
    }
@@ -320,14 +331,14 @@ TEST( ModelSaveRevision, ARefusedOrFailedReadIsReportedAndKeepsTheValue )
    failing.failing << "get_model_revision";
    EXPECT_EQ( US_ModelSave::DbFailed, US_ModelSave::readRevision( &failing.db, US_ModelSave::Model, 1, revision, &error ) );
    Script none;
-   none.rows[ "get_noise_revision" ] = {};
+   none.rows["get_noise_revision"] = {};
    EXPECT_EQ( US_ModelSave::DbFailed, US_ModelSave::readRevision( &none.db, US_ModelSave::Noise, 1, revision, &error ) );
    EXPECT_EQ( 12ULL, revision );
 }
 
 TEST( ModelSaveReport, TheLegacyStatusAndTheReasonFollowTheOutcome )
 {
-   using S = US_ModelSave;
+   using S           = US_ModelSave;
    const auto result = []( S::Status status, const QString& error = QString() )
    {
       S::Result r;

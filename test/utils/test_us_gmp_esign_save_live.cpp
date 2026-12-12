@@ -21,10 +21,15 @@ const QString kFirstGuid   = "00000000-0000-4000-8000-000000000003";
 const QString kSecondGuid  = "00000000-0000-4000-8000-000000000005";
 const QString kOtherGuid   = "00000000-0000-4000-8000-000000000006";
 
-QString personRow( int id, const QString& guid )
+QString       personRow( int id, const QString& guid, const QString& role = "NONE" )
 {
-   return QString( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-                   "VALUES ( %1, '%2', 'p%1', 'T', 'p%1@example.org', MD5( '%3' ), 1, 2, 'NONE', 'p%1' );" ).arg( id ).arg( guid ).arg( kPw );
+   return QString( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                   "gmpReviewerRole, userNamePAM ) "
+                   "VALUES ( %1, '%2', 'p%1', 'T', 'p%1@example.org', MD5( '%3' ), 1, 2, '%4', 'p%1' );" )
+      .arg( id )
+      .arg( guid )
+      .arg( kPw )
+      .arg( role );
 }
 
 class UsGmpEsignLive : public ScratchDbFixture
@@ -34,11 +39,16 @@ class UsGmpEsignLive : public ScratchDbFixture
 
       void seed() override
       {
-         ASSERT_TRUE( run( dbName, personRow( 2, kOwnerGuid ) + personRow( 3, kFirstGuid ) + personRow( 5, kSecondGuid ) + personRow( 6, kOtherGuid ) +
-            "INSERT INTO autoflow ( ID, runName, invID ) VALUES ( 100, 'run100', 2 ), ( 101, 'run101', 2 );"
-            "INSERT INTO autoflowGMPReportEsign ( ID, autoflowID, autoflowName, operatorListJson, reviewersListJson, approversListJson, eSignStatusJson, eSignStatusAll ) VALUES "
-            "( 11, 100, 'run100', '[]', '[]', '[]', '{\"to_sign\":[\"3. T, first\",\"5. T, second\"],\"signed\":[]}', 'NO' ),"
-            "( 12, 101, 'run101', '[]', '[]', '[]', '{\"to_sign\":[],\"signed\":[{\"3. T, first\":{\"Comment\":\"\",\"Decision\":\"Approve\",\"timeDate\":\"t\"}}]}', 'YES' )" ) );
+         ASSERT_TRUE( run( dbName,
+                           personRow( 2, kOwnerGuid ) + personRow( 3, kFirstGuid ) + personRow( 5, kSecondGuid, "REVIEWER" ) +
+                              personRow( 6, kOtherGuid ) +
+                              "INSERT INTO autoflow ( ID, runName, invID ) VALUES ( 100, 'run100', 2 ), ( 101, 'run101', 2 );"
+                              "INSERT INTO autoflowGMPReportEsign ( ID, autoflowID, autoflowName, operatorListJson, "
+                              "reviewersListJson, approversListJson, eSignStatusJson, eSignStatusAll ) VALUES "
+                              "( 11, 100, 'run100', '[\"3. T, first\"]', '[\"5. T, second\"]', '[]', '{\"to_sign\":[\"3. T, "
+                              "first\",\"5. T, second\"],\"signed\":[]}', 'NO' ),"
+                              "( 12, 101, 'run101', '[\"3. T, first\"]', '[]', '[]', '{\"to_sign\":[],\"signed\":[{\"3. T, "
+                              "first\":{\"Comment\":\"\",\"Decision\":\"Approve\",\"timeDate\":\"t\"}}]}', 'YES' )" ) );
       }
 
       void connect() override

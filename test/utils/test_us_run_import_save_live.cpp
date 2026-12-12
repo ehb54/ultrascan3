@@ -265,7 +265,9 @@ TEST_F( UsRunImportSaveLive, AReplaceAfterReadingTheExperimentInTheTransactionSu
    q << "get_experiment_info" << QString::number( kRun );
    db.query( q );
    ASSERT_EQ( db.lastErrno(), int( IUS_DB2::OK ) );
-   while ( db.next() ) {}
+   while ( db.next() )
+   {
+   }
    EXPECT_TRUE( US_RunImportSave::replaceRunData( &db, kRun ).replaced() );
    ASSERT_TRUE( scope.rollback( error ) ) << error.toStdString();
 }

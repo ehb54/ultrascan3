@@ -325,7 +325,8 @@ US_RecordDelete::Mode US_RecordDelete::modeFromCapabilities( bool queried, const
 
 US_RecordDelete::Mode US_RecordDelete::chooseMode( IUS_DB2* db, Kind kind )
 {
-   return US_Capability::query( db, capabilityProcedure( kind ), { Operation( operationName( kind ), contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query( db, capabilityProcedure( kind ), { Operation( operationName( kind ), contractVersion ) } ) ? Atomic
+                                                                                                                           : Legacy;
 }
 
 US_RecordDelete::Base US_RecordDelete::readBase( IUS_DB2* db, Kind kind, int id )

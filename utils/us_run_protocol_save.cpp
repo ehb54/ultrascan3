@@ -1,3 +1,4 @@
+//! \file us_run_protocol_save.cpp
 #include "us_run_protocol_save.h"
 #include "us_capability.h"
 #include "us_util.h"
@@ -11,26 +12,30 @@
 #include <QXmlStreamReader>
 #include <cmath>
 
-US_RunProtocolSave::Mode US_RunProtocolSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+US_RunProtocolSave::Mode US_RunProtocolSave::modeFromCapabilities( bool                    queried,
+                                                                   const QString&          outcome,
+                                                                   const QList<Operation>& operations )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( "save_run_protocol", contractVersion ) } ) ? Atomic : Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_run_protocol", contractVersion ) } ) ? Atomic
+                                                                                                                         : Legacy;
 }
 
 US_RunProtocolSave::Mode US_RunProtocolSave::chooseMode( IUS_DB2* db )
 {
-   return US_Capability::query( db, "protocol_write_capabilities", { Operation( "save_run_protocol", contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query( db, "protocol_write_capabilities", { Operation( "save_run_protocol", contractVersion ) } ) ? Atomic
+                                                                                                                           : Legacy;
 }
 
 US_RunProtocolSave::ProtocolFields US_RunProtocolSave::fieldsFromXml( const QString& xml, bool* valid )
 {
-   ProtocolFields f;
-   bool           found    = false;
-   int            nspeeds  = 0;
-   int            nsolut   = 0;
-   double         duration = 0.0;
-   QStringList    lambdas;
-   QString        investig;
-   QString        speed1;
+   ProtocolFields   f;
+   bool             found    = false;
+   int              nspeeds  = 0;
+   int              nsolut   = 0;
+   double           duration = 0.0;
+   QStringList      lambdas;
+   QString          investig;
+   QString          speed1;
    QXmlStreamReader xmli( xml );
 
    while ( !xmli.atEnd() )
@@ -143,74 +148,74 @@ QString US_RunProtocolSave::reportMaskJson( const US_ReportGMP& report )
 
 namespace
 {
-   const QStringList kItemTypes   = { "s", "D", "f", "f/f0", "MW", "Radius", "vbar", "Density" };
-   const QStringList kItemMethods = { "2DSA-IT", "PCSA-SL/DS/IS", "2DSA-MC", "raw" };
+const QStringList kItemTypes   = { "s", "D", "f", "f/f0", "MW", "Radius", "vbar", "Density" };
+const QStringList kItemMethods = { "2DSA-IT", "PCSA-SL/DS/IS", "2DSA-MC", "raw" };
 
-   bool isGuid( const QString& text )
+bool              isGuid( const QString& text )
+{
+   return US_Util::UUID_REGEX.match( text ).hasMatch();
+}
+
+// The text a FLOAT parameter was given before: QString::number's default form
+QString decimal( double value )
+{
+   return QString::number( value );
+}
+
+QJsonValue textOrNull( const QString& text )
+{
+   return text.isNull() ? QJsonValue( QJsonValue::Null ) : QJsonValue( text );
+}
+
+QJsonObject itemJson( const US_ReportGMP::ReportItem& item )
+{
+   QJsonObject o;
+   o.insert( "type", item.type );
+   o.insert( "method", item.method );
+   o.insert( "range_low", decimal( item.range_low ) );
+   o.insert( "range_hi", decimal( item.range_high ) );
+   o.insert( "integration", decimal( item.integration_val ) );
+   o.insert( "tolerance", decimal( item.tolerance ) );
+   o.insert( "total_percent", decimal( item.total_percent ) );
+   o.insert( "combined_plot", item.combined_plot );
+   o.insert( "ind_combined_plot", item.ind_combined_plot );
+   return o;
+}
+
+QJsonObject reportJson( const US_RunProtocolSave::ReportEntry& entry )
+{
+   const US_ReportGMP& r = entry.report;
+   QJsonObject         o;
+   o.insert( "guid", entry.guid );
+   o.insert( "channel_name", r.channel_name );
+   o.insert( "total_conc", decimal( r.tot_conc ) );
+   o.insert( "rmsd_limit", decimal( r.rmsd_limit ) );
+   o.insert( "av_intensity", decimal( r.av_intensity ) );
+   o.insert( "exp_duration", qRound( r.experiment_duration ) );
+   o.insert( "wavelength", qRound( r.wavelength ) );
+   o.insert( "total_conc_tol", decimal( r.tot_conc_tol ) );
+   o.insert( "exp_duration_tol", decimal( r.experiment_duration_tol ) );
+   o.insert( "mask_json", US_RunProtocolSave::reportMaskJson( r ) );
+   QJsonArray items;
+   for ( const auto& item : r.reportItems )
    {
-      return US_Util::UUID_REGEX.match( text ).hasMatch();
+      items.append( itemJson( item ) );
    }
+   o.insert( "items", items );
+   return o;
+}
 
-   // The text a FLOAT parameter was given before: QString::number's default form
-   QString decimal( double value )
+bool finiteAll( std::initializer_list<double> values )
+{
+   for ( double v : values )
    {
-      return QString::number( value );
-   }
-
-   QJsonValue textOrNull( const QString& text )
-   {
-      return text.isNull() ? QJsonValue( QJsonValue::Null ) : QJsonValue( text );
-   }
-
-   QJsonObject itemJson( const US_ReportGMP::ReportItem& item )
-   {
-      QJsonObject o;
-      o.insert( "type", item.type );
-      o.insert( "method", item.method );
-      o.insert( "range_low", decimal( item.range_low ) );
-      o.insert( "range_hi", decimal( item.range_high ) );
-      o.insert( "integration", decimal( item.integration_val ) );
-      o.insert( "tolerance", decimal( item.tolerance ) );
-      o.insert( "total_percent", decimal( item.total_percent ) );
-      o.insert( "combined_plot", item.combined_plot );
-      o.insert( "ind_combined_plot", item.ind_combined_plot );
-      return o;
-   }
-
-   QJsonObject reportJson( const US_RunProtocolSave::ReportEntry& entry )
-   {
-      const US_ReportGMP& r = entry.report;
-      QJsonObject         o;
-      o.insert( "guid", entry.guid );
-      o.insert( "channel_name", r.channel_name );
-      o.insert( "total_conc", decimal( r.tot_conc ) );
-      o.insert( "rmsd_limit", decimal( r.rmsd_limit ) );
-      o.insert( "av_intensity", decimal( r.av_intensity ) );
-      o.insert( "exp_duration", qRound( r.experiment_duration ) );
-      o.insert( "wavelength", qRound( r.wavelength ) );
-      o.insert( "total_conc_tol", decimal( r.tot_conc_tol ) );
-      o.insert( "exp_duration_tol", decimal( r.experiment_duration_tol ) );
-      o.insert( "mask_json", US_RunProtocolSave::reportMaskJson( r ) );
-      QJsonArray items;
-      for ( const auto& item : r.reportItems )
+      if ( !std::isfinite( v ) )
       {
-         items.append( itemJson( item ) );
+         return false;
       }
-      o.insert( "items", items );
-      return o;
    }
-
-   bool finiteAll( std::initializer_list<double> values )
-   {
-      for ( double v : values )
-      {
-         if ( !std::isfinite( v ) )
-         {
-            return false;
-         }
-      }
-      return true;
-   }
+   return true;
+}
 } // namespace
 
 QString US_RunProtocolSave::validate( const Request& request )
@@ -249,14 +254,20 @@ QString US_RunProtocolSave::validate( const Request& request )
    {
       const US_ReportGMP& r = entry.report;
       if ( entry.guid.isEmpty() || r.reportItems.size() > 500 ||
-           !finiteAll( { r.tot_conc, r.rmsd_limit, r.av_intensity, r.experiment_duration, r.wavelength, r.tot_conc_tol,
+           !finiteAll( { r.tot_conc,
+                         r.rmsd_limit,
+                         r.av_intensity,
+                         r.experiment_duration,
+                         r.wavelength,
+                         r.tot_conc_tol,
                          r.experiment_duration_tol } ) )
       {
          return QObject::tr( "A report of the profile is not valid." );
       }
       for ( const auto& item : r.reportItems )
       {
-         if ( !kItemTypes.contains( item.type, Qt::CaseInsensitive ) || !kItemMethods.contains( item.method, Qt::CaseInsensitive ) ||
+         if ( !kItemTypes.contains( item.type, Qt::CaseInsensitive ) ||
+              !kItemMethods.contains( item.method, Qt::CaseInsensitive ) ||
               !finiteAll( { item.range_low, item.range_high, item.integration_val, item.tolerance, item.total_percent } ) )
          {
             return QObject::tr( "A report item of the profile is not valid." );
@@ -271,7 +282,7 @@ QString US_RunProtocolSave::buildPayload( const Request& request )
    const ProtocolFields& p = request.protocol;
    const ProfileFields&  a = request.profile;
 
-   QJsonObject protocol;
+   QJsonObject           protocol;
    protocol.insert( "guid", p.guid );
    protocol.insert( "owner_id", p.ownerID );
    protocol.insert( "description", p.description );
@@ -325,7 +336,7 @@ US_RunProtocolSave::Status US_RunProtocolSave::statusFromOutcome( const QString&
 
 US_RunProtocolSave::Result US_RunProtocolSave::save( IUS_DB2* db, const Request& request )
 {
-   Result result;
+   Result        result;
 
    const QString refusal = validate( request );
    if ( !refusal.isEmpty() )

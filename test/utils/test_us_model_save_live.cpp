@@ -1,3 +1,4 @@
+//! \file test_us_model_save_live.cpp
 // The atomic save and delete of a model and a noise file against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -26,14 +27,21 @@ const QString kNoiseGuid = "cccccccc-1111-2222-3333-444444444441";
 class UsModelSaveLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_mdls_"; }
+      QString prefix() const override
+      {
+         return "us3_mdls_";
+      }
 
       void seed() override
       {
          ASSERT_TRUE( run( dbName,
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'a' ),"
-            "( 3, '" + kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
+                           "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                           "gmpReviewerRole, userNamePAM ) "
+                           "VALUES ( 2, '" +
+                              kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw +
+                              "' ), 1, 2, 'NONE', 'a' ),"
+                              "( 3, '" +
+                              kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
       }
 
       void connect() override
@@ -44,7 +52,10 @@ class UsModelSaveLive : public ScratchDbFixture
          US_Settings::set_us_inv_ID( 2 );
       }
 
-      int count( const QString& sql ) { return scalar( sql ).toInt(); }
+      int count( const QString& sql )
+      {
+         return scalar( sql ).toInt();
+      }
 
       US_ModelSave::ModelRequest modelRequest( bool create = true )
       {
@@ -95,19 +106,20 @@ TEST_F( UsModelSaveLive, ACreateAnEditAndANoiseFileStoreTheirRows )
    const auto created = US_ModelSave::save( &db, modelRequest() );
    ASSERT_EQ( US_ModelSave::Saved, created.status ) << created.error.toStdString();
    EXPECT_EQ( kModelGuid, created.guid );
-   EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM modelPerson WHERE modelID = " + QString::number( created.id ) + " AND personID = 2" ) );
+   EXPECT_EQ( 1,
+              count( "SELECT COUNT(*) FROM modelPerson WHERE modelID = " + QString::number( created.id ) + " AND personID = 2" ) );
 
-   auto edit              = modelRequest( false );
-   edit.description       = "renamed";
-   edit.expectedRevision  = revisionOf( created.id );
-   const auto edited      = US_ModelSave::save( &db, edit );
+   auto edit             = modelRequest( false );
+   edit.description      = "renamed";
+   edit.expectedRevision = revisionOf( created.id );
+   const auto edited     = US_ModelSave::save( &db, edit );
    ASSERT_EQ( US_ModelSave::Saved, edited.status ) << edited.error.toStdString();
    EXPECT_EQ( created.id, edited.id );
    EXPECT_GT( edited.revision, created.revision );
    EXPECT_EQ( "renamed", scalar( "SELECT description FROM model WHERE modelID = " + QString::number( created.id ) ).toStdString() );
 
-   auto noise                 = noiseRequest( created.id );
-   const auto noiseCreated    = US_ModelSave::save( &db, noise );
+   auto       noise        = noiseRequest( created.id );
+   const auto noiseCreated = US_ModelSave::save( &db, noise );
    ASSERT_EQ( US_ModelSave::Saved, noiseCreated.status ) << noiseCreated.error.toStdString();
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM noise WHERE modelID = " + QString::number( created.id ) ) );
    EXPECT_GT( noiseCreated.revision, edited.revision );
@@ -121,9 +133,9 @@ TEST_F( UsModelSaveLive, ACreateAnEditAndANoiseFileStoreTheirRows )
 
 TEST_F( UsModelSaveLive, AStaleEditAReplayAndAnotherPersonAreAnswered )
 {
-   auto request           = modelRequest();
-   request.requestKey     = QUuid::createUuid().toString( QUuid::WithoutBraces );
-   const auto first       = US_ModelSave::save( &db, request );
+   auto request       = modelRequest();
+   request.requestKey = QUuid::createUuid().toString( QUuid::WithoutBraces );
+   const auto first   = US_ModelSave::save( &db, request );
    ASSERT_EQ( US_ModelSave::Saved, first.status );
    const auto again = US_ModelSave::save( &db, request );
    EXPECT_EQ( US_ModelSave::Replayed, again.status );
@@ -169,7 +181,7 @@ TEST_F( UsModelSaveLive, ADeleteRemovesTheModelWithItsNoiseAndANoiseDeleteLeaves
    ASSERT_EQ( US_ModelSave::Saved, US_ModelSave::save( &db, noiseRequest( model.id ) ).status );
    const QString id = QString::number( model.id );
 
-   auto base = US_RecordDelete::readBase( &db, US_RecordDelete::Noise, count( "SELECT noiseID FROM noise" ) );
+   auto          base = US_RecordDelete::readBase( &db, US_RecordDelete::Noise, count( "SELECT noiseID FROM noise" ) );
    ASSERT_TRUE( base.valid );
    auto report = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Noise, base.id, &base );
    EXPECT_TRUE( report.deleted ) << report.text.toStdString();

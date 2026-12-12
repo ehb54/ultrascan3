@@ -2,8 +2,8 @@
 #ifndef US_PROJECT_H
 #define US_PROJECT_H
 
-#include "us_extern.h"
 #include "ius_db2.h"
+#include "us_extern.h"
 #include "us_record_delete.h"
 
 /*! \class US_Project
@@ -109,13 +109,25 @@ public:
     //! \brief    Function to delete the current project from disk, if it exists
     void deleteFromDisk();
 
-    /*! \brief    Function to delete the current project from the db, if it exists
+    /*! \brief    Function to delete the current project from the db, if it exists.
+                  The project is kept, and PROJECT_IN_USE returned, while any
+                  experiment is linked to it.
 
         \param    db For database access, an open database connection
         \param    error Set to the server's text when it refuses; cleared otherwise
-        \return   OK when deleted or not stored, else the server's status. A refused project is kept as it was.
+        \return   One of the IUS_DB2 error codes. A refused project is kept as it was.
     */
-    int deleteFromDB( IUS_DB2* db, QString* error = nullptr );
+    int        deleteFromDB( IUS_DB2* db, QString* error = nullptr );
+
+    /*! \brief    Function to list the experiments in the db that are linked to
+                  the current project
+
+        \param    db For database access, an open database connection
+        \param    runIDs The function will return the run IDs here, empty if none
+        \return   One of the IUS_DB2 error codes. DBERROR if the db has no
+                  get_project_experiments procedure.
+    */
+    int        linkedExperiments( IUS_DB2* db, QStringList& runIDs );
 
     /*! \brief   The same delete through the atomic procedure where the server has it, else the legacy one.
 
@@ -123,7 +135,7 @@ public:
         \param    base The revision the project was selected with; read now when null or not for this project
         \return   OK when deleted or not stored, else a status; a refused project is kept as it was.
     */
-    int deleteFromDB( IUS_DB2* db, US_RecordDelete::Report* report, const US_RecordDelete::Base* base );
+    int        deleteFromDB( IUS_DB2* db, US_RecordDelete::Report* report, const US_RecordDelete::Base* base );
 
     /*! \brief    Function to find the filename of a project on disk, if it exists.
                   Returns true if successful, false otherwise
@@ -147,5 +159,6 @@ private:
 
     void readProjectInfo( QXmlStreamReader& xml );
     QString get_filename( const QString& path, bool& newFile );
+    int     lookupProjectID( IUS_DB2* db );
 };
 #endif

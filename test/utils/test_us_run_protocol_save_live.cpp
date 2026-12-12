@@ -1,3 +1,4 @@
+//! \file test_us_run_protocol_save_live.cpp
 // The atomic save and delete of a run protocol with its analysis profile against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -25,14 +26,21 @@ using S = US_RunProtocolSave;
 class UsRunProtocolSaveLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_runp_"; }
+      QString prefix() const override
+      {
+         return "us3_runp_";
+      }
 
       void seed() override
       {
          ASSERT_TRUE( run( dbName,
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'a' ),"
-            "( 3, '" + kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
+                           "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                           "gmpReviewerRole, userNamePAM ) "
+                           "VALUES ( 2, '" +
+                              kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw +
+                              "' ), 1, 2, 'NONE', 'a' ),"
+                              "( 3, '" +
+                              kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
       }
 
       void connect() override
@@ -42,11 +50,15 @@ class UsRunProtocolSaveLive : public ScratchDbFixture
          ASSERT_TRUE( other.connectAuthenticated( host, dbName, "root", rootPw, kOtherGuid, kPw, error ) ) << error.toStdString();
       }
 
-      int count( const QString& sql ) { return scalar( sql ).toInt(); }
+      int count( const QString& sql )
+      {
+         return scalar( sql ).toInt();
+      }
 
       static QString protocolXml( const QString& name = "run-1" )
       {
-         return "<protocol description=\"" + name + "\" guid=\"" + kProtGuid + "\" optima_host=\"Optima1\" investigator=\"2: b, a\">"
+         return "<protocol description=\"" + name + "\" guid=\"" + kProtGuid +
+                "\" optima_host=\"Optima1\" investigator=\"2: b, a\">"
                 "<rotor rotid=\"3\"/><speed><speedstep rotorspeed=\"45000\" duration_minutes=\"60\" delay_seconds=\"120\"/></speed>"
                 "<cells><cell/></cells><solutions><solution name=\"S1\"/></solutions><point lambda=\"280\"/></protocol>";
       }
@@ -81,7 +93,8 @@ class UsRunProtocolSaveLive : public ScratchDbFixture
          q.profile.name       = "prof-" + name;
          q.profile.xml        = "<analysis_profile><channel_general chan=\"1A\" report_id=\"-1,-2\"/></analysis_profile>";
          q.profile.reportMask = "{}";
-         q.reports << S::ReportEntry{ S::reportGuid( kProtGuid, 0 ), report } << S::ReportEntry{ S::reportGuid( kProtGuid, 1 ), report };
+         q.reports << S::ReportEntry{ S::reportGuid( kProtGuid, 0 ), report }
+                   << S::ReportEntry{ S::reportGuid( kProtGuid, 1 ), report };
          return q;
       }
 
@@ -110,13 +123,15 @@ TEST_F( UsRunProtocolSaveLive, SavesTheProtocolProfileReportsAndItemsTogether )
 
    // The profile names the database's report IDs, not the placeholders
    const QString xml = scalar( "SELECT xml FROM analysisprofile WHERE aprofileID = " + QString::number( r.aprofileID ) );
-   EXPECT_TRUE( xml.contains( "report_id=\"" + QString::number( r.reportIDs[ 0 ] ) + "," + QString::number( r.reportIDs[ 1 ] ) + "\"" ) ) << xml.toStdString();
+   EXPECT_TRUE(
+      xml.contains( "report_id=\"" + QString::number( r.reportIDs[0] ) + "," + QString::number( r.reportIDs[1] ) + "\"" ) )
+      << xml.toStdString();
 }
 
 TEST_F( UsRunProtocolSaveLive, ARepeatedRequestIsReplayedWithTheSameIdsAndWritesNothingMore )
 {
-   S::Request q = request();
-   q.requestKey = QUuid::createUuid().toString( QUuid::WithoutBraces );
+   S::Request q          = request();
+   q.requestKey          = QUuid::createUuid().toString( QUuid::WithoutBraces );
    const S::Result first = S::save( &db, q );
    ASSERT_EQ( S::Saved, first.status ) << first.error.toStdString();
    const S::Result again = S::save( &db, q );
@@ -140,7 +155,7 @@ TEST_F( UsRunProtocolSaveLive, ADuplicateNameOrGuidIsRefusedAndNothingIsLeftBehi
    S::Request sameGuid = request( "run-other" );
    EXPECT_EQ( S::DuplicateGuid, S::save( &db, sameGuid ).status );
 
-   S::Request sameName = request();
+   S::Request sameName    = request();
    sameName.protocol.guid = "11111111-2222-4333-8444-555555555559";
    sameName.profile.guid  = sameName.protocol.guid;
    EXPECT_EQ( S::DuplicateName, S::save( &db, sameName ).status );
@@ -164,7 +179,7 @@ TEST_F( UsRunProtocolSaveLive, DeletesAProtocolButNotOneThatARunUsesAndKeepsItsP
 
    // A run that names the protocol keeps it
    ASSERT_TRUE( run( dbName, "INSERT INTO autoflow ( protName ) VALUES ( 'run-1' )" ) );
-   int id = scalar( "SELECT protocolID FROM protocol" ).toInt();
+   int  id   = scalar( "SELECT protocolID FROM protocol" ).toInt();
    auto base = US_RecordDelete::readBase( &db, US_RecordDelete::Protocol, id );
    ASSERT_TRUE( base.valid );
    auto report = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Protocol, id, &base );
@@ -173,7 +188,7 @@ TEST_F( UsRunProtocolSaveLive, DeletesAProtocolButNotOneThatARunUsesAndKeepsItsP
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM protocol" ) );
 
    ASSERT_TRUE( run( dbName, "DELETE FROM autoflow" ) );
-   base = US_RecordDelete::readBase( &db, US_RecordDelete::Protocol, id );
+   base   = US_RecordDelete::readBase( &db, US_RecordDelete::Protocol, id );
    report = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Protocol, id, &base );
    EXPECT_TRUE( report.deleted ) << report.text.toStdString();
    EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM protocol" ) );
@@ -201,19 +216,23 @@ TEST_F( UsRunProtocolSaveLive, AProfileNamedByAGmpRunTableIsRefusedAndKept )
    const QStringList inserts = {
       "INSERT INTO autoflow ( protName, aprofileGUID ) VALUES ( 'x', '" + kProfGuid + "' )",
       "INSERT INTO autoflowHistory ( ID, protName, aprofileGUID ) VALUES ( 1, 'x', '" + kProfGuid + "' )",
-      "INSERT INTO autoflowAnalysis ( tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( '1A', 'f', '" + kProfGuid + "', 1, 1 )",
-      "INSERT INTO autoflowAnalysisHistory ( requestID, tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( 1, '1A', 'f', '" + kProfGuid + "', 1, 1 )" };
+      "INSERT INTO autoflowAnalysis ( tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( '1A', 'f', '" + kProfGuid +
+         "', 1, 1 )",
+      "INSERT INTO autoflowAnalysisHistory ( requestID, tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( 1, '1A', "
+      "'f', '" +
+         kProfGuid + "', 1, 1 )"
+   };
    const QStringList tables = { "autoflow", "autoflowHistory", "autoflowAnalysis", "autoflowAnalysisHistory" };
    for ( int i = 0; i < inserts.size(); ++i )
    {
-      ASSERT_TRUE( run( dbName, inserts[ i ] ) );
+      ASSERT_TRUE( run( dbName, inserts[i] ) );
       auto base = US_RecordDelete::readBase( &db, US_RecordDelete::Aprofile, saved.aprofileID );
       ASSERT_TRUE( base.valid );
       const auto report = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Aprofile, saved.aprofileID, &base );
-      EXPECT_FALSE( report.deleted ) << tables[ i ].toStdString();
-      EXPECT_TRUE( report.inUse ) << tables[ i ].toStdString();
+      EXPECT_FALSE( report.deleted ) << tables[i].toStdString();
+      EXPECT_TRUE( report.inUse ) << tables[i].toStdString();
       EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM analysisprofile" ) );
-      ASSERT_TRUE( run( dbName, "DELETE FROM " + tables[ i ] ) );
+      ASSERT_TRUE( run( dbName, "DELETE FROM " + tables[i] ) );
    }
 }
 

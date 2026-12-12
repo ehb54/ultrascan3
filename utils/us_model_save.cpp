@@ -1,3 +1,4 @@
+//! \file us_model_save.cpp
 #include "us_model_save.h"
 #include "us_capability.h"
 #include "us_util.h"
@@ -9,43 +10,43 @@
 
 namespace
 {
-   // Non-ASCII as \u escapes, so the connection charset cannot change the text
-   QString asciiJson( const QByteArray& json )
+// Non-ASCII as \u escapes, so the connection charset cannot change the text
+QString asciiJson( const QByteArray& json )
+{
+   const QString text = QString::fromUtf8( json );
+   QString       out;
+   out.reserve( text.size() );
+   for ( const QChar c : text )
    {
-      const QString text = QString::fromUtf8( json );
-      QString       out;
-      out.reserve( text.size() );
-      for ( const QChar c : text )
+      if ( c.unicode() < 0x80 )
       {
-         if ( c.unicode() < 0x80 )
-         {
-            out += c;
-         }
-         else
-         {
-            out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
-         }
+         out += c;
       }
-      return out;
+      else
+      {
+         out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
+      }
    }
+   return out;
+}
 
-   QString toText( const QByteArray& xml )
-   {
-      return QString::fromUtf8( xml );
-   }
+QString toText( const QByteArray& xml )
+{
+   return QString::fromUtf8( xml );
+}
 
-   QString problemWith( const QString& description, const QString& guidName, const QString& guid )
+QString problemWith( const QString& description, const QString& guidName, const QString& guid )
+{
+   if ( !US_Util::UUID_REGEX.match( guid ).hasMatch() )
    {
-      if ( !US_Util::UUID_REGEX.match( guid ).hasMatch() )
-      {
-         return QObject::tr( "The %1 GUID is not valid." ).arg( guidName );
-      }
-      if ( description.toUcs4().size() > 160 )
-      {
-         return QObject::tr( "The description is longer than 160 characters." );
-      }
-      return QString();
+      return QObject::tr( "The %1 GUID is not valid." ).arg( guidName );
    }
+   if ( description.toUcs4().size() > 160 )
+   {
+      return QObject::tr( "The description is longer than 160 characters." );
+   }
+   return QString();
+}
 } // namespace
 
 QString US_ModelSave::operationName( Kind kind )
@@ -53,14 +54,19 @@ QString US_ModelSave::operationName( Kind kind )
    return kind == Model ? "save_model" : "save_noise";
 }
 
-US_ModelSave::Mode US_ModelSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations, Kind kind )
+US_ModelSave::Mode US_ModelSave::modeFromCapabilities( bool                    queried,
+                                                       const QString&          outcome,
+                                                       const QList<Operation>& operations,
+                                                       Kind                    kind )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( operationName( kind ), contractVersion ) } ) ? Atomic : Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( operationName( kind ), contractVersion ) } ) ? Atomic
+                                                                                                                           : Legacy;
 }
 
 US_ModelSave::Mode US_ModelSave::chooseMode( IUS_DB2* db, Kind kind )
 {
-   return US_Capability::query( db, "model_save_capabilities", { Operation( operationName( kind ), contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query( db, "model_save_capabilities", { Operation( operationName( kind ), contractVersion ) } ) ? Atomic
+                                                                                                                         : Legacy;
 }
 
 US_ModelSave::Status US_ModelSave::statusFromOutcome( const QString& outcome )
@@ -165,71 +171,77 @@ QString US_ModelSave::buildPayload( const NoiseRequest& request )
 
 namespace
 {
-   US_ModelSave::Result send( IUS_DB2* db, US_ModelSave::Kind kind, bool create, qulonglong expectedRevision, const QString& requestKey,
-                              const QString& payload, const QString& problem )
+US_ModelSave::Result send( IUS_DB2*           db,
+                           US_ModelSave::Kind kind,
+                           bool               create,
+                           qulonglong         expectedRevision,
+                           const QString&     requestKey,
+                           const QString&     payload,
+                           const QString&     problem )
+{
+   US_ModelSave::Result result;
+   if ( !problem.isEmpty() )
    {
-      US_ModelSave::Result result;
-      if ( !problem.isEmpty() )
-      {
-         result.status  = US_ModelSave::InvalidRequest;
-         result.outcome = "INVALID_PAYLOAD";
-         result.error   = problem;
-         return result;
-      }
-      if ( !requestKey.isEmpty() && !US_Util::UUID_REGEX.match( requestKey ).hasMatch() )
-      {
-         result.outcome = "INVALID_REQUEST";
-         result.error   = QObject::tr( "The request key is not a GUID." );
-         return result;
-      }
-
-      QStringList q;
-      q << US_ModelSave::operationName( kind ) << QString::number( US_ModelSave::contractVersion )
-        << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
-        << ( create ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )
-        << payload;
-
-      db->resultQuery( q );
-
-      if ( db->lastErrno() != IUS_DB2::OK )
-      {
-         result.status  = US_ModelSave::DbFailed;
-         result.outcome = "DB_ERROR";
-         result.error   = db->lastError();
-         return result;
-      }
-      if ( !db->next() )
-      {
-         result.status  = US_ModelSave::DbFailed;
-         result.outcome = "NO_RESULT";
-         result.error   = QObject::tr( "The save returned no outcome." );
-         return result;
-      }
-
-      result.outcome = db->value( 0 ).toString();
-      result.status  = US_ModelSave::statusFromOutcome( result.outcome );
-      if ( result.stored() )
-      {
-         result.id       = db->value( 1 ).toInt();
-         result.guid     = db->value( 2 ).toString();
-         result.revision = db->value( 3 ).toULongLong();
-      }
-      else
-      {
-         result.error = QObject::tr( "The record was not saved." );
-      }
+      result.status  = US_ModelSave::InvalidRequest;
+      result.outcome = "INVALID_PAYLOAD";
+      result.error   = problem;
       return result;
    }
+   if ( !requestKey.isEmpty() && !US_Util::UUID_REGEX.match( requestKey ).hasMatch() )
+   {
+      result.outcome = "INVALID_REQUEST";
+      result.error   = QObject::tr( "The request key is not a GUID." );
+      return result;
+   }
+
+   QStringList q;
+   q << US_ModelSave::operationName( kind ) << QString::number( US_ModelSave::contractVersion )
+     << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
+     << ( create ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) ) << payload;
+
+   db->resultQuery( q );
+
+   if ( db->lastErrno() != IUS_DB2::OK )
+   {
+      result.status  = US_ModelSave::DbFailed;
+      result.outcome = "DB_ERROR";
+      result.error   = db->lastError();
+      return result;
+   }
+   if ( !db->next() )
+   {
+      result.status  = US_ModelSave::DbFailed;
+      result.outcome = "NO_RESULT";
+      result.error   = QObject::tr( "The save returned no outcome." );
+      return result;
+   }
+
+   result.outcome = db->value( 0 ).toString();
+   result.status  = US_ModelSave::statusFromOutcome( result.outcome );
+   if ( result.stored() )
+   {
+      result.id       = db->value( 1 ).toInt();
+      result.guid     = db->value( 2 ).toString();
+      result.revision = db->value( 3 ).toULongLong();
+   }
+   else
+   {
+      result.error = QObject::tr( "The record was not saved." );
+   }
+   return result;
+}
 } // namespace
 
 US_ModelSave::Result US_ModelSave::save( IUS_DB2* db, const ModelRequest& request )
 {
-   return send( db, Model, request.create, request.expectedRevision, request.requestKey, buildPayload( request ), validate( request ) );
+   return send(
+      db, Model, request.create, request.expectedRevision, request.requestKey, buildPayload( request ), validate( request ) );
 }
 
 US_ModelSave::Result US_ModelSave::save( IUS_DB2* db, const NoiseRequest& request )
 {
-   return send( db, Noise, request.create, request.expectedRevision, request.requestKey, buildPayload( request ), validate( request ) );
+   return send(
+      db, Noise, request.create, request.expectedRevision, request.requestKey, buildPayload( request ), validate( request ) );
 }
 
 US_ModelSave::Status US_ModelSave::readRevision( IUS_DB2* db, Kind kind, int id, qulonglong& revision, QString* error )

@@ -64,13 +64,14 @@ TEST_F( ProjectDelete, ARefusalReturnsTheServersTextAndKeepsTheProject )
    EXPECT_EQ( US_Project::BOTH, project.saveStatus );
 }
 
-TEST_F( ProjectDelete, AProjectNotInTheDatabaseIsNotAnError )
+TEST_F( ProjectDelete, AProjectNotInTheDatabaseIsReportedAsMissing )
 {
    project.projectID = 0;
    EXPECT_CALL( db, query( Matcher<const QStringList&>( _ ) ) );
+   EXPECT_CALL( db, lastErrno() ).WillRepeatedly( Return( IUS_DB2::OK ) );
    EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
 
    QString error;
-   EXPECT_EQ( IUS_DB2::OK, project.deleteFromDB( &db, &error ) );
+   EXPECT_EQ( IUS_DB2::NO_PROJECT, project.deleteFromDB( &db, &error ) );
    EXPECT_TRUE( error.isEmpty() );
 }

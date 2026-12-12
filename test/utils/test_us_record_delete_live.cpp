@@ -45,23 +45,31 @@ class UsRecordDeleteLive : public ScratchDbFixture
       // 2 (free, with a sample extinction profile) and 3 (Carol's); projects 1 (free, two owners), 2 (used by an experiment) and 3 (Carol's). Every component has a spectrum and an extinction profile.
       void seedRecords()
       {
-         ASSERT_TRUE( run( dbName,
+         ASSERT_TRUE( run(
+            dbName,
             "SET FOREIGN_KEY_CHECKS = 0;"
-            "INSERT INTO buffer ( bufferID, bufferGUID, description, pH ) VALUES ( 1, 'bbbbbbbb-1111-2222-3333-444444444441', 'B1', 7 ), ( 2, 'bbbbbbbb-1111-2222-3333-444444444442', 'B2', 7 );"
+            "INSERT INTO buffer ( bufferID, bufferGUID, description, pH ) VALUES ( 1, 'bbbbbbbb-1111-2222-3333-444444444441', "
+            "'B1', 7 ), ( 2, 'bbbbbbbb-1111-2222-3333-444444444442', 'B2', 7 );"
             "INSERT INTO bufferPerson ( bufferID, personID, private ) VALUES ( 1, 2, 0 ), ( 2, 2, 0 );"
             "INSERT INTO bufferLink ( bufferID, bufferComponentID, concentration ) VALUES ( 1, 1, 5 ), ( 2, 1, 5 );"
-            "INSERT INTO analyte ( analyteID, analyteGUID, description, vbar ) VALUES ( 1, 'cccccccc-1111-2222-3333-444444444441', 'A1', 0.7 ), ( 2, 'cccccccc-1111-2222-3333-444444444442', 'A2', 0.7 );"
+            "INSERT INTO analyte ( analyteID, analyteGUID, description, vbar ) VALUES ( 1, 'cccccccc-1111-2222-3333-444444444441', "
+            "'A1', 0.7 ), ( 2, 'cccccccc-1111-2222-3333-444444444442', 'A2', 0.7 );"
             "INSERT INTO analytePerson ( analyteID, personID ) VALUES ( 1, 2 ), ( 2, 2 );"
-            "INSERT INTO solution ( solutionID, solutionGUID, description ) VALUES ( 1, 'aaaaaaaa-1111-2222-3333-444444444441', 'S-1' ), ( 2, 'aaaaaaaa-1111-2222-3333-444444444442', 'S-2' ), ( 3, 'aaaaaaaa-1111-2222-3333-444444444443', 'S-3' );"
+            "INSERT INTO solution ( solutionID, solutionGUID, description ) VALUES ( 1, 'aaaaaaaa-1111-2222-3333-444444444441', "
+            "'S-1' ), ( 2, 'aaaaaaaa-1111-2222-3333-444444444442', 'S-2' ), ( 3, 'aaaaaaaa-1111-2222-3333-444444444443', 'S-3' );"
             "INSERT INTO solutionPerson ( solutionID, personID ) VALUES ( 1, 2 ), ( 2, 2 ), ( 3, 3 );"
             "INSERT INTO solutionBuffer ( solutionID, bufferID ) VALUES ( 1, 2 ), ( 2, 2 ), ( 3, 2 );"
             "INSERT INTO solutionAnalyte ( solutionID, analyteID, amount ) VALUES ( 1, 1, 1 ), ( 2, 1, 1 ), ( 3, 1, 1 );"
-            "INSERT INTO spectrum ( componentID, componentType, opticsType, lambda, molarCoefficient ) VALUES ( 1, 'Buffer', 'Extinction', 280, 1 ), ( 2, 'Analyte', 'Extinction', 280, 1 );"
-            "INSERT INTO extinctionProfile ( componentID, componentType, valueType, xml ) VALUES ( 1, 'Buffer', 'molarExtinction', '<p/>' ), ( 2, 'Analyte', 'molarExtinction', '<p/>' ), ( 2, 'Sample', 'molarExtinction', '<p/>' );"
+            "INSERT INTO spectrum ( componentID, componentType, opticsType, lambda, molarCoefficient ) VALUES ( 1, 'Buffer', "
+            "'Extinction', 280, 1 ), ( 2, 'Analyte', 'Extinction', 280, 1 );"
+            "INSERT INTO extinctionProfile ( componentID, componentType, valueType, xml ) VALUES ( 1, 'Buffer', 'molarExtinction', "
+            "'<p/>' ), ( 2, 'Analyte', 'molarExtinction', '<p/>' ), ( 2, 'Sample', 'molarExtinction', '<p/>' );"
             "INSERT INTO channel ( channelID, channelGUID ) VALUES ( 1, '00000000-0000-4000-8000-0000000005a1' );"
-            "INSERT INTO project ( projectID, projectGUID, description ) VALUES ( 1, 'dddddddd-1111-2222-3333-444444444441', 'P1' ), ( 2, 'dddddddd-1111-2222-3333-444444444442', 'P2' ), ( 3, 'dddddddd-1111-2222-3333-444444444443', 'P3' );"
+            "INSERT INTO project ( projectID, projectGUID, description ) VALUES ( 1, 'dddddddd-1111-2222-3333-444444444441', 'P1' "
+            "), ( 2, 'dddddddd-1111-2222-3333-444444444442', 'P2' ), ( 3, 'dddddddd-1111-2222-3333-444444444443', 'P3' );"
             "INSERT INTO projectPerson ( projectID, personID ) VALUES ( 1, 2 ), ( 1, 3 ), ( 2, 2 ), ( 3, 3 );"
-            "INSERT INTO experiment ( experimentID, projectID, runID, instrumentID, dateBegin ) VALUES ( 1, NULL, 'run-1', 1, '2026-01-01' ), ( 2, 2, 'run-2', 1, '2026-01-02' );"
+            "INSERT INTO experiment ( experimentID, projectID, runID, instrumentID, dateBegin ) VALUES ( 1, NULL, 'run-1', 1, "
+            "'2026-01-01' ), ( 2, 2, 'run-2', 1, '2026-01-02' );"
             "INSERT INTO experimentSolutionChannel ( experimentID, solutionID, channelID ) VALUES ( 1, 1, 1 );"
             "SET FOREIGN_KEY_CHECKS = 1;" ) );
       }
@@ -146,8 +154,10 @@ TEST_F( UsRecordDeleteLive, AStaleRevisionIsRefusedWithItsMessageAndTheRecordSta
    for ( auto kind : { US_RecordDelete::Buffer, US_RecordDelete::Analyte, US_RecordDelete::Solution, US_RecordDelete::Project } )
    {
       const int     id    = kind == US_RecordDelete::Buffer || kind == US_RecordDelete::Project ? 1 : 2;
-      const QString table = kind == US_RecordDelete::Buffer ? "buffer" : kind == US_RecordDelete::Analyte ? "analyte"
-                          : kind == US_RecordDelete::Project ? "project" : "solution";
+      const QString table = kind == US_RecordDelete::Buffer    ? "buffer"
+                            : kind == US_RecordDelete::Analyte ? "analyte"
+                            : kind == US_RecordDelete::Project ? "project"
+                                                               : "solution";
       auto          b     = base( kind, id );
       ASSERT_TRUE( b.valid );
       ASSERT_TRUE( run( dbName, "UPDATE " + table + " SET description = 'changed' WHERE " + table + "ID = " + QString::number( id ) ) );
@@ -186,13 +196,14 @@ TEST_F( UsRecordDeleteLive, AModelNamedByAGmpAnalysisLinkIsRefusedAndAnotherIsDe
 {
    seedRecords();
    ASSERT_TRUE( run( dbName,
-      "SET FOREIGN_KEY_CHECKS = 0;"
-      "INSERT INTO model ( modelID, editedDataID, modelGUID, description, xml, variance, meniscus ) VALUES"
-      " ( 1, 1, 'dddddddd-1111-2222-3333-444444444441', 'M1', '<m/>', 0.5, 6.25 ), ( 2, 1, 'dddddddd-1111-2222-3333-444444444442', 'M2', '<m/>', 0.5, 6.25 );"
-      "INSERT INTO modelPerson ( modelID, personID ) VALUES ( 1, 2 ), ( 2, 2 );"
-      "INSERT INTO autoflowModelsLink ( autoflowAnalysisID, modelsDesc, autoflowID ) VALUES"
-      " ( 1, JSON_OBJECT( '2DSA_IT', JSON_ARRAY( JSON_OBJECT( 'modelID', '1' ) ) ), 1 );"
-      "SET FOREIGN_KEY_CHECKS = 1;" ) );
+                     "SET FOREIGN_KEY_CHECKS = 0;"
+                     "INSERT INTO model ( modelID, editedDataID, modelGUID, description, xml, variance, meniscus ) VALUES"
+                     " ( 1, 1, 'dddddddd-1111-2222-3333-444444444441', 'M1', '<m/>', 0.5, 6.25 ), ( 2, 1, "
+                     "'dddddddd-1111-2222-3333-444444444442', 'M2', '<m/>', 0.5, 6.25 );"
+                     "INSERT INTO modelPerson ( modelID, personID ) VALUES ( 1, 2 ), ( 2, 2 );"
+                     "INSERT INTO autoflowModelsLink ( autoflowAnalysisID, modelsDesc, autoflowID ) VALUES"
+                     " ( 1, JSON_OBJECT( '2DSA_IT', JSON_ARRAY( JSON_OBJECT( 'modelID', '1' ) ) ), 1 );"
+                     "SET FOREIGN_KEY_CHECKS = 1;" ) );
 
    auto used = base( US_RecordDelete::Model, 1 );
    ASSERT_TRUE( used.valid );
@@ -312,9 +323,9 @@ TEST_F( UsRecordDeleteLive, TheProjectDeleteFromTheProjectClassUsesTheNewPath )
 {
    seedRecords();
    US_Project project;
-   project.projectID  = 1;
-   project.saveStatus = US_Project::BOTH;
-   auto b = base( US_RecordDelete::Project, 1 );
+   project.projectID         = 1;
+   project.saveStatus        = US_Project::BOTH;
+   auto                    b = base( US_RecordDelete::Project, 1 );
    US_RecordDelete::Report report;
    EXPECT_EQ( IUS_DB2::OK, project.deleteFromDB( &db, &report, &b ) );
    EXPECT_TRUE( report.deleted );

@@ -1,8 +1,9 @@
+//! \file test_us_run_protocol_save.cpp
 // The atomic save of a run protocol: the capability choice, the request fields and payload, the outcome mapping and the messages.
 
 #include "mock_us_db2.h"
-#include "support/scripted_db.h"
 #include "qt_test_base.h"
+#include "support/scripted_db.h"
 #include "us_run_protocol_save.h"
 
 #include <QJsonArray>
@@ -19,15 +20,20 @@ using S = US_RunProtocolSave;
 
 struct Script : scripted_db::Script
 {
-   void atomicServer() { rows[ "protocol_write_capabilities" ] = { { "OK", "save_run_protocol", 1 } }; }
+      void atomicServer()
+      {
+         rows["protocol_write_capabilities"] = { { "OK", "save_run_protocol", 1 } };
+      }
 };
 
 QString protocolXml()
 {
-   return "<protocol description=\"P1\" guid=\"" + kGuid + "\" optima_host=\"Optima1\" investigator=\"7: Doe, J\">"
+   return "<protocol description=\"P1\" guid=\"" + kGuid +
+          "\" optima_host=\"Optima1\" investigator=\"7: Doe, J\">"
           "<rotor rotid=\"3\"/><speed><speedstep rotorspeed=\"45000\" duration_minutes=\"60\" delay_seconds=\"120\"/>"
           "<speedstep rotorspeed=\"30000\" duration_minutes=\"30\" delay_seconds=\"0\"/></speed>"
-          "<cells><cell/><cell/></cells><solutions><solution name=\"S1\"/><solution name=\"S2\"/><solution name=\"S3\"/></solutions>"
+          "<cells><cell/><cell/></cells><solutions><solution name=\"S1\"/><solution name=\"S2\"/><solution "
+          "name=\"S3\"/></solutions>"
           "<point lambda=\"230\"/><point lambda=\"280\"/><point lambda=\"230\"/></protocol>";
 }
 
@@ -49,33 +55,33 @@ US_ReportGMP::ReportItem item( const QString& type = "s", const QString& method 
 US_ReportGMP report()
 {
    US_ReportGMP r;
-   r.channel_name             = "1A";
-   r.tot_conc                 = 0.5;
-   r.tot_conc_tol             = 10;
-   r.rmsd_limit               = 0.01;
-   r.av_intensity             = 1.2;
-   r.wavelength               = 280;
-   r.experiment_duration      = 3600;
-   r.experiment_duration_tol  = 5;
-   r.tot_conc_mask            = true;
-   r.rmsd_limit_mask          = false;
+   r.channel_name            = "1A";
+   r.tot_conc                = 0.5;
+   r.tot_conc_tol            = 10;
+   r.rmsd_limit              = 0.01;
+   r.av_intensity            = 1.2;
+   r.wavelength              = 280;
+   r.experiment_duration     = 3600;
+   r.experiment_duration_tol = 5;
+   r.tot_conc_mask           = true;
+   r.rmsd_limit_mask         = false;
    r.reportItems.clear();
    r.reportItems << item();
-   r.av_intensity_mask = false;
+   r.av_intensity_mask        = false;
    r.experiment_duration_mask = false;
    r.integration_results_mask = false;
-   r.plots_mask = false;
-   r.pseudo3d_mask = false;
+   r.plots_mask               = false;
+   r.pseudo3d_mask            = false;
    return r;
 }
 
 S::Request request()
 {
    S::Request q;
-   q.protocol         = S::fieldsFromXml( protocolXml() );
-   q.profile.guid     = kAGuid;
-   q.profile.name     = "A1";
-   q.profile.xml      = "<analysis_profile report_id=\"-1\"/>";
+   q.protocol           = S::fieldsFromXml( protocolXml() );
+   q.profile.guid       = kAGuid;
+   q.profile.name       = "A1";
+   q.profile.xml        = "<analysis_profile report_id=\"-1\"/>";
    q.profile.reportMask = "{}";
    q.reports << S::ReportEntry{ S::reportGuid( kGuid, 0 ), report() };
    return q;
@@ -100,8 +106,8 @@ TEST( RunProtocolSaveMode, NeedsTheSaveOperationAtThisContractVersion )
 
 TEST( RunProtocolSaveFields, AreReadFromTheProtocolXml )
 {
-   bool valid = false;
-   const S::ProtocolFields f = S::fieldsFromXml( protocolXml(), &valid );
+   bool                    valid = false;
+   const S::ProtocolFields f     = S::fieldsFromXml( protocolXml(), &valid );
    EXPECT_TRUE( valid );
    EXPECT_EQ( 7, f.ownerID );
    EXPECT_EQ( kGuid, f.guid );
@@ -141,36 +147,36 @@ TEST( RunProtocolSaveValidate, RefusesWhatTheDatabaseWouldRefuse )
 {
    EXPECT_TRUE( S::validate( request() ).isEmpty() );
 
-   S::Request q = request();
+   S::Request q       = request();
    q.protocol.ownerID = 0;
    EXPECT_FALSE( S::validate( q ).isEmpty() );
 
-   q = request();
+   q               = request();
    q.protocol.guid = "nope";
    EXPECT_FALSE( S::validate( q ).isEmpty() );
 
-   q = request();
+   q              = request();
    q.profile.guid = "nope";
    EXPECT_FALSE( S::validate( q ).isEmpty() );
 
-   q = request();
+   q                      = request();
    q.protocol.description = "  ";
    EXPECT_FALSE( S::validate( q ).isEmpty() );
 
-   q = request();
+   q            = request();
    q.requestKey = "nope";
    EXPECT_FALSE( S::validate( q ).isEmpty() );
 
-   q = request();
-   q.reports[ 0 ].report.reportItems[ 0 ].type = "bogus";
+   q                                       = request();
+   q.reports[0].report.reportItems[0].type = "bogus";
    EXPECT_FALSE( S::validate( q ).isEmpty() );
 
-   q = request();
-   q.reports[ 0 ].report.reportItems[ 0 ].method = "bogus";
+   q                                         = request();
+   q.reports[0].report.reportItems[0].method = "bogus";
    EXPECT_FALSE( S::validate( q ).isEmpty() );
 
-   q = request();
-   q.reports[ 0 ].report.tot_conc = std::nan( "" );
+   q                            = request();
+   q.reports[0].report.tot_conc = std::nan( "" );
    EXPECT_FALSE( S::validate( q ).isEmpty() );
 }
 
@@ -179,26 +185,26 @@ TEST( RunProtocolSavePayload, HoldsTheProtocolProfileReportsAndItemsWithDecimals
    const QJsonObject o = QJsonDocument::fromJson( S::buildPayload( request() ).toUtf8() ).object();
    ASSERT_EQ( QStringList( { "profile", "protocol", "reports" } ), o.keys() );
 
-   const QJsonObject p = o[ "protocol" ].toObject();
-   EXPECT_EQ( 7, p[ "owner_id" ].toInt() );
-   EXPECT_EQ( kGuid, p[ "guid" ].toString() );
-   EXPECT_EQ( "92", p[ "duration" ].toString().toStdString() );
+   const QJsonObject p = o["protocol"].toObject();
+   EXPECT_EQ( 7, p["owner_id"].toInt() );
+   EXPECT_EQ( kGuid, p["guid"].toString() );
+   EXPECT_EQ( "92", p["duration"].toString().toStdString() );
 
-   const QJsonObject a = o[ "profile" ].toObject();
-   EXPECT_EQ( kAGuid, a[ "guid" ].toString() );
-   EXPECT_EQ( "{}", a[ "report_mask" ].toString().toStdString() );
-   EXPECT_TRUE( a[ "combined_plots" ].isNull() );
+   const QJsonObject a = o["profile"].toObject();
+   EXPECT_EQ( kAGuid, a["guid"].toString() );
+   EXPECT_EQ( "{}", a["report_mask"].toString().toStdString() );
+   EXPECT_TRUE( a["combined_plots"].isNull() );
 
-   const QJsonArray reports = o[ "reports" ].toArray();
+   const QJsonArray reports = o["reports"].toArray();
    ASSERT_EQ( 1, reports.size() );
-   const QJsonObject r = reports[ 0 ].toObject();
-   EXPECT_EQ( "0.5", r[ "total_conc" ].toString().toStdString() );
-   EXPECT_EQ( 3600, r[ "exp_duration" ].toInt() );
-   EXPECT_EQ( 280, r[ "wavelength" ].toInt() );
-   const QJsonObject i = r[ "items" ].toArray()[ 0 ].toObject();
-   EXPECT_EQ( "1.5", i[ "range_low" ].toString().toStdString() );
-   EXPECT_EQ( "3", i[ "range_hi" ].toString().toStdString() );
-   EXPECT_EQ( 1, i[ "combined_plot" ].toInt() );
+   const QJsonObject r = reports[0].toObject();
+   EXPECT_EQ( "0.5", r["total_conc"].toString().toStdString() );
+   EXPECT_EQ( 3600, r["exp_duration"].toInt() );
+   EXPECT_EQ( 280, r["wavelength"].toInt() );
+   const QJsonObject i = r["items"].toArray()[0].toObject();
+   EXPECT_EQ( "1.5", i["range_low"].toString().toStdString() );
+   EXPECT_EQ( "3", i["range_hi"].toString().toStdString() );
+   EXPECT_EQ( 1, i["combined_plot"].toInt() );
 }
 
 TEST( RunProtocolSaveStatus, EveryOutcomeNameMapsAndAnUnknownOneIsAFailure )
@@ -220,10 +226,10 @@ TEST( RunProtocolSaveStatus, EveryOutcomeNameMapsAndAnUnknownOneIsAFailure )
 TEST( RunProtocolSaveSend, SendsVersionKeyAndPayloadAndReadsTheIdsAndRevisions )
 {
    Script s;
-   s.rows[ "save_run_protocol" ] = { { "SAVED", 10, 20, 31, 32, "[100]" } };
-   S::Request q = request();
-   q.requestKey = kKey;
-   const S::Result r = S::save( &s.db, q );
+   s.rows["save_run_protocol"] = { { "SAVED", 10, 20, 31, 32, "[100]" } };
+   S::Request q                = request();
+   q.requestKey                = kKey;
+   const S::Result r           = S::save( &s.db, q );
    EXPECT_EQ( S::Saved, r.status );
    EXPECT_TRUE( r.stored() );
    EXPECT_EQ( 10, r.protocolID );
@@ -239,18 +245,20 @@ TEST( RunProtocolSaveSend, SendsVersionKeyAndPayloadAndReadsTheIdsAndRevisions )
 TEST( RunProtocolSaveSend, AFreshKeyIsMadeWhenNoneIsGivenAndRefusalsAreMapped )
 {
    Script s;
-   s.rows[ "save_run_protocol" ] = { { "DUPLICATE_NAME", QVariant(), QVariant(), QVariant(), QVariant(), QVariant() } };
-   const S::Result r = S::save( &s.db, request() );
+   s.rows["save_run_protocol"] = { { "DUPLICATE_NAME", QVariant(), QVariant(), QVariant(), QVariant(), QVariant() } };
+   const S::Result r           = S::save( &s.db, request() );
    EXPECT_EQ( S::DuplicateName, r.status );
    EXPECT_FALSE( r.stored() );
    EXPECT_EQ( 0, r.protocolID );
-   EXPECT_TRUE( s.call( "save_run_protocol" ).value( 2 ).contains( QRegularExpression( "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" ) ) );
+   EXPECT_TRUE( s.call( "save_run_protocol" )
+                   .value( 2 )
+                   .contains( QRegularExpression( "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" ) ) );
 }
 
 TEST( RunProtocolSaveSend, ARequestThatFailsValidationIsNotSentAndFailuresAreReported )
 {
-   Script s;
-   S::Request q = request();
+   Script     s;
+   S::Request q    = request();
    q.protocol.guid = "nope";
    EXPECT_EQ( S::InvalidRequest, S::save( &s.db, q ).status );
    EXPECT_TRUE( s.sent.isEmpty() );
@@ -264,8 +272,8 @@ TEST( RunProtocolSaveSend, ARequestThatFailsValidationIsNotSentAndFailuresAreRep
    EXPECT_EQ( "NO_RESULT", S::save( &empty.db, request() ).outcome.toStdString() );
 
    Script wrong;
-   wrong.rows[ "save_run_protocol" ] = { { "SAVED", 1, 2, 3, 4, "[1,2]" } };
-   const S::Result w = S::save( &wrong.db, request() );
+   wrong.rows["save_run_protocol"] = { { "SAVED", 1, 2, 3, 4, "[1,2]" } };
+   const S::Result w               = S::save( &wrong.db, request() );
    EXPECT_EQ( S::DbFailed, w.status );
    EXPECT_FALSE( w.stored() );
 }
@@ -279,11 +287,18 @@ TEST( RunProtocolSaveReport, EachRefusalHasAMessageAndASaveHasNone )
    r.status = S::Replayed;
    EXPECT_TRUE( S::reportForResult( r ).stored );
 
-   for ( S::Status st : { S::NotPermitted, S::InvalidRequest, S::NotFound, S::DuplicateGuid, S::DuplicateName, S::KeyConflict,
-                          S::Unsupported, S::TransactionLost, S::DbFailed } )
+   for ( S::Status st : { S::NotPermitted,
+                          S::InvalidRequest,
+                          S::NotFound,
+                          S::DuplicateGuid,
+                          S::DuplicateName,
+                          S::KeyConflict,
+                          S::Unsupported,
+                          S::TransactionLost,
+                          S::DbFailed } )
    {
-      r.status = st;
-      r.error  = "detail";
+      r.status               = st;
+      r.error                = "detail";
       const S::Report report = S::reportForResult( r );
       EXPECT_FALSE( report.stored );
       EXPECT_FALSE( report.title.isEmpty() );
@@ -295,7 +310,7 @@ TEST( RunProtocolSaveReport, EachRefusalHasAMessageAndASaveHasNone )
 
 TEST( RunProtocolSaveKey, IsKeptForTheSameRequestAndChangesWithTheRequest )
 {
-   S::KeyMemory memory;
+   S::KeyMemory  memory;
    const QString k1 = memory.keyFor( "a" );
    EXPECT_EQ( k1, memory.keyFor( "a" ) );
    const QString k2 = memory.keyFor( "b" );
