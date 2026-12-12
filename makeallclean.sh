@@ -1,6 +1,6 @@
 #!/bin/bash
 
-for d in utils gui gmp_signing programlibs/* programs/*
+for d in utils gui gmp_signing gmp_analysis programlibs/* programs/*
 do
   if [ ! -d $d ]; then continue; fi
   pushd $d

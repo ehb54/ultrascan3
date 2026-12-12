@@ -672,6 +672,7 @@ class US_Analysis_auto : public US_Widgets
          * @param analysisData A map containing the analysis data.
          */
       void update_autoflowAnalysis_statuses( QMap<QString, QString>& );
+      void fitmen_committed( QMap<QString, QString>& );
 
       /**
          * @brief Updates the edit profiles that were updated earlier.

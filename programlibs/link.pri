@@ -16,6 +16,15 @@ contains( PROGRAM_LIBS, gmp ) {
   PRE_TARGETDEPS += ../../lib/$${QMAKE_PREFIX_STATICLIB}us_gmp_signing.$${QMAKE_EXTENSION_STATICLIB}
 }
 
+# The analysis library's fit-meniscus dialog decides and commits through the
+# static fit-meniscus library, which needs only utils.
+contains( PROGRAM_LIBS, analysis ) {
+  DEPENDPATH     += ../../gmp_analysis
+  INCLUDEPATH    += ../../gmp_analysis
+  LIBS            = -lus_gmp_analysis $$LIBS
+  PRE_TARGETDEPS += ../../lib/$${QMAKE_PREFIX_STATICLIB}us_gmp_analysis.$${QMAKE_EXTENSION_STATICLIB}
+}
+
 # Each library goes before the ones it needs, and all go before gui and utils
 PROGRAM_LIBS_ORDER = data results analysis experiment gmp comproject
 for( area, PROGRAM_LIBS_ORDER ) {

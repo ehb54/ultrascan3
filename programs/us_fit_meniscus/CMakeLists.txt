@@ -20,6 +20,7 @@ target_include_directories(us_fit_meniscus_lib PUBLIC
 
 target_link_libraries(us_fit_meniscus_lib PUBLIC
         us_program_common
+        UltraScan3::GmpAnalysis
         )
 
 target_link_libraries(us_programs_analysis INTERFACE us_fit_meniscus_lib)
