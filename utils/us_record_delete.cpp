@@ -12,6 +12,10 @@ QString US_RecordDelete::operationName( Kind kind )
          return "delete_solution_atomic";
       case Buffer:
          return "delete_buffer_atomic";
+      case Model:
+         return "delete_model_atomic";
+      case Noise:
+         return "delete_noise_atomic";
       default:
          return "delete_analyte_atomic";
    }
@@ -25,6 +29,10 @@ QString US_RecordDelete::legacyName( Kind kind )
          return "delete_solution";
       case Buffer:
          return "delete_buffer";
+      case Model:
+         return "delete_model";
+      case Noise:
+         return "delete_noise";
       default:
          return "delete_analyte";
    }
@@ -40,6 +48,10 @@ namespace
             return "get_solution_revision";
          case US_RecordDelete::Buffer:
             return "get_buffer_revision";
+         case US_RecordDelete::Model:
+            return "get_model_revision";
+         case US_RecordDelete::Noise:
+            return "get_noise_revision";
          default:
             return "get_analyte_revision";
       }
@@ -53,6 +65,10 @@ namespace
             return QObject::tr( "solution" );
          case US_RecordDelete::Buffer:
             return QObject::tr( "buffer" );
+         case US_RecordDelete::Model:
+            return QObject::tr( "model" );
+         case US_RecordDelete::Noise:
+            return QObject::tr( "noise file" );
          default:
             return QObject::tr( "analyte" );
       }
@@ -66,6 +82,9 @@ namespace
             return IUS_DB2::SOLUT_IN_USE;
          case US_RecordDelete::Buffer:
             return IUS_DB2::BUFFR_IN_USE;
+         case US_RecordDelete::Model:
+         case US_RecordDelete::Noise:
+            return 0; // the legacy delete has no in-use status for these
          default:
             return IUS_DB2::ANALY_IN_USE;
       }
@@ -79,6 +98,10 @@ namespace
             return IUS_DB2::NO_SOLUTION;
          case US_RecordDelete::Buffer:
             return IUS_DB2::NO_BUFFER;
+         case US_RecordDelete::Model:
+            return IUS_DB2::NO_MODEL;
+         case US_RecordDelete::Noise:
+            return IUS_DB2::NO_NOISE;
          default:
             return IUS_DB2::NO_ANALYTE;
       }
@@ -100,6 +123,14 @@ namespace
          case US_RecordDelete::Buffer:
             report.title = QObject::tr( "Buffer Not Deleted" );
             report.text  = QObject::tr( "This buffer could not be deleted since\nit is in use in one or more solutions." );
+            break;
+         case US_RecordDelete::Model:
+            report.title = QObject::tr( "Not Deleted" );
+            report.text  = QObject::tr( "This model could not be deleted since it\nwas produced within the GMP framework." );
+            break;
+         case US_RecordDelete::Noise:
+            report.title = QObject::tr( "Not Deleted" );
+            report.text  = QObject::tr( "This %1 could not be deleted since\nit is in use." ).arg( noun( kind ) );
             break;
          default:
             report.title = QObject::tr( "Analyte Not Deleted" );

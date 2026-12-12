@@ -8,7 +8,7 @@
 #include <QPair>
 #include <QString>
 
-//! The atomic delete of a solution, buffer or analyte, or the legacy procedure when the server lacks it.
+//! The atomic delete of a solution, buffer, analyte, model or noise file, or the legacy procedure when the server lacks it.
 class US_UTIL_EXTERN US_RecordDelete
 {
    public:
@@ -17,7 +17,9 @@ class US_UTIL_EXTERN US_RecordDelete
       {
          Solution,
          Buffer,
-         Analyte
+         Analyte,
+         Model,
+         Noise
       };
 
       //! Outcome of a delete, from the database's outcome names.
@@ -28,7 +30,7 @@ class US_UTIL_EXTERN US_RecordDelete
          NotPermitted,   //!< NOT_PERMITTED: bad credentials, or no authority over the record.
          InvalidRequest, //!< INVALID_PAYLOAD, or a request that failed validation before it was sent.
          NotFound,       //!< NOT_FOUND: the record does not exist.
-         InUse,          //!< IN_USE: an experiment, protocol or solution still uses the record.
+         InUse,          //!< IN_USE: an experiment, protocol or solution still uses the record, or a GMP run produced the model.
          StaleRevision,  //!< STALE_REVISION: the record changed since the revision that was read.
          KeyConflict,    //!< KEY_CONFLICT: the request key was used for other contents or by another person.
          Unsupported,    //!< INCOMPATIBLE_CONTRACT: the database does not support this contract version.
@@ -95,7 +97,8 @@ class US_UTIL_EXTERN US_RecordDelete
       //! Reads the revision of a stored record; not valid on a legacy server or when a read fails.
       static Base readBase( IUS_DB2* db, Kind kind, int id );
 
-      //! Reads the revision to expect, with get_solution_revision, get_buffer_revision or get_analyte_revision.
+      //! Reads the revision to expect, with get_solution_revision, get_buffer_revision, get_analyte_revision, get_model_revision or
+      //! get_noise_revision (a noise file's revision is its model's).
       //! \return Deleted when read, otherwise NotFound, NotPermitted or DbFailed
       static Status readRevision( IUS_DB2* db, Kind kind, int id, qulonglong& revision, QString* error = nullptr );
 

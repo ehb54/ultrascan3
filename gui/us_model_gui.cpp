@@ -475,6 +475,7 @@ qDebug() << "SelMdl:  ignore_changes FALSE";
    if ( model_descriptions.size() == 0 )
       return;
 
+   delete_base   = US_RecordDelete::Base();
    int     index = item->listWidget()-> currentRow();
    QString mdesc = item->text();
    int     modlx = modelIndex( mdesc, model_descriptions );
@@ -502,6 +503,8 @@ qDebug() << "SelMdl:  index modlx" << index << modlx << "mdesc" << mdesc;
 
       QString modelID = model_descriptions[ modlx ].DB_id;
       const int status  = model.load( modelID, db.get() );
+      delete_base       = status == IUS_DB2::OK ? US_RecordDelete::readBase( db.get(), US_RecordDelete::Model, modelID.toInt() )
+                                                : US_RecordDelete::Base();
 
       if ( status != IUS_DB2::OK )
       {
@@ -567,10 +570,25 @@ qDebug() << "SelMdl:  index modlx" << index << modlx << "mdesc" << mdesc;
                                   .arg( mdesc ) );
 
        pb_save      ->setEnabled( false );
-       pb_delete->setEnabled( false );
+       // An atomic server refuses the delete itself; only the legacy delete needs this check
+       if ( delete_is_legacy() )
+          pb_delete->setEnabled( false );
        pb_components->setEnabled( false );
        pb_associations ->setEnabled( false );
      }
+}
+
+bool US_ModelGui::delete_is_legacy( void )
+{
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     connect_error( db->lastError() );
+     return true;
+  }
+
+  return US_RecordDelete::chooseMode( db.get(), US_RecordDelete::Model ) != US_RecordDelete::Atomic;
 }
 
 bool US_ModelGui::is_modelIDs_from_autoflow( QString mID )
@@ -669,11 +687,21 @@ void US_ModelGui::delete_model( void )
    }
    else // Remove from DB
    {
-      QStringList q;
-      q << "delete_model" << md.DB_id;
+      auto db = US_DBProvider::open();
 
-      if ( status_query( q ) )
+      if ( db->lastErrno() != US_DB2::OK )
+      {
+         connect_error( db->lastError() );
+         return;
+      }
+
+      const US_RecordDelete::Report report = US_RecordDelete::deleteForDesktop( db.get(), US_RecordDelete::Model, md.DB_id.toInt(), &delete_base );
+      delete_base = US_RecordDelete::Base();
+
+      if ( report.deleted )
          US_Notify::information( this, tr( "Model Deleted" ), tr( "The model has been deleted from the database." ) );
+      else
+         US_Notify::information( this, report.title, report.text );
    }
 }
 
