@@ -28,10 +28,20 @@ class UsGmpRunSaveLive : public ScratchDbFixture
       void seed() override
       {
          ASSERT_TRUE( run( dbName,
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kPersonGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'a' );"
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 3, '" + kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'c' )" ) );
+                           "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                           "gmpReviewerRole, userNamePAM ) "
+                           "VALUES ( 2, '" +
+                              kPersonGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPersonPw +
+                              "' ), 1, 3, 'NONE', 'a' );"
+                              "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                              "gmpReviewerRole, userNamePAM ) "
+                              "VALUES ( 3, '" +
+                              kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPersonPw +
+                              "' ), 1, 2, 'REVIEWER', 'c' );"
+                              "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                              "gmpReviewerRole, userNamePAM ) "
+                              "VALUES ( 4, '00000000-0000-4000-8000-000000000004', 'e', 'f', 'e@example.org', MD5( '" +
+                              kPersonPw + "' ), 1, 2, 'APPROVER', 'e' )" ) );
 
          US_Settings::set_defaultDB( { "scratch", "user", dbName, host, "00", "00", "a@example.invalid", "00", "00", "guid" } );
       }
@@ -83,7 +93,8 @@ US_GmpRunSave::CreateRequest makeRequest( US_GmpRunSave::Variant variant, const 
    r.hasReview = review;
    if ( review )
    {
-      r.review     = { "Prot " + tag, "[\"1. Op\"]", "[\"2. Rev\"]", "[\"3. App\"]", "[\"4. Sme\"]", "{\"Created by\":[{\"Person\":\"x\"}]}" };
+      r.review     = { "Prot " + tag,   "[\"2. b, a\"]", "[\"3. d, c\"]",
+                       "[\"4. f, e\"]", "[\"4. f, e\"]", "{\"Created by\":[{\"Person\":\"x\"}]}" };
       r.statusJson = "{\"Person\":[{\"ID\":\"2\"}],\"Comment\":\"first\"}";
       r.abdeType   = expType == "ABDE" ? "MWL" : "";
    }
