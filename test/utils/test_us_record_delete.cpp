@@ -560,6 +560,20 @@ TEST_F( ProjectDeleteDesktop, ARefusedProjectDeleteKeepsTheProjectAndReportsWhy 
    }
 }
 
+TEST_F( ProjectDeleteDesktop, TheLegacyDeleteProjectStatus556IsReportedInUse )
+{
+   Script legacy;
+   legacy.statuses["delete_project"] = 556; // what the legacy delete_project returns for a project with experiments
+   US_Project project;
+   project.projectID  = 42;
+   project.saveStatus = US_Project::BOTH;
+   US_RecordDelete::Report report;
+   EXPECT_EQ( 556, project.deleteFromDB( &legacy.db, &report, nullptr ) );
+   EXPECT_TRUE( report.inUse );
+   EXPECT_EQ( 556, static_cast<int>( IUS_DB2::PROJECT_IN_USE ) );
+   EXPECT_EQ( 42, project.projectID );
+}
+
 TEST_F( ProjectDeleteDesktop, ALegacyServerAndAnUnstoredProjectBehaveAsBefore )
 {
    Script legacy;

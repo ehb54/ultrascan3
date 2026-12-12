@@ -66,7 +66,7 @@ public:
         INSTRUMENT_IN_USE = 553,
         PROTOCOL_IN_USE = 554,
         NO_AUTOFLOW_RECORD = 555,
-        PROJECT_IN_USE = 563,     //!< The project to be deleted has experiments linked to it
+        PROJECT_IN_USE     = 556,     //!< The project to be deleted has experiments linked to it
         UNKNOWN_ERR    = 999      //!< Unknown error
     };
 
