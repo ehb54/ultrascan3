@@ -7,6 +7,7 @@
 #include "us_failed_gmp_run_gui.h"
 #include "us_gui_settings.h"
 #include "us_help.h"
+#include "us_record_delete.h"
 #include "us_settings.h"
 
 //! \brief Class for simple table widget display of
@@ -716,6 +717,10 @@ void US_SelectItem::deleted()
        return;
      }
    
+   // The revision the user is shown, so a protocol changed since then is not deleted
+   auto db   = US_DBProvider::open();
+   auto base = US_RecordDelete::readBase( db.get(), US_RecordDelete::Protocol, ProtID.toInt() );
+
    int response = QMessageBox::question( this,
 					 tr( "Delete Protocol?" ),
 					 tr( "You have selected the following Protocol to delete:\n    \"" )
@@ -725,20 +730,11 @@ void US_SelectItem::deleted()
    if ( response != QMessageBox::Yes )
      return;
 
-   auto        db = US_DBProvider::open();
-   QStringList q( "" );
-   q.clear();
-   q  << QString( "delete_protocol" )
-      << ProtID;      
-   
-   int status = db->statusQuery( q );
+   const auto report = US_RecordDelete::deleteForDesktop( db.get(), US_RecordDelete::Protocol, ProtID.toInt(), &base );
 
-   if ( status == US_DB2::PROTOCOL_IN_USE )
+   if ( !report.deleted )
      {
-       QMessageBox::warning( this,
-			     tr( "Protocol Not Deleted" ),
-			     tr( "This protocol could not be deleted since\n"
-				 "it is in use in one or more experiments." ) );
+       QMessageBox::warning( this, report.title, report.text );
        return;
      }
 
