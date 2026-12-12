@@ -8,7 +8,7 @@
 #include <QPair>
 #include <QString>
 
-//! The atomic delete of a solution, buffer, analyte, model, noise file, run protocol or analysis profile, or the legacy procedure when the server lacks it.
+//! The atomic delete of a solution, buffer, analyte, project, model, noise file, run protocol or analysis profile, or the legacy procedure when the server lacks it.
 class US_UTIL_EXTERN US_RecordDelete
 {
    public:
@@ -21,7 +21,8 @@ class US_UTIL_EXTERN US_RecordDelete
          Model,
          Noise,
          Protocol, //!< A run protocol; its analysis profile is not touched.
-         Aprofile  //!< An analysis profile with its reports and items.
+         Aprofile, //!< An analysis profile with its reports and items.
+         Project
       };
 
       //! Outcome of a delete, from the database's outcome names.
@@ -102,7 +103,7 @@ class US_UTIL_EXTERN US_RecordDelete
       //! Reads the revision of a stored record; not valid on a legacy server or when a read fails.
       static Base readBase( IUS_DB2* db, Kind kind, int id );
 
-      //! Reads the revision to expect, with get_solution_revision, get_buffer_revision, get_analyte_revision, get_model_revision,
+      //! Reads the revision to expect, with get_solution_revision, get_buffer_revision, get_analyte_revision, get_project_revision, get_model_revision,
       //! get_noise_revision (a noise file's revision is its model's), get_protocol_revision or get_aprofile_revision.
       //! \return Deleted when read, otherwise NotFound, NotPermitted or DbFailed
       static Status readRevision( IUS_DB2* db, Kind kind, int id, qulonglong& revision, QString* error = nullptr );

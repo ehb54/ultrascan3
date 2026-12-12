@@ -1,8 +1,9 @@
-// The atomic delete of a solution, buffer or analyte: the capability choice, the request, the messages and the desktop fallback.
+// The atomic delete of a solution, buffer, analyte or project: the capability choice, the request, the messages and the desktop fallback.
 
 #include "mock_us_db2.h"
 #include "support/scripted_db.h"
 #include "qt_test_base.h"
+#include "us_project.h"
 #include "us_record_delete.h"
 #include "us_solution.h"
 
@@ -27,13 +28,14 @@ struct Script : scripted_db::Script
                                                { "OK", "delete_buffer_atomic", 1 },
                                                { "OK", "delete_analyte_atomic", 1 },
                                                { "OK", "delete_model_atomic", 1 },
-                                               { "OK", "delete_noise_atomic", 1 } };
+                                               { "OK", "delete_noise_atomic", 1 },
+                                               { "OK", "delete_project_atomic", 1 } };
       rows[ "protocol_write_capabilities" ] = { { "OK", "delete_protocol_atomic", 1 }, { "OK", "delete_aprofile_atomic", 1 } };
    }
 };
 
 const QList<Kind> kKinds = { US_RecordDelete::Solution, US_RecordDelete::Buffer, US_RecordDelete::Analyte, US_RecordDelete::Model,
-                             US_RecordDelete::Noise, US_RecordDelete::Protocol, US_RecordDelete::Aprofile };
+                             US_RecordDelete::Noise, US_RecordDelete::Protocol, US_RecordDelete::Aprofile, US_RecordDelete::Project };
 } // namespace
 
 TEST( RecordDeleteNames, EachKindHasItsOperationsAndItsLegacyProcedure )
@@ -41,6 +43,8 @@ TEST( RecordDeleteNames, EachKindHasItsOperationsAndItsLegacyProcedure )
    EXPECT_EQ( "delete_solution_atomic", US_RecordDelete::operationName( US_RecordDelete::Solution ).toStdString() );
    EXPECT_EQ( "delete_buffer_atomic", US_RecordDelete::operationName( US_RecordDelete::Buffer ).toStdString() );
    EXPECT_EQ( "delete_analyte_atomic", US_RecordDelete::operationName( US_RecordDelete::Analyte ).toStdString() );
+   EXPECT_EQ( "delete_project_atomic", US_RecordDelete::operationName( US_RecordDelete::Project ).toStdString() );
+   EXPECT_EQ( "delete_project", US_RecordDelete::legacyName( US_RecordDelete::Project ).toStdString() );
    EXPECT_EQ( "delete_solution", US_RecordDelete::legacyName( US_RecordDelete::Solution ).toStdString() );
    EXPECT_EQ( "delete_buffer", US_RecordDelete::legacyName( US_RecordDelete::Buffer ).toStdString() );
    EXPECT_EQ( "delete_analyte", US_RecordDelete::legacyName( US_RecordDelete::Analyte ).toStdString() );
@@ -99,9 +103,9 @@ TEST( RecordDeleteBase, IsReadOnlyFromAnAtomicServer )
                                             { US_RecordDelete::Analyte, "get_analyte_revision" },
                                             { US_RecordDelete::Model, "get_model_revision" },
                                             { US_RecordDelete::Noise, "get_noise_revision" },
-
                                             { US_RecordDelete::Protocol, "get_protocol_revision" },
-                                            { US_RecordDelete::Aprofile, "get_aprofile_revision" } };
+                                            { US_RecordDelete::Aprofile, "get_aprofile_revision" },
+                                             { US_RecordDelete::Project, "get_project_revision" } };
    for ( Kind kind : kKinds )
    {
       Script atomic;
@@ -277,6 +281,16 @@ TEST( RecordDeleteReport, LegacyCodesKeepTheirMessages )
    EXPECT_EQ( "Analyte Not Deleted", analyte.title.toStdString() );
    EXPECT_EQ( "This analyte could not be deleted since\nit is in use in one or more solutions.", analyte.text.toStdString() );
 
+   const US_RecordDelete::Report project = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Project, IUS_DB2::PROJECT_IN_USE, QString() );
+   EXPECT_TRUE( project.inUse );
+   EXPECT_EQ( "Project Not Deleted", project.title.toStdString() );
+   EXPECT_EQ( "This project could not be deleted since\nit is in use by one or more experiments.", project.text.toStdString() );
+   EXPECT_EQ( static_cast<int>( IUS_DB2::PROJECT_IN_USE ), project.legacyCode );
+
+   const US_RecordDelete::Report projectOther = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Project, IUS_DB2::NO_PROJECT, "gone" );
+   EXPECT_FALSE( projectOther.deleted );
+   EXPECT_EQ( "Delete failed.\n\ngone", projectOther.text.toStdString() );
+
    const US_RecordDelete::Report solution = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Solution, IUS_DB2::SOLUT_IN_USE, QString() );
    EXPECT_EQ( "Delete aborted", solution.title.toStdString() );
    EXPECT_EQ( "Solution NOT Deleted, since it is in use\nby one or more experiments or protocols", solution.text.toStdString() );
@@ -316,6 +330,7 @@ TEST( RecordDeleteDesktop, ALegacyServerGetsTheLegacyProcedureAndItsOldMessages 
       used.statuses[ US_RecordDelete::legacyName( kind ) ] = kind == US_RecordDelete::Solution ? IUS_DB2::SOLUT_IN_USE
                                                            : kind == US_RecordDelete::Buffer   ? IUS_DB2::BUFFR_IN_USE
                                                            : kind == US_RecordDelete::Protocol || kind == US_RecordDelete::Aprofile ? IUS_DB2::PROTOCOL_IN_USE
+                                                           : kind == US_RecordDelete::Project  ? IUS_DB2::PROJECT_IN_USE
                                                                                                : IUS_DB2::ANALY_IN_USE;
       EXPECT_TRUE( US_RecordDelete::deleteForDesktop( &used.db, kind, 12 ).inUse );
    }
@@ -484,4 +499,95 @@ TEST_F( SolutionDeleteDesktop, ALegacyServerAndAnUnstoredSolutionBehaveAsBefore 
    EXPECT_EQ( 0, fromDisk.solutionID );
    EXPECT_FALSE( unstored.called( "delete_solution_atomic" ) );
    EXPECT_FALSE( unstored.called( "delete_solution" ) );
+}
+
+namespace
+{
+class ProjectDeleteDesktop : public QtTestBase
+{
+};
+} // namespace
+
+TEST_F( ProjectDeleteDesktop, TheProjectDeleteUsesTheAtomicProcedureWhenTheServerHasIt )
+{
+   Script s;
+   s.atomicServer();
+   s.rows[ "delete_project_atomic" ] = { { "DELETED", 42, 8 } };
+   US_Project project;
+   project.projectID = 42;
+   project.saveStatus = US_Project::BOTH;
+   US_RecordDelete::Base base;
+   base.valid    = true;
+   base.kind     = US_RecordDelete::Project;
+   base.id       = 42;
+   base.revision = 7;
+   US_RecordDelete::Report report;
+   EXPECT_EQ( IUS_DB2::OK, project.deleteFromDB( &s.db, &report, &base ) );
+   EXPECT_TRUE( report.deleted );
+   EXPECT_EQ( 0, project.projectID );
+   EXPECT_EQ( US_Project::NOT_SAVED, project.saveStatus );
+   EXPECT_EQ( "7", s.call( "delete_project_atomic" ).value( 3 ).toStdString() );
+   EXPECT_EQ( "42", s.call( "delete_project_atomic" ).value( 4 ).toStdString() );
+   EXPECT_FALSE( s.called( "delete_project" ) );
+}
+
+TEST_F( ProjectDeleteDesktop, ARefusedProjectDeleteKeepsTheProjectAndReportsWhy )
+{
+   const QList<QPair<QString, bool>> cases = { { "IN_USE", true }, { "STALE_REVISION", false }, { "NOT_PERMITTED", false } };
+   for ( const auto& c : cases )
+   {
+      Script s;
+      s.atomicServer();
+      s.rows[ "delete_project_atomic" ] = { { c.first, QVariant(), QVariant() } };
+      US_Project project;
+      project.projectID   = 42;
+      project.projectDesc = "kept";
+      project.saveStatus  = US_Project::BOTH;
+      US_RecordDelete::Base base;
+      base.valid = true;
+      base.kind  = US_RecordDelete::Project;
+      base.id    = 42;
+      US_RecordDelete::Report report;
+      const int status = project.deleteFromDB( &s.db, &report, &base );
+      EXPECT_NE( static_cast<int>( IUS_DB2::OK ), status ) << c.first.toStdString();
+      EXPECT_EQ( c.second, report.inUse ) << c.first.toStdString();
+      EXPECT_EQ( c.second ? static_cast<int>( IUS_DB2::PROJECT_IN_USE ) : status, status ) << c.first.toStdString();
+      EXPECT_FALSE( report.deleted );
+      EXPECT_FALSE( report.text.isEmpty() );
+      EXPECT_EQ( 42, project.projectID );
+      EXPECT_EQ( "kept", project.projectDesc.toStdString() );
+      EXPECT_EQ( US_Project::BOTH, project.saveStatus );
+   }
+}
+
+TEST_F( ProjectDeleteDesktop, ALegacyServerAndAnUnstoredProjectBehaveAsBefore )
+{
+   Script legacy;
+   US_Project project;
+   project.projectID  = 42;
+   project.saveStatus = US_Project::BOTH;
+   US_RecordDelete::Report report;
+   EXPECT_EQ( IUS_DB2::OK, project.deleteFromDB( &legacy.db, &report, nullptr ) );
+   EXPECT_TRUE( report.deleted );
+   EXPECT_EQ( QStringList( { "delete_project", "42" } ), legacy.call( "delete_project" ) );
+   EXPECT_EQ( US_Project::NOT_SAVED, project.saveStatus );
+
+   Script refused;
+   refused.statuses[ "delete_project" ] = IUS_DB2::PROJECT_IN_USE;
+   US_Project used;
+   used.projectID  = 42;
+   used.saveStatus = US_Project::BOTH;
+   EXPECT_EQ( static_cast<int>( IUS_DB2::PROJECT_IN_USE ), used.deleteFromDB( &refused.db, &report, nullptr ) );
+   EXPECT_TRUE( report.inUse );
+   EXPECT_EQ( 42, used.projectID );
+
+   Script unstored;
+   unstored.atomicServer();
+   US_Project fromDisk;
+   fromDisk.projectGUID = kKey;
+   fromDisk.saveStatus  = US_Project::HD_ONLY;
+   EXPECT_EQ( IUS_DB2::OK, fromDisk.deleteFromDB( &unstored.db, &report, nullptr ) );
+   EXPECT_TRUE( report.deleted );
+   EXPECT_FALSE( unstored.called( "delete_project_atomic" ) );
+   EXPECT_FALSE( unstored.called( "delete_project" ) );
 }

@@ -20,6 +20,8 @@ QString US_RecordDelete::operationName( Kind kind )
          return "delete_protocol_atomic";
       case Aprofile:
          return "delete_aprofile_atomic";
+      case Project:
+         return "delete_project_atomic";
       default:
          return "delete_analyte_atomic";
    }
@@ -41,6 +43,8 @@ QString US_RecordDelete::legacyName( Kind kind )
          return "delete_protocol";
       case Aprofile:
          return "delete_aprofile";
+      case Project:
+         return "delete_project";
       default:
          return "delete_analyte";
    }
@@ -69,6 +73,8 @@ namespace
             return "get_protocol_revision";
          case US_RecordDelete::Aprofile:
             return "get_aprofile_revision";
+         case US_RecordDelete::Project:
+            return "get_project_revision";
          default:
             return "get_analyte_revision";
       }
@@ -90,6 +96,8 @@ namespace
             return QObject::tr( "protocol" );
          case US_RecordDelete::Aprofile:
             return QObject::tr( "analysis profile" );
+         case US_RecordDelete::Project:
+            return QObject::tr( "project" );
          default:
             return QObject::tr( "analyte" );
       }
@@ -109,6 +117,8 @@ namespace
          case US_RecordDelete::Protocol:
          case US_RecordDelete::Aprofile:
             return IUS_DB2::PROTOCOL_IN_USE;
+         case US_RecordDelete::Project:
+            return IUS_DB2::PROJECT_IN_USE;
          default:
             return IUS_DB2::ANALY_IN_USE;
       }
@@ -130,6 +140,8 @@ namespace
             return IUS_DB2::NO_PROTOCOL;
          case US_RecordDelete::Aprofile:
             return IUS_DB2::NOROWS;
+         case US_RecordDelete::Project:
+            return IUS_DB2::NO_PROJECT;
          default:
             return IUS_DB2::NO_ANALYTE;
       }
@@ -167,6 +179,10 @@ namespace
          case US_RecordDelete::Noise:
             report.title = QObject::tr( "Not Deleted" );
             report.text  = QObject::tr( "This %1 could not be deleted since\nit is in use." ).arg( noun( kind ) );
+            break;
+         case US_RecordDelete::Project:
+            report.title = QObject::tr( "Project Not Deleted" );
+            report.text  = QObject::tr( "This project could not be deleted since\nit is in use by one or more experiments." );
             break;
          default:
             report.title = QObject::tr( "Analyte Not Deleted" );

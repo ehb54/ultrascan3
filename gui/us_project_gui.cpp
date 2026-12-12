@@ -241,6 +241,7 @@ void US_ProjectGui::resetAll( void )
    info.clear();
    project.clear();
    loadedBase = US_ProjectSave::Base();
+   deleteBase = US_RecordDelete::Base();
 
    generalTab->lw_projects->clear();
    reset();
@@ -468,6 +469,7 @@ void US_ProjectGui::selectProject( QListWidgetItem* item )
 
    project.clear();
    loadedBase = US_ProjectSave::Base();
+   deleteBase = US_RecordDelete::Base();
 
    int status = IUS_DB2::OK;
 
@@ -499,6 +501,7 @@ void US_ProjectGui::selectProject( QListWidgetItem* item )
       {
          loadedProject = project;
          loadedBase    = US_ProjectSave::readBase( db.get(), projectID );
+         deleteBase    = US_RecordDelete::readBase( db.get(), US_RecordDelete::Project, projectID );
       }
    }
 
@@ -616,12 +619,14 @@ void US_ProjectGui::deleteProject( void )
          return;
       }
 
-      QString error;
-      if ( project.deleteFromDB( db.get(), &error ) != IUS_DB2::OK )
+      US_RecordDelete::Report report;
+      const int status = project.deleteFromDB( db.get(), &report, &deleteBase );
+      deleteBase       = US_RecordDelete::Base();
+      if ( status != IUS_DB2::OK )
       {
          QMessageBox::warning( this,
                tr( "Delete results" ),
-               error.isEmpty() ? tr( "The project could not be deleted." ) : error );
+               report.text.isEmpty() ? tr( "The project could not be deleted." ) : report.text );
          return;
       }
    }
@@ -631,6 +636,7 @@ void US_ProjectGui::deleteProject( void )
 
    project.clear();
    loadedBase = US_ProjectSave::Base();
+   deleteBase = US_RecordDelete::Base();
    load();
    reset();
 

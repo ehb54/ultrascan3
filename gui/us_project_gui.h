@@ -383,6 +383,7 @@ class US_GUI_EXTERN US_ProjectGui : public US_WidgetsDialog
       US_Project    project;           //!< Stores all the information about the project
       US_Project    loadedProject;     //!< The project as read from the database, the base of an edit
       US_ProjectSave::Base loadedBase; //!< The owner and revision read with it
+      US_RecordDelete::Base deleteBase; //!< The revision of the selected stored project, for the delete
    
       QStringList   IDs;               //!< The IDs of the items in the project list
       QStringList   descriptions;      //!< The descriptions in the project list
