@@ -1,3 +1,4 @@
+//! \file test_us_run_protocol_save.cpp
 // The atomic save of a run protocol: the capability choice, the request fields and payload, the outcome mapping and the messages.
 
 #include "mock_us_db2.h"

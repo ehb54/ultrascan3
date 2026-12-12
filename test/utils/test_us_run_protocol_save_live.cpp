@@ -1,3 +1,4 @@
+//! \file test_us_run_protocol_save_live.cpp
 // The atomic save and delete of a run protocol with its analysis profile against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 

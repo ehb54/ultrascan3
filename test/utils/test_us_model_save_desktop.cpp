@@ -1,3 +1,4 @@
+//! \file test_us_model_save_desktop.cpp
 // The desktop model and noise writes: the atomic or legacy choice, the request and the messages.
 
 #include "mock_us_db2.h"

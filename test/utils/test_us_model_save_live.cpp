@@ -1,3 +1,4 @@
+//! \file test_us_model_save_live.cpp
 // The atomic save and delete of a model and a noise file against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 

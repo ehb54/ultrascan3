@@ -1,3 +1,4 @@
+//! \file test_us_model_save.cpp
 // The atomic save of a model and a noise file: the capability choice, the request, the outcome mapping and the revision read.
 
 #include "mock_us_db2.h"
