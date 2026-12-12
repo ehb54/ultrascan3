@@ -62,6 +62,7 @@ public:
         NO_REPORT      = 520,     //!< No global report structure with that ID exists
         NO_REPORT_DETAIL = 521,   //!< No report detail with the specified ID exists
         NO_REPORT_DOCUMENT = 522, //!< No report document with the specified ID exists
+        NO_PROTOCOL    = 526,     //!< No run protocol with the specified ID exists
         INSTRUMENT_IN_USE = 553,
         PROTOCOL_IN_USE = 554,
         NO_AUTOFLOW_RECORD = 555,

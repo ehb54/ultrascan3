@@ -16,6 +16,10 @@ QString US_RecordDelete::operationName( Kind kind )
          return "delete_model_atomic";
       case Noise:
          return "delete_noise_atomic";
+      case Protocol:
+         return "delete_protocol_atomic";
+      case Aprofile:
+         return "delete_aprofile_atomic";
       default:
          return "delete_analyte_atomic";
    }
@@ -33,9 +37,18 @@ QString US_RecordDelete::legacyName( Kind kind )
          return "delete_model";
       case Noise:
          return "delete_noise";
+      case Protocol:
+         return "delete_protocol";
+      case Aprofile:
+         return "delete_aprofile";
       default:
          return "delete_analyte";
    }
+}
+
+QString US_RecordDelete::capabilityProcedure( Kind kind )
+{
+   return kind == Protocol || kind == Aprofile ? "protocol_write_capabilities" : "delete_atomic_capabilities";
 }
 
 namespace
@@ -52,6 +65,10 @@ namespace
             return "get_model_revision";
          case US_RecordDelete::Noise:
             return "get_noise_revision";
+         case US_RecordDelete::Protocol:
+            return "get_protocol_revision";
+         case US_RecordDelete::Aprofile:
+            return "get_aprofile_revision";
          default:
             return "get_analyte_revision";
       }
@@ -69,6 +86,10 @@ namespace
             return QObject::tr( "model" );
          case US_RecordDelete::Noise:
             return QObject::tr( "noise file" );
+         case US_RecordDelete::Protocol:
+            return QObject::tr( "protocol" );
+         case US_RecordDelete::Aprofile:
+            return QObject::tr( "analysis profile" );
          default:
             return QObject::tr( "analyte" );
       }
@@ -85,6 +106,9 @@ namespace
          case US_RecordDelete::Model:
          case US_RecordDelete::Noise:
             return 0; // the legacy delete has no in-use status for these
+         case US_RecordDelete::Protocol:
+         case US_RecordDelete::Aprofile:
+            return IUS_DB2::PROTOCOL_IN_USE;
          default:
             return IUS_DB2::ANALY_IN_USE;
       }
@@ -102,6 +126,10 @@ namespace
             return IUS_DB2::NO_MODEL;
          case US_RecordDelete::Noise:
             return IUS_DB2::NO_NOISE;
+         case US_RecordDelete::Protocol:
+            return IUS_DB2::NO_PROTOCOL;
+         case US_RecordDelete::Aprofile:
+            return IUS_DB2::NOROWS;
          default:
             return IUS_DB2::NO_ANALYTE;
       }
@@ -119,6 +147,14 @@ namespace
          case US_RecordDelete::Solution:
             report.title = QObject::tr( "Delete aborted" );
             report.text  = QObject::tr( "Solution NOT Deleted, since it is in use\nby one or more experiments or protocols" );
+            break;
+         case US_RecordDelete::Protocol:
+            report.title = QObject::tr( "Protocol Not Deleted" );
+            report.text  = QObject::tr( "This protocol could not be deleted since\nit is in use in one or more experiments." );
+            break;
+         case US_RecordDelete::Aprofile:
+            report.title = QObject::tr( "Analysis Profile Not Deleted" );
+            report.text  = QObject::tr( "This analysis profile could not be deleted since\nit is in use in a GMP run." );
             break;
          case US_RecordDelete::Buffer:
             report.title = QObject::tr( "Buffer Not Deleted" );
@@ -273,7 +309,7 @@ US_RecordDelete::Mode US_RecordDelete::modeFromCapabilities( bool queried, const
 
 US_RecordDelete::Mode US_RecordDelete::chooseMode( IUS_DB2* db, Kind kind )
 {
-   return US_Capability::query( db, "delete_atomic_capabilities", { Operation( operationName( kind ), contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query( db, capabilityProcedure( kind ), { Operation( operationName( kind ), contractVersion ) } ) ? Atomic : Legacy;
 }
 
 US_RecordDelete::Base US_RecordDelete::readBase( IUS_DB2* db, Kind kind, int id )

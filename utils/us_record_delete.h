@@ -8,7 +8,7 @@
 #include <QPair>
 #include <QString>
 
-//! The atomic delete of a solution, buffer, analyte, model or noise file, or the legacy procedure when the server lacks it.
+//! The atomic delete of a solution, buffer, analyte, model, noise file, run protocol or analysis profile, or the legacy procedure when the server lacks it.
 class US_UTIL_EXTERN US_RecordDelete
 {
    public:
@@ -19,7 +19,9 @@ class US_UTIL_EXTERN US_RecordDelete
          Buffer,
          Analyte,
          Model,
-         Noise
+         Noise,
+         Protocol, //!< A run protocol; its analysis profile is not touched.
+         Aprofile  //!< An analysis profile with its reports and items.
       };
 
       //! Outcome of a delete, from the database's outcome names.
@@ -30,7 +32,7 @@ class US_UTIL_EXTERN US_RecordDelete
          NotPermitted,   //!< NOT_PERMITTED: bad credentials, or no authority over the record.
          InvalidRequest, //!< INVALID_PAYLOAD, or a request that failed validation before it was sent.
          NotFound,       //!< NOT_FOUND: the record does not exist.
-         InUse,          //!< IN_USE: an experiment, protocol or solution still uses the record, or a GMP run produced the model.
+         InUse,          //!< IN_USE: an experiment, protocol, solution or GMP run still uses the record, or a GMP run produced the model.
          StaleRevision,  //!< STALE_REVISION: the record changed since the revision that was read.
          KeyConflict,    //!< KEY_CONFLICT: the request key was used for other contents or by another person.
          Unsupported,    //!< INCOMPATIBLE_CONTRACT: the database does not support this contract version.
@@ -79,10 +81,13 @@ class US_UTIL_EXTERN US_RecordDelete
       //! The legacy procedure of a kind, such as delete_buffer.
       static QString legacyName( Kind kind );
 
+      //! The capabilities procedure that lists a kind's operation.
+      static QString capabilityProcedure( Kind kind );
+
       //! The decision from the capability answer: Atomic only for outcome OK and this kind's operation at this contract version.
       static Mode modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations, Kind kind );
 
-      //! Asks delete_atomic_capabilities; a missing procedure or a failed call gives Legacy.
+      //! Asks the kind's capabilities procedure; a missing procedure or a failed call gives Legacy.
       static Mode chooseMode( IUS_DB2* db, Kind kind );
 
       //! What a delete is based on, read when the record is selected.
@@ -97,8 +102,8 @@ class US_UTIL_EXTERN US_RecordDelete
       //! Reads the revision of a stored record; not valid on a legacy server or when a read fails.
       static Base readBase( IUS_DB2* db, Kind kind, int id );
 
-      //! Reads the revision to expect, with get_solution_revision, get_buffer_revision, get_analyte_revision, get_model_revision or
-      //! get_noise_revision (a noise file's revision is its model's).
+      //! Reads the revision to expect, with get_solution_revision, get_buffer_revision, get_analyte_revision, get_model_revision,
+      //! get_noise_revision (a noise file's revision is its model's), get_protocol_revision or get_aprofile_revision.
       //! \return Deleted when read, otherwise NotFound, NotPermitted or DbFailed
       static Status readRevision( IUS_DB2* db, Kind kind, int id, qulonglong& revision, QString* error = nullptr );
 

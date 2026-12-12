@@ -28,11 +28,12 @@ struct Script : scripted_db::Script
                                                { "OK", "delete_analyte_atomic", 1 },
                                                { "OK", "delete_model_atomic", 1 },
                                                { "OK", "delete_noise_atomic", 1 } };
+      rows[ "protocol_write_capabilities" ] = { { "OK", "delete_protocol_atomic", 1 }, { "OK", "delete_aprofile_atomic", 1 } };
    }
 };
 
 const QList<Kind> kKinds = { US_RecordDelete::Solution, US_RecordDelete::Buffer, US_RecordDelete::Analyte, US_RecordDelete::Model,
-                             US_RecordDelete::Noise };
+                             US_RecordDelete::Noise, US_RecordDelete::Protocol, US_RecordDelete::Aprofile };
 } // namespace
 
 TEST( RecordDeleteNames, EachKindHasItsOperationsAndItsLegacyProcedure )
@@ -47,6 +48,10 @@ TEST( RecordDeleteNames, EachKindHasItsOperationsAndItsLegacyProcedure )
    EXPECT_EQ( "delete_noise_atomic", US_RecordDelete::operationName( US_RecordDelete::Noise ).toStdString() );
    EXPECT_EQ( "delete_model", US_RecordDelete::legacyName( US_RecordDelete::Model ).toStdString() );
    EXPECT_EQ( "delete_noise", US_RecordDelete::legacyName( US_RecordDelete::Noise ).toStdString() );
+   EXPECT_EQ( "delete_protocol_atomic", US_RecordDelete::operationName( US_RecordDelete::Protocol ).toStdString() );
+   EXPECT_EQ( "delete_aprofile_atomic", US_RecordDelete::operationName( US_RecordDelete::Aprofile ).toStdString() );
+   EXPECT_EQ( "delete_protocol", US_RecordDelete::legacyName( US_RecordDelete::Protocol ).toStdString() );
+   EXPECT_EQ( "delete_aprofile", US_RecordDelete::legacyName( US_RecordDelete::Aprofile ).toStdString() );
 }
 
 TEST( RecordDeleteStatus, EveryOutcomeNameMapsAndAnUnknownOneIsAFailure )
@@ -73,7 +78,7 @@ TEST( RecordDeleteMode, NeedsTheOperationOfItsKindFromItsCapabilityProcedure )
       Script atomic;
       atomic.atomicServer();
       EXPECT_EQ( US_RecordDelete::Atomic, US_RecordDelete::chooseMode( &atomic.db, kind ) );
-      EXPECT_TRUE( atomic.called( "delete_atomic_capabilities" ) );
+      EXPECT_TRUE( atomic.called( US_RecordDelete::capabilityProcedure( kind ) ) );
 
       Script none;
       EXPECT_EQ( US_RecordDelete::Legacy, US_RecordDelete::chooseMode( &none.db, kind ) );
@@ -93,7 +98,10 @@ TEST( RecordDeleteBase, IsReadOnlyFromAnAtomicServer )
                                             { US_RecordDelete::Buffer, "get_buffer_revision" },
                                             { US_RecordDelete::Analyte, "get_analyte_revision" },
                                             { US_RecordDelete::Model, "get_model_revision" },
-                                            { US_RecordDelete::Noise, "get_noise_revision" } };
+                                            { US_RecordDelete::Noise, "get_noise_revision" },
+
+                                            { US_RecordDelete::Protocol, "get_protocol_revision" },
+                                            { US_RecordDelete::Aprofile, "get_aprofile_revision" } };
    for ( Kind kind : kKinds )
    {
       Script atomic;
@@ -244,6 +252,16 @@ TEST( RecordDeleteReport, AModelRefusedAsInUseIsSaidToBeAGmpModel )
    EXPECT_FALSE( US_RecordDelete::reportForResult( US_RecordDelete::Noise, result ).text.contains( "GMP" ) );
 }
 
+TEST( RecordDeleteReport, AnAnalysisProfileRefusedAsInUseIsSaidToBeInAGmpRun )
+{
+   US_RecordDelete::Result result;
+   result.status = US_RecordDelete::InUse;
+   const US_RecordDelete::Report profile = US_RecordDelete::reportForResult( US_RecordDelete::Aprofile, result );
+   EXPECT_TRUE( profile.inUse );
+   EXPECT_TRUE( profile.text.contains( "GMP run" ) ) << profile.text.toStdString();
+   EXPECT_EQ( IUS_DB2::PROTOCOL_IN_USE, profile.legacyCode );
+}
+
 TEST( RecordDeleteReport, LegacyCodesKeepTheirMessages )
 {
    const US_RecordDelete::Report ok = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Buffer, IUS_DB2::OK, QString() );
@@ -297,6 +315,7 @@ TEST( RecordDeleteDesktop, ALegacyServerGetsTheLegacyProcedureAndItsOldMessages 
       Script used;
       used.statuses[ US_RecordDelete::legacyName( kind ) ] = kind == US_RecordDelete::Solution ? IUS_DB2::SOLUT_IN_USE
                                                            : kind == US_RecordDelete::Buffer   ? IUS_DB2::BUFFR_IN_USE
+                                                           : kind == US_RecordDelete::Protocol || kind == US_RecordDelete::Aprofile ? IUS_DB2::PROTOCOL_IN_USE
                                                                                                : IUS_DB2::ANALY_IN_USE;
       EXPECT_TRUE( US_RecordDelete::deleteForDesktop( &used.db, kind, 12 ).inUse );
    }

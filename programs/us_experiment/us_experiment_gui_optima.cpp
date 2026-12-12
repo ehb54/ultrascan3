@@ -16,6 +16,7 @@
 #include "us_license_t.h"
 #include "us_rotor_gui.h"
 #include "us_run_details2.h"
+#include "us_run_protocol_save.h"
 #include "us_select_item.h"
 #include "us_sleep.h"
 #include "us_solution_gui.h"
@@ -7227,14 +7228,16 @@ DbgLv(1) << "EGUp:  connected" << connected;
    initPanel();
 }
 
-// Slot to save the current Reports && fill out QMaps relating chdesc-to-reportID
-void US_ExperGuiUpload::saveReports( US_AnaProfile* aprof )
+// Slot to save the current Reports && fill out QMaps relating chdesc-to-reportID.
+// For the atomic save the reports are only collected, with placeholder IDs, and written with the protocol.
+void US_ExperGuiUpload::saveReports( US_AnaProfile* aprof, bool atomic )
 {
   qDebug() << "Saving REPORTS !!!";
 
   //Clear ch_desc-to-ids/guid maps
   aprof->ch_report_guids.clear();
   aprof->ch_report_ids.clear();
+  pendingReports.clear();
   
 
   //Iterate over Reports 
@@ -7263,11 +7266,16 @@ void US_ExperGuiUpload::saveReports( US_AnaProfile* aprof )
       int triple_count = 0;
       for ( tri = triple_reports.begin(); tri != triple_reports.end(); ++tri )
 	{
-	  QString curr_guid = US_Util::new_guid();
+	  QString curr_guid = atomic ? US_RunProtocolSave::reportGuid( aprof->aprofGUID, pendingReports.size() )
+	                             : US_Util::new_guid();
 	  ch_reportGUIDs << curr_guid;
 
-	  //Return new Report ID from DB insertion:
-	  int reportID = writeReportToDB( curr_guid, tri.value() );
+	  //Return new Report ID from DB insertion; the atomic save assigns it with the protocol:
+	  int reportID = US_RunProtocolSave::placeholderID( pendingReports.size() );
+	  if ( atomic )
+	    pendingReports << US_RunProtocolSave::ReportEntry{ curr_guid, tri.value() };
+	  else
+	    reportID = writeReportToDB( curr_guid, tri.value() );
 	  ch_reportIDs.push_back( reportID );
 	  
 	  qDebug() << "Report ID/GUID: triple -- "
@@ -7305,71 +7313,8 @@ int US_ExperGuiUpload::writeReportToDB( QString reportGUID, US_ReportGMP report 
       return reportID;
     }
 
-  //Copmose JSON string for report Mask first:
-  QString jsonMask = QString("{");
+  QString jsonMask = US_RunProtocolSave::reportMaskJson( report );
 
-  int tot_conc_bool = report.tot_conc_mask ? 1 : 0;
-  jsonMask += QString("\"tot_conc\":\"") + QString::number( tot_conc_bool ) + QString("\",");
-
-  int rmsd_lim_bool = report.rmsd_limit_mask ? 1 : 0;
-  jsonMask += QString("\"rmsd_lim\":\"") + QString::number( rmsd_lim_bool ) + QString("\",");
-
-  int intensity_bool = report.av_intensity_mask ? 1 : 0;
-  jsonMask += QString("\"intensity\":\"") + QString::number( intensity_bool ) + QString("\",");
-  
-  int exp_dur_bool = report.experiment_duration_mask ? 1 : 0;
-  jsonMask += QString("\"exp_dur\":\"") + QString::number( exp_dur_bool ) + QString("\",");
-
-  int integration_bool = report.integration_results_mask ? 1 : 0;
-  jsonMask += QString("\"integration\":\"") + QString::number( integration_bool ) + QString("\",");
-
-  int plots_bool = report.plots_mask ? 1 : 0;
-  jsonMask += QString("\"plots\":\"") + QString::number( plots_bool ) + QString("\",");
-
-  //pseudo 3D plots
-  int pseudo3d_2dsait_s_ff0_bool = report.pseudo3d_2dsait_s_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsait_s_ff0\":\"") + QString::number( pseudo3d_2dsait_s_ff0_bool ) + QString("\",");
-
-  int pseudo3d_2dsait_s_d_bool = report.pseudo3d_2dsait_s_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsait_s_d\":\"") + QString::number( pseudo3d_2dsait_s_d_bool ) + QString("\",");
-
-  int pseudo3d_2dsait_mw_ff0_bool = report.pseudo3d_2dsait_mw_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsait_mw_ff0\":\"") + QString::number( pseudo3d_2dsait_mw_ff0_bool ) + QString("\",");
-
-  int pseudo3d_2dsait_mw_d_bool = report.pseudo3d_2dsait_mw_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsait_mw_d\":\"") + QString::number( pseudo3d_2dsait_mw_d_bool ) + QString("\",");
-
-
-  int pseudo3d_2dsamc_s_ff0_bool = report.pseudo3d_2dsamc_s_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsamc_s_ff0\":\"") + QString::number( pseudo3d_2dsamc_s_ff0_bool ) + QString("\",");
-
-  int pseudo3d_2dsamc_s_d_bool = report.pseudo3d_2dsamc_s_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsamc_s_d\":\"") + QString::number( pseudo3d_2dsamc_s_d_bool ) + QString("\",");
-
-  int pseudo3d_2dsamc_mw_ff0_bool = report.pseudo3d_2dsamc_mw_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsamc_mw_ff0\":\"") + QString::number( pseudo3d_2dsamc_mw_ff0_bool ) + QString("\",");
-
-  int pseudo3d_2dsamc_mw_d_bool = report.pseudo3d_2dsamc_mw_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsamc_mw_d\":\"") + QString::number( pseudo3d_2dsamc_mw_d_bool ) + QString("\",");
-
-
-  int pseudo3d_pcsa_s_ff0_bool = report.pseudo3d_pcsa_s_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_pcsa_s_ff0\":\"") + QString::number( pseudo3d_pcsa_s_ff0_bool ) + QString("\",");
-
-  int pseudo3d_pcsa_s_d_bool = report.pseudo3d_pcsa_s_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_pcsa_s_d\":\"") + QString::number( pseudo3d_pcsa_s_d_bool ) + QString("\",");
-
-  int pseudo3d_pcsa_mw_ff0_bool = report.pseudo3d_pcsa_mw_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_pcsa_mw_ff0\":\"") + QString::number( pseudo3d_pcsa_mw_ff0_bool ) + QString("\",");
-
-  int pseudo3d_pcsa_mw_d_bool = report.pseudo3d_pcsa_mw_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_pcsa_mw_d\":\"") + QString::number( pseudo3d_pcsa_mw_d_bool ) + QString("\",");
-
-  int pseudo3d_mask_bool = report.pseudo3d_mask ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_mask\":\"") + QString::number( pseudo3d_mask_bool ) + QString("\"");
-  
-  jsonMask += QString("}");
-  
   //Save parent Report
   QString wvl_to_db = QString::number( report.wavelength );
   if ( mainw->us_abde_mode )
@@ -7444,8 +7389,31 @@ int US_ExperGuiUpload::writeReportItemToDB( IUS_DB2* dbP, QString reportGUID, in
   return reportItemID;
 }
 
+// Write the analysis profile XML as a local */ultrascan/data/projects/A*xml file when there is none yet
+void US_ExperGuiUpload::writeAprofileLocalFile( US_AnaProfile* aprof )
+{
+   QString xmlopath;
+   QString dapath;
+   // Find or compose an analysis profile local file name
+   bool new_file    = false;
+   dapath           = US_Settings::dataDir() + "/projects/";
+   xmlopath         = US_DataFiles::get_filename( dapath, aprof->aprofGUID,
+                         "A", "aprofile", "aprofileGUID", new_file );
+DbgLv(1) << "EGAp:svAP: new_file" << new_file << "xmlopath" <<  xmlopath;
+   if ( new_file )
+   {  // Write AProfile XML as a */ultrascan/data/projects/A*xml file
+      QFile xofile( xmlopath );
+      if ( xofile.open( QIODevice::WriteOnly | QIODevice::Text ) )
+      {
+         QTextStream xotxto( &xofile );
+         xotxto << rpAprof->ap_xml;
+         xofile.close();
+      }
+   }
+}
+
 // Slot to save the current Analysis Profile
-void US_ExperGuiUpload::saveAnalysisProfile()
+void US_ExperGuiUpload::saveAnalysisProfile( bool atomic )
 {
    rpAprof->ap_xml.clear();
 
@@ -7490,31 +7458,19 @@ void US_ExperGuiUpload::saveAnalysisProfile()
    //END DEBUG
      
    //save reports BEFORE writng down Aprofile's XML
-   saveReports( aprof ); //<-------------------------------------- TEMPORARY comment!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+   saveReports( aprof, atomic ); //<-------------------------------------- TEMPORARY comment!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
    
    aprof  ->toXml( xmlo_aprof );
    //DbgLv(1) << "XML AProfile: " << rpAprof->ap_xml;
    //exit(1);
-   
-   QString xmlopath;
-   QString dapath;
 
-   // Find or compose an analysis profile local file name
-   bool new_file    = false;
-   dapath           = US_Settings::dataDir() + "/projects/";
-   xmlopath         = US_DataFiles::get_filename( dapath, aprof->aprofGUID,
-                         "A", "aprofile", "aprofileGUID", new_file );
-DbgLv(1) << "EGAp:svAP: new_file" << new_file << "xmlopath" <<  xmlopath;
-   if ( new_file )
-   {  // Write AProfile XML as a */ultrascan/data/projects/A*xml file
-      QFile xofile( xmlopath );
-      if ( xofile.open( QIODevice::WriteOnly | QIODevice::Text ) )
-      {
-         QTextStream xotxto( &xofile );
-         xotxto << rpAprof->ap_xml;
-         xofile.close();
-      }
+   if ( atomic )
+   {  // The profile is written with its reports and the protocol, then its local file
+      return;
    }
+
+   writeAprofileLocalFile( aprof );
+
    // exit(1); //TEMP!!!!
    
    // Write an analysis profile entry to the database
@@ -7557,6 +7513,58 @@ bool US_ExperGuiUpload::check_aprofile()
       return false;
    }
    return true;
+}
+
+// Whether the database offers the atomic save of a protocol with its profile and reports
+bool US_ExperGuiUpload::atomicProtocolSave()
+{
+   if ( sibSValue( "general", "dbdisk" ) != "DB" || US_Settings::debug_match( "protocolFromDisk" ) )
+   {
+      return false;
+   }
+   std::unique_ptr<IUS_DB2> probe = US_DBProvider::open();
+   return probe != nullptr && probe->lastErrno() == IUS_DB2::OK &&
+          US_RunProtocolSave::chooseMode( probe.get() ) == US_RunProtocolSave::Atomic;
+}
+
+// Save the protocol, its analysis profile, reports and items in one call; the ID of the protocol, or -1 with the message
+int US_ExperGuiUpload::saveProtocolAtomic( IUS_DB2* dbP, US_RunProtocolSave::Report& failure )
+{
+   US_AnaProfile* aprof = mainw->get_aprofile();
+
+   US_RunProtocolSave::Request request;
+   request.protocol         = US_RunProtocolSave::fieldsFromXml( rpSubmt->us_xml );
+   request.profile.guid     = aprof->aprofGUID;
+   request.profile.name     = aprof->aprofname;
+   request.profile.xml      = rpAprof->ap_xml;
+   request.profile.reportMask     = aprof->report_mask;
+   request.profile.combinedPlots  = aprof->combPlots_parms;
+   request.reports          = pendingReports;
+   request.requestKey       = protocolSaveKey.keyFor( US_RunProtocolSave::buildPayload( request ) );
+
+   const US_RunProtocolSave::Result result = US_RunProtocolSave::save( dbP, request );
+   failure                                 = US_RunProtocolSave::reportForResult( result );
+   if ( !result.stored() )
+   {
+      return -1;
+   }
+
+   // The profile now names the new report IDs; its local file is written with them
+   aprof->aprofID = result.aprofileID;
+   for ( auto it = aprof->ch_report_ids.begin(); it != aprof->ch_report_ids.end(); ++it )
+   {
+      for ( int& id : it.value() )
+      {
+         id = result.reportIDs.value( -id - 1 );
+      }
+   }
+   rpAprof->ap_xml.clear();
+   QXmlStreamWriter xmlo_aprof( &rpAprof->ap_xml );
+   xmlo_aprof.setAutoFormatting( true );
+   aprof->toXml( xmlo_aprof );
+   writeAprofileLocalFile( aprof );
+   pendingReports.clear();
+   return result.protocolID;
 }
 
 // Slot to save the current Run Protocol
@@ -7693,7 +7701,9 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
 
 
    // Now that we have protocol name,guid; save the Analysis Profile
-   saveAnalysisProfile();
+   // (with an atomic server, together with the protocol below)
+   const bool atomic = atomicProtocolSave();
+   saveAnalysisProfile( atomic );
    mainw->aprofile_saved_as( previous_protocol ); // Also if the write below fails
 
    // us_xml string has to be cleared each time Protocol is saved
@@ -7731,7 +7741,17 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
    int idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, NULL );
 
    // Usually (database selected), we write an additional record to DB
-   if ( dbP != NULL )
+   if ( dbP != NULL && atomic )
+   {
+      US_RunProtocolSave::Report failure;
+      idProt = saveProtocolAtomic( dbP.get(), failure );
+      if ( idProt < 0 )
+      {
+         QMessageBox::critical( this, failure.title, tr( "%1\n  %2" ).arg( protoname ).arg( failure.text ) );
+         return save_aborted;
+      }
+   }
+   else if ( dbP != NULL )
    {
       idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, dbP.get() );
    }
