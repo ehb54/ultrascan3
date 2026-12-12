@@ -232,6 +232,16 @@ TEST( RecordDeleteReport, EachOutcomeHasItsMessageForEveryKind )
    }
 }
 
+TEST( RecordDeleteReport, AnAnalysisProfileRefusedAsInUseIsSaidToBeInAGmpRun )
+{
+   US_RecordDelete::Result result;
+   result.status = US_RecordDelete::InUse;
+   const US_RecordDelete::Report profile = US_RecordDelete::reportForResult( US_RecordDelete::Aprofile, result );
+   EXPECT_TRUE( profile.inUse );
+   EXPECT_TRUE( profile.text.contains( "GMP run" ) ) << profile.text.toStdString();
+   EXPECT_EQ( IUS_DB2::PROTOCOL_IN_USE, profile.legacyCode );
+}
+
 TEST( RecordDeleteReport, LegacyCodesKeepTheirMessages )
 {
    const US_RecordDelete::Report ok = US_RecordDelete::reportForLegacyCode( US_RecordDelete::Buffer, IUS_DB2::OK, QString() );

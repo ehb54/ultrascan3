@@ -194,6 +194,29 @@ TEST_F( UsRunProtocolSaveLive, DeletesAProfileWithItsReportsAndItems )
    EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM autoflowReportItem" ) );
 }
 
+TEST_F( UsRunProtocolSaveLive, AProfileNamedByAGmpRunTableIsRefusedAndKept )
+{
+   const S::Result saved = S::save( &db, request() );
+   ASSERT_EQ( S::Saved, saved.status );
+   const QStringList inserts = {
+      "INSERT INTO autoflow ( protName, aprofileGUID ) VALUES ( 'x', '" + kProfGuid + "' )",
+      "INSERT INTO autoflowHistory ( ID, protName, aprofileGUID ) VALUES ( 1, 'x', '" + kProfGuid + "' )",
+      "INSERT INTO autoflowAnalysis ( tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( '1A', 'f', '" + kProfGuid + "', 1, 1 )",
+      "INSERT INTO autoflowAnalysisHistory ( requestID, tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( 1, '1A', 'f', '" + kProfGuid + "', 1, 1 )" };
+   const QStringList tables = { "autoflow", "autoflowHistory", "autoflowAnalysis", "autoflowAnalysisHistory" };
+   for ( int i = 0; i < inserts.size(); ++i )
+   {
+      ASSERT_TRUE( run( dbName, inserts[ i ] ) );
+      auto base = US_RecordDelete::readBase( &db, US_RecordDelete::Aprofile, saved.aprofileID );
+      ASSERT_TRUE( base.valid );
+      const auto report = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Aprofile, saved.aprofileID, &base );
+      EXPECT_FALSE( report.deleted ) << tables[ i ].toStdString();
+      EXPECT_TRUE( report.inUse ) << tables[ i ].toStdString();
+      EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM analysisprofile" ) );
+      ASSERT_TRUE( run( dbName, "DELETE FROM " + tables[ i ] ) );
+   }
+}
+
 TEST_F( UsRunProtocolSaveLive, AStaleRevisionIsRefusedAndTheProtocolStays )
 {
    ASSERT_EQ( S::Saved, S::save( &db, request() ).status );

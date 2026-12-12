@@ -131,7 +131,7 @@ namespace
             break;
          case US_RecordDelete::Aprofile:
             report.title = QObject::tr( "Analysis Profile Not Deleted" );
-            report.text  = QObject::tr( "This analysis profile could not be deleted since\nit is in use." );
+            report.text  = QObject::tr( "This analysis profile could not be deleted since\nit is in use in a GMP run." );
             break;
          case US_RecordDelete::Buffer:
             report.title = QObject::tr( "Buffer Not Deleted" );
