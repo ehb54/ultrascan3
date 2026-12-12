@@ -225,6 +225,25 @@ TEST( US_GmpFitmenFit, CurveIsSampledEveryThousandthOverThePlottedRange )
    EXPECT_NEAR( f.curveX[ 0 ], 5.79, 1e-12 );
 }
 
+TEST( US_GmpFitmenFit, CoefficientsGiveTheCurve )
+{
+   std::mt19937 rng( 11 );
+   for ( int order = 2; order <= 3; order++ )
+   {
+      const US_GmpFitmenTable t = US_GmpFitmenFit::parse( US_GmpFitmenFit::tableLines( meniscusSet( rng, 11, 5.9 ), false ) );
+      const auto              f = US_GmpFitmenFit::fit2d( t, order );
+      ASSERT_TRUE( f.ok );
+      ASSERT_EQ( f.coefficients.size(), order + 1 );
+      for ( int i = 0; i < f.curveX.size(); i += 7 )
+      {
+         double y = f.coefficients[ 0 ];
+         for ( int j = 1; j <= order; j++ )
+            y += f.coefficients[ j ] * pow( f.curveX[ i ], j );
+         EXPECT_EQ( y, f.curveY[ i ] ) << "order " << order << " point " << i;
+      }
+   }
+}
+
 TEST( US_GmpFitmenFit, MeniscusBottomFitMatchesTheDesktopOnSquareGrids )
 {
    std::mt19937 rng( 1212 );

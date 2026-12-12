@@ -117,6 +117,8 @@ US_GmpFitmenFit2D US_GmpFitmenFit::fit2d( const US_GmpFitmenTable& table, int or
       return f;
    }
 
+   f.coefficients = QVector<double>( c, c + order + 1 );
+
    const int fit_count = (int) ( ( maxx - minx + 2 * overscan ) / 0.001 );
    f.curveX.resize( fit_count );
    f.curveY.resize( fit_count );

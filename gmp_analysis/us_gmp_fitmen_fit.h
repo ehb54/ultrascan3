@@ -36,6 +36,7 @@ struct US_GmpFitmenFit2D
    double          recommended = 0.0; //!< the minimum, rounded to 5 decimals
    double          minimum     = 0.0; //!< the minimum before rounding
    double          rmsError    = 0.0; //!< RMS error of the curve to the points
+   QVector<double> coefficients;      //!< the polynomial, constant term first
    QVector<double> curveX;            //!< the curve, every 0.001 cm over the plotted range
    QVector<double> curveY;
    double          plotMinX = 0.0, plotMaxX = 0.0, plotMinY = 0.0, plotMaxY = 0.0;

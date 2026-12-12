@@ -84,6 +84,12 @@ QJsonObject previewData( const US_GmpFitmenInputs& in, const US_GmpFitmenReview&
          curve.append( QJsonArray{ f.curveX[ ii ], f.curveY[ ii ] } );
       }
       fit.insert( "curve", curve );
+      QJsonArray coefficients;
+      for ( double c : f.coefficients )
+      {
+         coefficients.append( c );
+      }
+      fit.insert( "coefficients", coefficients );
       fit.insert( "plot", QJsonObject{ { "x_min", f.plotMinX }, { "x_max", f.plotMaxX }, { "y_min", f.plotMinY },
                                        { "y_max", f.plotMaxY } } );
    }
