@@ -18,7 +18,7 @@ const QString kOwnerGuid = "00000000-0000-4000-8000-000000000002";
 const QString kOtherGuid = "00000000-0000-4000-8000-000000000003";
 const QString kPw        = "analyst-pw";
 const QString kProtGuid  = "11111111-2222-4333-8444-555555555551";
-const QString kProfGuid  = "11111111-2222-4333-8444-555555555552";
+const QString kProfGuid  = kProtGuid; // The desktop gives the profile its protocol's GUID
 
 using S = US_RunProtocolSave;
 
@@ -72,6 +72,7 @@ class UsRunProtocolSaveLive : public ScratchDbFixture
          item.total_percent     = 100;
          item.combined_plot     = 1;
          item.ind_combined_plot = 0;
+         report.reportItems.clear();
          report.reportItems << item << item;
 
          S::Request q;
@@ -104,8 +105,8 @@ TEST_F( UsRunProtocolSaveLive, SavesTheProtocolProfileReportsAndItemsTogether )
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM protocol WHERE protocolGUID = '" + kProtGuid + "' AND description = 'run-1'" ) );
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM protocolPerson WHERE personID = 2" ) );
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM analysisprofile WHERE aprofileGUID = '" + kProfGuid + "'" ) );
-   EXPECT_EQ( 2, count( "SELECT COUNT(*) FROM reports" ) );
-   EXPECT_EQ( 4, count( "SELECT COUNT(*) FROM reportItems" ) );
+   EXPECT_EQ( 2, count( "SELECT COUNT(*) FROM autoflowReport" ) );
+   EXPECT_EQ( 4, count( "SELECT COUNT(*) FROM autoflowReportItem" ) );
 
    // The profile names the database's report IDs, not the placeholders
    const QString xml = scalar( "SELECT xml FROM analysisprofile WHERE aprofileID = " + QString::number( r.aprofileID ) );
@@ -124,7 +125,7 @@ TEST_F( UsRunProtocolSaveLive, ARepeatedRequestIsReplayedWithTheSameIdsAndWrites
    EXPECT_EQ( first.aprofileID, again.aprofileID );
    EXPECT_EQ( first.reportIDs, again.reportIDs );
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM protocol" ) );
-   EXPECT_EQ( 2, count( "SELECT COUNT(*) FROM reports" ) );
+   EXPECT_EQ( 2, count( "SELECT COUNT(*) FROM autoflowReport" ) );
 
    // The same key for other contents is a conflict
    S::Request changed = request( "run-2" );
@@ -141,13 +142,13 @@ TEST_F( UsRunProtocolSaveLive, ADuplicateNameOrGuidIsRefusedAndNothingIsLeftBehi
 
    S::Request sameName = request();
    sameName.protocol.guid = "11111111-2222-4333-8444-555555555559";
-   sameName.profile.guid  = "11111111-2222-4333-8444-55555555555a";
+   sameName.profile.guid  = sameName.protocol.guid;
    EXPECT_EQ( S::DuplicateName, S::save( &db, sameName ).status );
 
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM protocol" ) );
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM analysisprofile" ) );
-   EXPECT_EQ( 2, count( "SELECT COUNT(*) FROM reports" ) );
-   EXPECT_EQ( 4, count( "SELECT COUNT(*) FROM reportItems" ) );
+   EXPECT_EQ( 2, count( "SELECT COUNT(*) FROM autoflowReport" ) );
+   EXPECT_EQ( 4, count( "SELECT COUNT(*) FROM autoflowReportItem" ) );
 }
 
 TEST_F( UsRunProtocolSaveLive, ANonAdministratorCannotSaveForAnotherOwner )
@@ -189,8 +190,8 @@ TEST_F( UsRunProtocolSaveLive, DeletesAProfileWithItsReportsAndItems )
    const auto report = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Aprofile, saved.aprofileID, &base );
    EXPECT_TRUE( report.deleted ) << report.text.toStdString();
    EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM analysisprofile" ) );
-   EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM reports" ) );
-   EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM reportItems" ) );
+   EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM autoflowReport" ) );
+   EXPECT_EQ( 0, count( "SELECT COUNT(*) FROM autoflowReportItem" ) );
 }
 
 TEST_F( UsRunProtocolSaveLive, AStaleRevisionIsRefusedAndTheProtocolStays )
