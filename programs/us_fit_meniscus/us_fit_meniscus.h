@@ -11,6 +11,10 @@
 #include "us_editor.h"
 #include "us_plot.h"
 #include "us_spectrodata.h"
+#include "us_gmp_fitmen_result.h"
+
+#include <QJsonObject>
+#include <QUuid>
 
 #include "qwt_plot_marker.h"
 #include "qwt_plot_spectrogram.h"
@@ -168,6 +172,20 @@ class US_FitMeniscus : public US_Widgets
   
         QMap<QString, QString> triple_information; //!< Map of triple information.
 
+    private:
+        //! The shared review of the triple at the current order, as loaded.
+        US_GmpFitmenResult fitmen_reviewed;
+        //! The order fitmen_reviewed was taken at.
+        int fitmen_order = 0;
+        //! The decision's operation ID, kept across retries until an outcome is final.
+        QUuid fitmen_operation;
+
+        //! Reviews the triple through the shared store; on a later order change,
+        //! keeps the new version only when nothing but the fit differs.
+        void fitmen_review( bool initial );
+        //! Commits the selection through the shared store and acts on the outcome.
+        void fitmen_apply();
+
     private slots:
         //! \brief Slot to reset data.
         void reset();
@@ -216,15 +234,6 @@ class US_FitMeniscus : public US_Widgets
         //! \return The map of analysis record information.
         QMap<QString, QString> read_autoflowAnalysis_record(const QString& record_id);
 
-        //! \brief Read autoflow analysis stages.
-        //! \param analysis_id The ID of the analysis.
-        //! \return The number of stages read.
-        int read_autoflowAnalysisStages(const QString& analysis_id);
-
-        //! \brief Revert autoflow analysis stages record.
-        //! \param analysis_id The ID of the analysis.
-        void revert_autoflow_analysis_stages_record(const QString& analysis_id);
-
         //! \brief Slot to update disk/DB.
         //! \param disk_update Flag for disk update.
         void update_disk_db(bool disk_update);
@@ -237,6 +246,9 @@ class US_FitMeniscus : public US_Widgets
 
         //! \brief Remove models.
         void remove_models();
+
+        //! Reviews again after the fit order changes in auto mode.
+        void fitmen_order_changed( int order );
 
         //! \brief Get noises in edit.
         //! \param editID The edit ID.

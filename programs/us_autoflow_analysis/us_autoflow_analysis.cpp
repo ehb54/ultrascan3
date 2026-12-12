@@ -1177,8 +1177,9 @@ void US_Analysis_auto::gui_update( )
 	      FitMen->setWindowFlags( Qt::Dialog | Qt::WindowTitleHint | Qt::WindowMinimizeButtonHint);
 	      FitMen->setWindowModality(Qt::ApplicationModal);
 	      /***************************************************************************************************/
+	      // The dialog's commit writes the audit and releases the channel itself.
 	      connect( FitMen, &US_FitMeniscus::editProfiles_updated,
-		       this, &US_Analysis_auto::update_autoflowAnalysis_statuses );
+		       this, &US_Analysis_auto::fitmen_committed );
 
 	      connect( FitMen, &US_FitMeniscus::editProfiles_updated_earlier,
 		       this, &US_Analysis_auto::editProfiles_updated_earlier );
@@ -4620,6 +4621,15 @@ void US_Analysis_auto::record_or_update_analysis_meniscus_status( IUS_DB2* db, Q
   return;
 }
 
+
+// slot after a manual FITMEN commit, which wrote the audit and the releases
+void US_Analysis_auto::fitmen_committed( QMap<QString, QString>& triple_info )
+{
+  connect(timer_update, &QTimer::timeout, this, &US_Analysis_auto::gui_update);
+  timer_update->start(5000);
+
+  qDebug() << "Timer restarted after FITMEN for triple -- " << triple_info[ "triple_name_key" ];
+}
 
 // slot to update autoflowAnalysis record at fitmen stage WHEN already treated from different session
 void US_Analysis_auto::editProfiles_updated_earlier ( void )

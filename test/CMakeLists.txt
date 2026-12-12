@@ -49,6 +49,11 @@ if(TARGET UltraScan3::GmpSigning_Static)
     add_subdirectory(gmp_signing)
 endif()
 
+# GMP analysis (us_gmp_analysis); DB-enabled builds only.
+if(TARGET UltraScan3::GmpAnalysis_Static)
+    add_subdirectory(gmp_analysis)
+endif()
+
 # GUI tests require the DB-enabled GUI library; NO_DB builds run utils tests.
 if(TARGET UltraScan3::Gui_Static)
     add_subdirectory(gui)

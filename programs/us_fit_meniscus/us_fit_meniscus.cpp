@@ -9,8 +9,11 @@
 
 #include "us_convertio.h"
 #include "us_db2.h"
+#include "us_constants.h"
 #include "us_db_provider.h"
+#include "us_defines.h"
 #include "us_fit_meniscus.h"
+#include "us_gmp_fitmen_store.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_investigator.h"
@@ -337,6 +340,14 @@ DbgLv(1) << "Main: BB";
    scan_dbase_auto( triple_information );
    get_editProfile_copy( triple_information );
    file_loaded_auto( triple_information );
+
+   fitmen_operation = QUuid::createUuid();
+   if ( !no_fm_data )
+   {
+      fitmen_review( true );
+   }
+   connect( sb_order, qOverload< int >( &QSpinBox::valueChanged ),
+            this,     &US_FitMeniscus::fitmen_order_changed );
 }
 
 //Regular constructor
@@ -1253,32 +1264,6 @@ void US_FitMeniscus::plot_2d( void )
 }
 
 
-//get status of the unique start of the FITMEN update
-int US_FitMeniscus::read_autoflowAnalysisStages( const QString& requestID )
-{
-  int status = 0;
-
-  auto db = US_DBProvider::open();
-
-  if ( db->lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-  			    tr( "FitMeniscus: Could not connect to database \n" ) + db->lastError() );
-      return status;
-    }
-
-
-  //qDebug() << "BEFORE query ";
-  QStringList qry;
-  qry << "fitmen_autoflow_analysis_status"
-      << requestID;
-
-  status = db->statusQuery( qry );
-  //qDebug() << "AFTER query ";
-
-  return status;
-}
-
 //Read autoflowAnalysis record for given requestID
 QMap< QString, QString> US_FitMeniscus::read_autoflowAnalysis_record( const QString& requestID )
 {
@@ -1326,152 +1311,12 @@ QMap< QString, QString> US_FitMeniscus::read_autoflowAnalysis_record( const QStr
 // Update an edit file with a new meniscus and/or bottom radius value
 void US_FitMeniscus::edit_update( void )
 {
-  /***/
-  //ALEXEY: if autoflow: check if edit profiles already updated from other FITMEN session
-  if ( auto_mode )
-    {
-      pb_update->setEnabled( false );
-      qApp->processEvents();
-      
-      QString requestID = triple_information[ "requestID" ];
-      //--- LOCK && UPDATE the autoflowStages' ANALYSIS field for the record
-      int status_fitmen_unique;
-      status_fitmen_unique = read_autoflowAnalysisStages( requestID );
-
-      qDebug() << "status_fitmen_unique -- " << status_fitmen_unique ;
-      //status_fitmen_unique is 0 if already STARTED, and below 0 after a
-      //database error; either way this session took nothing.
-
-      if ( status_fitmen_unique != 1 )
-      {
-         if ( status_fitmen_unique < 0 )
-         {
-            QMessageBox::warning( this,
-                                  tr( "FITMEN | Stage Not Claimed" ),
-                                  tr( "The FITMEN stage could not be claimed because of a database error.\n\n"
-                                      "The program will return to the autoflow runs dialog, where you can "
-                                      "re-attach to the run." ) );
-         }
-         else
-         {
-            QMessageBox::information( this,
-                                      tr( "FITMEN | Triple Analysis already processed" ),
-                                      tr( "It appears that FITMEN stage has already been processed by "
-                                          "a different user from different session. \n\n"
-                                          "The program will return to the autoflow runs dialog where "
-                                          "you can re-attach to the actual current stage of the run. " ) );
-         }
-
-
-         emit triple_analysis_processed();
-         close();
-         return;
-      }
-    }
-  /****/
-
-    // In auto mode the FITMEN flag is now this session's.  It is released on
-    // every way out of this function except a completed update, which leaves it
-    // STARTED so that no other session updates the triple again.
-    bool          fitmen_claimed = auto_mode;
-    const QString fitmen_request = triple_information["requestID"];
-    auto          release_fitmen = qScopeGuard(
-       [&]()
-       {
-          if ( fitmen_claimed )
-          {
-             revert_autoflow_analysis_stages_record( fitmen_request );
-          }
-       } );
-
-    /*
-      //-- CHECK status --//
-      // Regular procedure
-      // if (started | done)
-      //    return; 
-
-      //--- CHECK for longer times after possible update ------- //
-      QMap <QString, QString> analysis_details;
-      
-      analysis_details = read_autoflowAnalysis_record( requestID );
-
-      if ( !analysis_details.size() )
-	{
-	  //no record, so analysis completed/cancelled and already in the autoflowAnalysisHistory
-
-	  QMessageBox::information( this,
-				    tr( "FITMEN | Triple Analysis already processed" ),
-				    tr( "It appears that FITMEN stage has already been processed by "
-					"a different user from different session and "
-					"the entire analysis for the current triple is completed. \n\n"
-					"The program will return to the autoflow runs dialog where "
-					"you can re-attach to the actual current stage of the run. "));
-					
-	  
-	  fitmen_claimed = false; // already processed: STARTED marks it done
-	  emit triple_analysis_processed( );
-	  close();
-	  
-	  return;
-	}
-      else
-	{
-	  //there is an autoflowAnalysis record:
-	  
-	  QString status_gen     = analysis_details["status"];
-	  QString nextWaitStatus = analysis_details[ "nextWaitStatus" ] ;
-	  QString status_json    = analysis_details["status_json"];
-
-	  QJsonDocument jsonDoc = QJsonDocument::fromJson( status_json.toUtf8() );
-	  if (!jsonDoc.isObject())
-	    {
-	      qDebug() << "FITMEN: NOT a JSON Doc !!";
-	      return;
-	    }
-
-	  const QJsonValue &submitted  = jsonDoc.object().value("submitted");          
-	  
-	  //look for FITMEN stage in "submitted" stages
-	  QString stage_name = submitted.toString();
-	  if ( submitted.toString() == "FITMEN" )
-	    {
-	      if ( status_gen != "WAIT" )
-		{
-		  QMessageBox::information( this,
-					    tr( "FITMEN already processed" ),
-					    tr( "It appears that FITMEN stage has already been processed by "
-						"a different user from different session.\n\n"
-						"The program will return to ANALYSIS tab where "
-						"you can continue to monitor the overall analysis progress." ) );
-		  
-		  fitmen_claimed = false; // already processed: STARTED marks it done
-		  emit editProfiles_updated_earlier();
-		  close();
-		  
-		  return;
-		}
-	    }
-	  else
-	    {
-	      //FITMEN is no in "submitted" stages anymore, so it's prcessed:
-	      QMessageBox::information( this,
-					tr( "FITMEN already processed" ),
-					tr( "It appears that FITMEN stage has already been processed by "
-					    "a different user from different session.\n\n"
-					    "The program will return to ANALYSIS tab where "
-					    "you can continue to monitor the overall analysis progress." ) );
-	      
-	      fitmen_claimed = false; // already processed: STARTED marks it done
-	      emit editProfiles_updated_earlier();
-	      close();
-	      
-	      return;
-	    }
-	}
-    }
-   */
-    //-- End check for FITMEN stage status in autoflow ---- //
-    //-- However, it's not complete: upon updating edit profile below, the row needs to be locked while updating --//
+   // In auto mode the shared store decides and commits, as us_gmp_fitmen does.
+   if ( auto_mode )
+   {
+      fitmen_apply();
+      return;
+   }
 
 #define MENI_HIGHVAL 7.0
 #define BOTT_LOWVAL 7.0
@@ -2036,70 +1881,155 @@ DbgLv(1) << " call Remove Models";
 
       QMessageBox::information( this, tr( "Edit File Updated" ), mmsg );
    }
-
-   //For autoflow Analysis
-   if ( auto_mode )
-     {
-       if ( progress_msg != NULL )
-	 {
-	   progress_msg->setValue( progress_msg->maximum() );
-	   progress_msg->close();
-	 }
-
-       
-       //Identify if Meniscus || Bottom || (Meniscus && Bottom) have been changed
-       if ( have3val )
-	 {  // Fit is meniscus + bottom
-	   qDebug() << "[FITMEN]: mennew, Meniscus_fitted_2d_val; botnew, Bottom_fitted_2d_val -- "
-		    <<  mennew << ", " <<  Meniscus_fitted_2d_val << "; " << botnew << ", " << Bottom_fitted_2d_val;
-	   if ( mennew != Meniscus_fitted_2d_val || botnew != Bottom_fitted_2d_val )
-	     triple_information[ "FMB_changed" ] = QString("YES");
-	   else
-	     triple_information[ "FMB_changed" ] = QString("NO");
-	 }
-       else if ( !bott_fit )
-	 {  // Fit is meniscus only
-	   if ( mennew != Meniscus_fitted_2d_val )
-	     triple_information[ "FMB_changed" ] = QString("YES");
-	   else
-	     triple_information[ "FMB_changed" ] = QString("NO");
-	 }
-       else
-	 {  // Fit is bottom only
-	   if ( botnew != Meniscus_fitted_2d_val )
-	     triple_information[ "FMB_changed" ] = QString("YES");
-	   else
-	     triple_information[ "FMB_changed" ] = QString("NO");
-	 }
-
-    fitmen_claimed = false;
-    emit editProfiles_updated( triple_information );
-    close();
-     }
 }
 
-// Slot to revert autoflowAnalysisStages record
-void US_FitMeniscus::revert_autoflow_analysis_stages_record( const QString& requestID )
+// The shared FITMEN store on this session's database login.
+static std::unique_ptr<US_GmpFitmenStore> fitmen_store( QWidget* parent )
 {
-   // Check DB connection
-   auto db = US_DBProvider::open();
-
-   if ( db->lastErrno() != US_DB2::OK )
-     {
-       QMessageBox::warning( this, tr( "Connection Problem" ),
-			     tr( "FitMen revert: Could not connect to database \n" ) + db->lastError() );
-       return;
-     }
-   
-   //qDebug() << "BEFORE query ";
-   QStringList qry;
-   qry << "fitmen_autoflow_analysis_status_revert"
-       << requestID;
-   
-   db->query( qry );
-   //qDebug() << "AFTER query ";
+   return std::make_unique<US_GmpFitmenStore>(
+      [parent]( QString& error ) -> std::unique_ptr<IUS_DB2>
+      {
+         auto db = US_DBProvider::open( parent );
+         if ( db->lastErrno() != US_DB2::OK )
+         {
+            error = db->lastError();
+            return nullptr;
+         }
+         return db;
+      },
+      QString( "desktop/us_fit_meniscus " ) + US_Version );
 }
 
+// The logged-in person, who decides for themselves on the desktop.
+static US_GmpFitmenActor fitmen_actor( QWidget* parent )
+{
+   US_GmpFitmenActor actor;
+   auto              db = US_DBProvider::open( parent );
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      return actor;
+   }
+   db->query( QStringList() << "get_user_info" );
+   if ( db->next() )
+   {
+      actor.personID = db->value( 0 ).toInt();
+   }
+   if ( actor.personID > 0 )
+   {
+      db->query( QStringList() << "get_person_info" << QString::number( actor.personID ) );
+      if ( db->next() )
+      {
+         actor.personGUID = db->value( 9 ).toString();
+      }
+   }
+   return actor;
+}
+
+// The parts of a review that do not depend on the fit order.
+static QJsonObject fitmen_reviewed_rows( QJsonObject data )
+{
+   for ( const char* key : { "fit", "settings", "version" } )
+   {
+      data.remove( key );
+   }
+   return data;
+}
+
+void US_FitMeniscus::fitmen_review( bool initial )
+{
+   const int                order  = sb_order->value();
+   const US_GmpFitmenResult review = fitmen_store( this )->preview(
+      triple_information[ "requestID" ].toInt(), fitmen_actor( this ), US_GmpFitmenSettings{ order } );
+   if ( !initial && review.outcome == US_GmpFitmenOutcome::Completed &&
+        fitmen_reviewed.outcome == US_GmpFitmenOutcome::Completed &&
+        fitmen_reviewed_rows( review.data ) != fitmen_reviewed_rows( fitmen_reviewed.data ) )
+   {
+      // What was loaded changed: the commit must refuse it.
+      fitmen_reviewed = US_GmpFitmenResult::make( US_GmpFitmenOutcome::Conflict, "changed", review.message );
+      return;
+   }
+   if ( !initial && fitmen_reviewed.outcome == US_GmpFitmenOutcome::Conflict )
+   {
+      return;
+   }
+   fitmen_reviewed = review;
+   fitmen_order    = order;
+}
+
+void US_FitMeniscus::fitmen_order_changed( int )
+{
+   if ( fitmen_order != 0 && sb_order->value() != fitmen_order )
+   {
+      fitmen_review( false );
+   }
+}
+
+void US_FitMeniscus::fitmen_apply()
+{
+   pb_update->setEnabled( false );
+   qApp->processEvents();
+
+   // A review that could not be taken is taken now; one that was refused is the outcome.
+   if ( fitmen_reviewed.outcome == US_GmpFitmenOutcome::Busy || fitmen_reviewed.outcome == US_GmpFitmenOutcome::Failed ||
+        fitmen_reviewed.outcome == US_GmpFitmenOutcome::OutcomeUnknown || fitmen_order == 0 )
+   {
+      fitmen_review( true );
+   }
+
+   US_GmpFitmenResult result = fitmen_reviewed;
+   if ( result.outcome == US_GmpFitmenOutcome::Completed )
+   {
+      US_GmpFitmenChoice choice;
+      choice.hasMeniscus = true;
+      if ( fitmen_reviewed.data.value( "fit_mode" ).toString() == "meniscus_bottom" )
+      {
+         choice.meniscus  = le_men_fit->text().toDouble();
+         choice.hasBottom = true;
+         choice.bottom    = le_bot_fit->text().toDouble();
+      }
+      else
+      {
+         choice.meniscus = le_men_sel->text().toDouble();
+      }
+      QApplication::setOverrideCursor( QCursor( Qt::WaitCursor ) );
+      result = fitmen_store( this )->apply( fitmen_operation, triple_information[ "requestID" ].toInt(),
+                                            fitmen_actor( this ),
+                                            fitmen_reviewed.data.value( "version" ).toString().toLatin1(),
+                                            US_GmpFitmenSettings{ fitmen_order }, choice );
+      QApplication::restoreOverrideCursor();
+   }
+
+   switch ( result.outcome )
+   {
+      case US_GmpFitmenOutcome::Completed:
+         emit editProfiles_updated( triple_information );
+         close();
+         return;
+
+      case US_GmpFitmenOutcome::Invalid:
+         QMessageBox::warning( this, tr( "FITMEN | Selection Refused" ),
+                               result.message + tr( "\n\nNothing was saved. Correct the selection and update again." ) );
+         pb_update->setEnabled( true );
+         return;
+
+      case US_GmpFitmenOutcome::Busy:
+      case US_GmpFitmenOutcome::Failed:
+      case US_GmpFitmenOutcome::OutcomeUnknown:
+         QMessageBox::warning( this, tr( "FITMEN | Not Saved" ),
+                               result.message + tr( "\n\nUpdate again to retry." ) );
+         pb_update->setEnabled( true );
+         return;
+
+      case US_GmpFitmenOutcome::Conflict:
+      case US_GmpFitmenOutcome::NotEligible:
+         QMessageBox::information( this, tr( "FITMEN | Not Saved" ),
+                                   result.message + tr( "\n\nThe program will return to the autoflow runs dialog, "
+                                                        "where you can re-attach to the current stage of the run." ) );
+         emit triple_analysis_processed();
+         close();
+         return;
+   }
+}
 
 // Slot for handling a loaded file:  set the name of loaded,edit files
 void US_FitMeniscus::file_loaded( QString fn )
@@ -2576,12 +2506,12 @@ DbgLv(1) << "DbSc:    *FIT* " << descript;
             fittype            = 3;
          else if ( fitVals.startsWith( "b" ) )
             fittype            = 2;
-         else if ( fitVals.startsWith( "f" ) )
+         else if ( fitVals.startsWith( "m" ) )
             fittype            = 1;
          QString fextn      = ( fittype != 2 ) ?
                               ".fitmen.dat" : ".fitbot.dat";
 
-         if ( fittype != 1 )
+         if ( fittype == 2  ||  fittype == 3 )
          {  // Bottom or Meniscus+Bottom:  add to list of bottom redo's
             botredo << mDescrs.count();
          }
@@ -2982,12 +2912,12 @@ DbgLv(1) << "DbSc:    *FIT* " << descript;
             fittype            = 3;
          else if ( fitVals.startsWith( "b" ) )
             fittype            = 2;
-         else if ( fitVals.startsWith( "f" ) )
+         else if ( fitVals.startsWith( "m" ) )
             fittype            = 1;
          QString fextn      = ( fittype != 2 ) ?
                               ".fitmen.dat" : ".fitbot.dat";
 
-         if ( fittype != 1 )
+         if ( fittype == 2  ||  fittype == 3 )
          {  // Bottom or Meniscus+Bottom:  add to list of bottom redo's
             botredo << mDescrs.count();
          }

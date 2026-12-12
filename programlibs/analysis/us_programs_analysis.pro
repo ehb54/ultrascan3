@@ -3,6 +3,10 @@
 include( ../programlib.pri )
 
 TARGET        = us_programs_analysis
+
+# The fit-meniscus dialog decides and commits through the fit-meniscus library.
+DEPENDPATH   += ../../gmp_analysis
+INCLUDEPATH  += ../../gmp_analysis
 QT           += xml sql svg opengl printsupport datavisualization
 
 HEADERS      = ../../programs/us_abde/us_norm_profile.h                  \
