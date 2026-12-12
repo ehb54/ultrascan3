@@ -16,17 +16,25 @@ set(VCPKG_OSX_DEPLOYMENT_TARGET "")
 #   packages; this tells Qt the syslibs condition is satisfied.
 #
 # Rocky/RHEL 8 ships Python 3.6 as /usr/bin/python3, which is below meson's
-# minimum requirement of 3.7. bootstrap-linux.sh installs python3.9 alongside
+# minimum requirement of 3.10. bootstrap-linux.sh installs python3.12 alongside
 # the system python. We tell vcpkg-tool-meson's portfile exactly which binary
 # to use via the PYTHON3 cache variable so CMake find_program() doesn't pick
 # up the system 3.6 regardless of PATH ordering.
-if(EXISTS "/usr/bin/python3.9")
+if(EXISTS "/usr/bin/python3.12")
     set(VCPKG_CMAKE_CONFIGURE_OPTIONS
         -DFEATURE_xcb_syslibs=ON
-        -DPYTHON3=/usr/bin/python3.9
+        -DPYTHON3=/usr/bin/python3.12
     )
 else()
     set(VCPKG_CMAKE_CONFIGURE_OPTIONS
         -DFEATURE_xcb_syslibs=ON
     )
+endif()
+
+# Qt 6.12's private multimedia test library (MultimediaTestLibPrivate) includes
+# linux/udmabuf.h, which needs kernel 4.20+ headers; RHEL 8 ships 4.18. That
+# library only serves Qt's own tests, so hide Qt6Test from qtmultimedia where
+# the header is missing. Systems with newer headers build it as usual.
+if(PORT STREQUAL "qtmultimedia" AND NOT EXISTS "/usr/include/linux/udmabuf.h")
+    list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Test=ON)
 endif()

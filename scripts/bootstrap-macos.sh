@@ -25,8 +25,7 @@
 #
 # SUPPORTED PLATFORMS
 # -------------------
-#   macOS 13 Ventura
-#   macOS 14 Sonoma
+#   macOS 14 Sonoma (14.5 or later, for Xcode 16)
 #   macOS 15 Sequoia  <-- primary GitHub Actions runner target (macos-15)
 #   Both Apple Silicon (arm64) and Intel (x64)
 #
@@ -89,8 +88,8 @@ MACOS_VERSION=$(sw_vers -productVersion 2>/dev/null || echo "unknown")
 MACOS_MAJOR=$(echo "$MACOS_VERSION" | cut -d. -f1)
 log "Detected: macOS ${MACOS_VERSION}"
 
-if [ "$MACOS_MAJOR" -lt 13 ] 2>/dev/null; then
-  die "macOS 13 or later is required. Detected: ${MACOS_VERSION}"
+if [ "$MACOS_MAJOR" -lt 14 ] 2>/dev/null; then
+  die "macOS 14 or later is required (Xcode 16). Detected: ${MACOS_VERSION}"
 fi
 
 log ""
@@ -135,7 +134,8 @@ log "Xcode Command Line Tools are present: ${CLT_PATH}"
 log ""
 
 # =============================================================================
-# XCODE 15/16 DETECTION AND SELECTION
+# XCODE 16+ DETECTION AND SELECTION
+# Qt 6.12 refuses to configure with Xcode older than 16 (macOS SDK 15).
 # This belongs in bootstrap because selecting the active developer directory is
 # part of preparing the macOS machine to build UltraScan3 successfully.
 # =============================================================================
@@ -150,7 +150,7 @@ log ""
 DESIRED_XCODE_PATH=""
 XCODE_CANDIDATES=()
 
-for app in /Applications/Xcode-15*.app /Applications/Xcode-16*.app; do
+for app in /Applications/Xcode-16*.app; do
   [ -d "$app" ] && XCODE_CANDIDATES+=("$app/Contents/Developer")
 done
 XCODE_CANDIDATES+=("$XCODE_DEFAULT_PATH")
@@ -162,7 +162,7 @@ for XCODE_CANDIDATE in "${XCODE_CANDIDATES[@]}"; do
     if [ -f "$XCODE_PLIST" ]; then
       XCODE_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$XCODE_PLIST" 2>/dev/null || echo "0")
       XCODE_MAJOR="$(echo "$XCODE_VERSION" | cut -d. -f1)"
-      if [ "$XCODE_MAJOR" -ge 15 ] 2>/dev/null; then
+      if [ "$XCODE_MAJOR" -ge 16 ] 2>/dev/null; then
         DESIRED_XCODE_PATH="$XCODE_CANDIDATE"
         log "Found Xcode ${XCODE_VERSION} at: ${XCODE_CANDIDATE}"
         break
@@ -174,7 +174,7 @@ done
 if [ -n "$DESIRED_XCODE_PATH" ]; then
   log "Compatible Xcode path: ${DESIRED_XCODE_PATH}"
   if [ "$CURRENT_XCODE_PATH" != "$DESIRED_XCODE_PATH" ]; then
-    log "Xcode 15/16 is installed but not active."
+    log "Xcode 16+ is installed but not active."
     if [ "$NON_INTERACTIVE" = false ]; then
       log "About to switch Xcode to:"
       log "  ${DESIRED_XCODE_PATH}"
@@ -196,12 +196,11 @@ if [ -n "$DESIRED_XCODE_PATH" ]; then
     log "Compatible Xcode is already active."
   fi
 else
-  die "Xcode 15 or 16 not found. Checked:
-    /Applications/Xcode-15*.app
+  die "Xcode 16 or later not found. Checked:
     /Applications/Xcode-16*.app
     ${XCODE_DEFAULT_PATH}
 
-    Please install Xcode 15 or 16 from the App Store or developer.apple.com."
+    Please install Xcode 16 or later from the App Store or developer.apple.com."
 fi
 
 log ""
@@ -496,6 +495,69 @@ else
       exit 0
     fi
   fi
+
+  # =============================================================================
+  # SEED GNU SOURCE DOWNLOADS
+  # Homebrew no longer builds bottles for Intel macOS (Tier 3), so formulae
+  # updated since then (e.g. automake 1.20, autoconf-archive) build from source.
+  # Their sources come from ftpmirror.gnu.org with ftp.gnu.org as fallback, and
+  # both intermittently time out from CI runners. For formulae without a macOS
+  # bottle for this architecture, put a checksum-verified copy from one of
+  # several GNU mirrors into Homebrew's download cache first. brew uses a cached
+  # file whose checksum matches; if seeding fails, it downloads as usual.
+  # =============================================================================
+  GNU_MIRRORS=(
+    https://ftpmirror.gnu.org
+    https://ftp.gnu.org/gnu
+    https://mirrors.kernel.org/gnu
+    https://mirrors.ocf.berkeley.edu/gnu
+    https://mirror.csclub.uwaterloo.ca/gnu
+  )
+
+  # Prints "<url> <sha256>" when the formula has no macOS bottle for this
+  # architecture, and nothing otherwise.
+  source_without_bottle() {
+    brew info --json=v2 --formula "$1" 2>/dev/null | python3 -c '
+import json, platform, sys
+f = json.load(sys.stdin)["formulae"][0]
+arm = platform.machine() == "arm64"
+files = f.get("bottle", {}).get("stable", {}).get("files", {})
+if not any(not k.endswith("_linux") and k.startswith("arm64_") == arm for k in files):
+    s = f["urls"]["stable"]
+    if s.get("checksum"):
+        print(s["url"], s["checksum"])
+'
+  }
+
+  seed_gnu_source() {
+    local pkg="$1" url sha rel cache mirror tmp
+    read -r url sha < <(source_without_bottle "$pkg" || true) || return 0
+    [ -n "${url:-}" ] && [ -n "${sha:-}" ] || return 0
+    case "$url" in
+      https://ftpmirror.gnu.org/*) rel="${url#https://ftpmirror.gnu.org/}" ;;
+      https://ftp.gnu.org/gnu/*)   rel="${url#https://ftp.gnu.org/gnu/}" ;;
+      *) return 0 ;;
+    esac
+    cache="$(brew --cache --build-from-source --formula "$pkg" 2>/dev/null)" || return 0
+    [ -n "$cache" ] || return 0
+    [ -f "$cache" ] && return 0
+    mkdir -p "$(dirname "$cache")"
+    tmp="${cache}.us3-seed"
+    for mirror in "${GNU_MIRRORS[@]}"; do
+      if curl -fsSL --connect-timeout 10 --max-time 180 --retry 2 -o "$tmp" "${mirror}/${rel}" \
+         && [ "$(shasum -a 256 "$tmp" | awk '{print $1}')" = "$sha" ]; then
+        mv -f "$tmp" "$cache"
+        log "Seeded the $pkg source from ${mirror}."
+        return 0
+      fi
+    done
+    rm -f "$tmp"
+    warn "Could not seed the $pkg source from a GNU mirror; brew will download it itself."
+  }
+
+  for pkg in "${PKGS_TO_INSTALL[@]}"; do
+    seed_gnu_source "$pkg" || true
+  done
 
   # =============================================================================
   # INSTALL

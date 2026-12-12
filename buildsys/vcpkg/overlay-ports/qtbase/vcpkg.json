@@ -1,8 +1,9 @@
 {
   "name": "qtbase",
-  "version": "6.10.1",
+  "version": "6.12.0",
+  "port-version": 1,
   "description": "Qt Base (Core, Gui, Widgets, Network, ...)",
-  "homepage": "https://www.qt.io/",
+  "homepage": "https://www.qt.io",
   "license": null,
   "supports": "!uwp",
   "dependencies": [
@@ -61,13 +62,19 @@
       "name": "vcpkg-cmake-config",
       "host": true
     },
+    {
+      "name": "vcpkg-qt-android-gradle",
+      "host": true,
+      "platform": "android"
+    },
     "zlib"
   ],
   "default-features": [
     {
       "name": "appstore-compliant",
-      "platform": "uwp"
+      "platform": "android | ios"
     },
+    "async-io",
     "brotli",
     "concurrent",
     {
@@ -120,6 +127,10 @@
     "thread",
     "widgets",
     {
+      "name": "windeployqt",
+      "platform": "windows"
+    },
+    {
       "name": "xcb",
       "platform": "linux"
     },
@@ -131,15 +142,24 @@
       "name": "xcb-xlib",
       "platform": "linux"
     },
-    {
-      "name": "xrender",
-      "platform": "linux"
-    },
     "zstd"
   ],
   "features": {
     "appstore-compliant": {
       "description": "Disable code that is not allowed in platform app stores. This is on by default for platforms which require distribution through an app store by default, in particular Android, iOS, tvOS, and watchOS."
+    },
+    "async-io": {
+      "description": "Provides support for asynchronous file I/O",
+      "dependencies": [
+        {
+          "name": "qtbase",
+          "default-features": false,
+          "features": [
+            "future",
+            "thread"
+          ]
+        }
+      ]
     },
     "brotli": {
       "description": "Support for downloading and decompressing resources compressed with Brotli through QNetworkAccessManager.",
@@ -161,7 +181,7 @@
           "name": "qtbase",
           "default-features": false,
           "features": [
-            "thread"
+            "future"
           ]
         }
       ]
@@ -271,6 +291,9 @@
         }
       ]
     },
+    "future": {
+      "description": "Qt Future (QFuture) support"
+    },
     "gles2": {
       "description": "OpenGL ES 2.0",
       "supports": "!windows & !osx",
@@ -370,6 +393,23 @@
       "description": "Enable ICU support",
       "dependencies": [
         "icu"
+      ]
+    },
+    "ioring": {
+      "description": "qioring for async-io",
+      "supports": "linux | (windows & !x86)",
+      "dependencies": [
+        {
+          "name": "liburing",
+          "platform": "linux"
+        },
+        {
+          "name": "qtbase",
+          "default-features": false,
+          "features": [
+            "async-io"
+          ]
+        }
       ]
     },
     "jpeg": {
@@ -581,6 +621,27 @@
         }
       ]
     },
+    "windeployqt": {
+      "description": "Qt Windows Deployment Tool",
+      "supports": "windows",
+      "dependencies": [
+        {
+          "name": "qtbase",
+          "default-features": false,
+          "features": [
+            "network"
+          ]
+        },
+        {
+          "name": "qtbase",
+          "host": true,
+          "default-features": false,
+          "features": [
+            "windeployqt"
+          ]
+        }
+      ]
+    },
     "xcb": {
       "description": "XCB",
       "dependencies": [
@@ -643,19 +704,6 @@
           "default-features": false,
           "features": [
             "gui"
-          ]
-        }
-      ]
-    },
-    "xrender": {
-      "description": "XRender for native painting",
-      "dependencies": [
-        {
-          "name": "qtbase",
-          "default-features": false,
-          "features": [
-            "fontconfig",
-            "xcb-xlib"
           ]
         }
       ]

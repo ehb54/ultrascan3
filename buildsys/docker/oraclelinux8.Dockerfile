@@ -10,15 +10,14 @@ ENV US3_TOOLCHAIN_ROOT=/opt/us3-toolchain \
     CI=true
 
 # Install the prerequisites for scripts/bootstrap-linux.sh.
-RUN dnf -y install git python3.9 sudo which findutils tar zstd \
+RUN dnf -y install git python3.12 sudo which findutils tar zstd \
     && dnf clean all \
-    && alternatives --install /usr/bin/python3 python3 /usr/bin/python3.9 100
+    && alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 100
 
 WORKDIR /src
 
 # Key this layer to dependency inputs.
 COPY vcpkg.json vcpkg-configuration.json ./
-COPY buildsys/toolchain.lock.json        ./buildsys/
 COPY buildsys/vcpkg/overlay-ports        ./buildsys/vcpkg/overlay-ports
 COPY qwtplot3d                           ./qwtplot3d
 COPY admin/cmake/triplets                ./admin/cmake/triplets
@@ -39,6 +38,11 @@ RUN bash scripts/build-toolchain.sh \
            "${US3_VCPKG_ROOT}"/installed-toolchain-* \
            "${US3_VCPKG_DOWNLOADS}" \
  && du -sh "${US3_VCPKG_CACHE}"
+
+# OpenMPI for the HPC profile, so HPC jobs find mpicxx in the image.
+# Installed after the toolchain build so it cannot affect the vcpkg cache.
+RUN bash scripts/bootstrap-linux.sh --hpc \
+ && dnf clean all
 
 WORKDIR /
 RUN rm -rf /src
