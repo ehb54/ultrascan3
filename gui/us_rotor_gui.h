@@ -8,6 +8,7 @@
 #include "us_extern.h"
 #include "us_db2.h"
 #include "us_rotor.h"
+#include "us_rotor_view.h"
 #include "us_widgets.h"
 #include "us_widgets_dialog.h"
 #include "us_help.h"
@@ -134,6 +135,7 @@ class US_GUI_EXTERN US_RotorGui : public US_WidgetsDialog
       void selectRotor        ( QListWidgetItem * );
       void deleteRotor        ( void );
       bool readCalibrationProfiles( int );
+      US_RotorView::Actor viewActor() const;
       void selectCalibration  ( QListWidgetItem * );
       void viewReport         ( void );
       void deleteCalibration  ( void );
