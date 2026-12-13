@@ -127,9 +127,15 @@ def stale(args):
     nothing_saved(c, "EDITING")
     c.check("no raw data", c.one("SELECT COUNT(*) FROM rawData") == "0")
     rc, prep = c.run("import-prepare", ACTOR)
+    rc, other = c.save("import-save", prep, 5, {"reference_center": 5.88})
+    c.check("import save with decisions the review did not show is a conflict (exit 3)", rc == 3 and
+            other.get("reason") == "changed", other)
     rc, saved = c.save("import-save", prep, 2)
     c.check("a fresh review saves", rc == 0, saved.get("message"))
     rc, eprep = c.run("edit-prepare", ACTOR)
+    rc, other = c.save("edit-save", eprep, 6, {"triples": {"2.A.280": {"meniscus": 5.88, "reason": "Not reviewed"}}})
+    c.check("edit save with a meniscus the review did not show is a conflict (exit 3)", rc == 3 and
+            other.get("reason") == "changed", other)
     c.sql("UPDATE analysisprofile SET xml = REPLACE(xml, 'data_end=\"7\"', 'data_end=\"6.9\"')")
     rc, esaved = c.save("edit-save", eprep, 3)
     c.check("edit save after the profile changed is a conflict (exit 3)", rc == 3, esaved)
@@ -337,6 +343,8 @@ def scan_view(args):
     c.check("import: by default at most 200 scans and 500 radii", rc2 == 0 and len(st.get("scans", [])) <= 200 and
             len(st.get("radius", [])) <= 500 and st.get("radius", [None])[-1] == v.get("radius", [None])[-1])
     c.check("what is shown does not change the version", prep.get("version") == small.get("version"))
+    c.check("import readings are pseudo-absorbance after the reference scan", prep.get("units", {}).get("reading") == "OD",
+            prep.get("units"))
     rc3, bad = c.run("import-prepare", dict(ACTOR, scan_view={"max_scans": 1}))
     c.check("a scan view of one scan is invalid (exit 5)", rc3 == 5, bad)
     c.save("import-save", small, 1)
