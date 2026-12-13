@@ -234,12 +234,12 @@ int main( int argc, char* argv[] )
 
    US_GmpAutoflowResult result;
    if ( command == "import-prepare" )
-      result = store.importPrepare( request.autoflowID, request.actor, request.import );
+      result = store.importPrepare( request.autoflowID, request.actor, request.import, request.scanView );
    else if ( command == "import-save" )
       result = store.importSave( request.operationID, request.autoflowID, request.actor, request.version, request.import,
                                  request.comment );
    else if ( command == "edit-prepare" )
-      result = store.editPrepare( request.autoflowID, request.actor, request.edit );
+      result = store.editPrepare( request.autoflowID, request.actor, request.edit, request.scanView );
    else
       result = store.editSave( request.operationID, request.autoflowID, request.actor, request.version, request.edit,
                                request.comment );

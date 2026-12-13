@@ -59,6 +59,7 @@ Fields not listed are refused.
 | `reference_center` | import | the reference scan radius, 5.0 to 7.5 cm; 5.87 when absent |
 | `drop_channels` | import | channels to leave out, such as `"2 / B"`; in a run with both optics, `"RI:2 / B"` or `"IP:2 / B"` leaves it out of one, a bare channel out of both |
 | `drop_comment` | import | why they are left out |
+| `scan_view` | prepares | `{"max_scans": 200, "max_points": 500}`: how many scans and radii of each triple to return for review, 2 to 100000 each; it does not change the `version` |
 | `triples` | edit | `{"2.A.280": {"meniscus": 5.9, "reason": "..."}}`: a changed meniscus, 5.0 to 7.5 cm, with its reason; an interference triple is named by its wavelength, such as `"2.A.660"` |
 
 A save must repeat the decisions of the prepare whose version it gives.
@@ -78,15 +79,22 @@ Every result has `result`, `reason` and `message`. The exit code follows `result
 | 7 | `outcome_unknown` | the connection was lost during the commit; repeat the same request to learn the outcome |
 
 `import-prepare` returns `run_id`, `filename`, `data_type` (`RI` or `IP`), `artifact`, `triples` (file, scans, points, radius
-range, solution, centerpiece, kept), `dropped_channels`, `scan_differences`, `reference` (centre, window, scans,
+range, solution, centerpiece, kept, scan view), `dropped_channels`, `scan_differences`, `reference` (centre, window, scans,
 mean intensity, automatic), `run_temperature`, `rpms`, `speed_steps`, `time_state`, `units` and `version`.
 
 `import-save` returns `experiment_id`, `experiment_guid`, `triples` (with raw data GUIDs), `reference`,
 `intensity_id`, `timestate_id`, `status_id` and `status`.
 
 `edit-prepare` returns `triples` (scans, excluded and included scans, meniscus, data range, plateau, baseline,
-bottom, OD limit, whether the meniscus is automatic), `requests` (triple, `to_process` in method order, whether a
+bottom, OD limit, whether the meniscus is automatic, scan view), `requests` (triple, `to_process` in method order, whether a
 stages record is made) and `version`. Radii are in cm.
+
+Each triple's `scan_view` holds the scans a review screen draws: `radius`, and per scan shown its `index`, `seconds`,
+whether the edit `included` it, and its `values` at those radii. Scans and radii are evenly spaced within the
+`scan_view` limits, first and last always included, and are given to 6 significant digits. Import shows the readings
+as they will be stored, edit as they were stored (the `.auc` file keeps them to about 1e-5 of their range);
+interference readings are the raw fringes, before the air gap and fringe shifts are removed. Draw the proposed
+reference range, meniscus, data range and plateau over them from the fields above.
 
 `edit-save` returns `edits` (triple, run ID, edit ID and GUID, file name, SHA-256 of the edit file), `requests`
 (with request IDs and run IDs), `analysis_ids`, `status_id` and `status`. Each edit's data set report is stored as

@@ -36,6 +36,8 @@ bool US_GmpAutoflowRequest::fromJson( const QString& command, const QByteArray& 
    QSet<QString> known{ "autoflow_id", "actor_person_id", "actor_guid" };
    if ( save )
       known += QSet<QString>{ "operation_id", "version", "comment" };
+   else
+      known += QSet<QString>{ "scan_view" };
    if ( import )
       known += QSet<QString>{ "reference_center", "drop_channels", "drop_comment" };
    else
@@ -45,6 +47,30 @@ bool US_GmpAutoflowRequest::fromJson( const QString& command, const QByteArray& 
       if ( !known.contains( key ) )
       {
          error = "unknown field " + key;
+         return false;
+      }
+   }
+
+   const QJsonValue view = o.value( "scan_view" );
+   if ( !view.isUndefined() )
+   {
+      const QJsonObject v  = view.toObject();
+      const auto        in = [ & ]( const char* key, int& out )
+      {
+         const QJsonValue n = v.value( key );
+         if ( n.isUndefined() )
+            return true;
+         if ( !n.isDouble() || n.toDouble() != double( n.toInt() ) || n.toInt() < 2 || n.toInt() > 100000 )
+            return false;
+         out = n.toInt();
+         return true;
+      };
+      bool known_keys = view.isObject();
+      for ( const QString& key : v.keys() )
+         known_keys = known_keys && ( key == "max_scans" || key == "max_points" );
+      if ( !known_keys || !in( "max_scans", request.scanView.maxScans ) || !in( "max_points", request.scanView.maxPoints ) )
+      {
+         error = "scan_view must be {\"max_scans\", \"max_points\"}, each a whole number from 2 to 100000";
          return false;
       }
    }

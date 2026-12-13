@@ -23,6 +23,8 @@
 #include "us_time_state.h"
 #include "us_util.h"
 
+#include <cmath>
+
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -184,6 +186,47 @@ QJsonArray stringArray( const QStringList& list )
    return a;
 }
 
+//! Evenly spaced indexes 0 .. count - 1, at most \p max (at least 2), the first and last included.
+QList<int> spaced( int count, int max )
+{
+   QList<int> ix;
+   for ( int k = 0; k < qMin( count, max ); k++ )
+   {
+      const int i = count <= max ? k : qRound( double( k ) * ( count - 1 ) / ( max - 1 ) );
+      if ( ix.isEmpty() || ix.last() != i )
+         ix << i;
+   }
+   return ix;
+}
+
+//! A value for display, to 6 significant digits.
+QJsonValue shown( double v )
+{
+   return std::isfinite( v ) ? QJsonValue( QString::number( v, 'g', 6 ).toDouble() ) : QJsonValue();
+}
+
+//! A triple's scans for review: the radii shown and, per scan shown, its index, time, membership and readings.
+QJsonObject scanView( const US_DataIO::RawData& d, const QList<int>& excluded, const US_GmpScanView& view )
+{
+   const QList<int> points = spaced( d.xvalues.size(), view.maxPoints );
+   QJsonArray       radius;
+   for ( int p : points )
+      radius.append( shown( d.xvalues[ p ] ) );
+   QJsonArray scans;
+   for ( int s : spaced( d.scanData.size(), view.maxScans ) )
+   {
+      const US_DataIO::Scan& scan = d.scanData[ s ];
+      QJsonArray             values;
+      for ( int p : points )
+         values.append( shown( scan.rvalues[ p ] ) );
+      scans.append( QJsonObject{ { "index", s },
+                                 { "seconds", scan.seconds },
+                                 { "included", !excluded.contains( s ) },
+                                 { "values", values } } );
+   }
+   return QJsonObject{ { "radius", radius }, { "scans", scans } };
+}
+
 QJsonArray intArray( const QList<int>& list )
 {
    QJsonArray a;
@@ -231,7 +274,7 @@ struct US_GmpAutoflowStore::ImportWork
                const QString& onlyType, QString& dataDir, US_SimulationParameters& simparams, const QString& existingTmst );
    //! The time state stored with the experiment: the artifact's, or the one the speed steps came from.
    QString storedTmst() const { return tmstInput.isEmpty() ? tmstUsed : tmstInput; }
-   QJsonObject preview() const;
+   QJsonObject preview( const US_GmpScanView& view = US_GmpScanView() ) const;
 };
 
 //! A run's import: one pass, or a combined run's interference pass and then its intensity pass.
@@ -243,7 +286,7 @@ struct US_GmpAutoflowStore::ImportRun
    bool build( IUS_DB2& db, int autoflowID, const US_GmpImportDecision& decision, const QString& workDir, R& result );
    //! The run's filename: the pass run IDs in order.
    QString     filename() const;
-   QJsonObject preview() const;
+   QJsonObject preview( const US_GmpScanView& view = US_GmpScanView() ) const;
 };
 
 bool US_GmpAutoflowStore::ImportRun::build( IUS_DB2& db, int autoflowID, const US_GmpImportDecision& decision,
@@ -305,18 +348,18 @@ QString US_GmpAutoflowStore::ImportRun::filename() const
    return ids.join( "," );
 }
 
-QJsonObject US_GmpAutoflowStore::ImportRun::preview() const
+QJsonObject US_GmpAutoflowStore::ImportRun::preview( const US_GmpScanView& view ) const
 {
    if ( passes.size() == 1 )
    {
-      QJsonObject o = passes[ 0 ].preview();
+      QJsonObject o = passes[ 0 ].preview( view );
       o.insert( "filename", filename() );
       return o;
    }
    QJsonArray ps;
    for ( const ImportWork& w : passes )
    {
-      QJsonObject o = w.preview();
+      QJsonObject o = w.preview( view );
       o.remove( "version" );
       ps.append( o );
    }
@@ -659,7 +702,7 @@ bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2& db, int autoflowID, const 
    return true;
 }
 
-QJsonObject US_GmpAutoflowStore::ImportWork::preview() const
+QJsonObject US_GmpAutoflowStore::ImportWork::preview( const US_GmpScanView& view ) const
 {
    QJsonArray ts;
    for ( int trx = 0; trx < allTrip.size(); trx++ )
@@ -675,7 +718,8 @@ QJsonObject US_GmpAutoflowStore::ImportWork::preview() const
                               { "solution_guid", allTrip[ trx ].solution.solutionGUID },
                               { "centerpiece", allTrip[ trx ].centerpieceName },
                               { "description", d.description },
-                              { "kept", !allTrip[ trx ].excluded } } );
+                              { "kept", !allTrip[ trx ].excluded },
+                              { "scan_view", scanView( d, {}, view ) } } );
    }
    QJsonArray rpms;
    for ( double r : exp.rpms )
@@ -728,7 +772,7 @@ QByteArray US_GmpAutoflowStore::importSha256( int autoflowID, const US_GmpAutofl
 }
 
 US_GmpAutoflowResult US_GmpAutoflowStore::importPrepare( int autoflowID, const US_GmpAutoflowActor& actor,
-                                                        const US_GmpImportDecision& decision )
+                                                        const US_GmpImportDecision& decision, const US_GmpScanView& view )
 {
    QString                        error;
    const std::unique_ptr<IUS_DB2> db = connect( error );
@@ -741,7 +785,7 @@ US_GmpAutoflowResult US_GmpAutoflowStore::importPrepare( int autoflowID, const U
    R         result;
    if ( !work.build( *db, autoflowID, decision, QDir( workDir ).filePath( "prepare" ), result ) )
       return result;
-   QJsonObject data = work.preview();
+   QJsonObject data = work.preview( view );
    data.insert( "autoflow_id", autoflowID );
    return R::make( O::Completed, "", "", data );
 }
@@ -1058,7 +1102,7 @@ struct US_GmpAutoflowStore::EditWork
    //! Reads one run ID's stored data and computes its edits.
    bool buildPass( IUS_DB2& db, const QString& runID, const US_GmpEditDecision& decision, const QString& dir,
                    EditPass& p, QStringList& rawShas, R& result );
-   QJsonObject preview() const;
+   QJsonObject preview( const US_GmpScanView& view = US_GmpScanView() ) const;
 };
 
 bool US_GmpAutoflowStore::EditWork::build( IUS_DB2& db, int autoflowID, const US_GmpEditDecision& decision,
@@ -1322,7 +1366,7 @@ bool US_GmpAutoflowStore::EditWork::buildPass( IUS_DB2& db, const QString& runID
    return true;
 }
 
-QJsonObject US_GmpAutoflowStore::EditWork::preview() const
+QJsonObject US_GmpAutoflowStore::EditWork::preview( const US_GmpScanView& view ) const
 {
    QJsonArray ps;
    for ( const EditPass& p : passes )
@@ -1352,7 +1396,8 @@ QJsonObject US_GmpAutoflowStore::EditWork::preview() const
                         { "baseline", e.baseline },
                         { "baseline_od", e.baselineOd },
                         { "bottom", p.bottoms[ trx ] },
-                        { "od_limit", US_GmpEditCalc::kOdLimit } };
+                        { "od_limit", US_GmpEditCalc::kOdLimit },
+                        { "scan_view", scanView( p.data[ trx ], p.excludes[ trx ], view ) } };
          if ( e.interference )
             t.insert( "air_gap", QJsonObject{ { "left", e.airGapLeft },
                                               { "right", e.airGapRight },
@@ -1372,17 +1417,17 @@ QJsonObject US_GmpAutoflowStore::EditWork::preview() const
                               { "stages", r.request.stages } } );
    QJsonObject o{ { "filename", filename },
                   { "aprofile", details.value( "aprofileguid" ) },
-                  { "passes", ps },
                   { "requests", rq },
                   { "version", QString::fromLatin1( version ) } };
-   // A single pass is also given at the top level, as before
+   // A single run's fields are at the top level; a combined run's are in its passes
    if ( passes.size() == 1 )
    {
-      o.insert( "run_id", ps[ 0 ].toObject().value( "run_id" ) );
-      o.insert( "data_type", ps[ 0 ].toObject().value( "data_type" ) );
-      o.insert( "units", ps[ 0 ].toObject().value( "units" ) );
-      o.insert( "triples", ps[ 0 ].toObject().value( "triples" ) );
+      const QJsonObject p = ps[ 0 ].toObject();
+      for ( auto it = p.constBegin(); it != p.constEnd(); ++it )
+         o.insert( it.key(), it.value() );
    }
+   else
+      o.insert( "passes", ps );
    return o;
 }
 
@@ -1402,7 +1447,7 @@ QByteArray US_GmpAutoflowStore::editSha256( int autoflowID, const US_GmpAutoflow
 }
 
 US_GmpAutoflowResult US_GmpAutoflowStore::editPrepare( int autoflowID, const US_GmpAutoflowActor& actor,
-                                                      const US_GmpEditDecision& decision )
+                                                      const US_GmpEditDecision& decision, const US_GmpScanView& view )
 {
    QString                        error;
    const std::unique_ptr<IUS_DB2> db = connect( error );
@@ -1415,7 +1460,7 @@ US_GmpAutoflowResult US_GmpAutoflowStore::editPrepare( int autoflowID, const US_
    R        result;
    if ( !work.build( *db, autoflowID, decision, QDir( workDir ).filePath( "prepare" ), result ) )
       return result;
-   QJsonObject data = work.preview();
+   QJsonObject data = work.preview( view );
    data.insert( "autoflow_id", autoflowID );
    return R::make( O::Completed, "", "", data );
 }
