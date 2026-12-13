@@ -993,6 +993,7 @@ elseif(BUILD_TESTING AND NOT US3_NO_DB)
     add_subdirectory(programs/us_import_run)
     add_subdirectory(programs/us_gmp_sign)
     add_subdirectory(programs/us_gmp_fitmen)
+    add_subdirectory(programs/us_gmp_autoflow)
     add_subdirectory(programs/us_optima_export)
 endif()
 

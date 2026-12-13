@@ -1,0 +1,125 @@
+# us_gmp_autoflow
+
+`us_gmp_autoflow` prepares and saves the import and edit stages of a GMP run without a display, for a caller that
+runs it as a separate process (the LIMS). It reads and writes the same records as the desktop (`us_comproject`
+with `us_convert` and `us_edit`), using the same calculation code, so a run saved by either one can continue in
+the other.
+
+## Commands
+
+```
+us_gmp_autoflow import-prepare --host HOST[:PORT] --database DB --user LOGIN \
+                               --investigator-guid SERVICE_GUID --work-dir DIR < request.json
+us_gmp_autoflow import-save    (same options) < request.json
+us_gmp_autoflow edit-prepare   (same options) < request.json
+us_gmp_autoflow edit-save      (same options) < request.json
+us_gmp_autoflow --version
+us_gmp_autoflow --self-test
+```
+
+Each command reads one JSON request (at most 64 KiB) on stdin and writes one JSON result on stdout. A prepare
+writes nothing to the database; it returns the proposal and a `version`, a SHA-256 over the run and the inputs it
+was computed from. A save repeats the computation, refuses if its version is not the one given, and writes
+everything in one transaction.
+
+| Command | Run status before | After a save |
+|---|---|---|
+| `import-prepare`, `import-save` | `EDITING`, data an `optima-artifact://` reference | `EDIT_DATA` |
+| `edit-prepare`, `edit-save` | `EDIT_DATA` | `ANALYSIS`, with one analysis request per triple |
+
+## Instance and credentials
+
+`--host`, `--database` and `--user` name the database and its login. The login's password is read from
+`US_DB_PASSWORD`. `--investigator-guid` is the LIMS service person the connection signs in as; that person's
+password (or session token) is read from `US_INV_PASSWORD`. Neither password is accepted on the command line. The
+connection uses TLS with the CA in `etc/mysql/ca-cert.pem` under the UltraScan installation, as the desktop does.
+
+`--work-dir` is a directory the program may write. It holds the fetched artifact and the files written before the
+database copy, and a private settings root (`US3_SETTINGS_ROOT`), so no user's settings are read or changed.
+
+## Attribution
+
+Every request names the person deciding: `actor_person_id` and `actor_guid`. The service login only connects. A
+save checks, inside its transaction, that the actor is activated and enabled, that the GUID is theirs and that
+they are the run's owner or operator or an administrator (`us3_run_authority`). Records name the actor
+(`autoflowStatus` import and edit entries, `@US3_ACTING_ID` for row attribution), and the save's comment is
+stored as the desktop stores the comment of its GMP form.
+
+## Requests
+
+Fields not listed are refused.
+
+| Field | Commands | |
+|---|---|---|
+| `autoflow_id` | all | the run (positive integer) |
+| `actor_person_id`, `actor_guid` | all | the deciding person |
+| `operation_id` | saves | a UUID the caller keeps for the operation |
+| `version` | saves | the `version` the prepare returned (64 hex) |
+| `comment` | saves | required, at most 2000 characters |
+| `reference_center` | import | the reference scan radius, 5.0 to 7.5 cm; 5.87 when absent |
+| `drop_channels` | import | channels to leave out, such as `"2 / B"` |
+| `drop_comment` | import | why they are left out |
+| `triples` | edit | `{"2.A.280": {"meniscus": 5.9, "reason": "..."}}`: a changed meniscus, 5.0 to 7.5 cm, with its reason |
+
+A save must repeat the decisions of the prepare whose version it gives.
+
+## Results
+
+Every result has `result`, `reason` and `message`. The exit code follows `result`:
+
+| Exit | `result` | Meaning |
+|---|---|---|
+| 0 | `completed` | done; a repeated save with the same `operation_id` returns the stored receipt |
+| 2 | `busy` | the run is locked or being saved by another session; retry later |
+| 3 | `conflict` | `changed`: the run or its inputs changed since the prepare; `already_saved`: another operation saved the stage |
+| 4 | `not_eligible` | `status`, `unsupported`, `needs_desktop`, `artifact`, `no_analysis`, `unauthorized`, `no_run` |
+| 5 | `invalid` | the request is malformed or a decision cannot be saved (`field` and `triple` say which) |
+| 6 | `failed` | an error; nothing was saved |
+| 7 | `outcome_unknown` | the connection was lost during the commit; repeat the same request to learn the outcome |
+
+`import-prepare` returns `run_id`, `data_type` (`RI` or `IP`), `artifact`, `triples` (file, scans, points, radius
+range, solution, centerpiece, kept), `dropped_channels`, `scan_differences`, `reference` (centre, window, scans,
+mean intensity, automatic), `run_temperature`, `rpms`, `speed_steps`, `time_state`, `units` and `version`.
+
+`import-save` returns `experiment_id`, `experiment_guid`, `triples` (with raw data GUIDs), `reference`,
+`intensity_id`, `timestate_id`, `status_id` and `status`.
+
+`edit-prepare` returns `triples` (scans, excluded and included scans, meniscus, data range, plateau, baseline,
+bottom, OD limit, whether the meniscus is automatic), `requests` (triple, `to_process` in method order, whether a
+stages record is made) and `version`. Radii are in cm.
+
+`edit-save` returns `edits` (triple, edit ID and GUID, file name, SHA-256 of the edit file), `requests` (with
+request IDs), `analysis_ids`, `status_id` and `status`.
+
+## Runs it leaves to the desktop
+
+Multi-wavelength, ABDE, disk-data, development, aborted and non-GMP runs, runs with both intensity and
+interference data, runs without radius correction, an acceleration profile that needs a decision, and
+interference data at edit are refused as `not_eligible` and open as before at the desktop. The desktop also saves
+raw scan plots at import and a data set report per edit as report documents after its commit; this program does
+not.
+
+## Retries and failures
+
+The `operation_id` makes a save safe to repeat: the first commit stores a receipt, and the same request again
+returns it. Another operation for a stage already saved is a conflict. A failed save rolls back completely: no raw
+data, edits or analysis requests remain, the stage flag is unchanged and the run keeps its status, so the same
+request can be repeated once the cause is fixed.
+
+## Example
+
+```
+export US_DB_PASSWORD='<database password>'
+export US_INV_PASSWORD='<service person password>'
+OPTS="--host db.example.org:3306 --database uslims3_example --user us3php \
+      --investigator-guid 00000000-0000-0000-0000-000000000000 --work-dir /var/tmp/us_gmp_autoflow"
+
+echo '{"autoflow_id":501,"actor_person_id":107,"actor_guid":"<actor GUID>"}' |
+   us_gmp_autoflow import-prepare $OPTS > prepare.json
+
+echo '{"autoflow_id":501,"actor_person_id":107,"actor_guid":"<actor GUID>",
+       "operation_id":"<new UUID>","version":"<version from prepare.json>","comment":"Reviewed"}' |
+   us_gmp_autoflow import-save $OPTS
+```
+
+`edit-prepare` and `edit-save` take the same request shape once the run is at `EDIT_DATA`.

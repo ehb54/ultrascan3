@@ -1,0 +1,161 @@
+//! \file us_gmp_autoflow_request.cpp
+#include "us_gmp_autoflow_request.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSet>
+
+QStringList US_GmpAutoflowRequest::commands()
+{
+   return QStringList{ "import-prepare", "import-save", "edit-prepare", "edit-save" };
+}
+
+bool US_GmpAutoflowRequest::fromJson( const QString& command, const QByteArray& json, US_GmpAutoflowRequest& request,
+                                      QString& error )
+{
+   request = US_GmpAutoflowRequest();
+   if ( !commands().contains( command ) )
+   {
+      error = "unknown command " + command;
+      return false;
+   }
+   request.command = command;
+   QJsonParseError     parse;
+   const QJsonDocument doc = QJsonDocument::fromJson( json, &parse );
+   if ( parse.error != QJsonParseError::NoError || !doc.isObject() )
+   {
+      error = "the request is not a JSON object";
+      return false;
+   }
+   const QJsonObject o      = doc.object();
+   const bool        save   = command.endsWith( "-save" );
+   const bool        import = command.startsWith( "import" );
+
+   QSet<QString> known{ "autoflow_id", "actor_person_id", "actor_guid" };
+   if ( save )
+      known += QSet<QString>{ "operation_id", "version", "comment" };
+   if ( import )
+      known += QSet<QString>{ "reference_center", "drop_channels", "drop_comment" };
+   else
+      known += QSet<QString>{ "triples" };
+   for ( const QString& key : o.keys() )
+   {
+      if ( !known.contains( key ) )
+      {
+         error = "unknown field " + key;
+         return false;
+      }
+   }
+
+   const auto positive = [ & ]( const char* key, int& out )
+   {
+      const QJsonValue v = o.value( key );
+      if ( !v.isDouble() || v.toDouble() != double( v.toInt() ) || v.toInt() <= 0 )
+      {
+         error = QString( key ) + " must be a positive integer";
+         return false;
+      }
+      out = v.toInt();
+      return true;
+   };
+   if ( !positive( "autoflow_id", request.autoflowID ) || !positive( "actor_person_id", request.actor.personID ) )
+      return false;
+   static const QRegularExpression guid( "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" );
+   request.actor.personGUID = o.value( "actor_guid" ).toString();
+   if ( !guid.match( request.actor.personGUID ).hasMatch() )
+   {
+      error = "actor_guid must be a GUID";
+      return false;
+   }
+
+   if ( save )
+   {
+      request.operationID = QUuid( o.value( "operation_id" ).toString() );
+      if ( request.operationID.isNull() )
+      {
+         error = "operation_id must be a UUID";
+         return false;
+      }
+      request.version = o.value( "version" ).toString().toLatin1();
+      if ( !QRegularExpression( "^[0-9a-f]{64}$" ).match( QString::fromLatin1( request.version ) ).hasMatch() )
+      {
+         error = "version must be the version a prepare returned";
+         return false;
+      }
+      request.comment = o.value( "comment" ).toString();
+      if ( request.comment.trimmed().isEmpty() || request.comment.size() > 2000 )
+      {
+         error = "comment is required, at most 2000 characters";
+         return false;
+      }
+   }
+
+   if ( import )
+   {
+      if ( o.contains( "reference_center" ) )
+      {
+         const QJsonValue v = o.value( "reference_center" );
+         if ( !v.isDouble() || v.toDouble() < 5.0 || v.toDouble() > 7.5 )
+         {
+            error = "reference_center must be a radius between 5.0 and 7.5 cm";
+            return false;
+         }
+         request.import.hasReferenceCenter = true;
+         request.import.referenceCenter    = v.toDouble();
+      }
+      const QJsonValue drops = o.value( "drop_channels" );
+      if ( !drops.isUndefined() && !drops.isArray() )
+      {
+         error = "drop_channels must be an array of channels such as \"2 / B\"";
+         return false;
+      }
+      for ( const QJsonValue& v : drops.toArray() )
+      {
+         if ( !v.isString() || !QRegularExpression( "^\\d+ / [A-H]$" ).match( v.toString() ).hasMatch() )
+         {
+            error = "drop_channels must be an array of channels such as \"2 / B\"";
+            return false;
+         }
+         request.import.dropChannels << v.toString();
+      }
+      request.import.dropComment = o.value( "drop_comment" ).toString();
+   }
+   else
+   {
+      const QJsonValue triples = o.value( "triples" );
+      if ( !triples.isUndefined() && !triples.isObject() )
+      {
+         error = "triples must map a triple such as \"2.A.280\" to {\"meniscus\", \"reason\"}";
+         return false;
+      }
+      const QJsonObject t = triples.toObject();
+      for ( auto it = t.constBegin(); it != t.constEnd(); ++it )
+      {
+         const QJsonObject e = it.value().toObject();
+         for ( const QString& key : e.keys() )
+         {
+            if ( key != "meniscus" && key != "reason" )
+            {
+               error = "unknown field " + it.key() + "." + key;
+               return false;
+            }
+         }
+         if ( !e.value( "reason" ).isUndefined() && !e.value( "reason" ).isString() )
+         {
+            error = "reason must be text";
+            return false;
+         }
+         if ( !QRegularExpression( "^\\d+\\.[A-H]\\.\\d+$" ).match( it.key() ).hasMatch() || !e.value( "meniscus" ).isDouble() ||
+              e.value( "meniscus" ).toDouble() < 5.0 || e.value( "meniscus" ).toDouble() > 7.5 )
+         {
+            error = "triples must map a triple such as \"2.A.280\" to a meniscus between 5.0 and 7.5 cm";
+            return false;
+         }
+         request.edit.meniscus[ it.key() ] = e.value( "meniscus" ).toDouble();
+         request.edit.reasons[ it.key() ]  = e.value( "reason" ).toString();
+      }
+   }
+   return true;
+}

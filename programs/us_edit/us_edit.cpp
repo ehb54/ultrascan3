@@ -10,6 +10,7 @@
 #include "us_editor.h"
 #include "us_exclude_profile.h"
 #include "us_get_edit.h"
+#include "us_gmp_edit_calc.h"
 #include "us_gui_settings.h"
 #include "us_images.h"
 #include "us_investigator.h"
@@ -36,8 +37,8 @@
 #define DbgLv(a) if(dbg_level>=a)qDebug()
 #endif
 
-#define _RNGLEFT_OFFSET_ 0.03
-#define _PLATEAU_OFFSET_ 0.1
+#define _RNGLEFT_OFFSET_ US_GmpEditCalc::kRangeLeftOffset
+#define _PLATEAU_OFFSET_ US_GmpEditCalc::kPlateauOffset
 
 // Alt. Constructor
 US_Edit::US_Edit( QString auto_mode ) : US_Widgets()
@@ -4553,148 +4554,25 @@ bool US_Edit::readProtocolAProfile_auto( QXmlStreamReader& xmli )
 
 bool US_Edit::readAProfileBasicParms_auto( QXmlStreamReader& xmli )
 {
-  // while( ! xmli.atEnd() )
-  //   {
-  //     xmli.readNext();
+   US_GmpEditCalc::Profile p = gmp_profile();
 
-  while( ! xmli.atEnd() )
-    {
-      QString ename   = xmli.name().toString();
+   const bool ok = US_GmpEditCalc::readProfile( xmli, p );
 
-      if ( xmli.isStartElement() )
-      {
-
-	//QString ename   = xmli.name().toString();
-
-	if ( ename == "channel_parms" )
-	  {
-            QXmlStreamAttributes attr = xmli.attributes();
-
-	    if ( attr.hasAttribute("load_volume") )
-	      {
-
-		QString channel_name = attr.value( "channel" ).toString();
-
-		QStringList aprof_parms;
-		aprof_parms << attr.value( "load_volume" ).toString()
-			    << attr.value( "data_end" ).toString();
-
-		qDebug() << "READING aprof XML: " << channel_name << ", " << aprof_parms;
-
-		aprof_channel_to_parms[ channel_name ] = aprof_parms;
-
-		//Read what channels to analyse:
-		if ( attr.hasAttribute("run") )
-		  {
-		    QString channel_desc = attr.value( "chandesc" ).toString();
-		    channels_to_analyse[ channel_desc ] = bool_flag( attr.value( "run" ).toString() );
-		  }
-
-		//Read for ABDE: if chanel Reference one, or not
-		if ( attr.hasAttribute("abde_reference") )
-		  {
-		    QString abde_ref_set = attr.value( "abde_reference" ).toString();
-		    bool abde_ref_set_bool = abde_ref_set.toInt() != 0;
-		    qDebug() << "channel_name, abde_ref_set, abde_ref_set_bool -- "
-			     << channel_name << abde_ref_set << abde_ref_set_bool;
-		    channels_abde_refs[ channel_name ] = abde_ref_set_bool;
-		  }
-		
-		//Read what triple selected for editing:
-		if ( attr.hasAttribute("wvl_edit") )
-		  {
-		    QString channel_desc = attr.value( "chandesc" ).toString();
-		    triple_to_edit[ channel_desc ] = attr.value( "wvl_edit" ).toString();
-		  }
-
-		//Read what triples NOT to analyse:
-		if ( attr.hasAttribute("wvl_not_run") )
-		  {
-		    QString channel_desc = attr.value( "chandesc" ).toString();
-		    triples_skip_analysis[ channel_desc ] = attr.value( "wvl_not_run" ).toString();
-		  }
-
-		//Read scan exclusion information:
-		if ( attr.hasAttribute("scan_excl_begin") )
-		  {
-		    QStringList scan_excl_pairs;
-		    scan_excl_pairs << attr.value( "scan_excl_begin" ).toString()
-				    << attr.value( "scan_excl_end" )  .toString()
-				    << attr.value( "scan_excl_nth" )  .toString();
-
-		    qDebug() << "READING aprof XML, scans excl.: " << channel_name << ", " << scan_excl_pairs;
-
-		    aprof_channel_to_scans[ channel_name ] = scan_excl_pairs;
-		  }
-	      }
-	  }
-
-	else if ( ename == "job_2dsa" )
-	  {
-            QXmlStreamAttributes attr = xmli.attributes();
-            job1run        = bool_flag( attr.value( "run" ).toString() );
-            //job1nois       = attr.value( "noise" ).toString();
-
-	    qDebug() << "job1run: " << job1run;
-	  }
-	else if ( ename == "job_2dsa_fm" )
-         {
-	   QXmlStreamAttributes attr = xmli.attributes();
-	   job2run        = bool_flag( attr.value( "run" ).toString() );
-	   //job2nois       = attr.value( "noise" ).toString();
-	   //fitrng         = attr.value( "fit_range" ).toString().toDouble();
-	   //grpoints       = attr.value( "grid_points" ).toString().toInt();
-
-	   qDebug() << "job2run: " << job2run;
-         }
-	else if ( ename == "job_fitmen" || ename == "job_fitmen_auto" )
-	  {
-            QXmlStreamAttributes attr = xmli.attributes();
-            job3run        = bool_flag( attr.value( "run" ).toString() );
-            job3auto       = attr.value( "interactive" ).toString().toInt() == 0;
-
-	    qDebug() << "job3run:  " << job3run;
-	    qDebug() << "job3auto: " << job3auto;
-	  }
-	else if ( ename == "job_2dsa_it" )
-	  {
-            QXmlStreamAttributes attr = xmli.attributes();
-            job4run        = bool_flag( attr.value( "run" ).toString() );
-            job4nois       = attr.value( "noise" ).toString();
-            //rfiters        = attr.value( "max_iterations" ).toString().toInt();
-
-	    qDebug() << "job4run: " << job4run;
-	  }
-	else if ( ename == "job_2dsa_mc" )
-	  {
-            QXmlStreamAttributes attr = xmli.attributes();
-            job5run        = bool_flag( attr.value( "run" ).toString() );
-            //mciters        = attr.value( "mc_iterations" ).toString().toInt();
-
-	    qDebug() << "job5run: " << job5run;
-	  }
-	else if ( ename == "p_pcsa" )
-	  {
-	    QXmlStreamAttributes attr = xmli.attributes();
-            job6run_pcsa   = bool_flag( attr.value( "job_run" ).toString() );
-
-	    qDebug() << "job6run_pcsa: " << job6run_pcsa;
-	  }
-      }
-
-      bool was_end    = xmli.isEndElement();  // Just read was End of element?
-      xmli.readNext();                        // Read the next element
-
-      if ( was_end  &&  ename == "p_pcsa" )   // Break after "</p_pcsa>"
-         break;
-
-      // else if ( ename == "p_2dsa" )       //Stop reading AProfile when 2DSA section reached
-      //  break;
-
-      //}
-    }
-
-  return ( ! xmli.hasError() );
+   aprof_channel_to_parms = p.channelParms;
+   channels_to_analyse    = p.channelsToAnalyse;
+   channels_abde_refs     = p.channelsAbdeRefs;
+   triple_to_edit         = p.tripleToEdit;
+   triples_skip_analysis  = p.triplesSkipAnalysis;
+   aprof_channel_to_scans = p.channelScans;
+   job1run                = p.jobs.twoDsa;
+   job2run                = p.jobs.twoDsaFm;
+   job3run                = p.jobs.fitmen;
+   job3auto               = p.jobs.fitmenAuto;
+   job4run                = p.jobs.twoDsaIt;
+   job4nois               = p.jobs.twoDsaItNoise;
+   job5run                = p.jobs.twoDsaMc;
+   job6run_pcsa           = p.jobs.pcsa;
+   return ok;
 }
 
 
@@ -5020,83 +4898,7 @@ double US_Edit::find_meniscus_interference_auto()
 
 double US_Edit::find_meniscus_auto()
 {
-  double bottom_db     = centerpiece_info[ "bottom" ].toDouble();
-  double pathlength_db = centerpiece_info[ "pathlen" ].toDouble();
-  double angle_db      = centerpiece_info[ "angle" ].toDouble();
-
-  //double aprofile_volume   = 460; // Just an example - to be read from AProfile, will be global
-
-  double meniscus_init = sqrt( bottom_db*bottom_db - ( aprofile_volume*360/(1000*pathlength_db*angle_db*M_PI ) ) );     //Radians = Degrees * (M_PI/180.0)
-
-  qDebug() << "Meniscus_init: " << meniscus_init << ", " << bottom_db << ", " << pathlength_db << ", " << angle_db << ", " << M_PI;
-
-  //HARD CODED [for now?]:
-  meniscus_init = 5.87; //Edge of the cell -- NEEDS TESTING
-
-  if ( simulated_data )
-    meniscus_init = 5.79;
-
-  double meniscus_av = 0;
-
-  // Scan Data Processing...
-  //int size = data.pointCount();
-
-  // For each scan in the last ~20% of scans:
-  int start_scan = int(0.8*data.scanData.size());
-  int end_scan   = data.scanData.size();
-
-
-  QVector< double > x_maxs;
-
-  qDebug() << "Scans for meniscus: start_scan, end_scan: " << start_scan << ", " << end_scan;
-
-  for ( int i = start_scan; i < end_scan; i++ )
-    {
-      US_DataIO::Scan*  s = &data.scanData[ i ];
-
-      double y_max = -1.0e99;
-      double x_max;
-
-      int indexLeft   = data.xindex( meniscus_init  );
-      //int indexRight  = data.xindex( meniscus_init + 0.5 );   // <---- OR should it just be the end data from AProfile ?
-
-      //int indexRight  = data.xindex( range_right );
-      //ALEXEY: maybe to be on safer side, take indexRight = meniscus_init  + ( aprofile_right - meniscus_init )/2.0
-      //int indexRight = meniscus_init  + ( data.xindex( range_right ) - meniscus_init )/2.0;
-
-      //int indexRight  = data.xindex( range_right );
-      //ALEXEY: maybe to be on safer side, take indexRight = meniscus_init  + ( aprofile_right - meniscus_init )/2.0!!!
-      int indexRight  = data.xindex( meniscus_init + ( range_right - meniscus_init )/1.5 );
-
-      qDebug() << "data.xindex( range_right ) = " << data.xindex( range_right );
-      qDebug() << "indexLeft = " << indexLeft << "; indexRight = " <<  indexRight;
-
-      for ( int j = indexLeft; j <= indexRight; j++ )
-      {
-	double y_curr = s->rvalues[ j ] * invert;
-
-	if ( y_curr > y_max )
-	  {
-	    y_max = y_curr;
-	    x_max = data.xvalues[ j ];
-
-	    //qDebug() << "y_max: " << y_max << ", x_max: " << x_max;
-	  }
-      }
-      //Array of maximum values indexes for the last ~20% of scans in the region [ meniscus_left -- meniscus_left + 0.1 ]
-      x_maxs.push_back( x_max );
-    }
-
-  //Find simple average position of the meniscus
-  for ( int i=0; i < x_maxs.size(); i++ )
-    {
-      meniscus_av += x_maxs[ i ];
-      //qDebug() << "x_max: " << x_maxs[ i ] ;
-    }
-
-  meniscus_av /= x_maxs.size();
-
-  return meniscus_av;
+   return US_GmpEditCalc::findMeniscus( data, range_right, invert, simulated_data );
 }
 
 
@@ -7384,44 +7186,28 @@ void US_Edit::next_step( void )
    {  // All values up to Plateau have been entered:  Finished
       step = FINISHED;
       pb   = NULL;
-//      pb   = pb_dataEnd;
-      double sum = 0.0;
-      int    pt  = data.xindex( range_left );
-      baseline   = data.xvalues[ pt + 5 ];
-      plateau    = ( plateau > 0.0 ) ? plateau
-                                     : ( range_right - _PLATEAU_OFFSET_ );
+      const US_GmpEditCalc::Finish fin = US_GmpEditCalc::finish( data, range_left, range_right, plateau, isMwl );
+      baseline   = fin.baseline;
 
       if ( !isMwl )
       {
-         // Average the value for +/- 5 points
-         for ( int jj = pt; jj < pt + 11; jj++ )
-            sum += data.scanData.last().rvalues[ jj ];
-
-         double bl = sum / 11.0;
-
-         le_baseline->setText( QString::asprintf( "%.3f (%.3e)", baseline, bl ) );
-	 DbgLv(1) << "BL: BB : baseline bl" << baseline << bl;
-
-	 baseline_od = bl;
-
-	 qDebug() << "SETTING Baseline, Plateau : baseline bl" << baseline << bl;
+         plateau     = fin.plateau;
+         baseline_od = fin.baselineOd;
+         le_baseline->setText( QString::asprintf( "%.3f (%.3e)", baseline, baseline_od ) );
          le_plateau ->setText( QString::number( plateau, 'f', 8 ) );
       }
       else
-	{
-	  if ( us_edit_auto_mode )
-	    {
-	      plateau      = range_right - _PLATEAU_OFFSET_;
-	      le_plateau  ->setText( QString::number( plateau,     'f', 3 ) );
-
-	      le_baseline ->setText( QString::number( baseline,    'f', 3 ) );
-
-	      baseline_od = 0;
-	    }
-	}
-
+      {
+         plateau = ( plateau > 0.0 ) ? plateau : ( range_right - _PLATEAU_OFFSET_ );
+         if ( us_edit_auto_mode )
+         {
+            plateau     = fin.plateau;
+            baseline_od = fin.baselineOd;
+            le_plateau ->setText( QString::number( plateau,  'f', 3 ) );
+            le_baseline->setText( QString::number( baseline, 'f', 3 ) );
+         }
+      }
    }
-
    set_pbColors( pb );
 }
 
@@ -9681,16 +9467,8 @@ DbgLv(1) << " 2)gap_fringe" << gap_fringe << "idax" << idax;
 	 includes.removeAt(ii);
      }
    */
-   QList<int> excludes_curr;
-   for ( int ii = 0; ii < data.scanData.size(); ii++ )
-     {
-       if ( ii < scanExcl_begin_ind && !excludes_curr.contains( ii ) )
-	 excludes_curr << ii;
-       if ( (ii > data.scanData.size() - scanExcl_end_ind) && !excludes_curr.contains( ii ) )
-       	 excludes_curr << ii;
-       if ( ii % scanExcl_nth_ind != 0 && !excludes_curr.contains( ii ) )
-	 excludes_curr << ii;
-     }
+   const QList<int> excludes_curr =
+      US_GmpEditCalc::excludedScans( data.scanData.size(), scanExcl_begin_ind, scanExcl_end_ind, scanExcl_nth_ind );
 
    qDebug() << "includes [before] -- " << includes;
    qDebug() << "excludes_curr -- " << excludes_curr; 
@@ -11176,112 +10954,21 @@ void US_Edit::write_auto( void )
 
 
    // Process triples by channel, generate appropriate JSON (with or without 2DSA_FM stage) for autoflowAnalysis record && create those records
+   // Every optics pass's triples, named as requests are ("2.A.280", "2.A.Interference")
    QStringList AnalysisIDs;
-
-   for ( int i = 0; i < channels_all.size(); ++i  )
+   for ( const US_GmpEditCalc::Request& r :
+         US_GmpEditCalc::analysisRequests( triples_all_optics, QString(), gmp_profile(), dataSource ) )
      {
-       qDebug() << "AUTOFLOW_ANALYSIS: channel name -- " << channels_all[i];
-       for ( int j = 0; j < triples_all_optics.size(); ++j )
-	 {
-	   if ( triples_all_optics[j].contains( channels_all[i] ) )
-	     {
-	       qDebug() << "AUTOFLOW_ANALYSIS: triple " << triples_all_optics[j] <<  " ,containing channel " <<  channels_all[i];
-
-	       int ID = 0;
-	       QString json_status;
-
-	       //Interference
-	       if ( triples_all_optics[j].contains( "Interference" ) )
-		 {
-		   if ( isSet_to_analyse( triples_all_optics[ j ] , QString("Interf") ) &&
-			isSet_to_analyse_triple( triples_all_optics[ j ] , QString("Interf") ) )
-		     {
-		       //ALEXEY: here for combined run, the filename_runID_auto would be incorrectly set to that of the second type, the "-RI"
-		       //Need to use "-IP"
-		       if ( runType_combined_IP_RI )
-			 filename_runID_auto = filename_runID_auto_base + "-IP";
-
-		       json_status = compose_json( true );
-		       qDebug() << triples_all_optics[j] << json_status;
-
-		       ID = create_autoflowAnalysis_record( dbP, triples_all_optics[j], json_status );
-
-		       if (ID)
-			 create_autoflowAnalysisStages_record( dbP, ID );
-		     }
-		 }
-	       //UV.vis
-	       else
-		 {
-		   if ( isSet_to_analyse( triples_all_optics[ j ],  QString("UV/vis") ) &&
-			isSet_to_analyse_triple( triples_all_optics[ j ],  QString("UV/vis") ) )
-		     {
-		       //ALEXEY: here for combined run, the filename_runID_auto must be "filename_base-RI"
-		       //Need to use "-RI"
-		       if ( runType_combined_IP_RI )
-			 filename_runID_auto = filename_runID_auto_base + "-RI";
-
-		       // Was channel's reference wvl set?
-		       if ( !isSet_ref_wvl[ channels_all[i] ] )
-			 {
-			   // If there is an infortmaiton on specific triple to edit (for a current channel) in the AProfile?
-			   if ( isSet_edit_info_for_channel( triples_all_optics[ j ],  QString("UV/vis") ) )
-			     {
-			       qDebug() << "isSet_edit_info_for_channel() TRUE: ";
-			       // If this particular  triple set for FM fit (and edit): defined by "wvl_edit" attr in Aprofile
-			       if ( isSet_to_edit_triple( triples_all_optics[ j ],  QString("UV/vis") ) )
-				 {
-				   json_status = compose_json( true );
-				   qDebug() << "isSet_to_edit_triple() TRUE: " << triples_all_optics[j] << json_status;
-
-				   ID = create_autoflowAnalysis_record( dbP, triples_all_optics[j], json_status );
-
-				   //So, reference wvl is defiend as the triple specified in AProfile
-				   isSet_ref_wvl[ channels_all[i] ] = true;
-
-				   if (ID)
-				     create_autoflowAnalysisStages_record( dbP,  ID );
-				 }
-			       else
-				 {
-				   json_status = compose_json( false );
-				   qDebug() << "isSet_to_edit_triple() FALSE: " << triples_all_optics[j] << json_status;
-
-				   ID = create_autoflowAnalysis_record( dbP, triples_all_optics[j], json_status );
-				 }
-			     }
-			   //No informaiton on specifi triple to edit -- select 1st triple in a channel as default
-			   else
-			     {
-			       json_status = compose_json( true );
-			       qDebug() << "isSet_edit_info_for_channel() FALSE: " << triples_all_optics[j] << json_status;
-
-			       ID = create_autoflowAnalysis_record( dbP, triples_all_optics[j], json_status );
-
-			       //So, reference wvl is defiend as the 1st one in the channel domain
-			       isSet_ref_wvl[ channels_all[i] ] = true;
-
-			       if (ID)
-				 create_autoflowAnalysisStages_record( dbP,  ID );
-			     }
-			 }
-		       else
-			 {
-			   json_status = compose_json( false );
-			   qDebug() << triples_all_optics[j] << json_status;
-
-			   ID = create_autoflowAnalysis_record( dbP, triples_all_optics[j], json_status );
-			 }
-		     }
-		 }
-
-	       if ( ID )
-		 AnalysisIDs << QString::number( ID );
-
-	     }
-	 }
+       if ( runType_combined_IP_RI )
+         filename_runID_auto = filename_runID_auto_base + ( r.triple.contains( "Interference" ) ? "-IP" : "-RI" );
+       QString triple_name = r.triple;
+       QString json_status = r.json;
+       const int ID = create_autoflowAnalysis_record( dbP, triple_name, json_status );
+       if ( ID && r.stages )
+         create_autoflowAnalysisStages_record( dbP, ID );
+       if ( ID )
+         AnalysisIDs << QString::number( ID );
      }
-
 
    le_status->setText( tr( "Saving COMPLETE " ) );
    qApp->processEvents();
@@ -11360,41 +11047,8 @@ void US_Edit::record_edit_status( QMap< QString, bool> auto_meniscus, QString dt
 
   QString editRI_IP_Json;
   editRI_IP_Json. clear();
-  editRI_IP_Json += "{ \"Person\": ";
-
-  editRI_IP_Json += "[{";
-  editRI_IP_Json += "\"ID\":\""     + QString::number( ID )     + "\",";
-  editRI_IP_Json += "\"fname\":\""  + fname                     + "\",";
-  editRI_IP_Json += "\"lname\":\""  + lname                     + "\",";
-  editRI_IP_Json += "\"email\":\""  + email                     + "\",";
-  editRI_IP_Json += "\"level\":\""  + QString::number( level )  + "\"";
-  editRI_IP_Json += "}],";
-
-  //Now, add comment from SAVING form:
-  editRI_IP_Json += "\"Comment when SAVED\": \"" + gmp_submitter_map[ "Comment:" ] + "\",";
-
-  //Meniscus
-  editRI_IP_Json += "\"Meniscus\": ";
-  editRI_IP_Json += "[{";
-
-  for ( os = auto_meniscus.begin(); os != auto_meniscus.end(); ++os )
-    {
-      QString meniscus_method = os.value() ? QString("automated") : QString("manual");
-
-      editRI_IP_Json += "\"" + os.key()  + "\":\"" +   meniscus_method;
-
-      if ( !os.value() )
-	{
-	  editRI_IP_Json += ", Comment: " + manual_edit_comments[ os.key() ] + "\",";
-	}
-      else
-	editRI_IP_Json += "\",";
-    }
-
-  editRI_IP_Json.chop(1);
-  editRI_IP_Json += "}]";
-
-  editRI_IP_Json += "}";
+  editRI_IP_Json = US_GmpEditCalc::editStatusJson( US_GmpEditCalc::Person{ ID, fname, lname, email, level },
+                                                   gmp_submitter_map[ "Comment:" ], auto_meniscus, manual_edit_comments );
 
   qDebug() << "in record_edit_status: editRI_IP_Json  -- " << editRI_IP_Json;
 
@@ -11670,36 +11324,37 @@ bool US_Edit::isSet_to_edit_triple( QString triple_name, QString opsys )
 
 
 // Create JSON to be put into AutoflowAnalysis table
+US_GmpEditCalc::Profile US_Edit::gmp_profile( void ) const
+{
+   US_GmpEditCalc::Profile p;
+   p.channelParms        = aprof_channel_to_parms;
+   p.channelsToAnalyse   = channels_to_analyse;
+   p.channelsAbdeRefs    = channels_abde_refs;
+   p.tripleToEdit        = triple_to_edit;
+   p.triplesSkipAnalysis = triples_skip_analysis;
+   p.channelScans        = aprof_channel_to_scans;
+   p.jobs.twoDsa         = job1run;
+   p.jobs.twoDsaFm       = job2run;
+   p.jobs.fitmen         = job3run;
+   p.jobs.fitmenAuto     = job3auto;
+   p.jobs.twoDsaIt       = job4run;
+   p.jobs.twoDsaItNoise  = job4nois;
+   p.jobs.twoDsaMc       = job5run;
+   p.jobs.pcsa           = job6run_pcsa;
+   return p;
+}
+
 QString US_Edit::compose_json( bool fm_stage )
 {
-  QString json;
-
-  json = QString("{\"to_process\":[");
-
-  if (job1run )
-    json += QString("\"2DSA\",");
-  if (job2run && fm_stage )
-    json += QString("\"2DSA_FM\",");
-  if ( job3run )
-    {
-      if ( job3auto )
-	json += QString("\"FITMEN_AUTO\",");
-      else
-	json += QString("\"FITMEN\",");
-    }
-  if (job4run )
-    json += QString("\"2DSA_IT\",");
-  if (job5run )
-    json += QString("\"2DSA_MC\",");
-  if (job6run_pcsa )
-    json += QString("\"PCSA\",");
-
-  //remove last coma
-  json.chop(1);
-
-  json += QString("]}");
-
-  return json;
+   US_GmpEditCalc::Jobs jobs;
+   jobs.twoDsa     = job1run;
+   jobs.twoDsaFm   = job2run;
+   jobs.fitmen     = job3run;
+   jobs.fitmenAuto = job3auto;
+   jobs.twoDsaIt   = job4run;
+   jobs.twoDsaMc   = job5run;
+   jobs.pcsa       = job6run_pcsa;
+   return US_GmpEditCalc::analysisJson( jobs, fm_stage );
 }
 
 // Set Autoflow record to REPORT (for ABDE)
@@ -11992,18 +11647,14 @@ void US_Edit::write_triple_auto( int trx )
    }
    //END check complete
 
-   // Ask for editLabel if not yet defined
    editGUIDs[ idax ].clear();
    QString now  =  QDateTime::currentDateTime()
                    .toUTC().toString( "yyMMddhhmm" );
 
-   editLabel = now + QString::number( trx );
+   editLabel = US_GmpEditCalc::editLabel( now, trx );
 
-   //Filename
-   QString filename = files[ idax ];
-   QString rpart    = filename.section( ".",  0, -6 );
-   QString tpart    = filename.section( ".", -5, -2 );
-   filename         = rpart + "." + editLabel + "." + tpart + ".xml";
+   QString filename = US_GmpEditCalc::editFileName( files[ idax ], editLabel );
+   QString tpart;
 
    if ( expType.isEmpty()  || expType.compare( "other", Qt::CaseInsensitive ) == 0 )
      expType = "Velocity";
@@ -14096,6 +13747,33 @@ int US_Edit::write_xml_file( QString& fname, QString& triple,
 
 DbgLv(1) << "EDT:WrXml: IN: fname,triple,editGUID,rawGUID"
  << fname << triple << editGUID << rawGUID;
+   if ( us_edit_auto_mode && autoflow_expType != "ABDE" && !expIsEquil && dataType != "IP" &&
+        changed_points.isEmpty() && pb_residuals->icon().isNull() )
+   {  // The GMP automatic velocity edit, written as us_gmp_autoflow writes it
+      US_GmpEditCalc::EditFile ef;
+      ef.expType      = expType;
+      ef.runID        = runID;
+      ef.editGUID     = editGUID;
+      ef.rawGUID      = rawGUID;
+      ef.triple       = triple;
+      ef.excludes     = US_GmpEditCalc::excludedScans( data.scanData.size(), scanExcl_begin_ind, scanExcl_end_ind,
+                                                       scanExcl_nth_ind );
+      ef.meniscus     = meniscus;
+      ef.bottom       = bottom;
+      ef.rangeLeft    = range_left;
+      ef.rangeRight   = range_right;
+      ef.plateau      = plateau;
+      ef.baseline     = baseline;
+      ef.odLimit      = odlimit;
+      ef.removeSpikes = is_spike_auto;
+      ef.invert       = ( invert == -1.0 );
+      ef.floating     = floatingData;
+      ef.operations   = !pb_spikes->icon().isNull();
+      efo.write( US_GmpEditCalc::editXml( ef ) );
+      efo.close();
+      return 0;
+   }
+
    QXmlStreamWriter xml( &efo );
 
    xml.setAutoFormatting( true );
@@ -14146,15 +13824,8 @@ DbgLv(1) << "EDT:WrXml:  waveln" << waveln;
 
 	if ( autoflow_expType != "ABDE" ) //velocity
 	  {
-	    for ( int ii = 0; ii < data.scanData.size(); ii++ )
-	      {
-		if ( ii < scanExcl_begin_ind && !excludes_curr.contains( ii ) )
-		  excludes_curr << ii;
-		if ( (ii > data.scanData.size() - scanExcl_end_ind) && !excludes_curr.contains( ii ) )
-		  excludes_curr << ii;
-		if ( ii % scanExcl_nth_ind != 0 && !excludes_curr.contains( ii ) )
-		  excludes_curr << ii;
-	      }
+	    excludes_curr = US_GmpEditCalc::excludedScans( data.scanData.size(), scanExcl_begin_ind, scanExcl_end_ind,
+	                                                   scanExcl_nth_ind );
 
 	    qDebug() << "VELOCITY: in WRITE_AUTO[], excludes_curr -- " << cell << channel << waveln << excludes_curr;
 	    	    
