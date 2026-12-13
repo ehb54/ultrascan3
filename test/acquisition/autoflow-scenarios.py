@@ -322,6 +322,38 @@ def combined_recovery(args):
     return c.report()
 
 
+def scan_view(args):
+    c = Case(args, "scans returned for review")
+    rc, prep = c.run("import-prepare", dict(ACTOR, scan_view={"max_scans": 5, "max_points": 100000}))
+    t = (prep.get("triples") or [{}])[0]
+    v = t.get("scan_view", {})
+    idx = [s["index"] for s in v.get("scans", [])]
+    c.check("import: five evenly spaced scans, first and last included", rc == 0 and len(idx) == 5 and idx[0] == 0 and
+            idx[-1] == t.get("scans", 0) - 1, idx)
+    c.check("import: every radius at full resolution", len(v.get("radius", [])) == t.get("points") and
+            all(len(s["values"]) == t.get("points") for s in v.get("scans", [])), len(v.get("radius", [])))
+    rc2, small = c.run("import-prepare", ACTOR)
+    st = (small.get("triples") or [{}])[0].get("scan_view", {})
+    c.check("import: by default at most 200 scans and 500 radii", rc2 == 0 and len(st.get("scans", [])) <= 200 and
+            len(st.get("radius", [])) <= 500 and st.get("radius", [None])[-1] == v.get("radius", [None])[-1])
+    c.check("what is shown does not change the version", prep.get("version") == small.get("version"))
+    rc3, bad = c.run("import-prepare", dict(ACTOR, scan_view={"max_scans": 1}))
+    c.check("a scan view of one scan is invalid (exit 5)", rc3 == 5, bad)
+    c.save("import-save", small, 1)
+    rc, eprep = c.run("edit-prepare", dict(ACTOR, scan_view={"max_scans": 100000, "max_points": 100000}))
+    et = (eprep.get("triples") or [{}])[0]
+    ev = et.get("scan_view", {})
+    c.check("edit: every scan, marked as the edit includes it", rc == 0 and len(ev.get("scans", [])) == et.get("scans") and
+            [s["index"] for s in ev.get("scans", []) if not s["included"]] == et.get("excluded_scans"),
+            et.get("excluded_scans"))
+    stored = {s["index"]: s["values"] for s in v.get("scans", [])}
+    # The .auc file keeps readings to about 1e-5 of their range
+    c.check("edit: the readings are the ones the import stored", len(stored) == 5 and all(
+        abs(a - b) < 1e-3 for s in ev.get("scans", []) if s["index"] in stored
+        for a, b in zip(stored[s["index"]], s["values"])))
+    return c.report()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sql", required=True)
@@ -332,7 +364,7 @@ def main():
     ap.add_argument("db")
     a = ap.parse_args()
     cases = [combined_adjusted, combined_repeated, combined_recovery] if a.combined else \
-        [adjusted, corrupt, stale, repeated, recovery, invalid]
+        [adjusted, corrupt, stale, repeated, recovery, invalid, scan_view]
     out = [f(a) for f in cases if not a.only or f.__name__ == a.only]
     json.dump(out, sys.stdout, indent=1)
     sys.stdout.write("\n")

@@ -81,3 +81,19 @@ TEST( US_GmpAutoflowRequest, EditDecisions )
    EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"triples":{"2.A.280":{"meniscus":5.9,"bottom":7.2}})", r ) );
    EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"reference_center":5.87)", r ) );
 }
+
+TEST( US_GmpAutoflowRequest, ScanViewOnPreparesOnly )
+{
+   US_GmpAutoflowRequest r;
+   ASSERT_TRUE( parse( "edit-prepare", kActor + R"(,"scan_view":{"max_scans":50,"max_points":1000})", r ) );
+   EXPECT_EQ( r.scanView.maxScans, 50 );
+   EXPECT_EQ( r.scanView.maxPoints, 1000 );
+   ASSERT_TRUE( parse( "import-prepare", kActor, r ) );
+   EXPECT_EQ( r.scanView.maxScans, 200 );
+   EXPECT_EQ( r.scanView.maxPoints, 500 );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"scan_view":{"max_scans":1})", r ) );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"scan_view":{"max_lines":10})", r ) );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"scan_view":10)", r ) );
+   EXPECT_FALSE( parse( "edit-save", kActor + R"(,"operation_id":"5a1e0000-0000-4000-8000-000000000001","version":")" +
+                                         QByteArray( 64, 'a' ) + R"(","comment":"c","scan_view":{"max_scans":10})", r ) );
+}
