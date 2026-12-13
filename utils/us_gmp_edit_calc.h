@@ -27,6 +27,11 @@ class US_UTIL_EXTERN US_GmpEditCalc
       static constexpr double kMeniscusStartSimulated = 5.79;
       //! The OD limit of a velocity edit.
       static constexpr double kOdLimit         = 1.8;
+      //! The fringe tolerance of an interference edit.
+      static constexpr double kFringeTolerance = 0.4;
+      //! The air gap the automatic interference edit sets.
+      static constexpr double kAirGapLeft      = 5.85;
+      static constexpr double kAirGapRight     = 5.90;
 
       //! The analysis methods the profile enables.
       struct Jobs
@@ -72,6 +77,27 @@ class US_UTIL_EXTERN US_GmpEditCalc
       //! a third of the way to \p rangeRight, over the last fifth of the scans.
       static double  findMeniscus( US_DataIO::RawData& data, double rangeRight, double invert, bool simulated );
 
+      //! A channel's sector and load, from which an interference meniscus search starts.
+      struct Geometry
+      {
+            double bottom     = 0.0; //!< cm
+            double pathlength = 0.0; //!< cm
+            double angle      = 0.0; //!< degrees
+            double volume     = 0.0; //!< microlitres, the profile's load_volume
+      };
+
+      //! The radius of the meniscus of the geometry's volume.
+      static double  meniscusFromVolume( const Geometry& geometry );
+
+      //! The automatic interference meniscus: over the last fifth of the scans, the outermost radius between
+      //! \p meniscusStart and \p rangeRight where the reading leaves the line through the outer half of that
+      //! range by 1.5 times its largest deviation there. A scan where it never does is left out; 0 when all are.
+      static double  findMeniscusInterference( US_DataIO::RawData& data, double rangeRight, double invert,
+                                               double meniscusStart );
+
+      //! The protocol's centerpiece of each triple: the first cell, in id order, whose id the triple's cell contains.
+      static QStringList centerpieceNames( const QString& protocolXml, const QStringList& triples );
+
       //! The values set when the range is complete.
       struct Finish
       {
@@ -101,6 +127,9 @@ class US_UTIL_EXTERN US_GmpEditCalc
             bool    spikes     = false;
             QStringList scanExclusion; //!< begin, end, nth
             bool    automatic  = true; //!< the meniscus was not changed by a person
+            bool    interference = false;
+            double  airGapLeft   = 0.0;
+            double  airGapRight  = 0.0;
       };
 
       //! The automatic edits of a run's triples in order; \p plateau carries from one triple to the next.
@@ -108,6 +137,16 @@ class US_UTIL_EXTERN US_GmpEditCalc
       static QList<TripleEdit> automaticEdits( QVector<US_DataIO::RawData>& data, const QStringList& triples,
                                                const QList<double>& dataEnds, const QList<QStringList>& exclusions,
                                                bool simulated, double& plateau );
+
+      //! The automatic edits of interference triples, as automaticEdits; \p geometries holds each triple's sector.
+      static QList<TripleEdit> automaticInterferenceEdits( const QVector<US_DataIO::RawData>& data,
+                                                           const QStringList& triples, const QList<double>& dataEnds,
+                                                           const QList<QStringList>& exclusions,
+                                                           const QList<Geometry>& geometries, double& plateau );
+
+      //! Finishes an interference edit at \p e's meniscus and range: removes the air gap's offset and the
+      //! fringe shifts from a copy of \p data, then sets the baseline, plateau and baseline OD from it.
+      static void    finishInterference( const US_DataIO::RawData& data, TripleEdit& e, double plateau );
 
       //! The values as the desktop's edit profile holds them (QString::number, six significant digits).
       static void asStored( TripleEdit& edit );
@@ -135,9 +174,13 @@ class US_UTIL_EXTERN US_GmpEditCalc
             bool       invert       = false;
             bool       floating     = false;
             bool       operations   = false; //!< write <operations> even when nothing goes in it
+            bool       interference = false; //!< write <air_gap>
+            double     airGapLeft   = 0.0;
+            double     airGapRight  = 0.0;
+            double     gapTolerance = kFringeTolerance;
       };
 
-      //! The edit XML us_edit writes for an automatic velocity edit of single-wavelength data.
+      //! The edit XML us_edit writes for an automatic velocity edit of single-wavelength or interference data.
       static QByteArray editXml( const EditFile& file );
 
       //! The edit file name: runID.label.type.cell.channel.wavelength.xml from the triple's auc file name.
@@ -145,6 +188,25 @@ class US_UTIL_EXTERN US_GmpEditCalc
 
       //! The edit label: the UTC time as yyMMddhhmm and the triple's index.
       static QString editLabel( const QString& utcStamp, int tripleIndex );
+
+      //! What the data set report of one edited triple shows besides its data.
+      struct DatasetReport
+      {
+            QString runID;
+            QString triple;        //!< "2 / A / 280"
+            QString editLabel;
+            QString description;   //!< the triple's cell description
+            QString dataDirectory; //!< where the edit files were written, ending in "/"
+            TripleEdit edit;
+      };
+
+      //! The data set report us_edit stores with each edit: run details and each scan of \p data at the plateau.
+      //! \p run holds all triples of the run, for its time correction and duration.
+      static QString datasetInfoHtml( const DatasetReport& report, const US_DataIO::RawData& data,
+                                      const QVector<US_DataIO::RawData>& run );
+
+      //! The data set report's file name, from the edit file name.
+      static QString datasetInfoFileName( const QString& editFileName );
 
       //! {"to_process":[...]} for an analysis request; 2DSA_FM only at \p fmStage.
       static QString analysisJson( const Jobs& jobs, bool fmStage );

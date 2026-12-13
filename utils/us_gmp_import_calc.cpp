@@ -1,6 +1,9 @@
 //! \file us_gmp_import_calc.cpp
 #include "us_gmp_import_calc.h"
 #include "us_astfem_math.h"
+#include "us_time_state.h"
+
+#include <QFile>
 
 #include <QtMath>
 
@@ -362,4 +365,41 @@ int US_GmpImportCalc::computedTimeState( QVector<US_DataIO::RawData>& data, US_S
    all.scanData = scans;
    US_AstfemMath::writetimestate( tmstPath, simparams, all );
    return speedsteps.size();
+}
+
+int US_GmpImportCalc::prepareTimeState( QVector<US_DataIO::RawData>& data, US_SimulationParameters& simparams,
+                                        QVector<US_SimulationParameters::SpeedProfile>& speedsteps,
+                                        const QString& existing, int rawScans, const QString& computedPath,
+                                        QString& used )
+{
+   if ( !existing.isEmpty() && QFile::exists( existing ) )
+   {
+      US_TimeState ts;
+      ts.open_read_data( existing, true );
+      bool        constti = false;
+      double      timeinc = 0.0;
+      double      ftime   = 0.0;
+      QStringList fkeys;
+      QStringList ffmts;
+      const int   ntimes  = ts.time_range( &constti, &timeinc, &ftime );
+      const int   nvalues = ts.field_keys( &fkeys, &ffmts );
+      bool        usable  = ntimes >= rawScans && fkeys.contains( "RawSpeed" ) && nvalues > 2;
+      if ( constti )
+         usable = usable && ntimes > rawScans && timeinc > 0.0;
+      else
+         usable = usable && timeinc == 0.0 && fkeys.contains( "Time" );
+      if ( usable && US_SimulationParameters::ssProfFromTimeState( &ts, simparams.sim_speed_prof ) > 0 )
+      {
+         const int n = simparams.speedstepsFromSSprof();
+         if ( n > 0 )
+         {
+            speedsteps = simparams.speed_step;
+            used       = existing;
+            return n;
+         }
+      }
+      ts.close_read_data();
+   }
+   used = computedPath;
+   return computedTimeState( data, simparams, speedsteps, computedPath );
 }

@@ -57,9 +57,9 @@ Fields not listed are refused.
 | `version` | saves | the `version` the prepare returned (64 hex) |
 | `comment` | saves | required, at most 2000 characters |
 | `reference_center` | import | the reference scan radius, 5.0 to 7.5 cm; 5.87 when absent |
-| `drop_channels` | import | channels to leave out, such as `"2 / B"` |
+| `drop_channels` | import | channels to leave out, such as `"2 / B"`; in a run with both optics, `"RI:2 / B"` or `"IP:2 / B"` leaves it out of one, a bare channel out of both |
 | `drop_comment` | import | why they are left out |
-| `triples` | edit | `{"2.A.280": {"meniscus": 5.9, "reason": "..."}}`: a changed meniscus, 5.0 to 7.5 cm, with its reason |
+| `triples` | edit | `{"2.A.280": {"meniscus": 5.9, "reason": "..."}}`: a changed meniscus, 5.0 to 7.5 cm, with its reason; an interference triple is named by its wavelength, such as `"2.A.660"` |
 
 A save must repeat the decisions of the prepare whose version it gives.
 
@@ -77,7 +77,7 @@ Every result has `result`, `reason` and `message`. The exit code follows `result
 | 6 | `failed` | an error; nothing was saved |
 | 7 | `outcome_unknown` | the connection was lost during the commit; repeat the same request to learn the outcome |
 
-`import-prepare` returns `run_id`, `data_type` (`RI` or `IP`), `artifact`, `triples` (file, scans, points, radius
+`import-prepare` returns `run_id`, `filename`, `data_type` (`RI` or `IP`), `artifact`, `triples` (file, scans, points, radius
 range, solution, centerpiece, kept), `dropped_channels`, `scan_differences`, `reference` (centre, window, scans,
 mean intensity, automatic), `run_temperature`, `rpms`, `speed_steps`, `time_state`, `units` and `version`.
 
@@ -88,16 +88,27 @@ mean intensity, automatic), `run_temperature`, `rpms`, `speed_steps`, `time_stat
 bottom, OD limit, whether the meniscus is automatic), `requests` (triple, `to_process` in method order, whether a
 stages record is made) and `version`. Radii are in cm.
 
-`edit-save` returns `edits` (triple, edit ID and GUID, file name, SHA-256 of the edit file), `requests` (with
-request IDs), `analysis_ids`, `status_id` and `status`.
+`edit-save` returns `edits` (triple, run ID, edit ID and GUID, file name, SHA-256 of the edit file), `requests`
+(with request IDs and run IDs), `analysis_ids`, `status_id` and `status`. Each edit's data set report is stored as
+the run's report document, as the desktop stores it.
+
+## Interference and runs with both optics
+
+Interference data is edited as the desktop edits it: the meniscus starts from the load volume and the protocol's
+centerpiece and is placed where the fringes leave their line, the air gap is 5.85 to 5.90 cm, and fringe shifts
+are removed with a tolerance of 0.4 before the baseline and plateau are set. Its analysis requests are named
+`c.ch.Interference`.
+
+A run with both intensity and interference data is saved as the desktop saves it: two run IDs, `RUN-IP` and
+`RUN-RI`, each with its own experiment, raw data and time state, interference first. The run's filename names
+both. The reference scan is the intensity data's; interference has none. The results of such a run carry
+`passes`, one per optics type with the fields above, in place of the single-run fields at the top level.
 
 ## Runs it leaves to the desktop
 
-Multi-wavelength, ABDE, disk-data, development, aborted and non-GMP runs, runs with both intensity and
-interference data, runs without radius correction, an acceleration profile that needs a decision, and
-interference data at edit are refused as `not_eligible` and open as before at the desktop. The desktop also saves
-raw scan plots at import and a data set report per edit as report documents after its commit; this program does
-not.
+Multi-wavelength, ABDE, disk-data, development, aborted and non-GMP runs, runs without radius correction and an
+acceleration profile that needs a decision are refused as `not_eligible` and open as before at the desktop. The
+desktop also saves a plot of each triple's raw scans at import as report documents; this program does not.
 
 ## Retries and failures
 

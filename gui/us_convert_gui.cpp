@@ -10486,99 +10486,18 @@ DbgLv(1) << "number of times in file" << n_times;
 
 int US_ConvertGui::prepareTimeState() {
    QString tmst_fbase   = runID + ".time_state.tmst";
-   QString defs_fbase   = runID + ".time_state.xml";
    QDir     writeDir( US_Settings::tmpDir() ); // Writes timestate to tmp directory
-
-
-   QString  dirname     = writeDir.absolutePath() + "/";
-
-   //QString tmst_fdir    = currentDir;
-   QString tmst_fdir    = dirname;
-
-   QString tmst_fname   = tmst_fdir + tmst_fbase;
-   QString defs_fname   = tmst_fdir + defs_fbase;
+   QString  tmst_fname  = writeDir.absolutePath() + "/" + tmst_fbase;
    QVector< double > rrpms;
    int     nmscans      = isMwl ? mwl_data.raw_speeds( rrpms ) : 0;
-
-   bool time_state_exists = !tmst_fnamei.isEmpty() && QFile::exists( tmst_fnamei );
-   bool use_existing = false;
-   bool calculate_timestate =false;
-
-
-   // Determine if TimeState of right character already exists
-   if ( time_state_exists )
-   {  // An input TMST exists
-      time_state.open_read_data( tmst_fnamei, true );
-      bool constti;
-      double timeinc;
-      double ftime;
-      QStringList fkeys;
-      QStringList ffmts;
-      int  ntimes     = time_state.time_range( &constti, &timeinc, &ftime );
-      int  nvalues    = time_state.field_keys( &fkeys, &ffmts );
-      DbgLv(1) << "wTS: TMST file exists:" << tmst_fnamei;
-
-
-      // See if all file characteristics match what is now needed
-      bool use_exstsf = ( ntimes >= nmscans );  // Use existing TMST file?
-      use_exstsf      = ( fkeys.contains( "RawSpeed" ) ) ? use_exstsf : false;
-      use_exstsf      = ( nvalues > 2 )      ? use_exstsf : false;
-      if ( constti )
-      {  // Constant time increment
-         use_exstsf   = ( ntimes > nmscans ) ? use_exstsf : false;
-         use_exstsf   = ( timeinc > 0.0 )    ? use_exstsf : false;
-      }
-      else
-      {  // Non-constant time increment
-         use_exstsf   = ( ntimes >= nmscans ) ? use_exstsf : false;
-         use_exstsf   = ( timeinc == 0.0    ) ? use_exstsf : false;
-         use_exstsf   = ( fkeys.contains( "Time" ) ) ? use_exstsf : false;
-      }
-DbgLv(1) << "wTS: use_exstsf" << use_exstsf << "ntimes nmscans nvalues"
- << ntimes << nmscans << nvalues;
-
-      if ( use_exstsf )
-      {  // Existing files have enough: we can use them;  need to copy?
-
-         use_existing = true;
-      }
-      else {
-         use_existing = false;
-         calculate_timestate = true;
-      }
-
-   }
-   if ( use_existing ) {
-      const int n_ssprof = US_SimulationParameters::ssProfFromTimeState( &time_state, simparams.sim_speed_prof );
-
-      if ( n_ssprof > 0 ) {
-         const int n_speedsteps = simparams.speedstepsFromSSprof();
-         if ( n_speedsteps > 0 ) {
-            speedsteps.clear();
-            speedsteps = simparams.speed_step;
-            return n_speedsteps;
-         }
-         else {
-            calculate_timestate = true;
-         }
-      }
-      else {
-         calculate_timestate = true;
-      }
-   }
-   else {
-      calculate_timestate = true;
-   }
-   if ( calculate_timestate ) {
-      const int n_speedsteps = US_GmpImportCalc::computedTimeState( allData, simparams, speedsteps, tmst_fname );
+   QString used;
+   const int n_speedsteps = US_GmpImportCalc::prepareTimeState( allData, simparams, speedsteps, tmst_fnamei, nmscans,
+                                                                tmst_fname, used );
+   if ( used == tmst_fname )
       tmst_fnamei = tmst_fname;
-      time_state.close_read_data();
-      time_state.open_read_data( tmst_fnamei, true );
-
-
-      return n_speedsteps;
-   }
-   return 0;
+   time_state.close_read_data();
+   time_state.open_read_data( used, true );
+   return n_speedsteps;
 }
 
 // Function to write TimeState files to the database

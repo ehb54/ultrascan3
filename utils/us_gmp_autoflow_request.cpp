@@ -108,14 +108,14 @@ bool US_GmpAutoflowRequest::fromJson( const QString& command, const QByteArray& 
       const QJsonValue drops = o.value( "drop_channels" );
       if ( !drops.isUndefined() && !drops.isArray() )
       {
-         error = "drop_channels must be an array of channels such as \"2 / B\"";
+         error = "drop_channels must be an array of channels such as \"2 / B\" or, in a combined run, \"RI:2 / B\"";
          return false;
       }
       for ( const QJsonValue& v : drops.toArray() )
       {
-         if ( !v.isString() || !QRegularExpression( "^\\d+ / [A-H]$" ).match( v.toString() ).hasMatch() )
+         if ( !v.isString() || !QRegularExpression( "^((IP|RI):)?\\d+ / [A-H]$" ).match( v.toString() ).hasMatch() )
          {
-            error = "drop_channels must be an array of channels such as \"2 / B\"";
+            error = "drop_channels must be an array of channels such as \"2 / B\" or, in a combined run, \"RI:2 / B\"";
             return false;
          }
          request.import.dropChannels << v.toString();

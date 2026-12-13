@@ -1,5 +1,6 @@
 //! \file us_gmp_autoflow_store.cpp
 #include "us_gmp_autoflow_store.h"
+#include "us_report.h"
 #include "ius_db2.h"
 #include "us_astfem_math.h"
 #include "us_autoflow_records.h"
@@ -142,12 +143,37 @@ QString unsupported( const US_AutoflowRecords::Details& d )
       return "Only velocity runs are supported";
    if ( d.value( "dataSource" ) != "INSTRUMENT" )
       return "Only instrument data is supported";
-   const QString cells = d.value( "CellChNumber" );
-   if ( cells.contains( "IP" ) && cells.contains( "RI" ) )
-      return "Runs with both interference and absorbance data are not supported";
    if ( !d.value( "opticsFailedType" ).isEmpty() )
       return "Runs with failed optics are not supported";
    return QString();
+}
+
+//! The report IDs of the profile's channels, as the importer reads them for one pass: in a combined run only the
+//! channels of \p optics ("RI" or "IP"), otherwise all of them.
+US_AutoflowRecords::Details channelReports( const QString& aprofileXml, const QString& optics, bool combined )
+{
+   US_AutoflowRecords::Details reports;
+   QXmlStreamReader            xml( aprofileXml );
+   while ( !xml.atEnd() )
+   {
+      const QString ename = xml.name().toString();
+      if ( xml.isStartElement() && ename == "channel_parms" )
+      {
+         const QXmlStreamAttributes a = xml.attributes();
+         if ( a.hasAttribute( "load_volume" ) && a.hasAttribute( "report_id" ) )
+         {
+            const QString opsys = a.value( "chandesc" ).toString().section( ":", 1, 1 );
+            if ( !combined || ( optics == "RI" && opsys.contains( "UV/vis" ) ) ||
+                 ( optics == "IP" && opsys.contains( "Interf" ) ) )
+               reports[ a.value( "channel" ).toString() ] = a.value( "report_id" ).toString();
+         }
+      }
+      const bool wasEnd = xml.isEndElement();
+      xml.readNext();
+      if ( wasEnd && ename == "p_2dsa" )
+         break;
+   }
+   return reports;
 }
 
 QJsonArray stringArray( const QStringList& list )
@@ -187,6 +213,7 @@ struct US_GmpAutoflowStore::ImportWork
    QVector<SP_SPEEDPROFILE>         speedsteps;
    QString                          tmstInput;
    QString                          tmstComputed;
+   QString                          tmstUsed; //!< the time state the speed steps came from
    QStringList                      scanDifferences;
    QVector<double>                  profile;
    bool                             reference = false;
@@ -198,13 +225,111 @@ struct US_GmpAutoflowStore::ImportWork
    QStringList                      dropped;
    QByteArray                       version;
 
-   //! Reads and computes everything up to the save; a refusal or failure in \a result.
-   bool build( IUS_DB2& db, int autoflowID, const US_GmpImportDecision& decision, const QString& workDir, R& result );
+   //! Reads and computes everything up to the save; a refusal or failure in \a result. \a onlyType is the optics
+   //! of a combined run's pass, empty for a run of one; \a dataDir is the fetched artifact, fetched here when empty.
+   bool build( IUS_DB2& db, int autoflowID, const US_GmpImportDecision& decision, const QString& workDir, R& result,
+               const QString& onlyType, QString& dataDir, US_SimulationParameters& simparams, const QString& existingTmst );
+   //! The time state stored with the experiment: the artifact's, or the one the speed steps came from.
+   QString storedTmst() const { return tmstInput.isEmpty() ? tmstUsed : tmstInput; }
    QJsonObject preview() const;
 };
 
+//! A run's import: one pass, or a combined run's interference pass and then its intensity pass.
+struct US_GmpAutoflowStore::ImportRun
+{
+   QList<ImportWork> passes;
+   QByteArray        version;
+
+   bool build( IUS_DB2& db, int autoflowID, const US_GmpImportDecision& decision, const QString& workDir, R& result );
+   //! The run's filename: the pass run IDs in order.
+   QString     filename() const;
+   QJsonObject preview() const;
+};
+
+bool US_GmpAutoflowStore::ImportRun::build( IUS_DB2& db, int autoflowID, const US_GmpImportDecision& decision,
+                                            const QString& workDir, R& result )
+{
+   // importAUC: a combined run is imported one optics type at a time, interference first
+   US_AutoflowRecords::Details details;
+   QString                     error;
+   QStringList                 types{ QString() };
+   if ( US_AutoflowRecords::readRecord( &db, autoflowID, US_AutoflowRecords::Gmp, details, error ) )
+   {
+      const QString cells = details.value( "CellChNumber" );
+      if ( cells.contains( "IP" ) && cells.contains( "RI" ) && details.value( "opticsFailedType" ).isEmpty() )
+         types = QStringList{ "IP", "RI" };
+   }
+   // The importer's simulation parameters and time state carry from one optics type to the next
+   QString                 dataDir;
+   US_SimulationParameters simparams;
+   QString                 existing;
+   for ( const QString& t : types )
+   {
+      ImportWork w;
+      if ( !w.build( db, autoflowID, decision, workDir, result, t, dataDir, simparams, existing ) )
+         return false;
+      existing = w.storedTmst();
+      passes << w;
+   }
+   // Every channel to drop is in some pass.
+   for ( const QString& c : decision.dropChannels )
+   {
+      const QString type   = c.contains( ':' ) ? c.section( ':', 0, 0 ).trimmed() : QString();
+      const QString celchn = c.section( ':', -1 ).simplified();
+      bool          found  = false;
+      for ( const ImportWork& w : passes )
+         found = found || ( ( type.isEmpty() || type == w.runType ) && w.dropped.contains( celchn ) );
+      if ( !found )
+      {
+         result = R::make( O::Invalid, "invalid", "There is no channel " + c, QJsonObject{ { "field", "drop_channels" } } );
+         return false;
+      }
+   }
+   if ( passes.size() == 1 )
+      version = passes[ 0 ].version;
+   else
+   {
+      QByteArray all;
+      for ( const ImportWork& w : passes )
+         all += w.version + "\n";
+      version = sha256( all );
+   }
+   return true;
+}
+
+QString US_GmpAutoflowStore::ImportRun::filename() const
+{
+   QStringList ids;
+   for ( const ImportWork& w : passes )
+      ids << w.runID;
+   return ids.join( "," );
+}
+
+QJsonObject US_GmpAutoflowStore::ImportRun::preview() const
+{
+   if ( passes.size() == 1 )
+   {
+      QJsonObject o = passes[ 0 ].preview();
+      o.insert( "filename", filename() );
+      return o;
+   }
+   QJsonArray ps;
+   for ( const ImportWork& w : passes )
+   {
+      QJsonObject o = w.preview();
+      o.remove( "version" );
+      ps.append( o );
+   }
+   return QJsonObject{ { "filename", filename() },
+                       { "artifact", passes[ 0 ].details.value( "dataPath" ) },
+                       { "passes", ps },
+                       { "version", QString::fromLatin1( version ) } };
+}
+
 bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2& db, int autoflowID, const US_GmpImportDecision& decision,
-                                             const QString& workDir, R& result )
+                                             const QString& workDir, R& result, const QString& onlyType,
+                                             QString& fetchedDir, US_SimulationParameters& simparams,
+                                             const QString& existingTmst )
 {
    QString error;
    if ( !US_AutoflowRecords::readRecord( &db, autoflowID, US_AutoflowRecords::Gmp, details, error ) ||
@@ -237,23 +362,32 @@ bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2& db, int autoflowID, const 
       result = refused( "no_artifact", "The run's data is not an Optima artifact" );
       return false;
    }
-   US_OptimaArtifact::DbSource     source( &db );
-   const US_OptimaArtifact::Result fetched =
-      US_OptimaArtifact::fetch( dataPath, autoflowID, source, QDir( workDir ).filePath( "imports" ) );
-   if ( !fetched.ok )
+   if ( fetchedDir.isEmpty() )
    {
-      result = refused( "artifact", "The Optima artifact could not be verified: " + fetched.error );
-      return false;
+      US_OptimaArtifact::DbSource     source( &db );
+      const US_OptimaArtifact::Result fetched =
+         US_OptimaArtifact::fetch( dataPath, autoflowID, source, QDir( workDir ).filePath( "imports" ) );
+      if ( !fetched.ok )
+      {
+         result = refused( "artifact", "The Optima artifact could not be verified: " + fetched.error );
+         return false;
+      }
+      fetchedDir = fetched.directory;
+      if ( !fetchedDir.endsWith( "/" ) )
+         fetchedDir += "/";
    }
-   dataDir = fetched.directory;
-   if ( !dataDir.endsWith( "/" ) )
-      dataDir += "/";
+   dataDir = fetchedDir;
 
    // importAUC
-   files = QDir( dataDir ).entryList( QStringList( "*.auc" ), QDir::Files | QDir::Readable, QDir::Name );
+   const QStringList aucs = QDir( dataDir ).entryList( QStringList( "*.auc" ), QDir::Files | QDir::Readable, QDir::Name );
+   for ( const QString& f : aucs )
+   {
+      if ( onlyType.isEmpty() || f.section( ".", -5, -5 ) == onlyType )
+         files << f;
+   }
    if ( files.isEmpty() )
    {
-      result = refused( "artifact", "The artifact holds no .auc data" );
+      result = refused( "artifact", "The artifact holds no " + ( onlyType.isEmpty() ? QString() : onlyType + " " ) + ".auc data" );
       return false;
    }
    QStringList fileShas;
@@ -269,8 +403,11 @@ bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2& db, int autoflowID, const 
       allData << rdata;
       fileShas << files[ trx ] + " " + fileSha256( dataDir + files[ trx ] );
    }
-   runType = QString( files[ 0 ] ).section( ".", -5, -5 );
-   runID   = QString( files[ 0 ] ).section( ".", 0, -6 );
+   // As the desktop: the run ID from the first file of all, with the pass's optics added in a combined run
+   runType = onlyType.isEmpty() ? QString( aucs[ 0 ] ).section( ".", -5, -5 ) : onlyType;
+   runID   = QString( aucs[ 0 ] ).section( ".", 0, -6 );
+   if ( !onlyType.isEmpty() )
+      runID += "-" + onlyType;
    if ( runType != "RI" && runType != "IP" )
    {
       result = refused( "unsupported", "Only intensity and interference data are supported, not " + runType );
@@ -304,13 +441,12 @@ bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2& db, int autoflowID, const 
       return false;
    }
 
-   // prepareTimeState: on a new import the importer has not yet found an input time state, so the speed steps
-   // and a time state come from the scans; the input time state found afterwards is the one stored.
+   // prepareTimeState: the first optics type's importer has not yet found the input time state, so its speed steps
+   // come from its scans; a combined run's next type starts from the time state the first one stored.
    tmstComputed = QDir( workDir ).filePath( "computed-" + runID + ".time_state.tmst" );
-   US_SimulationParameters simparams;
-   US_TimeState            timeState;
-   US_GmpImportCalc::computedTimeState( allData, simparams, speedsteps, tmstComputed );
-   timeState.open_read_data( tmstComputed, true );
+   US_TimeState timeState;
+   US_GmpImportCalc::prepareTimeState( allData, simparams, speedsteps, existingTmst, 0, tmstComputed, tmstUsed );
+   timeState.open_read_data( tmstUsed, true );
    if ( !US_AstfemMath::check_acceleration( speedsteps, allData[ 0 ].scanData, &timeState ).isEmpty() )
    {
       result = refused( "needs_desktop", "The acceleration profile needs a decision at the desktop" );
@@ -457,7 +593,9 @@ bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2& db, int autoflowID, const 
    }
    exp.syncOK = true;
 
-   // process_reference_auto, at the automatic centre unless the person moved it
+   // process_reference_auto, at the automatic centre unless the person moved it; interference data has no
+   // reference, which the desktop records as a manual one
+   automaticReference = ( runType == "RI" );
    if ( runType == "RI" )
    {
       reference          = true;
@@ -476,9 +614,15 @@ bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2& db, int autoflowID, const 
    // drop_cellchan, then build_output_data
    for ( const QString& c : decision.dropChannels )
    {
-      const QString celchn = c.simplified();
+      // "2 / A" in every pass of a combined run, "RI:2 / A" in one
+      const QString type   = c.contains( ':' ) ? c.section( ':', 0, 0 ).trimmed() : QString();
+      const QString celchn = c.section( ':', -1 ).simplified();
+      if ( !type.isEmpty() && type != runType )
+         continue;
       if ( !channels.contains( celchn ) )
       {
+         if ( !onlyType.isEmpty() )
+            continue;
          result = R::make( O::Invalid, "invalid", "There is no channel " + c, QJsonObject{ { "field", "drop_channels" } } );
          return false;
       }
@@ -593,8 +737,8 @@ US_GmpAutoflowResult US_GmpAutoflowStore::importPrepare( int autoflowID, const U
    US_GmpEditCalc::Person person;
    if ( !readActor( *db, actor, autoflowID, person, error ) )
       return refused( "unauthorized", error );
-   ImportWork work;
-   R          result;
+   ImportRun work;
+   R         result;
    if ( !work.build( *db, autoflowID, decision, QDir( workDir ).filePath( "prepare" ), result ) )
       return result;
    QJsonObject data = work.preview();
@@ -638,9 +782,9 @@ US_GmpAutoflowResult US_GmpAutoflowStore::importOnce( const QUuid& operationID, 
 
    const QString opDir = QDir( workDir ).filePath( "import-" + operationID.toString( QUuid::WithoutBraces ) );
    QDir().mkpath( opDir );
-   ImportWork work;
+   ImportRun  run;
    R          result;
-   if ( !work.build( d, autoflowID, decision, opDir, result ) )
+   if ( !run.build( d, autoflowID, decision, opDir, result ) )
    {
       // A run saved by this operation has moved on: its receipt answers.
       if ( receipt( d, operationID, sha, importKind, stored ) )
@@ -649,8 +793,9 @@ US_GmpAutoflowResult US_GmpAutoflowStore::importOnce( const QUuid& operationID, 
          return R::make( O::Conflict, "already_saved", "The run's import was already saved; review the run again" );
       return result;
    }
-   if ( work.version != version )
+   if ( run.version != version )
       return R::make( O::Conflict, "changed", "The run or its data changed after it was reviewed; review it again" );
+   const ImportWork& first = run.passes[ 0 ];
 
    US_DbUnitOfWork::Operation op;
    op.id              = operationID;
@@ -687,9 +832,9 @@ US_GmpAutoflowResult US_GmpAutoflowStore::importOnce( const QUuid& operationID, 
          return refused( "unauthorized", error );
       if ( runRow.isEmpty() || runRow[ 0 ][ 0 ] != "EDITING" )
          outcome = R::make( O::Conflict, "already_saved", "The run's import was already saved; review the run again" );
-      else if ( runRow[ 0 ][ 1 ] != work.details.value( "dataPath" ) || runRow[ 0 ][ 2 ] != work.details.value( "protocolName" ) ||
-                runRow[ 0 ][ 3 ].toInt() != work.exp.invID || runRow[ 0 ][ 4 ] != work.details.value( "aprofileguid" ) ||
-                runRow[ 0 ][ 5 ] != work.details.value( "label" ) )
+      else if ( runRow[ 0 ][ 1 ] != first.details.value( "dataPath" ) || runRow[ 0 ][ 2 ] != first.details.value( "protocolName" ) ||
+                runRow[ 0 ][ 3 ].toInt() != first.exp.invID || runRow[ 0 ][ 4 ] != first.details.value( "aprofileguid" ) ||
+                runRow[ 0 ][ 5 ] != first.details.value( "label" ) )
          return R::make( O::Conflict, "changed", "The run changed after it was reviewed; review it again" );
       else if ( !stage.isEmpty() && stage[ 0 ][ 0 ] == "STARTED" )
          outcome = R::make( O::Busy, "in_use", "The import is being saved in another session" );
@@ -701,149 +846,161 @@ US_GmpAutoflowResult US_GmpAutoflowStore::importOnce( const QUuid& operationID, 
       }
       else
       {
-         IUS_DB2&      c        = w.connection();
-         const QString resDir   = QDir( opDir ).filePath( "results/" + work.runID ) + "/";
-         QDir().mkpath( resDir );
+         IUS_DB2& c = w.connection();
 
          // The stage claim the desktop takes and keeps, so a desktop session holding the run cannot save it again
          if ( !w.exec( QString( "UPDATE autoflowStages SET import = 'STARTED' WHERE autoflowID = %1" ).arg( autoflowID ) ) )
             return fromUnit( w );
 
-         // The dropped triples' report items (saveUS3).
-         US_AutoflowRecords::Details channelReports;
+         QString aprofileXml;
          {
             QStringList q( "get_aprofile_info" );
-            q << work.details.value( "aprofileguid" );
+            q << first.details.value( "aprofileguid" );
             c.query( q );
-            QString aprofileXml;
             while ( c.next() )
                aprofileXml = c.value( 2 ).toString();
-            QXmlStreamReader xmli( aprofileXml );
-            US_AutoflowRecords::readAProfileReports( xmli, channelReports );
          }
-         for ( auto ch = channelReports.constBegin(); ch != channelReports.constEnd(); ++ch )
-         {
-            for ( const QString& rID : ch.value().split( "," ) )
-            {
-               QString     wavelength;
-               QStringList q( "get_report_info_by_id" );
-               q << rID;
-               c.query( q );
-               while ( c.lastErrno() == IUS_DB2::OK && c.next() )
-                  wavelength = c.value( 5 ).toString();
-               for ( const US_Convert::TripleInfo& t : work.allTrip )
-               {
-                  const QString desc = QString( t.tripleDesc ).replace( " / ", "" );
-                  if ( t.excluded && desc.contains( ch.key() ) && desc.contains( wavelength ) && !wavelength.isEmpty() )
-                  {
-                     c.query( QStringList() << "update_autoflow_report_at_import" << rID << "YES" );
-                     if ( c.lastErrno() != IUS_DB2::OK )
-                        return failed( "The report of a dropped triple was not updated: " + c.lastError() );
-                  }
-               }
-            }
-         }
-
-         // saveUS3DB
-         int status = US_ConvertIO::checkDiskData_auto( work.exp, work.outTrip, &c );
-         if ( status != IUS_DB2::OK && status != IUS_DB2::NO_RAWDATA )
-            return failed( QString( "The run's investigator, operator, rotor or data is not consistent (%1): %2" )
-                              .arg( status )
-                              .arg( c.lastError() ) );
-         QVector<US_Convert::Excludes> excludes( work.allData.size() );
-         if ( US_Convert::saveToDisk( work.outData, work.outTrip, excludes, work.runType, work.runID, resDir, false ) !=
-                 US_Convert::OK ||
-              work.exp.saveToDisk( work.outTrip, work.runType, work.runID, resDir, work.speedsteps ) != US_Convert::OK ||
-              ( work.reference && work.exp.saveRIDisk( work.runID, resDir ) != US_Convert::OK ) )
-            return failed( "The run's files could not be written" );
-         const QString tmst = resDir + work.runID + ".time_state.tmst";
-         if ( !work.tmstInput.isEmpty() )
-         {
-            QFile::copy( work.tmstInput, tmst );
-            QFile::copy( QString( work.tmstInput ).section( ".", 0, -2 ) + ".xml", resDir + work.runID + ".time_state.xml" );
-         }
-         else
-         {
-            QFile::copy( work.tmstComputed, tmst );
-            QFile::copy( QString( work.tmstComputed ).section( ".", 0, -2 ) + ".xml", resDir + work.runID + ".time_state.xml" );
-         }
-         if ( work.exp.checkRunID_auto( work.exp.invID, &c ) == IUS_DB2::OK )
-            return R::make( O::Conflict, "already_saved", "The run ID " + work.runID + " is already stored" );
          US_RunImportSave::Scope scope( &c );
          if ( !scope.begin( error ) )
             return failed( error );
-         status = work.exp.saveToDB_auto( false, &c, work.speedsteps, work.exp.invID );
-         if ( status != IUS_DB2::OK )
-            return failed( QString( "The experiment could not be saved (%1): %2" ).arg( status ).arg( c.lastError() ) );
-         const QString written = US_ConvertIO::writeRawDataToDB( work.exp, work.outTrip, resDir, &c );
-         if ( !written.isEmpty() )
-            return failed( "The raw data could not be saved: " + written );
-         const int timestateID = US_TimeState::dbCreate( &c, work.exp.expID, tmst );
-         if ( timestateID <= 0 || US_TimeState::dbUpload( &c, timestateID, tmst ) != IUS_DB2::OK )
-            return failed( "The time state could not be saved: " + c.lastError() );
-
-         // record_import_status
-         QMap<QString, QString>     dropOps;
-         QMap<QString, QStringList> dropItems;
-         if ( !work.dropped.isEmpty() )
+         int        statusID    = c.functionQuery( QStringList() << "get_autoflowStatus_id" << QString::number( autoflowID ) );
+         int        intensityID = 0;
+         QJsonArray passOut;
+         for ( ImportWork& pw : run.passes )
          {
-            dropOps[ "Selected Channel" ]   = decision.dropComment;
-            dropItems[ "Selected Channel" ] = work.dropped;
-         }
-         const QString statusJson = US_GmpImportCalc::importStatusJson( actorRow, work.automaticReference, comment, dropOps,
-                                                                        dropItems, work.scanDifferences );
-         const QString runTypeKey = work.runType == "IP" ? "IP" : "RI";
-         int           statusID   = c.functionQuery( QStringList() << "get_autoflowStatus_id" << QString::number( autoflowID ) );
-         if ( statusID <= 0 )
-            statusID = c.functionQuery( QStringList() << "new_autoflowStatus" + runTypeKey + "_record"
-                                                      << QString::number( autoflowID ) << statusJson );
-         else
-            c.query( QStringList() << "update_autoflowStatus" + runTypeKey + "_record" << QString::number( statusID )
-                                   << QString::number( autoflowID ) << statusJson );
-         if ( statusID <= 0 || c.lastErrno() != IUS_DB2::OK )
-            return failed( "The import status record could not be saved: " + c.lastError() );
+            const QString resDir = QDir( opDir ).filePath( "results/" + pw.runID ) + "/";
+            QDir().mkpath( resDir );
 
-         // update_autoflow_record_atLimsImport
-         int intensityID = 0;
-         if ( !work.intensityJson.isEmpty() )
-         {
-            intensityID = c.functionQuery( QStringList() << "new_autoflow_intensity_record" << QString::number( autoflowID )
-                                                         << work.intensityJson );
-            if ( intensityID < 1 )
-               return failed( "The intensity record could not be saved: " + c.lastError() );
+            // The dropped triples' report items (saveUS3).
+            const US_AutoflowRecords::Details reports = channelReports( aprofileXml, pw.runType, run.passes.size() > 1 );
+            for ( auto ch = reports.constBegin(); ch != reports.constEnd(); ++ch )
+            {
+               for ( const QString& rID : ch.value().split( "," ) )
+               {
+                  QString     wavelength;
+                  QStringList q( "get_report_info_by_id" );
+                  q << rID;
+                  c.query( q );
+                  while ( c.lastErrno() == IUS_DB2::OK && c.next() )
+                     wavelength = c.value( 5 ).toString();
+                  for ( const US_Convert::TripleInfo& t : pw.allTrip )
+                  {
+                     const QString desc = QString( t.tripleDesc ).replace( " / ", "" );
+                     if ( t.excluded && desc.contains( ch.key() ) && desc.contains( wavelength ) && !wavelength.isEmpty() )
+                     {
+                        c.query( QStringList() << "update_autoflow_report_at_import" << rID << "YES" );
+                        if ( c.lastErrno() != IUS_DB2::OK )
+                           return failed( "The report of a dropped triple was not updated: " + c.lastError() );
+                     }
+                  }
+               }
+            }
+
+            // saveUS3DB
+            int status = US_ConvertIO::checkDiskData_auto( pw.exp, pw.outTrip, &c );
+            if ( status != IUS_DB2::OK && status != IUS_DB2::NO_RAWDATA )
+               return failed( QString( "The run's investigator, operator, rotor or data is not consistent (%1): %2" )
+                                 .arg( status )
+                                 .arg( c.lastError() ) );
+            QVector<US_Convert::Excludes> excludes( pw.allData.size() );
+            if ( US_Convert::saveToDisk( pw.outData, pw.outTrip, excludes, pw.runType, pw.runID, resDir, false ) !=
+                    US_Convert::OK ||
+                 pw.exp.saveToDisk( pw.outTrip, pw.runType, pw.runID, resDir, pw.speedsteps ) != US_Convert::OK ||
+                 ( pw.reference && pw.exp.saveRIDisk( pw.runID, resDir ) != US_Convert::OK ) )
+               return failed( "The run's files could not be written" );
+            const QString tmst = resDir + pw.runID + ".time_state.tmst";
+            const QString from = pw.storedTmst();
+            QFile::copy( from, tmst );
+            QFile::copy( QString( from ).section( ".", 0, -2 ) + ".xml", resDir + pw.runID + ".time_state.xml" );
+            if ( pw.exp.checkRunID_auto( pw.exp.invID, &c ) == IUS_DB2::OK )
+               return R::make( O::Conflict, "already_saved", "The run ID " + pw.runID + " is already stored" );
+            status = pw.exp.saveToDB_auto( false, &c, pw.speedsteps, pw.exp.invID );
+            if ( status != IUS_DB2::OK )
+               return failed( QString( "The experiment could not be saved (%1): %2" ).arg( status ).arg( c.lastError() ) );
+            const QString written = US_ConvertIO::writeRawDataToDB( pw.exp, pw.outTrip, resDir, &c );
+            if ( !written.isEmpty() )
+               return failed( "The raw data could not be saved: " + written );
+            const int timestateID = US_TimeState::dbCreate( &c, pw.exp.expID, tmst );
+            if ( timestateID <= 0 || US_TimeState::dbUpload( &c, timestateID, tmst ) != IUS_DB2::OK )
+               return failed( "The time state could not be saved: " + c.lastError() );
+
+            // record_import_status
+            QMap<QString, QString>     dropOps;
+            QMap<QString, QStringList> dropItems;
+            if ( !pw.dropped.isEmpty() )
+            {
+               dropOps[ "Selected Channel" ]   = decision.dropComment;
+               dropItems[ "Selected Channel" ] = pw.dropped;
+            }
+            const QString statusJson = US_GmpImportCalc::importStatusJson( actorRow, pw.automaticReference, comment, dropOps,
+                                                                           dropItems, pw.scanDifferences );
+            const QString runTypeKey = pw.runType == "IP" ? "IP" : "RI";
+            if ( statusID <= 0 )
+               statusID = c.functionQuery( QStringList() << "new_autoflowStatus" + runTypeKey + "_record"
+                                                         << QString::number( autoflowID ) << statusJson );
+            else
+               c.query( QStringList() << "update_autoflowStatus" + runTypeKey + "_record" << QString::number( statusID )
+                                      << QString::number( autoflowID ) << statusJson );
+            if ( statusID <= 0 || c.lastErrno() != IUS_DB2::OK )
+               return failed( "The import status record could not be saved: " + c.lastError() );
+
+            // update_autoflow_record_atLimsImport: the intensity of the intensity pass
+            if ( !pw.intensityJson.isEmpty() )
+            {
+               intensityID = c.functionQuery( QStringList() << "new_autoflow_intensity_record" << QString::number( autoflowID )
+                                                            << pw.intensityJson );
+               if ( intensityID < 1 )
+                  return failed( "The intensity record could not be saved: " + c.lastError() );
+            }
+
+            QList<QStringList> back;
+            if ( !w.read( QString( "SELECT COUNT(*) FROM rawData WHERE experimentID = %1" ).arg( pw.exp.expID ), 1, back ) ||
+                 back.isEmpty() || back[ 0 ][ 0 ].toInt() != pw.outTrip.size() )
+               return failed( "The raw data did not read back as written" );
+
+            QJsonArray kept;
+            for ( const US_Convert::TripleInfo& t : pw.outTrip )
+               kept.append( QJsonObject{ { "triple", t.tripleDesc },
+                                         { "raw_data_guid", US_Util::uuid_unparse( (unsigned char*)t.tripleGUID ) } } );
+            QJsonObject po{ { "run_id", pw.runID },
+                            { "data_type", pw.runType },
+                            { "experiment_id", pw.exp.expID },
+                            { "experiment_guid", pw.exp.expGUID },
+                            { "triples", kept },
+                            { "dropped_channels", stringArray( pw.dropped ) },
+                            { "timestate_id", timestateID } };
+            if ( pw.reference )
+               po.insert( "reference", QJsonObject{ { "automatic", pw.automaticReference },
+                                                    { "center", pw.referenceCenter },
+                                                    { "intensity", pw.intensityJson } } );
+            passOut.append( po );
          }
-         if ( !w.call( QStringList() << "update_autoflow_at_lims_import_from" << work.runID << QString::number( intensityID )
+
+         const QString filename = run.filename();
+         if ( !w.call( QStringList() << "update_autoflow_at_lims_import_from" << filename << QString::number( intensityID )
                                      << QString::number( statusID ) << QString::number( autoflowID ) << "EDITING" ) )
             return fromUnit( w );
-
-         // Read back what was written.
          QList<QStringList> back;
-         if ( !w.read( QString( "SELECT COUNT(*) FROM rawData WHERE experimentID = %1" ).arg( work.exp.expID ), 1, back ) ||
-              back.isEmpty() || back[ 0 ][ 0 ].toInt() != work.outTrip.size() )
-            return failed( "The raw data did not read back as written" );
          if ( !w.read( QString( "SELECT status, filename FROM autoflow WHERE ID = %1" ).arg( autoflowID ), 2, back ) ||
-              back.isEmpty() || back[ 0 ][ 0 ] != "EDIT_DATA" || back[ 0 ][ 1 ] != work.runID )
+              back.isEmpty() || back[ 0 ][ 0 ] != "EDIT_DATA" || back[ 0 ][ 1 ] != filename )
             return failed( "The run did not move to EDIT_DATA" );
 
-         QJsonArray kept;
-         for ( const US_Convert::TripleInfo& t : work.outTrip )
-            kept.append( QJsonObject{ { "triple", t.tripleDesc },
-                                      { "raw_data_guid", US_Util::uuid_unparse( (unsigned char*)t.tripleGUID ) } } );
          QJsonObject data{ { "autoflow_id", autoflowID },
-                           { "run_id", work.runID },
-                           { "experiment_id", work.exp.expID },
-                           { "experiment_guid", work.exp.expGUID },
-                           { "triples", kept },
-                           { "dropped_channels", stringArray( work.dropped ) },
+                           { "filename", filename },
                            { "intensity_id", intensityID },
                            { "status_id", statusID },
-                           { "timestate_id", timestateID },
                            { "status", "EDIT_DATA" },
                            { "version", QString::fromLatin1( version ) } };
-         if ( work.reference )
-            data.insert( "reference", QJsonObject{ { "automatic", work.automaticReference },
-                                                   { "center", work.referenceCenter },
-                                                   { "intensity", work.intensityJson } } );
+         if ( passOut.size() == 1 )
+         {
+            // A run of one optics keeps its fields at the top level, as before
+            const QJsonObject po = passOut[ 0 ].toObject();
+            for ( auto it = po.constBegin(); it != po.constEnd(); ++it )
+               if ( it.key() != "data_type" )
+                  data.insert( it.key(), it.value() );
+         }
+         else
+            data.insert( "passes", passOut );
          outcome = R::make( O::Completed, "", "The import was saved", data );
          if ( !scope.commit( error ) || !w.setReceipt( outcome.toJson() ) || !w.commit() )
             return fromUnit( w );
@@ -858,12 +1015,11 @@ US_GmpAutoflowResult US_GmpAutoflowStore::importOnce( const QUuid& operationID, 
 // ---------------------------------------------------------------------------
 // Edit
 
-//! What the edit computes from the run's stored data and its analysis profile.
-struct US_GmpAutoflowStore::EditWork
+namespace
 {
-   US_AutoflowRecords::Details        details;
-   US_GmpEditCalc::Profile            profile;
-   QByteArray                         profileSha;
+//! One optics type's stored data and its automatic edits.
+struct EditPass
+{
    QString                            runID;
    QString                            dataType;
    QStringList                        files;
@@ -877,10 +1033,31 @@ struct US_GmpAutoflowStore::EditWork
    QList<double>                      bottoms;
    QMap<QString, bool>                automatic;
    QMap<QString, QString>             reasons;
-   QList<US_GmpEditCalc::Request>     requests;
+};
+
+//! An analysis request and the run ID of the optics it names.
+struct EditRequest
+{
+   US_GmpEditCalc::Request request;
+   QString                 runID;
+};
+} // namespace
+
+//! What the edit computes from the run's stored data and its analysis profile.
+struct US_GmpAutoflowStore::EditWork
+{
+   US_AutoflowRecords::Details        details;
+   US_GmpEditCalc::Profile            profile;
+   QByteArray                         profileSha;
+   QString                            filename; //!< the run's filename: one run ID, or "base-IP,base-RI"
+   QList<EditPass>                    passes;
+   QList<EditRequest>                 requests;
    QByteArray                         version;
 
    bool build( IUS_DB2& db, int autoflowID, const US_GmpEditDecision& decision, const QString& dir, R& result );
+   //! Reads one run ID's stored data and computes its edits.
+   bool buildPass( IUS_DB2& db, const QString& runID, const US_GmpEditDecision& decision, const QString& dir,
+                   EditPass& p, QStringList& rawShas, R& result );
    QJsonObject preview() const;
 };
 
@@ -905,10 +1082,22 @@ bool US_GmpAutoflowStore::EditWork::build( IUS_DB2& db, int autoflowID, const US
       result = refused( "unsupported", kind );
       return false;
    }
-   runID = details.value( "filename" );
-   if ( runID.isEmpty() || runID.contains( "," ) )
+
+   // load_auto: a combined run is edited one optics type at a time, in the order of its run IDs
+   filename = details.value( "filename" );
+   QStringList runIDs;
+   if ( filename.contains( "," ) && filename.contains( "IP" ) && filename.contains( "RI" ) )
    {
-      result = refused( "unsupported", "The run has no single imported data set" );
+      QMap<QString, int> ordered;
+      for ( const QString& r : filename.split( "," ) )
+         ordered.insert( r, 1 );
+      runIDs = ordered.keys();
+   }
+   else if ( !filename.isEmpty() && !filename.contains( "," ) )
+      runIDs << filename;
+   if ( runIDs.isEmpty() )
+   {
+      result = refused( "unsupported", "The run has no imported data set the helper edits" );
       return false;
    }
 
@@ -930,6 +1119,57 @@ bool US_GmpAutoflowStore::EditWork::build( IUS_DB2& db, int autoflowID, const US
    QXmlStreamReader xmli( xml );
    US_GmpEditCalc::readProfile( xmli, profile );
 
+   QStringList rawShas;
+   for ( const QString& runID : runIDs )
+   {
+      EditPass p;
+      if ( !buildPass( db, runID, decision, QDir( dir ).filePath( runID ), p, rawShas, result ) )
+         return false;
+      passes << p;
+   }
+
+   // A person's meniscus names a triple of one of the passes.
+   for ( auto it = decision.meniscus.constBegin(); it != decision.meniscus.constEnd(); ++it )
+   {
+      bool known = false;
+      for ( const EditPass& p : passes )
+         known = known || p.names.contains( it.key() );
+      if ( !known )
+      {
+         result = R::make( O::Invalid, "invalid", "There is no triple " + it.key(), QJsonObject{ { "field", "triples" } } );
+         return false;
+      }
+   }
+
+   // write_auto: the requests of every pass's triples, interference ones named "2.A.Interference"
+   QStringList allNames;
+   for ( const EditPass& p : passes )
+   {
+      for ( const QString& n : p.names )
+         allNames << ( p.dataType == "IP" ? n.section( ".", 0, 1 ) + ".Interference" : n );
+   }
+   const QString base = runIDs.size() > 1 ? runIDs[ 0 ].left( runIDs[ 0 ].lastIndexOf( '-' ) ) : QString();
+   for ( const US_GmpEditCalc::Request& r :
+         US_GmpEditCalc::analysisRequests( allNames, QString(), profile, details.value( "dataSource" ) ) )
+      requests << EditRequest{ r, runIDs.size() > 1 ? base + ( r.triple.contains( "Interference" ) ? "-IP" : "-RI" )
+                                                    : runIDs[ 0 ] };
+
+   QJsonObject v{ { "autoflow_id", autoflowID },
+                  { "status", details.value( "status" ) },
+                  { "filename", filename },
+                  { "aprofile", details.value( "aprofileguid" ) },
+                  { "aprofile_sha256", QString::fromLatin1( profileSha ) },
+                  { "investigator", details.value( "invID_passed" ) },
+                  { "raw", stringArray( rawShas ) } };
+   version = sha256( QJsonDocument( v ).toJson( QJsonDocument::Compact ) );
+   return true;
+}
+
+bool US_GmpAutoflowStore::EditWork::buildPass( IUS_DB2& db, const QString& runID, const US_GmpEditDecision& decision,
+                                               const QString& dir, EditPass& p, QStringList& rawShas, R& result )
+{
+   p.runID = runID;
+
    // scan_db_auto and load_db_auto
    QList<QStringList> raws;
    {
@@ -942,11 +1182,10 @@ bool US_GmpAutoflowStore::EditWork::build( IUS_DB2& db, int autoflowID, const US
    std::sort( raws.begin(), raws.end(), []( const QStringList& a, const QStringList& b ) { return a[ 1 ] < b[ 1 ]; } );
    if ( raws.isEmpty() )
    {
-      result = refused( "no_data", "The run's imported data was not found" );
+      result = refused( "no_data", "The run's imported data was not found: " + runID );
       return false;
    }
    QDir().mkpath( dir );
-   QStringList rawShas;
    for ( const QStringList& r : raws )
    {
       const QString path = QDir( dir ).filePath( r[ 1 ] );
@@ -957,141 +1196,194 @@ bool US_GmpAutoflowStore::EditWork::build( IUS_DB2& db, int autoflowID, const US
          result = failed( "The stored data could not be read: " + r[ 1 ] );
          return false;
       }
-      rawIDs << r[ 0 ].toInt();
-      files << r[ 1 ];
-      rawGuids << r[ 2 ];
-      data << rdata;
-      triples << QString( r[ 1 ] ).section( ".", -4, -2 ).replace( ".", " / " );
-      names << QString( r[ 1 ] ).section( ".", -4, -2 );
+      p.rawIDs << r[ 0 ].toInt();
+      p.files << r[ 1 ];
+      p.rawGuids << r[ 2 ];
+      p.data << rdata;
+      p.triples << QString( r[ 1 ] ).section( ".", -4, -2 ).replace( ".", " / " );
+      p.names << QString( r[ 1 ] ).section( ".", -4, -2 );
       rawShas << r[ 0 ] + " " + r[ 2 ] + " " + fileSha256( path );
    }
-   char chtype[ 3 ] = { 'R', 'A', '\0' };
-   strncpy( chtype, data[ 0 ].type, 2 );
-   dataType = QString( chtype ).left( 2 );
-   if ( dataType != "RI" && dataType != "RA" && dataType != "IP" )
+   p.dataType = QString::fromLatin1( p.data[ 0 ].type, 2 );
+   if ( p.dataType != "RI" && p.dataType != "RA" && p.dataType != "IP" )
    {
-      result = refused( "unsupported", "Data of type " + dataType + " is edited at the desktop" );
+      result = refused( "unsupported", "Data of type " + p.dataType + " is edited at the desktop" );
       return false;
    }
-   if ( dataType == "IP" )
-   {
-      result = refused( "unsupported", "Interference data is edited at the desktop" );
-      return false;
-   }
+   const bool ip = ( p.dataType == "IP" );
 
    // process_optics_auto: the profile's range end and exclusions, then the automatic edit
    QList<double>      dataEnds;
    QList<QStringList> exclusions;
+   QList<double>      volumes;
    const QString      source = details.value( "dataSource" );
-   for ( const QString& t : triples )
+   for ( const QString& t : p.triples )
    {
-      const QString key = US_GmpEditCalc::channelKey( t, source );
-      dataEnds << US_GmpEditCalc::channelEntry( profile.channelParms, key ).value( 1 ).toDouble();
+      const QString     key   = US_GmpEditCalc::channelKey( t, source );
+      const QStringList parms = US_GmpEditCalc::channelEntry( profile.channelParms, key );
+      volumes << parms.value( 0 ).toDouble();
+      dataEnds << parms.value( 1 ).toDouble();
       exclusions << US_GmpEditCalc::scanExclusion( profile, key );
    }
    double plateau = 0.0;
-   edits          = US_GmpEditCalc::automaticEdits( data, triples, dataEnds, exclusions, false, plateau );
+   if ( !ip )
+      p.edits = US_GmpEditCalc::automaticEdits( p.data, p.triples, dataEnds, exclusions, false, plateau );
+   else
+   {
+      // read_centerpiece_names_from_protocol and read_centerpiece_params
+      QString protocolXml;
+      US_ProtocolUtil::read_record_auto( details.value( "protocolName" ), details.value( "invID_passed" ).toInt(),
+                                         &protocolXml, nullptr, &db );
+      if ( protocolXml.isEmpty() )
+      {
+         result = failed( "The run's protocol could not be read" );
+         return false;
+      }
+      const QStringList            names = US_GmpEditCalc::centerpieceNames( protocolXml, p.triples );
+      QList<US_GmpEditCalc::Geometry> geometries;
+      for ( int trx = 0; trx < p.triples.size(); trx++ )
+      {
+         QString id;
+         db.query( QStringList( "get_abstractCenterpiece_names" ) );
+         while ( db.next() )
+         {
+            if ( id.isEmpty() && db.value( 1 ).toString() == names[ trx ] )
+               id = db.value( 0 ).toString();
+         }
+         US_GmpEditCalc::Geometry g;
+         if ( !id.isEmpty() )
+         {
+            db.query( QStringList() << "get_abstractCenterpiece_info" << id );
+            if ( db.next() )
+            {
+               g.bottom     = db.value( 3 ).toDouble();
+               g.pathlength = db.value( 6 ).toDouble();
+               g.angle      = db.value( 7 ).toDouble();
+            }
+         }
+         if ( g.bottom <= 0.0 || g.pathlength <= 0.0 || g.angle <= 0.0 )
+         {
+            result = failed( "The centerpiece of " + p.triples[ trx ] + " could not be read: " + names[ trx ] );
+            return false;
+         }
+         g.volume = volumes[ trx ];
+         geometries << g;
+      }
+      p.edits = US_GmpEditCalc::automaticInterferenceEdits( p.data, p.triples, dataEnds, exclusions, geometries, plateau );
+   }
 
    // A person's meniscus replaces the automatic one, and moves the left end of the range.
    for ( auto it = decision.meniscus.constBegin(); it != decision.meniscus.constEnd(); ++it )
    {
-      const int trx = names.indexOf( it.key() );
+      const int trx = p.names.indexOf( it.key() );
       if ( trx < 0 )
-      {
-         result = R::make( O::Invalid, "invalid", "There is no triple " + it.key(), QJsonObject{ { "field", "triples" } } );
-         return false;
-      }
+         continue;
       if ( decision.reasons.value( it.key() ).trimmed().isEmpty() )
       {
          result = R::make( O::Invalid, "invalid", "A reason is required to change the meniscus of " + it.key(),
                            QJsonObject{ { "field", "reason" }, { "triple", it.key() } } );
          return false;
       }
-      US_GmpEditCalc::TripleEdit& e   = edits[ trx ];
-      e.meniscus                      = it.value();
-      e.rangeLeft                     = e.meniscus + US_GmpEditCalc::kRangeLeftOffset;
-      const US_GmpEditCalc::Finish f  = US_GmpEditCalc::finish( data[ trx ], e.rangeLeft, e.rangeRight, e.plateau, false );
-      e.baseline                      = f.baseline;
-      e.baselineOd                    = f.baselineOd;
-      e.automatic                     = false;
+      US_GmpEditCalc::TripleEdit& e = p.edits[ trx ];
+      e.meniscus                    = it.value();
+      e.rangeLeft                   = e.meniscus + US_GmpEditCalc::kRangeLeftOffset;
+      if ( ip )
+         US_GmpEditCalc::finishInterference( p.data[ trx ], e, e.plateau );
+      else
+      {
+         const US_GmpEditCalc::Finish f = US_GmpEditCalc::finish( p.data[ trx ], e.rangeLeft, e.rangeRight, e.plateau, false );
+         e.baseline                     = f.baseline;
+         e.baselineOd                   = f.baselineOd;
+      }
+      e.automatic = false;
       US_GmpEditCalc::asStored( e );
    }
-   for ( int trx = 0; trx < edits.size(); trx++ )
+   for ( int trx = 0; trx < p.edits.size(); trx++ )
    {
-      const QString why = US_GmpEditCalc::checkEdit( edits[ trx ] );
+      const QString why = US_GmpEditCalc::checkEdit( p.edits[ trx ] );
       if ( !why.isEmpty() )
       {
-         result = R::make( O::Invalid, "invalid", names[ trx ] + ": " + why,
-                           QJsonObject{ { "field", "meniscus" }, { "triple", names[ trx ] } } );
+         result = R::make( O::Invalid, "invalid", p.names[ trx ] + ": " + why,
+                           QJsonObject{ { "field", "meniscus" }, { "triple", p.names[ trx ] } } );
          return false;
       }
-      const QStringList& x = edits[ trx ].scanExclusion;
-      excludes << US_GmpEditCalc::excludedScans( data[ trx ].scanCount(), x.value( 0 ).toInt(), x.value( 1 ).toInt(),
-                                                 x.value( 2 ).toInt() );
-      automatic[ triples[ trx ] ] = edits[ trx ].automatic;
-      if ( !edits[ trx ].automatic )
-         reasons[ triples[ trx ] ] = decision.reasons.value( names[ trx ] );
+      const QStringList& x = p.edits[ trx ].scanExclusion;
+      p.excludes << US_GmpEditCalc::excludedScans( p.data[ trx ].scanCount(), x.value( 0 ).toInt(), x.value( 1 ).toInt(),
+                                                   x.value( 2 ).toInt() );
+      p.automatic[ p.triples[ trx ] ] = p.edits[ trx ].automatic;
+      if ( !p.edits[ trx ].automatic )
+         p.reasons[ p.triples[ trx ] ] = decision.reasons.value( p.names[ trx ] );
 
       // write_triple_auto: the bottom from the stored run
       US_SimulationParameters simparams;
-      simparams.initFromData( &db, data[ trx ], details.value( "invID_passed" ).toInt(), false, runID, dataType );
-      bottoms << simparams.bottom;
+      simparams.initFromData( &db, p.data[ trx ], details.value( "invID_passed" ).toInt(), false, runID, p.dataType );
+      p.bottoms << simparams.bottom;
    }
-
-   requests = US_GmpEditCalc::analysisRequests( names, dataType, profile, source );
-
-   QJsonObject v{ { "autoflow_id", autoflowID },
-                  { "status", details.value( "status" ) },
-                  { "filename", runID },
-                  { "aprofile", details.value( "aprofileguid" ) },
-                  { "aprofile_sha256", QString::fromLatin1( profileSha ) },
-                  { "investigator", details.value( "invID_passed" ) },
-                  { "raw", stringArray( rawShas ) } };
-   version = sha256( QJsonDocument( v ).toJson( QJsonDocument::Compact ) );
    return true;
 }
 
 QJsonObject US_GmpAutoflowStore::EditWork::preview() const
 {
-   QJsonArray ts;
-   for ( int trx = 0; trx < edits.size(); trx++ )
+   QJsonArray ps;
+   for ( const EditPass& p : passes )
    {
-      const US_GmpEditCalc::TripleEdit& e = edits[ trx ];
-      QList<int>                        included;
-      for ( int ss = 0; ss < data[ trx ].scanData.size(); ss++ )
+      QJsonArray ts;
+      for ( int trx = 0; trx < p.edits.size(); trx++ )
       {
-         if ( !excludes[ trx ].contains( ss ) )
-            included << ss;
+         const US_GmpEditCalc::TripleEdit& e = p.edits[ trx ];
+         QList<int>                        included;
+         for ( int ss = 0; ss < p.data[ trx ].scanData.size(); ss++ )
+         {
+            if ( !p.excludes[ trx ].contains( ss ) )
+               included << ss;
+         }
+         QJsonObject t{ { "triple", p.names[ trx ] },
+                        { "file", p.files[ trx ] },
+                        { "raw_data_id", p.rawIDs[ trx ] },
+                        { "scans", int( p.data[ trx ].scanData.size() ) },
+                        { "excluded_scans", intArray( p.excludes[ trx ] ) },
+                        { "included_scans", intArray( included ) },
+                        { "scan_exclusion", stringArray( e.scanExclusion ) },
+                        { "meniscus", e.meniscus },
+                        { "automatic_meniscus", e.automatic },
+                        { "data_left", e.rangeLeft },
+                        { "data_right", e.rangeRight },
+                        { "plateau", e.plateau },
+                        { "baseline", e.baseline },
+                        { "baseline_od", e.baselineOd },
+                        { "bottom", p.bottoms[ trx ] },
+                        { "od_limit", US_GmpEditCalc::kOdLimit } };
+         if ( e.interference )
+            t.insert( "air_gap", QJsonObject{ { "left", e.airGapLeft },
+                                              { "right", e.airGapRight },
+                                              { "tolerance", US_GmpEditCalc::kFringeTolerance } } );
+         ts.append( t );
       }
-      ts.append( QJsonObject{ { "triple", names[ trx ] },
-                              { "file", files[ trx ] },
-                              { "raw_data_id", rawIDs[ trx ] },
-                              { "scans", int( data[ trx ].scanData.size() ) },
-                              { "excluded_scans", intArray( excludes[ trx ] ) },
-                              { "included_scans", intArray( included ) },
-                              { "scan_exclusion", stringArray( e.scanExclusion ) },
-                              { "meniscus", e.meniscus },
-                              { "automatic_meniscus", e.automatic },
-                              { "data_left", e.rangeLeft },
-                              { "data_right", e.rangeRight },
-                              { "plateau", e.plateau },
-                              { "baseline", e.baseline },
-                              { "baseline_od", e.baselineOd },
-                              { "bottom", bottoms[ trx ] },
-                              { "od_limit", US_GmpEditCalc::kOdLimit } } );
+      ps.append( QJsonObject{ { "run_id", p.runID },
+                              { "data_type", p.dataType },
+                              { "units", QJsonObject{ { "radius", "cm" }, { "reading", p.dataType == "IP" ? "fringes" : "OD" } } },
+                              { "triples", ts } } );
    }
    QJsonArray rq;
-   for ( const US_GmpEditCalc::Request& r : requests )
-      rq.append( QJsonObject{ { "triple", r.triple },
-                              { "to_process", QJsonDocument::fromJson( r.json.toUtf8() ).object().value( "to_process" ) },
-                              { "stages", r.stages } } );
-   return QJsonObject{ { "run_id", runID },
-                       { "data_type", dataType },
-                       { "aprofile", details.value( "aprofileguid" ) },
-                       { "units", QJsonObject{ { "radius", "cm" }, { "reading", "OD" } } },
-                       { "triples", ts },
-                       { "requests", rq },
-                       { "version", QString::fromLatin1( version ) } };
+   for ( const EditRequest& r : requests )
+      rq.append( QJsonObject{ { "triple", r.request.triple },
+                              { "run_id", r.runID },
+                              { "to_process", QJsonDocument::fromJson( r.request.json.toUtf8() ).object().value( "to_process" ) },
+                              { "stages", r.request.stages } } );
+   QJsonObject o{ { "filename", filename },
+                  { "aprofile", details.value( "aprofileguid" ) },
+                  { "passes", ps },
+                  { "requests", rq },
+                  { "version", QString::fromLatin1( version ) } };
+   // A single pass is also given at the top level, as before
+   if ( passes.size() == 1 )
+   {
+      o.insert( "run_id", ps[ 0 ].toObject().value( "run_id" ) );
+      o.insert( "data_type", ps[ 0 ].toObject().value( "data_type" ) );
+      o.insert( "units", ps[ 0 ].toObject().value( "units" ) );
+      o.insert( "triples", ps[ 0 ].toObject().value( "triples" ) );
+   }
+   return o;
 }
 
 QByteArray US_GmpAutoflowStore::editSha256( int autoflowID, const US_GmpAutoflowActor& actor, const QByteArray& version,
@@ -1209,7 +1501,7 @@ US_GmpAutoflowResult US_GmpAutoflowStore::editOnce( const QUuid& operationID, in
          return refused( "unauthorized", error );
       if ( runRow.isEmpty() || runRow[ 0 ][ 0 ] != "EDIT_DATA" )
          outcome = R::make( O::Conflict, "already_saved", "The run's edits were already saved; review the run again" );
-      else if ( runRow[ 0 ][ 1 ] != work.runID || runRow[ 0 ][ 2 ] != work.details.value( "aprofileguid" ) ||
+      else if ( runRow[ 0 ][ 1 ] != work.filename || runRow[ 0 ][ 2 ] != work.details.value( "aprofileguid" ) ||
                 runRow[ 0 ][ 3 ] != work.details.value( "invID_passed" ) )
          return R::make( O::Conflict, "changed", "The run changed after it was reviewed; review it again" );
       else if ( !stage.isEmpty() && stage[ 0 ][ 0 ] == "STARTED" )
@@ -1226,71 +1518,104 @@ US_GmpAutoflowResult US_GmpAutoflowStore::editOnce( const QUuid& operationID, in
          const QString stamp = QDateTime::currentDateTimeUtc().toString( "yyMMddhhmm" );
          if ( !w.exec( QString( "UPDATE autoflowStages SET editing = 'STARTED' WHERE autoflowID = %1" ).arg( autoflowID ) ) )
             return fromUnit( w );
-         QJsonArray    edits;
-         QStringList   editIDs;
-         for ( int trx = 0; trx < work.edits.size(); trx++ )
-         {
-            const US_GmpEditCalc::TripleEdit& e = work.edits[ trx ];
-            US_GmpEditCalc::EditFile          f;
-            f.expType      = "Velocity";
-            f.runID        = work.runID;
-            f.editGUID     = US_Util::new_guid();
-            f.rawGUID      = work.rawGuids[ trx ];
-            f.triple       = work.triples[ trx ];
-            f.excludes     = work.excludes[ trx ];
-            f.meniscus     = e.meniscus;
-            f.bottom       = work.bottoms[ trx ];
-            f.rangeLeft    = e.rangeLeft;
-            f.rangeRight   = e.rangeRight;
-            f.plateau      = e.plateau;
-            f.baseline     = e.baseline;
-            f.removeSpikes = e.spikes;
-            const QString    label    = US_GmpEditCalc::editLabel( stamp, trx );
-            const QString    filename = US_GmpEditCalc::editFileName( work.files[ trx ], label );
-            const QByteArray xml      = US_GmpEditCalc::editXml( f );
-            const QString    path     = QDir( opDir ).filePath( filename );
-            QFile            out( path );
-            if ( !out.open( QIODevice::WriteOnly ) || out.write( xml ) != xml.size() )
-               return failed( "The edit file could not be written: " + filename );
-            out.close();
-            int                            rawDataID = -1;
-            int                            editID    = 0;
-            US_ConvertIO::EditedDataRecord record;
-            if ( US_ConvertIO::findRawDataId( &c, f.rawGUID, rawDataID, error ) != IUS_DB2::OK )
-               return failed( error );
-            record.rawDataID = rawDataID;
-            record.editGUID  = f.editGUID;
-            record.label     = work.runID;
-            record.filename  = filename;
-            if ( US_ConvertIO::createEditedData( &c, record, editID, error ) != IUS_DB2::OK ||
-                 US_ConvertIO::uploadEditedDataBlob( &c, editID, path, error ) != IUS_DB2::OK )
-               return failed( error );
-            editIDs << QString::number( editID );
-            edits.append( QJsonObject{ { "triple", work.names[ trx ] },
-                                       { "edit_id", editID },
-                                       { "edit_guid", f.editGUID },
-                                       { "filename", filename },
-                                       { "sha256", QString::fromLatin1( sha256( xml ) ) } } );
-         }
-
-         // record_edit_status
-         const QString statusJson = US_GmpEditCalc::editStatusJson( actorRow, comment, work.automatic, work.reasons );
-         int           statusID   = runRow[ 0 ][ 4 ].toInt();
+         int statusID = runRow[ 0 ][ 4 ].toInt();
          if ( statusID <= 0 )
             statusID = c.functionQuery( QStringList() << "get_autoflowStatus_id" << QString::number( autoflowID ) );
          if ( statusID <= 0 )
             return failed( "The run has no status record" );
-         c.query( QStringList() << "update_autoflowStatusEditRI_record" << QString::number( statusID )
-                                << QString::number( autoflowID ) << statusJson );
-         if ( c.lastErrno() != IUS_DB2::OK )
-            return failed( "The edit status record could not be saved: " + c.lastError() );
+         QJsonArray  edits;
+         QStringList editIDs;
+         for ( const EditPass& p : work.passes )
+         {
+            for ( int trx = 0; trx < p.edits.size(); trx++ )
+            {
+               const US_GmpEditCalc::TripleEdit& e = p.edits[ trx ];
+               US_GmpEditCalc::EditFile          f;
+               f.expType      = "Velocity";
+               f.runID        = p.runID;
+               f.editGUID     = US_Util::new_guid();
+               f.rawGUID      = p.rawGuids[ trx ];
+               f.triple       = p.triples[ trx ];
+               f.excludes     = p.excludes[ trx ];
+               f.meniscus     = e.meniscus;
+               f.bottom       = p.bottoms[ trx ];
+               f.rangeLeft    = e.rangeLeft;
+               f.rangeRight   = e.rangeRight;
+               f.plateau      = e.plateau;
+               f.baseline     = e.baseline;
+               f.removeSpikes = e.spikes;
+               f.interference = e.interference;
+               f.airGapLeft   = e.airGapLeft;
+               f.airGapRight  = e.airGapRight;
+               const QString    label    = US_GmpEditCalc::editLabel( stamp, trx );
+               const QString    filename = US_GmpEditCalc::editFileName( p.files[ trx ], label );
+               const QByteArray xml      = US_GmpEditCalc::editXml( f );
+               const QString    path     = QDir( opDir ).filePath( filename );
+               QDir().mkpath( opDir );
+               QFile out( path );
+               if ( !out.open( QIODevice::WriteOnly ) || out.write( xml ) != xml.size() )
+                  return failed( "The edit file could not be written: " + filename );
+               out.close();
+               int                            rawDataID = -1;
+               int                            editID    = 0;
+               US_ConvertIO::EditedDataRecord record;
+               if ( US_ConvertIO::findRawDataId( &c, f.rawGUID, rawDataID, error ) != IUS_DB2::OK )
+                  return failed( error );
+               record.rawDataID = rawDataID;
+               record.editGUID  = f.editGUID;
+               record.label     = p.runID;
+               record.filename  = filename;
+               if ( US_ConvertIO::createEditedData( &c, record, editID, error ) != IUS_DB2::OK ||
+                    US_ConvertIO::uploadEditedDataBlob( &c, editID, path, error ) != IUS_DB2::OK )
+                  return failed( error );
+               editIDs << QString::number( editID );
+
+               // The data set report, in the run's report (save_report_auto)
+               US_GmpEditCalc::DatasetReport dr;
+               dr.runID         = p.runID;
+               dr.triple        = f.triple;
+               dr.editLabel     = label;
+               dr.description   = p.data[ trx ].description;
+               dr.dataDirectory = QDir( opDir ).absolutePath() + "/";
+               dr.edit          = e;
+               const QString reportDir  = QDir( opDir ).filePath( "reports/" + p.runID );
+               const QString reportPath = QDir( reportDir ).filePath( US_GmpEditCalc::datasetInfoFileName( filename ) );
+               QDir().mkpath( reportDir );
+               QFile report( reportPath );
+               const QByteArray html = US_GmpEditCalc::datasetInfoHtml( dr, p.data[ trx ], p.data ).toUtf8();
+               if ( !report.open( QIODevice::WriteOnly ) || report.write( html ) != html.size() )
+                  return failed( "The data set report could not be written: " + reportPath );
+               report.close();
+               US_Report runReport;
+               runReport.runID = p.runID;
+               if ( runReport.saveFileDocuments_auto( work.details.value( "invID_passed" ).toInt(), reportDir,
+                                                      QStringList( reportPath ), &c, editID, dr.description ) !=
+                    US_Report::REPORT_OK )
+                  return failed( "The data set report could not be saved: " + c.lastError() );
+               edits.append( QJsonObject{ { "triple", p.names[ trx ] },
+                                          { "run_id", p.runID },
+                                          { "edit_id", editID },
+                                          { "edit_guid", f.editGUID },
+                                          { "filename", filename },
+                                          { "sha256", QString::fromLatin1( sha256( xml ) ) } } );
+            }
+
+            // record_edit_status, once per optics type
+            const QString statusJson = US_GmpEditCalc::editStatusJson( actorRow, comment, p.automatic, p.reasons );
+            c.query( QStringList() << ( p.dataType == "IP" ? "update_autoflowStatusEditIP_record"
+                                                           : "update_autoflowStatusEditRI_record" )
+                                   << QString::number( statusID ) << QString::number( autoflowID ) << statusJson );
+            if ( c.lastErrno() != IUS_DB2::OK )
+               return failed( "The edit status record could not be saved: " + c.lastError() );
+         }
 
          // The analysis requests, in the profile's method order.
          QJsonArray  requests;
          QStringList analysisIDs;
-         for ( const US_GmpEditCalc::Request& r : work.requests )
+         for ( const EditRequest& er : work.requests )
          {
-            const int id = c.functionQuery( QStringList() << "new_autoflow_analysis_record" << r.triple << work.runID
+            const US_GmpEditCalc::Request& r  = er.request;
+            const int id = c.functionQuery( QStringList() << "new_autoflow_analysis_record" << r.triple << er.runID
                                                           << work.details.value( "aprofileguid" )
                                                           << work.details.value( "invID_passed" ) << r.json
                                                           << QString::number( autoflowID ) );
@@ -1305,6 +1630,7 @@ US_GmpAutoflowResult US_GmpAutoflowStore::editOnce( const QUuid& operationID, in
             analysisIDs << QString::number( id );
             requests.append( QJsonObject{ { "request_id", id },
                                           { "triple", r.triple },
+                                          { "run_id", er.runID },
                                           { "to_process", QJsonDocument::fromJson( r.json.toUtf8() ).object().value( "to_process" ) },
                                           { "stages", r.stages } } );
          }
@@ -1328,6 +1654,11 @@ US_GmpAutoflowResult US_GmpAutoflowStore::editOnce( const QUuid& operationID, in
             if ( !ok )
                return failed( "An edit did not read back as written: " + e[ "filename" ].toString() );
          }
+         if ( !w.read( QString( "SELECT COUNT(*) FROM reportDocument WHERE editedDataID IN (%1) AND "
+                                "filename LIKE 'dsinfo.%'" ).arg( editIDs.join( "," ) ),
+                       1, back ) ||
+              back.isEmpty() || back[ 0 ][ 0 ].toInt() != editIDs.size() )
+            return failed( "The data set reports did not read back as written" );
          if ( !w.read( QString( "SELECT COUNT(*) FROM autoflowAnalysis WHERE requestID IN (%1) AND autoflowID = %2" )
                           .arg( analysisIDs.join( "," ) )
                           .arg( autoflowID ),
@@ -1340,7 +1671,7 @@ US_GmpAutoflowResult US_GmpAutoflowStore::editOnce( const QUuid& operationID, in
 
          outcome = R::make( O::Completed, "", "The edits were saved and the analyses requested",
                             QJsonObject{ { "autoflow_id", autoflowID },
-                                         { "run_id", work.runID },
+                                         { "filename", work.filename },
                                          { "edits", edits },
                                          { "requests", requests },
                                          { "analysis_ids", analysisIDs.join( "," ) },

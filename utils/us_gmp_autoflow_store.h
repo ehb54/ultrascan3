@@ -77,6 +77,7 @@ class US_UTIL_EXTERN US_GmpAutoflowStore
 
    private:
       struct ImportWork;
+      struct ImportRun;
       struct EditWork;
 
       US_GmpAutoflowResult importOnce( const QUuid& operationID, int autoflowID, const US_GmpAutoflowActor& actor,

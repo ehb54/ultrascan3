@@ -1,7 +1,12 @@
 //! \file us_gmp_edit_calc.cpp
 #include "us_gmp_edit_calc.h"
+#include "us_constants.h"
+#include "us_math2.h"
+#include "us_settings.h"
 
 #include <QXmlStreamWriter>
+
+#include <cmath>
 
 bool US_GmpEditCalc::flag( const QString& value )
 {
@@ -122,6 +127,79 @@ double US_GmpEditCalc::findMeniscus( US_DataIO::RawData& data, double rangeRight
    return sum / ( end_scan - start_scan );
 }
 
+double US_GmpEditCalc::meniscusFromVolume( const Geometry& g )
+{
+   return sqrt( g.bottom * g.bottom - ( g.volume * 360 / ( 1000 * g.pathlength * g.angle * M_PI ) ) );
+}
+
+double US_GmpEditCalc::findMeniscusInterference( US_DataIO::RawData& data, double rangeRight, double invert,
+                                                 double meniscusStart )
+{
+   const int start_scan = int( 0.8 * data.scanData.size() );
+   const int end_scan   = data.scanData.size();
+   if ( end_scan <= start_scan || data.xvalues.isEmpty() )
+      return 0.0;
+   const int indexLeft_fit = data.xindex( meniscusStart + ( rangeRight - meniscusStart ) * 0.5 );
+   const int indexRight    = data.xindex( rangeRight );
+   const int indexLeft     = data.xindex( meniscusStart );
+   double    sum           = 0.0;
+   int       found         = 0;
+   for ( int i = start_scan; i < end_scan; i++ )
+   {
+      const US_DataIO::Scan* s = &data.scanData[ i ];
+      // The line through the ends of the outer half, and the largest deviation from it there
+      const double slope = ( s->rvalues[ indexRight ] * invert - s->rvalues[ indexLeft_fit ] * invert ) /
+                           ( data.xvalues[ indexRight ] - data.xvalues[ indexLeft_fit ] );
+      const double yint  = s->rvalues[ indexRight ] * invert - slope * data.xvalues[ indexRight ];
+      double       y_max_deviation = -1.0e99;
+      for ( int j = indexLeft_fit; j <= indexRight; j++ )
+         y_max_deviation = qMax( y_max_deviation, fabs( s->rvalues[ j ] * invert - ( slope * data.xvalues[ j ] + yint ) ) );
+      // Inwards from the range end, the first reading well off the line
+      for ( int j = indexRight; j >= indexLeft; --j )
+      {
+         if ( fabs( s->rvalues[ j ] * invert - ( slope * data.xvalues[ j ] + yint ) ) > y_max_deviation * 1.5 )
+         {
+            sum += data.xvalues[ j ];
+            found++;
+            break;
+         }
+      }
+   }
+   return found > 0 ? sum / found : 0.0;
+}
+
+QStringList US_GmpEditCalc::centerpieceNames( const QString& protocolXml, const QStringList& triples )
+{
+   QMap<QString, QString> cellToCenterpiece;
+   QXmlStreamReader       xml( protocolXml );
+   while ( !xml.atEnd() )
+   {
+      xml.readNext();
+      if ( xml.isStartElement() && xml.name() == QLatin1String( "cell" ) )
+      {
+         const QXmlStreamAttributes a = xml.attributes();
+         if ( a.hasAttribute( "centerpiece" ) )
+            cellToCenterpiece[ a.value( "id" ).toString() ] = a.value( "centerpiece" ).toString();
+      }
+   }
+   QStringList names;
+   for ( const QString& t : triples )
+   {
+      const QString cell = t.split( "/" ).value( 0 );
+      QString       name;
+      for ( auto i = cellToCenterpiece.constBegin(); i != cellToCenterpiece.constEnd(); ++i )
+      {
+         if ( cell.contains( i.key() ) )
+         {
+            name = i.value();
+            break;
+         }
+      }
+      names << name;
+   }
+   return names;
+}
+
 US_GmpEditCalc::Finish US_GmpEditCalc::finish( US_DataIO::RawData& data, double rangeLeft, double rangeRight, double plateau,
                                                bool mwl )
 {
@@ -183,9 +261,56 @@ QList<US_GmpEditCalc::TripleEdit> US_GmpEditCalc::automaticEdits( QVector<US_Dat
    return edits;
 }
 
+QList<US_GmpEditCalc::TripleEdit> US_GmpEditCalc::automaticInterferenceEdits( const QVector<US_DataIO::RawData>& data,
+                                                                              const QStringList&                 triples,
+                                                                              const QList<double>&               dataEnds,
+                                                                              const QList<QStringList>&          exclusions,
+                                                                              const QList<Geometry>&             geometries,
+                                                                              double&                            plateau )
+{
+   QList<TripleEdit> edits;
+   for ( int trx = 0; trx < triples.size() && trx < data.size(); trx++ )
+   {
+      TripleEdit e;
+      e.triple       = triples[ trx ];
+      e.interference = true;
+      e.rangeRight   = dataEnds.value( trx );
+      US_DataIO::RawData d = data[ trx ];
+      e.meniscus     = findMeniscusInterference( d, e.rangeRight, 1.0, meniscusFromVolume( geometries.value( trx ) ) );
+      e.airGapLeft   = kAirGapLeft;
+      e.airGapRight  = kAirGapRight;
+      e.rangeLeft    = e.meniscus + kRangeLeftOffset;
+      finishInterference( data[ trx ], e, plateau );
+      plateau         = e.plateau;
+      e.scanExclusion = exclusions.value( trx, QStringList{ "0", "0", "1" } );
+      asStored( e );
+      edits << e;
+   }
+   return edits;
+}
+
+void US_GmpEditCalc::finishInterference( const US_DataIO::RawData& data, TripleEdit& e, double plateau )
+{
+   // Every scan is still included at this point of the desktop's edit.
+   US_DataIO::RawData   d = data;
+   US_DataIO::EditValues ev;
+   ev.airGapLeft   = e.airGapLeft;
+   ev.airGapRight  = e.airGapRight;
+   US_DataIO::adjust_interference( d, ev );
+   ev.rangeLeft    = e.rangeLeft;
+   ev.rangeRight   = e.rangeRight;
+   ev.gapTolerance = kFringeTolerance;
+   US_DataIO::calc_integral( d, ev );
+   const Finish f  = finish( d, e.rangeLeft, e.rangeRight, plateau, false );
+   e.plateau       = f.plateau;
+   e.baseline      = f.baseline;
+   e.baselineOd    = f.baselineOd;
+}
+
 void US_GmpEditCalc::asStored( TripleEdit& e )
 {
-   for ( double* v : { &e.meniscus, &e.rangeLeft, &e.rangeRight, &e.plateau, &e.baseline, &e.baselineOd } )
+   for ( double* v : { &e.meniscus, &e.rangeLeft, &e.rangeRight, &e.plateau, &e.baseline, &e.baselineOd, &e.airGapLeft,
+                       &e.airGapRight } )
       *v = QString::number( *v ).toDouble();
 }
 
@@ -251,6 +376,14 @@ QByteArray US_GmpEditCalc::editXml( const EditFile& f )
    xml.writeStartElement( "bottom" );
    xml.writeAttribute( "radius", value( f.bottom ) );
    xml.writeEndElement();
+   if ( f.interference )
+   {
+      xml.writeStartElement( "air_gap" );
+      xml.writeAttribute( "left", value( f.airGapLeft ) );
+      xml.writeAttribute( "right", value( f.airGapRight ) );
+      xml.writeAttribute( "tolerance", value( f.gapTolerance ) );
+      xml.writeEndElement();
+   }
    xml.writeStartElement( "data_range" );
    xml.writeAttribute( "left", value( f.rangeLeft ) );
    xml.writeAttribute( "right", value( f.rangeRight ) );
@@ -459,4 +592,119 @@ QString US_GmpEditCalc::editStatusJson( const Person& person, const QString& com
    json += "}]";
    json += "}";
    return json;
+}
+
+namespace
+{
+QString indent( int spaces )
+{
+   return QString( spaces, ' ' );
+}
+
+QString tableRow( const QStringList& cells )
+{
+   return indent( 6 ) + "<tr><td>" + cells.join( "</td><td>" ) + "</td></tr>\n";
+}
+
+QString plural( int n, const QString& one, const QString& many )
+{
+   return QString::number( n ) + ( n == 1 ? one : many );
+}
+} // namespace
+
+QString US_GmpEditCalc::datasetInfoFileName( const QString& editFileName )
+{
+   return "dsinfo." + editFileName.section( ".", -4, -2 ).replace( ".", "" ) + ".dataset_info.html";
+}
+
+QString US_GmpEditCalc::datasetInfoHtml( const DatasetReport& r, const US_DataIO::RawData& dd,
+                                         const QVector<US_DataIO::RawData>& run )
+{
+   const QStringList parts = r.triple.split( " / " );
+   // The values as us_edit keeps them for the triple
+   const QString meniscus   = QString::number( r.edit.meniscus );
+   const QString rangeLeft  = QString::number( r.edit.rangeLeft );
+   const QString rangeRight = QString::number( r.edit.rangeRight );
+   const QString plateau    = QString::number( r.edit.plateau );
+   const QString baselineOd = QString::number( r.edit.baselineOd );
+
+   QString ss = "<?xml version=\"1.0\"?>\n";
+   ss += "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\"\n";
+   ss += "                      \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\">\n";
+   ss += "<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"en\" lang=\"en\">\n";
+   ss += "  <head>\n";
+   ss += "    <title> US_Edit </title>\n";
+   ss += "    <meta http-equiv=\"Content-Type\" content=\"text/html; charset=iso-8859-1\"/>\n";
+   ss += "    <style type=\"text/css\" >\n";
+   ss += "      td { padding-right: 1em; }\n";
+   ss += "      body { background-color: white; }\n";
+   ss += "    </style>\n";
+   ss += "  </head>\n  <body>\n";
+   ss += "    <h1>General Data Set Information</h1>\n";
+   ss += indent( 4 ) + "<h2>Data Report for Run \"" + r.runID;
+   ss += "\",<br/>\n" + indent( 4 ) + "&nbsp; Cell " + parts.value( 0 );
+   ss += ", Channel " + parts.value( 1 );
+   ss += ", Wavelength " + parts.value( 2 );
+   ss += ",<br/>\n" + indent( 4 ) + "&nbsp; Edited Dataset " + r.editLabel + "</h2>\n";
+
+   // Run details
+   const int scans   = dd.scanData.size();
+   double    sumTemp = 0.0;
+   double    sumRpm  = 0.0;
+   double    maxTemp = -1.0e99;
+   double    minTemp = 1.0e99;
+   for ( const US_DataIO::Scan& scan : dd.scanData )
+   {
+      sumTemp += scan.temperature;
+      maxTemp = qMax( maxTemp, scan.temperature );
+      minTemp = qMin( minTemp, scan.temperature );
+      sumRpm += scan.rpm;
+   }
+   ss += "\n" + indent( 4 ) + "<h3>Detailed Run Information:</h3>\n" + indent( 4 ) + "<table>\n";
+   ss += tableRow( { "Cell Description:", r.description } );
+   ss += tableRow( { "Data Directory:", r.dataDirectory } );
+   ss += tableRow( { "Average Rotor Speed:", QString::number( sumRpm / scans, 'f', 1 ) + " rpm" } );
+   ss += tableRow( { "Average Temperature:", QString::number( sumTemp / scans, 'f', 1 ) + " " + MLDEGC } );
+   ss += tableRow( { "Temperature Variation:", maxTemp - minTemp <= US_Settings::tempTolerance()
+                                                  ? "Within tolerance" : "(!) OUTSIDE TOLERANCE (!)" } );
+   const double correction = US_Math2::time_correction( run );
+   ss += tableRow( { "Time Correction:", plural( (int)correction / 60, " minute ", " minutes " ) +
+                                            plural( (int)correction % 60, " second", " seconds" ) } );
+   const double duration = run.last().scanData.last().seconds;
+   const int    hours    = (int)duration / 3600;
+   ss += tableRow( { "Run Duration:", plural( hours, " hour ", " hours " ) +
+                                         plural( (int)duration / 60 - hours * 60, " minute ", " minutes " ) +
+                                         plural( (int)duration % 60, " second", " seconds" ) } );
+   const QString type     = QString::fromLatin1( dd.type, 2 );
+   QString       dataType = "Absorbance:";
+   if ( type == "RI" || type == "WI" )
+      dataType = "Intensity:";
+   else if ( type == "IP" )
+      dataType = "Interference:";
+   else if ( type == "FI" )
+      dataType = "Fluorescence:";
+   ss += tableRow( { "Wavelength:", QString::number( qRound( dd.scanData.last().wavelength ) ) + " nm" } );
+   ss += tableRow( { "Baseline " + dataType, baselineOd + " OD" } );
+   ss += tableRow( { "Meniscus Position:", meniscus + " cm" } );
+   ss += tableRow( { "Edited Data starts at:", rangeLeft + " cm" } );
+   ss += tableRow( { "Edited Data stops at:", rangeRight + " cm " } );
+   ss += tableRow( { "Plateau Position:", plateau + " cm" } );
+   ss += indent( 4 ) + "</table>\n";
+
+   // Scans at the plateau
+   ss += "\n" + indent( 4 ) + "<h3>Scan Information:</h3>\n" + indent( 4 ) + "<table>\n";
+   ss += tableRow( { "Scan", "Corrected Time", "Plateau Concentration", "Seconds", "Omega^2T", "Raw Speed" } );
+   const int platx = US_DataIO::index( dd.xvalues, plateau.toDouble() );
+   for ( int ii = 0; ii < scans; ii++ )
+   {
+      const US_DataIO::Scan& scan  = dd.scanData[ ii ];
+      const int              ctime = (int)( scan.seconds - correction );
+      ss += tableRow( { QString::asprintf( "%4d", ii + 1 ), QString::asprintf( "%4d min %2d sec", ctime / 60, ctime % 60 ),
+                        QString::asprintf( "%.6f OD", scan.rvalues[ platx ] ),
+                        QString::asprintf( "%5d", (int)scan.seconds ), QString::asprintf( "%.5e", scan.omega2t ),
+                        QString::asprintf( "%.1f", scan.rpm ) } );
+   }
+   ss += indent( 4 ) + "</table>\n";
+   ss += indent( 2 ) + "</body>\n</html>\n";
+   return ss;
 }

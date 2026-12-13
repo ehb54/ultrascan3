@@ -592,13 +592,10 @@ class US_Edit : public US_Widgets
       QString      indent       ( int );
 
       QString      html_header  ( const QString, const QString );
-      QString      html_header_auto ( const QString, const QString, const int );
             
       QString      run_details  ( void );
-      QString      run_details_auto  ( int );
       
       QString      scan_info    ( void );
-      QString      scan_info_auto    ( int );
       
       QString      table_row    ( const QString, const QString );
       QString      table_row    ( const QString, const QString,

@@ -153,6 +153,14 @@ class US_UTIL_EXTERN US_GmpImportCalc
       //! the importer finds an input time state only after this. Returns the number of speed steps.
       static int computedTimeState( QVector<US_DataIO::RawData>& data, US_SimulationParameters& simparams,
                                     QVector<US_SimulationParameters::SpeedProfile>& speedsteps, const QString& tmstPath );
+
+      //! The importer's prepareTimeState: the speed steps of the time state \p existing when it has what the import
+      //! needs (\p rawScans speed records, RawSpeed and enough times), otherwise computedTimeState into \p computedPath.
+      //! \p simparams keeps its speed steps between calls, as the importer's does from one optics type to the next.
+      //! Returns the number of speed steps, and in \p used the time state they came from.
+      static int prepareTimeState( QVector<US_DataIO::RawData>& data, US_SimulationParameters& simparams,
+                                   QVector<US_SimulationParameters::SpeedProfile>& speedsteps, const QString& existing,
+                                   int rawScans, const QString& computedPath, QString& used );
 };
 
 #endif
