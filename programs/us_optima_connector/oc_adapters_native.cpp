@@ -109,7 +109,6 @@ namespace US_OptimaConnector
          db.setPort( endpoint.port > 0 ? endpoint.port : 5432 );
          db.setDatabaseName( endpoint.database );
          db.setUserName( endpoint.user );
-         db.setPassword( endpoint.password );
          db.setConnectOptions( "connect_timeout=5" );
       }
       if ( db.isOpen() )
@@ -119,6 +118,7 @@ namespace US_OptimaConnector
             return true;
          db.close();
       }
+      db.setPassword( endpoint.currentPassword() );
       if ( !db.open() )
       {
          error = db.lastError().text().trimmed();
@@ -220,8 +220,12 @@ namespace US_OptimaConnector
          db.setPort( endpoint.port > 0 ? endpoint.port : 5432 );
          db.setDatabaseName( endpoint.database );
          db.setUserName( endpoint.user );
-         db.setPassword( endpoint.password );
          db.setConnectOptions( "connect_timeout=5" );
+         if ( !db.isOpen() )
+         {
+            password = endpoint.currentPassword();
+            db.setPassword( password );
+         }
          if ( !db.isOpen() && !db.open() )
          {
             error = db.lastError().text().trimmed();
@@ -252,7 +256,7 @@ namespace US_OptimaConnector
 
       US_XpnData xpn;
       if ( !xpn.connect_data( endpoint.host, endpoint.port > 0 ? endpoint.port : 5432, endpoint.database, endpoint.user,
-                              endpoint.password ) )
+                              password.isNull() ? endpoint.currentPassword() : password ) )
       {
          error = "US_XpnData cannot connect: " + xpn.lastError();
          return false;

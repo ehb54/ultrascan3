@@ -17,8 +17,7 @@
         "client_cert": "/etc/us-optima-connector/uslims3_NAME/1/client.pem",
         "client_key": "/etc/us-optima-connector/uslims3_NAME/1/client.key",
         "server_ca": "/etc/us-optima-connector/uslims3_NAME/1/server-ca.pem"
-      },
-      "postgres_secret_file": "/etc/us-optima-connector/uslims3_NAME/1/postgres.secret"
+      }
     }
   ]
 }

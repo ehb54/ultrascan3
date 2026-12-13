@@ -1,8 +1,10 @@
 //! \file oc_config.h
 //! The connector's configuration: per LIMS instance and instrument. Secrets live in files
-//! of their own that only the service may read.
+//! of their own that only the service may read; the Optima password is in the instrument record.
 #ifndef OC_CONFIG_H
 #define OC_CONFIG_H
+
+#include <functional>
 
 #include <QList>
 #include <QString>
@@ -17,8 +19,13 @@ namespace US_OptimaConnector
       int     port{ 0 };
       QString database;
       QString user;
-      QString password;      //!< Read from passwordFile
+      QString password;      //!< The LIMS login's from passwordFile; the Optima's from the instrument record
       QString passwordFile;
+      //! Reads the password again (the instrument record); a null result keeps \c password
+      std::function<QString()> passwordSource;
+
+      //! The password for a new connection
+      QString currentPassword() const;
    };
 
    //! The instrument's TLS status and command service

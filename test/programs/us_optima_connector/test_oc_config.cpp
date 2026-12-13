@@ -40,8 +40,7 @@ namespace
          QJsonObject tls{ { "client_cert", write( "client.crt", "cert", ownerOnly | QFile::ReadGroup | QFile::ReadOther ) },
                           { "client_key", write( "client.key", "key" ) },
                           { "server_ca", write( "ca.crt", "ca", ownerOnly | QFile::ReadOther ) } };
-         QJsonObject ins{ { "instrument_id", 1 }, { "tls", tls },
-                          { "postgres_secret_file", write( "pg.secret", "pgpw\n" ) } };
+         QJsonObject ins{ { "instrument_id", 1 }, { "tls", tls } };
          return QJsonObject{ { "instance", "uslims3_test" },
                              { "lims", lims },
                              { "service_guid", "11111111-2222-4333-8444-555555555555" },
@@ -78,7 +77,7 @@ TEST( Config, PackagingFormatLoads )
    EXPECT_EQ( i.lims.database, "uslims3_test" );
    EXPECT_EQ( i.lims.password, "loginpw" );
    EXPECT_EQ( i.servicePassword, "servicepw" );
-   EXPECT_EQ( i.instruments.first().optima.password, "pgpw" );
+   EXPECT_TRUE( i.instruments.first().optima.password.isEmpty() );
    EXPECT_FALSE( i.instruments.first().optimaFromConfig );
    EXPECT_FALSE( i.instruments.first().tlsFromConfig );
    EXPECT_EQ( i.feedDir, QDir( d.dir.filePath( "var" ) ).filePath( "feed" ) );
@@ -93,11 +92,39 @@ TEST( Config, WorldReadableSecretIsRefused )
 {
    ConfigDir   d;
    QJsonObject obj = d.base();
-   d.write( "pg.secret", "pgpw\n", ownerOnly | QFile::ReadOther );
+   d.write( "lims.secret", "loginpw\nservicepw\n", ownerOnly | QFile::ReadOther );
+   Config      c;
+   QStringList problems;
+   EXPECT_FALSE( d.load( obj, c, problems ) );
+   EXPECT_TRUE( mentions( problems, "secret_file" ) );
+}
+
+TEST( Config, APostgresSecretFileIsRefused )
+{
+   ConfigDir   d;
+   QJsonObject obj = d.base();
+   QJsonArray  instruments = obj["instruments"].toArray();
+   QJsonObject ins         = instruments[0].toObject();
+   ins["postgres_secret_file"] = d.write( "pg.secret", "pgpw\n" );
+   instruments[0]              = ins;
+   obj["instruments"]          = instruments;
    Config      c;
    QStringList problems;
    EXPECT_FALSE( d.load( obj, c, problems ) );
    EXPECT_TRUE( mentions( problems, "postgres_secret_file" ) );
+   EXPECT_TRUE( mentions( problems, "instrument record" ) );
+}
+
+TEST( Config, TheOptimaPasswordComesFromItsSourceAtEachConnection )
+{
+   DbEndpoint e;
+   e.password = "at-start";
+   EXPECT_EQ( e.currentPassword(), "at-start" );
+   QString recorded = "changed-in-the-record";
+   e.passwordSource = [&recorded]() { return recorded; };
+   EXPECT_EQ( e.currentPassword(), "changed-in-the-record" );
+   recorded = QString();
+   EXPECT_EQ( e.currentPassword(), "at-start" );
 }
 
 TEST( Config, GroupWritableKeyIsRefused )

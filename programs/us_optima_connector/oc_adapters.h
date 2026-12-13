@@ -65,6 +65,7 @@ namespace US_OptimaConnector
 
       private:
          DbEndpoint endpoint;
+         QString    password; //!< Taken when the scan-order connection was last opened
    };
 
    //! OperationStore over US_DB2, signed in as the plugin's service person. It also creates the

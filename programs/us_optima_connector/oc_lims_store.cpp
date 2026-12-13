@@ -365,24 +365,31 @@ namespace US_OptimaConnector
 
    bool LimsStore::instrumentRecord( InstrumentConfig& ic, QString& error )
    {
-      if ( !ensureConnected( error ) )
-         return false;
-      // A plain SELECT: query() would read its first column as a procedure status
-      db->rawQuery( QString( "SELECT name, optimaHost, optimaPort, optimaDBname, optimaDBusername, optimaPortMsg "
-                             "FROM instrument WHERE instrumentID = %1" ).arg( ic.id ) );
-      if ( db->lastServerErrno() != 0 )
-      {
-         error = db->lastError();
-         return false;
-      }
-      if ( !db->next() )
+      // outcome, error, instrument_id, name, optima_host, optima_port, optima_database, optima_user, optima_password,
+      // optima_port_msg; the password decoded as get_instrument_info_new returns it to the desktop
+      QStringList       r;
+      const StoreResult res = call( { "optima_instrument_record", arg( ic.id ) }, 10, r );
+      if ( res.outcome == "NOT_FOUND" )
       {
          error = QString( "instrument %1 does not exist in %2" ).arg( ic.id ).arg( instance.name );
          return false;
       }
-      const QStringList c = row( db.get(), 6 );
+      if ( res.outcome != "OK" )
+      {
+         error = "optima_instrument_record: " + ( res.error.isEmpty() ? res.outcome : res.error );
+         return false;
+      }
+      const QStringList c = r.mid( 3, 5 ) << r.value( 9 );
       if ( ic.name.isEmpty() )
          ic.name = c.value( 0 );
+      ic.optima.password = r.value( 8 );
+      // Read again for each new Optima connection, so a password changed in the instrument record is used
+      const int id = ic.id;
+      ic.optima.passwordSource = [this, id]() -> QString {
+         QStringList       again;
+         const StoreResult rr = call( { "optima_instrument_record", arg( id ) }, 10, again );
+         return rr.outcome == "OK" ? again.value( 8 ) : QString();
+      };
       if ( !ic.optimaFromConfig )
       {
          ic.optima.host = c.value( 1 );

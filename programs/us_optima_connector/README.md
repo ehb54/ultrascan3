@@ -26,8 +26,12 @@ The format of the plugin's `deploy/connector/instance.json.example` (copied here
 | `service_guid` | The service person registered in `optimaServiceAccount` |
 | `plugin_state_root` | The plugin host's state root; the gate reads `<root>/<instance>/` |
 | `instruments[].instrument_id` | `instrument.instrumentID` |
-| `instruments[].postgres_secret_file` | The Optima PostgreSQL password |
 | `instruments[].tls.client_cert`, `client_key`, `server_ca` | Client identity and the trust anchor of the instrument's TLS service |
+
+The Optima PostgreSQL password is held in the LIMS instrument record (`instrument.optimaDBpassw`), as for the desktop.
+The connector reads it with the record through `optima_instrument_record` at start and again before each new Optima
+connection, so a password changed in the instrument configuration is used without editing files. A
+`postgres_secret_file` key is refused.
 
 Optional keys:
 
@@ -44,7 +48,7 @@ Optional keys:
 | `timing` | `tick_ms` 1000, `lease_seconds` 30, `fresh_seconds` 10, `max_queue_seconds` 15, `observe_seconds` 60, `heartbeat_stale_seconds` 15, `observation_record_seconds` 5, `scan_read_seconds` 10, `recover_seconds` 30, `queue_seconds` 1, `write_timeout_ms` 5000, `connect_timeout_ms` 3000, `reconnect_seconds` 10 |
 
 A configuration that holds `password`, `service_password`, `service_credential` or `secret` values is refused. A
-secret file (the LIMS secret, the PostgreSQL secret, the client key) must be a regular file that other users cannot
+secret file (the LIMS secret, the client key) must be a regular file that other users cannot
 read or write and the group cannot write. The configuration itself must not be writable by other users.
 
 The LIMS connection uses US_DB2, whose TLS trust anchor is `<UltraScan>/etc/mysql/ca-cert.pem`.

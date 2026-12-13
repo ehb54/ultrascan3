@@ -259,14 +259,10 @@ namespace US_OptimaConnector
          seenIds << ic.id;
          ic.name = str( jins, "name" );
 
-         // The Optima PostgreSQL password only from the local secret file
-         requireText( jins, "postgres_secret_file", iwhere, ic.optima.passwordFile, problems );
-         if ( !ic.optima.passwordFile.isEmpty() )
-         {
-            QString problem;
-            if ( !readSecret( ic.optima.passwordFile, ic.optima.password, problem ) )
-               problems << QString( "%1: postgres_secret_file: %2" ).arg( iwhere, problem );
-         }
+         // The Optima PostgreSQL password is the instrument record's, as for the desktop
+         if ( jins.contains( "postgres_secret_file" ) )
+            problems << QString( "%1: postgres_secret_file is not used; the Optima password comes from the LIMS instrument "
+                                 "record; remove the key" ).arg( iwhere );
          const QJsonObject jdb = jins.value( "optima_db" ).toObject();
          refuseInlineSecrets( jdb, iwhere + " optima_db", problems );
          ic.optima.host     = str( jdb, "host" );
@@ -298,6 +294,17 @@ namespace US_OptimaConnector
       }
       config.instances << inst;
       return problems.isEmpty();
+   }
+
+   QString DbEndpoint::currentPassword() const
+   {
+      if ( passwordSource )
+      {
+         const QString p = passwordSource();
+         if ( !p.isNull() )
+            return p;
+      }
+      return password;
    }
 
    QString InstrumentConfig::problemAfterRecord() const

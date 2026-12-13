@@ -8,7 +8,7 @@
 //   US3_TEST_OPTIMA_DB_PASSWORD
 //   US3_TEST_OPTIMA_SERVICE_GUID         the service person
 //   US3_TEST_OPTIMA_SERVICE_PASSWORD
-//   US3_TEST_OPTIMA_INSTRUMENT           an existing instrument ID with optimaHost set
+//   US3_TEST_OPTIMA_INSTRUMENT           an existing instrument ID with optimaHost and optimaDBpassw set
 #include <gtest/gtest.h>
 
 #include "oc_adapters.h"
@@ -42,7 +42,7 @@ bool configured( InstanceConfig& ic, int& instrument )
 }
 }
 
-TEST( OcLimsStoreDb, InstrumentRecordReadsThePlainSelect )
+TEST( OcLimsStoreDb, InstrumentRecordReadsTheRecordWithItsPassword )
 {
    InstanceConfig ic;
    int            id = 0;
@@ -59,6 +59,10 @@ TEST( OcLimsStoreDb, InstrumentRecordReadsThePlainSelect )
    EXPECT_FALSE( inst.optima.user.isEmpty() );
    EXPECT_EQ( inst.tls.host, inst.optima.host );
    EXPECT_EQ( inst.tls.peerName, inst.tls.host );
+   // The Optima password as the desktop reads it, and again from the record at each new connection
+   EXPECT_FALSE( inst.optima.password.isEmpty() );
+   ASSERT_TRUE( bool( inst.optima.passwordSource ) );
+   EXPECT_EQ( inst.optima.currentPassword(), inst.optima.password );
 
    InstrumentConfig missing;
    missing.id = 987654;
