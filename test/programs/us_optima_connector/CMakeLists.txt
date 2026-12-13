@@ -1,0 +1,29 @@
+# The Optima connector's executors, observer, configuration and plugin gate over fakes, and
+# US_LinkSsl's verified mode against openssl s_server.
+if(TARGET us_optima_connector_core)
+    include(GoogleTest)
+    add_executable(test_us_optima_connector
+            test_oc_classify.cpp
+            test_oc_command_executor.cpp
+            test_oc_config.cpp
+            test_oc_feed_writer.cpp
+            test_oc_observer.cpp
+            test_oc_plugin_gate.cpp
+            test_oc_submit_executor.cpp
+            test_oc_worker.cpp)
+    target_include_directories(test_us_optima_connector PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_us_optima_connector PRIVATE us_optima_connector_core gtest gtest_main)
+    set_target_properties(test_us_optima_connector PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    gtest_discover_tests(test_us_optima_connector
+            PROPERTIES LABELS "programs;optima-connector" TIMEOUT 60
+            DISCOVERY_TIMEOUT 60)
+
+    add_executable(test_us_optima_link test_oc_link.cpp)
+    target_link_libraries(test_us_optima_link PRIVATE UltraScan3::Utils Qt::Core Qt::Network gtest gtest_main)
+    set_target_properties(test_us_optima_link PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    gtest_discover_tests(test_us_optima_link
+            PROPERTIES LABELS "programs;optima-connector" TIMEOUT 120
+            DISCOVERY_TIMEOUT 60)
+else()
+    message(STATUS "test: skipping the Optima connector tests (US3_BUILD_OPTIMA_CONNECTOR is OFF)")
+endif()

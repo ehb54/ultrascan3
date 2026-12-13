@@ -1,0 +1,33 @@
+# Optima connector for one LIMS instance (%i is the instance database name, e.g. uslims3_NAME).
+# Settings: /etc/us-optima-connector/%i.json; secrets and certificates: /etc/us-optima-connector/%i/
+[Unit]
+Description=Optima connector for LIMS instance %i
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=usoptima
+# Feed files belong to the web server's group so the plugin can read them; secrets stay usoptima-only
+Group=apache
+SupplementaryGroups=usoptima
+ExecStart=/opt/ultrascan3/bin/us_optima_connector --config /etc/us-optima-connector/%i.json
+Environment=QT_QPA_PLATFORM=offscreen
+Restart=on-failure
+RestartSec=10
+# A refused configuration (exit 78) is not retried
+RestartPreventExitStatus=78
+KillSignal=SIGTERM
+TimeoutStopSec=30
+StateDirectory=us-optima-connector/%i
+StateDirectoryMode=0750
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+# Read-only, so the plugin host state under plugin_state_root (/home/us3/lims/etc/plugins) stays readable
+ProtectHome=read-only
+ReadOnlyPaths=/etc/us-optima-connector
+
+[Install]
+WantedBy=multi-user.target
