@@ -41,6 +41,7 @@ HEADERS      = us_ana_profile.h   \
                us_dataIO.h        \
                us_datafiles.h     \
                us_db2.h           \
+               us_debug_text.h    \
                us_dmga_constr.h   \
                us_eprofile.h      \
                us_experiment.h  \
@@ -110,6 +111,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_dataIO.cpp        \
                us_datafiles.cpp     \
                us_db2.cpp           \
+               us_debug_text.cpp    \
                us_dmga_constr.cpp   \
                us_eprofile.cpp      \
                us_experiment.cpp  \
@@ -172,3 +174,9 @@ contains( DEFINES, NO_DB ) {
    INCLUDE      += -I$${MPIPATH}/include
 }
 
+!isEmpty( US3_DEFAULT_DEBUG_TEXT ) {
+   # qmake splits whitespace-separated tokens into separate DEFINES; use
+   # comma-separated key=value entries without spaces here, or place
+   # space-separated entries in etc/us3_debug_defaults instead.
+   DEFINES      += US3_DEFAULT_DEBUG_TEXT=$$US3_DEFAULT_DEBUG_TEXT
+}

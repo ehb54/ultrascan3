@@ -145,27 +145,41 @@ us3_add_utils_suite(test_us_utils_db gtest-integration-db-utils ${DB_TEST_SOURCE
 us3_add_utils_suite(test_us_utils_host gtest-host-utils ${HOST_TEST_SOURCES})
 us3_add_utils_suite(test_us_utils_source gtest-source-utils ${SOURCE_TEST_SOURCES})
 
+# Exercise the qmake / command-line -DUS3_DEFAULT_DEBUG_TEXT=a=1,b=2 stringify
+# path without the CMake-generated us_debug_text_defaults.h header.
+add_executable(test_us_debug_text_define
+    support/debug_text_define_test.cpp
+    ${CMAKE_SOURCE_DIR}/utils/us_debug_text.cpp)
+target_include_directories(test_us_debug_text_define PRIVATE ${CMAKE_SOURCE_DIR}/utils)
+target_compile_definitions(test_us_debug_text_define PRIVATE
+    US_UTIL_STATIC
+    "US3_DEFAULT_DEBUG_TEXT=SimFloat=on,SimFloatNNLS=on")
+target_link_libraries(test_us_debug_text_define PRIVATE Qt::Core ${GTEST_LIBRARIES})
+gtest_discover_tests(test_us_debug_text_define
+    PROPERTIES LABELS gtest-unit-utils TIMEOUT 60
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_custom_target(test_utils_unit
     COMMAND ${CMAKE_CTEST_COMMAND} -L gtest-unit-utils --output-on-failure
-    DEPENDS test_us_utils
+    DEPENDS test_us_utils test_us_debug_text_define
     COMMENT "Running offline utility unit tests")
 
 # Create convenience targets for different test categories
 add_custom_target(test_utils
         COMMAND ${CMAKE_CTEST_COMMAND} -L utils --output-on-failure
-        DEPENDS test_us_utils test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_db test_us_utils_host test_us_utils_source
         COMMENT "Running utility tests only"
         )
 
 add_custom_target(test_all
         COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
-        DEPENDS test_us_utils test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_db test_us_utils_host test_us_utils_source
         COMMENT "Running all tests"
         )
 
 add_custom_target(test_verbose
         COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --verbose
-        DEPENDS test_us_utils test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_db test_us_utils_host test_us_utils_source
         COMMENT "Running tests with verbose output"
         )
 
