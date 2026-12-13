@@ -3,6 +3,7 @@
 #ifndef US_GMP_FITMEN_RESULT_H
 #define US_GMP_FITMEN_RESULT_H
 
+#include "us_extern.h"
 #include <QByteArray>
 #include <QJsonObject>
 #include <QString>
@@ -19,7 +20,7 @@ enum class US_GmpFitmenOutcome
    OutcomeUnknown  //!< 7: whether it committed is unknown; retry with the same operation ID
 };
 
-struct US_GmpFitmenResult
+struct US_UTIL_EXTERN US_GmpFitmenResult
 {
    US_GmpFitmenOutcome outcome = US_GmpFitmenOutcome::Failed;
    QString             reason;  //!< such as "changed"; empty when there is none

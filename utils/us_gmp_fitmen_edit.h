@@ -4,6 +4,7 @@
 #ifndef US_GMP_FITMEN_EDIT_H
 #define US_GMP_FITMEN_EDIT_H
 
+#include "us_extern.h"
 #include <QByteArray>
 #include <QString>
 
@@ -23,17 +24,17 @@ namespace US_GmpFitmenEdit
 {
    //! The text the desktop works on: the profile read line by line, each line
    //! ended with "\n".
-   QString normalized( const QByteArray& xml );
+   US_UTIL_EXTERN QString normalized( const QByteArray& xml );
 
    //! The meniscus, bottom, data-range left and edit GUID of \a xml.
-   US_GmpFitmenEditInfo read( const QByteArray& xml );
+   US_UTIL_EXTERN US_GmpFitmenEditInfo read( const QByteArray& xml );
 
    //! \a xml with the meniscus (when \a setMeniscus) and the bottom (when
    //! \a setBottom) replaced by the 5-decimal values; a bottom line is
    //! inserted after the meniscus line when there is none.  Empty, with
    //! \a error set, when the profile has no meniscus or data-range line.
-   QByteArray rewrite( const QByteArray& xml, bool setMeniscus, double meniscus, bool setBottom, double bottom,
-                       QString& error );
+   US_UTIL_EXTERN QByteArray rewrite( const QByteArray& xml, bool setMeniscus, double meniscus, bool setBottom, double bottom,
+                                      QString& error );
 } // namespace US_GmpFitmenEdit
 
 #endif

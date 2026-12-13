@@ -3,13 +3,14 @@
 #ifndef US_GMP_FITMEN_REQUEST_H
 #define US_GMP_FITMEN_REQUEST_H
 
+#include "us_extern.h"
 #include "us_gmp_fitmen_store.h"
 
 #include <QByteArray>
 #include <QString>
 #include <QUuid>
 
-struct US_GmpFitmenProgramRequest
+struct US_UTIL_EXTERN US_GmpFitmenProgramRequest
 {
    QUuid                operationID; //!< apply only
    int                  requestID = 0;

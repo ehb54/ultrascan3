@@ -5,6 +5,7 @@
 #ifndef US_GMP_FITMEN_FIT_H
 #define US_GMP_FITMEN_FIT_H
 
+#include "us_extern.h"
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -66,27 +67,27 @@ namespace US_GmpFitmenFit
    const int defaultOrder = 2;
 
    //! \a value as the desktop shows and stores it: printed with 5 decimals.
-   double round5( double value );
+   US_UTIL_EXTERN double round5( double value );
 
    //! The lines of the fit table US_FitMeniscus::scan_dbase_auto writes for one
    //! analysis set: "meniscus rmsd", "bottom rmsd" (a bottom-only file) or
    //! "meniscus bottom rmsd", rmsd = sqrt(variance), sorted as text.
-   QStringList tableLines( const QVector<US_GmpFitmenRow>& rows, bool bottomOnlyFile );
+   US_UTIL_EXTERN QStringList tableLines( const QVector<US_GmpFitmenRow>& rows, bool bottomOnlyFile );
 
    //! The table US_FitMeniscus::load_data reads from \a lines: rows whose
    //! first value is outside [5, 8] are dropped.
-   US_GmpFitmenTable parse( const QStringList& lines );
+   US_UTIL_EXTERN US_GmpFitmenTable parse( const QStringList& lines );
 
    //! US_FitMeniscus::plot_2d's fit of \a order (2 to 9).
-   US_GmpFitmenFit2D fit2d( const US_GmpFitmenTable& table, int order );
+   US_UTIL_EXTERN US_GmpFitmenFit2D fit2d( const US_GmpFitmenTable& table, int order );
 
    //! US_FitMeniscus::plot_3d's fit.  A set that is not a square grid in
    //! meniscus-major order is refused: the desktop's neighbour indexing is
    //! only right for one.
-   US_GmpFitmenFit3D fit3d( const US_GmpFitmenTable& table );
+   US_UTIL_EXTERN US_GmpFitmenFit3D fit3d( const US_GmpFitmenTable& table );
 
    //! The row nearest a selection, as US_FitMeniscus::index_model_setfit finds it.
-   int nearestRow( const US_GmpFitmenTable& table, double meniscus, double bottom );
+   US_UTIL_EXTERN int nearestRow( const US_GmpFitmenTable& table, double meniscus, double bottom );
 } // namespace US_GmpFitmenFit
 
 #endif

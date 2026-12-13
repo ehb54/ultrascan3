@@ -4,6 +4,7 @@
 #ifndef US_GMP_FITMEN_STORE_H
 #define US_GMP_FITMEN_STORE_H
 
+#include "us_extern.h"
 #include "us_gmp_fitmen_result.h"
 #include "us_gmp_fitmen_selection.h"
 
@@ -21,7 +22,7 @@ struct US_GmpFitmenActor
    QString personGUID;
 };
 
-class US_GmpFitmenStore
+class US_UTIL_EXTERN US_GmpFitmenStore
 {
    public:
       using Connect = std::function<std::unique_ptr<IUS_DB2>( QString& error )>;

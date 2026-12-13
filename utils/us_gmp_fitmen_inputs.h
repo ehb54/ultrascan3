@@ -7,6 +7,7 @@
 #ifndef US_GMP_FITMEN_INPUTS_H
 #define US_GMP_FITMEN_INPUTS_H
 
+#include "us_extern.h"
 #include "us_gmp_fitmen_edit.h"
 #include "us_gmp_fitmen_fit.h"
 
@@ -19,7 +20,7 @@
 class IUS_DB2;
 
 //! A fit-meniscus model as US_FitMeniscus reads its description.
-struct US_GmpFitmenModel
+struct US_UTIL_EXTERN US_GmpFitmenModel
 {
    int     modelID = 0;
    QString modelGUID;
@@ -108,37 +109,37 @@ namespace US_GmpFitmenInputsReader
    //! The inputs for \a requestID.  False, with \a error, on a database
    //! failure (\a busy on a lock wait or deadlock).  When \a lock, rows are
    //! read in the global lock order for the commit.
-   bool read( IUS_DB2& db, int requestID, bool lock, US_GmpFitmenInputs& inputs, QString& error, bool& busy );
+   US_UTIL_EXTERN bool read( IUS_DB2& db, int requestID, bool lock, US_GmpFitmenInputs& inputs, QString& error, bool& busy );
 
    //! The person's authority on the run: "owner", "operator" or "admin", or
    //! empty for none.  \a personGUID must be the person's.
-   bool authority( IUS_DB2& db, int personID, const QString& personGUID, int autoflowID, QString& authority,
-                   QString& error );
+   US_UTIL_EXTERN bool authority( IUS_DB2& db, int personID, const QString& personGUID, int autoflowID, QString& authority,
+                                  QString& error );
 
    //! Parses a description as US_FitMeniscus::scan_dbase_auto does, with the
    //! meniscus-only test fixed for truncated descriptions.  False when it is
    //! not a fit-meniscus model.
-   bool describe( const QString& description, US_GmpFitmenModel& model );
+   US_UTIL_EXTERN bool describe( const QString& description, US_GmpFitmenModel& model );
 
    //! The bottom of a model: the XML's, else the description's.
-   double bottomOf( const US_GmpFitmenModel& model, const QString& xml );
+   US_UTIL_EXTERN double bottomOf( const US_GmpFitmenModel& model, const QString& xml );
 
    //! The model description inside \a xml, as the desktop reads it.
-   QString xmlDescription( const QString& xml );
+   US_UTIL_EXTERN QString xmlDescription( const QString& xml );
 
    //! The sets scan_dbase_auto writes from \a models: fit file name and its
    //! rows' models, for every name with more than one model.
-   QList<QPair<QString, QList<US_GmpFitmenModel>>> sets( QList<US_GmpFitmenModel> models );
+   US_UTIL_EXTERN QList<QPair<QString, QList<US_GmpFitmenModel>>> sets( QList<US_GmpFitmenModel> models );
 
    //! The fit file the desktop dialog opens for \a tripleCut: the first,
    //! ignoring case, that matches 2DSA*FM*<tripleCut>*.fitmen.dat.
-   QString chooseFitFile( const QStringList& files, const QString& tripleCut );
+   US_UTIL_EXTERN QString chooseFitFile( const QStringList& files, const QString& tripleCut );
 
    //! The submitted stage of a statusJson.
-   QString submittedStage( const QString& statusJson );
+   US_UTIL_EXTERN QString submittedStage( const QString& statusJson );
 
    //! "1.A.260" or "1 / A / 260" as 1A260; Interference as 660.
-   QString cutTriple( const QString& triple );
+   US_UTIL_EXTERN QString cutTriple( const QString& triple );
 } // namespace US_GmpFitmenInputsReader
 
 #endif

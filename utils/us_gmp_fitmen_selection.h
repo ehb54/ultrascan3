@@ -6,6 +6,7 @@
 #ifndef US_GMP_FITMEN_SELECTION_H
 #define US_GMP_FITMEN_SELECTION_H
 
+#include "us_extern.h"
 #include "us_gmp_fitmen_inputs.h"
 
 #include <QByteArray>
@@ -61,17 +62,17 @@ struct US_GmpFitmenDecision
 namespace US_GmpFitmenSelection
 {
    //! The fit the desktop shows for \a inputs at \a settings.
-   US_GmpFitmenReview review( const US_GmpFitmenInputs& inputs, const US_GmpFitmenSettings& settings );
+   US_UTIL_EXTERN US_GmpFitmenReview review( const US_GmpFitmenInputs& inputs, const US_GmpFitmenSettings& settings );
 
    //! \a choice checked against every edit before anything is written.
-   US_GmpFitmenDecision decide( const US_GmpFitmenInputs& inputs, const US_GmpFitmenReview& review,
-                                const US_GmpFitmenChoice& choice );
+   US_UTIL_EXTERN US_GmpFitmenDecision decide( const US_GmpFitmenInputs& inputs, const US_GmpFitmenReview& review,
+                                               const US_GmpFitmenChoice& choice );
 
    //! Hex SHA-256 over the row versions and keys the decision depends on and the settings.
-   QByteArray version( const US_GmpFitmenInputs& inputs, const US_GmpFitmenSettings& settings );
+   US_UTIL_EXTERN QByteArray version( const US_GmpFitmenInputs& inputs, const US_GmpFitmenSettings& settings );
 
    //! The audit target: the triple as "c / h / w".
-   QString auditTriple( const QString& triple );
+   US_UTIL_EXTERN QString auditTriple( const QString& triple );
 } // namespace US_GmpFitmenSelection
 
 #endif

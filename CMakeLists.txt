@@ -972,8 +972,6 @@ if(NOT US3_NO_DB)
     add_subdirectory(gui)
     # GMP report signing, shared by us_esigner_gmp and the headless us_gmp_sign.
     add_subdirectory(gmp_signing)
-    # The manual GMP fit-meniscus decision, shared by us_fit_meniscus and the headless us_gmp_fitmen.
-    add_subdirectory(gmp_analysis)
 endif()
 
 # APP: full programs suite (requires GUI + DB)

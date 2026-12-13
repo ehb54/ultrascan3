@@ -1,4 +1,4 @@
-//! \file test_us_gmp_analysis_main.cpp
+//! \file test_gmp_fitmen_main.cpp
 #include <gtest/gtest.h>
 
 #include <QCoreApplication>

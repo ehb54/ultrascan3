@@ -7,7 +7,6 @@ add_executable(us_gmp_fitmen
 
 target_link_libraries(us_gmp_fitmen
     PRIVATE
-        UltraScan3::GmpAnalysis
         UltraScan3::Utils
         Qt::Core
 )

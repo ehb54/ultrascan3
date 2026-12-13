@@ -14,11 +14,11 @@ CONFIG      += $$DEBUGORRELEASE qt thread warn console
 CONFIG      += c++17
 CONFIG      -= app_bundle
 
-DEPENDPATH  += ../../gmp_analysis ../../utils ..
-INCLUDEPATH += ../../gmp_analysis ../../utils ..
+DEPENDPATH  += ../../utils ..
+INCLUDEPATH += ../../utils ..
 
 unix:!macx {
-  LIBS      += -L../../lib -lus_gmp_analysis -lus_utils
+  LIBS      += -L../../lib -lus_utils
   LIBS      += -lcrypto
   LIBS      += -L$$MYSQLDIR -lmysqlclient
   INCLUDEPATH += $$MYSQLPATH
@@ -26,7 +26,7 @@ unix:!macx {
 }
 
 win32 {
-  LIBS      += -L../../lib -lus_gmp_analysis -lus_utils$${VER}
+  LIBS      += -L../../lib -lus_utils$${VER}
   LIBS      += $$MYSQLLIB
   LIBS      += -L$$OPENSSL/lib -lssl -lcrypto
   INCLUDEPATH += $$MYSQLPATH/include $$OPENSSL/include $$QTPATH/include
@@ -34,7 +34,7 @@ win32 {
 }
 
 macx {
-  LIBS      += -L../../lib -lus_gmp_analysis -lus_utils -lmysqlclient
+  LIBS      += -L../../lib -lus_utils -lmysqlclient
   INCLUDEPATH += $$MYSQLPATH/include
   DEFINES   += MAC OSX
 }

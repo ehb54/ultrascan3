@@ -3,6 +3,7 @@
 #ifndef US_GMP_FITMEN_SQL_H
 #define US_GMP_FITMEN_SQL_H
 
+#include "us_extern.h"
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -18,19 +19,19 @@ namespace US_GmpFitmenSql
    const int duplicateKey    = 1062;
 
    //! True when the last statement failed on a lock wait or a deadlock.
-   bool busy( IUS_DB2& db );
+   US_UTIL_EXTERN bool busy( IUS_DB2& db );
 
    //! \a text as an escaped, quoted SQL string.
-   QString literal( IUS_DB2& db, const QString& text );
+   US_UTIL_EXTERN QString literal( IUS_DB2& db, const QString& text );
 
    //! Runs \a sql, which returns no rows.
-   bool run( IUS_DB2& db, const QString& sql, QString& error );
+   US_UTIL_EXTERN bool run( IUS_DB2& db, const QString& sql, QString& error );
 
    //! Runs \a sql and reads \a columns values of each row.
-   bool rows( IUS_DB2& db, const QString& sql, int columns, QList<QVariantList>& out, QString& error );
+   US_UTIL_EXTERN bool rows( IUS_DB2& db, const QString& sql, int columns, QList<QVariantList>& out, QString& error );
 
    //! A null-safe text value.
-   QString text( const QVariant& v );
+   US_UTIL_EXTERN QString text( const QVariant& v );
 } // namespace US_GmpFitmenSql
 
 #endif

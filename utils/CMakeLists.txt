@@ -20,6 +20,10 @@ if(US3_NO_DB)
         "${CMAKE_CURRENT_SOURCE_DIR}/us_xpn_data.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/us_link_ssl.h"
     )
+    # The manual GMP fit-meniscus decision is for DB builds only.
+    file(GLOB GMP_FITMEN_FILES "${CMAKE_CURRENT_SOURCE_DIR}/us_gmp_fitmen_*")
+    list(REMOVE_ITEM UTILS_SOURCES ${GMP_FITMEN_FILES})
+    list(REMOVE_ITEM UTILS_HEADERS ${GMP_FITMEN_FILES})
 endif()
 
 # The calculations (us_calc_*.cpp) are compiled without floating-point
