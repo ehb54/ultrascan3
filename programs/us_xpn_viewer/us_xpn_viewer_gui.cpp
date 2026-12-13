@@ -1,4 +1,5 @@
 #include "us_xpn_viewer_gui.h"
+#include "us_optima_export.h"
 #include "qwt_legend.h"
 #include "qwt_picker_machine.h"
 #include "us_colorgradIO.h"
@@ -3282,25 +3283,8 @@ void US_XpnDataViewer::retrieve_xpn_raw_auto( void )
 
    
    QString fExpNm    = QString( drDesc ).section( delim, 5, 5 );
-   QString new_runID = fExpNm + "-run" + fRunId;
+   QString new_runID = US_OptimaExport::runIdFor( fExpNm, fRunId );
    runType           = "RI";
-   static QRegularExpression rx( "[^A-Za-z0-9_-]" );
-
-   int pos            = 0;
-   //bool runID_changed = false;
-
-   if ( new_runID.length() > 60 )
-   {
-      int kchar         = 60 - 4 - fRunId.length();
-      new_runID         = fExpNm.left( kchar ) + "-run" + fRunId;
-      //runID_changed     = true;
-   }
-
-   while ( ( pos = new_runID.indexOf( rx ) ) != -1 )
-   {
-      new_runID.replace( pos, 1, "_" );         // Replace 1 char at pos
-      //runID_changed     = true;
-   }
 
    // Let the user know if the runID name has changed
    // if ( runID_changed )
@@ -3479,162 +3463,22 @@ double tm1=(double)sttime.msecsTo(QDateTime::currentDateTime())/1000.0;
       runType            = ( scanmask == 2 ) ? "FI" : runType;
       runType            = ( scanmask == 4 ) ? "IP" : runType;
       runType            = ( scanmask == 8 ) ? "WI" : runType;
-      if ( scanmask == 1 &&  opsys_auto.count() == 0  )
-	{
-	  opsys_auto << "Absorbance";
-	  optndx_auto         = 0;
-	}
-      else if ( scanmask == 2 &&  opsys_auto.count() == 0 )
-	{
-	  opsys_auto << "Fluorescence";
-	  optndx_auto         = 0;
-	}
-      else if ( scanmask == 4 &&  opsys_auto.count() == 0 )
-	{
-	  opsys_auto << "Interference";
-	  optndx_auto         = 0;
-	}
-      else if ( scanmask == 8 &&  opsys_auto.count() == 0 )
-	{
-	  opsys_auto << "Wavelength";
-	  optndx_auto         = 0;
-	}
-      
-      // if ( scanmask == 1 )
-      //    opsys << "Absorbance";
-      // else if ( scanmask == 2 )
-      //    opsys << "Fluorescence";
-      // else if ( scanmask == 4 )
-      //    opsys << "Interference";
-      // else if ( scanmask == 8 )
-      //    opsys << "Wavelength";
    }
-
    else if ( ( scanmask & 1 ) != 0 )  //<-- case of combined IP+RI runs: scanmask = 5; (5&1 = 1)
    {
       QApplication::restoreOverrideCursor();
       QApplication::restoreOverrideCursor();
-      QString runType2( "IP" );
-      runType2           = ( ( scanmask & 2 ) != 0 ) ? "FI" : runType2;
-      runType2           = ( ( scanmask & 8 ) != 0 ) ? "WI" : runType2;
-      QString drtype1    = "Absorbance";
-      QString drtype2    = "Interference";
-      drtype1            = ( runType  == "FI" ) ? "Fluorescence" : drtype1;
-      drtype1            = ( runType  == "IP" ) ? "Interference" : drtype1;
-      drtype1            = ( runType  == "WI" ) ? "Wavelength"   : drtype1;
-      drtype2            = ( runType2 == "RI" ) ? "Absorbance"   : drtype2;
-      drtype2            = ( runType2 == "FI" ) ? "Fluorescence" : drtype2;
-      drtype2            = ( runType2 == "WI" ) ? "Wavelength"   : drtype2;
-      QString msg        = tr( "Multiple scan data types are present:\n" )
-                           +   "'" + drtype1 + "'\n or \n"
-                           +   "'" + drtype2 + "' .\n";
-      DbgLv(1) << "RDa:   runType2 scanmask" << runType2 << scanmask << "[ifw]scn_rows"
+      DbgLv(1) << "RDa:   scanmask" << scanmask << "[ifw]scn_rows"
 	       << xpn_data->countOf( "iscn_rows" )
 	       << xpn_data->countOf( "fscn_rows" )
 	       << xpn_data->countOf( "wscn_rows" );
-      
-      // ALEXEY: here DOES NOT check if Absorbance scan # is 0 !!!
-      //opsys << drtype1 << drtype2;
-      
-      if ( xpn_data->countOf( "iscn_rows" ) == 0 )
-	{
-	  if ( opsys_auto.count() == 0 )
-	    {
-	      opsys_auto << drtype1;
-	      optndx_auto         = 0;
-	    }
-	}
-      else if ( xpn_data->countOf( "ascn_rows" ) == 0 )
-	{
-	  if ( opsys_auto.count() == 0 )
-	    {
-	      opsys_auto << drtype2;
-	      optndx_auto         = 0;
-	    }
-	}
-      else
-	{
-	  if ( opsys_auto.count() == 1 )
-	    {
-	      if ( opsys_auto[0] == drtype1 )
-		{
-		  opsys_auto << drtype2;
-		  optndx_auto         = 0;
-		}
-	      if ( opsys_auto[0] == drtype2 )
-		{
-		  opsys_auto << drtype1;
-		  optndx_auto         = 0;
-		}
-	    }
-	  else
-	    {
-	      if ( opsys_auto.count() == 0 )
-		{
-		  opsys_auto << drtype1 << drtype2;
-		  optndx_auto         = 0;
-		}
-	    }
-	}
-
-      // if ( xpn_data->countOf( "iscn_rows" ) == 0 )
-      // 	{
-      // 	  //runType            = runType1;
-      // 	  //optndx             = 0;
-      // 	  opsys << drtype1;
-      // 	}
-      // else if ( xpn_data->countOf( "ascn_rows" ) == 0 )
-      // 	{
-      // 	  runType            = runType2;
-      // 	  //optndx             = 1;
-      // 	  opsys << drtype2;
-      // 	}
-      // else
-      // 	{
-      // 	  //runType            = runType1;
-      // 	  //optndx             = 0;
-      // 	  opsys << drtype1 << drtype2;
-      // 	}
-   
- 
-/***
-      if ( ( runType2 == "IP"  &&  xpn_data->countOf( "iscn_rows" ) == 0 )  ||   
-           ( runType2 == "FI"  &&  xpn_data->countOf( "fscn_rows" ) == 0 )  || 
-           ( runType2 == "WI"  &&  xpn_data->countOf( "wscn_rows" ) == 0 ) )
-      {
-         msg               += tr( "\nScans are missing so only " ) + drtype1
-                              + tr( " scans are processed." );
-         QMessageBox::warning( this,
-               tr( "Multiple Types with Missing Scans" ),
-               msg );
-      }
-
-      else
-      {
-         opsys << drtype1 << drtype2;
-         msg               += tr( "\nChoose one for initial display." );
-         QMessageBox mbox;
-         mbox.setWindowTitle( tr( "Scan Data Type to Process" ) );
-         mbox.setText( msg );
-         QPushButton* pb_opt1 = mbox.addButton( drtype1, QMessageBox::AcceptRole );
-         QPushButton* pb_opt2 = mbox.addButton( drtype2, QMessageBox::RejectRole );
-         mbox.setEscapeButton ( pb_opt2 );
-         mbox.setDefaultButton( pb_opt1 );
-
-         mbox.exec();
-         if ( mbox.clickedButton() == pb_opt2 )
-         {
-            runType            = runType2;
-            optndx             = 1;
-DbgLv(1) << "RDa:   runType2 scanmask" << runType2 << scanmask << "[ifw]scn_rows"
- << xpn_data->countOf( "iscn_rows" )
- << xpn_data->countOf( "fscn_rows" )
- << xpn_data->countOf( "wscn_rows" );
-         }
-      }
-
-      ***/
    }
+
+   // Optics found in this import are added to the list, which then starts at its first entry
+   const int nopsys_before = opsys_auto.count();
+   US_OptimaExport::selectOptics( scanmask, xpn_data->countOf( "ascn_rows" ), xpn_data->countOf( "iscn_rows" ), opsys_auto );
+   if ( opsys_auto.count() != nopsys_before )
+      optndx_auto        = 0;
 
    qApp->processEvents();  //ALEXEY: maybe this will help
    DbgLv(1) << "RDa: 1. Crashes HERE!!!!";
@@ -5716,8 +5560,6 @@ DbgLv(1) << "sCM: mcolors count" << mcknt;
 // Apply a chromatic aberration correction to auc data radius values <--- New function: uses lambdas/corr. from DB
 void US_XpnDataViewer::correct_radii()
 {
-   const double rad_inc = 1e-5;     // Radius precision
-
    char wktyp[ 3 ];
    strncpy( wktyp, allData[ 0 ].type, 2 );
    wktyp[ 2 ] = '\0';
@@ -5729,35 +5571,10 @@ DbgLv(0) << "NO Chromatic Aberration correction for Interference data";
       return;			// No correction for Interference data
    }
 
-   int ntripl = allData.count();
-   int npoint = allData[ 0 ].pointCount();
-   double radval;
-   QString fline;
    QVector <double> lambda;
    QVector <double> correction;
-   lambda.clear();
-   correction.clear();
+   US_OptimaExport::parseChromatic( currentInstrument["chromoab"], lambda, correction );  //<--- From DB
 
-   QString chromoArrayString;
-   QStringList strl;
-
-   chromoArrayString = currentInstrument["chromoab"].trimmed();  //<--- From DB
-
-   if ( !chromoArrayString.isEmpty() )
-     {
-       strl = chromoArrayString.split(QRegularExpression("[\r\n\t ]+"));
-       
-       foreach (QString str, strl)
-	 {
-	   str.remove("(");
-	   str.remove(")");
-	   
-	   lambda.push_back( double( str.split(",")[0].trimmed().toFloat() ) );
-	   correction.push_back( double( str.split(",")[1].trimmed().toFloat() ) );
-	   
-	   qDebug() << str.split(",")[0].trimmed() << " " << str.split(",")[1].trimmed();
-	 }
-     }
    // a correction was found
    if (correction.size() > 0)
    {
@@ -5773,27 +5590,7 @@ DbgLv(0) << "NO Chromatic Aberration correction for Interference data";
        }
       DbgLv(1) << "go ahead and correct..."; 
       // For each triple, get the wavelength; then compute and apply a correction
-      for ( int jd = 0; jd < ntripl; jd++ )
-      {
-         int i=0;
-         while ((int) lambda.at(i) != (int) allData[ jd ].scanData[ 0 ].wavelength)
-         {
-            i++; // Wavelength index
-            if (i > 610) break;
-            if (correction.at(i)  != 0.0 )
-            {
-               for ( int jr = 0; jr < npoint; jr++ )
-               {  // Correct each radial point
-                  radval = r_radii[ jr ] - correction.at(i);     // Corrected radius
-                  radval = qRound( radval / rad_inc ) * rad_inc; // Rounded
-                  allData[ jd ].xvalues[ jr ] = radval;          // Replace radius
-               }
-            }
-         }
-	 if (jd<3 || (jd+4)>ntripl )
-	   DbgLv(1) << "c_r:  ri0 ro0" << r_radii[0] << allData[jd].xvalues[0]
-		    << "rin ron" << r_radii[npoint-1] << allData[jd].xvalues[npoint-1];
-      }
+      US_OptimaExport::applyCorrection( allData, r_radii, lambda, correction );
    }
    else // No chromatic abberation in instrument's table
      {

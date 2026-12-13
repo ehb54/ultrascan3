@@ -985,6 +985,13 @@ elseif(BUILD_TESTING AND NOT US3_NO_DB)
     add_subdirectory(programs/us_import_run)
     add_subdirectory(programs/us_gmp_sign)
     add_subdirectory(programs/us_gmp_fitmen)
+    add_subdirectory(programs/us_optima_export)
+endif()
+
+# Headless GMP acquisition baseline harness (test/acquisition/README.md)
+option(US3_BUILD_GMP_BASELINE "Build the GMP acquisition baseline harness" OFF)
+if(US3_BUILD_GMP_BASELINE AND US3_BUILD_PROGRAMS AND NOT APPLE)
+    add_subdirectory(test/acquisition)
 endif()
 
 # Headless token save: needs only Utils and the database; the programs directory adds it when built

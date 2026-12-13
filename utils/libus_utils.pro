@@ -43,6 +43,10 @@ HEADERS      = us_ana_profile.h   \
                us_run_protocol_save.h \
                us_data_delete.h \
                us_gmp_run_save.h \
+               us_autoflow_records.h \
+               us_optima_artifact.h \
+               us_optima_export.h \
+               us_optima_submit.h \
                us_gmp_esign_save.h \
                us_run_import_save.h \
                us_cfa_data.h      \
@@ -137,6 +141,10 @@ SOURCES      = us_ana_profile.cpp   \
                us_run_protocol_save.cpp \
                us_data_delete.cpp \
                us_gmp_run_save.cpp \
+               us_autoflow_records.cpp \
+               us_optima_artifact.cpp \
+               us_optima_export.cpp \
+               us_optima_submit.cpp \
                us_gmp_esign_save.cpp \
                us_run_import_save.cpp \
                us_cfa_data.cpp      \

@@ -11,6 +11,8 @@
 #include <QPair>
 #include <QString>
 
+class US_AnaProfile;
+
 //! The atomic save of a run protocol with its analysis profile, reports and report items: builds the request
 //! and calls save_run_protocol. The older separate calls stay in the caller for a server without it.
 class US_UTIL_EXTERN US_RunProtocolSave
@@ -137,6 +139,13 @@ class US_UTIL_EXTERN US_RunProtocolSave
 
       //! Map the database's outcome name to a status. An unknown name is DbFailed.
       static Status         statusFromOutcome( const QString& outcome );
+
+      //! The profile's reports in save order, one per channel for ABDE: each channel's report IDs
+      //! become placeholders and its GUIDs derive from the profile GUID.
+      static QList<ReportEntry> collectReports( US_AnaProfile& aprof, bool abde );
+
+      //! Puts the saved report IDs in place of the profile's placeholders.
+      static void           applyReportIds( US_AnaProfile& aprof, const Result& result );
 
       //! Validates, then saves through save_run_protocol on an open authenticated connection.
       static Result         save( IUS_DB2* db, const Request& request );

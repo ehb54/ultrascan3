@@ -1,4 +1,6 @@
 /////////////////////////////////////////
+#include "us_autoflow_records.h"
+#include "us_optima_artifact.h"
 #include "us_protocol_dev_gui.h"
 #include "us_crypto.h"
 #include "us_db_provider.h"
@@ -1250,7 +1252,8 @@ void US_InitDialogueGui::initRecordsDialogue( void )
        	  //do something
        	  //switch_to_post_processing( currDir, ProtName, invID_passed, correctRadii );
 	  
-       	  if ( currDir.isEmpty() || !directory.exists() )
+       	  // A plugin artifact reference is fetched by the importer
+       	  if ( !US_OptimaArtifact::isReference( currDir ) && ( currDir.isEmpty() || !directory.exists() ) )
        	    {
 	      if ( !dataSource. contains("dataDisk") ) 
 		emit switch_to_live_update_init( protocol_details );
@@ -1318,73 +1321,17 @@ bool US_InitDialogueGui::do_run_tables_cleanup( QMap < QString, QString > run_de
       return false;
     }
 
-  QStringList qry;
-
-  //Reports' records 'tripleDropped' are restored to DEFAULT ('none'):
-  // 1. Create reportIDs list from protocol's AProfile;
-  channels_report. clear();
-  QString aprofile_xml;
-
-  qry << "get_aprofile_info" << run_details[ "aprofileguid" ];
-  db->query( qry );
-  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
+  const US_AutoflowRecords::ResetOutcome outcome = US_AutoflowRecords::resetFailedRun( db.get(), run_details );
+  if ( !outcome.profileRead )
     {
       QMessageBox::warning( this, tr( "Failed Run Cleanup" ),
-			    tr( "The analysis profile of the run could not be read; nothing was reset:\n" ) + db->lastError() );
+			    tr( "The analysis profile of the run could not be read; nothing was reset:\n" ) + outcome.error );
       return false;
     }
 
-  while ( db->next() )
+  if ( !outcome.result.stored() )
     {
-      aprofile_xml         = db->value( 2 ).toString();
-    }
-
-  if ( !aprofile_xml.isEmpty() )
-    {
-      QXmlStreamReader xmli( aprofile_xml );
-      readAProfileBasicParms_auto( xmli );
-    }
-
-  US_GmpRunSave::ResetRequest request;
-  request.autoflowID     = run_details[ "autoflowID" ].toInt();
-  request.intensityID    = run_details[ "intensityID" ].toInt();
-  request.statusID       = run_details[ "statusID" ].toInt();
-  request.failedID       = run_details[ "failedID" ].toInt();
-  request.expectedStatus = run_details[ "status" ];
-
-  //autoflowAnalysis records are set for deletion (status = 'CANCELED')
-  const QStringList analysisIDs_list = run_details[ "analysisIDs" ].split(",");
-  for( int i=0; i < analysisIDs_list.size(); ++i )
-    {
-      bool ok = false;
-      const int requestID = analysisIDs_list[i].trimmed().toInt( &ok );
-      if ( ok && requestID > 0 )
-	request.analysisIDs << requestID;
-    }
-
-  // 2. Go over reports of the channels & SET 'tripleDropped' to 'none'
-  QMap<QString, QString>::iterator chan_rep;
-  for ( chan_rep = channels_report.begin(); chan_rep != channels_report.end(); ++chan_rep )
-    {
-      QString chan_key  = chan_rep.key();
-      QString reportIDs = chan_rep.value();
-      qDebug() << "Channel name -- " << chan_key << ", reportIDs -- " << reportIDs;
-
-      const QStringList reportIDs_list = reportIDs.split(",");
-      for (int i=0; i<reportIDs_list.size(); ++i)
-	{
-	  bool ok = false;
-	  const int rID = reportIDs_list[i].trimmed().toInt( &ok );
-	  if ( ok && rID > 0 )
-	    request.reportIDs << rID;
-	}
-    }
-
-  // Resets the run in one call, or on a server without it by the separate calls, stopping at the first failure.
-  const US_GmpRunSave::Result result = US_GmpRunSave::reset( db.get(), request, US_Util::new_guid() );
-  if ( !result.stored() )
-    {
-      const US_GmpRunSave::Report report = US_GmpRunSave::reportForResult( result, true );
+      const US_GmpRunSave::Report report = US_GmpRunSave::reportForResult( outcome.result, true );
       QMessageBox::warning( this, report.title, report.text );
       return false;
     }
@@ -1406,114 +1353,26 @@ void US_InitDialogueGui::do_create_autoflowStatus_for_failedRun( QMap < QString,
       return;
     }
 
-  QStringList qry;
+  const US_AutoflowRecords::StatusOutcome outcome =
+    US_AutoflowRecords::createStatusForFailedRun( db.get(), run_details[ "autoflowID" ], tr( "Resubmitting Failed GMP Run" ) );
 
-  //first, get current user (submitter) info
-  qry.clear();
-  qry <<  QString( "get_user_info" );
-  db -> query( qry );
-  if ( db->lastErrno() != US_DB2::OK || !db->next() )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem: Failed Run Cleanup" ),
-			    tr( "The person re-initializing the run could not be read:\n" ) + db->lastError() );
-      return;
-    }
-  int     u_ID    = db->value( 0 ).toInt();
-  QString u_fname = db->value( 1 ).toString();
-  QString u_lname = db->value( 2 ).toString();
-  QString u_email = db->value( 4 ).toString();
-  int     u_level = db->value( 5 ).toInt();
-
-  //autoflowStatus record
-  QString createGMPRun_Json;
-  createGMPRun_Json. clear();
-  createGMPRun_Json += "{ \"Person\": ";
-  
-  createGMPRun_Json += "[{";
-  createGMPRun_Json += "\"ID\":\""     + QString::number( u_ID )     + "\",";
-  createGMPRun_Json += "\"fname\":\""  + u_fname                     + "\",";
-  createGMPRun_Json += "\"lname\":\""  + u_lname                     + "\",";
-  createGMPRun_Json += "\"email\":\""  + u_email                     + "\",";
-  createGMPRun_Json += "\"level\":\""  + QString::number( u_level )  + "\"";
-  createGMPRun_Json += "}],";
-  
-  //createGMPRun_Json += "\"Comment\": \""   + gmp_submitter_map[ "Comment:" ]   + "\"";
-  QString resubComm = tr("Resubmitting Failed GMP Run");
-  createGMPRun_Json += "\"Comment\": \""   + resubComm   + "\"";
-  
-  createGMPRun_Json += "}";
-  
-  qry. clear();
-  qry << "new_autoflowStatusGMPCreate_record"
-      << run_details[ "autoflowID" ]
-      << createGMPRun_Json;
-  
-  qDebug() << "[FAILED run init]: new_autoflowStatusGMPCreate_record qry -- " << qry;
-  
-  int autoflowStatusID = 0;
-  autoflowStatusID = db->functionQuery( qry );
-  
-  if ( !autoflowStatusID )
-    {
-      QMessageBox::warning( this, tr( "AutoflowStatus Record Problem" ),
-			    tr( "autoflowStatus (FAILED GMP run re-INIT): "
-				"There was a problem with creating a record in autoflowStatus table \n" ) + db->lastError() );
-      
-      return;
-    }
-  qDebug() << "in do_create_autoflowStatus_for_failedRun: createGMPRun_Json -- " << createGMPRun_Json;
-  
-  run_details[ "statusID" ] = QString::number( autoflowStatusID );
-  
-  /************** finally, update autoflow record with StatusID: ****************/
-  qry. clear();
-  qry <<  "update_autoflow_with_statusID"
-      <<  run_details[ "autoflowID" ]
-      <<  QString::number( autoflowStatusID );
-  
-  qDebug() << "[FAILED run init]: update_autoflow_with_statusID qry -- " << qry;
-  if ( db->statusQuery( qry ) != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "AutoflowStatus Record Problem" ),
-			    tr( "autoflowStatus (FAILED GMP run re-INIT): "
-				"The new record could not be linked to the run \n" ) + db->lastError() );
-    }
-
+  if ( outcome.step == US_AutoflowRecords::StatusOutcome::ReadUser )
+    QMessageBox::warning( this, tr( "Connection Problem: Failed Run Cleanup" ),
+			  tr( "The person re-initializing the run could not be read:\n" ) + outcome.error );
+  else if ( outcome.step == US_AutoflowRecords::StatusOutcome::Create )
+    QMessageBox::warning( this, tr( "AutoflowStatus Record Problem" ),
+			  tr( "autoflowStatus (FAILED GMP run re-INIT): "
+			      "There was a problem with creating a record in autoflowStatus table \n" ) + outcome.error );
+  else if ( outcome.step == US_AutoflowRecords::StatusOutcome::Link )
+    QMessageBox::warning( this, tr( "AutoflowStatus Record Problem" ),
+			  tr( "autoflowStatus (FAILED GMP run re-INIT): "
+			      "The new record could not be linked to the run \n" ) + outcome.error );
 }
 
 //Read channel-to-ref_wvl info from AProfile
 bool US_InitDialogueGui::readAProfileBasicParms_auto( QXmlStreamReader& xmli )
 {
-  while( ! xmli.atEnd() )
-    {
-      QString ename   = xmli.name().toString();
-      
-      if ( xmli.isStartElement() )
-      {
-	if ( ename == "channel_parms" )
-	  {
-            QXmlStreamAttributes attr = xmli.attributes();
-	    
-	    if ( attr.hasAttribute("load_volume") ) //ensure it reads upper-level <channel_parms>
-	      {
-		//Channel Name
-		QString channel_name = attr.value( "channel" ).toString();
-		
-		//Read what reportID corresponds to channel:
-		if ( attr.hasAttribute("report_id") )
-		  channels_report[ channel_name ] = attr.value( "report_id" ).toString();
-	      }
-	  }
-      }
-      
-      bool was_end    = xmli.isEndElement();  // Just read was End of element?
-      xmli.readNext();                        // Read the next element
-
-      if ( was_end  &&  ename == "p_2dsa" )   // Break 
-         break;
-    }
-  
-  return ( ! xmli.hasError() );
+  return US_AutoflowRecords::readAProfileReports( xmli, channels_report );
 }
 
 
@@ -1530,109 +1389,21 @@ void US_InitDialogueGui::do_run_data_cleanup( QMap < QString, QString > run_deta
       return;
     }
 
-  QStringList qry;
-
-  //Get proper filename
-  QString FileName = run_details[ "filename" ];
-  QStringList fileNameList;
-  fileNameList. clear();
-  if ( FileName.contains(",") && FileName.contains("IP") && FileName.contains("RI") )
-    fileNameList  = FileName.split(",");
-  else
-    fileNameList << FileName;
-
-  /*** Iterate over fileNameList *********************************************/
-  for ( int i=0; i<fileNameList.size(); ++i )
+  US_AutoflowRecords::CleanupObserver observer;
+  observer.clearFailed = [ this, &db ]( int status, const QString& expID )
     {
-      qry.clear();
-      //get experimentID from 'experiment' table:
-      qry << "get_experiment_info_by_runID"
-	  << fileNameList[ i ]
-	  << run_details[ "invID_passed" ];
+      const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
+      QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
+    };
 
-      db->query( qry );
-      db->next();
-      QString expID  = db->value( 1 ).toString();
-      
-      
-      // Let's make sure it's not a calibration experiment in use
-      qry. clear();
-      qry << "count_calibration_experiments" << expID;
-      int count = db->functionQuery( qry );
-      qDebug() << "Cleaning Failed Run: calexp count" << count;
-      
-      if ( count < 0 )
-	{
-	  qDebug() << "count_calibration_experiments( "
-		   << expID
-		   << " ) returned a negative count";
-	  return;
-	}
-      
-      else if ( count > 0 )
-	{
-	  QMessageBox::information( this,
-				    tr( "Error" ),
-				    tr( "Cannot delete an experiment that is associated "
-					"with a rotor calibration\n" ) );
-	  return;
-	}
+  const US_AutoflowRecords::CleanupOutcome outcome =
+    US_AutoflowRecords::cleanupRunData( db.get(), run_details[ "filename" ], run_details[ "invID_passed" ], observer );
 
-      int status;
-      
-      // Delete links between experiment and solutions
-      qry. clear();
-      qry << "delete_experiment_solutions"
-	  << expID;
-      status = db -> statusQuery( qry );
-      qDebug() << "Cleaning Failed Run: del sols status" << status;
-      
-      // Same with cell table
-      qry. clear();
-      qry  << "delete_cell_experiments"
-	   << expID;
-      status = db -> statusQuery( qry );
-      qDebug() << "Cleaning Failed Run: del cells status" << status;
-      
-      // Let's delete any pcsa_modelrecs records to avoid
-      //  constraints problems
-      //US_Experiment::deleteRunPcsaMrecs( db, run_details[ "invID_passed" ], run_details[ "filename" ] );
-      qry. clear();
-      qry << "delete_run_pcsa_recs"
-	  << fileNameList[ i ];
-      status = db -> statusQuery( qry );
-      qDebug() << "Cleaning Data for Run PRotDev(): del_exp stat" << status;
-
-
-      // Now delete editedData, models, noises, reports, 
-      qry. clear();
-      qry << "clear_data_for_experiment"
-       	  << expID;
-      status = db -> statusQuery( qry );
-      qDebug() << "Cleaning Data (del data) for FAILED run: del_exp stat" << status;
-      
-      if ( status != US_DB2::OK )
-       	{
-          const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
-          QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
-       	}
-      
-      // // Now delete the experiment and all existing rawData, 
-      // qry. clear();
-      // qry << "delete_experiment"
-      // 	  << expID;
-      // status = db -> statusQuery( qry );
-      // qDebug() << "Cleaning Failed Run: del_exp stat" << status;
-      
-      // if ( status != US_DB2::OK )
-      // 	{
-      // 	  QMessageBox::information( this,
-      // 				    tr( "Error / Warning" ),
-      // 				    db -> lastError() + tr( " (error=%1, expID=%2)" )
-      // 				    .arg( status ).arg( expID ) );
-      // 	}
-    }
-  /** End Iterate over fileNameList ****************************************************************/
+  if ( outcome == US_AutoflowRecords::Calibration )
+    QMessageBox::information( this,
+			      tr( "Error" ),
+			      tr( "Cannot delete an experiment that is associated "
+				  "with a rotor calibration\n" ) );
 }
 
 
@@ -1724,213 +1495,24 @@ void US_InitDialogueGui::update_autoflow_data( void )
 // Slot to read all Optima machines <------------------------------- // New
 void US_InitDialogueGui::read_optima_machines( IUS_DB2* db )
 {
-  this->instruments.clear();
-  
-  QStringList q( "" );
-  q.clear();
-  q  << QString( "get_instrument_names" )
-     << QString::number( 1 );
-  db->query( q );
-  
-  if ( db->lastErrno() == US_DB2::OK )      // If not, no instruments defined
-    {
-      QList< int > instrumentIDs;
-      
-      while ( db->next() )
-	{
-	  int ID = db->value( 0 ).toString().toInt();
-	  instrumentIDs << ID;
-	  
-	  qDebug() << "InstID: " << ID;
-	}
-      
-      // Instrument information
-      foreach ( int ID, instrumentIDs )
-	{
-	  QMap<QString,QString> instrument;
-	  
-	  q.clear();
-	  q  << QString( "get_instrument_info_new" )
-	     << QString::number( ID );
-	  db->query( q );
-	  db->next();
-
-	  instrument[ "ID" ]              =   QString::number( ID );
-	  instrument[ "name" ]            =   db->value( 0 ).toString();
-	  instrument[ "serial" ]          =   db->value( 1 ).toString();
-	  instrument[ "optimaHost" ]      =   db->value( 5 ).toString();	   
-	  instrument[ "optimaPort" ]      =   db->value( 6 ).toString(); 
-	  instrument[ "optimaDBname" ]    =   db->value( 7 ).toString();	   
-	  instrument[ "optimaDBusername" ] =  db->value( 8 ).toString();	   
-	  instrument[ "optimaDBpassw" ]    =  db->value( 9 ).toString();	   
-	  instrument[ "selected" ]        =   db->value( 10 ).toString();
-	    
-	  instrument[ "opsys1" ]  = db->value( 11 ).toString();
-	  instrument[ "opsys2" ]  = db->value( 12 ).toString();
-	  instrument[ "opsys3" ]  = db->value( 13 ).toString();
-
-	  instrument[ "radcalwvl" ]  =  db->value( 14 ).toString();
-	  instrument[ "chromoab" ]   =  db->value( 15 ).toString();
-
-	  instrument[ "msgPort" ]   =  db->value( 16 ).toString();
-
-	  
-	  if ( instrument[ "name" ].contains("Optima") || instrument[ "optimaHost" ].contains("AUC_DATA_DB") )
-	    this->instruments << instrument;
-	}
-    }
+  this->instruments = US_AutoflowRecords::readOptimaMachines( db );
   qDebug() << "Reading Instrument: FINISH";
 }
 
 // Query autoflow for # records
 int US_InitDialogueGui::list_all_autoflow_records( QList<QStringList>& autoflowdata, IUS_DB2* dbP, QString type )
 {
-  int nrecs        = 0;   
-  autoflowdata.clear();
+  US_AutoflowRecords::ListOptions options;
+  options.source    = ( type == "HISTORY" ) ? US_AutoflowRecords::History : US_AutoflowRecords::Dev;
+  options.userLevel = US_Settings::us_inv_level();
+  options.userGuid  = US_Settings::defaultDB().at( 9 );
 
-  QStringList qry;
-  //Check user level && ID
-  QStringList defaultDB = US_Settings::defaultDB();
-  QString user_guid   = defaultDB.at( 9 );
-  
-  //get personID from personGUID
-  qry.clear();
-  qry << QString( "get_personID_from_GUID" ) << user_guid;
-  dbP->query( qry );
-  
-  int user_id = 0;
-  
-  if ( dbP->next() )
-    user_id = dbP->value( 0 ).toInt();
-    
-  //now look at autpflow runs
-  qry.clear();
-
-  if ( type == "DEV" )
-    qry << "get_autoflow_dev_desc";
-  if( type == "HISTORY" )
-    qry << "get_autoflow_history_desc";
-
-  qDebug() << "In list_all_autoflow_records() query -- " << qry;
-    
-  dbP->query( qry );
-
-  if ( dbP->lastErrno() != US_DB2::OK )
-    return nrecs;
-  
-  while ( dbP->next() )
-    {
-      QStringList autoflowentry;
-      QString id                 = dbP->value( 0 ).toString();
-      QString runname            = dbP->value( 5 ).toString();
-      QString status             = dbP->value( 8 ).toString();
-      QString optimaname         = dbP->value( 10 ).toString();
-      
-      QDateTime time_started     = dbP->value( 11 ).toDateTime().toUTC();
-
-      QString invID              = dbP->value( 12 ).toString();
-      
-      QDateTime time_created     = dbP->value( 13 ).toDateTime().toUTC();
-      QString ptime_created       = US_Util::toUTCDatetimeText( time_created
-								.toString( Qt::ISODate ), true )
-	                                                         .section( ":", 0, 1 ) + " UTC";
-      
-      QString gmpRun             = dbP->value( 14 ).toString();
-      QString full_runname       = dbP->value( 15 ).toString();
-      QString operatorID         = dbP->value( 16 ).toString();
-      QString failedID           = dbP->value( 17 ).toString();
-
-      QString devRecord          = dbP->value( 18 ).toString();
-
-      QString dataSource         = dbP->value( 19 ).toString();
-      QString filenameProtDevDataDisk   = dbP->value( 20 ).toString();
-
-      qDebug() << "OperatorID -- " << operatorID;
-      qDebug() << "failedID -- "   << failedID;
-      qDebug() << "DevRecod -- "   << devRecord;
-      qDebug() << "dataSource, filenameProtDevDataDisk -- "
-	       << dataSource << filenameProtDevDataDisk;
-           
-      QDateTime local(QDateTime::currentDateTime());
-
-      if ( type == "HISTORY" )
-	{
-	  if ( devRecord == "Processed" )
-	    continue;
-
-	  if ( dataSource. contains("dataDiskAUC") && filenameProtDevDataDisk.isEmpty() )
-	    continue;
-	    
-	  QString history_runname = runname;
-	  //process runname: if combined, correct for nicer appearance
-	  if ( full_runname.contains(",") && full_runname.contains("IP") && full_runname.contains("RI") )
-	    {
-	      QString full_runname_edited  = full_runname.split(",")[0];
-	      full_runname_edited.chop(3);
-	      
-	      //full_runname = full_runname_edited + " (combined RI+IP) ";
-	      history_runname += " (combined RI+IP) ";
-	    }
-	  //autoflowentry << id << history_runname << optimaname  << time_created.toString(); 
-	  autoflowentry << id << history_runname << optimaname  << ptime_created; 
-	}
-      if ( type == "DEV" )
-	{
-	  //autoflowentry << id << runname << optimaname  << time_created.toString(); // << time_started.toString(); // << local.toString( Qt::ISODate );
-	  autoflowentry << id << runname << optimaname  << ptime_created;
-	}
-      
-      if ( time_started.toString().isEmpty() )
-	autoflowentry << QString( tr( "NOT STARTED" ) );
-      else
-	{
-	  if ( status == "LIVE_UPDATE" )
-	    autoflowentry << QString( tr( "RUNNING" ) );
-	  if ( status == "EDITING" || status == "EDIT_DATA" || status == "ANALYSIS" || status == "REPORT" || status == "E-SIGNATURES" )
-	    autoflowentry << QString( tr( "COMPLETED" ) );
-	    //autoflowentry << time_started.toString();
-	}
-
-      if ( status == "EDITING" )
-	status = "LIMS_IMPORT";
-      
-      autoflowentry << status << gmpRun;
-
-      if ( failedID.toInt() )
-	autoflowentry << "YES";
-      else
-	autoflowentry << "NO";
-    
-
-      //Check user level && GUID; if <3, check if the user is operator || investigator
-      if ( US_Settings::us_inv_level() < 3 )
-	{
-	  qDebug() << "User level low: " << US_Settings::us_inv_level();
-	  qDebug() << "user_id, operatorID.toInt(), invID.toInt() -- " << user_id << operatorID.toInt() << invID.toInt();
-
-	  if ( user_id && ( user_id == operatorID.toInt() || user_id == invID.toInt() ) )
-	    {
-	      autoflowdata  << autoflowentry;
-	      nrecs++;
-	    }
-	}
-      else
-	{
-	  autoflowdata  << autoflowentry;
-	  nrecs++;
-	}
-    }
-
-  return nrecs;
+  return US_AutoflowRecords::listRecords( dbP, options, autoflowdata );
 }
 
 // Query autoflow for # records
 int US_InitDialogueGui::get_autoflow_records( void )
 {
-
- 
-   //--------------------------------------////
-  
    // Check DB connection
    auto db = US_DBProvider::open();
 
@@ -1943,10 +1525,7 @@ int US_InitDialogueGui::get_autoflow_records( void )
        return record_number;
      }
 
-   QStringList qry;
-   qry << "count_autoflow_dev_records";
-   
-   record_number = db->functionQuery( qry );
+   record_number = US_AutoflowRecords::countRecords( db.get(), US_AutoflowRecords::Dev );
 
    return record_number;
 }
@@ -1966,64 +1545,12 @@ QMap< QString, QString> US_InitDialogueGui::read_autoflow_record( int autoflowID
        return protocol_details;
      }
 
-   QStringList qry;
-
-   if ( type == "DEV" ) 
-     qry << "read_autoflow_record";
-   if ( type == "HISTORY" )
-     qry << "read_autoflow_history_record";
-   
-   qry << QString::number( autoflowID );
-
-   qDebug() << "In read_autoflow_record() Query -- " << qry;
-   
-   db->query( qry );
-
-   if ( db->lastErrno() == US_DB2::OK )      // Autoflow record exists
-     {
-       while ( db->next() )
-	 {
-	   protocol_details[ "protocolName" ]   = db->value( 0 ).toString();
-	   protocol_details[ "CellChNumber" ]   = db->value( 1 ).toString();
-	   protocol_details[ "TripleNumber" ]   = db->value( 2 ).toString();
-	   protocol_details[ "duration" ]       = db->value( 3 ).toString();
-	   protocol_details[ "experimentName" ] = db->value( 4 ).toString();
-	   protocol_details[ "experimentId" ]   = db->value( 5 ).toString();
-	   protocol_details[ "runID" ]          = db->value( 6 ).toString();
-	   protocol_details[ "status" ]         = db->value( 7 ).toString();
-           protocol_details[ "dataPath" ]       = db->value( 8 ).toString();   
-	   protocol_details[ "OptimaName" ]     = db->value( 9 ).toString();
-	   protocol_details[ "runStarted" ]     = db->value( 10 ).toString();
-	   protocol_details[ "invID_passed" ]   = db->value( 11 ).toString();
-
-	   protocol_details[ "correctRadii" ]   = db->value( 13 ).toString();
-	   protocol_details[ "expAborted" ]     = db->value( 14 ).toString();
-	   protocol_details[ "label" ]          = db->value( 15 ).toString();
-	   protocol_details[ "gmpRun" ]         = db->value( 16 ).toString();
-
-	   protocol_details[ "filename" ]       = db->value( 17 ).toString();
-	   protocol_details[ "aprofileguid" ]   = db->value( 18 ).toString();
-
-	   protocol_details[ "analysisIDs" ]   = db->value( 19 ).toString();
-	   protocol_details[ "intensityID" ]   = db->value( 20 ).toString();
-	   protocol_details[ "statusID" ]      = db->value( 21 ).toString();
-	   protocol_details[ "failedID" ]      = db->value( 22 ).toString();
-	   protocol_details[ "operatorID" ]    = db->value( 23 ).toString();
-	   protocol_details[ "devRecord" ]     = db->value( 24 ).toString();
-
-	   protocol_details[ "gmpReviewID" ]   = db->value( 25 ).toString();
-	   protocol_details[ "expType" ]       = db->value( 26 ).toString();
-
-	   protocol_details[ "dataSource" ]    = db->value( 27 ).toString();
-	   protocol_details[ "opticsFailedType" ]   = db->value( 28 ).toString();
-	   protocol_details[ "filenameProtDevDataDisk" ]    = db->value( 29 ).toString();
-	 }
-     }
-   else
+   QString error;
+   if ( !US_AutoflowRecords::readRecord( db.get(), autoflowID, ( type == "HISTORY" ) ? US_AutoflowRecords::History : US_AutoflowRecords::Dev, protocol_details, error ) )
      {
        QMessageBox::warning( this, tr( "No Run Exists" ),
 			     tr( "Selected run does not exists in the DB!  \n\n" )
-			     + db->lastError()
+			     + error
 			     + tr("\n\nThis means that the run either completed OR "
 				  "has been manually deleted.\n\n"
 				  "The Run List will be updated...") );
@@ -2048,26 +1575,12 @@ QMap< QString, QString> US_InitDialogueGui::read_autoflow_failed_record( QString
        return failed_details;
      }
 
-   QStringList qry;
-   qry << "read_autoflow_failed_record"
-       << failedID ;
-   
-   db->query( qry );
-
-   if ( db->lastErrno() == US_DB2::OK )      // Autoflow record exists
-     {
-       while ( db->next() )
-	 {
-	   failed_details[ "failedStage" ]    = db->value( 0 ).toString();
-	   failed_details[ "failedMsg" ]      = db->value( 1 ).toString();
-	   failed_details[ "failedTs" ]       = db->value( 2 ).toString();
-	 }
-     }
-   else
+   QString error;
+   if ( !US_AutoflowRecords::readFailedRecord( db.get(), failedID, failed_details, error ) )
      {
        QMessageBox::warning( this, tr( "No autoflowFailed Record Exists" ),
 			     tr( "Selected record does not exists in the DB!  \n\n" )
-			     + db->lastError()
+			     + error
 			     + tr("\n\nThis means that the run either completed OR "
 				  "has been manually deleted.\n\n"
 				  "The Run List will be updated...") );

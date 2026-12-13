@@ -1,5 +1,6 @@
 //! \file us_run_protocol_save.cpp
 #include "us_run_protocol_save.h"
+#include "us_ana_profile.h"
 #include "us_capability.h"
 #include "us_util.h"
 
@@ -442,4 +443,45 @@ QString US_RunProtocolSave::KeyMemory::keyFor( const QString& payload )
       digest = now;
    }
    return key;
+}
+
+QList<US_RunProtocolSave::ReportEntry> US_RunProtocolSave::collectReports( US_AnaProfile& aprof, bool abde )
+{
+   QList<ReportEntry> reports;
+   aprof.ch_report_guids.clear();
+   aprof.ch_report_ids.clear();
+
+   for ( auto ri = aprof.ch_reports.cbegin(); ri != aprof.ch_reports.cend(); ++ri )
+   {
+      QList<int>  ids;
+      QStringList guids;
+      for ( auto tri = ri.value().cbegin(); tri != ri.value().cend(); ++tri )
+      {
+         const QString guid = reportGuid( aprof.aprofGUID, reports.size() );
+         guids << guid;
+         ids << placeholderID( reports.size() );
+         reports << ReportEntry{ guid, tri.value() };
+
+         // ABDE keeps the first report of a channel
+         if ( abde )
+         {
+            break;
+         }
+      }
+      aprof.ch_report_guids[ri.key()] = guids;
+      aprof.ch_report_ids[ri.key()]   = ids;
+   }
+   return reports;
+}
+
+void US_RunProtocolSave::applyReportIds( US_AnaProfile& aprof, const Result& result )
+{
+   aprof.aprofID = result.aprofileID;
+   for ( auto it = aprof.ch_report_ids.begin(); it != aprof.ch_report_ids.end(); ++it )
+   {
+      for ( int& id : it.value() )
+      {
+         id = result.reportIDs.value( -id - 1 );
+      }
+   }
 }
