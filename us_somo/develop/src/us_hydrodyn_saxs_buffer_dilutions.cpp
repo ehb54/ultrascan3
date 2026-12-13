@@ -826,6 +826,8 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::compute_factors()
 // the new series: a copy of every curve, intensities unchanged, with the revised or the stated concentration
 void US_Hydrodyn_Saxs_Buffer_Dilutions::make_series()
 {
+   // the curves made selected and shown in the Data Utility at the end (US_Hydrodyn_Saxs_Buffer_Produced)
+   US_Hydrodyn_Saxs_Buffer_Produced produced( buffer );
    map < QString, double > chosen;
    map < QString, bool >   revised;
    QStringList summary;

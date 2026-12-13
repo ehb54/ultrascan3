@@ -1233,6 +1233,8 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::show_curve( int k )
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::make()
 {
+   // the copies made selected and shown in the Data Utility at the end (US_Hydrodyn_Saxs_Buffer_Produced)
+   US_Hydrodyn_Saxs_Buffer_Produced produced( buffer );
    // a common start: every copy starts there (curves without an upturn copied unchanged), no question asked
    double q_start = 0e0;
    if ( !common_start( q_start ) )

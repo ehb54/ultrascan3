@@ -63,6 +63,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
       friend class US_Hydrodyn_Saxs_Buffer_Nth;
       friend class US_Hydrodyn_Saxs_Buffer_Dilutions;
       friend class US_Hydrodyn_Saxs_Buffer_Upturn;
+      friend class US_Hydrodyn_Saxs_Buffer_Produced;
 
    public:
       US_Hydrodyn_Saxs_Buffer(
@@ -390,6 +391,10 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
 
       bool disable_updates;
 
+      // the curves from position <before> of the data files on (an operation's results) selected in place of the
+      // previous selection and the plot rescaled to them; none: no change (US_Hydrodyn_Saxs_Buffer_Produced)
+      void select_produced( int before );
+
       QString qstring_common_head( QString s1, 
                                    QString s2 );
       QString qstring_common_tail( QString s1, 
@@ -610,6 +615,21 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
       void closeEvent(QCloseEvent *);
       void showEvent(QShowEvent *);
    
+};
+
+// An operation's results shown: made at the start of an operation (of the Data Utility, or of a window it opened), it
+// notes how many curves the data files list holds; when it goes, at the operation's end (whichever way it returns),
+// the curves added since are selected in place of the previous selection and the plot is rescaled to them
+// (US_Hydrodyn_Saxs_Buffer::select_produced). Made not active, it does nothing.
+class US_EXTERN US_Hydrodyn_Saxs_Buffer_Produced
+{
+   public:
+      US_Hydrodyn_Saxs_Buffer_Produced( US_Hydrodyn_Saxs_Buffer * buffer, bool active = true );
+      ~US_Hydrodyn_Saxs_Buffer_Produced();
+
+   private:
+      US_Hydrodyn_Saxs_Buffer * buffer;
+      int                       before;   // the number of data files at the start; -1: not active
 };
 #ifdef WIN32
 # if QT_VERSION < 0x040000

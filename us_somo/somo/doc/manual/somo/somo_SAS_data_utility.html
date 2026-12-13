@@ -208,6 +208,14 @@ and not yet written to disk, you are offered the chance to save them first.<p>
 Curves are selected in the <b><i>Data files</i></b> list with the usual click, shift-click and
 control-click; the line below the list reports how many of how many are selected. Every selected curve is
 plotted in the graph on the right. 
+After an operation that makes curves, those curves are selected in place of the previous selection (the first one
+shown in the list) and the plot is rescaled to them, as <b><i>Rescale</i></b> does: <b><i>Subtract</i></b>, the
+buffer subtraction runs (<b><i>Current value buffer subtraction</i></b> and <b><i>Current value buffer
+divide</i></b>, with the concentration normalized average when it is asked for, and <b><i>Buffer subtraction over
+range</i></b>, all its curves at its end), <b><i>Normalize</i></b>, <b><i>Noise</i></b>, <b><i>WS</i></b>,
+<b><i>Average</i></b>, <b><i>Concentration normalized average</i></b>, and, from their own windows,
+<b><i>Make corrected copies</i></b> of the upturn correction and the new series of <b><i>Check dilutions</i></b>.
+An operation that makes no curve leaves the selection as it was.
 <p>
 <center>
 <img SRC="Data_load_buffer.png" ALT="Loading and displaying buffer frames I(q)" width="900">
@@ -1134,7 +1142,7 @@ distribution. <br><a href=copyright.html>Copyright &copy; notice</a>.<br><br> Th
 </font>
 <p>
 <font face="helvetica" size="-1">
-Last modified on December 11, 2026
+Last modified on December 12, 2026
 </font>
 </body>
 </html>
