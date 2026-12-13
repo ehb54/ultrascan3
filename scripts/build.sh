@@ -413,13 +413,22 @@ elif [ "$PLATFORM" = "Linux" ]; then
 
   # ---------------------------------------------------------------------------
   # RHEL/Rocky 8: Python 3.6 is the system default but vcpkg's meson port
-  # requires >= 3.7. bootstrap-linux.sh registers python3.9 via
+  # requires >= 3.10. bootstrap-linux.sh registers python3.12 via
   # update-alternatives, but that only affects that shell's hash table.
   # Create a shim in a temp dir so every subprocess (including cmake/vcpkg)
-  # sees python3 >= 3.9 without needing a new login shell.
-  if [ -x /usr/bin/python3.9 ]; then
+  # sees python3 >= 3.12 without needing a new login shell.
+  # Only shim when the active python3 is too old: distros whose python3 is
+  # already 3.12 (e.g. Ubuntu 24.04) also ship /usr/bin/python3.12, and a
+  # shim there would shadow an activated venv/conda python3, sending the
+  # Sphinx `python3 -m pip install` below to the system interpreter.
+  if [ -x /usr/bin/python3.12 ] && \
+     ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
     _PYTHON_SHIM_DIR="$(mktemp -d)"
-    ln -sf /usr/bin/python3.9 "${_PYTHON_SHIM_DIR}/python3"
+    # A wrapper, not a symlink: through a symlink sys.executable would be the
+    # temp path, and pip writes it into the shebang of every script it installs
+    # (sphinx-build), which then breaks once this temp dir is gone.
+    printf '#!/bin/sh\nexec /usr/bin/python3.12 "$@"\n' > "${_PYTHON_SHIM_DIR}/python3"
+    chmod +x "${_PYTHON_SHIM_DIR}/python3"
     export PATH="${_PYTHON_SHIM_DIR}:${PATH}"
     echo "python3 shimmed to: $(python3 --version 2>&1)"
   fi
@@ -782,6 +791,14 @@ _add_user_bin_to_path() {
 # Add user bin dirs to PATH now, before any sphinx check, so that a
 # previously installed sphinx-build is found in CI without .bash_profile.
 _add_user_bin_to_path
+
+# An earlier build.sh could leave a sphinx-build whose shebang names a deleted
+# temporary python3 shim. pip treats it as installed, so reinstall Sphinx to
+# rewrite the script.
+if command -v sphinx-build &>/dev/null && ! sphinx-build --version &>/dev/null; then
+  echo "sphinx-build at $(command -v sphinx-build) does not run - reinstalling Sphinx..."
+  _pip_install --force-reinstall --no-deps -r "$SPHINX_REQUIREMENTS"
+fi
 
 if ! command -v sphinx-build &>/dev/null; then
   echo "sphinx-build not found - attempting to install from requirements.txt..."
