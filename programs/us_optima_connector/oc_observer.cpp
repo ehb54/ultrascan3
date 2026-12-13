@@ -197,12 +197,21 @@ namespace US_OptimaConnector
          return;
       }
 
-      QList<int> present;
+      // One row per binding: follow each run through its selected binding, else its first
+      QMap<int, Binding> chosen;
+      QList<int>         present;
       for ( const Binding& b : list )
       {
          if ( b.instrumentId != 0 && b.instrumentId != ctx.instrumentId )
             continue;
-         present << b.autoflowId;
+         if ( !chosen.contains( b.autoflowId ) )
+            present << b.autoflowId;
+         if ( !chosen.contains( b.autoflowId ) || ( b.selected && !chosen[b.autoflowId].selected ) )
+            chosen[b.autoflowId] = b;
+      }
+      for ( const int id : present )
+      {
+         const Binding& b = chosen[id];
          if ( !feeds.contains( b.autoflowId ) )
          {
             RunFeed feed;

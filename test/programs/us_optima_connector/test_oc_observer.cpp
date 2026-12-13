@@ -235,6 +235,26 @@ TEST( Observer, LaterRunsAfterTheSelectedOneAreRecordedUnselected )
    EXPECT_EQ( rig.store.bindCalls.size(), 2 );
 }
 
+TEST( Observer, TheSelectedRunIsFollowedWhenTheStoreAlsoListsAnUnselectedOne )
+{
+   // optima_run_bindings returns one row per binding, ordered by binding ID: the selected run, then a later unselected run
+   ObserverRig rig;
+   rig.bindSelected( 77 );
+   Binding later  = rig.store.bindingList[0];
+   later.runId    = 79;
+   later.selected = false;
+   rig.store.bindingList << later;
+   rig.native.addRun( 77, 41, 2 );
+   rig.native.addRun( 79, 41, 2 );
+   rig.obs->tick();
+   EXPECT_EQ( rig.obs->followedRuns(), QList<int>{ 9 } );
+   EXPECT_EQ( rig.feed.heads[9]["run"].toObject().value( "run_id" ).toInt(), 77 );
+   rig.step( rig.ctx.timing.observationRecordSeconds );
+   EXPECT_EQ( rig.feed.heads[9]["run"].toObject().value( "run_id" ).toInt(), 77 );
+   for ( const QVariantList& c : rig.store.bindCalls )
+      EXPECT_FALSE( c[5].toBool() ) << "run " << c[4].toInt() << " was bound selected";
+}
+
 TEST( Observer, ScansArePublishedOnceWithSequenceNumbers )
 {
    ObserverRig rig;
