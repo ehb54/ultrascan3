@@ -92,7 +92,8 @@ stages record is made) and `version`. Radii are in cm.
 Each triple's `scan_view` holds the scans a review screen draws: `radius`, and per scan shown its `index`, `seconds`,
 whether the edit `included` it, and its `values` at those radii. Scans and radii are evenly spaced within the
 `scan_view` limits, first and last always included, and are given to 6 significant digits. Import shows the readings
-as they will be stored, edit as they were stored (the `.auc` file keeps them to about 1e-5 of their range);
+as they will be stored (intensity as pseudo-absorbance, after the reference scan, so `units.reading` is `OD`), edit
+as they were stored (the `.auc` file keeps them to about 1e-5 of their range);
 interference readings are the raw fringes, before the air gap and fringe shifts are removed. Draw the proposed
 reference range, meniscus, data range and plateau over them from the fields above.
 

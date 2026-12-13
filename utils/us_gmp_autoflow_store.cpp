@@ -697,7 +697,11 @@ bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2& db, int autoflowID, const 
                   { "investigator", exp.invID },
                   { "aprofile", details.value( "aprofileguid" ) },
                   { "label", exp.label },
-                  { "files", stringArray( fileShas ) } };
+                  { "files", stringArray( fileShas ) },
+                  // The decisions reviewed with this proposal: a save must repeat them
+                  { "reference_center", decision.hasReferenceCenter ? QJsonValue( number( decision.referenceCenter ) ) : QJsonValue() },
+                  { "drop_channels", stringArray( decision.dropChannels ) },
+                  { "drop_comment", decision.dropComment } };
    version = sha256( QJsonDocument( v ).toJson( QJsonDocument::Compact ) );
    return true;
 }
@@ -734,7 +738,7 @@ QJsonObject US_GmpAutoflowStore::ImportWork::preview( const US_GmpScanView& view
                   { "rpms", rpms },
                   { "speed_steps", speedsteps.size() },
                   { "time_state", tmstInput.isEmpty() ? "computed" : "from_artifact" },
-                  { "units", QJsonObject{ { "radius", "cm" }, { "temperature", "C" }, { "reading", runType == "RI" ? "intensity" : "fringes" } } },
+                  { "units", QJsonObject{ { "radius", "cm" }, { "temperature", "C" }, { "reading", runType == "RI" ? "OD" : "fringes" } } },
                   { "version", QString::fromLatin1( version ) } };
    if ( reference )
    {
@@ -1205,6 +1209,11 @@ bool US_GmpAutoflowStore::EditWork::build( IUS_DB2& db, int autoflowID, const US
                   { "aprofile_sha256", QString::fromLatin1( profileSha ) },
                   { "investigator", details.value( "invID_passed" ) },
                   { "raw", stringArray( rawShas ) } };
+   // The decisions reviewed with this proposal: a save must repeat them
+   QJsonObject decided;
+   for ( auto it = decision.meniscus.constBegin(); it != decision.meniscus.constEnd(); ++it )
+      decided.insert( it.key(), QJsonObject{ { "meniscus", number( it.value() ) }, { "reason", decision.reasons.value( it.key() ) } } );
+   v.insert( "triples", decided );
    version = sha256( QJsonDocument( v ).toJson( QJsonDocument::Compact ) );
    return true;
 }
