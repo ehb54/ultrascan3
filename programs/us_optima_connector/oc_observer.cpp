@@ -138,7 +138,10 @@ namespace US_OptimaConnector
          }
          else
          {
+            // The stored reason already carries the channel prefix added below
             reason = healthState.channel( "tls" ).reason;
+            if ( reason.startsWith( "TLS: " ) )
+               reason = reason.mid( 5 );
          }
       }
 

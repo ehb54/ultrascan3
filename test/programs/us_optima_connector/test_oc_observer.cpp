@@ -111,6 +111,17 @@ TEST( Observer, UnverifiedSessionIsRetriedAtTheReconnectInterval )
    EXPECT_EQ( rig.link.connects, 2 );
 }
 
+TEST( Observer, TheTlsReasonIsPrefixedOnceBetweenReconnectAttempts )
+{
+   ObserverRig rig;
+   rig.link.verified   = false;
+   rig.link.canConnect = false;
+   rig.obs->tick();
+   for ( int ii = 0; ii < 3; ii++ )
+      rig.step( 1 );
+   EXPECT_EQ( rig.obs->health().channel( "tls" ).reason, "TLS: connection refused" );
+}
+
 TEST( Observer, InstrumentSnapshotsCarryThePluginsKeys )
 {
    ObserverRig rig;
