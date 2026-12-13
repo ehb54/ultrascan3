@@ -3,10 +3,13 @@
 checks what it stored. Each case reloads the database from TEMPLATE_SQL and SEED_SQL first.
 
   autoflow-scenarios.py --sql "mariadb -uroot -pPW" --load "CMD DB" --helper "CMD OPERATION DB" [--combined] DB > results.json
+  autoflow-scenarios.py ... --mwl --load-imported "CMD DB" DB > results.json
 
 --sql runs a statement against DB (DB is appended); --load reloads DB (DB is appended); --helper runs one operation
 with the request on stdin (operation and DB are appended) and prints the result. --combined runs the cases of the
-combined fixture (make-optics-fixture.py ri_ip) instead of the intensity one. Exit 0 when every check passes.
+combined fixture (make-optics-fixture.py ri_ip) instead of the intensity one. --mwl runs the refusals of a run with
+several wavelengths per channel (make-mwl-fixture.py): --load seeds it at EDITING, --load-imported after the
+desktop's import. Exit 0 when every check passes.
 """
 import argparse
 import json
@@ -19,9 +22,9 @@ OP = "5a1e0000-0000-4000-8000-0000000000%02d"
 
 
 class Case:
-    def __init__(self, args, name):
+    def __init__(self, args, name, load=None):
         self.a, self.name, self.checks, self.calls = args, name, [], []
-        subprocess.run(shlex.split(args.load) + [args.db], check=True, capture_output=True)
+        subprocess.run(shlex.split(load or args.load) + [args.db], check=True, capture_output=True)
 
     def sql(self, statement):
         out = subprocess.run(shlex.split(self.a.sql) + [self.a.db, "-N", "-B", "-e", statement], capture_output=True,
@@ -218,6 +221,30 @@ def invalid(args):
 RUN = "Mock-Respond-T01-LNP-UV1-12121432-run10"
 
 
+def mwl_import(args):
+    c = Case(args, "several wavelengths per channel: the import is left to the desktop")
+    rc, r = c.run("import-prepare", ACTOR)
+    c.check("import-prepare is not eligible (exit 4, unsupported)", rc == 4 and r.get("reason") == "unsupported", r)
+    rc, r = c.run("import-save", dict(ACTOR, operation_id=OP % 1, version="0" * 64, comment="Scenario"))
+    c.check("import-save is not eligible (exit 4)", rc == 4, r)
+    nothing_saved(c, "EDITING")
+    c.check("no raw data", c.one("SELECT COUNT(*) FROM rawData") == "0")
+    return c.report()
+
+
+def mwl_edit(args):
+    c = Case(args, "several wavelengths per channel: the edit of the desktop's import is left to the desktop",
+             args.load_imported)
+    edits = c.one("SELECT COUNT(*) FROM editedData")
+    rc, r = c.run("edit-prepare", ACTOR)
+    c.check("edit-prepare is not eligible (exit 4, unsupported)", rc == 4 and r.get("reason") == "unsupported", r)
+    rc, r = c.run("edit-save", dict(ACTOR, operation_id=OP % 2, version="0" * 64, comment="Scenario"))
+    c.check("edit-save is not eligible (exit 4)", rc == 4, r)
+    nothing_saved(c, "EDIT_DATA")
+    c.check("no edit added", c.one("SELECT COUNT(*) FROM editedData") == edits)
+    return c.report()
+
+
 def combined_adjusted(args):
     c = Case(args, "combined run: channel dropped from one optics type, interference meniscus changed")
     dec = {"reference_center": 5.875, "drop_channels": ["RI:2 / B"], "drop_comment": "Channel B leaked"}
@@ -369,10 +396,12 @@ def main():
     ap.add_argument("--helper", required=True)
     ap.add_argument("--only")
     ap.add_argument("--combined", action="store_true")
+    ap.add_argument("--mwl", action="store_true")
+    ap.add_argument("--load-imported")
     ap.add_argument("db")
     a = ap.parse_args()
     cases = [combined_adjusted, combined_repeated, combined_recovery] if a.combined else \
-        [adjusted, corrupt, stale, repeated, recovery, invalid, scan_view]
+        [mwl_import, mwl_edit] if a.mwl else [adjusted, corrupt, stale, repeated, recovery, invalid, scan_view]
     out = [f(a) for f in cases if not a.only or f.__name__ == a.only]
     json.dump(out, sys.stdout, indent=1)
     sys.stdout.write("\n")
