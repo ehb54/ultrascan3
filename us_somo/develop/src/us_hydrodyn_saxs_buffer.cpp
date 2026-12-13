@@ -587,6 +587,8 @@ void US_Hydrodyn_Saxs_Buffer::save()
 
 void US_Hydrodyn_Saxs_Buffer::start()
 {
+   // the curves made selected and shown at the end (US_Hydrodyn_Saxs_Buffer_Produced)
+   US_Hydrodyn_Saxs_Buffer_Produced produced( this );
    if ( !validate() ||
         !any_to_run() )
    {
@@ -668,6 +670,9 @@ void US_Hydrodyn_Saxs_Buffer::start()
 
 void US_Hydrodyn_Saxs_Buffer::run_current()
 {
+   // the curves made selected and shown at the end (US_Hydrodyn_Saxs_Buffer_Produced); within Buffer subtraction
+   // over range (running), which shows all of its curves at its end, not each run's
+   US_Hydrodyn_Saxs_Buffer_Produced produced( this, !running );
    if ( cb_multi_sub->isChecked() )
    {
       bool is_running = running;
@@ -748,6 +753,9 @@ void US_Hydrodyn_Saxs_Buffer::run_current()
 
 void US_Hydrodyn_Saxs_Buffer::run_divide()
 {
+   // the curves made selected and shown at the end (US_Hydrodyn_Saxs_Buffer_Produced); within Buffer subtraction
+   // over range (running), which shows all of its curves at its end, not each run's
+   US_Hydrodyn_Saxs_Buffer_Produced produced( this, !running );
    if ( cb_multi_sub->isChecked() )
    {
       bool is_running = running;
@@ -2684,6 +2692,8 @@ void US_Hydrodyn_Saxs_Buffer::update_created_files()
 
 void US_Hydrodyn_Saxs_Buffer::avg()
 {
+   // the curves made selected and shown at the end (US_Hydrodyn_Saxs_Buffer_Produced)
+   US_Hydrodyn_Saxs_Buffer_Produced produced( this );
    QStringList files;
    for ( int i = 0; i < lb_files->count(); i++ )
    {
@@ -2699,6 +2709,8 @@ void US_Hydrodyn_Saxs_Buffer::avg()
 
 void US_Hydrodyn_Saxs_Buffer::asum()
 {
+   // the curves made selected and shown at the end (US_Hydrodyn_Saxs_Buffer_Produced)
+   US_Hydrodyn_Saxs_Buffer_Produced produced( this );
    QStringList files;
    for ( int i = 0; i < lb_files->count(); i++ )
    {
@@ -2714,6 +2726,8 @@ void US_Hydrodyn_Saxs_Buffer::asum()
 // with I(q) unchanged; asks for the standard deviation's source, a factor and, for noise, the number of copies and a seed
 void US_Hydrodyn_Saxs_Buffer::noise()
 {
+   // the curves made selected and shown at the end (US_Hydrodyn_Saxs_Buffer_Produced)
+   US_Hydrodyn_Saxs_Buffer_Produced produced( this );
    QStringList files;
    for ( int i = 0; i < lb_files->count(); i++ )
    {
@@ -4456,6 +4470,8 @@ map < QString, double > US_Hydrodyn_Saxs_Buffer::window_concs()
    
 void US_Hydrodyn_Saxs_Buffer::conc_avg()
 {
+   // the curves made selected and shown at the end (US_Hydrodyn_Saxs_Buffer_Produced)
+   US_Hydrodyn_Saxs_Buffer_Produced produced( this );
    QStringList files;
    for ( int i = 0; i < lb_files->count(); i++ )
    {
@@ -4909,6 +4925,39 @@ bool US_Hydrodyn_Saxs_Buffer::all_selected_have_nonzero_conc()
 
 void US_Hydrodyn_Saxs_Buffer::delete_zoomer_if_ranges_changed()
 {
+}
+
+void US_Hydrodyn_Saxs_Buffer::select_produced( int before )
+{
+   if ( before < 0 || before >= lb_files->count() )
+   {
+      return;
+   }
+   disable_updates = true;
+   lb_files->clearSelection();
+   lb_files->setCurrentItem( lb_files->item( before ), QItemSelectionModel::NoUpdate );
+   for ( int i = before; i < lb_files->count(); i++ )
+   {
+      lb_files->item( i )->setSelected( true );
+   }
+   lb_files->scrollToItem( lb_files->item( before ) );
+   disable_updates = false;
+   plot_files();
+   rescale();
+}
+
+US_Hydrodyn_Saxs_Buffer_Produced::US_Hydrodyn_Saxs_Buffer_Produced( US_Hydrodyn_Saxs_Buffer * buffer, bool active )
+{
+   this->buffer = buffer;
+   before       = active && buffer ? buffer->lb_files->count() : -1;
+}
+
+US_Hydrodyn_Saxs_Buffer_Produced::~US_Hydrodyn_Saxs_Buffer_Produced()
+{
+   if ( before >= 0 )
+   {
+      buffer->select_produced( before );
+   }
 }
 
 void US_Hydrodyn_Saxs_Buffer::show_created()
@@ -6933,6 +6982,8 @@ void US_Hydrodyn_Saxs_Buffer::rename_created( QListWidgetItem *lbi, const QPoint
 
 void US_Hydrodyn_Saxs_Buffer::normalize()
 {
+   // the curves made selected and shown at the end (US_Hydrodyn_Saxs_Buffer_Produced)
+   US_Hydrodyn_Saxs_Buffer_Produced produced( this );
    QStringList files;
    for ( int i = 0; i < lb_files->count(); i++ )
    {
@@ -7358,6 +7409,8 @@ QString US_Hydrodyn_Saxs_Buffer::spikes_note( const QStringList & files, const v
 
 void US_Hydrodyn_Saxs_Buffer::subtract_buffer()
 {
+   // the curves made selected and shown at the end (US_Hydrodyn_Saxs_Buffer_Produced)
+   US_Hydrodyn_Saxs_Buffer_Produced produced( this );
    // the buffer subtracted from every selected curve point by point, alpha 1 (the Buffer subtraction window has
    // the scaling, blank and ranges); the sd add in quadrature; non-positive results are left as they are
    QString buffer = lbl_buffer->text();
