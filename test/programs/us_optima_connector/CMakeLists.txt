@@ -26,6 +26,16 @@ if(TARGET us_optima_connector_core)
             PROPERTIES LABELS "gtest-db-optima-connector" TIMEOUT 120
             DISCOVERY_TIMEOUT 60)
 
+    # The adapter's reading of the reviewed input, when US_OptimaSubmit is in the tree
+    if(EXISTS "${CMAKE_SOURCE_DIR}/utils/us_optima_submit.h")
+        add_executable(test_us_optima_submit_adapter test_oc_submit_adapter.cpp)
+        target_link_libraries(test_us_optima_submit_adapter PRIVATE us_optima_connector_adapters gtest)
+        set_target_properties(test_us_optima_submit_adapter PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+        gtest_discover_tests(test_us_optima_submit_adapter
+                PROPERTIES LABELS "programs;optima-connector" TIMEOUT 120
+                DISCOVERY_TIMEOUT 60)
+    endif()
+
     add_executable(test_us_optima_link test_oc_link.cpp)
     target_link_libraries(test_us_optima_link PRIVATE UltraScan3::Utils Qt::Core Qt::Network gtest gtest_main)
     set_target_properties(test_us_optima_link PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)

@@ -67,6 +67,15 @@ namespace US_OptimaConnector
             return false;
          }
          US_OptimaSubmit::restoreScanIntervals( parsed.protocol );
+         // The run name and label are not stored in the protocol; the desktop sets them from its form
+         const QJsonObject run      = obj.value( "run" ).toObject();
+         parsed.protocol.runname    = run.value( "name" ).toString();
+         parsed.protocol.exp_label  = run.value( "label" ).toString();
+         if ( parsed.protocol.runname.isEmpty() )
+         {
+            error = "the reviewed input names no run";
+            return false;
+         }
 
          parsed.input.protocol = &parsed.protocol;
          parsed.input.nholes   = obj.value( "rotor_holes" ).toInt( 0 );
