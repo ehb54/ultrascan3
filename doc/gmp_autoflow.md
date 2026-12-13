@@ -115,8 +115,9 @@ both. The reference scan is the intensity data's; interference has none. The res
 
 ## Runs it leaves to the desktop
 
-Multi-wavelength, ABDE, disk-data, development, aborted and non-GMP runs, runs without radius correction and an
-acceleration profile that needs a decision are refused as `not_eligible` and open as before at the desktop. The
+Runs with more than one wavelength in a channel (the desktop then takes a reference per wavelength and edits per
+channel), VELOCITY-MWL, ABDE, disk-data, development, aborted and non-GMP runs, runs without radius correction and
+an acceleration profile that needs a decision are refused as `not_eligible` and open as before at the desktop. The
 desktop also saves a plot of each triple's raw scans at import as report documents; this program does not.
 
 ## Retries and failures

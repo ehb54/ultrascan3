@@ -478,9 +478,10 @@ bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2& db, int autoflowID, const 
       allTrip << t;
       triples << triple;
    }
-   if ( channels.size() != triples.size() && triples.size() / channels.size() >= 4 )
+   // The desktop uses a reference per wavelength once wavelengths differ, and edits such data per channel
+   if ( channels.size() != triples.size() )
    {
-      result = refused( "unsupported", "Multi-wavelength data is imported at the desktop" );
+      result = refused( "unsupported", "Data with more than one wavelength per channel is imported at the desktop" );
       return false;
    }
 
@@ -1261,6 +1262,15 @@ bool US_GmpAutoflowStore::EditWork::buildPass( IUS_DB2& db, const QString& runID
    if ( p.dataType != "RI" && p.dataType != "RA" && p.dataType != "IP" )
    {
       result = refused( "unsupported", "Data of type " + p.dataType + " is edited at the desktop" );
+      return false;
+   }
+   QStringList celchns;
+   for ( const QString& t : p.triples )
+      celchns << t.section( " / ", 0, 1 );
+   celchns.removeDuplicates();
+   if ( celchns.size() != p.triples.size() )
+   {
+      result = refused( "unsupported", "Data with more than one wavelength per channel is edited at the desktop" );
       return false;
    }
    const bool ip = ( p.dataType == "IP" );
