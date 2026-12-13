@@ -1,6 +1,8 @@
 //! \file oc_observer.cpp
 #include "oc_observer.h"
 
+#include <QFile>
+
 #include <algorithm>
 #include <cmath>
 
@@ -567,6 +569,17 @@ namespace US_OptimaConnector
       return out;
    }
 
+   QString Observer::instanceId()
+   {
+      if ( instanceIdCache.isEmpty() && !ctx.instanceIdFile.isEmpty() )
+      {
+         QFile f( ctx.instanceIdFile );
+         if ( f.open( QIODevice::ReadOnly ) )
+            instanceIdCache = QString::fromLatin1( f.read( 200 ) ).trimmed();
+      }
+      return instanceIdCache.isEmpty() ? ctx.instance : instanceIdCache;
+   }
+
    void Observer::writeHead( RunFeed& feed, const QDateTime& now )
    {
       const Binding& b = feed.binding;
@@ -577,7 +590,7 @@ namespace US_OptimaConnector
       head["generated_at"] = isoUtc( now );
 
       QJsonObject run;
-      run["instance"]              = ctx.instance;
+      run["instance"]              = instanceId();
       run["instrument"]            = ctx.instrumentName;
       run["instrument_id"]         = ctx.instrumentId;
       run["experiment_id"]         = b.experimentId;

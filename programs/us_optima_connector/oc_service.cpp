@@ -53,6 +53,7 @@ namespace US_OptimaConnector
 
          InstrumentContext ctx;
          ctx.instance       = inst.name;
+         ctx.instanceIdFile = QDir( QDir( inst.pluginStateRoot ).filePath( inst.name ) ).filePath( "instance-id" );
          ctx.instrumentId   = rt->config.id;
          ctx.instrumentName = rt->config.name;
          ctx.timing         = config.timing;

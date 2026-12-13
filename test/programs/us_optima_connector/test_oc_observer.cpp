@@ -7,6 +7,9 @@
 #include <gtest/gtest.h>
 #include <memory>
 
+#include <QFile>
+#include <QTemporaryDir>
+
 using namespace US_OptimaConnector;
 
 namespace
@@ -125,6 +128,24 @@ TEST( Observer, InstrumentSnapshotsCarryThePluginsKeys )
    EXPECT_TRUE( tls.value( "elapsed" ).isDouble() );
    EXPECT_EQ( tls.value( "running_scan" ).toInt(), 4 );
    EXPECT_EQ( tls.value( "total_scans" ).toInt(), 9 );
+}
+
+TEST( Observer, HeadNamesThePluginHostsInstanceId )
+{
+   // The plugin reads the head only when run.instance is its instance ID, not the database name
+   QTemporaryDir dir;
+   QFile         f( dir.filePath( "instance-id" ) );
+   ASSERT_TRUE( f.open( QIODevice::WriteOnly ) );
+   f.write( "bb3493d4-d1ba-4da6-a3e8-df0d34ca2f78\n" );
+   f.close();
+   ObserverRig rig;
+   rig.ctx.instanceIdFile = f.fileName();
+   rig.obs.reset( new Observer( rig.ctx, &rig.store, &rig.native, &rig.link, &rig.scans, &rig.feed, &rig.clock ) );
+   rig.native.addRun( 77, 41, 2 );
+   rig.bindSelected( 77 );
+   rig.scans.make( 1 );
+   rig.obs->tick();
+   EXPECT_EQ( rig.feed.heads[9]["run"].toObject().value( "instance" ).toString(), "bb3493d4-d1ba-4da6-a3e8-df0d34ca2f78" );
 }
 
 TEST( Observer, HeadCountsAreNumbers )

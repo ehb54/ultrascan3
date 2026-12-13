@@ -18,6 +18,7 @@ namespace US_OptimaConnector
    struct InstrumentContext
    {
       QString instance;
+      QString instanceIdFile; //!< The plugin host's instance-id file; its ID names the instance in the live feed
       int     instrumentId{ 0 };
       QString instrumentName;
       Timing  timing;
@@ -52,6 +53,9 @@ namespace US_OptimaConnector
          static QJsonValue  number( const QString& text );
 
       private:
+         //! The plugin host's instance ID, read once the file exists; the configured name until then
+         QString instanceId();
+
          struct TripleState
          {
             QString             runType;
@@ -98,6 +102,8 @@ namespace US_OptimaConnector
          bool heartbeatFresh( const QDateTime& now ) const;
 
          InstrumentContext ctx;
+
+         QString instanceIdCache;
          OperationStore*   store;
          NativeDb*         native;
          CommandLink*      link;
