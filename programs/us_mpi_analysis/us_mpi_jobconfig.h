@@ -4,6 +4,7 @@
 
 #include <QtCore>
 
+#include "us_debug_text.h"
 #include "us_simparms.h"
 #include "us_solution.h"
 #include "us_solve_sim.h"
@@ -128,9 +129,6 @@ class US_MPI_JobConfig
                   int     bucket_soft     = 0;   //!< 0 hard buckets, 1 soft walls, 2 Gaussian prior
                   double  bucket_lambda   = 1.0; //!< Soft-bucket penalty weight, 1.0 if not given
                   double  bucket_margin   = 0.5; //!< Soft-bucket extension in widths, 0.5 if not given
-                  qint64  sim_cache_mb    = -1;  //!< Simulation cache cap per rank in MB (0 off, -1 not given)
-                  int     sim_cache_lru =
-                     1; //!< 1: the cache keeps the simulations used last; 0: the node cache keeps the first ones (a cache of each rank: US_SimCache's policy)
                   int     ga_normal       = 0;   //!< Fitness from the normal equations (1; 0 = QR path)
                   int     ga_normal_check = 0;   //!< Compare both fitness paths for every gene
                   int     early_stop      = 1;   //!< Early termination (0 = run all generations)
@@ -229,11 +227,20 @@ class US_MPI_JobConfig
       //! \brief The debug timings flag (debug_timings parameter)
       bool                         debug_timings() const;
 
-      //! \brief The comma-separated entries of the debug_text parameter
+      //! \brief Attach installation default layers (lowest to highest precedence)
+      //!        and any warnings raised while loading them. Entries from the job
+      //!        XML's debug_text parameter always take precedence over these layers.
+      void set_debug_defaults( const QVector<US_DebugText::Layer>& layers, const QStringList& load_warnings = QStringList() );
+
+      //! \brief Effective debug_text entries with their origins and load/policy warnings
+      US_DebugText::Resolution     resolved_debug_text() const;
+
+      //! \brief The effective entries of debug_text (job entries merged over any
+      //!        attached installation defaults)
       QStringList                  debug_text() const;
 
       //! \brief Look up an entry of debug_text, "key=value" or "key value"
-      //! \param key    The entry key (matched exactly)
+      //! \param key    The entry key (matched case-insensitively)
       //! \param found  Set to true if the key is present
       //! \returns      The value; empty for an entry without value
       QString                      debug_value( const QString& key, bool* found = nullptr ) const;
@@ -275,7 +282,11 @@ class US_MPI_JobConfig
       QStringList                  warnings; //!< Problems that do not stop a run
 
    private:
+      QVector<US_DebugText::Layer> debug_default_layers;
+      QStringList                  debug_default_warnings;
+
       void read_parameters( void );
+      void                         read_ga_debug_parameters();
       void read_job( QXmlStreamReader& );
       void read_job_parameters( QXmlStreamReader& );
       void read_bucket( const QXmlStreamAttributes&, QString& );

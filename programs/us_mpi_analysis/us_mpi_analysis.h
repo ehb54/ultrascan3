@@ -357,6 +357,7 @@ class US_MPI_Analysis : public QObject
         double                                     fitness_secs    = 0.0;     //!< Worker seconds in fitness evaluations
         US_SimCache* ga_simcache      = nullptr; //!< Per-rank simulation cache (GA, if the node cache could not be made)
         qint64       rank_cache_bytes = 0;       //!< Size of ga_simcache (0: none)
+        bool         rank_cache_recent = true;    //!< ga_simcache keeps the simulations used last (SimCachePolicy)
         int                                        ga_normal       = 0;   //!< GA fitness from the normal equations (1; 0 = QR path)
         int                                        ga_normal_check = 0;   //!< Compare both fitness paths for every gene
         qint64                                     ga_normal_count = 0;   //!< Fitness values from the normal equations
