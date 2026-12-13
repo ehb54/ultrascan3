@@ -65,6 +65,10 @@ TEST( US_GmpAutoflowRequest, ImportDecisions )
    EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"reference_center":7.6)", r ) );
    EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"drop_channels":["2/B"])", r ) );
    EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"triples":{})", r ) );
+   // One optics type of a combined run
+   ASSERT_TRUE( parse( "import-prepare", kActor + R"(,"drop_channels":["RI:2 / B","IP:2 / A"],"drop_comment":"Leaked")", r ) );
+   EXPECT_EQ( r.import.dropChannels, QStringList( { "RI:2 / B", "IP:2 / A" } ) );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"drop_channels":["WA:2 / B"])", r ) );
 }
 
 TEST( US_GmpAutoflowRequest, EditDecisions )

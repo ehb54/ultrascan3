@@ -213,3 +213,137 @@ TEST( US_GmpEditCalc, EmptyOperationsWhenTheDesktopShowsTheSpikeIcon )
    f.removeSpikes = true;
    EXPECT_TRUE( US_GmpEditCalc::editXml( f ).contains( "<operations>\n            <remove_spikes/>\n        </operations>" ) );
 }
+
+namespace
+{
+// Interference scans: fringes rising linearly outside \p meniscus, flat at 0 in the air inside it.
+US_DataIO::RawData interference( int scans, double meniscus )
+{
+   US_DataIO::RawData d = synthetic( scans, 0.0 );
+   memcpy( d.type, "IP", 2 );
+   for ( US_DataIO::Scan& s : d.scanData )
+   {
+      s.wavelength = 660.0;
+      for ( int i = 0; i < d.xvalues.size(); i++ )
+         s.rvalues[ i ] = d.xvalues[ i ] < meniscus - 0.0005 ? 0.0 : 2.0 + 4.0 * ( d.xvalues[ i ] - meniscus );
+   }
+   return d;
+}
+} // namespace
+
+TEST( US_GmpEditCalc, InterferenceMeniscusStartsFromTheLoadVolume )
+{
+   // 460 uL in a 1.2 cm, 2.5 degree sector with its bottom at 7.2 cm
+   US_GmpEditCalc::Geometry g{ 7.2, 1.2, 2.5, 460.0 };
+   EXPECT_NEAR( US_GmpEditCalc::meniscusFromVolume( g ), qSqrt( 7.2 * 7.2 - 460.0 * 360 / ( 1000 * 1.2 * 2.5 * M_PI ) ),
+                1e-12 );
+}
+
+TEST( US_GmpEditCalc, InterferenceMeniscusIsWhereTheFringesLeaveTheLine )
+{
+   US_DataIO::RawData d = interference( 20, 6.1 );
+   // The first reading inside the meniscus, the last scans averaged
+   EXPECT_NEAR( US_GmpEditCalc::findMeniscusInterference( d, 7.0, 1.0, 5.9 ), 6.099, 1e-9 );
+   // Scans that never leave the line give no meniscus instead of an undefined one
+   US_DataIO::RawData flat = interference( 20, 5.0 );
+   EXPECT_EQ( US_GmpEditCalc::findMeniscusInterference( flat, 7.0, 1.0, 5.9 ), 0.0 );
+}
+
+TEST( US_GmpEditCalc, InterferenceEditsSetTheAirGapAndTheFringeAdjustedBaseline )
+{
+   QVector<US_DataIO::RawData> data{ interference( 20, 6.1 ) };
+   double                      plateau = 0.0;
+   const US_GmpEditCalc::Geometry g{ 7.2, 1.2, 2.5, 460.0 };
+   const QList<US_GmpEditCalc::TripleEdit> edits = US_GmpEditCalc::automaticInterferenceEdits(
+      data, QStringList( "2 / A / 660" ), QList<double>( { 7.0 } ), {}, QList<US_GmpEditCalc::Geometry>( { g } ), plateau );
+   ASSERT_EQ( edits.size(), 1 );
+   const US_GmpEditCalc::TripleEdit& e = edits[ 0 ];
+   EXPECT_TRUE( e.interference );
+   EXPECT_DOUBLE_EQ( e.airGapLeft, 5.85 );
+   EXPECT_DOUBLE_EQ( e.airGapRight, 5.9 );
+   EXPECT_DOUBLE_EQ( e.meniscus, 6.099 );
+   EXPECT_DOUBLE_EQ( e.rangeLeft, 6.129 );
+   EXPECT_DOUBLE_EQ( e.plateau, 6.9 );
+   EXPECT_DOUBLE_EQ( plateau, 6.9 );
+   EXPECT_TRUE( US_GmpEditCalc::checkEdit( e ).isEmpty() );
+
+   // The same steps the desktop takes on its copy of the data
+   US_DataIO::RawData    d = data[ 0 ];
+   US_DataIO::EditValues ev;
+   ev.airGapLeft  = 5.85;
+   ev.airGapRight = 5.9;
+   US_DataIO::adjust_interference( d, ev );
+   ev.rangeLeft    = 6.129;
+   ev.rangeRight   = 7.0;
+   ev.gapTolerance = 0.4;
+   US_DataIO::calc_integral( d, ev );
+   const US_GmpEditCalc::Finish f = US_GmpEditCalc::finish( d, 6.129, 7.0, 0.0, false );
+   EXPECT_DOUBLE_EQ( e.baseline, QString::number( f.baseline ).toDouble() );
+   EXPECT_DOUBLE_EQ( e.baselineOd, QString::number( f.baselineOd ).toDouble() );
+}
+
+TEST( US_GmpEditCalc, InterferenceEditFileHasTheAirGap )
+{
+   US_GmpEditCalc::EditFile f;
+   f.runID        = "run-IP";
+   f.editGUID     = "e";
+   f.rawGUID      = "r";
+   f.triple       = "2 / A / 660";
+   f.meniscus     = 6.099;
+   f.bottom       = 7.2;
+   f.rangeLeft    = 6.129;
+   f.rangeRight   = 7.0;
+   f.plateau      = 6.9;
+   f.baseline     = 6.134;
+   f.interference = true;
+   f.airGapLeft   = 5.85;
+   f.airGapRight  = 5.9;
+   const QByteArray xml = US_GmpEditCalc::editXml( f );
+   const int        gap = xml.indexOf( "<air_gap left=\"5.85000000\" right=\"5.90000000\" tolerance=\"0.40000000\"/>" );
+   ASSERT_GT( gap, 0 );
+   EXPECT_GT( gap, xml.indexOf( "<bottom" ) );
+   EXPECT_LT( gap, xml.indexOf( "<data_range" ) );
+   f.interference = false;
+   EXPECT_EQ( US_GmpEditCalc::editXml( f ).indexOf( "air_gap" ), -1 );
+}
+
+TEST( US_GmpEditCalc, CenterpieceOfEachTripleFromTheProtocolCells )
+{
+   const QString xml = "<protocol>\n <cells>\n  <cell id=\"2\" centerpiece=\"Epon 2-channel standard\" windows=\"quartz\"/>\n"
+                       "  <cell id=\"4\" counterbalance=\"Beckman counterbalance\"/>\n </cells>\n</protocol>";
+   EXPECT_EQ( US_GmpEditCalc::centerpieceNames( xml, QStringList( { "2 / A / 660", "4 / A / 660" } ) ),
+              QStringList( { "Epon 2-channel standard", "" } ) );
+}
+
+TEST( US_GmpEditCalc, DatasetReportHasTheEditAndEachScanAtThePlateau )
+{
+   US_DataIO::RawData d = interference( 3, 6.1 );
+   d.description        = "Sample in buffer";
+   for ( int s = 0; s < d.scanData.size(); s++ )
+      d.scanData[ s ].omega2t = 1.0e9 * ( s + 1 );
+   US_GmpEditCalc::DatasetReport r;
+   r.runID           = "Run-IP";
+   r.triple          = "2 / A / 660";
+   r.editLabel       = "26121314330";
+   r.description     = d.description;
+   r.dataDirectory   = "/work/edit/";
+   r.edit.meniscus   = 6.1;
+   r.edit.rangeLeft  = 6.13;
+   r.edit.rangeRight = 7.0;
+   r.edit.plateau    = 6.9;
+   r.edit.baselineOd = 0.982239;
+   const QString html = US_GmpEditCalc::datasetInfoHtml( r, d, QVector<US_DataIO::RawData>{ d } );
+   EXPECT_TRUE( html.startsWith( "<?xml version=\"1.0\"?>\n<!DOCTYPE html" ) );
+   EXPECT_TRUE( html.contains( "    <h2>Data Report for Run \"Run-IP\",<br/>\n    &nbsp; Cell 2, Channel A, Wavelength 660,"
+                               "<br/>\n    &nbsp; Edited Dataset 26121314330</h2>\n" ) );
+   EXPECT_TRUE( html.contains( "      <tr><td>Data Directory:</td><td>/work/edit/</td></tr>\n" ) );
+   EXPECT_TRUE( html.contains( "      <tr><td>Average Temperature:</td><td>20.0 &deg;C</td></tr>\n" ) );
+   EXPECT_TRUE( html.contains( "      <tr><td>Run Duration:</td><td>0 hours 2 minutes 12 seconds</td></tr>\n" ) );
+   EXPECT_TRUE( html.contains( "      <tr><td>Baseline Interference:</td><td>0.982239 OD</td></tr>\n" ) );
+   EXPECT_TRUE( html.contains( "      <tr><td>Edited Data stops at:</td><td>7 cm </td></tr>\n" ) );
+   // The fringes at 6.9 cm: 2 + 4 * 0.8
+   EXPECT_EQ( html.count( "<td>5.200000 OD</td>" ), 3 );
+   EXPECT_TRUE( html.contains( "<td>1.00000e+09</td><td>30000.0</td></tr>" ) );
+   EXPECT_TRUE( html.endsWith( "    </table>\n  </body>\n</html>\n" ) );
+   EXPECT_EQ( US_GmpEditCalc::datasetInfoFileName( "Run-IP.26121314330.IP.2.A.660.xml" ), "dsinfo.2A660.dataset_info.html" );
+}

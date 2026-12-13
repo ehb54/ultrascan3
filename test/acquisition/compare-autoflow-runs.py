@@ -6,7 +6,8 @@ database copy and us_gmp_autoflow on another, both seeded by seed-autoflow-fixtu
 
 Normalization: row IDs, GUIDs, timestamps, row-version columns and the edit label's save time differ by
 construction and are replaced by the rows they refer to; the .auc GUID and its CRC are masked; the run status
-JSON's comment fields are compared as given. Everything else must be equal. Exit 0 when nothing differs.
+JSON's comment fields are compared as given; each edit's data set report is compared with its data directory and
+edit label masked. Everything else must be equal. Exit 0 when nothing differs.
 """
 import argparse
 import hashlib
@@ -64,28 +65,35 @@ def edit_values(xml):
 def snapshot(db, af):
     s = {}
     run = db.one("SELECT * FROM autoflow WHERE ID = %d" % af)
-    exp = db.one("SELECT * FROM experiment WHERE runID = '%s'" % run["filename"])
-    eid = exp.get("experimentID", "0")
     s["autoflow"] = strip(run, {"intensityID", "analysisIDs", "rowVersion"})
     s["autoflow"]["intensity"] = db.one("SELECT intensityRI FROM autoflowIntensity WHERE ID = %s" % run["intensityID"])
     st = db.one("SELECT importRI, importIP, editRI, editIP FROM autoflowStatus WHERE ID = %s" % run["statusID"])
     s["status"] = {k: (json.loads(v) if v else v) for k, v in st.items()}
     s["stages"] = strip(db.one("SELECT * FROM autoflowStages WHERE autoflowID = %d" % af))
-    s["experiment"] = strip(exp, {"experimentID", "experimentGUID", "dateUpdated"})
-    s["experiment"]["persons"] = [r["personID"] for r in db.rows("SELECT personID FROM experimentPerson WHERE experimentID = %s" % eid)]
-    s["speedsteps"] = [strip(r, {"speedstepID", "experimentID"}) for r in db.rows("SELECT * FROM speedstep WHERE experimentID = %s ORDER BY speedstepID" % eid)]
-    ts = db.rows("SELECT filename, definitions, SHA2(data, 256) AS data_sha256 FROM timestate WHERE experimentID = %s" % eid)
-    s["timestate"] = ts
-    raws = db.rows("SELECT rawDataID, rawDataGUID, label, filename, comment, experimentID, solutionID, channelID, "
-                   "HEX(data) AS hex FROM rawData WHERE experimentID = %s ORDER BY filename" % eid)
-    s["rawData"], by_raw = {}, {}
-    for r in raws:
-        by_raw[r["rawDataID"]] = r
-        s["rawData"][r["filename"]] = {"label": r["label"], "comment": r["comment"], "channelID": r["channelID"],
-                                       "solution": db.one("SELECT description FROM solution WHERE solutionID = %s" % r["solutionID"]).get("description"),
-                                       "data_sha256_guid_masked": auc_digest(r["hex"]), "bytes": len(r["hex"]) // 2}
-    s["cells"] = [strip(r, {"cellID", "cellGUID", "experimentID", "dateUpdated"}) for r in db.rows("SELECT * FROM cell WHERE experimentID = %s ORDER BY cellID" % eid)]
-    s["solutionChannel"] = [strip(r, {"experimentSolutionChannelID", "experimentID"}) for r in db.rows("SELECT * FROM experimentSolutionChannel WHERE experimentID = %s" % eid)]
+    # One experiment per run ID: a combined run's filename names its interference and intensity run IDs
+    s["experiments"], by_raw = {}, {}
+    for run_id in (run["filename"] or "").split(","):
+        exp = db.one("SELECT * FROM experiment WHERE runID = '%s'" % run_id)
+        if not exp:
+            raise SystemExit("no experiment %s in %s" % (run_id, db.name))
+        eid = exp["experimentID"]
+        x = {"experiment": strip(exp, {"experimentID", "experimentGUID", "dateUpdated"})}
+        x["experiment"]["persons"] = [r["personID"] for r in db.rows("SELECT personID FROM experimentPerson WHERE experimentID = %s" % eid)]
+        x["speedsteps"] = [strip(r, {"speedstepID", "experimentID"}) for r in db.rows("SELECT * FROM speedstep WHERE experimentID = %s ORDER BY speedstepID" % eid)]
+        x["timestate"] = db.rows("SELECT filename, definitions, SHA2(data, 256) AS data_sha256 FROM timestate WHERE experimentID = %s" % eid)
+        raws = db.rows("SELECT rawDataID, rawDataGUID, label, filename, comment, experimentID, solutionID, channelID, "
+                       "HEX(data) AS hex FROM rawData WHERE experimentID = %s ORDER BY filename" % eid)
+        x["rawData"] = {}
+        for r in raws:
+            by_raw[r["rawDataID"]] = r
+            x["rawData"][r["filename"]] = {"label": r["label"], "comment": r["comment"], "channelID": r["channelID"],
+                                           "solution": db.one("SELECT description FROM solution WHERE solutionID = %s" % r["solutionID"]).get("description"),
+                                           "data_sha256_guid_masked": auc_digest(r["hex"]), "bytes": len(r["hex"]) // 2}
+        if not raws:
+            raise SystemExit("no raw data for %s in %s" % (run_id, db.name))
+        x["cells"] = [strip(r, {"cellID", "cellGUID", "experimentID", "dateUpdated"}) for r in db.rows("SELECT * FROM cell WHERE experimentID = %s ORDER BY cellID" % eid)]
+        x["solutionChannel"] = [strip(r, {"experimentSolutionChannelID", "experimentID"}) for r in db.rows("SELECT * FROM experimentSolutionChannel WHERE experimentID = %s" % eid)]
+        s["experiments"][run_id] = x
 
     edits = db.rows("SELECT editedDataID, rawDataID, editGUID, label, filename, comment, CONVERT(data USING utf8) AS xml "
                     "FROM editedData WHERE rawDataID IN (%s) ORDER BY filename" % (",".join(by_raw) or "0"))
@@ -101,8 +109,18 @@ def snapshot(db, af):
             "xml_editGUID_is_row_GUID": ids.get("editGUID") == e["editGUID"],
             "xml_rawDataGUID_is_raw_GUID": ids.get("rawDataGUID") == raw["rawDataGUID"],
         }
-        links[triple] = e["editedDataID"]
+        links[triple if ".IP." not in raw["filename"] else triple.rsplit(".", 1)[0] + ".Interference"] = e["editedDataID"]
         counts[triple] = counts.get(triple, 0) + 1
+        docs = db.rows("SELECT r.runID, r.title, t.triple, t.dataDescription, d.label, d.filename, d.analysis, "
+                       "d.subAnalysis, d.documentType, CONVERT(d.contents USING latin1) AS html FROM reportDocument d "
+                       "JOIN documentLink l USING(reportDocumentID) JOIN reportTriple t USING(reportTripleID) "
+                       "JOIN report r USING(reportID) WHERE d.editedDataID = %s AND d.filename LIKE 'dsinfo.%%'"
+                       % e["editedDataID"])
+        for d in docs:
+            html = re.sub(r"(Data Directory:</td><td>)[^<]*", r"\1<dir>", d.pop("html") or "")
+            d["contents_sha256_dir_and_label_masked"] = hashlib.sha256(
+                re.sub(r"(Edited Dataset )\d+", r"\1<label>", html).encode("latin1")).hexdigest()
+        s["edits"][triple]["dataset_reports"] = docs
 
     reqs = db.rows("SELECT * FROM autoflowAnalysis WHERE autoflowID = %d ORDER BY tripleName" % af)
     ids = sorted(int(x) for x in (run["analysisIDs"] or "").split(",") if x)

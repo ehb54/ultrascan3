@@ -2,10 +2,11 @@
 """Runs us_gmp_autoflow through its decision and failure cases on fresh copies of a seeded fixture database and
 checks what it stored. Each case reloads the database from TEMPLATE_SQL and SEED_SQL first.
 
-  autoflow-scenarios.py --sql "mariadb -uroot -pPW" --load "CMD DB" --helper "CMD OPERATION DB" DB > results.json
+  autoflow-scenarios.py --sql "mariadb -uroot -pPW" --load "CMD DB" --helper "CMD OPERATION DB" [--combined] DB > results.json
 
 --sql runs a statement against DB (DB is appended); --load reloads DB (DB is appended); --helper runs one operation
-with the request on stdin (operation and DB are appended) and prints the result. Exit 0 when every check passes.
+with the request on stdin (operation and DB are appended) and prints the result. --combined runs the cases of the
+combined fixture (make-optics-fixture.py ri_ip) instead of the intensity one. Exit 0 when every check passes.
 """
 import argparse
 import json
@@ -179,7 +180,9 @@ def recovery(args):
           "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'scenario failure'")
     rc, failed = c.save("edit-save", eprep, 2)
     c.check("edit save that fails creating the request reports failed (exit 6)", rc == 6, failed)
-    c.check("no edits remain", c.one("SELECT COUNT(*) FROM editedData WHERE rawDataID IS NOT NULL") == "0")
+    c.check("no edits remain, nor their data set reports", c.one(
+        "SELECT COUNT(*) FROM editedData WHERE rawDataID IS NOT NULL") == "0" and
+        c.one("SELECT COUNT(*) FROM reportDocument") == "0")
     nothing_saved(c, "EDIT_DATA")
     c.sql("DROP TRIGGER scenario_fail")
     rc, saved = c.save("edit-save", eprep, 2)
@@ -206,15 +209,130 @@ def invalid(args):
     return c.report()
 
 
+RUN = "Mock-Respond-T01-LNP-UV1-12121432-run10"
+
+
+def combined_adjusted(args):
+    c = Case(args, "combined run: channel dropped from one optics type, interference meniscus changed")
+    dec = {"reference_center": 5.875, "drop_channels": ["RI:2 / B"], "drop_comment": "Channel B leaked"}
+    rc, prep = c.run("import-prepare", dict(ACTOR, **dec))
+    passes = {p["data_type"]: p for p in prep.get("passes", [])}
+    c.check("prepare shows the interference pass, then the intensity pass", list(passes) == ["IP", "RI"], list(passes))
+    c.check("2 / B dropped from the intensity pass only", passes.get("RI", {}).get("dropped_channels") == ["2 / B"] and
+            passes.get("IP", {}).get("dropped_channels") == [], prep.get("passes"))
+    c.check("the reference is the intensity pass's", passes.get("RI", {}).get("reference", {}).get("center") == 5.875 and
+            "reference" not in passes.get("IP", {}), prep.get("passes"))
+    rc, saved = c.save("import-save", prep, 1, dec)
+    c.check("import save completes", rc == 0, saved.get("message"))
+    c.check("filename names both run IDs", c.one("SELECT filename FROM autoflow") == RUN + "-IP," + RUN + "-RI")
+    c.check("interference keeps 2 / A, intensity keeps only 2 / A", c.sql(
+        "SELECT e.runID, d.filename FROM rawData d JOIN experiment e USING(experimentID) ORDER BY d.filename") ==
+        [[RUN + "-IP", RUN + "-IP.IP.2.A.660.auc"], [RUN + "-RI", RUN + "-RI.RI.2.A.280.auc"]])
+    ip = json.loads(c.one("SELECT importIP FROM autoflowStatus WHERE autoflowID = 501") or "{}")
+    ri = json.loads(c.one("SELECT importRI FROM autoflowStatus WHERE autoflowID = 501") or "{}")
+    c.check("interference status: manual reference, nothing dropped", ip.get("RefScan") == "manual" and "Dropped" not in ip, ip)
+    c.check("intensity status: decided reference, 2 / B dropped with the reason", ri.get("RefScan") == "manual" and
+            ri.get("Dropped", [{}])[0].get("Selected Channel") == "Channel B leaked", ri)
+    c.check("the dropped triple's intensity report is marked, not its interference one", c.sql(
+        "SELECT reportID, tripleDropped FROM autoflowReport WHERE reportID IN (18, 20) ORDER BY reportID") ==
+        [["18", "YES"], ["20", "none"]])
+    edec = {"triples": {"2.A.660": {"meniscus": 5.9, "reason": "Fringes start at the meniscus"}}}
+    rc, eprep = c.run("edit-prepare", dict(ACTOR, **edec))
+    ep = {p["data_type"]: p for p in eprep.get("passes", [])}
+    t = (ep.get("IP", {}).get("triples") or [{}])[0]
+    c.check("the interference meniscus is the person's, with its range and air gap", t.get("meniscus") == 5.9 and
+            not t.get("automatic_meniscus", True) and abs(t.get("data_left", 0) - 5.93) < 1e-9 and
+            t.get("air_gap", {}).get("left") == 5.85, t)
+    rc, esaved = c.save("edit-save", eprep, 2, edec)
+    c.check("edit save completes", rc == 0, esaved.get("message"))
+    eip = json.loads(c.one("SELECT editIP FROM autoflowStatus WHERE autoflowID = 501") or "{}")
+    eri = json.loads(c.one("SELECT editRI FROM autoflowStatus WHERE autoflowID = 501") or "{}")
+    c.check("interference edit status records the manual meniscus and reason",
+            "Fringes start at the meniscus" in json.dumps(eip) and "manual" in json.dumps(eip).lower(), eip)
+    c.check("intensity edit status is automatic", "manual" not in json.dumps(eri).lower(), eri)
+    c.check("requests name each optics type's run ID", c.sql(
+        "SELECT tripleName, filename FROM autoflowAnalysis ORDER BY tripleName") ==
+        [["2.A.280", RUN + "-RI"], ["2.A.Interference", RUN + "-IP"]])
+    xml = c.one("SELECT CONVERT(data USING utf8) FROM editedData WHERE filename LIKE '%.IP.2.A.660.xml'") or ""
+    c.check("the interference edit stores the person's meniscus and the air gap",
+            '<meniscus radius="5.90000000"/>' in xml and '<air_gap left="5.85000000" right="5.90000000"' in xml, xml[-600:])
+    return c.report()
+
+
+def combined_repeated(args):
+    c = Case(args, "combined run: repeated saves")
+    rc, prep = c.run("import-prepare", ACTOR)
+    rc1, first = c.save("import-save", prep, 1)
+    rc2, again = c.save("import-save", prep, 1)
+    c.check("the same import operation returns its receipt", rc1 == 0 and rc2 == 0 and first == again, again)
+    rc3, other = c.save("import-save", prep, 2)
+    c.check("another import operation is a conflict (exit 3)", rc3 == 3 and other.get("reason") == "already_saved", other)
+    c.check("two experiments, three raw data", c.one("SELECT COUNT(*) FROM experiment") == "2" and
+            c.one("SELECT COUNT(*) FROM rawData") == "3")
+    rc, eprep = c.run("edit-prepare", ACTOR)
+    rc1, first = c.save("edit-save", eprep, 3)
+    rc2, again = c.save("edit-save", eprep, 3)
+    c.check("the same edit operation returns its receipt", rc1 == 0 and rc2 == 0 and first == again, again)
+    rc3, other = c.save("edit-save", eprep, 4)
+    c.check("another edit operation is a conflict (exit 3)", rc3 == 3, other)
+    per = c.sql("SELECT d.filename, COUNT(DISTINCT e.editedDataID) FROM rawData d JOIN editedData e USING(rawDataID) "
+                "GROUP BY d.filename ORDER BY d.filename")
+    c.check("one edit per triple", [p[1] for p in per] == ["1", "1", "1"], per)
+    c.check("one data set report per edit, in each optics type's report", c.sql(
+        "SELECT r.runID, COUNT(*) FROM reportDocument d JOIN documentLink l USING(reportDocumentID) JOIN reportTriple t "
+        "USING(reportTripleID) JOIN report r USING(reportID) GROUP BY r.runID ORDER BY r.runID") ==
+        [[RUN + "-IP", "1"], [RUN + "-RI", "2"]])
+    c.check("one request per triple", c.sql("SELECT tripleName, COUNT(*) FROM autoflowAnalysis GROUP BY tripleName "
+                                            "ORDER BY tripleName") ==
+            [["2.A.280", "1"], ["2.A.Interference", "1"], ["2.B.280", "1"]])
+    return c.report()
+
+
+def combined_recovery(args):
+    c = Case(args, "combined run: a failure in the second optics type leaves nothing of the first")
+    rc, prep = c.run("import-prepare", ACTOR)
+    # Intensity raw data, written after the interference pass, loses its required experiment
+    c.sql("CREATE TRIGGER scenario_fail BEFORE INSERT ON rawData FOR EACH ROW SET NEW.experimentID = "
+          "IF(NEW.filename LIKE '%-RI.RI.%', NULL, NEW.experimentID)")
+    rc, failed = c.save("import-save", prep, 1)
+    c.check("the save fails in the intensity pass (exit 6)", rc == 6, failed)
+    c.check("nothing of the interference pass remains", c.one("SELECT COUNT(*) FROM experiment") == "0" and
+            c.one("SELECT COUNT(*) FROM rawData") == "0" and c.one("SELECT COUNT(*) FROM timestate") == "0" and
+            c.one("SELECT import FROM autoflowStages") == "unknown" and
+            c.one("SELECT CONCAT(IFNULL(importIP, ''), IFNULL(importRI, '')) FROM autoflowStatus") == "")
+    nothing_saved(c, "EDITING")
+    c.sql("DROP TRIGGER scenario_fail")
+    rc, saved = c.save("import-save", prep, 1)
+    c.check("the same operation saves once the cause is fixed", rc == 0, saved.get("message"))
+    rc, eprep = c.run("edit-prepare", ACTOR)
+    c.sql("CREATE TRIGGER scenario_fail BEFORE INSERT ON autoflowAnalysis FOR EACH ROW "
+          "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'scenario failure'")
+    rc, failed = c.save("edit-save", eprep, 2)
+    c.check("an edit save failing at the requests reports failed (exit 6)", rc == 6, failed)
+    c.check("no edit of either optics type remains, nor their status", c.one(
+        "SELECT COUNT(*) FROM editedData WHERE rawDataID IS NOT NULL") == "0" and
+        c.one("SELECT COUNT(*) FROM reportDocument") == "0" and
+        c.one("SELECT CONCAT(IFNULL(editIP, ''), IFNULL(editRI, '')) FROM autoflowStatus") == "")
+    nothing_saved(c, "EDIT_DATA")
+    c.sql("DROP TRIGGER scenario_fail")
+    rc, saved = c.save("edit-save", eprep, 2)
+    c.check("the same edit operation saves once the cause is fixed", rc == 0, saved.get("message"))
+    c.check("run at ANALYSIS with three requests", c.one("SELECT CONCAT(status, ' ', analysisIDs) FROM autoflow") ==
+            "ANALYSIS 1,2,3")
+    return c.report()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sql", required=True)
     ap.add_argument("--load", required=True)
     ap.add_argument("--helper", required=True)
     ap.add_argument("--only")
+    ap.add_argument("--combined", action="store_true")
     ap.add_argument("db")
     a = ap.parse_args()
-    cases = [adjusted, corrupt, stale, repeated, recovery, invalid]
+    cases = [combined_adjusted, combined_repeated, combined_recovery] if a.combined else \
+        [adjusted, corrupt, stale, repeated, recovery, invalid]
     out = [f(a) for f in cases if not a.only or f.__name__ == a.only]
     json.dump(out, sys.stdout, indent=1)
     sys.stdout.write("\n")
