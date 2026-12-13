@@ -3,6 +3,7 @@
 #include "us_xpn_data.h"
 
 #include <QDir>
+#include <QFile>
 #include <QRegularExpression>
 
 QString US_OptimaExport::runIdFor( const QString& experimentName, const QString& runId )
@@ -261,4 +262,29 @@ US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& op
    const QStringList written = QDir( options.outputDir ).entryList( QStringList( result.runName + ".*" ), QDir::Files, QDir::Name );
    result.files = written;
    return result;
+}
+
+bool US_OptimaExport::sameInstance( const QJsonObject& config, const QString& requestedId, QString& problem )
+{
+   problem.clear();
+   const QString name = config.value( "instance" ).toString();
+   const QString root = config.value( "plugin_state_root" ).toString();
+   if ( name.isEmpty() || root.isEmpty() )
+   {
+      problem = "the connector file names no instance or plugin_state_root";
+      return false;
+   }
+   QFile file( QDir( QDir( root ).filePath( name ) ).filePath( "instance-id" ) );
+   if ( !file.open( QIODevice::ReadOnly ) )
+   {
+      problem = QString( "%1 cannot be read" ).arg( file.fileName() );
+      return false;
+   }
+   const QString id = QString::fromLatin1( file.read( 200 ) ).trimmed();
+   if ( id.isEmpty() || id != requestedId.trimmed() )
+   {
+      problem = QString( "the request is not for the instance in %1" ).arg( file.fileName() );
+      return false;
+   }
+   return true;
 }

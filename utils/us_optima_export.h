@@ -41,6 +41,10 @@ class US_UTIL_EXTERN US_OptimaExport
       //! instrument has none), else the instrument's chromatic_aberration in the connector file.
       static QString chromaticFor( const QJsonObject& request, const QJsonObject& instrument );
 
+      //! Whether \p requestedId is the instance ID of the plugin host named by the connector file
+      //! (<plugin_state_root>/<instance>/instance-id); \p problem says why not.
+      static bool    sameInstance( const QJsonObject& config, const QString& requestedId, QString& problem );
+
       //! Applies the chromatic aberration correction to every triple from the uncorrected radii
       //! \p r_radii, with the live update's wavelength search.
       static void    applyCorrection( QVector<US_DataIO::RawData>& allData, const QVector<double>& r_radii,

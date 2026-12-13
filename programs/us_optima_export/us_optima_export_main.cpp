@@ -112,8 +112,9 @@ int handoff( const QString& configPath )
    if ( !config.open( QIODevice::ReadOnly ) )
       return invalid( "--config names no readable connector instance file" );
    const QJsonObject root = QJsonDocument::fromJson( config.readAll() ).object();
-   if ( root.value( "instance" ).toString() != request.value( "instance_id" ).toVariant().toString() )
-      return invalid( "the request is for another instance than the connector file" );
+   QString mismatch;
+   if ( !US_OptimaExport::sameInstance( root, request.value( "instance_id" ).toVariant().toString(), mismatch ) )
+      return invalid( mismatch );
 
    const int   instrumentId = request.value( "instrument_id" ).toInt();
    QJsonObject inst;

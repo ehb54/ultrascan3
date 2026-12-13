@@ -3,7 +3,11 @@
 
 #include <gtest/gtest.h>
 
+#include <QDir>
+#include <QFile>
+#include <QJsonObject>
 #include <QJsonValue>
+#include <QTemporaryDir>
 
 namespace
 {
@@ -56,4 +60,23 @@ TEST( US_OptimaExport, ANullRequestTableLeavesTheRadiiAndGivesNoCorrection )
    QVector<US_DataIO::RawData> all{ triple( 280 ) };
    US_OptimaExport::applyCorrection( all, all[0].xvalues, lambda, correction );
    EXPECT_EQ( all[0].xvalues, QVector<double>( { 6.0, 6.5, 7.0 } ) );
+}
+
+TEST( US_OptimaExport, TheRequestNamesThePluginHostsInstanceId )
+{
+   // The handoff worker sends the instance ID of the plugin host; the connector file names the database
+   QTemporaryDir root;
+   ASSERT_TRUE( QDir( root.path() ).mkpath( "uslims3_val" ) );
+   QFile f( root.filePath( "uslims3_val/instance-id" ) );
+   ASSERT_TRUE( f.open( QIODevice::WriteOnly ) );
+   f.write( "bb3493d4-d1ba-4da6-a3e8-df0d34ca2f78\n" );
+   f.close();
+   const QJsonObject config{ { "instance", "uslims3_val" }, { "plugin_state_root", root.path() } };
+   QString           problem;
+   EXPECT_TRUE( US_OptimaExport::sameInstance( config, "bb3493d4-d1ba-4da6-a3e8-df0d34ca2f78", problem ) ) << problem.toStdString();
+   EXPECT_FALSE( US_OptimaExport::sameInstance( config, "5dfb0b53-e423-4901-be64-424b9a9efd93", problem ) );
+   EXPECT_FALSE( US_OptimaExport::sameInstance( config, "uslims3_val", problem ) );
+   EXPECT_FALSE( US_OptimaExport::sameInstance( QJsonObject{ { "instance", "uslims3_test" }, { "plugin_state_root", root.path() } },
+                                                "bb3493d4-d1ba-4da6-a3e8-df0d34ca2f78", problem ) );
+   EXPECT_TRUE( problem.contains( "instance-id" ) ) << problem.toStdString();
 }
