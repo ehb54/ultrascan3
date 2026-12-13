@@ -25,5 +25,6 @@ namespace Capture
    // Files
    QJsonArray  fileManifest( const QString& dir, const QString& copyTo );
    bool        writeJson( const QString& path, const QJsonValue& value );
+   QJsonValue  readJson( const QString& path );
    QString     sha256File( const QString& path );
 }

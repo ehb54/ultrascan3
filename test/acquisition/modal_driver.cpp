@@ -275,6 +275,13 @@ void ModalDriver::tick()
             w = d;
       }
    }
+   if ( !w )
+   {
+      // A modal dialog shown while no window of the program is active is not reported as the active modal widget
+      for ( QWidget* t : QApplication::topLevelWidgets() )
+         if ( qobject_cast<QDialog*>( t ) && t->isVisible() && t->windowModality() != Qt::NonModal )
+            w = t;
+   }
    leftOpen.removeAll( QPointer<QWidget>() );
    if ( !w || w == busy || leftOpen.contains( w ) )
       return;

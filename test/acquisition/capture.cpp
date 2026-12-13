@@ -173,14 +173,17 @@ QJsonArray limsRows( US_DB2* db, const QString& table, const QString& where )
       const QString type = db->value( 1 ).toString().toLower();
       names << col;
       if ( type.contains( "blob" ) || type == "binary" || type == "varbinary" )
-         exprs << QString( "CONCAT('len=', LENGTH(`%1`), ' md5=', MD5(`%1`))" ).arg( col );
+         // An AUC blob holds its row GUID (bytes 11 to 26) and a trailing CRC; body_md5 digests the rest
+         exprs << QString( "CONCAT('len=', LENGTH(`%1`), ' md5=', MD5(`%1`), IF(LEFT(`%1`, 4) = 'UCDA' AND LENGTH(`%1`) > 30, "
+                           "CONCAT(' body_md5=', MD5(CONCAT(LEFT(`%1`, 10), SUBSTRING(`%1`, 27, LENGTH(`%1`) - 30)))), ''))" ).arg( col );
       else
          exprs << QString( "`%1`" ).arg( col );
    }
    if ( names.isEmpty() )
    {
       QJsonObject e;
-      e["error"] = "no such table: " + table + " (" + db->lastError() + ")";
+      e["error"] = db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS
+                   ? "column query failed: " + db->lastError() : "no such table: " + table;
       rows.append( e );
       return rows;
    }
@@ -248,6 +251,15 @@ bool writeJson( const QString& path, const QJsonValue& value )
                                              : QJsonDocument( value.toObject() );
    f.write( doc.toJson( QJsonDocument::Indented ) );
    return true;
+}
+
+QJsonValue readJson( const QString& path )
+{
+   QFile f( path );
+   if ( !f.open( QIODevice::ReadOnly ) )
+      return QJsonValue();
+   const QJsonDocument doc = QJsonDocument::fromJson( f.readAll() );
+   return doc.isArray() ? QJsonValue( doc.array() ) : QJsonValue( doc.object() );
 }
 
 }

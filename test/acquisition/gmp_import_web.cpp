@@ -121,6 +121,10 @@ class GmpImportWebTest : public QObject
          QVERIFY2( !af.isEmpty() && !af.contains( "error" ), "autoflow row not readable" );
          QJsonObject cfg;
          cfg["autoflow_id"] = autoflowId;
+         // The run's names, which the record compare replaces by a placeholder
+         cfg["run_name"]    = af[ "runName" ];
+         cfg["protocol"]    = af[ "protName" ];
+         cfg["label"]       = af[ "label" ];
          cfg["expect"]      = expect;
          cfg["status"]      = af[ "status" ];
          cfg["dataPath"]    = af[ "dataPath" ];
