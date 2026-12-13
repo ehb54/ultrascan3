@@ -45,6 +45,13 @@ class US_UTIL_EXTERN US_OptimaExport
       //! (<plugin_state_root>/<instance>/instance-id); \p problem says why not.
       static bool    sameInstance( const QJsonObject& config, const QString& requestedId, QString& problem );
 
+      //! The Optima connection of a handoff: address, database and login from the connector file's
+      //! instrument, the password from the request's optima_password (the instrument record's, sent by
+      //! the handoff worker on stdin). \p problem never holds the password.
+      struct Options;
+      static bool    handoffOptions( const QJsonObject& request, const QJsonObject& instrument, Options& options,
+                                     QString& problem );
+
       //! Applies the chromatic aberration correction to every triple from the uncorrected radii
       //! \p r_radii, with the live update's wavelength search.
       static void    applyCorrection( QVector<US_DataIO::RawData>& allData, const QVector<double>& r_radii,

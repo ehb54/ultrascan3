@@ -264,6 +264,33 @@ US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& op
    return result;
 }
 
+bool US_OptimaExport::handoffOptions( const QJsonObject& request, const QJsonObject& instrument, Options& options,
+                                      QString& problem )
+{
+   problem.clear();
+   const QJsonObject db = instrument.value( "optima_db" ).toObject();
+   options.host         = db.value( "host" ).toString();
+   options.port         = db.value( "port" ).toInt( 5432 );
+   options.dbname       = db.value( "database" ).toString( "AUC_DATA_DB" );
+   options.user         = db.value( "user" ).toString();
+   options.password     = request.value( "optima_password" ).toString();
+   options.runId        = request.value( "native_run_id" ).toInt();
+   options.outputDir    = request.value( "staging_dir" ).toString();
+   options.chromoab     = chromaticFor( request, instrument );
+   if ( instrument.isEmpty() || options.host.isEmpty() || options.user.isEmpty() )
+   {
+      problem = QString( "the connector file gives no optima_db host and user for instrument %1" )
+                   .arg( request.value( "instrument_id" ).toInt() );
+      return false;
+   }
+   if ( options.password.isEmpty() )
+   {
+      problem = "the request carries no optima_password";
+      return false;
+   }
+   return true;
+}
+
 bool US_OptimaExport::sameInstance( const QJsonObject& config, const QString& requestedId, QString& problem )
 {
    problem.clear();

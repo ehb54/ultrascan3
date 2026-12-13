@@ -80,3 +80,30 @@ TEST( US_OptimaExport, TheRequestNamesThePluginHostsInstanceId )
                                                 "bb3493d4-d1ba-4da6-a3e8-df0d34ca2f78", problem ) );
    EXPECT_TRUE( problem.contains( "instance-id" ) ) << problem.toStdString();
 }
+
+TEST( US_OptimaExport, TheHandoffRequestCarriesTheOptimaPassword )
+{
+   // The password is the instrument record's, sent by the handoff worker; the connector file names no secret file
+   const QJsonObject inst{ { "instrument_id", 1 },
+                           { "optima_db", QJsonObject{ { "host", "optima1" }, { "port", 5433 }, { "user", "aucuser" } } } };
+   const QJsonObject request{ { "native_run_id", 9 }, { "staging_dir", "/tmp" }, { "optima_password", "pw-from-record" } };
+   US_OptimaExport::Options o;
+   QString                  problem;
+   ASSERT_TRUE( US_OptimaExport::handoffOptions( request, inst, o, problem ) ) << problem.toStdString();
+   EXPECT_EQ( o.host, "optima1" );
+   EXPECT_EQ( o.port, 5433 );
+   EXPECT_EQ( o.dbname, "AUC_DATA_DB" );
+   EXPECT_EQ( o.user, "aucuser" );
+   EXPECT_EQ( o.password, "pw-from-record" );
+   EXPECT_EQ( o.runId, 9 );
+
+   QJsonObject without = request;
+   without.remove( "optima_password" );
+   EXPECT_FALSE( US_OptimaExport::handoffOptions( without, inst, o, problem ) );
+   EXPECT_TRUE( problem.contains( "optima_password" ) ) << problem.toStdString();
+
+   // A refusal never repeats the password
+   QJsonObject noHost{ { "instrument_id", 1 } };
+   EXPECT_FALSE( US_OptimaExport::handoffOptions( request, noHost, o, problem ) );
+   EXPECT_FALSE( problem.contains( "pw-from-record" ) ) << problem.toStdString();
+}

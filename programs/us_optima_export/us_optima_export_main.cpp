@@ -14,10 +14,11 @@
 //! written, 3 no data, 4 no connection, 5 invalid arguments, 6 errors.
 //!
 //! --handoff implements the LIMS Optima plugin's converter contract: the request
-//! {instance_id, instrument_id, native_experiment_id, native_run_id, staging_dir}
-//! on stdin, the result on stdout. INSTANCE.json is the connector's instance file
-//! (/etc/us-optima-connector/<instance>.json): the instrument's optima_db gives the
-//! address, database and login, and its postgres_secret_file the password. The
+//! {instance_id, instrument_id, native_experiment_id, native_run_id, chromatic_aberration,
+//! optima_password, staging_dir} on stdin, the result on stdout. INSTANCE.json is the
+//! connector's instance file (/etc/us-optima-connector/<instance>.json): the instrument's
+//! optima_db gives the address, database and login. optima_password is the instrument
+//! record's (instrument.optimaDBpassw, as the desktop reads it); it is never printed. The
 //! instrument's chromatic aberration table (instrument.chromaticAB, as the desktop
 //! reads it) comes from the request's chromatic_aberration, else the instrument's
 //! chromatic_aberration in the connector file.
@@ -77,31 +78,6 @@ int invalid( const QString& message )
    return print( o, 5 );
 }
 
-//! The first line of a secret file only the service may read; empty with \p problem otherwise
-QString readSecret( const QString& path, QString& problem )
-{
-   QFileInfo info( path );
-   if ( info.isSymLink() )
-      info = QFileInfo( info.symLinkTarget() );
-   QFile file( path );
-   if ( !info.isFile() || !file.open( QIODevice::ReadOnly ) )
-   {
-      problem = QString( "%1 cannot be read" ).arg( path );
-      return QString();
-   }
-   if ( info.permissions() & ( QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::WriteGroup ) )
-   {
-      problem = QString( "%1 is open to other users; restrict it (chmod 600 or 640)" ).arg( path );
-      return QString();
-   }
-   QString value = QString::fromUtf8( file.readLine() );
-   while ( value.endsWith( '\n' ) || value.endsWith( '\r' ) )
-      value.chop( 1 );
-   if ( value.isEmpty() )
-      problem = QString( "%1 is empty" ).arg( path );
-   return value;
-}
-
 //! The converter contract of the LIMS Optima plugin
 int handoff( const QString& configPath )
 {
@@ -123,26 +99,15 @@ int handoff( const QString& configPath )
       if ( v.toObject().value( "instrument_id" ).toInt() == instrumentId )
          inst = v.toObject();
    }
-   const QJsonObject db    = inst.value( "optima_db" ).toObject();
-   const int         expId = request.value( "native_experiment_id" ).toInt();
-   const QString     stage = request.value( "staging_dir" ).toString();
+   const int     expId = request.value( "native_experiment_id" ).toInt();
+   const QString stage = request.value( "staging_dir" ).toString();
 
    US_OptimaExport::Options options;
-   options.host      = db.value( "host" ).toString();
-   options.port      = db.value( "port" ).toInt( 5432 );
-   options.dbname    = db.value( "database" ).toString( "AUC_DATA_DB" );
-   options.user      = db.value( "user" ).toString();
-   options.chromoab  = US_OptimaExport::chromaticFor( request, inst );
-   options.runId     = request.value( "native_run_id" ).toInt();
-   options.outputDir = stage;
-   if ( inst.isEmpty() || options.host.isEmpty() || options.user.isEmpty() )
-      return invalid( QString( "the connector file gives no optima_db host and user for instrument %1" ).arg( instrumentId ) );
+   QString                  problem;
+   if ( !US_OptimaExport::handoffOptions( request, inst, options, problem ) )
+      return invalid( problem );
    if ( options.runId < 1 || expId < 1 || stage.isEmpty() || !QDir( stage ).exists() )
       return invalid( "the request names no run or no existing staging directory" );
-   QString problem;
-   options.password = readSecret( inst.value( "postgres_secret_file" ).toString(), problem );
-   if ( !problem.isEmpty() )
-      return invalid( "postgres_secret_file: " + problem );
 
    US_XpnData                    xpn;
    const US_OptimaExport::Result r = US_OptimaExport::run( xpn, options );
