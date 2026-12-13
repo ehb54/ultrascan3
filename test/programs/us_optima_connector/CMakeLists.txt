@@ -18,6 +18,14 @@ if(TARGET us_optima_connector_core)
             PROPERTIES LABELS "programs;optima-connector" TIMEOUT 60
             DISCOVERY_TIMEOUT 60)
 
+    # LimsStore against a loaded instance database; skipped unless US3_TEST_OPTIMA_DB_* name one
+    add_executable(test_us_optima_lims_store_db test_oc_lims_store_db.cpp)
+    target_link_libraries(test_us_optima_lims_store_db PRIVATE us_optima_connector_adapters gtest)
+    set_target_properties(test_us_optima_lims_store_db PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    gtest_discover_tests(test_us_optima_lims_store_db
+            PROPERTIES LABELS "gtest-db-optima-connector" TIMEOUT 120
+            DISCOVERY_TIMEOUT 60)
+
     add_executable(test_us_optima_link test_oc_link.cpp)
     target_link_libraries(test_us_optima_link PRIVATE UltraScan3::Utils Qt::Core Qt::Network gtest gtest_main)
     set_target_properties(test_us_optima_link PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)

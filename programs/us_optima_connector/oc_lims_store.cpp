@@ -367,9 +367,10 @@ namespace US_OptimaConnector
    {
       if ( !ensureConnected( error ) )
          return false;
-      db->query( QString( "SELECT name, optimaHost, optimaPort, optimaDBname, optimaDBusername, optimaPortMsg "
-                          "FROM instrument WHERE instrumentID = %1" ).arg( ic.id ) );
-      if ( db->lastErrno() != IUS_DB2::OK )
+      // A plain SELECT: query() would read its first column as a procedure status
+      db->rawQuery( QString( "SELECT name, optimaHost, optimaPort, optimaDBname, optimaDBusername, optimaPortMsg "
+                             "FROM instrument WHERE instrumentID = %1" ).arg( ic.id ) );
+      if ( db->lastServerErrno() != 0 )
       {
          error = db->lastError();
          return false;
