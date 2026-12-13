@@ -104,7 +104,7 @@ closing the main window closes both.
 <li><a href="#Upturn">Upturn correction</a>
 <li><a href="#Frames">Buffer frames of a SEC-SAXS run</a>
 <li><a href="#Roles">Assigning the buffer, blank and solution</a>
-<li><a href="#Subtraction">Buffer subtraction</a>
+<li><a href="#Subtraction">Advanced buffer subtraction</a>
 <li><a href="#Join">Joining two curves</a>
 <li><a href="#Cropping">Cropping and trimming</a>
 <li><a href="#Produced">Produced Data and saving</a>
@@ -131,15 +131,15 @@ keeps that directory as the default instead of following whichever directory you
 <b><i>Add files</i></b> opens a file selector. Recognized extensions are <b>.dat</b>, <b>.int</b>,
 <b>.txt</b> and <b>.ssaxs</b>; any other extension is refused with a message.
 Files are read as whitespace-separated columns, with the first column <i>q</i>, the second
-<i>I</i>(<i>q</i>) and, if present, the third the standard deviation. Lines beginning with <tt>#</tt>
+<i>I</i>(<i>q</i>) and, if present, the third the standard deviation. Lines beginning with <i>#</i>
 and lines that are not purely numeric are skipped, so most headers are handled automatically.
-The first line is taken as the file's header unless it holds data: a numeric line followed by one of larger <i>q</i>
-is read as the first point, so a file without a header line keeps its first point.
+The first line is taken as the file's header unless it holds data: a numeric line followed by one of larger <i>q</i> is read as the first point, so a file without a header line keeps its first point.
 When several files are selected at once they are re-ordered by any trailing numeric fields in their names,
 so that <i>..._2</i> sorts before <i>..._10</i>.
 <p>
 Note the following behavior while reading:
 <ul>
+<li>every line of every file is checked for holding only numbers, so that a line with a field such as "<i>nan</i>" is skipped as a whole, and that point is not loaded. The check is quick, so that even the hundreds of frames of a SEC-SAXS run load in seconds;<p>
 <li>reading of a file <i>stops</i> at the first point whose <i>q</i> is not larger than the previous one,
 which conveniently truncates files that contain several concatenated blocks;<p>
 <li>points with <i>I</i>(<i>q</i>) exactly zero are dropped;<p>
@@ -189,7 +189,13 @@ current directory are loaded. For example a pattern of <tt>lysozyme_%1_.*\.dat</
 <b><i>Concentrations</i></b> opens the <a href="#Conc"><b><i>Solution Concentrations</i></b></a> window.<p>
 <li>
 <b><i>PSV/I(0) std</i></b>, active with curves selected, sets the <i>PSV</i> (in cm<sup>3</sup>/g) and the
-<i>I</i>(0) standard (in a.u.) of the selected curves. It shows the values the selected curves share, or the
+<i>I</i>(0) standard (in a.u.) of the selected curves. 
+<p>
+<center>
+<img SRC="PSV_I0_utility.png" ALT="Entering the PSV and I0 std. for a curve or a set of curves" width="409">
+<p>
+</center>
+It shows the values the selected curves share, or the
 <b><i>SAS</i></b> defaults when they have none or different ones (and says so), and both must be positive.
 The curves keep them as if they had been read from their headers: they are written as <b><i>PSV:</i></b> and
 <b><i>I0se:</i></b> into the header of each saved curve, passed on by <b><i>To SAS</i></b>, and kept by the
@@ -231,8 +237,10 @@ The buttons immediately below the list are:
 positions, select by a substring of the name, or select by total integrated intensity above or below a
 threshold, with a preview plot to help place that threshold. It is described
 <a href=somo_SAS_data_utility_select.html>here</a>.<p>
-<li><b><i>To SAS</i></b> copies the selected curves into the <b><i>SAS</i></b> module <i>I(q)</i> panel,
-together with their concentrations, for Guinier analysis, <i>P</i>(<i>r</i>) computation, fitting and so on.<p>
+<li><b><i>To SAS</i></b> copies the selected curves into the <a href=somo_saxs.html><b><i>SAS</i></b></a> module <i>I(q)</i> panel,
+together with their concentrations, for Guinier analysis, <i>P</i>(<i>r</i>) computation, fitting and so on, and,
+through its <a href=somo_saxs_load_csv.html><b><i>Load Plotted</i></b></a> window, the
+<a href=somo_saxs_extrap_c0.html>extrapolation to zero concentration</a>.<p>
 <li><b><i>View</i></b>, active for up to ten selected curves, opens each of them in a text window
 showing the same columns that would be written to disk.<p>
 <li><b><i>Log X</i></b> / <b><i>Lin X</i></b> and <b><i>Log Y</i></b> / <b><i>Lin Y</i></b> switch the
@@ -380,7 +388,7 @@ error in a concentration (or in the intensity normalization) shows up as a ratio
 differs from the ratio of their concentrations by the same factor at every <i>q</i>. If the concentrations
 were measured independently (e.g. by UV absorbance) and still disagree with the intensities, something other
 than the dilution is wrong.<p>
-This utility is demonstrated using a dilution series of the protein glucose isomerase collected in July 2019 at the B21 beamline of the Diamond Light Source Synchrotron (Harwell, UK) as a part of the Round Robin assessment of biomolecular small-angle scattering data reproducibility (Trewhella et al., Acta Cryst. (2022). D78, 1315-1336).
+This utility is demonstrated using a dilution series of the protein glucose isomerase collected in July 2019 at the B21 beamline of the Diamond Light Source Synchrotron (Harwell, UK) as a part of the Round Robin assessment of biomolecular small-angle scattering data reproducibility (Trewhella et al., Acta Cryst. (2022). D78, 1315-1336, <a href="https://doi.org/10.1107/S2059798322009184">doi:10.1107/S2059798322009184</a>).
 <p>
 <center>
 <img SRC="Loaded_glucose_isomerase_with_conc.png" ALT="Displaying glucose isomerase dilution series" width="800">
@@ -456,7 +464,9 @@ unchecked, the stated one.<p>
 and adds a copy <i>name_dc</i> of each curve to the <a href="#Produced">Produced Data</a>: its intensities
 unchanged, its concentration the chosen one (in the Concentrations table, and in the file header once saved
 with <b><i>Save</i></b>), and a header line saying where the concentration came from. The original curves are
-not changed. After changing a concentration, the reference or the ranges, press <b><i>Fit</i></b> again.<br>
+not changed. After changing a concentration, the reference or the ranges, press <b><i>Fit</i></b> again.
+The new series can then be sent to the <a href=somo_saxs.html><b><i>SAS</i></b></a> module with <b><i>To SAS</i></b>
+and <a href=somo_saxs_extrap_c0.html>extrapolated to zero concentration</a> there.<br>
 Below, a screenshot where the original glucose isomerase serial dilution <i>I</i>(<i>q</i>) and the same series with the concentrations adjusted are perfectly superimposed. The new filenames are present both in the <b><i>Data files</i></b> and in the <b><i>Produced</i></b> sections, and the progress is reported in the bottom-left window. The <b><i>Concentrations</i></b> panel has also been superimposed.
 <p>
 <center>
@@ -475,6 +485,15 @@ Below, a screenshot where the original glucose isomerase serial dilution <i>I</i
 removes from each selected curve a low-<i>q</i> upturn caused by a small amount of large scatterers
 (aggregates, or a contribution of the measurement).
 <p>
+This utility is demonstrated using a dilution series of the protein lysozyme collected in July 2019 at the B21 beamline of the Diamond Light Source Synchrotron (Harwell, UK) as a part of the Round Robin assessment of biomolecular small-angle scattering data reproducibility (Trewhella et al., Acta Cryst. (2022). D78, 1315-1336, <a href="https://doi.org/10.1107/S2059798322009184">doi:10.1107/S2059798322009184</a>).
+<p>
+<center>
+<img SRC="Loaded_lysozyme_with_upturn.png" ALT="Displaying lysozyme dilution series" width="900">
+<p>
+Loading the seven dilutions of the lysozyme batch SAXS data. Log-log scale with SD shown.
+</center>
+<p>
+
 Each curve is fitted on its own, from its first point (or the <i>q</i> set in <b><i>Fit from q</i></b>) up to
 the end of the solute's Guinier range, with
 <p>
@@ -508,7 +527,16 @@ moved, the table keeps the height given to it. Making the window shorter or tall
 is at its smallest. The window opens no larger than the screen.
 <p>
 A curve has an upturn when the large-scatterer term at its first point is above three standard deviations of
-the data and above 5% of the solute term; a curve without one is left unchanged. For a curve with an upturn:
+the data and above 5% of the solute term; a curve without one is left unchanged.
+<p>
+<center>
+<img SRC="Upturn_corr1.png" ALT="The upturn window with lysozyme dilution series analysis" width="900">
+<p>
+The <i><b>Upturn correction</b></i> window with the analysis of the seven dilutions of the lysozyme batch SAXS data. Shown is the most concentrated one.
+</center>
+<p>
+
+For a curve with an upturn:
 <ul>
 <li>the large-scatterer term, the upturn, is subtracted below the <i>q</i> from which it stays under 0.5
 standard deviations of the data (<b><i>Subtract until the upturn is below</i></b> ... <b><i>x the data's SD</i></b>),
@@ -519,31 +547,20 @@ above 1. This uncertainty is smooth and correlated along <i>q</i>, as it comes f
 judged by the scatter of the points. At each point it is at most the larger of the term and the rest of the
 intensity, the most the subtraction can be off by when both parts are not negative: a linearized uncertainty can
 exceed that when the fit is poorly determined. The copy's header says at how many points it was limited;<p>
-<li>when, above the reliable limit, the term's uncertainty exceeds half the corrected intensity, the curve is
-flagged as <i>poorly determined</i>, in the table, the status line and its copy's header: the fit can not tell
-how much of the low-<i>q</i> intensity belongs to each term, and the corrected curve may be off by much more than
-its original standard deviations. This happens when the large scatterer is not much larger than the solute (its
-Guinier region within the solute's fit range) or contributes a large part of the intensity; the correction is
-meant for a small amount of much larger scatterers;<p>
-<li>where the upturn is more than 0.25 times the solute's fitted intensity (<b><i>Reliable where the upturn
-is at most</i></b> ... <b><i>x the solute's I(q)</i></b>), the corrected intensity depends too much on the assumed
-shape of the upturn to be trusted (orange in the plot). When the copies are made, a question lists these points
-for each curve and offers to cut them from the corrected copies or keep them, corrected and noted in the header.<p>
+<li>when, above the reliable limit, the term's uncertainty exceeds half the corrected intensity, the curve is flagged as <i>poorly determined</i>, in the table, the status line and its copy's header: the fit can not tell how much of the low-<i>q</i> intensity belongs to each term, and the corrected curve may be off by much more than its original standard deviations. This happens when the large scatterer is not much larger than the solute (its Guinier region within the solute's fit range) or contributes a large part of the intensity; the correction is meant for a small amount of much larger scatterers;<p>
+<li>where the upturn is more than a set fraction of the solute's fitted intensity (<b><i>Reliable where the upturn is at most</i></b> ... <b><i>x the solute's I(q)</i></b>; <b>default</b>: 0.25, here set to 0.8), the corrected intensity depends too much on the assumed shape of the upturn to be trusted (orange in the plot). When the copies are made, a question lists these points for each curve and offers to cut them from the corrected copies or keep them, corrected and noted in the header.<p>
 </ul>
 The table lists, for each curve, the fit range, the solute's <i>I</i>(0) and <i>R<sub>g</sub></i>, the large
-scatterer's <i>R<sub>g</sub></i> and slope, the reduced &chi;<sup>2</sup>, the <i>q</i> from which the
-correction is reliable, the <i>q</i> below which the term is subtracted, and the largest ratio of the term's
-uncertainty to the corrected intensity above the reliable limit. The plot shows the curve chosen
-above it (or clicked in the table) with the fit, its two terms and the corrected curve, and marks the end of
-the fit, the reliable limit and the splice. <b><i>Make corrected copies</i></b> adds a copy
-<i>name</i><tt>_upc</tt> of each curve with an upturn to the <a href="#Produced">Produced Data</a>, with the
-curve's concentration, PSV and <i>I</i>(0) standard, and a header line saying what was subtracted.
+scatterer's <i>R<sub>g</sub></i> and slope, the reduced &chi;<sup>2</sup>, the <i>q</i> from which the correction is reliable, the <i>q</i> below which the term is subtracted, and the largest ratio of the term's uncertainty to the corrected intensity above the reliable limit. The plot shows the curve chosen above it (or clicked in the table) with the fit, its two terms and the corrected curve, and marks the end of the fit, the reliable limit and the splice. <b><i>Make corrected copies</i></b> adds a copy <i>name</i><i>_upc</i> of each curve with an upturn to the <a href="#Produced">Produced Data</a>, with the curve's concentration, PSV and <i>I</i>(0) standard, and a header line saying what was subtracted.
 <p>
-For a series, such as the curves of a dilution series to be extrapolated to zero concentration, the copies can
-share one <i>q</i> range. With <b><i>All copies start at q</i></b> set (marked in the plot), every copy starts at
-that <i>q</i> and no question is asked; each selected curve without an upturn is also copied, unchanged, from that
-<i>q</i>. The points of a corrected copy that lie below its reliable limit are kept and corrected, and their
-standard deviation is increased by how much the upturn exceeds the reliable fraction of the solute's intensity:
+<center>
+<img SRC="Upturn_corr2.png" ALT="The upturn window with lysozyme dilution series analysis sixth conc." width="900">
+<p>
+The <i><b>Upturn correction</b></i> window with the analysis of the seven dilutions of the lysozyme batch SAXS data. Shown is the sixth one.
+</center>
+<p>
+For a series, such as the curves of a dilution series to be <a href=somo_saxs_extrap_c0.html>extrapolated to zero concentration</a>, the copies can
+share one <i>q</i> range. With <b><i>All copies start at q</i></b> set (marked in the plot; set at <i>q</i> = 0.007 &Aring;<sup>-1</sup> in this example), every copy starts at that <i>q</i> and no question is asked; each selected curve without an upturn is also copied, unchanged, from that <i>q</i>. The points of a corrected copy that lie below its reliable limit are kept and corrected, and their standard deviation is increased by how much the upturn exceeds the reliable fraction of the solute's intensity:
 <p>
 <center>
 &sigma;'<sup>2</sup> = &sigma;<sup>2</sup> + &sigma;<sub>a</sub><sup>2</sup>
@@ -551,14 +568,20 @@ standard deviation is increased by how much the upturn exceeds the reliable frac
 </center>
 <p>
 with &sigma; the data's standard deviation, <i>I<sub>a</sub></i> the upturn and &sigma;<sub>a</sub> its
-uncertainty, <i>I<sub>s</sub></i> the solute term and <i>f</i> the reliable fraction (0.25), so nothing is
-added at the reliable limit. Deep in the upturn this can give a point a standard deviation many times its
-intensity, so that it counts for almost nothing in a fit; <b><i>SDs below the reliable limit at most</i></b> ...
+uncertainty, <i>I<sub>s</sub></i> the solute term and <i>f</i> the reliable fraction (<b>default</b>: 0.25, here set to 0.8), so nothing is added at the reliable limit. Deep in the upturn this can give a point a standard deviation many times its intensity, so that it counts for almost nothing in a fit; <b><i>SDs below the reliable limit at most</i></b> ...
 <b><i>x the SD at the limit</i></b> (4 by default, used with <b><i>All copies start at q</i></b> set) limits
 &sigma;' to that many times the mean standard deviation of the copy's first five reliable points, and never below
 (&sigma;<sup>2</sup> + &sigma;<sub>a</sub><sup>2</sup>)<sup>1/2</sup>, its value without the increase. Left empty,
 there is no limit. Each copy's header says where it starts, how many standard deviations were increased, and how
-many of them were limited, and to what.
+many of them were limited, and to what.<p>
+Note that in this case the upturn correction has restored the lysozyme <i>R<sub>g</sub></i> values close to what was determined as the average for batch SAXS data in the above-mentioned Round Robin analysis, 15.3 &plusmn; 0.8 &Aring; (Table 2 in Trewhella et al., Acta Cryst. (2022). D78, 1315-1336). Interference effects as a function of the concentration are <i>not</i> taken into account here, but can be evaluated with the new <a href=somo_saxs_extrap_c0.html><b><i>Extrapolation to zero concentration</i></b></a> utility of the <a href=somo_saxs.html><b><i>SAS</i></b></a> module (<a href=somo_saxs_load_csv.html><b><i>Load Plotted</i></b></a>, then <b><i>Extrap. to zero conc</i></b>), after sending the corrected copies there with <b><i>To SAS</i></b>.<br>
+Below, the results of the global upturn correction with the chosen settings, superimposed on the original data:
+<p>
+<center>
+<img SRC="Upturn_corr_result.png" ALT="The upturn correction results for the lysozyme dilution series" width="900">
+<p>
+</center>
+
 <p>
 <b>References</b>
 <ol>
@@ -581,16 +604,23 @@ scattering. <i>J. Appl. Cryst.</i> <b>42</b>, 347-353.
 <a name="Frames"></a>
 <h3>Buffer frames of a SEC-SAXS run</h3>
 
-In a SEC-SAXS run the frames recorded before the void volume, before the first elution, are buffer, and so are
-often those after the signal has returned to baseline. <b><i>Buffer frames</i></b>, to the left of
-<b><i>Set buffer</i></b> and active with three or more curves selected, opens a window
-(<i>US-SOMO: SAXS Data Utility : Buffer frames</i>) that helps choose them among the selected frames.
-It opens no larger than the <b><i>Data Utility</i></b> window, nor than the screen. Its two plots and the regions'
-text below them share the height left by the fields: the text starts at three lines and scrolls, and the plots
-share the rest, three quarters for <i>I</i>(<i>t</i>) to start with. Dragging the handles between them changes how
-they share it. Making the window shorter or taller changes only the plots, until they are at their smallest, so
-the text keeps the height given to it:
+In a SEC-SAXS run the frames recorded before the void volume, before the sample starts eluting, should contain only the buffer, and this also should apply for those after the signal has returned to baseline. <b><i>Buffer frames</i></b>, to the left of <b><i>Set buffer</i></b> and active with three or more curves selected, opens a window (<i>US-SOMO: SAXS Data Utility : Buffer frames</i>) that helps choose them among the selected frames. It opens no larger than the <b><i>Data Utility</i></b> window, nor than the screen. Its two plots and the regions' text below them share the height left by the fields: the text starts at three lines and scrolls, and the plots share the rest, three quarters for <i>I</i>(<i>t</i>) to start with. Dragging the handles between them changes how they share it. Making the window shorter or taller changes only the plots, until they are at their smallest, so the text keeps the height given to it.<br>
+This utility is demonstrated using the SEC-SAXS frames collected on an &alpha;-synuclein sample in July 2024 at the SWING beamline of the Synchrotron SOLEIL (Gif-sur-Yvette, France):
 <p>
+<center>
+<img SRC="Load_asyn_SEC_SAXS.png" ALT="Loading the SEC-SAXS frames of an alpha-synuclein run" width="900">
+<p>
+Loading an entire SEC-SAXS dataset in the <b><i>Data</i></b> module.
+</center>
+<p>
+Pressing <b><i>Buffer frames</i></b> will open a new window:
+<p>
+<center>
+<img SRC="Buffer_frames_window_opened.png" ALT="Opening the Buffer frames window" width="900">
+<p>
+</center>
+<p>
+
 <ul>
 <li>The upper plot shows <i>I</i>(<i>t</i>): each frame's mean intensity over the <i>q</i> range set at the top
 (by default from the lowest <i>q</i> to 0.05 &Aring;<sup>-1</sup>, where the elution of the sample shows first),
@@ -645,10 +675,37 @@ regions about as well as their own lines do. When the signal does not return to 
 across the elution while each region's own drift stays small, and its &chi;<sup>2</sup> is larger than the regions'
 own: the more so, the larger the step is compared with the noise of <i>I</i>(<i>t</i>).<p>
 <li><b><i>Select the frames before the elution</i></b> and <b><i>Select the frames of both regions</i></b> select
-those frames, and nothing else, in the <b><i>Data files</i></b> list. Then <b><i>Average</i></b> makes the buffer
-average; select it and press <b><i>Set buffer</i></b>, then select the frames to subtract it from and press
-<b><i>Subtract</i></b>.<p>
+those frames, and nothing else, in the <b><i>Data files</i></b> list.
 </ul>
+<p>
+<center>
+<img SRC="Selected_buffer_frames_SEC_SAXS.png" ALT="The selected SEC-SAXS buffer frames" width="900">
+<p>
+The selected buffer frames shown in the <b><i>Data</i></b> module main window.
+</center>
+<p>
+Then <b><i>Average</i></b> makes the buffer average, which is then selected in place of the frames:<p>
+<p>
+<center>
+<img SRC="Selected_buffer_frames_SEC_SAXS_average.png" ALT="The average of the selected SEC-SAXS buffer frames" width="900">
+</center>
+<p>
+Press <b><i>Set buffer</i></b>, then select the frames to subtract it from:
+<p>
+<center>
+<img SRC="Selected_buffer_frames_average_and_other_SEC_SAXS.png" ALT="The selected buffer average and the other SEC-SAXS frames" width="900">
+<p>
+The selected buffer frames average shown in the <b><i>Data</i></b> module main window with all other files ready for subtraction.
+</center>
+<p>
+and press <b><i>Subtract</i></b>; the subtracted frames are then selected:<p>
+<p>
+<center>
+<img SRC="Buffer_subtracted_SEC_SAXS_frames.png" ALT="The buffer-subtracted SEC-SAXS frames" width="900">
+<p>
+The buffer-subtracted SEC-SAXS frames.
+</center>
+<p>
 
 <hr>
 
@@ -656,7 +713,7 @@ average; select it and press <b><i>Set buffer</i></b>, then select the frames to
 <h3>Assigning the buffer, blank and solution</h3>
 
 Three buttons assign roles to a single selected curve; the assigned name is shown to the right of each button:
-<p>
+
 <ul>
 <li><b><i>Set buffer</i></b> &mdash; the matching buffer or solvent scattering. <b><i>Subtract</i></b>, to the right
 of its name, subtracts it from every selected curve (other than the buffer and the blank) point by point, with
@@ -680,7 +737,7 @@ concentration table and from the normalization operations above.
 <hr>
 
 <a name="Subtraction"></a>
-<h3>Buffer subtraction</h3>
+<h3>Advanced buffer subtraction</h3>
 
 The subtraction itself is driven from the companion <i>: Fitting</i> window, opened with the
 <b><i>Adv. buffer subtraction</i></b> button. Its table holds three
@@ -1039,14 +1096,14 @@ and in the <b><i>PSV/I(0) std</i></b> dialog, writes them into the data file of 
 <b><i>Conc:</i></b>, from the <b><i>Solution Concentrations</i></b> window; the PSV and the <i>I</i>(0) standard,
 as <b><i>PSV:</i></b> and <b><i>I0se:</i></b>, from the <b><i>PSV/I(0) std</i></b> dialog. Each replaces the value
 of its keyword, or is added at the end of the line; when the file starts with its data, a header line is added
-before it. The values are read back when the file is loaded again, here or in the <b><i>SAS</i></b> window.<p>
+before it. The values are read back when the file is loaded again, here or in the <a href=somo_saxs.html><b><i>SAS</i></b></a> window.<p>
 <li>The files are listed, and you are asked, before anything is written. Curves that have no such file (made here
 and not saved yet, or loaded from a file other than a <b>.dat</b> file), curves without a concentration, and
 curves that share one file with different values are listed as not written.<p>
 <li>The messages say what was written into each file, and a summary lists the files written and those that
 could not be.<p>
 </ul>
-The <b><i>SAS</i></b> window's concentrations dialog has the same button for the curves loaded there.
+The <b><i>SAS</i></b> window's <a href=somo_saxs_conc.html>concentrations dialog</a> has the same button for the curves loaded there.
 <p>
 
 The <b><i>Data Utility</i></b> has three companion dialogs, each with its own page in this manual:
@@ -1106,7 +1163,7 @@ as for the average) + common suffix, with the frame range as for the average</td
 <b><i>Buffer subtraction over range</i></b> and choose among the resulting curves.<p>
 <li>
 <span style="color:#CC0000">The <b><i>Guinier</i></b> checkbox below the plot is not yet
-implemented.</span> Guinier analysis is available in the <b><i>SAS</i></b> module <i>I(q)</i> panel;
+implemented.</span> Guinier analysis is available in the <a href=somo_saxs.html><b><i>SAS</i></b></a> module <i>I(q)</i> panel;
 send the curves there with the <b><i>To SAS</i></b> button.<p>
 <li>
 <span style="color:#CC0000">The <b><i>Linear</i></b> button in the join, which would fit an offset in
@@ -1143,7 +1200,7 @@ distribution. <br><a href=copyright.html>Copyright &copy; notice</a>.<br><br> Th
 </font>
 <p>
 <font face="helvetica" size="-1">
-Last modified on December 12, 2026
+Last modified on December 13, 2026
 </font>
 </body>
 </html>
