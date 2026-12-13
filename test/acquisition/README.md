@@ -52,3 +52,14 @@ Settings live in `OUT_DIR/sandbox`; the user's UltraScan settings are not read o
 | `40-import-loaded.json` | Run ID and triples the importer loaded |
 | `99-transcript.json` | Every step and dialog, with times and the action taken |
 | `console.log`, `qtest.txt` | Desktop debug output and Qt Test results |
+
+## Desktop and us_gmp_autoflow on one run
+
+These compare the desktop's import, edit and analysis request with `us_gmp_autoflow` on the same published run.
+
+1. Load a disposable database with us3_sql (`us3.sql`, `us3_procedures.sql`, `us3_row_version_triggers.sql`), then seed it from a baseline record: `seed-autoflow-fixture.py BASELINE_DIR AUTOFLOW_ID > seed.sql`. This writes the people, hardware, solution, protocol and analysis profile the record names, one GMP run at `EDITING`, and the record's `export/` files as its published Optima artifact. Load the seed into two copies.
+2. Desktop, on the first copy: run `us_gmp_import_web` with `US3_IW_AUTOFLOW_ID` set to the run and `US3_IW_THROUGH=edit`. It opens the run in `us_comproject`, imports it from the artifact, saves, lets the automatic edit finish and saves the edits, which creates the analysis requests (`50-edit-loaded.json`, `51-lims-after-edit.json`). `US3_IW_IMPORT_COMMENT` and `US3_IW_EDIT_COMMENT` set the form comments.
+3. `us_gmp_autoflow`, on the second copy: `import-prepare`, `import-save`, `edit-prepare`, `edit-save` with the same comments (doc/gmp_autoflow.md).
+4. `compare-autoflow-runs.py --client "mariadb ..." DESKTOP_DB NATIVE_DB AUTOFLOW_ID > comparison.json` compares the run, status, intensity and stage records, the experiment (with its reference profile), speed steps, time state, cells, raw data, every edit file's values and the requests with their link to the edits. Row IDs, GUIDs, timestamps, row-version columns, the edit label's save time and the `.auc` GUID with its CRC are left out; it exits 0 when nothing else differs.
+
+`autoflow-scenarios.py` runs `us_gmp_autoflow` through changed decisions, a corrupt artifact, stale reviews, repeated saves, recovery after a failed save and invalid requests, reloading the database before each case.

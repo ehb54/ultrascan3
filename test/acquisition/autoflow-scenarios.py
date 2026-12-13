@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Runs us_gmp_autoflow through its decision and failure cases on fresh copies of a seeded fixture database and
+checks what it stored. Each case reloads the database from TEMPLATE_SQL and SEED_SQL first.
+
+  autoflow-scenarios.py --sql "mariadb -uroot -pPW" --load "CMD DB" --helper "CMD OPERATION DB" DB > results.json
+
+--sql runs a statement against DB (DB is appended); --load reloads DB (DB is appended); --helper runs one operation
+with the request on stdin (operation and DB are appended) and prints the result. Exit 0 when every check passes.
+"""
+import argparse
+import json
+import shlex
+import subprocess
+import sys
+
+ACTOR = {"autoflow_id": 501, "actor_person_id": 107, "actor_guid": "00000000-0000-4000-8000-000000000107"}
+OP = "5a1e0000-0000-4000-8000-0000000000%02d"
+
+
+class Case:
+    def __init__(self, args, name):
+        self.a, self.name, self.checks, self.calls = args, name, [], []
+        subprocess.run(shlex.split(args.load) + [args.db], check=True, capture_output=True)
+
+    def sql(self, statement):
+        out = subprocess.run(shlex.split(self.a.sql) + [self.a.db, "-N", "-B", "-e", statement], capture_output=True,
+                             text=True, check=True).stdout
+        return [line.split("\t") for line in out.splitlines()]
+
+    def one(self, statement):
+        rows = self.sql(statement)
+        return rows[0][0] if rows else None
+
+    def run(self, operation, request):
+        p = subprocess.run(shlex.split(self.a.helper) + [operation, self.a.db], input=json.dumps(request),
+                           capture_output=True, text=True)
+        try:
+            result = json.loads(p.stdout)
+        except ValueError:
+            result = {"unparsed": p.stdout[-500:]}
+        self.calls.append({"operation": operation, "request": request, "exit": p.returncode, "result": result})
+        return p.returncode, result
+
+    def check(self, what, ok, detail=None):
+        self.checks.append({"check": what, "ok": bool(ok), "detail": detail})
+
+    def save(self, operation, prepared, n, extra=None, comment="Scenario"):
+        req = dict(ACTOR, operation_id=OP % n, version=prepared.get("version", ""), comment=comment, **(extra or {}))
+        return self.run(operation, req)
+
+    def report(self):
+        return {"case": self.name, "ok": all(c["ok"] for c in self.checks), "checks": self.checks, "calls": self.calls}
+
+
+def nothing_saved(c, status):
+    c.check("run still at " + status, c.one("SELECT status FROM autoflow WHERE ID = 501") == status)
+    c.check("no runnable request", c.one("SELECT COUNT(*) FROM autoflowAnalysis") == "0")
+    c.check("no operation record", c.one("SELECT COUNT(*) FROM operationRecord") in ("0", "1") if status == "EDIT_DATA"
+            else c.one("SELECT COUNT(*) FROM operationRecord") == "0")
+
+
+def import_default(c, n=1):
+    rc, prep = c.run("import-prepare", ACTOR)
+    rc2, saved = c.save("import-save", prep, n)
+    return rc == 0 and rc2 == 0
+
+
+def adjusted(args):
+    c = Case(args, "adjusted decisions: reference centre, dropped channel, changed meniscus")
+    dec = {"reference_center": 5.875, "drop_channels": ["2 / B"], "drop_comment": "Channel B leaked"}
+    rc, prep = c.run("import-prepare", dict(ACTOR, **dec))
+    c.check("prepare completes", rc == 0, prep.get("message"))
+    c.check("preview shows the decided reference", prep.get("reference", {}).get("center") == 5.875 and
+            not prep.get("reference", {}).get("automatic", True), prep.get("reference"))
+    c.check("preview drops 2 / B", prep.get("dropped_channels") == ["2 / B"], prep.get("dropped_channels"))
+    rc, saved = c.save("import-save", prep, 1, dec)
+    c.check("import save completes", rc == 0, saved.get("message"))
+    c.check("only channel A stored", c.sql("SELECT filename FROM rawData") ==
+            [["Mock-Respond-T01-LNP-UV1-12121432-run10.RI.2.A.280.auc"]])
+    st = json.loads(c.one("SELECT importRI FROM autoflowStatus WHERE autoflowID = 501") or "{}")
+    c.check("import status records the manual reference, the drop comment and the dropped channel",
+            st.get("RefScan") == "manual" and st.get("Dropped") == [{"Selected Channel": "Channel B leaked"}] and
+            st.get("DroppedItems") == [{"Selected Channel": "2 / B"}], st)
+    edec = {"triples": {"2.A.280": {"meniscus": 5.9, "reason": "Meniscus picked from the plot"}}}
+    rc, eprep = c.run("edit-prepare", dict(ACTOR, **edec))
+    c.check("edit prepare completes", rc == 0, eprep.get("message"))
+    t = (eprep.get("triples") or [{}])[0]
+    c.check("preview uses the decided meniscus", t.get("meniscus") == 5.9 and abs(t.get("data_left", 0) - 5.93) < 1e-9, t)
+    c.check("one request for the remaining triple", len(eprep.get("requests", [])) == 1, eprep.get("requests"))
+    rc, esaved = c.save("edit-save", eprep, 2, edec)
+    c.check("edit save completes", rc == 0, esaved.get("message"))
+    xml = c.one("SELECT CONVERT(data USING utf8) FROM editedData WHERE rawDataID IS NOT NULL") or ""
+    c.check("edit file holds the decided meniscus", 'meniscus radius="5.90000000"' in xml and
+            'data_range left="5.93000000"' in xml, xml[-400:])
+    est = json.loads(c.one("SELECT editRI FROM autoflowStatus WHERE autoflowID = 501") or "{}")
+    c.check("edit status records the manual meniscus and its reason", "Meniscus picked from the plot" in json.dumps(est)
+            and "manual" in json.dumps(est).lower(), est)
+    c.check("one request, linked from the run", c.sql("SELECT requestID, tripleName FROM autoflowAnalysis") == [["1", "2.A.280"]]
+            and c.one("SELECT analysisIDs FROM autoflow WHERE ID = 501") == "1")
+    return c.report()
+
+
+def corrupt(args):
+    c = Case(args, "corrupt artifact")
+    # Storage damage: the rows are immutable to every client, so the trigger goes first
+    c.sql("DROP TRIGGER optimaArtifactChunk_bu_immutable")
+    c.sql("UPDATE optimaArtifactChunk SET chunk = CONCAT(LEFT(chunk, 100), 'x', SUBSTRING(chunk, 102)) "
+          "WHERE ord = 0 AND seq = 0")
+    rc, prep = c.run("import-prepare", ACTOR)
+    c.check("prepare refuses it as not eligible (exit 4, artifact)", rc == 4 and prep.get("reason") == "artifact", prep)
+    rc, saved = c.run("import-save", dict(ACTOR, operation_id=OP % 1, version="0" * 64, comment="x"))
+    c.check("save refuses it without writing", rc == 4 and saved.get("reason") == "artifact", saved)
+    c.check("no experiment or raw data", c.one("SELECT COUNT(*) FROM rawData") == "0" and
+            c.one("SELECT COUNT(*) FROM experiment") == "0")
+    nothing_saved(c, "EDITING")
+    return c.report()
+
+
+def stale(args):
+    c = Case(args, "stale reviews")
+    rc, prep = c.run("import-prepare", ACTOR)
+    c.sql("UPDATE autoflow SET label = 'Relabelled after review' WHERE ID = 501")
+    rc, saved = c.save("import-save", prep, 1)
+    c.check("import save of a changed run is a conflict (exit 3)", rc == 3 and saved.get("reason") in ("changed", "version"),
+            saved)
+    nothing_saved(c, "EDITING")
+    c.check("no raw data", c.one("SELECT COUNT(*) FROM rawData") == "0")
+    rc, prep = c.run("import-prepare", ACTOR)
+    rc, saved = c.save("import-save", prep, 2)
+    c.check("a fresh review saves", rc == 0, saved.get("message"))
+    rc, eprep = c.run("edit-prepare", ACTOR)
+    c.sql("UPDATE analysisprofile SET xml = REPLACE(xml, 'data_end=\"7\"', 'data_end=\"6.9\"')")
+    rc, esaved = c.save("edit-save", eprep, 3)
+    c.check("edit save after the profile changed is a conflict (exit 3)", rc == 3, esaved)
+    nothing_saved(c, "EDIT_DATA")
+    c.check("no edits", c.one("SELECT COUNT(*) FROM editedData WHERE rawDataID IS NOT NULL") == "0")
+    return c.report()
+
+
+def repeated(args):
+    c = Case(args, "repeated saves")
+    rc, prep = c.run("import-prepare", ACTOR)
+    rc1, first = c.save("import-save", prep, 1)
+    rc2, again = c.save("import-save", prep, 1)
+    c.check("the same import operation returns its receipt", rc1 == 0 and rc2 == 0 and first == again, again)
+    rc3, other = c.save("import-save", prep, 2)
+    c.check("another import operation is a conflict (exit 3, already_saved)", rc3 == 3 and
+            other.get("reason") == "already_saved", other)
+    c.check("one experiment, two raw data", c.one("SELECT COUNT(*) FROM experiment") == "1" and
+            c.one("SELECT COUNT(*) FROM rawData") == "2")
+    rc, eprep = c.run("edit-prepare", ACTOR)
+    rc1, first = c.save("edit-save", eprep, 3)
+    rc2, again = c.save("edit-save", eprep, 3)
+    c.check("the same edit operation returns its receipt", rc1 == 0 and rc2 == 0 and first == again, again)
+    rc3, other = c.save("edit-save", eprep, 4)
+    c.check("another edit operation is a conflict (exit 3)", rc3 == 3, other)
+    per = c.sql("SELECT r.tripleName, COUNT(DISTINCT r.requestID), COUNT(DISTINCT e.editedDataID) FROM autoflowAnalysis r "
+                "JOIN rawData d ON d.filename LIKE CONCAT('%.', REPLACE(r.tripleName, '.', '.'), '.auc') "
+                "JOIN editedData e ON e.rawDataID = d.rawDataID GROUP BY r.tripleName")
+    c.check("one edit and one request per triple", per == [["2.A.280", "1", "1"], ["2.B.280", "1", "1"]], per)
+    return c.report()
+
+
+def recovery(args):
+    c = Case(args, "recovery after a failed save")
+    rc, prep = c.run("import-prepare", ACTOR)
+    c.sql("DELETE FROM channel")
+    rc, failed = c.save("import-save", prep, 1)
+    c.check("import save that fails while writing raw data reports failed (exit 6)", rc == 6, failed)
+    c.check("nothing of it remains", c.one("SELECT COUNT(*) FROM experiment") == "0" and
+            c.one("SELECT COUNT(*) FROM rawData") == "0" and c.one("SELECT import FROM autoflowStages") == "unknown")
+    nothing_saved(c, "EDITING")
+    c.sql("INSERT INTO channel (channelID, channelGUID) VALUES (1, '00000000-0000-4000-e000-000000000001'), "
+          "(2, '00000000-0000-4000-e000-000000000002')")
+    rc, saved = c.save("import-save", prep, 1)
+    c.check("the same operation saves once the cause is fixed", rc == 0, saved.get("message"))
+    rc, eprep = c.run("edit-prepare", ACTOR)
+    c.sql("CREATE TRIGGER scenario_fail BEFORE INSERT ON autoflowAnalysis FOR EACH ROW "
+          "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'scenario failure'")
+    rc, failed = c.save("edit-save", eprep, 2)
+    c.check("edit save that fails creating the request reports failed (exit 6)", rc == 6, failed)
+    c.check("no edits remain", c.one("SELECT COUNT(*) FROM editedData WHERE rawDataID IS NOT NULL") == "0")
+    nothing_saved(c, "EDIT_DATA")
+    c.sql("DROP TRIGGER scenario_fail")
+    rc, saved = c.save("edit-save", eprep, 2)
+    c.check("the same edit operation saves once the cause is fixed", rc == 0, saved.get("message"))
+    c.check("run at ANALYSIS with both requests", c.one("SELECT CONCAT(status, ' ', analysisIDs) FROM autoflow") ==
+            "ANALYSIS 1,2")
+    return c.report()
+
+
+def invalid(args):
+    c = Case(args, "invalid requests")
+    for req, what in ((dict(ACTOR, extra=1), "unknown field"),
+                      (dict(ACTOR, reference_center=9.0), "reference outside 5.0 to 7.5"),
+                      (dict(ACTOR, drop_channels=["2/B"]), "malformed channel")):
+        rc, r = c.run("import-prepare", req)
+        c.check("%s is invalid (exit 5)" % what, rc == 5 and r.get("result") == "invalid", r)
+    rc, r = c.run("edit-prepare", dict(ACTOR, triples={"2.A.280": {"meniscus": 5.9}}))
+    c.check("edit-prepare before the import is not eligible (exit 4)", rc == 4, r)
+    import_default(c)
+    rc, r = c.run("edit-prepare", dict(ACTOR, triples={"2.A.280": {"meniscus": 5.9, "reason": ""}}))
+    c.check("a changed meniscus without a reason is invalid (exit 5)", rc == 5, r)
+    rc, r = c.run("edit-prepare", dict(ACTOR, actor_person_id=108, actor_guid="00000000-0000-4000-8000-000000000108"))
+    c.check("a person without authority over the run is refused", rc in (3, 4, 5) and r.get("result") != "completed", r)
+    return c.report()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sql", required=True)
+    ap.add_argument("--load", required=True)
+    ap.add_argument("--helper", required=True)
+    ap.add_argument("--only")
+    ap.add_argument("db")
+    a = ap.parse_args()
+    cases = [adjusted, corrupt, stale, repeated, recovery, invalid]
+    out = [f(a) for f in cases if not a.only or f.__name__ == a.only]
+    json.dump(out, sys.stdout, indent=1)
+    sys.stdout.write("\n")
+    for r in out:
+        sys.stderr.write("%s %s\n" % ("PASS" if r["ok"] else "FAIL", r["case"]))
+        for ch in r["checks"]:
+            if not ch["ok"]:
+                sys.stderr.write("   failed: %s: %s\n" % (ch["check"], json.dumps(ch["detail"])[:400]))
+    return 0 if all(r["ok"] for r in out) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
