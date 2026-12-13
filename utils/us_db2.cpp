@@ -1263,6 +1263,20 @@ bool US_DB2::next( void )
 #endif
 
 #ifdef NO_DB
+QByteArray US_DB2::bytesValue( unsigned ){ return QByteArray(); }
+#else
+QByteArray US_DB2::bytesValue( unsigned index )
+{
+   if ( !row || !result || index >= mysql_num_fields( result ) || !row[index] )
+   {
+      return QByteArray();
+   }
+   const unsigned long* lengths = mysql_fetch_lengths( result );
+   return lengths ? QByteArray( row[index], static_cast<int>( lengths[index] ) ) : QByteArray( row[index] );
+}
+#endif
+
+#ifdef NO_DB
 QVariant US_DB2::value( unsigned ){ return QVariant(); }
 #else
 QVariant US_DB2::value( unsigned index )

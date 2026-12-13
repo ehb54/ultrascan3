@@ -249,7 +249,7 @@ bool US_OptimaArtifact::DbSource::artifact( const QString& identity, Record& rec
 {
    QStringList qry;
    qry << "optima_artifact_get" << identity << IUS_DB2::nullArgument();
-   db->query( qry );
+   db->resultQuery( qry );
    if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
    {
       error = QObject::tr( "The artifact could not be read (%1): %2" ).arg( db->lastErrno() ).arg( db->lastError() );
@@ -258,7 +258,7 @@ bool US_OptimaArtifact::DbSource::artifact( const QString& identity, Record& rec
    record.outcome        = db->value( 0 ).toString();
    record.error          = db->value( 1 ).toString();
    record.autoflowID     = db->value( 7 ).toInt();
-   record.manifest       = db->value( 13 ).toByteArray();
+   record.manifest       = db->bytesValue( 13 );
    record.manifestSha256 = db->value( 14 ).toString();
    return true;
 }
@@ -268,7 +268,7 @@ bool US_OptimaArtifact::DbSource::list( int autoflowID, QList<FileEntry>& files,
    files.clear();
    QStringList qry;
    qry << kListProcedure << QString::number( autoflowID );
-   db->query( qry );
+   db->resultQuery( qry );
    if ( db->lastErrno() != IUS_DB2::OK )
    {
       error = QObject::tr( "The file list could not be read (%1): %2" ).arg( db->lastErrno() ).arg( db->lastError() );
@@ -304,7 +304,7 @@ bool US_OptimaArtifact::DbSource::content( int autoflowID, const QString& name, 
    {
       QStringList qry;
       qry << kFileProcedure << QString::number( autoflowID ) << name << QString::number( seq );
-      db->query( qry );
+      db->resultQuery( qry );
       if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
       {
          error = QObject::tr( "The file could not be read (%1): %2" ).arg( db->lastErrno() ).arg( db->lastError() );
@@ -318,7 +318,7 @@ bool US_OptimaArtifact::DbSource::content( int autoflowID, const QString& name, 
          return false;
       }
       chunks = db->value( 4 ).toInt();
-      body += db->value( 7 ).toByteArray();
+      body += db->bytesValue( 7 );
    }
    return true;
 }

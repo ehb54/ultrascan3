@@ -229,6 +229,8 @@ TEST( US_OptimaArtifact, UnsafeOrForeignManifestsAreRefused )
 TEST( US_OptimaArtifact, DbSourceCallsTheProceduresAsThePerson )
 {
    scripted_db::Script s;
+   // The procedures return one result set each, read with resultQuery
+   EXPECT_CALL( s.db, query( ::testing::A<const QStringList&>() ) ).Times( 0 );
    QVariantList        got;
    for ( int i = 0; i < 17; ++i )
       got << QVariant();
@@ -241,7 +243,7 @@ TEST( US_OptimaArtifact, DbSourceCallsTheProceduresAsThePerson )
       { "OK", "", 4, QString( 64, 'b' ), 1, "r.time_state.xml", 6, QString( 64, 'a' ), 2 } };
    // Each read of the script answers the same chunk, so two chunks give it twice
    s.rows[US_OptimaArtifact::DbSource::kFileProcedure] = {
-      { "OK", "", "r.time_state.xml", 0, 2, 6, QString( 64, 'a' ), QByteArray( "<x/" ) } };
+      { "OK", "", "r.time_state.xml", 0, 2, 6, QString( 64, 'a' ), QByteArray( "<\0/", 3 ) } };
    US_OptimaArtifact::DbSource         source( &s.db );
    US_OptimaArtifact::Record           record;
    QList<US_OptimaArtifact::FileEntry> files;
@@ -262,7 +264,7 @@ TEST( US_OptimaArtifact, DbSourceCallsTheProceduresAsThePerson )
 
    QByteArray body;
    ASSERT_TRUE( source.content( 31, "r.time_state.xml", body, error ) );
-   EXPECT_EQ( body, "<x/<x/" );
+   EXPECT_EQ( body, QByteArray( "<\0/<\0/", 6 ) );
    EXPECT_EQ( s.names().count( US_OptimaArtifact::DbSource::kFileProcedure ), 2 );
    EXPECT_EQ( s.sent.last(), QStringList( { US_OptimaArtifact::DbSource::kFileProcedure, "31", "r.time_state.xml", "1" } ) );
 

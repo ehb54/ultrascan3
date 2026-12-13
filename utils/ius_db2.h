@@ -160,6 +160,8 @@ public:
     // Result methods (used in US_Project)
     virtual bool next() = 0;
     virtual QVariant value(unsigned index) = 0;
+    //! \brief The column's bytes in the current row, binary data included.
+    virtual QByteArray bytesValue( unsigned index ) { return value( index ).toByteArray(); }
     virtual bool isConnected() = 0;
     //! \brief The installation this connection reached, as "host[:port]/database",
     //! or empty when it has not connected or cannot say.
