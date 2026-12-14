@@ -5,6 +5,7 @@
 #include "mock_us_db2.h"
 #include "qt_test_base.h"
 #include "us_credential_source.h"
+#include "us_crypto.h"
 #include "us_db2.h"
 #include "us_global.h"
 #include "us_session.h"
@@ -41,9 +42,17 @@ namespace
 {
 // SHA-1 vectors computed independently with Python hashlib.
 // sha1( b"synthetic-master" )
-const QByteArray syntheticHash  = QByteArray::fromHex( "536fe61853c3bd2a7c6cee6621fc33b0b41bb7e8" );
-// sha1( "café".encode( "latin-1" ) ): the hash covers Latin-1 bytes.
-const QByteArray cafeLatin1Hash = QByteArray::fromHex( "d2f52bc4406898fc722c0b4e314f9b46fc85cde4" );
+const QByteArray syntheticHash      = QByteArray::fromHex( "536fe61853c3bd2a7c6cee6621fc33b0b41bb7e8" );
+// sha1( "café".encode( "latin-1" ) ): the legacy format hashes Latin-1 bytes.
+const QByteArray cafeLatin1Hash     = QByteArray::fromHex( "d2f52bc4406898fc722c0b4e314f9b46fc85cde4" );
+// sha1( "café".encode( "utf-8" ) )
+const QByteArray cafeUtf8Hash       = QByteArray::fromHex( "f424452a9673918c6f09b0cdd35b20be8e6ae7d7" );
+// sha1( b"??????2026" ): the Latin-1 bytes of both Cyrillic passwords below.
+const QByteArray cyrillicLatin1Hash = QByteArray::fromHex( "9e3c7a9f5a74c813fe57a2596db04156a8a34c24" );
+const QString    parol              = QString::fromUtf8( "\xd0\xbf\xd0\xb0\xd1\x80\xd0\xbe\xd0\xbb\xd1\x8c" ) + "2026";
+const QString    klyuchik           = QString::fromUtf8( "\xd0\xba\xd0\xbb\xd1\x8e\xd1\x87\xd0\xb8\xd0\xba" ) + "2026";
+// The hash format that covers Latin-1 bytes.
+const int        legacyHashFormat   = 1;
 
 class MemoryStore : public US_Session::Store
 {
@@ -114,6 +123,13 @@ ScriptedSource::Step provided( const QString& candidate )
 {
    return { US_CredentialSource::Outcome::Provided, candidate };
 }
+
+// A saved database entry whose password is encrypted with the given master password.
+QStringList savedDatabase( const QString& master )
+{
+   const QStringList cipher = US_Crypto::encrypt( "synthetic-db-secret", master );
+   return { "synthetic", "dbuser", "us3_synthetic", "localhost", cipher.value( 0 ), cipher.value( 1 ) };
+}
 } // namespace
 
 class US_SessionTest : public QtTestBase
@@ -128,6 +144,8 @@ class US_SessionTest : public QtTestBase
       void TearDown() override
       {
          US_Settings::set_UltraScanPWFormat( US_Session::CurrentHashFormat );
+         US_Settings::set_databases( {} );
+         US_Settings::set_defaultDB( {} );
       }
 
       US_Session session() const
@@ -146,10 +164,99 @@ TEST_F( US_SessionTest, MatchesTheStoredSha1Hash )
    EXPECT_FALSE( s.matches( QString() ) );
 }
 
-TEST_F( US_SessionTest, HashesLatin1Bytes )
+TEST_F( US_SessionTest, HashesLatin1BytesInTheLegacyFormat )
 {
    US_Settings::set_UltraScanPW( cafeLatin1Hash );
+   US_Settings::set_UltraScanPWFormat( legacyHashFormat );
+   EXPECT_TRUE( US_Session::isHashFormatKnown() );
    EXPECT_TRUE( session().matches( QString::fromUtf8( "caf\xc3\xa9" ) ) );
+}
+
+TEST_F( US_SessionTest, PasswordsDifferingOutsideLatin1DoNotMatch )
+{
+   US_Session s = session();
+   s.storeMasterPassword( parol );
+   EXPECT_TRUE( s.matches( parol ) );
+   EXPECT_FALSE( s.matches( klyuchik ) );
+}
+
+TEST_F( US_SessionTest, ALegacyLatin1HashMatchesAndIsRewrittenAsUtf8 )
+{
+   US_Settings::set_UltraScanPW( cafeLatin1Hash );
+   US_Settings::set_UltraScanPWFormat( legacyHashFormat );
+   const US_Session s = session();
+
+   EXPECT_FALSE( s.matches( "cafe" ) );
+   EXPECT_EQ( US_Settings::UltraScanPW(), cafeLatin1Hash );
+   EXPECT_TRUE( s.matches( QString::fromUtf8( "caf\xc3\xa9" ) ) );
+   EXPECT_EQ( US_Settings::UltraScanPW(), cafeUtf8Hash );
+   EXPECT_EQ( US_Settings::UltraScanPWFormat(), US_Session::CurrentHashFormat );
+   EXPECT_TRUE( s.matches( QString::fromUtf8( "caf\xc3\xa9" ) ) );
+}
+
+TEST_F( US_SessionTest, ALegacyHashRefusesCharactersOutsideLatin1WithoutSavedCredentials )
+{
+   US_Settings::set_UltraScanPW( cyrillicLatin1Hash );
+   US_Settings::set_UltraScanPWFormat( legacyHashFormat );
+   const US_Session s = session();
+
+   EXPECT_FALSE( s.matches( parol ) );
+   EXPECT_FALSE( s.matches( klyuchik ) );
+   EXPECT_EQ( s.confirm( "sign-off", klyuchik ), US_Session::Result::Wrong );
+   EXPECT_EQ( US_Settings::UltraScanPW(), cyrillicLatin1Hash );
+   EXPECT_EQ( US_Settings::UltraScanPWFormat(), legacyHashFormat );
+}
+
+TEST_F( US_SessionTest, ALegacyHashAcceptsCharactersOutsideLatin1ThatOpenTheSavedCredentials )
+{
+   US_Settings::set_UltraScanPW( cyrillicLatin1Hash );
+   US_Settings::set_UltraScanPWFormat( legacyHashFormat );
+   US_Settings::set_databases( { savedDatabase( parol ) } );
+   US_Session     s = session();
+   ScriptedSource source( { provided( klyuchik ), provided( parol ) } );
+
+   EXPECT_EQ( s.unlock( source ), US_Session::Result::Ok );
+   EXPECT_EQ( source.rejections, 1 );
+   EXPECT_EQ( s.masterKey(), parol );
+   EXPECT_EQ( US_Settings::UltraScanPWFormat(), US_Session::CurrentHashFormat );
+   EXPECT_FALSE( s.matches( klyuchik ) );
+   EXPECT_TRUE( s.matches( parol ) );
+}
+
+TEST_F( US_SessionTest, ALegacyHashRefusesQuestionMarksWithoutSavedCredentials )
+{
+   US_Settings::set_UltraScanPW( cyrillicLatin1Hash );
+   US_Settings::set_UltraScanPWFormat( legacyHashFormat );
+
+   EXPECT_FALSE( session().matches( "??????2026" ) );
+   EXPECT_EQ( US_Settings::UltraScanPW(), cyrillicLatin1Hash );
+   EXPECT_EQ( US_Settings::UltraScanPWFormat(), legacyHashFormat );
+}
+
+TEST_F( US_SessionTest, ALegacyHashConfirmsAPasswordWithAQuestionMarkByTheSavedCredentials )
+{
+   const QByteArray legacyHash = QCryptographicHash::hash( QByteArray( "Pass?word1" ), QCryptographicHash::Sha1 );
+   US_Settings::set_UltraScanPW( legacyHash );
+   US_Settings::set_UltraScanPWFormat( legacyHashFormat );
+
+   EXPECT_FALSE( session().matches( "Pass?word1" ) );
+   EXPECT_EQ( US_Settings::UltraScanPW(), legacyHash );
+
+   US_Settings::set_databases( { savedDatabase( "Pass?word1" ) } );
+   EXPECT_TRUE( session().matches( "Pass?word1" ) );
+   EXPECT_EQ( US_Settings::UltraScanPWFormat(), US_Session::CurrentHashFormat );
+   EXPECT_TRUE( session().matches( "Pass?word1" ) );
+}
+
+TEST_F( US_SessionTest, ALegacyHashNeedsEverySavedCredentialToOpen )
+{
+   US_Settings::set_UltraScanPW( cyrillicLatin1Hash );
+   US_Settings::set_UltraScanPWFormat( legacyHashFormat );
+   US_Settings::set_databases( { savedDatabase( parol ), savedDatabase( klyuchik ) } );
+
+   EXPECT_FALSE( session().matches( parol ) );
+   EXPECT_FALSE( session().matches( klyuchik ) );
+   EXPECT_EQ( US_Settings::UltraScanPWFormat(), legacyHashFormat );
 }
 
 TEST_F( US_SessionTest, NothingMatchesWhenNoPasswordIsSet )
@@ -621,6 +728,7 @@ class FieldStore : public US_Session::Store
 TEST_F( US_SessionTest, TheAcceptedPasswordIsUsedAsEnteredNotAsCached )
 {
    US_Settings::set_UltraScanPW( cafeLatin1Hash );
+   US_Settings::set_UltraScanPWFormat( legacyHashFormat );
    US_Session     s( QSharedPointer<US_Session::Store>( new FieldStore ) );
    ScriptedSource source( { provided( QString::fromUtf8( "caf\xc3\xa9" ) ) } );
 
@@ -631,7 +739,7 @@ TEST_F( US_SessionTest, TheAcceptedPasswordIsUsedAsEnteredNotAsCached )
 TEST_F( US_SessionTest, APasswordLongerThanTheCacheIsKeptWhole )
 {
    const QString longPassword( 70, QChar( 'p' ) );
-   US_Settings::set_UltraScanPW( QCryptographicHash::hash( longPassword.toLatin1(), QCryptographicHash::Sha1 ) );
+   US_Settings::set_UltraScanPW( QCryptographicHash::hash( longPassword.toUtf8(), QCryptographicHash::Sha1 ) );
    US_Session     s( QSharedPointer<US_Session::Store>( new FieldStore ) );
    ScriptedSource source( { provided( longPassword ) } );
 

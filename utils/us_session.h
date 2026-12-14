@@ -78,9 +78,8 @@ class US_UTIL_EXTERN US_Session
       static bool              isHashFormatKnown();
 
       //! \brief Why a new master password cannot be stored, or empty when it can.
-      //! The hash and the shared cache keep Latin-1 bytes, and the cache at
-      //! most US_Global::PasswdBytes of them; a password that does not fit
-      //! would not be the one the person typed.
+      //! The shared cache keeps at most US_Global::PasswdBytes Latin-1 bytes;
+      //! a password that does not fit would not be the one the person typed.
       static QString           unstorableReason( const QString& password );
 
       //! \brief A sentence describing a result, for messages and logs.
@@ -116,6 +115,9 @@ class US_UTIL_EXTERN US_Session
       [[nodiscard]] Result     confirm( const QString& reason, const QString& candidate ) const;
 
       //! \brief Whether a candidate matches the stored master password.
+      //! A match against a legacy hash rewrites it in the current format. A
+      //! candidate with '?' or characters outside Latin-1 matches a legacy hash
+      //! only when every saved AES-GCM database credential decrypts with it.
       [[nodiscard]] bool       matches( const QString& candidate ) const;
 
       //! \brief Store a new master password and cache it.
@@ -154,10 +156,12 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
 
-      //! \brief The format of the stored password hash.
-      //! 1 is an unsalted SHA-1 of the Latin-1 bytes, also assumed when no
-      //! format has been recorded.
-      static constexpr int     CurrentHashFormat = 1;
+      //! \brief The format of the stored password hash: an unsalted SHA-1 of the UTF-8 bytes.
+      static constexpr int     CurrentHashFormat = 2;
+
+      //! \brief The earlier format: an unsalted SHA-1 of the Latin-1 bytes,
+      //! also assumed when no format has been recorded.
+      static constexpr int     LegacyHashFormat = 1;
 
    private:
       mutable QRecursiveMutex                    mutex;
@@ -168,6 +172,7 @@ class US_UTIL_EXTERN US_Session
       Result                                     prompt_failure = Result::Ok; // Ok until a prompt-source unlock fails
 
       static QByteArray                          hashOf( const QString& password );
+      static QByteArray                          legacyHashOf( const QString& password );
 
       friend class US_SessionOverride;
       static US_Session* override_session;
