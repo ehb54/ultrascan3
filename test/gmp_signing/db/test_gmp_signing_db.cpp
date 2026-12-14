@@ -21,7 +21,10 @@
 #include "us_defines.h"
 #include "us_gmp_db_signing_store.h"
 #include "us_gmp_esign_status.h"
+#include "us_gmp_pdf_composer.h"
+#include "us_gmp_renderer.h"
 #include "us_gmp_report_archive.h"
+#include "us_gmp_report_format.h"
 #include "us_gmp_signing_operation.h"
 
 #include <QCryptographicHash>
@@ -1324,6 +1327,115 @@ TEST_F( US_GmpSigningDb, ProgramSignsAsItsCallerRunsIt )
    EXPECT_EQ( run( QJsonDocument( request ).toJson(), again ), 3 );
    EXPECT_EQ( QJsonDocument::fromJson( again ).object().value( "reason" ).toString(), QString( "pdf_changed" ) );
    EXPECT_TRUE( QDir( work.path() ).entryList( { "us_gmp_sign-*" }, QDir::Dirs ).isEmpty() );
+}
+// A base PDF report signed in turn by the library, as the desktop e-signer
+// signs, and by the program, as LIMS signs: every signature keeps the
+// reviewed pages and the base PDF, and both read the same stored bytes.
+TEST_F( US_GmpSigningDb, BasePdfReportKeepsItsPagesAcrossBothSigners )
+{
+   if ( !US_GmpPdfComposer::available() )
+   {
+      GTEST_SKIP() << "built without PDF composition";
+   }
+   QString html = "<h1>Custom report</h1><p>s<sub>20,w</sub> = 4.31 \u00b1 0.02 S</p>";
+   for ( int i = 0; i < 160; ++i )
+   {
+      html += QString( "<p>Result line %1</p>" ).arg( i );
+   }
+   const QString base = work.filePath( "reviewed.pdf" );
+   QString       error;
+   ASSERT_TRUE( US_GmpRenderer::writeReport( html, "", US_GmpEsignStatus(), US_GmpRoles(), base, error ) );
+   const QByteArray baseBytes = contents( base );
+   {
+      QTemporaryDir build;
+      const QString runPath = QDir( build.path() ).filePath( "GMP-Run-Alpha" );
+      ASSERT_TRUE( QDir().mkpath( runPath ) );
+      ASSERT_TRUE( US_GmpReportFormat::writeBasePdfRecord( runPath, base, "report_alpha.pdf", error ) ) << error.toStdString();
+      const QString tar = QDir( build.path() ).filePath( "a.tar" );
+      ASSERT_TRUE( US_GmpReportArchive::pack( build.path(), "GMP-Run-Alpha", tar, error ) ) << error.toStdString();
+      admin.exec( QString( "UPDATE autoflowGMPReport SET data = X'%1' WHERE ID = %2" )
+                     .arg( QString::fromLatin1( contents( tar ).toHex() ) )
+                     .arg( kReport ) );
+   }
+
+   const auto program = [this]( int person, const char* operationID, const QByteArray& reviewed, QByteArray& out )
+   {
+      QProcess            p;
+      QProcessEnvironment e;
+      e.insert( "PATH", "/usr/bin:/bin" );
+      e.insert( "LANG", "C.UTF-8" );
+      e.insert( "QT_QPA_PLATFORM", "offscreen" );
+      e.insert( "HOME", work.path() );
+      e.insert( "US_DB_PASSWORD", env.password );
+      e.insert( "US_INV_PASSWORD", kServicePassword );
+      p.setProcessEnvironment( e );
+      p.start( US_GMP_SIGN_EXE, { "sign", "--host", env.host, "--database", env.name, "--user", env.user,
+                                  "--investigator-guid", guidOf( kService ), "--work-dir", work.path() } );
+      EXPECT_TRUE( p.waitForStarted() );
+      QJsonObject request{ { "operation_id", operationID },   { "report_id", kReport },
+                           { "autoflow_id", kRun },           { "signer_person_id", person },
+                           { "signer_guid", guidOf( person ) }, { "decision", "approve" },
+                           { "comment", "Signed in LIMS" },   { "confirm_method", "password" },
+                           { "confirmed_at", "2026-11-29T09:59:00Z" } };
+      if ( !reviewed.isEmpty() )
+      {
+         request.insert( "reviewed_pdf_sha256", QString::fromLatin1( reviewed ) );
+      }
+      p.write( QJsonDocument( request ).toJson() );
+      p.closeWriteChannel();
+      EXPECT_TRUE( p.waitForFinished( 120000 ) );
+      out = p.readAllStandardOutput();
+      return p.exitCode();
+   };
+
+   // The stored report as a client downloads it, and its primary PDF's digest.
+   const auto stored = [this]( QTemporaryDir& into, QByteArray& primarySha ) -> QString
+   {
+      storedMembers();
+      QStringList members;
+      QString     e;
+      EXPECT_EQ( US_GmpReportArchive::unpack( work.filePath( "stored.tar" ), "GMP-Run-Alpha", into.path(), members, e ),
+                 US_GmpReportArchive::Status::Ok )
+         << e.toStdString();
+      const QString run = QDir( into.path() ).filePath( "GMP-Run-Alpha" );
+      primarySha        = sha256( contents( QDir( run ).filePath( "report_alpha.pdf" ) ) );
+      return run;
+   };
+   const auto expectKept = [&]()
+   {
+      QTemporaryDir    into;
+      QByteArray       primarySha;
+      const QString    run     = stored( into, primarySha );
+      const QString    primary = QDir( run ).filePath( "report_alpha.pdf" );
+      const QString    sheet   = QDir( run ).filePath( "eSignatures.pdf" );
+      QString          e;
+      const int        body    = US_GmpPdfComposer::pageCount( base, e );
+      const int        sheets  = US_GmpPdfComposer::pageCount( sheet, e );
+      EXPECT_EQ( contents( QDir( run ).filePath( US_GmpReportFormat::basePdfFileName ) ), baseBytes );
+      EXPECT_EQ( US_GmpPdfComposer::pageCount( primary, e ), body + sheets );
+      EXPECT_TRUE( US_GmpPdfComposer::pagesMatch( base, 0, primary, 0, body, e ) ) << e.toStdString();
+      EXPECT_TRUE( US_GmpPdfComposer::pagesMatch( sheet, 0, primary, body, sheets, e ) ) << e.toStdString();
+      return primarySha;
+   };
+
+   // The operator in LIMS, having reviewed the base pages.
+   QByteArray out;
+   ASSERT_EQ( program( 1, "6f1c1e5e-0000-4000-8000-0000000000b1", sha256( baseBytes ), out ), 0 ) << out.toStdString();
+   const QByteArray afterFirst = expectKept();
+
+   // The reviewer on the desktop, having reviewed the report as the first signature left it.
+   US_GmpSignRequest q = request( "6f1c1e5e-0000-4000-8000-0000000000b2", 103 );
+   q.reviewedPdfSha256 = afterFirst;
+   const US_GmpSignResult second = sign( 103, q );
+   ASSERT_EQ( second.outcome, US_GmpOutcome::Completed ) << second.reason.toStdString() << ": " << second.message.toStdString();
+   const QByteArray afterSecond = expectKept();
+
+   // A stale review is refused in LIMS; the approver then signs with the current one.
+   EXPECT_EQ( program( 102, "6f1c1e5e-0000-4000-8000-0000000000b3", afterFirst, out ), 3 ) << out.toStdString();
+   ASSERT_EQ( program( 102, "6f1c1e5e-0000-4000-8000-0000000000b4", afterSecond, out ), 0 ) << out.toStdString();
+   expectKept();
+   expectWhole( "6f1c1e5e-0000-4000-8000-0000000000b4", 102, true, QString( "us_gmp_sign " ) + US_Version );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'gmp.sign'" ), "3" );
 }
 #endif
 
