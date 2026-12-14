@@ -289,3 +289,27 @@ TEST_F( ReadUS3DiskTest, SaveToDiskWithEveryTripleExcludedReportsNoDataAndKeepsE
               US_Convert::NODATA );
    EXPECT_TRUE( QFile::exists( run.dir + run.aucFiles[0] ) );
 }
+
+TEST_F( ReadUS3DiskTest, SaveToDiskWithNoOutputDataReportsNoDataAndKeepsExistingFiles )
+{
+   const DiskRun run = us3test::writeDiskRun( parentDir(), "no-output-run", "RA", { DatasetSpec{ 1, 'A', "280" } } );
+   ASSERT_FALSE( run.dir.isEmpty() );
+   ASSERT_EQ( read( run ), US_Convert::OK );
+
+   const QString aucPath = run.dir + run.aucFiles[0];
+   QFile         before( aucPath );
+   ASSERT_TRUE( before.open( QIODevice::ReadOnly ) );
+   const QByteArray bytesBefore = before.readAll();
+   before.close();
+   ASSERT_FALSE( bytesBefore.isEmpty() );
+
+   QVector<US_DataIO::RawData*>  rawData;
+   QVector<US_Convert::Excludes> excludes;
+
+   EXPECT_EQ( US_Convert::saveToDisk( rawData, triples, excludes, runType, "no-output-run", run.dir, false ), US_Convert::NODATA );
+   ASSERT_TRUE( QFile::exists( aucPath ) );
+
+   QFile after( aucPath );
+   ASSERT_TRUE( after.open( QIODevice::ReadOnly ) );
+   EXPECT_EQ( after.readAll(), bytesBefore );
+}

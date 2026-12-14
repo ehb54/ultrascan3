@@ -248,8 +248,10 @@ int US_Convert::saveToDisk(
     bool saveGUIDs
     )
 {
-   if ( rawConvertedData[ 0 ]->scanData.empty() )
+   if ( rawConvertedData.isEmpty() || rawConvertedData[0]->scanData.empty() )
+   {
       return NODATA;
+   }
 
    // With every triple excluded there is nothing to write: keep existing files
    bool anyIncluded = false;
