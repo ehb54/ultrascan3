@@ -1,5 +1,5 @@
 //! \file oc_plugin_gate.h
-//! Whether the optima plugin is installed, enabled and licensed for the instance, read from the
+//! Whether the acquisition plugin is installed, enabled and licensed for the instance, read from the
 //! plugin host's state files (<state root>/<instance>/deployment.json, enabled.json, instance-id,
 //! license.key) with the host's license rules.
 #ifndef OC_PLUGIN_GATE_H
@@ -13,7 +13,7 @@ namespace US_OptimaConnector
    {
       public:
          PluginGate( const QString& stateRoot, const QString& instance, const QStringList& publicKeys, Clock* clock,
-                     const QString& pluginId = "optima" );
+                     const QString& pluginId = "acquisition" );
 
          bool available( QString& reason ) override;
 

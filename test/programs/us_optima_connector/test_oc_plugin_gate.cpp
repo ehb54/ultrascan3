@@ -76,8 +76,8 @@ namespace
 
       void ready()
       {
-         put( "deployment.json", "{\"plugins\":{\"optima\":\"1.0.0\"}}" );
-         put( "enabled.json", "{\"enabled\":[\"optima\"]}" );
+         put( "deployment.json", "{\"plugins\":{\"acquisition\":\"1.0.0\"}}" );
+         put( "enabled.json", "{\"enabled\":[\"acquisition\"]}" );
          put( "instance-id", kInstanceId.toLatin1() + "\n" );
          put( "license.key", signer.token( payload() ).toLatin1() );
       }
@@ -163,7 +163,7 @@ TEST( PluginGate, LicenseForAnotherInstanceOrPluginIsRefused )
    EXPECT_FALSE( rig.check( reason ) );
    EXPECT_TRUE( reason.contains( "does not cover" ) );
 
-   rig.put( "license.key", rig.signer.token( payload( QJsonArray{ "optima" } ) ).toLatin1() );
+   rig.put( "license.key", rig.signer.token( payload( QJsonArray{ "acquisition" } ) ).toLatin1() );
    EXPECT_TRUE( rig.check( reason ) ) << reason.toStdString();
 }
 
