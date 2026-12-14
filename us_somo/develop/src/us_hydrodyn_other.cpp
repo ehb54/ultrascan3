@@ -641,6 +641,15 @@ void US_Hydrodyn::append_options_log_atob_ovlp()
 // and a more through matrix of sound events
 void US_Hydrodyn::play_sounds(int type)
 {
+   // Sounds are off by default, and then Qt Multimedia must not be touched:
+   // the audio-output query below starts Qt 6.12's PipeWire backend, which
+   // crashed SOMO where PipeWire cannot start (a libpipewire that cannot load
+   // its plugins, e.g. in a vcpkg-built Qt).
+   if ( !advanced_config.use_sounds )
+   {
+      return;
+   }
+
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
    const bool haveOut = !QMediaDevices::audioOutputs().isEmpty();
 #else
