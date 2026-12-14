@@ -336,7 +336,7 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
    if ( !useUtf8mb4( db, error ) )
    {
       mysql_close( db );
-      db        = mysql_init( NULL );
+      db        = mysql_init( nullptr );
       connected = false;
       db_errno  = NOT_CONNECTED;
       err       = error;
@@ -451,7 +451,7 @@ bool US_DB2::connect(
    if ( !useUtf8mb4( db, error ) )
    {
       mysql_close( db );
-      db        = mysql_init( NULL );
+      db        = mysql_init( nullptr );
       connected = false;
       db_errno  = NOT_CONNECTED;
       err       = error;
@@ -1316,14 +1316,14 @@ int US_DB2::writeBlobToDB( const QString& filename,
    }
 
    result = mysql_store_result( db );
-   row    = result ? mysql_fetch_row( result ) : NULL;
-   if ( row == NULL || row[0] == NULL )
+   row    = result ? mysql_fetch_row( result ) : nullptr;
+   if ( row == nullptr || row[0] == nullptr )
    {
       server_errno = mysql_errno( db );
       if ( result )
       {
          mysql_free_result( result );
-         result = NULL;
+         result = nullptr;
       }
       statementEndedTransaction = false;
       finishResults( "CALL " + procedure );
@@ -1429,13 +1429,13 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
    // First result set is status
    result   = mysql_store_result( db );
-   row      = result ? mysql_fetch_row( result ) : NULL;
+   row      = result ? mysql_fetch_row( result ) : nullptr;
    if ( !row )
    {
       if ( result )
       {
          mysql_free_result( result );
-         result = NULL;
+         result = nullptr;
       }
       error                     = QString( "readBlob: " ) + procedure + " returned no status";
       db_errno                  = DBERROR;
@@ -1463,10 +1463,10 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
-   if ( next == 0 && ( result = mysql_store_result( db ) ) != NULL && ( row = mysql_fetch_row( result ) ) == NULL )
+   if ( next == 0 && ( result = mysql_store_result( db ) ) != nullptr && ( row = mysql_fetch_row( result ) ) == nullptr )
    {
       mysql_free_result( result );
-      result = NULL;
+      result = nullptr;
       if ( db_errno == OK )
       {
          error    = QString( "readBlob: " ) + procedure + " returned no data";
