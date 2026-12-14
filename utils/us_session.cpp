@@ -6,7 +6,9 @@
 #include <QMutexLocker>
 #include <QObject>
 
+#ifndef NO_DB
 #include "us_crypto.h"
+#endif
 #include "us_db2.h"
 #include "us_global.h"
 #include "us_settings.h"
@@ -68,32 +70,32 @@ bool isLatin1( const QString& text )
    return QString::fromLatin1( text.toLatin1() ) == text;
 }
 
-// Whether every saved AES-GCM database credential decrypts with the password.
+// Whether every saved AES-GCM database password decrypts with the password; true when there are none.
 bool savedCredentialsOpenWith( const QString& password )
 {
+#ifdef NO_DB
+   Q_UNUSED( password )
+   return true;
+#else
    QList<QStringList> records = US_Settings::databases();
    records << US_Settings::defaultDB();
-   int opened = 0;
    for ( const QStringList& record : records )
    {
-      // Fields 4 and 5 hold the database password, 7 and 8 the investigator's.
-      for ( int field : { 4, 7 } )
+      // Fields 4 and 5 hold the database password; earlier releases kept the investigator's on an older key.
+      const QString cipher = record.value( 4 );
+      const QString meta   = record.value( 5 );
+      // Salt, IV and tag: 44 bytes; the AES-CBC format carries a 16 byte IV.
+      if ( cipher.isEmpty() || meta.size() != 88 )
       {
-         const QString cipher = record.value( field );
-         const QString meta   = record.value( field + 1 );
-         // Salt, IV and tag: 44 bytes; the legacy format carries a 16 byte IV.
-         if ( cipher.isEmpty() || meta.size() != 88 )
-         {
-            continue;
-         }
-         if ( US_Crypto::decrypt( cipher, password, meta ).isEmpty() )
-         {
-            return false;
-         }
-         opened++;
+         continue;
+      }
+      if ( US_Crypto::decrypt( cipher, password, meta ).isEmpty() )
+      {
+         return false;
       }
    }
-   return opened > 0;
+   return true;
+#endif
 }
 } // namespace
 
@@ -132,8 +134,7 @@ bool US_Session::isPasswordSet()
 
 bool US_Session::isHashFormatKnown()
 {
-   const int format = US_Settings::UltraScanPWFormat();
-   return format == CurrentHashFormat || format == LegacyHashFormat;
+   return US_Settings::UltraScanPWFormat() == CurrentHashFormat;
 }
 
 QString US_Session::unstorableReason( const QString& password )
@@ -286,28 +287,12 @@ US_Session::Result US_Session::confirm( const QString& reason, const QString& ca
 bool US_Session::matches( const QString& candidate ) const
 {
    const QByteArray stored = US_Settings::UltraScanPW();
-   if ( stored.isEmpty() )
+   if ( stored.isEmpty() || !isHashFormatKnown() || hashOf( candidate ) != stored )
    {
       return false;
    }
-   const int format = US_Settings::UltraScanPWFormat();
-   if ( format == CurrentHashFormat )
-   {
-      return hashOf( candidate ) == stored;
-   }
-   if ( format != LegacyHashFormat || legacyHashOf( candidate ) != stored )
-   {
-      return false;
-   }
-   // A legacy hash identifies only a Latin-1 password without '?'; others are confirmed by the saved credentials.
-   const bool identified = isLatin1( candidate ) && !candidate.contains( QLatin1Char( '?' ) );
-   if ( !identified && !savedCredentialsOpenWith( candidate ) )
-   {
-      return false;
-   }
-   US_Settings::set_UltraScanPW( hashOf( candidate ) );
-   US_Settings::set_UltraScanPWFormat( CurrentHashFormat );
-   return true;
+   // The hash identifies only a Latin-1 password without '?'; others must also open any saved credentials.
+   return ( isLatin1( candidate ) && !candidate.contains( QLatin1Char( '?' ) ) ) || savedCredentialsOpenWith( candidate );
 }
 
 void US_Session::storeMasterPassword( const QString& password )
@@ -382,11 +367,6 @@ bool US_Session::hasProvider() const
 }
 
 QByteArray US_Session::hashOf( const QString& password )
-{
-   return QCryptographicHash::hash( password.toUtf8(), QCryptographicHash::Sha1 );
-}
-
-QByteArray US_Session::legacyHashOf( const QString& password )
 {
    return QCryptographicHash::hash( password.toLatin1(), QCryptographicHash::Sha1 );
 }
