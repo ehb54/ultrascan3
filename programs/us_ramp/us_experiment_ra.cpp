@@ -167,8 +167,8 @@ int US_ExperimentRa::readFromDB( QString runID,
       centrifugeProtocol = db->value( 12 ).toString();
       date               = db->value( 13 ).toString();
       invID              = db->value( 14 ).toInt();
-      opticalSystem      = db->value( 15 ).toString().toLatin1();
-      xmlFile            = db->value( 16 ).toString().toLatin1();
+      opticalSystem      = db->value( 15 ).toString().toUtf8();
+      xmlFile            = db->value( 16 ).toString().toUtf8();
    }
 
    else if ( db->lastErrno() == IUS_DB2::NOROWS )

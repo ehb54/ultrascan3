@@ -307,3 +307,23 @@ TEST( AnalyteDbFailure, NucleicAcidWithoutSequenceKeepsStoredMass )
       }
    }
 }
+
+// An RI profile whose XML holds text outside ASCII is read back and parsed.
+TEST( ExperimentDbRead, RiProfileWithTextOutsideAsciiIsReadBack )
+{
+   ::testing::NiceMock<US_DB2_Mock> db;
+   const QString                    xml = QString::fromUtf8( "<?xml version=\"1.0\"?><WVPro scans=\"1\" wavelengths=\"1\" "
+                                                             "note=\"M\xC3\xBCller \xCE\x94\"><WVL value=\"280\"/><RI value=\"0.5\"/></WVPro>" );
+   ON_CALL( db, lastErrno() ).WillByDefault( Return( IUS_DB2::OK ) );
+   EXPECT_CALL( db, next() ).WillOnce( Return( true ) ).WillRepeatedly( Return( false ) );
+   ON_CALL( db, value( _ ) ).WillByDefault( Return( QVariant() ) );
+   ON_CALL( db, value( 15u ) ).WillByDefault( Return( QVariant( QString( "RI" ) ) ) );
+   ON_CALL( db, value( 16u ) ).WillByDefault( Return( QVariant( xml ) ) );
+
+   US_Experiment            experiment;
+   QVector<SP_SPEEDPROFILE> speedsteps;
+   experiment.readFromDB( "charset-ri-run", &db, speedsteps, "17" );
+   EXPECT_EQ( experiment.opticalSystem, QByteArray( "RI" ) );
+   EXPECT_EQ( experiment.RIProfile, QVector<double>{ 0.5 } );
+   EXPECT_EQ( experiment.RIwvlns, QVector<int>{ 280 } );
+}
