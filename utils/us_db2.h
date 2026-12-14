@@ -186,6 +186,9 @@ public:
     */
     int statusQuery( const QStringList& arguments ) override;
 
+    //! \brief Runs the authenticated CALL and leaves the first result set unread.
+    void                         resultQuery( const QStringList& arguments ) override;
+
     /*! \brief Implements a query on the active database connection,
         cleaning up any unused results from a previous query. FunctionQuery()
         returns the integer status of the query from the US3 database,
@@ -268,6 +271,7 @@ public:
         for a text string describing the error.
     */
     int lastErrno() override;
+    Failure                      lastFailure() override;
 
     /*! \brief Returns the ID of the row resulting from the most recent INSERT or
         UPDATE statement.
@@ -418,6 +422,7 @@ public:
     QString    caFile;
     QString    error;
     int            db_errno = NOT_CONNECTED;
+    int            server_errno = 0; //!< mysql_errno() of the last refused statement
 
     //! \brief Consume and discard any result sets still pending on the
     //!        connection.

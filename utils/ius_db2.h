@@ -62,6 +62,7 @@ public:
        NO_REPORT          = 520, //!< No global report structure with that ID exists
        NO_REPORT_DETAIL   = 521, //!< No report detail with the specified ID exists
        NO_REPORT_DOCUMENT = 522, //!< No report document with the specified ID exists
+       NO_PROTOCOL        = 526, //!< No run protocol with the specified ID exists
        INSTRUMENT_IN_USE  = 553,
        PROTOCOL_IN_USE    = 554,
        NO_AUTOFLOW_RECORD = 555,
@@ -144,6 +145,27 @@ public:
     virtual int statusQuery(const QString& sqlQuery) = 0;
     virtual int statusQuery(const QStringList& arguments) = 0;
 
+    //! An argument that composes to SQL NULL; every other argument stays a quoted string.
+    static QString               nullArgument()
+    {
+       return QString( QChar( 0xFFFF ) ) + QStringLiteral( "SQL NULL" );
+    }
+
+    //! True if \p argument is exactly the nullArgument() marker.
+    static bool isNullArgument( const QString& argument )
+    {
+       return argument == nullArgument();
+    }
+
+    /*! \brief Runs the authenticated CALL and leaves its first result set for
+        next() and value(), without reading a status row from it. For routines
+        that return their outcome as a row. lastErrno() is OK once the call ran.
+    */
+    virtual void resultQuery( const QStringList& arguments )
+    {
+       query( arguments );
+    }
+
     // Result methods (used in US_Project)
     virtual bool next() = 0;
     virtual QVariant value(unsigned index) = 0;
@@ -175,6 +197,18 @@ public:
     // Error methods (used in tests and error handling)
     virtual QString lastError() = 0;
     virtual int lastErrno() = 0;
+    //! Everything known about the last failed call, in one value
+    struct Failure
+    {
+          int     status     = 0; //!< lastErrno(): the procedure's status, or DBERROR when the server refused the statement
+          int     serverCode = 0; //!< the server's own error number, such as 1305 for an unknown procedure; 0 when it ran
+          QString text;           //!< lastError()
+    };
+    //! The default has no server code; a connection that knows it overrides this.
+    virtual Failure lastFailure()
+    {
+       return Failure{ lastErrno(), 0, lastError() };
+    }
     virtual int lastInsertID() = 0;
 
     // Connection test methods (used in tests)
