@@ -42,7 +42,7 @@ const int     kE260 = 8001, kE280 = 8002, kE2A = 8003;
 const char*   kOp    = "6b1f3c2a-0000-4000-8000-000000000001";
 const char*   kOther = "6b1f3c2a-0000-4000-8000-000000000002";
 
-QString guidOf( int person )
+QString       guidOf( int person )
 {
    return QString( "00000000-0000-4000-8000-%1" ).arg( person, 12, 10, QChar( '0' ) );
 }
@@ -67,14 +67,17 @@ QString profile( const QString& wavelength, double left = 5.98 )
 
 struct Env
 {
-   QString host, name, user, password, adminUser, adminPassword;
-   bool    set() const { return !host.isEmpty() && !name.isEmpty() && !user.isEmpty() && !adminUser.isEmpty(); }
-   static Env read()
-   {
-      return { qEnvironmentVariable( "US3_TEST_GMP_DB_HOST" ),       qEnvironmentVariable( "US3_TEST_GMP_DB_NAME" ),
-               qEnvironmentVariable( "US3_TEST_GMP_DB_USER" ),       qEnvironmentVariable( "US3_TEST_GMP_DB_PASSWORD" ),
-               qEnvironmentVariable( "US3_TEST_GMP_DB_ADMIN_USER" ), qEnvironmentVariable( "US3_TEST_GMP_DB_ADMIN_PASSWORD" ) };
-   }
+      QString host, name, user, password, adminUser, adminPassword;
+      bool    set() const
+      {
+         return !host.isEmpty() && !name.isEmpty() && !user.isEmpty() && !adminUser.isEmpty();
+      }
+      static Env read()
+      {
+         return { qEnvironmentVariable( "US3_TEST_GMP_DB_HOST" ),       qEnvironmentVariable( "US3_TEST_GMP_DB_NAME" ),
+                  qEnvironmentVariable( "US3_TEST_GMP_DB_USER" ),       qEnvironmentVariable( "US3_TEST_GMP_DB_PASSWORD" ),
+                  qEnvironmentVariable( "US3_TEST_GMP_DB_ADMIN_USER" ), qEnvironmentVariable( "US3_TEST_GMP_DB_ADMIN_PASSWORD" ) };
+      }
 };
 
 class Admin
@@ -103,8 +106,11 @@ class Admin
          }
          return out;
       }
-      QString one( const QString& sql ) { return row( sql, 1 ).value( 0 ); }
-      US_DB2  db;
+      QString one( const QString& sql )
+      {
+         return row( sql, 1 ).value( 0 );
+      }
+      US_DB2 db;
 };
 
 //! Forwards everything; can be killed by the administrator before or after one step.
@@ -118,22 +124,32 @@ class KillableDb : public IUS_DB2
          KillAfter,
          LoseReplyAfterCommit
       };
-      KillableDb( std::unique_ptr<US_DB2> inner, Admin* admin, Plan plan, int at, std::atomic<int>* steps )
-         : inner( std::move( inner ) ), admin( admin ), plan( plan ), at( at ), steps( steps )
+      KillableDb( std::unique_ptr<US_DB2> inner, Admin* admin, Plan plan, int at, std::atomic<int>* steps ) :
+          inner( std::move( inner ) ),
+          admin( admin ),
+          plan( plan ),
+          at( at ),
+          steps( steps )
       {
          this->inner->rawQuery( "SELECT CONNECTION_ID()" );
          this->inner->next();
          id = this->inner->value( 0 ).toString();
       }
-      bool connect( const QString& m, QString& e ) override { return inner->connect( m, e ); }
+      bool connect( const QString& m, QString& e ) override
+      {
+         return inner->connect( m, e );
+      }
       bool connect( const QString& h, const QString& d, const QString& u, const QString& p, QString& e ) override
       {
          return inner->connect( h, d, u, p, e );
       }
-      bool transactionActive() const override { return inner->transactionActive(); }
+      bool transactionActive() const override
+      {
+         return inner->transactionActive();
+      }
       bool beginTransaction( QString& e ) override
       {
-         return step( [ & ] { return inner->beginTransaction( e ); } );
+         return step( [&] { return inner->beginTransaction( e ); } );
       }
       bool commitTransaction( QString& e ) override
       {
@@ -144,59 +160,130 @@ class KillableDb : public IUS_DB2
             e      = "Lost connection to server during query";
             return false;
          }
-         return step( [ & ] { return inner->commitTransaction( e ); } );
+         return step( [&] { return inner->commitTransaction( e ); } );
       }
-      bool rollbackTransaction( QString& e ) override { return inner->rollbackTransaction( e ); }
+      bool rollbackTransaction( QString& e ) override
+      {
+         return inner->rollbackTransaction( e );
+      }
       void query( const QString& q ) override
       {
-         step( [ & ] { inner->query( q ); return true; } );
+         step(
+            [&]
+            {
+               inner->query( q );
+               return true;
+            } );
       }
       void query( const QStringList& a ) override
       {
-         step( [ & ] { inner->query( a ); return true; } );
+         step(
+            [&]
+            {
+               inner->query( a );
+               return true;
+            } );
       }
       int statusQuery( const QString& q ) override
       {
          int s = 0;
-         step( [ & ] { s = inner->statusQuery( q ); return true; } );
+         step(
+            [&]
+            {
+               s = inner->statusQuery( q );
+               return true;
+            } );
          return s;
       }
       int statusQuery( const QStringList& a ) override
       {
          int s = 0;
-         step( [ & ] { s = inner->statusQuery( a ); return true; } );
+         step(
+            [&]
+            {
+               s = inner->statusQuery( a );
+               return true;
+            } );
          return s;
       }
-      bool     next() override { return inner->next(); }
-      QVariant value( unsigned i ) override { return inner->value( i ); }
-      bool     isConnected() override { return inner->isConnected(); }
-      QString  lastError() override { return inner->lastError(); }
-      int      lastErrno() override { return inner->lastErrno(); }
-      int      lastInsertID() override { return inner->lastInsertID(); }
-      int      lastServerErrno() override { return forced ? forced : inner->lastServerErrno(); }
-      bool     test_db_connection( const QString& h, const QString& d, const QString& u, const QString& p, QString& e ) override
+      bool next() override
+      {
+         return inner->next();
+      }
+      QVariant value( unsigned i ) override
+      {
+         return inner->value( i );
+      }
+      bool isConnected() override
+      {
+         return inner->isConnected();
+      }
+      QString lastError() override
+      {
+         return inner->lastError();
+      }
+      int lastErrno() override
+      {
+         return inner->lastErrno();
+      }
+      int lastInsertID() override
+      {
+         return inner->lastInsertID();
+      }
+      int lastServerErrno() override
+      {
+         return forced ? forced : inner->lastServerErrno();
+      }
+      bool test_db_connection( const QString& h, const QString& d, const QString& u, const QString& p, QString& e ) override
       {
          return inner->test_db_connection( h, d, u, p, e );
       }
-      bool test_secure_connection( const QString& h, const QString& d, const QString& u, const QString& p, const QString& m,
-                                   const QString& w, QString& e ) override
+      bool test_secure_connection( const QString& h,
+                                   const QString& d,
+                                   const QString& u,
+                                   const QString& p,
+                                   const QString& m,
+                                   const QString& w,
+                                   QString&       e ) override
       {
          return inner->test_secure_connection( h, d, u, p, m, w, e );
       }
-      int writeBlobToDB( const QString& f, const QString& p, const int i ) override { return inner->writeBlobToDB( f, p, i ); }
-      int readBlobFromDB( const QString& f, const QString& p, const int i ) override { return inner->readBlobFromDB( f, p, i ); }
+      int writeBlobToDB( const QString& f, const QString& p, const int i ) override
+      {
+         return inner->writeBlobToDB( f, p, i );
+      }
+      int readBlobFromDB( const QString& f, const QString& p, const int i ) override
+      {
+         return inner->readBlobFromDB( f, p, i );
+      }
       void rawQuery( const QString& q ) override
       {
-         step( [ & ] { inner->rawQuery( q ); return true; } );
+         step(
+            [&]
+            {
+               inner->rawQuery( q );
+               return true;
+            } );
       }
       int functionQuery( const QStringList& a ) override
       {
          int s = 0;
-         step( [ & ] { s = inner->functionQuery( a ); return true; } );
+         step(
+            [&]
+            {
+               s = inner->functionQuery( a );
+               return true;
+            } );
          return s;
       }
-      int           numRows() override { return inner->numRows(); }
-      QString       lastDebug() override { return inner->lastDebug(); }
+      int numRows() override
+      {
+         return inner->numRows();
+      }
+      QString lastDebug() override
+      {
+         return inner->lastDebug();
+      }
       unsigned long mysqlEscapeString( QByteArray& to, QByteArray& from, unsigned long n ) override
       {
          return inner->mysqlEscapeString( to, from, n );
@@ -255,14 +342,27 @@ class US_GmpFitmenDb : public ::testing::Test
          admin.exec( "DROP TRIGGER IF EXISTS fitmen_test_fail" );
          // Records of gmp kinds are never deleted; TRUNCATE fires no trigger.
          admin.exec( "TRUNCATE TABLE operationRecord" );
-         for ( const char* t : { "autoflowAnalysisStages", "autoflowAnalysis", "autoflowAnalysisHistory",
-                                 "autoflowStatus", "autoflowStages", "autoflow", "noise", "modelPerson", "model",
-                                 "editedData", "rawData", "experiment" } )
+         for ( const char* t : { "autoflowAnalysisStages",
+                                 "autoflowAnalysis",
+                                 "autoflowAnalysisHistory",
+                                 "autoflowStatus",
+                                 "autoflowStages",
+                                 "autoflow",
+                                 "noise",
+                                 "modelPerson",
+                                 "model",
+                                 "editedData",
+                                 "rawData",
+                                 "experiment" } )
          {
             admin.exec( QString( "DELETE FROM %1" ).arg( t ) );
          }
          admin.exec( QString( "DELETE FROM people WHERE personID IN (%1, %2, %3, %4, %5)" )
-                        .arg( kOwner ).arg( kOperator ).arg( kAdmin ).arg( kStranger ).arg( kService ) );
+                        .arg( kOwner )
+                        .arg( kOperator )
+                        .arg( kAdmin )
+                        .arg( kStranger )
+                        .arg( kService ) );
          for ( int id : { kOwner, kOperator, kAdmin, kStranger, kService } )
          {
             admin.exec( QString( "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, "
@@ -275,19 +375,29 @@ class US_GmpFitmenDb : public ::testing::Test
          admin.exec( QString( "INSERT INTO autoflow ( ID, protName, runName, status, invID, operatorID, gmpRun, filename, "
                               "statusID, devRecord, expType, dataSource ) VALUES ( %1, 'P', '%2', 'ANALYSIS', %3, %4, "
                               "'YES', '%2', %5, 'NO', 'VELOCITY', 'dataDiskAUC' )" )
-                        .arg( kRun ).arg( kFile ).arg( kOwner ).arg( kOperator ).arg( kStatus ) );
+                        .arg( kRun )
+                        .arg( kFile )
+                        .arg( kOwner )
+                        .arg( kOperator )
+                        .arg( kStatus ) );
          admin.exec( QString( "INSERT INTO autoflowStatus ( ID, autoflowID ) VALUES ( %1, %2 )" ).arg( kStatus ).arg( kRun ) );
          admin.exec( QString( "INSERT INTO autoflowStages ( autoflowID ) VALUES ( %1 )" ).arg( kRun ) );
          admin.exec( QString( "INSERT INTO experiment ( experimentID, experimentGUID, runID, label ) "
-                              "VALUES ( %1, UUID(), '%2', '%2' )" ).arg( kExperiment ).arg( kFile ) );
+                              "VALUES ( %1, UUID(), '%2', '%2' )" )
+                        .arg( kExperiment )
+                        .arg( kFile ) );
          admin.exec( QString( "INSERT INTO rawData ( rawDataID, rawDataGUID, label, filename, experimentID ) VALUES "
-                              "( %1, UUID(), '%2', '%2.RI.1.A.260.auc', %1 )" ).arg( kExperiment ).arg( kFile ) );
+                              "( %1, UUID(), '%2', '%2.RI.1.A.260.auc', %1 )" )
+                        .arg( kExperiment )
+                        .arg( kFile ) );
          const QList<QPair<int, QString>> edits{ { kE260, "RI.1.A.260" }, { kE280, "RI.1.A.280" }, { kE2A, "RI.2.A.260" } };
          for ( const auto& e : edits )
          {
             admin.exec( QString( "INSERT INTO editedData ( editedDataID, rawDataID, editGUID, label, data, filename ) "
                                  "VALUES ( %1, %2, UUID(), '%3', '%4', '%3.e1.%5.xml' )" )
-                           .arg( e.first ).arg( kExperiment ).arg( kFile, profile( e.second.section( '.', -1 ) ), e.second ) );
+                           .arg( e.first )
+                           .arg( kExperiment )
+                           .arg( kFile, profile( e.second.section( '.', -1 ) ), e.second ) );
          }
          const QList<QPair<int, QString>> requests{ { kR260, "1.A.260" }, { kR280, "1.A.280" }, { kR2A, "2.A.260" } };
          for ( const auto& r : requests )
@@ -295,7 +405,11 @@ class US_GmpFitmenDb : public ::testing::Test
             const QString json = QString( "{\"to_process\":[\"2DSA_IT\"],\"submitted\":\"%1\"}" ).arg( submitted );
             admin.exec( QString( "INSERT INTO autoflowAnalysis ( requestID, tripleName, filename, invID, statusJson, "
                                  "status, autoflowID ) VALUES ( %1, '%2', '%3', %4, '%5', 'WAIT', %6 )" )
-                           .arg( r.first ).arg( r.second, kFile ).arg( kOwner ).arg( json ).arg( kRun ) );
+                           .arg( r.first )
+                           .arg( r.second, kFile )
+                           .arg( kOwner )
+                           .arg( json )
+                           .arg( kRun ) );
             admin.exec( QString( "INSERT INTO autoflowAnalysisStages ( requestID ) VALUES ( %1 )" ).arg( r.first ) );
          }
          for ( int ii = 0; ii < 9; ii++ )
@@ -315,20 +429,27 @@ class US_GmpFitmenDb : public ::testing::Test
       {
          admin.exec( QString( "INSERT INTO model ( modelID, editedDataID, modelGUID, meniscus, variance, description, xml ) "
                               "VALUES ( %1, %2, UUID(), %3, %4, '%5', '<model description=\"%5\"/>' )" )
-                        .arg( id ).arg( edit ).arg( meniscus, 0, 'f', 6 ).arg( variance, 0, 'e', 10 ).arg( desc ) );
+                        .arg( id )
+                        .arg( edit )
+                        .arg( meniscus, 0, 'f', 6 )
+                        .arg( variance, 0, 'e', 10 )
+                        .arg( desc ) );
          admin.exec( QString( "INSERT INTO modelPerson ( modelID, personID ) VALUES ( %1, %2 )" ).arg( id ).arg( kOwner ) );
          admin.exec( QString( "INSERT INTO noise ( noiseGUID, editedDataID, modelID, modelGUID, noiseType, description, xml ) "
-                              "VALUES ( UUID(), %1, %2, UUID(), 'ti_noise', 'n', '<noise/>' )" ).arg( edit ).arg( id ) );
+                              "VALUES ( UUID(), %1, %2, UUID(), 'ti_noise', 'n', '<noise/>' )" )
+                        .arg( edit )
+                        .arg( id ) );
       }
 
-      US_GmpFitmenStore::Connect connector( KillableDb::Plan plan = KillableDb::Plan::None, int at = -1,
+      US_GmpFitmenStore::Connect connector( KillableDb::Plan  plan  = KillableDb::Plan::None,
+                                            int               at    = -1,
                                             std::atomic<int>* steps = nullptr )
       {
-         return [ this, plan, at, steps ]( QString& error ) -> std::unique_ptr<IUS_DB2>
+         return [this, plan, at, steps]( QString& error ) -> std::unique_ptr<IUS_DB2>
          {
             auto db = std::make_unique<US_DB2>();
-            if ( !db->connectAuthenticated( env.host, env.name, env.user, env.password, guidOf( kService ), kServicePassword,
-                                            error ) )
+            if ( !db->connectAuthenticated(
+                    env.host, env.name, env.user, env.password, guidOf( kService ), kServicePassword, error ) )
             {
                return nullptr;
             }
@@ -342,8 +463,12 @@ class US_GmpFitmenDb : public ::testing::Test
          return store.preview( request, actor( person ), US_GmpFitmenSettings() );
       }
 
-      US_GmpFitmenResult apply( US_GmpFitmenStore& store, const char* op, int person, const QByteArray& version, double meniscus,
-                                int request = kR260 )
+      US_GmpFitmenResult apply( US_GmpFitmenStore& store,
+                                const char*        op,
+                                int                person,
+                                const QByteArray&  version,
+                                double             meniscus,
+                                int                request = kR260 )
       {
          US_GmpFitmenChoice c;
          c.hasMeniscus = true;
@@ -369,7 +494,7 @@ class US_GmpFitmenDb : public ::testing::Test
                                     "ORDER BY requestID ) FROM autoflowAnalysis), "
                                     "(SELECT IFNULL( analysis, '' ) FROM autoflowStatus WHERE ID = %1), "
                                     "(SELECT COUNT(*) FROM operationRecord) )" )
-                               .arg( kStatus ) );
+                              .arg( kStatus ) );
       }
 
       void expectWhole( int person, double meniscus )
@@ -422,9 +547,9 @@ TEST_F( US_GmpFitmenDb, ApplyCommitsTheDesktopsWritesAsTheAnalyst )
 {
    const US_GmpFitmenResult p = preview( kOperator );
    ASSERT_EQ( p.outcome, US_GmpFitmenOutcome::Completed );
-   const QByteArray version = p.data.value( "version" ).toString().toLatin1();
-   const double     rec     = p.data.value( "fit" ).toObject().value( "recommended" ).toObject().value( "meniscus" ).toDouble();
-   const US_GmpFitmenResult r = apply( kOp, kOperator, version, rec );
+   const QByteArray         version = p.data.value( "version" ).toString().toLatin1();
+   const double             rec = p.data.value( "fit" ).toObject().value( "recommended" ).toObject().value( "meniscus" ).toDouble();
+   const US_GmpFitmenResult r   = apply( kOp, kOperator, version, rec );
    ASSERT_EQ( r.outcome, US_GmpFitmenOutcome::Completed ) << r.toJson().toStdString();
    EXPECT_EQ( r.data.value( "classification" ).toString(), "best fit selected" );
    EXPECT_EQ( r.data.value( "retained_model_id" ).toInt(), 504 );
@@ -527,12 +652,13 @@ TEST_F( US_GmpFitmenDb, KilledConnectionLeavesNothingOrTheWholeDecision )
    {
       for ( const KillableDb::Plan plan : { KillableDb::Plan::KillBefore, KillableDb::Plan::KillAfter } )
       {
-         SCOPED_TRACE( QString( "%1 step %2" ).arg( plan == KillableDb::Plan::KillBefore ? "before" : "after" ).arg( at ).toStdString() );
+         SCOPED_TRACE(
+            QString( "%1 step %2" ).arg( plan == KillableDb::Plan::KillBefore ? "before" : "after" ).arg( at ).toStdString() );
          seed();
          ASSERT_EQ( state(), before );
          // Row versions come from a sequence, so each seed is reviewed again.
-         const QByteArray seeded = preview( kOwner ).data.value( "version" ).toString().toLatin1();
-         const QByteArray op     = QUuid::createUuid().toString( QUuid::WithoutBraces ).toLatin1();
+         const QByteArray   seeded = preview( kOwner ).data.value( "version" ).toString().toLatin1();
+         const QByteArray   op     = QUuid::createUuid().toString( QUuid::WithoutBraces ).toLatin1();
          US_GmpFitmenResult r;
          {
             US_GmpFitmenStore store( connector( plan, at ), kClient, 5 );
@@ -584,8 +710,8 @@ TEST_F( US_GmpFitmenDb, ConcurrentDecisionsCommitOnce )
 {
    const QByteArray   version = preview( kOwner ).data.value( "version" ).toString().toLatin1();
    US_GmpFitmenResult a, b;
-   std::thread        ta( [ & ] { a = apply( kOp, kOwner, version, 5.86 ); } );
-   std::thread        tb( [ & ] { b = apply( kOther, kOperator, version, 5.84 ); } );
+   std::thread        ta( [&] { a = apply( kOp, kOwner, version, 5.86 ); } );
+   std::thread        tb( [&] { b = apply( kOther, kOperator, version, 5.84 ); } );
    ta.join();
    tb.join();
    const int done = ( a.outcome == US_GmpFitmenOutcome::Completed ) + ( b.outcome == US_GmpFitmenOutcome::Completed );
@@ -601,8 +727,8 @@ TEST_F( US_GmpFitmenDb, ConcurrentRetriesOfOneOperationGetOneReceipt )
 {
    const QByteArray   version = preview( kOwner ).data.value( "version" ).toString().toLatin1();
    US_GmpFitmenResult a, b;
-   std::thread        ta( [ & ] { a = apply( kOp, kOwner, version, 5.86 ); } );
-   std::thread        tb( [ & ] { b = apply( kOp, kOwner, version, 5.86 ); } );
+   std::thread        ta( [&] { a = apply( kOp, kOwner, version, 5.86 ); } );
+   std::thread        tb( [&] { b = apply( kOp, kOwner, version, 5.86 ); } );
    ta.join();
    tb.join();
    ASSERT_EQ( a.outcome, US_GmpFitmenOutcome::Completed ) << a.toJson().toStdString();
@@ -613,7 +739,8 @@ TEST_F( US_GmpFitmenDb, ConcurrentRetriesOfOneOperationGetOneReceipt )
 TEST_F( US_GmpFitmenDb, InterferenceReleasesOnlyItsOwnRequest )
 {
    admin.exec( QString( "UPDATE autoflowAnalysis SET tripleName = '1.A.Interference' WHERE requestID = %1" ).arg( kR260 ) );
-   admin.exec( QString( "UPDATE editedData SET filename = '%1.e1.IP.1.A.660.xml' WHERE editedDataID = %2" ).arg( kFile ).arg( kE260 ) );
+   admin.exec(
+      QString( "UPDATE editedData SET filename = '%1.e1.IP.1.A.660.xml' WHERE editedDataID = %2" ).arg( kFile ).arg( kE260 ) );
    admin.exec( "UPDATE model SET description = REPLACE( description, '.1A260.', '.1A660.' )" );
    const US_GmpFitmenResult p = preview( kOwner );
    ASSERT_EQ( p.outcome, US_GmpFitmenOutcome::Completed ) << p.toJson().toStdString();
@@ -630,13 +757,13 @@ TEST_F( US_GmpFitmenDb, InterferenceReleasesOnlyItsOwnRequest )
 #ifdef US_GMP_FITMEN_EXE
 TEST_F( US_GmpFitmenDb, ProgramPreviewsAndAppliesAsItsCallerRunsIt )
 {
-   QTemporaryDir      work;
+   QTemporaryDir       work;
    QProcessEnvironment pe = QProcessEnvironment::systemEnvironment();
    pe.insert( "US_DB_PASSWORD", env.password );
    pe.insert( "US_INV_PASSWORD", kServicePassword );
-   const QStringList args{ "--host", env.host, "--database", env.name, "--user", env.user, "--investigator-guid",
+   const QStringList args{ "--host",           env.host,     "--database", env.name, "--user", env.user, "--investigator-guid",
                            guidOf( kService ), "--work-dir", work.path() };
-   const auto run = [ & ]( const QString& command, const QJsonObject& request, int& code )
+   const auto        run = [&]( const QString& command, const QJsonObject& request, int& code )
    {
       QProcess p;
       p.setProcessEnvironment( pe );
@@ -648,9 +775,8 @@ TEST_F( US_GmpFitmenDb, ProgramPreviewsAndAppliesAsItsCallerRunsIt )
       return QJsonDocument::fromJson( p.readAllStandardOutput() ).object();
    };
    int               code = -1;
-   const QJsonObject pv   = run( "preview",
-                                 QJsonObject{ { "request_id", kR260 }, { "actor_person_id", kOwner }, { "actor_guid", guidOf( kOwner ) } },
-                                 code );
+   const QJsonObject pv   = run(
+      "preview", QJsonObject{ { "request_id", kR260 }, { "actor_person_id", kOwner }, { "actor_guid", guidOf( kOwner ) } }, code );
    ASSERT_EQ( code, 0 ) << QJsonDocument( pv ).toJson().toStdString();
    const double      rec = pv.value( "fit" ).toObject().value( "recommended" ).toObject().value( "meniscus" ).toDouble();
    const QJsonObject req{ { "operation_id", kOp },

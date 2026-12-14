@@ -7,9 +7,9 @@
 #include <QJsonValue>
 #include <QScopeGuard>
 
+#include "us_constants.h"
 #include "us_convertio.h"
 #include "us_db2.h"
-#include "us_constants.h"
 #include "us_db_provider.h"
 #include "us_defines.h"
 #include "us_fit_meniscus.h"
@@ -346,8 +346,7 @@ DbgLv(1) << "Main: BB";
    {
       fitmen_review( true );
    }
-   connect( sb_order, qOverload< int >( &QSpinBox::valueChanged ),
-            this,     &US_FitMeniscus::fitmen_order_changed );
+   connect( sb_order, qOverload<int>( &QSpinBox::valueChanged ), this, &US_FitMeniscus::fitmen_order_changed );
 }
 
 //Regular constructor
@@ -1937,11 +1936,10 @@ static QJsonObject fitmen_reviewed_rows( QJsonObject data )
 
 void US_FitMeniscus::fitmen_review( bool initial )
 {
-   const int                order  = sb_order->value();
-   const US_GmpFitmenResult review = fitmen_store( this )->preview(
-      triple_information[ "requestID" ].toInt(), fitmen_actor( this ), US_GmpFitmenSettings{ order } );
-   if ( !initial && review.outcome == US_GmpFitmenOutcome::Completed &&
-        fitmen_reviewed.outcome == US_GmpFitmenOutcome::Completed &&
+   const int                order = sb_order->value();
+   const US_GmpFitmenResult review =
+      fitmen_store( this )->preview( triple_information["requestID"].toInt(), fitmen_actor( this ), US_GmpFitmenSettings{ order } );
+   if ( !initial && review.outcome == US_GmpFitmenOutcome::Completed && fitmen_reviewed.outcome == US_GmpFitmenOutcome::Completed &&
         fitmen_reviewed_rows( review.data ) != fitmen_reviewed_rows( fitmen_reviewed.data ) )
    {
       // What was loaded changed: the commit must refuse it.
@@ -1992,10 +1990,12 @@ void US_FitMeniscus::fitmen_apply()
          choice.meniscus = le_men_sel->text().toDouble();
       }
       QApplication::setOverrideCursor( QCursor( Qt::WaitCursor ) );
-      result = fitmen_store( this )->apply( fitmen_operation, triple_information[ "requestID" ].toInt(),
+      result = fitmen_store( this )->apply( fitmen_operation,
+                                            triple_information["requestID"].toInt(),
                                             fitmen_actor( this ),
                                             fitmen_reviewed.data.value( "version" ).toString().toLatin1(),
-                                            US_GmpFitmenSettings{ fitmen_order }, choice );
+                                            US_GmpFitmenSettings{ fitmen_order },
+                                            choice );
       QApplication::restoreOverrideCursor();
    }
 
@@ -2007,7 +2007,8 @@ void US_FitMeniscus::fitmen_apply()
          return;
 
       case US_GmpFitmenOutcome::Invalid:
-         QMessageBox::warning( this, tr( "FITMEN | Selection Refused" ),
+         QMessageBox::warning( this,
+                               tr( "FITMEN | Selection Refused" ),
                                result.message + tr( "\n\nNothing was saved. Correct the selection and update again." ) );
          pb_update->setEnabled( true );
          return;
@@ -2015,14 +2016,14 @@ void US_FitMeniscus::fitmen_apply()
       case US_GmpFitmenOutcome::Busy:
       case US_GmpFitmenOutcome::Failed:
       case US_GmpFitmenOutcome::OutcomeUnknown:
-         QMessageBox::warning( this, tr( "FITMEN | Not Saved" ),
-                               result.message + tr( "\n\nUpdate again to retry." ) );
+         QMessageBox::warning( this, tr( "FITMEN | Not Saved" ), result.message + tr( "\n\nUpdate again to retry." ) );
          pb_update->setEnabled( true );
          return;
 
       case US_GmpFitmenOutcome::Conflict:
       case US_GmpFitmenOutcome::NotEligible:
-         QMessageBox::information( this, tr( "FITMEN | Not Saved" ),
+         QMessageBox::information( this,
+                                   tr( "FITMEN | Not Saved" ),
                                    result.message + tr( "\n\nThe program will return to the autoflow runs dialog, "
                                                         "where you can re-attach to the current stage of the run." ) );
          emit triple_analysis_processed();
@@ -2507,11 +2508,13 @@ DbgLv(1) << "DbSc:    *FIT* " << descript;
          else if ( fitVals.startsWith( "b" ) )
             fittype            = 2;
          else if ( fitVals.startsWith( "m" ) )
-            fittype            = 1;
+         {
+            fittype = 1;
+         }
          QString fextn      = ( fittype != 2 ) ?
                               ".fitmen.dat" : ".fitbot.dat";
 
-         if ( fittype == 2  ||  fittype == 3 )
+         if ( fittype == 2 || fittype == 3 )
          {  // Bottom or Meniscus+Bottom:  add to list of bottom redo's
             botredo << mDescrs.count();
          }
@@ -2913,11 +2916,13 @@ DbgLv(1) << "DbSc:    *FIT* " << descript;
          else if ( fitVals.startsWith( "b" ) )
             fittype            = 2;
          else if ( fitVals.startsWith( "m" ) )
-            fittype            = 1;
+         {
+            fittype = 1;
+         }
          QString fextn      = ( fittype != 2 ) ?
                               ".fitmen.dat" : ".fitbot.dat";
 
-         if ( fittype == 2  ||  fittype == 3 )
+         if ( fittype == 2 || fittype == 3 )
          {  // Bottom or Meniscus+Bottom:  add to list of bottom redo's
             botredo << mDescrs.count();
          }

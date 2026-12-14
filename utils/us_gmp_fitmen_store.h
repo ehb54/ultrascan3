@@ -18,8 +18,8 @@ class IUS_DB2;
 //! The person the decision is made for.
 struct US_GmpFitmenActor
 {
-   int     personID = 0;
-   QString personGUID;
+      int     personID = 0;
+      QString personGUID;
 };
 
 class US_UTIL_EXTERN US_GmpFitmenStore
@@ -40,24 +40,34 @@ class US_UTIL_EXTERN US_GmpFitmenStore
       //! Commits \a choice for \a requestID, reviewed at \a version and
       //! \a settings, as one transaction.  A repeat of \a operationID with the
       //! same request returns the first outcome.
-      US_GmpFitmenResult apply( const QUuid& operationID, int requestID, const US_GmpFitmenActor& actor,
-                                const QByteArray& version, const US_GmpFitmenSettings& settings,
-                                const US_GmpFitmenChoice& choice );
+      US_GmpFitmenResult apply( const QUuid&                operationID,
+                                int                         requestID,
+                                const US_GmpFitmenActor&    actor,
+                                const QByteArray&           version,
+                                const US_GmpFitmenSettings& settings,
+                                const US_GmpFitmenChoice&   choice );
 
       //! The hash an operation record keeps for an apply request.
-      static QByteArray requestSha256( int requestID, const US_GmpFitmenActor& actor, const QByteArray& version,
-                                       const US_GmpFitmenSettings& settings, const US_GmpFitmenChoice& choice );
+      static QByteArray  requestSha256( int                         requestID,
+                                        const US_GmpFitmenActor&    actor,
+                                        const QByteArray&           version,
+                                        const US_GmpFitmenSettings& settings,
+                                        const US_GmpFitmenChoice&   choice );
 
    private:
-      US_GmpFitmenResult applyOnce( const QUuid& operationID, int requestID, const US_GmpFitmenActor& actor,
-                                    const QByteArray& version, const US_GmpFitmenSettings& settings,
-                                    const US_GmpFitmenChoice& choice, const QByteArray& sha );
+      US_GmpFitmenResult applyOnce( const QUuid&                operationID,
+                                    int                         requestID,
+                                    const US_GmpFitmenActor&    actor,
+                                    const QByteArray&           version,
+                                    const US_GmpFitmenSettings& settings,
+                                    const US_GmpFitmenChoice&   choice,
+                                    const QByteArray&           sha );
       //! The stored outcome of \a operationID: true with \a result when found or reused.
-      bool receipt( IUS_DB2& db, const QUuid& operationID, const QByteArray& sha, US_GmpFitmenResult& result );
+      bool               receipt( IUS_DB2& db, const QUuid& operationID, const QByteArray& sha, US_GmpFitmenResult& result );
 
-      Connect connect;
-      QString client;
-      int     lockWaitSeconds;
+      Connect            connect;
+      QString            client;
+      int                lockWaitSeconds;
 };
 
 #endif

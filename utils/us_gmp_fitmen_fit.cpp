@@ -30,8 +30,8 @@ QStringList US_GmpFitmenFit::tableLines( const QVector<US_GmpFitmenRow>& rows, b
       if ( r.bottom > 1.0 )
       {
          line = bottomOnlyFile ? QString::number( r.bottom, 'f', 6 ) + " " + QString::number( rmsd, 'e', 6 )
-                               : QString::number( r.meniscus, 'f', 6 ) + " " + QString::number( r.bottom, 'f', 6 ) +
-                                    " " + QString::number( rmsd, 'e', 6 );
+                               : QString::number( r.meniscus, 'f', 6 ) + " " + QString::number( r.bottom, 'f', 6 ) + " " +
+                                    QString::number( rmsd, 'e', 6 );
       }
       lines << line;
    }
@@ -57,8 +57,8 @@ US_GmpFitmenTable US_GmpFitmenFit::parse( const QStringList& lines )
          values.removeFirst();
          n--;
       }
-      const double first  = values[ 0 ].toDouble();
-      const double second = values[ 1 ].toDouble();
+      const double first  = values[0].toDouble();
+      const double second = values[1].toDouble();
       if ( first < 5.0 || first > 8.0 )
       {
          continue;
@@ -67,7 +67,7 @@ US_GmpFitmenTable US_GmpFitmenFit::parse( const QStringList& lines )
       {
          t.meniscus << first;
          t.bottom << second;
-         t.rmsd << values[ 2 ].toDouble();
+         t.rmsd << values[2].toDouble();
       }
       else
       {
@@ -93,15 +93,15 @@ US_GmpFitmenFit2D US_GmpFitmenFit::fit2d( const US_GmpFitmenTable& table, int or
       return f;
    }
 
-   QVector<double> xs = table.meniscus;
-   QVector<double> ys = table.rmsd;
+   QVector<double> xs   = table.meniscus;
+   QVector<double> ys   = table.rmsd;
    double          minx = 1e20, maxx = 0.0, miny = 1e20, maxy = 0.0;
    for ( int ii = 0; ii < count; ii++ )
    {
-      minx = qMin( minx, xs[ ii ] );
-      maxx = qMax( maxx, xs[ ii ] );
-      miny = qMin( miny, ys[ ii ] );
-      maxy = qMax( maxy, ys[ ii ] );
+      minx = qMin( minx, xs[ii] );
+      maxx = qMax( maxx, xs[ii] );
+      miny = qMin( miny, ys[ii] );
+      maxy = qMax( maxy, ys[ii] );
    }
    const double overscan = ( maxx - minx ) * 0.10;
    const double dy       = fabs( maxy - miny ) / 10.0;
@@ -110,7 +110,7 @@ US_GmpFitmenFit2D US_GmpFitmenFit::fit2d( const US_GmpFitmenTable& table, int or
    f.plotMinY            = miny - dy;
    f.plotMaxY            = maxy + dy;
 
-   double c[ 10 ];
+   double c[10];
    if ( !US_Matrix::lsfit( c, xs.data(), ys.data(), count, order + 1 ) )
    {
       f.error = "The data is inadequate for this fit order";
@@ -125,59 +125,59 @@ US_GmpFitmenFit2D US_GmpFitmenFit::fit2d( const US_GmpFitmenTable& table, int or
    double x = minx - overscan;
    for ( int i = 0; i < fit_count; i++, x += 0.001 )
    {
-      f.curveX[ i ] = x;
-      f.curveY[ i ] = c[ 0 ];
+      f.curveX[i] = x;
+      f.curveY[i] = c[0];
       for ( int j = 1; j <= order; j++ )
       {
-         f.curveY[ i ] += c[ j ] * pow( x, j );
+         f.curveY[i] += c[j] * pow( x, j );
       }
    }
 
    double rms_err = 0.0;
    for ( int i = 0; i < count; i++ )
    {
-      double y_calc = c[ 0 ];
+      double y_calc = c[0];
       for ( int j = 1; j <= order; j++ )
       {
-         y_calc += c[ j ] * pow( xs[ i ], j );
+         y_calc += c[j] * pow( xs[i], j );
       }
-      rms_err += sq( fabs( y_calc - ys[ i ] ) );
+      rms_err += sq( fabs( y_calc - ys[i] ) );
    }
    f.rmsError = QString::number( sqrt( rms_err / count ), 'e', 5 ).toDouble();
 
    double fit_xvl;
    if ( order == 2 )
    {
-      fit_xvl = -c[ 1 ] / ( 2.0 * c[ 2 ] );
+      fit_xvl = -c[1] / ( 2.0 * c[2] );
    }
    else
    {
-      double dxdy[ 9 ];
-      double d2xdy2[ 8 ];
+      double dxdy[9];
+      double d2xdy2[8];
       for ( int i = 0; i < order; i++ )
       {
-         dxdy[ i ] = c[ i + 1 ] * ( i + 1 );
+         dxdy[i] = c[i + 1] * ( i + 1 );
       }
       for ( int i = 0; i < order - 1; i++ )
       {
-         d2xdy2[ i ] = dxdy[ i + 1 ] * ( i + 1 );
+         d2xdy2[i] = dxdy[i + 1] * ( i + 1 );
       }
-      double q[ 3 ];
+      double q[3];
       US_Matrix::lsfit( q, xs.data(), ys.data(), count, 3 );
-      fit_xvl              = -q[ 1 ] / ( 2.0 * q[ 2 ] );
+      fit_xvl              = -q[1] / ( 2.0 * q[2] );
       const double epsilon = 1.0e-4;
       int          k       = 0;
       while ( true )
       {
-         double fv = dxdy[ 0 ];
+         double fv = dxdy[0];
          for ( int i = 1; i < order; i++ )
          {
-            fv += dxdy[ i ] * pow( fit_xvl, i );
+            fv += dxdy[i] * pow( fit_xvl, i );
          }
-         double fp = d2xdy2[ 0 ];
+         double fp = d2xdy2[0];
          for ( int i = 1; i < order - 1; i++ )
          {
-            fp += d2xdy2[ i ] * pow( fit_xvl, i );
+            fp += d2xdy2[i] * pow( fit_xvl, i );
          }
          if ( fabs( fv ) < epsilon )
          {
@@ -217,9 +217,9 @@ US_GmpFitmenFit3D US_GmpFitmenFit::fit3d( const US_GmpFitmenTable& table )
    int    min_ix = -1;
    for ( int ii = 0; ii < count; ii++ )
    {
-      const double rmeni = table.meniscus[ ii ];
-      const double rbott = table.bottom[ ii ];
-      const double rrmsd = table.rmsd[ ii ];
+      const double rmeni = table.meniscus[ii];
+      const double rbott = table.bottom[ii];
+      const double rrmsd = table.rmsd[ii];
       min_x              = qMin( min_x, rmeni );
       max_x              = qMax( max_x, rmeni );
       min_y              = qMin( min_y, rbott );
@@ -242,8 +242,8 @@ US_GmpFitmenFit3D US_GmpFitmenFit::fit3d( const US_GmpFitmenTable& table )
 
    // The desktop names these the other way round; the indexing below is only
    // right when the two counts are equal and the rows fill the grid.
-   const int nmeni = table.meniscus.count( table.meniscus[ 0 ] );
-   const int nbott = table.bottom.count( table.bottom[ 0 ] );
+   const int nmeni = table.meniscus.count( table.meniscus[0] );
+   const int nbott = table.bottom.count( table.bottom[0] );
    if ( nmeni != nbott || nmeni * nbott != count )
    {
       f.error = "The meniscus and bottom values do not form a square grid";
@@ -273,9 +273,9 @@ US_GmpFitmenFit3D US_GmpFitmenFit::fit3d( const US_GmpFitmenTable& table )
    double f_meni = 0.0, f_bott = 0.0, w_rmsd = 0.0;
    for ( int jx : ixs )
    {
-      const double f_rmsd = 1.0 / table.rmsd[ jx ] - min_r;
-      f_meni += table.meniscus[ jx ] * f_rmsd;
-      f_bott += table.bottom[ jx ] * f_rmsd;
+      const double f_rmsd = 1.0 / table.rmsd[jx] - min_r;
+      f_meni += table.meniscus[jx] * f_rmsd;
+      f_bott += table.bottom[jx] * f_rmsd;
       w_rmsd += f_rmsd;
    }
    if ( !( w_rmsd > 0.0 ) )
@@ -297,7 +297,7 @@ int US_GmpFitmenFit::nearestRow( const US_GmpFitmenTable& table, double meniscus
       double low = 1.0e+99;
       for ( int ii = 0; ii < table.count(); ii++ )
       {
-         double d = sq( meniscus - table.meniscus[ ii ] ) + sq( bottom - table.bottom[ ii ] );
+         double d = sq( meniscus - table.meniscus[ii] ) + sq( bottom - table.bottom[ii] );
          d        = ( d == 0.0 ) ? 0.0 : sqrt( d );
          if ( d < low )
          {
@@ -311,7 +311,7 @@ int US_GmpFitmenFit::nearestRow( const US_GmpFitmenTable& table, double meniscus
       double low = 1.0e+99;
       for ( int ii = 0; ii < table.count(); ii++ )
       {
-         const double d = qAbs( meniscus - table.meniscus[ ii ] );
+         const double d = qAbs( meniscus - table.meniscus[ii] );
          if ( d < low )
          {
             ix  = ii;

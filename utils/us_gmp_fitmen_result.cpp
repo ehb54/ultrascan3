@@ -7,9 +7,9 @@ namespace
 {
 struct Entry
 {
-   US_GmpFitmenOutcome outcome;
-   const char*         text;
-   int                 code;
+      US_GmpFitmenOutcome outcome;
+      const char*         text;
+      int                 code;
 };
 
 const Entry entries[] = { { US_GmpFitmenOutcome::Completed, "completed", 0 },
@@ -21,8 +21,10 @@ const Entry entries[] = { { US_GmpFitmenOutcome::Completed, "completed", 0 },
                           { US_GmpFitmenOutcome::OutcomeUnknown, "outcome_unknown", 7 } };
 } // namespace
 
-US_GmpFitmenResult US_GmpFitmenResult::make( US_GmpFitmenOutcome outcome, const QString& reason, const QString& message,
-                                             const QJsonObject& data )
+US_GmpFitmenResult US_GmpFitmenResult::make( US_GmpFitmenOutcome outcome,
+                                             const QString&      reason,
+                                             const QString&      message,
+                                             const QJsonObject&  data )
 {
    US_GmpFitmenResult r;
    r.outcome = outcome;

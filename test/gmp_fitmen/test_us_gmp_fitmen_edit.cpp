@@ -18,17 +18,19 @@ QByteArray oracle( const QByteArray& file, bool have3val, bool bott_fit, double 
    QTextStream ts( &copy, QIODevice::ReadOnly );
    QString     edtext;
    while ( !ts.atEnd() )
+   {
       edtext += ts.readLine() + "\n";
+   }
    QString s_meni = QString::asprintf( "%.5f", mennew );
    QString s_bott = QString::asprintf( "%.5f", botnew );
    int     ixmlin = 0, ixmval = 0, ncmval = 0, ncmlin = 0;
    int     ixblin = 0, ixbval = 0, ncbval = 0, ncblin = 0;
    int     demval = 0, debval = 0;
-   ixmlin         = edtext.indexOf( "<meniscus radius=" );
-   ixmval         = edtext.indexOf( "=\"", ixmlin ) + 2;
-   ncmval         = edtext.indexOf( "\"", ixmval + 1 ) - ixmval;
-   ncmlin         = edtext.indexOf( ">", ixmlin ) - ixmlin + 1;
-   ixblin         = edtext.indexOf( "<bottom radius=" );
+   ixmlin = edtext.indexOf( "<meniscus radius=" );
+   ixmval = edtext.indexOf( "=\"", ixmlin ) + 2;
+   ncmval = edtext.indexOf( "\"", ixmval + 1 ) - ixmval;
+   ncmlin = edtext.indexOf( ">", ixmlin ) - ixmlin + 1;
+   ixblin = edtext.indexOf( "<bottom radius=" );
    if ( ixblin > 0 )
    {
       ixbval = edtext.indexOf( "=\"", ixblin ) + 2;
@@ -115,16 +117,16 @@ TEST( US_GmpFitmenEdit, RewriteMatchesTheDesktopByteForByte )
 {
    struct Case
    {
-      bool        bottomLine;
-      const char* eol;
-      bool        finalEol;
-      bool        three;
-      double      meniscus;
-      double      bottom;
+         bool        bottomLine;
+         const char* eol;
+         bool        finalEol;
+         bool        three;
+         double      meniscus;
+         double      bottom;
    };
-   const Case cases[] = { { false, "\n", true, false, 5.9, 0.0 },        { true, "\n", true, false, 5.912345, 0.0 },
-                          { false, "\r\n", false, false, 5.95, 0.0 },    { true, "\n", true, true, 5.91, 7.215 },
-                          { false, "\n", true, true, 5.91, 7.215 },      { true, "\r\n", true, true, 5.9, 7.1 },
+   const Case cases[] = { { false, "\n", true, false, 5.9, 0.0 },         { true, "\n", true, false, 5.912345, 0.0 },
+                          { false, "\r\n", false, false, 5.95, 0.0 },     { true, "\n", true, true, 5.91, 7.215 },
+                          { false, "\n", true, true, 5.91, 7.215 },       { true, "\r\n", true, true, 5.9, 7.1 },
                           { false, "\n", false, true, 5.912344, 7.22226 } };
    for ( const Case& c : cases )
    {
