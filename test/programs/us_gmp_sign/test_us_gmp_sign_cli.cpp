@@ -9,6 +9,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -107,6 +108,16 @@ TEST_F( US_GmpSignCli, VersionIsJsonWithApiAndSchema )
    EXPECT_FALSE( o.value( "schema" ).toString().isEmpty() );
 }
 
+TEST_F( US_GmpSignCli, VersionListsTheReportFormatsItSigns )
+{
+   const Ran         r       = run( exe, { "--version" }, "", home.path() );
+   const QJsonArray  formats = onlyJson( r.out ).value( "formats" ).toArray();
+   EXPECT_TRUE( formats.contains( "rerender" ) ) << r.out.toStdString();
+#ifdef US3_EXPECT_BASE_PDF
+   EXPECT_TRUE( formats.contains( "base-pdf-v1" ) ) << r.out.toStdString();
+#endif
+}
+
 TEST_F( US_GmpSignCli, MalformedRequestIsInvalidWithOnlyJsonOnStdout )
 {
    const QByteArray comment = "secret comment text";
@@ -185,6 +196,7 @@ TEST_F( US_GmpSignCli, SelfTestNeedsTheBundleManifest )
    const Ran passed = run( copy, { "--self-test" }, "", home.path() );
    EXPECT_EQ( passed.exitCode, 0 ) << passed.err.toStdString();
    EXPECT_TRUE( passed.out.startsWith( "self-test passed: 1 bundle files" ) ) << passed.out.toStdString();
+   EXPECT_TRUE( passed.out.contains( ", formats rerender" ) ) << passed.out.toStdString();
 
    // A changed file fails it.
    ASSERT_TRUE( manifest.open( QIODevice::WriteOnly ) );

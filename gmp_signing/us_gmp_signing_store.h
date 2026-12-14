@@ -57,6 +57,9 @@ struct US_GmpSnapshot
    QString    fileNamePdf;  //!< autoflowGMPReport.fileNamePdf
    QString    archivePath;  //!< the downloaded archive (autoflowGMPReport.data)
    QString    htmlPath;     //!< the downloaded report HTML (autoflowGMPReport.html_s)
+   //! The base PDF digest the database records for the report, lowercase
+   //! hex; empty when it records none.  A base PDF report must match it.
+   QByteArray basePdfSha256;
 
    int        eSignID = 0;  //!< 0 when the run has no e-sign row
    QString    operatorsJson;

@@ -78,7 +78,7 @@ bool written( const QString& pdfPath, QString& error )
 }
 
 void paintPage( int pageNumber, int pageCount, QPainter* painter, QTextDocument* doc,
-                const QRectF& textRect, qreal footerHeight, const QStringList& footer )
+                const QRectF& textRect, qreal footerHeight, const QStringList& footer, QString ( *label )( int, int ) )
 {
    painter->save();
    // textPageRect is the rectangle in the coordinate system of the QTextDocument, in pixels,
@@ -105,10 +105,62 @@ void paintPage( int pageNumber, int pageCount, QPainter* painter, QTextDocument*
    painter->setFont( pfont );
 
    painter->drawText( footerRect, Qt::AlignLeft, footer.join( "\n" ) );
-   painter->drawText( footerRect, Qt::AlignVCenter | Qt::AlignRight, QObject::tr( "Page %1/%2" ).arg( pageNumber + 1 ).arg( pageCount ) );
+   painter->drawText( footerRect, Qt::AlignVCenter | Qt::AlignRight, label( pageNumber + 1, pageCount ) );
 
    pfont.setPointSize( original_pfont_size );
    painter->setFont( pfont );
+}
+
+//! The page number in a report's footer.
+QString reportPageLabel( int page, int pageCount )
+{
+   return QObject::tr( "Page %1/%2" ).arg( page ).arg( pageCount );
+}
+
+//! Writes \a html on Letter pages with \a footer and the page label in each
+//! footer.
+bool printPages( const QString& html, const QStringList& footer, QString ( *label )( int, int ), const QString& pdfPath,
+                 QString& error )
+{
+   QTextDocument textDocument;
+   textDocument.setHtml( html );
+   QFont font = textDocument.defaultFont();
+   font.setPointSize( 7 );
+   textDocument.setDefaultFont( font );
+
+   QPrinter printer( QPrinter::PrinterResolution );
+   setUpPrinter( printer, pdfPath );
+
+   const int         textMargins = 12; // in millimeters
+   QPainter          painter;
+   if ( !painter.begin( &printer ) )
+   {
+      error = "could not start writing " + pdfPath;
+      return false;
+   }
+   const QSizeF pageSize     = printer.pageLayout().paintRectPixels( printer.resolution() ).size();
+   const double tm           = mmToPixels( printer, textMargins );
+   const qreal  footerHeight = painter.fontMetrics().height();
+   const QRectF textRect( tm, tm, pageSize.width() - 2 * tm, pageSize.height() - 2 * tm - footerHeight );
+   textDocument.setPageSize( textRect.size() );
+
+   const int pageCount = textDocument.pageCount();
+   for ( int pageIndex = 0; pageIndex < pageCount; ++pageIndex )
+   {
+      if ( pageIndex > 0 && !printer.newPage() )
+      {
+         painter.end();
+         error = "could not add a page to " + pdfPath;
+         return false;
+      }
+      paintPage( pageIndex, pageCount, &painter, &textDocument, textRect, footerHeight, footer, label );
+   }
+   if ( !painter.end() )
+   {
+      error = "could not finish " + pdfPath;
+      return false;
+   }
+   return written( pdfPath, error );
 }
 } // namespace
 
@@ -230,46 +282,7 @@ QStringList US_GmpRenderer::footerLines( const US_GmpEsignStatus& status, const 
 bool US_GmpRenderer::writeReport( const QString& reportHtml, const QString& sheetHtml, const US_GmpEsignStatus& status,
                                   const US_GmpRoles& roles, const QString& pdfPath, QString& error )
 {
-   QTextDocument textDocument;
-   textDocument.setHtml( reportHtml + sheetHtml );
-   QFont font = textDocument.defaultFont();
-   font.setPointSize( 7 );
-   textDocument.setDefaultFont( font );
-
-   QPrinter printer( QPrinter::PrinterResolution );
-   setUpPrinter( printer, pdfPath );
-
-   const QStringList footer      = footerLines( status, roles );
-   const int         textMargins = 12; // in millimeters
-   QPainter          painter;
-   if ( !painter.begin( &printer ) )
-   {
-      error = "could not start writing " + pdfPath;
-      return false;
-   }
-   const QSizeF pageSize     = printer.pageLayout().paintRectPixels( printer.resolution() ).size();
-   const double tm           = mmToPixels( printer, textMargins );
-   const qreal  footerHeight = painter.fontMetrics().height();
-   const QRectF textRect( tm, tm, pageSize.width() - 2 * tm, pageSize.height() - 2 * tm - footerHeight );
-   textDocument.setPageSize( textRect.size() );
-
-   const int pageCount = textDocument.pageCount();
-   for ( int pageIndex = 0; pageIndex < pageCount; ++pageIndex )
-   {
-      if ( pageIndex > 0 && !printer.newPage() )
-      {
-         painter.end();
-         error = "could not add a page to " + pdfPath;
-         return false;
-      }
-      paintPage( pageIndex, pageCount, &painter, &textDocument, textRect, footerHeight, footer );
-   }
-   if ( !painter.end() )
-   {
-      error = "could not finish " + pdfPath;
-      return false;
-   }
-   return written( pdfPath, error );
+   return printPages( reportHtml + sheetHtml, footerLines( status, roles ), &reportPageLabel, pdfPath, error );
 }
 
 int US_GmpRenderer::pageCount( const QString& pdfPath )
@@ -289,4 +302,30 @@ int US_GmpRenderer::pageCount( const QString& pdfPath )
       }
    }
    return pages;
+}
+
+QString US_GmpRenderer::signatureReference( const QString& runName, int bodyPages, const QByteArray& basePdfSha256 )
+{
+   return QString( "Signatures for report %1, report pages 1-%2, base PDF SHA-256 %3" )
+      .arg( runName )
+      .arg( bodyPages )
+      .arg( QString::fromLatin1( basePdfSha256 ) );
+}
+
+QString US_GmpRenderer::signaturePageLabel( int page, int pageCount )
+{
+   return QString( "Signature page %1/%2" ).arg( page ).arg( pageCount );
+}
+
+QStringList US_GmpRenderer::signatureFooterLines( const US_GmpEsignStatus& status, const US_GmpRoles& roles,
+                                                  const QString& reference )
+{
+   return footerLines( status, roles ) << reference;
+}
+
+bool US_GmpRenderer::writeSignaturePages( const QString& sheetHtml, const US_GmpEsignStatus& status,
+                                          const US_GmpRoles& roles, const QString& reference, const QString& pdfPath,
+                                          QString& error )
+{
+   return printPages( sheetHtml, signatureFooterLines( status, roles, reference ), &signaturePageLabel, pdfPath, error );
 }

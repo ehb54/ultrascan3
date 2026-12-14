@@ -39,4 +39,6 @@ macx {
   DEFINES   += MAC OSX
 }
 
+packagesExist( libqpdf ): LIBS += -lqpdf
+
 SOURCES      = us_gmp_sign.cpp

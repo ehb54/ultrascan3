@@ -19,6 +19,11 @@
 //! changed.  A commit whose outcome is unknown is resolved by looking the
 //! operation up again.
 //!
+//! The archive's recorded format (US_GmpReportFormat) decides the signed PDF:
+//! the stored HTML rendered again, or the immutable base PDF followed by the
+//! signature pages.  A format this build cannot sign is refused before
+//! anything is written.
+//!
 //! Rendering needs a QGuiApplication (the offscreen platform will do).
 class US_GmpSigningOperation
 {
