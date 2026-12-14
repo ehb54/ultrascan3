@@ -5,6 +5,10 @@ include( ../programlib.pri )
 TARGET        = us_programs_gmp
 QT           += xml sql svg opengl network printsupport datavisualization
 
+# The e-signer and the reporter sign and publish through the signing library.
+DEPENDPATH   += ../../gmp_signing
+INCLUDEPATH  += ../../gmp_signing
+
 # Generate the header before qmake scans the reporter's includes in a clean tree.
 # Refresh it before compilation so an incremental build sees the current revision.
 unix {

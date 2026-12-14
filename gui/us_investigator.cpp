@@ -527,6 +527,27 @@ void US_Investigator::queryDB( void )
    }
 }
 
+bool US_Investigator::newPasswordArgument( IUS_DB2* db, int editedID, const QString& ownPassword, QString& argument )
+{
+   argument.clear();
+
+   db->query( QStringList( "get_user_info" ) );
+   const int ownID = ( db->lastErrno() == US_DB2::OK && db->next() ) ? db->value( 0 ).toInt() : 0;
+   if ( ownID <= 0 )
+   {
+      return false;
+   }
+   if ( ownID == editedID )
+   {
+      argument = ownPassword;
+      return true;
+   }
+
+   db->rawQuery( "SELECT COUNT(*) FROM information_schema.TABLES "
+                 "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'operationRecord'" );
+   return db->lastErrno() == US_DB2::OK && db->next() && db->value( 0 ).toInt() > 0;
+}
+
 void US_Investigator::update( void )
 {
    if ( le_invID->text().isEmpty() )
@@ -592,7 +613,18 @@ void US_Investigator::update( void )
       query << le_phone  ->text();
       query << le_email  ->text();
       query << le_org    ->text();
-      query << userPW;
+
+      QString new_password;
+      if ( !newPasswordArgument( db.get(), le_invID->text().toInt(), userPW, new_password ) )
+      {
+         QMessageBox::warning( this,
+                               tr( "Not Updated" ),
+                               tr( "This database cannot update another person's record from here "
+                                   "without replacing their password.\n\n"
+                                   "Update the record in the LIMS instead." ) );
+         return;
+      }
+      query << new_password;
 
       // Error check
       int status = db->statusQuery( query );

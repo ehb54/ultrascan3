@@ -1,0 +1,205 @@
+{
+    "before": {
+        "esign": {
+            "eSignStatusAll": "NO",
+            "eSignStatusJson": {
+                "to_sign": [
+                    "1. Admin_UL4, Admin",
+                    "103. Test, Level3",
+                    "102. Test, Level2"
+                ]
+            },
+            "present": true,
+            "sameID": true,
+            "signaturePdfStored": false
+        },
+        "history": [
+        ],
+        "report": {
+            "archiveMembers": [
+                "GMP-G1-fixA-run9001/",
+                "GMP-G1-fixA-run9001/GMP-G1-fixA-run9001.pdf",
+                "GMP-G1-fixA-run9001/plot_1A.png"
+            ],
+            "htmlUnchanged": true,
+            "primaryPdfPages": 1
+        },
+        "stages": {
+            "esigning": "unknown",
+            "reporting": "unknown"
+        }
+    },
+    "final": {
+        "after": {
+            "esign": {
+                "present": false
+            },
+            "history": [
+                {
+                    "autoflowID": 9001,
+                    "eSignStatusAll": "YES",
+                    "eSignStatusJson": {
+                        "signed": [
+                            {
+                                "1. Admin_UL4, Admin": {
+                                    "Comment": "Operator check complete",
+                                    "Decision": "Approve",
+                                    "timeDate": "<MM-dd-yyyy hh:mm:ss (UTC)>"
+                                }
+                            },
+                            {
+                                "103. Test, Level3": {
+                                    "Comment": "Deviation noted",
+                                    "Decision": "Reject",
+                                    "timeDate": "<MM-dd-yyyy hh:mm:ss (UTC)>"
+                                }
+                            },
+                            {
+                                "102. Test, Level2": {
+                                    "Comment": "Approved for release",
+                                    "Decision": "Approve",
+                                    "timeDate": "<MM-dd-yyyy hh:mm:ss (UTC)>"
+                                }
+                            }
+                        ],
+                        "to_sign": [
+                        ]
+                    },
+                    "idIsLiveID": true,
+                    "signaturePdfStored": true
+                }
+            ],
+            "report": {
+                "archiveMembers": [
+                    "GMP-G1-fixA-run9001/",
+                    "GMP-G1-fixA-run9001/GMP-G1-fixA-run9001.pdf",
+                    "GMP-G1-fixA-run9001/eSignatures.pdf",
+                    "GMP-G1-fixA-run9001/plot_1A.png"
+                ],
+                "htmlUnchanged": true,
+                "primaryPdfPages": 1
+            },
+            "stages": {
+                "esigning": "unknown",
+                "reporting": "unknown"
+            }
+        },
+        "comment": "Approved for release",
+        "decision": "Approve",
+        "formsShown": 1,
+        "messages": [
+            "form: user Test, Level2",
+            "Successful e-Signing | SUCCESS: Operator | Reviewer | Approver Test, Level2successfully e-Signed GMP report.All parties e-Signed the report!The e-Sign record will be moved to the history..."
+        ],
+        "reportLoaded": true,
+        "signer": "102. Test, Level2"
+    },
+    "first": {
+        "after": {
+            "esign": {
+                "eSignStatusAll": "NO",
+                "eSignStatusJson": {
+                    "signed": [
+                        {
+                            "1. Admin_UL4, Admin": {
+                                "Comment": "Operator check complete",
+                                "Decision": "Approve",
+                                "timeDate": "<MM-dd-yyyy hh:mm:ss (UTC)>"
+                            }
+                        }
+                    ],
+                    "to_sign": [
+                        "103. Test, Level3",
+                        "102. Test, Level2"
+                    ]
+                },
+                "present": true,
+                "sameID": true,
+                "signaturePdfStored": true
+            },
+            "history": [
+            ],
+            "report": {
+                "archiveMembers": [
+                    "GMP-G1-fixA-run9001/",
+                    "GMP-G1-fixA-run9001/GMP-G1-fixA-run9001.pdf",
+                    "GMP-G1-fixA-run9001/eSignatures.pdf",
+                    "GMP-G1-fixA-run9001/plot_1A.png"
+                ],
+                "htmlUnchanged": true,
+                "primaryPdfPages": 1,
+                "signaturePdfPages": 1
+            },
+            "stages": {
+                "esigning": "unknown",
+                "reporting": "unknown"
+            }
+        },
+        "comment": "Operator check complete",
+        "decision": "Approve",
+        "formsShown": 1,
+        "messages": [
+            "form: user Admin_UL4, Admin",
+            "Successful e-Signing | SUCCESS: Operator | Reviewer | Approver Admin_UL4, Adminsuccessfully e-Signed GMP report."
+        ],
+        "reportLoaded": true,
+        "signer": "1. Admin_UL4, Admin"
+    },
+    "second": {
+        "after": {
+            "esign": {
+                "eSignStatusAll": "NO",
+                "eSignStatusJson": {
+                    "signed": [
+                        {
+                            "1. Admin_UL4, Admin": {
+                                "Comment": "Operator check complete",
+                                "Decision": "Approve",
+                                "timeDate": "<MM-dd-yyyy hh:mm:ss (UTC)>"
+                            }
+                        },
+                        {
+                            "103. Test, Level3": {
+                                "Comment": "Deviation noted",
+                                "Decision": "Reject",
+                                "timeDate": "<MM-dd-yyyy hh:mm:ss (UTC)>"
+                            }
+                        }
+                    ],
+                    "to_sign": [
+                        "102. Test, Level2"
+                    ]
+                },
+                "present": true,
+                "sameID": true,
+                "signaturePdfStored": true
+            },
+            "history": [
+            ],
+            "report": {
+                "archiveMembers": [
+                    "GMP-G1-fixA-run9001/",
+                    "GMP-G1-fixA-run9001/GMP-G1-fixA-run9001.pdf",
+                    "GMP-G1-fixA-run9001/eSignatures.pdf",
+                    "GMP-G1-fixA-run9001/plot_1A.png"
+                ],
+                "htmlUnchanged": true,
+                "primaryPdfPages": 1,
+                "signaturePdfPages": 1
+            },
+            "stages": {
+                "esigning": "unknown",
+                "reporting": "unknown"
+            }
+        },
+        "comment": "Deviation noted",
+        "decision": "Reject",
+        "formsShown": 1,
+        "messages": [
+            "form: user Test, Level3",
+            "Successful e-Signing | SUCCESS: Operator | Reviewer | Approver Test, Level3successfully e-Signed GMP report."
+        ],
+        "reportLoaded": true,
+        "signer": "103. Test, Level3"
+    }
+}

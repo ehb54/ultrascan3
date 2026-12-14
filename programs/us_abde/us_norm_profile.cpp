@@ -2565,25 +2565,37 @@ void US_Norm_Profile::save_auto( void )
        status_analysis_abde_unique = read_autoflowAnalyisABDEstages_record( prot_details["autoflowID"] );
        
        qDebug() << "status_analysis_abde_unique -- " << status_analysis_abde_unique;
-       
-       if ( !status_analysis_abde_unique )
-         {
-       
-           QMessageBox::information( this,
-       				tr( "The Program State Updated / Being Updated" ),
-       				tr( "The program advanced or is advancing to the next stage!\n\n"
-       				    "This happened because you or different user "
-       				    "has already saved ABDE analysis profiles into DB using different program "
-       				    "session, and the program is proceeding to the next stage. \n\n"
-       				    "The program will return to the autoflow runs dialog where "
-       				    "you can re-attach to the actual current stage of the run. "
-       				    "Please allow some time for the status to be updated.") );
-       
-       
-           //slt_reset(); //TEMP
-           emit back_to_runManager();
-           return;
-         }
+
+       // 1 means this session took the flag; 0 that another holds it, and
+       // below 0 a database error, in which case nothing was taken either.
+       if ( status_analysis_abde_unique != 1 )
+       {
+          if ( status_analysis_abde_unique < 0 )
+          {
+             QMessageBox::warning( this,
+                                   tr( "ABDE Analysis Stage Not Claimed" ),
+                                   tr( "The ABDE analysis stage could not be claimed because of a database error.\n\n"
+                                       "The program will return to the autoflow runs dialog, where you can "
+                                       "re-attach to the run." ) );
+          }
+          else
+          {
+             QMessageBox::information( this,
+                                       tr( "The Program State Updated / Being Updated" ),
+                                       tr( "The program advanced or is advancing to the next stage!\n\n"
+                                           "This happened because you or different user "
+                                           "has already saved ABDE analysis profiles into DB using different program "
+                                           "session, and the program is proceeding to the next stage. \n\n"
+                                           "The program will return to the autoflow runs dialog where "
+                                           "you can re-attach to the actual current stage of the run. "
+                                           "Please allow some time for the status to be updated." ) );
+          }
+
+
+          //slt_reset(); //TEMP
+          emit back_to_runManager();
+          return;
+       }
      }
    /*************************************************************************************************************/
 
@@ -2595,29 +2607,49 @@ void US_Norm_Profile::save_auto( void )
 	<< prot_details[ "autoflowID" ];
 
    int status = dbP->statusQuery( qry1 );
-   
-   if ( status == US_DB2::NO_AUTOFLOW_RECORD )
-    {
-      QMessageBox::warning( this,
-			    tr( "AutoflowAnalysisABDE Record Not Updated" ),
-			    tr( "No AutoflowAnalysisABDE record\n"
-				"associated with this experiment." ) );
+
+   if ( status != US_DB2::OK )
+   {
+      if ( status == US_DB2::NO_AUTOFLOW_RECORD )
+      {
+         QMessageBox::warning( this,
+                               tr( "AutoflowAnalysisABDE Record Not Updated" ),
+                               tr( "No AutoflowAnalysisABDE record\n"
+                                   "associated with this experiment." ) );
+      }
+      else
+      {
+         QMessageBox::warning( this,
+                               tr( "AutoflowAnalysisABDE Record Not Updated" ),
+                               tr( "The ABDE analysis could not be saved (status %1):\n" ).arg( status ) + dbP->lastError() );
+      }
+      revert_autoflowAnalysisABDEstages_record( prot_details["autoflowID"] );
       return;
-    }
+   }
 
    //Also, update autoflowStatus's 'analysisABDE' && 'analysisABDEts' (new fields) with info from gmp_submitter_map:
-   record_AnalysisABDE_status( gmp_submitter_map );
- 
+   // The run is still at ABDE when either step fails, so the flag is released
+   // and a later save rewrites the ABDE record.
+   if ( !record_AnalysisABDE_status( gmp_submitter_map ) )
+   {
+      revert_autoflowAnalysisABDEstages_record( prot_details["autoflowID"] );
+      return;
+   }
+
    /***  FOR TEST */
    //Now, update parent autoflow record with 'REPORT' stage
-   update_autoflow_record_atAnalysisABDE();  //TEST (will turn ON!)
-   
+   if ( !update_autoflow_record_atAnalysisABDE() ) //TEST (will turn ON!)
+   {
+      revert_autoflowAnalysisABDEstages_record( prot_details["autoflowID"] );
+      return;
+   }
+
    //Finally, switch to 6. REPORT -- need to communicate with parent autoflow_Analysis....
    emit abde_to_report( prot_details );
    /***/
 }
 
-void US_Norm_Profile::record_AnalysisABDE_status( QMap<QString,QString> gmp_form )
+bool US_Norm_Profile::record_AnalysisABDE_status( QMap<QString, QString> gmp_form )
 {
   // Check DB connection
   auto db = US_DBProvider::open();
@@ -2626,7 +2658,7 @@ void US_Norm_Profile::record_AnalysisABDE_status( QMap<QString,QString> gmp_form
     {
       QMessageBox::warning( this, tr( "Connection Problem" ),
 			    tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-      return;
+      return false;
     }
   
   QStringList qry;
@@ -2674,6 +2706,7 @@ void US_Norm_Profile::record_AnalysisABDE_status( QMap<QString,QString> gmp_form
       
 	  db->query( qry );
      db.reset();
+     return true;
     }
   else
     {
@@ -2682,7 +2715,7 @@ void US_Norm_Profile::record_AnalysisABDE_status( QMap<QString,QString> gmp_form
 				"a record in autoflowStatus table for a given run! \n" ) );
 
       db.reset();
-      return;
+      return false;
     }
 
 }
@@ -2701,7 +2734,7 @@ int US_Norm_Profile::read_autoflowAnalyisABDEstages_record( QString autoflowID  
        QMessageBox::warning( this, tr( "Connection Problem" ),
 			     tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
        db.reset();
-       return status;
+       return US_DB2::DBERROR;
      }
 
 
@@ -2743,7 +2776,7 @@ void US_Norm_Profile::revert_autoflowAnalysisABDEstages_record( QString autoflow
    db.reset();
 }
 
-void US_Norm_Profile::update_autoflow_record_atAnalysisABDE( void )
+bool US_Norm_Profile::update_autoflow_record_atAnalysisABDE( void )
 {
    // Check DB connection
    auto db = US_DBProvider::open();
@@ -2753,7 +2786,7 @@ void US_Norm_Profile::update_autoflow_record_atAnalysisABDE( void )
        QMessageBox::warning( this, tr( "Connection Problem" ),
 			     tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
        db.reset();
-       return;
+       return false;
      }
 
    QStringList qry;
@@ -2763,17 +2796,21 @@ void US_Norm_Profile::update_autoflow_record_atAnalysisABDE( void )
    //db->query( qry );
 
    int status = db->statusQuery( qry );
-   
-   if ( status == US_DB2::NO_AUTOFLOW_RECORD )
-     {
-       QMessageBox::warning( this,
-			     tr( "Autoflow Record Not Updated" ),
-			     tr( "No autoflow record\n"
-				 "associated with this experiment." ) );
-       db.reset();
-       return;
-     }
-     db.reset();
+
+   if ( status != US_DB2::OK )
+   {
+      QMessageBox::warning( this,
+                            tr( "Autoflow Record Not Updated" ),
+                            status == US_DB2::NO_AUTOFLOW_RECORD
+                               ? tr( "No autoflow record\n"
+                                     "associated with this experiment." )
+                               : tr( "The run could not be moved on to the report (status %1):\n" ).arg( status ) +
+                                    db->lastError() );
+      db.reset();
+      return false;
+   }
+   db.reset();
+   return true;
 }
 
 
