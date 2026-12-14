@@ -1232,7 +1232,7 @@ int US_DB2::writeBlobToDB( const QString& filename,
    QByteArray sqlQuery2( escaped_length 
                        + queryPart1.size()
                        + checksum.size() + 7, '\0' );
-   sqlQuery2 = queryPart1.toLatin1()
+   sqlQuery2 = queryPart1.toUtf8()
              + blobData_escaped + "', '"
              + checksum + "')\0";
 
@@ -1561,7 +1561,7 @@ bool US_DB2::configure_ssl( QString& err )
 #if !defined(__MINGW64__)
    // apply :@SECLEVEL=0 to the cipher
    const QString cipher = QString::asprintf( "%s:@SECLEVEL=0", CIPHER );
-   success = mysql_options( db, MYSQL_OPT_SSL_CIPHER, cipher.toLatin1().constData() );
+   success = mysql_options( db, MYSQL_OPT_SSL_CIPHER, cipher.toUtf8().constData() );
    if ( success != 0 ) {
       error = QString( "Error setting SSL cipher: " ) + cipher;
       err = error;
@@ -1579,10 +1579,10 @@ bool US_DB2::configure_ssl( QString& err )
    const QString tls_versions ("TLSv1.2,TLSv1.3");
 #if defined(LIBMARIADB)
    // for libmariadb it is MARIADB_OPT_TLS_VERSION
-   success = mysql_options( db, MARIADB_OPT_TLS_VERSION, tls_versions.toLatin1().constData() );
+   success = mysql_options( db, MARIADB_OPT_TLS_VERSION, tls_versions.toUtf8().constData() );
 #else
    // for libmysql it is MYSQL_OPT_TLS_VERSION
-   success = mysql_options( db, MYSQL_OPT_TLS_VERSION, tls_versions.toLatin1().constData() );
+   success = mysql_options( db, MYSQL_OPT_TLS_VERSION, tls_versions.toUtf8().constData() );
 #endif
    if ( success != 0 ) {
       error = QString( "Error setting TLS version: " ) + tls_versions;
