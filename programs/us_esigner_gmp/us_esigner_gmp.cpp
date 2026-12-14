@@ -1046,6 +1046,8 @@ void US_eSignaturesGMP::loadGMPReportDB_assigned_separate( void )
   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
 
   pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -3 );
+  // GMP report list: items are (report ID, name, created, PDF, autoflowHistory ID)
+  pdiag_autoflow_db->set_advanced_search( true, 4 );
 
   connect( pdiag_autoflow_db, &US_SelectItem::accept_refresh_states, this, &US_eSignaturesGMP::refreshGMPReportsList );
 
@@ -2139,6 +2141,9 @@ void US_eSignaturesGMP::selectGMPRun( void )
   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
 
   pdiag_autoflow = new US_SelectItem( autoflowdata, hdrs, pdtitle, &prx, autoflow_btn, -4 );
+
+  // This list holds runs in progress; the advanced search covers completed runs only
+  pdiag_autoflow->set_advanced_search( false );
 
   QString autoflow_id_selected("");
   if ( pdiag_autoflow->exec() == QDialog::Accepted )
@@ -4212,6 +4217,8 @@ void US_eSignaturesGMP::loadGMPReportDB_assigned( void )
   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
 
   pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -2 );
+  // GMP report list: items are (report ID, name, created, PDF, autoflowHistory ID)
+  pdiag_autoflow_db->set_advanced_search( true, 4 );
 
   connect( pdiag_autoflow_db, &US_SelectItem::accept_refresh_states, this, &US_eSignaturesGMP::refreshGMPReportsList );
 

@@ -2,6 +2,7 @@
 
 #include <QDomDocument>
 #include <QRegularExpression>
+#include <QFile>
 
 #include "us_settings.h"
 #include "us_db2.h"
@@ -533,6 +534,39 @@ int US_ConvertIO::readEditedDataFromDB( IUS_DB2*                        db,
    return IUS_DB2::OK;
 }
 
+// Read the ASCII description (line 1 of the Beckman ASCII files) from the
+// header of an .auc file.  Header layout (US_DataIO::writeRawData): 4 bytes
+// magic "UCDA", 2 format, 2 type, 1 cell, 1 channel, 16 GUID, then 240 bytes
+// of NUL-padded Latin-1 description.  Returns an empty string when the file
+// cannot be read or is not an .auc file.
+static QString aucAsciiDescription( const QString& aucPath )
+{
+   QFile aucFile( aucPath );
+
+   if ( ! aucFile.open( QIODevice::ReadOnly ) )
+   {
+      return QString();
+   }
+
+   const QByteArray header = aucFile.read( 26 + 240 );
+   aucFile.close();
+
+   if ( header.size() < 26 + 240  ||  ! header.startsWith( "UCDA" ) )
+   {
+      return QString();
+   }
+
+   QByteArray desc = header.mid( 26, 240 );
+   const int  nul  = desc.indexOf( '\0' );
+
+   if ( nul >= 0 )
+   {
+      desc.truncate( nul );
+   }
+
+   return QString::fromLatin1( desc ).trimmed();
+}
+
 QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
                                         QList<US_Convert::TripleInfo>& triples,
                                         const QString&                 dir,
@@ -669,6 +703,15 @@ qDebug() << "cvio:WrRDB: trx" << trx << "soluGUID"
       {
          // If ok, then let's save the tripleID
          triples[ trx ].tripleID = rawDataID;
+
+         // Keep line 1 of the Beckman ASCII files (stored only in the .auc
+         // header) in its own column so that GMP runs can be searched by it.
+         // A failure here must not fail the import.
+         QStringList qd;
+         qd << "set_rawData_asciiDescription"
+            << QString::number( rawDataID )
+            << aucAsciiDescription( dir + triple->tripleFilename );
+         db->statusQuery( qd );
 
          // We can also upload the auc data
          int writeStatus = db->writeBlobToDB( dir + triple->tripleFilename, 

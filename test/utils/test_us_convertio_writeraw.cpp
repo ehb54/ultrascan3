@@ -208,6 +208,7 @@ TEST_F( WriteRawDataInjectionTest, WritesARunAndDoesNotCleanUpAfterItself )
                              "delete_cell_experiments",
                              "get_solutionID_from_GUID",
                              "new_rawData",
+			     "set_rawData_asciiDescription",
                              "all_cell_experiments",
                              "get_solutionIDs",
                              "new_cell_experiment",

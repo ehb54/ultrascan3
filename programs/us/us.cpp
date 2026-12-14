@@ -250,6 +250,7 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
   addMenu(  P_FDSMAN   , tr( "FDS File &Manager"                 ), utilities );
   addMenu(  P_PSEUDO_ABS  , tr( "&Pseudo-Absorbance"             ), utilities );
   addMenu(  P_VIEWTMST , tr( "View &TimeState"                   ), utilities );
+  addMenu(  P_SEARCHRUNS, tr( "&Search Runs"                    ), utilities );
   utilities->addSeparator();
   addMenu(  P_ABDE_FIT , tr( "&ABDE Analysis"                    ), utilities );
   addMenu(  P_SPECFIT  , tr( "&Spectrum Fitter"                  ), spectrum );

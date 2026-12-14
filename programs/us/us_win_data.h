@@ -46,6 +46,7 @@ enum ProcessId
    P_LEGDATA,
    P_VIEWXPN,
    P_VIEWTMST,
+   P_SEARCHRUNS,
    P_DENSMTCH,
    P_SPECFIT,
    P_SPECDEC,
