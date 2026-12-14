@@ -246,6 +246,8 @@ class US_ReporterGMP : public US_Widgets
         QString html_assembled;              //!< Assembled HTML string
         US_ReportResults                report_results;              //!< Results of the report, stored as JSON
         QByteArray                      report_results_json;         //!< report_results as saved, once the PDF is written
+        QString report_marked_html; //!< the report HTML with its section markers, once the PDF is written
+        QString report_bundle_dir;  //!< where to write the report bundle; empty for none
         bool results_storable = false; //!< The database has the results procedures (checked when a report starts)
         QMap<QString, QString>
                 integration_model_guids;     //!< Model GUID behind each stored integration value, by channel, wavelength and method
@@ -692,35 +694,6 @@ class US_ReporterGMP : public US_Widgets
         QMap<QString, QString> read_autoflowGMPReportEsign_record(QString); //!< Read autoflow GMP report electronic signature record
         void get_assigned_oper_revs(QJsonDocument, QStringList&); //!< Get assigned operator revisions
 
-
-        /**
-         * @brief Paint the page for the PDF report.
-         * @param printer The QPrinter object
-         * @param pageNumber The page number
-         * @param pageCount The total number of pages
-         * @param painter The QPainter object
-         * @param doc The QTextDocument object
-         * @param textRect The text rectangle
-         * @param footerHeight The footer height
-         */
-        void paintPage(QPrinter& printer, int pageNumber, int pageCount,
-                       QPainter* painter, QTextDocument* doc,
-                       const QRectF& textRect, qreal footerHeight);
-
-        /**
-         * @brief Print the document.
-         * @param printer The QPrinter object
-         * @param doc The QTextDocument object
-         */
-        void printDocument(QPrinter& printer, QTextDocument* doc);
-
-        /**
-         * @brief Convert millimeters to pixels.
-         * @param printer The QPrinter object
-         * @param mm The value in millimeters
-         * @return The value in pixels
-         */
-        double mmToPixels(QPrinter& printer, int mm);
 
         /**
          * @brief Return the family name of the font that must be used for the

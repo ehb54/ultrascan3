@@ -1,5 +1,7 @@
 #include "us_db_provider.h"
 #include "us_gmp_db_signing_store.h"
+#include "us_gmp_report_document.h"
+#include "us_gmp_report_printer.h"
 #include <QCollator>
 #include <QCoreApplication>
 #include <QDir>
@@ -48,6 +50,16 @@
 #include "us_sim_residuals.h"
 #include "us_solution_vals.h"
 #include "us_tmst_plot.h"
+
+namespace
+{
+// Which triple and model a per-triple section belongs to.
+QString section_key( const QMap< QString, QString >& tripleInfo )
+{
+   return tripleInfo.value( "triple_name" ) + "|" + tripleInfo.value( "stage_name" );
+}
+} // namespace
+
 
 using US_ReportText::indent;
 using US_ReportText::table_row;
@@ -4035,11 +4047,17 @@ void US_ReporterGMP::generate_report( void )
 
   //here, add info on user interactions at 3.IMPORT && 4.EDIT:
   if ( miscMask_edited. ShowMiscParts[ "User Input" ] ) 
+  {
+    html_assembled += US_GmpReportMarkers::start( "user_interactions" );
     assemble_user_inputs_html( );
+  }
 
   //here, add Run Details based on timestamp info (OR timestapms of IP+RI?)
   if ( miscMask_edited. ShowMiscParts[ "Run Details" ] ) 
+  {
+    html_assembled += US_GmpReportMarkers::start( "run_details" );
     assemble_run_details_html( ) ;
+  }
 
   //add trailing </body>\n</html> to part 1
   html_assembled += "</body>\n</html>";
@@ -4161,6 +4179,7 @@ void US_ReporterGMP::generate_report( void )
          {
             QStringList abdePlots;
             abdePlots << abde_plots_filenames[abde_channList[ac]];
+            html_assembled += US_GmpReportMarkers::start( "abde_channel_plot", abde_channList[ac] );
             assemble_plots_html( abdePlots );
          }
       }
@@ -4297,6 +4316,7 @@ void US_ReporterGMP::generate_report( void )
              {
                 QStringList abdePlots;
                 abdePlots << abde_plots_filenames[abde_channList[ac]];
+                html_assembled += US_GmpReportMarkers::start( "abde_channel_plot", abde_channList[ac] );
                 assemble_plots_html( abdePlots );
              }
           }
@@ -4713,6 +4733,7 @@ void US_ReporterGMP::process_velmwl_analysis( void )
       qDebug() << "[VEL-MWL] channel" << chan_tag << "species" << velmwl_chan_species[chan_tag] << "GUIDs"
                << velmwl_chan_guids[chan_tag] << "loaded" << nloaded;
 
+      html_assembled += US_GmpReportMarkers::start( "velmwl_channel", chan_tag );
       if ( nloaded < 1 )
       {
          html_assembled += "<p class=\"pagebreak \">\n";
@@ -4786,6 +4807,7 @@ void US_ReporterGMP::process_velmwl_analysis( void )
       // Start a new page for the title AND its plots, so the title is never
       // left alone at the bottom of the previous page (same pagebreak
       // paragraph the other sections use).
+      html_assembled += US_GmpReportMarkers::start( "velmwl_integral_plots", chan_tag );
       html_assembled += "<p class=\"pagebreak \">\n";
       html_assembled +=
          "<h3>Integral Distributions, Channel " + chan_tag + " (Deconvolved Species: " + species.join( ", " ) + ")</h3>\n";
@@ -5604,9 +5626,10 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 
     // The report says why the triple and model are missing, without a message
     // box that would stop an unattended report
-    auto          skipped = [this]( const QString& reason )
+    auto          skipped = [this, &triple_information]( const QString& reason )
     {
        qWarning().noquote() << "US_ReporterGMP:" << reason;
+       html_assembled += US_GmpReportMarkers::start( "triple_model_skipped", section_key( triple_information ) );
        html_assembled += "<p class=\"pagebreak \">\n";
        html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
     };
@@ -6116,6 +6139,7 @@ void US_ReporterGMP::process_combined_plots_individual ( QString triplesname_p, 
     }
   
   //assemble IND combined plots into html
+  html_assembled += US_GmpReportMarkers::start( "triple_model_individual_combined", triplesname_p + "|" + stage_model );
   assemble_plots_html( CombPlotsFileNames, "IndCombPlots"  );
   qApp->processEvents();
 }
@@ -6416,6 +6440,7 @@ void US_ReporterGMP::process_combined_plots ( QString filename_passed )
   //assemble combined plots into html
   html_assembled += "<p class=\"pagebreak \">\n";
   html_assembled += "<h2 align=left>Combined Distribution Plots</h2>";
+  html_assembled += US_GmpReportMarkers::start( "combined_plots", filename_passed );
   assemble_plots_html( CombPlotsFileNames, "CombPlots"  );
   html_assembled += "</p>\n";
 
@@ -6543,6 +6568,7 @@ void US_ReporterGMP::plot_pseudo3D( QString triple_name,  QString stage_model)
   sdiag_pseudo3d->reset_auto();
   
   //assemble combined plots into html
+  html_assembled += US_GmpReportMarkers::start( "triple_model_pseudo3d", triple_name + "|" + stage_model );
   assemble_plots_html( Pseudo3dPlotsFileNames  );
   //progress_msg->setValue( progress_msg->maximum() );
 }
@@ -8334,6 +8360,7 @@ QMap< QString, QMap < QString, QString > > US_ReporterGMP::parse_autoflowStatus_
 void  US_ReporterGMP::assemble_distrib_html( QMap < QString, QString> & tripleInfo )
 {
   //QString html_distibutions = distrib_info();
+  html_assembled += US_GmpReportMarkers::start( "triple_model_summary", section_key( tripleInfo ) );
   html_assembled += "<p class=\"pagebreak \">\n";
   html_assembled += html_header( "US_Fematch", US_ReportText::text_model( model, 2, true ), edata );
   if ( !noise_problem.isEmpty() )
@@ -8350,6 +8377,7 @@ void  US_ReporterGMP::assemble_distrib_ABDE_html( QString& abde_channame )
 {
   qDebug() << "[in assemble_distrib_ABDE_html()], chann -- " <<  abde_channame;
   //QString html_distibutions = distrib_info();
+  html_assembled += US_GmpReportMarkers::start( "abde_channel", abde_channame );
   html_assembled += "<p class=\"pagebreak \">\n";
   html_assembled += html_header_abde( "US_Fematch", FileName, abde_channame );
   html_assembled += distrib_info_abde( abde_channame );
@@ -8667,6 +8695,7 @@ QString US_ReporterGMP::prettify_abde_sample_name( QMap< QString, QString >& cha
 //output HTML string for Average Integration Results:
 void  US_ReporterGMP::assemble_replicate_av_integration_html( void )
 {
+  html_assembled += US_GmpReportMarkers::start( "replicate_averages" );
   //QString html_distibutions = distrib_info();
   html_assembled += "<p class=\"pagebreak \">\n";
   html_assembled += calc_replicates_averages();
@@ -9514,6 +9543,7 @@ model_used.components[ ii ].vbar20 ),
    mstr += indent( 2 ) + "</table>\n";
 
 
+   mstr += US_GmpReportMarkers::start( "triple_model_checks", section_key( tripleInfo ) );
    //Now add Basic Report params comparison to actual Run Details:  the
    // triple's inputs are chosen by US_Calc ("report_lookup").
    const US_Calc::Gmp::ModelDescriptionParts parts                = US_Calc::Gmp::parse_model_description( model_used.description );
@@ -9683,6 +9713,7 @@ model_used.components[ ii ].vbar20 ),
        mstr += indent( 2 ) + "</table>\n";
      }
 
+     mstr += US_GmpReportMarkers::start( "triple_model_integration", section_key( tripleInfo ) );
      //Now, integration results:  shown when a report item applies to this model
      int         report_items_number = reportGMP->reportItems.size();
      QStringList item_methods;
@@ -10284,6 +10315,7 @@ void US_ReporterGMP::plotres( QMap < QString, QString> & tripleInfo )
      }
    
    //add .PNG plots to combined PDF report
+   html_assembled += US_GmpReportMarkers::start( "triple_model_fit_plots", section_key( tripleInfo ) );
    assemble_plots_html( PlotsFileNames );
 }
 
@@ -10696,6 +10728,7 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
       QString( "Version %1 ( %2 ) for %3" ).arg( US_Version ).arg( TOSTRING( BUILDNUM ) ).arg( TOSTRING( OS_TITLE ) );
    QString html_header = QString( "" );
    html_header += rptpage;
+   html_header += US_GmpReportMarkers::start( "report_header" );
    html_header += tr( "<div align=left>"
                       "Created, %1<br>"
                       "with UltraScan-GMP<br>"
@@ -10735,7 +10768,7 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
    //   .arg( runName )                                  //2
    //   ;
 
-   QString html_title = tr( "<h1 align=center>Report for Run: <br><i>%1</i></h1>"
+   QString html_title = US_GmpReportMarkers::start( "report_title" ) + tr( "<h1 align=center>Report for Run: <br><i>%1</i></h1>"
                             "<hr>" )
                            .arg( runName ) //1
       ;
@@ -12029,12 +12062,16 @@ void US_ReporterGMP::write_pdf_report( void )
     .arg( runName )
     ;
   
-  html_assembled += html_footer;
+  html_assembled += US_GmpReportMarkers::start( "report_footer" ) + html_footer;
 
   // Every result is in report_results now; the header shows the checksum of
   // the JSON that write_gmp_report_DB() stores
   report_results_json = report_results.to_json();
   html_assembled.replace( US_ReportResults::checksum_placeholder, US_ReportResults::sha256( report_results_json ) );
+
+  // The sections are kept marked; the report prints and stores them unmarked.
+  report_marked_html = html_assembled;
+  html_assembled     = US_GmpReportMarkers::strip( report_marked_html );
 
   QString subDirName  = runName + "-run" + runID;
   QString dirName     = US_Settings::reportDir() + "/" + subDirName;
@@ -12066,34 +12103,43 @@ void US_ReporterGMP::write_pdf_report( void )
 
 
   
-  /** ALT. painting ********************************************/
-  QTextDocument textDocument;
-  textDocument.setHtml( html_assembled );
+  QString print_error;
+  const bool printed = US_GmpReportPrinter::print(
+     html_assembled, filePath, auto_mode ? "Not e-Signed/Not Reviewed..." : "Custom Report", print_error,
+     [ this ]( int page, int pageCount )
+     {
+        if ( page == 0 )
+        {
+           gmp_stage( 4, tr( "Creating PDF report" ), tr( "Rendering PDF pages..." ), pageCount );
+           qApp->processEvents();
+        }
+        progress_msg->setLabelText( tr( "Rendering PDF page %1 of %2..." ).arg( page + 1 ).arg( pageCount ) );
+        progress_msg->setValue( page );
+     } );
+  progress_msg->setValue( progress_msg->maximum() );
+  qApp->processEvents();
+  if ( !printed )
+  {
+     qWarning() << "US_ReporterGMP: " << print_error;
+  }
 
-  qDebug() << "Default QtextDoc font1: " << textDocument.defaultFont();
-
-  // Pin the body font to the font we ship with the app (see
-  // reportFontFamily()), instead of leaving the family unset and letting it
-  // resolve to whatever "sans-serif" happens to fontconfig-match on the
-  // machine generating the report (Noto Sans on Ubuntu 24 vs DejaVu Sans on
-  // Oracle Linux, for example). This is what previously caused identical
-  // HTML to paginate differently -- with page 7/8 splitting a label from its
-  // value -- purely because of which OS built the PDF.
-  QFont t_f = textDocument.defaultFont();
-  t_f. setFamily( US_ReporterGMP::reportFontFamily( false ) );
-  t_f. setPointSize( 7 );
-  textDocument. setDefaultFont( t_f );
-  qDebug() << "Default QtextDoc font2: " << textDocument.defaultFont();
-  
-  QPrinter printer(QPrinter::PrinterResolution);//(QPrinter::HighResolution);//(QPrinter::PrinterResolution);
-  printer.setOutputFormat(QPrinter::PdfFormat);
-  printer.setPageSize( QPageSize( QPageSize::Letter ) );
-
-  printer.setOutputFileName( filePath );
-  printer.setFullPage(true);
-  //printer.setFullPage(false);
-  
-  printDocument(printer, &textDocument ); //, 0);
+  if ( !report_bundle_dir.isEmpty() )
+  {
+     QJsonObject metadata{ { "autoflow_id", AutoflowID_auto },
+                           { "run_name", FullRunName_auto },
+                           { "protocol", ProtocolName_auto },
+                           { "experiment_type", expType },
+                           { "report_created", current_date },
+                           { "reporter_version", QString( US_Version ) },
+                           { "reporter_build", QString( TOSTRING( BUILDNUM ) ) },
+                           { "footer", auto_mode ? "Not e-Signed/Not Reviewed..." : "Custom Report" } };
+     QString bundle_error;
+     if ( !US_GmpReportBundle::capture( report_marked_html, dirName, report_results_json, metadata )
+              .write( report_bundle_dir, dirName, bundle_error ) )
+     {
+        qWarning() << "US_ReporterGMP: the report bundle was not written: " << bundle_error;
+     }
+  }
 
   if ( auto_mode )
   {
@@ -12238,10 +12284,6 @@ void US_ReporterGMP::write_pdf_report( void )
 }
 
 
-double US_ReporterGMP::mmToPixels(QPrinter& printer, int mm)
-{
-  return mm * 0.039370147 * printer.resolution();
-}
 
 
 // Load (once) and return the family name of the font that GMP reports must
@@ -12259,176 +12301,11 @@ double US_ReporterGMP::mmToPixels(QPrinter& printer, int mm)
 // reproducible everywhere.
 QString US_ReporterGMP::reportFontFamily(bool monospace)
 {
-  static QString regularFamily;
-  static QString monoFamily;
-
-  QString& cached  = monospace ? monoFamily : regularFamily;
-  if ( !cached.isEmpty() )
-    return cached;
-
-  const QString fname   = monospace ? "DejaVuSansMono.ttf" : "DejaVuSans.ttf";
-  const QString fallbackFamily = monospace ? "DejaVu Sans Mono" : "DejaVu Sans";
-
-  // Fonts are shipped alongside the application (e.g. installed under
-  // <app_dir>/fonts/ or /etc/upmc/ultrascan3/fonts/ as part of the package).
-  // Try the most likely locations in order; the first one found wins.
-  QStringList candidatePaths;
-  candidatePaths << QCoreApplication::applicationDirPath() + "/fonts/" + fname
-                 << QCoreApplication::applicationDirPath() + "/../fonts/" + fname
-                 << qEnvironmentVariable( "ULTRASCAN3" ) + "/fonts/" + fname
-                 << qEnvironmentVariable( "ULTRASCAN" )  + "/etc/fonts/" + fname;
-
-  int fontId = -1;
-  for ( const QString& path : candidatePaths )
-    {
-      if ( path.isEmpty() || !QFileInfo::exists( path ) )
-        continue;
-
-      fontId = QFontDatabase::addApplicationFont( path );
-      if ( fontId != -1 )
-        break;
-    }
-
-  if ( fontId != -1 )
-    {
-      const QStringList families = QFontDatabase::applicationFontFamilies( fontId );
-      if ( !families.isEmpty() )
-        {
-          cached = families.at( 0 );
-          qDebug() << "US_ReporterGMP::reportFontFamily: embedded font loaded -- "
-                    << cached << " from " << candidatePaths;
-          return cached;
-        }
-    }
-
-  // Embedded font file wasn't found/loadable - fall back to asking for the
-  // family by name. This is best-effort only: if the target system doesn't
-  // have "DejaVu Sans[ Mono]" installed, Qt/fontconfig will substitute
-  // something else and the platform-dependent pagination drift can recur.
-  // (Ship the .ttf files with the installer to avoid relying on this path.)
-  qWarning() << "US_ReporterGMP::reportFontFamily: embedded font file not found"
-                " (looked in:" << candidatePaths << "); falling back to"
-                " requesting family by name:" << fallbackFamily
-             << "-- report pagination may not be fully OS-independent"
-                " until the font file is shipped with the application.";
-  cached = fallbackFamily;
-  return cached;
-}
-
-void US_ReporterGMP::printDocument(QPrinter& printer, QTextDocument* doc) //, QWidget* parentWidget)
-{
-  int textMargins = 12; // in millimeters
-  //int textMargins = 0; // in millimeters
-  
-  QPainter painter( &printer );
-  QSizeF pageSize = printer.pageLayout().paintRectPixels( printer.resolution() ).size(); // page size in pixels
-  // Calculate the rectangle where to lay out the text
-  const double tm = mmToPixels(printer, textMargins);
-  const qreal footerHeight = painter.fontMetrics().height();
-  const QRectF textRect(tm, tm, pageSize.width() - 2 * tm, pageSize.height() - 2 * tm - footerHeight);
-  qDebug() << "textRect=, width, height: " << textRect << textRect.width() << textRect.height();
-  qDebug() << "footerHeigh: " << footerHeight;
-  doc->setPageSize(textRect.size());
-  
-  const int pageCount = doc->pageCount();
-  // QProgressDialog dialog( QObject::tr( "Printing" ), QObject::tr( "Cancel" ), 0, pageCount, parentWidget );
-  // dialog.setWindowModality( Qt::ApplicationModal );
-  gmp_stage( 4, tr( "Creating PDF report" ), tr( "Rendering PDF pages..." ), pageCount );
-  qApp->processEvents();
-  
-  bool firstPage = true;
-  for (int pageIndex = 0; pageIndex < pageCount; ++pageIndex)
-    {
-       progress_msg->setLabelText( tr( "Rendering PDF page %1 of %2..." ).arg( pageIndex + 1 ).arg( pageCount ) );
-       progress_msg->setValue( pageIndex );
-
-       if ( !firstPage )
-       {
-          // immediately before newPage, set new margins:
-          // printer.setPageMargins(0, -15, 0, -15, QPrinter::Millimeter);
-          printer.newPage();
-       }
-
-      paintPage( printer, pageIndex, pageCount, &painter, doc, textRect, footerHeight );
-      firstPage = false;
-    }
-
-    progress_msg->setValue( progress_msg->maximum() );
-    qApp->processEvents();
+  return US_GmpReportPrinter::fontFamily( monospace );
 }
 
 
-void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
-			       QPainter* painter, QTextDocument* doc,
-			       const QRectF& textRect, qreal footerHeight )
-{
-  int borderMargins = 10;  // in millimeters
-  qDebug() << "Printing page" << pageNumber;
-  const QSizeF pageSize = printer.pageLayout().fullRectPixels( printer.resolution() ).size();
-  qDebug() << "pageSize=" << pageSize;
-  qDebug() << "printerResolution=" << printer.resolution();
-  
-  // const double bm = mmToPixels(printer, borderMargins);
-  // const QRectF borderRect(bm, bm, pageSize.width() - 2 * bm, pageSize.height() - 2 * bm);
-  //painter->drawRect(borderRect);
-  
-  painter->save();
-  
-  // textPageRect is the rectangle in the coordinate system of the QTextDocument, in pixels,
-  // and starting at (0,0) for the first page. Second page is at y=doc->pageSize().height().
-  const QRectF textPageRect(0, pageNumber * doc->pageSize().height(), doc->pageSize().width(), doc->pageSize().height());
-  // Clip the drawing so that the text of the other pages doesn't appear in the margins
-  //painter->setClipRect(textRect);
-  // Translate so that 0,0 is now the page corner
-  painter->translate(0, -textPageRect.top());
-  // Translate so that 0,0 is the text rect corner
-  painter->translate(textRect.left(), textRect.top());
 
-
-  qDebug() << "Painter's settings: font, metrics -- "
-	   << painter->fontInfo().family()
-	   << painter->fontInfo().pointSizeF()
-	   << painter->fontInfo().pointSize();
-  
-  doc->drawContents(painter,textPageRect); //add second params, OR it appears to draw full QTextDoc.... (huge sizes)
-  painter->restore();
-  
-  // Footer: e-Signer comment && page number
-  QRectF footerRect = textRect;
-  footerRect.setTop(textRect.bottom());
-  footerRect.setHeight( 1*footerHeight ); //will a parameter on #of lines (footer height, depending on # reviewers...)
-  //test below
-  //footerRect.setHeight( 4*footerHeight ); //will a parameter on #of lines (footer height, depending on # reviewers...)
-  //end test
-
-  painter->setPen(Qt::blue);
-  QFont pfont = painter -> font();
-  qDebug() << "Paint page: painter: pixelSize(), pointSize() -- "
-	   << pfont. pixelSize()
-	   << pfont. pointSize();
-  int original_pfont_size = pfont. pointSize();
-  pfont. setPointSize( int ( original_pfont_size * 0.8 ) );
-  painter-> setFont(pfont);
-
-  QString init_footer;
-  init_footer = auto_mode ?  "Not e-Signed/Not Reviewed..." : "Custom Report";
-  //painter->drawText(footerRect, Qt::AlignLeft, QObject::tr("Not e-Signed/Not Reviewed..." ));
-  painter->drawText(footerRect, Qt::AlignLeft, init_footer );
-    //test below
-  //painter->drawText(footerRect, Qt::AlignLeft, QObject::tr("Not e-Signed/Not Reviewed...\nNot e-Signed/Not Reviewed...\nNot e-Signed/Not Reviewed...\nNot e-Signed/Not Reviewed..." ));
-  //end test
-  painter->drawText(footerRect, Qt::AlignVCenter | Qt::AlignRight, QObject::tr("Page %1/%2").arg(pageNumber+1).arg(pageCount));
-
-  // Footer: page number or "end"
-  // if (pageNumber == pageCount - 1)
-  //   painter->drawText(footerRect, Qt::AlignLeft, QObject::tr("Footer to be passed by e-Signers"));
-  // else
-  //   painter->drawText(footerRect, Qt::AlignVCenter | Qt::AlignRight, QObject::tr("Page %1/%2").arg(pageNumber+1).arg(pageCount));
-  
-  //and restore painter's font:
-  pfont. setPointSize( original_pfont_size );
-  painter-> setFont(pfont);
-}
 
 
 // Whether the database has the results procedures: an unknown report ID
@@ -13254,7 +13131,7 @@ void US_ReporterGMP::get_current_date()
 void US_ReporterGMP::assemble_parts( QString & html_str )
 {
   //info on failed analyses
-  html_str += html_failed;
+  html_str += US_GmpReportMarkers::start( "failed_missing_models" ) + html_failed;
   
   QMap < QString, bool >::iterator top;
   for ( top = genMask_edited.ShowReportParts.begin(); top != genMask_edited.ShowReportParts.end(); ++top )
@@ -13262,42 +13139,42 @@ void US_ReporterGMP::assemble_parts( QString & html_str )
       qDebug() << "QMap key, val -- " << top.key() << top.value();
       
       if ( top.key().contains("General") && top.value() )
-    	html_str += html_general;
+    	html_str += US_GmpReportMarkers::start( "general_settings" ) + html_general;
       if ( top.key().contains("Rotor") && top.value() )
-    	html_str += html_lab_rotor;
+    	html_str += US_GmpReportMarkers::start( "lab_rotor" ) + html_lab_rotor;
       if ( top.key().contains("Operator") && top.value() )
-    	html_str += html_operator;
+    	html_str += US_GmpReportMarkers::start( "instrument_and_signers" ) + html_operator;
       if ( top.key().contains("Speed") && top.value() )
-    	html_str += html_speed;
+    	html_str += US_GmpReportMarkers::start( "speed_parameters" ) + html_speed;
       if ( top.key().contains("Cell") && top.value() )
-    	html_str += html_cells;
+    	html_str += US_GmpReportMarkers::start( "cell_centerpieces" ) + html_cells;
 
       if ( top.key().contains("Solutions") && top.value() )
-	html_str += html_solutions;
+	html_str += US_GmpReportMarkers::start( "solutions" ) + html_solutions;
           
       if ( top.key().contains("Optical Systems") && top.value() )
-    	html_str += html_optical;      
+    	html_str += US_GmpReportMarkers::start( "optical_systems" ) + html_optical;      
       if ( top.key().contains("Ranges") && top.value() )
-    	html_str += html_ranges;
+    	html_str += US_GmpReportMarkers::start( "ranges" ) + html_ranges;
 
       if ( expType == "VELOCITY")
 	{
 	  if ( top.key().contains("Scan Counts") && top.value() )
-	    html_str += html_scan_count;
+	    html_str += US_GmpReportMarkers::start( "scan_counts" ) + html_scan_count;
 	}
       
       //Analysis
       if ( top.key().contains("Analysis Profile") && top.value() )
     	{
 	  if ( genMask_edited.has_anagen_items ) 
-	    html_str += html_analysis_profile;
+	    html_str += US_GmpReportMarkers::start( "analysis_profile_general" ) + html_analysis_profile;
      // 2DSA Controls: VELOCITY and VELOCITY-MWL (MWL runs use the same
      // 2DSA Analysis Profile controls)
      if ( expType == "VELOCITY" || expType == "VELOCITY-MWL" )
      {
         if ( genMask_edited.has_ana2dsa_items )
         {
-           html_str += html_analysis_profile_2dsa;
+           html_str += US_GmpReportMarkers::start( "analysis_profile_2dsa" ) + html_analysis_profile_2dsa;
         }
      }
      // PCSA Controls: VELOCITY only
@@ -13305,7 +13182,7 @@ void US_ReporterGMP::assemble_parts( QString & html_str )
      {
         if ( genMask_edited.has_anapcsa_items )
         {
-           html_str += html_analysis_profile_pcsa;
+           html_str += US_GmpReportMarkers::start( "analysis_profile_pcsa" ) + html_analysis_profile_pcsa;
         }
      }
       }
