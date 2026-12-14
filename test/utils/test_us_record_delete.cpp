@@ -591,7 +591,7 @@ TEST_F( ProjectDeleteDesktop, TheLegacyDeleteProjectStatus556IsReportedInUse )
    EXPECT_EQ( 42, project.projectID );
 }
 
-TEST_F( ProjectDeleteDesktop, ALegacyServerBehavesAsBeforeAndAnUnstoredProjectIsReportedAsMissing )
+TEST_F( ProjectDeleteDesktop, ALegacyServerAndAnUnstoredProjectBehaveAsBefore )
 {
    Script     legacy;
    US_Project project;
@@ -614,12 +614,23 @@ TEST_F( ProjectDeleteDesktop, ALegacyServerBehavesAsBeforeAndAnUnstoredProjectIs
 
    Script unstored;
    unstored.atomicServer();
+   unstored.noRows << "get_projectID_from_GUID";
    US_Project fromDisk;
    fromDisk.projectGUID = kKey;
    fromDisk.saveStatus  = US_Project::HD_ONLY;
-   EXPECT_EQ( IUS_DB2::NO_PROJECT, fromDisk.deleteFromDB( &unstored.db, &report, nullptr ) );
-   EXPECT_FALSE( report.deleted );
-   EXPECT_EQ( US_Project::HD_ONLY, fromDisk.saveStatus );
+   EXPECT_EQ( IUS_DB2::OK, fromDisk.deleteFromDB( &unstored.db, &report, nullptr ) );
+   EXPECT_TRUE( report.deleted );
    EXPECT_FALSE( unstored.called( "delete_project_atomic" ) );
    EXPECT_FALSE( unstored.called( "delete_project" ) );
+
+   // A lookup that answers OK without a row is NO_PROJECT, as in the legacy delete
+   Script odd;
+   odd.atomicServer();
+   US_Project oddProject;
+   oddProject.projectGUID = kKey;
+   EXPECT_EQ( static_cast<int>( IUS_DB2::NO_PROJECT ), oddProject.deleteFromDB( &odd.db, &report, nullptr ) );
+   EXPECT_FALSE( odd.called( "delete_project_atomic" ) );
+
+   US_Project none;
+   EXPECT_EQ( static_cast<int>( IUS_DB2::NOT_CONNECTED ), none.deleteFromDB( nullptr, &report, nullptr ) );
 }
