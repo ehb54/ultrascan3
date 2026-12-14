@@ -357,7 +357,7 @@ void US_Analysis_auto::initPanel( QMap < QString, QString > & protocol_details )
       //was only done on the GMP-report side, which is why legends looked
       //right there but showed raw tokens here.
       QString abde_proto_xml;
-      US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID, &abde_proto_xml, NULL, db.get() );
+      US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID, &abde_proto_xml, nullptr, db.get() );
       QXmlStreamReader abde_proto_xmli( abde_proto_xml );
       US_RunProtocol currProto_abde;
       currProto_abde.fromXml( abde_proto_xmli );
@@ -3116,7 +3116,7 @@ QMap<QString, QString> US_Analysis_auto::read_run_params( QString f_name_c )
 
    US_RunProtocol currProto;
    QString        xmlstr( "" );
-   US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID, &xmlstr, NULL, db.get() );
+   US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID, &xmlstr, nullptr, db.get() );
    QXmlStreamReader xmli( xmlstr );
    currProto.fromXml( xmli );
 

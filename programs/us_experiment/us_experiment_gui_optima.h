@@ -1005,7 +1005,7 @@ class US_ExperGuiUpload : public US_WidgetsDialog
   void    submitExperiment_confirm_dataDisk( void );
       void    clearData_protDev( void );
 
-      void    read_optima_machines( IUS_DB2* = 0 );
+      void    read_optima_machines( IUS_DB2* = nullptr );
       void    submitExperiment( void );  // Submit the experiment
       void    submitExperiment_protDev( void );  // Submit the experiment when US_ProtDev
       void    submitExperiment_dataDisk( void );  

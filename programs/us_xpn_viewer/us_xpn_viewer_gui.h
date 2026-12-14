@@ -416,7 +416,7 @@ class US_XpnDataViewer : public US_Widgets
      void   help           ( void )
      { showHelp.show_help( "xpn_viewer.html" ); };
 
-     void read_optima_machines( IUS_DB2* = 0 );        //New
+     void read_optima_machines( IUS_DB2* = nullptr );  //New
      void changeOptima ( int );                        //New
      void selectOptimaByName_auto( QString );          //New
      void test_optima_connection( void );              //New

@@ -129,7 +129,7 @@ int US_MrecsLoader::load_mrecs( VEC_MRECS& mrecs, int index )
                   tr( "DB Connection Problem" ),
                   tr( "There was an error connecting to the database:\n" )
                   + dbP->lastError() );
-            dbP = NULL; // so the next call connects again
+            dbP = nullptr; // so the next call connects again
             return rc;
          }
       }
@@ -307,7 +307,7 @@ qDebug() << "listall" << listall << "listdesc listedit" << listdesc << listedit;
                   tr( "DB Connection Problem" ),
                   tr( "There was an error connecting to the database:\n" )
                   + dbP->lastError() );
-            dbP = NULL; // so the next call connects again
+            dbP = nullptr; // so the next call connects again
             return;
          }
       }
@@ -839,7 +839,7 @@ void US_MrecsLoader::delete_mrecs()
                   tr( "DB Connection Problem" ),
                   tr( "There was an error connecting to the database:\n" )
                   + dbP->lastError() );
-            dbP = NULL; // so the next call connects again
+            dbP = nullptr; // so the next call connects again
             return;
          }
       }
