@@ -6,6 +6,9 @@
 #include <QMutexLocker>
 #include <QObject>
 
+#ifndef NO_DB
+#include "us_crypto.h"
+#endif
 #include "us_db2.h"
 #include "us_global.h"
 #include "us_level_authorization.h"
@@ -63,6 +66,39 @@ class InProcessStore : public US_Session::Store
       QString                           value;
       bool                              locked = false;
 };
+
+bool isLatin1( const QString& text )
+{
+   return QString::fromLatin1( text.toLatin1() ) == text;
+}
+
+// Whether every saved AES-GCM database password decrypts with the password; true when there are none.
+bool savedCredentialsOpenWith( const QString& password )
+{
+#ifdef NO_DB
+   Q_UNUSED( password )
+   return true;
+#else
+   QList<QStringList> records = US_Settings::databases();
+   records << US_Settings::defaultDB();
+   for ( const QStringList& record : records )
+   {
+      // Fields 4 and 5 hold the database password; earlier releases kept the investigator's on an older key.
+      const QString cipher = record.value( 4 );
+      const QString meta   = record.value( 5 );
+      // Salt, IV and tag: 44 bytes; the AES-CBC format carries a 16 byte IV.
+      if ( cipher.isEmpty() || meta.size() != 88 )
+      {
+         continue;
+      }
+      if ( US_Crypto::decrypt( cipher, password, meta ).isEmpty() )
+      {
+         return false;
+      }
+   }
+   return true;
+#endif
+}
 } // namespace
 
 US_Session* US_Session::override_session = nullptr;
@@ -105,8 +141,7 @@ bool US_Session::isHashFormatKnown()
 
 QString US_Session::unstorableReason( const QString& password )
 {
-   // toLatin1() turns each character outside Latin-1 into '?'.
-   if ( QString::fromLatin1( password.toLatin1() ) != password )
+   if ( !isLatin1( password ) )
    {
       return QObject::tr( "The password can only use Latin-1 characters." );
    }
@@ -254,7 +289,12 @@ US_Session::Result US_Session::confirm( const QString& reason, const QString& ca
 bool US_Session::matches( const QString& candidate ) const
 {
    const QByteArray stored = US_Settings::UltraScanPW();
-   return !stored.isEmpty() && isHashFormatKnown() && hashOf( candidate ) == stored;
+   if ( stored.isEmpty() || !isHashFormatKnown() || hashOf( candidate ) != stored )
+   {
+      return false;
+   }
+   // The hash identifies only a Latin-1 password without '?'; others must also open any saved credentials.
+   return ( isLatin1( candidate ) && !candidate.contains( QLatin1Char( '?' ) ) ) || savedCredentialsOpenWith( candidate );
 }
 
 void US_Session::storeMasterPassword( const QString& password )

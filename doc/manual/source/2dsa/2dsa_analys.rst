@@ -122,6 +122,8 @@ Fitting Analysis Process:
     - Click to visualize the :ref:`normalized grid plot <norm_grid_plot>` of the 2DSA s–f/f0 grid.
   * - **Norm Tolerance:**
     - Select the normalization tolerance of the grid. 
+  * - **Show Grid**
+    - Open the 2-D Spectrum Analysis Grid viewer to inspect subgrids, fit task inputs/results, **Fit Results** overlays, and final fit optimality. Selecting a completed task and clicking **Show Task Residuals** recomputes the task and opens a labelled Task Data/Residuals Viewer with a **Species Breakdown** section (showing each fitted species' full signal ``c*a``, noise-cancelled signal ``c*(a - center(a))``, fit-visible signal ``c*center(a)``, residual without the species ``r + c*center(a)``, noise shares, and an **All Species** summary table).
   * - **Status Information:**
     - The text box here is continually updated with summaries of analysis activity and iteration results.
 
