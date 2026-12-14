@@ -115,6 +115,8 @@ DbgLv(1) << "2P(2dsaProc): start_fit()";
    orig_sols.clear();
    itvaris  .clear();
    ical_sols.clear();
+   task_recs.clear();
+   rec_dset.reset();
 
    // Debug settings to investigate the merging of task results:
    //  "2DSA-OrderedMerge"   merge results in task order, not arrival order;
@@ -446,6 +448,8 @@ void US_2dsaProcess::clear_data()
    ord_results.clear();
    orig_sols.clear();
    ical_sols.clear();
+   task_recs.clear();
+   rec_dset.reset();
    wdata .scanData.clear();
    sdata .scanData.clear();
    sdata1.scanData.clear();
@@ -480,6 +484,7 @@ DbgLv(1) << "2P:FC:  abort" << abort;
    wtask.iter              = r_iter;
    wtask.state             = READY;
    wtask.dsets    = dsets;
+   wtask.simcache = simcache;    // (not submitted by submit_job)
    wtask.csolutes.clear();
    wtask.ti_noise.clear();
    wtask.ri_noise.clear();
@@ -509,6 +514,9 @@ DbgLv(1) << "2P:FC:  szSoluC" << c_solutes[ depth ].size();
 //DbgLv(1) << "norm_size_final_compute" << wtask.isolutes.size() << wtask.Anorm.size();
 
    c_solutes[ depth ].clear();
+
+   // Record the final task input for grid visualization
+   record_task( wtask, true );
 
    WorkerThread2D* wthr = new WorkerThread2D( this );
 
@@ -548,6 +556,7 @@ DbgLv(1) << "2P:PF: abort" << abort;
       c_solutes << QVector< US_Solute >();
 
    c_solutes[ maxdepth ] =  wresult.csolutes;  // final iter calc'd solutes
+   record_result( wresult, true );
    int nsolutes = c_solutes[ maxdepth ].size();
 
    QVector< double > tinvec( npoints,  0.0 );
@@ -1167,6 +1176,8 @@ DbgLv(1) << "PJ:DA DTOT" << dtot << "thr,tsk,ncso" << thrn << taskx << nrcso
    if ( abort )                    // Abort if so flagged
       return;
 
+   record_result( wresult, false );
+
    if ( ord_merge )
    {  // Debug mode:  merge results in task order
       process_ordered( wresult );
@@ -1393,6 +1404,9 @@ DbgLv(1) << "QT: taskx" << taskx << " isolutes size tot" << nrisols << ntisols;
    tkdepths << depth;              // record work task depth
 
    job_queue << wtask;             // put the task on the queue
+
+   // Record the task input for grid visualization
+   record_task( wtask, false );
 
    if ( tkdepths.count( depth ) == 1 )
    {  // if first task at this depth, report it
@@ -1715,6 +1729,8 @@ void US_2dsaProcess::requeue_tasks()
    ical_sols.clear();
    tkdepths.clear();
    job_queue.clear();
+   task_recs.clear(); // Keep the task records of this model only
+   rec_dset.reset();  //  (with the data and parameters of this model)
 
    // Its first iteration runs the subgrids of start_fit(), noise included,
    //  so its progress estimate is the one start_fit() made
@@ -1884,6 +1900,64 @@ DbgLv(0) << "MCk:MEM: *** AvailPercent < 10 ***";
    return stopfit;
 }
 
+
+// Record the results of a completed task for grid visualization
+void US_2dsaProcess::record_result( const WorkPacket2D& wresult, bool final )
+{
+   for ( int ii = task_recs.size() - 1; ii >= 0; ii-- )
+   {
+      US_2dsaTaskRecord& trec = task_recs[ ii ];
+
+      if ( trec.done  ||  trec.final != final  ||  trec.iter != r_iter )
+         continue;
+
+      if ( final  ||
+           ( trec.depth == wresult.depth  &&  trec.taskx == wresult.taskx ) )
+      {
+         trec.csolutes.clear();
+
+         for ( int jj = 0; jj < wresult.csolutes.size(); jj++ )
+         {
+            if ( wresult.csolutes[ jj ].c > 0.0 )
+               trec.csolutes << wresult.csolutes[ jj ];
+         }
+
+         trec.variance  = wresult.sim_vals.variance;
+         trec.ti_noise  = wresult.ti_noise;
+         trec.ri_noise  = wresult.ri_noise;
+         trec.done      = true;
+         emit task_recorded();
+         break;
+      }
+   }
+}
+
+// Record a queued task (input solutes) for grid visualization
+void US_2dsaProcess::record_task( const WorkPacket2D& wtask, bool final )
+{
+   if ( ! rec_dset )
+   {  // The data and simulation parameters of this model's tasks, so that
+      //  a task can be computed again (for its residuals)
+      rec_dset       = std::make_shared< SS_DATASET >( *dsets[ 0 ] );
+   }
+
+   US_2dsaTaskRecord trec;
+   trec.iter      = r_iter;
+   trec.depth     = wtask.depth;
+   trec.taskx     = wtask.taskx;
+   trec.mmtype    = mmtype;
+   trec.mmiter    = mm_iter;
+   trec.noisf     = wtask.noisf;
+   trec.typeref   = wtask.typeref;
+   trec.final     = final;
+   trec.done      = false;
+   trec.variance  = 0.0;
+   trec.isolutes  = wtask.isolutes;
+   trec.dset      = rec_dset;
+   trec.simcache  = simcache;
+   task_recs << trec;
+   emit task_recorded();
+}
 
 // Maximum solutes of a merge task:  debug override or task solutes maximum
 int US_2dsaProcess::merge_limit()
