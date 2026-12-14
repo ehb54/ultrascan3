@@ -14,6 +14,9 @@
 #include <QPdfWriter>
 #include <QPrinter>
 #include <QTimer>
+#include <QProcess>
+#include <QCryptographicHash>
+#include <QTemporaryDir>
 #include <QUuid>
 
 #include <memory>
@@ -4000,6 +4003,7 @@ void US_ReporterGMP::generate_report( void )
   // An automatic report prints the results checksum and stores the results
   // only on a database that has the results procedures; it is kept either way.
   results_storable = auto_mode && results_procedures_exist();
+  read_custom_report_state();
 
   int msg_range = currProto.rpSolut.nschan + 5;
 
@@ -12123,7 +12127,12 @@ void US_ReporterGMP::write_pdf_report( void )
      qWarning() << "US_ReporterGMP: " << print_error;
   }
 
-  if ( !report_bundle_dir.isEmpty() )
+  // A custom run's report is laid out in the LIMS from this bundle.
+  QTemporaryDir custom_bundle;
+  const QString bundle_dir = !report_bundle_dir.isEmpty() ? report_bundle_dir
+                             : custom_template_version > 0 ? custom_bundle.path() + "/bundle"
+                                                           : QString();
+  if ( !bundle_dir.isEmpty() )
   {
      QJsonObject metadata{ { "autoflow_id", AutoflowID_auto },
                            { "run_name", FullRunName_auto },
@@ -12135,10 +12144,22 @@ void US_ReporterGMP::write_pdf_report( void )
                            { "footer", auto_mode ? "Not e-Signed/Not Reviewed..." : "Custom Report" } };
      QString bundle_error;
      if ( !US_GmpReportBundle::capture( report_marked_html, dirName, report_results_json, metadata )
-              .write( report_bundle_dir, dirName, bundle_error ) )
+              .write( bundle_dir, dirName, bundle_error ) )
      {
         qWarning() << "US_ReporterGMP: the report bundle was not written: " << bundle_error;
+        if ( auto_mode && custom_template_version > 0 )
+        {
+           QMessageBox::warning( this, tr( "Custom Report Not Prepared" ),
+                                 tr( "The report data could not be written:\n%1\n\nNothing was saved." ).arg( bundle_error ) );
+           return;
+        }
      }
+  }
+
+  if ( auto_mode && custom_template_version > 0 )
+  {
+     prepare_custom_report( bundle_dir );
+     return;
   }
 
   if ( auto_mode )
@@ -12319,6 +12340,111 @@ bool US_ReporterGMP::results_procedures_exist( void )
    }
    const int status = db->statusQuery( QStringList() << "download_gmpReportData_results" << "0" );
    return status == US_DB2::NOROWS || status == US_DB2::OK;
+}
+
+// The run's custom layout while its report is pending; a database without
+// custom layouts, or a standard or published run, gives 0.
+void US_ReporterGMP::read_custom_report_state( void )
+{
+   custom_template_version = 0;
+   custom_input_id         = 0;
+   custom_prepared         = false;
+   if ( !auto_mode )
+   {
+      return;
+   }
+   auto db = US_DBProvider::open();
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      return;
+   }
+   db->query( QStringList() << "gmp_custom_report_state" << AutoflowID_auto );
+   if ( db->lastErrno() != US_DB2::OK || !db->next() )
+   {
+      return;
+   }
+   const QString state = db->value( 2 ).toString();
+   if ( state == "AWAITING_INPUT" || state == "PREPARING" )
+   {
+      custom_template_version = db->value( 1 ).toInt();
+      custom_input_id         = db->value( 3 ).toInt();
+   }
+}
+
+// Stores the bundle and results for the LIMS, where the analyst previews and
+// submits the run's official report; nothing is published or signed here.
+void US_ReporterGMP::prepare_custom_report( const QString& bundleDir )
+{
+   const auto refuse = [ this ]( const QString& why )
+   {
+      QMessageBox::warning( this, tr( "Custom Report Not Prepared" ), why + tr( "\n\nNothing was saved." ) );
+   };
+   if ( report_results_json.isEmpty() )
+   {
+      refuse( tr( "The report has no results to store." ) );
+      return;
+   }
+   QTemporaryDir work;
+   const QString archive = work.path() + "/bundle.tar";
+   QProcess      tar;
+   tar.start( "tar", QStringList() << "-cf" << archive << "-C" << bundleDir << "." );
+   QFile packed( archive );
+   if ( !tar.waitForFinished( 300000 ) || tar.exitCode() != 0 || !packed.open( QIODevice::ReadOnly ) )
+   {
+      refuse( tr( "The report data could not be packed:\n%1" ).arg( QString::fromUtf8( tar.readAllStandardError() ) ) );
+      return;
+   }
+   const QByteArray bundle = packed.readAll();
+   const auto       sha    = []( const QByteArray& b )
+   { return QString::fromLatin1( QCryptographicHash::hash( b, QCryptographicHash::Sha256 ).toHex() ); };
+
+   const QStringList call = QStringList()
+                            << "gmp_custom_report_prepare_base64" << QUuid::createUuid().toString( QUuid::WithoutBraces )
+                            << AutoflowID_auto << QString::number( custom_template_version )
+                            << QString::number( custom_input_id ) << FullRunName_auto << ProtocolName_auto
+                            << QString::fromLatin1( bundle.toBase64() ) << sha( bundle )
+                            << QString::fromLatin1( report_results_json.toBase64() ) << sha( report_results_json )
+                            << QString( "us_reporter_gmp %1" ).arg( US_Version );
+   while ( true )
+   {
+      QApplication::setOverrideCursor( Qt::WaitCursor );
+      auto db = US_DBProvider::open( this );
+      QString error;
+      int     status = db->lastErrno();
+      if ( status == US_DB2::OK )
+      {
+         db->query( call );
+         status = db->lastErrno();
+         error  = db->next() ? db->value( 0 ).toString() : db->lastError();
+      }
+      else
+      {
+         error = db->lastError();
+      }
+      QApplication::restoreOverrideCursor();
+      if ( status == US_DB2::OK )
+      {
+         custom_prepared = true;
+         QMessageBox::information( this, tr( "Custom Report Prepared" ),
+                                   tr( "This run's official report uses a custom layout. Its report data was "
+                                       "saved for the LIMS: preview and submit the report on the LIMS Custom "
+                                       "Reports page.\n\nThe report is not published or signed until it is "
+                                       "submitted there." ) );
+         return;
+      }
+      // A reply from the procedure is final; a lost one is retried with the same operation ID.
+      if ( status != US_DB2::DBERROR )
+      {
+         refuse( tr( "gmp_custom_report_prepare returned %1: %2" ).arg( status ).arg( error ) );
+         return;
+      }
+      if ( QMessageBox::warning( this, tr( "Custom Report Not Prepared" ),
+                                 error + tr( "\n\nThe report data may have been saved. Try again now?" ),
+                                 QMessageBox::Retry | QMessageBox::Cancel ) != QMessageBox::Retry )
+      {
+         return;
+      }
+   }
 }
 
 //write GMP report to DB

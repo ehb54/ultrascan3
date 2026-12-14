@@ -249,6 +249,9 @@ class US_ReporterGMP : public US_Widgets
         QString report_marked_html; //!< the report HTML with its section markers, once the PDF is written
         QString report_bundle_dir;  //!< where to write the report bundle; empty for none
         bool results_storable = false; //!< The database has the results procedures (checked when a report starts)
+        int custom_template_version = 0; //!< the run's pending custom layout; 0 for the standard report
+        int custom_input_id = 0;         //!< the run's captured input that a new capture replaces; 0 for none
+        bool custom_prepared = false;    //!< the run's input was captured for the LIMS
         QMap<QString, QString>
                 integration_model_guids;     //!< Model GUID behind each stored integration value, by channel, wavelength and method
         QString html_failed;                 //!< Failed HTML string
@@ -380,6 +383,8 @@ class US_ReporterGMP : public US_Widgets
         void write_pdf_report(void); //!< Write PDF report
         void remove_files_by_mask(QString, QStringList); //!< Remove files by mask
         void write_gmp_report_DB(QString, QString); //!< Write GMP report to DB
+        void read_custom_report_state(); //!< Sets custom_template_version and custom_input_id
+        void prepare_custom_report(const QString& bundleDir); //!< Captures a custom run's input for the LIMS
         bool                   results_procedures_exist( void );      //!< Whether the database has the results procedures
         QString display_scan_excls( QList<int>, QList<int>, QList<int>, int, bool&, QString );
         
