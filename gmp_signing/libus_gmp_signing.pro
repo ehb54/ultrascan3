@@ -8,3 +8,11 @@ TARGET       = us_gmp_signing
 
 HEADERS      = $$files(*.h)
 SOURCES      = $$files(*.cpp)
+
+# qpdf appends signature pages to a base PDF report; without it such reports
+# are refused before signing.
+packagesExist( libqpdf ) {
+  CONFIG    += link_pkgconfig
+  PKGCONFIG += libqpdf
+  DEFINES   += US3_HAVE_QPDF
+}
