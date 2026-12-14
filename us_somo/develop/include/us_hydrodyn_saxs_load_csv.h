@@ -68,7 +68,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Load_Csv : public QDialog
       QCheckBox   *cb_run_best_fit;
       QCheckBox   *cb_use_SDs_for_fitting;
       QCheckBox   *cb_clear_plot_first;
-      QLabel      *lbl_nnls_target;
+      QLineEdit   *le_nnls_target;
 
       QPushButton *pb_select_all;
       QPushButton *pb_select_target;
