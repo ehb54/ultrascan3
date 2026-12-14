@@ -980,7 +980,7 @@ void US_MPI_JobConfig::validate()
    static const DebugKnob DEBUG_KNOBS[] = { { "g_redo_inc", true, true },      { "base_sig", false, false },
                                             { "fail_load_rank", true, false }, { "SimCacheMB", true, false },
                                             { "SimCacheLimitMB", true, true }, { "SimCacheStress", true, false },
-                                            { "NodeSplit", true, true } };
+                                            { "NodeSplit", true, true },       { "2DSA-MergePool", true, true } };
 
    for ( const DebugKnob& knob : DEBUG_KNOBS )
    {

@@ -315,6 +315,14 @@ class US_MPI_Analysis : public QObject
         int           job_seq_next = 0; //!< Next 2DSA job sequence number
         QVector<int>  worker_seq;       //!< Sequence number of worker's job
 
+        // Debug controls of 2DSA result merging
+        bool ord_merge = false;          //!< Merge results by depth in task order
+        int  pool_set  = 0;              //!< Debug merge pool size (0=none)
+        int  pool_lim  = 0;              //!< Working merge pool size override
+        QVector< int > ord_ntasks;       //!< Tasks queued at each depth
+        QList< QMap< int, QVector< US_Solute > > > ord_results;
+                                         //!< Task results by depth, job seq
+
         //! \class Bucket
         //! \brief Class representing a bucket for genetic algorithm.
         class Bucket
@@ -512,6 +520,9 @@ class US_MPI_Analysis : public QObject
         bool                   job_pending_before( int, int );
         bool                   job_pending_at( int );
         void     process_solutes   ( int&, int&, QVector< US_Solute >& );
+        void     process_ordered   ( int, int, QVector< US_Solute >& );
+        void     reset_merge       ( void );
+        int      merge_limit       ( void );
         void     dset_matrices     ( int, int*,
                                      QVector< double >&, QVector< double >&,
                                      QVector< int >& );
