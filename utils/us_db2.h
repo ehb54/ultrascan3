@@ -198,7 +198,7 @@ public:
     /*! \brief Like statusQueryRow(), and when the status is zero also returns
         the rows of the next result set in \a rows.
     */
-    int      statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override;
+    int statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override;
 
     //! \brief Runs the authenticated CALL and leaves the first result set unread.
     void                         resultQuery( const QStringList& arguments ) override;

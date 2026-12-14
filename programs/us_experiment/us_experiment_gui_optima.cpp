@@ -7883,7 +7883,7 @@ if ( fromdisk )
    qDebug() << "Updated proto list: " << prentry;
 
    mainw->updateProtos( prentry );            // Update existing protocols list
-   if ( dbP != NULL )
+   if ( dbP != nullptr )
    { // The saved copy is the signed-in person's own protocol
       mainw->reviewed_protoID = idProt;
       mainw->reviewed_xml     = rpSubmt->us_xml;

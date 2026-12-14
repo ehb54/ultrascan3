@@ -84,26 +84,26 @@ class US_DataProcess : public QObject
 
        const US_DataDelete::Capabilities& deleteCaps( void );
 
-     private slots:
-        //! \brief Get the filename of a model record
-        //! \param desc Pointer to DataDesc object
-        //! \return Filename of the model record
-        QString get_model_filename( US_DataModel::DataDesc* desc );
+    private slots:
+       //! \brief Get the filename of a model record
+       //! \param desc Pointer to DataDesc object
+       //! \return Filename of the model record
+       QString get_model_filename( US_DataModel::DataDesc* desc );
 
-        //! \brief Get the filename of a model record
-        //! \param guid GUID of the model record
-        //! \return Filename of the model record
-        QString get_model_filename( QString guid );
+       //! \brief Get the filename of a model record
+       //! \param guid GUID of the model record
+       //! \return Filename of the model record
+       QString get_model_filename( QString guid );
 
-        //! \brief Get the filename of a noise record
-        //! \param desc Pointer to DataDesc object
-        //! \return Filename of the noise record
-        QString get_noise_filename( US_DataModel::DataDesc* desc );
+       //! \brief Get the filename of a noise record
+       //! \param desc Pointer to DataDesc object
+       //! \return Filename of the noise record
+       QString get_noise_filename( US_DataModel::DataDesc* desc );
 
-        //! \brief Get the filename of a noise record
-        //! \param guid GUID of the noise record
-        //! \return Filename of the noise record
-        QString get_noise_filename( QString guid );
+       //! \brief Get the filename of a noise record
+       //! \param guid GUID of the noise record
+       //! \return Filename of the noise record
+       QString get_noise_filename( QString guid );
 };
 
 #endif // US_DATA_PROCESS_H

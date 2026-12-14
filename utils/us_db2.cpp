@@ -881,7 +881,7 @@ static QStringList rowStrings( MYSQL_ROW row, unsigned int ncols )
    QStringList cols;
    for ( unsigned int ii = 0; ii < ncols; ii++ )
    {
-      cols << ( row[ii] != NULL ? QString::fromUtf8( row[ii] ) : QString() );
+      cols << ( row[ii] != nullptr ? QString::fromUtf8( row[ii] ) : QString() );
    }
    return cols;
 }
@@ -907,13 +907,13 @@ int US_DB2::statusQueryRow( const QStringList& arguments, QStringList& firstRow 
    if ( result )
    {
       row = mysql_fetch_row( result );
-      if ( row != NULL )
+      if ( row != nullptr )
       {
          firstRow = rowStrings( row, mysql_num_fields( result ) );
          db_errno = atoi( row[0] );
       }
       mysql_free_result( result );
-      result = NULL;
+      result = nullptr;
    }
 
    if ( db_errno != 0 )
@@ -924,7 +924,7 @@ int US_DB2::statusQueryRow( const QStringList& arguments, QStringList& firstRow 
          row   = mysql_fetch_row( result );
          error = ( row != NULL && row[0] != NULL ) ? row[0] : "";
          mysql_free_result( result );
-         result = NULL;
+         result = nullptr;
       }
    }
 
@@ -951,12 +951,12 @@ int US_DB2::statusQueryRows( const QStringList& arguments, QStringList& firstRow
       if ( result )
       {
          const unsigned int ncols = mysql_num_fields( result );
-         while ( ( row = mysql_fetch_row( result ) ) != NULL )
+         while ( ( row = mysql_fetch_row( result ) ) != nullptr )
          {
             rows << rowStrings( row, ncols );
          }
          mysql_free_result( result );
-         result = NULL;
+         result = nullptr;
       }
    }
 

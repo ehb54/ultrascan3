@@ -989,12 +989,12 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       bool         connected;   // We are Connected to the Optima
       QString      json_upl;    // JSON to upload
 
-      QString                             submission_id;  // Stable id of this submit attempt, reused on retry
-      QString                             submission_key; // Protocol, investigator and digest the id belongs to
-      int                                 accept_id = 0;  // Accepted-run id from the server, 0 if none was needed
+      QString                                submission_id;  // Stable id of this submit attempt, reused on retry
+      QString                                submission_key; // Protocol, investigator and digest the id belongs to
+      int                                    accept_id = 0;  // Accepted-run id from the server, 0 if none was needed
 
       // Accept a shared or delegated run on the server before anything is written
-      bool                                acceptSharedRun( void );
+      bool                                   acceptSharedRun( void );
 
       QMap<QString,QString> gmp_submitter_map;
 
