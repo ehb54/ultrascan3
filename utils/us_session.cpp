@@ -8,6 +8,8 @@
 
 #include "us_db2.h"
 #include "us_global.h"
+#include "us_level_authorization.h"
+#include "us_security_registry.h"
 #include "us_settings.h"
 
 namespace
@@ -311,7 +313,7 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase()
    {
       return current->open();
    }
-   return std::unique_ptr<IUS_DB2>( new US_DB2( masterKey() ) );
+   return securityProvider()->connect( US_Settings::defaultDB() );
 }
 
 void US_Session::setProvider( QSharedPointer<IUS_DBProvider> provider )
@@ -324,6 +326,69 @@ bool US_Session::hasProvider() const
 {
    QMutexLocker locked( &mutex );
    return !provider.isNull();
+}
+
+US_AuthenticationResult US_Session::resolveActor( IUS_DB2& db )
+{
+   // Ask outside the lock, so other threads do not wait on the server.
+   return securityProvider()->identify( db );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
+{
+   return securityProvider( US_Settings::defaultDB() );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QStringList& profile )
+{
+   QMutexLocker locked( &mutex );
+   if ( installed_security )
+   {
+      return installed_security;
+   }
+   // The environment overrides what is saved.
+   QString name = qEnvironmentVariable( "US_SECURITY_PROVIDER" );
+   if ( name.isEmpty() )
+   {
+      name = profile.value( 10 );
+   }
+   if ( name.isEmpty() )
+   {
+      name = US_Settings::securityProvider();
+   }
+   if ( name.isEmpty() )
+   {
+      name = QStringLiteral( "master-password" );
+   }
+   // Kept while configured, so what signIn() obtained is still there.
+   if ( !configured_security || name != configured_name )
+   {
+      configured_security = US_SecurityRegistry::create( name, this );
+      configured_name     = name;
+   }
+   return configured_security;
+}
+
+void US_Session::setSecurityProvider( QSharedPointer<IUS_SecurityProvider> provider )
+{
+   QMutexLocker locked( &mutex );
+   installed_security = provider;
+}
+
+QSharedPointer<IUS_AuthorizationProvider> US_Session::authorization()
+{
+   QMutexLocker locked( &mutex );
+   if ( authorization_provider )
+   {
+      return authorization_provider;
+   }
+   return QSharedPointer<IUS_AuthorizationProvider>( new US_LevelAuthorization );
+}
+
+void US_Session::setAuthorization( QSharedPointer<IUS_AuthorizationProvider> provider )
+{
+   QMutexLocker locked( &mutex );
+   authorization_provider = provider;
 }
 
 QByteArray US_Session::hashOf( const QString& password )

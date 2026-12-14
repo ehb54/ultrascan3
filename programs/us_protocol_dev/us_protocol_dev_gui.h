@@ -200,7 +200,7 @@ class US_InitDialogueGui : public US_WidgetsDialog
          * \brief Cleans up the run tables.
          * \param run_table The run table to clean up.
          */
-        void do_run_tables_cleanup( QMap< QString, QString > run_table );
+        bool do_run_tables_cleanup( QMap< QString, QString > run_table );
 
         /**
          * \brief Cleans up the run data.

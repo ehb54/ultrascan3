@@ -17,6 +17,7 @@
 #include "us_db2.h"
 #include "us_editor.h"
 #include "us_gmp_progress.h"
+#include "us_gmp_run_save.h"
 #include "us_gui_settings.h"
 #include "us_hardware.h"
 #include "us_investigator.h"
@@ -27,6 +28,7 @@
 #include "us_protocol_util.h"
 #include "us_rotor.h"
 #include "us_run_protocol.h"
+#include "us_run_protocol_save.h"
 #include "us_select_runs.h"
 #include "us_settings.h"
 #include "us_simparms.h"
@@ -934,6 +936,9 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       US_ConvertGui*    sdiag_convert;
 
    private:
+      US_GmpRunSave::KeyMemory gmpRunKeys;  // Request keys kept for retries
+      QList<US_RunProtocolSave::ReportEntry> pendingReports;  // Reports collected for the atomic save
+      US_RunProtocolSave::KeyMemory          protocolSaveKey; // Request key of the last atomic save
       US_ExperimentMain*   mainw;
       US_RunProtocol*       loadProto;  // Loaded RunProtocol controls pointer
       US_RunProtocol*       currProto;  // Current RunProtocol controls pointer
@@ -984,6 +989,13 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       bool         connected;   // We are Connected to the Optima
       QString      json_upl;    // JSON to upload
 
+      QString                             submission_id;  // Stable id of this submit attempt, reused on retry
+      QString                             submission_key; // Protocol, investigator and digest the id belongs to
+      int                                 accept_id = 0;  // Accepted-run id from the server, 0 if none was needed
+
+      // Accept a shared or delegated run on the server before anything is written
+      bool                                acceptSharedRun( void );
+
       QMap<QString,QString> gmp_submitter_map;
 
       QJsonObject absorbanceObject;
@@ -1005,14 +1017,20 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       void    submitExperiment_protDev( void );  // Submit the experiment when US_ProtDev
       void    submitExperiment_dataDisk( void );  
       bool    saveRunProtocol ( void );  // Save the Run Protocol
+      //! \brief Whether the profile can be saved; shows a message if not
+      bool    check_aprofile();
       bool    readAProfileBasicParms( QXmlStreamReader&, QMap<QString, QString>& );
 
-      void    saveReports ( US_AnaProfile* );  // Save the Reports
+      bool    atomicProtocolSave( void ); // The database saves a protocol with its profile in one call
+      int     saveProtocolAtomic( IUS_DB2*, US_RunProtocolSave::Report& ); // Save protocol, profile, reports
+      void    writeAprofileLocalFile( US_AnaProfile* );                    // Write the profile's local file if it has none
+
+      void    saveReports( US_AnaProfile*, bool );      // Save the Reports (collect them for the atomic save)
       int     writeReportToDB( QString, US_ReportGMP ); //Write ReportItems && Parent Report
       int     writeReportItemToDB( IUS_DB2*, QString, int, US_ReportGMP::ReportItem );
 
-      void    saveAnalysisProfile ( void );  // Save the Analysis Profile
-  
+      void    saveAnalysisProfile( bool ); // Save the Analysis Profile (collect it for the atomic save)
+
       bool    areReportMapsDifferent( US_AnaProfile, US_AnaProfile );
       bool    protocolToDataDisk( QStringList& );
       bool    samplesReferencesWvlsMatch( QStringList& );
@@ -1027,6 +1045,8 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       void    add_autoflow_record( QMap< QString, QString> &protocol_details );
       void    add_autoflow_record_protDev( QMap< QString, QString> &protocol_details );
       void    add_autoflow_record_dataDisk( QMap< QString, QString> &protocol_details );
+      bool    createGmpRun( US_GmpRunSave::Variant, QMap< QString, QString >& );
+      bool    fillGmpReview( IUS_DB2*, US_GmpRunSave::CreateRequest&, bool );
 
       void    do_accept_reviewers( QMap< QString, QString >& );
       void    cancel_reviewers( QMap< QString, QString >& );
@@ -1142,9 +1162,15 @@ class US_ExperimentMain : public US_Widgets
 
       US_RunProtocol  loadProto;   // Controls as loaded from an RP record
       US_RunProtocol  currProto;   // Current RunProtocol controls
-      US_AnaProfile   currAProf;   // Current AnaProfile controls
-      US_AnaProfile   loadAProf;   // Current AnaProfile controls
-  
+      US_AnaProfile                                   currAProf;   // Current AnaProfile controls
+      US_AnaProfile                                   loadAProf;   // Current AnaProfile controls
+
+      // The protocol as loaded for review, as stored
+      int                                             reviewed_protoID = 0;
+      QString                                         reviewed_xml;
+      bool                                            reviewed_shared = false;
+      QString                                         reviewed_owner;
+
       QPushButton* pb_next;
       QPushButton* pb_prev;
       QPushButton* pb_close;
@@ -1238,6 +1264,9 @@ class US_ExperimentMain : public US_Widgets
       void enable_data_disk_only();
 
       US_AnaProfile* get_aprofile( void );
+      //! \brief Whether the profile belongs to the current protocol
+      bool                    aprofile_usable();
+      void                    aprofile_saved_as( const US_RunProtocol& previous );
       US_AnaProfile* get_aprofile_loaded( void );
       void set_loadAProf ( US_AnaProfile );
       QMap< QString, QString> get_all_solution_names( void );

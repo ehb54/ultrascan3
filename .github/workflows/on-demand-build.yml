@@ -62,7 +62,7 @@ jobs:
       version:   ${{ steps.identity.outputs.version }}
       short_sha: ${{ steps.identity.outputs.short_sha }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 1

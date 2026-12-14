@@ -2,11 +2,13 @@
 #ifndef US_BUFFER_GUI_H
 #define US_BUFFER_GUI_H
 
-#include "us_extern.h"
-#include "us_widgets_dialog.h"
-#include "us_widgets.h"
 #include "us_buffer.h"
+#include "us_buffer_save.h"
+#include "us_record_delete.h"
+#include "us_extern.h"
 #include "us_help.h"
+#include "us_widgets.h"
+#include "us_widgets_dialog.h"
 
 #include "us_minimize.h"
 #include "us_extinction_gui.h"
@@ -99,6 +101,7 @@ class US_GUI_EXTERN US_BufferGuiSelect: public US_Widgets
       QStringList   descriptions;
       QStringList   GUIDs;
       QStringList   bufferIDs;
+      US_RecordDelete::Base delete_base;   //!< The revision of the selected stored buffer, for the delete
 
    private slots:
 
@@ -154,8 +157,8 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       //!                         buffer (for editing and adding new buffers)
       US_BufferGuiNew( int*, int*, US_Buffer* );
       //US_Extinction *w;
-      
-            
+
+
    signals:
       void newBufAccepted( void );  //! New buffer accepted
       void newBufCanceled( void );
@@ -171,6 +174,7 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       //! GUID of the buffer being created; kept across failed saves so a
       //!   retry updates anything already stored instead of adding a second buffer
       QString                             pendingGUID;
+      QString                             pendingKey;
 
       QPushButton*  pb_accept;
       QPushButton*  pb_spectrum;
@@ -264,6 +268,7 @@ class US_GUI_EXTERN US_BufferGuiEdit : public US_Widgets
 
       US_Buffer*    buffer;
       US_Buffer     orig_buffer;
+      US_BufferSave::Base edit_base;
 
       QPushButton*  pb_accept;
       QLineEdit*    le_descrip;

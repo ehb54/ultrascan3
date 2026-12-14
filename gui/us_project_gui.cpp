@@ -6,6 +6,7 @@
 #include "us_gui_settings.h"
 #include "us_investigator.h"
 #include "us_project.h"
+#include "us_project_save.h"
 #include "us_settings.h"
 
 US_ProjectGui::US_ProjectGui( 
@@ -239,6 +240,8 @@ void US_ProjectGui::resetAll( void )
 
    info.clear();
    project.clear();
+   loadedBase = US_ProjectSave::Base();
+   deleteBase = US_RecordDelete::Base();
 
    generalTab->lw_projects->clear();
    reset();
@@ -465,6 +468,8 @@ void US_ProjectGui::selectProject( QListWidgetItem* item )
    QString projectGUID = info[ ndx ].GUID;
 
    project.clear();
+   loadedBase = US_ProjectSave::Base();
+   deleteBase = US_RecordDelete::Base();
 
    int status = IUS_DB2::OK;
 
@@ -491,6 +496,13 @@ void US_ProjectGui::selectProject( QListWidgetItem* item )
       
       else if ( status != IUS_DB2::OK )
          db_error( db->lastError() );
+
+      else
+      {
+         loadedProject = project;
+         loadedBase    = US_ProjectSave::readBase( db.get(), projectID );
+         deleteBase    = US_RecordDelete::readBase( db.get(), US_RecordDelete::Project, projectID );
+      }
    }
 
    else
@@ -561,22 +573,14 @@ void US_ProjectGui::saveProject( void )
          return;
       }
 
-      int status = project.saveToDB( db.get() );
+      const US_ProjectSave::Report report
+         = US_ProjectSave::saveForDesktop( db.get(), project, &loadedProject, &loadedBase );
 
-      if ( status == IUS_DB2::NO_PROJECT )
+      if ( ! report.stored )
       {
-         QMessageBox::information( this,
-               tr( "Attention" ),
-               tr( "There was a problem saving the project to the database.\n" ) );
+         QMessageBox::warning( this, report.title, report.text );
          return;
       }
-
-      else if ( status != IUS_DB2::OK )
-      {
-         db_error( db->lastError() );
-         return;
-      }
-
    }
 
    else
@@ -615,19 +619,122 @@ void US_ProjectGui::deleteProject( void )
          return;
       }
 
-      project.deleteFromDB( db.get() );
+      // Deleting a project unlinks its experiments, so refuse while any remain
+      QStringList runIDs;
+      int         status = project.linkedExperiments( db.get(), runIDs );
+
+      if ( status == IUS_DB2::DBERROR )
+      {
+         QMessageBox::warning( this,
+                               tr( "Project Not Deleted" ),
+                               tr( "Could not check whether any experiments are linked to\n"
+                                   "project \"%1\", so it was not deleted.\n\n"
+                                   "The database may need its stored procedures updated.\n\n%2" )
+                                  .arg( project.projectDesc, db->lastError() ) );
+         return;
+      }
+
+      if ( status != IUS_DB2::OK )
+      {
+         db_error( db->lastError() );
+         return;
+      }
+
+      if ( !runIDs.isEmpty() )
+      {
+         inUseWarning( runIDs );
+         return;
+      }
+
+      if ( !confirmDelete() )
+      {
+         return;
+      }
+
+      US_RecordDelete::Report report;
+      status     = project.deleteFromDB( db.get(), &report, &deleteBase );
+      deleteBase = US_RecordDelete::Base();
+
+      if ( status == IUS_DB2::PROJECT_IN_USE )
+      {
+         // An experiment was linked after the check above
+         QMessageBox::warning( this,
+                               tr( "Project Not Deleted" ),
+                               tr( "Project \"%1\" was not deleted:\n%2" )
+                                  .arg( project.projectDesc, report.text.isEmpty() ? db->lastError() : report.text ) );
+         return;
+      }
+
+      if ( status != IUS_DB2::OK )
+      {
+         QMessageBox::warning(
+            this, tr( "Delete results" ), report.text.isEmpty() ? tr( "The project could not be deleted." ) : report.text );
+         return;
+      }
    }
 
    else
+   {
+      if ( !confirmDelete() )
+      {
+         return;
+      }
+
       project.deleteFromDisk();
+   }
 
    project.clear();
+   loadedBase = US_ProjectSave::Base();
+   deleteBase = US_RecordDelete::Base();
    load();
    reset();
 
    QMessageBox::information( this,
          tr( "Delete results" ),
          tr( "Project Deleted" ) );
+}
+
+// Function to ask the user to confirm deleting the current project
+bool US_ProjectGui::confirmDelete()
+{
+   QString source = generalTab->disk_controls->db() ? tr( "the database" ) : tr( "disk" );
+
+   int     answer = QMessageBox::question( this,
+                                       tr( "Delete Project" ),
+                                       tr( "Delete project \"%1\" from %2?\n\n"
+                                               "This cannot be undone." )
+                                          .arg( project.projectDesc, source ),
+                                       QMessageBox::Yes | QMessageBox::No,
+                                       QMessageBox::No );
+
+   return ( answer == QMessageBox::Yes );
+}
+
+// Function to list the experiments that keep a project from being deleted
+void US_ProjectGui::inUseWarning( const QStringList& runIDs )
+{
+   const int nshow = 10;
+   QString   runs  = runIDs.mid( 0, nshow ).join( "\n   " );
+
+   if ( runIDs.size() > nshow )
+   {
+      runs += tr( "\n   ... and %1 more" ).arg( runIDs.size() - nshow );
+   }
+
+   QMessageBox msgBox( QMessageBox::Warning,
+                       tr( "Project Not Deleted" ),
+                       tr( "Project \"%1\" was not deleted, because %2 experiment(s)\n"
+                           "are linked to it:\n\n   %3" )
+                          .arg( project.projectDesc, QString::number( runIDs.size() ), runs ),
+                       QMessageBox::Ok,
+                       this );
+
+   if ( runIDs.size() > nshow )
+   {
+      msgBox.setDetailedText( runIDs.join( "\n" ) );
+   }
+
+   msgBox.exec();
 }
 
 // Function to change the data source (disk/db)

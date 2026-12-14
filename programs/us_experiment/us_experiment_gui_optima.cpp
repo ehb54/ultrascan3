@@ -1,6 +1,7 @@
 //! \file us_experiment/us_experiment_gui_optima.cpp
 
 #include "us_db_provider.h"
+#include "us_data_delete.h"
 #include <QSslKey>
 
 #include "../../utils/us_convert.h"
@@ -15,7 +16,9 @@
 #include "us_license_t.h"
 #include "us_rotor_gui.h"
 #include "us_run_details2.h"
+#include "us_run_protocol_save.h"
 #include "us_select_item.h"
+#include "us_shared_run.h"
 #include "us_sleep.h"
 #include "us_solution_gui.h"
 #include "us_table.h"
@@ -30,6 +33,22 @@
 #ifndef DbgLv
 #define DbgLv(a) if(dbg_level>=a)qDebug()
 #endif
+
+// The signed-in person as the server reports it: id, and "last, first"
+static bool signedInUser( IUS_DB2* dbP, QString* idText, QString* name )
+{
+   QStringList uq;
+   uq << "get_user_info";
+   dbP->query( uq );
+   if ( !dbP->next() )
+   {
+      return false;
+   }
+
+   *idText = dbP->value( 0 ).toString();
+   *name   = dbP->value( 2 ).toString() + ", " + dbP->value( 1 ).toString();
+   return true;
+}
 
 // Constructor:  build the main layout with tab widget panels
 US_ExperimentMain::US_ExperimentMain() : US_Widgets()
@@ -182,6 +201,10 @@ void US_ExperimentMain::switch_to_run_manager( void )
 void US_ExperimentMain::reset( void )
 {
   global_reset = true;
+  reviewed_protoID = 0;
+  reviewed_xml.clear();
+  reviewed_shared = false;
+  reviewed_owner.clear();
 
   // //Clean Reset
   // currProto = US_RunProtocol();
@@ -288,6 +311,21 @@ void US_ExperimentMain::get_new_solution_names()
 US_AnaProfile* US_ExperimentMain::get_aprofile( )
 {
   return &(epanAProfile->sdiag->currProf);
+}
+
+bool US_ExperimentMain::aprofile_usable()
+{
+   if ( usmode && !epanAProfile->sdiag->profileUsableFor( currProto ) )
+   {
+      // R&D mode has no analysis profile tab to visit before saving.
+      epanAProfile->initPanel();
+   }
+   return epanAProfile->sdiag->profileUsableFor( currProto );
+}
+
+void US_ExperimentMain::aprofile_saved_as( const US_RunProtocol& previous )
+{
+   epanAProfile->sdiag->profileSavedAs( previous, currProto );
 }
 
 US_AnaProfile* US_ExperimentMain::get_aprofile_loaded( )
@@ -1131,23 +1169,6 @@ DbgLv(1) << "EGGe:main: prnames,prdata counts" << pr_names.count() << protdata.c
       /////mainw->reset();  //testing
    }
 #endif
-#if 0  // GARY: Rebuild protocol list after investigator change
-   if ( investID != old_investID )
-   {
-      mainw->solutions_change = true;
-
-      bool fromdisk         = US_Settings::debug_match( "protocolFromDisk" );
-      bool load_db          = fromdisk ? false : use_db;
-      US_Passwd  pw;
-      US_DB2* dbP           = load_db ? new US_DB2( pw.getPasswd() ) : NULL;
-
-      US_ProtocolUtil::list_all( protdata, dbP );
-
-      for ( int ii = 0; ii < protdata.count(); ii++ )
-         pr_names << protdata[ ii ][ 0 ];
-DbgLv(1) << "EGGe:main: prnames,prdata counts" << pr_names.count() << protdata.count();
-   }
-#endif
 
    check_runname();
 
@@ -1186,33 +1207,86 @@ void US_ExperGuiGeneral::load_protocol( void )
    hdrs << "Protocol Name"
         << "Created" << ( load_db ? "DbID" : "File Name" );
 
+   // Source of the protocol: own, or shared with the signed-in person
+   bool               from_shared = false;
+   QList<QStringList> shareddata;
+   QString            shared_owner;
+   QString            chosen_inv;
+   if ( load_db && US_SharedRun::listShared( shareddata, dbP.get() ) > 0 )
+   {
+      QMessageBox sbox( this );
+      sbox.setWindowTitle( tr( "Protocol Source" ) );
+      sbox.setText( tr( "Load a protocol from your own protocols,\n"
+                        "or from those shared with you to run?" ) );
+      QPushButton* pb_own    = sbox.addButton( tr( "My protocols" ), QMessageBox::AcceptRole );
+      QPushButton* pb_shared = sbox.addButton( tr( "Shared with me" ), QMessageBox::AcceptRole );
+      sbox.addButton( tr( "Cancel" ), QMessageBox::RejectRole );
+      sbox.exec();
+      if ( sbox.clickedButton() == pb_shared )
+      {
+         from_shared = true;
+      }
+      else if ( sbox.clickedButton() != pb_own )
+      {
+         return;
+      }
+   }
+
    // Select a protocol
-   QString        delete_button = "DELETE";
+   QString     delete_button = "DELETE";
+   QStringList shdrs;
+   shdrs << "Protocol Name" << "Updated" << "DbID" << "Owner";
    //US_SelectItem pdiag( protdata, hdrs, pdtitle, &prx, -2 );
    US_SelectItem* pdiag =
-      new US_SelectItem( protdata, hdrs, pdtitle, &prx, delete_button, -2 ); //ALEXEY <-- with Delete button and functionality
+      from_shared
+         ? new US_SelectItem( shareddata, shdrs, tr( "Select a Shared Protocol (read-only)" ), &prx, -2 )
+         : new US_SelectItem( protdata, hdrs, pdtitle, &prx, delete_button, -2 ); //ALEXEY <-- with Delete button and functionality
 
-   connect( pdiag, &US_SelectItem::accept_deletion, this, &US_ExperGuiGeneral::update_protdata );
+   if ( !from_shared )
+   {
+      connect( pdiag, &US_SelectItem::accept_deletion, this, &US_ExperGuiGeneral::update_protdata );
+   }
 
    if ( pdiag->exec() == QDialog::Accepted )
    { // Accept in dialog:  get selected protocol name and its XML
+      if ( from_shared )
+      { // Read the shared protocol before anything is reset
+         QString rerr;
+         int     sid = shareddata[prx][2].toInt();
+         if ( !US_SharedRun::readShared( sid, &xmlstr, &shared_owner, dbP.get(), &rerr ) )
+         {
+            QMessageBox::critical(
+               this, tr( "Shared Protocol Not Loaded" ), tr( "The shared protocol could not be read:\n%1" ).arg( rerr ) );
+            return;
+         }
+      }
       // One progress dialog, attached to the top-level window, for the whole
       // load
       mainw->load_progress()->setStage( 1, 0, tr( "Loading Protocol" ), tr( "Resetting experiment panels..." ), 100 );
       mainw->load_progress()->setValue( 1 );
-      DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT  prx" << prx << "sel proto" << protdata[prx][0] << "protID" << protdata[prx][2];
+      DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT  prx" << prx << "sel proto" << ( from_shared ? shareddata : protdata )[prx][0] << "protID"
+                 << ( from_shared ? shareddata : protdata )[prx][2];
 
       qDebug() << "In load_protocol: before RESET, currProto->investigator: -- " << currProto->investigator;
       //ALEXEY: need to reset everything:
       mainw->reset();
       qDebug() << "In load_protocol: after RESET, currProto->investigator: -- " << currProto->investigator;
+      // The investigator selected in this panel before the load
+      chosen_inv = le_investigator->text();
 
-      QString pname = protdata[prx][0];
+      QString pname = from_shared ? shareddata[prx][0] : protdata[prx][0];
 
       // Get the protocol XML that matches the selected protocol name
       mainw->load_progress()->setLabelText( tr( "Reading protocol..." ) );
       mainw->load_progress()->setValue( 4 );
-      protoID = US_ProtocolUtil::read_record( pname, &xmlstr, NULL, dbP.get() );
+      if ( from_shared )
+      {
+         protoID = shareddata[prx][2].toInt();
+      }
+      else
+      {
+         protoID = US_ProtocolUtil::read_record( pname, &xmlstr, NULL, dbP.get() );
+      }
       DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT   read_record return len(xml)" << xmlstr.length() << "protoID" << protoID;
 
       le_protocol->setText( pname );
@@ -1235,6 +1309,28 @@ DbgLv(1) << "EGGe:ldPro:  REJECT";
 
    // Initialize the current protocol from the loaded one; set temperature
    mainw->currProto      = mainw->loadProto;
+
+   // What was reviewed; a shared protocol's data owner is the selected investigator
+   mainw->reviewed_protoID = ( load_db && protoID > 0 ) ? protoID : 0;
+   mainw->reviewed_xml     = xmlstr;
+   mainw->reviewed_shared  = from_shared;
+   mainw->reviewed_owner   = shared_owner;
+   if ( from_shared )
+   {
+      // The data owner is the investigator selected before the load
+      QString who = chosen_inv;
+      if ( who.split( ":" )[0].toInt() <= 0 )
+      {
+         QString uid, uname;
+         if ( signedInUser( dbP.get(), &uid, &uname ) )
+         {
+            who = uid + ": " + uname;
+         }
+      }
+      mainw->currProto.investigator = who;
+      le_investigator->setText( who );
+      le_protocol->setToolTip( tr( "Shared protocol %1 from person %2 (read-only)" ).arg( protoID ).arg( shared_owner ) );
+   }
    ct_tempera->setValue( mainw->currProto.temperature );
    ct_tedelay->setValue( mainw->currProto.temeq_delay );
    //ALEXEY: set Project name
@@ -7228,15 +7324,17 @@ DbgLv(1) << "EGUp:  connected" << connected;
    initPanel();
 }
 
-// Slot to save the current Reports && fill out QMaps relating chdesc-to-reportID
-void US_ExperGuiUpload::saveReports( US_AnaProfile* aprof )
+// Slot to save the current Reports && fill out QMaps relating chdesc-to-reportID.
+// For the atomic save the reports are only collected, with placeholder IDs, and written with the protocol.
+void US_ExperGuiUpload::saveReports( US_AnaProfile* aprof, bool atomic )
 {
   qDebug() << "Saving REPORTS !!!";
 
   //Clear ch_desc-to-ids/guid maps
   aprof->ch_report_guids.clear();
   aprof->ch_report_ids.clear();
-  
+  pendingReports.clear();
+
 
   //Iterate over Reports 
   //QMap<QString, US_ReportGMP>::iterator ri;
@@ -7264,26 +7362,31 @@ void US_ExperGuiUpload::saveReports( US_AnaProfile* aprof )
       int triple_count = 0;
       for ( tri = triple_reports.begin(); tri != triple_reports.end(); ++tri )
 	{
-	  QString curr_guid = US_Util::new_guid();
-	  ch_reportGUIDs << curr_guid;
+      QString curr_guid = atomic ? US_RunProtocolSave::reportGuid( aprof->aprofGUID, pendingReports.size() ) : US_Util::new_guid();
+      ch_reportGUIDs << curr_guid;
 
-	  //Return new Report ID from DB insertion:
-	  int reportID = writeReportToDB( curr_guid, tri.value() );
-	  ch_reportIDs.push_back( reportID );
-	  
-	  qDebug() << "Report ID/GUID: triple -- "
-		   << ri.key() << ": " << tri.key()
-		   << " -- " << reportID << " / "
-		   << curr_guid;
+      //Return new Report ID from DB insertion; the atomic save assigns it with the protocol:
+      int reportID = US_RunProtocolSave::placeholderID( pendingReports.size() );
+      if ( atomic )
+      {
+         pendingReports << US_RunProtocolSave::ReportEntry{ curr_guid, tri.value() };
+      }
+      else
+      {
+         reportID = writeReportToDB( curr_guid, tri.value() );
+      }
+      ch_reportIDs.push_back( reportID );
 
-	  ++triple_count;
-	  //For ABDE case, stop after recording the 1st-in-channel report:
-	  if (  mainw->us_abde_mode && triple_count == 1 )
-	    {
-	      qDebug() << "Exiting GMP Report DB writing after the 1st triple in a channel...";
-	      break;
-	    }
-	}
+      qDebug() << "Report ID/GUID: triple -- " << ri.key() << ": " << tri.key() << " -- " << reportID << " / " << curr_guid;
+
+      ++triple_count;
+      //For ABDE case, stop after recording the 1st-in-channel report:
+      if ( mainw->us_abde_mode && triple_count == 1 )
+      {
+         qDebug() << "Exiting GMP Report DB writing after the 1st triple in a channel...";
+         break;
+      }
+   }
 
       //now, insert reportIDs && reportGUIDs for current channel:
       aprof->ch_report_guids [ chan_desc ] = ch_reportGUIDs;
@@ -7306,98 +7409,30 @@ int US_ExperGuiUpload::writeReportToDB( QString reportGUID, US_ReportGMP report 
       return reportID;
     }
 
-  //Copmose JSON string for report Mask first:
-  QString jsonMask = QString("{");
+    QString jsonMask = US_RunProtocolSave::reportMaskJson( report );
 
-  int tot_conc_bool = report.tot_conc_mask ? 1 : 0;
-  jsonMask += QString("\"tot_conc\":\"") + QString::number( tot_conc_bool ) + QString("\",");
+    //Save parent Report
+    QString wvl_to_db = QString::number( report.wavelength );
+    if ( mainw->us_abde_mode )
+    {
+       wvl_to_db = "-1";
+    }
 
-  int rmsd_lim_bool = report.rmsd_limit_mask ? 1 : 0;
-  jsonMask += QString("\"rmsd_lim\":\"") + QString::number( rmsd_lim_bool ) + QString("\",");
+    QStringList qry;
+    qry << "new_report" << reportGUID << report.channel_name << QString::number( report.tot_conc )
+        << QString::number( report.rmsd_limit ) << QString::number( report.av_intensity )
+        << QString::number( report.experiment_duration ) << QString::number( report.wavelength )
 
-  int intensity_bool = report.av_intensity_mask ? 1 : 0;
-  jsonMask += QString("\"intensity\":\"") + QString::number( intensity_bool ) + QString("\",");
-  
-  int exp_dur_bool = report.experiment_duration_mask ? 1 : 0;
-  jsonMask += QString("\"exp_dur\":\"") + QString::number( exp_dur_bool ) + QString("\",");
+        << QString::number( report.tot_conc_tol ) << QString::number( report.experiment_duration_tol )
 
-  int integration_bool = report.integration_results_mask ? 1 : 0;
-  jsonMask += QString("\"integration\":\"") + QString::number( integration_bool ) + QString("\",");
+        << jsonMask;
 
-  int plots_bool = report.plots_mask ? 1 : 0;
-  jsonMask += QString("\"plots\":\"") + QString::number( plots_bool ) + QString("\",");
+    qDebug() << "Query: new_report: " << qry;
+    reportID = dbP->functionQuery( qry );
+    qDebug() << "Save Report:  new DB: ID" << reportID;
 
-  //pseudo 3D plots
-  int pseudo3d_2dsait_s_ff0_bool = report.pseudo3d_2dsait_s_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsait_s_ff0\":\"") + QString::number( pseudo3d_2dsait_s_ff0_bool ) + QString("\",");
-
-  int pseudo3d_2dsait_s_d_bool = report.pseudo3d_2dsait_s_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsait_s_d\":\"") + QString::number( pseudo3d_2dsait_s_d_bool ) + QString("\",");
-
-  int pseudo3d_2dsait_mw_ff0_bool = report.pseudo3d_2dsait_mw_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsait_mw_ff0\":\"") + QString::number( pseudo3d_2dsait_mw_ff0_bool ) + QString("\",");
-
-  int pseudo3d_2dsait_mw_d_bool = report.pseudo3d_2dsait_mw_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsait_mw_d\":\"") + QString::number( pseudo3d_2dsait_mw_d_bool ) + QString("\",");
-
-
-  int pseudo3d_2dsamc_s_ff0_bool = report.pseudo3d_2dsamc_s_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsamc_s_ff0\":\"") + QString::number( pseudo3d_2dsamc_s_ff0_bool ) + QString("\",");
-
-  int pseudo3d_2dsamc_s_d_bool = report.pseudo3d_2dsamc_s_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsamc_s_d\":\"") + QString::number( pseudo3d_2dsamc_s_d_bool ) + QString("\",");
-
-  int pseudo3d_2dsamc_mw_ff0_bool = report.pseudo3d_2dsamc_mw_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsamc_mw_ff0\":\"") + QString::number( pseudo3d_2dsamc_mw_ff0_bool ) + QString("\",");
-
-  int pseudo3d_2dsamc_mw_d_bool = report.pseudo3d_2dsamc_mw_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_2dsamc_mw_d\":\"") + QString::number( pseudo3d_2dsamc_mw_d_bool ) + QString("\",");
-
-
-  int pseudo3d_pcsa_s_ff0_bool = report.pseudo3d_pcsa_s_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_pcsa_s_ff0\":\"") + QString::number( pseudo3d_pcsa_s_ff0_bool ) + QString("\",");
-
-  int pseudo3d_pcsa_s_d_bool = report.pseudo3d_pcsa_s_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_pcsa_s_d\":\"") + QString::number( pseudo3d_pcsa_s_d_bool ) + QString("\",");
-
-  int pseudo3d_pcsa_mw_ff0_bool = report.pseudo3d_pcsa_mw_ff0 ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_pcsa_mw_ff0\":\"") + QString::number( pseudo3d_pcsa_mw_ff0_bool ) + QString("\",");
-
-  int pseudo3d_pcsa_mw_d_bool = report.pseudo3d_pcsa_mw_d ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_pcsa_mw_d\":\"") + QString::number( pseudo3d_pcsa_mw_d_bool ) + QString("\",");
-
-  int pseudo3d_mask_bool = report.pseudo3d_mask ? 1 : 0;
-  jsonMask += QString("\"pseudo3d_mask\":\"") + QString::number( pseudo3d_mask_bool ) + QString("\"");
-  
-  jsonMask += QString("}");
-  
-  //Save parent Report
-  QString wvl_to_db = QString::number( report.wavelength );
-  if ( mainw->us_abde_mode )
-    wvl_to_db = "-1";
-  
-  QStringList qry;
-  qry << "new_report"
-      << reportGUID
-      << report.channel_name
-      << QString::number( report.tot_conc )
-      << QString::number( report.rmsd_limit )
-      << QString::number( report.av_intensity )
-      << QString::number( report.experiment_duration )
-      << QString::number( report.wavelength )
-
-      << QString::number( report.tot_conc_tol )
-      << QString::number( report.experiment_duration_tol )
-
-      << jsonMask
-    ;
-
-  qDebug() << "Query: new_report: " << qry;
-  reportID = dbP->functionQuery( qry );
-  qDebug() << "Save Report:  new DB: ID" << reportID;
-  
-  //Now save ReportItems (children)
-  for ( int ii = 0; ii < report.reportItems.size(); ii++ )
+    //Now save ReportItems (children)
+    for ( int ii = 0; ii < report.reportItems.size(); ii++ )
     {
       US_ReportGMP::ReportItem curr_reportItem = report.reportItems[ ii ];
       writeReportItemToDB( dbP.get(), reportGUID, reportID, curr_reportItem );
@@ -7445,8 +7480,30 @@ int US_ExperGuiUpload::writeReportItemToDB( IUS_DB2* dbP, QString reportGUID, in
   return reportItemID;
 }
 
+// Write the analysis profile XML as a local */ultrascan/data/projects/A*xml file when there is none yet
+void US_ExperGuiUpload::writeAprofileLocalFile( US_AnaProfile* aprof )
+{
+   QString xmlopath;
+   QString dapath;
+   // Find or compose an analysis profile local file name
+   bool    new_file = false;
+   dapath           = US_Settings::dataDir() + "/projects/";
+   xmlopath         = US_DataFiles::get_filename( dapath, aprof->aprofGUID, "A", "aprofile", "aprofileGUID", new_file );
+   DbgLv( 1 ) << "EGAp:svAP: new_file" << new_file << "xmlopath" << xmlopath;
+   if ( new_file )
+   { // Write AProfile XML as a */ultrascan/data/projects/A*xml file
+      QFile xofile( xmlopath );
+      if ( xofile.open( QIODevice::WriteOnly | QIODevice::Text ) )
+      {
+         QTextStream xotxto( &xofile );
+         xotxto << rpAprof->ap_xml;
+         xofile.close();
+      }
+   }
+}
+
 // Slot to save the current Analysis Profile
-void US_ExperGuiUpload::saveAnalysisProfile()
+void US_ExperGuiUpload::saveAnalysisProfile( bool atomic )
 {
    rpAprof->ap_xml.clear();
 
@@ -7491,40 +7548,28 @@ void US_ExperGuiUpload::saveAnalysisProfile()
    //END DEBUG
      
    //save reports BEFORE writng down Aprofile's XML
-   saveReports( aprof ); //<-------------------------------------- TEMPORARY comment!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-   
-   aprof  ->toXml( xmlo_aprof );
-   //DbgLv(1) << "XML AProfile: " << rpAprof->ap_xml;
-   //exit(1);
-   
-   QString xmlopath;
-   QString dapath;
+    saveReports( aprof, atomic ); //<-------------------------------------- TEMPORARY comment!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-   // Find or compose an analysis profile local file name
-   bool new_file    = false;
-   dapath           = US_Settings::dataDir() + "/projects/";
-   xmlopath         = US_DataFiles::get_filename( dapath, aprof->aprofGUID,
-                         "A", "aprofile", "aprofileGUID", new_file );
-DbgLv(1) << "EGAp:svAP: new_file" << new_file << "xmlopath" <<  xmlopath;
-   if ( new_file )
-   {  // Write AProfile XML as a */ultrascan/data/projects/A*xml file
-      QFile xofile( xmlopath );
-      if ( xofile.open( QIODevice::WriteOnly | QIODevice::Text ) )
-      {
-         QTextStream xotxto( &xofile );
-         xotxto << rpAprof->ap_xml;
-         xofile.close();
-      }
-   }
-   // exit(1); //TEMP!!!!
-   
-   // Write an analysis profile entry to the database
-   std::unique_ptr<IUS_DB2> dbP            = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
-   bool fromdisk       = US_Settings::debug_match( "protocolFromDisk" );
-   if ( fromdisk )
-   {
-      dbP.reset();
-   }
+    aprof->toXml( xmlo_aprof );
+    //DbgLv(1) << "XML AProfile: " << rpAprof->ap_xml;
+    //exit(1);
+
+    if ( atomic )
+    { // The profile is written with its reports and the protocol, then its local file
+       return;
+    }
+
+    writeAprofileLocalFile( aprof );
+
+    // exit(1); //TEMP!!!!
+
+    // Write an analysis profile entry to the database
+    std::unique_ptr<IUS_DB2> dbP      = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
+    bool                     fromdisk = US_Settings::debug_match( "protocolFromDisk" );
+    if ( fromdisk )
+    {
+       dbP.reset();
+    }
    if ( dbP != NULL )
    {
       QStringList qry;
@@ -7546,10 +7591,82 @@ DbgLv(1) << "EGAp:svAP:  new DB:  ID" << aprof->aprofID
    return;
 }
 
+// The profile shown can be that of another protocol
+bool US_ExperGuiUpload::check_aprofile()
+{
+   if ( !mainw->aprofile_usable() )
+   {
+      QMessageBox::critical( this,
+                             tr( "Analysis Profile" ),
+                             tr( "The protocol cannot be saved or submitted: \n"
+                                 "Review the analysis profile for the current protocol and try again." ) );
+      return false;
+   }
+   return true;
+}
+
+// Whether the database offers the atomic save of a protocol with its profile and reports
+bool US_ExperGuiUpload::atomicProtocolSave()
+{
+   if ( sibSValue( "general", "dbdisk" ) != "DB" || US_Settings::debug_match( "protocolFromDisk" ) )
+   {
+      return false;
+   }
+   std::unique_ptr<IUS_DB2> probe = US_DBProvider::open();
+   return probe != nullptr && probe->lastErrno() == IUS_DB2::OK &&
+          US_RunProtocolSave::chooseMode( probe.get() ) == US_RunProtocolSave::Atomic;
+}
+
+// Save the protocol, its analysis profile, reports and items in one call; the ID of the protocol, or -1 with the message
+int US_ExperGuiUpload::saveProtocolAtomic( IUS_DB2* dbP, US_RunProtocolSave::Report& failure )
+{
+   US_AnaProfile*              aprof = mainw->get_aprofile();
+
+   US_RunProtocolSave::Request request;
+   request.protocol              = US_RunProtocolSave::fieldsFromXml( rpSubmt->us_xml );
+   request.profile.guid          = aprof->aprofGUID;
+   request.profile.name          = aprof->aprofname;
+   request.profile.xml           = rpAprof->ap_xml;
+   request.profile.reportMask    = aprof->report_mask;
+   request.profile.combinedPlots = aprof->combPlots_parms;
+   request.reports               = pendingReports;
+   request.requestKey            = protocolSaveKey.keyFor( US_RunProtocolSave::buildPayload( request ) );
+
+   const US_RunProtocolSave::Result result = US_RunProtocolSave::save( dbP, request );
+   failure                                 = US_RunProtocolSave::reportForResult( result );
+   if ( !result.stored() )
+   {
+      return -1;
+   }
+
+   // The profile now names the new report IDs; its local file is written with them
+   aprof->aprofID = result.aprofileID;
+   for ( auto it = aprof->ch_report_ids.begin(); it != aprof->ch_report_ids.end(); ++it )
+   {
+      for ( int& id : it.value() )
+      {
+         id = result.reportIDs.value( -id - 1 );
+      }
+   }
+   rpAprof->ap_xml.clear();
+   QXmlStreamWriter xmlo_aprof( &rpAprof->ap_xml );
+   xmlo_aprof.setAutoFormatting( true );
+   aprof->toXml( xmlo_aprof );
+   writeAprofileLocalFile( aprof );
+   pendingReports.clear();
+   return result.protocolID;
+}
+
 // Slot to save the current Run Protocol
 bool US_ExperGuiUpload::saveRunProtocol()
 {
   bool save_aborted = false;
+
+  if ( !check_aprofile() )
+  {
+     save_aborted = true;
+     return save_aborted;
+  }
 
   qDebug() << "in saveRunProtoocl(): proto_svd, rps_differ -- " << proto_svd << rps_differ;
   if ( proto_svd && !rps_differ )
@@ -7599,7 +7716,10 @@ DbgLv(1) << "EGUp:svRP:   prnames" << prnames;
    QString old_protoname = protoname;
 //DbgLv(1) << "EGUp:svRP:  protoname" << protoname << "prdats0" << prdats[0];  //ALEXEY: important: this statement caused bug when no protocols existed in the DB
 
-   if ( prnames.contains( protoname ) ||  protoname.trimmed().isEmpty() )
+   // An edited copy of a shared protocol is a new protocol and needs its own name
+   const bool shared_copy = mainw->reviewed_shared;
+
+   if ( prnames.contains( protoname ) || protoname.trimmed().isEmpty() || shared_copy )
    {  // Cannot save until a new protocol name is given
       QString mtitle  = tr( "Protocol Name not New" );
       QString message = tr( "The current Run Protocol cannot be saved until\n"
@@ -7628,7 +7748,7 @@ DbgLv(1) << "EGUp:svRP:   prnames" << prnames;
                                     "characters, underscore or hyphen. It has been changed to:\n  " ) +
                                    newpname );
    }
-   while( prnames.contains( newpname )  ||  newpname.trimmed().isEmpty() )
+   while ( prnames.contains( newpname ) || newpname.trimmed().isEmpty() || ( shared_copy && newpname == old_protoname ) )
    {
       newpname            = QInputDialog::getText( this,
                                tr( "Enter New Run Protocol Name/Description" ),
@@ -7656,6 +7776,7 @@ DbgLv(1) << "EGUp:svRP:   prnames" << prnames;
 
 
    // Save the new name and compose the XML representing the protocol
+   const US_RunProtocol previous_protocol = *currProto;
    protoname           = newpname;
 DbgLv(1) << "EGUp:svRP:   NEW protoname" << protoname;
 DbgLv(1) << "EGUp:svRP:   currProto previous guid" << currProto->protoGUID;
@@ -7672,45 +7793,61 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  guid" << currProto->protoGUID;
 DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
 
 
-   // Now that we have protocol name,guid; save the Analysis Profile
-   saveAnalysisProfile();
+// Now that we have protocol name,guid; save the Analysis Profile
+// (with an atomic server, together with the protocol below)
+const bool atomic = atomicProtocolSave();
+saveAnalysisProfile( atomic );
+mainw->aprofile_saved_as( previous_protocol ); // Also if the write below fails
 
-   // us_xml string has to be cleared each time Protocol is saved
-   rpSubmt->us_xml.clear();
+// us_xml string has to be cleared each time Protocol is saved
+rpSubmt->us_xml.clear();
 
-   //Establish framework
-   qDebug() << "In saveRunProtocol(): GMP, R&D ? "
-	    << mainw->automode << ", " << mainw->usmode;
-   if ( mainw->automode && !mainw->usmode )
-     currProto->framework = "GMP";
-   else if ( mainw->usmode )
-     currProto->framework = "RD";
-   
-   QXmlStreamWriter xmlo( &rpSubmt->us_xml ); // Compose XML representation
-   xmlo.setAutoFormatting( true );
-   currProto->toXml( xmlo );
+//Establish framework
+qDebug() << "In saveRunProtocol(): GMP, R&D ? " << mainw->automode << ", " << mainw->usmode;
+if ( mainw->automode && !mainw->usmode )
+{
+   currProto->framework = "GMP";
+}
+else if ( mainw->usmode )
+{
+   currProto->framework = "RD";
+}
 
-
-   DbgLv( 1 ) << "EGUp:svRP:    guid" << currProto->protoGUID;
-   DbgLv( 1 ) << "EGUp:svRP:    xml(s)" << QString( rpSubmt->us_xml ).left( 100 );
-   int xe = rpSubmt->us_xml.length() - 101;
-   DbgLv( 1 ) << "EGUp:svRP:    xml(e)" << QString( rpSubmt->us_xml ).mid( xe );
+QXmlStreamWriter xmlo( &rpSubmt->us_xml ); // Compose XML representation
+xmlo.setAutoFormatting( true );
+currProto->toXml( xmlo );
 
 
-   // Save the new protocol to database and/or disk
-   std::unique_ptr<IUS_DB2> dbP      = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
-   bool                     fromdisk = US_Settings::debug_match( "protocolFromDisk" );
-   if ( fromdisk )
-   {
-      dbP.reset();
-   }
+DbgLv( 1 ) << "EGUp:svRP:    guid" << currProto->protoGUID;
+DbgLv( 1 ) << "EGUp:svRP:    xml(s)" << QString( rpSubmt->us_xml ).left( 100 );
+int xe = rpSubmt->us_xml.length() - 101;
+DbgLv( 1 ) << "EGUp:svRP:    xml(e)" << QString( rpSubmt->us_xml ).mid( xe );
+
+
+// Save the new protocol to database and/or disk
+std::unique_ptr<IUS_DB2> dbP      = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
+bool                     fromdisk = US_Settings::debug_match( "protocolFromDisk" );
+if ( fromdisk )
+{
+   dbP.reset();
+}
 
    DbgLv( 1 ) << "EGUp:svRP:   dbP" << dbP.get();
    // Always save the protocol to a local file
    int idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, NULL );
 
    // Usually (database selected), we write an additional record to DB
-   if ( dbP != NULL )
+   if ( dbP != NULL && atomic )
+   {
+      US_RunProtocolSave::Report failure;
+      idProt = saveProtocolAtomic( dbP.get(), failure );
+      if ( idProt < 0 )
+      {
+         QMessageBox::critical( this, failure.title, tr( "%1\n  %2" ).arg( protoname ).arg( failure.text ) );
+         return save_aborted;
+      }
+   }
+   else if ( dbP != NULL )
    {
       idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, dbP.get() );
    }
@@ -7744,8 +7881,15 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
    prentry << protoname << pdate << protid << pguid;
 
    qDebug() << "Updated proto list: " << prentry;
-   
+
    mainw->updateProtos( prentry );            // Update existing protocols list
+   if ( dbP != NULL )
+   { // The saved copy is the signed-in person's own protocol
+      mainw->reviewed_protoID = idProt;
+      mainw->reviewed_xml     = rpSubmt->us_xml;
+      mainw->reviewed_shared  = false;
+      mainw->reviewed_owner.clear();
+   }
    proto_svd           = true;
    ck_prot_svd->setChecked( true );
 
@@ -7833,6 +7977,11 @@ void US_ExperGuiUpload::read_optima_machines( IUS_DB2* db )
 //Confirm the Data Disk submission
 void US_ExperGuiUpload::submitExperiment_confirm_dataDisk()
 {
+   if ( !check_aprofile() )
+   {
+      return;
+   }
+
   if ( mainw->automode && rps_differ )
     {
       if ( saveRunProtocol() )
@@ -7961,6 +8110,11 @@ void US_ExperGuiUpload::submitExperiment_confirm_dataDisk()
 //Confirm the Optima machine an experiemnt is submitted to.
 void US_ExperGuiUpload::submitExperiment_confirm()
 {
+   if ( !check_aprofile() )
+   {
+      return;
+   }
+
   // //DEBUG
 
   // qDebug() << "InvestigatorID into autolfow -- " << QString::number(US_Settings::us_inv_ID());
@@ -8293,7 +8447,23 @@ void US_ExperGuiUpload::submitExperiment_confirm()
     .arg(alias)
     .arg(dbhost)
     .arg(dbport);
-  
+
+  QString op_id;
+  QString op_text;
+  if ( !signedInUser( dbP.get(), &op_id, &op_text ) )
+  {
+     op_text = tr( "unknown" );
+  }
+  info_text += QString( tr( "<br><b>Signed-in operator:</b> %1 <br><b>Experiment data owner:</b> %2" ) )
+                  .arg( op_text )
+                  .arg( currProto->investigator );
+  if ( mainw->reviewed_shared )
+  {
+     info_text += QString( tr( "<br><b>Shared protocol:</b> id %1, owner person %2 (read-only)" ) )
+                     .arg( mainw->reviewed_protoID )
+                     .arg( mainw->reviewed_owner );
+  }
+
   if ( !mainw->usmode )
     {
       info_text  += QString( tr(  "<br><br>"
@@ -8422,6 +8592,11 @@ bool US_ExperGuiUpload::readAProfileBasicParms( QXmlStreamReader& xmli, QMap<QSt
 //Confirm submission for EDIT & ANALYIS: US_ProtDev
 void US_ExperGuiUpload::submitExperiment_confirm_protDev()
 {
+   if ( !check_aprofile() )
+   {
+      return;
+   }
+
   qDebug() << "IN submitExperiment_confirm_protDev() -- "
 	   << "mainw->automode, have_run, rps_differ "
 	   << mainw->automode <<  have_run <<  rps_differ;
@@ -8863,10 +9038,8 @@ void US_ExperGuiUpload::clearData_protDev()
       
       if ( status != US_DB2::OK )
        	{
-       	  QMessageBox::information( this,
-       				    tr( "Error / Warning" ),
-       				    db -> lastError() + tr( " (error=%1, expID=%2)" )
-       				    .arg( status ).arg( expID ) );
+          const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
+          QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
        	}
     }
 
@@ -9114,8 +9287,69 @@ void US_ExperGuiUpload::submitExperiment_protDev()
 
 
 // Slot to submit the experiment to the Optima DB
+// Accept a shared or delegated run on the server; false means do not submit
+bool US_ExperGuiUpload::acceptSharedRun( void )
+{
+   accept_id = 0;
+
+   US_Passwd pw;
+   US_DB2    db( pw.getPasswd() );
+   if ( db.lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning(
+         this, tr( "Connection Problem" ), tr( "Could not connect to the database to accept the run:\n" ) + db.lastError() );
+      return false;
+   }
+
+   QString uid, uname;
+   int     signed_in = signedInUser( &db, &uid, &uname ) ? uid.toInt() : 0;
+   int     inv_id    = currProto->investigator.split( ":" )[0].toInt();
+
+   // No investigator in the protocol means the signed-in person, as before
+   if ( inv_id <= 0 )
+   {
+      inv_id = signed_in;
+   }
+
+   if ( !US_SharedRun::needsAcceptance( mainw->reviewed_shared, inv_id, signed_in ) )
+   {
+      return true;
+   }
+
+   if ( sibSValue( "general", "dbdisk" ) != "DB" || mainw->reviewed_protoID <= 0 || mainw->reviewed_xml.isEmpty() )
+   {
+      QMessageBox::critical( this,
+                             tr( "Run Not Accepted" ),
+                             tr( "A shared run, or a run for another investigator, needs a protocol\n"
+                                 "loaded from or saved to the database." ) );
+      return false;
+   }
+
+   QString key =
+      QString( "%1|%2|%3" ).arg( mainw->reviewed_protoID ).arg( inv_id ).arg( US_SharedRun::xmlDigest( mainw->reviewed_xml ) );
+   if ( submission_id.isEmpty() || key != submission_key )
+   {
+      submission_id  = US_SharedRun::newSubmissionId();
+      submission_key = key;
+   }
+
+   QString err;
+   if ( !US_SharedRun::accept( mainw->reviewed_protoID, inv_id, submission_id, mainw->reviewed_xml, &accept_id, &db, &err ) )
+   {
+      QMessageBox::critical( this, tr( "Run Not Accepted" ), tr( "The run was not submitted.\n\n%1" ).arg( err ) );
+      return false;
+   }
+
+   return true;
+}
+
 void US_ExperGuiUpload::submitExperiment()
 {
+   // Shared or delegated runs are accepted by the server before anything is written
+   if ( !acceptSharedRun() )
+   {
+      return;
+   }
 
    // //ALEXEY connect to DB AUC: old way
    // US_Passwd pw;
@@ -9149,6 +9383,10 @@ void US_ExperGuiUpload::submitExperiment()
 
 
    QMap <QString, QString > protocol_details;                          // QMap to pass later to US_com_project' Live Updates
+   if ( accept_id > 0 )
+   {
+      protocol_details["acceptID"] = QString::number( accept_id );
+   }
 
    //US_XpnData* xpn_data = new US_XpnData();
    // connected           = xpn_data->connect_data( xpnhost, xpnport, dbname, dbuser,  dbpasw );
@@ -10198,9 +10436,13 @@ void US_ExperGuiUpload::submitExperiment()
 	    Add audit trail who submitted - the owner himself OR an admin on his behalf
        ***/
      }
-      
-   //Finish, emit, switch to 2. LIVE_UPDATE
-   emit expdef_submitted( protocol_details );
+
+     // The attempt is done; the next one gets a new submission id
+     submission_id.clear();
+     submission_key.clear();
+
+     //Finish, emit, switch to 2. LIVE_UPDATE
+     emit expdef_submitted( protocol_details );
 }
 
 void US_ExperGuiUpload::do_accept_reviewers( QMap< QString, QString >& protocol_details  )
@@ -10215,8 +10457,122 @@ void US_ExperGuiUpload::cancel_reviewers( QMap< QString, QString >& protocol_det
 }
 
 
-// autoflow record for Data from Disk
-void US_ExperGuiUpload::add_autoflow_record_dataDisk( QMap< QString, QString> & protocol_details )
+// Reads the signed-in person and builds the e-signature and status records of a GMP run
+bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest& request, bool devRun )
+{
+   QStringList oper_listList = rpRotor->operListAssign.split("\n");
+   QStringList rev_listList  = rpRotor->revListAssign.split("\n");
+   QStringList appr_listList = rpRotor->apprListAssign.split("\n");
+   QStringList sme_listList  = rpRotor->smeListAssign.split("\n");
+
+   QString operListJsonArray = "[";
+   QString revListJsonArray  = "[";
+   QString apprListJsonArray = "[";
+   QString smeListJsonArray  = "[";
+
+   for ( int i = 0; i < oper_listList.size(); ++i )
+      operListJsonArray += "\"" + oper_listList[i] + "\",";
+   for ( int i = 0; i < rev_listList.size(); ++i )
+      revListJsonArray += "\"" + rev_listList[i] + "\",";
+   for ( int i = 0; i < appr_listList.size(); ++i )
+      apprListJsonArray += "\"" + appr_listList[i] + "\",";
+   for ( int i = 0; i < sme_listList.size(); ++i )
+      smeListJsonArray += "\"" + sme_listList[i] + "\",";
+
+   operListJsonArray.chop(1);
+   revListJsonArray.chop(1);
+   apprListJsonArray.chop(1);
+   smeListJsonArray.chop(1);
+   operListJsonArray += "]";
+   revListJsonArray  += "]";
+   apprListJsonArray += "]";
+   smeListJsonArray  += "]";
+
+   qDebug() << "operListJsonArray -- " << operListJsonArray;
+   qDebug() << "revListJsonArray -- "  << revListJsonArray;
+   qDebug() << "apprListJsonArray -- " << apprListJsonArray;
+   qDebug() << "smeListJsonArray -- " << smeListJsonArray;
+
+   //Minimum structure of logJson when record created from scratch:
+   // { "Created by": [{ "Person": "12. Savelyev, Alexey", "timeDate": "timestamp", "Comment": "Created first time" }] }
+   QStringList qry;
+   qry << QString( "get_user_info" );
+   db->query( qry );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+   {
+      QMessageBox::warning( this, tr( "New eSign Record Problem" ),
+                            tr( "The person creating the run could not be read:\n" ) + db->lastError() );
+      return false;
+   }
+   int     u_ID    = db->value( 0 ).toInt();
+   QString u_fname = db->value( 1 ).toString();
+   QString u_lname = db->value( 2 ).toString();
+   QString u_email = db->value( 4 ).toString();
+   int     u_level = db->value( 5 ).toInt();
+
+   QDateTime date = QDateTime::currentDateTime();
+   QString current_date = date.toString("MM-dd-yyyy hh:mm:ss");
+
+   QString logJsonFirstTime = "{\"Created by\":[{\"Person\":";
+   logJsonFirstTime += "\"" + QString::number(u_ID) + ". " + u_lname + ", " + u_fname +  "\",";
+   logJsonFirstTime += "\"timeDate\":\"" + current_date +  "\",";
+   if ( devRun )
+   {
+      logJsonFirstTime += "\"Comment\": \"Created first time\"";
+   }
+   else
+   {
+      logJsonFirstTime += "\"Comment\":\"";
+      logJsonFirstTime += "Operator(s):" + oper_listList.join(",") + ";";
+      logJsonFirstTime += "Reviewer(s):" + rev_listList.join(",") + ";";
+      logJsonFirstTime += "Approver(s):" + appr_listList.join(",");
+      logJsonFirstTime += "\"";
+   }
+   logJsonFirstTime += "}]}";
+   qDebug() << "logJsonFirstTimeJsonObject -- "  << logJsonFirstTime;
+
+   request.review.name      = request.details.value( "protocolName" );
+   request.review.operators = operListJsonArray;
+   request.review.reviewers = revListJsonArray;
+   request.review.approvers = apprListJsonArray;
+   request.review.smes      = smeListJsonArray;
+   request.review.log       = logJsonFirstTime;
+
+   //autoflowStatus record (gmp_submitter_map["Comment:"])
+   QString createGMPRun_Json;
+   createGMPRun_Json += "{ \"Person\": ";
+   createGMPRun_Json += "[{";
+   createGMPRun_Json += "\"ID\":\""     + QString::number( u_ID )     + "\",";
+   createGMPRun_Json += "\"fname\":\""  + u_fname                     + "\",";
+   createGMPRun_Json += "\"lname\":\""  + u_lname                     + "\",";
+   createGMPRun_Json += "\"email\":\""  + u_email                     + "\",";
+   createGMPRun_Json += "\"level\":\""  + QString::number( u_level )  + "\"";
+   createGMPRun_Json += "}],";
+   createGMPRun_Json += "\"Comment\": \""   + gmp_submitter_map[ "Comment:" ]   + "\"";
+   createGMPRun_Json += "}";
+   request.statusJson = createGMPRun_Json;
+
+   // ABDE: single or multiple wavelengths
+   if ( request.details.value( "expType" ) == "ABDE" )
+   {
+      bool mwl_abde = false;
+      for ( int ii = 0; ii < rpRange->nranges; ii++ )
+      {
+         if ( rpRange->chrngs[ii].wvlens.size() > 1 )
+         {
+            mwl_abde = true;
+            break;
+         }
+      }
+      request.abdeType = mwl_abde ? "MWL" : "SWL";
+   }
+
+   request.hasReview = true;
+   return true;
+}
+
+// Creates the run and its records; protocol_details changes only when the run is stored.
+bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QString, QString >& protocol_details )
 {
    // Check DB connection
    auto db = US_DBProvider::open();
@@ -10224,981 +10580,53 @@ void US_ExperGuiUpload::add_autoflow_record_dataDisk( QMap< QString, QString> & 
    if ( db->lastErrno() != US_DB2::OK )
    {
       QMessageBox::warning( this, tr( "Connection Problem" ),
-                                  tr( "Read protocol: Could not connect to database \n" )
-                                     + db->lastError() );
-      return;
+                            tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+      return false;
    }
 
-   QStringList qry;
-   int autoflowID_returned = 0;
+   US_GmpRunSave::CreateRequest request = US_GmpRunSave::requestFor( variant, protocol_details );
 
-      if ( db != NULL )
+   // eSign record and status, for a GMP run only
+   if ( !mainw->usmode || protocol_details[ "gmpRun" ] == "YES" )
    {
-      qry.clear();
-
-      /* SET THE FOLLOWING:
-	1. dataPath   = protocol_details[ "dataPath" ]
-	2. status     = protocol_details[ "status" ]      (which is 'EDITING' i.e. 3. IMPORT )
-	3. optimaName = protocol_details[ "OptimaName" ]  (i chose 'dataDisk' but see how it affects... )
-
-	Question:
-	 -- What to do with
-	     protocol_details[ "correctRadii" ] ? SET to "NO" ?
-      */
-
-
-      //Now add autoflow record
-      qry.clear();
-      qry << "add_autoflow_record_datadisk" << protocol_details["protocolName"] << protocol_details["CellChNumber"]
-          << protocol_details["TripleNumber"] << protocol_details["duration"]
-          << protocol_details["experimentName"]
-
-          // << protocol_details[ "experimentId" ]  NULL DEFAULT
-
-          << protocol_details["invID_passed"] << protocol_details["label"] << protocol_details["gmpRun"]
-          << protocol_details["aprofileguid"] << protocol_details["operatorID"] << protocol_details["expType"]
-
-          << protocol_details["dataPath"] << protocol_details["OptimaName"] // Optima 'name' will be set to 'dataDisk'
-          << protocol_details["dataSource"];                                // will be set to 'dataDiskAUC' or other...
-
-      /***
-	     status    'EDITING' will be set in stored proc!
-	     corrRadii 'NO'      will be set in stored proc!
-	     //// <------- Should we add
-	     protocol_details[ "correctRadii" ] = "NO"; ???
-	  ***/
-
-      qDebug() << "[autoflow_record dataDisk, qry: ] " << qry;
-
-      db->statusQuery( qry );
-      //db->query( qry );
-
-      autoflowID_returned            = db->lastInsertID();
-      //protocol_details[ "autoflowID" ] = QString::number( db->lastInsertID() );
-      protocol_details["autoflowID"] = QString::number( autoflowID_returned );
-
-      qDebug() << "[DataDisk]Generated AUTOFLOW ID : " << protocol_details["autoflowID"];
+      if ( !fillGmpReview( db.get(), request, variant == US_GmpRunSave::ProtDev ) )
+      {
+         return false;
+      }
    }
-   
-   if ( autoflowID_returned == 0 )
-     {
-       QMessageBox::warning( this, tr( "[DataDisk]New Autoflow Record Problem" ),
-			     tr( "[DataDisk]autoflow: There was a problem with creating a new autoflow record! \n" ) );
-       return;
-     }
-   /*******************************************************************************/
-   
-   
-   /******************************************************************************/
-   //Also, create record in autoflowStages table:
-   qry. clear();
-   qry << "add_autoflow_stages_record" << protocol_details[ "autoflowID" ];
-   db->statusQuery( qry );
-   /********************************************************************************/
 
-   
-   /*******************************************************************************/
-   //Also, create [NEW] eSign's record  -- only for GMP !!!////////////////////////////////////
-   if ( !mainw->usmode || protocol_details[ "gmpRun" ] == "YES") 
-     {
-       QStringList oper_listList = rpRotor->operListAssign.split("\n");
-       QStringList rev_listList  = rpRotor->revListAssign.split("\n");
-       QStringList appr_listList = rpRotor->apprListAssign.split("\n");
-       QStringList sme_listList  = rpRotor->smeListAssign.split("\n");
-       
-       QString operListJsonArray = "[";
-       QString revListJsonArray  = "[";
-       QString apprListJsonArray = "[";
-       QString smeListJsonArray  = "[";
-       QStringList oper_rev_joinedList;
-       
-       for (int i=0; i<oper_listList.size(); ++i )
-	 {
-	   oper_rev_joinedList << oper_listList[i]; 
-	   operListJsonArray += "\"" + oper_listList[i] + "\",";
-	 }
-       
-       for (int i=0; i<rev_listList.size(); ++i )
-	 {
-	   oper_rev_joinedList << rev_listList[i]; 
-	   revListJsonArray += "\"" + rev_listList[i] + "\",";
-	 }
+   const QString key = gmpRunKeys.keyFor( US_GmpRunSave::keyPayload( request ) );
+   const US_GmpRunSave::Result result = US_GmpRunSave::create( db.get(), request, key );
+   US_GmpRunSave::recordResult( result, protocol_details );
+   qDebug() << "Generated AUTOFLOW ID : " << result.autoflowID;
 
-       for (int i=0; i<appr_listList.size(); ++i )
-	 {
-	   oper_rev_joinedList << appr_listList[i]; 
-	   apprListJsonArray += "\"" + appr_listList[i] + "\",";
-	 }
-       
-       for (int i=0; i<sme_listList.size(); ++i )
-	 {
-	   //oper_rev_joinedList << appr_listList[i];    // <----- do NOT include SME!
-	   smeListJsonArray += "\"" + sme_listList[i] + "\",";
-	 } 
+   if ( !result.stored() )
+   {
+      const US_GmpRunSave::Report report = US_GmpRunSave::reportForResult( result, false );
+      QMessageBox::warning( this, report.title, report.text );
+      return false;
+   }
+   return true;
+}
 
-       operListJsonArray.chop(1);
-       revListJsonArray.chop(1);
-       apprListJsonArray.chop(1);
-       smeListJsonArray.chop(1);
-       operListJsonArray += "]";
-       revListJsonArray  += "]";
-       apprListJsonArray += "]";
-       smeListJsonArray  += "]";
-         
-       qDebug() << "operListJsonArray -- " << operListJsonArray;
-       qDebug() << "revListJsonArray -- "  << revListJsonArray;
-       qDebug() << "apprListJsonArray -- " << apprListJsonArray;
-       qDebug() << "smeListJsonArray -- " << smeListJsonArray;
-
-       /********** THIS WILL NOT BE USED HERE **********************/
-       //Minimum structure of eSignStatusJson field:
-       QString eSignStatusJson = "{\"to_sign\":[";
-       for (int i=0; i<oper_rev_joinedList.size(); ++i )
-	 {
-	   eSignStatusJson += "\"" + oper_rev_joinedList[i] + "\",";
-	 }
-       eSignStatusJson. chop(1);
-       eSignStatusJson += "]}";
-       
-       qDebug() << "operRevToSignJsonObject -- "  << eSignStatusJson;
-       /***************************************************************/
-             
-       //Minimum structure of logJson when record created from scratch:
-       /** 
-	   { "Created by": [{ "Person": "12. Savelyev, Alexey", "timeDate": "timestamp", "Comment": "Created frist time" }],
-	   "Updated by": [{ ... }]  <=== later by admin, e.g. if oper(s), rev(s) are updated
-	   }
-       **/
-       QString logJsonFirstTime = "{\"Created by\":[{\"Person\":";
-       
-       qry.clear();
-       qry <<  QString( "get_user_info" );
-       db -> query( qry );
-       db -> next();
-       int     u_ID    = db->value( 0 ).toInt();
-       QString u_fname = db->value( 1 ).toString();
-       QString u_lname = db->value( 2 ).toString();
-       QString u_email = db->value( 4 ).toString();
-       int     u_level = db->value( 5 ).toInt();
-       
-       QDateTime date = QDateTime::currentDateTime();
-       QString current_date = date.toString("MM-dd-yyyy hh:mm:ss");
-       
-       logJsonFirstTime += "\"" + QString::number(u_ID) + ". " + u_lname + ", " + u_fname +  "\",";
-       logJsonFirstTime += "\"timeDate\":\"" + current_date +  "\",";
-       //logJsonFirstTime += "\"Comment\": \"Created first time\"";
-       logJsonFirstTime += "\"Comment\":\"";
-
-       //oper(s), rev(s), appr(s)
-       logJsonFirstTime += "Operator(s):" + oper_listList.join(",") + ";";
-       logJsonFirstTime += "Reviewer(s):" + rev_listList.join(",") + ";";
-       logJsonFirstTime += "Approver(s):" + appr_listList.join(","); // + ";";
-
-       logJsonFirstTime += "\"";
-       logJsonFirstTime += "}]}";
-       qDebug() << "logJsonFirstTimeJsonObject -- "  << logJsonFirstTime;
-       
-       // Make a primary 'autoflowGMPReportEsign' record:
-       int eSignID_returned = 0;
-       qry. clear();
-       qry << "new_gmp_review_record"
-	   << protocol_details[ "autoflowID" ]
-	   << protocol_details[ "protocolName" ]
-	   << operListJsonArray
-	   << revListJsonArray
-	   << apprListJsonArray
-	   << smeListJsonArray
-	 // << eSignStatusJson       
-	   << logJsonFirstTime;     
-       
-       qDebug() << "new_gmp_review_record qry -- " << qry;
-       db->statusQuery( qry );
-       eSignID_returned = db->lastInsertID();
-       
-       if ( eSignID_returned == 0 )
-	 {
-	   QMessageBox::warning( this, tr( "New eSign Record Problem" ),
-				 tr( "autoflowGMPRecordEsign: There was a problem with creating a new record! \n" ) );
-	   return;
-	 }
-
-       protocol_details[ "gmpReviewID" ] = QString::number( eSignID_returned );
-       /*********************************************************************************/
-       
-       
-       /********************************************************************************/
-       //Update primary autolfow record with the new generated eSignID:
-       qry. clear();
-       qry <<  "update_autoflow_with_gmpReviewID"
-	   <<  protocol_details[ "autoflowID" ]
-	   <<  QString::number( eSignID_returned );
-       
-       qDebug() << "update_autoflow_with_gmpReviewID qry -- " << qry;
-       db->query( qry );
-       /********************************************************************************/
-       
-       /********************************************************************************/
-       //Create autoflowStatus record (gmp_submitter_map["User:"], ["Comment:"], ["Master Password:"])
-       /********************************************************************************/
-       QString createGMPRun_Json;
-       createGMPRun_Json. clear();
-       createGMPRun_Json += "{ \"Person\": ";
-
-       createGMPRun_Json += "[{";
-       createGMPRun_Json += "\"ID\":\""     + QString::number( u_ID )     + "\",";
-       createGMPRun_Json += "\"fname\":\""  + u_fname                     + "\",";
-       createGMPRun_Json += "\"lname\":\""  + u_lname                     + "\",";
-       createGMPRun_Json += "\"email\":\""  + u_email                     + "\",";
-       createGMPRun_Json += "\"level\":\""  + QString::number( u_level )  + "\"";
-       createGMPRun_Json += "}],";
-       
-       createGMPRun_Json += "\"Comment\": \""   + gmp_submitter_map[ "Comment:" ]   + "\"";
-       
-       createGMPRun_Json += "}";
-
-       qry. clear();
-       qry << "new_autoflowStatusGMPCreate_record"
-	   << protocol_details[ "autoflowID" ]
-	   << createGMPRun_Json;
-       
-       qDebug() << "new_autoflowStatusGMPCreate_record qry -- " << qry;
-       
-       int autoflowStatusID = db->functionQuery( qry );
-
-       if ( !autoflowStatusID )
-	 {
-	   QMessageBox::warning( this, tr( "AutoflowStatus Record Problem" ),
-				 tr( "autoflowStatus (GMP run CREATE): There was a problem with creating a record in autoflowStatus table \n" ) + db->lastError() );
-	   
-	   return;
-	 }
-       qDebug() << "in record_GMPCreation_status: createGMPRun_Json -- " << createGMPRun_Json;
-
-       protocol_details[ "statusID" ] = QString::number( autoflowStatusID );
-
-       /************** finally, update autoflow record with StatusID: ****************/
-       qry. clear();
-       qry <<  "update_autoflow_with_statusID"
-	   <<  protocol_details[ "autoflowID" ]
-	   <<  QString::number( autoflowStatusID );
-       
-       qDebug() << "update_autoflow_with_statusID qry -- " << qry;
-       db->query( qry );
-
-       /************** IF ABDE - add record to the new 'autoflowAnalysisABDE' table  ***/
-       /** IF protocol_details[ "expType" ] = "ABDE" **/
-       /** IF SWL or MWL **/
-       /************** IF ABDE - add record to the new 'autoflowAnalysisABDEStages' table *****/
-       /** status 'unknown' ****/
-       if ( protocol_details[ "expType" ] == "ABDE" )
-	 {
-	   // new autoflowAnalysisABDE record
-	   qry. clear();
-	   bool mwl_abde = false;
-	   for ( int ii = 0; ii < rpRange->nranges; ii++ )
-	     {
-	       if ( rpRange->chrngs[ii].wvlens.size() > 1 )
-		 {
-		   mwl_abde = true;
-		   break;
-		 }
-	     }
-	   QString etype_abde = mwl_abde ? "MWL" : "SWL";
-	   qry << "new_autoflowAnalysisABDE_record"
-	       << protocol_details[ "autoflowID" ]
-	       << etype_abde;
-       
-	   qDebug() << "new_autoflowAnalysisABDE_record qry -- " << qry;
-       	   int autoflowAnalysisABDE_ID = db->functionQuery( qry );
-	   qDebug() << "autoflowAnalysisABDE_ID: "  << autoflowAnalysisABDE_ID;
-
-	   // new autoflowAnalysisABDEStages record
-	   qry. clear();
-	   qry << "new_autoflowAnalyisABDEstages_record" << protocol_details[ "autoflowID" ];
-	   db->statusQuery( qry );
-    }
-
-    /************ IF VELOCITY-MWL - create the run's autoflowAnalysisVelMwl
-          ***/
-    /** (per-channel decisions, one row per run) AND ***/
-    /** autoflowAnalysisVelMwlStages (run-wide completion gate) records, ***/
-    /** up front -- mirroring how ABDE seeds both its data and Stages ***/
-    /** rows together just above. channelDecisions starts out as an empty
-          ***/
-    /** JSON object; each channel's key gets added later, one at a time, ***/
-    /** as US_MwlSpeciesFit records that channel's Accept/Reject decision.
-          ***/
-    /** analysisVelMwl starts 'unknown' and is claimed -> 'STARTED' once,
-          ***/
-    /** by US_Analysis_auto, when every channel has finally been decided ***/
-    /** (see finalize_velmwl_analysis_if_complete() in ***/
-    /** us_autoflow_analysis.cpp), gating the one-time switch to Report. ***/
-    else if ( protocol_details["expType"] == "VELOCITY-MWL" )
-    {
-       qry.clear();
-       qry << "new_autoflowAnalysisVelMwl_record" << protocol_details["autoflowID"];
-
-       qDebug() << "new_autoflowAnalysisVelMwl_record qry -- " << qry;
-       int autoflowAnalysisVelMwl_ID = db->functionQuery( qry );
-       qDebug() << "autoflowAnalysisVelMwl_ID: " << autoflowAnalysisVelMwl_ID;
-
-       qry.clear();
-       qry << "new_autoflowAnalyisVelMwlStages_record" << protocol_details["autoflowID"];
-
-       qDebug() << "new_autoflowAnalyisVelMwlStages_record qry -- " << qry;
-       db->statusQuery( qry );
-    }
-     }
+// autoflow record for Data from Disk
+void US_ExperGuiUpload::add_autoflow_record_dataDisk( QMap< QString, QString> & protocol_details )
+{
+   createGmpRun( US_GmpRunSave::DataDisk, protocol_details );
 }
 
 // Standard autoflow record
 void US_ExperGuiUpload::add_autoflow_record( QMap< QString, QString> & protocol_details )
 {
-  qDebug() << "GMPRUN FIELD: " << protocol_details[ "gmpRun" ];
+   qDebug() << "GMPRUN FIELD: " << protocol_details[ "gmpRun" ];
 
-  // Check DB connection
-  auto db = US_DBProvider::open();
-
-  if ( db->lastErrno() != US_DB2::OK )
-  {
-     QMessageBox::warning(
-        this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-     return;
-  }
-
-   QStringList qry;
-   int autoflowID_returned = 0;
-   
-   if ( db != NULL )
-   {
-      qry.clear();
-
-
-      //Now add autoflow record
-      qry.clear();
-      qry << "add_autoflow_record" << protocol_details["protocolName"] << protocol_details["CellChNumber"]
-          << protocol_details["TripleNumber"] << protocol_details["duration"] << protocol_details["experimentName"]
-          << protocol_details["experimentId"] << protocol_details["OptimaName"] << protocol_details["invID_passed"]
-          << protocol_details["label"] << protocol_details["gmpRun"] << protocol_details["aprofileguid"]
-          << protocol_details["operatorID"] << protocol_details["expType"];
-
-      db->statusQuery( qry );
-      //db->query( qry );
-
-      autoflowID_returned            = db->lastInsertID();
-      //protocol_details[ "autoflowID" ] = QString::number( db->lastInsertID() );
-      protocol_details["autoflowID"] = QString::number( autoflowID_returned );
-
-      qDebug() << "Generated AUTOFLOW ID : " << protocol_details["autoflowID"];
-   }
-   
-   if ( autoflowID_returned == 0 )
-     {
-       QMessageBox::warning( this, tr( "New Autoflow Record Problem" ),
-			     tr( "autoflow: There was a problem with creating a new autoflow record! \n" ) );
-       return;
-     }
-   /*******************************************************************************/
-   
-   
-   /******************************************************************************/
-   //Also, create record in autoflowStages table:
-   qry. clear();
-   qry << "add_autoflow_stages_record" << protocol_details[ "autoflowID" ];
-   db->statusQuery( qry );
-   /********************************************************************************/
-
-   
-   /*******************************************************************************/
-   //Also, create [NEW] eSign's record  -- only for GMP !!!////////////////////////////////////
-   if ( !mainw->usmode || protocol_details[ "gmpRun" ] == "YES") 
-     {
-       QStringList oper_listList = rpRotor->operListAssign.split("\n");
-       QStringList rev_listList  = rpRotor->revListAssign.split("\n");
-       QStringList appr_listList = rpRotor->apprListAssign.split("\n");
-       QStringList sme_listList  = rpRotor->smeListAssign.split("\n");
-       
-       QString operListJsonArray = "[";
-       QString revListJsonArray  = "[";
-       QString apprListJsonArray = "[";
-       QString smeListJsonArray  = "[";
-       QStringList oper_rev_joinedList;
-       
-       for (int i=0; i<oper_listList.size(); ++i )
-	 {
-	   oper_rev_joinedList << oper_listList[i]; 
-	   operListJsonArray += "\"" + oper_listList[i] + "\",";
-	 }
-       
-       for (int i=0; i<rev_listList.size(); ++i )
-	 {
-	   oper_rev_joinedList << rev_listList[i]; 
-	   revListJsonArray += "\"" + rev_listList[i] + "\",";
-	 }
-
-       for (int i=0; i<appr_listList.size(); ++i )
-	 {
-	   oper_rev_joinedList << appr_listList[i]; 
-	   apprListJsonArray += "\"" + appr_listList[i] + "\",";
-	 }
-       
-       for (int i=0; i<sme_listList.size(); ++i )
-	 {
-	   //oper_rev_joinedList << appr_listList[i];    // <----- do NOT include SME!
-	   smeListJsonArray += "\"" + sme_listList[i] + "\",";
-	 } 
-
-       operListJsonArray.chop(1);
-       revListJsonArray.chop(1);
-       apprListJsonArray.chop(1);
-       smeListJsonArray.chop(1);
-       operListJsonArray += "]";
-       revListJsonArray  += "]";
-       apprListJsonArray += "]";
-       smeListJsonArray  += "]";
-         
-       qDebug() << "operListJsonArray -- " << operListJsonArray;
-       qDebug() << "revListJsonArray -- "  << revListJsonArray;
-       qDebug() << "apprListJsonArray -- " << apprListJsonArray;
-       qDebug() << "smeListJsonArray -- " << smeListJsonArray;
-
-       /********** THIS WILL NOT BE USED HERE **********************/
-       //Minimum structure of eSignStatusJson field:
-       QString eSignStatusJson = "{\"to_sign\":[";
-       for (int i=0; i<oper_rev_joinedList.size(); ++i )
-	 {
-	   eSignStatusJson += "\"" + oper_rev_joinedList[i] + "\",";
-	 }
-       eSignStatusJson. chop(1);
-       eSignStatusJson += "]}";
-       
-       qDebug() << "operRevToSignJsonObject -- "  << eSignStatusJson;
-       /***************************************************************/
-       
-       
-       //Minimum structure of logJson when record created from scratch:
-       /** 
-	   { "Created by": [{ "Person": "12. Savelyev, Alexey", "timeDate": "timestamp", "Comment": "Created frist time" }],
-	   "Updated by": [{ ... }]  <=== later by admin, e.g. if oper(s), rev(s) are updated
-	   }
-       **/
-       QString logJsonFirstTime = "{\"Created by\":[{\"Person\":";
-       
-       qry.clear();
-       qry <<  QString( "get_user_info" );
-       db -> query( qry );
-       db -> next();
-       int     u_ID    = db->value( 0 ).toInt();
-       QString u_fname = db->value( 1 ).toString();
-       QString u_lname = db->value( 2 ).toString();
-       QString u_email = db->value( 4 ).toString();
-       int     u_level = db->value( 5 ).toInt();
-       
-       QDateTime date = QDateTime::currentDateTime();
-       QString current_date = date.toString("MM-dd-yyyy hh:mm:ss");
-       
-       logJsonFirstTime += "\"" + QString::number(u_ID) + ". " + u_lname + ", " + u_fname +  "\",";
-       logJsonFirstTime += "\"timeDate\":\"" + current_date +  "\",";
-       //logJsonFirstTime += "\"Comment\": \"Created first time\"";
-       logJsonFirstTime += "\"Comment\":\"";
-
-       //oper(s), rev(s), appr(s)
-       logJsonFirstTime += "Operator(s):" + oper_listList.join(",") + ";";
-       logJsonFirstTime += "Reviewer(s):" + rev_listList.join(",") + ";";
-       logJsonFirstTime += "Approver(s):" + appr_listList.join(","); // + ";";
-
-       logJsonFirstTime += "\"";
-       logJsonFirstTime += "}]}";
-       qDebug() << "logJsonFirstTimeJsonObject -- "  << logJsonFirstTime;
-       
-       // Make a primary 'autoflowGMPReportEsign' record:
-       int eSignID_returned = 0;
-       qry. clear();
-       qry << "new_gmp_review_record"
-	   << protocol_details[ "autoflowID" ]
-	   << protocol_details[ "protocolName" ]
-	   << operListJsonArray
-	   << revListJsonArray
-	   << apprListJsonArray
-	   << smeListJsonArray
-	 // << eSignStatusJson       
-	   << logJsonFirstTime;     
-       
-       qDebug() << "new_gmp_review_record qry -- " << qry;
-       db->statusQuery( qry );
-       eSignID_returned = db->lastInsertID();
-       
-       if ( eSignID_returned == 0 )
-	 {
-	   QMessageBox::warning( this, tr( "New eSign Record Problem" ),
-				 tr( "autoflowGMPRecordEsign: There was a problem with creating a new record! \n" ) );
-	   return;
-	 }
-
-       protocol_details[ "gmpReviewID" ] = QString::number( eSignID_returned );
-       /*********************************************************************************/
-       
-       
-       /********************************************************************************/
-       //Update primary autolfow record with the new generated eSignID:
-       qry. clear();
-       qry <<  "update_autoflow_with_gmpReviewID"
-	   <<  protocol_details[ "autoflowID" ]
-	   <<  QString::number( eSignID_returned );
-       
-       qDebug() << "update_autoflow_with_gmpReviewID qry -- " << qry;
-       db->query( qry );
-       /********************************************************************************/
-       
-       /********************************************************************************/
-       //Create autoflowStatus record (gmp_submitter_map["User:"], ["Comment:"], ["Master Password:"])
-       /********************************************************************************/
-       QString createGMPRun_Json;
-       createGMPRun_Json. clear();
-       createGMPRun_Json += "{ \"Person\": ";
-
-       createGMPRun_Json += "[{";
-       createGMPRun_Json += "\"ID\":\""     + QString::number( u_ID )     + "\",";
-       createGMPRun_Json += "\"fname\":\""  + u_fname                     + "\",";
-       createGMPRun_Json += "\"lname\":\""  + u_lname                     + "\",";
-       createGMPRun_Json += "\"email\":\""  + u_email                     + "\",";
-       createGMPRun_Json += "\"level\":\""  + QString::number( u_level )  + "\"";
-       createGMPRun_Json += "}],";
-       
-       createGMPRun_Json += "\"Comment\": \""   + gmp_submitter_map[ "Comment:" ]   + "\"";
-       
-       createGMPRun_Json += "}";
-
-       qry. clear();
-       qry << "new_autoflowStatusGMPCreate_record"
-	   << protocol_details[ "autoflowID" ]
-	   << createGMPRun_Json;
-       
-       qDebug() << "new_autoflowStatusGMPCreate_record qry -- " << qry;
-       
-       int autoflowStatusID = db->functionQuery( qry );
-
-       if ( !autoflowStatusID )
-	 {
-	   QMessageBox::warning( this, tr( "AutoflowStatus Record Problem" ),
-				 tr( "autoflowStatus (GMP run CREATE): There was a problem with creating a record in autoflowStatus table \n" ) + db->lastError() );
-	   
-	   return;
-	 }
-       qDebug() << "in record_GMPCreation_status: createGMPRun_Json -- " << createGMPRun_Json;
-
-       protocol_details[ "statusID" ] = QString::number( autoflowStatusID );
-
-       /************** finally, update autoflow record with StatusID: ****************/
-       qry. clear();
-       qry <<  "update_autoflow_with_statusID"
-	   <<  protocol_details[ "autoflowID" ]
-	   <<  QString::number( autoflowStatusID );
-       
-       qDebug() << "update_autoflow_with_statusID qry -- " << qry;
-       db->query( qry );
-
-       /************** IF ABDE - add record to the new 'autoflowAnalysisABDE' table  ***/
-       /** IF protocol_details[ "expType" ] = "ABDE" **/
-       /** IF SWL or MWL **/
-       /************** IF ABDE - add record to the new 'autoflowAnalysisABDEStages' table *****/
-       /** status 'unknown' ****/
-       if ( protocol_details[ "expType" ] == "ABDE" )
-	 {
-	   // new autoflowAnalysisABDE record
-	   qry. clear();
-	   bool mwl_abde = false;
-	   for ( int ii = 0; ii < rpRange->nranges; ii++ )
-	     {
-	       if ( rpRange->chrngs[ii].wvlens.size() > 1 )
-		 {
-		   mwl_abde = true;
-		   break;
-		 }
-	     }
-	   QString etype_abde = mwl_abde ? "MWL" : "SWL";
-	   qry << "new_autoflowAnalysisABDE_record"
-	       << protocol_details[ "autoflowID" ]
-	       << etype_abde;
-       
-	   qDebug() << "new_autoflowAnalysisABDE_record qry -- " << qry;
-       	   int autoflowAnalysisABDE_ID = db->functionQuery( qry );
-	   qDebug() << "autoflowAnalysisABDE_ID: "  << autoflowAnalysisABDE_ID;
-
-	   // new autoflowAnalysisABDEStages record
-	   qry. clear();
-	   qry << "new_autoflowAnalyisABDEstages_record" << protocol_details[ "autoflowID" ];
-	   db->statusQuery( qry );
-    }
-
-    /************ IF VELOCITY-MWL - create the run's autoflowAnalysisVelMwl
-          ***/
-    /** (per-channel decisions, one row per run) AND ***/
-    /** autoflowAnalysisVelMwlStages (run-wide completion gate) records, ***/
-    /** up front -- mirroring how ABDE seeds both its data and Stages ***/
-    /** rows together just above. channelDecisions starts out as an empty
-          ***/
-    /** JSON object; each channel's key gets added later, one at a time, ***/
-    /** as US_MwlSpeciesFit records that channel's Accept/Reject decision.
-          ***/
-    /** analysisVelMwl starts 'unknown' and is claimed -> 'STARTED' once,
-          ***/
-    /** by US_Analysis_auto, when every channel has finally been decided ***/
-    /** (see finalize_velmwl_analysis_if_complete() in ***/
-    /** us_autoflow_analysis.cpp), gating the one-time switch to Report. ***/
-    else if ( protocol_details["expType"] == "VELOCITY-MWL" )
-    {
-       qry.clear();
-       qry << "new_autoflowAnalysisVelMwl_record" << protocol_details["autoflowID"];
-
-       qDebug() << "new_autoflowAnalysisVelMwl_record qry -- " << qry;
-       int autoflowAnalysisVelMwl_ID = db->functionQuery( qry );
-       qDebug() << "autoflowAnalysisVelMwl_ID: " << autoflowAnalysisVelMwl_ID;
-
-       qry.clear();
-       qry << "new_autoflowAnalyisVelMwlStages_record" << protocol_details["autoflowID"];
-
-       qDebug() << "new_autoflowAnalyisVelMwlStages_record qry -- " << qry;
-       db->statusQuery( qry );
-    }
-     }
+   createGmpRun( US_GmpRunSave::Instrument, protocol_details );
 }
-
 
 // Add autoflow record for ProtocolDev
 void US_ExperGuiUpload::add_autoflow_record_protDev( QMap< QString, QString> & protocol_details )
 {
-  
-   QString autoflowHistoryID = protocol_details[ "autoflowID" ];
-  
-   // Check DB connection
-   auto    db = US_DBProvider::open();
-
-   if ( db->lastErrno() != US_DB2::OK )
-   {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-                                  tr( "Read protocol: Could not connect to database \n" )
-                                     + db->lastError() );
-      return;
-   }
-
-
-   QStringList qry;
-   int new_autoflowID = 0;
-   
-   if ( db != NULL )
-     {
-        qry.clear();
-
-        //Now add autoflow record
-        qry.clear();
-        qry << "add_autoflow_record_dev" << protocol_details["protocolName"] << protocol_details["CellChNumber"]
-            << protocol_details["TripleNumber"] << protocol_details["duration"] << protocol_details["experimentName"]
-            << protocol_details["experimentId"]
-
-            // << protocol_details[ "runID" ]
-            // << protocol_details[ "dataPath" ]
-
-            << protocol_details["OptimaName"]
-
-            // << protocol_details[ "runStarted" ]
-
-            << protocol_details["invID_passed"]
-
-            //  << protocol_details[ "correctRadii" ]
-            //  << protocol_details[ "expAborted" ]
-
-            << protocol_details["label"]
-
-            //  << protocol_details[ "filename" ]
-
-            << protocol_details["aprofileguid"]
-            << protocol_details["operatorID"]
-
-            //new: needed to differentiate btw. INSTR. & dataDisk, && VEL. vs. ABDE
-            << protocol_details["expType"]                  // inherited from parent
-            << protocol_details["dataPath"]                 // generated based on downloaded form DB!!!
-            << protocol_details["dataSource"]               // inherited from parent
-            << protocol_details["status"]                   // defined based on Optima OR dataDisk
-            << protocol_details["filenameProtDevDataDisk"]; // inherited
-        ;
-
-        qDebug() << "add_autoflow_record_protDev( ), qry -- " << qry;
-        db->statusQuery( qry );
-        //db->query( qry );
-        new_autoflowID                 = db->lastInsertID();
-        protocol_details["autoflowID"] = QString::number( new_autoflowID );
-
-        if ( new_autoflowID == 0 )
-        {
-           QMessageBox::warning( this,
-                                 tr( "New Autoflow Record Problem" ),
-                                 tr( "autoflow: There was a problem with creating a new autoflow record! \n" ) );
-           return;
-        }
-   }
-
-   qDebug() << "ProtDev:: Generated AUTOFLOW ID : " <<  protocol_details[ "autoflowID" ];
-
-   /***/
-   //Also, create record in autoflowStages table:
-   qry. clear();
-   qry << "add_autoflow_stages_record" << protocol_details[ "autoflowID" ];
-   db->statusQuery( qry );
-   /**/
-
-   // Also, mark parent autoflowHistroy record as devRecord:Processed
-   qry. clear();
-   qry << "mark_autoflowHistoryDevRun_Processed" << autoflowHistoryID;
-   db->query( qry );
-
-   //ALL Business for e-Sigs && audit trail && reporting:
-   /*******************************************************************************/
-   //Also, create [NEW] eSign's record  -- only for GMP !!!////////////////////////////////////
-   if ( !mainw->usmode || protocol_details[ "gmpRun" ] == "YES") 
-     {
-       QStringList oper_listList = rpRotor->operListAssign.split("\n");
-       QStringList rev_listList  = rpRotor->revListAssign.split("\n");
-       QStringList appr_listList = rpRotor->apprListAssign.split("\n");
-       QStringList sme_listList  = rpRotor->smeListAssign.split("\n");
-       
-       QString operListJsonArray = "[";
-       QString revListJsonArray  = "[";
-       QString apprListJsonArray = "[";
-       QString smeListJsonArray  = "[";
-       QStringList oper_rev_joinedList;
-       
-       for (int i=0; i<oper_listList.size(); ++i )
-	 {
-	   oper_rev_joinedList << oper_listList[i]; 
-	   operListJsonArray += "\"" + oper_listList[i] + "\",";
-	 }
-       
-       for (int i=0; i<rev_listList.size(); ++i )
-	 {
-	   oper_rev_joinedList << rev_listList[i]; 
-	   revListJsonArray += "\"" + rev_listList[i] + "\",";
-	 }
-
-       for (int i=0; i<appr_listList.size(); ++i )
-	 {
-	   oper_rev_joinedList << appr_listList[i]; 
-	   apprListJsonArray += "\"" + appr_listList[i] + "\",";
-	 }
-       
-       for (int i=0; i<sme_listList.size(); ++i )
-	 {
-	   //oper_rev_joinedList << appr_listList[i];    // <----- do NOT include SME!
-	   smeListJsonArray += "\"" + sme_listList[i] + "\",";
-	 } 
-
-       operListJsonArray.chop(1);
-       revListJsonArray.chop(1);
-       apprListJsonArray.chop(1);
-       smeListJsonArray.chop(1);
-       operListJsonArray += "]";
-       revListJsonArray  += "]";
-       apprListJsonArray += "]";
-       smeListJsonArray  += "]";
-         
-       qDebug() << "operListJsonArray -- " << operListJsonArray;
-       qDebug() << "revListJsonArray -- "  << revListJsonArray;
-       qDebug() << "apprListJsonArray -- " << apprListJsonArray;
-       qDebug() << "smeListJsonArray -- " << smeListJsonArray;
-
-       /********** THIS WILL NOT BE USED HERE **********************/
-       //Minimum structure of eSignStatusJson field:
-       QString eSignStatusJson = "{\"to_sign\":[";
-       for (int i=0; i<oper_rev_joinedList.size(); ++i )
-	 {
-	   eSignStatusJson += "\"" + oper_rev_joinedList[i] + "\",";
-	 }
-       eSignStatusJson. chop(1);
-       eSignStatusJson += "]}";
-       
-       qDebug() << "operRevToSignJsonObject -- "  << eSignStatusJson;
-       /****************************************************************/
-
-       
-       //Minimum structure of logJson when record created from scratch:
-       /** 
-	   { "Created by": [{ "Person": "12. Savelyev, Alexey", "timeDate": "timestamp", "Comment": "Created frist time" }],
-	   "Updated by": [{ ... }]  <=== later by admin, e.g. if oper(s), rev(s) are updated
-	   }
-       **/
-       QString logJsonFirstTime = "{\"Created by\":[{\"Person\":";
-       
-       qry.clear();
-       qry <<  QString( "get_user_info" );
-       db -> query( qry );
-       db -> next();
-       int     u_ID    = db->value( 0 ).toInt();
-       QString u_fname = db->value( 1 ).toString();
-       QString u_lname = db->value( 2 ).toString();
-       QString u_email = db->value( 4 ).toString();
-       int     u_level = db->value( 5 ).toInt();
-       
-       QDateTime date = QDateTime::currentDateTime();
-       QString current_date = date.toString("MM-dd-yyyy hh:mm:ss");
-       
-       logJsonFirstTime += "\"" + QString::number(u_ID) + ". " + u_lname + ", " + u_fname +  "\",";
-       logJsonFirstTime += "\"timeDate\":\"" + current_date +  "\",";
-       logJsonFirstTime += "\"Comment\": \"Created first time\"";
-       
-       logJsonFirstTime += "}]}";
-       qDebug() << "logJsonFirstTimeJsonObject -- "  << logJsonFirstTime;
-       
-       // Make a primary 'autoflowGMPReportEsign' record:
-       int eSignID_returned = 0;
-       qry. clear();
-       qry << "new_gmp_review_record"
-	   << protocol_details[ "autoflowID" ]
-	   << protocol_details[ "protocolName" ]
-	   << operListJsonArray
-	   << revListJsonArray
-	   << apprListJsonArray
-	   << smeListJsonArray
-	 //<< eSignStatusJson       
-	   << logJsonFirstTime;     
-       
-       qDebug() << "new_gmp_review_record qry -- " << qry;
-       db->statusQuery( qry );
-       eSignID_returned = db->lastInsertID();
-       
-       if ( eSignID_returned == 0 )
-	 {
-	   QMessageBox::warning( this, tr( "New eSign Record Problem" ),
-				 tr( "autoflowGMPRecordEsign: There was a problem with creating a new record! \n" ) );
-	   return;
-	 }
-
-       protocol_details[ "gmpReviewID" ] = QString::number( eSignID_returned );
-       /*********************************************************************************/
-       
-       
-       /********************************************************************************/
-       //Update primary autolfow record with the new generated eSignID:
-       qry. clear();
-       qry <<  "update_autoflow_with_gmpReviewID"
-	   <<  protocol_details[ "autoflowID" ]
-	   <<  QString::number( eSignID_returned );
-       
-       qDebug() << "update_autoflow_with_gmpReviewID qry -- " << qry;
-       db->query( qry );
-       /********************************************************************************/
-       
-       /********************************************************************************/
-       //Create autoflowStatus record (gmp_submitter_map["User:"], ["Comment:"], ["Master Password:"])
-       /********************************************************************************/
-       QString createGMPRun_Json;
-       createGMPRun_Json. clear();
-       createGMPRun_Json += "{ \"Person\": ";
-
-       createGMPRun_Json += "[{";
-       createGMPRun_Json += "\"ID\":\""     + QString::number( u_ID )     + "\",";
-       createGMPRun_Json += "\"fname\":\""  + u_fname                     + "\",";
-       createGMPRun_Json += "\"lname\":\""  + u_lname                     + "\",";
-       createGMPRun_Json += "\"email\":\""  + u_email                     + "\",";
-       createGMPRun_Json += "\"level\":\""  + QString::number( u_level )  + "\"";
-       createGMPRun_Json += "}],";
-       
-       createGMPRun_Json += "\"Comment\": \""   + gmp_submitter_map[ "Comment:" ]   + "\"";
-       
-       createGMPRun_Json += "}";
-
-       qry. clear();
-       qry << "new_autoflowStatusGMPCreate_record"
-	   << protocol_details[ "autoflowID" ]
-	   << createGMPRun_Json;
-       
-       qDebug() << "new_autoflowStatusGMPCreate_record qry -- " << qry;
-       
-       int autoflowStatusID = db->functionQuery( qry );
-
-       if ( !autoflowStatusID )
-	 {
-	   QMessageBox::warning( this, tr( "AutoflowStatus Record Problem" ),
-				 tr( "autoflowStatus (GMP run CREATE): There was a problem with creating a record in autoflowStatus table \n" ) + db->lastError() );
-	   
-	   return;
-	 }
-       qDebug() << "in record_GMPCreation_status: createGMPRun_Json -- " << createGMPRun_Json;
-
-       protocol_details[ "statusID" ] = QString::number( autoflowStatusID );
-
-       /************** finally, update autoflow record with StatusID: ****************/
-       qry. clear();
-       qry <<  "update_autoflow_with_statusID"
-	   <<  protocol_details[ "autoflowID" ]
-	   <<  QString::number( autoflowStatusID );
-       
-       qDebug() << "update_autoflow_with_statusID qry -- " << qry;
-       db->query( qry );
-
-       /************** IF ABDE - add record to the new 'autoflowAnalysisABDE' table  ***/
-       /** IF protocol_details[ "expType" ] = "ABDE" **/
-       /** IF SWL or MWL **/
-       /************** IF ABDE - add record to the new 'autoflowAnalysisABDEStages' table *****/
-       /** status 'unknown' ****/
-       if ( protocol_details[ "expType" ] == "ABDE" )
-	 {
-	   // new autoflowAnalysisABDE record
-	   qry. clear();
-	   bool mwl_abde = false;
-	   for ( int ii = 0; ii < rpRange->nranges; ii++ )
-	     {
-	       if ( rpRange->chrngs[ii].wvlens.size() > 1 )
-		 {
-		   mwl_abde = true;
-		   break;
-		 }
-	     }
-	   QString etype_abde = mwl_abde ? "MWL" : "SWL";
-	   qry << "new_autoflowAnalysisABDE_record"
-	       << protocol_details[ "autoflowID" ]
-	       << etype_abde;
-       
-	   qDebug() << "new_autoflowAnalysisABDE_record qry -- " << qry;
-       	   int autoflowAnalysisABDE_ID = db->functionQuery( qry );
-	   qDebug() << "autoflowAnalysisABDE_ID: "  << autoflowAnalysisABDE_ID;
-
-	   // new autoflowAnalysisABDEStages record
-	   qry. clear();
-	   qry << "new_autoflowAnalyisABDEstages_record" << protocol_details[ "autoflowID" ];
-	   db->statusQuery( qry );
-    }
-
-    /************ IF VELOCITY-MWL - create the run's autoflowAnalysisVelMwl
-          ***/
-    /** (per-channel decisions, one row per run) AND ***/
-    /** autoflowAnalysisVelMwlStages (run-wide completion gate) records, ***/
-    /** up front -- mirroring how ABDE seeds both its data and Stages ***/
-    /** rows together just above. channelDecisions starts out as an empty
-          ***/
-    /** JSON object; each channel's key gets added later, one at a time, ***/
-    /** as US_MwlSpeciesFit records that channel's Accept/Reject decision.
-          ***/
-    /** analysisVelMwl starts 'unknown' and is claimed -> 'STARTED' once,
-          ***/
-    /** by US_Analysis_auto, when every channel has finally been decided ***/
-    /** (see finalize_velmwl_analysis_if_complete() in ***/
-    /** us_autoflow_analysis.cpp), gating the one-time switch to Report. ***/
-    else if ( protocol_details["expType"] == "VELOCITY-MWL" )
-    {
-       qry.clear();
-       qry << "new_autoflowAnalysisVelMwl_record" << protocol_details["autoflowID"];
-
-       qDebug() << "new_autoflowAnalysisVelMwl_record qry -- " << qry;
-       int autoflowAnalysisVelMwl_ID = db->functionQuery( qry );
-       qDebug() << "autoflowAnalysisVelMwl_ID: " << autoflowAnalysisVelMwl_ID;
-
-       qry.clear();
-       qry << "new_autoflowAnalyisVelMwlStages_record" << protocol_details["autoflowID"];
-
-       qDebug() << "new_autoflowAnalyisVelMwlStages_record qry -- " << qry;
-       db->statusQuery( qry );
-    }
-     }
+   createGmpRun( US_GmpRunSave::ProtDev, protocol_details );
 }
 
 // // [OLD - when starting from 4. EDIT ] Add autoflow record for ProtocolDev

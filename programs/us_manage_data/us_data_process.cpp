@@ -2,9 +2,12 @@
 
 #include "us_data_process.h"
 #include "us_convertio.h"
+#include "us_data_delete.h"
 #include "us_data_model.h"
 #include "us_datafiles.h"
+#include "us_record_delete.h"
 #include "us_settings.h"
+#include "us_shared_run.h"
 #include "us_sync_exper.h"
 #include "us_util.h"
 
@@ -15,6 +18,7 @@ US_DataProcess::US_DataProcess( US_DataModel* dmodel, QWidget* parent /*=0*/ )
    da_model         = dmodel;
    db               = da_model->dbase();
    dbg_level        = US_Settings::us_debug();
+   delCapsRead      = false;
 
    syncExper        = new US_SyncExperiment( db, parent );
 }
@@ -319,6 +323,59 @@ int US_DataProcess::record_download( int row )
 
    return stat;
 }
+// What deleting the raw data of a run also removes, as the server counts it.
+//  Returns 0 to go on (text is empty when only the raw data goes, or when the
+//  server has no preview), or the refusal status with the message in lastError().
+int US_DataProcess::remove_preview( int row, QString& text )
+{
+   text.clear();
+   US_DataModel::DataDesc ddesc = da_model->row_datadesc( row );
+
+   if ( ddesc.recType != 1 )
+   {
+      return 0;
+   }
+
+   const US_DataDelete::Report rep = US_DataDelete::previewRawDelete( db, ddesc.parentID );
+
+   if ( rep.status != 0 )
+   {
+      errMsg = rep.text;
+      return rep.status;
+   }
+
+   text = rep.text;
+   return 0;
+}
+
+// The message for a refused or failed record remove
+QString US_DataProcess::remove_error( const QString& procedure, int stat )
+{
+   if ( stat == US_DB2::NOTPERMITTED )
+   {
+      return US_SharedRun::refusalText( stat, db->lastError() );
+   }
+
+   return tr( "%1 status=%2" ).arg( procedure ).arg( stat );
+}
+
+// the delete capabilities of the server, read once
+const US_DataDelete::Capabilities& US_DataProcess::deleteCaps( void )
+{
+   if ( !delCapsRead )
+   {
+      delCaps     = US_DataDelete::readCapabilities( db );
+      delCapsRead = true;
+   }
+   return delCaps;
+}
+
+// true when a raw record remove takes all raw data of the run with it
+bool US_DataProcess::raw_remove_is_whole_run( void )
+{
+   return US_DataDelete::rawDeleteRemovesWholeRun( deleteCaps() );
+}
+
 // perform a record remove from the database
 int US_DataProcess::record_remove_db( int row )
 {
@@ -331,13 +388,12 @@ int US_DataProcess::record_remove_db( int row )
 
    if      ( cdesc.recType == 1 )
    { // remove a Raw record
-      query.clear();
-      query << "delete_rawData" << QString::number( cdesc.parentID );
 DbgLv(1) << "REC_RMV: exp ID" << cdesc.parentID;
+      const US_DataDelete::Report rep = US_DataDelete::deleteRawRecord( db, irecID, cdesc.parentID, deleteCaps() );
 
-      if ( ( stat = db->statusQuery( query ) ) != 0 )
+      if ( !rep.deleted )
       {
-         errMsg = tr( "delete_rawData status=%1" ).arg( stat );
+         errMsg = rep.text;
          stat   = 2011;
       }
       else
@@ -346,14 +402,12 @@ DbgLv(1) << "REC_RMV: exp ID" << cdesc.parentID;
 
    else if ( cdesc.recType == 2 )
    {  // remove an EditedData record
-      query.clear();
-      query << "delete_editedData" << dataID;
-DbgLv(1) << "EDT_RMV:" << query;
+      const US_DataDelete::Report rep = US_DataDelete::deleteEdit( db, irecID, deleteCaps() );
+DbgLv(1) << "EDT_RMV:" << dataID << rep.status;
 
-      if ( ( stat = db->statusQuery( query ) ) != 0 )
+      if ( !rep.deleted )
       {
-         errMsg = tr( "delete_editedData status=%1" ).arg( stat );
-DbgLv(1) << "EDT_RMV:   stat" << stat << db->lastError() << db->lastErrno();
+         errMsg = rep.text;
 DbgLv(1) << "EDT_RMV:   dataID" << dataID << "errMsg:" << errMsg;
          stat   = 2012;
       }
@@ -364,14 +418,14 @@ DbgLv(1) << "EDT_RMV:    stat" << stat;
 
    else if ( cdesc.recType == 3 )
    {  // remove a Model record
-      query.clear();
-      query << "delete_model" << dataID;
+      const US_RecordDelete::Report rep = US_RecordDelete::deleteForDesktop( db, US_RecordDelete::Model, dataID.toInt() );
 
-      if ( ( stat = db->statusQuery( query ) ) != 0 )
+      if ( !rep.deleted )
       {
-         errMsg = tr( "delete_model status=%1" ).arg( stat );
-DbgLv(1) << "MOD_RMV:   dataID" << dataID << "errMsg:" << errMsg;
-DbgLv(1) << "MOD_RMV:    lastErr" << db->lastError() << db->lastErrno();
+         errMsg = ( rep.legacyCode == IUS_DB2::NOTPERMITTED || rep.text.isEmpty() ) ? remove_error( "delete_model", rep.legacyCode )
+                                                                                    : rep.text;
+         DbgLv( 1 ) << "MOD_RMV:   dataID" << dataID << "errMsg:" << errMsg;
+         DbgLv( 1 ) << "MOD_RMV:    lastErr" << db->lastError() << db->lastErrno();
          stat   = 2013;
       }
       else
@@ -380,14 +434,14 @@ DbgLv(1) << "MOD_RMV:    lastErr" << db->lastError() << db->lastErrno();
 
    else if ( cdesc.recType == 4 )
    {  // remove a Noise record
-      query.clear();
-      query << "delete_noise" << dataID;
+      const US_RecordDelete::Report rep = US_RecordDelete::deleteForDesktop( db, US_RecordDelete::Noise, dataID.toInt() );
 
-      if ( ( stat = db->statusQuery( query ) ) != 0 )
+      if ( !rep.deleted )
       {
-         errMsg = tr( "delete_noise status=%1" ).arg( stat );
-DbgLv(1) << "NOI_RMV:   dataID" << dataID << "errMsg:" << errMsg;
-DbgLv(1) << "NOI_RMV:    lastErr" << db->lastError() << db->lastErrno();
+         errMsg = ( rep.legacyCode == IUS_DB2::NOTPERMITTED || rep.text.isEmpty() ) ? remove_error( "delete_noise", rep.legacyCode )
+                                                                                    : rep.text;
+         DbgLv( 1 ) << "NOI_RMV:   dataID" << dataID << "errMsg:" << errMsg;
+         DbgLv( 1 ) << "NOI_RMV:    lastErr" << db->lastError() << db->lastErrno();
          stat   = 2014;
       }
       else

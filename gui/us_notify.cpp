@@ -29,6 +29,12 @@ QSharedPointer<US_Notifier> notifierForTests()
    return state.notifier;
 }
 
+bool noOneToAsk()
+{
+   QCoreApplication* app = QCoreApplication::instance();
+   return qobject_cast<QApplication*>( app ) == nullptr || app->property( US_Notify::HeadlessProperty ).toBool();
+}
+
 void send( US_Notifier::Kind kind, QWidget* parent, const QString& title, const QString& text )
 {
    const QSharedPointer<US_Notifier> notifier = notifierForTests();
@@ -38,8 +44,7 @@ void send( US_Notifier::Kind kind, QWidget* parent, const QString& title, const 
       return;
    }
 
-   QCoreApplication* app = QCoreApplication::instance();
-   if ( qobject_cast<QApplication*>( app ) == nullptr || app->property( US_Notify::HeadlessProperty ).toBool() )
+   if ( noOneToAsk() )
    {
       const char* label =
          kind == US_Notifier::Kind::Information ? "Note" : ( kind == US_Notifier::Kind::Warning ? "Warning" : "Error" );
@@ -82,4 +87,26 @@ void US_Notify::warning( QWidget* parent, const QString& title, const QString& t
 void US_Notify::critical( QWidget* parent, const QString& title, const QString& text )
 {
    send( US_Notifier::Kind::Critical, parent, title, text );
+}
+
+bool US_Notify::confirm( QWidget* parent, const QString& title, const QString& text, US_Notifier::Choices choices )
+{
+   const QSharedPointer<US_Notifier> notifier = notifierForTests();
+   if ( notifier )
+   {
+      return notifier->confirm( parent, title, text, choices );
+   }
+
+   if ( noOneToAsk() )
+   {
+      QTextStream( stderr ) << "Question: " << title << ": " << text.simplified() << " (answered no)" << Qt::endl;
+      return false;
+   }
+
+   if ( choices == US_Notifier::Choices::YesOrNo )
+   {
+      return QMessageBox::question( parent, title, text, QMessageBox::Yes | QMessageBox::No, QMessageBox::No ) == QMessageBox::Yes;
+   }
+   return QMessageBox::warning( parent, title, text, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel ) ==
+          QMessageBox::Yes;
 }

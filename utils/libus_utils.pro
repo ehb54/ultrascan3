@@ -21,7 +21,9 @@ win32 {
 # progressed to a point where us_femglobal can be removed
 
 HEADERS      = us_ana_profile.h   \
+               us_ana_profile_loader.h \
                us_analyte.h       \
+               us_analyte_save.h  \
                us_archive.h       \
                us_astfem_math.h   \
                us_astfem_rsa.h    \
@@ -30,6 +32,19 @@ HEADERS      = us_ana_profile.h   \
                us_model_simulation.h \
                us_report_text.h \
                us_buffer.h        \
+               us_buffer_calc.h   \
+               us_capability.h    \
+               us_investigator_save.h \
+               us_buffer_save.h \
+               us_project_save.h \
+               us_solution_save.h \
+               us_record_delete.h \
+               us_model_save.h \
+               us_run_protocol_save.h \
+               us_data_delete.h \
+               us_gmp_run_save.h \
+               us_gmp_esign_save.h \
+               us_run_import_save.h \
                us_cfa_data.h      \
                us_constants.h     \
                us_convert.h       \
@@ -59,12 +74,21 @@ HEADERS      = us_ana_profile.h   \
                us_model.h         \
                us_noise.h         \
                us_pcsa_modelrec.h \
+               us_profile_person_verifier.h \
+               us_keychain_provider.h \
+               us_master_password_provider.h \
+               us_password_provider.h \
+               us_security_registry.h \
+               us_shared_secret.h \
+               us_session_token_provider.h \
+               us_level_authorization.h \
                us_project.h       \
                us_protocol_util.h \
                us_report.h        \
                us_report_gmp.h    \
                us_rotor.h         \
                us_run_protocol.h  \
+               us_directory_provider.h \
                us_session.h       \
                us_settings.h      \
                us_sim_cli.h       \
@@ -91,7 +115,9 @@ HEADERS      = us_ana_profile.h   \
                us_utils_qt.h      
          
 SOURCES      = us_ana_profile.cpp   \
+               us_ana_profile_loader.cpp \
                us_analyte.cpp       \
+               us_analyte_save.cpp  \
                us_archive.cpp       \
                us_astfem_math.cpp   \
                us_astfem_rsa.cpp    \
@@ -100,6 +126,19 @@ SOURCES      = us_ana_profile.cpp   \
                us_model_simulation.cpp \
                us_report_text.cpp \
                us_buffer.cpp        \
+               us_buffer_calc.cpp   \
+               us_capability.cpp    \
+               us_investigator_save.cpp \
+               us_buffer_save.cpp \
+               us_project_save.cpp \
+               us_solution_save.cpp \
+               us_record_delete.cpp \
+               us_model_save.cpp \
+               us_run_protocol_save.cpp \
+               us_data_delete.cpp \
+               us_gmp_run_save.cpp \
+               us_gmp_esign_save.cpp \
+               us_run_import_save.cpp \
                us_cfa_data.cpp      \
                us_constants.cpp     \
                us_convert.cpp       \
@@ -129,12 +168,21 @@ SOURCES      = us_ana_profile.cpp   \
                us_model.cpp         \
                us_noise.cpp         \
                us_pcsa_modelrec.cpp \
+               us_profile_person_verifier.cpp \
+               us_keychain_provider.cpp \
+               us_master_password_provider.cpp \
+               us_password_provider.cpp \
+               us_security_registry.cpp \
+               us_shared_secret.cpp \
+               us_session_token_provider.cpp \
+               us_level_authorization.cpp \
                us_project.cpp       \
                us_protocol_util.cpp \
                us_report.cpp        \
                us_report_gmp.cpp    \
                us_rotor.cpp         \
                us_run_protocol.cpp  \
+               us_directory_provider.cpp \
                us_session.cpp       \
                us_settings.cpp      \
                us_sim_input_loader.cpp \

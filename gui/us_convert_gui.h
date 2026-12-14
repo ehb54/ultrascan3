@@ -8,6 +8,7 @@
 #include "us_plot.h"
 #include "us_convert.h"
 #include "us_experiment.h"
+#include "us_run_import_save.h"
 //#include "us_license_t.h"
 //#include "us_license.h"
 #include "us_dataIO.h"
@@ -163,6 +164,8 @@ class US_GUI_EXTERN US_ConvertGui : public US_Widgets
       enum { SPLIT, REFERENCE, NONE } step;
 
       aucStatus      saveStatus;
+      //! The run's revision when it was loaded from the database; the import is refused when the run changed since.
+      US_RunImportSave::RunBase runBase;
       US_Help        showHelp;
       US_PlotPicker* picker;
       US_Plot*       usplot;
