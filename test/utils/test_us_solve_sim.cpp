@@ -1011,7 +1011,7 @@ TEST_F( TestUSSolveSimCalcResiduals, FloatNnlsMatchesDoubleFit )
       }
    }
 
-   const QStringList saved = US_Settings::debug_text();
+   const QStringList saved = US_Settings::debug_text_user();
    for ( int noisflag : { 0, 3 } )
    {
       for ( double alpha : { 0.0, 0.1 } )
@@ -1352,7 +1352,7 @@ TEST_F( TestUSSolveSimCache, FloatFitIsUnchangedByFloatCache )
 {
    // Simulations rounded to float precision ("SimFloat=on") and cached as
    //  floats:  the same fit as without a cache, and not the double fit
-   const QStringList saved = US_Settings::debug_text();
+   const QStringList saved = US_Settings::debug_text_user();
    US_Settings::set_debug_text( QStringList() );
    const QVector<double> dblfit = fit2dsa( nullptr, false );
    US_Settings::set_debug_text( QStringList() << "SimFloat=on" );
@@ -1372,7 +1372,7 @@ TEST_F( TestUSSolveSimCache, FloatFitIsUnchangedByDoubleCache )
    // "SimFloat=on" with a cache not in float mode (as the MPI caches):  the
    //  misses are float-form simulations, the hits double-form ones of the
    //  same (rounded) values;  the fit is bitwise the one without a cache
-   const QStringList saved = US_Settings::debug_text();
+   const QStringList saved = US_Settings::debug_text_user();
    US_Settings::set_debug_text( QStringList() << "SimFloat=on" );
    noisflag = 3;
    expectSameFit( 1024LL * 1024 * 1024, true, false );
@@ -1386,7 +1386,7 @@ TEST_F( TestUSSolveSimCache, FloatNnlsFitIsUnchangedByCache )
 {
    // "SimFloatNNLS=on", with double simulations and with float ones (and a
    //  float cache):  the same fit with and without a cache, bitwise
-   const QStringList saved = US_Settings::debug_text();
+   const QStringList saved = US_Settings::debug_text_user();
    noisflag                = 3;
    US_Settings::set_debug_text( QStringList() << "SimFloatNNLS=on" );
    expectSameFit( 1024LL * 1024 * 1024, true, false );
@@ -1416,7 +1416,7 @@ TEST_F( TestUSSolveSimCache, BandFormingFloatFitIsUnchangedByCache )
    noisflag                    = 0;
 
    // Without the config the simulations are not thresholded
-   const QStringList saved = US_Settings::debug_text();
+   const QStringList saved = US_Settings::debug_text_user();
    US_Settings::set_debug_text( QStringList() );
    const QVector<double> plainfit = fit2dsa( nullptr, false );
 
@@ -1459,7 +1459,7 @@ TEST_F( TestUSSolveSimCache, FloatCacheRoundsWithoutDebugText )
 {
    // A cache in float mode alone makes the solvers round their simulations,
    //  so the fit is the "SimFloat=on" fit without a cache
-   const QStringList saved = US_Settings::debug_text();
+   const QStringList saved = US_Settings::debug_text_user();
    US_Settings::set_debug_text( QStringList() << "SimFloat=on" );
    const QVector<double> expected = fit2dsa( nullptr, false );
    US_Settings::set_debug_text( QStringList() );
@@ -1694,7 +1694,7 @@ TEST_F( TestUSSolveSimNormal, ReusesAFloatCacheExactly )
 {
    // A cache in float mode makes the solver round its simulations (with no
    //  "SimFloat=on" in the debug text):  a hit gives the variance of a miss
-   const QStringList saved = US_Settings::debug_text();
+   const QStringList saved = US_Settings::debug_text_user();
    US_Settings::set_debug_text( QStringList() );
    const QVector<US_Solute> solutes = { US_Solute( 2.4e-13, 1.3 ), US_Solute( 4.6e-13, 1.55 ) };
    US_SimCache              cache( 1024LL * 1024 * 1024, true );
@@ -1718,7 +1718,7 @@ TEST_F( TestUSSolveSimNormal, FloatAndDoubleFormsGiveTheSameVariance )
    // "SimFloat=on":  float-form simulations (a float cache, or misses) and
    //  double-form ones of the same rounded values (hits of a double cache)
    //  give bitwise the same variance and concentrations
-   const QStringList saved = US_Settings::debug_text();
+   const QStringList saved = US_Settings::debug_text_user();
    US_Settings::set_debug_text( QStringList() << "SimFloat=on" );
    const QVector<US_Solute> solutes = { US_Solute( 2.4e-13, 1.3 ), US_Solute( 4.6e-13, 1.55 ) };
    US_SimCache              fcache( 1024LL * 1024 * 1024, true );
