@@ -1065,6 +1065,30 @@ class US_GmpReportPublish : public US_GmpSigningDb
          return p;
       }
 
+      //! A publication that stores \a json as the report results.
+      US_GmpPublication withResults( const char* operationID, const QByteArray& json, const QString& name = "results.json" )
+      {
+         const QString path = work.filePath( name );
+         QFile         f( path );
+         EXPECT_TRUE( f.open( QIODevice::WriteOnly ) );
+         f.write( json );
+         f.close();
+         US_GmpPublication p = publication( operationID );
+         p.resultsPath       = path;
+         return p;
+      }
+
+      //! The run as it was before any publication.
+      void expectUnpublished()
+      {
+         EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "0" );
+         EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
+         EXPECT_EQ( admin.one( QString( "SELECT status FROM autoflow WHERE ID = %1" ).arg( kRun ) ), "REPORT" );
+         EXPECT_EQ( admin.one( QString( "SELECT reporting FROM autoflowStages WHERE autoflowID = %1" ).arg( kRun ) ), "unknown" );
+         EXPECT_EQ( admin.one( QString( "SELECT eSignStatusJson IS NULL FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ),
+                    "1" );
+      }
+
       QString html, tar;
 };
 
@@ -1160,6 +1184,87 @@ TEST_F( US_GmpReportPublish, TakenReportingStageIsRefused )
    US_GmpDbSigningStore store( connector(), kClient, 5 );
    EXPECT_EQ( store.publish( publication( kPublishOp ) ).reason, QString( "report_exists" ) );
    EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "0" );
+}
+
+const QByteArray kResults = R"({"run":{"autoflow_id":345},"integration":[{"species":"Ω","passed":true}]})";
+
+TEST_F( US_GmpReportPublish, ResultsAreStoredInThePublicationAndReadBack )
+{
+   seedReport();
+   US_GmpDbSigningStore                 store( connector(), kClient, 5 );
+   const US_GmpResult<US_GmpSignResult> r = store.publish( withResults( kPublishOp, kResults ) );
+   ASSERT_EQ( r.status, US_GmpStoreStatus::Ok ) << r.reason.toStdString() << ": " << r.error.toStdString();
+   EXPECT_EQ( admin.row( "SELECT HEX( CAST( results AS BINARY ) ), SHA2( results, 256 ) FROM autoflowGMPReport", 2 ),
+              QStringList() << QString::fromLatin1( kResults.toHex().toUpper() ) << QString::fromLatin1( sha256( kResults ) ) );
+
+   // The request hash covers the results: it differs from the same report without them.
+   EXPECT_NE( withResults( kPublishOp, kResults ).requestSha256(), publication( kPublishOp ).requestSha256() );
+   EXPECT_EQ( admin.one( QString( "SELECT requestSHA256 FROM operationRecord WHERE operationID = '%1'" ).arg( kPublishOp ) ),
+              QString::fromLatin1( withResults( kPublishOp, kResults ).requestSha256() ) );
+
+   // A retry after a lost reply gets the receipt and writes nothing more.
+   const US_GmpResult<US_GmpSignResult> again = store.publish( withResults( kPublishOp, kResults ) );
+   EXPECT_EQ( again.status, US_GmpStoreStatus::Ok );
+   EXPECT_EQ( again.value.toJson(), r.value.toJson() );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "1" );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "1" );
+}
+
+TEST_F( US_GmpReportPublish, SameOperationWithOtherResultsIsRefused )
+{
+   seedReport();
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   ASSERT_EQ( store.publish( withResults( kPublishOp, kResults ) ).status, US_GmpStoreStatus::Ok );
+   const US_GmpResult<US_GmpSignResult> other =
+      store.publish( withResults( kPublishOp, R"({"run":{"autoflow_id":345}})", "other.json" ) );
+   EXPECT_EQ( other.status, US_GmpStoreStatus::Refused );
+   EXPECT_EQ( other.reason, QString( "request_mismatch" ) );
+   EXPECT_EQ( admin.one( "SELECT SHA2( results, 256 ) FROM autoflowGMPReport" ), QString::fromLatin1( sha256( kResults ) ) );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "1" );
+}
+
+// Results the database refuses fail the whole publication, which can then be retried.
+TEST_F( US_GmpReportPublish, RefusedResultsLeaveTheRunAsItWas )
+{
+   seedReport();
+   US_GmpDbSigningStore                 store( connector(), kClient, 5 );
+   const US_GmpResult<US_GmpSignResult> bad = store.publish( withResults( kPublishOp, "not json", "bad.json" ) );
+   EXPECT_EQ( bad.status, US_GmpStoreStatus::Failed ) << bad.error.toStdString();
+   expectUnpublished();
+
+   const US_GmpResult<US_GmpSignResult> r = store.publish( withResults( kPublishOp, kResults ) );
+   ASSERT_EQ( r.status, US_GmpStoreStatus::Ok ) << r.reason.toStdString() << ": " << r.error.toStdString();
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "1" );
+}
+
+TEST_F( US_GmpReportPublish, ConcurrentPublicationsWriteOneReport )
+{
+   seedReport();
+   const US_GmpPublication        a = withResults( "6f1c1e5e-0000-4000-8000-0000000000c1", kResults, "a.json" );
+   const US_GmpPublication        b = withResults( "6f1c1e5e-0000-4000-8000-0000000000c2", kResults, "b.json" );
+   US_GmpResult<US_GmpSignResult> ra, rb;
+   std::thread                    ta(
+      [&]
+      {
+         US_GmpDbSigningStore s( connector(), kClient, 10 );
+         ra = s.publish( a );
+      } );
+   std::thread tb(
+      [&]
+      {
+         US_GmpDbSigningStore s( connector(), kClient, 10 );
+         rb = s.publish( b );
+      } );
+   ta.join();
+   tb.join();
+   EXPECT_EQ( ( ra.status == US_GmpStoreStatus::Ok ) + ( rb.status == US_GmpStoreStatus::Ok ), 1 )
+      << ra.error.toStdString() << " / " << rb.error.toStdString();
+   const US_GmpResult<US_GmpSignResult>& loser = ra.status == US_GmpStoreStatus::Ok ? rb : ra;
+   EXPECT_EQ( loser.reason, QString( "report_exists" ) ) << loser.error.toStdString();
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "1" );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'gmp.publish'" ), "1" );
+   EXPECT_EQ( admin.one( QString( "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ) ),
+              R"({"to_sign":["1. Admin_UL4, Admin","103. Test, Level3","102. Test, Level2"]})" );
 }
 
 // An administrator assigning signers to a run with no e-sign row creates it
