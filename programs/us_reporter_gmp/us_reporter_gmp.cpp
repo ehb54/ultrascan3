@@ -12513,13 +12513,12 @@ void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
 // gives NOROWS where they exist, and a server error where they do not.
 bool US_ReporterGMP::results_procedures_exist( void )
 {
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
-   if ( db.lastErrno() != US_DB2::OK )
+   auto db = US_DBProvider::open();
+   if ( db->lastErrno() != US_DB2::OK )
    {
       return false;
    }
-   const int status = db.statusQuery( QStringList() << "download_gmpReportData_results" << "0" );
+   const int status = db->statusQuery( QStringList() << "download_gmpReportData_results" << "0" );
    return status == US_DB2::NOROWS || status == US_DB2::OK;
 }
 
@@ -12619,9 +12618,9 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
             file_results.close();
             if ( written )
             {
-               results_saved = db.writeBlobToDB(
+               results_saved = db->writeBlobToDB(
                                   results_filePath, QString( "upload_gmpReportData_results" ), autolfowGMPReportID ) == US_DB2::OK;
-               results_error = db.lastError();
+               results_error = db->lastError();
             }
          }
          if ( !results_saved )
