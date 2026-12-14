@@ -1,12 +1,16 @@
 # Builds SOMO (us_somo/develop) with CMake: on its own, as SOMO development
-# does, and as part of the root build. Linux uses the usbuildtest images (Qt
-# and a qmake-built Qwt, which the CodeQL SOMO jobs also use), macOS
-# Homebrew's Qt 6 and Qwt. MSVC is not covered: SOMO does not build with it
-# yet (ehb54/ultrascan-tickets#1131), and the root build skips it there.
+# does, and as part of the root build. Linux Qt 6 builds in the pinned
+# toolchain container (buildsys/toolchain.lock.json), with Qt and Qwt from
+# its vcpkg binary cache, as the unit tests, Static Analysis and CodeQL do.
+# Linux Qt 5 still uses the usbuildtest image (Qt and a qmake-built Qwt),
+# which the CodeQL SOMO qmake job also uses; macOS uses Homebrew's Qt 6 and
+# Qwt. MSVC is not covered: SOMO does not build with it yet
+# (ehb54/ultrascan-tickets#1131), and the root build skips it there.
 name: "SOMO CMake build"
 
 # Only changes that can affect SOMO's build: its sources, qmake files and
-# CMake files, the helper programs its build tree gets, and the root's CMake.
+# CMake files, the helper programs its build tree gets, the root's CMake, and
+# the pinned toolchain the Linux Qt 6 jobs use.
 on:
   push:
     branches: [ main, somo-dev ]
@@ -23,7 +27,15 @@ on:
       - 'us_somo/**.in'
       - 'us_somo/add_to_bin/**'
       - 'CMakeLists.txt'
+      - 'CMakePresets.json'
       - 'admin/cmake/**'
+      - 'vcpkg.json'
+      - 'vcpkg-configuration.json'
+      - 'buildsys/**'
+      - 'scripts/fetch-toolchain.sh'
+      - 'scripts/resolve-toolchain.py'
+      - '.github/actions/resolve-toolchain/**'
+      - '.github/actions/setup-toolchain/**'
       - '.github/workflows/somo-cmake-build.yml'
   pull_request:
     branches: [ main, somo-dev ]
@@ -40,9 +52,19 @@ on:
       - 'us_somo/**.in'
       - 'us_somo/add_to_bin/**'
       - 'CMakeLists.txt'
+      - 'CMakePresets.json'
       - 'admin/cmake/**'
+      - 'vcpkg.json'
+      - 'vcpkg-configuration.json'
+      - 'buildsys/**'
+      - 'scripts/fetch-toolchain.sh'
+      - 'scripts/resolve-toolchain.py'
+      - '.github/actions/resolve-toolchain/**'
+      - '.github/actions/setup-toolchain/**'
       - '.github/workflows/somo-cmake-build.yml'
   workflow_dispatch:
+
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name || github.run_id }}
@@ -68,28 +90,39 @@ env:
     exit
 
 jobs:
-  linux-somo-only:
-    name: Linux, SOMO only (${{ matrix.qt }})
+  # somo-dev carries neither the root's CMake and vcpkg files nor the
+  # toolchain lock, so the toolchain jobs run on main only.
+  resolve-toolchain:
+    name: Resolve toolchain
+    if: github.ref_name != 'somo-dev' && github.base_ref != 'somo-dev'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      runner: ${{ steps.resolve.outputs.runner }}
+      container: ${{ steps.resolve.outputs.container }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Resolve toolchain
+        id: resolve
+        uses: ./.github/actions/resolve-toolchain
+        with:
+          target: ubuntu2404-x64
+          check_freshness: "true"
+
+  linux-somo-only-qt5:
+    name: Linux, SOMO only (Qt 5.15.10)
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - qt: Qt 5.15.10
-            image: ehb1/usbuildtest:ubuntu22.04-qt5.15.10-qwt6.3.0
-            preset: qt5
-          - qt: Qt 6.8.3
-            image: ehb1/usbuildtest:ubuntu24.04-qt6.8.3-qwt6.3.0
-            preset: qt6
-          - qt: Qt 6.10.0
-            image: ehb1/usbuildtest:ubuntu24.04-qt6.10.0-qwt6.3.0
-            preset: qt6
-    # The images set QTDIR and QWTDIR, which the qt5 and qt6 presets read.
+    permissions:
+      contents: read
+    # The image sets QTDIR and QWTDIR, which the qt5 preset reads.
     container:
-      image: ${{ matrix.image }}
+      image: ehb1/usbuildtest:ubuntu22.04-qt5.15.10-qwt6.3.0
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Allow git to read the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -99,20 +132,20 @@ jobs:
 
       - name: Configure
         working-directory: us_somo/develop
-        run: cmake --preset ${{ matrix.preset }}
+        run: cmake --preset qt5
 
       - name: Build
         working-directory: us_somo/develop
-        run: cmake --build --preset ${{ matrix.preset }} -- -j$(nproc)
+        run: cmake --build --preset qt5 -- -j$(nproc)
 
-      # The images set ULTRASCAN=/ultrascan3, which SOMO would take as its
+      # The image sets ULTRASCAN=/ultrascan3, which SOMO would take as its
       # system directory on its first start; unset, it uses its build tree.
       - name: Run a batch from the build tree
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           unset ULTRASCAN
-          b=$GITHUB_WORKSPACE/us_somo/develop/build/${{ matrix.preset }}/bin/us3_somo
+          b=$GITHUB_WORKSPACE/us_somo/develop/build/qt5/bin/us3_somo
           export HOME=$RUNNER_TEMP/somo-home
           w=$RUNNER_TEMP/somo-run
           mkdir -p $HOME $w
@@ -124,47 +157,99 @@ jobs:
           done
           grep -a 'Translational diffusion coefficient' $HOME/ultrascan/somo/ci.hydro_res
 
-  # somo-dev does not carry the root's CMake files, so only main gets this job.
-  linux-root:
-    name: Linux, SOMO in the root build (Qt 6.10.0)
-    if: github.ref_name != 'somo-dev' && github.base_ref != 'somo-dev'
-    runs-on: ubuntu-latest
+  # SOMO's vcpkg-qt6 preset: the root manifest's qt6-app feature, restored
+  # from the container's binary cache (a miss fails the configure).
+  linux-somo-only-qt6:
+    name: Linux, SOMO only (Qt 6, toolchain)
+    needs: resolve-toolchain
+    runs-on: ${{ needs.resolve-toolchain.outputs.runner }}
     timeout-minutes: 60
+    permissions:
+      contents: read
     container:
-      image: ehb1/usbuildtest:ubuntu24.04-qt6.10.0-qwt6.3.0
+      image: ${{ needs.resolve-toolchain.outputs.container }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
 
-      - name: Allow git to read the checkout
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Set up dependency toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          export_vcpkg_env: "true"
 
-      # As the Qt 6 unit tests configure the root in this image: FindQwt.cmake
-      # reads QWTPATH, and the image exports QWTDIR only.
-      - name: Configure
+      - name: Configure (restore vcpkg dependencies)
+        working-directory: us_somo/develop
         run: |
-          export QWTPATH="$QWTDIR"
-          export CMAKE_PREFIX_PATH="$QTDIR:$QWTDIR:${CMAKE_PREFIX_PATH:-}"
-          cmake -S . -B build -G Ninja \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DUSE_QT6=ON \
-              -DUS3_BUILD_SOMO=ON \
-              -DUS3_BUILD_PROGRAMS=OFF \
-              -DBUILD_TESTING=OFF \
-              -DBUILD_DOCUMENTATION=OFF \
-              -DCMAKE_MODULE_PATH=$GITHUB_WORKSPACE/admin/cmake
+          cmake --preset vcpkg-qt6 \
+            -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
 
-      - name: Build the SOMO targets
-        run: |
-          cmake --build build \
-              --target us_somo us3_somo us3_config us_saxs_cmds_t
+      - name: Build
+        working-directory: us_somo/develop
+        run: cmake --build --preset vcpkg-qt6 --parallel "$(nproc)"
 
-      # The root build puts SOMO in build/us_somo/, laid out to run from there.
       - name: Run a batch from the build tree
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          unset ULTRASCAN
-          b=$GITHUB_WORKSPACE/build/us_somo/bin/us3_somo
+          b=$GITHUB_WORKSPACE/us_somo/develop/build/vcpkg-qt6/bin/us3_somo
+          export HOME=$RUNNER_TEMP/somo-home
+          w=$RUNNER_TEMP/somo-run
+          mkdir -p $HOME $w
+          cp us_somo/somo/demo/1HEL.pdb $w/
+          printf '%s' "$SOMO_BATCH" > $w/batch.txt
+          cd $w
+          for i in 1 2; do
+            timeout 600 $b -I -g batch.txt 1HEL.pdb
+          done
+          grep -a 'Translational diffusion coefficient' $HOME/ultrascan/somo/ci.hydro_res
+
+  linux-root:
+    name: Linux, SOMO in the root build (Qt 6, toolchain)
+    needs: resolve-toolchain
+    runs-on: ${{ needs.resolve-toolchain.outputs.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    container:
+      image: ${{ needs.resolve-toolchain.outputs.container }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Set up dependency toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          export_vcpkg_env: "true"
+
+      - name: Configure (restore vcpkg dependencies)
+        run: |
+          cmake --preset linux-release-qt6 \
+            -DUS3_BUILD_SOMO=ON \
+            -DUS3_BUILD_PROGRAMS=OFF \
+            -DBUILD_TESTING=OFF \
+            -DBUILD_DOCUMENTATION=OFF \
+            -DVCPKG_ROOT="$VCPKG_ROOT" \
+            -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
+
+      - name: Build the SOMO targets
+        run: |
+          cmake --build --preset build-linux-release-qt6 --parallel "$(nproc)" \
+            --target us_somo us3_somo us3_config us_saxs_cmds_t
+
+      # The root build puts SOMO in <build>/us_somo/, laid out to run from there.
+      - name: Run a batch from the build tree
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          b=$GITHUB_WORKSPACE/build/linux-release-qt6/us_somo/bin/us3_somo
           export HOME=$RUNNER_TEMP/somo-home
           w=$RUNNER_TEMP/somo-run
           mkdir -p $HOME $w
@@ -180,8 +265,10 @@ jobs:
     name: macOS, SOMO only (Qt 6)
     runs-on: macos-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Homebrew splits Qt 6 into modules: qwt brings qtbase and qtsvg, and
       # SOMO also needs qtmultimedia. All of them link into Homebrew's prefix.
