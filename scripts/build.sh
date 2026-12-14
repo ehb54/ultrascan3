@@ -23,6 +23,7 @@ REBUILD=false          # --rebuild: wipe build dir only (tier 1)
 CLEAN=false            # --clean:   wipe build dir + vcpkg installed/ for triplet (tier 2)
 PURGE_CACHE=false      # --purge-cache: additive to --clean, also wipes binary cache (tier 3)
 BUILD_PKG=false        # --pkg: build platform-native package
+BUILD_TARGET=""        # --target: build only this target (and what it needs)
 BUILD_CONFIGURATION="release"
 PROFILE="APP"          # default profile
 QT_VARIANT="qt6"       # qt6 | qt5
@@ -64,6 +65,13 @@ while [[ $# -gt 0 ]]; do
       BUILD_PKG=true
       shift
       ;;
+    --target)
+      BUILD_TARGET="$2"; shift 2
+      if [ -z "$BUILD_TARGET" ]; then
+        echo "ERROR: --target needs a target name"
+        exit 1
+      fi
+      ;;
     --help)
       echo "Usage: $0 [OPTIONS] [PROFILE]"
       echo ""
@@ -89,6 +97,8 @@ while [[ $# -gt 0 ]]; do
       echo "                                    Output: build/<preset>/UltraScan3-<version>-macOS.pkg"
       echo "                         Linux   -> portable tar.xz archive (xz-compressed)"
       echo "                                    Output: build/<preset>/UltraScan3-<version>-Linux-<arch>.tar.xz"
+      echo "  --target <name>      Build only this CMake target and its dependencies,"
+      echo "                         such as us_gmp_sign_bundle. Not with --pkg."
       echo "  --qt6                Build with Qt6 + Qwt6.3.0 [default on macOS]"
       echo "  --qt5                Build with Qt5 + Qwt6.3.0 [Linux only]"
       echo "  --arch x64           Target x64 architecture [default: auto-detect]"
@@ -180,6 +190,13 @@ if [ "$PURGE_CACHE" = true ]; then
 fi
 if [ "$BUILD_PKG" = true ]; then
   echo "Installer requested    : --pkg"
+fi
+if [ -n "$BUILD_TARGET" ]; then
+  if [ "$BUILD_PKG" = true ]; then
+    echo "ERROR: --target builds one target; it cannot be combined with --pkg"
+    exit 1
+  fi
+  echo "Target requested       : ${BUILD_TARGET}"
 fi
 echo ""
 
@@ -811,13 +828,14 @@ _add_user_bin_to_path
 
 # An earlier build.sh could leave a sphinx-build whose shebang names a deleted
 # temporary python3 shim. pip treats it as installed, so reinstall Sphinx to
-# rewrite the script.
-if command -v sphinx-build &>/dev/null && ! sphinx-build --version &>/dev/null; then
+# rewrite the script. A single-target build (--target) builds no documentation,
+# so it installs nothing for it.
+if [ -z "$BUILD_TARGET" ] && command -v sphinx-build &>/dev/null && ! sphinx-build --version &>/dev/null; then
   echo "sphinx-build at $(command -v sphinx-build) does not run - reinstalling Sphinx..."
   _pip_install --force-reinstall --no-deps -r "$SPHINX_REQUIREMENTS"
 fi
 
-if ! command -v sphinx-build &>/dev/null; then
+if [ -z "$BUILD_TARGET" ] && ! command -v sphinx-build &>/dev/null; then
   echo "sphinx-build not found - attempting to install from requirements.txt..."
   if [ -f "$SPHINX_REQUIREMENTS" ] && python3 -m pip --version &>/dev/null; then
     _pip_install -r "$SPHINX_REQUIREMENTS"
@@ -979,7 +997,11 @@ if [ "$PLATFORM" = "Linux" ]; then
   fi
 fi
 
-cmake --build --preset "$BUILD_PRESET" --parallel "$BUILD_JOBS"
+if [ -n "$BUILD_TARGET" ]; then
+  cmake --build --preset "$BUILD_PRESET" --parallel "$BUILD_JOBS" --target "$BUILD_TARGET"
+else
+  cmake --build --preset "$BUILD_PRESET" --parallel "$BUILD_JOBS"
+fi
 
 echo ""
 echo "=========================================="
