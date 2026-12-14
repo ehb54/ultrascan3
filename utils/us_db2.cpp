@@ -887,6 +887,102 @@ int US_DB2::statusQuery( const QStringList& arguments )
    return statusQuery( composed );
 }
 
+#ifdef NO_DB
+int US_DB2::statusQueryRow( const QStringList&, QStringList& firstRow )
+{
+   firstRow.clear();
+   return 0;
+}
+#else
+// One result row as strings, NULL as empty
+static QStringList rowStrings( MYSQL_ROW row, unsigned int ncols )
+{
+   QStringList cols;
+   for ( unsigned int ii = 0; ii < ncols; ii++ )
+   {
+      cols << ( row[ii] != nullptr ? QString::fromUtf8( row[ii] ) : QString() );
+   }
+   return cols;
+}
+
+int US_DB2::statusQueryRow( const QStringList& arguments, QStringList& firstRow )
+{
+   firstRow.clear();
+
+   const QString composed = buildQuery( arguments );
+   if ( composed.isEmpty() )
+   {
+      return refuseArguments( arguments );
+   }
+
+   db_errno = DBERROR;
+   this->rawQuery( composed );
+
+   if ( mysql_errno( db ) != 0 )
+   {
+      return db_errno;
+   }
+
+   if ( result )
+   {
+      row = mysql_fetch_row( result );
+      if ( row != nullptr )
+      {
+         firstRow = rowStrings( row, mysql_num_fields( result ) );
+         db_errno = atoi( row[0] );
+      }
+      mysql_free_result( result );
+      result = nullptr;
+   }
+
+   if ( db_errno != 0 )
+   {
+      this->rawQuery( "SELECT last_error()" );
+      if ( result )
+      {
+         row   = mysql_fetch_row( result );
+         error = ( row != NULL && row[0] != NULL ) ? row[0] : "";
+         mysql_free_result( result );
+         result = nullptr;
+      }
+   }
+
+   return db_errno;
+}
+#endif
+
+#ifdef NO_DB
+int US_DB2::statusQueryRows( const QStringList&, QStringList& firstRow, QList<QStringList>& rows )
+{
+   firstRow.clear();
+   rows.clear();
+   return 0;
+}
+#else
+int US_DB2::statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows )
+{
+   rows.clear();
+   int stat = statusQueryRow( arguments, firstRow );
+
+   if ( stat == 0 && mysql_next_result( db ) == 0 )
+   {
+      result = mysql_store_result( db );
+      if ( result )
+      {
+         const unsigned int ncols = mysql_num_fields( result );
+         while ( ( row = mysql_fetch_row( result ) ) != nullptr )
+         {
+            rows << rowStrings( row, ncols );
+         }
+         mysql_free_result( result );
+         result = nullptr;
+      }
+   }
+
+   return stat;
+}
+#endif
+
 int US_DB2::functionQuery( const QStringList& arguments )
 {
    const QString composed = buildQuerySelect( arguments );
