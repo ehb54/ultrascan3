@@ -1,3 +1,4 @@
+//! \file us_gmp_esign_save.cpp
 #include "us_gmp_esign_save.h"
 #include "us_capability.h"
 #include "us_util.h"
@@ -5,14 +6,26 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
-US_GmpEsignSave::Mode US_GmpEsignSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+US_GmpEsignSave::Mode US_GmpEsignSave::modeFromCapabilities( bool                    queried,
+                                                             const QString&          outcome,
+                                                             const QList<Operation>& operations )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( "sign_gmp_review_record", contractVersion ), Operation( "archive_gmp_review_record", contractVersion ) } ) ? Atomic : Legacy;
+   return queried && US_Capability::offers( outcome,
+                                            operations,
+                                            { Operation( "sign_gmp_review_record", contractVersion ),
+                                              Operation( "archive_gmp_review_record", contractVersion ) } )
+             ? Atomic
+             : Legacy;
 }
 
 US_GmpEsignSave::Mode US_GmpEsignSave::chooseMode( IUS_DB2* db )
 {
-   return US_Capability::query( db, "gmp_review_capabilities", { Operation( "sign_gmp_review_record", contractVersion ), Operation( "archive_gmp_review_record", contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query(
+             db,
+             "gmp_review_capabilities",
+             { Operation( "sign_gmp_review_record", contractVersion ), Operation( "archive_gmp_review_record", contractVersion ) } )
+             ? Atomic
+             : Legacy;
 }
 
 US_GmpEsignSave::Base US_GmpEsignSave::readBase( IUS_DB2* db, int autoflowID )
@@ -36,68 +49,81 @@ US_GmpEsignSave::Base US_GmpEsignSave::readBase( IUS_DB2* db, int autoflowID )
 
 namespace
 {
-   QString jsonText( const QJsonObject& o )
+QString jsonText( const QJsonObject& o )
+{
+   return QString::fromUtf8( QJsonDocument( o ).toJson( QJsonDocument::Compact ) );
+}
+
+// Sends one call and reads its single row: outcome, esign_id, revision [, complete]
+US_GmpEsignSave::Result call( IUS_DB2*       db,
+                              const QString& procedure,
+                              qulonglong     expectedRevision,
+                              const QString& requestKey,
+                              const QString& payload,
+                              bool           hasComplete )
+{
+   US_GmpEsignSave::Result result;
+
+   QStringList             q;
+   q << procedure << QString::number( US_GmpEsignSave::contractVersion )
+     << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey ) << QString::number( expectedRevision ) << payload;
+   db->resultQuery( q );
+
+   if ( db->lastErrno() != IUS_DB2::OK )
    {
-      return QString::fromUtf8( QJsonDocument( o ).toJson( QJsonDocument::Compact ) );
-   }
-
-   // Sends one call and reads its single row: outcome, esign_id, revision [, complete]
-   US_GmpEsignSave::Result call( IUS_DB2* db, const QString& procedure, qulonglong expectedRevision, const QString& requestKey,
-                                 const QString& payload, bool hasComplete )
-   {
-      US_GmpEsignSave::Result result;
-
-      QStringList q;
-      q << procedure << QString::number( US_GmpEsignSave::contractVersion )
-        << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey ) << QString::number( expectedRevision ) << payload;
-      db->resultQuery( q );
-
-      if ( db->lastErrno() != IUS_DB2::OK )
-      {
-         result.outcome = "DB_ERROR";
-         result.detail  = db->lastError();
-         return result;
-      }
-      if ( !db->next() )
-      {
-         result.outcome = "NO_RESULT";
-         result.detail  = "the call returned no outcome";
-         return result;
-      }
-
-      result.outcome  = db->value( 0 ).toString();
-      result.esignID  = db->value( 1 ).toInt();
-      result.revision = db->value( 2 ).toULongLong();
-      if ( hasComplete )
-      {
-         result.complete = db->value( 3 ).toInt() == 1;
-      }
-      if ( !result.stored() )
-      {
-         result.detail = db->lastError();
-      }
+      result.outcome = "DB_ERROR";
+      result.detail  = db->lastError();
       return result;
    }
+   if ( !db->next() )
+   {
+      result.outcome = "NO_RESULT";
+      result.detail  = "the call returned no outcome";
+      return result;
+   }
+
+   result.outcome  = db->value( 0 ).toString();
+   result.esignID  = db->value( 1 ).toInt();
+   result.revision = db->value( 2 ).toULongLong();
+   if ( hasComplete )
+   {
+      result.complete = db->value( 3 ).toInt() == 1;
+   }
+   if ( !result.stored() )
+   {
+      result.detail = db->lastError();
+   }
+   return result;
+}
 } // namespace
 
-US_GmpEsignSave::Result US_GmpEsignSave::sign( IUS_DB2* db, int esignID, int autoflowID, const QString& comment, const QString& decision,
-                                               const QString& timeDate, qulonglong expectedRevision, const QString& requestKey )
+US_GmpEsignSave::Result US_GmpEsignSave::sign( IUS_DB2*       db,
+                                               int            esignID,
+                                               int            autoflowID,
+                                               const QString& comment,
+                                               const QString& decision,
+                                               const QString& timeDate,
+                                               qulonglong     expectedRevision,
+                                               const QString& requestKey )
 {
    QJsonObject payload;
-   payload[ "esign_id" ]    = esignID;
-   payload[ "autoflow_id" ] = autoflowID;
-   payload[ "comment" ]     = comment;
-   payload[ "decision" ]    = decision;
-   payload[ "time_date" ]   = timeDate;
+   payload["esign_id"]    = esignID;
+   payload["autoflow_id"] = autoflowID;
+   payload["comment"]     = comment;
+   payload["decision"]    = decision;
+   payload["time_date"]   = timeDate;
    return call( db, "sign_gmp_review_record", expectedRevision, requestKey, jsonText( payload ), true );
 }
 
-US_GmpEsignSave::Result US_GmpEsignSave::archive( IUS_DB2* db, int esignID, int autoflowID, qulonglong expectedRevision,
+US_GmpEsignSave::Result US_GmpEsignSave::archive( IUS_DB2*       db,
+                                                  int            esignID,
+                                                  int            autoflowID,
+                                                  qulonglong     expectedRevision,
                                                   const QString& requestKey )
 {
    QJsonObject payload;
-   payload[ "esign_id" ]    = esignID;
-   payload[ "autoflow_id" ] = autoflowID;
+   payload["esign_id"]    = esignID;
+   payload["autoflow_id"] = autoflowID;
    return call( db, "archive_gmp_review_record", expectedRevision, requestKey, jsonText( payload ), false );
 }
 
@@ -110,7 +136,7 @@ US_GmpEsignSave::Report US_GmpEsignSave::reportForSign( const Result& result )
       return report;
    }
 
-   report.title   = QObject::tr( "The e-Signature record can NOT be updated" );
+   report.title     = QObject::tr( "The e-Signature record can NOT be updated" );
    const QString& o = result.outcome;
    if ( o == "STALE_REVISION" )
    {
@@ -158,7 +184,7 @@ US_GmpEsignSave::Report US_GmpEsignSave::reportForArchive( const Result& result 
       return report;
    }
 
-   report.title    = QObject::tr( "e-Signature Record Not Moved to History" );
+   report.title     = QObject::tr( "e-Signature Record Not Moved to History" );
    const QString& o = result.outcome;
    if ( o == "NOT_PERMITTED" )
    {

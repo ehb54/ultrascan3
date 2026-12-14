@@ -1,3 +1,4 @@
+//! \file test_us_capability.cpp
 // The shared capability decision: which answers of a *_capabilities procedure count as offering an operation.
 
 #include "qt_test_base.h"
@@ -30,7 +31,9 @@ TEST_P( CapabilityOffers, OnlyAnOkAnswerListingEveryRequiredOperationOffersIt )
    EXPECT_EQ( c.expected, US_Capability::offers( c.outcome, c.operations, c.required ) );
 }
 
-INSTANTIATE_TEST_SUITE_P( Answers, CapabilityOffers,
+INSTANTIATE_TEST_SUITE_P(
+   Answers,
+   CapabilityOffers,
    ::testing::Values(
       OfferCase{ "listed", "OK", { { "save_x", 1 } }, { { "save_x", 1 } }, true },
       OfferCase{ "extra operations", "OK", { { "other", 1 }, { "save_x", 1 } }, { { "save_x", 1 } }, true },
@@ -52,8 +55,8 @@ TEST( CapabilityQuery, ReadsTheProcedureAndDecidesFromItsRows )
 {
    const Ops required = { { "save_x", 1 } };
 
-   Script atomic;
-   atomic.rows[ "x_capabilities" ] = { { "OK", "save_x", 1 } };
+   Script    atomic;
+   atomic.rows["x_capabilities"] = { { "OK", "save_x", 1 } };
    EXPECT_TRUE( US_Capability::query( &atomic.db, "x_capabilities", required ) );
    EXPECT_TRUE( atomic.called( "x_capabilities" ) );
 
@@ -63,21 +66,21 @@ TEST( CapabilityQuery, ReadsTheProcedureAndDecidesFromItsRows )
    EXPECT_TRUE( absent.called( "x_capabilities" ) );
 
    Script denied;
-   denied.rows[ "x_capabilities" ] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
+   denied.rows["x_capabilities"] = { { "NOT_PERMITTED", QVariant(), QVariant() } };
    EXPECT_FALSE( US_Capability::query( &denied.db, "x_capabilities", required ) );
 
    Script none;
    EXPECT_FALSE( US_Capability::query( &none.db, "x_capabilities", required ) );
 
    Script lastWins;
-   lastWins.rows[ "x_capabilities" ] = { { "OK", "save_x", 1 }, { "NOT_PERMITTED", QVariant(), QVariant() } };
+   lastWins.rows["x_capabilities"] = { { "OK", "save_x", 1 }, { "NOT_PERMITTED", QVariant(), QVariant() } };
    EXPECT_FALSE( US_Capability::query( &lastWins.db, "x_capabilities", required ) );
 }
 
 TEST( CapabilityRead, ListsOnlyTheOperationsOfOkRows )
 {
    Script s;
-   s.rows[ "x_capabilities" ] = { { "OK", "a", 1 }, { "OK", "b", 2 } };
+   s.rows["x_capabilities"] = { { "OK", "a", 1 }, { "OK", "b", 2 } };
    QString outcome;
    Ops     operations;
    ASSERT_TRUE( US_Capability::read( &s.db, "x_capabilities", outcome, operations ) );

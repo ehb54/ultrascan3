@@ -165,18 +165,22 @@ class ScriptedDatabaseProvider : public IUS_DBProvider
 const QString personGuid = "00000000-0000-4000-8000-000000000007";
 
 // An investigator on the server, with the atomic procedures present or not
-void useScriptedServer( bool atomic, const QString& saveOutcome = "SAVED" )
+void          useScriptedServer( bool atomic, const QString& saveOutcome = "SAVED" )
 {
    scriptRows.clear();
    scriptFailing.clear();
    scriptNames.clear();
    scriptSql.clear();
-   scriptRows[ "get_person_info" ] = { { "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555-0100", "Org", "a@example.org", personGuid } };
+   scriptRows["get_person_info"] = {
+      { "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555-0100", "Org", "a@example.org", personGuid }
+   };
    if ( atomic )
    {
-      scriptRows[ "investigator_save_capabilities" ] = { { "OK", "save_investigator", 1 } };
-      scriptRows[ "get_investigator" ] = { { "OK", 7, personGuid, "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555-0100", "a@example.org", "Org", 41, 1 } };
-      scriptRows[ "save_investigator" ] = { { saveOutcome, 7, personGuid, 42 } };
+      scriptRows["investigator_save_capabilities"] = { { "OK", "save_investigator", 1 } };
+      scriptRows["get_investigator"]               = {
+         { "OK", 7, personGuid, "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555-0100", "a@example.org", "Org", 41, 1 }
+      };
+      scriptRows["save_investigator"] = { { saveOutcome, 7, personGuid, 42 } };
    }
    else
    {
@@ -421,7 +425,8 @@ class US_InvestigatorGuiTest : public QObject
          QVERIFY( sent >= 0 );
          const QString sql = scriptSql.at( sent );
          QVERIFY2( sql.contains( "'41'" ), qPrintable( sql ) );
-         QVERIFY2( sql.contains( "\"phone\":\"555-0199\"" ) && sql.contains( "\"state\":\"SSSSSSSSSSSSSSSSSSSS\"" ), qPrintable( sql ) );
+         QVERIFY2( sql.contains( "\"phone\":\"555-0199\"" ) && sql.contains( "\"state\":\"SSSSSSSSSSSSSSSSSSSS\"" ),
+                   qPrintable( sql ) );
          QVERIFY2( !sql.contains( "\"fname\"" ) && !sql.contains( "\"password\"" ), qPrintable( sql ) );
       }
 

@@ -272,7 +272,7 @@ void US_SolutionMgrSelect::delete_solution( void )
       else
       {
          US_RecordDelete::Report report;
-         status = solution->deleteFromDB( db.get(), &report, &delete_base );
+         status      = solution->deleteFromDB( db.get(), &report, &delete_base );
          delete_base = US_RecordDelete::Base();
          if ( status != IUS_DB2::OK && !report.inUse )
          {
@@ -729,9 +729,9 @@ DbgLv(1) << "Inside Select: Extinction_1 " << solution->extinction.keys().count(
 
    solution->clear();
    delete_base = US_RecordDelete::Base();
-DbgLv(1) << "Inside Select: Extinction_2 " << solution->extinction.keys().count();
+   DbgLv( 1 ) << "Inside Select: Extinction_2 " << solution->extinction.keys().count();
 
-DbgLv(1) << "SolutionID: " << solutionID;
+   DbgLv( 1 ) << "SolutionID: " << solutionID;
 
    int status = US_DB2::OK;
 
@@ -768,7 +768,9 @@ DbgLv(1) << "SolutionID: " << solutionID;
          db_error( db->lastError() );
 
       else
+      {
          delete_base = US_RecordDelete::readBase( db.get(), US_RecordDelete::Solution, solutionID );
+      }
    }
 
    else

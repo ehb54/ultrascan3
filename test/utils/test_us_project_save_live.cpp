@@ -1,3 +1,4 @@
+//! \file test_us_project_save_live.cpp
 // The atomic project save against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -6,9 +7,9 @@
 #include "support/scratch_db_fixture.h"
 
 #include "us_db2.h"
-#include "us_settings.h"
 #include "us_project.h"
 #include "us_project_save.h"
+#include "us_settings.h"
 
 #include <QDir>
 #include <QProcess>
@@ -24,21 +25,30 @@ const QString kOtherGuid  = "00000000-0000-4000-8000-000000000003";
 class UsProjectSaveLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_prjs_"; }
+      QString prefix() const override
+      {
+         return "us3_prjs_";
+      }
 
       void seed() override
       {
          ASSERT_TRUE( run( dbName,
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kPersonGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'a' );"
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 3, '" + kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'c' )" ) );
+                           "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                           "gmpReviewerRole, userNamePAM ) "
+                           "VALUES ( 2, '" +
+                              kPersonGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPersonPw +
+                              "' ), 1, 2, 'NONE', 'a' );"
+                              "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                              "gmpReviewerRole, userNamePAM ) "
+                              "VALUES ( 3, '" +
+                              kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'c' )" ) );
       }
 
       void connect() override
       {
          QString error;
-         ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) ) << error.toStdString();
+         ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) )
+            << error.toStdString();
       }
 
       US_Project make( const QString& guid )
@@ -62,8 +72,8 @@ class UsProjectSaveLive : public ScratchDbFixture
 
 TEST_F( UsProjectSaveLive, CreateReadBackEditAndReplay )
 {
-   const QString guid = "11111111-aaaa-4bbb-8ccc-000000000001";
-   US_Project    p    = make( guid );
+   const QString                guid = "11111111-aaaa-4bbb-8ccc-000000000001";
+   US_Project                   p    = make( guid );
 
    const US_Project::SaveResult created1 = p.saveAtomic( &db, 2 );
    ASSERT_EQ( created1.outcome.toStdString(), "SAVED" ) << db.lastError().toStdString();
@@ -81,10 +91,10 @@ TEST_F( UsProjectSaveLive, CreateReadBackEditAndReplay )
    EXPECT_EQ( reopened.expDesign.toStdString(), "design" );
 
    // Edit one field; the others stay as stored
-   US_Project edited = reopened;
-   edited.notes = "second";
-   bool    changed = false;
-   QString error;
+   US_Project edited     = reopened;
+   edited.notes          = "second";
+   bool          changed = false;
+   QString       error;
    const QString payload = edited.buildSavePayload( 2, &reopened, changed, error );
    EXPECT_TRUE( payload.contains( "second" ) );
    EXPECT_FALSE( payload.contains( "goals" ) );
@@ -97,13 +107,13 @@ TEST_F( UsProjectSaveLive, CreateReadBackEditAndReplay )
 
    // A second edit on an outdated revision is stale; an edit that changes nothing is not sent
    US_Project again = edited;
-   again.notes = "third";
+   again.notes      = "third";
    EXPECT_EQ( again.saveAtomic( &db, 2, &edited, created1.revision ).outcome.toStdString(), "STALE_REVISION" );
    EXPECT_EQ( edited.saveAtomic( &db, 2, &edited, saved.revision ).outcome.toStdString(), "UNCHANGED" );
 
    // The same create replayed under its request key returns the original result; another GUID reuse is refused
-   US_Project    fresh = make( "11111111-aaaa-4bbb-8ccc-000000000003" );
-   const QString key   = "22222222-aaaa-4bbb-8ccc-000000000002";
+   US_Project                   fresh  = make( "11111111-aaaa-4bbb-8ccc-000000000003" );
+   const QString                key    = "22222222-aaaa-4bbb-8ccc-000000000002";
    const US_Project::SaveResult first  = fresh.saveAtomic( &db, 2, nullptr, 0, key );
    const US_Project::SaveResult replay = fresh.saveAtomic( &db, 2, nullptr, 0, key );
    EXPECT_EQ( first.outcome.toStdString(), "SAVED" );
@@ -115,18 +125,18 @@ TEST_F( UsProjectSaveLive, CreateReadBackEditAndReplay )
 
 TEST_F( UsProjectSaveLive, ARefusedSaveIsReportedAndChangesNothing )
 {
-   US_Project p = make( "11111111-aaaa-4bbb-8ccc-000000000004" );
+   US_Project                   p        = make( "11111111-aaaa-4bbb-8ccc-000000000004" );
    const US_Project::SaveResult created1 = p.saveAtomic( &db, 2 );
    ASSERT_EQ( created1.outcome.toStdString(), "SAVED" ) << db.lastError().toStdString();
    const QString id = QString::number( created1.projectID );
 
    // Another person may not edit it, nor create for the first person
-   US_DB2  other;
-   QString error;
+   US_DB2        other;
+   QString       error;
    ASSERT_TRUE( other.connectAuthenticated( host, dbName, "root", rootPw, kOtherGuid, kPersonPw, error ) ) << error.toStdString();
    const US_Project stored = p;
    US_Project       edited = p;
-   edited.notes = "hijack";
+   edited.notes            = "hijack";
    EXPECT_EQ( edited.saveAtomic( &other, 3, &stored, created1.revision ).outcome.toStdString(), "NOT_PERMITTED" );
    US_Project theirs = make( "11111111-aaaa-4bbb-8ccc-000000000005" );
    EXPECT_EQ( theirs.saveAtomic( &other, 2 ).outcome.toStdString(), "NOT_PERMITTED" );
@@ -134,13 +144,13 @@ TEST_F( UsProjectSaveLive, ARefusedSaveIsReportedAndChangesNothing )
 
    // A value the column cannot hold is an invalid request, not a database error
    US_Project longPurity = make( "11111111-aaaa-4bbb-8ccc-000000000006" );
-   longPurity.purity = "12345678901";
+   longPurity.purity     = "12345678901";
    EXPECT_EQ( longPurity.saveAtomic( &db, 2 ).outcome.toStdString(), "INVALID_PAYLOAD" );
 
    // An edit of a project that does not exist
-   US_Project missing = make( "11111111-aaaa-4bbb-8ccc-000000000007" );
-   const US_Project none = make( "11111111-aaaa-4bbb-8ccc-000000000007" );
-   missing.notes = "x";
+   US_Project       missing = make( "11111111-aaaa-4bbb-8ccc-000000000007" );
+   const US_Project none    = make( "11111111-aaaa-4bbb-8ccc-000000000007" );
+   missing.notes            = "x";
    EXPECT_EQ( missing.saveAtomic( &db, 2, &none, 1 ).outcome.toStdString(), "NOT_FOUND" );
 }
 
@@ -150,11 +160,12 @@ TEST_F( UsProjectSaveLive, IncumbentSaveToDbStoresTheSameColumns )
    US_Settings::set_us_inv_ID( 2 );
    US_Project old = make( "11111111-aaaa-4bbb-8ccc-000000000008" );
    ASSERT_EQ( old.saveToDB( &db ), (int) IUS_DB2::OK ) << db.lastError().toStdString();
-   US_Project now = make( "11111111-aaaa-4bbb-8ccc-000000000009" );
-   const US_Project::SaveResult r = now.saveAtomic( &db, 2 );
+   US_Project                   now = make( "11111111-aaaa-4bbb-8ccc-000000000009" );
+   const US_Project::SaveResult r   = now.saveAtomic( &db, 2 );
    ASSERT_EQ( r.outcome.toStdString(), "SAVED" ) << db.lastError().toStdString();
 
-   const QString cols = "CONCAT_WS( '|', goals, molecules, purity, expense, bufferComponents, saltInformation, AUC_questions, expDesign, notes, description, status )";
+   const QString cols = "CONCAT_WS( '|', goals, molecules, purity, expense, bufferComponents, saltInformation, AUC_questions, "
+                        "expDesign, notes, description, status )";
    EXPECT_EQ( scalar( "SELECT " + cols + " FROM project WHERE projectGUID = '" + old.projectGUID + "'" ).toStdString(),
               scalar( "SELECT " + cols + " FROM project WHERE projectGUID = '" + now.projectGUID + "'" ).toStdString() );
 }

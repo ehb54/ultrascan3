@@ -1,3 +1,4 @@
+//! \file test_us_investigator_save.cpp
 #include "mock_us_db2.h"
 #include "qt_test_base.h"
 #include "us_db2.h"
@@ -11,10 +12,10 @@ using ::testing::StrictMock;
 
 namespace
 {
-const QString kGuid    = "00000000-0000-4000-8000-000000000002";
-const QString kOther   = "00000000-0000-4000-8000-000000000003";
-const QString kKey     = "0b0f0e0d-1234-4321-a1b2-c3d4e5f60718";
-const QString kSession = "analyst-pw";
+const QString                kGuid    = "00000000-0000-4000-8000-000000000002";
+const QString                kOther   = "00000000-0000-4000-8000-000000000003";
+const QString                kKey     = "0b0f0e0d-1234-4321-a1b2-c3d4e5f60718";
+const QString                kSession = "analyst-pw";
 
 US_InvestigatorSave::Request request()
 {
@@ -34,7 +35,7 @@ class InvestigatorSave : public QtTestBase
    protected:
       StrictMock<US_DB2_Mock> db;
 
-      void expectCall( const QString& procedure, const QStringList& tail )
+      void                    expectCall( const QString& procedure, const QStringList& tail )
       {
          QStringList args = { procedure };
          args << tail;
@@ -117,34 +118,34 @@ TEST( InvestigatorOutcome, NamesMapToStatuses )
 
 TEST_F( InvestigatorSave, RefusedRequestsNeverReachTheDatabase )
 {
-   auto other = request();
+   auto other    = request();
    other.actorID = 3;
    EXPECT_EQ( US_InvestigatorSave::NotPermitted, save( other ).status );
 
-   auto blank = request();
-   blank.fields[ "city" ] = " ";
+   auto blank           = request();
+   blank.fields["city"] = " ";
    EXPECT_EQ( US_InvestigatorSave::InvalidRequest, save( blank ).status );
 
-   auto credential = request();
-   credential.fields[ "userlevel" ] = "3";
+   auto credential                = request();
+   credential.fields["userlevel"] = "3";
    EXPECT_EQ( US_InvestigatorSave::InvalidRequest, save( credential ).status );
 
-   auto badKey = request();
+   auto badKey       = request();
    badKey.requestKey = "not-a-guid";
    EXPECT_EQ( US_InvestigatorSave::InvalidRequest, save( badKey ).status );
 
-   auto badGuid = request();
+   auto badGuid       = request();
    badGuid.personGuid = "";
    EXPECT_EQ( US_InvestigatorSave::InvalidRequest, save( badGuid ).status );
 }
 
 TEST_F( InvestigatorSave, AnAdministratorMaySaveAnotherPerson )
 {
-   auto r     = request();
-   r.actorID  = 4;
+   auto r       = request();
+   r.actorID    = 4;
    r.actorLevel = 3;
    r.personGuid = kOther;
-   r.targetID = 3;
+   r.targetID   = 3;
    expectCall( "save_investigator", { "1", kKey, "41", US_InvestigatorSave::payload( kOther, r.fields ) } );
    expectOutcome( "SAVED", QVariant( "52" ) );
    const auto result = save( r );
@@ -171,12 +172,9 @@ TEST_F( InvestigatorSave, DatabaseRefusalsAreReportedWithoutARevision )
 {
    const QStringList tail = { "1", kKey, "41", US_InvestigatorSave::payload( kGuid, request().fields ) };
    const QList<QPair<QString, US_InvestigatorSave::Status>> cases = {
-      { "STALE_REVISION", US_InvestigatorSave::StaleRevision },
-      { "DUPLICATE_EMAIL", US_InvestigatorSave::DuplicateEmail },
-      { "NOT_PERMITTED", US_InvestigatorSave::NotPermitted },
-      { "NOT_FOUND", US_InvestigatorSave::NotFound },
-      { "KEY_CONFLICT", US_InvestigatorSave::KeyConflict },
-      { "WRITE_FAILED", US_InvestigatorSave::DbFailed },
+      { "STALE_REVISION", US_InvestigatorSave::StaleRevision }, { "DUPLICATE_EMAIL", US_InvestigatorSave::DuplicateEmail },
+      { "NOT_PERMITTED", US_InvestigatorSave::NotPermitted },   { "NOT_FOUND", US_InvestigatorSave::NotFound },
+      { "KEY_CONFLICT", US_InvestigatorSave::KeyConflict },     { "WRITE_FAILED", US_InvestigatorSave::DbFailed },
    };
    for ( const auto& c : cases )
    {
@@ -200,10 +198,11 @@ TEST_F( InvestigatorSave, ReadReturnsTheFieldsRevisionAndEditRight )
 {
    expectCall( "get_investigator", { kGuid } );
    EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
-   const QVariantList row = { "OK", "2", kGuid, "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555", "a@example.org", "Org", "42", "1" };
+   const QVariantList row = { "OK", "2",     kGuid, "Ann",           "Lee", "1 Main", "Austin",
+                              "TX", "78701", "555", "a@example.org", "Org", "42",     "1" };
    for ( int i = 0; i < row.size(); i++ )
    {
-      EXPECT_CALL( db, value( static_cast<unsigned>( i ) ) ).WillRepeatedly( Return( row[ i ] ) );
+      EXPECT_CALL( db, value( static_cast<unsigned>( i ) ) ).WillRepeatedly( Return( row[i] ) );
    }
    US_InvestigatorSave::Person person;
    EXPECT_EQ( US_InvestigatorSave::Saved, US_InvestigatorSave::read( &db, kGuid, kSession, kGuid, person ) );

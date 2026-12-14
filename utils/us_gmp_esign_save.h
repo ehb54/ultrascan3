@@ -1,8 +1,9 @@
+//! \file us_gmp_esign_save.h
 #ifndef US_GMP_ESIGN_SAVE_H
 #define US_GMP_ESIGN_SAVE_H
 
-#include "us_extern.h"
 #include "ius_db2.h"
+#include "us_extern.h"
 
 //! The desktop writes to a GMP e-signature record: the atomic signing and archiving, or the legacy procedures, as the server allows.
 class US_UTIL_EXTERN US_GmpEsignSave
@@ -41,21 +42,33 @@ class US_UTIL_EXTERN US_GmpEsignSave
       //! The outcome of one atomic call; the outcome name is what callers branch on.
       struct Result
       {
-            QString    outcome;       //!< SAVED, REPLAYED, STALE_REVISION, ..., or DB_ERROR and NO_RESULT
-            int        esignID{ 0 };  //!< Set for SAVED and REPLAYED
-            qulonglong revision{ 0 }; //!< Set for SAVED and REPLAYED; for an archive, the history row's revision
+            QString    outcome;           //!< SAVED, REPLAYED, STALE_REVISION, ..., or DB_ERROR and NO_RESULT
+            int        esignID{ 0 };      //!< Set for SAVED and REPLAYED
+            qulonglong revision{ 0 };     //!< Set for SAVED and REPLAYED; for an archive, the history row's revision
             bool       complete{ false }; //!< A signature: nobody is left to sign
-            QString    detail;        //!< The connection's error text, or why nothing was sent
+            QString    detail;            //!< The connection's error text, or why nothing was sent
 
-            bool stored() const { return outcome == "SAVED" || outcome == "REPLAYED"; }
+            bool       stored() const
+            {
+               return outcome == "SAVED" || outcome == "REPLAYED";
+            }
       };
 
       //! Applies the caller's signature; the server moves the caller's entry from to_sign to signed.
-      static Result sign( IUS_DB2* db, int esignID, int autoflowID, const QString& comment, const QString& decision,
-                          const QString& timeDate, qulonglong expectedRevision, const QString& requestKey = QString() );
+      static Result sign( IUS_DB2*       db,
+                          int            esignID,
+                          int            autoflowID,
+                          const QString& comment,
+                          const QString& decision,
+                          const QString& timeDate,
+                          qulonglong     expectedRevision,
+                          const QString& requestKey = QString() );
 
       //! Copies a fully signed record to history and deletes it in one transaction.
-      static Result archive( IUS_DB2* db, int esignID, int autoflowID, qulonglong expectedRevision,
+      static Result archive( IUS_DB2*       db,
+                             int            esignID,
+                             int            autoflowID,
+                             qulonglong     expectedRevision,
                              const QString& requestKey = QString() );
 
       //! What is shown after a call; empty text means there is nothing to show.

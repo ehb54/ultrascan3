@@ -1,9 +1,10 @@
 /////////////////////////////////////////
 #include "us_protocol_dev_gui.h"
 #include "us_crypto.h"
-#include "us_db_provider.h"
 #include "us_data_delete.h"
+#include "us_db_provider.h"
 #include "us_extinction_gui.h"
+#include "us_gmp_run_save.h"
 #include "us_images.h"
 #include "us_license.h"
 #include "us_license_t.h"
@@ -12,7 +13,6 @@
 #include "us_sleep.h"
 #include "us_solution_gui.h"
 #include "us_table.h"
-#include "us_gmp_run_save.h"
 #include "us_util.h"
 #include "us_xpn_data.h"
 #include <QTimer>
@@ -1213,22 +1213,22 @@ void US_InitDialogueGui::initRecordsDialogue( void )
        			 - analysisIDs
 
        	  */
-       	  if ( !do_run_tables_cleanup( protocol_details ) )
-       	    {
-       	      initAutoflowPanel();
-       	      return;
-       	    }
+     if ( !do_run_tables_cleanup( protocol_details ) )
+     {
+        initAutoflowPanel();
+        return;
+     }
 
-       	  do_run_data_cleanup( protocol_details );
+     do_run_data_cleanup( protocol_details );
 
-	  //Create fresh autoflowStatus record with the submitter person info & timestamp: 
-	  do_create_autoflowStatus_for_failedRun( protocol_details );
-        
-       	  //Switch to 2. LIVE_UPDATE:
-       	  emit switch_to_live_update_init( protocol_details );
-        
-       	  return;
-       	}
+     //Create fresh autoflowStatus record with the submitter person info & timestamp:
+     do_create_autoflowStatus_for_failedRun( protocol_details );
+
+     //Switch to 2. LIVE_UPDATE:
+     emit switch_to_live_update_init( protocol_details );
+
+     return;
+   }
     }
   // Normal re-attachement
   else
@@ -1306,7 +1306,7 @@ void US_InitDialogueGui::initRecordsDialogue( void )
 
 
 //Cleanup failed run for further re-initializaiton:
-bool US_InitDialogueGui::do_run_tables_cleanup( QMap < QString, QString > run_details )
+bool US_InitDialogueGui::do_run_tables_cleanup( QMap<QString, QString> run_details )
 {
   // Check DB connection
   auto db = US_DBProvider::open();
@@ -1328,11 +1328,12 @@ bool US_InitDialogueGui::do_run_tables_cleanup( QMap < QString, QString > run_de
   qry << "get_aprofile_info" << run_details[ "aprofileguid" ];
   db->query( qry );
   if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
-    {
-      QMessageBox::warning( this, tr( "Failed Run Cleanup" ),
-			    tr( "The analysis profile of the run could not be read; nothing was reset:\n" ) + db->lastError() );
-      return false;
-    }
+  {
+     QMessageBox::warning( this,
+                           tr( "Failed Run Cleanup" ),
+                           tr( "The analysis profile of the run could not be read; nothing was reset:\n" ) + db->lastError() );
+     return false;
+  }
 
   while ( db->next() )
     {
@@ -1345,51 +1346,55 @@ bool US_InitDialogueGui::do_run_tables_cleanup( QMap < QString, QString > run_de
       readAProfileBasicParms_auto( xmli );
     }
 
-  US_GmpRunSave::ResetRequest request;
-  request.autoflowID     = run_details[ "autoflowID" ].toInt();
-  request.intensityID    = run_details[ "intensityID" ].toInt();
-  request.statusID       = run_details[ "statusID" ].toInt();
-  request.failedID       = run_details[ "failedID" ].toInt();
-  request.expectedStatus = run_details[ "status" ];
+    US_GmpRunSave::ResetRequest request;
+    request.autoflowID     = run_details["autoflowID"].toInt();
+    request.intensityID    = run_details["intensityID"].toInt();
+    request.statusID       = run_details["statusID"].toInt();
+    request.failedID       = run_details["failedID"].toInt();
+    request.expectedStatus = run_details["status"];
 
-  //autoflowAnalysis records are set for deletion (status = 'CANCELED')
-  const QStringList analysisIDs_list = run_details[ "analysisIDs" ].split(",");
-  for( int i=0; i < analysisIDs_list.size(); ++i )
+    //autoflowAnalysis records are set for deletion (status = 'CANCELED')
+    const QStringList analysisIDs_list = run_details["analysisIDs"].split( "," );
+    for ( int i = 0; i < analysisIDs_list.size(); ++i )
     {
-      bool ok = false;
-      const int requestID = analysisIDs_list[i].trimmed().toInt( &ok );
-      if ( ok && requestID > 0 )
-	request.analysisIDs << requestID;
+       bool      ok        = false;
+       const int requestID = analysisIDs_list[i].trimmed().toInt( &ok );
+       if ( ok && requestID > 0 )
+       {
+          request.analysisIDs << requestID;
+       }
     }
 
-  // 2. Go over reports of the channels & SET 'tripleDropped' to 'none'
-  QMap<QString, QString>::iterator chan_rep;
-  for ( chan_rep = channels_report.begin(); chan_rep != channels_report.end(); ++chan_rep )
+    // 2. Go over reports of the channels & SET 'tripleDropped' to 'none'
+    QMap<QString, QString>::iterator chan_rep;
+    for ( chan_rep = channels_report.begin(); chan_rep != channels_report.end(); ++chan_rep )
     {
       QString chan_key  = chan_rep.key();
       QString reportIDs = chan_rep.value();
       qDebug() << "Channel name -- " << chan_key << ", reportIDs -- " << reportIDs;
 
-      const QStringList reportIDs_list = reportIDs.split(",");
+      const QStringList reportIDs_list = reportIDs.split( "," );
       for (int i=0; i<reportIDs_list.size(); ++i)
 	{
-	  bool ok = false;
-	  const int rID = reportIDs_list[i].trimmed().toInt( &ok );
-	  if ( ok && rID > 0 )
-	    request.reportIDs << rID;
-	}
+      bool      ok  = false;
+      const int rID = reportIDs_list[i].trimmed().toInt( &ok );
+      if ( ok && rID > 0 )
+      {
+         request.reportIDs << rID;
+      }
+   }
     }
 
-  // Resets the run in one call, or on a server without it by the separate calls, stopping at the first failure.
-  const US_GmpRunSave::Result result = US_GmpRunSave::reset( db.get(), request, US_Util::new_guid() );
-  if ( !result.stored() )
+    // Resets the run in one call, or on a server without it by the separate calls, stopping at the first failure.
+    const US_GmpRunSave::Result result = US_GmpRunSave::reset( db.get(), request, US_Util::new_guid() );
+    if ( !result.stored() )
     {
-      const US_GmpRunSave::Report report = US_GmpRunSave::reportForResult( result, true );
-      QMessageBox::warning( this, report.title, report.text );
-      return false;
+       const US_GmpRunSave::Report report = US_GmpRunSave::reportForResult( result, true );
+       QMessageBox::warning( this, report.title, report.text );
+       return false;
     }
 
-  return true;
+    return true;
 }
 
 
@@ -1413,11 +1418,12 @@ void US_InitDialogueGui::do_create_autoflowStatus_for_failedRun( QMap < QString,
   qry <<  QString( "get_user_info" );
   db -> query( qry );
   if ( db->lastErrno() != US_DB2::OK || !db->next() )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem: Failed Run Cleanup" ),
-			    tr( "The person re-initializing the run could not be read:\n" ) + db->lastError() );
-      return;
-    }
+  {
+     QMessageBox::warning( this,
+                           tr( "Connection Problem: Failed Run Cleanup" ),
+                           tr( "The person re-initializing the run could not be read:\n" ) + db->lastError() );
+     return;
+  }
   int     u_ID    = db->value( 0 ).toInt();
   QString u_fname = db->value( 1 ).toString();
   QString u_lname = db->value( 2 ).toString();
@@ -1473,12 +1479,13 @@ void US_InitDialogueGui::do_create_autoflowStatus_for_failedRun( QMap < QString,
   
   qDebug() << "[FAILED run init]: update_autoflow_with_statusID qry -- " << qry;
   if ( db->statusQuery( qry ) != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "AutoflowStatus Record Problem" ),
-			    tr( "autoflowStatus (FAILED GMP run re-INIT): "
-				"The new record could not be linked to the run \n" ) + db->lastError() );
-    }
-
+  {
+     QMessageBox::warning( this,
+                           tr( "AutoflowStatus Record Problem" ),
+                           tr( "autoflowStatus (FAILED GMP run re-INIT): "
+                               "The new record could not be linked to the run \n" ) +
+                              db->lastError() );
+  }
 }
 
 //Read channel-to-ref_wvl info from AProfile
@@ -1613,10 +1620,10 @@ void US_InitDialogueGui::do_run_data_cleanup( QMap < QString, QString > run_deta
       
       if ( status != US_DB2::OK )
        	{
-          const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
-          QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
-       	}
-      
+            const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
+            QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
+         }
+
       // // Now delete the experiment and all existing rawData, 
       // qry. clear();
       // qry << "delete_experiment"

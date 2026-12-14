@@ -134,11 +134,11 @@ class US_UTIL_EXTERN US_Buffer
 
       //! \brief Write the new or changed extinction profile of a stored buffer, if there is one.
       //! \return False when the write failed; the spectrum then stays pending
-      bool writeProfile( IUS_DB2* db );
+      bool           writeProfile( IUS_DB2* db );
 
       //! \brief Write the local copy in the data directory's buffers folder.
       //! \param filename  Set to the file name used
-      bool writeLocalCopy( QString* filename = nullptr ) const;
+      bool           writeLocalCopy( QString* filename = nullptr ) const;
 
       //! \brief Read a buffer from the DB
       //! \param db  An open database connection

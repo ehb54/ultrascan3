@@ -1,3 +1,4 @@
+//! \file us_buffer_calc.cpp
 #include "us_buffer_calc.h"
 #include "us_constants.h"
 #include "us_math2.h"
@@ -12,7 +13,7 @@ void US_BufferCalc::concentrationLimits( const US_BufferComponent& comp, double&
 
    if ( comp.unit != runit && runit == "M" )
    { // Range in M, concentration in mM
-      low  *= 1000.0;
+      low *= 1000.0;
       high *= 1000.0;
    }
 }
@@ -25,66 +26,57 @@ bool US_BufferCalc::concentrationInRange( const US_BufferComponent& comp, double
    return !( concen < low || concen > high );
 }
 
-double US_BufferCalc::density( const QList< US_BufferComponent >& comps, const QList< double >& concs )
+double US_BufferCalc::density( const QList<US_BufferComponent>& comps, const QList<double>& concs )
 {
    double dens = DENS_20W;
    int    n    = qMin( comps.size(), concs.size() );
 
    for ( int ii = 0; ii < n; ii++ )
    {
-      const US_BufferComponent* bc = &comps[ ii ];
+      const US_BufferComponent* bc = &comps[ii];
 
-      double c1 = concs[ ii ];
-      c1        = ( bc->unit == "mM" ) ? ( c1 / 1000.0 ) : c1;
-      double c2 = c1 * c1;
-      double c3 = c2 * c1;
-      double c4 = c3 * c1;
+      double                    c1 = concs[ii];
+      c1                           = ( bc->unit == "mM" ) ? ( c1 / 1000.0 ) : c1;
+      double c2                    = c1 * c1;
+      double c3                    = c2 * c1;
+      double c4                    = c3 * c1;
 
       if ( c1 > 0.0 )
       {
-         dens += ( bc->dens_coeff[ 0 ]
-                 + bc->dens_coeff[ 1 ] * 1.0e-3 * sqrt( c1 )
-                 + bc->dens_coeff[ 2 ] * 1.0e-2 * c1
-                 + bc->dens_coeff[ 3 ] * 1.0e-3 * c2
-                 + bc->dens_coeff[ 4 ] * 1.0e-4 * c3
-                 + bc->dens_coeff[ 5 ] * 1.0e-6 * c4
-                 - DENS_20W );
+         dens += ( bc->dens_coeff[0] + bc->dens_coeff[1] * 1.0e-3 * sqrt( c1 ) + bc->dens_coeff[2] * 1.0e-2 * c1 +
+                   bc->dens_coeff[3] * 1.0e-3 * c2 + bc->dens_coeff[4] * 1.0e-4 * c3 + bc->dens_coeff[5] * 1.0e-6 * c4 - DENS_20W );
       }
    }
 
    return dens;
 }
 
-double US_BufferCalc::viscosity( const QList< US_BufferComponent >& comps, const QList< double >& concs )
+double US_BufferCalc::viscosity( const QList<US_BufferComponent>& comps, const QList<double>& concs )
 {
    double visc = VISC_20W;
    int    n    = qMin( comps.size(), concs.size() );
 
    for ( int ii = 0; ii < n; ii++ )
    {
-      const US_BufferComponent* bc = &comps[ ii ];
+      const US_BufferComponent* bc = &comps[ii];
 
-      double c1 = concs[ ii ];
-      c1        = ( bc->unit == "mM" ) ? ( c1 / 1000.0 ) : c1;
-      double c2 = c1 * c1;
-      double c3 = c2 * c1;
+      double                    c1 = concs[ii];
+      c1                           = ( bc->unit == "mM" ) ? ( c1 / 1000.0 ) : c1;
+      double c2                    = c1 * c1;
+      double c3                    = c2 * c1;
 
       if ( c1 > 0.0 )
       {
-         visc += ( bc->visc_coeff[ 0 ]
-                 + bc->visc_coeff[ 1 ] * 1.0e-3 * sqrt( c1 )
-                 + bc->visc_coeff[ 2 ] * 1.0e-2 * c1
-                 + bc->visc_coeff[ 3 ] * 1.0e-3 * c2
-                 + bc->visc_coeff[ 4 ] * 1.0e-4 * c3
-                 - 1.0 ) * VISC_20W;
+         visc += ( bc->visc_coeff[0] + bc->visc_coeff[1] * 1.0e-3 * sqrt( c1 ) + bc->visc_coeff[2] * 1.0e-2 * c1 +
+                   bc->visc_coeff[3] * 1.0e-3 * c2 + bc->visc_coeff[4] * 1.0e-4 * c3 - 1.0 ) *
+                 VISC_20W;
       }
    }
 
    return visc;
 }
 
-void US_BufferCalc::atTemperature( double tempC, double density20, double viscosity20,
-                                   double& densityT, double& viscosityT )
+void US_BufferCalc::atTemperature( double tempC, double density20, double viscosity20, double& densityT, double& viscosityT )
 {
    if ( tempC == 20 )
    {

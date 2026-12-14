@@ -1113,7 +1113,9 @@ void US_DB2::query( const QStringList& arguments )
 }
 
 #ifdef NO_DB
-void US_DB2::resultQuery( const QStringList& ) {}
+void US_DB2::resultQuery( const QStringList& )
+{
+}
 #else
 void US_DB2::resultQuery( const QStringList& arguments )
 {

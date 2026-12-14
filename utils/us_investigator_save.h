@@ -1,8 +1,9 @@
+//! \file us_investigator_save.h
 #ifndef US_INVESTIGATOR_SAVE_H
 #define US_INVESTIGATOR_SAVE_H
 
-#include "us_extern.h"
 #include "ius_db2.h"
+#include "us_extern.h"
 
 //! Save the contact fields of one investigator (a people row) without windows or settings.
 //! Credentials, user level and account flags are never part of this save.
@@ -12,17 +13,17 @@ class US_UTIL_EXTERN US_InvestigatorSave
       //! Outcome of a save, from the database's outcome names.
       enum Status
       {
-         Saved,            //!< The fields were written.
-         Replayed,         //!< The same request was saved before; nothing was written again.
-         NotPermitted,     //!< Bad credentials, or not the person and not an administrator.
-         InvalidRequest,   //!< The request is malformed or a field is too long.
-         NotFound,         //!< No person with that GUID.
-         StaleRevision,    //!< The person changed since the revision that was read.
-         DuplicateEmail,   //!< Another person has this email.
-         KeyConflict,      //!< The request key was used for other contents.
-         Unsupported,      //!< The database does not support this contract version or entry.
-         TransactionOpen,  //!< A transaction is open; the standalone save refuses to run in it.
-         DbFailed          //!< The database failed; nothing was kept.
+         Saved,           //!< The fields were written.
+         Replayed,        //!< The same request was saved before; nothing was written again.
+         NotPermitted,    //!< Bad credentials, or not the person and not an administrator.
+         InvalidRequest,  //!< The request is malformed or a field is too long.
+         NotFound,        //!< No person with that GUID.
+         StaleRevision,   //!< The person changed since the revision that was read.
+         DuplicateEmail,  //!< Another person has this email.
+         KeyConflict,     //!< The request key was used for other contents.
+         Unsupported,     //!< The database does not support this contract version or entry.
+         TransactionOpen, //!< A transaction is open; the standalone save refuses to run in it.
+         DbFailed         //!< The database failed; nothing was kept.
       };
 
       //! The contact fields, by column name: fname, lname, address, city, state, zip, phone, email, organization.
@@ -31,21 +32,21 @@ class US_UTIL_EXTERN US_InvestigatorSave
       //! What the caller supplies. Only the fields in the map are changed.
       struct Request
       {
-            QString personGuid;                //!< The investigator to save.
-            Fields  fields;                    //!< The new values of the fields to change.
-            qulonglong expectedRevision{ 0 };  //!< The revision the caller read.
-            QString requestKey;                //!< A new GUID for each user action; reuse it only to retry.
-            int     actorID{ 0 };              //!< The signed-in person.
-            int     actorLevel{ 0 };           //!< The signed-in person's user level.
-            int     targetID{ 0 };             //!< The investigator's person ID.
+            QString    personGuid;            //!< The investigator to save.
+            Fields     fields;                //!< The new values of the fields to change.
+            qulonglong expectedRevision{ 0 }; //!< The revision the caller read.
+            QString    requestKey;            //!< A new GUID for each user action; reuse it only to retry.
+            int        actorID{ 0 };          //!< The signed-in person.
+            int        actorLevel{ 0 };       //!< The signed-in person's user level.
+            int        targetID{ 0 };         //!< The investigator's person ID.
       };
 
       //! Result of a save.
       struct Result
       {
             Status     status{ InvalidRequest };
-            qulonglong revision{ 0 };          //!< The stored revision when Saved or Replayed.
-            QString    error;                  //!< Carries no record contents.
+            qulonglong revision{ 0 }; //!< The stored revision when Saved or Replayed.
+            QString    error;         //!< Carries no record contents.
       };
 
       //! One investigator as the database returns it.
@@ -54,35 +55,39 @@ class US_UTIL_EXTERN US_InvestigatorSave
             Fields     fields;
             int        personID{ 0 };
             qulonglong revision{ 0 };
-            bool       editable{ false };      //!< The signed-in person may save this investigator.
+            bool       editable{ false }; //!< The signed-in person may save this investigator.
       };
 
       //! The contract version this class speaks.
       static constexpr int contractVersion = 1;
 
       //! The widest each field may be, as the database columns allow.
-      static int maxLength( const QString& field );
+      static int           maxLength( const QString& field );
 
       //! The desktop and the database let a person edit only their own record, and an administrator edit any.
       //! \return An empty string when allowed, otherwise the reason.
-      static QString checkAuthority( int actorID, int actorLevel, int targetID );
+      static QString       checkAuthority( int actorID, int actorLevel, int targetID );
 
       //! Known fields only, none blank (the desktop requires every field), none beyond its width.
       //! \return An empty string when valid, otherwise the reason.
-      static QString validate( const Fields& fields );
+      static QString       validate( const Fields& fields );
 
       //! The JSON payload of the save call.
-      static QString payload( const QString& personGuid, const Fields& fields );
+      static QString       payload( const QString& personGuid, const Fields& fields );
 
       //! Map the database's outcome name to a status.
-      static Status statusFromOutcome( const QString& outcome );
+      static Status        statusFromOutcome( const QString& outcome );
 
       //! Validates, checks authority and calls save_investigator; it owns its transaction, so it must not run inside one.
-      static Result save( IUS_DB2* db, const QString& guid, const QString& credential, const Request& request );
+      static Result        save( IUS_DB2* db, const QString& guid, const QString& credential, const Request& request );
 
       //! Read one investigator and the revision a save should expect, with get_investigator.
-      static Status read( IUS_DB2* db, const QString& guid, const QString& credential,
-                          const QString& personGuid, Person& person, QString* error = nullptr );
+      static Status        read( IUS_DB2*       db,
+                                 const QString& guid,
+                                 const QString& credential,
+                                 const QString& personGuid,
+                                 Person&        person,
+                                 QString*       error = nullptr );
 
       //! Which save a server supports.
       enum Mode
@@ -107,7 +112,7 @@ class US_UTIL_EXTERN US_InvestigatorSave
             int        personID{ 0 };
             bool       editable{ false };
             qulonglong revision{ 0 };
-            Fields     fields;           //!< The stored values the edit is compared with.
+            Fields     fields; //!< The stored values the edit is compared with.
       };
 
       //! Reads the stored values and revision; not valid on a legacy server or when the read fails.
@@ -119,15 +124,19 @@ class US_UTIL_EXTERN US_InvestigatorSave
             bool    stored{ false };  //!< The database holds the entered values.
             bool    warning{ false }; //!< Show as a notice, not an error; set when nothing needed saving.
             QString title;
-            QString text;             //!< Empty after a stored save.
+            QString text; //!< Empty after a stored save.
       };
 
       //! The message for an atomic save result.
       static Report reportForResult( const Result& result );
 
       //! The desktop save on an atomic server: sends only the fields that differ from the base. The database decides who may save.
-      static Report saveForDesktop( IUS_DB2* db, const QString& guid, const QString& credential,
-                                    const QString& personGuid, const Fields& entered, Base* base,
-                                    QString& requestKey );
+      static Report saveForDesktop( IUS_DB2*       db,
+                                    const QString& guid,
+                                    const QString& credential,
+                                    const QString& personGuid,
+                                    const Fields&  entered,
+                                    Base*          base,
+                                    QString&       requestKey );
 };
 #endif

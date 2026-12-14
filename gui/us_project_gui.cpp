@@ -573,10 +573,9 @@ void US_ProjectGui::saveProject( void )
          return;
       }
 
-      const US_ProjectSave::Report report
-         = US_ProjectSave::saveForDesktop( db.get(), project, &loadedProject, &loadedBase );
+      const US_ProjectSave::Report report = US_ProjectSave::saveForDesktop( db.get(), project, &loadedProject, &loadedBase );
 
-      if ( ! report.stored )
+      if ( !report.stored )
       {
          QMessageBox::warning( this, report.title, report.text );
          return;

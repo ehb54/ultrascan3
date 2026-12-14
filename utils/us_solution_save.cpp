@@ -1,86 +1,91 @@
+//! \file us_solution_save.cpp
 #include "us_solution_save.h"
 #include "us_capability.h"
 #include "us_settings.h"
 #include "us_util.h"
 
-US_SolutionSave::Mode US_SolutionSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+US_SolutionSave::Mode US_SolutionSave::modeFromCapabilities( bool                    queried,
+                                                             const QString&          outcome,
+                                                             const QList<Operation>& operations )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( "save_solution", contractVersion ) } ) ? Atomic : Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_solution", contractVersion ) } ) ? Atomic
+                                                                                                                     : Legacy;
 }
 
 US_SolutionSave::Mode US_SolutionSave::chooseMode( IUS_DB2* db )
 {
-   return US_Capability::query( db, "solution_save_capabilities", { Operation( "save_solution", contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query( db, "solution_save_capabilities", { Operation( "save_solution", contractVersion ) } ) ? Atomic
+                                                                                                                      : Legacy;
 }
 
 namespace
 {
-   // The revision and owner of a stored solution, or false with the reason in the connection's error text
-   bool readRevision( IUS_DB2* db, int solutionID, qulonglong& revision, int& ownerID )
+// The revision and owner of a stored solution, or false with the reason in the connection's error text
+bool readRevision( IUS_DB2* db, int solutionID, qulonglong& revision, int& ownerID )
+{
+   db->resultQuery( QStringList{ "get_solution_revision", QString::number( solutionID ) } );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
    {
-      db->resultQuery( QStringList{ "get_solution_revision", QString::number( solutionID ) } );
-      if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
-      {
-         return false;
-      }
-      if ( db->value( 0 ).toString() != "OK" )
-      {
-         return false;
-      }
-      revision = db->value( 1 ).toULongLong();
-      ownerID  = db->value( 2 ).toInt();
-      return ownerID > 0;
+      return false;
    }
+   if ( db->value( 0 ).toString() != "OK" )
+   {
+      return false;
+   }
+   revision = db->value( 1 ).toULongLong();
+   ownerID  = db->value( 2 ).toInt();
+   return ownerID > 0;
+}
 
-   US_SolutionSave::Base readStored( IUS_DB2* db, int solutionID )
+US_SolutionSave::Base readStored( IUS_DB2* db, int solutionID )
+{
+   US_SolutionSave::Base base;
+   qulonglong            revision = 0;
+   int                   ownerID  = 0;
+   if ( solutionID > 0 && readRevision( db, solutionID, revision, ownerID ) )
    {
-      US_SolutionSave::Base base;
-      qulonglong            revision = 0;
-      int                   ownerID  = 0;
-      if ( solutionID > 0 && readRevision( db, solutionID, revision, ownerID ) )
-      {
-         base.valid    = true;
-         base.ownerID  = ownerID;
-         base.revision = revision;
-      }
-      return base;
+      base.valid    = true;
+      base.ownerID  = ownerID;
+      base.revision = revision;
    }
+   return base;
+}
 
-   US_SolutionSave::Report failure( const QString& title, const QString& text, int status = IUS_DB2::DBERROR )
-   {
-      US_SolutionSave::Report report;
-      report.title  = title;
-      report.text   = text;
-      report.status = status;
-      return report;
-   }
+US_SolutionSave::Report failure( const QString& title, const QString& text, int status = IUS_DB2::DBERROR )
+{
+   US_SolutionSave::Report report;
+   report.title  = title;
+   report.text   = text;
+   report.status = status;
+   return report;
+}
 
-   // The wording each panel used for a failed save
-   QString titleFor( US_SolutionSave::Context context )
+// The wording each panel used for a failed save
+QString titleFor( US_SolutionSave::Context context )
+{
+   switch ( context )
    {
-      switch ( context )
-      {
-         case US_SolutionSave::EditSolution:
-            return QObject::tr( "Attention" );
-         case US_SolutionSave::Upload:
-            return QObject::tr( "Solution Upload Error" );
-         default:
-            return QObject::tr( "Solution DB Save Error" );
-      }
+      case US_SolutionSave::EditSolution:
+         return QObject::tr( "Attention" );
+      case US_SolutionSave::Upload:
+         return QObject::tr( "Solution Upload Error" );
+      default:
+         return QObject::tr( "Solution DB Save Error" );
    }
+}
 
-   US_SolutionSave::Report::Severity severityFor( US_SolutionSave::Context context )
+US_SolutionSave::Report::Severity severityFor( US_SolutionSave::Context context )
+{
+   switch ( context )
    {
-      switch ( context )
-      {
-         case US_SolutionSave::EditSolution:
-            return US_SolutionSave::Report::Info;
-         case US_SolutionSave::Upload:
-            return US_SolutionSave::Report::Critical;
-         default:
-            return US_SolutionSave::Report::Warning;
-      }
+      case US_SolutionSave::EditSolution:
+         return US_SolutionSave::Report::Info;
+      case US_SolutionSave::Upload:
+         return US_SolutionSave::Report::Critical;
+      default:
+         return US_SolutionSave::Report::Warning;
    }
+}
 } // namespace
 
 US_SolutionSave::Base US_SolutionSave::readBase( IUS_DB2* db, int solutionID )
@@ -88,7 +93,11 @@ US_SolutionSave::Base US_SolutionSave::readBase( IUS_DB2* db, int solutionID )
    return chooseMode( db ) == Atomic ? readStored( db, solutionID ) : Base();
 }
 
-US_SolutionSave::Report US_SolutionSave::reportForLegacyStatus( int status, IUS_DB2* db, Context context, int experimentID, int channelID )
+US_SolutionSave::Report US_SolutionSave::reportForLegacyStatus( int      status,
+                                                                IUS_DB2* db,
+                                                                Context  context,
+                                                                int      experimentID,
+                                                                int      channelID )
 {
    Report report;
    report.status = status;
@@ -106,7 +115,8 @@ US_SolutionSave::Report US_SolutionSave::reportForLegacyStatus( int status, IUS_
    }
    else if ( context == Upload )
    {
-      report.text = QObject::tr( "The solution upload encountered an error:\n" ) + db->lastError() + " " + QString::number( status );
+      report.text =
+         QObject::tr( "The solution upload encountered an error:\n" ) + db->lastError() + " " + QString::number( status );
    }
    else if ( context == EditSolution )
    {
@@ -123,7 +133,8 @@ US_SolutionSave::Report US_SolutionSave::reportForLegacyStatus( int status, IUS_
    else
    {
       report.text = "solSv2DB: status=" + QString::number( status ) + " " + QString::number( db->lastErrno() ) + " LErr=\"" +
-                    db->lastError() + "\"\n" + "expID,chnID " + QString::number( experimentID ) + " " + QString::number( channelID );
+                    db->lastError() + "\"\n" + "expID,chnID " + QString::number( experimentID ) + " " +
+                    QString::number( channelID );
    }
    return report;
 }
@@ -227,7 +238,8 @@ US_SolutionSave::Report US_SolutionSave::saveForDesktop( IUS_DB2*           db,
          fresh = readStored( db, original->solutionID );
          if ( !fresh.valid )
          {
-            return failure( titleFor( context ), QObject::tr( "The solution could not be read to save the change:\n" ) + db->lastError() );
+            return failure( titleFor( context ),
+                            QObject::tr( "The solution could not be read to save the change:\n" ) + db->lastError() );
          }
          if ( base != nullptr )
          {
@@ -238,10 +250,10 @@ US_SolutionSave::Report US_SolutionSave::saveForDesktop( IUS_DB2*           db,
       ownerID         = use.ownerID;
    }
 
-   const qulonglong expected = edit ? ( ( base != nullptr && base->valid ) ? base->revision : fresh.revision ) : 0;
-   const US_Solution::SaveResult result = solution.saveAtomic( db, ownerID, edit ? original : nullptr, expected, requestKey,
-                                                                     context == Import && db->transactionActive() );
-   Report                        report = reportForResult( result, context );
+   const qulonglong              expected = edit ? ( ( base != nullptr && base->valid ) ? base->revision : fresh.revision ) : 0;
+   const US_Solution::SaveResult result   = solution.saveAtomic(
+      db, ownerID, edit ? original : nullptr, expected, requestKey, context == Import && db->transactionActive() );
+   Report report = reportForResult( result, context );
    if ( !report.stored )
    {
       return report;
@@ -264,8 +276,9 @@ US_SolutionSave::Report US_SolutionSave::saveForDesktop( IUS_DB2*           db,
 
    if ( solution.saveSpectrum( db ) != IUS_DB2::OK )
    { // The solution is stored; a save repeated from the panel retries the spectrum
-      return failure( titleFor( context ),
-                      QObject::tr( "The solution was saved, but its spectrum could not be saved.\nSave again to retry the spectrum." ) );
+      return failure(
+         titleFor( context ),
+         QObject::tr( "The solution was saved, but its spectrum could not be saved.\nSave again to retry the spectrum." ) );
    }
    return report;
 }

@@ -24,7 +24,7 @@ const QString kAnalyteA = "cccccccc-1111-2222-3333-444444444444";
 const QString kAnalyteB = "dddddddd-1111-2222-3333-444444444444";
 const QString kPerson   = "11111111-2222-3333-4444-555555555555";
 
-QString call( const QStringList& arguments )
+QString       call( const QStringList& arguments )
 {
    return US_DB2::composeQuery( "CALL", arguments, kPerson, "pw" );
 }
@@ -112,9 +112,9 @@ TEST( UsSolutionSavePayload, AmountsAreDecimalText )
 
 TEST( UsSolutionSavePayload, ACreateCarriesEverything )
 {
-   US_Solution s = makeSolution();
-   bool        changed = false;
-   QString     error;
+   US_Solution       s       = makeSolution();
+   bool              changed = false;
+   QString           error;
    const QJsonObject p = parse( s.buildSavePayload( 7, nullptr, changed, error ) );
 
    EXPECT_TRUE( changed );
@@ -131,21 +131,21 @@ TEST( UsSolutionSavePayload, ACreateCarriesEverything )
 
 TEST( UsSolutionSavePayload, AZeroAmountIsSent )
 {
-   US_Solution s = makeSolution();
-   s.analyteInfo[0].amount = 0;
-   bool    changed = false;
-   QString error;
+   US_Solution s            = makeSolution();
+   s.analyteInfo[0].amount  = 0;
+   bool             changed = false;
+   QString          error;
    const QJsonArray up = parse( s.buildSavePayload( 7, nullptr, changed, error ) )["constituents"].toObject()["upsert"].toArray();
    EXPECT_EQ( up[0].toObject()["amount"].toString().toStdString(), "0" );
 }
 
 TEST( UsSolutionSavePayload, AnEditSendsOnlyChangedAmounts )
 {
-   const US_Solution stored = makeSolution();
-   US_Solution       s      = makeSolution();
-   s.analyteInfo[1].amount  = 3.5;
-   bool    changed = false;
-   QString error;
+   const US_Solution stored  = makeSolution();
+   US_Solution       s       = makeSolution();
+   s.analyteInfo[1].amount   = 3.5;
+   bool              changed = false;
+   QString           error;
    const QJsonObject p = parse( s.buildSavePayload( 7, &stored, changed, error ) );
 
    EXPECT_TRUE( changed );
@@ -162,13 +162,13 @@ TEST( UsSolutionSavePayload, AnEditSendsOnlyChangedAmounts )
 
 TEST( UsSolutionSavePayload, AStoredFloatReadBackIsUntouched )
 {
-   US_Solution stored = makeSolution();
-   stored.analyteInfo[0].amount = static_cast<double>( 0.1f );   // as a FLOAT column reads back
-   US_Solution s = makeSolution();
-   s.analyteInfo[0].amount = 0.1;
-   s.analyteInfo[1].amount = 9;
-   bool    changed = false;
-   QString error;
+   US_Solution stored           = makeSolution();
+   stored.analyteInfo[0].amount = static_cast<double>( 0.1f ); // as a FLOAT column reads back
+   US_Solution s                = makeSolution();
+   s.analyteInfo[0].amount      = 0.1;
+   s.analyteInfo[1].amount      = 9;
+   bool             changed     = false;
+   QString          error;
    const QJsonArray up = parse( s.buildSavePayload( 7, &stored, changed, error ) )["constituents"].toObject()["upsert"].toArray();
    ASSERT_EQ( up.size(), 1 );
    EXPECT_EQ( up[0].toObject()["analyte_guid"].toString(), kAnalyteB );
@@ -179,9 +179,9 @@ TEST( UsSolutionSavePayload, AnEditRemovesDroppedAnalytesAndSendsChangedFields )
    const US_Solution stored = makeSolution();
    US_Solution       s      = makeSolution();
    s.analyteInfo.removeLast();
-   s.notes = "changed";
-   bool    changed = false;
-   QString error;
+   s.notes                   = "changed";
+   bool              changed = false;
+   QString           error;
    const QJsonObject p = parse( s.buildSavePayload( 7, &stored, changed, error ) );
 
    EXPECT_EQ( p["fields"].toObject().keys(), QStringList( "notes" ) );
@@ -192,20 +192,20 @@ TEST( UsSolutionSavePayload, AnEditRemovesDroppedAnalytesAndSendsChangedFields )
 
 TEST( UsSolutionSavePayload, AnEditThatChangesNothingHasNoPayload )
 {
-   const US_Solution stored = makeSolution();
-   const US_Solution s      = makeSolution();
-   bool    changed = true;
-   QString error;
+   const US_Solution stored  = makeSolution();
+   const US_Solution s       = makeSolution();
+   bool              changed = true;
+   QString           error;
    EXPECT_TRUE( s.buildSavePayload( 7, &stored, changed, error ).isEmpty() );
    EXPECT_FALSE( changed );
 }
 
 TEST( UsSolutionSavePayload, NonAsciiTextIsEscaped )
 {
-   US_Solution s = makeSolution();
-   s.notes = QString::fromUtf8( "caf\xC3\xA9 \xF0\x9F\x98\x80" );
-   bool    changed = false;
-   QString error;
+   US_Solution s         = makeSolution();
+   s.notes               = QString::fromUtf8( "caf\xC3\xA9 \xF0\x9F\x98\x80" );
+   bool          changed = false;
+   QString       error;
    const QString json = s.buildSavePayload( 7, nullptr, changed, error );
    for ( const QChar c : json )
    {
@@ -219,7 +219,7 @@ TEST( UsSolutionSaveAtomic, ACreateSendsSqlNullForTheRevisionAndReadsTheRow )
    StrictMock<US_DB2_Mock> db;
    US_Solution             s = makeSolution();
 
-   QStringList sent;
+   QStringList             sent;
    EXPECT_CALL( db, resultQuery( anyArgs() ) ).WillOnce( [&]( const QStringList& a ) { sent = a; } );
    EXPECT_CALL( db, lastErrno() ).WillRepeatedly( Return( IUS_DB2::OK ) );
    EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
@@ -246,7 +246,7 @@ TEST( UsSolutionSaveAtomic, AnImportSendsTheInImportEntry )
    StrictMock<US_DB2_Mock> db;
    US_Solution             s = makeSolution();
 
-   QStringList sent;
+   QStringList             sent;
    EXPECT_CALL( db, resultQuery( anyArgs() ) ).WillOnce( [&]( const QStringList& a ) { sent = a; } );
    EXPECT_CALL( db, lastErrno() ).WillRepeatedly( Return( IUS_DB2::OK ) );
    EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
@@ -267,7 +267,7 @@ TEST( UsSolutionSaveAtomic, AnEditSendsTheExpectedRevisionAndReportsStale )
    StrictMock<US_DB2_Mock> db;
    const US_Solution       stored = makeSolution();
    US_Solution             s      = makeSolution();
-   s.analyteInfo[0].amount = 1;
+   s.analyteInfo[0].amount        = 1;
 
    QStringList sent;
    EXPECT_CALL( db, resultQuery( anyArgs() ) ).WillOnce( [&]( const QStringList& a ) { sent = a; } );
@@ -288,9 +288,9 @@ TEST( UsSolutionSaveAtomic, AnEditSendsTheExpectedRevisionAndReportsStale )
 
 TEST( UsSolutionSaveAtomic, AnUnchangedEditIsNotSubmitted )
 {
-   StrictMock<US_DB2_Mock> db;
-   const US_Solution       stored = makeSolution();
-   US_Solution             s      = makeSolution();
+   StrictMock<US_DB2_Mock>       db;
+   const US_Solution             stored = makeSolution();
+   US_Solution                   s      = makeSolution();
 
    const US_Solution::SaveResult r = s.saveAtomic( &db, 7, &stored, 4 );
 

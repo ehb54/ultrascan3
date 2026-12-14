@@ -2,12 +2,12 @@
 #ifndef US_DATA_PROCESS_H
 #define US_DATA_PROCESS_H
 
-#include "us_extern.h"
+#include "us_dataIO.h"
 #include "us_data_delete.h"
 #include "us_data_model.h"
-#include "us_sync_exper.h"
-#include "us_dataIO.h"
 #include "us_db2.h"
+#include "us_extern.h"
+#include "us_sync_exper.h"
 
 //! \class US_DataProcess
 //! \brief Class to manage data processing operations, including database interactions and file handling.
@@ -37,7 +37,7 @@ class US_DataProcess : public QObject
         int record_remove_db( int recordID );
 
         //! \brief True when removing a raw record from this server's database removes all raw data of its run
-        bool raw_remove_is_whole_run( void );
+        bool    raw_remove_is_whole_run( void );
 
         //! \brief Remove a record from local storage
         //! \param recordID ID of the record to be removed
@@ -84,7 +84,7 @@ class US_DataProcess : public QObject
 
        const US_DataDelete::Capabilities& deleteCaps( void );
 
-    private slots:
+     private slots:
         //! \brief Get the filename of a model record
         //! \param desc Pointer to DataDesc object
         //! \return Filename of the model record
