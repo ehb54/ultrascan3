@@ -194,6 +194,10 @@ jobs:
       - name: Run a batch from the build tree
         env:
           QT_QPA_PLATFORM: offscreen
+          # The toolchain's Qt 6.12 tries PipeWire audio first; its vcpkg
+          # libpipewire cannot find its SPA plugins here, and Qt then crashes
+          # in the QMediaDevices call SOMO makes before playing a sound.
+          QT_AUDIO_BACKEND: pulseaudio
         run: |
           b=$GITHUB_WORKSPACE/us_somo/develop/build/vcpkg-qt6/bin/us3_somo
           export HOME=$RUNNER_TEMP/somo-home
@@ -248,6 +252,10 @@ jobs:
       - name: Run a batch from the build tree
         env:
           QT_QPA_PLATFORM: offscreen
+          # The toolchain's Qt 6.12 tries PipeWire audio first; its vcpkg
+          # libpipewire cannot find its SPA plugins here, and Qt then crashes
+          # in the QMediaDevices call SOMO makes before playing a sound.
+          QT_AUDIO_BACKEND: pulseaudio
         run: |
           b=$GITHUB_WORKSPACE/build/linux-release-qt6/us_somo/bin/us3_somo
           export HOME=$RUNNER_TEMP/somo-home
