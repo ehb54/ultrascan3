@@ -73,7 +73,7 @@ TEST( US_GmpFitmenSelection, TheRecommendationIsSelectedAndKeepsTheNearestModel 
    EXPECT_EQ( d.removeModelIDs.size(), 8 );
    EXPECT_EQ( d.cleanup, "removed" );
    ASSERT_EQ( d.edits.size(), 2 );
-   EXPECT_TRUE( d.edits[ 1 ].contains( QString::asprintf( "<meniscus radius=\"%.5f\"/>", rv.recommendedMeniscus ).toUtf8() ) );
+   EXPECT_TRUE( d.edits[1].contains( QString::asprintf( "<meniscus radius=\"%.5f\"/>", rv.recommendedMeniscus ).toUtf8() ) );
 }
 
 TEST( US_GmpFitmenSelection, AnotherValueIsModified )
@@ -115,7 +115,7 @@ TEST( US_GmpFitmenSelection, LimitsAreTheDesktops )
 TEST( US_GmpFitmenSelection, NothingIsRemovedWhenIterationsDoNotMapToRows )
 {
    US_GmpFitmenInputs in = meniscusInputs();
-   std::swap( in.cleanupModels[ 0 ].meniscus, in.cleanupModels[ 1 ].meniscus );
+   std::swap( in.cleanupModels[0].meniscus, in.cleanupModels[1].meniscus );
    const auto rv = US_GmpFitmenSelection::review( in, US_GmpFitmenSettings() );
    const auto d  = US_GmpFitmenSelection::decide( in, rv, meniscusAt( rv.recommendedMeniscus ) );
    ASSERT_TRUE( d.ok );
@@ -173,7 +173,7 @@ TEST( US_GmpFitmenSelection, VersionFollowsRowsAndSettings )
    more.modelKeys << "102:1";
    EXPECT_NE( US_GmpFitmenSelection::version( more, US_GmpFitmenSettings() ), v );
    US_GmpFitmenInputs reordered = in;
-   std::swap( reordered.modelKeys[ 0 ], reordered.modelKeys[ 1 ] );
+   std::swap( reordered.modelKeys[0], reordered.modelKeys[1] );
    EXPECT_EQ( US_GmpFitmenSelection::version( reordered, US_GmpFitmenSettings() ), v );
 }
 

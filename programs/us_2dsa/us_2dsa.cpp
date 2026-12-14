@@ -956,7 +956,7 @@ DbgLv(1) << "2DSA:SV: cusGrid" << cusGrid << "desc" << model.description;
 
          const bool ondisk = ( ti_noise.write( nname ) == IUS_DB2::OK );
 
-         if ( dbP.get() != NULL && ti_noise.write( dbP.get() ) != IUS_DB2::OK )
+         if ( dbP.get() != nullptr && ti_noise.write( dbP.get() ) != IUS_DB2::OK )
          {
             noiseFailed << noise_failure( ti_noise, ondisk );
          }
@@ -987,7 +987,7 @@ DbgLv(1) << "2DSA:SV: cusGrid" << cusGrid << "desc" << model.description;
 
          const bool ondisk = ( ri_noise.write( nname ) == IUS_DB2::OK );
 
-         if ( dbP.get() != NULL && ri_noise.write( dbP.get() ) != IUS_DB2::OK )
+         if ( dbP.get() != nullptr && ri_noise.write( dbP.get() ) != IUS_DB2::OK )
          {
             noiseFailed << noise_failure( ri_noise, ondisk );
          }

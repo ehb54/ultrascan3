@@ -423,7 +423,9 @@ class US_GmpSigningDb : public ::testing::Test
                            .arg( id )
                            .arg( guidOf( id ), pw )
                            .arg( id == kService ? 3 : 2 )
-                           .arg( id == 50 || id == 103 ? "REVIEWER" : id == 102 ? "APPROVER" : "NONE" ) );
+                           .arg( id == 50 || id == 103 ? "REVIEWER"
+                                 : id == 102           ? "APPROVER"
+                                                       : "NONE" ) );
          }
          admin.exec( QString( "INSERT INTO autoflowStages ( autoflowID ) VALUES ( %1 )" ).arg( kRun ) );
          admin.exec( QString( "INSERT INTO autoflowGMPReport ( ID, autoflowHistoryID, autoflowHistoryName, fileNamePdf, data, "
@@ -1546,7 +1548,9 @@ class US_GmpAssign : public US_GmpSigningDb
       {
          US_GmpSigningDb::SetUp();
          if ( IsSkipped() || HasFatalFailure() )
+         {
             return;
+         }
          admin.exec( QString( "DELETE FROM autoflow WHERE ID = %1" ).arg( kRun ) );
          admin.exec( QString( "DELETE FROM autoflowHistory WHERE ID = %1" ).arg( kRun ) );
          admin.exec( "DELETE FROM permits" );

@@ -101,12 +101,12 @@ QString US_GmpFitmenInputsReader::xmlDescription( const QString& xml )
 
 double US_GmpFitmenInputsReader::bottomOf( const US_GmpFitmenModel& m, const QString& xml )
 {
-   double bottom = 0.0;
-   const int at  = xml.indexOf( "<model " );
+   double    bottom = 0.0;
+   const int at     = xml.indexOf( "<model " );
    if ( at >= 0 )
    {
-      const QString                  head = xml.mid( at, xml.indexOf( ">", at ) - at );
-      const QRegularExpressionMatch  b    = QRegularExpression( "\\sbottom=\"([^\"]*)\"" ).match( head );
+      const QString                 head = xml.mid( at, xml.indexOf( ">", at ) - at );
+      const QRegularExpressionMatch b    = QRegularExpression( "\\sbottom=\"([^\"]*)\"" ).match( head );
       if ( b.hasMatch() )
       {
          bottom = b.captured( 1 ).toDouble();
@@ -115,17 +115,17 @@ double US_GmpFitmenInputsReader::bottomOf( const US_GmpFitmenModel& m, const QSt
    if ( bottom < 1.0 )
    {
       const QString fitVals = m.iterID.section( '-', 1, 1 );
-      bottom = ( fitTypeOf( fitVals ) == 2 ) ? ( fitVals.mid( 1, 5 ).toDouble() / 10000.0 )
-                                             : ( fitVals.mid( 6, 5 ).toDouble() / 10000.0 );
+      bottom                = ( fitTypeOf( fitVals ) == 2 ) ? ( fitVals.mid( 1, 5 ).toDouble() / 10000.0 )
+                                                            : ( fitVals.mid( 6, 5 ).toDouble() / 10000.0 );
    }
    return bottom;
 }
 
 QList<QPair<QString, QList<US_GmpFitmenModel>>> US_GmpFitmenInputsReader::sets( QList<US_GmpFitmenModel> models )
 {
-   std::stable_sort( models.begin(), models.end(),
-                     []( const US_GmpFitmenModel& a, const US_GmpFitmenModel& b )
-                     { return a.description < b.description; } );
+   std::stable_sort( models.begin(),
+                     models.end(),
+                     []( const US_GmpFitmenModel& a, const US_GmpFitmenModel& b ) { return a.description < b.description; } );
    QStringList names;
    for ( const US_GmpFitmenModel& m : models )
    {
@@ -148,13 +148,13 @@ QList<QPair<QString, QList<US_GmpFitmenModel>>> US_GmpFitmenInputsReader::sets( 
       // at the last one's analysis time.
       const int                jfirst = names.indexOf( name );
       const int                jlast  = names.lastIndexOf( name ) + 1;
-      const QString            antiml = models[ jlast - 1 ].antime;
+      const QString            antiml = models[jlast - 1].antime;
       QList<US_GmpFitmenModel> rows;
       for ( int jj = jfirst; jj < jlast; jj++ )
       {
-         if ( models[ jj ].antime == antiml )
+         if ( models[jj].antime == antiml )
          {
-            rows << models[ jj ];
+            rows << models[jj];
          }
       }
       out << qMakePair( name, rows );
@@ -172,13 +172,18 @@ QString US_GmpFitmenInputsReader::chooseFitFile( const QStringList& files, const
          matches << f;
       }
    }
-   std::sort( matches.begin(), matches.end(),
+   std::sort( matches.begin(),
+              matches.end(),
               []( const QString& a, const QString& b ) { return a.compare( b, Qt::CaseInsensitive ) < 0; } );
    return matches.isEmpty() ? QString() : matches.first();
 }
 
-bool US_GmpFitmenInputsReader::authority( IUS_DB2& db, int personID, const QString& personGUID, int autoflowID,
-                                          QString& authority, QString& error )
+bool US_GmpFitmenInputsReader::authority( IUS_DB2&       db,
+                                          int            personID,
+                                          const QString& personGUID,
+                                          int            autoflowID,
+                                          QString&       authority,
+                                          QString&       error )
 {
    authority.clear();
    QList<QVariantList> r;
@@ -186,32 +191,33 @@ bool US_GmpFitmenInputsReader::authority( IUS_DB2& db, int personID, const QStri
                QString( "SELECT personGUID, us3_run_authority( personID, %1 ) FROM people WHERE personID = %2" )
                   .arg( autoflowID )
                   .arg( personID ),
-               2, r, error ) )
+               2,
+               r,
+               error ) )
    {
       return false;
    }
-   if ( !r.isEmpty() && text( r[ 0 ][ 0 ] ) == personGUID )
+   if ( !r.isEmpty() && text( r[0][0] ) == personGUID )
    {
-      authority = text( r[ 0 ][ 1 ] );
+      authority = text( r[0][1] );
    }
    return true;
 }
 
-bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_GmpFitmenInputs& in, QString& error,
-                                     bool& busy )
+bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_GmpFitmenInputs& in, QString& error, bool& busy )
 {
-   in                     = US_GmpFitmenInputs();
-   in.requestID           = requestID;
-   busy                   = false;
-   const QString update   = lock ? " FOR UPDATE" : "";
-   const QString share    = lock ? " LOCK IN SHARE MODE" : "";
+   in                         = US_GmpFitmenInputs();
+   in.requestID               = requestID;
+   busy                       = false;
+   const QString       update = lock ? " FOR UPDATE" : "";
+   const QString       share  = lock ? " LOCK IN SHARE MODE" : "";
    QList<QVariantList> r;
-   const auto          failed = [ & ]()
+   const auto          failed = [&]()
    {
       busy = US_GmpFitmenSql::busy( db );
       return false;
    };
-   const auto refuse = [ & ]( const QString& reason, const QString& message )
+   const auto refuse = [&]( const QString& reason, const QString& message )
    {
       in.ineligible = reason;
       in.message    = message;
@@ -221,27 +227,28 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
    // The request and run, unlocked, to find what to lock.
    if ( !rows( db,
                QString( "SELECT autoflowID, tripleName FROM autoflowAnalysis WHERE requestID = %1" ).arg( requestID ),
-               2, r, error ) )
+               2,
+               r,
+               error ) )
    {
       return failed();
    }
    if ( r.isEmpty() )
    {
-      if ( !rows( db,
-                  QString( "SELECT autoflowID FROM autoflowAnalysisHistory WHERE requestID = %1" ).arg( requestID ),
-                  1, r, error ) )
+      if ( !rows(
+              db, QString( "SELECT autoflowID FROM autoflowAnalysisHistory WHERE requestID = %1" ).arg( requestID ), 1, r, error ) )
       {
          return failed();
       }
       if ( !r.isEmpty() )
       {
-         in.autoflowID = r[ 0 ][ 0 ].toInt();
+         in.autoflowID = r[0][0].toInt();
          return refuse( "completed", "The analysis of this triple is already complete" );
       }
       return refuse( "not_found", "There is no such analysis request" );
    }
-   in.autoflowID   = r[ 0 ][ 0 ].toInt();
-   in.triple       = text( r[ 0 ][ 1 ] );
+   in.autoflowID   = r[0][0].toInt();
+   in.triple       = text( r[0][1] );
    in.tripleCut    = cutTriple( in.triple );
    in.interference = in.triple.contains( "Interference" );
    if ( !rows( db, QString( "SELECT invID, filename FROM autoflow WHERE ID = %1" ).arg( in.autoflowID ), 2, r, error ) )
@@ -252,8 +259,8 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
    {
       return refuse( "not_found", "The run of this request is not live" );
    }
-   in.invID    = r[ 0 ][ 0 ].toInt();
-   in.filename = text( r[ 0 ][ 1 ] );
+   in.invID    = r[0][0].toInt();
+   in.filename = text( r[0][1] );
 
    // Experiment: the run's edit profiles.
    QList<QVariantList> editRows;
@@ -261,14 +268,16 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
                QString( "SELECT editedDataID, filename, data, rowVersion FROM editedData WHERE label = %1 "
                         "ORDER BY editedDataID%2" )
                   .arg( literal( db, in.filename ), update ),
-               4, editRows, error ) )
+               4,
+               editRows,
+               error ) )
    {
       return failed();
    }
    QStringList editIDs;
    for ( const QVariantList& e : editRows )
    {
-      editIDs << QString::number( e[ 0 ].toInt() );
+      editIDs << QString::number( e[0].toInt() );
    }
 
    // Model: the investigator's FM models of the run's edits.
@@ -283,21 +292,23 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
                      .arg( editIDs.join( "," ) )
                      .arg( in.invID )
                      .arg( literal( db, in.filename + "%2DSA%FM%" ), update ),
-                  7, r, error ) )
+                  7,
+                  r,
+                  error ) )
       {
          return failed();
       }
       for ( const QVariantList& row : r )
       {
          US_GmpFitmenModel m;
-         m.modelID    = row[ 0 ].toInt();
-         m.modelGUID  = text( row[ 1 ] );
-         m.variance   = row[ 3 ].toString().toDouble();
-         m.meniscus   = row[ 4 ].toString().toDouble();
-         m.editID     = row[ 5 ].toInt();
-         m.rowVersion = text( row[ 6 ] );
+         m.modelID    = row[0].toInt();
+         m.modelGUID  = text( row[1] );
+         m.variance   = row[3].toString().toDouble();
+         m.meniscus   = row[4].toString().toDouble();
+         m.editID     = row[5].toInt();
+         m.rowVersion = text( row[6] );
          in.modelKeys << QString( "%1:%2" ).arg( m.modelID ).arg( m.rowVersion );
-         QString description = text( row[ 2 ] );
+         QString description = text( row[2] );
          QString xml;
          if ( description.length() == 80 )
          {
@@ -306,7 +317,7 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
             {
                return failed();
             }
-            xml         = x.isEmpty() ? QString() : text( x[ 0 ][ 0 ] );
+            xml         = x.isEmpty() ? QString() : text( x[0][0] );
             description = xmlDescription( xml );
             if ( description.isEmpty() )
             {
@@ -326,7 +337,7 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
                {
                   return failed();
                }
-               xml = x.isEmpty() ? QString() : text( x[ 0 ][ 0 ] );
+               xml = x.isEmpty() ? QString() : text( x[0][0] );
             }
             m.bottom = bottomOf( m, xml );
          }
@@ -341,28 +352,32 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
       {
          ids << k.section( ':', 0, 0 );
       }
-      if ( !rows( db, QString( "SELECT modelID FROM modelPerson WHERE modelID IN (%1) FOR UPDATE" ).arg( ids.join( "," ) ),
-                  1, r, error ) ||
-           !rows( db, QString( "SELECT noiseID FROM noise WHERE modelID IN (%1) FOR UPDATE" ).arg( ids.join( "," ) ), 1,
-                  r, error ) )
+      if ( !rows( db,
+                  QString( "SELECT modelID FROM modelPerson WHERE modelID IN (%1) FOR UPDATE" ).arg( ids.join( "," ) ),
+                  1,
+                  r,
+                  error ) ||
+           !rows(
+              db, QString( "SELECT noiseID FROM noise WHERE modelID IN (%1) FOR UPDATE" ).arg( ids.join( "," ) ), 1, r, error ) )
       {
          return failed();
       }
    }
 
    // RunLock, Run.
-   if ( !rows( db,
-               QString( "SELECT editing, reporting FROM autoflowStages WHERE autoflowID = %1%2" )
-                  .arg( in.autoflowID )
-                  .arg( update ),
-               2, r, error ) )
+   if ( !rows(
+           db,
+           QString( "SELECT editing, reporting FROM autoflowStages WHERE autoflowID = %1%2" ).arg( in.autoflowID ).arg( update ),
+           2,
+           r,
+           error ) )
    {
       return failed();
    }
    if ( !r.isEmpty() )
    {
-      const QString editing   = text( r[ 0 ][ 0 ] );
-      const QString reporting = text( r[ 0 ][ 1 ] );
+      const QString editing   = text( r[0][0] );
+      const QString reporting = text( r[0][1] );
       const auto    held      = []( const QString& v ) { return !v.isEmpty() && v != "unknown"; };
       if ( held( editing ) || held( reporting ) )
       {
@@ -373,17 +388,19 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
                QString( "SELECT invID, filename, status, gmpRun, statusID FROM autoflow WHERE ID = %1%2" )
                   .arg( in.autoflowID )
                   .arg( share ),
-               5, r, error ) )
+               5,
+               r,
+               error ) )
    {
       return failed();
    }
-   if ( r.isEmpty() || r[ 0 ][ 0 ].toInt() != in.invID || text( r[ 0 ][ 1 ] ) != in.filename )
+   if ( r.isEmpty() || r[0][0].toInt() != in.invID || text( r[0][1] ) != in.filename )
    {
       return refuse( "changed", "The run changed while it was read" );
    }
-   in.runStatus = text( r[ 0 ][ 2 ] );
-   in.gmpRun    = text( r[ 0 ][ 3 ] );
-   in.statusID  = r[ 0 ][ 4 ].toInt();
+   in.runStatus = text( r[0][2] );
+   in.gmpRun    = text( r[0][3] );
+   in.statusID  = r[0][4].toInt();
    if ( lock && in.statusID > 0 &&
         !rows( db, QString( "SELECT ID FROM autoflowStatus WHERE ID = %1 FOR UPDATE" ).arg( in.statusID ), 1, r, error ) )
    {
@@ -396,7 +413,9 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
                         "FROM autoflowAnalysis WHERE autoflowID = %1 ORDER BY requestID%2" )
                   .arg( in.autoflowID )
                   .arg( update ),
-               6, r, error ) )
+               6,
+               r,
+               error ) )
    {
       return failed();
    }
@@ -405,12 +424,12 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
    for ( const QVariantList& row : r )
    {
       US_GmpFitmenRequest q;
-      q.requestID      = row[ 0 ].toInt();
-      q.triple         = text( row[ 1 ] );
-      q.status         = text( row[ 2 ] );
-      q.nextWaitStatus = text( row[ 3 ] );
-      q.statusJson     = text( row[ 4 ] );
-      q.rowVersion     = text( row[ 5 ] );
+      q.requestID      = row[0].toInt();
+      q.triple         = text( row[1] );
+      q.status         = text( row[2] );
+      q.nextWaitStatus = text( row[3] );
+      q.statusJson     = text( row[4] );
+      q.rowVersion     = text( row[5] );
       if ( q.requestID == requestID )
       {
          in.request = q;
@@ -431,15 +450,17 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
                QString( "SELECT analysisFitmen, rowVersion FROM autoflowAnalysisStages WHERE requestID = %1%2" )
                   .arg( requestID )
                   .arg( update ),
-               2, r, error ) )
+               2,
+               r,
+               error ) )
    {
       return failed();
    }
    in.hasStagesRow = !r.isEmpty();
    if ( in.hasStagesRow )
    {
-      in.claim           = text( r[ 0 ][ 0 ] );
-      in.claimRowVersion = text( r[ 0 ][ 1 ] );
+      in.claim           = text( r[0][0] );
+      in.claimRowVersion = text( r[0][1] );
    }
 
    // The fit set, edits and cleanup set, from the rows read.
@@ -472,10 +493,10 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
       const QString tripl    = tripnode.left( 1 ) + "." + tripnode.mid( 1, 1 ) + "." + tripnode.mid( 2 );
       const QString refPat   = edtLabel.contains( "DSA-F" ) ? in.filename + ".*.*." + tripl + ".xml"
                                                             : in.filename + "." + edtLabel + ".*." + tripl + ".xml";
-      QList<int> refs;
+      QList<int>    refs;
       for ( int ii = 0; ii < editRows.size(); ii++ )
       {
-         if ( wildcard( refPat, text( editRows[ ii ][ 1 ] ) ) )
+         if ( wildcard( refPat, text( editRows[ii][1] ) ) )
          {
             refs << ii;
          }
@@ -486,14 +507,14 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
       }
       if ( refs.size() == 1 )
       {
-         const QString refName = text( editRows[ refs[ 0 ] ][ 1 ] );
+         const QString refName = text( editRows[refs[0]][1] );
          const QString allPat  = refName.section( ".", 0, -3 ) + ".*.xml";
          QStringList   names;
          QList<int>    order;
-         order << refs[ 0 ];
+         order << refs[0];
          for ( int ii = 0; ii < editRows.size(); ii++ )
          {
-            const QString name = text( editRows[ ii ][ 1 ] );
+            const QString name = text( editRows[ii][1] );
             if ( !wildcard( allPat, name ) )
             {
                continue;
@@ -503,7 +524,7 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
                return refuse( "edit_ambiguous", "More than one edit profile has the file name " + name );
             }
             names << name;
-            if ( ii != refs[ 0 ] )
+            if ( ii != refs[0] )
             {
                order << ii;
             }
@@ -511,10 +532,10 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
          for ( int ii : order )
          {
             US_GmpFitmenEditRecord e;
-            e.editID     = editRows[ ii ][ 0 ].toInt();
-            e.filename   = text( editRows[ ii ][ 1 ] );
-            e.data       = editRows[ ii ][ 2 ].toByteArray();
-            e.rowVersion = text( editRows[ ii ][ 3 ] );
+            e.editID     = editRows[ii][0].toInt();
+            e.filename   = text( editRows[ii][1] );
+            e.data       = editRows[ii][2].toByteArray();
+            e.rowVersion = text( editRows[ii][3] );
             e.info       = US_GmpFitmenEdit::read( e.data );
             in.edits << e;
          }
@@ -524,8 +545,8 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
          qint64        newest   = -1;
          for ( const US_GmpFitmenModel& m : models )
          {
-            if ( m.editID != in.edits[ 0 ].editID || m.runID != in.filename || m.editLabel != srchEdit ||
-                 m.tripleID != tripnode || ( !m.iterID.contains( "-m" ) && !m.iterID.contains( "-b" ) ) )
+            if ( m.editID != in.edits[0].editID || m.runID != in.filename || m.editLabel != srchEdit || m.tripleID != tripnode ||
+                 ( !m.iterID.contains( "-m" ) && !m.iterID.contains( "-b" ) ) )
             {
                continue;
             }
@@ -540,18 +561,20 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
                in.cleanupModels << m;
             }
          }
-         std::stable_sort( in.cleanupModels.begin(), in.cleanupModels.end(),
-                           []( const US_GmpFitmenModel& a, const US_GmpFitmenModel& b )
-                           { return a.description < b.description; } );
+         std::stable_sort( in.cleanupModels.begin(),
+                           in.cleanupModels.end(),
+                           []( const US_GmpFitmenModel& a, const US_GmpFitmenModel& b ) { return a.description < b.description; } );
          if ( !rows( db,
                      QString( "SELECT us3_experiment_bound( r.experimentID ) FROM editedData e "
                               "JOIN rawData r ON r.rawDataID = e.rawDataID WHERE e.editedDataID = %1" )
-                        .arg( in.edits[ 0 ].editID ),
-                     1, r, error ) )
+                        .arg( in.edits[0].editID ),
+                     1,
+                     r,
+                     error ) )
          {
             return failed();
          }
-         in.boundExperiment = !r.isEmpty() && r[ 0 ][ 0 ].toInt() != 0;
+         in.boundExperiment = !r.isEmpty() && r[0][0].toInt() != 0;
       }
    }
 
@@ -568,8 +591,7 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
    {
       return refuse( "automatic", "This triple's fit meniscus is automatic" );
    }
-   if ( in.submitted != "FITMEN" || in.request.status != "WAIT" || !in.request.nextWaitStatus.isEmpty() ||
-        !in.hasStagesRow )
+   if ( in.submitted != "FITMEN" || in.request.status != "WAIT" || !in.request.nextWaitStatus.isEmpty() || !in.hasStagesRow )
    {
       return refuse( "stage", "This triple is not waiting for a fit meniscus review" );
    }

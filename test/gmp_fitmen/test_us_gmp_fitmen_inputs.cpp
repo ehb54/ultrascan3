@@ -34,11 +34,17 @@ bool oldTruncatedBranchQueuesBottom( const QString& description )
    const QString fitVals = iterID.section( '-', 1, 1 );
    int           fittype = 0;
    if ( fitVals.length() > 6 )
+   {
       fittype = 3;
+   }
    else if ( fitVals.startsWith( "b" ) )
+   {
       fittype = 2;
+   }
    else if ( fitVals.startsWith( "f" ) )
+   {
       fittype = 1;
+   }
    return fittype != 1;
 }
 } // namespace
@@ -86,8 +92,7 @@ TEST( US_GmpFitmenInputs, ATruncatedMeniscusOnlyDescriptionIsNotGivenABottom )
 
 TEST( US_GmpFitmenInputs, ReadsTheDescriptionInsideModelXml )
 {
-   EXPECT_EQ( xmlDescription( "<?xml?>\n<model description=\"demo.1A260.x.model\" bottom=\"7.2\">" ),
-              "demo.1A260.x.model" );
+   EXPECT_EQ( xmlDescription( "<?xml?>\n<model description=\"demo.1A260.x.model\" bottom=\"7.2\">" ), "demo.1A260.x.model" );
    EXPECT_TRUE( xmlDescription( "description=\"at the start\"" ).isEmpty() );
 }
 
@@ -95,21 +100,22 @@ TEST( US_GmpFitmenInputs, SetsSkipSingleModelsAndKeepTheNewestTime )
 {
    QList<US_GmpFitmenModel> models;
    models << model( fm( "2612010101", 1 ), 5.91 ) << model( fm( "2612010101", 2 ), 5.92 );
-   models << model( fm( "2612020202", 2 ), 5.82 ) << model( fm( "2612020202", 1 ), 5.81 )
-          << model( fm( "2612020202", 3 ), 5.83 );
+   models << model( fm( "2612020202", 2 ), 5.82 ) << model( fm( "2612020202", 1 ), 5.81 ) << model( fm( "2612020202", 3 ), 5.83 );
    models << model( fm( "2612020202", 1, "2DSA-FM", "1A280" ) );
    const auto s = sets( models );
    ASSERT_EQ( s.size(), 1 );
-   EXPECT_EQ( s[ 0 ].first, "2DSA-FM.ee1.1A260.fitmen.dat" );
-   ASSERT_EQ( s[ 0 ].second.size(), 3 );
-   EXPECT_DOUBLE_EQ( s[ 0 ].second[ 0 ].meniscus, 5.81 );
-   EXPECT_DOUBLE_EQ( s[ 0 ].second[ 2 ].meniscus, 5.83 );
+   EXPECT_EQ( s[0].first, "2DSA-FM.ee1.1A260.fitmen.dat" );
+   ASSERT_EQ( s[0].second.size(), 3 );
+   EXPECT_DOUBLE_EQ( s[0].second[0].meniscus, 5.81 );
+   EXPECT_DOUBLE_EQ( s[0].second[2].meniscus, 5.83 );
 }
 
 TEST( US_GmpFitmenInputs, ChoosesTheFirstMeniscusFitFileForTheTriple )
 {
-   const QStringList files{ "2DSA-FMB.ee1.1A260.fitmen.dat", "2DSA-FM.ee1.1A260.fitmen.dat",
-                            "2DSA-FM.ee1.1A280.fitmen.dat", "2DSA-FB.ee1.1A260.fitbot.dat" };
+   const QStringList files{ "2DSA-FMB.ee1.1A260.fitmen.dat",
+                            "2DSA-FM.ee1.1A260.fitmen.dat",
+                            "2DSA-FM.ee1.1A280.fitmen.dat",
+                            "2DSA-FB.ee1.1A260.fitbot.dat" };
    EXPECT_EQ( chooseFitFile( files, "1A260" ), "2DSA-FM.ee1.1A260.fitmen.dat" );
    EXPECT_EQ( chooseFitFile( files, "1A280" ), "2DSA-FM.ee1.1A280.fitmen.dat" );
    EXPECT_TRUE( chooseFitFile( files, "2A260" ).isEmpty() );

@@ -62,7 +62,7 @@ class US_LoadRunNoise : public QObject
 
     int         dbg_level;
 
-    IUS_DB2*                 dbP;       // Database pointer (or NULL)
+    IUS_DB2*                 dbP;       // Database pointer (or nullptr)
     std::unique_ptr<IUS_DB2> dbP_owned; // the connection dbP points to, when opened here
 
     QStringList edGUIDs;           // Edits-in-run GUIDs

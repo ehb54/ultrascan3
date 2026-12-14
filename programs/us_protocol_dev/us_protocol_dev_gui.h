@@ -188,7 +188,7 @@ class US_InitDialogueGui : public US_WidgetsDialog
          * \brief Reads the Optima machines.
          * \param db The database connection.
          */
-        void                            read_optima_machines( IUS_DB2* db = 0 );
+        void                            read_optima_machines( IUS_DB2* db = nullptr );
         QList< QMap<QString, QString> > instruments; //!< List of instruments
 
         /**
