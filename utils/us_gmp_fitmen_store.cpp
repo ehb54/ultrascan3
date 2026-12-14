@@ -19,7 +19,9 @@ QJsonValue number( double v, bool present = true )
    return present ? QJsonValue( v ) : QJsonValue();
 }
 
-QJsonObject previewData( const US_GmpFitmenInputs& in, const US_GmpFitmenReview& rv, const QByteArray& version,
+QJsonObject previewData( const US_GmpFitmenInputs&   in,
+                         const US_GmpFitmenReview&   rv,
+                         const QByteArray&           version,
                          const US_GmpFitmenSettings& settings )
 {
    const bool  three = rv.mode == "meniscus_bottom";
@@ -31,10 +33,11 @@ QJsonObject previewData( const US_GmpFitmenInputs& in, const US_GmpFitmenReview&
    o.insert( "interference", in.interference );
    o.insert( "fit_mode", rv.mode );
    o.insert( "fit_file", in.fitFile );
-   o.insert( "settings", QJsonObject{ { "order", settings.order },
-                                      { "order_min", US_GmpFitmenFit::minOrder },
-                                      { "order_max", US_GmpFitmenFit::maxOrder },
-                                      { "order_default", US_GmpFitmenFit::defaultOrder } } );
+   o.insert( "settings",
+             QJsonObject{ { "order", settings.order },
+                          { "order_min", US_GmpFitmenFit::minOrder },
+                          { "order_max", US_GmpFitmenFit::maxOrder },
+                          { "order_default", US_GmpFitmenFit::defaultOrder } } );
    o.insert( "precision", 5 );
    o.insert( "limits", QJsonObject{ { "meniscus_max", 7.0 }, { "bottom_min", 7.0 } } );
    QJsonArray requests;
@@ -56,21 +59,23 @@ QJsonObject previewData( const US_GmpFitmenInputs& in, const US_GmpFitmenReview&
    QJsonArray candidates;
    for ( int ii = 0; ii < in.table.count(); ii++ )
    {
-      QJsonObject c{ { "meniscus", in.table.meniscus[ ii ] }, { "rmsd", in.table.rmsd[ ii ] } };
+      QJsonObject c{ { "meniscus", in.table.meniscus[ii] }, { "rmsd", in.table.rmsd[ii] } };
       if ( three )
       {
-         c.insert( "bottom", in.table.bottom[ ii ] );
+         c.insert( "bottom", in.table.bottom[ii] );
       }
       candidates.append( c );
    }
    o.insert( "candidates", candidates );
-   QJsonObject fit{ { "recommended", QJsonObject{ { "meniscus", rv.recommendedMeniscus },
-                                                  { "bottom", number( rv.recommendedBottom, three ) } } } };
+   QJsonObject fit{
+      { "recommended", QJsonObject{ { "meniscus", rv.recommendedMeniscus }, { "bottom", number( rv.recommendedBottom, three ) } } }
+   };
    if ( three )
    {
       const US_GmpFitmenFit3D& f = rv.fit3d;
-      fit.insert( "low", QJsonObject{ { "row", f.lowRow }, { "meniscus", f.lowMeniscus }, { "bottom", f.lowBottom },
-                                      { "rmsd", f.minRmsd } } );
+      fit.insert(
+         "low",
+         QJsonObject{ { "row", f.lowRow }, { "meniscus", f.lowMeniscus }, { "bottom", f.lowBottom }, { "rmsd", f.minRmsd } } );
       fit.insert( "mid", QJsonObject{ { "meniscus", f.midMeniscus }, { "bottom", f.midBottom } } );
       fit.insert( "max_rmsd", f.maxRmsd );
    }
@@ -81,7 +86,7 @@ QJsonObject previewData( const US_GmpFitmenInputs& in, const US_GmpFitmenReview&
       QJsonArray curve;
       for ( int ii = 0; ii < f.curveX.size(); ii++ )
       {
-         curve.append( QJsonArray{ f.curveX[ ii ], f.curveY[ ii ] } );
+         curve.append( QJsonArray{ f.curveX[ii], f.curveY[ii] } );
       }
       fit.insert( "curve", curve );
       QJsonArray coefficients;
@@ -90,8 +95,9 @@ QJsonObject previewData( const US_GmpFitmenInputs& in, const US_GmpFitmenReview&
          coefficients.append( c );
       }
       fit.insert( "coefficients", coefficients );
-      fit.insert( "plot", QJsonObject{ { "x_min", f.plotMinX }, { "x_max", f.plotMaxX }, { "y_min", f.plotMinY },
-                                       { "y_max", f.plotMaxY } } );
+      fit.insert(
+         "plot",
+         QJsonObject{ { "x_min", f.plotMinX }, { "x_max", f.plotMaxX }, { "y_min", f.plotMinY }, { "y_max", f.plotMaxY } } );
    }
    o.insert( "fit", fit );
    o.insert( "version", QString::fromLatin1( version ) );
@@ -105,18 +111,18 @@ US_GmpFitmenResult fromUnit( const US_DbUnitOfWork& w )
       case US_DbUnitOfWork::Failure::Busy:
          return US_GmpFitmenResult::make( O::Busy, "busy", "The run is busy; try again" );
       case US_DbUnitOfWork::Failure::Unknown:
-         return US_GmpFitmenResult::make( O::OutcomeUnknown, "outcome_unknown",
-                                          "Whether the decision was saved is unknown; retry to find out" );
+         return US_GmpFitmenResult::make(
+            O::OutcomeUnknown, "outcome_unknown", "Whether the decision was saved is unknown; retry to find out" );
       case US_DbUnitOfWork::Failure::NotPermitted:
          return US_GmpFitmenResult::make( O::NotEligible, "not_permitted", "Nothing was saved: " + w.error() );
-      default: return US_GmpFitmenResult::make( O::Failed, "failed", "Nothing was saved: " + w.error() );
+      default:
+         return US_GmpFitmenResult::make( O::Failed, "failed", "Nothing was saved: " + w.error() );
    }
 }
 
 US_GmpFitmenResult reviewRefusal( const US_GmpFitmenReview& rv )
 {
-   return rv.reason == "order" ? US_GmpFitmenResult::make( O::Invalid, "invalid", rv.message,
-                                                           QJsonObject{ { "field", "order" } } )
+   return rv.reason == "order" ? US_GmpFitmenResult::make( O::Invalid, "invalid", rv.message, QJsonObject{ { "field", "order" } } )
                                : US_GmpFitmenResult::make( O::NotEligible, rv.reason, rv.message );
 }
 } // namespace
@@ -127,13 +133,18 @@ QStringList US_GmpFitmenStore::procedures()
                         << "update_autoflowStatusAnalysisFitmen_record" << "update_autoflow_analysis_record_at_fitmen";
 }
 
-US_GmpFitmenStore::US_GmpFitmenStore( Connect connect, const QString& client, int lockWaitSeconds )
-   : connect( std::move( connect ) ), client( client ), lockWaitSeconds( lockWaitSeconds )
+US_GmpFitmenStore::US_GmpFitmenStore( Connect connect, const QString& client, int lockWaitSeconds ) :
+    connect( std::move( connect ) ),
+    client( client ),
+    lockWaitSeconds( lockWaitSeconds )
 {
 }
 
-QByteArray US_GmpFitmenStore::requestSha256( int requestID, const US_GmpFitmenActor& actor, const QByteArray& version,
-                                             const US_GmpFitmenSettings& settings, const US_GmpFitmenChoice& choice )
+QByteArray US_GmpFitmenStore::requestSha256( int                         requestID,
+                                             const US_GmpFitmenActor&    actor,
+                                             const QByteArray&           version,
+                                             const US_GmpFitmenSettings& settings,
+                                             const US_GmpFitmenChoice&   choice )
 {
    QJsonObject o{ { "actor", actor.personID },
                   { "request", requestID },
@@ -141,12 +152,10 @@ QByteArray US_GmpFitmenStore::requestSha256( int requestID, const US_GmpFitmenAc
                   { "order", settings.order },
                   { "meniscus", choice.hasMeniscus ? QJsonValue( QString::number( choice.meniscus, 'g', 17 ) ) : QJsonValue() },
                   { "bottom", choice.hasBottom ? QJsonValue( QString::number( choice.bottom, 'g', 17 ) ) : QJsonValue() } };
-   return QCryptographicHash::hash( QJsonDocument( o ).toJson( QJsonDocument::Compact ), QCryptographicHash::Sha256 )
-      .toHex();
+   return QCryptographicHash::hash( QJsonDocument( o ).toJson( QJsonDocument::Compact ), QCryptographicHash::Sha256 ).toHex();
 }
 
-US_GmpFitmenResult US_GmpFitmenStore::preview( int requestID, const US_GmpFitmenActor& actor,
-                                               const US_GmpFitmenSettings& settings )
+US_GmpFitmenResult US_GmpFitmenStore::preview( int requestID, const US_GmpFitmenActor& actor, const US_GmpFitmenSettings& settings )
 {
    QString                        error;
    const std::unique_ptr<IUS_DB2> db = connect( error );
@@ -171,8 +180,8 @@ US_GmpFitmenResult US_GmpFitmenStore::preview( int requestID, const US_GmpFitmen
    }
    if ( authority.isEmpty() )
    {
-      return US_GmpFitmenResult::make( O::NotEligible, "unauthorized",
-                                       "Only the run's owner, its operator or an administrator may review this fit" );
+      return US_GmpFitmenResult::make(
+         O::NotEligible, "unauthorized", "Only the run's owner, its operator or an administrator may review this fit" );
    }
    if ( !in.eligible() )
    {
@@ -183,12 +192,11 @@ US_GmpFitmenResult US_GmpFitmenStore::preview( int requestID, const US_GmpFitmen
    {
       return reviewRefusal( rv );
    }
-   return US_GmpFitmenResult::make( O::Completed, "", "",
-                                    previewData( in, rv, US_GmpFitmenSelection::version( in, settings ), settings ) );
+   return US_GmpFitmenResult::make(
+      O::Completed, "", "", previewData( in, rv, US_GmpFitmenSelection::version( in, settings ), settings ) );
 }
 
-bool US_GmpFitmenStore::receipt( IUS_DB2& db, const QUuid& operationID, const QByteArray& sha,
-                                 US_GmpFitmenResult& result )
+bool US_GmpFitmenStore::receipt( IUS_DB2& db, const QUuid& operationID, const QByteArray& sha, US_GmpFitmenResult& result )
 {
    using namespace US_GmpFitmenSql;
    QList<QVariantList> found;
@@ -197,7 +205,9 @@ bool US_GmpFitmenStore::receipt( IUS_DB2& db, const QUuid& operationID, const QB
                QString( "SELECT requestSHA256, receipt, kind FROM operationRecord WHERE operationID = %1 "
                         "LOCK IN SHARE MODE" )
                   .arg( literal( db, operationID.toString( QUuid::WithoutBraces ) ) ),
-               3, found, error ) )
+               3,
+               found,
+               error ) )
    {
       result = US_GmpFitmenResult::make( busy( db ) ? O::Busy : O::Failed, busy( db ) ? "busy" : "failed", error );
       return true;
@@ -206,39 +216,41 @@ bool US_GmpFitmenStore::receipt( IUS_DB2& db, const QUuid& operationID, const QB
    {
       return false;
    }
-   if ( text( found[ 0 ][ 2 ] ) != kind || text( found[ 0 ][ 0 ] ).toLatin1() != sha )
+   if ( text( found[0][2] ) != kind || text( found[0][0] ).toLatin1() != sha )
    {
-      result = US_GmpFitmenResult::make( O::Conflict, "request_mismatch",
-                                         "This operation ID was used for a different request" );
+      result = US_GmpFitmenResult::make( O::Conflict, "request_mismatch", "This operation ID was used for a different request" );
       return true;
    }
-   if ( !US_GmpFitmenResult::fromJson( text( found[ 0 ][ 1 ] ).toUtf8(), result ) )
+   if ( !US_GmpFitmenResult::fromJson( text( found[0][1] ).toUtf8(), result ) )
    {
       result = US_GmpFitmenResult::make( O::Failed, "failed", "The operation record's receipt cannot be read" );
    }
    return true;
 }
 
-US_GmpFitmenResult US_GmpFitmenStore::apply( const QUuid& operationID, int requestID, const US_GmpFitmenActor& actor,
-                                             const QByteArray& version, const US_GmpFitmenSettings& settings,
-                                             const US_GmpFitmenChoice& choice )
+US_GmpFitmenResult US_GmpFitmenStore::apply( const QUuid&                operationID,
+                                             int                         requestID,
+                                             const US_GmpFitmenActor&    actor,
+                                             const QByteArray&           version,
+                                             const US_GmpFitmenSettings& settings,
+                                             const US_GmpFitmenChoice&   choice )
 {
-   if ( operationID.isNull() || requestID <= 0 || actor.personID <= 0 || actor.personGUID.isEmpty() ||
-        version.isEmpty() )
+   if ( operationID.isNull() || requestID <= 0 || actor.personID <= 0 || actor.personGUID.isEmpty() || version.isEmpty() )
    {
-      return US_GmpFitmenResult::make( O::Invalid, "invalid",
-                                       "operation_id, request_id, actor and version are required" );
+      return US_GmpFitmenResult::make( O::Invalid, "invalid", "operation_id, request_id, actor and version are required" );
    }
    const QByteArray sha = requestSha256( requestID, actor, version, settings, choice );
-   return US_DbUnitOfWork::rerun(
-      [ & ] { return applyOnce( operationID, requestID, actor, version, settings, choice, sha ); },
-      []( const US_GmpFitmenResult& r ) { return r.outcome == O::Busy; } );
+   return US_DbUnitOfWork::rerun( [&] { return applyOnce( operationID, requestID, actor, version, settings, choice, sha ); },
+                                  []( const US_GmpFitmenResult& r ) { return r.outcome == O::Busy; } );
 }
 
-US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int requestID,
-                                                 const US_GmpFitmenActor& actor, const QByteArray& version,
+US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid&                operationID,
+                                                 int                         requestID,
+                                                 const US_GmpFitmenActor&    actor,
+                                                 const QByteArray&           version,
                                                  const US_GmpFitmenSettings& settings,
-                                                 const US_GmpFitmenChoice& choice, const QByteArray& sha )
+                                                 const US_GmpFitmenChoice&   choice,
+                                                 const QByteArray&           sha )
 {
    using namespace US_GmpFitmenSql;
    QString                        error;
@@ -261,21 +273,20 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
    }
 
    QList<QVariantList> r;
-   if ( !rows( d, QString( "SELECT autoflowID FROM autoflowAnalysis WHERE requestID = %1" ).arg( requestID ), 1, r,
-               error ) )
+   if ( !rows( d, QString( "SELECT autoflowID FROM autoflowAnalysis WHERE requestID = %1" ).arg( requestID ), 1, r, error ) )
    {
       return US_GmpFitmenResult::make( busy( d ) ? O::Busy : O::Failed, busy( d ) ? "busy" : "failed", error );
    }
-   const int runID = r.isEmpty() ? 0 : r[ 0 ][ 0 ].toInt();
+   const int                  runID = r.isEmpty() ? 0 : r[0][0].toInt();
 
    US_DbUnitOfWork::Operation op;
-   op.id              = operationID;
-   op.kind            = kind;
-   op.roots           = QString( "[{\"aggregate\":\"gmpAnalysis\",\"id\":%1}]" ).arg( runID );
-   op.actingPersonID  = actor.personID;
-   op.requestSha256   = sha;
-   op.client          = client;
-   op.lockWaitSeconds = lockWaitSeconds;
+   op.id                   = operationID;
+   op.kind                 = kind;
+   op.roots                = QString( "[{\"aggregate\":\"gmpAnalysis\",\"id\":%1}]" ).arg( runID );
+   op.actingPersonID       = actor.personID;
+   op.requestSha256        = sha;
+   op.client               = client;
+   op.lockWaitSeconds      = lockWaitSeconds;
    const QStringList procs = procedures();
    op.procedures           = QSet<QString>( procs.begin(), procs.end() );
 
@@ -296,8 +307,7 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
       }
       if ( in.autoflowID == 0 || in.autoflowID != runID )
       {
-         outcome = US_GmpFitmenResult::make( O::NotEligible, in.ineligible.isEmpty() ? "changed" : in.ineligible,
-                                             in.message );
+         outcome = US_GmpFitmenResult::make( O::NotEligible, in.ineligible.isEmpty() ? "changed" : in.ineligible, in.message );
       }
       else
       {
@@ -308,15 +318,17 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
                                 "us3_run_authority( personID, %1 ) FROM people WHERE personID = %2 LOCK IN SHARE MODE" )
                           .arg( in.autoflowID )
                           .arg( actor.personID ),
-                       7, person ) )
+                       7,
+                       person ) )
          {
             return fromUnit( w );
          }
-         if ( person.isEmpty() || person[ 0 ][ 0 ] != actor.personGUID || person[ 0 ][ 1 ].toInt() == 0 ||
-              person[ 0 ][ 2 ].toInt() == 0 || person[ 0 ][ 3 ].toInt() < 2 || person[ 0 ][ 6 ].isEmpty() )
+         if ( person.isEmpty() || person[0][0] != actor.personGUID || person[0][1].toInt() == 0 || person[0][2].toInt() == 0 ||
+              person[0][3].toInt() < 2 || person[0][6].isEmpty() )
          {
             return US_GmpFitmenResult::make(
-               O::NotEligible, "unauthorized",
+               O::NotEligible,
+               "unauthorized",
                "Only an active analyst who owns or operates the run, or an administrator, may complete this fit" );
          }
          if ( !in.eligible() )
@@ -335,8 +347,8 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
             }
             else if ( US_GmpFitmenSelection::version( in, settings ) != version )
             {
-               return US_GmpFitmenResult::make( O::Conflict, "changed",
-                                                "The fit or its run changed after it was reviewed; review it again" );
+               return US_GmpFitmenResult::make(
+                  O::Conflict, "changed", "The fit or its run changed after it was reviewed; review it again" );
             }
             else
             {
@@ -348,8 +360,8 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
                const US_GmpFitmenDecision dc = US_GmpFitmenSelection::decide( in, rv, choice );
                if ( !dc.ok )
                {
-                  return US_GmpFitmenResult::make( O::Invalid, "invalid", dc.message,
-                                                   QJsonObject{ { "field", dc.field }, { "limit", dc.limit } } );
+                  return US_GmpFitmenResult::make(
+                     O::Invalid, "invalid", dc.message, QJsonObject{ { "field", dc.field }, { "limit", dc.limit } } );
                }
 
                // The writes.
@@ -358,20 +370,18 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
                QStringList   editIDs;
                for ( int ii = 0; ii < in.edits.size(); ii++ )
                {
-                  const QByteArray& data = dc.edits[ ii ];
+                  const QByteArray& data = dc.edits[ii];
                   const QString     md5  = QCryptographicHash::hash( data, QCryptographicHash::Md5 ).toHex();
-                  if ( !w.call( QStringList() << "fitmen_update_editData" << req
-                                              << QString::number( in.edits[ ii ].editID ) << QString::fromUtf8( data )
-                                              << md5 ) )
+                  if ( !w.call( QStringList() << "fitmen_update_editData" << req << QString::number( in.edits[ii].editID )
+                                              << QString::fromUtf8( data ) << md5 ) )
                   {
                      return fromUnit( w );
                   }
-                  editIDs << QString::number( in.edits[ ii ].editID );
+                  editIDs << QString::number( in.edits[ii].editID );
                   edits.append( QJsonObject{
-                     { "edit_id", in.edits[ ii ].editID },
-                     { "filename", in.edits[ ii ].filename },
-                     { "sha256", QString::fromLatin1(
-                                    QCryptographicHash::hash( data, QCryptographicHash::Sha256 ).toHex() ) } } );
+                     { "edit_id", in.edits[ii].editID },
+                     { "filename", in.edits[ii].filename },
+                     { "sha256", QString::fromLatin1( QCryptographicHash::hash( data, QCryptographicHash::Sha256 ).toHex() ) } } );
                }
                QJsonArray  removed;
                QStringList removedIDs;
@@ -384,11 +394,11 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
                   removed.append( id );
                   removedIDs << QString::number( id );
                }
-               const QString action = dc.action + ", by " + person[ 0 ][ 4 ] + ", " + person[ 0 ][ 5 ];
+               const QString action = dc.action + ", by " + person[0][4] + ", " + person[0][5];
                if ( !w.call( QStringList() << "fitmen_complete_stage" << req ) ||
-                    !w.call( QStringList() << "update_autoflowStatusAnalysisFitmen_record"
-                                           << QString::number( in.statusID ) << QString::number( in.autoflowID )
-                                           << US_GmpFitmenSelection::auditTriple( in.triple ) << action ) )
+                    !w.call( QStringList() << "update_autoflowStatusAnalysisFitmen_record" << QString::number( in.statusID )
+                                           << QString::number( in.autoflowID ) << US_GmpFitmenSelection::auditTriple( in.triple )
+                                           << action ) )
                {
                   return fromUnit( w );
                }
@@ -396,8 +406,7 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
                QStringList requestIDs;
                for ( const US_GmpFitmenRequest& q : in.releases )
                {
-                  if ( !w.call( QStringList() << "update_autoflow_analysis_record_at_fitmen"
-                                              << QString::number( q.requestID ) ) )
+                  if ( !w.call( QStringList() << "update_autoflow_analysis_record_at_fitmen" << QString::number( q.requestID ) ) )
                   {
                      return fromUnit( w );
                   }
@@ -410,7 +419,8 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
                if ( !w.read( QString( "SELECT editedDataID, SHA2( data, 256 ) FROM editedData WHERE editedDataID IN (%1) "
                                       "ORDER BY editedDataID" )
                                 .arg( editIDs.join( "," ) ),
-                             2, back ) )
+                             2,
+                             back ) )
                {
                   return fromUnit( w );
                }
@@ -420,24 +430,22 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
                   bool              ok = false;
                   for ( const QStringList& b : back )
                   {
-                     ok = ok || ( b[ 0 ].toInt() == eo.value( "edit_id" ).toInt() &&
-                                  b[ 1 ] == eo.value( "sha256" ).toString() );
+                     ok = ok || ( b[0].toInt() == eo.value( "edit_id" ).toInt() && b[1] == eo.value( "sha256" ).toString() );
                   }
                   if ( !ok )
                   {
-                     return US_GmpFitmenResult::make( O::Failed, "failed",
-                                                      "An edit profile did not read back as written: " +
-                                                         eo.value( "filename" ).toString() );
+                     return US_GmpFitmenResult::make(
+                        O::Failed, "failed", "An edit profile did not read back as written: " + eo.value( "filename" ).toString() );
                   }
                }
                if ( !removedIDs.isEmpty() )
                {
-                  if ( !w.read( QString( "SELECT COUNT(*) FROM model WHERE modelID IN (%1)" ).arg( removedIDs.join( "," ) ),
-                                1, back ) )
+                  if ( !w.read(
+                          QString( "SELECT COUNT(*) FROM model WHERE modelID IN (%1)" ).arg( removedIDs.join( "," ) ), 1, back ) )
                   {
                      return fromUnit( w );
                   }
-                  if ( back.isEmpty() || back[ 0 ][ 0 ].toInt() != 0 )
+                  if ( back.isEmpty() || back[0][0].toInt() != 0 )
                   {
                      return US_GmpFitmenResult::make( O::Failed, "failed", "A model was not removed" );
                   }
@@ -445,11 +453,12 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
                if ( !w.read( QString( "SELECT COUNT(*) FROM autoflowAnalysis WHERE requestID IN (%1) "
                                       "AND nextWaitStatus = 'COMPLETE'" )
                                 .arg( requestIDs.join( "," ) ),
-                             1, back ) )
+                             1,
+                             back ) )
                {
                   return fromUnit( w );
                }
-               if ( back.isEmpty() || back[ 0 ][ 0 ].toInt() != requestIDs.size() )
+               if ( back.isEmpty() || back[0][0].toInt() != requestIDs.size() )
                {
                   return US_GmpFitmenResult::make( O::Failed, "failed", "A request was not released" );
                }
@@ -457,7 +466,7 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
                {
                   return fromUnit( w );
                }
-               if ( back.isEmpty() || !back[ 0 ][ 0 ].contains( action ) )
+               if ( back.isEmpty() || !back[0][0].contains( action ) )
                {
                   return US_GmpFitmenResult::make( O::Failed, "failed", "The audit entry was not recorded" );
                }
@@ -468,7 +477,9 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid& operationID, int r
                   committed.insert( "bottom", dc.bottom );
                }
                outcome = US_GmpFitmenResult::make(
-                  O::Completed, "", "The fit meniscus decision was saved",
+                  O::Completed,
+                  "",
+                  "The fit meniscus decision was saved",
                   QJsonObject{ { "request_id", requestID },
                                { "fit_mode", rv.mode },
                                { "committed", committed },

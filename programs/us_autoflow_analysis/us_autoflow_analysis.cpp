@@ -358,7 +358,7 @@ void US_Analysis_auto::initPanel( QMap < QString, QString > & protocol_details )
       //was only done on the GMP-report side, which is why legends looked
       //right there but showed raw tokens here.
       QString abde_proto_xml;
-      US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID, &abde_proto_xml, NULL, db.get() );
+      US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID, &abde_proto_xml, nullptr, db.get() );
       QXmlStreamReader abde_proto_xmli( abde_proto_xml );
       US_RunProtocol currProto_abde;
       currProto_abde.fromXml( abde_proto_xmli );
@@ -1152,21 +1152,18 @@ void US_Analysis_auto::gui_update( )
 	      FitMen->setWindowFlags( Qt::Dialog | Qt::WindowTitleHint | Qt::WindowMinimizeButtonHint);
 	      FitMen->setWindowModality(Qt::ApplicationModal);
 	      /***************************************************************************************************/
-	      // The dialog's commit writes the audit and releases the channel itself.
-	      connect( FitMen, &US_FitMeniscus::editProfiles_updated,
-		       this, &US_Analysis_auto::fitmen_committed );
+         // The dialog's commit writes the audit and releases the channel itself.
+         connect( FitMen, &US_FitMeniscus::editProfiles_updated, this, &US_Analysis_auto::fitmen_committed );
 
-	      connect( FitMen, &US_FitMeniscus::editProfiles_updated_earlier,
-		       this, &US_Analysis_auto::editProfiles_updated_earlier );
+         connect( FitMen, &US_FitMeniscus::editProfiles_updated_earlier, this, &US_Analysis_auto::editProfiles_updated_earlier );
 
-	      connect( FitMen, &US_FitMeniscus::triple_analysis_processed,
-		       this, &US_Analysis_auto::triple_analysis_processed );
+         connect( FitMen, &US_FitMeniscus::triple_analysis_processed, this, &US_Analysis_auto::triple_analysis_processed );
 
-	      // connect( FitMen, SIGNAL( bad_meniscus_values( QMap < QString, QString > & ) ),  //This will take care of BAD values
-	      // 	       this, SLOT( delete_jobs_at_fitmen( QMap < QString, QString > & ) ) );
-		      
-		       
-	      FitMen->show();
+         // connect( FitMen, SIGNAL( bad_meniscus_values( QMap < QString, QString > & ) ),  //This will take care of BAD values
+         // 	       this, SLOT( delete_jobs_at_fitmen( QMap < QString, QString > & ) ) );
+
+
+         FitMen->show();
 
          Manual_update[triple_curr_key] = true;
 
@@ -3121,7 +3118,7 @@ QMap<QString, QString> US_Analysis_auto::read_run_params( QString f_name_c )
 
    US_RunProtocol currProto;
    QString        xmlstr( "" );
-   US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID, &xmlstr, NULL, db.get() );
+   US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID, &xmlstr, nullptr, db.get() );
    QXmlStreamReader xmli( xmlstr );
    currProto.fromXml( xmli );
 
@@ -4602,10 +4599,10 @@ void US_Analysis_auto::record_or_update_analysis_meniscus_status( IUS_DB2* db, Q
 // slot after a manual FITMEN commit, which wrote the audit and the releases
 void US_Analysis_auto::fitmen_committed( QMap<QString, QString>& triple_info )
 {
-  connect(timer_update, &QTimer::timeout, this, &US_Analysis_auto::gui_update);
-  timer_update->start(5000);
+   connect( timer_update, &QTimer::timeout, this, &US_Analysis_auto::gui_update );
+   timer_update->start( 5000 );
 
-  qDebug() << "Timer restarted after FITMEN for triple -- " << triple_info[ "triple_name_key" ];
+   qDebug() << "Timer restarted after FITMEN for triple -- " << triple_info["triple_name_key"];
 }
 
 // slot to update autoflowAnalysis record at fitmen stage WHEN already treated from different session

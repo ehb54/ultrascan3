@@ -14,6 +14,7 @@
 #include "us_gui_util.h"
 #include "us_license.h"
 #include "us_license_t.h"
+#include "us_optima_submit.h"
 #include "us_rotor_gui.h"
 #include "us_run_details2.h"
 #include "us_run_protocol_save.h"
@@ -488,7 +489,7 @@ void US_ExperimentMain::accept_passed_protocol_details(  QMap < QString, QString
   ////////////////////////////////////////////////////////////////////
   
   QString xmlstr( "" );
-  int     protoID = US_ProtocolUtil::read_record_auto( pname, invID_passed, &xmlstr, NULL, db.get() );
+  int     protoID = US_ProtocolUtil::read_record_auto( pname, invID_passed, &xmlstr, nullptr, db.get() );
 
   //le_protocol->setText( pname );
   currProto.protoID = protoID;
@@ -1285,7 +1286,7 @@ void US_ExperGuiGeneral::load_protocol( void )
       }
       else
       {
-         protoID = US_ProtocolUtil::read_record( pname, &xmlstr, NULL, dbP.get() );
+         protoID = US_ProtocolUtil::read_record( pname, &xmlstr, nullptr, dbP.get() );
       }
       DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT   read_record return len(xml)" << xmlstr.length() << "protoID" << protoID;
 
@@ -7330,6 +7331,13 @@ void US_ExperGuiUpload::saveReports( US_AnaProfile* aprof, bool atomic )
 {
   qDebug() << "Saving REPORTS !!!";
 
+  // The atomic save writes the reports with the protocol
+  if ( atomic )
+  {
+     pendingReports = US_RunProtocolSave::collectReports( *aprof, mainw->us_abde_mode );
+     return;
+  }
+
   //Clear ch_desc-to-ids/guid maps
   aprof->ch_report_guids.clear();
   aprof->ch_report_ids.clear();
@@ -7362,19 +7370,11 @@ void US_ExperGuiUpload::saveReports( US_AnaProfile* aprof, bool atomic )
       int triple_count = 0;
       for ( tri = triple_reports.begin(); tri != triple_reports.end(); ++tri )
 	{
-      QString curr_guid = atomic ? US_RunProtocolSave::reportGuid( aprof->aprofGUID, pendingReports.size() ) : US_Util::new_guid();
+      QString curr_guid = US_Util::new_guid();
       ch_reportGUIDs << curr_guid;
 
-      //Return new Report ID from DB insertion; the atomic save assigns it with the protocol:
-      int reportID = US_RunProtocolSave::placeholderID( pendingReports.size() );
-      if ( atomic )
-      {
-         pendingReports << US_RunProtocolSave::ReportEntry{ curr_guid, tri.value() };
-      }
-      else
-      {
-         reportID = writeReportToDB( curr_guid, tri.value() );
-      }
+      //Return new Report ID from DB insertion:
+      int reportID = writeReportToDB( curr_guid, tri.value() );
       ch_reportIDs.push_back( reportID );
 
       qDebug() << "Report ID/GUID: triple -- " << ri.key() << ": " << tri.key() << " -- " << reportID << " / " << curr_guid;
@@ -7640,14 +7640,7 @@ int US_ExperGuiUpload::saveProtocolAtomic( IUS_DB2* dbP, US_RunProtocolSave::Rep
    }
 
    // The profile now names the new report IDs; its local file is written with them
-   aprof->aprofID = result.aprofileID;
-   for ( auto it = aprof->ch_report_ids.begin(); it != aprof->ch_report_ids.end(); ++it )
-   {
-      for ( int& id : it.value() )
-      {
-         id = result.reportIDs.value( -id - 1 );
-      }
-   }
+   US_RunProtocolSave::applyReportIds( *aprof, result );
    rpAprof->ap_xml.clear();
    QXmlStreamWriter xmlo_aprof( &rpAprof->ap_xml );
    xmlo_aprof.setAutoFormatting( true );
@@ -7834,7 +7827,7 @@ if ( fromdisk )
 
    DbgLv( 1 ) << "EGUp:svRP:   dbP" << dbP.get();
    // Always save the protocol to a local file
-   int idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, NULL );
+   int idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, nullptr );
 
    // Usually (database selected), we write an additional record to DB
    if ( dbP != NULL && atomic )
@@ -7854,7 +7847,7 @@ if ( fromdisk )
 
    if ( idProt < 0 )
    {
-      QString errmsg = ( dbP != NULL ) ? dbP->lastError() : "???";
+      QString errmsg = ( dbP != nullptr ) ? dbP->lastError() : "???";
       QMessageBox::critical( this,
                              tr( "*ERROR* in Protocol Write" ),
                              tr( "An error occurred in the attempt to save"
@@ -9206,39 +9199,9 @@ void US_ExperGuiUpload::submitExperiment_protDev()
   qDebug() << "Old, New label: "          << protocol_details[ "label" ]          << ", " << currProto->exp_label;
   qDebug() << "Old, New aprofileguid: "   << protocol_details[ "aprofileguid" ]   << ", " << currProto->protoGUID;
   
-  protocol_details[ "protocolName" ]   = currProto->protoname;
-  protocol_details[ "experimentName" ] = currProto->runname;
-  protocol_details[ "label" ]          = currProto->exp_label;
-  //protocol_details[ "gmpRun" ]         = QString("NO");              //ALEXEY: state explicitly
-  protocol_details[ "gmpRun" ]         = QString("YES");              //ALEXEY: state explicitly
-  protocol_details[ "aprofileguid" ]   = currProto->protoGUID;
-  protocol_details[ "devRecord" ]      = QString("YES");             //ALEXEY: state explicitly
-
-  /**********
-    now, set {status, dataPath, dataSource,  expType} based on:
-     1. protocol_details[ "status" ]     =     MUST BE SET!
-                     {"LIVE_UPDATE/DEFAULT" -- when download from Optima, OR "EDITING" -- dataDisk from LIMS_DB}
-     2. protocol_details[ "dataPath" ]   =     MUST BE SET!
-                     {"NULL/DEFAULT"-- when download from Optima, OR "path-to-import-dir" -- pre-downloaded 'dataDisk' from LISM_DB }
-     3. protocol_details[ "dataSource" ] =     INHERITED !
-                     {"INSTRUMENT/DEFAULT" -- when download from Optima, OR "dataDiskAUC/dataDiskAUC:Absorbance/dataDiskAUC:PseudoAbsorbance"}
-     4. protocol_details[ "expType" ] =        INHERITED !
-                     {"VELOCITY/DEFAULT" -- non-ABDE, OR "ABDE" -- ABDE}
-     5. protocol_details[ "experimentId" ] =	MUAT BE SET!
-                     {"inherited" -- when download from Optima, OR "0/NULL" -- dataDisk }
-  ********/
-
-  //status
-  QString r_status = ( protocol_details[ "dataSource" ].contains("dataDiskAUC") ) ?
-    QString("EDITING") : QString("LIVE_UPDATE");
-  protocol_details[ "status" ] = r_status;
-
-  //dataPath
-  protocol_details[ "dataPath" ] = mainw->protocol_details_passed[ "new_dataPath" ];
-
-  //expid
-  if ( protocol_details[ "dataSource" ].contains("dataDiskAUC") )
-    protocol_details[ "experimentId" ] = QString::number( 0 );
+  // status, dataPath and experimentId follow from the inherited dataSource
+  protocol_details =
+     US_OptimaSubmit::protDevDetails( protocol_details, *currProto, mainw->protocol_details_passed[ "new_dataPath" ] );
   
   qDebug() << "PROTCOL DETAILS at submission: -- "
 	   << protocol_details[ "protocolName" ]   
@@ -9392,1016 +9355,47 @@ void US_ExperGuiUpload::submitExperiment()
    // connected           = xpn_data->connect_data( xpnhost, xpnport, dbname, dbuser,  dbpasw );
 
    if (  dbxpn.open() )
-   { // dbxpn.open()
-      qDebug() << "Connected !!!";
+   {
+      US_OptimaSubmit::Input input;
+      input.protocol        = &mainw->currProto;
+      input.nholes          = sibIValue( "rotor", "nholes" );
+      input.opticalProfiles = sibLValue( "optical", "profiles" );
+      input.usmode          = mainw->usmode;
+      input.abdeMode        = mainw->us_abde_mode;
+      input.velmwlMode      = mainw->us_velmwl_mode;
 
-      // Get # satges, cells
-      int nstages = sibIValue( "speeds",  "nspeeds" );
+      US_OptimaSubmit                 submitter( dbxpn );
+      const US_OptimaSubmit::Result   written = submitter.submit( input );
+      qDebug() << "ScanCount: global (ranges) vs. computed here: -- " << mainw->ScanCount_global << " vs. " << written.scanCount;
 
-      int tem_delay_sec = int((mainw->currProto.temeq_delay)*60);         // delay in sec (longevity) of the dummy equlibration stage
-      int nstages_size;
-      nstages_size = tem_delay_sec ? nstages + 1 : nstages;               // Total # stages
-      int ncells  = sibIValue( "rotor",   "nholes" );
-
-      qDebug() << "#Stages: " << nstages;
-      qDebug() << "#Cells: " << ncells;
-
-      // Define AbsScanId array of arrays
-      QVector < QVector < int >> AbsScanIds(nstages_size);
-      // Add extra array QVector < QVector < QString >> RadialPath(nstages_size); to be filled with DEFAULT/ */
-      QVector < QVector < int >> AbsRadialPath(nstages_size);
-
-      // Define array of the total # wvl per stage
-      QVector < int > Total_wvl(nstages_size);
-      // ALEXEY: should we introduce separate for interference? (1 wvl 660 per stage per cell ?)
-
-      for (int i=0; i<nstages_size; i++)
+      if ( written.kind == US_OptimaSubmit::ScanLimit )
       {
-         AbsScanIds[i].resize(ncells);
-         AbsRadialPath[i].resize(ncells);
-
-         Total_wvl[i] = 0;
-      }
-
-      //Opt system check, what cells will be uvvis and/or interference
-      QStringList oprof   = sibLValue( "optical", "profiles" );
-      QString uvvis       = tr( "UV/visible" );
-      QString rayleigh    = tr( "Rayleigh Interference" );
-      
-      //get # cells with interference channels
-      int ncells_interference = 0;
-      int nchannels_uvvis = 0;
-      QStringList active_channels;
-      for ( int kk = 0; kk < oprof.count(); kk++ )
-      {
-         if ( oprof[ kk ].contains( rayleigh ) )
-	   {
-	     if  ( oprof[ kk ].section( ":", 0, 0 ).contains("sample") )
-	       {
-		 qDebug() << "ITF channel name: " <<  oprof[ kk ].section( ":", 0, 0 ).split(",")[0];
-		 active_channels << oprof[ kk ].section( ":", 0, 0 ).split(",")[0];
-	       }
-	     
-	     ++ncells_interference;
-	   }
-	 
-	 if ( oprof[ kk ].contains( uvvis ) )
-	   ++nchannels_uvvis;
-      }
-
-      // return;
-
-      for (int i=0; i<nstages_size; i++)
-      {
-         for (int j=0; j<ncells; j++)
-         {
-            AbsScanIds[i][j] = 0;
-            AbsRadialPath[i][j] = 0;
-            //Compute total # wvl per stage
-            QString channel;
-            for ( int ii = 0; ii < rpRange->nranges; ii++ )
-            {
-               channel  = rpRange->chrngs[ ii ].channel;
-	       active_channels << channel.split(",")[0];
-	       
-               if ( channel.contains("sample") && channel.startsWith(QString::number(j+1)) )  // <-- Judge only by sample (channel A) for now
-               {
-                  Total_wvl[i]  += rpRange->chrngs[ ii ].wvlens.count();                     // <-- count wvl
-
-	       }
-            }
-            qDebug() << "#Wvl for cell: " << j << " is: " << Total_wvl[i];
-         }
-      }
-
-      //List active channles:
-      active_channels.removeDuplicates();
-      for (int i=0; i<active_channels.count(); ++i)
-	qDebug() << "Active channel #: " << i << ", " << active_channels[i];
-
-
-      // QString CellChMap = QString("IP:") + QString::number( int(ncells_interference/2 ) ) + QString(",RI:")  + QString::number(rpSolut->nschan);
-      
-      // qDebug() << "CellChMap: " << CellChMap;
-      
-      // return;
-      
-      //Total duration
-      bool is_dummy_dur = false;
-      int curr_stage_dur;
-      int Total_duration = tem_delay_sec;
-      for (int i=0; i<nstages_size; i++)
-      {
-         if (i==0 && tem_delay_sec)
-         {
-            is_dummy_dur = true;
-            continue;                // skip dummy stage for AbsScanParams
-         }
-
-         if (is_dummy_dur)
-            curr_stage_dur = i - 1;
-         else
-            curr_stage_dur = i;
-
-         qDebug() << "index i: " << i << ", curr_stage_DUR: " << curr_stage_dur;
-
-         Total_duration += rpSpeed->ssteps[ curr_stage_dur ].duration;
-         Total_duration += rpSpeed->ssteps[ curr_stage_dur ].delay_stage;
-         Total_duration += rpSpeed->ssteps[ curr_stage_dur ].delay;
-         //ALEXEY: do we need also delays to first scans for abs/interference into total duration?
-      }
-
-
-      // Absorbance INSERT ////////////////////////////////////////////////////////////////////////
-      QString tabname_abs( "AbsorbanceScanParameters" );
-      QString schname( "AUC_schema" );
-      QString qrytab_abs  = "\"" + schname + "\".\"" + tabname_abs + "\"";
-
-      /* WHAT TO INSERT: fields
-       "ScanCounts": []                   <-- computations
-       "ScanIntervals": []                <-- computations
-       "ScanInnerLimits": []              <-- 5.75 cm default
-       "ScanOuterLimits": []              <-- 7.25 cm default
-       "ScanSteps": [10,10,10..]          <-- VERIFY it's 10 um for each wvl
-       "ScanTypeFlag":                    <-- "I" always for Absorbance scan
-       "WavelengthCount":
-       "Wavelengths": []
-       "RadialPath":  ""                  <-- "A", "B", or ""
-      */
-
-      /* Define 2D array "AbsScanIDs[number_of_stages + 1][number_of_cells]"
-
-       stage#  cell# (e.g. 8-hole rotor)
-       0       [0,1,2,3,4,5,6,7]        <-- Extra dummy zeroth stage
-       --------------------------
-       1       [0,1,2,3,4,5,6,7]        <-- Active stages
-       2       [0,1,2,3,4,5,6,7]
-
-      */
-
-
-      qDebug() << "Begin AbsInsert";
-      bool is_dummy = false;
-      int curr_stage;
-      for (int i=0; i<nstages_size; i++)
-      {
-         if (i==0 && tem_delay_sec)
-         {
-            is_dummy = true;
-            continue;                     // skip dummy stage for AbsScanParams
-         }
-
-         if (is_dummy)
-            curr_stage = i - 1;
-         else
-            curr_stage = i;
-
-         qDebug() << "index i: " << i << ", curr_stage: " << curr_stage;
-
-         double duration_sec = rpSpeed->ssteps[ curr_stage ].duration;
-         double delay_sec    = rpSpeed->ssteps[ curr_stage ].delay;
-         double scanint_sec  = rpSpeed->ssteps[ curr_stage ].scanintv;
-         //double scanint_sec_min  = rpSpeed->ssteps[ curr_stage ].scanintv_min;
-	 double scanint_sec_min;
-	 std::modf ( rpSpeed->ssteps[ curr_stage ].scanintv_min, &scanint_sec_min);
-	 
-
-         qDebug() << "Size of rpSpeed is: " << rpSpeed->ssteps.size() << ", while nstages_size is: " << nstages_size << ", size of Total_wvl is: " <<  Total_wvl.size();
-         qDebug() << "DURATION!!! duration_sec = rpSpeed->ssteps[ curr_stage ].duration: " << duration_sec <<  "=" <<  rpSpeed->ssteps[ curr_stage ].duration;
-
-         // <-- Which delay should we substract ? (not a stage delay but due to acceleration ONLY ? )
-         //int ScanCount = int( (duration_sec - delay_sec) / (scanint_sec * Total_wvl[i]) );
-
-         int ScanCount;
-         int ScanInt;
-
-	 //ALEXEY: use this algorithm:
-         if ( scanint_sec > scanint_sec_min * Total_wvl[i] )
-         {
-            ScanCount = int( duration_sec / scanint_sec );
-            ScanInt   = scanint_sec;
-         }
-         else
-         {
-            ScanCount = int( duration_sec / (scanint_sec_min * Total_wvl[i] ) );
-            ScanInt   = scanint_sec_min * Total_wvl[i];
-         }
-
-	 //Increase scan interval if scancount >= 1500:
-	 if( ScanCount >= 1500 )
-	   {
-	     ScanInt    = int( duration_sec / 1500 );
-	     ScanCount  = 1500;
-	   }
-
-	 // ScanCount = int( duration_sec / ( scanint_sec * Total_wvl[i] ) );
-	 // ScanInt   = scanint_sec;
-	 
-         qDebug() << "Duration_sec: " << duration_sec << ", delay_sec: " << delay_sec << ", scanint_sec: " << scanint_sec << ", Tot_wvl: " << Total_wvl[i];
-	 qDebug() << "ScanCount: global (ranges) vs. computed here: -- " << mainw->ScanCount_global << " vs. " << ScanCount;
-
-         for (int j=0; j<ncells; j++)
-         {
-            QString channel;
-            int    nwavl;
-            QList< double > wvl_list;
-            double lo_radi;
-            double hi_radi;
-            bool is_wvl_range   = false;
-
-
-            bool has_absorbance = false;
-            for ( int kk = 0; kk < oprof.count(); kk++ )
-            {
-               if ( oprof[ kk ].contains( uvvis ) )
-               {
-                  channel =  oprof[ kk ].section( ":", 0, 0 );
-                  if (channel.startsWith(QString::number(j+1)))
-                  {
-                     has_absorbance = true;
-                     break;
-                  }
-               }
-            }
-
-//34123123123123123123
-            if ( has_absorbance )
-            {
-               //Stop if ScanCount > 1500
-               if ( ScanCount > 1500 )
-               {
-                  QMessageBox::critical( this,
-                  tr( "*ERROR* in Submitting Protocol: UV/vis." ),
-                  tr( "Protocol cannot be submitted: \n"
-                      "Number of scans per cell per wavelengths is %1. \n"
-                      "It must not exceed 1500. \n\n"
-                      "Please revise experiment parameters accordingly." )
-                     .arg( ScanCount ) );
-                  return;
-               }
-
-               for ( int ii = 0; ii < rpRange->nranges; ii++ )
-               {
-                  channel  = rpRange->chrngs[ ii ].channel;
-
-                  if ( channel.contains("sample") && channel.startsWith(QString::number(j+1)) )  // <-- Judge only by sample (channel A) for now
-                  {
-                     nwavl    = rpRange->chrngs[ ii ].wvlens.count();
-                     wvl_list = rpRange->chrngs[ ii ].wvlens;
-                     lo_radi  = rpRange->chrngs[ ii ].lo_rad;
-                     hi_radi  = rpRange->chrngs[ ii ].hi_rad;
-                     is_wvl_range = true;
-                     break;
-                  }
-               }
-               // Create query VALUE strings and Make insertions into AbsScanParams table
-               if (is_wvl_range)
-               {
-                  QString wvl_count        = QString::number( nwavl );
-                  QString wvl_array        = "\'{";
-                  QString scan_inner_array = "\'{";
-                  QString scan_outer_array = "\'{";
-                  QString scan_steps_array = "\'{";
-                  QString scan_starts_array = "\'{";
-                  QString replicate_counts_array = "\'{";
-                  QString continuous_mode_array = "\'{";
-                  QString scan_counts = "\'{";
-                  QString scan_intervals = "\'{";
-                  for (int r=0; r<nwavl; r++)
-                  {
-                     wvl_array        +=  QString::number(wvl_list[r]);
-                     qDebug() << "Wvl: " << r << " " << wvl_list[r];
-                     scan_inner_array += QString::number(lo_radi);
-                     scan_outer_array += QString::number(hi_radi);
-                     scan_steps_array += QString::number(10);                     // <-- 10 um
-                     scan_starts_array += QString::number(0);                     // <-- '0' to allow control by scan interval
-                     replicate_counts_array += QString::number(1);                // <-- shoud be '1'
-                     continuous_mode_array += "t";                                // <-- always 't'
-                     scan_counts += QString::number(ScanCount);                   // <-- ScanCount
-                     scan_intervals += QString::number(int(ScanInt));         // <-- ScanInterval
-                     if (r != nwavl - 1)
-                     {
-                        wvl_array        += ",";
-                        scan_inner_array += ",";
-                        scan_outer_array += ",";
-                        scan_steps_array += ",";
-                        scan_starts_array += ",";
-                        replicate_counts_array += ",";
-                        continuous_mode_array += ",";
-                        scan_counts += ",";
-                        scan_intervals += ",";
-                     }
-                  }
-                  wvl_array        += "}\'";
-                  scan_inner_array += "}\'";
-                  scan_outer_array += "}\'";
-                  scan_steps_array += "}\'";
-                  scan_starts_array += "}\'";
-                  replicate_counts_array += "}\'";
-                  continuous_mode_array += "}\'";
-                  scan_counts += "}\'";
-                  scan_intervals += "}\'";
-
-                  qDebug() << "Wvl_Array: " << wvl_array;
-                  QString rad_path = "DEFAULT";
-                  //QString rad_path = "\'A\'";
-                  //QString rad_path = "\'B\'";
-
-                  if ( QString::compare(rad_path, "DEFAULT",Qt::CaseSensitive) )
-                     qDebug() << "RadialPath is NOT DEFAULT";
-
-
-                  QSqlQuery query_abs_scan(dbxpn);
-                  if(! query_abs_scan.prepare(QString("INSERT INTO %1 (\"ContinuousMode\",\"ReplicateCounts\",\"ScanInnerLimits\",\"ScanOuterLimits\",\"ScanStarts\",\"ScanSteps\",\"ScanTypeFlag\",\"WavelengthCount\",\"Wavelengths\",\"ScanCounts\",\"ScanIntervals\",\"RadialPath\") VALUES (%2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13) RETURNING \"ScanId\"")
-                     .arg(qrytab_abs)
-                     .arg(continuous_mode_array)
-                     .arg(replicate_counts_array)
-                     .arg(scan_inner_array)
-                     .arg(scan_outer_array)
-                     .arg(scan_starts_array)
-                     .arg(scan_steps_array)
-                     .arg("\'I\'")
-                     .arg(wvl_count)
-                     .arg(wvl_array)
-                     .arg(scan_counts)
-                     .arg(scan_intervals)
-                     .arg(rad_path)
-                     //.arg("DEFAULT")
-                     //.arg("\'A\'")
-                     ) )
-                        qDebug() << query_abs_scan.lastError().text();
-
-                  //qDebug() << "Stop here" << ", ScanInt: " << scan_intervals << ", ScanCount: " << scan_counts;
-                  //return;
-
-                  if (query_abs_scan.exec())
-                  {
-                     qDebug() << "AbsorbaceScanParameters record created";
-
-                     query_abs_scan.next();
-                     AbsScanIds[i][j] = query_abs_scan.value(0).toInt();         // <-- Save AbsScanID inserted [for given stage#/cell#]
-
-
-                     if ( QString::compare(rad_path, "DEFAULT",Qt::CaseSensitive) )
-                     {
-                        AbsRadialPath[i][j] = 1;
-                        qDebug() << "RadialPath is NOT DEFAULT: 1-channel.";
-                     }
-
-                     qDebug() << "ScanId: "     << query_abs_scan.value(0).toInt();
-                     qDebug() << "RadialPath: " << AbsRadialPath[i][j];
-                  }
-                  else
-                  {
-                     QString errmsg   = "Create record error: " + query_abs_scan.lastError().text();;
-                     QMessageBox::critical( this,
-                        tr( "*ERROR* in Submitting Protocol" ),
-                        tr( "An error occurred in the attempt to submit"
-                        " protocol to AUC DB\n  %1 table\n  %2 ." ).arg( qrytab_abs ).arg( errmsg ) );
-                     return;
-                  }
-
-               }
-               qDebug() << "Cell " << j << "is processed ";
-            }
-         }
-         qDebug() << "AFTER CELLS processed";
-      }
-      qDebug() << "AFTER STAGES processed";
-
-
-      // Interference INSERT ////////////////////////////////////////////////////////////////////////
-      QString tabname_inter( "InterferenceScanParameters" );
-      QString qrytab_inter  = "\"" + schname + "\".\"" + tabname_inter + "\"";
-
-      /* WHAT TO INSERT: fields
-
-          "ModulePosition": " ",      >> default '2'
-          "ReplicateCount": " ",      >> should be '1' & this is default
-          "ScanStageDelay": " ",      >> not currently used
-          "ScanStart": " ",           >> defaults to '0' to allow control by by scan interval
-          "ScanTypeFlag": " ",        >> default 'P'
-          "ScanTypeName": " ",        >> default 'Interference'
-          "Wavelength": " ",          >> default 660 nm  - laser wvl
-
-          "ScanCount": " ",           >> computation  Same as AbsScan ?
-          "ScanInterval": " ",        >> computation  Sama as AbsScan ?
-       */
-
-       /* Define 2D array "InterScanIDs[number_of_stages + 1][number_of_cells]"
-
-       stage#  cell# (e.g. 8-hole rotor)
-       0       [0,1,2,3,4,5,6,7]        <-- Extra dummy zeroth stage
-       --------------------------
-       1       [0,1,2,3,4,5,6,7]        <-- Active stages
-       2       [0,1,2,3,4,5,6,7]
-
-       */
-
-
-      //QStringList oprof   = sibLValue( "optical", "profiles" );
-
-
-      QVector < QVector < int >> InterScanIds(nstages_size);
-      for (int i=0; i<nstages_size; ++i)
-         InterScanIds[i].resize(ncells);
-
-      for (int i=0; i<nstages_size; ++i)
-      {
-         for (int j=0; j<ncells; ++j)
-         {
-            InterScanIds[i][j] = 0;
-         }
-      }
-
-
-      bool is_dummy_int = false;
-      int curr_stage_int;
-
-      for (int i=0; i<nstages_size; i++)
-      {
-         if (i==0 && tem_delay_sec)
-         {
-            is_dummy_int = true;
-            continue;                    // skip dummy stage for InterferenceScanParams
-         }
-
-         if (is_dummy_int)
-            curr_stage_int = i - 1;
-         else
-            curr_stage_int = i;
-
-         double duration_sec = rpSpeed->ssteps[ curr_stage_int ].duration;
-         double delay_sec    = rpSpeed->ssteps[ curr_stage_int ].delay_int;
-         double scanint_sec  = rpSpeed->ssteps[ curr_stage_int ].scanintv_int;
-         //double scanint_sec_min  = rpSpeed->ssteps[ curr_stage_int ].scanintv_int_min;
-
-         int ScanCount;
-         int ScanInt;
-
-	 // ScanCount = int( duration_sec / (scanint_sec * (ncells_interference / 2)  ));  //ALEXEY: do NOT divide by #cells ?
-	 // //ScanCount = int( duration_sec / (scanint_sec  ));
-	 // ScanInt   = scanint_sec;
-
-	 //ALEXEY: use this algorithm for Interference (same as for UV/vis, but scanint_int_min = 5 sec)
-	 if ( scanint_sec > 5 * (ncells_interference / 2) )
-         {
-            ScanCount = int( duration_sec / scanint_sec );
-            ScanInt   = scanint_sec;
-         }
-         else
-         {
-            ScanCount = int( duration_sec / (5 * (ncells_interference / 2) ) );
-            ScanInt   = 5 * (ncells_interference / 2) ;
-         }
-
-	 //Increase scan interval if scancount >= 1500:
-	 if( ScanCount >= 1500 )
-	   {
-	     ScanInt    = int( duration_sec / 1500 );
-	     ScanCount  = 1500;
-	   }
-
-	 
-
-         qDebug() << "Duration_sec: " << duration_sec << ", delay_sec_int: " << delay_sec << ", scanint_sec_int: " << scanint_sec;
-	 qDebug() << "ScanCount_int: global (ranges) vs. computed here: -- " << mainw->ScanCount_global_int << " vs. " << ScanCount;
-
-	 
-         for (int j=0; j<ncells; j++)
-         {
-            QString channel;
-            bool has_interference = false;
-            for ( int ii = 0; ii < oprof.count(); ii++ )
-            {
-               if ( oprof[ ii ].contains( rayleigh ) )
-               {
-                  channel =  oprof[ ii ].section( ":", 0, 0 );
-                  if (channel.startsWith(QString::number(j+1)))
-                  {
-                     has_interference = true;
-                     break;
-                  }
-               }
-            }
-            if ( has_interference )
-            {
-               //ALEXEY: For interference as well ?
-               if ( ScanCount > 1500 )
-               {
-                  QMessageBox::critical( this,
-                  tr( "*ERROR* in Submitting Protocol: Interference" ),
-                  tr( "Protocol cannot be submitted: \n"
-                      "Number of scans per cell per wavelengths is %1. \n"
-                      "It must not exceed 1500. \n\n"
-                      "Please revise experiment parameters accordingly." )
-                     .arg( ScanCount ) );
-
-                  return;
-               }
-
-               QString scan_count        = QString::number( ScanCount );               // <-- ScanInterval
-               QString scan_interval     = QString::number( int(ScanInt) );            // <-- ScanCount
-
-               // Query
-               QSqlQuery query_inter_scan(dbxpn);
-               QString query_str = QString("INSERT INTO %1 (\"ScanCount\",\"ScanInterval\") VALUES (%2, %3) RETURNING \"ScanId\"")
-                  .arg(qrytab_inter)
-                  .arg(scan_count)
-                  .arg(scan_interval);
-
-               if(! query_inter_scan.prepare(query_str) )
-                  qDebug() << query_inter_scan.lastError().text();
-
-               if (query_inter_scan.exec())
-               {
-                  qDebug() << "InterferenceScanParameters record created";
-
-                  query_inter_scan.next();
-                  InterScanIds[i][j] = query_inter_scan.value(0).toInt();         // <-- Save InterScanID inserted [for given stage#/cell#]
-                  qDebug() << "ScanId: " << query_inter_scan.value(0).toInt();
-               }
-               else
-               {
-                  QString errmsg   = "Create record error: " + query_inter_scan.lastError().text();;
-                  QMessageBox::critical( this,
-                     tr( "*ERROR* in Submitting Protocol" ),
-                     tr( "An error occurred in the attempt to submit"
-                     " protocol to AUC DB\n  %1 table\n  %2 ." ).arg( qrytab_inter ).arg( errmsg ) );
-                     return;
-               }
-            }
-         }
-      }
-
-
-      // Cell INSERT ////////////////////////////////////////////////////////////////////////
-      QString tabname_cell( "CellParameters" );
-      QString qrytab_cell  = "\"" + schname + "\".\"" + tabname_cell + "\"";
-
-      /* WHAT TO INSERT: fields
-
-         "CellPosition": " ",         >> 1 to 4, or 1 to 8
-         "CellSectors": " ",          >> 2 or 99
-         "CenterpieceTypeId": " ",    >> 0 in all DB records
-         "Comments": " "
-         "SampleName": " ",
-         "AbsorbanceScan":  TRUE/FALSE
-         "AbsorbanceScanId":    " "
-      */
-
-      /* Define 2D array "CellIDs[number_of_stages + 1][number_of_cells]"
-
-      stage#  cell# (8-hole rotor)
-       0       [0,1,2,3,4,5,6,7]        <-- Extra dummy zeroth stage
-       --------------------------
-       1       [0,1,2,3,4,5,6,7]        <-- Active stages
-       2       [0,1,2,3,4,5,6,7]
-
-      */
-
-      QVector < QVector < int >> CellIds(nstages_size);
-      for (int i=0; i<nstages_size; ++i)
-         CellIds[i].resize(ncells);
-
-      for (int i=0; i<nstages_size; ++i)
-      {
-         for (int j=0; j<ncells; ++j)
-         {
-            CellIds[i][j] = 0;
-         }
-      }
-
-      QSqlQuery query_cell(dbxpn);
-
-      for (int i=0; i<nstages_size; i++)
-      {
-         for (int j=0; j<ncells; j++)
-         {
-            QString cell_pos = QString::number( j+1 );
-            int cellsect;
-            if ( j != ncells - 1)
-            {
-               /* Check here if RadialPath[i][j] is DEFAULT (both channels) OR A/B: if DEFAULT, CellSector=2, if A/B CellSector=1  */
-               if (AbsRadialPath[i][j])
-                  cellsect = 1;
-               else
-                  cellsect = 2;
-            }
-            else
-               cellsect = 99;
-
-            QString cell_sector = QString::number( cellsect );
-
-            // Solution/Channel description
-            QString channel_cell;
-            QString solname = "\'Cell " + QString::number(j+1);
-            for ( int ii = 0; ii < rpSolut->nschan; ii++ )
-            {
-               channel_cell = rpSolut->chsols[ ii ].channel;
-               //QStringList sol_split = (rpSolut->chsols[ ii ].ch_comment).split(',');
-
-               QString solution = rpSolut->chsols[ ii ].ch_comment;
-               solution.replace("'", "");
-               QStringList sol_split = solution.split(',');
-
-               if ( channel_cell.startsWith(QString::number(j+1)) )
-               {
-                  if ( channel_cell.contains("sample") )                                                     // <-- Channel A
-		    {
-		      // solname += ": A: " + sol_split[0] + ", "        // <-- solution name
-		      // 	+ sol_split[sol_split.size()-1] + "; ";  // <-- solution manual comment
-		      solname += ": A: " + solution + "; ";
-		    }
-		  
-                  if ( channel_cell.contains("reference") )                                                  // <-- Channel B
-		    {
-		      // solname += "B: " + sol_split[0] + ", "          // <-- solution name
-                      //   + sol_split[sol_split.size()-1];             // <-- solution manual comment
-		      solname += "B: " + solution;
-		    }
-	       }
-            }
-            solname += "\'";
-            ////////////////////////////////
-            QString cell_query_str;
-            QString abs_scanid    = QString::number( AbsScanIds[i][j] );
-            QString inter_scanid  = QString::number( InterScanIds[i][j] );
-            QString comment;
-
-            // <-- dummy stage
-            if (i==0  && tem_delay_sec)
-            {
-               cell_query_str = QString("INSERT INTO %1 (\"CellPosition\",\"CellSectors\",\"SampleName\") VALUES (%2, %3, %4) RETURNING \"CellParamId\"")
-                  .arg(qrytab_cell).arg(cell_pos)
-                  .arg(cell_sector).arg(solname);
-               comment = "Dummy stage";
-
-               //qDebug() << "Dummy stage: QUERY: " << cell_query_str;
-            }
-            // <-- Active stages
-            else
-            {
-               // <-- Active Stage: ONLY AbsScan exists
-               if ( AbsScanIds[i][j] && !InterScanIds[i][j] )
-               {
-                  cell_query_str = QString("INSERT INTO %1 (\"CellPosition\",\"CellSectors\",\"AbsorbanceScan\",\"AbsorbanceScanId\",\"SampleName\") VALUES (%2, %3, %4, %5, %6) RETURNING \"CellParamId\"")
-                     .arg(qrytab_cell)
-                     .arg(cell_pos)
-                     .arg(cell_sector)
-                     .arg("\'TRUE\'")
-                     .arg(abs_scanid)
-                     .arg(solname);
-                  comment = "Active Stage --> AbsScan ONLY EXISTS";
-               }
-               // <-- Active Stage: ONLY InterferenceScan exists
-               else if ( !AbsScanIds[i][j] && InterScanIds[i][j] )
-               {
-                  cell_query_str = QString("INSERT INTO %1 (\"CellPosition\",\"CellSectors\",\"InterferenceScan\",\"InterferenceScanId\",\"SampleName\") VALUES (%2, %3, %4, %5, %6) RETURNING \"CellParamId\"")
-                     .arg(qrytab_cell)
-                     .arg(cell_pos)
-                     .arg(cell_sector)
-                     .arg("\'TRUE\'")
-                     .arg(inter_scanid)
-                     .arg(solname);
-                  comment = "Active Stage --> InterferenceScan ONLY EXISTS";
-               }
-               // <-- Active Stage: BOTH AbsScan && InterferenceScan exist - RARE CASE
-               else if ( AbsScanIds[i][j] && InterScanIds[i][j] )
-               {
-                  //qDebug() << "Writing HERE: Abs & Interfrence  !!! ";
-                  //qDebug() << "solname: " << solname;
-                  cell_query_str = QString("INSERT INTO %1 (\"CellPosition\",\"CellSectors\",\"AbsorbanceScan\",\"AbsorbanceScanId\",\"InterferenceScan\",\"InterferenceScanId\",\"SampleName\") VALUES (%2, %3, %4, %5, %6, %7, %8) RETURNING \"CellParamId\"")
-                     .arg(qrytab_cell)
-                     .arg(cell_pos)
-                     .arg(cell_sector)
-                     .arg("\'TRUE\'")
-                     .arg(abs_scanid)
-                     .arg("\'TRUE\'")
-                     .arg(inter_scanid)
-                     .arg(solname);
-                  comment = "Active Stage --> AbsScan and InterferenceScan BOTH EXIST";
-
-                  // qDebug() << "Query: " << cell_query_str;
-               }
-               // <-- Active Stage: No Scans exist
-               else
-               {
-                  cell_query_str = QString("INSERT INTO %1 (\"CellPosition\",\"CellSectors\",\"SampleName\") VALUES (%2, %3, %4) RETURNING \"CellParamId\"")
-                     .arg(qrytab_cell)
-                     .arg(cell_pos)
-                     .arg(cell_sector)
-                     .arg(solname);
-                  comment = "Active stage --> NO SCANS";
-               }
-            }
-
-            // Query
-            if ( ! query_cell.prepare( cell_query_str ) )
-               qDebug() << query_cell.lastError().text();
-
-            if (query_cell.exec())
-            {
-               qDebug() << "CellParameters record created: " + comment;
-
-               query_cell.next();
-               CellIds[i][j] = query_cell.value(0).toInt();         // <-- Save CellID inserted [for given stage#/cell#]
-               qDebug() << "CellId: " << query_cell.value(0).toInt();
-            }
-            else
-            {
-               QString errmsg   = "Create record error: " + query_cell.lastError().text();;
-               QMessageBox::critical( this,
-                  tr( "*ERROR* in Submitting Protocol" ),
-                  tr( "An error occurred in the attempt to submit"
-                      " protocol to AUC DB\n  %1 table\n  %2 ." ).arg( qrytab_cell ).arg( errmsg ) );
-               return;
-            }
-         }
-      }
-
-      // FugeProfile INSERT ////////////////////////////////////////////////////////////////////////
-      QString tabname_fuge( "CentrifugeRunProfile" );
-      QString qrytab_fuge  = "\"" + schname + "\".\"" + tabname_fuge + "\"";
-
-      /* WHAT TO INSERT: fields
-
-          "StageCellParameterIds":  [
-                                      [ ... ], [ ... ]   <-- CellParams Ids for each stage
-                                    ],
-          "StageDuration"        : [0,0,0,..]            <-- alway zeroth -exact amount of time required for completion of all stage science
-          "StageStart"           : [1-3h, 0, 0, ..]      <-- Delay (in seconds) for stage science start after target RPM attainment
-                                                      ONLY for dummy stage
-          "StageRPM"             : []
-          "Stages"               : " ",                  <-- # of stages
-          "Temperature"          : " ",
-          "SystemStatusInterval" : " "                   <--  interval in seconds [1s] between system status record insertions
-      */
-
-       /* Create string of cellParams IDs from 2D CellIds[i][j] array
-       */
-
-      int FugeProfileId = 0;
-      QSqlQuery query_fuge(dbxpn);
-
-      QString cellids       = "\'{";
-      QString stagedur      = "\'{";
-      QString stagestart    = "\'{";
-      QString stagerpm      = "\'{";
-      QString stageaccl     = "\'{";
-      QString stagenum      = QString::number(nstages_size);
-      QString temperature   = QString::number(mainw->currProto.temperature);
-      QString sysstatint    = QString::number(1);
-      QStringList speeds    = sibLValue( "speeds",    "profiles" );
-
-      int curr_stage_fuge;
-      bool is_dummy_fuge = false;
-      //int ss                = 0;                                      // <-- for reading RPMs from speeds
-      for (int i=0; i<nstages_size; i++)
-      {
-         cellids += "{";
-         for (int j=0; j<ncells; j++)
-         {
-            cellids += QString::number(CellIds[i][j]);              // <-- cellIds
-            if ( j != ncells-1)
-               cellids += ",";
-         }
-         cellids += "}";
-
-         stagedur    += QString::number(0);                          // <-- stageduration <-- ALWAYS 0
-         stageaccl   += QString::number(0);                          // <-- stageaccelrate
-
-         if (i==0 && tem_delay_sec)
-         {
-            stagestart  += QString::number(tem_delay_sec);          // <-- stagestart dummy stages
-            stagerpm    += QString::number(0);                      // <-- RPM (0) dummy stage
-            is_dummy_fuge = true;
-         }
-         else
-         {
-            // stagestart  += QString::number(0);                       // <-- stagestart Active stages
-            // stagerpm    += QString::number( (speeds[ss].split(QRegExp("\\s+"), QString::SkipEmptyParts))[0].toInt() );       // <-- RPM Active stages
-            // ss += 5;
-            if (is_dummy_fuge)
-               curr_stage_fuge = i - 1;
-            else
-               curr_stage_fuge = i;
-
-            stagestart  += QString::number(rpSpeed->ssteps[ curr_stage_fuge ].delay_stage);  // <-- stagestart Active stages
-            stagerpm    += QString::number(rpSpeed->ssteps[ curr_stage_fuge ].speed);        // <-- RPM Active stages
-         }
-
-         if ( i != nstages_size-1 )
-         {
-            cellids     += ",";
-            stagedur    += ",";
-            stagestart  += ",";
-            stagerpm    += ",";
-            stageaccl   += ",";
-         }
-      }
-      cellids     += "}\'";
-      stagedur    += "}\'";
-      stagestart  += "}\'";
-      stagerpm    += "}\'";
-      stageaccl   += "}\'";
-
-      // // Query
-      if(! query_fuge.prepare(QString("INSERT INTO %1 (\"StageCellParameterIds\",\"StageDuration\",\"StageStart\",\"StageRPM\",\"Stages\",\"SystemStatusInterval\",\"Temperature\",\"StageAccelRate\",\"HoldSpeedAfterFinal\") VALUES (%2, %3, %4, %5, %6, %7, %8, %9, %10) RETURNING \"FugeRunProfileId\"")
-         .arg(qrytab_fuge)
-         .arg(cellids)
-         .arg(stagedur)
-         .arg(stagestart)
-         .arg(stagerpm)
-         .arg(stagenum)
-         .arg(sysstatint)
-         .arg(temperature)
-         .arg(stageaccl)
-         .arg("\'TRUE\'") ) )
-          qDebug() << query_fuge.lastError().text();
-
-      if (query_fuge.exec())
-      {
-         qDebug() << "FugeProfile record created";
-
-         query_fuge.next();
-         FugeProfileId = query_fuge.value(0).toInt();                                // <-- Save FugeRunProfileID
-         qDebug() << "FugeId: " << query_fuge.value(0).toInt();
-      }
-      else
-      {
-         QString errmsg   = "Create record error: " + query_fuge.lastError().text();;
          QMessageBox::critical( this,
-            tr( "*ERROR* in Submitting Protocol" ),
-            tr( "An error occurred in the attempt to submit"
-                " protocol to AUC DB\n  %1 table\n  %2 ." ).arg( qrytab_fuge ).arg( errmsg ) );
+                                ( written.optics == "Interference" ) ? tr( "*ERROR* in Submitting Protocol: Interference" )
+                                                                       : tr( "*ERROR* in Submitting Protocol: UV/vis." ),
+                                tr( "Protocol cannot be submitted: \n"
+                                    "Number of scans per cell per wavelengths is %1. \n"
+                                    "It must not exceed 1500. \n\n"
+                                    "Please revise experiment parameters accordingly." )
+                                   .arg( written.message ) );
          return;
       }
 
-      // ExperimentDefinition INSERT ////////////////////////////////////////////////////////////////////////
-      QString tabname_expdef( "ExperimentDefinition" );
-      QString qrytab_expdef  = "\"" + schname + "\".\"" + tabname_expdef + "\"";
-      int ExpDefId = 0;
-      QString runname = mainw->currProto.runname;
-
-      QSqlQuery query_expdef(dbxpn);
-
-       /* WHAT TO INSERT: fields
-          "CellCount": " ",
-          "Comments": " ",            >> Some defualt comment should be inserted
-          "FugeRunProfileId": " ",    >> reference to the profile used; must be in the database when this object is added
-          "Name": " ",
-          "Project": " ",
-          "Researcher": " ",
-       */
-
-      QString cellcount            = QString::number(ncells);
-      QString fugeprofile          = QString::number(FugeProfileId);
-
-      QStringList researcher_split = (mainw->currProto.investigator).split(':');
-      QString researcher_trimmed   = researcher_split[1].trimmed();
-      QRegularExpression rx( "[^A-Za-z0-9_\\-, ]" );
-      researcher_trimmed.replace( rx,  "" );
-      QString researcher           = "\'" + researcher_trimmed + "\'";
-
-
-      QString name                 = "\'" + runname + "\'";
-      QString project_name         = mainw->currProto.project;
-      QRegularExpression rx1( "[^A-Za-z0-9_-]" );
-      project_name.replace( rx1,  "_" );
-      
-      
-      QString exp_comments         = "\'Run by " + researcher_trimmed + ": "
-                                     + mainw->currProto.runname + " based on project "
-                                     + project_name + "\'";
-
-      qDebug() << "EXP_COMMENT: " << exp_comments;
-      //return;
-
-      // Query
-      if(! query_expdef.prepare(QString("INSERT INTO %1 (\"CellCount\",\"Comments\",\"FugeRunProfileId\",\"Name\",\"Researcher\") VALUES (%2, %3, %4, %5, %6) RETURNING \"ExperimentId\"")
-            .arg(qrytab_expdef)
-            .arg(cellcount)
-            .arg(exp_comments)
-            .arg(fugeprofile)
-            .arg(name)
-            .arg(researcher) ) )
-         qDebug() << query_expdef.lastError().text();
-
-      if (query_expdef.exec())
+      if ( written.kind == US_OptimaSubmit::Insert )
       {
-         query_expdef.next();
-         ExpDefId = query_expdef.value(0).toInt();                                // <-- Save ExpDefID
-         qDebug() << "ExpDefId: " << query_expdef.value(0).toInt();
-
-         qDebug() << "ExperimentDefinition record created";
-
-         //protocol_details[ "experimentId" ]  = QString::number(405);
-         protocol_details[ "experimentId" ]   = QString::number(ExpDefId);        // this should be put into new table connceting protocol && experiment
-         protocol_details[ "experimentName" ] = runname;
-         protocol_details[ "protocolName" ]   = currProto->protoname;             // pass also to Live Update/PostProd protocol name
-
-	 int nwavl_tot = 0;
-	 for ( int kk = 0; kk < rpRange->nranges; kk++ )
-         {
-            nwavl_tot  += rpRange->chrngs[ kk ].wvlens.count();
-         }
-	 
-         //ALEXEY: when interference ? (divide by 2!!! )
-         if ( ncells_interference && !nwavl_tot )       //Interference ONLY
-	   {
-	     protocol_details[ "CellChNumber" ]   = QString::number( int(ncells_interference/2 ));
-	     qDebug() << "ITF: CellChNumber: " << protocol_details[ "CellChNumber" ];
-	   }
-	 else if ( !ncells_interference && nwavl_tot )  //Absorbance ONLY
-	   {
-	     //protocol_details[ "CellChNumber" ]   = QString::number(rpSolut->nschan); // this can be read from protocol in US-lims DB
-	     protocol_details[ "CellChNumber" ]   = QString::number( nchannels_uvvis ); 
-	     qDebug() << "UV: CellChNumber: " << protocol_details[ "CellChNumber" ];
-	   }
-	 else if ( ncells_interference && nwavl_tot )   // BOTH
-	   {
-	     // QString cellnumber =  QString("IP:") + QString::number( int(ncells_interference/2 ) ) +
-	     //                       QString(",RI:")  + QString::number(rpSolut->nschan);
-
-	     QString cellnumber =  QString("IP:") + QString::number( int(ncells_interference/2 ) ) +
-	                           QString(",RI:")  + QString::number( nchannels_uvvis );
-
-	     protocol_details[ "CellChNumber" ] = cellnumber;
-
-	     qDebug() << "UV & ITF: cellnumber: " << cellnumber;
-	     qDebug() << "UV & ITF: CellChNumber: " << protocol_details[ "CellChNumber" ];
-	                                          
-    	   }
-	   
-         protocol_details[ "duration" ]       = QString::number(Total_duration);
-         //protocol_details[ "invID_passed" ]   = QString::number(US_Settings::us_inv_ID()); 
-	 protocol_details[ "invID_passed" ]   = currProto->investigator.split(":")[0];
-	 protocol_details[ "correctRadii" ]   = QString("YES");
-         protocol_details[ "expAborted" ]     = QString("NO");
-
-         protocol_details[ "label" ]          = currProto->exp_label;
-
-         QString gmpRun_str;
-         if ( mainw->usmode )
-	   gmpRun_str = "NO";
-         else
-	   gmpRun_str = "YES";
-	 
-         protocol_details[ "gmpRun" ]         = gmpRun_str;
-
-         protocol_details[ "aprofileguid" ]   = currProto->protoGUID;
-
-
-
-         //ALEXEY: when interference ? (always 1!!)
-         if ( ncells_interference && !nwavl_tot  )    // Interference ONLY
-	   {
-	     protocol_details[ "TripleNumber" ] = QString::number(1 * int(ncells_interference/2 ));
-	     qDebug() << "ITF: TripleNumber: " << protocol_details[ "TripleNumber" ];
-	   }
-	 else if ( !ncells_interference && nwavl_tot ) //Absorbance ONLY
-	   {
-	     protocol_details[ "TripleNumber" ] = QString::number(nwavl_tot);
-	     qDebug() << "UV: TripleNumber: " << protocol_details[ "TripleNumber" ];	     
-	   }
-	 else if ( ncells_interference && nwavl_tot )  // BOTH
-	   {
-	     //int triples_num = int(ncells_interference/2 ) + nwavl_tot;
-	     //protocol_details[ "TripleNumber" ] = QString::number(triples_num);
-	     
-	     QString triplenumber = QString("IP:") + QString::number(1 * int(ncells_interference/2 )) + QString(",RI:")  + QString::number(nwavl_tot);    
-	     protocol_details[ "TripleNumber" ] = triplenumber;
-	     
-	     qDebug() << "UV + ITF: triplenumber: " << triplenumber;
-	     qDebug() << "UV + ITF: TripleNumber: " << protocol_details[ "TripleNumber" ];
-	                                         
-	   }
-
-         protocol_details[ "OptimaName" ]   = rpRotor->instrname;
-	 protocol_details[ "operatorID" ]   = QString::number( rpRotor->operID );
-         //protocol_details[ "OptimaName" ]   = mainw->currentInstrument[ "name" ];
-
-	 //define exp.Type!!
-	 if ( mainw->us_abde_mode ) 
-	   protocol_details[ "expType" ] = "ABDE";
-    else if ( mainw->us_velmwl_mode )
-    {
-       protocol_details["expType"] = "VELOCITY-MWL";
-    }
-    else
-    {
-       protocol_details["expType"] = "VELOCITY";
-    }
-      }
-      else
-      {
-         QString errmsg   = "Create record error: " + query_expdef.lastError().text();;
          QMessageBox::critical( this,
-            tr( "*ERROR* in Submitting Protocol" ),
-            tr( "An error occurred in the attempt to submit"
-                " protocol to AUC DB\n  %1 table\n  %2 ." ).arg( qrytab_expdef ).arg( errmsg ) );
+                                tr( "*ERROR* in Submitting Protocol" ),
+                                tr( "An error occurred in the attempt to submit"
+                                    " protocol to AUC DB\n  %1 table\n  %2 ." )
+                                   .arg( written.table )
+                                   .arg( written.message ) );
          return;
+      }
+
+      qDebug() << "ExpDefId: " << written.experimentId;
+      for ( auto it = written.details.cbegin(); it != written.details.cend(); ++it )
+      {
+         protocol_details[it.key()] = it.value();
       }
    }
    else

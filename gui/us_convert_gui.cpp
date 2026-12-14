@@ -11,6 +11,7 @@
 #include "us_math2.h"
 #include "us_convert_gui.h"
 #include "us_convertio.h"
+#include "us_optima_artifact.h"
 #include "us_run_import_save.h"
 #include "us_experiment_gui.h"
 #include "us_select_triples.h"
@@ -1742,7 +1743,27 @@ void US_ConvertGui::import_data_auto( QMap < QString, QString > & details_at_liv
     protDev_bool = true;
  
   
-  impType     = getImports_auto( details_at_live_update[ "dataPath" ] );
+  // A plugin artifact is fetched into the import directory; the record keeps the reference
+  QString dataDir = details_at_live_update[ "dataPath" ];
+  if ( US_OptimaArtifact::isReference( dataDir ) )
+    {
+      auto                            db = US_DBProvider::open();
+      US_OptimaArtifact::DbSource     source( db.get() );
+      const US_OptimaArtifact::Result fetched = ( db->lastErrno() == US_DB2::OK )
+         ? US_OptimaArtifact::fetch( dataDir, autoflowID_passed, source, US_Settings::importDir() )
+         : US_OptimaArtifact::Result{ false, QString(), db->lastError() };
+      if ( !fetched.ok )
+	{
+	  QMessageBox::critical( this, tr( "Optima Data Not Fetched" ),
+				 tr( "The converted Optima data could not be fetched from the LIMS:\n\n%1\n\n"
+				     "The run stays at this stage; try again later." ).arg( fetched.error ) );
+	  resetAll_auto();
+	  emit saving_complete_back_to_initAutoflow( );
+	  return;
+	}
+      dataDir = fetched.directory;
+    }
+  impType     = getImports_auto( dataDir );
   
   //Check if combined RI+IP run
   QString CellChNumber_str = details_at_live_update[ "CellChNumber" ];         
@@ -3287,7 +3308,7 @@ void US_ConvertGui::readProtocol_auto( void )
    qDebug() << "IN READ PROTOCOL --";
    qDebug() << "ProtocolName_auto, ExpData.invID -- " << ProtocolName_auto << ExpData.invID;
 
-   int idProtocol_read = US_ProtocolUtil::read_record_auto( ProtocolName_auto, ExpData.invID, &xmlstr, NULL, db.get() );
+   int idProtocol_read = US_ProtocolUtil::read_record_auto( ProtocolName_auto, ExpData.invID, &xmlstr, nullptr, db.get() );
 
    qDebug() << "idProtocol_read -- " << idProtocol_read;
    qDebug() << "Protocol READ !!! ";
@@ -11137,7 +11158,7 @@ int US_ConvertGui::writeTimeStateDB( IUS_DB2* given )
    if ( timestateID > 0 )
    { // A record has been created/updated/affirmed, so check for data blob
       QString cksum;
-      status = US_TimeState::dbExamine( db, &timestateID, NULL, NULL, NULL, &cksum, NULL );
+      status = US_TimeState::dbExamine( db, &timestateID, nullptr, nullptr, nullptr, &cksum, nullptr );
       DbgLv( 1 ) << "wTSdb:  examine status" << status << "cksum-db" << cksum;
 
       if ( status == US_DB2::OK && cksum != tmst_cksm )

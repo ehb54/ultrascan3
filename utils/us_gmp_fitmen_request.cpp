@@ -70,8 +70,7 @@ QJsonObject object( const QByteArray& json, bool& ok )
 }
 } // namespace
 
-bool US_GmpFitmenProgramRequest::previewFromJson( const QByteArray& json, US_GmpFitmenProgramRequest& r,
-                                                  QString& error )
+bool US_GmpFitmenProgramRequest::previewFromJson( const QByteArray& json, US_GmpFitmenProgramRequest& r, QString& error )
 {
    r = US_GmpFitmenProgramRequest();
    bool              ok;

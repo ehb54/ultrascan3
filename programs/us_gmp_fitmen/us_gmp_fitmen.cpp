@@ -41,7 +41,7 @@ const int         kApi             = 1;
 const char* const kSchema          = "4.3.0";
 const qint64      kMaxRequestBytes = 64 * 1024;
 
-QTextStream& err()
+QTextStream&      err()
 {
    static QTextStream stream( stderr );
    return stream;
@@ -130,8 +130,8 @@ int selfTest( const QString& root )
 
 int main( int argc, char* argv[] )
 {
-   const QString      root = bundleRoot( argv[ 0 ] );
-   QCoreApplication   application( argc, argv );
+   const QString    root = bundleRoot( argv[0] );
+   QCoreApplication application( argc, argv );
    QCoreApplication::setApplicationName( "us_gmp_fitmen" );
    QCoreApplication::setApplicationVersion( US_Version );
 
@@ -228,12 +228,11 @@ int main( int argc, char* argv[] )
    const US_GmpFitmenResult result =
       command == "preview"
          ? store.preview( request.requestID, request.actor, request.settings )
-         : store.apply( request.operationID, request.requestID, request.actor, request.version, request.settings,
-                        request.choice );
+         : store.apply( request.operationID, request.requestID, request.actor, request.version, request.settings, request.choice );
    if ( result.outcome != US_GmpFitmenOutcome::Completed )
    {
-      err() << command << " request " << request.requestID << ": " << US_GmpFitmenResult::outcomeText( result.outcome )
-            << " " << result.reason << " " << result.message << Qt::endl;
+      err() << command << " request " << request.requestID << ": " << US_GmpFitmenResult::outcomeText( result.outcome ) << " "
+            << result.reason << " " << result.message << Qt::endl;
    }
    return answer( result );
 }

@@ -2905,6 +2905,11 @@ DbgLv(1) << "expA: TMST files written.";
 // [AUTO, GMP] Export RawData to openAUC (.auc) and TMST (.tmst) files
 int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& tmstampOK )
 {
+   return export_auc_auto( allData, tmstampOK, US_Settings::importDir() + "/" + runID + "/" );
+}
+
+int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& tmstampOK, const QString& outputDir )
+{
    int nfiles        = 0;
    exp_errors.clear();
 #if 0
@@ -2917,7 +2922,7 @@ int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& t
    QString ftype     = QString( allData[ 0 ].type[ 0 ] ) +
                        QString( allData[ 0 ].type[ 1 ] );
    QString fbase     = runID + "." + ftype + ".";
-   QString cur_dir   = US_Settings::importDir() + "/" + runID + "/";
+   QString cur_dir   = outputDir.endsWith( "/" ) ? outputDir : outputDir + "/";
 DbgLv(1) << "expA: ntrips ftype fbase" << ntrips << ftype << fbase
  << "cur_dir" << cur_dir;
    QDir dir;

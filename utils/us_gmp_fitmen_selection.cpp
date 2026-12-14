@@ -11,7 +11,7 @@ namespace
 const double meniscusHigh = 7.0;
 const double bottomLow    = 7.0;
 
-QString fixed5( double v )
+QString      fixed5( double v )
 {
    return QString::asprintf( "%.5f", v );
 }
@@ -33,11 +33,11 @@ bool oneToOne( const US_GmpFitmenInputs& in )
          return false;
       }
       seen.insert( k );
-      if ( std::fabs( m.meniscus - t.meniscus[ k ] ) > 1e-6 )
+      if ( std::fabs( m.meniscus - t.meniscus[k] ) > 1e-6 )
       {
          return false;
       }
-      if ( t.threeColumn() && std::fabs( m.bottom - t.bottom[ k ] ) > 1e-6 )
+      if ( t.threeColumn() && std::fabs( m.bottom - t.bottom[k] ) > 1e-6 )
       {
          return false;
       }
@@ -54,7 +54,7 @@ QString US_GmpFitmenSelection::auditTriple( const QString& triple )
 
 US_GmpFitmenReview US_GmpFitmenSelection::review( const US_GmpFitmenInputs& in, const US_GmpFitmenSettings& settings )
 {
-   US_GmpFitmenReview r;
+   US_GmpFitmenReview       r;
    const US_GmpFitmenTable& t = in.table;
    if ( t.threeColumn() )
    {
@@ -97,11 +97,12 @@ US_GmpFitmenReview US_GmpFitmenSelection::review( const US_GmpFitmenInputs& in, 
    return r;
 }
 
-US_GmpFitmenDecision US_GmpFitmenSelection::decide( const US_GmpFitmenInputs& in, const US_GmpFitmenReview& review,
+US_GmpFitmenDecision US_GmpFitmenSelection::decide( const US_GmpFitmenInputs& in,
+                                                    const US_GmpFitmenReview& review,
                                                     const US_GmpFitmenChoice& choice )
 {
    US_GmpFitmenDecision d;
-   const auto           refuse = [ &d ]( const QString& field, const QString& limit, const QString& message )
+   const auto           refuse = [&d]( const QString& field, const QString& limit, const QString& message )
    {
       d.field   = field;
       d.limit   = limit;
@@ -133,7 +134,8 @@ US_GmpFitmenDecision US_GmpFitmenSelection::decide( const US_GmpFitmenInputs& in
    {
       if ( mennew >= e.info.dataLeft )
       {
-         return refuse( "meniscus", QString::number( e.info.dataLeft ),
+         return refuse( "meniscus",
+                        QString::number( e.info.dataLeft ),
                         QString( "The meniscus ( %1 ) is at or past the data range left ( %2 ) of %3" )
                            .arg( mennew )
                            .arg( e.info.dataLeft )
@@ -141,13 +143,13 @@ US_GmpFitmenDecision US_GmpFitmenSelection::decide( const US_GmpFitmenInputs& in
       }
    }
 
-   d.setMeniscus = true;
-   d.setBottom   = three;
-   d.meniscus    = fixed5( mennew ).toDouble();
-   d.bottom      = three ? fixed5( botnew ).toDouble() : 0.0;
+   d.setMeniscus       = true;
+   d.setBottom         = three;
+   d.meniscus          = fixed5( mennew ).toDouble();
+   d.bottom            = three ? fixed5( botnew ).toDouble() : 0.0;
    const bool selected = three ? ( d.meniscus == review.recommendedMeniscus && d.bottom == review.recommendedBottom )
                                : ( d.meniscus == review.recommendedMeniscus );
-   d.action = selected ? "best fit selected" : "modified";
+   d.action            = selected ? "best fit selected" : "modified";
 
    for ( const US_GmpFitmenEditRecord& e : in.edits )
    {

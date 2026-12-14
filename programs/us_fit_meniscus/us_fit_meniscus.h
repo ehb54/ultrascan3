@@ -5,13 +5,13 @@
 
 #include <QApplication>
 
-#include "us_extern.h"
-#include "us_widgets.h"
-#include "us_help.h"
 #include "us_editor.h"
+#include "us_extern.h"
+#include "us_gmp_fitmen_result.h"
+#include "us_help.h"
 #include "us_plot.h"
 #include "us_spectrodata.h"
-#include "us_gmp_fitmen_result.h"
+#include "us_widgets.h"
 
 #include <QJsonObject>
 #include <QUuid>
@@ -172,21 +172,21 @@ class US_FitMeniscus : public US_Widgets
   
         QMap<QString, QString> triple_information; //!< Map of triple information.
 
-    private:
+     private:
         //! The shared review of the triple at the current order, as loaded.
         US_GmpFitmenResult fitmen_reviewed;
         //! The order fitmen_reviewed was taken at.
-        int fitmen_order = 0;
+        int                fitmen_order = 0;
         //! The decision's operation ID, kept across retries until an outcome is final.
-        QUuid fitmen_operation;
+        QUuid              fitmen_operation;
 
         //! Reviews the triple through the shared store; on a later order change,
         //! keeps the new version only when nothing but the fit differs.
-        void fitmen_review( bool initial );
+        void               fitmen_review( bool initial );
         //! Commits the selection through the shared store and acts on the outcome.
-        void fitmen_apply();
+        void               fitmen_apply();
 
-    private slots:
+     private slots:
         //! \brief Slot to reset data.
         void reset();
 
@@ -248,7 +248,7 @@ class US_FitMeniscus : public US_Widgets
         void remove_models();
 
         //! Reviews again after the fit order changes in auto mode.
-        void fitmen_order_changed( int order );
+        void                   fitmen_order_changed( int order );
 
         //! \brief Get noises in edit.
         //! \param editID The edit ID.

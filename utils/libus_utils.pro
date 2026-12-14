@@ -43,6 +43,10 @@ HEADERS      = us_ana_profile.h   \
                us_run_protocol_save.h \
                us_data_delete.h \
                us_gmp_run_save.h \
+               us_autoflow_records.h \
+               us_optima_artifact.h \
+               us_optima_export.h \
+               us_optima_submit.h \
                us_gmp_esign_save.h \
                us_run_import_save.h \
                us_cfa_data.h      \
@@ -56,6 +60,7 @@ HEADERS      = us_ana_profile.h   \
                us_datafiles.h     \
                us_db2.h           \
                us_db_unit_of_work.h \
+               us_debug_text.h    \
                us_dmga_constr.h   \
                us_eprofile.h      \
                us_experiment.h  \
@@ -137,6 +142,10 @@ SOURCES      = us_ana_profile.cpp   \
                us_run_protocol_save.cpp \
                us_data_delete.cpp \
                us_gmp_run_save.cpp \
+               us_autoflow_records.cpp \
+               us_optima_artifact.cpp \
+               us_optima_export.cpp \
+               us_optima_submit.cpp \
                us_gmp_esign_save.cpp \
                us_run_import_save.cpp \
                us_cfa_data.cpp      \
@@ -150,6 +159,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_datafiles.cpp     \
                us_db2.cpp           \
                us_db_unit_of_work.cpp \
+               us_debug_text.cpp    \
                us_dmga_constr.cpp   \
                us_eprofile.cpp      \
                us_experiment.cpp  \
@@ -225,3 +235,9 @@ contains( DEFINES, NO_DB ) {
    INCLUDE      += -I$${MPIPATH}/include
 }
 
+!isEmpty( US3_DEFAULT_DEBUG_TEXT ) {
+   # qmake splits whitespace-separated tokens into separate DEFINES; use
+   # comma-separated key=value entries without spaces here, or place
+   # space-separated entries in etc/us3_debug_defaults instead.
+   DEFINES      += US3_DEFAULT_DEBUG_TEXT=$$US3_DEFAULT_DEBUG_TEXT
+}

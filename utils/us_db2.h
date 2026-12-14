@@ -253,6 +253,10 @@ public:
     */
     QVariant value( unsigned index ) override;
 
+    //! \brief The column's bytes in the current row with their stored length, so binary
+    //! data with NUL bytes is whole. Empty for NULL or an index out of bounds.
+    QByteArray bytesValue( unsigned index ) override;
+
     /*! \brief Returns TRUE if the US3 system is connected to a database,
         or returns FALSE otherwise.
     */

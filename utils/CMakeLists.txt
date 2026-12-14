@@ -14,11 +14,17 @@ if(US3_NO_DB)
         "${CMAKE_CURRENT_SOURCE_DIR}/us_cfa_data.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/us_xpn_data.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/us_link_ssl.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_optima_submit.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_optima_export.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_autoflow_records.cpp"
     )
     list(REMOVE_ITEM UTILS_HEADERS
         "${CMAKE_CURRENT_SOURCE_DIR}/us_cfa_data.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/us_xpn_data.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/us_link_ssl.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_optima_submit.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_optima_export.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_autoflow_records.h"
     )
     # The manual GMP fit-meniscus decision is for DB builds only.
     file(GLOB GMP_FITMEN_FILES "${CMAKE_CURRENT_SOURCE_DIR}/us_gmp_fitmen_*")
@@ -33,6 +39,22 @@ if(NOT MSVC)
     file(GLOB CALC_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/us_calc_*.cpp")
     set_source_files_properties(${CALC_SOURCES} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
+
+# Generate build-time debug_text defaults header for both shared and static utils.
+set(US3_DEFAULT_DEBUG_TEXT_C_ESCAPED "${US3_DEFAULT_DEBUG_TEXT}")
+string(REPLACE "\\" "\\\\" US3_DEFAULT_DEBUG_TEXT_C_ESCAPED "${US3_DEFAULT_DEBUG_TEXT_C_ESCAPED}")
+string(REPLACE "\"" "\\\"" US3_DEFAULT_DEBUG_TEXT_C_ESCAPED "${US3_DEFAULT_DEBUG_TEXT_C_ESCAPED}")
+string(REPLACE "\r" "" US3_DEFAULT_DEBUG_TEXT_C_ESCAPED "${US3_DEFAULT_DEBUG_TEXT_C_ESCAPED}")
+string(REPLACE "\n" "," US3_DEFAULT_DEBUG_TEXT_C_ESCAPED "${US3_DEFAULT_DEBUG_TEXT_C_ESCAPED}")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/us_debug_text_defaults.h.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/us_debug_text_defaults.h"
+    @ONLY
+)
+set_source_files_properties(
+    "${CMAKE_CURRENT_SOURCE_DIR}/us_debug_text.cpp"
+    PROPERTIES COMPILE_DEFINITIONS US3_HAS_DEBUG_TEXT_DEFAULTS_H
+)
 
 # Create the utils library
 add_library(us_utils ${UTILS_SOURCES} ${UTILS_HEADERS})

@@ -64,16 +64,20 @@ US_GmpFitmenEditInfo US_GmpFitmenEdit::read( const QByteArray& xml )
    return info;
 }
 
-QByteArray US_GmpFitmenEdit::rewrite( const QByteArray& xml, bool setMeniscus, double meniscus, bool setBottom,
-                                      double bottom, QString& error )
+QByteArray US_GmpFitmenEdit::rewrite( const QByteArray& xml,
+                                      bool              setMeniscus,
+                                      double            meniscus,
+                                      bool              setBottom,
+                                      double            bottom,
+                                      QString&          error )
 {
    QString       edtext = normalized( xml );
    const QString s_meni = QString::asprintf( "%.5f", meniscus );
    const QString s_bott = QString::asprintf( "%.5f", bottom );
 
-   int ixmlin = 0, ixmval = 0, ncmval = 0, ncmlin = 0;
-   int ixblin = 0, ixbval = 0, ncbval = 0;
-   int ixllin = 0, ixlval = 0, nclval = 0, nclln = 0;
+   int           ixmlin = 0, ixmval = 0, ncmval = 0, ncmlin = 0;
+   int           ixblin = 0, ixbval = 0, ncbval = 0;
+   int           ixllin = 0, ixlval = 0, nclval = 0, nclln = 0;
    if ( !attribute( edtext, "<meniscus radius=", ixmlin, ixmval, ncmval, ncmlin ) )
    {
       error = "The edit profile has no meniscus";
@@ -94,7 +98,7 @@ QByteArray US_GmpFitmenEdit::rewrite( const QByteArray& xml, bool setMeniscus, d
    const int debval = s_bott.length() - ncbval;
    Q_UNUSED( debval );
 
-   const auto insertBottom = [ & ]()
+   const auto insertBottom = [&]()
    {
       const QString bline = QString( "\n            <bottom radius=\"" ) + s_bott + QString( "\"/>" );
       ixblin              = ixmlin + ncmlin;

@@ -36,6 +36,7 @@
 #include "us_extinction_gui.h"
 #include "us_license.h"
 #include "us_license_t.h"
+#include "us_optima_submit.h"
 #include "us_rotor.h"
 #include "us_rotor_gui.h"
 #include "us_run_protocol.h"
@@ -3225,45 +3226,7 @@ QStringList US_ExperGuiOptical::getLValue( const QString type )
 
    if ( type == "profiles" )
    {
-      value.clear();
-      QString eslabl    = tr( "none" );
-      QString notinst   = tr( "(not installed)" );
-
-      for ( int ii = 0; ii < rpOptic->nochan; ii++ )
-      {
-         QString channel   = rpOptic->chopts[ ii ].channel;
-         QString scan1     = rpOptic->chopts[ ii ].scan1;
-         QString scan2     = rpOptic->chopts[ ii ].scan2;
-         QString scan3     = rpOptic->chopts[ ii ].scan3;
-DbgLv(1) << "EGOp: gPL: ii" << ii << "channel" << channel
- << "scan1-3" << scan1 << scan2 << scan3;
-         QString pentry    = channel;
-         int noptis        = 0;
-
-         if ( !scan1.isEmpty()  &&  ( scan1 != notinst ) )
-         {  // Checked optical system:  add to profile entry
-            pentry           += ( ":" + scan1 );
-            noptis++;
-         }
-
-         if ( !scan2.isEmpty()  &&  ( scan2 != notinst ) )
-         {  // Checked optical system:  add to profile entry
-            pentry           += ( ":" + scan2 );
-            noptis++;
-         }
-
-         if ( !scan3.isEmpty()  &&  ( scan3 != notinst ) )
-         {  // Checked optical system:  add to profile entry
-            pentry           += ( ":" + scan3 );
-            noptis++;
-         }
-
-         if ( noptis > 0 )
-         {
-            value << pentry;
-         }
-DbgLv(1) << "EGOp: gPL:     noptis" << noptis << "pentry" << pentry;
-      }
+      value = US_OptimaSubmit::opticalProfiles( *rpOptic );
    }
 
    return value;
@@ -3557,29 +3520,12 @@ DbgLv(1) << "EGRn:inP:  #Wvl for cell: " << j << " is: " << Total_wvl[i];
 	  if ( Total_wvl[i] == 0 )
 	    scancount = 0;
 	  else
-	    { 
-	      //ALEXEY: use this algorithms:  
-	      if ( scanint_sec > scanint_sec_min * Total_wvl[i])
-		{
-		  scancount     = int( duration_sec / scanint_sec );
-		  scaninterval  = scanint_sec;
-		}
-	      else
-		{
-		  scancount    = int( duration_sec / ( scanint_sec_min * Total_wvl[i] ) );
-		  scaninterval = int( scanint_sec_min * Total_wvl[i] );
-		  scaninterval_updated = true; //updated: show in RED
-		}
-	      
-	    }
-	  
-	  
-	  //Increase scan interval if scancount >= 1500:
-	  if( scancount >= 1500 )
-	    {
-	      scaninterval = int( duration_sec / 1500 );
-	      scancount    = 1500;
-	      scaninterval_updated = true; //updated: show in RED
+	    { // The plan the submission writes; updated is shown in RED
+	      const US_OptimaSubmit::ScanPlan plan =
+	        US_OptimaSubmit::absorbancePlan( duration_sec, scanint_sec, rpSpeed->ssteps[ i ].scanintv_min, Total_wvl[i] );
+	      scancount            = plan.count;
+	      scaninterval         = plan.interval;
+	      scaninterval_updated = plan.adjusted;
 	    }
 	  
 	  rpSpeed->ssteps[ i ].scancount = scancount;
@@ -3655,28 +3601,13 @@ DbgLv(1) << "EGRn:inP:  #Wvl for cell: " << j << " is: " << Total_wvl[i];
       if ( has_interference )
 	{
 
+	  // The plan the submission writes; updated is shown in RED
+	  const US_OptimaSubmit::ScanPlan plan_int =
+	    US_OptimaSubmit::interferencePlan( duration_sec, scanint_sec_int, ncells_used_int );
+	  scancount_int            = plan_int.count;
+	  scaninterval_int         = plan_int.interval;
+	  scaninterval_int_updated = plan_int.adjusted;
 	  ncells_used_int /= 2;
-	  
-	  //ALEXEY: use this algorithm for Interference: scanint_min=5; 
-	  if ( scanint_sec_int > 5 * ncells_used_int )
-	    {
-	      scancount_int     = int( duration_sec / scanint_sec_int );
-	      scaninterval_int  = scanint_sec_int;
-	    }
-	  else
-	    {
-	      scancount_int            = int( duration_sec / (5 * ncells_used_int ) );
-	      scaninterval_int         = int( 5 * ncells_used_int );
-	      scaninterval_int_updated = true; //updated: show in RED
-	    }
-	  
-	  //Increase scan interval if scancount >= 1500:
-	  if( scancount_int >= 1500 )
-	    {
-	      scaninterval_int         = int( duration_sec / 1500 );
-	      scancount_int            = 1500;
-	      scaninterval_int_updated = true; //updated: show in RED
-	    }
 
 	  qDebug() << "RANGES INIT Interference: duration_sec , scanint_sec_int, ncells_used -- "
 		   << duration_sec << scanint_sec_int << ncells_used_int;

@@ -12,19 +12,19 @@
 
 struct US_UTIL_EXTERN US_GmpFitmenProgramRequest
 {
-   QUuid                operationID; //!< apply only
-   int                  requestID = 0;
-   US_GmpFitmenActor    actor;
-   QByteArray           version;     //!< apply only
-   US_GmpFitmenSettings settings;
-   US_GmpFitmenChoice   choice;      //!< apply only
+      QUuid                operationID; //!< apply only
+      int                  requestID = 0;
+      US_GmpFitmenActor    actor;
+      QByteArray           version; //!< apply only
+      US_GmpFitmenSettings settings;
+      US_GmpFitmenChoice   choice; //!< apply only
 
-   //! {"request_id", "actor_person_id", "actor_guid", "settings":{"order"}?}
-   static bool previewFromJson( const QByteArray& json, US_GmpFitmenProgramRequest& request, QString& error );
+      //! {"request_id", "actor_person_id", "actor_guid", "settings":{"order"}?}
+      static bool          previewFromJson( const QByteArray& json, US_GmpFitmenProgramRequest& request, QString& error );
 
-   //! The preview fields plus "operation_id", "version" and
-   //! "selection":{"meniscus", "bottom"?}.
-   static bool applyFromJson( const QByteArray& json, US_GmpFitmenProgramRequest& request, QString& error );
+      //! The preview fields plus "operation_id", "version" and
+      //! "selection":{"meniscus", "bottom"?}.
+      static bool          applyFromJson( const QByteArray& json, US_GmpFitmenProgramRequest& request, QString& error );
 };
 
 #endif

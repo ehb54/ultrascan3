@@ -323,6 +323,8 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       //!                rejects is not counted;  export_error() describes it.
       int     export_auc      ( QVector< US_DataIO::RawData >& );
       int     export_auc_auto ( QVector< US_DataIO::RawData >&, bool& );
+      //! As export_auc_auto, writing into \p outputDir instead of <importDir>/<runID>
+      int     export_auc_auto ( QVector< US_DataIO::RawData >&, bool&, const QString& outputDir );
 
       //! \brief Report on triples the last export failed to write
       //! \returns       Description of the failures, empty if there were none
