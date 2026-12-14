@@ -9292,17 +9292,16 @@ bool US_ExperGuiUpload::acceptSharedRun( void )
 {
    accept_id = 0;
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
-   if ( db.lastErrno() != US_DB2::OK )
+   auto db = US_DBProvider::open();
+   if ( db->lastErrno() != US_DB2::OK )
    {
       QMessageBox::warning(
-         this, tr( "Connection Problem" ), tr( "Could not connect to the database to accept the run:\n" ) + db.lastError() );
+         this, tr( "Connection Problem" ), tr( "Could not connect to the database to accept the run:\n" ) + db->lastError() );
       return false;
    }
 
    QString uid, uname;
-   int     signed_in = signedInUser( &db, &uid, &uname ) ? uid.toInt() : 0;
+   int     signed_in = signedInUser( db.get(), &uid, &uname ) ? uid.toInt() : 0;
    int     inv_id    = currProto->investigator.split( ":" )[0].toInt();
 
    // No investigator in the protocol means the signed-in person, as before
@@ -9334,7 +9333,7 @@ bool US_ExperGuiUpload::acceptSharedRun( void )
    }
 
    QString err;
-   if ( !US_SharedRun::accept( mainw->reviewed_protoID, inv_id, submission_id, mainw->reviewed_xml, &accept_id, &db, &err ) )
+   if ( !US_SharedRun::accept( mainw->reviewed_protoID, inv_id, submission_id, mainw->reviewed_xml, &accept_id, db.get(), &err ) )
    {
       QMessageBox::critical( this, tr( "Run Not Accepted" ), tr( "The run was not submitted.\n\n%1" ).arg( err ) );
       return false;
