@@ -154,10 +154,10 @@ bool US_DB2::test_db_connection(
 
    bool status = mysql_real_connect(
                  conn,
-                 uhost   .toLatin1().constData(),
-                 user    .toLatin1().constData(),
-                 password.toLatin1().constData(),
-                 dbname  .toLatin1().constData(),
+                 uhost   .toUtf8().constData(),
+                 user    .toUtf8().constData(),
+                 password.toUtf8().constData(),
+                 dbname  .toUtf8().constData(),
                  uport, NULL, CLIENT_MULTI_STATEMENTS );
  
    if ( ! status )
@@ -202,10 +202,10 @@ bool US_DB2::test_secure_connection(
 
    bool status = mysql_real_connect(
                  db,
-                 uhost   .toLatin1().constData(),
-                 user    .toLatin1().constData(),
-                 password.toLatin1().constData(),
-                 dbname  .toLatin1().constData(),
+                 uhost   .toUtf8().constData(),
+                 user    .toUtf8().constData(),
+                 password.toUtf8().constData(),
+                 dbname  .toUtf8().constData(),
                  uport, NULL, CLIENT_MULTI_STATEMENTS );
  
    if ( ! status )
@@ -289,10 +289,10 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
 
       connected = mysql_real_connect(
                   db,
-                  uhost   .toLatin1().constData(),
-                  user    .toLatin1().constData(),
-                  password.toLatin1().constData(),
-                  dbname  .toLatin1().constData(),
+                  uhost   .toUtf8().constData(),
+                  user    .toUtf8().constData(),
+                  password.toUtf8().constData(),
+                  dbname  .toUtf8().constData(),
                   uport, NULL, CLIENT_MULTI_STATEMENTS );
  
    }
@@ -396,10 +396,10 @@ bool US_DB2::connect(
 
       connected = mysql_real_connect(
                   db,
-                  uhost   .toLatin1().constData(),
-                  user    .toLatin1().constData(),
-                  password.toLatin1().constData(),
-                  dbname  .toLatin1().constData(),
+                  uhost   .toUtf8().constData(),
+                  user    .toUtf8().constData(),
+                  password.toUtf8().constData(),
+                  dbname  .toUtf8().constData(),
                   uport, NULL, CLIENT_MULTI_STATEMENTS );
    }
 

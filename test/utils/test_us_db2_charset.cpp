@@ -11,6 +11,7 @@
 //                         and function
 //   US3_TEST_DB_USER      needs CREATE and CREATE ROUTINE on that database
 //   US3_TEST_DB_PASSWORD
+// The login test also needs CREATE USER and skips without it.
 //
 // US_DB2 always connects over TLS, with etc/mysql/ca-cert.pem as its CA and
 // no client certificate, so the server must have TLS on.
@@ -113,6 +114,46 @@ TEST_F( US_DB2_LiveCharset, TextOutsideAsciiArrivesAndComesBackUnchanged )
    db.rawQuery( US_DB2::composeQuery( "SELECT", QStringList() << echoFunction << wideText, guid, password ) );
    ASSERT_TRUE( db.next() ) << db.lastError().toStdString();
    EXPECT_EQ( db.value( 0 ).toString(), QStringList( { guid, password, wideText } ).join( "|" ) );
+}
+// A database account whose name and password are outside ASCII can log in.
+TEST( US_DB2_LiveCharsetLogin, UserAndPasswordOutsideAsciiLogIn )
+{
+   const QString host     = qEnvironmentVariable( "US3_TEST_DB_HOST" );
+   const QString name     = qEnvironmentVariable( "US3_TEST_DB_NAME" );
+   const QString user     = qEnvironmentVariable( "US3_TEST_DB_USER" );
+   const QString password = qEnvironmentVariable( "US3_TEST_DB_PASSWORD" );
+   if ( host.isEmpty() || name.isEmpty() || user.isEmpty() )
+   {
+      GTEST_SKIP() << "US3_TEST_DB_HOST, US3_TEST_DB_NAME and US3_TEST_DB_USER not set";
+   }
+
+   const QString loginUser     = QString::fromUtf8( "us3_t\xC3\xA9st_login" );
+   const QString loginPassword = QString::fromUtf8( "p\xC3\xA4ss \xCE\xA9" );
+   const QString account       = QString( "'%1'@'%'" ).arg( loginUser );
+
+   US_DB2  admin;
+   QString error;
+   ASSERT_TRUE( admin.connect( host, name, user, password, error ) ) << error.toStdString();
+   admin.rawQuery( "DROP USER IF EXISTS " + account );
+   admin.rawQuery( QString( "CREATE USER %1 IDENTIFIED BY '%2'" ).arg( account, loginPassword ) );
+   if ( !admin.lastError().isEmpty() )
+   {
+      GTEST_SKIP() << "US3_TEST_DB_USER cannot create users: " << admin.lastError().toStdString();
+   }
+
+   US_DB2 probe;
+   EXPECT_TRUE( probe.test_db_connection( host, "", loginUser, loginPassword, error ) ) << error.toStdString();
+
+   US_DB2 login;
+   EXPECT_TRUE( login.connect( host, "", loginUser, loginPassword, error ) ) << error.toStdString();
+   if ( login.isConnected() )
+   {
+      login.rawQuery( "SELECT CURRENT_USER()" );
+      ASSERT_TRUE( login.next() ) << login.lastError().toStdString();
+      EXPECT_EQ( login.value( 0 ).toString(), loginUser + "@%" );
+   }
+
+   admin.rawQuery( "DROP USER IF EXISTS " + account );
 }
 #endif
 } // namespace
