@@ -715,6 +715,16 @@ QByteArray US_GmpPublication::requestSha256() const
       return QByteArray();
    }
    QJsonObject o;
+   if ( !resultsPath.isEmpty() )
+   {
+      bool             resultsOk = false;
+      const QByteArray results   = fileSha256( resultsPath, resultsOk );
+      if ( !resultsOk )
+      {
+         return QByteArray();
+      }
+      o.insert( "results_sha256", QString::fromLatin1( results ) );
+   }
    o.insert( "reporter_person_id", reporter.personID );
    o.insert( "reporter_guid", reporter.personGUID );
    o.insert( "autoflow_id", autoflowID );
@@ -787,7 +797,7 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::publishOnce( const US_Gmp
    }
 
    US_DbUnitOfWork w( d, operation( p.operationID, publishKind, run, p.reporter.personID, requestSha256,
-                                  { "delete_autoflow_record_by_id", "new_autoflow_gmp_report_record", "new_autoflow_history_record", "update_autoflowStatusReport_record", "update_autoflow_at_report_from", "update_gmp_review_record_by_esigner", "upload_gmpReportData", "upload_gmpReportData_html" } ) );
+                                  { "delete_autoflow_record_by_id", "new_autoflow_gmp_report_record", "new_autoflow_history_record", "update_autoflowStatusReport_record", "update_autoflow_at_report_from", "update_gmp_review_record_by_esigner", "upload_gmpReportData", "upload_gmpReportData_html", "upload_gmpReportData_results" } ) );
    if ( !w.begin() )
    {
       return failed< US_GmpSignResult >( w );
@@ -913,6 +923,7 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::publishOnce( const US_Gmp
    }
    if ( !w.upload( p.archivePath, "upload_gmpReportData", reportID ) ||
         !w.upload( p.htmlPath, "upload_gmpReportData_html", reportID ) ||
+        ( !p.resultsPath.isEmpty() && !w.upload( p.resultsPath, "upload_gmpReportData_results", reportID ) ) ||
         !w.call( QStringList() << "update_autoflowStatusReport_record" << QString::number( p.autoflowStatusID )
                                   << QString::number( run ) << p.reportingJson ) ||
         ( runStatus == "REPORT" &&
@@ -929,20 +940,26 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::publishOnce( const US_Gmp
    bool             archiveOk = false, htmlOk = false;
    const QByteArray archive   = fileSha256( p.archivePath, archiveOk );
    const QByteArray html      = fileSha256( p.htmlPath, htmlOk );
+   // The results column is named only when there are results, for schemas without it.
+   const bool       withResults = !p.resultsPath.isEmpty();
+   bool             resultsOk   = !withResults;
+   const QByteArray results     = withResults ? fileSha256( p.resultsPath, resultsOk ) : QByteArray( "none" );
    if ( !w.read(
-               QString( "SELECT SHA2( r.data, 256 ), SHA2( r.html_s, 256 ), "
+               QString( "SELECT SHA2( r.data, 256 ), SHA2( r.html_s, 256 ), %4, "
                         "( SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %2 ), "
                         "( SELECT COUNT(*) FROM autoflowHistory WHERE ID = %1 ), "
                         "( SELECT COUNT(*) FROM autoflow WHERE ID = %1 ), "
                         "( SELECT reporting FROM autoflowStages WHERE autoflowID = %1 ) "
                         "FROM autoflowGMPReport r WHERE r.ID = %3 AND r.autoflowHistoryID = %1" )
-                  .arg( QString::number( run ), eSignID, QString::number( reportID ) ), 6, found ) )
+                  .arg( QString::number( run ), eSignID, QString::number( reportID ),
+                        withResults ? "SHA2( r.results, 256 )" : "'none'" ),
+               7, found ) )
    {
       return failed< US_GmpSignResult >( w );
    }
-   if ( !archiveOk || !htmlOk || found.size() != 1 ||
-        found[ 0 ] != QStringList{ QString::fromLatin1( archive ), QString::fromLatin1( html ), eSignStatusJson, "1", "0",
-                                   "COMPLETED" } )
+   if ( !archiveOk || !htmlOk || !resultsOk || found.size() != 1 ||
+        found[ 0 ] != QStringList{ QString::fromLatin1( archive ), QString::fromLatin1( html ), QString::fromLatin1( results ),
+                                   eSignStatusJson, "1", "0", "COMPLETED" } )
    {
       return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The report did not read back as written" );
    }

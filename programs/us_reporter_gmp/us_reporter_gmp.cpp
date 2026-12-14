@@ -12495,6 +12495,21 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
    }
    file_html_str.close();
 
+   // The results whose checksum the report prints are stored with it or not at all.
+   QString results_filePath;
+   if ( results_storable )
+   {
+      results_filePath = dirName1 + "/" + "results.json";
+      QFile file_results( results_filePath );
+      if ( !file_results.open( QIODevice::WriteOnly ) ||
+           file_results.write( report_results_json ) != report_results_json.size() )
+      {
+         QMessageBox::warning( this, tr( "Error" ), tr( "Could not write the report results:\n" ) + results_filePath );
+         return;
+      }
+      file_results.close();
+   }
+
    US_GmpPublication publication;
    publication.operationID      = QUuid::createUuid();
    publication.reporter         = { ID, guid };
@@ -12505,7 +12520,8 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
    publication.fileNamePdf      = filename_pdf;
    publication.archivePath      = report_filepath;
    publication.htmlPath         = html_filePath;
-   publication.reportingJson    = QString::fromUtf8( QJsonDocument( reporting ).toJson( QJsonDocument::Compact ) );
+   publication.resultsPath      = results_filePath;
+   publication.reportingJson   = QString::fromUtf8( QJsonDocument( reporting ).toJson( QJsonDocument::Compact ) );
 
    // The report is written once: the report row, its archive and HTML, the
    // reporter record, the e-signatures' start and the run's move to history,
