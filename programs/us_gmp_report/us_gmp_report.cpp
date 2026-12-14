@@ -5,6 +5,7 @@
 //!
 //!   us_gmp_report render   --bundle DIR [--layout FILE] [--template-assets DIR]
 //!                          [--fields FILE] --output PDF [--html-output FILE]
+//!                          [--archive TAR --run-name NAME --pdf-name FILE]
 //!   us_gmp_report sections --bundle DIR
 //!   us_gmp_report --version
 //!
@@ -12,9 +13,12 @@
 //! a JSON object of interpretation text by field ID.  Each command writes one
 //! JSON result on stdout, with exit code 0 (done), 5 (invalid input) or 6
 //! (failed).  A render result holds the SHA-256 of the bundle, layout, fields,
-//! HTML and PDF, and the page count.
+//! HTML and PDF, and the page count.  --archive also writes the report
+//! archive in the signing library's base PDF format, with its SHA-256.
 #include "us_defines.h"
 #include "us_gmp_renderer.h"
+#include "us_gmp_report_archive.h"
+#include "us_gmp_report_format.h"
 #include "us_gmp_report_document.h"
 #include "us_gmp_report_printer.h"
 
@@ -117,6 +121,53 @@ int sections( const QString& bundleDir )
    return answer( { { "status", "ok" }, { "sections", list } }, 0 );
 }
 
+//! The report archive the signing library signs: the run directory with the
+//! PDF as its base PDF, the HTML and the results.
+bool writeArchive( const QCommandLineParser& parser, const US_GmpReportBundle& bundle, const QString& html,
+                   const QString& pdfPath, QString& digest, QString& error )
+{
+   QTemporaryDir work;
+   const QString runDirectory = US_GmpReportArchive::runDirectory( parser.value( "run-name" ) );
+   const QString runPath      = QDir( work.path() ).filePath( runDirectory );
+   if ( !work.isValid() || !QDir().mkpath( runPath ) )
+   {
+      error = "could not make the archive's run directory";
+      return false;
+   }
+   if ( !US_GmpReportFormat::writeBasePdfRecord( runPath, pdfPath, parser.value( "pdf-name" ), error ) )
+   {
+      return false;
+   }
+   for ( const auto& file : { qMakePair( QString( "html_string.html" ), html.toUtf8() ),
+                              qMakePair( QString( "results.json" ), bundle.results ) } )
+   {
+      if ( file.second.isEmpty() )
+      {
+         continue;
+      }
+      QFile f( QDir( runPath ).filePath( file.first ) );
+      if ( !f.open( QIODevice::WriteOnly ) || f.write( file.second ) != file.second.size() )
+      {
+         error = "could not write " + file.first;
+         return false;
+      }
+   }
+   const QString archive = parser.value( "archive" );
+   QFile::remove( archive );
+   if ( !US_GmpReportArchive::pack( work.path(), runDirectory, archive, error ) )
+   {
+      return false;
+   }
+   QByteArray bytes;
+   if ( !readFile( archive, bytes ) )
+   {
+      error = "could not read the archive back";
+      return false;
+   }
+   digest = sha256( bytes );
+   return true;
+}
+
 int render( const QCommandLineParser& parser )
 {
    const QString bundleDir = parser.value( "bundle" );
@@ -124,6 +175,10 @@ int render( const QCommandLineParser& parser )
    if ( bundleDir.isEmpty() || output.isEmpty() )
    {
       return invalid( "render needs --bundle and --output" );
+   }
+   if ( parser.isSet( "archive" ) && ( parser.value( "run-name" ).isEmpty() || parser.value( "pdf-name" ).isEmpty() ) )
+   {
+      return invalid( "--archive needs --run-name and --pdf-name" );
    }
    US_GmpReportBundle bundle;
    QString            error;
@@ -201,7 +256,16 @@ int render( const QCommandLineParser& parser )
    {
       return failed( "could not read the PDF back" );
    }
+   QString archiveDigest;
+   if ( parser.isSet( "archive" ) )
+   {
+      if ( !writeArchive( parser, bundle, html, output, archiveDigest, error ) )
+      {
+         return failed( error );
+      }
+   }
    return answer( { { "status", "ok" },
+                    { "archive_sha256", archiveDigest },
                     { "layout", layout.name },
                     { "layout_version", layout.version },
                     { "bundle_sha256", QString::fromLatin1( bundleDigest ) },
@@ -236,7 +300,10 @@ int main( int argc, char* argv[] )
                         { "template-assets", "Directory of the layout's images", "dir" },
                         { "fields", "JSON object of interpretation text by field ID", "file" },
                         { "output", "The PDF to write", "file" },
-                        { "html-output", "Also write the HTML rendered", "file" } } );
+                        { "html-output", "Also write the HTML rendered", "file" },
+                        { "archive", "Also write the report archive", "file" },
+                        { "run-name", "The run's name, for the archive", "name" },
+                        { "pdf-name", "The report PDF's file name in the archive", "file" } } );
    parser.addPositionalArgument( "command", "render or sections" );
    if ( !parser.parse( QCoreApplication::arguments() ) )
    {
