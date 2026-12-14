@@ -5,9 +5,9 @@
 #include <QtGui>
 
 #include "us_extern.h"
-#include "us_widgets_dialog.h"
 #include "us_help.h"
 #include "us_investigator_save.h"
+#include "us_widgets_dialog.h"
 
 //! An Interface for investigator information.
 
@@ -83,12 +83,12 @@ class US_GUI_EXTERN US_Investigator : public US_WidgetsDialog
 
       bool         user_permit;
 
-      US_InvestigatorSave::Base base;       //!< Revision and values read when the investigator was loaded
-      QString                   pendingKey; //!< Kept to retry a save whose outcome is unknown
+      US_InvestigatorSave::Base    base;       //!< Revision and values read when the investigator was loaded
+      QString                      pendingKey; //!< Kept to retry a save whose outcome is unknown
 
       bool         check_fields( void );
       bool         changed     ( void );
-      void         atomic_update( IUS_DB2*, const QString& );
+      void                         atomic_update( IUS_DB2*, const QString& );
 
    private slots:
       void queryDB     ( void );

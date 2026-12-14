@@ -1,3 +1,4 @@
+//! \file us_solution_save.h
 #ifndef US_SOLUTION_SAVE_H
 #define US_SOLUTION_SAVE_H
 
@@ -31,9 +32,9 @@ class US_UTIL_EXTERN US_SolutionSave
       //! What an edit is based on, read when the solution is loaded.
       struct Base
       {
-            bool       valid{ false };   //!< False for a legacy server or when the read failed.
-            int        ownerID{ 0 };     //!< The stored owner of the solution, which the edit names.
-            qulonglong revision{ 0 };    //!< The stored revision the edit expects.
+            bool       valid{ false }; //!< False for a legacy server or when the read failed.
+            int        ownerID{ 0 };   //!< The stored owner of the solution, which the edit names.
+            qulonglong revision{ 0 };  //!< The stored revision the edit expects.
       };
 
       //! The base of an edit of a stored solution; not valid for a legacy server.
@@ -51,12 +52,17 @@ class US_UTIL_EXTERN US_SolutionSave
       //! What the caller shows after a save.
       struct Report
       {
-            bool    stored{ false };  //!< The database holds the solution.
-            bool    keepKey{ false }; //!< The outcome is unknown, so a retry should reuse the request key.
+            bool    stored{ false };       //!< The database holds the solution.
+            bool    keepKey{ false };      //!< The outcome is unknown, so a retry should reuse the request key.
             int     status{ IUS_DB2::OK }; //!< IUS_DB2::OK, NO_BUFFER, NO_ANALYTE, NOROWS or an error code.
             QString title;
-            QString text;             //!< Empty when there is nothing to show.
-            enum Severity { Info, Warning, Critical } severity{ Warning };
+            QString text; //!< Empty when there is nothing to show.
+            enum Severity
+            {
+               Info,
+               Warning,
+               Critical
+            } severity{ Warning };
       };
 
       //! The message for the status the legacy save returned.
@@ -66,14 +72,14 @@ class US_UTIL_EXTERN US_SolutionSave
       static Report reportForResult( const US_Solution::SaveResult& result, Context context );
 
       //! The desktop save, then the spectrum; a buffer or analyte not yet stored is stored first by its own save.
-      static Report saveForDesktop( IUS_DB2*            db,
-                                    US_Solution&        solution,
-                                    const US_Solution*  original,
-                                    Base*               base,
-                                    Context             context,
-                                    int                 experimentID,
-                                    int                 channelID,
-                                    const QString&      requestKey = QString() );
+      static Report saveForDesktop( IUS_DB2*           db,
+                                    US_Solution&       solution,
+                                    const US_Solution* original,
+                                    Base*              base,
+                                    Context            context,
+                                    int                experimentID,
+                                    int                channelID,
+                                    const QString&     requestKey = QString() );
 };
 
 #endif

@@ -4,8 +4,8 @@
 #include "us_convertio.h"
 #include "us_data_delete.h"
 #include "us_data_model.h"
-#include "us_record_delete.h"
 #include "us_datafiles.h"
+#include "us_record_delete.h"
 #include "us_settings.h"
 #include "us_sync_exper.h"
 #include "us_util.h"
@@ -351,7 +351,7 @@ int US_DataProcess::record_remove_db( int row )
 
    if      ( cdesc.recType == 1 )
    { // remove a Raw record
-DbgLv(1) << "REC_RMV: exp ID" << cdesc.parentID;
+      DbgLv( 1 ) << "REC_RMV: exp ID" << cdesc.parentID;
       const US_DataDelete::Report rep = US_DataDelete::deleteRawRecord( db, irecID, cdesc.parentID, deleteCaps() );
 
       if ( !rep.deleted )
@@ -366,12 +366,12 @@ DbgLv(1) << "REC_RMV: exp ID" << cdesc.parentID;
    else if ( cdesc.recType == 2 )
    {  // remove an EditedData record
       const US_DataDelete::Report rep = US_DataDelete::deleteEdit( db, irecID, deleteCaps() );
-DbgLv(1) << "EDT_RMV:" << dataID << rep.status;
+      DbgLv( 1 ) << "EDT_RMV:" << dataID << rep.status;
 
       if ( !rep.deleted )
       {
          errMsg = rep.text;
-DbgLv(1) << "EDT_RMV:   dataID" << dataID << "errMsg:" << errMsg;
+         DbgLv( 1 ) << "EDT_RMV:   dataID" << dataID << "errMsg:" << errMsg;
          stat   = 2012;
       }
       else
@@ -386,8 +386,8 @@ DbgLv(1) << "EDT_RMV:    stat" << stat;
       if ( !rep.deleted )
       {
          errMsg = rep.text;
-DbgLv(1) << "MOD_RMV:   dataID" << dataID << "errMsg:" << errMsg;
-DbgLv(1) << "MOD_RMV:    lastErr" << db->lastError() << db->lastErrno();
+         DbgLv( 1 ) << "MOD_RMV:   dataID" << dataID << "errMsg:" << errMsg;
+         DbgLv( 1 ) << "MOD_RMV:    lastErr" << db->lastError() << db->lastErrno();
          stat   = 2013;
       }
       else
@@ -401,8 +401,8 @@ DbgLv(1) << "MOD_RMV:    lastErr" << db->lastError() << db->lastErrno();
       if ( !rep.deleted )
       {
          errMsg = rep.text;
-DbgLv(1) << "NOI_RMV:   dataID" << dataID << "errMsg:" << errMsg;
-DbgLv(1) << "NOI_RMV:    lastErr" << db->lastError() << db->lastErrno();
+         DbgLv( 1 ) << "NOI_RMV:   dataID" << dataID << "errMsg:" << errMsg;
+         DbgLv( 1 ) << "NOI_RMV:    lastErr" << db->lastError() << db->lastErrno();
          stat   = 2014;
       }
       else

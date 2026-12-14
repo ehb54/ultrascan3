@@ -2,8 +2,8 @@
 #ifndef US_MODEL_SAVE_H
 #define US_MODEL_SAVE_H
 
-#include "us_extern.h"
 #include "ius_db2.h"
+#include "us_extern.h"
 
 #include <QByteArray>
 #include <QList>
@@ -41,8 +41,8 @@ class US_UTIL_EXTERN US_ModelSave
       struct ModelRequest
       {
             QString    guid;
-            int        ownerID{ 0 };          //!< The owner of a new model; unused for an edit.
-            QString    editGUID;              //!< The edit the model was fitted to; may be empty.
+            int        ownerID{ 0 }; //!< The owner of a new model; unused for an edit.
+            QString    editGUID;     //!< The edit the model was fitted to; may be empty.
             QString    description;
             QByteArray xml;
             double     variance{ 0.0 };
@@ -58,8 +58,8 @@ class US_UTIL_EXTERN US_ModelSave
             QString    guid;
             int        modelID{ 0 };
             QString    modelGUID;
-            int        editID{ 0 };           //!< 0 or an ID the caller may not use stores the unassigned edit.
-            QString    noiseType;             //!< ri_noise or ti_noise.
+            int        editID{ 0 }; //!< 0 or an ID the caller may not use stores the unassigned edit.
+            QString    noiseType;   //!< ri_noise or ti_noise.
             QString    description;
             QByteArray xml;
             bool       create{ true };
@@ -78,7 +78,10 @@ class US_UTIL_EXTERN US_ModelSave
             QString    error;
 
             //! True when the record is stored: Saved or Replayed
-            bool stored() const { return status == Saved || status == Replayed; }
+            bool       stored() const
+            {
+               return status == Saved || status == Replayed;
+            }
       };
 
       //! The contract version this class speaks.
@@ -98,13 +101,13 @@ class US_UTIL_EXTERN US_ModelSave
       static QString operationName( Kind kind );
 
       //! Atomic only for outcome OK and this kind's operation at this contract version.
-      static Mode modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations, Kind kind );
+      static Mode    modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations, Kind kind );
 
       //! Asks model_save_capabilities; a missing procedure or a failed call gives Legacy.
-      static Mode chooseMode( IUS_DB2* db, Kind kind );
+      static Mode    chooseMode( IUS_DB2* db, Kind kind );
 
       //! Map the database's outcome name to a status. An unknown name is DbFailed.
-      static Status statusFromOutcome( const QString& outcome );
+      static Status  statusFromOutcome( const QString& outcome );
 
       //! The rules the database applies, checked before anything is sent; empty when the request passes.
       static QString validate( const ModelRequest& request );
@@ -115,17 +118,17 @@ class US_UTIL_EXTERN US_ModelSave
       static QString buildPayload( const NoiseRequest& request );
 
       //! Validates, then saves through save_model.
-      static Result save( IUS_DB2* db, const ModelRequest& request );
+      static Result  save( IUS_DB2* db, const ModelRequest& request );
 
       //! Validates, then saves through save_noise.
-      static Result save( IUS_DB2* db, const NoiseRequest& request );
+      static Result  save( IUS_DB2* db, const NoiseRequest& request );
 
       //! Reads the revision an edit should expect, with get_model_revision or get_noise_revision.
       //! \return Saved when read, otherwise NotFound, NotPermitted or DbFailed
-      static Status readRevision( IUS_DB2* db, Kind kind, int id, qulonglong& revision, QString* error = nullptr );
+      static Status  readRevision( IUS_DB2* db, Kind kind, int id, qulonglong& revision, QString* error = nullptr );
 
       //! The IUS_DB2 status the callers of the legacy write return for a result.
-      static int legacyStatus( const Result& result );
+      static int     legacyStatus( const Result& result );
 
       //! A short reason for the panels' messages; empty for a stored record.
       static QString reasonFor( Kind kind, const Result& result );

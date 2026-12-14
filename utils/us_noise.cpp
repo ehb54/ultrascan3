@@ -1,7 +1,7 @@
 //! \file us_noise.cpp
 #include "us_noise.h"
-#include "us_model_save.h"
 #include "us_constants.h"
+#include "us_model_save.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -262,8 +262,8 @@ int US_Noise::write( IUS_DB2* db )
 
       US_ModelSave::Result result;
       QString              error;
-      if ( exists && US_ModelSave::readRevision( db, US_ModelSave::Noise, storedID.toInt(), request.expectedRevision, &error )
-                        != US_ModelSave::Saved )
+      if ( exists && US_ModelSave::readRevision( db, US_ModelSave::Noise, storedID.toInt(), request.expectedRevision, &error ) !=
+                        US_ModelSave::Saved )
       {
          result.status = US_ModelSave::DbFailed;
          result.error  = error;

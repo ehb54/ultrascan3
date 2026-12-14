@@ -1,14 +1,14 @@
 //! \file us_solution.cpp
-#include "us_settings.h"
-#include "ius_db2.h"
-#include "us_util.h"
 #include "us_solution.h"
-#include "us_buffer.h"
+#include "ius_db2.h"
 #include "us_analyte.h"
 #include "us_analyte_save.h"
+#include "us_buffer.h"
 #include "us_buffer_save.h"
 #include "us_datafiles.h"
 #include "us_eprofile.h"
+#include "us_settings.h"
+#include "us_util.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -466,8 +466,9 @@ qDebug() << "SolSvDB: bufID stat" << status;
 qDebug() << "SolSvDB: anaID stat" << status;
       if ( status == IUS_DB2::NOROWS )
       {
-         const bool written = inImport ? US_AnalyteSave::saveForDesktop( db, newInfo.analyte, nullptr, nullptr, QString(), true ).stored
-                                       : newInfo.analyte.write( true, "", db ) == IUS_DB2::OK;
+         const bool written = inImport
+                                 ? US_AnalyteSave::saveForDesktop( db, newInfo.analyte, nullptr, nullptr, QString(), true ).stored
+                                 : newInfo.analyte.write( true, "", db ) == IUS_DB2::OK;
          if ( !written )
          {
             return IUS_DB2::NO_ANALYTE;
@@ -484,10 +485,10 @@ qDebug() << "SolSvDB: anaID stat" << status;
 // Stores a new or changed spectrum of the stored solution
 int US_Solution::saveSpectrum( IUS_DB2* db )
 {
-   QString compType("Sample");
-   QString valType("molarExtinction");
+   QString compType( "Sample" );
+   QString valType( "molarExtinction" );
    qDebug() << "SampleID for extProfile: " << solutionID;
-   
+
    //if ( !extinction.isEmpty() )
    if ( !extinction.isEmpty() && new_or_changed_spectrum )
    {
@@ -514,11 +515,11 @@ int US_Solution::saveSpectrum( IUS_DB2* db )
 int US_Solution::saveToDB( int expID, int channelID, IUS_DB2* db )
 {
    QStringList q;
-   int status;
+   int         status;
 
    // Save to disk too
    saveToDisk();
-qDebug() << "SolSvDB: ToDisk complete" << "expID,chnID" << expID << channelID;
+   qDebug() << "SolSvDB: ToDisk complete" << "expID,chnID" << expID << channelID;
 
    const int constituents = saveConstituents( db );
    if ( constituents != IUS_DB2::OK )
@@ -793,33 +794,33 @@ int US_Solution::deleteFromDisk( void )
 
 namespace
 {
-   // The database ID of a stored solution: 0 when it is not in the database. Returns a database error code.
-   int storedSolutionID( IUS_DB2* db, const QString& guid, int& solutionID )
+// The database ID of a stored solution: 0 when it is not in the database. Returns a database error code.
+int storedSolutionID( IUS_DB2* db, const QString& guid, int& solutionID )
+{
+   if ( solutionID != 0 )
    {
-      if ( solutionID != 0 )
-      {
-         return IUS_DB2::OK;
-      }
-
-      // Then probably user selected from disk but is trying to delete from db,
-      // so let's try to get the db solutionID from the GUID
-      QStringList q;
-      q << "get_solutionID_from_GUID" << guid;
-      db->query( q );
-
-      // NOROWS: the solution is not in the DB, so there is nothing to delete.
-      const int lookup = db->lastErrno();
-      if ( lookup != IUS_DB2::OK && lookup != IUS_DB2::NOROWS )
-      {
-         return lookup;
-      }
-
-      if ( lookup == IUS_DB2::OK && db->next() )
-      {
-         solutionID = db->value( 0 ).toInt();
-      }
       return IUS_DB2::OK;
    }
+
+   // Then probably user selected from disk but is trying to delete from db,
+   // so let's try to get the db solutionID from the GUID
+   QStringList q;
+   q << "get_solutionID_from_GUID" << guid;
+   db->query( q );
+
+   // NOROWS: the solution is not in the DB, so there is nothing to delete.
+   const int lookup = db->lastErrno();
+   if ( lookup != IUS_DB2::OK && lookup != IUS_DB2::NOROWS )
+   {
+      return lookup;
+   }
+
+   if ( lookup == IUS_DB2::OK && db->next() )
+   {
+      solutionID = db->value( 0 ).toInt();
+   }
+   return IUS_DB2::OK;
+}
 } // namespace
 
 // Function to delete a solution from db
@@ -1223,30 +1224,30 @@ QString US_Solution::formatAmount( double amount )
 
 namespace
 {
-   // Non-ASCII as \u escapes, so the connection charset cannot change the text
-   QString asciiJson( const QByteArray& json )
+// Non-ASCII as \u escapes, so the connection charset cannot change the text
+QString asciiJson( const QByteArray& json )
+{
+   const QString text = QString::fromUtf8( json );
+   QString       out;
+   for ( const QChar c : text )
    {
-      const QString text = QString::fromUtf8( json );
-      QString       out;
-      for ( const QChar c : text )
+      if ( c.unicode() < 0x80 )
       {
-         if ( c.unicode() < 0x80 )
-         {
-            out += c;
-         }
-         else
-         {
-            out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
-         }
+         out += c;
       }
-      return out;
+      else
+      {
+         out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
+      }
    }
+   return out;
+}
 
-   // A FLOAT column stores single precision, so compare at that precision
-   bool sameFloat( double a, double b )
-   {
-      return static_cast<float>( a ) == static_cast<float>( b );
-   }
+// A FLOAT column stores single precision, so compare at that precision
+bool sameFloat( double a, double b )
+{
+   return static_cast<float>( a ) == static_cast<float>( b );
+}
 }
 
 QString US_Solution::buildSavePayload( int ownerID, const US_Solution* stored, bool& changed, QString& error ) const
@@ -1260,7 +1261,7 @@ QString US_Solution::buildSavePayload( int ownerID, const US_Solution* stored, b
       return QString();
    }
 
-   const bool create = ( stored == nullptr );
+   const bool  create = ( stored == nullptr );
 
    QJsonObject fields;
    if ( create || solutionDesc != stored->solutionDesc )
@@ -1359,8 +1360,12 @@ QString US_Solution::buildSavePayload( int ownerID, const US_Solution* stored, b
    return asciiJson( QJsonDocument( payload ).toJson( QJsonDocument::Compact ) );
 }
 
-US_Solution::SaveResult US_Solution::saveAtomic( IUS_DB2* db, int ownerID, const US_Solution* stored,
-                                                 qulonglong expectedRevision, const QString& requestKey, bool inImport )
+US_Solution::SaveResult US_Solution::saveAtomic( IUS_DB2*           db,
+                                                 int                ownerID,
+                                                 const US_Solution* stored,
+                                                 qulonglong         expectedRevision,
+                                                 const QString&     requestKey,
+                                                 bool               inImport )
 {
    SaveResult result;
 
@@ -1369,8 +1374,8 @@ US_Solution::SaveResult US_Solution::saveAtomic( IUS_DB2* db, int ownerID, const
       solutionGUID = US_Util::new_guid();
    }
 
-   bool    changed = true;
-   QString error;
+   bool          changed = true;
+   QString       error;
    const QString payload = buildSavePayload( ownerID, stored, changed, error );
    if ( !error.isEmpty() )
    {
@@ -1386,11 +1391,9 @@ US_Solution::SaveResult US_Solution::saveAtomic( IUS_DB2* db, int ownerID, const
    }
 
    QStringList q;
-   q << ( inImport ? "save_solution_in_import" : "save_solution" )
-     << "1"
+   q << ( inImport ? "save_solution_in_import" : "save_solution" ) << "1"
      << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
-     << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )
-     << payload;
+     << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) ) << payload;
 
    db->resultQuery( q );
 

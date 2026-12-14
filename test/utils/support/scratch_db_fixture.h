@@ -1,3 +1,4 @@
+//! \file scratch_db_fixture.h
 // A live-test fixture: a scratch database made by the root CLI from the us3_sql checkout.
 // Needs US3_TEST_DB_HOST, US3_TEST_DB_ROOT_PASSWORD and US3_TEST_SQL_DIR; skips without them.
 #ifndef SCRATCH_DB_FIXTURE_H
@@ -17,11 +18,17 @@ class ScratchDbFixture : public ::testing::Test
       //! The scratch database name starts with this.
       virtual QString prefix() const = 0;
       //! Inserts the rows the test needs once the schema is loaded.
-      virtual void seed() {}
+      virtual void    seed()
+      {
+      }
       //! Opens the test's connections once the rows exist.
-      virtual void connect() {}
+      virtual void connect()
+      {
+      }
       //! Called before the scratch database is dropped.
-      virtual void beforeDrop() {}
+      virtual void beforeDrop()
+      {
+      }
 
       void SetUp() override
       {

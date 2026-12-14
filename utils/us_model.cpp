@@ -1,10 +1,10 @@
 //! \file us_model.cpp
 #include "us_model.h"
-#include "us_model_save.h"
 #include "us_calc_coefficients.h"
 #include "us_calc_composite.h"
 #include "us_constants.h"
 #include "us_math2.h"
+#include "us_model_save.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -1149,7 +1149,7 @@ int US_Model::write( IUS_DB2* db )
    const bool    exists   = lookup == IUS_DB2::OK && db->next();
    const QString storedID = exists ? db->value( 0 ).toString() : QString();
 
-   int wstat;
+   int           wstat;
    if ( US_ModelSave::chooseMode( db, US_ModelSave::Model ) == US_ModelSave::Atomic )
    {
       US_ModelSave::ModelRequest request;
@@ -1164,18 +1164,19 @@ int US_Model::write( IUS_DB2* db )
 
       US_ModelSave::Result result;
       QString              error;
-      if ( exists && US_ModelSave::readRevision( db, US_ModelSave::Model, storedID.toInt(), request.expectedRevision, &error )
-                        != US_ModelSave::Saved )
+      if ( exists && US_ModelSave::readRevision( db, US_ModelSave::Model, storedID.toInt(), request.expectedRevision, &error ) !=
+                        US_ModelSave::Saved )
       {
          result.status = US_ModelSave::DbFailed;
-         result.error = error;
+         result.error  = error;
       }
       else
       {
          result = US_ModelSave::save( db, request );
       }
-      wstat   = US_ModelSave::legacyStatus( result );
-      message = result.stored() ? ( exists ? QObject::tr( "updated" ) : QObject::tr( "created" ) ) : QObject::tr( "could not be written" );
+      wstat = US_ModelSave::legacyStatus( result );
+      message =
+         result.stored() ? ( exists ? QObject::tr( "updated" ) : QObject::tr( "created" ) ) : QObject::tr( "could not be written" );
       if ( !result.stored() )
       {
          const QString reason = US_ModelSave::reasonFor( US_ModelSave::Model, result );
@@ -1187,16 +1188,14 @@ int US_Model::write( IUS_DB2* db )
       if ( !exists )
       {
          q.clear();
-         q << "new_model" << modelGUID << description << contents
-           << vari << meni << editGUID
+         q << "new_model" << modelGUID << description << contents << vari << meni << editGUID
            << QString::number( US_Settings::us_inv_ID() );
          message = QObject::tr( "created" );
       }
       else
       {
          q.clear();
-         q << "update_model" << storedID << description << contents
-           << vari << meni << editGUID;
+         q << "update_model" << storedID << description << contents << vari << meni << editGUID;
          message = QObject::tr( "updated" );
       }
 

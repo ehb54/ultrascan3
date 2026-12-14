@@ -1,3 +1,4 @@
+//! \file us_project_save.h
 #ifndef US_PROJECT_SAVE_H
 #define US_PROJECT_SAVE_H
 
@@ -49,7 +50,7 @@ class US_UTIL_EXTERN US_ProjectSave
       {
             bool    stored{ false }; //!< The project is saved.
             QString title;
-            QString text;            //!< Empty when there is nothing to show.
+            QString text; //!< Empty when there is nothing to show.
       };
 
       //! The message for a legacy saveToDB status.
@@ -63,6 +64,6 @@ class US_UTIL_EXTERN US_ProjectSave
 
       //! The project save of a run import, inside the open transaction; the legacy writer when the server lacks the in-import entry.
       //! A new project is owned by \p ownerID. Returns an IUS_DB2 status; \p error gets the reason of a refusal.
-      static int saveForImport( IUS_DB2* db, US_Project& project, int ownerID, QString* error = nullptr );
+      static int    saveForImport( IUS_DB2* db, US_Project& project, int ownerID, QString* error = nullptr );
 };
 #endif

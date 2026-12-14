@@ -1,7 +1,10 @@
+//! \file us_data_delete.cpp
 #include "us_data_delete.h"
 #include "us_capability.h"
 
-US_DataDelete::Capabilities US_DataDelete::capabilitiesFrom( bool queried, const QString& outcome, const QList<Operation>& operations )
+US_DataDelete::Capabilities US_DataDelete::capabilitiesFrom( bool                    queried,
+                                                             const QString&          outcome,
+                                                             const QList<Operation>& operations )
 {
    Capabilities caps;
    if ( !queried || outcome != "OK" )
@@ -25,7 +28,10 @@ US_DataDelete::Capabilities US_DataDelete::readCapabilities( IUS_DB2* db )
    return capabilitiesFrom( true, outcome, operations );
 }
 
-US_DataDelete::Report US_DataDelete::reportForStatus( int status, const QString& error, const Capabilities& caps, const QString& what )
+US_DataDelete::Report US_DataDelete::reportForStatus( int                 status,
+                                                      const QString&      error,
+                                                      const Capabilities& caps,
+                                                      const QString&      what )
 {
    Report report;
    report.status  = status;
@@ -39,13 +45,16 @@ US_DataDelete::Report US_DataDelete::reportForStatus( int status, const QString&
    switch ( status )
    {
       case IUS_DB2::CALIB_IN_USE:
-         report.text = QObject::tr( "Cannot delete an experiment that is associated with a rotor calibration.\nNothing was deleted." );
+         report.text =
+            QObject::tr( "Cannot delete an experiment that is associated with a rotor calibration.\nNothing was deleted." );
          break;
       case DataInUse:
          report.text = QObject::tr( "The %1 cannot be deleted: %2.\nNothing was deleted." ).arg( what, error );
          break;
       case StaleRevision:
-         report.text = QObject::tr( "The %1 changed since it was read, so nothing was deleted.\nReload the list and repeat the delete." ).arg( what );
+         report.text =
+            QObject::tr( "The %1 changed since it was read, so nothing was deleted.\nReload the list and repeat the delete." )
+               .arg( what );
          break;
       case IUS_DB2::NO_EXPERIMENT:
       case IUS_DB2::NO_RAWDATA:
@@ -56,9 +65,15 @@ US_DataDelete::Report US_DataDelete::reportForStatus( int status, const QString&
          report.text = QObject::tr( "Deleting this %1 is not permitted for your account." ).arg( what );
          break;
       default:
-         report.text = caps.atomicDeletes
-            ? QObject::tr( "The database could not delete the %1 and undid the delete, so nothing was deleted:\n%2 (error=%3)" ).arg( what, error ).arg( status )
-            : QObject::tr( "The database reported an error while deleting the %1; the delete may be only partly done:\n%2 (error=%3)" ).arg( what, error ).arg( status );
+         report.text =
+            caps.atomicDeletes
+               ? QObject::tr( "The database could not delete the %1 and undid the delete, so nothing was deleted:\n%2 (error=%3)" )
+                    .arg( what, error )
+                    .arg( status )
+               : QObject::tr(
+                    "The database reported an error while deleting the %1; the delete may be only partly done:\n%2 (error=%3)" )
+                    .arg( what, error )
+                    .arg( status );
          break;
    }
    return report;

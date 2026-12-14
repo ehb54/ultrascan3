@@ -1,7 +1,7 @@
 //! \file us_experiment/us_experiment_gui_optima.cpp
 
-#include "us_db_provider.h"
 #include "us_data_delete.h"
+#include "us_db_provider.h"
 #include <QSslKey>
 
 #include "../../utils/us_convert.h"
@@ -7238,7 +7238,7 @@ void US_ExperGuiUpload::saveReports( US_AnaProfile* aprof, bool atomic )
   aprof->ch_report_guids.clear();
   aprof->ch_report_ids.clear();
   pendingReports.clear();
-  
+
 
   //Iterate over Reports 
   //QMap<QString, US_ReportGMP>::iterator ri;
@@ -7266,31 +7266,31 @@ void US_ExperGuiUpload::saveReports( US_AnaProfile* aprof, bool atomic )
       int triple_count = 0;
       for ( tri = triple_reports.begin(); tri != triple_reports.end(); ++tri )
 	{
-	  QString curr_guid = atomic ? US_RunProtocolSave::reportGuid( aprof->aprofGUID, pendingReports.size() )
-	                             : US_Util::new_guid();
-	  ch_reportGUIDs << curr_guid;
+      QString curr_guid = atomic ? US_RunProtocolSave::reportGuid( aprof->aprofGUID, pendingReports.size() ) : US_Util::new_guid();
+      ch_reportGUIDs << curr_guid;
 
-	  //Return new Report ID from DB insertion; the atomic save assigns it with the protocol:
-	  int reportID = US_RunProtocolSave::placeholderID( pendingReports.size() );
-	  if ( atomic )
-	    pendingReports << US_RunProtocolSave::ReportEntry{ curr_guid, tri.value() };
-	  else
-	    reportID = writeReportToDB( curr_guid, tri.value() );
-	  ch_reportIDs.push_back( reportID );
-	  
-	  qDebug() << "Report ID/GUID: triple -- "
-		   << ri.key() << ": " << tri.key()
-		   << " -- " << reportID << " / "
-		   << curr_guid;
+      //Return new Report ID from DB insertion; the atomic save assigns it with the protocol:
+      int reportID = US_RunProtocolSave::placeholderID( pendingReports.size() );
+      if ( atomic )
+      {
+         pendingReports << US_RunProtocolSave::ReportEntry{ curr_guid, tri.value() };
+      }
+      else
+      {
+         reportID = writeReportToDB( curr_guid, tri.value() );
+      }
+      ch_reportIDs.push_back( reportID );
 
-	  ++triple_count;
-	  //For ABDE case, stop after recording the 1st-in-channel report:
-	  if (  mainw->us_abde_mode && triple_count == 1 )
-	    {
-	      qDebug() << "Exiting GMP Report DB writing after the 1st triple in a channel...";
-	      break;
-	    }
-	}
+      qDebug() << "Report ID/GUID: triple -- " << ri.key() << ": " << tri.key() << " -- " << reportID << " / " << curr_guid;
+
+      ++triple_count;
+      //For ABDE case, stop after recording the 1st-in-channel report:
+      if ( mainw->us_abde_mode && triple_count == 1 )
+      {
+         qDebug() << "Exiting GMP Report DB writing after the 1st triple in a channel...";
+         break;
+      }
+   }
 
       //now, insert reportIDs && reportGUIDs for current channel:
       aprof->ch_report_guids [ chan_desc ] = ch_reportGUIDs;
@@ -7313,35 +7313,30 @@ int US_ExperGuiUpload::writeReportToDB( QString reportGUID, US_ReportGMP report 
       return reportID;
     }
 
-  QString jsonMask = US_RunProtocolSave::reportMaskJson( report );
+    QString jsonMask = US_RunProtocolSave::reportMaskJson( report );
 
-  //Save parent Report
-  QString wvl_to_db = QString::number( report.wavelength );
-  if ( mainw->us_abde_mode )
-    wvl_to_db = "-1";
-  
-  QStringList qry;
-  qry << "new_report"
-      << reportGUID
-      << report.channel_name
-      << QString::number( report.tot_conc )
-      << QString::number( report.rmsd_limit )
-      << QString::number( report.av_intensity )
-      << QString::number( report.experiment_duration )
-      << QString::number( report.wavelength )
+    //Save parent Report
+    QString wvl_to_db = QString::number( report.wavelength );
+    if ( mainw->us_abde_mode )
+    {
+       wvl_to_db = "-1";
+    }
 
-      << QString::number( report.tot_conc_tol )
-      << QString::number( report.experiment_duration_tol )
+    QStringList qry;
+    qry << "new_report" << reportGUID << report.channel_name << QString::number( report.tot_conc )
+        << QString::number( report.rmsd_limit ) << QString::number( report.av_intensity )
+        << QString::number( report.experiment_duration ) << QString::number( report.wavelength )
 
-      << jsonMask
-    ;
+        << QString::number( report.tot_conc_tol ) << QString::number( report.experiment_duration_tol )
 
-  qDebug() << "Query: new_report: " << qry;
-  reportID = dbP->functionQuery( qry );
-  qDebug() << "Save Report:  new DB: ID" << reportID;
-  
-  //Now save ReportItems (children)
-  for ( int ii = 0; ii < report.reportItems.size(); ii++ )
+        << jsonMask;
+
+    qDebug() << "Query: new_report: " << qry;
+    reportID = dbP->functionQuery( qry );
+    qDebug() << "Save Report:  new DB: ID" << reportID;
+
+    //Now save ReportItems (children)
+    for ( int ii = 0; ii < report.reportItems.size(); ii++ )
     {
       US_ReportGMP::ReportItem curr_reportItem = report.reportItems[ ii ];
       writeReportItemToDB( dbP.get(), reportGUID, reportID, curr_reportItem );
@@ -7395,13 +7390,12 @@ void US_ExperGuiUpload::writeAprofileLocalFile( US_AnaProfile* aprof )
    QString xmlopath;
    QString dapath;
    // Find or compose an analysis profile local file name
-   bool new_file    = false;
+   bool    new_file = false;
    dapath           = US_Settings::dataDir() + "/projects/";
-   xmlopath         = US_DataFiles::get_filename( dapath, aprof->aprofGUID,
-                         "A", "aprofile", "aprofileGUID", new_file );
-DbgLv(1) << "EGAp:svAP: new_file" << new_file << "xmlopath" <<  xmlopath;
+   xmlopath         = US_DataFiles::get_filename( dapath, aprof->aprofGUID, "A", "aprofile", "aprofileGUID", new_file );
+   DbgLv( 1 ) << "EGAp:svAP: new_file" << new_file << "xmlopath" << xmlopath;
    if ( new_file )
-   {  // Write AProfile XML as a */ultrascan/data/projects/A*xml file
+   { // Write AProfile XML as a */ultrascan/data/projects/A*xml file
       QFile xofile( xmlopath );
       if ( xofile.open( QIODevice::WriteOnly | QIODevice::Text ) )
       {
@@ -7458,28 +7452,28 @@ void US_ExperGuiUpload::saveAnalysisProfile( bool atomic )
    //END DEBUG
      
    //save reports BEFORE writng down Aprofile's XML
-   saveReports( aprof, atomic ); //<-------------------------------------- TEMPORARY comment!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-   
-   aprof  ->toXml( xmlo_aprof );
-   //DbgLv(1) << "XML AProfile: " << rpAprof->ap_xml;
-   //exit(1);
+    saveReports( aprof, atomic ); //<-------------------------------------- TEMPORARY comment!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-   if ( atomic )
-   {  // The profile is written with its reports and the protocol, then its local file
-      return;
-   }
+    aprof->toXml( xmlo_aprof );
+    //DbgLv(1) << "XML AProfile: " << rpAprof->ap_xml;
+    //exit(1);
 
-   writeAprofileLocalFile( aprof );
+    if ( atomic )
+    { // The profile is written with its reports and the protocol, then its local file
+       return;
+    }
 
-   // exit(1); //TEMP!!!!
-   
-   // Write an analysis profile entry to the database
-   std::unique_ptr<IUS_DB2> dbP            = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
-   bool fromdisk       = US_Settings::debug_match( "protocolFromDisk" );
-   if ( fromdisk )
-   {
-      dbP.reset();
-   }
+    writeAprofileLocalFile( aprof );
+
+    // exit(1); //TEMP!!!!
+
+    // Write an analysis profile entry to the database
+    std::unique_ptr<IUS_DB2> dbP      = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
+    bool                     fromdisk = US_Settings::debug_match( "protocolFromDisk" );
+    if ( fromdisk )
+    {
+       dbP.reset();
+    }
    if ( dbP != NULL )
    {
       QStringList qry;
@@ -7530,17 +7524,17 @@ bool US_ExperGuiUpload::atomicProtocolSave()
 // Save the protocol, its analysis profile, reports and items in one call; the ID of the protocol, or -1 with the message
 int US_ExperGuiUpload::saveProtocolAtomic( IUS_DB2* dbP, US_RunProtocolSave::Report& failure )
 {
-   US_AnaProfile* aprof = mainw->get_aprofile();
+   US_AnaProfile*              aprof = mainw->get_aprofile();
 
    US_RunProtocolSave::Request request;
-   request.protocol         = US_RunProtocolSave::fieldsFromXml( rpSubmt->us_xml );
-   request.profile.guid     = aprof->aprofGUID;
-   request.profile.name     = aprof->aprofname;
-   request.profile.xml      = rpAprof->ap_xml;
-   request.profile.reportMask     = aprof->report_mask;
-   request.profile.combinedPlots  = aprof->combPlots_parms;
-   request.reports          = pendingReports;
-   request.requestKey       = protocolSaveKey.keyFor( US_RunProtocolSave::buildPayload( request ) );
+   request.protocol              = US_RunProtocolSave::fieldsFromXml( rpSubmt->us_xml );
+   request.profile.guid          = aprof->aprofGUID;
+   request.profile.name          = aprof->aprofname;
+   request.profile.xml           = rpAprof->ap_xml;
+   request.profile.reportMask    = aprof->report_mask;
+   request.profile.combinedPlots = aprof->combPlots_parms;
+   request.reports               = pendingReports;
+   request.requestKey            = protocolSaveKey.keyFor( US_RunProtocolSave::buildPayload( request ) );
 
    const US_RunProtocolSave::Result result = US_RunProtocolSave::save( dbP, request );
    failure                                 = US_RunProtocolSave::reportForResult( result );
@@ -7700,48 +7694,51 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  guid" << currProto->protoGUID;
 DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
 
 
-   // Now that we have protocol name,guid; save the Analysis Profile
-   // (with an atomic server, together with the protocol below)
-   const bool atomic = atomicProtocolSave();
-   saveAnalysisProfile( atomic );
-   mainw->aprofile_saved_as( previous_protocol ); // Also if the write below fails
+// Now that we have protocol name,guid; save the Analysis Profile
+// (with an atomic server, together with the protocol below)
+const bool atomic = atomicProtocolSave();
+saveAnalysisProfile( atomic );
+mainw->aprofile_saved_as( previous_protocol ); // Also if the write below fails
 
-   // us_xml string has to be cleared each time Protocol is saved
-   rpSubmt->us_xml.clear();
+// us_xml string has to be cleared each time Protocol is saved
+rpSubmt->us_xml.clear();
 
-   //Establish framework
-   qDebug() << "In saveRunProtocol(): GMP, R&D ? "
-	    << mainw->automode << ", " << mainw->usmode;
-   if ( mainw->automode && !mainw->usmode )
-     currProto->framework = "GMP";
-   else if ( mainw->usmode )
-     currProto->framework = "RD";
-   
-   QXmlStreamWriter xmlo( &rpSubmt->us_xml ); // Compose XML representation
-   xmlo.setAutoFormatting( true );
-   currProto->toXml( xmlo );
+//Establish framework
+qDebug() << "In saveRunProtocol(): GMP, R&D ? " << mainw->automode << ", " << mainw->usmode;
+if ( mainw->automode && !mainw->usmode )
+{
+   currProto->framework = "GMP";
+}
+else if ( mainw->usmode )
+{
+   currProto->framework = "RD";
+}
 
-
-   DbgLv( 1 ) << "EGUp:svRP:    guid" << currProto->protoGUID;
-   DbgLv( 1 ) << "EGUp:svRP:    xml(s)" << QString( rpSubmt->us_xml ).left( 100 );
-   int xe = rpSubmt->us_xml.length() - 101;
-   DbgLv( 1 ) << "EGUp:svRP:    xml(e)" << QString( rpSubmt->us_xml ).mid( xe );
+QXmlStreamWriter xmlo( &rpSubmt->us_xml ); // Compose XML representation
+xmlo.setAutoFormatting( true );
+currProto->toXml( xmlo );
 
 
-   // Save the new protocol to database and/or disk
-   std::unique_ptr<IUS_DB2> dbP      = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
-   bool                     fromdisk = US_Settings::debug_match( "protocolFromDisk" );
-   if ( fromdisk )
-   {
-      dbP.reset();
-   }
+DbgLv( 1 ) << "EGUp:svRP:    guid" << currProto->protoGUID;
+DbgLv( 1 ) << "EGUp:svRP:    xml(s)" << QString( rpSubmt->us_xml ).left( 100 );
+int xe = rpSubmt->us_xml.length() - 101;
+DbgLv( 1 ) << "EGUp:svRP:    xml(e)" << QString( rpSubmt->us_xml ).mid( xe );
+
+
+// Save the new protocol to database and/or disk
+std::unique_ptr<IUS_DB2> dbP      = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
+bool                     fromdisk = US_Settings::debug_match( "protocolFromDisk" );
+if ( fromdisk )
+{
+   dbP.reset();
+}
 
    DbgLv( 1 ) << "EGUp:svRP:   dbP" << dbP.get();
    // Always save the protocol to a local file
    int idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, nullptr );
 
    // Usually (database selected), we write an additional record to DB
-   if ( dbP != NULL && atomic )
+   if ( dbP != nullptr && atomic )
    {
       US_RunProtocolSave::Report failure;
       idProt = saveProtocolAtomic( dbP.get(), failure );
@@ -7751,7 +7748,7 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
          return save_aborted;
       }
    }
-   else if ( dbP != NULL )
+   else if ( dbP != nullptr )
    {
       idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, dbP.get() );
    }
@@ -8919,9 +8916,9 @@ void US_ExperGuiUpload::clearData_protDev()
       
       if ( status != US_DB2::OK )
        	{
-          const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
-          QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
-       	}
+            const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
+            QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
+         }
     }
 
   progress_msg->setValue( progress_msg->maximum() );
@@ -10272,36 +10269,44 @@ void US_ExperGuiUpload::cancel_reviewers( QMap< QString, QString >& protocol_det
 // Reads the signed-in person and builds the e-signature and status records of a GMP run
 bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest& request, bool devRun )
 {
-   QStringList oper_listList = rpRotor->operListAssign.split("\n");
-   QStringList rev_listList  = rpRotor->revListAssign.split("\n");
-   QStringList appr_listList = rpRotor->apprListAssign.split("\n");
-   QStringList sme_listList  = rpRotor->smeListAssign.split("\n");
+   QStringList oper_listList = rpRotor->operListAssign.split( "\n" );
+   QStringList rev_listList  = rpRotor->revListAssign.split( "\n" );
+   QStringList appr_listList = rpRotor->apprListAssign.split( "\n" );
+   QStringList sme_listList  = rpRotor->smeListAssign.split( "\n" );
 
-   QString operListJsonArray = "[";
-   QString revListJsonArray  = "[";
-   QString apprListJsonArray = "[";
-   QString smeListJsonArray  = "[";
+   QString     operListJsonArray = "[";
+   QString     revListJsonArray  = "[";
+   QString     apprListJsonArray = "[";
+   QString     smeListJsonArray  = "[";
 
    for ( int i = 0; i < oper_listList.size(); ++i )
+   {
       operListJsonArray += "\"" + oper_listList[i] + "\",";
+   }
    for ( int i = 0; i < rev_listList.size(); ++i )
+   {
       revListJsonArray += "\"" + rev_listList[i] + "\",";
+   }
    for ( int i = 0; i < appr_listList.size(); ++i )
+   {
       apprListJsonArray += "\"" + appr_listList[i] + "\",";
+   }
    for ( int i = 0; i < sme_listList.size(); ++i )
+   {
       smeListJsonArray += "\"" + sme_listList[i] + "\",";
+   }
 
-   operListJsonArray.chop(1);
-   revListJsonArray.chop(1);
-   apprListJsonArray.chop(1);
-   smeListJsonArray.chop(1);
+   operListJsonArray.chop( 1 );
+   revListJsonArray.chop( 1 );
+   apprListJsonArray.chop( 1 );
+   smeListJsonArray.chop( 1 );
    operListJsonArray += "]";
-   revListJsonArray  += "]";
+   revListJsonArray += "]";
    apprListJsonArray += "]";
-   smeListJsonArray  += "]";
+   smeListJsonArray += "]";
 
    qDebug() << "operListJsonArray -- " << operListJsonArray;
-   qDebug() << "revListJsonArray -- "  << revListJsonArray;
+   qDebug() << "revListJsonArray -- " << revListJsonArray;
    qDebug() << "apprListJsonArray -- " << apprListJsonArray;
    qDebug() << "smeListJsonArray -- " << smeListJsonArray;
 
@@ -10312,22 +10317,22 @@ bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest
    db->query( qry );
    if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
    {
-      QMessageBox::warning( this, tr( "New eSign Record Problem" ),
-                            tr( "The person creating the run could not be read:\n" ) + db->lastError() );
+      QMessageBox::warning(
+         this, tr( "New eSign Record Problem" ), tr( "The person creating the run could not be read:\n" ) + db->lastError() );
       return false;
    }
-   int     u_ID    = db->value( 0 ).toInt();
-   QString u_fname = db->value( 1 ).toString();
-   QString u_lname = db->value( 2 ).toString();
-   QString u_email = db->value( 4 ).toString();
-   int     u_level = db->value( 5 ).toInt();
+   int       u_ID    = db->value( 0 ).toInt();
+   QString   u_fname = db->value( 1 ).toString();
+   QString   u_lname = db->value( 2 ).toString();
+   QString   u_email = db->value( 4 ).toString();
+   int       u_level = db->value( 5 ).toInt();
 
-   QDateTime date = QDateTime::currentDateTime();
-   QString current_date = date.toString("MM-dd-yyyy hh:mm:ss");
+   QDateTime date         = QDateTime::currentDateTime();
+   QString   current_date = date.toString( "MM-dd-yyyy hh:mm:ss" );
 
-   QString logJsonFirstTime = "{\"Created by\":[{\"Person\":";
-   logJsonFirstTime += "\"" + QString::number(u_ID) + ". " + u_lname + ", " + u_fname +  "\",";
-   logJsonFirstTime += "\"timeDate\":\"" + current_date +  "\",";
+   QString   logJsonFirstTime = "{\"Created by\":[{\"Person\":";
+   logJsonFirstTime += "\"" + QString::number( u_ID ) + ". " + u_lname + ", " + u_fname + "\",";
+   logJsonFirstTime += "\"timeDate\":\"" + current_date + "\",";
    if ( devRun )
    {
       logJsonFirstTime += "\"Comment\": \"Created first time\"";
@@ -10335,13 +10340,13 @@ bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest
    else
    {
       logJsonFirstTime += "\"Comment\":\"";
-      logJsonFirstTime += "Operator(s):" + oper_listList.join(",") + ";";
-      logJsonFirstTime += "Reviewer(s):" + rev_listList.join(",") + ";";
-      logJsonFirstTime += "Approver(s):" + appr_listList.join(",");
+      logJsonFirstTime += "Operator(s):" + oper_listList.join( "," ) + ";";
+      logJsonFirstTime += "Reviewer(s):" + rev_listList.join( "," ) + ";";
+      logJsonFirstTime += "Approver(s):" + appr_listList.join( "," );
       logJsonFirstTime += "\"";
    }
    logJsonFirstTime += "}]}";
-   qDebug() << "logJsonFirstTimeJsonObject -- "  << logJsonFirstTime;
+   qDebug() << "logJsonFirstTimeJsonObject -- " << logJsonFirstTime;
 
    request.review.name      = request.details.value( "protocolName" );
    request.review.operators = operListJsonArray;
@@ -10354,13 +10359,13 @@ bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest
    QString createGMPRun_Json;
    createGMPRun_Json += "{ \"Person\": ";
    createGMPRun_Json += "[{";
-   createGMPRun_Json += "\"ID\":\""     + QString::number( u_ID )     + "\",";
-   createGMPRun_Json += "\"fname\":\""  + u_fname                     + "\",";
-   createGMPRun_Json += "\"lname\":\""  + u_lname                     + "\",";
-   createGMPRun_Json += "\"email\":\""  + u_email                     + "\",";
-   createGMPRun_Json += "\"level\":\""  + QString::number( u_level )  + "\"";
+   createGMPRun_Json += "\"ID\":\"" + QString::number( u_ID ) + "\",";
+   createGMPRun_Json += "\"fname\":\"" + u_fname + "\",";
+   createGMPRun_Json += "\"lname\":\"" + u_lname + "\",";
+   createGMPRun_Json += "\"email\":\"" + u_email + "\",";
+   createGMPRun_Json += "\"level\":\"" + QString::number( u_level ) + "\"";
    createGMPRun_Json += "}],";
-   createGMPRun_Json += "\"Comment\": \""   + gmp_submitter_map[ "Comment:" ]   + "\"";
+   createGMPRun_Json += "\"Comment\": \"" + gmp_submitter_map["Comment:"] + "\"";
    createGMPRun_Json += "}";
    request.statusJson = createGMPRun_Json;
 
@@ -10384,22 +10389,22 @@ bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest
 }
 
 // Creates the run and its records; protocol_details changes only when the run is stored.
-bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QString, QString >& protocol_details )
+bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap<QString, QString>& protocol_details )
 {
    // Check DB connection
    auto db = US_DBProvider::open();
 
    if ( db->lastErrno() != US_DB2::OK )
    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-                            tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+      QMessageBox::warning(
+         this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
       return false;
    }
 
    US_GmpRunSave::CreateRequest request = US_GmpRunSave::requestFor( variant, protocol_details );
 
    // eSign record and status, for a GMP run only
-   if ( !mainw->usmode || protocol_details[ "gmpRun" ] == "YES" )
+   if ( !mainw->usmode || protocol_details["gmpRun"] == "YES" )
    {
       if ( !fillGmpReview( db.get(), request, variant == US_GmpRunSave::ProtDev ) )
       {
@@ -10407,7 +10412,7 @@ bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QStr
       }
    }
 
-   const QString key = gmpRunKeys.keyFor( US_GmpRunSave::keyPayload( request ) );
+   const QString               key    = gmpRunKeys.keyFor( US_GmpRunSave::keyPayload( request ) );
    const US_GmpRunSave::Result result = US_GmpRunSave::create( db.get(), request, key );
    US_GmpRunSave::recordResult( result, protocol_details );
    qDebug() << "Generated AUTOFLOW ID : " << result.autoflowID;
@@ -10422,21 +10427,21 @@ bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QStr
 }
 
 // autoflow record for Data from Disk
-void US_ExperGuiUpload::add_autoflow_record_dataDisk( QMap< QString, QString> & protocol_details )
+void US_ExperGuiUpload::add_autoflow_record_dataDisk( QMap<QString, QString>& protocol_details )
 {
    createGmpRun( US_GmpRunSave::DataDisk, protocol_details );
 }
 
 // Standard autoflow record
-void US_ExperGuiUpload::add_autoflow_record( QMap< QString, QString> & protocol_details )
+void US_ExperGuiUpload::add_autoflow_record( QMap<QString, QString>& protocol_details )
 {
-   qDebug() << "GMPRUN FIELD: " << protocol_details[ "gmpRun" ];
+   qDebug() << "GMPRUN FIELD: " << protocol_details["gmpRun"];
 
    createGmpRun( US_GmpRunSave::Instrument, protocol_details );
 }
 
 // Add autoflow record for ProtocolDev
-void US_ExperGuiUpload::add_autoflow_record_protDev( QMap< QString, QString> & protocol_details )
+void US_ExperGuiUpload::add_autoflow_record_protDev( QMap<QString, QString>& protocol_details )
 {
    createGmpRun( US_GmpRunSave::ProtDev, protocol_details );
 }

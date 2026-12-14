@@ -716,26 +716,29 @@ void US_SelectItem::deleted()
        
        return;
      }
-   
-   // The revision the user is shown, so a protocol changed since then is not deleted
-   auto db   = US_DBProvider::open();
-   auto base = US_RecordDelete::readBase( db.get(), US_RecordDelete::Protocol, ProtID.toInt() );
 
-   int response = QMessageBox::question( this,
-					 tr( "Delete Protocol?" ),
-					 tr( "You have selected the following Protocol to delete:\n    \"" )
-					 + items[ ProtRow ][ 0 ] + tr( "\"\n\nProceed?" ),
-					 QMessageBox::Yes, QMessageBox::Cancel );
-   
-   if ( response != QMessageBox::Yes )
-     return;
+     // The revision the user is shown, so a protocol changed since then is not deleted
+     auto db   = US_DBProvider::open();
+     auto base = US_RecordDelete::readBase( db.get(), US_RecordDelete::Protocol, ProtID.toInt() );
 
-   const auto report = US_RecordDelete::deleteForDesktop( db.get(), US_RecordDelete::Protocol, ProtID.toInt(), &base );
+     int  response = QMessageBox::question( this,
+                                           tr( "Delete Protocol?" ),
+                                           tr( "You have selected the following Protocol to delete:\n    \"" ) + items[ProtRow][0] +
+                                              tr( "\"\n\nProceed?" ),
+                                           QMessageBox::Yes,
+                                           QMessageBox::Cancel );
 
-   if ( !report.deleted )
+     if ( response != QMessageBox::Yes )
      {
-       QMessageBox::warning( this, report.title, report.text );
-       return;
+        return;
+     }
+
+     const auto report = US_RecordDelete::deleteForDesktop( db.get(), US_RecordDelete::Protocol, ProtID.toInt(), &base );
+
+     if ( !report.deleted )
+     {
+        QMessageBox::warning( this, report.title, report.text );
+        return;
      }
 
    qDebug() << "Items.size() BEROFE deletion: " << items.size();

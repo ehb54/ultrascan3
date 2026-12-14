@@ -1,3 +1,4 @@
+//! \file test_us_project_delete.cpp
 // Deleting a project from the database reports the server's refusal and keeps the project.
 
 #include "mock_us_db2.h"
@@ -36,10 +37,13 @@ class ProjectDelete : public QtTestBase
 TEST_F( ProjectDelete, ADeletedProjectIsClearedAndReportedOk )
 {
    QStringList sent;
-   EXPECT_CALL( db, statusQuery( anyArgs() ) ).WillOnce( [&]( const QStringList& a ) {
-      sent = a;
-      return static_cast<int>( IUS_DB2::OK );
-   } );
+   EXPECT_CALL( db, statusQuery( anyArgs() ) )
+      .WillOnce(
+         [&]( const QStringList& a )
+         {
+            sent = a;
+            return static_cast<int>( IUS_DB2::OK );
+         } );
 
    QString error = "left over";
    EXPECT_EQ( IUS_DB2::OK, project.deleteFromDB( &db, &error ) );

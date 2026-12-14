@@ -4,9 +4,9 @@
 
 #include "us_buffer.h"
 #include "us_buffer_save.h"
-#include "us_record_delete.h"
 #include "us_extern.h"
 #include "us_help.h"
+#include "us_record_delete.h"
 #include "us_widgets.h"
 #include "us_widgets_dialog.h"
 
@@ -101,7 +101,7 @@ class US_GUI_EXTERN US_BufferGuiSelect: public US_Widgets
       QStringList   descriptions;
       QStringList   GUIDs;
       QStringList   bufferIDs;
-      US_RecordDelete::Base delete_base;   //!< The revision of the selected stored buffer, for the delete
+      US_RecordDelete::Base delete_base; //!< The revision of the selected stored buffer, for the delete
 
    private slots:
 

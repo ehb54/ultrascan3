@@ -3,11 +3,11 @@
 #define US_PROJECT_GUI_H
 
 #include "us_extern.h"
-#include "us_widgets.h"
-#include "us_widgets_dialog.h"
+#include "us_help.h"
 #include "us_project.h"
 #include "us_project_save.h"
-#include "us_help.h"
+#include "us_widgets.h"
+#include "us_widgets_dialog.h"
 
 /*! \class US_ProjectGuiGeneral
            This class forms the content of the general tab in the US_Project GUI.
@@ -381,10 +381,10 @@ class US_GUI_EXTERN US_ProjectGui : public US_WidgetsDialog
       QList< ProjectInfo >  info;      //!< Information to populate the project list widget
       int           investigatorID;    //!< Stores the ID of the current investigator
       US_Project    project;           //!< Stores all the information about the project
-      US_Project    loadedProject;     //!< The project as read from the database, the base of an edit
-      US_ProjectSave::Base loadedBase; //!< The owner and revision read with it
-      US_RecordDelete::Base deleteBase; //!< The revision of the selected stored project, for the delete
-   
+      US_Project                    loadedProject;     //!< The project as read from the database, the base of an edit
+      US_ProjectSave::Base          loadedBase;        //!< The owner and revision read with it
+      US_RecordDelete::Base         deleteBase;        //!< The revision of the selected stored project, for the delete
+
       QStringList   IDs;               //!< The IDs of the items in the project list
       QStringList   descriptions;      //!< The descriptions in the project list
       QStringList   GUIDs;             //!< The GUIDs of the items in the project list

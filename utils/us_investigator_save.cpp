@@ -1,3 +1,4 @@
+//! \file us_investigator_save.cpp
 #include "us_investigator_save.h"
 #include "us_capability.h"
 #include "us_db2.h"
@@ -7,15 +8,15 @@
 
 namespace
 {
-const QStringList kFields = { "fname", "lname", "address", "city", "state", "zip", "phone", "email", "organization" };
-const int         kWidth[] = { 30, 30, 255, 30, 20, 10, 24, 63, 45 };
+const QStringList kFields     = { "fname", "lname", "address", "city", "state", "zip", "phone", "email", "organization" };
+const int         kWidth[]    = { 30, 30, 255, 30, 20, 10, 24, 63, 45 };
 const int         kAdminLevel = 3;
 } // namespace
 
 int US_InvestigatorSave::maxLength( const QString& field )
 {
    const int at = kFields.indexOf( field );
-   return at < 0 ? 0 : kWidth[ at ];
+   return at < 0 ? 0 : kWidth[at];
 }
 
 QString US_InvestigatorSave::checkAuthority( int actorID, int actorLevel, int targetID )
@@ -85,10 +86,12 @@ US_InvestigatorSave::Status US_InvestigatorSave::statusFromOutcome( const QStrin
    return names.value( outcome, DbFailed );
 }
 
-US_InvestigatorSave::Result US_InvestigatorSave::save( IUS_DB2* db, const QString& guid, const QString& credential,
+US_InvestigatorSave::Result US_InvestigatorSave::save( IUS_DB2*       db,
+                                                       const QString& guid,
+                                                       const QString& credential,
                                                        const Request& request )
 {
-   Result result;
+   Result        result;
 
    const QString refusal = checkAuthority( request.actorID, request.actorLevel, request.targetID );
    if ( !refusal.isEmpty() )
@@ -132,8 +135,12 @@ US_InvestigatorSave::Result US_InvestigatorSave::save( IUS_DB2* db, const QStrin
    return result;
 }
 
-US_InvestigatorSave::Status US_InvestigatorSave::read( IUS_DB2* db, const QString& guid, const QString& credential,
-                                                       const QString& personGuid, Person& person, QString* error )
+US_InvestigatorSave::Status US_InvestigatorSave::read( IUS_DB2*       db,
+                                                       const QString& guid,
+                                                       const QString& credential,
+                                                       const QString& personGuid,
+                                                       Person&        person,
+                                                       QString*       error )
 {
    const QStringList args = { "get_investigator", personGuid };
    db->rawQuery( US_DB2::composeQuery( "CALL", args, guid, credential ) );
@@ -156,33 +163,40 @@ US_InvestigatorSave::Status US_InvestigatorSave::read( IUS_DB2* db, const QStrin
       return outcome == "NOT_FOUND" ? NotFound : ( outcome == "NOT_PERMITTED" ? NotPermitted : DbFailed );
    }
 
-   person            = Person();
-   person.personID   = db->value( 1 ).toInt();
-   person.fields[ "fname" ]        = db->value( 3 ).toString();
-   person.fields[ "lname" ]        = db->value( 4 ).toString();
-   person.fields[ "address" ]      = db->value( 5 ).toString();
-   person.fields[ "city" ]         = db->value( 6 ).toString();
-   person.fields[ "state" ]        = db->value( 7 ).toString();
-   person.fields[ "zip" ]          = db->value( 8 ).toString();
-   person.fields[ "phone" ]        = db->value( 9 ).toString();
-   person.fields[ "email" ]        = db->value( 10 ).toString();
-   person.fields[ "organization" ] = db->value( 11 ).toString();
-   person.revision = db->value( 12 ).toULongLong();
-   person.editable = db->value( 13 ).toInt() == 1;
+   person                        = Person();
+   person.personID               = db->value( 1 ).toInt();
+   person.fields["fname"]        = db->value( 3 ).toString();
+   person.fields["lname"]        = db->value( 4 ).toString();
+   person.fields["address"]      = db->value( 5 ).toString();
+   person.fields["city"]         = db->value( 6 ).toString();
+   person.fields["state"]        = db->value( 7 ).toString();
+   person.fields["zip"]          = db->value( 8 ).toString();
+   person.fields["phone"]        = db->value( 9 ).toString();
+   person.fields["email"]        = db->value( 10 ).toString();
+   person.fields["organization"] = db->value( 11 ).toString();
+   person.revision               = db->value( 12 ).toULongLong();
+   person.editable               = db->value( 13 ).toInt() == 1;
    return Saved;
 }
 
-US_InvestigatorSave::Mode US_InvestigatorSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+US_InvestigatorSave::Mode US_InvestigatorSave::modeFromCapabilities( bool                    queried,
+                                                                     const QString&          outcome,
+                                                                     const QList<Operation>& operations )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( "save_investigator", contractVersion ) } ) ? Atomic : Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_investigator", contractVersion ) } ) ? Atomic
+                                                                                                                         : Legacy;
 }
 
 US_InvestigatorSave::Mode US_InvestigatorSave::chooseMode( IUS_DB2* db )
 {
-   return US_Capability::query( db, "investigator_save_capabilities", { Operation( "save_investigator", contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query( db, "investigator_save_capabilities", { Operation( "save_investigator", contractVersion ) } )
+             ? Atomic
+             : Legacy;
 }
 
-US_InvestigatorSave::Base US_InvestigatorSave::readBase( IUS_DB2* db, const QString& guid, const QString& credential,
+US_InvestigatorSave::Base US_InvestigatorSave::readBase( IUS_DB2*       db,
+                                                         const QString& guid,
+                                                         const QString& credential,
                                                          const QString& personGuid )
 {
    Base base;
@@ -230,7 +244,8 @@ US_InvestigatorSave::Report US_InvestigatorSave::reportForResult( const Result& 
          report.text = QObject::tr( "You may change only your own record unless you are an administrator, so nothing was saved." );
          break;
       case KeyConflict:
-         report.text = QObject::tr( "This save was already used for other contents.\nSelect the investigator again and repeat the change." );
+         report.text =
+            QObject::tr( "This save was already used for other contents.\nSelect the investigator again and repeat the change." );
          break;
       case Unsupported:
          report.text = QObject::tr( "The database does not support this investigator save." );
@@ -245,9 +260,13 @@ US_InvestigatorSave::Report US_InvestigatorSave::reportForResult( const Result& 
    return report;
 }
 
-US_InvestigatorSave::Report US_InvestigatorSave::saveForDesktop( IUS_DB2* db, const QString& guid, const QString& credential,
-                                                                 const QString& personGuid, const Fields& entered, Base* base,
-                                                                 QString& requestKey )
+US_InvestigatorSave::Report US_InvestigatorSave::saveForDesktop( IUS_DB2*       db,
+                                                                 const QString& guid,
+                                                                 const QString& credential,
+                                                                 const QString& personGuid,
+                                                                 const Fields&  entered,
+                                                                 Base*          base,
+                                                                 QString&       requestKey )
 {
    const auto refuse = []( const QString& text, bool warning = false )
    {
@@ -316,7 +335,7 @@ US_InvestigatorSave::Report US_InvestigatorSave::saveForDesktop( IUS_DB2* db, co
       use.revision = result.revision;
       for ( auto it = changed.constBegin(); it != changed.constEnd(); ++it )
       {
-         use.fields[ it.key() ] = it.value();
+         use.fields[it.key()] = it.value();
       }
    }
    return reportForResult( result );

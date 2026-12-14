@@ -1,8 +1,9 @@
+//! \file us_data_delete.h
 #ifndef US_DATA_DELETE_H
 #define US_DATA_DELETE_H
 
-#include "us_extern.h"
 #include "ius_db2.h"
+#include "us_extern.h"
 
 //! Deletes of experiment data from the desktop: the per-record entries when the server has them, the legacy ones otherwise.
 class US_UTIL_EXTERN US_DataDelete
@@ -38,7 +39,7 @@ class US_UTIL_EXTERN US_DataDelete
             bool    deleted{ false };
             int     status{ 0 };
             QString title;
-            QString text;            //!< Empty when there is nothing to show.
+            QString text; //!< Empty when there is nothing to show.
       };
 
       //! The message for the status a delete procedure returned.
@@ -54,6 +55,9 @@ class US_UTIL_EXTERN US_DataDelete
       static Report deleteEdit( IUS_DB2* db, int editedDataID, const Capabilities& caps );
 
       //! True when a raw record delete on this server removes the whole run's raw data.
-      static bool rawDeleteRemovesWholeRun( const Capabilities& caps ) { return !caps.rawRecord; }
+      static bool   rawDeleteRemovesWholeRun( const Capabilities& caps )
+      {
+         return !caps.rawRecord;
+      }
 };
 #endif

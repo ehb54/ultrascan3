@@ -1,22 +1,29 @@
+//! \file us_run_import_save.cpp
 #include "us_run_import_save.h"
 #include "us_capability.h"
 #include "us_convertio.h"
 
-US_RunImportSave::Mode US_RunImportSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+US_RunImportSave::Mode US_RunImportSave::modeFromCapabilities( bool                    queried,
+                                                               const QString&          outcome,
+                                                               const QList<Operation>& operations )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( "replace_run_data_in_import", contractVersion ) } ) ? Atomic : Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "replace_run_data_in_import", contractVersion ) } )
+             ? Atomic
+             : Legacy;
 }
 
 US_RunImportSave::Mode US_RunImportSave::chooseMode( IUS_DB2* db )
 {
-   return US_Capability::query( db, "import_run_capabilities", { Operation( "replace_run_data_in_import", contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query( db, "import_run_capabilities", { Operation( "replace_run_data_in_import", contractVersion ) } )
+             ? Atomic
+             : Legacy;
 }
 
 US_RunImportSave::ReplaceResult US_RunImportSave::replaceRunData( IUS_DB2* db, int experimentID, qlonglong expectedRevision )
 {
    ReplaceResult result;
 
-   QStringList q;
+   QStringList   q;
    q << "replace_run_data_in_import" << QString::number( contractVersion ) << QString::number( experimentID )
      << ( expectedRevision < 0 ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) );
 
@@ -106,7 +113,10 @@ QString US_RunImportSave::messageForResult( const ReplaceResult& result )
    return QObject::tr( replaceFailedMessage ).arg( reason );
 }
 
-QString US_RunImportSave::writeRun( US_Experiment& experiment, QList<US_Convert::TripleInfo>& triples, const QString& dir, IUS_DB2* db )
+QString US_RunImportSave::writeRun( US_Experiment&                 experiment,
+                                    QList<US_Convert::TripleInfo>& triples,
+                                    const QString&                 dir,
+                                    IUS_DB2*                       db )
 {
    US_DB2Transaction transaction( db );
    QString           transactionError;
