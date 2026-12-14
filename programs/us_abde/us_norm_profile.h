@@ -129,6 +129,18 @@ class US_Norm_Profile : public US_Widgets
         //! out of the saved JSON.
         QMap< QString, QStringList > data_per_channel_selected_signals;
 
+        //! \brief channel (e.g. "2A") -> centerpiece sector angle in degrees
+        //! (abstractCenterpiece "angle", same source as US_Buoyancy's
+        //! alpha_centerpiece). 0 (or absent) means "unknown / non-sectoral":
+        //! trapz() then integrates the plain rectangular way (uncorrected).
+        QMap< QString, double > data_per_channel_alpha;
+
+        //! \brief Fill data_per_channel_alpha for all loaded channels by
+        //! DB lookup: runID/invID -> experiment -> cell/channel -> centerpiece
+        //! -> angle. Must run BEFORE the channel combobox is populated, since
+        //! that triggers the first trapz(). Logs and leaves angles at 0 on failure.
+        void load_centerpiece_angles( QMap<QString,QString>& protocol_details );
+
         //! \brief channel -> {"Analyte #1:":pretty_name, "Analyte #2:":pretty_name, "Buffer:":..}
         //! Set by US_ReporterGMP (which has DB/solution access) before ABDE plots are
         //! rendered, so plot legends can show human-readable analyte names instead of
