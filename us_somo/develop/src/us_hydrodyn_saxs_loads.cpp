@@ -1220,10 +1220,11 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
       map_sel_names[*it] = true;
    }
 
-   // check for scaling target
+   // check for scaling target (not for the extrapolation to zero concentration,
+   // scripted or not: it does not use one)
 
    QString scaling_target = "";
-   if ( qsl_sel_names.size() && !run_ift && !extrap_c0_script )
+   if ( qsl_sel_names.size() && !run_ift && !extrapolate_c0 )
    {
       set_scaling_target( scaling_target );
    }
