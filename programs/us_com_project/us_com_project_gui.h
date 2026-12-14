@@ -126,7 +126,7 @@ class US_InitDialogueGui : public US_WidgetsDialog
     QMap < QString, QString > read_autoflow_failed_record( QString );
     int                             list_all_autoflow_records( QList<QStringList>&, IUS_DB2* );
 
-    void                            read_optima_machines( IUS_DB2* = 0 );
+    void                            read_optima_machines( IUS_DB2* = nullptr );
     QList< QMap<QString, QString> > instruments;
     QMap<QString, QString> selectCurrentOptima( QString );
 
