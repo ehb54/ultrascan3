@@ -1,0 +1,195 @@
+# Quick checks for somo-dev: the grpy module tests, and SOMO's Qt 5 CMake
+# build with a batch run. Nothing here is required (somo-dev has no branch
+# protection), so a merge never waits on it. The build reuses a compiler
+# cache (ccache) saved by the last push to somo-dev, so a change that touches
+# a few files is back in minutes; without that cache it takes about 16.
+# The slower checks (the Qt 6 toolchain builds, macOS, CodeQL) run on main.
+name: "SOMO dev CI"
+
+# Only changes that can affect SOMO's build or the batch run.
+on:
+  push:
+    branches: [ somo-dev ]
+    paths:
+      - 'us_somo/**.h'
+      - 'us_somo/**.hpp'
+      - 'us_somo/**.c'
+      - 'us_somo/**.cpp'
+      - 'us_somo/**.xpm'
+      - 'us_somo/**.pro'
+      - 'us_somo/**.pri'
+      - 'us_somo/**CMakeLists.txt'
+      - 'us_somo/**CMakePresets.json'
+      - 'us_somo/**.cmake'
+      - 'us_somo/**.in'
+      - 'us_somo/add_to_bin/**'
+      - 'us_somo/etc/**'
+      - 'us_somo/develop/grpy/**'
+      - '.github/workflows/somo-dev-ci.yml'
+  pull_request:
+    branches: [ somo-dev ]
+    paths:
+      - 'us_somo/**.h'
+      - 'us_somo/**.hpp'
+      - 'us_somo/**.c'
+      - 'us_somo/**.cpp'
+      - 'us_somo/**.xpm'
+      - 'us_somo/**.pro'
+      - 'us_somo/**.pri'
+      - 'us_somo/**CMakeLists.txt'
+      - 'us_somo/**CMakePresets.json'
+      - 'us_somo/**.cmake'
+      - 'us_somo/**.in'
+      - 'us_somo/add_to_bin/**'
+      - 'us_somo/etc/**'
+      - 'us_somo/develop/grpy/**'
+      - '.github/workflows/somo-dev-ci.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name || github.run_id }}
+  cancel-in-progress: true
+
+# SOMO's batch run: bead models, P(r), I(q) and GRPY on one demo structure.
+# The first start in a new HOME installs SOMO's configuration and exits, so
+# the batch runs on the second.
+env:
+  SOMO_BATCH: |
+    threads 1
+    batch selectall
+    batch somo_o
+    batch prr
+    batch iqq
+    batch grpy
+    batch combineh
+    batch combinehname ci
+    batch saveparams
+    somo overwrite
+    batch overwrite
+    batch start
+    exit
+  # One cache entry, saved by pushes to somo-dev; pull requests into
+  # somo-dev restore it. prune-ccache deletes the older ones, so the entry
+  # stays small next to the repository's other caches.
+  CCACHE_KEY_PREFIX: somo-dev-ccache-qt5-
+
+jobs:
+  grpy:
+    name: grpy module tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run grpy module tests
+        working-directory: us_somo/develop/grpy/tests
+        run: ./run.sh
+
+  build-qt5:
+    name: Linux, SOMO (Qt 5.15.10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    # The image sets QTDIR and QWTDIR, which the qt5 preset reads.
+    container:
+      image: ehb1/usbuildtest:ubuntu22.04-qt5.15.10-qwt6.3.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Allow git to read the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install ccache (and CMake if missing)
+        run: |
+          apt-get update -qq
+          pkgs=ccache
+          command -v cmake >/dev/null || pkgs="$pkgs cmake"
+          apt-get install -y -qq $pkgs
+          ccache --version | head -1
+          {
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_MAXSIZE=1G"
+          } >> "$GITHUB_ENV"
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ env.CCACHE_KEY_PREFIX }}${{ github.sha }}
+          restore-keys: ${{ env.CCACHE_KEY_PREFIX }}
+
+      - name: Configure
+        working-directory: us_somo/develop
+        run: |
+          cmake --preset qt5 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        working-directory: us_somo/develop
+        run: |
+          ccache --zero-stats
+          cmake --build --preset qt5 -- -j$(nproc)
+          ccache --show-stats
+
+      # Saved before the batch run, so a batch failure keeps the cache.
+      - name: Save the compiler cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/somo-dev'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ env.CCACHE_KEY_PREFIX }}${{ github.sha }}
+
+      # The image sets ULTRASCAN=/ultrascan3, which SOMO would take as its
+      # system directory on its first start; unset, it uses its build tree.
+      - name: Run a batch from the build tree
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          unset ULTRASCAN
+          b=$GITHUB_WORKSPACE/us_somo/develop/build/qt5/bin/us3_somo
+          export HOME=$RUNNER_TEMP/somo-home
+          w=$RUNNER_TEMP/somo-run
+          mkdir -p $HOME $w
+          cp us_somo/somo/demo/1HEL.pdb $w/
+          printf '%s' "$SOMO_BATCH" > $w/batch.txt
+          cd $w
+          for i in 1 2; do
+            timeout 600 $b -I -g batch.txt 1HEL.pdb
+          done
+          grep -a 'Translational diffusion coefficient' $HOME/ultrascan/somo/ci.hydro_res
+
+  # Keeps only the cache entry this push saved.
+  prune-ccache:
+    name: Delete older compiler caches
+    needs: build-qt5
+    if: github.event_name == 'push' && github.ref == 'refs/heads/somo-dev'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete all but the newest entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEEP: ${{ env.CCACHE_KEY_PREFIX }}${{ github.sha }}
+        run: |
+          keys=$(gh cache list --key "$CCACHE_KEY_PREFIX" --limit 100 --json id,key --jq '.[] | "\(.id) \(.key)"')
+          printf '%s\n' "$keys"
+          # Delete nothing unless this push's entry is there.
+          if ! printf '%s\n' "$keys" | grep -q " $KEEP\$"; then
+            echo "no entry $KEEP; keeping the others"
+            exit 0
+          fi
+          printf '%s\n' "$keys" | while read -r id key; do
+            if [ -n "$id" ] && [ "$key" != "$KEEP" ]; then
+              gh cache delete "$id"
+              echo "deleted $key"
+            fi
+          done
