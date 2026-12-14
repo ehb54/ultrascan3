@@ -999,17 +999,19 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       void    submitExperiment_confirm_protDev( void );  // Submit the experiment when US_ProtDev
   void    submitExperiment_confirm_dataDisk( void );
       void    clearData_protDev( void );
- 
-      void    read_optima_machines( US_DB2* = 0 );
+
+      void    read_optima_machines( IUS_DB2* = nullptr );
       void    submitExperiment( void );  // Submit the experiment
       void    submitExperiment_protDev( void );  // Submit the experiment when US_ProtDev
       void    submitExperiment_dataDisk( void );  
       bool    saveRunProtocol ( void );  // Save the Run Protocol
+      //! \brief Whether the profile can be saved; shows a message if not
+      bool    check_aprofile();
       bool    readAProfileBasicParms( QXmlStreamReader&, QMap<QString, QString>& );
 
       void    saveReports ( US_AnaProfile* );  // Save the Reports
       int     writeReportToDB( QString, US_ReportGMP ); //Write ReportItems && Parent Report
-      int     writeReportItemToDB( US_DB2*, QString, int, US_ReportGMP::ReportItem ); 
+      int     writeReportItemToDB( IUS_DB2*, QString, int, US_ReportGMP::ReportItem );
 
       void    saveAnalysisProfile ( void );  // Save the Analysis Profile
   
@@ -1238,6 +1240,9 @@ class US_ExperimentMain : public US_Widgets
       void enable_data_disk_only();
 
       US_AnaProfile* get_aprofile( void );
+      //! \brief Whether the profile belongs to the current protocol
+      bool                    aprofile_usable();
+      void                    aprofile_saved_as( const US_RunProtocol& previous );
       US_AnaProfile* get_aprofile_loaded( void );
       void set_loadAProf ( US_AnaProfile );
       QMap< QString, QString> get_all_solution_names( void );

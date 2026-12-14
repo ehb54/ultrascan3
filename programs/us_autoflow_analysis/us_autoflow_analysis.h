@@ -2,11 +2,11 @@
 #ifndef US_ANALYSIS_AUTO_H
 #define US_ANALYSIS_AUTO_H
 
-#include "../us_analysis_profile/us_analysis_profile.h"
 #include "../us_fit_meniscus/us_fit_meniscus.h"
 #include "../us_mwl_species_fit/us_load_run_noise.h"
 #include "../us_mwl_species_fit/us_mwl_sf_plot3d.h"
 #include "../us_mwl_species_fit/us_mwl_species_fit.h"
+#include "us_ana_profile_loader.h"
 #include "us_convert.h"
 #include "us_convert_gui.h"
 #include "us_convertio.h"
@@ -62,16 +62,15 @@ class US_Analysis_auto : public US_Widgets
          */
       US_Analysis_auto();
 
-      US_MwlSpeciesFit*               sdiag;
+      US_MwlSpeciesFit*               sdiag = nullptr;
       US_ConvertGui*                  sdiag_convert;
       US_Norm_Profile*                sdiag_norm_profile;
-      US_MwlSpeciesSim*               sdiag_mwlsim;
       US_Edit*                        sdiag_edit;
-      bool                            velmwl_fit_open;
-      US_2dsa*                        sdiag_2dsa;  //!< Current channel's headless 2DSA-IT widget
-                                                   //!< (VEL-MWL post-processing).
-      bool                            twodsa_open; //!< True while sdiag_2dsa is live (mirrors
-                                                   //!< velmwl_fit_open).
+      bool                            velmwl_fit_open = false;
+      US_2dsa*                        sdiag_2dsa      = nullptr; //!< Current channel's headless 2DSA-IT widget
+                                                                 //!< (VEL-MWL post-processing).
+      bool                            twodsa_open     = false;   //!< True while sdiag_2dsa is live (mirrors
+                                                                 //!< velmwl_fit_open).
 
       QTreeWidget*                    treeWidget;            /**< Tree widget for displaying analysis data. */
       QMap<QString, QTreeWidgetItem*> topItem;               /**< Top-level items in the tree widget. */
@@ -125,6 +124,11 @@ class US_Analysis_auto : public US_Widgets
                    indication that 2DSA-IT processing is under way. */
 
    private:
+      friend class US_AutoflowProfileRefusalTest;
+
+      void                           abort_profile_setup( bool initializing );
+      bool                           twodsa_profile_ready = false;
+
       QVector<US_DataIO::RawData>    rawData;     /**< Vector of raw data. */
       QVector<US_DataIO::EditedData> editedData;  /**< Vector of edited data. */
       QVector<SP_SPEEDPROFILE>       speed_steps; /**< Vector of speed profiles. */
@@ -271,8 +275,7 @@ class US_Analysis_auto : public US_Widgets
       //! \brief This run's 2DSA Analysis-Profile settings (grid
       //! limits/points per channel) -- loaded once in process_
       //! velmwl_after_all_channels_decided() via the same
-      //! US_AnalysisProfileGui::inherit_protocol() pattern
-      //! US_ReporterGMP uses (constructed, never shown), and
+      //! US_AnaProfileLoader US_ReporterGMP uses, and
       //! consulted per-channel by start_next_2dsa_channel() to
       //! populate protocol_details_at_analysis_2dsa's s_min/s_max/
       //! s_grpts/k_min/k_max/k_grpts before each channel's US_2dsa
@@ -400,7 +403,7 @@ class US_Analysis_auto : public US_Widgets
              * @param analysisID Analysis ID.
              * @return A map of the autoflow analysis record.
              */
-      QMap<QString, QString>                read_autoflowAnalysis_record( US_DB2*, const QString& );
+      QMap<QString, QString>                read_autoflowAnalysis_record( IUS_DB2*, const QString& );
 
       /**
              * @brief Reads the autoflow analysis history record from the database.
@@ -408,7 +411,7 @@ class US_Analysis_auto : public US_Widgets
              * @param analysisID Analysis ID.
              * @return A map of the autoflow analysis history record.
              */
-      QMap<QString, QString>                read_autoflowAnalysisHistory_record( US_DB2*, const QString& );
+      QMap<QString, QString>                read_autoflowAnalysisHistory_record( IUS_DB2*, const QString& );
 
       /**
              * @brief Retrieves investigator information from the database.
@@ -416,8 +419,8 @@ class US_Analysis_auto : public US_Widgets
              * @param invID Investigator ID.
              * @return A map of the investigator information.
              */
-      QMap<QString, QString>                get_investigator_info( US_DB2*, const QString& );
-      QMap<QString, QString>                get_abdeAnalysis_info( US_DB2*, const QString& );
+      QMap<QString, QString>                get_investigator_info( IUS_DB2*, const QString& );
+      QMap<QString, QString>                get_abdeAnalysis_info( IUS_DB2*, const QString& );
 
       /**
              * @brief Scans the database for analysis data.
@@ -506,7 +509,7 @@ class US_Analysis_auto : public US_Widgets
              * @param db Pointer to the database.
              * @param analysisIDs List of analysis IDs.
              */
-      void                                  update_autoflowAnalysis_status_at_fitmen( US_DB2*, const QStringList& );
+      void                                  update_autoflowAnalysis_status_at_fitmen( IUS_DB2*, const QStringList& );
 
       /**
              * @brief Records or updates the analysis meniscus status in the database.
@@ -514,7 +517,7 @@ class US_Analysis_auto : public US_Widgets
              * @param analysisID The analysis ID.
              * @param status The status to update.
              */
-      void                                  record_or_update_analysis_meniscus_status( US_DB2*, QString, QString );
+      void                                  record_or_update_analysis_meniscus_status( IUS_DB2*, QString, QString );
 
       /**
              * @brief Records or updates the analysis cancel status in the database.
@@ -523,21 +526,21 @@ class US_Analysis_auto : public US_Widgets
              * @param status The status to update.
              * @param reason The reason for the cancellation.
              */
-      void                                  record_or_update_analysis_cancel_status( US_DB2*, QString, QString, QString );
+      void                                  record_or_update_analysis_cancel_status( IUS_DB2*, QString, QString, QString );
 
       /**
              * @brief Updates the autoflow analysis upon deletion of a record.
              * @param db Pointer to the database.
              * @param analysisID The analysis ID.
              */
-      void                                  update_autoflowAnalysis_uponDeletion( US_DB2*, const QString& );
+      void                                  update_autoflowAnalysis_uponDeletion( IUS_DB2*, const QString& );
 
       /**
              * @brief Updates the autoflow analysis upon deletion of other wavelengths.
              * @param db Pointer to the database.
              * @param analysisIDs List of analysis IDs.
              */
-      void                                  update_autoflowAnalysis_uponDeletion_other_wvl( US_DB2*, const QStringList& );
+      void                                  update_autoflowAnalysis_uponDeletion_other_wvl( IUS_DB2*, const QStringList& );
 
       /**
              * @brief Loads the data from the given map.
