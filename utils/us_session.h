@@ -123,6 +123,9 @@ class US_UTIL_EXTERN US_Session
       [[nodiscard]] Result     confirm( const QString& reason, const QString& candidate ) const;
 
       //! \brief Whether a candidate matches the stored master password.
+      //! The hash covers Latin-1 bytes, with '?' for every other character, so
+      //! a candidate with '?' or characters outside Latin-1 also needs every
+      //! saved AES-GCM database password, if there are any, to decrypt with it.
       [[nodiscard]] bool       matches( const QString& candidate ) const;
 
       //! \brief Store a new master password and cache it.
