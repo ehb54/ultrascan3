@@ -1,0 +1,109 @@
+name: "Set up UltraScan3 dependency toolchain"
+description: >-
+  Configure git safe.directory, macOS arm64 CMake pin, pinned vcpkg binary
+  cache resolution, and optional vcpkg / HPC environment setup.
+
+inputs:
+  hpc:
+    description: "Install Linux MPI prerequisites and export HPC environment variables (true | false)"
+    required: false
+    default: "false"
+  export_vcpkg_env:
+    description: "Export VCPKG_ROOT, VCPKG_BINARY_SOURCES, and VCPKG_INSTALL_OPTIONS on non-Windows (true | false)"
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Configure git safe directory
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        set -euo pipefail
+        git config --global --add safe.directory "${GITHUB_WORKSPACE:-$PWD}"
+
+    - name: Pin CMake for macOS arm64
+      if: runner.os == 'macOS' && runner.arch == 'ARM64'
+      shell: bash
+      run: |
+        # Keep vcpkg's CMake ABI input compatible with the pinned arm64 cache.
+        set -euo pipefail
+        dir="$(mktemp -d "$RUNNER_TEMP/cmake-4.5.0.XXXXXX")"
+        archive="$dir/cmake.tar.gz"
+        curl -fsSL --retry 3 \
+          https://github.com/Kitware/CMake/releases/download/v4.5.0/cmake-4.5.0-macos-universal.tar.gz \
+          -o "$archive"
+        printf '%s  %s\n' \
+          a645d69fd21e521759cc0c64e7c60462d43faf0c7214ac05f75c80f7c5037dde \
+          "$archive" | shasum -a 256 -c -
+        tar -xzf "$archive" -C "$dir"
+        cmake="$(find "$dir" -path '*/CMake.app/Contents/bin/cmake' -print -quit)"
+        test -x "$cmake"
+        "$cmake" --version
+        dirname "$cmake" >> "$GITHUB_PATH"
+
+    - name: Resolve dependency toolchain
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        chmod +x scripts/fetch-toolchain.sh
+        scripts/fetch-toolchain.sh --github-env
+
+    - name: Resolve dependency toolchain (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: ./scripts/fetch-toolchain.ps1 -GitHubEnv
+
+    - name: Report toolchain
+      shell: bash
+      run: |
+        echo "US3_VCPKG_CACHE=${US3_VCPKG_CACHE:-<unset>}"
+        if [ -n "${US3_VCPKG_CACHE:-}" ] && [ -d "$US3_VCPKG_CACHE" ]; then
+          echo "cached packages: $(find "$US3_VCPKG_CACHE" -name '*.zip' | wc -l | tr -d ' ')"
+          du -sh "$US3_VCPKG_CACHE" 2>/dev/null || true
+        fi
+        # Set by fetch-toolchain for container targets only; see build.sh.
+        if [ "${US3_REQUIRE_BINARY_CACHE:-false}" = "true" ]; then
+          echo "binary cache: ENFORCED (a miss fails the build)"
+        else
+          echo "binary cache: advisory (a miss falls back to a source build)"
+        fi
+
+    - name: Export vcpkg environment
+      if: inputs.export_vcpkg_env == 'true' && runner.os != 'Windows'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # US3_VCPKG_ROOT is set via ENV in the Linux toolchain Dockerfiles.
+        if [ -n "${US3_VCPKG_ROOT:-}" ]; then
+          echo "VCPKG_ROOT=${US3_VCPKG_ROOT}" >> "$GITHUB_ENV"
+        fi
+        if [ -n "${US3_VCPKG_CACHE:-}" ]; then
+          if [ "${US3_REQUIRE_BINARY_CACHE:-false}" = "true" ]; then
+            echo "VCPKG_BINARY_SOURCES=clear;files,${US3_VCPKG_CACHE},read" >> "$GITHUB_ENV"
+            echo "VCPKG_INSTALL_OPTIONS=--clean-after-build;--only-binarycaching" >> "$GITHUB_ENV"
+          else
+            echo "VCPKG_BINARY_SOURCES=clear;files,${US3_VCPKG_CACHE},readwrite" >> "$GITHUB_ENV"
+            echo "VCPKG_INSTALL_OPTIONS=--clean-after-build" >> "$GITHUB_ENV"
+          fi
+        fi
+
+    - name: Bootstrap Linux HPC OpenMPI
+      if: inputs.hpc == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        chmod +x scripts/bootstrap-linux.sh
+        bash scripts/bootstrap-linux.sh --hpc
+        if [ -d /usr/lib64/openmpi/bin ]; then
+          echo "/usr/lib64/openmpi/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=/usr/lib64/openmpi/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=/usr/lib64/openmpi/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}" >> "$GITHUB_ENV"
+          echo "MPI_CXX_COMPILER=/usr/lib64/openmpi/bin/mpicxx" >> "$GITHUB_ENV"
+        fi

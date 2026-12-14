@@ -17,6 +17,24 @@ if(VCPKG_TARGET_IS_ANDROID)
         endif()
         set(ANDROID_SDK_ROOT "$ENV{ANDROID_HOME}")
     endif()
+
+    # The SDK platform for compiling Java code. Like Qt: its default if installed, else the newest one.
+    # It is passed explicitly so that Qt and the Gradle setup of vcpkg-qt-android-gradle agree on it.
+    if(NOT QT_ANDROID_API_USED_FOR_JAVA)
+        set(QT_ANDROID_API_USED_FOR_JAVA "android-37.0")
+        if(NOT EXISTS "${ANDROID_SDK_ROOT}/platforms/${QT_ANDROID_API_USED_FOR_JAVA}/android.jar")
+            file(GLOB android_platforms LIST_DIRECTORIES true RELATIVE "${ANDROID_SDK_ROOT}/platforms"
+                "${ANDROID_SDK_ROOT}/platforms/android-*")
+            list(FILTER android_platforms INCLUDE REGEX "^android-[0-9]+(\\.[0-9]+)?$")
+            list(SORT android_platforms COMPARE NATURAL ORDER DESCENDING)
+            foreach(android_platform IN LISTS android_platforms)
+                if(EXISTS "${ANDROID_SDK_ROOT}/platforms/${android_platform}/android.jar")
+                    set(QT_ANDROID_API_USED_FOR_JAVA "${android_platform}")
+                    break()
+                endif()
+            endforeach()
+        endif()
+    endif()
 endif()
 
 function(qt_download_submodule_impl)
@@ -60,6 +78,40 @@ function(qt_download_submodule_impl)
             if(NOT EXISTS "${SOURCE_PATH}/src/3rdparty/gn")
                 file(RENAME "${SOURCE_PATH_WEBENGINE}/gn" "${SOURCE_PATH}/src/3rdparty/gn")
             endif()
+        endif()
+    elseif("${_qarg_SUBMODULE}" IN_LIST QT_FROM_GITHUB_REF)
+        if(PORT STREQUAL "qtwebengine")
+            vcpkg_from_github(
+                OUT_SOURCE_PATH SOURCE_PATH
+                REPO "qt/${_qarg_SUBMODULE}"
+                REF "${${_qarg_SUBMODULE}_REF}"
+                SHA512 "${${_qarg_SUBMODULE}_HASH}"
+                HEAD_REF dev
+            )
+            # Patches touch the chromium submodule, so they are applied after merging it.
+            if(NOT EXISTS "${SOURCE_PATH}/src/3rdparty/chromium")
+                vcpkg_from_github(
+                    OUT_SOURCE_PATH SOURCE_PATH_WEBENGINE
+                    REPO qt/qtwebengine-chromium
+                    REF "${${PORT}_chromium_REF}"
+                    SHA512 "${${PORT}_chromium_HASH}"
+                    HEAD_REF "${${PORT}_chromium_HEAD_REF}"
+                )
+                file(MAKE_DIRECTORY "${SOURCE_PATH}/src/3rdparty")
+                file(RENAME "${SOURCE_PATH_WEBENGINE}/chromium" "${SOURCE_PATH}/src/3rdparty/chromium")
+                file(RENAME "${SOURCE_PATH_WEBENGINE}/gn" "${SOURCE_PATH}/src/3rdparty/gn")
+                file(REMOVE_RECURSE "${SOURCE_PATH_WEBENGINE}")
+                vcpkg_apply_patches(SOURCE_PATH "${SOURCE_PATH}" PATCHES ${_qarg_PATCHES})
+            endif()
+        else()
+            vcpkg_from_github(
+                OUT_SOURCE_PATH SOURCE_PATH
+                REPO "qt/${_qarg_SUBMODULE}"
+                REF "${${_qarg_SUBMODULE}_REF}"
+                SHA512 "${${_qarg_SUBMODULE}_HASH}"
+                HEAD_REF dev
+                PATCHES ${_qarg_PATCHES}
+            )
         endif()
     else()
         if(VCPKG_USE_HEAD_VERSION)
@@ -143,11 +195,26 @@ function(qt_cmake_configure)
     list(APPEND _qarg_OPTIONS "-DQT_NO_FORCE_SET_CMAKE_BUILD_TYPE:BOOL=ON")
 
     if(VCPKG_TARGET_IS_ANDROID)
-        list(APPEND _qarg_OPTIONS "-DANDROID_SDK_ROOT=${ANDROID_SDK_ROOT}")
+        list(APPEND _qarg_OPTIONS
+            "-DANDROID_SDK_ROOT=${ANDROID_SDK_ROOT}"
+            "-DQT_ANDROID_API_USED_FOR_JAVA=${QT_ANDROID_API_USED_FOR_JAVA}"
+        )
+        list(APPEND _qarg_OPTIONS_MAYBE_UNUSED QT_ANDROID_API_USED_FOR_JAVA)
     endif()
+
+    # SBOM steps other than writing the SPDX tag:value document (CycloneDX, SPDX JSON, SPDX verification)
+    # depend on Python packages found on the build machine. Keep them off by default; triplets can opt in
+    # via VCPKG_CMAKE_CONFIGURE_OPTIONS.
+    list(APPEND _qarg_OPTIONS
+        "-DQT_SBOM_GENERATE_CYDX_V1_6:BOOL=OFF"
+        "-DQT_SBOM_GENERATE_SPDX_V2_JSON:BOOL=OFF"
+        "-DQT_SBOM_VERIFY_SPDX_V2:BOOL=OFF"
+    )
 
     if(NOT PORT MATCHES "qtbase")
         list(APPEND _qarg_OPTIONS "-DQT_MKSPECS_DIR:PATH=${CURRENT_HOST_INSTALLED_DIR}/share/Qt6/mkspecs")
+        # For CycloneDX opt-in: qtbase moves qt_cyclonedx_generator.py to tools/Qt6/bin
+        list(APPEND _qarg_OPTIONS "-DQT_CYCLONE_DX_GENERATOR_SCRIPT_PATH:FILEPATH=${CURRENT_INSTALLED_DIR}/tools/Qt6/bin/qt_cyclonedx_generator.py")
     endif()
 
     if(NOT DEFINED VCPKG_OSX_DEPLOYMENT_TARGET)
@@ -162,7 +229,7 @@ function(qt_cmake_configure)
             -DQT_FORCE_WARN_APPLE_SDK_AND_XCODE_CHECK=ON
             -DQT_NO_FORCE_SET_CMAKE_BUILD_TYPE:BOOL=ON
             -DQT_USE_DEFAULT_CMAKE_OPTIMIZATION_FLAGS:BOOL=ON # We don't want Qt to mess with users toolchain settings.
-            -DCMAKE_FIND_PACKAGE_TARGETS_GLOBAL=ON # Because Qt doesn't correctly scope find_package calls. 
+            -DCMAKE_FIND_PACKAGE_TARGETS_GLOBAL=ON # Because Qt doesn't correctly scope find_package calls.
             #-DQT_HOST_PATH=<somepath> # For crosscompiling
             #-DQT_PLATFORM_DEFINITION_DIR=mkspecs/win32-msvc
             #-DQT_QMAKE_TARGET_MKSPEC=win32-msvc
@@ -176,6 +243,7 @@ function(qt_cmake_configure)
             -DINSTALL_PLUGINSDIR:STRING=${qt_plugindir}
             -DINSTALL_QMLDIR:STRING=${qt_qmldir}
             ${_qarg_OPTIONS}
+            "-DQT_TOOLCHAIN_RELOCATABLE_INSTALL_PREFIX:STRING=${CURRENT_INSTALLED_DIR}"
         OPTIONS_RELEASE
             ${_qarg_OPTIONS_RELEASE}
             -DINSTALL_DOCDIR:STRING=doc/${QT6_DIRECTORY_PREFIX}
@@ -183,6 +251,7 @@ function(qt_cmake_configure)
             -DINSTALL_DESCRIPTIONSDIR:STRING=share/Qt6/modules
             -DINSTALL_MKSPECSDIR:STRING=share/Qt6/mkspecs
             -DINSTALL_TRANSLATIONSDIR:STRING=translations/${QT6_DIRECTORY_PREFIX}
+            -DINSTALL_CMAKEDIR:STRING=share
         OPTIONS_DEBUG
             # -DFEATURE_debug:BOOL=ON only needed by qtbase and auto detected?
             -DINSTALL_DOCDIR:STRING=../doc/${QT6_DIRECTORY_PREFIX}
@@ -190,6 +259,7 @@ function(qt_cmake_configure)
             -DINSTALL_TRANSLATIONSDIR:STRING=../translations/${QT6_DIRECTORY_PREFIX}
             -DINSTALL_DESCRIPTIONSDIR:STRING=../share/Qt6/modules
             -DINSTALL_MKSPECSDIR:STRING=../share/Qt6/mkspecs
+            -DINSTALL_CMAKEDIR:STRING=share
             ${_qarg_OPTIONS_DEBUG}
         MAYBE_UNUSED_VARIABLES
             INSTALL_BINDIR
@@ -204,6 +274,8 @@ function(qt_cmake_configure)
             QT_SYNCQT
             QT_NO_FORCE_SET_CMAKE_BUILD_TYPE
             QT_FORCE_WARN_APPLE_SDK_AND_XCODE_CHECK
+            QT_TOOLCHAIN_RELOCATABLE_INSTALL_PREFIX
+            QT_CYCLONE_DX_GENERATOR_SCRIPT_PATH # Only used when CycloneDX SBOM generation is enabled
             ${_qarg_OPTIONS_MAYBE_UNUSED}
             INPUT_bundled_xcb_xinput
             INPUT_freetype
@@ -268,11 +340,11 @@ function(qt_fixup_and_cleanup)
     foreach(_comp IN LISTS COMPONENTS)
         if(EXISTS "${CURRENT_PACKAGES_DIR}/share/Qt6${_comp}")
             vcpkg_cmake_config_fixup(PACKAGE_NAME "Qt6${_comp}" CONFIG_PATH "share/Qt6${_comp}" TOOLS_PATH "tools/Qt6/bin")
-            # Would rather put it into share/cmake as before but the import_prefix correction in vcpkg_cmake_config_fixup is working against that.
         else()
             message(STATUS "WARNING: Qt component ${_comp} not found/built!")
         endif()
     endforeach()
+
     #fix debug plugin paths (should probably be fixed in vcpkg_cmake_config_fixup)
     file(GLOB_RECURSE DEBUG_CMAKE_TARGETS "${CURRENT_PACKAGES_DIR}/share/**/*Targets-debug.cmake")
     debug_message("DEBUG_CMAKE_TARGETS:${DEBUG_CMAKE_TARGETS}")
@@ -326,9 +398,8 @@ function(qt_fixup_and_cleanup)
             endif()
         endforeach()
     endif()
-    file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/lib/cmake/"
+    file(REMOVE_RECURSE
                         "${CURRENT_PACKAGES_DIR}/debug/share"
-                        "${CURRENT_PACKAGES_DIR}/lib/cmake/"
                         "${CURRENT_PACKAGES_DIR}/debug/include"
                         )
 
@@ -360,6 +431,23 @@ function(qt_install_submodule)
         # It requires libc++_shared, cf. <qtbase>/cmake/QtPlatformAndroid.cmake
         # and https://developer.android.com/ndk/guides/cpp-support#sr
         vcpkg_check_linkage(ONLY_DYNAMIC_LIBRARY)
+
+        # Qt builds its Java parts with Gradle, which must not download anything.
+        if(COMMAND vcpkg_qt_android_gradle_setup)
+            vcpkg_qt_android_gradle_setup(SOURCE_PATH "${SOURCE_PATH}" SDK_ROOT "${ANDROID_SDK_ROOT}"
+                COMPILE_SDK "${QT_ANDROID_API_USED_FOR_JAVA}")
+        else()
+            file(GLOB_RECURSE gradle_files LIST_DIRECTORIES false "${SOURCE_PATH}/src/*.gradle")
+            foreach(gradle_file IN LISTS gradle_files)
+                get_filename_component(gradle_project "${gradle_file}" DIRECTORY)
+                if(gradle_file MATCHES "/settings\\.gradle$"
+                    AND EXISTS "${gradle_project}/gradle/libs.versions.toml"
+                    AND NOT gradle_project MATCHES "/templates(/|$)")
+                    message(FATAL_ERROR "${PORT} builds Android JARs with Gradle and requires the dependency "
+                        "{ \"name\": \"vcpkg-qt-android-gradle\", \"host\": true, \"platform\": \"android\" }.")
+                endif()
+            endforeach()
+        endif()
     endif()
 
     if(_qis_DISABLE_NINJA)

@@ -21,6 +21,7 @@ win32 {
 # progressed to a point where us_femglobal can be removed
 
 HEADERS      = us_ana_profile.h   \
+               us_ana_profile_loader.h \
                us_analyte.h       \
                us_archive.h       \
                us_astfem_math.h   \
@@ -41,6 +42,7 @@ HEADERS      = us_ana_profile.h   \
                us_dataIO.h        \
                us_datafiles.h     \
                us_db2.h           \
+               us_debug_text.h    \
                us_dmga_constr.h   \
                us_eprofile.h      \
                us_experiment.h  \
@@ -68,6 +70,7 @@ HEADERS      = us_ana_profile.h   \
                us_session.h       \
                us_settings.h      \
                us_sim_cli.h       \
+               us_sim_input_loader.h \
                us_sim_inputs.h    \
                us_sim_optics.h    \
                us_sim_record.h    \
@@ -90,6 +93,7 @@ HEADERS      = us_ana_profile.h   \
                us_utils_qt.h      
          
 SOURCES      = us_ana_profile.cpp   \
+               us_ana_profile_loader.cpp \
                us_analyte.cpp       \
                us_archive.cpp       \
                us_astfem_math.cpp   \
@@ -110,6 +114,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_dataIO.cpp        \
                us_datafiles.cpp     \
                us_db2.cpp           \
+               us_debug_text.cpp    \
                us_dmga_constr.cpp   \
                us_eprofile.cpp      \
                us_experiment.cpp  \
@@ -136,6 +141,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_run_protocol.cpp  \
                us_session.cpp       \
                us_settings.cpp      \
+               us_sim_input_loader.cpp \
                us_sim_cli.cpp       \
                us_sim_inputs.cpp    \
                us_sim_optics.cpp    \
@@ -172,3 +178,9 @@ contains( DEFINES, NO_DB ) {
    INCLUDE      += -I$${MPIPATH}/include
 }
 
+!isEmpty( US3_DEFAULT_DEBUG_TEXT ) {
+   # qmake splits whitespace-separated tokens into separate DEFINES; use
+   # comma-separated key=value entries without spaces here, or place
+   # space-separated entries in etc/us3_debug_defaults instead.
+   DEFINES      += US3_DEFAULT_DEBUG_TEXT=$$US3_DEFAULT_DEBUG_TEXT
+}

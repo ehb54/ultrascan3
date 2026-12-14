@@ -77,7 +77,7 @@ TEST( US_MPI_JobConfig, Lims2dsaJob )
    EXPECT_FALSE( p.contains( "ytype" ) );    // No buckets
    EXPECT_EQ( config.debug_level(), 0 );
    EXPECT_FALSE( config.debug_timings() );
-   EXPECT_EQ( config.debug_text(), QStringList( "" ) );
+   EXPECT_TRUE( config.debug_text().isEmpty() );
    EXPECT_TRUE( config.buckets.isEmpty() );
 
    ASSERT_EQ( config.datasets.size(), 1 );
@@ -646,16 +646,70 @@ TEST( US_MPI_JobConfig, DatasetCount )
 
 TEST( US_MPI_JobConfig, DebugValues )
 {
-   Config config = parse( job( "<debug_text value=\"SetSpeedLowA=100, base_sig 0.3,flag, base_sig2 5\"/>" ) );
+   Config config = parse( job( "<debug_text value=\"SetSpeedLowA=100, base_sig 0.3,flag, base_sig2 5, SimFloat = on\"/>" ) );
    bool   found  = false;
    EXPECT_EQ( config.debug_value( "SetSpeedLowA", &found ), "100" );
    EXPECT_TRUE( found );
+   EXPECT_EQ( config.debug_value( "setspeedlowa", &found ), "100" ); // Case-insensitive
+   EXPECT_TRUE( found );
+   EXPECT_EQ( config.debug_value( "SimFloat", &found ), "on" ); // Spaces around '='
+   EXPECT_TRUE( found );
+   EXPECT_EQ( config.debug_value( "simfloat" ), "on" );
    EXPECT_EQ( config.debug_value( "base_sig" ), "0.3" ); // Not base_sig2
    EXPECT_EQ( config.debug_value( "flag", &found ), "" );
    EXPECT_TRUE( found );
    EXPECT_EQ( config.debug_value( "g_redo_inc", &found ), "" );
    EXPECT_FALSE( found );
    EXPECT_EQ( config.debug_value( "base" ), "" ); // Exact keys only
+}
+
+TEST( US_MPI_JobConfig, DebugDefaultsMergeOverrideRemoveAndWarnWithSource )
+{
+   QVector<US_DebugText::Layer> defaults;
+   defaults.append( US_DebugText::Layer{ US_DebugText::Source::Build, { "SimFloat=on", "SimFloatNNLS=on" } } );
+   defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "SimCachePolicy=first" } } );
+
+   // Job with no debug_text parameter inherits all installation defaults
+   Config no_param = parse( job( GRID_2DSA, DATASET ) );
+   no_param.set_debug_defaults( defaults );
+   no_param.validate();
+   EXPECT_TRUE( no_param.warnings.isEmpty() ) << all_of( no_param );
+   EXPECT_EQ( no_param.debug_value( "SimFloat" ), "on" );
+   EXPECT_EQ( no_param.debug_value( "SimFloatNNLS" ), "on" );
+   EXPECT_EQ( no_param.debug_value( "SimCachePolicy" ), "first" );
+
+   // Job with empty debug_text="" also inherits defaults cleanly
+   Config empty_param = parse( job( GRID_2DSA + "<debug_text value=\"\"/>", DATASET ) );
+   empty_param.set_debug_defaults( defaults );
+   empty_param.validate();
+   EXPECT_EQ( empty_param.debug_text(), QStringList( { "SimCachePolicy=first", "SimFloat=on", "SimFloatNNLS=on" } ) );
+
+   // Job overrides SimFloat=off (case-insensitive) and removes SimFloatNNLS with -SimFloatNNLS
+   Config overridden =
+      parse( job( GRID_2DSA + "<debug_text value=\"simfloat=off,-SimFloatNNLS,simcachepolicy=recent\"/>", DATASET ) );
+   overridden.set_debug_defaults( defaults );
+   overridden.validate();
+   EXPECT_TRUE( overridden.warnings.isEmpty() ) << all_of( overridden );
+   EXPECT_EQ( overridden.debug_value( "SimFloat" ), "off" );
+   bool found = true;
+   EXPECT_EQ( overridden.debug_value( "SimFloatNNLS", &found ), "" );
+   EXPECT_FALSE( found );
+   EXPECT_EQ( overridden.debug_value( "SimCachePolicy" ), "recent" );
+
+   // Invalid default value and test hook in defaults warn with their origin
+   QVector<US_DebugText::Layer> bad_defaults;
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::Build, { "SimFloat=maybe" } } );
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "fail_load_rank=1", "SimCachePolicy=lru" } } );
+   Config bad = parse( job( GRID_2DSA, DATASET ) );
+   bad.set_debug_defaults( bad_defaults, { "Cannot open site debug defaults file \"/bad\"" } );
+   bad.validate();
+   EXPECT_TRUE( bad.errors.isEmpty() ) << all_of( bad );
+   EXPECT_FALSE( bad.debug_value( "fail_load_rank", &found ).size() > 0 || found );
+   ASSERT_EQ( bad.warnings.size(), 4 ) << all_of( bad );
+   EXPECT_TRUE( bad.warnings[0].contains( "/bad" ) );
+   EXPECT_TRUE( bad.warnings[1].contains( "fail_load_rank" ) && bad.warnings[1].contains( "site defaults" ) );
+   EXPECT_TRUE( bad.warnings[2].contains( "SimFloat" ) && bad.warnings[2].contains( "[from build defaults]" ) );
+   EXPECT_TRUE( bad.warnings[3].contains( "SimCachePolicy" ) && bad.warnings[3].contains( "[from site defaults]" ) );
 }
 
 // --- GA feature parameters ---------------------------------------------------
@@ -678,22 +732,19 @@ TEST( US_MPI_JobConfig, GaFeatureDefaults )
    EXPECT_EQ( ga.bucket_soft, 0 );
    EXPECT_EQ( ga.bucket_lambda, 1.0 );
    EXPECT_EQ( ga.bucket_margin, 0.5 );
-   EXPECT_EQ( ga.sim_cache_mb, -1 ); // Not given: automatic size
-   EXPECT_EQ( ga.sim_cache_lru, 1 );
    EXPECT_EQ( ga.ga_normal, 0 );
    EXPECT_EQ( ga.ga_normal_check, 0 );
    EXPECT_EQ( ga.early_stop, 1 );
 }
 
-TEST( US_MPI_JobConfig, GaFeatureValuesAreReadAndKnown )
+TEST( US_MPI_JobConfig, GaFeatureValuesAreReadFromDebugText )
 {
-   Config config = validated( GA_JOB + "<s_step value=\"0.05\"/><k_step value=\"0.02\"/><bucket_soft value=\"2\"/>"
-                                       "<bucket_lambda value=\"3.5\"/><bucket_margin value=\"0.25\"/>"
-                                       "<sim_cache_mb value=\"0\"/><sim_cache_lru value=\"0\"/>"
-                                       "<ga_normal value=\"1\"/><ga_normal_check value=\"1\"/><early_stop value=\"0\"/>",
+   Config config = validated( GA_JOB + "<debug_text value=\"s_step=0.05,k_step=0.02,bucket_soft=2,"
+                                       "bucket_lambda=3.5,bucket_margin=0.25,"
+                                       "ga_normal=1,ga_normal_check=1,early_stop=0\"/>",
                               "GA" );
    EXPECT_TRUE( config.errors.isEmpty() ) << all_of( config );
-   EXPECT_TRUE( config.warnings.isEmpty() ) << all_of( config ); // None is an unknown parameter
+   EXPECT_TRUE( config.warnings.isEmpty() ) << all_of( config );
 
    const auto& ga = config.params.ga;
    EXPECT_EQ( ga.s_step, 0.05 );
@@ -701,28 +752,90 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreReadAndKnown )
    EXPECT_EQ( ga.bucket_soft, 2 );
    EXPECT_EQ( ga.bucket_lambda, 3.5 );
    EXPECT_EQ( ga.bucket_margin, 0.25 );
-   EXPECT_EQ( ga.sim_cache_mb, 0 ); // Given as 0: off, not automatic
-   EXPECT_EQ( ga.sim_cache_lru, 0 );
    EXPECT_EQ( ga.ga_normal, 1 );
    EXPECT_EQ( ga.ga_normal_check, 1 );
    EXPECT_EQ( ga.early_stop, 0 );
+
+   // Old XML tags are no longer recognized as job parameters
+   Config xml_tags = validated( GA_JOB + "<ga_normal value=\"1\"/><bucket_soft value=\"2\"/>", "GA" );
+   EXPECT_TRUE( xml_tags.errors.isEmpty() ) << all_of( xml_tags );
+   EXPECT_EQ( xml_tags.warnings.size(), 2 ) << all_of( xml_tags );
+   EXPECT_EQ( xml_tags.params.ga.ga_normal, 0 );
+   EXPECT_EQ( xml_tags.params.ga.bucket_soft, 0 );
+}
+
+TEST( US_MPI_JobConfig, GaFeatureValuesWorkWithInstallationDefaultsAndOverrides )
+{
+   QVector<US_DebugText::Layer> defaults;
+   defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "ga_normal=1", "bucket_soft=2", "early_stop=0" } } );
+
+   // GA job inherits installation defaults
+   Config inherited = parse( job( GA_JOB, DATASET, "GA" ) );
+   inherited.set_debug_defaults( defaults );
+   inherited.validate();
+   EXPECT_TRUE( inherited.errors.isEmpty() ) << all_of( inherited );
+   EXPECT_EQ( inherited.params.ga.ga_normal, 1 );
+   EXPECT_EQ( inherited.params.ga.bucket_soft, 2 );
+   EXPECT_EQ( inherited.params.ga.early_stop, 0 );
+
+   // Job debug_text overrides or drops installation defaults
+   Config overridden = parse( job( GA_JOB + "<debug_text value=\"ga_normal=0,-bucket_soft,-early_stop\"/>", DATASET, "GA" ) );
+   overridden.set_debug_defaults( defaults );
+   overridden.validate();
+   EXPECT_TRUE( overridden.errors.isEmpty() ) << all_of( overridden );
+   EXPECT_EQ( overridden.params.ga.ga_normal, 0 );
+   EXPECT_EQ( overridden.params.ga.bucket_soft, 0 );
+   EXPECT_EQ( overridden.params.ga.early_stop, 1 );
+
+   // Non-GA job ignores GA-only debug_text defaults without error
+   Config twodsa = parse( job( GRID_2DSA, DATASET, "2DSA" ) );
+   twodsa.set_debug_defaults( defaults );
+   twodsa.validate();
+   EXPECT_TRUE( twodsa.errors.isEmpty() ) << all_of( twodsa );
 }
 
 TEST( US_MPI_JobConfig, GaFeatureValuesAreRangeChecked )
 {
-   for ( const char* bad : { "<s_step value=\"-1\"/>",
-                             "<k_step value=\"abc\"/>",
-                             "<bucket_soft value=\"3\"/>",
-                             "<bucket_soft value=\"-1\"/>",
-                             "<bucket_lambda value=\"-0.5\"/>",
-                             "<bucket_margin value=\"-0.5\"/>",
-                             "<sim_cache_mb value=\"-1\"/>",
-                             "<sim_cache_lru value=\"2\"/>",
-                             "<ga_normal value=\"2\"/>",
-                             "<ga_normal_check value=\"2\"/>",
-                             "<early_stop value=\"2\"/>" } )
+   for ( const char* bad : { "s_step=-1",
+                             "k_step=abc",
+                             "bucket_soft=3",
+                             "bucket_soft=-1",
+                             "bucket_lambda=-0.5",
+                             "bucket_margin=-0.5",
+                             "ga_normal=2",
+                             "ga_normal_check=2",
+                             "early_stop=2" } )
    {
-      Config config = validated( GA_JOB + bad, "GA" );
+      Config config = validated( GA_JOB + QString( "<debug_text value=\"%1\"/>" ).arg( bad ), "GA" );
       EXPECT_EQ( config.errors.size(), 1 ) << bad << ": " << all_of( config );
    }
+
+   // Invalid GA debug_text value from installation defaults warns with its origin
+   //  and falls back to the built-in default instead of aborting every GA job
+   QVector<US_DebugText::Layer> bad_defaults;
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::Build, { "early_stop=2" } } );
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::SiteFile, { "bucket_soft=3", "bucket_lambda=-0.5" } } );
+   bad_defaults.append( US_DebugText::Layer{ US_DebugText::Source::Environment, { "ga_normal=5" } } );
+   Config from_defaults = parse( job( GA_JOB, DATASET, "GA" ) );
+   from_defaults.set_debug_defaults( bad_defaults );
+   from_defaults.validate();
+   EXPECT_TRUE( from_defaults.errors.isEmpty() ) << all_of( from_defaults );
+   ASSERT_EQ( from_defaults.warnings.size(), 4 ) << all_of( from_defaults );
+   EXPECT_TRUE( from_defaults.warnings[0].contains( "bucket_soft" ) &&
+                from_defaults.warnings[0].contains( "the default is used" ) &&
+                from_defaults.warnings[0].contains( "[from site defaults]" ) )
+      << all_of( from_defaults );
+   EXPECT_TRUE( from_defaults.warnings[1].contains( "bucket_lambda" ) &&
+                from_defaults.warnings[1].contains( "[from site defaults]" ) )
+      << all_of( from_defaults );
+   EXPECT_TRUE( from_defaults.warnings[2].contains( "ga_normal" ) &&
+                from_defaults.warnings[2].contains( "[from US3_DEBUG_DEFAULTS]" ) )
+      << all_of( from_defaults );
+   EXPECT_TRUE( from_defaults.warnings[3].contains( "early_stop" ) &&
+                from_defaults.warnings[3].contains( "[from build defaults]" ) )
+      << all_of( from_defaults );
+   EXPECT_EQ( from_defaults.params.ga.bucket_soft, 0 );
+   EXPECT_DOUBLE_EQ( from_defaults.params.ga.bucket_lambda, 1.0 );
+   EXPECT_EQ( from_defaults.params.ga.ga_normal, 0 );
+   EXPECT_EQ( from_defaults.params.ga.early_stop, 1 );
 }
