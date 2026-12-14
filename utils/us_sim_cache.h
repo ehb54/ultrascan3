@@ -164,6 +164,19 @@ class US_UTIL_EXTERN US_SimCache
       //! \brief The default memory cap in bytes (0 if caching is off)
       static qint64       default_max_bytes();
 
+      //! \brief The cache size a debug text list sets, if any
+      //!
+      //! The first entry "SimCache=off" (or 0, false, no) or "SimCacheMB=N"
+      //! decides:  the effective list holds the user's or job's entries
+      //! before the installation defaults, so either key given by the job
+      //! overrides a default of the other one.  An earlier "SimCache=on"
+      //! (or 1, true, yes) keeps the cache on against a later off or size 0.
+      //! Entries may be "key=value", "key = value" or "key value".
+      //! \param debug_text  Effective debug text entries
+      //! \param bytes       Set to the size in bytes (0:  caching off)
+      //! \returns           True if the list sets the size
+      static bool         debug_size( const QStringList& debug_text, qint64& bytes );
+
       //! \brief Flag from debug text "SimFloat=on" that simulations are
       //!        rounded to float precision (and cached as floats)
       static bool         float_sims();

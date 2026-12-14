@@ -221,7 +221,7 @@ void US_TmstViewer::showTimeState( )
       QString tsdesc = tmstdata[ selx ][ 0 ];
       tspath         = US_Settings::tmpDir() + "/"
                        + tsdesc + ".time_state.tmst";
-      US_TimeState::dbExamine( db.get(), &idTmst, 0, &fname, &xdefs, &cksumd, 0 );
+      US_TimeState::dbExamine( db.get(), &idTmst, nullptr, &fname, &xdefs, &cksumd, nullptr );
       DbgLv( 1 ) << "sTS: db : fname" << fname << "cksumd" << cksumd << "tspath" << tspath << "idTmst" << idTmst;
       if ( QFile( tspath ).exists() )
       {  // File exists, so check if it matches DB

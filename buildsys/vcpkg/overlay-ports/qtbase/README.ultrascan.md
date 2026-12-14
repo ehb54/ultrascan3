@@ -1,5 +1,5 @@
 This overlay is copied from ports/qtbase at the vcpkg baseline in vcpkg.json
-(a44707152fabbedcf1c17fe80d7bfb7d9370d8d5). Every copied file is byte-identical
+(cdf9806d2285c3a1894247ee2f53172f75f315e8). Every copied file is byte-identical
 to that port, including CRLF line endings, which buildsys/vcpkg/.gitattributes
 keeps Git from converting. Two files are added: this README and
 macos-accessibility-interface-ownership.patch.
@@ -29,7 +29,8 @@ the port's files, so every target's toolchain is built from this overlay.
    the parser is killed. This supports downstream builds from packages/ and
    relocated toolchains without an absolute build-machine path.
 
-Validation: the patch applies to the Qt 6.10.1 sources. A local arm64 build
+Validation: the patch applies to the Qt 6.12.0 sources (checked against the
+v6.12.0 tag; the fix is not in 6.12.0). On Qt 6.10.1, a local arm64 build
 with the .mm change, packaged as a PKG and installed into an empty
 /Applications/UltraScan3, loaded nothing outside the package or Apple system
 paths, and Help displayed the manual without the accessibility crash.
