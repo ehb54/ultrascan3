@@ -591,7 +591,7 @@ TEST_F( ProjectDeleteDesktop, TheLegacyDeleteProjectStatus556IsReportedInUse )
    EXPECT_EQ( 42, project.projectID );
 }
 
-TEST_F( ProjectDeleteDesktop, ALegacyServerAndAnUnstoredProjectBehaveAsBefore )
+TEST_F( ProjectDeleteDesktop, ALegacyServerBehavesAsBeforeAndAnUnstoredProjectIsReportedAsMissing )
 {
    Script     legacy;
    US_Project project;
@@ -617,8 +617,9 @@ TEST_F( ProjectDeleteDesktop, ALegacyServerAndAnUnstoredProjectBehaveAsBefore )
    US_Project fromDisk;
    fromDisk.projectGUID = kKey;
    fromDisk.saveStatus  = US_Project::HD_ONLY;
-   EXPECT_EQ( IUS_DB2::OK, fromDisk.deleteFromDB( &unstored.db, &report, nullptr ) );
-   EXPECT_TRUE( report.deleted );
+   EXPECT_EQ( IUS_DB2::NO_PROJECT, fromDisk.deleteFromDB( &unstored.db, &report, nullptr ) );
+   EXPECT_FALSE( report.deleted );
+   EXPECT_EQ( US_Project::HD_ONLY, fromDisk.saveStatus );
    EXPECT_FALSE( unstored.called( "delete_project_atomic" ) );
    EXPECT_FALSE( unstored.called( "delete_project" ) );
 }
