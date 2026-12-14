@@ -1,7 +1,7 @@
 {
   "name": "ultrascan3",
   "version": "4.3.0-dev",
-  "builtin-baseline": "a44707152fabbedcf1c17fe80d7bfb7d9370d8d5",
+  "builtin-baseline": "cdf9806d2285c3a1894247ee2f53172f75f315e8",
   "dependencies": [
     "libarchive",
     "openssl",
@@ -13,6 +13,12 @@
       "name": "gperf",
       "version": "3.1#7",
       "$comment": "Pin to 3.1: Rocky 8 ships autoconf 2.69 which is too old to run autoreconf on gperf 3.3's configure.ac"
+    },
+    {
+      "name": "libsystemd",
+      "version": "257.8",
+      "port-version": 1,
+      "$comment": "Pin to 257.8 (pulled in by dbus on Linux): 260 needs pidfd syscall numbers that RHEL 8's 4.18 kernel headers lack"
     }
   ],
   "features": {

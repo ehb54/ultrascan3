@@ -290,6 +290,21 @@ US_AnaProfile* US_ExperimentMain::get_aprofile( )
   return &(epanAProfile->sdiag->currProf);
 }
 
+bool US_ExperimentMain::aprofile_usable()
+{
+   if ( usmode && !epanAProfile->sdiag->profileUsableFor( currProto ) )
+   {
+      // R&D mode has no analysis profile tab to visit before saving.
+      epanAProfile->initPanel();
+   }
+   return epanAProfile->sdiag->profileUsableFor( currProto );
+}
+
+void US_ExperimentMain::aprofile_saved_as( const US_RunProtocol& previous )
+{
+   epanAProfile->sdiag->profileSavedAs( previous, currProto );
+}
+
 US_AnaProfile* US_ExperimentMain::get_aprofile_loaded( )
 {
   return &(epanAProfile->sdiag->loadProf);
@@ -450,7 +465,7 @@ void US_ExperimentMain::accept_passed_protocol_details(  QMap < QString, QString
   ////////////////////////////////////////////////////////////////////
   
   QString xmlstr( "" );
-  int     protoID = US_ProtocolUtil::read_record_auto( pname, invID_passed, &xmlstr, NULL, db.get() );
+  int     protoID = US_ProtocolUtil::read_record_auto( pname, invID_passed, &xmlstr, nullptr, db.get() );
 
   //le_protocol->setText( pname );
   currProto.protoID = protoID;
@@ -1212,7 +1227,7 @@ void US_ExperGuiGeneral::load_protocol( void )
       // Get the protocol XML that matches the selected protocol name
       mainw->load_progress()->setLabelText( tr( "Reading protocol..." ) );
       mainw->load_progress()->setValue( 4 );
-      protoID = US_ProtocolUtil::read_record( pname, &xmlstr, NULL, dbP.get() );
+      protoID = US_ProtocolUtil::read_record( pname, &xmlstr, nullptr, dbP.get() );
       DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT   read_record return len(xml)" << xmlstr.length() << "protoID" << protoID;
 
       le_protocol->setText( pname );
@@ -7546,10 +7561,30 @@ DbgLv(1) << "EGAp:svAP:  new DB:  ID" << aprof->aprofID
    return;
 }
 
+// The profile shown can be that of another protocol
+bool US_ExperGuiUpload::check_aprofile()
+{
+   if ( !mainw->aprofile_usable() )
+   {
+      QMessageBox::critical( this,
+                             tr( "Analysis Profile" ),
+                             tr( "The protocol cannot be saved or submitted: \n"
+                                 "Review the analysis profile for the current protocol and try again." ) );
+      return false;
+   }
+   return true;
+}
+
 // Slot to save the current Run Protocol
 bool US_ExperGuiUpload::saveRunProtocol()
 {
   bool save_aborted = false;
+
+  if ( !check_aprofile() )
+  {
+     save_aborted = true;
+     return save_aborted;
+  }
 
   qDebug() << "in saveRunProtoocl(): proto_svd, rps_differ -- " << proto_svd << rps_differ;
   if ( proto_svd && !rps_differ )
@@ -7656,6 +7691,7 @@ DbgLv(1) << "EGUp:svRP:   prnames" << prnames;
 
 
    // Save the new name and compose the XML representing the protocol
+   const US_RunProtocol previous_protocol = *currProto;
    protoname           = newpname;
 DbgLv(1) << "EGUp:svRP:   NEW protoname" << protoname;
 DbgLv(1) << "EGUp:svRP:   currProto previous guid" << currProto->protoGUID;
@@ -7674,6 +7710,7 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
 
    // Now that we have protocol name,guid; save the Analysis Profile
    saveAnalysisProfile();
+   mainw->aprofile_saved_as( previous_protocol ); // Also if the write below fails
 
    // us_xml string has to be cleared each time Protocol is saved
    rpSubmt->us_xml.clear();
@@ -7707,7 +7744,7 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
 
    DbgLv( 1 ) << "EGUp:svRP:   dbP" << dbP.get();
    // Always save the protocol to a local file
-   int idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, NULL );
+   int idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, nullptr );
 
    // Usually (database selected), we write an additional record to DB
    if ( dbP != NULL )
@@ -7717,7 +7754,7 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
 
    if ( idProt < 0 )
    {
-      QString errmsg = ( dbP != NULL ) ? dbP->lastError() : "???";
+      QString errmsg = ( dbP != nullptr ) ? dbP->lastError() : "???";
       QMessageBox::critical( this,
                              tr( "*ERROR* in Protocol Write" ),
                              tr( "An error occurred in the attempt to save"
@@ -7744,7 +7781,7 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
    prentry << protoname << pdate << protid << pguid;
 
    qDebug() << "Updated proto list: " << prentry;
-   
+
    mainw->updateProtos( prentry );            // Update existing protocols list
    proto_svd           = true;
    ck_prot_svd->setChecked( true );
@@ -7833,6 +7870,11 @@ void US_ExperGuiUpload::read_optima_machines( IUS_DB2* db )
 //Confirm the Data Disk submission
 void US_ExperGuiUpload::submitExperiment_confirm_dataDisk()
 {
+   if ( !check_aprofile() )
+   {
+      return;
+   }
+
   if ( mainw->automode && rps_differ )
     {
       if ( saveRunProtocol() )
@@ -7961,6 +8003,11 @@ void US_ExperGuiUpload::submitExperiment_confirm_dataDisk()
 //Confirm the Optima machine an experiemnt is submitted to.
 void US_ExperGuiUpload::submitExperiment_confirm()
 {
+   if ( !check_aprofile() )
+   {
+      return;
+   }
+
   // //DEBUG
 
   // qDebug() << "InvestigatorID into autolfow -- " << QString::number(US_Settings::us_inv_ID());
@@ -8422,6 +8469,11 @@ bool US_ExperGuiUpload::readAProfileBasicParms( QXmlStreamReader& xmli, QMap<QSt
 //Confirm submission for EDIT & ANALYIS: US_ProtDev
 void US_ExperGuiUpload::submitExperiment_confirm_protDev()
 {
+   if ( !check_aprofile() )
+   {
+      return;
+   }
+
   qDebug() << "IN submitExperiment_confirm_protDev() -- "
 	   << "mainw->automode, have_run, rps_differ "
 	   << mainw->automode <<  have_run <<  rps_differ;

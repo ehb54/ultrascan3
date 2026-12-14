@@ -845,7 +845,7 @@ bool US_DB2::finishResults( const QString& sqlQuery )
    while ( ( next = mysql_next_result( db ) ) == 0 )
    {
       MYSQL_RES* extra = mysql_store_result( db );
-      if ( extra != NULL )
+      if ( extra != nullptr )
       {
          mysql_free_result( extra );
       }
@@ -1046,7 +1046,7 @@ void US_DB2::query( const QString& sqlQuery )
       if ( !finishResults( sqlQuery ) )
       {
          mysql_free_result( result );
-         result   = NULL;
+         result   = nullptr;
          db_errno = DBERROR;
          return;
       }
@@ -1093,7 +1093,7 @@ void US_DB2::query( const QString& sqlQuery )
    if ( ended_transaction )
    {
       mysql_free_result( result );
-      result   = NULL;
+      result   = nullptr;
       db_errno = DBERROR;
       error    = transactionLostText;
    }

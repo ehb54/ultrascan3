@@ -724,7 +724,7 @@ DbgLv(1) << "SV:  Post-sum tno" << ti_noise.values[0];
       if ( err != IUS_DB2::OK )
          qDebug() << "*ERROR* writing noise" << nname;
 
-      if ( dbP.get() != NULL && ti_noise.write( dbP.get() ) != IUS_DB2::OK )
+      if ( dbP.get() != nullptr && ti_noise.write( dbP.get() ) != IUS_DB2::OK )
       {
          noiseFailed << ti_noise.description + ": " + ti_noise.message +
                            ( err == IUS_DB2::OK ? tr( "; a local copy was saved" )
@@ -760,7 +760,7 @@ DbgLv(1) << "SV:  Post-sum rno" << ri_noise.values[0];
       if ( err != IUS_DB2::OK )
          qDebug() << "*ERROR* writing noise" << nname;
 
-      if ( dbP.get() != NULL && ri_noise.write( dbP.get() ) != IUS_DB2::OK )
+      if ( dbP.get() != nullptr && ri_noise.write( dbP.get() ) != IUS_DB2::OK )
       {
          noiseFailed << ri_noise.description + ": " + ri_noise.message +
                            ( err == IUS_DB2::OK ? tr( "; a local copy was saved" )

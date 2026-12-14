@@ -3286,7 +3286,7 @@ void US_ConvertGui::readProtocol_auto( void )
    qDebug() << "IN READ PROTOCOL --";
    qDebug() << "ProtocolName_auto, ExpData.invID -- " << ProtocolName_auto << ExpData.invID;
 
-   int idProtocol_read = US_ProtocolUtil::read_record_auto( ProtocolName_auto, ExpData.invID, &xmlstr, NULL, db.get() );
+   int idProtocol_read = US_ProtocolUtil::read_record_auto( ProtocolName_auto, ExpData.invID, &xmlstr, nullptr, db.get() );
 
    qDebug() << "idProtocol_read -- " << idProtocol_read;
    qDebug() << "Protocol READ !!! ";
@@ -11086,7 +11086,7 @@ int US_ConvertGui::writeTimeStateDB( IUS_DB2* given )
    if ( timestateID > 0 )
    { // A record has been created/updated/affirmed, so check for data blob
       QString cksum;
-      status = US_TimeState::dbExamine( db, &timestateID, NULL, NULL, NULL, &cksum, NULL );
+      status = US_TimeState::dbExamine( db, &timestateID, nullptr, nullptr, nullptr, &cksum, nullptr );
       DbgLv( 1 ) << "wTSdb:  examine status" << status << "cksum-db" << cksum;
 
       if ( status == US_DB2::OK && cksum != tmst_cksm )

@@ -506,8 +506,6 @@ TEST_F( US_DB2_LiveTransaction, StatusQueryKeepsTheServersReasonForARefusedCall 
    EXPECT_TRUE( first->lastError().contains( silentProcedure ) ) << first->lastError().toStdString();
    EXPECT_NE( first->lastError(), earlier );
 }
-#endif
-} // namespace
 
 // A statement that fails after a procedure's status set fails the call, with
 // the server's reason, however the call was made.
@@ -636,3 +634,5 @@ TEST_F( US_DB2_LiveTransaction, NothingRunsAfterACommitFindsTheTransactionGone )
 
    first->rawQuery( QString( "DROP PROCEDURE %1" ).arg( procedure ) );
 }
+#endif
+} // namespace
