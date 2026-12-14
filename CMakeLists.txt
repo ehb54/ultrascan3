@@ -198,6 +198,11 @@ option(US3_BUILD_PROGRAMS "Build application programs" ON)
 option(USE_QT6 "Use Qt6 instead of Qt5" OFF)
 option(BUILD_DOCUMENTATION "Build Sphinx documentation" ON)
 option(US3_BUILD_SOMO "Build the SOMO/US-SOMO hydrodynamics suite (us_somo)" OFF)
+set(US3_DEFAULT_DEBUG_TEXT "" CACHE STRING "Default debug_text entries baked into binaries (comma-separated, e.g. SimFloat=on,SimFloatNNLS=on)")
+
+if(NOT US3_DEFAULT_DEBUG_TEXT STREQUAL "")
+    message(STATUS "Default debug_text: ${US3_DEFAULT_DEBUG_TEXT}")
+endif()
 
 # High-level profile to make builds scriptable:
 #   APP  = desktop/user build (GUI + programs + DB)
@@ -983,7 +988,8 @@ elseif(BUILD_TESTING AND NOT US3_NO_DB)
     add_subdirectory(programs/us_import_run)
 endif()
 
-# Headless token save: needs only Utils and the database; the programs directory adds it when built
+# Headless token save: needs only Utils and the database. With the programs
+# suite, programs/CMakeLists.txt adds it with the other program directories.
 if(NOT US3_BUILD_PROGRAMS AND NOT US3_NO_DB AND NOT US3_PROFILE STREQUAL "HPC")
     add_subdirectory(programs/us_token_save)
 endif()

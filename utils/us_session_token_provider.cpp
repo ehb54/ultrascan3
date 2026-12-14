@@ -104,6 +104,12 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
    const QString token = newToken();
    if ( login->statusQuery( QStringList{ "create_session", token, QString::number( idle ) } ) != IUS_DB2::OK )
    {
+      // A server that predates session tokens has no create_session: sign in with the password alone.
+      constexpr int unknownProcedure = 1305; // ER_SP_DOES_NOT_EXIST
+      if ( login->lastFailure().serverCode == unknownProcedure )
+      {
+         return credentials->connect( profile );
+      }
       return login; // its error says why there is no session
    }
    cache.save( owner, token, 12 * 3600 ); // the longest the server keeps one

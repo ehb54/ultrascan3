@@ -188,6 +188,18 @@ public:
     // Error methods (used in tests and error handling)
     virtual QString lastError() = 0;
     virtual int lastErrno() = 0;
+    //! Everything known about the last failed call, in one value
+    struct Failure
+    {
+          int     status     = 0; //!< lastErrno(): the procedure's status, or DBERROR when the server refused the statement
+          int     serverCode = 0; //!< the server's own error number, such as 1305 for an unknown procedure; 0 when it ran
+          QString text;           //!< lastError()
+    };
+    //! The default has no server code; a connection that knows it overrides this.
+    virtual Failure lastFailure()
+    {
+       return Failure{ lastErrno(), 0, lastError() };
+    }
     virtual int lastInsertID() = 0;
 
     // Connection test methods (used in tests)
