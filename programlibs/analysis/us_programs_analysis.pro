@@ -15,6 +15,9 @@ HEADERS      = ../../programs/us_abde/us_norm_profile.h                  \
                ../../programs/us_2dsa/us_plot_control_2d.h              \
                ../../programs/us_2dsa/us_resplot_2d.h                   \
                ../../programs/us_2dsa/us_show_norm.h                    \
+               ../../programs/us_2dsa/us_grid_view_2d.h                 \
+               ../../programs/us_2dsa/us_optimality_2d.h                \
+               ../../programs/us_2dsa/us_species_2d.h                   \
                ../../programs/us_2dsa/us_worker_2d.h                    \
                ../../programs/us_2dsa/us_worker_calcnorm.h              \
                ../../programs/us_fit_meniscus/us_fit_meniscus.h         \
@@ -38,6 +41,9 @@ SOURCES      = ../../programs/us_abde/us_norm_profile.cpp                \
                ../../programs/us_2dsa/us_plot_control_2d.cpp              \
                ../../programs/us_2dsa/us_resplot_2d.cpp                   \
                ../../programs/us_2dsa/us_show_norm.cpp                    \
+               ../../programs/us_2dsa/us_grid_view_2d.cpp                 \
+               ../../programs/us_2dsa/us_optimality_2d.cpp                \
+               ../../programs/us_2dsa/us_species_2d.cpp                   \
                ../../programs/us_2dsa/us_worker_2d.cpp                    \
                ../../programs/us_2dsa/us_worker_calcnorm.cpp              \
                ../../programs/us_fit_meniscus/us_fit_meniscus.cpp         \
