@@ -1,14 +1,14 @@
 //! \file us_data_model.cpp
 
 #include "us_data_model.h"
+#include "us_data_inventory.h"
 #include "us_data_process.h"
 #include "us_data_tree.h"
-#include "us_util.h"
-#include "us_settings.h"
+#include "us_editor.h"
 #include "us_model.h"
 #include "us_noise.h"
-#include "us_editor.h"
-#include "us_data_inventory.h"
+#include "us_settings.h"
+#include "us_util.h"
 #include <QMessageBox>
 
 #define timeFmt QString("hh:mm:ss")
@@ -89,8 +89,7 @@ void US_DataModel::getRunIDs( QStringList& runIDs, int& source )
    {
       QString error;
 
-      if ( ! US_DataInventory::runIDs( db, actor(), invID.toInt(), runIDs, error )
-           &&  lb_status != NULL )
+      if ( !US_DataInventory::runIDs( db, actor(), invID.toInt(), runIDs, error ) && lb_status != nullptr )
       {
          lb_status->setText( error );
       }
@@ -137,10 +136,12 @@ void US_DataModel::getTriples( QStringList& triples, QString runID )
    // Browse raw data with matching runID to accumulate triples
    QString error;
 
-   if ( ! US_DataInventory::triples( db, actor(), invID.toInt(), runID, triples, error ) )
+   if ( !US_DataInventory::triples( db, actor(), invID.toInt(), runID, triples, error ) )
    {
-      if ( lb_status != NULL )
+      if ( lb_status != nullptr )
+      {
          lb_status->setText( error );
+      }
       triples.clear();
    }
 
@@ -254,7 +255,7 @@ int US_DataModel::recCountLoc()
 void US_DataModel::scan_dbase( )
 {
    progress->setMaximum( 1 );
-   progress->setValue  ( 0 );
+   progress->setValue( 0 );
 
    if ( ! filt_source.isEmpty()  &&  filt_source == "Local Only" )
    {  // If source filter is "Local-only", skip DB scan
@@ -271,23 +272,22 @@ void US_DataModel::scan_dbase( )
    ddescs.clear();
 
    US_DataInventory::Progress sink;
-   sink.status = [ this ]( const QString& text )
+   sink.status = [this]( const QString& text )
    {
       lb_status->setText( text );
       qApp->processEvents();
    };
-   sink.step   = [ this ]( int maximum, int value )
+   sink.step = [this]( int maximum, int value )
    {
       progress->setMaximum( maximum );
-      progress->setValue  ( value );
+      progress->setValue( value );
       qApp->processEvents();
    };
 
-   QVector< US_DataInventory::Record > recs;
-   QString                             error;
+   QVector<US_DataInventory::Record> recs;
+   QString                           error;
 
-   if ( ! US_DataInventory::scan( db, actor(), invID.toInt(), filt_run, filt_triple,
-                                  recs, error, sink ) )
+   if ( !US_DataInventory::scan( db, actor(), invID.toInt(), filt_run, filt_triple, recs, error, sink ) )
    {
       lb_status->setText( tr( "Database read failed" ) );
       QMessageBox::warning( parentw, tr( "Database Read Failed" ), error );
@@ -295,9 +295,9 @@ void US_DataModel::scan_dbase( )
    }
 
    for ( int ii = 0; ii < recs.size(); ii++ )
-   {  // Convert inventory records to descriptions
-      const US_DataInventory::Record& rec = recs[ ii ];
-      DataDesc ddesc;
+   { // Convert inventory records to descriptions
+      const US_DataInventory::Record& rec = recs[ii];
+      DataDesc                        ddesc;
       ddesc.recordID    = rec.recordID;
       ddesc.recType     = rec.recType;
       ddesc.parentID    = rec.parentID;
@@ -312,9 +312,10 @@ void US_DataModel::scan_dbase( )
       ddesc.filemodDate = "";
       ddesc.lastmodDate = rec.lastmodDate;
 
-      if ( rec.recType == 2  &&  ! ddesc.filename.contains( "/" ) )
-         ddesc.filename = US_Settings::resultDir() + "/"
-                          + ddesc.filename.section( ".", 0, 0 ) + "/" + ddesc.filename;
+      if ( rec.recType == 2 && !ddesc.filename.contains( "/" ) )
+      {
+         ddesc.filename = US_Settings::resultDir() + "/" + ddesc.filename.section( ".", 0, 0 ) + "/" + ddesc.filename;
+      }
 
       ddescs << ddesc;
    }
@@ -326,7 +327,7 @@ US_DataAccess::Actor US_DataModel::actor( void )
    US_DataAccess::Actor who;
    who.personID  = US_Settings::us_inv_ID();
    who.userLevel = US_Settings::us_inv_level();
-   who.verified  = true;                    // the open connection was verified at login
+   who.verified  = true; // the open connection was verified at login
    return who;
 }
 

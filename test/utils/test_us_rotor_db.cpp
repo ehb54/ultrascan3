@@ -430,7 +430,7 @@ TEST_F( RotorDb, CalibrationProfilesReadEveryProfileOrNone )
 
 TEST_F( RotorDb, CalibrationProfilesMapColumnsAndKeepDoublePrecision )
 {
-   const QString coefficient = "0.123456789012345";
+   const QString                       coefficient = "0.123456789012345";
    QVector<US_Rotor::RotorCalibration> profiles;
    {
       InSequence sequence;

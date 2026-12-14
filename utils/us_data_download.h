@@ -2,11 +2,11 @@
 #ifndef US_DATA_DOWNLOAD_H
 #define US_DATA_DOWNLOAD_H
 
-#include <QtCore>
-#include "us_extern.h"
 #include "ius_db2.h"
 #include "us_data_access.h"
 #include "us_data_inventory.h"
+#include "us_extern.h"
+#include <QtCore>
 
 //! \brief Authorized download of edited, model and noise records to files.
 //!
@@ -20,9 +20,9 @@ class US_UTIL_EXTERN US_DataDownload
       //! \brief One record to download and where to write it.
       struct Item
       {
-            int     recType  = 0;     //!< US_DataInventory::RecordType value
-            int     recordID = 0;     //!< Database identifier
-            QString destPath;         //!< File to write
+            int     recType  = 0; //!< US_DataInventory::RecordType value
+            int     recordID = 0; //!< Database identifier
+            QString destPath;     //!< File to write
       };
 
       //! \brief Download one record.
@@ -31,8 +31,7 @@ class US_UTIL_EXTERN US_DataDownload
       //! \brief Download a selection; each item succeeds or fails alone.
       //! \param errors One entry per item: empty on success, else the reason
       //! \return Number of items that failed
-      static int fetchAll( IUS_DB2* db, const US_DataAccess::Actor& actor, const QList<Item>& items,
-                           QStringList& errors );
+      static int  fetchAll( IUS_DB2* db, const US_DataAccess::Actor& actor, const QList<Item>& items, QStringList& errors );
 };
 
 #endif

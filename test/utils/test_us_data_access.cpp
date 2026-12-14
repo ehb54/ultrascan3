@@ -6,7 +6,7 @@ namespace
 {
 typedef US_DataAccess::Actor Actor;
 
-Actor person( int id, int level, bool verified = true )
+Actor                        person( int id, int level, bool verified = true )
 {
    Actor a;
    a.personID  = id;

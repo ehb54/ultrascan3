@@ -72,7 +72,7 @@ Error check_model_access( IUS_DB2* db, const Actor& actor, int model_id, QString
 
    const ActorFacts actor_facts = US_ModelInspect::actor_facts( actor );
 
-   ModelFacts model_facts;
+   ModelFacts       model_facts;
    if ( actor_facts.found )
    {
       const QString sql = QStringLiteral( "SELECT COUNT(*), COALESCE( SUM( personID = %2 ), 0 ) FROM model m "
@@ -103,14 +103,14 @@ ModelList list_models( IUS_DB2* db, const Actor& actor, int owner_id )
    }
    if ( owner_id < 0 )
    {
-      list.error = Error::InvalidInput;
+      list.error        = Error::InvalidInput;
       list.error_detail = QStringLiteral( "the owner ID is negative" );
       return list;
    }
 
-   const ActorFacts facts = actor_facts( actor );
-   const bool allowed = facts.found && facts.activated && facts.enabled && facts.user_level >= 2;
-   const bool admin   = allowed && facts.user_level >= admin_level;
+   const ActorFacts facts   = actor_facts( actor );
+   const bool       allowed = facts.found && facts.activated && facts.enabled && facts.user_level >= 2;
+   const bool       admin   = allowed && facts.user_level >= admin_level;
    if ( !allowed || ( !admin && owner_id != 0 && owner_id != facts.person_id ) )
    {
       list.error = Error::NotAvailable;
@@ -118,7 +118,7 @@ ModelList list_models( IUS_DB2* db, const Actor& actor, int owner_id )
    }
 
    // Anyone but an administrator is listed their own models only.
-   const int owner = ( !admin && owner_id == 0 ) ? facts.person_id : owner_id;
+   const int   owner = ( !admin && owner_id == 0 ) ? facts.person_id : owner_id;
 
    QStringList q;
    q << "get_model_desc" << QString::number( owner );
@@ -239,8 +239,8 @@ ModelInspection summarize_model( const US_Model& model )
 
    const US_Calc::ModelMeans m = US_Calc::model_means( model.calc_model() );
    r.means.total_signal        = m.total_concentration;
-   r.means.defined             = m.total_concentration != 0.0 && qIsFinite( m.s ) && qIsFinite( m.D ) &&
-                     qIsFinite( m.mw ) && qIsFinite( m.f_f0 ) && qIsFinite( m.vbar20 );
+   r.means.defined             = m.total_concentration != 0.0 && qIsFinite( m.s ) && qIsFinite( m.D ) && qIsFinite( m.mw ) &&
+                     qIsFinite( m.f_f0 ) && qIsFinite( m.vbar20 );
    r.means.s      = m.s;
    r.means.D      = m.D;
    r.means.mw     = m.mw;
@@ -257,9 +257,9 @@ ModelInspection summarize_model( const US_Model& model )
 
 ModelInspection inspect_model( IUS_DB2* db, const Actor& actor, int model_id )
 {
-   US_Model      model;
-   QString       detail;
-   const Error   error = loadChecked( db, actor, model_id, model, detail );
+   US_Model    model;
+   QString     detail;
+   const Error error = loadChecked( db, actor, model_id, model, detail );
    if ( error != Error::None )
    {
       return failed( error, detail );

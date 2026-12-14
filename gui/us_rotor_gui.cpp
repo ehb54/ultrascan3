@@ -656,11 +656,11 @@ void US_RotorGui::deleteRotor( void )
 // The signed-in person, as the database procedures verify them
 US_RotorView::Actor US_RotorGui::viewActor() const
 {
-   const QStringList        DB = US_Settings::defaultDB();
-   US_RotorView::Actor      actor;
-   actor.personGUID     = DB.size() > 9 ? DB[ 9 ] : QString();
+   const QStringList   DB = US_Settings::defaultDB();
+   US_RotorView::Actor actor;
+   actor.personGUID     = DB.size() > 9 ? DB[9] : QString();
    actor.userLevel      = US_Settings::us_inv_level();
-   actor.activated      = true;   // the connection was accepted
+   actor.activated      = true; // the connection was accepted
    actor.accountEnabled = true;
    return actor;
 }
@@ -679,12 +679,12 @@ bool US_RotorGui::readCalibrationProfiles( int rotorID )
          connect_error( db->lastError() );
          return( false );
       }
-      
+
       const US_RotorView::CalibrationResult view = US_RotorView::readCalibrations( db.get(), viewActor(), rotorID );
       if ( view.status != US_RotorView::Ok )
       {
          US_Notify::warning( this, tr( "Database Problem" ), tr( "Could not read rotor calibration profiles \n" ) );
-         return( false );
+         return ( false );
       }
 
       lw_calibrations->clear();
@@ -1114,12 +1114,12 @@ bool US_RotorGui::loadRotors( const int labID )
          connect_error( db->lastError() );
          return( false );
       }
-   
+
       const US_RotorView::Result view = US_RotorView::read( db.get(), viewActor(), labID, false );
       if ( view.status != US_RotorView::Ok )
       {
          US_Notify::warning( this, tr( "Database Problem" ), tr( "Could not read rotor information \n" ) );
-         return( false );
+         return ( false );
       }
 
       for ( const US_RotorView::Lab& lab : view.labs )

@@ -29,15 +29,14 @@ struct Person
       int     enabled;
 };
 
-const QString kPassword = "view-test-pw";
+const QString       kPassword = "view-test-pw";
 
 // Owner, another user, an administrator and the three refused kinds. No rotor record has an owner.
-const QList<Person> kPeople{ { "e0e00000-0000-0000-0000-000000000001", "owner", 2, 1, 1 },
-                             { "e0e00000-0000-0000-0000-000000000002", "other", 2, 1, 1 },
-                             { "e0e00000-0000-0000-0000-000000000003", "admin", 4, 1, 1 },
-                             { "e0e00000-0000-0000-0000-000000000004", "disabled", 3, 1, 0 },
-                             { "e0e00000-0000-0000-0000-000000000005", "inactive", 3, 0, 1 },
-                             { "e0e00000-0000-0000-0000-000000000006", "level1", 1, 1, 1 } };
+const QList<Person> kPeople{
+   { "e0e00000-0000-0000-0000-000000000001", "owner", 2, 1, 1 },    { "e0e00000-0000-0000-0000-000000000002", "other", 2, 1, 1 },
+   { "e0e00000-0000-0000-0000-000000000003", "admin", 4, 1, 1 },    { "e0e00000-0000-0000-0000-000000000004", "disabled", 3, 1, 0 },
+   { "e0e00000-0000-0000-0000-000000000005", "inactive", 3, 0, 1 }, { "e0e00000-0000-0000-0000-000000000006", "level1", 1, 1, 1 }
+};
 
 class RotorViewLive : public ::testing::Test
 {
@@ -48,8 +47,7 @@ class RotorViewLive : public ::testing::Test
          name     = qEnvironmentVariable( "US3_TEST_DB_NAME" );
          user     = qEnvironmentVariable( "US3_TEST_DB_USER" );
          password = qEnvironmentVariable( "US3_TEST_DB_PASSWORD" );
-         if ( qEnvironmentVariableIntValue( "US3_TEST_ROTOR_VIEW_DB" ) != 1 || host.isEmpty() || name.isEmpty() ||
-              user.isEmpty() )
+         if ( qEnvironmentVariableIntValue( "US3_TEST_ROTOR_VIEW_DB" ) != 1 || host.isEmpty() || name.isEmpty() || user.isEmpty() )
          {
             GTEST_SKIP() << "US3_TEST_ROTOR_VIEW_DB, US3_TEST_DB_HOST, _NAME and _USER not set";
          }
@@ -68,27 +66,41 @@ class RotorViewLive : public ::testing::Test
             run( QString( "INSERT INTO people SET personGUID='%1', fname='%2', lname='Test', email='%2@rotor.test', "
                           "password=MD5('%3'), activated=%4, account_enabled=%5, userlevel=%6, gmpReviewerRole='NONE', "
                           "userNamePAM='rv-%2'" )
-                     .arg( p.guid, p.name, kPassword )
-                     .arg( p.activated )
-                     .arg( p.enabled )
-                     .arg( p.level ) );
+                    .arg( p.guid, p.name, kPassword )
+                    .arg( p.activated )
+                    .arg( p.enabled )
+                    .arg( p.level ) );
          }
-         run( "INSERT IGNORE INTO abstractRotor SET abstractRotorID=9001, abstractRotorGUID='e0e0a000-0000-0000-0000-000000000001', "
-              "name='AN50', materialName='Titanium', numHoles=8, maxRPM=50000, magnetOffset=0, cellCenter=6.5, manufacturer='Beckman'" );
-         run( "INSERT INTO lab SET labID=9001, labGUID='e0e01ab0-0000-0000-0000-000000000001', name='Zeta lab', building='B1', room='R1'" );
-         run( "INSERT INTO lab SET labID=9002, labGUID='e0e01ab0-0000-0000-0000-000000000002', name='Alpha lab', building='B2', room='R2'" );
-         run( "INSERT INTO lab SET labID=9003, labGUID='e0e01ab0-0000-0000-0000-000000000003', name='Empty lab', building='B3', room='R3'" );
+         run(
+            "INSERT IGNORE INTO abstractRotor SET abstractRotorID=9001, abstractRotorGUID='e0e0a000-0000-0000-0000-000000000001', "
+            "name='AN50', materialName='Titanium', numHoles=8, maxRPM=50000, magnetOffset=0, cellCenter=6.5, "
+            "manufacturer='Beckman'" );
+         run( "INSERT INTO lab SET labID=9001, labGUID='e0e01ab0-0000-0000-0000-000000000001', name='Zeta lab', building='B1', "
+              "room='R1'" );
+         run( "INSERT INTO lab SET labID=9002, labGUID='e0e01ab0-0000-0000-0000-000000000002', name='Alpha lab', building='B2', "
+              "room='R2'" );
+         run( "INSERT INTO lab SET labID=9003, labGUID='e0e01ab0-0000-0000-0000-000000000003', name='Empty lab', building='B3', "
+              "room='R3'" );
          // Rotor 9003 loses its abstract rotor, as ON DELETE SET NULL can leave it.
-         run( "INSERT INTO rotor SET rotorID=9001, abstractRotorID=9001, labID=9001, rotorGUID='e0e0a0b0-0000-0000-0000-000000000001', name='beta', serialNumber='SN1'" );
-         run( "INSERT INTO rotor SET rotorID=9002, abstractRotorID=9001, labID=9001, rotorGUID='e0e0a0b0-0000-0000-0000-000000000002', name='Alpha', serialNumber='SN2'" );
-         run( "INSERT INTO rotor SET rotorID=9003, abstractRotorID=9001, labID=9002, rotorGUID='e0e0a0b0-0000-0000-0000-000000000003', name='Gamma', serialNumber='SN3'" );
-         run( "INSERT INTO rotorCalibration SET rotorCalibrationID=9001, rotorID=9001, rotorCalibrationGUID='e0e0ca10-0000-0000-0000-000000000001', "
-              "label='Old', report='r1', coeff1=0.25, coeff2=-1.5, omega2_t=0.5, dateUpdated='2026-01-02 03:04:05', calibrationExperimentID=44" );
-         run( "INSERT INTO rotorCalibration SET rotorCalibrationID=9002, rotorID=9001, rotorCalibrationGUID='e0e0ca10-0000-0000-0000-000000000002', "
-              "label='New', report='r2', coeff1=0.125, coeff2=-2.5, omega2_t=1.5, dateUpdated='2026-11-14 10:00:00', calibrationExperimentID=45" );
-         run( "INSERT INTO rotorCalibration SET rotorCalibrationID=9003, rotorID=9002, rotorCalibrationGUID='e0e0ca10-0000-0000-0000-000000000003', "
-              "label='Dummy Calibration', report='This is a dummy calibration --- please replace.', coeff1=0, coeff2=0, omega2_t=0, "
-              "dateUpdated='2026-02-03 00:00:00', calibrationExperimentID=-1" );
+         run( "INSERT INTO rotor SET rotorID=9001, abstractRotorID=9001, labID=9001, "
+              "rotorGUID='e0e0a0b0-0000-0000-0000-000000000001', name='beta', serialNumber='SN1'" );
+         run( "INSERT INTO rotor SET rotorID=9002, abstractRotorID=9001, labID=9001, "
+              "rotorGUID='e0e0a0b0-0000-0000-0000-000000000002', name='Alpha', serialNumber='SN2'" );
+         run( "INSERT INTO rotor SET rotorID=9003, abstractRotorID=9001, labID=9002, "
+              "rotorGUID='e0e0a0b0-0000-0000-0000-000000000003', name='Gamma', serialNumber='SN3'" );
+         run( "INSERT INTO rotorCalibration SET rotorCalibrationID=9001, rotorID=9001, "
+              "rotorCalibrationGUID='e0e0ca10-0000-0000-0000-000000000001', "
+              "label='Old', report='r1', coeff1=0.25, coeff2=-1.5, omega2_t=0.5, dateUpdated='2026-01-02 03:04:05', "
+              "calibrationExperimentID=44" );
+         run( "INSERT INTO rotorCalibration SET rotorCalibrationID=9002, rotorID=9001, "
+              "rotorCalibrationGUID='e0e0ca10-0000-0000-0000-000000000002', "
+              "label='New', report='r2', coeff1=0.125, coeff2=-2.5, omega2_t=1.5, dateUpdated='2026-11-14 10:00:00', "
+              "calibrationExperimentID=45" );
+         run(
+            "INSERT INTO rotorCalibration SET rotorCalibrationID=9003, rotorID=9002, "
+            "rotorCalibrationGUID='e0e0ca10-0000-0000-0000-000000000003', "
+            "label='Dummy Calibration', report='This is a dummy calibration --- please replace.', coeff1=0, coeff2=0, omega2_t=0, "
+            "dateUpdated='2026-02-03 00:00:00', calibrationExperimentID=-1" );
       }
 
       void TearDown() override
@@ -257,12 +269,12 @@ TEST_F( RotorViewLive, TheViewMatchesTheListsTheWindowBuilt )
    }
    ASSERT_NE( nullptr, zeta );
    ASSERT_EQ( 2, zeta->rotors.size() );
-   EXPECT_EQ( QString( "Alpha" ), zeta->rotors[0].name );   // ordered by upper( name )
+   EXPECT_EQ( QString( "Alpha" ), zeta->rotors[0].name ); // ordered by upper( name )
    EXPECT_TRUE( zeta->rotors[0].calibrations[0].isDummy );
    EXPECT_EQ( 1, zeta->rotors[0].dependencies.dummyCalibrationCount );
    const US_RotorView::Rotor& beta = zeta->rotors[1];
    ASSERT_EQ( 2, beta.calibrations.size() );
-   EXPECT_EQ( 9002, beta.calibrations[0].ID );               // newest first
+   EXPECT_EQ( 9002, beta.calibrations[0].ID ); // newest first
    EXPECT_EQ( QDate( 2026, 11, 14 ), beta.calibrations[0].dateUpdated );
    EXPECT_DOUBLE_EQ( 0.125, beta.calibrations[0].coeff1 );
    EXPECT_DOUBLE_EQ( -2.5, beta.calibrations[0].coeff2 );
@@ -285,7 +297,7 @@ TEST_F( RotorViewLive, ARotorWithoutAnAbstractRotorFailsItsWholeLab )
    {
       ++listed;
    }
-   EXPECT_EQ( 2, listed );   // the old window listed both rotors
+   EXPECT_EQ( 2, listed ); // the old window listed both rotors
    const US_RotorView::Result result = US_RotorView::read( &db, actorFor( kPeople[0] ), 9001 );
    EXPECT_EQ( US_RotorView::ReadFailed, result.status );
    EXPECT_TRUE( result.labs.isEmpty() );
@@ -302,4 +314,4 @@ TEST_F( RotorViewLive, ARefusedPersonGetsNoRecordsAndNoRecordContents )
    EXPECT_FALSE( refused.message.contains( "Zeta" ) );
 }
 #endif
-}  // namespace
+} // namespace

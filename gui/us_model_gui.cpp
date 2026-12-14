@@ -1,12 +1,12 @@
 //! \file us_model_gui.cpp
 
 #include "us_model_gui.h"
-#include "us_model_inspect.h"
 #include "us_associations_gui.h"
 #include "us_constants.h"
 #include "us_db_provider.h"
 #include "us_gui_settings.h"
 #include "us_investigator.h"
+#include "us_model_inspect.h"
 #include "us_notify.h"
 #include "us_properties.h"
 #include "us_settings.h"
@@ -269,7 +269,10 @@ bool US_ModelGui::load_model( const QString& load_init, US_Model& modelIn )
                   return false;
                }
 
-               if ( ! append_db_models( db.get() ) ) return false;
+               if ( !append_db_models( db.get() ) )
+               {
+                  return false;
+               }
             }
             // Check if we have a matching model
             for (auto & model_description : model_descriptions)
@@ -324,10 +327,10 @@ bool US_ModelGui::load_model( const QString& load_init, US_Model& modelIn )
 // Adds the selected investigator's database models to the list (shared model listing)
 bool US_ModelGui::append_db_models( IUS_DB2* db )
 {
-   US_ModelInspect::Actor            actor;
-   actor.person_id  = US_Settings::us_inv_ID();
-   actor.user_level = US_Settings::us_inv_level();
-   const US_ModelInspect::ModelList  list = US_ModelInspect::list_models( db, actor, investigator );
+   US_ModelInspect::Actor actor;
+   actor.person_id                       = US_Settings::us_inv_ID();
+   actor.user_level                      = US_Settings::us_inv_level();
+   const US_ModelInspect::ModelList list = US_ModelInspect::list_models( db, actor, investigator );
 
    if ( list.error != US_ModelInspect::Error::None && list.error != US_ModelInspect::Error::NotAvailable )
    {
@@ -1080,7 +1083,7 @@ qDebug() << "LsMdl: path" << path;
             return;
          }
 
-         if ( ! append_db_models( db.get() ) )
+         if ( !append_db_models( db.get() ) )
          {
             QApplication::restoreOverrideCursor();
             QApplication::restoreOverrideCursor();

@@ -30,14 +30,20 @@ struct Person
       int     level;
 };
 
-const QString kPassword = "access-test-pw";
+const QString       kPassword = "access-test-pw";
 
 // Owner of every seeded record, another investigator and an administrator
 const QList<Person> kPeople{ { "e1e10000-0000-0000-0000-000000000001", "owner", 9701, 2 },
                              { "e1e10000-0000-0000-0000-000000000002", "other", 9702, 2 },
                              { "e1e10000-0000-0000-0000-000000000003", "admin", 9703, 3 } };
 
-enum Kind { Experiment, Edit, Model, Noise };
+enum Kind
+{
+   Experiment,
+   Edit,
+   Model,
+   Noise
+};
 
 struct Record
 {
@@ -47,13 +53,17 @@ struct Record
 };
 
 // Seeded records: edit 1 is the open placeholder, the others are owned by "owner".
-const QList<Record> kRecords{ { Experiment, "experiment", 9201 }, { Edit, "edit", 9401 },
-                              { Edit, "placeholder edit", 1 },    { Model, "model", 9501 },
+const QList<Record> kRecords{ { Experiment, "experiment", 9201 },
+                              { Edit, "edit", 9401 },
+                              { Edit, "placeholder edit", 1 },
+                              { Model, "model", 9501 },
                               { Noise, "noise", 9601 } };
 
 // Records that do not exist, or whose chain is broken: the procedures refuse every person.
-const QList<Record> kMissing{ { Experiment, "missing experiment", 987601 }, { Edit, "missing edit", 987602 },
-                              { Edit, "edit without raw data", 9402 },     { Model, "missing model", 987603 },
+const QList<Record> kMissing{ { Experiment, "missing experiment", 987601 },
+                              { Edit, "missing edit", 987602 },
+                              { Edit, "edit without raw data", 9402 },
+                              { Model, "missing model", 987603 },
                               { Noise, "missing noise", 987604 } };
 
 class DataAccessLive : public ::testing::Test
@@ -65,8 +75,7 @@ class DataAccessLive : public ::testing::Test
          name     = qEnvironmentVariable( "US3_TEST_DB_NAME" );
          user     = qEnvironmentVariable( "US3_TEST_DB_USER" );
          password = qEnvironmentVariable( "US3_TEST_DB_PASSWORD" );
-         if ( qEnvironmentVariableIntValue( "US3_TEST_DATA_ACCESS_DB" ) != 1 || host.isEmpty() || name.isEmpty() ||
-              user.isEmpty() )
+         if ( qEnvironmentVariableIntValue( "US3_TEST_DATA_ACCESS_DB" ) != 1 || host.isEmpty() || name.isEmpty() || user.isEmpty() )
          {
             GTEST_SKIP() << "US3_TEST_DATA_ACCESS_DB, US3_TEST_DB_HOST, _NAME and _USER not set";
          }
@@ -87,9 +96,9 @@ class DataAccessLive : public ::testing::Test
             run( QString( "INSERT INTO people SET personID=%1, personGUID='%2', fname='%3', lname='Test', "
                           "email='%3@access.test', password=MD5('%4'), activated=1, account_enabled=1, userlevel=%5, "
                           "gmpReviewerRole='NONE', userNamePAM='da-%3'" )
-                     .arg( p.id )
-                     .arg( p.guid, p.name, kPassword )
-                     .arg( p.level ) );
+                    .arg( p.id )
+                    .arg( p.guid, p.name, kPassword )
+                    .arg( p.level ) );
          }
          run( "INSERT INTO experiment SET experimentID=9201, runID='access-run', instrumentID=1, dateBegin='2026-01-01', "
               "experimentGUID='e1e1e000-0000-0000-0000-000000009201'" );
@@ -149,9 +158,10 @@ class DataAccessLive : public ::testing::Test
       // The procedure's verdict: true when it answers OK for this person and record.
       bool procedureAllows( const Person& p, const Record& r )
       {
-         static const char* const functions[] = { "verify_experiment_permission", "verify_editData_permission",
-                                                  "verify_model_permission", "verify_noise_permission" };
-         admin.rawQuery( QString( "SELECT %1( '%2', '%3', %4 )" ).arg( functions[ r.kind ], p.guid, kPassword ).arg( r.id ) );
+         static const char* const functions[] = {
+            "verify_experiment_permission", "verify_editData_permission", "verify_model_permission", "verify_noise_permission"
+         };
+         admin.rawQuery( QString( "SELECT %1( '%2', '%3', %4 )" ).arg( functions[r.kind], p.guid, kPassword ).arg( r.id ) );
          return admin.next() && admin.value( 0 ).toInt() == IUS_DB2::OK;
       }
 
@@ -254,7 +264,9 @@ TEST_F( DataAccessLive, AMissingRecordIsRefusedByTheProceduresAndTheDownload )
          if ( r.kind != Experiment )
          {
             US_DataDownload::Item item;
-            item.recType  = r.kind == Edit ? US_DataInventory::Edit : r.kind == Model ? US_DataInventory::Model : US_DataInventory::Noise;
+            item.recType  = r.kind == Edit    ? US_DataInventory::Edit
+                            : r.kind == Model ? US_DataInventory::Model
+                                              : US_DataInventory::Noise;
             item.recordID = r.id;
             item.destPath = dir.filePath( "missing.out" );
             QString message;
@@ -286,7 +298,7 @@ TEST_F( DataAccessLive, TheDownloadFollowsTheProceduresForEditAndModel )
          item.recType  = r.kind == Edit ? US_DataInventory::Edit : US_DataInventory::Model;
          item.recordID = r.id;
          item.destPath = dir.filePath( QString( "%1-%2-%3.out" ).arg( p.name ).arg( r.kind ).arg( r.id ) );
-         QString message;
+         QString    message;
          const bool fetched = US_DataDownload::fetch( &db, actorFor( p ), item, message );
          EXPECT_EQ( procedureAllows( p, r ), fetched ) << message.toStdString();
          EXPECT_EQ( fetched, QFile::exists( item.destPath ) );

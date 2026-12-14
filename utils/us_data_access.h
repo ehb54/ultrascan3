@@ -2,8 +2,8 @@
 #ifndef US_DATA_ACCESS_H
 #define US_DATA_ACCESS_H
 
-#include <QList>
 #include "us_extern.h"
+#include <QList>
 
 //! \brief Who may list and read raw, edited, model and noise data.
 //!
@@ -13,14 +13,14 @@
 class US_UTIL_EXTERN US_DataAccess
 {
    public:
-      static const int AdminLevel = 3;    //!< Lowest user level that is an administrator
+      static const int AdminLevel = 3; //!< Lowest user level that is an administrator
 
       //! \brief The signed-in person making the request.
       struct Actor
       {
-            int  personID  = 0;       //!< Database person ID
-            int  userLevel = 0;       //!< Database user level
-            bool verified  = false;   //!< Account is activated and enabled
+            int  personID  = 0;     //!< Database person ID
+            int  userLevel = 0;     //!< Database user level
+            bool verified  = false; //!< Account is activated and enabled
       };
 
       //! \brief Whether the actor may list the data owned by an investigator.

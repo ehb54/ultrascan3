@@ -9,14 +9,14 @@ typedef US_DataAccess::Actor     Actor;
 typedef US_DataInventory::Record Record;
 typedef FakeLimsDb::Result       Result;
 
-const QString kExpGuid   = "11111111-1111-1111-1111-111111111111";
-const QString kRawGuid1  = "22222222-2222-2222-2222-222222222221";
-const QString kRawGuid2  = "22222222-2222-2222-2222-222222222222";
-const QString kEditGuid  = "33333333-3333-3333-3333-333333333333";
-const QString kModelGuid = "44444444-4444-4444-4444-444444444444";
-const QString kNoiseGuid = "55555555-5555-5555-5555-555555555555";
+const QString                    kExpGuid   = "11111111-1111-1111-1111-111111111111";
+const QString                    kRawGuid1  = "22222222-2222-2222-2222-222222222221";
+const QString                    kRawGuid2  = "22222222-2222-2222-2222-222222222222";
+const QString                    kEditGuid  = "33333333-3333-3333-3333-333333333333";
+const QString                    kModelGuid = "44444444-4444-4444-4444-444444444444";
+const QString                    kNoiseGuid = "55555555-5555-5555-5555-555555555555";
 
-Actor person( int id, int level, bool verified = true )
+Actor                            person( int id, int level, bool verified = true )
 {
    Actor a;
    a.personID  = id;
@@ -33,65 +33,96 @@ QVariantList row( const QVariantList& values )
 // One run "runA" of person 7: two raws, one edit and model of the first, one noise of the model.
 void loadRun( FakeLimsDb& db )
 {
-   db.procedures[ "get_experiment_desc" ] = []( const QStringList& )
+   db.procedures["get_experiment_desc"] = []( const QStringList& )
    {
       Result r;
       r.rows << row( { 40, "runA", "velocity" } ) << row( { 41, "runB", "velocity" } );
       return r;
    };
-   db.procedures[ "get_experiment_info_by_runID" ] = []( const QStringList& a )
+   db.procedures["get_experiment_info_by_runID"] = []( const QStringList& a )
    {
       Result r;
       if ( a.value( 1 ) == "runA" )
+      {
          r.rows << row( { 0, 40, kExpGuid } );
+      }
       else
+      {
          r.status = IUS_DB2::NOROWS;
+      }
       return r;
    };
-   db.procedures[ "get_rawDataIDs" ] = []( const QStringList& )
+   db.procedures["get_rawDataIDs"] = []( const QStringList& )
    {
       Result r;
       r.rows << row( { 100, "runA.RI.1.A.260", "runA.RI.1.A.260.auc" } )
              << row( { 101, "runA.RI.1.A.280", "runA.RI.1.A.280.auc" } );
       return r;
    };
-   db.procedures[ "get_rawData" ] = []( const QStringList& a )
+   db.procedures["get_rawData"] = []( const QStringList& a )
    {
       Result r;
       bool   first = a.value( 1 ) == "100";
-      r.rows << row( { first ? kRawGuid1 : kRawGuid2, first ? "runA.RI.1.A.260" : "runA.RI.1.A.280",
-                       first ? "runA.RI.1.A.260.auc" : "runA.RI.1.A.280.auc", "raw comment", 40, 9, 1,
-                       "2026-01-02T03:04:05", "cksumraw", 1000 } );
+      r.rows << row( { first ? kRawGuid1 : kRawGuid2,
+                       first ? "runA.RI.1.A.260" : "runA.RI.1.A.280",
+                       first ? "runA.RI.1.A.260.auc" : "runA.RI.1.A.280.auc",
+                       "raw comment",
+                       40,
+                       9,
+                       1,
+                       "2026-01-02T03:04:05",
+                       "cksumraw",
+                       1000 } );
       return r;
    };
-   db.procedures[ "get_editedDataIDs" ] = []( const QStringList& a )
+   db.procedures["get_editedDataIDs"] = []( const QStringList& a )
    {
       Result r;
       if ( a.value( 1 ) == "100" )
+      {
          r.rows << row( { 200, "edit1", "runA.e1.RI.1.A.260.xml" } );
+      }
       else
+      {
          r.status = IUS_DB2::NOROWS;
+      }
       return r;
    };
-   db.procedures[ "get_editedData" ] = []( const QStringList& )
+   db.procedures["get_editedData"] = []( const QStringList& )
    {
       Result r;
-      r.rows << row( { 100, kEditGuid, "edit1", "runA.e1.RI.1.A.260.xml", "edit comment",
-                       "2026-01-03T03:04:05", "cksumedit", 500 } );
+      r.rows << row(
+         { 100, kEditGuid, "edit1", "runA.e1.RI.1.A.260.xml", "edit comment", "2026-01-03T03:04:05", "cksumedit", 500 } );
       return r;
    };
-   db.procedures[ "get_model_desc_by_editID" ] = []( const QStringList& )
+   db.procedures["get_model_desc_by_editID"] = []( const QStringList& )
    {
       Result r;
-      r.rows << row( { 300, kModelGuid, "runA.e1.RI.1.A.260.2DSA_IT_i01.model", 0, 0, kEditGuid, 200,
-                       "2026-01-04T03:04:05", "cksummodel", 2000 } );
+      r.rows << row( { 300,
+                       kModelGuid,
+                       "runA.e1.RI.1.A.260.2DSA_IT_i01.model",
+                       0,
+                       0,
+                       kEditGuid,
+                       200,
+                       "2026-01-04T03:04:05",
+                       "cksummodel",
+                       2000 } );
       return r;
    };
-   db.procedures[ "get_noise_desc_by_editID" ] = []( const QStringList& )
+   db.procedures["get_noise_desc_by_editID"] = []( const QStringList& )
    {
       Result r;
-      r.rows << row( { 400, kNoiseGuid, 200, 300, "ti_noise", kModelGuid, "2026-01-05T03:04:05",
-                       "cksumnoise", 300, "runA.e1.RI.1.A.260.2DSA_IT_i01.ti_noise" } );
+      r.rows << row( { 400,
+                       kNoiseGuid,
+                       200,
+                       300,
+                       "ti_noise",
+                       kModelGuid,
+                       "2026-01-05T03:04:05",
+                       "cksumnoise",
+                       300,
+                       "runA.e1.RI.1.A.260.2DSA_IT_i01.ti_noise" } );
       return r;
    };
 }
@@ -99,28 +130,47 @@ void loadRun( FakeLimsDb& db )
 // The same data through the bulk procedures used when no run is chosen.
 void loadBulk( FakeLimsDb& db )
 {
-   db.counts[ "count_rawData" ]    = 2;
-   db.counts[ "count_editedData" ] = 1;
-   db.counts[ "count_models" ]     = 1;
-   db.counts[ "count_noise" ]      = 1;
-   db.procedures[ "all_rawDataIDs" ] = []( const QStringList& )
+   db.counts["count_rawData"]      = 2;
+   db.counts["count_editedData"]   = 1;
+   db.counts["count_models"]       = 1;
+   db.counts["count_noise"]        = 1;
+   db.procedures["all_rawDataIDs"] = []( const QStringList& )
    {
       Result r;
-      r.rows << row( { 100, "runA.RI.1.A.260", "runA.RI.1.A.260.auc", 40, 9, "2026-01-02T03:04:05", "cksumraw",
-                       1000, 7, kRawGuid1, "raw comment", kExpGuid } )
-             << row( { 101, "runA.RI.1.A.280", "runA.RI.1.A.280.auc", 40, 9, "2026-01-02T03:04:05", "cksumraw",
-                       1000, 7, kRawGuid2, "raw comment", kExpGuid } );
+      r.rows << row( { 100,
+                       "runA.RI.1.A.260",
+                       "runA.RI.1.A.260.auc",
+                       40,
+                       9,
+                       "2026-01-02T03:04:05",
+                       "cksumraw",
+                       1000,
+                       7,
+                       kRawGuid1,
+                       "raw comment",
+                       kExpGuid } )
+             << row( { 101,
+                       "runA.RI.1.A.280",
+                       "runA.RI.1.A.280.auc",
+                       40,
+                       9,
+                       "2026-01-02T03:04:05",
+                       "cksumraw",
+                       1000,
+                       7,
+                       kRawGuid2,
+                       "raw comment",
+                       kExpGuid } );
       return r;
    };
-   db.procedures[ "all_editedDataIDs" ] = []( const QStringList& )
+   db.procedures["all_editedDataIDs"] = []( const QStringList& )
    {
       Result r;
-      r.rows << row( { 200, "edit1", "runA.e1.RI.1.A.260.xml", 100, 40, "2026-01-03T03:04:05", "cksumedit", 500,
-                       7, kEditGuid } );
+      r.rows << row( { 200, "edit1", "runA.e1.RI.1.A.260.xml", 100, 40, "2026-01-03T03:04:05", "cksumedit", 500, 7, kEditGuid } );
       return r;
    };
-   db.procedures[ "get_model_desc" ]  = db.procedures[ "get_model_desc_by_editID" ];
-   db.procedures[ "get_noise_desc" ]  = db.procedures[ "get_noise_desc_by_editID" ];
+   db.procedures["get_model_desc"] = db.procedures["get_model_desc_by_editID"];
+   db.procedures["get_noise_desc"] = db.procedures["get_noise_desc_by_editID"];
 }
 
 QVector<Record> scanRun( FakeLimsDb& db, const QString& run, const QString& triple = "ALL" )
@@ -135,8 +185,12 @@ QVector<Record> ofType( const QVector<Record>& all, int type )
 {
    QVector<Record> r;
    for ( const Record& rec : all )
+   {
       if ( rec.recType == type )
+      {
          r << rec;
+      }
+   }
    return r;
 }
 }
@@ -277,7 +331,7 @@ TEST_F( US_DataInventoryTest, FailedReadReturnsNoRecordsAndNoContents )
 {
    FakeLimsDb db;
    loadRun( db );
-   db.procedures[ "get_editedData" ] = []( const QStringList& )
+   db.procedures["get_editedData"] = []( const QStringList& )
    {
       Result r;
       r.status = IUS_DB2::NOTPERMITTED;
@@ -297,8 +351,8 @@ TEST_F( US_DataInventoryTest, ProgressEndsAtItsMaximum )
 {
    FakeLimsDb db;
    loadRun( db );
-   int                       lastMax = -1;
-   int                       lastVal = -1;
+   int                        lastMax = -1;
+   int                        lastVal = -1;
    US_DataInventory::Progress progress;
    progress.step = [&]( int m, int v )
    {

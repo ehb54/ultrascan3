@@ -33,15 +33,20 @@ struct Person
       int     level;
       int     activated;
       int     enabled;
-      QString guid() const { return QStringLiteral( "5e5e5e5e-0000-4000-8000-%1" ).arg( id, 12, 10, QChar( '0' ) ); }
-      QString password() const { return "pw-" + name; }
+      QString guid() const
+      {
+         return QStringLiteral( "5e5e5e5e-0000-4000-8000-%1" ).arg( id, 12, 10, QChar( '0' ) );
+      }
+      QString password() const
+      {
+         return "pw-" + name;
+      }
 };
 
 // Every kind of actor the access table needs
 const QVector<Person> kPeople = {
-   { "owner", 9001, 2, 1, 1 },    { "other", 9002, 2, 1, 1 },     { "admin", 9003, 3, 1, 1 },
-   { "super", 9004, 4, 1, 1 },    { "disabled", 9005, 2, 1, 0 },  { "unactivated", 9006, 2, 0, 1 },
-   { "level1", 9007, 1, 1, 1 },   { "ownerless", 9008, 2, 1, 1 },
+   { "owner", 9001, 2, 1, 1 },    { "other", 9002, 2, 1, 1 },       { "admin", 9003, 3, 1, 1 },  { "super", 9004, 4, 1, 1 },
+   { "disabled", 9005, 2, 1, 0 }, { "unactivated", 9006, 2, 0, 1 }, { "level1", 9007, 1, 1, 1 }, { "ownerless", 9008, 2, 1, 1 },
 };
 
 struct Model
@@ -52,8 +57,8 @@ struct Model
       QString file;
 };
 
-const QString kPlain = "A_2dsa_it/fixA.2DSA-IT.1A260.i01.model.xml";
-const QString kMc    = "A_2dsa_mc/fixA.2DSA-MC.1A260.mcN003.model.xml";
+const QString        kPlain = "A_2dsa_it/fixA.2DSA-IT.1A260.i01.model.xml";
+const QString        kMc    = "A_2dsa_mc/fixA.2DSA-MC.1A260.mcN003.model.xml";
 
 const QVector<Model> kModels = {
    { "owners", 9101, 9001, kPlain },
@@ -134,7 +139,10 @@ class ModelInspectLive : public ::testing::Test
          }
       }
 
-      static Actor actor( const Person& p ) { return { p.id, p.level, p.activated != 0, p.enabled != 0 }; }
+      static Actor actor( const Person& p )
+      {
+         return { p.id, p.level, p.activated != 0, p.enabled != 0 };
+      }
 
       const Person& person( const QString& n ) const
       {
@@ -178,8 +186,8 @@ class ModelInspectLive : public ::testing::Test
          return db.next() && db.value( 0 ).toInt() == IUS_DB2::OK;
       }
 
-      QString   host, name, user, password;
-      US_DB2    svc;
+      QString host, name, user, password;
+      US_DB2  svc;
 };
 
 QString label( const Person& p, const Model& m )
@@ -196,9 +204,9 @@ TEST_F( ModelInspectLive, TheSharedCheckAgreesWithTheProcedureForEveryPersonAndM
       for ( const Model& m : kModels )
       {
          SCOPED_TRACE( label( p, m ).toStdString() );
-         QString     detail;
-         const bool  mine      = check_model_access( &svc, actor( p ), m.id, detail ) == Error::None;
-         const bool  procedure = procedureAllows( p, m.id );
+         QString    detail;
+         const bool mine      = check_model_access( &svc, actor( p ), m.id, detail ) == Error::None;
+         const bool procedure = procedureAllows( p, m.id );
          EXPECT_EQ( mine, procedure );
          ++compared;
       }
@@ -209,23 +217,24 @@ TEST_F( ModelInspectLive, TheSharedCheckAgreesWithTheProcedureForEveryPersonAndM
 TEST_F( ModelInspectLive, WhoMaySeeWhat )
 {
    QString detail;
-   auto    sees = [&]( const char* who, int model ) { return check_model_access( &svc, actor( person( who ) ), model, detail ) == Error::None; };
-   EXPECT_TRUE( sees( "owner", 9101 ) );   // the owner
-   EXPECT_FALSE( sees( "other", 9101 ) );  // another ordinary user
-   EXPECT_TRUE( sees( "admin", 9101 ) );   // an administrator
-   EXPECT_TRUE( sees( "super", 9101 ) );   // a higher level
+   auto    sees = [&]( const char* who, int model )
+   { return check_model_access( &svc, actor( person( who ) ), model, detail ) == Error::None; };
+   EXPECT_TRUE( sees( "owner", 9101 ) );  // the owner
+   EXPECT_FALSE( sees( "other", 9101 ) ); // another ordinary user
+   EXPECT_TRUE( sees( "admin", 9101 ) );  // an administrator
+   EXPECT_TRUE( sees( "super", 9101 ) );  // a higher level
    EXPECT_FALSE( sees( "disabled", 9101 ) );
    EXPECT_FALSE( sees( "unactivated", 9101 ) );
    EXPECT_FALSE( sees( "level1", 9101 ) );
    EXPECT_FALSE( sees( "ownerless", 9101 ) );
    EXPECT_TRUE( sees( "other", 9102 ) );
-   EXPECT_FALSE( sees( "owner", 9102 ) );  // a direct request for another user's model
+   EXPECT_FALSE( sees( "owner", 9102 ) );                                               // a direct request for another user's model
    EXPECT_EQ( check_model_access( &svc, Actor{}, 9101, detail ), Error::NotAvailable ); // no person
 }
 
 TEST_F( ModelInspectLive, ARefusedModelAndAMissingModelLookTheSame )
 {
-   QString refusedDetail, missingDetail;
+   QString     refusedDetail, missingDetail;
    const Error refused = check_model_access( &svc, actor( person( "other" ) ), 9101, refusedDetail );
    const Error missing = check_model_access( &svc, actor( person( "other" ) ), 99999, missingDetail );
    EXPECT_EQ( refused, Error::NotAvailable );
@@ -235,8 +244,10 @@ TEST_F( ModelInspectLive, ARefusedModelAndAMissingModelLookTheSame )
 
    auto owner = signedIn( person( "owner" ) );
    ASSERT_TRUE( owner );
-   const RangeInspection a = inspect_range( owner.get(), actor( person( "owner" ) ), 9102, { US_Calc::Quantity::Sedimentation, 2, 3 } );
-   const RangeInspection b = inspect_range( owner.get(), actor( person( "owner" ) ), 99999, { US_Calc::Quantity::Sedimentation, 2, 3 } );
+   const RangeInspection a =
+      inspect_range( owner.get(), actor( person( "owner" ) ), 9102, { US_Calc::Quantity::Sedimentation, 2, 3 } );
+   const RangeInspection b =
+      inspect_range( owner.get(), actor( person( "owner" ) ), 99999, { US_Calc::Quantity::Sedimentation, 2, 3 } );
    EXPECT_EQ( a.error, Error::NotAvailable );
    EXPECT_EQ( b.error, Error::NotAvailable );
    EXPECT_EQ( a.error_detail, b.error_detail );
@@ -252,7 +263,8 @@ TEST_F( ModelInspectLive, TheActorDecidesWhateverAccountTheConnectionUses )
    EXPECT_EQ( refused.error, Error::NotAvailable );
    EXPECT_EQ( inspect_model( admin.get(), actor( person( "owner" ) ), 9101 ).error, Error::None );
    EXPECT_EQ( list_models( admin.get(), actor( person( "other" ) ), 9001 ).error, Error::NotAvailable );
-   EXPECT_EQ( inspect_range( admin.get(), actor( person( "other" ) ), 9101, { US_Calc::Quantity::Sedimentation, 2, 3 } ).error, Error::NotAvailable );
+   EXPECT_EQ( inspect_range( admin.get(), actor( person( "other" ) ), 9101, { US_Calc::Quantity::Sedimentation, 2, 3 } ).error,
+              Error::NotAvailable );
 }
 
 TEST_F( ModelInspectLive, ListsFollowTheProcedureRules )
@@ -341,10 +353,12 @@ TEST_F( ModelInspectLive, InspectAndRangeFromTheDatabaseEqualTheFileCalculation 
 
 TEST_F( ModelInspectLive, AFailedLoadIsAnErrorNotADefault )
 {
-   exec( "UPDATE model SET xml = '<?xml version=\"1.0\"?><ModelData version=\"1.0\"><model description=\"cut' WHERE modelID = 9101" );
+   exec(
+      "UPDATE model SET xml = '<?xml version=\"1.0\"?><ModelData version=\"1.0\"><model description=\"cut' WHERE modelID = 9101" );
    auto owner = signedIn( person( "owner" ) );
    ASSERT_TRUE( owner );
-   const RangeInspection r = inspect_range( owner.get(), actor( person( "owner" ) ), 9101, { US_Calc::Quantity::Sedimentation, 2, 3 } );
+   const RangeInspection r =
+      inspect_range( owner.get(), actor( person( "owner" ) ), 9101, { US_Calc::Quantity::Sedimentation, 2, 3 } );
    EXPECT_EQ( r.error, Error::LoadFailed );
    EXPECT_FALSE( r.signal_fraction_defined );
    EXPECT_EQ( r.model.component_count, 0 );

@@ -97,11 +97,11 @@ class RotorView : public QtTestBase
 
 TEST_F( RotorView, OnlyAVerifiedActorMayView )
 {
-   EXPECT_TRUE( US_RotorView::mayView( actor( 2 ) ) );         // ordinary user
-   EXPECT_TRUE( US_RotorView::mayView( actor( 3 ) ) );         // another ordinary user
-   EXPECT_TRUE( US_RotorView::mayView( actor( 4 ) ) );         // administrator
-   EXPECT_FALSE( US_RotorView::mayView( actor( 1 ) ) );        // below userlevel 2
-   EXPECT_FALSE( US_RotorView::mayView( actor( 2, false ) ) ); // not activated
+   EXPECT_TRUE( US_RotorView::mayView( actor( 2 ) ) );               // ordinary user
+   EXPECT_TRUE( US_RotorView::mayView( actor( 3 ) ) );               // another ordinary user
+   EXPECT_TRUE( US_RotorView::mayView( actor( 4 ) ) );               // administrator
+   EXPECT_FALSE( US_RotorView::mayView( actor( 1 ) ) );              // below userlevel 2
+   EXPECT_FALSE( US_RotorView::mayView( actor( 2, false ) ) );       // not activated
    EXPECT_FALSE( US_RotorView::mayView( actor( 2, true, false ) ) ); // disabled
    US_RotorView::Actor unnamed = actor();
    unnamed.personGUID          = " ";
@@ -313,4 +313,4 @@ TEST_F( RotorView, AFailureAtAnyStepReturnsNoData )
       ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
    }
 }
-}  // namespace
+} // namespace

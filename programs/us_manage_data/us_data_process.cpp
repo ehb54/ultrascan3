@@ -2,8 +2,8 @@
 
 #include "us_data_process.h"
 #include "us_convertio.h"
-#include "us_data_model.h"
 #include "us_data_download.h"
+#include "us_data_model.h"
 #include "us_datafiles.h"
 #include "us_settings.h"
 #include "us_sync_exper.h"
@@ -238,12 +238,16 @@ int US_DataProcess::record_download( int row )
                   + "\n " + filepath;
    }
 
-   else if ( cdesc.recType == 2  ||  cdesc.recType == 3  ||  cdesc.recType == 4 )
-   {  // download an Edit, Model or Noise record through the shared operation
+   else if ( cdesc.recType == 2 || cdesc.recType == 3 || cdesc.recType == 4 )
+   { // download an Edit, Model or Noise record through the shared operation
       if ( cdesc.recType == 3 )
+      {
          filepath = get_model_filename( &cdesc );
+      }
       else if ( cdesc.recType == 4 )
+      {
          filepath = get_noise_filename( &cdesc );
+      }
 
       US_DataDownload::Item item;
       item.recType  = cdesc.recType;
@@ -254,15 +258,16 @@ int US_DataProcess::record_download( int row )
       if ( US_DataDownload::fetch( db, da_model->actor(), item, dnError ) )
       {
          if ( cdesc.recType == 4 )
+         {
             cdesc.filename = filepath;
+         }
       }
 
       else
       {
          static const char* names[] = { "", "", "Edited", "Model", "Noise" };
-         errMsg = tr( "%1 download failed: %2" ).arg( names[ cdesc.recType ] ).arg( dnError )
-                  + "\n " + filepath;
-         stat   = ( cdesc.recType == 2 ) ? 3032 : ( ( cdesc.recType == 3 ) ? 3033 : 3034 );
+         errMsg                     = tr( "%1 download failed: %2" ).arg( names[cdesc.recType] ).arg( dnError ) + "\n " + filepath;
+         stat                       = ( cdesc.recType == 2 ) ? 3032 : ( ( cdesc.recType == 3 ) ? 3033 : 3034 );
       }
    }
 

@@ -2,16 +2,16 @@
 #ifndef US_DATA_MODEL_H
 #define US_DATA_MODEL_H
 
-#include "us_extern.h"
-#include "us_widgets.h"
-#include "us_db2.h"
-#include "us_model.h"
-#include "us_noise.h"
-#include "us_buffer.h"
 #include "us_analyte.h"
-#include "us_help.h"
+#include "us_buffer.h"
 #include "us_dataIO.h"
 #include "us_data_access.h"
+#include "us_db2.h"
+#include "us_extern.h"
+#include "us_help.h"
+#include "us_model.h"
+#include "us_noise.h"
+#include "us_widgets.h"
 
 #ifndef DbgLv
 #define DbgLv(a) if(dbg_level>=a)qDebug()  //!< debug-level-conditioned qDebug()

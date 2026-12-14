@@ -22,10 +22,10 @@ namespace US_ModelInspect
 //! The person making the request, as the caller knows them; the caller has already verified them.
 struct Actor
 {
-      int  person_id  = 0;     //!< people.personID; 0 means no person
-      int  user_level = 0;     //!< people.userlevel
-      bool activated  = true;  //!< people.activated
-      bool enabled    = true;  //!< people.account_enabled
+      int  person_id  = 0;    //!< people.personID; 0 means no person
+      int  user_level = 0;    //!< people.userlevel
+      bool activated  = true; //!< people.activated
+      bool enabled    = true; //!< people.account_enabled
 };
 
 //! Why an operation returned no result.
@@ -42,17 +42,17 @@ enum class Error
 //! What the rule needs to know about the actor (people table).
 struct ActorFacts
 {
-      bool found          = false; //!< A person with that GUID exists
-      int  person_id      = 0;
-      int  user_level     = 0;     //!< people.userlevel
-      bool activated      = false;
-      bool enabled        = true;  //!< account_enabled
+      bool found      = false; //!< A person with that GUID exists
+      int  person_id  = 0;
+      int  user_level = 0; //!< people.userlevel
+      bool activated  = false;
+      bool enabled    = true; //!< account_enabled
 };
 
 //! What the rule needs to know about a model.
 struct ModelFacts
 {
-      bool exists        = false;
+      bool exists         = false;
       bool owned_by_actor = false; //!< A modelPerson row links the actor
 };
 
@@ -61,38 +61,38 @@ struct ModelFacts
 //! enabled, and have user level 2 or more; an administrator (level 3) may see
 //! any existing model, anyone else only a model they own.  Passwords are the
 //! caller's concern.
-US_UTIL_EXTERN bool model_access_allowed( const ActorFacts& actor, const ModelFacts& model );
+US_UTIL_EXTERN bool       model_access_allowed( const ActorFacts& actor, const ModelFacts& model );
 
 //! The user level that counts as administrator in the procedures.
-constexpr int admin_level = 3;
+constexpr int             admin_level = 3;
 
 //! The rule's view of the actor.
 US_UTIL_EXTERN ActorFacts actor_facts( const Actor& actor );
 
 //! The shared check: true only when the actor may see model_id.
 //! \param error Set when the check could not run (not for a refusal).
-US_UTIL_EXTERN Error check_model_access( IUS_DB2* db, const Actor& actor, int model_id, QString& error );
+US_UTIL_EXTERN Error      check_model_access( IUS_DB2* db, const Actor& actor, int model_id, QString& error );
 
 //! One row of the model list (get_model_desc).
 struct ModelListEntry
 {
-      int     model_id        = 0;
+      int     model_id = 0;
       QString model_guid;
       QString description;
-      double  variance        = 0.0;
-      double  meniscus        = 0.0;
+      double  variance = 0.0;
+      double  meniscus = 0.0;
       QString edit_guid;
-      int     edited_data_id  = 0;
+      int     edited_data_id = 0;
       QString last_updated_utc;
       QString checksum;
-      qint64  size            = 0;
+      qint64  size = 0;
 };
 
 //! The result of list_models.
 struct ModelList
 {
-      Error                  error = Error::None;
-      QString                error_detail;
+      Error                   error = Error::None;
+      QString                 error_detail;
       QVector<ModelListEntry> models; //!< Newest first, as get_model_desc returns them
 };
 
@@ -108,43 +108,43 @@ US_UTIL_EXTERN ModelList list_models( IUS_DB2* db, const Actor& actor, int owner
 //! What a saved model is.
 struct ModelSummary
 {
-      int     model_id        = 0;     //!< 0 for a model read from a file
+      int     model_id = 0; //!< 0 for a model read from a file
       QString model_guid;
       QString edit_guid;
       QString description;
       QString data_description;
-      double  variance        = 0.0;
-      double  meniscus        = 0.0;
+      double  variance = 0.0;
+      double  meniscus = 0.0;
       QString time_created;
       int     component_count = 0;
       //! The model is a Monte Carlo analysis stored as one record holding every
       //! iteration; the components below are the composite of those iterations
       //! (US_Calc::mc_composite), never a single iteration.
       bool    monte_carlo     = false;
-      int     iteration_count = 0;     //!< Iterations in the stored record (Monte Carlo only)
+      int     iteration_count = 0; //!< Iterations in the stored record (Monte Carlo only)
 };
 
 //! Concentration-weighted means of a whole model, in model units.
 struct ModelMeansView
 {
-      double  total_signal = 0.0;
-      bool    defined      = false; //!< False when the total is zero or not finite
-      double  s            = qQNaN();  //!< seconds
-      double  D            = qQNaN();  //!< cm^2/s
-      double  mw           = qQNaN();  //!< g/mol (Da)
-      double  f_f0         = qQNaN();  //!< no unit
-      double  vbar20       = qQNaN();  //!< mL/g
+      double total_signal = 0.0;
+      bool   defined      = false;   //!< False when the total is zero or not finite
+      double s            = qQNaN(); //!< seconds
+      double D            = qQNaN(); //!< cm^2/s
+      double mw           = qQNaN(); //!< g/mol (Da)
+      double f_f0         = qQNaN(); //!< no unit
+      double vbar20       = qQNaN(); //!< mL/g
 };
 
 //! The result of inspect_model.
 struct ModelInspection
 {
-      Error                         error = Error::None;
-      QString                       error_detail;
-      ModelSummary                  model;
-      ModelMeansView                means;
-      QVector<US_Calc::Diagnostic>  diagnostics;
-      US_Calc::AlgorithmVersion     algorithm;
+      Error                        error = Error::None;
+      QString                      error_detail;
+      ModelSummary                 model;
+      ModelMeansView               means;
+      QVector<US_Calc::Diagnostic> diagnostics;
+      US_Calc::AlgorithmVersion    algorithm;
 };
 
 //! Loads one model and reports what it is and its weighted means.
@@ -157,29 +157,29 @@ US_UTIL_EXTERN ModelInspection inspect_model( IUS_DB2* db, const Actor& actor, i
 //! signal concentration, not a purity or an aggregate percentage.
 struct RangeInspection
 {
-      Error                         error = Error::None;
-      QString                       error_detail;
-      ModelSummary                  model;
+      Error                        error = Error::None;
+      QString                      error_detail;
+      ModelSummary                 model;
 
-      QString                       quantity;     //!< "s", "D", "MW" or "f/f0"
-      double                        low  = 0.0;   //!< Bound, in bounds_unit
-      double                        high = 0.0;
-      QString                       bounds_unit;  //!< Report unit of the bounds
-      QString                       mean_unit;    //!< Model unit of within_range_mean
+      QString                      quantity;   //!< "s", "D", "MW" or "f/f0"
+      double                       low  = 0.0; //!< Bound, in bounds_unit
+      double                       high = 0.0;
+      QString                      bounds_unit; //!< Report unit of the bounds
+      QString                      mean_unit;   //!< Model unit of within_range_mean
 
-      int                           selected_count = 0;
-      double                        total_signal   = 0.0; //!< Signal concentration of the whole model
-      double                        range_signal   = 0.0; //!< Signal concentration inside the range
+      int                          selected_count            = 0;
+      double                       total_signal              = 0.0; //!< Signal concentration of the whole model
+      double                       range_signal              = 0.0; //!< Signal concentration inside the range
       //! 100 * range / total; meaningful only when signal_fraction_defined.
-      double                        signal_fraction_percent = qQNaN();
-      bool                          signal_fraction_defined = false;
+      double                       signal_fraction_percent   = qQNaN();
+      bool                         signal_fraction_defined   = false;
       //! Signal-weighted mean of the quantity inside the range, in mean_unit;
       //! meaningful only when within_range_mean_defined.
-      double                        within_range_mean         = qQNaN();
-      bool                          within_range_mean_defined = false;
+      double                       within_range_mean         = qQNaN();
+      bool                         within_range_mean_defined = false;
 
-      QVector<US_Calc::Diagnostic>  diagnostics;
-      US_Calc::AlgorithmVersion     algorithm;
+      QVector<US_Calc::Diagnostic> diagnostics;
+      US_Calc::AlgorithmVersion    algorithm;
 };
 
 //! The signal fraction and weighted mean of one saved model in a range.
@@ -194,10 +194,10 @@ US_UTIL_EXTERN RangeInspection summarize_range( const US_Model& model, const US_
 US_UTIL_EXTERN ModelInspection summarize_model( const US_Model& model );
 
 //! The report unit of a quantity's range bounds ("S", "1e-7 cm^2/s", "kDa", "").
-US_UTIL_EXTERN QString bounds_unit( US_Calc::Quantity quantity );
+US_UTIL_EXTERN QString         bounds_unit( US_Calc::Quantity quantity );
 
 //! The model unit of a quantity ("s", "cm^2/s", "Da", "").
-US_UTIL_EXTERN QString model_unit( US_Calc::Quantity quantity );
+US_UTIL_EXTERN QString         model_unit( US_Calc::Quantity quantity );
 } // namespace US_ModelInspect
 
 #endif

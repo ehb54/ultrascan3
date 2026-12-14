@@ -11,8 +11,7 @@ namespace
 // The placeholder marker written for a new rotor, as replaceDummyDB looks for it.
 bool isDummyCalibration( const US_Rotor::RotorCalibration& rc )
 {
-   return rc.report.contains( "This is a dummy calibration --- please replace." ) &&
-          rc.label.contains( "Dummy Calibration" );
+   return rc.report.contains( "This is a dummy calibration --- please replace." ) && rc.label.contains( "Dummy Calibration" );
 }
 
 US_RotorView::Result failure( US_RotorView::Status status, const QString& message )
@@ -115,7 +114,7 @@ US_RotorView::Result US_RotorView::read( IUS_DB2* db, const Actor& actor, int la
          }
          else
          {
-            rotor.dependencies.calibrationCount      = -1;  // not read
+            rotor.dependencies.calibrationCount      = -1; // not read
             rotor.dependencies.dummyCalibrationCount = -1;
          }
          lab.rotors << rotor;

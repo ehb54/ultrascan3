@@ -7,16 +7,16 @@
 
 namespace
 {
-typedef US_DataAccess::Actor Actor;
-typedef FakeLimsDb::Result   Result;
+typedef US_DataAccess::Actor  Actor;
+typedef FakeLimsDb::Result    Result;
 typedef US_DataDownload::Item Item;
 
-const QString kModelGuid = "44444444-4444-4444-4444-444444444444";
-const QString kNoiseGuid = "55555555-5555-5555-5555-555555555555";
-const QByteArray kEditBytes = "edit-file-bytes";
-const QString kModelXml = "<ModelData>model-xml</ModelData>";
+const QString                 kModelGuid = "44444444-4444-4444-4444-444444444444";
+const QString                 kNoiseGuid = "55555555-5555-5555-5555-555555555555";
+const QByteArray              kEditBytes = "edit-file-bytes";
+const QString                 kModelXml  = "<ModelData>model-xml</ModelData>";
 
-Actor person( int id, int level, bool verified = true )
+Actor                         person( int id, int level, bool verified = true )
 {
    Actor a;
    a.personID  = id;
@@ -29,57 +29,72 @@ QString noiseXml()
 {
    return QString( "<?xml version=\"1.0\"?><!DOCTYPE US_Noise><NoiseData version=\"1.0\">"
                    "<noise type=\"ti\" description=\"d\" modelGUID=\"%1\" noiseGUID=\"%2\">"
-                   "<d v=\"0.5\"/><d v=\"-0.25\"/></noise></NoiseData>" ).arg( kModelGuid, kNoiseGuid );
+                   "<d v=\"0.5\"/><d v=\"-0.25\"/></noise></NoiseData>" )
+      .arg( kModelGuid, kNoiseGuid );
 }
 
 // Experiment 40 owned by person 7 holds raw 100 and edit 200; model 300 (edit 200) belongs to person 9; noise 400 to model 300.
 void load( FakeLimsDb& db )
 {
-   db.procedures[ "get_editedData" ] = []( const QStringList& a )
+   db.procedures["get_editedData"] = []( const QStringList& a )
    {
       Result r;
       if ( a.value( 1 ) == "200" || a.value( 1 ) == "1" )
+      {
          r.rows << QVariantList{ 100 };
+      }
       else
+      {
          r.status = IUS_DB2::NOROWS;
+      }
       return r;
    };
-   db.procedures[ "get_rawData" ] = []( const QStringList& )
+   db.procedures["get_rawData"] = []( const QStringList& )
    {
       Result r;
       r.rows << QVariantList{ "g", "l", "f", "c", 40 };
       return r;
    };
-   db.procedures[ "get_experiment_info" ] = []( const QStringList& )
+   db.procedures["get_experiment_info"] = []( const QStringList& )
    {
-      Result r;
+      Result       r;
       QVariantList row;
       for ( int i = 0; i < 14; i++ )
+      {
          row << QVariant();
+      }
       row << 7;
       r.rows << row;
       return r;
    };
-   db.procedures[ "get_model_info" ] = []( const QStringList& a )
+   db.procedures["get_model_info"] = []( const QStringList& a )
    {
       Result r;
       if ( a.value( 1 ) == "300" )
+      {
          r.rows << QVariantList{ kModelGuid, "desc", kModelXml, 0, 0, 9, "d", "ck", 10 };
+      }
       else
+      {
          r.status = IUS_DB2::NOROWS;
+      }
       return r;
    };
-   db.procedures[ "get_noise_info" ] = []( const QStringList& a )
+   db.procedures["get_noise_info"] = []( const QStringList& a )
    {
       Result r;
       if ( a.value( 1 ) == "400" )
+      {
          r.rows << QVariantList{ kNoiseGuid, 200, 300, kModelGuid, "ti_noise", noiseXml() };
+      }
       else
+      {
          r.status = IUS_DB2::NOROWS;
+      }
       return r;
    };
-   db.blobData[ "download_editData:200" ] = kEditBytes;
-   db.blobData[ "download_editData:1" ]   = kEditBytes;
+   db.blobData["download_editData:200"] = kEditBytes;
+   db.blobData["download_editData:1"]   = kEditBytes;
 }
 
 QByteArray slurp( const QString& path )
@@ -104,14 +119,17 @@ class US_DataDownloadTest : public QtTestBase
       QTemporaryDir dir;
       FakeLimsDb    db;
 
-      void SetUp() override
+      void          SetUp() override
       {
          ASSERT_NO_FATAL_FAILURE( QtTestBase::SetUp() );
          ASSERT_TRUE( dir.isValid() );
          load( db );
       }
 
-      QString path( const QString& name ) { return dir.filePath( name ); }
+      QString path( const QString& name )
+      {
+         return dir.filePath( name );
+      }
 };
 
 TEST_F( US_DataDownloadTest, ExperimentOwnerDownloadsAnEditWithNoScratchFileLeft )
@@ -237,9 +255,9 @@ TEST_F( US_DataDownloadTest, SelectionReportsEachItemAlone )
 
    EXPECT_EQ( 2, US_DataDownload::fetchAll( &db, person( 7, 2 ), items, errors ) );
    ASSERT_EQ( 3, errors.size() );
-   EXPECT_TRUE( errors[ 0 ].isEmpty() );
-   EXPECT_FALSE( errors[ 1 ].isEmpty() );
-   EXPECT_FALSE( errors[ 2 ].isEmpty() );
+   EXPECT_TRUE( errors[0].isEmpty() );
+   EXPECT_FALSE( errors[1].isEmpty() );
+   EXPECT_FALSE( errors[2].isEmpty() );
    EXPECT_TRUE( QFile::exists( path( "e.xml" ) ) );
    EXPECT_FALSE( QFile::exists( path( "m.xml" ) ) );
 }

@@ -72,10 +72,10 @@ bool modelRows( IUS_DB2* db, int modelID, QList<QVariantList>& rows )
 // Replace dest with the finished file at tmpPath
 bool publish( const QString& tmpPath, const QString& dest, QString& error )
 {
-   QFile in( tmpPath );
+   QFile     in( tmpPath );
    QSaveFile out( dest );
 
-   if ( !in.open( QIODevice::ReadOnly )  ||  !out.open( QIODevice::WriteOnly ) )
+   if ( !in.open( QIODevice::ReadOnly ) || !out.open( QIODevice::WriteOnly ) )
    {
       error = QObject::tr( "The download could not be written." );
       return false;
@@ -155,7 +155,7 @@ bool US_DataDownload::fetch( IUS_DB2* db, const US_DataAccess::Actor& actor, con
       int        experimentID = rows.first().value( 4 ).toInt();
       QList<int> owners;
 
-      if ( !experimentOwners( db, experimentID, owners )  ||
+      if ( !experimentOwners( db, experimentID, owners ) ||
            !US_DataAccess::mayReadEdit( actor, item.recordID, experimentID, owners ) )
       {
          return refuse( error );
@@ -173,8 +173,7 @@ bool US_DataDownload::fetch( IUS_DB2* db, const US_DataAccess::Actor& actor, con
 
    else if ( item.recType == US_DataInventory::Model )
    {
-      if ( !modelRows( db, item.recordID, rows )  ||
-           !US_DataAccess::mayReadModel( actor, column( rows, 5 ) ) )
+      if ( !modelRows( db, item.recordID, rows ) || !US_DataAccess::mayReadModel( actor, column( rows, 5 ) ) )
       {
          return refuse( error );
       }
@@ -201,8 +200,7 @@ bool US_DataDownload::fetch( IUS_DB2* db, const US_DataAccess::Actor& actor, con
       int                 modelID = rows.first().value( 2 ).toInt();
       QList<QVariantList> modelInfo;
 
-      if ( !modelRows( db, modelID, modelInfo )  ||
-           !US_DataAccess::mayReadModel( actor, column( modelInfo, 5 ) ) )
+      if ( !modelRows( db, modelID, modelInfo ) || !US_DataAccess::mayReadModel( actor, column( modelInfo, 5 ) ) )
       {
          return refuse( error );
       }
@@ -234,8 +232,7 @@ bool US_DataDownload::fetch( IUS_DB2* db, const US_DataAccess::Actor& actor, con
    return ok;
 }
 
-int US_DataDownload::fetchAll( IUS_DB2* db, const US_DataAccess::Actor& actor, const QList<Item>& items,
-                               QStringList& errors )
+int US_DataDownload::fetchAll( IUS_DB2* db, const US_DataAccess::Actor& actor, const QList<Item>& items, QStringList& errors )
 {
    errors.clear();
    int failed = 0;

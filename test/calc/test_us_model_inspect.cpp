@@ -124,13 +124,13 @@ TEST( ModelInspectRange, MatchesTheOracleAndTheReportItemPathOnEveryFixture )
    const QJsonObject items    = readJson( "report_items.json" );
    ASSERT_FALSE( expected.isEmpty() );
    ASSERT_FALSE( items.isEmpty() );
-   const QJsonObject tol    = readJson( "expected/tolerances.json" );
+   const QJsonObject tol     = readJson( "expected/tolerances.json" );
    const double      sumsRel = tol["sums"].toObject()["relative"].toDouble();
    const double      fracAbs = tol["fractions_percent"].toObject()["absolute_percentage_points"].toDouble();
    const double      meanRel = tol["weighted_means"].toObject()["relative"].toDouble();
 
-   int checked = 0;
-   int openable = 0;
+   int               checked  = 0;
+   int               openable = 0;
    for ( const QJsonValue& v : expected["ranges"].toArray() )
    {
       const QJsonObject e   = v.toObject();
@@ -184,9 +184,13 @@ TEST( ModelInspectRange, MatchesTheOracleAndTheReportItemPathOnEveryFixture )
       EXPECT_TRUE( sameValue( r.within_range_mean, direct.within_range_mean ) );
       EXPECT_EQ( r.selected_count, direct.selected_count );
 
-      const US_Calc::Gmp::ReportItemResult reporter = US_Calc::Gmp::evaluate_report_item(
-         model.calc_model(),
-         { item["type"].toString(), item["method"].toString(), range.low, range.high, item["target"].toDouble(), item["tolerance"].toDouble() } );
+      const US_Calc::Gmp::ReportItemResult reporter = US_Calc::Gmp::evaluate_report_item( model.calc_model(),
+                                                                                          { item["type"].toString(),
+                                                                                            item["method"].toString(),
+                                                                                            range.low,
+                                                                                            range.high,
+                                                                                            item["target"].toDouble(),
+                                                                                            item["tolerance"].toDouble() } );
       EXPECT_TRUE( sameValue( r.signal_fraction_percent, reporter.fraction_percent ) );
       EXPECT_EQ( r.range_signal, reporter.range_concentration );
       EXPECT_TRUE( sameValue( r.within_range_mean, reporter.within_range_mean ) );
@@ -215,7 +219,8 @@ TEST( ModelInspectRange, MonteCarloModelsAreTheCompositeOfEveryIteration )
 {
    const QJsonObject expected = readJson( "expected/reporting.json" );
    const QJsonObject models   = expected["models"].toObject();
-   for ( const char* sample : { "A_2dsa_mc/fixA.2DSA-MC.1A260.mcN003.model.xml", "B_2dsa_mc/fixB.2DSA-MC.1A260.mcN003.model.xml",
+   for ( const char* sample : { "A_2dsa_mc/fixA.2DSA-MC.1A260.mcN003.model.xml",
+                                "B_2dsa_mc/fixB.2DSA-MC.1A260.mcN003.model.xml",
                                 "C_2dsa_mc/fixC.2DSA-MC.1A260.mcN003.model.xml" } )
    {
       SCOPED_TRACE( sample );
@@ -238,8 +243,8 @@ TEST( ModelInspectRange, EmptyZeroTotalAndInvalidInputsGiveDiagnosticsNotZeros )
 {
    const US_Calc::Range s{ US_Calc::Quantity::Sedimentation, 4.0, 5.0 };
 
-   const US_Model empty = loadFile( "edge/edge_empty.model.xml#model" );
-   RangeInspection r    = summarize_range( empty, s );
+   const US_Model       empty = loadFile( "edge/edge_empty.model.xml#model" );
+   RangeInspection      r     = summarize_range( empty, s );
    EXPECT_TRUE( hasIssue( r.diagnostics, US_Calc::Issue::EmptyModel ) );
    EXPECT_FALSE( r.signal_fraction_defined );
    EXPECT_FALSE( r.within_range_mean_defined );
@@ -294,9 +299,9 @@ TEST( ModelInspectAccess, RuleTableFollowsVerifyModelPermission )
          bool        found;
    };
    const Case actors[] = {
-      { "ordinary", 2, true, true, true },     { "admin", 3, true, true, true },    { "super", 4, true, true, true },
-      { "level1", 1, true, true, true },       { "level0", 0, true, true, true },   { "unactivated", 2, false, true, true },
-      { "disabled", 2, true, false, true },    { "admin disabled", 3, true, false, true }, { "unknown", 2, true, true, false },
+      { "ordinary", 2, true, true, true },  { "admin", 3, true, true, true },           { "super", 4, true, true, true },
+      { "level1", 1, true, true, true },    { "level0", 0, true, true, true },          { "unactivated", 2, false, true, true },
+      { "disabled", 2, true, false, true }, { "admin disabled", 3, true, false, true }, { "unknown", 2, true, true, false },
    };
    for ( const Case& c : actors )
    {
