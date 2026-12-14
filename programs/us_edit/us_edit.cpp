@@ -4437,7 +4437,7 @@ void US_Edit::read_centerpiece_names_from_protocol()
 
   QString xmlstr( "" );
 
-  US_ProtocolUtil::read_record_auto( ProtocolName_auto, idInv_auto.toInt(), &xmlstr, NULL, db.get() );
+  US_ProtocolUtil::read_record_auto( ProtocolName_auto, idInv_auto.toInt(), &xmlstr, nullptr, db.get() );
 
   qDebug() << "Protocol READ !!! ";
 
@@ -10180,7 +10180,7 @@ void US_Edit::write( void )
    // Determine if we are using the database
    // A connection for this call only; the member connection is left alone.
    std::unique_ptr<IUS_DB2> db_owned;
-   IUS_DB2*                 dbP = NULL;
+   IUS_DB2*                 dbP = nullptr;
 
    if ( disk_controls->db() )
    {
@@ -10938,7 +10938,7 @@ void US_Edit::write_auto( void )
      // Determine if we are using the database
      // A connection for this call only; the member connection is left alone.
      std::unique_ptr<IUS_DB2> db_owned;
-     IUS_DB2*                 dbP = NULL;
+     IUS_DB2*                 dbP = nullptr;
 
      if ( disk_controls->db() )
      {
@@ -11831,10 +11831,10 @@ void US_Edit::write_triple_auto( int trx )
 	{
       dbP_owned = US_DBProvider::open();
       dbP       = dbP_owned.get();
-      if ( dbP == NULL || dbP->lastErrno() != US_DB2::OK )
+      if ( dbP == nullptr || dbP->lastErrno() != US_DB2::OK )
       {
          QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + dbP->lastError() );
-         dbP = NULL; // so the next call connects again
+         dbP = nullptr; // so the next call connects again
          return;
       }
    }
@@ -12234,7 +12234,7 @@ DbgLv(1) << "EDT:WrTripl:   triple" << triple;
          {
             QMessageBox::warning( this, tr( "Connection Problem" ),
               tr( "Could not connect to database \n" ) + dbP->lastError() );
-            dbP = NULL; // so the next call connects again
+            dbP = nullptr; // so the next call connects again
             return;
          }
       }
@@ -12269,7 +12269,7 @@ void US_Edit::apply_prior( void )
    int     index1;
    // A connection for this call only; the member connection is left alone.
    std::unique_ptr<IUS_DB2> db_owned;
-   IUS_DB2*                 dbP = NULL;
+   IUS_DB2*                 dbP = nullptr;
    DbgLv( 1 ) << "AppPri: IN  dkdb" << disk_controls->db();
 
    if ( disk_controls->db() )
@@ -14044,7 +14044,7 @@ DbgLv(1) << "EDT:WrMwl:     write_xml_file stat" << wrstat;
             {
                QMessageBox::warning( this, tr( "Connection Problem" ),
                  tr( "Could not connect to database \n" ) + dbP->lastError() );
-               dbP = NULL; // so the next call connects again
+               dbP = nullptr; // so the next call connects again
                return;
             }
          }

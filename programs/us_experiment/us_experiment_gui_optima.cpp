@@ -465,7 +465,7 @@ void US_ExperimentMain::accept_passed_protocol_details(  QMap < QString, QString
   ////////////////////////////////////////////////////////////////////
   
   QString xmlstr( "" );
-  int     protoID = US_ProtocolUtil::read_record_auto( pname, invID_passed, &xmlstr, NULL, db.get() );
+  int     protoID = US_ProtocolUtil::read_record_auto( pname, invID_passed, &xmlstr, nullptr, db.get() );
 
   //le_protocol->setText( pname );
   currProto.protoID = protoID;
@@ -1227,7 +1227,7 @@ void US_ExperGuiGeneral::load_protocol( void )
       // Get the protocol XML that matches the selected protocol name
       mainw->load_progress()->setLabelText( tr( "Reading protocol..." ) );
       mainw->load_progress()->setValue( 4 );
-      protoID = US_ProtocolUtil::read_record( pname, &xmlstr, NULL, dbP.get() );
+      protoID = US_ProtocolUtil::read_record( pname, &xmlstr, nullptr, dbP.get() );
       DbgLv( 1 ) << "EGGe:ldPro:  ACCEPT   read_record return len(xml)" << xmlstr.length() << "protoID" << protoID;
 
       le_protocol->setText( pname );
@@ -7744,7 +7744,7 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
 
    DbgLv( 1 ) << "EGUp:svRP:   dbP" << dbP.get();
    // Always save the protocol to a local file
-   int idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, NULL );
+   int idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, nullptr );
 
    // Usually (database selected), we write an additional record to DB
    if ( dbP != NULL )
@@ -7754,7 +7754,7 @@ DbgLv(1) << "EGUp:svRP:   currProto updated  protoname" << currProto->protoname;
 
    if ( idProt < 0 )
    {
-      QString errmsg = ( dbP != NULL ) ? dbP->lastError() : "???";
+      QString errmsg = ( dbP != nullptr ) ? dbP->lastError() : "???";
       QMessageBox::critical( this,
                              tr( "*ERROR* in Protocol Write" ),
                              tr( "An error occurred in the attempt to save"

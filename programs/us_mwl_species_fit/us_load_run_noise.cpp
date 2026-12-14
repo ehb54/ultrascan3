@@ -154,7 +154,7 @@ int US_LoadRunNoise::scan_db( const QString runID )
 
    if ( dbP->lastErrno() != US_DB2::OK )
    {
-      dbP = NULL;
+      dbP = nullptr;
       return 0;
    }
 
@@ -377,7 +377,7 @@ DbgLv(1) << "LRNoi:scdb: krnois" << krnois;
 int US_LoadRunNoise::scan_disk( const QString runID )
 {
    // The noises are now read from their files
-   dbP = NULL;
+   dbP = nullptr;
 
    QVector< QString   > vNedtIDs;     // Noise info vectors
    QVector< QString   > vNedtGIs;
