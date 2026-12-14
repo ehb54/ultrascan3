@@ -58,15 +58,16 @@ class US_DB2_LiveConnectAuthenticated : public ::testing::Test
          // validate_user( guid, email, password ): a status row, then the
          // person's ID and email, as the US3 procedure returns them.
          admin.rawQuery( QString( "CREATE PROCEDURE validate_user( g TEXT, e TEXT, p TEXT CHARACTER SET utf8mb4 ) "
-                         "BEGIN "
-                         "  IF p = 'right' OR HEX( p ) = '%1' THEN "
-                         "    SET @US3_ID = 42; "
-                         "    SELECT 0 AS status; "
-                         "    SELECT 42 AS personID, 'tester@example.com' AS email; "
-                         "  ELSE "
-                         "    SELECT 401 AS status; "
-                         "  END IF; "
-                         "END" ).arg( QString( widePassword.toUtf8().toHex().toUpper() ) ) );
+                                  "BEGIN "
+                                  "  IF p = 'right' OR HEX( p ) = '%1' THEN "
+                                  "    SET @US3_ID = 42; "
+                                  "    SELECT 0 AS status; "
+                                  "    SELECT 42 AS personID, 'tester@example.com' AS email; "
+                                  "  ELSE "
+                                  "    SELECT 401 AS status; "
+                                  "  END IF; "
+                                  "END" )
+                            .arg( QString( widePassword.toUtf8().toHex().toUpper() ) ) );
          ASSERT_TRUE( admin.lastError().isEmpty() ) << admin.lastError().toStdString();
          createdProcedure = true;
       }

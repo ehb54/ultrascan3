@@ -33,8 +33,8 @@ const char* const table        = "us3_test_charset";
 const char* const echoFunction = "us3_test_charset_echo";
 
 // Latin-1 letters, Greek and an emoji: what latin1 holds, and what it does not.
-const QString latin1Text = QString::fromUtf8( "J\xC3\xBCrgen M\xC3\xBCller, caf\xC3\xA9" );
-const QString wideText   = QString::fromUtf8( "M\xC3\xBCller \xCE\x94G \xF0\x9F\x98\x80" );
+const QString     latin1Text = QString::fromUtf8( "J\xC3\xBCrgen M\xC3\xBCller, caf\xC3\xA9" );
+const QString     wideText   = QString::fromUtf8( "M\xC3\xBCller \xCE\x94G \xF0\x9F\x98\x80" );
 
 class US_DB2_LiveCharset : public ::testing::Test
 {
@@ -131,8 +131,8 @@ TEST( US_DB2_LiveCharsetLogin, UserAndPasswordOutsideAsciiLogIn )
    const QString loginPassword = QString::fromUtf8( "p\xC3\xA4ss \xCE\xA9" );
    const QString account       = QString( "'%1'@'%'" ).arg( loginUser );
 
-   US_DB2  admin;
-   QString error;
+   US_DB2        admin;
+   QString       error;
    ASSERT_TRUE( admin.connect( host, name, user, password, error ) ) << error.toStdString();
    admin.rawQuery( "DROP USER IF EXISTS " + account );
    admin.rawQuery( QString( "CREATE USER %1 IDENTIFIED BY '%2'" ).arg( account, loginPassword ) );
