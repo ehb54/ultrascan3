@@ -1,10 +1,12 @@
 //! \file us_solve_sim.cpp
 #include "us_solve_sim.h"
 #include "us_util.h"
+#include "us_debug_text.h"
 #include "us_settings.h"
 #include "us_math2.h"
 #include "us_constants.h"
 #include "us_memory.h"
+#include <cmath>
 //#include "us_gui_settings.h"
 
 // Define level-conditioned debug print that includes thread/processor
@@ -13,9 +15,6 @@
 //!< special definition of DbgLv(a) for threads
 #define DbgLv(a) if(dbg_level>=a)qDebug()<<"SS-w:"<<thrnrank<<":"
 #endif
-
-// Define the default norm cutoff value
-#define _NORM_CUTOFF_   1.00
 
 
 double zerothr = 0.020;    //!< zero threshold OD value
@@ -215,6 +214,320 @@ bool US_SolveSim::float_nnls()
    return false;
 }
 
+// Parse raw-signal and noise-cancellable solute cutoffs from debug_text.
+// Entries are processed in effective debug_text order (highest-precedence
+// layer first); the first valid rmsCutoff or normCutoff decides the raw-signal
+// cutoff, and the first valid noiseCancelCutoff decides the noise cutoff.
+US_SolveSim::Cutoffs US_SolveSim::read_cutoffs( const QStringList& debug_text )
+{
+   Cutoffs cutoffs;
+   bool    raw_decided    = false;
+   bool    cancel_decided = false;
+
+   auto is_off = []( const QString& val )
+   {
+      return val.compare( "off", Qt::CaseInsensitive ) == 0 ||
+             val.compare( "false", Qt::CaseInsensitive ) == 0 ||
+             val.compare( "no", Qt::CaseInsensitive ) == 0;
+   };
+
+   for ( const QString& dtext : debug_text )
+   {
+      bool          removed = false;
+      QString       value;
+      const QString key = US_DebugText::entry_key( dtext, &removed, &value );
+
+      if ( removed || key.isEmpty() )
+      {
+         continue;
+      }
+
+      if ( !raw_decided && key.compare( "rmsCutoff", Qt::CaseInsensitive ) == 0 )
+      {
+         if ( is_off( value ) )
+         {
+            cutoffs.use_legacy_norm = false;
+            cutoffs.rms_cut         = 0.0;
+            raw_decided             = true;
+         }
+         else
+         {
+            bool         ok  = false;
+            const double val = value.toDouble( &ok );
+
+            if ( ok && std::isfinite( val ) && val >= 0.0 )
+            {
+               cutoffs.use_legacy_norm = false;
+               cutoffs.rms_cut         = val;
+               raw_decided             = true;
+            }
+         }
+      }
+      else if ( !raw_decided && key.compare( "normCutoff", Qt::CaseInsensitive ) == 0 )
+      {
+         bool         ok  = false;
+         const double val = value.toDouble( &ok );
+
+         if ( ok && std::isfinite( val ) && val >= 0.0 )
+         {
+            cutoffs.use_legacy_norm = true;
+            cutoffs.norm_cut        = val;
+            raw_decided             = true;
+         }
+      }
+      else if ( !cancel_decided && key.compare( "noiseCancelCutoff", Qt::CaseInsensitive ) == 0 )
+      {
+         if ( is_off( value ) )
+         {
+            cutoffs.noise_cancel_cut = 100.0;
+            cancel_decided           = true;
+         }
+         else
+         {
+            bool         ok  = false;
+            const double val = value.toDouble( &ok );
+
+            if ( ok && std::isfinite( val ) && val > 0.0 )
+            {
+               cutoffs.noise_cancel_cut = ( val >= 100.0 ) ? 100.0 : val;
+               cancel_decided           = true;
+            }
+         }
+      }
+
+      if ( raw_decided && cancel_decided )
+      {
+         break;
+      }
+   }
+
+   return cutoffs;
+}
+
+// Compute ||P_perp a||_2^2 across the data rows of all datasets in double
+// precision by summing squared centered values (val - shift)^2 per dataset,
+// without copying the full column.
+template <class T>
+static double column_projected_norm2( const T*            col,
+                                      const QVector<int>& nscans,
+                                      const QVector<int>& npoints,
+                                      const int           noisflag )
+{
+   const bool calc_ti = ( ( noisflag & 1 ) != 0 );
+   const bool calc_ri = ( ( noisflag & 2 ) != 0 );
+   const int  ndsets  = nscans.size();
+   double     proj2   = 0.0;
+   size_t     krow    = 0;
+
+   QVector<double> v_tilde;
+   QVector<double> v_bar;
+
+   for ( int ee = 0; ee < ndsets; ee++ )
+   {
+      const int ns = nscans[ee];
+      const int np = npoints[ee];
+      const T*  dc = col + krow;
+
+      if ( !calc_ti && !calc_ri )
+      {
+         for ( int ss = 0; ss < ns; ss++ )
+         {
+            const T* row = dc + static_cast<size_t>( ss ) * np;
+
+            for ( int rr = 0; rr < np; rr++ )
+            {
+               const double val = row[rr];
+               proj2 += val * val;
+            }
+         }
+      }
+      else if ( calc_ri && !calc_ti )
+      {
+         const double inv_np = 1.0 / (double) np;
+
+         for ( int ss = 0; ss < ns; ss++ )
+         {
+            const T* row = dc + static_cast<size_t>( ss ) * np;
+            double   sum = 0.0;
+
+            for ( int rr = 0; rr < np; rr++ )
+            {
+               sum += row[rr];
+            }
+
+            const double smean = sum * inv_np;
+
+            for ( int rr = 0; rr < np; rr++ )
+            {
+               const double d = (double) row[rr] - smean;
+               proj2 += d * d;
+            }
+         }
+      }
+      else if ( calc_ti && !calc_ri )
+      {
+         const double inv_ns = 1.0 / (double) ns;
+         v_bar.fill( 0.0, np );
+
+         for ( int ss = 0; ss < ns; ss++ )
+         {
+            const T* row = dc + static_cast<size_t>( ss ) * np;
+
+            for ( int rr = 0; rr < np; rr++ )
+            {
+               v_bar[rr] += row[rr];
+            }
+         }
+
+         for ( int rr = 0; rr < np; rr++ )
+         {
+            v_bar[rr] *= inv_ns;
+         }
+
+         for ( int ss = 0; ss < ns; ss++ )
+         {
+            const T* row = dc + static_cast<size_t>( ss ) * np;
+
+            for ( int rr = 0; rr < np; rr++ )
+            {
+               const double d = (double) row[rr] - v_bar[rr];
+               proj2 += d * d;
+            }
+         }
+      }
+      else
+      { // Both TI and RI: subtract per-scan mean, then per-radius mean
+         const double inv_np = 1.0 / (double) np;
+         const double inv_ns = 1.0 / (double) ns;
+         v_tilde.resize( ns );
+         v_bar.fill( 0.0, np );
+
+         for ( int ss = 0; ss < ns; ss++ )
+         {
+            const T* row = dc + static_cast<size_t>( ss ) * np;
+            double   sum = 0.0;
+
+            for ( int rr = 0; rr < np; rr++ )
+            {
+               sum += row[rr];
+            }
+
+            const double smean = sum * inv_np;
+            v_tilde[ss]        = smean;
+
+            for ( int rr = 0; rr < np; rr++ )
+            {
+               v_bar[rr] += ( (double) row[rr] - smean );
+            }
+         }
+
+         for ( int rr = 0; rr < np; rr++ )
+         {
+            v_bar[rr] *= inv_ns;
+         }
+
+         for ( int ss = 0; ss < ns; ss++ )
+         {
+            const T*     row   = dc + static_cast<size_t>( ss ) * np;
+            const double smean = v_tilde[ss];
+
+            for ( int rr = 0; rr < np; rr++ )
+            {
+               const double d = ( (double) row[rr] - smean ) - v_bar[rr];
+               proj2 += d * d;
+            }
+         }
+      }
+
+      krow += static_cast<size_t>( ns ) * np;
+   }
+
+   return proj2;
+}
+
+double US_SolveSim::column_cancel_percent( const double*       col,
+                                           const QVector<int>& nscans,
+                                           const QVector<int>& npoints,
+                                           const int           noisflag )
+{
+   if ( col == nullptr || nscans.isEmpty() || nscans.size() != npoints.size() )
+   {
+      return qQNaN();
+   }
+
+   size_t ntot = 0;
+
+   for ( int ee = 0; ee < nscans.size(); ee++ )
+   {
+      if ( nscans[ee] <= 0 || npoints[ee] <= 0 )
+      {
+         return qQNaN();
+      }
+
+      ntot += static_cast<size_t>( nscans[ee] ) * npoints[ee];
+   }
+
+   double norm2 = 0.0;
+
+   for ( size_t ii = 0; ii < ntot; ii++ )
+   {
+      norm2 += col[ii] * col[ii];
+   }
+
+   if ( norm2 <= 0.0 )
+   {
+      return qQNaN();
+   }
+
+   if ( ( noisflag & 3 ) == 0 )
+   {
+      return 0.0;
+   }
+
+   const double proj2 = column_projected_norm2( col, nscans, npoints, noisflag );
+   const double pct   = 100.0 * ( 1.0 - proj2 / norm2 );
+   return qBound( 0.0, pct, 100.0 );
+}
+
+template <class T>
+static bool should_cut_column( const T*                    col,
+                               const double                norm_a2,
+                               const int                   ntotal,
+                               const QVector<int>&         dscans,
+                               const QVector<int>&         dpoints,
+                               const int                   noisflag,
+                               const US_SolveSim::Cutoffs& cutoffs )
+{
+   if ( cutoffs.use_legacy_norm )
+   {
+      if ( sqrt( norm_a2 ) < cutoffs.norm_cut )
+      {
+         return true;
+      }
+   }
+   else if ( cutoffs.rms_cut > 0.0 )
+   {
+      const double raw_rms = ( ntotal > 0 ) ? sqrt( norm_a2 / (double) ntotal ) : 0.0;
+
+      if ( raw_rms < cutoffs.rms_cut )
+      {
+         return true;
+      }
+   }
+
+   if ( ( noisflag & 3 ) != 0 && cutoffs.noise_cancel_cut < 100.0 && norm_a2 > 0.0 )
+   {
+      const double proj_norm2 = column_projected_norm2( col, dscans, dpoints, noisflag );
+
+      if ( proj_norm2 < norm_a2 * ( 100.0 - cutoffs.noise_cancel_cut ) * 0.01 )
+      {
+         return true;
+      }
+   }
+
+   return false;
+}
+
 // Static function to check the grid size implied by data and model
 bool US_SolveSim::checkGridSize( QList< DataSet* >& data_sets,
                                  double s_max, QString& smsg )
@@ -330,20 +643,10 @@ void US_SolveSim::calc_residuals_t( int              offset,
    nsolutes      = use_zsol ? nzsol : nsolutes;   // Count of used solutes
    int npoints   = data_sets[ 0 ]->run_data.pointCount();
    int nscans    = data_sets[ 0 ]->run_data.scanCount();
-   double norm_cut  = _NORM_CUTOFF_;              // Default norm_cutoff value
-
-   // If debug text modifies norm_cut factor, apply it
-   QStringList dbgtxt = US_Settings::debug_text();
-if(thrnrank<2) DbgLv(1) << "CR: NCUTOFF dbgtxt count" << dbgtxt.count();
-
-   for ( int ii = 0; ii < dbgtxt.count(); ii++ )
-   {  // If debug text modifies norm_cutoff, apply it
-      if ( dbgtxt[ ii ].startsWith( "normCutoff=" ) )
-         norm_cut      = QString( dbgtxt[ ii ] ).section( "=", 1, 1 ).toDouble();
-if(thrnrank<2) DbgLv(1) << "CR:   NORMCUT  ii" << ii << "dbgtii" << dbgtxt[ii]
- << "norm_cut" << norm_cut;
-   }
-if(thrnrank<2) DbgLv(1) << "CR: NORMCUT=" << norm_cut;
+   const Cutoffs cutoffs = read_cutoffs();
+if(thrnrank<2) DbgLv(1) << "CR: CUTOFFS legacy" << cutoffs.use_legacy_norm
+ << "rms" << cutoffs.rms_cut << "norm" << cutoffs.norm_cut
+ << "cancel" << cutoffs.noise_cancel_cut;
 
 //   double norm_cs   = norm_cut;
 
@@ -370,11 +673,18 @@ if(thrnrank<2) DbgLv(1) << "CR:zthr lthr mxod mfac"
 
    US_DataIO::EditedData wdata;
 
+   QVector<int> dscans;  // Scans of each data set
+   QVector<int> dpoints; // Radial points of each data set
+   dscans .reserve( dataset_count );
+   dpoints.reserve( dataset_count );
+
    for ( int ee = offset; ee < lim_offs; ee++ )
    {  // Count scan,point totals for all data sets
       DataSet* dset = data_sets[ ee ];
       nscans        = dset->run_data.scanCount();
       npoints       = dset->run_data.pointCount();
+      dscans       << nscans;
+      dpoints      << npoints;
       ntotal       += ( nscans * npoints );
       ntinois      += npoints;
       nrinois      += nscans;
@@ -735,8 +1045,8 @@ DbgLv(1) << "CR: NNLS A filled lo" << lim_offs;
             append_tikhonov_rows( nnls_a, ka, cc - count_cut, ksolutes, alphad );
          }
 
-         // Compute Norm of A column:  square root of sum-of-squares
-         norm_a         = norm_a > 0.0 ? sqrt( norm_a ) : 0.0;
+         const double norm_a2 = norm_a;
+         norm_a = norm_a > 0.0 ? sqrt( norm_a ) : 0.0;
 #if 0
          if ( norm_s < norm_cs )
          {
@@ -746,8 +1056,8 @@ DbgLv(0)<< " norm_s norm_a norm_b" << norm_s << norm_a << norm_b
          }
 #endif
 
-         if ( norm_a < norm_cut )
-         {  // Norm for A column falls below cutoff:  skip column
+         if ( should_cut_column( nnls_a.constData() + kacol, norm_a2, ntotal, dscans, dpoints, noisflag, cutoffs ) )
+         {  // Column falls below raw RMS/norm or noise-cancellable cutoff:  skip column
             ka             = kacol;  // Reset to replace this column
             nsolutes--;              // Decrement solutes count
             count_cut++;             // Bump count of cut columns
@@ -988,9 +1298,10 @@ DbgLv(1) << "CR: cc ee" << cc << ee << "ks ka" << ks << ka << "nnls_a sz"
 DbgLv(1) << "CR: cc" << cc << " (PRE-tikreg)";
 append_tikhonov_rows( nnls_a, ka, cc - count_cut, ksolutes, alphad );
          }
+         const double norm_a2 = norm_a;
          norm_a         = norm_a > 0.0 ? sqrt( norm_a ) : 0.0;
 
-         if ( norm_a < norm_cut )
+         if ( should_cut_column( nnls_a.constData() + kacol, norm_a2, ntotal, dscans, dpoints, noisflag, cutoffs ) )
          {
             ka             = kacol;
             nsolutes--;
@@ -1165,9 +1476,10 @@ DbgLv(1) << "CR: ks ka" << ks << ka
             append_tikhonov_rows( nnls_a, ka, cc - count_cut, ksolutes, alphad );
          }
 
+         const double norm_a2 = norm_a;
          norm_a         = norm_a > 0.0 ? sqrt( norm_a ) : 0.0;
 
-         if ( norm_a < norm_cut )
+         if ( should_cut_column( nnls_a.constData() + kacol, norm_a2, ntotal, dscans, dpoints, noisflag, cutoffs ) )
          {
             ka             = kacol;
             nsolutes--;
@@ -1327,14 +1639,6 @@ if ( calc_ti || calc_ri )
    {
       return;
    }
-   QVector<int> dscans;  // Scans of each data set
-   QVector<int> dpoints; // Radial points of each data set
-
-   for ( int ee = offset; ee < lim_offs; ee++ )
-   {
-      dscans << data_sets[ee]->run_data.scanCount();
-      dpoints << data_sets[ee]->run_data.pointCount();
-   }
    DbgLv( 1 ) << "  noise NNLS: noisflag" << noisflag << "nscans npoints" << dscans << dpoints << "nsolutes narows" << nsolutes
               << narows;
 
@@ -1377,15 +1681,17 @@ DbgLv(2) << "   CR:210  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
          DbgLv( 1 ) << "no_ti_or_ri: CR: sv_nnls_a size" << sv_nnls_a.size() << nnls_a.size();
       }
 
+      if ( nsolutes > 0 )
+      {
 //DebugTime("BEG:clcr-nl");
-      int nnlsrc = US_Math2::nnls(
-         nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, &abort );
-      //DebugTime("END:clcr-nl");
+         int nnlsrc = US_Math2::nnls(
+            nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, &abort );
+         //DebugTime("END:clcr-nl");
 
-      if ( nnlsrc == 1 )
-      { // Iteration limit:  concentrations are feasible, but not optimal
-         DbgLv( 0 ) << "CR: *WARNING* NNLS iteration limit reached, nsolutes narows" << nsolutes << narows;
-      }
+         if ( nnlsrc == 1 )
+         { // Iteration limit:  concentrations are feasible, but not optimal
+            DbgLv( 0 ) << "CR: *WARNING* NNLS iteration limit reached, nsolutes narows" << nsolutes << narows;
+         }
 
 DbgLv(2) << "   CR:211  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
 if(lim_offs>1&&(thrnrank==1||thrnrank==11))
@@ -1393,6 +1699,7 @@ if(lim_offs>1&&(thrnrank==1||thrnrank==11))
  DbgLv(1) << "CR: narows nsolutes" << narows << nsolutes;
  DbgLv(1) << "CR:  a0 a1 b0 b1" << nnls_a[0] << nnls_a[1] << nnls_b[0] << nnls_b[1];
 }
+      }
 
       if ( abort ) return;
 
@@ -1660,6 +1967,10 @@ DbgLv(1) << "CR: out solutes size" << kk;
    if ( use_zsol )
    {
       sim_vals.zsolutes.resize( qMax( kk, 1 ) );
+      if ( kk == 0 )
+      {
+         sim_vals.zsolutes[0].c = 0.0;
+      }
 DbgLv(1) << "CR:   jj solute-c" << 0 << sim_vals.zsolutes[0].c;
 DbgLv(1) << "CR:   jj solute-c" << 1 << (kk>1?sim_vals.zsolutes[1].c:0.0);
 DbgLv(1) << "CR:   jj solute-c" << kk-2 << (kk>1?sim_vals.zsolutes[kk-2].c:0.0);
@@ -1668,6 +1979,10 @@ DbgLv(1) << "CR:   jj solute-c" << kk-1 << (kk>0?sim_vals.zsolutes[kk-1].c:0.0);
    else
    {
       sim_vals.solutes.resize( qMax( kk, 1 ) );
+      if ( kk == 0 )
+      {
+         sim_vals.solutes[0].c = 0.0;
+      }
 DbgLv(1) << "CR:   jj solute-c" << 0 << sim_vals.solutes[0].c;
 DbgLv(1) << "CR:   jj solute-c" << 1 << (kk>1?sim_vals.solutes[1].c:0.0);
 DbgLv(1) << "CR:   jj solute-c" << kk-2 << (kk>1?sim_vals.solutes[kk-2].c:0.0);
@@ -1698,6 +2013,7 @@ DbgLv(1) << "CR:   jj solute-c" << kk-1 << (kk>0?sim_vals.solutes[kk-1].c:0.0);
    }
 
    // Compute and return the xnorm-squared value of concentrations
+   const int nnls_nsols = nsolutes;
    nsolutes = ( use_zsol ) ? sim_vals.zsolutes.size()
                            : sim_vals.solutes.size();
 DbgLv(1) << "CR:     nsolutes" << nsolutes;
@@ -1719,7 +2035,12 @@ DbgLv(1) << "ASave=" << ASave << "BSave=" << BSave;
    if ( ASave != NULL  &&  BSave != NULL )
    {
 DbgLv(1) << "entering for saving";
-      if ( padAB )
+      if ( nnls_nsols == 0 )
+      {
+         ASave->clear();
+         (*BSave) = sv_nnls_b;
+      }
+      else if ( padAB )
       {  // Return A and B with padding for regularization
          if ( tikreg )
          {  // If regularization was used, return A and B with padding intact
@@ -1970,8 +2291,12 @@ static int nnls_noise_t( const int                noisflag,
    }
 
    // Concentrations are the NNLS solution of the projected system
-   const int rc = US_Math2::nnls(
-      nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, abort_flag );
+   int rc = 0;
+   if ( nsolutes > 0 )
+   {
+      rc = US_Math2::nnls(
+         nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, abort_flag );
+   }
 
    // Noise is the data mean less the mean of the fitted simulations
    if ( calc_ti )
@@ -2071,16 +2396,7 @@ bool US_SolveSim::calc_variance_normal( int offset, int dataset_count, Simulatio
       }
    }
 
-   double            norm_cut = _NORM_CUTOFF_;
-   const QStringList dbgtxt   = US_Settings::debug_text();
-
-   for ( const QString& dtext : dbgtxt )
-   {
-      if ( dtext.startsWith( "normCutoff=" ) )
-      {
-         norm_cut = QString( dtext ).section( "=", 1, 1 ).toDouble();
-      }
-   }
+   const Cutoffs cutoffs = read_cutoffs();
 
    dbg_level  = sim_vals.dbg_level;
    dbg_timing = sim_vals.dbg_timing;
@@ -2240,7 +2556,11 @@ bool US_SolveSim::calc_variance_normal( int offset, int dataset_count, Simulatio
 
    for ( int cc = 0; cc < nsolutes; cc++ )
    {
-      if ( sqrt( gtot[cc * nsolutes + cc] ) >= norm_cut )
+      const double norm_a2 = gtot[cc * nsolutes + cc];
+      const bool   keep    = cutoffs.use_legacy_norm
+                                ? ( sqrt( norm_a2 ) >= cutoffs.norm_cut )
+                                : ( cutoffs.rms_cut <= 0.0 || ( ntot > 0 && sqrt( norm_a2 / (double) ntot ) >= cutoffs.rms_cut ) );
+      if ( keep )
       {
          use << cc;
       }

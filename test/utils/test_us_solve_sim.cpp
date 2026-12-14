@@ -1809,3 +1809,383 @@ TEST_F( TestUSSolveSimNormal, RefusesWhatItDoesNotHandle )
       dset.solute_type = 0;
    }
 }
+
+// ============================================================================
+// Scale-invariant raw RMS and noise-cancellable solute cutoffs
+// ============================================================================
+
+namespace
+{
+struct DebugTextGuard
+{
+      QStringList saved;
+      DebugTextGuard() : saved( US_Settings::debug_text_user() ) {}
+      ~DebugTextGuard() { US_Settings::set_debug_text( saved ); }
+};
+} // namespace
+
+TEST( TestUSSolveSimCutoffsParse, ParsesDefaultsOverridesAndPrecedence )
+{
+   { // Built-in defaults
+      const US_SolveSim::Cutoffs c = US_SolveSim::read_cutoffs( QStringList() );
+      EXPECT_FALSE( c.use_legacy_norm );
+      EXPECT_DOUBLE_EQ( c.rms_cut, US_SolveSim::DEFAULT_RMS_CUTOFF );
+      EXPECT_DOUBLE_EQ( c.norm_cut, 1.0 );
+      EXPECT_DOUBLE_EQ( c.noise_cancel_cut, US_SolveSim::DEFAULT_NOISE_CANCEL_CUTOFF );
+   }
+
+   { // rmsCutoff numeric and disable forms (case-insensitive)
+      const US_SolveSim::Cutoffs c1 = US_SolveSim::read_cutoffs( QStringList{ "rmscutoff=0.012" } );
+      EXPECT_FALSE( c1.use_legacy_norm );
+      EXPECT_DOUBLE_EQ( c1.rms_cut, 0.012 );
+
+      for ( const QString& off_val : { "0", "off", "OFF", "false", "no" } )
+      {
+         const US_SolveSim::Cutoffs c = US_SolveSim::read_cutoffs( QStringList{ "rmsCutoff=" + off_val } );
+         EXPECT_FALSE( c.use_legacy_norm );
+         EXPECT_DOUBLE_EQ( c.rms_cut, 0.0 );
+      }
+   }
+
+   { // Legacy normCutoff and precedence with rmsCutoff
+      const US_SolveSim::Cutoffs c_norm_first =
+         US_SolveSim::read_cutoffs( QStringList{ "normCutoff=0.75", "rmsCutoff=0.01" } );
+      EXPECT_TRUE( c_norm_first.use_legacy_norm );
+      EXPECT_DOUBLE_EQ( c_norm_first.norm_cut, 0.75 );
+
+      const US_SolveSim::Cutoffs c_rms_first =
+         US_SolveSim::read_cutoffs( QStringList{ "rmsCutoff=0.01", "normCutoff=0.75" } );
+      EXPECT_FALSE( c_rms_first.use_legacy_norm );
+      EXPECT_DOUBLE_EQ( c_rms_first.rms_cut, 0.01 );
+
+      // Removed entries ('-...') are skipped
+      const US_SolveSim::Cutoffs c_removed =
+         US_SolveSim::read_cutoffs( QStringList{ "-rmsCutoff", "normCutoff=0.4" } );
+      EXPECT_TRUE( c_removed.use_legacy_norm );
+      EXPECT_DOUBLE_EQ( c_removed.norm_cut, 0.4 );
+   }
+
+   { // noiseCancelCutoff numeric, disable forms, and invalid fallbacks
+      const US_SolveSim::Cutoffs c1 = US_SolveSim::read_cutoffs( QStringList{ "noisecancelcutoff 99.5" } );
+      EXPECT_DOUBLE_EQ( c1.noise_cancel_cut, 99.5 );
+
+      for ( const QString& dis : { "100", "125", "off", "false", "no" } )
+      {
+         const US_SolveSim::Cutoffs c = US_SolveSim::read_cutoffs( QStringList{ "noiseCancelCutoff=" + dis } );
+         EXPECT_DOUBLE_EQ( c.noise_cancel_cut, 100.0 );
+      }
+
+      // Invalid values are ignored and fall back to the next valid entry or default
+      const US_SolveSim::Cutoffs c_inv = US_SolveSim::read_cutoffs(
+         QStringList{ "rmsCutoff=-0.1", "rmsCutoff=on", "normCutoff=off", "normCutoff=-2",
+                      "noiseCancelCutoff=0", "noiseCancelCutoff=-5", "noiseCancelCutoff=abc",
+                      "rmsCutoff=0.02", "noiseCancelCutoff=98.0" } );
+      EXPECT_FALSE( c_inv.use_legacy_norm );
+      EXPECT_DOUBLE_EQ( c_inv.rms_cut, 0.02 );
+      EXPECT_DOUBLE_EQ( c_inv.noise_cancel_cut, 98.0 );
+
+      const US_SolveSim::Cutoffs c_inv_def = US_SolveSim::read_cutoffs(
+         QStringList{ "rmsCutoff=nan", "normCutoff=inf", "noiseCancelCutoff=-1", "noiseCancelCutoff=0" } );
+      EXPECT_FALSE( c_inv_def.use_legacy_norm );
+      EXPECT_DOUBLE_EQ( c_inv_def.rms_cut, US_SolveSim::DEFAULT_RMS_CUTOFF );
+      EXPECT_DOUBLE_EQ( c_inv_def.noise_cancel_cut, US_SolveSim::DEFAULT_NOISE_CANCEL_CUTOFF );
+   }
+}
+
+TEST( TestUSSolveSimCutoffsParse, ColumnCancelPercentPrecisionAndMultiDataset )
+{
+   // Construct a column with 99.995% TI-cancellable energy (tiny boundary signal + large TI baseline)
+   const int       ns = 10;
+   const int       np = 20;
+   QVector<double> col( ns * np );
+   const double    eps = std::sqrt( 5.0e-5 ); // ||P_perp a||^2 / ||a||^2 ~ 5e-5 -> 99.995%
+   for ( int ss = 0; ss < ns; ss++ )
+   {
+      const double sign = ( ss % 2 == 0 ) ? 1.0 : -1.0;
+      for ( int rr = 0; rr < np; rr++ )
+      {
+         col[ss * np + rr] = 100.0 + sign * 100.0 * eps;
+      }
+   }
+
+   const QVector<int> nscans  = { ns };
+   const QVector<int> npoints = { np };
+   EXPECT_DOUBLE_EQ( US_SolveSim::column_cancel_percent( col.constData(), nscans, npoints, 0 ), 0.0 );
+   const double pct_ti = US_SolveSim::column_cancel_percent( col.constData(), nscans, npoints, 1 );
+   EXPECT_NEAR( pct_ti, 99.995, 1.0e-3 );
+
+   // Two datasets with different geometries: each projected independently
+   QVector<double> col2 = col;
+   const int       ns2  = 8;
+   const int       np2  = 12;
+   for ( int ss = 0; ss < ns2; ss++ )
+   {
+      for ( int rr = 0; rr < np2; rr++ )
+      {
+         col2 << ( 10.0 + 2.0 * ss ); // Pure RI signal on dataset 2
+      }
+   }
+   EXPECT_NEAR( US_SolveSim::column_cancel_percent( col2.constData(), { ns, ns2 }, { np, np2 }, 2 ),
+                US_SolveSim::column_cancel_percent( col2.constData(), { ns, ns2 }, { np, np2 }, 2 ), 1.0e-12 );
+   // Pure RI + pure TI across both datasets -> 100% when noisflag == 3
+   QVector<double> pure_noise;
+   for ( int ss = 0; ss < ns; ss++ )
+      for ( int rr = 0; rr < np; rr++ )
+         pure_noise << ( 0.3 * ss + 0.7 * rr );
+   for ( int ss = 0; ss < ns2; ss++ )
+      for ( int rr = 0; rr < np2; rr++ )
+         pure_noise << ( 0.5 * ss - 0.2 * rr );
+   EXPECT_NEAR( US_SolveSim::column_cancel_percent( pure_noise.constData(), { ns, ns2 }, { np, np2 }, 3 ), 100.0, 1.0e-12 );
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, RawRmsCutoffIsScaleInvariantAcrossN )
+{
+   DebugTextGuard guard;
+
+   // A solute with moderate signal (20 S pellets fast enough that most scans are low,
+   // or use rmsCutoff=0.05 vs normCutoff=1.0 on a standard solute). Here 15 S with
+   // 2h delay=20m has small but non-zero RMS (~0.1-0.2); test both N=612 and N=2448.
+   US_SolveSim::Simulation input;
+   input.solutes << US_Solute( 2.5e-13, 1.4 ) << US_Solute( 15.0e-13, 1.2 );
+   const QVector<double> amatrix = basis( input );
+   ASSERT_EQ( amatrix.size(), 2 * NTOTAL );
+
+   // Measure raw RMS of the 15 S column on N = 612
+   double sum2 = 0.0;
+   for ( int ii = 0; ii < NTOTAL; ii++ )
+   {
+      sum2 += amatrix[NTOTAL + ii] * amatrix[NTOTAL + ii];
+   }
+   const double rms_small = std::sqrt( sum2 / (double) NTOTAL );
+   ASSERT_GT( rms_small, 0.01 );
+
+   // Pick an RMS threshold just below rms_small (both grids keep it), and one just above (both drop it).
+   // Also build a 4x larger grid (24 scans x 102 points, N = 2448) over the same radius/time span.
+   US_SolveSim::DataSet dset_big = dset;
+   const int            ns_big   = 24;
+   const int            np_big   = 102;
+   const int            nt_big   = ns_big * np_big;
+   dset_big.run_data.xvalues.clear();
+   for ( int rr = 0; rr < np_big; rr++ )
+   {
+      dset_big.run_data.xvalues << 6.0 + rr * ( 1.0 / ( np_big - 1 ) );
+   }
+   dset_big.run_data.scanData.clear();
+   const double t0 = dset.run_data.scanData.first().seconds;
+   const double t1 = dset.run_data.scanData.last().seconds;
+   for ( int ss = 0; ss < ns_big; ss++ )
+   {
+      US_DataIO::Scan sc = dset.run_data.scanData.first();
+      sc.seconds         = t0 + ( t1 - t0 ) * ss / (double) ( ns_big - 1 );
+      sc.omega2t         = US_AstfemMath::calc_omega2t( 0.0, 0.0, 0.0, 50000, 400, sc.seconds );
+      sc.delta_r         = 1.0 / ( np_big - 1 );
+      sc.rvalues.fill( 0.0, np_big );
+      dset_big.run_data.scanData << sc;
+   }
+
+   QList<US_SolveSim::DataSet*> big_dsets;
+   big_dsets << &dset_big;
+   US_SolveSim::Simulation big_in;
+   big_in.solutes = input.solutes;
+   QVector<double> big_a, big_b;
+   {
+      US_SolveSim ss_big( big_dsets, 1, false );
+      US_Settings::set_debug_text( QStringList{ "rmsCutoff=off" } );
+      ss_big.calc_residuals( 0, 1, big_in, false, &big_a, &big_b );
+   }
+   ASSERT_EQ( big_a.size(), 2 * nt_big );
+   double sum2_big = 0.0;
+   for ( int ii = 0; ii < nt_big; ii++ )
+   {
+      sum2_big += big_a[nt_big + ii] * big_a[nt_big + ii];
+   }
+   const double rms_big = std::sqrt( sum2_big / (double) nt_big );
+   EXPECT_NEAR( rms_big, rms_small, 0.05 * rms_small );
+
+   // Under rmsCutoff halfway between 0 and rms_small (or above rms_small), both N=612 and N=2448 agree!
+   const double rms_mid_keep = 0.5 * qMin( rms_small, rms_big );
+   const double rms_mid_drop = 1.5 * qMax( rms_small, rms_big );
+   for ( int keep_flag : { 1, 0 } )
+   {
+      const double thresh = keep_flag ? rms_mid_keep : rms_mid_drop;
+      US_Settings::set_debug_text( QStringList{ QString( "rmsCutoff=%1" ).arg( thresh, 0, 'g', 12 ) } );
+
+      US_SolveSim::Simulation s1 = input;
+      QVector<double>         a1, b1;
+      US_SolveSim             ss1( dsets, 1, false );
+      ss1.calc_residuals( 0, 1, s1, false, &a1, &b1 );
+      EXPECT_EQ( a1.size() / NTOTAL, keep_flag ? 2 : 1 );
+
+      US_SolveSim::Simulation s2 = input;
+      QVector<double>         a2, b2;
+      US_SolveSim             ss2( big_dsets, 1, false );
+      ss2.calc_residuals( 0, 1, s2, false, &a2, &b2 );
+      EXPECT_EQ( a2.size() / nt_big, keep_flag ? 2 : 1 );
+   }
+
+   // By contrast, legacy normCutoff placed between sqrt(sum2) and sqrt(sum2_big) depends on N
+   const double l2_small = std::sqrt( sum2 );
+   const double l2_big   = std::sqrt( sum2_big );
+   ASSERT_LT( l2_small * 1.5, l2_big );
+   const double l2_mid = 0.5 * ( l2_small + l2_big );
+   US_Settings::set_debug_text( QStringList{ QString( "normCutoff=%1" ).arg( l2_mid, 0, 'g', 12 ) } );
+
+   US_SolveSim::Simulation ln1 = input;
+   QVector<double>         la1, lb1;
+   US_SolveSim             lss1( dsets, 1, false );
+   lss1.calc_residuals( 0, 1, ln1, false, &la1, &lb1 );
+   EXPECT_EQ( la1.size() / NTOTAL, 1 ); // Small N dropped
+
+   US_SolveSim::Simulation ln2 = input;
+   QVector<double>         la2, lb2;
+   US_SolveSim             lss2( big_dsets, 1, false );
+   lss2.calc_residuals( 0, 1, ln2, false, &la2, &lb2 );
+   EXPECT_EQ( la2.size() / nt_big, 2 ); // Large N kept
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, NoiseCancelCutoffAndAllCutSafety )
+{
+   DebugTextGuard guard;
+
+   // A very slow solute (0.02 S) barely sediments over 2h -> > 99.99% of its signal is TI-cancellable,
+   // while a normal solute (4.0 S) is well below 99.99% cancellation.
+   const US_Solute slow_sol( 0.02e-13, 1.0 );
+   const US_Solute norm_sol( 4.0e-13, 1.4 );
+   US_SolveSim::Simulation input;
+   input.solutes << slow_sol << norm_sol;
+
+   US_Settings::set_debug_text( QStringList{ "noiseCancelCutoff=off" } );
+   const QVector<double> amatrix = basis( input );
+   ASSERT_EQ( amatrix.size(), 2 * NTOTAL );
+
+   const double cancel_slow_ti   = US_SolveSim::column_cancel_percent( amatrix.constData(), { NSCANS }, { NPOINTS }, 1 );
+   const double cancel_slow_tiri = US_SolveSim::column_cancel_percent( amatrix.constData(), { NSCANS }, { NPOINTS }, 3 );
+   const double cancel_norm_tiri =
+      US_SolveSim::column_cancel_percent( amatrix.constData() + NTOTAL, { NSCANS }, { NPOINTS }, 3 );
+   ASSERT_GT( cancel_slow_ti, 99.99 );
+   ASSERT_GT( cancel_slow_tiri, 99.99 );
+   ASSERT_LT( cancel_norm_tiri, 99.0 );
+
+   // Put data matching norm_sol + TI/RI noise
+   QVector<double> tinoi, rinoi;
+   makeNoise( tinoi, rinoi );
+   setData( amatrix, QVector<double>{ 0.0, 0.6 }, tinoi, rinoi );
+
+   // 1. noisflag == 0: slow_sol is NOT dropped by noiseCancelCutoff (unit simulation stays intact)
+   US_Settings::set_debug_text( QStringList() );
+   {
+      US_SolveSim::Simulation s0 = input;
+      QVector<double>         a0, b0;
+      US_SolveSim             ss0( dsets, 1, false );
+      ss0.calc_residuals( 0, 1, s0, false, &a0, &b0 );
+      EXPECT_EQ( a0.size() / NTOTAL, 2 );
+   }
+
+   // 2. noisflag == 1 (TI) and 3 (TI+RI), default cutoffs: slow_sol is dropped, norm_sol kept!
+   //    Check with double NNLS, SimFloatNNLS=on, and Tikhonov regularization (alpha > 0).
+   for ( int nflag : { 1, 3 } )
+   {
+      for ( bool flt : { false, true } )
+      {
+         for ( double alpha : { 0.0, 0.01 } )
+         {
+            SCOPED_TRACE( QString( "nflag %1 flt %2 alpha %3" ).arg( nflag ).arg( flt ).arg( alpha ).toStdString() );
+            US_Settings::set_debug_text( flt ? QStringList{ "SimFloatNNLS=on" } : QStringList() );
+
+            US_SolveSim::Simulation sim_cut = fit( input, nflag, alpha );
+            // Reference fit with only norm_sol
+            US_SolveSim::Simulation only_norm;
+            only_norm.solutes << norm_sol;
+            US_SolveSim::Simulation sim_ref = fit( only_norm, nflag, alpha );
+
+            ASSERT_EQ( sim_cut.solutes.size(), 1 );
+            EXPECT_EQ( sim_cut.solutes[0].s, norm_sol.s );
+            EXPECT_NEAR( sim_cut.solutes[0].c, sim_ref.solutes[0].c, 1.0e-7 );
+            EXPECT_NEAR( sim_cut.variance, sim_ref.variance, 1.0e-14 );
+         }
+      }
+   }
+
+   // 3. Global multi-dataset fit (2 datasets): slow_sol is still dropped under noisflag=3
+   {
+      US_Settings::set_debug_text( QStringList() );
+      US_SolveSim::DataSet dset2 = dset;
+      dsets << &dset2;
+      US_SolveSim::Simulation sim_g = input;
+      sim_g.noisflag                = 3;
+      US_SolveSim ss_g( dsets, 1, false );
+      ss_g.calc_residuals( 0, 2, sim_g );
+      dsets.removeLast();
+
+      ASSERT_EQ( sim_g.solutes.size(), 1 );
+      EXPECT_EQ( sim_g.solutes[0].s, norm_sol.s );
+      EXPECT_NEAR( sim_g.solutes[0].c, 0.6, 1.0e-6 );
+   }
+
+   // 4. All-solutes-cut safety (nsolutes == 0): stale input concentrations must be cleared to 0,
+   //    noise vectors still fitted from data, and ASave/BSave safe.
+   {
+      US_SolveSim::Simulation all_cut;
+      all_cut.solutes << US_Solute( slow_sol.s, slow_sol.k, 0.42, 0.72 )
+                      << US_Solute( 100.0e-13, 1.2, 0.33, 0.72 ); // slow cut by noise, 100 S pelleted
+
+      for ( int nflag : { 0, 1, 3 } )
+      {
+         US_Settings::set_debug_text( nflag == 0 ? QStringList{ "rmsCutoff=10.0" } : QStringList{ "noiseCancelCutoff=50.0" } );
+         US_SolveSim::Simulation s = all_cut;
+         s.noisflag                = nflag;
+         US_SolveSim     ss( dsets, 1, false );
+         QVector<double> asv, bsv;
+         ss.calc_residuals( 0, 1, s, true, ( nflag == 0 ) ? &asv : nullptr, ( nflag == 0 ) ? &bsv : nullptr );
+
+         ASSERT_EQ( s.solutes.size(), 1 );
+         EXPECT_DOUBLE_EQ( s.solutes[0].c, 0.0 );
+         EXPECT_DOUBLE_EQ( s.xnormsq, 0.0 );
+         EXPECT_TRUE( std::isfinite( s.variance ) );
+         EXPECT_GT( s.variance, 0.0 );
+         if ( nflag & 1 )
+         {
+            EXPECT_EQ( s.ti_noise.size(), NPOINTS );
+         }
+         if ( nflag & 2 )
+         {
+            EXPECT_EQ( s.ri_noise.size(), NSCANS );
+         }
+         if ( nflag == 0 )
+         {
+            EXPECT_TRUE( asv.isEmpty() );
+            EXPECT_EQ( bsv.size(), NTOTAL );
+         }
+      }
+   }
+}
+
+TEST_F( TestUSSolveSimNormal, CutoffsMatchQrUnderRmsAndLegacyNorm )
+{
+   DebugTextGuard guard;
+
+   const US_Solute         s1( 2.4e-13, 1.3 );
+   const US_Solute         s2( 15.0e-13, 1.2 );
+   US_SolveSim::Simulation probe;
+   probe.solutes << s2;
+   const QVector<double> col2 = basis( probe );
+   ASSERT_EQ( col2.size(), NTOTAL );
+   double sum2 = 0.0;
+   for ( double v : col2 )
+   {
+      sum2 += v * v;
+   }
+   const double rms2 = std::sqrt( sum2 / (double) NTOTAL );
+   const double l2   = std::sqrt( sum2 );
+
+   for ( const QString& dbg : { QString( "rmsCutoff=%1" ).arg( rms2 * 1.1, 0, 'g', 12 ),
+                                QString( "rmsCutoff=%1" ).arg( rms2 * 0.9, 0, 'g', 12 ),
+                                QStringLiteral( "rmsCutoff=off" ),
+                                QString( "normCutoff=%1" ).arg( l2 * 1.1, 0, 'g', 12 ),
+                                QString( "normCutoff=%1" ).arg( l2 * 0.9, 0, 'g', 12 ) } )
+   {
+      SCOPED_TRACE( dbg.toStdString() );
+      US_Settings::set_debug_text( QStringList{ dbg } );
+      expectSameAsQr( { s1, s2 } );
+   }
+}

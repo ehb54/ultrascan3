@@ -1110,6 +1110,48 @@ void US_MPI_JobConfig::validate()
                      .arg( sp_value, source_suffix( "SimCachePolicy" ) );
    }
 
+   // Solute column cutoffs in US_SolveSim
+   bool          rms_found = false;
+   const QString rms_value = debug_value( "rmsCutoff", &rms_found );
+   if ( rms_found )
+   {
+      const bool   is_off = QStringList( { "off", "false", "no" } ).contains( rms_value, Qt::CaseInsensitive );
+      bool         ok     = false;
+      const double val    = rms_value.toDouble( &ok );
+      if ( !is_off && ( !ok || !std::isfinite( val ) || val < 0.0 ) )
+      {
+         warnings << QString( "debug_text rmsCutoff \"%1\" is not off or a non-negative number: it is ignored%2" )
+                        .arg( rms_value, source_suffix( "rmsCutoff" ) );
+      }
+   }
+
+   bool          norm_found = false;
+   const QString norm_value = debug_value( "normCutoff", &norm_found );
+   if ( norm_found )
+   {
+      bool         ok  = false;
+      const double val = norm_value.toDouble( &ok );
+      if ( !ok || !std::isfinite( val ) || val < 0.0 )
+      {
+         warnings << QString( "debug_text normCutoff \"%1\" is not a non-negative number: it is ignored%2" )
+                        .arg( norm_value, source_suffix( "normCutoff" ) );
+      }
+   }
+
+   bool          nc_found = false;
+   const QString nc_value = debug_value( "noiseCancelCutoff", &nc_found );
+   if ( nc_found )
+   {
+      const bool   is_off = QStringList( { "off", "false", "no" } ).contains( nc_value, Qt::CaseInsensitive );
+      bool         ok     = false;
+      const double val    = nc_value.toDouble( &ok );
+      if ( !is_off && ( !ok || !std::isfinite( val ) || val <= 0.0 || val > 100.0 ) )
+      {
+         warnings << QString( "debug_text noiseCancelCutoff \"%1\" is not off or a number in (0, 100]: it is ignored%2" )
+                        .arg( nc_value, source_suffix( "noiseCancelCutoff" ) );
+      }
+   }
+
    // Ranges given by a pair of parameters; allow_equal admits a range of
    //  one value (e.g. a fixed f/f0)
    auto check_range = [this]( const char* kmin, const char* kmax, const bool allow_equal )
