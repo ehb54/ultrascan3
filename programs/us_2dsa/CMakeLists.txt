@@ -10,6 +10,9 @@ set(TWODSA_SOURCES
         us_2dsa_process.cpp
         us_worker_2d.cpp
         us_show_norm.cpp
+        us_grid_view_2d.cpp
+        us_optimality_2d.cpp
+        us_species_2d.cpp
         us_worker_calcnorm.cpp
         )
 
@@ -23,6 +26,9 @@ set(TWODSA_HEADERS
         us_2dsa_process.h
         us_worker_2d.h
         us_show_norm.h
+        us_grid_view_2d.h
+        us_optimality_2d.h
+        us_species_2d.h
         us_worker_calcnorm.h
         )
 
