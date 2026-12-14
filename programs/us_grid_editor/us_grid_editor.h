@@ -2,23 +2,22 @@
 #ifndef US_GRID_EDITOR_H
 #define US_GRID_EDITOR_H
 
+#include "qwt_scale_engine.h"
+#include "us_buffer_gui.h"
+#include "us_constants.h"
 #include "us_extern.h"
 #include "us_help.h"
-#include "us_widgets.h"
-#include "us_widgets_dialog.h"
-#include "us_buffer_gui.h"
-#include "us_model.h"
-#include "us_util.h"
 #include "us_investigator.h"
-#include "us_model_loader.h"
-#include "us_passwd.h"
-#include "us_plot.h"
-#include "us_math2.h"
-#include "us_constants.h"
 #include "us_license.h"
 #include "us_license_t.h"
+#include "us_math2.h"
+#include "us_model.h"
+#include "us_model_loader.h"
+#include "us_plot.h"
 #include "us_settings.h"
-#include "qwt_scale_engine.h"
+#include "us_util.h"
+#include "us_widgets.h"
+#include "us_widgets_dialog.h"
 #include <qwt_plot_shapeitem.h>
 
 

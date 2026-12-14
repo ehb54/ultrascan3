@@ -13,7 +13,6 @@
 #include "us_editor.h"
 #include "us_gui_settings.h"
 #include "us_investigator.h"
-#include "us_passwd.h"
 #include "us_run_protocol.h"
 #include "us_select_runs.h"
 #include "us_settings.h"
