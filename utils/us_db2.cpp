@@ -38,6 +38,22 @@
 "AES256-SHA:" \
 "AES128-SHA"
 
+#ifndef NO_DB
+namespace
+{
+// Every connection talks utf8mb4, whatever the client library or server default.
+MYSQL* initUtf8mb4()
+{
+   MYSQL* conn = mysql_init( nullptr );
+   if ( conn )
+   {
+      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8mb4" );
+   }
+   return conn;
+}
+} // namespace
+#endif
+
 #if !defined( NO_DB ) && defined( LIBMARIADB ) && !defined( Q_OS_WIN )
 // Connector/C's dialog plugin, which PAM accounts use, asks for anything the
 // stored password did not satisfy -- a refused password, a second factor --
@@ -59,7 +75,7 @@ US_DB2::US_DB2()
 
    connected  = false;
    result     = NULL;
-   db         = mysql_init( NULL );
+   db         = initUtf8mb4();
 #endif
 }
 
@@ -72,7 +88,7 @@ US_DB2::US_DB2( const QString& masterPW )
 
    connected  = false;
    result     = NULL;
-   db         = mysql_init( NULL );
+   db         = initUtf8mb4();
 
    QString err;
    if ( ! connect( masterPW, err ) )
@@ -126,7 +142,7 @@ bool US_DB2::test_db_connection(
 {
    error = "";
 
-   MYSQL* conn = mysql_init( NULL );
+   MYSQL* conn = initUtf8mb4();
    if ( ! conn )
    {
       error = QString( "Test connection allocation error" );
@@ -705,7 +721,7 @@ void US_DB2::rawQuery( const QString& sqlQuery )
    }
 
    pendingStatement = sqlQuery;
-   if ( mysql_query( db, sqlQuery.toLatin1() ) != 0 )
+   if ( mysql_query( db, sqlQuery.toUtf8() ) != 0 )
    {
       error = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
@@ -1198,11 +1214,12 @@ int US_DB2::writeBlobToDB( const QString& filename,
    // Now let's start building the query
    QString queryPart1 = "CALL " + procedure + "('" + escapeLiteral( guid ) + "', '" + escapeLiteral( userPW ) + "', " +
                         QString::number( tableID ) + ", '";
+   const QByteArray part1 = queryPart1.toUtf8();
    QByteArray sqlQuery( escaped_length 
-                      + queryPart1.size()
+                      + part1.size()
                       + checksum.size() + 7, '\0' );
-   strcpy( sqlQuery.data(), queryPart1.toLatin1().constData() );
-   char* queryPtr = sqlQuery.data() + queryPart1.size();
+   strcpy( sqlQuery.data(), part1.constData() );
+   char* queryPtr = sqlQuery.data() + part1.size();
    memcpy( queryPtr, blobData_escaped.data(), escaped_length );
    queryPtr += escaped_length;
    strcpy( queryPtr, "', '" );
@@ -1331,7 +1348,7 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
-   if ( mysql_query( db, sqlQuery.toLatin1() ) != OK )
+   if ( mysql_query( db, sqlQuery.toUtf8() ) != OK )
    {
       error = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
