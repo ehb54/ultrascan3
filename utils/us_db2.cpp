@@ -866,7 +866,7 @@ bool US_DB2::finishResults( const QString& sqlQuery )
 
 QString US_DB2::noteResultError()
 {
-   server_errno = mysql_errno( db );
+   server_errno           = mysql_errno( db );
    const QString reason   = QString( "MySQL error: " ) + mysql_error( db );
    const bool    was_lost = transactionLost;
    noteStatementError();

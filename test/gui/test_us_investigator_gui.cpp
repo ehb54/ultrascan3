@@ -65,7 +65,7 @@ class EmptyDatabase : public US_DB2
       bool next() override
       {
          const bool available = ownRecord;
-         ownRecord = false;
+         ownRecord            = false;
          return available;
       }
       QVariant value( unsigned ) override
