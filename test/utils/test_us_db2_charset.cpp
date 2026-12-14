@@ -136,10 +136,11 @@ TEST( US_DB2_LiveCharsetLogin, UserAndPasswordOutsideAsciiLogIn )
    ASSERT_TRUE( admin.connect( host, name, user, password, error ) ) << error.toStdString();
    admin.rawQuery( "DROP USER IF EXISTS " + account );
    admin.rawQuery( QString( "CREATE USER %1 IDENTIFIED BY '%2'" ).arg( account, loginPassword ) );
-   if ( !admin.lastError().isEmpty() )
+   if ( admin.lastError().contains( "Access denied" ) )
    {
       GTEST_SKIP() << "US3_TEST_DB_USER cannot create users: " << admin.lastError().toStdString();
    }
+   ASSERT_TRUE( admin.lastError().isEmpty() ) << admin.lastError().toStdString();
 
    US_DB2 probe;
    EXPECT_TRUE( probe.test_db_connection( host, "", loginUser, loginPassword, error ) ) << error.toStdString();
@@ -149,8 +150,14 @@ TEST( US_DB2_LiveCharsetLogin, UserAndPasswordOutsideAsciiLogIn )
    if ( login.isConnected() )
    {
       login.rawQuery( "SELECT CURRENT_USER()" );
-      ASSERT_TRUE( login.next() ) << login.lastError().toStdString();
-      EXPECT_EQ( login.value( 0 ).toString(), loginUser + "@%" );
+      if ( login.next() )
+      {
+         EXPECT_EQ( login.value( 0 ).toString(), loginUser + "@%" );
+      }
+      else
+      {
+         ADD_FAILURE() << login.lastError().toStdString();
+      }
    }
 
    admin.rawQuery( "DROP USER IF EXISTS " + account );
