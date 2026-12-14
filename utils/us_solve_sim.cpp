@@ -1,11 +1,11 @@
 //! \file us_solve_sim.cpp
 #include "us_solve_sim.h"
-#include "us_util.h"
-#include "us_debug_text.h"
-#include "us_settings.h"
-#include "us_math2.h"
 #include "us_constants.h"
+#include "us_debug_text.h"
+#include "us_math2.h"
 #include "us_memory.h"
+#include "us_settings.h"
+#include "us_util.h"
 #include <cmath>
 //#include "us_gui_settings.h"
 
@@ -224,10 +224,9 @@ US_SolveSim::Cutoffs US_SolveSim::read_cutoffs( const QStringList& debug_text )
    bool    raw_decided    = false;
    bool    cancel_decided = false;
 
-   auto is_off = []( const QString& val )
+   auto    is_off = []( const QString& val )
    {
-      return val.compare( "off", Qt::CaseInsensitive ) == 0 ||
-             val.compare( "false", Qt::CaseInsensitive ) == 0 ||
+      return val.compare( "off", Qt::CaseInsensitive ) == 0 || val.compare( "false", Qt::CaseInsensitive ) == 0 ||
              val.compare( "no", Qt::CaseInsensitive ) == 0;
    };
 
@@ -308,16 +307,13 @@ US_SolveSim::Cutoffs US_SolveSim::read_cutoffs( const QStringList& debug_text )
 // precision by summing squared centered values (val - shift)^2 per dataset,
 // without copying the full column.
 template <class T>
-static double column_projected_norm2( const T*            col,
-                                      const QVector<int>& nscans,
-                                      const QVector<int>& npoints,
-                                      const int           noisflag )
+static double column_projected_norm2( const T* col, const QVector<int>& nscans, const QVector<int>& npoints, const int noisflag )
 {
-   const bool calc_ti = ( ( noisflag & 1 ) != 0 );
-   const bool calc_ri = ( ( noisflag & 2 ) != 0 );
-   const int  ndsets  = nscans.size();
-   double     proj2   = 0.0;
-   size_t     krow    = 0;
+   const bool      calc_ti = ( ( noisflag & 1 ) != 0 );
+   const bool      calc_ri = ( ( noisflag & 2 ) != 0 );
+   const int       ndsets  = nscans.size();
+   double          proj2   = 0.0;
+   size_t          krow    = 0;
 
    QVector<double> v_tilde;
    QVector<double> v_bar;
@@ -643,10 +639,12 @@ void US_SolveSim::calc_residuals_t( int              offset,
    nsolutes      = use_zsol ? nzsol : nsolutes;   // Count of used solutes
    int npoints   = data_sets[ 0 ]->run_data.pointCount();
    int nscans    = data_sets[ 0 ]->run_data.scanCount();
-   const Cutoffs cutoffs = read_cutoffs();
-if(thrnrank<2) DbgLv(1) << "CR: CUTOFFS legacy" << cutoffs.use_legacy_norm
- << "rms" << cutoffs.rms_cut << "norm" << cutoffs.norm_cut
- << "cancel" << cutoffs.noise_cancel_cut;
+   const Cutoffs cutoffs   = read_cutoffs();
+   if ( thrnrank < 2 )
+   {
+      DbgLv( 1 ) << "CR: CUTOFFS legacy" << cutoffs.use_legacy_norm << "rms" << cutoffs.rms_cut << "norm" << cutoffs.norm_cut
+                 << "cancel" << cutoffs.noise_cancel_cut;
+   }
 
 //   double norm_cs   = norm_cut;
 
@@ -673,9 +671,9 @@ if(thrnrank<2) DbgLv(1) << "CR:zthr lthr mxod mfac"
 
    US_DataIO::EditedData wdata;
 
-   QVector<int> dscans;  // Scans of each data set
-   QVector<int> dpoints; // Radial points of each data set
-   dscans .reserve( dataset_count );
+   QVector<int>          dscans;  // Scans of each data set
+   QVector<int>          dpoints; // Radial points of each data set
+   dscans.reserve( dataset_count );
    dpoints.reserve( dataset_count );
 
    for ( int ee = offset; ee < lim_offs; ee++ )
@@ -683,8 +681,8 @@ if(thrnrank<2) DbgLv(1) << "CR:zthr lthr mxod mfac"
       DataSet* dset = data_sets[ ee ];
       nscans        = dset->run_data.scanCount();
       npoints       = dset->run_data.pointCount();
-      dscans       << nscans;
-      dpoints      << npoints;
+      dscans << nscans;
+      dpoints << npoints;
       ntotal       += ( nscans * npoints );
       ntinois      += npoints;
       nrinois      += nscans;
@@ -1046,7 +1044,7 @@ DbgLv(1) << "CR: NNLS A filled lo" << lim_offs;
          }
 
          const double norm_a2 = norm_a;
-         norm_a = norm_a > 0.0 ? sqrt( norm_a ) : 0.0;
+         norm_a               = norm_a > 0.0 ? sqrt( norm_a ) : 0.0;
 #if 0
          if ( norm_s < norm_cs )
          {
@@ -1057,7 +1055,7 @@ DbgLv(0)<< " norm_s norm_a norm_b" << norm_s << norm_a << norm_b
 #endif
 
          if ( should_cut_column( nnls_a.constData() + kacol, norm_a2, ntotal, dscans, dpoints, noisflag, cutoffs ) )
-         {  // Column falls below raw RMS/norm or noise-cancellable cutoff:  skip column
+         {                           // Column falls below raw RMS/norm or noise-cancellable cutoff:  skip column
             ka             = kacol;  // Reset to replace this column
             nsolutes--;              // Decrement solutes count
             count_cut++;             // Bump count of cut columns
@@ -1683,7 +1681,7 @@ DbgLv(2) << "   CR:210  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
 
       if ( nsolutes > 0 )
       {
-//DebugTime("BEG:clcr-nl");
+         //DebugTime("BEG:clcr-nl");
          int nnlsrc = US_Math2::nnls(
             nnls_a.data(), narows, narows, nsolutes, nnls_b.data(), nnls_x.data(), nullptr, nullptr, nullptr, nullptr, 0, &abort );
          //DebugTime("END:clcr-nl");
@@ -1693,12 +1691,12 @@ DbgLv(2) << "   CR:210  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
             DbgLv( 0 ) << "CR: *WARNING* NNLS iteration limit reached, nsolutes narows" << nsolutes << narows;
          }
 
-DbgLv(2) << "   CR:211  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
-if(lim_offs>1&&(thrnrank==1||thrnrank==11))
-{
- DbgLv(1) << "CR: narows nsolutes" << narows << nsolutes;
- DbgLv(1) << "CR:  a0 a1 b0 b1" << nnls_a[0] << nnls_a[1] << nnls_b[0] << nnls_b[1];
-}
+         DbgLv( 2 ) << "   CR:211  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
+         if ( lim_offs > 1 && ( thrnrank == 1 || thrnrank == 11 ) )
+         {
+            DbgLv( 1 ) << "CR: narows nsolutes" << narows << nsolutes;
+            DbgLv( 1 ) << "CR:  a0 a1 b0 b1" << nnls_a[0] << nnls_a[1] << nnls_b[0] << nnls_b[1];
+         }
       }
 
       if ( abort ) return;
@@ -2035,71 +2033,70 @@ DbgLv(1) << "ASave=" << ASave << "BSave=" << BSave;
    if ( ASave != NULL  &&  BSave != NULL )
    {
 DbgLv(1) << "entering for saving";
-      if ( nnls_nsols == 0 )
-      {
-         ASave->clear();
-         (*BSave) = sv_nnls_b;
-      }
-      else if ( padAB )
-      {  // Return A and B with padding for regularization
-         if ( tikreg )
-         {  // If regularization was used, return A and B with padding intact
-            (*ASave)     = sv_nnls_a;
-            (*BSave)     = sv_nnls_b;
+if ( nnls_nsols == 0 )
+{
+   ASave->clear();
+   ( *BSave ) = sv_nnls_b;
+}
+else if ( padAB )
+{ // Return A and B with padding for regularization
+   if ( tikreg )
+   { // If regularization was used, return A and B with padding intact
+      ( *ASave ) = sv_nnls_a;
+      ( *BSave ) = sv_nnls_b;
+   }
+
+   else
+   { // If no regularization, return A and B with padding added
+      ASave->clear();
+      BSave->clear();
+      int kk = 0;
+
+      for ( int cc = 0; cc < nsolutes; cc++ )
+      { // Save and pad A matrix, a column at a time
+         for ( int jj = 0; jj < ntotal; jj++ )
+         { // Save an A column
+            ( *ASave ) << sv_nnls_a[kk++];
          }
 
-         else
-         {  // If no regularization, return A and B with padding added
-            ASave->clear();
-            BSave->clear();
-            int    kk    = 0;
-
-            for ( int cc = 0; cc < nsolutes; cc++ )
-            {  // Save and pad A matrix, a column at a time
-               for ( int jj = 0; jj < ntotal; jj++ )
-               {  // Save an A column
-                  (*ASave) << sv_nnls_a[ kk++ ];
-               }
-
-               for ( int jj = 0; jj < nsolutes; jj++ )
-               {
-                  (*ASave) << 0.0;   // Pad an A column (zeroes for now)
-               }
-            }
-
-            for ( int jj = 0; jj < ntotal; jj++ )
-            {  // Save the B matrix (vector)
-               (*BSave) << sv_nnls_b[ jj ];
-            }
-
-            for ( int cc = 0; cc < nsolutes; cc++ )
-            {
-               (*BSave) << 0.0;      // Pad the B vector with zeroes
-            }
-         }
-
-         // If we are doing padding, it is in preparation for regularization.
-         // So, if any noise was calculated, it should be added to the
-         // B vector.
-         if ( calc_ri || calc_ti )
+         for ( int jj = 0; jj < nsolutes; jj++ )
          {
-            int nscans   = data_sets[ 0 ]->run_data.scanCount();
-            int npoints  = data_sets[ 0 ]->run_data.pointCount();
-            int kk       = 0;
-
-            for ( int ss = 0; ss < nscans; ss++ )
-            {
-               double rinoi = calc_ri ? rinvec[ ss ] : 0.0;
-
-               for ( int rr = 0; rr <  npoints; rr++ )
-               {
-                  double tinoi = calc_ti ? tinvec[ rr ] : 0.0;
-                  (*BSave)[ kk++ ] += ( tinoi + rinoi );
-               }
-            }
+            ( *ASave ) << 0.0; // Pad an A column (zeroes for now)
          }
-
       }
+
+      for ( int jj = 0; jj < ntotal; jj++ )
+      { // Save the B matrix (vector)
+         ( *BSave ) << sv_nnls_b[jj];
+      }
+
+      for ( int cc = 0; cc < nsolutes; cc++ )
+      {
+         ( *BSave ) << 0.0; // Pad the B vector with zeroes
+      }
+   }
+
+   // If we are doing padding, it is in preparation for regularization.
+   // So, if any noise was calculated, it should be added to the
+   // B vector.
+   if ( calc_ri || calc_ti )
+   {
+      int nscans  = data_sets[0]->run_data.scanCount();
+      int npoints = data_sets[0]->run_data.pointCount();
+      int kk      = 0;
+
+      for ( int ss = 0; ss < nscans; ss++ )
+      {
+         double rinoi = calc_ri ? rinvec[ss] : 0.0;
+
+         for ( int rr = 0; rr < npoints; rr++ )
+         {
+            double tinoi = calc_ti ? tinvec[rr] : 0.0;
+            ( *BSave )[kk++] += ( tinoi + rinoi );
+         }
+      }
+   }
+}
 
       else
       {  // Return A and B without any regularization padding

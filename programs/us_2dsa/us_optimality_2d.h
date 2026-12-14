@@ -7,8 +7,8 @@
 
 #include "us_extern.h"
 #include "us_sim_cache.h"
-#include "us_solve_sim.h"
 #include "us_solute.h"
+#include "us_solve_sim.h"
 
 #ifndef SS_DATASET
 #define SS_DATASET US_SolveSim::DataSet
@@ -17,19 +17,19 @@
 //! \brief Optimality test result for one grid point
 struct US_OptimalityPoint
 {
-   US_Solute sol;       //!< Grid point
-   double    gradient;  //!< Projected gradient (column . residual)
-   double    gain;      //!< Estimated residual sum-of-squares reduction
-                        //!<  (with the solution's concentrations refitted)
-   double    gain_min;  //!< Guaranteed reduction (all else held fixed)
-   bool      insol;     //!< Flag: point is in the final solution
-   bool      cut;       //!< Flag: point has no usable signal (norm cut)
+      US_Solute sol;      //!< Grid point
+      double    gradient; //!< Projected gradient (column . residual)
+      double    gain;     //!< Estimated residual sum-of-squares reduction
+                          //!<  (with the solution's concentrations refitted)
+      double    gain_min; //!< Guaranteed reduction (all else held fixed)
+      bool      insol;    //!< Flag: point is in the final solution
+      bool      cut;      //!< Flag: point has no usable signal (norm cut)
 };
 
 //! \brief Worker thread simulating grid point batches for the check
 class US_OptimalityWorker : public QThread
 {
-   Q_OBJECT
+      Q_OBJECT
 
    public:
       //! \brief Create a worker
@@ -40,26 +40,35 @@ class US_OptimalityWorker : public QThread
       //! \param thrn     Thread number (1,...)
       //! \param qbasis   Orthonormal basis of the solution's noise-projected
       //!                 columns (column-major, may be empty)
-      US_OptimalityWorker( SS_DATASET*, const QList< QVector< US_Solute > >&,
-                           const QVector< double >&, int, int,
-                           const QVector< double >& = QVector< double >() );
+      US_OptimalityWorker( SS_DATASET*,
+                           const QList<QVector<US_Solute>>&,
+                           const QVector<double>&,
+                           int,
+                           int,
+                           const QVector<double>& = QVector<double>() );
 
       //! \brief Make this a refit worker:  fit each batch by NNLS (with the
       //!        fit's noise) and record its residual sum of squares
-      void set_refit( const QList< int >& );
+      void set_refit( const QList<int>& );
 
       //! \brief Use a simulation cache (or none)
-      void set_cache( std::shared_ptr< US_SimCache > cache ) { simcache = cache; }
+      void set_cache( std::shared_ptr<US_SimCache> cache )
+      {
+         simcache = cache;
+      }
 
-      QList< QPair< int, double > > refits; //!< Refit (batch id, ssq)
+      QList<QPair<int, double>> refits; //!< Refit (batch id, ssq)
 
       //! \brief Flag the worker to stop after the current batch
-      void flag_abort( void ) { abort = true; }
+      void                      flag_abort( void )
+      {
+         abort = true;
+      }
 
-      QList< US_OptimalityPoint > points;   //!< Results (with residual)
-      QVector< US_Solute >        csols;    //!< Simulated solutes (no resid)
-      QVector< double >           acols;    //!< Their columns (no residual)
-      QVector< double >           bvec;     //!< Data vector B of the fit
+      QList<US_OptimalityPoint> points; //!< Results (with residual)
+      QVector<US_Solute>        csols;  //!< Simulated solutes (no resid)
+      QVector<double>           acols;  //!< Their columns (no residual)
+      QVector<double>           bvec;   //!< Data vector B of the fit
 
    signals:
       //! \brief Signal that a batch has been processed
@@ -69,20 +78,19 @@ class US_OptimalityWorker : public QThread
       void run( void );
 
    private:
-      bool simulate( const QVector< US_Solute >&, QVector< double >&,
-                     QVector< double >& );
+      bool simulate( const QVector<US_Solute>&, QVector<double>&, QVector<double>& );
 
    private:
-      SS_DATASET                     dset_wk;
-      QList< QVector< US_Solute > >  batches;
-      QVector< double >              resid;
-      QVector< double >              qbasis;
-      int                            noisflag;
-      int                            thrn;
-      bool                           abort;
-      bool                           refit;
-      QList< int >                   bids;
-      std::shared_ptr< US_SimCache > simcache;
+      SS_DATASET                   dset_wk;
+      QList<QVector<US_Solute>>    batches;
+      QVector<double>              resid;
+      QVector<double>              qbasis;
+      int                          noisflag;
+      int                          thrn;
+      bool                         abort;
+      bool                         refit;
+      QList<int>                   bids;
+      std::shared_ptr<US_SimCache> simcache;
 };
 
 //! \brief Test how close a final 2DSA fit is to the optimum of the full
@@ -99,7 +107,7 @@ class US_OptimalityWorker : public QThread
 //! (exact while the solution's concentrations stay positive).
 class US_OptimalityCheck2D : public QObject
 {
-   Q_OBJECT
+      Q_OBJECT
 
    public:
       //! \brief Create a check for a fit
@@ -114,30 +122,31 @@ class US_OptimalityCheck2D : public QObject
       //!                  otherwise the check makes its own (as the fit
       //!                  does, see US_SimCache::create_default)
       US_OptimalityCheck2D( SS_DATASET*,
-                            const QList< QVector< US_Solute > >&,
-                            const QVector< US_Solute >&,
-                            const QVector< double >&,
-                            const QVector< double >&, int,
-                            QObject* = 0,
-                            std::shared_ptr< US_SimCache > = nullptr );
+                            const QList<QVector<US_Solute>>&,
+                            const QVector<US_Solute>&,
+                            const QVector<double>&,
+                            const QVector<double>&,
+                            int,
+                            QObject*                     = 0,
+                            std::shared_ptr<US_SimCache> = nullptr );
       ~US_OptimalityCheck2D();
 
       //! \brief Start the check (asynchronous)
-      void start( void );
+      void                      start( void );
 
       //! \brief Stop the check
-      void stop( void );
+      void                      stop( void );
 
-      QList< US_OptimalityPoint > points;   //!< Results for all grid points
-      double  ssq_fit;       //!< Residual sum of squares (recomputed)
-      double  ssq_noise;     //!< Reduction from refitting the noise alone
-      double  ssq_base;      //!< Refit of the final solutes alone
-      QList< QPair< int, double > > refits; //!< Refits (point index, ssq)
-      int     ndata;         //!< Number of data values
-      QString error;         //!< Error message (empty if OK)
+      QList<US_OptimalityPoint> points;    //!< Results for all grid points
+      double                    ssq_fit;   //!< Residual sum of squares (recomputed)
+      double                    ssq_noise; //!< Reduction from refitting the noise alone
+      double                    ssq_base;  //!< Refit of the final solutes alone
+      QList<QPair<int, double>> refits;    //!< Refits (point index, ssq)
+      int                       ndata;     //!< Number of data values
+      QString                   error;     //!< Error message (empty if OK)
 
       //! \brief Compose a text summary of the results
-      QString summary( void );
+      QString                   summary( void );
 
    signals:
       //! \brief Progress:  batches done, batches total
@@ -146,26 +155,26 @@ class US_OptimalityCheck2D : public QObject
       void finished( void );
 
    private:
-      SS_DATASET*                    dset;
-      SS_DATASET                     dset_cp;
-      QList< QVector< US_Solute > >  grid;
-      QVector< US_Solute >           finals;
-      QVector< double >              ti_noise;
-      QVector< double >              ri_noise;
-      QVector< double >              resid;
-      QVector< double >              qbasis;
-      QList< US_OptimalityWorker* >  workers;
-      std::shared_ptr< US_SimCache > simcache;
-      int                            nthreads;
-      int                            noisflag;
-      int                            nbatches;
-      int                            kbatches;
-      int                            kworkers;
+      SS_DATASET*                  dset;
+      SS_DATASET                   dset_cp;
+      QList<QVector<US_Solute>>    grid;
+      QVector<US_Solute>           finals;
+      QVector<double>              ti_noise;
+      QVector<double>              ri_noise;
+      QVector<double>              resid;
+      QVector<double>              qbasis;
+      QList<US_OptimalityWorker*>  workers;
+      std::shared_ptr<US_SimCache> simcache;
+      int                          nthreads;
+      int                          noisflag;
+      int                          nbatches;
+      int                          kbatches;
+      int                          kworkers;
 
    private slots:
-      void final_done ( void );
-      void batch_done ( int  );
+      void final_done( void );
+      void batch_done( int );
       void worker_done( void );
-      void refit_done ( void );
+      void refit_done( void );
 };
 #endif

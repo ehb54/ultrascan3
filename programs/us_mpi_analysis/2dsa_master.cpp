@@ -692,10 +692,10 @@ void US_MPI_Analysis::fill_queue( void )
    //                        pool their results in task order (see
    //                        process_ordered);
    //  "2DSA-MergePool=N"    use N as the maximum solutes of a merge task.
-   bool found          = false;
+   bool          found  = false;
    const QString ordval = job_config.debug_value( "2DSA-OrderedMerge", &found ).toLower();
-   ord_merge           = found && ordval != "off" && ordval != "0" && ordval != "false" && ordval != "no";
-   pool_set            = qMax( 0, job_config.debug_value( "2DSA-MergePool" ).toInt() );
+   ord_merge            = found && ordval != "off" && ordval != "0" && ordval != "false" && ordval != "no";
+   pool_set             = qMax( 0, job_config.debug_value( "2DSA-MergePool" ).toInt() );
    reset_merge();
 
    if ( my_rank == 0 && ( ord_merge || pool_set > 0 ) )
@@ -1646,15 +1646,15 @@ void US_MPI_Analysis::process_solutes( int& depth, int& worker,
 
    new_size            = rsol_size * 2;
 
-   if ( next_depth > 1  &&  new_size > merge_limit() )
+   if ( next_depth > 1 && new_size > merge_limit() )
    { // Adjust max_experiment_size if it is only large enough for one output
       if ( pool_lim > 0 )
       {
-         pool_lim            = ( new_size * 11 + 9 ) / 10;
+         pool_lim = ( new_size * 11 + 9 ) / 10;
       }
       else
       {
-         max_experiment_size = ( new_size * 11 + 9 ) / 10;  // 10% above
+         max_experiment_size = ( new_size * 11 + 9 ) / 10; // 10% above
       }
       DbgLv( 1 ) << "Mast:    NEW max_exp_size" << max_experiment_size << "pool_lim" << pool_lim << "from new_size rsol_size"
                  << new_size << rsol_size;
@@ -1765,11 +1765,11 @@ void US_MPI_Analysis::reset_merge( void )
 //  the next result would push it past the merge limit.  When a single job
 //  remains at a depth, its result is the final result of the pass.
 //  Jobs of a depth are ordered by their queue sequence number.
-void US_MPI_Analysis::process_ordered( int depth, int seq, QVector< US_Solute >& result_solutes )
+void US_MPI_Analysis::process_ordered( int depth, int seq, QVector<US_Solute>& result_solutes )
 {
    while ( ord_results.size() <= depth )
    {
-      ord_results << QMap< int, QVector< US_Solute > >();
+      ord_results << QMap<int, QVector<US_Solute>>();
    }
    while ( ord_ntasks.size() <= depth )
    {
@@ -1777,35 +1777,35 @@ void US_MPI_Analysis::process_ordered( int depth, int seq, QVector< US_Solute >&
    }
    while ( calculated_solutes.size() <= depth )
    {
-      calculated_solutes << QVector< US_Solute >();
+      calculated_solutes << QVector<US_Solute>();
    }
 
-   ord_results[ depth ][ seq ] = result_solutes;
-   const int ntasks            = ord_ntasks[ depth ];
-   DbgLv( 1 ) << "Mast: ORDMERGE: depth" << depth << "seq" << seq << "nres ntasks" << ord_results[ depth ].size() << ntasks;
+   ord_results[depth][seq] = result_solutes;
+   const int ntasks        = ord_ntasks[depth];
+   DbgLv( 1 ) << "Mast: ORDMERGE: depth" << depth << "seq" << seq << "nres ntasks" << ord_results[depth].size() << ntasks;
 
-   if ( ord_results[ depth ].size() < ntasks )
+   if ( ord_results[depth].size() < ntasks )
    {
       return; // Wait for the remaining jobs of this depth
    }
 
    // All jobs of this depth are complete:  results in task order
-   const QList< QVector< US_Solute > > results = ord_results[ depth ].values();
-   ord_results[ depth ].clear();
+   const QList<QVector<US_Solute>> results = ord_results[depth].values();
+   ord_results[depth].clear();
 
    if ( ntasks == 1 )
    { // The single job of this depth gives the final solutes
-      calculated_solutes[ depth ] = results[ 0 ];
-      max_depth                   = depth;
+      calculated_solutes[depth] = results[0];
+      max_depth                 = depth;
       return;
    }
 
-   const int                     mlimit = merge_limit();
-   QList< QVector< US_Solute > > pools;
-   QVector< US_Solute >          pool;
-   int                           nrpool = 0;
+   const int                 mlimit = merge_limit();
+   QList<QVector<US_Solute>> pools;
+   QVector<US_Solute>        pool;
+   int                       nrpool = 0;
 
-   for ( const QVector< US_Solute >& result : results )
+   for ( const QVector<US_Solute>& result : results )
    {
       if ( nrpool > 1 && ( pool.size() + result.size() ) > mlimit )
       { // Close the current pool
@@ -1831,7 +1831,7 @@ void US_MPI_Analysis::process_ordered( int depth, int seq, QVector< US_Solute >&
    const int next_depth = depth + 1;
    int       njobs      = 0;
 
-   for ( const QVector< US_Solute >& psols : pools )
+   for ( const QVector<US_Solute>& psols : pools )
    {
       if ( psols.isEmpty() )
       {
@@ -1861,8 +1861,8 @@ void US_MPI_Analysis::process_ordered( int depth, int seq, QVector< US_Solute >&
    {
       ord_ntasks << 0;
    }
-   ord_ntasks[ next_depth ] = njobs;
-   max_depth                = qMax( max_depth, next_depth );
+   ord_ntasks[next_depth] = njobs;
+   max_depth              = qMax( max_depth, next_depth );
 
    // Force an abort if we are in a run-away situation
    if ( max_depth > 20 )

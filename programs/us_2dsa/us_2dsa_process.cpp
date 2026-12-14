@@ -121,8 +121,8 @@ DbgLv(1) << "2P(2dsaProc): start_fit()";
    // Debug settings to investigate the merging of task results:
    //  "2DSA-OrderedMerge"   merge results in task order, not arrival order;
    //  "2DSA-MergePool=N"    use N as the maximum solutes of a merge task.
-   ord_merge   = US_Settings::debug_match( "2DSA-OrderedMerge" );
-   pool_set    = qMax( 0, US_Settings::debug_value( "2DSA-MergePool" ).toInt() );
+   ord_merge = US_Settings::debug_match( "2DSA-OrderedMerge" );
+   pool_set  = qMax( 0, US_Settings::debug_value( "2DSA-MergePool" ).toInt() );
    reset_merge();
 
    // Cache of solute simulations, shared by the tasks of this fit
@@ -351,12 +351,12 @@ DbgLv(1) << "2P:SF:   kstask nthreads" << kstask << nthreads << job_queue.size()
       tr( "Starting computations of %1 subgrids\n using %2 threads ..." )
       .arg( nsubgrid ).arg( nthreads ), false );
 
-   if ( ord_merge  ||  pool_set > 0 )
+   if ( ord_merge || pool_set > 0 )
    {
       emit message_update( tr( "(Debug: %1 merge; merge pool size %2)" )
-         .arg( ord_merge ? tr( "task-ordered" ) : tr( "arrival-ordered" ) )
-         .arg( pool_set > 0 ? QString::number( pool_set ) : tr( "default" ) ),
-         true );
+                              .arg( ord_merge ? tr( "task-ordered" ) : tr( "arrival-ordered" ) )
+                              .arg( pool_set > 0 ? QString::number( pool_set ) : tr( "default" ) ),
+                           true );
    }
 
    memory_check();
@@ -484,7 +484,7 @@ DbgLv(1) << "2P:FC:  abort" << abort;
    wtask.iter              = r_iter;
    wtask.state             = READY;
    wtask.dsets    = dsets;
-   wtask.simcache = simcache;    // (not submitted by submit_job)
+   wtask.simcache          = simcache; // (not submitted by submit_job)
    wtask.csolutes.clear();
    wtask.ti_noise.clear();
    wtask.ri_noise.clear();
@@ -984,7 +984,7 @@ DbgLv(1) << " cc 20w comp D" << model.components[ cc ].D;
       edata->bottom      = ebottom;
 
       if ( mmtype == 1 )
-      {  // Only a meniscus/bottom fit changes the simulation meniscus,bottom.
+      { // Only a meniscus/bottom fit changes the simulation meniscus,bottom.
          // (For Monte Carlo, bdata->bottom may be 0, meaning "computed";
          //  keep the simulation parameters exactly as the first pass used.)
          simparms->meniscus = emeniscus;
@@ -1179,7 +1179,7 @@ DbgLv(1) << "PJ:DA DTOT" << dtot << "thr,tsk,ncso" << thrn << taskx << nrcso
    record_result( wresult, false );
 
    if ( ord_merge )
-   {  // Debug mode:  merge results in task order
+   { // Debug mode:  merge results in task order
       process_ordered( wresult );
       return;
    }
@@ -1194,17 +1194,20 @@ DbgLv(1) << "PJ:DA DTOT" << dtot << "thr,tsk,ncso" << thrn << taskx << nrcso
    int jnois    = fnoionly ? 0 : noisflag;
    int depthn   = depth + 1;
 
-   int mlimit   = merge_limit();
+   int mlimit = merge_limit();
 
-   if ( depthn > 4  &&  nextc > mlimit  &&
-        ( ( cs_size / wr_size ) == 1  ||  ( wr_size / cs_size ) == 1 ) )
+   if ( depthn > 4 && nextc > mlimit && ( ( cs_size / wr_size ) == 1 || ( wr_size / cs_size ) == 1 ) )
    { // Adjust max solutes per task if it is only large enough for one output
-      mlimit       = ( nextc * 11 + 9 ) / 10;
+      mlimit = ( nextc * 11 + 9 ) / 10;
 
       if ( pool_lim > 0 )
-         pool_lim     = mlimit;
+      {
+         pool_lim = mlimit;
+      }
       else
-         maxtsols     = mlimit;
+      {
+         maxtsols = mlimit;
+      }
    }
 
    if ( nextc > mlimit )
@@ -1906,26 +1909,29 @@ void US_2dsaProcess::record_result( const WorkPacket2D& wresult, bool final )
 {
    for ( int ii = task_recs.size() - 1; ii >= 0; ii-- )
    {
-      US_2dsaTaskRecord& trec = task_recs[ ii ];
+      US_2dsaTaskRecord& trec = task_recs[ii];
 
-      if ( trec.done  ||  trec.final != final  ||  trec.iter != r_iter )
+      if ( trec.done || trec.final != final || trec.iter != r_iter )
+      {
          continue;
+      }
 
-      if ( final  ||
-           ( trec.depth == wresult.depth  &&  trec.taskx == wresult.taskx ) )
+      if ( final || ( trec.depth == wresult.depth && trec.taskx == wresult.taskx ) )
       {
          trec.csolutes.clear();
 
          for ( int jj = 0; jj < wresult.csolutes.size(); jj++ )
          {
-            if ( wresult.csolutes[ jj ].c > 0.0 )
-               trec.csolutes << wresult.csolutes[ jj ];
+            if ( wresult.csolutes[jj].c > 0.0 )
+            {
+               trec.csolutes << wresult.csolutes[jj];
+            }
          }
 
-         trec.variance  = wresult.sim_vals.variance;
-         trec.ti_noise  = wresult.ti_noise;
-         trec.ri_noise  = wresult.ri_noise;
-         trec.done      = true;
+         trec.variance = wresult.sim_vals.variance;
+         trec.ti_noise = wresult.ti_noise;
+         trec.ri_noise = wresult.ri_noise;
+         trec.done     = true;
          emit task_recorded();
          break;
       }
@@ -1935,26 +1941,26 @@ void US_2dsaProcess::record_result( const WorkPacket2D& wresult, bool final )
 // Record a queued task (input solutes) for grid visualization
 void US_2dsaProcess::record_task( const WorkPacket2D& wtask, bool final )
 {
-   if ( ! rec_dset )
-   {  // The data and simulation parameters of this model's tasks, so that
+   if ( !rec_dset )
+   { // The data and simulation parameters of this model's tasks, so that
       //  a task can be computed again (for its residuals)
-      rec_dset       = std::make_shared< SS_DATASET >( *dsets[ 0 ] );
+      rec_dset = std::make_shared<SS_DATASET>( *dsets[0] );
    }
 
    US_2dsaTaskRecord trec;
-   trec.iter      = r_iter;
-   trec.depth     = wtask.depth;
-   trec.taskx     = wtask.taskx;
-   trec.mmtype    = mmtype;
-   trec.mmiter    = mm_iter;
-   trec.noisf     = wtask.noisf;
-   trec.typeref   = wtask.typeref;
-   trec.final     = final;
-   trec.done      = false;
-   trec.variance  = 0.0;
-   trec.isolutes  = wtask.isolutes;
-   trec.dset      = rec_dset;
-   trec.simcache  = simcache;
+   trec.iter     = r_iter;
+   trec.depth    = wtask.depth;
+   trec.taskx    = wtask.taskx;
+   trec.mmtype   = mmtype;
+   trec.mmiter   = mm_iter;
+   trec.noisf    = wtask.noisf;
+   trec.typeref  = wtask.typeref;
+   trec.final    = final;
+   trec.done     = false;
+   trec.variance = 0.0;
+   trec.isolutes = wtask.isolutes;
+   trec.dset     = rec_dset;
+   trec.simcache = simcache;
    task_recs << trec;
    emit task_recorded();
 }
@@ -1968,7 +1974,7 @@ int US_2dsaProcess::merge_limit()
 // Reset merge state for a new pass of subgrid tasks
 void US_2dsaProcess::reset_merge()
 {
-   pool_lim     = pool_set;
+   pool_lim = pool_set;
    ord_results.clear();
 }
 
@@ -1977,7 +1983,7 @@ void US_2dsaProcess::submit_ready()
 {
    int thrx;
 
-   while ( ! job_queue.isEmpty()  &&  ( thrx = wkstates.indexOf( READY ) ) >= 0 )
+   while ( !job_queue.isEmpty() && ( thrx = wkstates.indexOf( READY ) ) >= 0 )
    {
       WorkPacket2D wtask = next_job();
       submit_job( wtask, thrx );
@@ -1992,98 +1998,106 @@ void US_2dsaProcess::submit_ready()
 // result would push it past the merge limit.
 void US_2dsaProcess::process_ordered( const WorkPacket2D& wresult )
 {
-   int depth    = wresult.depth;
+   int depth = wresult.depth;
 
    while ( ord_results.size() <= depth )
-      ord_results << QMap< int, QVector< US_Solute > >();
+   {
+      ord_results << QMap<int, QVector<US_Solute>>();
+   }
    while ( c_solutes.size() <= depth )
-      c_solutes   << QVector< US_Solute >();
+   {
+      c_solutes << QVector<US_Solute>();
+   }
 
-   ord_results[ depth ][ wresult.taskx ] = wresult.csolutes;
+   ord_results[depth][wresult.taskx] = wresult.csolutes;
 
    if ( depth == 0 )
-   {  // A subgrid task is complete
+   { // A subgrid task is complete
       kctask++;
-      emit message_update( pmessage_head() +
-         tr( "Computations for %1 of %2 subgrids are complete" )
-         .arg( kctask ).arg( nsubgrid ), false );
+      emit message_update( pmessage_head() + tr( "Computations for %1 of %2 subgrids are complete" ).arg( kctask ).arg( nsubgrid ),
+                           false );
 
       if ( kctask == nsubgrid )
       {
          if ( r_iter == 0 )
-            nctotal       = kcsteps + estimate_steps( ntcsols );
+         {
+            nctotal = kcsteps + estimate_steps( ntcsols );
+         }
 
          emit stage_complete( kcsteps, nctotal );
-         emit message_update( pmessage_head() +
-            tr( "Computing depth 1 solutions and beyond ..." ), false );
+         emit message_update( pmessage_head() + tr( "Computing depth 1 solutions and beyond ..." ), false );
       }
    }
 
-   int ntasks   = tkdepths.count( depth );
+   int ntasks = tkdepths.count( depth );
 
-   if ( ord_results[ depth ].size() < ntasks )
-   {  // Wait for the remaining tasks of this depth
+   if ( ord_results[depth].size() < ntasks )
+   { // Wait for the remaining tasks of this depth
       submit_ready();
       return;
    }
 
    // All tasks of this depth are complete:  results in task order
-   QList< QVector< US_Solute > > results = ord_results[ depth ].values();
-   ord_results[ depth ].clear();
-   int mlimit   = merge_limit();
-   int jnois    = fnoionly ? 0 : noisflag;
-   QList< QVector< US_Solute > > pools;
-   QVector< US_Solute > pool;
-   int nrpool   = 0;
+   QList<QVector<US_Solute>> results = ord_results[depth].values();
+   ord_results[depth].clear();
+   int                       mlimit = merge_limit();
+   int                       jnois  = fnoionly ? 0 : noisflag;
+   QList<QVector<US_Solute>> pools;
+   QVector<US_Solute>        pool;
+   int                       nrpool = 0;
 
    for ( int ii = 0; ii < results.size(); ii++ )
    {
-      if ( nrpool > 1  &&  ( pool.size() + results[ ii ].size() ) > mlimit )
-      {  // Close the current pool
+      if ( nrpool > 1 && ( pool.size() + results[ii].size() ) > mlimit )
+      { // Close the current pool
          pools << pool;
          pool.clear();
-         nrpool       = 0;
+         nrpool = 0;
       }
 
-      pool        += results[ ii ];
+      pool += results[ii];
       nrpool++;
    }
 
-   if ( nrpool == 1  &&  ! pools.isEmpty() )
-      pools.last() += pool;      // Do not leave a single result on its own
+   if ( nrpool == 1 && !pools.isEmpty() )
+   {
+      pools.last() += pool; // Do not leave a single result on its own
+   }
    else
+   {
       pools << pool;
+   }
 
-DbgLv(1) << "2P:PO: depth" << depth << "ntasks" << ntasks << "mlimit" << mlimit
- << "npools" << pools.size();
+   DbgLv( 1 ) << "2P:PO: depth" << depth << "ntasks" << ntasks << "mlimit" << mlimit << "npools" << pools.size();
 
-   if ( ntasks == 1  ||  pools.size() == 1 )
-   {  // A single task or pool remains:  compute the final fit
-      c_solutes[ depth ] = ( ntasks == 1 ) ? results[ 0 ] : pools[ 0 ];
-      maxdepth     = depth;
+   if ( ntasks == 1 || pools.size() == 1 )
+   { // A single task or pool remains:  compute the final fit
+      c_solutes[depth] = ( ntasks == 1 ) ? results[0] : pools[0];
+      maxdepth         = depth;
       final_computes();
       return;
    }
 
    // Queue the merge tasks of the next depth
-   int depthn   = depth + 1;
+   int depthn = depth + 1;
 
    for ( int ii = 0; ii < pools.size(); ii++ )
    {
-      if ( pools[ ii ].isEmpty() )
+      if ( pools[ii].isEmpty() )
+      {
          continue;
+      }
 
-      std::sort( pools[ ii ].begin(), pools[ ii ].end() );
+      std::sort( pools[ii].begin(), pools[ii].end() );
       WorkPacket2D wtask{};
-      queue_task( wtask, slolim, klolim, tkdepths.size(), depthn, jnois,
-                  pools[ ii ] );
+      queue_task( wtask, slolim, klolim, tkdepths.size(), depthn, jnois, pools[ii] );
    }
 
-   maxdepth     = qMax( maxdepth, depthn );
+   maxdepth = qMax( maxdepth, depthn );
 
    if ( job_queue.isEmpty() )
-   {  // All pools were empty
-      maxdepth     = depth;
+   { // All pools were empty
+      maxdepth = depth;
       final_computes();
       return;
    }

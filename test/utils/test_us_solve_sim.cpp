@@ -1819,8 +1819,13 @@ namespace
 struct DebugTextGuard
 {
       QStringList saved;
-      DebugTextGuard() : saved( US_Settings::debug_text_user() ) {}
-      ~DebugTextGuard() { US_Settings::set_debug_text( saved ); }
+      DebugTextGuard() : saved( US_Settings::debug_text_user() )
+      {
+      }
+      ~DebugTextGuard()
+      {
+         US_Settings::set_debug_text( saved );
+      }
 };
 } // namespace
 
@@ -1848,19 +1853,16 @@ TEST( TestUSSolveSimCutoffsParse, ParsesDefaultsOverridesAndPrecedence )
    }
 
    { // Legacy normCutoff and precedence with rmsCutoff
-      const US_SolveSim::Cutoffs c_norm_first =
-         US_SolveSim::read_cutoffs( QStringList{ "normCutoff=0.75", "rmsCutoff=0.01" } );
+      const US_SolveSim::Cutoffs c_norm_first = US_SolveSim::read_cutoffs( QStringList{ "normCutoff=0.75", "rmsCutoff=0.01" } );
       EXPECT_TRUE( c_norm_first.use_legacy_norm );
       EXPECT_DOUBLE_EQ( c_norm_first.norm_cut, 0.75 );
 
-      const US_SolveSim::Cutoffs c_rms_first =
-         US_SolveSim::read_cutoffs( QStringList{ "rmsCutoff=0.01", "normCutoff=0.75" } );
+      const US_SolveSim::Cutoffs c_rms_first = US_SolveSim::read_cutoffs( QStringList{ "rmsCutoff=0.01", "normCutoff=0.75" } );
       EXPECT_FALSE( c_rms_first.use_legacy_norm );
       EXPECT_DOUBLE_EQ( c_rms_first.rms_cut, 0.01 );
 
       // Removed entries ('-...') are skipped
-      const US_SolveSim::Cutoffs c_removed =
-         US_SolveSim::read_cutoffs( QStringList{ "-rmsCutoff", "normCutoff=0.4" } );
+      const US_SolveSim::Cutoffs c_removed = US_SolveSim::read_cutoffs( QStringList{ "-rmsCutoff", "normCutoff=0.4" } );
       EXPECT_TRUE( c_removed.use_legacy_norm );
       EXPECT_DOUBLE_EQ( c_removed.norm_cut, 0.4 );
    }
@@ -1876,10 +1878,15 @@ TEST( TestUSSolveSimCutoffsParse, ParsesDefaultsOverridesAndPrecedence )
       }
 
       // Invalid values are ignored and fall back to the next valid entry or default
-      const US_SolveSim::Cutoffs c_inv = US_SolveSim::read_cutoffs(
-         QStringList{ "rmsCutoff=-0.1", "rmsCutoff=on", "normCutoff=off", "normCutoff=-2",
-                      "noiseCancelCutoff=0", "noiseCancelCutoff=-5", "noiseCancelCutoff=abc",
-                      "rmsCutoff=0.02", "noiseCancelCutoff=98.0" } );
+      const US_SolveSim::Cutoffs c_inv = US_SolveSim::read_cutoffs( QStringList{ "rmsCutoff=-0.1",
+                                                                                 "rmsCutoff=on",
+                                                                                 "normCutoff=off",
+                                                                                 "normCutoff=-2",
+                                                                                 "noiseCancelCutoff=0",
+                                                                                 "noiseCancelCutoff=-5",
+                                                                                 "noiseCancelCutoff=abc",
+                                                                                 "rmsCutoff=0.02",
+                                                                                 "noiseCancelCutoff=98.0" } );
       EXPECT_FALSE( c_inv.use_legacy_norm );
       EXPECT_DOUBLE_EQ( c_inv.rms_cut, 0.02 );
       EXPECT_DOUBLE_EQ( c_inv.noise_cancel_cut, 98.0 );
@@ -1926,21 +1933,30 @@ TEST( TestUSSolveSimCutoffsParse, ColumnCancelPercentPrecisionAndMultiDataset )
       }
    }
    EXPECT_NEAR( US_SolveSim::column_cancel_percent( col2.constData(), { ns, ns2 }, { np, np2 }, 2 ),
-                US_SolveSim::column_cancel_percent( col2.constData(), { ns, ns2 }, { np, np2 }, 2 ), 1.0e-12 );
+                US_SolveSim::column_cancel_percent( col2.constData(), { ns, ns2 }, { np, np2 }, 2 ),
+                1.0e-12 );
    // Pure RI + pure TI across both datasets -> 100% when noisflag == 3
    QVector<double> pure_noise;
    for ( int ss = 0; ss < ns; ss++ )
+   {
       for ( int rr = 0; rr < np; rr++ )
+      {
          pure_noise << ( 0.3 * ss + 0.7 * rr );
+      }
+   }
    for ( int ss = 0; ss < ns2; ss++ )
+   {
       for ( int rr = 0; rr < np2; rr++ )
+      {
          pure_noise << ( 0.5 * ss - 0.2 * rr );
+      }
+   }
    EXPECT_NEAR( US_SolveSim::column_cancel_percent( pure_noise.constData(), { ns, ns2 }, { np, np2 }, 3 ), 100.0, 1.0e-12 );
 }
 
 TEST_F( TestUSSolveSimCalcResiduals, RawRmsCutoffIsScaleInvariantAcrossN )
 {
-   DebugTextGuard guard;
+   DebugTextGuard          guard;
 
    // A solute with moderate signal (20 S pellets fast enough that most scans are low,
    // or use rmsCutoff=0.05 vs normCutoff=1.0 on a standard solute). Here 15 S with
@@ -2045,12 +2061,12 @@ TEST_F( TestUSSolveSimCalcResiduals, RawRmsCutoffIsScaleInvariantAcrossN )
 
 TEST_F( TestUSSolveSimCalcResiduals, NoiseCancelCutoffAndAllCutSafety )
 {
-   DebugTextGuard guard;
+   DebugTextGuard          guard;
 
    // A very slow solute (0.02 S) barely sediments over 2h -> > 99.99% of its signal is TI-cancellable,
    // while a normal solute (4.0 S) is well below 99.99% cancellation.
-   const US_Solute slow_sol( 0.02e-13, 1.0 );
-   const US_Solute norm_sol( 4.0e-13, 1.4 );
+   const US_Solute         slow_sol( 0.02e-13, 1.0 );
+   const US_Solute         norm_sol( 4.0e-13, 1.4 );
    US_SolveSim::Simulation input;
    input.solutes << slow_sol << norm_sol;
 
@@ -2060,8 +2076,7 @@ TEST_F( TestUSSolveSimCalcResiduals, NoiseCancelCutoffAndAllCutSafety )
 
    const double cancel_slow_ti   = US_SolveSim::column_cancel_percent( amatrix.constData(), { NSCANS }, { NPOINTS }, 1 );
    const double cancel_slow_tiri = US_SolveSim::column_cancel_percent( amatrix.constData(), { NSCANS }, { NPOINTS }, 3 );
-   const double cancel_norm_tiri =
-      US_SolveSim::column_cancel_percent( amatrix.constData() + NTOTAL, { NSCANS }, { NPOINTS }, 3 );
+   const double cancel_norm_tiri = US_SolveSim::column_cancel_percent( amatrix.constData() + NTOTAL, { NSCANS }, { NPOINTS }, 3 );
    ASSERT_GT( cancel_slow_ti, 99.99 );
    ASSERT_GT( cancel_slow_tiri, 99.99 );
    ASSERT_LT( cancel_norm_tiri, 99.0 );
@@ -2162,7 +2177,7 @@ TEST_F( TestUSSolveSimCalcResiduals, NoiseCancelCutoffAndAllCutSafety )
 
 TEST_F( TestUSSolveSimNormal, CutoffsMatchQrUnderRmsAndLegacyNorm )
 {
-   DebugTextGuard guard;
+   DebugTextGuard          guard;
 
    const US_Solute         s1( 2.4e-13, 1.3 );
    const US_Solute         s2( 15.0e-13, 1.2 );

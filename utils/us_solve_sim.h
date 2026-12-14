@@ -163,10 +163,10 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     //! \brief Scale-invariant raw-signal and noise-cancellable solute cutoffs
     struct Cutoffs
     {
-       bool   use_legacy_norm  = false;
-       double rms_cut          = DEFAULT_RMS_CUTOFF;
-       double norm_cut         = _NORM_CUTOFF_;
-       double noise_cancel_cut = DEFAULT_NOISE_CANCEL_CUTOFF;
+          bool   use_legacy_norm  = false;
+          double rms_cut          = DEFAULT_RMS_CUTOFF;
+          double norm_cut         = _NORM_CUTOFF_;
+          double noise_cancel_cut = DEFAULT_NOISE_CANCEL_CUTOFF;
     };
 
     //! \brief Parse raw-signal and noise-cancellable solute cutoffs from debug_text
@@ -174,10 +174,7 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
 
     //! \brief Percentage of a simulation column's energy absorbed by fitted
     //!        TI/RI noise (across all datasets in the solve)
-    static double column_cancel_percent( const double*       col,
-                                         const QVector<int>& nscans,
-                                         const QVector<int>& npoints,
-                                         int                 noisflag );
+    static double column_cancel_percent( const double* col, const QVector<int>& nscans, const QVector<int>& npoints, int noisflag );
 
  public slots:
 

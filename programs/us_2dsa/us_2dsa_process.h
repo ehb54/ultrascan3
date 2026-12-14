@@ -27,26 +27,26 @@
 //! \brief Record of one 2DSA fit task, kept for grid visualization
 struct US_2dsaTaskRecord
 {
-   int    iter     = 0;              //!< Refinement iteration index (0,...)
-   int    depth    = 0;              //!< Task depth (0 for subgrid tasks)
-   int    taskx    = 0;              //!< Task index (subgrid index, depth 0)
-   int    mmtype   = 0;              //!< Pass type: 0 none, 1 meniscus/bottom,
-                                     //!<  2 Monte Carlo
-   int    mmiter   = 0;              //!< Meniscus/Monte Carlo pass (0,...)
-   int    noisf    = 0;              //!< Noise flag of the task (0-3)
-   int    typeref  = 0;              //!< Refinement type of the task
-   bool   final    = false;          //!< Flag: final NNLS of an iteration
-   bool   done     = false;          //!< Flag: results have been received
-   double variance = 0.0;            //!< Fit variance (when done)
-   QVector< US_Solute > isolutes;    //!< Input solutes of the task
-   QVector< US_Solute > csolutes;    //!< Calculated (non-zero) solutes
-   QVector< double >    ti_noise;    //!< Fitted TI noise (when done)
-   QVector< double >    ri_noise;    //!< Fitted RI noise (when done)
-   //! Data set (data and simulation parameters) the task fitted, shared by
-   //!  the records of a pass, so the task can be computed again
-   std::shared_ptr< SS_DATASET > dset;
-   //! Simulation cache of the fit (while the fit keeps it)
-   std::weak_ptr< US_SimCache >  simcache;
+      int                         iter     = 0;     //!< Refinement iteration index (0,...)
+      int                         depth    = 0;     //!< Task depth (0 for subgrid tasks)
+      int                         taskx    = 0;     //!< Task index (subgrid index, depth 0)
+      int                         mmtype   = 0;     //!< Pass type: 0 none, 1 meniscus/bottom,
+                                                    //!<  2 Monte Carlo
+      int                         mmiter   = 0;     //!< Meniscus/Monte Carlo pass (0,...)
+      int                         noisf    = 0;     //!< Noise flag of the task (0-3)
+      int                         typeref  = 0;     //!< Refinement type of the task
+      bool                        final    = false; //!< Flag: final NNLS of an iteration
+      bool                        done     = false; //!< Flag: results have been received
+      double                      variance = 0.0;   //!< Fit variance (when done)
+      QVector<US_Solute>          isolutes;         //!< Input solutes of the task
+      QVector<US_Solute>          csolutes;         //!< Calculated (non-zero) solutes
+      QVector<double>             ti_noise;         //!< Fitted TI noise (when done)
+      QVector<double>             ri_noise;         //!< Fitted RI noise (when done)
+      //! Data set (data and simulation parameters) the task fitted, shared by
+      //!  the records of a pass, so the task can be computed again
+      std::shared_ptr<SS_DATASET> dset;
+      //! Simulation cache of the fit (while the fit keeps it)
+      std::weak_ptr<US_SimCache>  simcache;
 };
 
 //! \brief 2DSA Processor object
@@ -76,7 +76,10 @@ class US_2dsaProcess : public QObject
 
       //! \brief Get the simulation cache of the current fit (none when no
       //!        fit runs, or when debug text turns caching off)
-      std::shared_ptr<US_SimCache> sim_cache( void ) const { return simcache; }
+      std::shared_ptr<US_SimCache> sim_cache( void ) const
+      {
+         return simcache;
+      }
 
       //! \brief Start the fit calculations
       //! \param sll     s lower limit
@@ -136,8 +139,10 @@ class US_2dsaProcess : public QObject
       //! \brief Get the records of all fit tasks of the current
       //!        (or last) meniscus/Monte Carlo iteration
       //! \returns  List of task records in the order queued
-      QList< US_2dsaTaskRecord > task_records( void ) const
-      { return task_recs; }
+      QList<US_2dsaTaskRecord> task_records( void ) const
+      {
+         return task_recs;
+      }
 
       // Number of doubles in a solute object
       static const int solute_doubles = sizeof( US_Solute ) / sizeof( double );
@@ -149,9 +154,9 @@ private:
       void process_complete( int  );
       void stage_complete(   int,     int  );
       void message_update(   QString, bool );
-      void task_recorded(    void );
+      void task_recorded( void );
 
-private:
+   private:
       QList< SS_DATASET* >&      dsets;      // List of dataset pointers
 
       long int maxrss;
@@ -172,10 +177,10 @@ private:
       QList< QVector< US_Solute > > c_solutes;  // calculated solutes
       QList< QVector< US_Solute > > orig_sols;  // original solutes
       QList< QVector< US_Solute > > ical_sols;  // iteration calculated solutes
-      QList< US_2dsaTaskRecord >    task_recs;  // records of fit tasks
-      std::shared_ptr< SS_DATASET > rec_dset;   // data set of the records
-      QList< QMap< int, QVector< US_Solute > > > ord_results;
-                                  // task results by depth, taskx (ordered)
+      QList<US_2dsaTaskRecord>             task_recs;  // records of fit tasks
+      std::shared_ptr<SS_DATASET>          rec_dset;   // data set of the records
+      QList<QMap<int, QVector<US_Solute>>> ord_results;
+      // task results by depth, taskx (ordered)
 
       US_DataIO::EditedData*     edata;      // experimental data (mc_iter)
       US_DataIO::EditedData*     bdata;      // base experimental data
@@ -239,9 +244,9 @@ private:
       bool       ff_menbot;    // fit flag: fit-meniscus+bottom
       bool       ff_meni;      // fit flag: fit-meniscus (omeni or menbot)
       bool       ff_bott;      // fit flag: fit-bottom (obott or menbot)
-      bool       ord_merge = false; // debug flag: merge results in task order
-      int        pool_set  = 0;     // debug merge pool size (0 for default)
-      int        pool_lim  = 0;     // working merge pool size override
+      bool                                 ord_merge = false; // debug flag: merge results in task order
+      int                                  pool_set  = 0;     // debug merge pool size (0 for default)
+      int                                  pool_lim  = 0;     // working merge pool size override
 
       double     slolim;       // s lower limit
       double     suplim;       // s upper limit
@@ -279,12 +284,12 @@ private:
       QString pmessage_head( void );
       WorkPacket2D next_job( void );
       bool memory_check    ( void );
-      void record_result   ( const WorkPacket2D&, bool );
-      void record_task     ( const WorkPacket2D&, bool );
-      void process_ordered ( const WorkPacket2D& );
-      void submit_ready    ( void );
-      int  merge_limit     ( void );
-      void reset_merge     ( void );
+      void         record_result( const WorkPacket2D&, bool );
+      void         record_task( const WorkPacket2D&, bool );
+      void         process_ordered( const WorkPacket2D& );
+      void         submit_ready( void );
+      int          merge_limit( void );
+      void         reset_merge( void );
 };
 #endif
 
