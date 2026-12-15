@@ -122,27 +122,16 @@ void US_Action::onTriggered( bool )
 US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
   : QMainWindow( parent, flags )
 {
-  // We need to handle US_Global::g here because US_Widgets is not a parent
-  if ( ! g.isValid() ) 
-  {
-    // Do something for invalid global memory
-    qDebug( "US_Win: invalid global memory" );
-    QMessageBox::critical(parent
-                          ,windowTitle()
-                          ,QString(
-                                   tr( 
-                                      "There is a error connecting to global memory:\n"
-                                      "\"%1\"\n"
-                                      "This will cause Database connections to fail\n"
-                                      "Please ask your system administrator to resolve this."
-                                       )
-                                   )
-                          .arg( g.errorString() )
-                          ,QMessageBox::Ok | QMessageBox::NoButton
-                          ,QMessageBox::NoButton
-                          );
-  }
-  
+   // Attach to the shared record now and keep it until exit, so a password
+   // unlocked here or in a program started from here stays available to the
+   // others. A failure is reported by whatever later needs the record.
+   US_Global&            global   = US_Global::instance();
+   const US_GlobalStatus attached = global.acquire();
+   if ( !attached.ok() )
+   {
+      qDebug().noquote() << "US_Win:" << attached.message();
+   }
+
   if ( !US_Settings::status().isEmpty() ) {
      qDebug( "US_Win: invalid settings" );
      QMessageBox::critical(parent
@@ -160,13 +149,14 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
                            );
   }
 
-  g.set_global_position( QPoint( 50, 50 ) ); // Ensure initialization
+  // The launcher's window starts the cascade of windows again.
+  (void) global.setPosition( QPoint( 50, 50 ) );
   QString auto_positioning = US_Settings::debug_value("auto_positioning");
-  if ( !auto_positioning.isEmpty() && auto_positioning.toLower() == "true" )
+  QPoint  point;
+  if ( auto_positioning.toLower() == "true" && global.movePosition( QPoint( 30, 30 ), &point ).ok() )
   {
-    QPoint point = g.global_position();
-    setGeometry( QRect( point, point + QPoint( 710, 532 ) ) );
-    g.set_global_position( point + QPoint( 30, 30 ) );
+     placed_from_record = true;
+     setGeometry( QRect( point, point + QPoint( 710, 532 ) ) );
   }
   else
   {
@@ -365,11 +355,9 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
 
 US_Win::~US_Win()
 {
-   QString auto_positioning = US_Settings::debug_value("auto_positioning");
-   if ( !auto_positioning.isEmpty() && auto_positioning.toLower() == "true" )
+   if ( placed_from_record )
    {
-      QPoint point = g.global_position();
-      g.set_global_position( point - QPoint( 30, 30 ) );
+      (void) US_Global::instance().movePosition( QPoint( -30, -30 ) );
    }
 }
 
@@ -635,10 +623,8 @@ void US_Win::closeProcs( void )
       process->terminate();
   }
 
-  // We need to sleep slightly (one millisecond) so that the system can clean 
-  // up and properly release shared memory.
-  g.scheduleDelete();
-  US_Sleep::msleep( 1 );
+  // Ending the modules detaches them; the shared record stays until the last
+  // UltraScan process, this one included, detaches.
 }
 
 void US_Win::closeEvent( QCloseEvent* e )

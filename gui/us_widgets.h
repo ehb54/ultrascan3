@@ -32,22 +32,20 @@
 class US_GUI_EXTERN US_Widgets : public QFrame
 {
   public:
-    //! The constructor connects to global memory and moves the screen to
-    //! the point saved there. It adjusts the location point by QPoint( 30, 30).
+     //! With auto_positioning enabled, the constructor moves the window to
+     //! the position in the shared record and advances that by QPoint( 30, 30 ).
+     //! Otherwise, or when the record cannot be used, the system places it.
 #ifndef Q_OS_WIN
     US_Widgets( bool = true, QWidget* p = nullptr, Qt::WindowFlags f = Qt::WindowFlags() );
 #else
     US_Widgets( bool = false, QWidget* p = nullptr, Qt::WindowFlags f = Qt::WindowFlags() );
 #endif
 
-    //! The destructor readjusts the location point in global memory to
-    //! a value of QPoint( -30, -30 )
+    //! The destructor moves the shared position back by QPoint( 30, 30 ) if
+    //! the constructor advanced it.
     ~US_Widgets( void );
 
-    //! Connect to global memory and make the values accessible.
-    US_Global g;
-
-    //! flag if the widget is positioned by ultrascan3 or by the OS
+    //! Whether this window was placed from the shared record (true) or by the system
     bool global_positioning;
 
     //! Very light gray palette for read-only line edits
