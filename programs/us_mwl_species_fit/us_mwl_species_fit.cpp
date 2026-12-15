@@ -23,9 +23,9 @@
 
 US_MwlSpeciesFit::US_MwlSpeciesFit( QMap<QString, QString>&                                protocol_details_p,
                                     const std::function<void( int, int, const QString& )>& aprof_progress ) :
-    US_AnalysisBase2()
+    US_AnalysisBase2(),
+    aprof_progress_cb( aprof_progress ) // set before read_protocol() runs (below)
 {
-   aprof_progress_cb = aprof_progress; // must be set before read_protocol() runs (below)
    setWindowTitle( tr( "MWL Species Fit Analysis" ) );
 
    dbg_level  = US_Settings::us_debug();
@@ -404,13 +404,13 @@ void US_MwlSpeciesFit::accept_velmwl()
 // than this function checking first and writing second -- a
 // check-then-write here would itself race two sessions clicking at
 // nearly the same moment. Returns whether THIS call's decision won.
-bool US_MwlSpeciesFit::record_velmwl_channel_decision( QString  chann,
-                                                       QString  decision,
-                                                       QString  filename,
-                                                       QString& recorded_decision,
-                                                       QString& recorded_decisionByName,
-                                                       QString& recorded_decisionTs,
-                                                       QString& recorded_filename )
+bool US_MwlSpeciesFit::record_velmwl_channel_decision( const QString& chann,
+                                                       const QString& decision,
+                                                       const QString& filename,
+                                                       QString&       recorded_decision,
+                                                       QString&       recorded_decisionByName,
+                                                       QString&       recorded_decisionTs,
+                                                       QString&       recorded_filename )
 {
    // ALEXEY: Fallback for the two "couldn't consult the DB at all" cases
    // below (no autoflowID, or connection failure) -- treat this click as
@@ -1446,11 +1446,13 @@ bool US_MwlSpeciesFit::read_protocol(QStringList& msg_to_user)
     }
 
   return all_profiles_exist;
- }
+}
 
 //check (once more) if extinction profiles are valid
-bool US_MwlSpeciesFit::validExtinctionProfile( QString desc, QList< double > all_wvls,
-						QList< double > ext_prof, QStringList& msg_to_user )
+bool US_MwlSpeciesFit::validExtinctionProfile( const QString&       desc,
+                                               const QList<double>& all_wvls,
+                                               const QList<double>& ext_prof,
+                                               QStringList&         msg_to_user )
 {
   bool eprofile_ok;
   QString msg;

@@ -86,7 +86,7 @@ class DialogScript : public QObject
    public:
       using Action = std::function<void( QWidget* )>;
 
-      explicit DialogScript( QList<Action> actions ) : actions( actions )
+      explicit DialogScript( const QList<Action>& actions ) : actions( actions )
       {
          connect( &timer, &QTimer::timeout, this, [this] { poll(); } );
          timer.start( 10 );
