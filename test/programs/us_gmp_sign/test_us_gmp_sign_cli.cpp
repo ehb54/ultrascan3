@@ -197,6 +197,9 @@ TEST_F( US_GmpSignCli, SelfTestNeedsTheBundleManifest )
    EXPECT_EQ( passed.exitCode, 0 ) << passed.err.toStdString();
    EXPECT_TRUE( passed.out.startsWith( "self-test passed: 1 bundle files" ) ) << passed.out.toStdString();
    EXPECT_TRUE( passed.out.contains( ", formats rerender" ) ) << passed.out.toStdString();
+#ifdef US3_EXPECT_BASE_PDF
+   EXPECT_TRUE( passed.out.contains( "; base PDF report 2 pages, " ) ) << passed.out.toStdString();
+#endif
 
    // A changed file fails it.
    ASSERT_TRUE( manifest.open( QIODevice::WriteOnly ) );

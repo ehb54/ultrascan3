@@ -18,6 +18,8 @@ class US_GmpReportPrinter
       //! The family of the shipped DejaVu font, loaded on first use; the
       //! family name alone when the file cannot be found.
       static QString fontFamily( bool monospace );
+      //! The font file fontFamily() loaded; empty when it used the family name alone.
+      static QString fontFile( bool monospace );
       //! Prints \a html to \a pdfPath with \a footer at the left of each page.
       static bool print( const QString& html, const QString& pdfPath, const QString& footer, QString& error,
                          const Progress& progress = Progress() );

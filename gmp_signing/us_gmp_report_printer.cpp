@@ -12,6 +12,14 @@
 
 namespace
 {
+//! The font files fontFamily() loaded, regular and monospace.
+QString& loadedFontFile( bool monospace )
+{
+   static QString regular;
+   static QString mono;
+   return monospace ? mono : regular;
+}
+
 double mmToPixels( QPrinter& printer, int mm )
 {
    return mm * 0.039370147 * printer.resolution();
@@ -72,13 +80,20 @@ QString US_GmpReportPrinter::fontFamily( bool monospace )
       const QStringList families = QFontDatabase::applicationFontFamilies( fontId );
       if ( !families.isEmpty() )
       {
-         cached = families.at( 0 );
+         loadedFontFile( monospace ) = path;
+         cached                      = families.at( 0 );
          return cached;
       }
    }
    qWarning() << "GMP report font file not found in" << candidatePaths << "; using the family name" << fallbackFamily;
    cached = fallbackFamily;
    return cached;
+}
+
+QString US_GmpReportPrinter::fontFile( bool monospace )
+{
+   fontFamily( monospace );
+   return loadedFontFile( monospace );
 }
 
 bool US_GmpReportPrinter::print( const QString& html, const QString& pdfPath, const QString& footer, QString& error,

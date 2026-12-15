@@ -30,6 +30,7 @@
 #include "us_gmp_renderer.h"
 #include "us_gmp_report_archive.h"
 #include "us_gmp_report_format.h"
+#include "us_gmp_report_printer.h"
 #include "us_gmp_sign_request.h"
 #include "us_gmp_sign_result.h"
 #include "us_gmp_signing_operation.h"
@@ -291,23 +292,33 @@ int selfTest( const QString& root )
    }
    const int pages = US_GmpRenderer::pageCount( pdf );
 
-   // A base PDF report: the sample report as the base, with signature pages.
+   // A two-page base PDF report with its signature pages appended.
+   QString composedText;
    if ( US_GmpPdfComposer::available() )
    {
       const QString base     = QDir( work.path() ).filePath( "base.pdf" );
       const QString sigPages = QDir( work.path() ).filePath( "signature-pages.pdf" );
       const QString composed = QDir( work.path() ).filePath( "composed.pdf" );
-      if ( !QFile::copy( pdf, base ) ||
+      if ( !US_GmpReportPrinter::print( "<h1>Self-test</h1><p>Page one</p><p style=\"page-break-before: always\">Page two</p>",
+                                        base, "Self-test", error ) ||
            !US_GmpRenderer::writeSignaturePages( sheet, signed_, roles, "Self-test", sigPages, error ) ||
            !US_GmpPdfComposer::compose( base, sigPages, composed, error ) ||
-           !US_GmpPdfComposer::pagesMatch( base, 0, composed, 0, pages, error ) )
+           !US_GmpPdfComposer::pagesMatch( base, 0, composed, 0, 2, error ) )
       {
          err() << "self-test failed: base PDF report: " << error << Qt::endl;
          return 1;
       }
+      const int basePages = US_GmpPdfComposer::pageCount( base, error );
+      const int total     = US_GmpPdfComposer::pageCount( composed, error );
+      if ( basePages != 2 || total != basePages + US_GmpPdfComposer::pageCount( sigPages, error ) )
+      {
+         err() << "self-test failed: base PDF report: " << basePages << " base pages, " << total << " composed" << Qt::endl;
+         return 1;
+      }
+      composedText = QString( "; base PDF report %1 pages, %2 composed" ).arg( basePages ).arg( total );
    }
-   std::printf( "self-test passed: %d bundle files, %d page%s, formats %s\n", files, pages, pages == 1 ? "" : "s",
-                qPrintable( US_GmpReportFormat::supported().join( "," ) ) );
+   std::printf( "self-test passed: %d bundle files, %d page%s, formats %s%s\n", files, pages, pages == 1 ? "" : "s",
+                qPrintable( US_GmpReportFormat::supported().join( "," ) ), qPrintable( composedText ) );
    return pages > 0 ? 0 : 1;
 }
 } // namespace

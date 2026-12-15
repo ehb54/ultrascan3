@@ -8,6 +8,7 @@
 //!                          [--archive TAR --run-name NAME --pdf-name FILE]
 //!   us_gmp_report sections --bundle DIR
 //!   us_gmp_report --version
+//!   us_gmp_report --self-test
 //!
 //! --layout is a layout's JSON (the standard layout when absent); --fields is
 //! a JSON object of interpretation text by field ID.  Each command writes one
@@ -15,7 +16,12 @@
 //! (failed).  A render result holds the SHA-256 of the bundle, layout, fields,
 //! HTML and PDF, and the page count.  --archive also writes the report
 //! archive in the signing library's base PDF format, with its SHA-256.
+//! --self-test checks the bundle's manifest and pinned fonts, renders a
+//! sample bundle by the standard and a custom layout, and composes the
+//! custom report with a signature page as a base PDF report; exit 0 passes.
 #include "us_defines.h"
+#include "us_gmp_esign_status.h"
+#include "us_gmp_pdf_composer.h"
 #include "us_gmp_renderer.h"
 #include "us_gmp_report_archive.h"
 #include "us_gmp_report_format.h"
@@ -28,6 +34,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -35,6 +42,7 @@
 #include <QTemporaryDir>
 
 #include <cstdio>
+#include <iostream>
 
 namespace
 {
@@ -276,11 +284,154 @@ int render( const QCommandLineParser& parser )
                     { "pages", US_GmpRenderer::pageCount( output ) } },
                   0 );
 }
+
+//! The self-test's failure: a line on stderr and exit 1.
+int selfTestFailed( const QString& what )
+{
+   std::cerr << "self-test failed: " << what.toStdString() << std::endl;
+   return 1;
+}
+
+//! Checks every file in \a root's manifest.sha256; the count, or -1 with \a error.
+int checkManifest( const QString& root, QString& error )
+{
+   QFile manifest( root + "/manifest.sha256" );
+   if ( !manifest.open( QIODevice::ReadOnly ) )
+   {
+      error = "no bundle manifest at " + manifest.fileName();
+      return -1;
+   }
+   int files = 0;
+   for ( const QByteArray& line : manifest.readAll().split( '\n' ) )
+   {
+      if ( line.trimmed().isEmpty() )
+      {
+         continue;
+      }
+      const int          gap  = line.indexOf( "  " );
+      const QString      path = QString::fromUtf8( line.mid( gap + 2 ) );
+      QFile              f( root + "/" + path );
+      QCryptographicHash hash( QCryptographicHash::Sha256 );
+      if ( gap != 64 || path.contains( ".." ) || !f.open( QIODevice::ReadOnly ) || !hash.addData( &f ) ||
+           hash.result().toHex() != line.left( gap ) )
+      {
+         error = "bundle file differs from its manifest: " + path;
+         return -1;
+      }
+      ++files;
+   }
+   return files;
+}
+
+//! Renders a sample bundle as LIMS does, then signs the custom report's PDF
+//! as a base PDF report would be signed.
+int selfTest( const QString& root )
+{
+   QString   error;
+   const int files = checkManifest( root, error );
+   if ( files < 0 )
+   {
+      return selfTestFailed( error );
+   }
+   for ( const bool mono : { false, true } )
+   {
+      if ( US_GmpReportPrinter::fontFile( mono ).isEmpty() )
+      {
+         return selfTestFailed( QString( "the pinned font %1 is missing" )
+                                   .arg( mono ? "DejaVuSansMono.ttf" : "DejaVuSans.ttf" ) );
+      }
+   }
+
+   // A bundle of two sections and an image, as the reporter captures one.
+   QTemporaryDir work;
+   const QString runDir    = QDir( work.path() ).filePath( "run" );
+   const QString bundleDir = QDir( work.path() ).filePath( "bundle" );
+   QImage        image( 40, 20, QImage::Format_RGB32 );
+   image.fill( Qt::darkBlue );
+   if ( !work.isValid() || !QDir().mkpath( runDir ) || !image.save( QDir( runDir ).filePath( "plot.png" ) ) )
+   {
+      return selfTestFailed( "could not make the sample run directory" );
+   }
+   const QString marked = "<html><body>" + US_GmpReportMarkers::start( "report_title" ) +
+                          "<h1>Self-test</h1><p>Run Self-Test</p>" + US_GmpReportMarkers::start( "triple_model_integration", "2/A/260" ) +
+                          "<p>Integration <code>0.123</code></p><img src=\"" + runDir + "/plot.png\"></body></html>";
+   const US_GmpReportBundle captured =
+      US_GmpReportBundle::capture( marked, runDir, R"({"self_test":true})", QJsonObject{ { "footer", "Self-test" } } );
+   US_GmpReportBundle bundle;
+   if ( !captured.write( bundleDir, runDir, error ) || !US_GmpReportBundle::read( bundleDir, bundle, error ) )
+   {
+      return selfTestFailed( "sample bundle: " + error );
+   }
+
+   US_GmpReportLayout custom;
+   const QByteArray   layout = R"({"name":"self-test","version":"1","items":[
+      {"type":"section","id":"triple_model_integration","required":true},
+      {"type":"page_break"},
+      {"type":"heading","text":"Interpretation"},
+      {"type":"interpretation","id":"summary","text":"Summary","required":true},
+      {"type":"remaining_sections"}]})";
+   if ( !US_GmpReportLayout::parse( layout, custom, error ) )
+   {
+      return selfTestFailed( "sample layout: " + error );
+   }
+   const QMap< QString, QString > fields{ { "summary", QString::fromUtf8( "Self-test \xC3\xA4\xE6\x97\xA5" ) } };
+   const QString                  assets = QDir( bundleDir ).filePath( "assets" );
+   int                            pages[ 2 ];
+   const QString                  pdfs[ 2 ] = { QDir( work.path() ).filePath( "standard.pdf" ),
+                                                QDir( work.path() ).filePath( "custom.pdf" ) };
+   for ( int i = 0; i < 2; ++i )
+   {
+      QString html;
+      if ( !US_GmpReportBuilder::html( bundle, i == 0 ? US_GmpReportLayout::standard() : custom, fields, assets, QString(),
+                                       html, error ) ||
+           !US_GmpReportPrinter::print( html, pdfs[ i ], "Self-test", error ) )
+      {
+         return selfTestFailed( QString( "rendering the %1 layout: " ).arg( i == 0 ? "standard" : "custom" ) + error );
+      }
+      pages[ i ] = US_GmpRenderer::pageCount( pdfs[ i ] );
+   }
+   if ( pages[ 0 ] < 1 || pages[ 1 ] != 2 )
+   {
+      return selfTestFailed( QString( "expected 1 standard and 2 custom pages, got %1 and %2" ).arg( pages[ 0 ] ).arg( pages[ 1 ] ) );
+   }
+
+   // The custom report as a base PDF report with one signature page.
+   QString composedText = "not built";
+   if ( US_GmpPdfComposer::available() )
+   {
+      US_GmpEsignStatus status;
+      US_GmpRoles       roles;
+      US_GmpEsignStatus::parse( R"({"signed":[],"to_sign":["1. Test, Self"]})", status, error );
+      US_GmpRoles::parse( R"(["1. Test, Self"])", "[]", "[]", roles, error );
+      const US_GmpEsignStatus signed_ =
+         status.withSignature( 1, US_GmpDecision::Approve, "Self-test", QDateTime::currentDateTimeUtc() );
+      const QString sigPages = QDir( work.path() ).filePath( "signature-pages.pdf" );
+      const QString composed = QDir( work.path() ).filePath( "composed.pdf" );
+      if ( !US_GmpRenderer::writeSignaturePages( US_GmpRenderer::signatureSheetHtml( signed_, roles ), signed_, roles,
+                                                 "Self-test", sigPages, error ) ||
+           !US_GmpPdfComposer::compose( pdfs[ 1 ], sigPages, composed, error ) ||
+           !US_GmpPdfComposer::pagesMatch( pdfs[ 1 ], 0, composed, 0, pages[ 1 ], error ) )
+      {
+         return selfTestFailed( "base PDF report: " + error );
+      }
+      const int total = US_GmpPdfComposer::pageCount( composed, error );
+      if ( total != pages[ 1 ] + US_GmpPdfComposer::pageCount( sigPages, error ) )
+      {
+         return selfTestFailed( "the composed report has " + QString::number( total ) + " pages" );
+      }
+      composedText = QString::number( total ) + " pages";
+   }
+   std::printf( "self-test passed: %d bundle files, standard %d page%s, custom %d pages, composed %s, formats %s\n",
+                files, pages[ 0 ], pages[ 0 ] == 1 ? "" : "s", pages[ 1 ], qPrintable( composedText ),
+                qPrintable( US_GmpReportFormat::supported().join( "," ) ) );
+   return 0;
+}
 } // namespace
 
 int main( int argc, char* argv[] )
 {
-   useBundle( bundleRoot( argv[ 0 ] ) );
+   const QString root = bundleRoot( argv[ 0 ] );
+   useBundle( root );
    // fontconfig's cache goes in a directory removed on exit, never under HOME.
    QTemporaryDir cache;
    if ( cache.isValid() )
@@ -295,6 +446,7 @@ int main( int argc, char* argv[] )
    QCommandLineParser parser;
    parser.setApplicationDescription( "Render a GMP report from its bundle." );
    parser.addOptions( { { "version", "Print the version and api as JSON" },
+                        { "self-test", "Check the bundle, render a sample report and sign it as a base PDF" },
                         { "bundle", "The report bundle directory", "dir" },
                         { "layout", "The layout's JSON; standard when absent", "file" },
                         { "template-assets", "Directory of the layout's images", "dir" },
@@ -313,6 +465,10 @@ int main( int argc, char* argv[] )
    {
       return answer( { { "status", "ok" }, { "version", QString( US_Version ) }, { "bundle_format", US_GmpReportBundle::formatVersion } },
                      0 );
+   }
+   if ( parser.isSet( "self-test" ) )
+   {
+      return selfTest( root );
    }
    const QStringList args = parser.positionalArguments();
    if ( args.size() != 1 )
