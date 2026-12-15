@@ -89,6 +89,13 @@ class US_GmpReportDocument : public ::testing::Test
 };
 } // namespace
 
+// Taken by reference, as Qt's templates and the release build's link take it
+TEST( US_GmpReportBundle, FormatVersionHasADefinition )
+{
+   const int& version = US_GmpReportBundle::formatVersion;
+   EXPECT_EQ( version, 1 );
+}
+
 TEST( US_GmpReportMarkers, SplitAndStripAgree )
 {
    const QString                      html     = markedReport( "/r" );

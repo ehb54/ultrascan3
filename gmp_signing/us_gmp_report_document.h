@@ -42,7 +42,7 @@ class US_GmpReportMarkers
 //! and assets/.
 struct US_GmpReportBundle
 {
-   static const int     formatVersion = 1;
+   static constexpr int formatVersion = 1;
    //! Where the images' directory stands in the stored HTML.
    static const QString assetToken;
 
