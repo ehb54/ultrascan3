@@ -236,6 +236,7 @@ void US_AnalysisProfileGui::inherit_protocol( US_RunProtocol* iProto )
    options.read_saved = read_saved;
    options.start      = same_profile || !have_profile_snapshot ? &currProf : nullptr;
    options.progress   = progress_cb;
+   options.missing    = missing_input_cb;
    options.xml        = same_profile ? ap_xml : QString();
    options.connect    = [&]() -> IUS_DB2*
    {

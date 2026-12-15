@@ -42,6 +42,7 @@
 #include "us_math2.h"
 #include "us_protocol_util.h"
 #include "us_reporter_gmp.h"
+#include "us_reporter_historical.h"
 #include "us_reporter_gmp_duration.h"
 #include "us_thread_worker.h"
 
@@ -718,9 +719,20 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
   //Now, read protocol's 'reportMask' && reportItems masks && populate trees
   if ( !read_protocol_and_reportMasks() )
   {
-     report_load_refused();
+     if ( !historical_mode )
+     {
+        report_load_refused();
+     }
+     else if ( !historical_failed() )
+     {
+        historical_missing( "protocol_or_analysis_profile", ProtocolName_auto );
+     }
      return;
   }
+  if ( historical_failed() )
+    {
+      return;
+    }
   progress_msg->setValue( 7 );
   qApp->processEvents();
 
@@ -743,6 +755,10 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
   check_for_dropped_triples();
   ////
     
+  if ( historical_failed() )
+    {
+      return;
+    }
   
   //build Trees
   build_genTree();  
@@ -761,7 +777,11 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
     }
   else if ( expType == "ABDE" )
      {
-       build_perChanTree_abde();
+        if ( !build_perChanTree_abde() )
+        {
+           gmp_progress_hide();
+           return;
+        }
        progress_msg->setValue( 10 );
        qApp->processEvents();
      }
@@ -797,6 +817,11 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
                                     .arg( msg_missing_models ) );
     }
   
+  if ( historical_failed() )
+    {
+      return;
+    }
+
   //generate report (download models, simulate, create PDFs)
   generate_report();
   
@@ -1801,7 +1826,11 @@ void US_ReporterGMP::load_gmp_run ( void )
     }
    else if ( expType == "ABDE" )
      {
-       build_perChanTree_abde();
+        if ( !build_perChanTree_abde() )
+        {
+           gmp_progress_hide();
+           return;
+        }
        progress_msg->setValue( 9 );
        qApp->processEvents();
      }
@@ -2039,7 +2068,8 @@ QMap< QString, QString>  US_ReporterGMP::read_autoflow_record( int autoflowID  )
      }
 
    QStringList qry;
-   qry << "read_autoflow_history_record"
+   // A capture reads the live run; its first 28 columns are the history record's
+   qry << ( capture_mode ? "read_autoflow_record" : "read_autoflow_history_record" )
        << QString::number( autoflowID );
    
    db->query( qry );
@@ -2134,9 +2164,27 @@ bool US_ReporterGMP::read_protocol_and_reportMasks( void )
   US_RunProtocol protocol;
   if ( !US_AnaProfileLoader::readProtocol( ProtocolName_auto, invID, *db, protocol ) )
   {
+     if ( historical_mode )
+     {
+        historical_failures.append( QJsonObject{ { "kind", "missing_input" },
+                                                 { "input", "protocol" },
+                                                 { "name", ProtocolName_auto },
+                                                 { "investigator_id", invID } } );
+        return false;
+     }
      gmp_progress_hide();
      QMessageBox::warning( this, tr( "Analysis Profile" ), tr( "Could not read the run protocol." ) );
      return false;
+  }
+  if ( historical_mode )
+  {
+     QString xmlstr;
+     US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID, &xmlstr, nullptr, db.get() );
+     historical_manifest[ "protocol" ] = QJsonObject{ { "name", ProtocolName_auto },
+                                                      { "protocol_id", protocol.protoID },
+                                                      { "protocol_guid", protocol.protoGUID },
+                                                      { "investigator", protocol.investigator },
+                                                      { "xml_sha256", US_ReportResults::sha256( xmlstr.toUtf8() ) } };
   }
   progress_msg->setValue( 3 );
   qApp->processEvents();
@@ -2168,6 +2216,11 @@ bool US_ReporterGMP::read_protocol_and_reportMasks( void )
      qApp->processEvents();
   };
 
+  if ( historical_mode )
+  {
+     // The profile loader falls back to a local file or a default profile when its row is gone
+     options.missing = [ this ]( const QString& input, const QString& detail ) { historical_missing( input, detail ); };
+  }
   const US_AnaProfileLoader::Result loaded = US_AnaProfileLoader::load( protocol, db.get(), options );
 
   if ( in_subrange ) // restore the stage's own scale
@@ -2182,13 +2235,39 @@ bool US_ReporterGMP::read_protocol_and_reportMasks( void )
   {
      gmp_progress_hide(); // The reason is shown on its own
   }
-  if ( !US_AnaProfileLoadGui::usable( this, loaded ) )
+  if ( historical_mode )
+  {
+     // A message the desktop would show is a failure here
+     if ( !loaded.loaded || !loaded.has_channels || !loaded.messages.isEmpty() )
+     {
+        QStringList texts;
+        for ( const US_AnaProfileLoader::Message& message : loaded.messages )
+        {
+           texts << message.text;
+        }
+        historical_missing( "analysis_profile", texts.isEmpty() ? loaded.errors.join( "; " ) : texts.join( "; " ) );
+        return false;
+     }
+  }
+  else if ( !US_AnaProfileLoadGui::usable( this, loaded ) )
   {
      return false;
   }
 
   currProto                     = protocol;
   currAProf                     = loaded.profile;
+  if ( historical_mode )
+    {
+      QString       aprof_xml;
+      QXmlStreamWriter aprof_writer( &aprof_xml );
+      // toXml inserts empty map entries, so it runs on a copy
+      auto aprof_copy = currAProf;
+      aprof_copy.toXml( aprof_writer );
+      historical_manifest[ "analysis_profile" ] = QJsonObject{ { "name", currAProf.aprofname },
+                                                          { "autoflow_guid", AProfileGUID },
+                                                          { "guid", currAProf.aprofGUID },
+                                                          { "xml_sha256", US_ReportResults::sha256( aprof_xml.toUtf8() ) } };
+    }
   currAProf.protoGUID    = currProto.protoGUID;
   currAProf.protoID      = currProto.protoID;
   currAProf.protoname    = currProto.protoname;
@@ -2345,6 +2424,10 @@ QMap<QString, QString> US_ReporterGMP::read_autoflowIntensity( QString ID, IUS_D
     }
 
   qDebug() << "iJson: " << iJson;
+  if ( historical_mode && ID.toInt() > 0 && iJson.isEmpty() )
+    {
+      historical_missing( "autoflow_intensity_record", ID );
+    }
   //parse JSON into QMap
   if ( !iJson.isEmpty() )
     {
@@ -2959,7 +3042,7 @@ void US_ReporterGMP::build_perChanTree_velmwl( void )
 }
 
 //build perChanTree:ABDE
-void US_ReporterGMP::build_perChanTree_abde ( void )
+bool US_ReporterGMP::build_perChanTree_abde( void )
 {
   //trees
   QStringList chanItemNameList, tripleMaskItemNameList;
@@ -2971,8 +3054,11 @@ void US_ReporterGMP::build_perChanTree_abde ( void )
   QString indent( "  " );
   int wiubase = (int)QTreeWidgetItem::UserType;
 
-  process_abde_plots();
-  
+  if ( !process_abde_plots() )
+  {
+     return false;
+  }
+
   int nchna   = currAProf.pchans.count();
   
   for (int ac=0; ac<abde_channList.size(); ++ac)
@@ -3066,6 +3152,7 @@ void US_ReporterGMP::build_perChanTree_abde ( void )
   
   connect( perChanTree, &QTreeWidget::itemChanged,
   	   this,        &US_ReporterGMP::changedItem );
+  return true;
 }
   
 //build perChanTree
@@ -3891,6 +3978,8 @@ US_GmpProgress* US_ReporterGMP::gmp_progress( void )
 
 void US_ReporterGMP::gmp_stage( int n, const QString& title, const QString& detail, int step_max )
 {
+   historical_stage = title;
+   US_ReporterHistorical::note_stage( title );
    int num   = n;
    int total = 4;
    if ( !auto_mode )
@@ -3966,6 +4055,10 @@ int US_ReporterGMP::count_part2_jobs( void )
 //Generate report
 void US_ReporterGMP::generate_report( void )
 {
+   if ( expType == "ABDE" && !abde_report_valid )
+   {
+      return;
+   }
    // Whatever path leaves this function (incl. early returns), the progress
    // dialog gets hidden
    struct ProgressGuard
@@ -4002,7 +4095,9 @@ void US_ReporterGMP::generate_report( void )
   unsaved_plots.clear();
   // An automatic report prints the results checksum and stores the results
   // only on a database that has the results procedures; it is kept either way.
-  results_storable = auto_mode && results_procedures_exist();
+  // A historical report keeps its results beside the PDF
+  results_storable = auto_mode && ( historical_mode || results_procedures_exist() );
+  historical_triples    = QJsonArray();
   read_custom_report_state();
 
   int msg_range = currProto.rpSolut.nschan + 5;
@@ -4101,6 +4196,11 @@ void US_ReporterGMP::generate_report( void )
 
              for ( int j = 0; j < models_to_do.size(); ++j )
              {
+                if ( historical_failed() )
+                {
+                   return;
+                }
+
                 // Without its data, this triple's plots would show the last one's.
                 if ( !simulate_triple( currentTripleName, models_to_do[j] ) )
                 {
@@ -4142,7 +4242,10 @@ void US_ReporterGMP::generate_report( void )
    else if ( expType == "ABDE" )
    {
       gmp_busy( tr( "Processing ABDE plots..." ) );
-      process_abde_plots();
+      if ( !process_abde_plots() )
+      {
+         return;
+      }
 
       for ( int ac = 0; ac < abde_channList.size(); ++ac )
       {
@@ -4279,7 +4382,10 @@ void US_ReporterGMP::generate_report( void )
 
           qDebug() << "Assembling plots ABDE!";
           gmp_busy( tr( "Processing ABDE plots..." ) );
-          process_abde_plots();
+          if ( !process_abde_plots() )
+          {
+             return;
+          }
           for ( int ac = 0; ac < abde_channList.size(); ++ac )
           {
              QString key_m = "Channel " + abde_channList[ac];
@@ -4328,12 +4434,27 @@ void US_ReporterGMP::generate_report( void )
     }
   //End of Part 2
 
+  if ( historical_failed() )
+  {
+     return;
+  }
+
   //Create .PDF file && write to Db:
   write_pdf_report( );
+  if ( historical_mode && !unsaved_plots.isEmpty() )
+  {
+     historical_failures.append( QJsonObject{ { "kind", "plot_write" }, { "files", QJsonArray::fromStringList( unsaved_plots ) } } );
+  }
   gmp_progress_hide(); // end of the progress dialog's life for this run
   qApp->processEvents();
 
   pb_view_report -> setEnabled( true );
+
+  // A historical report has no stage to move on and no one to tell
+  if ( historical_mode )
+  {
+     return;
+  }
 
 
   //TEST !!!!!!!!1
@@ -4361,6 +4482,11 @@ void US_ReporterGMP::generate_report( void )
       {
          return;
       }
+
+   if ( historical_mode )
+   {
+      return;
+   }
 
    //Inform user of the PDF location
    QMessageBox msgBox_a;
@@ -4415,6 +4541,30 @@ void US_ReporterGMP::generate_report( void )
           view_report();
        }
     }
+}
+
+// ABDE and VELOCITY-MWL define the report items per channel, stored at one wavelength. That is the
+// protocol's first wavelength, unless the stored criteria sit at another one and are the channel's
+// only; looking up the first wavelength anyway would create an empty report with default criteria.
+QString US_ReporterGMP::abde_criteria_wavelength( const QString& channel_desc_alt )
+{
+   const QList<double> wvls  = ch_wvls.value( channel_desc_alt );
+   const QString       first = wvls.isEmpty() ? QString() : QString::number( wvls[ 0 ] );
+   // The stored reports, not ch_reports: looking a wavelength up there elsewhere adds an empty one.
+   // A report read from the database has DBread; one made by default does not.
+   const QMap<QString, US_ReportGMP> reports = currAProf.ch_reports.value( channel_desc_alt );
+   QStringList stored;
+   for ( auto r = reports.constBegin(); r != reports.constEnd(); ++r )
+      if ( r.value().DBread )
+         stored << r.key();
+   if ( stored.contains( first ) || stored.isEmpty() )
+      return first;
+   if ( stored.size() == 1 )
+      return stored.first();
+   if ( historical_mode )
+      historical_missing( "analysis_profile_report_items",
+                          channel_desc_alt.split( ":" )[0] + " at " + first + " nm: the stored criteria are at " + stored.join( ", " ) + " nm" );
+   return first;
 }
 
 // VELOCITY-MWL: the channel's report (parameters + report items), defined
@@ -4822,24 +4972,82 @@ void US_ReporterGMP::process_velmwl_analysis( void )
    }
 }
 
-void US_ReporterGMP::process_abde_plots( void )
+bool US_ReporterGMP::process_abde_plots( void )
 {
-  //read, parse
-  sdiag_norm_profile = new US_Norm_Profile("AUTO");
-  connect( sdiag_norm_profile, &US_Norm_Profile::pass_channels_info,
-	   this, &US_ReporterGMP::get_abde_channels );
-  connect( sdiag_norm_profile, &US_Norm_Profile::pass_rmsd_info,
-	   this, &US_ReporterGMP::get_abde_rmsds );
-  connect( sdiag_norm_profile, &US_Norm_Profile::pass_menisc_info,
-	   this, &US_ReporterGMP::get_abde_menisc );
-  connect( sdiag_norm_profile, &US_Norm_Profile::pass_percents_info,
-	   this, &US_ReporterGMP::get_abde_percents );
-  connect( sdiag_norm_profile, &US_Norm_Profile::pass_data_per_channel,
-	   this, &US_ReporterGMP::get_abde_data_per_channel );
-  connect( sdiag_norm_profile, &US_Norm_Profile::pass_selected_signals_info,
-	   this, &US_ReporterGMP::get_abde_selected_signals );
+   abde_report_valid  = false;
+   //read, parse
+   sdiag_norm_profile = new US_Norm_Profile( "AUTO" );
+   connect( sdiag_norm_profile, &US_Norm_Profile::pass_channels_info, this, &US_ReporterGMP::get_abde_channels );
+   connect( sdiag_norm_profile, &US_Norm_Profile::pass_rmsd_info, this, &US_ReporterGMP::get_abde_rmsds );
+   connect( sdiag_norm_profile, &US_Norm_Profile::pass_menisc_info, this, &US_ReporterGMP::get_abde_menisc );
+   connect( sdiag_norm_profile, &US_Norm_Profile::pass_percents_info, this, &US_ReporterGMP::get_abde_percents );
+   connect( sdiag_norm_profile, &US_Norm_Profile::pass_data_per_channel, this, &US_ReporterGMP::get_abde_data_per_channel );
+   connect( sdiag_norm_profile, &US_Norm_Profile::pass_selected_signals_info, this, &US_ReporterGMP::get_abde_selected_signals );
 
-  sdiag_norm_profile->load_data_auto_report( prot_details_at_report );
+   QStringList analyzed_channels, without_ranges;
+   for ( int i = 0; i < chndescs_alt.size(); ++i )
+   {
+      if ( !analysis_runs.value( i ) )
+      {
+         continue;
+      }
+      const auto& description = chndescs_alt[i];
+      const auto  channel     = description.section( ':', 0, 0 );
+      analyzed_channels << channel;
+      const auto wavelengths = ch_wvls.value( description );
+      if ( wavelengths.isEmpty() )
+      {
+         continue;
+      }
+      const auto reports = ch_reports.value( description );
+      const auto report  = reports.constFind( QString::number( wavelengths.first() ) );
+      if ( report == reports.constEnd() )
+      {
+         continue;
+      }
+      bool has_radius = false;
+      for ( const auto& item : report->reportItems )
+      {
+         has_radius |= item.type == "Radius";
+      }
+      if ( !has_radius )
+      {
+         without_ranges << channel;
+      }
+   }
+   prot_details_at_report["abde_analyzed_channels"]       = analyzed_channels.join( ';' );
+   prot_details_at_report["abde_channels_without_ranges"] = without_ranges.join( ';' );
+
+   if ( !sdiag_norm_profile->load_data_auto_report( prot_details_at_report ) )
+   {
+      abde_channList.clear();
+      abde_ranges_percents.clear();
+      html_assembled.clear();
+      if ( pb_gen_report )
+      {
+         pb_gen_report->setEnabled( false );
+      }
+      if ( pb_view_report )
+      {
+         pb_view_report->setEnabled( false );
+      }
+      if ( te_fpath_info )
+      {
+         te_fpath_info->clear();
+      }
+      if ( pb_view_report_auto )
+      {
+         pb_view_report_auto->hide();
+      }
+      filePath.clear();
+      report_aborted = true;
+      gmp_progress_hide();
+      QMessageBox::warning(
+         this,
+         tr( "Invalid ABDE Analysis Results" ),
+         tr( "Stored ABDE analysis results are invalid or empty. Analyze this run again before generating a report." ) );
+      return false;
+   }
 
   //Build channel -> {"Analyte #1:":pretty, ...} map so the norm-profile plot
   //legends can show human-readable analyte names instead of the sanitized
@@ -4855,7 +5063,7 @@ void US_ReporterGMP::process_abde_plots( void )
   //Process all channels & capture plots
   QString subDirName  = runName + "-run" + runID;
   QString dirName     = US_Settings::reportDir() + "/" + subDirName;
-  //mkdir( US_Settings::reportDir(), subDirName );
+  mkdir( US_Settings::reportDir(), subDirName );
   const QString svgext( ".svgz" );
   const QString pngext( ".png" );
   const QString csvext( ".csv" );
@@ -4876,6 +5084,8 @@ void US_ReporterGMP::process_abde_plots( void )
     }
   
   //assemble_plots_html(ABDEPlotsFileNames);
+    abde_report_valid = true;
+    return true;
 }
 
 void US_ReporterGMP::get_abde_channels( QStringList& abde_cl_p)
@@ -5445,6 +5655,15 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   if ( !loadModel( triple_info_map ) )
   {
      return false;
+  }
+
+  if ( historical_mode )
+  {
+     historical_note_inputs( triple_info_map );
+     if ( historical_failed() )
+     {
+        return false;
+     }
   }
 
   // triple_info_map[ "stage_name" ] = QString("2DSA-IT");
@@ -8150,10 +8369,12 @@ void US_ReporterGMP::read_autoflowStatus_record( QString& importRIJson,
 
   db->query( qry );
 
+  bool status_found = false;
   if ( db->lastErrno() == US_DB2::OK )
   {
      while ( db->next() )
      {
+        status_found = true;
         importRIJson = db->value( 0 ).toString();
         importRIts   = db->value( 1 ).toString();
         importIPJson = db->value( 2 ).toString();
@@ -8183,6 +8404,11 @@ void US_ReporterGMP::read_autoflowStatus_record( QString& importRIJson,
         analysisVelMwlts   = db->value( 19 ).toString();
      }
   }
+
+  if ( !status_found && !autoflowStatusID.isEmpty() )
+    {
+      historical_missing( "autoflow_status_record", autoflowStatusID );
+    }
 
   qDebug() << "Read_autoflow_status: stopOptimaJson, skipOptimaJson, analysisJson -- "
 	   << stopOptimaJson
@@ -8399,16 +8625,10 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
    mstr += table_row( tr( "Analysed at:" ), analysis_time_abde + " (UTC)");
    mstr += indent( 2 ) + "</table>\n";
 
-   //if MWL-Deconv., add info on which analytes' ext. profiles have been used
-   bool mwl_abde = false;
-   for ( int ii = 0; ii < currProto.rpRange. nranges; ii++ )
-     {
-       if ( currProto.rpRange. chrngs[ii].wvlens.size() > 1 )
-	 {
-	   mwl_abde = true;
-	   break;
-	 }
-     }
+   // A mixed protocol can contain a channel with only one loaded signal.
+   // Use this channel's data, not another channel's wavelength count.
+   QMap<QString, QVector<QVector<double>>> abde_data = abde_data_per_channel.value( abde_channame );
+   const bool                              mwl_abde  = abde_data.value( "yvaluesN" ).size() > 1;
    //Hoisted out of the if(mwl_abde) block below so the Integration Results
    //section further down can reuse it to show human-readable analyte names
    //instead of the sanitized sample keys, without a second DB round-trip.
@@ -8460,7 +8680,6 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
      abde_dist_info = "Radial Pos., Sample Data (Norm.), Sample Integral (Norm.)";
    html_abde_s += abde_dist_info + "<br>";
 
-   QMap < QString, QVector<QVector<double>>> abde_data = abde_data_per_channel[abde_channame];
    const double *xp, *yp_dna, *yp_protein, *yp_int_dna, *yp_int_protein;
    xp = abde_data[ "xvalues" ].at(0).data();
    int xvals_size = abde_data[ "xvalues" ].at(0).size();
@@ -8539,6 +8758,7 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
        wvl_abde                 = QString::number( chann_wvls[0] );
        if ( channame == abde_channame )
 	 {
+	   wvl_abde  = abde_criteria_wavelength( channel_desc_alt );
 	   reportGMP = &( ch_reports[ channel_desc_alt ][ wvl_abde ] );
 	   break;
 	 }
@@ -8571,80 +8791,87 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
 			  tr( "Tolerance, %:"),
 			  tr( "PASSED ?" ));
 
-       QStringList chann_samples = abde_ranges_percents[abde_channame].keys();
+       const auto  channel_percentages = abde_ranges_percents.value( abde_channame );
+       QStringList chann_samples       = channel_percentages.keys();
        //If the user recorded a signal selection for this channel (via
        //show_signal_selection_dialog() at Save-Profiles time), only include
        //the samples they left checked. A channel absent from the map means
        //no selection was recorded (a run saved before this feature existed)
        //-- keep today's behavior and show every signal in that case.
        bool have_selection = abde_selected_signals.contains( abde_channame );
+       if ( have_selection && abde_selected_signals.value( abde_channame ).isEmpty() )
+       {
+          mstr += "<p>" + tr( "No signals selected for this channel" ) + "</p>\n";
+       }
        for (int cs=0; cs< chann_samples.size(); ++cs )
 	 {
 	   QString c_sample = chann_samples[cs];
-	   if ( have_selection && !abde_selected_signals[abde_channame].contains( c_sample ) )
-	     continue;
-	   QString c_sample_display = prettify_abde_sample_name( channs_analytes_buffers, c_sample );
-	   
-	   QString mstr_sample = "<h4>" + c_sample_display + " signal</h4>\n";
-	   mstr_sample += indent( 2 ) + "<table>\n";
-	   mstr_sample += header_trftp;
-       
-	   for ( int kk = 0; kk < report_items_number; ++kk )
-	     {
-	       US_ReportGMP::ReportItem curr_item = reportGMP-> reportItems[ kk ];
-	       QString type           = curr_item.type;
-	       QString method         = curr_item.method;
-	       
-	       QString int_val_r      = QString::number( curr_item.integration_val );
-	       double  frac_tot_r     = curr_item.total_percent;
-	       double  frac_tot_tol_r = curr_item.tolerance ;
-	       double  low            = curr_item.range_low;
-	       double  high           = curr_item.range_high;
-	       
-	       QString range     = "[" + QString::number(low) + " - " + QString::number(high) + "]";
-	       QString range_alt = QString::number(low) + "-" + QString::number(high);
-	       
-	       //integrate over model_used
-	       double int_val_m = 0;
-	       
-	       double frac_tot_m     = abde_ranges_percents[abde_channame][ c_sample ][range_alt];
-	       
-	       QString tot_frac_passed = ( qAbs( frac_tot_m - frac_tot_r ) <= frac_tot_tol_r ) ? "YES" : "NO";
-	       
-	       // reportGMP-> reportItems[ kk ]. integration_val_sim = int_val_m;
-	       // reportGMP-> reportItems[ kk ]. total_percent_sim   = frac_tot_m;
-	       // reportGMP-> reportItems[ kk ]. passed              = tot_frac_passed;
-	       
-	       qDebug() << "In distrib_info(), fill simulated integration vals: for chann/wvl/type/method/low/high, "
-			<< "Inter. val. Sim -- "
-			<< wvl_abde
-			<< curr_item.type
-			<< curr_item.method
-			<< curr_item.range_low
-			<< curr_item.range_high
-			<< int_val_m;
-	       
-	       mstr_sample += table_row( type,
-					 range,
-					 QString::asprintf( "%5.2f%%", frac_tot_m ) + " (" + QString::number( frac_tot_r ) + "%)",
-					 QString::number( frac_tot_tol_r ),
-					 tot_frac_passed );
-          QJsonObject entry;
-          entry.insert( "channel_tag", abde_channame );
-          entry.insert( "signal", c_sample );
-          entry.insert( "signal_display", c_sample_display );
-          entry.insert( "type", type );
-          entry.insert( "method", method );
-          entry.insert( "range_low", US_ReportResults::number( low ) );
-          entry.insert( "range_high", US_ReportResults::number( high ) );
-          entry.insert( "fraction_model", US_ReportResults::number( frac_tot_m ) );
-          entry.insert( "fraction_target", US_ReportResults::number( frac_tot_r ) );
-          entry.insert( "tolerance", US_ReportResults::number( frac_tot_tol_r ) );
-          entry.insert( "passed", tot_frac_passed == "YES" );
-          report_results.add( "abde", entry );
-        }
-        mstr_sample += indent( 2 ) + "</table>\n";
-        mstr += mstr_sample;
+      const auto sample_percentages = channel_percentages.value( c_sample );
+      if ( have_selection && !abde_selected_signals[abde_channame].contains( c_sample ) )
+      {
+         continue;
+      }
+      QString c_sample_display = prettify_abde_sample_name( channs_analytes_buffers, c_sample );
+
+      QString mstr_sample = "<h4>" + c_sample_display + " signal</h4>\n";
+      mstr_sample += indent( 2 ) + "<table>\n";
+      mstr_sample += header_trftp;
+
+      for ( int kk = 0; kk < report_items_number; ++kk )
+      {
+         US_ReportGMP::ReportItem curr_item = reportGMP->reportItems[kk];
+         QString                  type      = curr_item.type;
+         QString                  method    = curr_item.method;
+
+         QString                  int_val_r      = QString::number( curr_item.integration_val );
+         double                   frac_tot_r     = curr_item.total_percent;
+         double                   frac_tot_tol_r = curr_item.tolerance;
+         double                   low            = curr_item.range_low;
+         double                   high           = curr_item.range_high;
+
+         QString                  range     = "[" + QString::number( low ) + " - " + QString::number( high ) + "]";
+         QString                  range_alt = QString::number( low ) + "-" + QString::number( high );
+
+         //integrate over model_used
+         double                   int_val_m = 0;
+
+         const auto               fraction      = sample_percentages.constFind( range_alt );
+         const bool               have_fraction = fraction != sample_percentages.constEnd();
+         const double             frac_tot_m    = have_fraction ? fraction.value() : 0.0;
+         const QString            fraction_text = have_fraction ? QString::asprintf( "%5.2f%%", frac_tot_m ) : tr( "missing" );
+
+         QString tot_frac_passed = ( have_fraction && qAbs( frac_tot_m - frac_tot_r ) <= frac_tot_tol_r ) ? "YES" : "NO";
+
+         // reportGMP-> reportItems[ kk ]. integration_val_sim = int_val_m;
+         // reportGMP-> reportItems[ kk ]. total_percent_sim   = frac_tot_m;
+         // reportGMP-> reportItems[ kk ]. passed              = tot_frac_passed;
+
+         qDebug() << "In distrib_info(), fill simulated integration vals: for chann/wvl/type/method/low/high, "
+                  << "Inter. val. Sim -- " << wvl_abde << curr_item.type << curr_item.method << curr_item.range_low
+                  << curr_item.range_high << int_val_m;
+
+         mstr_sample += table_row( type,
+                                   range,
+                                   fraction_text + " (" + QString::number( frac_tot_r ) + "%)",
+                                   QString::number( frac_tot_tol_r ),
+                                   tot_frac_passed );
+
+         QJsonObject entry;
+         entry.insert( "channel_tag", abde_channame );
+         entry.insert( "signal", c_sample );
+         entry.insert( "signal_display", c_sample_display );
+         entry.insert( "type", type );
+         entry.insert( "method", method );
+         entry.insert( "range_low", US_ReportResults::number( low ) );
+         entry.insert( "range_high", US_ReportResults::number( high ) );
+         entry.insert( "fraction_model", have_fraction ? QJsonValue( US_ReportResults::number( frac_tot_m ) ) : QJsonValue( QJsonValue::Null ) );
+         entry.insert( "fraction_target", US_ReportResults::number( frac_tot_r ) );
+         entry.insert( "tolerance", US_ReportResults::number( frac_tot_tol_r ) );
+         entry.insert( "passed", tot_frac_passed == "YES" );
+         report_results.add( "abde", entry );
+      }
+      mstr_sample += indent( 2 ) + "</table>\n";
+      mstr += mstr_sample;
     }
        //End of integration results
      }
@@ -8861,16 +9088,7 @@ QString US_ReporterGMP::html_header_abde( QString title, QString runName,
   qDebug() << "[in html_header_abde()], title, runName, abde_chanName -- "
 	   << title << runName << abde_chanName;
 
-  //check if MWL-Doconv.
-  bool mwl_abde = false;
-  for ( int ii = 0; ii < currProto.rpRange. nranges; ii++ )
-    {
-      if ( currProto.rpRange. chrngs[ii].wvlens.size() > 1 )
-	{
-	  mwl_abde = true;
-	  break;
-	}
-    }
+  const bool mwl_abde   = abde_data_per_channel.value( abde_chanName ).value( "yvaluesN" ).size() > 1;
   QString etype_abde = mwl_abde ? " (MWL-DECONV.)" : "";
   
    QString s = QString( "<?xml version=\"1.0\"?>\n" );
@@ -10116,6 +10334,7 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
   if ( centerpieceID_read.isEmpty() )
     {
       qDebug() << "In get_loading_volume(): Couldn't read centerpiece name ! ";
+      historical_missing( "abstract_centerpiece", "no centerpiece matches the run's centerpiece name" );
 
       return vol;
     }
@@ -10124,7 +10343,10 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
   query.clear();
   query << "get_abstractCenterpiece_info" << centerpieceID_read;
   db->query( query );
-  db->next();
+  if ( !db->next() )
+    {
+      historical_missing( "abstract_centerpiece", centerpieceID_read );
+    }
 
   QString c_name       = db->value( 1 ).toString();
   double  c_bottom     = db->value( 3 ).toString().toDouble();
@@ -11509,7 +11731,7 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
      // for ABDE and VELOCITY-MWL, identify only 1st wvl in the cahnnel,
      // and proceed with it only! (report parameters/items are defined per
      //channel there, not per wavelength)
-     QString                        wvl_abde = QString::number( chann_wvls[0] );
+     QString                        wvl_abde = abde_criteria_wavelength( channel_desc_alt );
 
      for ( int jj = 0; jj < chann_wvl_number; ++jj )
      {
@@ -12158,7 +12380,16 @@ void US_ReporterGMP::write_pdf_report( void )
 
   if ( auto_mode && custom_template_version > 0 )
   {
-     prepare_custom_report( bundle_dir );
+     // A capture leaves the bundle for its caller to store
+     if ( !capture_mode )
+     {
+        prepare_custom_report( bundle_dir );
+     }
+     return;
+  }
+  if ( capture_mode )
+  {
+     historical_failures.append( QJsonObject{ { "kind", "not_awaiting_custom_input" }, { "state", custom_state } } );
      return;
   }
 
@@ -12277,6 +12508,16 @@ void US_ReporterGMP::write_pdf_report( void )
       file_exts << "*.svgz" << "*.html" << "*.txt";                // retain *pngs (BUT remove *html) for further assembly at e-Signing
       remove_files_by_mask( dirName, file_exts );
 
+      // A historical report keeps the results beside the PDF
+      if ( historical_mode )
+      {
+         QFile results_file( dirName + "/results.json" );
+         if ( !results_file.open( QIODevice::WriteOnly ) || results_file.write( report_results_json ) != report_results_json.size() )
+         {
+            historical_failures.append( QJsonObject{ { "kind", "write" }, { "file", results_file.fileName() } } );
+         }
+         return;
+      }
 
       //Archive using system TAR: do NOT use gZip (.tgz, .tar.gz)!!! 
       //<------ TESTING!!!! ***************************************************************
@@ -12329,6 +12570,76 @@ QString US_ReporterGMP::reportFontFamily(bool monospace)
 
 
 
+// Dialogs of a headless historical report are recorded and closed; they never wait for an answer
+void US_ReporterGMP::enable_historical()
+{
+   historical_mode  = true;
+   qApp->installEventFilter( this );
+}
+
+void US_ReporterGMP::enable_capture()
+{
+   enable_historical();
+   capture_mode = true;
+}
+
+bool US_ReporterGMP::eventFilter( QObject* obj, QEvent* event )
+{
+   if ( historical_mode && event->type() == QEvent::Show )
+   {
+      QDialog* dialog = qobject_cast<QDialog*>( obj );
+      if ( dialog != nullptr && dynamic_cast<US_GmpProgress*>( dialog ) == nullptr )
+      {
+         QJsonObject failure{ { "kind", "dialog" },
+                              { "class", dialog->metaObject()->className() },
+                              { "title", dialog->windowTitle() },
+                              { "stage", historical_stage },
+                              { "triple", currentTripleName } };
+         QMessageBox* box = qobject_cast<QMessageBox*>( dialog );
+         if ( box != nullptr )
+         {
+            failure[ "text" ]   = box->text();
+            failure[ "detail" ] = box->informativeText();
+         }
+         historical_failures.append( failure );
+         qWarning() << "Historical report: dialog recorded as a failure:" << dialog->windowTitle();
+         QMetaObject::invokeMethod( dialog, box != nullptr ? "accept" : "reject", Qt::QueuedConnection );
+      }
+   }
+   return QWidget::eventFilter( obj, event );
+}
+
+// The data and model a simulation read
+// A required input the database does not hold is recorded; the report is not produced
+void US_ReporterGMP::historical_missing( const QString& input, const QString& detail )
+{
+   if ( historical_mode )
+   {
+      historical_failures.append( QJsonObject{ { "kind", "missing_input" },
+                                               { "input", input },
+                                               { "detail", detail },
+                                               { "stage", historical_stage },
+                                               { "triple", currentTripleName } } );
+   }
+}
+
+void US_ReporterGMP::historical_note_inputs( const QMap<QString, QString>& info )
+{
+   historical_triples.append( QJsonObject{ { "triple", info.value( "triple_name" ) },
+                                      { "model_stage", info.value( "stage_name" ) },
+                                      { "run_file", info.value( "filename" ) },
+                                      { "edit_id", info.value( "eID" ).toInt() },
+                                      { "edit_updated", info.value( "eID_updated" ) },
+                                      { "edit_guid", edata != nullptr ? edata->editGUID : QString() },
+                                      { "data_guid", edata != nullptr ? edata->dataGUID : QString() },
+                                      { "model_id", info.value( "mID" ).toInt() },
+                                      { "model_guid", model.modelGUID },
+                                      { "model_description", model.description },
+                                      { "model_edit_guid", model.editGUID },
+                                      { "noise_ti_count", ti_noise.count },
+                                      { "noise_ri_count", ri_noise.count } } );
+}
+
 // Whether the database has the results procedures: an unknown report ID
 // gives NOROWS where they exist, and a server error where they do not.
 bool US_ReporterGMP::results_procedures_exist( void )
@@ -12349,7 +12660,9 @@ void US_ReporterGMP::read_custom_report_state( void )
    custom_template_version = 0;
    custom_input_id         = 0;
    custom_prepared         = false;
-   if ( !auto_mode )
+   custom_state.clear();
+   // A historical report always reproduces the standard report
+   if ( !auto_mode || ( historical_mode && !capture_mode ) )
    {
       return;
    }
@@ -12364,6 +12677,7 @@ void US_ReporterGMP::read_custom_report_state( void )
       return;
    }
    const QString state = db->value( 2 ).toString();
+   custom_state        = state;
    if ( state == "AWAITING_INPUT" || state == "PREPARING" )
    {
       custom_template_version = db->value( 1 ).toInt();
@@ -12384,17 +12698,13 @@ void US_ReporterGMP::prepare_custom_report( const QString& bundleDir )
       refuse( tr( "The report has no results to store." ) );
       return;
    }
-   QTemporaryDir work;
-   const QString archive = work.path() + "/bundle.tar";
-   QProcess      tar;
-   tar.start( "tar", QStringList() << "-cf" << archive << "-C" << bundleDir << "." );
-   QFile packed( archive );
-   if ( !tar.waitForFinished( 300000 ) || tar.exitCode() != 0 || !packed.open( QIODevice::ReadOnly ) )
+   QByteArray bundle;
+   QString    pack_error;
+   if ( !US_GmpReportBundle::pack( bundleDir, bundle, pack_error ) )
    {
-      refuse( tr( "The report data could not be packed:\n%1" ).arg( QString::fromUtf8( tar.readAllStandardError() ) ) );
+      refuse( tr( "The report data could not be packed:\n%1" ).arg( pack_error ) );
       return;
    }
-   const QByteArray bundle = packed.readAll();
    const auto       sha    = []( const QByteArray& b )
    { return QString::fromLatin1( QCryptographicHash::hash( b, QCryptographicHash::Sha256 ).toHex() ); };
 

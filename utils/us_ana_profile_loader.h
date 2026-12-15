@@ -46,6 +46,8 @@ class US_UTIL_EXTERN US_AnaProfileLoader
             bool                      read_saved; //!< Read the saved profile
             const US_AnaProfile*      start;      //!< Profile to start from; default startProfile()
             Progress                  progress;   //!< Called while reports are read
+            //! Called with ( input, detail ) when the saved profile is not in the database
+            std::function<void( const QString&, const QString& )> missing;
             QString                   xml;        //!< The saved profile as read before
             //! Supplies a borrowed connection if load() needs one and received no DB pointer.
             //! The caller keeps it alive and available until load() returns, including callbacks.

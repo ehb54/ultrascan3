@@ -3,11 +3,13 @@
 # Program sources from us_reporter_gmp directory, without us_reporter_gmp_main.cpp
 set(REPORTER_GMP_SOURCES
         us_reporter_gmp.cpp
+        us_reporter_historical.cpp
         )
 
 set(REPORTER_GMP_HEADERS
         us_reporter_gmp.h
         us_reporter_gmp_duration.h
+        us_reporter_historical.h
         )
 
 # Everything but main(), which other programs use too, goes into us_programs_gmp.

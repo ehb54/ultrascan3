@@ -375,6 +375,24 @@ public:
     */
     static int                   writeBlobFile( const QString& filename, const QByteArray& data, QString& error );
 
+    //! \brief One read the process made through query( QStringList ) or readBlobFromDB().
+    struct ReadRecord
+    {
+       QString call;    //!< Procedure and its arguments, without the user's credentials
+       int     status;  //!< The procedure's status
+       int     rows;    //!< Rows in the data set, or bytes for a blob
+       QString sha256;  //!< SHA-256 of the returned data
+    };
+    //! \brief Starts (or stops) recording every read in this process; starting clears the record.
+    static void                  setReadLog( bool on );
+    //! \brief The reads recorded since setReadLog( true ), in the order made.
+    static QList<ReadRecord>     readLog();
+
+    //! \brief Ends the process-wide worker connection (US3_DB_SHARED_SNAPSHOT) with a rollback. No US_DB2 object may be used afterwards.
+    static void                  endSharedSnapshot();
+    //! \brief Row updates and deletes the worker connection's session has made, or -1 with \a problem set.
+    static int                   sharedSessionWrites( QString& problem );
+
  private:
     bool       connected            = false;
     bool       inTransaction        = false;
