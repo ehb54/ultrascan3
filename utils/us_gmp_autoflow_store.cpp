@@ -8,6 +8,7 @@
 #include "us_dataIO.h"
 #include "us_db_unit_of_work.h"
 #include "us_experiment.h"
+#include "us_gmp_analysis_progress.h"
 #include "us_gmp_edit_calc.h"
 #include "us_gmp_fitmen_sql.h"
 #include "us_gmp_import_calc.h"
@@ -906,6 +907,27 @@ US_GmpAutoflowResult US_GmpAutoflowStore::importPrepare( int                    
    QJsonObject data = work.preview( view );
    data.insert( "autoflow_id", autoflowID );
    return R::make( O::Completed, "", "", data );
+}
+
+US_GmpAutoflowResult US_GmpAutoflowStore::analysisStatus( int autoflowID, const US_GmpAutoflowActor& actor )
+{
+   QString                        error;
+   const std::unique_ptr<IUS_DB2> db = connect( error );
+   if ( !db )
+   {
+      return failed( "Could not connect: " + error );
+   }
+   US_GmpEditCalc::Person person;
+   if ( !readActor( *db, actor, autoflowID, person, error ) )
+   {
+      return refused( "unauthorized", error );
+   }
+   US_GmpAnalysisProgress::Snapshot snapshot;
+   if ( !US_GmpAnalysisProgress::read( *db, autoflowID, snapshot, error ) )
+   {
+      return failed( error );
+   }
+   return R::make( O::Completed, "", "", US_GmpAnalysisProgress::evaluate( snapshot ) );
 }
 
 US_GmpAutoflowResult US_GmpAutoflowStore::importSave( const QUuid&                operationID,

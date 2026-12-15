@@ -1,0 +1,54 @@
+{
+ "expect": {
+  "blockers": [
+   "in_progress"
+  ],
+  "complete": false,
+  "desktop_complete": false,
+  "states": {
+   "1": "running",
+   "2": "running"
+  }
+ },
+ "snapshot": {
+  "analysis_ids": "1,2",
+  "autoflow_id": 501,
+  "data_source": "INSTRUMENT",
+  "dev_record": "NO",
+  "exp_type": "VELOCITY",
+  "failed_id": "",
+  "fitmen": {
+   "1": "DONE",
+   "2": "DONE"
+  },
+  "gmp_run": "YES",
+  "history": [],
+  "live": [
+   {
+    "autoflow_id": 501,
+    "gfac_id": "5",
+    "next_wait_status": "COMPLETE",
+    "request_id": 1,
+    "status": "WAIT",
+    "status_json": "{\"to_process\":[\"2DSA_IT\",\"2DSA_MC\",\"PCSA\"],\"processed\":[{\"2DSA\":{\"gfacID\":\"3\",\"HPCAnalysisRequestID\":\"1\",\"status\":\"complete\",\"statusMsg\":\"\",\"updateTime\":\"2026-12-15 11:53:26\",\"createTime\":\"2026-12-15 11:42:31\"}},{\"2DSA_FM\":{\"status\":\"complete\"}}],\"submitted\":\"FITMEN_AUTO\"}",
+    "status_msg": "",
+    "triple": "2.A.280",
+    "update_time": "2026-12-15 12:28:33"
+   },
+   {
+    "autoflow_id": 501,
+    "gfac_id": "4",
+    "next_wait_status": "COMPLETE",
+    "request_id": 2,
+    "status": "WAIT",
+    "status_json": "{\"to_process\":[\"2DSA_IT\",\"2DSA_MC\",\"PCSA\"],\"processed\":[{\"2DSA\":{\"gfacID\":\"2\",\"HPCAnalysisRequestID\":\"2\",\"status\":\"complete\",\"statusMsg\":\"\",\"updateTime\":\"2026-12-15 11:53:12\",\"createTime\":\"2026-12-15 11:42:31\"}},{\"2DSA_FM\":{\"status\":\"complete\"}}],\"submitted\":\"FITMEN_AUTO\"}",
+    "status_msg": "",
+    "triple": "2.B.280",
+    "update_time": "2026-12-15 12:28:20"
+   }
+  ],
+  "optics_failed_type": "",
+  "status": "ANALYSIS"
+ },
+ "source": "derived from slurm-2dsa-fm-running"
+}

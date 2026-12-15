@@ -13,6 +13,7 @@ us_gmp_autoflow import-prepare --host HOST[:PORT] --database DB --user LOGIN \
 us_gmp_autoflow import-save    (same options) < request.json
 us_gmp_autoflow edit-prepare   (same options) < request.json
 us_gmp_autoflow edit-save      (same options) < request.json
+us_gmp_autoflow analysis-status (same options) < request.json
 us_gmp_autoflow --version
 us_gmp_autoflow --self-test
 ```
@@ -26,6 +27,7 @@ everything in one transaction.
 |---|---|---|
 | `import-prepare`, `import-save` | `EDITING`, data an `optima-artifact://` reference | `EDIT_DATA` |
 | `edit-prepare`, `edit-save` | `EDIT_DATA` | `ANALYSIS`, with one analysis request per triple |
+| `analysis-status` | any | (writes nothing) |
 
 ## Instance and credentials
 
@@ -100,6 +102,31 @@ reference range, meniscus, data range and plateau over them from the fields abov
 `edit-save` returns `edits` (triple, run ID, edit ID and GUID, file name, SHA-256 of the edit file), `requests`
 (with request IDs and run IDs), `analysis_ids`, `status_id` and `status`. Each edit's data set report is stored as
 the run's report document, as the desktop stores it.
+
+`analysis-status` reads the run and its analysis requests in one consistent snapshot and returns `run_status`,
+`failed_id`, `supported` and `unsupported_reason`, `triples`, `complete`, `blockers` and `desktop_complete`. Each
+triple has `request_id`, `triple`, `location` (`live`, `history` or `missing`), `state`, the request's `status`,
+`status_msg`, `next_wait_status` and `update_time`, and its `stages` (`valid`, `to_process`, `processed` with
+each stage's status, and `submitted`). `state` is one of:
+
+| `state` | |
+|---|---|
+| `running` | the request is still in the analysis table, including one the daemon is moving to history |
+| `waiting_fit` | it waits for a fit meniscus decision; `fit` gives `kind` (`manual` or `automatic`) and the stage `claim` |
+| `failed`, `canceled` | a stage failed or was canceled; the request may still be in the analysis table (`location` says) |
+| `complete`, `failed`, `canceled`, `error` | the request is in history with that outcome (`complete` for any other status) |
+| `missing` | the request is in neither table |
+| `other_run` | the request's row belongs to another run |
+| `invalid` | its stage status cannot be read |
+
+`complete` is true only when the run is a supported GMP run at `ANALYSIS`, is not marked failed, has a non-empty,
+well-formed list of requests, and every request is only in history, for this run, with a readable stage status. Otherwise `blockers` lists why, each with
+a `reason` (`unsupported`, `not_at_analysis`, `failed`, `no_requests`, `invalid_requests`, `missing`, `other_run`,
+`invalid_status`, `in_progress`), a `message` and, for one request, its `request_id`. `desktop_complete` is the
+desktop's own rule: every request is in history, or still in the analysis table with a stage the desktop shows as
+failed or canceled (`2DSA`, `2DSA_FM`, `2DSA_IT`, `2DSA_MC` or `PCSA` written as `FAILED`, `failed`, `CANCELED` or
+`canceled`, or a canceled `FITMEN` when the triple has a `2DSA_IT` or `2DSA_MC` stage). It does not check the run a
+request names.
 
 ## Interference and runs with both optics
 

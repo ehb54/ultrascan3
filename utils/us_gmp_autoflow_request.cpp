@@ -9,7 +9,7 @@
 
 QStringList US_GmpAutoflowRequest::commands()
 {
-   return QStringList{ "import-prepare", "import-save", "edit-prepare", "edit-save" };
+   return QStringList{ "import-prepare", "import-save", "edit-prepare", "edit-save", "analysis-status" };
 }
 
 bool US_GmpAutoflowRequest::fromJson( const QString&         command,
@@ -34,13 +34,14 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
    const QJsonObject o      = doc.object();
    const bool        save   = command.endsWith( "-save" );
    const bool        import = command.startsWith( "import" );
+   const bool        status = command == "analysis-status";
 
    QSet<QString>     known{ "autoflow_id", "actor_person_id", "actor_guid" };
    if ( save )
    {
       known += QSet<QString>{ "operation_id", "version", "comment" };
    }
-   else
+   else if ( !status )
    {
       known += QSet<QString>{ "scan_view" };
    }
@@ -48,7 +49,7 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
    {
       known += QSet<QString>{ "reference_center", "drop_channels", "drop_comment" };
    }
-   else
+   else if ( !status )
    {
       known += QSet<QString>{ "triples" };
    }
@@ -136,6 +137,10 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
       }
    }
 
+   if ( status )
+   {
+      return true;
+   }
    if ( import )
    {
       if ( o.contains( "reference_center" ) )

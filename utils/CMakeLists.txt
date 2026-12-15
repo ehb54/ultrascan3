@@ -28,7 +28,8 @@ if(US3_NO_DB)
     )
     # The manual GMP fit-meniscus decision and the GMP autoflow stages are for DB builds only.
     file(GLOB GMP_FITMEN_FILES "${CMAKE_CURRENT_SOURCE_DIR}/us_gmp_fitmen_*"
-        "${CMAKE_CURRENT_SOURCE_DIR}/us_gmp_autoflow_*")
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_gmp_autoflow_*"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_gmp_analysis_*")
     list(REMOVE_ITEM UTILS_SOURCES ${GMP_FITMEN_FILES})
     list(REMOVE_ITEM UTILS_HEADERS ${GMP_FITMEN_FILES})
 endif()

@@ -7,15 +7,17 @@
 //!   us_gmp_autoflow import-save    (same options) < request.json
 //!   us_gmp_autoflow edit-prepare   (same options) < request.json
 //!   us_gmp_autoflow edit-save      (same options) < request.json
+//!   us_gmp_autoflow analysis-status (same options) < request.json
 //!   us_gmp_autoflow --version
 //!   us_gmp_autoflow --self-test
 //!
 //! Each command reads one JSON request on stdin and writes one JSON result on
 //! stdout, with the result's exit code (0 completed, 2 busy, 3 conflict, 4 not
-//! eligible, 5 invalid, 6 failed, 7 outcome unknown).  A prepare writes nothing
-//! to the database.  The database password is read from US_DB_PASSWORD and the
-//! service person's from US_INV_PASSWORD, never from the command line.  It
-//! starts no other process and needs no display.  doc/gmp_autoflow.md has the contract.
+//! eligible, 5 invalid, 6 failed, 7 outcome unknown).  A prepare and
+//! analysis-status write nothing to the database.  The database password is
+//! read from US_DB_PASSWORD and the service person's from US_INV_PASSWORD,
+//! never from the command line.  It starts no other process and needs no
+//! display.  doc/gmp_autoflow.md has the contract.
 #include "us_db2.h"
 #include "us_defines.h"
 #include "us_gmp_autoflow_request.h"
@@ -259,6 +261,10 @@ int main( int argc, char* argv[] )
    {
       result = store.importSave(
          request.operationID, request.autoflowID, request.actor, request.version, request.import, request.comment );
+   }
+   else if ( command == "analysis-status" )
+   {
+      result = store.analysisStatus( request.autoflowID, request.actor );
    }
    else if ( command == "edit-prepare" )
    {

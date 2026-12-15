@@ -87,6 +87,9 @@ class US_UTIL_EXTERN US_GmpAutoflowStore
                                      const US_GmpEditDecision&  decision,
                                      const QString&             comment );
 
+      //! The analysis progress of run \a autoflowID (US_GmpAnalysisProgress::evaluate).  Writes nothing.
+      US_GmpAutoflowResult analysisStatus( int autoflowID, const US_GmpAutoflowActor& actor );
+
       //! The hashes an operation record keeps.
       static QByteArray    importSha256( int                         autoflowID,
                                          const US_GmpAutoflowActor&  actor,

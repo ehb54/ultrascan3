@@ -1,4 +1,4 @@
-# Unit tests of the GMP import and edit stages of us_gmp_autoflow.  No database.
+# Unit tests of the GMP import, edit and analysis status of us_gmp_autoflow.  No database.
 
 include(GoogleTest)
 
@@ -9,6 +9,7 @@ add_executable(test_us_gmp_autoflow
         ${GMP_AUTOFLOW_TEST_SOURCES}
         )
 target_link_libraries(test_us_gmp_autoflow PRIVATE UltraScan3::Utils_Static gtest)
+target_compile_definitions(test_us_gmp_autoflow PRIVATE GMP_AUTOFLOW_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 set_target_properties(test_us_gmp_autoflow PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 gtest_discover_tests(test_us_gmp_autoflow
         PROPERTIES

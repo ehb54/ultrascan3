@@ -236,6 +236,8 @@ SOURCES      += $$files(us_calc_*.cpp)
    # The GMP import and edit stages of us_gmp_autoflow
    HEADERS      += $$files(us_gmp_autoflow_*.h)
    SOURCES      += $$files(us_gmp_autoflow_*.cpp)
+   HEADERS      += $$files(us_gmp_analysis_*.h)
+   SOURCES      += $$files(us_gmp_analysis_*.cpp)
 }
 contains( DEFINES, NO_DB ) {
    LIBS         += -L$${MPIPATH}/lib
