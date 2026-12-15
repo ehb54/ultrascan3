@@ -416,6 +416,11 @@ class US_GmpSigningDb : public ::testing::Test
          {
             admin.exec( QString( "TRUNCATE TABLE %1" ).arg( t ) );
          }
+         if ( customTables() )
+         {
+            admin.exec( "TRUNCATE TABLE gmpCustomReportRun" );
+            admin.exec( "TRUNCATE TABLE gmpCustomReportRevision" );
+         }
          admin.exec( "DELETE FROM people WHERE personID IN (1, 103, 102, 50, 900)" );
          for ( int id : { 1, 103, 102, 50, kService } )
          {
@@ -445,6 +450,50 @@ class US_GmpSigningDb : public ::testing::Test
                         .arg( kRun )
                         .arg( status ) );
          seededStatus = status;
+      }
+
+      //! Whether the loaded schema has the custom report tables.
+      bool customTables()
+      {
+         return admin.one( "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "
+                           "AND TABLE_NAME IN ( 'gmpCustomReportRun', 'gmpCustomReportRevision' )" ) == "2";
+      }
+
+      //! The run's custom report published as the report row, its revision's PDF digest \a pdfSha256.
+      void publishCustomRevision( const QByteArray& pdfSha256 )
+      {
+         admin.exec( QString( "INSERT INTO gmpCustomReportRevision ( autoflowID, revision, inputID, templateVersionID, "
+                              "interpretation, interpretationSHA256, document, documentSHA256, pdfSHA256, fileNamePdf, "
+                              "rendererVersion, authorID ) VALUES ( %1, 2, 1, 1, '{}', REPEAT('0', 64), '', "
+                              "REPEAT('0', 64), '%2', 'report_alpha.pdf', 'test', 1 )" )
+                        .arg( kRun )
+                        .arg( QString::fromLatin1( pdfSha256 ) ) );
+         admin.exec( QString( "INSERT INTO gmpCustomReportRun ( autoflowID, templateVersionID, inputID, revision, state, "
+                              "reportID, publishedRevision ) VALUES ( %1, 1, 1, 2, 'PUBLISHED', %2, 2 )" )
+                        .arg( kRun )
+                        .arg( kReport ) );
+      }
+
+      //! A base PDF report stored as the report row's archive, its base PDF written to \a base.
+      void storeBasePdfReport( const QString& base )
+      {
+         QString html = "<h1>Custom report</h1><p>s<sub>20,w</sub> = 4.31 \u00b1 0.02 S</p>";
+         for ( int i = 0; i < 160; ++i )
+         {
+            html += QString( "<p>Result line %1</p>" ).arg( i );
+         }
+         QString error;
+         ASSERT_TRUE( US_GmpRenderer::writeReport( html, "", US_GmpEsignStatus(), US_GmpRoles(), base, error ) );
+         QTemporaryDir build;
+         const QString runPath = QDir( build.path() ).filePath( "GMP-Run-Alpha" );
+         ASSERT_TRUE( QDir().mkpath( runPath ) );
+         ASSERT_TRUE( US_GmpReportFormat::writeBasePdfRecord( runPath, base, "report_alpha.pdf", error ) ) << error.toStdString();
+         const QString tar = QDir( build.path() ).filePath( "a.tar" );
+         ASSERT_TRUE( US_GmpReportArchive::pack( build.path(), "GMP-Run-Alpha", tar, error ) ) << error.toStdString();
+         archive = contents( tar );
+         admin.exec( QString( "UPDATE autoflowGMPReport SET data = X'%1' WHERE ID = %2" )
+                        .arg( QString::fromLatin1( archive.toHex() ) )
+                        .arg( kReport ) );
       }
 
       //! New connections as the service login; the commit's (the third) is
@@ -1438,30 +1487,15 @@ TEST_F( US_GmpSigningDb, ProgramSignsAsItsCallerRunsIt )
 // reviewed pages and the base PDF, and both read the same stored bytes.
 TEST_F( US_GmpSigningDb, BasePdfReportKeepsItsPagesAcrossBothSigners )
 {
-   if ( !US_GmpPdfComposer::available() )
+   if ( !US_GmpPdfComposer::available() || !customTables() )
    {
-      GTEST_SKIP() << "built without PDF composition";
-   }
-   QString html = "<h1>Custom report</h1><p>s<sub>20,w</sub> = 4.31 \u00b1 0.02 S</p>";
-   for ( int i = 0; i < 160; ++i )
-   {
-      html += QString( "<p>Result line %1</p>" ).arg( i );
+      GTEST_SKIP() << "built without PDF composition, or a schema without the custom report tables";
    }
    const QString base = work.filePath( "reviewed.pdf" );
-   QString       error;
-   ASSERT_TRUE( US_GmpRenderer::writeReport( html, "", US_GmpEsignStatus(), US_GmpRoles(), base, error ) );
+   storeBasePdfReport( base );
+   ASSERT_FALSE( HasFatalFailure() );
    const QByteArray baseBytes = contents( base );
-   {
-      QTemporaryDir build;
-      const QString runPath = QDir( build.path() ).filePath( "GMP-Run-Alpha" );
-      ASSERT_TRUE( QDir().mkpath( runPath ) );
-      ASSERT_TRUE( US_GmpReportFormat::writeBasePdfRecord( runPath, base, "report_alpha.pdf", error ) ) << error.toStdString();
-      const QString tar = QDir( build.path() ).filePath( "a.tar" );
-      ASSERT_TRUE( US_GmpReportArchive::pack( build.path(), "GMP-Run-Alpha", tar, error ) ) << error.toStdString();
-      admin.exec( QString( "UPDATE autoflowGMPReport SET data = X'%1' WHERE ID = %2" )
-                     .arg( QString::fromLatin1( contents( tar ).toHex() ) )
-                     .arg( kReport ) );
-   }
+   publishCustomRevision( sha256( baseBytes ) );
 
    const auto program = [this]( int person, const char* operationID, const QByteArray& reviewed, QByteArray& out )
    {
@@ -1541,6 +1575,32 @@ TEST_F( US_GmpSigningDb, BasePdfReportKeepsItsPagesAcrossBothSigners )
    expectKept();
    expectWhole( "6f1c1e5e-0000-4000-8000-0000000000b4", 102, true, QString( "us_gmp_sign " ) + US_Version );
    EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'gmp.sign'" ), "3" );
+}
+
+// A base PDF and its record rewritten together still differ from the published revision's digest.
+TEST_F( US_GmpSigningDb, BasePdfNotThePublishedRevisionsIsRefused )
+{
+   if ( !US_GmpPdfComposer::available() || !customTables() )
+   {
+      GTEST_SKIP() << "built without PDF composition, or a schema without the custom report tables";
+   }
+   const QString base = work.filePath( "reviewed.pdf" );
+   storeBasePdfReport( base );
+   ASSERT_FALSE( HasFatalFailure() );
+
+   // No published revision: no trusted digest.
+   US_GmpSignRequest q = request( kOp, 1 );
+   q.reviewedPdfSha256 = sha256( contents( base ) );
+   US_GmpSignResult r  = sign( 1, q );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::NotEligible );
+   EXPECT_EQ( r.reason, QString( "base_pdf_unrecorded" ) ) << r.message.toStdString();
+   expectNothing( kOp );
+
+   publishCustomRevision( sha256( "the PDF the reviewers previewed" ) );
+   r = sign( 1, q );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::Failed );
+   EXPECT_EQ( r.reason, QString( "base_pdf_changed" ) ) << r.message.toStdString();
+   expectNothing( kOp );
 }
 #endif
 

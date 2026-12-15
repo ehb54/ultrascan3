@@ -2,6 +2,7 @@
 #include "us_gmp_report_format.h"
 
 #include "us_gmp_pdf_composer.h"
+#include "us_gmp_signing_operation.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -23,6 +24,13 @@ const char* const kRerender = "rerender";
 bool plainName( const QString& name )
 {
    return !name.isEmpty() && !name.contains( '/' ) && !name.contains( '\\' ) && name != "." && name != "..";
+}
+
+//! A name signing writes or removes in the run directory, or the primary PDF \a pdfName.
+bool reservedName( const QString& name, const QString& pdfName )
+{
+   return name == US_GmpReportFormat::recordFileName || name == US_GmpSigningOperation::sheetFileName ||
+          name == US_GmpSigningOperation::htmlFileName || name == pdfName;
 }
 
 QByteArray sha256Of( const QString& path, bool& ok )
@@ -51,8 +59,8 @@ QStringList US_GmpReportFormat::supported()
 }
 
 US_GmpReportFormat::Status US_GmpReportFormat::read( const QString& runPath, const QStringList& members,
-                                                     const QString& runDirectory, US_GmpReportFormat& format,
-                                                     QString& error )
+                                                     const QString& runDirectory, const QString& pdfName,
+                                                     US_GmpReportFormat& format, QString& error )
 {
    format      = US_GmpReportFormat();
    format.name = kRerender;
@@ -84,10 +92,13 @@ US_GmpReportFormat::Status US_GmpReportFormat::read( const QString& runPath, con
    format.basePdfSha256 = o.value( "basePdfSha256" ).toString().toLatin1();
    format.bodyPages     = o.value( "bodyPages" ).toInt( 0 );
    static const QRegularExpression hex64( "^[0-9a-f]{64}$" );
-   if ( !plainName( format.basePdf ) || format.basePdf == recordFileName ||
-        !members.contains( runDirectory + "/" + format.basePdf ) )
+   if ( !plainName( format.basePdf ) || !members.contains( runDirectory + "/" + format.basePdf ) )
    {
       return invalid( error, "the base PDF is not a file of the run directory" );
+   }
+   if ( reservedName( format.basePdf, pdfName ) )
+   {
+      return invalid( error, "the base PDF is named as a file signing writes: " + format.basePdf );
    }
    if ( !hex64.match( QString::fromLatin1( format.basePdfSha256 ) ).hasMatch() )
    {
@@ -104,7 +115,7 @@ US_GmpReportFormat::Status US_GmpReportFormat::read( const QString& runPath, con
 bool US_GmpReportFormat::writeBasePdfRecord( const QString& runPath, const QString& basePdfPath, const QString& pdfName,
                                              QString& error )
 {
-   if ( !plainName( pdfName ) || pdfName == basePdfFileName || pdfName == recordFileName )
+   if ( !plainName( pdfName ) || reservedName( pdfName, basePdfFileName ) )
    {
       error = "the primary PDF cannot be named " + pdfName;
       return false;
@@ -123,8 +134,14 @@ bool US_GmpReportFormat::writeBasePdfRecord( const QString& runPath, const QStri
       error = "cannot read " + basePdfPath;
       return false;
    }
+   const QString source = QFileInfo( basePdfPath ).canonicalFilePath();
    for ( const QString& name : { QString( basePdfFileName ), pdfName } )
    {
+      // The source already in place is kept, not removed and copied onto itself.
+      if ( QFileInfo( run.filePath( name ) ).canonicalFilePath() == source )
+      {
+         continue;
+      }
       QFile::remove( run.filePath( name ) );
       if ( !QFile::copy( basePdfPath, run.filePath( name ) ) )
       {

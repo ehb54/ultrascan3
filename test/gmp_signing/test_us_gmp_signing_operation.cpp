@@ -507,6 +507,7 @@ class US_GmpBasePdfSigningTest : public US_GmpSigningOperationTest
          store.db.reports[kReport].data = archive( [this]( const QString& runPath ) {
 recordBasePdf( runPath ); } );
          ASSERT_FALSE( store.db.reports[kReport].data.isEmpty() );
+         store.db.reports[kReport].basePdfSha256 = sha256( baseBytes );
          reviewedPdf = sha256( baseBytes );
       }
 
@@ -702,6 +703,37 @@ TEST_F( US_GmpBasePdfSigningTest, BaseDigestRecordedByTheStoreMustMatch )
 
    store.db.reports[kReport].basePdfSha256 = sha256( baseBytes );
    EXPECT_EQ( sign( 1, request() ).outcome, US_GmpOutcome::Completed );
+}
+
+TEST_F( US_GmpBasePdfSigningTest, BasePdfWithoutARecordedDigestIsRefused )
+{
+   if ( !US_GmpPdfComposer::available() )
+   {
+      GTEST_SKIP() << "built without PDF composition";
+   }
+   store.db.reports[kReport].basePdfSha256.clear();
+   const US_GmpSignResult r = sign( 1, request() );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::NotEligible );
+   EXPECT_EQ( r.reason, QString( "base_pdf_unrecorded" ) );
+   expectUnchanged();
+}
+
+TEST_F( US_GmpBasePdfSigningTest, BasePdfNamedAsThePrimaryPdfIsRefused )
+{
+   store.db.reports[kReport].data = archive( [this]( const QString& runPath ) {
+      recordBasePdf( runPath );
+      QFile f( QDir( runPath ).filePath( US_GmpReportFormat::recordFileName ) );
+      f.open( QIODevice::ReadOnly );
+      QJsonObject o = QJsonDocument::fromJson( f.readAll() ).object();
+      f.close();
+      o["basePdf"] = "report_alpha.pdf";
+      f.open( QIODevice::WriteOnly | QIODevice::Truncate );
+      f.write( QJsonDocument( o ).toJson() );
+   } );
+   const US_GmpSignResult r = sign( 1, request() );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::Failed );
+   EXPECT_EQ( r.reason, QString( "format_invalid" ) );
+   expectUnchanged();
 }
 
 TEST_F( US_GmpBasePdfSigningTest, BuildWithoutCompositionRefusesBeforeAnythingIsWritten )

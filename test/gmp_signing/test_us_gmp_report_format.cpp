@@ -67,7 +67,7 @@ class US_GmpReportFormatTest : public ::testing::Test
 
       US_GmpReportFormat::Status read( US_GmpReportFormat& format )
       {
-         return US_GmpReportFormat::read( runPath, members(), kRun, format, error );
+         return US_GmpReportFormat::read( runPath, members(), kRun, "report_alpha.pdf", format, error );
       }
 
       QTemporaryDir dir;
@@ -134,6 +134,21 @@ TEST_F( US_GmpReportFormatTest, UnreadableOrUnsafeRecordsAreInvalid )
    }
 }
 
+TEST_F( US_GmpReportFormatTest, BasePdfNamedAsAFileSigningWritesIsInvalid )
+{
+   for ( const QString name : { "eSignatures.pdf", "html_string.html", "report_alpha.pdf" } )
+   {
+      put( QDir( runPath ).filePath( name ), "%PDF-1.4 base" );
+      QJsonObject o = validRecord();
+      o["basePdf"]  = name;
+      record( o );
+      US_GmpReportFormat format;
+      error.clear();
+      EXPECT_EQ( read( format ), US_GmpReportFormat::Status::Invalid ) << name.toStdString();
+      EXPECT_TRUE( error.contains( name ) ) << error.toStdString();
+   }
+}
+
 TEST_F( US_GmpReportFormatTest, SupportedFormatsFollowTheBuild )
 {
    const QStringList formats = US_GmpReportFormat::supported();
@@ -159,7 +174,35 @@ TEST_F( US_GmpReportFormatTest, BasePdfRecordIsWrittenWithThePrimaryAsTheBase )
    EXPECT_EQ( format.basePdfSha256, QCryptographicHash::hash( contents( base ), QCryptographicHash::Sha256 ).toHex() );
    EXPECT_EQ( format.bodyPages, 1 );
 
-   // A primary PDF named as the base or the record is refused.
-   EXPECT_FALSE( US_GmpReportFormat::writeBasePdfRecord( runPath, base, US_GmpReportFormat::basePdfFileName, error ) );
-   EXPECT_FALSE( US_GmpReportFormat::writeBasePdfRecord( runPath, base, US_GmpReportFormat::recordFileName, error ) );
+   // A primary PDF named as the base or a file signing writes is refused.
+   for ( const char* name : { US_GmpReportFormat::basePdfFileName, US_GmpReportFormat::recordFileName,
+                              "eSignatures.pdf", "html_string.html" } )
+   {
+      EXPECT_FALSE( US_GmpReportFormat::writeBasePdfRecord( runPath, base, name, error ) ) << name;
+   }
+}
+
+TEST_F( US_GmpReportFormatTest, BasePdfRecordIsWrittenFromThePrimaryInTheRunDirectory )
+{
+   if ( !US_GmpPdfComposer::available() )
+   {
+      GTEST_SKIP() << "built without PDF composition";
+   }
+   const QString primary = QDir( runPath ).filePath( "report_alpha.pdf" );
+   ASSERT_TRUE( US_GmpRenderer::writeReport( "<h1>Reviewed</h1>", "", US_GmpEsignStatus(), US_GmpRoles(), primary, error ) );
+   const QByteArray bytes = contents( primary );
+   ASSERT_FALSE( bytes.isEmpty() );
+   ASSERT_TRUE( US_GmpReportFormat::writeBasePdfRecord( runPath, primary, "report_alpha.pdf", error ) ) << error.toStdString();
+
+   EXPECT_EQ( contents( primary ), bytes );
+   EXPECT_EQ( contents( QDir( runPath ).filePath( US_GmpReportFormat::basePdfFileName ) ), bytes );
+   US_GmpReportFormat format;
+   ASSERT_EQ( read( format ), US_GmpReportFormat::Status::Ok ) << error.toStdString();
+   EXPECT_EQ( format.basePdfSha256, QCryptographicHash::hash( bytes, QCryptographicHash::Sha256 ).toHex() );
+
+   // The base PDF in place as the source is kept too.
+   const QString inPlace = QDir( runPath ).filePath( US_GmpReportFormat::basePdfFileName );
+   ASSERT_TRUE( US_GmpReportFormat::writeBasePdfRecord( runPath, inPlace, "report_alpha.pdf", error ) ) << error.toStdString();
+   EXPECT_EQ( contents( inPlace ), bytes );
+   EXPECT_EQ( contents( primary ), bytes );
 }
