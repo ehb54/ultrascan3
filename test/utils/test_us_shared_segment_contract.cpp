@@ -172,9 +172,16 @@ TEST_F( US_SharedSegmentContract, ASmallerExistingSegmentIsTooSmallAndLeftAlone 
    EXPECT_FALSE( error.isEmpty() );
    EXPECT_EQ( record.data(), nullptr );
    EXPECT_EQ( record.attach( error ), Attach::TooSmall );
-   record.detach();
-
    EXPECT_EQ( QByteArray( small.data(), 16 ), QByteArray( 16, 0x3c ) );
+
+   // Once its owner is gone, the same object attaches.
+   small.detach();
+#if !defined( Q_OS_WIN ) && !defined( Q_OS_MACOS )
+   // Linux keeps a segment until it is removed.
+   shmctl( shmget( systemKey( name ), 0, 0 ), IPC_RMID, nullptr );
+#endif
+   EXPECT_TRUE( attached( record.attach( error ) ) ) << error.toStdString();
+   EXPECT_GE( record.size(), RecordSize );
 }
 
 TEST_F( US_SharedSegmentContract, OneObjectDetachingLeavesTheDataForTheOther )
@@ -206,9 +213,28 @@ TEST_F( US_SharedSegmentContract, AfterTheLastDetachTheNextAttacherStartsANewSes
    US_SharedSegment next( name, RecordSize );
    const Attach     outcome = next.attach( error );
    ASSERT_TRUE( attached( outcome ) ) << error.toStdString();
-   // Linux keeps the segment and says so; Qt's backends removed it, so it is new.
-   EXPECT_TRUE( outcome == Attach::StartedSession || allZero( next.data(), RecordSize ) );
+   // Linux keeps the segment and clears it for the new session; Qt's backends
+   // removed it, so it is new. Either way nothing of the ended session is left.
+   EXPECT_TRUE( allZero( next.data(), RecordSize ) );
+#if !defined( Q_OS_WIN ) && !defined( Q_OS_MACOS )
+   EXPECT_EQ( outcome, Attach::StartedSession );
+#endif
 }
+
+#if !defined( Q_OS_WIN ) && !defined( Q_OS_MACOS )
+// A process that died between creating the lock and making it ready.
+TEST_F( US_SharedSegmentContract, AnAbandonedLockSetupDoesNotStopTheNextProcess )
+{
+   ASSERT_NE( semget( systemKey( name ), 1, IPC_CREAT | IPC_EXCL | 0600 ), -1 );
+
+   US_SharedSegment next( name, RecordSize );
+   ASSERT_TRUE( attached( next.attach( error ) ) ) << error.toStdString();
+   ASSERT_TRUE( next.lock( error ) ) << error.toStdString();
+   next.unlock();
+   US_SharedSegment another( name, RecordSize );
+   EXPECT_TRUE( attached( another.attach( error ) ) ) << error.toStdString();
+}
+#endif
 
 TEST_F( US_SharedSegmentContract, DetachIsSafeInEveryState )
 {

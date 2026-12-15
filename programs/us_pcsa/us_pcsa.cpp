@@ -1215,7 +1215,7 @@ void US_pcsa::write_report( QTextStream& ts )
 }
 
 // Write resids bitmap plot file
-void US_pcsa::write_bmap( const QString plotFile )
+void US_pcsa::write_bmap( const QString& plotFile )
 {
    // Generate the residuals array
    bool have_ri = ri_noise.count > 0;

@@ -79,10 +79,17 @@ class MemorySegment : public IUS_SharedSegment
          {
             return Attach::Joined;
          }
+         QMutexLocker locked( &system->lock );
          mapped = true;
          system->attach_calls.ref();
          const bool alone = system->attached.fetchAndAddOrdered( 1 ) == 0;
-         return system->reports_sessions && alone ? Attach::StartedSession : Attach::Joined;
+         if ( system->reports_sessions && alone )
+         {
+            // As the contract says: a new session's bytes are zero before anyone else can use them.
+            system->bytes.fill( '\0' );
+            return Attach::StartedSession;
+         }
+         return Attach::Joined;
       }
       bool lock( QString& ) override
       {

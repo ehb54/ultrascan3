@@ -93,50 +93,78 @@ bool US_SharedSegment::Native::openSemaphore( QString& error )
    {
       return true;
    }
-   int id = semget( key, 1, IPC_CREAT | IPC_EXCL | 0600 );
-   if ( id != -1 )
+   // The creator raises the new semaphore from 0 to 1, which also sets
+   // sem_otime and tells other processes it is ready. A creator that dies
+   // in between leaves one that never becomes ready: after waiting for it,
+   // that semaphore (by its id, so never a newer one) is removed and made
+   // again. A creator whose semaphore was removed that way starts over.
+   constexpr int Rounds    = 3;
+   constexpr int ReadyWait = 500; // checks 10 ms apart
+   for ( int round = 0; round < Rounds; round++ )
    {
-      // Raising it from 0 to 1 also sets sem_otime, which tells other
-      // processes the semaphore is ready.
-      struct sembuf up = { 0, 1, 0 };
-      if ( semop( id, &up, 1 ) == -1 )
+      int id = semget( key, 1, IPC_CREAT | IPC_EXCL | 0600 );
+      if ( id != -1 )
       {
+         struct sembuf up = { 0, 1, 0 };
+         if ( semop( id, &up, 1 ) == 0 )
+         {
+            semid = id;
+            return true;
+         }
+         if ( errno == EIDRM || errno == EINVAL )
+         {
+            continue;
+         }
          error = systemError( "semop" );
          return false;
       }
-      semid = id;
-      return true;
-   }
-   if ( errno != EEXIST )
-   {
-      error = systemError( "semget" );
-      return false;
-   }
-   id = semget( key, 1, 0 );
-   if ( id == -1 )
-   {
-      error = systemError( "semget" );
-      return false;
-   }
-   // Wait for its creator's first semop.
-   for ( int wait = 0; wait < 500; wait++ )
-   {
-      struct semid_ds info;
-      SemArg          arg;
-      arg.buf = &info;
-      if ( semctl( id, 0, IPC_STAT, arg ) == -1 )
+      if ( errno != EEXIST )
       {
-         error = systemError( "semctl" );
+         error = systemError( "semget" );
          return false;
       }
-      if ( info.sem_otime != 0 )
+      id = semget( key, 1, 0 );
+      if ( id == -1 )
       {
-         semid = id;
-         return true;
+         if ( errno == ENOENT )
+         {
+            continue;
+         }
+         error = systemError( "semget" );
+         return false;
       }
-      QThread::msleep( 10 );
+      bool removed = false;
+      for ( int wait = 0; wait < ReadyWait && !removed; wait++ )
+      {
+         struct semid_ds info;
+         SemArg          arg;
+         arg.buf = &info;
+         if ( semctl( id, 0, IPC_STAT, arg ) == -1 )
+         {
+            if ( errno != EIDRM && errno != EINVAL )
+            {
+               error = systemError( "semctl" );
+               return false;
+            }
+            removed = true;
+         }
+         else if ( info.sem_otime != 0 )
+         {
+            semid = id;
+            return true;
+         }
+         else
+         {
+            QThread::msleep( 10 );
+         }
+      }
+      if ( !removed )
+      {
+         // Its creator did not finish setting it up.
+         semctl( id, 0, IPC_RMID );
+      }
    }
-   error = QObject::tr( "the process that created the lock did not finish creating it" );
+   error = QObject::tr( "the lock could not be set up: it was removed or abandoned %1 times" ).arg( Rounds );
    return false;
 }
 
@@ -210,8 +238,15 @@ IUS_SharedSegment::Attach US_SharedSegment::attach( QString& error )
    native->address = static_cast<char*>( mapped );
    native->mapped  = static_cast<qsizetype>( info.shm_segsz );
 
-   // Earlier releases treat the only attached process as the start of a session.
+   // Earlier releases treat the only attached process as the start of a
+   // session, which begins from a zero record. Clearing it before releasing
+   // the lock keeps a process that joins next from reading the ended
+   // session's bytes, or writing bytes this one would then clear.
    const bool alone = shmctl( shmid, IPC_STAT, &info ) == 0 && info.shm_nattch == 1;
+   if ( alone )
+   {
+      memset( native->address, 0, static_cast<size_t>( native->mapped ) );
+   }
    unlock();
    return alone ? Attach::StartedSession : Attach::Joined;
 }
@@ -483,9 +518,12 @@ IUS_SharedSegment::Attach US_SharedSegment::attach( QString& error )
    }
    if ( !native->fits() )
    {
-      // Kept attached until detach(): Qt removes a segment when its last
-      // process detaches, and this one may belong to another program.
+      // Detached unread and unchanged, so a later attach looks again. Qt
+      // removes a segment only when its last process detaches, so one that
+      // another program still holds stays; one nobody holds is abandoned, and
+      // the next attach can create the segment at the size needed.
       error = QObject::tr( "the segment holds %1 bytes; %2 are needed" ).arg( native->memory->size() ).arg( native->wanted );
+      detach();
       return Attach::TooSmall;
    }
    // Qt removes the segment when its last process detaches, so a segment

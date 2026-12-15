@@ -7,9 +7,11 @@
 #include <gtest/gtest.h>
 
 #include <QProcess>
+#include <QSharedMemory>
 #include <QSharedPointer>
 #include <QStringList>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -109,6 +111,55 @@ class Peer
 
    private:
       QProcess process;
+};
+
+// The native segment, with another participant acting the moment attach()
+// returns and before the record is first used: the window in which a process
+// that has just started a session must not be overtaken.
+class ActsAfterAttach : public IUS_SharedSegment
+{
+   public:
+      ActsAfterAttach( const QString& name, std::function<void()> act ) :
+          native( name, US_Global::RecordBytes ),
+          act( std::move( act ) )
+      {
+      }
+
+      Attach attach( QString& error ) override
+      {
+         const Attach outcome = native.attach( error );
+         if ( act )
+         {
+            std::function<void()> once = std::move( act );
+            act                        = nullptr;
+            once();
+         }
+         return outcome;
+      }
+      bool lock( QString& error ) override
+      {
+         return native.lock( error );
+      }
+      void unlock() override
+      {
+         native.unlock();
+      }
+      char* data() override
+      {
+         return native.data();
+      }
+      qsizetype size() const override
+      {
+         return native.size();
+      }
+      void detach() override
+      {
+         native.detach();
+      }
+
+   private:
+      US_SharedSegment      native;
+      std::function<void()> act;
 };
 
 // What a read printed, trimmed as Peer reads every line: "position X Y" and "password PW".
@@ -324,6 +375,54 @@ TEST_F( US_GlobalWithoutFreeSlots, AttachingWithNoFreeSlotFailsAndARetrySucceeds
    EXPECT_EQ( segment->successes.loadRelaxed(), 1 );
    EXPECT_EQ( kernelAttachments( name ), 2 );
    EXPECT_EQ( holder.quit(), 0 );
+}
+
+#endif
+
+// On Linux the segment, and the ended session's password, outlive its last
+// process; the next process starts a session over them.
+TEST_F( US_GlobalBetweenProcesses, AProcessJoiningANewSessionNeitherSeesTheEndedOneNorLosesItsWrite )
+{
+   {
+      US_Global ended( QSharedPointer<IUS_SharedSegment>( new US_SharedSegment( name, US_Global::RecordBytes ) ) );
+      ASSERT_TRUE( ended.writePasswd( "ended-session" ).ok() );
+   }
+
+   std::unique_ptr<US_Global> joiner;
+   QString                    seen = "unread";
+   US_Global                  starter( QSharedPointer<IUS_SharedSegment>( new ActsAfterAttach(
+      name,
+      [&]
+      {
+         joiner.reset( new US_Global( QSharedPointer<IUS_SharedSegment>( new US_SharedSegment( name, US_Global::RecordBytes ) ) ) );
+         EXPECT_TRUE( joiner->readPasswd( seen ).ok() );
+         EXPECT_TRUE( joiner->writePasswd( "joined" ).ok() );
+      } ) ) );
+
+   QString                    password;
+   ASSERT_TRUE( starter.readPasswd( password ).ok() );
+   EXPECT_EQ( seen, QString() ) << "the joining process read the ended session's password";
+   EXPECT_EQ( password, QString( "joined" ) ) << "the process that started the session cleared a later write";
+}
+
+#ifdef Q_OS_MACOS
+
+// An earlier or different program holds a smaller segment under the key; once
+// it has gone, the same record attaches.
+TEST_F( US_GlobalBetweenProcesses, AnUndersizedSegmentIsReportedLeftAloneAndRetried )
+{
+   QSharedMemory small;
+   small.setKey( name );
+   ASSERT_TRUE( small.create( 16 ) ) << small.errorString().toStdString();
+   memset( small.data(), 0x3c, 16 );
+
+   US_Global global( QSharedPointer<IUS_SharedSegment>( new US_SharedSegment( name, US_Global::RecordBytes ) ) );
+   QPoint    point;
+   EXPECT_EQ( global.position( point ).operation(), US_GlobalStatus::Operation::Validate );
+   EXPECT_EQ( QByteArray( static_cast<const char*>( small.constData() ), 16 ), QByteArray( 16, 0x3c ) );
+
+   small.detach();
+   EXPECT_TRUE( global.position( point ).ok() );
 }
 
 #endif

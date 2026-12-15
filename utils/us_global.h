@@ -128,7 +128,6 @@ class US_UTIL_EXTERN US_Global
       QMutex                                     mutex; // taken before the segment's lock
       QSharedPointer<IUS_SharedSegment>          segment;
       bool                                       attached       = false;
-      bool                                       started        = false; // attach() said StartedSession
       bool                                       needs_checking = false; // the record is checked once after attaching
 
       template <typename Change> US_GlobalStatus change( Change change );

@@ -20,10 +20,10 @@ class IUS_SharedSegment
       enum class Attach
       {
          Joined,         //!< Attached; the contents are whatever is there
-         StartedSession, //!< Attached as the only process; earlier contents are left from an ended session
+         StartedSession, //!< Attached as the only process; the bytes were zeroed before any other process could use them
          AttachFailed,   //!< The segment exists but could not be attached
          CreateFailed,   //!< The segment does not exist and could not be created
-         TooSmall        //!< The segment exists but is smaller than requested; its bytes are not to be used
+         TooSmall        //!< The segment exists but is smaller than requested; it is left unchanged and not attached
       };
 
       virtual ~IUS_SharedSegment() = default;

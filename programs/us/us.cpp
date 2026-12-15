@@ -429,8 +429,8 @@ void US_Win::terminated( int code, QProcess::ExitStatus status )
 {
 qDebug() << "PROCESS terminated:  code" << code << "status" << status;
   QList<procData*>::iterator pr;
-  
-  for ( pr = procs.begin(); pr != procs.end(); pr++ )
+
+  for ( pr = procs.begin(); pr != procs.end(); ++pr )
   {
     procData* d       = *pr;
     QProcess* process = d->proc;
@@ -568,7 +568,7 @@ void US_Win::launch( int index )
     pr->name     = pname;
     pr->index    = index;
 
-    procs << pr;
+    procs.append( pr );
   }
 
   statusBar()->showMessage( 

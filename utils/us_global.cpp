@@ -86,10 +86,9 @@ template <typename Change> US_GlobalStatus US_Global::change( Change change )
       switch ( segment->attach( error ) )
       {
          case IUS_SharedSegment::Attach::Joined:
-            started = false;
-            break;
          case IUS_SharedSegment::Attach::StartedSession:
-            started = true;
+            // A new session's segment is zero already: the segment clears it
+            // before another process can join.
             break;
          case IUS_SharedSegment::Attach::AttachFailed:
             return US_GlobalStatus( US_GlobalStatus::Operation::Attach, error );
@@ -118,11 +117,6 @@ template <typename Change> US_GlobalStatus US_Global::change( Change change )
    if ( needs_checking )
    {
       static const Record zero = {};
-      if ( started )
-      {
-         // A new session does not reuse a password left by one that ended.
-         record = zero;
-      }
       if ( memcmp( &record, &zero, sizeof( Record ) ) == 0 )
       {
          // A new segment is zero. Whoever first finds it so sets the first

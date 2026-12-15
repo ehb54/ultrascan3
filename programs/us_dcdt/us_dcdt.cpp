@@ -409,6 +409,12 @@ void US_Dcdt::write_report( QTextStream& ts )
          ashix      = ii;
       }
    }
+
+   if ( aslox < 0 )
+   { // No value above 5% of the maximum (none is positive): the zone is the maximum's point
+      aslox = asmxx;
+      ashix = asmxx;
+   }
 //qDebug() << "aslox ashix" << aslox << ashix;
 
    // Compose the extra string to pass to the analysis composer
