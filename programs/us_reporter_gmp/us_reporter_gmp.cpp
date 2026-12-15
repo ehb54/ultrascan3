@@ -2069,7 +2069,7 @@ QMap< QString, QString>  US_ReporterGMP::read_autoflow_record( int autoflowID  )
 
    QStringList qry;
    // A capture reads the live run; its first 28 columns are the history record's
-   qry << ( capture_mode ? "read_autoflow_record" : "read_autoflow_history_record" )
+   qry << ( capture_mode || publish_mode ? "read_autoflow_record" : "read_autoflow_history_record" )
        << QString::number( autoflowID );
    
    db->query( qry );
@@ -4096,7 +4096,7 @@ void US_ReporterGMP::generate_report( void )
   // An automatic report prints the results checksum and stores the results
   // only on a database that has the results procedures; it is kept either way.
   // A historical report keeps its results beside the PDF
-  results_storable = auto_mode && ( historical_mode || results_procedures_exist() );
+  results_storable = auto_mode && ( ( historical_mode && !publish_mode ) || results_procedures_exist() );
   historical_triples    = QJsonArray();
   read_custom_report_state();
 
@@ -12380,8 +12380,12 @@ void US_ReporterGMP::write_pdf_report( void )
 
   if ( auto_mode && custom_template_version > 0 )
   {
-     // A capture leaves the bundle for its caller to store
-     if ( !capture_mode )
+     // A capture leaves the bundle for its caller to store; a custom run is never published as a standard one
+     if ( publish_mode )
+     {
+        historical_failures.append( QJsonObject{ { "kind", "custom_run" }, { "state", custom_state } } );
+     }
+     else if ( !capture_mode )
      {
         prepare_custom_report( bundle_dir );
      }
@@ -12509,7 +12513,7 @@ void US_ReporterGMP::write_pdf_report( void )
       remove_files_by_mask( dirName, file_exts );
 
       // A historical report keeps the results beside the PDF
-      if ( historical_mode )
+      if ( historical_mode && !publish_mode )
       {
          QFile results_file( dirName + "/results.json" );
          if ( !results_file.open( QIODevice::WriteOnly ) || results_file.write( report_results_json ) != report_results_json.size() )
@@ -12581,6 +12585,13 @@ void US_ReporterGMP::enable_capture()
 {
    enable_historical();
    capture_mode = true;
+}
+
+void US_ReporterGMP::enable_publish( int ownerID )
+{
+   enable_historical();
+   publish_mode  = true;
+   publish_owner = ownerID;
 }
 
 bool US_ReporterGMP::eventFilter( QObject* obj, QEvent* event )
@@ -12662,7 +12673,7 @@ void US_ReporterGMP::read_custom_report_state( void )
    custom_prepared         = false;
    custom_state.clear();
    // A historical report always reproduces the standard report
-   if ( !auto_mode || ( historical_mode && !capture_mode ) )
+   if ( !auto_mode || ( historical_mode && !capture_mode && !publish_mode ) )
    {
       return;
    }
@@ -12797,6 +12808,27 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 
    //The report HTML, stored beside the archive
    QString subDirName1   = runName + "-run" + runID;
+   if ( publish_mode )
+   {
+      const QString dir = US_Settings::reportDir() + "/" + subDirName1;
+      QFile         html( dir + "/html_string.html" );
+      QString       results_path;
+      bool          written = html.open( QIODevice::WriteOnly ) && html.write( html_assembled.toUtf8() ) == html_assembled.toUtf8().size();
+      html.close();
+      if ( written && results_storable )
+      {
+         results_path = dir + "/results.json";
+         QFile results( results_path );
+         written = results.open( QIODevice::WriteOnly ) && results.write( report_results_json ) == report_results_json.size();
+      }
+      if ( !written )
+      {
+         historical_failures.append( QJsonObject{ { "kind", "write" }, { "file", dir } } );
+         return;
+      }
+      publish_report_DB( filename, filename_pdf, dir + "/html_string.html", results_path );
+      return;
+   }
    QString dirName1      = US_Settings::reportDir() + "/" + subDirName1;
    QString html_filePath = dirName1 + "/" + "html_string.html";
    QFile   file_html_str( html_filePath );
@@ -12889,6 +12921,91 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
          return;
       }
    }
+}
+
+// The headless publication: after a calculation that wrote nothing, the run's owner publishes the report on
+// a connection of its own, once; busy and unknown outcomes are retried with the same operation ID.
+void US_ReporterGMP::publish_report_DB( const QString& filename, const QString& filename_pdf, const QString& html_filePath,
+                                        const QString& results_filePath )
+{
+   QString   problem;
+   const int writes = US_DB2::sharedSessionWrites( problem );
+   if ( writes != 0 )
+   {
+      historical_failures.append( QJsonObject{ { "kind", writes < 0 ? "snapshot_unverified" : "worker_wrote" },
+                                               { "rows_written", writes },
+                                               { "detail", problem } } );
+      return;
+   }
+   publish_session_checked = true;
+   US_DB2::endSharedSnapshot();
+   qunsetenv( "US3_DB_SHARED_SNAPSHOT" );
+
+   auto db = US_DBProvider::open();
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      historical_failures.append( QJsonObject{ { "kind", "database" }, { "detail", db->lastError() } } );
+      return;
+   }
+   db->query( QStringList() << "get_person_info" << QString::number( publish_owner ) );
+   if ( db->lastErrno() != US_DB2::OK || !db->next() )
+   {
+      historical_failures.append( QJsonObject{ { "kind", "missing_input" }, { "input", "owner" }, { "detail", db->lastError() } } );
+      return;
+   }
+   QJsonObject person{ { "ID", QString::number( publish_owner ) },
+                       { "fname", db->value( 0 ).toString() },
+                       { "lname", db->value( 1 ).toString() },
+                       { "email", db->value( 8 ).toString() },
+                       { "level", db->value( 10 ).toString() } };
+   const QString guid = db->value( 9 ).toString();
+   db.reset();
+
+   US_GmpPublication publication;
+   publication.operationID      = QUuid::createUuid();
+   publication.reporter         = { publish_owner, guid };
+   publication.autoflowID       = AutoflowID_auto.toInt();
+   publication.autoflowStatusID = autoflowStatusID.toInt();
+   publication.runName          = FullRunName_auto;
+   publication.protocolName     = ProtocolName_auto;
+   publication.fileNamePdf      = filename_pdf;
+   publication.archivePath      = US_Settings::reportDir() + "/" + filename;
+   publication.htmlPath         = html_filePath;
+   publication.resultsPath      = results_filePath;
+   publication.reportingJson    = QString::fromUtf8(
+      QJsonDocument( QJsonObject{ { "Person", QJsonArray{ person } }, { "automatic", true } } ).toJson( QJsonDocument::Compact ) );
+
+   US_GmpDbSigningStore store(
+      []( QString& error ) -> std::unique_ptr<IUS_DB2>
+      {
+         auto c = US_DBProvider::open();
+         if ( c->lastErrno() != US_DB2::OK )
+         {
+            error = c->lastError();
+            return nullptr;
+         }
+         return c;
+      },
+      QString( "us_reporter_historical/publish " ) + US_Version );
+   for ( int attempt = 0; attempt < 3; attempt++ )
+   {
+      const US_GmpResult<US_GmpSignResult> done = store.publish( publication );
+      if ( done.status == US_GmpStoreStatus::Ok )
+      {
+         report_published = true;
+         publish_receipt  = QJsonObject{ { "operation_id", publication.operationID.toString( QUuid::WithoutBraces ) },
+                                         { "reporter_person_id", publish_owner } };
+         return;
+      }
+      if ( done.status != US_GmpStoreStatus::Busy && done.status != US_GmpStoreStatus::Unknown )
+      {
+         historical_failures.append( QJsonObject{ { "kind", "publish_refused" }, { "reason", done.reason }, { "detail", done.error } } );
+         return;
+      }
+   }
+   historical_failures.append( QJsonObject{ { "kind", "publish_unknown" },
+                                            { "operation_id", publication.operationID.toString( QUuid::WithoutBraces ) },
+                                            { "detail", "the database did not confirm the publication" } } );
 }
 
 //remove files by extension from dirPath

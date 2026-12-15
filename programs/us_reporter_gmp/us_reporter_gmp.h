@@ -204,6 +204,10 @@ class US_ReporterGMP : public US_Widgets
         //! Headless capture of a live run awaiting custom report input: reads the run from autoflow and
         //! writes the report bundle to report_bundle_dir instead of storing it.
         void                    enable_capture();
+        //! Headless publication of a live standard run at REPORT: dialogs are recorded failures as in a historical
+        //! report, and the finished report is published for the run's owner \a ownerID, the one write it makes.
+        void                    enable_publish( int ownerID );
+        QJsonObject             publish_receipt;                                                       //!< The publication's receipt when it was published
         bool                    historical_failed( void ) const { return !historical_failures.isEmpty(); } //!< A dialog was shown during a historical report
         bool                    eventFilter( QObject*, QEvent* ) override;                       //!< Records and closes dialogs
         QJsonArray              historical_failures;                                                  //!< Dialogs shown during a historical report
@@ -214,6 +218,11 @@ class US_ReporterGMP : public US_Widgets
         friend class US_ReporterHistorical;
         bool                    historical_mode  = false; //!< Headless historical report: outputs only
         bool                    capture_mode     = false; //!< Headless capture of a live run's custom report input
+        bool                    publish_mode     = false; //!< Headless publication of a live standard run
+        int                     publish_owner    = 0;     //!< The run's owner, who a publication is made for
+        bool                    publish_session_checked = false; //!< The calculation's session was checked and ended before publishing
+        void                    publish_report_DB( const QString& filename, const QString& filename_pdf, const QString& html_filePath,
+                                                   const QString& results_filePath ); //!< The headless publication
         QString                 custom_state;             //!< gmp_custom_report_state's state; empty when not read
         QString                 historical_stage;         //!< Title of the report stage in progress
         void                    historical_note_inputs( const QMap<QString, QString>& ); //!< Records the data and model a simulation used

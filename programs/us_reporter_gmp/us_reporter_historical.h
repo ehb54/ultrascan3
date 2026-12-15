@@ -16,6 +16,7 @@ struct US_ReporterHistoricalOptions
       QString output_dir;              //!< Receives the report, results, plots and manifest
       bool    keep_work     = false;   //!< Keep the scratch directory under output_dir
       bool    capture       = false;   //!< Capture a live run's custom report input instead
+      bool    publish       = false;   //!< Publish a live standard run's report for its owner instead
 };
 
 //! \brief Runs the reporter's own report stage on one completed run and

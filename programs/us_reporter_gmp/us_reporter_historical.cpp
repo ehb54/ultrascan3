@@ -65,11 +65,13 @@ QString usage()
 {
    return "Usage: us_reporter_historical --autoflow-id ID --investigator-id ID --output-dir DIR [--keep-work]\n"
           "       us_reporter_historical --capture --autoflow-id ID [--investigator-id ID] --output-dir DIR [--keep-work]\n"
+          "       us_reporter_historical --publish --autoflow-id ID --output-dir DIR [--keep-work]\n"
           "       us_reporter_historical --version\n"
           "Generates the historical report of one completed run from its autoflowHistory ID, or with --capture\n"
           "captures the report input (bundle/, bundle.tar, results.json) of a live run at its report stage that\n"
-          "awaits custom report input.\n"
-          "The database password comes from US_MASTER_PASSWORD. The program never writes to the database.\n"
+          "awaits custom report input, or with --publish generates and publishes the standard report of a live\n"
+          "VELOCITY run at its report stage for the run's owner.\n"
+          "The database password comes from US_MASTER_PASSWORD. Only --publish writes to the database, once.\n"
           "Prints one JSON object on standard output; the exit status is 0 only if the outputs were produced with no failure.";
 }
 
@@ -129,6 +131,10 @@ int US_ReporterHistorical::parse( const QStringList& args, US_ReporterHistorical
       {
          options.capture = true;
       }
+      else if ( arg == "--publish" )
+      {
+         options.publish = true;
+      }
       else if ( ( arg == "--autoflow-id" || arg == "--investigator-id" || arg == "--output-dir" ) && ii + 1 < args.size() )
       {
          const QString value = args[++ii];
@@ -153,12 +159,22 @@ int US_ReporterHistorical::parse( const QStringList& args, US_ReporterHistorical
       }
    }
 
-   if ( options.capture && ( options.autoflow_id == 0 || options.output_dir.isEmpty() ) )
+   if ( options.capture && options.publish )
    {
-      message = "--capture needs --autoflow-id and --output-dir\n" + usage();
+      message = "--capture and --publish are separate modes\n" + usage();
       return 2;
    }
-   if ( !options.capture && ( options.autoflow_id == 0 || options.investigator_id == 0 || options.output_dir.isEmpty() ) )
+   if ( ( options.capture || options.publish ) && ( options.autoflow_id == 0 || options.output_dir.isEmpty() ) )
+   {
+      message = QString( options.capture ? "--capture" : "--publish" ) + " needs --autoflow-id and --output-dir\n" + usage();
+      return 2;
+   }
+   if ( options.publish && options.investigator_id > 0 )
+   {
+      message = "--publish uses the run's own investigator\n" + usage();
+      return 2;
+   }
+   if ( !options.capture && !options.publish && ( options.autoflow_id == 0 || options.investigator_id == 0 || options.output_dir.isEmpty() ) )
    {
       message = "--autoflow-id, --investigator-id and --output-dir are required\n" + usage();
       return 2;
@@ -173,6 +189,7 @@ QJsonObject US_ReporterHistorical::version()
                        { "api", api },
                        { "historical_run_types", QJsonArray::fromStringList( report_run_types ) },
                        { "capture_run_types", QJsonArray::fromStringList( report_run_types ) },
+                       { "publish_run_types", QJsonArray{ "VELOCITY" } },
                        { "bundle_format", US_GmpReportBundle::formatVersion } };
 }
 
@@ -274,7 +291,10 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
    QJsonObject files;
    const QDir  out( QDir::cleanPath( QDir::current().absoluteFilePath( options.output_dir ) ) );
    const QString work = out.absoluteFilePath( "work" );
-   const QString mode = options.capture ? "capture" : "historical";
+   const QString mode = options.capture ? "capture" : options.publish ? "publish" : "historical";
+   const bool    live = options.capture || options.publish;
+   bool          session_checked = false;
+   QJsonObject   published;
    QJsonObject   captured;
 
    // A directory that already holds files may hold another run's report; nothing is adopted or removed
@@ -314,6 +334,10 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
       {
          reporter->enable_capture();
       }
+      else if ( options.publish )
+      {
+         reporter->enable_publish( 0 );
+      }
       else
       {
          reporter->enable_historical();
@@ -324,7 +348,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
       {
          if ( details.value( "protocolName" ).isEmpty() )
          {
-            failures.append( missing_input( options.capture ? "autoflow_record" : "autoflow_history_record",
+            failures.append( missing_input( live ? "autoflow_record" : "autoflow_history_record",
                                             QString::number( options.autoflow_id ) ) );
          }
          else if ( details.value( "experimentName" ).contains( '/' ) || details.value( "experimentName" ).contains( '\\' )
@@ -344,9 +368,13 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          {
             failures.append( QJsonObject{ { "kind", "unsupported" }, { "experiment_type", details.value( "expType" ) } } );
          }
-         else if ( options.capture && details.value( "status" ) != "REPORT" )
+         else if ( live && details.value( "status" ) != "REPORT" )
          {
             failures.append( QJsonObject{ { "kind", "not_at_report_stage" }, { "stage", details.value( "status" ) } } );
+         }
+         else if ( options.publish && details.value( "expType" ) != "VELOCITY" )
+         {
+            failures.append( QJsonObject{ { "kind", "unsupported" }, { "experiment_type", details.value( "expType" ) } } );
          }
       }
 
@@ -363,6 +391,25 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
                                                                                       : reporter->custom_state } } );
          }
          reporter->report_bundle_dir = QDir( work ).absoluteFilePath( "bundle" );
+      }
+
+      // A publication is only for a standard run, and is made for the run's owner
+      if ( options.publish && failures.isEmpty() && !reporter->historical_failed() )
+      {
+         const int owner = details.value( "invID_passed" ).toInt();
+         US_Settings::set_us_inv_ID_override( owner );
+         reporter->publish_owner   = owner;
+         reporter->AutoflowID_auto = QString::number( options.autoflow_id );
+         reporter->read_custom_report_state();
+         if ( reporter->custom_template_version > 0 ||
+              ( !reporter->custom_state.isEmpty() && reporter->custom_state != "STANDARD" ) )
+         {
+            failures.append( QJsonObject{ { "kind", "custom_run" }, { "state", reporter->custom_state } } );
+         }
+         else if ( owner <= 0 )
+         {
+            failures.append( missing_input( "owner", "the run names no investigator" ) );
+         }
       }
 
       if ( failures.isEmpty() && !reporter->historical_failed() )
@@ -390,6 +437,12 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
       {
          failures.append( failure );
       }
+      session_checked = reporter->publish_session_checked;
+      published       = reporter->publish_receipt;
+      if ( options.publish && failures.isEmpty() && !reporter->report_published )
+      {
+         failures.append( QJsonObject{ { "kind", "not_published" } } );
+      }
 
       const QString run_dir = US_Settings::reportDir() + "/" + reporter->runName + "-run" + reporter->runID;
       const QString pdf     = reporter->filePath;
@@ -407,7 +460,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          {
             failures.append( QJsonObject{ { "kind", "no_output" }, { "file", "report.pdf" } } );
          }
-         if ( !QFileInfo::exists( results ) )
+         if ( !QFileInfo::exists( results ) && ( !options.publish || reporter->results_storable ) )
          {
             failures.append( QJsonObject{ { "kind", "no_output" }, { "file", "results.json" } } );
          }
@@ -419,7 +472,11 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          QFile::remove( out.absoluteFilePath( "report.pdf" ) );
          QFile::remove( out.absoluteFilePath( "results.json" ) );
          bool copied = QFile::copy( pdf, out.absoluteFilePath( "report.pdf" ) );
-         copied      = QFile::copy( results, out.absoluteFilePath( "results.json" ) ) && copied;
+         if ( QFileInfo::exists( results ) )
+         {
+            copied = QFile::copy( results, out.absoluteFilePath( "results.json" ) ) && copied;
+            files["results_json"] = "results.json";
+         }
          QFile report_html( out.absoluteFilePath( "report.html" ) );
          // A copy of the assembled text for comparison with the desktop report; its images are the files in plots/
          QString html_text = reporter->html_assembled;
@@ -428,8 +485,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          {
             failures.append( QJsonObject{ { "kind", "write" }, { "file", report_html.fileName() } } );
          }
-         files["report_pdf"]   = "report.pdf";
-         files["results_json"] = "results.json";
+         files["report_pdf"] = "report.pdf";
          QJsonArray plots;
          for ( const QFileInfo& png : QDir( run_dir ).entryInfoList( QStringList( "*.png" ), QDir::Files, QDir::Name ) )
          {
@@ -446,7 +502,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
       }
 
       manifest = QJsonObject{
-         { options.capture ? "autoflow_id" : "autoflow_history_id", options.autoflow_id },
+         { live ? "autoflow_id" : "autoflow_history_id", options.autoflow_id },
          { "mode", mode },
          { "generator", QJsonObject{ { "program", "us_reporter_historical" }, { "version", QString( US_Version ) } } },
          { "run",
@@ -473,8 +529,9 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
 
    // Proof from the worker's own session that it wrote nothing; an older procedure set that still
    // records logins, or any other write, fails the report. The shared connection ends here.
+   // A publication checked and ended the session before it wrote
    QString session_problem;
-   const int session_writes = US_DB2::sharedSessionWrites( session_problem );
+   const int session_writes = session_checked ? 0 : US_DB2::sharedSessionWrites( session_problem );
    if ( failures.isEmpty() )
    {
       if ( session_writes < 0 )
@@ -535,6 +592,10 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
    if ( options.capture && failures.isEmpty() )
    {
       result["capture"] = captured;
+   }
+   if ( options.publish && !published.isEmpty() )
+   {
+      result["publication"] = published;
    }
    return failures.isEmpty() ? 0 : 1;
 }
