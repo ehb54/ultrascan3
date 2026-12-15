@@ -5,6 +5,7 @@
 #include <QFile>
 
 #include <unistd.h>
+#include <cstring>
 #include <QJsonDocument>
 #include <QTextStream>
 
@@ -40,8 +41,13 @@ int main( int argc, char* argv[] )
    dup2( STDERR_FILENO, STDOUT_FILENO );
    US_ReporterHistorical::set_result_fd( (int) result_out.handle() );
 
-   // Reads go through one snapshot connection that does not record logins; this is not optional
-   qputenv( "US3_DB_SHARED_SNAPSHOT", "1" );
+   // Reads go through one snapshot connection that does not record logins; a capture's is also read only
+   bool capture = false;
+   for ( int i = 1; i < argc; ++i )
+   {
+      capture = capture || strcmp( argv[ i ], "--capture" ) == 0;
+   }
+   qputenv( "US3_DB_SHARED_SNAPSHOT", capture ? "ro" : "1" );
 
    if ( !qEnvironmentVariableIsSet( "QT_QPA_PLATFORM" ) )
    {
