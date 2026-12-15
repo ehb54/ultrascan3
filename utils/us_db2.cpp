@@ -122,7 +122,7 @@ int US_DB2::sharedSessionWrites( QString& problem )
          mysql_free_result( leftover );
       }
    }
-   if ( mysql_query( sharedDb, "SHOW SESSION STATUS WHERE Variable_name IN ('Handler_update','Handler_delete')" ) != 0 )
+   if ( mysql_query( sharedDb, "SHOW SESSION STATUS WHERE Variable_name IN ('Handler_write','Handler_update','Handler_delete')" ) != 0 )
    {
       problem = mysql_error( sharedDb );
       return -1;

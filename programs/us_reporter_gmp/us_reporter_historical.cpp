@@ -376,7 +376,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          }
          else if ( login_writes > 0 )
          {
-            failures.append( QJsonObject{ { "kind", "worker_wrote" }, { "rows_updated_or_deleted", login_writes },
+            failures.append( QJsonObject{ { "kind", "worker_wrote" }, { "rows_written", login_writes },
                                           { "detail", "the database's login procedures do not honor @US3_NO_LOGIN_UPDATE" } } );
          }
       }
@@ -483,7 +483,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
       }
       else if ( session_writes > 0 )
       {
-         failures.append( QJsonObject{ { "kind", "worker_wrote" }, { "rows_updated_or_deleted", session_writes } } );
+         failures.append( QJsonObject{ { "kind", "worker_wrote" }, { "rows_written", session_writes } } );
       }
    }
    manifest["worker_session_writes"] = session_writes;
