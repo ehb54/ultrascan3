@@ -8,6 +8,7 @@
 //!   us_gmp_autoflow edit-prepare   (same options) < request.json
 //!   us_gmp_autoflow edit-save      (same options) < request.json
 //!   us_gmp_autoflow analysis-status (same options) < request.json
+//!   us_gmp_autoflow analysis-complete (same options) < request.json
 //!   us_gmp_autoflow --version
 //!   us_gmp_autoflow --self-test
 //!
@@ -265,6 +266,10 @@ int main( int argc, char* argv[] )
    else if ( command == "analysis-status" )
    {
       result = store.analysisStatus( request.autoflowID, request.actor );
+   }
+   else if ( command == "analysis-complete" )
+   {
+      result = store.analysisComplete( request.operationID, request.autoflowID, request.actor, request.analysisIDs );
    }
    else if ( command == "edit-prepare" )
    {

@@ -52,8 +52,9 @@ class US_UTIL_EXTERN US_GmpAutoflowStore
    public:
       using Connect = std::function<std::unique_ptr<IUS_DB2>( QString& error )>;
 
-      static const char* importKind; //!< "gmp.import"
-      static const char* editKind;   //!< "gmp.edit"
+      static const char* importKind;   //!< "gmp.import"
+      static const char* editKind;     //!< "gmp.edit"
+      static const char* completeKind; //!< "gmp.analysis-complete"
 
       //! \a workDir holds the fetched artifact and written files of one request.
       US_GmpAutoflowStore( Connect connect, const QString& client, const QString& workDir, int lockWaitSeconds = 30 );
@@ -90,12 +91,20 @@ class US_UTIL_EXTERN US_GmpAutoflowStore
       //! The analysis progress of run \a autoflowID (US_GmpAnalysisProgress::evaluate).  Writes nothing.
       US_GmpAutoflowResult analysisStatus( int autoflowID, const US_GmpAutoflowActor& actor );
 
+      //! Moves run \a autoflowID from ANALYSIS to REPORT in one transaction, when its requests are still
+      //! \a analysisIDs, as observed, and every one is in history for this run.
+      US_GmpAutoflowResult analysisComplete( const QUuid&               operationID,
+                                             int                        autoflowID,
+                                             const US_GmpAutoflowActor& actor,
+                                             const QString&             analysisIDs );
+
       //! The hashes an operation record keeps.
       static QByteArray    importSha256( int                         autoflowID,
                                          const US_GmpAutoflowActor&  actor,
                                          const QByteArray&           version,
                                          const US_GmpImportDecision& decision,
                                          const QString&              comment );
+      static QByteArray    completeSha256( int autoflowID, const US_GmpAutoflowActor& actor, const QString& analysisIDs );
       static QByteArray    editSha256( int                        autoflowID,
                                        const US_GmpAutoflowActor& actor,
                                        const QByteArray&          version,
@@ -103,6 +112,12 @@ class US_UTIL_EXTERN US_GmpAutoflowStore
                                        const QString&             comment );
 
    private:
+      US_GmpAutoflowResult completeOnce( const QUuid&               operationID,
+                                         int                        autoflowID,
+                                         const US_GmpAutoflowActor& actor,
+                                         const QString&             analysisIDs,
+                                         const QByteArray&          sha );
+
       struct ImportWork;
       struct ImportRun;
       struct EditWork;

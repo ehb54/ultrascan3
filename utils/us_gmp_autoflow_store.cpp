@@ -37,8 +37,9 @@
 using O = US_GmpFitmenOutcome;
 using R = US_GmpFitmenResult;
 
-const char* US_GmpAutoflowStore::importKind = "gmp.import";
-const char* US_GmpAutoflowStore::editKind   = "gmp.edit";
+const char* US_GmpAutoflowStore::importKind   = "gmp.import";
+const char* US_GmpAutoflowStore::editKind     = "gmp.edit";
+const char* US_GmpAutoflowStore::completeKind = "gmp.analysis-complete";
 
 namespace
 {
@@ -928,6 +929,157 @@ US_GmpAutoflowResult US_GmpAutoflowStore::analysisStatus( int autoflowID, const 
       return failed( error );
    }
    return R::make( O::Completed, "", "", US_GmpAnalysisProgress::evaluate( snapshot ) );
+}
+
+QByteArray US_GmpAutoflowStore::completeSha256( int autoflowID, const US_GmpAutoflowActor& actor, const QString& analysisIDs )
+{
+   const QJsonObject o{
+      { "kind", completeKind }, { "actor", actor.personID }, { "autoflow", autoflowID }, { "analysis_ids", analysisIDs }
+   };
+   return sha256( QJsonDocument( o ).toJson( QJsonDocument::Compact ) );
+}
+
+US_GmpAutoflowResult US_GmpAutoflowStore::analysisComplete( const QUuid&               operationID,
+                                                            int                        autoflowID,
+                                                            const US_GmpAutoflowActor& actor,
+                                                            const QString&             analysisIDs )
+{
+   QList<int> ids;
+   QString    error;
+   if ( operationID.isNull() || autoflowID <= 0 || actor.personID <= 0 || actor.personGUID.isEmpty() ||
+        !US_GmpAnalysisProgress::requestIDs( analysisIDs, ids, error ) )
+   {
+      return R::make( O::Invalid, "invalid", "operation_id, autoflow_id, actor and analysis_ids are required" );
+   }
+   const QByteArray sha = completeSha256( autoflowID, actor, analysisIDs );
+   return US_DbUnitOfWork::rerun( [&] { return completeOnce( operationID, autoflowID, actor, analysisIDs, sha ); },
+                                  []( const R& r ) { return r.outcome == O::Busy && r.reason == "busy"; } );
+}
+
+US_GmpAutoflowResult US_GmpAutoflowStore::completeOnce( const QUuid&               operationID,
+                                                        int                        autoflowID,
+                                                        const US_GmpAutoflowActor& actor,
+                                                        const QString&             analysisIDs,
+                                                        const QByteArray&          sha )
+{
+   using namespace US_GmpFitmenSql;
+   QString                        error;
+   const std::unique_ptr<IUS_DB2> db = connect( error );
+   if ( !db )
+   {
+      return failed( "Could not connect: " + error );
+   }
+   IUS_DB2& d = *db;
+   if ( !run( d, QString( "SET SESSION innodb_lock_wait_timeout = %1" ).arg( lockWaitSeconds ), error ) )
+   {
+      return failed( error );
+   }
+   R stored;
+   if ( receipt( d, operationID, sha, completeKind, stored ) )
+   {
+      return stored;
+   }
+
+   US_DbUnitOfWork::Operation op;
+   op.id              = operationID;
+   op.kind            = completeKind;
+   op.roots           = QString( "[{\"aggregate\":\"gmpRun\",\"id\":%1}]" ).arg( autoflowID );
+   op.actingPersonID  = actor.personID;
+   op.requestSha256   = sha;
+   op.client          = client;
+   op.lockWaitSeconds = lockWaitSeconds;
+   op.procedures      = QSet<QString>{ "update_autoflow_at_analysis" };
+
+   R outcome;
+   {
+      US_DbUnitOfWork w( d, op );
+      if ( !w.begin() )
+      {
+         return fromUnit( w );
+      }
+      QList<QStringList> stage;
+      QList<QStringList> person;
+      if ( !w.lock( US_DbUnitOfWork::Lock::RunLock,
+                    QString( "SELECT reporting FROM autoflowStages WHERE autoflowID = %1 FOR UPDATE" ).arg( autoflowID ),
+                    1,
+                    stage ) ||
+           !w.lock( US_DbUnitOfWork::Lock::Person,
+                    QString( "SELECT personID FROM people WHERE personID = %1 LOCK IN SHARE MODE" ).arg( actor.personID ),
+                    1,
+                    person ) )
+      {
+         return fromUnit( w );
+      }
+      US_GmpEditCalc::Person actorRow;
+      if ( !readActor( w.connection(), actor, autoflowID, actorRow, error ) )
+      {
+         return refused( "unauthorized", error );
+      }
+      US_GmpAnalysisProgress::Snapshot snapshot;
+      if ( !US_GmpAnalysisProgress::readLocked( w.connection(), autoflowID, snapshot, error ) )
+      {
+         return busy( w.connection() ) ? R::make( O::Busy, "busy", error ) : failed( error );
+      }
+      const QJsonObject progress = US_GmpAnalysisProgress::evaluate( snapshot );
+      if ( snapshot.status != "ANALYSIS" )
+      {
+         outcome = R::make( O::Conflict, "not_at_analysis", "The run is at " + snapshot.status + ", not ANALYSIS" );
+      }
+      else if ( snapshot.analysisIDs.trimmed() != analysisIDs.trimmed() )
+      {
+         outcome = R::make( O::Conflict, "changed", "The run's analysis requests changed; read its status again" );
+      }
+      else if ( !progress.value( "complete" ).toBool() )
+      {
+         const QJsonObject first = progress.value( "blockers" ).toArray().first().toObject();
+         outcome                 = R::make( O::NotEligible,
+                            first.value( "reason" ).toString( "in_progress" ),
+                            first.value( "message" ).toString( "The analysis is not complete" ),
+                            QJsonObject{ { "progress", progress } } );
+      }
+      else if ( !stage.isEmpty() && !stage[0][0].isEmpty() && stage[0][0] != "unknown" )
+      {
+         outcome = R::make( O::Busy, "in_use", "The run's report is being generated" );
+      }
+      else if ( !w.record() )
+      {
+         if ( w.failure() != US_DbUnitOfWork::Failure::Duplicate )
+         {
+            return fromUnit( w );
+         }
+         outcome = R::make( O::Busy, "busy", "The operation is being recorded" );
+      }
+      else
+      {
+         if ( !w.call( QStringList() << "update_autoflow_at_analysis" << QString::number( autoflowID ) ) )
+         {
+            return fromUnit( w );
+         }
+         QList<QStringList> back;
+         if ( !w.read( QString( "SELECT status, analysisIDs FROM autoflow WHERE ID = %1" ).arg( autoflowID ), 2, back ) ||
+              back.isEmpty() || back[0][0] != "REPORT" || back[0][1] != snapshot.analysisIDs )
+         {
+            return failed( "The run did not move to REPORT" );
+         }
+         outcome = R::make( O::Completed,
+                            "",
+                            "The analysis is complete and the run moved to REPORT",
+                            QJsonObject{ { "autoflow_id", autoflowID },
+                                         { "analysis_ids", analysisIDs },
+                                         { "status", "REPORT" },
+                                         { "triples", progress.value( "triples" ) } } );
+         if ( !w.setReceipt( outcome.toJson() ) || !w.commit() )
+         {
+            return fromUnit( w );
+         }
+         return outcome;
+      }
+   }
+   if ( receipt( d, operationID, sha, completeKind, stored ) )
+   {
+      return stored;
+   }
+   return outcome;
 }
 
 US_GmpAutoflowResult US_GmpAutoflowStore::importSave( const QUuid&                operationID,

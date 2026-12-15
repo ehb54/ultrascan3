@@ -34,11 +34,16 @@ Request requestFrom( const QVariantList& r )
    return q;
 }
 
-bool readRequests( IUS_DB2& db, const QString& table, const QString& in, QMap<int, Request>& out, QString& error )
+bool readRequests( IUS_DB2&            db,
+                   const QString&      table,
+                   const QString&      in,
+                   const QString&      lock,
+                   QMap<int, Request>& out,
+                   QString&            error )
 {
    QList<QVariantList> r;
    if ( !US_GmpFitmenSql::rows(
-           db, QString( "SELECT %1 FROM %2 WHERE requestID IN (%3)" ).arg( requestColumns, table, in ), 9, r, error ) )
+           db, QString( "SELECT %1 FROM %2 WHERE requestID IN (%3)%4" ).arg( requestColumns, table, in, lock ), 9, r, error ) )
    {
       return false;
    }
@@ -228,24 +233,34 @@ bool US_GmpAnalysisProgress::requestIDs( const QString& analysisIDs, QList<int>&
 
 bool US_GmpAnalysisProgress::read( IUS_DB2& db, int autoflowID, Snapshot& s, QString& error )
 {
-   using namespace US_GmpFitmenSql;
-   s = Snapshot();
    // One consistent view: a request the daemon moves between the reads is never seen in neither table.
-   if ( !run( db, "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY", error ) )
+   if ( !US_GmpFitmenSql::run( db, "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY", error ) )
    {
       return false;
    }
-   const auto done = [&]( bool ok )
-   {
-      QString ignored;
-      run( db, "COMMIT", ignored );
-      return ok;
-   };
+   const bool ok = readIn( db, autoflowID, false, s, error );
+   QString    ignored;
+   US_GmpFitmenSql::run( db, "COMMIT", ignored );
+   return ok;
+}
+
+bool US_GmpAnalysisProgress::readLocked( IUS_DB2& db, int autoflowID, Snapshot& s, QString& error )
+{
+   return readIn( db, autoflowID, true, s, error );
+}
+
+bool US_GmpAnalysisProgress::readIn( IUS_DB2& db, int autoflowID, bool locking, Snapshot& s, QString& error )
+{
+   using namespace US_GmpFitmenSql;
+   s                        = Snapshot();
+   const QString       lock = locking ? " LOCK IN SHARE MODE" : "";
+   const auto          done = []( bool ok ) { return ok; };
    QList<QVariantList> r;
    if ( !rows( db,
                QString( "SELECT ID, status, failedID, analysisIDs, gmpRun, devRecord, expType, dataSource, "
-                        "opticsFailedType FROM autoflow WHERE ID = %1" )
-                  .arg( autoflowID ),
+                        "opticsFailedType FROM autoflow WHERE ID = %1%2" )
+                  .arg( autoflowID )
+                  .arg( locking ? " FOR UPDATE" : "" ),
                9,
                r,
                error ) )
@@ -279,17 +294,18 @@ bool US_GmpAnalysisProgress::read( IUS_DB2& db, int autoflowID, Snapshot& s, QSt
       in << QString::number( id );
    }
    const QString list = in.join( ',' );
-   if ( !readRequests( db, "autoflowAnalysis", list, s.live, error ) ||
-        !readRequests( db, "autoflowAnalysisHistory", list, s.history, error ) )
+   if ( !readRequests( db, "autoflowAnalysis", list, lock, s.live, error ) ||
+        !readRequests( db, "autoflowAnalysisHistory", list, lock, s.history, error ) )
    {
       return done( false );
    }
    r.clear();
-   if ( !rows( db,
-               QString( "SELECT requestID, analysisFitmen FROM autoflowAnalysisStages WHERE requestID IN (%1)" ).arg( list ),
-               2,
-               r,
-               error ) )
+   if ( !rows(
+           db,
+           QString( "SELECT requestID, analysisFitmen FROM autoflowAnalysisStages WHERE requestID IN (%1)%2" ).arg( list, lock ),
+           2,
+           r,
+           error ) )
    {
       return done( false );
    }
@@ -408,9 +424,11 @@ QJsonObject US_GmpAnalysisProgress::evaluate( const Snapshot& s )
       }
    }
 
-   return QJsonObject{ { "autoflow_id", s.autoflowID },    { "run_status", s.status },    { "failed_id", s.failedID },
-                       { "supported", supported },         { "unsupported_reason", why }, { "triples", triples },
-                       { "complete", blockers.isEmpty() }, { "blockers", blockers },      { "desktop_complete", desktopComplete } };
+   return QJsonObject{ { "autoflow_id", s.autoflowID }, { "run_status", s.status },
+                       { "failed_id", s.failedID },     { "analysis_ids", s.analysisIDs },
+                       { "supported", supported },      { "unsupported_reason", why },
+                       { "triples", triples },          { "complete", blockers.isEmpty() },
+                       { "blockers", blockers },        { "desktop_complete", desktopComplete } };
 }
 
 QJsonObject US_GmpAnalysisProgress::toJson( const Snapshot& s )

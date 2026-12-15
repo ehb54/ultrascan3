@@ -1,5 +1,6 @@
 //! \file us_gmp_autoflow_request.cpp
 #include "us_gmp_autoflow_request.h"
+#include "us_gmp_analysis_progress.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -9,7 +10,7 @@
 
 QStringList US_GmpAutoflowRequest::commands()
 {
-   return QStringList{ "import-prepare", "import-save", "edit-prepare", "edit-save", "analysis-status" };
+   return QStringList{ "import-prepare", "import-save", "edit-prepare", "edit-save", "analysis-status", "analysis-complete" };
 }
 
 bool US_GmpAutoflowRequest::fromJson( const QString&         command,
@@ -31,15 +32,20 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
       error = "the request is not a JSON object";
       return false;
    }
-   const QJsonObject o      = doc.object();
-   const bool        save   = command.endsWith( "-save" );
-   const bool        import = command.startsWith( "import" );
-   const bool        status = command == "analysis-status";
+   const QJsonObject o        = doc.object();
+   const bool        save     = command.endsWith( "-save" );
+   const bool        import   = command.startsWith( "import" );
+   const bool        status   = command == "analysis-status";
+   const bool        complete = command == "analysis-complete";
 
    QSet<QString>     known{ "autoflow_id", "actor_person_id", "actor_guid" };
    if ( save )
    {
       known += QSet<QString>{ "operation_id", "version", "comment" };
+   }
+   else if ( complete )
+   {
+      known += QSet<QString>{ "operation_id", "analysis_ids" };
    }
    else if ( !status )
    {
@@ -49,7 +55,7 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
    {
       known += QSet<QString>{ "reference_center", "drop_channels", "drop_comment" };
    }
-   else if ( !status )
+   else if ( !status && !complete )
    {
       known += QSet<QString>{ "triples" };
    }
@@ -137,7 +143,24 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
       }
    }
 
-   if ( status )
+   if ( complete )
+   {
+      request.operationID = QUuid( o.value( "operation_id" ).toString() );
+      if ( request.operationID.isNull() )
+      {
+         error = "operation_id must be a UUID";
+         return false;
+      }
+      request.analysisIDs = o.value( "analysis_ids" ).toString();
+      QList<int> ids;
+      QString    why;
+      if ( !o.value( "analysis_ids" ).isString() || !US_GmpAnalysisProgress::requestIDs( request.analysisIDs, ids, why ) )
+      {
+         error = "analysis_ids must be the run's request IDs as analysis-status reported them";
+         return false;
+      }
+   }
+   if ( status || complete )
    {
       return true;
    }

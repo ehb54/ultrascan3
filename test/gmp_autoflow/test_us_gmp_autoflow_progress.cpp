@@ -47,6 +47,8 @@ TEST( GmpAnalysisProgress, FixturesGiveTheirExpectedProgress )
 
       EXPECT_EQ( p.value( "complete" ).toBool(), expect.value( "complete" ).toBool() );
       EXPECT_EQ( p.value( "desktop_complete" ).toBool(), expect.value( "desktop_complete" ).toBool() );
+      // The IDs analysis-complete must repeat
+      EXPECT_EQ( p.value( "analysis_ids" ).toString(), s.analysisIDs );
 
       QSet<QString> reasons, expected;
       for ( const QJsonValue& b : p.value( "blockers" ).toArray() )
@@ -114,4 +116,27 @@ TEST( GmpAnalysisProgress, StatusRequestTakesOnlyTheRunAndActor )
       EXPECT_FALSE( US_GmpAutoflowRequest::fromJson( "analysis-status", "{" + base + ", " + extra + "}", request, error ) )
          << extra;
    }
+}
+
+TEST( GmpAnalysisProgress, CompleteRequestNamesTheObservedRequests )
+{
+   const QByteArray base = R"("autoflow_id": 501, "actor_person_id": 107, "actor_guid": "00000000-0000-4000-8000-000000000107", )"
+                           R"("operation_id": "6f1c1a52-0d55-4e8e-9a3b-2f4f8f3c7d10")";
+   US_GmpAutoflowRequest request;
+   QString               error;
+   ASSERT_TRUE( US_GmpAutoflowRequest::fromJson( "analysis-complete", "{" + base + R"(, "analysis_ids": "1,2"})", request, error ) )
+      << error.toStdString();
+   EXPECT_EQ( request.analysisIDs, "1,2" );
+   EXPECT_FALSE( request.operationID.isNull() );
+   for ( const char* ids :
+         { R"("analysis_ids": "")", R"("analysis_ids": "1,1")", R"("analysis_ids": "1,x")", R"("analysis_ids": 1)" } )
+   {
+      EXPECT_FALSE( US_GmpAutoflowRequest::fromJson( "analysis-complete", "{" + base + ", " + ids + "}", request, error ) ) << ids;
+   }
+   EXPECT_FALSE( US_GmpAutoflowRequest::fromJson( "analysis-complete", "{" + base + "}", request, error ) );
+   const QByteArray noOp = R"("autoflow_id": 501, "actor_person_id": 107, "actor_guid": "00000000-0000-4000-8000-000000000107", )"
+                           R"("analysis_ids": "1,2")";
+   EXPECT_FALSE( US_GmpAutoflowRequest::fromJson( "analysis-complete", "{" + noOp + "}", request, error ) );
+   EXPECT_FALSE( US_GmpAutoflowRequest::fromJson(
+      "analysis-complete", "{" + base + R"(, "analysis_ids": "1,2", "version": "x"})", request, error ) );
 }

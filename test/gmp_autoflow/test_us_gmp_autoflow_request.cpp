@@ -18,8 +18,9 @@ bool parse( const QString& command, const QByteArray& body, US_GmpAutoflowReques
 
 TEST( US_GmpAutoflowRequest, KnowsItsCommands )
 {
-   EXPECT_EQ( US_GmpAutoflowRequest::commands(),
-              QStringList( { "import-prepare", "import-save", "edit-prepare", "edit-save", "analysis-status" } ) );
+   EXPECT_EQ(
+      US_GmpAutoflowRequest::commands(),
+      QStringList( { "import-prepare", "import-save", "edit-prepare", "edit-save", "analysis-status", "analysis-complete" } ) );
    US_GmpAutoflowRequest r;
    EXPECT_FALSE( parse( "import", kActor, r ) );
 }

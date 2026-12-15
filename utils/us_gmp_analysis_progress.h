@@ -51,6 +51,9 @@ class US_UTIL_EXTERN US_GmpAnalysisProgress
       //! does not exist or a read fails.
       static bool        read( IUS_DB2& db, int autoflowID, Snapshot& snapshot, QString& error );
 
+      //! The same read inside the caller's transaction, locking the run row and sharing the request rows.
+      static bool        readLocked( IUS_DB2& db, int autoflowID, Snapshot& snapshot, QString& error );
+
       //! The progress of \a snapshot:
       //! {"autoflow_id", "run_status", "failed_id", "supported", "unsupported_reason",
       //!  "triples": [{"request_id", "triple", "location", "state", "status", "status_msg",
@@ -66,6 +69,9 @@ class US_UTIL_EXTERN US_GmpAnalysisProgress
       //! Fixture conversion.
       static QJsonObject toJson( const Snapshot& snapshot );
       static bool        fromJson( const QJsonObject& json, Snapshot& snapshot, QString& error );
+
+   private:
+      static bool readIn( IUS_DB2& db, int autoflowID, bool locking, Snapshot& snapshot, QString& error );
 };
 
 #endif

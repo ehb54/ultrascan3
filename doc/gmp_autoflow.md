@@ -14,6 +14,7 @@ us_gmp_autoflow import-save    (same options) < request.json
 us_gmp_autoflow edit-prepare   (same options) < request.json
 us_gmp_autoflow edit-save      (same options) < request.json
 us_gmp_autoflow analysis-status (same options) < request.json
+us_gmp_autoflow analysis-complete (same options) < request.json
 us_gmp_autoflow --version
 us_gmp_autoflow --self-test
 ```
@@ -28,6 +29,7 @@ everything in one transaction.
 | `import-prepare`, `import-save` | `EDITING`, data an `optima-artifact://` reference | `EDIT_DATA` |
 | `edit-prepare`, `edit-save` | `EDIT_DATA` | `ANALYSIS`, with one analysis request per triple |
 | `analysis-status` | any | (writes nothing) |
+| `analysis-complete` | `ANALYSIS`, every request finished | `REPORT` |
 
 ## Instance and credentials
 
@@ -55,7 +57,8 @@ Fields not listed are refused.
 |---|---|---|
 | `autoflow_id` | all | the run (positive integer) |
 | `actor_person_id`, `actor_guid` | all | the deciding person |
-| `operation_id` | saves | a UUID the caller keeps for the operation |
+| `operation_id` | saves, `analysis-complete` | a UUID the caller keeps for the operation |
+| `analysis_ids` | `analysis-complete` | the run's request IDs as `analysis-status` reported them, such as `"1,2"` |
 | `version` | saves | the `version` the prepare returned (64 hex) |
 | `comment` | saves | required, at most 2000 characters |
 | `reference_center` | import | the reference scan radius, 5.0 to 7.5 cm; 5.87 when absent |
@@ -104,7 +107,7 @@ reference range, meniscus, data range and plateau over them from the fields abov
 the run's report document, as the desktop stores it.
 
 `analysis-status` reads the run and its analysis requests in one consistent snapshot and returns `run_status`,
-`failed_id`, `supported` and `unsupported_reason`, `triples`, `complete`, `blockers` and `desktop_complete`. Each
+`analysis_ids`, `failed_id`, `supported` and `unsupported_reason`, `triples`, `complete`, `blockers` and `desktop_complete`. Each
 triple has `request_id`, `triple`, `location` (`live`, `history` or `missing`), `state`, the request's `status`,
 `status_msg`, `next_wait_status` and `update_time`, and its `stages` (`valid`, `to_process`, `processed` with
 each stage's status, and `submitted`). `state` is one of:
@@ -127,6 +130,13 @@ desktop's own rule: every request is in history, or still in the analysis table 
 failed or canceled (`2DSA`, `2DSA_FM`, `2DSA_IT`, `2DSA_MC` or `PCSA` written as `FAILED`, `failed`, `CANCELED` or
 `canceled`, or a canceled `FITMEN` when the triple has a `2DSA_IT` or `2DSA_MC` stage). It does not check the run a
 request names.
+
+`analysis-complete` moves the run from `ANALYSIS` to `REPORT` as the desktop does when its analysis ends, but only when
+`analysis-status` would report `complete` and the run's requests are still the `analysis_ids` given. It checks this
+again in its transaction, with the run and its reporting stage locked, and refuses with `conflict` (`not_at_analysis`,
+`changed`), `not_eligible` (the first blocker's `reason`) or `busy` (`in_use`, the reporting stage is taken). It returns
+`autoflow_id`, `analysis_ids`, `status` (`REPORT`) and `triples`; repeating the request with the same `operation_id`
+returns the same result.
 
 ## Interference and runs with both optics
 
