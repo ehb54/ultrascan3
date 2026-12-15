@@ -82,6 +82,97 @@ extern "C" __attribute__( ( visibility( "default" ) ) ) char* mariadb_auth_dialo
    return nullptr;
 }
 #endif
+// Historical report worker: one process-wide connection under one REPEATABLE READ snapshot.
+// One job at a time, from one thread; the connection is published only after its login succeeds.
+#ifndef NO_DB
+static MYSQL* sharedDb = nullptr;
+static QMutex sharedLock;
+static bool   sharedWanted() { return qEnvironmentVariableIsSet( "US3_DB_SHARED_SNAPSHOT" ); }
+
+void US_DB2::endSharedSnapshot()
+{
+   QMutexLocker lock( &sharedLock );
+   if ( sharedDb != nullptr )
+   {
+      mysql_query( sharedDb, "ROLLBACK" );
+      mysql_close( sharedDb );
+      sharedDb = nullptr;
+   }
+}
+
+int US_DB2::sharedSessionWrites( QString& problem )
+{
+   QMutexLocker lock( &sharedLock );
+   if ( sharedDb == nullptr )
+   {
+      problem = "no shared connection";
+      return -1;
+   }
+   int writes = 0;
+   // A procedure's trailing result sets may still be unread
+   while ( mysql_more_results( sharedDb ) )
+   {
+      if ( mysql_next_result( sharedDb ) > 0 )
+      {
+         break;
+      }
+      MYSQL_RES* leftover = mysql_store_result( sharedDb );
+      if ( leftover != NULL )
+      {
+         mysql_free_result( leftover );
+      }
+   }
+   if ( mysql_query( sharedDb, "SHOW SESSION STATUS WHERE Variable_name IN ('Handler_update','Handler_delete')" ) != 0 )
+   {
+      problem = mysql_error( sharedDb );
+      return -1;
+   }
+   MYSQL_RES* res = mysql_store_result( sharedDb );
+   if ( res == NULL )
+   {
+      problem = mysql_error( sharedDb );
+      return -1;
+   }
+   MYSQL_ROW r;
+   while ( ( r = mysql_fetch_row( res ) ) != NULL )
+   {
+      writes += r[ 1 ] != NULL ? atoi( r[ 1 ] ) : 0;
+   }
+   mysql_free_result( res );
+   return writes;
+}
+#else
+static bool sharedWanted() { return false; }
+void US_DB2::endSharedSnapshot() {}
+int  US_DB2::sharedSessionWrites( QString& problem ) { problem = "no database"; return -1; }
+#endif
+
+// Reads recorded for the historical report's manifest
+static QMutex                    readLogLock;
+static bool                      readLogOn = false;
+static QList<US_DB2::ReadRecord> readLogList;
+
+void US_DB2::setReadLog( bool on )
+{
+   QMutexLocker lock( &readLogLock );
+   readLogOn = on;
+   readLogList.clear();
+}
+
+QList<US_DB2::ReadRecord> US_DB2::readLog()
+{
+   QMutexLocker lock( &readLogLock );
+   return readLogList;
+}
+
+static void noteRead( const QString& call, int status, int rows, const QString& sha256 )
+{
+   QMutexLocker lock( &readLogLock );
+   if ( readLogOn )
+   {
+      readLogList.append( { call, status, rows, sha256 } );
+   }
+}
 
 US_DB2::US_DB2()
 {
@@ -131,7 +222,7 @@ US_DB2::~US_DB2()
    }
 
   mysql_free_result( result );
-  mysql_close(db);
+  if ( db != sharedDb ) mysql_close(db);
 
   result      = NULL;
   connected   = false;
@@ -300,14 +391,22 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
    QString iv       = defaultDB.at( 5 );  // Initialization vector
 
    QString password = US_Crypto::decrypt( cipher, masterPW, iv );
-   const bool config_status = configure_ssl( err );
+   QMutexLocker sharedGuard( sharedWanted() ? &sharedLock : nullptr );
+   const bool reuse = sharedWanted() && sharedDb != nullptr;
+   if ( reuse )
+   {
+      mysql_close( db );
+      db        = sharedDb;
+      connected = true;
+   }
+   const bool config_status = reuse ? true : configure_ssl( err );
    if ( ! config_status ) {
       db_errno = NOT_CONNECTED;
       error = QString( "Connect open error:\n" ) + err;
       err = error;
       return false;
    }
-   try
+   if ( ! reuse ) try
    {
       // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
       //   multiple result sets from a single stored procedure. It is required
@@ -356,6 +455,27 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       return false;
    }
 
+   if ( ! reuse && sharedWanted() )
+   {
+      // The worker's reads must not record a login, and must not hold a row lock that blocks one.
+      // Any failure to establish the snapshot aborts the connection.
+      const char* setup[] = { "SET @US3_NO_LOGIN_UPDATE = 1",
+                              "SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+                              qgetenv( "US3_DB_SHARED_SNAPSHOT" ) == "ro" ? "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"
+                                                                          : "START TRANSACTION WITH CONSISTENT SNAPSHOT" };
+      for ( const char* statement : setup )
+      {
+         if ( mysql_query( db, statement ) != 0 )
+         {
+            db_errno = NOT_CONNECTED;
+            error     = QString( "Snapshot setup failed: " ) + QString( statement ) + ": " + mysql_error( db );
+            err       = error;
+            connected = false;
+            return false;
+         }
+      }
+   }
+
    email  = defaultDB.at( 6 );  // Save for later
 
    // DB Internal PW
@@ -377,11 +497,17 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       err       = error;
       return false;
    }
+
+   // The shared connection is published only once its login has succeeded
+   if ( ! reuse && sharedWanted() )
+   {
+      sharedDb = db;
+   }
    
    next();  // Setup for calling routine to just use value()
 
-   // See if email was changed in the database
-   if ( email != this->value( 1 ).toString() )
+   // See if email was changed in the database; a worker does not write the host's settings
+   if ( ! sharedWanted() && email != this->value( 1 ).toString() )
    {
       QList< QStringList > dbinfo = US_Settings::databases();
 
@@ -1124,6 +1250,35 @@ void US_DB2::query( const QStringList& arguments )
    }
 
    query( composed );
+
+#ifndef NO_DB
+   // The password and GUID are not in \a arguments; logins are not recorded
+   if ( readLogOn && arguments.value( 0 ) != "validate_user" )
+   {
+      QCryptographicHash hash( QCryptographicHash::Sha256 );
+      int                rows = 0;
+      if ( result != NULL )
+      {
+         const unsigned int fields = mysql_num_fields( result );
+         while ( ( row = mysql_fetch_row( result ) ) != NULL )
+         {
+            const unsigned long* lengths = mysql_fetch_lengths( result );
+            for ( unsigned int ii = 0; ii < fields; ii++ )
+            {
+               const qint64 length = row[ ii ] == NULL ? -1 : (qint64) lengths[ ii ];
+               hash.addData( QByteArray::number( length ) + ":" );
+               if ( length > 0 )
+               {
+                  hash.addData( row[ ii ], (int) length );
+               }
+            }
+            rows++;
+         }
+         mysql_data_seek( result, 0 );
+      }
+      noteRead( arguments.join( " " ), db_errno, rows, QString( hash.result().toHex() ) );
+   }
+#endif
 }
 
 QString US_DB2::escapeLiteral( QString value )
@@ -1444,7 +1599,7 @@ int US_DB2::readBlobFromDB( const QString& filename,
    // First result set is status
    result   = mysql_store_result( db );
    row      = result ? mysql_fetch_row( result ) : nullptr;
-   if ( !row )
+   if ( !row || !row[ 0 ] )
    {
       if ( result )
       {
@@ -1465,6 +1620,14 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
    mysql_free_result( result );
    result = NULL;
+
+   // A failed status has no data to read
+   if ( db_errno != OK )
+   {
+      drainResults();
+      noteRead( procedure + " " + QString::number( tableID ), db_errno, 0, QString() );
+      return db_errno;
+   }
 
    // Now get the result data
    QByteArray data;
@@ -1491,6 +1654,15 @@ int US_DB2::readBlobFromDB( const QString& filename,
    if ( result )
    {
       // Make sure we get the data and the right number of bytes
+      if ( !row[ 0 ] || !row[ 1 ] )
+      {
+         mysql_free_result( result );
+         result   = nullptr;
+         error    = QString( "readBlob: " ) + procedure + " returned no data for ID " + QString::number( tableID );
+         db_errno = NOROWS;
+         drainResults();
+         return db_errno;
+      }
       ulong* lengths = mysql_fetch_lengths( result );
 
       // Now convert
@@ -1502,6 +1674,10 @@ int US_DB2::readBlobFromDB( const QString& filename,
       mysql_free_result( result );
       result = NULL;
 
+      noteRead( procedure + " " + QString::number( tableID ), db_errno, aucData.size(),
+                QString( QCryptographicHash::hash( aucData, QCryptographicHash::Sha256 ).toHex() ) );
+
+      // Since we got data, let's write it out
       if ( checksum != calculated )
       {
          error = QString( "readBlob: data transmission error (MD5 checksum)" ) ;

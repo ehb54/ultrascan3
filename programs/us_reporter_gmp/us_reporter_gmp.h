@@ -2,6 +2,8 @@
 #ifndef US_REPORTER_GMP_H
 #define US_REPORTER_GMP_H
 
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QPrinter>
 
 #include "../us_abde/us_norm_profile.h"
@@ -197,7 +199,20 @@ class US_ReporterGMP : public US_Widgets
         QwtPlot*                data_plot1 = nullptr; //!< Data plot 1
         QwtPlot*                data_plot2 = nullptr; //!< Data plot 2
 
+        //! Headless historical report: every dialog becomes a recorded failure, and the database is never written.
+        void                    enable_historical();
+        bool                    historical_failed( void ) const { return !historical_failures.isEmpty(); } //!< A dialog was shown during a historical report
+        bool                    eventFilter( QObject*, QEvent* ) override;                       //!< Records and closes dialogs
+        QJsonArray              historical_failures;                                                  //!< Dialogs shown during a historical report
+        QJsonObject             historical_manifest;                                                  //!< Protocol and profile a historical report read
+        QJsonArray              historical_triples;                                                   //!< Data and model each simulation used
+
      private:
+        friend class US_ReporterHistorical;
+        bool                    historical_mode  = false; //!< Headless historical report: outputs only
+        QString                 historical_stage;         //!< Title of the report stage in progress
+        void                    historical_note_inputs( const QMap<QString, QString>& ); //!< Records the data and model a simulation used
+        void                    historical_missing( const QString& input, const QString& detail ); //!< Records an input the run needs and the database does not have
         QJsonObject json;                         //!< JSON object
         QMap<QString, QTreeWidgetItem*> topItem;  //!< Map of top items
         QMap<QString, QTreeWidgetItem*> solutionItem; //!< Map of solution items
@@ -441,7 +456,7 @@ class US_ReporterGMP : public US_Widgets
         void build_genTree(void); //!< Build general tree
         void build_miscTree(void); //!< Build miscellaneous tree
         void build_perChanTree(void); //!< Build per-channel tree
-        void build_perChanTree_abde(void); //!< Build per-channel tree
+        bool                                  build_perChanTree_abde( void ); //!< Build per-channel tree
         void    build_perChanTree_velmwl( void ); //!< Build per-channel tree: VELOCITY-MWL (Integral plots)
         bool    read_velmwl_channels( void );     //!< Read Approved channels & model
                                                   //!< GUIDs from autoflowAnalysisVelMwl
@@ -584,6 +599,7 @@ class US_ReporterGMP : public US_Widgets
         bool cnstff; //!< Constant f/f0 flag
         bool exp_steps; //!< Experimental steps flag
         bool dat_steps; //!< Data steps flag
+        bool                      abde_report_valid = false;
         bool                      report_aborted = false; //!< User aborted a simulation; stop the report
         QStringList               unsaved_plots;          //!< Plot files an autoflow report could not write
         bool is_dmga_mc; //!< DMGA Monte Carlo flag
@@ -672,6 +688,7 @@ class US_ReporterGMP : public US_Widgets
         void                   process_velmwl_analysis( void );
         int                    load_velmwl_models( const QString&, QList<US_Model>&,
                                                    QStringList& );      //!< load channel's species models by GUID
+        QString                abde_criteria_wavelength( const QString& ); //!< wavelength holding a channel's ABDE/MWL report items
         US_ReportGMP*          velmwl_channel_report( const QString& ); //!< channel's report (1st wavelength) from the
                                                                         //!< analysis profile
         QString                html_header_velmwl( QString, QString,
@@ -688,7 +705,7 @@ class US_ReporterGMP : public US_Widgets
         bool isCustomGidModel( QString );
         QString convert_ranges( QStringList, double );
         void convert_ranges_global( QMap<QString,QString>&, double );
-        void process_abde_plots( void );
+        bool                         process_abde_plots( void );
         void get_abde_channels( QStringList& );
         void get_abde_rmsds(QMap< QString, double >&);
         void get_abde_menisc(QMap< QString, double >&);

@@ -1289,6 +1289,10 @@ US_AnaProfileLoader::Result US_AnaProfileLoader::load( const US_RunProtocol& pro
             }
          }
          result.was_saved = in_db;
+         if ( !in_db && options.missing )
+         {
+            options.missing( "analysis_profile", p.aprofGUID );
+         }
       }
 
       if ( !in_db )
