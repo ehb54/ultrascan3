@@ -15,6 +15,7 @@
 //   US3_TEST_GMP_DB_PASSWORD
 //   US3_TEST_GMP_DB_ADMIN_USER      seeds the tables and kills connections
 //   US3_TEST_GMP_DB_ADMIN_PASSWORD
+#include "gmp_composition_required.h"
 #include <gtest/gtest.h>
 
 #include "us_db2.h"
@@ -1487,9 +1488,10 @@ TEST_F( US_GmpSigningDb, ProgramSignsAsItsCallerRunsIt )
 // reviewed pages and the base PDF, and both read the same stored bytes.
 TEST_F( US_GmpSigningDb, BasePdfReportKeepsItsPagesAcrossBothSigners )
 {
-   if ( !US_GmpPdfComposer::available() || !customTables() )
+   US3_REQUIRE_COMPOSITION();
+   if ( !customTables() )
    {
-      GTEST_SKIP() << "built without PDF composition, or a schema without the custom report tables";
+      GTEST_SKIP() << "a schema without the custom report tables";
    }
    const QString base = work.filePath( "reviewed.pdf" );
    storeBasePdfReport( base );
@@ -1580,9 +1582,10 @@ TEST_F( US_GmpSigningDb, BasePdfReportKeepsItsPagesAcrossBothSigners )
 // A base PDF and its record rewritten together still differ from the published revision's digest.
 TEST_F( US_GmpSigningDb, BasePdfNotThePublishedRevisionsIsRefused )
 {
-   if ( !US_GmpPdfComposer::available() || !customTables() )
+   US3_REQUIRE_COMPOSITION();
+   if ( !customTables() )
    {
-      GTEST_SKIP() << "built without PDF composition, or a schema without the custom report tables";
+      GTEST_SKIP() << "a schema without the custom report tables";
    }
    const QString base = work.filePath( "reviewed.pdf" );
    storeBasePdfReport( base );

@@ -1,6 +1,7 @@
 //! \file test_us_gmp_signing_operation.cpp
 // Signing against the in-memory store: the lookup, prepare and commit rules,
 // and what each refusal leaves behind (nothing).
+#include "gmp_composition_required.h"
 #include <gtest/gtest.h>
 
 #include "fake_gmp_signing_store.h"
@@ -590,10 +591,7 @@ recordBasePdf( runPath ); } );
 
 TEST_F( US_GmpBasePdfSigningTest, EachSignatureKeepsTheReviewedPages )
 {
-   if ( !US_GmpPdfComposer::available() )
-   {
-      GTEST_SKIP() << "built without PDF composition";
-   }
+   US3_REQUIRE_COMPOSITION();
    QTemporaryDir before;
    const QByteArray record = contents( QDir( extractStored( before ) ).filePath( US_GmpReportFormat::recordFileName ) );
    ASSERT_FALSE( record.isEmpty() );
@@ -615,10 +613,7 @@ TEST_F( US_GmpBasePdfSigningTest, EachSignatureKeepsTheReviewedPages )
 
 TEST_F( US_GmpBasePdfSigningTest, ReviewedDigestIsThePrimaryPdfsAsForAnyReport )
 {
-   if ( !US_GmpPdfComposer::available() )
-   {
-      GTEST_SKIP() << "built without PDF composition";
-   }
+   US3_REQUIRE_COMPOSITION();
    ASSERT_EQ( sign( 1, request( "6f1c1e5e-0000-4000-8000-000000000001" ) ).outcome, US_GmpOutcome::Completed );
    // The next signer reviewed the base alone, not the signed report.
    US_GmpSignRequest stale = request( "6f1c1e5e-0000-4000-8000-000000000002" );
@@ -629,10 +624,7 @@ TEST_F( US_GmpBasePdfSigningTest, ReviewedDigestIsThePrimaryPdfsAsForAnyReport )
 
 TEST_F( US_GmpBasePdfSigningTest, BasePdfReportNeedsNoHtml )
 {
-   if ( !US_GmpPdfComposer::available() )
-   {
-      GTEST_SKIP() << "built without PDF composition";
-   }
+   US3_REQUIRE_COMPOSITION();
    store.db.reports[kReport].html = QByteArray( "" );
    const US_GmpSignResult r       = sign( 1, request() );
    EXPECT_EQ( r.outcome, US_GmpOutcome::Completed ) << r.reason.toStdString();
@@ -673,10 +665,7 @@ TEST_F( US_GmpBasePdfSigningTest, UnreadableFormatRecordFails )
 
 TEST_F( US_GmpBasePdfSigningTest, ChangedBasePdfIsRefused )
 {
-   if ( !US_GmpPdfComposer::available() )
-   {
-      GTEST_SKIP() << "built without PDF composition";
-   }
+   US3_REQUIRE_COMPOSITION();
    store.db.reports[kReport].data = archive( [this]( const QString& runPath ) {
       recordBasePdf( runPath );
       QFile f( QDir( runPath ).filePath( US_GmpReportFormat::basePdfFileName ) );
@@ -691,10 +680,7 @@ TEST_F( US_GmpBasePdfSigningTest, ChangedBasePdfIsRefused )
 
 TEST_F( US_GmpBasePdfSigningTest, BaseDigestRecordedByTheStoreMustMatch )
 {
-   if ( !US_GmpPdfComposer::available() )
-   {
-      GTEST_SKIP() << "built without PDF composition";
-   }
+   US3_REQUIRE_COMPOSITION();
    store.db.reports[kReport].basePdfSha256 = sha256( "another base" );
    const US_GmpSignResult r                = sign( 1, request() );
    EXPECT_EQ( r.outcome, US_GmpOutcome::Failed );
@@ -707,10 +693,7 @@ TEST_F( US_GmpBasePdfSigningTest, BaseDigestRecordedByTheStoreMustMatch )
 
 TEST_F( US_GmpBasePdfSigningTest, BasePdfWithoutARecordedDigestIsRefused )
 {
-   if ( !US_GmpPdfComposer::available() )
-   {
-      GTEST_SKIP() << "built without PDF composition";
-   }
+   US3_REQUIRE_COMPOSITION();
    store.db.reports[kReport].basePdfSha256.clear();
    const US_GmpSignResult r = sign( 1, request() );
    EXPECT_EQ( r.outcome, US_GmpOutcome::NotEligible );

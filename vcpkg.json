@@ -67,7 +67,8 @@
         "qt5-tools",
         "qt5-multimedia",
         "qwt-6-3-0-qt5",
-        "qwtplot3d-qwt-6-3-0-qt5"
+        "qwtplot3d-qwt-6-3-0-qt5",
+        "qpdf"
       ]
     },
     "qt6-app": {
@@ -97,7 +98,8 @@
         },
         "qtmultimedia",
         "qwt-6-3-0-qt6",
-        "qwtplot3d-qwt-6-3-0-qt6"
+        "qwtplot3d-qwt-6-3-0-qt6",
+        "qpdf"
       ]
     },
     "qt6-hpc": {

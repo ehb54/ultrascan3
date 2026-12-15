@@ -7,37 +7,9 @@
 # the shared utils library for the programs, and one over the static utils
 # library for tests and static builds, so nothing links two copies of utils.
 
-# qpdf appends signature pages to a base PDF report.  EL packages ship only
-# pkg-config data for it; Homebrew and vcpkg also ship a CMake package.
-# Without it the library signs only re-rendered reports and refuses the rest
-# before signing.
-option(US3_GMP_BASE_PDF "Sign base PDF GMP reports when qpdf is found" ON)
-set(US3_GMP_QPDF_TARGET "")
-if(US3_GMP_BASE_PDF)
-    find_package(qpdf CONFIG QUIET)
-    if(TARGET qpdf::libqpdf)
-        # Global, as the programs and tests link it through this library.
-        set_target_properties(qpdf::libqpdf PROPERTIES IMPORTED_GLOBAL TRUE)
-        set(US3_GMP_QPDF_TARGET qpdf::libqpdf)
-    else()
-        find_package(PkgConfig QUIET)
-        if(PkgConfig_FOUND)
-            pkg_check_modules(QPDF QUIET IMPORTED_TARGET GLOBAL libqpdf)
-            if(QPDF_FOUND)
-                set(US3_GMP_QPDF_TARGET PkgConfig::QPDF)
-            endif()
-        endif()
-    endif()
-    if(US3_GMP_QPDF_TARGET)
-        message(STATUS "GMP signing: base PDF reports with ${US3_GMP_QPDF_TARGET}")
-    else()
-        message(WARNING "qpdf (libqpdf) not found: this build refuses to sign base PDF GMP reports")
-    endif()
-else()
-    message(STATUS "GMP signing: base PDF reports disabled")
-endif()
-# The tests read it to know what this build signs.
-set(US3_GMP_QPDF_TARGET "${US3_GMP_QPDF_TARGET}" CACHE INTERNAL "qpdf target of the GMP signing library")
+# qpdf appends signature pages to a base PDF report; see Us3GmpQpdf.cmake.
+include(Us3GmpQpdf)
+us3_find_gmp_qpdf()
 
 file(GLOB GMP_SIGNING_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 file(GLOB GMP_SIGNING_HEADERS "${CMAKE_CURRENT_SOURCE_DIR}/*.h")

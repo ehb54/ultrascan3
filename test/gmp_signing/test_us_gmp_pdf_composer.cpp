@@ -1,6 +1,7 @@
 //! \file test_us_gmp_pdf_composer.cpp
 // Appending signature pages to a base PDF: the base's pages stay as stored,
 // in order, and the same inputs give the same bytes.
+#include "gmp_composition_required.h"
 #include <gtest/gtest.h>
 
 #include "us_gmp_pdf_composer.h"
@@ -55,10 +56,7 @@ class US_GmpPdfComposerTest : public ::testing::Test
    protected:
       void SetUp() override
       {
-         if ( !US_GmpPdfComposer::available() )
-         {
-            GTEST_SKIP() << "built without PDF composition";
-         }
+         US3_REQUIRE_COMPOSITION();
          ASSERT_TRUE( dir.isValid() );
          base  = writeBody( dir, "base.pdf", 6 );
          sheet = writeBody( dir, "sheet.pdf", 1, "Signature" );
@@ -126,4 +124,13 @@ TEST_F( US_GmpPdfComposerTest, AFileThatIsNotAPdfIsRefused )
    EXPECT_FALSE( error.isEmpty() );
    EXPECT_FALSE( QFile::exists( dir.filePath( "out.pdf" ) ) );
    EXPECT_EQ( US_GmpPdfComposer::pageCount( dir.filePath( "missing.pdf" ), error ), -1 );
+}
+
+TEST( US_GmpPdfComposerBuild, ComposesExactlyWhenBuiltWithQpdf )
+{
+#ifdef US3_EXPECT_BASE_PDF
+   EXPECT_TRUE( US_GmpPdfComposer::available() );
+#else
+   EXPECT_FALSE( US_GmpPdfComposer::available() );
+#endif
 }

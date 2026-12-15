@@ -1,6 +1,7 @@
 //! \file test_us_gmp_report_format.cpp
 // Reading the format recorded in a report archive, and writing a base PDF
 // report's run directory.
+#include "gmp_composition_required.h"
 #include <gtest/gtest.h>
 
 #include "us_gmp_pdf_composer.h"
@@ -158,10 +159,7 @@ TEST_F( US_GmpReportFormatTest, SupportedFormatsFollowTheBuild )
 
 TEST_F( US_GmpReportFormatTest, BasePdfRecordIsWrittenWithThePrimaryAsTheBase )
 {
-   if ( !US_GmpPdfComposer::available() )
-   {
-      GTEST_SKIP() << "built without PDF composition";
-   }
+   US3_REQUIRE_COMPOSITION();
    const QString base = dir.filePath( "reviewed.pdf" );
    ASSERT_TRUE( US_GmpRenderer::writeReport( "<h1>Reviewed</h1>", "", US_GmpEsignStatus(), US_GmpRoles(), base, error ) );
    ASSERT_TRUE( US_GmpReportFormat::writeBasePdfRecord( runPath, base, "report_alpha.pdf", error ) ) << error.toStdString();
@@ -184,10 +182,7 @@ TEST_F( US_GmpReportFormatTest, BasePdfRecordIsWrittenWithThePrimaryAsTheBase )
 
 TEST_F( US_GmpReportFormatTest, BasePdfRecordIsWrittenFromThePrimaryInTheRunDirectory )
 {
-   if ( !US_GmpPdfComposer::available() )
-   {
-      GTEST_SKIP() << "built without PDF composition";
-   }
+   US3_REQUIRE_COMPOSITION();
    const QString primary = QDir( runPath ).filePath( "report_alpha.pdf" );
    ASSERT_TRUE( US_GmpRenderer::writeReport( "<h1>Reviewed</h1>", "", US_GmpEsignStatus(), US_GmpRoles(), primary, error ) );
    const QByteArray bytes = contents( primary );
