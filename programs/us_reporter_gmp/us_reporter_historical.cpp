@@ -367,7 +367,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
 
       if ( failures.isEmpty() && !reporter->historical_failed() )
       {
-         // The logins so far must not have written; procedures that still record them stop the report before any calculation
+         // Nothing so far may have written; a login or read procedure that writes stops the report before any calculation
          QString login_problem;
          const int login_writes = US_DB2::sharedSessionWrites( login_problem );
          if ( login_writes < 0 )
@@ -377,7 +377,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          else if ( login_writes > 0 )
          {
             failures.append( QJsonObject{ { "kind", "worker_wrote" }, { "rows_written", login_writes },
-                                          { "detail", "the database's login procedures do not honor @US3_NO_LOGIN_UPDATE" } } );
+                                          { "detail", "the session wrote before the calculation: login procedures that do not honor @US3_NO_LOGIN_UPDATE, or a read procedure that writes" } } );
          }
       }
 
