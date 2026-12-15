@@ -180,7 +180,7 @@ US_GmpSignResult US_GmpSigningOperation::prepareAndCommit( const US_GmpSigner& s
    // write, or a base PDF that is not the recorded one, is refused here.
    const QString      runPath = QDir( extracted ).filePath( runDir );
    US_GmpReportFormat format;
-   if ( US_GmpReportFormat::read( runPath, members, runDir, format, error ) != US_GmpReportFormat::Status::Ok )
+   if ( US_GmpReportFormat::read( runPath, members, runDir, snap.fileNamePdf, format, error ) != US_GmpReportFormat::Status::Ok )
    {
       return result( US_GmpOutcome::Failed, "format_invalid", "The report's format record cannot be read: " + error );
    }
@@ -193,9 +193,15 @@ US_GmpSignResult US_GmpSigningOperation::prepareAndCommit( const US_GmpSigner& s
    const QString basePath = QDir( runPath ).filePath( format.basePdf );
    if ( format.kind == US_GmpReportFormat::Kind::BasePdf )
    {
+      // The archive's own record is not trusted alone; the store's digest decides.
+      if ( snap.basePdfSha256.isEmpty() )
+      {
+         return result( US_GmpOutcome::NotEligible, "base_pdf_unrecorded",
+                        "No published digest is recorded for the report's base PDF" );
+      }
       bool             ok     = false;
       const QByteArray actual = sha256Of( basePath, ok );
-      if ( !ok || actual != format.basePdfSha256 || ( !snap.basePdfSha256.isEmpty() && actual != snap.basePdfSha256 ) )
+      if ( !ok || actual != format.basePdfSha256 || actual != snap.basePdfSha256 )
       {
          return result( US_GmpOutcome::Failed, "base_pdf_changed", "The report's base PDF is not the one recorded" );
       }

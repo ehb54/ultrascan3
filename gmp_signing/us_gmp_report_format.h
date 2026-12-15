@@ -48,9 +48,10 @@ struct US_GmpReportFormat
    static QStringList supported();
 
    //! Reads the format of the run directory \a runPath extracted from an
-   //! archive whose normalized members are \a members.
+   //! archive whose normalized members are \a members.  The base PDF may not
+   //! be the primary PDF \a pdfName or any file signing writes or removes.
    static Status read( const QString& runPath, const QStringList& members, const QString& runDirectory,
-                       US_GmpReportFormat& format, QString& error );
+                       const QString& pdfName, US_GmpReportFormat& format, QString& error );
 
    //! Makes \a runPath a base PDF report: copies \a basePdfPath to the base
    //! PDF and to the primary PDF \a pdfName, and writes the format record.

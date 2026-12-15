@@ -302,6 +302,32 @@ US_GmpResult< US_GmpSnapshot > US_GmpDbSigningStore::read( int reportID, int aut
       s.historyStatusJson = found[ 0 ][ 0 ];
    }
 
+   // The trusted base PDF digest: the published custom revision's, where the custom tables exist.
+   if ( !rows( d,
+               "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "
+               "AND TABLE_NAME IN ( 'gmpCustomReportRun', 'gmpCustomReportRevision' )",
+               1, found, error ) )
+   {
+      return fail< US_GmpSnapshot >( statusOf( d ), error );
+   }
+   if ( !found.isEmpty() && found[ 0 ][ 0 ] == "2" )
+   {
+      if ( !rows( d,
+                  QString( "SELECT v.pdfSHA256 FROM gmpCustomReportRun r JOIN gmpCustomReportRevision v "
+                           "ON v.autoflowID = r.autoflowID AND v.revision = r.publishedRevision "
+                           "WHERE r.autoflowID = %1 AND r.reportID = %2 AND r.state = 'PUBLISHED'" )
+                     .arg( autoflowID )
+                     .arg( reportID ),
+                  1, found, error ) )
+      {
+         return fail< US_GmpSnapshot >( statusOf( d ), error );
+      }
+      if ( !found.isEmpty() )
+      {
+         s.basePdfSha256 = found[ 0 ][ 0 ].toLower().toLatin1();
+      }
+   }
+
    if ( !aggregateVersion( d, autoflowID, false, after, reportIDs, error ) )
    {
       return fail< US_GmpSnapshot >( statusOf( d ), error );
