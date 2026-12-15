@@ -14,7 +14,8 @@
 //! a JSON object of interpretation text by field ID.  Each command writes one
 //! JSON result on stdout, with exit code 0 (done), 5 (invalid input) or 6
 //! (failed).  A render result holds the SHA-256 of the bundle, layout, fields,
-//! HTML and PDF, and the page count.  --archive also writes the report
+//! HTML and PDF, the page count, and font_missing: the pinned font files it
+//! could not load (it then printed with the family name).  --archive also writes the report
 //! archive in the signing library's base PDF format, with its SHA-256.
 //! --self-test checks the bundle's manifest and pinned fonts, renders a
 //! sample bundle by the standard and a custom layout, and composes the
@@ -272,7 +273,17 @@ int render( const QCommandLineParser& parser )
          return failed( error );
       }
    }
+   // The pinned fonts not found, so a caller can refuse a report paginated with another font.
+   QJsonArray fontMissing;
+   for ( const bool mono : { false, true } )
+   {
+      if ( US_GmpReportPrinter::fontFile( mono ).isEmpty() )
+      {
+         fontMissing.append( mono ? "DejaVuSansMono.ttf" : "DejaVuSans.ttf" );
+      }
+   }
    return answer( { { "status", "ok" },
+                    { "font_missing", fontMissing },
                     { "archive_sha256", archiveDigest },
                     { "layout", layout.name },
                     { "layout_version", layout.version },

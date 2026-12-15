@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -93,6 +94,36 @@ TEST_F( US_GmpReportCli, SelfTestNeedsThePinnedFonts )
    const Ran     r   = run( exe, { "--self-test" }, home.path() );
    EXPECT_NE( r.exitCode, 0 );
    EXPECT_TRUE( r.err.contains( "the pinned font DejaVuSans.ttf is missing" ) ) << r.err.toStdString();
+}
+
+//! A one-section bundle in \a dir.
+void writeBundle( const QString& dir )
+{
+   ASSERT_TRUE( QDir().mkpath( dir + "/assets" ) );
+   QFile f( dir + "/bundle.json" );
+   ASSERT_TRUE( f.open( QIODevice::WriteOnly ) );
+   f.write( R"({"format":1,"metadata":{},"results":"{}","assets":[],)"
+            R"("sections":[{"id":"report_title","instance":"","html":"<p>Report</p>"}]})" );
+}
+
+QJsonArray renderFontMissing( const QString& exe, const QString& work, const QString& home )
+{
+   const Ran r = run( exe, { "render", "--bundle", work + "/b", "--output", work + "/out.pdf" }, home );
+   EXPECT_EQ( r.exitCode, 0 ) << r.out.toStdString() << r.err.toStdString();
+   return QJsonDocument::fromJson( r.out ).object().value( "font_missing" ).toArray();
+}
+
+TEST_F( US_GmpReportCli, RenderNamesThePinnedFontsItCouldNotLoad )
+{
+   QTemporaryDir work;
+   writeBundle( work.path() + "/b" );
+   // The build tree holds no fonts.
+   EXPECT_EQ( renderFontMissing( US_GMP_REPORT_EXE, work.path(), home.path() ),
+              QJsonArray( { "DejaVuSans.ttf", "DejaVuSansMono.ttf" } ) );
+#ifdef US3_TEST_DEJAVU_DIR
+   const QString exe = makeBundle( bundle.path(), { US3_TEST_DEJAVU_DIR "/DejaVuSans.ttf", US3_TEST_DEJAVU_DIR "/DejaVuSansMono.ttf" } );
+   EXPECT_EQ( renderFontMissing( exe, work.path(), home.path() ), QJsonArray() );
+#endif
 }
 
 #ifdef US3_TEST_DEJAVU_DIR
