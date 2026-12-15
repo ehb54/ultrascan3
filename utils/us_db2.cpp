@@ -324,6 +324,15 @@ bool US_DB2::connectProfile( const QStringList& profile,
 }
 #endif
 
+bool US_DB2::loginRejected() const
+{
+#ifdef NO_DB
+   return false;
+#else
+   return connectionError == ER_ACCESS_DENIED_ERROR;
+#endif
+}
+
 #ifdef NO_DB
 bool US_DB2::connect( const QString&, const QString&, const QString&,
                       const QString&, QString& ){ return false; }
@@ -333,6 +342,7 @@ bool US_DB2::connect(
         const QString& user,  const QString& password, 
         QString& err )
 {
+  connectionError = 0;
   if ( connected ) return true;
 
   const bool config_status = configure_ssl( err );
@@ -375,6 +385,7 @@ bool US_DB2::connect(
    if ( ! connected )
    {
       db_errno = NOT_CONNECTED;
+      connectionError = mysql_errno( db );
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
       return false;
