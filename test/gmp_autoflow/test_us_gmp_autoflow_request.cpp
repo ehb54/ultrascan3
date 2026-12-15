@@ -6,8 +6,8 @@
 namespace
 {
 const QByteArray kActor = R"("autoflow_id":501,"actor_person_id":107,"actor_guid":"00000000-0000-4000-8000-000000000107")";
-const QByteArray kSave  = R"(,"operation_id":"5a1e0000-0000-4000-8000-000000000001","version":")" + QByteArray( 64, 'a' ) +
-                         R"(","comment":"Reviewed")";
+const QByteArray kSave =
+   R"(,"operation_id":"5a1e0000-0000-4000-8000-000000000001","version":")" + QByteArray( 64, 'a' ) + R"(","comment":"Reviewed")";
 
 bool parse( const QString& command, const QByteArray& body, US_GmpAutoflowRequest& r )
 {
@@ -18,8 +18,7 @@ bool parse( const QString& command, const QByteArray& body, US_GmpAutoflowReques
 
 TEST( US_GmpAutoflowRequest, KnowsItsFourCommands )
 {
-   EXPECT_EQ( US_GmpAutoflowRequest::commands(),
-              QStringList( { "import-prepare", "import-save", "edit-prepare", "edit-save" } ) );
+   EXPECT_EQ( US_GmpAutoflowRequest::commands(), QStringList( { "import-prepare", "import-save", "edit-prepare", "edit-save" } ) );
    US_GmpAutoflowRequest r;
    EXPECT_FALSE( parse( "import", kActor, r ) );
 }
@@ -56,8 +55,8 @@ TEST( US_GmpAutoflowRequest, SaveNeedsOperationVersionAndComment )
 TEST( US_GmpAutoflowRequest, ImportDecisions )
 {
    US_GmpAutoflowRequest r;
-   ASSERT_TRUE( parse( "import-prepare",
-                       kActor + R"(,"reference_center":5.875,"drop_channels":["2 / B"],"drop_comment":"Leaked")", r ) );
+   ASSERT_TRUE(
+      parse( "import-prepare", kActor + R"(,"reference_center":5.875,"drop_channels":["2 / B"],"drop_comment":"Leaked")", r ) );
    EXPECT_TRUE( r.import.hasReferenceCenter );
    EXPECT_DOUBLE_EQ( r.import.referenceCenter, 5.875 );
    EXPECT_EQ( r.import.dropChannels, QStringList( "2 / B" ) );
@@ -94,6 +93,8 @@ TEST( US_GmpAutoflowRequest, ScanViewOnPreparesOnly )
    EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"scan_view":{"max_scans":1})", r ) );
    EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"scan_view":{"max_lines":10})", r ) );
    EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"scan_view":10)", r ) );
-   EXPECT_FALSE( parse( "edit-save", kActor + R"(,"operation_id":"5a1e0000-0000-4000-8000-000000000001","version":")" +
-                                         QByteArray( 64, 'a' ) + R"(","comment":"c","scan_view":{"max_scans":10})", r ) );
+   EXPECT_FALSE( parse( "edit-save",
+                        kActor + R"(,"operation_id":"5a1e0000-0000-4000-8000-000000000001","version":")" + QByteArray( 64, 'a' ) +
+                           R"(","comment":"c","scan_view":{"max_scans":10})",
+                        r ) );
 }

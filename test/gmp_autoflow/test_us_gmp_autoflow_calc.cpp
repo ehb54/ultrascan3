@@ -13,20 +13,24 @@ namespace
 US_DataIO::RawData synthetic( int scans, double peak, double level = 1000.0 )
 {
    US_DataIO::RawData d;
-   d.cell       = 2;
-   d.channel    = 'A';
+   d.cell    = 2;
+   d.channel = 'A';
    memcpy( d.type, "RI", 2 );
    for ( int i = 0; i <= 1500; i++ )
+   {
       d.xvalues << 5.75 + i * 0.001;
+   }
    for ( int s = 0; s < scans; s++ )
    {
       US_DataIO::Scan scan;
-      scan.wavelength = 280.0;
-      scan.seconds    = 100.0 + 16.0 * s;
-      scan.rpm        = 30000.0;
+      scan.wavelength  = 280.0;
+      scan.seconds     = 100.0 + 16.0 * s;
+      scan.rpm         = 30000.0;
       scan.temperature = 20.0;
       for ( double x : d.xvalues )
+      {
          scan.rvalues << ( qAbs( x - peak ) < 0.0005 ? level * 3.0 : level );
+      }
       d.scanData << scan;
    }
    return d;
@@ -52,13 +56,13 @@ TEST( US_GmpEditCalc, MeniscusIsThePeakOfTheLastFifthOfScans )
 TEST( US_GmpEditCalc, AutomaticEditsHoldTheValuesAsTheDesktopStoresThem )
 {
    QVector<US_DataIO::RawData> data{ synthetic( 20, 5.95 ) };
-   data[ 0 ].xvalues[ 200 ] = 5.95000001;   // a float-stored radius
-   double plateau = 0.0;
+   data[0].xvalues[200]                            = 5.95000001; // a float-stored radius
+   double                                  plateau = 0.0;
    const QList<US_GmpEditCalc::TripleEdit> edits =
       US_GmpEditCalc::automaticEdits( data, QStringList( "2 / A / 280" ), QList<double>( { 7.0 } ), {}, false, plateau );
    ASSERT_EQ( edits.size(), 1 );
-   const US_GmpEditCalc::TripleEdit& e = edits[ 0 ];
-   EXPECT_EQ( e.meniscus, 5.95 );          // QString::number( 5.95000001 ) is "5.95"
+   const US_GmpEditCalc::TripleEdit& e = edits[0];
+   EXPECT_EQ( e.meniscus, 5.95 ); // QString::number( 5.95000001 ) is "5.95"
    EXPECT_EQ( e.rangeLeft, 5.98 );
    EXPECT_EQ( e.rangeRight, 7.0 );
    EXPECT_EQ( e.plateau, 6.9 );
@@ -110,8 +114,8 @@ TEST( US_GmpEditCalc, OneRequestPerTripleInMethodOrder )
    const QList<US_GmpEditCalc::Request> r =
       US_GmpEditCalc::analysisRequests( QStringList( { "2.A.280", "2.B.280", "2.A.280" } ), "RI", p, "INSTRUMENT" );
    ASSERT_EQ( r.size(), 2 );
-   EXPECT_EQ( r[ 0 ].triple, "2.A.280" );
-   EXPECT_EQ( r[ 1 ].triple, "2.B.280" );
+   EXPECT_EQ( r[0].triple, "2.A.280" );
+   EXPECT_EQ( r[1].triple, "2.B.280" );
    for ( const auto& q : r )
    {
       EXPECT_EQ( q.json, "{\"to_process\":[\"2DSA\",\"2DSA_FM\",\"FITMEN\",\"2DSA_IT\",\"2DSA_MC\",\"PCSA\"]}" );
@@ -135,19 +139,21 @@ TEST( US_GmpEditCalc, EditStatusNamesThePersonAndEachMeniscus )
 TEST( US_GmpImportCalc, ReferenceProfileAndPseudoAbsorbance )
 {
    US_DataIO::RawData ref = synthetic( 4, 9.0, 1000.0 );
-   ref.scanData[ 2 ].rvalues.fill( 10.0 );
+   ref.scanData[2].rvalues.fill( 10.0 );
    // Scan 2 is excluded, so it takes the mean of its neighbours
    const QVector<double> profile = US_GmpImportCalc::referenceProfile( ref, 5.86, 5.88, QList<int>( { 2 } ) );
    ASSERT_EQ( profile.size(), 4 );
    for ( double v : profile )
+   {
       EXPECT_NEAR( v, 1000.0, 1e-9 );
+   }
    EXPECT_EQ( US_GmpImportCalc::intensityJson( profile ), "{ \"Intensity\": \"1000\"}" );
 
-   US_DataIO::RawData data = synthetic( 4, 9.0, 100.0 );
-   data.scanData[ 0 ].rvalues[ 0 ] = 0.5;   // read as 1
+   US_DataIO::RawData data     = synthetic( 4, 9.0, 100.0 );
+   data.scanData[0].rvalues[0] = 0.5; // read as 1
    US_GmpImportCalc::applyPseudoAbsorbance( QVector<US_DataIO::RawData*>( { &data } ), profile );
-   EXPECT_NEAR( data.scanData[ 1 ].rvalues[ 10 ], 1.0, 1e-12 );
-   EXPECT_NEAR( data.scanData[ 0 ].rvalues[ 0 ], 3.0, 1e-12 );
+   EXPECT_NEAR( data.scanData[1].rvalues[10], 1.0, 1e-12 );
+   EXPECT_NEAR( data.scanData[0].rvalues[0], 3.0, 1e-12 );
 }
 
 TEST( US_GmpImportCalc, ImportStatusIsTheDesktopRecord )
@@ -156,8 +162,8 @@ TEST( US_GmpImportCalc, ImportStatusIsTheDesktopRecord )
    EXPECT_EQ( US_GmpImportCalc::importStatusJson( person, true, "Fixture import", {}, {}, {} ),
               "{ \"Person\": [{\"ID\":\"107\",\"fname\":\"GMP\",\"lname\":\"Operator_UL2\",\"email\":\"p107@fixture.test\","
               "\"level\":\"2\"}],\"RefScan\": \"automated\", \"Comment when SAVED\": \"Fixture import\"}" );
-   const QString dropped = US_GmpImportCalc::importStatusJson( person, false, "c", { { "Selected Channel", "Leaked" } },
-                                                               { { "Selected Channel", QStringList( "2 / B" ) } }, {} );
+   const QString dropped = US_GmpImportCalc::importStatusJson(
+      person, false, "c", { { "Selected Channel", "Leaked" } }, { { "Selected Channel", QStringList( "2 / B" ) } }, {} );
    EXPECT_TRUE( dropped.contains( "\"RefScan\": \"manual\"" ) ) << dropped.toStdString();
    EXPECT_TRUE( dropped.contains( "\"Dropped\": [{\"Selected Channel\": \"Leaked\"}]" ) ) << dropped.toStdString();
    EXPECT_TRUE( dropped.contains( "\"DroppedItems\": [{\"Selected Channel\": \"2 / B\"}]" ) ) << dropped.toStdString();
@@ -166,15 +172,14 @@ TEST( US_GmpImportCalc, ImportStatusIsTheDesktopRecord )
 TEST( US_GmpImportCalc, ProtocolSolutionsAndHoles )
 {
    // Indented, as protocols are stored: the readers, like the desktop's, rely on the whitespace between elements
-   const QString xml =
-      "<?xml version=\"1.0\"?>\n<ProtocolData version=\"1.0\">\n    <protocol description=\"P\">\n"
-      "        <cells total_holes=\"4\" used_holes=\"2\">\n"
-      "            <cell id=\"2\" centerpiece=\"Epon 2-channel standard\" windows=\"quartz\"/>\n"
-      "            <cell id=\"4\" counterbalance=\"Beckman counterbalance\"/>\n        </cells>\n"
-      "        <solutions>\n"
-      "            <solution channel=\"2 / A, sample [right]\" name=\"S1\" id=\"11\" chan_comment=\"one\"/>\n"
-      "            <solution channel=\"2 / B, reference [left]\" name=\"S2\" id=\"12\" chan_comment=\"two\"/>\n"
-      "        </solutions>\n    </protocol>\n</ProtocolData>\n";
+   const QString xml = "<?xml version=\"1.0\"?>\n<ProtocolData version=\"1.0\">\n    <protocol description=\"P\">\n"
+                       "        <cells total_holes=\"4\" used_holes=\"2\">\n"
+                       "            <cell id=\"2\" centerpiece=\"Epon 2-channel standard\" windows=\"quartz\"/>\n"
+                       "            <cell id=\"4\" counterbalance=\"Beckman counterbalance\"/>\n        </cells>\n"
+                       "        <solutions>\n"
+                       "            <solution channel=\"2 / A, sample [right]\" name=\"S1\" id=\"11\" chan_comment=\"one\"/>\n"
+                       "            <solution channel=\"2 / B, reference [left]\" name=\"S2\" id=\"12\" chan_comment=\"two\"/>\n"
+                       "        </solutions>\n    </protocol>\n</ProtocolData>\n";
    US_GmpImportCalc::ProtocolInfo info;
    US_GmpImportCalc::readProtocol( xml, info );
    EXPECT_EQ( US_GmpImportCalc::solutionIndex( info, "2 / B / 280" ), 1 );
@@ -193,14 +198,14 @@ TEST( US_GmpEditCalc, CombinedOpticsGetRequestsForEveryPass )
    US_GmpEditCalc::Profile p;
    p.jobs.twoDsa   = true;
    p.jobs.twoDsaFm = true;
-   const QList<US_GmpEditCalc::Request> r = US_GmpEditCalc::analysisRequests(
-      QStringList( { "1.A.280", "1.A.Interference" } ), QString(), p, "INSTRUMENT" );
+   const QList<US_GmpEditCalc::Request> r =
+      US_GmpEditCalc::analysisRequests( QStringList( { "1.A.280", "1.A.Interference" } ), QString(), p, "INSTRUMENT" );
    ASSERT_EQ( r.size(), 2 );
-   EXPECT_EQ( r[ 0 ].triple, "1.A.280" );
-   EXPECT_EQ( r[ 1 ].triple, "1.A.Interference" );
-   EXPECT_TRUE( r[ 0 ].stages );
-   EXPECT_TRUE( r[ 1 ].stages );
-   EXPECT_EQ( r[ 1 ].json, "{\"to_process\":[\"2DSA\",\"2DSA_FM\"]}" );
+   EXPECT_EQ( r[0].triple, "1.A.280" );
+   EXPECT_EQ( r[1].triple, "1.A.Interference" );
+   EXPECT_TRUE( r[0].stages );
+   EXPECT_TRUE( r[1].stages );
+   EXPECT_EQ( r[1].json, "{\"to_process\":[\"2DSA\",\"2DSA_FM\"]}" );
 }
 
 TEST( US_GmpEditCalc, EmptyOperationsWhenTheDesktopShowsTheSpikeIcon )
@@ -225,7 +230,9 @@ US_DataIO::RawData interference( int scans, double meniscus )
    {
       s.wavelength = 660.0;
       for ( int i = 0; i < d.xvalues.size(); i++ )
-         s.rvalues[ i ] = d.xvalues[ i ] < meniscus - 0.0005 ? 0.0 : 2.0 + 4.0 * ( d.xvalues[ i ] - meniscus );
+      {
+         s.rvalues[i] = d.xvalues[i] < meniscus - 0.0005 ? 0.0 : 2.0 + 4.0 * ( d.xvalues[i] - meniscus );
+      }
    }
    return d;
 }
@@ -235,8 +242,7 @@ TEST( US_GmpEditCalc, InterferenceMeniscusStartsFromTheLoadVolume )
 {
    // 460 uL in a 1.2 cm, 2.5 degree sector with its bottom at 7.2 cm
    US_GmpEditCalc::Geometry g{ 7.2, 1.2, 2.5, 460.0 };
-   EXPECT_NEAR( US_GmpEditCalc::meniscusFromVolume( g ), qSqrt( 7.2 * 7.2 - 460.0 * 360 / ( 1000 * 1.2 * 2.5 * M_PI ) ),
-                1e-12 );
+   EXPECT_NEAR( US_GmpEditCalc::meniscusFromVolume( g ), qSqrt( 7.2 * 7.2 - 460.0 * 360 / ( 1000 * 1.2 * 2.5 * M_PI ) ), 1e-12 );
 }
 
 TEST( US_GmpEditCalc, InterferenceMeniscusIsWhereTheFringesLeaveTheLine )
@@ -251,13 +257,13 @@ TEST( US_GmpEditCalc, InterferenceMeniscusIsWhereTheFringesLeaveTheLine )
 
 TEST( US_GmpEditCalc, InterferenceEditsSetTheAirGapAndTheFringeAdjustedBaseline )
 {
-   QVector<US_DataIO::RawData> data{ interference( 20, 6.1 ) };
-   double                      plateau = 0.0;
-   const US_GmpEditCalc::Geometry g{ 7.2, 1.2, 2.5, 460.0 };
+   QVector<US_DataIO::RawData>             data{ interference( 20, 6.1 ) };
+   double                                  plateau = 0.0;
+   const US_GmpEditCalc::Geometry          g{ 7.2, 1.2, 2.5, 460.0 };
    const QList<US_GmpEditCalc::TripleEdit> edits = US_GmpEditCalc::automaticInterferenceEdits(
       data, QStringList( "2 / A / 660" ), QList<double>( { 7.0 } ), {}, QList<US_GmpEditCalc::Geometry>( { g } ), plateau );
    ASSERT_EQ( edits.size(), 1 );
-   const US_GmpEditCalc::TripleEdit& e = edits[ 0 ];
+   const US_GmpEditCalc::TripleEdit& e = edits[0];
    EXPECT_TRUE( e.interference );
    EXPECT_DOUBLE_EQ( e.airGapLeft, 5.85 );
    EXPECT_DOUBLE_EQ( e.airGapRight, 5.9 );
@@ -268,7 +274,7 @@ TEST( US_GmpEditCalc, InterferenceEditsSetTheAirGapAndTheFringeAdjustedBaseline 
    EXPECT_TRUE( US_GmpEditCalc::checkEdit( e ).isEmpty() );
 
    // The same steps the desktop takes on its copy of the data
-   US_DataIO::RawData    d = data[ 0 ];
+   US_DataIO::RawData    d = data[0];
    US_DataIO::EditValues ev;
    ev.airGapLeft  = 5.85;
    ev.airGapRight = 5.9;
@@ -285,19 +291,19 @@ TEST( US_GmpEditCalc, InterferenceEditsSetTheAirGapAndTheFringeAdjustedBaseline 
 TEST( US_GmpEditCalc, InterferenceEditFileHasTheAirGap )
 {
    US_GmpEditCalc::EditFile f;
-   f.runID        = "run-IP";
-   f.editGUID     = "e";
-   f.rawGUID      = "r";
-   f.triple       = "2 / A / 660";
-   f.meniscus     = 6.099;
-   f.bottom       = 7.2;
-   f.rangeLeft    = 6.129;
-   f.rangeRight   = 7.0;
-   f.plateau      = 6.9;
-   f.baseline     = 6.134;
-   f.interference = true;
-   f.airGapLeft   = 5.85;
-   f.airGapRight  = 5.9;
+   f.runID              = "run-IP";
+   f.editGUID           = "e";
+   f.rawGUID            = "r";
+   f.triple             = "2 / A / 660";
+   f.meniscus           = 6.099;
+   f.bottom             = 7.2;
+   f.rangeLeft          = 6.129;
+   f.rangeRight         = 7.0;
+   f.plateau            = 6.9;
+   f.baseline           = 6.134;
+   f.interference       = true;
+   f.airGapLeft         = 5.85;
+   f.airGapRight        = 5.9;
    const QByteArray xml = US_GmpEditCalc::editXml( f );
    const int        gap = xml.indexOf( "<air_gap left=\"5.85000000\" right=\"5.90000000\" tolerance=\"0.40000000\"/>" );
    ASSERT_GT( gap, 0 );
@@ -320,18 +326,20 @@ TEST( US_GmpEditCalc, DatasetReportHasTheEditAndEachScanAtThePlateau )
    US_DataIO::RawData d = interference( 3, 6.1 );
    d.description        = "Sample in buffer";
    for ( int s = 0; s < d.scanData.size(); s++ )
-      d.scanData[ s ].omega2t = 1.0e9 * ( s + 1 );
+   {
+      d.scanData[s].omega2t = 1.0e9 * ( s + 1 );
+   }
    US_GmpEditCalc::DatasetReport r;
-   r.runID           = "Run-IP";
-   r.triple          = "2 / A / 660";
-   r.editLabel       = "26121314330";
-   r.description     = d.description;
-   r.dataDirectory   = "/work/edit/";
-   r.edit.meniscus   = 6.1;
-   r.edit.rangeLeft  = 6.13;
-   r.edit.rangeRight = 7.0;
-   r.edit.plateau    = 6.9;
-   r.edit.baselineOd = 0.982239;
+   r.runID            = "Run-IP";
+   r.triple           = "2 / A / 660";
+   r.editLabel        = "26121314330";
+   r.description      = d.description;
+   r.dataDirectory    = "/work/edit/";
+   r.edit.meniscus    = 6.1;
+   r.edit.rangeLeft   = 6.13;
+   r.edit.rangeRight  = 7.0;
+   r.edit.plateau     = 6.9;
+   r.edit.baselineOd  = 0.982239;
    const QString html = US_GmpEditCalc::datasetInfoHtml( r, d, QVector<US_DataIO::RawData>{ d } );
    EXPECT_TRUE( html.startsWith( "<?xml version=\"1.0\"?>\n<!DOCTYPE html" ) );
    EXPECT_TRUE( html.contains( "    <h2>Data Report for Run \"Run-IP\",<br/>\n    &nbsp; Cell 2, Channel A, Wavelength 660,"

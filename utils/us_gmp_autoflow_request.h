@@ -12,23 +12,23 @@
 
 struct US_UTIL_EXTERN US_GmpAutoflowRequest
 {
-   QString              command;     //!< import-prepare, import-save, edit-prepare or edit-save
-   int                  autoflowID = 0;
-   US_GmpAutoflowActor  actor;
-   QUuid                operationID; //!< saves only
-   QByteArray           version;     //!< saves only
-   QString              comment;     //!< saves only
-   US_GmpImportDecision import;
-   US_GmpEditDecision   edit;
-   US_GmpScanView       scanView;    //!< prepares only
+      QString              command; //!< import-prepare, import-save, edit-prepare or edit-save
+      int                  autoflowID = 0;
+      US_GmpAutoflowActor  actor;
+      QUuid                operationID; //!< saves only
+      QByteArray           version;     //!< saves only
+      QString              comment;     //!< saves only
+      US_GmpImportDecision import;
+      US_GmpEditDecision   edit;
+      US_GmpScanView       scanView; //!< prepares only
 
-   static QStringList commands();
+      static QStringList   commands();
 
-   //! {"autoflow_id", "actor_person_id", "actor_guid"} and, for a save, "operation_id", "version"
-   //! and "comment".  The import adds "reference_center", "drop_channels" and "drop_comment"; the
-   //! edit adds "triples": {"2.A.280": {"meniscus", "reason"}}.  A prepare may give "scan_view":
-   //! {"max_scans", "max_points"}, each 2 to 100000.
-   static bool fromJson( const QString& command, const QByteArray& json, US_GmpAutoflowRequest& request, QString& error );
+      //! {"autoflow_id", "actor_person_id", "actor_guid"} and, for a save, "operation_id", "version"
+      //! and "comment".  The import adds "reference_center", "drop_channels" and "drop_comment"; the
+      //! edit adds "triples": {"2.A.280": {"meniscus", "reason"}}.  A prepare may give "scan_view":
+      //! {"max_scans", "max_points"}, each 2 to 100000.
+      static bool fromJson( const QString& command, const QByteArray& json, US_GmpAutoflowRequest& request, QString& error );
 };
 
 #endif

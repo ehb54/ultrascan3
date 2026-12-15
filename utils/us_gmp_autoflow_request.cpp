@@ -12,8 +12,10 @@ QStringList US_GmpAutoflowRequest::commands()
    return QStringList{ "import-prepare", "import-save", "edit-prepare", "edit-save" };
 }
 
-bool US_GmpAutoflowRequest::fromJson( const QString& command, const QByteArray& json, US_GmpAutoflowRequest& request,
-                                      QString& error )
+bool US_GmpAutoflowRequest::fromJson( const QString&         command,
+                                      const QByteArray&      json,
+                                      US_GmpAutoflowRequest& request,
+                                      QString&               error )
 {
    request = US_GmpAutoflowRequest();
    if ( !commands().contains( command ) )
@@ -33,15 +35,23 @@ bool US_GmpAutoflowRequest::fromJson( const QString& command, const QByteArray& 
    const bool        save   = command.endsWith( "-save" );
    const bool        import = command.startsWith( "import" );
 
-   QSet<QString> known{ "autoflow_id", "actor_person_id", "actor_guid" };
+   QSet<QString>     known{ "autoflow_id", "actor_person_id", "actor_guid" };
    if ( save )
+   {
       known += QSet<QString>{ "operation_id", "version", "comment" };
+   }
    else
+   {
       known += QSet<QString>{ "scan_view" };
+   }
    if ( import )
+   {
       known += QSet<QString>{ "reference_center", "drop_channels", "drop_comment" };
+   }
    else
+   {
       known += QSet<QString>{ "triples" };
+   }
    for ( const QString& key : o.keys() )
    {
       if ( !known.contains( key ) )
@@ -55,19 +65,25 @@ bool US_GmpAutoflowRequest::fromJson( const QString& command, const QByteArray& 
    if ( !view.isUndefined() )
    {
       const QJsonObject v  = view.toObject();
-      const auto        in = [ & ]( const char* key, int& out )
+      const auto        in = [&]( const char* key, int& out )
       {
          const QJsonValue n = v.value( key );
          if ( n.isUndefined() )
+         {
             return true;
+         }
          if ( !n.isDouble() || n.toDouble() != double( n.toInt() ) || n.toInt() < 2 || n.toInt() > 100000 )
+         {
             return false;
+         }
          out = n.toInt();
          return true;
       };
       bool known_keys = view.isObject();
       for ( const QString& key : v.keys() )
+      {
          known_keys = known_keys && ( key == "max_scans" || key == "max_points" );
+      }
       if ( !known_keys || !in( "max_scans", request.scanView.maxScans ) || !in( "max_points", request.scanView.maxPoints ) )
       {
          error = "scan_view must be {\"max_scans\", \"max_points\"}, each a whole number from 2 to 100000";
@@ -75,7 +91,7 @@ bool US_GmpAutoflowRequest::fromJson( const QString& command, const QByteArray& 
       }
    }
 
-   const auto positive = [ & ]( const char* key, int& out )
+   const auto positive = [&]( const char* key, int& out )
    {
       const QJsonValue v = o.value( key );
       if ( !v.isDouble() || v.toDouble() != double( v.toInt() ) || v.toInt() <= 0 )
@@ -87,7 +103,9 @@ bool US_GmpAutoflowRequest::fromJson( const QString& command, const QByteArray& 
       return true;
    };
    if ( !positive( "autoflow_id", request.autoflowID ) || !positive( "actor_person_id", request.actor.personID ) )
+   {
       return false;
+   }
    static const QRegularExpression guid( "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" );
    request.actor.personGUID = o.value( "actor_guid" ).toString();
    if ( !guid.match( request.actor.personGUID ).hasMatch() )
@@ -179,8 +197,8 @@ bool US_GmpAutoflowRequest::fromJson( const QString& command, const QByteArray& 
             error = "triples must map a triple such as \"2.A.280\" to a meniscus between 5.0 and 7.5 cm";
             return false;
          }
-         request.edit.meniscus[ it.key() ] = e.value( "meniscus" ).toDouble();
-         request.edit.reasons[ it.key() ]  = e.value( "reason" ).toString();
+         request.edit.meniscus[it.key()] = e.value( "meniscus" ).toDouble();
+         request.edit.reasons[it.key()]  = e.value( "reason" ).toString();
       }
    }
    return true;

@@ -17,11 +17,11 @@
 //! service person's from US_INV_PASSWORD, never from the command line.  It
 //! starts no other process and needs no display.  doc/gmp_autoflow.md has the contract.
 #include "us_db2.h"
-#include "us_settings.h"
 #include "us_defines.h"
 #include "us_gmp_autoflow_request.h"
 #include "us_gmp_autoflow_store.h"
 #include "us_gmp_edit_calc.h"
+#include "us_settings.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -45,7 +45,7 @@ const int         kApi             = 1;
 const char* const kSchema          = "4.3.0";
 const qint64      kMaxRequestBytes = 64 * 1024;
 
-QTextStream& err()
+QTextStream&      err()
 {
    static QTextStream stream( stderr );
    return stream;
@@ -94,7 +94,9 @@ int selfTest( const QString& root )
    for ( const QByteArray& line : manifest.readAll().split( '\n' ) )
    {
       if ( line.trimmed().isEmpty() )
+      {
          continue;
+      }
       const int          gap  = line.indexOf( "  " );
       const QByteArray   want = line.left( gap );
       const QString      path = QString::fromUtf8( line.mid( gap + 2 ) );
@@ -112,35 +114,39 @@ int selfTest( const QString& root )
    // A sample triple: a meniscus peak at 5.95 over a flat solution.
    US_DataIO::RawData data;
    for ( int rr = 0; rr < 600; rr++ )
+   {
       data.xvalues << 5.8 + 0.002 * rr;
+   }
    for ( int ss = 0; ss < 10; ss++ )
    {
       US_DataIO::Scan scan;
       for ( int rr = 0; rr < 600; rr++ )
-         scan.rvalues << ( qAbs( data.xvalues[ rr ] - 5.95 ) < 0.003 ? 1.5 : 0.4 );
+      {
+         scan.rvalues << ( qAbs( data.xvalues[rr] - 5.95 ) < 0.003 ? 1.5 : 0.4 );
+      }
       data.scanData << scan;
    }
-   double                                   plateau = 0.0;
-   QVector<US_DataIO::RawData>              all{ data };
-   const QList<US_GmpEditCalc::TripleEdit>  edits   = US_GmpEditCalc::automaticEdits(
+   double                                  plateau = 0.0;
+   QVector<US_DataIO::RawData>             all{ data };
+   const QList<US_GmpEditCalc::TripleEdit> edits = US_GmpEditCalc::automaticEdits(
       all, QStringList{ "2 / A / 280" }, QList<double>{ 6.9 }, QList<QStringList>{ { "0", "0", "1" } }, false, plateau );
    US_GmpEditCalc::Jobs jobs;
    jobs.twoDsa   = true;
    jobs.twoDsaFm = true;
-   if ( edits.size() != 1 || qAbs( edits[ 0 ].meniscus - 5.95 ) > 0.003 || !US_GmpEditCalc::checkEdit( edits[ 0 ] ).isEmpty() ||
+   if ( edits.size() != 1 || qAbs( edits[0].meniscus - 5.95 ) > 0.003 || !US_GmpEditCalc::checkEdit( edits[0] ).isEmpty() ||
         US_GmpEditCalc::analysisJson( jobs, true ) != "{\"to_process\":[\"2DSA\",\"2DSA_FM\"]}" )
    {
-      err() << "self-test failed: the sample edit gave meniscus " << ( edits.isEmpty() ? 0.0 : edits[ 0 ].meniscus ) << Qt::endl;
+      err() << "self-test failed: the sample edit gave meniscus " << ( edits.isEmpty() ? 0.0 : edits[0].meniscus ) << Qt::endl;
       return 1;
    }
-   std::printf( "self-test passed: %d bundle files, sample meniscus %.4f\n", files, edits[ 0 ].meniscus );
+   std::printf( "self-test passed: %d bundle files, sample meniscus %.4f\n", files, edits[0].meniscus );
    return 0;
 }
 } // namespace
 
 int main( int argc, char* argv[] )
 {
-   const QString    root = bundleRoot( argv[ 0 ] );
+   const QString    root = bundleRoot( argv[0] );
    QCoreApplication application( argc, argv );
    QCoreApplication::setApplicationName( "us_gmp_autoflow" );
    QCoreApplication::setApplicationVersion( US_Version );
@@ -164,9 +170,13 @@ int main( int argc, char* argv[] )
       return invalid( "Bad options" );
    }
    if ( parser.isSet( version_option ) )
+   {
       return version();
+   }
    if ( parser.isSet( self_test_option ) )
+   {
       return selfTest( root );
+   }
    const QStringList commands = parser.positionalArguments();
    const QString     command  = commands.size() == 1 ? commands.first() : QString();
    if ( !US_GmpAutoflowRequest::commands().contains( command ) )
@@ -189,21 +199,28 @@ int main( int argc, char* argv[] )
    if ( !requestDir.isValid() )
    {
       err() << "could not create a request directory in " << workDir << Qt::endl;
-      return answer( US_GmpAutoflowResult::make( US_GmpAutoflowOutcome::Failed, "workspace", "The work directory is not writable" ) );
+      return answer(
+         US_GmpAutoflowResult::make( US_GmpAutoflowOutcome::Failed, "workspace", "The work directory is not writable" ) );
    }
    qputenv( "US3_SETTINGS_ROOT", QFile::encodeName( requestDir.filePath( "settings" ) ) );
 
    QFile in;
    if ( !in.open( stdin, QIODevice::ReadOnly ) )
+   {
       return invalid( "The request cannot be read" );
+   }
    const QByteArray input = in.read( kMaxRequestBytes + 1 );
    if ( input.size() > kMaxRequestBytes )
+   {
       return invalid( "The request is too long" );
+   }
 
    US_GmpAutoflowRequest request;
    QString               error;
    if ( !US_GmpAutoflowRequest::fromJson( command, input, request, error ) )
+   {
       return invalid( "Invalid request: " + error );
+   }
 
    const QString       host        = parser.value( host_option );
    const QString       database    = parser.value( db_option );
@@ -230,21 +247,32 @@ int main( int argc, char* argv[] )
          }
          return db;
       },
-      QString( "us_gmp_autoflow " ) + US_Version, requestDir.filePath( "work" ) );
+      QString( "us_gmp_autoflow " ) + US_Version,
+      requestDir.filePath( "work" ) );
 
    US_GmpAutoflowResult result;
    if ( command == "import-prepare" )
+   {
       result = store.importPrepare( request.autoflowID, request.actor, request.import, request.scanView );
+   }
    else if ( command == "import-save" )
-      result = store.importSave( request.operationID, request.autoflowID, request.actor, request.version, request.import,
-                                 request.comment );
+   {
+      result = store.importSave(
+         request.operationID, request.autoflowID, request.actor, request.version, request.import, request.comment );
+   }
    else if ( command == "edit-prepare" )
+   {
       result = store.editPrepare( request.autoflowID, request.actor, request.edit, request.scanView );
+   }
    else
-      result = store.editSave( request.operationID, request.autoflowID, request.actor, request.version, request.edit,
-                               request.comment );
+   {
+      result =
+         store.editSave( request.operationID, request.autoflowID, request.actor, request.version, request.edit, request.comment );
+   }
    if ( result.outcome != US_GmpAutoflowOutcome::Completed )
+   {
       err() << command << " run " << request.autoflowID << ": " << US_GmpAutoflowResult::outcomeText( result.outcome ) << " "
             << result.reason << " " << result.message << Qt::endl;
+   }
    return answer( result );
 }

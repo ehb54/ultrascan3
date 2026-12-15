@@ -18,54 +18,54 @@ class US_UTIL_EXTERN US_GmpEditCalc
 {
    public:
       //! Data left of the meniscus by this much is excluded from the range.
-      static constexpr double kRangeLeftOffset = 0.03;
+      static constexpr double kRangeLeftOffset        = 0.03;
       //! The plateau sits this far inside the right end of the range.
-      static constexpr double kPlateauOffset   = 0.1;
+      static constexpr double kPlateauOffset          = 0.1;
       //! The start of the meniscus search; the edge of the cell.
-      static constexpr double kMeniscusStart   = 5.87;
+      static constexpr double kMeniscusStart          = 5.87;
       //! The start of the search for simulated data.
       static constexpr double kMeniscusStartSimulated = 5.79;
       //! The OD limit of a velocity edit.
-      static constexpr double kOdLimit         = 1.8;
+      static constexpr double kOdLimit                = 1.8;
       //! The fringe tolerance of an interference edit.
-      static constexpr double kFringeTolerance = 0.4;
+      static constexpr double kFringeTolerance        = 0.4;
       //! The air gap the automatic interference edit sets.
-      static constexpr double kAirGapLeft      = 5.85;
-      static constexpr double kAirGapRight     = 5.90;
+      static constexpr double kAirGapLeft             = 5.85;
+      static constexpr double kAirGapRight            = 5.90;
 
       //! The analysis methods the profile enables.
       struct Jobs
       {
-            bool    twoDsa    = false; //!< job_2dsa
-            bool    twoDsaFm  = false; //!< job_2dsa_fm
-            bool    fitmen    = false; //!< job_fitmen or job_fitmen_auto
+            bool    twoDsa     = false; //!< job_2dsa
+            bool    twoDsaFm   = false; //!< job_2dsa_fm
+            bool    fitmen     = false; //!< job_fitmen or job_fitmen_auto
             bool    fitmenAuto = false; //!< not interactive
-            bool    twoDsaIt  = false; //!< job_2dsa_it
+            bool    twoDsaIt   = false; //!< job_2dsa_it
             QString twoDsaItNoise;
-            bool    twoDsaMc  = false; //!< job_2dsa_mc
-            bool    pcsa      = false; //!< p_pcsa job_run
+            bool    twoDsaMc = false; //!< job_2dsa_mc
+            bool    pcsa     = false; //!< p_pcsa job_run
       };
 
       //! What the analysis profile says about edits and analyses, read up to its p_pcsa section.
       struct Profile
       {
-            QMap<QString, QStringList> channelParms;       //!< "2A" -> load_volume, data_end
-            QMap<QString, bool>        channelsToAnalyse;  //!< chandesc -> run
-            QMap<QString, bool>        channelsAbdeRefs;   //!< "2A" -> abde_reference
-            QMap<QString, QString>     tripleToEdit;       //!< chandesc -> wvl_edit
+            QMap<QString, QStringList> channelParms;        //!< "2A" -> load_volume, data_end
+            QMap<QString, bool>        channelsToAnalyse;   //!< chandesc -> run
+            QMap<QString, bool>        channelsAbdeRefs;    //!< "2A" -> abde_reference
+            QMap<QString, QString>     tripleToEdit;        //!< chandesc -> wvl_edit
             QMap<QString, QString>     triplesSkipAnalysis; //!< chandesc -> wvl_not_run
-            QMap<QString, QStringList> channelScans;       //!< "2A" -> scan_excl_begin, end, nth
+            QMap<QString, QStringList> channelScans;        //!< "2A" -> scan_excl_begin, end, nth
             Jobs                       jobs;
       };
 
       //! The profile's run flags: "1" or "T".
-      static bool    flag( const QString& value );
+      static bool        flag( const QString& value );
 
       //! Reads \p xml into \p profile, adding to what it holds. False on an XML error.
-      static bool    readProfile( QXmlStreamReader& xml, Profile& profile );
+      static bool        readProfile( QXmlStreamReader& xml, Profile& profile );
 
       //! The channel key of a triple ("2 / A / 280" -> "2A"); S becomes A for simulated absorbance from disk.
-      static QString channelKey( const QString& triple, const QString& dataSource );
+      static QString     channelKey( const QString& triple, const QString& dataSource );
 
       //! The first profile entry whose key the channel key contains, or empty.
       static QStringList channelEntry( const QMap<QString, QStringList>& map, const QString& channel );
@@ -75,7 +75,7 @@ class US_UTIL_EXTERN US_GmpEditCalc
 
       //! The automatic meniscus: the mean radius of the highest reading between the search start and
       //! a third of the way to \p rangeRight, over the last fifth of the scans.
-      static double  findMeniscus( US_DataIO::RawData& data, double rangeRight, double invert, bool simulated );
+      static double      findMeniscus( US_DataIO::RawData& data, double rangeRight, double invert, bool simulated );
 
       //! A channel's sector and load, from which an interference meniscus search starts.
       struct Geometry
@@ -87,13 +87,12 @@ class US_UTIL_EXTERN US_GmpEditCalc
       };
 
       //! The radius of the meniscus of the geometry's volume.
-      static double  meniscusFromVolume( const Geometry& geometry );
+      static double meniscusFromVolume( const Geometry& geometry );
 
       //! The automatic interference meniscus: over the last fifth of the scans, the outermost radius between
       //! \p meniscusStart and \p rangeRight where the reading leaves the line through the outer half of that
       //! range by 1.5 times its largest deviation there. A scan where it never does is left out; 0 when all are.
-      static double  findMeniscusInterference( US_DataIO::RawData& data, double rangeRight, double invert,
-                                               double meniscusStart );
+      static double findMeniscusInterference( US_DataIO::RawData& data, double rangeRight, double invert, double meniscusStart );
 
       //! The protocol's centerpiece of each triple: the first cell, in id order, whose id the triple's cell contains.
       static QStringList centerpieceNames( const QString& protocolXml, const QStringList& triples );
@@ -109,7 +108,7 @@ class US_UTIL_EXTERN US_GmpEditCalc
       //! The baseline five points into the range, the plateau (kept when positive, otherwise
       //! kPlateauOffset inside the range) and, for one wavelength, the mean of the last scan's
       //! first eleven readings of the range.
-      static Finish  finish( US_DataIO::RawData& data, double rangeLeft, double rangeRight, double plateau, bool mwl );
+      static Finish     finish( US_DataIO::RawData& data, double rangeLeft, double rangeRight, double plateau, bool mwl );
 
       //! Scans the profile excludes: before \p begin, after count - \p end, and all but every \p nth.
       static QList<int> excludedScans( int count, int begin, int end, int nth );
@@ -117,42 +116,47 @@ class US_UTIL_EXTERN US_GmpEditCalc
       //! The values of one triple's automatic edit, in the order the desktop keeps them.
       struct TripleEdit
       {
-            QString triple;          //!< "2 / A / 280"
-            double  meniscus   = 0.0;
-            double  rangeLeft  = 0.0;
-            double  rangeRight = 0.0;
-            double  plateau    = 0.0;
-            double  baseline   = 0.0;
-            double  baselineOd = 0.0;
-            bool    spikes     = false;
-            QStringList scanExclusion; //!< begin, end, nth
-            bool    automatic  = true; //!< the meniscus was not changed by a person
-            bool    interference = false;
-            double  airGapLeft   = 0.0;
-            double  airGapRight  = 0.0;
+            QString     triple; //!< "2 / A / 280"
+            double      meniscus   = 0.0;
+            double      rangeLeft  = 0.0;
+            double      rangeRight = 0.0;
+            double      plateau    = 0.0;
+            double      baseline   = 0.0;
+            double      baselineOd = 0.0;
+            bool        spikes     = false;
+            QStringList scanExclusion;       //!< begin, end, nth
+            bool        automatic    = true; //!< the meniscus was not changed by a person
+            bool        interference = false;
+            double      airGapLeft   = 0.0;
+            double      airGapRight  = 0.0;
       };
 
       //! The automatic edits of a run's triples in order; \p plateau carries from one triple to the next.
       //! \p dataEnds holds each triple's profile data_end.
-      static QList<TripleEdit> automaticEdits( QVector<US_DataIO::RawData>& data, const QStringList& triples,
-                                               const QList<double>& dataEnds, const QList<QStringList>& exclusions,
-                                               bool simulated, double& plateau );
+      static QList<TripleEdit> automaticEdits( QVector<US_DataIO::RawData>& data,
+                                               const QStringList&           triples,
+                                               const QList<double>&         dataEnds,
+                                               const QList<QStringList>&    exclusions,
+                                               bool                         simulated,
+                                               double&                      plateau );
 
       //! The automatic edits of interference triples, as automaticEdits; \p geometries holds each triple's sector.
       static QList<TripleEdit> automaticInterferenceEdits( const QVector<US_DataIO::RawData>& data,
-                                                           const QStringList& triples, const QList<double>& dataEnds,
-                                                           const QList<QStringList>& exclusions,
-                                                           const QList<Geometry>& geometries, double& plateau );
+                                                           const QStringList&                 triples,
+                                                           const QList<double>&               dataEnds,
+                                                           const QList<QStringList>&          exclusions,
+                                                           const QList<Geometry>&             geometries,
+                                                           double&                            plateau );
 
       //! Finishes an interference edit at \p e's meniscus and range: removes the air gap's offset and the
       //! fringe shifts from a copy of \p data, then sets the baseline, plateau and baseline OD from it.
-      static void    finishInterference( const US_DataIO::RawData& data, TripleEdit& e, double plateau );
+      static void              finishInterference( const US_DataIO::RawData& data, TripleEdit& e, double plateau );
 
       //! The values as the desktop's edit profile holds them (QString::number, six significant digits).
-      static void asStored( TripleEdit& edit );
+      static void              asStored( TripleEdit& edit );
 
       //! Why the values cannot be saved, or empty: the desktop's write checks.
-      static QString checkEdit( const TripleEdit& edit );
+      static QString           checkEdit( const TripleEdit& edit );
 
       //! The parameters of a velocity edit file.
       struct EditFile
@@ -161,15 +165,15 @@ class US_UTIL_EXTERN US_GmpEditCalc
             QString    runID;
             QString    editGUID;
             QString    rawGUID;
-            QString    triple;      //!< "2 / A / 280" or "2.A.280"
+            QString    triple; //!< "2 / A / 280" or "2.A.280"
             QList<int> excludes;
-            double     meniscus   = 0.0;
-            double     bottom     = 0.0;
-            double     rangeLeft  = 0.0;
-            double     rangeRight = 0.0;
-            double     plateau    = 0.0;
-            double     baseline   = 0.0;
-            double     odLimit    = kOdLimit;
+            double     meniscus     = 0.0;
+            double     bottom       = 0.0;
+            double     rangeLeft    = 0.0;
+            double     rangeRight   = 0.0;
+            double     plateau      = 0.0;
+            double     baseline     = 0.0;
+            double     odLimit      = kOdLimit;
             bool       removeSpikes = false;
             bool       invert       = false;
             bool       floating     = false;
@@ -184,25 +188,26 @@ class US_UTIL_EXTERN US_GmpEditCalc
       static QByteArray editXml( const EditFile& file );
 
       //! The edit file name: runID.label.type.cell.channel.wavelength.xml from the triple's auc file name.
-      static QString editFileName( const QString& aucFileName, const QString& editLabel );
+      static QString    editFileName( const QString& aucFileName, const QString& editLabel );
 
       //! The edit label: the UTC time as yyMMddhhmm and the triple's index.
-      static QString editLabel( const QString& utcStamp, int tripleIndex );
+      static QString    editLabel( const QString& utcStamp, int tripleIndex );
 
       //! What the data set report of one edited triple shows besides its data.
       struct DatasetReport
       {
-            QString runID;
-            QString triple;        //!< "2 / A / 280"
-            QString editLabel;
-            QString description;   //!< the triple's cell description
-            QString dataDirectory; //!< where the edit files were written, ending in "/"
+            QString    runID;
+            QString    triple; //!< "2 / A / 280"
+            QString    editLabel;
+            QString    description;   //!< the triple's cell description
+            QString    dataDirectory; //!< where the edit files were written, ending in "/"
             TripleEdit edit;
       };
 
       //! The data set report us_edit stores with each edit: run details and each scan of \p data at the plateau.
       //! \p run holds all triples of the run, for its time correction and duration.
-      static QString datasetInfoHtml( const DatasetReport& report, const US_DataIO::RawData& data,
+      static QString datasetInfoHtml( const DatasetReport&               report,
+                                      const US_DataIO::RawData&          data,
                                       const QVector<US_DataIO::RawData>& run );
 
       //! The data set report's file name, from the edit file name.
@@ -214,14 +219,16 @@ class US_UTIL_EXTERN US_GmpEditCalc
       //! One analysis request the edit save creates.
       struct Request
       {
-            QString triple;      //!< "2.A.280" or "2.A.Interference"
-            QString json;        //!< to_process
+            QString triple;         //!< "2.A.280" or "2.A.Interference"
+            QString json;           //!< to_process
             bool    stages = false; //!< also a stages record
       };
 
       //! The requests for \p triples ("2.A.280"), as write_auto chooses them.
-      static QList<Request> analysisRequests( const QStringList& triples, const QString& dataType, const Profile& profile,
-                                              const QString& dataSource );
+      static QList<Request> analysisRequests( const QStringList& triples,
+                                              const QString&     dataType,
+                                              const Profile&     profile,
+                                              const QString&     dataSource );
 
       //! The person a status record names.
       struct Person
@@ -234,7 +241,9 @@ class US_UTIL_EXTERN US_GmpEditCalc
       };
 
       //! The edit status JSON: the person, the comment and each triple's meniscus method.
-      static QString editStatusJson( const Person& person, const QString& comment, const QMap<QString, bool>& automatic,
+      static QString editStatusJson( const Person&                 person,
+                                     const QString&                comment,
+                                     const QMap<QString, bool>&    automatic,
                                      const QMap<QString, QString>& manualComments );
 };
 
