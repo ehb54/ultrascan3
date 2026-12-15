@@ -2068,7 +2068,8 @@ QMap< QString, QString>  US_ReporterGMP::read_autoflow_record( int autoflowID  )
      }
 
    QStringList qry;
-   qry << "read_autoflow_history_record"
+   // A capture reads the live run; its first 28 columns are the history record's
+   qry << ( capture_mode ? "read_autoflow_record" : "read_autoflow_history_record" )
        << QString::number( autoflowID );
    
    db->query( qry );
@@ -12379,7 +12380,16 @@ void US_ReporterGMP::write_pdf_report( void )
 
   if ( auto_mode && custom_template_version > 0 )
   {
-     prepare_custom_report( bundle_dir );
+     // A capture leaves the bundle for its caller to store
+     if ( !capture_mode )
+     {
+        prepare_custom_report( bundle_dir );
+     }
+     return;
+  }
+  if ( capture_mode )
+  {
+     historical_failures.append( QJsonObject{ { "kind", "not_awaiting_custom_input" }, { "state", custom_state } } );
      return;
   }
 
@@ -12567,6 +12577,12 @@ void US_ReporterGMP::enable_historical()
    qApp->installEventFilter( this );
 }
 
+void US_ReporterGMP::enable_capture()
+{
+   enable_historical();
+   capture_mode = true;
+}
+
 bool US_ReporterGMP::eventFilter( QObject* obj, QEvent* event )
 {
    if ( historical_mode && event->type() == QEvent::Show )
@@ -12644,8 +12660,9 @@ void US_ReporterGMP::read_custom_report_state( void )
    custom_template_version = 0;
    custom_input_id         = 0;
    custom_prepared         = false;
+   custom_state.clear();
    // A historical report always reproduces the standard report
-   if ( !auto_mode || historical_mode )
+   if ( !auto_mode || ( historical_mode && !capture_mode ) )
    {
       return;
    }
@@ -12660,6 +12677,7 @@ void US_ReporterGMP::read_custom_report_state( void )
       return;
    }
    const QString state = db->value( 2 ).toString();
+   custom_state        = state;
    if ( state == "AWAITING_INPUT" || state == "PREPARING" )
    {
       custom_template_version = db->value( 1 ).toInt();
@@ -12680,17 +12698,13 @@ void US_ReporterGMP::prepare_custom_report( const QString& bundleDir )
       refuse( tr( "The report has no results to store." ) );
       return;
    }
-   QTemporaryDir work;
-   const QString archive = work.path() + "/bundle.tar";
-   QProcess      tar;
-   tar.start( "tar", QStringList() << "-cf" << archive << "-C" << bundleDir << "." );
-   QFile packed( archive );
-   if ( !tar.waitForFinished( 300000 ) || tar.exitCode() != 0 || !packed.open( QIODevice::ReadOnly ) )
+   QByteArray bundle;
+   QString    pack_error;
+   if ( !US_GmpReportBundle::pack( bundleDir, bundle, pack_error ) )
    {
-      refuse( tr( "The report data could not be packed:\n%1" ).arg( QString::fromUtf8( tar.readAllStandardError() ) ) );
+      refuse( tr( "The report data could not be packed:\n%1" ).arg( pack_error ) );
       return;
    }
-   const QByteArray bundle = packed.readAll();
    const auto       sha    = []( const QByteArray& b )
    { return QString::fromLatin1( QCryptographicHash::hash( b, QCryptographicHash::Sha256 ).toHex() ); };
 

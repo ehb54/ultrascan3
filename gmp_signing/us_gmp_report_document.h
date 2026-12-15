@@ -61,6 +61,8 @@ struct US_GmpReportBundle
    static bool read( const QString& dir, US_GmpReportBundle& bundle, QString& error );
    //! SHA-256 of bundle.json and every asset, lowercase hex.
    static QByteArray digest( const QString& dir, QString& error );
+   //! The bundle directory as the tar archive stored for the LIMS (tar -cf archive -C dir .).
+   static bool pack( const QString& dir, QByteArray& archive, QString& error );
    //! Every section ID in the bundle, first appearance order.
    QStringList sectionIds() const;
 };

@@ -15,6 +15,7 @@ struct US_ReporterHistoricalOptions
       int     investigator_id = 0;     //!< Investigator whose rotor and centerpiece catalogues apply
       QString output_dir;              //!< Receives the report, results, plots and manifest
       bool    keep_work     = false;   //!< Keep the scratch directory under output_dir
+      bool    capture       = false;   //!< Capture a live run's custom report input instead
 };
 
 //! \brief Runs the reporter's own report stage on one completed run and
@@ -30,6 +31,17 @@ class US_ReporterHistorical
       //! \return 0 if the outputs were produced with no failure, 1 otherwise
       static int  run( const US_ReporterHistoricalOptions& options, QJsonObject& result );
 
+      //! \brief Capture the report input of a live run awaiting custom input: bundle/, bundle.tar and
+      //! results.json under the output directory. Stores nothing and changes no run state.
+      //! \return 0 if the input was captured with no failure, 1 otherwise
+      static int  capture( const US_ReporterHistoricalOptions& options, QJsonObject& result );
+
+      //! \brief What --version prints: program, version, api and the run types each mode supports.
+      static QJsonObject version();
+
+      //! Version of the command line and result line
+      static const int api = 2;
+
       //! \brief A failure of the kind "missing_input" for \a input.
       static QJsonArray  db_reads();
 
@@ -44,6 +56,10 @@ class US_ReporterHistorical
       //! \brief On SIGSEGV, SIGABRT, SIGBUS, SIGFPE or SIGILL, prints one JSON line with
       //! kind "crash", the signal and the last stage, then ends with the signal's usual status.
       static void install_crash_report();
+
+   private:
+      static void capture_outputs( class US_ReporterGMP* reporter, const QString& work, const class QDir& out,
+                                   QJsonArray& failures, QJsonObject& files, QJsonObject& captured );
 };
 
 #endif

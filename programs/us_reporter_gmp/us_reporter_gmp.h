@@ -201,6 +201,9 @@ class US_ReporterGMP : public US_Widgets
 
         //! Headless historical report: every dialog becomes a recorded failure, and the database is never written.
         void                    enable_historical();
+        //! Headless capture of a live run awaiting custom report input: reads the run from autoflow and
+        //! writes the report bundle to report_bundle_dir instead of storing it.
+        void                    enable_capture();
         bool                    historical_failed( void ) const { return !historical_failures.isEmpty(); } //!< A dialog was shown during a historical report
         bool                    eventFilter( QObject*, QEvent* ) override;                       //!< Records and closes dialogs
         QJsonArray              historical_failures;                                                  //!< Dialogs shown during a historical report
@@ -210,6 +213,8 @@ class US_ReporterGMP : public US_Widgets
      private:
         friend class US_ReporterHistorical;
         bool                    historical_mode  = false; //!< Headless historical report: outputs only
+        bool                    capture_mode     = false; //!< Headless capture of a live run's custom report input
+        QString                 custom_state;             //!< gmp_custom_report_state's state; empty when not read
         QString                 historical_stage;         //!< Title of the report stage in progress
         void                    historical_note_inputs( const QMap<QString, QString>& ); //!< Records the data and model a simulation used
         void                    historical_missing( const QString& input, const QString& detail ); //!< Records an input the run needs and the database does not have

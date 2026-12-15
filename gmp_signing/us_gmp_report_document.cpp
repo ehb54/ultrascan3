@@ -7,8 +7,10 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QUrl>
 
 const QString US_GmpReportBundle::assetToken = "{{gmp-report-assets}}/";
@@ -217,6 +219,32 @@ QByteArray US_GmpReportBundle::digest( const QString& dir, QString& error )
       hash.addData( QCryptographicHash::hash( bytes, QCryptographicHash::Sha256 ) );
    }
    return hash.result().toHex();
+}
+
+bool US_GmpReportBundle::pack( const QString& dir, QByteArray& archive, QString& error )
+{
+   QTemporaryDir work;
+   if ( !work.isValid() )
+   {
+      error = "no temporary directory: " + work.errorString();
+      return false;
+   }
+   const QString path = work.filePath( "bundle.tar" );
+   QProcess      tar;
+   tar.start( "tar", QStringList() << "-cf" << path << "-C" << dir << "." );
+   QFile packed( path );
+   if ( !tar.waitForFinished( 300000 ) || tar.exitStatus() != QProcess::NormalExit || tar.exitCode() != 0 )
+   {
+      error = "tar failed: " + QString::fromUtf8( tar.readAllStandardError() ) + tar.errorString();
+      return false;
+   }
+   if ( !packed.open( QIODevice::ReadOnly ) )
+   {
+      error = path + ": " + packed.errorString();
+      return false;
+   }
+   archive = packed.readAll();
+   return true;
 }
 
 QStringList US_GmpReportBundle::sectionIds() const

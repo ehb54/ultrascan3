@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "us_db2.h"
+#include "us_gmp_report_document.h"
 #include "us_defines.h"
 #include "us_report_results.h"
 #include "us_reporter_gmp.h"
@@ -63,10 +64,17 @@ QString sha256_of_file( const QString& path )
 QString usage()
 {
    return "Usage: us_reporter_historical --autoflow-id ID --investigator-id ID --output-dir DIR [--keep-work]\n"
-          "Generates the historical report of one completed VELOCITY run from its autoflowHistory ID.\n"
-          "The database password comes from US_MASTER_PASSWORD. The program never writes report or workflow state to the database.\n"
+          "       us_reporter_historical --capture --autoflow-id ID [--investigator-id ID] --output-dir DIR [--keep-work]\n"
+          "       us_reporter_historical --version\n"
+          "Generates the historical report of one completed run from its autoflowHistory ID, or with --capture\n"
+          "captures the report input (bundle/, bundle.tar, results.json) of a live run at its report stage that\n"
+          "awaits custom report input.\n"
+          "The database password comes from US_MASTER_PASSWORD. The program never writes to the database.\n"
           "Prints one JSON object on standard output; the exit status is 0 only if the outputs were produced with no failure.";
 }
+
+// Run types the reporter's report stage handles headless
+const QStringList report_run_types{ "VELOCITY", "VELOCITY-MWL", "ABDE" };
 } // namespace
 
 void US_ReporterHistorical::note_stage( const QString& stage )
@@ -108,9 +116,18 @@ int US_ReporterHistorical::parse( const QStringList& args, US_ReporterHistorical
          message = usage();
          return 0;
       }
+      if ( arg == "--version" )
+      {
+         message = QString::fromUtf8( QJsonDocument( version() ).toJson( QJsonDocument::Compact ) );
+         return 0;
+      }
       if ( arg == "--keep-work" )
       {
          options.keep_work = true;
+      }
+      else if ( arg == "--capture" )
+      {
+         options.capture = true;
       }
       else if ( ( arg == "--autoflow-id" || arg == "--investigator-id" || arg == "--output-dir" ) && ii + 1 < args.size() )
       {
@@ -136,12 +153,88 @@ int US_ReporterHistorical::parse( const QStringList& args, US_ReporterHistorical
       }
    }
 
-   if ( options.autoflow_id == 0 || options.investigator_id == 0 || options.output_dir.isEmpty() )
+   if ( options.capture && ( options.autoflow_id == 0 || options.output_dir.isEmpty() ) )
+   {
+      message = "--capture needs --autoflow-id and --output-dir\n" + usage();
+      return 2;
+   }
+   if ( !options.capture && ( options.autoflow_id == 0 || options.investigator_id == 0 || options.output_dir.isEmpty() ) )
    {
       message = "--autoflow-id, --investigator-id and --output-dir are required\n" + usage();
       return 2;
    }
    return -1;
+}
+
+QJsonObject US_ReporterHistorical::version()
+{
+   return QJsonObject{ { "program", "us_reporter_historical" },
+                       { "version", QString( US_Version ) },
+                       { "api", api },
+                       { "historical_run_types", QJsonArray::fromStringList( report_run_types ) },
+                       { "capture_run_types", QJsonArray::fromStringList( report_run_types ) },
+                       { "bundle_format", US_GmpReportBundle::formatVersion } };
+}
+
+int US_ReporterHistorical::capture( const US_ReporterHistoricalOptions& options, QJsonObject& result )
+{
+   US_ReporterHistoricalOptions capture_options = options;
+   capture_options.capture                      = true;
+   return run( capture_options, result );
+}
+
+// The captured bundle, its tar archive and the results, moved from the work directory to the output directory
+void US_ReporterHistorical::capture_outputs( US_ReporterGMP* reporter, const QString& work, const QDir& out, QJsonArray& failures,
+                                             QJsonObject& files, QJsonObject& captured )
+{
+   const QString bundle_work = QDir( work ).absoluteFilePath( "bundle" );
+   if ( reporter->custom_template_version <= 0 || !QFileInfo::exists( bundle_work + "/bundle.json" ) )
+   {
+      failures.append( QJsonObject{ { "kind", "no_output" }, { "file", "bundle/bundle.json" } } );
+      return;
+   }
+   if ( reporter->report_results_json.isEmpty() )
+   {
+      failures.append( QJsonObject{ { "kind", "no_output" }, { "file", "results.json" } } );
+      return;
+   }
+   QString    error;
+   QByteArray archive;
+   if ( !QDir().rename( bundle_work, out.absoluteFilePath( "bundle" ) ) )
+   {
+      failures.append( QJsonObject{ { "kind", "write" }, { "file", out.absoluteFilePath( "bundle" ) } } );
+      return;
+   }
+   const QString bundle_dir = out.absoluteFilePath( "bundle" );
+   const QByteArray digest  = US_GmpReportBundle::digest( bundle_dir, error );
+   if ( digest.isEmpty() || !US_GmpReportBundle::pack( bundle_dir, archive, error ) )
+   {
+      failures.append( QJsonObject{ { "kind", "bundle" }, { "detail", error } } );
+      return;
+   }
+   for ( const auto& item : { qMakePair( QString( "bundle.tar" ), archive ), qMakePair( QString( "results.json" ), reporter->report_results_json ) } )
+   {
+      QFile file( out.absoluteFilePath( item.first ) );
+      if ( !file.open( QIODevice::WriteOnly ) || file.write( item.second ) != item.second.size() || !file.flush() )
+      {
+         failures.append( QJsonObject{ { "kind", "write" }, { "file", file.fileName() } } );
+         return;
+      }
+   }
+   files["bundle_dir"]   = "bundle";
+   files["bundle_tar"]   = "bundle.tar";
+   files["results_json"] = "results.json";
+   captured = QJsonObject{ { "bundle_sha256", US_ReportResults::sha256( archive ) },
+                           { "bundle_digest", QString::fromLatin1( digest ) },
+                           { "results_sha256", US_ReportResults::sha256( reporter->report_results_json ) },
+                           { "bundle_bytes", archive.size() },
+                           { "template_version_id", reporter->custom_template_version },
+                           { "expected_input_id", reporter->custom_input_id },
+                           { "state", reporter->custom_state },
+                           { "run_name", reporter->FullRunName_auto },
+                           { "protocol_name", reporter->ProtocolName_auto },
+                           { "experiment_type", reporter->expType },
+                           { "capture_version", QString( "us_reporter_historical %1" ).arg( US_Version ) } };
 }
 
 QJsonObject US_ReporterHistorical::missing_input( const QString& input, const QString& detail )
@@ -181,12 +274,14 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
    QJsonObject files;
    const QDir  out( QDir::cleanPath( QDir::current().absoluteFilePath( options.output_dir ) ) );
    const QString work = out.absoluteFilePath( "work" );
+   const QString mode = options.capture ? "capture" : "historical";
+   QJsonObject   captured;
 
    // A directory that already holds files may hold another run's report; nothing is adopted or removed
    if ( out.exists() && !out.entryList( QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden ).isEmpty() )
    {
       failures.append( QJsonObject{ { "kind", "output_dir_not_empty" }, { "file", out.absolutePath() } } );
-      result = QJsonObject{ { "status", "failed" }, { "autoflow_id", options.autoflow_id }, { "failures", failures } };
+      result = QJsonObject{ { "status", "failed" }, { "mode", mode }, { "autoflow_id", options.autoflow_id }, { "failures", failures } };
       return 1;
    }
 
@@ -199,12 +294,15 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
    if ( !made )
    {
       failures.append( QJsonObject{ { "kind", "write" }, { "file", out.absolutePath() } } );
-      result = QJsonObject{ { "status", "failed" }, { "autoflow_id", options.autoflow_id }, { "failures", failures } };
+      result = QJsonObject{ { "status", "failed" }, { "mode", mode }, { "autoflow_id", options.autoflow_id }, { "failures", failures } };
       return 1;
    }
 
    US_Settings::set_workBaseDir_override( work );
-   US_Settings::set_us_inv_ID_override( options.investigator_id );
+   if ( options.investigator_id > 0 )
+   {
+      US_Settings::set_us_inv_ID_override( options.investigator_id );
+   }
    US_Settings::set_default_data_location_override( 1 ); // database
    US_DB2::setReadLog( true );
 
@@ -212,14 +310,22 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
       QWidget host;
       auto*   reporter = new US_ReporterGMP( QString( "AUTO" ) );
       reporter->setParent( &host, Qt::Widget );
-      reporter->enable_historical();
+      if ( options.capture )
+      {
+         reporter->enable_capture();
+      }
+      else
+      {
+         reporter->enable_historical();
+      }
 
       QMap<QString, QString> details = reporter->read_autoflow_record( options.autoflow_id );
       if ( !reporter->historical_failed() )
       {
          if ( details.value( "protocolName" ).isEmpty() )
          {
-            failures.append( missing_input( "autoflow_history_record", QString::number( options.autoflow_id ) ) );
+            failures.append( missing_input( options.capture ? "autoflow_record" : "autoflow_history_record",
+                                            QString::number( options.autoflow_id ) ) );
          }
          else if ( details.value( "experimentName" ).contains( '/' ) || details.value( "experimentName" ).contains( '\\' )
                    || details.value( "experimentName" ).contains( ".." ) || details.value( "experimentName" ).isEmpty() )
@@ -227,17 +333,36 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
             // The report directory is named from the run name
             failures.append( QJsonObject{ { "kind", "unsafe_run_name" }, { "run_name", details.value( "experimentName" ) } } );
          }
-         else if ( details.value( "invID_passed" ).toInt() != options.investigator_id )
+         else if ( options.investigator_id > 0 && details.value( "invID_passed" ).toInt() != options.investigator_id )
          {
             // The catalogues and models are looked up by investigator; a different one would change the report silently
             failures.append( QJsonObject{ { "kind", "investigator_mismatch" },
                                           { "requested_id", options.investigator_id },
                                           { "run_record_id", details.value( "invID_passed" ).toInt() } } );
          }
-         else if ( !QStringList{ "VELOCITY", "VELOCITY-MWL", "ABDE" }.contains( details.value( "expType" ) ) )
+         else if ( !report_run_types.contains( details.value( "expType" ) ) )
          {
             failures.append( QJsonObject{ { "kind", "unsupported" }, { "experiment_type", details.value( "expType" ) } } );
          }
+         else if ( options.capture && details.value( "status" ) != "REPORT" )
+         {
+            failures.append( QJsonObject{ { "kind", "not_at_report_stage" }, { "stage", details.value( "status" ) } } );
+         }
+      }
+
+      // A capture is only for a run whose pinned custom layout awaits its input
+      if ( options.capture && failures.isEmpty() && !reporter->historical_failed() )
+      {
+         US_Settings::set_us_inv_ID_override( details.value( "invID_passed" ).toInt() );
+         reporter->AutoflowID_auto = QString::number( options.autoflow_id );
+         reporter->read_custom_report_state();
+         if ( reporter->custom_template_version <= 0 )
+         {
+            failures.append( QJsonObject{ { "kind", "not_awaiting_custom_input" },
+                                          { "state", reporter->custom_state.isEmpty() ? QString( "unreadable" )
+                                                                                      : reporter->custom_state } } );
+         }
+         reporter->report_bundle_dir = QDir( work ).absoluteFilePath( "bundle" );
       }
 
       if ( failures.isEmpty() && !reporter->historical_failed() )
@@ -269,7 +394,14 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
       const QString run_dir = US_Settings::reportDir() + "/" + reporter->runName + "-run" + reporter->runID;
       const QString pdf     = reporter->filePath;
       const QString results = run_dir + "/results.json";
-      if ( failures.isEmpty() )
+      if ( options.capture )
+      {
+         if ( failures.isEmpty() )
+         {
+            capture_outputs( reporter, work, out, failures, files, captured );
+         }
+      }
+      else if ( failures.isEmpty() )
       {
          if ( pdf.isEmpty() || !QFileInfo::exists( pdf ) )
          {
@@ -281,7 +413,7 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          }
       }
 
-      if ( failures.isEmpty() )
+      if ( failures.isEmpty() && !options.capture )
       {
          out.mkpath( "plots" );
          QFile::remove( out.absoluteFilePath( "report.pdf" ) );
@@ -314,7 +446,8 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
       }
 
       manifest = QJsonObject{
-         { "autoflow_history_id", options.autoflow_id },
+         { options.capture ? "autoflow_id" : "autoflow_history_id", options.autoflow_id },
+         { "mode", mode },
          { "generator", QJsonObject{ { "program", "us_reporter_historical" }, { "version", QString( US_Version ) } } },
          { "run",
            QJsonObject{ { "run_id", reporter->runID },
@@ -361,8 +494,12 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
       files["results_sha256"] = sha256_of_file( out.absoluteFilePath( "results.json" ) );
       manifest["results_sha256"] = files["results_sha256"];
    }
+   if ( !captured.isEmpty() )
+   {
+      manifest["capture"] = captured;
+   }
    QJsonObject hashes;
-   for ( const QString& name : { "report.pdf", "results.json" } )
+   for ( const QString& name : { "report.pdf", "results.json", "bundle.tar" } )
    {
       if ( QFileInfo::exists( out.absoluteFilePath( name ) ) )
       {
@@ -390,9 +527,14 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
    }
 
    result = QJsonObject{ { "status", failures.isEmpty() ? "ok" : "failed" },
+                         { "mode", mode },
                          { "autoflow_id", options.autoflow_id },
                          { "output_dir", out.absolutePath() },
                          { "files", files },
                          { "failures", failures } };
+   if ( options.capture && failures.isEmpty() )
+   {
+      result["capture"] = captured;
+   }
    return failures.isEmpty() ? 0 : 1;
 }
