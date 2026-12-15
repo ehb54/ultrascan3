@@ -40,7 +40,7 @@ class US_ReporterHistorical
       static QJsonObject version();
 
       //! Version of the command line and result line
-      static const int api = 2;
+      static constexpr int api = 2;
 
       //! \brief A failure of the kind "missing_input" for \a input.
       static QJsonArray  db_reads();

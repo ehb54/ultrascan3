@@ -1269,7 +1269,7 @@ void US_DB2::query( const QStringList& arguments )
                hash.addData( QByteArray::number( length ) + ":" );
                if ( length > 0 )
                {
-                  hash.addData( row[ ii ], (int) length );
+                  hash.addData( QByteArray::fromRawData( row[ ii ], (int) length ) );
                }
             }
             rows++;
