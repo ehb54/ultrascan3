@@ -102,8 +102,9 @@ class US_auditTrailGMP : public US_Widgets
 
         //! \brief Read the autoflow GMP report eSign record.
         //! \param id The ID of the eSign record.
+        //! \param db Optional open connection to reuse (a new one is opened when null).
         //! \return A map containing the details of the eSign record.
-        QMap<QString, QString> read_autoflowGMPReportEsign_record(QString id);
+        QMap<QString, QString> read_autoflowGMPReportEsign_record(QString id, IUS_DB2* db = nullptr);
 
         //! \brief Initialize the auto panel.
         //! \param details The details map for initialization.

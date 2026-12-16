@@ -408,7 +408,7 @@ int US_auditTrailGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDBd
       QStringList gmpreportentry;
 
       //check if report has assigned operator(s) & reviewer(s)
-      QMap< QString, QString > eSign = read_autoflowGMPReportEsign_record( row.autoflowHistoryID );
+      QMap< QString, QString > eSign = read_autoflowGMPReportEsign_record( row.autoflowHistoryID, db );
       QString operatorListJson  = eSign[ "operatorListJson" ];
       QString reviewersListJson = eSign[ "reviewersListJson" ];
       QString approversListJson = eSign[ "approversListJson" ];
@@ -463,11 +463,14 @@ int US_auditTrailGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDBd
 
 
 //read eSign GMP record for assigned oper(s) && rev(s) && status
-QMap< QString, QString> US_auditTrailGMP::read_autoflowGMPReportEsign_record( QString aID)
+QMap< QString, QString> US_auditTrailGMP::read_autoflowGMPReportEsign_record( QString aID, IUS_DB2* db_in )
 {
   QMap< QString, QString> eSign_record;
 
-  auto                    db = US_DBProvider::open( this );
+  // Use the caller's connection when given (the report list calls this once per report: opening a new
+  // connection for each of them was the main reason the list was slow); otherwise open (and close) our own.
+  auto     db_own = db_in ? decltype( US_DBProvider::open( this ) )() : US_DBProvider::open( this );
+  IUS_DB2* db     = db_in ? db_in : db_own.get();
 
   if ( db->lastErrno() != US_DB2::OK )
     {
