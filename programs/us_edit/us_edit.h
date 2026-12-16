@@ -520,6 +520,8 @@ class US_Edit : public US_Widgets
       void set_meniscus      ( void );
       void set_airGap        ( void );
       void set_dataRange     ( void );
+      void manual_data_start ( void );   // Data Start field edited by the user
+      void manual_data_end   ( void );   // Top/Bottom (data end) field edited by the user
       void set_plateau       ( void );
       void set_linear_baseline_corr( void );
       void mouse             ( const QPointF& );
@@ -586,6 +588,8 @@ class US_Edit : public US_Widgets
       int  apply_edits       ( US_DataIO::EditValues parameters );
       int  lambdas_by_cell   ( int = -1 );
       double radius_indexed  ( const double );
+      void   apply_manual_range( bool );   // validate/apply a typed Data Start (true) or Data End (false)
+      bool   manual_range_busy = false;    // guards against re-entry (message box -> focus change)
                              
       QString      indent       ( int );
 
