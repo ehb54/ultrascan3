@@ -9,6 +9,7 @@
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPrinter>
+#include <QRegularExpression>
 #include <QTimer>
 
 #include <memory>
@@ -6996,6 +6997,37 @@ int edit_id_from_model_guid( IUS_DB2* db, const QString& modelGuid )
 
    return db->value( 0 ).toInt();
 }
+
+//! Newest edit of a run for one cell/channel (any wavelength: the edits apply to the whole
+//! channel), from the same query US_EditedDataLoaders::loadAutoflow() uses
+//! (get_editedDataFilenamesIDs: filename, editID, rawDataID, date).
+int latest_edit_id_for_channel( IUS_DB2* db, const QString& runID, const QString& cell, const QString& channel )
+{
+   QStringList qry;
+   qry << "get_editedDataFilenamesIDs" << runID;
+   db->query( qry );
+
+   if ( db->lastErrno() != IUS_DB2::OK )
+      return 0;
+
+   // e.g. "<run>.<edit label>.RI.2.A.260.xml": ".2.A."
+   const QRegularExpression re( "\\." + QRegularExpression::escape( cell ) + "\\." + QRegularExpression::escape( channel ) + "\\." );
+   QDateTime                newest;
+   int                      editID = 0;
+
+   while ( db->next() )
+   {
+      const QDateTime date = db->value( 3 ).toDateTime();
+
+      if ( re.match( db->value( 0 ).toString() ).hasMatch() && ( ! newest.isValid() || date > newest ) )
+      {
+         newest = date;
+         editID = db->value( 1 ).toInt();
+      }
+   }
+
+   return editID;
+}
 } // namespace
 
 //output HTML string for user interactions
@@ -7643,6 +7675,23 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
                                                 ? edit_id_from_model_guid( db_edit.get(), guids.first().trimmed() )
                                                 : 0;
                   entries << EditEntry{ tr( "Channel: " ) + chan_tag.left( chan_tag.size() - 1 ) + " / " + chan_tag.right( 1 ), editID };
+               }
+            }
+         }
+         else if ( expType == "ABDE" )
+         {
+            // Same situation as VELOCITY-MWL (no triple list, no models): ABDE data is RI only and
+            // its edits apply to a whole channel, so look up the newest edit of each ABDE channel.
+            if ( ! isIP )
+            {
+               const QString runID_edit = get_filename( "0.A.0" ); // not an Interference triple -> RI run ID
+
+               for ( const QString& chan_tag : abde_channList )
+               {
+                  const QString cell    = chan_tag.left( chan_tag.size() - 1 );
+                  const QString channel = chan_tag.right( 1 );
+                  const int     editID  = dbOk ? latest_edit_id_for_channel( db_edit.get(), runID_edit, cell, channel ) : 0;
+                  entries << EditEntry{ tr( "Channel: " ) + cell + " / " + channel, editID };
                }
             }
          }
