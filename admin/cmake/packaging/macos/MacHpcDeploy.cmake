@@ -12,7 +12,6 @@
 # Does NOT include:
 #   - 'us' GUI launcher or any .app GUI bundles
 #   - Qt Assistant or help docs
-#   - desktop LaunchDaemon
 #   - plugins tree (headless executables don't need platform plugins)
 #
 # Layout:

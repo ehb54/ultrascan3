@@ -5,7 +5,7 @@
 #
 # Responsibilities:
 #   1. Create the install log (idempotent).
-#   2. Stop and unload the existing LaunchDaemon if present (upgrade-safe).
+#   2. Retire the legacy UltraScan shared-memory job during upgrades.
 #
 # Guarantees:
 #   - Never removes /Applications/UltraScan3 (payload handles merge/overwrite).
@@ -50,43 +50,31 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Stop and unload the LaunchDaemon if it is already registered.
-#
-# Strategy:
-#   1. Try modern `launchctl bootout system <plist>` (macOS 10.11+).
-#      This is the correct API for the new XPC service domain model.
-#   2. Fall back to `launchctl unload -w <plist>` for macOS 10.10 and
-#      older (kept for completeness; UltraScan3 targets 10.15+).
-#   3. Both calls are best-effort — a non-zero exit means the daemon was
-#      not loaded, which is fine on a fresh install.
-#
-# We do NOT remove the plist here; that is the payload's job.
-# ---------------------------------------------------------------------------
-if [ -f "$DAEMON_PLIST" ]; then
-    log "Existing LaunchDaemon plist found: $DAEMON_PLIST"
-    log "Attempting graceful daemon shutdown before upgrade ..."
-
-    if /bin/launchctl bootout system "$DAEMON_PLIST" >>"$LOG" 2>&1; then
-        log "  launchctl bootout system — succeeded"
-    else
-        _bootout_rc=$?
-        log "  launchctl bootout returned ${_bootout_rc} (daemon may not be loaded — OK)"
-        log "  Attempting legacy fallback: launchctl unload ..."
-        /bin/launchctl unload -w "$DAEMON_PLIST" >>"$LOG" 2>&1 || true
-        log "  launchctl unload — complete (errors above are non-fatal)"
-    fi
-else
-    log "No existing LaunchDaemon plist found — this is a fresh install"
+# The distribution only permits the startup volume. Never act on the live
+# system when invoked for a different target.
+if [ "${3:-/}" != "/" ]; then
+    log "ERROR: unsupported target volume $3"
+    exit 1
 fi
 
-# ---------------------------------------------------------------------------
-# Intentionally do NOT touch /Applications/UltraScan3.
-# The installer payload will merge/overwrite files as needed.
-# Removing the directory here would cause data loss for users who store
-# configuration files inside the application tree.
-# ---------------------------------------------------------------------------
-log "Leaving /Applications/UltraScan3 intact (payload will overwrite)"
-log "------------------------------------------------------------"
-log "preinstall complete — proceeding to payload installation"
-log "============================================================"
-exit 0
+# A job may still be registered after the plist has disappeared. Conversely,
+# the installer may find a plist for a job that was never loaded.
+if /bin/launchctl print "system/$DAEMON_LABEL" >/dev/null 2>&1; then
+    log "Unloading legacy $DAEMON_LABEL job"
+    /bin/launchctl bootout "system/$DAEMON_LABEL" >>"$LOG" 2>&1
+else
+    status=$?
+    # launchctl returns 113 (service not found) for an absent job.
+    if [ "$status" -ne 113 ]; then
+        log "ERROR: cannot determine $DAEMON_LABEL status ($status)"
+        exit 1
+    fi
+fi
+
+if [ -f "$DAEMON_PLIST" ]; then
+    log "Removing legacy $DAEMON_PLIST"
+    /bin/rm -f "$DAEMON_PLIST"
+fi
+
+# Leave live kernel limits alone. Other applications may depend on them.
+log "preinstall complete"

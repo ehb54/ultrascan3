@@ -110,8 +110,7 @@ endif()
 # Step 1 — Prepare build-tree working directories
 # Step 2 — Stage pkgroot:
 #              pkgroot/Applications/UltraScan3/   ← from deploy_macos staging dir
-#              pkgroot/Library/LaunchDaemons/      ← from pkg/macos source
-# Step 3 — Prepare scripts/ dir with preinstall + postinstall
+# Step 3 — Prepare scripts/ dir with preinstall
 # Step 4 — Prepare resources/ dir with Welcome.txt + License.txt
 # Step 5 — pkgbuild → component package
 # Step 6 — productbuild → final installer PKG
@@ -122,20 +121,17 @@ add_custom_target(package_macos_pkg
     # ------------------------------------------------------------------
     # 1. Create working directories
     # ------------------------------------------------------------------
+    # Discard obsolete payloads and installer hooks from incremental builds.
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${_PKG_ROOT}" "${_PKG_SCRIPTS_DIR}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_PKG_ROOT}/Applications"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${_PKG_ROOT}/Library/LaunchDaemons"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_PKG_SCRIPTS_DIR}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${_PKG_RESOURCES_DIR}"
 
     # ------------------------------------------------------------------
     # 2a. Populate pkgroot/Applications/UltraScan3/ from deploy_macos
-    #     staging tree (_stage/UltraScan3/).  We use rsync to merge rather
-    #     than a plain copy — this handles incremental rebuilds correctly
-    #     and preserves executable permissions on .app bundles.
+    #     staging tree, preserving executable permissions on app bundles.
     # ------------------------------------------------------------------
-    COMMAND ${CMAKE_COMMAND} -E remove_directory
-            "${_PKG_ROOT}/Applications/UltraScan3"
-        COMMAND rsync -a --delete
+    COMMAND rsync -a
         --exclude='.DS_Store'
         --exclude='._*'
         --exclude='**/.DS_Store'
@@ -144,15 +140,7 @@ add_custom_target(package_macos_pkg
         "${_PKG_ROOT}/Applications/UltraScan3/"
 
     # ------------------------------------------------------------------
-    # 2b. Stage the LaunchDaemon plist into pkgroot so pkgbuild installs
-    #     it at /Library/LaunchDaemons/ultrascan_sysctl.plist
-    # ------------------------------------------------------------------
-    COMMAND ${CMAKE_COMMAND} -E copy
-            "${_PKG_SRC_DIR}/ultrascan_sysctl.plist"
-            "${_PKG_ROOT}/Library/LaunchDaemons/ultrascan_sysctl.plist"
-
-    # ------------------------------------------------------------------
-    # 2c. Stage uninstall.sh into the application root so users have a
+    # 2b. Stage uninstall.sh into the application root so users have a
     #     supported removal path after installation.
     #     Installed at: /Applications/UltraScan3/uninstall.sh
     # ------------------------------------------------------------------
@@ -163,19 +151,12 @@ add_custom_target(package_macos_pkg
             "${_PKG_ROOT}/Applications/UltraScan3/uninstall.sh"
 
     # ------------------------------------------------------------------
-    # 3. Copy installer scripts (pkgbuild requires them executable).
-    #    CMake's file(COPY) preserves permissions; E copy does not on all
-    #    platforms so we use a cmake -P script-style copy then chmod.
+    # 3. Stage the upgrade cleanup hook.
     # ------------------------------------------------------------------
     COMMAND ${CMAKE_COMMAND} -E copy
             "${_PKG_SRC_DIR}/preinstall"
             "${_PKG_SCRIPTS_DIR}/preinstall"
-    COMMAND ${CMAKE_COMMAND} -E copy
-            "${_PKG_SRC_DIR}/postinstall"
-            "${_PKG_SCRIPTS_DIR}/postinstall"
-    COMMAND chmod 0755
-            "${_PKG_SCRIPTS_DIR}/preinstall"
-            "${_PKG_SCRIPTS_DIR}/postinstall"
+    COMMAND chmod 0755 "${_PKG_SCRIPTS_DIR}/preinstall"
 
     # ------------------------------------------------------------------
     # 4. Prepare resources for productbuild UI screens.
@@ -199,7 +180,7 @@ add_custom_target(package_macos_pkg
     #                    become absolute install paths.
     #    --identifier    Reverse-DNS bundle ID (matches receipt, uninstall).
     #    --version       Stamped into the receipt; used by Software Update.
-    #    --scripts       Directory containing preinstall / postinstall.
+    #    --scripts       Directory containing preinstall.
     #    --install-location /  Belt-and-suspenders: also locks install root.
     # ------------------------------------------------------------------
     COMMAND ${CMAKE_COMMAND} -E remove -f "${_COMPONENT_PKG}"
