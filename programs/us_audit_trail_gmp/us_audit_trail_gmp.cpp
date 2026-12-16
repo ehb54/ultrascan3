@@ -2016,7 +2016,7 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      genL->setContentsMargins( 20, 10, 20, 15 );
 
      QHBoxLayout* genL_sec_row = new QHBoxLayout();
-	  genL_sec_row->setSpacing        ( 2 );
+     genL_sec_row->setSpacing        ( 2 );
 	  genL_sec_row->setContentsMargins( 20, 10, 20, 15 );
 	  
 	  QVBoxLayout* genL_v_rows = new QVBoxLayout();
@@ -2081,7 +2081,7 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 
 	  //TimeStamp
 	  QGridLayout* genL3  = new QGridLayout();
-	  QVBoxLayout* genL31 = new QVBoxLayout();
+     QVBoxLayout* genL31 = new QVBoxLayout();
 
      QLabel*      lb_ts = us_label( tr( "Edit Profile:" ) );
      lb_ts->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
@@ -2091,7 +2091,7 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      row = 0;
      genL3->addWidget( lb_ts, row++, 0, 1, 6 );
      genL3->addWidget( lb_ts1, row, 1, 1, 2 );
-     genL3 -> addWidget( le_ts1,     row++,   3,  1,  3  );
+     genL3->addWidget( le_ts1, row++, 3, 1, 3 );
 
      for ( const QStringList& ee : edit_entries )
      {
@@ -2119,8 +2119,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      //Comment
      QGridLayout* genL4  = new QGridLayout();
      QVBoxLayout* genL41 = new QVBoxLayout();
-	  
-	  QLabel* lb_comm         = us_label( tr("Comment when Saved:") );
+
+     QLabel* lb_comm         = us_label( tr("Comment when Saved:") );
 	  lb_comm->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
 	  QLabel* lb_comm1        = us_label( tr("Comment:") );
 
