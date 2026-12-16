@@ -7641,7 +7641,7 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
       for ( mp = status_map[ "Meniscus" ].begin(); mp != status_map[ "Meniscus" ].end(); ++mp )
 	{
 	  QString val_str   = mp.value();
-	  QString chann_str = mp.key();
+     QString       chann_str = mp.key();
 
      // Skip channels dropped at 3. IMPORT and, for ABDE, channels not processed by ABDE
      const QString chan_tag_m = QString( mp.key() ).remove( " / " ).remove( " " ); // "3 / B" -> "3B"
@@ -7665,7 +7665,9 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
         QString menisc_val;
         if ( mwl_abde )
+        {
            menisc_val = QString::number( abde_menisc[chann_str.replace( " / ", "" )] );
+        }
         else
         {
            QString chann_swl = chann_str.split( " / " )[0] + chann_str.split( " / " )[1];
@@ -7673,9 +7675,9 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
         }
 
         val_str = "manual;  Meniscus Value: " + menisc_val;
-	    }
-	  
-	  html_assembled += tr(
+     }
+
+     html_assembled += tr(
 			       "<tr>"
 			       "<td> Channel:  %1 </td>"
 			       "<td> Type:     %2 </td>"

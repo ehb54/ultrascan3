@@ -2011,8 +2011,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
         editProfileEntries( im.key(), status_map, ( im.key() == "IP" ) ? importIPJson : importRIJson );
 
      //GUI
-     QHBoxLayout* genL   = new QHBoxLayout();
-	  genL->setSpacing        ( 2 );
+     QHBoxLayout* genL = new QHBoxLayout();
+     genL->setSpacing        ( 2 );
 	  genL->setContentsMargins( 20, 10, 20, 15 );
 	  
 	  QHBoxLayout* genL_sec_row = new QHBoxLayout();
@@ -2088,8 +2088,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      QLabel*    lb_ts1 = us_label( tr( "Saved on:" ) );
      QLineEdit* le_ts1 = us_lineedit( data_types_edit_ts[im.key()] + " (UTC)", 0, true );
 
-     row=0;
-	  genL3 -> addWidget( lb_ts,      row++,   0,  1,  6  );
+     row = 0;
+     genL3 -> addWidget( lb_ts,      row++,   0,  1,  6  );
 	  genL3 -> addWidget( lb_ts1,     row,     1,  1,  2  );
 	  genL3 -> addWidget( le_ts1,     row++,   3,  1,  3  );
 
@@ -2113,10 +2113,10 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      }
 
      genL31->addLayout( genL3 );
-     genL31 -> addStretch();
-	  
-	  
-	  //Comment
+     genL31->addStretch();
+
+
+     //Comment
 	  QGridLayout* genL4  = new QGridLayout();
 	  QVBoxLayout* genL41 = new QVBoxLayout();
 	  
