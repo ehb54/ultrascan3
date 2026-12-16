@@ -14,6 +14,7 @@
 #include "us_audit_trail_gmp.h"
 #include "us_constants.h"
 #include "us_gui_settings.h"
+#include "us_ana_profile_load_gui.h"
 #include "us_gui_util.h"
 #include "us_model.h"
 #include <QJsonArray>
@@ -566,6 +567,8 @@ void US_auditTrailGMP::initPanel_auto( QMap < QString, QString > & protocol_deta
 
   //run file name(s): used to find the edit records
   runFileName       = protocol_details["filename"];
+  protocolNameRun   = protocol_details["protocolName"];
+  invIDRun          = protocol_details["invID_passed"].toInt();
   
   //init HTML
   initHTML();
@@ -826,6 +829,70 @@ EditProfileValues read_edit_profile_values( IUS_DB2* db, int editID )
 
    vals.valid = haveMeniscus && haveRange && ! xml.hasError();
    return vals;
+}
+
+//! ABDE (MWL deconvolution) channel -> {"Analyte #1:":description, ..., "Buffer:":description}, read
+//! from the run protocol's solution of that channel (same lookup as the GMP report / Analysis stage:
+//! US_Norm_Profile::get_channels_analytes_mwl_abde). Empty for channels that are not MWL-deconvoluted.
+QMap< QString, QString > abde_channel_analytes( US_RunProtocol& proto, IUS_DB2* db, const QString& abde_channame )
+{
+   QMap< QString, QString > analytes_buffer_map;
+
+   for ( int ii = 0; ii < proto.rpRange.nranges; ii++ )
+   {
+      QString channel_s = proto.rpRange.chrngs[ ii ].channel.split( "," )[ 0 ].trimmed();
+      channel_s.replace( " / ", "" );
+
+      if ( channel_s != abde_channame )
+         continue;
+
+      const int  nwavl      = proto.rpRange.chrngs[ ii ].wvlens.count();
+      const bool buff_req   = proto.rpRange.chrngs[ ii ].abde_buffer_spectrum;
+      const bool mwl_deconv = proto.rpRange.chrngs[ ii ].abde_mwl_deconvolution;
+
+      if ( nwavl > 1  &&  mwl_deconv )
+      {
+         US_Solution solution;
+
+         if ( solution.readFromDB( proto.rpSolut.chsols[ ii ].sol_id.toInt(), db ) != US_DB2::OK )
+            return analytes_buffer_map;
+
+         for ( int i = 0; i < solution.analyteInfo.size(); ++i )
+            analytes_buffer_map[ "Analyte #" + QString::number( i + 1 ) + ":" ] = solution.analyteInfo[ i ].analyte.description;
+
+         if ( buff_req )
+            analytes_buffer_map[ "Buffer:" ] = solution.buffer.description;
+      }
+   }
+
+   return analytes_buffer_map;
+}
+
+//! Lowercased letters/digits only: names that differ just by the separators substituted for filename safety compare equal
+QString abde_normalize_for_match( const QString& str )
+{
+   QString out;
+
+   for ( const QChar c : str )
+      if ( c.isLetterOrNumber() )
+         out += c.toLower();
+
+   return out;
+}
+
+//! Readable analyte description matching a sanitized sample key (key itself if there is no match)
+QString abde_prettify_sample_name( const QMap< QString, QString >& analytes, const QString& sample_key )
+{
+   const QString target = abde_normalize_for_match( sample_key );
+
+   if ( target.isEmpty() )
+      return sample_key;
+
+   for ( auto it = analytes.constBegin(); it != analytes.constEnd(); ++it )
+      if ( it.key().startsWith( "Analyte #" )  &&  abde_normalize_for_match( it.value() ) == target )
+         return it.value();
+
+   return sample_key;
 }
 
 //! Edit ID the models of a triple were fitted to (VELOCITY): get_modelAnalysisInfo returns the
@@ -2318,10 +2385,105 @@ void US_auditTrailGMP::user_interactions_analysis_abde( QString name, QString an
   genL31 -> addLayout( genL3);
   genL31 -> addStretch();
   
+  // Signals the user selected (Save Profiles dialog) for the Report's Integration Results:
+  // autoflowAnalysisABDE.xnorms_percents JSON -> per channel "selected_signals" (chosen) and
+  // "percents" keys (available). A channel without "selected_signals" = older run: every signal shown.
+  QString signals_txt;
+  QString signals_html;
+  {
+    auto db_sg = US_DBProvider::open();
+
+    if ( db_sg->lastErrno() == US_DB2::OK )
+      {
+	// Run protocol: readable analyte names for the (sanitized) signal keys, as in the GMP report
+	US_RunProtocol proto;
+	const bool     haveProto = ! protocolNameRun.isEmpty()
+	                           &&  US_AnaProfileLoader::readProtocol( protocolNameRun, invIDRun, *db_sg, proto );
+
+	QStringList qry_sg;
+	qry_sg << "read_autoflowAnalysisABDE_record" << autoflowID_passed;
+	db_sg->query( qry_sg );
+
+	if ( db_sg->lastErrno() == US_DB2::OK  &&  db_sg->next() )
+	  {
+	    QJsonObject root = QJsonDocument::fromJson( db_sg->value( 2 ).toString().toUtf8() ).object();
+
+	    for ( auto it = root.constBegin(); it != root.constEnd(); ++it )
+	      {
+		if ( it.key() == "filename"  ||  it.key() == "blcorrs"  ||  ! it.value().isObject() )
+		  continue;   // not a channel
+
+		QJsonObject co = it.value().toObject();
+		QStringList s_all;
+		QJsonObject pobj = co.value( "percents" ).toObject();
+
+		for ( auto pi = pobj.constBegin(); pi != pobj.constEnd(); ++pi )
+		  if ( pi.value().isObject() )   // new (per-sample) format only
+		    s_all << pi.key();
+
+		QString line;
+
+		if ( co.contains( "selected_signals" ) )
+		  {
+		    // pretty analyte names (MWL only; falls back to the sanitized key)
+		    QMap< QString, QString > pretty;
+
+		    if ( haveProto )
+		      pretty = abde_channel_analytes( proto, db_sg.get(), it.key() );
+
+		    QStringList s_sel;
+		    QJsonArray  a1 = co.value( "selected_signals" ).toArray();
+
+		    for ( int k = 0; k < a1.size(); ++k )
+		      s_sel << abde_prettify_sample_name( pretty, a1[ k ].toString() );
+
+		    QStringList s_all_p;
+
+		    for ( int k = 0; k < s_all.size(); ++k )
+		      s_all_p << abde_prettify_sample_name( pretty, s_all[ k ] );
+
+		    line = it.key() + ": " + s_sel.join( ", " );
+
+		    if ( ! s_all_p.isEmpty() )
+		      line += "  (of " + s_all_p.join( ", " ) + ")";
+		  }
+		else
+		  line = it.key() + ": " + tr( "no selection recorded (all signals shown)" );
+
+		signals_txt  += line.toHtmlEscaped() + "<br>";
+		signals_html += "<tr><td>" + line.toHtmlEscaped() + "</td></tr>";
+	      }
+	  }
+      }
+  }
+
+  QGridLayout* genL4  = new QGridLayout();
+  QVBoxLayout* genL41 = new QVBoxLayout();
+
+  if ( ! signals_html.isEmpty() )
+    {
+      QLabel*    lb_sig = us_label( tr( "Signals Selected for Report (Integration Results):" ) );
+      lb_sig->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+      QTextEdit* te_sig = us_textedit();
+      te_sig->setFixedHeight( RowHeight * 3 );
+      te_sig->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
+      us_setReadOnly( te_sig, true );
+      te_sig->setHtml( signals_txt );
+
+      row = 0;
+      genL4 -> addWidget( lb_sig,   row++,   0,  1,  6  );
+      genL4 -> addWidget( te_sig,   row++,   1,  1,  5  );
+
+      genL41 -> addLayout( genL4 );
+      genL41 -> addStretch();
+    }
+
   //assemble
   genL->addLayout( genL11);
   genL->addLayout( genL21);
   genL->addLayout( genL31);
+  if ( ! signals_html.isEmpty() )
+    genL->addLayout( genL41 );
   
   //Set GroupBox
   QGroupBox *groupBox = new QGroupBox ( name );
@@ -2384,6 +2546,16 @@ void US_auditTrailGMP::user_interactions_analysis_abde( QString name, QString an
 			   )
     .arg( status_map[ "Comment" ][ "comment"] )     //1
     ;
+  if ( ! signals_html.isEmpty() )
+    html_assembled += tr( "<table style=\"margin-left:10px\">"
+			  "<caption align=left> <b><i>Signals Selected for "
+			  "Report (Integration Results): </i></b> </caption>"
+			  "</table>"
+			  "<table style=\"margin-left:25px\">"
+			  "%1"
+			  "</table>" )
+      .arg( signals_html );   //1
+
   html_assembled += tr("<hr>");
   
 }

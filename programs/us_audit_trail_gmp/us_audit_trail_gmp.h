@@ -64,6 +64,8 @@ class US_auditTrailGMP : public US_Widgets
         QString dataSource;
         QString expType;
         QString runFileName; //!< Run file name(s) of the data (used to find the edit records).
+        QString protocolNameRun; //!< Run protocol name (readable ABDE signal names).
+        int     invIDRun = 0; //!< Investigator ID of the run protocol.
 
         int RowHeight; //!< Height of the row.
         QString html_assembled; //!< Assembled HTML content.
