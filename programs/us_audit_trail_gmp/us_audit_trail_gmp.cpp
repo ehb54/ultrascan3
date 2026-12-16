@@ -2030,8 +2030,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      QLabel*      lb_email     = us_label( tr( "E-mail:" ) );
      QLabel*      lb_level     = us_label( tr( "Level:" ) );
      QLineEdit*   le_ID        = us_lineedit( status_map["Person"]["ID"], 0, true );
-     QLineEdit* le_name      = us_lineedit( status_map[ "Person" ][ "lname" ] + "," + status_map[ "Person" ][ "fname"], 0, true);
-	  QLineEdit* le_email     = us_lineedit( status_map[ "Person" ][ "email" ], 0, true);
+     QLineEdit*   le_name      = us_lineedit( status_map["Person"]["lname"] + "," + status_map["Person"]["fname"], 0, true );
+     QLineEdit* le_email     = us_lineedit( status_map[ "Person" ][ "email" ], 0, true);
 	  QLineEdit* le_level     = us_lineedit( status_map[ "Person" ][ "level" ], 0, true);
 	  
 	  QGridLayout* genL1  = new QGridLayout();
@@ -2137,9 +2137,9 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      row = 0;
      genL4->addWidget( lb_comm, row++, 0, 1, 6 );
      genL4->addWidget( lb_comm1, row, 1, 1, 2 );
-     genL4 -> addWidget( te_comm1,     row++,   3,  1,  3  );
-	  
-	  genL41 -> addLayout( genL4);
+     genL4->addWidget( te_comm1, row++, 3, 1, 3 );
+
+     genL41 -> addLayout( genL4);
 	  genL41 -> addStretch();
 
 	  //assemble
