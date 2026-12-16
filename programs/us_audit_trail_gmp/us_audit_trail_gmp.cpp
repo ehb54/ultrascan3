@@ -2020,8 +2020,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      genL_sec_row->setContentsMargins( 20, 10, 20, 15 );
 
      QVBoxLayout* genL_v_rows = new QVBoxLayout();
-     genL_v_rows->setSpacing        ( 2 );
-	  genL_v_rows->setContentsMargins( 20, 10, 20, 15 );
+     genL_v_rows->setSpacing( 2 );
+     genL_v_rows->setContentsMargins( 20, 10, 20, 15 );
 
 	  //Person
 	  QLabel* lb_init         = us_label( tr("Performed by:") );
@@ -2124,8 +2124,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      lb_comm->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
      QLabel*    lb_comm1 = us_label( tr( "Comment:" ) );
 
-     QTextEdit* te_comm1    = us_textedit();
-	  te_comm1    -> setFixedHeight  ( RowHeight * 2 );
+     QTextEdit* te_comm1 = us_textedit();
+     te_comm1    -> setFixedHeight  ( RowHeight * 2 );
 	  te_comm1    ->setFont( QFont( US_Widgets::fixedFont().family(),
 					US_GuiSettings::fontSize() - 1) );
 	  us_setReadOnly( te_comm1, true );
