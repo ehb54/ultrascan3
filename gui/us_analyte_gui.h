@@ -510,7 +510,7 @@ class US_GUI_EXTERN US_AnalyteGui : public US_WidgetsDialog
       //! value of -1 indicates the data was manually input or was
       //! returned from the local disk.
       //! \param analyteID - A string value of the returned ID
-      void valueAnalyteID( const QString analyteID );
+      void valueAnalyteID( const QString& analyteID );
 
       //! A signal to indicate that the current disk/db selection has changed. 
       //! /param DB      - Disk/Db flag: True if DB is the new selection.

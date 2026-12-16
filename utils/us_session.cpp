@@ -15,29 +15,35 @@
 
 namespace
 {
-// The accepted password in the user's shared memory (US_Global).
+// The accepted password in the process's shared record, which serializes
+// threads and processes itself.
 class SharedMemoryStore : public US_Session::Store
 {
    public:
-      QString load() const override
+      bool load( QString& password, QString& error ) const override
       {
-         QMutexLocker locked( &mutex );
-         return global.passwd();
+         return succeeded( US_Global::instance().readPasswd( password ), error );
       }
-      void save( const QString& password ) override
+      bool save( const QString& password, QString& error ) override
       {
-         QMutexLocker locked( &mutex );
-         global.setPasswd( password );
+         return succeeded( US_Global::instance().writePasswd( password ), error );
       }
 
    private:
-      // One US_Global for every thread of the process.
-      mutable QMutex    mutex;
-      mutable US_Global global;
+      static bool succeeded( const US_GlobalStatus& status, QString& error )
+      {
+         if ( !status.ok() )
+         {
+            error = status.message();
+         }
+         return status.ok();
+      }
 };
 
 // Keeps its own unlock, falling back to another process's cached one until
-// this process locks; never writes the shared cache.
+// this process locks; never writes the shared cache. Another process's unlock
+// is only a convenience here, so a shared cache that cannot be read counts as
+// holding none, and headless runs work without shared memory.
 class InProcessStore : public US_Session::Store
 {
    public:
@@ -45,18 +51,30 @@ class InProcessStore : public US_Session::Store
       {
       }
 
-      QString load() const override
+      bool load( QString& password, QString& ) const override
       {
+         password.clear();
          if ( locked )
          {
-            return QString();
+            return true;
          }
-         return value.isEmpty() ? shared->load() : value;
+         if ( !value.isEmpty() )
+         {
+            password = value;
+            return true;
+         }
+         QString unused;
+         if ( !shared->load( password, unused ) )
+         {
+            password.clear();
+         }
+         return true;
       }
-      void save( const QString& password ) override
+      bool save( const QString& password, QString& ) override
       {
          value  = password;
          locked = password.isEmpty();
+         return true;
       }
 
    private:
@@ -167,8 +185,28 @@ QString US_Session::describe( Result result )
       case Result::UnknownFormat:
          return QObject::tr( "The master password was saved by a newer version of UltraScan, which this version "
                              "cannot check. Use the newer version to unlock the database or change the password." );
+      case Result::StorageFailed:
+         return QObject::tr( "The master password could not be shared with other UltraScan programs." );
    }
    return QString();
+}
+
+QString US_Session::storageError() const
+{
+   QMutexLocker locked( &mutex );
+   return storage_error;
+}
+
+bool US_Session::load( QString& cached ) const
+{
+   QString error;
+   if ( !store->load( cached, error ) )
+   {
+      cached.clear();
+      storage_error = error;
+      return false;
+   }
+   return true;
 }
 
 bool US_Session::isUnlocked() const
@@ -179,7 +217,12 @@ bool US_Session::isUnlocked() const
 US_Session::Result US_Session::unlock( US_CredentialSource& source )
 {
    QMutexLocker locked( &mutex );
-   if ( isUnlocked() )
+   QString      cached;
+   if ( !load( cached ) )
+   {
+      return Result::StorageFailed;
+   }
+   if ( !keyFrom( cached ).isEmpty() )
    {
       return Result::Ok;
    }
@@ -208,8 +251,15 @@ US_Session::Result US_Session::unlock( US_CredentialSource& source )
 
       if ( matches( candidate ) )
       {
+         QString error;
+         if ( !store->save( candidate, error ) )
+         {
+            // Not cached means other programs cannot use it: stay locked.
+            storage_error = error;
+            accepted.clear();
+            return Result::StorageFailed;
+         }
          accepted = candidate;
-         store->save( candidate );
          return Result::Ok;
       }
       source.rejected();
@@ -220,7 +270,12 @@ US_Session::Result US_Session::unlock( US_CredentialSource& source )
 US_Session::Result US_Session::unlock( const QList<US_CredentialSource*>& sources )
 {
    QMutexLocker locked( &mutex );
-   if ( isUnlocked() )
+   QString      cached;
+   if ( !load( cached ) )
+   {
+      return Result::StorageFailed;
+   }
+   if ( !keyFrom( cached ).isEmpty() )
    {
       return Result::Ok;
    }
@@ -242,21 +297,33 @@ US_Session::Result US_Session::unlock( const QList<US_CredentialSource*>& source
    return Result::Unavailable;
 }
 
-void US_Session::lock()
+bool US_Session::lock()
 {
    QMutexLocker locked( &mutex );
    accepted.clear();
-   store->save( QString() );
+   QString error;
+   if ( !store->save( QString(), error ) )
+   {
+      storage_error = error;
+      return false;
+   }
+   return true;
 }
 
 QString US_Session::masterKey() const
+{
+   QMutexLocker locked( &mutex );
+   QString      cached;
+   load( cached );
+   return keyFrom( cached );
+}
+
+QString US_Session::keyFrom( const QString& cached ) const
 {
    // The cache decides, so a lock or a password change by another process
    // reaches this one. The shared cache holds at most 64 Latin-1 bytes, so
    // while it still holds what this process accepted, that password is used
    // as entered rather than as read back.
-   QMutexLocker  locked( &mutex );
-   const QString cached = store->load();
    if ( accepted.isEmpty() || cached.isEmpty() )
    {
       return cached;
@@ -295,13 +362,20 @@ bool US_Session::matches( const QString& candidate ) const
    return ( isLatin1( candidate ) && !candidate.contains( QLatin1Char( '?' ) ) ) || savedCredentialsOpenWith( candidate );
 }
 
-void US_Session::storeMasterPassword( const QString& password )
+bool US_Session::storeMasterPassword( const QString& password )
 {
    QMutexLocker locked( &mutex );
    US_Settings::set_UltraScanPW( hashOf( password ) );
    US_Settings::set_UltraScanPWFormat( CurrentHashFormat );
+   QString error;
+   if ( !store->save( password, error ) )
+   {
+      storage_error = error;
+      accepted.clear();
+      return false;
+   }
    accepted = password;
-   store->save( password );
+   return true;
 }
 
 void US_Session::keepUnlockInProcess()
@@ -335,8 +409,10 @@ US_Session::Result US_Session::unlockWithPromptSources()
    {
       sources << source.data();
    }
-   prompt_failure = unlock( sources );
-   return prompt_failure;
+   const Result result = unlock( sources );
+   // A shared cache that failed may work next time; the other failures stay.
+   prompt_failure      = result == Result::StorageFailed ? Result::Ok : result;
+   return result;
 }
 
 std::unique_ptr<IUS_DB2> US_Session::openDatabase()

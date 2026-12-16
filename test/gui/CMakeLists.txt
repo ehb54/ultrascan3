@@ -87,3 +87,13 @@ us3_add_gui_test(test_us_investigator_gui
         LABELS
             gui
         )
+
+us3_add_gui_test(test_us_shared_memory_gui
+        SOURCES
+            test_us_shared_memory_gui.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+set_tests_properties(test_us_shared_memory_gui PROPERTIES TIMEOUT 180)

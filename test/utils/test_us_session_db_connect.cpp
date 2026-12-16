@@ -65,7 +65,8 @@ class US_SessionDbConnectLive : public QtTestBase
                                        person.at( 1 ),
                                        person_guid } );
 
-         US_Session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ).storeMasterPassword( master );
+         ASSERT_TRUE(
+            US_Session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ).storeMasterPassword( master ) );
          qputenv( variable, master.toUtf8() );
       }
 

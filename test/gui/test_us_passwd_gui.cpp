@@ -30,16 +30,24 @@ const QByteArray syntheticHash = QByteArray::fromHex( "536fe61853c3bd2a7c6cee662
 class MemoryStore : public US_Session::Store
 {
    public:
-      QString load() const override
+      bool load( QString& password, QString& error ) const override
       {
-         return value;
+         if ( !readable )
+         {
+            error = "could not attach (shmat: Too many open files)";
+            return false;
+         }
+         password = value;
+         return true;
       }
-      void save( const QString& password ) override
+      bool save( const QString& password, QString& ) override
       {
          value = password;
+         return true;
       }
 
       QString value;
+      bool    readable = true;
 };
 
 // Records each message US_Passwd reports, instead of showing it.
@@ -78,7 +86,7 @@ class DialogScript : public QObject
    public:
       using Action = std::function<void( QWidget* )>;
 
-      explicit DialogScript( QList<Action> actions ) : actions( actions )
+      explicit DialogScript( const QList<Action>& actions ) : actions( actions )
       {
          connect( &timer, &QTimer::timeout, this, [this] { poll(); } );
          timer.start( 10 );
@@ -205,6 +213,22 @@ class US_PasswdGuiTest : public QObject
          QCOMPARE( script.seen, QStringList( { "Master Password", "Master Password" } ) );
          QCOMPARE( notifier->texts(), QStringList( { "The password is incorrect." } ) );
          QCOMPARE( store->value, QString( "synthetic-master" ) );
+      }
+
+      void anUnreadableCacheIsReportedOnceWithItsCauseAndNoDialog()
+      {
+         store->readable = false;
+         DialogScript script( { typePassword( "synthetic-master" ) } );
+
+         QVERIFY( US_Passwd().getPasswd().isEmpty() );
+         QCOMPARE( script.remaining(), 1 );
+         QCOMPARE( notifier->messages.size(), 1 );
+         QCOMPARE( notifier->messages.at( 0 ).kind, US_Notifier::Kind::Critical );
+         QVERIFY2( notifier->messages.at( 0 ).text.contains( "shmat" ), qPrintable( notifier->messages.at( 0 ).text ) );
+
+         // Once the cache can be used, the same action works.
+         store->readable = true;
+         QCOMPARE( US_Passwd().getPasswd(), QString( "synthetic-master" ) );
       }
 
       void cancelReturnsNothingAndCachesNothing()
