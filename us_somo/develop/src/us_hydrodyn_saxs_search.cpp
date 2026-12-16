@@ -1030,6 +1030,11 @@ void US_Hydrodyn_Saxs_Search::do_replot_saxs()
       saxs_window->editor_msg( "black", "I(q) plot done\n");
       saxs_window->plotted = false;
    }
+   // the curves are plotted as plain lines: redraw the error bars Err asks for
+   if ( saxs_window->cb_eb->isChecked() )
+   {
+      saxs_window->set_eb();
+   }
    saxs_window->rescale_plot();
 }
 

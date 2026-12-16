@@ -1583,6 +1583,11 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
       {
          editor_msg( "black", "I(q) plot done\n");
          plotted = false;
+         // the curves are plotted as plain lines: redraw the error bars Err asks for
+         if ( cb_eb->isChecked() )
+         {
+            set_eb();
+         }
       }
       if ( save_to_csv )
       {
@@ -1708,6 +1713,11 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
       {
          editor_msg( "black", "I(q) plot done\n");
          plotted = false;
+         // the curves are plotted as plain lines: redraw the error bars Err asks for
+         if ( cb_eb->isChecked() )
+         {
+            set_eb();
+         }
       }
    }
    rescale_plot();
