@@ -79,7 +79,9 @@ US_SharedSecret::Slot* US_SharedSecret::lockSlot()
       {
          return nullptr;
       }
-      struct stat info{};
+      struct stat info
+      {
+      };
       if ( fstat( fd, &info ) != 0 || !S_ISREG( info.st_mode ) || info.st_uid != geteuid() || ( info.st_mode & 077 ) != 0 ||
            info.st_nlink != 1 )
       {
@@ -108,7 +110,9 @@ US_SharedSecret::Slot* US_SharedSecret::lockSlot()
          }
       }
    }
-   struct shmid_ds info{};
+   struct shmid_ds info
+   {
+   };
    if ( id >= 0 && shmctl( id, IPC_STAT, &info ) == 0 && info.shm_perm.uid == geteuid() && info.shm_perm.cuid == geteuid() &&
         ( info.shm_perm.mode & 077 ) == 0 && info.shm_segsz == sizeof( Slot ) )
    {
@@ -150,7 +154,9 @@ US_SharedSecret::~US_SharedSecret()
    {
       if ( exclusiveLock( lockFd ) )
       {
-         struct shmid_ds info{};
+         struct shmid_ds info
+         {
+         };
          if ( shmctl( segmentId, IPC_STAT, &info ) == 0 && info.shm_nattch == 1 )
          {
             shmctl( segmentId, IPC_RMID, nullptr );

@@ -390,9 +390,9 @@ public:
 
  private:
     unsigned int connectionError = 0;
-    bool       connected = false;
+    bool         connected       = false;
     //! What instance() returns.
-    QString    reached;
+    QString      reached;
     bool       inTransaction        = false;
     //! A deadlock in the open transaction, after which the server rolled it back.
     bool       rolledBackByDeadlock = false;

@@ -342,16 +342,20 @@ bool US_DB2::connect(
         const QString& user,  const QString& password, 
         QString& err )
 {
-  connectionError = 0;
-  if ( connected ) return true;
+   connectionError = 0;
+   if ( connected )
+   {
+      return true;
+   }
 
-  const bool config_status = configure_ssl( err );
-  if ( ! config_status ) {
-     db_errno = NOT_CONNECTED;
-     error = QString( "Connect open error:\n" ) + err;
-     err = error;
-     return false;
-  }
+   const bool config_status = configure_ssl( err );
+   if ( !config_status )
+   {
+      db_errno = NOT_CONNECTED;
+      error    = QString( "Connect open error:\n" ) + err;
+      err      = error;
+      return false;
+   }
    try
    {
       // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and

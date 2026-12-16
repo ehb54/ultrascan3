@@ -213,8 +213,10 @@ TEST( SharedSecretTest, RefusesNonPrivateSegment )
       ASSERT_TRUE( holder.save( "test", "fixture", 60 ) );
       const key_t key = ftok( QFile::encodeName( path ).constData(), 'U' );
       ASSERT_NE( static_cast<key_t>( -1 ), key );
-      const int       id = shmget( key, 0, 0 );
-      struct shmid_ds info{};
+      const int id = shmget( key, 0, 0 );
+      struct shmid_ds info
+      {
+      };
       ASSERT_EQ( 0, shmctl( id, IPC_STAT, &info ) );
       info.shm_perm.mode |= 0040;
       ASSERT_EQ( 0, shmctl( id, IPC_SET, &info ) );
@@ -298,8 +300,8 @@ TEST_F( SecurityProviders, ConcurrentDirectoryCallsReportMissingCredentials )
 {
    US_DirectoryProvider provider( QUuid::createUuid().toString() );
    auto                 writer = std::async( std::launch::async,
-                                             [&]
-                                             {
+                             [&]
+                             {
                                 Prompt unavailable;
                                 for ( int i = 0; i < 100; ++i )
                                 {
@@ -309,7 +311,7 @@ TEST_F( SecurityProviders, ConcurrentDirectoryCallsReportMissingCredentials )
                                    }
                                 }
                                 return true;
-                                             } );
+                             } );
    for ( int i = 0; i < 100; ++i )
    {
       QString value;
