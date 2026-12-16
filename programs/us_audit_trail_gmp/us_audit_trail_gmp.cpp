@@ -472,7 +472,9 @@ QMap< QString, QString> US_auditTrailGMP::read_autoflowGMPReportEsign_record( QS
   auto     db_own = db_in ? decltype( US_DBProvider::open( this ) )() : US_DBProvider::open( this );
   IUS_DB2* db     = db_in ? db_in : db_own.get();
 
-  if ( db->lastErrno() != US_DB2::OK )
+  // Only a connection opened here is checked: a connection passed in has been used already, and its
+  // last status (e.g. NOROWS from the previous report without an e-sign record) is not a connection problem.
+  if ( ! db_in  &&  db->lastErrno() != US_DB2::OK )
     {
       QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
 			    tr( "Could not connect to database \n" ) + db->lastError() );
