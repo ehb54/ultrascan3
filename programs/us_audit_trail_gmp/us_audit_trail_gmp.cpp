@@ -11,20 +11,20 @@
 #include <algorithm>
 
 
+#include "us_ana_profile_load_gui.h"
 #include "us_audit_trail_gmp.h"
 #include "us_constants.h"
 #include "us_gui_settings.h"
-#include "us_ana_profile_load_gui.h"
 #include "us_gui_util.h"
-#include "us_model.h"
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include "us_math2.h"
+#include "us_model.h"
 #include "us_protocol_util.h"
 #include "us_run_protocol.h"
 #include "us_settings.h"
 #include "us_solution_vals.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #define MIN_NTC 25
 
@@ -408,7 +408,7 @@ int US_auditTrailGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDBd
       QStringList gmpreportentry;
 
       //check if report has assigned operator(s) & reviewer(s)
-      QMap< QString, QString > eSign = read_autoflowGMPReportEsign_record( row.autoflowHistoryID, db );
+      QMap<QString, QString> eSign             = read_autoflowGMPReportEsign_record( row.autoflowHistoryID, db );
       QString operatorListJson  = eSign[ "operatorListJson" ];
       QString reviewersListJson = eSign[ "reviewersListJson" ];
       QString approversListJson = eSign[ "approversListJson" ];
@@ -463,23 +463,22 @@ int US_auditTrailGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDBd
 
 
 //read eSign GMP record for assigned oper(s) && rev(s) && status
-QMap< QString, QString> US_auditTrailGMP::read_autoflowGMPReportEsign_record( QString aID, IUS_DB2* db_in )
+QMap<QString, QString> US_auditTrailGMP::read_autoflowGMPReportEsign_record( QString aID, IUS_DB2* db_in )
 {
   QMap< QString, QString> eSign_record;
 
   // Use the caller's connection when given (the report list calls this once per report: opening a new
   // connection for each of them was the main reason the list was slow); otherwise open (and close) our own.
-  auto     db_own = db_in ? decltype( US_DBProvider::open( this ) )() : US_DBProvider::open( this );
-  IUS_DB2* db     = db_in ? db_in : db_own.get();
+  auto                    db_own = db_in ? decltype( US_DBProvider::open( this ) )() : US_DBProvider::open( this );
+  IUS_DB2*                db     = db_in ? db_in : db_own.get();
 
   // Only a connection opened here is checked: a connection passed in has been used already, and its
   // last status (e.g. NOROWS from the previous report without an e-sign record) is not a connection problem.
-  if ( ! db_in  &&  db->lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
-			    tr( "Could not connect to database \n" ) + db->lastError() );
+  if ( !db_in && db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
 
-      return eSign_record;
+     return eSign_record;
     }
 
   QStringList qry;
@@ -571,10 +570,10 @@ void US_auditTrailGMP::initPanel_auto( QMap < QString, QString > & protocol_deta
   expType           = protocol_details["expType"];
 
   //run file name(s): used to find the edit records
-  runFileName       = protocol_details["filename"];
-  protocolNameRun   = protocol_details["protocolName"];
-  invIDRun          = protocol_details["invID_passed"].toInt();
-  
+  runFileName     = protocol_details["filename"];
+  protocolNameRun = protocol_details["protocolName"];
+  invIDRun        = protocol_details["invID_passed"].toInt();
+
   //init HTML
   initHTML();
   
@@ -776,10 +775,10 @@ namespace
 //! Meniscus and data range limits saved with an edit profile (editedData XML).
 struct EditProfileValues
 {
-   bool   valid      = false;
-   double meniscus   = 0.0;
-   double rangeLeft  = 0.0;
-   double rangeRight = 0.0;
+      bool   valid      = false;
+      double meniscus   = 0.0;
+      double rangeLeft  = 0.0;
+      double rangeRight = 0.0;
 };
 
 //! Download the editedData XML of editID and read <meniscus radius=...> and
@@ -789,29 +788,37 @@ EditProfileValues read_edit_profile_values( IUS_DB2* db, int editID )
    EditProfileValues vals;
 
    if ( editID < 1 )
+   {
       return vals;
+   }
 
    const QString xmlPath = US_Settings::tmpDir() + "/gmp_audit_edit_" + QString::number( editID ) + ".xml";
 
    if ( db->readBlobFromDB( xmlPath, "download_editData", editID ) != IUS_DB2::OK )
+   {
       return vals;
+   }
 
    QFile file( xmlPath );
 
-   if ( ! file.open( QIODevice::ReadOnly ) )
+   if ( !file.open( QIODevice::ReadOnly ) )
+   {
       return vals;
+   }
 
-   bool haveMeniscus = false;
-   bool haveRange    = false;
+   bool             haveMeniscus = false;
+   bool             haveRange    = false;
 
    QXmlStreamReader xml( &file );
 
-   while ( ! xml.atEnd() )
+   while ( !xml.atEnd() )
    {
       xml.readNext();
 
-      if ( ! xml.isStartElement() )
+      if ( !xml.isStartElement() )
+      {
          continue;
+      }
 
       const QXmlStreamAttributes attrs = xml.attributes();
 
@@ -820,8 +827,7 @@ EditProfileValues read_edit_profile_values( IUS_DB2* db, int editID )
          vals.meniscus = attrs.value( "radius" ).toDouble();
          haveMeniscus  = true;
       }
-      else if ( xml.name() == QLatin1String( "data_range" ) && attrs.hasAttribute( "left" )
-                && attrs.hasAttribute( "right" ) )
+      else if ( xml.name() == QLatin1String( "data_range" ) && attrs.hasAttribute( "left" ) && attrs.hasAttribute( "right" ) )
       {
          vals.rangeLeft  = attrs.value( "left" ).toDouble();
          vals.rangeRight = attrs.value( "right" ).toDouble();
@@ -832,41 +838,49 @@ EditProfileValues read_edit_profile_values( IUS_DB2* db, int editID )
    file.close();
    QFile::remove( xmlPath );
 
-   vals.valid = haveMeniscus && haveRange && ! xml.hasError();
+   vals.valid = haveMeniscus && haveRange && !xml.hasError();
    return vals;
 }
 
 //! ABDE (MWL deconvolution) channel -> {"Analyte #1:":description, ..., "Buffer:":description}, read
 //! from the run protocol's solution of that channel (same lookup as the GMP report / Analysis stage:
 //! US_Norm_Profile::get_channels_analytes_mwl_abde). Empty for channels that are not MWL-deconvoluted.
-QMap< QString, QString > abde_channel_analytes( US_RunProtocol& proto, IUS_DB2* db, const QString& abde_channame )
+QMap<QString, QString> abde_channel_analytes( US_RunProtocol& proto, IUS_DB2* db, const QString& abde_channame )
 {
-   QMap< QString, QString > analytes_buffer_map;
+   QMap<QString, QString> analytes_buffer_map;
 
    for ( int ii = 0; ii < proto.rpRange.nranges; ii++ )
    {
-      QString channel_s = proto.rpRange.chrngs[ ii ].channel.split( "," )[ 0 ].trimmed();
+      QString channel_s = proto.rpRange.chrngs[ii].channel.split( "," )[0].trimmed();
       channel_s.replace( " / ", "" );
 
       if ( channel_s != abde_channame )
+      {
          continue;
+      }
 
-      const int  nwavl      = proto.rpRange.chrngs[ ii ].wvlens.count();
-      const bool buff_req   = proto.rpRange.chrngs[ ii ].abde_buffer_spectrum;
-      const bool mwl_deconv = proto.rpRange.chrngs[ ii ].abde_mwl_deconvolution;
+      const int  nwavl      = proto.rpRange.chrngs[ii].wvlens.count();
+      const bool buff_req   = proto.rpRange.chrngs[ii].abde_buffer_spectrum;
+      const bool mwl_deconv = proto.rpRange.chrngs[ii].abde_mwl_deconvolution;
 
-      if ( nwavl > 1  &&  mwl_deconv )
+      if ( nwavl > 1 && mwl_deconv )
       {
          US_Solution solution;
 
-         if ( solution.readFromDB( proto.rpSolut.chsols[ ii ].sol_id.toInt(), db ) != US_DB2::OK )
+         if ( solution.readFromDB( proto.rpSolut.chsols[ii].sol_id.toInt(), db ) != US_DB2::OK )
+         {
             return analytes_buffer_map;
+         }
 
          for ( int i = 0; i < solution.analyteInfo.size(); ++i )
-            analytes_buffer_map[ "Analyte #" + QString::number( i + 1 ) + ":" ] = solution.analyteInfo[ i ].analyte.description;
+         {
+            analytes_buffer_map["Analyte #" + QString::number( i + 1 ) + ":"] = solution.analyteInfo[i].analyte.description;
+         }
 
          if ( buff_req )
-            analytes_buffer_map[ "Buffer:" ] = solution.buffer.description;
+         {
+            analytes_buffer_map["Buffer:"] = solution.buffer.description;
+         }
       }
    }
 
@@ -879,23 +893,33 @@ QString abde_normalize_for_match( const QString& str )
    QString out;
 
    for ( const QChar c : str )
+   {
       if ( c.isLetterOrNumber() )
+      {
          out += c.toLower();
+      }
+   }
 
    return out;
 }
 
 //! Readable analyte description matching a sanitized sample key (key itself if there is no match)
-QString abde_prettify_sample_name( const QMap< QString, QString >& analytes, const QString& sample_key )
+QString abde_prettify_sample_name( const QMap<QString, QString>& analytes, const QString& sample_key )
 {
    const QString target = abde_normalize_for_match( sample_key );
 
    if ( target.isEmpty() )
+   {
       return sample_key;
+   }
 
    for ( auto it = analytes.constBegin(); it != analytes.constEnd(); ++it )
-      if ( it.key().startsWith( "Analyte #" )  &&  abde_normalize_for_match( it.value() ) == target )
+   {
+      if ( it.key().startsWith( "Analyte #" ) && abde_normalize_for_match( it.value() ) == target )
+      {
          return it.value();
+      }
+   }
 
    return sample_key;
 }
@@ -911,10 +935,14 @@ int model_linked_edit_id( IUS_DB2* db, const QString& tripleName, int autoflowID
    QString modelDescJson;
 
    while ( db->next() )
+   {
       modelDescJson = db->value( 0 ).toString();
+   }
 
    if ( modelDescJson.isEmpty() )
+   {
       return 0;
+   }
 
    const QJsonObject obj    = QJsonDocument::fromJson( modelDescJson.toUtf8() ).object();
    int               editID = 0;
@@ -925,10 +953,12 @@ int model_linked_edit_id( IUS_DB2* db, const QString& tripleName, int autoflowID
 
       for ( int i = 0; i < arr.size(); i++ )
       {
-         const int id = arr[ i ].toObject().value( "editeddataID" ).toString().toInt();
+         const int id = arr[i].toObject().value( "editeddataID" ).toString().toInt();
 
          if ( id > 0 )
+         {
             editID = id;
+         }
       }
    }
 
@@ -941,14 +971,18 @@ int edit_id_from_model_guid( IUS_DB2* db, const QString& modelGuid )
    US_Model mdl;
 
    if ( mdl.load( true, modelGuid, db ) != IUS_DB2::OK || mdl.editGUID.isEmpty() )
+   {
       return 0;
+   }
 
    QStringList qry;
    qry << "get_editID" << mdl.editGUID;
    db->query( qry );
 
-   if ( db->lastErrno() != IUS_DB2::OK || ! db->next() )
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+   {
       return 0;
+   }
 
    return db->value( 0 ).toInt();
 }
@@ -960,36 +994,50 @@ QStringList US_auditTrailGMP::droppedChannelsImport( const QString& dtypeKey, co
    QStringList dropped_chans;
 
    if ( importJson.isEmpty() )
+   {
       return dropped_chans;
+   }
 
-   QMap< QString, QMap< QString, QString > > imp_map = parse_autoflowStatus_json( importJson, dtypeKey );
+   QMap<QString, QMap<QString, QString>> imp_map = parse_autoflowStatus_json( importJson, dtypeKey );
 
    if ( imp_map.contains( "DroppedItems" ) )
+   {
       for ( const QString& key : { QString( "Channels" ), QString( "Selected Channel" ) } )
-         if ( imp_map[ "DroppedItems" ].contains( key ) )
-            for ( const QString& ch : imp_map[ "DroppedItems" ][ key ].split( ",", Qt::SkipEmptyParts ) )
+      {
+         if ( imp_map["DroppedItems"].contains( key ) )
+         {
+            for ( const QString& ch : imp_map["DroppedItems"][key].split( ",", Qt::SkipEmptyParts ) )
+            {
                dropped_chans << ch.simplified().remove( " / " ).remove( " " );
+            }
+         }
+      }
+   }
 
    return dropped_chans;
 }
 
-QList< QStringList > US_auditTrailGMP::editProfileEntries( const QString&                              dtypeKey,
-                                                           QMap< QString, QMap< QString, QString > >& status_map,
-                                                           const QString&                              importJson )
+QList<QStringList> US_auditTrailGMP::editProfileEntries( const QString&                         dtypeKey,
+                                                         QMap<QString, QMap<QString, QString>>& status_map,
+                                                         const QString&                         importJson )
 {
-   QList< QStringList > entries;
+   QList<QStringList> entries;
 
    // Dropped at 3. IMPORT: whole channels ("3 / B" -> "3B") and triples ("4B.280" -> "4B280")
-   const QStringList dropped_chans = droppedChannelsImport( dtypeKey, importJson );
-   QStringList       dropped_triples;
+   const QStringList  dropped_chans = droppedChannelsImport( dtypeKey, importJson );
+   QStringList        dropped_triples;
 
-   if ( ! importJson.isEmpty() )
+   if ( !importJson.isEmpty() )
    {
-      QMap< QString, QMap< QString, QString > > imp_map = parse_autoflowStatus_json( importJson, dtypeKey );
+      QMap<QString, QMap<QString, QString>> imp_map = parse_autoflowStatus_json( importJson, dtypeKey );
 
-      if ( imp_map.contains( "DroppedItems" )  &&  imp_map[ "DroppedItems" ].contains( "Triples" ) )
-         for ( const QString& trp : imp_map[ "DroppedItems" ][ "Triples" ].split( ",", Qt::SkipEmptyParts ) )
+      if ( imp_map.contains( "DroppedItems" ) && imp_map["DroppedItems"].contains( "Triples" ) )
+      {
+         for ( const QString& trp : imp_map["DroppedItems"]["Triples"].split( ",", Qt::SkipEmptyParts ) )
+         {
             dropped_triples << trp.simplified().remove( '.' );
+         }
+      }
    }
 
    // Run ID of this data type (RI and IP of a combined run have their own)
@@ -1015,35 +1063,39 @@ QList< QStringList > US_auditTrailGMP::editProfileEntries( const QString&       
    // All edits of the run: filename, editID, date
    struct EditRow
    {
-      QString   filename;
-      int       editID;
-      QDateTime date;
+         QString   filename;
+         int       editID;
+         QDateTime date;
    };
 
-   QList< EditRow > rows;
-   auto             db = US_DBProvider::open();
+   QList<EditRow> rows;
+   auto           db = US_DBProvider::open();
 
-   if ( ! runID.isEmpty()  &&  db->lastErrno() == US_DB2::OK )
+   if ( !runID.isEmpty() && db->lastErrno() == US_DB2::OK )
    {
       QStringList qry;
       qry << "get_editedDataFilenamesIDs" << runID;
       db->query( qry );
 
       if ( db->lastErrno() == US_DB2::OK )
+      {
          while ( db->next() )
+         {
             rows << EditRow{ db->value( 0 ).toString(), db->value( 1 ).toInt(), db->value( 3 ).toDateTime() };
+         }
+      }
    }
 
    // VELOCITY-MWL: a species model of each channel ("2A" -> model GUID), to reach the edit it was fitted to
-   QMap< QString, QString > mwl_model_guid;
+   QMap<QString, QString> mwl_model_guid;
 
-   if ( expType == "VELOCITY-MWL"  &&  db->lastErrno() == US_DB2::OK )
+   if ( expType == "VELOCITY-MWL" && db->lastErrno() == US_DB2::OK )
    {
       QStringList qry;
       qry << "read_autoflowAnalysisVelMwl_record" << autoflowID_passed;
       db->query( qry );
 
-      if ( db->lastErrno() == US_DB2::OK  &&  db->next() )
+      if ( db->lastErrno() == US_DB2::OK && db->next() )
       {
          const QJsonObject jobj = QJsonDocument::fromJson( db->value( 0 ).toString().toUtf8() ).object();
 
@@ -1051,44 +1103,50 @@ QList< QStringList > US_auditTrailGMP::editProfileEntries( const QString&       
          {
             const QJsonObject mobj = it.value().toObject().value( "models" ).toObject();
 
-            if ( ! mobj.isEmpty() )
+            if ( !mobj.isEmpty() )
             {
                QString chan_tag = it.key();
                chan_tag.remove( ' ' ).remove( '/' );
-               mwl_model_guid[ chan_tag ] = mobj.value( mobj.keys().first() ).toString();
+               mwl_model_guid[chan_tag] = mobj.value( mobj.keys().first() ).toString();
             }
          }
       }
    }
 
-   for ( auto mp = status_map[ "Meniscus" ].constBegin(); mp != status_map[ "Meniscus" ].constEnd(); ++mp )
+   for ( auto mp = status_map["Meniscus"].constBegin(); mp != status_map["Meniscus"].constEnd(); ++mp )
    {
       // "2 / A" (MWL, ABDE) or "2 / A / 280" (VELOCITY)
       QStringList kp = mp.key().split( "/" );
 
       if ( kp.size() < 2 )
+      {
          continue;
+      }
 
-      const QString cell    = kp[ 0 ].simplified();
-      const QString channel = kp[ 1 ].simplified();
-      const bool    isInterf = ( kp.size() > 2  &&  kp[ 2 ].contains( "Interference" ) );
-      const QString wvl      = ( kp.size() > 2  &&  ! isInterf ) ? kp[ 2 ].simplified() : QString();
+      const QString cell     = kp[0].simplified();
+      const QString channel  = kp[1].simplified();
+      const bool    isInterf = ( kp.size() > 2 && kp[2].contains( "Interference" ) );
+      const QString wvl      = ( kp.size() > 2 && !isInterf ) ? kp[2].simplified() : QString();
 
-      if ( dropped_chans.contains( cell + channel )  ||  ( ! wvl.isEmpty()  &&  dropped_triples.contains( cell + channel + wvl ) ) )
+      if ( dropped_chans.contains( cell + channel ) || ( !wvl.isEmpty() && dropped_triples.contains( cell + channel + wvl ) ) )
+      {
          continue;
+      }
 
       // Newest edit of this channel (or triple): e.g. "<run>.<edit label>.RI.2.A.260.xml"
-      const QRegularExpression re( "\\." + QRegularExpression::escape( cell ) + "\\." + QRegularExpression::escape( channel ) + "\\."
-                                   + ( wvl.isEmpty() ? QString() : QRegularExpression::escape( wvl ) + "\\." ) );
-      int       editID = 0;
-      QDateTime newest;
+      const QRegularExpression re( "\\." + QRegularExpression::escape( cell ) + "\\." + QRegularExpression::escape( channel ) +
+                                   "\\." + ( wvl.isEmpty() ? QString() : QRegularExpression::escape( wvl ) + "\\." ) );
+      int                      editID = 0;
+      QDateTime                newest;
 
       for ( const EditRow& er : rows )
-         if ( re.match( er.filename ).hasMatch()  &&  ( ! newest.isValid()  ||  er.date > newest ) )
+      {
+         if ( re.match( er.filename ).hasMatch() && ( !newest.isValid() || er.date > newest ) )
          {
             newest = er.date;
             editID = er.editID;
          }
+      }
 
       // The edit the models generated in the GMP analysis are linked to takes precedence over the newest
       // one (VELOCITY: per triple; VELOCITY-MWL: per channel). ABDE has no models: newest edit.
@@ -1096,33 +1154,43 @@ QList< QStringList > US_auditTrailGMP::editProfileEntries( const QString&       
       {
          int linkedEditID = 0;
 
-         if ( expType == "VELOCITY"  &&  ( ! wvl.isEmpty()  ||  isInterf ) )
-            linkedEditID = model_linked_edit_id( db.get(),
-                                                 cell + "." + channel + "." + ( isInterf ? QString( "Interference" ) : wvl ),
-                                                 autoflowID_passed.toInt() );
-         else if ( expType == "VELOCITY-MWL"  &&  mwl_model_guid.contains( cell + channel ) )
-            linkedEditID = edit_id_from_model_guid( db.get(), mwl_model_guid[ cell + channel ] );
+         if ( expType == "VELOCITY" && ( !wvl.isEmpty() || isInterf ) )
+         {
+            linkedEditID = model_linked_edit_id(
+               db.get(), cell + "." + channel + "." + ( isInterf ? QString( "Interference" ) : wvl ), autoflowID_passed.toInt() );
+         }
+         else if ( expType == "VELOCITY-MWL" && mwl_model_guid.contains( cell + channel ) )
+         {
+            linkedEditID = edit_id_from_model_guid( db.get(), mwl_model_guid[cell + channel] );
+         }
 
          if ( linkedEditID > 0 )
+         {
             editID = linkedEditID;
+         }
       }
 
       // ABDE: channels skipped in the processing (B / reference channels) have no edit record
-      if ( editID < 1  &&  expType == "ABDE" )
+      if ( editID < 1 && expType == "ABDE" )
+      {
          continue;
+      }
 
       QStringList entry;
       entry << tr( "Channel: " ) + kp.join( " / " ).simplified().replace( "  ", " " );
 
-      const EditProfileValues ev = ( editID > 0  &&  db->lastErrno() == US_DB2::OK ) ? read_edit_profile_values( db.get(), editID )
-                                                                                       : EditProfileValues();
+      const EditProfileValues ev =
+         ( editID > 0 && db->lastErrno() == US_DB2::OK ) ? read_edit_profile_values( db.get(), editID ) : EditProfileValues();
 
       if ( ev.valid )
-         entry << QString::number( ev.meniscus,   'f', 3 ) + " cm"
-               << QString::number( ev.rangeLeft,  'f', 3 ) + " cm"
+      {
+         entry << QString::number( ev.meniscus, 'f', 3 ) + " cm" << QString::number( ev.rangeLeft, 'f', 3 ) + " cm"
                << QString::number( ev.rangeRight, 'f', 3 ) + " cm";
+      }
       else
+      {
          entry << QString() << QString() << QString();
+      }
 
       entries << entry;
    }
@@ -1919,26 +1987,30 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 
 	  status_map = parse_autoflowStatus_json( json_str, im.key() );
 
-	  // Channels dropped at 3. IMPORT are not listed (not processed)
-	  {
-	    const QStringList dropped_ch = droppedChannelsImport( im.key(), ( im.key() == "IP" ) ? importIPJson : importRIJson );
+     // Channels dropped at 3. IMPORT are not listed (not processed)
+     {
+        const QStringList dropped_ch = droppedChannelsImport( im.key(), ( im.key() == "IP" ) ? importIPJson : importRIJson );
 
-	    for ( auto dm = status_map[ "Meniscus" ].begin(); dm != status_map[ "Meniscus" ].end(); )
-	      {
-		const QStringList kp = dm.key().split( "/" );
+        for ( auto dm = status_map["Meniscus"].begin(); dm != status_map["Meniscus"].end(); )
+        {
+           const QStringList kp = dm.key().split( "/" );
 
-		if ( kp.size() >= 2  &&  dropped_ch.contains( kp[ 0 ].simplified() + kp[ 1 ].simplified() ) )
-		  dm = status_map[ "Meniscus" ].erase( dm );
-		else
-		  ++dm;
-	      }
-	  }
+           if ( kp.size() >= 2 && dropped_ch.contains( kp[0].simplified() + kp[1].simplified() ) )
+           {
+              dm = status_map["Meniscus"].erase( dm );
+           }
+           else
+           {
+              ++dm;
+           }
+        }
+     }
 
-	  // Meniscus and data range limits of the edit profiles (same content as in the GMP report)
-	  const QList< QStringList > edit_entries =
-	    editProfileEntries( im.key(), status_map, ( im.key() == "IP" ) ? importIPJson : importRIJson );
+     // Meniscus and data range limits of the edit profiles (same content as in the GMP report)
+     const QList<QStringList> edit_entries =
+        editProfileEntries( im.key(), status_map, ( im.key() == "IP" ) ? importIPJson : importRIJson );
 
-	  //GUI
+     //GUI
 	  QHBoxLayout* genL   = new QHBoxLayout();
 	  genL->setSpacing        ( 2 );
 	  genL->setContentsMargins( 20, 10, 20, 15 );
@@ -2010,37 +2082,37 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 	  //TimeStamp
 	  QGridLayout* genL3  = new QGridLayout();
 	  QVBoxLayout* genL31 = new QVBoxLayout();
-	  
-	  QLabel* lb_ts         = us_label( tr("Edit Profile:") );
-	  lb_ts->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-	  QLabel* lb_ts1        = us_label( tr("Saved on:") );
-	  QLineEdit* le_ts1     = us_lineedit( data_types_edit_ts[ im.key() ] + " (UTC)", 0, true );
+
+     QLabel*      lb_ts = us_label( tr( "Edit Profile:" ) );
+     lb_ts->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+     QLabel*    lb_ts1     = us_label( tr( "Saved on:" ) );
+     QLineEdit* le_ts1     = us_lineedit( data_types_edit_ts[ im.key() ] + " (UTC)", 0, true );
 	  
 	  row=0;
 	  genL3 -> addWidget( lb_ts,      row++,   0,  1,  6  );
 	  genL3 -> addWidget( lb_ts1,     row,     1,  1,  2  );
 	  genL3 -> addWidget( le_ts1,     row++,   3,  1,  3  );
 
-	  for ( const QStringList& ee : edit_entries )
-	    {
-	      QLabel*    lb_ech  = us_label( tr("Channel:") );
-	      QLineEdit* le_ech  = us_lineedit( QString( ee[ 0 ] ).remove( tr( "Channel: " ) ), 0, true );
-	      genL3 -> addWidget( lb_ech,     row,     1,  1,  2  );
-	      genL3 -> addWidget( le_ech,     row++,   3,  1,  3  );
+     for ( const QStringList& ee : edit_entries )
+     {
+        QLabel*    lb_ech = us_label( tr( "Channel:" ) );
+        QLineEdit* le_ech = us_lineedit( QString( ee[0] ).remove( tr( "Channel: " ) ), 0, true );
+        genL3->addWidget( lb_ech, row, 1, 1, 2 );
+        genL3->addWidget( le_ech, row++, 3, 1, 3 );
 
-	      const QString vals[ 3 ]   = { ee[ 1 ], ee[ 2 ], ee[ 3 ] };
-	      const QString names[ 3 ]  = { tr("Selected Meniscus:"), tr("Left Data Range Limit:"), tr("Right Data Range Limit:") };
+        const QString vals[3]  = { ee[1], ee[2], ee[3] };
+        const QString names[3] = { tr( "Selected Meniscus:" ), tr( "Left Data Range Limit:" ), tr( "Right Data Range Limit:" ) };
 
-	      for ( int vv = 0; vv < 3; vv++ )
-	        {
-	          QLabel*    lb_ev = us_label( names[ vv ] );
-	          QLineEdit* le_ev = us_lineedit( vals[ vv ].isEmpty() ? tr( "not available" ) : vals[ vv ], 0, true );
-	          genL3 -> addWidget( lb_ev,   row,     2,  1,  2  );
-	          genL3 -> addWidget( le_ev,   row++,   4,  1,  2  );
-	        }
-	    }
+        for ( int vv = 0; vv < 3; vv++ )
+        {
+           QLabel*    lb_ev = us_label( names[vv] );
+           QLineEdit* le_ev = us_lineedit( vals[vv].isEmpty() ? tr( "not available" ) : vals[vv], 0, true );
+           genL3->addWidget( lb_ev, row, 2, 1, 2 );
+           genL3->addWidget( le_ev, row++, 4, 1, 2 );
+        }
+     }
 
-	  genL31 -> addLayout( genL3);
+     genL31 -> addLayout( genL3);
 	  genL31 -> addStretch();
 	  
 	  
@@ -2095,9 +2167,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 
 	  //assemble html
 	  QString oper_ts = data_types_edit_ts[ im.key() ];
-	  assemble_GMP_editing( status_map, dtype_opt, oper_ts, edit_entries );
-	  
-	}
+     assemble_GMP_editing( status_map, dtype_opt, oper_ts, edit_entries );
+   }
       html_assembled += tr("<hr>");
     }
 
@@ -2389,107 +2460,125 @@ void US_auditTrailGMP::user_interactions_analysis_abde( QString name, QString an
   
   genL31 -> addLayout( genL3);
   genL31 -> addStretch();
-  
+
   // Signals the user selected (Save Profiles dialog) for the Report's Integration Results:
   // autoflowAnalysisABDE.xnorms_percents JSON -> per channel "selected_signals" (chosen) and
   // "percents" keys (available). A channel without "selected_signals" = older run: every signal shown.
   QString signals_txt;
   QString signals_html;
   {
-    auto db_sg = US_DBProvider::open();
+     auto db_sg = US_DBProvider::open();
 
-    if ( db_sg->lastErrno() == US_DB2::OK )
-      {
-	// Run protocol: readable analyte names for the (sanitized) signal keys, as in the GMP report
-	US_RunProtocol proto;
-	const bool     haveProto = ! protocolNameRun.isEmpty()
-	                           &&  US_AnaProfileLoader::readProtocol( protocolNameRun, invIDRun, *db_sg, proto );
+     if ( db_sg->lastErrno() == US_DB2::OK )
+     {
+        // Run protocol: readable analyte names for the (sanitized) signal keys, as in the GMP report
+        US_RunProtocol proto;
+        const bool     haveProto =
+           !protocolNameRun.isEmpty() && US_AnaProfileLoader::readProtocol( protocolNameRun, invIDRun, *db_sg, proto );
 
-	QStringList qry_sg;
-	qry_sg << "read_autoflowAnalysisABDE_record" << autoflowID_passed;
-	db_sg->query( qry_sg );
+        QStringList qry_sg;
+        qry_sg << "read_autoflowAnalysisABDE_record" << autoflowID_passed;
+        db_sg->query( qry_sg );
 
-	if ( db_sg->lastErrno() == US_DB2::OK  &&  db_sg->next() )
-	  {
-	    QJsonObject root = QJsonDocument::fromJson( db_sg->value( 2 ).toString().toUtf8() ).object();
+        if ( db_sg->lastErrno() == US_DB2::OK && db_sg->next() )
+        {
+           QJsonObject root = QJsonDocument::fromJson( db_sg->value( 2 ).toString().toUtf8() ).object();
 
-	    for ( auto it = root.constBegin(); it != root.constEnd(); ++it )
-	      {
-		if ( it.key() == "filename"  ||  it.key() == "blcorrs"  ||  ! it.value().isObject() )
-		  continue;   // not a channel
+           for ( auto it = root.constBegin(); it != root.constEnd(); ++it )
+           {
+              if ( it.key() == "filename" || it.key() == "blcorrs" || !it.value().isObject() )
+              {
+                 continue; // not a channel
+              }
 
-		QJsonObject co = it.value().toObject();
-		QStringList s_all;
-		QJsonObject pobj = co.value( "percents" ).toObject();
+              QJsonObject co = it.value().toObject();
+              QStringList s_all;
+              QJsonObject pobj = co.value( "percents" ).toObject();
 
-		for ( auto pi = pobj.constBegin(); pi != pobj.constEnd(); ++pi )
-		  if ( pi.value().isObject() )   // new (per-sample) format only
-		    s_all << pi.key();
+              for ( auto pi = pobj.constBegin(); pi != pobj.constEnd(); ++pi )
+              {
+                 if ( pi.value().isObject() ) // new (per-sample) format only
+                 {
+                    s_all << pi.key();
+                 }
+              }
 
-		QString line;
+              QString line;
 
-		if ( co.contains( "selected_signals" ) )
-		  {
-		    // pretty analyte names (MWL only; falls back to the sanitized key)
-		    QMap< QString, QString > pretty;
+              if ( co.contains( "selected_signals" ) )
+              {
+                 // pretty analyte names (MWL only; falls back to the sanitized key)
+                 QMap<QString, QString> pretty;
 
-		    if ( haveProto )
-		      pretty = abde_channel_analytes( proto, db_sg.get(), it.key() );
+                 if ( haveProto )
+                 {
+                    pretty = abde_channel_analytes( proto, db_sg.get(), it.key() );
+                 }
 
-		    QStringList s_sel;
-		    QJsonArray  a1 = co.value( "selected_signals" ).toArray();
+                 QStringList s_sel;
+                 QJsonArray  a1 = co.value( "selected_signals" ).toArray();
 
-		    for ( int k = 0; k < a1.size(); ++k )
-		      s_sel << abde_prettify_sample_name( pretty, a1[ k ].toString() );
+                 for ( int k = 0; k < a1.size(); ++k )
+                 {
+                    s_sel << abde_prettify_sample_name( pretty, a1[k].toString() );
+                 }
 
-		    QStringList s_all_p;
+                 QStringList s_all_p;
 
-		    for ( int k = 0; k < s_all.size(); ++k )
-		      s_all_p << abde_prettify_sample_name( pretty, s_all[ k ] );
+                 for ( int k = 0; k < s_all.size(); ++k )
+                 {
+                    s_all_p << abde_prettify_sample_name( pretty, s_all[k] );
+                 }
 
-		    line = it.key() + ": " + s_sel.join( ", " );
+                 line = it.key() + ": " + s_sel.join( ", " );
 
-		    if ( ! s_all_p.isEmpty() )
-		      line += "  (of " + s_all_p.join( ", " ) + ")";
-		  }
-		else
-		  line = it.key() + ": " + tr( "no selection recorded (all signals shown)" );
+                 if ( !s_all_p.isEmpty() )
+                 {
+                    line += "  (of " + s_all_p.join( ", " ) + ")";
+                 }
+              }
+              else
+              {
+                 line = it.key() + ": " + tr( "no selection recorded (all signals shown)" );
+              }
 
-		signals_txt  += line.toHtmlEscaped() + "<br>";
-		signals_html += "<tr><td>" + line.toHtmlEscaped() + "</td></tr>";
-	      }
-	  }
-      }
+              signals_txt += line.toHtmlEscaped() + "<br>";
+              signals_html += "<tr><td>" + line.toHtmlEscaped() + "</td></tr>";
+           }
+        }
+     }
   }
 
   QGridLayout* genL4  = new QGridLayout();
   QVBoxLayout* genL41 = new QVBoxLayout();
 
-  if ( ! signals_html.isEmpty() )
-    {
-      QLabel*    lb_sig = us_label( tr( "Signals Selected for Report (Integration Results):" ) );
-      lb_sig->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-      QTextEdit* te_sig = us_textedit();
-      te_sig->setFixedHeight( RowHeight * 3 );
-      te_sig->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
-      us_setReadOnly( te_sig, true );
-      te_sig->setHtml( signals_txt );
+  if ( !signals_html.isEmpty() )
+  {
+     QLabel* lb_sig = us_label( tr( "Signals Selected for Report (Integration Results):" ) );
+     lb_sig->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+     QTextEdit* te_sig = us_textedit();
+     te_sig->setFixedHeight( RowHeight * 3 );
+     te_sig->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
+     us_setReadOnly( te_sig, true );
+     te_sig->setHtml( signals_txt );
 
-      row = 0;
-      genL4 -> addWidget( lb_sig,   row++,   0,  1,  6  );
-      genL4 -> addWidget( te_sig,   row++,   1,  1,  5  );
+     row = 0;
+     genL4->addWidget( lb_sig, row++, 0, 1, 6 );
+     genL4->addWidget( te_sig, row++, 1, 1, 5 );
 
-      genL41 -> addLayout( genL4 );
-      genL41 -> addStretch();
-    }
+     genL41->addLayout( genL4 );
+     genL41->addStretch();
+  }
 
   //assemble
   genL->addLayout( genL11);
   genL->addLayout( genL21);
   genL->addLayout( genL31);
-  if ( ! signals_html.isEmpty() )
-    genL->addLayout( genL41 );
-  
+  if ( !signals_html.isEmpty() )
+  {
+     genL->addLayout( genL41 );
+  }
+
   //Set GroupBox
   QGroupBox *groupBox = new QGroupBox ( name );
   QPalette p = groupBox->palette();
@@ -2551,15 +2640,17 @@ void US_auditTrailGMP::user_interactions_analysis_abde( QString name, QString an
 			   )
     .arg( status_map[ "Comment" ][ "comment"] )     //1
     ;
-  if ( ! signals_html.isEmpty() )
-    html_assembled += tr( "<table style=\"margin-left:10px\">"
-			  "<caption align=left> <b><i>Signals Selected for "
-			  "Report (Integration Results): </i></b> </caption>"
-			  "</table>"
-			  "<table style=\"margin-left:25px\">"
-			  "%1"
-			  "</table>" )
-      .arg( signals_html );   //1
+  if ( !signals_html.isEmpty() )
+  {
+     html_assembled += tr( "<table style=\"margin-left:10px\">"
+                           "<caption align=left> <b><i>Signals Selected for "
+                           "Report (Integration Results): </i></b> </caption>"
+                           "</table>"
+                           "<table style=\"margin-left:25px\">"
+                           "%1"
+                           "</table>" )
+                          .arg( signals_html ); //1
+  }
 
   html_assembled += tr("<hr>");
   
@@ -3965,9 +4056,10 @@ void US_auditTrailGMP::assemble_GMP_import( QMap< QString, QMap < QString, QStri
 
 
 //EDITING html
-void US_auditTrailGMP::assemble_GMP_editing( QMap< QString, QMap < QString, QString > > status_map,
-					     QString dtype_opt, QString oper_ts,
-					     const QList< QStringList >& editEntries )
+void US_auditTrailGMP::assemble_GMP_editing( QMap<QString, QMap<QString, QString>> status_map,
+                                             QString                               dtype_opt,
+                                             QString                               oper_ts,
+                                             const QList<QStringList>&             editEntries )
 {
 
   html_assembled += tr(
@@ -4023,37 +4115,41 @@ void US_auditTrailGMP::assemble_GMP_editing( QMap< QString, QMap < QString, QStr
 	;
     }
   html_assembled += tr( "</table>" );
-  
+
   //Edit Profile: saved-on time, selected meniscus and data range limits (one table, as in the GMP report)
   QString edit_profile_rows;
 
   for ( const QStringList& ee : editEntries )
-    {
-      edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( ee[ 0 ] );
+  {
+     edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( ee[0] );
 
-      if ( ee[ 1 ].isEmpty() )
-	edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Edit profile values not available</td></tr>" );
-      else
-	edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Selected Meniscus: %1</td></tr>"
-				 "<tr><td style=\"padding-left:30px\"> Left Data Range Limit: %2</td></tr>"
-				 "<tr><td style=\"padding-left:30px\"> Right Data Range Limit: %3</td></tr>" )
-	  .arg( ee[ 1 ] ).arg( ee[ 2 ] ).arg( ee[ 3 ] );
-    }
+     if ( ee[1].isEmpty() )
+     {
+        edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Edit profile values not available</td></tr>" );
+     }
+     else
+     {
+        edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Selected Meniscus: %1</td></tr>"
+                                 "<tr><td style=\"padding-left:30px\"> Left Data Range Limit: %2</td></tr>"
+                                 "<tr><td style=\"padding-left:30px\"> Right Data Range Limit: %3</td></tr>" )
+                                .arg( ee[1] )
+                                .arg( ee[2] )
+                                .arg( ee[3] );
+     }
+  }
 
-  html_assembled += tr(
-		       "<table style=\"margin-left:10px\">"
-		       "<caption align=left> <b><i>Edit Profile: </i></b> </caption>"
-		       "</table>"
-		       
-		       "<table style=\"margin-left:25px\">"
-		       "<tr><td> Saved on: %1 (UTC)</td></tr>"
-		       "%2"
-		       "</table>"
-		       )
-    .arg( oper_ts )              //1
-    .arg( edit_profile_rows )    //2
-    ;
-  
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Edit Profile: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr><td> Saved on: %1 (UTC)</td></tr>"
+                        "%2"
+                        "</table>" )
+                       .arg( oper_ts )           //1
+                       .arg( edit_profile_rows ) //2
+     ;
+
   html_assembled += tr(
 		       "<table style=\"margin-left:10px\">"
 		       "<caption align=left> <b><i>Comment at the Time of Data Saving: </i></b> </caption>"

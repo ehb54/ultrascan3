@@ -63,9 +63,9 @@ class US_auditTrailGMP : public US_Widgets
         bool p_2dsa_auto_fitmen; //!< Flag for 2DSA auto fitmen.
         QString dataSource;
         QString expType;
-        QString runFileName; //!< Run file name(s) of the data (used to find the edit records).
-        QString protocolNameRun; //!< Run protocol name (readable ABDE signal names).
-        int     invIDRun = 0; //!< Investigator ID of the run protocol.
+        QString                runFileName;     //!< Run file name(s) of the data (used to find the edit records).
+        QString                protocolNameRun; //!< Run protocol name (readable ABDE signal names).
+        int                    invIDRun = 0;    //!< Investigator ID of the run protocol.
 
         int RowHeight; //!< Height of the row.
         QString html_assembled; //!< Assembled HTML content.
@@ -104,7 +104,7 @@ class US_auditTrailGMP : public US_Widgets
         //! \param id The ID of the eSign record.
         //! \param db Optional open connection to reuse (a new one is opened when null).
         //! \return A map containing the details of the eSign record.
-        QMap<QString, QString> read_autoflowGMPReportEsign_record(QString id, IUS_DB2* db = nullptr);
+        QMap<QString, QString> read_autoflowGMPReportEsign_record( QString id, IUS_DB2* db = nullptr );
 
         //! \brief Initialize the auto panel.
         //! \param details The details map for initialization.
@@ -226,11 +226,11 @@ class US_auditTrailGMP : public US_Widgets
   //! \param statusMap The parsed EDITING status of that data type (its "Meniscus" channels).
   //! \param importJson The IMPORT status JSON of that data type (dropped channels/triples).
   //! \brief Channels ("3 / B" -> "3B") dropped at 3. IMPORT for one data type.
-  QStringList droppedChannelsImport( const QString& dtypeKey, const QString& importJson );
+  QStringList        droppedChannelsImport( const QString& dtypeKey, const QString& importJson );
 
-  QList<QStringList> editProfileEntries( const QString& dtypeKey,
+  QList<QStringList> editProfileEntries( const QString&                         dtypeKey,
                                          QMap<QString, QMap<QString, QString>>& statusMap,
-                                         const QString& importJson );
+                                         const QString&                         importJson );
 
   //! \brief Assemble the initial GMP data.
   //! \param statusMap The map of the status.
@@ -254,8 +254,10 @@ class US_auditTrailGMP : public US_Widgets
   //! \param runID The run ID.
   //! \param status The status of the GMP.
   //! \param editEntries Edit profile entries from editProfileEntries().
-  void        assemble_GMP_editing( QMap<QString, QMap<QString, QString>> statusMap, QString runID, QString status,
-                                    const QList<QStringList>& editEntries );
+  void               assemble_GMP_editing( QMap<QString, QMap<QString, QString>> statusMap,
+                                           QString                               runID,
+                                           QString                               status,
+                                           const QList<QStringList>&             editEntries );
 
   //! \brief Assemble the GMP analysis fitmen data.
   //! \param details The details map.

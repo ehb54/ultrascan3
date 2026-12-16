@@ -6920,10 +6920,10 @@ namespace
 //! Meniscus and data range limits saved with an edit profile (editedData XML).
 struct EditProfileValues
 {
-   bool   valid      = false;
-   double meniscus   = 0.0;
-   double rangeLeft  = 0.0;
-   double rangeRight = 0.0;
+      bool   valid      = false;
+      double meniscus   = 0.0;
+      double rangeLeft  = 0.0;
+      double rangeRight = 0.0;
 };
 
 //! Download the editedData XML of editID and read <meniscus radius=...> and
@@ -6933,29 +6933,37 @@ EditProfileValues read_edit_profile_values( IUS_DB2* db, int editID )
    EditProfileValues vals;
 
    if ( editID < 1 )
+   {
       return vals;
+   }
 
    const QString xmlPath = US_Settings::tmpDir() + "/gmp_report_edit_" + QString::number( editID ) + ".xml";
 
    if ( db->readBlobFromDB( xmlPath, "download_editData", editID ) != IUS_DB2::OK )
+   {
       return vals;
+   }
 
    QFile file( xmlPath );
 
-   if ( ! file.open( QIODevice::ReadOnly ) )
+   if ( !file.open( QIODevice::ReadOnly ) )
+   {
       return vals;
+   }
 
-   bool haveMeniscus = false;
-   bool haveRange    = false;
+   bool             haveMeniscus = false;
+   bool             haveRange    = false;
 
    QXmlStreamReader xml( &file );
 
-   while ( ! xml.atEnd() )
+   while ( !xml.atEnd() )
    {
       xml.readNext();
 
-      if ( ! xml.isStartElement() )
+      if ( !xml.isStartElement() )
+      {
          continue;
+      }
 
       const QXmlStreamAttributes attrs = xml.attributes();
 
@@ -6964,8 +6972,7 @@ EditProfileValues read_edit_profile_values( IUS_DB2* db, int editID )
          vals.meniscus = attrs.value( "radius" ).toDouble();
          haveMeniscus  = true;
       }
-      else if ( xml.name() == QLatin1String( "data_range" ) && attrs.hasAttribute( "left" )
-                && attrs.hasAttribute( "right" ) )
+      else if ( xml.name() == QLatin1String( "data_range" ) && attrs.hasAttribute( "left" ) && attrs.hasAttribute( "right" ) )
       {
          vals.rangeLeft  = attrs.value( "left" ).toDouble();
          vals.rangeRight = attrs.value( "right" ).toDouble();
@@ -6976,7 +6983,7 @@ EditProfileValues read_edit_profile_values( IUS_DB2* db, int editID )
    file.close();
    QFile::remove( xmlPath );
 
-   vals.valid = haveMeniscus && haveRange && ! xml.hasError();
+   vals.valid = haveMeniscus && haveRange && !xml.hasError();
    return vals;
 }
 
@@ -6986,14 +6993,18 @@ int edit_id_from_model_guid( IUS_DB2* db, const QString& modelGuid )
    US_Model mdl;
 
    if ( mdl.load( true, modelGuid, db ) != IUS_DB2::OK || mdl.editGUID.isEmpty() )
+   {
       return 0;
+   }
 
    QStringList qry;
    qry << "get_editID" << mdl.editGUID;
    db->query( qry );
 
-   if ( db->lastErrno() != IUS_DB2::OK || ! db->next() )
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+   {
       return 0;
+   }
 
    return db->value( 0 ).toInt();
 }
@@ -7008,10 +7019,13 @@ int latest_edit_id_for_channel( IUS_DB2* db, const QString& runID, const QString
    db->query( qry );
 
    if ( db->lastErrno() != IUS_DB2::OK )
+   {
       return 0;
+   }
 
    // e.g. "<run>.<edit label>.RI.2.A.260.xml": ".2.A."
-   const QRegularExpression re( "\\." + QRegularExpression::escape( cell ) + "\\." + QRegularExpression::escape( channel ) + "\\." );
+   const QRegularExpression re( "\\." + QRegularExpression::escape( cell ) + "\\." + QRegularExpression::escape( channel ) +
+                                "\\." );
    QDateTime                newest;
    int                      editID = 0;
 
@@ -7019,7 +7033,7 @@ int latest_edit_id_for_channel( IUS_DB2* db, const QString& runID, const QString
    {
       const QDateTime date = db->value( 3 ).toDateTime();
 
-      if ( re.match( db->value( 0 ).toString() ).hasMatch() && ( ! newest.isValid() || date > newest ) )
+      if ( re.match( db->value( 0 ).toString() ).hasMatch() && ( !newest.isValid() || date > newest ) )
       {
          newest = date;
          editID = db->value( 1 ).toInt();
@@ -7596,15 +7610,19 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
       {
          const QString imp_json = data_types_import.value( im.key() );
 
-         if ( ! imp_json.isEmpty() )
+         if ( !imp_json.isEmpty() )
          {
-            QMap< QString, QMap< QString, QString > > imp_map = parse_autoflowStatus_json( imp_json, im.key() );
+            QMap<QString, QMap<QString, QString>> imp_map = parse_autoflowStatus_json( imp_json, im.key() );
 
             for ( const QString& key : { QString( "Channels" ), QString( "Selected Channel" ) } )
             {
-               if ( imp_map.contains( "DroppedItems" ) && imp_map[ "DroppedItems" ].contains( key ) )
-                  for ( const QString& ch : imp_map[ "DroppedItems" ][ key ].split( ",", Qt::SkipEmptyParts ) )
+               if ( imp_map.contains( "DroppedItems" ) && imp_map["DroppedItems"].contains( key ) )
+               {
+                  for ( const QString& ch : imp_map["DroppedItems"][key].split( ",", Qt::SkipEmptyParts ) )
+                  {
                      dropped_chans << ch.simplified().remove( " / " ).remove( " " );
+                  }
+               }
             }
          }
       }
@@ -7625,12 +7643,15 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 	  QString val_str   = mp.value();
 	  QString chann_str = mp.key();
 
-	  // Skip channels dropped at 3. IMPORT and, for ABDE, channels not processed by ABDE
-	  const QString chan_tag_m = QString( mp.key() ).remove( " / " ).remove( " " ); // "3 / B" -> "3B"
-	  if ( dropped_chans.contains( chan_tag_m ) || ( expType == "ABDE" && ! abde_channList.isEmpty() && ! abde_channList.contains( chan_tag_m ) ) )
-	    continue;
-	  
-	  if ( expType == "ABDE" )
+     // Skip channels dropped at 3. IMPORT and, for ABDE, channels not processed by ABDE
+     const QString chan_tag_m = QString( mp.key() ).remove( " / " ).remove( " " ); // "3 / B" -> "3B"
+     if ( dropped_chans.contains( chan_tag_m ) ||
+          ( expType == "ABDE" && !abde_channList.isEmpty() && !abde_channList.contains( chan_tag_m ) ) )
+     {
+        continue;
+     }
+
+     if ( expType == "ABDE" )
 	    {
 	      bool mwl_abde = false;
 	      for ( int ii = 0; ii < currProto.rpRange. nranges; ii++ )
@@ -7674,8 +7695,8 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
       {
          struct EditEntry
          {
-            QString label;  // triple or channel, shown only when there are several entries
-            int     editID; // editedData ID
+               QString label;  // triple or channel, shown only when there are several entries
+               int     editID; // editedData ID
          };
 
          auto             db_edit = US_DBProvider::open();
@@ -7687,20 +7708,22 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
          {
             // No triple list / edit IDs here (check_models() runs for VELOCITY only):
             // per approved channel, follow its first species model to the edit record.
-            if ( ! isIP )
+            if ( !isIP )
             {
                read_velmwl_channels();
 
                for ( const QString& chan_tag : velmwl_channList )
                {
                   if ( dropped_chans.contains( chan_tag ) )
+                  {
                      continue;
+                  }
 
-                  const QStringList guids  = velmwl_chan_guids.value( chan_tag );
-                  const int         editID = ( dbOk && ! guids.isEmpty() )
-                                                ? edit_id_from_model_guid( db_edit.get(), guids.first().trimmed() )
-                                                : 0;
-                  entries << EditEntry{ tr( "Channel: " ) + chan_tag.left( chan_tag.size() - 1 ) + " / " + chan_tag.right( 1 ), editID };
+                  const QStringList guids = velmwl_chan_guids.value( chan_tag );
+                  const int         editID =
+                     ( dbOk && !guids.isEmpty() ) ? edit_id_from_model_guid( db_edit.get(), guids.first().trimmed() ) : 0;
+                  entries << EditEntry{ tr( "Channel: " ) + chan_tag.left( chan_tag.size() - 1 ) + " / " + chan_tag.right( 1 ),
+                                        editID };
                }
             }
          }
@@ -7708,14 +7731,16 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
          {
             // Same situation as VELOCITY-MWL (no triple list, no models): ABDE data is RI only and
             // its edits apply to a whole channel, so look up the newest edit of each ABDE channel (channels without one are not listed).
-            if ( ! isIP )
+            if ( !isIP )
             {
                const QString runID_edit = get_filename( "0.A.0" ); // not an Interference triple -> RI run ID
 
                for ( const QString& chan_tag : abde_channList )
                {
                   if ( dropped_chans.contains( chan_tag ) )
+                  {
                      continue;
+                  }
 
                   const QString cell    = chan_tag.left( chan_tag.size() - 1 );
                   const QString channel = chan_tag.right( 1 );
@@ -7723,7 +7748,9 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
                   // Channels skipped in ABDE processing (e.g. B / reference channels) have no edit record: leave them out
                   if ( editID > 0 )
+                  {
                      entries << EditEntry{ tr( "Channel: " ) + cell + " / " + channel, editID };
+                  }
                }
             }
          }
@@ -7732,7 +7759,9 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
             for ( const QString& triple : Array_of_tripleNames )
             {
                if ( triple.contains( "Interference" ) != isIP )
+               {
                   continue;
+               }
 
                // Dropped triples (a dropped channel = all its triples) were not processed: no edit profile
                QString triple_nodots = triple;
@@ -7747,11 +7776,13 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
                   }
                }
                if ( is_dropped || dropped_chans.contains( triple.section( ".", 0, 1 ).remove( '.' ) ) )
+               {
                   continue;
+               }
 
                const QStringList tp = triple.split( "." );
-               entries << EditEntry{ tr( "Channel: " ) + ( tp.size() == 3 ? tp[ 0 ] + " / " + tp[ 1 ] + " / " + tp[ 2 ] : triple ),
-                                     Triple_to_ModelsDesc[ triple ][ "eID" ].toInt() };
+               entries << EditEntry{ tr( "Channel: " ) + ( tp.size() == 3 ? tp[0] + " / " + tp[1] + " / " + tp[2] : triple ),
+                                     Triple_to_ModelsDesc[triple]["eID"].toInt() };
             }
          }
 
@@ -7762,7 +7793,9 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
             EditProfileValues ev;
 
             if ( dbOk )
+            {
                ev = read_edit_profile_values( db_edit.get(), entry.editID );
+            }
 
             if ( ev.valid )
             {
@@ -7781,18 +7814,18 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
       }
 
       if ( edit_profile_rows.isEmpty() )
+      {
          edit_profile_rows = tr( "<tr><td style=\"padding-left:15px\"> Edit profile values not available</td></tr>" );
+      }
 
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<tr><td><b><i>Edit Profile: </i></b></td></tr>"
-			   "<tr><td style=\"padding-left:15px\"> Saved on: %1 (UTC)</td></tr>"
-			   "%2"
-			   "</table>"
-			   )
-	.arg( data_types_edit_ts[ im.key() ] )           //1
-	.arg( edit_profile_rows )                        //2
-	;
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<tr><td><b><i>Edit Profile: </i></b></td></tr>"
+                            "<tr><td style=\"padding-left:15px\"> Saved on: %1 (UTC)</td></tr>"
+                            "%2"
+                            "</table>" )
+                           .arg( data_types_edit_ts[im.key()] ) //1
+                           .arg( edit_profile_rows )            //2
+         ;
 
       // This is the specific label/value pair ("Comment at the Time of Data
       // Saving:" / "Comment: ...") that was previously observed splitting
