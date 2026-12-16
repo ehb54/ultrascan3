@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>The Annual Cycle - UltraScan User Advisory Panel</title>
+  <meta name="description" content="The UltraScan User Advisory Panel's yearly cycle, from priority survey to published roadmap, and how priorities are scored." />
+  <link rel="icon" href="images/favicon.ico" type="image/x-icon" />
+  <link href="css/common.css" rel="stylesheet" type="text/css" />
+  <link href="css/panel.css" rel="stylesheet" type="text/css" />
+</head>
+
+<body>
+<!-- BEGIN SHARED HEADER (identical in every page; tools/check-pages.pl checks this) -->
+<div id="header">
+   <table class="noborder">
+   <tr><td><a href="index.html"><img src="images/UltraScan-banner.png" alt="UltraScan" /></a></td></tr>
+   </table>
+<div id="globalnav">
+   <ul class='level1'>
+      <li><a href="http://ultrascan.aucsolutions.com">Home</a></li>
+      <li><a href='http://www.ultrascan3.aucsolutions.com/software.php'>Downloads</a></li>
+      <li><a href='http://resources.aucsolutions.com/index.php'>Resources</a></li>
+      <li class='submenu'><a href='http://uslims.aucsolutions.com/index.php'>LIMS</a>
+      <ul class='level2'>
+         <li><a href='https://uslims.aucsolutions.com/lims_servers.php'>All LIMS Servers</a></li>
+         <li><a href='https://uslims.aucsolutions.com/uslims3_newlims/request_new_instance.php'>Request New LIMS</a></li>
+      </ul></li>
+      <li><a href='http://www.somo.aucsolutions.com/index.php'>SOMO</a></li>
+      <li class='submenu'><a href='http://wiki.aucsolutions.com/'>Wiki</a>
+      <ul class='level2'>
+         <li><a href='http://wiki.aucsolutions.com/ultrascan3/'>UltraScan-III</a></li>
+         <li><a href='http://wiki.aucsolutions.com/limsv3/'>LIMS-III</a></li>
+         <li><a href='http://wiki.aucsolutions.com/somo/'>US SOMO</a></li>
+         <li><a href='http://wiki.aucsolutions.com/openAUC/'>openAUC</a></li>
+      </ul></li>
+   </ul>
+</div>
+</div>
+<div id="page">
+   <div id="sidebar">
+     <h4>Advisory Panel</h4>
+     <a href="index.html">About the panel</a>
+     <a href="members.html">What members do</a>
+     <a href="cycle.html">The annual cycle</a>
+     <a href="join.html">Join the panel</a>
+     <h4>UltraScan</h4>
+     <a href="https://www.ultrascan.aucsolutions.com/">UltraScan home</a>
+     <a href="https://www.ultrascan.aucsolutions.com/support.php">Support</a>
+     <a href="https://www.ultrascan.aucsolutions.com/workshop.php">Workshops</a>
+     <a href="https://www.ultrascan.aucsolutions.com/mailing_list.php">Mailing lists</a>
+     <a href="https://www.ultrascan.aucsolutions.com/contacts.php">Contacts</a>
+   </div>
+<!-- END SHARED HEADER -->
+
+<div id="content">
+	<h1 class="title">The Annual Cycle</h1>
+<!-- BEGIN DRAFT NOTICE (remove from every page when the panel is announced) -->
+	<p class="draft-notice"><b>Draft for review.</b> The panel has not been
+	announced yet, and these pages may change.</p>
+<!-- END DRAFT NOTICE -->
+	<hr />
+
+	<p>The panel works on a yearly cycle, from the priority survey to a
+	published roadmap, and from there to testing what was built.
+	The first priority survey is planned for early 2027.</p>
+
+	<table class="style1">
+	<thead>
+	  <tr><th>When</th><th>What happens</th></tr>
+	</thead>
+	<tbody>
+	  <tr><td>January</td>
+	      <td>We prepare a list of 20-30 candidate improvements, from
+	      open feature requests, the questions users asked during the
+	      year, and items carried over from last year. Each candidate
+	      gets a short description and an effort estimate, fixed
+	      before the survey opens.</td></tr>
+	  <tr><td>February</td>
+	      <td><b>Priority survey</b>, open for three weeks. One response
+	      per lab, facility or company site.</td></tr>
+	  <tr><td>March</td>
+	      <td>We score every candidate by the published rule (below).</td></tr>
+	  <tr><td>April</td>
+	      <td><b>The roadmap is published</b> on this site: the full
+	      score table, what is scheduled, and the reason for every
+	      exception.</td></tr>
+	  <tr><td>April - October</td>
+	      <td>Development. <b>Usability sessions</b> on prototypes and on
+	      the tasks users find hardest. <b>Pre-release testing</b>
+	      for two to three weeks before each release.</td></tr>
+	  <tr><td>August</td>
+	      <td>Focus groups or in-person sessions at the annual
+	      <a href="https://www.ultrascan.aucsolutions.com/workshop.php">UltraScan workshop</a>,
+	      when one is held.</td></tr>
+	  <tr><td>November - December</td>
+	      <td>We check whether the changes helped, and publish the
+	      <b>annual panel report</b>.</td></tr>
+	</tbody>
+	</table>
+
+	<h2>How priorities are scored</h2>
+	<p>Every candidate gets a score:</p>
+	<p class="formula"><b>Score = Reach &times; Severity &divide; Effort</b></p>
+	<ul>
+	  <li><b>Reach</b> is the number of different labs that want the
+	  item: panel labs that put it in their top five, plus labs that
+	  asked us about it during the past year. Each lab counts once.</li>
+	  <li><b>Severity</b> is how much it matters, from 1 (an
+	  inconvenience) to 4 (it blocks work, loses a run, or risks a
+	  wrong result).</li>
+	  <li><b>Effort</b> is our estimate of the work involved, made
+	  before the survey opens.</li>
+	</ul>
+	<p>Each lab has one vote, whatever its size and whatever its
+	relationship with us. Some work is not put to the vote: security
+	fixes, keeping the software running on new operating systems and
+	libraries, and regulatory requirements. The roadmap lists that work
+	separately, and says why whenever we schedule anything out of score
+	order.</p>
+	<p>The roadmap also shows how the top ten would change if every
+	sector carried equal weight, so you can see whether one group of
+	users is driving the result.</p>
+
+	<h2>Roadmaps and reports</h2>
+	<p>Each year's roadmap, score table and panel report will be
+	published here, together with the anonymized inputs and the
+	scoring script, so that anyone can reproduce the ranking. No
+	roadmap has been published yet; the first will appear after the
+	first priority survey.</p>
+	<!-- Add each year's roadmap and panel report here. -->
+
+	<p><b><a href="join.html">Join the panel...</a></b></p>
+</div>
+
+<!-- BEGIN SHARED FOOTER (identical in every page) -->
+   <div style="clear: both;">&nbsp;</div>
+   <div id="footer">
+      <div id="info"></div>
+      <div id="info2"><hr />Draft, last updated 16 December 2026 --
+         <a href="https://www.ultrascan.aucsolutions.com/license.php">Copyright &copy; notice and license information</a> UltraScan Project
+      </div>
+   </div>
+</div>
+<!-- END SHARED FOOTER -->
+</body>
+</html>

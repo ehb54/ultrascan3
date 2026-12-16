@@ -1,0 +1,85 @@
+/*
+ * panel.css
+ *
+ * Small additions to common.css (copied unchanged from the UltraScan
+ * website) for the User Advisory Panel pages.
+ */
+
+/* Cell padding for tables (the PHP pages used the cellpadding attribute). */
+table.style1 th,
+table.style1 td {
+  padding               : 6px;
+  vertical-align        : top;
+}
+
+/* Draft notice shown while the pages are under review. */
+.draft-notice {
+  margin                : 1em 0 0;
+  padding               : 6px 10px;
+  border                : 1px solid #C7BA99;
+  background-color      : #FFF8E1;
+  text-align            : left;
+}
+
+/* The score formula. */
+.formula {
+  text-align            : center;
+  font-size             : 14px;
+}
+
+/*
+ * Narrow screens (phones, small windows): the UltraScan site is a fixed
+ * 1000px layout. Below that width, stack the sidebar above the content
+ * and let everything take the window's width.
+ */
+@media (max-width: 1020px) {
+  #header,
+  #page,
+  #footer {
+    width               : auto;
+    margin-left         : 0;
+    margin-right        : 0;
+  }
+  #header img {
+    max-width           : 100%;
+    height              : auto;
+  }
+  #globalnav {
+    float               : none;
+    width               : auto;
+    height              : auto;
+    padding-left        : 0;
+    overflow            : hidden;
+  }
+  #globalnav ul a {
+    width               : auto;
+    padding             : 5px 10px;
+  }
+  #page {
+    background          : #FFFFFF;
+  }
+  div#sidebar {
+    float               : none;
+    width               : auto;
+    padding             : 8px 16px;
+  }
+  div#sidebar a {
+    display             : inline-block;
+    width               : auto;
+  }
+  #content {
+    width               : auto;
+    margin              : 0 16px;
+  }
+  table.style1 {
+    width               : 100%;
+    margin              : 1em 0;
+  }
+  #footer {
+    height              : auto;
+    margin              : 0;
+  }
+  #info {
+    display             : none;
+  }
+}
