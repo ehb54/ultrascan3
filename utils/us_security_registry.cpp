@@ -1,0 +1,75 @@
+//! \file us_security_registry.cpp
+#include "us_security_registry.h"
+
+#include <QMap>
+#include <QObject>
+#include <functional>
+
+#include "us_directory_provider.h"
+#include "us_keychain_provider.h"
+#include "us_master_password_provider.h"
+#include "us_password_provider.h"
+
+namespace
+{
+using Factory = std::function<IUS_SecurityProvider*( const US_Session* )>;
+
+const QMap<QString, Factory>& providers()
+{
+   static const QMap<QString, Factory> all = {
+      { "master-password", []( const US_Session* session ) { return new US_MasterPasswordProvider( session ); } },
+      { "keychain", []( const US_Session* ) { return new US_KeychainProvider; } },
+      { "directory", []( const US_Session* ) { return new US_DirectoryProvider; } },
+   };
+   return all;
+}
+
+class UnknownProvider : public US_PasswordProvider
+{
+   public:
+      explicit UnknownProvider( const QString& name ) : name( name )
+      {
+      }
+      QString unavailableReason() const override
+      {
+         return QObject::tr( "Unknown security provider: %1" ).arg( name );
+      }
+      US_AuthenticationResult identify( IUS_DB2& ) override
+      {
+         return US_AuthenticationResult::unavailable( unavailableReason() );
+      }
+      QString signingUnavailableReason() override
+      {
+         return unavailableReason();
+      }
+      US_SigningResult reconfirm( const QString&, const QString&, IUS_Prompt& ) override
+      {
+         return US_SigningResult::unavailable( unavailableReason() );
+      }
+      bool read( Secret, const QStringList&, QString&, QString& error ) override
+      {
+         error = unavailableReason();
+         return false;
+      }
+
+   private:
+      QString name;
+};
+} // namespace
+
+QList<US_SecurityRegistry::Choice> US_SecurityRegistry::choices()
+{
+   return { { QString(), QObject::tr( "Master password" ) },
+            { QStringLiteral( "directory" ), QObject::tr( "Network account (AD/LDAP)" ) } };
+}
+
+QStringList US_SecurityRegistry::names()
+{
+   return providers().keys();
+}
+
+QSharedPointer<IUS_SecurityProvider> US_SecurityRegistry::create( const QString& name, const US_Session* session )
+{
+   const Factory factory = providers().value( name );
+   return QSharedPointer<IUS_SecurityProvider>( factory ? factory( session ) : new UnknownProvider( name ) );
+}

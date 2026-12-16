@@ -149,8 +149,16 @@ Database Configuration Panel
 
 .. _dat-change:
 
-.. note::
-    Whenever UltraScan needs to use a database entry, it needs the user's master password. The first time it is needed, it will prompt for it and save it in memory, but not on disk storage. When needed again, UltraScan uses the stored password. Before this can be done, the master password needs to be set up and a cryptographic hash of the password stored. Use the Master Password panel, accessed form the main configuration panel, to set up or change the master password. 
+You can open Database Configuration before setting a master password. Choose how
+each database profile signs in under **Sign in with**.
+
+* **Master password** unlocks the saved database and investigator passwords.
+  Set or change it in the Master Password panel.
+* **Network account (AD/LDAP)** asks for your network password when you sign in.
+  The profile does not save it. Open UltraScan programs can reuse it for up to
+  12 hours. Signing out clears it. Signing in to another directory database
+  replaces the sign-in used by your other open programs. Database Configuration
+  asks for confirmation before making that change.
 
 .. image:: _static/images/database.png
     :align: center

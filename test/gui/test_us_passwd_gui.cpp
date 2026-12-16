@@ -133,6 +133,61 @@ DialogScript::Action fillSignoff( const QString& comment, const QString& passwor
       w->findChild<QDialogButtonBox*>()->button( QDialogButtonBox::Ok )->click();
    };
 }
+// Another mechanism built on the interface alone, as a token based one would
+// be: no passwords, its own connection, its own proof.
+class SubstituteSigning : public IUS_SecurityProvider
+{
+   public:
+      bool signIn( IUS_Prompt& ) override
+      {
+         signed_in++;
+         return true;
+      }
+      std::unique_ptr<IUS_DB2> connect( const QStringList& ) override
+      {
+         connected++;
+         return std::unique_ptr<IUS_DB2>( new US_DB2 );
+      }
+      US_AuthenticationResult identify( IUS_DB2& ) override
+      {
+         return US_AuthenticationResult::authenticated( "token/instance", 9, 2 );
+      }
+      QString signingLabel() const override
+      {
+         return label;
+      }
+      US_SigningResult reconfirm( const QString& reason, const QString& secret, IUS_Prompt& ) override
+      {
+         asked << reason;
+         if ( broken )
+         {
+            return US_SigningResult::unavailable( "The token service is down." );
+         }
+         return secret == expected ? US_SigningResult::confirmed( "token" ) : US_SigningResult::refused( "no" );
+      }
+
+      QString     label    = "Token Code";
+      QString     expected = "123456";
+      QStringList asked;
+      bool        broken    = false;
+      int         signed_in = 0;
+      int         connected = 0;
+};
+
+DialogScript::Action fillToken( const QString& code )
+{
+   return [code]( QWidget* w )
+   {
+      QVERIFY( w->findChild<QLineEdit*>( "Master Password:" ) == nullptr );
+      auto* field = w->findChild<QLineEdit*>( "Token Code:" );
+      QVERIFY( field != nullptr );
+      QCOMPARE( field->echoMode(), QLineEdit::Password );
+      w->findChild<QLineEdit*>( "Comment:" )->setText( "synthetic comment" );
+      field->setText( code );
+      w->findChild<QDialogButtonBox*>()->button( QDialogButtonBox::Ok )->click();
+   };
+}
+
 // Hands out the connection it was given and counts the calls.
 class HandingProvider : public IUS_DBProvider
 {
@@ -317,6 +372,69 @@ class US_PasswdGuiTest : public QObject
          QCOMPARE( notifier->messages.at( 0 ).kind, US_Notifier::Kind::Critical );
          QVERIFY2( notifier->messages.at( 0 ).text.contains( "the password is incorrect" ),
                    qPrintable( notifier->messages.at( 0 ).text ) );
+      }
+
+      void anInstalledSigningProviderReplacesTheMasterPassword()
+      {
+         const QSharedPointer<SubstituteSigning> signing( new SubstituteSigning );
+         US_Session::instance().setSecurityProvider( signing );
+         US_Settings::set_UltraScanPW( {} );
+         DialogScript                 script( { fillToken( "synthetic-master" ), fillToken( "123456" ) } );
+
+         const QMap<QString, QString> form =
+            US_Passwd().getPasswd_auditTrail( "GMP Run EDIT Form", "Please fill out the form:", "Synthetic, User" );
+
+         QCOMPARE( form.value( "Comment:" ), QString( "synthetic comment" ) );
+         QVERIFY( !form.contains( "Token Code:" ) );
+         QCOMPARE( script.seen.size(), 2 );
+         QCOMPARE( signing->asked, QStringList( { "GMP Run EDIT Form", "GMP Run EDIT Form" } ) );
+      }
+
+      void aProviderThatCollectsItsOwnProofGetsNoSecretField()
+      {
+         const QSharedPointer<SubstituteSigning> signing( new SubstituteSigning );
+         signing->label.clear();
+         signing->expected.clear();
+         US_Session::instance().setSecurityProvider( signing );
+         DialogScript script( { []( QWidget* w )
+                                {
+                                   QCOMPARE( w->findChildren<QLineEdit*>().size(), 2 ); // User and Comment
+                                   w->findChild<QLineEdit*>( "Comment:" )->setText( "synthetic comment" );
+                                   w->findChild<QDialogButtonBox*>()->button( QDialogButtonBox::Ok )->click();
+                                } } );
+
+         QVERIFY(
+            !US_Passwd().getPasswd_auditTrail( "GMP Run EDIT Form", "Please fill out the form:", "Synthetic, User" ).isEmpty() );
+         QCOMPARE( signing->asked.size(), 1 );
+      }
+
+      void aProviderWithNoPasswordsConnectsWithoutAnyPrompt()
+      {
+         const QSharedPointer<SubstituteSigning> provider( new SubstituteSigning );
+         US_Session::instance().setSecurityProvider( provider );
+         US_Settings::set_UltraScanPW( {} );
+         DialogScript script( { cancel() } );
+
+         auto         db = US_DBProvider::open();
+
+         QCOMPARE( provider->signed_in, 1 );
+         QCOMPARE( provider->connected, 1 );
+         QCOMPARE( US_Session::instance().resolveActor( *db ).personID(), 9 );
+         QCOMPARE( script.remaining(), 1 );
+         QVERIFY( notifier->messages.isEmpty() );
+      }
+
+      void anUnavailableSigningProviderSignsNothing()
+      {
+         const QSharedPointer<SubstituteSigning> signing( new SubstituteSigning );
+         signing->broken = true;
+         US_Session::instance().setSecurityProvider( signing );
+         DialogScript script( { fillToken( "123456" ), cancel() } );
+
+         QVERIFY(
+            US_Passwd().getPasswd_auditTrail( "GMP Run EDIT Form", "Please fill out the form:", "Synthetic, User" ).isEmpty() );
+         QCOMPARE( script.seen.size(), 1 );
+         QCOMPARE( notifier->texts(), QStringList( { "The token service is down." } ) );
       }
 
       void signoffIgnoresTheCachedUnlock()
