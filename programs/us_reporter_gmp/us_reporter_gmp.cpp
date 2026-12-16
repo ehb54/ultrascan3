@@ -7642,7 +7642,7 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
                   const int         editID = ( dbOk && ! guids.isEmpty() )
                                                 ? edit_id_from_model_guid( db_edit.get(), guids.first().trimmed() )
                                                 : 0;
-                  entries << EditEntry{ chan_tag.left( chan_tag.size() - 1 ) + " / " + chan_tag.right( 1 ), editID };
+                  entries << EditEntry{ tr( "Channel: " ) + chan_tag.left( chan_tag.size() - 1 ) + " / " + chan_tag.right( 1 ), editID };
                }
             }
          }
@@ -7654,7 +7654,7 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
                   continue;
 
                const QStringList tp = triple.split( "." );
-               entries << EditEntry{ tp.size() == 3 ? tp[ 0 ] + " / " + tp[ 1 ] + " / " + tp[ 2 ] : triple,
+               entries << EditEntry{ tr( "Triple: " ) + ( tp.size() == 3 ? tp[ 0 ] + " / " + tp[ 1 ] + " / " + tp[ 2 ] : triple ),
                                      Triple_to_ModelsDesc[ triple ][ "eID" ].toInt() };
             }
          }
@@ -7662,7 +7662,7 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
          for ( const EditEntry& entry : entries )
          {
             if ( entries.size() > 1 )
-               edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"><i>%1</i></td></tr>" ).arg( entry.label );
+               edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( entry.label );
 
             EditProfileValues ev;
 
@@ -7671,16 +7671,16 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
             if ( ev.valid )
             {
-               edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> Selected Meniscus: %1 cm</td></tr>"
-                                        "<tr><td style=\"padding-left:15px\"> Left Data Range Limit: %2 cm</td></tr>"
-                                        "<tr><td style=\"padding-left:15px\"> Right Data Range Limit: %3 cm</td></tr>" )
+               edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Selected Meniscus: %1 cm</td></tr>"
+                                        "<tr><td style=\"padding-left:30px\"> Left Data Range Limit: %2 cm</td></tr>"
+                                        "<tr><td style=\"padding-left:30px\"> Right Data Range Limit: %3 cm</td></tr>" )
                                        .arg( QString::number( ev.meniscus, 'f', 3 ) )
                                        .arg( QString::number( ev.rangeLeft, 'f', 3 ) )
                                        .arg( QString::number( ev.rangeRight, 'f', 3 ) );
             }
             else
             {
-               edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> Edit profile values not available</td></tr>" );
+               edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Edit profile values not available</td></tr>" );
             }
          }
       }
