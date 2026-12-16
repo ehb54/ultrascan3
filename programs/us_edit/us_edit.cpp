@@ -15000,7 +15000,7 @@ void US_Edit::apply_manual_range( bool left_edited )
       {
          v_line->detach();
          delete v_line;
-         v_line = NULL;
+         v_line = nullptr;
       }
 
       draw_vline( range_left );
