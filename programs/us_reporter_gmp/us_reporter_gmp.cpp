@@ -7652,27 +7652,27 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
      }
 
      if ( expType == "ABDE" )
-	    {
-	      bool mwl_abde = false;
-	      for ( int ii = 0; ii < currProto.rpRange. nranges; ii++ )
-		{
-		  if ( currProto.rpRange. chrngs[ii].wvlens.size() > 1 )
-		    {
-		      mwl_abde = true;
-		      break;
-		    }
-		}
+     {
+        bool mwl_abde = false;
+        for ( int ii = 0; ii < currProto.rpRange.nranges; ii++ )
+        {
+           if ( currProto.rpRange.chrngs[ii].wvlens.size() > 1 )
+           {
+              mwl_abde = true;
+              break;
+           }
+        }
 
-	      QString menisc_val;
-	      if (mwl_abde)
-		menisc_val = QString::number( abde_menisc[ chann_str.replace(" / ","")] );
-	      else
-		{
-		  QString chann_swl = chann_str.split(" / ")[0] + chann_str.split(" / ")[1];
-		  menisc_val = QString::number( abde_menisc[ chann_swl ] );
-		}
+        QString menisc_val;
+        if ( mwl_abde )
+           menisc_val = QString::number( abde_menisc[chann_str.replace( " / ", "" )] );
+        else
+        {
+           QString chann_swl = chann_str.split( " / " )[0] + chann_str.split( " / " )[1];
+           menisc_val        = QString::number( abde_menisc[chann_swl] );
+        }
 
-	      val_str = "manual;  Meniscus Value: " + menisc_val;
+        val_str = "manual;  Meniscus Value: " + menisc_val;
 	    }
 	  
 	  html_assembled += tr(

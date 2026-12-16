@@ -479,7 +479,7 @@ QMap<QString, QString> US_auditTrailGMP::read_autoflowGMPReportEsign_record( QSt
      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
 
      return eSign_record;
-    }
+  }
 
   QStringList qry;
   qry << "get_gmp_review_info_by_autoflowID" << aID;
@@ -2011,7 +2011,7 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
         editProfileEntries( im.key(), status_map, ( im.key() == "IP" ) ? importIPJson : importRIJson );
 
      //GUI
-	  QHBoxLayout* genL   = new QHBoxLayout();
+     QHBoxLayout* genL   = new QHBoxLayout();
 	  genL->setSpacing        ( 2 );
 	  genL->setContentsMargins( 20, 10, 20, 15 );
 	  
@@ -2085,10 +2085,10 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 
      QLabel*      lb_ts = us_label( tr( "Edit Profile:" ) );
      lb_ts->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-     QLabel*    lb_ts1     = us_label( tr( "Saved on:" ) );
-     QLineEdit* le_ts1     = us_lineedit( data_types_edit_ts[ im.key() ] + " (UTC)", 0, true );
-	  
-	  row=0;
+     QLabel*    lb_ts1 = us_label( tr( "Saved on:" ) );
+     QLineEdit* le_ts1 = us_lineedit( data_types_edit_ts[im.key()] + " (UTC)", 0, true );
+
+     row=0;
 	  genL3 -> addWidget( lb_ts,      row++,   0,  1,  6  );
 	  genL3 -> addWidget( lb_ts1,     row,     1,  1,  2  );
 	  genL3 -> addWidget( le_ts1,     row++,   3,  1,  3  );
@@ -2112,8 +2112,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
         }
      }
 
-     genL31 -> addLayout( genL3);
-	  genL31 -> addStretch();
+     genL31->addLayout( genL3 );
+     genL31 -> addStretch();
 	  
 	  
 	  //Comment
