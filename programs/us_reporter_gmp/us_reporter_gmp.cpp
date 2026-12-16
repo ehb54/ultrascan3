@@ -7660,6 +7660,24 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
          const bool       dbOk    = ( db_edit->lastErrno() == US_DB2::OK );
          QList<EditEntry> entries;
 
+         // Channels dropped at 3. IMPORT ("3 / B" -> "3B"): not processed, so no edit profile to report
+         QStringList dropped_chans;
+         {
+            const QString imp_json = data_types_import.value( im.key() );
+
+            if ( ! imp_json.isEmpty() )
+            {
+               QMap< QString, QMap< QString, QString > > imp_map = parse_autoflowStatus_json( imp_json, im.key() );
+
+               for ( const QString& key : { QString( "Channels" ), QString( "Selected Channel" ) } )
+               {
+                  if ( imp_map.contains( "DroppedItems" ) && imp_map[ "DroppedItems" ].contains( key ) )
+                     for ( const QString& ch : imp_map[ "DroppedItems" ][ key ].split( ",", Qt::SkipEmptyParts ) )
+                        dropped_chans << ch.simplified().remove( " / " ).remove( " " );
+               }
+            }
+         }
+
          if ( expType == "VELOCITY-MWL" )
          {
             // No triple list / edit IDs here (check_models() runs for VELOCITY only):
@@ -7670,6 +7688,9 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
                for ( const QString& chan_tag : velmwl_channList )
                {
+                  if ( dropped_chans.contains( chan_tag ) )
+                     continue;
+
                   const QStringList guids  = velmwl_chan_guids.value( chan_tag );
                   const int         editID = ( dbOk && ! guids.isEmpty() )
                                                 ? edit_id_from_model_guid( db_edit.get(), guids.first().trimmed() )
@@ -7681,17 +7702,23 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
          else if ( expType == "ABDE" )
          {
             // Same situation as VELOCITY-MWL (no triple list, no models): ABDE data is RI only and
-            // its edits apply to a whole channel, so look up the newest edit of each ABDE channel.
+            // its edits apply to a whole channel, so look up the newest edit of each ABDE channel (channels without one are not listed).
             if ( ! isIP )
             {
                const QString runID_edit = get_filename( "0.A.0" ); // not an Interference triple -> RI run ID
 
                for ( const QString& chan_tag : abde_channList )
                {
+                  if ( dropped_chans.contains( chan_tag ) )
+                     continue;
+
                   const QString cell    = chan_tag.left( chan_tag.size() - 1 );
                   const QString channel = chan_tag.right( 1 );
                   const int     editID  = dbOk ? latest_edit_id_for_channel( db_edit.get(), runID_edit, cell, channel ) : 0;
-                  entries << EditEntry{ tr( "Channel: " ) + cell + " / " + channel, editID };
+
+                  // Channels skipped in ABDE processing (e.g. B / reference channels) have no edit record: leave them out
+                  if ( editID > 0 )
+                     entries << EditEntry{ tr( "Channel: " ) + cell + " / " + channel, editID };
                }
             }
          }
@@ -7702,16 +7729,30 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
                if ( triple.contains( "Interference" ) != isIP )
                   continue;
 
+               // Dropped triples (a dropped channel = all its triples) were not processed: no edit profile
+               QString triple_nodots = triple;
+               triple_nodots.remove( '.' );
+               bool is_dropped = false;
+               for ( QString dropped : droppedTriplesList )
+               {
+                  if ( dropped.remove( '.' ) == triple_nodots )
+                  {
+                     is_dropped = true;
+                     break;
+                  }
+               }
+               if ( is_dropped || dropped_chans.contains( triple.section( ".", 0, 1 ).remove( '.' ) ) )
+                  continue;
+
                const QStringList tp = triple.split( "." );
-               entries << EditEntry{ tr( "Triple: " ) + ( tp.size() == 3 ? tp[ 0 ] + " / " + tp[ 1 ] + " / " + tp[ 2 ] : triple ),
+               entries << EditEntry{ tr( "Channel: " ) + ( tp.size() == 3 ? tp[ 0 ] + " / " + tp[ 1 ] + " / " + tp[ 2 ] : triple ),
                                      Triple_to_ModelsDesc[ triple ][ "eID" ].toInt() };
             }
          }
 
          for ( const EditEntry& entry : entries )
          {
-            if ( entries.size() > 1 )
-               edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( entry.label );
+            edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( entry.label );
 
             EditProfileValues ev;
 
