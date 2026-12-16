@@ -2025,8 +2025,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 
      //Person
      QLabel*      lb_init         = us_label( tr( "Performed by:" ) );
-     QLabel* lb_ID           = us_label( tr("User ID:") );
-	  QLabel* lb_name         = us_label( tr("Name:") );
+     QLabel*      lb_ID           = us_label( tr( "User ID:" ) );
+     QLabel* lb_name         = us_label( tr("Name:") );
 	  QLabel* lb_email        = us_label( tr("E-mail:") );
 	  QLabel* lb_level        = us_label( tr("Level:") );
 	  QLineEdit* le_ID        = us_lineedit( status_map[ "Person" ][ "ID"], 0, true);
@@ -2128,10 +2128,11 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      te_comm1->setFixedHeight( RowHeight * 2 );
      te_comm1->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
      us_setReadOnly( te_comm1, true );
-     QString t_comment       = status_map[ "Comment when SAVED" ][ "comment_when_saved"].isEmpty() ?
-	    "N/A" : status_map[ "Comment when SAVED" ][ "comment_when_saved"];
-	  
-	  te_comm1 -> setText( t_comment );
+     QString t_comment = status_map["Comment when SAVED"]["comment_when_saved"].isEmpty()
+                            ? "N/A"
+                            : status_map["Comment when SAVED"]["comment_when_saved"];
+
+     te_comm1 -> setText( t_comment );
 	  	  
 	  row=0;
 	  genL4 -> addWidget( lb_comm,      row++,   0,  1,  6  );
