@@ -314,6 +314,11 @@ void US_Hydrodyn_Saxs::do_extrap_c0(
    // 8. plot the extrapolated curve
 
    plot_one_iqq( out_q, out_I0, out_I0_err, final_name );
+   // the curve is plotted as a plain line: redraw the error bars Err asks for
+   if ( cb_eb->isChecked() )
+   {
+      set_eb();
+   }
 
    // this curve is I(q)/c extrapolated to c=0, i.e. already concentration-normalized
    // -- mark it with SOMO's "Conc:1" convention for already-normalized curves so
