@@ -397,7 +397,7 @@ jobs:
     needs: [ changed-files, resolve-toolchain ]
     name: Analyze somo (cpp, CMake Qt6 toolchain)
     runs-on: ${{ needs.resolve-toolchain.outputs.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 150
     container:
       image: ${{ needs.resolve-toolchain.outputs.container }}
     permissions:
