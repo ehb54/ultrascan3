@@ -67,6 +67,8 @@ class US_Edit : public US_Widgets
 
     QPointF      fixedPoint;
 
+    bool         manual_range_busy = false;  // guards against re-entry while a typed data limit is applied
+
     enum
     {
        MENISCUS,
@@ -589,7 +591,6 @@ class US_Edit : public US_Widgets
       int  lambdas_by_cell   ( int = -1 );
       double radius_indexed  ( const double );
       void   apply_manual_range( bool );   // validate/apply a typed Data Start (true) or Data End (false)
-      bool   manual_range_busy = false;    // guards against re-entry (message box -> focus change)
                              
       QString      indent       ( int );
 
