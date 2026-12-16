@@ -122,14 +122,14 @@ jobs:
           json: false
 
   # Separate from changed-files so a stale toolchain lock only blocks the
-  # CMake jobs that use the container, not the Qt5 and SOMO qmake legs.
+  # CMake jobs that use the container, not the Qt5 qmake legs.
   resolve-toolchain:
     needs: [ changed-files ]
     name: Resolve toolchain
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    if: ${{ needs.changed-files.outputs.programs == 'true' || needs.changed-files.outputs.mpi == 'true' || needs.changed-files.outputs.cmake == 'true' || github.event_name == 'schedule' || github.event.act == 'true' }}
+    if: ${{ needs.changed-files.outputs.programs == 'true' || needs.changed-files.outputs.mpi == 'true' || needs.changed-files.outputs.somo == 'true' || needs.changed-files.outputs.cmake == 'true' || github.event_name == 'schedule' || github.event.act == 'true' }}
     outputs:
       runner: ${{ steps.resolve.outputs.runner }}
       container: ${{ steps.resolve.outputs.container }}
@@ -332,9 +332,9 @@ jobs:
       fail-fast: false
       matrix:
         language: [ cpp ]
+        # Qt6 is analyzed by analyze-somo-cmake in the toolchain container.
         container:
           - "ehb1/usbuildtest:ubuntu22.04-qt5.15.10-qwt6.3.0"
-          - "ehb1/usbuildtest:ubuntu24.04-qt6.10.0-qwt6.3.0"
 
     # Specify the container in which actions will run
     container:
@@ -388,6 +388,58 @@ jobs:
           make -j$(( $(nproc) + 1 ))
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+
+  # SOMO with Qt6: its own CMake build (the vcpkg-qt6 preset in
+  # us_somo/develop, which uses the root manifest's qt6-app feature) in the
+  # pinned toolchain container, as analyze-app below. Configure restores the
+  # vcpkg packages before CodeQL init, so only SOMO's sources are traced.
+  analyze-somo-cmake:
+    needs: [ changed-files, resolve-toolchain ]
+    name: Analyze somo (cpp, CMake Qt6 toolchain)
+    runs-on: ${{ needs.resolve-toolchain.outputs.runner }}
+    timeout-minutes: 150
+    container:
+      image: ${{ needs.resolve-toolchain.outputs.container }}
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+
+    if: ${{ needs.changed-files.outputs.somo == 'true' || needs.changed-files.outputs.cmake == 'true' || github.event_name == 'schedule' || github.event.act == 'true' }}
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Set up dependency toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          export_vcpkg_env: "true"
+      - name: Configure (restore vcpkg dependencies)
+        working-directory: us_somo/develop
+        run: |
+          cmake --preset vcpkg-qt6 \
+            -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: cpp
+          build-mode: manual
+          # Matrix legs and jobs build the same language concurrently; see the
+          # qmake jobs above for why TRAP caching stays disabled.
+          trap-caching: false
+      - name: Build
+        working-directory: us_somo/develop
+        run: cmake --build --preset vcpkg-qt6 --parallel "$(nproc)"
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: "/language:cpp/build:cmake-somo-qt6"
 
   # Qt6 is analyzed with the CMake build inside the pinned toolchain container
   # (buildsys/toolchain.lock.json), so the analyzed dependency stack is the
@@ -526,7 +578,7 @@ jobs:
 
   check-status:
     if: always()
-    needs: [ changed-files, resolve-toolchain, analyze-mpi, analyze-gui, analyze-somo, analyze-app, analyze-hpc ]
+    needs: [ changed-files, resolve-toolchain, analyze-mpi, analyze-gui, analyze-somo, analyze-somo-cmake, analyze-app, analyze-hpc ]
     name: Check CodeQL job statuses
     runs-on: ubuntu-latest
     permissions: {}
