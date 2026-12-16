@@ -2018,8 +2018,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      QHBoxLayout* genL_sec_row = new QHBoxLayout();
      genL_sec_row->setSpacing( 2 );
      genL_sec_row->setContentsMargins( 20, 10, 20, 15 );
-	  
-	  QVBoxLayout* genL_v_rows = new QVBoxLayout();
+
+     QVBoxLayout* genL_v_rows = new QVBoxLayout();
 	  genL_v_rows->setSpacing        ( 2 );
 	  genL_v_rows->setContentsMargins( 20, 10, 20, 15 );
 
@@ -2122,7 +2122,7 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 
      QLabel*      lb_comm = us_label( tr( "Comment when Saved:" ) );
      lb_comm->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-	  QLabel* lb_comm1        = us_label( tr("Comment:") );
+     QLabel* lb_comm1        = us_label( tr("Comment:") );
 
 	  QTextEdit* te_comm1    = us_textedit();
 	  te_comm1    -> setFixedHeight  ( RowHeight * 2 );
