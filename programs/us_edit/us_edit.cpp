@@ -14996,11 +14996,11 @@ void US_Edit::apply_manual_range( bool left_edited )
 
    if ( !rightSet )
    { // Data end not picked yet: just mark the new Data Start on the plot
-      if ( v_line != NULL )
+      if ( v_line != nullptr )
       {
          v_line->detach();
          delete v_line;
-         v_line = NULL;
+         v_line = nullptr;
       }
 
       draw_vline( range_left );
