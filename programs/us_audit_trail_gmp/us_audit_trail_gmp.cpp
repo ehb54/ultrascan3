@@ -2012,8 +2012,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 
      //GUI
      QHBoxLayout* genL = new QHBoxLayout();
-     genL->setSpacing        ( 2 );
-	  genL->setContentsMargins( 20, 10, 20, 15 );
+     genL->setSpacing( 2 );
+     genL->setContentsMargins( 20, 10, 20, 15 );
 	  
 	  QHBoxLayout* genL_sec_row = new QHBoxLayout();
 	  genL_sec_row->setSpacing        ( 2 );
@@ -2089,8 +2089,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      QLineEdit* le_ts1 = us_lineedit( data_types_edit_ts[im.key()] + " (UTC)", 0, true );
 
      row = 0;
-     genL3 -> addWidget( lb_ts,      row++,   0,  1,  6  );
-	  genL3 -> addWidget( lb_ts1,     row,     1,  1,  2  );
+     genL3->addWidget( lb_ts, row++, 0, 1, 6 );
+     genL3 -> addWidget( lb_ts1,     row,     1,  1,  2  );
 	  genL3 -> addWidget( le_ts1,     row++,   3,  1,  3  );
 
      for ( const QStringList& ee : edit_entries )
@@ -2117,7 +2117,7 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 
 
      //Comment
-	  QGridLayout* genL4  = new QGridLayout();
+     QGridLayout* genL4  = new QGridLayout();
 	  QVBoxLayout* genL41 = new QVBoxLayout();
 	  
 	  QLabel* lb_comm         = us_label( tr("Comment when Saved:") );

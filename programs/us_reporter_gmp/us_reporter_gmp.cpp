@@ -7677,16 +7677,14 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
         val_str = "manual;  Meniscus Value: " + menisc_val;
      }
 
-     html_assembled += tr(
-			       "<tr>"
-			       "<td> Channel:  %1 </td>"
-			       "<td> Type:     %2 </td>"
-			       "</tr>"
-			       )
-	    .arg( mp.key()  )  //1
-	    .arg( val_str )    //2
-	    ;
-	}
+     html_assembled += tr( "<tr>"
+                           "<td> Channel:  %1 </td>"
+                           "<td> Type:     %2 </td>"
+                           "</tr>" )
+                          .arg( mp.key() ) //1
+                          .arg( val_str )  //2
+        ;
+   }
       html_assembled += tr( "</table>" );
 
       //Edit Profile: saved-on time, selected meniscus and data range limits.
