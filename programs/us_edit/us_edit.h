@@ -522,8 +522,8 @@ class US_Edit : public US_Widgets
       void set_meniscus      ( void );
       void set_airGap        ( void );
       void set_dataRange     ( void );
-      void                    manual_data_start( void ); // Data Start field edited by the user
-      void                    manual_data_end( void );   // Top/Bottom (data end) field edited by the user
+      void                    manual_data_start(); // Data Start field edited by the user
+      void                    manual_data_end();   // Top/Bottom (data end) field edited by the user
       void set_plateau       ( void );
       void set_linear_baseline_corr( void );
       void mouse             ( const QPointF& );
