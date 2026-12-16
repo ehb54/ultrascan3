@@ -2023,7 +2023,7 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      genL_v_rows->setSpacing( 2 );
      genL_v_rows->setContentsMargins( 20, 10, 20, 15 );
 
-	  //Person
+     //Person
 	  QLabel* lb_init         = us_label( tr("Performed by:") );
 	  QLabel* lb_ID           = us_label( tr("User ID:") );
 	  QLabel* lb_name         = us_label( tr("Name:") );
@@ -2125,8 +2125,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      QLabel*    lb_comm1 = us_label( tr( "Comment:" ) );
 
      QTextEdit* te_comm1 = us_textedit();
-     te_comm1    -> setFixedHeight  ( RowHeight * 2 );
-	  te_comm1    ->setFont( QFont( US_Widgets::fixedFont().family(),
+     te_comm1->setFixedHeight( RowHeight * 2 );
+     te_comm1    ->setFont( QFont( US_Widgets::fixedFont().family(),
 					US_GuiSettings::fontSize() - 1) );
 	  us_setReadOnly( te_comm1, true );
 	  QString t_comment       = status_map[ "Comment when SAVED" ][ "comment_when_saved"].isEmpty() ?
