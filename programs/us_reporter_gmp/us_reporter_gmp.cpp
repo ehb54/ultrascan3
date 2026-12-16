@@ -7591,6 +7591,24 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 	.arg( status_map[ "Person" ][ "level" ] )                   //5
 	;
 
+      // Channels dropped at 3. IMPORT ("3 / B" -> "3B"): not processed, so no edit profile to report
+      QStringList dropped_chans;
+      {
+         const QString imp_json = data_types_import.value( im.key() );
+
+         if ( ! imp_json.isEmpty() )
+         {
+            QMap< QString, QMap< QString, QString > > imp_map = parse_autoflowStatus_json( imp_json, im.key() );
+
+            for ( const QString& key : { QString( "Channels" ), QString( "Selected Channel" ) } )
+            {
+               if ( imp_map.contains( "DroppedItems" ) && imp_map[ "DroppedItems" ].contains( key ) )
+                  for ( const QString& ch : imp_map[ "DroppedItems" ][ key ].split( ",", Qt::SkipEmptyParts ) )
+                     dropped_chans << ch.simplified().remove( " / " ).remove( " " );
+            }
+         }
+      }
+
       //iterate over channels for Meniscus type:
       html_assembled += tr(
 			   "<table style=\"margin-left:10px\">"
@@ -7606,6 +7624,11 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 	{
 	  QString val_str   = mp.value();
 	  QString chann_str = mp.key();
+
+	  // Skip channels dropped at 3. IMPORT and, for ABDE, channels not processed by ABDE
+	  const QString chan_tag_m = QString( mp.key() ).remove( " / " ).remove( " " ); // "3 / B" -> "3B"
+	  if ( dropped_chans.contains( chan_tag_m ) || ( expType == "ABDE" && ! abde_channList.isEmpty() && ! abde_channList.contains( chan_tag_m ) ) )
+	    continue;
 	  
 	  if ( expType == "ABDE" )
 	    {
@@ -7659,24 +7682,6 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
          const bool       isIP    = ( im.key() == "IP" );
          const bool       dbOk    = ( db_edit->lastErrno() == US_DB2::OK );
          QList<EditEntry> entries;
-
-         // Channels dropped at 3. IMPORT ("3 / B" -> "3B"): not processed, so no edit profile to report
-         QStringList dropped_chans;
-         {
-            const QString imp_json = data_types_import.value( im.key() );
-
-            if ( ! imp_json.isEmpty() )
-            {
-               QMap< QString, QMap< QString, QString > > imp_map = parse_autoflowStatus_json( imp_json, im.key() );
-
-               for ( const QString& key : { QString( "Channels" ), QString( "Selected Channel" ) } )
-               {
-                  if ( imp_map.contains( "DroppedItems" ) && imp_map[ "DroppedItems" ].contains( key ) )
-                     for ( const QString& ch : imp_map[ "DroppedItems" ][ key ].split( ",", Qt::SkipEmptyParts ) )
-                        dropped_chans << ch.simplified().remove( " / " ).remove( " " );
-               }
-            }
-         }
 
          if ( expType == "VELOCITY-MWL" )
          {
