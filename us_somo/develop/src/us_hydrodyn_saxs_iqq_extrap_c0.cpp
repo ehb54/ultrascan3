@@ -774,6 +774,11 @@ QString US_Hydrodyn_Saxs::extrap_c0_commit( QString           base_name,
    }
 
    plot_one_iqq( q, I, I_err, final_name );
+   // the curve is plotted as a plain line: redraw the error bars Err asks for
+   if ( cb_eb->isChecked() )
+   {
+      set_eb();
+   }
    update_conc_csv( final_name, conc_tag, psv, i0se );
 
    editor_msg( "black", QString( us_tr( "Added zero-concentration curve \"%1\"" ) ).arg( final_name ) + msg_tail );

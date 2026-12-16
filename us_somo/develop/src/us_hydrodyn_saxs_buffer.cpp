@@ -5571,6 +5571,11 @@ void US_Hydrodyn_Saxs_Buffer::to_saxs()
          }
       }
    }
+   // the curves are plotted as plain lines: redraw the error bars Err asks for
+   if ( saxs_window->cb_eb->isChecked() )
+   {
+      saxs_window->set_eb();
+   }
    saxs_window->rescale_plot();
 }
 
