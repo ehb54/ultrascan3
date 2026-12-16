@@ -6914,6 +6914,90 @@ int US_ReporterGMP::get_expID_by_runID_invID( IUS_DB2* dbP, QString runID_filena
 }
 
 
+namespace
+{
+//! Meniscus and data range limits saved with an edit profile (editedData XML).
+struct EditProfileValues
+{
+   bool   valid      = false;
+   double meniscus   = 0.0;
+   double rangeLeft  = 0.0;
+   double rangeRight = 0.0;
+};
+
+//! Download the editedData XML of editID and read <meniscus radius=...> and
+//! <data_range left=... right=...> from its <parameters> section.
+EditProfileValues read_edit_profile_values( IUS_DB2* db, int editID )
+{
+   EditProfileValues vals;
+
+   if ( editID < 1 )
+      return vals;
+
+   const QString xmlPath = US_Settings::tmpDir() + "/gmp_report_edit_" + QString::number( editID ) + ".xml";
+
+   if ( db->readBlobFromDB( xmlPath, "download_editData", editID ) != IUS_DB2::OK )
+      return vals;
+
+   QFile file( xmlPath );
+
+   if ( ! file.open( QIODevice::ReadOnly ) )
+      return vals;
+
+   bool haveMeniscus = false;
+   bool haveRange    = false;
+
+   QXmlStreamReader xml( &file );
+
+   while ( ! xml.atEnd() )
+   {
+      xml.readNext();
+
+      if ( ! xml.isStartElement() )
+         continue;
+
+      const QXmlStreamAttributes attrs = xml.attributes();
+
+      if ( xml.name() == QLatin1String( "meniscus" ) && attrs.hasAttribute( "radius" ) )
+      {
+         vals.meniscus = attrs.value( "radius" ).toDouble();
+         haveMeniscus  = true;
+      }
+      else if ( xml.name() == QLatin1String( "data_range" ) && attrs.hasAttribute( "left" )
+                && attrs.hasAttribute( "right" ) )
+      {
+         vals.rangeLeft  = attrs.value( "left" ).toDouble();
+         vals.rangeRight = attrs.value( "right" ).toDouble();
+         haveRange       = true;
+      }
+   }
+
+   file.close();
+   QFile::remove( xmlPath );
+
+   vals.valid = haveMeniscus && haveRange && ! xml.hasError();
+   return vals;
+}
+
+//! Edit ID (editedData table) of the data a model was fitted to: model GUID -> edit GUID -> edit ID.
+int edit_id_from_model_guid( IUS_DB2* db, const QString& modelGuid )
+{
+   US_Model mdl;
+
+   if ( mdl.load( true, modelGuid, db ) != IUS_DB2::OK || mdl.editGUID.isEmpty() )
+      return 0;
+
+   QStringList qry;
+   qry << "get_editID" << mdl.editGUID;
+   db->query( qry );
+
+   if ( db->lastErrno() != IUS_DB2::OK || ! db->next() )
+      return 0;
+
+   return db->value( 0 ).toInt();
+}
+} // namespace
+
 //output HTML string for user interactions
 void US_ReporterGMP::assemble_user_inputs_html( void )
 {
@@ -7527,15 +7611,92 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 	}
       html_assembled += tr( "</table>" );
 
-      //Edit Profiles Saved:
-      // Single-cell table (see note above).
+      //Edit Profile: saved-on time, selected meniscus and data range limits.
+      // The values are read from the editedData XML of each triple of this data type.
+      // Everything is kept in one table so a page break cannot separate the
+      // heading from its values (see note above).
+      QString edit_profile_rows;
+      {
+         struct EditEntry
+         {
+            QString label;  // triple or channel, shown only when there are several entries
+            int     editID; // editedData ID
+         };
+
+         auto             db_edit = US_DBProvider::open();
+         const bool       isIP    = ( im.key() == "IP" );
+         const bool       dbOk    = ( db_edit->lastErrno() == US_DB2::OK );
+         QList<EditEntry> entries;
+
+         if ( expType == "VELOCITY-MWL" )
+         {
+            // No triple list / edit IDs here (check_models() runs for VELOCITY only):
+            // per approved channel, follow its first species model to the edit record.
+            if ( ! isIP )
+            {
+               read_velmwl_channels();
+
+               for ( const QString& chan_tag : velmwl_channList )
+               {
+                  const QStringList guids  = velmwl_chan_guids.value( chan_tag );
+                  const int         editID = ( dbOk && ! guids.isEmpty() )
+                                                ? edit_id_from_model_guid( db_edit.get(), guids.first().trimmed() )
+                                                : 0;
+                  entries << EditEntry{ chan_tag.left( chan_tag.size() - 1 ) + " / " + chan_tag.right( 1 ), editID };
+               }
+            }
+         }
+         else
+         {
+            for ( const QString& triple : Array_of_tripleNames )
+            {
+               if ( triple.contains( "Interference" ) != isIP )
+                  continue;
+
+               const QStringList tp = triple.split( "." );
+               entries << EditEntry{ tp.size() == 3 ? tp[ 0 ] + " / " + tp[ 1 ] + " / " + tp[ 2 ] : triple,
+                                     Triple_to_ModelsDesc[ triple ][ "eID" ].toInt() };
+            }
+         }
+
+         for ( const EditEntry& entry : entries )
+         {
+            if ( entries.size() > 1 )
+               edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"><i>%1</i></td></tr>" ).arg( entry.label );
+
+            EditProfileValues ev;
+
+            if ( dbOk )
+               ev = read_edit_profile_values( db_edit.get(), entry.editID );
+
+            if ( ev.valid )
+            {
+               edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> Selected Meniscus: %1 cm</td></tr>"
+                                        "<tr><td style=\"padding-left:15px\"> Left Data Range Limit: %2 cm</td></tr>"
+                                        "<tr><td style=\"padding-left:15px\"> Right Data Range Limit: %3 cm</td></tr>" )
+                                       .arg( QString::number( ev.meniscus, 'f', 3 ) )
+                                       .arg( QString::number( ev.rangeLeft, 'f', 3 ) )
+                                       .arg( QString::number( ev.rangeRight, 'f', 3 ) );
+            }
+            else
+            {
+               edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> Edit profile values not available</td></tr>" );
+            }
+         }
+      }
+
+      if ( edit_profile_rows.isEmpty() )
+         edit_profile_rows = tr( "<tr><td style=\"padding-left:15px\"> Edit profile values not available</td></tr>" );
+
       html_assembled += tr(
 			   "<table style=\"margin-left:10px\">"
-			   "<tr><td><b><i>Edit Profiles Saved on: </i></b></td></tr>"
-			   "<tr><td style=\"padding-left:15px\"> %1 (UTC)</td></tr>"
+			   "<tr><td><b><i>Edit Profile: </i></b></td></tr>"
+			   "<tr><td style=\"padding-left:15px\"> Saved on: %1 (UTC)</td></tr>"
+			   "%2"
 			   "</table>"
 			   )
 	.arg( data_types_edit_ts[ im.key() ] )           //1
+	.arg( edit_profile_rows )                        //2
 	;
 
       // This is the specific label/value pair ("Comment at the Time of Data
