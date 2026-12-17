@@ -1,3 +1,4 @@
+#include "us_db_provider.h"
 #include <QCollator>
 #include <QCoreApplication>
 #include <QDir>
@@ -8,6 +9,7 @@
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPrinter>
+#include <QRegularExpression>
 #include <QTimer>
 
 #include <memory>
@@ -82,63 +84,57 @@ void US_ReporterGMP::write_gmp_report_DB_test( QString report_filepath, QString 
 {
   
   bool clear_GMP_report_record = false;
-  
-  US_Passwd pw;
-  US_DB2    db( pw.getPasswd() );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Could not connect to database \n" ) +  db.lastError() );
-      return;
-    }
+
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+     return;
+  }
 
 
   //Write HTML strign to file & later save to DB withing general archive
   qDebug() << "[TEST] Writing HTML Blob of filePath -- " << html_filePath;
-  
-  int writeStatus_html = db.writeBlobToDB( html_filePath,
-					   QString( "upload_gmpReportData_html" ),
-					   autolfowGMPReportID );
-  
+
+  int writeStatus_html = db->writeBlobToDB( html_filePath, QString( "upload_gmpReportData_html" ), autolfowGMPReportID );
+
   if ( writeStatus_html == US_DB2::DBERROR )
     {
-      QMessageBox::warning(this, "Error", "Error processing html file:\n"
-			   + html_filePath + "\n" + db.lastError() +
-			   "\n" + "Could not open file or no data \n");
-      clear_GMP_report_record = true;
+       QMessageBox::warning( this,
+                             "Error",
+                             "Error processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" +
+                                "Could not open file or no data \n" );
+       clear_GMP_report_record = true;
     }
   
   else if ( writeStatus_html != US_DB2::OK )
     {
-      QMessageBox::warning(this, "Error", "returned processing html file:\n" +
-			   html_filePath + "\n" + db.lastError() + "\n");
-      
-      clear_GMP_report_record = true;
+       QMessageBox::warning( this, "Error", "returned processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" );
+
+       clear_GMP_report_record = true;
     }
   
   /**********************************************************************************/
   //// .Tar Blob
   qDebug() << "[TEST] Writing .TAR Blob of filePath -- " << report_filepath;
-  
-  int writeStatus= db.writeBlobToDB(report_filepath,
-				    QString( "upload_gmpReportData" ),
-				    autolfowGMPReportID );
-  
+
+  int writeStatus = db->writeBlobToDB( report_filepath, QString( "upload_gmpReportData" ), autolfowGMPReportID );
+
   if ( writeStatus == US_DB2::DBERROR )
     {
-      QMessageBox::warning(this, "Error", "Error processing file:\n"
-			   + report_filepath + "\n" + db.lastError() +
-			   "\n" + "Could not open file or no data \n");
-      clear_GMP_report_record = true;
+       QMessageBox::warning( this,
+                             "Error",
+                             "Error processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" +
+                                "Could not open file or no data \n" );
+       clear_GMP_report_record = true;
     }
   
   else if ( writeStatus != US_DB2::OK )
     {
-      QMessageBox::warning(this, "Error", "returned processing file:\n" +
-			   report_filepath + "\n" + db.lastError() + "\n");
-      
-      clear_GMP_report_record = true;
+       QMessageBox::warning( this, "Error", "returned processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" );
+
+       clear_GMP_report_record = true;
     }
   
   /*************************************************************************/
@@ -153,7 +149,7 @@ void US_ReporterGMP::write_gmp_report_DB_test( QString report_filepath, QString 
       // qry.clear();
       // qry << "clear_autoflowGMPReportRecord" << QString::number( autolfowGMPReportID );
       // db.query( qry );
-      
+
       //Maybe revert 'reporting' stage in the autoflowStages??
     }
   else
@@ -164,15 +160,15 @@ void US_ReporterGMP::write_gmp_report_DB_test( QString report_filepath, QString 
       //get user info
       qry.clear();
       qry <<  QString( "get_user_info" );
-      db.query( qry );
-      db.next();
-      
-      int ID        = db.value( 0 ).toInt();
-      QString fname = db.value( 1 ).toString();
-      QString lname = db.value( 2 ).toString();
-      QString email = db.value( 4 ).toString();
-      int     level = db.value( 5 ).toInt();
-      
+      db->query( qry );
+      db->next();
+
+      int     ID    = db->value( 0 ).toInt();
+      QString fname = db->value( 1 ).toString();
+      QString lname = db->value( 2 ).toString();
+      QString email = db->value( 4 ).toString();
+      int     level = db->value( 5 ).toInt();
+
       QString reporting_Json;
       
       reporting_Json. clear();
@@ -191,8 +187,8 @@ void US_ReporterGMP::write_gmp_report_DB_test( QString report_filepath, QString 
 	  << autoStatusID
 	  << autoID
 	  << reporting_Json;
-      
-      db.query( qry );
+
+      db->query( qry );
     }
 }
  
@@ -791,7 +787,7 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
 
 
 //read eSign GMP record for assigned oper(s) && rev(s) && status
-QMap< QString, QString> US_ReporterGMP::read_autoflowGMPReportEsign_record( US_DB2* db )
+QMap<QString, QString> US_ReporterGMP::read_autoflowGMPReportEsign_record( IUS_DB2* db )
 {
   QMap< QString, QString> eSign_record;
   
@@ -912,16 +908,13 @@ void US_ReporterGMP::check_for_dropped_triples( void )
 //check for failed triples
 void US_ReporterGMP::check_failed_triples( void )
 {
+   auto db = US_DBProvider::open();
 
-  US_Passwd pw;
-  US_DB2    db( pw.getPasswd() );
-
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Could not connect to database \n" ) +  db.lastError() );
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
       return;
-    }
+   }
 
   QStringList tripleNames;
   
@@ -932,14 +925,14 @@ void US_ReporterGMP::check_failed_triples( void )
       QString requestID = analysisIDs_list[i];
       
       qDebug() << "GMP Report: RequestID: " << requestID;
-      
-      analysis_details = read_autoflowAnalysis_record( &db, requestID );
+
+      analysis_details = read_autoflowAnalysis_record( db.get(), requestID );
 
       if ( !analysis_details.size() )
 	{
-	  analysis_details = read_autoflowAnalysisHistory_record( &db, requestID );
-	  qDebug() << "GMP Report: analysis_details.size() FROM autoflowAnalysisHistory -- " << analysis_details.size();
-	}
+      analysis_details = read_autoflowAnalysisHistory_record( db.get(), requestID );
+      qDebug() << "GMP Report: analysis_details.size() FROM autoflowAnalysisHistory -- " << analysis_details.size();
+   }
       else
 	qDebug() << "GMP Report: analysis_details.size() FROM autoflowAnalysis -- " << analysis_details.size();
 
@@ -1011,7 +1004,7 @@ void US_ReporterGMP::check_failed_triples( void )
 }
 
 // Read AutoflowAnalysisRecord
-QMap< QString, QString>  US_ReporterGMP::read_autoflowAnalysis_record( US_DB2* db, const QString& requestID )
+QMap<QString, QString> US_ReporterGMP::read_autoflowAnalysis_record( IUS_DB2* db, const QString& requestID )
 {
   QMap <QString, QString> analysis_details;
   
@@ -1057,7 +1050,7 @@ QMap< QString, QString>  US_ReporterGMP::read_autoflowAnalysis_record( US_DB2* d
 }
 
 // Read AutoflowAnalysisHistory Record
-QMap< QString, QString>  US_ReporterGMP::read_autoflowAnalysisHistory_record( US_DB2* db, const QString& requestID )
+QMap<QString, QString> US_ReporterGMP::read_autoflowAnalysisHistory_record( IUS_DB2* db, const QString& requestID )
 {
   QMap <QString, QString> analysis_details;
   
@@ -1287,11 +1280,10 @@ void US_ReporterGMP::check_models ( int autoflowID )
 	  Array_of_tripleNames.push_back( tripleName );
 	}
     }
-      
-  US_Passwd   pw;
-  std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) );
 
-  if ( db->lastErrno() != US_DB2::OK )
+    auto db = US_DBProvider::open();
+
+    if ( db->lastErrno() != US_DB2::OK )
     {
       QApplication::restoreOverrideCursor();
       QMessageBox::information( this,
@@ -1472,46 +1464,44 @@ void US_ReporterGMP::load_gmp_report_db ( void )
    // return;
    // //END TESTING *********
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
-			    tr( "Could not connect to database \n" ) + db.lastError() );
+      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
       return;
    }
 
-  list_all_gmp_reports_db( gmpReportsDBdata, &db );
+   list_all_gmp_reports_db( gmpReportsDBdata, db.get() );
 
-  QString pdtitle( tr( "Select GMP Report" ) );
-  QStringList hdrs;
-  int         prx;
-  
-  hdrs << "ID"
-       << "Run Name"
-    //<< "Protocol Name"
-       << "Created"
-       << "Filename (.pdf)";
-         
-  QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
+   QString     pdtitle( tr( "Select GMP Report" ) );
+   QStringList hdrs;
+   int         prx;
 
-  pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -3 );
+   hdrs << "ID"
+        << "Run Name"
+        //<< "Protocol Name"
+        << "Created"
+        << "Filename (.pdf)";
 
-  QString gmpReport_id_selected("");
-  QString gmpReport_runname_selected("");
-  QString gmpReport_runname_selected_c("");
-  QString gmpReport_filename_pdf ("");
-  
-  if ( pdiag_autoflow_db->exec() == QDialog::Accepted )
-    {
+   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
+
+   pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -3 );
+
+   QString gmpReport_id_selected( "" );
+   QString gmpReport_runname_selected( "" );
+   QString gmpReport_runname_selected_c( "" );
+   QString gmpReport_filename_pdf( "" );
+
+   if ( pdiag_autoflow_db->exec() == QDialog::Accepted )
+   {
       gmpReport_id_selected        = gmpReportsDBdata[ prx ][ 0 ];
       gmpReport_runname_selected_c = gmpReportsDBdata[ prx ][ 1 ];
       gmpReport_filename_pdf       = gmpReportsDBdata[ prx ][ 3 ];
 
       pb_view_report_db -> setEnabled( false );
       te_fpath_info_db  -> setText( "" );
-    }
+   }
   else
     return;
 
@@ -1540,25 +1530,23 @@ void US_ReporterGMP::load_gmp_report_db ( void )
   QString GMPReportfname = "GMP_Report_from_DB.tar";
   //QString GMPReportfname = "GMP_Report_from_DB.rar";
   QString GMPReportfpath = dirName + "/" + GMPReportfname;
-  
-  int db_read = db.readBlobFromDB( GMPReportfpath,
-				   "download_gmpReportData",
-				   gmpReport_id_selected.toInt() );
+
+  int     db_read = db->readBlobFromDB( GMPReportfpath, "download_gmpReportData", gmpReport_id_selected.toInt() );
 
   if ( db_read == US_DB2::DBERROR )
     {
-      QMessageBox::warning(this, "Error", "Error processing file:\n"
-			   + GMPReportfpath + "\n" + db.lastError() +
-			   "\n" + "Could not open file or no data \n");
+       QMessageBox::warning( this,
+                             "Error",
+                             "Error processing file:\n" + GMPReportfpath + "\n" + db->lastError() + "\n" +
+                                "Could not open file or no data \n" );
 
-      return;
+       return;
     }
   else if ( db_read != US_DB2::OK )
     {
-      QMessageBox::warning(this, "Error", "returned processing file:\n" +
-			   GMPReportfpath + "\n" + db.lastError() + "\n");
+       QMessageBox::warning( this, "Error", "returned processing file:\n" + GMPReportfpath + "\n" + db->lastError() + "\n" );
 
-      return;
+       return;
     }
   
   // <--- TESTING: tried .tar.gz - NOT compatible (even for different Linux distros...) ****
@@ -1606,7 +1594,7 @@ void US_ReporterGMP::load_gmp_report_db ( void )
 
 
 // Query autoflow (history) table for records
-int US_ReporterGMP::list_all_gmp_reports_db( QList< QStringList >& gmpReportsDBdata, US_DB2* db)
+int US_ReporterGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDBdata, IUS_DB2* db )
 {
   int nrecs        = 0;   
   gmpReportsDBdata.clear();
@@ -1898,9 +1886,8 @@ int US_ReporterGMP::list_all_autoflow_records( QList< QStringList >& autoflowdat
   autoflowdata.clear();
 
   QStringList qry;
-  
-  US_Passwd pw;
-  std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) );
+
+  auto        db = US_DBProvider::open();
 
   if ( db->lastErrno() != US_DB2::OK )
     {
@@ -2023,9 +2010,7 @@ int US_ReporterGMP::list_all_autoflow_records( QList< QStringList >& autoflowdat
 QMap< QString, QString>  US_ReporterGMP::read_autoflow_record( int autoflowID  )
 {
    // Check DB connection
-   US_Passwd pw;
-   QString masterpw = pw.getPasswd();
-   std::unique_ptr<US_DB2> db( new US_DB2( masterpw ) );
+   auto                    db = US_DBProvider::open();
 
    QMap <QString, QString> protocol_details;
    
@@ -2115,24 +2100,22 @@ void US_ReporterGMP::report_load_refused()
 bool US_ReporterGMP::read_protocol_and_reportMasks( void )
 {
   //read protocol into US_RunProtocol structure:
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-       gmp_progress_hide();
-       QMessageBox::warning(
-          this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
-       return false;
-    }
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     gmp_progress_hide();
+     QMessageBox::warning(
+        this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+     return false;
+  }
 
 
   //read protocol
   progress_msg->setValue( 2 );
   qApp->processEvents();
   US_RunProtocol protocol;
-  if ( !US_AnaProfileLoader::readProtocol( ProtocolName_auto, invID, db, protocol ) )
+  if ( !US_AnaProfileLoader::readProtocol( ProtocolName_auto, invID, *db, protocol ) )
   {
      gmp_progress_hide();
      QMessageBox::warning( this, tr( "Analysis Profile" ), tr( "Could not read the run protocol." ) );
@@ -2168,7 +2151,7 @@ bool US_ReporterGMP::read_protocol_and_reportMasks( void )
      qApp->processEvents();
   };
 
-  const US_AnaProfileLoader::Result loaded = US_AnaProfileLoader::load( protocol, &db, options );
+  const US_AnaProfileLoader::Result loaded = US_AnaProfileLoader::load( protocol, db.get(), options );
 
   if ( in_subrange ) // restore the stage's own scale
   {
@@ -2265,7 +2248,7 @@ bool US_ReporterGMP::read_protocol_and_reportMasks( void )
 	   << reportGMP .pseudo3d_2dsait_mw_d;
 
   //autoflowIntensity
-  intensityRIMap = read_autoflowIntensity( intensityID, &db );
+  intensityRIMap = read_autoflowIntensity( intensityID, db.get() );
   progress_msg->setValue( 5 );
   qApp->processEvents();
   
@@ -2284,7 +2267,7 @@ bool US_ReporterGMP::read_protocol_and_reportMasks( void )
 
   //read eSign record for opers, revs, apprs.
   eSign_details. clear();
-  eSign_details = read_autoflowGMPReportEsign_record( &db );
+  eSign_details = read_autoflowGMPReportEsign_record( db.get() );
 
   return true;
 }
@@ -2326,7 +2309,7 @@ QMap< QString, QMap< QString, QString > > US_ReporterGMP::parse_comb_plots_json(
 }
 
 //read Intensity info
-QMap< QString, QString > US_ReporterGMP::read_autoflowIntensity( QString ID, US_DB2* db )
+QMap<QString, QString> US_ReporterGMP::read_autoflowIntensity( QString ID, IUS_DB2* db )
 {
   QString iJson;
   QMap< QString, QString > iMap;
@@ -2819,10 +2802,9 @@ bool US_ReporterGMP::read_velmwl_channels( void )
    velmwl_chan_fname.clear();
    velmwl_chan_selected_species.clear();
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
       qDebug() << "[VEL-MWL] DB connection failed -- no channels read.";
       return false;
@@ -2830,19 +2812,19 @@ bool US_ReporterGMP::read_velmwl_channels( void )
 
    QStringList qry;
    qry << "read_autoflowAnalysisVelMwl_record" << AutoflowID_auto;
-   db.query( qry );
+   db->query( qry );
 
-   if ( db.lastErrno() != US_DB2::OK || !db.next() )
+   if ( db->lastErrno() != US_DB2::OK || !db->next() )
    {
       qDebug() << "[VEL-MWL] no autoflowAnalysisVelMwl record for autoflowID" << AutoflowID_auto;
       return false;
    }
 
-   QJsonObject jobj = QJsonDocument::fromJson( db.value( 0 ).toString().toUtf8() ).object();
+   QJsonObject jobj = QJsonDocument::fromJson( db->value( 0 ).toString().toUtf8() ).object();
 
    // Species the user picked for the Integration Results (column 2): a channel
    // missing here (older run, or nothing recorded) means "show every species".
-   QJsonObject selobj = QJsonDocument::fromJson( db.value( 2 ).toString().toUtf8() ).object();
+   QJsonObject selobj = QJsonDocument::fromJson( db->value( 2 ).toString().toUtf8() ).object();
 
    QCollator   collator;
    collator.setNumericMode( true ); // S2 < S10
@@ -4380,8 +4362,7 @@ void US_ReporterGMP::generate_report( void )
       qDebug() << "operRevToSignJsonObject -- "  << eSignStatusJson;
 
 
-      US_Passwd   pw;
-      std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) );
+      auto db = US_DBProvider::open();
 
       if ( db->lastErrno() != US_DB2::OK )
 	{
@@ -4525,12 +4506,11 @@ int US_ReporterGMP::load_velmwl_models( const QString& chan_tag, QList<US_Model>
    models.clear();
    species.clear();
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      qDebug() << "[VEL-MWL] load models: DB connection failed:" << db.lastError();
+      qDebug() << "[VEL-MWL] load models: DB connection failed:" << db->lastError();
       return 0;
    }
 
@@ -4541,7 +4521,7 @@ int US_ReporterGMP::load_velmwl_models( const QString& chan_tag, QList<US_Model>
    {
       const QString guid = guids[ii].trimmed();
       US_Model      mdl;
-      int           rc = mdl.load( true, guid, &db );
+      int           rc = mdl.load( true, guid, db.get() );
 
       // load() does not check that the GUID was found: verify what came back
       if ( rc != US_DB2::OK || mdl.components.isEmpty() || mdl.modelGUID.compare( guid, Qt::CaseInsensitive ) != 0 )
@@ -4967,9 +4947,8 @@ void US_ReporterGMP::get_abde_selected_signals( QMap< QString, QStringList >& se
 QMap< QString, QString> US_ReporterGMP::read_autoflowGMPReportEsign_record( QString aID)
 {
   QMap< QString, QString> eSign_record;
-  
-  US_Passwd pw;
-  std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) );
+
+  auto                    db = US_DBProvider::open();
 
   if ( db->lastErrno() != US_DB2::OK )
     {
@@ -5035,17 +5014,14 @@ void US_ReporterGMP::get_assigned_oper_revs( QJsonDocument jsonDoc, QStringList&
 // Scan database for models associated with run sets
 QStringList  US_ReporterGMP::scan_dbase_models( QStringList runIDs )
 {
-   QStringList   wDescrs;
-  
-   US_Passwd   pw;
-   US_DB2      db( pw.getPasswd() );
+   QStringList wDescrs;
 
-   if ( db.lastErrno() != US_DB2::OK )
+   auto        db = US_DBProvider::open();
+
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      QMessageBox::information( this,
-         tr( "DB Connection Problem" ),
-         tr( "There was an error connecting to the database:\n" )
-         + db.lastError() );
+      QMessageBox::information(
+         this, tr( "DB Connection Problem" ), tr( "There was an error connecting to the database:\n" ) + db->lastError() );
       return wDescrs;
    }
 
@@ -5064,14 +5040,14 @@ DbgLv(1) << "ScMd: UNASSGN: no-UNASSIGNED" << no_una;
    // First accumulate model information for UNASSIGNED models
    query.clear();
    query << "get_model_desc_by_editID" << QString::number( invID ) << "1";
-   db.query( query );
+   db->query( query );
 
-   while ( db.next() )
+   while ( db->next() )
    {
-      QString mdlid    = db.value( 0 ).toString();
-      QString mdlGid   = db.value( 1 ).toString();
-      QString mdesc    = db.value( 2 ).toString();
-      QString edtid    = db.value( 6 ).toString();
+      QString mdlid    = db->value( 0 ).toString();
+      QString mdlGid   = db->value( 1 ).toString();
+      QString mdesc    = db->value( 2 ).toString();
+      QString edtid    = db->value( 6 ).toString();
       int     kk       = mdesc.lastIndexOf( ".model" );
       mdesc            = ( kk < 1 ) ? mdesc : mdesc.left( kk );
       QString mrunid   = mdesc.section( ".", -3, -3 );
@@ -5095,14 +5071,14 @@ DbgLv(1) << "ScMd: runid UNASGN editId 1   nmodel" << nmodel;
       QString runid    = runIDs[ rr ];
       query.clear();
       query << "get_model_desc_by_runID" << QString::number( invID ) << runid;
-      db.query( query );
+      db->query( query );
 
-      while( db.next() )
+      while ( db->next() )
       {
-         QString mdlid    = db.value( 0 ).toString();
-         QString mdlGid   = db.value( 1 ).toString();
-         QString mdesc    = db.value( 2 ).toString();
-         QString edtid    = db.value( 6 ).toString();
+         QString mdlid    = db->value( 0 ).toString();
+         QString mdlGid   = db->value( 1 ).toString();
+         QString mdesc    = db->value( 2 ).toString();
+         QString edtid    = db->value( 6 ).toString();
          int     kk       = mdesc.lastIndexOf( ".model" );
          mdesc            = ( kk < 1 ) ? mdesc : mdesc.left( kk );
          mmIDs   << mdlid;
@@ -5117,14 +5093,14 @@ DbgLv(1) << "ScMd: runid" << runid << "nmodel" << nmodel;
       QString grunid   = "Global-" + runid + "%";
       query.clear();
       query << "get_model_desc_by_runID" << QString::number( invID ) << grunid;
-      db.query( query );
+      db->query( query );
 
-      while( db.next() )
+      while ( db->next() )
       {
-         QString mdlid    = db.value( 0 ).toString();
-         QString mdlGid   = db.value( 1 ).toString();
-         QString mdesc    = db.value( 2 ).toString();
-         QString edtid    = db.value( 6 ).toString();
+         QString mdlid    = db->value( 0 ).toString();
+         QString mdlGid   = db->value( 1 ).toString();
+         QString mdesc    = db->value( 2 ).toString();
+         QString edtid    = db->value( 6 ).toString();
          int     kk       = mdesc.lastIndexOf( ".model" );
          mdesc            = ( kk < 1 ) ? mdesc : mdesc.left( kk );
          mmIDs   << mdlid;
@@ -5140,16 +5116,16 @@ DbgLv(1) << "ScMd:scan time(1)" << timer.elapsed();
    // Accumulate model information for "Global-" UNASSIGNED models
    query.clear();
    query << "get_model_desc_by_runID" << QString::number( invID ) << "Global-%";
-   db.query( query );
+   db->query( query );
 
-   while ( db.next() )
+   while ( db->next() )
    {
-      QString mdlid    = db.value( 0 ).toString();
+      QString mdlid = db->value( 0 ).toString();
       if ( mmIDs.contains( mdlid ) )
          continue;
 
-      QString mdlGid   = db.value( 1 ).toString();
-      QString mdesc    = db.value( 2 ).toString();
+      QString mdlGid   = db->value( 1 ).toString();
+      QString mdesc    = db->value( 2 ).toString();
       int     kk       = mdesc.lastIndexOf( ".model" );
       mdesc            = ( kk < 1 ) ? mdesc : mdesc.left( kk );
       mmIDs   << mdlid;
@@ -5162,13 +5138,15 @@ DbgLv(1) << "ScMd: runid glob% UNASGN editId 1   nmodel" << nmodel;
 
    query.clear();
    query << "count_models" << QString::number( invID );
-   ntmodel  = db.functionQuery( query );
-DbgLv(1) << "ScMd: ntmodel" << ntmodel << "nmodel" << nmodel;
-DbgLv(1) << "ScMd:scan time(2)" << timer.elapsed();
-int m=nmodel-1;
-if ( m>1 ) {
-DbgLv(1) << "ScMd: 0: id,gid,eid,desc" << mmIDs[0] << mmGUIDs[0] << meIDs[0] << mmDescs[0];
-DbgLv(1) << "ScMd: m: id,gid,eid,desc" << mmIDs[m] << mmGUIDs[m] << meIDs[m] << mmDescs[m]; }
+   ntmodel = db->functionQuery( query );
+   DbgLv( 1 ) << "ScMd: ntmodel" << ntmodel << "nmodel" << nmodel;
+   DbgLv( 1 ) << "ScMd:scan time(2)" << timer.elapsed();
+   int m = nmodel - 1;
+   if ( m > 1 )
+   {
+      DbgLv( 1 ) << "ScMd: 0: id,gid,eid,desc" << mmIDs[0] << mmGUIDs[0] << meIDs[0] << mmDescs[0];
+      DbgLv( 1 ) << "ScMd: m: id,gid,eid,desc" << mmIDs[m] << mmGUIDs[m] << meIDs[m] << mmDescs[m];
+   }
 
    // Scan all saved models from the end back, saving any
    //   cell description by edit ID
@@ -5182,9 +5160,9 @@ DbgLv(1) << "ScMd: m: id,gid,eid,desc" << mmIDs[m] << mmGUIDs[m] << meIDs[m] << 
       QString mdlid    = mmIDs[ mm ];
       query.clear();
       query << "get_model_info" << mdlid;
-      db.query( query );
-      db.next();
-      QString mxml     = db.value( 2 ).toString();
+      db->query( query );
+      db->next();
+      QString mxml     = db->value( 2 ).toString();
       int     kk       = mxml.indexOf( "dataDescrip=" );
 DbgLv(1) << "ScMd: mm kk medtid" << mm << kk << medtid;
 
@@ -5343,8 +5321,7 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   QString tmst_fpath = US_Settings::resultDir() + "/" + FileName_parsed + "/"
     + FileName_parsed + ".time_state.tmst";
 
-  US_Passwd   pw;
-  std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );
+  auto        dbP = US_DBProvider::open();
   QStringList query;
   QString     expID;
   int         idExp  = 0;
@@ -5551,12 +5528,11 @@ bool US_ReporterGMP::loadData( QMap < QString, QString > & triple_information )
       return false;
    };
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      return fail( tr( "There was an error connecting to the database:\n" ) + db.lastError() );
+      return fail( tr( "There was an error connecting to the database:\n" ) + db->lastError() );
    }
 
    const QString tripleName      = triple_information["triple_name"];
@@ -5569,7 +5545,7 @@ bool US_ReporterGMP::loadData( QMap < QString, QString > & triple_information )
    int       editedDataID = -1;
    QString   editUpdated;
    QString   error;
-   const int status = US_EditedDataLoaders::loadReporter( &db,
+   const int status = US_EditedDataLoaders::loadReporter( db.get(),
                                                           tripleName,
                                                           runID,
                                                           requestedEditID,
@@ -5595,11 +5571,10 @@ bool US_ReporterGMP::loadData( QMap < QString, QString > & triple_information )
 //Load rawData/editedData
 bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 {
-  US_Passwd   pw;
-  std::unique_ptr<US_DB2> db( new US_DB2( pw.getPasswd() ) );
+   auto db = US_DBProvider::open();
 
-  if ( db->lastErrno() != US_DB2::OK )
-    {
+   if ( db->lastErrno() != US_DB2::OK )
+   {
       QApplication::restoreOverrideCursor();
       QMessageBox::information( this,
 				tr( "DB Connection Problem" ),
@@ -5607,7 +5582,7 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 				+ db->lastError() );
       
       return false;
-    }
+   }
 
   // //first, get ModelIDs corresponding to editedDataID AND triple_stage && select latest one
   // QStringList query;
@@ -5771,8 +5746,7 @@ bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
 
 
    // Initialize simulation parameters using edited data information
-   US_Passwd               pw;
-   std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );
+   auto dbP = US_DBProvider::open();
 
    // Use the experiment speed steps if they cover the data; otherwise derive steps from the scans
    exp_steps                 = US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
@@ -6654,9 +6628,8 @@ void  US_ReporterGMP::assemble_run_details_html( void )
 
   qDebug() << "[in assemble_run_details_html()], FileName,  fileNameList -- "
 	   << FileName <<  fileNameList;
-  
-  US_Passwd pw;
-  std::unique_ptr<US_DB2> dbP( new US_DB2( pw.getPasswd() ) );
+
+  auto dbP = US_DBProvider::open();
   if ( dbP->lastErrno() != US_DB2::OK )
     {
       QMessageBox::warning( this, tr( "Connection Problem, run details" ),
@@ -6933,7 +6906,7 @@ void  US_ReporterGMP::assemble_run_details_html( void )
 }
 
 //get expID
-int US_ReporterGMP::get_expID_by_runID_invID( US_DB2* dbP, QString runID_filename )
+int US_ReporterGMP::get_expID_by_runID_invID( IUS_DB2* dbP, QString runID_filename )
 {
   QStringList query;
   int         idExp  = 0;
@@ -6952,6 +6925,135 @@ int US_ReporterGMP::get_expID_by_runID_invID( US_DB2* dbP, QString runID_filenam
   return idExp;
 }
 
+
+namespace
+{
+//! Meniscus and data range limits saved with an edit profile (editedData XML).
+struct EditProfileValues
+{
+      bool   valid      = false;
+      double meniscus   = 0.0;
+      double rangeLeft  = 0.0;
+      double rangeRight = 0.0;
+};
+
+//! Download the editedData XML of editID and read <meniscus radius=...> and
+//! <data_range left=... right=...> from its <parameters> section.
+EditProfileValues read_edit_profile_values( IUS_DB2* db, int editID )
+{
+   EditProfileValues vals;
+
+   if ( editID < 1 )
+   {
+      return vals;
+   }
+
+   const QString xmlPath = US_Settings::tmpDir() + "/gmp_report_edit_" + QString::number( editID ) + ".xml";
+
+   if ( db->readBlobFromDB( xmlPath, "download_editData", editID ) != IUS_DB2::OK )
+   {
+      return vals;
+   }
+
+   QFile file( xmlPath );
+
+   if ( !file.open( QIODevice::ReadOnly ) )
+   {
+      return vals;
+   }
+
+   bool             haveMeniscus = false;
+   bool             haveRange    = false;
+
+   QXmlStreamReader xml( &file );
+
+   while ( !xml.atEnd() )
+   {
+      xml.readNext();
+
+      if ( !xml.isStartElement() )
+      {
+         continue;
+      }
+
+      const QXmlStreamAttributes attrs = xml.attributes();
+
+      if ( xml.name() == QLatin1String( "meniscus" ) && attrs.hasAttribute( "radius" ) )
+      {
+         vals.meniscus = attrs.value( "radius" ).toDouble();
+         haveMeniscus  = true;
+      }
+      else if ( xml.name() == QLatin1String( "data_range" ) && attrs.hasAttribute( "left" ) && attrs.hasAttribute( "right" ) )
+      {
+         vals.rangeLeft  = attrs.value( "left" ).toDouble();
+         vals.rangeRight = attrs.value( "right" ).toDouble();
+         haveRange       = true;
+      }
+   }
+
+   file.close();
+   QFile::remove( xmlPath );
+
+   vals.valid = haveMeniscus && haveRange && !xml.hasError();
+   return vals;
+}
+
+//! Edit ID (editedData table) of the data a model was fitted to: model GUID -> edit GUID -> edit ID.
+int edit_id_from_model_guid( IUS_DB2* db, const QString& modelGuid )
+{
+   US_Model mdl;
+
+   if ( mdl.load( true, modelGuid, db ) != IUS_DB2::OK || mdl.editGUID.isEmpty() )
+   {
+      return 0;
+   }
+
+   QStringList qry;
+   qry << "get_editID" << mdl.editGUID;
+   db->query( qry );
+
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+   {
+      return 0;
+   }
+
+   return db->value( 0 ).toInt();
+}
+
+//! Newest edit of a run for one cell/channel (any wavelength: the edits apply to the whole
+//! channel), from the same query US_EditedDataLoaders::loadAutoflow() uses
+//! (get_editedDataFilenamesIDs: filename, editID, rawDataID, date).
+int latest_edit_id_for_channel( IUS_DB2* db, const QString& runID, const QString& cell, const QString& channel )
+{
+   QStringList qry;
+   qry << "get_editedDataFilenamesIDs" << runID;
+   db->query( qry );
+
+   if ( db->lastErrno() != IUS_DB2::OK )
+   {
+      return 0;
+   }
+
+   // e.g. "<run>.<edit label>.RI.2.A.260.xml": ".2.A."
+   const QRegularExpression re( "\\." + QRegularExpression::escape( cell ) + "\\." + QRegularExpression::escape( channel ) +
+                                "\\." );
+   QDateTime                newest;
+   int                      editID = 0;
+
+   while ( db->next() )
+   {
+      const QDateTime date = db->value( 3 ).toDateTime();
+
+      if ( re.match( db->value( 0 ).toString() ).hasMatch() && ( !newest.isValid() || date > newest ) )
+      {
+         newest = date;
+         editID = db->value( 1 ).toInt();
+      }
+   }
+
+   return editID;
+}
+} // namespace
 
 //output HTML string for user interactions
 void US_ReporterGMP::assemble_user_inputs_html( void )
@@ -7514,6 +7616,28 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 	.arg( status_map[ "Person" ][ "level" ] )                   //5
 	;
 
+      // Channels dropped at 3. IMPORT ("3 / B" -> "3B"): not processed, so no edit profile to report
+      QStringList dropped_chans;
+      {
+         const QString imp_json = data_types_import.value( im.key() );
+
+         if ( !imp_json.isEmpty() )
+         {
+            QMap<QString, QMap<QString, QString>> imp_map = parse_autoflowStatus_json( imp_json, im.key() );
+
+            for ( const QString& key : { QString( "Channels" ), QString( "Selected Channel" ) } )
+            {
+               if ( imp_map.contains( "DroppedItems" ) && imp_map["DroppedItems"].contains( key ) )
+               {
+                  for ( const QString& ch : imp_map["DroppedItems"][key].split( ",", Qt::SkipEmptyParts ) )
+                  {
+                     dropped_chans << ch.simplified().remove( " / " ).remove( " " );
+                  }
+               }
+            }
+         }
+      }
+
       //iterate over channels for Meniscus type:
       html_assembled += tr(
 			   "<table style=\"margin-left:10px\">"
@@ -7528,54 +7652,191 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
       for ( mp = status_map[ "Meniscus" ].begin(); mp != status_map[ "Meniscus" ].end(); ++mp )
 	{
 	  QString val_str   = mp.value();
-	  QString chann_str = mp.key();
-	  
-	  if ( expType == "ABDE" )
-	    {
-	      bool mwl_abde = false;
-	      for ( int ii = 0; ii < currProto.rpRange. nranges; ii++ )
-		{
-		  if ( currProto.rpRange. chrngs[ii].wvlens.size() > 1 )
-		    {
-		      mwl_abde = true;
-		      break;
-		    }
-		}
+     QString       chann_str = mp.key();
 
-	      QString menisc_val;
-	      if (mwl_abde)
-		menisc_val = QString::number( abde_menisc[ chann_str.replace(" / ","")] );
-	      else
-		{
-		  QString chann_swl = chann_str.split(" / ")[0] + chann_str.split(" / ")[1];
-		  menisc_val = QString::number( abde_menisc[ chann_swl ] );
-		}
+     // Skip channels dropped at 3. IMPORT and, for ABDE, channels not processed by ABDE
+     const QString chan_tag_m = QString( mp.key() ).remove( " / " ).remove( " " ); // "3 / B" -> "3B"
+     if ( dropped_chans.contains( chan_tag_m ) ||
+          ( expType == "ABDE" && !abde_channList.isEmpty() && !abde_channList.contains( chan_tag_m ) ) )
+     {
+        continue;
+     }
 
-	      val_str = "manual;  Meniscus Value: " + menisc_val;
-	    }
-	  
-	  html_assembled += tr(
-			       "<tr>"
-			       "<td> Channel:  %1 </td>"
-			       "<td> Type:     %2 </td>"
-			       "</tr>"
-			       )
-	    .arg( mp.key()  )  //1
-	    .arg( val_str )    //2
-	    ;
-	}
+     if ( expType == "ABDE" )
+     {
+        bool mwl_abde = false;
+        for ( int ii = 0; ii < currProto.rpRange.nranges; ii++ )
+        {
+           if ( currProto.rpRange.chrngs[ii].wvlens.size() > 1 )
+           {
+              mwl_abde = true;
+              break;
+           }
+        }
+
+        QString menisc_val;
+        if ( mwl_abde )
+        {
+           menisc_val = QString::number( abde_menisc[chann_str.replace( " / ", "" )] );
+        }
+        else
+        {
+           QString chann_swl = chann_str.split( " / " )[0] + chann_str.split( " / " )[1];
+           menisc_val        = QString::number( abde_menisc[chann_swl] );
+        }
+
+        val_str = "manual;  Meniscus Value: " + menisc_val;
+     }
+
+     html_assembled += tr( "<tr>"
+                           "<td> Channel:  %1 </td>"
+                           "<td> Type:     %2 </td>"
+                           "</tr>" )
+                          .arg( mp.key() ) //1
+                          .arg( val_str )  //2
+        ;
+   }
       html_assembled += tr( "</table>" );
 
-      //Edit Profiles Saved:
-      // Single-cell table (see note above).
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<tr><td><b><i>Edit Profiles Saved on: </i></b></td></tr>"
-			   "<tr><td style=\"padding-left:15px\"> %1 (UTC)</td></tr>"
-			   "</table>"
-			   )
-	.arg( data_types_edit_ts[ im.key() ] )           //1
-	;
+      //Edit Profile: saved-on time, selected meniscus and data range limits.
+      // The values are read from the editedData XML of each triple of this data type.
+      // Everything is kept in one table so a page break cannot separate the
+      // heading from its values (see note above).
+      QString edit_profile_rows;
+      {
+         struct EditEntry
+         {
+               QString label;  // triple or channel, shown only when there are several entries
+               int     editID; // editedData ID
+         };
+
+         auto             db_edit = US_DBProvider::open();
+         const bool       isIP    = ( im.key() == "IP" );
+         const bool       dbOk    = ( db_edit->lastErrno() == US_DB2::OK );
+         QList<EditEntry> entries;
+
+         if ( expType == "VELOCITY-MWL" )
+         {
+            // No triple list / edit IDs here (check_models() runs for VELOCITY only):
+            // per approved channel, follow its first species model to the edit record.
+            if ( !isIP )
+            {
+               read_velmwl_channels();
+
+               for ( const QString& chan_tag : velmwl_channList )
+               {
+                  if ( dropped_chans.contains( chan_tag ) )
+                  {
+                     continue;
+                  }
+
+                  const QStringList guids = velmwl_chan_guids.value( chan_tag );
+                  const int         editID =
+                     ( dbOk && !guids.isEmpty() ) ? edit_id_from_model_guid( db_edit.get(), guids.first().trimmed() ) : 0;
+                  entries << EditEntry{ tr( "Channel: " ) + chan_tag.left( chan_tag.size() - 1 ) + " / " + chan_tag.right( 1 ),
+                                        editID };
+               }
+            }
+         }
+         else if ( expType == "ABDE" )
+         {
+            // Same situation as VELOCITY-MWL (no triple list, no models): ABDE data is RI only and
+            // its edits apply to a whole channel, so look up the newest edit of each ABDE channel (channels without one are not listed).
+            if ( !isIP )
+            {
+               const QString runID_edit = get_filename( "0.A.0" ); // not an Interference triple -> RI run ID
+
+               for ( const QString& chan_tag : abde_channList )
+               {
+                  if ( dropped_chans.contains( chan_tag ) )
+                  {
+                     continue;
+                  }
+
+                  const QString cell    = chan_tag.left( chan_tag.size() - 1 );
+                  const QString channel = chan_tag.right( 1 );
+                  const int     editID  = dbOk ? latest_edit_id_for_channel( db_edit.get(), runID_edit, cell, channel ) : 0;
+
+                  // Channels skipped in ABDE processing (e.g. B / reference channels) have no edit record: leave them out
+                  if ( editID > 0 )
+                  {
+                     entries << EditEntry{ tr( "Channel: " ) + cell + " / " + channel, editID };
+                  }
+               }
+            }
+         }
+         else
+         {
+            for ( const QString& triple : Array_of_tripleNames )
+            {
+               if ( triple.contains( "Interference" ) != isIP )
+               {
+                  continue;
+               }
+
+               // Dropped triples (a dropped channel = all its triples) were not processed: no edit profile
+               QString triple_nodots = triple;
+               triple_nodots.remove( '.' );
+               bool is_dropped = false;
+               for ( QString dropped : droppedTriplesList )
+               {
+                  if ( dropped.remove( '.' ) == triple_nodots )
+                  {
+                     is_dropped = true;
+                     break;
+                  }
+               }
+               if ( is_dropped || dropped_chans.contains( triple.section( ".", 0, 1 ).remove( '.' ) ) )
+               {
+                  continue;
+               }
+
+               const QStringList tp = triple.split( "." );
+               entries << EditEntry{ tr( "Channel: " ) + ( tp.size() == 3 ? tp[0] + " / " + tp[1] + " / " + tp[2] : triple ),
+                                     Triple_to_ModelsDesc[triple]["eID"].toInt() };
+            }
+         }
+
+         for ( const EditEntry& entry : entries )
+         {
+            edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( entry.label );
+
+            EditProfileValues ev;
+
+            if ( dbOk )
+            {
+               ev = read_edit_profile_values( db_edit.get(), entry.editID );
+            }
+
+            if ( ev.valid )
+            {
+               edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Selected Meniscus: %1 cm</td></tr>"
+                                        "<tr><td style=\"padding-left:30px\"> Left Data Range Limit: %2 cm</td></tr>"
+                                        "<tr><td style=\"padding-left:30px\"> Right Data Range Limit: %3 cm</td></tr>" )
+                                       .arg( QString::number( ev.meniscus, 'f', 3 ) )
+                                       .arg( QString::number( ev.rangeLeft, 'f', 3 ) )
+                                       .arg( QString::number( ev.rangeRight, 'f', 3 ) );
+            }
+            else
+            {
+               edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Edit profile values not available</td></tr>" );
+            }
+         }
+      }
+
+      if ( edit_profile_rows.isEmpty() )
+      {
+         edit_profile_rows = tr( "<tr><td style=\"padding-left:15px\"> Edit profile values not available</td></tr>" );
+      }
+
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<tr><td><b><i>Edit Profile: </i></b></td></tr>"
+                            "<tr><td style=\"padding-left:15px\"> Saved on: %1 (UTC)</td></tr>"
+                            "%2"
+                            "</table>" )
+                           .arg( data_types_edit_ts[im.key()] ) //1
+                           .arg( edit_profile_rows )            //2
+         ;
 
       // This is the specific label/value pair ("Comment at the Time of Data
       // Saving:" / "Comment: ...") that was previously observed splitting
@@ -7667,18 +7928,17 @@ void US_ReporterGMP::user_interactions_analysis_abde( QString analysisABDEJson, 
   // channel without "selected_signals" = older run: every signal is shown.
   QString signals_html;
   {
-     US_Passwd pw_sg;
-     US_DB2    db_sg( pw_sg.getPasswd() );
+     auto db_sg = US_DBProvider::open();
 
-     if ( db_sg.lastErrno() == US_DB2::OK )
+     if ( db_sg->lastErrno() == US_DB2::OK )
      {
         QStringList qry_sg;
         qry_sg << "read_autoflowAnalysisABDE_record" << AutoflowID_auto;
-        db_sg.query( qry_sg );
+        db_sg->query( qry_sg );
 
-        if ( db_sg.lastErrno() == US_DB2::OK && db_sg.next() )
+        if ( db_sg->lastErrno() == US_DB2::OK && db_sg->next() )
         {
-           QJsonObject root = QJsonDocument::fromJson( db_sg.value( 2 ).toString().toUtf8() ).object();
+           QJsonObject root = QJsonDocument::fromJson( db_sg->value( 2 ).toString().toUtf8() ).object();
 
            for ( auto it = root.constBegin(); it != root.constEnd(); ++it )
            {
@@ -7803,19 +8063,18 @@ void US_ReporterGMP::user_interactions_analysis_velmwl( QString analysisVelMwlJs
    // (autoflowAnalysisVelMwl.speciesSelections)
    QString species_html;
    {
-      US_Passwd pw_sp;
-      US_DB2    db_sp( pw_sp.getPasswd() );
+      auto db_sp = US_DBProvider::open();
 
-      if ( db_sp.lastErrno() == US_DB2::OK )
+      if ( db_sp->lastErrno() == US_DB2::OK )
       {
          QStringList qry_sp;
          qry_sp << "read_autoflowAnalysisVelMwl_record" << AutoflowID_auto;
-         db_sp.query( qry_sp );
+         db_sp->query( qry_sp );
 
-         if ( db_sp.lastErrno() == US_DB2::OK && db_sp.next() )
+         if ( db_sp->lastErrno() == US_DB2::OK && db_sp->next() )
          {
-            QJsonObject dec = QJsonDocument::fromJson( db_sp.value( 0 ).toString().toUtf8() ).object(); // channels' decisions
-            QJsonObject sel = QJsonDocument::fromJson( db_sp.value( 2 ).toString().toUtf8() ).object(); // species selections
+            QJsonObject dec = QJsonDocument::fromJson( db_sp->value( 0 ).toString().toUtf8() ).object(); // channels' decisions
+            QJsonObject sel = QJsonDocument::fromJson( db_sp->value( 2 ).toString().toUtf8() ).object(); // species selections
 
             // All channels, whether decided (Approved/Rejected) or having a species
             // selection
@@ -8140,27 +8399,25 @@ void US_ReporterGMP::read_reportLists_from_aprofile( QStringList & dropped_tripl
   QString aprofile_xml;
   
   // Check DB connection
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
-      return;
-    }
+  auto                    db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning(
+        this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+     return;
+  }
 
   qDebug() << "AProfGUID: " << AProfileGUID;
     
   QStringList qry;
   qry << "get_aprofile_info" << AProfileGUID;
-  db.query( qry );
-  
-  while ( db.next() )
-    {
-      aprofile_xml         = db.value( 2 ).toString();
-    }
+  db->query( qry );
+
+  while ( db->next() )
+  {
+     aprofile_xml = db->value( 2 ).toString();
+  }
 
   if ( !aprofile_xml.isEmpty() )
     {
@@ -8169,12 +8426,12 @@ void US_ReporterGMP::read_reportLists_from_aprofile( QStringList & dropped_tripl
     }
 
   //Now, construct list of dropped triples per optical system used:
-  dropped_triples_RI = buildDroppedTriplesList( &db, channame_to_reportIDs_RI );
-  dropped_triples_IP = buildDroppedTriplesList( &db, channame_to_reportIDs_IP );
+    dropped_triples_RI = buildDroppedTriplesList( db.get(), channame_to_reportIDs_RI );
+    dropped_triples_IP = buildDroppedTriplesList( db.get(), channame_to_reportIDs_IP );
 }
 
 //Build list of dropped triples out of channame_to_reportIDs QMap;
-QStringList US_ReporterGMP::buildDroppedTriplesList ( US_DB2* dbP, QMap <QString, QString> channame_to_reportIDs )
+QStringList US_ReporterGMP::buildDroppedTriplesList( IUS_DB2* dbP, QMap<QString, QString> channame_to_reportIDs )
 {
   QStringList dropped_triples_list;
   
@@ -8305,54 +8562,53 @@ void US_ReporterGMP::read_autoflowStatus_record( QString& importRIJson,
    analysisVelMwlJson.clear();
    analysisVelMwlts.clear();
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      QMessageBox::warning( this, tr( "Connection Problem: Read autoflowStatus" ),
-			    tr( "Could not connect to database \n" ) +  db.lastError() );
+      QMessageBox::warning(
+         this, tr( "Connection Problem: Read autoflowStatus" ), tr( "Could not connect to database \n" ) + db->lastError() );
       return;
    }
 
   QStringList qry;
   qry << "read_autoflow_status_record" << autoflowStatusID;
 
-  db.query( qry );
+  db->query( qry );
 
-  if ( db.lastErrno() == US_DB2::OK )    
-    {
-      while ( db.next() )
-	{
-	  importRIJson  = db.value( 0 ).toString();
-	  importRIts    = db.value( 1 ).toString();
-	  importIPJson  = db.value( 2 ).toString();
-	  importIPts    = db.value( 3 ).toString();
+  if ( db->lastErrno() == US_DB2::OK )
+  {
+     while ( db->next() )
+     {
+        importRIJson = db->value( 0 ).toString();
+        importRIts   = db->value( 1 ).toString();
+        importIPJson = db->value( 2 ).toString();
+        importIPts   = db->value( 3 ).toString();
 
-	  editRIJson    = db.value( 4 ).toString();
-	  editRIts      = db.value( 5 ).toString();
-	  editIPJson    = db.value( 6 ).toString();
-	  editIPts      = db.value( 7 ).toString();
+        editRIJson = db->value( 4 ).toString();
+        editRIts   = db->value( 5 ).toString();
+        editIPJson = db->value( 6 ).toString();
+        editIPts   = db->value( 7 ).toString();
 
-	  analysisJson  = db.value( 8 ).toString();
+        analysisJson = db->value( 8 ).toString();
 
-	  stopOptimaJson = db.value( 9 ).toString();
-	  stopOptimats   = db.value( 10 ).toString();
+        stopOptimaJson = db->value( 9 ).toString();
+        stopOptimats   = db->value( 10 ).toString();
 
-	  skipOptimaJson = db.value( 11 ).toString();
-	  skipOptimats   = db.value( 12 ).toString();
+        skipOptimaJson = db->value( 11 ).toString();
+        skipOptimats   = db->value( 12 ).toString();
 
-	  analysisCancelJson = db.value( 13 ).toString();
+        analysisCancelJson = db->value( 13 ).toString();
 
-	  createdGMPrunJson = db.value( 14 ).toString();
-	  createdGMPrunts   = db.value( 15 ).toString();
-	  
-	  analysisABDEJson = db.value( 16 ).toString();
-	  analysisABDEts   = db.value( 17 ).toString();
-     analysisVelMwlJson = db.value( 18 ).toString();
-     analysisVelMwlts   = db.value( 19 ).toString();
-   }
-    }
+        createdGMPrunJson = db->value( 14 ).toString();
+        createdGMPrunts   = db->value( 15 ).toString();
+
+        analysisABDEJson   = db->value( 16 ).toString();
+        analysisABDEts     = db->value( 17 ).toString();
+        analysisVelMwlJson = db->value( 18 ).toString();
+        analysisVelMwlts   = db->value( 19 ).toString();
+     }
+  }
 
   qDebug() << "Read_autoflow_status: stopOptimaJson, skipOptimaJson, analysisJson -- "
 	   << stopOptimaJson
@@ -10151,15 +10407,13 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
     }
   
   // Check DB connection
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
-  
-  if ( db.lastErrno() != US_DB2::OK )
+    auto db = US_DBProvider::open();
+
+    if ( db->lastErrno() != US_DB2::OK )
     {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
-      return vol;
+       QMessageBox::warning(
+          this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+       return vol;
     }
   
   //Find centerpieceID on DB based on centerpiece name:
@@ -10167,19 +10421,19 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
   QStringList query;
   query.clear();
   query << "get_abstractCenterpiece_names";
-  db.query( query );
-  
-  while ( db.next() )
-    {
-      QString id   =  db.value( 0 ).toString();
-      QString name =  db.value( 1 ).toString();
-      
-      if ( centerpiece_name == name )
-	{
-	  centerpieceID_read = id;
-	  break;
-	}
-    }
+  db->query( query );
+
+  while ( db->next() )
+  {
+     QString id   = db->value( 0 ).toString();
+     QString name = db->value( 1 ).toString();
+
+     if ( centerpiece_name == name )
+     {
+        centerpieceID_read = id;
+        break;
+     }
+  }
 
   if ( centerpieceID_read.isEmpty() )
     {
@@ -10191,13 +10445,13 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
   //Now, get centerpiece info
   query.clear();
   query << "get_abstractCenterpiece_info" << centerpieceID_read;
-  db.query( query );
-  db.next();
-  
-  QString c_name       = db.value( 1 ).toString();
-  double  c_bottom     = db.value( 3 ).toString().toDouble();
-  double  c_pathlength = db.value( 6 ).toString().toDouble();
-  double  c_angle      = db.value( 7 ).toString().toDouble();
+  db->query( query );
+  db->next();
+
+  QString c_name       = db->value( 1 ).toString();
+  double  c_bottom     = db->value( 3 ).toString().toDouble();
+  double  c_pathlength = db->value( 6 ).toString().toDouble();
+  double  c_angle      = db->value( 7 ).toString().toDouble();
 
   qDebug() << "In get_loading_volume(): c_name, c_bottom, c_pathlength, c_angle -- "
 	   << c_name << c_bottom << c_pathlength << c_angle;
@@ -12518,16 +12772,14 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 {
   QString report_filepath = US_Settings::reportDir() + "/" + filename;
   qDebug() << "Writing Blob of filePath -- " << report_filepath;
-  
-  US_Passwd pw;
-  US_DB2    db( pw.getPasswd() );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Could not connect to database \n" ) +  db.lastError() );
-      return;
-    }
+
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+     return;
+  }
 
   QStringList qry;
   
@@ -12535,8 +12787,8 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
   int status_report_unique = 0;
   qry << "autoflow_report_status"
       << AutoflowID_auto;
-  
-  status_report_unique = db.statusQuery( qry );
+
+  status_report_unique = db->statusQuery( qry );
 
   qDebug() << "status_report_unique -- " << status_report_unique ;
   
@@ -12561,9 +12813,9 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
       << filename_pdf;
     
   int autolfowGMPReportID = 0;
-  int state_new_gmpReport = db.statusQuery( qry );
-  autolfowGMPReportID = db.lastInsertID();
-  
+  int state_new_gmpReport = db->statusQuery( qry );
+  autolfowGMPReportID     = db->lastInsertID();
+
   bool clear_GMP_report_record = false;
 
   qDebug() << "state_new_gmpReport, autolfowGMPReportID -- "
@@ -12572,25 +12824,23 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
   
   if ( state_new_gmpReport == US_DB2::OK  && autolfowGMPReportID > 0 )
     {
-      int writeStatus= db.writeBlobToDB(report_filepath,
-					QString( "upload_gmpReportData" ),
-					autolfowGMPReportID );
+       int writeStatus = db->writeBlobToDB( report_filepath, QString( "upload_gmpReportData" ), autolfowGMPReportID );
 
-      if ( writeStatus == US_DB2::DBERROR )
-	{
-	  QMessageBox::warning(this, "Error", "Error processing file:\n"
-			       + report_filepath + "\n" + db.lastError() +
-			       "\n" + "Could not open file or no data \n");
-	  clear_GMP_report_record = true;
-	}
-      
+       if ( writeStatus == US_DB2::DBERROR )
+       {
+          QMessageBox::warning( this,
+                                "Error",
+                                "Error processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" +
+                                   "Could not open file or no data \n" );
+          clear_GMP_report_record = true;
+       }
+
       else if ( writeStatus != US_DB2::OK )
 	{
-	  QMessageBox::warning(this, "Error", "returned processing file:\n" +
-			       report_filepath + "\n" + db.lastError() + "\n");
-	  
-	  clear_GMP_report_record = true;
-	}
+      QMessageBox::warning( this, "Error", "returned processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" );
+
+      clear_GMP_report_record = true;
+   }
 
       /*************************************************************************/
       //Write HTML strign to file & later save to DB withing general archive
@@ -12607,25 +12857,23 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 	  file_html_str.close();
 	}
 
-      int writeStatus_html = db.writeBlobToDB( html_filePath,
-					       QString( "upload_gmpReportData_html" ),
-					       autolfowGMPReportID );
+   int writeStatus_html = db->writeBlobToDB( html_filePath, QString( "upload_gmpReportData_html" ), autolfowGMPReportID );
 
-      if ( writeStatus_html == US_DB2::DBERROR )
-	{
-	  QMessageBox::warning(this, "Error", "Error processing html file:\n"
-			       + html_filePath + "\n" + db.lastError() +
-			       "\n" + "Could not open file or no data \n");
-	  clear_GMP_report_record = true;
-	}
-      
+   if ( writeStatus_html == US_DB2::DBERROR )
+   {
+      QMessageBox::warning( this,
+                            "Error",
+                            "Error processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" +
+                               "Could not open file or no data \n" );
+      clear_GMP_report_record = true;
+   }
+
       else if ( writeStatus_html != US_DB2::OK )
 	{
-	  QMessageBox::warning(this, "Error", "returned processing html file:\n" +
-			       html_filePath + "\n" + db.lastError() + "\n");
-	  
-	  clear_GMP_report_record = true;
-	}
+      QMessageBox::warning( this, "Error", "returned processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" );
+
+      clear_GMP_report_record = true;
+   }
 
       /*************************************************************************/
       
@@ -12634,10 +12882,10 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 	{
 	  qry.clear();
 	  qry << "clear_autoflowGMPReportRecord" << QString::number( autolfowGMPReportID );
-	  db.query( qry );
+     db->query( qry );
 
-	  //Maybe revert 'reporting' stage in the autoflowStages??
-	}
+     //Maybe revert 'reporting' stage in the autoflowStages??
+   }
       else
 	{
 	  //Report generated && .PDF GMP report saved to autoflowGMPReport:
@@ -12646,42 +12894,39 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 	  //get user info
 	  qry.clear();
 	  qry <<  QString( "get_user_info" );
-	  db.query( qry );
-	  db.next();
-	  
-	  int ID        = db.value( 0 ).toInt();
-	  QString fname = db.value( 1 ).toString();
-	  QString lname = db.value( 2 ).toString();
-	  QString email = db.value( 4 ).toString();
-	  int     level = db.value( 5 ).toInt();
+     db->query( qry );
+     db->next();
 
-	  QString reporting_Json;
+     int     ID    = db->value( 0 ).toInt();
+     QString fname = db->value( 1 ).toString();
+     QString lname = db->value( 2 ).toString();
+     QString email = db->value( 4 ).toString();
+     int     level = db->value( 5 ).toInt();
 
-	  reporting_Json. clear();
-	  reporting_Json += "{ \"Person\": ";
-	  
-	  reporting_Json += "[{";
-	  reporting_Json += "\"ID\":\""     + QString::number( ID )     + "\",";
-	  reporting_Json += "\"fname\":\""  + fname                     + "\",";
-	  reporting_Json += "\"lname\":\""  + lname                     + "\",";
-	  reporting_Json += "\"email\":\""  + email                     + "\",";
-	  reporting_Json += "\"level\":\""  + QString::number( level )  + "\"";
-	  reporting_Json += "}]}";
-	  	  
-	  qry.clear();
-	  qry << "update_autoflowStatusReport_record"
-	      << autoflowStatusID
-	      << AutoflowID_auto
-	      << reporting_Json;
-	  
-	  db.query( qry );
+     QString reporting_Json;
+
+     reporting_Json.clear();
+     reporting_Json += "{ \"Person\": ";
+
+     reporting_Json += "[{";
+     reporting_Json += "\"ID\":\"" + QString::number( ID ) + "\",";
+     reporting_Json += "\"fname\":\"" + fname + "\",";
+     reporting_Json += "\"lname\":\"" + lname + "\",";
+     reporting_Json += "\"email\":\"" + email + "\",";
+     reporting_Json += "\"level\":\"" + QString::number( level ) + "\"";
+     reporting_Json += "}]}";
+
+     qry.clear();
+     qry << "update_autoflowStatusReport_record" << autoflowStatusID << AutoflowID_auto << reporting_Json;
+
+     db->query( qry );
 
      report_saved_to_db = true; // report and its record are in the DB
    }
     }
   else
     {
-      QMessageBox::warning(this, "Error returned processing file", "File: " + report_filepath + db.lastError());
+       QMessageBox::warning( this, "Error returned processing file", "File: " + report_filepath + db->lastError() );
     }
 }
 
@@ -13424,23 +13669,20 @@ void US_ReporterGMP::assemble_parts( QString & html_str )
 void US_ReporterGMP::add_solution_details( const QString sol_id, const QString sol_comment, QString& html_solutions )
 {
   //get Solution info by ID:
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Database Problem" ),
-         tr( "Database returned the following error: \n" ) +  db.lastError() );
-      
-      return;
-    }
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning( this, tr( "Database Problem" ), tr( "Database returned the following error: \n" ) + db->lastError() );
+
+     return;
+  }
 
   US_Solution*   solution = new US_Solution;
   int solutionID = sol_id.toInt();
 
   int status = US_DB2::OK;
-  status = solution->readFromDB  ( solutionID, &db );
+  status                = solution->readFromDB( solutionID, db.get() );
 
   // Error reporting
   if ( status == US_DB2::NO_BUFFER )
@@ -13461,8 +13703,7 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
   
   else if ( status != US_DB2::OK )
     {
-      QMessageBox::warning( this, tr( "Database Problem" ),
-			    tr( "Database returned the following error: \n" ) +  db.lastError() );
+       QMessageBox::warning( this, tr( "Database Problem" ), tr( "Database returned the following error: \n" ) + db->lastError() );
     }
   //End of reading Solution:
 

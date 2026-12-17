@@ -70,56 +70,56 @@ class US_UTIL_EXTERN US_DataIO
       class Scan
       {
          public:
-         double temperature;     //!< Temperature while acquiring data (C)
-         double rpm;             //!< RPM of rotor for this scan
-         double seconds;         //!< Time elapsed since start of run
-         double omega2t;         //!< Calculated integration of w2t since start of run
-         double wavelength;      //!< Wavelength setting of optical system
-         double plateau;         //!< Reading value
-         double delta_r;         //!< Radial distance between Readings
-         bool   nz_stddev;       //!< Flag if any of stddevs is non-zero
-         QVector< double > rvalues; //!< The readings values (radius/wavelength)
-         QVector< double > stddevs; //!< The scan readings standard deviations
-         QByteArray interpolated; //!< Bit array, 1 ea. Reading: 0=actual; 1=interpolated
+            double          temperature = 0.0;   //!< Temperature while acquiring data (C)
+            double          rpm         = 0.0;   //!< RPM of rotor for this scan
+            double          seconds     = 0.0;   //!< Time elapsed since start of run
+            double          omega2t     = 0.0;   //!< Calculated integration of w2t since start of run
+            double          wavelength  = 0.0;   //!< Wavelength setting of optical system
+            double          plateau     = 0.0;   //!< Reading value
+            double          delta_r     = 0.0;   //!< Radial distance between Readings
+            bool            nz_stddev   = false; //!< Flag if any of stddevs is non-zero
+            QVector<double> rvalues;             //!< The readings values (radius/wavelength)
+            QVector<double> stddevs;             //!< The scan readings standard deviations
+            QByteArray      interpolated;        //!< Bit array, 1 ea. Reading: 0=actual; 1=interpolated
       };
 
       //! All data associated with a cell / channel / wavelength (CCW)
       class US_UTIL_EXTERN RawData
       {
          public:
-         char    type[ 2 ];         //!< Data type: "RA"|"IP"|"RI"|"FI"|"WA"|"WI"
-         char    rawGUID[ 16 ];     //!< A generated globally unique identifier
-         int     cell;              //!< Cell (hole) of rotor for this data
-         char    channel;           //!< Channel ('A', 'B', etc) of scan data
-         QString description;       //!< Descriptive data taken from \ref BeckmanRawScan
+            char            type[2]{};      //!< Data type: "RA"|"IP"|"RI"|"FI"|"WA"|"WI"
+            char            rawGUID[16]{};  //!< A generated globally unique identifier
+            int             cell    = 0;    //!< Cell (hole) of rotor for this data
+            char            channel = '\0'; //!< Channel ('A', 'B', etc) of scan data
+            QString         description;    //!< Descriptive data taken from \ref BeckmanRawScan
 
-         QVector< double > xvalues;  //!< Wavelength or radius information
-         QVector< Scan >   scanData; //!<  The collections of scans for the CCW
+            QVector<double> xvalues;  //!< Wavelength or radius information
+            QVector<Scan>   scanData; //!<  The collections of scans for the CCW
 
-         int    pointCount  ( void );        //!< Number of readings points
-         int    scanCount   ( void );        //!< Number of scans
+            int             pointCount( void ); //!< Number of readings points
+            int             scanCount( void );  //!< Number of scans
 
-         //! Find the nearest lower bound index for a given x-value.
-         //! Returns the index of the largest xvalue that is <= the search value.
-         //! Always returns a valid index (never -1). For values below range returns 0,
-         //! for values above range returns the last index.
-         //! \param value The x-value to search for
-         //! \return Valid array index (0 to pointCount()-1)
-         //! \warning Requires non-empty xvalues array (no bounds checking performed)
-         //!
-         //! Examples for array [1.0, 2.0, 3.0]:
-         //! xindex(1.5) = 0 (between elements → lower bound)
-         //! xindex(4.0) = 2 (above range → last index)
-         //! xindex(0.5) = 0 (below range → first index)
-         int    xindex      ( double );      //!< Get index of X (radius) value
-         double radius      ( int );         //!< Get radius value at index
-         double scWavelength( int );         //!< Get wavelength value at index
-         double            value( int, int ) const;     //!< Get reading for scan,radius
-         double reading     ( int, int );    //!< Get reading for scan,radius
-         bool   setValue    ( int, int, double ); //!< Set reading value
-         double std_dev     ( int, int );    //!< Get std.dev. for scan,radius
-         double average_temperature() const; //!< Calculate average temperature
-         double temperature_spread () const; //!< Calculate temperature spread
+            //! Find the nearest lower bound index for a given x-value.
+            //! Returns the index of the largest xvalue that is <= the search value.
+            //! Always returns a valid index (never -1). For values below range returns 0,
+            //! for values above range returns the last index.
+            //! \param value The x-value to search for
+            //! \return Valid array index (0 to pointCount()-1)
+            //! \warning Requires non-empty xvalues array (no bounds checking performed)
+            //!
+            //! Examples for array [1.0, 2.0, 3.0]:
+            //! xindex(1.5) = 0 (between elements → lower bound)
+            //! xindex(4.0) = 2 (above range → last index)
+            //! xindex(0.5) = 0 (below range → first index)
+            int             xindex( double );             //!< Get index of X (radius) value
+            double          radius( int );                //!< Get radius value at index
+            double          scWavelength( int );          //!< Get wavelength value at index
+            double          value( int, int ) const;      //!< Get reading for scan,radius
+            double          reading( int, int );          //!< Get reading for scan,radius
+            bool            setValue( int, int, double ); //!< Set reading value
+            double          std_dev( int, int );          //!< Get std.dev. for scan,radius
+            double          average_temperature() const;  //!< Calculate average temperature
+            double          temperature_spread() const;   //!< Calculate temperature spread
       };
 
       //! Additional data for each triplet, if equilibrium data

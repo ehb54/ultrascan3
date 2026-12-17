@@ -10,6 +10,7 @@
 #include "us_dataIO.h"
 #include "us_model.h"
 #include "us_noise.h"
+#include "us_settings.h"
 #include "us_sim_cache.h"
 #include "us_simparms.h"
 #include "us_solute.h"
@@ -17,6 +18,9 @@
 #include "us_zsolute.h"
 
 #define SIMPARAMS US_SimulationParameters
+#ifndef _NORM_CUTOFF_
+#define _NORM_CUTOFF_ 1.00
+#endif
 
 //! \brief Solve a simulation, using an experiment data set,
 //! a model, and simulation parameters
@@ -79,8 +83,8 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
          int                   noisflag;   //!< Calculated-noise flag: 0-3
          int                   dbg_level;  //!< Debug level
          bool                  dbg_timing; //!< Debug-timing-prints flag
-         US_DataIO::RawData    sim_data;   //!< Simulation data
-         US_DataIO::RawData    residuals;  //!< Residuals data (run-sim-noi)
+         US_DataIO::RawData    sim_data{}; //!< Simulation data
+         US_DataIO::RawData    residuals{}; //!< Residuals data (run-sim-noi)
     };
 
     //! Constructor for the SolveSim class
@@ -152,6 +156,25 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     //!        A and B and solves the NNLS in float precision (half the memory
     //!        of A).  Independent of "SimFloat" (float simulations).
     static bool float_nnls();
+
+    static constexpr double DEFAULT_RMS_CUTOFF          = 0.005;
+    static constexpr double DEFAULT_NOISE_CANCEL_CUTOFF = 99.95;
+
+    //! \brief Scale-invariant raw-signal and noise-cancellable solute cutoffs
+    struct Cutoffs
+    {
+          bool   use_legacy_norm  = false;
+          double rms_cut          = DEFAULT_RMS_CUTOFF;
+          double norm_cut         = _NORM_CUTOFF_;
+          double noise_cancel_cut = DEFAULT_NOISE_CANCEL_CUTOFF;
+    };
+
+    //! \brief Parse raw-signal and noise-cancellable solute cutoffs from debug_text
+    static Cutoffs read_cutoffs( const QStringList& debug_text = US_Settings::debug_text() );
+
+    //! \brief Percentage of a simulation column's energy absorbed by fitted
+    //!        TI/RI noise (across all datasets in the solve)
+    static double column_cancel_percent( const double* col, const QVector<int>& nscans, const QVector<int>& npoints, int noisflag );
 
  public slots:
 
