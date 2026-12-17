@@ -98,11 +98,18 @@ void US_OptimaExport::selectOptics( int scanmask, int ascnRows, int iscnRows, QS
    }
 }
 
-QString US_OptimaExport::chromaticFor( const QJsonObject& request, const QJsonObject& instrument )
+bool US_OptimaExport::calibrationFor( const Options&       options,
+                                      const QString&       startUTC,
+                                      US_ChromaticHistory& history,
+                                      QString&             error )
 {
-   if ( request.contains( "chromatic_aberration" ) )
-      return request.value( "chromatic_aberration" ).toString();
-   return instrument.value( "chromatic_aberration" ).toString();
+   if ( options.instrumentId == 0 )
+   {
+      history = US_ChromaticHistory{};
+      return history.profile.loadStored( options.chromoab, error );
+   }
+   auto* db = startUTC.isEmpty() || !options.openLims ? nullptr : options.openLims();
+   return history.lookup( db, options.instrumentId, startUTC, error );
 }
 
 US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& options )
@@ -153,6 +160,12 @@ US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& op
    result.runStatus      = drDesc.section( delim, 11, 11 ).toInt();
    result.runName        = runIdFor( result.experimentName, fRunId );
 
+   if ( options.experimentId > 0 && result.experimentId != options.experimentId )
+   {
+      result.errors << "The Optima run belongs to a different experiment.";
+      return result;
+   }
+   const QString startUTC = xpn.experimentStartUTC( options.runId );
    const QString sMasks   = drDesc.section( delim, 7, 10 );
    const int     scanmask = scanMask( sMasks.mid( 0, 1 ) == "1", sMasks.mid( 2, 1 ) == "1", sMasks.mid( 4, 1 ) == "1",
                                       sMasks.mid( 6, 1 ) == "1" );
@@ -175,13 +188,19 @@ US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& op
    QStringList opsys;
    selectOptics( scanmask, xpn.countOf( "ascn_rows" ), xpn.countOf( "iscn_rows" ), opsys );
 
-   US_ChromaticAberration profile;
-   QString                error;
-   if ( !profile.loadStored( options.chromoab, error ) )
+   US_ChromaticHistory history;
+   QString             error;
+   if ( opsys != QStringList{ "Interference" } )
    {
-      result.errors << error;
-      return result;
+      if ( !calibrationFor( options, startUTC, history, error ) )
+      {
+         result.errors << error;
+         return result;
+      }
+      result.calibrationNotice       = history.notice;
+      result.calibrationEffectiveUTC = history.effectiveUTC;
    }
+   const auto& profile = history.profile;
 
    QDir().mkpath( options.outputDir );
 
@@ -234,7 +253,14 @@ bool US_OptimaExport::handoffOptions( const QJsonObject& request, const QJsonObj
    options.password     = request.value( "optima_password" ).toString();
    options.runId        = request.value( "native_run_id" ).toInt();
    options.outputDir    = request.value( "staging_dir" ).toString();
-   options.chromoab     = chromaticFor( request, instrument );
+   options.chromoab.clear();
+   options.instrumentId = request.value( "instrument_id" ).toInt();
+   options.experimentId = request.value( "native_experiment_id" ).toInt();
+   if ( options.instrumentId <= 0 || options.instrumentId != instrument.value( "instrument_id" ).toInt() )
+   {
+      problem = "The handoff does not identify a configured instrument.";
+      return false;
+   }
    if ( instrument.isEmpty() || options.host.isEmpty() || options.user.isEmpty() )
    {
       problem = QString( "the connector file gives no optima_db host and user for instrument %1" )
