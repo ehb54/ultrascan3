@@ -1,6 +1,7 @@
 //! \file us_xpnhost.cpp
 
 #include "us_newxpnhost_db.h"
+#include "us_chromatic_history.h"
 #include "us_crypto.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
@@ -9,6 +10,9 @@
 #include "us_settings.h"
 #include "us_xpn_data.h"
 #include "us_xpnhost_db.h"
+#include <QDateTimeEdit>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 
 
 #define def_desc QString("place-holder")
@@ -309,6 +313,13 @@ US_NewXpnHostDB::US_NewXpnHostDB( QMap <QString,QString> currentInstrument ) : U
    connect( pb_loadchromo,     &QAbstractButton::clicked,
               this,            &US_NewXpnHostDB::load_chromo );
 
+   if ( !nonOptima_selected )
+   {
+      auto* history = us_pushbutton( tr( "Record Dated Calibration or Optical Service..." ) );
+      details->addWidget( history, row++, 0, 1, 4 );
+      connect( history, &QPushButton::clicked, this, &US_NewXpnHostDB::recordCalibration );
+   }
+
    // Row 7
    QLabel* bn_optsys   = us_banner( tr( "Installed Optical Systems" ) );
    bn_optsys->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
@@ -519,7 +530,55 @@ void US_NewXpnHostDB::load_chromo( void )
       return;
    }
    profileError.clear();
-   le_chromofile->setText( tr( "Uploaded" ) );
+   le_chromofile->setText( tr( "Loaded (undated)" ) );
+}
+
+// History is a separate append operation on a saved instrument. Canceling
+// an instrument edit cannot undo a previously recorded service or calibration.
+void US_NewXpnHostDB::recordCalibration()
+{
+   QDialog dialog( this );
+   dialog.setWindowTitle( tr( "Calibration history — %1" ).arg( instrumentedit.value( "name" ) ) );
+   QFormLayout form( &dialog );
+   QComboBox   event;
+   event.addItem( tr( "Calibration at %1 nm (loaded profile)" ).arg( ct_radcalwvl->value() ) );
+   event.addItem( tr( "Optical service (end calibration coverage)" ) );
+   form.addRow( tr( "Record" ), &event );
+
+   QDateTimeEdit effective;
+#if QT_VERSION >= QT_VERSION_CHECK( 6, 7, 0 )
+   effective.setTimeZone( QTimeZone::UTC );
+#else
+   effective.setTimeSpec( Qt::UTC );
+#endif
+   effective.setDisplayFormat( "yyyy-MM-dd HH:mm:ss" );
+   effective.setCalendarPopup( true );
+   const auto now = QDateTime::currentDateTimeUtc();
+   effective.setDateTime( now.addMSecs( -now.time().msec() ) );
+   form.addRow( tr( "Effective time (UTC)" ), &effective );
+   form.addRow( new QLabel( tr( "Use the actual calibration or service time.\n"
+                                "Saving adds this entry immediately, independently of instrument edits." ) ) );
+   QDialogButtonBox buttons( QDialogButtonBox::Save | QDialogButtonBox::Cancel );
+   form.addRow( &buttons );
+   connect( &buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept );
+   connect( &buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
+   while ( dialog.exec() == QDialog::Accepted )
+   {
+      auto    db = US_DBProvider::open();
+      QString error;
+      if ( US_ChromaticHistory::record( db.get(),
+                                        instrumentedit.value( "ID" ).toInt(),
+                                        effective.dateTime(),
+                                        event.currentIndex() == 0 ? &chromatic : nullptr,
+                                        ct_radcalwvl->value(),
+                                        error ) )
+      {
+         QMessageBox::information(
+            this, tr( "History saved" ), tr( "%1 effective %2 UTC" ).arg( event.currentText(), effective.text() ) );
+         return;
+      }
+      QMessageBox::warning( this, tr( "History entry could not be saved" ), error );
+   }
 }
 
 // Fill available GUI elements
@@ -563,7 +622,7 @@ void US_NewXpnHostDB::fillGui( void )
   }
   else if ( !chromatic.isEmpty() )
   {
-     le_chromofile->setText( tr( "Uploaded" ) );
+     le_chromofile->setText( tr( "Loaded (undated)" ) );
   }
 
   // Check the type of machine to Edit:

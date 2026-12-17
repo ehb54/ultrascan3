@@ -3245,7 +3245,9 @@ void US_XpnDataViewer::retrieve_xpn_raw_auto( void )
    // See if we need to fix the runID
 
 
-   QString fRunId    = QString( drDesc ).section( delim, 1, 1 );  
+   QString fRunId  = QString( drDesc ).section( delim, 1, 1 );
+   runInstrumentID = currentInstrument.value( "ID" ).toInt();
+   runStartUTC     = xpn_data->experimentStartUTC( fRunId.toInt() );
 
    qDebug() << "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!DRDESC: " << drDesc << ", fRunId:  " << fRunId; 
 
@@ -4016,6 +4018,8 @@ DbgLv(1) << "RDr:   drDesc" << drDesc;
    // See if we need to fix the runID
    QString delim     = QString( drDesc ).left( 1 );
    QString fRunId    = QString( drDesc ).section( delim, 1, 1 );
+   runInstrumentID   = currentInstrument.value( "ID" ).toInt();
+   runStartUTC       = xpn_data->experimentStartUTC( fRunId.toInt() );
    QString fExpNm    = QString( drDesc ).section( delim, 5, 5 );
    QString new_runID = fExpNm + "-run" + fRunId;
    runType           = "RI";
@@ -4378,6 +4382,8 @@ DbgLv(1) << "RDa:   **F/D MISMATCH** " << celchn << celchnf << ii;
    r_radii << allData[ 0 ].xvalues;
 
    isRaw        = false;
+   runInstrumentID = 0;
+   runStartUTC.clear();
    haveData     = true;
    ncellch      = cellchans .size();
    nlambda      = lambdas   .size();
@@ -4851,8 +4857,7 @@ DbgLv(1) << "chgOpt:   build-raw done: tm2" << tm2;
    QApplication::restoreOverrideCursor();
    QApplication::restoreOverrideCursor();
 
-   // Reset various flags, counts, and lists
-   isRaw         = true;
+   // Switching optics does not change whether the run came from an AUC file.
    haveData      = true;
    ncellch       = xpn_data->cellchannels( cellchans );
    r_radii.clear();
@@ -5009,7 +5014,14 @@ bool US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
    QVector<int> optics;
    for ( int osx = 0; osx < noptsy; ++osx ) optics << osx;
 
-   QString    profileError;
+   QString             profileError;
+   US_ChromaticHistory history;
+   if ( !exportCalibration( history, profileError ) )
+   {
+      QMessageBox::critical( this, tr( "Chromatic correction stopped export" ), profileError );
+      inExport = false;
+      return false;
+   }
    const auto result =
       us_xpn_export_optics( optics,
                             [&]( int osx )
@@ -5023,7 +5035,7 @@ bool US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
                                   cb_optsys->setCurrentIndex( osx );
                                }
                                auto output = allData;
-                               if ( !correct_radii( output, profileError ) )
+                               if ( !history.profile.apply( output, profileError ) )
                                {
                                   return US_XpnExportResult{ 0, { profileError } };
                                }
@@ -5067,7 +5079,10 @@ void US_XpnDataViewer::export_auc()
                tr( "This operation will overwrite all data currently in"
                    "the same directory where these data were loaded from. Proceed? " ),
                QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel );
-      if ( status != 0 ) return;
+      if ( status != QMessageBox::Ok )
+      {
+         return;
+      }
    }
    QString runIDt = le_runID->text();              // User given run ID text
 DbgLv(1) << "ExpAuc: runIDt" << runIDt;
@@ -5114,7 +5129,13 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
    for ( int osx = 0; osx < cb_optsys->count(); ++osx )
       if ( osx != currsx ) optics << osx;
 
-   QString    profileError;
+   QString             profileError;
+   US_ChromaticHistory history;
+   if ( !exportCalibration( history, profileError ) )
+   {
+      QMessageBox::critical( this, tr( "Chromatic correction stopped export" ), profileError );
+      return;
+   }
    const auto result =
       us_xpn_export_optics( optics,
                             [&]( int osx )
@@ -5128,7 +5149,7 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
                                   cb_optsys->setCurrentIndex( osx );
                                }
                                auto output = allData;
-                               if ( !correct_radii( output, profileError ) )
+                               if ( !history.profile.apply( output, profileError ) )
                                {
                                   return US_XpnExportResult{ 0, { profileError } };
                                }
@@ -5716,37 +5737,41 @@ DbgLv(1) << "sCM: mcolors count" << mcknt;
 }
 
 
-// Correct an export copy so repeated exports always start from the measured radii.
-bool US_XpnDataViewer::correct_radii( QVector<US_DataIO::RawData>& data, QString& error )
+// Resolve the profile once for the whole raw run, including mixed optics.
+bool US_XpnDataViewer::exportCalibration( US_ChromaticHistory& history, QString& error )
 {
-   if ( data.isEmpty() || ( data.first().type[0] == 'I' && data.first().type[1] == 'P' ) )
+   if ( !isRaw || ( cb_optsys->count() == 1 && runType == "IP" ) )
    {
       return true;
    }
 
-   US_ChromaticAberration profile;
-   if ( !profile.loadStored( currentInstrument["chromoab"], error ) )
+   auto db = runStartUTC.isEmpty() ? nullptr : US_DBProvider::open();
+   if ( !history.lookup( db.get(), runInstrumentID, runStartUTC, error ) )
    {
       return false;
    }
-   if ( profile.isEmpty() )
+   if ( history.profile.isEmpty() )
    {
       if ( auto_mode_bool )
       {
          correctRadii = "NO";
+         qWarning() << history.notice << "Exporting measured radii.";
       }
-      return true;
+      else
+      {
+         QMessageBox::information( this, tr( "No dated calibration" ), history.notice + tr( " Exporting measured radii." ) );
+      }
    }
-   if ( !auto_mode_bool &&
-        QMessageBox::question( this,
-                               tr( "Chromatic Aberration Correction" ),
-                               tr( "Apply the instrument's chromatic aberration profile to the exported radii?" ) ) ==
-           QMessageBox::No )
+   else if ( !auto_mode_bool &&
+             QMessageBox::question(
+                this,
+                tr( "Chromatic Aberration Correction" ),
+                tr( "Apply the calibration effective %1 UTC to the exported radii?" ).arg( history.effectiveUTC ) ) ==
+                QMessageBox::No )
    {
-      return true;
+      history.profile = US_ChromaticAberration{};
    }
-
-   return profile.apply( data, error );
+   return true;
 }
 
 // Capture X range of latest Zoom and output meniscus profile

@@ -13,12 +13,13 @@
 #include <qwt_transform.h>
 #include <qwt_color_map.h>
 
+#include "us_chromatic_history.h"
+#include "us_dataIO.h"
 #include "us_extern.h"
-#include "us_xpn_data.h"
-#include "us_widgets.h"
 #include "us_help.h"
 #include "us_plot.h"
-#include "us_dataIO.h"
+#include "us_widgets.h"
+#include "us_xpn_data.h"
 //#include "us_license_t.h"
 //#include "us_license.h"
 #include "us_xpn_run_raw.h"
@@ -271,6 +272,8 @@ class US_XpnDataViewer : public US_Widgets
      bool           have_rngs;
      bool           isMWL;
      bool           isRaw;
+     int                             runInstrumentID{ 0 };
+     QString                         runStartUTC;
      bool           haveData;
      bool           haveTmst;
      bool           in_reload;
@@ -411,7 +414,7 @@ class US_XpnDataViewer : public US_Widgets
      void   reloadData     ( void );
      void   timerEvent     ( QTimerEvent *e );
      void   selectColorMap ( void );
-     bool   correct_radii( QVector<US_DataIO::RawData>&, QString& );
+     bool   exportCalibration( US_ChromaticHistory&, QString& );
      void   currentRectf   ( QRectF );
      void   help           ( void )
      { showHelp.show_help( "xpn_viewer.html" ); };
