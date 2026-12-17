@@ -43,11 +43,11 @@ class MessageRecorder : public QObject
          timer.start( 20 );
       }
 
-      bool shown( const QString& title ) const
+      bool shown( const QString& prefix ) const
       {
          for ( const QString& message : messages )
          {
-            if ( message.startsWith( title + ": " ) )
+            if ( message.startsWith( prefix ) )
             {
                return true;
             }
@@ -66,7 +66,7 @@ class MessageRecorder : public QObject
 
             if ( message != nullptr && message->isVisible() )
             {
-               messages << message->windowTitle() + ": " + message->text();
+               messages << message->text();
 
                // Proceed where the box offers it; Cancel is its default
                if ( QAbstractButton* ok = message->button( QMessageBox::Ok ) )
@@ -145,7 +145,8 @@ class US_ConvertGuiSaveTest : public QObject
          QVERIFY2( timeStateFiles( run.dir ).isEmpty(), qPrintable( timeStateFiles( run.dir ).join( "," ) ) );
          QCOMPARE( notifier->messages.size(), 1 );
          QVERIFY2( notifier->messages.first().contains( run.dir ), qPrintable( notifier->messages.first() ) );
-         QVERIFY2( !messages.shown( "Save is Complete" ), qPrintable( messages.messages.join( "\n" ) ) );
+         QVERIFY2( !messages.shown( "The save of all data and reports is complete." ),
+                   qPrintable( messages.messages.join( "\n" ) ) );
       }
 
       void aFailedRawSaveStopsTheMultiSpeedSaveAtThatSpeed()
@@ -180,11 +181,12 @@ class US_ConvertGuiSaveTest : public QObject
          QVERIFY( QMetaObject::invokeMethod( &window, "saveUS3", Qt::DirectConnection ) );
          US_Notify::setNotifierForTests( {} );
 
-         QVERIFY2( messages.shown( "Multi-Speed Data to be Saved" ), qPrintable( messages.messages.join( "\n" ) ) );
+         QVERIFY2( messages.shown( "2 speeds are present in the data to be saved" ), qPrintable( messages.messages.join( "\n" ) ) );
          QVERIFY( !QFile::exists( firstDir + runID + "-45000.RA.xml" ) );
          QVERIFY( timeStateFiles( firstDir ).isEmpty() );
          QVERIFY( !QDir( secondDir ).exists() );
-         QVERIFY2( !messages.shown( "Save is Complete" ), qPrintable( messages.messages.join( "\n" ) ) );
+         QVERIFY2( !messages.shown( "The save of all data and reports is complete." ),
+                   qPrintable( messages.messages.join( "\n" ) ) );
 
          // The raw failure, then the notice that saving stopped
          QCOMPARE( notifier->messages.size(), 2 );
