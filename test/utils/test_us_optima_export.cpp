@@ -109,6 +109,39 @@ TEST( US_OptimaExport, MissingHistoryDoesNotUseAManualTable )
    EXPECT_FALSE( US_OptimaExport::calibrationFor( options, start, history, error ) );
 }
 
+TEST( US_OptimaExport, ServiceEndsCoverageEvenWithValidStaticOffsets )
+{
+   using testing::Return;
+   testing::StrictMock<US_DB2_Mock> db;
+   const QString                    start   = "2026-05-01 12:30:00.000001";
+   const QString                    service = "2026-05-01 12:30:00.000000";
+   const QStringList                query{ "get_instrument_chromatic_profile", "2", start };
+   EXPECT_CALL( db, isConnected() ).WillOnce( Return( true ) );
+   EXPECT_CALL( db, query( query ) );
+   EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+   EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+   EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( service ) ) );
+   EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant() ) );
+   EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant() ) );
+   US_OptimaExport::Options options;
+   options.instrumentId = 2;
+   options.openLims     = [&]() { return &db; };
+   for ( int nm = 190; nm <= 800; ++nm )
+   {
+      options.chromoab += QString( " (%1,%2)" ).arg( nm ).arg( nm == 280 ? "0.002" : "0" );
+   }
+   US_ChromaticHistory history;
+   QString             error;
+   ASSERT_TRUE( history.profile.loadStored( options.chromoab, error ) );
+   ASSERT_TRUE( US_OptimaExport::calibrationFor( options, start, history, error ) );
+   EXPECT_TRUE( history.profile.isEmpty() );
+   EXPECT_EQ( history.effectiveUTC, service );
+   EXPECT_TRUE( history.notice.contains( service ) );
+   QVector<US_DataIO::RawData> output{ triple( 280 ) };
+   ASSERT_TRUE( history.profile.apply( output, error ) );
+   EXPECT_DOUBLE_EQ( output.first().xvalues.first(), 6.0 );
+}
+
 TEST( US_OptimaExport, TheRequestNamesThePluginHostsInstanceId )
 {
    // The handoff worker sends the instance ID of the plugin host; the connector file names the database
