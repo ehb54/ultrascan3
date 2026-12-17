@@ -447,6 +447,14 @@ endif()
 if(SOMO_SOURCE_DIR AND EXISTS "${SOMO_SOURCE_DIR}")
     message(STATUS "[LinuxDeploy] Copying somo/ -> ${S_SOMO}/")
     file(COPY "${SOMO_SOURCE_DIR}/" DESTINATION "${S_SOMO}")
+    # makesomo.sh makes somo/doc a link into the source tree. Ship the files, not the link.
+    if(IS_SYMLINK "${S_SOMO}/doc")
+        get_filename_component(_somo_doc "${SOMO_SOURCE_DIR}/doc" REALPATH)
+        file(REMOVE "${S_SOMO}/doc")
+        if(IS_DIRECTORY "${_somo_doc}")
+            file(COPY "${_somo_doc}/" DESTINATION "${S_SOMO}/doc")
+        endif()
+    endif()
 endif()
 
 # =========================================================================
