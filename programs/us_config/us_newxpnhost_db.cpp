@@ -564,7 +564,7 @@ void US_NewXpnHostDB::recordCalibration()
    summary->setTextFormat( Qt::PlainText );
    summary->setWordWrap( true );
    form.addRow( tr( "Current calibration" ), summary );
-   QComboBox   event;
+   QComboBox event;
    event.addItem( chromatic.isEmpty() ? tr( "Calibration (load a profile first)" )
                                       : tr( "Calibration at %1 nm (loaded profile)" ).arg( ct_radcalwvl->value() ) );
    event.addItem( tr( "Optical service (end calibration coverage)" ) );
