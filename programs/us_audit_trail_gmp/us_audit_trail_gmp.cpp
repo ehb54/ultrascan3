@@ -2035,52 +2035,51 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      QLineEdit*   le_level = us_lineedit( status_map["Person"]["level"], 0, true );
 
      QGridLayout* genL1  = new QGridLayout();
-	  QVBoxLayout* genL11 = new QVBoxLayout();
-	  
-	  row=0;
-	  genL1 -> addWidget( lb_init,      row++,   0,  1,  6  );
-	  genL1 -> addWidget( lb_ID,        row,     1,  1,  2  );
-	  genL1 -> addWidget( le_ID,        row++,   3,  1,  3  );
-	  genL1 -> addWidget( lb_name,      row,     1,  1,  2  );
-	  genL1 -> addWidget( le_name,      row++,   3,  1,  3  );
-	  genL1 -> addWidget( lb_email,     row,     1,  1,  2  );
-	  genL1 -> addWidget( le_email,     row++,   3,  1,  3  );
-	  genL1 -> addWidget( lb_level,     row,     1,  1,  2  );
-	  genL1 -> addWidget( le_level,     row++,   3,  1,  3  );
-	  
-	  genL11 -> addLayout( genL1);
-	  genL11 -> addStretch();
+     QVBoxLayout* genL11 = new QVBoxLayout();
 
-	  //Meniscus Position Determination
-	  QGridLayout* genL2  = new QGridLayout();
-	  QVBoxLayout* genL21 = new QVBoxLayout();
-	  
-	  QLabel* lb_men         = us_label( tr("Meniscus Position Determination:") );
-	  lb_men->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-	  row=0;
-	  genL2 -> addWidget( lb_men,      row++,   0,  1,  12  );
+     row = 0;
+     genL1->addWidget( lb_init, row++, 0, 1, 6 );
+     genL1->addWidget( lb_ID, row, 1, 1, 2 );
+     genL1->addWidget( le_ID, row++, 3, 1, 3 );
+     genL1->addWidget( lb_name, row, 1, 1, 2 );
+     genL1->addWidget( le_name, row++, 3, 1, 3 );
+     genL1->addWidget( lb_email, row, 1, 1, 2 );
+     genL1->addWidget( le_email, row++, 3, 1, 3 );
+     genL1->addWidget( lb_level, row, 1, 1, 2 );
+     genL1->addWidget( le_level, row++, 3, 1, 3 );
 
-	  QMap < QString, QString >::iterator mp;
-	  for ( mp = status_map[ "Meniscus" ].begin(); mp != status_map[ "Meniscus" ].end(); ++mp )
-	    {
-	      QLabel* lb_men1             = us_label( tr("Channel:") );
-	      QLineEdit* le_men1          = us_lineedit( mp.key(), 0, true );
-	      QLabel* lb_men2        = us_label( tr("Type:") );
-	      QLineEdit* le_men2     = us_lineedit( mp.value(), 0, true );
-	      
-	      genL2 -> addWidget( lb_men1,     row,     1,  1,  2  );
-	      genL2 -> addWidget( le_men1,     row,     3,  1,  3  );
-	      genL2 -> addWidget( lb_men2,     row,     6,  1,  2  );
-	      genL2 -> addWidget( le_men2,     row++,   8,  1,  3  );
+     genL11->addLayout( genL1 );
+     genL11->addStretch();
 
-	    }
-	  
-	  genL21 -> addLayout( genL2);
-	  genL21 -> addStretch();
+     //Meniscus Position Determination
+     QGridLayout* genL2  = new QGridLayout();
+     QVBoxLayout* genL21 = new QVBoxLayout();
+
+     QLabel*      lb_men = us_label( tr( "Meniscus Position Determination:" ) );
+     lb_men->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+     row = 0;
+     genL2->addWidget( lb_men, row++, 0, 1, 12 );
+
+     QMap<QString, QString>::iterator mp;
+     for ( mp = status_map["Meniscus"].begin(); mp != status_map["Meniscus"].end(); ++mp )
+     {
+        QLabel*    lb_men1 = us_label( tr( "Channel:" ) );
+        QLineEdit* le_men1 = us_lineedit( mp.key(), 0, true );
+        QLabel*    lb_men2 = us_label( tr( "Type:" ) );
+        QLineEdit* le_men2 = us_lineedit( mp.value(), 0, true );
+
+        genL2->addWidget( lb_men1, row, 1, 1, 2 );
+        genL2->addWidget( le_men1, row, 3, 1, 3 );
+        genL2->addWidget( lb_men2, row, 6, 1, 2 );
+        genL2->addWidget( le_men2, row++, 8, 1, 3 );
+     }
+
+     genL21->addLayout( genL2 );
+     genL21->addStretch();
 
 
-	  //TimeStamp
-	  QGridLayout* genL3  = new QGridLayout();
+     //TimeStamp
+     QGridLayout* genL3  = new QGridLayout();
      QVBoxLayout* genL31 = new QVBoxLayout();
 
      QLabel*      lb_ts = us_label( tr( "Edit Profile:" ) );
@@ -2143,30 +2142,36 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      genL41->addStretch();
 
      //assemble
-	  genL->addLayout( genL11);
-	  genL->addLayout( genL21);
-	  genL_sec_row->addLayout( genL31);
-	  genL_sec_row->addLayout( genL41);
+     genL->addLayout( genL11 );
+     genL->addLayout( genL21 );
+     genL_sec_row->addLayout( genL31 );
+     genL_sec_row->addLayout( genL41 );
 
-	  genL_v_rows->addLayout( genL);
-	  genL_v_rows->addLayout( genL_sec_row);
-	  	  
-	  //Set GroupBox
-	  QString gBox_name = "Data Type, Optics: " + dtype_opt;
-	  QGroupBox *groupBox = new QGroupBox ( gBox_name );
-	  QPalette p = groupBox->palette();
-	  p.setColor(QPalette::Dark, Qt::white);
-	  groupBox->setPalette(p);
-	  
-	  groupBox-> setStyleSheet( "QGroupBox { font: bold;  background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #E0E0E0, stop: 1 #FFFFFF); border: 2px solid gray; border-radius: 10px; margin-top: 20px; margin-bottom: 10px; padding-top: 5px; } QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; margin: 0 5px; background-color: black; color: white; padding: 0 3px;}  QGroupBox::indicator { width: 13px; height: 13px; border: 1px solid grey; background-color: rgba(204, 204, 204, 255);} QGroupBox::indicator:hover {background-color: rgba(235, 235, 235, 255);} QLabel {background-color: rgb(105,105,105);}");
-	  
-	  groupBox->setFlat(true);
-	  
-	  groupBox->setLayout(genL_v_rows);
-	  groupBoxes. push_back( groupBox );
+     genL_v_rows->addLayout( genL );
+     genL_v_rows->addLayout( genL_sec_row );
 
-	  //assemble html
-	  QString oper_ts = data_types_edit_ts[ im.key() ];
+     //Set GroupBox
+     QString    gBox_name = "Data Type, Optics: " + dtype_opt;
+     QGroupBox* groupBox  = new QGroupBox( gBox_name );
+     QPalette   p         = groupBox->palette();
+     p.setColor( QPalette::Dark, Qt::white );
+     groupBox->setPalette( p );
+
+     groupBox->setStyleSheet(
+        "QGroupBox { font: bold;  background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #E0E0E0, stop: 1 #FFFFFF); "
+        "border: 2px solid gray; border-radius: 10px; margin-top: 20px; margin-bottom: 10px; padding-top: 5px; } QGroupBox::title "
+        "{ subcontrol-origin: margin; subcontrol-position: top left; left: 10px; margin: 0 5px; background-color: black; color: "
+        "white; padding: 0 3px;}  QGroupBox::indicator { width: 13px; height: 13px; border: 1px solid grey; background-color: "
+        "rgba(204, 204, 204, 255);} QGroupBox::indicator:hover {background-color: rgba(235, 235, 235, 255);} QLabel "
+        "{background-color: rgb(105,105,105);}" );
+
+     groupBox->setFlat( true );
+
+     groupBox->setLayout( genL_v_rows );
+     groupBoxes.push_back( groupBox );
+
+     //assemble html
+     QString oper_ts = data_types_edit_ts[im.key()];
      assemble_GMP_editing( status_map, dtype_opt, oper_ts, edit_entries );
    }
       html_assembled += tr("<hr>");
