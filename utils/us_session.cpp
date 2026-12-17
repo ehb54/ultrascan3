@@ -6,8 +6,13 @@
 #include <QMutexLocker>
 #include <QObject>
 
+#ifndef NO_DB
+#include "us_crypto.h"
+#endif
 #include "us_db2.h"
 #include "us_global.h"
+#include "us_level_authorization.h"
+#include "us_security_registry.h"
 #include "us_settings.h"
 
 namespace
@@ -61,6 +66,39 @@ class InProcessStore : public US_Session::Store
       QString                           value;
       bool                              locked = false;
 };
+
+bool isLatin1( const QString& text )
+{
+   return QString::fromLatin1( text.toLatin1() ) == text;
+}
+
+// Whether every saved AES-GCM database password decrypts with the password; true when there are none.
+bool savedCredentialsOpenWith( const QString& password )
+{
+#ifdef NO_DB
+   Q_UNUSED( password )
+   return true;
+#else
+   QList<QStringList> records = US_Settings::databases();
+   records << US_Settings::defaultDB();
+   for ( const QStringList& record : records )
+   {
+      // Fields 4 and 5 hold the database password; earlier releases kept the investigator's on an older key.
+      const QString cipher = record.value( 4 );
+      const QString meta   = record.value( 5 );
+      // Salt, IV and tag: 44 bytes; the AES-CBC format carries a 16 byte IV.
+      if ( cipher.isEmpty() || meta.size() != 88 )
+      {
+         continue;
+      }
+      if ( US_Crypto::decrypt( cipher, password, meta ).isEmpty() )
+      {
+         return false;
+      }
+   }
+   return true;
+#endif
+}
 } // namespace
 
 US_Session* US_Session::override_session = nullptr;
@@ -103,8 +141,7 @@ bool US_Session::isHashFormatKnown()
 
 QString US_Session::unstorableReason( const QString& password )
 {
-   // toLatin1() turns each character outside Latin-1 into '?'.
-   if ( QString::fromLatin1( password.toLatin1() ) != password )
+   if ( !isLatin1( password ) )
    {
       return QObject::tr( "The password can only use Latin-1 characters." );
    }
@@ -252,7 +289,12 @@ US_Session::Result US_Session::confirm( const QString& reason, const QString& ca
 bool US_Session::matches( const QString& candidate ) const
 {
    const QByteArray stored = US_Settings::UltraScanPW();
-   return !stored.isEmpty() && isHashFormatKnown() && hashOf( candidate ) == stored;
+   if ( stored.isEmpty() || !isHashFormatKnown() || hashOf( candidate ) != stored )
+   {
+      return false;
+   }
+   // The hash identifies only a Latin-1 password without '?'; others must also open any saved credentials.
+   return ( isLatin1( candidate ) && !candidate.contains( QLatin1Char( '?' ) ) ) || savedCredentialsOpenWith( candidate );
 }
 
 void US_Session::storeMasterPassword( const QString& password )
@@ -311,7 +353,7 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase()
    {
       return current->open();
    }
-   return std::unique_ptr<IUS_DB2>( new US_DB2( masterKey() ) );
+   return securityProvider()->connect( US_Settings::defaultDB() );
 }
 
 void US_Session::setProvider( QSharedPointer<IUS_DBProvider> provider )
@@ -324,6 +366,69 @@ bool US_Session::hasProvider() const
 {
    QMutexLocker locked( &mutex );
    return !provider.isNull();
+}
+
+US_AuthenticationResult US_Session::resolveActor( IUS_DB2& db )
+{
+   // Ask outside the lock, so other threads do not wait on the server.
+   return securityProvider()->identify( db );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
+{
+   return securityProvider( US_Settings::defaultDB() );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QStringList& profile )
+{
+   QMutexLocker locked( &mutex );
+   if ( installed_security )
+   {
+      return installed_security;
+   }
+   // The environment overrides what is saved.
+   QString name = qEnvironmentVariable( "US_SECURITY_PROVIDER" );
+   if ( name.isEmpty() )
+   {
+      name = profile.value( 10 );
+   }
+   if ( name.isEmpty() )
+   {
+      name = US_Settings::securityProvider();
+   }
+   if ( name.isEmpty() )
+   {
+      name = QStringLiteral( "master-password" );
+   }
+   // Kept while configured, so what signIn() obtained is still there.
+   if ( !configured_security || name != configured_name )
+   {
+      configured_security = US_SecurityRegistry::create( name, this );
+      configured_name     = name;
+   }
+   return configured_security;
+}
+
+void US_Session::setSecurityProvider( QSharedPointer<IUS_SecurityProvider> provider )
+{
+   QMutexLocker locked( &mutex );
+   installed_security = provider;
+}
+
+QSharedPointer<IUS_AuthorizationProvider> US_Session::authorization()
+{
+   QMutexLocker locked( &mutex );
+   if ( authorization_provider )
+   {
+      return authorization_provider;
+   }
+   return QSharedPointer<IUS_AuthorizationProvider>( new US_LevelAuthorization );
+}
+
+void US_Session::setAuthorization( QSharedPointer<IUS_AuthorizationProvider> provider )
+{
+   QMutexLocker locked( &mutex );
+   authorization_provider = provider;
 }
 
 QByteArray US_Session::hashOf( const QString& password )

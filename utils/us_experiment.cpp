@@ -4,6 +4,7 @@
 
 #include "ius_db2.h"
 #include "us_experiment.h"
+#include "us_project_save.h"
 #include "us_settings.h"
 #include "us_simparms.h"
 #include "us_util.h"
@@ -70,7 +71,9 @@ int US_Experiment::saveToDB_auto( bool update, IUS_DB2* db, QVector<SP_SPEEDPROF
    }
 
    // Let's see if the project is in the db already
-   int status = project.saveToDB_auto( invID_passed, db ); // ALEXEY -- invID_passed must be used !!!
+   // A run import's transaction takes the project through the atomic in-import entry when the server has one
+   int status = db->transactionActive() ? US_ProjectSave::saveForImport( db, project, invID_passed )
+                                        : project.saveToDB_auto( invID_passed, db ); // ALEXEY -- invID_passed must be used !!!
 
    if ( status == IUS_DB2::NO_PROJECT )
    {
@@ -269,9 +272,9 @@ int US_Experiment::readFromDB( QString runID, IUS_DB2* db, QVector<SP_SPEEDPROFI
       protocolGUID       = db->value( 12 ).toString();
       date               = db->value( 13 ).toString();
       invID              = db->value( 14 ).toInt();
-      opticalSystem      = db->value( 15 ).toString().toLatin1();
-      xmlFile            = db->value( 16 ).toString().toLatin1();
-qDebug() << "Exp:rdDB: ExpInfRun: xmlFile size" << xmlFile.size();
+      opticalSystem      = db->value( 15 ).toString().toUtf8();
+      xmlFile            = db->value( 16 ).toString().toUtf8();
+      qDebug() << "Exp:rdDB: ExpInfRun: xmlFile size" << xmlFile.size();
    }
 
    else

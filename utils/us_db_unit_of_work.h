@@ -56,6 +56,7 @@ class US_UTIL_EXTERN US_DbUnitOfWork
          Busy,      //!< a deadlock or lock wait timeout; run the unit again
          Duplicate, //!< the operation was already recorded
          Refused,   //!< out of lock order, or a procedure not declared
+         NotPermitted, //!< a procedure refused the signed-in person
          Failed,    //!< any other error
          Unknown    //!< the commit's reply was lost: it may have committed
       };

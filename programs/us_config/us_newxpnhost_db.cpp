@@ -1,6 +1,7 @@
 //! \file us_xpnhost.cpp
 
 #include "us_newxpnhost_db.h"
+#include "us_chromatic_history.h"
 #include "us_crypto.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
@@ -9,6 +10,9 @@
 #include "us_settings.h"
 #include "us_xpn_data.h"
 #include "us_xpnhost_db.h"
+#include <QDateTimeEdit>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 
 
 #define def_desc QString("place-holder")
@@ -309,6 +313,13 @@ US_NewXpnHostDB::US_NewXpnHostDB( QMap <QString,QString> currentInstrument ) : U
    connect( pb_loadchromo,     &QAbstractButton::clicked,
               this,            &US_NewXpnHostDB::load_chromo );
 
+   if ( !nonOptima_selected )
+   {
+      auto* history = us_pushbutton( tr( "Manage Calibrations..." ) );
+      details->addWidget( history, row++, 0, 1, 4 );
+      connect( history, &QPushButton::clicked, this, &US_NewXpnHostDB::recordCalibration );
+   }
+
    // Row 7
    QLabel* bn_optsys   = us_banner( tr( "Installed Optical Systems" ) );
    bn_optsys->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
@@ -496,136 +507,116 @@ void US_NewXpnHostDB::changeType( int ndx )
 // Load Chromo Array
 void US_NewXpnHostDB::load_chromo( void )
 {
-  QStringList files;
-  QFile f;
-  
-  QFileDialog dialog (this);
-  dialog.setNameFilter(tr("Text files (*.[Tt][Xx][Tt] *.[Cc][Ss][Vv] *.[Dd][Aa][Tt]);;All files (*)"));
-    
-  dialog.setFileMode(QFileDialog::ExistingFile);
-  dialog.setViewMode(QFileDialog::Detail);
-
-  QString work_dir_data  = US_Settings::etcDir();
-  dialog.setDirectory(work_dir_data);
-  
-  if(dialog.exec())
-    {
-      files = dialog.selectedFiles();
-      readingChromoArrayFile(files[0]);
-    }
-
-  if ( corr_lambda.size()!=0 )
-    le_chromofile->setText("Uploaded");
+   const QString path =
+      QFileDialog::getOpenFileName( this,
+                                    tr( "Load Chromatic Aberration Array" ),
+                                    US_Settings::etcDir(),
+                                    tr( "Text files (*.[Tt][Xx][Tt] *.[Cc][Ss][Vv] *.[Dd][Aa][Tt]);;All files (*)" ) );
+   if ( path.isEmpty() )
+   {
+      return;
+   }
+   QFile file( path );
+   if ( !file.open( QIODevice::ReadOnly | QIODevice::Text ) )
+   {
+      QMessageBox::warning( this, tr( "Cannot read calibration" ), file.errorString() );
+      return;
+   }
+   QString     error;
+   QTextStream input( &file );
+   if ( !chromatic.loadFile( input.readAll(), error ) )
+   {
+      QMessageBox::warning( this, tr( "Invalid chromatic profile" ), error );
+      return;
+   }
+   profileError.clear();
+   le_chromofile->setText( tr( "Loaded (undated)" ) );
 }
 
-//Read Chromatic Aberration Array from uploaded file 
-void US_NewXpnHostDB::readingChromoArrayFile( const QString &fileName )
+// History is a separate append operation on a saved instrument. Canceling
+// an instrument edit cannot undo a previously recorded service or calibration.
+void US_NewXpnHostDB::recordCalibration()
 {
-  QString str1, str2;
-  float temp_x, temp_y;
-  QStringList strl;
-  corr_lambda.clear();
-  corr_value.clear();
-  
-  if(!fileName.isEmpty())
-    {
-      QFile f(fileName);
-      
-      if(f.open(QIODevice::ReadOnly | QIODevice::Text))
-	{
-	  int i=190;
-	  QTextStream ts(&f);
-	  while(!ts.atEnd())
-	    {
-	      str1 = ts.readLine();
-	      str1 = str1.simplified();
+   const int           instrument = instrumentedit.value( "ID" ).toInt();
+   const QString       name       = instrumentedit.value( "name" );
+   const auto          now        = QDateTime::currentDateTimeUtc();
+   auto                db         = US_DBProvider::open();
+   US_ChromaticHistory current;
+   QString             error;
+   QString             status;
+   if ( !current.lookup( db.get(), instrument, now.toString( "yyyy-MM-dd HH:mm:ss.zzz" ), error ) )
+   {
+      status = tr( "Could not verify current calibration. %1" ).arg( error );
+   }
+   else if ( !current.profile.isEmpty() )
+   {
+      status = tr( "%1 nm reference since %2 UTC" ).arg( current.referenceNm ).arg( current.effectiveUTC );
+   }
+   else
+   {
+      status = current.effectiveUTC.isEmpty() ? tr( "No dated calibration is in effect." ) : current.notice;
+   }
 
-	      if ( str1.isEmpty() || str1.startsWith( "#" ) ) // <---- add more conditions if needed
-		continue;
+   QDialog dialog( this );
+   dialog.setWindowTitle( tr( "Manage Calibrations — %1" ).arg( name ) );
+   QFormLayout form( &dialog );
+   auto*       summary = new QLabel( status );
+   summary->setTextFormat( Qt::PlainText );
+   summary->setWordWrap( true );
+   form.addRow( tr( "Current calibration" ), summary );
+   QComboBox event;
+   event.addItem( chromatic.isEmpty() ? tr( "Calibration (load a profile first)" )
+                                      : tr( "Calibration at %1 nm (loaded profile)" ).arg( ct_radcalwvl->value() ) );
+   event.addItem( tr( "Optical service (end calibration coverage)" ) );
+   form.addRow( tr( "Record" ), &event );
 
-	      str1 = str1.replace("\"", " ");
-	      str1 = str1.replace(",", " ");
-
-	      //qDebug() << str1;
-	      
-	      strl = str1.split(QRegularExpression("[\r\n\t ,]+"));
-	      temp_x = strl.at(0).trimmed().toFloat();
-	      temp_y = strl.at(1).trimmed().toFloat();
-
-	      qDebug() << temp_x << "," << temp_y;
-
-	      corr_lambda.push_back( double(temp_x) );
-	      corr_value.push_back( double(temp_y) );
-	      
-	      i++;
-	    }
-
-	  
-	  if (i != 801)
-	    {
-	      corr_lambda.clear(); 
-	      corr_value.clear();
-	      corr_lambda = corr_lambda_current;
-	      corr_value = corr_value_current;
-	      QMessageBox::warning( this,
-				    tr( "Incorrect File Format..." ),
-				    tr( "The wavelength correction file\n"
-					"is incorrectly formatted or contains invalid data.\n"
-					"DB entry for chromatic aberration is not changed." ) );
-	      
-	    }
-	}
-    }
-  
-  qDebug() << "Upload Finished, corr_lambda.size(), corr_lambda_current.size(): "  <<  corr_lambda.size() << ", " << corr_lambda_current.size();
-}
-
-//Read Existing Chromatic Aberration Array from DB 
-void US_NewXpnHostDB::readingChromoArrayDB( )
-{
-  corr_lambda.clear();
-  corr_value.clear();
-  
-  QString chromoArrayString;
-  QStringList strl;
-  chromoArrayString = instrumentedit["chromoab"].trimmed();
-  strl = chromoArrayString.split(QRegularExpression("[\r\n\t ]+"));
-
-  foreach (QString str, strl)
-    {
-      str.remove("(");
-      str.remove(")");
-
-      corr_lambda.push_back( double( str.split(",")[0].trimmed().toFloat() ) );
-      corr_value.push_back( double( str.split(",")[1].trimmed().toFloat() ) );
-      
-      qDebug() << str.split(",")[0].trimmed() << " " << str.split(",")[1].trimmed();
-    }
-
-  corr_lambda_current = corr_lambda;
-  corr_value_current = corr_value;
-}
-
-void US_NewXpnHostDB::shiftChromoArray( double val )
-{
-  ChromoArrayList.clear();
-  double shift = 0;
-  for (int i = 0; i < corr_lambda.size(); ++i)
-    if( corr_lambda[i] == val )
-      shift = corr_value[i];
-
-  for (int i = 0; i < corr_value.size(); ++i)
-    {
-      corr_value[i] -= shift;
-      ChromoArrayList += " (" + QString::number( corr_lambda[i] ) + "," + QString::number( corr_value[i] ) + ") ";
-    }
-
-  // //If no data from file was uploaded, generate zero array  -------> DO we need this ?? 
-  // if( ChromoArrayList.isEmpty() )
-  //   {
-  //     for ( int i=190; i<801; ++i )
-  // 	ChromoArrayList += " (" + QString::number( i ) + "," + QString::number( 0 ) + ") ";
-  //   }
+   QDateTimeEdit effective;
+#if QT_VERSION >= QT_VERSION_CHECK( 6, 7, 0 )
+   effective.setTimeZone( QTimeZone::UTC );
+#else
+   effective.setTimeSpec( Qt::UTC );
+#endif
+   effective.setDisplayFormat( "yyyy-MM-dd HH:mm:ss" );
+   effective.setCalendarPopup( true );
+   effective.setDateTime( now.addMSecs( -now.time().msec() ) );
+   form.addRow( tr( "Effective time (UTC)" ), &effective );
+   form.addRow( new QLabel( tr( "Use the actual calibration or service time.\n"
+                                "Saving adds this entry immediately, independently of instrument edits." ) ) );
+   QDialogButtonBox buttons( QDialogButtonBox::Save | QDialogButtonBox::Cancel );
+   auto*            save = buttons.button( QDialogButtonBox::Save );
+   save->setEnabled( !chromatic.isEmpty() );
+   connect( &event,
+            QOverload<int>::of( &QComboBox::currentIndexChanged ),
+            &dialog,
+            [&]( int index ) { save->setEnabled( index == 1 || !chromatic.isEmpty() ); } );
+   form.addRow( &buttons );
+   connect( &buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept );
+   connect( &buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
+   while ( dialog.exec() == QDialog::Accepted )
+   {
+      const bool    service  = event.currentIndex() == 1;
+      const QString question = service
+                                  ? tr( "Record optical service for %1 at %2 UTC?\nRuns from that time until the next calibration "
+                                        "will use measured radii." )
+                                       .arg( name, effective.text() )
+                                  : tr( "Confirm that the loaded calibration for %1 took effect at %2 UTC with a %3 nm reference." )
+                                       .arg( name, effective.text() )
+                                       .arg( ct_radcalwvl->value() );
+      if ( QMessageBox::question(
+              this, tr( "Confirm effective time" ), question, QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel ) !=
+           QMessageBox::Save )
+      {
+         continue;
+      }
+      if ( US_ChromaticHistory::record(
+              db.get(), instrument, effective.dateTime(), service ? nullptr : &chromatic, ct_radcalwvl->value(), error ) )
+      {
+         QMessageBox::information(
+            this, tr( "History saved" ), tr( "%1 effective %2 UTC" ).arg( event.currentText(), effective.text() ) );
+         return;
+      }
+      QMessageBox::warning( this, tr( "History entry could not be saved" ), error );
+   }
 }
 
 // Fill available GUI elements
@@ -661,14 +652,16 @@ void US_NewXpnHostDB::fillGui( void )
   cb_os3->setCurrentIndex( cb_os3->findText( instrumentedit[ "os3" ] ) );
 
   if ( !instrumentedit["radcalwvl"].isEmpty()  )
-    ct_radcalwvl->setValue( double(instrumentedit["radcalwvl"].toFloat()) );
-  
-  if ( !instrumentedit["chromoab"].isEmpty()  )
-    {
-      le_chromofile->setText( "Uploaded" );
+     ct_radcalwvl->setValue( double( instrumentedit["radcalwvl"].toFloat() ) );
 
-      readingChromoArrayDB( );
-    }
+  if ( !chromatic.loadStored( instrumentedit["chromoab"], profileError ) )
+  {
+     le_chromofile->setText( tr( "Invalid profile. Load a replacement." ) );
+  }
+  else if ( !chromatic.isEmpty() )
+  {
+     le_chromofile->setText( tr( "Loaded (undated)" ) );
+  }
 
   // Check the type of machine to Edit:
   if ( nonOptima_selected )
@@ -841,9 +834,15 @@ void US_NewXpnHostDB::save_new( void )
   
   //Chromo Array shifting/forming
   double radwvl = ct_radcalwvl->value();
-  shiftChromoArray( radwvl );
-  
-  
+  QString chromoArray;
+  QString error = profileError;
+  if ( !error.isEmpty() || !chromatic.normalized( radwvl, chromoArray, error ) )
+  {
+     QMessageBox::warning( this, tr( "Invalid chromatic profile" ), error );
+     return;
+  }
+
+
   QMap <QString, QString> newInstrument;
   newInstrument[ "name"]        = le_description->text();
   newInstrument[ "optimaHost" ] = le_host->text();
@@ -853,8 +852,8 @@ void US_NewXpnHostDB::save_new( void )
   newInstrument[ "optimaDBpassw" ] = le_pasw->text();
 
   newInstrument[ "radCalWvl" ] = QString::number(radwvl);
-  newInstrument[ "chromoArray" ] = ChromoArrayList;
-    
+  newInstrument["chromoArray"] = chromoArray;
+
   newInstrument[ "serialNumber"] = le_serialNumber->text();
   newInstrument[ "labID"] = QString::number(1);
 

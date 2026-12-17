@@ -118,6 +118,12 @@ public:
         \param err            Set to the reason on failure
         \return True if connected and authenticated
     */
+    //! \brief Connect to a database entry with its passwords already in hand,
+    //! as US_Settings::defaultDB() gives the entry. An email changed in the
+    //! database is saved back to the entry. A failure leaves the connection
+    //! reporting NOT_CONNECTED and why.
+    bool connectProfile( const QStringList& profile, const QString& databasePassword, const QString& personPassword, QString& err );
+
     bool                         connectAuthenticated( const QString& host,
                                                        const QString& dbname,
                                                        const QString& user,
@@ -180,6 +186,23 @@ public:
     */
     int statusQuery( const QStringList& arguments ) override;
 
+    /*! \brief Like statusQuery(), but returns the columns of the first result
+        row in \a firstRow, the status first.
+
+        \param arguments A list that contains the function name and any
+                         additional arguments needed.
+        \param firstRow  Receives the columns of the first row.
+    */
+    int                          statusQueryRow( const QStringList& arguments, QStringList& firstRow ) override;
+
+    /*! \brief Like statusQueryRow(), and when the status is zero also returns
+        the rows of the next result set in \a rows.
+    */
+    int      statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override;
+
+    //! \brief Runs the authenticated CALL and leaves the first result set unread.
+    void resultQuery( const QStringList& arguments ) override;
+
     /*! \brief Implements a query on the active database connection,
         cleaning up any unused results from a previous query. FunctionQuery()
         returns the integer status of the query from the US3 database,
@@ -230,10 +253,20 @@ public:
     */
     QVariant value( unsigned index ) override;
 
+    //! \brief The column's bytes in the current row with their stored length, so binary
+    //! data with NUL bytes is whole. Empty for NULL or an index out of bounds.
+    QByteArray bytesValue( unsigned index ) override;
+
     /*! \brief Returns TRUE if the US3 system is connected to a database,
         or returns FALSE otherwise.
     */
     bool isConnected() override;
+
+    //! \brief The server and database a connect call reached.
+    QString                      instance() const override
+    {
+       return reached;
+    }
 
     /*! \brief Returns the number of rows returned in the current result
         set.
@@ -376,7 +409,9 @@ public:
     static int                   writeBlobFile( const QString& filename, const QByteArray& data, QString& error );
 
  private:
-    bool       connected            = false;
+    bool       connected = false;
+    //! What instance() returns.
+    QString    reached;
     bool       inTransaction        = false;
     //! A deadlock in the open transaction, after which the server rolled it back.
     bool       rolledBackByDeadlock = false;
