@@ -41,6 +41,7 @@ TEST( ChromaticHistory, UsesInstrumentAndExactUTCAndClearsPreviousProfileOnServi
    expectLookup( db, "250", storedProfile( 0.002 ) );
    ASSERT_TRUE( history.lookup( &db, 101, start, error ) );
    ASSERT_EQ( history.effectiveUTC, start );
+   EXPECT_EQ( history.referenceNm, 250 );
    US_DataIO::RawData raw{};
    raw.type[0] = 'R';
    raw.type[1] = 'I';
@@ -58,6 +59,7 @@ TEST( ChromaticHistory, UsesInstrumentAndExactUTCAndClearsPreviousProfileOnServi
    expectLookup( db, {}, {} );
    ASSERT_TRUE( history.lookup( &db, 101, start, error ) );
    EXPECT_TRUE( history.profile.isEmpty() );
+   EXPECT_EQ( history.referenceNm, 0 );
    EXPECT_FALSE( history.notice.isEmpty() );
 }
 
