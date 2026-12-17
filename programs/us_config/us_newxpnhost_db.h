@@ -4,6 +4,7 @@
 
 #include <QtCore>
 
+#include "us_chromatic_aberration.h"
 #include "us_db2.h"
 #include "us_widgets.h"
 #include "us_widgets_dialog.h"
@@ -73,24 +74,15 @@ class US_NewXpnHostDB : public US_Widgets
   bool nonOptima_selected;
 
   bool update_instrument;
-  QString ChromoArrayList;
-  QMap<double,double> ChromoArray;
+  US_ChromaticAberration chromatic;
+  QString profileError;
 
-  QVector<double> corr_lambda;
-  QVector<double> corr_value;
-  QVector<double> corr_lambda_current;
-  QVector<double> corr_value_current;
-
-  
  private slots:
    void save_new     ( void ); 
    void cancel       ( void ); 
    void fillGui      ( void );
    void desc_changed ( QString );
    void load_chromo  ( void );
-   void readingChromoArrayFile  (const QString&);
-   void readingChromoArrayDB   ( void );
-   void shiftChromoArray  ( double );
    void changeType   ( int );
    bool test_connectivity( void );
    /* void reset       ( void ); */

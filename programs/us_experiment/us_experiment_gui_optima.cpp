@@ -1,5 +1,6 @@
 //! \file us_experiment/us_experiment_gui_optima.cpp
 
+#include "us_chromatic_aberration.h"
 #include "us_db_provider.h"
 #include <QSslKey>
 
@@ -8047,8 +8048,14 @@ void US_ExperGuiUpload::submitExperiment_confirm()
   qDebug() << "Optima_msgPort: "  << optima_msgPort;
   qDebug() << "Optima_chromoAB: " << optima_chromoAB;
   
-  // Check for chromatic aberration file for intrument
-  if ( optima_chromoAB.isEmpty()  )
+  US_ChromaticAberration chromatic;
+  QString profileError;
+  if ( !chromatic.loadStored( optima_chromoAB, profileError ) )
+  {
+     QMessageBox::warning( this, tr( "Invalid Optima chromatic profile" ), profileError );
+     return;
+  }
+  if ( chromatic.isEmpty() )
     {
       QMessageBox msgBox_chromo;
       msgBox_chromo.setIcon(QMessageBox::Critical);
