@@ -34,9 +34,6 @@ class US_UTIL_EXTERN US_OptimaExport
       //! \p ascnRows and \p iscnRows count the absorbance and interference scans.
       static void    selectOptics( int scanmask, int ascnRows, int iscnRows, QStringList& opsys );
 
-      //! The chromatic aberration table "(lambda,correction) ..." of the instrument.
-      static void    parseChromatic( const QString& chromoab, QVector<double>& lambda, QVector<double>& correction );
-
       //! The chromatic aberration table for a handoff: the request's chromatic_aberration (null when the
       //! instrument has none), else the instrument's chromatic_aberration in the connector file.
       static QString chromaticFor( const QJsonObject& request, const QJsonObject& instrument );
@@ -51,11 +48,6 @@ class US_UTIL_EXTERN US_OptimaExport
       struct Options;
       static bool    handoffOptions( const QJsonObject& request, const QJsonObject& instrument, Options& options,
                                      QString& problem );
-
-      //! Applies the chromatic aberration correction to every triple from the uncorrected radii
-      //! \p r_radii, with the live update's wavelength search.
-      static void    applyCorrection( QVector<US_DataIO::RawData>& allData, const QVector<double>& r_radii,
-                                      const QVector<double>& lambda, const QVector<double>& correction );
 
       //! Settings of a headless conversion.
       struct Options

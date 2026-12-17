@@ -384,7 +384,7 @@ class US_XpnDataViewer : public US_Widgets
      void   runDetails     ( void );
      
      void   export_auc     ( void );
-     void   export_auc_auto( bool& );
+     bool   export_auc_auto( bool& );
 
      void   changeRadius   ( void );
      void   changeCellCh   ( void );
@@ -411,7 +411,7 @@ class US_XpnDataViewer : public US_Widgets
      void   reloadData     ( void );
      void   timerEvent     ( QTimerEvent *e );
      void   selectColorMap ( void );
-     void   correct_radii  ( void );
+     bool   correct_radii( QVector<US_DataIO::RawData>&, QString& );
      void   currentRectf   ( QRectF );
      void   help           ( void )
      { showHelp.show_help( "xpn_viewer.html" ); };

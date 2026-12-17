@@ -1,5 +1,6 @@
 // Chromatic aberration in the headless export, as the live update applies it
 #include "us_optima_export.h"
+#include "us_chromatic_aberration.h"
 
 #include <gtest/gtest.h>
 
@@ -36,29 +37,29 @@ TEST( US_OptimaExport, ChromaticTableComesFromTheRequestBeforeTheConfig )
 
 TEST( US_OptimaExport, ARequestTableCorrectsTheRadiiAsTheLiveUpdate )
 {
-   QVector<double> lambda, correction;
-   US_OptimaExport::parseChromatic(
-      US_OptimaExport::chromaticFor( QJsonObject{ { "chromatic_aberration", "(279,0) (280,0.002)" } }, QJsonObject() ),
-      lambda, correction );
-   ASSERT_EQ( correction.size(), 2 );
-   QVector<US_DataIO::RawData> all{ triple( 280 ) };
-   const QVector<double>       radii = all[0].xvalues;
-   US_OptimaExport::applyCorrection( all, radii, lambda, correction );
+   QString table, error;
+   for ( int nm = 190; nm <= 800; ++nm )
+      table += QString( " (%1,%2)" ).arg( nm ).arg( nm == 280 ? "0.002" : "0" );
+
+   US_ChromaticAberration profile;
+   const QJsonObject request{ { "chromatic_aberration", table } };
+   ASSERT_TRUE( profile.loadStored( US_OptimaExport::chromaticFor( request, {} ), error ) );
+   QVector<US_DataIO::RawData> all{ triple( 280 ), triple( 281 ) };
+   ASSERT_TRUE( profile.apply( all, error ) );
    EXPECT_NEAR( all[0].xvalues[0], 5.998, 1e-9 );
    EXPECT_NEAR( all[0].xvalues[2], 6.998, 1e-9 );
+   EXPECT_EQ( all[1].xvalues[0], 6.0 );
 }
 
 TEST( US_OptimaExport, ANullRequestTableLeavesTheRadiiAndGivesNoCorrection )
 {
-   QVector<double> lambda, correction;
-   US_OptimaExport::parseChromatic(
-      US_OptimaExport::chromaticFor( QJsonObject{ { "chromatic_aberration", QJsonValue::Null } },
-                                     QJsonObject{ { "chromatic_aberration", "(280,0.5)" } } ),
-      lambda, correction );
-   // No table: run() records correct_radii NO, as the live update sets correctRadii
-   EXPECT_TRUE( correction.isEmpty() );
+   US_ChromaticAberration profile;
+   QString error;
+   const QJsonObject request{ { "chromatic_aberration", QJsonValue::Null } };
+   ASSERT_TRUE( profile.loadStored( US_OptimaExport::chromaticFor( request, {} ), error ) );
+   EXPECT_TRUE( profile.isEmpty() );
    QVector<US_DataIO::RawData> all{ triple( 280 ) };
-   US_OptimaExport::applyCorrection( all, all[0].xvalues, lambda, correction );
+   ASSERT_TRUE( profile.apply( all, error ) );
    EXPECT_EQ( all[0].xvalues, QVector<double>( { 6.0, 6.5, 7.0 } ) );
 }
 

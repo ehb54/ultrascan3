@@ -496,136 +496,26 @@ void US_NewXpnHostDB::changeType( int ndx )
 // Load Chromo Array
 void US_NewXpnHostDB::load_chromo( void )
 {
-  QStringList files;
-  QFile f;
-  
-  QFileDialog dialog (this);
-  dialog.setNameFilter(tr("Text files (*.[Tt][Xx][Tt] *.[Cc][Ss][Vv] *.[Dd][Aa][Tt]);;All files (*)"));
-    
-  dialog.setFileMode(QFileDialog::ExistingFile);
-  dialog.setViewMode(QFileDialog::Detail);
-
-  QString work_dir_data  = US_Settings::etcDir();
-  dialog.setDirectory(work_dir_data);
-  
-  if(dialog.exec())
-    {
-      files = dialog.selectedFiles();
-      readingChromoArrayFile(files[0]);
-    }
-
-  if ( corr_lambda.size()!=0 )
-    le_chromofile->setText("Uploaded");
-}
-
-//Read Chromatic Aberration Array from uploaded file 
-void US_NewXpnHostDB::readingChromoArrayFile( const QString &fileName )
-{
-  QString str1, str2;
-  float temp_x, temp_y;
-  QStringList strl;
-  corr_lambda.clear();
-  corr_value.clear();
-  
-  if(!fileName.isEmpty())
-    {
-      QFile f(fileName);
-      
-      if(f.open(QIODevice::ReadOnly | QIODevice::Text))
-	{
-	  int i=190;
-	  QTextStream ts(&f);
-	  while(!ts.atEnd())
-	    {
-	      str1 = ts.readLine();
-	      str1 = str1.simplified();
-
-	      if ( str1.isEmpty() || str1.startsWith( "#" ) ) // <---- add more conditions if needed
-		continue;
-
-	      str1 = str1.replace("\"", " ");
-	      str1 = str1.replace(",", " ");
-
-	      //qDebug() << str1;
-	      
-	      strl = str1.split(QRegularExpression("[\r\n\t ,]+"));
-	      temp_x = strl.at(0).trimmed().toFloat();
-	      temp_y = strl.at(1).trimmed().toFloat();
-
-	      qDebug() << temp_x << "," << temp_y;
-
-	      corr_lambda.push_back( double(temp_x) );
-	      corr_value.push_back( double(temp_y) );
-	      
-	      i++;
-	    }
-
-	  
-	  if (i != 801)
-	    {
-	      corr_lambda.clear(); 
-	      corr_value.clear();
-	      corr_lambda = corr_lambda_current;
-	      corr_value = corr_value_current;
-	      QMessageBox::warning( this,
-				    tr( "Incorrect File Format..." ),
-				    tr( "The wavelength correction file\n"
-					"is incorrectly formatted or contains invalid data.\n"
-					"DB entry for chromatic aberration is not changed." ) );
-	      
-	    }
-	}
-    }
-  
-  qDebug() << "Upload Finished, corr_lambda.size(), corr_lambda_current.size(): "  <<  corr_lambda.size() << ", " << corr_lambda_current.size();
-}
-
-//Read Existing Chromatic Aberration Array from DB 
-void US_NewXpnHostDB::readingChromoArrayDB( )
-{
-  corr_lambda.clear();
-  corr_value.clear();
-  
-  QString chromoArrayString;
-  QStringList strl;
-  chromoArrayString = instrumentedit["chromoab"].trimmed();
-  strl = chromoArrayString.split(QRegularExpression("[\r\n\t ]+"));
-
-  foreach (QString str, strl)
-    {
-      str.remove("(");
-      str.remove(")");
-
-      corr_lambda.push_back( double( str.split(",")[0].trimmed().toFloat() ) );
-      corr_value.push_back( double( str.split(",")[1].trimmed().toFloat() ) );
-      
-      qDebug() << str.split(",")[0].trimmed() << " " << str.split(",")[1].trimmed();
-    }
-
-  corr_lambda_current = corr_lambda;
-  corr_value_current = corr_value;
-}
-
-void US_NewXpnHostDB::shiftChromoArray( double val )
-{
-  ChromoArrayList.clear();
-  double shift = 0;
-  for (int i = 0; i < corr_lambda.size(); ++i)
-    if( corr_lambda[i] == val )
-      shift = corr_value[i];
-
-  for (int i = 0; i < corr_value.size(); ++i)
-    {
-      corr_value[i] -= shift;
-      ChromoArrayList += " (" + QString::number( corr_lambda[i] ) + "," + QString::number( corr_value[i] ) + ") ";
-    }
-
-  // //If no data from file was uploaded, generate zero array  -------> DO we need this ?? 
-  // if( ChromoArrayList.isEmpty() )
-  //   {
-  //     for ( int i=190; i<801; ++i )
-  // 	ChromoArrayList += " (" + QString::number( i ) + "," + QString::number( 0 ) + ") ";
-  //   }
+   const QString path = QFileDialog::getOpenFileName(
+      this, tr( "Load Chromatic Aberration Array" ), US_Settings::etcDir(),
+      tr( "Text files (*.[Tt][Xx][Tt] *.[Cc][Ss][Vv] *.[Dd][Aa][Tt]);;All files (*)" ) );
+   if ( path.isEmpty() )
+      return;
+   QFile file( path );
+   if ( !file.open( QIODevice::ReadOnly | QIODevice::Text ) )
+   {
+      QMessageBox::warning( this, tr( "Cannot read calibration" ), file.errorString() );
+      return;
+   }
+   QString error;
+   QTextStream input( &file );
+   if ( !chromatic.loadFile( input.readAll(), error ) )
+   {
+      QMessageBox::warning( this, tr( "Invalid chromatic profile" ), error );
+      return;
+   }
+   profileError.clear();
+   le_chromofile->setText( tr( "Uploaded" ) );
 }
 
 // Fill available GUI elements
@@ -663,12 +553,10 @@ void US_NewXpnHostDB::fillGui( void )
   if ( !instrumentedit["radcalwvl"].isEmpty()  )
     ct_radcalwvl->setValue( double(instrumentedit["radcalwvl"].toFloat()) );
   
-  if ( !instrumentedit["chromoab"].isEmpty()  )
-    {
-      le_chromofile->setText( "Uploaded" );
-
-      readingChromoArrayDB( );
-    }
+  if ( !chromatic.loadStored( instrumentedit["chromoab"], profileError ) )
+     le_chromofile->setText( tr( "Invalid profile. Load a replacement." ) );
+  else if ( !chromatic.isEmpty() )
+     le_chromofile->setText( tr( "Uploaded" ) );
 
   // Check the type of machine to Edit:
   if ( nonOptima_selected )
@@ -841,7 +729,13 @@ void US_NewXpnHostDB::save_new( void )
   
   //Chromo Array shifting/forming
   double radwvl = ct_radcalwvl->value();
-  shiftChromoArray( radwvl );
+  QString chromoArray;
+  QString error = profileError;
+  if ( !error.isEmpty() || !chromatic.normalized( radwvl, chromoArray, error ) )
+  {
+     QMessageBox::warning( this, tr( "Invalid chromatic profile" ), error );
+     return;
+  }
   
   
   QMap <QString, QString> newInstrument;
@@ -853,7 +747,7 @@ void US_NewXpnHostDB::save_new( void )
   newInstrument[ "optimaDBpassw" ] = le_pasw->text();
 
   newInstrument[ "radCalWvl" ] = QString::number(radwvl);
-  newInstrument[ "chromoArray" ] = ChromoArrayList;
+  newInstrument[ "chromoArray" ] = chromoArray;
     
   newInstrument[ "serialNumber"] = le_serialNumber->text();
   newInstrument[ "labID"] = QString::number(1);

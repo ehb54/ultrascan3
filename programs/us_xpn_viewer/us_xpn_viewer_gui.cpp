@@ -1,4 +1,5 @@
 #include "us_xpn_viewer_gui.h"
+#include "us_chromatic_aberration.h"
 #include "us_optima_export.h"
 #include "qwt_legend.h"
 #include "qwt_picker_machine.h"
@@ -2745,7 +2746,11 @@ void US_XpnDataViewer::check_for_sysdata( void )
 	      qDebug() << "TRY PROCEED INTO == 5/0 from check_for_sys_data()....";
 
 	      bool tmstampOK = true;
-	      export_auc_auto( tmstampOK );
+	      if ( !export_auc_auto( tmstampOK ) )
+	      {
+	         in_reload_check_sysdata = false;
+	         return;
+	      }
 	      if ( !tmstampOK )
 		{
 		  in_reload_check_sysdata   = false;
@@ -3692,7 +3697,11 @@ DbgLv(1) << "RDa: allData size" << allData.size();
        if ( !timer_check_sysdata->isActive()  ) // Check if sys_data Timer is stopped
 	 {
 	   bool tmstampOK = true;
-	   export_auc_auto( tmstampOK );
+	   if ( !export_auc_auto( tmstampOK ) )
+	   {
+	      in_reload_all_data = false;
+	      return;
+	   }
 	   if ( !tmstampOK )
 	     {
 	       in_reload_all_data = false;
@@ -3816,7 +3825,11 @@ DbgLv(1) << "RDa: allData size" << allData.size();
 		       
 		       //proceed to IMPORT
 		       bool tmstampOK = true;
-		       export_auc_auto( tmstampOK );
+		       if ( !export_auc_auto( tmstampOK ) )
+		       {
+		          in_reload_all_data = false;
+		          return;
+		       }
 		       qDebug() << "[Optics FAILED]tmstampOK? " << tmstampOK;
 
 		       opticsFailed     = true;
@@ -4877,7 +4890,7 @@ void US_XpnDataViewer::connect_ranges( bool conn )
 }
 
 // Export data for automated processing.
-void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
+bool US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
 {
    inExport = true;
 
@@ -4885,10 +4898,15 @@ void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
    QVector<int> optics;
    for ( int osx = 0; osx < noptsy; ++osx ) optics << osx;
 
+   QString profileError;
    const auto result = us_xpn_export_optics( optics, [&]( int osx ) {
+      if ( !profileError.isEmpty() )
+         return US_XpnExportResult{};
       if ( noptsy > 1 ) cb_optsys->setCurrentIndex( osx );
-      correct_radii();
-      const int files = xpn_data->export_auc_auto( allData, tmstampOK );
+      auto output = allData;
+      if ( !correct_radii( output, profileError ) )
+         return US_XpnExportResult{ 0, { profileError } };
+      const int files = xpn_data->export_auc_auto( output, tmstampOK );
       return US_XpnExportResult{ files - ( noptsy > 1 ? 2 : 0 ),
                                  xpn_data->export_errors() };
    } );
@@ -4907,7 +4925,14 @@ void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
                             .arg( nfiles ).arg( experrs.count() ) );
    }
 
+   if ( !profileError.isEmpty() )
+   {
+      inExport = false;
+      QMessageBox::critical( this, tr( "Chromatic correction stopped export" ), profileError );
+      return false;
+   }
    qApp->processEvents();
+   return true;
 }
    
 
@@ -4969,10 +4994,15 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
    for ( int osx = 0; osx < cb_optsys->count(); ++osx )
       if ( osx != currsx ) optics << osx;
 
+   QString profileError;
    const auto result = us_xpn_export_optics( optics, [&]( int osx ) {
+      if ( !profileError.isEmpty() )
+         return US_XpnExportResult{};
       if ( osx != currsx ) cb_optsys->setCurrentIndex( osx );
-      correct_radii();
-      const int files = xpn_data->export_auc( allData );
+      auto output = allData;
+      if ( !correct_radii( output, profileError ) )
+         return US_XpnExportResult{ 0, { profileError } };
+      const int files = xpn_data->export_auc( output );
       return US_XpnExportResult{ files - ( osx != currsx ? 2 : 0 ),
                                  xpn_data->export_errors() };
    } );
@@ -5381,7 +5411,11 @@ DbgLv(1) << "RLd:       NO CHANGE";
 	      qDebug() << "Exporing/Writing to disk...";
 	      // ALEXEY Export AUC data: devise export_auc_auto() function which would return directory name with saved data - to pass to emit signal below...
 	      bool tmstampOK = true;
-	      export_auc_auto( tmstampOK );
+	      if ( !export_auc_auto( tmstampOK ) )
+	      {
+	         in_reload_auto = false;
+	         return;
+	      }
 	      qDebug() << "tmstampOK? " << tmstampOK;
 	      if ( !tmstampOK )
 		{
@@ -5557,201 +5591,29 @@ DbgLv(1) << "sCM: mcolors count" << mcknt;
 }
 
 
-// Apply a chromatic aberration correction to auc data radius values <--- New function: uses lambdas/corr. from DB
-void US_XpnDataViewer::correct_radii()
+// Correct an export copy so repeated exports always start from the measured radii.
+bool US_XpnDataViewer::correct_radii( QVector<US_DataIO::RawData>& data, QString& error )
 {
-   char wktyp[ 3 ];
-   strncpy( wktyp, allData[ 0 ].type, 2 );
-   wktyp[ 2 ] = '\0';
-   QString dtype = QString( wktyp );
-DbgLv(1) << "CR: dtype" << dtype << wktyp;
-   if ( dtype == "IP" )
-   {
-DbgLv(0) << "NO Chromatic Aberration correction for Interference data";
-      return;			// No correction for Interference data
-   }
+   if ( data.isEmpty() || ( data.first().type[0] == 'I' && data.first().type[1] == 'P' ) )
+      return true;
 
-   QVector <double> lambda;
-   QVector <double> correction;
-   US_OptimaExport::parseChromatic( currentInstrument["chromoab"], lambda, correction );  //<--- From DB
-
-   // a correction was found
-   if (correction.size() > 0)
+   US_ChromaticAberration profile;
+   if ( !profile.loadStored( currentInstrument["chromoab"], error ) )
+      return false;
+   if ( profile.isEmpty() )
    {
-     if ( !auto_mode_bool  )
-       {
-	 		int response=QMessageBox::question( this,
-			       tr( "Chromatic Aberration Correction:" ),
-			       tr( "Wavelength correction data for currently used Optima machine\n"
-				   "are found in DB and will be used to correct your data for\n"
-				   "chromatic aberration between 190 nm and 800 nm.\n\n"
-				   "Exported data will be modified!\n") );
-			if (response == QMessageBox::No) return;
-       }
-      DbgLv(1) << "go ahead and correct..."; 
-      // For each triple, get the wavelength; then compute and apply a correction
-      US_OptimaExport::applyCorrection( allData, r_radii, lambda, correction );
+      if ( auto_mode_bool )
+         correctRadii = "NO";
+      return true;
    }
-   else // No chromatic abberation in instrument's table
-     {
-       if ( auto_mode_bool  )
-	 {
-	   correctRadii = QString("NO");
-	 }
-     }
+   if ( !auto_mode_bool &&
+        QMessageBox::question( this, tr( "Chromatic Aberration Correction" ),
+                               tr( "Apply the instrument's chromatic aberration profile to the exported radii?" ) )
+           == QMessageBox::No )
+      return true;
+
+   return profile.apply( data, error );
 }
-
-
-/*
-// Apply a chromatic aberration correction to auc data radius values       <--- OLD function
-void US_XpnDataViewer::correct_radii()
-{
-   const double rad_inc = 1e-5;     // Radius precision
-   int ntripl = allData.count();
-   int npoint = allData[ 0 ].pointCount();
-   double radval;
-   QString fline;
-   QVector <double> lambda;
-   QVector <double> correction;
-   lambda.clear();
-   correction.clear();
-
-   // If coefficient values are in an etc file, use them
-   QString cofname = US_Settings::etcDir() + "/chromo-aberration-array.dat";
-   QFile cofile( cofname );
-
-   if ( cofile.open( QIODevice::ReadOnly | QIODevice::Text ) )
-   {
-      int i=190;
-      QTextStream cotxti( &cofile );
-      while ( ! cotxti.atEnd() )
-      {
-         fline = cotxti.readLine().simplified();
-         if ( ! fline.isEmpty()  &&  ! fline.startsWith( "#" ) )
-         {  // Get values from first non-empty, non-comment line
-            // make sure there is one entry for each wavelength
-            if (i == fline.section( " ", 0, 0 ).simplified().toInt())
-            {
-               lambda.push_back((double) i);
-               correction.push_back(fline.section( " ", 1, 1 ).simplified().toDouble());
-            }
-            i++;
-         }
-      }
-      cofile.close();
-      if (i != 801)
-      {
-         correction.clear(); // delete any entries, invalid interpolation.
-         lambda.clear();
-         QMessageBox::warning( this,
-            tr( "Incorrect File Format..." ),
-            tr( "The wavelength correction file:\n") +
-                US_Settings::etcDir() + "/chromo-aberration-array.dat\n" +
-            tr( "is incorrectly formatted or contains invalid data.\n"
-                "Exported data will not be corrected for any chromatic\n"
-                "aberration." ) );
-      }
-      else
-      {
-         QMessageBox::warning( this,
-            tr( "Chromatic Aberration Correction:" ),
-            tr( "The wavelength correction file:\n") +
-                US_Settings::etcDir() + "/chromo-aberration-array.dat\n" +
-            tr( "is found and will be used to correct your data for chromatic\n"
-                "aberration between 190 nm and 800 nm. Exported data will be modified.\n") );
-      }
-   }
-   else
-   {
-      // only use chromo-aberration-coeffs.dat if chromo-aberration-array.dat isn't available
-      cofname = US_Settings::etcDir() + "/chromo-aberration-coeffs.dat";
-      cofile.setFileName( cofname );
-
-      if ( cofile.open( QIODevice::ReadOnly | QIODevice::Text ) )
-      {
-         double a_coef  = 0.0;         // Default 5th order polynomial coefficents
-         double b1_coef = 0.0;     
-         double b2_coef = 0.0;
-         double b3_coef = 0.0;
-         double b4_coef = 0.0;
-         double b5_coef = 0.0;
-         QTextStream cotxti( &cofile );
-         while ( ! cotxti.atEnd() )
-         {
-            fline = cotxti.readLine().simplified();
-            if ( ! fline.isEmpty()  &&  ! fline.startsWith( "#" ) )
-            {  // Get values from first non-empty, non-comment line
-               a_coef  = QString( fline ).section( " ", 0, 0 )
-                         .simplified().toDouble();
-               b1_coef = QString( fline ).section( " ", 1, 1 )
-                         .simplified().toDouble();
-               b2_coef = QString( fline ).section( " ", 2, 2 )
-                         .simplified().toDouble();
-               b3_coef = QString( fline ).section( " ", 3, 3 )
-                         .simplified().toDouble();
-               b4_coef = QString( fline ).section( " ", 4, 4 )
-                         .simplified().toDouble();
-               b5_coef = QString( fline ).section( " ", 5, 5 )
-                         .simplified().toDouble();
-               break;
-            }
-         }
-         cofile.close();
-         double wl_p2, wl_p3, wl_p4, wl_p5, corr;
-         for (int i=190; i<801; i++)
-         {
-            lambda.push_back((double) i);
-            wl_p2  =      sq((double) i);      // Squared
-            wl_p3  = wl_p2 * (double) i;       // Cubed
-            wl_p4  = wl_p2 * wl_p2;            // To 4th power
-            wl_p5  = wl_p3 * wl_p2;            // To 5th power
-
-            // Wavelength-dependent correction
-            corr = a_coef + (double) i * b1_coef
-                          + wl_p2      * b2_coef
-                          + wl_p3      * b3_coef
-                          + wl_p4      * b4_coef
-                          + wl_p5      * b5_coef;
-            correction.push_back(corr);
-         }
-            QMessageBox::warning( this,
-            tr( "Chromatic Aberration Correction:" ),
-            tr( "The wavelength correction file:\n") +
-                US_Settings::etcDir() + "/chromo-aberration-coeffs.dat\n" +
-            tr( "is found and will be used to correct your data for chromatic aberration\n"
-                "between 190 nm and 800 nm. Exported data will be modified.\n") );
-      }
-   }
-   // a correction was found
-   if (correction.size() > 0)
-   {
-      // For each triple, get the wavelength; then compute and apply a correction
-      for ( int jd = 0; jd < ntripl; jd++ )
-      {
-         int i=0;
-         while ((int) lambda.at(i) != (int) allData[ jd ].scanData[ 0 ].wavelength)
-         {
-            i++; // Wavelength index
-            if (i > 610) break;
-            if (correction.at(i)  != 0.0 )
-            {
-               for ( int jr = 0; jr < npoint; jr++ )
-               {  // Correct each radial point
-                  radval = r_radii[ jr ] - correction.at(i);     // Corrected radius
-                  radval = qRound( radval / rad_inc ) * rad_inc; // Rounded
-                  allData[ jd ].xvalues[ jr ] = radval;          // Replace radius
-               }
-            }
-         }
-if (jd<3 || (jd+4)>ntripl )
-DbgLv(1) << "c_r:  ri0 ro0" << r_radii[0] << allData[jd].xvalues[0]
- << "rin ron" << r_radii[npoint-1] << allData[jd].xvalues[npoint-1];
-      }
-   }
-}
-*/
-
-
 
 // Capture X range of latest Zoom and output meniscus profile
 void US_XpnDataViewer::currentRectf( QRectF rectf )
