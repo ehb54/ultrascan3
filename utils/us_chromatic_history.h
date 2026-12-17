@@ -1,0 +1,114 @@
+//! \file us_chromatic_history.h
+#ifndef US_CHROMATIC_HISTORY_H
+#define US_CHROMATIC_HISTORY_H
+
+#include "ius_db2.h"
+#include "us_chromatic_aberration.h"
+
+//! Resolve one instrument at one UTC instant, before exporting any optics.
+//! Stored offsets already use the selected reference. Never normalize them a second time.
+struct US_ChromaticHistory
+{
+      US_ChromaticAberration profile;
+      QString                effectiveUTC;
+      QString                notice;
+
+      bool                   lookup( IUS_DB2* db, int instrument, const QString& startUTC, QString& error )
+      {
+         *this = US_ChromaticHistory{};
+         error.clear();
+         if ( startUTC.isEmpty() )
+         {
+            notice = "No experiment start time is available.";
+            return true;
+         }
+         if ( instrument <= 0 )
+         {
+            error = "No Optima instrument was selected for calibration.";
+            return false;
+         }
+         if ( !IUS_DB2::requireConnected( db, "Chromatic calibration", error ) )
+         {
+            return false;
+         }
+
+         db->query( QStringList{ "get_instrument_chromatic_profile", QString::number( instrument ), startUTC } );
+         const int status = db->lastErrno();
+         if ( status == IUS_DB2::NOROWS )
+         {
+            notice = "No dated calibration covers this experiment.";
+            return true;
+         }
+         if ( status != IUS_DB2::OK || !db->next() )
+         {
+            error = "Could not retrieve the dated chromatic calibration. " + db->lastError();
+            return false;
+         }
+
+         effectiveUTC            = db->value( 0 ).toString();
+         const QString reference = db->value( 1 ).toString();
+         const QString stored    = db->value( 2 ).toString();
+         if ( effectiveUTC.isEmpty() )
+         {
+            error = "Missing effective time in the calibration record.";
+            return false;
+         }
+         if ( reference.isNull() && stored.isNull() )
+         {
+            notice = "Optical service ended calibration coverage at " + effectiveUTC + " UTC.";
+            return true;
+         }
+         const int nm = reference.toInt();
+         if ( nm < US_ChromaticAberration::first || nm > US_ChromaticAberration::last || stored.trimmed().isEmpty() )
+         {
+            error = "Invalid reference or empty chromatic calibration.";
+            return false;
+         }
+         return profile.loadStored( stored, error );
+      }
+
+      static bool record( IUS_DB2*                      db,
+                          int                           instrument,
+                          const QDateTime&              effective,
+                          const US_ChromaticAberration* calibration,
+                          double                        reference,
+                          QString&                      error )
+      {
+         error.clear();
+         if ( instrument <= 0 || !effective.isValid() )
+         {
+            error = "Select a saved instrument and a valid effective time.";
+            return false;
+         }
+         QStringList args{ calibration ? "add_instrument_chromatic_profile" : "record_instrument_optical_service",
+                           QString::number( instrument ),
+                           effective.toUTC().toString( "yyyy-MM-dd HH:mm:ss.zzz" ) };
+         if ( calibration )
+         {
+            if ( calibration->isEmpty() )
+            {
+               error = "Load a valid calibration before recording its effective time.";
+               return false;
+            }
+            QString stored;
+            if ( !calibration->normalized( reference, stored, error ) )
+            {
+               return false;
+            }
+            args << QString::number( int( reference ) ) << stored;
+         }
+         if ( !IUS_DB2::requireConnected( db, "Record calibration", error ) )
+         {
+            return false;
+         }
+         const int status = db->statusQuery( args );
+         if ( status == IUS_DB2::OK )
+         {
+            return true;
+         }
+         error = status == IUS_DB2::INSERTDUP ? "This instrument already has an entry at that time."
+                                              : "Could not record calibration history. " + db->lastError();
+         return false;
+      }
+};
+#endif

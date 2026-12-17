@@ -83,6 +83,7 @@ class US_NewXpnHostDB : public US_Widgets
   void fillGui( void );
   void desc_changed( QString );
   void load_chromo( void );
+  void recordCalibration();
   void changeType( int );
   bool test_connectivity( void );
   /* void reset       ( void ); */
