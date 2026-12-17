@@ -11,6 +11,7 @@ struct US_ChromaticHistory
 {
       US_ChromaticAberration profile;
       QString                effectiveUTC;
+      int                    referenceNm = 0;
       QString                notice;
 
       bool                   lookup( IUS_DB2* db, int instrument, const QString& startUTC, QString& error )
@@ -64,7 +65,12 @@ struct US_ChromaticHistory
             error = "Invalid reference or empty chromatic calibration.";
             return false;
          }
-         return profile.loadStored( stored, error );
+         if ( !profile.loadStored( stored, error ) )
+         {
+            return false;
+         }
+         referenceNm = nm;
+         return true;
       }
 
       static bool record( IUS_DB2*                      db,

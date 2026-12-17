@@ -315,7 +315,7 @@ US_NewXpnHostDB::US_NewXpnHostDB( QMap <QString,QString> currentInstrument ) : U
 
    if ( !nonOptima_selected )
    {
-      auto* history = us_pushbutton( tr( "Record Dated Calibration or Optical Service..." ) );
+      auto* history = us_pushbutton( tr( "Manage Calibrations..." ) );
       details->addWidget( history, row++, 0, 1, 4 );
       connect( history, &QPushButton::clicked, this, &US_NewXpnHostDB::recordCalibration );
    }
@@ -537,11 +537,36 @@ void US_NewXpnHostDB::load_chromo( void )
 // an instrument edit cannot undo a previously recorded service or calibration.
 void US_NewXpnHostDB::recordCalibration()
 {
+   const int           instrument = instrumentedit.value( "ID" ).toInt();
+   const QString       name       = instrumentedit.value( "name" );
+   const auto          now        = QDateTime::currentDateTimeUtc();
+   auto                db         = US_DBProvider::open();
+   US_ChromaticHistory current;
+   QString             error;
+   QString             status;
+   if ( !current.lookup( db.get(), instrument, now.toString( "yyyy-MM-dd HH:mm:ss.zzz" ), error ) )
+   {
+      status = tr( "Could not verify current calibration. %1" ).arg( error );
+   }
+   else if ( !current.profile.isEmpty() )
+   {
+      status = tr( "%1 nm reference since %2 UTC" ).arg( current.referenceNm ).arg( current.effectiveUTC );
+   }
+   else
+   {
+      status = current.effectiveUTC.isEmpty() ? tr( "No dated calibration is in effect." ) : current.notice;
+   }
+
    QDialog dialog( this );
-   dialog.setWindowTitle( tr( "Calibration history — %1" ).arg( instrumentedit.value( "name" ) ) );
+   dialog.setWindowTitle( tr( "Manage Calibrations — %1" ).arg( name ) );
    QFormLayout form( &dialog );
+   auto*       summary = new QLabel( status );
+   summary->setTextFormat( Qt::PlainText );
+   summary->setWordWrap( true );
+   form.addRow( tr( "Current calibration" ), summary );
    QComboBox   event;
-   event.addItem( tr( "Calibration at %1 nm (loaded profile)" ).arg( ct_radcalwvl->value() ) );
+   event.addItem( chromatic.isEmpty() ? tr( "Calibration (load a profile first)" )
+                                      : tr( "Calibration at %1 nm (loaded profile)" ).arg( ct_radcalwvl->value() ) );
    event.addItem( tr( "Optical service (end calibration coverage)" ) );
    form.addRow( tr( "Record" ), &event );
 
@@ -553,25 +578,38 @@ void US_NewXpnHostDB::recordCalibration()
 #endif
    effective.setDisplayFormat( "yyyy-MM-dd HH:mm:ss" );
    effective.setCalendarPopup( true );
-   const auto now = QDateTime::currentDateTimeUtc();
    effective.setDateTime( now.addMSecs( -now.time().msec() ) );
    form.addRow( tr( "Effective time (UTC)" ), &effective );
    form.addRow( new QLabel( tr( "Use the actual calibration or service time.\n"
                                 "Saving adds this entry immediately, independently of instrument edits." ) ) );
    QDialogButtonBox buttons( QDialogButtonBox::Save | QDialogButtonBox::Cancel );
+   auto*            save = buttons.button( QDialogButtonBox::Save );
+   save->setEnabled( !chromatic.isEmpty() );
+   connect( &event,
+            QOverload<int>::of( &QComboBox::currentIndexChanged ),
+            &dialog,
+            [&]( int index ) { save->setEnabled( index == 1 || !chromatic.isEmpty() ); } );
    form.addRow( &buttons );
    connect( &buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept );
    connect( &buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
    while ( dialog.exec() == QDialog::Accepted )
    {
-      auto    db = US_DBProvider::open();
-      QString error;
-      if ( US_ChromaticHistory::record( db.get(),
-                                        instrumentedit.value( "ID" ).toInt(),
-                                        effective.dateTime(),
-                                        event.currentIndex() == 0 ? &chromatic : nullptr,
-                                        ct_radcalwvl->value(),
-                                        error ) )
+      const bool    service  = event.currentIndex() == 1;
+      const QString question = service
+                                  ? tr( "Record optical service for %1 at %2 UTC?\nRuns from that time until the next calibration "
+                                        "will use measured radii." )
+                                       .arg( name, effective.text() )
+                                  : tr( "Confirm that the loaded calibration for %1 took effect at %2 UTC with a %3 nm reference." )
+                                       .arg( name, effective.text() )
+                                       .arg( ct_radcalwvl->value() );
+      if ( QMessageBox::question(
+              this, tr( "Confirm effective time" ), question, QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel ) !=
+           QMessageBox::Save )
+      {
+         continue;
+      }
+      if ( US_ChromaticHistory::record(
+              db.get(), instrument, effective.dateTime(), service ? nullptr : &chromatic, ct_radcalwvl->value(), error ) )
       {
          QMessageBox::information(
             this, tr( "History saved" ), tr( "%1 effective %2 UTC" ).arg( event.currentText(), effective.text() ) );
