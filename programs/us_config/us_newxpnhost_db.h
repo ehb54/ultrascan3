@@ -74,24 +74,24 @@ class US_NewXpnHostDB : public US_Widgets
   bool nonOptima_selected;
 
   bool update_instrument;
-  US_ChromaticAberration chromatic;
-  QString profileError;
+  US_ChromaticAberration   chromatic;
+  QString                  profileError;
 
- private slots:
-   void save_new     ( void ); 
-   void cancel       ( void ); 
-   void fillGui      ( void );
-   void desc_changed ( QString );
-   void load_chromo  ( void );
-   void changeType   ( int );
-   bool test_connectivity( void );
-   /* void reset       ( void ); */
-   /* void save_default( void ); */
-   /* void deleteDB    ( void ); */
-   /* bool test_connect( void ); */
-   
- signals:
-   void accepted( QMap <QString, QString> & newInstrument );
-   void editnew_cancelled( void );
+  private slots:
+  void save_new( void );
+  void cancel( void );
+  void fillGui( void );
+  void desc_changed( QString );
+  void load_chromo( void );
+  void changeType( int );
+  bool test_connectivity( void );
+  /* void reset       ( void ); */
+  /* void save_default( void ); */
+  /* void deleteDB    ( void ); */
+  /* bool test_connect( void ); */
+
+  signals:
+  void accepted( QMap<QString, QString>& newInstrument );
+  void editnew_cancelled( void );
 };
 #endif
