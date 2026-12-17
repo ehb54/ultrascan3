@@ -496,18 +496,22 @@ void US_NewXpnHostDB::changeType( int ndx )
 // Load Chromo Array
 void US_NewXpnHostDB::load_chromo( void )
 {
-   const QString path = QFileDialog::getOpenFileName(
-      this, tr( "Load Chromatic Aberration Array" ), US_Settings::etcDir(),
-      tr( "Text files (*.[Tt][Xx][Tt] *.[Cc][Ss][Vv] *.[Dd][Aa][Tt]);;All files (*)" ) );
+   const QString path =
+      QFileDialog::getOpenFileName( this,
+                                    tr( "Load Chromatic Aberration Array" ),
+                                    US_Settings::etcDir(),
+                                    tr( "Text files (*.[Tt][Xx][Tt] *.[Cc][Ss][Vv] *.[Dd][Aa][Tt]);;All files (*)" ) );
    if ( path.isEmpty() )
+   {
       return;
+   }
    QFile file( path );
    if ( !file.open( QIODevice::ReadOnly | QIODevice::Text ) )
    {
       QMessageBox::warning( this, tr( "Cannot read calibration" ), file.errorString() );
       return;
    }
-   QString error;
+   QString     error;
    QTextStream input( &file );
    if ( !chromatic.loadFile( input.readAll(), error ) )
    {
@@ -551,12 +555,16 @@ void US_NewXpnHostDB::fillGui( void )
   cb_os3->setCurrentIndex( cb_os3->findText( instrumentedit[ "os3" ] ) );
 
   if ( !instrumentedit["radcalwvl"].isEmpty()  )
-    ct_radcalwvl->setValue( double(instrumentedit["radcalwvl"].toFloat()) );
-  
+     ct_radcalwvl->setValue( double( instrumentedit["radcalwvl"].toFloat() ) );
+
   if ( !chromatic.loadStored( instrumentedit["chromoab"], profileError ) )
+  {
      le_chromofile->setText( tr( "Invalid profile. Load a replacement." ) );
+  }
   else if ( !chromatic.isEmpty() )
+  {
      le_chromofile->setText( tr( "Uploaded" ) );
+  }
 
   // Check the type of machine to Edit:
   if ( nonOptima_selected )
@@ -736,8 +744,8 @@ void US_NewXpnHostDB::save_new( void )
      QMessageBox::warning( this, tr( "Invalid chromatic profile" ), error );
      return;
   }
-  
-  
+
+
   QMap <QString, QString> newInstrument;
   newInstrument[ "name"]        = le_description->text();
   newInstrument[ "optimaHost" ] = le_host->text();
@@ -747,8 +755,8 @@ void US_NewXpnHostDB::save_new( void )
   newInstrument[ "optimaDBpassw" ] = le_pasw->text();
 
   newInstrument[ "radCalWvl" ] = QString::number(radwvl);
-  newInstrument[ "chromoArray" ] = chromoArray;
-    
+  newInstrument["chromoArray"] = chromoArray;
+
   newInstrument[ "serialNumber"] = le_serialNumber->text();
   newInstrument[ "labID"] = QString::number(1);
 

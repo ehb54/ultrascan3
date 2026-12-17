@@ -1,8 +1,7 @@
 #include "us_xpn_viewer_gui.h"
-#include "us_chromatic_aberration.h"
-#include "us_optima_export.h"
 #include "qwt_legend.h"
 #include "qwt_picker_machine.h"
+#include "us_chromatic_aberration.h"
 #include "us_colorgradIO.h"
 #include "us_constants.h"
 #include "us_crypto.h"
@@ -16,6 +15,7 @@
 #include "us_license.h"
 #include "us_license_t.h"
 #include "us_math2.h"
+#include "us_optima_export.h"
 #include "us_passwd.h"
 #include "us_plot.h"
 #include "us_report.h"
@@ -2746,42 +2746,42 @@ void US_XpnDataViewer::check_for_sysdata( void )
 	      qDebug() << "TRY PROCEED INTO == 5/0 from check_for_sys_data()....";
 
 	      bool tmstampOK = true;
-	      if ( !export_auc_auto( tmstampOK ) )
-	      {
-	         in_reload_check_sysdata = false;
-	         return;
-	      }
-	      if ( !tmstampOK )
-		{
-		  in_reload_check_sysdata   = false;
+         if ( !export_auc_auto( tmstampOK ) )
+         {
+            in_reload_check_sysdata = false;
+            return;
+         }
+         if ( !tmstampOK )
+         {
+            in_reload_check_sysdata = false;
 
-		  QMessageBox::critical( this,
-					 tr( "GMP Compliance Problem:" ),
-					 tr( "This run did not start at zero RPM because the w2t value "
-					     "was non-zero at the beginning of the experiment. \n\n"
-					     "Therefore, the boundary conditions are unknown and the experiment "
-					     "cannot be reliably analyzed. It fails GMP requirements and will "
-					     "therefore be aborted. The run will be deleted.\n\n"
-					     "The data can be retrieved with the \"View Raw Optima Data\" function "
-					     "in the UltraScan Utilities." ) );
+            QMessageBox::critical( this,
+                                   tr( "GMP Compliance Problem:" ),
+                                   tr( "This run did not start at zero RPM because the w2t value "
+                                       "was non-zero at the beginning of the experiment. \n\n"
+                                       "Therefore, the boundary conditions are unknown and the experiment "
+                                       "cannot be reliably analyzed. It fails GMP requirements and will "
+                                       "therefore be aborted. The run will be deleted.\n\n"
+                                       "The data can be retrieved with the \"View Raw Optima Data\" function "
+                                       "in the UltraScan Utilities." ) );
 
-		  
-		  delete_autoflow_record();  /** Do we want to delete GMP run NOW? **/ 
-		  reset_auto();
-		  emit aborted_back_to_initAutoflow();
-		  
-		  return;
-		}
-	      
-	      // QString mtitle_complete  = tr( "Complete!" );
-	      // QString message_done     = tr( "Experiment was completed. Optima data saved..." );
-	      // QMessageBox::information( this, mtitle_complete, message_done );
 
-      if ( !updateautoflow_record_atLiveUpdate() )
-      {
-         in_reload_check_sysdata = false;
-         return;
-      }
+            delete_autoflow_record(); /** Do we want to delete GMP run NOW? **/
+            reset_auto();
+            emit aborted_back_to_initAutoflow();
+
+            return;
+         }
+
+         // QString mtitle_complete  = tr( "Complete!" );
+         // QString message_done     = tr( "Experiment was completed. Optima data saved..." );
+         // QMessageBox::information( this, mtitle_complete, message_done );
+
+         if ( !updateautoflow_record_atLiveUpdate() )
+         {
+            in_reload_check_sysdata = false;
+            return;
+         }
       //emit experiment_complete_auto( currentDir, ProtocolName, invID_passed, correctRadii  );  // Updtade later: what should be passed with signal ??
 
       reset_auto();
@@ -3697,32 +3697,32 @@ DbgLv(1) << "RDa: allData size" << allData.size();
        if ( !timer_check_sysdata->isActive()  ) // Check if sys_data Timer is stopped
 	 {
 	   bool tmstampOK = true;
-	   if ( !export_auc_auto( tmstampOK ) )
-	   {
-	      in_reload_all_data = false;
-	      return;
-	   }
-	   if ( !tmstampOK )
-	     {
-	       in_reload_all_data = false;
+      if ( !export_auc_auto( tmstampOK ) )
+      {
+         in_reload_all_data = false;
+         return;
+      }
+      if ( !tmstampOK )
+      {
+         in_reload_all_data = false;
 
-	       QMessageBox::critical( this,
-				      tr( "GMP Compliance Problem:" ),
-				      tr( "This run did not start at zero RPM because the w2t value "
-					  "was non-zero at the beginning of the experiment. \n\n"
-					  "Therefore, the boundary conditions are unknown and the experiment "
-					  "cannot be reliably analyzed. It fails GMP requirements and will "
-					  "therefore be aborted. The run will be deleted.\n\n"
-					  "The data can be retrieved with the \"View Raw Optima Data\" function "
-					  "in the UltraScan Utilities." ) );
-	       
-	       
-	       delete_autoflow_record();  /** Do we want to delete GMP run NOW? **/ 
-	       reset_auto();
-	       emit aborted_back_to_initAutoflow();
-	       
-	       return;
-	     }
+         QMessageBox::critical( this,
+                                tr( "GMP Compliance Problem:" ),
+                                tr( "This run did not start at zero RPM because the w2t value "
+                                    "was non-zero at the beginning of the experiment. \n\n"
+                                    "Therefore, the boundary conditions are unknown and the experiment "
+                                    "cannot be reliably analyzed. It fails GMP requirements and will "
+                                    "therefore be aborted. The run will be deleted.\n\n"
+                                    "The data can be retrieved with the \"View Raw Optima Data\" function "
+                                    "in the UltraScan Utilities." ) );
+
+
+         delete_autoflow_record(); /** Do we want to delete GMP run NOW? **/
+         reset_auto();
+         emit aborted_back_to_initAutoflow();
+
+         return;
+      }
 
 
         if ( !updateautoflow_record_atLiveUpdate() )
@@ -3825,14 +3825,14 @@ DbgLv(1) << "RDa: allData size" << allData.size();
 		       
 		       //proceed to IMPORT
 		       bool tmstampOK = true;
-		       if ( !export_auc_auto( tmstampOK ) )
-		       {
-		          in_reload_all_data = false;
-		          return;
-		       }
-		       qDebug() << "[Optics FAILED]tmstampOK? " << tmstampOK;
+             if ( !export_auc_auto( tmstampOK ) )
+             {
+                in_reload_all_data = false;
+                return;
+             }
+             qDebug() << "[Optics FAILED]tmstampOK? " << tmstampOK;
 
-		       opticsFailed     = true;
+             opticsFailed      = true;
              opticsFailed_type = ( runType == "RI" ) ? "IP" : "RI";
 
              // We need to include info on the failed optics here!!!
@@ -4898,18 +4898,27 @@ bool US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
    QVector<int> optics;
    for ( int osx = 0; osx < noptsy; ++osx ) optics << osx;
 
-   QString profileError;
-   const auto result = us_xpn_export_optics( optics, [&]( int osx ) {
-      if ( !profileError.isEmpty() )
-         return US_XpnExportResult{};
-      if ( noptsy > 1 ) cb_optsys->setCurrentIndex( osx );
-      auto output = allData;
-      if ( !correct_radii( output, profileError ) )
-         return US_XpnExportResult{ 0, { profileError } };
-      const int files = xpn_data->export_auc_auto( output, tmstampOK );
-      return US_XpnExportResult{ files - ( noptsy > 1 ? 2 : 0 ),
-                                 xpn_data->export_errors() };
-   } );
+   QString    profileError;
+   const auto result =
+      us_xpn_export_optics( optics,
+                            [&]( int osx )
+                            {
+                               if ( !profileError.isEmpty() )
+                               {
+                                  return US_XpnExportResult{};
+                               }
+                               if ( noptsy > 1 )
+                               {
+                                  cb_optsys->setCurrentIndex( osx );
+                               }
+                               auto output = allData;
+                               if ( !correct_radii( output, profileError ) )
+                               {
+                                  return US_XpnExportResult{ 0, { profileError } };
+                               }
+                               const int files = xpn_data->export_auc_auto( output, tmstampOK );
+                               return US_XpnExportResult{ files - ( noptsy > 1 ? 2 : 0 ), xpn_data->export_errors() };
+                            } );
    const int nfiles = result.files;
    const QStringList& experrs = result.errors;
 
@@ -4994,18 +5003,27 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
    for ( int osx = 0; osx < cb_optsys->count(); ++osx )
       if ( osx != currsx ) optics << osx;
 
-   QString profileError;
-   const auto result = us_xpn_export_optics( optics, [&]( int osx ) {
-      if ( !profileError.isEmpty() )
-         return US_XpnExportResult{};
-      if ( osx != currsx ) cb_optsys->setCurrentIndex( osx );
-      auto output = allData;
-      if ( !correct_radii( output, profileError ) )
-         return US_XpnExportResult{ 0, { profileError } };
-      const int files = xpn_data->export_auc( output );
-      return US_XpnExportResult{ files - ( osx != currsx ? 2 : 0 ),
-                                 xpn_data->export_errors() };
-   } );
+   QString    profileError;
+   const auto result =
+      us_xpn_export_optics( optics,
+                            [&]( int osx )
+                            {
+                               if ( !profileError.isEmpty() )
+                               {
+                                  return US_XpnExportResult{};
+                               }
+                               if ( osx != currsx )
+                               {
+                                  cb_optsys->setCurrentIndex( osx );
+                               }
+                               auto output = allData;
+                               if ( !correct_radii( output, profileError ) )
+                               {
+                                  return US_XpnExportResult{ 0, { profileError } };
+                               }
+                               const int files = xpn_data->export_auc( output );
+                               return US_XpnExportResult{ files - ( osx != currsx ? 2 : 0 ), xpn_data->export_errors() };
+                            } );
    if ( cb_optsys->count() > 1 ) cb_optsys->setCurrentIndex( currsx );
 
    const int nfiles = result.files;
@@ -5411,43 +5429,43 @@ DbgLv(1) << "RLd:       NO CHANGE";
 	      qDebug() << "Exporing/Writing to disk...";
 	      // ALEXEY Export AUC data: devise export_auc_auto() function which would return directory name with saved data - to pass to emit signal below...
 	      bool tmstampOK = true;
-	      if ( !export_auc_auto( tmstampOK ) )
-	      {
-	         in_reload_auto = false;
-	         return;
-	      }
-	      qDebug() << "tmstampOK? " << tmstampOK;
-	      if ( !tmstampOK )
-		{
-		  in_reload_auto = false;
-		  
-		  QMessageBox::critical( this,
-					 tr( "GMP Compliance Problem:" ),
-					 tr( "This run did not start at zero RPM because the w2t value "
-					     "was non-zero at the beginning of the experiment. \n\n"
-					     "Therefore, the boundary conditions are unknown and the experiment "
-					     "cannot be reliably analyzed. It fails GMP requirements and will "
-					     "therefore be aborted. The run will be deleted.\n\n"
-					     "The data can be retrieved with the \"View Raw Optima Data\" function "
-					     "in the UltraScan Utilities." ) );
-		  
-		  
-		  delete_autoflow_record();  /** Do we want to delete GMP run NOW? **/ 
-		  reset_auto();
-		  emit aborted_back_to_initAutoflow();
-		  
-		  return;
-		}
-	  
-	      // QString mtitle_complete  = tr( "Complete!" );
-	      // QString message_done     = tr( "Experiment was completed. Optima data saved..." );
-	      // QMessageBox::information( this, mtitle_complete, message_done );
+         if ( !export_auc_auto( tmstampOK ) )
+         {
+            in_reload_auto = false;
+            return;
+         }
+         qDebug() << "tmstampOK? " << tmstampOK;
+         if ( !tmstampOK )
+         {
+            in_reload_auto = false;
 
-      if ( !updateautoflow_record_atLiveUpdate() )
-      {
-         in_reload_auto = false;
-         return;
-      }
+            QMessageBox::critical( this,
+                                   tr( "GMP Compliance Problem:" ),
+                                   tr( "This run did not start at zero RPM because the w2t value "
+                                       "was non-zero at the beginning of the experiment. \n\n"
+                                       "Therefore, the boundary conditions are unknown and the experiment "
+                                       "cannot be reliably analyzed. It fails GMP requirements and will "
+                                       "therefore be aborted. The run will be deleted.\n\n"
+                                       "The data can be retrieved with the \"View Raw Optima Data\" function "
+                                       "in the UltraScan Utilities." ) );
+
+
+            delete_autoflow_record(); /** Do we want to delete GMP run NOW? **/
+            reset_auto();
+            emit aborted_back_to_initAutoflow();
+
+            return;
+         }
+
+         // QString mtitle_complete  = tr( "Complete!" );
+         // QString message_done     = tr( "Experiment was completed. Optima data saved..." );
+         // QMessageBox::information( this, mtitle_complete, message_done );
+
+         if ( !updateautoflow_record_atLiveUpdate() )
+         {
+            in_reload_auto = false;
+            return;
+         }
 
       reset_auto();
 
@@ -5595,22 +5613,31 @@ DbgLv(1) << "sCM: mcolors count" << mcknt;
 bool US_XpnDataViewer::correct_radii( QVector<US_DataIO::RawData>& data, QString& error )
 {
    if ( data.isEmpty() || ( data.first().type[0] == 'I' && data.first().type[1] == 'P' ) )
+   {
       return true;
+   }
 
    US_ChromaticAberration profile;
    if ( !profile.loadStored( currentInstrument["chromoab"], error ) )
+   {
       return false;
+   }
    if ( profile.isEmpty() )
    {
       if ( auto_mode_bool )
+      {
          correctRadii = "NO";
+      }
       return true;
    }
    if ( !auto_mode_bool &&
-        QMessageBox::question( this, tr( "Chromatic Aberration Correction" ),
-                               tr( "Apply the instrument's chromatic aberration profile to the exported radii?" ) )
-           == QMessageBox::No )
+        QMessageBox::question( this,
+                               tr( "Chromatic Aberration Correction" ),
+                               tr( "Apply the instrument's chromatic aberration profile to the exported radii?" ) ) ==
+           QMessageBox::No )
+   {
       return true;
+   }
 
    return profile.apply( data, error );
 }

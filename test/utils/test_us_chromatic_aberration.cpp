@@ -1,3 +1,4 @@
+//! \file test_us_chromatic_aberration.cpp
 #include "us_chromatic_aberration.h"
 #include <gtest/gtest.h>
 
@@ -7,9 +8,11 @@ QStringList calibration()
 {
    QStringList lines;
    for ( int nm = 190; nm <= 800; ++nm )
+   {
       lines << QString::number( nm ) + ",0";
-   lines[0] = "\"190\",\"0.001\"";
-   lines[59] = "249 0.002";
+   }
+   lines[0]   = "\"190\",\"0.001\"";
+   lines[59]  = "249 0.002";
    lines[610] = "800,-0.003";
    return lines;
 }
@@ -30,15 +33,15 @@ US_DataIO::RawData scanAt( double wavelength )
 TEST( ChromaticAberration, UsesOnlyMatchingValueIncludingEndpointsAndExactZero )
 {
    US_ChromaticAberration profile;
-   QString error, stored;
+   QString                error, stored;
    ASSERT_TRUE( profile.loadFile( "# nm,cm\r\n\n" + calibration().join( "\r\n" ), error ) );
    ASSERT_TRUE( profile.normalized( 250, stored, error ) );
    ASSERT_TRUE( profile.loadStored( stored, error ) );
    QVector<US_DataIO::RawData> data{ scanAt( 190 ), scanAt( 249 ), scanAt( 250 ), scanAt( 800 ), scanAt( 660 ) };
-   data[4].type[0] = 'I';
-   data[4].type[1] = 'P';
+   data[4].type[0]                     = 'I';
+   data[4].type[1]                     = 'P';
    data[4].scanData.first().wavelength = 249;
-   const auto original = data;
+   const auto original                 = data;
    ASSERT_TRUE( profile.apply( data, error ) );
    EXPECT_NEAR( data[0].xvalues[0], 5.999, 1e-10 );
    EXPECT_NEAR( data[1].xvalues[0], 5.998, 1e-10 );
@@ -49,7 +52,7 @@ TEST( ChromaticAberration, UsesOnlyMatchingValueIncludingEndpointsAndExactZero )
 
 TEST( ChromaticAberration, InvalidReplacementPreservesProfile )
 {
-   QString error, stored, after;
+   QString                error, stored, after;
    US_ChromaticAberration profile;
    ASSERT_TRUE( profile.loadFile( calibration().join( "\n" ), error ) );
    ASSERT_TRUE( profile.normalized( 249, stored, error ) );
@@ -58,7 +61,7 @@ TEST( ChromaticAberration, InvalidReplacementPreservesProfile )
    for ( const auto& bad : { "249 0", "251 0", "250.01 0", "250 NaN", "250 inf", "250 1e50", "250", "250 0 0" } )
    {
       auto lines = calibration();
-      lines[60] = bad;
+      lines[60]  = bad;
       EXPECT_FALSE( profile.loadFile( lines.join( "\n" ), error ) );
       EXPECT_TRUE( error.contains( "250 nm" ) );
    }
@@ -75,7 +78,7 @@ TEST( ChromaticAberration, InvalidReplacementPreservesProfile )
 TEST( ChromaticAberration, InvalidTripleDoesNotPartiallyCorrectData )
 {
    US_ChromaticAberration profile;
-   QString error;
+   QString                error;
    ASSERT_TRUE( profile.loadFile( calibration().join( "\n" ), error ) );
    QVector<US_DataIO::RawData> data{ scanAt( 249 ), scanAt( 801 ) };
    EXPECT_FALSE( profile.apply( data, error ) );
@@ -88,9 +91,11 @@ TEST( ChromaticAberration, InvalidTripleDoesNotPartiallyCorrectData )
 TEST( ChromaticAberration, BlankAndStarterProfilesPreserveOriginalPrecision )
 {
    US_ChromaticAberration profile;
-   QString error, stored;
+   QString                error, stored;
    for ( int nm = 190; nm <= 800; ++nm )
+   {
       stored += QString( " (%1,0) " ).arg( nm );
+   }
    for ( const QString& table : { stored, QString() } )
    {
       ASSERT_TRUE( profile.loadStored( table, error ) );

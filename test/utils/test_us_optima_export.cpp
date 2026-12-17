@@ -1,6 +1,6 @@
 // Chromatic aberration in the headless export, as the live update applies it
-#include "us_optima_export.h"
 #include "us_chromatic_aberration.h"
+#include "us_optima_export.h"
 
 #include <gtest/gtest.h>
 
@@ -39,10 +39,12 @@ TEST( US_OptimaExport, ARequestTableCorrectsTheRadiiAsTheLiveUpdate )
 {
    QString table, error;
    for ( int nm = 190; nm <= 800; ++nm )
+   {
       table += QString( " (%1,%2)" ).arg( nm ).arg( nm == 280 ? "0.002" : "0" );
+   }
 
    US_ChromaticAberration profile;
-   const QJsonObject request{ { "chromatic_aberration", table } };
+   const QJsonObject      request{ { "chromatic_aberration", table } };
    ASSERT_TRUE( profile.loadStored( US_OptimaExport::chromaticFor( request, {} ), error ) );
    QVector<US_DataIO::RawData> all{ triple( 280 ), triple( 281 ) };
    ASSERT_TRUE( profile.apply( all, error ) );
@@ -54,8 +56,8 @@ TEST( US_OptimaExport, ARequestTableCorrectsTheRadiiAsTheLiveUpdate )
 TEST( US_OptimaExport, ANullRequestTableLeavesTheRadiiAndGivesNoCorrection )
 {
    US_ChromaticAberration profile;
-   QString error;
-   const QJsonObject request{ { "chromatic_aberration", QJsonValue::Null } };
+   QString                error;
+   const QJsonObject      request{ { "chromatic_aberration", QJsonValue::Null } };
    ASSERT_TRUE( profile.loadStored( US_OptimaExport::chromaticFor( request, {} ), error ) );
    EXPECT_TRUE( profile.isEmpty() );
    QVector<US_DataIO::RawData> all{ triple( 280 ) };

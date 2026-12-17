@@ -176,7 +176,7 @@ US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& op
    selectOptics( scanmask, xpn.countOf( "ascn_rows" ), xpn.countOf( "iscn_rows" ), opsys );
 
    US_ChromaticAberration profile;
-   QString error;
+   QString                error;
    if ( !profile.loadStored( options.chromoab, error ) )
    {
       result.errors << error;
@@ -202,7 +202,9 @@ US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& op
       if ( rtype != "IP" )
       {
          if ( profile.isEmpty() )
+         {
             result.correctRadii = "NO";
+         }
          else if ( !profile.apply( allData, error ) )
          {
             result.errors << error;

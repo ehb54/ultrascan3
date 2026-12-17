@@ -1,8 +1,8 @@
 //! \file us_experiment/us_experiment_gui_optima.cpp
 
 #include "us_chromatic_aberration.h"
-#include "us_db_provider.h"
 #include "us_data_delete.h"
+#include "us_db_provider.h"
 #include <QSslKey>
 
 #include "../../utils/us_convert.h"
@@ -8147,61 +8147,65 @@ void US_ExperGuiUpload::submitExperiment_confirm()
 
   qDebug() << "Optima_msgPort: "  << optima_msgPort;
   qDebug() << "Optima_chromoAB: " << optima_chromoAB;
-  
+
   US_ChromaticAberration chromatic;
-  QString profileError;
+  QString                profileError;
   if ( !chromatic.loadStored( optima_chromoAB, profileError ) )
   {
      QMessageBox::warning( this, tr( "Invalid Optima chromatic profile" ), profileError );
      return;
   }
   if ( chromatic.isEmpty() )
-    {
-      QMessageBox msgBox_chromo;
-      msgBox_chromo.setIcon(QMessageBox::Critical);
-      msgBox_chromo.setWindowTitle(tr("Missing Optima's Chromatic Aberration File!"));
-      
-      QString msg_chromo_text      = QString("Attention! Currently used instrument, %1, is missing chromatic aberration file.").arg(alias);
-      QString msg_chromo_text_info = QString("To proceed with the job submission, the file must be uploaded using instrument configuraiton utility:");
-      msg_chromo_text_info += QString("\n Edit -> Preferences -> Instrument Preferences");
-      msg_chromo_text_info += QString( tr ("\n\nIn the meantime, you may choose to save the protocol into LIMS database.") );
-      
-      msgBox_chromo.setText( msg_chromo_text );
-      msgBox_chromo.setInformativeText( msg_chromo_text_info );
-      
-      QPushButton *Accept_chromo    = msgBox_chromo.addButton(tr("Save Protocol"), QMessageBox::YesRole);
-      QPushButton *Cancel_chromo    = msgBox_chromo.addButton(tr("Cancel"), QMessageBox::RejectRole);
+  {
+     QMessageBox msgBox_chromo;
+     msgBox_chromo.setIcon( QMessageBox::Critical );
+     msgBox_chromo.setWindowTitle( tr( "Missing Optima's Chromatic Aberration File!" ) );
 
-      msgBox_chromo.exec();
-      
-      if (msgBox_chromo.clickedButton() == Accept_chromo) {
-	qDebug() << "Chromo -- Saving protocol...";
+     QString msg_chromo_text =
+        QString( "Attention! Currently used instrument, %1, is missing chromatic aberration file." ).arg( alias );
+     QString msg_chromo_text_info =
+        QString( "To proceed with the job submission, the file must be uploaded using instrument configuraiton utility:" );
+     msg_chromo_text_info += QString( "\n Edit -> Preferences -> Instrument Preferences" );
+     msg_chromo_text_info += QString( tr( "\n\nIn the meantime, you may choose to save the protocol into LIMS database." ) );
 
-	if ( mainw->automode && rps_differ )
-	  {
-	    saveRunProtocol();
-	    return;
-	  }
-	else if ( !mainw->automode && have_run && rps_differ )
-	  {
-	    saveRunProtocol();
-	    return;
-	  }
-	else
-	  {
-	    QMessageBox::warning( this,
-				  tr( "No Changes in the Protocol" ),
-				  tr( "The protocol was not saved because there were no changes made to it.") );
-	    
-	    return;
-	  }
-      }
-      else if (msgBox_chromo.clickedButton() == Cancel_chromo){
-	return;
-      }
-      
-      return;
-    } 
+     msgBox_chromo.setText( msg_chromo_text );
+     msgBox_chromo.setInformativeText( msg_chromo_text_info );
+
+     QPushButton* Accept_chromo = msgBox_chromo.addButton( tr( "Save Protocol" ), QMessageBox::YesRole );
+     QPushButton* Cancel_chromo = msgBox_chromo.addButton( tr( "Cancel" ), QMessageBox::RejectRole );
+
+     msgBox_chromo.exec();
+
+     if ( msgBox_chromo.clickedButton() == Accept_chromo )
+     {
+        qDebug() << "Chromo -- Saving protocol...";
+
+        if ( mainw->automode && rps_differ )
+        {
+           saveRunProtocol();
+           return;
+        }
+        else if ( !mainw->automode && have_run && rps_differ )
+        {
+           saveRunProtocol();
+           return;
+        }
+        else
+        {
+           QMessageBox::warning( this,
+                                 tr( "No Changes in the Protocol" ),
+                                 tr( "The protocol was not saved because there were no changes made to it." ) );
+
+           return;
+        }
+     }
+     else if ( msgBox_chromo.clickedButton() == Cancel_chromo )
+     {
+        return;
+     }
+
+     return;
+  }
   // End checking chromatic aberration
   
   // Check for certificate license key and its expiraiton
