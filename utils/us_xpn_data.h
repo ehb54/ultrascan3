@@ -229,7 +229,7 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       bool    connect_data( const QString, const QString, const int = 5432 );
 
       //! UTC start of a scanned Optima run, empty if unavailable.
-      QString experimentStartUTC( int runId ) const;
+      QString     experimentStartUTC( int runId ) const;
 
       //! \brief Scan the DB for Runs information
       //! \param runInfo Reference for returned run info strings
