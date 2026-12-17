@@ -4150,47 +4150,46 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
       
       if (msg_delete.clickedButton() == Accept_sys)
 	{
-	  //Send signal to autoflowAnalysis record ? 
-	  qDebug() << "DELETION chosen !!";
-	  
-	  auto db = US_DBProvider::open();
-	  
-	  // Get the buffer data from the database
-	  if ( db->lastErrno() != US_DB2::OK )
-	    {
-	      QMessageBox::warning( this, tr( "Connection Problem" ),
-				    tr( "Could not connect to database \n" ) +  db->lastError() );
+      //Send signal to autoflowAnalysis record ?
+      qDebug() << "DELETION chosen !!";
+
+      auto db = US_DBProvider::open();
+
+      // Get the buffer data from the database
+      if ( db->lastErrno() != US_DB2::OK )
+      {
+         QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
          release_held_lock(); // do not leave the caller's lock STARTED
          return;
-       }
+      }
 
-       //block triple processing again (not taken if another session holds the FITMEN lock, or on a database error):
-       const int lock_state = take_fitmen_lock();
+      //block triple processing again (not taken if another session holds the FITMEN lock, or on a database error):
+      const int lock_state = take_fitmen_lock();
 
-       qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] lock_state -- " << lock_state;
+      qDebug() << "[in delete_fitmen_job(no fitmen_bad_vals)] lock_state -- " << lock_state;
 
-       if ( lock_not_taken( lock_state ) )
-       {
-          return;
-       }
-       /****/
+      if ( lock_not_taken( lock_state ) )
+      {
+         return;
+      }
+      /****/
 
 
-       /** DEBUG **/
-       // QMap <QString, QString > current_analysis;
-       // current_analysis = read_autoflowAnalysis_record( db.get(), requestID );
+      /** DEBUG **/
+      // QMap <QString, QString > current_analysis;
+      // current_analysis = read_autoflowAnalysis_record( db.get(), requestID );
 
-       // qDebug() << "GUID to DETETE! -- " << current_analysis[ "CurrentGfacID" ];
-       // qDebug() << "Status && statusMsg to DETETE! -- " << current_analysis[ "status" ] << current_analysis[ "status_msg" ];
-       /* **********/
+      // qDebug() << "GUID to DETETE! -- " << current_analysis[ "CurrentGfacID" ];
+      // qDebug() << "Status && statusMsg to DETETE! -- " << current_analysis[ "status" ] << current_analysis[ "status_msg" ];
+      /* **********/
 
-       update_autoflowAnalysis_uponDeletion( db.get(), requestID );
-       //maybe if mwl_channel=true?
-       update_autoflowAnalysis_uponDeletion_other_wvl( db.get(), requestID_list );
+      update_autoflowAnalysis_uponDeletion( db.get(), requestID );
+      //maybe if mwl_channel=true?
+      update_autoflowAnalysis_uponDeletion_other_wvl( db.get(), requestID_list );
 
-       //Record the cancellation and its reason in autoflowStatus.analysisCancel (shown in the GMP Report):
-       record_or_update_analysis_cancel_status(
-          db.get(), triple_name, triple_list_affected.join( "," ), fitmen_cancel_comment( false ) );
+      //Record the cancellation and its reason in autoflowStatus.analysisCancel (shown in the GMP Report):
+      record_or_update_analysis_cancel_status(
+         db.get(), triple_name, triple_list_affected.join( "," ), fitmen_cancel_comment( false ) );
    }
     }
   else
@@ -4260,35 +4259,35 @@ void US_Analysis_auto::delete_jobs_at_fitmen( QMap<QString, QString>& triple_inf
       
       if (msg_delete_bad_vals.clickedButton() == Accept_sys)
 	{
-	  auto db = US_DBProvider::open();
-	  
-	  // Get the buffer data from the database
-	  if ( db->lastErrno() != US_DB2::OK )
-	    {
-	      QMessageBox::warning( this, tr( "Connection Problem" ),
-				    tr( "Could not connect to database \n" ) +  db->lastError() );
+      auto db = US_DBProvider::open();
+
+      // Get the buffer data from the database
+      if ( db->lastErrno() != US_DB2::OK )
+      {
+         QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
          release_held_lock(); // do not leave the caller's lock STARTED
          return;
-       }
+      }
 
-       //block triple processing again (not taken if another session holds the FITMEN lock, or on a database error):
-       const int lock_state = take_fitmen_lock();
+      //block triple processing again (not taken if another session holds the FITMEN lock, or on a database error):
+      const int lock_state = take_fitmen_lock();
 
-       qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] lock_state -- " << lock_state;
+      qDebug() << "[in delete_fitmen_job(yes fitmen_bad_vals)] lock_state -- " << lock_state;
 
-       if ( lock_not_taken( lock_state ) )
-       {
-          return;
-       }
-       /****/
+      if ( lock_not_taken( lock_state ) )
+      {
+         return;
+      }
+      /****/
 
 
-       update_autoflowAnalysis_uponDeletion( db.get(), requestID );
-       //maybe if mwl_channel=true?
-       update_autoflowAnalysis_uponDeletion_other_wvl( db.get(), requestID_list );
+      update_autoflowAnalysis_uponDeletion( db.get(), requestID );
+      //maybe if mwl_channel=true?
+      update_autoflowAnalysis_uponDeletion_other_wvl( db.get(), requestID_list );
 
-       //Record the cancellation and its reason in autoflowStatus.analysisCancel (shown in the GMP Report):
-       record_or_update_analysis_cancel_status( db.get(), triple_name, triple_list_affected.join( "," ), fitmen_cancel_comment( true ) );
+      //Record the cancellation and its reason in autoflowStatus.analysisCancel (shown in the GMP Report):
+      record_or_update_analysis_cancel_status(
+         db.get(), triple_name, triple_list_affected.join( "," ), fitmen_cancel_comment( true ) );
    }
     }
       
