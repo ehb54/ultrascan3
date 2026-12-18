@@ -50,6 +50,50 @@ class US_UTIL_EXTERN US_BufferComponent
       static void component( QXmlStreamReader&, QMap< QString, US_BufferComponent >& );
 };
 
+//! The internal structure of a cosedimenting buffer component
+
+class US_UTIL_EXTERN US_CosedComponent
+{
+   public:
+      int         id = 0;
+      QString     GUID;
+      QString     componentID;                //!< The Cosedimenting ComponentID field in the DB.
+      QString     name;                       //!< The cosed component's name.
+      double      dens_coeff[6]{ 0.0 };       //!< The density coefficients.
+      double      visc_coeff[6]{ 0.0 };       //!< The viscosity coefficients.
+      double      s_coeff              = 0.0; //!< The cosed component's s coefficient in s.
+      double      d_coeff              = 0.0; //!< The cosed component's D coefficient in cm^2/s.
+      double      vbar                 = 0.0; //!< The cosed component's vbar.
+      double      conc                 = 0.0; //!< The cosed component's concentration in M.
+      bool        overlaying           = false;
+      double      concentration_offset = 0.0; //!< The cosed component's concentration offset in M.
+
+      bool        operator==( const US_CosedComponent& ) const;
+
+      inline bool operator!=( const US_CosedComponent& c ) const
+      {
+         return !operator==( c );
+      }
+
+      //! Get the info for an individual cosedimenting component from the DB.
+      //! \param db A \ref IUS_DB2 structure to an opened connection to the DB.
+      //! \return False, leaving the component unchanged, when the query fails,
+      //!         finds no row, or the row lacks valid numeric values / six coefficients.
+      bool              getInfoFromDB( IUS_DB2* = nullptr );
+
+      //! \brief Write a cosedimenting component to the DB.
+      //! \param db An open database connection.
+      //! \param buffer_ID The buffer_id the cosedimenting component belongs to.
+      //! \param error Optional diagnostic output, cleared on entry and populated on failure.
+      //! \return The cosed_componentID of the saved cosedimenting component, or negative on error.
+      int               saveToDB( IUS_DB2* = nullptr, const int = 0, QString* error = nullptr );
+
+      //! \brief Return a copy of this cosedimenting component.
+      US_CosedComponent clone() const;
+
+      static void       component( QXmlStreamReader&, QList<US_CosedComponent>&, QList<QString>& );
+};
+
 //! The internal structure of a buffer.
 
 class US_UTIL_EXTERN US_Buffer 
@@ -80,8 +124,10 @@ class US_UTIL_EXTERN US_Buffer
       //! The list of ingredients
       QList< US_BufferComponent > component;  //!< A list of components that 
                                       //!< make up the buffer.
+      QList<US_CosedComponent>    cosed_component; //!< A list of cosedimenting components that make up the buffer.
       QList< double > concentration;  //!< Concentrations for each component.
-      QStringList     componentIDs;   //!< An aux list for disk input.
+      QStringList                 componentIDs;   //!< An aux list for disk input of buffer components.
+      QStringList                 cosed_componentIDs; //!< An aux list for disk input of cosed components.
 
       // Constructor of a null buffer
       US_Buffer();
@@ -136,8 +182,10 @@ class US_UTIL_EXTERN US_Buffer
       //! \param bufID  ID number in string format of the buffer to be read.
       //! \return A boolean success or failure. On failure (a failed query, a
       //!         missing buffer row or an unreadable component) the buffer is
-      //!         unchanged. A buffer with no stored profile loads with empty
-      //!         extinction values.
+      //!         unchanged. A missing get_cosed_components procedure on an
+      //!         unmigrated database is tolerated and leaves cosedimenting
+      //!         components empty; other query errors fail. A buffer with no
+      //!         stored profile loads with empty extinction values.
       bool readFromDB( IUS_DB2*, const QString& );
 
       //! \brief Get spectrum data from the DB for a type
@@ -156,6 +204,16 @@ class US_UTIL_EXTERN US_Buffer
       //! \param d_coeff Output array of composite density coefficients
       //! \param v_coeff Output array of composite viscosity coefficients
       void compositeCoeffs( double*, double* );
+
+      //! \brief Partition cosedimenting components into upper excess, lower excess, and equal layers.
+      //! \param comps Input list of cosedimenting components.
+      //! \param upper_cosed Output map of components in excess in the upper (overlaying) layer.
+      //! \param lower_cosed Output map of components in excess in the lower layer.
+      //! \param equal_cosed Output map of components with equal concentrations in both layers.
+      static void    split_cosed_layers( const QList<US_CosedComponent>&   comps,
+                                         QMap<QString, US_CosedComponent>& upper_cosed,
+                                         QMap<QString, US_CosedComponent>& lower_cosed,
+                                         QMap<QString, US_CosedComponent>& equal_cosed );
 
       //! \brief A debug function to write buffer contents to stderr
       void dumpBuffer( void ) const;
