@@ -3,6 +3,7 @@
 #include "us_notify.h"
 #include <QApplication>
 #include <QScopedPointer>
+#include <QScopedValueRollback>
 #include <QTemporaryFile>
 
 #include "us_astfem_math.h"
@@ -1184,6 +1185,14 @@ DbgLv(1) << "out:astfem_radial_ranges" << sim_datas[jd].xvalues[0] << sim_datas[
    }
    else
    {
+      QScopedValueRollback<double> rollback_meniscus( simparams.meniscus );
+      QScopedValueRollback<double> rollback_bottom( simparams.bottom );
+      if ( !sim_datas.isEmpty() && !sim_datas[0].xvalues.isEmpty() )
+      {
+         simparams.meniscus = sim_datas[0].xvalues.first();
+         simparams.bottom   = sim_datas[0].xvalues.last();
+      }
+
       astfvm = new US_LammAstfvm( system, simparams );
 
       connect( astfvm, &US_LammAstfvm::new_scan, this, &US_Astfem_Sim::update_movie_plot );

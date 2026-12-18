@@ -31,6 +31,14 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       //!                  to be created and populated by simulation.
       int  calculate           ( US_DataIO::RawData& );
 
+      //! \brief Do the bulk of simulation calculations with co-sedimenting
+      //!        component placement.
+      //! \param exp_data     Reference to the artificial experimental object
+      //!                     to be created and populated by simulation.
+      //! \param cosed_comps  List of co-sedimenting components describing initial
+      //!                     overlaying placement for matching model components.
+      int  calculate( US_DataIO::RawData&, QList<US_CosedComponent>& );
+
       //! \brief Set a flag for whether to perform time correction.
       //! \param flag  Flag for whether or not to perform correction.
       void setTimeCorrection   ( bool flag ){ time_correction = flag; };
@@ -58,6 +66,24 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       //! \brief Set a flag for the debug print level
       //! \param flag  Integer debug print level (dbg_level).
       void set_debug_flag      ( int  flag ){ dbg_level       = flag; };
+
+      //! \brief Cap the time step of the constant speed zone for non-interacting
+      //!        components (opt-in, 0 = no cap).  A capped step is solved on the
+      //!        fixed mesh, since the moving mesh only fits the step the
+      //!        sedimentation speed gives.
+      //! \param dt    Largest time step in seconds.
+      void set_max_dt( double dt )
+      {
+         max_dt = dt;
+      }
+
+      //! \brief Set a flag to end the last speed step exactly at its last time
+      //!        (time_last), without the 5 % overshoot (opt-in, default off).
+      //! \param flag  Flag for whether or not to clamp the final time step.
+      void set_clamp_final_step( bool flag )
+      {
+         clamp_final_step = flag;
+      }
 
       void set_buffer( US_Buffer );
 
@@ -111,6 +137,9 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       bool simout_flag;       //!< Decides whether simulated data should be stored
                               //!< or cleared
       bool                                    is_zero = false; //!< Set and tested for each solute point
+      double                                  max_dt             = 0.0;   //!< Time step cap (0 = none)
+      bool                                    clamp_final_step   = false; //!< End the run at its last time
+      bool                                    dt_capped_to_fixed = false; //!< Step of this speed step needs a fixed mesh
       US_StiffBase stfb0;     //!< Structure used for numerical integration
                               //   on a quadrilateral
       double                                  density    = 0.0; //!< Density of the buffer
@@ -164,6 +193,11 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       //   vector
       void   initialize_rg  ( void );
 
+      //! \brief Shared implementation for calculate() overloads.
+      //! \param exp_data     Reference to experimental/simulation data object.
+      //! \param cosed_comps  Optional co-sedimenting component list (or nullptr).
+      int                                     calculate_impl( US_DataIO::RawData&, const QList<US_CosedComponent>* );
+
       //!< Initializes concentration vector
       //!< Input : 1. Component no. of the model ( int )
       //         : 2. Initial concentration vector ( MfemInitial )
@@ -171,6 +205,14 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       //                                                   false: if reacting case
       //!< Output: 2. Initial concentration vector (  MfemInitial )
       void   initialize_conc( int, US_AstfemMath::MfemInitial&, bool );
+
+      //! \brief Initializes concentration vector with upper/lower band concentrations.
+      //! \param kk             Component index in system.components.
+      //! \param CT0            Initial concentration vector to populate.
+      //! \param noninteracting True if non-reacting case, false if reacting case.
+      //! \param c_upper        Initial concentration in the overlay band.
+      //! \param c_lower        Initial concentration below the overlay band.
+      void                                    initialize_conc( int, US_AstfemMath::MfemInitial&, bool, double, double );
 
       //!< Does finite element calculation for  non-interacting case
       //!< Input : 1. Current rotorspeed ( double )
