@@ -4,6 +4,7 @@
 
 #include <QtCore>
 
+#include "us_buffer.h"
 #include "us_debug_text.h"
 #include "us_simparms.h"
 #include "us_solution.h"
@@ -186,6 +187,7 @@ class US_MPI_JobConfig
             Optional<double>                               compress;             //!< Buffer compressibility
             Optional<bool>                                 manual;               //!< Manual density/viscosity
             QList<US_Solution::AnalyteInfo>                analytes;             //!< Solution analytes
+            QList<US_CosedComponent>                       cosed_components;     //!< Buffer co-sedimenting components
             bool                                           has_solution = false; //!< A solution element was read
 
             Optional<int>                                  simpoints;          //!< Simulation points
@@ -293,6 +295,7 @@ class US_MPI_JobConfig
       void read_dataset( QXmlStreamReader&, DatasetSpec& );
       void read_files( QXmlStreamReader&, DatasetSpec& );
       void read_solution( QXmlStreamReader&, DatasetSpec& );
+      void                         read_cosed_component( const QXmlStreamAttributes&, DatasetSpec& );
 };
 
 #endif
