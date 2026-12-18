@@ -1494,7 +1494,13 @@ void US_LammAstfvm::LammStepSedDiff_C( double        t,
    double* MemDouble = scratch_mem_.data();
    double* flux_p[ 3 ];
 
-   double  dt2     = dt * 0.5;
+   // Time weighting of the predictor and corrector time steps
+   // (LammStepSedDiff_P delegates here): dtI on fluxes at t+dt (matrix),
+   // dtE on fluxes at t (rhs). theta_impl = 0.5 is Crank-Nicolson, which
+   // leaves stiff diffusive grid modes (D*dt/h^2 >> 1) undamped; theta_impl
+   // slightly above 0.5 damps them.
+   const double dtI             = dt * theta_impl;
+   const double dtE             = dt - dtI;
    double* xt      = MemDouble;
    double* xi      = xt          + Ng; 
    double* xg0     = xi          + Ng;
@@ -1680,12 +1686,9 @@ ktim5+=timer.restart();
       int    k       = ( i - 1 ) / 2;
       double h       = 0.5 * ( x1[ k + 1 ] - x1[ k ] );
       Mtx[ i ][ 0 ]  = 0.;
-      Mtx[ i ][ 1 ]  = h       / 24.
-                       + dt2 * ( flux_p[ 0 ][ i - 1 ] - flux_p[ 0 ][ i ] );
-      Mtx[ i ][ 2 ]  = h * 22. / 24.
-                       + dt2 * ( flux_p[ 1 ][ i - 1 ] - flux_p[ 1 ][ i ] );
-      Mtx[ i ][ 3 ]  = h       / 24.
-                       + dt2 * ( flux_p[ 2 ][ i - 1 ] - flux_p[ 2 ][ i ] );
+      Mtx[i][1]      = h / 24. + dtI * ( flux_p[0][i - 1] - flux_p[0][i] );
+      Mtx[i][2]      = h * 22. / 24. + dtI * ( flux_p[1][i - 1] - flux_p[1][i] );
+      Mtx[i][3]      = h / 24. + dtI * ( flux_p[2][i - 1] - flux_p[2][i] );
       Mtx[ i ][ 4 ]  = 0.;
    }
 
@@ -1694,46 +1697,43 @@ ktim5+=timer.restart();
       int    k       = i / 2;
 
       double h       = 0.5 * ( x1[ k ] - x1[ k - 1 ] );
-      Mtx[ i ][ 0 ]  =-h      / 24. + dt2 * flux_p[ 0 ][ i - 1 ];
-      Mtx[ i ][ 1 ]  = h * 5. / 24. + dt2 * flux_p[ 1 ][ i - 1 ];
-      Mtx[ i ][ 2 ]  = h * 8. / 24. + dt2 * flux_p[ 2 ][ i - 1 ];
+      Mtx[i][0]      = -h / 24. + dtI * flux_p[0][i - 1];
+      Mtx[i][1]      = h * 5. / 24. + dtI * flux_p[1][i - 1];
+      Mtx[i][2]      = h * 8. / 24. + dtI * flux_p[2][i - 1];
 
       h              = 0.5 * ( x1[ k + 1 ] - x1[ k ] );
-      Mtx[ i ][ 2 ] += h * 8. / 24. - dt2 * flux_p[ 0 ][ i ];
-      Mtx[ i ][ 3 ]  = h * 5. / 24. - dt2 * flux_p[ 1 ][ i ];
-      Mtx[ i ][ 4 ]  =-h      / 24. - dt2 * flux_p[ 2 ][ i ];
+      Mtx[i][2] += h * 8. / 24. - dtI * flux_p[0][i];
+      Mtx[i][3] = h * 5. / 24. - dtI * flux_p[1][i];
+      Mtx[i][4] = -h / 24. - dtI * flux_p[2][i];
    }
 
    int i         = 0;
    double h      = 0.5 * ( x1[ 1 ] - x1[ 0 ] );
-   Mtx[ i ][ 2 ] = h * 8. / 24. - dt2 * flux_p[ 0 ][ 0 ];
-   Mtx[ i ][ 3 ] = h * 5. / 24. - dt2 * flux_p[ 1 ][ 0 ];
-   Mtx[ i ][ 4 ] =-h      / 24. - dt2 * flux_p[ 2 ][ 0 ];
+   Mtx[i][2]        = h * 8. / 24. - dtI * flux_p[0][0];
+   Mtx[i][3]        = h * 5. / 24. - dtI * flux_p[1][0];
+   Mtx[i][4]        = -h / 24. - dtI * flux_p[2][0];
 
    i             = Ng;
    h             = 0.5 * ( x1[ M1 ] - x1[ M1 - 1 ] );
-   Mtx[ i ][ 0 ] =-h      / 24. + dt2 * flux_p[ 0 ][ i - 1 ];
-   Mtx[ i ][ 1 ] = h * 5. / 24. + dt2 * flux_p[ 1 ][ i - 1 ];
-   Mtx[ i ][ 2 ] = h * 8. / 24. + dt2 * flux_p[ 2 ][ i - 1 ];
-   
-ktim6+=timer.restart();
+   Mtx[i][0]     = -h / 24. + dtI * flux_p[0][i - 1];
+   Mtx[i][1]     = h * 5. / 24. + dtI * flux_p[1][i - 1];
+   Mtx[i][2]     = h * 8. / 24. + dtI * flux_p[2][i - 1];
+
+   ktim6 += timer.restart();
 
    // assemble the right hand side
    i        = 0;
-   rhs[ i ] =  IntQs( x0, u0, 0, -1., ke[ i ], xi[ i ] )
-               + dt2 * flux_u[ i ];
+   rhs[i]   = IntQs( x0, u0, 0, -1., ke[i], xi[i] ) + dtE * flux_u[i];
 
    for ( i = 1; i < Ng; i++ )
    {
-      rhs[i] = IntQs( x0, u0, ke[ i - 1 ], xi[ i - 1 ], ke[ i ], xi[ i ] )
-               + dt2 * ( flux_u[ i ] - flux_u[i - 1 ] );
+      rhs[i] = IntQs( x0, u0, ke[i - 1], xi[i - 1], ke[i], xi[i] ) + dtE * ( flux_u[i] - flux_u[i - 1] );
    }
 
    i        = Ng;
-   rhs[ i ] =  IntQs( x0, u0, ke[ i - 1 ], xi[ i - 1 ], M0 - 1,  1. )
-               + dt2 * ( - flux_u[ i - 1 ] );
+   rhs[i]   = IntQs( x0, u0, ke[i - 1], xi[i - 1], M0 - 1, 1. ) + dtE * ( -flux_u[i - 1] );
 
-ktim7+=timer.restart();
+   ktim7 += timer.restart();
    LsSolver53( Ng, Mtx, rhs, u1 );
    ktim8 += timer.restart();
    DbgLv( 2 ) << " Diff_C times 1-8" << ktim1 << ktim2 << ktim3 << ktim4 << ktim5 << ktim6 << ktim7 << ktim8;
@@ -2406,3 +2406,11 @@ void US_LammAstfvm::setMovieFlag( bool flag )
    DbgLv( 2 ) << "setMovieFlag" << movieFlag;
 }
 
+void US_LammAstfvm::setImplicitWeight( const double theta )
+{
+   if ( !std::isfinite( theta ) )
+   {
+      return;
+   }
+   theta_impl = qBound( 0.5, theta, 1.0 );
+}
