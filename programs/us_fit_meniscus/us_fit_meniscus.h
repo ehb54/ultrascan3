@@ -183,11 +183,11 @@ class US_FitMeniscus : public US_Widgets
 
         bool have3val; //!< Flag for having 3 values.
         bool bott_fit; //!< Flag for bottom fit.
-        bool                   fit_out_of_range; //!< Flag: calculated fit position lies outside the fitted radial range.
-        double                 fit_range_min;    //!< Lower end of the radial range of the 2DSA-FM models.
-        double                 fit_range_max;    //!< Upper end of the radial range of the 2DSA-FM models.
-        bool                   fit_check_pending; //!< A deferred check_fit_result() is queued (GMP).
-        US_FitMeniscusTable::RefitMonitor refit_monitor; //!< Once-per-refit decision of the GMP result check.
+        bool                              fit_out_of_range; //!< Flag: calculated fit position lies outside the fitted radial range.
+        double                            fit_range_min;    //!< Lower end of the radial range of the 2DSA-FM models.
+        double                            fit_range_max;    //!< Upper end of the radial range of the 2DSA-FM models.
+        bool                              fit_check_pending; //!< A deferred check_fit_result() is queued (GMP).
+        US_FitMeniscusTable::RefitMonitor refit_monitor;     //!< Once-per-refit decision of the GMP result check.
 
         double dy_global; //!< Global Y value.
         double miny_global; //!< Global minimum Y value.

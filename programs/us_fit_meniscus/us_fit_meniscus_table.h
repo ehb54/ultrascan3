@@ -264,57 +264,61 @@ inline bool second_order_has_minimum( double c2 )
 //! No Qt: can be unit-tested without the GUI.
 class RefitMonitor
 {
- public:
-   //! What the window has to do.
-   enum Action
-   {
-      NOTHING,     //!< Nothing (result is fine, or already handled).
-      STOP_TRIPLE, //!< The fit failed after the caller checked: block Update Edit and emit the cancellation signal.
-      ASK_RANGE    //!< The fit is outside of the fitted range: offer Continue / Stop.
-   };
-
-   RefitMonitor()
-       : m_caller_handled_bad( false )
-       , m_finished( false )
-   {
-   }
-
-   //! \brief The window is complete; the caller is about to check the result of the constructor.
-   //! \param bad_at_start True if the fit was already bad at this point (the caller handles that one).
-   void start( bool bad_at_start )
-   {
-      m_caller_handled_bad = bad_at_start;
-      m_finished           = false;
-   }
-
-   //! \brief Evaluate the current fit result.
-   //! \param bad          The fit failed (bad_men_vals).
-   //! \param out_of_range The finite fit position is outside of the fitted radial range.
-   Action evaluate( bool bad, bool out_of_range )
-   {
-      if ( m_finished )
+   public:
+      //! What the window has to do.
+      enum Action
       {
-         return NOTHING;
+         NOTHING,     //!< Nothing (result is fine, or already handled).
+         STOP_TRIPLE, //!< The fit failed after the caller checked: block Update Edit and emit the cancellation signal.
+         ASK_RANGE    //!< The fit is outside of the fitted range: offer Continue / Stop.
+      };
+
+      RefitMonitor() : m_caller_handled_bad( false ), m_finished( false )
+      {
       }
 
-      if ( bad )
+      //! \brief The window is complete; the caller is about to check the result of the constructor.
+      //! \param bad_at_start True if the fit was already bad at this point (the caller handles that one).
+      void start( bool bad_at_start )
       {
-         m_finished = true; // a failed fit is final: signalled once
-         return m_caller_handled_bad ? NOTHING : STOP_TRIPLE;
+         m_caller_handled_bad = bad_at_start;
+         m_finished           = false;
       }
 
-      return out_of_range ? ASK_RANGE : NOTHING;
-   }
+      //! \brief Evaluate the current fit result.
+      //! \param bad          The fit failed (bad_men_vals).
+      //! \param out_of_range The finite fit position is outside of the fitted radial range.
+      Action evaluate( bool bad, bool out_of_range )
+      {
+         if ( m_finished )
+         {
+            return NOTHING;
+         }
 
-   //! \brief The triple has been stopped (signal emitted): nothing more to report.
-   void finish() { m_finished = true; }
+         if ( bad )
+         {
+            m_finished = true; // a failed fit is final: signalled once
+            return m_caller_handled_bad ? NOTHING : STOP_TRIPLE;
+         }
 
-   //! \return True once the triple has been stopped or a failed fit has been reported.
-   bool finished() const { return m_finished; }
+         return out_of_range ? ASK_RANGE : NOTHING;
+      }
 
- private:
-   bool m_caller_handled_bad;
-   bool m_finished;
+      //! \brief The triple has been stopped (signal emitted): nothing more to report.
+      void finish()
+      {
+         m_finished = true;
+      }
+
+      //! \return True once the triple has been stopped or a failed fit has been reported.
+      bool finished() const
+      {
+         return m_finished;
+      }
+
+   private:
+      bool m_caller_handled_bad;
+      bool m_finished;
 };
 } // namespace US_FitMeniscusTable
 

@@ -361,21 +361,21 @@ class US_FitMeniscusTableTest : public QObject
       void refitToFailedFitStopsOnce()
       {
          RefitMonitor mon;
-         mon.start( false ); // valid fit at startup
-         QCOMPARE( mon.evaluate( false, false ), RefitMonitor::NOTHING );     // order 2
-         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::STOP_TRIPLE );  // order 9: failed fit
+         mon.start( false );                                                 // valid fit at startup
+         QCOMPARE( mon.evaluate( false, false ), RefitMonitor::NOTHING );    // order 2
+         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::STOP_TRIPLE ); // order 9: failed fit
          QVERIFY( mon.finished() );
-         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::NOTHING );      // signalled once
-         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::NOTHING );      // a failure is final
+         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::NOTHING ); // signalled once
+         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::NOTHING ); // a failure is final
       }
 
       void refitToExtrapolationAsksEachTime()
       {
          RefitMonitor mon;
          mon.start( false );
-         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::ASK_RANGE );    // order 3: outside the range
-         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::ASK_RANGE );    // every refit asks again
-         QCOMPARE( mon.evaluate( false, false ), RefitMonitor::NOTHING );     // back inside the range
+         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::ASK_RANGE ); // order 3: outside the range
+         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::ASK_RANGE ); // every refit asks again
+         QCOMPARE( mon.evaluate( false, false ), RefitMonitor::NOTHING );  // back inside the range
          QVERIFY( !mon.finished() );
       }
 

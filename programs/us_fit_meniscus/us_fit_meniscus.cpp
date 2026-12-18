@@ -34,10 +34,10 @@ US_FitMeniscus::US_FitMeniscus( QMap<QString, QString> triple_info_map ) : US_Wi
   bad_men_vals = false;
   fail_type.clear();
   fail_reason.clear();
-  fit_out_of_range = false;
+  fit_out_of_range  = false;
   fit_check_pending = false;
-  fit_range_min    = 0.0;
-  fit_range_max    = 0.0;
+  fit_range_min     = 0.0;
+  fit_range_max     = 0.0;
 
   setWindowTitle( tr( "Fit Meniscus from 2DSA Data: ") + triple_information[ "triple_name" ] );
   setPalette( US_GuiSettings::frameColor() );
@@ -359,10 +359,10 @@ US_FitMeniscus::US_FitMeniscus() : US_Widgets()
    bad_men_vals = false;
    fail_type.clear();
    fail_reason.clear();
-   fit_out_of_range = false;
+   fit_out_of_range  = false;
    fit_check_pending = false;
-   fit_range_min    = 0.0;
-   fit_range_max    = 0.0;
+   fit_range_min     = 0.0;
+   fit_range_max     = 0.0;
 
    setWindowTitle( tr( "Fit Meniscus from 2DSA Data" ) );
    setPalette( US_GuiSettings::frameColor() );
