@@ -1,5 +1,6 @@
 //! \file us_sim_cache.cpp
 #include "us_sim_cache.h"
+#include "us_buffer.h"
 #include "us_debug_text.h"
 #include "us_memory.h"
 #include "us_settings.h"
@@ -180,6 +181,38 @@ qint64 US_SimCache::default_max_bytes()
    return qBound( DEF_MIN_MB, capmb, DEF_MAX_MB ) * MB;
 }
 
+// Append the values of a buffer that ASTFVM simulates with to a key
+static void add_buffer( QByteArray& key, const US_Buffer& buffer )
+{
+   add_bytes( key, buffer.density );
+   add_bytes( key, buffer.viscosity );
+   add_bytes( key, buffer.compressibility );
+   add_bytes( key, buffer.manual );
+
+   double    d_coeff[6] = { 0.0 };
+   double    v_coeff[6] = { 0.0 };
+   US_Buffer composite  = buffer;
+   composite.compositeCoeffs( d_coeff, v_coeff );
+   add_bytes( key, d_coeff );
+   add_bytes( key, v_coeff );
+
+   add_bytes( key, (qint64) buffer.cosed_component.size() );
+
+   for ( const US_CosedComponent& comp : buffer.cosed_component )
+   {
+      add_string( key, comp.GUID );
+      add_string( key, comp.name );
+      add_bytes( key, comp.dens_coeff );
+      add_bytes( key, comp.visc_coeff );
+      add_bytes( key, comp.s_coeff );
+      add_bytes( key, comp.d_coeff );
+      add_bytes( key, comp.vbar );
+      add_bytes( key, comp.conc );
+      add_bytes( key, comp.overlaying );
+      add_bytes( key, comp.concentration_offset );
+   }
+}
+
 // Append a vector to a key:  its values, or (for a fingerprint) only its
 //  address and size
 static void add_vector( QByteArray& key, const QVector<double>& values, bool fprint )
@@ -211,12 +244,13 @@ static void add_array( QByteArray& key, const QByteArray& values, bool fprint )
    }
 }
 
-// Values of the simulation parameters and experiment grid of a data set, or
-//  a fingerprint of them:  all scalar values, but only the address and size
-//  of each vector
+// Values of the simulation parameters, experiment grid and (for ASTFVM)
+//  buffer of a data set, or a fingerprint of them:  all scalar values, but
+//  only the address and size of each vector
 static void dataset_values( QByteArray&                    vals,
                             const US_SimulationParameters& simparams,
                             const US_DataIO::EditedData&   edata,
+                            const US_Buffer*               buffer,
                             bool                           fprint )
 {
    // Simulation parameters (a user mesh only matters for the USER mesh
@@ -292,6 +326,11 @@ static void dataset_values( QByteArray&                    vals,
    add_bytes( vals, simparams.cp_angle );
    add_bytes( vals, simparams.cp_width );
 
+   if ( simparams.meshType == US_SimulationParameters::ASTFVM && buffer != nullptr )
+   {
+      add_buffer( vals, *buffer );
+   }
+
    // Experiment grid, as copied to a simulation by US_AstfemMath::initSimData
    add_string( vals, edata.cell );
    add_string( vals, edata.channel );
@@ -312,25 +351,30 @@ static void dataset_values( QByteArray&                    vals,
    }
 }
 
-// Key of the simulation parameters and experiment grid of a data set
-QByteArray US_SimCache::dataset_key( const US_SimulationParameters& simparams, const US_DataIO::EditedData& edata )
+// Key of the simulation parameters, experiment grid and (for ASTFVM) buffer
+//  of a data set
+QByteArray US_SimCache::dataset_key( const US_SimulationParameters& simparams,
+                                     const US_DataIO::EditedData&   edata,
+                                     const US_Buffer*               buffer )
 {
    QByteArray vals;
-   dataset_values( vals, simparams, edata, false );
+   dataset_values( vals, simparams, edata, buffer, false );
 
    return QCryptographicHash::hash( vals, QCryptographicHash::Sha256 );
 }
 
 // Key of a data set, computed once for each fingerprint of its values
-QByteArray US_SimCache::dataset_key_memo( const US_SimulationParameters& simparams, const US_DataIO::EditedData& edata )
+QByteArray US_SimCache::dataset_key_memo( const US_SimulationParameters& simparams,
+                                          const US_DataIO::EditedData&   edata,
+                                          const US_Buffer*               buffer )
 {
    if ( !key_memo )
    {
-      return dataset_key( simparams, edata );
+      return dataset_key( simparams, edata, buffer );
    }
 
    QByteArray fprint;
-   dataset_values( fprint, simparams, edata, true );
+   dataset_values( fprint, simparams, edata, buffer, true );
 
    {
       QReadLocker rlock( &lock );
@@ -342,7 +386,7 @@ QByteArray US_SimCache::dataset_key_memo( const US_SimulationParameters& simpara
       }
    }
 
-   QByteArray   key = dataset_key( simparams, edata );
+   QByteArray   key = dataset_key( simparams, edata, buffer );
    QWriteLocker wlock( &lock );
 
    if ( dskey_memo.size() >= 256 )

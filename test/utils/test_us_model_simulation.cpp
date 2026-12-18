@@ -1020,8 +1020,9 @@ TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
       US_DataIO::RawData      grid;
       US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
 
-      // The old code: a new solver of the same kind, given no buffer
+      // The old code: a new solver of the same kind; finite volume is given the buffer
       US_DataIO::RawData oldData = grid;
+      US_Buffer          buffer;
       if ( sigma == 0.0 )
       {
          US_Astfem_RSA* astfem_rsa = new US_Astfem_RSA( model, simparams );
@@ -1031,11 +1032,11 @@ TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
       else
       {
          US_LammAstfvm* astfvm = new US_LammAstfvm( model, simparams );
+         astfvm->set_buffer( buffer );
          astfvm->calculate( oldData );
       }
 
       US_DataIO::RawData newData = grid;
-      US_Buffer          buffer;
       US_ModelSimulation sim;
       int                components = 0;
       QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { components++; } );
@@ -1046,20 +1047,21 @@ TEST_F( TestUSModelSimulation, SimulatesInThisThreadWithTheOldSolvers )
       EXPECT_EQ( components, sigma == 0.0 ? 4 : 3 );
    }
 
-   // A compressible buffer takes an ideal model to the finite volume solver,
-   // which is not given the buffer here
+   // A compressible buffer takes an ideal model to the finite volume solver
+   // with the buffer applied
    US_Model                model = manyComponents( 3 );
    US_SimulationParameters simparams;
    US_DataIO::RawData      grid;
    US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
+   US_Buffer buffer;
+   buffer.compressibility     = 9.0;
+   buffer.manual              = true;
    US_DataIO::RawData oldData = grid;
    US_LammAstfvm*     astfvm  = new US_LammAstfvm( model, simparams );
+   astfvm->set_buffer( buffer );
    astfvm->calculate( oldData );
 
    US_DataIO::RawData newData = grid;
-   US_Buffer          buffer;
-   buffer.compressibility = 9.0;
-   buffer.manual          = true;
    US_ModelSimulation sim;
    int                components = 0;
    QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { components++; } );
@@ -1474,4 +1476,144 @@ TEST_F( TestUSModelSimulation, RefusedCoSedimentingSolverIsDeletedSafely )
    US_Buffer          buffer;
    US_ModelSimulation sim;
    EXPECT_TRUE( sim.simulate( model, simparams, data2, buffer, 0 ) );
+}
+
+// ASTFVM mesh and cosedimenting buffers route to US_LammAstfvm with set_buffer( buffer )
+// in both simulate() and start() (US_ThreadWorker), while backward-compatible triggers
+// (compressibility != 0, coSedSolute >= 0) also continue to route safely to ASTFVM.
+TEST_F( TestUSModelSimulation, AstfvmMeshAndCosedBufferRouteToAstfvmWithBuffer )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937            rng( 29 );
+   US_DataIO::EditedData   edata = makeEdited( rng, false );
+   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+
+   US_Model                base_model = manyComponents( 2 );
+   US_SimulationParameters base_params;
+   US_DataIO::RawData      grid;
+   US_ModelSimulation::prepare( nullptr, -1, edata, base_model, adv, false, {}, root.path() + "/none.tmst", base_params, grid );
+
+   US_CosedComponent cosed;
+   cosed.name          = QStringLiteral( "SucroseRoute" );
+   cosed.GUID          = QStringLiteral( "55555555-5555-5555-5555-555555555555" );
+   cosed.s_coeff       = 0.0;
+   cosed.d_coeff       = 8.0e-6;
+   cosed.vbar          = 0.62;
+   cosed.conc          = 0.5;
+   cosed.overlaying    = false;
+   cosed.dens_coeff[0] = 1.05;
+   cosed.dens_coeff[1] = 0.08;
+   cosed.visc_coeff[0] = 1.04;
+   cosed.visc_coeff[1] = 0.14;
+
+   // 1. ASTFVM mesh with cosedimenting buffer routes to ASTFVM with buffer applied (component signal count == ncomp)
+   {
+      US_SimulationParameters sp = base_params;
+      sp.meshType                = US_SimulationParameters::ASTFVM;
+      US_Buffer cosed_buf;
+      cosed_buf.density   = 1.05;
+      cosed_buf.viscosity = 1.04;
+      cosed_buf.manual    = true;
+      cosed_buf.cosed_component << cosed;
+
+      US_DataIO::RawData direct = grid;
+      {
+         US_LammAstfvm solver( base_model, sp );
+         solver.set_buffer( cosed_buf );
+         ASSERT_EQ( solver.calculate( direct ), 0 );
+      }
+
+      US_DataIO::RawData no_buf = grid;
+      {
+         US_LammAstfvm solver( base_model, sp );
+         ASSERT_EQ( solver.calculate( no_buf ), 0 );
+      }
+      ASSERT_NE( dumpData( direct ), dumpData( no_buf ) );
+
+      US_DataIO::RawData sim_out = grid;
+      US_ModelSimulation sim;
+      int                comp_signals = 0;
+      QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { comp_signals++; } );
+      ASSERT_TRUE( sim.simulate( base_model, sp, sim_out, cosed_buf, 0 ) );
+      EXPECT_EQ( comp_signals, base_model.components.size() );
+      EXPECT_EQ( dumpData( sim_out ), dumpData( direct ) );
+
+      US_DataIO::RawData thr_out = grid;
+      US_ModelSimulation thr_sim;
+      QSignalSpy         done( &thr_sim, &US_ModelSimulation::finished );
+      ASSERT_TRUE( thr_sim.start( base_model, sp, thr_out, cosed_buf, 2 ) );
+      ASSERT_TRUE( done.wait( 300000 ) );
+      EXPECT_EQ( dumpData( thr_out ), dumpData( direct ) );
+   }
+
+   // 2. Cosedimenting buffer routes to ASTFVM even when meshType == ASTFEM
+   {
+      US_SimulationParameters sp = base_params;
+      sp.meshType                = US_SimulationParameters::ASTFEM;
+      US_Buffer cosed_buf;
+      cosed_buf.density   = 1.06;
+      cosed_buf.viscosity = 1.03;
+      cosed_buf.manual    = true;
+      cosed_buf.cosed_component << cosed;
+
+      US_DataIO::RawData direct = grid;
+      {
+         US_LammAstfvm solver( base_model, sp );
+         solver.set_buffer( cosed_buf );
+         ASSERT_EQ( solver.calculate( direct ), 0 );
+      }
+
+      US_DataIO::RawData sim_out = grid;
+      US_ModelSimulation sim;
+      int                comp_signals = 0;
+      QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { comp_signals++; } );
+      ASSERT_TRUE( sim.simulate( base_model, sp, sim_out, cosed_buf, 0 ) );
+      EXPECT_EQ( comp_signals, base_model.components.size() );
+      EXPECT_EQ( dumpData( sim_out ), dumpData( direct ) );
+
+      US_DataIO::RawData thr_out = grid;
+      US_ModelSimulation thr_sim;
+      QSignalSpy         done( &thr_sim, &US_ModelSimulation::finished );
+      ASSERT_TRUE( thr_sim.start( base_model, sp, thr_out, cosed_buf, 2 ) );
+      ASSERT_TRUE( done.wait( 300000 ) );
+      EXPECT_EQ( dumpData( thr_out ), dumpData( direct ) );
+   }
+
+   // 3. Ideal mesh with buffer compressibility != 0 or model.coSedSolute >= 0 still routes safely to ASTFVM
+   {
+      US_SimulationParameters sp = base_params;
+      sp.meshType                = US_SimulationParameters::ASTFEM;
+      US_Buffer comp_buf;
+      comp_buf.compressibility = 1.0e-9;
+      comp_buf.manual          = true;
+
+      US_DataIO::RawData sim_comp = grid;
+      US_ModelSimulation sim;
+      int                comp_signals = 0;
+      QObject::connect( &sim, &US_ModelSimulation::component, [&]( int ) { comp_signals++; } );
+      ASSERT_TRUE( sim.simulate( base_model, sp, sim_comp, comp_buf, 0 ) );
+      EXPECT_EQ( comp_signals, base_model.components.size() );
+
+      US_DataIO::RawData thr_comp = grid;
+      US_ModelSimulation thr_sim;
+      QSignalSpy         done_comp( &thr_sim, &US_ModelSimulation::finished );
+      ASSERT_TRUE( thr_sim.start( base_model, sp, thr_comp, comp_buf, 2 ) );
+      ASSERT_TRUE( done_comp.wait( 300000 ) );
+      EXPECT_EQ( dumpData( thr_comp ), dumpData( sim_comp ) );
+
+      US_Model cosed_model    = manyComponents( 2 );
+      cosed_model.coSedSolute = 0;
+      US_Buffer          plain_buf;
+      US_DataIO::RawData sim_cs = grid;
+      comp_signals              = 0;
+      ASSERT_TRUE( sim.simulate( cosed_model, sp, sim_cs, plain_buf, 0 ) );
+      EXPECT_EQ( comp_signals, cosed_model.components.size() );
+
+      US_DataIO::RawData thr_cs = grid;
+      QSignalSpy         done_cs( &thr_sim, &US_ModelSimulation::finished );
+      ASSERT_TRUE( thr_sim.start( cosed_model, sp, thr_cs, plain_buf, 1 ) );
+      ASSERT_TRUE( done_cs.wait( 300000 ) );
+      EXPECT_EQ( dumpData( thr_cs ), dumpData( sim_cs ) );
+   }
 }

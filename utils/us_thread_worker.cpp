@@ -36,10 +36,20 @@ void US_ThreadWorker::calc_simulation()
    DbgLv( 1 ) << "THRWRK:CLCRES threadid" << QThread::currentThreadId();
    DbgLv( 1 ) << " THRWRK:" << thrn << "simdat scans radii" << simdat.scanData.size() << simdat.xvalues.size();
    DbgLv( 1 ) << " THRWRK:" << thrn << "model components" << model.components.size();
+   if ( model.components.isEmpty() )
+   {
+      emit work_complete( thrn );
+      if ( qApp != nullptr )
+      {
+         qApp->processEvents();
+      }
+      return;
+   }
    DbgLv( 1 ) << " THRWRK:" << thrn << "model-0 s k" << model.components[0].s * 1.e13 << model.components[0].f_f0;
-   double compress = buffer.compressibility;
 
-   if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 && model.coSedSolute < 0.0 && compress == 0.0 )
+   if ( simparams.meshType != US_SimulationParameters::ASTFVM && model.components[0].sigma == 0.0 &&
+        model.components[0].delta == 0.0 && model.coSedSolute < 0 && buffer.compressibility == 0.0 &&
+        buffer.cosed_component.isEmpty() )
    {
       US_Astfem_RSA astfem_rsa( model, simparams );
 

@@ -2,6 +2,7 @@
 // test_us_sim_cache.cpp - Unit tests for US_SimCache
 #include "qt_test_base.h"
 #include "us_astfem_math.h"
+#include "us_buffer.h"
 #include "us_settings.h"
 #include "us_sim_cache.h"
 #include <atomic>
@@ -261,6 +262,92 @@ TEST_F( TestUSSimCache, DatasetKeyCoversGridAndParameters )
    EXPECT_NE( US_SimCache::dataset_key( simparams2, edata ), dskey );
 }
 
+TEST_F( TestUSSimCache, DatasetKeyCoversBufferOfAstfvmOnly )
+{
+   US_SimulationParameters simparams;
+   US_DataIO::EditedData   edata;
+   makeDataSet( simparams, edata );
+
+   US_CosedComponent cosed;
+   cosed.GUID                 = "00000000-0000-0000-0000-000000000001";
+   cosed.name                 = "Sucrose";
+   cosed.s_coeff              = 1.0e-13;
+   cosed.d_coeff              = 5.0e-6;
+   cosed.vbar                 = 0.62;
+   cosed.conc                 = 0.5;
+   cosed.overlaying           = false;
+   cosed.concentration_offset = 0.0;
+
+   US_Buffer buffer;
+   buffer.cosed_component << cosed;
+
+   // Other mesh types have the buffer in the corrected component values
+   simparams.meshType = US_SimulationParameters::ASTFEM;
+   US_Buffer buffer2  = buffer;
+   buffer2.density    = buffer.density + 0.01;
+   EXPECT_EQ( US_SimCache::dataset_key( simparams, edata, &buffer2 ), US_SimCache::dataset_key( simparams, edata, &buffer ) );
+
+   simparams.meshType     = US_SimulationParameters::ASTFVM;
+   const QByteArray dskey = US_SimCache::dataset_key( simparams, edata, &buffer );
+   EXPECT_EQ( US_SimCache::dataset_key( simparams, edata, &buffer ), dskey );
+
+   buffer2         = buffer;
+   buffer2.density = buffer.density + 0.01;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2           = buffer;
+   buffer2.viscosity = buffer.viscosity + 0.01;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2                 = buffer;
+   buffer2.compressibility = buffer.compressibility + 1.0e-6;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2        = buffer;
+   buffer2.manual = !buffer.manual;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+
+   // Each value a gradient or composite table is calculated from
+   US_BufferComponent bcomp;
+   bcomp.dens_coeff[1] = 0.05;
+   bcomp.visc_coeff[1] = 0.03;
+   buffer2             = buffer;
+   buffer2.component << bcomp;
+   buffer2.concentration << 0.25;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+
+   buffer2                         = buffer;
+   buffer2.cosed_component[0].GUID = "00000000-0000-0000-0000-000000000002";
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2                         = buffer;
+   buffer2.cosed_component[0].name = "Ficoll";
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2                         = buffer;
+   buffer2.cosed_component[0].conc = cosed.conc + 0.1;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2                            = buffer;
+   buffer2.cosed_component[0].s_coeff = cosed.s_coeff * 2.0;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2                            = buffer;
+   buffer2.cosed_component[0].d_coeff = cosed.d_coeff * 2.0;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2                         = buffer;
+   buffer2.cosed_component[0].vbar = cosed.vbar + 0.05;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2                               = buffer;
+   buffer2.cosed_component[0].overlaying = !cosed.overlaying;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2                                         = buffer;
+   buffer2.cosed_component[0].concentration_offset = cosed.concentration_offset + 0.05;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2                                  = buffer;
+   buffer2.cosed_component[0].dens_coeff[1] = cosed.dens_coeff[1] + 0.01;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2                                  = buffer;
+   buffer2.cosed_component[0].visc_coeff[1] = cosed.visc_coeff[1] + 0.01;
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+   buffer2 = buffer;
+   buffer2.cosed_component.clear();
+   EXPECT_NE( US_SimCache::dataset_key( simparams, edata, &buffer2 ), dskey );
+}
+
 TEST_F( TestUSSimCache, DatasetKeyMemoGivesTheSameKeys )
 {
    US_SimulationParameters simparams;
@@ -293,6 +380,36 @@ TEST_F( TestUSSimCache, DatasetKeyMemoGivesTheSameKeys )
    cache.forget_dataset_keys();
    EXPECT_EQ( cache.dataset_key_memo( simparams, edata2 ), US_SimCache::dataset_key( simparams, edata2 ) );
    EXPECT_NE( cache.dataset_key_memo( simparams, edata2 ), before );
+}
+
+TEST_F( TestUSSimCache, DatasetKeyMemoCoversBufferOfAstfvm )
+{
+   US_SimulationParameters simparams;
+   US_DataIO::EditedData   edata;
+   makeDataSet( simparams, edata );
+   simparams.meshType = US_SimulationParameters::ASTFVM;
+
+   US_CosedComponent cosed;
+   cosed.GUID    = "00000000-0000-0000-0000-000000000001";
+   cosed.name    = "Sucrose";
+   cosed.s_coeff = 1.0e-13;
+   cosed.d_coeff = 5.0e-6;
+   cosed.vbar    = 0.62;
+   cosed.conc    = 0.5;
+
+   US_Buffer buffer;
+   buffer.cosed_component << cosed;
+   US_Buffer buffer2               = buffer;
+   buffer2.cosed_component[0].conc = cosed.conc + 0.1;
+
+   US_SimCache cache( 1024 * 1024 );
+   cache.set_key_memo( true );
+   const QByteArray dskey = cache.dataset_key_memo( simparams, edata, &buffer );
+   EXPECT_EQ( dskey, US_SimCache::dataset_key( simparams, edata, &buffer ) );
+   // A buffer changed in place still gets its own key
+   EXPECT_EQ( cache.dataset_key_memo( simparams, edata, &buffer2 ), US_SimCache::dataset_key( simparams, edata, &buffer2 ) );
+   EXPECT_NE( cache.dataset_key_memo( simparams, edata, &buffer2 ), dskey );
+   EXPECT_EQ( cache.dataset_key_memo( simparams, edata, &buffer ), dskey );
 }
 
 TEST_F( TestUSSimCache, SimKeyCoversComponent )
