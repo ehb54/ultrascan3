@@ -79,9 +79,9 @@ FE Viewer Functions
   * - **Load Model**
     - Load model data, choosing a model in a :ref:`Model Loader dialog <fe-data-loader>` . If appropriate noise exists, you may also be presented with a :ref:`Noise Loader dialog <manage-noise>` to select time-invariant and/or radially-invariant noise vector(s) to load.
   * - **Simulate Model** 
-    -  Run a simulation and display results. For details on the results of clicking this button, see :doc:`Simulate Model Results <fe_match_simulate>`.
+    -  Run a simulation and display results. When the experiment's solution buffer includes co-sedimenting or co-diffusing components or nonzero compressibility (or when the model includes non-ideal concentration dependence or co-sedimenting solutes), the **ASTFVM** finite-volume solver and **Moving Time Grid** are required and enforced automatically. For details on the results of clicking this button, see :doc:`Simulate Model Results <fe_match_simulate>`.
   * - **View Data Report**
-    - Generate a report file and view it in a dialog.	
+    - Generate a report and display or refresh it in a report window.
   * - **Save Data**
     - Generate reports and save to file.
 
@@ -165,7 +165,7 @@ FE Viewer Functions
   * - **RMSD:**
     - Root-Mean-Square-of-Differences for residuals.
   * - **Advanced Analysis Controls**
-    - Click to reveal an :doc:`Advanced Analysis Controls <fe_match_adv>`, with options to set parameters related to Reversible Associations (RA) models or to show details on model components.
+    - Click to reveal :doc:`Advanced Analysis Controls <fe_match_adv>`, with options to set simulation points, band-loading volume, mesh type (ASTFEM, Claverie, Moving Hat, user file, or ASTFVM), and grid type (Moving or Constant). For co-sedimenting buffers, nonzero compressibility, and non-ideal models, **ASTFVM** and **Moving Time Grid** are required and enforced automatically.
   * - **3D Plot**
     - Show a dialog of plot controls for a 3-dimensional model plot. See :doc:`3-Dimensional Plot Controls Details <../3d_plot>`.
   * - **Residual Plot**

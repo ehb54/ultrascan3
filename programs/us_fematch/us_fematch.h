@@ -58,6 +58,12 @@ class US_FeMatch : public US_Widgets
                                int                   int_param,
                                QPoint                point_param );
 
+      //! \brief Initialize adv_vals with default values.
+      void initialize_adv_vals();
+
+      //! \brief Return true when the current solution, buffer, or model requires ASTFVM and a moving grid.
+      bool requires_astfvm() const;
+
    signals:
       //! \brief Signal for ASTFEM comparison.
       //! \param int_param An integer parameter.
@@ -189,10 +195,12 @@ class US_FeMatch : public US_Widgets
       QPointer<US_PlotControlFem> eplotcd;  //!< Pointer to plot control.
       QPointer<US_ResidPlotFem>   resplotd; //!< Pointer to residual plot.
       QPointer<US_AdvancedFem>    advdiag;  //!< Pointer to advanced dialog.
+      QPointer<US_Editor>         report_dialog; //!< Pointer to report window.
 
-      QPoint                      bmd_pos; //!< Bitmap position.
-      QPoint                      epd_pos; //!< Plot control position.
-      QPoint                      rpd_pos; //!< Residual plot position.
+      QPoint                      bmd_pos;    //!< Bitmap position.
+      QPoint                      epd_pos;    //!< Plot control position.
+      QPoint                      rpd_pos;    //!< Residual plot position.
+      QPoint                      report_pos; //!< Report window position.
 
       QDateTime                   start_time; //!< Start time.
 
@@ -205,6 +213,9 @@ class US_FeMatch : public US_Widgets
       //! \brief Set exp_steps when speed_steps covers every loaded triple,
       //!        and dat_steps otherwise.
       void                        choose_speed_steps( void );
+
+      //! \brief Keep adv_vals mesh and grid types in sync with solver requirements.
+      void                        sync_required_astfvm();
 
    private slots:
       //! \brief Slot to load data.
