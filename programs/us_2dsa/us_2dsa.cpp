@@ -14,6 +14,7 @@
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_investigator.h"
+#include "us_lamm_astfvm.h"
 #include "us_license.h"
 #include "us_license_t.h"
 #include "us_loadable_noise.h"
@@ -156,9 +157,12 @@ US_2dsa::US_2dsa() : US_AnalysisBase2()
    dsets.clear();
    dsets << &dset;
 
-   us_gmp_auto_mode = false;
-   save_failed      = false;
-   auto_save_failed = false;
+   us_gmp_auto_mode   = false;
+   save_failed        = false;
+   auto_save_failed   = false;
+   astfvm_auto_forced = false;
+   saved_mesh_type    = US_SimulationParameters::ASTFEM;
+   saved_grid_type    = US_SimulationParameters::MOVING;
 }
 
 // ALEXEY: Auto-mode constructor -- runs a headless 2DSA-IT fit+save for a
@@ -473,6 +477,12 @@ void US_2dsa::load( void )
    loadDB  = disk_controls->db();
    edata   = &dataList[0]; // point to first loaded data
    baserss = 0;
+   if ( astfvm_auto_forced )
+   {
+      dset.simparams.meshType = saved_mesh_type;
+      dset.simparams.gridType = saved_grid_type;
+      astfvm_auto_forced      = false;
+   }
    speed_steps.clear();
    ti_noises.clear();
    ri_noises.clear();
@@ -1020,6 +1030,8 @@ DbgLv(1) << "2DSA:SV: cusGrid" << cusGrid << "desc" << model.description;
 
          US_Model model2 = model;
          qDebug() << "::::: nmodel=" << model.components.size() << " nmodel2=" << model2.components.size();
+         const bool use_cosed_20w =
+            ( dset.simparams.meshType == US_SimulationParameters::ASTFVM && !dset.solution_rec.buffer.cosed_component.isEmpty() );
          double avtemp  = dset.temperature;
          for ( int ii = 0; ii < model2.components.size(); ii++ )
          {
@@ -1034,8 +1046,11 @@ DbgLv(1) << "2DSA:SV: cusGrid" << cusGrid << "desc" << model.description;
             US_Math2::data_correction( avtemp, sd );
             double scorr   = sd.s20w_correction;
             double dcorr   = sd.D20w_correction;
-            component->s  /= scorr;
-            component->D  /= dcorr;
+            if ( !use_cosed_20w )
+            {
+               component->s /= scorr;
+               component->D /= dcorr;
+            }
             if ( component->extinction > 0.0 )
                component->molar_concentration = component->signal_concentration / component->extinction;
          }
@@ -1043,32 +1058,52 @@ DbgLv(1) << "2DSA:SV: cusGrid" << cusGrid << "desc" << model.description;
          SIMPARAMS simparms = dset.simparams;
          int drow = lw_triples->currentRow();
          US_AstfemMath::initSimData( sdata, dataList[ drow ], 0.0 );
-         US_Astfem_RSA* astfem_rsa = new US_Astfem_RSA( model2, simparms );
-         astfem_rsa->calculate( sdata );
-
-         int kpts = 0;
-         double variance = 0.0;
-         bool sub_ri = ri_noise.values.size() > 0 ? true : false;
-         bool sub_ti = ti_noise.values.size() > 0 ? true : false;
-         qDebug() << "::::: sub_ri=" << sub_ri << " sub_ti=" << sub_ti;
-         for ( int ii = 0; ii < sdata.scanCount(); ii++ )
+         int sim_rc = 0;
+         if ( dset.simparams.meshType == US_SimulationParameters::ASTFVM )
          {
-            double rin = sub_ri ? ri_noise.values.at( ii ) : 0.0;
-            for ( int jj = 0; jj < sdata.pointCount(); jj++ )
-            { // Calculate the residuals and the RMSD
-               double tin  = sub_ti ? ti_noise.values.at( jj ) : 0.0;
-               double diff = edata->value( ii, jj ) - sdata.value( ii, jj ) - rin - tin;
-               variance += sq( diff );
-               kpts++;
-            }
+            US_LammAstfvm* lamm = new US_LammAstfvm( model2, simparms );
+            lamm->set_buffer( dset.solution_rec.buffer, nullptr, nullptr );
+            sim_rc = lamm->calculate( sdata );
+            delete lamm;
          }
-         variance  /= static_cast<double>( kpts );
-         le_vari->setText( QString::number( variance ) );
-         le_rmsd->setText( QString::number( sqrt( variance ) ) );
-         model.variance = variance;
-         if ( model.write( dbP.get() ) != IUS_DB2::OK )
+         else
          {
-            dbFailed << model.description + ": " + model.message;
+            US_Astfem_RSA* astfem_rsa = new US_Astfem_RSA( model2, simparms );
+            sim_rc                    = astfem_rsa->calculate( sdata );
+            delete astfem_rsa;
+         }
+
+         if ( sim_rc != 0 )
+         {
+            qWarning() << "[US_2dsa] save(): composite Monte Carlo re-simulation failed (rc=" << sim_rc << ")";
+            dbFailed << model.description + ": " + tr( "Composite simulation failed (rc=%1)" ).arg( sim_rc );
+         }
+         else
+         {
+            int    kpts     = 0;
+            double variance = 0.0;
+            bool   sub_ri   = ri_noise.values.size() > 0 ? true : false;
+            bool   sub_ti   = ti_noise.values.size() > 0 ? true : false;
+            qDebug() << "::::: sub_ri=" << sub_ri << " sub_ti=" << sub_ti;
+            for ( int ii = 0; ii < sdata.scanCount(); ii++ )
+            {
+               double rin = sub_ri ? ri_noise.values.at( ii ) : 0.0;
+               for ( int jj = 0; jj < sdata.pointCount(); jj++ )
+               { // Calculate the residuals and the RMSD
+                  double tin  = sub_ti ? ti_noise.values.at( jj ) : 0.0;
+                  double diff = edata->value( ii, jj ) - sdata.value( ii, jj ) - rin - tin;
+                  variance += sq( diff );
+                  kpts++;
+               }
+            }
+            variance /= static_cast<double>( kpts );
+            le_vari->setText( QString::number( variance ) );
+            le_rmsd->setText( QString::number( sqrt( variance ) ) );
+            model.variance = variance;
+            if ( model.write( dbP.get() ) != IUS_DB2::OK )
+            {
+               dbFailed << model.description + ": " + model.message;
+            }
          }
       }
    }
@@ -1387,6 +1422,27 @@ bool US_2dsa::prep_fit_dataset( int drow )
    // Skip adding speed steps if this is multi-speed, initially,
    // but set speed steps to the experiment vector.
    dset.simparams.initFromData( dbP.get(), dataList[drow], !exp_steps );
+   if ( dataLoaded )
+   {
+      dset.solution_rec = solution_rec;
+      if ( !dset.solution_rec.buffer.cosed_component.isEmpty() )
+      {
+         if ( !astfvm_auto_forced )
+         {
+            saved_mesh_type    = dset.simparams.meshType;
+            saved_grid_type    = dset.simparams.gridType;
+            astfvm_auto_forced = true;
+         }
+         dset.simparams.meshType = US_SimulationParameters::ASTFVM;
+         dset.simparams.gridType = US_SimulationParameters::MOVING;
+      }
+      else if ( astfvm_auto_forced )
+      {
+         dset.simparams.meshType = saved_mesh_type;
+         dset.simparams.gridType = saved_grid_type;
+         astfvm_auto_forced      = false;
+      }
+   }
    edata->bottom = ( edata->bottom > 0.0 ) ? edata->bottom : 0.0;
    //                     dset.simparams.bottom;
    DbgLv( 1 ) << "2DSA:o_fit: ebottom" << edata->bottom;
@@ -2312,7 +2368,10 @@ void US_2dsa::reset_gui() {
 }
 
 void US_2dsa::reset_data() {
-   baserss    = 0;
+   baserss            = 0;
+   astfvm_auto_forced = false;
+   saved_mesh_type    = US_SimulationParameters::ASTFEM;
+   saved_grid_type    = US_SimulationParameters::MOVING;
    dsets.clear();
    dset = SS_DATASET();
    dsets << &dset;

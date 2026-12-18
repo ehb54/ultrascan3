@@ -21,6 +21,7 @@
 #include "us_astfem_math.h"
 #include "us_astfem_rsa.h"
 #include "us_dataIO.h"
+#include "us_lamm_astfvm.h"
 #include "us_math2.h"
 #include "us_model.h"
 #include "us_noise.h"
@@ -224,6 +225,9 @@ QString make_dataset( const QString& work, US_SolveSim::DataSet& dset )
    dset.simparams          = sp;
    dset.viscosity          = kViscosity;
    dset.density            = kDensity;
+   dset.solution_rec.buffer.density   = kDensity;
+   dset.solution_rec.buffer.viscosity = kViscosity;
+   dset.solution_rec.buffer.manual    = false;
    dset.compress           = 0.0;
    dset.temperature        = avtemp;
    dset.vbar20             = kVbar20;
@@ -422,6 +426,363 @@ class US_2dsaProcessTest : public QObject
                                      .arg( menis, 0, 'f', 5 )
                                      .arg( diff ) ) );
          }
+      }
+
+      // ASTFVM co-sedimenting + co-diffusing buffer components are shared cleanly
+      // through US_2dsaProcess -> WorkerThread2D -> US_SolveSim and keep 20,W units
+      void astfvmCosedimentingFitAndReset()
+      {
+         US_SolveSim::DataSet dset   = base;
+         dset.simparams.meshType     = US_SimulationParameters::ASTFVM;
+         dset.simparams.gridType     = US_SimulationParameters::MOVING;
+         dset.simparams.simpoints    = 100;
+         dset.simparams.band_forming = true;
+         dset.simparams.band_volume  = 0.015;
+         dset.simparams.cp_pathlen   = 1.2;
+         dset.simparams.cp_angle     = 2.5;
+         dset.s20w_correction        = 1.25;
+         dset.D20w_correction        = 0.85;
+
+         // Sedimenting buffer component (exercises CosedData cache with non-empty GUID)
+         US_CosedComponent sedComp;
+         sedComp.GUID          = "00000000-0000-4000-8000-00000000c05e";
+         sedComp.name          = "TestSalt";
+         sedComp.s_coeff       = 2.0e-13;
+         sedComp.d_coeff       = 1.0e-6;
+         sedComp.vbar          = 0.50;
+         sedComp.conc          = 0.5;
+         sedComp.dens_coeff[0] = kDensity;
+         sedComp.dens_coeff[2] = 0.04;
+         sedComp.visc_coeff[0] = kViscosity;
+         sedComp.visc_coeff[2] = 0.05;
+
+         // Diffusing overlay buffer component (exercises Band_Forming_Gradient)
+         US_CosedComponent diffComp;
+         diffComp.name          = "OverlayGlycerol";
+         diffComp.s_coeff       = 0.0;
+         diffComp.d_coeff       = 1.2e-5;
+         diffComp.vbar          = 0.70;
+         diffComp.conc          = 0.15;
+         diffComp.overlaying    = true;
+         diffComp.dens_coeff[2] = 0.02;
+         diffComp.visc_coeff[2] = 0.03;
+
+         dset.solution_rec.buffer.cosed_component.clear();
+         dset.solution_rec.buffer.cosed_component << sedComp << diffComp;
+
+         // Simulate ground-truth signal in 20,W units using US_LammAstfvm
+         US_Model                      truthModel;
+         US_Model::SimulationComponent truthComp;
+         truthComp.s                    = 4.5e-13;
+         truthComp.f_f0                 = 1.5;
+         truthComp.vbar20               = kVbar20;
+         truthComp.signal_concentration = 0.5;
+         truthModel.components << truthComp;
+         truthModel.update_coefficients();
+
+         US_DataIO::RawData simdat;
+         US_AstfemMath::initSimData( simdat, dset.run_data, 0.0 );
+         US_LammAstfvm astfvm( truthModel, dset.simparams );
+         astfvm.set_buffer( dset.solution_rec.buffer, nullptr, nullptr );
+         QCOMPARE( astfvm.calculate( simdat ), 0 );
+
+         for ( int ss = 0; ss < dset.run_data.scanCount(); ss++ )
+         {
+            for ( int rr = 0; rr < dset.run_data.pointCount(); rr++ )
+            {
+               dset.run_data.setValue( ss, rr, simdat.value( ss, rr ) );
+            }
+         }
+
+         QList<US_SolveSim::DataSet*> dsets;
+         dsets << &dset;
+
+         US_2dsaProcess proc( dsets );
+         QEventLoop     loop;
+         bool           done = false;
+         FitModel       astfvmFit;
+         QObject::connect( &proc,
+                           &US_2dsaProcess::process_complete,
+                           &loop,
+                           [&]( int stage )
+                           {
+                              if ( stage == 9 )
+                              {
+                                 US_DataIO::RawData simOut;
+                                 proc.get_results(
+                                    &simOut, &astfvmFit.residuals, &astfvmFit.model, &astfvmFit.ti_noise, &astfvmFit.ri_noise );
+                                 done = true;
+                                 loop.quit();
+                              }
+                           } );
+
+         proc.set_iters( 1, 0, 0, 1.0e-12, 0.0, 0.0, 1, 0 );
+         proc.start_fit( 2.0, 7.0, 6, 1.2, 1.8, 3, 1, 2, 0 );
+         QTimer::singleShot( kFitTimeout, &loop, &QEventLoop::quit );
+         loop.exec();
+
+         if ( !done )
+         {
+            proc.stop_fit();
+            QFAIL( "ASTFVM co-sedimenting fit did not complete" );
+         }
+
+         QVERIFY( !astfvmFit.model.components.isEmpty() );
+         double totalConc = 0.0;
+         double weightedS = 0.0;
+         for ( const auto& comp : astfvmFit.model.components )
+         {
+            QVERIFY( comp.s >= 1.5e-13 && comp.s <= 8.0e-13 );
+            totalConc += comp.signal_concentration;
+            weightedS += comp.s * comp.signal_concentration;
+         }
+         QVERIFY( totalConc > 0.1 );
+         const double meanS20w = weightedS / totalConc;
+         QVERIFY2( qAbs( meanS20w - 4.5e-13 ) < 1.0e-13,
+                   qPrintable( QString( "Expected weighted s20,W near 4.5e-13, got %1" ).arg( meanS20w ) ) );
+
+         double vari = 0.0;
+         int    npts = 0;
+         for ( int ss = 0; ss < astfvmFit.residuals.scanCount(); ss++ )
+         {
+            for ( int rr = 0; rr < astfvmFit.residuals.pointCount(); rr++ )
+            {
+               const double rv = astfvmFit.residuals.value( ss, rr );
+               vari += rv * rv;
+               npts++;
+            }
+         }
+         vari /= static_cast<double>( qMax( 1, npts ) );
+         QVERIFY2( vari < 1.0e-3, qPrintable( QString( "Expected low ASTFVM residual variance, got %1" ).arg( vari ) ) );
+
+         // Switching to non-cosed ASTFEM via clear_data() + start_fit() resets gradient state cleanly
+         proc.clear_data();
+         dset.solution_rec.buffer.cosed_component.clear();
+         dset.simparams.meshType     = US_SimulationParameters::ASTFEM;
+         dset.simparams.band_forming = false;
+         dset.s20w_correction        = base.s20w_correction;
+         dset.D20w_correction        = base.D20w_correction;
+
+         // Empty/non-cosed calculate_cosedimenting_component() guard is safe
+         proc.calculate_cosedimenting_component();
+
+         bool     resetDone = false;
+         FitModel astfemFit;
+         proc.disconnect();
+         QObject::connect( &proc,
+                           &US_2dsaProcess::process_complete,
+                           &loop,
+                           [&]( int stage )
+                           {
+                              if ( stage == 9 )
+                              {
+                                 US_DataIO::RawData simOut;
+                                 proc.get_results(
+                                    &simOut, &astfemFit.residuals, &astfemFit.model, &astfemFit.ti_noise, &astfemFit.ri_noise );
+                                 resetDone = true;
+                                 loop.quit();
+                              }
+                           } );
+
+         proc.set_iters( 1, 0, 0, 1.0e-12, 0.0, 0.0, 1, 0 );
+         proc.start_fit( 2.0, 7.0, 4, 1.2, 1.8, 2, 1, 1, 0 );
+         QTimer::singleShot( kFitTimeout, &loop, &QEventLoop::quit );
+         loop.exec();
+
+         if ( !resetDone )
+         {
+            proc.stop_fit();
+            QFAIL( "Post-reset ASTFEM fit did not complete" );
+         }
+         QVERIFY( !astfemFit.model.components.isEmpty() );
+      }
+
+      // Non-cosed ASTFVM fits expect experimental-space (s, D) just like ASTFEM
+      // and must still convert 20,W <-> experimental space in non-water buffers.
+      void astfvmNonCosedBufferMatchesAstfemS20w()
+      {
+         US_SolveSim::DataSet dset          = base;
+         const double         bufDensity    = 1.02;
+         const double         bufViscosity  = 1.30;
+         dset.density                       = bufDensity;
+         dset.viscosity                     = bufViscosity;
+         dset.solution_rec.buffer.density   = bufDensity;
+         dset.solution_rec.buffer.viscosity = bufViscosity;
+         dset.solution_rec.buffer.manual    = true;
+         dset.solution_rec.buffer.cosed_component.clear();
+         dset.manual = true;
+
+         US_Math2::SolutionData sd;
+         sd.density   = bufDensity;
+         sd.viscosity = bufViscosity;
+         sd.manual    = true;
+         sd.vbar20    = kVbar20;
+         sd.vbar      = US_Math2::adjust_vbar20( kVbar20, dset.temperature );
+         US_Math2::data_correction( dset.temperature, sd );
+         dset.s20w_correction = sd.s20w_correction;
+         dset.D20w_correction = sd.D20w_correction;
+         QVERIFY( qAbs( dset.s20w_correction - 1.0 ) > 0.2 );
+
+         // Ground-truth single species at s20,W = 5.0 S simulated with ASTFEM in exp space
+         US_Model                      truthModel;
+         US_Model::SimulationComponent truthComp;
+         truthComp.s                    = 5.0e-13;
+         truthComp.f_f0                 = 1.5;
+         truthComp.vbar20               = kVbar20;
+         truthComp.signal_concentration = 0.6;
+         truthModel.components << truthComp;
+         truthModel.update_coefficients();
+         truthModel.components[0].s /= sd.s20w_correction;
+         truthModel.components[0].D /= sd.D20w_correction;
+
+         US_DataIO::RawData simdat;
+         US_AstfemMath::initSimData( simdat, dset.run_data, 0.0 );
+         dset.simparams.meshType = US_SimulationParameters::ASTFEM;
+         dset.simparams.gridType = US_SimulationParameters::MOVING;
+         US_Astfem_RSA astfem( truthModel, dset.simparams );
+         QCOMPARE( astfem.calculate( simdat ), 0 );
+
+         for ( int ss = 0; ss < dset.run_data.scanCount(); ss++ )
+         {
+            for ( int rr = 0; rr < dset.run_data.pointCount(); rr++ )
+            {
+               dset.run_data.setValue( ss, rr, simdat.value( ss, rr ) );
+            }
+         }
+
+         auto weightedMeanS = []( const US_Model& mdl )
+         {
+            double totC = 0.0;
+            double sumS = 0.0;
+            for ( const auto& comp : mdl.components )
+            {
+               totC += comp.signal_concentration;
+               sumS += comp.s * comp.signal_concentration;
+            }
+            return ( totC > 0.0 ) ? ( sumS / totC ) : 0.0;
+         };
+
+         dset.simparams.meshType = US_SimulationParameters::ASTFEM;
+         const FitRun femRun     = run_fit( dset, false, dset.run_data.meniscus );
+         QCOMPARE( femRun.models.size(), 1 );
+
+         dset.simparams.meshType = US_SimulationParameters::ASTFVM;
+         dset.simparams.gridType = US_SimulationParameters::MOVING;
+         const FitRun fvmRun     = run_fit( dset, false, dset.run_data.meniscus );
+         QCOMPARE( fvmRun.models.size(), 1 );
+
+         const double femMeanS = weightedMeanS( femRun.models[0].model );
+         const double fvmMeanS = weightedMeanS( fvmRun.models[0].model );
+         QVERIFY2( qAbs( femMeanS - 5.0e-13 ) < 0.6e-13,
+                   qPrintable( QString( "Expected ASTFEM mean s20,W near 5.0e-13, got %1" ).arg( femMeanS ) ) );
+         QVERIFY2( qAbs( fvmMeanS - 5.0e-13 ) < 0.6e-13,
+                   qPrintable( QString( "Expected ASTFVM mean s20,W near 5.0e-13, got %1" ).arg( fvmMeanS ) ) );
+         QVERIFY2( qAbs( fvmMeanS - femMeanS ) < 0.5e-13,
+                   qPrintable( QString( "Non-cosed ASTFVM (%1) disagreed with ASTFEM (%2)" ).arg( fvmMeanS ).arg( femMeanS ) ) );
+      }
+
+      // start_fit() must enforce ASTFVM + MOVING when cosed_component is non-empty,
+      // even if caller passed ASTFEM + FIXED.
+      void startFitEnforcesAstfvmAndMovingForCosedBuffer()
+      {
+         US_SolveSim::DataSet dset   = base;
+         dset.simparams.meshType     = US_SimulationParameters::ASTFEM;
+         dset.simparams.gridType     = US_SimulationParameters::FIXED;
+         dset.simparams.simpoints    = 80;
+         dset.simparams.band_forming = true;
+         dset.simparams.band_volume  = 0.015;
+         dset.simparams.cp_pathlen   = 1.2;
+         dset.simparams.cp_angle     = 2.5;
+
+         US_CosedComponent diffComp;
+         diffComp.name          = "OverlayGlycerol";
+         diffComp.s_coeff       = 0.0;
+         diffComp.d_coeff       = 1.2e-5;
+         diffComp.vbar          = 0.70;
+         diffComp.conc          = 0.15;
+         diffComp.overlaying    = true;
+         diffComp.dens_coeff[2] = 0.02;
+         diffComp.visc_coeff[2] = 0.03;
+         dset.solution_rec.buffer.cosed_component << diffComp;
+
+         QList<US_SolveSim::DataSet*> dsets{ &dset };
+         US_2dsaProcess               proc( dsets );
+         QEventLoop                   loop;
+         int                          finalStage = -1;
+         QObject::connect( &proc,
+                           &US_2dsaProcess::process_complete,
+                           &loop,
+                           [&]( int stage )
+                           {
+                              if ( stage == 9 || stage == 6 )
+                              {
+                                 finalStage = stage;
+                                 loop.quit();
+                              }
+                           } );
+
+         proc.set_iters( 1, 0, 0, 1.0e-12, 0.0, 0.0, 1, 0 );
+         proc.start_fit( 2.0, 7.0, 4, 1.2, 1.8, 2, 1, 1, 0 );
+
+         QCOMPARE( dset.simparams.meshType, US_SimulationParameters::ASTFVM );
+         QCOMPARE( dset.simparams.gridType, US_SimulationParameters::MOVING );
+
+         QTimer::singleShot( kFitTimeout, &loop, &QEventLoop::quit );
+         loop.exec();
+         QCOMPARE( finalStage, 9 );
+      }
+
+      // A failed ASTFVM solve (co-sedimenting buffer combined with non-zero
+      // compressibility) must abort and emit process_complete(6), not succeed with zeros.
+      void failedAstfvmSolveAbortsFitCleanly()
+      {
+         US_SolveSim::DataSet dset                = base;
+         dset.simparams.meshType                  = US_SimulationParameters::ASTFVM;
+         dset.simparams.gridType                  = US_SimulationParameters::MOVING;
+         dset.simparams.simpoints                 = 80;
+         dset.solution_rec.buffer.compressibility = 4.5e-5;
+
+         US_CosedComponent sedComp;
+         sedComp.GUID          = "00000000-0000-4000-8000-00000000f001";
+         sedComp.name          = "ConflictSalt";
+         sedComp.s_coeff       = 2.0e-13;
+         sedComp.d_coeff       = 1.0e-6;
+         sedComp.vbar          = 0.50;
+         sedComp.conc          = 0.5;
+         sedComp.dens_coeff[0] = kDensity;
+         sedComp.dens_coeff[2] = 0.04;
+         sedComp.visc_coeff[0] = kViscosity;
+         sedComp.visc_coeff[2] = 0.05;
+         dset.solution_rec.buffer.cosed_component << sedComp;
+
+         QList<US_SolveSim::DataSet*> dsets{ &dset };
+         US_2dsaProcess               proc( dsets );
+         QEventLoop                   loop;
+         QList<int>                   stages;
+         QObject::connect( &proc,
+                           &US_2dsaProcess::process_complete,
+                           &loop,
+                           [&]( int stage )
+                           {
+                              stages << stage;
+                              if ( stage != 0 && stage != 1 )
+                              {
+                                 loop.quit();
+                              }
+                           } );
+
+         proc.set_iters( 1, 0, 0, 1.0e-12, 0.0, 0.0, 1, 0 );
+         proc.start_fit( 2.0, 7.0, 4, 1.2, 1.8, 2, 1, 1, 0 );
+         QTimer::singleShot( kFitTimeout, &loop, &QEventLoop::quit );
+         loop.exec();
+
+         QVERIFY( !stages.contains( 9 ) );
+         QVERIFY( stages.contains( 6 ) );
+
+         US_DataIO::RawData simOut;
+         US_DataIO::RawData resOut;
+         US_Model           mdlOut;
+         QVERIFY( !proc.get_results( &simOut, &resOut, &mdlOut, nullptr, nullptr ) );
       }
 
    private:

@@ -235,6 +235,9 @@ class US_2dsa : public US_AnalysisBase2
 
         bool loadDB; //!< Flag for loading from database.
         bool exp_steps; //!< Flag for experimental steps.
+        bool                              astfvm_auto_forced; //!< Flag: ASTFVM/MOVING auto-forced for cosed triple.
+        US_SimulationParameters::MeshType saved_mesh_type;    //!< Mesh type saved prior to auto-forcing ASTFVM.
+        US_SimulationParameters::GridType saved_grid_type;    //!< Grid type saved prior to auto-forcing ASTFVM.
 
         double rmsd; //!< Root mean square deviation.
 
