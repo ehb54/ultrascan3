@@ -1,6 +1,7 @@
 //! \file us_buffer_gui.cpp
 #include "us_buffer_gui.h"
 #include "us_constants.h"
+#include "us_cosed_dialog.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
 #include "us_editor.h"
@@ -11,7 +12,11 @@
 #include "us_notify.h"
 #include "us_settings.h"
 #include "us_table.h"
+#include "us_theme.h"
 #include "us_util.h"
+
+#include <cmath>
+#include <utility>
 
 namespace
 {
@@ -37,6 +42,74 @@ void showBufferSaveError( QWidget* parent, int result, const QString& error )
                          : QObject::tr( "Error saving the buffer to the database:\n" );
       US_Notify::critical(
          parent, QObject::tr( "DB Buffer Write Error" ), message + QObject::tr( "(Return Code = %1) " ).arg( result ) + error );
+   }
+}
+
+bool hasSavedBufferIdentity( const US_Buffer& buf )
+{
+   if ( buf.GUID.isEmpty() || buf.description.isEmpty() )
+   {
+      return false;
+   }
+   for ( const US_CosedComponent& cc : std::as_const( buf.cosed_component ) )
+   {
+      if ( cc.GUID.isEmpty() )
+      {
+         return false;
+      }
+   }
+   return true;
+}
+
+void collectLayoutWidgets( QLayout* layout, QList<QWidget*>& out )
+{
+   if ( layout == nullptr )
+   {
+      return;
+   }
+   for ( int ii = 0; ii < layout->count(); ++ii )
+   {
+      QLayoutItem* item = layout->itemAt( ii );
+      if ( QWidget* w = item->widget() )
+      {
+         if ( ( w->focusPolicy() & Qt::TabFocus ) != 0 )
+         {
+            out << w;
+         }
+      }
+      else if ( QLayout* child = item->layout() )
+      {
+         collectLayoutWidgets( child, out );
+      }
+   }
+}
+
+void clearLayout( QLayout* layout, QWidget* preserve = nullptr )
+{
+   if ( layout == nullptr )
+   {
+      return;
+   }
+   while ( QLayoutItem* item = layout->takeAt( 0 ) )
+   {
+      if ( QLayout* childLayout = item->layout() )
+      {
+         clearLayout( childLayout, preserve );
+         delete childLayout;
+      }
+      else if ( QWidget* widget = item->widget() )
+      {
+         if ( widget != preserve )
+         {
+            widget->hide();
+            delete widget;
+         }
+         delete item;
+      }
+      else
+      {
+         delete item;
+      }
    }
 }
 }
@@ -99,11 +172,15 @@ US_BufferGuiSelect::US_BufferGuiSelect( int *invID, int *select_db_disk,
    le_compressib         = us_lineedit();
    le_compressib->setAccessibleName( tr( "Compressibility" ) );
    lb_compressib->setBuddy( le_compressib );
+   bn_bcomps             = us_banner( tr( "Buffer Components" ) );
+   QLabel* bn_cosedcomps = us_banner( tr( "Cosedimenting Components" ) );
 
    lw_buffer_list        = us_listwidget();
    lw_buffer_list->setAccessibleName( tr( "Buffers" ) );
    lw_buffer_comps       = us_listwidget();
    lw_buffer_comps->setAccessibleName( tr( "Buffer Components" ) );
+   lw_cosed_comps = us_listwidget();
+   lw_cosed_comps->setAccessibleName( tr( "Cosedimenting Components" ) );
 
    QLabel* lb_temperature = us_label( tr( "Temperature:" ) );
    lb_temperature->setAlignment(Qt::AlignLeft);
@@ -122,11 +199,14 @@ US_BufferGuiSelect::US_BufferGuiSelect( int *invID, int *select_db_disk,
    pb_delete->setEnabled( false );
    pb_info  ->setEnabled( false );
    bn_select->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+   bn_bcomps->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+   bn_cosedcomps->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
    us_setReadOnly( le_density,     true );
    us_setReadOnly( le_ph,          true );
    us_setReadOnly( le_viscosity,   true );
    us_setReadOnly( le_compressib,  true );
    lw_buffer_comps->setSelectionMode( QAbstractItemView::NoSelection );
+   lw_cosed_comps->setSelectionMode( QAbstractItemView::NoSelection );
 
    int row = 0;
    main->addWidget( bn_select,       row++, 0, 1, 5 );
@@ -134,14 +214,18 @@ US_BufferGuiSelect::US_BufferGuiSelect( int *invID, int *select_db_disk,
    main->addWidget( le_search,       row,   1, 1, 2 );
    main->addWidget( pb_cancel,       row,   3, 1, 1 );
    main->addWidget( pb_accept,       row++, 4, 1, 1 );
-   main->addWidget( lw_buffer_list,  row,   0, 7, 3 );
+   main->addWidget( lw_buffer_list, row, 0, 11, 3 );
    main->addWidget( pb_spectrum,     row,   3, 1, 1 );
    main->addWidget( pb_delete,       row++, 4, 1, 1 );
    main->addWidget( pb_info,         row,   3, 1, 1 );
    main->addWidget( pb_help,         row++, 4, 1, 1 );
    main->addWidget( lb_buffer_state, row++, 3, 1, 2 );
-   main->addWidget( lw_buffer_comps, row,   3, 4, 2 );
-   row += 5;
+   main->addWidget( bn_bcomps, row++, 3, 1, 2 );
+   main->addWidget( lw_buffer_comps, row, 3, 3, 2 );
+   row += 3;
+   main->addWidget( bn_cosedcomps, row++, 3, 1, 2 );
+   main->addWidget( lw_cosed_comps, row, 3, 3, 2 );
+   row += 3;
    main->addLayout( lo_temp,         row++, 0, 1, 5 );
    main->addWidget( lb_density,      row,   0, 1, 2 );
    main->addWidget( le_density,      row,   2, 1, 1 );
@@ -151,6 +235,23 @@ US_BufferGuiSelect::US_BufferGuiSelect( int *invID, int *select_db_disk,
    main->addWidget( le_viscosity,    row,   2, 1, 1 );
    main->addWidget( lb_compressib,   row,   3, 1, 1);
    main->addWidget( le_compressib,   row,   4, 1, 1);
+
+   chainTabOrder( { le_search,
+                    lw_buffer_list,
+                    pb_cancel,
+                    pb_accept,
+                    pb_spectrum,
+                    pb_delete,
+                    pb_info,
+                    pb_help,
+                    lw_buffer_comps,
+                    lw_cosed_comps,
+                    sl_temp,
+                    pb_temp20C,
+                    le_density,
+                    le_ph,
+                    le_viscosity,
+                    le_compressib } );
 
    connect( le_search,      &QLineEdit::textChanged,
             this,           &US_BufferGuiSelect::search );
@@ -195,7 +296,7 @@ bool US_BufferGuiSelect::load_buffer(const QString& load_init, US_Buffer& buffer
       query();
    }
    for (int i = 0; i < descriptions.size(); i++ ) {
-      qDebug() << "BufS:  load_buffer:  i" << i << "desc" << descriptions[i] << "GUID" << GUIDs[i] << "bufferID" << bufferIDs[i];
+      DbgLv( 1 ) << "BufS:  load_buffer:  i" << i << "desc" << descriptions[i] << "GUID" << GUIDs[i] << "bufferID" << bufferIDs[i];
       if (bufferIDs[i] == load_init || GUIDs[i] == load_init ) {
          // found the matching buffer, let's load it
          if ( from_db ) {
@@ -270,21 +371,13 @@ DbgLv(1) << "BufS:  selbuf: ROW" << lw_buffer_list->currentRow();
       lb_buffer_state->setStyleSheet( buffer_state_style.arg( "green" ) );
    }
 
-   lw_buffer_comps->clear();
-
-DbgLv(1) << "BufS: desc" << buffer->description
- << "compsize" << buffer->componentIDs.size();
-DbgLv(0) << "MwDa: dbg_level" << dbg_level;
-   for ( int ii = 0; ii < buffer->componentIDs.size(); ii++ )
-   {
-      show_component( buffer->componentIDs [ ii ],
-                      buffer->concentration[ ii ] );
-   }
+   populate_components();
 
    pb_accept->setEnabled ( true );
    pb_delete->setEnabled ( true );
    pb_info  ->setEnabled ( true );
    set_temp20();
+   emit bufferLoaded();
 }
 
 // Select the buffer for the currently selected list item
@@ -317,18 +410,39 @@ void US_BufferGuiSelect::select_buffer( QListWidgetItem *tmp_item )
    le_ph        ->setText( QString::number( buffer->pH,         'f', 4 ) );
    le_compressib->setText( QString::number( buffer->compressibility, 'e', 4 ) );
 
+   populate_components();
+
+   pb_accept->setEnabled( true );
+   pb_delete->setEnabled( true );
+   emit bufferLoaded();
+}
+
+void US_BufferGuiSelect::populate_components( void )
+{
    lw_buffer_comps->clear();
+   lw_cosed_comps->clear();
 
-DbgLv(1) << "BufS-item: desc" << buffer->description
- << "compsize" << buffer->componentIDs.size();
-   for ( int ii = 0; ii < buffer->componentIDs.size(); ii++ )
+   if ( !buffer->cosed_component.isEmpty() )
    {
-      show_component( buffer->componentIDs [ ii ],
-                      buffer->concentration[ ii ] );
+      DbgLv( 2 ) << "BufS: buffer with cosed components";
+      bn_bcomps->setText( tr( "Overlaying Cosedimenting Components" ) );
+      lw_cosed_comps->setEnabled( true );
+      DbgLv( 1 ) << "BufS: desc" << buffer->description << "cosedsize" << buffer->cosed_component.size();
+      for ( const US_CosedComponent& cc : std::as_const( buffer->cosed_component ) )
+      {
+         show_cosed_component( cc.name, cc.conc, cc.overlaying );
+      }
    }
-
-   pb_accept->setEnabled ( true );
-   pb_delete->setEnabled ( true );
+   else
+   {
+      bn_bcomps->setText( tr( "Buffer Components" ) );
+      lw_cosed_comps->setEnabled( false );
+      DbgLv( 1 ) << "BufS: desc" << buffer->description << "compsize" << buffer->componentIDs.size();
+      for ( int ii = 0; ii < buffer->componentIDs.size(); ii++ )
+      {
+         show_component( buffer->componentIDs[ii], buffer->concentration[ii] );
+      }
+   }
 }
 
 // Show each component for the current buffer
@@ -342,6 +456,23 @@ void US_BufferGuiSelect::show_component( const QString& componentID, double conc
 DbgLv(1) << "shco: name conc unit" << name << sconc << unit
  << "id" << componentID;
    lw_buffer_comps->addItem( name + " (" + sconc + " " + unit + ")" );
+}
+
+// Show each cosed component for the current buffer
+void US_BufferGuiSelect::show_cosed_component( const QString& name, double conc, bool overlay )
+{
+   const QString unit  = QString( "mM" );
+   const QString sconc = QString::number( conc * 1000.0, 'f', 3 );
+
+   DbgLv( 1 ) << "shcosco: name conc unit" << name << sconc << unit << overlay;
+   if ( overlay )
+   {
+      lw_buffer_comps->addItem( name + " (" + sconc + " " + unit + ")" );
+   }
+   else
+   {
+      lw_cosed_comps->addItem( name + " (" + sconc + " " + unit + ")" );
+   }
 }
 
 // Read buffer information from the local disk. On failure the user is told
@@ -415,6 +546,12 @@ bool US_BufferGuiSelect::read_from_db( const QString& bufferID )
    {
       DbgLv( 1 ) << "BufS-rddb-bfid   comp0 nm,rng,un,id" << buffer->component[0].name << buffer->component[0].range
                  << buffer->component[0].unit << buffer->component[0].componentID;
+   }
+   if ( !buffer->cosed_component.isEmpty() )
+   {
+      DbgLv( 1 ) << "BufS-rddb-bfid   cosed_comp0 nm,conc,o,id" << buffer->cosed_component[0].name
+                 << buffer->cosed_component[0].conc << buffer->cosed_component[0].overlaying
+                 << buffer->cosed_component[0].componentID;
    }
    return true;
 }
@@ -568,8 +705,9 @@ void US_BufferGuiSelect::info_buffer( void )
    QString big_line( "" );
    int mxlch    = 0;
    int nspec    = buffer->extinction.keys().count();
-   qDebug() << "#NSPEC:  " << nspec;
+   DbgLv( 1 ) << "#NSPEC:  " << nspec;
    int ncomp    = buffer->component.count();
+   int          ncosedcomp = buffer->cosed_component.count();
    QFont tfont( QFont( US_Widgets::fixedFont().family(),
                        US_GuiSettings::fontSize() - 1 ) );
    QFontMetrics fmet( tfont );
@@ -593,6 +731,7 @@ void US_BufferGuiSelect::info_buffer( void )
    lines << tr( "Inputting Investigator:   " ) + buffer->person;
    lines << tr( "Spectrum pairs Count:     " ) + QString::number( nspec );
    lines << tr( "Components Count:         " ) + QString::number( ncomp );
+   lines << tr( "Cosedimenting Components Count: " ) + QString::number( ncosedcomp );
    lines << "";
 
    // Compose the sections on each component
@@ -623,6 +762,33 @@ void US_BufferGuiSelect::info_buffer( void )
       lines << "  " + tr( "Viscosity Coefficients:   " ) + vcoeffs;
       lines << "  " + tr( "Range:                    " ) + bcomp.range;
       lines << "  " + tr( "Gradient Forming:         " ) + sgradf;
+      lines << "";
+   }
+
+   // Compose the sections on each cosedimenting component
+   for ( int ii = 0; ii < ncosedcomp; ii++ )
+   {
+      const US_CosedComponent& bcomp = buffer->cosed_component[ii];
+      const QString            compx = tr( "%1 of %2" ).arg( ii + 1 ).arg( ncosedcomp );
+      const QString dcoeffs          = QString::number( bcomp.dens_coeff[0] ) + " " + QString::number( bcomp.dens_coeff[1] ) + " " +
+                              QString::number( bcomp.dens_coeff[2] ) + " " + QString::number( bcomp.dens_coeff[3] ) + " " +
+                              QString::number( bcomp.dens_coeff[4] ) + " " + QString::number( bcomp.dens_coeff[5] );
+      const QString vcoeffs = QString::number( bcomp.visc_coeff[0] ) + " " + QString::number( bcomp.visc_coeff[1] ) + " " +
+                              QString::number( bcomp.visc_coeff[2] ) + " " + QString::number( bcomp.visc_coeff[3] ) + " " +
+                              QString::number( bcomp.visc_coeff[4] ) + " " + QString::number( bcomp.visc_coeff[5] );
+      const QString concen  = QString::number( bcomp.conc * 1000.0 );
+      const QString o_layed = bcomp.overlaying ? tr( "Overlayed" ) : tr( "Not Overlayed" );
+
+      lines << "  " + tr( "Cosed Component index:           " ) + compx;
+      lines << "  " + tr( "Component ID:                    " ) + bcomp.componentID;
+      lines << "  " + tr( "Name:                            " ) + bcomp.name;
+      lines << "  " + tr( "Concentration:                   " ) + concen + " mM";
+      lines << "  " + tr( "Sedimentation Coefficient (s):   " ) + QString::number( bcomp.s_coeff, 'g', 5 );
+      lines << "  " + tr( "Diffusion Coeff (cm^2/s):        " ) + QString::number( bcomp.d_coeff, 'g', 5 );
+      lines << "  " + tr( "Vbar (cm^3/g):                   " ) + QString::number( bcomp.vbar, 'g', 5 );
+      lines << "  " + tr( "Start condition:                 " ) + o_layed;
+      lines << "  " + tr( "Density Coefficients:            " ) + dcoeffs;
+      lines << "  " + tr( "Viscosity Coefficients:          " ) + vcoeffs;
       lines << "";
    }
 
@@ -690,7 +856,7 @@ DbgLv(1) << "BufS-info values" << buffer->extinction.values();
 // Display a spectrum dialog for list/manage
 void US_BufferGuiSelect::spectrum( void )
 {
-   qDebug() << buffer->extinction;
+   DbgLv( 1 ) << buffer->extinction;
 
    if ( buffer->extinction.isEmpty() )
    {
@@ -1004,6 +1170,9 @@ void US_BufferGuiSelect::reject( void )
 void US_BufferGuiSelect::reset()
 {
    lw_buffer_comps->clear();
+   lw_cosed_comps->clear();
+   lw_cosed_comps->setEnabled( false );
+   bn_bcomps->setText( tr( "Buffer Components" ) );
    lw_buffer_list ->setCurrentRow( -1 );
    lb_buffer_state      ->clear();
    le_density     ->setText( "" );
@@ -1049,176 +1218,405 @@ void US_BufferGuiSelect::set_temp20()
 }
 
 // New Buffer panel
-US_BufferGuiNew::US_BufferGuiNew( int *invID, int *select_db_disk,
-      US_Buffer *tmp_buffer ) : US_Widgets()
+US_BufferGuiNew::US_BufferGuiNew( int* invID, int* select_db_disk, US_Buffer* tmp_buffer ) :
+    US_Widgets(),
+    personID( invID ),
+    db_or_disk( select_db_disk ),
+    from_db( ( *db_or_disk ) == 1 ),
+    dbg_level( US_Settings::us_debug() ),
+    buffer( tmp_buffer ),
+    cosed( false ),
+    new_buffer_in_progress( false ),
+    main( nullptr ),
+    pb_accept( nullptr ),
+    pb_spectrum( nullptr ),
+    lb_bselect( nullptr ),
+    lb_density( nullptr ),
+    lb_viscos( nullptr ),
+    lb_bselect_name( nullptr ),
+    le_descrip( nullptr ),
+    le_concen( nullptr ),
+    le_cosed_name( nullptr ),
+    le_density( nullptr ),
+    le_viscos( nullptr ),
+    le_ph( nullptr ),
+    le_compress( nullptr ),
+    ck_manual( nullptr ),
+    pb_cosed( nullptr ),
+    sl_temp( nullptr ),
+    lw_allcomps( nullptr ),
+    lw_bufcomps( nullptr ),
+    lw_upper_cosedcomps( nullptr ),
+    lw_lower_cosedcomps( nullptr )
 {
-   buffer     = tmp_buffer;
-   personID   = invID;
-   db_or_disk = select_db_disk;
-   from_db    = ( (*db_or_disk) == 1 );
-   dbg_level  = US_Settings::us_debug();
+   pb_cosed = us_pushbutton( tr( "Switch to cosedimenting buffer dialog" ) );
 
-   QGridLayout* main = new QGridLayout( this );
-   main->setSpacing         ( 2 );
-   main->setContentsMargins ( 2, 2, 2, 2 );
+   connect( pb_cosed, &QPushButton::clicked, this, &US_BufferGuiNew::toggle_cosed_mode );
+   connect( this, &US_BufferGuiNew::use_db, this, &US_BufferGuiNew::update_db_disk );
 
-   QPushButton* pb_cancel   = us_pushbutton( tr( "Cancel" ) );
-   pb_accept                = us_pushbutton( tr( "Accept" ) );
-   pb_spectrum               = us_pushbutton( tr( "Enter Spectrum" ) );
-   QPushButton* pb_help     = us_pushbutton( tr( "Help" ) );
-   QPushButton *pb_new_bcomp = us_pushbutton("Create new");
-   pb_new_bcomp -> hide(); // disabled - see issue # 275
-   
-   QGridLayout* lo_manual   = us_checkbox(
-         tr( "Manual unadjusted Density and Viscosity" ), ck_manual );
+   buildLayout( false );
+}
 
-   QLabel* bn_newbuf   = us_banner( tr( "Specify a new buffer to add" ), -1 );
-   QLabel* lb_descrip  = us_label( tr( "Description:" ) );
-   lb_bselect          = us_label( tr( "Please enter the concentration of\n"
-                                       " (component) in mM:" ) );
-   QLabel* bn_allcomps = us_banner( tr( "Click on item to select" ), -2 );
-   QLabel* bn_bufcomps = us_banner( tr( "Double-click an item to remove" ), -2);
-   lb_density  = us_label( tr( "Density (20" ) + DEGC
-                                 + tr( ", g/cm<sup>3</sup>):" ) );
-   lb_viscos   = us_label( tr( "Viscosity (20" ) + DEGC
-                                 + tr( ", cP):" ) );
-   QLabel* lb_ph       = us_label( tr( "pH:" ) );
-   QLabel* lb_compress = us_label( tr( "Compressibility:" ) );
-
-   QLabel* lb_temperature = us_label( tr( "Temperature:" ) );
-   lb_temperature->setAlignment(Qt::AlignLeft);
-   sl_temp = new QSlider(Qt::Horizontal);
-   sl_temp->setMinimum(1);
-   sl_temp->setMaximum(50);
-   sl_temp->setSingleStep(1);
-   sl_temp->setValue(20);
-   QPushButton* pb_temp20C = us_pushbutton( tr ( "Reset Temperature" ) );
-   QHBoxLayout* lo_temp = new QHBoxLayout();
-   lo_temp->addWidget(lb_temperature);
-   lo_temp->addWidget(sl_temp);
-   lo_temp->addWidget(pb_temp20C);
-
-   le_descrip          = us_lineedit( "" );
-   le_descrip->setAccessibleName( tr( "Description" ) );
-   lb_descrip->setBuddy( le_descrip );
-   le_concen           = us_lineedit( "" );
-   le_concen->setAccessibleName( tr( "Component Concentration" ) );
-   le_density          = us_lineedit( "" );
-   le_density->setAccessibleName( tr( "Density" ) );
-   lb_density->setBuddy( le_density );
-   le_viscos           = us_lineedit( "" );
-   le_viscos->setAccessibleName( tr( "Viscosity" ) );
-   lb_viscos->setBuddy( le_viscos );
-   le_ph               = us_lineedit( "7.0000" );
-   le_ph->setAccessibleName( tr( "pH" ) );
-   lb_ph->setBuddy( le_ph );
-   le_compress         = us_lineedit( "0.0000e+0" );
-   le_compress->setAccessibleName( tr( "Compressibility" ) );
-   lb_compress->setBuddy( le_compress );
-
-   lw_allcomps         = us_listwidget();
-   lw_allcomps->setAccessibleName( tr( "Available Components" ) );
-   lw_bufcomps         = us_listwidget();
-   lw_bufcomps->setAccessibleName( tr( "Buffer Components" ) );
-
-
-   QPalette upal       = lb_bselect->palette();
-   upal.setColor( QPalette::WindowText, Qt::red );
-   lb_bselect ->setPalette( upal );
-
-   bn_newbuf  ->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-   bn_allcomps->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-   bn_bufcomps->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-
-   pb_accept  ->setEnabled       ( false );
-   lw_allcomps->setSortingEnabled( true );
-   lw_bufcomps->setSortingEnabled( true );
-
-   us_setReadOnly( le_density,  true  );
-   us_setReadOnly( le_viscos,   true  );
-   us_setReadOnly( le_ph,       false );
-   us_setReadOnly( le_compress, false );
-
-
-   int row = 0;
-   main->addWidget( bn_newbuf,       row++, 0, 1, 8 );
-   main->addWidget( lb_descrip,      row,   0, 1, 1 );
-   main->addWidget( le_descrip,      row++, 1, 1, 7 );
-   main->addWidget( pb_cancel,       row,   4, 1, 2 );
-   main->addWidget( pb_accept,       row++, 6, 1, 2 );
-   main->addWidget( lb_bselect,      row,   0, 2, 4 );
-   main->addWidget( pb_spectrum,     row,   4, 1, 2 );
-   main->addWidget( pb_help,         row++, 6, 1, 2 );
-   main->addWidget( le_concen,       row++, 4, 1, 4 );
-
-   if ( false && US_Settings::us_inv_level()>1){ // "create new" disabled - see issue #275
-         main->addWidget(bn_allcomps, row, 0, 1, 3);
-         main->addWidget(pb_new_bcomp,row, 3,1,1);
-         connect(pb_new_bcomp, &QAbstractButton::clicked, this, &US_BufferGuiNew::create_new_buffer_component);
+void US_BufferGuiNew::populateAllComps( void )
+{
+   if ( lw_allcomps == nullptr )
+   {
+      return;
    }
-   else{
-         main->addWidget(bn_allcomps, row, 0, 1, 4);
-   }
-   main->addWidget( bn_bufcomps,     row++, 4, 1, 4 );
-   main->addWidget( lw_allcomps,     row,   0, 5, 4 );
-   main->addWidget( lw_bufcomps,     row,   4, 5, 4 );
-   row    += 5;
-   main->addLayout( lo_manual,       row++, 0, 1, 8 );
-   main->addLayout( lo_temp,         row++, 0, 1, 8 );
-   main->addWidget( lb_density,      row,   0, 1, 2 );
-   main->addWidget( le_density,      row,   2, 1, 2 );
-   main->addWidget( lb_ph,           row,   4, 1, 2 );
-   main->addWidget( le_ph,           row++, 6, 1, 2 );
-   main->addWidget( lb_viscos,       row,   0, 1, 2 );
-   main->addWidget( le_viscos,       row,   2, 1, 2 );
-   main->addWidget( lb_compress,     row,   4, 1, 2 );
-   main->addWidget( le_compress,     row,   6, 1, 2 );
-
-
    QStringList keys = component_list.keys();
    std::sort( keys.begin(), keys.end() );
+   lw_allcomps->clear();
 
+   for ( int ii = 0; ii < keys.size(); ii++ )
+   {
+      const QString            key   = keys[ii];
+      const US_BufferComponent bcomp = component_list[key];
+      const QString            sitem = bcomp.name + " (" + bcomp.range + ")";
+      new QListWidgetItem( sitem, lw_allcomps, key.toInt() );
+   }
+   new QListWidgetItem( "Water (H2O)", lw_allcomps, -1 );
+   DbgLv( 1 ) << "BufN:SL: populateAllComps   lw_allcomps rebuilt";
+}
 
-   connect( le_descrip,  &QLineEdit::editingFinished,
-            this,        &US_BufferGuiNew::new_description );
-   connect( le_concen,   &QLineEdit::editingFinished,
-            this,        &US_BufferGuiNew::add_component );
-   connect( lw_allcomps, &QListWidget::itemSelectionChanged,
-            this,        &US_BufferGuiNew::select_bcomp );
-   connect( lw_allcomps, &QListWidget::itemDoubleClicked,
-           this,        &US_BufferGuiNew::select_water );
-   connect( lw_bufcomps, &QListWidget::itemDoubleClicked,
-            this,        &US_BufferGuiNew::remove_bcomp );
-   connect( le_density,  &QLineEdit::editingFinished, 
-            this,        &US_BufferGuiNew::density );
-   connect( le_viscos,   &QLineEdit::editingFinished, 
-            this,        &US_BufferGuiNew::viscosity );
-   connect( le_ph,       &QLineEdit::editingFinished, 
-            this,        &US_BufferGuiNew::ph );
-   connect( le_compress, &QLineEdit::editingFinished, 
-            this,        &US_BufferGuiNew::compressibility );
-   connect( ck_manual, &QAbstractButton::toggled, this, &US_BufferGuiNew::manual_flag );
+void US_BufferGuiNew::buildLayout( bool cosedMode, const QString& bufferName )
+{
+   for ( QWidget* w : findChildren<QWidget*>() )
+   {
+      if ( w != pb_cosed )
+      {
+         w->disconnect( this );
+      }
+   }
 
-   connect( pb_spectrum, &QAbstractButton::clicked,
-            this,        &US_BufferGuiNew::spectrum_class );
+   if ( main != nullptr )
+   {
+      clearLayout( main, pb_cosed );
+      delete main;
+      main = nullptr;
+   }
 
-   connect( pb_help,     &QAbstractButton::clicked,
-            this,        &US_BufferGuiNew::help );
-   connect( pb_cancel,   &QAbstractButton::clicked,
-            this,        &US_BufferGuiNew::newCanceled );
-   connect( pb_accept,   &QAbstractButton::clicked,
-            this,        &US_BufferGuiNew::newAccepted );
-   connect( this,        &US_BufferGuiNew::use_db,
-           this,        &US_BufferGuiNew::update_db_disk );
-   connect( sl_temp, &QAbstractSlider::valueChanged, this, &US_BufferGuiNew::calc_visc_dent_temp );
-   connect( pb_temp20C, &QAbstractButton::clicked, this, &US_BufferGuiNew::set_temp20 );
+   pb_accept           = nullptr;
+   pb_spectrum         = nullptr;
+   lb_bselect          = nullptr;
+   lb_density          = nullptr;
+   lb_viscos           = nullptr;
+   lb_bselect_name     = nullptr;
+   le_descrip          = nullptr;
+   le_concen           = nullptr;
+   le_cosed_name       = nullptr;
+   le_density          = nullptr;
+   le_viscos           = nullptr;
+   le_ph               = nullptr;
+   le_compress         = nullptr;
+   ck_manual           = nullptr;
+   sl_temp             = nullptr;
+   lw_allcomps         = nullptr;
+   lw_bufcomps         = nullptr;
+   lw_upper_cosedcomps = nullptr;
+   lw_lower_cosedcomps = nullptr;
+
+   main = new QGridLayout( this );
+   main->setSpacing( 2 );
+   main->setContentsMargins( 2, 2, 2, 2 );
+
+   pb_cosed->setText( cosedMode ? tr( "Switch to normal buffer dialog" ) : tr( "Switch to cosedimenting buffer dialog" ) );
+
+   QPushButton* pb_cancel  = us_pushbutton( tr( "Cancel" ) );
+   pb_accept               = us_pushbutton( tr( "Accept" ) );
+   pb_spectrum             = us_pushbutton( tr( "Enter Spectrum" ) );
+   QPushButton* pb_help    = us_pushbutton( tr( "Help" ) );
+   QLabel*      lb_descrip = us_label( tr( "Description:" ) );
+   QLabel*      bn_general = us_banner( tr( "General" ) );
+   le_descrip              = us_lineedit( bufferName );
+   le_descrip->setAccessibleName( tr( "Description" ) );
+   lb_descrip->setBuddy( le_descrip );
+   le_concen = us_lineedit( "" );
+   le_concen->setAccessibleName( tr( "Component Concentration" ) );
+   bn_general->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+
+   if ( cosedMode )
+   {
+      cosed                     = true;
+      QPushButton* pb_new_upper = us_pushbutton( tr( "New Component" ) );
+      QPushButton* pb_new_lower = us_pushbutton( tr( "New Component" ) );
+      QLabel*      bn_newbuf    = us_banner( tr( "Specify a new cosedimenting buffer" ), -1 );
+      lb_bselect_name           = us_label( tr( "Please enter the name of\nthe new component:" ) );
+      le_cosed_name             = us_lineedit( "" );
+      le_cosed_name->setAccessibleName( tr( "Cosedimenting Component Name" ) );
+      lb_bselect                   = us_label( tr( "Please enter the concentration of\nthe new component in mM:" ) );
+      QLabel* bn_upper_cosed_comps = us_banner( tr( "Click on item to select, Double-click an item to remove" ), -2 );
+      QLabel* bn_lower_cosed_comps = us_banner( tr( "Click on item to select, Double-click an item to remove" ), -2 );
+      QLabel* bn_upper_cosed       = us_banner( tr( "Overlaying cosedimenting Components" ) );
+      QLabel* bn_lower_cosed       = us_banner( tr( "Cosedimenting Components" ) );
+      lw_upper_cosedcomps          = us_listwidget();
+      lw_upper_cosedcomps->setAccessibleName( tr( "Upper Cosedimenting Components" ) );
+      lw_lower_cosedcomps = us_listwidget();
+      lw_lower_cosedcomps->setAccessibleName( tr( "Lower Cosedimenting Components" ) );
+
+      QPalette upal = lb_bselect->palette();
+      upal.setColor( QPalette::WindowText, Qt::red );
+      lb_bselect->setPalette( upal );
+      lb_bselect_name->setPalette( upal );
+
+      bn_newbuf->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+      bn_lower_cosed->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+      bn_lower_cosed_comps->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+      bn_upper_cosed->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+      bn_upper_cosed_comps->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+
+      pb_accept->setEnabled( false );
+      lw_upper_cosedcomps->setSortingEnabled( true );
+      lw_lower_cosedcomps->setSortingEnabled( true );
+
+      int row = 0;
+      main->addWidget( bn_newbuf, row++, 0, 1, 8 );
+      main->addWidget( lb_descrip, row, 0, 1, 1 );
+      main->addWidget( le_descrip, row++, 1, 1, 7 );
+      main->addWidget( bn_general, row++, 0, 1, 8 );
+      main->addWidget( pb_cancel, row, 0, 1, 2 );
+      main->addWidget( pb_accept, row, 2, 1, 2 );
+      main->addWidget( pb_help, row, 4, 1, 2 );
+      main->addWidget( pb_spectrum, row++, 6, 1, 2 );
+      main->addWidget( pb_cosed, row++, 0, 1, 4 );
+      main->addWidget( lb_bselect_name, row++, 0, 2, 4 );
+      main->addWidget( le_cosed_name, row++, 4, 1, 4 );
+      main->addWidget( lb_bselect, row++, 0, 2, 4 );
+      main->addWidget( le_concen, row++, 4, 1, 4 );
+      main->addWidget( bn_upper_cosed, row++, 0, 1, 8 );
+      main->addWidget( bn_upper_cosed_comps, row, 0, 1, 6 );
+      main->addWidget( pb_new_upper, row++, 6, 1, 2 );
+      main->addWidget( lw_upper_cosedcomps, row, 0, 3, 8 );
+      row += 3;
+      main->addWidget( bn_lower_cosed, row++, 0, 1, 8 );
+      main->addWidget( bn_lower_cosed_comps, row, 0, 1, 6 );
+      main->addWidget( pb_new_lower, row++, 6, 1, 2 );
+      main->addWidget( lw_lower_cosedcomps, row, 0, 3, 8 );
+
+      chainTabOrder( { le_descrip,
+                       pb_cancel,
+                       pb_accept,
+                       pb_help,
+                       pb_spectrum,
+                       pb_cosed,
+                       le_cosed_name,
+                       le_concen,
+                       pb_new_upper,
+                       lw_upper_cosedcomps,
+                       pb_new_lower,
+                       lw_lower_cosedcomps } );
+
+      connect( le_descrip, &QLineEdit::editingFinished, this, &US_BufferGuiNew::new_description );
+      connect( pb_new_lower, &QAbstractButton::clicked, this, &US_BufferGuiNew::add_lower_cosed_component );
+      connect( pb_new_upper, &QAbstractButton::clicked, this, &US_BufferGuiNew::add_upper_cosed_component );
+      connect( lw_upper_cosedcomps, &QListWidget::itemDoubleClicked, this, &US_BufferGuiNew::remove_cosedcomp );
+      connect( lw_lower_cosedcomps, &QListWidget::itemDoubleClicked, this, &US_BufferGuiNew::remove_cosedcomp );
+      connect( pb_help, &QAbstractButton::clicked, this, &US_BufferGuiNew::help );
+      connect( pb_cancel, &QAbstractButton::clicked, this, &US_BufferGuiNew::newCanceled );
+      connect( pb_accept, &QAbstractButton::clicked, this, &US_BufferGuiNew::newAccepted );
+      connect( pb_spectrum, &QAbstractButton::clicked, this, &US_BufferGuiNew::spectrum_class );
+   }
+   else
+   {
+      cosed                  = false;
+      QGridLayout* lo_manual = us_checkbox( tr( "Manual unadjusted Density and Viscosity" ), ck_manual );
+      QLabel*      bn_newbuf = us_banner( tr( "Specify a new buffer to add" ), -1 );
+      lb_bselect             = us_label( tr( "Please enter the concentration of\n (component) in mM:" ) );
+      QLabel* bn_allcomps    = us_banner( tr( "Click on item to select" ), -2 );
+      QLabel* bn_bufcomps    = us_banner( tr( "Double-click an item to remove" ), -2 );
+      lb_density             = us_label( tr( "Density (20" ) + DEGC + tr( ", g/cm<sup>3</sup>):" ) );
+      lb_viscos              = us_label( tr( "Viscosity (20" ) + DEGC + tr( ", cP):" ) );
+      QLabel* lb_ph          = us_label( tr( "pH:" ) );
+      QLabel* lb_compress    = us_label( tr( "Compressibility:" ) );
+
+      QLabel* lb_temperature = us_label( tr( "Temperature:" ) );
+      lb_temperature->setAlignment( Qt::AlignLeft );
+      sl_temp = new QSlider( Qt::Horizontal );
+      sl_temp->setMinimum( 1 );
+      sl_temp->setMaximum( 50 );
+      sl_temp->setSingleStep( 1 );
+      sl_temp->setValue( 20 );
+      QPushButton* pb_temp20C = us_pushbutton( tr( "Reset Temperature" ) );
+      QHBoxLayout* lo_temp    = new QHBoxLayout();
+      lo_temp->addWidget( lb_temperature );
+      lo_temp->addWidget( sl_temp );
+      lo_temp->addWidget( pb_temp20C );
+      QLabel* bn_buffer = us_banner( tr( "Buffer Components" ) );
+
+      le_density = us_lineedit( "" );
+      le_density->setAccessibleName( tr( "Density" ) );
+      lb_density->setBuddy( le_density );
+      le_viscos = us_lineedit( "" );
+      le_viscos->setAccessibleName( tr( "Viscosity" ) );
+      lb_viscos->setBuddy( le_viscos );
+      le_ph = us_lineedit( QString::number( buffer->pH, 'f', 4 ) );
+      le_ph->setAccessibleName( tr( "pH" ) );
+      lb_ph->setBuddy( le_ph );
+      le_compress = us_lineedit( QString::number( buffer->compressibility, 'e', 4 ) );
+      le_compress->setAccessibleName( tr( "Compressibility" ) );
+      lb_compress->setBuddy( le_compress );
+
+      lw_allcomps = us_listwidget();
+      lw_allcomps->setAccessibleName( tr( "Available Components" ) );
+      lw_bufcomps = us_listwidget();
+      lw_bufcomps->setAccessibleName( tr( "Buffer Components" ) );
+
+      QPalette upal = lb_bselect->palette();
+      upal.setColor( QPalette::WindowText, Qt::red );
+      lb_bselect->setPalette( upal );
+
+      bn_newbuf->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+      bn_allcomps->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+      bn_bufcomps->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+      bn_buffer->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+
+      pb_accept->setEnabled( false );
+      lw_allcomps->setSortingEnabled( true );
+      lw_bufcomps->setSortingEnabled( true );
+
+      us_setReadOnly( le_density, true );
+      us_setReadOnly( le_viscos, true );
+      us_setReadOnly( le_ph, false );
+      us_setReadOnly( le_compress, false );
+
+      int row = 0;
+      main->addWidget( bn_newbuf, row++, 0, 1, 8 );
+      main->addWidget( lb_descrip, row, 0, 1, 1 );
+      main->addWidget( le_descrip, row++, 1, 1, 7 );
+      main->addWidget( bn_general, row++, 0, 1, 8 );
+      main->addWidget( pb_cosed, row, 0, 1, 4 );
+      main->addWidget( pb_cancel, row, 4, 1, 2 );
+      main->addWidget( pb_accept, row++, 6, 1, 2 );
+      main->addLayout( lo_manual, row, 0, 1, 2 );
+      main->addWidget( pb_spectrum, row, 4, 1, 2 );
+      main->addWidget( pb_help, row++, 6, 1, 2 );
+      main->addLayout( lo_temp, row++, 0, 1, 8 );
+      main->addWidget( lb_density, row, 0, 1, 2 );
+      main->addWidget( le_density, row, 2, 1, 2 );
+      main->addWidget( lb_ph, row, 4, 1, 2 );
+      main->addWidget( le_ph, row++, 6, 1, 2 );
+      main->addWidget( lb_viscos, row, 0, 1, 2 );
+      main->addWidget( le_viscos, row, 2, 1, 2 );
+      main->addWidget( lb_compress, row, 4, 1, 2 );
+      main->addWidget( le_compress, row++, 6, 1, 2 );
+      main->addWidget( lb_bselect, row, 0, 1, 4 );
+      main->addWidget( le_concen, row++, 4, 1, 4 );
+      main->addWidget( bn_buffer, row++, 0, 1, 8 );
+
+      if ( false && US_Settings::us_inv_level() > 1 )
+      { // "create new" disabled - see issue #275
+         QPushButton* pb_new_bcomp = us_pushbutton( "Create new" );
+         main->addWidget( bn_allcomps, row, 0, 1, 3 );
+         main->addWidget( pb_new_bcomp, row, 3, 1, 1 );
+         connect( pb_new_bcomp, &QAbstractButton::clicked, this, &US_BufferGuiNew::create_new_buffer_component );
+      }
+      else
+      {
+         main->addWidget( bn_allcomps, row, 0, 1, 4 );
+      }
+      main->addWidget( bn_bufcomps, row++, 4, 1, 4 );
+      main->addWidget( lw_allcomps, row, 0, 5, 4 );
+      main->addWidget( lw_bufcomps, row, 4, 5, 4 );
+
+      chainTabOrder( { le_descrip,
+                       pb_cosed,
+                       pb_cancel,
+                       pb_accept,
+                       ck_manual,
+                       pb_spectrum,
+                       pb_help,
+                       sl_temp,
+                       pb_temp20C,
+                       le_density,
+                       le_ph,
+                       le_viscos,
+                       le_compress,
+                       le_concen,
+                       lw_allcomps,
+                       lw_bufcomps } );
+
+      connect( le_descrip, &QLineEdit::editingFinished, this, &US_BufferGuiNew::new_description );
+      connect( le_concen, &QLineEdit::editingFinished, this, &US_BufferGuiNew::add_component );
+      connect( lw_allcomps, &QListWidget::itemSelectionChanged, this, &US_BufferGuiNew::select_bcomp );
+      connect( lw_allcomps, &QListWidget::itemDoubleClicked, this, &US_BufferGuiNew::select_water );
+      connect( lw_bufcomps, &QListWidget::itemDoubleClicked, this, &US_BufferGuiNew::remove_bcomp );
+      connect( le_density, &QLineEdit::editingFinished, this, &US_BufferGuiNew::density );
+      connect( le_viscos, &QLineEdit::editingFinished, this, &US_BufferGuiNew::viscosity );
+      connect( le_ph, &QLineEdit::editingFinished, this, &US_BufferGuiNew::ph );
+      connect( le_compress, &QLineEdit::editingFinished, this, &US_BufferGuiNew::compressibility );
+      connect( ck_manual, &QAbstractButton::toggled, this, &US_BufferGuiNew::manual_flag );
+      connect( pb_spectrum, &QAbstractButton::clicked, this, &US_BufferGuiNew::spectrum_class );
+      connect( pb_help, &QAbstractButton::clicked, this, &US_BufferGuiNew::help );
+      connect( pb_cancel, &QAbstractButton::clicked, this, &US_BufferGuiNew::newCanceled );
+      connect( pb_accept, &QAbstractButton::clicked, this, &US_BufferGuiNew::newAccepted );
+      connect( sl_temp, &QAbstractSlider::valueChanged, this, &US_BufferGuiNew::calc_visc_dent_temp );
+      connect( pb_temp20C, &QAbstractButton::clicked, this, &US_BufferGuiNew::set_temp20 );
+
+      populateAllComps();
+   }
+}
+
+void US_BufferGuiNew::toggle_cosed_mode()
+{
+   const bool target_cosed = !cosed;
+   DbgLv( 1 ) << "called toggle_cosed_mode" << target_cosed;
+
+   const bool has_components = !buffer->component.isEmpty() || !buffer->cosed_component.isEmpty() ||
+                               ( lw_bufcomps != nullptr && lw_bufcomps->count() > 0 ) ||
+                               ( lw_upper_cosedcomps != nullptr && lw_upper_cosedcomps->count() > 0 ) ||
+                               ( lw_lower_cosedcomps != nullptr && lw_lower_cosedcomps->count() > 0 );
+   if ( has_components )
+   {
+      const QMessageBox::StandardButton answer =
+         QMessageBox::question( this,
+                                tr( "Switch Buffer Dialog Mode?" ),
+                                tr( "Switching to the %1 clears all entered components. Do you want to continue?" )
+                                   .arg( target_cosed ? tr( "cosedimenting buffer dialog" ) : tr( "normal buffer dialog" ) ),
+                                QMessageBox::Yes | QMessageBox::No,
+                                QMessageBox::No );
+      if ( answer != QMessageBox::Yes )
+      {
+         return;
+      }
+   }
+
+   const QString buffer_name = le_descrip != nullptr ? le_descrip->text() : QString();
+   buffer->description       = buffer_name;
+   buffer->component.clear();
+   buffer->componentIDs.clear();
+   buffer->concentration.clear();
+   buffer->cosed_component.clear();
+   buffer->cosed_componentIDs.clear();
+   buffer->manual = false;
+   if ( lw_bufcomps != nullptr )
+   {
+      lw_bufcomps->clear();
+   }
+   if ( lw_upper_cosedcomps != nullptr )
+   {
+      lw_upper_cosedcomps->clear();
+   }
+   if ( lw_lower_cosedcomps != nullptr )
+   {
+      lw_lower_cosedcomps->clear();
+   }
+   if ( target_cosed )
+   {
+      buffer->compressibility = 0.0;
+   }
+   buildLayout( target_cosed, buffer_name );
 }
 
 // Slot when the DB-local state is changed from US_BufferGuiSetting
 void US_BufferGuiNew::update_db_disk ( bool state )
 {
    component_list.clear();
-   from_db = state;
+   new_buffer_in_progress = false;
+   from_db                = state;
+}
+
+void US_BufferGuiNew::setNewBufferInProgress( bool inProgress )
+{
+   new_buffer_in_progress = inProgress;
 }
 
 // Slot for change to New panel
@@ -1261,46 +1659,106 @@ void US_BufferGuiNew::init_buffer( void )
       }
 
       DbgLv( 1 ) << "BufN:SL: init_buffer  comps" << component_list.size();
-      QStringList keys = component_list.keys();
-      std::sort( keys.begin(), keys.end() );
-      lw_allcomps->clear();
-
-      for ( int ii = 0; ii < keys.size(); ii++ )
-      {
-         QString            key   = keys[ii];
-         US_BufferComponent bcomp = component_list[key];
-
-         QString            sitem = bcomp.name + " (" + bcomp.range + ")";
-
-         // Insert the buffer component with it's key
-         new QListWidgetItem( sitem, lw_allcomps, key.toInt() );
-      }
-      new QListWidgetItem( "Water (H2O)", lw_allcomps, -1 );
-      DbgLv( 1 ) << "BufN:SL: init_buffer   lw_allcomps rebuilt";
+      populateAllComps();
    }
 
-   // Coming (back) into New panel, all should be cleared
-   lw_bufcomps->clear();
-   le_descrip ->setText( "" );
-   le_concen  ->setText( "" );
-   le_density ->setText( "" );
-   le_viscos  ->setText( "" );
-   le_ph      ->setText( "7.0000" );
-   le_compress->setText( "0.0000e+0" );
-   pb_accept  ->setEnabled( false );
-   pb_spectrum->setEnabled( false );
+   if ( new_buffer_in_progress )
+   {
+      return;
+   }
 
-   buffer->person       = "";
-   buffer->bufferID     = "";
-   buffer->GUID         = "";
-   buffer->description  = "";
-   buffer->component    .clear();
-   buffer->componentIDs .clear();
+   new_buffer_in_progress = true;
+   pendingGUID.clear();
+
+   // Coming (back) into New panel, all should be cleared
+   if ( lw_bufcomps != nullptr )
+   {
+      lw_bufcomps->clear();
+   }
+   if ( lw_upper_cosedcomps != nullptr )
+   {
+      lw_upper_cosedcomps->clear();
+   }
+   if ( lw_lower_cosedcomps != nullptr )
+   {
+      lw_lower_cosedcomps->clear();
+   }
+   if ( le_cosed_name != nullptr )
+   {
+      le_cosed_name->setText( "" );
+   }
+   le_descrip->setText( "" );
+   le_concen->setText( "" );
+   if ( ck_manual != nullptr )
+   {
+      const QSignalBlocker blocker( ck_manual );
+      ck_manual->setChecked( false );
+   }
+   if ( le_density != nullptr )
+   {
+      us_setReadOnly( le_density, true );
+      le_density->setText( "" );
+   }
+   if ( le_viscos != nullptr )
+   {
+      us_setReadOnly( le_viscos, true );
+      le_viscos->setText( "" );
+   }
+
+   buffer->person                  = "";
+   buffer->bufferID                = "";
+   buffer->GUID                    = "";
+   buffer->description             = "";
+   buffer->pH                      = WATER_PH;
+   buffer->compressibility         = 0.0;
+   buffer->density                 = DENS_20W;
+   buffer->viscosity               = VISC_20W;
+   buffer->manual                  = false;
+   buffer->replace_spectrum        = false;
+   buffer->new_or_changed_spectrum = false;
+   buffer->component.clear();
+   buffer->componentIDs.clear();
    buffer->concentration.clear();
    buffer->cosed_component.clear();
    buffer->cosed_componentIDs.clear();
    buffer->extinction.clear();
-   sl_temp->setValue(20);
+   buffer->refraction.clear();
+   buffer->fluorescence.clear();
+
+   if ( le_ph != nullptr )
+   {
+      le_ph->setText( QString::number( buffer->pH, 'f', 4 ) );
+   }
+   if ( le_compress != nullptr )
+   {
+      le_compress->setText( QString::number( buffer->compressibility, 'e', 4 ) );
+   }
+   pb_accept->setEnabled( false );
+   pb_spectrum->setEnabled( false );
+   if ( sl_temp != nullptr )
+   {
+      const QSignalBlocker blocker( sl_temp );
+      sl_temp->setValue( 20 );
+      if ( lb_density != nullptr )
+      {
+         lb_density->setText( tr( "Density (20" ) + DEGC + tr( ", g/cm<sup>3</sup>):" ) );
+      }
+      if ( lb_viscos != nullptr )
+      {
+         lb_viscos->setText( tr( "Viscosity (20" ) + DEGC + tr( ", cP):" ) );
+      }
+   }
+}
+
+bool US_BufferGuiNew::can_accept()
+{
+   if ( cosed )
+   {
+      return !le_descrip->text().isEmpty() && ( ( lw_upper_cosedcomps != nullptr && lw_upper_cosedcomps->count() > 0 ) ||
+                                                ( lw_lower_cosedcomps != nullptr && lw_lower_cosedcomps->count() > 0 ) );
+   }
+   return !le_descrip->text().isEmpty() && le_density != nullptr && !le_density->text().isEmpty() && le_viscos != nullptr &&
+          !le_viscos->text().isEmpty();
 }
 
 // Slot to capture new buffer description
@@ -1310,11 +1768,9 @@ DbgLv(1) << "BufN:SL: new_description()";
    buffer->description = le_descrip->text();
 DbgLv(1) << "BufN:SL: new_desc:" << buffer->description;
 
-   bool can_accept = ( !le_descrip->text().isEmpty()  &&
-                       !le_density->text().isEmpty()  &&
-                       !le_viscos ->text().isEmpty() );
-   pb_accept  ->setEnabled( can_accept );
-   pb_spectrum  ->setEnabled( can_accept );
+bool can_accept = this->can_accept();
+pb_accept->setEnabled( can_accept );
+pb_spectrum->setEnabled( can_accept );
 }
 
 // Slot to select water as buffer
@@ -1337,6 +1793,14 @@ void US_BufferGuiNew::select_water( QListWidgetItem* item )
    buffer->concentration.clear();
    buffer->cosed_component.clear();
    buffer->cosed_componentIDs.clear();
+   if ( lw_upper_cosedcomps != nullptr )
+   {
+      lw_upper_cosedcomps->clear();
+   }
+   if ( lw_lower_cosedcomps != nullptr )
+   {
+      lw_lower_cosedcomps->clear();
+   }
    buffer->density = DENS_20W;
    buffer->viscosity = VISC_20W;
    buffer->manual = ck_manual->isChecked();
@@ -1354,15 +1818,22 @@ DbgLv(1) << "BufN:SL: add_component()";
       US_Notify::warning( this, tr( "Warning!" ), tr( "Please remove the water component before choosing any other components!" ) );
       return;
    }
-   double concen   = le_concen->text().toDouble();
+   bool   ok     = false;
+   double concen = le_concen->text().toDouble( &ok );
 
    le_concen->setText( "" );
 
-   if ( concen == 0.0 )
+   if ( !ok || !std::isfinite( concen ) || concen == 0.0 )
+   {
       return;
+   }
 
    // Get selected component
    QListWidgetItem* item    = lw_allcomps->currentItem();
+   if ( item == nullptr || item->type() < 0 )
+   {
+      return;
+   }
    QString compID  = QString::number( item->type() );
    US_BufferComponent bcomp = component_list[ compID ];
 DbgLv(1) << "BufN:SL: adco:" << item->text();
@@ -1436,12 +1907,96 @@ DbgLv(1) << "BufN:SL: adco:   concen" << concen << "newitem" << entext;
    recalc_density();
    recalc_viscosity();
 
-   bool can_accept = ( !le_descrip->text().isEmpty()  &&
-                       !le_density->text().isEmpty()  &&
-                       !le_viscos ->text().isEmpty() );
+   bool can_accept = this->can_accept();
    pb_accept->setEnabled( can_accept );
    pb_spectrum->setEnabled( can_accept );
    calc_visc_dent_temp();
+}
+
+void US_BufferGuiNew::add_upper_cosed_component()
+{
+   add_cosed_component( true );
+}
+
+void US_BufferGuiNew::add_lower_cosed_component()
+{
+   add_cosed_component( false );
+}
+
+// Slot for entry of concentration to complete add-component
+void US_BufferGuiNew::add_cosed_component( bool overlaying )
+{
+   DbgLv( 1 ) << "BufN:SL: add_cosed_component()";
+   if ( le_concen == nullptr || le_cosed_name == nullptr || le_concen->text().isEmpty() || le_cosed_name->text().isEmpty() )
+   {
+      DbgLv( 2 ) << "BufN:SL: add_cosed_component() not filled";
+      return;
+   }
+   bool          ok         = false;
+   const double  concen     = le_concen->text().toDouble( &ok ) / 1000.0;
+   const QString cosed_name = le_cosed_name->text().trimmed();
+   DbgLv( 1 ) << "BufN:SL: addcosedcomp" << cosed_name << concen << overlaying;
+   le_concen->setText( "" );
+
+   if ( !ok || !std::isfinite( concen ) || concen <= 0.0 || cosed_name.isEmpty() )
+   {
+      return;
+   }
+   QListWidget* listwidget = overlaying ? lw_upper_cosedcomps : lw_lower_cosedcomps;
+   if ( listwidget == nullptr )
+   {
+      return;
+   }
+
+   // Give cosed_comp a temporary ID, get max component ID and then add one
+   int  idCosedComponent = 0;
+   bool exists_already   = false;
+   for ( US_CosedComponent& cc : buffer->cosed_component )
+   {
+      idCosedComponent = qMax( idCosedComponent, cc.id );
+      if ( cc.name == cosed_name && cc.overlaying == overlaying )
+      {
+         exists_already   = true;
+         idCosedComponent = cc.id;
+         cc.conc          = concen;
+         break;
+      }
+   }
+
+   const QString entext = cosed_name + " (" + QString::number( concen * 1000.0, 'f', 3 ) + " mM)";
+   if ( exists_already )
+   {
+      for ( int ii = 0; ii < listwidget->count(); ii++ )
+      {
+         QListWidgetItem* listwidgetitem = listwidget->item( ii );
+         if ( listwidgetitem->data( Qt::UserRole ).toString() == cosed_name )
+         {
+            listwidgetitem->setText( entext );
+            break;
+         }
+      }
+      return;
+   }
+   idCosedComponent++;
+
+   US_CosedComponent bcomp;
+   bcomp.name        = cosed_name;
+   bcomp.id          = idCosedComponent;
+   bcomp.componentID = QString::number( idCosedComponent );
+   bcomp.conc        = concen;
+   bcomp.overlaying  = overlaying;
+
+   DbgLv( 1 ) << "BufN:SL: adcosedco:" << bcomp.name << bcomp.componentID << QString::number( bcomp.conc, 'f', 5 );
+   QListWidgetItem* newItem = new QListWidgetItem( entext, listwidget );
+   newItem->setData( Qt::UserRole, cosed_name );
+
+   buffer->cosed_component << bcomp;
+   buffer->cosed_componentIDs << bcomp.componentID;
+   DbgLv( 1 ) << "BufN:SL: adco:   concen" << concen << "newitem" << entext;
+
+   const bool can_accept = this->can_accept();
+   pb_accept->setEnabled( can_accept );
+   pb_spectrum->setEnabled( can_accept );
 }
 
 
@@ -1488,8 +2043,8 @@ void US_BufferGuiNew::create_new_buffer_component() {
    // permissions sufficient
    // create empty buffer component
    US_BufferComponent bc;
-   US_BufferComponentRequerster* bcomp_dialog = new US_BufferComponentRequerster(&bc,component_list);
-   bcomp_dialog -> exec();
+   US_BufferComponentRequerster bcomp_dialog( &bc, component_list );
+   bcomp_dialog.exec();
    qApp->processEvents();
    // Cancel clears the name; save only an accepted component.
    if ( bc.name.isEmpty() )
@@ -1520,25 +2075,17 @@ void US_BufferGuiNew::create_new_buffer_component() {
    }
    component_list = reloaded;
    US_BufferComponent::putAllToHD( component_list );
-   lw_allcomps->clear();
-   QStringList keys = component_list.keys();
-   std::sort(keys.begin(),keys.end());
-
-   for (int ii = 0; ii < keys.size(); ii++) {
-      QString key = keys[ii];
-      US_BufferComponent bcomp = component_list[key];
-
-      // Insert the buffer component with its key
-      QString sitem = bcomp.name + " (" + bcomp.range + ")";
-      new QListWidgetItem(sitem, lw_allcomps, key.toInt());
-   }
-   new QListWidgetItem( "Water (H2O)", lw_allcomps, -1 );
+   populateAllComps();
 }
 
 // Slot for select of buffer component
 void US_BufferGuiNew::select_bcomp( )
 {
    QListWidgetItem* item    = lw_allcomps->currentItem();
+   if ( item == nullptr )
+   {
+      return;
+   }
    if ( item->type() < 0 ) {
       lb_bselect->setText( tr( "Water ( H2O )\n double-click to select" ) );
       le_concen->setDisabled(true);
@@ -1582,7 +2129,7 @@ DbgLv(1) << "BufN:SL: remove_bcomp()" << item->text();
        // Get selected component
        QListWidgetItem* item    = lw_bufcomps->currentItem();
        QString item_name = item->text().split("(")[0].trimmed();
-       
+
        qDebug() << "Selected item name: " << item_name; 
        qDebug() << "Old buffer components: ";
        for ( int ii = 0; ii < buffer->component.size(); ii++ )
@@ -1617,18 +2164,70 @@ DbgLv(1) << "BufN:SL: remove_bcomp()" << item->text();
        recalc_density();
        recalc_viscosity();
 
-       bool can_accept = ( !le_descrip->text().isEmpty()  &&
-			   !le_density->text().isEmpty()  &&
-			   !le_viscos ->text().isEmpty() );
+       bool can_accept = this->can_accept();
        pb_accept->setEnabled( can_accept );
        pb_spectrum->setEnabled( can_accept );
      }
    calc_visc_dent_temp();
 }
 
+// Slot for double-click of cosed component to remove
+void US_BufferGuiNew::remove_cosedcomp( QListWidgetItem* item )
+{
+   if ( item == nullptr )
+   {
+      return;
+   }
+   DbgLv( 1 ) << "BufN:SL: remove_cosedcomp()" << item->text();
+
+   QMessageBox mBox;
+   mBox.setText( tr( "Are you sure you want to delete the cosedimenting component you double-clicked?" ) );
+   QPushButton* yesButton    = mBox.addButton( tr( "Yes" ), QMessageBox::AcceptRole );
+   QPushButton* cancelButton = mBox.addButton( tr( "Cancel" ), QMessageBox::RejectRole );
+
+   mBox.exec();
+   if ( mBox.clickedButton() == cancelButton )
+   {
+      return;
+   }
+   if ( mBox.clickedButton() == yesButton )
+   {
+      QString item_name = item->data( Qt::UserRole ).toString();
+      if ( item_name.isEmpty() )
+      {
+         item_name = item->text().section( '(', 0, 0 ).trimmed();
+      }
+
+      // The same name can be in both lists: remove the one of this list
+      const bool item_overlaying = ( item->listWidget() == lw_upper_cosedcomps );
+      for ( int ii = 0; ii < buffer->cosed_component.size(); ++ii )
+      {
+         const US_CosedComponent& cc = buffer->cosed_component[ii];
+         if ( item_name == cc.name && cc.overlaying == item_overlaying )
+         {
+            buffer->cosed_component.removeAt( ii );
+            if ( ii < buffer->cosed_componentIDs.size() )
+            {
+               buffer->cosed_componentIDs.removeAt( ii );
+            }
+            delete item;
+            break;
+         }
+      }
+
+      const bool can_accept = this->can_accept();
+      pb_accept->setEnabled( can_accept );
+      pb_spectrum->setEnabled( can_accept );
+   }
+}
+
 // Slot to recalculate density based on new component
 void US_BufferGuiNew::recalc_density( void )
 {
+   if ( cosed || le_density == nullptr )
+   {
+      return;
+   }
    int bcsize        = buffer->component.size();
    if ( bcsize < 1 )
      {
@@ -1667,6 +2266,10 @@ DbgLv(1) << "BufN:SL: recalc_density()" << buffer->component[bcsize-1].name;
 // Slot to recalculate viscosity based on new component
 void US_BufferGuiNew::recalc_viscosity( void )
 {
+   if ( cosed || le_viscos == nullptr )
+   {
+      return;
+   }
    int bcsize        = buffer->component.size();
    if ( bcsize < 1 )
      {
@@ -1704,6 +2307,11 @@ DbgLv(1) << "BufN:SL: recalc_viscosity()" << buffer->component[bcsize-1].name;
 // Modify Viscosity and Density of Buffer for Temperature
 void US_BufferGuiNew::calc_visc_dent_temp()
 {
+   if ( cosed || sl_temp == nullptr || lb_density == nullptr || lb_viscos == nullptr || le_density == nullptr ||
+        le_viscos == nullptr || ck_manual == nullptr )
+   {
+      return;
+   }
    double temp = sl_temp->value();
    lb_density->setText(tr( "Density (%1%2, g/cm<sup>3</sup>):" ).arg(temp).arg(DEGC));
    lb_viscos->setText(tr( "Viscosity (%1%2, cP):" ).arg(temp).arg(DEGC));
@@ -1742,11 +2350,9 @@ void US_BufferGuiNew::density( void )
    buffer->density    = le_density->text().toDouble();
 DbgLv(1) << "BufN:SL: density()" << buffer->density;
 
-   bool can_accept = ( !le_descrip->text().isEmpty()  &&
-                       !le_density->text().isEmpty()  &&
-                       !le_viscos ->text().isEmpty() );
-   pb_accept  ->setEnabled( can_accept );
-   pb_spectrum  ->setEnabled( can_accept );
+bool can_accept = this->can_accept();
+pb_accept->setEnabled( can_accept );
+pb_spectrum->setEnabled( can_accept );
 }
 
 // Slot for manually changed pH
@@ -1769,11 +2375,9 @@ void US_BufferGuiNew::viscosity( void )
    buffer->viscosity  = le_viscos->text().toDouble();
 DbgLv(1) << "BufN:SL: viscosity()" << buffer->viscosity;
 
-   bool can_accept = ( !le_descrip->text().isEmpty()  &&
-                       !le_density->text().isEmpty()  &&
-                       !le_viscos ->text().isEmpty() );
-   pb_accept  ->setEnabled( can_accept );
-   pb_spectrum  ->setEnabled( can_accept );
+bool can_accept = this->can_accept();
+pb_accept->setEnabled( can_accept );
+pb_spectrum->setEnabled( can_accept );
 }
 
 // Slot for manually changed density
@@ -1819,6 +2423,7 @@ void US_BufferGuiNew::spectrum_class( void )
 void US_BufferGuiNew::newCanceled()
 {
    DbgLv( 1 ) << "BufN:SL: newCanceled()";
+   new_buffer_in_progress = false;
    pendingGUID.clear();
    buffer->person       = "";
    buffer->bufferID     = "-1";
@@ -1829,7 +2434,22 @@ void US_BufferGuiNew::newCanceled()
    buffer->concentration.clear();
    buffer->cosed_component.clear();
    buffer->cosed_componentIDs.clear();
-   lw_bufcomps->clear();
+   if ( lw_bufcomps != nullptr )
+   {
+      lw_bufcomps->clear();
+   }
+   if ( lw_upper_cosedcomps != nullptr )
+   {
+      lw_upper_cosedcomps->clear();
+   }
+   if ( lw_lower_cosedcomps != nullptr )
+   {
+      lw_lower_cosedcomps->clear();
+   }
+   if ( le_cosed_name != nullptr )
+   {
+      le_cosed_name->clear();
+   }
    le_descrip->clear();
    le_concen->clear();
    recalc_density();
@@ -1838,10 +2458,194 @@ void US_BufferGuiNew::newCanceled()
    emit newBufCanceled();
 }
 
+// Write finalized cosedimenting coefficients back into the buffer's component list
+void US_BufferGuiNew::finalize_cosed_components( QList<US_CosedComponent>&               comps,
+                                                 const QMap<QString, US_CosedComponent>& upper_cosed,
+                                                 const QMap<QString, US_CosedComponent>& lower_cosed,
+                                                 const QMap<QString, US_CosedComponent>& base,
+                                                 double                                  base_dens,
+                                                 double                                  base_visc )
+{
+   for ( US_CosedComponent& cc : comps )
+   {
+      cc.GUID          = US_Util::new_guid();
+      cc.dens_coeff[0] = base_dens;
+      cc.visc_coeff[0] = base_visc;
+
+      // The entered values: an upper excess also applies to the lower entry of
+      //  the same name; base components are never taken from the lower part
+      const bool is_upper = upper_cosed.contains( cc.name );
+      const bool is_lower = !is_upper && lower_cosed.contains( cc.name ) && !base.contains( cc.name );
+
+      if ( is_upper || is_lower )
+      {
+         const US_CosedComponent entered = is_upper ? upper_cosed.value( cc.name ) : lower_cosed.value( cc.name );
+         cc.s_coeff                      = entered.s_coeff;
+         cc.d_coeff                      = entered.d_coeff;
+         cc.vbar                         = entered.vbar;
+         for ( int ii = 1; ii < 6; ii++ )
+         {
+            cc.dens_coeff[ii] = entered.dens_coeff[ii];
+            cc.visc_coeff[ii] = entered.visc_coeff[ii];
+         }
+      }
+      else
+      {
+         // Part of the base buffer, or vanished from both parts: keep the
+         //  component for later edits, with default values
+         cc.s_coeff = 0.0;
+         cc.d_coeff = 0.0;
+         for ( int ii = 1; ii < 6; ii++ )
+         {
+            cc.dens_coeff[ii] = 0.0;
+            cc.visc_coeff[ii] = 0.0;
+         }
+      }
+   }
+}
+
 // Slot to accept edited buffer
 void US_BufferGuiNew::newAccepted()
 {
    DbgLv( 1 ) << "BufN:SL: newAccepted()";
+   if ( cosed )
+   {
+      // Process the raw input cosed components
+      QMap<QString, US_CosedComponent> upper_cosed;
+      QMap<QString, US_CosedComponent> lower_cosed;
+      QMap<QString, US_CosedComponent> equal_cosed;
+      QString                          split_error;
+      if ( !US_Buffer::split_cosed_layers( buffer->cosed_component, upper_cosed, lower_cosed, equal_cosed, &split_error ) )
+      {
+         US_Notify::critical( this, tr( "Invalid Cosedimenting Components" ), split_error );
+         return;
+      }
+
+      const auto buildExcessBuffer = [&]( const QString& excludeName )
+      {
+         QList<US_CosedComponent> excess_buffer;
+         for ( const US_CosedComponent& excess_comp : std::as_const( buffer->cosed_component ) )
+         {
+            // Append all cosed comps which are not overlaying and not the component itself
+            if ( excludeName != excess_comp.name && !excess_comp.overlaying )
+            {
+               excess_buffer << excess_comp;
+            }
+         }
+         return excess_buffer;
+      };
+
+      QMap<QString, US_CosedComponent> base;
+      if ( lower_cosed.size() + equal_cosed.size() > 1 && !lower_cosed.isEmpty() )
+      {
+         for ( const QString& key : lower_cosed.keys() )
+         {
+            US_CosedComponent        cosed_comp    = lower_cosed.value( key );
+            QList<US_CosedComponent> excess_buffer = buildExcessBuffer( cosed_comp.name );
+            DbgLv( 1 ) << "Pre request cosed component properties: s " << QString::number( cosed_comp.s_coeff, 'f', 5 )
+                       << ", D: " << QString::number( cosed_comp.d_coeff, 'f', 5 );
+            US_LowerCosedComponentRequester coseddiag( excess_buffer, &cosed_comp );
+            if ( coseddiag.exec() != QDialog::Accepted )
+            {
+               return;
+            }
+            lower_cosed[key] = cosed_comp;
+            DbgLv( 1 ) << "Set cosed component properties: s " << QString::number( cosed_comp.s_coeff, 'f', 5 )
+                       << ", D: " << QString::number( cosed_comp.d_coeff, 'f', 5 );
+         }
+      }
+      else if ( !lower_cosed.isEmpty() && lower_cosed.first().concentration_offset == 0.0 )
+      {
+         US_CosedComponent cosed_comp = lower_cosed.last();
+         cosed_comp.s_coeff           = 0.0;
+         cosed_comp.d_coeff           = 0.0;
+         base[cosed_comp.name]        = cosed_comp;
+      }
+
+      // Determine the base of the buffer: lower-only components which neither
+      //  diffuse nor sediment, and those at equal concentration in both parts
+      for ( const US_CosedComponent& cosed_comp : std::as_const( lower_cosed ) )
+      {
+         if ( cosed_comp.concentration_offset == 0.0 && cosed_comp.s_coeff == 0.0 && cosed_comp.d_coeff == 0.0 )
+         {
+            base[cosed_comp.name] = cosed_comp;
+         }
+      }
+      for ( const US_CosedComponent& cosed_comp : std::as_const( equal_cosed ) )
+      {
+         if ( cosed_comp.s_coeff == 0.0 && cosed_comp.d_coeff == 0.0 )
+         {
+            base[cosed_comp.name] = cosed_comp;
+         }
+      }
+      if ( base.isEmpty() )
+      {
+         US_Notify::critical( this,
+                              tr( "Incompatible base buffer" ),
+                              tr( "The buffer base would be empty, please ensure that at least one "
+                                  "component in the lower part is not diffusing or sedimenting." ) );
+         return;
+      }
+
+      double base_dens = DENS_20W;
+      double base_visc = VISC_20W;
+      {
+         US_BaseBufferRequester basediag( base, &base_dens, &base_visc );
+         if ( basediag.exec() != QDialog::Accepted )
+         {
+            return;
+         }
+         DbgLv( 1 ) << "Set base buffer properties: density " << QString::number( base_dens, 'f', 6 )
+                    << ", viscosity: " << QString::number( base_visc, 'f', 5 );
+      }
+
+      const auto requestCosedProperties = [&]( QMap<QString, US_CosedComponent>& target, bool skipBase ) -> bool
+      {
+         for ( const QString& key : target.keys() )
+         {
+            if ( skipBase && base.contains( key ) )
+            {
+               continue;
+            }
+            US_CosedComponent        cosed_comp    = target.value( key );
+            QList<US_CosedComponent> excess_buffer = buildExcessBuffer( cosed_comp.name );
+            DbgLv( 1 ) << "Pre request cosed component properties: s " << QString::number( cosed_comp.s_coeff, 'f', 5 )
+                       << ", D: " << QString::number( cosed_comp.d_coeff, 'f', 5 );
+            US_CosedComponentRequester coseddiag( base, excess_buffer, &cosed_comp );
+            if ( coseddiag.exec() != QDialog::Accepted )
+            {
+               return false;
+            }
+            if ( skipBase && cosed_comp.concentration_offset == 0.0 && cosed_comp.s_coeff == 0.0 && cosed_comp.d_coeff == 0.0 )
+            {
+               US_Notify::warning( this,
+                                   tr( "Invalid Cosedimenting Component" ),
+                                   tr( "The lower-only component \"%1\" has both s and D equal to zero, so it belongs in the base "
+                                       "buffer. Please enter a non-zero sedimentation or diffusion coefficient, or accept again "
+                                       "and leave it at zero in the lower-component prompt." )
+                                      .arg( cosed_comp.name ) );
+               return false;
+            }
+            target[key] = cosed_comp;
+            DbgLv( 1 ) << "Set cosed component properties: s " << QString::number( cosed_comp.s_coeff, 'f', 5 )
+                       << ", D: " << QString::number( cosed_comp.d_coeff, 'f', 5 );
+         }
+         return true;
+      };
+
+      // Base components were entered with the base buffer and are not asked for again
+      if ( !requestCosedProperties( upper_cosed, false ) || !requestCosedProperties( lower_cosed, true ) )
+      {
+         return;
+      }
+
+      // Set density and viscosity to the base buffer to break no other existing code
+      buffer->manual    = true;
+      buffer->density   = base_dens;
+      buffer->viscosity = base_visc;
+      finalize_cosed_components( buffer->cosed_component, upper_cosed, lower_cosed, base, base_dens, base_visc );
+   }
+
    // The shared buffer may still hold the identity of the buffer selected on
    //  the Select panel. A new buffer never takes it over: it gets its own GUID,
    //  kept across failed saves, and no ID until a save stores it.
@@ -1858,10 +2662,10 @@ void US_BufferGuiNew::newAccepted()
    { // Add buffer to database
       if ( !write_db() )
       {
+         buffer->GUID.clear();
          return;
       }
-      DbgLv(1) << "BufN:SL:  newAcc: DB  id" << buffer->bufferID;
-      qDebug() << "BufferID: " << buffer->bufferID;
+      DbgLv( 1 ) << "BufN:SL:  newAcc: DB  id" << buffer->bufferID;
    }
 
    else
@@ -1869,10 +2673,12 @@ void US_BufferGuiNew::newAccepted()
       DbgLv( 1 ) << "BufN:SL:  newAcc: Disk";
       if ( !write_disk() )
       {
+         buffer->GUID.clear();
          return;
       }
    }
 
+   new_buffer_in_progress = false;
    pendingGUID.clear();
    buffer->person       = "";
    buffer->bufferID     = "-1";
@@ -1883,7 +2689,22 @@ void US_BufferGuiNew::newAccepted()
    buffer->concentration.clear();
    buffer->cosed_component.clear();
    buffer->cosed_componentIDs.clear();
-   lw_bufcomps->clear();
+   if ( lw_bufcomps != nullptr )
+   {
+      lw_bufcomps->clear();
+   }
+   if ( lw_upper_cosedcomps != nullptr )
+   {
+      lw_upper_cosedcomps->clear();
+   }
+   if ( lw_lower_cosedcomps != nullptr )
+   {
+      lw_lower_cosedcomps->clear();
+   }
+   if ( le_cosed_name != nullptr )
+   {
+      le_cosed_name->clear();
+   }
    le_descrip->clear();
    le_concen->clear();
    recalc_density();
@@ -1904,8 +2725,8 @@ bool US_BufferGuiNew::write_db()
 
    showBufferSaveError( this, idBuf, error );
 
-   qDebug() << "BufferID: " << buffer->bufferID << ", Description: " << buffer->description
-            << ", Extintcion key #: " << buffer->extinction.keys().count();
+   DbgLv( 1 ) << "BufferID: " << buffer->bufferID << ", Description: " << buffer->description
+              << ", Extintcion key #: " << buffer->extinction.keys().count();
    // -6: the database save committed and only the local copy failed
    return idBuf >= 0 || idBuf == -6;
 }
@@ -1978,7 +2799,8 @@ US_BufferGuiEdit::US_BufferGuiEdit( int *invID, int *select_db_disk,
    QLabel *empty = us_banner ("");
    main->addWidget( empty,           row,   0, 6, 8 );
 
-   
+   chainTabOrder( { le_descrip, pb_cancel, pb_accept, le_ph, pb_spectrum, pb_help } );
+
    connect( le_descrip,   &QLineEdit::editingFinished, 
 	     this,        &US_BufferGuiEdit::description );
    connect( le_ph, &QLineEdit::editingFinished, this, &US_BufferGuiEdit::ph );
@@ -2009,23 +2831,33 @@ DbgLv(1) << "BufE: init: bufGUIDs" << buffer->GUID << orig_buffer.GUID;
 // Slot for manually changed pH
 void US_BufferGuiEdit::ph()
 {
-  if (buffer->pH != le_ph->text().toDouble() )
-    {
-      buffer->pH         = le_ph->text().toDouble();
-      DbgLv(1) << "BufE:SL:ph()" << buffer->pH;
+   if ( !hasSavedBufferIdentity( *buffer ) )
+   {
+      return;
+   }
+   if ( buffer->pH != le_ph->text().toDouble() )
+   {
+      buffer->pH = le_ph->text().toDouble();
+      DbgLv( 1 ) << "BufE:SL:ph()" << buffer->pH;
 
       pb_accept->setEnabled( !le_descrip->text().isEmpty() );
-    }
+      emit bufferModified();
+   }
 }
 
 // Slot for manually changed description
 void US_BufferGuiEdit::description()
 {
-  if (buffer->description != le_descrip->text() )
-    {
+   if ( !hasSavedBufferIdentity( *buffer ) )
+   {
+      return;
+   }
+   if ( buffer->description != le_descrip->text() )
+   {
       buffer->description = le_descrip->text();
       pb_accept->setEnabled( !le_descrip->text().isEmpty() );
-    }
+      emit bufferModified();
+   }
 }
 
 // Initialize analyte settings, possibly after re-entry to Edit panel
@@ -2052,12 +2884,19 @@ void US_BufferGuiEdit::spectrum_class( void )
 
 void US_BufferGuiEdit::change_spectrum( void )
 {
-  emit editBufAccepted();
+   emit bufferModified();
+   emit editBufAccepted();
 }
 
 void US_BufferGuiEdit::accept_enable( void )
 {
-  pb_accept->setEnabled( !le_descrip->text().isEmpty() );
+   if ( !hasSavedBufferIdentity( *buffer ) )
+   {
+      pb_accept->setEnabled( false );
+      return;
+   }
+   pb_accept->setEnabled( !le_descrip->text().isEmpty() );
+   emit bufferModified();
 }
 
 
@@ -2072,7 +2911,12 @@ DbgLv(1) << "BufE:SL: editCanceled()  origbufGUID" << orig_buffer.GUID;
 // Slot to accept edited buffer
 void US_BufferGuiEdit::editAccepted()
 {
-DbgLv(1) << "BufE:SL: editAccepted()  bufGUID" << buffer->GUID;
+   DbgLv( 1 ) << "BufE:SL: editAccepted()  bufGUID" << buffer->GUID;
+   if ( !hasSavedBufferIdentity( *buffer ) )
+   {
+      US_Notify::warning( this, tr( "Buffer Not Editable" ), tr( "Only a saved buffer selected from the list can be edited." ) );
+      return;
+   }
    if ( from_db )
    { // Update buffer in database
       if ( !write_db() )
@@ -2091,6 +2935,7 @@ DbgLv(1) << "BufE:SL:  edtAcc: DB  id" << buffer->bufferID;
       }
    }
 
+   emit bufferModified();
    emit editBufAccepted();
 }
 
@@ -2184,6 +3029,11 @@ US_BufferGuiSettings::US_BufferGuiSettings( int *invID, int *select_db_disk )
    main->addWidget( pb_synchdb,      row,   0, 1, 2 );
    main->addWidget( le_syncstat,     row++, 2, 1, 2 );
    main->addWidget( empty,           row,   0, 6, 4 );
+
+   QList<QWidget*> settingsOrder{ pb_investigator, le_investigator };
+   collectLayoutWidgets( disk_controls, settingsOrder );
+   settingsOrder << pb_help << pb_synchdb << le_syncstat;
+   chainTabOrder( settingsOrder );
 
    connect( disk_controls,   &US_Disk_DB_Controls::changed,
             this,            &US_BufferGuiSettings::source_changed );
@@ -2296,6 +3146,7 @@ US_BufferGui::US_BufferGui( bool signal_wanted, const US_Buffer& buf,
             this,        &US_BufferGui::bufferAccepted );
    connect( selectTab,   &US_BufferGuiSelect::selectionCanceled,
             this,        &US_BufferGui::bufferRejected );
+   connect( selectTab, &US_BufferGuiSelect::bufferLoaded, this, [this]() { newTab->setNewBufferInProgress( false ); } );
    connect( newTab,      &US_BufferGuiNew::newBufAccepted,
             this,        &US_BufferGui::newBufAccepted );
    connect( newTab,      &US_BufferGuiNew::newBufCanceled,
@@ -2304,6 +3155,7 @@ US_BufferGui::US_BufferGui( bool signal_wanted, const US_Buffer& buf,
             this,        &US_BufferGui::editBufAccepted );
    connect( editTab,     &US_BufferGuiEdit::editBufCanceled,
             this,        &US_BufferGui::editBufCanceled );
+   connect( editTab, &US_BufferGuiEdit::bufferModified, this, [this]() { newTab->setNewBufferInProgress( false ); } );
    connect( settingsTab, &US_BufferGuiSettings::use_db,
             this,        &US_BufferGui::update_disk_or_db );
    connect( settingsTab, &US_BufferGuiSettings::investigator_changed,
@@ -2330,22 +3182,29 @@ void US_BufferGui::checkTab( int currentTab )
    // in case relevant changes were made elsewhere
    if ( currentTab == 0 )
    {
-     selectTab  ->init_buffer();
+      selectTab->init_buffer();
    }
    else if ( currentTab == 1 )
-     {
-     newTab     ->init_buffer();
+   {
+      newTab->init_buffer();
    }
    else if ( currentTab == 2 )
    {
-     // Check if buffer is selected in the Select Buffer
-     editTab    ->init_buffer();
-     if (editTab->edit_buffer_description == "")
-       {
-          US_Notify::information( this, tr( "WARNING" ), tr( "No Buffer selected! Please select Buffer from the list" ) );
+      if ( newTab->isNewBufferInProgress() )
+      {
+         US_Notify::information(
+            this, tr( "WARNING" ), tr( "Finish or cancel the new buffer before editing an existing buffer." ) );
+         tabWidget->setCurrentIndex( 1 );
+         return;
+      }
+      // Check if a saved buffer is selected in the Select Buffer
+      editTab->init_buffer();
+      if ( editTab->edit_buffer_description.isEmpty() || !hasSavedBufferIdentity( buffer ) )
+      {
+         US_Notify::information( this, tr( "WARNING" ), tr( "No Buffer selected! Please select Buffer from the list" ) );
 
-          emit editBufAccepted();
-       }
+         emit editBufAccepted();
+      }
    }
 }
 
@@ -2527,6 +3386,25 @@ US_BufferComponentRequerster::US_BufferComponentRequerster(
    main->addWidget(pb_cancel, row, 0, 1, 2);
    main->addWidget(pb_accept, row, 2, 1, 2);
    pb_accept->setEnabled(false);
+   chainTabOrder( { le_name,
+                    le_lrange,
+                    le_urange,
+                    le_unit,
+                    le_density0,
+                    le_density1,
+                    le_density2,
+                    le_density3,
+                    le_density4,
+                    le_density5,
+                    le_viscosity0,
+                    le_viscosity1,
+                    le_viscosity2,
+                    le_viscosity3,
+                    le_viscosity4,
+                    le_viscosity5,
+                    ck_gf,
+                    pb_cancel,
+                    pb_accept } );
    connect(pb_cancel, &QAbstractButton::clicked, this, &US_BufferComponentRequerster::cancelled);
    connect(pb_accept, &QAbstractButton::clicked, this, &US_BufferComponentRequerster::accept);
    connect(le_name, &QLineEdit::editingFinished, this, &US_BufferComponentRequerster::edit);
@@ -2577,7 +3455,8 @@ void US_BufferComponentRequerster::accept(void) {
       problems << QString(tr("Invalid unit, currently only mM and M are supported."));
       le_unit->setText("");
    }
-   if (le_lrange->text().toDouble() <= le_urange->text().toDouble()){
+   if ( le_lrange->text().toDouble() >= le_urange->text().toDouble() )
+   {
       problems << QString(tr("Invalid range, the upper limit is smaller or equal the lower limit."));
       le_urange->setText("");
       le_lrange->setText("");
@@ -2589,20 +3468,22 @@ void US_BufferComponentRequerster::accept(void) {
          break;
       }
    }
-   QString msg = QString("");
-   if (!problems.isEmpty()){
-      msg += QString("The following problems were discovered while checking the input:\n");
-            foreach(QString prob, problems){
-            msg += prob + "\n";
-         }
-   }
-   if (exists_already){
-      US_Notify::critical(
-         this, tr( "Duplicate error" ), tr( "A buffer component with the same name and range already exists.\n\n" ) + msg );
-      return;
-   }
-   else {
-      US_Notify::information( this, tr( "Input error" ), msg );
+   if ( !problems.isEmpty() )
+   {
+      QString msg = QString( "The following problems were discovered while checking the input:\n" );
+      for ( const QString& prob : std::as_const( problems ) )
+      {
+         msg += prob + "\n";
+      }
+      if ( exists_already )
+      {
+         US_Notify::critical(
+            this, tr( "Duplicate error" ), tr( "A buffer component with the same name and range already exists.\n\n" ) + msg );
+      }
+      else
+      {
+         US_Notify::information( this, tr( "Input error" ), msg );
+      }
       return;
    }
    this->close();
