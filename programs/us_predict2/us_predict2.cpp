@@ -695,7 +695,7 @@ void US_Predict2::get_solution( void )
       return;
    }
 
-   US_SolutionGui* dialog = new US_SolutionGui( 1, 1, true );
+   US_SolutionGui* dialog = new US_SolutionGui( 0, 1, true );
    connect( dialog, &US_SolutionGui::updateSolutionGuiSelection,
                     this, &US_Predict2::update_solution );
    dialog->setWindowTitle( tr( "VBar Calculation" ) );
