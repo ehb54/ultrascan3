@@ -198,6 +198,30 @@ double US_DataIO::EditedData::temperature_spread() const
    return qAbs( smax - smin );
 }
 
+US_DataIO::RawData US_DataIO::EditedData::convert_to_raw_data() const
+{
+   US_DataIO::RawData rawData;
+   rawData.scanData = scanData;
+   rawData.scanData.detach();
+   rawData.xvalues = xvalues;
+   rawData.xvalues.detach();
+
+   bool      ok          = false;
+   const int parsed_cell = cell.toInt( &ok );
+   rawData.cell          = ok ? parsed_cell : 0;
+   rawData.description   = description;
+   rawData.channel       = !channel.isEmpty() ? channel.at( 0 ).toLatin1() : '\0';
+
+   const QByteArray dt = dataType.toLatin1();
+   if ( dt.size() >= 2 )
+   {
+      rawData.type[0] = dt[0];
+      rawData.type[1] = dt[1];
+   }
+
+   return rawData;
+}
+
 bool US_DataIO::readLegacyFile( const QString&  file, 
                                 BeckmanRawScan& data )
 {

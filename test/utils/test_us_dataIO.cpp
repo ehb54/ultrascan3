@@ -323,6 +323,60 @@ double spread = editedData.temperature_spread();
 EXPECT_DOUBLE_EQ(spread, 2.0) << "Should calculate correct temperature spread";
 }
 
+TEST_F( TestUSDataIOUnit, EditedDataConvertToRawDataCopiesFields )
+{
+   const US_DataIO::RawData converted = editedData.convert_to_raw_data();
+
+   EXPECT_EQ( converted.type[0], 'R' );
+   EXPECT_EQ( converted.type[1], 'A' );
+   EXPECT_EQ( converted.cell, 1 );
+   EXPECT_EQ( converted.channel, 'A' );
+   EXPECT_EQ( converted.description, editedData.description );
+   EXPECT_EQ( converted.xvalues, editedData.xvalues );
+   ASSERT_EQ( converted.scanData.size(), editedData.scanData.size() );
+   for ( int ii = 0; ii < converted.scanData.size(); ii++ )
+   {
+      EXPECT_EQ( converted.scanData[ii].rvalues, editedData.scanData[ii].rvalues );
+      EXPECT_DOUBLE_EQ( converted.scanData[ii].temperature, editedData.scanData[ii].temperature );
+   }
+}
+
+TEST_F( TestUSDataIOUnit, EditedDataConvertToRawDataHandlesEdgeCases )
+{
+   US_DataIO::EditedData edge = editedData;
+   edge.cell                  = "non-numeric";
+   edge.channel               = "";
+   edge.dataType              = "R";
+
+   US_DataIO::RawData converted = edge.convert_to_raw_data();
+   EXPECT_EQ( converted.cell, 0 );
+   EXPECT_EQ( converted.channel, '\0' );
+   EXPECT_EQ( converted.type[0], '\0' );
+   EXPECT_EQ( converted.type[1], '\0' );
+
+   edge.cell     = "4";
+   edge.channel  = "AB";
+   edge.dataType = "IP";
+   converted     = edge.convert_to_raw_data();
+   EXPECT_EQ( converted.cell, 4 );
+   EXPECT_EQ( converted.channel, 'A' );
+   EXPECT_EQ( converted.type[0], 'I' );
+   EXPECT_EQ( converted.type[1], 'P' );
+}
+
+TEST_F( TestUSDataIOUnit, EditedDataConvertToRawDataDetachesBuffers )
+{
+   const double       origX       = editedData.xvalues[0];
+   const double       origReading = editedData.value( 0, 0 );
+   US_DataIO::RawData converted   = editedData.convert_to_raw_data();
+
+   converted.xvalues[0] = 99.9;
+   ASSERT_TRUE( converted.setValue( 0, 0, 42.5 ) );
+
+   EXPECT_DOUBLE_EQ( editedData.xvalues[0], origX );
+   EXPECT_DOUBLE_EQ( editedData.value( 0, 0 ), origReading );
+}
+
 // ============================================================================
 // STATIC UTILITY METHOD TESTS
 // ============================================================================
