@@ -1,6 +1,7 @@
 //! \file us_mpi_jobconfig.cpp
 #include "us_mpi_jobconfig.h"
 #include "us_math2.h"
+#include "us_util.h"
 
 #include <cmath>
 #include <limits>
@@ -10,6 +11,12 @@ namespace
 double value_attr( const QXmlStreamAttributes& attr, const char* name )
 {
    return attr.value( name ).toString().toDouble();
+}
+
+bool flag_attr( const QXmlStreamAttributes& attr, const char* name )
+{
+   const QString s = attr.value( name ).toString().trimmed();
+   return US_Util::bool_flag( s ) || s.toInt() != 0 || s.compare( QLatin1String( "true" ), Qt::CaseInsensitive ) == 0;
 }
 
 // Round to 7 digits of the larger magnitude, to forestall round-off
@@ -542,7 +549,13 @@ void US_MPI_JobConfig::read_solution( QXmlStreamReader& xml, DatasetSpec& spec )
          spec.density   = value_attr( attr, "density" );
          spec.viscosity = value_attr( attr, "viscosity" );
          spec.compress  = value_attr( attr, "compress" );
-         spec.manual    = attr.value( "manual" ).toString().toInt() != 0;
+         spec.manual    = flag_attr( attr, "manual" );
+         spec.cosed_components.clear();
+      }
+
+      else if ( xml.name() == QLatin1String( "cosedcomponent" ) )
+      { // Child of the buffer element
+         read_cosed_component( attr, spec );
       }
 
       else if ( xml.name() == QLatin1String( "analyte" ) )
@@ -570,6 +583,117 @@ void US_MPI_JobConfig::read_solution( QXmlStreamReader& xml, DatasetSpec& spec )
          spec.analytes << aninfo;
       }
    }
+}
+
+void US_MPI_JobConfig::read_cosed_component( const QXmlStreamAttributes& attr, DatasetSpec& spec )
+{
+   US_CosedComponent bc;
+   bc.id          = attr.value( "id" ).toString().toInt();
+   bc.componentID = attr.value( "id" ).toString();
+   bc.GUID        = attr.value( "guid" ).toString();
+   if ( bc.GUID.isEmpty() )
+   {
+      bc.GUID = attr.value( "GUID" ).toString();
+   }
+   bc.name       = attr.value( "name" ).toString();
+   bc.overlaying = flag_attr( attr, "overlay" );
+
+   QStringList comp_errors;
+   if ( bc.name.trimmed().isEmpty() )
+   {
+      comp_errors << QStringLiteral( "missing or empty name" );
+   }
+
+   auto parse_double = []( const QString& text, double& out ) -> bool
+   {
+      bool         ok  = false;
+      const double val = text.trimmed().toDouble( &ok );
+      if ( !ok || !std::isfinite( val ) )
+      {
+         return false;
+      }
+      out = val;
+      return true;
+   };
+
+   const QString conc_str = attr.value( "conc" ).toString();
+   double        conc_val = 0.0;
+   if ( !parse_double( conc_str, conc_val ) || conc_val < 0.0 )
+   {
+      comp_errors << QString( "invalid conc \"%1\"" ).arg( conc_str );
+   }
+   else
+   {
+      bc.conc = conc_val;
+   }
+
+   const QString s_str = attr.value( "s" ).toString();
+   double        s_val = 0.0;
+   if ( !parse_double( s_str, s_val ) )
+   {
+      comp_errors << QString( "invalid s \"%1\"" ).arg( s_str );
+   }
+   else
+   {
+      bc.s_coeff = s_val * 1e-13;
+   }
+
+   const QString d_str = attr.value( "D" ).toString();
+   double        d_val = 0.0;
+   if ( !parse_double( d_str, d_val ) )
+   {
+      comp_errors << QString( "invalid D \"%1\"" ).arg( d_str );
+   }
+   else
+   {
+      bc.d_coeff = d_val * 1e-6;
+   }
+
+   const QString vbar_str = attr.value( "vbar" ).toString();
+   double        vbar_val = 0.0;
+   if ( !parse_double( vbar_str, vbar_val ) )
+   {
+      comp_errors << QString( "invalid vbar \"%1\"" ).arg( vbar_str );
+   }
+   else
+   {
+      bc.vbar = vbar_val;
+   }
+
+   auto parse_coeffs = [&parse_double]( const QString& text, const char* label, double* coeff, QStringList& errs )
+   {
+      const QStringList tokens = text.simplified().split( ' ', Qt::SkipEmptyParts );
+      if ( tokens.size() != 6 )
+      {
+         errs << QString( "invalid %1 \"%2\" (expected 6 numeric coefficients)" ).arg( label, text );
+         return;
+      }
+
+      for ( int ii = 0; ii < 6; ii++ )
+      {
+         double val = 0.0;
+         if ( !parse_double( tokens[ii], val ) )
+         {
+            errs << QString( "invalid %1 \"%2\" (non-finite or non-numeric coefficient \"%3\")" ).arg( label, text, tokens[ii] );
+            return;
+         }
+         coeff[ii] = val;
+      }
+   };
+
+   parse_coeffs( attr.value( "dens" ).toString(), "dens", bc.dens_coeff, comp_errors );
+   parse_coeffs( attr.value( "visc" ).toString(), "visc", bc.visc_coeff, comp_errors );
+
+   if ( !comp_errors.isEmpty() )
+   {
+      const QString comp_label = bc.name.trimmed().isEmpty() ? QStringLiteral( "<unnamed>" ) : bc.name.trimmed();
+      errors << QString( "Dataset %1: invalid <cosedcomponent> \"%2\": %3" )
+                   .arg( datasets.size() + 1 )
+                   .arg( comp_label, comp_errors.join( "; " ) );
+      return;
+   }
+
+   spec.cosed_components << bc;
 }
 
 QString US_MPI_JobConfig::DatasetSpec::edit_file_name() const
@@ -711,6 +835,17 @@ QList<US_SolveSim::DataSet*> US_MPI_JobConfig::make_datasets() const
       if ( spec.grid_type )
       {
          sp.gridType = (US_SimulationParameters::GridType) *spec.grid_type;
+      }
+
+      set( ds->solution_rec.buffer.density, spec.density );
+      set( ds->solution_rec.buffer.viscosity, spec.viscosity );
+      set( ds->solution_rec.buffer.compressibility, spec.compress );
+      set( ds->solution_rec.buffer.manual, spec.manual );
+      ds->solution_rec.buffer.cosed_component = spec.cosed_components;
+      ds->solution_rec.buffer.cosed_componentIDs.clear();
+      for ( const US_CosedComponent& bc : spec.cosed_components )
+      {
+         ds->solution_rec.buffer.cosed_componentIDs << bc.componentID;
       }
 
       ds->solution_rec.analyteInfo = spec.analytes;
@@ -1253,6 +1388,17 @@ void US_MPI_JobConfig::validate()
       if ( ds.total_concentrations.size() > 1 )
       {
          errors << dx + "more than one total_concentration";
+      }
+      if ( !ds.cosed_components.isEmpty() )
+      {
+         if ( ds.compress && ( !std::isfinite( *ds.compress ) || std::abs( *ds.compress ) > 0.0 ) )
+         {
+            errors << dx + "co-sedimenting buffer components cannot be combined with buffer compressibility";
+         }
+         if ( mbit == M_GA || mbit == M_DMGA )
+         {
+            errors << dx + QString( "co-sedimenting buffer components are not supported for analysis method \"%1\"" ).arg( method );
+         }
       }
    }
 }

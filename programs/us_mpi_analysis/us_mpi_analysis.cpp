@@ -9,7 +9,9 @@
 #include "us_revision.h"
 
 #include <QtCore/QString>
+#include <cmath>
 #include <cstdio>
+#include <memory>
 #include <mpi.h>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -21,6 +23,95 @@
 #endif
 
 #define ELAPSED_SECS (startTime.msecsTo(QDateTime::currentDateTime())/1000.0)
+
+namespace
+{
+QString cosed_comp_key( const US_CosedComponent& comp )
+{
+   return !comp.GUID.isEmpty() ? QStringLiteral( "G:" ) + comp.GUID : QStringLiteral( "N:" ) + comp.name;
+}
+
+QList<US_CosedComponent> normalize_sed_components( const QList<US_CosedComponent>& comps )
+{
+   QMap<QString, int> name_counts;
+   for ( const US_CosedComponent& cc : comps )
+   {
+      name_counts[cc.name]++;
+   }
+
+   QList<US_CosedComponent>         to_split;
+   QMap<QString, US_CosedComponent> already_normalized;
+   for ( const US_CosedComponent& cc : comps )
+   {
+      if ( name_counts.value( cc.name ) == 1 && cc.concentration_offset != 0.0 )
+      {
+         if ( cc.s_coeff != 0.0 )
+         {
+            already_normalized.insert( cc.name, cc );
+         }
+      }
+      else
+      {
+         to_split.append( cc );
+      }
+   }
+
+   QMap<QString, US_CosedComponent> upper_cosed;
+   QMap<QString, US_CosedComponent> lower_cosed;
+   QMap<QString, US_CosedComponent> equal_cosed;
+   US_Buffer::split_cosed_layers( to_split, upper_cosed, lower_cosed, equal_cosed );
+
+   QMap<QString, US_CosedComponent> normalized_map = already_normalized;
+   for ( auto it = upper_cosed.constBegin(); it != upper_cosed.constEnd(); ++it )
+   {
+      if ( it.value().s_coeff != 0.0 )
+      {
+         normalized_map.insert( it.key(), it.value() );
+      }
+   }
+   for ( auto it = lower_cosed.constBegin(); it != lower_cosed.constEnd(); ++it )
+   {
+      if ( it.value().s_coeff != 0.0 )
+      {
+         normalized_map.insert( it.key(), it.value() );
+      }
+   }
+   for ( auto it = equal_cosed.constBegin(); it != equal_cosed.constEnd(); ++it )
+   {
+      if ( it.value().s_coeff != 0.0 )
+      {
+         US_CosedComponent eq    = it.value();
+         eq.overlaying           = false;
+         eq.concentration_offset = eq.conc;
+         eq.conc                 = 0.0;
+         normalized_map.insert( it.key(), eq );
+      }
+   }
+
+   return normalized_map.values();
+}
+
+void effective_base_properties( const US_Buffer&                  buf,
+                                const US_Math_BF::CosedPartition& part,
+                                double                            temp,
+                                double&                           base_density,
+                                double&                           base_viscosity )
+{
+   double dens_wt = DENS_20W;
+   double visc_wt = VISC_20W;
+   if ( buf.manual && ( part.base_density == 0.0 || part.base_viscosity == 0.0 ) )
+   {
+      US_Math2::water_properties( temp, dens_wt, visc_wt );
+   }
+
+   base_density   = ( part.base_density != 0.0 )
+                       ? part.base_density
+                       : ( ( buf.manual && dens_wt > 0.0 ) ? ( buf.density * DENS_20W / dens_wt ) : buf.density );
+   base_viscosity = ( part.base_viscosity != 0.0 )
+                       ? part.base_viscosity
+                       : ( ( buf.manual && visc_wt > 0.0 ) ? ( buf.viscosity * VISC_20W / visc_wt ) : buf.viscosity );
+}
+} // namespace
 
 // Message handler possibly needed for qDebug()
 void myMessageOutput( QtMsgType type, const QMessageLogContext& /*context*/, const QString &msg )
@@ -124,6 +215,8 @@ US_MPI_Analysis::US_MPI_Analysis( int nargs, QStringList& cmdargs ) : QObject()
    concentrations.clear();
 
    data_sets.clear();
+   data_sets_bfgs.clear();
+   data_sets_csDs.clear();
    buckets.clear();
    maxods.clear();
 
@@ -178,6 +271,10 @@ US_MPI_Analysis::US_MPI_Analysis( int nargs, QStringList& cmdargs ) : QObject()
    {
       DbgLv( 0 ) << "Random seed from the time:" << deme_seed;
    }
+
+   MPI_Barrier( MPI_COMM_WORLD );
+   calculate_cosed();
+   MPI_Barrier( MPI_COMM_WORLD );
 
    if ( mgroup_count < 2 )
    {
@@ -643,6 +740,19 @@ void US_MPI_Analysis::set_fit_controls( void )
       abort_all( "Global fit is not compatible with noise computation" );
    }
 
+   if ( analysis_type.startsWith( "GA" ) || analysis_type.startsWith( "DMGA" ) )
+   {
+      for ( int ee = 0; ee < data_sets.size(); ee++ )
+      {
+         if ( !data_sets[ee]->solution_rec.buffer.cosed_component.isEmpty() )
+         {
+            abort_all( QString( "Dataset %1: co-sedimenting buffer components are not supported for %2 analysis" )
+                          .arg( ee + 1 )
+                          .arg( analysis_type ) );
+         }
+      }
+   }
+
    // Calculate meniscus values
    meniscus_values.resize( meniscus_points );
 
@@ -804,6 +914,17 @@ void US_MPI_Analysis::prepare_datasets( bool& redo_ss, int& ntmsf_ne, int& ntmsf
       // Same bottom as the workers:  edited, else stretched centerpiece
       ds->simparams.bottom            = dataset_bottom( ee );
       ds->simparams.band_forming      = ds->simparams.band_volume != 0.0;
+      if ( !ds->solution_rec.buffer.cosed_component.isEmpty() && ( ds->simparams.meshType != US_SimulationParameters::ASTFVM ||
+                                                                   ds->simparams.gridType != US_SimulationParameters::MOVING ) )
+      {
+         if ( my_rank == 0 )
+         {
+            DbgLv( 0 ) << "Dataset" << ee + 1 << "has co-sedimenting buffer components: forcing ASTFVM + MOVING mesh (was meshType"
+                       << ds->simparams.meshType << "gridType" << ds->simparams.gridType << ")";
+         }
+         ds->simparams.meshType = US_SimulationParameters::ASTFVM;
+         ds->simparams.gridType = US_SimulationParameters::MOVING;
+      }
       US_SolveSim::DataSet*  ds0      = data_sets[ 0 ];
 
       // If we have a timestate file set, add to simparams
@@ -1751,6 +1872,245 @@ void US_MPI_Analysis::free_node_comm( void )
    {
       MPI_Comm_free( &node_comm );
    }
+
+   free_cosed_data();
+}
+
+US_MPI_Analysis::~US_MPI_Analysis()
+{
+   free_cosed_data();
+}
+
+void US_MPI_Analysis::free_cosed_data( void )
+{
+   qDeleteAll( data_sets_csDs );
+   data_sets_csDs.clear();
+   data_sets_bfgs.clear();
+}
+
+void US_MPI_Analysis::calculate_cosed( void )
+{
+   free_cosed_data();
+   data_sets_csDs.reserve( data_sets.size() );
+
+   for ( int ee = 0; ee < data_sets.size(); ee++ )
+   {
+      DATASET*               dset  = data_sets[ee];
+      US_DataIO::EditedData& edata = dset->run_data;
+      const US_Buffer&       buf   = dset->solution_rec.buffer;
+
+      if ( buf.cosed_component.isEmpty() || dset->simparams.meshType != US_SimulationParameters::ASTFVM || edata.scanCount() == 0 ||
+           edata.pointCount() < 2 )
+      {
+         data_sets_csDs << nullptr;
+         continue;
+      }
+
+      const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( buf.cosed_component );
+
+      if ( part.needs_codiff() )
+      {
+         bfg_index_for( ee );
+      }
+
+      const QList<US_CosedComponent> sed_comps = normalize_sed_components( buf.cosed_component );
+      if ( sed_comps.isEmpty() )
+      {
+         data_sets_csDs << nullptr;
+         continue;
+      }
+
+      double base_density   = 0.0;
+      double base_viscosity = 0.0;
+      effective_base_properties( buf, part, dset->simparams.temperature, base_density, base_viscosity );
+
+      US_Model cosed_model    = dset->model;
+      cosed_model.coSedSolute = -1;
+      cosed_model.components.clear();
+
+      US_Model cosed_model_tmp    = dset->model;
+      cosed_model_tmp.coSedSolute = -1;
+
+      US_Math2::SolutionData sol_data;
+      sol_data.density   = base_density;
+      sol_data.viscosity = base_viscosity;
+      sol_data.manual    = false;
+
+      US_DataIO::RawData raw_data;
+      US_AstfemMath::initSimData( raw_data, edata, 0.0 );
+      QMap<QString, US_DataIO::RawData>         cosed_comp_data;
+      std::unique_ptr<US_LammAstfvm::CosedData> csD;
+
+      for ( const US_CosedComponent& cosed_comp : sed_comps )
+      {
+         US_Model::SimulationComponent tmp;
+         tmp.name                 = cosed_comp.name;
+         tmp.analyteGUID          = cosed_comp.GUID;
+         tmp.molar_concentration  = cosed_comp.concentration_offset + cosed_comp.conc;
+         tmp.signal_concentration = tmp.molar_concentration;
+         tmp.vbar20               = cosed_comp.vbar;
+         tmp.f_f0                 = 0.0;
+         tmp.analyte_type         = 4;
+
+         sol_data.vbar20 = cosed_comp.vbar;
+         sol_data.vbar   = cosed_comp.vbar;
+         US_Math2::data_correction( dset->simparams.temperature, sol_data );
+
+         tmp.s = ( std::isfinite( sol_data.s20w_correction ) && std::abs( sol_data.s20w_correction ) > 1.0e-12 )
+                    ? ( cosed_comp.s_coeff / sol_data.s20w_correction )
+                    : 0.0;
+         tmp.D = ( std::isfinite( sol_data.D20w_correction ) && sol_data.D20w_correction > 0.0 )
+                    ? ( cosed_comp.d_coeff / sol_data.D20w_correction )
+                    : 0.0;
+
+         cosed_model.components << tmp;
+         const QString key = cosed_comp_key( cosed_comp );
+         if ( cosed_comp_data.contains( key ) )
+         {
+            continue;
+         }
+
+         cosed_model_tmp.components.clear();
+         cosed_model_tmp.components << tmp;
+         cosed_model_tmp.update_coefficients();
+
+         std::unique_ptr<US_LammAstfvm::CosedData> comp_csd( new US_LammAstfvm::CosedData(
+            cosed_model_tmp, dset->simparams, &raw_data, &buf.cosed_component, base_density, base_viscosity ) );
+         if ( comp_csd->is_empty )
+         {
+            cosed_comp_data.clear();
+            csD.reset();
+            break;
+         }
+
+         cosed_comp_data[key] = comp_csd->sa_data;
+         csD                  = std::move( comp_csd );
+      }
+
+      if ( cosed_comp_data.isEmpty() || !csD )
+      {
+         data_sets_csDs << nullptr;
+         continue;
+      }
+
+      cosed_model.update_coefficients();
+      csD->model           = cosed_model;
+      csD->cosed_comp_data = cosed_comp_data;
+      csD->cosed_comp_data.detach();
+      csD->sa_data  = cosed_comp_data.first();
+      csD->is_empty = false;
+      data_sets_csDs << csD.release();
+   }
+}
+
+int US_MPI_Analysis::bfg_index_for( int ds_index )
+{
+   constexpr int max_kept = 8;
+
+   if ( ds_index < 0 || ds_index >= data_sets.size() )
+   {
+      return -1;
+   }
+
+   DATASET*                       dset = data_sets[ds_index];
+   const US_SimulationParameters& sp   = dset->simparams;
+   if ( sp.meshType != US_SimulationParameters::ASTFVM )
+   {
+      return -1;
+   }
+
+   QList<US_CosedComponent> comps = dset->solution_rec.buffer.cosed_component;
+   if ( comps.isEmpty() || !US_Math_BF::partition_cosed_components( comps ).needs_codiff() )
+   {
+      return -1;
+   }
+
+   US_DataIO::EditedData& edata = dset->run_data;
+   if ( edata.scanCount() == 0 || edata.pointCount() < 2 )
+   {
+      return -1;
+   }
+
+   const int auc_last_sec = static_cast<int>( std::ceil( edata.scanData.constLast().seconds ) );
+
+   for ( int ii = data_sets_bfgs.size() - 1; ii >= 0; ii-- )
+   {
+      if ( qAbs( data_sets_bfgs[ii].simparms.temperature - sp.temperature ) <= 1.0e-6 &&
+           data_sets_bfgs[ii].is_suitable(
+              sp.meniscus, sp.bottom, sp.band_volume, sp.cp_pathlen, sp.cp_angle, comps, auc_last_sec ) )
+      {
+         if ( ii != data_sets_bfgs.size() - 1 )
+         {
+            data_sets_bfgs.move( ii, data_sets_bfgs.size() - 1 );
+         }
+         return data_sets_bfgs.size() - 1;
+      }
+   }
+
+   US_Math_BF::Band_Forming_Gradient bfg( sp.meniscus, sp.bottom, sp.band_volume, comps, sp.cp_pathlen, sp.cp_angle );
+   if ( bfg.is_empty || !bfg.needs_gradient() )
+   {
+      return -1;
+   }
+
+   if ( bfg.needs_eigenvalues() )
+   {
+      bfg.get_eigenvalues();
+   }
+
+   US_DataIO::RawData raw_data;
+   US_AstfemMath::initSimData( raw_data, edata, 0.0 );
+   if ( !bfg.calculate_gradient( sp, &raw_data ) )
+   {
+      return -1;
+   }
+
+   while ( data_sets_bfgs.size() >= max_kept )
+   {
+      data_sets_bfgs.removeFirst();
+   }
+
+   data_sets_bfgs << bfg;
+   return data_sets_bfgs.size() - 1;
+}
+
+US_LammAstfvm::CosedData* US_MPI_Analysis::cosed_data_for( int offset, int dataset_count ) const
+{
+   if ( offset < 0 || dataset_count < 1 || offset + dataset_count > data_sets.size() || offset >= data_sets_csDs.size() )
+   {
+      return nullptr;
+   }
+
+   US_LammAstfvm::CosedData* csD = data_sets_csDs[offset];
+   if ( csD == nullptr || csD->is_empty )
+   {
+      return nullptr;
+   }
+
+   for ( int ee = offset; ee < offset + dataset_count; ee++ )
+   {
+      const DATASET*   dset = data_sets[ee];
+      const US_Buffer& buf  = dset->solution_rec.buffer;
+      if ( buf.cosed_component.isEmpty() )
+      {
+         return nullptr;
+      }
+
+      const US_Math_BF::CosedPartition part           = US_Math_BF::partition_cosed_components( buf.cosed_component );
+      const QList<US_CosedComponent>   sed_comps      = normalize_sed_components( buf.cosed_component );
+      double                           base_density   = 0.0;
+      double                           base_viscosity = 0.0;
+      effective_base_properties( buf, part, dset->simparams.temperature, base_density, base_viscosity );
+      const double t_end = !dset->run_data.scanData.isEmpty() ? dset->run_data.scanData.constLast().seconds : 0.0;
+
+      if ( sed_comps.isEmpty() ||
+           !csD->is_suitable( dset->simparams, sed_comps, base_density, base_viscosity, t_end, dset->simparams.temperature ) )
+      {
+         return nullptr;
+      }
+   }
+
+   return csD;
 }
 
 // Main function  (single master group)
@@ -1966,6 +2326,7 @@ void US_MPI_Analysis::abort( const QString& message, int error )
       rank_socket.writeDatagram( msg, server, port );
    }
 
+   free_cosed_data();
    DbgLv( 0 ) << my_rank << ": " << message;
    MPI_Abort( MPI_COMM_WORLD, error );
    exit( error );
@@ -1986,6 +2347,7 @@ void US_MPI_Analysis::abort_all( const QString& message, int error )
 
    MPI_Barrier( MPI_COMM_WORLD ); // Rank 0 reports before the job ends
 
+   free_cosed_data();
    DbgLv( 0 ) << my_rank << ": " << message;
    MPI_Abort( MPI_COMM_WORLD, error );
    exit( error );
@@ -2241,7 +2603,10 @@ void US_MPI_Analysis::calc_residuals( int         offset,
 
    US_SolveSim solvesim( data_sets, my_rank, false );
    solvesim.set_sim_cache( solver_cache() );
-   solvesim.calc_residuals( offset, dataset_count, simu_values );
+   const int                          bfg_index = bfg_index_for( offset );
+   US_Math_BF::Band_Forming_Gradient* bfg       = ( bfg_index >= 0 ) ? &data_sets_bfgs[bfg_index] : nullptr;
+   US_LammAstfvm::CosedData*          csD       = cosed_data_for( offset, dataset_count );
+   solvesim.calc_residuals( offset, dataset_count, simu_values, false, nullptr, nullptr, nullptr, bfg, csD );
 
    simu_values.dbg_level = dbglvsv;
 
@@ -2551,8 +2916,10 @@ void US_MPI_Analysis::write_global( void )
       // 2DSA: Recompute the global fit and save A and b matrices for later use
       US_SolveSim solvesim( data_sets, my_rank, false );
       solvesim.set_sim_cache( sim_cache );
-      solvesim.calc_residuals( 0, data_sets.size(), wksim_vals, false,
-                               &gl_nnls_a, &gl_nnls_b );
+      const int                          bfg_index = bfg_index_for( 0 );
+      US_Math_BF::Band_Forming_Gradient* bfg       = ( bfg_index >= 0 ) ? &data_sets_bfgs[bfg_index] : nullptr;
+      US_LammAstfvm::CosedData*          csD       = cosed_data_for( 0, data_sets.size() );
+      solvesim.calc_residuals( 0, data_sets.size(), wksim_vals, false, &gl_nnls_a, &gl_nnls_b, nullptr, bfg, csD );
       DbgLv( 0 ) << "WrGlob:  glob recompute nsols" << wksim_vals.solutes.size() << "globrec A,b sizes" << gl_nnls_a.size()
                  << gl_nnls_b.size();
       nsolutes             = gsim->solutes.size();
@@ -2667,8 +3034,10 @@ void US_MPI_Analysis::write_global( void )
       //      wksim_vals           = simulation_values;
       US_SolveSim solvesim( data_sets, my_rank, false );
       solvesim.set_sim_cache( sim_cache );
-      solvesim.calc_residuals( 0, data_sets.size(), wksim_vals, false,
-                               &gl_nnls_a, &gl_nnls_b );
+      const int                          bfg_index = bfg_index_for( 0 );
+      US_Math_BF::Band_Forming_Gradient* bfg       = ( bfg_index >= 0 ) ? &data_sets_bfgs[bfg_index] : nullptr;
+      US_LammAstfvm::CosedData*          csD       = cosed_data_for( 0, data_sets.size() );
+      solvesim.calc_residuals( 0, data_sets.size(), wksim_vals, false, &gl_nnls_a, &gl_nnls_b, nullptr, bfg, csD );
       DbgLv( 1 ) << "WrGlob:  glob recompute nsols" << wksim_vals.solutes.size() << "globrec A,b sizes" << gl_nnls_a.size()
                  << gl_nnls_b.size();
 
@@ -2754,8 +3123,10 @@ void US_MPI_Analysis::write_global( void )
    {  // PCSA: Recompute the global fit and save A and b matrices for later use
       US_SolveSim solvesim( data_sets, my_rank, false );
       solvesim.set_sim_cache( sim_cache );
-      solvesim.calc_residuals( 0, data_sets.size(), wksim_vals, false,
-                               &gl_nnls_a, &gl_nnls_b );
+      const int                          bfg_index = bfg_index_for( 0 );
+      US_Math_BF::Band_Forming_Gradient* bfg       = ( bfg_index >= 0 ) ? &data_sets_bfgs[bfg_index] : nullptr;
+      US_LammAstfvm::CosedData*          csD       = cosed_data_for( 0, data_sets.size() );
+      solvesim.calc_residuals( 0, data_sets.size(), wksim_vals, false, &gl_nnls_a, &gl_nnls_b, nullptr, bfg, csD );
       nsolutes             = gsim->zsolutes.size();
       DbgLv( 1 ) << "WrGlob:  glob recompute nzsols" << wksim_vals.zsolutes.size() << nsolutes << "globrec A,b sizes"
                  << gl_nnls_a.size() << gl_nnls_b.size();
@@ -3387,24 +3758,29 @@ void US_MPI_Analysis::update_outputs( bool is_final )
 
 double US_MPI_Analysis::rmsd_combined_mc_models( US_Model& model )
 {
-   DATASET *dset = data_sets[0];
-   const double avtemp = dset->temperature;
+   DATASET*     dset          = data_sets[0];
+   const double avtemp        = dset->temperature;
+   const bool   use_astfvm    = ( dset->simparams.meshType == US_SimulationParameters::ASTFVM );
+   const bool   use_cosed_20w = use_astfvm && !dset->solution_rec.buffer.cosed_component.isEmpty();
 
    for ( int ii = 0; ii < model.components.size(); ii++ )
    {
       US_Model::SimulationComponent* component = &model.components[ ii ];
 
-      US_Math2::SolutionData  sd;
-      sd.viscosity   = dset->viscosity;
-      sd.density     = dset->density;
-      sd.manual      = dset->manual;
-      sd.vbar20      = model.components[ ii ].vbar20;
-      sd.vbar        = US_Math2::adjust_vbar20( sd.vbar20, avtemp );
-      US_Math2::data_correction( avtemp, sd );
-      const double scorr = sd.s20w_correction;
-      const double dcorr = sd.D20w_correction;
-      component->s  /= scorr;
-      component->D  /= dcorr;
+      if ( !use_cosed_20w )
+      {
+         US_Math2::SolutionData sd;
+         sd.viscosity = dset->viscosity;
+         sd.density   = dset->density;
+         sd.manual    = dset->manual;
+         sd.vbar20    = model.components[ii].vbar20;
+         sd.vbar      = US_Math2::adjust_vbar20( sd.vbar20, avtemp );
+         US_Math2::data_correction( avtemp, sd );
+         const double scorr = sd.s20w_correction;
+         const double dcorr = sd.D20w_correction;
+         component->s /= scorr;
+         component->D /= dcorr;
+      }
       if ( component->extinction > 0.0 )
          component->molar_concentration = component->signal_concentration / component->extinction;
    }
@@ -3413,8 +3789,19 @@ double US_MPI_Analysis::rmsd_combined_mc_models( US_Model& model )
    US_DataIO::RawData    sdata;
    US_DataIO::EditedData edata = dset->run_data;
    US_AstfemMath::initSimData( sdata, edata, 0.0 );
-   US_Astfem_RSA* astfem_rsa = new US_Astfem_RSA( model, simparms );
-   astfem_rsa->calculate( sdata );
+   if ( use_astfvm )
+   {
+      const int     bfg_index = bfg_index_for( 0 );
+      US_LammAstfvm lamm_astfvm( model, simparms );
+      lamm_astfvm.set_buffer(
+         dset->solution_rec.buffer, ( bfg_index >= 0 ) ? &data_sets_bfgs[bfg_index] : nullptr, cosed_data_for( 0, 1 ) );
+      lamm_astfvm.calculate( sdata );
+   }
+   else
+   {
+      US_Astfem_RSA astfem_rsa( model, simparms );
+      astfem_rsa.calculate( sdata );
+   }
 
    const QVector<double> ti_noise = simulation_values.ti_noise;
    const QVector<double> ri_noise = simulation_values.ri_noise;

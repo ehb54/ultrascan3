@@ -352,6 +352,98 @@ TEST( US_MPI_JobConfig, AnalyteTypes )
    EXPECT_EQ( analytes[2].analyte.type, US_Analyte::PROTEIN );
 }
 
+TEST( US_MPI_JobConfig, CosedComponentsParsedIntoBufferAndDatasets )
+{
+   Config config = parse( job( "",
+                               "<dataset><solution>"
+                               "<buffer density=\"1.05\" viscosity=\"1.12\" compress=\"4.5e-5\" manual=\"T\">"
+                               "<cosedcomponent id=\"11\" guid=\"11111111-2222-3333-4444-555555555555\" name=\"CsCl\" "
+                               "overlay=\"0\" conc=\"0.5\" s=\"1.2\" D=\"14.0\" vbar=\"0.21\" "
+                               "dens=\"1.0 0.12  0.003 0 0 0\" visc=\"1.0 0.05 0.001 0 0 0\"/>"
+                               "<cosedcomponent id=\"12\" name=\"SucroseA\" "
+                               "overlay=\"true\" conc=\"0.25\" s=\"2.5\" D=\"5.2\" vbar=\"0.61\" "
+                               "dens=\"1.0 0.13 0 0 0 0\" visc=\"1.0 0.08 0 0 0 0\"/>"
+                               "<cosedcomponent id=\"13\" GUID=\"AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE\" name=\"SucroseB\" "
+                               "overlay=\"1\" conc=\"0.1\" s=\"3.1\" D=\"4.0\" vbar=\"0.62\" "
+                               "dens=\"1.0 0.14 0 0 0 0\" visc=\"1.0 0.09 0 0 0 0\"/>"
+                               "</buffer>"
+                               "<analyte mw=\"15000\" vbar20=\"0.73\" amount=\"1\" type=\"Protein\"/>"
+                               "</solution></dataset>"
+                               "<dataset><solution>"
+                               "<buffer density=\"1.01\" viscosity=\"1.02\" compress=\"1.0e-5\" manual=\"0\">"
+                               "<cosedcomponent id=\"21\" name=\"D2O\" overlay=\"0\" conc=\"1.0\" s=\"0.0\" D=\"22.0\" "
+                               "vbar=\"0.9\" dens=\"1.0 0.01 0 0 0 0\" visc=\"1.0 0.02 0 0 0 0\"/>"
+                               "</buffer>"
+                               "<analyte mw=\"30000\" vbar20=\"0.72\" amount=\"1\" type=\"Protein\"/>"
+                               "</solution></dataset>" ) );
+   ASSERT_TRUE( config.ok() ) << config.errors.join( "\n" ).toStdString();
+   ASSERT_EQ( config.datasets.size(), 2 );
+
+   auto dsets = datasets_of( config );
+   ASSERT_EQ( dsets.size(), 2u );
+
+   const US_Buffer& buf0 = dsets[0]->solution_rec.buffer;
+   EXPECT_DOUBLE_EQ( buf0.density, 1.05 );
+   EXPECT_DOUBLE_EQ( buf0.viscosity, 1.12 );
+   EXPECT_DOUBLE_EQ( buf0.compressibility, 4.5e-5 );
+   EXPECT_TRUE( buf0.manual );
+   EXPECT_TRUE( dsets[0]->manual );
+   ASSERT_EQ( buf0.cosed_component.size(), 3 );
+   EXPECT_EQ( buf0.cosed_componentIDs, QStringList( { "11", "12", "13" } ) );
+
+   EXPECT_EQ( buf0.cosed_component[0].id, 11 );
+   EXPECT_EQ( buf0.cosed_component[0].GUID, "11111111-2222-3333-4444-555555555555" );
+   EXPECT_EQ( buf0.cosed_component[0].name, "CsCl" );
+   EXPECT_FALSE( buf0.cosed_component[0].overlaying );
+   EXPECT_DOUBLE_EQ( buf0.cosed_component[0].conc, 0.5 );
+   EXPECT_DOUBLE_EQ( buf0.cosed_component[0].s_coeff, 1.2e-13 );
+   EXPECT_DOUBLE_EQ( buf0.cosed_component[0].d_coeff, 14.0e-6 );
+   EXPECT_DOUBLE_EQ( buf0.cosed_component[0].vbar, 0.21 );
+   EXPECT_DOUBLE_EQ( buf0.cosed_component[0].dens_coeff[1], 0.12 );
+   EXPECT_DOUBLE_EQ( buf0.cosed_component[0].dens_coeff[2], 0.003 );
+   EXPECT_DOUBLE_EQ( buf0.cosed_component[0].visc_coeff[1], 0.05 );
+
+   EXPECT_EQ( buf0.cosed_component[1].id, 12 );
+   EXPECT_TRUE( buf0.cosed_component[1].GUID.isEmpty() );
+   EXPECT_EQ( buf0.cosed_component[1].name, "SucroseA" );
+   EXPECT_TRUE( buf0.cosed_component[1].overlaying );
+   EXPECT_DOUBLE_EQ( buf0.cosed_component[1].s_coeff, 2.5e-13 );
+   EXPECT_DOUBLE_EQ( buf0.cosed_component[1].d_coeff, 5.2e-6 );
+
+   EXPECT_EQ( buf0.cosed_component[2].id, 13 );
+   EXPECT_EQ( buf0.cosed_component[2].GUID, "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE" );
+   EXPECT_TRUE( buf0.cosed_component[2].overlaying );
+
+   const US_Buffer& buf1 = dsets[1]->solution_rec.buffer;
+   EXPECT_FALSE( buf1.manual );
+   ASSERT_EQ( buf1.cosed_component.size(), 1 );
+   EXPECT_EQ( buf1.cosed_component[0].name, "D2O" );
+   EXPECT_EQ( buf1.cosed_componentIDs, QStringList( { "21" } ) );
+}
+
+TEST( US_MPI_JobConfig, MultipleSedimentingComponentsWithoutGuidPreserved )
+{
+   Config config =
+      parse( job( "",
+                  "<dataset><solution>"
+                  "<buffer density=\"1.0\" viscosity=\"1.0\" manual=\"0\">"
+                  "<cosedcomponent id=\"1\" name=\"SaltOne\" overlay=\"0\" conc=\"0.2\" s=\"1.5\" D=\"10.0\" vbar=\"0.25\" "
+                  "dens=\"1.0 0.1 0 0 0 0\" visc=\"1.0 0.02 0 0 0 0\"/>"
+                  "<cosedcomponent id=\"2\" name=\"SaltTwo\" overlay=\"0\" conc=\"0.3\" s=\"2.8\" D=\"8.0\" vbar=\"0.35\" "
+                  "dens=\"1.0 0.2 0 0 0 0\" visc=\"1.0 0.03 0 0 0 0\"/>"
+                  "</buffer>"
+                  "<analyte mw=\"20000\" vbar20=\"0.72\" amount=\"1\" type=\"Protein\"/>"
+                  "</solution></dataset>" ) );
+   ASSERT_TRUE( config.ok() ) << config.errors.join( "\n" ).toStdString();
+   auto dsets = datasets_of( config );
+   ASSERT_EQ( dsets.size(), 1u );
+
+   const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( dsets[0]->solution_rec.buffer.cosed_component );
+   ASSERT_EQ( part.sed_comps.size(), 2 );
+   EXPECT_EQ( part.sed_comps[0].name, "SaltOne" );
+   EXPECT_EQ( part.sed_comps[1].name, "SaltTwo" );
+}
+
 // --- Errors -----------------------------------------------------------------
 
 TEST( US_MPI_JobConfig, RotorStretchNeedsTwoCoefficients )
@@ -838,4 +930,104 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreRangeChecked )
    EXPECT_DOUBLE_EQ( from_defaults.params.ga.bucket_lambda, 1.0 );
    EXPECT_EQ( from_defaults.params.ga.ga_normal, 0 );
    EXPECT_EQ( from_defaults.params.ga.early_stop, 1 );
+}
+
+// --- Co-sedimenting buffer validation ---------------------------------------
+
+namespace
+{
+QString cosed_dataset( const QString& cosed_attrs, const QString& buffer_attrs = QString(), const QString& extra = QString() )
+{
+   return QString( "<dataset><files><auc filename=\"r.RI.1.A.260.auc\"/>"
+                   "<edit filename=\"r.e1.RI.1.A.260.xml\"/></files>"
+                   "<rotor_stretch value=\"0 1e-12\"/><centerpiece_bottom value=\"7.2\"/>%1"
+                   "<solution><buffer density=\"0.998\" viscosity=\"1.002\" manual=\"0\" %2>"
+                   "<cosedcomponent %3/>"
+                   "</buffer></solution></dataset>" )
+      .arg( extra, buffer_attrs, cosed_attrs );
+}
+
+const QString VALID_COSED_ATTRS = "id=\"1\" name=\"CsCl\" overlay=\"0\" conc=\"0.5\" s=\"1.2\" D=\"14.0\" vbar=\"0.21\" "
+                                  "dens=\"1.0 0.12 0.003 0 0 0\" visc=\"1.0 0.05 0.001 0 0 0\"";
+} // namespace
+
+TEST( US_MPI_JobConfig, MalformedCosedComponentFailsValidation )
+{
+   const QString base = "id=\"1\" name=\"CsCl\" overlay=\"0\" conc=\"0.5\" s=\"1.2\" D=\"14.0\" vbar=\"0.21\" "
+                        "dens=\"1.0 0.12 0 0 0 0\" visc=\"1.0 0.05 0 0 0 0\"";
+
+   struct BadCase
+   {
+         const char* name;
+         QString     attrs;
+         const char* expected_substr;
+   };
+   const BadCase cases[] = {
+      { "missing name",
+        "id=\"1\" overlay=\"0\" conc=\"0.5\" s=\"1.2\" D=\"14.0\" vbar=\"0.21\" "
+        "dens=\"1.0 0.12 0 0 0 0\" visc=\"1.0 0.05 0 0 0 0\"",
+        "missing or empty name" },
+      { "non-numeric conc", QString( base ).replace( "conc=\"0.5\"", "conc=\"abc\"" ), "invalid conc" },
+      { "negative conc", QString( base ).replace( "conc=\"0.5\"", "conc=\"-0.1\"" ), "invalid conc" },
+      { "comma decimal s", QString( base ).replace( "s=\"1.2\"", "s=\"1,5\"" ), "invalid s" },
+      { "nan D", QString( base ).replace( "D=\"14.0\"", "D=\"nan\"" ), "invalid D" },
+      { "nan vbar", QString( base ).replace( "vbar=\"0.21\"", "vbar=\"nan\"" ), "invalid vbar" },
+      { "inf vbar", QString( base ).replace( "vbar=\"0.21\"", "vbar=\"inf\"" ), "invalid vbar" },
+      { "non-numeric dens token",
+        QString( base ).replace( "dens=\"1.0 0.12 0 0 0 0\"", "dens=\"1.0 foo 0 0 0 0\"" ),
+        "invalid dens" },
+      { "too few dens coeffs",
+        QString( base ).replace( "dens=\"1.0 0.12 0 0 0 0\"", "dens=\"1.0 0.12\"" ),
+        "expected 6 numeric coefficients" },
+      { "too many dens coeffs",
+        QString( base ).replace( "dens=\"1.0 0.12 0 0 0 0\"", "dens=\"1.0 0.12 0 0 0 0 9\"" ),
+        "expected 6 numeric coefficients" },
+      { "too few visc coeffs",
+        QString( base ).replace( "visc=\"1.0 0.05 0 0 0 0\"", "visc=\"1.0 0.05\"" ),
+        "expected 6 numeric coefficients" },
+   };
+
+   for ( const BadCase& tc : cases )
+   {
+      Config config = parse( job( GRID_2DSA, cosed_dataset( tc.attrs ) ) );
+      EXPECT_FALSE( config.ok() ) << tc.name;
+      config.validate();
+      ASSERT_FALSE( config.errors.isEmpty() ) << tc.name;
+      EXPECT_TRUE( config.errors.join( "\n" ).contains( tc.expected_substr ) )
+         << tc.name << ": " << config.errors.join( "\n" ).toStdString();
+      EXPECT_TRUE( config.datasets[0].cosed_components.isEmpty() ) << tc.name;
+   }
+}
+
+TEST( US_MPI_JobConfig, CosedWithNonZeroCompressFailsValidation )
+{
+   Config bad = validated( GRID_2DSA, "2DSA", cosed_dataset( VALID_COSED_ATTRS, "compress=\"4.5e-5\"" ) );
+   ASSERT_EQ( bad.errors.size(), 1 ) << all_of( bad );
+   EXPECT_TRUE( bad.errors[0].contains( "compressibility" ) ) << all_of( bad );
+
+   Config zero_comp = validated( GRID_2DSA, "2DSA", cosed_dataset( VALID_COSED_ATTRS, "compress=\"0\"" ) );
+   EXPECT_TRUE( zero_comp.errors.isEmpty() ) << all_of( zero_comp );
+}
+
+TEST( US_MPI_JobConfig, CosedRejectedForGaAndDmgaAcceptedFor2dsa )
+{
+   const QString ds_default_grid = cosed_dataset( VALID_COSED_ATTRS, QString(), "<radial_grid value=\"0\"/>" );
+
+   for ( const char* method : { "GA", "GA_MC", "GA_MW" } )
+   {
+      Config config = validated( GA_JOB, method, ds_default_grid );
+      ASSERT_FALSE( config.errors.isEmpty() ) << method;
+      EXPECT_TRUE( config.errors.join( "\n" ).contains( "not supported" ) ) << method << ": " << all_of( config );
+   }
+
+   const QString dmga_params = "<population value=\"30\"/><generations value=\"15\"/><DC_model filename=\"c.model.xml\"/>";
+   for ( const char* method : { "DMGA", "DMGA_MC" } )
+   {
+      Config config = validated( dmga_params, method, ds_default_grid );
+      ASSERT_FALSE( config.errors.isEmpty() ) << method;
+      EXPECT_TRUE( config.errors.join( "\n" ).contains( "not supported" ) ) << method << ": " << all_of( config );
+   }
+
+   Config twodsa = validated( GRID_2DSA, "2DSA", ds_default_grid );
+   EXPECT_TRUE( twodsa.errors.isEmpty() ) << all_of( twodsa );
 }
