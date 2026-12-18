@@ -2,13 +2,15 @@
 #ifndef US_LAMMASTFVM_H
 #define US_LAMMASTFVM_H
 
-#include "us_extern.h"
-#include "us_model.h"
-#include "us_simparms.h"
-#include "us_buffer.h"
-#include "us_dataIO.h"
 #include "us_astfem_math.h"
 #include "us_astfem_rsa.h"
+#include "us_buffer.h"
+#include "us_constants.h"
+#include "us_dataIO.h"
+#include "us_extern.h"
+#include "us_math_bf.h"
+#include "us_model.h"
+#include "us_simparms.h"
 
 #ifndef DbgLv
 #define DbgLv(a) if(dbg_level>=a)qDebug() //!< debug-level-conditioned qDebug()
@@ -52,6 +54,12 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
             //! \param ErrTol Error tolerance
             void RefineMesh( double*, double*, double );
 
+            //! \brief Refine mesh around a specific radial interval
+            //! \param r_min  Start of refinement region
+            //! \param width  Width of refinement region
+            //! \param ErrTol Error tolerance
+            void    RefineAround( double, double, double );
+
             int     Nv;       //!< Number of grids
             int     Ne;       //!< Number of elements
             double* x;        //!< radius coordinates of grids
@@ -76,69 +84,121 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
             void        Refine( double );
       };
 
-      //! \brief Salt data for co-sedimenting
-      class SaltData
+      //! \brief Salt and co-sedimenting buffer data for co-sedimenting solves
+      class US_UTIL_EXTERN CosedData
       {
          public:
+            //! \brief Construct an empty CosedData container
+            CosedData();
 
-            //! \brief Create salt data
+            //! \brief Create salt data (legacy single co-sedimenting solute)
             //! \param amodel    Model with all components to simulate
             //! \param asparms   Simulation parameters for all components
             //! \param asim_data Simulation AUC data for all components
-            SaltData( US_Model, US_SimulationParameters,
-                      US_DataIO::RawData* );
+            CosedData( US_Model, US_SimulationParameters, US_DataIO::RawData* );
 
-            //! \brief Destroy salt data
-            ~SaltData();
+            //! \brief Create co-sedimenting data for explicit buffer components
+            //! \param amodel      Model containing the sedimenting buffer component
+            //! \param asparms     Simulation parameters for all components
+            //! \param asim_data   Simulation AUC data for all components
+            //! \param cosed_comps Explicit co-sedimenting component list
+            //! \param density     Base buffer density
+            //! \param viscosity   Base buffer viscosity
+            CosedData( const US_Model&,
+                       US_SimulationParameters,
+                       US_DataIO::RawData*,
+                       const QList<US_CosedComponent>*,
+                       double,
+                       double );
 
-            //! \brief Initialize time & concentration arrays for a component
+            //! \brief Destroy co-sedimenting data
+            ~CosedData();
+
+            //! \brief Initialize time & concentration arrays for legacy salt
             void initSalt();
 
-            //! \brief Interpolate concentrations of salt
+            //! \brief Interpolate concentration of legacy single salt solute
             //! \param N     Number of elements in arrays
             //! \param x     X (radius) array
             //! \param t     Current time value
             //! \param Csalt Concentration of salt for current time
-            void                    InterpolateCSalt( int, const double*, double, double* );
+            void InterpolateCSalt( int, const double*, double, double* );
 
-            US_DataIO::RawData      sa_data;   //!< salt data 1-component
-                                               //!<  simulation for co-sed
+            //! \brief Interpolate and accumulate density/viscosity increments
+            //!        for all co-sedimenting buffer components at (x, t)
+            //! \param N         Number of elements in arrays
+            //! \param x         X (radius) array
+            //! \param t         Current time value
+            //! \param DensCosed Output density increment array
+            //! \param ViscCosed Output viscosity increment array
+            void InterpolateCCosed( int, const double*, double, double*, double* ) const;
+
+            //! \brief Check whether cached co-sedimenting data matches current parameters
+            bool is_suitable( const US_SimulationParameters&, const QList<US_CosedComponent>&, double, double, double, double )
+               const;
+
+            US_DataIO::RawData                sa_data; //!< 1-component simulation for co-sed
+            QMap<QString, US_DataIO::RawData> cosed_comp_data;
+            QList<US_CosedComponent>          cosed_components;
+            US_Model                          model;    //!< co-sed model
+            US_SimulationParameters           simparms; //!< co-sed simulation parameters
+            bool                              is_empty = true;
+
          private:
-
-            US_Model                model;     // salt data co-sed model
-            US_SimulationParameters simparms;  // salt simulation parameters
-
-            int     Nx;       // number of points in radial direction
-            int     Nt;       // number of points in time direction
-            int                     scn = 0;  // index to next available salt data scan
-            double* xs;       // grids in radial direction
-            double                  t0 = 0.0; // 1st time intervals in use.
-            double                  t1 = 0.0; // 2nd time intervals in use.
-            double* Cs0;      // salt concentration for the 1st time interval
-            double* Cs1;      // salt concentration for the 2nd time interval
-            int     dbg_level;          // debug level
-            QVector< double > xsVec;    // Vector for xs
-            QVector< double > Cs0Vec;   // Vector for Cs0
-            QVector< double > Cs1Vec;   // Vector for Cs1
+            int                                            Nx        = 0;       // number of points in radial direction
+            int                                            Nt        = 0;       // number of points in time direction
+            int                                            scn       = 0;       // index to next available salt data scan
+            double*                                        xs        = nullptr; // grids in radial direction
+            double                                         t0        = 0.0;     // 1st time intervals in use.
+            double                                         t1        = 0.0;     // 2nd time intervals in use.
+            double*                                        Cs0       = nullptr; // salt concentration for the 1st time interval
+            double*                                        Cs1       = nullptr; // salt concentration for the 2nd time interval
+            int                                            dbg_level = 0;       // debug level
+            double                                         dens      = 0.0;     // base density
+            double                                         visc      = 0.0;     // base viscosity
+            double                                         meniscus  = 0.0;
+            double                                         bottom    = 0.0;
+            double                                         bottom_position = 0.0;
+            double                                         rotorcoeffs[2]{};
+            bool                                           band_forming   = false;
+            double                                         overlay_volume = 0.0;
+            double                                         cp_angle       = 0.0;
+            double                                         cp_pathlen     = 0.0;
+            double                                         temperature    = 0.0;
+            QVector<US_SimulationParameters::SpeedProfile> speed_step;
+            QVector<double>                                xsVec;  // Vector for xs
+            QVector<double>                                Cs0Vec; // Vector for Cs0
+            QVector<double>                                Cs1Vec; // Vector for Cs1
       };
+
+      CosedData*                         saltdata            = nullptr; //!< data handle for co-sedimenting
+      US_Math_BF::Band_Forming_Gradient* bandFormingGradient = nullptr; //!< band-forming gradient handle
+      QMap<QString, US_DataIO::RawData>  cosed_comp_data;               //!< per-component co-sed scans
 
       //! \brief Create Lamm equations AST Finite Volume Method solver
       //! \param rmodel     Reference to model on which solution is based
       //! \param rsimparms  Reference to simulation parameters
-      //! \param parent     Parent object (may be 0)
-      US_LammAstfvm( US_Model&, US_SimulationParameters&, QObject* = 0 );
+      //! \param parent     Parent object (may be nullptr)
+      US_LammAstfvm( US_Model&, US_SimulationParameters&, QObject* = nullptr );
 
-      //! \brief Destroy FVM solver
-      ~US_LammAstfvm();
+      //! \brief Destroy FVM solver (frees only solver-owned gradient/cosed state)
+      ~US_LammAstfvm() override;
 
       //! \brief Main method to calculate FVM solution
       //! \param sim_data Reference to simulated AUC data to produce
       //! \returns        Non-zero if multiple non-ideal conditions
       int  calculate( US_DataIO::RawData& );
 
-      //! \brief Set buffer parameters: density, compressibility
+      //! \brief Set buffer parameters: density, compressibility, and optional prebuilt gradients.
+      //!        When the buffer carries explicit co-sedimenting or diffusing components
+      //!        (!buffer.cosed_component.isEmpty()), the solver expects model component s and D
+      //!        at 20,w reference conditions and scales them locally for run temperature and the
+      //!        evolving buffer gradient. Without cosed_component entries, model s and D are used
+      //!        directly at run conditions unless adjusted upstream.
       //! \param buffer Buffer object to examine
-      void set_buffer( US_Buffer );
+      //! \param bfg    Optional caller-owned band-forming gradient (may be nullptr)
+      //! \param csD    Optional caller-owned co-sedimentation data (may be nullptr)
+      void   set_buffer( US_Buffer, US_Math_BF::Band_Forming_Gradient* = nullptr, CosedData* = nullptr );
 
       //! \brief Calculate solution for a model component
       //! \param compx Index to model component to use in solution pass
@@ -156,6 +216,12 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
       //! \brief Set stop flag
       //! \param flag    Flag for whether to stop
       void setStopFlag ( bool );
+
+      //! \brief Validate band-forming gradient and compute/recompute if needed
+      void   validate_bfg();
+
+      //! \brief Validate co-sedimenting component data and compute/recompute if needed
+      void   validate_csd();
 
       //! \brief Set a flag for whether to emit signals for movie mode.
       //! \param flag    Flag for whether or not to operate in show-movie mode.
@@ -199,6 +265,8 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
       void new_time     ( double );
 
    private:
+      bool                            owns_bfg      = false; //!< true if bandFormingGradient was allocated by this solver
+      bool                            owns_saltdata = false; //!< true if saltdata was allocated by this solver
 
       US_Model&                 model;       // input model
       US_SimulationParameters&  simparams;   // input simulation parameters
@@ -219,11 +287,14 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
                                // non-ideal case
                                // s = s_0/(1+sigma*C), D=D_0/(1+delta*C)
 
-      double  density;         // buffer density
-      double  compressib;      // factor for compressibility
-      double                    vbar_salt = 0.0; // vbar of the salt
-
-      SaltData* saltdata;      // data handle for cosedimenting
+      double                          density       = DENS_20W; // buffer density
+      double                          viscosity     = VISC_20W; // buffer viscosity
+      double                          compressib    = 0.0;      // factor for compressibility
+      bool                            manual        = false;    // manual unscaled buffer values
+      bool                            cosed_needed  = false;    // sedimenting buffer component present
+      bool                            codiff_needed = false;    // diffusing gradient component present
+      double                          vbar_salt     = 0.0;      // vbar of the salt
+      QList<US_CosedComponent>        cosed_components;         // buffer co-sedimenting/diffusing components
 
       double  MeshSpeedFactor; // = 1: mesh following sedimentation
                                // = 0: fixed mesh in each time step
@@ -237,13 +308,19 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
       bool    stopFlag;        // flag to stop processing
       bool    movieFlag;       // flag to operate in show-movie mode
 
-      double                    param_m;             // m of cell (meniscus)
-      double                    param_b;             // b of cell (bottom)
-      double                    param_s = 0.0;       // base s value (sedimentation coefficient)
-      double                    param_D = 0.0;       // base D value (diffusion coefficient)
-      double                    param_w2;            // rpm-based omega-sq-t, w2=(rpm*pi/30)^2
-      double                    param_w2_t0   = 0.0; // omega-squared at t0
-      double                    param_w2_t0dt = 0.0; // omega-squared at t0+dt
+      double                          param_m;                      // m of cell (meniscus)
+      double                          param_b;                      // b of cell (bottom)
+      double                          param_s20w        = 0.0;      // standard (20 C water) s value
+      double                          param_D20w        = 0.0;      // standard (20 C water) D value
+      double                          param_s           = 0.0;      // base s value (sedimentation coefficient)
+      double                          param_D           = 0.0;      // base D value (diffusion coefficient)
+      double                          param_dens_tb     = DENS_20W; // run-temp buffer density
+      double                          param_visc_tb     = VISC_20W; // run-temp buffer viscosity
+      double                          param_wdens_ratio = 1.0;      // water density, run temp / 20 C
+      double                          param_wvisc_ratio = 1.0;      // water viscosity, run temp / 20 C
+      double                          param_w2;                     // rpm-based omega-sq-t, w2=(rpm*pi/30)^2
+      double                          param_w2_t0   = 0.0;          // omega-squared at t0
+      double                          param_w2_t0dt = 0.0;          // omega-squared at t0+dt
       QVector<double>           rpm_timestate;       // flattened per-second rpm profile
       QVector<double>           w2t_timestate;       // flattened per-second w2t profile
 
@@ -254,6 +331,13 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
       double  v_coeff[ 6 ];    // SD Adjust buffer viscosity coefficients
 
       // private functions
+
+      void                            set_bfg( US_Math_BF::Band_Forming_Gradient*, bool );
+      void                            set_csd( CosedData*, bool );
+      void                            prepare_cosed_data();
+      void                            effectiveBaseProperties( const US_Math_BF::CosedPartition&, double&, double& ) const;
+      static QList<US_CosedComponent> normalizeSedComponents( const QList<US_CosedComponent>& );
+      static QString                  cosedCompKey( const US_CosedComponent& );
 
       //! \brief Get the non-ideal case number from model parameters
       //! \returns Non-zero if multiple non-ideal conditions
@@ -320,5 +404,7 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
       mutable QVector<double*> scratch_mtx_;
       mutable QVector<double>  scratch_ux_;
       mutable QVector<double>  scratch_xi_;
+      mutable QVector<double>  scratch_visc_;
+      mutable QVector<double>  scratch_dens_;
 };
 #endif

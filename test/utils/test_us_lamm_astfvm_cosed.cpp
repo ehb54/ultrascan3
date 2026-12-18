@@ -1,0 +1,1298 @@
+//! \file test_us_lamm_astfvm_cosed.cpp
+#include "qt_test_base.h"
+#include "us_astfem_math.h"
+#include "us_astfem_rsa.h"
+#include "us_buffer.h"
+#include "us_constants.h"
+#include "us_dataIO.h"
+#include "us_lamm_astfvm.h"
+#include "us_math2.h"
+#include "us_math_bf.h"
+#include "us_model.h"
+#include "us_settings.h"
+#include "us_simparms.h"
+
+#include <QTemporaryDir>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <memory>
+
+namespace
+{
+
+class ScopedWorkBaseDir
+{
+   public:
+      explicit ScopedWorkBaseDir( const QString& path ) : previous_( US_Settings::workBaseDir() )
+      {
+         US_Settings::set_workBaseDir( path );
+      }
+
+      ~ScopedWorkBaseDir()
+      {
+         US_Settings::set_workBaseDir( previous_ );
+      }
+
+      ScopedWorkBaseDir( const ScopedWorkBaseDir& )            = delete;
+      ScopedWorkBaseDir& operator=( const ScopedWorkBaseDir& ) = delete;
+
+   private:
+      QString previous_;
+};
+
+US_Model makeSingleModel( double s, double D, double sig_conc = 1.0, double mol_conc = 0.0, double vbar20 = TYPICAL_VBAR )
+{
+   US_Model model;
+   model.components.resize( 1 );
+   US_Model::SimulationComponent& sc = model.components[0];
+   sc.name                           = QStringLiteral( "Analyte1" );
+   sc.analyteGUID                    = QStringLiteral( "00000000-0000-0000-0000-000000000001" );
+   sc.s                              = s;
+   sc.D                              = D;
+   sc.vbar20                         = vbar20;
+   sc.f_f0                           = 0.0;
+   sc.mw                             = 0.0;
+   sc.f                              = 0.0;
+   sc.signal_concentration           = sig_conc;
+   sc.molar_concentration            = mol_conc;
+   return model;
+}
+
+US_DataIO::RawData makeRawGrid( double                 meniscus,
+                                double                 bottom,
+                                double                 dr,
+                                const QVector<double>& scan_times,
+                                double                 rpm,
+                                double                 temperature = NORMAL_TEMP )
+{
+   US_DataIO::RawData rdata;
+   rdata.type[0] = 'R';
+   rdata.type[1] = 'A';
+   std::memset( rdata.rawGUID, 0, sizeof( rdata.rawGUID ) );
+   rdata.cell        = 1;
+   rdata.channel     = 'S';
+   rdata.description = QStringLiteral( "ASTFVM cosed test" );
+   for ( double rr = meniscus; rr <= bottom + 1.0e-9; rr += dr )
+   {
+      rdata.xvalues << rr;
+   }
+   const double omega = rpm * M_PI / 30.0;
+   const double t_acc = rpm / 400.0;
+   for ( double ts : scan_times )
+   {
+      US_DataIO::Scan scan;
+      scan.temperature = temperature;
+      scan.rpm         = rpm;
+      scan.seconds     = ts;
+      if ( ts <= 0.0 || rpm <= 0.0 )
+      {
+         scan.omega2t = 0.0;
+      }
+      else if ( ts < t_acc )
+      {
+         const double omega_t = ( 400.0 * ts ) * M_PI / 30.0;
+         scan.omega2t         = ( omega_t * omega_t * ts ) / 3.0;
+      }
+      else
+      {
+         scan.omega2t = ( omega * omega ) * ( ( t_acc / 3.0 ) + ( ts - t_acc ) );
+      }
+      scan.wavelength = 280.0;
+      scan.plateau    = 0.0;
+      scan.delta_r    = dr;
+      scan.nz_stddev  = false;
+      scan.rvalues.fill( 0.0, rdata.xvalues.size() );
+      rdata.scanData << scan;
+   }
+   return rdata;
+}
+
+US_SimulationParameters makeSingleSpeedParams( double rpm,
+                                               int    duration_minutes,
+                                               double meniscus    = 5.8,
+                                               double bottom      = 7.2,
+                                               double dr          = 0.005,
+                                               double temperature = NORMAL_TEMP )
+{
+   US_SimulationParameters sp;
+   sp.simpoints         = 120;
+   sp.meshType          = US_SimulationParameters::ASTFVM;
+   sp.gridType          = US_SimulationParameters::MOVING;
+   sp.radial_resolution = dr;
+   sp.meniscus          = meniscus;
+   sp.bottom            = bottom;
+   sp.bottom_position   = bottom;
+   sp.temperature       = temperature;
+   sp.sim               = true;
+   sp.cp_angle          = 2.5;
+   sp.cp_pathlen        = 1.2;
+
+   US_SimulationParameters::SpeedProfile& step = sp.speed_step[0];
+   step.duration_hours                         = duration_minutes / 60;
+   step.duration_minutes                       = duration_minutes % 60;
+   step.delay_hours                            = 0;
+   step.delay_minutes                          = 0.0;
+   step.time_first                             = 0.0;
+   step.time_last                              = duration_minutes * 60.0;
+   step.rotorspeed                             = static_cast<int>( rpm );
+   step.set_speed                              = static_cast<int>( rpm );
+   step.avg_speed                              = rpm;
+   step.acceleration                           = 400;
+   step.acceleration_flag                      = true;
+   return sp;
+}
+
+US_CosedComponent makeDiffusingComponent( const QString& name, const QString& guid, double conc, bool overlaying )
+{
+   US_CosedComponent cc;
+   cc.name          = name;
+   cc.GUID          = guid;
+   cc.s_coeff       = 0.0;
+   cc.d_coeff       = 1.2e-5;
+   cc.vbar          = 0.30;
+   cc.conc          = conc;
+   cc.overlaying    = overlaying;
+   cc.dens_coeff[0] = DENS_20W;
+   cc.dens_coeff[2] = 0.04;
+   cc.visc_coeff[0] = VISC_20W;
+   cc.visc_coeff[2] = 0.08;
+   return cc;
+}
+
+US_CosedComponent makeSedimentingSalt( const QString& name,
+                                       const QString& guid,
+                                       double         conc,
+                                       double         s_coeff = 3.0e-13,
+                                       double         d_coeff = 1.0e-5 )
+{
+   US_CosedComponent cc;
+   cc.name          = name;
+   cc.GUID          = guid;
+   cc.s_coeff       = s_coeff;
+   cc.d_coeff       = d_coeff;
+   cc.vbar          = 0.251;
+   cc.conc          = conc;
+   cc.overlaying    = false;
+   cc.dens_coeff[0] = DENS_20W;
+   cc.dens_coeff[2] = 0.12;
+   cc.visc_coeff[0] = VISC_20W;
+   cc.visc_coeff[2] = -0.02;
+   return cc;
+}
+
+void expectAllFinite( const US_DataIO::RawData& rdata )
+{
+   for ( int ii = 0; ii < rdata.scanData.size(); ii++ )
+   {
+      for ( int jj = 0; jj < rdata.scanData[ii].rvalues.size(); jj++ )
+      {
+         ASSERT_TRUE( std::isfinite( rdata.scanData[ii].rvalues[jj] ) ) << "non-finite at scan " << ii << " point " << jj;
+      }
+   }
+}
+
+double rmsDiff( const US_DataIO::RawData& a, const US_DataIO::RawData& b )
+{
+   double sum_sq = 0.0;
+   int    count  = 0;
+   for ( int ii = 0; ii < a.scanData.size() && ii < b.scanData.size(); ii++ )
+   {
+      for ( int jj = 0; jj < a.scanData[ii].rvalues.size() && jj < b.scanData[ii].rvalues.size(); jj++ )
+      {
+         const double d = a.scanData[ii].rvalues[jj] - b.scanData[ii].rvalues[jj];
+         sum_sq += d * d;
+         count++;
+      }
+   }
+   return ( count > 0 ) ? std::sqrt( sum_sq / static_cast<double>( count ) ) : 0.0;
+}
+
+} // namespace
+
+class TestUSLammAstfvmCosed : public QtTestBase
+{
+   protected:
+      void SetUp() override
+      {
+         QtTestBase::SetUp();
+         ASSERT_TRUE( work_dir_.isValid() );
+         scoped_work_ = std::make_unique<ScopedWorkBaseDir>( work_dir_.path() );
+      }
+
+      void TearDown() override
+      {
+         scoped_work_.reset();
+         QtTestBase::TearDown();
+      }
+
+      QTemporaryDir                      work_dir_;
+      std::unique_ptr<ScopedWorkBaseDir> scoped_work_;
+};
+
+TEST_F( TestUSLammAstfvmCosed, DiffusingOnlyBandFormingOwnedAndCallerSharedBfg )
+{
+   US_Model                model = makeSingleModel( 4.0e-13, 5.0e-7, 1.0 );
+   US_SimulationParameters sp    = makeSingleSpeedParams( 40000.0, 60 );
+   sp.band_forming               = true;
+   sp.band_volume                = 0.015;
+
+   const QVector<double> times = { 300.0, 1200.0, 2400.0, 3600.0 };
+   US_DataIO::RawData    grid  = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, times, 40000.0 );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   US_Buffer buf;
+   buf.density   = DENS_20W;
+   buf.viscosity = VISC_20W;
+   buf.manual    = true;
+   buf.cosed_component << makeDiffusingComponent(
+      QStringLiteral( "SucroseBand" ), QStringLiteral( "11111111-1111-1111-1111-111111111111" ), 0.5, true );
+
+   // Solver-owned gradient path
+   US_DataIO::RawData owned_out = grid;
+   {
+      US_LammAstfvm solver_owned( model, sp );
+      solver_owned.set_buffer( buf );
+      ASSERT_EQ( solver_owned.calculate( owned_out ), 0 );
+      ASSERT_NE( solver_owned.bandFormingGradient, nullptr );
+      EXPECT_FALSE( solver_owned.bandFormingGradient->is_empty );
+      EXPECT_EQ( solver_owned.saltdata, nullptr );
+   }
+   expectAllFinite( owned_out );
+
+   // Ideal baseline with same band_forming params must differ due to viscosity/density gradient
+   US_DataIO::RawData ideal_out = grid;
+   {
+      US_Buffer ideal_buf;
+      ideal_buf.density   = DENS_20W;
+      ideal_buf.viscosity = VISC_20W;
+      ideal_buf.manual    = true;
+      US_LammAstfvm ideal_solver( model, sp );
+      ideal_solver.set_buffer( ideal_buf );
+      ASSERT_EQ( ideal_solver.calculate( ideal_out ), 0 );
+   }
+   expectAllFinite( ideal_out );
+   EXPECT_GT( rmsDiff( owned_out, ideal_out ), 1.0e-4 );
+
+   // Caller-owned shared Band_Forming_Gradient must survive solver destruction and match
+   QList<US_CosedComponent> comps_copy = buf.cosed_component;
+   auto                     shared_bfg = std::make_unique<US_Math_BF::Band_Forming_Gradient>(
+      sp.meniscus, sp.bottom, sp.band_volume, comps_copy, sp.cp_pathlen, sp.cp_angle );
+   ASSERT_TRUE( shared_bfg->get_eigenvalues() );
+   ASSERT_TRUE( shared_bfg->calculate_gradient( sp, &grid ) );
+
+   US_DataIO::RawData shared_out = grid;
+   {
+      US_LammAstfvm solver_shared( model, sp );
+      solver_shared.set_buffer( buf, shared_bfg.get(), nullptr );
+      EXPECT_EQ( solver_shared.bandFormingGradient, shared_bfg.get() );
+      ASSERT_EQ( solver_shared.calculate( shared_out ), 0 );
+      EXPECT_EQ( solver_shared.bandFormingGradient, shared_bfg.get() );
+   }
+   // Must remain valid after solver_shared is destroyed
+   EXPECT_FALSE( shared_bfg->is_empty );
+   EXPECT_GT( shared_bfg->eigenvalues.size(), 0 );
+   EXPECT_LT( rmsDiff( owned_out, shared_out ), 1.0e-12 );
+}
+
+TEST_F( TestUSLammAstfvmCosed, SedimentingOnlyBufferWithPrebuiltBfgAndSharedCosedData )
+{
+   US_Model                model = makeSingleModel( 4.0e-13, 5.0e-7, 1.0 );
+   US_SimulationParameters sp    = makeSingleSpeedParams( 45000.0, 60 );
+
+   const QVector<double>   times = { 300.0, 1200.0, 2400.0, 3600.0 };
+   US_DataIO::RawData      grid  = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, times, 45000.0 );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   // Non-diffusing, non-sedimenting base component sets a lower base density than buf.density
+   US_CosedComponent base_comp;
+   base_comp.name          = QStringLiteral( "TrisBase" );
+   base_comp.GUID          = QStringLiteral( "22222222-2222-2222-2222-222222222221" );
+   base_comp.s_coeff       = 0.0;
+   base_comp.d_coeff       = 0.0;
+   base_comp.vbar          = 0.72;
+   base_comp.conc          = 0.05;
+   base_comp.overlaying    = false;
+   base_comp.dens_coeff[0] = 1.005;
+   base_comp.visc_coeff[0] = 1.011;
+
+   US_CosedComponent salt =
+      makeSedimentingSalt( QStringLiteral( "CsCl" ), QStringLiteral( "22222222-2222-2222-2222-222222222222" ), 2.0 );
+
+   US_Buffer buf;
+   buf.density   = 1.15;
+   buf.viscosity = 1.05;
+   buf.manual    = true;
+   buf.cosed_component << base_comp << salt;
+
+   // Prebuild an empty/unrelated bfg and csD = nullptr; codiff_needed is false
+   US_Math_BF::Band_Forming_Gradient prebuilt_bfg;
+   US_DataIO::RawData                cosed_out = grid;
+   {
+      US_LammAstfvm solver( model, sp );
+      solver.set_buffer( buf, &prebuilt_bfg, nullptr );
+      // Direct validate_csd() call when auc_data == nullptr must not crash
+      solver.validate_csd();
+      ASSERT_EQ( solver.calculate( cosed_out ), 0 );
+      ASSERT_NE( solver.saltdata, nullptr );
+      EXPECT_FALSE( solver.saltdata->is_empty );
+      EXPECT_EQ( solver.cosed_comp_data.size(), 1 );
+   }
+   expectAllFinite( cosed_out );
+
+   // Now reuse a caller-owned CosedData via csD (converted to run conditions in base buffer)
+   US_Math2::SolutionData salt_corr;
+   salt_corr.density   = base_comp.dens_coeff[0];
+   salt_corr.viscosity = base_comp.visc_coeff[0];
+   salt_corr.vbar20    = salt.vbar;
+   salt_corr.vbar      = salt.vbar;
+   salt_corr.manual    = false;
+   US_Math2::data_correction( sp.temperature, salt_corr );
+
+   US_Model salt_model;
+   salt_model.components.resize( 1 );
+   salt_model.components[0].name                 = salt.name;
+   salt_model.components[0].analyteGUID          = salt.GUID;
+   salt_model.components[0].s                    = salt.s_coeff / salt_corr.s20w_correction;
+   salt_model.components[0].D                    = salt.d_coeff / salt_corr.D20w_correction;
+   salt_model.components[0].vbar20               = salt.vbar;
+   salt_model.components[0].f_f0                 = 0.0;
+   salt_model.components[0].analyte_type         = 4;
+   salt_model.components[0].molar_concentration  = salt.conc;
+   salt_model.components[0].signal_concentration = salt.conc;
+   salt_model.update_coefficients();
+
+   auto shared_csd = std::make_unique<US_LammAstfvm::CosedData>(
+      salt_model, sp, &grid, &buf.cosed_component, base_comp.dens_coeff[0], base_comp.visc_coeff[0] );
+   ASSERT_FALSE( shared_csd->is_empty );
+   ASSERT_GE( shared_csd->sa_data.scanCount(), 2 );
+   ASSERT_GE( shared_csd->sa_data.pointCount(), 2 );
+   const int last_salt_scan = shared_csd->sa_data.scanCount() - 1;
+   const int last_salt_pt   = shared_csd->sa_data.pointCount() - 1;
+   EXPECT_GT( std::abs( shared_csd->sa_data.value( last_salt_scan, last_salt_pt ) - shared_csd->sa_data.value( 0, last_salt_pt ) ),
+              1.0e-2 );
+
+   US_DataIO::RawData shared_out = grid;
+   {
+      US_LammAstfvm solver2( model, sp );
+      solver2.set_buffer( buf, nullptr, shared_csd.get() );
+      EXPECT_EQ( solver2.saltdata, shared_csd.get() );
+      ASSERT_EQ( solver2.calculate( shared_out ), 0 );
+      EXPECT_EQ( solver2.saltdata, shared_csd.get() );
+   }
+   // Must remain valid after solver2 destruction
+   EXPECT_FALSE( shared_csd->is_empty );
+   expectAllFinite( shared_out );
+   EXPECT_LT( rmsDiff( cosed_out, shared_out ), 1.0e-10 );
+}
+
+TEST_F( TestUSLammAstfvmCosed, CombinedBufferWithTwoEmptyGuidsNoCollision )
+{
+   US_Model                model = makeSingleModel( 5.0e-13, 4.5e-7, 1.0 );
+   US_SimulationParameters sp    = makeSingleSpeedParams( 42000.0, 45 );
+   sp.band_forming               = true;
+   sp.band_volume                = 0.015;
+
+   const QVector<double> times = { 300.0, 1200.0, 2700.0 };
+   US_DataIO::RawData    grid  = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, times, 42000.0 );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   // Two sedimenting components with EMPTY GUIDs + one diffusing component with EMPTY GUID
+   US_CosedComponent salt_a = makeSedimentingSalt( QStringLiteral( "SaltA" ), QString(), 0.5, 2.5e-13, 1.1e-5 );
+   US_CosedComponent salt_b = makeSedimentingSalt( QStringLiteral( "SaltB" ), QString(), 1.5, 4.0e-13, 9.0e-6 );
+   US_CosedComponent diff_c = makeDiffusingComponent( QStringLiteral( "DiffC" ), QString(), 0.3, true );
+
+   US_Buffer         buf_zero_b;
+   buf_zero_b.density            = DENS_20W;
+   buf_zero_b.viscosity          = VISC_20W;
+   buf_zero_b.manual             = true;
+   US_CosedComponent salt_b_zero = salt_b;
+   salt_b_zero.dens_coeff[2]     = 0.0;
+   salt_b_zero.visc_coeff[2]     = 0.0;
+   buf_zero_b.cosed_component << salt_a << salt_b_zero << diff_c;
+
+   US_Buffer buf_active_b;
+   buf_active_b.density   = DENS_20W;
+   buf_active_b.viscosity = VISC_20W;
+   buf_active_b.manual    = true;
+   buf_active_b.cosed_component << salt_a << salt_b << diff_c;
+
+   US_DataIO::RawData out_zero_b = grid;
+   {
+      US_LammAstfvm solver( model, sp );
+      solver.set_buffer( buf_zero_b );
+      ASSERT_EQ( solver.calculate( out_zero_b ), 0 );
+      EXPECT_EQ( solver.cosed_comp_data.size(), 2 );
+      EXPECT_TRUE( solver.cosed_comp_data.contains( QStringLiteral( "N:SaltA" ) ) );
+      EXPECT_TRUE( solver.cosed_comp_data.contains( QStringLiteral( "N:SaltB" ) ) );
+   }
+   expectAllFinite( out_zero_b );
+
+   US_DataIO::RawData out_active_b = grid;
+   {
+      US_LammAstfvm solver( model, sp );
+      solver.set_buffer( buf_active_b );
+      ASSERT_EQ( solver.calculate( out_active_b ), 0 );
+      EXPECT_EQ( solver.cosed_comp_data.size(), 2 );
+   }
+   expectAllFinite( out_active_b );
+
+   // If SaltB collided with SaltA on empty GUID, changing SaltB's coeffs could not diverge cleanly or keys would collide
+   EXPECT_GT( rmsDiff( out_zero_b, out_active_b ), 1.0e-4 );
+}
+
+TEST_F( TestUSLammAstfvmCosed, SetBufferReuseClearsStaleCosedState )
+{
+   US_Model                model = makeSingleModel( 4.0e-13, 5.0e-7, 1.0 );
+   US_SimulationParameters sp    = makeSingleSpeedParams( 40000.0, 40 );
+
+   const QVector<double>   times = { 400.0, 1200.0, 2400.0 };
+   US_DataIO::RawData      grid  = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, times, 40000.0 );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   US_Buffer cosed_buf;
+   cosed_buf.density   = DENS_20W;
+   cosed_buf.viscosity = VISC_20W;
+   cosed_buf.manual    = true;
+   cosed_buf.cosed_component << makeSedimentingSalt(
+                                   QStringLiteral( "CsCl" ), QStringLiteral( "33333333-3333-3333-3333-333333333333" ), 2.0 )
+                             << makeDiffusingComponent( QStringLiteral( "Sucrose" ),
+                                                        QStringLiteral( "33333333-3333-3333-3333-333333333334" ),
+                                                        0.4,
+                                                        false );
+
+   US_Buffer ideal_buf;
+   ideal_buf.density   = DENS_20W;
+   ideal_buf.viscosity = VISC_20W;
+   ideal_buf.manual    = true;
+
+   US_DataIO::RawData cosed_out  = grid;
+   US_DataIO::RawData reused_out = grid;
+   US_LammAstfvm      reused_solver( model, sp );
+   reused_solver.set_buffer( cosed_buf );
+   ASSERT_EQ( reused_solver.calculate( cosed_out ), 0 );
+   ASSERT_NE( reused_solver.saltdata, nullptr );
+   ASSERT_NE( reused_solver.bandFormingGradient, nullptr );
+
+   // Switch the same solver back to a plain ideal buffer
+   reused_solver.set_buffer( ideal_buf );
+   EXPECT_EQ( reused_solver.saltdata, nullptr );
+   EXPECT_EQ( reused_solver.bandFormingGradient, nullptr );
+   EXPECT_TRUE( reused_solver.cosed_comp_data.isEmpty() );
+   ASSERT_EQ( reused_solver.calculate( reused_out ), 0 );
+
+   US_DataIO::RawData fresh_out = grid;
+   US_LammAstfvm      fresh_solver( model, sp );
+   fresh_solver.set_buffer( ideal_buf );
+   ASSERT_EQ( fresh_solver.calculate( fresh_out ), 0 );
+
+   for ( int ii = 0; ii < fresh_out.scanData.size(); ii++ )
+   {
+      for ( int jj = 0; jj < fresh_out.scanData[ii].rvalues.size(); jj++ )
+      {
+         EXPECT_DOUBLE_EQ( reused_out.scanData[ii].rvalues[jj], fresh_out.scanData[ii].rvalues[jj] );
+      }
+   }
+}
+
+TEST_F( TestUSLammAstfvmCosed, TemperatureAndManualBufferScalingExactReduction )
+{
+   const double            temp_c = 25.0;
+   US_SimulationParameters sp     = makeSingleSpeedParams( 50000.0, 20, 5.8, 7.2, 0.005, temp_c );
+
+   const QVector<double>   times = { 200.0, 600.0, 1200.0 };
+   US_DataIO::RawData      grid  = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, times, 50000.0, temp_c );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   // Choose s20w high enough that natural dt < 200 s so Case 0 and Case 2 take identical time steps
+   const double      s20w      = 2.0e-12;
+   const double      D20w      = 5.5e-7;
+   US_Model          model_20w = makeSingleModel( s20w, D20w, 1.0 );
+
+   // Non-diffusing/non-sedimenting placeholder cosed component so Case 2 runs with zero gradient increments
+   US_CosedComponent zero_inc_comp;
+   zero_inc_comp.name          = QStringLiteral( "ZeroInc" );
+   zero_inc_comp.GUID          = QStringLiteral( "44444444-4444-4444-4444-444444444441" );
+   zero_inc_comp.conc          = 0.1;
+   zero_inc_comp.vbar          = TYPICAL_VBAR;
+   zero_inc_comp.dens_coeff[0] = 1.05;
+   zero_inc_comp.visc_coeff[0] = 1.015;
+
+   for ( const bool is_manual : { true, false } )
+   {
+      US_Buffer cosed_buf;
+      cosed_buf.density   = 1.05;
+      cosed_buf.viscosity = 1.015;
+      cosed_buf.manual    = is_manual;
+      cosed_buf.cosed_component << zero_inc_comp;
+
+      US_DataIO::RawData cosed_out = grid;
+      {
+         US_LammAstfvm solver_cosed( model_20w, sp );
+         solver_cosed.set_buffer( cosed_buf );
+         ASSERT_EQ( solver_cosed.calculate( cosed_out ), 0 );
+      }
+      expectAllFinite( cosed_out );
+
+      US_Math2::SolutionData sol_data;
+      sol_data.density   = cosed_buf.density;
+      sol_data.viscosity = cosed_buf.viscosity;
+      sol_data.vbar20    = TYPICAL_VBAR;
+      sol_data.vbar      = TYPICAL_VBAR;
+      sol_data.manual    = is_manual;
+      US_Math2::data_correction( temp_c, sol_data );
+
+      US_Model           model_run = makeSingleModel( s20w / sol_data.s20w_correction, D20w / sol_data.D20w_correction, 1.0 );
+      US_DataIO::RawData ideal_out = grid;
+      {
+         US_Buffer ideal_buf;
+         ideal_buf.density   = cosed_buf.density;
+         ideal_buf.viscosity = cosed_buf.viscosity;
+         ideal_buf.manual    = is_manual;
+         US_LammAstfvm solver_ideal( model_run, sp );
+         solver_ideal.set_buffer( ideal_buf );
+         ASSERT_EQ( solver_ideal.calculate( ideal_out ), 0 );
+      }
+      expectAllFinite( ideal_out );
+
+      // Exact algebraic agreement between Case 2 zero-increment reduction and ideal Case 0 at (s_run, D_run)
+      EXPECT_LT( rmsDiff( cosed_out, ideal_out ), 1.0e-9 ) << "manual=" << is_manual;
+   }
+}
+
+TEST_F( TestUSLammAstfvmCosed, AstfemRsaCosedNonMutationUniformVsBandAndSizeGuard )
+{
+   US_SimulationParameters sp = makeSingleSpeedParams( 40000.0, 40 );
+   sp.meshType                = US_SimulationParameters::ASTFEM;
+   sp.gridType                = US_SimulationParameters::MOVING;
+   sp.band_forming            = false;
+   sp.band_volume             = 0.015;
+
+   const QVector<double> times = { 120.0, 600.0, 1800.0 };
+   US_DataIO::RawData    grid  = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, times, 40000.0 );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   const double             expected_molar = 1.75;
+   US_Model                 model          = makeSingleModel( 2.0e-13, 1.0e-5, 0.5, expected_molar, 0.251 );
+
+   QList<US_CosedComponent> comps;
+   US_CosedComponent        cc = makeSedimentingSalt( model.components[0].name, model.components[0].analyteGUID, expected_molar );
+   cc.overlaying               = true;
+   comps << cc;
+
+   // Case A: !simparams.band_forming must NOT mutate model and must fill uniformly even if overlaying == true
+   US_DataIO::RawData out_non_bf_overlay = grid;
+   {
+      US_Astfem_RSA rsa( model, sp );
+      rsa.setTimeInterpolation( false );
+      rsa.set_simout_flag( false );
+      ASSERT_EQ( rsa.calculate( out_non_bf_overlay, comps ), 0 );
+   }
+   EXPECT_DOUBLE_EQ( model.components[0].molar_concentration, expected_molar );
+   EXPECT_DOUBLE_EQ( model.components[0].signal_concentration, 0.5 );
+   expectAllFinite( out_non_bf_overlay );
+
+   comps[0].overlaying                 = false;
+   US_DataIO::RawData out_non_bf_lower = grid;
+   {
+      US_Astfem_RSA rsa( model, sp );
+      rsa.setTimeInterpolation( false );
+      rsa.set_simout_flag( false );
+      ASSERT_EQ( rsa.calculate( out_non_bf_lower, comps ), 0 );
+   }
+   EXPECT_LT( rmsDiff( out_non_bf_overlay, out_non_bf_lower ), 1.0e-12 );
+
+   // Early scan plateau near cell center should match ~expected_molar, not zero!
+   const int mid_idx = static_cast<int>( grid.xvalues.size() / 2 );
+   EXPECT_GT( out_non_bf_overlay.value( 0, mid_idx ), 1.0 );
+
+   // Case B: simparams.band_forming == true separates overlaying (lamella) vs lower fill
+   sp.band_forming                 = true;
+   comps[0].overlaying             = true;
+   US_DataIO::RawData out_bf_upper = grid;
+   {
+      US_Astfem_RSA rsa( model, sp );
+      rsa.setTimeInterpolation( false );
+      rsa.set_simout_flag( false );
+      ASSERT_EQ( rsa.calculate( out_bf_upper, comps ), 0 );
+   }
+   expectAllFinite( out_bf_upper );
+
+   comps[0].overlaying             = false;
+   US_DataIO::RawData out_bf_lower = grid;
+   {
+      US_Astfem_RSA rsa( model, sp );
+      rsa.setTimeInterpolation( false );
+      rsa.set_simout_flag( false );
+      ASSERT_EQ( rsa.calculate( out_bf_lower, comps ), 0 );
+   }
+   expectAllFinite( out_bf_lower );
+   EXPECT_GT( rmsDiff( out_bf_upper, out_bf_lower ), 1.0e-2 );
+
+   // Case C: mismatched cosed_comps sizes (empty or extra) must run safely without out-of-bounds access
+   QList<US_CosedComponent> empty_comps;
+   US_DataIO::RawData       out_empty = grid;
+   {
+      US_Astfem_RSA rsa( model, sp );
+      rsa.setTimeInterpolation( false );
+      ASSERT_EQ( rsa.calculate( out_empty, empty_comps ), 0 );
+   }
+   expectAllFinite( out_empty );
+
+   QList<US_CosedComponent> extra_comps = comps;
+   extra_comps << makeSedimentingSalt( QStringLiteral( "ExtraSalt" ), QStringLiteral( "999" ), 1.0 );
+   US_DataIO::RawData out_extra = grid;
+   {
+      US_Astfem_RSA rsa( model, sp );
+      rsa.setTimeInterpolation( false );
+      ASSERT_EQ( rsa.calculate( out_extra, extra_comps ), 0 );
+   }
+   expectAllFinite( out_extra );
+}
+
+TEST_F( TestUSLammAstfvmCosed, CosedDataInterpolationGuardsAndAdjustSdEdgeCases )
+{
+   // 1. Edge guards on CosedData::InterpolateCCosed
+   US_LammAstfvm::CosedData empty_csd;
+   double                   dens[4] = { 1.0, 1.0, 1.0, 1.0 };
+   double                   visc[4] = { 0.01, 0.01, 0.01, 0.01 };
+   const double             xs[4]   = { 5.8, 6.2, 6.7, 7.2 };
+
+   // N <= 0, null pointers, empty container
+   empty_csd.InterpolateCCosed( 0, xs, 100.0, dens, visc );
+   empty_csd.InterpolateCCosed( -2, xs, 100.0, dens, visc );
+   empty_csd.InterpolateCCosed( 4, nullptr, 100.0, dens, visc );
+   empty_csd.InterpolateCCosed( 4, xs, 100.0, nullptr, visc );
+   empty_csd.InterpolateCCosed( 4, xs, 100.0, dens, nullptr );
+   empty_csd.InterpolateCCosed( 4, xs, 100.0, dens, visc );
+   EXPECT_DOUBLE_EQ( dens[0], 1.0 );
+   EXPECT_DOUBLE_EQ( visc[0], 0.01 );
+
+   // Degenerate t1 == t0, dx == 0, negative concentration, and out-of-range x/t
+   US_CosedComponent cc = makeSedimentingSalt( QStringLiteral( "SaltEdge" ), QString(), 1.0 );
+   empty_csd.cosed_components << cc;
+   US_Model::SimulationComponent mc;
+   mc.name = cc.name;
+   empty_csd.model.components << mc;
+
+   US_DataIO::RawData degen;
+   degen.xvalues = { 6.0, 6.0, 7.0 }; // duplicate x -> dx == 0.0 in first interval
+   US_DataIO::Scan s0;
+   s0.seconds = 100.0;
+   s0.rvalues = { -0.5, 1.0, 2.0 };
+   US_DataIO::Scan s1;
+   s1.seconds = 100.0; // t1 == t0
+   s1.rvalues = { -1.0, 1.0, 2.0 };
+   degen.scanData << s0 << s1;
+   empty_csd.cosed_comp_data[QStringLiteral( "N:SaltEdge" )] = degen;
+
+   double dens_zero[4] = { 0.0, 0.0, 0.0, 0.0 };
+   double visc_zero[4] = { 0.0, 0.0, 0.0, 0.0 };
+   empty_csd.InterpolateCCosed( 4, xs, 50.0, dens_zero, visc_zero );  // t < t0, x[0] < xs[0], x[3] > xs[2]
+   empty_csd.InterpolateCCosed( 4, xs, 500.0, dens_zero, visc_zero ); // t > t1
+   for ( int jj = 0; jj < 4; jj++ )
+   {
+      EXPECT_TRUE( std::isfinite( dens_zero[jj] ) );
+      EXPECT_TRUE( std::isfinite( visc_zero[jj] ) );
+   }
+   // At x = 5.8 (< 6.0), clamped Cm was negative (-0.5/-1.0 -> 0.0), so increment must be 0
+   EXPECT_DOUBLE_EQ( dens_zero[0], 0.0 );
+   EXPECT_DOUBLE_EQ( visc_zero[0], 0.0 );
+
+   // 2. Zero-buoyancy (vbar * DENS_20W == 1.0) and non-positive viscosity guard in full solve
+   US_SimulationParameters sp    = makeSingleSpeedParams( 40000.0, 30 );
+   const QVector<double>   times = { 300.0, 900.0, 1800.0 };
+   US_DataIO::RawData      grid  = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, times, 40000.0 );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   US_Model  zero_buoy_model = makeSingleModel( 3.0e-13, 5.0e-7, 1.0, 0.0, 1.0 / DENS_20W );
+   US_Buffer neg_visc_buf;
+   neg_visc_buf.density      = DENS_20W;
+   neg_visc_buf.viscosity    = VISC_20W;
+   neg_visc_buf.manual       = true;
+   US_CosedComponent extreme = makeDiffusingComponent( QStringLiteral( "NegVisc" ), QString(), 1.0, true );
+   extreme.visc_coeff[2]     = -0.5; // drives curVisc <= 0 in high-concentration region
+   neg_visc_buf.cosed_component << extreme;
+
+   US_DataIO::RawData guarded_out = grid;
+   US_LammAstfvm      guarded_solver( zero_buoy_model, sp );
+   guarded_solver.set_buffer( neg_visc_buf );
+   ASSERT_EQ( guarded_solver.calculate( guarded_out ), 0 );
+   expectAllFinite( guarded_out );
+}
+
+TEST_F( TestUSLammAstfvmCosed, SparseScansAndTrimmedRadiiMatchDenseReference )
+{
+   US_Model                model = makeSingleModel( 4.5e-13, 4.8e-7, 1.0 );
+   US_SimulationParameters sp    = makeSingleSpeedParams( 45000.0, 120 );
+
+   QVector<double>         dense_times;
+   dense_times.reserve( 240 );
+   for ( int ii = 1; ii <= 240; ii++ )
+   {
+      dense_times << static_cast<double>( ii ) * 30.0;
+   }
+   US_DataIO::RawData ref_data = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, dense_times, 45000.0 );
+   US_AstfemMath::timestate_from_speedsteps( sp, ref_data );
+
+   US_Buffer buf;
+   buf.density   = DENS_20W;
+   buf.viscosity = VISC_20W;
+   buf.manual    = false;
+   buf.cosed_component << makeSedimentingSalt(
+      QStringLiteral( "CsCl" ), QStringLiteral( "55555555-5555-5555-5555-555555555551" ), 2.0 );
+
+   {
+      US_LammAstfvm ref_solver( model, sp );
+      ref_solver.set_buffer( buf );
+      ASSERT_EQ( ref_solver.calculate( ref_data ), 0 );
+   }
+   expectAllFinite( ref_data );
+
+   auto extractExpectedSlice = [&]( const US_DataIO::RawData& subset )
+   {
+      US_DataIO::RawData expected = subset;
+      for ( int si = 0; si < subset.scanData.size(); si++ )
+      {
+         int ref_si = -1;
+         for ( int r = 0; r < ref_data.scanData.size(); r++ )
+         {
+            if ( qFuzzyCompare( ref_data.scanData[r].seconds, subset.scanData[si].seconds ) )
+            {
+               ref_si = r;
+               break;
+            }
+         }
+         EXPECT_GE( ref_si, 0 ) << "missing time " << subset.scanData[si].seconds;
+         for ( int pi = 0; pi < subset.xvalues.size(); pi++ )
+         {
+            int ref_pi = -1;
+            for ( int rp = 0; rp < ref_data.xvalues.size(); rp++ )
+            {
+               if ( qFuzzyCompare( ref_data.xvalues[rp], subset.xvalues[pi] ) )
+               {
+                  ref_pi = rp;
+                  break;
+               }
+            }
+            EXPECT_GE( ref_pi, 0 ) << "missing radius " << subset.xvalues[pi];
+            if ( ref_si >= 0 && ref_pi >= 0 )
+            {
+               expected.setValue( si, pi, ref_data.value( ref_si, ref_pi ) );
+            }
+         }
+      }
+      return expected;
+   };
+
+   // 1-scan, 2-scan, 4-scan full radius, and trimmed-radius [6.0, 6.8] datasets must match the 240-scan reference
+   const QList<QPair<QVector<double>, QPair<double, double>>> cases = {
+      { { 60.0 }, { sp.meniscus, sp.bottom } },
+      { { 60.0, 3600.0 }, { sp.meniscus, sp.bottom } },
+      { { 300.0, 1800.0, 3600.0, 7200.0 }, { sp.meniscus, sp.bottom } },
+      { { 300.0, 1800.0, 3600.0, 7200.0 }, { 6.0, 6.8 } },
+   };
+
+   for ( const auto& tc : cases )
+   {
+      US_DataIO::RawData       out      = makeRawGrid( tc.second.first, tc.second.second, sp.radial_resolution, tc.first, 45000.0 );
+      const US_DataIO::RawData expected = extractExpectedSlice( out );
+
+      US_LammAstfvm            solver( model, sp );
+      solver.set_buffer( buf );
+      ASSERT_EQ( solver.calculate( out ), 0 );
+      EXPECT_LE( rmsDiff( out, expected ), 1.0e-10 ) << "scans=" << tc.first.size() << " r0=" << tc.second.first;
+   }
+}
+
+TEST_F( TestUSLammAstfvmCosed, BandFormingDualLayerSedimentingSalt )
+{
+   US_Model                model = makeSingleModel( 4.0e-13, 5.0e-7, 1.0 );
+   US_SimulationParameters sp    = makeSingleSpeedParams( 40000.0, 45 );
+   sp.band_forming               = true;
+   sp.band_volume                = 0.015;
+
+   const QVector<double> times = { 60.0, 900.0, 2700.0 };
+   US_DataIO::RawData    grid  = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, times, 40000.0 );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   auto makeLayerSalt = []( double conc, bool overlaying )
+   {
+      US_CosedComponent cc = makeSedimentingSalt(
+         QStringLiteral( "CsCl" ), QStringLiteral( "66666666-6666-6666-6666-666666666661" ), conc, 2.5e-13, 1.0e-5 );
+      cc.overlaying = overlaying;
+      return cc;
+   };
+
+   auto runPair = [&]( double c_up, double c_lo, bool up_first )
+   {
+      US_Buffer buf;
+      buf.density   = DENS_20W;
+      buf.viscosity = VISC_20W;
+      buf.manual    = true;
+      if ( up_first )
+      {
+         buf.cosed_component << makeLayerSalt( c_up, true ) << makeLayerSalt( c_lo, false );
+      }
+      else
+      {
+         buf.cosed_component << makeLayerSalt( c_lo, false ) << makeLayerSalt( c_up, true );
+      }
+      US_DataIO::RawData out = grid;
+      US_LammAstfvm      solver( model, sp );
+      solver.set_buffer( buf );
+      EXPECT_EQ( solver.calculate( out ), 0 );
+      if ( solver.saltdata != nullptr )
+      {
+         const auto& sa = solver.saltdata->sa_data;
+         EXPECT_GE( sa.scanData.size(), 2 );
+         EXPECT_GE( sa.xvalues.size(), 10 );
+      }
+      return out;
+   };
+
+   // Equal 0.5/0.5 in both input orders must match uniformly and match a uniform 0.5 M baseline
+   const US_DataIO::RawData eq_ab = runPair( 0.5, 0.5, true );
+   const US_DataIO::RawData eq_ba = runPair( 0.5, 0.5, false );
+   EXPECT_LT( rmsDiff( eq_ab, eq_ba ), 1.0e-12 );
+
+   // Upper-heavy 0.8/0.2 in both input orders
+   const US_DataIO::RawData up_ab = runPair( 0.8, 0.2, true );
+   const US_DataIO::RawData up_ba = runPair( 0.8, 0.2, false );
+   EXPECT_LT( rmsDiff( up_ab, up_ba ), 1.0e-12 );
+
+   // Lower-heavy 0.2/0.8 in both input orders
+   const US_DataIO::RawData lo_ab = runPair( 0.2, 0.8, true );
+   const US_DataIO::RawData lo_ba = runPair( 0.2, 0.8, false );
+   EXPECT_LT( rmsDiff( lo_ab, lo_ba ), 1.0e-12 );
+
+   // Verify distinct physical solutions for uniform, upper-heavy, and lower-heavy profiles
+   EXPECT_GT( rmsDiff( up_ab, eq_ab ), 1.0e-4 );
+   EXPECT_GT( rmsDiff( lo_ab, eq_ab ), 1.0e-4 );
+   EXPECT_GT( rmsDiff( up_ab, lo_ab ), 1.0e-4 );
+
+   // Directly verify US_Astfem_RSA produces uniform 0.5 M (no boundary zeroing) for equal 0.5/0.5
+   QList<US_CosedComponent> eq_norm;
+   US_CosedComponent        eq_cc = makeLayerSalt( 0.0, false );
+   eq_cc.concentration_offset     = 0.5;
+   eq_norm << eq_cc;
+
+   US_Model rsa_model                  = makeSingleModel( 2.5e-13, 1.0e-5, 0.5, 0.5, 0.251 );
+   rsa_model.components[0].name        = eq_cc.name;
+   rsa_model.components[0].analyteGUID = eq_cc.GUID;
+   sp.sim_speed_prof.clear();
+   US_DataIO::RawData rsa_eq_out = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, { 120.0, 600.0 }, 40000.0 );
+   {
+      US_Astfem_RSA rsa( rsa_model, sp );
+      rsa.setTimeInterpolation( false );
+      rsa.set_simout_flag( true );
+      ASSERT_EQ( rsa.calculate( rsa_eq_out, eq_norm ), 0 );
+   }
+   ASSERT_GT( rsa_eq_out.scanCount(), 0 );
+   for ( int pj = 0; pj < rsa_eq_out.pointCount() / 2; pj++ )
+   {
+      EXPECT_GT( rsa_eq_out.value( 0, pj ), 0.4 ) << "unexpected depletion at radius idx " << pj;
+   }
+}
+
+TEST_F( TestUSLammAstfvmCosed, StaleCosedDataRejectedOnReuseAndSharedMismatch )
+{
+   US_Model                model    = makeSingleModel( 4.0e-13, 5.0e-7, 1.0 );
+   US_SimulationParameters sp_short = makeSingleSpeedParams( 45000.0, 10 );
+   US_SimulationParameters sp_long  = makeSingleSpeedParams( 45000.0, 120 );
+
+   const QVector<double>   short_times = { 120.0, 300.0, 600.0 };
+   const QVector<double>   long_times  = { 600.0, 3600.0, 7200.0 };
+   US_DataIO::RawData      grid_short =
+      makeRawGrid( sp_short.meniscus, sp_short.bottom, sp_short.radial_resolution, short_times, 45000.0 );
+   US_DataIO::RawData grid_long = makeRawGrid( sp_long.meniscus, sp_long.bottom, sp_long.radial_resolution, long_times, 45000.0 );
+   US_AstfemMath::timestate_from_speedsteps( sp_short, grid_short );
+   US_AstfemMath::timestate_from_speedsteps( sp_long, grid_long );
+
+   US_Buffer buf_2m;
+   buf_2m.density   = DENS_20W;
+   buf_2m.viscosity = VISC_20W;
+   buf_2m.manual    = true;
+   buf_2m.cosed_component << makeSedimentingSalt(
+      QStringLiteral( "CsCl" ), QStringLiteral( "77777777-7777-7777-7777-777777777771" ), 2.0 );
+
+   // 1. Solver reused from 600 s dataset to 7200 s dataset must invalidate and rebuild saltdata
+   US_SimulationParameters sp_mut    = sp_short;
+   US_DataIO::RawData      out_short = grid_short;
+   US_DataIO::RawData      out_long  = grid_long;
+   US_LammAstfvm           reused_solver( model, sp_mut );
+   reused_solver.set_buffer( buf_2m );
+   ASSERT_EQ( reused_solver.calculate( out_short ), 0 );
+   ASSERT_NE( reused_solver.saltdata, nullptr );
+
+   sp_mut = sp_long;
+   ASSERT_EQ( reused_solver.calculate( out_long ), 0 );
+
+   US_DataIO::RawData fresh_long = grid_long;
+   US_LammAstfvm      fresh_solver( model, sp_long );
+   fresh_solver.set_buffer( buf_2m );
+   ASSERT_EQ( fresh_solver.calculate( fresh_long ), 0 );
+   EXPECT_LT( rmsDiff( out_long, fresh_long ), 1.0e-12 );
+
+   // 2. Caller-owned CosedData built for 0.1 M passed into a 2.0 M buffer must be ignored without deleting it
+   US_CosedComponent salt_01m =
+      makeSedimentingSalt( QStringLiteral( "CsCl" ), QStringLiteral( "77777777-7777-7777-7777-777777777771" ), 0.1 );
+   US_Model salt_01m_model                  = makeSingleModel( salt_01m.s_coeff, salt_01m.d_coeff, 0.1, 0.1, salt_01m.vbar );
+   salt_01m_model.components[0].name        = salt_01m.name;
+   salt_01m_model.components[0].analyteGUID = salt_01m.GUID;
+   QList<US_CosedComponent> list_01m;
+   list_01m << salt_01m;
+   auto stale_shared =
+      std::make_unique<US_LammAstfvm::CosedData>( salt_01m_model, sp_long, &grid_long, &list_01m, DENS_20W, VISC_20W );
+   ASSERT_FALSE( stale_shared->is_empty );
+
+   US_DataIO::RawData out_rebuilt = grid_long;
+   {
+      US_LammAstfvm solver_mismatch( model, sp_long );
+      solver_mismatch.set_buffer( buf_2m, nullptr, stale_shared.get() );
+      ASSERT_EQ( solver_mismatch.calculate( out_rebuilt ), 0 );
+      EXPECT_NE( solver_mismatch.saltdata, stale_shared.get() );
+   }
+   EXPECT_FALSE( stale_shared->is_empty );
+   EXPECT_DOUBLE_EQ( stale_shared->cosed_components[0].conc, 0.1 );
+   EXPECT_LT( rmsDiff( out_rebuilt, fresh_long ), 1.0e-12 );
+}
+
+TEST_F( TestUSLammAstfvmCosed, NonBandFormingIgnoresResidualBandVolumeForDiffusingBuffer )
+{
+   US_Model                model = makeSingleModel( 4.0e-13, 5.0e-7, 1.0 );
+   US_SimulationParameters sp_nz = makeSingleSpeedParams( 40000.0, 40 );
+   sp_nz.band_forming            = false;
+   sp_nz.band_volume             = 0.015;
+
+   US_SimulationParameters sp_z = sp_nz;
+   sp_z.band_volume             = 0.0;
+
+   const QVector<double> times = { 200.0, 1000.0, 2400.0 };
+   US_DataIO::RawData    grid  = makeRawGrid( sp_nz.meniscus, sp_nz.bottom, sp_nz.radial_resolution, times, 40000.0 );
+   US_AstfemMath::timestate_from_speedsteps( sp_nz, grid );
+   US_AstfemMath::timestate_from_speedsteps( sp_z, grid );
+
+   US_Buffer buf;
+   buf.density   = DENS_20W;
+   buf.viscosity = VISC_20W;
+   buf.manual    = true;
+   buf.cosed_component << makeDiffusingComponent(
+      QStringLiteral( "Sucrose" ), QStringLiteral( "88888888-8888-8888-8888-888888888881" ), 0.5, true );
+
+   US_DataIO::RawData out_nz = grid;
+   {
+      US_LammAstfvm solver_nz( model, sp_nz );
+      solver_nz.set_buffer( buf );
+      ASSERT_EQ( solver_nz.calculate( out_nz ), 0 );
+   }
+
+   US_DataIO::RawData out_z = grid;
+   {
+      US_LammAstfvm solver_z( model, sp_z );
+      solver_z.set_buffer( buf );
+      ASSERT_EQ( solver_z.calculate( out_z ), 0 );
+   }
+
+   EXPECT_LT( rmsDiff( out_nz, out_z ), 1.0e-12 );
+}
+
+TEST_F( TestUSLammAstfvmCosed, FailedSaltSolveReturnsError )
+{
+   US_Model                model = makeSingleModel( 4.0e-13, 5.0e-7, 1.0 );
+   US_SimulationParameters sp    = makeSingleSpeedParams( 40000.0, 30 );
+
+   // Composite scan times with a scan outside the single speed step cause US_Astfem_RSA::calculate to fail
+   US_DataIO::RawData      bad_grid = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, { 300.0, 2500.0 }, 40000.0 );
+   bad_grid.scanData[0].rpm         = 20000.0;
+   bad_grid.scanData[1].rpm         = 40000.0;
+
+   US_Buffer buf;
+   buf.density   = DENS_20W;
+   buf.viscosity = VISC_20W;
+   buf.manual    = true;
+   buf.cosed_component << makeSedimentingSalt(
+      QStringLiteral( "CsCl" ), QStringLiteral( "99999999-9999-9999-9999-999999999991" ), 2.0 );
+
+   US_Model                 salt_model = makeSingleModel( 3.0e-13, 1.0e-5, 2.0, 2.0, 0.251 );
+   US_LammAstfvm::CosedData direct_csd( salt_model, sp, &bad_grid, &buf.cosed_component, DENS_20W, VISC_20W );
+   EXPECT_TRUE( direct_csd.is_empty );
+
+   US_LammAstfvm solver( model, sp );
+   solver.set_buffer( buf );
+   EXPECT_NE( solver.calculate( bad_grid ), 0 );
+}
+
+TEST_F( TestUSLammAstfvmCosed, ManualBufferZeroFallbackNoDoubleTempScaling )
+{
+   const double            temp_c = 37.0;
+   US_SimulationParameters sp     = makeSingleSpeedParams( 45000.0, 30, 5.8, 7.2, 0.005, temp_c );
+   const QVector<double>   times  = { 300.0, 900.0, 1800.0 };
+   US_DataIO::RawData      grid   = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, times, 45000.0, temp_c );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   US_Model model = makeSingleModel( 4.0e-13, 5.0e-7, 1.0 );
+
+   double   dens_wt = DENS_20W;
+   double   visc_wt = VISC_20W;
+   US_Math2::water_properties( temp_c, dens_wt, visc_wt );
+
+   const double      run_dens = 1.02;
+   const double      run_visc = 0.75;
+
+   // Manual buffer where cosed_component leaves dens_coeff[0] / visc_coeff[0] as 0.0
+   US_CosedComponent salt_zero_base = makeSedimentingSalt(
+      QStringLiteral( "CsCl" ), QStringLiteral( "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1" ), 1.0, 3.0e-13, 1.0e-5 );
+   salt_zero_base.dens_coeff[0] = 0.0;
+   salt_zero_base.visc_coeff[0] = 0.0;
+
+   US_Buffer buf_fallback;
+   buf_fallback.density   = run_dens;
+   buf_fallback.viscosity = run_visc;
+   buf_fallback.manual    = true;
+   buf_fallback.cosed_component << salt_zero_base;
+
+   // Reference with explicit 20 C-referenced base coefficients matching (run_dens, run_visc) at 37 C
+   US_CosedComponent salt_explicit_base = salt_zero_base;
+   salt_explicit_base.dens_coeff[0]     = run_dens * DENS_20W / dens_wt;
+   salt_explicit_base.visc_coeff[0]     = run_visc * VISC_20W / visc_wt;
+
+   US_Buffer buf_ref = buf_fallback;
+   buf_ref.cosed_component.clear();
+   buf_ref.cosed_component << salt_explicit_base;
+
+   US_DataIO::RawData out_fallback = grid;
+   {
+      US_LammAstfvm solver( model, sp );
+      solver.set_buffer( buf_fallback );
+      ASSERT_EQ( solver.calculate( out_fallback ), 0 );
+   }
+
+   US_DataIO::RawData out_ref = grid;
+   {
+      US_LammAstfvm solver( model, sp );
+      solver.set_buffer( buf_ref );
+      ASSERT_EQ( solver.calculate( out_ref ), 0 );
+   }
+
+   expectAllFinite( out_fallback );
+   expectAllFinite( out_ref );
+   EXPECT_LT( rmsDiff( out_fallback, out_ref ), 1.0e-10 );
+}
+
+TEST_F( TestUSLammAstfvmCosed, StretchedRotorMeniscusAndBottomMatchAstfem )
+{
+   const double            rpm        = 45000.0;
+   const double            rotor_c0   = 0.0;
+   const double            rotor_c1   = 8.4e-12;
+   const double            stretch    = rotor_c0 * rpm + rotor_c1 * rpm * rpm;
+   const double            bottom_pos = 7.20;
+   const double            meniscus   = 5.80 + stretch;
+   const double            bottom     = bottom_pos + stretch;
+   const double            dr         = 0.001;
+
+   US_SimulationParameters sp = makeSingleSpeedParams( rpm, 60, meniscus, bottom, dr );
+   sp.bottom_position         = bottom_pos;
+   sp.rotorcoeffs[0]          = rotor_c0;
+   sp.rotorcoeffs[1]          = rotor_c1;
+
+   const QVector<double> times = { 600.0, 1800.0, 3600.0 };
+   US_DataIO::RawData    grid  = makeRawGrid( sp.meniscus, sp.bottom, dr, times, rpm );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   US_Model  model = makeSingleModel( 6.0e-13, 4.5e-7, 1.0 );
+
+   US_Buffer ideal_buf;
+   ideal_buf.density   = DENS_20W;
+   ideal_buf.viscosity = VISC_20W;
+   ideal_buf.manual    = true;
+
+   // Reference US_Astfem_RSA solution on the stretched geometry
+   US_SimulationParameters sp_rsa = sp;
+   sp_rsa.meshType                = US_SimulationParameters::ASTFEM;
+   US_DataIO::RawData rsa_out     = grid;
+   {
+      US_Astfem_RSA rsa( model, sp_rsa );
+      rsa.set_buffer( ideal_buf );
+      ASSERT_EQ( rsa.calculate( rsa_out ), 0 );
+   }
+   expectAllFinite( rsa_out );
+
+   // Ideal non-cosed US_LammAstfvm solution
+   US_DataIO::RawData astfvm_ideal_out = grid;
+   {
+      US_LammAstfvm solver( model, sp );
+      solver.set_buffer( ideal_buf );
+      ASSERT_EQ( solver.calculate( astfvm_ideal_out ), 0 );
+   }
+   expectAllFinite( astfvm_ideal_out );
+
+   // Zero-increment co-sedimenting + diffusing buffer so Band_Forming_Gradient and CosedData geometry alignment are tested
+   US_CosedComponent zero_diff =
+      makeDiffusingComponent( QStringLiteral( "ZeroDiff" ), QStringLiteral( "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1" ), 0.5, true );
+   zero_diff.dens_coeff[2] = 0.0;
+   zero_diff.visc_coeff[2] = 0.0;
+
+   US_CosedComponent zero_salt =
+      makeSedimentingSalt( QStringLiteral( "ZeroSalt" ), QStringLiteral( "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb2" ), 1.0 );
+   zero_salt.dens_coeff[2] = 0.0;
+   zero_salt.visc_coeff[2] = 0.0;
+
+   US_Buffer zero_cosed_buf = ideal_buf;
+   zero_cosed_buf.cosed_component << zero_diff << zero_salt;
+
+   US_DataIO::RawData astfvm_cosed_out = grid;
+   {
+      US_LammAstfvm solver( model, sp );
+      solver.set_buffer( zero_cosed_buf );
+      ASSERT_EQ( solver.calculate( astfvm_cosed_out ), 0 );
+      ASSERT_NE( solver.bandFormingGradient, nullptr );
+      EXPECT_FALSE( solver.bandFormingGradient->is_empty );
+      EXPECT_DOUBLE_EQ( solver.bandFormingGradient->meniscus, sp.meniscus );
+      EXPECT_DOUBLE_EQ( solver.bandFormingGradient->bottom, sp.bottom );
+      ASSERT_NE( solver.saltdata, nullptr );
+      EXPECT_FALSE( solver.saltdata->is_empty );
+      ASSERT_GE( solver.saltdata->sa_data.xvalues.size(), 2 );
+      EXPECT_NEAR( solver.saltdata->sa_data.xvalues.first(), sp.meniscus, 1.0e-9 );
+      EXPECT_NEAR( solver.saltdata->sa_data.xvalues.last(), sp.bottom, dr );
+      EXPECT_TRUE( solver.saltdata->is_suitable(
+         sp, solver.saltdata->cosed_components, DENS_20W, VISC_20W, times.constLast(), sp.temperature ) );
+   }
+   expectAllFinite( astfvm_cosed_out );
+
+   auto boundaryRms = [&]( const US_DataIO::RawData& a, const US_DataIO::RawData& b )
+   {
+      double sum_sq = 0.0;
+      int    count  = 0;
+      for ( int ii = 0; ii < a.scanData.size() && ii < b.scanData.size(); ii++ )
+      {
+         for ( int jj = 0; jj < a.xvalues.size() && jj < b.xvalues.size(); jj++ )
+         {
+            if ( a.xvalues[jj] <= sp.bottom - 0.1 )
+            {
+               const double d = a.scanData[ii].rvalues[jj] - b.scanData[ii].rvalues[jj];
+               sum_sq += d * d;
+               count++;
+            }
+         }
+      }
+      return ( count > 0 ) ? std::sqrt( sum_sq / static_cast<double>( count ) ) : 0.0;
+   };
+
+   auto boundaryMidpoint = [&]( const US_DataIO::RawData& d, int scan_idx )
+   {
+      const int n_pts = static_cast<int>( d.xvalues.size() );
+      for ( int jj = 1; jj < n_pts; jj++ )
+      {
+         if ( d.xvalues[jj] > sp.bottom - 0.1 )
+         {
+            break;
+         }
+         const double c0 = d.scanData[scan_idx].rvalues[jj - 1];
+         const double c1 = d.scanData[scan_idx].rvalues[jj];
+         if ( c0 <= 0.5 && c1 >= 0.5 )
+         {
+            const double frac = ( c1 > c0 ) ? ( 0.5 - c0 ) / ( c1 - c0 ) : 0.0;
+            return d.xvalues[jj - 1] + frac * ( d.xvalues[jj] - d.xvalues[jj - 1] );
+         }
+      }
+      return 0.0;
+   };
+
+   EXPECT_LT( boundaryRms( astfvm_ideal_out, rsa_out ), 0.005 );
+   EXPECT_LT( boundaryRms( astfvm_cosed_out, rsa_out ), 0.005 );
+   EXPECT_LT( boundaryRms( astfvm_ideal_out, astfvm_cosed_out ), 0.005 );
+
+   for ( int si = 0; si < times.size(); si++ )
+   {
+      const double mid_rsa   = boundaryMidpoint( rsa_out, si );
+      const double mid_ideal = boundaryMidpoint( astfvm_ideal_out, si );
+      const double mid_cosed = boundaryMidpoint( astfvm_cosed_out, si );
+      ASSERT_GT( mid_rsa, sp.meniscus );
+      EXPECT_LT( std::abs( mid_ideal - mid_rsa ), 0.002 ) << "scan " << si;
+      EXPECT_LT( std::abs( mid_cosed - mid_rsa ), 0.002 ) << "scan " << si;
+   }
+}
+
+TEST_F( TestUSLammAstfvmCosed, LegacyCoSedSoluteSucceedsForIndex0And1 )
+{
+   const double            rpm   = 40000.0;
+   US_SimulationParameters sp    = makeSingleSpeedParams( rpm, 60 );
+   const QVector<double>   times = { 300.0, 1200.0, 3600.0 };
+   US_DataIO::RawData      grid  = makeRawGrid( sp.meniscus, sp.bottom, sp.radial_resolution, times, rpm );
+   US_AstfemMath::timestate_from_speedsteps( sp, grid );
+
+   US_Model::SimulationComponent salt;
+   salt.name                 = QStringLiteral( "CsCl" );
+   salt.analyteGUID          = QStringLiteral( "cccccccc-cccc-cccc-cccc-ccccccccccc1" );
+   salt.s                    = 2.5e-13;
+   salt.D                    = 1.0e-5;
+   salt.vbar20               = 0.251;
+   salt.signal_concentration = 2.0;
+   salt.molar_concentration  = 2.0;
+
+   US_Model::SimulationComponent protein;
+   protein.name                 = QStringLiteral( "Protein" );
+   protein.analyteGUID          = QStringLiteral( "cccccccc-cccc-cccc-cccc-ccccccccccc2" );
+   protein.s                    = 4.0e-13;
+   protein.D                    = 5.0e-7;
+   protein.vbar20               = TYPICAL_VBAR;
+   protein.signal_concentration = 1.0;
+   protein.molar_concentration  = 0.0;
+
+   // Empty buffer.cosed_component (legacy model.coSedSolute path)
+   US_Buffer buf;
+   buf.density   = DENS_20W;
+   buf.viscosity = VISC_20W;
+   buf.manual    = true;
+   ASSERT_TRUE( buf.cosed_component.isEmpty() );
+
+   auto runLegacy = [&]( bool salt_first )
+   {
+      US_Model model;
+      if ( salt_first )
+      {
+         model.components << salt << protein;
+         model.coSedSolute = 0;
+      }
+      else
+      {
+         model.components << protein << salt;
+         model.coSedSolute = 1;
+      }
+
+      US_DataIO::RawData out = grid;
+      US_LammAstfvm      solver( model, sp );
+      solver.set_buffer( buf );
+      const int rc = solver.calculate( out );
+      EXPECT_EQ( rc, 0 );
+      EXPECT_NE( solver.saltdata, nullptr );
+      if ( solver.saltdata != nullptr )
+      {
+         EXPECT_FALSE( solver.saltdata->is_empty );
+      }
+      return out;
+   };
+
+   const US_DataIO::RawData out_idx0 = runLegacy( true );
+   const US_DataIO::RawData out_idx1 = runLegacy( false );
+
+   expectAllFinite( out_idx0 );
+   expectAllFinite( out_idx1 );
+   ASSERT_EQ( out_idx0.scanData.size(), times.size() );
+   ASSERT_EQ( out_idx1.scanData.size(), times.size() );
+
+   // Verify realistic non-zero protein sedimentation profile (meniscus depletion and plateau > 0.5)
+   for ( const US_DataIO::RawData* out : { &out_idx0, &out_idx1 } )
+   {
+      const auto&  last_scan = out->scanData.constLast().rvalues;
+      const double c_men     = last_scan.first();
+      const double c_mid     = last_scan[last_scan.size() / 2];
+      const double c_max     = *std::max_element( last_scan.cbegin(), last_scan.cend() );
+      EXPECT_LT( c_men, 0.25 );
+      EXPECT_GT( c_mid, 0.5 );
+      EXPECT_GT( c_max, 0.9 );
+   }
+
+   EXPECT_LT( rmsDiff( out_idx0, out_idx1 ), 1.0e-12 );
+}

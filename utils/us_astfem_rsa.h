@@ -31,6 +31,14 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       //!                  to be created and populated by simulation.
       int  calculate           ( US_DataIO::RawData& );
 
+      //! \brief Do the bulk of simulation calculations with co-sedimenting
+      //!        component placement.
+      //! \param exp_data     Reference to the artificial experimental object
+      //!                     to be created and populated by simulation.
+      //! \param cosed_comps  List of co-sedimenting components describing initial
+      //!                     overlaying placement for matching model components.
+      int  calculate( US_DataIO::RawData&, QList<US_CosedComponent>& );
+
       //! \brief Set a flag for whether to perform time correction.
       //! \param flag  Flag for whether or not to perform correction.
       void setTimeCorrection   ( bool flag ){ time_correction = flag; };
@@ -164,6 +172,11 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       //   vector
       void   initialize_rg  ( void );
 
+      //! \brief Shared implementation for calculate() overloads.
+      //! \param exp_data     Reference to experimental/simulation data object.
+      //! \param cosed_comps  Optional co-sedimenting component list (or nullptr).
+      int                                     calculate_impl( US_DataIO::RawData&, const QList<US_CosedComponent>* );
+
       //!< Initializes concentration vector
       //!< Input : 1. Component no. of the model ( int )
       //         : 2. Initial concentration vector ( MfemInitial )
@@ -171,6 +184,14 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       //                                                   false: if reacting case
       //!< Output: 2. Initial concentration vector (  MfemInitial )
       void   initialize_conc( int, US_AstfemMath::MfemInitial&, bool );
+
+      //! \brief Initializes concentration vector with upper/lower band concentrations.
+      //! \param kk             Component index in system.components.
+      //! \param CT0            Initial concentration vector to populate.
+      //! \param noninteracting True if non-reacting case, false if reacting case.
+      //! \param c_upper        Initial concentration in the overlay band.
+      //! \param c_lower        Initial concentration below the overlay band.
+      void                                    initialize_conc( int, US_AstfemMath::MfemInitial&, bool, double, double );
 
       //!< Does finite element calculation for  non-interacting case
       //!< Input : 1. Current rotorspeed ( double )
