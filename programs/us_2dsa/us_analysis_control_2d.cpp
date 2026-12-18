@@ -325,6 +325,12 @@ DbgLv(1) << "idealThrCout" << nthr;
 
    edata          = &dsets[ 0 ]->run_data;
 
+   if ( !dsets.isEmpty() && dsets[0] != nullptr && !dsets[0]->solution_rec.buffer.cosed_component.isEmpty() )
+   {
+      dsets[0]->simparams.meshType = US_SimulationParameters::ASTFVM;
+      dsets[0]->simparams.gridType = US_SimulationParameters::MOVING;
+   }
+
    grid_change();
 
    resize( 710, 440 );
@@ -691,18 +697,21 @@ DbgLv(1) << "AnaC:St:MEM (2)rssnow" << US_Memory::rss_now();
    if ( memory_check() != 0 )
       return;
 
+   pb_strtfit->setEnabled( false );
+   pb_stopfit->setEnabled( true );
+   pb_plot->setEnabled( false );
+   pb_save->setEnabled( false );
+
    // Begin the fit
    processor->set_iters( mxiter, mciter, mniter, vtoler, menrng,
                          cff0, ngrr, fittype );
 
    processor->start_fit( slo, sup, nss, klo, kup, nks,
          ngrr, nthr, noif );
-   update_grid_records();
-
-   pb_strtfit->setEnabled( false );
-   pb_stopfit->setEnabled( true  );
-   pb_plot   ->setEnabled( false );
-   pb_save   ->setEnabled( false );
+   if ( processor != nullptr )
+   {
+      update_grid_records();
+   }
 }
 
 // ALEXEY: Headless equivalent of a "Start Fit" click -- see header doc.
@@ -835,19 +844,20 @@ void US_AnalysisControl2D::apply_auto_fit_params( const QMap<QString, QString>& 
 void US_AnalysisControl2D::stop_fit()
 {
 DbgLv(1) << "AC:SF:StopFit";
-     if ( processor != 0 )
-     {
-DbgLv(1) << "AC:SF: processor stopping...";
-stop_optimality();
-fitrecs = processor->task_records(); // Keep for grid display
-processor->disconnect();
-processor->stop_fit();
-DbgLv(1) << "AC:SF: processor stopped";
-        delete processor;
-DbgLv(1) << "AC:SF: processor deleted";
-     }
-     //delete processor;
-     processor = 0;
+pb_stopfit->setEnabled( false );
+if ( processor != 0 )
+{
+   US_2dsaProcess* proc = processor;
+   processor            = nullptr;
+   DbgLv( 1 ) << "AC:SF: processor stopping...";
+   stop_optimality();
+   fitrecs = proc->task_records(); // Keep for grid display
+   proc->disconnect();
+   proc->stop_fit();
+   DbgLv( 1 ) << "AC:SF: processor stopped";
+   proc->deleteLater();
+   DbgLv( 1 ) << "AC:SF: processor deferred for deletion";
+}
      update_grid_records();
      //DbgLv(1) << "AC:SF: processor deleted";
      qApp->processEvents();
@@ -1372,6 +1382,11 @@ DbgLv(1)<< "CN: nprs nprk" << nprs << nprk << "s_step" << s_step << "ff0_step" <
    int nsolutes    = solutes.size();
    kthrdr          = nthrd;          // Threads remaining
    dset            = dsets[ 0 ];
+   if ( dset != nullptr && !dset->solution_rec.buffer.cosed_component.isEmpty() )
+   {
+      dset->simparams.meshType = US_SimulationParameters::ASTFVM;
+      dset->simparams.gridType = US_SimulationParameters::MOVING;
+   }
 
 DbgLv(1)<< "CN: s0" << solutes[0].s << "sn" << solutes[nsolutes-1].s;
 DbgLv(1)<< "CN: k0" << solutes[0].k << "kn" << solutes[nsolutes-1].k;
@@ -1400,12 +1415,16 @@ DbgLv(1) << "adv_anal_control_2d: timestate file does not exist" << solutes.size
    b_progress->setPBMaximum( nsolutes );
    norm_progress( 1 );                 // Update progress bar
 
+   // The band-forming gradient (if any) is calculated once for all threads
+   const auto bfg = WorkerThreadCalcNorm::make_gradient( dset );
+
    // Create and start calc-norm worker threads
    for ( int ii = 0; ii < nthrd; ii++ )
    {
       WorkerThreadCalcNorm* wthr = new WorkerThreadCalcNorm( this );
 DbgLv(1) << "aac2:  ii" << ii << "create thread";
       WorkPacketCN workin;
+      workin.bandFormingGradient = bfg;
       workin.thrn     = ii + 1;
       workin.nthrd    = nthrd;
       workin.amask    = smask;
@@ -1433,6 +1452,11 @@ DbgLv(1) << "aac2:define_work" << workin.thrn << workin.nthrd;
 void US_AnalysisControl2D::advanced()
 {
    US_SimulationParameters* sparms = &dsets[ 0 ]->simparams;
+   if ( !dsets[0]->solution_rec.buffer.cosed_component.isEmpty() )
+   {
+      sparms->meshType = US_SimulationParameters::ASTFVM;
+      sparms->gridType = US_SimulationParameters::MOVING;
+   }
 DbgLv(1) << "Adv sparms.bf sect" << sparms->band_forming << sparms->cp_sector;
    US_AdvAnalysis2D* aadiag = new US_AdvAnalysis2D( sparms, loadDB, this );
    if ( aadiag->exec() == QDialog::Accepted )
@@ -1501,14 +1525,22 @@ DbgLv(0) << "Subgrid size adjusted from" << kssiz << "to" << sgsize;
             grtype = US_2dsaProcess::UGRID;
       }
    }
-else
-DbgLv(1) << "Adv REJECT";
+   else
+   {
+      DbgLv( 1 ) << "Adv REJECT";
+   }
 
-update_grid_view();
+   if ( !dsets[0]->solution_rec.buffer.cosed_component.isEmpty() )
+   {
+      sparms->meshType = US_SimulationParameters::ASTFVM;
+      sparms->gridType = US_SimulationParameters::MOVING;
+   }
 
-qApp->processEvents();
+   update_grid_view();
 
-delete aadiag;
+   qApp->processEvents();
+
+   delete aadiag;
 }
 
 // Output warning if need be about memory needs, return continue flag
@@ -1648,6 +1680,27 @@ void US_AnalysisControl2D::norm_complete( WorkerThreadCalcNorm* wthr )
    int kk;
   
 DbgLv(1)<<"norm_complete is called "<<workout.nwsols<< workout.csolutes.size();
+if ( workout.failed || model2.components.isEmpty() )
+{
+   if ( workout.failed )
+   {
+      model2.components.clear();
+   }
+   kthrdr--;
+   if ( kthrdr == 0 )
+   {
+      qWarning() << "US_AnalysisControl2D::norm_complete(): norm calculation failed";
+      te_status->setText( tr( "Norm calculation failed (simulation error)." ) );
+      if ( isVisible() )
+      {
+         QMessageBox::warning( this,
+                               tr( "Norm Calculation Error" ),
+                               tr( "Norm calculation failed because one or more simulations returned an error." ) );
+      }
+   }
+   return;
+}
+
    for ( int ii = 0; ii < workout.nwsols; ii++ )
    {
       kk         = workout.solxs[ ii ];

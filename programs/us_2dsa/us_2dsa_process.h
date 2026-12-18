@@ -8,6 +8,8 @@
 #include "us_dataIO.h"
 #include "us_db2.h"
 #include "us_extern.h"
+#include "us_lamm_astfvm.h"
+#include "us_math_bf.h"
 #include "us_model.h"
 #include "us_noise.h"
 #include "us_sim_cache.h"
@@ -72,7 +74,10 @@ class US_2dsaProcess : public QObject
       //! \brief Create a 2DSA processor object
       //! \param dsets     Pointer to input experiment data
       //! \param parent    Pointer to parent object
-      US_2dsaProcess( QList< SS_DATASET* >&, QObject* = 0 );
+      explicit US_2dsaProcess( QList<SS_DATASET*>&, QObject* = nullptr );
+
+      //! \brief Destroy the 2DSA processor object and owned co-sedimenting data
+      ~US_2dsaProcess() override;
 
       //! \brief Get the simulation cache of the current fit (none when no
       //!        fit runs, or when debug text turns caching off)
@@ -131,6 +136,9 @@ class US_2dsaProcess : public QObject
       //! \param ncsol Number of last calculated solutes
       //! \returns     Number of estimated remaining steps
       int  estimate_steps( int  );
+
+      //! \brief Precompute shared co-sedimenting and band-forming gradient data
+      void                     calculate_cosedimenting_component( void );
 
       //! \brief Get message for last error
       //! \returns       Message about last error
@@ -197,6 +205,14 @@ private:
       US_Noise                   ri_noise;   // radially-invariant noise
       
       US_SimulationParameters*   simparms;   // simulation parameters
+
+      QList<US_CosedComponent>             cosed_components;      // co-sedimenting buffer components
+      US_Math_BF::Band_Forming_Gradient*   bfg = nullptr;         // band-forming gradient
+      US_LammAstfvm::CosedData*            csD = nullptr;         // co-sedimenting simulation data
+      QMap<QString, US_DataIO::RawData>    cosed_comp_data;       // per-component co-sedimentation scans
+      QByteArray                           cosed_key;             // parameter key for cosed_comp_data
+      bool                                 codiff_needed = false; // band-forming gradient needed
+      bool                                 cosed_needed  = false; // co-sedimenting simulation needed
 
       QObject*   parentw;      // parent object
 

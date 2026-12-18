@@ -1,19 +1,20 @@
 //! \file us_worker_calcnorm.cpp
 #include "us_worker_calcnorm.h"
-#include "us_util.h"
-#include "us_settings.h"
 #include "us_astfem_math.h"
-#include "us_model.h"
-#include "us_sleep.h"
 #include "us_constants.h"
+#include "us_lamm_astfvm.h"
 #include "us_memory.h"
+#include "us_model.h"
+#include "us_settings.h"
+#include "us_sleep.h"
+#include "us_util.h"
 
 
 // construct worker thread to calculate norms
 WorkerThreadCalcNorm::WorkerThreadCalcNorm( QObject* parent )
    : QThread( parent )
 {
-   dset       = NULL;
+   dset       = nullptr;
    thrn       = -1;
    attr_x     = 0   ;
    attr_y     = 1;
@@ -36,6 +37,52 @@ DbgLv(1) << "CN(WT):   Thread destroy - (2)finished?" << isFinished() << thrn;
 DbgLv(1) << "CN(WT):    Thread destroyed" << thrn;
 }
 
+// make the band-forming gradient shared by all solute simulations of a data set
+std::shared_ptr<US_Math_BF::Band_Forming_Gradient> WorkerThreadCalcNorm::make_gradient( US_SolveSim::DataSet* dset )
+{
+   if ( dset == nullptr )
+   {
+      return nullptr;
+   }
+
+   const US_SimulationParameters& sp    = dset->simparams;
+   QList<US_CosedComponent>       comps = dset->solution_rec.buffer.cosed_component;
+   if ( sp.meshType != US_SimulationParameters::ASTFVM || comps.isEmpty() || dset->run_data.scanCount() == 0 )
+   {
+      return nullptr;
+   }
+
+   auto bfg = std::make_shared<US_Math_BF::Band_Forming_Gradient>(
+      sp.meniscus, sp.bottom, sp.band_volume, comps, sp.cp_pathlen, sp.cp_angle );
+   if ( !bfg->needs_gradient() )
+   {
+      return nullptr;
+   }
+
+   bool diffusing = false;
+   for ( const US_CosedComponent& cc : bfg->upper_comps )
+   {
+      diffusing = diffusing || cc.d_coeff != 0.0;
+   }
+   for ( const US_CosedComponent& cc : bfg->lower_comps )
+   {
+      diffusing = diffusing || cc.d_coeff != 0.0;
+   }
+   // Without eigenvalues (only an equal-concentration increment) the table is
+   //  cheap to build, even when nothing diffuses
+   if ( diffusing || !bfg->needs_eigenvalues() )
+   {
+      if ( bfg->needs_eigenvalues() )
+      {
+         bfg->get_eigenvalues();
+      }
+      US_DataIO::RawData simdat;
+      US_AstfemMath::initSimData( simdat, dset->run_data, 0.0 );
+      bfg->calculate_gradient( sp, &simdat );
+   }
+   return bfg;
+}
+
 // define work for a worker thread
 void WorkerThreadCalcNorm::define_work( WorkPacketCN& workin )
 {
@@ -50,6 +97,9 @@ void WorkerThreadCalcNorm::define_work( WorkPacketCN& workin )
 DbgLv(1) << "define_work_threadno." << thrn << " of" << nthrd<< attr_x << attr_y << attr_z ;
    solutes_i   = workin.isolutes;       // full solute points vector
    nsolutes    = solutes_i.count();     // total solute points
+   failed      = false;
+
+   bandFormingGradient = workin.bandFormingGradient;
 }
 
 // get results of a completed worker thread
@@ -63,16 +113,17 @@ void WorkerThreadCalcNorm::get_result( WorkPacketCN& workout )
    workout.solxs    = solxs;
    workout.nsolutes = nsolutes;
    workout.nwsols   = nwsols;
-//*DEBUG*
-//int nn=workout.csolutes.size();
-//int kk=nn/2;
-//int ni=solutes_i.size();
-//DbgLv(1) << "CN(WT): thr nn" << thrn << nn << "out sol0 solk soln"
-// << workout.csolutes[0].c << workout.csolutes[kk].c << workout.csolutes[nn-1].c
-// << "in sol0 soln" << ni << solutes_i[0].s*1.e13 << solutes_i[ni-1].s*1.e13
-// << solutes_i[0].c << solutes_i[ni-1].c;
-//*DEBUG*
-DbgLv(1) << "get_result" << workout.csolutes.size() << workout.nthrd ;
+   workout.failed   = failed;
+   //*DEBUG*
+   //int nn=workout.csolutes.size();
+   //int kk=nn/2;
+   //int ni=solutes_i.size();
+   //DbgLv(1) << "CN(WT): thr nn" << thrn << nn << "out sol0 solk soln"
+   // << workout.csolutes[0].c << workout.csolutes[kk].c << workout.csolutes[nn-1].c
+   // << "in sol0 soln" << ni << solutes_i[0].s*1.e13 << solutes_i[ni-1].s*1.e13
+   // << solutes_i[0].c << solutes_i[ni-1].c;
+   //*DEBUG*
+   DbgLv( 1 ) << "get_result" << workout.csolutes.size() << workout.nthrd;
 }
 
 // run the worker thread
@@ -130,6 +181,16 @@ DbgLv(1) << "CN(WT):  CN:  nscan" << nscan << "npoint" << npoint;
    zcomponent.f_f0   = cff0;
    zcomponent.vbar20 = dset->vbar20;
 
+   // One gradient for all solutes, unless the work packet brought one
+   if ( bandFormingGradient == nullptr )
+   {
+      bandFormingGradient = make_gradient( dset );
+   }
+
+   failed = false;
+   const bool use_cosed_20w =
+      ( dset->simparams.meshType == US_SimulationParameters::ASTFVM && !dset->solution_rec.buffer.cosed_component.isEmpty() );
+
    // Do the work of finite element modeling, norm value from simulation
    for ( int ii = 0; ii < nwsols; ii++ )
    {
@@ -140,22 +201,43 @@ DbgLv(1) << "CN(WT):  CN:  nscan" << nscan << "npoint" << npoint;
       set_comp_attr( model1.components[ 0 ], solutes_c[ ii ], attr_z );
 
       // Compute the other coefficients
-      model1.update_coefficients(); 
+      model1.update_coefficients();
 
-      // Convert to 20w space
-      model1.components[ 0 ].s /= dset->s20w_correction;
-      model1.components[ 0 ].D /= dset->D20w_correction;
+      if ( !use_cosed_20w )
+      {
+         // Convert to 20w space
+         model1.components[0].s /= dset->s20w_correction;
+         model1.components[0].D /= dset->D20w_correction;
+      }
 
       // Reinitialize the simulation data set initial concentrations
       for ( int jj = 0; jj < nscan; jj++ )
          for ( int kk = 0; kk < npoint; kk++ )
             simdat.setValue( jj, kk, 0.0 );
 
-DbgLv(1) << "CN(WT):  CN:   ii" << ii << "astfem_rsa:";
-      // Perform finite element modeling to compute the simulation
-      US_Astfem_RSA astfem_rsa( model1, simparms );
+      DbgLv( 1 ) << "CN(WT):  CN:   ii" << ii << "astfem_rsa:";
+      int rc = 0;
+      if ( dset->simparams.meshType != US_SimulationParameters::ASTFVM )
+      {
+         // Perform finite element modeling to compute the simulation
+         US_Astfem_RSA astfem_rsa( model1, simparms );
 
-      astfem_rsa.calculate( simdat );
+         rc = astfem_rsa.calculate( simdat );
+      }
+      else
+      {
+         US_LammAstfvm astfvm( model1, simparms );
+         astfvm.set_buffer( dset->solution_rec.buffer, bandFormingGradient.get() );
+         rc = astfvm.calculate( simdat );
+      }
+
+      if ( rc != 0 )
+      {
+         failed = true;
+         solutes_c.clear();
+         nwsols = 0;
+         break;
+      }
 
       // Store the norm value for this simulation (A matrix column)
       double znorm      = US_Math2::norm_value( &simdat );

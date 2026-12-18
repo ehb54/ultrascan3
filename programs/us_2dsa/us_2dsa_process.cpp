@@ -1,15 +1,26 @@
 //! \file us_2dsa_process.cpp
 
-#include "us_2dsa.h"
 #include "us_2dsa_process.h"
-#include "us_util.h"
-#include "us_settings.h"
+#include "us_2dsa.h"
 #include "us_astfem_math.h"
 #include "us_astfem_rsa.h"
-#include "us_sleep.h"
-#include "us_math2.h"
 #include "us_constants.h"
+#include "us_lamm_astfvm.h"
+#include "us_math2.h"
 #include "us_memory.h"
+#include "us_settings.h"
+#include "us_sleep.h"
+#include "us_util.h"
+
+#include <cmath>
+
+namespace
+{
+QString cosed_comp_key( const US_CosedComponent& comp )
+{
+   return !comp.GUID.isEmpty() ? QStringLiteral( "G:" ) + comp.GUID : QStringLiteral( "N:" ) + comp.name;
+}
+} // namespace
 
 // Class to process 2DSA simulations
 US_2dsaProcess::US_2dsaProcess( QList< SS_DATASET* >& dsets,
@@ -17,7 +28,9 @@ US_2dsaProcess::US_2dsaProcess( QList< SS_DATASET* >& dsets,
 {
    bdata            = &dsets[ 0 ]->run_data;  // pointer to base experiment data
    edata            = bdata;          // working pointer to experiment
-   parentw          = parent; 
+   parentw          = parent;
+   codiff_needed    = false;
+   cosed_needed     = false;
    dbg_level        = US_Settings::us_debug();
    maxrss           = 0;              // max memory
    maxdepth         = 0;              // maximum depth index of tasks
@@ -32,8 +45,11 @@ US_2dsaProcess::US_2dsaProcess( QList< SS_DATASET* >& dsets,
    mmtype           = 0;              // meniscus/montecarlo type (NONE)
    mmiters          = 0;              // meniscus/montecarlo iterations
    fnoionly         = US_Settings::debug_match( "2dsaFinalNoiseOnly" );
-//   fit_bottom       = false;
-  
+   cosed_comp_data.clear();
+   cosed_components.clear();
+   cosed_key.clear();
+   //   fit_bottom       = false;
+
    itvaris  .clear();                 // iteration variances
    ical_sols.clear();                 // iteration final calculated solutes
    simparms = &dsets[ 0 ]->simparams; // pointer to simulation parameters
@@ -50,10 +66,45 @@ US_2dsaProcess::US_2dsaProcess( QList< SS_DATASET* >& dsets,
    vari_curr        = 0.0;
    nscans           = bdata->scanCount();
    npoints          = bdata->pointCount();
+   csD              = nullptr;
+   bfg              = nullptr;
 
    if ( ( nscans * npoints ) > 50000 )
       //mintsols         = 80;
       mintsols         = 20;
+}
+
+US_2dsaProcess::~US_2dsaProcess()
+{
+   abort = true;
+
+   for ( int ii = 0; ii < wthreads.size(); ii++ )
+   {
+      WorkerThread2D* wthr = wthreads[ii];
+
+      if ( wthr != nullptr )
+      {
+         wthr->disconnect();
+
+         if ( wthr->isRunning() )
+         {
+            wthr->flag_abort();
+            US_Sleep::msleep( 500 );
+         }
+
+         delete wthr;
+      }
+
+      wthreads[ii] = nullptr;
+   }
+
+   wthreads.clear();
+   job_queue.clear();
+   simcache.reset();
+   delete bfg;
+   bfg = nullptr;
+   delete csD;
+   csD = nullptr;
 }
 
 // Get maximum used memory
@@ -317,6 +368,42 @@ DbgLv(1) << "2P:SF: orig_sols: "
  << orig_sols[k0][0].s*1.e+13 << orig_sols[k0][0].k << "  "
  << orig_sols[k0][k2].s*1.e+13 << orig_sols[k0][k2].k;
 
+// Co-sedimenting datasets always require ASTFVM with a moving time grid
+const bool dens_grad = !dsets.isEmpty() && dsets[0] != nullptr && !dsets[0]->solution_rec.buffer.cosed_component.isEmpty();
+if ( dens_grad )
+{
+   dsets[0]->simparams.meshType = US_SimulationParameters::ASTFVM;
+   dsets[0]->simparams.gridType = US_SimulationParameters::MOVING;
+   if ( simparms != nullptr && simparms != &dsets[0]->simparams )
+   {
+      simparms->meshType = US_SimulationParameters::ASTFVM;
+      simparms->gridType = US_SimulationParameters::MOVING;
+   }
+   calculate_cosedimenting_component();
+   if ( abort )
+   {
+      return;
+   }
+   if ( cosed_needed && ( csD == nullptr || csD->is_empty ) )
+   {
+      stop_fit();
+      emit process_complete( 6 );
+      return;
+   }
+}
+else
+{
+   cosed_components.clear();
+   cosed_comp_data.clear();
+   cosed_key.clear();
+   codiff_needed = false;
+   cosed_needed  = false;
+   delete bfg;
+   bfg = nullptr;
+   delete csD;
+   csD = nullptr;
+}
+
    // Queue all the depth-0 tasks
    for ( int ktask = 0; ktask < nsubgrid; ktask++ )
    {
@@ -360,6 +447,230 @@ DbgLv(1) << "2P:SF:   kstask nthreads" << kstask << nthreads << job_queue.size()
    }
 
    memory_check();
+}
+
+void US_2dsaProcess::calculate_cosedimenting_component()
+{
+   codiff_needed = false;
+   cosed_needed  = false;
+   if ( abort )
+   {
+      return;
+   }
+
+   if ( dsets.isEmpty() || dsets[0] == nullptr || simparms == nullptr || dsets[0]->solution_rec.buffer.cosed_component.isEmpty() )
+   {
+      cosed_components.clear();
+      cosed_comp_data.clear();
+      cosed_key.clear();
+      delete bfg;
+      bfg = nullptr;
+      delete csD;
+      csD = nullptr;
+      return;
+   }
+
+   const US_DataIO::EditedData* data_src = ( edata != nullptr ) ? edata : &dsets[0]->run_data;
+   if ( data_src->scanData.isEmpty() || data_src->xvalues.size() < 2 )
+   {
+      cosed_components.clear();
+      cosed_comp_data.clear();
+      cosed_key.clear();
+      delete bfg;
+      bfg = nullptr;
+      delete csD;
+      csD = nullptr;
+      return;
+   }
+
+   emit message_update( pmessage_head() + tr( "Calculating co-sedimenting components" ), false );
+   if ( abort )
+   {
+      return;
+   }
+
+   cosed_components = dsets[0]->solution_rec.buffer.cosed_component;
+   cosed_components.detach();
+
+   // Co-sedimenting simulations are only valid for the parameters they were
+   // made with. Called with no worker running, so csD can be replaced.
+   const QByteArray new_cosed_key = US_SimCache::dataset_key( *simparms, *data_src, &dsets[0]->solution_rec.buffer );
+   if ( new_cosed_key != cosed_key )
+   {
+      cosed_key = new_cosed_key;
+      cosed_comp_data.clear();
+      delete csD;
+      csD = nullptr;
+   }
+
+   US_DataIO::RawData auc_data    = data_src->convert_to_raw_data();
+   US_Model           cosed_model = model;
+   cosed_model.coSedSolute        = -1;
+   cosed_model.components.clear();
+   US_Model cosed_model_tmp    = model;
+   cosed_model_tmp.coSedSolute = -1;
+
+   for ( const US_CosedComponent& cc : cosed_components )
+   {
+      DbgLv( 1 ) << "buff dens_coeff" << cc.dens_coeff[0] << cc.dens_coeff[1] << cc.dens_coeff[2] << cc.dens_coeff[3]
+                 << cc.dens_coeff[4] << cc.dens_coeff[5];
+      DbgLv( 1 ) << "buff visc_coeff" << cc.visc_coeff[0] << cc.visc_coeff[1] << cc.visc_coeff[2] << cc.visc_coeff[3]
+                 << cc.visc_coeff[4] << cc.visc_coeff[5];
+   }
+
+   // Split into base, upper and lower parts
+   const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( cosed_components );
+   const double base_density             = ( part.base_density != 0.0 ) ? part.base_density : dsets[0]->solution_rec.buffer.density;
+   const double base_viscosity = ( part.base_viscosity != 0.0 ) ? part.base_viscosity : dsets[0]->solution_rec.buffer.viscosity;
+   if ( part.needs_codiff() )
+   {
+      codiff_needed = true;
+   }
+
+   if ( part.sed_comps.isEmpty() )
+   {
+      delete csD;
+      csD = nullptr;
+      cosed_comp_data.clear();
+      cosed_key.clear();
+   }
+   else
+   {
+      // Adjust each sedimenting buffer component from 20 C base properties to run conditions
+      const double           temp_c = ( simparms->temperature > 0.0 ) ? simparms->temperature : dsets[0]->temperature;
+      US_Math2::SolutionData sol_data{};
+      sol_data.density   = base_density;
+      sol_data.viscosity = base_viscosity;
+      sol_data.manual    = false; // base buffer is given at 20 C: scale it to T
+
+      for ( const US_CosedComponent& cosed_comp : part.sed_comps )
+      {
+         cosed_needed = true;
+
+         US_Model::SimulationComponent tmp;
+         tmp.name                 = cosed_comp.name;
+         tmp.analyteGUID          = cosed_comp.GUID;
+         tmp.molar_concentration  = cosed_comp.conc;
+         tmp.signal_concentration = cosed_comp.conc;
+         tmp.vbar20               = cosed_comp.vbar;
+         tmp.f_f0                 = 0.0;
+         tmp.analyte_type         = 4;
+
+         sol_data.vbar20 = cosed_comp.vbar;
+         sol_data.vbar   = cosed_comp.vbar;
+         US_Math2::data_correction( temp_c, sol_data );
+
+         tmp.s = ( std::isfinite( sol_data.s20w_correction ) && std::abs( sol_data.s20w_correction ) > 1.0e-12 )
+                    ? ( cosed_comp.s_coeff / sol_data.s20w_correction )
+                    : 0.0;
+         tmp.D = ( std::isfinite( sol_data.D20w_correction ) && sol_data.D20w_correction > 0.0 )
+                    ? ( cosed_comp.d_coeff / sol_data.D20w_correction )
+                    : 0.0;
+
+         cosed_model.components << tmp;
+         const QString key = cosed_comp_key( cosed_comp );
+         if ( cosed_comp_data.contains( key ) )
+         {
+            continue;
+         }
+
+         cosed_model_tmp.components.clear();
+         cosed_model_tmp.components << tmp;
+         cosed_model_tmp.update_coefficients();
+
+         emit message_update( pmessage_head() + tr( "Calculating co-sedimenting component %1 ..." ).arg( cosed_comp.name ), false );
+         if ( abort )
+         {
+            return;
+         }
+         delete csD;
+         csD =
+            new US_LammAstfvm::CosedData( cosed_model_tmp, *simparms, &auc_data, &cosed_components, base_density, base_viscosity );
+         if ( abort )
+         {
+            delete csD;
+            csD = nullptr;
+            return;
+         }
+         if ( csD->is_empty )
+         {
+            delete csD;
+            csD = nullptr;
+            cosed_comp_data.clear();
+            cosed_key.clear();
+            errMsg = tr( "Co-sedimenting component simulation failed for %1." ).arg( cosed_comp.name );
+            DbgLv( 0 ) << "2P: calc_cosed: failed for" << cosed_comp.name;
+            return;
+         }
+         cosed_comp_data[key] = csD->sa_data;
+         DbgLv( 2 ) << "NonIdeal2: create saltdata";
+      }
+
+      if ( !cosed_comp_data.isEmpty() )
+      {
+         if ( csD == nullptr )
+         {
+            csD                   = new US_LammAstfvm::CosedData();
+            csD->cosed_components = cosed_components;
+            csD->simparms         = *simparms;
+            csD->is_empty         = false;
+         }
+         cosed_model.update_coefficients();
+         csD->model           = cosed_model;
+         csD->cosed_comp_data = cosed_comp_data;
+         csD->cosed_comp_data.detach();
+         csD->sa_data = cosed_comp_data.first();
+         DbgLv( 1 ) << "CosedData: cosed_model comp" << csD->model.components.size() << "cosed_comp_data" << cosed_comp_data.size()
+                    << "sa_data.scanCount()" << csD->sa_data.scanCount();
+      }
+   }
+
+   if ( !codiff_needed )
+   {
+      delete bfg;
+      bfg = nullptr;
+      return;
+   }
+
+   emit message_update( pmessage_head() + tr( "Calculating co-diffusing components ..." ), false );
+   if ( abort )
+   {
+      return;
+   }
+   bool recalc = true;
+   if ( bfg != nullptr )
+   {
+      if ( bfg->is_suitable( simparms->meniscus,
+                             simparms->bottom,
+                             simparms->band_volume,
+                             simparms->cp_pathlen,
+                             simparms->cp_angle,
+                             dsets[0]->solution_rec.buffer.cosed_component,
+                             static_cast<int>( data_src->scanData.last().seconds ) ) &&
+           qFuzzyCompare( simparms->temperature, bfg->simparms.temperature ) )
+      {
+         recalc = false;
+      }
+      if ( recalc )
+      {
+         delete bfg;
+         bfg = nullptr;
+      }
+   }
+   if ( recalc )
+   {
+      bfg = new US_Math_BF::Band_Forming_Gradient( simparms->meniscus,
+                                                   simparms->bottom,
+                                                   simparms->band_volume,
+                                                   dsets[0]->solution_rec.buffer.cosed_component,
+                                                   simparms->cp_pathlen,
+                                                   simparms->cp_angle );
+      if ( bfg->needs_eigenvalues() )
+      {
+         bfg->get_eigenvalues();
+      }
+      bfg->calculate_gradient( *simparms, &auc_data );
+   }
 }
 
 // Set iteration parameters
@@ -454,6 +765,15 @@ void US_2dsaProcess::clear_data()
    sdata .scanData.clear();
    sdata1.scanData.clear();
    rdata .scanData.clear();
+   cosed_components.clear();
+   cosed_comp_data.clear();
+   cosed_key.clear();
+   codiff_needed = false;
+   cosed_needed  = false;
+   delete bfg;
+   bfg = nullptr;
+   delete csD;
+   csD = nullptr;
 }
 
 // Slot for thread step progress:  signal control progress bar
@@ -527,7 +847,9 @@ DbgLv(1) << "2P:FC:  szSoluC" << c_solutes[ depth ].size();
       thrx = wkstates.indexOf( READY );
    }
 
-   wtask.thrn = thrx + 1;
+   wtask.thrn                = thrx + 1;
+   wtask.cosedData           = csD;
+   wtask.bandFormingGradient = bfg;
    wthr->define_work( wtask );
 
    connect( wthr, &WorkerThread2D::work_complete,
@@ -551,6 +873,15 @@ DbgLv(1) << "2P:PF: abort" << abort;
    WorkPacket2D wresult;
 
    wthrd->get_result( wresult );     // get results of thread task
+   if ( wresult.state == 3 || std::isnan( wresult.sim_vals.variance ) )
+   {
+      errMsg = tr( "Final simulation failed." );
+      DbgLv( 0 ) << "2P:PF: Simulation failed -- stopping fit";
+      free_worker( wresult.thrn - 1 );
+      stop_fit();
+      emit process_complete( 6 );
+      return;
+   }
 
    if ( c_solutes.size() < ( maxdepth + 1 ) )
       c_solutes << QVector< US_Solute >();
@@ -595,6 +926,8 @@ DbgLv(1) << "FIN_FIN: get_results: wr.isol.sz" << wresult.isolutes.size()
 DbgLv(1) << "FIN_FIN:    ti,ri counts" << ti_noise.count << ri_noise.count;
 
    SS_DATASET* dset   = dsets[ 0 ];
+   const bool  use_cosed_20w =
+      ( dset->simparams.meshType == US_SimulationParameters::ASTFVM && !dset->solution_rec.buffer.cosed_component.isEmpty() );
    double sfactor     = 1.0 / dset->s20w_correction;
    double dfactor     = 1.0 / dset->D20w_correction;
    double vbar20      = dset->vbar20;
@@ -627,14 +960,16 @@ DbgLv(1) << "FIN_FIN: solute_type" << dset->solute_type << "nsols" << nsolutes
                       = c_solutes[ maxdepth ][ cc ].c;
 
          // Complete other coefficients in standard-space
-         model.calc_coefficients( mcomp );
-DbgLv(1) << "FIN_FIN:  Bcc comp D" << mcomp.D << "comp ff0" << mcomp.f_f0
- << "comp vb20" << mcomp.vbar20;
-//DbgLv(1) << "norms_process_value"<< wthrd->norms [cc];
+         US_Model::calc_coefficients( mcomp );
+         DbgLv( 1 ) << "FIN_FIN:  Bcc comp D" << mcomp.D << "comp ff0" << mcomp.f_f0 << "comp vb20" << mcomp.vbar20;
+         //DbgLv(1) << "norms_process_value"<< wthrd->norms [cc];
 
-         // Convert to experiment-space for simulation below
-         mcomp.s     *= sfactor;
-         mcomp.D     *= dfactor;
+         if ( !use_cosed_20w )
+         {
+            // Convert to experiment-space for simulation below
+            mcomp.s *= sfactor;
+            mcomp.D *= dfactor;
+         }
 DbgLv(1) << "FIN_FIN:   Bcc 20w comp D" << mcomp.D;
 
          model.components[ cc ]  = mcomp;
@@ -664,16 +999,19 @@ DbgLv(1) << "FIN_FIN:   Bcc 20w comp D" << mcomp.D;
                       = c_solutes[ maxdepth ][ cc ].c;
 
          // Complete other coefficients in standard-space
-         model.calc_coefficients( mcomp );
-DbgLv(1) << " Bcc comp D" << mcomp.D << "comp vbar" << mcomp.vbar20;
+         US_Model::calc_coefficients( mcomp );
+         DbgLv( 1 ) << " Bcc comp D" << mcomp.D << "comp vbar" << mcomp.vbar20;
 
-         // Convert to experiment-space for simulation below
-         sd.vbar20    = mcomp.vbar20;
-         sd.vbar      = US_Math2::adjust_vbar20( sd.vbar20, avtemp );
-         US_Math2::data_correction( avtemp, sd );
+         if ( !use_cosed_20w )
+         {
+            // Convert to experiment-space for simulation below
+            sd.vbar20 = mcomp.vbar20;
+            sd.vbar   = US_Math2::adjust_vbar20( sd.vbar20, avtemp );
+            US_Math2::data_correction( avtemp, sd );
 
-         mcomp.s     /= sd.s20w_correction;
-         mcomp.D     /= sd.D20w_correction;
+            mcomp.s /= sd.s20w_correction;
+            mcomp.D /= sd.D20w_correction;
+         }
 DbgLv(1) << "  Bcc 20w comp D" << mcomp.D;
 
          model.components[ cc ]  = mcomp;
@@ -702,16 +1040,19 @@ DbgLv(1) << "  Bcc 20w comp D" << mcomp.D;
                       = c_solutes[ maxdepth ][ cc ].c;
 
          // Complete other coefficients in standard-space
-         model.calc_coefficients( mcomp );
-DbgLv(1) << " Bcc 20w comp D" << mcomp.D;
+         US_Model::calc_coefficients( mcomp );
+         DbgLv( 1 ) << " Bcc 20w comp D" << mcomp.D;
 
-         // Convert to experiment-space for simulation below
-         sd.vbar20    = mcomp.vbar20;
-         sd.vbar      = US_Math2::adjust_vbar20( sd.vbar20, avtemp );
-         US_Math2::data_correction( avtemp, sd );
+         if ( !use_cosed_20w )
+         {
+            // Convert to experiment-space for simulation below
+            sd.vbar20 = mcomp.vbar20;
+            sd.vbar   = US_Math2::adjust_vbar20( sd.vbar20, avtemp );
+            US_Math2::data_correction( avtemp, sd );
 
-         mcomp.s     /= sd.s20w_correction;
-         mcomp.D     /= sd.D20w_correction;
+            mcomp.s /= sd.s20w_correction;
+            mcomp.D /= sd.D20w_correction;
+         }
 DbgLv(1) << "  Bcc  comp D" << mcomp.D;
 
          model.components[ cc ]  = mcomp;
@@ -765,16 +1106,36 @@ DbgLv(1) << "FIN_FIN: s D" << ssv << dsv << "s20w D20w"
 stdspc=true;
 #endif
 DbgLv(1) << "FIN_FIN: std space:" << stdspc;
-int lc=nsolutes-1;
-DbgLv(1) << "FIN_FIN:  0) s D c"
- << s_model.components[0].s << s_model.components[0].D
- << s_model.components[0].signal_concentration;
-DbgLv(1) << "FIN_FIN:  n) s D c"
- << s_model.components[lc].s << s_model.components[lc].D
- << s_model.components[lc].signal_concentration;
+if ( nsolutes > 0 )
+{
+   int lc = nsolutes - 1;
+   DbgLv( 1 ) << "FIN_FIN:  0) s D c" << s_model.components[0].s << s_model.components[0].D
+              << s_model.components[0].signal_concentration;
+   DbgLv( 1 ) << "FIN_FIN:  n) s D c" << s_model.components[lc].s << s_model.components[lc].D
+              << s_model.components[lc].signal_concentration;
+}
 dset->simparams.debug();
-US_Astfem_RSA astfem_rsa2( s_model, dset->simparams );
-astfem_rsa2.calculate( swdat );
+int rc2 = 0;
+if ( dset->simparams.meshType != US_SimulationParameters::ASTFVM )
+{
+   US_Astfem_RSA astfem_rsa2( s_model, dset->simparams );
+   rc2 = astfem_rsa2.calculate( swdat );
+}
+else
+{
+   US_LammAstfvm astfvm2( s_model, dset->simparams );
+   astfvm2.set_buffer( dset->solution_rec.buffer, bfg, csD );
+   rc2 = astfvm2.calculate( swdat );
+}
+if ( rc2 != 0 )
+{
+   errMsg = tr( "Verification simulation failed (rc=%1)." ).arg( rc2 );
+   DbgLv( 0 ) << "FIN_FIN: verification simulation failed rc" << rc2;
+   free_worker( wresult.thrn - 1 );
+   stop_fit();
+   emit process_complete( 6 );
+   return;
+}
 bool have_ti=((noisflag&1)!=0);
 bool have_ri=((noisflag&2)!=0);
 for (int ss=0; ss<nscans; ss++)
@@ -928,31 +1289,34 @@ DbgLv(1) << "FIN_FIN: neediter" << neediter << "  sdiffs" << sdiffs
    }
 
    // Convert model components s,D back to 20,w form for output
-   if ( dset->solute_type == 0 )
-   {  // Constant vbar
-      for ( int cc = 0; cc < nsolutes; cc++ )
-      {
-DbgLv(1) << "cc comp D" << model.components[ cc ].D;
-         model.components[ cc ].s *= dset->s20w_correction;
-         model.components[ cc ].D *= dset->D20w_correction;
-DbgLv(1) << " cc 20w comp D" << model.components[ cc ].D;
+   if ( !use_cosed_20w )
+   {
+      if ( dset->solute_type == 0 )
+      { // Constant vbar
+         for ( int cc = 0; cc < nsolutes; cc++ )
+         {
+            DbgLv( 1 ) << "cc comp D" << model.components[cc].D;
+            model.components[cc].s *= dset->s20w_correction;
+            model.components[cc].D *= dset->D20w_correction;
+            DbgLv( 1 ) << " cc 20w comp D" << model.components[cc].D;
+         }
       }
-   }
-   else
-   {  // Varying vbar or custom
-      US_Math2::SolutionData sd;
-      sd.viscosity  = dset->viscosity;
-      sd.density    = dset->density;
-      double avtemp = dset->temperature;
+      else
+      { // Varying vbar or custom
+         US_Math2::SolutionData sd{};
+         sd.viscosity  = dset->viscosity;
+         sd.density    = dset->density;
+         double avtemp = dset->temperature;
 
-      for ( int cc = 0; cc < nsolutes; cc++ )
-      {
-         sd.vbar20    = model.components[ cc ].vbar20;
-         sd.vbar      = US_Math2::adjust_vbar20( sd.vbar20, avtemp );
-         US_Math2::data_correction( avtemp, sd );
+         for ( int cc = 0; cc < nsolutes; cc++ )
+         {
+            sd.vbar20 = model.components[cc].vbar20;
+            sd.vbar   = US_Math2::adjust_vbar20( sd.vbar20, avtemp );
+            US_Math2::data_correction( avtemp, sd );
 
-         model.components[ cc ].s *= sd.s20w_correction;
-         model.components[ cc ].D *= sd.D20w_correction;
+            model.components[cc].s *= sd.s20w_correction;
+            model.components[cc].D *= sd.D20w_correction;
+         }
       }
    }
 
@@ -1102,8 +1466,10 @@ DbgLv(1) << " GET_VAL: rfit mcit vari meni bott"
 // Submit a job
 void US_2dsaProcess::submit_job( WorkPacket2D& wtask, int thrx )
 {
-   wtask.thrn         = thrx + 1;
-   wtask.simcache     = simcache;
+   wtask.thrn                = thrx + 1;
+   wtask.simcache            = simcache;
+   wtask.cosedData           = csD;
+   wtask.bandFormingGradient = bfg;
 
    WorkerThread2D* wthr = new WorkerThread2D( this );
    wthreads[ thrx ]   = wthr;
@@ -1175,6 +1541,15 @@ DbgLv(1) << "PJ:DA DTOT" << dtot << "thr,tsk,ncso" << thrn << taskx << nrcso
 
    if ( abort )                    // Abort if so flagged
       return;
+
+   if ( wresult.state == 3 || std::isnan( wresult.sim_vals.variance ) )
+   {
+      errMsg = tr( "Simulation failed in worker task." );
+      DbgLv( 0 ) << "2P:PJ: Simulation failed in task" << taskx << "-- stopping fit";
+      stop_fit();
+      emit process_complete( 6 );
+      return;
+   }
 
    record_result( wresult, false );
 
@@ -1675,6 +2050,25 @@ DbgLv(1) << "SET_MEN: k_iter m_iter b_iter" << k_iter << m_iter << b_iter
    // Re-queue all the original subgrid tasks
    if ( mm_iter > 0 )
    {
+      // Recompute the gradient for the updated meniscus/bottom before tasks start
+      if ( simparms != nullptr && !dsets.isEmpty() && dsets[0] != nullptr &&
+           !dsets[0]->solution_rec.buffer.cosed_component.isEmpty() )
+      {
+         simparms->meshType = US_SimulationParameters::ASTFVM;
+         simparms->gridType = US_SimulationParameters::MOVING;
+         calculate_cosedimenting_component();
+         if ( abort )
+         {
+            return;
+         }
+         if ( cosed_needed && ( csD == nullptr || csD->is_empty ) )
+         {
+            stop_fit();
+            emit process_complete( 6 );
+            return;
+         }
+      }
+
       requeue_tasks();
 DbgLv(1) << "SET_MEN:    RQUE RETURN";
    }
