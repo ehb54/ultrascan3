@@ -161,6 +161,18 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
       //! \param flag    Flag for whether or not to operate in show-movie mode.
       void setMovieFlag( bool );
 
+      //! \brief Set the implicit weight of the predictor and corrector time steps.
+      //! \param theta  0.5 = Crank-Nicolson, 1.0 = backward Euler.
+      //!               Clamped to [0.5, 1.0]; default 0.55; non-finite values ignored.
+      void   setImplicitWeight( double theta );
+
+      //! \brief Return the implicit weight of the predictor and corrector time steps.
+      //! \returns Current implicit weight in [0.5, 1.0]
+      double implicitWeight() const
+      {
+         return theta_impl;
+      }
+
    signals:
       //! \brief Signal calculation start and give maximum steps
       //! \param nsteps Number of expected total calculation progress steps
@@ -236,6 +248,7 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
       QVector<double>           w2t_timestate;       // flattened per-second w2t profile
 
       double  err_tol;         // error tolerance for mesh refinement
+      double                    theta_impl = 0.55; // implicit weight of predictor/corrector steps
 
       double  d_coeff[ 6 ];    // SD Adjust buffer density coefficients
       double  v_coeff[ 6 ];    // SD Adjust buffer viscosity coefficients
