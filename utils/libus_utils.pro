@@ -172,6 +172,9 @@ SOURCES      += $$files(us_calc_*.cpp)
 !contains( DEFINES, NO_DB ) {
    HEADERS      += us_crypto.h
    SOURCES      += us_crypto.cpp
+   # The manual GMP fit-meniscus decision
+   HEADERS      += $$files(us_gmp_fitmen_*.h)
+   SOURCES      += $$files(us_gmp_fitmen_*.cpp)
 }
 contains( DEFINES, NO_DB ) {
    LIBS         += -L$${MPIPATH}/lib
