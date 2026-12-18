@@ -336,6 +336,67 @@ class US_FitMeniscusTableTest : public QObject
          QVERIFY( yn( xvn ) > yn( xvn - 0.5 ) );
          QVERIFY( yn( xvn ) > yn( xvn + 0.5 ) );
       }
+
+      // ---- change of Fit Order after the GMP window is open (ultrascan-tickets#1216) --------------------------
+      // RefitMonitor decides, once per fit, what the window does; the window calls it at startup and after each refit.
+
+      void refitTableOfTheReviewIsValid()
+      {
+         // 12 points, i = 0..11, t = i / 5.5 - 1, radius = 6 + 0.5 t, rmsd = 0.01 + 0.001 ( t^2 - 1.5 t - 0.18 t^3 )
+         QString text;
+
+         for ( int ii = 0; ii < 12; ii++ )
+         {
+            const double t = ii / 5.5 - 1.0;
+            text += QString( "%1 %2\n" )
+                       .arg( 6.0 + 0.5 * t, 0, 'f', 6 )
+                       .arg( 0.01 + 0.001 * ( t * t - 1.5 * t - 0.18 * t * t * t ), 0, 'f', 9 );
+         }
+
+         const Parsed p = read( text );
+         QVERIFY2( p.ok, qPrintable( p.error ) );
+         QCOMPARE( p.meni.size(), 12 );
+      }
+
+      void refitToFailedFitStopsOnce()
+      {
+         RefitMonitor mon;
+         mon.start( false ); // valid fit at startup
+         QCOMPARE( mon.evaluate( false, false ), RefitMonitor::NOTHING );     // order 2
+         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::STOP_TRIPLE );  // order 9: failed fit
+         QVERIFY( mon.finished() );
+         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::NOTHING );      // signalled once
+         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::NOTHING );      // a failure is final
+      }
+
+      void refitToExtrapolationAsksEachTime()
+      {
+         RefitMonitor mon;
+         mon.start( false );
+         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::ASK_RANGE );    // order 3: outside the range
+         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::ASK_RANGE );    // every refit asks again
+         QCOMPARE( mon.evaluate( false, false ), RefitMonitor::NOTHING );     // back inside the range
+         QVERIFY( !mon.finished() );
+      }
+
+      void failedFitAtStartIsLeftToTheCaller()
+      {
+         RefitMonitor mon;
+         mon.start( true ); // the caller checks bad_men_vals after the constructor
+         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::NOTHING );
+         QVERIFY( mon.finished() );
+         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::NOTHING );
+      }
+
+      void stopEndsTheReporting()
+      {
+         RefitMonitor mon;
+         mon.start( false );
+         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::ASK_RANGE );
+         mon.finish(); // Stop pressed: the cancellation signal has been emitted
+         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::NOTHING );
+         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::NOTHING );
+      }
 };
 
 US3_GUI_TEST_MAIN( US_FitMeniscusTableTest )

@@ -35,6 +35,7 @@ US_FitMeniscus::US_FitMeniscus( QMap<QString, QString> triple_info_map ) : US_Wi
   fail_type.clear();
   fail_reason.clear();
   fit_out_of_range = false;
+  fit_check_pending = false;
   fit_range_min    = 0.0;
   fit_range_max    = 0.0;
 
@@ -344,8 +345,10 @@ DbgLv(1) << "Main: BB";
    file_loaded_auto( triple_information );
 
    // GMP: evaluate the fit once the caller has shown the window and connected the signals
-   // (out-of-range => Continue/Stop dialog). NaN is flagged synchronously via bad_men_vals.
-   QTimer::singleShot( 0, this, &US_FitMeniscus::check_fit_result );
+   // (out-of-range => Continue/Stop dialog). NaN at this point is flagged synchronously via bad_men_vals and
+   // handled by the caller; a failed fit after a later change of Fit Order is reported by check_fit_result().
+   refit_monitor.start( bad_men_vals );
+   schedule_fit_check();
 }
 
 //Regular constructor
@@ -357,6 +360,7 @@ US_FitMeniscus::US_FitMeniscus() : US_Widgets()
    fail_type.clear();
    fail_reason.clear();
    fit_out_of_range = false;
+   fit_check_pending = false;
    fit_range_min    = 0.0;
    fit_range_max    = 0.0;
 
@@ -654,6 +658,11 @@ void US_FitMeniscus::plot_data( int )
 // Plot the data
 void US_FitMeniscus::plot_data( void )
 {
+   if ( auto_mode && bad_men_vals )
+   {
+      return; // GMP: a failed fit is final for this triple; no refit (Update Edit is blocked, triple is stopped)
+   }
+
    if ( v_meni.count() < 1 && te_data->e->toPlainText().length() > 20 )
    {
       if ( !load_data() )
@@ -720,6 +729,11 @@ void US_FitMeniscus::mouse( const QPointF& p )
 {
   double radius_min[ 2 ];
   double rmsd_min  [ 2 ];
+
+  if ( auto_mode && bad_men_vals )
+  {
+     return; // GMP: failed fit, nothing to select
+  }
 
   // GMP: the user has to pick a position within the range of the 2DSA-FM models
   if ( auto_mode && !have3val && fit_range_max > fit_range_min &&
@@ -996,6 +1010,8 @@ DbgLv(1) << "pl3d:    cblack" << cblack << "cwhite" << cwhite;
 
 void US_FitMeniscus::plot_2d( void )
 {
+   fit_out_of_range = false; // evaluated again by every fit (GMP)
+
    if ( ! bott_fit )
    {
      if ( auto_mode )
@@ -1260,6 +1276,7 @@ void US_FitMeniscus::plot_2d( void )
    if ( auto_mode && ( fit_xvl < minx - 1.0e-5 || fit_xvl > maxx + 1.0e-5 ) )
    {
       fit_out_of_range = true;
+      schedule_fit_check(); // offer Continue / Stop for this fit (also after a later change of Fit Order)
    }
 
    //Save Best (Fitted) Meniscus Value for later comparison:
@@ -1384,11 +1401,34 @@ void US_FitMeniscus::flag_bad_fit( const QString& type, const QString& reason )
    triple_information["failed"]      = reason;
    triple_information["failed_type"] = type;
    qDebug() << "FITMEN: bad fit for triple" << triple_information["triple_name"] << "-- type, reason:" << type << reason;
+
+   if ( auto_mode )
+   {
+      pb_update->setEnabled( false ); // nothing can be accepted from a failed fit
+      schedule_fit_check();           // after the caller's own check: report a failure of a refit once
+   }
+}
+
+// GMP: queue one deferred check of the latest fit result (coalesces several requests)
+void US_FitMeniscus::schedule_fit_check()
+{
+   if ( !auto_mode || fit_check_pending )
+   {
+      return;
+   }
+
+   fit_check_pending = true;
+   QTimer::singleShot( 0, this, &US_FitMeniscus::check_fit_result );
 }
 
 // GMP: is the position selected by the user within the range of the 2DSA-FM models?
 bool US_FitMeniscus::selection_in_range()
 {
+   if ( bad_men_vals )
+   {
+      return false; // failed fit: nothing can be accepted (the triple is stopped)
+   }
+
    if ( have3val || fit_range_max <= fit_range_min )
    {
       return true; // nothing to select by hand in the 3-D case / no range known
@@ -1437,6 +1477,9 @@ void US_FitMeniscus::stop_triple( const QString& type, const QString& reason )
    triple_information["failed"]      = reason;
    triple_information["failed_type"] = type;
 
+   refit_monitor.finish(); // reported: no further signal for this window
+   pb_update->setEnabled( false );
+
    QMap<QString, QString> info = triple_information; // copy: window may go away on close()
    close();
    emit bad_meniscus_values( info );
@@ -1445,10 +1488,27 @@ void US_FitMeniscus::stop_triple( const QString& type, const QString& reason )
 // GMP: called (deferred) once the window has been created and shown
 void US_FitMeniscus::check_fit_result()
 {
-   // NaN / no data are handled synchronously by the caller via bad_men_vals / no_fm_data
-   if ( !auto_mode || no_fm_data || bad_men_vals || !fit_out_of_range )
+   fit_check_pending = false;
+
+   // At startup, NaN / no data are handled synchronously by the caller via bad_men_vals / no_fm_data.
+   // After a refit (Fit Order changed) the caller does not look again: a failed fit stops the triple here
+   // (once), a finite extrapolation outside of the range asks the user again.
+   if ( !auto_mode || no_fm_data )
    {
       return;
+   }
+
+   switch ( refit_monitor.evaluate( bad_men_vals, fit_out_of_range ) )
+   {
+      case US_FitMeniscusTable::RefitMonitor::NOTHING:
+         return;
+
+      case US_FitMeniscusTable::RefitMonitor::STOP_TRIPLE:
+         stop_triple( fail_type.isEmpty() ? QString( "nan" ) : fail_type, fail_reason );
+         return;
+
+      case US_FitMeniscusTable::RefitMonitor::ASK_RANGE:
+         break;
    }
 
    QString     what = bott_fit ? tr( "bottom" ) : tr( "meniscus" );
@@ -1495,6 +1555,14 @@ void US_FitMeniscus::check_fit_result()
 // Update an edit file with a new meniscus and/or bottom radius value
 void US_FitMeniscus::edit_update( void )
 {
+   // GMP: a failed fit cannot be accepted (also not by selecting a point by hand)
+   if ( auto_mode && bad_men_vals )
+   {
+      pb_update->setEnabled( false );
+      le_status->setText( tr( "The fit failed: this triple cannot be updated" ) );
+      return;
+   }
+
    // GMP: the selected meniscus (or bottom) must be within the range of the 2DSA-FM models.
    // Checked before the stage is locked, so the user can simply select another point.
    if ( auto_mode && !selection_in_range() )

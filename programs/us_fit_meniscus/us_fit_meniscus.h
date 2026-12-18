@@ -186,6 +186,8 @@ class US_FitMeniscus : public US_Widgets
         bool                   fit_out_of_range; //!< Flag: calculated fit position lies outside the fitted radial range.
         double                 fit_range_min;    //!< Lower end of the radial range of the 2DSA-FM models.
         double                 fit_range_max;    //!< Upper end of the radial range of the 2DSA-FM models.
+        bool                   fit_check_pending; //!< A deferred check_fit_result() is queued (GMP).
+        US_FitMeniscusTable::RefitMonitor refit_monitor; //!< Once-per-refit decision of the GMP result check.
 
         double dy_global; //!< Global Y value.
         double miny_global; //!< Global minimum Y value.
@@ -205,8 +207,11 @@ class US_FitMeniscus : public US_Widgets
         //! \return True if the selection is acceptable; otherwise a message has been shown.
         bool selection_in_range();
 
+        //! \brief Queue ONE deferred check_fit_result() (GMP only): used after the first fit and after every refit.
+        void schedule_fit_check();
+
      private slots:
-        //! \brief Evaluate the fit result once the window is up (NaN / out-of-range handling in GMP).
+        //! \brief Evaluate the result of the latest fit (GMP): at startup and after each refit (Fit Order change).
         void                   check_fit_result();
 
         //! \brief Stop processing this triple: close window and emit bad_meniscus_values().
