@@ -1,0 +1,102 @@
+//! \file test_us_gmp_autoflow_request.cpp
+#include "us_gmp_autoflow_request.h"
+
+#include <gtest/gtest.h>
+
+namespace
+{
+const QByteArray kActor = R"("autoflow_id":501,"actor_person_id":107,"actor_guid":"00000000-0000-4000-8000-000000000107")";
+const QByteArray kSave =
+   R"(,"operation_id":"5a1e0000-0000-4000-8000-000000000001","version":")" + QByteArray( 64, 'a' ) + R"(","comment":"Reviewed")";
+
+bool parse( const QString& command, const QByteArray& body, US_GmpAutoflowRequest& r )
+{
+   QString error;
+   return US_GmpAutoflowRequest::fromJson( command, "{" + body + "}", r, error );
+}
+} // namespace
+
+TEST( US_GmpAutoflowRequest, KnowsItsCommands )
+{
+   EXPECT_EQ(
+      US_GmpAutoflowRequest::commands(),
+      QStringList( { "import-prepare", "import-save", "edit-prepare", "edit-save", "analysis-status", "analysis-complete" } ) );
+   US_GmpAutoflowRequest r;
+   EXPECT_FALSE( parse( "import", kActor, r ) );
+}
+
+TEST( US_GmpAutoflowRequest, PrepareNeedsRunAndActor )
+{
+   US_GmpAutoflowRequest r;
+   ASSERT_TRUE( parse( "import-prepare", kActor, r ) );
+   EXPECT_EQ( r.autoflowID, 501 );
+   EXPECT_EQ( r.actor.personID, 107 );
+   EXPECT_FALSE( r.import.hasReferenceCenter );
+   EXPECT_FALSE( parse( "import-prepare", R"("autoflow_id":501)", r ) );
+   EXPECT_FALSE( parse( "import-prepare", QByteArray( kActor ).replace( "501", "0" ), r ) );
+   EXPECT_FALSE( parse( "import-prepare", QByteArray( kActor ).replace( "501", "\"501\"" ), r ) );
+   EXPECT_FALSE( parse( "import-prepare", QByteArray( kActor ).replace( "-000000000107\"", "\"" ), r ) );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"extra":1)", r ) );
+}
+
+TEST( US_GmpAutoflowRequest, SaveNeedsOperationVersionAndComment )
+{
+   US_GmpAutoflowRequest r;
+   ASSERT_TRUE( parse( "import-save", kActor + kSave, r ) );
+   EXPECT_FALSE( r.operationID.isNull() );
+   EXPECT_EQ( r.version, QByteArray( 64, 'a' ) );
+   EXPECT_EQ( r.comment, "Reviewed" );
+   EXPECT_FALSE( parse( "import-save", kActor, r ) );
+   EXPECT_FALSE( parse( "import-save", kActor + QByteArray( kSave ).replace( "Reviewed", "" ), r ) );
+   EXPECT_FALSE( parse( "import-save", kActor + QByteArray( kSave ).replace( QByteArray( 64, 'a' ), "abc" ), r ) );
+   EXPECT_FALSE( parse( "import-save", kActor + QByteArray( kSave ).replace( "Reviewed", QByteArray( 2001, 'x' ) ), r ) );
+   // A prepare carries no save fields
+   EXPECT_FALSE( parse( "import-prepare", kActor + kSave, r ) );
+}
+
+TEST( US_GmpAutoflowRequest, ImportDecisions )
+{
+   US_GmpAutoflowRequest r;
+   ASSERT_TRUE(
+      parse( "import-prepare", kActor + R"(,"reference_center":5.875,"drop_channels":["2 / B"],"drop_comment":"Leaked")", r ) );
+   EXPECT_TRUE( r.import.hasReferenceCenter );
+   EXPECT_DOUBLE_EQ( r.import.referenceCenter, 5.875 );
+   EXPECT_EQ( r.import.dropChannels, QStringList( "2 / B" ) );
+   EXPECT_EQ( r.import.dropComment, "Leaked" );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"reference_center":7.6)", r ) );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"drop_channels":["2/B"])", r ) );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"triples":{})", r ) );
+   // One optics type of a combined run
+   ASSERT_TRUE( parse( "import-prepare", kActor + R"(,"drop_channels":["RI:2 / B","IP:2 / A"],"drop_comment":"Leaked")", r ) );
+   EXPECT_EQ( r.import.dropChannels, QStringList( { "RI:2 / B", "IP:2 / A" } ) );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"drop_channels":["WA:2 / B"])", r ) );
+}
+
+TEST( US_GmpAutoflowRequest, EditDecisions )
+{
+   US_GmpAutoflowRequest r;
+   ASSERT_TRUE( parse( "edit-save", kActor + kSave + R"(,"triples":{"2.A.280":{"meniscus":5.9,"reason":"From the plot"}})", r ) );
+   EXPECT_DOUBLE_EQ( r.edit.meniscus.value( "2.A.280" ), 5.9 );
+   EXPECT_EQ( r.edit.reasons.value( "2.A.280" ), "From the plot" );
+   EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"triples":{"2.A.280":{"meniscus":4.9,"reason":"x"}})", r ) );
+   EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"triples":{"2.A.280":{"meniscus":5.9,"bottom":7.2}})", r ) );
+   EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"reference_center":5.87)", r ) );
+}
+
+TEST( US_GmpAutoflowRequest, ScanViewOnPreparesOnly )
+{
+   US_GmpAutoflowRequest r;
+   ASSERT_TRUE( parse( "edit-prepare", kActor + R"(,"scan_view":{"max_scans":50,"max_points":1000})", r ) );
+   EXPECT_EQ( r.scanView.maxScans, 50 );
+   EXPECT_EQ( r.scanView.maxPoints, 1000 );
+   ASSERT_TRUE( parse( "import-prepare", kActor, r ) );
+   EXPECT_EQ( r.scanView.maxScans, 200 );
+   EXPECT_EQ( r.scanView.maxPoints, 500 );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"scan_view":{"max_scans":1})", r ) );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"scan_view":{"max_lines":10})", r ) );
+   EXPECT_FALSE( parse( "import-prepare", kActor + R"(,"scan_view":10)", r ) );
+   EXPECT_FALSE( parse( "edit-save",
+                        kActor + R"(,"operation_id":"5a1e0000-0000-4000-8000-000000000001","version":")" + QByteArray( 64, 'a' ) +
+                           R"(","comment":"c","scan_view":{"max_scans":10})",
+                        r ) );
+}

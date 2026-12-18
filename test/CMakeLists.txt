@@ -52,6 +52,8 @@ endif()
 # The manual GMP fit-meniscus decision in utils; DB-enabled builds only.
 if(TARGET UltraScan3::Utils_Static AND NOT US3_NO_DB)
     add_subdirectory(gmp_fitmen)
+    # The GMP import and edit stages of us_gmp_autoflow.
+    add_subdirectory(gmp_autoflow)
 endif()
 
 # GUI tests require the DB-enabled GUI library; NO_DB builds run utils tests.
