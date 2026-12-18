@@ -54,6 +54,11 @@ Simulation Param. Functions:
     - Check to specify a band-forming centerpiece. 
   * - **Band-loading volume (ml):**
     - Specify any band-loading volume in milliliters. 
+  * - **Cell Angle (deg):**
+    - Specify the centerpiece sector angle in degrees (valid range: 0.0 to 45.0°).
+      This angle controls band-forming / band-loading geometry. A value of 0.0°
+      represents rectangular centerpieces, which fall back to 2.5° in standard
+      sector band-loading calculations.
   * - **Meniscus Position (cm):** 
     - Specify the radial position of the meniscus. 
   * - **Bottom of Cell Position (cm):** 
