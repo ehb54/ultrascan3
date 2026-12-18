@@ -70,10 +70,10 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
             int*    Mark;     // ref/unref marker
 
             // private functions
-            void ComputeMeshDen_D3( double*, double* );
-            void Smoothing( int, double*, double, int );
-            void Unrefine(  double );
-            void Refine(    double );
+            void        ComputeMeshDen_D3( const double*, const double* ) const;
+            static void Smoothing( int, double*, double, int );
+            void        Unrefine( double );
+            void        Refine( double );
       };
 
       //! \brief Salt data for co-sedimenting
@@ -99,7 +99,7 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
             //! \param x     X (radius) array
             //! \param t     Current time value
             //! \param Csalt Concentration of salt for current time
-            void InterpolateCSalt( int, double*, double, double* );
+            void                    InterpolateCSalt( int, const double*, double, double* );
 
             US_DataIO::RawData      sa_data;   //!< salt data 1-component
                                                //!<  simulation for co-sed
@@ -225,11 +225,15 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
       bool    stopFlag;        // flag to stop processing
       bool    movieFlag;       // flag to operate in show-movie mode
 
-      double  param_m;         // m of cell (meniscus)
-      double  param_b;         // b of cell (bottom)
-      double                    param_s = 0.0;   // base s value (sedimentation coefficient)
-      double                    param_D = 0.0;   // base D value (diffusion coefficient)
-      double  param_w2;        // rpm-based omega-sq-t, w2=(rpm*pi/30)^2
+      double                    param_m;             // m of cell (meniscus)
+      double                    param_b;             // b of cell (bottom)
+      double                    param_s = 0.0;       // base s value (sedimentation coefficient)
+      double                    param_D = 0.0;       // base D value (diffusion coefficient)
+      double                    param_w2;            // rpm-based omega-sq-t, w2=(rpm*pi/30)^2
+      double                    param_w2_t0   = 0.0; // omega-squared at t0
+      double                    param_w2_t0dt = 0.0; // omega-squared at t0+dt
+      QVector<double>           rpm_timestate;       // flattened per-second rpm profile
+      QVector<double>           w2t_timestate;       // flattened per-second w2t profile
 
       double  err_tol;         // error tolerance for mesh refinement
 
@@ -256,43 +260,52 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
       void SetNonIdealCase_3( int&, double& );
 
       // Lamm equation step for sedimentation difference - predict
-      void LammStepSedDiff_P( double, double, int, double*, double*, double* );
+      void                      LammStepSedDiff_P( double, double, int, const double*, const double*, double* ) const;
 
       // Lamm equation step for sedimentation difference - calculate
-      void LammStepSedDiff_C( double, double, int, double*, double*, 
-                              int, double*, double*, double* );
+      void LammStepSedDiff_C( double, double, int, const double*, const double*, int, const double*, const double*, double* ) const;
 
       // Project piecewise quadratic solution onto mesh
-      void   ProjectQ(   int, double*, double*, int, double*, double* );
+      void ProjectQ( int, const double*, const double*, int, const double*, double* ) const;
 
       // Integrate piecewise quadratic function defined on mesh
-      double IntQs(      double*, double*, int, double, int, double );
+      static double            IntQs( const double*, const double*, int, double, int, double );
 
       // Perform quadratic interpolation to fill out radius,conc. vectors
-      void   quadInterpolate( double*, double*, int,
-                              QVector< double >&, QVector< double >& );
+      static void              quadInterpolate( const double*, const double*, int, const QVector<double>&, QVector<double>& );
 
-      void   LocateStar( int, double*, int, double*, int*, double* );
+      static void              LocateStar( int, const double*, int, const double*, int*, double* );
 
       // Adjust s and D arrays
-      void   AdjustSD(   double, int, double*, double*, double*, double* );
+      void                     AdjustSD( double, int, const double*, const double*, double*, double* ) const;
 
-      void   fun_phi(    double, double* );
+      // Integral of omega-squared from one time to another, s, over the
+      // per-second speed profile
+      double                   w2_integral( double, double ) const;
 
-      void   fun_dphi(   double, double* );
+      static void              fun_phi( double, double* );
 
-      void   fun_Iphi(   double, double* );
+      static void              fun_dphi( double, double* );
 
-      double IntQ(       double*, double*, double, double );
+      static void              fun_Iphi( double, double* );
+
+      static double            IntQ( const double*, const double*, double, double );
 
 
-      void LsSolver53(   int, double**, double*, double* );
+      static void              LsSolver53( int, double**, double*, double* );
 
       // load internal data from caller's raw data
-      void load_mfem_data(  US_DataIO::RawData&, US_AstfemMath::MfemData&,
-                            bool = true );
+      void                     load_mfem_data( US_DataIO::RawData&, US_AstfemMath::MfemData&, bool = true ) const;
 
       // store internal data to caller's raw data
-      void store_mfem_data( US_DataIO::RawData&, US_AstfemMath::MfemData& );
+      void                     store_mfem_data( US_DataIO::RawData&, US_AstfemMath::MfemData& ) const;
+
+      mutable QVector<int>     scratch_ke_;
+      mutable QVector<double>  scratch_mem_;
+      mutable QVector<double>  scratch_rhs_;
+      mutable QVector<double>  scratch_mtx_data_;
+      mutable QVector<double*> scratch_mtx_;
+      mutable QVector<double>  scratch_ux_;
+      mutable QVector<double>  scratch_xi_;
 };
 #endif

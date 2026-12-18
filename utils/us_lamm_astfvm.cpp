@@ -6,6 +6,16 @@
 #include "us_settings.h"
 #include "us_dataIO.h"
 
+#include <QCoreApplication>
+#include <QMutex>
+#include <QMutexLocker>
+#ifndef NO_DB
+#include <QThread>
+#endif
+#include <atomic>
+#include <cmath>
+#include <memory>
+
 /////////////////////////
 //
 // Mesh
@@ -64,16 +74,33 @@ US_LammAstfvm::Mesh::~Mesh()
 // ComputeMeshDen_D3
 //
 /////////////////////////
-void US_LammAstfvm::Mesh::ComputeMeshDen_D3( double *u0, double *u1 )
+void US_LammAstfvm::Mesh::ComputeMeshDen_D3( const double* u0, const double* u1 ) const
 {
+   if ( Ne < 2 )
+   {
+      for ( int i = 0; i < Ne; i++ )
+      {
+         MeshDen[i] = 1.0;
+      }
+      return;
+   }
+
    int     i;
    int     i2;
    double  h;
 
-   double* D20 = new double [ Ne ];
-   double* D21 = new double [ Ne ];
-   double* D30 = new double [ Nv ];
-   double* D31 = new double [ Nv ];
+   thread_local QVector<double> D20_buf;
+   thread_local QVector<double> D21_buf;
+   thread_local QVector<double> D30_buf;
+   thread_local QVector<double> D31_buf;
+   D20_buf.resize( Ne );
+   D21_buf.resize( Ne );
+   D30_buf.resize( Nv );
+   D31_buf.resize( Nv );
+   double* D20 = D20_buf.data();
+   double* D21 = D21_buf.data();
+   double* D30 = D30_buf.data();
+   double* D31 = D31_buf.data();
    // 2nd derivative on elems
    for ( i = 0; i < Ne; i++ )
    {
@@ -107,18 +134,12 @@ void US_LammAstfvm::Mesh::ComputeMeshDen_D3( double *u0, double *u1 )
    // level-off and smoothing
    for ( i = 0; i < Ne; i++ )
    {
-      MeshDen[ i ] = pow( 1 + MonScale
-         * ( fabs( D20[ i ] ) + fabs( D21[ i ] ) ), 0.33333 );
+      MeshDen[i] = std::cbrt( 1.0 + MonScale * ( fabs( D20[i] ) + fabs( D21[i] ) ) );
 
       if ( MeshDen[ i ] > MonCutoff ) MeshDen[ i ] = MonCutoff;
    }
 
    Smoothing( Ne, MeshDen, SmoothingWt, SmoothingCyl );
-
-   delete [] D20;
-   delete [] D21;
-   delete [] D30;
-   delete [] D31;
 }
 
 
@@ -131,6 +152,11 @@ void US_LammAstfvm::Mesh::ComputeMeshDen_D3( double *u0, double *u1 )
 ////////////////////////////////////////////////////////////////////////////
 void US_LammAstfvm::Mesh::Smoothing( int n, double *y, double Wt, int Cycle )
 {
+   if ( n < 2 )
+   {
+      return;
+   }
+
    int     s;
    int     i;
    double  Wt1;
@@ -382,6 +408,11 @@ void US_LammAstfvm::Mesh::RefineMesh( double *u0, double *u1, double ErrTol )
 /////////////////////////
 void US_LammAstfvm::Mesh::InitMesh( double s, double D, double w2 )
 {
+   if ( D <= 0.0 || s <= 0.0 || w2 <= 0.0 )
+   {
+      return;
+   }
+
    int     j; 
    double  D0;
    double  nu0;
@@ -621,8 +652,7 @@ DbgLv(2) << "initSalt:  xs Cs0 Cs1 j" << xs[k] << Cs0[k] << Cs1[k] << k;
 DbgLv(2) << "initSalt:  xs Cs0 Cs1 j" << xs[n] << Cs0[n] << Cs1[n] << n;
 }
 
-void US_LammAstfvm::SaltData::InterpolateCSalt( int N, double *x, double t,
-   double *Csalt )
+void US_LammAstfvm::SaltData::InterpolateCSalt( int N, const double* x, double t, double* Csalt )
 {
    double* tmp;
 DbgLv(2) << "SaltD:ntrp:  N t t1 Nt Nx" << N << t << t1 << Nt << Nx
@@ -701,13 +731,15 @@ US_LammAstfvm::US_LammAstfvm( US_Model&                rmodel,
    dbg_level       = US_Settings::us_debug();
    stopFlag        = false;
    movieFlag       = false;
-   double  speed   = simparams.speed_step[ 0 ].rotorspeed;
+   double  speed   = simparams.speed_step.isEmpty() ? 0.0 : simparams.speed_step[0].rotorspeed;
    double* coefs   = simparams.rotorcoeffs;
    double  stretch = coefs[ 0 ] * speed + coefs[ 1 ] * sq( speed );
    param_m         = simparams.meniscus;
    param_b         = simparams.bottom;
    param_w2        = sq( speed * M_PI / 30.0 );
-DbgLv(2) << "LFvm: m b w2 strtch" << param_m << param_b << param_w2 << stretch;
+   param_w2_t0     = param_w2;
+   param_w2_t0dt   = param_w2;
+   DbgLv( 2 ) << "LFvm: m b w2 strtch" << param_m << param_b << param_w2 << stretch;
    param_m        -= stretch;
    param_b        += stretch;
 DbgLv(2) << "LFvm:  m b" << param_m << param_b;
@@ -744,6 +776,11 @@ US_LammAstfvm::~US_LammAstfvm()
 // primary method to calculate solutions for all species
 int US_LammAstfvm::calculate( US_DataIO::RawData& sim_data )
 {
+   if ( model.components.isEmpty() || sim_data.scanData.isEmpty() || sim_data.xvalues.isEmpty() || simparams.speed_step.isEmpty() )
+   {
+      return 1;
+   }
+
    auc_data = &sim_data;
 
    // use given data to create form for internal data; zero initial concs.
@@ -759,8 +796,68 @@ int US_LammAstfvm::calculate( US_DataIO::RawData& sim_data )
 
 #ifndef NO_DB
    emit calc_start( nsteps );
-   qApp->processEvents();
+   if ( qApp != nullptr && QThread::currentThread() == qApp->thread() )
+   {
+      qApp->processEvents();
+   }
 #endif
+
+   // The solver steps through the rotor speed second by second. Without a
+   //  timestate (data that has none, or simulation parameters built from speed
+   //  steps alone) make one from the speed steps, as the 2DSA does.
+   rpm_timestate.clear();
+   w2t_timestate.clear();
+
+   bool has_nonzero_speed = false;
+   for ( const auto& step : simparams.speed_step )
+   {
+      if ( step.rotorspeed > 0 )
+      {
+         has_nonzero_speed = true;
+         break;
+      }
+   }
+
+   if ( has_nonzero_speed )
+   {
+      static QMutex timestate_mutex;
+      QMutexLocker  lock( &timestate_mutex );
+
+      bool          have_timestate = !simparams.sim_speed_prof.isEmpty();
+      for ( const auto& ssp : simparams.sim_speed_prof )
+      {
+         have_timestate = have_timestate && !ssp.rpm_timestate.isEmpty() && !ssp.w2t_timestate.isEmpty();
+      }
+      if ( !have_timestate && US_AstfemMath::timestate_from_speedsteps( simparams, sim_data ) < 1 )
+      {
+         qDebug() << "US_LammAstfvm::calculate: no timestate and none could be made from the speed steps";
+         return 1;
+      }
+
+      if ( !simparams.sim_speed_prof.isEmpty() )
+      {
+         const int timestate_size = simparams.sim_speed_prof.last().time_e_step;
+         if ( timestate_size > 0 )
+         {
+            rpm_timestate.reserve( timestate_size );
+            w2t_timestate.reserve( timestate_size );
+         }
+         for ( int j = 0; j < simparams.sim_speed_prof.size(); j++ )
+         {
+            const auto& ssp = simparams.sim_speed_prof[j];
+            const int   n   = qMin( ssp.rpm_timestate.size(), ssp.w2t_timestate.size() );
+            for ( int i = 0; i < n; i++ )
+            {
+               if ( timestate_size > 0 && rpm_timestate.size() >= timestate_size )
+               {
+                  break;
+               }
+               rpm_timestate.append( ssp.rpm_timestate[i] );
+               w2t_timestate.append( ssp.w2t_timestate[i] );
+            }
+         }
+      }
+   }
 
    // update concentrations for each model component
    for ( int ii = 0; ii < model.components.size(); ii++ )
@@ -773,7 +870,10 @@ int US_LammAstfvm::calculate( US_DataIO::RawData& sim_data )
 
 #ifndef NO_DB
    emit calc_done();
-   qApp->processEvents();
+   if ( qApp != nullptr && QThread::currentThread() == qApp->thread() )
+   {
+      qApp->processEvents();
+   }
 #endif
 
    // populate user's data set from calculated simulation
@@ -785,26 +885,42 @@ int US_LammAstfvm::calculate( US_DataIO::RawData& sim_data )
 // get a solution for a component and update concentrations
 int US_LammAstfvm::solve_component( int compx )
 {
+   if ( compx < 0 || compx >= model.components.size() || af_data.scan.isEmpty() || af_data.radius.isEmpty() || param_m <= 0.0 ||
+        param_b <= param_m )
+   {
+      return 1;
+   }
+
    comp_x  = compx;
 
    param_s = model.components[ compx ].s;
    param_D = model.components[ compx ].D;
 
+   double dt_w2 = param_w2;
+   for ( const auto& step : simparams.speed_step )
+   {
+      dt_w2 = qMax( dt_w2, sq( static_cast<double>( step.rotorspeed ) * M_PI / 30.0 ) );
+   }
+   for ( const double rpm : rpm_timestate )
+   {
+      dt_w2 = qMax( dt_w2, sq( rpm * M_PI / 30.0 ) );
+   }
+
    double  t0  = 0.;
    double  t1  = 100.;
+   QVector<double> x0_vec;
+   QVector<double> u0_vec;
+   QVector<double> x1_vec;
+   QVector<double> u1_vec;
+   QVector<double> u1p0_vec;
+   QVector<double> u1p_vec;
    double* x0;
    double* u0;
    double* x1;
    double* u1;
    double* u1p0;
-   double* u1p;
-   double* dtmp;
-   double  total_t = ( param_b - param_m ) * 2.0
-                   / ( param_s * param_w2 * param_m );
-   double  dt      = log( param_b / param_m )
-                   / ( param_w2 * param_s * 100.0 );
+   double*         u1p;
 
-   int ntcc  = (int)( total_t / dt ) + 1;      // nbr. times in calculations
    int jt    = 0; 
    int nts   = af_data.scan.size();            // nbr. output times (scans)
    int kt    = 0; 
@@ -816,7 +932,20 @@ int US_LammAstfvm::solve_component( int compx )
    int istep = comp_x * nts;
 
    double  solut_t  = af_data.scan[ nts - 1 ].time;  // true total time
-   int ntc   = (int)( solut_t / dt ) + 1;      // nbr. times in calculations
+   double          total_t  = solut_t;
+   double          dt       = 1.0;
+   if ( dt_w2 > 0.0 && param_s != 0.0 )
+   {
+      total_t = ( param_b - param_m ) * 2.0 / ( std::abs( param_s ) * dt_w2 * param_m );
+      dt      = log( param_b / param_m ) / ( dt_w2 * std::abs( param_s ) * 100.0 );
+   }
+   else if ( solut_t > 0.0 )
+   {
+      dt = solut_t / 100.0;
+   }
+   dt                     = qMax( dt, 1.0e-6 );
+   int               ntcc = (int) ( total_t / dt ) + 1;                         // nbr. times in calculations
+   int               ntc  = ( solut_t > 0.0 ) ? (int) ( solut_t / dt ) + 1 : 1; // nbr. times in calculations
 
    QVector< double > conc0;
    QVector< double > conc1;
@@ -824,7 +953,10 @@ int US_LammAstfvm::solve_component( int compx )
 
 #ifndef NO_DB
    emit comp_progress( compx + 1 );
-   qApp->processEvents();
+   if ( qApp != nullptr && QThread::currentThread() == qApp->thread() )
+   {
+      qApp->processEvents();
+   }
 #endif
 
    if ( nonIdealCaseNo() != 0 )            // set non-ideal case number
@@ -835,7 +967,7 @@ int US_LammAstfvm::solve_component( int compx )
    if ( NonIdealCaseNo == 3 )
    {  // compressibility:  8-fold smaller delta-t and greater time points
       dt        /= 8.0;
-      ntc        = (int)( solut_t / dt ) + 1;
+      ntc = ( solut_t > 0.0 ) ? (int) ( solut_t / dt ) + 1 : 1;
    }
 
 DbgLv(2) << "LAsc:  CX=" << comp_x
@@ -868,9 +1000,9 @@ DbgLv(2) << "NonIdeal2: new saltdata  comp_x" << comp_x;
    conc1.resize( ncs );
    rads. resize( ncs );
 
-   Mesh *msh = new Mesh( param_m, param_b, 100, 0 );
+   std::unique_ptr<Mesh> local_msh( new Mesh( param_m, param_b, 100, 0 ) );
 
-   msh->InitMesh( param_s, param_D, param_w2 );
+   local_msh->InitMesh( param_s, param_D, dt_w2 );
    int mropt = 1;                   // mesh refine option;
 
    // make settings based on non-ideal case type
@@ -913,22 +1045,26 @@ DbgLv(2) << "LAsc:   sigma delta" << model.components[comp_x].sigma
    int ktime6=0;
    timer.start();
    // initialization
-   N0    = msh->Nv;
+   N0    = local_msh->Nv;
    N0u   = N0 + N0 - 1;
-   x0    = new double [ N0  ];
-   u0    = new double [ N0u ];
+   x0_vec.resize( N0 );
+   u0_vec.resize( N0u );
    N1    = N0;
    N1u   = N0u;
-   x1    = new double [ N1  ];
-   u1    = new double [ N1u ];
+   x1_vec.resize( N1 );
+   u1_vec.resize( N1u );
+   x0 = x0_vec.data();
+   u0 = u0_vec.data();
+   x1 = x1_vec.data();
+   u1 = u1_vec.data();
 
    for ( int jj = 0; jj < N0; jj++ )
    {  // initialize X and U values
       int kk = jj + jj;
 
-      x0[ jj ]   = msh->x[ jj ];              // r value
+      x0[jj]     = local_msh->x[jj]; // r value
       x1[ jj ]   = x0[ jj ];
-      u0[ kk ]   = msh->x[ jj ] * sig_conc;   // C*r value
+      u0[kk]     = local_msh->x[jj] * sig_conc; // C*r value
       u1[ kk ]   = u0[ kk ];
    }
 
@@ -969,21 +1105,42 @@ DbgLv(2) << "LAsc:   nts ktinc" << nts << ktinc;
    double ts;
    double u_ttl;
 
-   
-   QDir dir;
-   QString tmpDir = US_Settings::tmpDir();
-   if ( ! dir.exists( tmpDir ) ) dir.mkpath( tmpDir );
-
-   QFile ftto( tmpDir + "/tt0-ufvm" );
+   static std::atomic<quint64> dbg_seq{ 0 };
+   QFile                       ftto;
+   QTextStream                 tso;
    if ( dbg_level > 0 )
    {
-      if ( ! ftto.open( QIODevice::WriteOnly | QIODevice::Truncate ) )
-         qDebug() << "*ERROR* Unable to open tt0-ufvm";
+      QDir          dir;
+      const QString tmpDir = US_Settings::tmpDir();
+      bool          dir_ok = dir.exists( tmpDir );
+      if ( !dir_ok )
+      {
+         dir_ok = dir.mkpath( tmpDir );
+         if ( !dir_ok )
+         {
+            qDebug() << "Could not create directory:" << tmpDir;
+         }
+      }
+
+      if ( dir_ok )
+      {
+         const QString fname = QString( "%1/tt0-ufvm-%2-%3-c%4" )
+                                  .arg( tmpDir )
+                                  .arg( QCoreApplication::applicationPid() )
+                                  .arg( dbg_seq.fetch_add( 1, std::memory_order_relaxed ) + 1 )
+                                  .arg( compx );
+         ftto.setFileName( fname );
+         if ( !ftto.open( QIODevice::WriteOnly | QIODevice::Truncate ) )
+         {
+            qDebug() << "*ERROR* Unable to open" << fname;
+         }
+         else
+         {
+            tso.setDevice( &ftto );
+            tso << ntc << "\n";
+         }
+      }
    }
-   QTextStream tso( &ftto );
-//ntc=ntcc;
-   if ( dbg_level > 0 )
-      tso << ntc << "\n";
 
    // main loop for time
    for ( jt = 0, kt = 0; jt < ntc; jt++ )
@@ -991,8 +1148,54 @@ DbgLv(2) << "LAsc:   nts ktinc" << nts << ktinc;
 timer.restart();
       t0    = dt * (double)jt;
       t1    = t0 + dt;
-      ts    = af_data.scan[ kt ].time;           // time at output scan
       N0u   = N0 + N0 - 1;
+
+      const int tmst_size = rpm_timestate.size();
+      if ( tmst_size > 0 )
+      {
+         const int    time_index_t0    = qBound( 0, static_cast<int>( t0 ), tmst_size - 1 );
+         const int    time_index_t01   = qMin( time_index_t0 + 1, tmst_size - 1 );
+         const int    time_index_t0dt  = qBound( 0, static_cast<int>( t0 + dt ), tmst_size - 1 );
+         const int    time_index_t0dt1 = qMin( time_index_t0dt + 1, tmst_size - 1 );
+
+         double       rpm_prior = rpm_timestate[time_index_t0];
+         double       rpm_after = rpm_timestate[time_index_t01];
+         double       a         = qBound( 0.0, t0 - static_cast<double>( time_index_t0 ), 1.0 );
+         double       b         = 1.0 - a;
+         const double rpm_t0    = rpm_prior * b + rpm_after * a;
+
+         rpm_prior             = rpm_timestate[time_index_t0dt];
+         rpm_after             = rpm_timestate[time_index_t0dt1];
+         a                     = qBound( 0.0, t0 + dt - static_cast<double>( time_index_t0dt ), 1.0 );
+         b                     = 1.0 - a;
+         const double rpm_t0dt = rpm_prior * b + rpm_after * a;
+         param_w2_t0           = sq( rpm_t0 * M_PI / 30.0 );
+         param_w2_t0dt         = sq( rpm_t0dt * M_PI / 30.0 );
+      }
+      else
+      {
+         param_w2_t0   = param_w2;
+         param_w2_t0dt = param_w2;
+      }
+
+      // The step takes omega-squared as linear in time between its ends. A
+      // step longer than the rotor's changes of speed would integrate
+      // omega-squared-t wrongly across acceleration or speed transitions.
+      // Where trapezoidal omega-squared misses the exact per-second integral
+      // mean by more than 0.1 %, use the mean at both ends.
+      bool speed_varies = false;
+      if ( tmst_size > 1 && dt > 0.0 )
+      {
+         const double w2_mean = w2_integral( t0, t0 + dt ) / dt;
+         const double w2_trap = 0.5 * ( param_w2_t0 + param_w2_t0dt );
+         if ( std::fabs( w2_trap - w2_mean ) > 1.0e-3 * qMax( w2_mean, w2_trap ) )
+         {
+            param_w2_t0   = w2_mean;
+            param_w2_t0dt = w2_mean;
+            speed_varies  = true;
+         }
+      }
+
       if ( dbg_level > 0  &&  ( ( jt / 10 ) * 10 ) == jt )
       {
          u_ttl = IntQs( x0, u0, 0, -1, N0-2, 1 );
@@ -1000,45 +1203,51 @@ DbgLv(2) << "LAsc:    jt,kt,t0=" << jt << kt << t0 << " Nv=" << N0
    << "u_ttl=" << u_ttl;
 DbgLv(2) << "LAsc:  u0 0,1,2...,N" << u0[0] << u0[1] << u0[2]
    << u0[N0u-3] << u0[N0u-2] << u0[N0u-1];
-         tso << QString::asprintf( "%12.5e %d %12.5e\n", t0, N0, u_ttl );
-         for ( int j=0; j<N0; j++ )
-            tso << QString::asprintf( "%10.6e \n", x0[j] );
-         tso << QString::asprintf( "\n" );
-         for ( int j=0; j<N0u; j++ )
-            tso << QString::asprintf( "%15.7e \n", u0[j] );
-         tso << QString::asprintf( "\n\n" );
+if ( ftto.isOpen() )
+{
+   tso << QString::asprintf( "%12.5e %d %12.5e\n", t0, N0, u_ttl );
+   for ( int j = 0; j < N0; j++ )
+   {
+      tso << QString::asprintf( "%10.6e \n", x0[j] );
+   }
+   tso << QString::asprintf( "\n" );
+   for ( int j = 0; j < N0u; j++ )
+   {
+      tso << QString::asprintf( "%15.7e \n", u0[j] );
+   }
+   tso << QString::asprintf( "\n\n" );
+}
       }
 ktime1+=timer.restart();
 
-      u1p0  = new double [ N0u ];
-      LammStepSedDiff_P( t0, dt, N0-1, x0, u0, u1p0 );
+u1p0_vec.resize( N0u );
+u1p0 = u1p0_vec.data();
+LammStepSedDiff_P( t0, dt, N0 - 1, x0, u0, u1p0 );
 ktime2+=timer.restart();
 
       if ( MeshRefineOpt == 1 )
       {
+         local_msh->RefineMesh( u0, u1p0, err_tol );
+         ktime3 += timer.restart();
 
-         msh->RefineMesh( u0, u1p0, err_tol );
-ktime3+=timer.restart();
-
-         N1    = msh->Nv;
+         N1    = local_msh->Nv;
          N1u   = N1 + N1 - 1;
-         u1p   = new double [ N1u ];
+         u1p_vec.resize( N1u );
+         u1p = u1p_vec.data();
 
-         delete [] x1;
-         x1    = new double [ N1 ];
+         x1_vec.resize( N1 );
+         x1 = x1_vec.data();
 
          for ( int jj = 0; jj < N1; jj++ )
-            x1[ jj ] = msh->x[ jj ];
+            x1[jj] = local_msh->x[jj];
 
          ProjectQ( N0-1, x0, u1p0, N1-1, x1, u1p );
 
-         delete [] u1;
-         u1    = new double [ N1u ];
+         u1_vec.resize( N1u );
+         u1 = u1_vec.data();
 
-ktime4+=timer.restart();
-         LammStepSedDiff_C( t0, dt, N0-1, x0, u0, N1-1, x1, u1p, u1 );
-
-         delete [] u1p;
+         ktime4 += timer.restart();
+         LammStepSedDiff_C( t0, dt, N0 - 1, x0, u0, N1 - 1, x1, u1p, u1 );
       }
 
       else
@@ -1048,106 +1257,111 @@ ktime4+=timer.restart();
       }
 
 ktime5+=timer.restart();
-      // see if current scan is between calculated times; output scan if so
+// Output all scans that fall into (or before) this [t0, t1] step
+if ( kt < nts && af_data.scan[kt].time <= t1 )
+{
+   // do quadratic interpolation to fill out concentrations at time t0 and t1
+   quadInterpolate( x0, u0, N0, rads, conc0 );
+   quadInterpolate( x1, u1, N1, rads, conc1 );
+   DbgLv( 2 ) << "LAsc:  x0[0] x0[H] x0[N]" << x0[0] << x0[N0 / 2] << x0[N0 - 1];
+   DbgLv( 2 ) << "LAsc:  x1[0] x1[H] x1[N]" << x1[0] << x1[N1 / 2] << x1[N1 - 1];
+   DbgLv( 2 ) << "LAsc:   r[0]  r[H]  r[N]" << rads[0] << rads[ncs / 2] << rads[ncs - 1];
+   DbgLv( 2 ) << "LAsc:  u0[0] u0[H] u0[N]" << u0[0] << u0[N0u / 2] << u0[N0u - 1];
+   DbgLv( 2 ) << "LAsc:  u1[0] u1[H] u1[N]" << u1[0] << u1[N1u / 2] << u1[N1u - 1];
+   DbgLv( 2 ) << "LAsc:  c0[0] c0[H] c0[N]" << conc0[0] << conc0[ncs / 2] << conc0[ncs - 1];
+   DbgLv( 2 ) << "LAsc:  c1[0] c1[H] c1[N]" << conc1[0] << conc1[ncs / 2] << conc1[ncs - 1];
+   double utt0 = IntQs( x0, u0, 0, -1, N0 - 2, 1 );
+   double utt1 = IntQs( x1, u1, 0, -1, N1 - 2, 1 );
+   DbgLv( 2 ) << "LAsc:   utt0 utt1" << utt0 << utt1;
+   DbgLv( 2 ) << "LAsc:stopFlag" << stopFlag;
 
-      if ( ts >= t0  &&  ts <= t1 )
-      {  // interpolate concentrations quadratically in x; linearly in time
-         double f0 = ( t1 - ts ) / ( t1 - t0 );       // fraction of conc0
-         double f1 = ( ts - t0 ) / ( t1 - t0 );       // fraction of conc1
+   const double whole_w2 = speed_varies ? w2_integral( t0, t1 ) : 0.0;
 
-DbgLv(2) << "LAsc: call qI  t0 ts t1" << t0 << ts << t1;
-         // do quadratic interpolation to fill out concentrations at time t0
-         quadInterpolate( x0, u0, N0, rads, conc0 );
+   while ( kt < nts && af_data.scan[kt].time <= t1 )
+   {
+      ts        = af_data.scan[kt].time;
+      double f1 = ( t1 > t0 ) ? qBound( 0.0, ( ts - t0 ) / ( t1 - t0 ), 1.0 ) : 1.0;
+      double f0 = 1.0 - f1;
+      if ( speed_varies && whole_w2 > 0.0 )
+      {
+         f1 = qBound( 0.0, w2_integral( t0, ts ) / whole_w2, 1.0 );
+         f0 = 1.0 - f1;
+      }
 
-         // do quadratic interpolation to fill out concentrations at time t1
-         quadInterpolate( x1, u1, N1, rads, conc1 );
-DbgLv(2) << "LAsc:  x0[0] x0[H] x0[N]" << x0[0] << x0[N0/2] << x0[N0-1];
-DbgLv(2) << "LAsc:  x1[0] x1[H] x1[N]" << x1[0] << x1[N1/2] << x1[N1-1];
-DbgLv(2) << "LAsc:   r[0]  r[H]  r[N]" << rads[0] << rads[ncs/2] << rads[ncs-1];
-DbgLv(2) << "LAsc:  u0[0] u0[H] u0[N]" << u0[0] << u0[N0u/2] << u0[N1u-1];
-DbgLv(2) << "LAsc:  u1[0] u1[H] u1[N]" << u1[0] << u1[N1u/2] << u1[N1u-1];
-DbgLv(2) << "LAsc:  c0[0] c0[H] c0[N]"
- << conc0[0] << conc0[ncs/2] << conc0[ncs-1];
-DbgLv(2) << "LAsc:  c1[0] c1[H] c1[N]"
- << conc1[0] << conc1[ncs/2] << conc1[ncs-1];
-         double utt0 = IntQs( x0, u0, 0, -1, N0-2, 1 );
-         double utt1 = IntQs( x1, u1, 0, -1, N1-2, 1 );
-DbgLv(2) << "LAsc:   utt0 utt1" << utt0 << utt1;
-DbgLv(2) << "LAsc:stopFlag" << stopFlag;
+      DbgLv( 2 ) << "LAsc: call qI  t0 ts t1" << t0 << ts << t1;
+      double cmax = 0.0;
+      double rmax = 0.0;
 
-         double cmax = 0.0;
-         double rmax = 0.0;
-
-//f0=1.0; f1=0.0;
-         for ( int jj = 0; jj < ncs; jj++ )
-         {  // update concentration vector with linear interpolation for time
-            af_data.scan[ kt ].conc[ jj ] += ( conc0[ jj ] * f0 +
-                                               conc1[ jj ] * f1 );
-            double Cm = af_data.scan[ kt ].conc[ jj ];
-            if ( Cm > cmax )
-            {
-               cmax = Cm;
-               rmax = af_data.radius[ jj ];
-            }
+      for ( int jj = 0; jj < ncs; jj++ )
+      { // update concentration vector with linear interpolation for time
+         af_data.scan[kt].conc[jj] += ( conc0[jj] * f0 + conc1[jj] * f1 );
+         double Cm = af_data.scan[kt].conc[jj];
+         if ( Cm > cmax )
+         {
+            cmax = Cm;
+            rmax = af_data.radius[jj];
          }
-DbgLv(2) << "LAsc: t=" << ts << "Cmax=" << cmax << " r=" << rmax;
-DbgLv(2) << "LAsc:   co[0] co[H] co[N]  kt" << af_data.scan[kt].conc[0]
- << af_data.scan[kt].conc[ncs/2] << af_data.scan[kt].conc[ncs-1] << kt;
+      }
+      DbgLv( 2 ) << "LAsc: t=" << ts << "Cmax=" << cmax << " r=" << rmax;
+      DbgLv( 2 ) << "LAsc:   co[0] co[H] co[N]  kt" << af_data.scan[kt].conc[0] << af_data.scan[kt].conc[ncs / 2]
+                 << af_data.scan[kt].conc[ncs - 1] << kt;
 
-         istep++;  // bump progress step
+      istep++; // bump progress step
 
 #ifndef NO_DB
-         if ( ( ( kt / ktinc ) * ktinc ) == kt  ||  ( kt + 1 ) == nts )
-         {  // signal progress at every "ktinc'th" scan or final one
-            emit calc_progress( istep );
-DbgLv(2) << "LAsc: istep" << istep;
+      if ( ( ( kt / ktinc ) * ktinc ) == kt || ( kt + 1 ) == nts )
+      { // signal progress at every "ktinc'th" scan or final one
+         emit calc_progress( istep );
+         if ( qApp != nullptr && QThread::currentThread() == qApp->thread() )
+         {
             qApp->processEvents();
          }
+         DbgLv( 2 ) << "LAsc: istep" << istep;
+      }
 #endif
 #ifndef NO_DB
-//      if ( movieFlag  &&
-//         ( ( ( kt / ktinc ) * ktinc ) == kt  ||  ( kt + 1 ) == nts ) )
       if ( movieFlag )
       {
-         emit new_scan( &af_data.radius, af_data.scan[ kt ].conc.data() );
+         emit new_scan( &af_data.radius, af_data.scan[kt].conc.data() );
          emit new_time( t0 );
-         qApp->processEvents();
       }
 #endif
 
-         kt++;    // bump output time(scan) index
+      kt++; // bump output time(scan) index
 
-         qApp->processEvents();
-         if ( stopFlag )  break;
+      if ( stopFlag )
+      {
+         break;
       }
-
-      delete [] u1p0;
+   }
+}
 
       if ( kt >= nts )
          break;   // if all scans updated, we are done
 
-      qApp->processEvents();
       if ( stopFlag )  break;
-      // switch x,u arrays for next iteration
+      // switch x,u arrays for next iteration using QVector swap
       N0    = N1;
       N0u   = N1u;
-      dtmp  = x0;
-      x0    = x1;
-      x1    = dtmp;
-      dtmp  = u0;
-      u0    = u1;
-      u1    = dtmp;
+      x0_vec.swap( x1_vec );
+      x0 = x0_vec.data();
+      x1 = x1_vec.data();
+      u0_vec.swap( u1_vec );
+      u0 = u0_vec.data();
+      u1 = u1_vec.data();
    }
 
-   if ( dbg_level > 0 )
+   if ( ftto.isOpen() )
+   {
       ftto.close();
+   }
 
    if ( dbg_level > 0 )
    { // calculate and print the integral of scan curves
       double cimn = 9e+14;
       double cimx = 0.0;
       double ciav = 0.0;
-      double dltr = ( af_data.radius[ 1 ] - af_data.radius[ 0 ] ) * 0.5;
+      double dltr = ( af_data.radius.size() > 1 ) ? ( af_data.radius[1] - af_data.radius[0] ) * 0.5 : 0.0;
 
       for ( int ii = 0; ii < af_data.scan.size(); ii++ )
       {
@@ -1171,16 +1385,11 @@ DbgLv(2) << "LAsc: istep" << istep;
 
       ciav       /= (double)af_data.scan.size();
       double cidf = cimx - cimn;
-      double cidp = (double)( qRound( 10000.0 * cidf / ciav ) ) / 100.0;
+      double cidp = ( ciav != 0.0 ) ? (double) ( qRound( 10000.0 * cidf / ciav ) ) / 100.0 : 0.0;
       DbgLv(2) << "  Integral Min Max Mean" << cimn << cimx << ciav;
       DbgLv(2) << "  ( range of" << cidf << "=" << cidp << " percent of mean )";
    }
-    
-   delete [] x0;  // clean up
-   delete [] u0;
-   delete [] x1;
-   delete [] u1;
-   delete msh;
+
 ktime6+=timer.elapsed();
 DbgLv(2) << "compx" << comp_x << "times 1-6"
  << ktime1 << ktime2 << ktime3 << ktime4 << ktime5 << ktime6;
@@ -1218,10 +1427,10 @@ DbgLv(2) << "NonIdeal2: initSalt  comp_x" << comp_x;
    saltdata->initSalt();
 }
 
-void US_LammAstfvm::SetNonIdealCase_3( int& mropt, double& err_tol )
+void US_LammAstfvm::SetNonIdealCase_3( int& mropt, double& err_tol_out )
 {
    mropt           = 0;
-   err_tol         = 1.0e-5;
+   err_tol_out     = 1.0e-5;
 }
 
 void US_LammAstfvm::SetMeshSpeedFactor( double speed )
@@ -1247,8 +1456,7 @@ void US_LammAstfvm::SetMeshRefineOpt( int Opt )
 // u1 = piecewise quadratic solution at t+dt on mesh x1
 //
 ///////////////////////////////////////////////////////////////
-void US_LammAstfvm::LammStepSedDiff_P( double t, double dt, int M0,
-   double *x0, double *u0, double *u1 )
+void US_LammAstfvm::LammStepSedDiff_P( double t, double dt, int M0, const double* x0, const double* u0, double* u1 ) const
 {
    LammStepSedDiff_C( t, dt, M0, x0, u0, M0, x0, u0, u1 );
 }
@@ -1269,12 +1477,21 @@ void US_LammAstfvm::LammStepSedDiff_P( double t, double dt, int M0,
 // u1p = piecewise quadratic estimated solution at t+dt on mesh x1
 //
 ///////////////////////////////////////////////////////////////
-void US_LammAstfvm::LammStepSedDiff_C( double t, double dt, int M0,
-   double *x0, double *u0, int M1, double *x1, double *u1p, double *u1 )
+void US_LammAstfvm::LammStepSedDiff_C( double        t,
+                                       double        dt,
+                                       int           M0,
+                                       const double* x0,
+                                       const double* u0,
+                                       int           M1,
+                                       const double* x1,
+                                       const double* u1p,
+                                       double*       u1 ) const
 {
    int     Ng        = 2 * M1;     // number of x_star points
-   int*    ke        = new int    [ Ng ];
-   double* MemDouble = new double [ 12 * Ng + 15 ];
+   scratch_ke_.resize( Ng );
+   int* ke = scratch_ke_.data();
+   scratch_mem_.resize( 12 * Ng + 15 );
+   double* MemDouble = scratch_mem_.data();
    double* flux_p[ 3 ];
 
    double  dt2     = dt * 0.5;
@@ -1325,7 +1542,7 @@ DbgLv(2) << "  Sv 0 1 M Nm N" << Sv[0] << Sv[1] << Sv[Ng/2]
    // determine xg0=(xls, xrs)
    for ( int j = 0; j < Ng; j++ )
    {
-      double sw2 = Sv[ j ] * param_w2;
+      double sw2 = Sv[j] * param_w2_t0dt;
       xg0[ j ]   = xg1[ j ] - dt * MeshSpeedFactor * sw2 * xg1[ j ]
                    * exp( -qAbs( sw2 ) * dt / 2 );
 
@@ -1374,17 +1591,13 @@ ktim2+=timer.restart();
 
       for ( int jm = 0; jm < 3; jm++ )    // at xl
       {
-         flux_p[ jm ][ j ] = ( xt[ j ] - Sv[ j ] * param_w2 * xg1[ j ]
-                           - Dv[ j ] / xg1[ j ] ) * phiL[ jm ] 
-                           + Dv[ j ] * phiL[ jm + 3 ] / h;
+         flux_p[jm][j] = ( xt[j] - Sv[j] * param_w2_t0dt * xg1[j] - Dv[j] / xg1[j] ) * phiL[jm] + Dv[j] * phiL[jm + 3] / h;
       }
       j++;
 
       for ( int jm = 0; jm < 3; jm++ )     // at xr
       {
-         flux_p[ jm ][ j ] = ( xt[ j ] - Sv[ j ] * param_w2 * xg1[ j ]
-                           - Dv[ j ] / xg1[ j ] ) * phiR[ jm ] 
-                           + Dv[ j ] * phiR[ jm + 3 ] / h;
+         flux_p[jm][j] = ( xt[j] - Sv[j] * param_w2_t0dt * xg1[j] - Dv[j] / xg1[j] ) * phiR[jm] + Dv[j] * phiR[jm + 3] / h;
       }
    }
 
@@ -1403,15 +1616,16 @@ ktim2+=timer.restart();
                + u0[ j2 + 2 ] * phi[ 2 ];
    }
 
-   // calculate s, D at xg0 on time t 
-ktim3+=timer.restart();
+   // calculate s, D at xg0 on time t
+   ktim3 += timer.restart();
    AdjustSD( t, Ng, xg0, ug0, Sv, Dv );
-ktim4+=timer.restart();
+   ktim4 += timer.restart();
 
    // calculate Flux(u0,t) at all xg0
    // (i) Compute ux at nodes as average of Du from left and right
 
-   double* ux = new double [ M0 + 1 ];     // D_x(u0) at all x0
+   scratch_ux_.resize( M0 + 1 );
+   double* ux = scratch_ux_.data(); // D_x(u0) at all x0
 
    for ( int j = 1; j < M0; j++ )         // internal nodes
    {
@@ -1443,20 +1657,21 @@ ktim4+=timer.restart();
 
       else
       {
-         flux_u[ j ] = -( Sv[ j ] * param_w2 * xg0[ j ] + Dv[ j ] / xg0[ j ] )
-                       * ug0[ j ] + Dv[ j ] * uxs + xt[ j ] * ug0[ j ];
+         flux_u[j] = -( Sv[j] * param_w2_t0 * xg0[j] + Dv[j] / xg0[j] ) * ug0[j] + Dv[j] * uxs + xt[j] * ug0[j];
       }
    }
-
-   delete [] ux;
 
    //
    // assemble the linear system of equations
    //
-   double** Mtx = new double* [ Ng + 1 ];
-   double*  rhs = new double  [ Ng + 1 ];
+   scratch_mtx_data_.resize( ( Ng + 1 ) * 5 );
+   scratch_mtx_.resize( Ng + 1 );
+   scratch_rhs_.resize( Ng + 1 );
+   double*  Mtx_data = scratch_mtx_data_.data();
+   double** Mtx      = scratch_mtx_.data();
+   double*  rhs      = scratch_rhs_.data();
    for ( int i = 0; i <= Ng; i++ )
-      Mtx[ i ] = new double [ 5 ];
+      Mtx[i] = &Mtx_data[i * 5];
 
 ktim5+=timer.restart();
    // Assemble the coefficient matrix
@@ -1508,7 +1723,7 @@ ktim6+=timer.restart();
    rhs[ i ] =  IntQs( x0, u0, 0, -1., ke[ i ], xi[ i ] )
                + dt2 * flux_u[ i ];
 
-   for ( int i = 1; i < Ng; i++ ) 
+   for ( i = 1; i < Ng; i++ )
    {
       rhs[i] = IntQs( x0, u0, ke[ i - 1 ], xi[ i - 1 ], ke[ i ], xi[ i ] )
                + dt2 * ( flux_u[ i ] - flux_u[i - 1 ] );
@@ -1520,19 +1735,8 @@ ktim6+=timer.restart();
 
 ktim7+=timer.restart();
    LsSolver53( Ng, Mtx, rhs, u1 );
-ktim8+=timer.restart();
-
-   for ( int i = 0; i <= Ng; i++ )
-      delete [] Mtx[ i ];
-
-   delete [] Mtx;
-   delete [] rhs;
-
-
-   delete [] ke;
-   delete [] MemDouble;
-DbgLv(2) << " Diff_C times 1-8" << ktim1 << ktim2 << ktim3 << ktim4
-   << ktim5 << ktim6 << ktim7 << ktim8;
+   ktim8 += timer.restart();
+   DbgLv( 2 ) << " Diff_C times 1-8" << ktim1 << ktim2 << ktim3 << ktim4 << ktim5 << ktim6 << ktim7 << ktim8;
 }
 
 
@@ -1548,8 +1752,7 @@ DbgLv(2) << " Diff_C times 1-8" << ktim1 << ktim2 << ktim3 << ktim4
 //
 ////////////////////////////////////////////////////////////
 
-void US_LammAstfvm::LocateStar( int N0, double *x0, int Ns, double *xs,
-                int *ke, double *xi )
+void US_LammAstfvm::LocateStar( int N0, const double* x0, int Ns, const double* xs, int* ke, double* xi )
 {
    int eix = 1;
 
@@ -1570,8 +1773,7 @@ void US_LammAstfvm::LocateStar( int N0, double *x0, int Ns, double *xs,
 //  (note: the input is u=r*C)
 //
 ///////////////////////////////////////////////////////////////
-void US_LammAstfvm::AdjustSD( double t, int Nv, double *x, double *u, 
-                              double *s_adj, double *D_adj )
+void US_LammAstfvm::AdjustSD( double t, int Nv, const double* x, const double* u, double* s_adj, double* D_adj ) const
 {
    const double  Tempt  = 293.15;    // temperature in K
    const double  vbar_w = 0.72;
@@ -1696,24 +1898,58 @@ DbgLv(3) << "AdjSD:  times 1 2" << kst1 << kst2;
 
       case 3:      // compressibility
          {
-            double phip  = vbar;     // apparent specific volume
-            double alpha = 1.0;
-            double factn = 0.5 * density * param_w2 * compressib;
-            double msq   = param_m * param_m;
-            double sA    = 1.0 - vbar * rho_w;
-
-            for ( int jj = 0; jj < Nv; jj++ )
+            const int tmst_size = rpm_timestate.size();
+            double    rpm_t0    = 0.0;
+            if ( tmst_size > 0 )
             {
-               rho          = density
-                              / ( 1.0 - factn * ( x[ jj ] * x[ jj ] - msq ) );
-               double beta  = ( 1.0 - phip * rho ) / sA;
-               s_adj[ jj ]  = param_s * alpha * beta;
-               D_adj[ jj ]  = param_D * alpha;
+               const int    time_index_t0  = qBound( 0, static_cast<int>( t ), tmst_size - 1 );
+               const int    time_index_t01 = qMin( time_index_t0 + 1, tmst_size - 1 );
+               const double rpm_prior      = rpm_timestate[time_index_t0];
+               const double rpm_after      = rpm_timestate[time_index_t01];
+               const double at             = qBound( 0.0, t - static_cast<double>( time_index_t0 ), 1.0 );
+               const double bt             = 1.0 - at;
+               rpm_t0                      = rpm_prior * bt + rpm_after * at;
             }
-DbgLv(3) << "AdjSD: compr dens" << compressib << density;
-DbgLv(3) << "AdjSD:    factn msq sa" << factn << msq << sA;
-DbgLv(3) << "AdjSD:   sadj 0 m n" << s_adj[0] << s_adj[Nv/2] << s_adj[Nv-1];
-DbgLv(3) << "AdjSD:   Dadj 0 m n" << D_adj[0] << D_adj[Nv/2] << D_adj[Nv-1];
+            else if ( !simparams.speed_step.isEmpty() )
+            {
+               rpm_t0 = simparams.speed_step[0].rotorspeed;
+            }
+
+            const double rpm_rad  = rpm_t0 * M_PI / 30.0;
+            const double dens_ref = density;
+            const double factn    = 0.5 * dens_ref * ( rpm_rad * rpm_rad ) * compressib;
+            const double msq      = param_m * param_m;
+            const double buoy_ref = 1.0 - vbar * dens_ref;
+
+            if ( std::abs( buoy_ref ) <= 1.0e-12 )
+            {
+               for ( jj = 0; jj < Nv; jj++ )
+               {
+                  s_adj[jj] = 0.0;
+                  D_adj[jj] = param_D;
+               }
+               break;
+            }
+
+            const double inv_buoy_ref = 1.0 / buoy_ref;
+            for ( jj = 0; jj < Nv; jj++ )
+            {
+               const double denom = 1.0 - factn * ( x[jj] * x[jj] - msq );
+               if ( denom <= 0.0 )
+               {
+                  s_adj[jj] = 0.0;
+                  D_adj[jj] = param_D;
+                  continue;
+               }
+               rho         = dens_ref / denom;
+               double beta = ( 1.0 - vbar * rho ) * inv_buoy_ref;
+               s_adj[jj]   = param_s * beta;
+               D_adj[jj]   = param_D;
+            }
+            DbgLv( 3 ) << "AdjSD: compr dens" << compressib << dens_ref;
+            DbgLv( 3 ) << "AdjSD:    factn msq buoy" << factn << msq << buoy_ref;
+            DbgLv( 3 ) << "AdjSD:   sadj 0 m n" << s_adj[0] << s_adj[Nv / 2] << s_adj[Nv - 1];
+            DbgLv( 3 ) << "AdjSD:   Dadj 0 m n" << D_adj[0] << D_adj[Nv / 2] << D_adj[Nv - 1];
          }
          break;
 
@@ -1776,7 +2012,7 @@ void US_LammAstfvm::fun_Iphi( double x, double* y )
 // here x=x[0]+(x[1]-x[0])*(xi+1)/2
 //
 ////////////////////////////////////////////
-double US_LammAstfvm::IntQ( double *x, double *u, double xia, double xib )
+double US_LammAstfvm::IntQ( const double* x, const double* u, double xia, double xib )
 {
    double intgrl;
    double phia[ 3 ];
@@ -1799,8 +2035,7 @@ double US_LammAstfvm::IntQ( double *x, double *u, double xia, double xib )
 // by nodal values *u from xia in elem ka to xib in elem kb
 //
 //////////////////////////////////////////////////////////////////
-double US_LammAstfvm::IntQs( double *x, double *u,
-                             int ka, double xia, int kb, double xib )
+double US_LammAstfvm::IntQs( const double* x, const double* u, int ka, double xia, int kb, double xib )
 {
    double intgrl;
    
@@ -1833,14 +2068,15 @@ double US_LammAstfvm::IntQs( double *x, double *u,
 // M0, M1 = number of elems in x0 and x1
 //
 /////////////////////////////////////////////////////////////////
-void US_LammAstfvm::ProjectQ( int M0, double *x0, double *u0,
-                              int M1, double *x1, double *u1 )
+void US_LammAstfvm::ProjectQ( int M0, const double* x0, const double* u0, int M1, const double* x1, double* u1 ) const
 {
    double  intgrl;
    double  phi[ 3 ];
 
-   int*    ke  = new int    [ M1 + 1 ];
-   double* xi  = new double [ M1 + 1 ];
+   scratch_ke_.resize( M1 + 1 );
+   scratch_xi_.resize( M1 + 1 );
+   int*    ke = scratch_ke_.data();
+   double* xi = scratch_xi_.data();
 
    LocateStar( M0 + 1, x0, M1 + 1, x1, ke, xi );
 
@@ -1864,9 +2100,6 @@ void US_LammAstfvm::ProjectQ( int M0, double *x0, double *u0,
       u1[ j2 + 1 ] =  1.5  * intgrl / ( x1[ j + 1 ] - x1[ j ] )
                     - 0.25 * ( u1[ j2 ] + u1[ j2 + 2 ] );
    }
-
-   delete [] ke;
-   delete [] xi;
 }
 
 
@@ -1919,6 +2152,52 @@ void US_LammAstfvm::LsSolver53( int m, double **A, double *b, double *x )
 
 }
 
+// Integral of omega-squared from ta to tb, s: rpm linear between the
+// timestate's seconds, the integral of its square exact over each piece
+double US_LammAstfvm::w2_integral( double ta, double tb ) const
+{
+   if ( tb <= ta )
+   {
+      return 0.0;
+   }
+
+   const int nn = rpm_timestate.size();
+   if ( nn < 2 )
+   {
+      const double w2_fallback =
+         ( nn == 1 ) ? sq( rpm_timestate[0] * M_PI / 30.0 )
+                     : ( simparams.speed_step.isEmpty() ? param_w2 : sq( simparams.speed_step[0].rotorspeed * M_PI / 30.0 ) );
+      return w2_fallback * ( tb - ta );
+   }
+
+   const double t_end  = static_cast<double>( nn - 1 );
+   const auto   rpm_at = [&]( double tt )
+   {
+      const int    ii = qBound( 0, static_cast<int>( tt ), nn - 2 );
+      const double ff = qBound( 0.0, tt - ii, 1.0 );
+      return rpm_timestate[ii] * ( 1.0 - ff ) + rpm_timestate[ii + 1] * ff;
+   };
+
+   double       integral = 0.0;
+   double       tt       = qBound( 0.0, ta, t_end );
+   double       rr       = rpm_at( tt );
+   const double te       = qBound( 0.0, tb, t_end );
+   while ( tt < te )
+   {
+      const double tn = qMin( te, std::floor( tt ) + 1.0 );
+      const double rn = rpm_at( tn );
+      integral += ( rr * rr + rr * rn + rn * rn ) / 3.0 * ( tn - tt );
+      tt = tn;
+      rr = rn;
+   }
+   // Past the timestate's end, its last speed
+   if ( tb > t_end )
+   {
+      integral += sq( rpm_timestate[nn - 1] ) * ( tb - qMax( ta, t_end ) );
+   }
+   return integral * sq( M_PI / 30.0 );
+}
+
 // determine the non-ideal case number: 0/1/2/3
 int US_LammAstfvm::nonIdealCaseNo()
 {
@@ -1955,10 +2234,17 @@ int US_LammAstfvm::nonIdealCaseNo()
 }
 
 // perform quadratic interpolation to fill out full concentration vector
-void US_LammAstfvm::quadInterpolate( double* x0, double* u0, int N0,
-      QVector< double >& xout, QVector< double >& cout )
+void US_LammAstfvm::quadInterpolate( const double*          x0,
+                                     const double*          u0,
+                                     int                    N0,
+                                     const QVector<double>& xout,
+                                     QVector<double>&       cout )
 {
    int    nout = xout.size();         // output concentrations count
+   if ( nout == 0 || N0 < 2 )
+   {
+      return;
+   }
    int    kk   = 0;                   // initial output index
    double xv   = xout[ 0 ];           // first output X
    double yv;                         // output Y
@@ -2009,13 +2295,15 @@ void US_LammAstfvm::quadInterpolate( double* x0, double* u0, int N0,
 }
 
 // load MfemData object used internally from caller's RawData object
-void US_LammAstfvm::load_mfem_data( US_DataIO::RawData&      edata, 
-                                    US_AstfemMath::MfemData& fdata,
-                                    bool zeroout ) 
+void US_LammAstfvm::load_mfem_data( US_DataIO::RawData& edata, US_AstfemMath::MfemData& fdata, bool zeroout ) const
 {
    int  nscan  = edata.scanData.size();  // scan count
 //   int  nconc  = edata.x.size();         // concentrations count
    int  nconc  = edata.xvalues.size();   // concentrations count
+   if ( nscan == 0 || nconc == 0 )
+   {
+      return;
+   }
    fdata.id    = edata.description;
    fdata.cell  = edata.cell;
    fdata.scan  .resize( nscan );         // mirror number of scans
@@ -2066,11 +2354,14 @@ DbgLv(2) << "LdDa:  n r0 rm rn" << nn << fdata.radius[0] << fdata.radius[mm] << 
 }
 
 // store MfemData object used internally into caller's RawData object
-void US_LammAstfvm::store_mfem_data( US_DataIO::RawData&      edata, 
-                                     US_AstfemMath::MfemData& fdata ) 
+void US_LammAstfvm::store_mfem_data( US_DataIO::RawData& edata, US_AstfemMath::MfemData& fdata ) const
 {
    int  nscan  = fdata.scan.size();     // scan count
    int  nconc  = fdata.radius.size();   // concentrations count
+   if ( nscan == 0 || nconc == 0 )
+   {
+      return;
+   }
 
    edata.description = fdata.id;
    edata.cell        = fdata.cell;
@@ -2094,14 +2385,24 @@ void US_LammAstfvm::store_mfem_data( US_DataIO::RawData&      edata,
 void US_LammAstfvm::setStopFlag( bool flag )
 {
    stopFlag  = flag;
-   qApp->processEvents();
-DbgLv(2) << "setStopFlag" << stopFlag;
+#ifndef NO_DB
+   if ( qApp != nullptr && QThread::currentThread() == qApp->thread() )
+   {
+      qApp->processEvents();
+   }
+#endif
+   DbgLv( 2 ) << "setStopFlag" << stopFlag;
 }
 
 void US_LammAstfvm::setMovieFlag( bool flag )
 {
    movieFlag = flag;
-   qApp->processEvents();
-DbgLv(2) << "setMovieFlag" << movieFlag;
+#ifndef NO_DB
+   if ( qApp != nullptr && QThread::currentThread() == qApp->thread() )
+   {
+      qApp->processEvents();
+   }
+#endif
+   DbgLv( 2 ) << "setMovieFlag" << movieFlag;
 }
 
