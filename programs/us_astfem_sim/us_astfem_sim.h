@@ -75,7 +75,8 @@ class US_Astfem_Sim : public US_Widgets
       QVector<QString>           ref_raw_guids; //!< RI: reference dataset raw GUID per speed step, set by save_xla
       QVector<double>            sample_max;    //!< RI: largest sample intensity per speed step, for its edit file
       QVector<double>            ref_max;       //!< RI: largest reference intensity per speed step, for its edit file
-      bool noise_to_composite = true;     //!< Apply ASTFEM noise to the composite before splitting by speed
+      bool                       noise_to_composite   = true;  //!< Apply ASTFEM noise to the composite before splitting by speed
+      bool                       astfvm_auto_selected = false; //!< True when ASTFVM was auto-selected by model or buffer settings
       QString                 guid_seed;  //!< Seed for reproducible GUIDs, from --guid-seed; empty mints random ones
       QString                 edit_stamp; //!< Fixed yyMMddhhmm for the edit filename, from --edit-timestamp; empty uses the clock
 
@@ -97,6 +98,7 @@ class US_Astfem_Sim : public US_Widgets
 
       QLCDNumber*    lcd_time;            //!< Pointer to time lcd
       QLCDNumber*    lcd_speed;           //!< Pointer to speed lcd
+      QLCDNumber*                lcd_scan;            //!< Pointer to scan lcd
       QLCDNumber*    lcd_component;       //!< Pointer to component lcd
       QProgressBar*  progress;            //!< Pointer to progress bar
 
@@ -112,9 +114,10 @@ class US_Astfem_Sim : public US_Widgets
       int            progress_value;      //!< Current progress value
       int            progress_maximum;    //!< Progress maximum value
 
-      US_Astfem_RSA*          astfem;     //!< Pointer to the astfem simulation engine
-      US_LammAstfvm*          astfvm;     //!< Pointer to the astfvm simulation engine
-      US_Model                system;     //!< Model object
+      US_Astfem_RSA*             astfem;       //!< Pointer to the astfem simulation engine
+      US_LammAstfvm*             astfvm;       //!< Pointer to the astfvm simulation engine
+      US_Model                   system;       //!< Model object (20,W reference space)
+      US_Model                   astfvm_model; //!< Solver-scoped model copy for ASTFVM (lives for astfvm lifetime)
       US_Buffer               buffer;     //!< Buffer object
       US_Rotor::Rotor         rotor;      //!< Rotor object
       US_Rotor::RotorCalibration rotor_calibration; //!< Rotor calibration object
