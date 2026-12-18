@@ -4,6 +4,8 @@
 #include "us_notify.h"
 #include "us_settings.h"
 
+#include <QSignalBlocker>
+
 //!< level-conditioned debug print
 #define DbgLv(a) if(dbg_level>=a)qDebug()
 
@@ -206,6 +208,16 @@ US_SimParamsGui::US_SimParamsGui(
    connect( cmb_mesh, qOverload< int >( &QComboBox::activated ), 
                       this, &US_SimParamsGui::update_mesh );
 
+   // Moving Grid Combo Box
+   cmb_moving = us_comboBox();
+   cmb_moving->setMaxVisibleItems( 5 );
+   cmb_moving->addItem( "Constant Time Grid (Claverie/Acceleration)" );
+   cmb_moving->addItem( "Moving Time Grid (ASTFEM/Moving Hat)" );
+   cmb_moving->setCurrentIndex( (int) simparams.gridType );
+   connect( cmb_moving, qOverload<int>( &QComboBox::activated ), this, &US_SimParamsGui::update_moving );
+
+   main->addWidget( cmb_moving, row++, 0, 1, 4 );
+
    // Right Column
    row = 1;
    // Centerpiece
@@ -228,15 +240,28 @@ US_SimParamsGui::US_SimParamsGui(
          + QString( QChar( 181 ) ) + "l):" );
    main->addWidget( lb_lamella, row, 4, 1, 3 );
 
-   cnt_lamella = us_counter( 3, 1, 20, 15 );
+   cnt_lamella = us_counter( 3, 1, 20, simparams.band_forming ? simparams.band_volume * 1000.0 : 15.0 );
    cnt_lamella->setSingleStep    ( 0.1 );
    cnt_lamella->setIncSteps( QwtCounter::Button1,   1 );
    cnt_lamella->setIncSteps( QwtCounter::Button2,  10 );
-   cnt_lamella->setEnabled( false );
+   cnt_lamella->setEnabled( simparams.band_forming );
 
    main->addWidget( cnt_lamella, row++, 7, 1, 1 );
    connect( cnt_lamella, &QwtCounter::valueChanged, 
                          this, &US_SimParamsGui::update_lamella );
+
+   // Cell angle
+   QLabel* lb_angle = us_label( tr( "Cell Angle (deg):" ) );
+   main->addWidget( lb_angle, row, 4, 1, 3 );
+
+   cnt_angle = us_counter( 3, 0.0, 45.0, simparams.cp_angle );
+   cnt_angle->setSingleStep( 0.1 );
+   cnt_angle->setIncSteps( QwtCounter::Button1, 1 );
+   cnt_angle->setIncSteps( QwtCounter::Button2, 5 );
+   cnt_angle->setEnabled( true );
+
+   main->addWidget( cnt_angle, row++, 7, 1, 1 );
+   connect( cnt_angle, &QwtCounter::valueChanged, this, &US_SimParamsGui::update_cell_angle );
 
    // Meniscus position 
    QLabel* lb_meniscus = us_label( tr( "Meniscus Position (cm):" ) );
@@ -379,17 +404,6 @@ US_SimParamsGui::US_SimParamsGui(
    connect( cnt_temperature, &QwtCounter::valueChanged,
                              this, &US_SimParamsGui::update_temp );
 
-   // Moving Grid Combo Box
-   cmb_moving = us_comboBox();
-   cmb_moving->setMaxVisibleItems( 5 );
-   cmb_moving->addItem( "Constant Time Grid (Claverie/Acceleration)" );
-   cmb_moving->addItem( "Moving Time Grid (ASTFEM/Moving Hat)" );
-   cmb_moving->setCurrentIndex( (int)simparams.gridType );
-   connect( cmb_moving, qOverload< int >( &QComboBox::activated ), 
-                        this, &US_SimParamsGui::update_moving );
-   
-   main->addWidget( cmb_moving, row++, 4, 1, 4 );
-
    // Status box
    le_status       = us_lineedit();
    us_setReadOnly( le_status, true );
@@ -507,6 +521,7 @@ void US_SimParamsGui::backup_parms( void )
    simparams_backup.tinoise           = simparams.tinoise;
    simparams_backup.rinoise           = simparams.rinoise;
    simparams_backup.baseline          = simparams.baseline;
+   simparams_backup.cp_angle          = simparams.cp_angle;
 }
 
 void US_SimParamsGui::revert( void )
@@ -544,6 +559,11 @@ void US_SimParamsGui::revert( void )
    simparams.rinoise           = simparams_backup.rinoise;
    simparams.baseline          = simparams_backup.baseline;
    simparams.bottom_position   = simparams_backup.bottom_position;
+   simparams.cp_angle          = simparams_backup.cp_angle;
+   {
+      const QSignalBlocker blocker( cnt_angle );
+      cnt_angle->setValue( simparams.cp_angle );
+   }
 DbgLv(1) << "SPG: revert==";
 if(dbg_level>0)
  simparams.debug();
@@ -931,6 +951,7 @@ void US_SimParamsGui::load( void )
       cnt_acceleration    ->setEnabled( sp->acceleration_flag );
       
       cnt_lamella         ->setValue( simparams.band_volume * 1000.0  );
+      cnt_angle->setValue( simparams.cp_angle );
       cnt_simpoints       ->setValue( simparams.simpoints         );
       cnt_radial_res      ->setValue( simparams.radial_resolution );
       cnt_meniscus        ->setValue( simparams.meniscus          );
@@ -1066,6 +1087,12 @@ void US_SimParamsGui::update_lamella       ( double lamella )
    report_mods();
 }
 
+void US_SimParamsGui::update_cell_angle( double angle )
+{
+   simparams.cp_angle = angle;
+   report_mods();
+}
+
 void US_SimParamsGui::update_meniscus      ( double meniscus )
 {
    double rad_precis   = simparams.radial_resolution * 0.1;
@@ -1162,6 +1189,7 @@ void US_SimParamsGui::disconnect_all( )
    cnt_scans           ->disconnect();
    cnt_selected_speed  ->disconnect();
    cnt_lamella         ->disconnect();
+   cnt_angle->disconnect();
    cnt_meniscus        ->disconnect();
    cnt_bottom          ->disconnect();
    cnt_simpoints       ->disconnect();
@@ -1201,6 +1229,7 @@ void US_SimParamsGui::reconnect_all( )
                                   this, &US_SimParamsGui::update_speed_profile );
    connect( cnt_lamella,          &QwtCounter::valueChanged, 
                                   this, &US_SimParamsGui::update_lamella );
+   connect( cnt_angle, &QwtCounter::valueChanged, this, &US_SimParamsGui::update_cell_angle );
    connect( cnt_meniscus,         &QwtCounter::valueChanged, 
                                   this, &US_SimParamsGui::update_meniscus );
    connect( cnt_bottom,           &QwtCounter::valueChanged, 
