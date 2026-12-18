@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QSet>
 #ifndef NO_DB
 #include <QThread>
 #endif
@@ -400,7 +401,38 @@ void US_LammAstfvm::Mesh::RefineMesh( double *u0, double *u1, double ErrTol )
    Unrefine         ( alpha );
    Refine           ( beta  );
 }
-   
+
+/////////////////////////
+//
+// RefineAround
+//
+/////////////////////////
+void US_LammAstfvm::Mesh::RefineAround( double r_min, double width, double ErrTol )
+{
+   if ( Ne <= 0 || ErrTol <= 0.0 )
+   {
+      return;
+   }
+
+   const double r_max = r_min + qMax( width, 0.0 );
+   const double sqrt3 = sqrt( 3.0 );
+   const double beta  = 6.0 * std::cbrt( ErrTol / sqrt3 );
+
+   for ( int k = 0; k < Ne; k++ )
+   {
+      if ( ( x[k + 1] >= r_min || qFuzzyCompare( x[k + 1], r_min ) ) && ( x[k] <= r_max || qFuzzyCompare( x[k], r_max ) ) )
+      {
+         MeshDen[k] = 1000.0;
+      }
+      else
+      {
+         MeshDen[k] = 1.0;
+      }
+   }
+
+   Refine( beta );
+}
+
 /////////////////////////
 //
 // InitMesh
@@ -464,155 +496,183 @@ void US_LammAstfvm::Mesh::InitMesh( double s, double D, double w2 )
    }
 }
 
-// create salt data set by solving ideal astfem equations
-US_LammAstfvm::SaltData::SaltData( US_Model                amodel,
-                                   US_SimulationParameters asparms,
-                                   US_DataIO::RawData*     asim_data )
+// construct empty co-sedimenting data container
+US_LammAstfvm::CosedData::CosedData()
 {
-   dbg_level  = US_Settings::us_debug();
-   model      = amodel;
-   simparms   = asparms;
-   sa_data    = *asim_data;
-DbgLv(2) << "SaltD: sa_data avg.temp." << sa_data.average_temperature();
-DbgLv(2) << "SaltD: asim_data avg.temp." << asim_data->average_temperature();
+   is_empty = true;
+}
 
-   Nt         = sa_data.scanCount();
-   Nx         = sa_data.pointCount();
+// create salt data set by solving ideal astfem equations (legacy single solute)
+US_LammAstfvm::CosedData::CosedData( US_Model amodel, US_SimulationParameters asparms, US_DataIO::RawData* asim_data )
+{
+   dbg_level = US_Settings::us_debug();
+   model     = amodel;
+   simparms  = asparms;
+
+   if ( asim_data == nullptr || amodel.coSedSolute < 0 || amodel.coSedSolute >= amodel.components.size() ||
+        asim_data->scanCount() == 0 || asim_data->pointCount() < 2 )
+   {
+      is_empty = true;
+      return;
+   }
+
+   sa_data = *asim_data;
+   DbgLv( 2 ) << "SaltD: sa_data avg.temp." << sa_data.average_temperature();
+   DbgLv( 2 ) << "SaltD: asim_data avg.temp." << asim_data->average_temperature();
+
+   Nt = sa_data.scanCount();
+   Nx = sa_data.pointCount();
 
    model.components.resize( 1 );
    model.components[ 0 ] = amodel.components[ amodel.coSedSolute ];
    model.coSedSolute     = -1;
+   model.associations.clear();
    // use salt's molar concentration, if possible, for initial concentration
-   double conc0          = model.components[ 0 ].molar_concentration;
-   conc0                 = ( conc0 < 0.01 ) ?
-                           model.components[ 0 ].signal_concentration : conc0;
-   conc0                 = ( conc0 < 0.01 ) ? 2.5 : conc0;
-//conc0=3100.0;
+   double conc0                               = model.components[0].molar_concentration;
+   conc0                                      = ( conc0 < 0.01 ) ? model.components[0].signal_concentration : conc0;
+   conc0                                      = ( conc0 < 0.01 ) ? 2.5 : conc0;
    model.components[ 0 ].signal_concentration = conc0;
 
-   simparms.meshType     = US_SimulationParameters::ASTFEM;
-   simparms.gridType     = US_SimulationParameters::MOVING;
+   simparms.meshType = US_SimulationParameters::ASTFEM;
+   simparms.gridType = US_SimulationParameters::MOVING;
 
-   simparms.radial_resolution =
-      ( sa_data.radius( Nx - 1 ) - sa_data.radius( 0 ) ) / (double)( Nx - 1 );
+   simparms.radial_resolution        = ( sa_data.radius( Nx - 1 ) - sa_data.radius( 0 ) ) / static_cast<double>( Nx - 1 );
    simparms.firstScanIsConcentration = false;
-DbgLv(2) << "SaltD: Nx" << Nx << "r0 rn ri" << sa_data.radius( 0 )
- << sa_data.radius( Nx - 1 ) << simparms.radial_resolution;
+   DbgLv( 2 ) << "SaltD: Nx" << Nx << "r0 rn ri" << sa_data.radius( 0 ) << sa_data.radius( Nx - 1 ) << simparms.radial_resolution;
 
    US_Astfem_RSA* astfem = new US_Astfem_RSA( model, simparms );
 
-   //astfem->setTimeInterpolation( true );
    astfem->setTimeInterpolation( false );
    astfem->set_debug_flag( dbg_level );
 
    for ( int ii = 0; ii < Nt; ii++ )
+   {
       for ( int jj = 0; jj < Nx; jj++ )
+      {
          sa_data.setValue( ii, jj, 0.0 );
+      }
+   }
 
-DbgLv(2) << "SaltD: model comps" << model.components.size();
-DbgLv(2) << "SaltD: amodel comps" << amodel.components.size();
-DbgLv(2) << "SaltD: comp0 s d s_conc" << model.components[0].s
- << model.components[0].D << model.components[0].signal_concentration;
-DbgLv(2) << "SaltD:fem: m b  s D  rpm" << simparms.meniscus << simparms.bottom
-   << model.components[0].s << model.components[0].D
-   << simparms.speed_step[0].rotorspeed;
-DbgLv(2) << "SaltD: (0)Nt Nx" << Nt << Nx << "temperature" << sa_data.scanData[0].temperature;
-if(dbg_level>0) {
- qDebug() << "SaltD: model";
- model.debug();
- qDebug() << "SaltD: simparms:";
- simparms.debug();
-}
+   DbgLv( 2 ) << "SaltD: model comps" << model.components.size();
+   DbgLv( 2 ) << "SaltD: amodel comps" << amodel.components.size();
+   DbgLv( 2 ) << "SaltD: comp0 s d s_conc" << model.components[0].s << model.components[0].D
+              << model.components[0].signal_concentration;
+   DbgLv( 2 ) << "SaltD:fem: m b  s D  rpm" << simparms.meniscus << simparms.bottom << model.components[0].s
+              << model.components[0].D << simparms.speed_step[0].rotorspeed;
+   DbgLv( 2 ) << "SaltD: (0)Nt Nx" << Nt << Nx << "temperature" << sa_data.scanData[0].temperature;
+   if ( dbg_level > 0 )
+   {
+      qDebug() << "SaltD: model";
+      model.debug();
+      qDebug() << "SaltD: simparms:";
+      simparms.debug();
+   }
 
-   astfem->set_simout_flag( true );         // set flag to output raw simulation
-DbgLv(2) << "SaltD: (2)Nx" << Nx << "r0 r1 rm rn" << sa_data.radius(0)
- << sa_data.radius(1) << sa_data.radius(Nx-2) << sa_data.radius(Nx-1);
+   astfem->set_simout_flag( true ); // set flag to output raw simulation
+   DbgLv( 2 ) << "SaltD: (2)Nx" << Nx << "r0 r1 rm rn" << sa_data.radius( 0 ) << sa_data.radius( 1 ) << sa_data.radius( Nx - 2 )
+              << sa_data.radius( Nx - 1 );
 
-   astfem->calculate( sa_data );            // solve equations to create data
+   const int rc = astfem->calculate( sa_data ); // solve equations to create data
 
-   Nt         = sa_data.scanCount();
-   Nx         = sa_data.pointCount();
+   Nt = sa_data.scanCount();
+   Nx = sa_data.pointCount();
+   if ( rc != 0 || Nt < 2 || Nx < 2 )
+   {
+      delete astfem;
+      sa_data  = US_DataIO::RawData();
+      Nt       = 0;
+      Nx       = 0;
+      is_empty = true;
+      return;
+   }
 
-DbgLv(2) << "SaltD: (3)Nx" << Nx << "r0 r1 rm rn" << sa_data.radius(0)
- << sa_data.radius(1) << sa_data.radius(Nx-2) << sa_data.radius(Nx-1);
-DbgLv(2) << "SaltD: Nt Nx" << Nt << Nx << "temp" << sa_data.scanData[0].temperature;
-DbgLv(2) << "SaltD: sa sc0 sec omg" << sa_data.scanData[0].seconds
- << sa_data.scanData[0].omega2t;
+   DbgLv( 2 ) << "SaltD: (3)Nx" << Nx << "r0 r1 rm rn" << sa_data.radius( 0 ) << sa_data.radius( 1 ) << sa_data.radius( Nx - 2 )
+              << sa_data.radius( Nx - 1 );
+   DbgLv( 2 ) << "SaltD: Nt Nx" << Nt << Nx << "temp" << sa_data.scanData[0].temperature;
+   DbgLv( 2 ) << "SaltD: sa sc0 sec omg" << sa_data.scanData[0].seconds << sa_data.scanData[0].omega2t;
    // Limit salt amplitudes to reasonable values
    const double maxsalt = 1e100;
    const double minsalt = -9e99;
    const double minsala = 1e-100;
    const double minsaln = -1e-100;
-   int nchg   = 0;
+   int          nchg    = 0;
    for ( int ii = 0; ii < Nt; ii++ )
    {
       for ( int jj = 0; jj < Nx; jj++ )
       {
-         double saltv  = sa_data.value( ii, jj );
-         double salta  = qAbs( saltv );
-if(ii<2 && (jj+3)>Nx)
-DbgLv(2) << "SaltD:  ii jj" << ii << jj << "saltv salta" << saltv << salta;
+         double saltv = sa_data.value( ii, jj );
+         double salta = qAbs( saltv );
+         if ( ii < 2 && ( jj + 3 ) > Nx )
+         {
+            DbgLv( 2 ) << "SaltD:  ii jj" << ii << jj << "saltv salta" << saltv << salta;
+         }
 
-         if ( saltv != saltv )
-         {  // Nan!!!
+         if ( std::isnan( saltv ) )
+         { // NaN
             nchg++;
             if ( jj > 0 )
             {
-               saltv         = sa_data.value( ii, jj - 1 );
+               saltv = sa_data.value( ii, jj - 1 );
             }
             else
             {
-               saltv         = saltv > 0 ? maxsalt : minsalt;
+               saltv = 0.0;
+               for ( int kk = 1; kk < Nx; kk++ )
+               {
+                  const double v = sa_data.value( ii, kk );
+                  if ( !std::isnan( v ) )
+                  {
+                     saltv = v;
+                     break;
+                  }
+               }
             }
             sa_data.setValue( ii, jj, saltv );
-DbgLv(2) << "SaltD:  salt *NaN* ii jj adj-saltv" << ii << jj << saltv;
+            DbgLv( 2 ) << "SaltD:  salt *NaN* ii jj adj-saltv" << ii << jj << saltv;
          }
 
-         else if ( salta > maxsalt  ||  saltv < minsalt )
-         {  // Amplitude too large
+         else if ( salta > maxsalt || saltv < minsalt )
+         { // Amplitude too large
             nchg++;
-            salta         = qMin( maxsalt, qMax( minsalt, salta ) );
-            saltv         = saltv > 0 ? salta : -salta;
+            salta = qMin( maxsalt, qMax( minsalt, salta ) );
+            saltv = saltv > 0 ? salta : -salta;
             sa_data.setValue( ii, jj, saltv );
          }
 
          else if ( salta < minsala )
-         {  // Amplitude too small
+         { // Amplitude too small
             nchg++;
-            saltv         = saltv > 0 ? minsala : minsaln;
+            saltv = saltv >= 0.0 ? minsala : minsaln;
             sa_data.setValue( ii, jj, saltv );
          }
       }
    }
-DbgLv(2) << "SaltD:  salt ampl limit changes" << nchg;
+   DbgLv( 2 ) << "SaltD:  salt ampl limit changes" << nchg;
 
-   //xs         = new double [ Nx ];
-   //Cs0        = new double [ Nx ];
-   //Cs1        = new double [ Nx ];
-   xsVec .fill( 0.0, Nx );
+   xsVec.fill( 0.0, Nx );
    Cs0Vec.fill( 0.0, Nx );
    Cs1Vec.fill( 0.0, Nx );
-   xs         = xsVec .data();
-   Cs0        = Cs0Vec.data();
-   Cs1        = Cs1Vec.data();
+   xs  = xsVec.data();
+   Cs0 = Cs0Vec.data();
+   Cs1 = Cs1Vec.data();
 
    if ( dbg_level > 2 )
    { // save a copy of the salt data set so that it may be plotted for QC
-      QString safile  = US_Settings::resultDir() + "/salt_data";
-      QDir dir;
+      QString safile = US_Settings::resultDir() + "/salt_data";
+      QDir    dir;
 
       dir.mkpath( safile );
-      safile       = safile + "/salt_data.RA.1.S.260.auc";
-      int wstat    = US_DataIO::writeRawData( safile, sa_data );
+      safile    = safile + "/salt_data.RA.1.S.260.auc";
+      int wstat = US_DataIO::writeRawData( safile, sa_data );
 
       if ( wstat != US_DataIO::OK )
-      {  // Report the QC write failure without interrupting the solve.
+      { // Report the QC write failure without interrupting the solve.
          qDebug() << "*ERROR* Unable to write salt QC data" << safile
                   << ":" << US_DataIO::errorString( wstat );
       }
    }
 
-   delete astfem;                           // astfem solver no longer needed
+   delete astfem; // astfem solver no longer needed
    if ( simparms.tsobj != asparms.tsobj )
    {
       delete simparms.tsobj;
@@ -620,107 +680,653 @@ DbgLv(2) << "SaltD:  salt ampl limit changes" << nchg;
    }
 
    for ( int jj = 0; jj < Nx; jj++ )
-   {  // set salt radius array
-      xs[ jj ]     = sa_data.radius( jj );
+   { // set salt radius array
+      xs[jj] = sa_data.radius( jj );
    }
-DbgLv(2) << "SaltD:  Nx" << Nx << "xs sme" << xs[0] << xs[1] << xs[2]
- << xs[Nx/2-1] << xs[Nx/2] << xs[Nx-2+1] << xs[Nx-3] << xs[Nx-2] << xs[Nx-1];
-};
-
-US_LammAstfvm::SaltData::~SaltData()
-{
-   //delete [] xs;
-   //delete [] Cs0;
-   //delete [] Cs1;
-   xsVec .clear();
-   Cs0Vec.clear();
-   Cs1Vec.clear();
-};
-
-void US_LammAstfvm::SaltData::initSalt()
-{
-   t0         = sa_data.scanData[ 0 ].seconds; // times of 1st 2 salt scans
-   t1         = sa_data.scanData[ 1 ].seconds;
-   scn        = 2;                             // index to next scan to use
-   Nt         = sa_data.scanCount() - 2;       // scan count less two used here
-        
-   for ( int j = 0; j < Nx; j++ )
-   {  // get 1st two salt arrays from 1st two salt scans
-      Cs0[ j ]   = sa_data.value( 0, j );
-      Cs1[ j ]   = sa_data.value( 1, j );
-   }
-int k=Nx/2;
-int n=Nx-1;
-DbgLv(2) << "initSalt: t0 t1" << t0 << t1;
-DbgLv(2) << "initSalt:  xs Cs0 Cs1 j" << xs[0] << Cs0[0] << Cs1[0] << 0;
-DbgLv(2) << "initSalt:  xs Cs0 Cs1 j" << xs[k] << Cs0[k] << Cs1[k] << k;
-DbgLv(2) << "initSalt:  xs Cs0 Cs1 j" << xs[n] << Cs0[n] << Cs1[n] << n;
+   DbgLv( 2 ) << "SaltD:  Nx" << Nx << "xs sme" << xs[0] << xs[1] << xs[2] << xs[Nx / 2 - 1] << xs[Nx / 2] << xs[Nx - 2 + 1]
+              << xs[Nx - 3] << xs[Nx - 2] << xs[Nx - 1];
+   is_empty = false;
 }
 
-void US_LammAstfvm::SaltData::InterpolateCSalt( int N, const double* x, double t, double* Csalt )
+// create salt data set by solving ideal astfem equations for explicit co-sedimenting buffer components
+US_LammAstfvm::CosedData::CosedData( const US_Model&                 amodel,
+                                     US_SimulationParameters         asparms,
+                                     US_DataIO::RawData*             asim_data,
+                                     const QList<US_CosedComponent>* cosed_comps,
+                                     double                          density_in,
+                                     double                          viscosity_in )
 {
+   dbg_level       = US_Settings::us_debug();
+   model           = amodel;
+   simparms        = std::move( asparms );
+   dens            = density_in;
+   visc            = viscosity_in;
+   meniscus        = simparms.meniscus;
+   bottom          = simparms.bottom;
+   bottom_position = simparms.bottom_position;
+   rotorcoeffs[0]  = simparms.rotorcoeffs[0];
+   rotorcoeffs[1]  = simparms.rotorcoeffs[1];
+   band_forming    = simparms.band_forming;
+   overlay_volume  = simparms.band_forming ? simparms.band_volume : 0.0;
+   cp_angle        = simparms.cp_angle;
+   cp_pathlen      = simparms.cp_pathlen;
+   temperature     = simparms.temperature;
+   speed_step      = simparms.speed_step;
+
+   if ( cosed_comps != nullptr )
+   {
+      cosed_components = normalizeSedComponents( *cosed_comps );
+   }
+
+   if ( asim_data == nullptr || model.components.isEmpty() || asim_data->scanCount() == 0 || asim_data->pointCount() < 2 ||
+        simparms.speed_step.size() > 1 || simparms.sim_speed_prof.size() > 1 )
+   {
+      is_empty = true;
+      return;
+   }
+
+   sa_data = *asim_data;
+   Nt      = sa_data.scanCount();
+   Nx      = sa_data.pointCount();
+
+   model.components.resize( 1 );
+   model.coSedSolute = -1;
+   model.associations.clear();
+
+   // Preserve small legitimate concentrations; only fall back to signal_concentration when molar == 0
+   double conc0 = model.components[0].molar_concentration;
+   if ( conc0 == 0.0 )
+   {
+      conc0 = model.components[0].signal_concentration;
+   }
+   model.components[0].signal_concentration = conc0;
+
+   // Solve the salt table on a local copy so CosedData::simparms retains the caller's
+   // original simpoints/sim_speed_prof for is_suitable(), any caller-supplied tsobj is
+   // preserved and honored, and only a newly allocated TimeState is freed.
+   US_SimulationParameters rsa_simparms  = simparms;
+   US_TimeState* const     caller_tsobj  = rsa_simparms.tsobj;
+   rsa_simparms.meshType                 = US_SimulationParameters::ASTFEM;
+   rsa_simparms.gridType                 = US_SimulationParameters::MOVING;
+   rsa_simparms.radial_resolution        = ( sa_data.radius( Nx - 1 ) - sa_data.radius( 0 ) ) / static_cast<double>( Nx - 1 );
+   rsa_simparms.firstScanIsConcentration = false;
+
+   US_Astfem_RSA astfem( model, rsa_simparms );
+   astfem.setTimeInterpolation( false );
+   astfem.set_debug_flag( dbg_level );
+
+   US_Buffer base_buf;
+   base_buf.viscosity   = viscosity_in;
+   base_buf.density     = density_in;
+   base_buf.manual      = true;
+   base_buf.description = QStringLiteral( "Cosed Buffer Base" );
+   astfem.set_buffer( base_buf );
+   astfem.set_simout_flag( true );
+
+   for ( int ii = 0; ii < Nt; ii++ )
+   {
+      for ( int jj = 0; jj < Nx; jj++ )
+      {
+         sa_data.setValue( ii, jj, 0.0 );
+      }
+   }
+
+   const int                     rc = astfem.calculate( sa_data, cosed_components );
+   std::unique_ptr<US_TimeState> ts_guard( rsa_simparms.tsobj != caller_tsobj ? rsa_simparms.tsobj : nullptr );
+   rsa_simparms.tsobj = nullptr;
+   Nt                 = sa_data.scanCount();
+   Nx                 = sa_data.pointCount();
+   if ( rc != 0 || Nt < 2 || Nx < 2 )
+   {
+      cosed_comp_data.clear();
+      sa_data  = US_DataIO::RawData();
+      Nt       = 0;
+      Nx       = 0;
+      is_empty = true;
+      return;
+   }
+
+   constexpr double max_salt = 1e100;
+   constexpr double min_salt = -9e99;
+   for ( int ii = 0; ii < Nt; ii++ )
+   {
+      for ( int jj = 0; jj < Nx; jj++ )
+      {
+         double saltv = sa_data.value( ii, jj );
+         if ( std::isnan( saltv ) )
+         {
+            saltv = 0.0;
+            if ( jj > 0 )
+            {
+               saltv = sa_data.value( ii, jj - 1 );
+            }
+            else
+            {
+               for ( int kk = 1; kk < Nx; kk++ )
+               {
+                  const double v = sa_data.value( ii, kk );
+                  if ( !std::isnan( v ) )
+                  {
+                     saltv = v;
+                     break;
+                  }
+               }
+            }
+            sa_data.setValue( ii, jj, saltv );
+         }
+         else if ( saltv > max_salt )
+         {
+            sa_data.setValue( ii, jj, max_salt );
+         }
+         else if ( saltv < min_salt )
+         {
+            sa_data.setValue( ii, jj, min_salt );
+         }
+      }
+   }
+
+   const QString key    = !model.components[0].analyteGUID.isEmpty() ? QStringLiteral( "G:" ) + model.components[0].analyteGUID
+                                                                     : QStringLiteral( "N:" ) + model.components[0].name;
+   cosed_comp_data[key] = sa_data;
+   is_empty             = false;
+}
+
+US_LammAstfvm::CosedData::~CosedData()
+{
+   xsVec.clear();
+   Cs0Vec.clear();
+   Cs1Vec.clear();
+}
+
+std::unique_ptr<US_LammAstfvm::CosedData> US_LammAstfvm::CosedData::create(
+   const US_Model&                                   model,
+   const US_SimulationParameters&                    simparams,
+   US_DataIO::RawData*                               auc_data,
+   const US_Buffer&                                  buffer,
+   QString*                                          error,
+   const std::function<bool( const QString& name )>& proceed )
+{
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
+   auto fail = [error]( const QString& text )
+   {
+      if ( error != nullptr )
+      {
+         *error = text;
+      }
+      return std::unique_ptr<CosedData>();
+   };
+
+   const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( buffer.cosed_component );
+   if ( !part.is_valid )
+   {
+      return fail( QObject::tr( "A co-sedimenting buffer component is listed twice in one layer." ) );
+   }
+   if ( part.sed_comps.isEmpty() )
+   {
+      return nullptr;
+   }
+
+   const QList<US_CosedComponent> sed_comps = normalizeSedComponents( buffer.cosed_component );
+   if ( sed_comps.isEmpty() )
+   {
+      return nullptr;
+   }
+   if ( simparams.speed_step.size() > 1 || simparams.sim_speed_prof.size() > 1 )
+   {
+      return fail( QObject::tr( "Multi-speed simulations with co-sedimenting buffer components are not yet supported." ) );
+   }
+   if ( auc_data == nullptr || auc_data->scanCount() == 0 || auc_data->pointCount() < 2 )
+   {
+      return fail( QObject::tr( "No simulation scans to build the co-sedimenting data for." ) );
+   }
+
+   // One table per component is stored under its key: two components may not share one
+   QSet<QString> keys;
+   for ( const US_CosedComponent& cosed_comp : sed_comps )
+   {
+      const QString key = cosedCompKey( cosed_comp );
+      if ( keys.contains( key ) )
+      {
+         return fail(
+            QObject::tr( "Co-sedimenting buffer components \"%1\" and another share the same GUID." ).arg( cosed_comp.name ) );
+      }
+      keys.insert( key );
+   }
+
+   double base_density   = 0.0;
+   double base_viscosity = 0.0;
+   effectiveBaseProperties( part, buffer, simparams.temperature, base_density, base_viscosity );
+
+   US_Model cosed_model    = model;
+   cosed_model.coSedSolute = -1;
+   cosed_model.associations.clear();
+   cosed_model.components.clear();
+
+   US_Model cosed_model_tmp    = model;
+   cosed_model_tmp.coSedSolute = -1;
+   cosed_model_tmp.associations.clear();
+
+   US_Math2::SolutionData sol_data;
+   sol_data.density   = base_density;
+   sol_data.viscosity = base_viscosity;
+   sol_data.manual    = false; // effective base buffer properties are 20 C-referenced
+
+   QMap<QString, US_DataIO::RawData> comp_data;
+   std::unique_ptr<CosedData>        target_csd;
+   for ( const US_CosedComponent& cosed_comp : sed_comps )
+   {
+      if ( proceed && !proceed( cosed_comp.name ) )
+      {
+         return nullptr;
+      }
+
+      US_Model::SimulationComponent tmp;
+      tmp.name                 = cosed_comp.name;
+      tmp.analyteGUID          = cosed_comp.GUID;
+      tmp.molar_concentration  = cosed_comp.concentration_offset + cosed_comp.conc;
+      tmp.signal_concentration = tmp.molar_concentration;
+      tmp.vbar20               = cosed_comp.vbar;
+      tmp.f_f0                 = 0.0;
+      tmp.analyte_type         = 4;
+
+      sol_data.vbar20 = cosed_comp.vbar;
+      sol_data.vbar   = cosed_comp.vbar;
+      US_Math2::data_correction( simparams.temperature, sol_data );
+
+      tmp.s = ( std::isfinite( sol_data.s20w_correction ) && std::abs( sol_data.s20w_correction ) > 1.0e-12 )
+                 ? ( cosed_comp.s_coeff / sol_data.s20w_correction )
+                 : 0.0;
+      tmp.D = ( std::isfinite( sol_data.D20w_correction ) && sol_data.D20w_correction > 0.0 )
+                 ? ( cosed_comp.d_coeff / sol_data.D20w_correction )
+                 : 0.0;
+
+      cosed_model.components << tmp;
+
+      cosed_model_tmp.components.clear();
+      cosed_model_tmp.components << tmp;
+      cosed_model_tmp.update_coefficients();
+
+      target_csd.reset( new CosedData( cosed_model_tmp, simparams, auc_data, &sed_comps, base_density, base_viscosity ) );
+      if ( target_csd->is_empty )
+      {
+         return fail( QObject::tr( "The simulation of co-sedimenting component \"%1\" failed." ).arg( cosed_comp.name ) );
+      }
+      comp_data[cosedCompKey( cosed_comp )] = target_csd->sa_data;
+   }
+
+   cosed_model.update_coefficients();
+   target_csd->model           = cosed_model;
+   target_csd->cosed_comp_data = comp_data;
+   target_csd->cosed_comp_data.detach();
+   target_csd->sa_data = comp_data.first();
+   return target_csd;
+}
+
+namespace
+{
+bool hasPopulatedSpeedProf( const QVector<US_SimulationParameters::SimSpeedProf>& prof )
+{
+   if ( prof.isEmpty() )
+   {
+      return false;
+   }
+   if ( prof.size() == 1 )
+   {
+      const US_SimulationParameters::SimSpeedProf& p = prof[0];
+      if ( p.rpm_timestate.isEmpty() && p.w2t_timestate.isEmpty() && qFuzzyCompare( 1.0 + p.acceleration, 1.0 + 400.0 ) &&
+           qFuzzyIsNull( p.w2t_b_accel ) && qFuzzyIsNull( p.w2t_e_accel ) && qFuzzyIsNull( p.w2t_e_step ) &&
+           qFuzzyIsNull( p.avg_speed ) && p.rotorspeed == 0 && p.duration == 0 && p.time_b_accel == 0 && p.time_e_accel == 0 &&
+           p.time_f_scan == 0 && p.time_l_scan == 0 && p.time_e_step == 0 )
+      {
+         return false;
+      }
+   }
+   return true;
+}
+
+bool speedProfEqual( const QVector<US_SimulationParameters::SimSpeedProf>& a_prof,
+                     const QVector<US_SimulationParameters::SimSpeedProf>& b_prof )
+{
+   const bool a_pop = hasPopulatedSpeedProf( a_prof );
+   const bool b_pop = hasPopulatedSpeedProf( b_prof );
+   if ( a_pop != b_pop )
+   {
+      return false;
+   }
+   if ( !a_pop )
+   {
+      return true;
+   }
+   if ( a_prof.size() != b_prof.size() )
+   {
+      return false;
+   }
+   for ( int ii = 0; ii < a_prof.size(); ii++ )
+   {
+      const auto& a = a_prof[ii];
+      const auto& b = b_prof[ii];
+      if ( !qFuzzyCompare( 1.0 + a.acceleration, 1.0 + b.acceleration ) ||
+           !qFuzzyCompare( 1.0 + a.w2t_b_accel, 1.0 + b.w2t_b_accel ) ||
+           !qFuzzyCompare( 1.0 + a.w2t_e_accel, 1.0 + b.w2t_e_accel ) || !qFuzzyCompare( 1.0 + a.w2t_e_step, 1.0 + b.w2t_e_step ) ||
+           !qFuzzyCompare( 1.0 + a.avg_speed, 1.0 + b.avg_speed ) || a.rotorspeed != b.rotorspeed || a.duration != b.duration ||
+           a.time_b_accel != b.time_b_accel || a.time_e_accel != b.time_e_accel || a.time_f_scan != b.time_f_scan ||
+           a.time_l_scan != b.time_l_scan || a.time_e_step != b.time_e_step )
+      {
+         return false;
+      }
+      if ( a.rpm_timestate.size() != b.rpm_timestate.size() || a.w2t_timestate.size() != b.w2t_timestate.size() )
+      {
+         return false;
+      }
+      for ( int jj = 0; jj < a.rpm_timestate.size(); jj++ )
+      {
+         if ( !qFuzzyCompare( 1.0 + a.rpm_timestate[jj], 1.0 + b.rpm_timestate[jj] ) )
+         {
+            return false;
+         }
+      }
+      for ( int jj = 0; jj < a.w2t_timestate.size(); jj++ )
+      {
+         if ( !qFuzzyCompare( 1.0 + a.w2t_timestate[jj], 1.0 + b.w2t_timestate[jj] ) )
+         {
+            return false;
+         }
+      }
+   }
+   return true;
+}
+} // namespace
+
+bool US_LammAstfvm::CosedData::is_suitable( const US_SimulationParameters& sp, const US_Buffer& buffer, double t_end ) const
+{
+   const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( buffer.cosed_component );
+   if ( !part.is_valid || part.sed_comps.isEmpty() )
+   {
+      return false;
+   }
+
+   double base_density   = 0.0;
+   double base_viscosity = 0.0;
+   effectiveBaseProperties( part, buffer, sp.temperature, base_density, base_viscosity );
+   return is_suitable( sp, normalizeSedComponents( buffer.cosed_component ), base_density, base_viscosity, t_end, sp.temperature );
+}
+
+bool US_LammAstfvm::CosedData::is_suitable( const US_SimulationParameters&  sp,
+                                            const QList<US_CosedComponent>& sed_comps,
+                                            double                          base_density,
+                                            double                          base_viscosity,
+                                            double                          t_end,
+                                            double                          temp ) const
+{
+   if ( is_empty || sed_comps.isEmpty() || cosed_components.size() != sed_comps.size() ||
+        cosed_comp_data.size() != sed_comps.size() )
+   {
+      return false;
+   }
+
+   const double overlay_vol = sp.band_forming ? sp.band_volume : 0.0;
+   if ( !qFuzzyCompare( meniscus, sp.meniscus ) || !qFuzzyCompare( bottom, sp.bottom ) ||
+        !qFuzzyCompare( bottom_position, sp.bottom_position ) || !qFuzzyCompare( rotorcoeffs[0], sp.rotorcoeffs[0] ) ||
+        !qFuzzyCompare( rotorcoeffs[1], sp.rotorcoeffs[1] ) || band_forming != sp.band_forming ||
+        !qFuzzyCompare( overlay_volume, overlay_vol ) || !qFuzzyCompare( cp_angle, sp.cp_angle ) ||
+        !qFuzzyCompare( cp_pathlen, sp.cp_pathlen ) || !qFuzzyCompare( 1.0 + temperature, 1.0 + temp ) ||
+        !qFuzzyCompare( dens, base_density ) || !qFuzzyCompare( visc, base_viscosity ) )
+   {
+      return false;
+   }
+
+   if ( simparms.simpoints != sp.simpoints )
+   {
+      return false;
+   }
+
+   if ( !speedProfEqual( simparms.sim_speed_prof, sp.sim_speed_prof ) )
+   {
+      return false;
+   }
+
+   if ( speed_step.size() != sp.speed_step.size() )
+   {
+      return false;
+   }
+   for ( int ii = 0; ii < speed_step.size(); ii++ )
+   {
+      const auto& a = speed_step[ii];
+      const auto& b = sp.speed_step[ii];
+      if ( a.rotorspeed != b.rotorspeed || a.acceleration != b.acceleration || a.acceleration_flag != b.acceleration_flag ||
+           a.duration_hours != b.duration_hours || a.duration_minutes != b.duration_minutes || a.delay_hours != b.delay_hours ||
+           !qFuzzyCompare( 1.0 + a.delay_minutes, 1.0 + b.delay_minutes ) || a.time_first != b.time_first ||
+           a.time_last != b.time_last || !qFuzzyCompare( 1.0 + a.w2t_first, 1.0 + b.w2t_first ) )
+      {
+         return false;
+      }
+   }
+
+   for ( int ii = 0; ii < sed_comps.size(); ii++ )
+   {
+      if ( !( cosed_components[ii] == sed_comps[ii] ) || cosed_components[ii].GUID != sed_comps[ii].GUID )
+      {
+         return false;
+      }
+
+      const QString key = cosedCompKey( sed_comps[ii] );
+      auto          it  = cosed_comp_data.constFind( key );
+      if ( it == cosed_comp_data.constEnd() )
+      {
+         return false;
+      }
+      const US_DataIO::RawData& sdata = it.value();
+      if ( sdata.scanData.size() < 2 || sdata.xvalues.size() < 2 )
+      {
+         return false;
+      }
+      if ( t_end > 0.0 && sdata.scanData.constLast().seconds < t_end - 1.0e-6 )
+      {
+         return false;
+      }
+   }
+
+   return true;
+}
+
+void US_LammAstfvm::CosedData::initSalt()
+{
+   if ( sa_data.scanCount() < 2 || Nx <= 0 )
+   {
+      return;
+   }
+
+   t0  = sa_data.scanData[0].seconds; // times of 1st 2 salt scans
+   t1  = sa_data.scanData[1].seconds;
+   scn = 2;                       // index to next scan to use
+   Nt  = sa_data.scanCount() - 2; // scan count less two used here
+
+   for ( int j = 0; j < Nx; j++ )
+   { // get 1st two salt arrays from 1st two salt scans
+      Cs0[j] = sa_data.value( 0, j );
+      Cs1[j] = sa_data.value( 1, j );
+   }
+   int k = Nx / 2;
+   int n = Nx - 1;
+   DbgLv( 2 ) << "initSalt: t0 t1" << t0 << t1;
+   DbgLv( 2 ) << "initSalt:  xs Cs0 Cs1 j" << xs[0] << Cs0[0] << Cs1[0] << 0;
+   DbgLv( 2 ) << "initSalt:  xs Cs0 Cs1 j" << xs[k] << Cs0[k] << Cs1[k] << k;
+   DbgLv( 2 ) << "initSalt:  xs Cs0 Cs1 j" << xs[n] << Cs0[n] << Cs1[n] << n;
+}
+
+void US_LammAstfvm::CosedData::InterpolateCSalt( int N, const double* x, double t, double* Csalt )
+{
+   if ( N <= 0 || x == nullptr || Csalt == nullptr || Nx < 2 || Cs0 == nullptr || Cs1 == nullptr || xs == nullptr )
+   {
+      return;
+   }
+
    double* tmp;
-DbgLv(2) << "SaltD:ntrp:  N t t1 Nt Nx" << N << t << t1 << Nt << Nx
- << "Cs0N Cs1N" << Cs0[Nx-1] << Cs1[Nx-1];
+   DbgLv( 2 ) << "SaltD:ntrp:  N t t1 Nt Nx" << N << t << t1 << Nt << Nx << "Cs0N Cs1N" << Cs0[Nx - 1] << Cs1[Nx - 1];
 
-   while ( ( t1 < t ) && ( Nt > 0 ) ) 
-   {  // walk down salt scans until we are straddling desired time value
-      t0    = t1;
-      tmp   = Cs0;
-      Cs0   = Cs1;
-      Cs1   = tmp;    // swap Cs0 and Cs1
+   while ( ( t1 < t ) && ( Nt > 0 ) )
+   { // walk down salt scans until we are straddling desired time value
+      t0  = t1;
+      tmp = Cs0;
+      Cs0 = Cs1;
+      Cs1 = tmp; // swap Cs0 and Cs1
 
-      t1    = sa_data.scanData[ scn ].seconds;
+      t1 = sa_data.scanData[scn].seconds;
 
       for ( int j = 0; j < Nx; j++ )
-         Cs1[ j ]   = sa_data.value( scn, j );
+      {
+         Cs1[j] = sa_data.value( scn, j );
+      }
 
-      Nt --;             // Nt = time level left
+      Nt--; // Nt = time level left
       scn++;
-DbgLv(3) << "SaltD:ntrp:      0 t 1" << t0 << t << t1 << "  N s" << Nt << scn;
+      DbgLv( 3 ) << "SaltD:ntrp:      0 t 1" << t0 << t << t1 << "  N s" << Nt << scn;
    }
-DbgLv(2) << "SaltD:ntrp:   t0 t t1" << t0 << t << t1 << "  Nt scn" << Nt << scn;
+   DbgLv( 2 ) << "SaltD:ntrp:   t0 t t1" << t0 << t << t1 << "  Nt scn" << Nt << scn;
 
    // interpolate between t0 and t1
-   double et1 = ( t - t0 ) / ( t1 - t0 );
-   et1        = ( et1 > 1.0 ) ? 1.0 : et1;
-   et1        = ( et1 < 0.0 ) ? 0.0 : et1;
+   double et1 = ( t1 > t0 ) ? qBound( 0.0, ( t - t0 ) / ( t1 - t0 ), 1.0 ) : ( ( t >= t1 ) ? 1.0 : 0.0 );
    double et0 = 1.0 - et1;
 
    // interpolate between xs[k-1] and xs[k]
    int k  = 1;
-   int Lx = Nx - 1;
-int knan=0;
+   int    Lx = Nx - 1;
 
-   for ( int j = 0; j < N; j++ )      // loop for all x[m]
+   for ( int j = 0; j < N; j++ ) // loop for all x[m]
    {
-      double xj  = x[ j ];
-      while ( xj > xs[ k ]  &&  k < Lx ) k++; // radial point
+      double xj = x[j];
+      while ( xj > xs[k] && k < Lx )
+      {
+         k++; // radial point
+      }
 
       // linear interpolation
-      int m      = k - 1;
-      double xik = ( xj - xs[ m ] ) / ( xs[ k ] - xs[ m ] );
-      xik        = ( xik > 1.0 ) ? 1.0 : xik;
-      xik        = ( xik < 0.0 ) ? 0.0 : xik;
-      double xim = 1.0 - xik;
+      int          m   = k - 1;
+      const double dx  = xs[k] - xs[m];
+      double       xik = ( dx > 0.0 ) ? qBound( 0.0, ( xj - xs[m] ) / dx, 1.0 ) : 0.0;
+      double       xim = 1.0 - xik;
       // interpolate linearly in both time and radius
-      Csalt[ j ] = et0 * ( xim * Cs0[ m ] + xik * Cs0[ k ] )
-                +  et1 * ( xim * Cs1[ m ] + xik * Cs1[ k ] );
-//*DEBUG
-double csj=Csalt[j];
-if(csj!=csj) {
-knan++;
-if(knan<20)
-DbgLv(2) << "SaltD:ntrp: j,k,xj,xsm,xsk" << j << k << xj << xs[m] << xs[k]
- << "xim xik" << xim << xik << "Csaltj" << Csalt[j] << csj;
-}
-//*DEBUG
+      Csalt[j]         = et0 * ( xim * Cs0[m] + xik * Cs0[k] ) + et1 * ( xim * Cs1[m] + xik * Cs1[k] );
    }
 
-DbgLv(2) << "SaltD:ntrp:  scn" << scn << "N Nx" << N << Nx
- << "Csalt0 CsaltM CsaltN" << Csalt[0] << Csalt[N/2] << Csalt[N-1];
-DbgLv(2) << "SaltD:ntrp:    Cs00 Cs0M Cs0N" << Cs0[0] << Cs0[Nx/2] << Cs0[Nx-1];
-DbgLv(2) << "SaltD:ntrp:    Cs10 Cs1M Cs1N" << Cs1[0] << Cs1[Nx/2] << Cs1[Nx-1];
+   DbgLv( 2 ) << "SaltD:ntrp:  scn" << scn << "N Nx" << N << Nx << "Csalt0 CsaltM CsaltN" << Csalt[0] << Csalt[N / 2]
+              << Csalt[N - 1];
+   DbgLv( 2 ) << "SaltD:ntrp:    Cs00 Cs0M Cs0N" << Cs0[0] << Cs0[Nx / 2] << Cs0[Nx - 1];
+   DbgLv( 2 ) << "SaltD:ntrp:    Cs10 Cs1M Cs1N" << Cs1[0] << Cs1[Nx / 2] << Cs1[Nx - 1];
+}
+
+void US_LammAstfvm::CosedData::InterpolateCCosed( int N, const double* x, double t, double* DensCosed, double* ViscCosed ) const
+{
+   if ( N <= 0 || x == nullptr || DensCosed == nullptr || ViscCosed == nullptr )
+   {
+      return;
+   }
+
+   for ( const US_Model::SimulationComponent& comp : model.components )
+   {
+      const QString key =
+         !comp.analyteGUID.isEmpty() ? QStringLiteral( "G:" ) + comp.analyteGUID : QStringLiteral( "N:" ) + comp.name;
+      auto cit = cosed_comp_data.constFind( key );
+      if ( cit == cosed_comp_data.constEnd() && !comp.analyteGUID.isEmpty() )
+      {
+         cit = cosed_comp_data.constFind( comp.analyteGUID );
+      }
+      if ( cit == cosed_comp_data.constEnd() )
+      {
+         continue;
+      }
+
+      const US_DataIO::RawData& sdata  = cit.value();
+      const int                 nscans = static_cast<int>( sdata.scanData.size() );
+      const int                 Lx     = static_cast<int>( sdata.xvalues.size() );
+      if ( nscans < 2 || Lx < 2 )
+      {
+         continue;
+      }
+
+      double scan_t0  = sdata.scanData.at( 0 ).seconds;
+      double scan_t1  = sdata.scanData.at( 1 ).seconds;
+      int    scan_idx = 2;
+      while ( ( scan_t1 < t ) && ( scan_idx < nscans ) )
+      {
+         scan_t0 = scan_t1;
+         scan_t1 = sdata.scanData.at( scan_idx ).seconds;
+         scan_idx++;
+      }
+
+      if ( sdata.scanData.at( scan_idx - 2 ).rvalues.size() < Lx || sdata.scanData.at( scan_idx - 1 ).rvalues.size() < Lx )
+      {
+         continue;
+      }
+
+      const double* cs_prev = sdata.scanData.at( scan_idx - 2 ).rvalues.constData();
+      const double* cs_curr = sdata.scanData.at( scan_idx - 1 ).rvalues.constData();
+      const double* rxs     = sdata.xvalues.constData();
+
+      double        et1 = 0.0;
+      if ( scan_t1 > scan_t0 )
+      {
+         et1 = qBound( 0.0, ( t - scan_t0 ) / ( scan_t1 - scan_t0 ), 1.0 );
+      }
+      else if ( t >= scan_t1 )
+      {
+         et1 = 1.0;
+      }
+      const double et0 = 1.0 - et1;
+
+      double       dens_coeff[6] = { 0.0 };
+      double       visc_coeff[6] = { 0.0 };
+      for ( const US_CosedComponent& cosed_comp : cosed_components )
+      {
+         const bool matched = !comp.analyteGUID.isEmpty() ? ( cosed_comp.GUID == comp.analyteGUID )
+                                                          : ( cosed_comp.GUID.isEmpty() && cosed_comp.name == comp.name );
+         if ( matched )
+         {
+            for ( int iii = 0; iii < 6; iii++ )
+            {
+               dens_coeff[iii] = cosed_comp.dens_coeff[iii];
+               visc_coeff[iii] = cosed_comp.visc_coeff[iii];
+            }
+            break;
+         }
+      }
+
+      int k = 1;
+      for ( int jf = 0; jf < N; jf++ )
+      {
+         const double xj = x[jf];
+         while ( k < Lx - 1 && xj > rxs[k] )
+         {
+            k++;
+         }
+
+         const int    m   = k - 1;
+         const double dx  = rxs[k] - rxs[m];
+         const double xik = ( dx > 0.0 ) ? qBound( 0.0, ( xj - rxs[m] ) / dx, 1.0 ) : 0.0;
+         const double xim = 1.0 - xik;
+
+         double       Cm = et0 * ( xim * cs_prev[m] + xik * cs_prev[k] ) + et1 * ( xim * cs_curr[m] + xik * cs_curr[k] );
+         if ( !std::isfinite( Cm ) || Cm < 0.0 )
+         {
+            Cm = 0.0;
+         }
+
+         const double Cm_root   = std::sqrt( Cm );
+         const double Cm_square = Cm * Cm;
+         const double Cm_cubic  = Cm * Cm_square;
+         const double Cm_quad   = Cm * Cm_cubic;
+
+         const double rho = Cm_root * dens_coeff[1] + Cm * dens_coeff[2] + Cm_square * dens_coeff[3] + Cm_cubic * dens_coeff[4] +
+                            Cm_quad * dens_coeff[5];
+         const double phi = Cm_root * visc_coeff[1] + Cm * visc_coeff[2] + Cm_square * visc_coeff[3] + Cm_cubic * visc_coeff[4] +
+                            Cm_quad * visc_coeff[5];
+         DensCosed[jf] += rho;
+         ViscCosed[jf] += phi;
+      }
+   }
 }
 
 
@@ -736,18 +1342,15 @@ US_LammAstfvm::US_LammAstfvm( US_Model&                rmodel,
    dbg_level       = US_Settings::us_debug();
    stopFlag        = false;
    movieFlag       = false;
-   double  speed   = simparams.speed_step.isEmpty() ? 0.0 : simparams.speed_step[0].rotorspeed;
-   double* coefs   = simparams.rotorcoeffs;
-   double  stretch = coefs[ 0 ] * speed + coefs[ 1 ] * sq( speed );
-   param_m         = simparams.meniscus;
-   param_b         = simparams.bottom;
-   param_w2        = sq( speed * M_PI / 30.0 );
-   param_w2_t0     = param_w2;
-   param_w2_t0dt   = param_w2;
-   DbgLv( 2 ) << "LFvm: m b w2 strtch" << param_m << param_b << param_w2 << stretch;
-   param_m        -= stretch;
-   param_b        += stretch;
-DbgLv(2) << "LFvm:  m b" << param_m << param_b;
+   const double speed = simparams.speed_step.isEmpty() ? 0.0 : simparams.speed_step[0].rotorspeed;
+   // Callers pass simparams.meniscus and simparams.bottom already stretched for
+   // the dataset's initial speed step (matching US_Astfem_RSA, Band_Forming_Gradient, and CosedData).
+   param_m            = simparams.meniscus;
+   param_b            = simparams.bottom;
+   param_w2           = sq( speed * M_PI / 30.0 );
+   param_w2_t0        = param_w2;
+   param_w2_t0dt      = param_w2;
+   DbgLv( 2 ) << "LFvm: m b w2" << param_m << param_b << param_w2;
 
    MeshSpeedFactor = 1;    // default mesh moving option
    MeshRefineOpt   = 1;    // default mesh refinement option
@@ -773,17 +1376,135 @@ DbgLv(2) << "LFvm:  m b" << param_m << param_b;
 // destroy
 US_LammAstfvm::~US_LammAstfvm()
 {
-   if ( NonIdealCaseNo == 2 ) delete saltdata;
+   set_bfg( nullptr, false );
+   set_csd( nullptr, false );
+}
 
-   return;
+void US_LammAstfvm::set_bfg( US_Math_BF::Band_Forming_Gradient* bfg, bool owned )
+{
+   if ( owns_bfg && bandFormingGradient != bfg )
+   {
+      delete bandFormingGradient;
+   }
+   bandFormingGradient = bfg;
+   owns_bfg            = owned && ( bfg != nullptr );
+}
+
+void US_LammAstfvm::set_csd( CosedData* csd, bool owned )
+{
+   if ( owns_saltdata && saltdata != csd )
+   {
+      delete saltdata;
+   }
+   saltdata      = csd;
+   owns_saltdata = owned && ( csd != nullptr );
+}
+
+QString US_LammAstfvm::cosedCompKey( const US_CosedComponent& comp )
+{
+   return !comp.GUID.isEmpty() ? QStringLiteral( "G:" ) + comp.GUID : QStringLiteral( "N:" ) + comp.name;
+}
+
+QList<US_CosedComponent> US_LammAstfvm::normalizeSedComponents( const QList<US_CosedComponent>& comps )
+{
+   QMap<QString, int> name_counts;
+   for ( const US_CosedComponent& cc : comps )
+   {
+      name_counts[cc.name]++;
+   }
+
+   QList<US_CosedComponent>         to_split;
+   QMap<QString, US_CosedComponent> already_normalized;
+   for ( const US_CosedComponent& cc : comps )
+   {
+      if ( name_counts.value( cc.name ) == 1 && cc.concentration_offset != 0.0 )
+      {
+         if ( cc.s_coeff != 0.0 )
+         {
+            already_normalized.insert( cc.name, cc );
+         }
+      }
+      else
+      {
+         to_split.append( cc );
+      }
+   }
+
+   QMap<QString, US_CosedComponent> upper_cosed;
+   QMap<QString, US_CosedComponent> lower_cosed;
+   QMap<QString, US_CosedComponent> equal_cosed;
+   US_Buffer::split_cosed_layers( to_split, upper_cosed, lower_cosed, equal_cosed );
+
+   QMap<QString, US_CosedComponent> normalized_map = already_normalized;
+   for ( auto it = upper_cosed.constBegin(); it != upper_cosed.constEnd(); ++it )
+   {
+      if ( it.value().s_coeff != 0.0 )
+      {
+         normalized_map.insert( it.key(), it.value() );
+      }
+   }
+   for ( auto it = lower_cosed.constBegin(); it != lower_cosed.constEnd(); ++it )
+   {
+      if ( it.value().s_coeff != 0.0 )
+      {
+         normalized_map.insert( it.key(), it.value() );
+      }
+   }
+   for ( auto it = equal_cosed.constBegin(); it != equal_cosed.constEnd(); ++it )
+   {
+      if ( it.value().s_coeff != 0.0 )
+      {
+         US_CosedComponent eq    = it.value();
+         eq.overlaying           = false;
+         eq.concentration_offset = eq.conc;
+         eq.conc                 = 0.0;
+         normalized_map.insert( it.key(), eq );
+      }
+   }
+
+   return normalized_map.values();
+}
+
+void US_LammAstfvm::effectiveBaseProperties( const US_Math_BF::CosedPartition& part,
+                                             const US_Buffer&                  buffer,
+                                             double                            temperature,
+                                             double&                           base_density,
+                                             double&                           base_viscosity )
+{
+   double dens_wt = DENS_20W;
+   double visc_wt = VISC_20W;
+   if ( buffer.manual && ( part.base_density == 0.0 || part.base_viscosity == 0.0 ) )
+   {
+      US_Math2::water_properties( temperature, dens_wt, visc_wt );
+   }
+
+   // part.base_density / part.base_viscosity are 20 C-referenced (coefficient[0]);
+   // fallback to buffer.density / buffer.viscosity when manual == true is already at run temp.
+   base_density   = ( part.base_density != 0.0 )
+                       ? part.base_density
+                       : ( ( buffer.manual && dens_wt > 0.0 ) ? ( buffer.density * DENS_20W / dens_wt ) : buffer.density );
+   base_viscosity = ( part.base_viscosity != 0.0 )
+                       ? part.base_viscosity
+                       : ( ( buffer.manual && visc_wt > 0.0 ) ? ( buffer.viscosity * VISC_20W / visc_wt ) : buffer.viscosity );
 }
 
 // primary method to calculate solutions for all species
 int US_LammAstfvm::calculate( US_DataIO::RawData& sim_data )
 {
+   if ( !model.associations.isEmpty() )
+   {
+      qDebug() << "US_LammAstfvm::calculate: interacting models (model.associations) are not supported by ASTFVM";
+      return 1;
+   }
+
    if ( model.components.isEmpty() || sim_data.scanData.isEmpty() || sim_data.xvalues.isEmpty() || simparams.speed_step.isEmpty() )
    {
       return 1;
+   }
+
+   if ( !cosed_components.isEmpty() && !US_Math_BF::partition_cosed_components( cosed_components ).is_valid )
+   {
+      return 1; // a component listed twice in one layer: the gradients cannot be formed
    }
 
    auc_data = &sim_data;
@@ -967,6 +1688,19 @@ int US_LammAstfvm::calculate( US_DataIO::RawData& sim_data )
       }
    }
 
+   if ( codiff_needed && !validate_bfg() )
+   {
+      return 1;
+   }
+   if ( cosed_needed )
+   {
+      validate_csd();
+      if ( saltdata == nullptr || saltdata->is_empty )
+      {
+         return 1;
+      }
+   }
+
    // update concentrations for each model component
    for ( int ii = 0; ii < model.components.size(); ii++ )
    {
@@ -999,10 +1733,49 @@ int US_LammAstfvm::solve_component( int compx )
       return 1;
    }
 
-   comp_x  = compx;
+   comp_x = compx;
 
-   param_s = model.components[ compx ].s;
-   param_D = model.components[ compx ].D;
+   if ( nonIdealCaseNo() != 0 ) // set non-ideal case number
+   {                            // if multiple cases, abort
+      return 1;
+   }
+
+   if ( cosed_needed && ( saltdata == nullptr || saltdata->is_empty ) )
+   {
+      return 1;
+   }
+
+   US_Math2::SolutionData sol_data;
+   sol_data.density   = density;
+   sol_data.viscosity = viscosity;
+   sol_data.vbar20    = model.components[compx].vbar20;
+   sol_data.vbar      = model.components[compx].vbar20;
+   sol_data.manual    = manual;
+   US_Math2::data_correction( simparams.temperature, sol_data );
+
+   param_dens_tb     = sol_data.density_tb;
+   param_visc_tb     = sol_data.viscosity_tb;
+   param_wdens_ratio = sol_data.density_wt / DENS_20W;
+   param_wvisc_ratio = sol_data.viscosity_wt / VISC_20W;
+
+   if ( !cosed_components.isEmpty() )
+   {
+      param_s20w = model.components[compx].s;
+      param_D20w = model.components[compx].D;
+      param_s    = ( std::isfinite( sol_data.s20w_correction ) && std::abs( sol_data.s20w_correction ) > 1.0e-12 )
+                      ? ( param_s20w / sol_data.s20w_correction )
+                      : 0.0;
+      param_D    = ( std::isfinite( sol_data.D20w_correction ) && sol_data.D20w_correction > 0.0 )
+                      ? ( param_D20w / sol_data.D20w_correction )
+                      : 0.0;
+   }
+   else
+   {
+      param_s    = model.components[compx].s;
+      param_D    = model.components[compx].D;
+      param_s20w = param_s * sol_data.s20w_correction;
+      param_D20w = param_D * sol_data.D20w_correction;
+   }
 
    double dt_w2 = param_w2;
    for ( const auto& step : simparams.speed_step )
@@ -1084,23 +1857,40 @@ DbgLv(2) << "LAsc:    tot_t dt sol_t" << total_t << dt << solut_t;
 DbgLv(2) << "LAsc:     m b s w2" << param_m << param_b << param_s << param_w2;
 
    if ( NonIdealCaseNo == 2 )
-   {  // co-sedimenting
-      if ( comp_x == model.coSedSolute )
-      {  // if this component is the salt, skip solving for it
-         if ( comp_x == 0 )
+   { // co-sedimenting / band-forming
+      if ( !cosed_components.isEmpty() )
+      {
+         double gradient_dt = 200.0;
+         if ( bandFormingGradient != nullptr && !bandFormingGradient->is_empty && bandFormingGradient->dt > 0.0 )
          {
-DbgLv(2) << "NonIdeal2: new saltdata  comp_x" << comp_x;
-            saltdata  = new SaltData( model, simparams, auc_data );
-            vbar_salt = model.components[ 0 ].vbar20;
+            gradient_dt = qMin( gradient_dt, bandFormingGradient->dt );
+         }
+         dt  = qMax( qMin( gradient_dt, dt ), 1.0e-6 );
+         ntc = ( solut_t > 0.0 ) ? static_cast<int>( solut_t / dt ) + 1 : 1;
+      }
+      else
+      {
+         if ( comp_x == model.coSedSolute )
+         { // if this component is the salt, skip solving for it
+            if ( comp_x == 0 )
+            {
+               DbgLv( 2 ) << "NonIdeal2: new saltdata  comp_x" << comp_x;
+               set_csd( new CosedData( model, simparams, auc_data ), true );
+               if ( saltdata == nullptr || saltdata->is_empty )
+               {
+                  return 1;
+               }
+               vbar_salt = model.components[0].vbar20;
+            }
+
+            //saltdata->initSalt();
+            return 0;
          }
 
-         //saltdata->initSalt();
-         return 0;
-      }
-
-      else if ( compx > model.coSedSolute )
-      {  // if beyond the salt component, adjust step count
-         istep    -= nts;
+         else if ( compx > model.coSedSolute )
+         { // if beyond the salt component, adjust step count
+            istep -= nts;
+         }
       }
    }
 
@@ -1125,6 +1915,11 @@ DbgLv(2) << "LAsc:   sigma delta" << model.components[comp_x].sigma
    else if ( NonIdealCaseNo == 2 )              // co-sedimenting
    {
       SetNonIdealCase_2( );
+      if ( ( cosed_needed || ( cosed_components.isEmpty() && model.coSedSolute >= 0 ) ) &&
+           ( saltdata == nullptr || saltdata->is_empty ) )
+      {
+         return 1;
+      }
    }
 
    else if ( NonIdealCaseNo == 3 )              // compressibility
@@ -1152,6 +1947,23 @@ DbgLv(2) << "LAsc:   sigma delta" << model.components[comp_x].sigma
    int ktime5=0;
    int ktime6=0;
    timer.start();
+
+   const double conc_profile_startpoint = param_m;
+   double       conc_profile_endpoint   = param_b;
+   if ( simparams.band_forming )
+   {
+      const double angle         = ( simparams.cp_angle != 0.0 ) ? simparams.cp_angle : 2.5;
+      const double path_length   = ( simparams.cp_pathlen != 0.0 ) ? simparams.cp_pathlen : 1.2;
+      const double base          = sq( param_m ) + simparams.band_volume * 360.0 / ( angle * path_length * M_PI );
+      const double lamella_width = ( base > sq( param_m ) ) ? ( sqrt( base ) - param_m ) : 0.0;
+      conc_profile_endpoint      = conc_profile_startpoint + lamella_width;
+
+      if ( MeshRefineOpt == 1 && lamella_width > 0.0 )
+      {
+         local_msh->RefineAround( conc_profile_startpoint, lamella_width * 2.0, err_tol );
+      }
+   }
+
    // initialization
    N0    = local_msh->Nv;
    N0u   = N0 + N0 - 1;
@@ -1168,12 +1980,27 @@ DbgLv(2) << "LAsc:   sigma delta" << model.components[comp_x].sigma
 
    for ( int jj = 0; jj < N0; jj++ )
    {  // initialize X and U values
-      int kk = jj + jj;
+      const int    kk      = jj + jj;
+      const double r_value = local_msh->x[jj];
 
-      x0[jj]     = local_msh->x[jj]; // r value
-      x1[ jj ]   = x0[ jj ];
-      u0[kk]     = local_msh->x[jj] * sig_conc; // C*r value
-      u1[ kk ]   = u0[ kk ];
+      x0[jj] = r_value; // r value
+      x1[jj] = r_value;
+      if ( simparams.band_forming )
+      {
+         if ( r_value <= conc_profile_endpoint && r_value >= conc_profile_startpoint )
+         {
+            u0[kk] = r_value * sig_conc;
+         }
+         else
+         {
+            u0[kk] = 0.0;
+         }
+      }
+      else
+      {
+         u0[kk] = r_value * sig_conc; // C*r value
+      }
+      u1[kk] = u0[kk];
    }
 
    for ( int kk = 1; kk < N0u - 1; kk+=2 )
@@ -1515,16 +2342,51 @@ DbgLv(2) << "compx" << comp_x << "times 1-6"
    return 0;
 }
 
-void US_LammAstfvm::set_buffer( US_Buffer buffer )
+void US_LammAstfvm::set_buffer( US_Buffer buffer, US_Math_BF::Band_Forming_Gradient* bfg, CosedData* csD )
 {
-   density     = buffer.density;             // for compressibility
-   compressib  = buffer.compressibility;
+   buffer_    = buffer;
+   density    = buffer.density; // for compressibility
+   viscosity  = buffer.viscosity;
+   compressib = buffer.compressibility;
+   manual     = buffer.manual;
 
    buffer.compositeCoeffs( d_coeff, v_coeff );
-DbgLv(2) << "buff d_coeff" << d_coeff[0] << d_coeff[1] << d_coeff[2]
-   << d_coeff[3] << d_coeff[4] << d_coeff[5];
-DbgLv(2) << "buff v_coeff" << v_coeff[0] << v_coeff[1] << v_coeff[2]
-   << v_coeff[3] << v_coeff[4] << v_coeff[5];
+   DbgLv( 2 ) << "buff d_coeff" << d_coeff[0] << d_coeff[1] << d_coeff[2] << d_coeff[3] << d_coeff[4] << d_coeff[5];
+   DbgLv( 2 ) << "buff v_coeff" << v_coeff[0] << v_coeff[1] << v_coeff[2] << v_coeff[3] << v_coeff[4] << v_coeff[5];
+
+   cosed_components.clear();
+   cosed_comp_data.clear();
+   cosed_needed  = false;
+   codiff_needed = false;
+   set_bfg( nullptr, false );
+   set_csd( nullptr, false );
+
+   if ( buffer.cosed_component.isEmpty() )
+   {
+      return;
+   }
+
+   cosed_components                      = buffer.cosed_component;
+   const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( cosed_components );
+   cosed_needed                          = !part.sed_comps.isEmpty();
+   codiff_needed                         = part.needs_codiff();
+
+   if ( cosed_needed && csD != nullptr && !csD->is_empty )
+   {
+      set_csd( csD, false );
+      cosed_comp_data = saltdata->cosed_comp_data;
+      cosed_comp_data.detach();
+   }
+
+   const double overlay_vol = simparams.band_forming ? simparams.band_volume : 0.0;
+   if ( codiff_needed && bfg != nullptr && !bfg->is_empty )
+   {
+      if ( bfg->is_suitable(
+              simparams.meniscus, simparams.bottom, overlay_vol, simparams.cp_pathlen, simparams.cp_angle, cosed_components, 0 ) )
+      {
+         set_bfg( bfg, false );
+      }
+   }
 }
 
 void US_LammAstfvm::SetNonIdealCase_1( double sigma_k, double delta_k )
@@ -1535,15 +2397,155 @@ void US_LammAstfvm::SetNonIdealCase_1( double sigma_k, double delta_k )
 
 void US_LammAstfvm::SetNonIdealCase_2( )
 {
-   if ( comp_x == 0 )
+   if ( !cosed_components.isEmpty() )
    {
-DbgLv(2) << "NonIdeal2: create saltdata";
-      saltdata  = new SaltData( model, simparams, auc_data );
-      vbar_salt = model.components[ 0 ].vbar20;
+      prepare_cosed_data();
+      return;
    }
 
-DbgLv(2) << "NonIdeal2: initSalt  comp_x" << comp_x;
-   saltdata->initSalt();
+   if ( comp_x == 0 && ( saltdata == nullptr || saltdata->is_empty ) )
+   {
+      DbgLv( 2 ) << "NonIdeal2: create saltdata";
+      set_csd( new CosedData( model, simparams, auc_data ), true );
+      if ( !model.components.isEmpty() )
+      {
+         vbar_salt = model.components[0].vbar20;
+      }
+   }
+
+   if ( saltdata != nullptr && !saltdata->is_empty )
+   {
+      DbgLv( 2 ) << "NonIdeal2: initSalt  comp_x" << comp_x;
+      saltdata->initSalt();
+   }
+}
+
+void US_LammAstfvm::prepare_cosed_data()
+{
+   const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( cosed_components );
+   cosed_needed                          = !part.sed_comps.isEmpty();
+   codiff_needed                         = codiff_needed || part.needs_codiff();
+   if ( !cosed_needed )
+   {
+      return;
+   }
+
+   const double t_end = ( auc_data != nullptr && !auc_data->scanData.isEmpty() ) ? auc_data->scanData.constLast().seconds : 0.0;
+
+   if ( saltdata != nullptr && !saltdata->is_empty && saltdata->is_suitable( simparams, buffer_, t_end ) )
+   {
+      cosed_comp_data = saltdata->cosed_comp_data;
+      cosed_comp_data.detach();
+      return;
+   }
+
+   set_csd( nullptr, false );
+   cosed_comp_data.clear();
+
+   QString error;
+   auto    csd = CosedData::create( model, simparams, auc_data, buffer_, &error );
+   if ( csd == nullptr )
+   {
+      if ( !error.isEmpty() )
+      {
+         qDebug() << "US_LammAstfvm::prepare_cosed_data:" << error;
+      }
+      return;
+   }
+
+   cosed_comp_data = csd->cosed_comp_data;
+   cosed_comp_data.detach();
+   set_csd( csd.release(), true );
+}
+
+bool US_LammAstfvm::validate_bfg()
+{
+   const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( cosed_components );
+   codiff_needed                         = part.needs_codiff();
+   if ( !codiff_needed )
+   {
+      set_bfg( nullptr, false );
+      return true;
+   }
+
+   const double overlay_vol = simparams.band_forming ? simparams.band_volume : 0.0;
+   const bool   same_geom =
+      bandFormingGradient != nullptr && !bandFormingGradient->is_empty &&
+      cosed_components == bandFormingGradient->cosed_component &&
+      bandFormingGradient->is_suitable(
+         simparams.meniscus, simparams.bottom, overlay_vol, simparams.cp_pathlen, simparams.cp_angle, cosed_components, 0 );
+
+   const bool   have_auc_end = ( auc_data != nullptr && !auc_data->scanData.isEmpty() );
+   const double auc_last_sec = have_auc_end ? auc_data->scanData.constLast().seconds : 0.0;
+   const bool   stale_table  = same_geom && ( !qFuzzyCompare( simparams.temperature, bandFormingGradient->simparms.temperature ) ||
+                                           bandFormingGradient->dens_bfg_data.scanCount() == 0 ||
+                                           ( have_auc_end && !bandFormingGradient->dens_bfg_data.scanData.isEmpty() &&
+                                             auc_last_sec > bandFormingGradient->dens_bfg_data.scanData.constLast().seconds ) );
+
+   bool         table_ok = true;
+   if ( !same_geom || stale_table )
+   {
+      if ( !( stale_table && owns_bfg ) )
+      {
+         set_bfg(
+            new US_Math_BF::Band_Forming_Gradient(
+               simparams.meniscus, simparams.bottom, overlay_vol, cosed_components, simparams.cp_pathlen, simparams.cp_angle ),
+            true );
+      }
+      if ( !bandFormingGradient->is_empty )
+      {
+         if ( bandFormingGradient->needs_eigenvalues() && bandFormingGradient->eigenvalues.isEmpty() )
+         {
+            bandFormingGradient->get_eigenvalues();
+         }
+         if ( auc_data != nullptr )
+         {
+            table_ok = bandFormingGradient->calculate_gradient( simparams, auc_data );
+         }
+      }
+   }
+
+   if ( bandFormingGradient == nullptr || bandFormingGradient->is_empty )
+   {
+      return false;
+   }
+   if ( bandFormingGradient->needs_eigenvalues() && bandFormingGradient->eigenvalues.isEmpty() )
+   {
+      return false;
+   }
+   // With a single scan there is no table to make: the gradient is evaluated directly
+   return table_ok || auc_data == nullptr || auc_data->scanCount() <= 1;
+}
+
+void US_LammAstfvm::validate_csd()
+{
+   const US_Math_BF::CosedPartition part = US_Math_BF::partition_cosed_components( cosed_components );
+   cosed_needed                          = !part.sed_comps.isEmpty();
+   if ( part.needs_codiff() )
+   {
+      codiff_needed = true;
+   }
+
+   if ( !cosed_needed )
+   {
+      set_csd( nullptr, false );
+      cosed_comp_data.clear();
+      return;
+   }
+
+   const double t_end = ( auc_data != nullptr && !auc_data->scanData.isEmpty() ) ? auc_data->scanData.constLast().seconds : 0.0;
+
+   if ( saltdata != nullptr && !saltdata->is_empty && saltdata->is_suitable( simparams, buffer_, t_end ) )
+   {
+      cosed_comp_data = saltdata->cosed_comp_data;
+      cosed_comp_data.detach();
+      return;
+   }
+
+   set_csd( nullptr, false );
+   cosed_comp_data.clear();
+
+   prepare_cosed_data();
 }
 
 void US_LammAstfvm::SetNonIdealCase_3( int& mropt, double& err_tol_out )
@@ -1930,9 +2932,73 @@ void US_LammAstfvm::AdjustSD( double t, int Nv, const double* x, const double* u
          }
          break;
 
-      case 2:      // co-sedimenting
-         //** salt-protein
-timer.start();
+      case 2: // co-sedimenting / band-forming
+         if ( !cosed_components.isEmpty() )
+         {
+            scratch_visc_.resize( Nv );
+            scratch_dens_.resize( Nv );
+            double* Visc = scratch_visc_.data();
+            double* Dens = scratch_dens_.data();
+
+            // Accumulate 20 C-referenced density and viscosity increments only
+            std::fill( Dens, Dens + Nv, 0.0 );
+            std::fill( Visc, Visc + Nv, 0.0 );
+
+            if ( cosed_needed && saltdata != nullptr )
+            {
+               saltdata->InterpolateCCosed( Nv, x, t, Dens, Visc );
+            }
+            if ( codiff_needed && bandFormingGradient != nullptr )
+            {
+               bandFormingGradient->interpolateCCodiff( Nv, x, t, simparams.temperature + K0, Dens, Visc );
+            }
+
+            const double D20w_correction_stem = ( simparams.temperature + K0 ) * VISC_20W / K20 * param_D20w;
+            const double buoy_20w             = 1.0 - vbar * DENS_20W;
+            const bool   buoy_20w_valid       = std::isfinite( buoy_20w ) && std::abs( buoy_20w ) >= 1.0e-12;
+            const double s20w_correction_stem = buoy_20w_valid ? ( ( VISC_20W / buoy_20w ) * param_s20w ) : 0.0;
+
+            const double sigmas    = qFuzzyIsNull( model.components[comp_x].sigma ) ? 0.0 : model.components[comp_x].sigma;
+            const double deltas    = qFuzzyIsNull( model.components[comp_x].delta ) ? 0.0 : model.components[comp_x].delta;
+            const bool   sigma_pos = sigmas > 0.0;
+            const bool   delta_pos = deltas > 0.0;
+
+            for ( jj = 0; jj < Nv; jj++ )
+            {
+               const double curDens = param_dens_tb + Dens[jj] * param_wdens_ratio;
+               const double curVisc = param_visc_tb + Visc[jj] * param_wvisc_ratio;
+               if ( !( curVisc > 0.0 ) || !std::isfinite( curVisc ) || !std::isfinite( curDens ) )
+               {
+                  s_adj[jj] = 0.0;
+                  D_adj[jj] = 0.0;
+                  continue;
+               }
+
+               const double inv_curVisc = 1.0 / curVisc;
+               const double curConc     = ( x[jj] != 0.0 ) ? ( u[jj] / x[jj] ) : 0.0;
+
+               double       sigma_corr = 1.0;
+               if ( sigma_pos )
+               {
+                  const double denom = 1.0 + sigmas * curConc;
+                  sigma_corr         = ( denom > 0.0 ) ? ( 1.0 / denom ) : 1.0;
+               }
+
+               double delta_corr = 1.0;
+               if ( delta_pos )
+               {
+                  const double denom = 1.0 + deltas * curConc;
+                  delta_corr         = ( denom > 0.0 ) ? ( 1.0 / denom ) : 1.0;
+               }
+
+               s_adj[jj] = buoy_20w_valid ? ( s20w_correction_stem * inv_curVisc * ( 1.0 - vbar * curDens ) * sigma_corr ) : 0.0;
+               D_adj[jj] = D20w_correction_stem * inv_curVisc * delta_corr;
+            }
+            break;
+         }
+
+         //** salt-protein (legacy model.coSedSolute)
+         timer.start();
 
          CsaltVec.resize( Nv );
          Csalt   = CsaltVec.data();
@@ -2322,33 +3388,50 @@ int US_LammAstfvm::nonIdealCaseNo()
 {
    int rc = 0;
 
-   if ( comp_x > 0 )
+   if ( comp_x > 0 && cosed_components.isEmpty() )
+   {
       return rc;
+   }
 
-   NonIdealCaseNo  = 0;      // ideal
+   NonIdealCaseNo = 0; // ideal
 
-   US_Model::SimulationComponent* sc = &model.components[ comp_x ];
+   const US_Model::SimulationComponent* sc = &model.components[comp_x];
 
-   if ( sc->sigma != 0.0  ||  sc->delta != 0.0 )
-   {  // non-zero sigma or delta given:         concentration-dependent
+   if ( sc->sigma != 0.0 || sc->delta != 0.0 )
+   { // non-zero sigma or delta given: concentration-dependent
       NonIdealCaseNo = 1;
    }
 
    if ( model.coSedSolute >= 0 )
-   {  // co-sedimentation solute index not -1:  co-sedimenting
+   { // co-sedimentation solute index not -1: co-sedimenting
       if ( NonIdealCaseNo != 0 )
-         rc          = 2;
+      {
+         rc = 2;
+      }
 
       NonIdealCaseNo = 2;
    }
 
    if ( compressib > 0.0 )
-   {  // compressibility factor positive:       compressibility
+   { // compressibility factor positive: compressibility
       if ( NonIdealCaseNo != 0 )
-         rc          = 3;
+      {
+         rc = 3;
+      }
 
       NonIdealCaseNo = 3;
    }
+
+   if ( !cosed_components.isEmpty() )
+   { // explicit co-sedimenting/band-forming buffer components
+      if ( NonIdealCaseNo != 0 && NonIdealCaseNo != 1 )
+      {
+         rc = 2;
+      }
+
+      NonIdealCaseNo = 2;
+   }
+
    return rc;
 }
 
