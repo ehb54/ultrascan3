@@ -211,12 +211,16 @@ The **Save Data** button produces a set of report files. One of these is display
      - This heading indicates the "dataset named in the Import module", the cell number, channel, and wavelength triple, the edit profile processed in the Edit data module,
    * - **Model Analysis:**
      - The name of the model is determined by the analysis number_the type of analysis completed_the database request number_number of models in the analysis cohort
+   * - **Solution:**
+     - The solution description and GUID used for the simulation.
    * - **Number of components:**
      - Number of components with unique s, and D values.
    * - **Residual RMS Deviation:**
      - The RMSD determined by re-simulating the model in the finite element viewer module.
    * - **Model-reported RMSD:**
      - The RMSD of the simulated model determined by message passing interface (MPI ) or the 2DSA GUI.
+   * - **Simulation Parameters (s20w / D20w corrections, Mesh Type, Grid Type, Simulation points, Radial Resolution, Band forming, Channel angle, Meniscus, Bottom, Bottom Position):**
+     - Summary of the hydrodynamic correction factors, solver mesh and grid types (for example, ASTFEM or ASTFVM), discretization, and cell geometry used for the simulation.
    * - **Weight Averaged s20,W, D20,W, Molecular weight, and f/f0:**
      - Describes the weight averaged (using % of the total concentration) to calculate the s20,W, D20,W, Molecular weight, and f/f0 coefficients of each component at 20ºC and in water.
    * - **Total concentration:**
