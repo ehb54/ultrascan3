@@ -180,8 +180,9 @@ bool US_ModelSimulation::simulate( US_Model&                model,
    // The solvers process events, from which another run may be asked for
    const QScopedValueRollback<bool> in_solve( solving, true );
 
-   if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 && model.coSedSolute < 0.0 &&
-        buffer.compressibility == 0.0 )
+   if ( simparams.meshType != US_SimulationParameters::ASTFVM && model.components[0].sigma == 0.0 &&
+        model.components[0].delta == 0.0 && model.coSedSolute < 0 && buffer.compressibility == 0.0 &&
+        buffer.cosed_component.isEmpty() )
    {
       US_Astfem_RSA astfem_rsa( model, simparams );
 
@@ -193,7 +194,11 @@ bool US_ModelSimulation::simulate( US_Model&                model,
    else
    {
       US_LammAstfvm astfvm( model, simparams );
+
       connect( &astfvm, &US_LammAstfvm::comp_progress, this, &US_ModelSimulation::component );
+
+      // The buffer gives density, viscosity, compressibility and any cosedimenting components
+      astfvm.set_buffer( buffer );
       astfvm.calculate( sdata );
    }
    return true;

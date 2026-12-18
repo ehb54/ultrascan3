@@ -78,11 +78,14 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       static int         minThreadComponents();
 
       //! \brief Solve \a model into \a sdata in this thread: the finite element
-      //! solver for an ideal, non-co-sedimenting model in a buffer without
-      //! compressibility, otherwise the finite volume solver. Emits component()
-      //! as each component starts or finishes.
-      //! \param buffer Decides the solver by its compressibility; neither
-      //!               solver is given it.
+      //! solver for an ideal, non-co-sedimenting model on a non-ASTFVM mesh in
+      //! a buffer without compressibility or co-sedimenting components,
+      //! otherwise the finite volume solver. Emits component() as each
+      //! component starts or finishes.
+      //! \param buffer Passed to the finite volume solver (which applies its
+      //!               density, viscosity, compressibility and co-sedimenting
+      //!               components) and checked to pick the solver; the finite
+      //!               element solver is not given it.
       //! \return False, solving nothing, while a run is still running or when
       //! \a model has no components.
       bool               simulate( US_Model&                model,

@@ -8,6 +8,8 @@
 #include "us_astfem_math.h"
 #include "us_astfem_rsa.h"
 #include "us_dataIO.h"
+#include "us_lamm_astfvm.h"
+#include "us_math_bf.h"
 #include "us_model.h"
 #include "us_noise.h"
 #include "us_settings.h"
@@ -200,13 +202,21 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     //! \param ASave          Optional pointer for saving A matrix
     //! \param BSave          Optional pointer for saving B matrix
     //! \param NSave          Optional pointer for saving norm vector
+    //! \param bfg            Optional prebuilt band-forming gradient for ASTFVM
+    //! \param csD            Optional prebuilt co-sedimenting data for ASTFVM
     //!
     //! With debug text "SimFloatNNLS=on" (see float_nnls) A, B and the
     //! concentrations are floats and the NNLS is the float one;  sim_data,
     //! the residuals, the noise and the variance are computed in double.
-    void calc_residuals( int, int, Simulation&, bool = false,
-                         QVector< double >* = 0, QVector< double >*  = 0,
-                         QVector< double >* = 0 );
+    void        calc_residuals( int,
+                                int,
+                                Simulation&,
+                                bool                               = false,
+                                QVector<double>*                   = nullptr,
+                                QVector<double>*                   = nullptr,
+                                QVector<double>*                   = nullptr,
+                                US_Math_BF::Band_Forming_Gradient* = nullptr,
+                                US_LammAstfvm::CosedData*          = nullptr );
 
     //! \brief Variance and concentrations of a few solutes from the normal
     //!        equations (a fast calc_residuals for small solute sets)
@@ -221,9 +231,9 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     //!
     //! Only the plain case is handled:  standard s,k solutes (solute type 0,
     //! no zsolutes), no TI or RI noise, no Tikhonov regularization, no band
-    //! forming, no data at or above the OD limit, loaded time states, and a
-    //! well-conditioned G.  Otherwise nothing is changed and false is
-    //! returned:  call calc_residuals instead.
+    //! forming, no ASTFVM mesh, no data at or above the OD limit, loaded time
+    //! states, and a well-conditioned G.  Otherwise nothing is changed and
+    //! false is returned:  call calc_residuals instead.
     //! \param offset         Starting data-sets offset
     //! \param dataset_count  Number of data sets for which to solve
     //! \param sim_vals       Simulation (input solutes;  output solutes with
@@ -285,7 +295,16 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
 
     // calc_residuals with A, B and the concentrations of type T (double, or
     //  float for nnlsfloat)
-    template <class T> void calc_residuals_t( int, int, Simulation&, bool, QVector<double>*, QVector<double>*, QVector<double>* );
+    template <class T>
+    void calc_residuals_t( int,
+                           int,
+                           Simulation&,
+                           bool,
+                           QVector<double>*,
+                           QVector<double>*,
+                           QVector<double>*,
+                           US_Math_BF::Band_Forming_Gradient*,
+                           US_LammAstfvm::CosedData* );
 
     // Data set key of the simulation cache, kept with the parameter values
     // that the simulator may change (so the key is renewed when they do)
@@ -304,8 +323,15 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
 
     // Simulate a single-component model for a data set, or get the
     //  simulation from the cache (in float form with simfloat);  returns
-    //  the cache key (if any)
-    QByteArray     simulate( US_Model&, DataSet*, US_DataIO::EditedData*, US_SimCache::Sim& );
+    //  the cache key (empty if there is no cache or the simulation failed
+    //  or stopped, so it is not to be cached).  The band forming gradient
+    //  and cosedimenting data, if given, go to the ASTFVM solver.
+    QByteArray     simulate( US_Model&,
+                             DataSet*,
+                             US_DataIO::EditedData*,
+                             US_SimCache::Sim&,
+                             US_Math_BF::Band_Forming_Gradient* = nullptr,
+                             US_LammAstfvm::CosedData*          = nullptr );
 
     // Band forming:  hold a simulation within the thresholds (it becomes a
     //  simulation of its own, in double form);  returns flag if all-zero

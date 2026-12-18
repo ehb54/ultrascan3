@@ -592,31 +592,48 @@ bool US_SolveSim::check_grid_size( double s_max, QString& smsg )
    return checkGridSize( data_sets, s_max, smsg );
 }
 
+// ASTFVM applies buffer density/viscosity internally only for co-sedimenting
+//  buffers; otherwise it expects experimental-space s and D like US_Astfem_RSA.
+static bool use_cosed_20w_input( const US_SolveSim::DataSet* dset )
+{
+   return dset->simparams.meshType == US_SimulationParameters::ASTFVM && !dset->solution_rec.buffer.cosed_component.isEmpty();
+}
+
 // Do the real work of a 2dsa/ga thread/processor:  simulation from solutes set
 //  (A, B and the NNLS in double, or in float with "SimFloatNNLS=on")
-void US_SolveSim::calc_residuals( int offset, int dataset_count, Simulation& sim_vals,
-   bool padAB, QVector< double >* ASave, QVector< double >* BSave,
-   QVector< double >* NSave )
+//  The band forming gradient (bfg) and cosedimenting data (csD), if given,
+//  are passed to the ASTFVM solver.
+void US_SolveSim::calc_residuals( int                                offset,
+                                  int                                dataset_count,
+                                  Simulation&                        sim_vals,
+                                  bool                               padAB,
+                                  QVector<double>*                   ASave,
+                                  QVector<double>*                   BSave,
+                                  QVector<double>*                   NSave,
+                                  US_Math_BF::Band_Forming_Gradient* bfg,
+                                  US_LammAstfvm::CosedData*          csD )
 {
    if ( nnlsfloat )
    {
-      calc_residuals_t<float>( offset, dataset_count, sim_vals, padAB, ASave, BSave, NSave );
+      calc_residuals_t<float>( offset, dataset_count, sim_vals, padAB, ASave, BSave, NSave, bfg, csD );
    }
    else
    {
-      calc_residuals_t<double>( offset, dataset_count, sim_vals, padAB, ASave, BSave, NSave );
+      calc_residuals_t<double>( offset, dataset_count, sim_vals, padAB, ASave, BSave, NSave, bfg, csD );
    }
 }
 
 // calc_residuals with A, B and the concentrations of type T
 template <class T>
-void US_SolveSim::calc_residuals_t( int              offset,
-                                    int              dataset_count,
-                                    Simulation&      sim_vals,
-                                    bool             padAB,
-                                    QVector<double>* ASave,
-                                    QVector<double>* BSave,
-                                    QVector<double>* NSave )
+void US_SolveSim::calc_residuals_t( int                                offset,
+                                    int                                dataset_count,
+                                    Simulation&                        sim_vals,
+                                    bool                               padAB,
+                                    QVector<double>*                   ASave,
+                                    QVector<double>*                   BSave,
+                                    QVector<double>*                   NSave,
+                                    US_Math_BF::Band_Forming_Gradient* bfg,
+                                    US_LammAstfvm::CosedData*          csD )
 {
    QVector< double > sv_nnls_a;
    QVector< double > sv_nnls_b;
@@ -883,9 +900,13 @@ DbgLv(2) << "   CR:BF s20wcorr D20wcorr" << dset->s20w_correction
 // << model.components[0].mw << model.components[0].vbar20
 // << model.components[0].D << model.components[0].signal_concentration;
 
-            // Convert to experimental space
-            model.components[ 0 ].s   /= dset->s20w_correction;
-            model.components[ 0 ].D   /= dset->D20w_correction;
+            // Convert to experimental space (ASTFVM applies buffer density/viscosity
+            //  internally only for co-sedimenting buffers)
+            if ( !use_cosed_20w_input( dset ) )
+            {
+               model.components[0].s /= dset->s20w_correction;
+               model.components[0].D /= dset->D20w_correction;
+            }
 //DbgLv(1) << "CR:     exp.space model s,k,w,v,d,c"
 // << model.components[0].s << model.components[0].f_f0
 // << model.components[0].mw << model.components[0].vbar20
@@ -949,7 +970,7 @@ else
 DbgLv( 2 ) << "solve_sim_2: smeni sbott" << dset->simparams.meniscus << dset->simparams.bottom;
 DbgLv( 2 ) << "   CR:113  rss now" << US_Memory::rss_now() << "cc" << cc;
 US_SimCache::Sim sim;
-QByteArray       simkey = simulate( model, dset, edata, sim );
+QByteArray       simkey = simulate( model, dset, edata, sim, bfg, csD );
 US_SimCache::Sim rawsim = sim; // As simulated, for cache (shared)
 //DebugTime("END: clcr-NA-astfem");
 DbgLv( 2 ) << "   CR:114  rss now" << US_Memory::rss_now() << "cc" << cc;
@@ -1173,8 +1194,12 @@ DbgLv(1) << "CR: cc" << cc << " use_zsol" << use_zsol;
                sd.D20w_correction = dcorre;
             }
 
-            model.components[ 0 ].s   /= sd.s20w_correction;
-            model.components[ 0 ].D   /= sd.D20w_correction;
+            if ( !use_cosed_20w_input( dset ) )
+            { // Convert to experimental space (ASTFVM applies buffer density/viscosity
+               //  internally only for co-sedimenting buffers)
+               model.components[0].s /= sd.s20w_correction;
+               model.components[0].D /= sd.D20w_correction;
+            }
 //DbgLv(1) << "CR:     exp.space model s,k,w,v,d,c"
 // << model.components[0].s << model.components[0].f_f0
 // << model.components[0].mw << model.components[0].vbar20
@@ -1229,7 +1254,7 @@ DbgLv(1) << "solve_sim_2: timestate file does not exist" << tmst_fpath << dset->
             }
 
             US_SimCache::Sim sim;
-            QByteArray       simkey = simulate( model, dset, edata, sim );
+            QByteArray       simkey = simulate( model, dset, edata, sim, bfg, csD );
             US_SimCache::Sim rawsim = sim; // As simulated, for cache (shared)
 #if 0
 int nsc=simdat.scanCount();
@@ -1374,8 +1399,12 @@ DbgLv(1)<<" Special case of custom grid";
 
             US_Math2::data_correction( avtemp, sd );
 
-            model.components[ 0 ].s   /= sd.s20w_correction;
-            model.components[ 0 ].D   /= sd.D20w_correction;
+            if ( !use_cosed_20w_input( dset ) )
+            { // Convert to experimental space (ASTFVM applies buffer density/viscosity
+               //  internally only for co-sedimenting buffers)
+               model.components[0].s /= sd.s20w_correction;
+               model.components[0].D /= sd.D20w_correction;
+            }
 
             // (simulate() initializes the simulation with the experiment's
             //  grid, unless it comes from the cache)
@@ -1424,7 +1453,7 @@ DbgLv(1) << "solve_sim_3: timestate file does not exist" << tmst_fpath << dset->
             }
 
             US_SimCache::Sim sim;
-            QByteArray       simkey = simulate( model, dset, edata, sim );
+            QByteArray       simkey = simulate( model, dset, edata, sim, bfg, csD );
             US_SimCache::Sim rawsim = sim; // As simulated, for cache (shared)
             if ( abort )
             {
@@ -1778,7 +1807,10 @@ if( lim_offs>1&&(thrnrank==1||thrnrank==11) )
 
             for ( int jx = sim_ix; jx < sim_lx; jx++ )
             {
-               simcache->store_sim( simkeys[jx], rawsims[jx], true );
+               if ( !simkeys[jx].isEmpty() )
+               {
+                  simcache->store_sim( simkeys[jx], rawsims[jx], true );
+               }
             }
          }
 if(soluval>1.0)
@@ -2387,7 +2419,10 @@ bool US_SolveSim::calc_variance_normal( int offset, int dataset_count, Simulatio
    {
       const DataSet* dset = data_sets[ee];
 
-      if ( dset->solute_type != 0 || dset->simparams.tsobj == nullptr || dset->simparams.sim_speed_prof.count() < 1 )
+      // calc_variance_normal only supports the US_Astfem_RSA path; ASTFVM
+      //  (including co-sedimenting buffers and gradients) goes through calc_residuals
+      if ( dset->solute_type != 0 || dset->simparams.tsobj == nullptr || dset->simparams.sim_speed_prof.count() < 1 ||
+           dset->simparams.meshType == US_SimulationParameters::ASTFVM )
       {
          return false;
       }
@@ -2684,7 +2719,10 @@ bool US_SolveSim::calc_variance_normal( int offset, int dataset_count, Simulatio
          {
             for ( int kd = 0; kd < dataset_count; kd++ )
             {
-               simcache->store_sim( simkeys[kd * nsolutes + cc], sims[kd * nsolutes + cc], true );
+               if ( !simkeys[kd * nsolutes + cc].isEmpty() )
+               {
+                  simcache->store_sim( simkeys[kd * nsolutes + cc], sims[kd * nsolutes + cc], true );
+               }
             }
          }
       }
@@ -2700,15 +2738,20 @@ bool US_SolveSim::calc_variance_normal( int offset, int dataset_count, Simulatio
 //  nothing after the simulation in calc_residuals may depend on them.
 //  With simfloat the simulation is in float form (rounded), shared with any
 //  cache in float mode:  neither a hit nor a store copies its readings.
-QByteArray US_SolveSim::simulate( US_Model& model, DataSet* dset, US_DataIO::EditedData* edata, US_SimCache::Sim& sim )
+QByteArray US_SolveSim::simulate( US_Model&                          model,
+                                  DataSet*                           dset,
+                                  US_DataIO::EditedData*             edata,
+                                  US_SimCache::Sim&                  sim,
+                                  US_Math_BF::Band_Forming_Gradient* bfg,
+                                  US_LammAstfvm::CosedData*          csD )
 {
    QByteArray simkey;
 
-   if ( simcache != 0 )
+   if ( simcache != nullptr )
    {
       // Data set key, renewed if the simulator changed the parameters
       const SIMPARAMS& sparms = dset->simparams;
-      DsetKey*         dskey  = 0;
+      DsetKey*         dskey  = nullptr;
 
       for ( int kk = 0; kk < dskeys.size(); kk++ )
       {
@@ -2719,7 +2762,7 @@ QByteArray US_SolveSim::simulate( US_Model& model, DataSet* dset, US_DataIO::Edi
          }
       }
 
-      if ( dskey == 0 )
+      if ( dskey == nullptr )
       {
          dskeys << DsetKey();
          dskey        = &dskeys.last();
@@ -2734,7 +2777,7 @@ QByteArray US_SolveSim::simulate( US_Model& model, DataSet* dset, US_DataIO::Edi
          dskey->nspeeds   = sparms.speed_step.size();
          dskey->nsimprofs = sparms.sim_speed_prof.size();
          dskey->sim       = sparms.sim;
-         dskey->key       = simcache->dataset_key_memo( sparms, *edata );
+         dskey->key       = simcache->dataset_key_memo( sparms, *edata, &dset->solution_rec.buffer );
       }
 
       simkey = US_SimCache::sim_key( dskey->key, model.components[0] );
@@ -2749,15 +2792,28 @@ QByteArray US_SolveSim::simulate( US_Model& model, DataSet* dset, US_DataIO::Edi
    US_DataIO::RawData simdat;
    US_AstfemMath::initSimData( simdat, *edata, 0.0 );
 
-   US_Astfem_RSA astfem_rsa( model, dset->simparams );
+   int rc = 0;
 
-   astfem_rsa.set_debug_flag( dbg_level );
+   if ( dset->simparams.meshType != US_SimulationParameters::ASTFVM )
+   {
+      US_Astfem_RSA astfem_rsa( model, dset->simparams );
 
-   const int rc = astfem_rsa.calculate( simdat );
+      astfem_rsa.set_debug_flag( dbg_level );
 
-   if ( rc < 0 )
-   { // A failed solve leaves the simulation unusable (all zero):  neither
-      //  cache it nor fit with it.  Stop the work and flag the failure.
+      rc = astfem_rsa.calculate( simdat );
+   }
+   else
+   {
+      US_LammAstfvm astfvm( model, dset->simparams );
+
+      astfvm.set_buffer( dset->solution_rec.buffer, bfg, csD );
+
+      rc = astfvm.calculate( simdat );
+   }
+
+   if ( rc != 0 )
+   { // A failed or stopped solve leaves the simulation unusable (all zero):
+      //  neither cache it nor fit with it.  Stop the work and flag the failure.
       DbgLv( 0 ) << "US_SolveSim::simulate: w" << thrnrank << "the simulation failed (" << rc << ") -- stopping the fit";
       sim_failed.store( true, std::memory_order_relaxed );
       abort.store( true, std::memory_order_relaxed );
@@ -2768,7 +2824,7 @@ QByteArray US_SolveSim::simulate( US_Model& model, DataSet* dset, US_DataIO::Edi
    //  it) or double form (shared)
    sim = US_SimCache::Sim::from_raw( simdat, simfloat );
 
-   if ( simcache != 0 && rc == 0 )
+   if ( simcache != nullptr )
    {
       simcache->store_sim( simkey, sim, false );
    }
