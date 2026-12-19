@@ -1580,9 +1580,9 @@ void US_FitMeniscus::handle_failed_refit()
    const QString reason       = fail_reason;
    const bool    can_go_back  = accepted_order >= sb_order->minimum() && accepted_order != failed_order;
 
-   QMessageBox mb( this );
+   QMessageBox   mb( this );
    mb.setIcon( QMessageBox::Warning );
-   mb.setWindowTitle( tr( "FITMEN: %1" ).arg( triple_information[ "triple_name" ] ) );
+   mb.setWindowTitle( tr( "FITMEN: %1" ).arg( triple_information["triple_name"] ) );
    mb.setText( tr( "Warning:\n"
                    "The fit with Fit Order %1 failed.\n"
                    "You can go back and choose another fit order, or stop\n"
@@ -1593,8 +1593,7 @@ void US_FitMeniscus::handle_failed_refit()
                              .arg( reason ) );
    mb.setWindowFlags( mb.windowFlags() | Qt::CustomizeWindowHint | Qt::WindowTitleHint );
 
-   QPushButton* btn_back = mb.addButton( can_go_back ? tr( "Change fit order" ) : tr( "Keep window" ),
-                                         QMessageBox::AcceptRole );
+   QPushButton* btn_back = mb.addButton( can_go_back ? tr( "Change fit order" ) : tr( "Keep window" ), QMessageBox::AcceptRole );
    QPushButton* btn_stop = mb.addButton( tr( "Stop" ), QMessageBox::DestructiveRole );
    mb.setDefaultButton( btn_back );
    mb.setEscapeButton( btn_back ); // Esc must never stop the triple
@@ -1618,9 +1617,8 @@ void US_FitMeniscus::handle_failed_refit()
 
    plot_data(); // refit at the restored order (no prompt: this order was accepted before)
 
-   le_status->setText( tr( "Fit Order %1 failed; showing Fit Order %2. Choose another fit order." )
-                          .arg( failed_order )
-                          .arg( sb_order->value() ) );
+   le_status->setText(
+      tr( "Fit Order %1 failed; showing Fit Order %2. Choose another fit order." ).arg( failed_order ).arg( sb_order->value() ) );
 }
 
 // GMP: forget a failed fit after the user chose to change the fit order
