@@ -8324,10 +8324,10 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
       }
       else
       {
-	      performed_by = performed_by_time;
+         performed_by = performed_by_time;
 	      when         = "N/A";
-	    }
-	  html_assembled += tr(			       
+      }
+     html_assembled += tr(			       
 			       "<tr>"
 			       "<td> Channel:  %1, </td>"
 			       "<td>           %2, </td>"
