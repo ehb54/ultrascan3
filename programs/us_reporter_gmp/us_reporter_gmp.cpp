@@ -8319,11 +8319,11 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
       QString     performed_by, when;
       if ( performed_by_time.contains( ";" ) )
       {
-         performed_by      = performed_by_time.split(";")[0];
-	      when              = performed_by_time.split(";")[1];
+         performed_by = performed_by_time.split( ";" )[0];
+         when         = performed_by_time.split( ";" )[1];
       }
-     else
-	    {
+      else
+      {
 	      performed_by = performed_by_time;
 	      when         = "N/A";
 	    }
