@@ -8325,22 +8325,20 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
       else
       {
          performed_by = performed_by_time;
-	      when         = "N/A";
+         when         = "N/A";
       }
-     html_assembled += tr(			       
-			       "<tr>"
-			       "<td> Channel:  %1, </td>"
-			       "<td>           %2, </td>"
-			       "<td> by:       %3, </td>"
-			       "<td> at:       %4  (UTC)</td>"
-			       "</tr>"
-						       )
-	    .arg( mfa.key()   )     //1
-	    .arg( pos )             //2
-	    .arg( performed_by )    //3
-	    .arg( when )            //4
-	    ;
-	}
+      html_assembled += tr( "<tr>"
+                            "<td> Channel:  %1, </td>"
+                            "<td>           %2, </td>"
+                            "<td> by:       %3, </td>"
+                            "<td> at:       %4  (UTC)</td>"
+                            "</tr>" )
+                           .arg( mfa.key() )    //1
+                           .arg( pos )          //2
+                           .arg( performed_by ) //3
+                           .arg( when )         //4
+         ;
+   }
       
       html_assembled += tr( "</table>" );
 
