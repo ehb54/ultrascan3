@@ -118,39 +118,39 @@ class US_EqMath : public QObject
         QVector< double* >  m_dlncr2;   //!< Matrix of dlncr2 values.
         QVector< double* >  m_lncr2;    //!< Matrix of lncr2 values.
 
-        double*             d_jacobi;   //!< Data array of Jacobian values.
-        double*             d_info;     //!< Data array of information values.
-        double*             d_LLtrns;   //!< Data array of LL transpose values.
-        double*             d_dcr2;     //!< Data array of dcr2 values.
-        double*             d_dlncr2;   //!< Data array of dlncr2 values.
-        double*             d_lncr2;    //!< Data array of lncr2 values.
+        double*                             d_jacobi = nullptr; //!< Data array of Jacobian values.
+        double*                             d_info   = nullptr; //!< Data array of information values.
+        double*                             d_LLtrns = nullptr; //!< Data array of LL transpose values.
+        double*                             d_dcr2   = nullptr; //!< Data array of dcr2 values.
+        double*                             d_dlncr2 = nullptr; //!< Data array of dlncr2 values.
+        double*                             d_lncr2  = nullptr; //!< Data array of lncr2 values.
 
-        int*                setpts;     //!< Array of set points.
-        int*                setlpts;    //!< Array of set log points.
-        double*             y_raw;      //!< Array of raw Y values.
-        double*             y_guess;    //!< Array of guess Y values.
-        double*             y_delta;    //!< Array of delta Y values.
-        double*             BB;         //!< Array of B values.
-        double*             guess;      //!< Array of guess values.
-        double*             tguess;     //!< Array of test guess values.
-        double**            jacobian;   //!< Array of Jacobian matrix values.
-        double**            info;       //!< Array of information matrix values.
-        double**            LLtr;       //!< Array of LL transpose matrix values.
-        double**            dcr2;       //!< Array of dcr2 matrix values.
-        double**            dlncr2;     //!< Array of dlncr2 matrix values.
-        double**            lncr2;      //!< Array of lncr2 matrix values.
+        int*                                setpts   = nullptr; //!< Array of set points.
+        int*                                setlpts  = nullptr; //!< Array of set log points.
+        double*                             y_raw    = nullptr; //!< Array of raw Y values.
+        double*                             y_guess  = nullptr; //!< Array of guess Y values.
+        double*                             y_delta  = nullptr; //!< Array of delta Y values.
+        double*                             BB       = nullptr; //!< Array of B values.
+        double*                             guess    = nullptr; //!< Array of guess values.
+        double*                             tguess   = nullptr; //!< Array of test guess values.
+        double**                            jacobian = nullptr; //!< Array of Jacobian matrix values.
+        double**                            info     = nullptr; //!< Array of information matrix values.
+        double**                            LLtr     = nullptr; //!< Array of LL transpose matrix values.
+        double**                            dcr2     = nullptr; //!< Array of dcr2 matrix values.
+        double**                            dlncr2   = nullptr; //!< Array of dlncr2 matrix values.
+        double**                            lncr2    = nullptr; //!< Array of lncr2 matrix values.
 
         int      dbg_level;    //!< Debug level.
-        int      modelx;       //!< Model type index.
-        int      nlsmeth;      //!< NLS method index.
-        int      ntpts;        //!< Number of total points.
-        int      ndsets;       //!< Number of data sets.
-        int      nfpars;       //!< Number of fit parameters.
-        int      ffitx;        //!< First fit scan index.
-        int      nspts;        //!< Number of set points.
-        int      nslpts;       //!< Number of set log points.
+        int                                 modelx  = 0;  //!< Model type index.
+        int                                 nlsmeth = 0;  //!< NLS method index.
+        int                                 ntpts   = 0;  //!< Number of total points.
+        int                                 ndsets  = 0;  //!< Number of data sets.
+        int                                 nfpars  = 0;  //!< Number of fit parameters.
+        int                                 ffitx   = 0;  //!< First fit scan index.
+        int                                 nspts   = 0;  //!< Number of set points.
+        int                                 nslpts  = 0;  //!< Number of set log points.
 
-    private slots:
+     private slots:
         //! \brief Perform Cholesky decomposition of order 2.
         //! \param matrix The matrix to decompose.
         //! \return True if successful, false otherwise.
