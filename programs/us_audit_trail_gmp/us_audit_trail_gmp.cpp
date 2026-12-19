@@ -1199,9 +1199,9 @@ QList<QStringList> US_auditTrailGMP::editProfileEntries( const QString&         
    // edit profiles are all the same are listed as ONE entry "Channel: 2 / A", as in the GMP report. A channel whose
    // triples differ keeps one entry per triple, so that no difference is hidden.
    {
-      const QString               prefix = tr( "Channel: " );
-      QMap<QString, QStringList>  channel_values; // channel -> value texts of its triples, joined
-      QStringList                 chan_of;        // per entry: its channel ("2 / A"), or empty
+      const QString              prefix = tr( "Channel: " );
+      QMap<QString, QStringList> channel_values; // channel -> value texts of its triples, joined
+      QStringList                chan_of;        // per entry: its channel ("2 / A"), or empty
 
       for ( const QStringList& ee : entries )
       {

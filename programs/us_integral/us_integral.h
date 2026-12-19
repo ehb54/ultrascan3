@@ -78,7 +78,7 @@ class US_Integral : public US_Widgets
         //! \brief Set display names for the legend entries (GMP report): maps a species'
         //!        model description (as the legend would show it) to the text shown instead.
         //! \param names Raw legend text -> display text; labels not in the map are unchanged.
-        void set_display_names( const QMap<QString, QString>& names )
+        void     set_display_names( const QMap<QString, QString>& names )
         {
            display_names.clear();
 

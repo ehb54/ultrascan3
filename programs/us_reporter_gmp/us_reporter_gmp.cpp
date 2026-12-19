@@ -4546,7 +4546,7 @@ QMap<QString, QString> US_ReporterGMP::velmwl_species_display_names( const QStri
 
    // Analytes of the channel's solution in the run protocol. A VELOCITY-MWL channel has no ABDE "MWL deconvolution"
    // option, so that condition is switched off (false).
-   QString tag = chan_tag;
+   QString                tag = chan_tag;
    tag.remove( " / " );
    tag.remove( ' ' );
 
@@ -7864,9 +7864,9 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
                texts << tr( "<tr><td style=\"padding-left:30px\"> Selected Meniscus: %1 cm</td></tr>"
                             "<tr><td style=\"padding-left:30px\"> Left Data Range Limit: %2 cm</td></tr>"
                             "<tr><td style=\"padding-left:30px\"> Right Data Range Limit: %3 cm</td></tr>" )
-                          .arg( QString::number( ev.meniscus, 'f', 3 ) )
-                          .arg( QString::number( ev.rangeLeft, 'f', 3 ) )
-                          .arg( QString::number( ev.rangeRight, 'f', 3 ) );
+                           .arg( QString::number( ev.meniscus, 'f', 3 ) )
+                           .arg( QString::number( ev.rangeLeft, 'f', 3 ) )
+                           .arg( QString::number( ev.rangeRight, 'f', 3 ) );
             }
             else
             {
@@ -8311,15 +8311,14 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
       QMap < QString, QString >::iterator mfa;
       for ( mfa = analysis_status_map.begin(); mfa != analysis_status_map.end(); ++mfa )
 	{
-	  
-	  QString     mfa_value         = mfa.value();
-	  QStringList mfa_parts         = mfa_value.split( ", by" );
-	  QString     pos               = mfa_parts[0];
-	  QString     performed_by_time = mfa_parts.size() > 1 ? mfa_parts[1] : QString( "N/A" );
+      QString     mfa_value         = mfa.value();
+      QStringList mfa_parts         = mfa_value.split( ", by" );
+      QString     pos               = mfa_parts[0];
+      QString     performed_by_time = mfa_parts.size() > 1 ? mfa_parts[1] : QString( "N/A" );
 
-	  QString performed_by, when;
-	  if ( performed_by_time.contains(";") )
-	    {
+      QString     performed_by, when;
+      if ( performed_by_time.contains( ";" ) )
+      {
 	      performed_by      = performed_by_time.split(";")[0];
 	      when              = performed_by_time.split(";")[1];  
 	    }
@@ -8396,10 +8395,9 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
 
          // Manual FITMEN: the fit failed after the user changed the Fit Order and the user chose to stop
          // (marker written by US_FitMeniscus::handle_failed_refit())
-         const bool user_stopped_refit =
-            ( ftype == "NAN" && !cAP2.job3auto && details.contains( ", user chose to stop:" ) );
+         const bool user_stopped_refit = ( ftype == "NAN" && !cAP2.job3auto && details.contains( ", user chose to stop:" ) );
 
-         QString type_descr;
+         QString    type_descr;
          if ( user_stopped_refit )
          {
             type_descr = "Bad fit after a change of the Fit Order: no usable position";
