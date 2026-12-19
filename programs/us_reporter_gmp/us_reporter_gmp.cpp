@@ -8247,7 +8247,7 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
                            .arg( when )         //4
          ;
    }
-      
+
       html_assembled += tr( "</table>" );
 
       if ( fitmen_failed_found )
