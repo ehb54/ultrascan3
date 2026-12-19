@@ -48,6 +48,8 @@ on:
       - '.github/workflows/somo-module-tests.yml'
   workflow_dispatch:
 
+permissions: {}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name || github.run_id }}
   cancel-in-progress: true
@@ -56,9 +58,11 @@ jobs:
   perceiver:
     name: perceiver unit tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Run perceiver unit tests
         working-directory: us_somo/develop/perceiver
@@ -86,9 +90,11 @@ jobs:
   grpy:
     name: grpy module tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Compiles the module at -std=gnu++11 -- the standard SOMO itself builds it with, since
       # Qt5 is still supported -- and runs the shell-reduction and exposure tests.
