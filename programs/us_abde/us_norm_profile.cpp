@@ -866,7 +866,7 @@ QMap<QString, QString> US_Norm_Profile::get_channels_analytes_mwl_abde( US_RunPr
 
            analytes_buffer_map["Buffer:"] = b_name;
         }
-       }
+     }
    }
     }
 
