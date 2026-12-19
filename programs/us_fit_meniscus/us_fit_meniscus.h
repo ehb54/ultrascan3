@@ -187,7 +187,8 @@ class US_FitMeniscus : public US_Widgets
         double                            fit_range_min;    //!< Lower end of the radial range of the 2DSA-FM models.
         double                            fit_range_max;    //!< Upper end of the radial range of the 2DSA-FM models.
         bool                              fit_check_pending; //!< A deferred check_fit_result() is queued (GMP).
-        US_FitMeniscusTable::RefitMonitor refit_monitor;     //!< Once-per-refit decision of the GMP result check.
+        US_FitMeniscusTable::RefitMonitor refit_monitor;     //!< Decision of the GMP result check, for the first fit and each refit.
+        int                               accepted_order;    //!< GMP: Fit Order of the last usable fit (0: none yet); a failed refit goes back to it.
 
         double dy_global; //!< Global Y value.
         double miny_global; //!< Global minimum Y value.
@@ -209,6 +210,12 @@ class US_FitMeniscus : public US_Widgets
 
         //! \brief Queue ONE deferred check_fit_result() (GMP only): used after the first fit and after every refit.
         void schedule_fit_check();
+
+        //! \brief GMP: a refit failed. Ask: change the fit order (back to the last usable one) or stop the triple.
+        void handle_failed_refit();
+
+        //! \brief GMP: forget the failed fit (after the user chose to change the fit order).
+        void clear_bad_fit();
 
      private slots:
         //! \brief Evaluate the result of the latest fit (GMP): at startup and after each refit (Fit Order change).

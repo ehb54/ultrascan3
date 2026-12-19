@@ -36,6 +36,7 @@ US_FitMeniscus::US_FitMeniscus( QMap<QString, QString> triple_info_map ) : US_Wi
   fail_reason.clear();
   fit_out_of_range  = false;
   fit_check_pending = false;
+  accepted_order    = 0;
   fit_range_min     = 0.0;
   fit_range_max     = 0.0;
 
@@ -348,6 +349,12 @@ DbgLv(1) << "Main: BB";
    // (out-of-range => Continue/Stop dialog). NaN at this point is flagged synchronously via bad_men_vals and
    // handled by the caller; a failed fit after a later change of Fit Order is reported by check_fit_result().
    refit_monitor.start( bad_men_vals );
+
+   if ( !bad_men_vals && !no_fm_data && !fit_out_of_range )
+   {
+      accepted_order = sb_order->value(); // usable fit: a failed refit can go back to this order
+   }
+
    schedule_fit_check();
 }
 
@@ -361,6 +368,7 @@ US_FitMeniscus::US_FitMeniscus() : US_Widgets()
    fail_reason.clear();
    fit_out_of_range  = false;
    fit_check_pending = false;
+   accepted_order    = 0;
    fit_range_min     = 0.0;
    fit_range_max     = 0.0;
 
@@ -660,7 +668,7 @@ void US_FitMeniscus::plot_data( void )
 {
    if ( auto_mode && bad_men_vals )
    {
-      return; // GMP: a failed fit is final for this triple; no refit (Update Edit is blocked, triple is stopped)
+      return; // GMP: failed fit: no refit until the user has answered (change fit order / Stop); Update Edit is blocked
    }
 
    if ( v_meni.count() < 1 && te_data->e->toPlainText().length() > 20 )
@@ -1405,7 +1413,7 @@ void US_FitMeniscus::flag_bad_fit( const QString& type, const QString& reason )
    if ( auto_mode )
    {
       pb_update->setEnabled( false ); // nothing can be accepted from a failed fit
-      schedule_fit_check();           // after the caller's own check: report a failure of a refit once
+      schedule_fit_check();           // after the caller's own check: a failure of a refit asks the user
    }
 }
 
@@ -1477,7 +1485,7 @@ void US_FitMeniscus::stop_triple( const QString& type, const QString& reason )
    triple_information["failed"]      = reason;
    triple_information["failed_type"] = type;
 
-   refit_monitor.finish(); // reported: no further signal for this window
+   refit_monitor.finish(); // stopped: the cancellation signal is emitted once, nothing more for this window
    pb_update->setEnabled( false );
 
    QMap<QString, QString> info = triple_information; // copy: window may go away on close()
@@ -1491,8 +1499,8 @@ void US_FitMeniscus::check_fit_result()
    fit_check_pending = false;
 
    // At startup, NaN / no data are handled synchronously by the caller via bad_men_vals / no_fm_data.
-   // After a refit (Fit Order changed) the caller does not look again: a failed fit stops the triple here
-   // (once), a finite extrapolation outside of the range asks the user again.
+   // After a refit (Fit Order changed) the caller does not look again: a failed fit asks the user (change the
+   // fit order / Stop the triple), a finite extrapolation outside of the range asks the user again.
    if ( !auto_mode || no_fm_data )
    {
       return;
@@ -1501,14 +1509,23 @@ void US_FitMeniscus::check_fit_result()
    switch ( refit_monitor.evaluate( bad_men_vals, fit_out_of_range ) )
    {
       case US_FitMeniscusTable::RefitMonitor::NOTHING:
+         if ( !bad_men_vals )
+         {
+            accepted_order = sb_order->value(); // usable fit within the range
+         }
          return;
 
-      case US_FitMeniscusTable::RefitMonitor::STOP_TRIPLE:
-         stop_triple( fail_type.isEmpty() ? QString( "nan" ) : fail_type, fail_reason );
+      case US_FitMeniscusTable::RefitMonitor::ASK_FAILED:
+         handle_failed_refit();
          return;
 
       case US_FitMeniscusTable::RefitMonitor::ASK_RANGE:
          break;
+   }
+
+   if ( sb_order->value() == accepted_order )
+   {
+      return; // back at an order whose result the user has already accepted (e.g. after a failed refit)
    }
 
    QString     what = bott_fit ? tr( "bottom" ) : tr( "meniscus" );
@@ -1546,10 +1563,73 @@ void US_FitMeniscus::check_fit_result()
       return;
    }
 
+   accepted_order = sb_order->value(); // Continue: this order is the one to go back to
+
    le_status->setText( tr( "Select a %1 position within the range ( %2 - %3 ) and use Update Edit" )
                           .arg( what )
                           .arg( fit_range_min, 0, 'f', 5 )
                           .arg( fit_range_max, 0, 'f', 5 ) );
+}
+
+// GMP: a refit (Fit Order changed in the open window) failed: the user can go back and choose another
+// fit order, or stop the triple (which cancels the scheduled jobs of the triple, and of the channel for MWL)
+void US_FitMeniscus::handle_failed_refit()
+{
+   const int     failed_order = sb_order->value();
+   const QString type         = fail_type.isEmpty() ? QString( "nan" ) : fail_type;
+   const QString reason       = fail_reason;
+   const bool    can_go_back  = accepted_order >= sb_order->minimum() && accepted_order != failed_order;
+
+   QMessageBox mb( this );
+   mb.setIcon( QMessageBox::Warning );
+   mb.setWindowTitle( tr( "FITMEN: %1" ).arg( triple_information[ "triple_name" ] ) );
+   mb.setText( tr( "Warning:\n"
+                   "The fit with Fit Order %1 failed.\n"
+                   "You can go back and choose another fit order, or stop\n"
+                   "processing this triple." )
+                  .arg( failed_order ) );
+   mb.setInformativeText( tr( "%1\n\n\"Stop\" cancels all scheduled jobs for this triple (for a multi-wavelength\n"
+                              "analysis also for the other triples of the channel)." )
+                             .arg( reason ) );
+   mb.setWindowFlags( mb.windowFlags() | Qt::CustomizeWindowHint | Qt::WindowTitleHint );
+
+   QPushButton* btn_back = mb.addButton( can_go_back ? tr( "Change fit order" ) : tr( "Keep window" ),
+                                         QMessageBox::AcceptRole );
+   QPushButton* btn_stop = mb.addButton( tr( "Stop" ), QMessageBox::DestructiveRole );
+   mb.setDefaultButton( btn_back );
+   mb.setEscapeButton( btn_back ); // Esc must never stop the triple
+   mb.exec();
+
+   if ( mb.clickedButton() == btn_stop )
+   {
+      stop_triple( type, reason );
+      return;
+   }
+
+   clear_bad_fit();
+
+   if ( can_go_back )
+   { // restore the last usable fit; the user then chooses another order
+      QSignalBlocker blocker( sb_order );
+      sb_order->setValue( accepted_order );
+   }
+
+   plot_data(); // refit at the restored order (no prompt: this order was accepted before)
+
+   le_status->setText( tr( "Fit Order %1 failed; showing Fit Order %2. Choose another fit order." )
+                          .arg( failed_order )
+                          .arg( sb_order->value() ) );
+}
+
+// GMP: forget a failed fit after the user chose to change the fit order
+void US_FitMeniscus::clear_bad_fit()
+{
+   bad_men_vals = false;
+   fail_type.clear();
+   fail_reason.clear();
+   triple_information.remove( "failed" );
+   triple_information.remove( "failed_type" );
+   pb_update->setEnabled( true );
 }
 
 // Update an edit file with a new meniscus and/or bottom radius value

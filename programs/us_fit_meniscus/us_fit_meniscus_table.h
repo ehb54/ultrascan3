@@ -259,8 +259,8 @@ inline bool second_order_has_minimum( double c2 )
 //!
 //! The first evaluation of a window happens after the caller has looked at the result of the constructor
 //! (bad fit => the caller has already handled it).  Every later evaluation follows a refit made in the open window
-//! (Fit Order changed): a failed fit stops the triple ONCE (and every later evaluation does nothing), a finite
-//! extrapolation outside the fitted range asks the user again, for each refit.
+//! (Fit Order changed): a failed fit asks the user (go back to a usable order, or stop the triple), a finite
+//! extrapolation outside the fitted range asks the user again, for each refit.  Only stopping the triple is final.
 //! No Qt: can be unit-tested without the GUI.
 class RefitMonitor
 {
@@ -269,7 +269,7 @@ class RefitMonitor
       enum Action
       {
          NOTHING,     //!< Nothing (result is fine, or already handled).
-         STOP_TRIPLE, //!< The fit failed after the caller checked: block Update Edit and emit the cancellation signal.
+         ASK_FAILED,  //!< A refit failed (after the caller checked): offer "change fit order" / Stop; Update Edit stays blocked.
          ASK_RANGE    //!< The fit is outside of the fitted range: offer Continue / Stop.
       };
 
@@ -297,20 +297,25 @@ class RefitMonitor
 
          if ( bad )
          {
-            m_finished = true; // a failed fit is final: signalled once
-            return m_caller_handled_bad ? NOTHING : STOP_TRIPLE;
+            if ( m_caller_handled_bad )
+            {
+               m_finished = true; // the failure at startup belongs to the caller
+               return NOTHING;
+            }
+
+            return ASK_FAILED; // the user can go back to a usable fit order: not final until Stop
          }
 
          return out_of_range ? ASK_RANGE : NOTHING;
       }
 
-      //! \brief The triple has been stopped (signal emitted): nothing more to report.
+      //! \brief The triple has been stopped (cancellation signal emitted): nothing more to report.
       void finish()
       {
          m_finished = true;
       }
 
-      //! \return True once the triple has been stopped or a failed fit has been reported.
+      //! \return True once the triple has been stopped (or the caller took over a failure at startup).
       bool finished() const
       {
          return m_finished;
