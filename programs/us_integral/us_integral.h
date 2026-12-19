@@ -80,7 +80,12 @@ class US_Integral : public US_Widgets
         //! \param names Raw legend text -> display text; labels not in the map are unchanged.
         void set_display_names( const QMap<QString, QString>& names )
         {
-           display_names = names;
+           display_names.clear();
+
+           for ( auto it = names.constBegin(); it != names.constEnd(); ++it )
+           { // keys compared trimmed: a model description may carry blanks that the legend label does not
+              display_names[it.key().trimmed()] = it.value();
+           }
         }
 
         //! \brief Pointer to the plot (for saving image in report)
