@@ -268,9 +268,9 @@ class RefitMonitor
       //! What the window has to do.
       enum Action
       {
-         NOTHING,     //!< Nothing (result is fine, or already handled).
-         ASK_FAILED,  //!< A refit failed (after the caller checked): offer "change fit order" / Stop; Update Edit stays blocked.
-         ASK_RANGE    //!< The fit is outside of the fitted range: offer Continue / Stop.
+         NOTHING,    //!< Nothing (result is fine, or already handled).
+         ASK_FAILED, //!< A refit failed (after the caller checked): offer "change fit order" / Stop; Update Edit stays blocked.
+         ASK_RANGE   //!< The fit is outside of the fitted range: offer Continue / Stop.
       };
 
       RefitMonitor() : m_caller_handled_bad( false ), m_finished( false )
