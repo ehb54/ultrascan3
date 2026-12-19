@@ -358,15 +358,19 @@ class US_FitMeniscusTableTest : public QObject
          QCOMPARE( p.meni.size(), 12 );
       }
 
-      void refitToFailedFitStopsOnce()
+      void refitToFailedFitAsksEachTimeUntilStop()
       {
          RefitMonitor mon;
-         mon.start( false );                                                 // valid fit at startup
-         QCOMPARE( mon.evaluate( false, false ), RefitMonitor::NOTHING );    // order 2
-         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::STOP_TRIPLE ); // order 9: failed fit
+         mon.start( false );                                                // valid fit at startup
+         QCOMPARE( mon.evaluate( false, false ), RefitMonitor::NOTHING );   // order 2
+         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::ASK_FAILED ); // order 9: failed fit
+         QVERIFY( !mon.finished() );                                        // not final: the user can change the order
+         QCOMPARE( mon.evaluate( false, false ), RefitMonitor::NOTHING );   // back at a usable order
+         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::ASK_FAILED ); // order 4 or 5: asks again
+         mon.finish();                                                      // Stop: the signal is emitted once
          QVERIFY( mon.finished() );
-         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::NOTHING ); // signalled once
-         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::NOTHING ); // a failure is final
+         QCOMPARE( mon.evaluate( true, false ), RefitMonitor::NOTHING );
+         QCOMPARE( mon.evaluate( false, true ), RefitMonitor::NOTHING );
       }
 
       void refitToExtrapolationAsksEachTime()

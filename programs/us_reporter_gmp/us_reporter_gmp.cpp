@@ -4537,6 +4537,48 @@ int US_ReporterGMP::load_velmwl_models( const QString& chan_tag, QList<US_Model>
    return models.size();
 }
 
+// VELOCITY-MWL: the species' model descriptions are sanitized analyte names ("- AAV_capsid_-_empty_VP1_..."). Where
+// such a name matches an analyte of the channel in the run protocol, show the analyte's own description instead
+// (as ABDE does); species without a match keep their name. Maps raw name -> display name.
+QMap<QString, QString> US_ReporterGMP::velmwl_species_display_names( const QString& chan_tag, const QList<US_Model>& models )
+{
+   QMap<QString, QString> names;
+
+   // Analytes of the channel's solution in the run protocol. A VELOCITY-MWL channel has no ABDE "MWL deconvolution"
+   // option, so that condition is switched off (false).
+   QString tag = chan_tag;
+   tag.remove( " / " );
+   tag.remove( ' ' );
+
+   QMap<QString, QString> pretty = US_Norm_Profile::get_channels_analytes_mwl_abde( currProto, tag, false );
+
+   if ( pretty.isEmpty() )
+   {
+      return names;
+   }
+
+   for ( int im = 0; im < models.size(); ++im )
+   {
+      const QString raw = models[im].dataDescrip;
+      QString       key = raw.trimmed();
+
+      if ( key.startsWith( "-" ) )
+      {
+         key = key.mid( 1 ).trimmed(); // description has the form "- <name>"
+      }
+
+      const QString disp = prettify_abde_sample_name( pretty, key );
+
+      if ( disp != key )
+      {
+         names[raw] = disp;
+      }
+   }
+
+   qDebug() << "[VEL-MWL] species display names, channel" << chan_tag << "--" << names;
+   return names;
+}
+
 // VELOCITY-MWL: header of the section, same as ABDE's with own title
 QString US_ReporterGMP::html_header_velmwl( QString title, QString runName, QString chanName )
 {
@@ -4575,11 +4617,15 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
    }
    mstr += indent( 2 ) + "</table>\n";
 
+   const QMap<QString, QString> sp_names = velmwl_species_display_names( chan_tag, models );
+   auto                         sp_label = [&sp_names]( const US_Model& mdl )
+   { return sp_names.value( mdl.dataDescrip, mdl.dataDescrip ).toHtmlEscaped(); };
+
    // Species (deconvolved) whose models are used
    mstr += "\n" + indent( 2 ) + tr( "<h3>Deconvolved Species (Models Used):</h3>\n" ) + indent( 2 ) + "<table>\n";
    for ( int im = 0; im < models.size(); ++im )
    {
-      mstr += table_row( species[im] + ":", models[im].dataDescrip );
+      mstr += table_row( species[im] + ":", sp_label( models[im] ) );
    }
    mstr += indent( 2 ) + "</table>\n";
 
@@ -4605,7 +4651,7 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
                     "Signal Concentration<br>";
    for ( int im = 0; im < models.size(); ++im )
    {
-      html_d += species[im] + ": " + models[im].dataDescrip + "<br>";
+      html_d += species[im] + ": " + sp_label( models[im] ) + "<br>";
       for ( int ic = 0; ic < models[im].components.size(); ++ic )
       {
          const US_Model::SimulationComponent& sc = models[im].components[ic];
@@ -4657,7 +4703,7 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
             continue; // species not chosen for the Report
          }
 
-         QString mstr_sp = "<h4>" + species[im] + ": " + models[im].dataDescrip + " signal</h4>\n";
+         QString mstr_sp = "<h4>" + species[im] + ": " + sp_label( models[im] ) + " signal</h4>\n";
          mstr_sp += indent( 2 ) + "<table>\n";
          mstr_sp += header_trftp;
 
@@ -4813,6 +4859,8 @@ void US_ReporterGMP::process_velmwl_analysis( void )
          delete integ;
          continue;
       }
+
+      integ->set_display_names( velmwl_species_display_names( chan_tag, models ) ); // pretty names in the legends
 
       QStringList imgFiles;
       for ( int it = 0; it < todo.size(); ++it )
@@ -7708,6 +7756,7 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
          {
                QString label;  // triple or channel, shown only when there are several entries
                int     editID; // editedData ID
+               QString channel; // "cell / channel" of a triple entry (VELOCITY): triples of a channel can share one section
          };
 
          auto             db_edit = US_DBProvider::open();
@@ -7793,14 +7842,16 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
                const QStringList tp = triple.split( "." );
                entries << EditEntry{ tr( "Channel: " ) + ( tp.size() == 3 ? tp[0] + " / " + tp[1] + " / " + tp[2] : triple ),
-                                     Triple_to_ModelsDesc[triple]["eID"].toInt() };
+                                     Triple_to_ModelsDesc[triple]["eID"].toInt(),
+                                     tp.size() == 3 ? tp[0] + " / " + tp[1] : QString() };
             }
          }
 
+         // The values of every entry, as the report shows them
+         QStringList texts;
+
          for ( const EditEntry& entry : entries )
          {
-            edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( entry.label );
-
             EditProfileValues ev;
 
             if ( dbOk )
@@ -7810,17 +7861,58 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
             if ( ev.valid )
             {
-               edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Selected Meniscus: %1 cm</td></tr>"
-                                        "<tr><td style=\"padding-left:30px\"> Left Data Range Limit: %2 cm</td></tr>"
-                                        "<tr><td style=\"padding-left:30px\"> Right Data Range Limit: %3 cm</td></tr>" )
-                                       .arg( QString::number( ev.meniscus, 'f', 3 ) )
-                                       .arg( QString::number( ev.rangeLeft, 'f', 3 ) )
-                                       .arg( QString::number( ev.rangeRight, 'f', 3 ) );
+               texts << tr( "<tr><td style=\"padding-left:30px\"> Selected Meniscus: %1 cm</td></tr>"
+                            "<tr><td style=\"padding-left:30px\"> Left Data Range Limit: %2 cm</td></tr>"
+                            "<tr><td style=\"padding-left:30px\"> Right Data Range Limit: %3 cm</td></tr>" )
+                          .arg( QString::number( ev.meniscus, 'f', 3 ) )
+                          .arg( QString::number( ev.rangeLeft, 'f', 3 ) )
+                          .arg( QString::number( ev.rangeRight, 'f', 3 ) );
             }
             else
             {
-               edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Edit profile values not available</td></tr>" );
+               texts << tr( "<tr><td style=\"padding-left:30px\"> Edit profile values not available</td></tr>" );
             }
+         }
+
+         // Edits apply to all wavelengths of a channel: the triples of a channel whose edit profiles are all the
+         // same are shown as ONE section "Channel: <cell> / <channel>". A channel whose triples differ keeps one
+         // section per triple, so that no difference is hidden.
+         QMap<QString, QStringList> channel_texts;
+
+         for ( int ie = 0; ie < entries.size(); ++ie )
+         {
+            if ( !entries[ie].channel.isEmpty() )
+            {
+               channel_texts[entries[ie].channel] << texts[ie];
+            }
+         }
+
+         QSet<QString> channel_done;
+
+         for ( int ie = 0; ie < entries.size(); ++ie )
+         {
+            const QString& chan = entries[ie].channel;
+
+            if ( !chan.isEmpty() )
+            {
+               const QStringList& ct = channel_texts[chan];
+
+               if ( ct.count( ct.first() ) == ct.size() ) // all triples of the channel have the same profile
+               {
+                  if ( channel_done.contains( chan ) )
+                  {
+                     continue;
+                  }
+
+                  channel_done.insert( chan );
+                  edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> Channel: %1 </td></tr>" ).arg( chan );
+                  edit_profile_rows += texts[ie];
+                  continue;
+               }
+            }
+
+            edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( entries[ie].label );
+            edit_profile_rows += texts[ie];
          }
       }
 
@@ -8219,35 +8311,38 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
       QMap < QString, QString >::iterator mfa;
       for ( mfa = analysis_status_map.begin(); mfa != analysis_status_map.end(); ++mfa )
 	{
-      QString     mfa_value         = mfa.value();
-      QStringList mfa_parts         = mfa_value.split( ", by" );
-      QString     pos               = mfa_parts[0];
-      QString     performed_by_time = mfa_parts.size() > 1 ? mfa_parts[1] : QString( "N/A" );
+	  
+	  QString     mfa_value         = mfa.value();
+	  QStringList mfa_parts         = mfa_value.split( ", by" );
+	  QString     pos               = mfa_parts[0];
+	  QString     performed_by_time = mfa_parts.size() > 1 ? mfa_parts[1] : QString( "N/A" );
 
-      QString     performed_by, when;
-      if ( performed_by_time.contains( ";" ) )
-      {
-         performed_by = performed_by_time.split( ";" )[0];
-         when         = performed_by_time.split( ";" )[1];
-      }
-      else
-      {
-         performed_by = performed_by_time;
-         when         = "N/A";
-      }
-      html_assembled += tr( "<tr>"
-                            "<td> Channel:  %1, </td>"
-                            "<td>           %2, </td>"
-                            "<td> by:       %3, </td>"
-                            "<td> at:       %4  (UTC)</td>"
-                            "</tr>" )
-                           .arg( mfa.key() )    //1
-                           .arg( pos )          //2
-                           .arg( performed_by ) //3
-                           .arg( when )         //4
-         ;
-   }
-
+	  QString performed_by, when;
+	  if ( performed_by_time.contains(";") )
+	    {
+	      performed_by      = performed_by_time.split(";")[0];
+	      when              = performed_by_time.split(";")[1];  
+	    }
+	  else
+	    {
+	      performed_by = performed_by_time;
+	      when         = "N/A";
+	    }
+	  html_assembled += tr(			       
+			       "<tr>"
+			       "<td> Channel:  %1, </td>"
+			       "<td>           %2, </td>"
+			       "<td> by:       %3, </td>"
+			       "<td> at:       %4  (UTC)</td>"
+			       "</tr>"
+						       )
+	    .arg( mfa.key()   )     //1
+	    .arg( pos )             //2
+	    .arg( performed_by )    //3
+	    .arg( when )            //4
+	    ;
+	}
+      
       html_assembled += tr( "</table>" );
 
       if ( fitmen_failed_found )
@@ -8301,9 +8396,10 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
 
          // Manual FITMEN: the fit failed after the user changed the Fit Order and the user chose to stop
          // (marker written by US_FitMeniscus::handle_failed_refit())
-         const bool user_stopped_refit = ( ftype == "NAN" && !cAP2.job3auto && details.contains( ", user chose to stop:" ) );
+         const bool user_stopped_refit =
+            ( ftype == "NAN" && !cAP2.job3auto && details.contains( ", user chose to stop:" ) );
 
-         QString    type_descr;
+         QString type_descr;
          if ( user_stopped_refit )
          {
             type_descr = "Bad fit after a change of the Fit Order: no usable position";

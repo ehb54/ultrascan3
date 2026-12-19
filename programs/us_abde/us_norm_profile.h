@@ -44,9 +44,12 @@ class US_Norm_Profile : public US_Widgets
         //! return empty).
         //! \param proto        The run protocol to read channel/solution info from.
         //! \param abde_channame The (sanitized) channel name to look up, e.g. "3A".
+        //! \param require_abde_mwl_deconv True (default, ABDE): only a channel with several wavelengths AND the ABDE
+        //!        "MWL deconvolution" option set yields entries. False (e.g. VELOCITY-MWL, which has no such option):
+        //!        any channel with several wavelengths does.
         //! \return channel's {"Analyte #1:":pretty_name, ..., "Buffer:":pretty_name} map.
         static QMap< QString, QString > get_channels_analytes_mwl_abde(
-                US_RunProtocol& proto, QString abde_channame );
+                US_RunProtocol& proto, QString abde_channame, bool require_abde_mwl_deconv = true );
 
     signals:
         //! \brief Signal emitted when the widget is closed.

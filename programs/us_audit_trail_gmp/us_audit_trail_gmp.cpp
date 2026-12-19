@@ -1195,6 +1195,58 @@ QList<QStringList> US_auditTrailGMP::editProfileEntries( const QString&         
       entries << entry;
    }
 
+   // Edits apply to all wavelengths of a channel: the triples of a channel (VELOCITY: "Channel: 2 / A / 280") whose
+   // edit profiles are all the same are listed as ONE entry "Channel: 2 / A", as in the GMP report. A channel whose
+   // triples differ keeps one entry per triple, so that no difference is hidden.
+   {
+      const QString               prefix = tr( "Channel: " );
+      QMap<QString, QStringList>  channel_values; // channel -> value texts of its triples, joined
+      QStringList                 chan_of;        // per entry: its channel ("2 / A"), or empty
+
+      for ( const QStringList& ee : entries )
+      {
+         const QStringList parts = ee[0].mid( prefix.size() ).split( " / " );
+         const QString     chan  = ( parts.size() >= 3 ) ? parts[0] + " / " + parts[1] : QString();
+
+         chan_of << chan;
+
+         if ( !chan.isEmpty() )
+         {
+            channel_values[chan] << ( ee[1] + "|" + ee[2] + "|" + ee[3] );
+         }
+      }
+
+      QList<QStringList> collapsed;
+      QSet<QString>      channel_done;
+
+      for ( int ie = 0; ie < entries.size(); ++ie )
+      {
+         const QString& chan = chan_of[ie];
+
+         if ( !chan.isEmpty() )
+         {
+            const QStringList& cv = channel_values[chan];
+
+            if ( cv.count( cv.first() ) == cv.size() ) // all triples of the channel have the same profile
+            {
+               if ( !channel_done.contains( chan ) )
+               {
+                  channel_done.insert( chan );
+                  QStringList entry = entries[ie];
+                  entry[0]          = prefix + chan;
+                  collapsed << entry;
+               }
+
+               continue;
+            }
+         }
+
+         collapsed << entries[ie];
+      }
+
+      entries = collapsed;
+   }
+
    return entries;
 }
 

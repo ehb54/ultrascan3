@@ -791,7 +791,7 @@ bool US_Norm_Profile::show_signal_selection_dialog( QMap< QString, QStringList >
 //is what previously left the Analysis-stage ABDE legends unprettified while
 //the GMP-report ones were correct.
 QMap< QString, QString > US_Norm_Profile::get_channels_analytes_mwl_abde(
-        US_RunProtocol& proto, QString abde_channame )
+        US_RunProtocol& proto, QString abde_channame, bool require_abde_mwl_deconv )
 {
   QMap< QString, QString > analytes_buffer_map;
 
@@ -816,7 +816,7 @@ QMap< QString, QString > US_Norm_Profile::get_channels_analytes_mwl_abde(
 	  bool   buff_req   = proto.rpRange.chrngs[ ii ].abde_buffer_spectrum;
 	  bool   mwl_deconv = proto.rpRange.chrngs[ ii ].abde_mwl_deconvolution;
 
-	  if ( nwavl > 1 && mwl_deconv )
+	  if ( nwavl > 1 && ( mwl_deconv || !require_abde_mwl_deconv ) )
 	    {
 	      QString sol_id = proto.rpSolut.chsols[ii].sol_id;
 	      US_Solution*   solution = new US_Solution;

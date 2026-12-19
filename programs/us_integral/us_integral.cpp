@@ -631,6 +631,15 @@ QString US_Integral::legend_label( int ii ) const
       }
    }
 
+   if ( display_names.contains( lbl ) )
+   {
+      lbl = display_names[lbl];
+   }
+   else if ( display_names.contains( lbl.trimmed() ) )
+   {
+      lbl = display_names[lbl.trimmed()];
+   }
+
    return lbl;
 }
 
