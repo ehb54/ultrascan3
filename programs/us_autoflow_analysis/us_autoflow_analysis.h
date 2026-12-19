@@ -852,6 +852,15 @@ class US_Analysis_auto : public US_Widgets
       void start_next_velmwl_channel( void );
 
       /**
+       * @brief True if no triple of the channel can have 2DSA-IT models: every analyzed triple of the channel
+       * (Interference excluded) is CANCELED or FAILED, e.g. after Stop at the manual FITMEN stage (all same-channel
+       * triples of a multi-wavelength analysis are canceled with it). Such a channel is skipped by the VELOCITY-MWL
+       * species simulation, which would otherwise find no models for it.
+       * @param channel Channel name as in channels_all, e.g. "2.A".
+       */
+      bool velmwl_channel_without_models( const QString& channel ) const;
+
+      /**
          * @brief Retires the current VEL-MWL species-fit widget (sdiag),
          * if any: closes it, removes it from panel, and schedules it for
          * deletion via deleteLater() (safe to call from inside a slot

@@ -1466,6 +1466,22 @@ void US_Analysis_auto::gui_update( )
 
        if ( autoflow_expType == "VELOCITY-MWL" )
        {
+          QStringList skipped_channels;
+          for ( const QString& chan : channels_all )
+          {
+             if ( velmwl_channel_without_models( chan ) )
+             {
+                skipped_channels << chan;
+             }
+          }
+
+          if ( !skipped_channels.isEmpty() )
+          {
+             msg_text += QString( tr( "\n\nNo species simulation or deconvolution will be done for the "
+                                      "following channels, as all their triples were canceled or failed: \n\n%1" ) )
+                            .arg( skipped_channels.join( ", " ) );
+          }
+
           msg_text += QString( tr( "\n\nThe program will proceed with the"
                                    "MWL pre-fit species simulations and MWL species deconvolution." ) );
           QMessageBox::information( this, tr( "All Triples Processed !" ), msg_text );
@@ -1535,6 +1551,29 @@ void US_Analysis_auto::gui_update( )
     }
 
     in_gui_update = false;
+}
+
+// True if every analyzed triple of the channel is CANCELED or FAILED (see the header comment)
+bool US_Analysis_auto::velmwl_channel_without_models( const QString& channel ) const
+{
+   int ntriples = 0;
+
+   for ( const QString& triple : TriplesArray )
+   {
+      if ( !triple.startsWith( channel + "." ) || triple.contains( "Interference" ) )
+      {
+         continue;
+      }
+
+      ++ntriples;
+
+      if ( !Canceled_triples.value( triple, false ) && !Failed_triples.value( triple, false ) )
+      {
+         return false; // this triple was not canceled / did not fail
+      }
+   }
+
+   return ntriples > 0;
 }
 
 // (Re)start progress_msg_mwlsim for a new channel. Called once at the top
@@ -1931,6 +1970,19 @@ void US_Analysis_auto::start_next_velmwl_channel( void )
       // decision() builds the same "N / X" string from the filename).
       QStringList ch_parts_c  = channels_all[ca].split( "." );
       QString     chan_norm_c = ( ch_parts_c.size() == 2 ) ? ( ch_parts_c[0] + " / " + ch_parts_c[1] ) : channels_all[ca];
+
+      // A channel whose triples were all CANCELED/FAILED (e.g. Stop at the manual FITMEN stage cancels the whole
+      // channel for a multi-wavelength analysis) has no 2DSA-IT models: nothing to simulate, no species to fit.
+      // Count it as resolved, without a decision record, and go on to the next channel.
+      if ( velmwl_channel_without_models( channels_all[ca] ) )
+      {
+         qDebug() << "[US_Autoflow_analysis] VEL-MWL channel" << chan_norm_c
+                  << "has only canceled/failed triples -- skipping simulation/save/fit for it.";
+
+         mwlsim_chan_idx = ca;
+         ++velmwl_channels_decided;
+         continue;
+      }
 
       // ALEXEY: Check for an already-recorded decision BEFORE doing
       // any of the expensive simulate+save work below -- this is the
