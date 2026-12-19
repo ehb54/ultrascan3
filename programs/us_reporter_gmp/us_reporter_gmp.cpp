@@ -7863,6 +7863,9 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
     user_interactions_analysis_abde( analysisABDEJson, analysisABDEts );
   else if ( expType == "VELOCITY-MWL" )
   {
+     // Meniscus positions from the FITMEN stage and the information on canceled jobs (e.g. a channel that the
+     // user stopped at the manual FITMEN stage, or that failed there), as for VELOCITY; then the species selection
+     user_interactions_analysis( analysisJson, analysisCancelJson );
      user_interactions_analysis_velmwl( analysisVelMwlJson, analysisVelMwlts );
   }
   //End of 5. ANALYSIS
@@ -8217,9 +8220,10 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
       for ( mfa = analysis_status_map.begin(); mfa != analysis_status_map.end(); ++mfa )
 	{
 	  
-	  QString mfa_value         = mfa.value();
-	  QString pos               = mfa_value.split(", by")[0];
-	  QString performed_by_time = mfa_value.split(", by")[1];
+	  QString     mfa_value         = mfa.value();
+	  QStringList mfa_parts         = mfa_value.split( ", by" );
+	  QString     pos               = mfa_parts[0];
+	  QString     performed_by_time = mfa_parts.size() > 1 ? mfa_parts[1] : QString( "N/A" );
 
 	  QString performed_by, when;
 	  if ( performed_by_time.contains(";") )
@@ -8298,8 +8302,17 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
          QString details =
             ( ib >= 0 && reason.mid( ib + 1 ).startsWith( ":" ) ) ? reason.mid( ib + 2 ).trimmed() : QString( "N/A" );
 
+         // Manual FITMEN: the fit failed after the user changed the Fit Order and the user chose to stop
+         // (marker written by US_FitMeniscus::handle_failed_refit())
+         const bool user_stopped_refit =
+            ( ftype == "NAN" && !cAP2.job3auto && details.contains( ", user chose to stop:" ) );
+
          QString type_descr;
-         if ( ftype == "NAN" )
+         if ( user_stopped_refit )
+         {
+            type_descr = "Bad fit after a change of the Fit Order: no usable position";
+         }
+         else if ( ftype == "NAN" )
          {
             type_descr = "NaN meniscus/bottom position: bad fit";
          }
@@ -8329,7 +8342,7 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
          QString by_descr    = QString( "triple FAILED at %1 stage; jobs canceled automatically (session of: %2)" )
                                .arg( stage_descr )
                                .arg( performed_by );
-         if ( ftype == "OUT_OF_RANGE" && !cAP2.job3auto )
+         if ( ( ftype == "OUT_OF_RANGE" && !cAP2.job3auto ) || user_stopped_refit )
          {
             by_descr = QString( "user, who chose to stop processing this triple (session of: %1)" ).arg( performed_by );
          }
