@@ -29,16 +29,17 @@ US_GlobalStatus::US_GlobalStatus( Operation operation, const QString& detail ) :
 
 QString US_GlobalStatus::message() const
 {
-   const QString limits = QObject::tr( "Close UltraScan programs you no longer need and try again; if this continues, "
-                                       "ask your administrator to check the system's shared-memory limits." );
+   const QString recovery = QObject::tr( "If other applications are using all the shared memory slots, "
+                                         "save your work, quit those applications and try again. If that fails, "
+                                         "restart your computer and open UltraScan first." );
    switch ( op )
    {
       case Operation::None:
          return QString();
       case Operation::Attach:
-         return QObject::tr( "UltraScan could not attach to its shared memory (%1). %2" ).arg( diagnostic, limits );
+         return QObject::tr( "UltraScan could not attach to its shared memory (%1). %2" ).arg( diagnostic, recovery );
       case Operation::Create:
-         return QObject::tr( "UltraScan could not create its shared memory (%1). %2" ).arg( diagnostic, limits );
+         return QObject::tr( "UltraScan could not create its shared memory (%1). %2" ).arg( diagnostic, recovery );
       case Operation::Lock:
          return QObject::tr( "UltraScan could not lock its shared memory (%1). Try again; if this continues, "
                              "close every UltraScan program and start UltraScan again." )

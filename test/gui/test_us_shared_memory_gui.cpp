@@ -64,7 +64,7 @@ class US_SharedMemoryGuiTest : public QObject
       void initTestCase()
       {
          US_Settings::set_default_data_location( 2 );
-         for ( const QString& folder : { "/buffers", "/analytes", "/solutions" } )
+         for ( const QString& folder : QStringList{ "/buffers", "/analytes", "/solutions" } )
          {
             QVERIFY( QDir().mkpath( US_Settings::dataDir() + folder ) );
          }

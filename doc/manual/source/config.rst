@@ -152,6 +152,12 @@ Database Configuration Panel
 .. note::
     Whenever UltraScan needs to use a database entry, it needs the user's master password. The first time it is needed, it will prompt for it and save it in memory, but not on disk storage. When needed again, UltraScan uses the stored password. Before this can be done, the master password needs to be set up and a cryptographic hash of the password stored. Use the Master Password panel, accessed form the main configuration panel, to set up or change the master password. 
 
+    If UltraScan cannot create or attach to shared memory, it may stop before
+    asking for your password. Other applications may be using all available
+    shared memory slots. Save your work, quit other applications and retry
+    the database action. If the error persists, restart your computer and
+    open UltraScan first.
+
 .. image:: _static/images/database.png
     :align: center
 

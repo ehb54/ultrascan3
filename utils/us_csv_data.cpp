@@ -111,7 +111,7 @@ bool parseLines( const QStringList&        file_lines,
          bool ok;
          foreach ( QString val, lsp )
          {
-            val.toDouble( &ok );
+            (void) val.toDouble( &ok );
             h_is_d = h_is_d && ok;
          }
       }

@@ -23,7 +23,7 @@ US_RunProtocol make_protocol()
    protocol.rpSolut.chsols.clear();
    protocol.rpOptic.chopts.clear();
    protocol.rpRange.chrngs.clear();
-   for ( const QString& channel : { "1 / A", "1 / B", "2 / A", "2 / B" } )
+   for ( const QString& channel : QStringList{ "1 / A", "1 / B", "2 / A", "2 / B" } )
    {
       US_RunProtocol::RunProtoSolutions::ChanSolu solution;
       solution.channel  = channel;
