@@ -1135,7 +1135,7 @@ pb_plateau->setVisible(false);
    //QLabel*
    lb_dataStart   = us_label(      tr( "Data Start:" ), -1 );
 //QLineEdit*
-   le_dataStart   = us_lineedit( "", 1, true );
+   le_dataStart   = us_lineedit( "", 1, false );
    le_dataStart->setAccessibleName( tr( "Data Start" ) );
    //QPushButton*
    //pb_dataEnd     = us_pushbutton( tr( "Specify Range/End:" ), false );
@@ -1228,6 +1228,8 @@ pb_plateau->setVisible(false);
 //   connect( pb_dataRange,    SIGNAL( clicked() ), SLOT( set_dataRange() ) );
 //   connect( pb_plateau,      SIGNAL( clicked() ), SLOT( set_plateau()   ) );
    connect( pb_dataEnd,      &QAbstractButton::clicked, this, &US_Edit::set_dataRange );
+   connect( le_dataStart, &QLineEdit::editingFinished, this, &US_Edit::manual_data_start );
+   connect( le_dataEnd, &QLineEdit::editingFinished, this, &US_Edit::manual_data_end );
    connect( ct_odlim,        &QwtCounter::valueChanged,
                              this, &US_Edit::od_radius_limit );
    connect( pb_noise,        &QAbstractButton::clicked, this, &US_Edit::noise );
@@ -1762,7 +1764,7 @@ pb_plateau->setVisible(false);
    //QLabel*
    lb_dataStart   = us_label(      tr( "Data Start:" ), -1 );
 //QLineEdit*
-   le_dataStart   = us_lineedit( "", 1, true );
+   le_dataStart   = us_lineedit( "", 1, false );
    le_dataStart->setAccessibleName( tr( "Data Start" ) );
    //QPushButton*
    //pb_dataEnd     = us_pushbutton( tr( "Specify Range/End:" ), false );
@@ -1854,6 +1856,8 @@ pb_plateau->setVisible(false);
 //   connect( pb_dataRange,    SIGNAL( clicked() ), SLOT( set_dataRange() ) );
 //   connect( pb_plateau,      SIGNAL( clicked() ), SLOT( set_plateau()   ) );
    connect( pb_dataEnd,      &QAbstractButton::clicked, this, &US_Edit::set_dataRange );
+   connect( le_dataStart, &QLineEdit::editingFinished, this, &US_Edit::manual_data_start );
+   connect( le_dataEnd, &QLineEdit::editingFinished, this, &US_Edit::manual_data_end );
    connect( ct_odlim,        &QwtCounter::valueChanged,
                              this, &US_Edit::od_radius_limit );
    connect( pb_noise,        &QAbstractButton::clicked, this, &US_Edit::noise );
@@ -2421,7 +2425,7 @@ pb_plateau->setVisible(false);
    //QLabel*
    lb_dataStart   = us_label(      tr( "Data Start:" ), -1 );
 //QLineEdit*
-   le_dataStart   = us_lineedit( "", 1, true );
+   le_dataStart   = us_lineedit( "", 1, false );
    le_dataStart->setAccessibleName( tr( "Data Start" ) );
    //QPushButton*
    //pb_dataEnd     = us_pushbutton( tr( "Specify Range/End:" ), false );
@@ -2479,6 +2483,8 @@ pb_plateau->setVisible(false);
 //   connect( pb_dataRange,    SIGNAL( clicked() ), SLOT( set_dataRange() ) );
 //   connect( pb_plateau,      SIGNAL( clicked() ), SLOT( set_plateau()   ) );
    connect( pb_dataEnd,      &QAbstractButton::clicked, this, &US_Edit::set_dataRange );
+   connect( le_dataStart, &QLineEdit::editingFinished, this, &US_Edit::manual_data_start );
+   connect( le_dataEnd, &QLineEdit::editingFinished, this, &US_Edit::manual_data_end );
    connect( ct_odlim,        &QwtCounter::valueChanged,
                              this, &US_Edit::od_radius_limit );
    connect( pb_noise,        &QAbstractButton::clicked, this, &US_Edit::noise );
@@ -14817,6 +14823,246 @@ double US_Edit::radius_indexed( const double radi )
    return data.radius( data.xindex( radi ) );
 }
 
+// Data Start (left data limit) typed into its field
+void US_Edit::manual_data_start( void )
+{
+   apply_manual_range( true );
+}
+
+// Top/Bottom (right data limit) typed into its field
+void US_Edit::manual_data_end( void )
+{
+   apply_manual_range( false );
+}
+
+// Apply a data limit typed by the user: validate it, snap it to a data point (as a
+// plot pick does), then refresh the plot, plateau, baseline and the values that the
+// edit profile is written from (range_left, range_right, plateau, baseline).
+void US_Edit::apply_manual_range( bool left_edited )
+{
+   if ( manual_range_busy )
+   {
+      return; // message box focus changes re-emit editingFinished
+   }
+
+   manual_range_busy = true;
+
+   QLineEdit* le       = left_edited ? le_dataStart : le_dataEnd;
+   const bool rightSet = ( range_right > 0.0 && range_right < 9.0 );
+   const bool leftSet  = ( range_left > 0.0 );
+
+   // Put back what the field showed before (blank when that limit is not set yet)
+   auto       restore = [&]()
+   {
+      if ( left_edited )
+      {
+         le->setText( leftSet ? QString::number( range_left, 'f', 8 ) : QString( "" ) );
+      }
+      else
+      {
+         le->setText( rightSet ? QString::number( range_right, 'f', 8 ) : QString( "" ) );
+      }
+   };
+
+   auto reject = [&]( const QString& why )
+   {
+      restore();
+      QMessageBox::warning( this, tr( "Invalid Data Range" ), why );
+      manual_range_busy = false;
+   };
+
+   const QString typed = le->text().trimmed();
+
+   // Nothing to do: field cleared/unchanged, or no data loaded, or equilibrium data
+   // (its ranges are kept per speed by the pick workflow)
+   if ( data.scanData.isEmpty() || data.xvalues.isEmpty() || expIsEquil )
+   {
+      restore();
+      manual_range_busy = false;
+      return;
+   }
+
+   if ( typed.isEmpty() )
+   {
+      restore();
+      manual_range_busy = false;
+      return;
+   }
+
+   bool   ok  = false;
+   double val = typed.toDouble( &ok );
+
+   if ( !ok )
+   {
+      reject( tr( "\"%1\" is not a valid radius." ).arg( typed ) );
+      return;
+   }
+
+   // Field left unchanged (e.g. just tabbed through): nothing to apply
+   const double current = left_edited ? range_left : range_right;
+   if ( ( left_edited ? leftSet : rightSet ) && qAbs( val - current ) < 1.0e-7 )
+   {
+      restore();
+      manual_range_busy = false;
+      return;
+   }
+
+   double men = le_meniscus->text().toDouble();
+   if ( men <= 0.0 )
+   {
+      men = meniscus;
+   }
+
+   if ( men <= 0.0 || step < RANGE )
+   {
+      reject( tr( "Please select the meniscus (and air gap, for interference data) first." ) );
+      return;
+   }
+
+   if ( step == BASELINE_LINEAR_CORR )
+   {
+      reject( tr( "Please finish the linear baseline correction before changing the data range." ) );
+      return;
+   }
+
+   if ( val < data.xvalues.first() || val > data.xvalues.last() )
+   {
+      reject( tr( "The radius must lie within the data: %1 to %2 cm." )
+                 .arg( data.xvalues.first(), 0, 'f', 3 )
+                 .arg( data.xvalues.last(), 0, 'f', 3 ) );
+      return;
+   }
+
+   val = radius_indexed( val ); // snap to the nearest data point
+
+   const int minPoints = 20; // baseline/plateau need room after the left limit
+
+   if ( left_edited )
+   {
+      if ( val <= men )
+      {
+         reject( tr( "Data Start must be greater than the meniscus (%1 cm)." ).arg( men, 0, 'f', 3 ) );
+         return;
+      }
+
+      if ( rightSet && data.xindex( range_right ) - data.xindex( val ) < minPoints )
+      {
+         reject( tr( "Data Start must be at least %1 data points left of the data end (%2 cm)." )
+                    .arg( minPoints )
+                    .arg( range_right, 0, 'f', 3 ) );
+         return;
+      }
+   }
+
+   else
+   {
+      if ( !leftSet )
+      {
+         reject( tr( "Please set Data Start first." ) );
+         return;
+      }
+
+      if ( ( val - men ) < 0.4 || data.xindex( val ) - data.xindex( range_left ) < minPoints )
+      {
+         reject( tr( "The data end must be at least 0.4 cm beyond the meniscus and at least\n"
+                     "%1 data points beyond Data Start (%2 cm)." )
+                    .arg( minPoints )
+                    .arg( range_left, 0, 'f', 3 ) );
+         return;
+      }
+   }
+
+   if ( left_edited )
+   {
+      range_left = val;
+      le_dataStart->setText( QString::number( range_left, 'f', 8 ) );
+   }
+
+   else
+   {
+      le_dataEnd->setText( QString::number( val, 'f', 8 ) );
+
+      if ( !rightSet )
+      { // First definition of the data end: identical to a ctrl-click pick at that radius
+         manual_range_busy = false;
+         mouse( QPointF( val, 0.0 ) );
+         return;
+      }
+
+      range_right = val;
+      plateau     = range_right - _PLATEAU_OFFSET_;
+      le_plateau->setText( QString::number( plateau, 'f', 8 ) );
+   }
+
+   if ( !rightSet )
+   { // Data end not picked yet: just mark the new Data Start on the plot
+      if ( v_line != nullptr )
+      {
+         v_line->detach();
+         delete v_line;
+         v_line = nullptr;
+      }
+
+      draw_vline( range_left );
+      data_plot->replot();
+      manual_range_busy = false;
+      return;
+   }
+
+   // Both limits known: redo what picking them does
+   if ( dataType == "IP" )
+   {
+      US_DataIO::EditValues edits;
+      edits.rangeLeft    = range_left;
+      edits.rangeRight   = range_right;
+      edits.gapTolerance = ct_gaps->value();
+
+      for ( int i = 0; i < data.scanData.size(); i++ )
+      {
+         if ( !includes.contains( i ) )
+         {
+            edits.excludes << i;
+         }
+      }
+
+      US_DataIO::calc_integral( data, edits );
+   }
+
+   if ( bl_corr_slope != 0.0 || bl_corr_yintercept != 0.0 )
+   {
+      plot_range_and_blc();
+   }
+   else
+   {
+      plot_range();
+   }
+
+   qApp->processEvents();
+
+   if ( dataType != "IP" )
+   {
+      gap_check();
+   }
+
+   pb_report->setEnabled( true );
+   pb_write->setEnabled( true );
+   pb_dataEnd->setIcon( check );
+   pb_noise->setEnabled( true );
+   pb_spikes->setEnabled( true );
+
+   if ( us_edit_auto_mode_manual || us_edit_auto_mode_manual_bll )
+   {
+      pb_pass->setEnabled( true );
+   }
+
+   ck_writemwl->setEnabled( isMwl );
+   changes_made = true;
+
+   next_step(); // recomputes baseline (from the left limit) and the fields
+
+   manual_range_busy = false;
+}
+
 
 // Create general data set information report file
 void US_Edit::create_report_auto( QString& ss, int trx )
@@ -15440,6 +15686,10 @@ void US_Edit::pass_values( void )
   //make sure all principal params account for possible manual field edit:
   meniscus     = le_meniscus->text().toDouble();
   range_right  = le_dataEnd->text().toDouble();
+  if ( le_dataStart->text().toDouble() > 0.0 )
+  {
+     range_left = le_dataStart->text().toDouble();
+  }
 
   QStringList triple_params, triple_params_blc;
   triple_params <<  QString::number(meniscus)

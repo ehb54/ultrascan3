@@ -133,7 +133,8 @@ int US_Ramp::writeRawData( QString file, US_mwlRamp::RampRawData& data )
    memset( desc, '\0', sizeof desc );  // bzero is not defined in WIN32
 
    QByteArray dd = data.description.toLatin1();
-   strncpy( desc, dd.data(), sizeof desc );
+   strncpy( desc, dd.data(), sizeof desc - 1 );
+   desc[sizeof desc - 1] = '\0';
    write( ds, desc, sizeof desc, crc );
    
    

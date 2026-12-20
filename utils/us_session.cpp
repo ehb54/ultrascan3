@@ -186,7 +186,7 @@ QString US_Session::describe( Result result )
          return QObject::tr( "The master password was saved by a newer version of UltraScan, which this version "
                              "cannot check. Use the newer version to unlock the database or change the password." );
       case Result::StorageFailed:
-         return QObject::tr( "The master password could not be shared with other UltraScan programs." );
+         return QObject::tr( "UltraScan could not access the shared password cache." );
    }
    return QString();
 }
