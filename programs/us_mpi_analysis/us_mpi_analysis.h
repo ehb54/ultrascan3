@@ -315,23 +315,31 @@ class US_MPI_Analysis : public QObject
         int           job_seq_next = 0; //!< Next 2DSA job sequence number
         QVector<int>  worker_seq;       //!< Sequence number of worker's job
 
+        // Debug controls of 2DSA result merging
+        bool                                 ord_merge = false; //!< Merge results by depth in task order
+        int                                  pool_set  = 0;     //!< Debug merge pool size (0=none)
+        int                                  pool_lim  = 0;     //!< Working merge pool size override
+        QVector<int>                         ord_ntasks;        //!< Tasks queued at each depth
+        QList<QMap<int, QVector<US_Solute>>> ord_results;
+        //!< Task results by depth, job seq
+
         //! \class Bucket
         //! \brief Class representing a bucket for genetic algorithm.
         class Bucket
         {
             public:
-                double x_min; //!< Minimum X value
-                double x_max; //!< Maximum X value
-                double y_min; //!< Minimum Y value
-                double y_max; //!< Maximum Y value
-                double ds;    //!< Delta S value
-                double dk;    //!< Delta K value
-                int    ns;    //!< Grid points in s inside the bucket
-                int    nk;    //!< Grid points in k inside the bucket
-                int    s_glo; //!< Lowest allowed s grid index (< 0: soft bucket)
-                int    s_ghi; //!< Highest allowed s grid index (> ns-1: soft bucket)
-                int    k_glo; //!< Lowest allowed k grid index
-                int    k_ghi; //!< Highest allowed k grid index
+               double x_min = 0.0; //!< Minimum X value
+               double x_max = 0.0; //!< Maximum X value
+               double y_min = 0.0; //!< Minimum Y value
+               double y_max = 0.0; //!< Maximum Y value
+               double ds    = 0.0; //!< Delta S value
+               double dk    = 0.0; //!< Delta K value
+               int    ns    = 0;   //!< Grid points in s inside the bucket
+               int    nk    = 0;   //!< Grid points in k inside the bucket
+               int    s_glo = 0;   //!< Lowest allowed s grid index (< 0: soft bucket)
+               int    s_ghi = 0;   //!< Highest allowed s grid index (> ns-1: soft bucket)
+               int    k_glo = 0;   //!< Lowest allowed k grid index
+               int    k_ghi = 0;   //!< Highest allowed k grid index
         };
 
         int                                        bucket_soft   = 0;   //!< 0 hard buckets, 1 soft walls, 2 Gaussian prior
@@ -447,8 +455,8 @@ class US_MPI_Analysis : public QObject
         void                   choose_groups( void );
         void                   read_job_config( const QString& );
         void     send_udp      ( const QString& );
-        void     abort         ( const QString&, int=-1 );
-        void                   abort_all( const QString&, int = -1 );
+        [[noreturn]] void      abort( const QString&, int = -1 );
+        [[noreturn]] void      abort_all( const QString&, int = -1 );
         void                   abort_if_any( const QString& );
         bool                   read_shared_file( const QString&, QByteArray& ) const;
         QString                shared_text( const QString& ) const;
@@ -512,6 +520,9 @@ class US_MPI_Analysis : public QObject
         bool                   job_pending_before( int, int );
         bool                   job_pending_at( int );
         void     process_solutes   ( int&, int&, QVector< US_Solute >& );
+        void                   process_ordered( int, int, QVector<US_Solute>& );
+        void                   reset_merge( void );
+        int                    merge_limit( void );
         void     dset_matrices     ( int, int*,
                                      QVector< double >&, QVector< double >&,
                                      QVector< int >& );
