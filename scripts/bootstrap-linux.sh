@@ -150,15 +150,68 @@ esac
 OS_MAJOR="${OS_VERSION_ID%%.*}"
 
 # EPEL release package. Rocky and AlmaLinux ship it as epel-release; Oracle
-# Linux names it per major release; RHEL has none and uses Fedora's RPM.
+# Linux names it per major release; RHEL has none and uses Fedora's
+# RPM, which install_fedora_epel verifies first.
 case "$OS_ID" in
   ol)   EPEL_PKG="oracle-epel-release-el${OS_MAJOR}" ;;
-  rhel) EPEL_PKG="https://dl.fedoraproject.org/pub/epel/epel-release-latest-${OS_MAJOR}.noarch.rpm" ;;
+  rhel) EPEL_PKG="epel-release-latest-${OS_MAJOR}.noarch.rpm" ;;
   *)    EPEL_PKG="epel-release" ;;
 esac
 
 log "Detected: ${OS_ID} ${OS_VERSION_ID} (${OS_CODENAME:-n/a}) [family: ${DISTRO_FAMILY}]"
 log ""
+
+# install_fedora_epel: download Fedora's epel-release RPM, check that it is
+# signed with the EPEL key for this release, and install it. dnf itself does not
+# check the signature of an RPM that does not come from a repository.
+# The key files are pinned by SHA-256. Their fingerprints are listed at
+# https://fedoraproject.org/security/:
+#   8:  94E279EB8D8F25B21810ADF121EA45AB2F86D6A1
+#   9:  FF8AD1344597106ECE813B918A3872BF3228467C
+#   10: 7D8D15CBFC4E62688591FB2633D98517E37ED158
+install_fedora_epel() {
+  local url="https://dl.fedoraproject.org/pub/epel" key="RPM-GPG-KEY-EPEL-${OS_MAJOR}" key_sha256 dir result
+  case "$OS_MAJOR" in
+    8)  key_sha256="cd1db21a863185127f2e3b264c97fb1c6c44c316385707999041ea475c110d1c" ;;
+    9)  key_sha256="fcf0eab4f05a1c0de6363ac4b707600a27a9d774e9b491059e59e6921b255a84" ;;
+    10) key_sha256="de390fc168eae5ab2852e9e93d34a0b9ddf05cf9ce90ee28d97de26a4b1f6b93" ;;
+    *)  die "No EPEL signing key is known for RHEL '${OS_MAJOR}'." ;;
+  esac
+
+  if rpm -q epel-release &>/dev/null; then
+    log "epel-release is already installed."
+    return 0
+  fi
+
+  if [ "$DRY_RUN" = true ]; then
+    log "  download ${url}/${EPEL_PKG} to a temporary directory"
+    log "  verify its signature with ${url}/${key} (sha256 ${key_sha256}); stop if it does not match"
+    run_privileged dnf install -y "<temporary directory>/${EPEL_PKG}"
+    return 0
+  fi
+
+  dir="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$dir'" EXIT
+  curl -fsSL --proto-redir '=https' --retry 3 -o "$dir/$key" "$url/$key" \
+    || die "Could not download the EPEL signing key: $url/$key"
+  curl -fsSL --proto-redir '=https' --retry 3 -o "$dir/$EPEL_PKG" "$url/$EPEL_PKG" \
+    || die "Could not download $url/$EPEL_PKG"
+  echo "$key_sha256  $dir/$key" | sha256sum --check --status \
+    || die "The EPEL signing key $url/$key is not the expected one. Nothing was installed."
+  # A keyring of its own, so that only this key is accepted and the system
+  # keyring stays as it is.
+  rpmkeys --dbpath "$dir/keyring" --import "$dir/$key" \
+    || die "Could not import the EPEL signing key."
+  # An unsigned RPM also passes --checksig, so require a signature in the output.
+  result="$(LC_ALL=C rpmkeys --dbpath "$dir/keyring" --checksig "$dir/$EPEL_PKG" 2>&1)" \
+    && [[ "$result" == *": digests signatures OK" ]] \
+    || die "$EPEL_PKG is not signed with the EPEL key. Nothing was installed. ($result)"
+  log "Verified the signature of $EPEL_PKG."
+  run_privileged dnf install -y "$dir/$EPEL_PKG"
+  rm -rf "$dir"
+  trap - EXIT
+}
 
 # CRB (CodeReady Builder) repository names, in the order they are tried:
 #   Rocky 8.6 and later, AlmaLinux 10:  crb
@@ -216,7 +269,7 @@ log ""
 #   - ninja-build, patchelf, nasm, autoconf-archive are in EPEL (enabled below).
 #   - On Oracle Linux, EPEL is enabled via oracle-epel-release-el<major>.
 #   - On Oracle Linux, CRB is named ol<major>_codeready_builder.
-#   - RHEL has no epel-release package; EPEL is installed from the Fedora URL.
+#   - RHEL has no epel-release package; Fedora's is downloaded and verified.
 #   - On RHEL, CRB is named codeready-builder-for-rhel-<major>-<arch>-rpms.
 #   - Many -devel packages live in the CRB/PowerTools repo (enabled below).
 #   - The RHEL xcb packages are split differently from Debian but cover the
@@ -786,7 +839,11 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
 
   # Enable EPEL — provides ninja-build, patchelf, nasm, autoconf-archive
   log "Enabling EPEL repository..."
-  run_privileged dnf install -y "$EPEL_PKG"
+  if [ "$OS_ID" = "rhel" ]; then
+    install_fedora_epel
+  else
+    run_privileged dnf install -y "$EPEL_PKG"
+  fi
 
   # Enable CRB (CodeReady Builder) — provides mesa-*-devel, xcb-util-*,
   # libxkbcommon-*-devel, harfbuzz-devel, wayland-*-devel, and others.
