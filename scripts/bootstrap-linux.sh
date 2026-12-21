@@ -28,10 +28,10 @@
 #   Ubuntu 22.04 LTS (Jammy)
 #   Ubuntu 24.04 LTS (Noble)  <-- primary GitHub Actions runner target
 #   Debian 12 (Bookworm)
-#   Rocky Linux 8
-#   AlmaLinux 8
-#   Oracle Linux 8
-#   RHEL 8
+#   Rocky Linux 8, 10
+#   AlmaLinux 8, 10
+#   Oracle Linux 8, 10
+#   RHEL 8, 10
 #
 # macOS is intentionally out of scope: Homebrew and Xcode are developer
 # choices that build.sh already handles (Xcode version switching, MPI hint).
@@ -128,6 +128,14 @@ esac
 # Major release (8, 10, ...) for RHEL-family repo and package names.
 OS_MAJOR="${OS_VERSION_ID%%.*}"
 
+# EPEL release package. Rocky and AlmaLinux ship it as epel-release; Oracle
+# Linux names it per major release; RHEL has none and uses Fedora's RPM.
+case "$OS_ID" in
+  ol)   EPEL_PKG="oracle-epel-release-el${OS_MAJOR}" ;;
+  rhel) EPEL_PKG="https://dl.fedoraproject.org/pub/epel/epel-release-latest-${OS_MAJOR}.noarch.rpm" ;;
+  *)    EPEL_PKG="epel-release" ;;
+esac
+
 log "Detected: ${OS_ID} ${OS_VERSION_ID} (${OS_CODENAME:-n/a}) [family: ${DISTRO_FAMILY}]"
 log ""
 
@@ -160,10 +168,12 @@ log ""
 # code.  The logical groups (TOOLCHAIN, AUTOTOOLS, etc.) are identical across
 # families — only the package names differ.
 #
-# RHEL/Rocky/OL8 notes:
+# RHEL-family notes:
 #   - ninja-build, patchelf, nasm, autoconf-archive are in EPEL (enabled below).
-#   - On Oracle Linux 8, EPEL is enabled via oracle-epel-release-el8.
-#   - On Oracle Linux 8, CRB is named ol8_codeready_builder.
+#   - On Oracle Linux, EPEL is enabled via oracle-epel-release-el<major>.
+#   - On Oracle Linux, CRB is named ol<major>_codeready_builder.
+#   - RHEL has no epel-release package; EPEL is installed from the Fedora URL.
+#   - On RHEL, CRB is named codeready-builder-for-rhel-<major>-<arch>-rpms.
 #   - Many -devel packages live in the CRB/PowerTools repo (enabled below).
 #   - The RHEL xcb packages are split differently from Debian but cover the
 #     same XCB headers that vcpkg qtbase requires.
@@ -395,8 +405,8 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
 
   # --- Autotools chain ------------------------------------------------------
   # Same logical role as on Debian. autoconf-archive is in EPEL on Rocky/RHEL
-  # and also in Oracle Linux EPEL (oracle-epel-release-el8); it is available
-  # on all supported EL8 variants once EPEL is enabled.
+  # and also in Oracle Linux EPEL (oracle-epel-release-el<major>); it is
+  # available on all supported variants once EPEL is enabled.
   # libtool-ltdl-devel: the RHEL equivalent of Debian's libltdl-dev —
   #   provides ltdl.h required by ports that call LT_LIB_DLLOAD in configure.ac
   PKGS_AUTOTOOLS=(
@@ -642,8 +652,8 @@ if [ "$DRY_RUN" = true ]; then
     log "  ${SUDO:+$SUDO }apt-get install -y ${ALL_PKGS[*]}"
   elif [ "$DISTRO_FAMILY" = "rhel" ]; then
     log "Commands that would run:"
-    log "  ${SUDO:+$SUDO }dnf install -y epel-release"
-    log "  ${SUDO:+$SUDO }dnf config-manager --set-enabled crb  # or powertools on older Rocky 8"
+    log "  ${SUDO:+$SUDO }dnf install -y ${EPEL_PKG}"
+    log "  ${SUDO:+$SUDO }dnf config-manager --set-enabled crb  # name varies by distro and release"
     log "  ${SUDO:+$SUDO }dnf install -y ${ALL_PKGS[*]}"
     log "  update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 312"
   fi
@@ -736,13 +746,8 @@ if [ "$DISTRO_FAMILY" = "debian" ]; then
 elif [ "$DISTRO_FAMILY" = "rhel" ]; then
 
   # Enable EPEL — provides ninja-build, patchelf, nasm, autoconf-archive
-  # On Oracle Linux the EPEL release package is named per major release.
   log "Enabling EPEL repository..."
-  if [ "$OS_ID" = "ol" ]; then
-    ${SUDO:+$SUDO} dnf install -y "oracle-epel-release-el${OS_MAJOR}"
-  else
-    ${SUDO:+$SUDO} dnf install -y epel-release
-  fi
+  ${SUDO:+$SUDO} dnf install -y "$EPEL_PKG"
 
   # Enable CRB (CodeReady Builder) — provides mesa-*-devel, xcb-util-*,
   # libxkbcommon-*-devel, harfbuzz-devel, wayland-*-devel, and others.
@@ -750,10 +755,12 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   #   Rocky 8.5 and earlier:  powertools
   #   Rocky 8.6 and later:    crb
   #   Oracle Linux 8 / 10:    ol8_codeready_builder / ol10_codeready_builder
+  #   RHEL 8 / 10:            codeready-builder-for-rhel-<major>-<arch>-rpms
   # Try each name in turn; warn but continue if none succeed.
   log "Enabling CRB/PowerTools repository..."
   CRB_ENABLED=false
-  for crb_name in crb "ol${OS_MAJOR}_codeready_builder" powertools; do
+  for crb_name in crb "ol${OS_MAJOR}_codeready_builder" \
+                  "codeready-builder-for-rhel-${OS_MAJOR}-$(uname -m)-rpms" powertools; do
     if ${SUDO:+$SUDO} dnf config-manager --set-enabled "$crb_name" 2>/dev/null; then
       log "Enabled repo: $crb_name"
       CRB_ENABLED=true
@@ -761,7 +768,7 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
     fi
   done
   if [ "$CRB_ENABLED" = false ]; then
-    warn "Could not enable CRB/PowerTools/ol${OS_MAJOR}_codeready_builder repo. Some packages may not be available."
+    warn "Could not enable the CRB/CodeReady Builder/PowerTools repo. Some packages may not be available."
   fi
 
   log "Installing packages..."
