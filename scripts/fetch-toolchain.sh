@@ -69,7 +69,8 @@ case "$_uname_s" in
       case "${ID:-}" in
         ol|rhel|rocky|almalinux)
           # RHEL 10 gets its own toolchain; older releases use the RHEL 8 one.
-          if [ "${VERSION_ID%%.*}" -ge 10 ] 2>/dev/null; then
+          _major="${VERSION_ID:-0}"
+          if [ "${_major%%.*}" -ge 10 ] 2>/dev/null; then
             TARGET="oraclelinux10-${ARCH}"
           else
             TARGET="oraclelinux8-${ARCH}"
