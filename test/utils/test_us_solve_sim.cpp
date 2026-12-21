@@ -749,10 +749,10 @@ TEST_F( TestUSSolveSimCalcResiduals, FailedSolveGivesNaNVariances )
       QFile file( blocker );
       ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
    }
-   const QString                  unusable = blocker + "/tmp";
+   const QString       unusable = blocker + "/tmp";
 
-   const char* const              env_names[] = { "TMPDIR", "TMP", "TEMP" };
-   Us3EnvironmentGuard            environment;
+   const char* const   env_names[] = { "TMPDIR", "TMP", "TEMP" };
+   Us3EnvironmentGuard environment;
    // The fallback uses QDir::tempPath(). Point it at the existing file itself:
    //  a missing TMPDIR gives an empty temp path, which falls back to "/" and
    //  is writable when the tests run as root.
@@ -1834,8 +1834,10 @@ TEST( TestUSSolveSimCutoffsParse, ParsesDefaultsOverridesAndPrecedence )
    { // Built-in defaults
       const US_SolveSim::Cutoffs c = US_SolveSim::read_cutoffs( QStringList() );
       EXPECT_FALSE( c.use_legacy_norm );
+      EXPECT_FALSE( c.use_legacy_noise_cancel );
       EXPECT_DOUBLE_EQ( c.rms_cut, US_SolveSim::DEFAULT_RMS_CUTOFF );
       EXPECT_DOUBLE_EQ( c.norm_cut, 1.0 );
+      EXPECT_DOUBLE_EQ( c.proj_norm_cut, US_SolveSim::DEFAULT_PROJ_NORM_CUTOFF );
       EXPECT_DOUBLE_EQ( c.noise_cancel_cut, US_SolveSim::DEFAULT_NOISE_CANCEL_CUTOFF );
    }
 
@@ -1867,13 +1869,43 @@ TEST( TestUSSolveSimCutoffsParse, ParsesDefaultsOverridesAndPrecedence )
       EXPECT_DOUBLE_EQ( c_removed.norm_cut, 0.4 );
    }
 
+   { // projNormCutoff numeric, disable forms, and precedence with noiseCancelCutoff
+      const US_SolveSim::Cutoffs c1 = US_SolveSim::read_cutoffs( QStringList{ "projnormcutoff=0.85" } );
+      EXPECT_FALSE( c1.use_legacy_noise_cancel );
+      EXPECT_DOUBLE_EQ( c1.proj_norm_cut, 0.85 );
+
+      for ( const QString& off_val : { "0", "off", "OFF", "false", "no" } )
+      {
+         const US_SolveSim::Cutoffs c = US_SolveSim::read_cutoffs( QStringList{ "projNormCutoff=" + off_val } );
+         EXPECT_FALSE( c.use_legacy_noise_cancel );
+         EXPECT_DOUBLE_EQ( c.proj_norm_cut, 0.0 );
+      }
+
+      const US_SolveSim::Cutoffs c_nc_first =
+         US_SolveSim::read_cutoffs( QStringList{ "noiseCancelCutoff=99.5", "projNormCutoff=0.8" } );
+      EXPECT_TRUE( c_nc_first.use_legacy_noise_cancel );
+      EXPECT_DOUBLE_EQ( c_nc_first.noise_cancel_cut, 99.5 );
+
+      const US_SolveSim::Cutoffs c_pn_first =
+         US_SolveSim::read_cutoffs( QStringList{ "projNormCutoff=0.8", "noiseCancelCutoff=99.5" } );
+      EXPECT_FALSE( c_pn_first.use_legacy_noise_cancel );
+      EXPECT_DOUBLE_EQ( c_pn_first.proj_norm_cut, 0.8 );
+
+      const US_SolveSim::Cutoffs c_removed =
+         US_SolveSim::read_cutoffs( QStringList{ "-projNormCutoff", "noiseCancelCutoff=99.0" } );
+      EXPECT_TRUE( c_removed.use_legacy_noise_cancel );
+      EXPECT_DOUBLE_EQ( c_removed.noise_cancel_cut, 99.0 );
+   }
+
    { // noiseCancelCutoff numeric, disable forms, and invalid fallbacks
       const US_SolveSim::Cutoffs c1 = US_SolveSim::read_cutoffs( QStringList{ "noisecancelcutoff 99.5" } );
+      EXPECT_TRUE( c1.use_legacy_noise_cancel );
       EXPECT_DOUBLE_EQ( c1.noise_cancel_cut, 99.5 );
 
       for ( const QString& dis : { "100", "125", "off", "false", "no" } )
       {
          const US_SolveSim::Cutoffs c = US_SolveSim::read_cutoffs( QStringList{ "noiseCancelCutoff=" + dis } );
+         EXPECT_TRUE( c.use_legacy_noise_cancel );
          EXPECT_DOUBLE_EQ( c.noise_cancel_cut, 100.0 );
       }
 
@@ -1882,20 +1914,45 @@ TEST( TestUSSolveSimCutoffsParse, ParsesDefaultsOverridesAndPrecedence )
                                                                                  "rmsCutoff=on",
                                                                                  "normCutoff=off",
                                                                                  "normCutoff=-2",
+                                                                                 "projNormCutoff=-0.5",
+                                                                                 "projNormCutoff=abc",
                                                                                  "noiseCancelCutoff=0",
                                                                                  "noiseCancelCutoff=-5",
                                                                                  "noiseCancelCutoff=abc",
                                                                                  "rmsCutoff=0.02",
                                                                                  "noiseCancelCutoff=98.0" } );
       EXPECT_FALSE( c_inv.use_legacy_norm );
+      EXPECT_TRUE( c_inv.use_legacy_noise_cancel );
       EXPECT_DOUBLE_EQ( c_inv.rms_cut, 0.02 );
       EXPECT_DOUBLE_EQ( c_inv.noise_cancel_cut, 98.0 );
 
       const US_SolveSim::Cutoffs c_inv_def = US_SolveSim::read_cutoffs(
-         QStringList{ "rmsCutoff=nan", "normCutoff=inf", "noiseCancelCutoff=-1", "noiseCancelCutoff=0" } );
+         QStringList{ "rmsCutoff=nan", "normCutoff=inf", "projNormCutoff=nan", "noiseCancelCutoff=-1", "noiseCancelCutoff=0" } );
       EXPECT_FALSE( c_inv_def.use_legacy_norm );
+      EXPECT_FALSE( c_inv_def.use_legacy_noise_cancel );
       EXPECT_DOUBLE_EQ( c_inv_def.rms_cut, US_SolveSim::DEFAULT_RMS_CUTOFF );
+      EXPECT_DOUBLE_EQ( c_inv_def.proj_norm_cut, US_SolveSim::DEFAULT_PROJ_NORM_CUTOFF );
       EXPECT_DOUBLE_EQ( c_inv_def.noise_cancel_cut, US_SolveSim::DEFAULT_NOISE_CANCEL_CUTOFF );
+   }
+
+   { // below_noise_cancel_cutoff: kappa* default vs legacy percentage vs noisflag
+      const US_SolveSim::Cutoffs def_c = US_SolveSim::read_cutoffs( QStringList() );
+      const US_SolveSim::Cutoffs leg_c = US_SolveSim::read_cutoffs( QStringList{ "noiseCancelCutoff=99.95" } );
+
+      // Realistic slow-species column: N=40000, ||a||_2^2=40000, kappa=99.985% -> ||P_perp a||_2^2 = 6.0 (> 0.36)
+      EXPECT_FALSE( US_SolveSim::below_noise_cancel_cutoff( 6.0, 40000.0, 1, def_c ) );
+      EXPECT_TRUE( US_SolveSim::below_noise_cancel_cutoff( 6.0, 40000.0, 1, leg_c ) );
+
+      // Near-null slow column: ||P_perp a||_2^2 = 0.25 (< 0.36) -> dropped by default kappa*
+      EXPECT_TRUE( US_SolveSim::below_noise_cancel_cutoff( 0.25, 40000.0, 1, def_c ) );
+
+      // noisflag == 0 never cuts; norm_a2 <= 0 never cuts
+      EXPECT_FALSE( US_SolveSim::below_noise_cancel_cutoff( 0.01, 40000.0, 0, def_c ) );
+      EXPECT_FALSE( US_SolveSim::below_noise_cancel_cutoff( 0.01, 0.0, 3, def_c ) );
+
+      // noisflag 1, 2, 3 all active
+      EXPECT_TRUE( US_SolveSim::below_noise_cancel_cutoff( 0.35, 100.0, 2, def_c ) );
+      EXPECT_TRUE( US_SolveSim::below_noise_cancel_cutoff( 0.35, 100.0, 3, def_c ) );
    }
 }
 
@@ -2203,4 +2260,69 @@ TEST_F( TestUSSolveSimNormal, CutoffsMatchQrUnderRmsAndLegacyNorm )
       US_Settings::set_debug_text( QStringList{ dbg } );
       expectSameAsQr( { s1, s2 } );
    }
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, KappaStarPreservesIdentifiableSlowSolute )
+{
+   DebugTextGuard          guard;
+
+   // A slow solute (0.5 S) at 60 krpm has > 99.95% TI+RI-cancellable energy in this short grid,
+   // yet its projected norm ||P_perp a||_2 is well above 0.6, so kappa* preserves it while 99.95% drops it.
+   const US_Solute         slow_sol( 0.5e-13, 1.2 );
+   const US_Solute         norm_sol( 4.0e-13, 1.4 );
+   US_SolveSim::Simulation input;
+   input.solutes << slow_sol << norm_sol;
+
+   US_Settings::set_debug_text( QStringList{ "noiseCancelCutoff=off" } );
+   const QVector<double> amatrix = basis( input );
+   ASSERT_EQ( amatrix.size(), 2 * NTOTAL );
+
+   const double cancel_slow_tiri = US_SolveSim::column_cancel_percent( amatrix.constData(), { NSCANS }, { NPOINTS }, 3 );
+   ASSERT_GT( cancel_slow_tiri, 99.95 );
+
+   QVector<double> tinoi, rinoi;
+   makeNoise( tinoi, rinoi );
+   setData( amatrix, QVector<double>{ 0.4, 0.6 }, tinoi, rinoi );
+
+   // In this compact 500-point test grid, 0.5 S has >99.95% TI+RI-cancellable energy;
+   // noiseCancelCutoff=99.95 drops it, whereas projNormCutoff=0.1 preserves it.
+   US_Settings::set_debug_text( QStringList{ "noiseCancelCutoff=99.95" } );
+   {
+      const US_SolveSim::Simulation sim_leg = fit( input, 3, 0.0 );
+      EXPECT_EQ( sim_leg.solutes.size(), 1 );
+   }
+
+   US_Settings::set_debug_text( QStringList{ "projNormCutoff=0.1" } );
+   {
+      const US_SolveSim::Simulation sim_ks = fit( input, 3, 0.0 );
+      EXPECT_EQ( sim_ks.solutes.size(), 2 );
+   }
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, KappaStarMultiDatasetCombinedProjectedNorm )
+{
+   DebugTextGuard          guard;
+
+   // Two datasets in a global fit: combined ||P_perp a||_2^2 sums across both datasets,
+   // so a slow solute that is below projNormCutoff=0.3 in 1 dataset is preserved in 2 datasets.
+   const US_Solute         slow_sol( 0.5e-13, 1.2 );
+   const US_Solute         norm_sol( 4.0e-13, 1.4 );
+   US_SolveSim::Simulation input;
+   input.solutes << slow_sol << norm_sol;
+
+   US_Settings::set_debug_text( QStringList{ "noiseCancelCutoff=off" } );
+   const QVector<double> amatrix = basis( input );
+   QVector<double>       tinoi, rinoi;
+   makeNoise( tinoi, rinoi );
+   setData( amatrix, QVector<double>{ 0.4, 0.6 }, tinoi, rinoi );
+
+   US_SolveSim::DataSet         ds2 = *dsets[0];
+   QList<US_SolveSim::DataSet*> multi_dsets;
+   multi_dsets << dsets[0] << &ds2;
+
+   input.noisflag = 3;
+   US_Settings::set_debug_text( QStringList{ "projNormCutoff=0.1" } );
+   US_SolveSim ss_multi( multi_dsets, 1, false );
+   ss_multi.calc_residuals( 0, 2, input, false );
+   EXPECT_EQ( input.solutes.size(), 2 );
 }

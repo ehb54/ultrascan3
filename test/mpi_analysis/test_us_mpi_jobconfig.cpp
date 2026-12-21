@@ -839,3 +839,36 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreRangeChecked )
    EXPECT_EQ( from_defaults.params.ga.ga_normal, 0 );
    EXPECT_EQ( from_defaults.params.ga.early_stop, 1 );
 }
+
+TEST_F( TestUSMPIJobConfig, ProjNormAndNoiseCancelCutoffValidation )
+{
+   for ( const QString& valid : { "projNormCutoff=0.6",
+                                  "projNormCutoff=0",
+                                  "projNormCutoff=off",
+                                  "projNormCutoff=false",
+                                  "projNormCutoff=no",
+                                  "noiseCancelCutoff=99.95",
+                                  "noiseCancelCutoff=100",
+                                  "noiseCancelCutoff=off" } )
+   {
+      Config config = validated( "<debug_text value=\"" + valid + "\"/>" );
+      EXPECT_TRUE( config.errors.isEmpty() ) << valid << ": " << all_of( config );
+      EXPECT_TRUE( config.warnings.isEmpty() ) << valid << ": " << all_of( config );
+   }
+
+   for ( const QString& bad : { "projNormCutoff=-0.1", "projNormCutoff=abc", "projNormCutoff=nan" } )
+   {
+      Config config = validated( "<debug_text value=\"" + bad + "\"/>" );
+      EXPECT_TRUE( config.errors.isEmpty() ) << bad << ": " << all_of( config );
+      EXPECT_EQ( config.warnings.size(), 1 ) << bad << ": " << all_of( config );
+      EXPECT_TRUE( config.warnings[0].contains( "projNormCutoff" ) ) << bad << ": " << all_of( config );
+   }
+
+   for ( const QString& bad : { "noiseCancelCutoff=0", "noiseCancelCutoff=-5", "noiseCancelCutoff=101", "noiseCancelCutoff=abc" } )
+   {
+      Config config = validated( "<debug_text value=\"" + bad + "\"/>" );
+      EXPECT_TRUE( config.errors.isEmpty() ) << bad << ": " << all_of( config );
+      EXPECT_EQ( config.warnings.size(), 1 ) << bad << ": " << all_of( config );
+      EXPECT_TRUE( config.warnings[0].contains( "noiseCancelCutoff" ) ) << bad << ": " << all_of( config );
+   }
+}
