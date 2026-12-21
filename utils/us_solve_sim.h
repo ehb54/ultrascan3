@@ -158,19 +158,25 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     static bool float_nnls();
 
     static constexpr double DEFAULT_RMS_CUTOFF          = 0.005;
+    static constexpr double DEFAULT_PROJ_NORM_CUTOFF    = 0.6;
     static constexpr double DEFAULT_NOISE_CANCEL_CUTOFF = 99.95;
 
     //! \brief Scale-invariant raw-signal and noise-cancellable solute cutoffs
     struct Cutoffs
     {
-          bool   use_legacy_norm  = false;
-          double rms_cut          = DEFAULT_RMS_CUTOFF;
-          double norm_cut         = _NORM_CUTOFF_;
-          double noise_cancel_cut = DEFAULT_NOISE_CANCEL_CUTOFF;
+          bool   use_legacy_norm         = false;
+          bool   use_legacy_noise_cancel = false;
+          double rms_cut                 = DEFAULT_RMS_CUTOFF;
+          double norm_cut                = _NORM_CUTOFF_;
+          double proj_norm_cut           = DEFAULT_PROJ_NORM_CUTOFF;
+          double noise_cancel_cut        = DEFAULT_NOISE_CANCEL_CUTOFF;
     };
 
     //! \brief Parse raw-signal and noise-cancellable solute cutoffs from debug_text
     static Cutoffs read_cutoffs( const QStringList& debug_text = US_Settings::debug_text() );
+
+    //! \brief Return true if a simulation column is below the active noise-cancellation cutoff
+    static bool    below_noise_cancel_cutoff( double proj_norm2, double norm_a2, int noisflag, const Cutoffs& cutoffs );
 
     //! \brief Percentage of a simulation column's energy absorbed by fitted
     //!        TI/RI noise (across all datasets in the solve)

@@ -217,7 +217,8 @@ bool US_SolveSim::float_nnls()
 // Parse raw-signal and noise-cancellable solute cutoffs from debug_text.
 // Entries are processed in effective debug_text order (highest-precedence
 // layer first); the first valid rmsCutoff or normCutoff decides the raw-signal
-// cutoff, and the first valid noiseCancelCutoff decides the noise cutoff.
+// cutoff, and the first valid projNormCutoff or noiseCancelCutoff decides the
+// noise-cancellation cutoff.
 US_SolveSim::Cutoffs US_SolveSim::read_cutoffs( const QStringList& debug_text )
 {
    Cutoffs cutoffs;
@@ -274,12 +275,34 @@ US_SolveSim::Cutoffs US_SolveSim::read_cutoffs( const QStringList& debug_text )
             raw_decided             = true;
          }
       }
+      else if ( !cancel_decided && key.compare( "projNormCutoff", Qt::CaseInsensitive ) == 0 )
+      {
+         if ( is_off( value ) )
+         {
+            cutoffs.use_legacy_noise_cancel = false;
+            cutoffs.proj_norm_cut           = 0.0;
+            cancel_decided                  = true;
+         }
+         else
+         {
+            bool         ok  = false;
+            const double val = value.toDouble( &ok );
+
+            if ( ok && std::isfinite( val ) && val >= 0.0 )
+            {
+               cutoffs.use_legacy_noise_cancel = false;
+               cutoffs.proj_norm_cut           = val;
+               cancel_decided                  = true;
+            }
+         }
+      }
       else if ( !cancel_decided && key.compare( "noiseCancelCutoff", Qt::CaseInsensitive ) == 0 )
       {
          if ( is_off( value ) )
          {
-            cutoffs.noise_cancel_cut = 100.0;
-            cancel_decided           = true;
+            cutoffs.use_legacy_noise_cancel = true;
+            cutoffs.noise_cancel_cut        = 100.0;
+            cancel_decided                  = true;
          }
          else
          {
@@ -288,8 +311,9 @@ US_SolveSim::Cutoffs US_SolveSim::read_cutoffs( const QStringList& debug_text )
 
             if ( ok && std::isfinite( val ) && val > 0.0 )
             {
-               cutoffs.noise_cancel_cut = ( val >= 100.0 ) ? 100.0 : val;
-               cancel_decided           = true;
+               cutoffs.use_legacy_noise_cancel = true;
+               cutoffs.noise_cancel_cut        = ( val >= 100.0 ) ? 100.0 : val;
+               cancel_decided                  = true;
             }
          }
       }
@@ -511,17 +535,41 @@ static bool should_cut_column( const T*                    col,
       }
    }
 
-   if ( ( noisflag & 3 ) != 0 && cutoffs.noise_cancel_cut < 100.0 && norm_a2 > 0.0 )
+   if ( ( noisflag & 3 ) != 0 && norm_a2 > 0.0 )
    {
-      const double proj_norm2 = column_projected_norm2( col, dscans, dpoints, noisflag );
+      const bool cancel_active =
+         cutoffs.use_legacy_noise_cancel ? ( cutoffs.noise_cancel_cut < 100.0 ) : ( cutoffs.proj_norm_cut > 0.0 );
 
-      if ( proj_norm2 < norm_a2 * ( 100.0 - cutoffs.noise_cancel_cut ) * 0.01 )
+      if ( cancel_active )
       {
-         return true;
+         const double proj_norm2 = column_projected_norm2( col, dscans, dpoints, noisflag );
+
+         if ( US_SolveSim::below_noise_cancel_cutoff( proj_norm2, norm_a2, noisflag, cutoffs ) )
+         {
+            return true;
+         }
       }
    }
 
    return false;
+}
+
+bool US_SolveSim::below_noise_cancel_cutoff( const double   proj_norm2,
+                                             const double   norm_a2,
+                                             const int      noisflag,
+                                             const Cutoffs& cutoffs )
+{
+   if ( ( noisflag & 3 ) == 0 || norm_a2 <= 0.0 )
+   {
+      return false;
+   }
+
+   if ( cutoffs.use_legacy_noise_cancel )
+   {
+      return cutoffs.noise_cancel_cut < 100.0 && proj_norm2 < norm_a2 * ( 100.0 - cutoffs.noise_cancel_cut ) * 0.01;
+   }
+
+   return cutoffs.proj_norm_cut > 0.0 && proj_norm2 < cutoffs.proj_norm_cut * cutoffs.proj_norm_cut;
 }
 
 // Static function to check the grid size implied by data and model
@@ -642,8 +690,12 @@ void US_SolveSim::calc_residuals_t( int              offset,
    const Cutoffs cutoffs   = read_cutoffs();
    if ( thrnrank < 2 )
    {
+      const QString cancel_desc =
+         cutoffs.use_legacy_noise_cancel
+            ? ( cutoffs.noise_cancel_cut >= 100.0 ? QString( "off" ) : QString( "pct=%1%" ).arg( cutoffs.noise_cancel_cut ) )
+            : ( cutoffs.proj_norm_cut <= 0.0 ? QString( "off" ) : QString( "projNorm=%1" ).arg( cutoffs.proj_norm_cut ) );
       DbgLv( 1 ) << "CR: CUTOFFS legacy" << cutoffs.use_legacy_norm << "rms" << cutoffs.rms_cut << "norm" << cutoffs.norm_cut
-                 << "cancel" << cutoffs.noise_cancel_cut;
+                 << "cancel" << cancel_desc;
    }
 
 //   double norm_cs   = norm_cut;
