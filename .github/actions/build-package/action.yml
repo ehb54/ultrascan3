@@ -27,38 +27,10 @@ inputs:
 runs:
   using: composite
   steps:
-    # Validate a container cache or download and verify a native archive.
-    - name: Resolve dependency toolchain
-      if: runner.os != 'Windows'
-      shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        set -euo pipefail
-        chmod +x scripts/fetch-toolchain.sh
-        scripts/fetch-toolchain.sh --github-env
-
-    - name: Resolve dependency toolchain (Windows)
-      if: runner.os == 'Windows'
-      shell: pwsh
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: ./scripts/fetch-toolchain.ps1 -GitHubEnv
-
-    - name: Report toolchain
-      shell: bash
-      run: |
-        echo "US3_VCPKG_CACHE=${US3_VCPKG_CACHE:-<unset>}"
-        if [ -n "${US3_VCPKG_CACHE:-}" ] && [ -d "$US3_VCPKG_CACHE" ]; then
-          echo "cached packages: $(find "$US3_VCPKG_CACHE" -name '*.zip' | wc -l | tr -d ' ')"
-          du -sh "$US3_VCPKG_CACHE" 2>/dev/null || true
-        fi
-        # Set by fetch-toolchain for container targets only; see build.sh.
-        if [ "${US3_REQUIRE_BINARY_CACHE:-false}" = "true" ]; then
-          echo "binary cache: ENFORCED (a miss fails the build)"
-        else
-          echo "binary cache: advisory (a miss falls back to a source build)"
-        fi
+    - name: Set up dependency toolchain
+      uses: ./.github/actions/setup-toolchain
+      with:
+        export_vcpkg_env: "false"
 
     - name: Build and package (Linux / macOS)
       id: package_unix
@@ -67,11 +39,13 @@ runs:
       env:
         CI: "true"
         US3_PROFILE: ${{ inputs.profile }}
+        QT_VARIANT: ${{ inputs.qt_variant }}
+        CLEAN_TIER: ${{ inputs.clean_tier }}
       run: |
         set -euo pipefail
         chmod +x scripts/build.sh
-        args=("${{ inputs.profile }}" "--${{ inputs.qt_variant }}" "--pkg")
-        case "${{ inputs.clean_tier }}" in
+        args=("$US3_PROFILE" "--$QT_VARIANT" "--pkg")
+        case "$CLEAN_TIER" in
           rebuild) args+=("--rebuild") ;;
           clean)   args+=("--clean") ;;
         esac
@@ -84,10 +58,14 @@ runs:
       shell: cmd
       env:
         CI: "true"
+        US3_PROFILE: ${{ inputs.profile }}
+        QT_VARIANT: ${{ inputs.qt_variant }}
+        CLEAN_TIER: ${{ inputs.clean_tier }}
       run: |
-        call scripts\build.bat ${{ inputs.profile }} --${{ inputs.qt_variant }} --pkg ^
-          ${{ inputs.clean_tier == 'rebuild' && '--rebuild' || '' }} ^
-          ${{ inputs.clean_tier == 'clean' && '--clean' || '' }}
+        set "CLEAN_FLAG="
+        if /I "%CLEAN_TIER%"=="rebuild" set "CLEAN_FLAG=--rebuild"
+        if /I "%CLEAN_TIER%"=="clean" set "CLEAN_FLAG=--clean"
+        call scripts\build.bat "%US3_PROFILE%" "--%QT_VARIANT%" --pkg %CLEAN_FLAG%
 
     # Stage only the output reported by the successful build step.
     - name: Stage package
@@ -118,7 +96,7 @@ runs:
     # so re-running a run would collide with its own previous attempt and fail
     # the upload rather than replace it.
     - name: Upload package
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.artifact_name }}
         path: artifact-upload/*

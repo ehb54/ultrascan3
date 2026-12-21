@@ -3,30 +3,27 @@
 #include <QDateTime>
 
 #include "us_2dsa.h"
-#include "us_analysis_control_2d.h"
 #include "us_adv_analysis_2d.h"
-#include "us_worker_calcnorm.h"
-#include "us_settings.h"
-#include "us_passwd.h"
+#include "us_analysis_control_2d.h"
+#include "us_constants.h"
 #include "us_db2.h"
-#include "us_gui_settings.h"
-#include "us_memory.h"
-#include "us_spectrodata.h"
-#include "us_select_runs.h"
-#include "us_model.h"
-#include "us_license_t.h"
-#include "us_license.h"
-#include "us_settings.h"
+#include "us_db_provider.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
+#include "us_license.h"
+#include "us_license_t.h"
 #include "us_math2.h"
 #include "us_matrix.h"
+#include "us_memory.h"
+#include "us_model.h"
+#include "us_report.h"
+#include "us_select_runs.h"
+#include "us_settings.h"
+#include "us_show_norm.h"
 #include "us_sleep.h"
 #include "us_solute.h"
-#include "us_passwd.h"
-#include "us_report.h"
-#include "us_constants.h"
-#include "us_show_norm.h"
+#include "us_spectrodata.h"
+#include "us_worker_calcnorm.h"
 #include <qwt_legend.h>
 
 #define setPBMaximum(a)   setRange(1,a)
@@ -42,6 +39,11 @@ US_AnalysisControl2D::US_AnalysisControl2D( QList< SS_DATASET* >& dsets,
    dbg_level      = US_Settings::us_debug();
    grtype         = US_2dsaProcess::UGRID;
    baserss        = 0;
+   optiter        = -1;
+   gridtimer      = new QTimer( this );
+   gridtimer->setSingleShot( true );
+   gridtimer->setInterval( 250 );
+   connect( gridtimer, &QTimer::timeout, this, &US_AnalysisControl2D::update_grid_records );
 
    setObjectName( "US_AnalysisControl2D" );
    setAttribute( Qt::WA_DeleteOnClose, true );
@@ -96,6 +98,7 @@ US_AnalysisControl2D::US_AnalysisControl2D( QList< SS_DATASET* >& dsets,
    QPushButton* pb_close   = us_pushbutton( tr( "Close" ) );
    QPushButton* pb_advance = us_pushbutton( tr( "Advanced Analysis Controls" ) );
    QPushButton* pb_anorm   = us_pushbutton( tr( "Plot Norm Grid" ) );
+   pb_showgrid             = us_pushbutton( tr( "Show Grid" ) );
 
    te_status               = us_textedit();
    us_setReadOnly( te_status, true );
@@ -238,7 +241,8 @@ DbgLv(1) << "idealThrCout" << nthr;
    optimizeLayout->addLayout( lo_iters,      row++, 0, 1, 4 );
    optimizeLayout->addWidget( lb_iters,      row,   0, 1, 2 );
    optimizeLayout->addWidget( ct_iters,      row++, 2, 1, 2 );
-   optimizeLayout->addWidget( pb_anorm,      row++, 0, 1, 4 );
+   optimizeLayout->addWidget( pb_showgrid, row, 0, 1, 2 );
+   optimizeLayout->addWidget( pb_anorm, row++, 2, 1, 2 );
    optimizeLayout->addWidget( lb_tolnorm,    row ,  0, 1, 1 );
    optimizeLayout->addWidget( ct_tol,        row++, 1, 1, 3 );
 
@@ -308,6 +312,16 @@ DbgLv(1) << "idealThrCout" << nthr;
             this,       &US_AnalysisControl2D::advanced );
    connect( pb_anorm,   &QAbstractButton::clicked,
             this,       &US_AnalysisControl2D::calculate_norms );
+   connect( pb_showgrid, &QAbstractButton::clicked, this, &US_AnalysisControl2D::show_grid );
+
+   // Keep any open grid display current with grid parameter changes
+   QList<QwtCounter*> gridcts;
+   gridcts << ct_lolimits << ct_uplimits << ct_lolimitk << ct_uplimitk << ct_constff0;
+   for ( int ii = 0; ii < gridcts.size(); ii++ )
+   {
+      connect( gridcts[ii], &QwtCounter::valueChanged, this, &US_AnalysisControl2D::update_grid_view );
+   }
+   connect( ck_varvbar, &QAbstractButton::toggled, this, &US_AnalysisControl2D::update_grid_view );
 
    edata          = &dsets[ 0 ]->run_data;
 
@@ -380,6 +394,8 @@ void US_AnalysisControl2D::checkUniGrid(  bool checked )
    pb_ldmodel->setEnabled( ! checked );
    connect( ck_custgr, &QAbstractButton::toggled,
             this,  &US_AnalysisControl2D::checkCusGrid );
+
+   update_grid_view();
 }
 
 // Handle custom grid checked
@@ -603,16 +619,20 @@ DbgLv(1) << "AnaC: edata" << edata;
    }
 
 DbgLv(1) << "AnaC:St:MEM (1)rssnow,proc" << US_Memory::rss_now() << processor;
-   // Start a processing object if need be
-   if ( processor == 0 )
-      processor   = new US_2dsaProcess( dsets, this );
+stop_optimality();
 
-   else
-   {
-      processor->disconnect();
-      processor->stop_fit();
-      processor->clear_data();
-   }
+// Start a processing object if need be
+if ( processor == 0 )
+{
+   processor = new US_2dsaProcess( dsets, this );
+}
+
+else
+{
+   processor->disconnect();
+   processor->stop_fit();
+   processor->clear_data();
+}
 DbgLv(1) << "AnaC:St:MEM (2)rssnow" << US_Memory::rss_now();
 
    // Set up for the start of fit processing
@@ -651,6 +671,7 @@ DbgLv(1) << "AnaC:St:MEM (2)rssnow" << US_Memory::rss_now();
             this,      &US_AnalysisControl2D::reset_steps );
    connect( processor, &US_2dsaProcess::process_complete,
             this,      &US_AnalysisControl2D::completed_process );
+   connect( processor, &US_2dsaProcess::task_recorded, this, &US_AnalysisControl2D::grid_records_changed );
 
    int mxiter    = (int)ct_iters->value();
    int mniter    = ( ck_menisc->isChecked() ||
@@ -676,6 +697,7 @@ DbgLv(1) << "AnaC:St:MEM (2)rssnow" << US_Memory::rss_now();
 
    processor->start_fit( slo, sup, nss, klo, kup, nks,
          ngrr, nthr, noif );
+   update_grid_records();
 
    pb_strtfit->setEnabled( false );
    pb_stopfit->setEnabled( true  );
@@ -748,11 +770,12 @@ void US_AnalysisControl2D::apply_auto_fit_params( const QMap<QString, QString>& 
       const int maxsgsz = 800;
       QString   cgid    = params.value( "custom_grid_id" );
       int       rc      = -1;
-      US_Passwd pw;
-      US_DB2    cgdb( pw.getPasswd() );
+      auto      cgdb    = US_DBProvider::open();
 
-      if ( cgdb.lastErrno() == US_DB2::OK )
-         rc = cusmodel.load( cgid, &cgdb );
+      if ( cgdb->lastErrno() == US_DB2::OK )
+      {
+         rc = cusmodel.load( cgid, cgdb.get() );
+      }
 
       if ( rc != US_DB2::OK || cusmodel.components.isEmpty() )
       {  // headless: cannot ask the user -- say so loudly and keep the uniform grid
@@ -815,15 +838,18 @@ DbgLv(1) << "AC:SF:StopFit";
      if ( processor != 0 )
      {
 DbgLv(1) << "AC:SF: processor stopping...";
-        processor->disconnect();
-        processor->stop_fit();
+stop_optimality();
+fitrecs = processor->task_records(); // Keep for grid display
+processor->disconnect();
+processor->stop_fit();
 DbgLv(1) << "AC:SF: processor stopped";
         delete processor;
 DbgLv(1) << "AC:SF: processor deleted";
      }
      //delete processor;
      processor = 0;
-//DbgLv(1) << "AC:SF: processor deleted";
+     update_grid_records();
+     //DbgLv(1) << "AC:SF: processor deleted";
      qApp->processEvents();
      b_progress->reset();
 
@@ -895,6 +921,8 @@ DbgLv(0) << "Subgrid size adjusted from" << kssiz << "to" << sgsize;
 
       if ( cnst_ff0 )
          ct_constff0->setValue( cusmodel.components[ 0 ].f_f0 );
+
+      update_grid_view();
    }
 }
 
@@ -1018,6 +1046,8 @@ DbgLv(1) << "GC:  ngrrep nsteps nstepk" << ngrrep << nsteps << nstepk;
    // Save grid points to detect any further user resets
    ksteps        = nsteps;
    kstepk        = nstepk;
+
+   update_grid_view();
 }
 
 // Adjust s-limit ranges when s-limit value changes
@@ -1474,9 +1504,11 @@ DbgLv(0) << "Subgrid size adjusted from" << kssiz << "to" << sgsize;
 else
 DbgLv(1) << "Adv REJECT";
 
-   qApp->processEvents();
+update_grid_view();
 
-   delete aadiag;
+qApp->processEvents();
+
+delete aadiag;
 }
 
 // Output warning if need be about memory needs, return continue flag
@@ -1652,3 +1684,266 @@ DbgLv(1) << "model2_values_from_norm_complete"
 DbgLv(1) << "uac2:NC: kthrdr" << kthrdr << "COMPLETE thrn" << workout.thrn;
 }
 
+
+// Build the list of subgrid solutes that a fit with current settings uses
+bool US_AnalysisControl2D::build_grid( QList<QVector<US_Solute>>& subgrids, QString& desc )
+{
+   subgrids.clear();
+
+   if ( grtype < 0 )
+   { // Grid from a loaded model (custom grid, model grid or model-ratio)
+      US_Model& gmodel = dsets[0]->model;
+      int       ncomps = gmodel.components.size();
+      int       nsubg  = gmodel.subGrids;
+
+      if ( ncomps == 0 )
+      {
+         return false;
+      }
+
+      bool custgrid = ( grtype == ( -1 ) && gmodel.analysis == US_Model::CUSTOMGRID && nsubg > 0 );
+      nsubg         = custgrid ? nsubg : 1;
+      desc          = custgrid ? tr( "Custom Grid" ) : ( grtype == ( -1 ) ? tr( "Model Grid" ) : tr( "Model-Ratio Grid" ) );
+
+      // Custom grid subgrids are interleaved, as in the 2DSA processor
+      for ( int ii = 0; ii < nsubg; ii++ )
+      {
+         QVector<US_Solute> solvec;
+
+         for ( int jj = ii; jj < ncomps; jj += nsubg )
+         {
+            US_Model::SimulationComponent& comp = gmodel.components[jj];
+            solvec << US_Solute( comp.s, comp.f_f0, 0.0, comp.vbar20, comp.D );
+         }
+
+         subgrids << solvec;
+      }
+   }
+
+   else
+   { // Uniform grid with subgrid repetitions
+      double slo    = ct_lolimits->value();
+      double sup    = ct_uplimits->value();
+      int    nss    = (int) ct_nstepss->value();
+      double klo    = ct_lolimitk->value();
+      double kup    = ct_uplimitk->value();
+      int    nks    = (int) ct_nstepsk->value();
+      double cff0   = ck_varvbar->isChecked() ? ct_constff0->value() : 0.0;
+      double vbar20 = dsets[0]->vbar20;
+      int    ngrr   = US_Math2::best_grid_reps( nss, nks );
+      nss           = ( ( nss + ngrr / 2 ) / ngrr ) * ngrr;
+      nks           = ( ( nks + ngrr / 2 ) / ngrr ) * ngrr;
+      desc          = tr( "Uniform Grid" );
+
+      US_Solute::init_solutes( slo * 1.0e-13, sup * 1.0e-13, nss, klo, kup, nks, ngrr, cff0, subgrids );
+
+      for ( int ii = 0; ii < subgrids.count(); ii++ )
+      {
+         for ( int jj = 0; jj < subgrids[ii].count(); jj++ )
+         {
+            if ( cff0 == 0.0 )
+            {
+               subgrids[ii][jj].v = vbar20;
+            }
+            else
+            {
+               subgrids[ii][jj].k = cff0;
+            }
+         }
+      }
+   }
+   DbgLv( 1 ) << "AC:BG: grtype" << grtype << "nsubgrids" << subgrids.count();
+
+   return ( subgrids.count() > 0 );
+}
+
+// Show Grid button clicked:  open a display of the grid and its subgrids
+void US_AnalysisControl2D::show_grid()
+{
+   QList<QVector<US_Solute>> subgrids;
+   QString                   desc;
+
+   if ( !build_grid( subgrids, desc ) )
+   {
+      QMessageBox::warning( this, tr( "No Grid" ), tr( "No grid could be generated from the current settings." ) );
+      return;
+   }
+
+   if ( gridview.isNull() )
+   {
+      gridview = new US_GridView2D( subgrids, desc, this );
+      connect( gridview, &US_GridView2D::optimality_requested, this, &US_AnalysisControl2D::check_optimality );
+      update_grid_records();
+      gridview->show();
+   }
+
+   else
+   {
+      gridview->set_grid( subgrids, desc );
+      update_grid_records();
+      gridview->raise();
+      gridview->activateWindow();
+   }
+}
+
+// Refresh an open grid display after a grid parameter change
+void US_AnalysisControl2D::update_grid_view()
+{
+   if ( gridview.isNull() || !gridview->isVisible() )
+   {
+      return;
+   }
+
+   QList<QVector<US_Solute>> subgrids;
+   QString                   desc;
+
+   if ( build_grid( subgrids, desc ) )
+   {
+      gridview->set_grid( subgrids, desc );
+   }
+}
+
+// Fit task records changed:  schedule a (rate-limited) grid display update
+void US_AnalysisControl2D::grid_records_changed()
+{
+   if ( !gridview.isNull() && gridview->isVisible() && !gridtimer->isActive() )
+   {
+      gridtimer->start();
+   }
+}
+
+// Pass the current fit task records to an open grid display
+void US_AnalysisControl2D::update_grid_records()
+{
+   if ( gridview.isNull() )
+   {
+      return;
+   }
+
+   if ( processor != 0 )
+   {
+      fitrecs = processor->task_records();
+   }
+
+   gridview->set_fit_records( fitrecs );
+}
+
+// Grid display asked for an optimality check of the last completed final fit
+void US_AnalysisControl2D::check_optimality()
+{
+   if ( gridview.isNull() )
+   {
+      return;
+   }
+
+   if ( processor == 0 || !pb_plot->isEnabled() )
+   {
+      gridview->set_optimality_message( tr( "The optimality check is available after a fit has completed." ) );
+      return;
+   }
+
+   stop_optimality();
+
+   // Grid:  the subgrid inputs of the first refinement iteration
+   QList<US_2dsaTaskRecord>      recs = processor->task_records();
+   QMap<int, QVector<US_Solute>> subgrids;
+   int                           kfinal = -1;
+
+   for ( int ii = 0; ii < recs.size(); ii++ )
+   {
+      const US_2dsaTaskRecord& trec = recs[ii];
+
+      if ( trec.iter == 0 && trec.depth == 0 && !trec.final )
+      {
+         subgrids[trec.taskx] = trec.isolutes;
+      }
+
+      if ( trec.final && trec.done && ( kfinal < 0 || trec.iter >= recs[kfinal].iter ) )
+      {
+         kfinal = ii;
+      }
+   }
+
+   if ( subgrids.isEmpty() || kfinal < 0 )
+   {
+      gridview->set_optimality_message( tr( "No completed final fit is available to check." ) );
+      return;
+   }
+
+   // Noise of the final fit (if any was fitted)
+   QVector<double> tinoise;
+   QVector<double> rinoise;
+   if ( ti_noise != 0 && ti_noise->count > 0 )
+   {
+      tinoise = ti_noise->values;
+   }
+   if ( ri_noise != 0 && ri_noise->count > 0 )
+   {
+      rinoise = ri_noise->values;
+   }
+
+   optiter  = recs[kfinal].iter;
+   optcheck = new US_OptimalityCheck2D( dsets[0],
+                                        subgrids.values(),
+                                        recs[kfinal].csolutes,
+                                        tinoise,
+                                        rinoise,
+                                        (int) ct_thrdcnt->value(),
+                                        this,
+                                        processor->sim_cache() );
+   connect( optcheck, &US_OptimalityCheck2D::progress, this, &US_AnalysisControl2D::optimality_progress );
+   connect( optcheck, &US_OptimalityCheck2D::finished, this, &US_AnalysisControl2D::optimality_done );
+   DbgLv( 1 ) << "AC:OPT: subgrids" << subgrids.size() << "finals" << recs[kfinal].csolutes.size() << "iter" << optiter
+              << "noise ti ri" << tinoise.size() << rinoise.size();
+   optcheck->start();
+}
+
+// Forward optimality check progress to the grid display
+void US_AnalysisControl2D::optimality_progress( int done, int total )
+{
+   if ( !gridview.isNull() )
+   {
+      gridview->set_optimality_progress( done, total );
+   }
+}
+
+// Deliver optimality check results to the grid display
+void US_AnalysisControl2D::optimality_done()
+{
+   if ( optcheck.isNull() )
+   {
+      return;
+   }
+
+   if ( !gridview.isNull() )
+   {
+      if ( optcheck->error.isEmpty() )
+      {
+         gridview->set_optimality( optcheck->points, optcheck->ssq_fit, optiter, optcheck->summary() );
+      }
+      else
+      {
+         gridview->set_optimality_message( optcheck->summary() );
+      }
+   }
+
+   optcheck->deleteLater();
+   optcheck = 0;
+}
+
+// Stop and discard any running optimality check
+void US_AnalysisControl2D::stop_optimality()
+{
+   if ( !optcheck.isNull() )
+   {
+      optcheck->disconnect();
+      optcheck->stop();
+      delete optcheck;
+      optcheck = 0;
+
+      if ( !gridview.isNull() )
+      {
+         gridview->set_optimality_message( tr( "Optimality check cancelled." ) );
+      }
+   }
+}

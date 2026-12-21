@@ -42,6 +42,12 @@ us3_add_gui_test(test_us_2dsa_analysis_control_gui
             ${US_2DSA_DIR}/us_worker_2d.h
             ${US_2DSA_DIR}/us_show_norm.cpp
             ${US_2DSA_DIR}/us_show_norm.h
+            ${US_2DSA_DIR}/us_grid_view_2d.cpp
+            ${US_2DSA_DIR}/us_grid_view_2d.h
+            ${US_2DSA_DIR}/us_optimality_2d.cpp
+            ${US_2DSA_DIR}/us_optimality_2d.h
+            ${US_2DSA_DIR}/us_species_2d.cpp
+            ${US_2DSA_DIR}/us_species_2d.h
             ${US_2DSA_DIR}/us_worker_calcnorm.cpp
             ${US_2DSA_DIR}/us_worker_calcnorm.h
         LIBRARIES

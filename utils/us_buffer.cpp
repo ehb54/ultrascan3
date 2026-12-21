@@ -7,27 +7,10 @@
 #include "us_util.h"
 #include "us_eprofile.h"
 
-bool US_BufferComponent::getAllFromDB( const QString& masterPW, QMap<QString, US_BufferComponent>& componentList, QString* error )
-{
-   US_DB2 db( masterPW );
-
-   if ( db.lastErrno() != IUS_DB2::OK )
-   {
-      qDebug() << "Database Error"
-               << "US_BufferComponent ::connectDB: Could not open DB\n"
-               << db.lastError();
-      if ( error != nullptr )
-      {
-         *error = db.lastError();
-      }
-      return false;
-   }
-
-   return getAllFromDB( db, componentList, error );
-}
-
 bool US_BufferComponent::getAllFromDB( IUS_DB2& db, QMap<QString, US_BufferComponent>& componentList, QString* error )
 {
+   // The connection may be shared, so whatever its last statement returned
+   // does not matter here; only whether it is open.
    if ( !db.isConnected() )
    {
       if ( error != nullptr )

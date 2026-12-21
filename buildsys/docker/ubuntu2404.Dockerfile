@@ -43,6 +43,18 @@ RUN bash scripts/build-toolchain.sh \
 RUN bash scripts/bootstrap-linux.sh --hpc \
  && rm -rf /var/lib/apt/lists/*
 
+# Static Analysis tools (clang-tidy-18, Cppcheck, and jq/xmllint for its
+# reports), so their versions are pinned with the image digest. Installed
+# after the toolchain build so they cannot affect the vcpkg cache; cc/c++
+# stay GCC (clang-18 only adds the versioned clang-18 binary).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        clang-tidy-18 cppcheck jq libxml2-utils \
+ && rm -rf /var/lib/apt/lists/* \
+ && clang-tidy-18 --version | grep -q 'version 18' \
+ && cppcheck --version \
+ && readlink -f "$(command -v c++)" | grep -q 'g++'
+
 WORKDIR /
 RUN rm -rf /src
 

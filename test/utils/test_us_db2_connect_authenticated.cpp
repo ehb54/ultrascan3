@@ -3,7 +3,7 @@
 //
 // The test installs a stand-in validate_user that accepts one password, so it
 // needs a scratch database without the US3 procedures: when validate_user
-// already exists the test skips rather than replace it.  Both checks are one
+// already exists the test skips rather than replace it.  The checks are one
 // test case because they share that procedure, and ctest runs test cases in
 // parallel.
 //
@@ -21,11 +21,15 @@
 
 #include "us_db2.h"
 
+#include <QFile>
 #include <QString>
+#include <QTemporaryDir>
 
 namespace
 {
 #ifndef NO_DB
+// A password with characters latin1 lacks, which the stand-in also accepts.
+const QString widePassword = QString::fromUtf8( "p\xC3\xA4ss \xCE\xA9 \xF0\x9F\x94\x91" );
 class US_DB2_LiveConnectAuthenticated : public ::testing::Test
 {
    protected:
@@ -53,16 +57,17 @@ class US_DB2_LiveConnectAuthenticated : public ::testing::Test
 
          // validate_user( guid, email, password ): a status row, then the
          // person's ID and email, as the US3 procedure returns them.
-         admin.rawQuery( "CREATE PROCEDURE validate_user( g TEXT, e TEXT, p TEXT ) "
-                         "BEGIN "
-                         "  IF p = 'right' THEN "
-                         "    SET @US3_ID = 42; "
-                         "    SELECT 0 AS status; "
-                         "    SELECT 42 AS personID, 'tester@example.com' AS email; "
-                         "  ELSE "
-                         "    SELECT 401 AS status; "
-                         "  END IF; "
-                         "END" );
+         admin.rawQuery( QString( "CREATE PROCEDURE validate_user( g TEXT, e TEXT, p TEXT CHARACTER SET utf8mb4 ) "
+                                  "BEGIN "
+                                  "  IF p = 'right' OR HEX( p ) = '%1' THEN "
+                                  "    SET @US3_ID = 42; "
+                                  "    SELECT 0 AS status; "
+                                  "    SELECT 42 AS personID, 'tester@example.com' AS email; "
+                                  "  ELSE "
+                                  "    SELECT 401 AS status; "
+                                  "  END IF; "
+                                  "END" )
+                            .arg( QString( widePassword.toUtf8().toHex().toUpper() ) ) );
          ASSERT_TRUE( admin.lastError().isEmpty() ) << admin.lastError().toStdString();
          createdProcedure = true;
       }
@@ -72,6 +77,7 @@ class US_DB2_LiveConnectAuthenticated : public ::testing::Test
          if ( createdProcedure )
          {
             admin.rawQuery( "DROP PROCEDURE IF EXISTS validate_user" );
+            admin.rawQuery( "DROP PROCEDURE IF EXISTS us3_test_blob_password" );
          }
       }
 
@@ -97,6 +103,26 @@ TEST_F( US_DB2_LiveConnectAuthenticated, ConnectsOnlyWhenValidateUserAcceptsTheC
    error.clear();
    EXPECT_FALSE( refused.connectAuthenticated( host, name, user, password, "guid-1", "wrong", error ) );
    EXPECT_FALSE( error.isEmpty() );
+   EXPECT_FALSE( refused.isConnected() );
+
+   // A password outside latin1 is accepted, and a blob upload sends it unchanged
+   US_DB2 wide;
+   error.clear();
+   ASSERT_TRUE( wide.connectAuthenticated( host, name, user, password, "guid-1", widePassword, error ) ) << error.toStdString();
+   wide.rawQuery( "DROP PROCEDURE IF EXISTS us3_test_blob_password" );
+   wide.rawQuery( "CREATE PROCEDURE us3_test_blob_password( g TEXT, p TEXT CHARACTER SET utf8mb4, i INT, d LONGBLOB, c TEXT ) "
+                  "BEGIN SET @blob_password = HEX( p ), @blob_size = LENGTH( d ), @blob_sum = ( c = MD5( d ) ); "
+                  "SELECT 0 AS status; END" );
+   ASSERT_TRUE( wide.lastError().isEmpty() ) << wide.lastError().toStdString();
+   QTemporaryDir dir;
+   QFile         blob( dir.filePath( "blob" ) );
+   ASSERT_TRUE( blob.open( QIODevice::WriteOnly ) );
+   blob.write( QByteArray( "\x00\xFF'\\\xC3", 5 ) );
+   blob.close();
+   ASSERT_EQ( wide.writeBlobToDB( blob.fileName(), "us3_test_blob_password", 7 ), IUS_DB2::OK ) << wide.lastError().toStdString();
+   wide.rawQuery( "SELECT CONCAT_WS( ',', @blob_password, @blob_size, @blob_sum )" );
+   ASSERT_TRUE( wide.next() );
+   EXPECT_EQ( wide.value( 0 ).toString(), QString( widePassword.toUtf8().toHex().toUpper() ) + ",5,1" );
 }
 #endif
 } // namespace

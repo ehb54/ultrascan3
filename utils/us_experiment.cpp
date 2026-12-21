@@ -269,9 +269,9 @@ int US_Experiment::readFromDB( QString runID, IUS_DB2* db, QVector<SP_SPEEDPROFI
       protocolGUID       = db->value( 12 ).toString();
       date               = db->value( 13 ).toString();
       invID              = db->value( 14 ).toInt();
-      opticalSystem      = db->value( 15 ).toString().toLatin1();
-      xmlFile            = db->value( 16 ).toString().toLatin1();
-qDebug() << "Exp:rdDB: ExpInfRun: xmlFile size" << xmlFile.size();
+      opticalSystem      = db->value( 15 ).toString().toUtf8();
+      xmlFile            = db->value( 16 ).toString().toUtf8();
+      qDebug() << "Exp:rdDB: ExpInfRun: xmlFile size" << xmlFile.size();
    }
 
    else
