@@ -20,7 +20,7 @@
 # OPTIONS
 #   --hpc      Also install MPI (required for the HPC build profile)
 #   --pkg      Enable Linux packaging prerequisite handling for --pkg builds
-#   --dry-run  Print what would be installed without actually installing
+#   --dry-run  Print the packages and privileged commands without running them
 #   --help     Show this message and exit
 #
 # SUPPORTED PLATFORMS
@@ -83,6 +83,27 @@ if [ "$(id -u)" != "0" ]; then
   SUDO="sudo"
 fi
 
+# Every change to the system goes through run_privileged or write_system_file.
+# With --dry-run they print the change instead of making it, so the preview
+# follows the same decisions as the installation.
+run_privileged() {
+  if [ "$DRY_RUN" = true ]; then
+    log "  ${DEBIAN_FRONTEND:+DEBIAN_FRONTEND=$DEBIAN_FRONTEND }${SUDO:+$SUDO }$*"
+  else
+    ${SUDO:+$SUDO} "$@"
+  fi
+}
+
+# write_system_file PATH: write stdin to PATH.
+write_system_file() {
+  if [ "$DRY_RUN" = true ]; then
+    log "  write $1 with this content:"
+    sed 's/^/      /'
+  else
+    ${SUDO:+$SUDO} bash -c "cat > $1"
+  fi
+}
+
 # Detect CI mode or NONINTERACTIVE
 NON_INTERACTIVE=false
 if [ "${CI:-false}" = "true" ] || [ "${US3_BOOTSTRAP_NONINTERACTIVE:-false}" = "true" ]; then
@@ -138,6 +159,29 @@ esac
 
 log "Detected: ${OS_ID} ${OS_VERSION_ID} (${OS_CODENAME:-n/a}) [family: ${DISTRO_FAMILY}]"
 log ""
+
+# CRB (CodeReady Builder) repository names, in the order they are tried:
+#   Rocky 8.6 and later, AlmaLinux 10:  crb
+#   Oracle Linux 8 / 10:                ol<major>_codeready_builder
+#   RHEL 8 / 10:                        codeready-builder-for-rhel-<major>-<arch>-rpms
+#   Rocky 8.5 and earlier:              powertools
+CRB_REPOS=(
+  crb
+  "ol${OS_MAJOR}_codeready_builder"
+  "codeready-builder-for-rhel-${OS_MAJOR}-$(uname -m)-rpms"
+  powertools
+)
+
+# True when python3 is older than the 3.10 that vcpkg's meson port needs. If
+# python3 is not installed yet, judge by the version the release ships: 3.6 on
+# 8, 3.9 on 9, 3.12 on 10.
+python3_too_old() {
+  if command -v python3 &>/dev/null; then
+    ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null
+  else
+    [ "${OS_MAJOR:-0}" -lt 10 ] 2>/dev/null
+  fi
+}
 
 # =============================================================================
 # PRECHECK: BASE TOOLS ALREADY ON PATH
@@ -485,8 +529,7 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
     python3
     python3-pip
   )
-  if ! command -v python3 >/dev/null 2>&1 || \
-     ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
+  if python3_too_old; then
     PKGS_PYTHON+=(python3.12 python3.12-pip)
   elif rpm -q python3.12 >/dev/null 2>&1; then
     PKGS_PYTHON+=(python3.12-pip)
@@ -636,31 +679,6 @@ if [ "$INSTALL_PKG" = true ]; then
 fi
 
 # =============================================================================
-# DRY-RUN MODE
-# =============================================================================
-if [ "$DRY_RUN" = true ]; then
-  log "Dry-run mode -- nothing will be installed."
-  log ""
-  log "Packages that would be installed:"
-  for pkg in "${ALL_PKGS[@]}"; do
-    echo "  $pkg"
-  done
-  log ""
-  if [ "$DISTRO_FAMILY" = "debian" ]; then
-    log "Commands that would run:"
-    log "  ${SUDO:+$SUDO }apt-get update -qq"
-    log "  ${SUDO:+$SUDO }apt-get install -y ${ALL_PKGS[*]}"
-  elif [ "$DISTRO_FAMILY" = "rhel" ]; then
-    log "Commands that would run:"
-    log "  ${SUDO:+$SUDO }dnf install -y ${EPEL_PKG}"
-    log "  ${SUDO:+$SUDO }dnf config-manager --set-enabled crb  # name varies by distro and release"
-    log "  ${SUDO:+$SUDO }dnf install -y ${ALL_PKGS[*]}"
-    log "  update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 312"
-  fi
-  exit 0
-fi
-
-# =============================================================================
 # FILTER: ONLY INSTALL WHAT IS MISSING
 # =============================================================================
 # Use the correct package query tool for each distro family so that dev/header
@@ -702,10 +720,31 @@ for pkg in "${PKGS_TO_INSTALL[@]}"; do
 done
 log ""
 
+# will_exist PATH PACKAGE: true if PATH exists once the packages are installed.
+# A dry run installs nothing, so there it also counts packages on the list.
+will_exist() {
+  [ -e "$1" ] && return 0
+  [ "$DRY_RUN" = true ] && [[ " ${PKGS_TO_INSTALL[*]} " == *" $2 "* ]]
+}
+
+# True if python3 is too old once the packages are installed. On release 8,
+# installing the system Python 3.6 also takes over /usr/bin/python3, unless
+# another version was selected there by hand (alternatives in manual mode).
+# A dry run has to predict that.
+python3_too_old_after_install() {
+  python3_too_old && return 0
+  [ "$DRY_RUN" = true ] && [ "$OS_MAJOR" = 8 ] \
+    && [[ " ${PKGS_TO_INSTALL[*]} " == *" python3 "* ]] \
+    && [ "$(command -v python3)" = /usr/bin/python3 ] \
+    && ! LC_ALL=C update-alternatives --display python3 2>/dev/null | grep -q 'status is manual'
+}
+
 # =============================================================================
 # CONFIRMATION (interactive mode only)
 # =============================================================================
-if [ "$NON_INTERACTIVE" = false ]; then
+if [ "$DRY_RUN" = true ]; then
+  log "Dry-run mode -- nothing will be changed. Commands that would run:"
+elif [ "$NON_INTERACTIVE" = false ]; then
   read -rp "[bootstrap] Proceed with installation? [y/N] " answer
   if [[ ! "$answer" =~ ^[Yy]$ ]]; then
     log "Aborted. No packages were installed."
@@ -720,9 +759,9 @@ if [ "$DISTRO_FAMILY" = "debian" ]; then
 
   log "Updating apt package index..."
   if [ "$NON_INTERACTIVE" = true ]; then
-    DEBIAN_FRONTEND=noninteractive ${SUDO:+$SUDO} apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive run_privileged apt-get update -qq
   else
-    ${SUDO:+$SUDO} apt-get update -qq
+    run_privileged apt-get update -qq
   fi
 
   log "Installing packages..."
@@ -734,12 +773,12 @@ if [ "$DISTRO_FAMILY" = "debian" ]; then
   # name above, which never existed as an apt package on any Ubuntu/Debian
   # suite).
   if [ "$NON_INTERACTIVE" = true ]; then
-    DEBIAN_FRONTEND=noninteractive ${SUDO:+$SUDO} apt-get install -y \
+    DEBIAN_FRONTEND=noninteractive run_privileged apt-get install -y \
       --no-install-recommends \
       "${PKGS_TO_INSTALL[@]}" \
       || die "apt-get install failed for: ${PKGS_TO_INSTALL[*]} (check package names for this distro/release)"
   else
-    ${SUDO:+$SUDO} apt-get install -y "${PKGS_TO_INSTALL[@]}" \
+    run_privileged apt-get install -y "${PKGS_TO_INSTALL[@]}" \
       || die "apt-get install failed for: ${PKGS_TO_INSTALL[*]} (check package names for this distro/release)"
   fi
 
@@ -747,23 +786,21 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
 
   # Enable EPEL — provides ninja-build, patchelf, nasm, autoconf-archive
   log "Enabling EPEL repository..."
-  ${SUDO:+$SUDO} dnf install -y "$EPEL_PKG"
+  run_privileged dnf install -y "$EPEL_PKG"
 
   # Enable CRB (CodeReady Builder) — provides mesa-*-devel, xcb-util-*,
   # libxkbcommon-*-devel, harfbuzz-devel, wayland-*-devel, and others.
-  # Repo name varies by distro and version:
-  #   Rocky 8.5 and earlier:  powertools
-  #   Rocky 8.6 and later:    crb
-  #   Oracle Linux 8 / 10:    ol8_codeready_builder / ol10_codeready_builder
-  #   RHEL 8 / 10:            codeready-builder-for-rhel-<major>-<arch>-rpms
-  # Try each name in turn; warn but continue if none succeed.
+  # Try each name in CRB_REPOS in turn; warn but continue if none succeed.
   log "Enabling CRB/PowerTools repository..."
   CRB_ENABLED=false
-  for crb_name in crb "ol${OS_MAJOR}_codeready_builder" \
-                  "codeready-builder-for-rhel-${OS_MAJOR}-$(uname -m)-rpms" powertools; do
-    if ${SUDO:+$SUDO} dnf config-manager --set-enabled "$crb_name" 2>/dev/null; then
-      log "Enabled repo: $crb_name"
+  if [ "$DRY_RUN" = true ]; then
+    log "  (tried in this order until one succeeds)"
+  fi
+  for crb_name in "${CRB_REPOS[@]}"; do
+    if run_privileged dnf config-manager --set-enabled "$crb_name" 2>/dev/null; then
       CRB_ENABLED=true
+      [ "$DRY_RUN" = true ] && continue
+      log "Enabled repo: $crb_name"
       break
     fi
   done
@@ -772,7 +809,7 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   fi
 
   log "Installing packages..."
-  ${SUDO:+$SUDO} dnf install -y "${PKGS_TO_INSTALL[@]}"
+  run_privileged dnf install -y "${PKGS_TO_INSTALL[@]}"
 
 fi
 
@@ -784,21 +821,23 @@ fi
 # the enable script.  We write a profile.d snippet so that CC/CXX are set
 # for all subsequent shells and subprocesses, and also activate it for the
 # current shell session so build-toolchain.sh and build.sh pick it up immediately.
-if [ "$DISTRO_FAMILY" = "rhel" ] && [ -f /opt/rh/gcc-toolset-13/enable ]; then
+if [ "$DISTRO_FAMILY" = "rhel" ] && will_exist /opt/rh/gcc-toolset-13/enable gcc-toolset-13; then
   GCC13_PROFILE="/etc/profile.d/gcc-toolset-13.sh"
   if [ ! -f "$GCC13_PROFILE" ]; then
     log "Writing gcc-toolset-13 activation to ${GCC13_PROFILE}..."
-    ${SUDO:+$SUDO} bash -c "cat > ${GCC13_PROFILE}" <<'EOF'
+    write_system_file "$GCC13_PROFILE" <<'EOF'
 # Added by UltraScan3 bootstrap-linux.sh
 # Activates GCC 13 from gcc-toolset-13 for all shells on Rocky/RHEL 8.
 # Rocky 8's default GCC 8.5 cannot build Qt 6.12 (C++17 noexcept failures).
 source /opt/rh/gcc-toolset-13/enable
 EOF
   fi
-  # Activate for the current shell session
-  # shellcheck disable=SC1091
-  source /opt/rh/gcc-toolset-13/enable
-  log "GCC toolset 13 activated: $(g++ --version | head -1)"
+  if [ "$DRY_RUN" = false ]; then
+    # Activate for the current shell session
+    # shellcheck disable=SC1091
+    source /opt/rh/gcc-toolset-13/enable
+    log "GCC toolset 13 activated: $(g++ --version | head -1)"
+  fi
 fi
 
 # =============================================================================
@@ -813,12 +852,14 @@ fi
 # Only touch update-alternatives (which requires sudo) when the currently
 # active python3 is actually too old; otherwise this would re-run on every
 # invocation and prompt for sudo even when nothing needs to change.
-if [ "$DISTRO_FAMILY" = "rhel" ] && [ -x /usr/bin/python3.12 ]; then
-  if ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
+if [ "$DISTRO_FAMILY" = "rhel" ] && will_exist /usr/bin/python3.12 python3.12; then
+  if python3_too_old_after_install; then
     log "Registering python3.12 as the default python3 via update-alternatives..."
-    ${SUDO:+$SUDO} update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 100
-    ${SUDO:+$SUDO} update-alternatives --set python3 /usr/bin/python3.12
-    log "python3 now resolves to: $(python3 --version 2>&1) at $(command -v python3)"
+    run_privileged update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 100
+    run_privileged update-alternatives --set python3 /usr/bin/python3.12
+    if [ "$DRY_RUN" = false ]; then
+      log "python3 now resolves to: $(python3 --version 2>&1) at $(command -v python3)"
+    fi
   else
     log "python3 ($(python3 --version 2>&1)) already satisfies >= 3.10; skipping update-alternatives."
   fi
@@ -834,9 +875,9 @@ fi
 if [ "$DISTRO_FAMILY" = "rhel" ] && [ "$INSTALL_HPC" = true ]; then
   MPI_BIN="/usr/lib64/openmpi/bin"
   PROFILE_SNIPPET="/etc/profile.d/openmpi.sh"
-  if [ -d "$MPI_BIN" ] && [ ! -f "$PROFILE_SNIPPET" ]; then
+  if will_exist "$MPI_BIN" openmpi-devel && [ ! -f "$PROFILE_SNIPPET" ]; then
     log "Adding OpenMPI to PATH via ${PROFILE_SNIPPET}..."
-    ${SUDO:+$SUDO} bash -c "cat > ${PROFILE_SNIPPET}" <<'EOF'
+    write_system_file "$PROFILE_SNIPPET" <<'EOF'
 # Added by UltraScan3 bootstrap-linux.sh
 # Makes mpicxx/mpirun available without 'module load mpi'
 export PATH="/usr/lib64/openmpi/bin:$PATH"
@@ -845,11 +886,19 @@ EOF
     # Also export for the current shell session so the verification below works
     export PATH="${MPI_BIN}:$PATH"
     export LD_LIBRARY_PATH="/usr/lib64/openmpi/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    log "OpenMPI PATH configured. Future shells will pick this up automatically."
+    if [ "$DRY_RUN" = false ]; then
+      log "OpenMPI PATH configured. Future shells will pick this up automatically."
+    fi
   elif [ -d "$MPI_BIN" ]; then
     # Snippet already exists — ensure current shell can still find mpicxx
     export PATH="${MPI_BIN}:$PATH"
   fi
+fi
+
+if [ "$DRY_RUN" = true ]; then
+  log ""
+  log "Dry run complete. Nothing was changed."
+  exit 0
 fi
 
 # =============================================================================
