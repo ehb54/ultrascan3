@@ -298,7 +298,7 @@ class US_InvestigatorGuiTest : public QObject
       void anOperationTableCannotProvePasswordPreservation()
       {
          PeopleDatabase db( 7, true );
-         QString argument;
+         QString        argument;
          QVERIFY( !US_Investigator::newPasswordArgument( &db, 12, "own-pw", argument ) );
          QVERIFY( argument.isEmpty() );
          QVERIFY( !db.calls.contains( "raw" ) );
