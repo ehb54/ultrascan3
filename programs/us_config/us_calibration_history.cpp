@@ -102,7 +102,16 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
    model->setHorizontalHeaderLabels( { tr( "Period" ), tr( "Start (UTC)" ), tr( "Event" ), tr( "Reference" ) } );
    rows = readOnlyTable( model, this );
    rows->setItemDelegateForColumn( 0, new PeriodDelegate( rows ) );
-   auto* header = rows->horizontalHeader();
+   auto*     header          = rows->horizontalHeader();
+   // Only the time column stretches. Reserve room for the full bold heading
+   // even when every reference value is shorter than the heading.
+   const int referenceColumn = 3;
+   auto      headerFont      = header->font();
+   headerFont.setBold( true );
+   const QFontMetrics metrics( headerFont );
+   const auto         heading = model->headerData( referenceColumn, Qt::Horizontal ).toString();
+   const int          width   = metrics.horizontalAdvance( heading ) + 2 * metrics.horizontalAdvance( '0' );
+   model->setHeaderData( referenceColumn, Qt::Horizontal, QSize( width, header->sizeHint().height() ), Qt::SizeHintRole );
    for ( int column : { 0, 2, 3 } )
    {
       header->setSectionResizeMode( column, QHeaderView::ResizeToContents );
