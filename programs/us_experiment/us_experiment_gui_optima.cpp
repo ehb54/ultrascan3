@@ -2876,7 +2876,7 @@ void US_ExperGuiRotor::setFirstLab( void )
 }
 
 // Read the lab list from the current data source into the lab combo box
-void US_ExperGuiRotor::loadLabs( void )
+void US_ExperGuiRotor::loadLabs()
 {
    std::unique_ptr<IUS_DB2> dbP = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
 

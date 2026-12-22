@@ -298,7 +298,7 @@ class US_ExperGuiRotor : public US_WidgetsDialog
       
    private slots:
       void changeLab  ( int );     // Slot for change in lab
-      void                       loadLabs( void );
+      void                       loadLabs();
       void                       warnLookupFailed( const QString&, const QString& );
       void changeRotor( int );     // Slot for change in rotor
       void changeCalib( int );     // Slot for change in calibration

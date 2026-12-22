@@ -89,7 +89,7 @@ class US_UTIL_EXTERN US_Rotor
                        activated and enabled are loaded (GMP/Experiment use);
                        default false keeps all permitted operators (hardware editors)
          */
-         Status    readDB( int, IUS_DB2* = 0, bool = false );
+         Status    readDB( int, IUS_DB2* = nullptr, bool = false );
 
          //! \brief Resets the class variables to default values
          void      reset( void );
