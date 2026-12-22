@@ -33,12 +33,7 @@ class US_GUI_EXTERN US_Investigator : public US_WidgetsDialog
 
       //! \brief The new-password argument update_person is sent.
       //!
-      //! update_person stores the argument as the edited person's password.
-      //! The signed-in person's own password is only right for their own
-      //! record; for anyone else's an empty one is sent, which a database with
-      //! the operationRecord table (the same release) reads as keeping the
-      //! stored password.  An older database would store the empty one, so the
-      //! update is refused there.
+      //! Legacy update_person may rewrite credentials. Only the owner can use it.
       //! \param db          an open connection as the signed-in person
       //! \param editedID    the person whose record is updated
       //! \param ownPassword the signed-in person's own password
