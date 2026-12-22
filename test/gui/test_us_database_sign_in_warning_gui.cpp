@@ -114,6 +114,24 @@ class US_DatabaseSignInWarningTest : public QObject
          US_Notify::setNotifierForTests( {} );
       }
 
+      void explicitMasterPasswordDoesNotInheritDirectory()
+      {
+         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
+         auto* window  = open( "current.example.invalid" );
+         auto* methods = window->findChild<QComboBox*>();
+         QVERIFY( methods );
+         US_Settings::set_securityProvider( "directory" );
+         methods->setCurrentIndex( methods->findData( QString() ) );
+         auto* password = window->findChildren<QLineEdit*>().at( 2 );
+         const bool inherited = !password->isEnabled();
+         methods->setCurrentIndex( methods->findData( "master-password" ) );
+         US_Settings::set_securityProvider( {} );
+         QVERIFY( inherited );
+         QVERIFY( password->isEnabled() );
+         QCOMPARE( methods->currentData().toString(), QString( "master-password" ) );
+         delete window;
+      }
+
       void changingMethodPreservesTypedPasswordsAndActiveProvider()
       {
          US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
