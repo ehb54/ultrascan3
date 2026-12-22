@@ -165,6 +165,15 @@ int main( int argc, char** argv )
                              std::exit( 4 );
                           }
                           panel->grab().save( path + "start.png" );
+                          bool instructionsFit = false;
+                          for ( auto label : panel->findChildren<QLabel*>() )
+                          {
+                             if ( label->text().startsWith( "Verify your email" ) )
+                             {
+                                instructionsFit = label->height() >= label->heightForWidth( label->width() );
+                             }
+                          }
+                          check( instructionsFit, "first-run instructions fit without clipping" );
                           check( action( panel, "Register" )->isDefault() && action( panel, "Offline..." )->isVisible(),
                                  "initial view prioritizes online registration" );
                           action( panel, "Offline..." )->click();
