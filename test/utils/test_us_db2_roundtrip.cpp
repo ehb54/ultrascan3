@@ -279,7 +279,11 @@ TEST_F( US_DB2_LiveBlob, ServerErrnoNamesEachStatementsError )
    ASSERT_TRUE( db.next() );
    other.rawQuery( "KILL CONNECTION " + db.value( 0 ).toString() );
    db.rawQuery( "SELECT 1" );
-   EXPECT_TRUE( db.lastServerErrno() == 2013 || db.lastServerErrno() == 2006 ) << db.lastServerErrno();
+   // MariaDB Connector/C can report the killed TLS socket as CR_SSL_CONNECTION_ERROR.
+   const int code = db.lastServerErrno();
+   EXPECT_TRUE( code == 2013 || code == 2006 || code == 2026 ) << code;
+   EXPECT_FALSE( db.lastError().isEmpty() );
+   EXPECT_FALSE( db.next() );
 
 }
 

@@ -40,7 +40,10 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
    {
       QMutexLocker lock( &mutex );
       problem.clear();
-      if ( profile.size() < 4 ) return false;
+      if ( profile.size() < 4 )
+      {
+         return false;
+      }
       if ( !held.load( ownerOf( profile ) ).isEmpty() )
       {
          signedOwner = ownerOf( profile );
@@ -99,7 +102,10 @@ bool US_DirectoryProvider::signOut()
 {
    QMutexLocker lock( &mutex );
    const QString owner = signedOwner.isEmpty() ? ownerOf( US_Settings::defaultDB() ) : signedOwner;
-   if ( !held.clear( owner ) ) return false;
+   if ( !held.clear( owner ) )
+   {
+      return false;
+   }
    signedOwner.clear();
    return true;
 }

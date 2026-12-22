@@ -18,6 +18,7 @@
 
 #include "us_crypto.h"
 #include "us_db2.h"
+#include "us_directory_provider.h"
 #include "us_investigator.h"
 #include "us_session.h"
 
@@ -361,6 +362,26 @@ class US_InvestigatorGuiTest : public QObject
 
          QVERIFY2( script.seen.size() == 2, qPrintable( script.seen.join( " | " ) ) );
          QVERIFY2( !statusCalls.contains( "update_person" ), qPrintable( statusCalls.join( ", " ) ) );
+      }
+
+      void aDirectoryProfileCannotWriteAPersonPasswordOnALegacyServer()
+      {
+         US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
+         useSyntheticDatabase( "00", "00" );
+         US_Session::instance().setSecurityProvider( QSharedPointer<US_DirectoryProvider>::create() );
+
+         QPointer<US_Investigator> dialog = new US_Investigator;
+         QPushButton*              update = editedEntry( dialog );
+         QVERIFY( update != nullptr );
+         DialogScript script( { pressOk(), acknowledge() } );
+         update->click();
+
+         US_Session::instance().setProvider( {} );
+         US_Session::instance().setSecurityProvider( {} );
+         delete dialog.data();
+
+         QVERIFY2( script.seen.join( " | " ).contains( "contact-only" ), qPrintable( script.seen.join( " | " ) ) );
+         QVERIFY( !statusCalls.contains( "update_person" ) );
       }
 
       // The update sends the entry with the saved person password, decrypted

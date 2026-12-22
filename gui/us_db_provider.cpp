@@ -32,14 +32,6 @@ bool US_DBProvider::signIn( QWidget* parent )
 
 std::unique_ptr<IUS_DB2> US_DBProvider::open( QWidget* parent )
 {
-   US_Session& session = US_Session::instance();
-
-   // An installed provider authenticates on its own. Otherwise the security
-   // provider signs in; if that fails, the connection fails at once without
-   // contacting the server.
-   if ( !session.hasProvider() )
-   {
-      signIn( parent );
-   }
-   return session.openDatabase();
+   US_DialogPrompt prompt( parent );
+   return US_Session::instance().openDatabase( &prompt );
 }
