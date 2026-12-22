@@ -30,6 +30,7 @@
 #include "us_protocol_util.h"
 
 #include "us_db_provider.h"
+#include "us_notify.h"
 
 #ifdef Q_OS_WIN
 #include <float.h>
@@ -7909,7 +7910,7 @@ void US_ConvertGui::saveUS3( void )
    DbgLv( 1 ) << "SV: ExpData.expType" << ExpData.expType << "is_buoy" << is_buoy << "is_cali" << is_cali;
    DbgLv( 1 ) << "SV: nspeeds,itrips,otrips" << nspeeds << nitrips << notrips;
 
-   // After a failed database save (already reported by saveUS3DB), leave the
+   // After a failed save (already reported by saveUS3DB or saveUS3Disk), leave the
    //  autoflow import stage as it was found so the import can be redone, and
    //  allow another save only when the loaded data is unchanged
    auto stop_failed_save = [this]( const bool can_retry )
@@ -7937,7 +7938,11 @@ void US_ConvertGui::saveUS3( void )
       }
       else
       {
-         saveUS3Disk();        // Save AUCs to disk
+         if ( saveUS3Disk() != US_Convert::OK ) // Save AUCs to disk
+         {                                      // Nothing later may run or report success
+            stop_failed_save( true );
+            return;
+         }
          writeTimeStateDisk(); // Save TimeState to disk
       }
    }
@@ -8036,7 +8041,16 @@ DbgLv(1) << "Writing to database";
          }
          else
          {
-            saveUS3Disk();        // Save AUCs to disk
+            if ( saveUS3Disk() != US_Convert::OK ) // Save AUCs to disk
+            {                                      // Stop before later speeds and success
+               US_Notify::warning( this,
+                                   tr( "Multi-Speed Save Incomplete" ),
+                                   tr( "Saving stopped at run ID %1.\n\n"
+                                       "The data shown is now split by speed; reload the run to save it again." )
+                                      .arg( runID ) );
+               stop_failed_save( false );
+               return;
+            }
             writeTimeStateDisk(); // Save TimeState to disk
 	    DbgLv(1) << "Writing to disk";
          }
@@ -8664,6 +8678,24 @@ int US_ConvertGui::saveUS3Disk( void )
                                     runType, runID, dirname, saveGUIDs );
 
    QApplication::restoreOverrideCursor();
+
+   if ( status != US_Convert::OK )
+   { // The raw data was not written, so leave the run information as it was.
+      //  rmdir() removes only an empty directory, so files already there stay,
+      //  and a new run's retry is not blocked by a directory left behind.
+      writeDir.rmdir( runID );
+
+      if ( status == US_Convert::NODATA )
+      {
+         US_Notify::warning( this, tr( "Nothing to Save" ), tr( "There is no data to save for run %1." ).arg( runID ) );
+      }
+      else
+      {
+         US_Notify::warning( this, tr( "Error" ), tr( "The raw data could not be written to " ) + dirname );
+      }
+
+      return status;
+   }
 
    // Now try to write the xml file
    status = ExpData.saveToDisk( out_tripinfo, runType, runID, dirname,
