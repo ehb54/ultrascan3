@@ -2,9 +2,9 @@
 #include "us3_gui_test_main.h"
 #include "us_calibration_history.h"
 #include "us_db2.h"
+#include "us_theme.h"
 #include <QComboBox>
 #include <QDateTimeEdit>
-#include <QDialogButtonBox>
 #include <QLabel>
 #include <QPushButton>
 #include <QSpinBox>
@@ -62,6 +62,28 @@ class CalibrationHistoryTest : public QObject
 {
       Q_OBJECT
    private slots:
+      void usesInstrumentEditorActions()
+      {
+         HistoryDB             db;
+         US_CalibrationHistory panel( &db, 101, "Optima 1", {}, 250 );
+         panel.show();
+         const auto actions = panel.findChildren<QPushButton*>( QString(), Qt::FindDirectChildrenOnly );
+         QCOMPARE( actions.size(), 4 );
+         for ( const int width : { panel.minimumSizeHint().width(), panel.sizeHint().width() + 300 } )
+         {
+            panel.resize( width, panel.height() );
+            panel.layout()->activate();
+            for ( auto* button : actions )
+            {
+               QCOMPARE( button->property( US_Theme::roleProperty() ).toInt(), int( US_Theme::Pushbutton ) );
+               QVERIFY( button->styleSheet().isEmpty() );
+               QCOMPARE( button->height(), actions.first()->height() );
+               QVERIFY( qAbs( button->width() - actions.first()->width() ) <= 1 );
+               QVERIFY( button->width() >= button->sizeHint().width() );
+            }
+         }
+      }
+
       void inspectOnlySelectedEntry()
       {
          HistoryDB db;
@@ -115,7 +137,7 @@ class CalibrationHistoryTest : public QObject
                                 auto* dialog = qobject_cast<QDialog*>( QApplication::activeModalWidget() );
                                 QVERIFY( dialog );
                                 dialog->reject();
-                                auto* save = dialog->findChild<QDialogButtonBox*>()->button( QDialogButtonBox::Save );
+                                auto* save = dialog->findChild<QPushButton*>( "saveEntry" );
                                 QVERIFY( !save->isEnabled() );
                                 dialog->findChild<QComboBox*>()->setCurrentIndex( 1 );
                                 QVERIFY( save->isEnabled() );

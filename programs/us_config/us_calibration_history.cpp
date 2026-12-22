@@ -1,9 +1,10 @@
 //! \file us_calibration_history.cpp
 #include "us_calibration_history.h"
+#include "us_gui_settings.h"
+#include "us_theme.h"
 #include <QComboBox>
 #include <QDateTimeEdit>
-#include <QDialogButtonBox>
-#include <QFormLayout>
+#include <QGridLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMessageBox>
@@ -15,6 +16,7 @@
 #include <QTableView>
 #include <QTimeZone>
 #include <QVBoxLayout>
+#include <algorithm>
 
 Q_DECLARE_METATYPE( US_ChromaticHistory )
 
@@ -46,7 +48,7 @@ class PeriodDelegate : public QStyledItemDelegate
          painter->save();
          const QColor color = index.data( Qt::BackgroundRole ).value<QBrush>().color();
          const QRect  badge = option.rect.adjusted( 10, 3, -4, -3 );
-         painter->fillRect( option.rect, Qt::white );
+         painter->fillRect( option.rect, option.palette.base() );
          painter->fillRect( QRect( option.rect.topLeft(), QSize( 6, option.rect.height() ) ), color );
          painter->fillRect( badge, color );
          painter->setFont( index.data( Qt::FontRole ).value<QFont>() );
@@ -65,10 +67,8 @@ QTableView* readOnlyTable( QStandardItemModel* model, QWidget* parent )
    table->setSelectionMode( QAbstractItemView::SingleSelection );
    table->verticalHeader()->hide();
    table->horizontalHeader()->setSectionResizeMode( QHeaderView::Stretch );
-   table->setStyleSheet(
-      "QTableView { background: white; color: #17212b; gridline-color: #526476; border: 1px solid #394958; }"
-      "QTableView::item:selected { background: #2b5ea7; color: white; }"
-      "QHeaderView::section { background: #23384d; color: white; font-weight: bold; padding: 5px; border: 1px solid white; }" );
+   US_Theme::tag( table, US_Theme::Edit );
+   table->setFont( QFont( US_GuiSettings::fontFamily(), US_GuiSettings::fontSize() ) );
    return table;
 }
 }
@@ -79,7 +79,7 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
                                               const US_ChromaticAberration& profile,
                                               double                        nm,
                                               QWidget*                      parent ) :
-    QDialog( parent ),
+    US_WidgetsDialog( parent ),
     db( connection ),
     instrument( id ),
     name( instrumentName ),
@@ -88,21 +88,18 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
 {
    setWindowTitle( tr( "Manage Calibrations — %1" ).arg( name ) );
    auto* layout = new QVBoxLayout( this );
-   auto* title  = new QLabel( tr( "%1 • Calibration history" ).arg( name ) );
+   layout->setSpacing( 2 );
+   auto* title = us_banner( tr( "Calibration History: %1" ).arg( name ) );
    title->setTextFormat( Qt::PlainText );
-   auto font = title->font();
-   font.setBold( true );
-   font.setPointSizeF( fontInfo().pointSizeF() * 1.2 );
-   title->setFont( font );
    layout->addWidget( title );
-   summary = new QLabel;
+   summary = us_label( QString() );
    summary->setObjectName( "historySummary" );
    summary->setTextFormat( Qt::PlainText );
    summary->setWordWrap( true );
    layout->addWidget( summary );
 
    model = new QStandardItemModel( this );
-   model->setHorizontalHeaderLabels( { tr( "Period" ), tr( "Effective (UTC)" ), tr( "Event" ), tr( "Reference" ) } );
+   model->setHorizontalHeaderLabels( { tr( "Period" ), tr( "Start (UTC)" ), tr( "Event" ), tr( "Reference" ) } );
    rows = readOnlyTable( model, this );
    rows->setItemDelegateForColumn( 0, new PeriodDelegate( rows ) );
    auto* header = rows->horizontalHeader();
@@ -123,17 +120,24 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
             } );
    layout->addWidget( rows, 1 );
 
-   auto* actions = new QDialogButtonBox( QDialogButtonBox::Close );
-   view          = actions->addButton( tr( "View profile" ), QDialogButtonBox::ActionRole );
+   auto* actions = new QGridLayout;
+   view          = us_pushbutton( tr( "View Profile" ) );
    view->setObjectName( "viewProfile" );
-   auto* reload = actions->addButton( tr( "Refresh history" ), QDialogButtonBox::ActionRole );
-   auto* add    = actions->addButton( tr( "New entry…" ), QDialogButtonBox::ActionRole );
+   auto* reload = us_pushbutton( tr( "Refresh History" ) );
+   auto* add    = us_pushbutton( tr( "New Entry..." ) );
    add->setObjectName( "newEntry" );
-   add->setStyleSheet(
-      "QPushButton { background: #2b5ea7; color: white; font-weight: bold; padding: 5px 10px; border: 2px solid #23384d; }"
-      "QPushButton:focus { border: 2px dashed white; } QPushButton:pressed { background: #23384d; }" );
-   layout->addWidget( actions );
-   connect( actions, &QDialogButtonBox::rejected, this, &QDialog::reject );
+   auto*     close  = us_pushbutton( tr( "Close" ) );
+   int       column = 0;
+   const int buttonWidth =
+      std::max( { view->sizeHint().width(), reload->sizeHint().width(), add->sizeHint().width(), close->sizeHint().width() } );
+   for ( auto* button : { view, reload, add, close } )
+   {
+      actions->setColumnMinimumWidth( column, buttonWidth );
+      actions->setColumnStretch( column, 1 );
+      actions->addWidget( button, 0, column++ );
+   }
+   layout->addLayout( actions );
+   connect( close, &QPushButton::clicked, this, &QDialog::reject );
    connect( reload, &QPushButton::clicked, this, &US_CalibrationHistory::refresh );
    connect( add, &QPushButton::clicked, this, &US_CalibrationHistory::newEntry );
    connect( view, &QPushButton::clicked, this, &US_CalibrationHistory::inspect );
@@ -147,13 +151,7 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
                view->setEnabled( !selected.isEmpty() && selected.first().data( Qt::UserRole ).isValid() );
             } );
    refresh();
-   resize( fontMetrics().horizontalAdvance( '0' ) * 74, fontMetrics().height() * 21 );
-}
-
-void US_CalibrationHistory::showStatus( const QString& text, const QColor& color )
-{
-   summary->setText( text );
-   summary->setStyleSheet( QString( "background: %1; color: white; font-weight: bold; padding: 7px;" ).arg( color.name() ) );
+   resize( rows->fontMetrics().horizontalAdvance( '0' ) * 64, rows->fontMetrics().height() * 17 );
 }
 
 void US_CalibrationHistory::refresh()
@@ -163,13 +161,13 @@ void US_CalibrationHistory::refresh()
    QString error;
    if ( !IUS_DB2::requireConnected( db, "Calibration history", error ) )
    {
-      showStatus( tr( "History unavailable. %1" ).arg( error ), failed );
+      summary->setText( tr( "History unavailable. %1" ).arg( error ) );
       return;
    }
    db->query( QStringList{ "list_instrument_chromatic_profiles", QString::number( instrument ) } );
    if ( db->lastErrno() != IUS_DB2::OK )
    {
-      showStatus( tr( "History unavailable. %1" ).arg( db->lastError() ), failed );
+      summary->setText( tr( "History unavailable. %1" ).arg( db->lastError() ) );
       return;
    }
    int currentRow = -1;
@@ -188,15 +186,15 @@ void US_CalibrationHistory::refresh()
          currentRow = model->rowCount();
          if ( !valid )
          {
-            showStatus( tr( "Invalid current profile. %1" ).arg( error ), failed );
+            summary->setText( tr( "Invalid current profile. %1" ).arg( error ) );
          }
          else if ( service )
          {
-            showStatus( tr( "Service gap since %1 UTC. No calibration in effect." ).arg( time ), gap );
+            summary->setText( tr( "Service gap since %1 UTC. No calibration in effect." ).arg( time ) );
          }
          else
          {
-            showStatus( tr( "Current calibration: %1 nm since %2 UTC" ).arg( entry.referenceNm ).arg( time ), active );
+            summary->setText( tr( "Current calibration: %1 nm since %2 UTC" ).arg( entry.referenceNm ).arg( time ) );
          }
       }
       auto* badge = new QStandardItem( current ? tr( "Current" ) : future ? tr( "Scheduled" ) : tr( "Past" ) );
@@ -217,13 +215,13 @@ void US_CalibrationHistory::refresh()
    }
    if ( model->rowCount() == 0 )
    {
-      showStatus( tr( "No dated entries for this instrument." ), past );
+      summary->setText( tr( "No dated entries for this instrument." ) );
    }
    else
    {
       if ( currentRow < 0 )
       {
-         showStatus( tr( "No dated calibration is in effect." ), gap );
+         summary->setText( tr( "No dated calibration is in effect." ) );
       }
       rows->selectRow( qMax( 0, currentRow ) );
    }
@@ -236,18 +234,22 @@ void US_CalibrationHistory::inspect()
    {
       return;
    }
-   const auto entry = selected.first().data( Qt::UserRole ).value<US_ChromaticHistory>();
-   QDialog    dialog( this );
+   const auto       entry = selected.first().data( Qt::UserRole ).value<US_ChromaticHistory>();
+   US_WidgetsDialog dialog( this );
    dialog.setWindowTitle( tr( "Calibration profile" ) );
    QVBoxLayout layout( &dialog );
-   layout.addWidget( new QLabel(
-      tr( "Effective %1 UTC\nReference wavelength: %2 nm" ).arg( displayTime( entry.effectiveUTC ) ).arg( entry.referenceNm ) ) );
-   QSpinBox jump;
-   jump.setPrefix( tr( "Go to " ) );
-   jump.setKeyboardTracking( false );
-   jump.setSuffix( tr( " nm" ) );
-   jump.setRange( US_ChromaticAberration::first, US_ChromaticAberration::last );
-   layout.addWidget( &jump );
+   layout.setSpacing( 2 );
+   layout.addWidget( dialog.us_banner( tr( "Calibration Profile" ) ) );
+   layout.addWidget( dialog.us_label( tr( "Effective %1 UTC" ).arg( displayTime( entry.effectiveUTC ) ) ) );
+   layout.addWidget( dialog.us_label( tr( "Reference Wavelength: %1 nm" ).arg( entry.referenceNm ) ) );
+   auto* jump = dialog.us_spinbox();
+   jump->setKeyboardTracking( false );
+   jump->setSuffix( tr( " nm" ) );
+   jump->setRange( US_ChromaticAberration::first, US_ChromaticAberration::last );
+   auto* navigation = new QHBoxLayout;
+   navigation->addWidget( dialog.us_label( tr( "Go to Wavelength:" ) ) );
+   navigation->addWidget( jump, 1 );
+   layout.addLayout( navigation );
    QStandardItemModel offsetsModel;
    offsetsModel.setHorizontalHeaderLabels( { tr( "Wavelength (nm)" ), tr( "Offset (cm)" ) } );
    auto*       table   = readOnlyTable( &offsetsModel, &dialog );
@@ -258,7 +260,7 @@ void US_CalibrationHistory::inspect()
                                 new QStandardItem( QString::number( offsets[i], 'g', 7 ) ) } );
    }
    layout.addWidget( table );
-   connect( &jump,
+   connect( jump,
             &QSpinBox::valueChanged,
             table,
             [table]( int nm )
@@ -268,10 +270,10 @@ void US_CalibrationHistory::inspect()
                table->scrollTo( table->model()->index( row, 0 ), QAbstractItemView::PositionAtCenter );
             } );
    table->selectRow( 0 );
-   jump.setValue( entry.referenceNm );
-   QDialogButtonBox close( QDialogButtonBox::Close );
-   connect( &close, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
-   layout.addWidget( &close );
+   jump->setValue( entry.referenceNm );
+   auto* close = dialog.us_pushbutton( tr( "Close" ) );
+   connect( close, &QPushButton::clicked, &dialog, &QDialog::accept );
+   layout.addWidget( close );
    dialog.resize( fontMetrics().horizontalAdvance( '0' ) * 46, fontMetrics().height() * 24 );
    dialog.exec();
 }
@@ -279,43 +281,56 @@ void US_CalibrationHistory::inspect()
 
 void US_CalibrationHistory::newEntry()
 {
-   const auto now = QDateTime::currentDateTimeUtc();
-   QDialog    dialog( this );
+   const auto       now = QDateTime::currentDateTimeUtc();
+   US_WidgetsDialog dialog( this );
    dialog.setWindowTitle( tr( "New entry — %1" ).arg( name ) );
-   QFormLayout form( &dialog );
-   form.setRowWrapPolicy( QFormLayout::WrapLongRows );
-   form.setFieldGrowthPolicy( QFormLayout::AllNonFixedFieldsGrow );
-   QComboBox event;
-   event.addItem( loaded.isEmpty() ? tr( "Calibration (load a profile first)" )
-                                   : tr( "Calibration at %1 nm (loaded profile)" ).arg( reference ) );
-   event.addItem( tr( "Optical service (end calibration coverage)" ) );
-   form.addRow( tr( "Record" ), &event );
+   QGridLayout form( &dialog );
+   form.setSpacing( 2 );
+   form.addWidget( dialog.us_banner( tr( "New Calibration or Optical Service" ) ), 0, 0, 1, 2 );
+   auto* event = dialog.us_comboBox();
+   event->addItem( loaded.isEmpty() ? tr( "Calibration (load a profile first)" )
+                                    : tr( "Calibration at %1 nm (loaded profile)" ).arg( reference ) );
+   event->addItem( tr( "Optical service (end calibration coverage)" ) );
+   form.addWidget( dialog.us_label( tr( "Record:" ) ), 1, 0 );
+   form.addWidget( event, 1, 1 );
 
    QDateTimeEdit effective;
+   US_Theme::tag( &effective, US_Theme::Edit );
+   effective.setFont( event->font() );
    effective.setTimeZone( QTimeZone::UTC );
    effective.setDisplayFormat( "yyyy-MM-dd HH:mm:ss" );
    effective.setCalendarPopup( true );
    effective.setDateTime( now.addMSecs( -now.time().msec() ) );
-   form.addRow( tr( "Effective time (UTC)" ), &effective );
-   auto* guidance = new QLabel( tr( "Use the actual calibration or service time. Saving adds this entry immediately, "
-                                    "independently of instrument edits." ) );
-   guidance->setWordWrap( true );
-   form.addRow( guidance );
-   QDialogButtonBox buttons( QDialogButtonBox::Save | QDialogButtonBox::Cancel );
-   auto*            save = buttons.button( QDialogButtonBox::Save );
-   save->setEnabled( !loaded.isEmpty() );
+   form.addWidget( dialog.us_label( tr( "Effective Time (UTC):" ) ), 2, 0 );
+   form.addWidget( &effective, 2, 1 );
+   form.addWidget( dialog.us_textlabel( tr( "Use the actual calibration or service time.\n"
+                                            "Saving records this entry immediately, even if you cancel instrument edits." ),
+                                        -1,
+                                        QFont::Normal ),
+                   3,
+                   0,
+                   1,
+                   2 );
+   auto* buttons = new QGridLayout;
+   auto* save    = dialog.us_pushbutton( tr( "Save" ), !loaded.isEmpty() );
+   save->setObjectName( "saveEntry" );
+   auto* cancel = dialog.us_pushbutton( tr( "Cancel" ) );
+   buttons->addWidget( save, 0, 0 );
+   buttons->addWidget( cancel, 0, 1 );
+   buttons->setColumnStretch( 0, 1 );
+   buttons->setColumnStretch( 1, 1 );
+   form.addLayout( buttons, 4, 0, 1, 2 );
    connect(
-      &event, &QComboBox::currentIndexChanged, &dialog, [&]( int index ) { save->setEnabled( index == 1 || !loaded.isEmpty() ); } );
-   form.addRow( &buttons );
-   connect( &buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
+      event, &QComboBox::currentIndexChanged, &dialog, [&]( int index ) { save->setEnabled( index == 1 || !loaded.isEmpty() ); } );
+   connect( cancel, &QPushButton::clicked, &dialog, &QDialog::reject );
    connect(
-      &buttons,
-      &QDialogButtonBox::accepted,
+      save,
+      &QPushButton::clicked,
       &dialog,
       [&]
       {
          QString       error;
-         const bool    service = event.currentIndex() == 1;
+         const bool    service = event->currentIndex() == 1;
          const QString question =
             service ? tr( "Record optical service for %1 at %2 UTC?\nRuns from that time until the next calibration "
                           "will use measured radii." )
@@ -334,7 +349,7 @@ void US_CalibrationHistory::newEntry()
          if ( US_ChromaticHistory::record( db, instrument, effective.dateTime(), service ? nullptr : &loaded, reference, error ) )
          {
             QMessageBox::information(
-               &dialog, tr( "History saved" ), tr( "%1 effective %2 UTC" ).arg( event.currentText(), effective.text() ) );
+               &dialog, tr( "History saved" ), tr( "%1 effective %2 UTC" ).arg( event->currentText(), effective.text() ) );
             dialog.accept();
             return;
          }
