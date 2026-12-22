@@ -164,6 +164,11 @@ each database profile signs in under **Sign in with**.
   replaces the sign-in used by your other open programs. Database Configuration
   asks for confirmation before making that change.
 
+Providers with a ``-session`` suffix require server support for session tokens.
+If the server refuses a token, UltraScan reports the error without retrying
+with a password. Check server availability, then sign out and sign in again
+to start a new session.
+
 .. image:: _static/images/database.png
     :align: center
 
