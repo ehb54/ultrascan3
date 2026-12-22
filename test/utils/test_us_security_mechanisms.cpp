@@ -150,6 +150,9 @@ TEST_F( SecurityProviders, AnUnknownNameRefusesEverything )
    QString error;
 
    EXPECT_TRUE( current()->unavailableReason().contains( "smartcard" ) );
+   EXPECT_FALSE( current()->signInTo( profile, prompt ) );
+   EXPECT_EQ( 0, prompt.asked );
+   EXPECT_FALSE( current()->testProfile( profile, {}, {}, value, error ) );
    EXPECT_FALSE( current()->passwords()->read( Secret::Database, profile, value, error ) );
    EXPECT_EQ( Status::Unavailable, current()->reconfirm( "form", "synthetic-master", prompt ).status() );
    const auto db = current()->connect( profile );
@@ -270,7 +273,7 @@ TEST( SharedSecretTest, HoldsOneOwnersSecretForItsTime )
       EXPECT_EQ( secret, second.load( "alice" ) );
       EXPECT_TRUE( second.load( "bob" ).isEmpty() );
 
-      second.clear( "alice", "previous password" );
+      EXPECT_FALSE( second.clear( "alice", "previous password" ) );
       EXPECT_EQ( secret, first.load( "alice" ) );
       second.clear( "bob" );
       EXPECT_EQ( secret, first.load( "alice" ) ) << "only its owner clears it";
@@ -428,4 +431,20 @@ TEST_F( SecurityProviders, DifferentDatabaseDoesNotReuseTheActiveProvider )
    EXPECT_EQ( original, current() );
    US_Settings::set_defaultDB( proposed );
    EXPECT_NE( original, current() );
+}
+
+TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )
+{
+   const QString key = QUuid::createUuid().toString();
+   US_SharedSecret held( key );
+   const QString owner = QStringList{ profile[3], profile[2], profile[1] }.join( "\n" );
+   ASSERT_TRUE( held.save( owner, "synthetic", 60 ) );
+   auto directory = QSharedPointer<US_DirectoryProvider>::create( key );
+   US_Session::instance().setSecurityProvider( directory );
+   ASSERT_TRUE( directory->signInTo( profile, prompt ) );
+   QStringList changed = profile;
+   changed[3] = "other.example.invalid";
+   US_Settings::set_defaultDB( changed );
+   EXPECT_TRUE( US_Session::instance().signOut() );
+   EXPECT_TRUE( held.load( owner ).isEmpty() );
 }

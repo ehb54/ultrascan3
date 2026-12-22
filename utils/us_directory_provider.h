@@ -51,6 +51,7 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
    private:
       bool            profileCredentials( const QStringList& profile, QString& database, QString& person, QString& error ) override;
       QMutex          mutex; //!< Guards held and problem, released before prompting or connecting.
+      QString signedOwner;
       US_SharedSecret held;
       int             lifetime;
       QString         problem; //!< Why there is no password to connect with

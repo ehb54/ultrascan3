@@ -359,7 +359,8 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase()
    {
       return current->open();
    }
-   return securityProvider()->connect( US_Settings::defaultDB() );
+   const QStringList profile = US_Settings::defaultDB();
+   return resolveProvider( profile, true )->connect( profile );
 }
 
 void US_Session::setProvider( QSharedPointer<IUS_DBProvider> provider )
@@ -423,7 +424,13 @@ QStringList providerScope( const QStringList& profile )
 
 bool US_Session::signOut()
 {
-   const bool ended = securityProvider()->signOut();
+   QSharedPointer<IUS_SecurityProvider> active;
+   {
+      QMutexLocker guard( &mutex );
+      active = installed_security ? installed_security : configured_security;
+   }
+   // A changed preference must not redirect logout to a different account.
+   const bool ended = ( active ? active : securityProvider() )->signOut();
    lock();
    return ended && !isUnlocked();
 }
@@ -432,6 +439,8 @@ QString US_Session::profileConfigurationError( const QStringList& profile )
 {
    const QString selected  = profile.value( 10 );
    const QString effective = securityProviderName( profile );
+   const QString policy = providerPolicyError( US_Settings::requiredSecurityProvider(), effective );
+   if ( !policy.isEmpty() ) return policy;
    const auto    names     = US_SecurityRegistry::names();
    if ( !selected.isEmpty() && !names.contains( selected ) )
    {
@@ -450,36 +459,36 @@ QString US_Session::profileConfigurationError( const QStringList& profile )
 
 QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QStringList& profile )
 {
-   QMutexLocker locked( &mutex );
-   const QString required = US_Settings::requiredSecurityProvider();
-   if ( installed_security && required.isEmpty() ) return installed_security;
-   const QString name = securityProviderName( profile );
-   const QString policy = providerPolicyError( required, name );
-   if ( !policy.isEmpty() ) return US_SecurityRegistry::unavailable( policy );
-   if ( configured_security && name == configured_name && configured_scope == providerScope( profile ) )
-   {
-      return configured_security;
-   }
-   return US_SecurityRegistry::create( name, this );
+   return resolveProvider( profile, false );
 }
 
 QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
 {
-   QMutexLocker locked( &mutex );
-   const QStringList profile = US_Settings::defaultDB();
+   return resolveProvider( US_Settings::defaultDB(), true );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringList& profile, bool activate )
+{
    const QString required = US_Settings::requiredSecurityProvider();
-   if ( installed_security && required.isEmpty() ) return installed_security;
    const QString name = securityProviderName( profile );
    const QString policy = providerPolicyError( required, name );
-   if ( !policy.isEmpty() ) return US_SecurityRegistry::unavailable( policy );
-   // Kept while configured, so what signIn() obtained is still there.
-   if ( !configured_security || name != configured_name || configured_scope != providerScope( profile ) )
+   const QStringList scope = providerScope( profile );
+   QMutexLocker locked( &mutex );
+   if ( !required.isEmpty() && ( installed_security || provider ) )
    {
-      configured_security = US_SecurityRegistry::create( name, this );
-      configured_name     = name;
-      configured_scope = providerScope( profile );
+      return US_SecurityRegistry::unavailable( QObject::tr( "An installed provider cannot override the required sign-in method." ) );
    }
-   return configured_security;
+   if ( installed_security ) return installed_security;
+   if ( !policy.isEmpty() ) return US_SecurityRegistry::unavailable( policy );
+   if ( configured_security && name == configured_name && configured_scope == scope ) return configured_security;
+   auto selected = US_SecurityRegistry::create( name, this );
+   if ( activate )
+   {
+      configured_security = selected;
+      configured_name = name;
+      configured_scope = scope;
+   }
+   return selected;
 }
 
 void US_Session::setSecurityProvider( QSharedPointer<IUS_SecurityProvider> provider )
