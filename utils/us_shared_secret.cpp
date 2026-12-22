@@ -206,9 +206,10 @@ void US_SharedSecret::unlockSlot()
 }
 #endif
 
-QString US_SharedSecret::load( const QString& owner )
+QString US_SharedSecret::load( const QString& owner, bool* available )
 {
    Slot* shared = lockSlot();
+   if ( available ) *available = shared != nullptr;
    if ( !shared )
    {
       return {};
