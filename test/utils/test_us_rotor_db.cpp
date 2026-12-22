@@ -9,7 +9,7 @@ using ::testing::Matcher;
 using ::testing::Return;
 using ::testing::StrictMock;
 
-// Not covered: the disk readers and writers, and readLabsDB's copy of the labs to disk.
+// Not covered: the other disk readers and writers.
 
 namespace
 {
@@ -245,6 +245,62 @@ TEST_F( RotorDb, ActiveOperatorLookupHandlesSuccessEmptyAndFailure )
       }
       ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
    }
+}
+
+// Default reads are unrestricted and publish labs.xml; active-only reads use the
+// filtered procedure and leave that shared cache alone, also when they fail.
+TEST_F( RotorDb, ActiveOnlyLabListNeverReplacesTheUnrestrictedCache )
+{
+   auto expectList = [this]( const QString& procedure, int status )
+   {
+      expectIds( { "get_lab_names" }, { "3" } );
+      expectLabRow( "3", "AUC Lab" );
+      expectIds( { "get_instrument_names", "3" }, { "5" } );
+      expectInstrumentRow( "5" );
+      EXPECT_CALL( db, query( args( { procedure, "5" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( status ) );
+      if ( status == IUS_DB2::OK )
+      {
+         EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+         EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "8" ) ) );
+         EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( "oper-guid" ) ) );
+         EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "Doe" ) ) );
+         EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( "Jan" ) ) );
+         EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      }
+   };
+   auto cachedOperators = []
+   {
+      QVector<Lab> cached;
+      EXPECT_EQ( US_Rotor::ROTOR_OK, US_Rotor::readLabsDisk( cached ) );
+      return ( cached.size() == 1 && cached[0].instruments.size() == 1 ) ? cached[0].instruments[0].operators.size() : -1;
+   };
+
+   QVector<Lab> labs;
+   {
+      InSequence sequence;
+      expectList( "get_operator_names", IUS_DB2::OK );
+   }
+   ASSERT_EQ( US_Rotor::ROTOR_OK, US_Rotor::readLabsDB( labs, &db ) );
+   EXPECT_EQ( 1, cachedOperators() );
+   ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+
+   {
+      InSequence sequence;
+      expectList( "get_operator_names_active", IUS_DB2::NOROWS );
+   }
+   ASSERT_EQ( US_Rotor::ROTOR_OK, US_Rotor::readLabsDB( labs, &db, true ) );
+   EXPECT_TRUE( labs[0].instruments[0].operators.isEmpty() );
+   EXPECT_EQ( 1, cachedOperators() );
+   ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+
+   {
+      InSequence sequence;
+      expectList( "get_operator_names_active", IUS_DB2::DBERROR );
+   }
+   EXPECT_EQ( US_Rotor::MISC_ERROR, US_Rotor::readLabsDB( labs, &db, true ) );
+   EXPECT_EQ( 1, labs.size() );
+   EXPECT_EQ( 1, cachedOperators() );
 }
 
 // Abstract rotors and rotors
