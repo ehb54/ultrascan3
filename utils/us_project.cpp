@@ -1,8 +1,9 @@
 //! \file us_project.cpp
-#include "us_settings.h"
-#include "ius_db2.h"
-#include "us_util.h"
 #include "us_project.h"
+#include "ius_db2.h"
+#include "us_settings.h"
+#include "us_util.h"
+#include <QRegularExpression>
 
 // The constructor clears out the data structure
 US_Project::US_Project()
@@ -574,7 +575,11 @@ QString US_Project::get_filename(
 {
    QDir        f( path );
    QStringList filter( "P???????.xml" );
-   QStringList f_names = f.entryList( filter, QDir::Files, QDir::Name );
+   // Only numbered names ("P", seven digits, ".xml") count: the wildcard also
+   // matches names such as "Pbackup1.xml", whose number would read as 0.
+   static const QRegularExpression numbered( "^P[0-9]{7}\\.xml$", QRegularExpression::CaseInsensitiveOption );
+   QStringList                     f_names = f.entryList( filter, QDir::Files, QDir::Name ).filter( numbered );
+   f_names.sort( Qt::CaseInsensitive );
    QString     filename;
    newFile = true;
 

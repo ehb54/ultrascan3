@@ -45,11 +45,10 @@ class US_TimeStateTest : public QtTestBase
          // Create TMST file
          QFile   tmstFile( tmstPath );
          ASSERT_TRUE( tmstFile.open( QIODevice::WriteOnly ) );
-         QDataStream stream( &tmstFile );
-         stream.writeRawData( "USTS", 4 );
-         stream.writeRawData( "2.1", 3 );
-         int record = 42;
-         stream.writeRawData( reinterpret_cast<const char*>( &record ), 4 );
+         // The reader expects a 6-byte header: the "USTS" magic and the two version digits,
+         // then each I4 value as 4 big-endian bytes.
+         const char bytes[] = { 'U', 'S', 'T', 'S', '2', '2', 0x00, 0x00, 0x00, 0x2A };
+         ASSERT_EQ( tmstFile.write( bytes, sizeof( bytes ) ), static_cast<qint64>( sizeof( bytes ) ) );
          tmstFile.close();
 
          // Create XML file
@@ -76,6 +75,21 @@ class US_TimeStateTest : public QtTestBase
          xml.writeEndElement();
          xml.writeEndDocument();
          xmlFile.close();
+      }
+
+      static QByteArray fileBytes( const QString& path )
+      {
+         QFile file( path );
+         if ( !file.open( QIODevice::ReadOnly ) )
+         {
+            return QByteArray();
+         }
+         return file.readAll();
+      }
+
+      static QByteArray headerPlus( const QByteArray& record )
+      {
+         return QByteArray( "USTS22", 6 ) + record;
       }
 
       std::unique_ptr<US_TimeState>  timeState;
@@ -155,37 +169,73 @@ TEST_F(US_TimeStateTest, SetKeysMismatchedSizes) {
 }
 
 // Value setting
-TEST_F(US_TimeStateTest, SetValueInteger) {
-    QString filePath = getTempFilePath();
-    timeState->open_write_data(filePath);
-    timeState->set_key("intkey", "I4");
+// An I4 value is stored as 4 big-endian bytes after the 6-byte header and reads back unchanged.
+TEST_F( US_TimeStateTest, SetValueIntegerStoresBigEndianI4 )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( filePath ), 0 );
+   ASSERT_EQ( timeState->set_key( "intkey", "I4" ), 0 );
 
-    int result = timeState->set_value("intkey", 42);
-    EXPECT_EQ(result, 0);
+   EXPECT_EQ( timeState->set_value( "intkey", 42 ), 0 );
+   ASSERT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->write_defs(), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
 
-    timeState->close_write_data();
+   EXPECT_EQ( fileBytes( filePath ), headerPlus( QByteArray( "\x00\x00\x00\x2A", 4 ) ) );
+
+   US_TimeState reader;
+   ASSERT_EQ( reader.open_read_data( filePath ), 0 );
+   ASSERT_EQ( reader.read_record(), 0 );
+   int status = -1;
+   EXPECT_EQ( reader.time_ivalue( "intkey", &status ), 42 );
+   EXPECT_EQ( status, 0 );
+   EXPECT_EQ( reader.close_read_data(), 0 );
 }
 
-TEST_F(US_TimeStateTest, SetValueDouble) {
-    QString filePath = getTempFilePath();
-    timeState->open_write_data(filePath);
-    timeState->set_key("floatkey", "F4");
+// A double stored in an F4 field becomes an IEEE single in big-endian order: 2.5f is 0x40200000.
+TEST_F( US_TimeStateTest, SetValueDoubleStoresBigEndianF4 )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( filePath ), 0 );
+   ASSERT_EQ( timeState->set_key( "floatkey", "F4" ), 0 );
 
-    int result = timeState->set_value("floatkey", 3.14);
-    EXPECT_EQ(result, 0);
+   EXPECT_EQ( timeState->set_value( "floatkey", 2.5 ), 0 );
+   ASSERT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->write_defs(), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
 
-    timeState->close_write_data();
+   EXPECT_EQ( fileBytes( filePath ), headerPlus( QByteArray( "\x40\x20\x00\x00", 4 ) ) );
+
+   US_TimeState reader;
+   ASSERT_EQ( reader.open_read_data( filePath ), 0 );
+   ASSERT_EQ( reader.read_record(), 0 );
+   int status = -1;
+   EXPECT_EQ( reader.time_dvalue( "floatkey", &status ), 2.5 );
+   EXPECT_EQ( status, 0 );
+   EXPECT_EQ( reader.close_read_data(), 0 );
 }
 
-TEST_F(US_TimeStateTest, SetValueString) {
-    QString filePath = getTempFilePath();
-    timeState->open_write_data(filePath);
-    timeState->set_key("strkey", "C8");
+// A string shorter than its C8 field is padded with blanks to the field length.
+TEST_F( US_TimeStateTest, SetValueStringPadsTheFieldWithBlanks )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( filePath ), 0 );
+   ASSERT_EQ( timeState->set_key( "strkey", "C8" ), 0 );
 
-    int result = timeState->set_value("strkey", "test");
-    EXPECT_EQ(result, 0);
+   EXPECT_EQ( timeState->set_value( "strkey", QString( "test" ) ), 0 );
+   ASSERT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->write_defs(), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
 
-    timeState->close_write_data();
+   EXPECT_EQ( fileBytes( filePath ), headerPlus( QByteArray( "test    ", 8 ) ) );
+
+   US_TimeState reader;
+   ASSERT_EQ( reader.open_read_data( filePath ), 0 );
+   ASSERT_EQ( reader.read_record(), 0 );
+   int status = -1;
+   EXPECT_EQ( reader.time_svalue( "strkey", &status ), QString( "test    " ) );
+   EXPECT_EQ( status, 0 );
+   EXPECT_EQ( reader.close_read_data(), 0 );
 }
 
 TEST_F(US_TimeStateTest, SetValueInvalidKey) {
@@ -200,29 +250,95 @@ TEST_F(US_TimeStateTest, SetValueInvalidKey) {
 }
 
 // Record operations
-TEST_F(US_TimeStateTest, FlushRecord) {
-    QString filePath = getTempFilePath();
-    timeState->open_write_data(filePath);
-    timeState->set_key("intkey", "I4");
-    timeState->set_value("intkey", 42);
+// Each flush appends one record and clears the work record, so a field not set again is zero.
+TEST_F( US_TimeStateTest, FlushRecordAppendsOneRecordPerCallAndClearsTheValues )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( filePath ), 0 );
+   ASSERT_EQ( timeState->set_key( "first", "I4" ), 0 );
+   ASSERT_EQ( timeState->set_key( "second", "I2" ), 0 );
 
-    int result = timeState->flush_record();
-    EXPECT_EQ(result, 0);
+   ASSERT_EQ( timeState->set_value( "first", 42 ), 0 );
+   ASSERT_EQ( timeState->set_value( "second", 300 ), 0 );
+   EXPECT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->set_value( "first", -7 ), 0 );
+   EXPECT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->write_defs(), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
 
-    timeState->close_write_data();
+   // 42 = 0x0000002A, 300 = 0x012C, -7 = 0xFFFFFFF9; each record is 4 + 2 bytes.
+   EXPECT_EQ( fileBytes( filePath ),
+              headerPlus( QByteArray( "\x00\x00\x00\x2A\x01\x2C"
+                                      "\xFF\xFF\xFF\xF9\x00\x00",
+                                      12 ) ) );
+
+   US_TimeState reader;
+   ASSERT_EQ( reader.open_read_data( filePath ), 0 );
+   EXPECT_EQ( reader.time_count(), 2 );
+   ASSERT_EQ( reader.read_record(), 0 );
+   EXPECT_EQ( reader.time_ivalue( "first" ), 42 );
+   EXPECT_EQ( reader.time_ivalue( "second" ), 300 );
+   ASSERT_EQ( reader.read_record(), 0 );
+   EXPECT_EQ( reader.time_ivalue( "first" ), -7 );
+   EXPECT_EQ( reader.time_ivalue( "second" ), 0 );
+   EXPECT_EQ( reader.close_read_data(), 0 );
 }
 
-TEST_F(US_TimeStateTest, WriteDefinitions) {
-    QString filePath = getTempFilePath();
-    timeState->open_write_data(filePath);
-    timeState->set_key("testkey", "I4");
-    timeState->close_write_data();
+// A field not set before the first flush is zero, like an unset field in any later record.
+TEST_F( US_TimeStateTest, FieldsNotSetInTheFirstRecordAreZero )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( filePath ), 0 );
+   ASSERT_EQ( timeState->set_key( "first", "I4" ), 0 );
+   ASSERT_EQ( timeState->set_key( "second", "I2" ), 0 );
 
-    int result = timeState->write_defs();
-    EXPECT_EQ(result, 0);
+   ASSERT_EQ( timeState->set_value( "second", 300 ), 0 );
+   EXPECT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->write_defs(), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
 
-    QString xmlPath = QString(filePath).replace(".tmst", ".xml");
-    EXPECT_TRUE(QFile::exists(xmlPath));
+   EXPECT_EQ( fileBytes( filePath ), headerPlus( QByteArray( "\x00\x00\x00\x00\x01\x2C", 6 ) ) );
+}
+
+// The definitions file names every key and format in order, with the record count and times.
+TEST_F( US_TimeStateTest, WriteDefinitionsRecordsKeysFormatsAndTimes )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( filePath, 2.0, 30.0 ), 0 );
+   ASSERT_EQ( timeState->set_key( "Time", "I4" ), 0 );
+   ASSERT_EQ( timeState->set_key( "Label", "C3" ), 0 );
+   ASSERT_EQ( timeState->set_value( "Time", 30 ), 0 );
+   ASSERT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
+
+   EXPECT_EQ( timeState->write_defs( 2.0 ), 0 );
+
+   const QString xmlPath = QString( filePath ).replace( ".tmst", ".xml" );
+   ASSERT_TRUE( QFile::exists( xmlPath ) );
+
+   US_TimeState reader;
+   ASSERT_EQ( reader.open_read_data( filePath ), 0 );
+   QStringList keys;
+   QStringList formats;
+   EXPECT_EQ( reader.field_keys( &keys, &formats ), 2 );
+   EXPECT_EQ( keys, QStringList( { "Time", "Label" } ) );
+   EXPECT_EQ( formats, QStringList( { "I4", "C3" } ) );
+   EXPECT_EQ( reader.time_count(), 1 );
+
+   bool   constTi   = false;
+   double timeInc   = 0.0;
+   double firstTime = 0.0;
+   EXPECT_EQ( reader.time_range( &constTi, &timeInc, &firstTime ), 1 );
+   EXPECT_TRUE( constTi );
+   EXPECT_EQ( timeInc, 2.0 );
+   EXPECT_EQ( firstTime, 30.0 );
+
+   QString version;
+   QString importType;
+   EXPECT_TRUE( reader.origin( &version, &importType ) );
+   EXPECT_EQ( version, QString( "2.2" ) );
+   EXPECT_EQ( importType, QString( "XLA" ) );
+   EXPECT_EQ( reader.close_read_data(), 0 );
 }
 
 // Read operations
@@ -264,9 +380,10 @@ TEST_F(US_TimeStateTest, TimeIvalue) {
     timeState->open_read_data(filePath);
     timeState->read_record();
 
-    int status;
+    int status = -1;
     int value = timeState->time_ivalue("testkey", &status);
     EXPECT_EQ(status, 0);
+    EXPECT_EQ( value, 42 );
 
     timeState->close_read_data();
 }
@@ -286,13 +403,97 @@ TEST_F(US_TimeStateTest, TimeIvalueInvalidKey) {
 }
 
 // Utility methods
-TEST_F(US_TimeStateTest, TimeRange) {
-    bool constTi;
-    double timeInc;
-    double firstTime;
+// A fresh object reports no records, a variable time increment and zero times.
+TEST_F( US_TimeStateTest, TimeRangeOfAFreshObjectIsEmpty )
+{
+   bool   constTi   = true;
+   double timeInc   = -1.0;
+   double firstTime = -1.0;
 
-    int result = timeState->time_range(&constTi, &timeInc, &firstTime);
-    EXPECT_EQ(result, 0);
+   EXPECT_EQ( timeState->time_range( &constTi, &timeInc, &firstTime ), 0 );
+   EXPECT_FALSE( constTi );
+   EXPECT_EQ( timeInc, 0.0 );
+   EXPECT_EQ( firstTime, 0.0 );
+}
+
+// The reader returns the record count, increment and first time that the writer stored.
+TEST_F( US_TimeStateTest, TimeRangeReadsBackTheWrittenTimes )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( filePath, 2.5, 30.0 ), 0 );
+   ASSERT_EQ( timeState->set_key( "Time", "I4" ), 0 );
+   for ( int record = 0; record < 3; record++ )
+   {
+      ASSERT_EQ( timeState->set_value( "Time", 30 + record ), 0 );
+      ASSERT_EQ( timeState->flush_record(), 0 );
+   }
+   ASSERT_EQ( timeState->write_defs( 2.5 ), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
+
+   US_TimeState reader;
+   ASSERT_EQ( reader.open_read_data( filePath ), 0 );
+   bool   constTi   = false;
+   double timeInc   = 0.0;
+   double firstTime = 0.0;
+   EXPECT_EQ( reader.time_range( &constTi, &timeInc, &firstTime ), 3 );
+   EXPECT_TRUE( constTi );
+   EXPECT_EQ( timeInc, 2.5 );
+   EXPECT_EQ( firstTime, 30.0 );
+   EXPECT_EQ( reader.close_read_data(), 0 );
+}
+
+// Writes one "Time" record, closes the file with the given increment and reads the
+// definitions back with a second object.
+static void writeThenReadRange( US_TimeState&  writer,
+                                const QString& filePath,
+                                const double   openIncrement,
+                                const double   defsIncrement,
+                                const bool     passIncrement,
+                                bool*          constTi,
+                                double*        timeInc )
+{
+   ASSERT_EQ( writer.open_write_data( filePath, openIncrement, 30.0 ), 0 );
+   ASSERT_EQ( writer.set_key( "Time", "I4" ), 0 );
+   ASSERT_EQ( writer.set_value( "Time", 30 ), 0 );
+   ASSERT_EQ( writer.flush_record(), 0 );
+   ASSERT_EQ( writer.close_write_data(), 0 );
+   ASSERT_EQ( passIncrement ? writer.write_defs( defsIncrement ) : writer.write_defs(), 0 );
+
+   US_TimeState reader;
+   ASSERT_EQ( reader.open_read_data( filePath ), 0 );
+   EXPECT_EQ( reader.time_range( constTi, timeInc, nullptr ), 1 );
+   EXPECT_EQ( reader.close_read_data(), 0 );
+}
+
+// The default definitions call writes no increment, so the file must not claim a constant one,
+// even when the data file was opened with an increment.
+TEST_F( US_TimeStateTest, WriteDefsWithoutAnIncrementWritesANonConstantIncrementOfZero )
+{
+   bool   constTi = true;
+   double timeInc = -1.0;
+   writeThenReadRange( *timeState, getTempFilePath(), 2.5, 0.0, false, &constTi, &timeInc );
+   EXPECT_FALSE( constTi );
+   EXPECT_EQ( timeInc, 0.0 );
+}
+
+// An increment given only to write_defs is constant, even when the data file was opened without one.
+TEST_F( US_TimeStateTest, WriteDefsWithAPositiveIncrementMarksItConstant )
+{
+   bool   constTi = false;
+   double timeInc = 0.0;
+   writeThenReadRange( *timeState, getTempFilePath(), 0.0, 4.0, true, &constTi, &timeInc );
+   EXPECT_TRUE( constTi );
+   EXPECT_EQ( timeInc, 4.0 );
+}
+
+// A negative increment keeps the one given to open_write_data, with its constant flag.
+TEST_F( US_TimeStateTest, WriteDefsWithANegativeIncrementKeepsTheOpenIncrement )
+{
+   bool   constTi = false;
+   double timeInc = 0.0;
+   writeThenReadRange( *timeState, getTempFilePath(), 2.5, -1.0, true, &constTi, &timeInc );
+   EXPECT_TRUE( constTi );
+   EXPECT_EQ( timeInc, 2.5 );
 }
 
 TEST_F(US_TimeStateTest, Origin) {
@@ -371,4 +572,19 @@ TEST_F( US_TimeStateTest, ReadsF4FieldsAndDecodesBigEndianF8Bytes )
    EXPECT_DOUBLE_EQ( readDouble, expectedDouble );
 
    EXPECT_EQ( reader.close_read_data(), 0 );
+}
+
+// A file whose first four bytes are not "USTS" is refused with status 501, even when its
+// XML definitions file is valid.
+TEST_F( US_TimeStateTest, OpenReadDataRejectsAWrongMagicNumber )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_NO_FATAL_FAILURE( createValidFiles( filePath ) );
+   QFile tmstFile( filePath );
+   ASSERT_TRUE( tmstFile.open( QIODevice::WriteOnly | QIODevice::Truncate ) );
+   ASSERT_EQ( tmstFile.write( "UXTS20", 6 ), 6 );
+   tmstFile.close();
+
+   EXPECT_EQ( timeState->open_read_data( filePath ), 501 );
+   EXPECT_EQ( timeState->last_error_message(), QString( "Not the TMST file magic number: USTS UXTS" ) );
 }

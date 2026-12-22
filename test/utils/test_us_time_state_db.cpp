@@ -3,8 +3,10 @@
 #include "qt_test_base.h"
 #include "us_time_state.h"
 #include "us_util.h"
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 
 using ::testing::AnyOf;
 using ::testing::Eq;
@@ -38,6 +40,24 @@ void expectChecksum( US_DB2_Mock& db, const QString& checksum )
    EXPECT_CALL( db, value( AnyOf( 3u, 4u ) ) )
       .Times( 2 )
       .WillRepeatedly( Invoke( [hash, size]( unsigned col ) { return QVariant( col == 3 ? hash : size ); } ) );
+}
+
+// Write a file and give it a fixed modification time, so the age comparison does not
+// depend on the clock.
+void writeFileModifiedAt( const QString& path, const QByteArray& bytes, const QDateTime& modified )
+{
+   ASSERT_NO_FATAL_FAILURE( writeFile( path, bytes ) );
+   QFile file( path );
+   ASSERT_TRUE( file.open( QIODevice::ReadWrite ) );
+   ASSERT_TRUE( file.setFileTime( modified, QFileDevice::FileModificationTime ) );
+   file.close();
+   ASSERT_EQ( QFileInfo( path ).lastModified().toUTC(), modified );
+}
+
+// 2020-01-01 UTC: after the 2000 records and before the 2099 one.
+QDateTime localFileTime()
+{
+   return QDateTime::fromString( "2020-01-01T00:00:00Z", Qt::ISODate );
 }
 
 QByteArray readFile( const QString& path )
@@ -318,7 +338,7 @@ TEST_F( TimeStateDb, DeleteUploadAndDownloadPassThroughStatus )
 class TimeStateSync : public TimeStateDb
 {
    protected:
-      void expectSyncRecord( const QString& checksum )
+      void expectSyncRecord( const QString& checksum, const QString& updated = "2026-11-14T12:30:05Z" )
       {
          EXPECT_CALL( db, query( args( { "get_experiment_timestate", "7" } ) ) );
          EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
@@ -327,7 +347,7 @@ class TimeStateSync : public TimeStateDb
          EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( "run.time_state.tmst" ) ) );
          EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( kDefs ) ) );
          expectChecksum( db, checksum );
-         EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( "2026-11-14T12:30:05Z" ) ) );
+         EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( updated ) ) );
       }
 
       QString defsPath() const
@@ -388,16 +408,46 @@ TEST_F( TimeStateSync, MatchingLocalFileIsNotDownloaded )
    EXPECT_EQ( QByteArray( "binary time state" ), readFile( tmstPath ) );
 }
 
-TEST_F( TimeStateSync, LargerDatabaseRecordReplacesAnOlderLocalFile )
+// A local file is replaced when the record is newer or larger. The local file was modified in
+// 2020 and the record in 2000, so only the size decides: the record's 1000 bytes exceed the 5.
+TEST_F( TimeStateSync, LargerDatabaseRecordReplacesANewerLocalFile )
 {
-   writeFile( tmstPath, "short" );
+   ASSERT_NO_FATAL_FAILURE( writeFileModifiedAt( tmstPath, "short", localFileTime() ) );
    {
       InSequence sequence;
-      expectSyncRecord( "0123abcd 1000" );
+      expectSyncRecord( "0123abcd 1000", "2000-01-01T00:00:00Z" );
       EXPECT_CALL( db, readBlobFromDB( Eq( tmstPath ), Eq( QString( "download_timestate" ) ), Eq( 44 ) ) )
          .WillOnce( Return( IUS_DB2::OK ) );
    }
    EXPECT_TRUE( US_TimeState::dbSyncToLF( &db, tmstPath, 7 ) );
    EXPECT_EQ( kDefs.toUtf8(), readFile( defsPath() ) );
+}
+
+// The local file was modified in 2020, so a record updated in 2099 is newer and one
+// updated in 2000 is older. The record's 5 bytes are fewer than the file's 17.
+TEST_F( TimeStateSync, NewerDatabaseRecordReplacesALargerLocalFile )
+{
+   ASSERT_NO_FATAL_FAILURE( writeFileModifiedAt( tmstPath, "binary time state", localFileTime() ) );
+   {
+      InSequence sequence;
+      expectSyncRecord( "0123abcd 5", "2099-01-01T00:00:00Z" );
+      EXPECT_CALL( db, readBlobFromDB( Eq( tmstPath ), Eq( QString( "download_timestate" ) ), Eq( 44 ) ) )
+         .WillOnce( Return( IUS_DB2::OK ) );
+   }
+   EXPECT_TRUE( US_TimeState::dbSyncToLF( &db, tmstPath, 7 ) );
+   EXPECT_EQ( kDefs.toUtf8(), readFile( defsPath() ) );
+}
+
+TEST_F( TimeStateSync, OlderSmallerDatabaseRecordKeepsTheLocalFile )
+{
+   ASSERT_NO_FATAL_FAILURE( writeFileModifiedAt( tmstPath, "binary time state", localFileTime() ) );
+   {
+      InSequence sequence;
+      expectSyncRecord( "0123abcd 5", "2000-01-01T00:00:00Z" );
+   }
+   // The strict mock fails on any download.
+   EXPECT_FALSE( US_TimeState::dbSyncToLF( &db, tmstPath, 7 ) );
+   EXPECT_FALSE( QFile::exists( defsPath() ) );
+   EXPECT_EQ( QByteArray( "binary time state" ), readFile( tmstPath ) );
 }
 } // namespace

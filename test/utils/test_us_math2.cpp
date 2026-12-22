@@ -341,22 +341,89 @@ EXPECT_DOUBLE_EQ( xnear, 2.0 );
 EXPECT_DOUBLE_EQ( ynear, 4.0 );
 }
 
-TEST_F(TestUSMath2Unit, NearestCurvePointInterpolated) {
-// Test nearest curve point with interpolation
-QVector<double> xs = {1.0, 2.0, 3.0, 4.0, 5.0};
-QVector<double> ys = {1.0, 4.0, 9.0, 16.0, 25.0};
-double xgiven = 2.5, ygiven = 6.0;
-double xnear, ynear;
+// A flat curve at x = 0, 1, 2, 3, 4 with z = 10, 20, 30, 40, 50. The x range (4) normalizes
+// distances and the zero y range normalizes by 1, so a given point on the line at x lies
+// |x - xs[j]| / 4 from curve point j. With interpolation the result lies between the nearest
+// point and its chosen neighbour, weighted by the other point's distance: for the nearest at
+// distance d and the neighbour at distance d2, the nearest point gets weight d2 / ( d + d2 ).
+class NearestCurvePointFlatLine : public TestUSMath2Unit
+{
+   protected:
+      double xs[5] = { 0.0, 1.0, 2.0, 3.0, 4.0 };
+      double ys[5] = { 0.0, 0.0, 0.0, 0.0, 0.0 };
+      double zs[5] = { 10.0, 20.0, 30.0, 40.0, 50.0 };
+      double xnear = -1.0;
+      double ynear = -1.0;
+      double znear = -1.0;
 
-int index = US_Math2::nearest_curve_point(xs.data(), ys.data(), 5, true,
-                                          xgiven, ygiven, &xnear, &ynear,
-                                          nullptr, nullptr);
+      int    nearest( double xgiven, bool interp )
+      {
+         double ygiven = 0.0;
+         return US_Math2::nearest_curve_point( xs, ys, 5, interp, xgiven, ygiven, &xnear, &ynear, zs, &znear );
+      }
+};
 
-EXPECT_GE(index, 0) << "Should return valid index";
-EXPECT_LT(index, 5) << "Index should be within array bounds";
-// With interpolation, xnear and ynear may be between curve points
-EXPECT_GE(xnear, 1.0) << "Interpolated x should be within curve range";
-EXPECT_LE(xnear, 5.0) << "Interpolated x should be within curve range";
+TEST_F( NearestCurvePointFlatLine, FirstPointIsReturnedWhenItIsTheNearest )
+{
+   // x = 0.25 is 0.0625 from the first point and 0.1875 from the second.
+   EXPECT_EQ( nearest( 0.25, false ), 0 );
+   EXPECT_DOUBLE_EQ( xnear, 0.0 );
+   EXPECT_DOUBLE_EQ( ynear, 0.0 );
+   EXPECT_DOUBLE_EQ( znear, 10.0 );
+}
+
+TEST_F( NearestCurvePointFlatLine, MiddlePointIsReturnedWhenItIsTheNearest )
+{
+   // x = 2.25 is 0.0625 from the point at 2 and 0.1875 from the point at 3.
+   EXPECT_EQ( nearest( 2.25, false ), 2 );
+   EXPECT_DOUBLE_EQ( xnear, 2.0 );
+   EXPECT_DOUBLE_EQ( znear, 30.0 );
+}
+
+TEST_F( NearestCurvePointFlatLine, LastPointIsReturnedWhenItIsTheNearest )
+{
+   // x = 3.75 is 0.0625 from the last point and 0.1875 from the one before.
+   EXPECT_EQ( nearest( 3.75, false ), 4 );
+   EXPECT_DOUBLE_EQ( xnear, 4.0 );
+   EXPECT_DOUBLE_EQ( znear, 50.0 );
+}
+
+TEST_F( NearestCurvePointFlatLine, InterpolationFromTheFirstPointUsesTheSecond )
+{
+   // Weights 0.1875 / 0.25 = 0.75 on x = 0 and 0.25 on x = 1: x = 0.25, z = 12.5.
+   EXPECT_EQ( nearest( 0.25, true ), 0 );
+   EXPECT_DOUBLE_EQ( xnear, 0.25 );
+   EXPECT_DOUBLE_EQ( ynear, 0.0 );
+   EXPECT_DOUBLE_EQ( znear, 12.5 );
+}
+
+TEST_F( NearestCurvePointFlatLine, InterpolationFromAMiddlePointUsesTheNeighbourOnTheGivenSide )
+{
+   // The neighbour at 3 (0.1875 away) is on the given point's side: weights 0.75 on x = 2
+   // and 0.25 on x = 3 give x = 2.25, z = 32.5.
+   EXPECT_EQ( nearest( 2.25, true ), 2 );
+   EXPECT_DOUBLE_EQ( xnear, 2.25 );
+   EXPECT_DOUBLE_EQ( znear, 32.5 );
+}
+
+TEST_F( NearestCurvePointFlatLine, InterpolationFromTheLastPointUsesTheOneBefore )
+{
+   // Weights 0.75 on x = 4 and 0.25 on x = 3: x = 3.75, z = 47.5.
+   EXPECT_EQ( nearest( 3.75, true ), 4 );
+   EXPECT_DOUBLE_EQ( xnear, 3.75 );
+   EXPECT_DOUBLE_EQ( znear, 47.5 );
+}
+
+TEST_F( TestUSMath2Unit, NearestCurvePointOnTheFirstPointOfAParabolaIsThatPoint )
+{
+   // The given point coincides with the first curve point, at distance 0.
+   double xs[]   = { 1.0, 2.0, 3.0, 4.0, 5.0 };
+   double ys[]   = { 1.0, 4.0, 9.0, 16.0, 25.0 };
+   double xgiven = 1.0, ygiven = 1.0, xnear = -1.0, ynear = -1.0;
+
+   EXPECT_EQ( US_Math2::nearest_curve_point( xs, ys, 5, false, xgiven, ygiven, &xnear, &ynear, nullptr, nullptr ), 0 );
+   EXPECT_DOUBLE_EQ( xnear, 1.0 );
+   EXPECT_DOUBLE_EQ( ynear, 1.0 );
 }
 
 TEST_F(TestUSMath2Unit, NearestCurvePointSinglePoint) {
@@ -457,38 +524,43 @@ TEST_F(TestUSMath2Unit, RandomizeWithZeroSeed) {
    expectSeedReproducesSequence( US_Math2::randomize( 0 ) );
 }
 
-TEST_F(TestUSMath2Unit, RandomizeConsistentSequence) {
-// Test that same seed produces same initial random values
-uint seed = 54321;
-
-US_Math2::randomize(seed);
-double first1 = US_Math2::ranf();
-double second1 = US_Math2::ranf();
-
-US_Math2::randomize(seed);
-double first2 = US_Math2::ranf();
-double second2 = US_Math2::ranf();
-
-EXPECT_DOUBLE_EQ(first1, first2) << "Same seed should produce same sequence";
-EXPECT_DOUBLE_EQ(second1, second2) << "Same seed should produce same sequence";
-}
-
 // ============================================================================
 // GAUSSIAN SMOOTHING TESTS
 // ============================================================================
-TEST_F(TestUSMath2Unit, GaussianSmoothingMinimumWorkingSize) {
-// Test with minimum size that should definitely work (5 points)
-QVector<double> data = {1.0, 2.0, 3.0, 4.0, 5.0};
-QVector<double> original = data;
+// With a width of 2 the weights are the standard normal density at 0 and at 1 (the half
+// Gaussian out to 2 standard deviations in steps of 2 / width), so only their ratio
+// r = exp( -1/2 ) matters. Each point is the weighted mean of itself (weight 1) and the
+// neighbours the window reaches (weight r): the first point sees only the next one, the
+// last only the one before, and the others both neighbours.
+TEST_F( TestUSMath2Unit, GaussianSmoothingMinimumWorkingSize )
+{
+   const double    r    = std::exp( -0.5 );
+   QVector<double> data = { 1.0, 2.0, 3.0, 4.0, 5.0 };
 
-US_Math2::gaussian_smoothing(data, 2);
+   US_Math2::gaussian_smoothing( data, 2 );
 
-EXPECT_EQ(data.size(), original.size()) << "Should preserve array size";
-
-// Verify all values are finite
-for (int i = 0; i < data.size(); i++) {
-EXPECT_TRUE(std::isfinite(data[i])) << "Smoothed value should be finite at index " << i;
+   // A straight line keeps its interior; each end moves towards its one neighbour.
+   ASSERT_EQ( data.size(), 5 );
+   EXPECT_NEAR( data[0], ( 1.0 + 2.0 * r ) / ( 1.0 + r ), 1e-14 );
+   EXPECT_NEAR( data[1], 2.0, 1e-14 );
+   EXPECT_NEAR( data[2], 3.0, 1e-14 );
+   EXPECT_NEAR( data[3], 4.0, 1e-14 );
+   EXPECT_NEAR( data[4], ( 5.0 + 4.0 * r ) / ( 1.0 + r ), 1e-14 );
 }
+
+TEST_F( TestUSMath2Unit, GaussianSmoothingSpreadsASpikeToItsNeighbours )
+{
+   const double    r    = std::exp( -0.5 );
+   QVector<double> data = { 0.0, 0.0, 6.0, 0.0, 0.0 };
+
+   US_Math2::gaussian_smoothing( data, 2 );
+
+   ASSERT_EQ( data.size(), 5 );
+   EXPECT_NEAR( data[0], 0.0, 1e-14 );
+   EXPECT_NEAR( data[1], 6.0 * r / ( 1.0 + 2.0 * r ), 1e-14 );
+   EXPECT_NEAR( data[2], 6.0 / ( 1.0 + 2.0 * r ), 1e-14 );
+   EXPECT_NEAR( data[3], 6.0 * r / ( 1.0 + 2.0 * r ), 1e-14 );
+   EXPECT_NEAR( data[4], 0.0, 1e-14 );
 }
 
 // ============================================================================
@@ -547,64 +619,70 @@ EXPECT_NEAR(result, 5.0, TOLERANCE) << "Norm should handle negative values corre
 // BEST GRID REPS TESTS
 // ============================================================================
 
-TEST_F(TestUSMath2Unit, BestGridRepsValid) {
-// Test best_grid_reps with valid input
-int ngrid_s = 100;
-int ngrid_k = 80;
+// best_grid_reps clamps both grids to 10..2100, takes the repetition count (1..160) that
+// divides the s grid and makes the number of sub-grids (reps^2) closest to the sub-grid size
+// ( s/reps * k/reps ), first one on ties, then raises it while a sub-grid has more than 200
+// points and lowers it while one has fewer than 40. Both grids end as multiples of reps.
+TEST_F( TestUSMath2Unit, BestGridRepsValid )
+{
+   // Divisors of 100: reps 10 gives 100 sub-grids of 10 x 8 = 80 points (difference 20,
+   // the smallest); 80 is within 40..200.
+   int ngrid_s = 100;
+   int ngrid_k = 80;
 
-int reps = US_Math2::best_grid_reps(ngrid_s, ngrid_k);
-
-EXPECT_GT(reps, 0) << "Grid repetitions should be positive";
-EXPECT_EQ(ngrid_s % reps, 0) << "Final s grid should be divisible by reps";
-EXPECT_EQ(ngrid_k % reps, 0) << "Final k grid should be divisible by reps";
+   EXPECT_EQ( US_Math2::best_grid_reps( ngrid_s, ngrid_k ), 10 );
+   EXPECT_EQ( ngrid_s, 100 );
+   EXPECT_EQ( ngrid_k, 80 );
 }
 
-TEST_F(TestUSMath2Unit, BestGridRepsMinimumValues) {
-// Test best_grid_reps with minimum values
-int ngrid_s = 5;  // Below minimum
-int ngrid_k = 5;  // Below minimum
+TEST_F( TestUSMath2Unit, BestGridRepsMinimumValues )
+{
+   // 5 x 5 is clamped to 10 x 10. Reps 2 (4 sub-grids of 25) is chosen first, but 25 points
+   // is under 40, so reps drops to 1: one sub-grid of 10 x 10.
+   int ngrid_s = 5;
+   int ngrid_k = 5;
 
-int reps = US_Math2::best_grid_reps(ngrid_s, ngrid_k);
-
-EXPECT_GE(ngrid_s, 10) << "Grid s should be adjusted to minimum";
-EXPECT_GE(ngrid_k, 10) << "Grid k should be adjusted to minimum";
-EXPECT_GT(reps, 0) << "Should return valid repetitions";
+   EXPECT_EQ( US_Math2::best_grid_reps( ngrid_s, ngrid_k ), 1 );
+   EXPECT_EQ( ngrid_s, 10 );
+   EXPECT_EQ( ngrid_k, 10 );
 }
 
-TEST_F(TestUSMath2Unit, BestGridRepsMaximumValues) {
-// Test best_grid_reps with maximum values
-int ngrid_s = 3000; // Above maximum
-int ngrid_k = 3000; // Above maximum
+TEST_F( TestUSMath2Unit, BestGridRepsMaximumValues )
+{
+   // 3000 x 3000 is clamped to 2100 x 2100. Reps 42 (1764 sub-grids of 50 x 50) is chosen
+   // first; sub-grids stay over 200 points until reps 141 (14 x 14 = 196; reps 140 still
+   // gives 15 x 15 = 225), so both grids become 14 * 141 = 1974.
+   int ngrid_s = 3000;
+   int ngrid_k = 3000;
 
-int reps = US_Math2::best_grid_reps(ngrid_s, ngrid_k);
-
-EXPECT_LE(ngrid_s, 2100) << "Grid s should be adjusted to maximum";
-EXPECT_LE(ngrid_k, 2100) << "Grid k should be adjusted to maximum";
-EXPECT_GT(reps, 0) << "Should return valid repetitions";
+   EXPECT_EQ( US_Math2::best_grid_reps( ngrid_s, ngrid_k ), 141 );
+   EXPECT_EQ( ngrid_s, 1974 );
+   EXPECT_EQ( ngrid_k, 1974 );
 }
 
-TEST_F(TestUSMath2Unit, BestGridRepsPrimeNumbers) {
-// Test best_grid_reps with prime numbers (challenging for finding common factors)
-int ngrid_s = 101; // Prime number
-int ngrid_k = 103; // Prime number
+TEST_F( TestUSMath2Unit, BestGridRepsPrimeNumbers )
+{
+   // 101 is divided only by 1 and 101; reps 101 is closer (10201 sub-grids of 1 x 1) and
+   // the k grid becomes 101. Sub-grids stay under 40 points until reps 14 (7 x 7 = 49;
+   // reps 15 gives 6 x 6 = 36), so both grids become 7 * 14 = 98.
+   int ngrid_s = 101;
+   int ngrid_k = 103;
 
-int reps = US_Math2::best_grid_reps(ngrid_s, ngrid_k);
-
-EXPECT_GT(reps, 0) << "Should handle prime numbers gracefully";
-EXPECT_EQ(ngrid_s % reps, 0) << "Final s grid should be divisible by reps";
-EXPECT_EQ(ngrid_k % reps, 0) << "Final k grid should be divisible by reps";
+   EXPECT_EQ( US_Math2::best_grid_reps( ngrid_s, ngrid_k ), 14 );
+   EXPECT_EQ( ngrid_s, 98 );
+   EXPECT_EQ( ngrid_k, 98 );
 }
 
-TEST_F(TestUSMath2Unit, BestGridRepsEqualValues) {
-// Test best_grid_reps with equal input values
-int ngrid_s = 120;
-int ngrid_k = 120;
+TEST_F( TestUSMath2Unit, BestGridRepsEqualValues )
+{
+   // Divisors of 120: reps 10 (100 sub-grids of 12 x 12 = 144) and reps 12 (144 of
+   // 10 x 10 = 100) tie at difference 44; the first, 10, is kept.
+   int ngrid_s = 120;
+   int ngrid_k = 120;
 
-int reps = US_Math2::best_grid_reps(ngrid_s, ngrid_k);
-
-EXPECT_GT(reps, 0) << "Should return valid repetitions for equal values";
-EXPECT_EQ(ngrid_s % reps, 0) << "Final s grid should be divisible by reps";
-EXPECT_EQ(ngrid_k % reps, 0) << "Final k grid should be divisible by reps";
+   EXPECT_EQ( US_Math2::best_grid_reps( ngrid_s, ngrid_k ), 10 );
+   EXPECT_EQ( ngrid_s, 120 );
+   EXPECT_EQ( ngrid_k, 120 );
 }
 
 // ============================================================================

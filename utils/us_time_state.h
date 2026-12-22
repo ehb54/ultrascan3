@@ -85,7 +85,9 @@ class US_UTIL_EXTERN US_TimeState : public QObject
       int flush_record( void );
 
       //! \brief Write the definitions XML file for the last opened data file.
-      //! \param timeinc  Time increment (0.0 -> no time increment).
+      //! \param timeinc  Time increment (0.0 -> no time increment; negative
+      //!                 keeps the increment given to open_write_data). The
+      //!                 constant-increment flag is set when it is positive.
       //! \return         Status flag (0->OK).
       int write_defs( double timeinc = 0.0 );
 
