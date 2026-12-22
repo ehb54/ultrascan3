@@ -21,9 +21,9 @@
 #include "us_settings.h"
 #include "us_tmst_plot.h"
 #include "us_util.h"
+#include "us_widgets_dialog.h"
 #include "us_xpn_export.h"
 #include <QApplication>
-#include "us_widgets_dialog.h"
 #include <QVBoxLayout>
 #include <QtSql>
 #include <qwt_scale_div.h>
