@@ -8,7 +8,9 @@
 
 #include "us_dataIO.h"
 #include "us_dmga_constr.h"
+#include "us_lamm_astfvm.h"
 #include "us_math2.h"
+#include "us_math_bf.h"
 #include "us_model.h"
 #include "us_mpi_jobconfig.h"
 #include "us_mpi_sim_cache.h"
@@ -38,12 +40,13 @@ class US_MPI_Analysis : public QObject
         //! \param argc Argument count
         //! \param argv Argument vector
         US_MPI_Analysis(int argc, QStringList& argv);
+        ~US_MPI_Analysis() override;
 
-    public slots:
-                //! \brief Start the analysis process
-                void start(void);
+     public slots:
+        //! \brief Start the analysis process
+        void start( void );
 
-    private:
+     private:
         //! \enum attr_type
         //! \brief Enumeration for attribute types
         enum attr_type { ATTR_S, ATTR_K, ATTR_W, ATTR_V, ATTR_D, ATTR_F };
@@ -198,6 +201,8 @@ class US_MPI_Analysis : public QObject
         QDateTime startTime;                //!< Start time
 
         QList< DATASET* > data_sets;        //!< List of datasets
+        QList<US_Math_BF::Band_Forming_Gradient> data_sets_bfgs;   //!< Cached band-forming gradients
+        QVector<US_LammAstfvm::CosedData*>       data_sets_csDs;   //!< Per-dataset co-sedimentation data
 
         //! \class MPI_Job
         //! \brief Class representing an MPI job.
@@ -451,6 +456,10 @@ class US_MPI_Analysis : public QObject
         void                   prepare_timestates( int, int, int );
         static QString         timestate_path( const QString&, const QString& );
         void                   prepare_speed_steps( bool );
+        void                      calculate_cosed( void );
+        void                      free_cosed_data( void );
+        int                       bfg_index_for( int );
+        US_LammAstfvm::CosedData* cosed_data_for( int, int ) const;
         void                   check_grid_size( void );
         void                   choose_groups( void );
         void                   read_job_config( const QString& );

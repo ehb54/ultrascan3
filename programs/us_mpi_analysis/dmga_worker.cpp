@@ -1195,7 +1195,13 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
 
          US_LammAstfvm astfvm( model, dset->simparams );
          astfvm.set_buffer( buffer );
-         astfvm.calculate( simdat );
+         const int rc = astfvm.calculate( simdat );
+         if ( rc != 0 )
+         {
+            abort( QString( "ASTFVM simulation failed in DMGA worker (rc=%1; check model associations, buffer components, and "
+                            "simulation parameters)" )
+                      .arg( rc ) );
+         }
       }
 
       // Save simulation for this data set
