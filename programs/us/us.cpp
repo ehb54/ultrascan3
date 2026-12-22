@@ -6,6 +6,7 @@
 #include <QVersionNumber>
 
 #include "us.h"
+#include "us_credits.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
 #include "us_defines.h"
@@ -769,23 +770,14 @@ void US_Win::logo( int width )
     QFontMetrics aMetrics( authorsFont );
 
     // Borries Demeler spans both columns (centered)
-    QString leadAuthor = "Borries Demeler";
+    const auto&  leadAuthor = US_Authors::director;
     int leadWidth = aMetrics.horizontalAdvance( leadAuthor );
     int yLead = firstNameBase;
     painter.drawText( ( pw - leadWidth ) / 2, yLead, leadAuthor );
 
     // Two columns for remaining authors
-    QStringList leftColumn = {
-        "Emre Brookes",
-        "Alexey Savelyev",
-        "Gary Gorbet"
-    };
-
-    QStringList rightColumn = {
-        "Lukas Dobler",
-        "Saeed Mortezazadeh",
-        "Haben Gabir"
-    };
+    const auto& leftColumn  = US_Authors::left;
+    const auto& rightColumn = US_Authors::right;
 
     const int columnSpacing = 140;  // Distance between column centers
     const int leftColumnX = pw / 2 - columnSpacing / 2;
@@ -869,42 +861,9 @@ void US_Win::help( int index )
   switch ( index )
   {
     case HELP_CREDITS:
-      QMessageBox::information( this,
-        tr( "UltraScan Credits" ),
-        tr( "The UltraScan-III and LIMS-III software were developed by:\n\n"
-            "Emre Brookes, Weiming Cao, Bruce Dubbs, Gary Gorbet,\n" 
-            "Kip Jay, Jeremy Mann, Suresh Marru, Shabhaz Memon, Marlon Pierce,\n"
-            "Alexey Savelyev, Raminder Singh and Dan Zollars.\n\n"
-            "Project Director: Borries Demeler\n\n"
-            "This development was funded by NIH Grants RR022200 and GM120600\n"
-            "and NSF grants ACI-1339649 and TG-MCB070039.\n\n"
-
-            "We thank the following individuals for their contributions\n"
-            "to the UltraScan project:\n\n"
-
-            " * Nikolay Dokholyan\n"
-            " * Jose Garcia de la Torre\n"
-            " * Haram Kim\n"
-            " * Minji Kim\n"
-            " * Brad Langford\n"
-            " * Thomas Laue\n"
-            " * Konrad Löhr\n"
-            " * Luitgard Nagel-Steger\n"
-            " * Zach Ozer\n"
-            " * Karel Planken\n"
-            " * Mattia Rocco\n"
-            " * Virgil Schirf\n"
-            " * Bruno Spotorno\n"
-            " * Todd Stone\n"
-            " * Giovanni Tassara\n"
-            " * James Trbovich\n"
-            " * Oleg Tsodikov\n"
-            " * Johannes Walter\n"
-            " * Nikola Wenta\n"
-            " * Josh Wilson" ) );
-
-      statusBar()->showMessage( tr( "Ready" ) );
-      break;
+       US_Credits( this ).exec();
+       statusBar()->showMessage( tr( "Ready" ) );
+       break;
 
     case HELP_ABOUT:
       QMessageBox::information( this,

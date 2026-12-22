@@ -17,6 +17,7 @@ mac:ICON                  = ../../etc/us3-icon.icns
 
 HEADERS      += us.h            \
                 us_revision.h   \
+                us_credits.h    \
                 us_win_data.h
 
 SOURCES      += us.cpp          \
