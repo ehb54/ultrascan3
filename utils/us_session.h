@@ -225,6 +225,7 @@ class US_UTIL_EXTERN US_Session
       QSharedPointer<IUS_SecurityProvider>       configured_security;
       QString                                    configured_name;
       QStringList configured_scope;
+      QSharedPointer<IUS_SecurityProvider> resolveProvider( const QStringList& profile, bool activate );
       QSharedPointer<IUS_AuthorizationProvider>  authorization_provider;
       Result                                     prompt_failure = Result::Ok; // Ok until a prompt-source unlock fails
       mutable QString                            storage_error;               // the last failure of the store

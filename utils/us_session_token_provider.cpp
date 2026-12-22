@@ -82,9 +82,12 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
       return noConnection( QObject::tr( "A complete database profile is required for session tokens." ) );
    }
    owner = ownerOf( profile );
-   connected_profile.clear();
+   connected_profile = profile;
+   renewing = false;
    // A failed token login is not permission to retry with the person's password.
-   const QString held = cache.load( owner );
+   bool available = false;
+   const QString held = cache.load( owner, &available );
+   if ( !available ) return noConnection( QObject::tr( "The session cache is unavailable." ) );
    if ( !held.isEmpty() )
    {
       auto db = held_connection( profile, held );
@@ -92,7 +95,6 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
       {
          return noConnection( QObject::tr( "The session could not be renewed. Check the server or sign in again." ) );
       }
-      connected_profile = profile;
       start_renewing();
       return db;
    }
@@ -118,13 +120,13 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
       cache.clear( owner, token );
       return noConnection( QObject::tr( "The new session could not be opened." ) );
    }
-   connected_profile = profile;
    start_renewing();
    return db;
 }
 
 void US_SessionTokenProvider::start_renewing()
 {
+   renewing = true;
    QCoreApplication* app = QCoreApplication::instance();
    if ( renewal || app == nullptr || QThread::currentThread() != app->thread() )
    {
@@ -138,7 +140,7 @@ void US_SessionTokenProvider::start_renewing()
 void US_SessionTokenProvider::renew()
 {
    QMutexLocker locked( &mutex );
-   if ( connected_profile.isEmpty() )
+   if ( !renewing || connected_profile.isEmpty() )
    {
       return;
    }
@@ -147,7 +149,7 @@ void US_SessionTokenProvider::renew()
    if ( !db || db->statusQuery( QStringList( "renew_session" ) ) != IUS_DB2::OK )
    {
       // Stop background attempts. The next foreground connection must revalidate.
-      connected_profile.clear();
+      renewing = false;
    }
 }
 
@@ -155,10 +157,12 @@ bool US_SessionTokenProvider::signOut()
 {
    QMutexLocker locked( &mutex );
    const QStringList profile = connected_profile.isEmpty() ? US_Settings::defaultDB() : connected_profile;
-   connected_profile.clear();
+   renewing = false;
    if ( profile.size() < 10 ) return false;
    const QString scope = ownerOf( profile );
-   const QString token = cache.load( scope );
+   bool available = false;
+   const QString token = cache.load( scope, &available );
+   if ( !available ) return false;
    if ( token.isEmpty() ) return true;
    auto db = held_connection( profile, token );
    const bool ended = db && db->statusQuery( QStringList( "end_session" ) ) == IUS_DB2::OK;

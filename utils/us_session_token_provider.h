@@ -53,6 +53,7 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       mutable US_SharedSecret             cache;
       QString                             owner; //!< Server, database and person last connected
       QStringList                         connected_profile;
+      bool                                renewing = false;
       QPointer<QTimer>                    renewal;
 
       void                                start_renewing();

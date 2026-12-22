@@ -35,7 +35,7 @@ class US_UTIL_EXTERN US_SharedSecret
       static void    holdForProcess();
 
       //! \brief The secret held for this owner, or empty if none or expired.
-      QString        load( const QString& owner );
+      QString        load( const QString& owner, bool* available = nullptr );
 
       //! \brief Hold this owner's secret, replacing any other.
       //! \return False if it cannot be held
