@@ -355,7 +355,7 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase()
       QMutexLocker locked( &mutex );
       current = provider;
    }
-   if ( current )
+   if ( current && US_Settings::requiredSecurityProvider().isEmpty() )
    {
       return current->open();
    }
@@ -371,7 +371,7 @@ void US_Session::setProvider( QSharedPointer<IUS_DBProvider> provider )
 bool US_Session::hasProvider() const
 {
    QMutexLocker locked( &mutex );
-   return !provider.isNull();
+   return !provider.isNull() && US_Settings::requiredSecurityProvider().isEmpty();
 }
 
 US_AuthenticationResult US_Session::resolveActor( IUS_DB2& db )
@@ -394,9 +394,38 @@ QString US_Session::securityProviderName( const QStringList& profile )
    }
    if ( name.isEmpty() )
    {
-      name = QStringLiteral( "master-password" );
+      name = US_Settings::requiredSecurityProvider();
+      if ( name.isEmpty() )
+      {
+         name = QStringLiteral( "master-password" );
+      }
    }
    return name;
+}
+
+QString US_Session::providerPolicyError( const QString& required, const QString& selected )
+{
+   if ( required.isEmpty() ) return {};
+   if ( !US_SecurityRegistry::names().contains( required ) )
+      return QObject::tr( "The administrator's requiredSecurityProvider setting is invalid or unavailable." );
+   if ( selected != required )
+      return QObject::tr( "This installation requires %1. Check the profile and US_SECURITY_PROVIDER override." ).arg( required );
+   return {};
+}
+
+namespace
+{
+QStringList providerScope( const QStringList& profile )
+{
+   return { profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), profile.value( 9 ) };
+}
+}
+
+bool US_Session::signOut()
+{
+   const bool ended = securityProvider()->signOut();
+   lock();
+   return ended && !isUnlocked();
 }
 
 QString US_Session::profileConfigurationError( const QStringList& profile )
@@ -422,12 +451,12 @@ QString US_Session::profileConfigurationError( const QStringList& profile )
 QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QStringList& profile )
 {
    QMutexLocker locked( &mutex );
-   if ( installed_security )
-   {
-      return installed_security;
-   }
+   const QString required = US_Settings::requiredSecurityProvider();
+   if ( installed_security && required.isEmpty() ) return installed_security;
    const QString name = securityProviderName( profile );
-   if ( configured_security && name == configured_name )
+   const QString policy = providerPolicyError( required, name );
+   if ( !policy.isEmpty() ) return US_SecurityRegistry::unavailable( policy );
+   if ( configured_security && name == configured_name && configured_scope == providerScope( profile ) )
    {
       return configured_security;
    }
@@ -437,16 +466,18 @@ QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QString
 QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
 {
    QMutexLocker locked( &mutex );
-   if ( installed_security )
-   {
-      return installed_security;
-   }
-   const QString name = securityProviderName( US_Settings::defaultDB() );
+   const QStringList profile = US_Settings::defaultDB();
+   const QString required = US_Settings::requiredSecurityProvider();
+   if ( installed_security && required.isEmpty() ) return installed_security;
+   const QString name = securityProviderName( profile );
+   const QString policy = providerPolicyError( required, name );
+   if ( !policy.isEmpty() ) return US_SecurityRegistry::unavailable( policy );
    // Kept while configured, so what signIn() obtained is still there.
-   if ( !configured_security || name != configured_name )
+   if ( !configured_security || name != configured_name || configured_scope != providerScope( profile ) )
    {
       configured_security = US_SecurityRegistry::create( name, this );
       configured_name     = name;
+      configured_scope = providerScope( profile );
    }
    return configured_security;
 }

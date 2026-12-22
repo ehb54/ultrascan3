@@ -244,14 +244,14 @@ bool US_SharedSecret::save( const QString& owner, const QString& secret, int sec
    return true;
 }
 
-void US_SharedSecret::clear( const QString& owner, const QString& expected )
+bool US_SharedSecret::clear( const QString& owner, const QString& expected )
 {
    // Checked and wiped under one lock, so another program's secret saved in
    // between is not lost.
    Slot* shared = lockSlot();
    if ( !shared )
    {
-      return;
+      return false;
    }
    const QByteArray ownerHash = QByteArray::fromRawData( shared->owner, strnlen( shared->owner, sizeof( shared->owner ) ) );
    const QByteArray password  = QByteArray::fromRawData( shared->secret, strnlen( shared->secret, sizeof( shared->secret ) ) );
@@ -260,4 +260,5 @@ void US_SharedSecret::clear( const QString& owner, const QString& expected )
       std::memset( shared, 0, sizeof( Slot ) );
    }
    unlockSlot();
+   return true;
 }

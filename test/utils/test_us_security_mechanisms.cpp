@@ -400,3 +400,23 @@ TEST_F( KeychainProvider, FailsWithoutRepeatingWhatTheCommandPrinted )
 }
 #endif
 } // namespace
+
+TEST_F( SecurityProviders, RequiredMethodConstrainsOverridesWithoutChangingAcademicDefaults )
+{
+   EXPECT_TRUE( US_Session::providerPolicyError( {}, "master-password" ).isEmpty() );
+   EXPECT_TRUE( US_Session::providerPolicyError( "directory", "directory" ).isEmpty() );
+   EXPECT_FALSE( US_Session::providerPolicyError( "directory", "master-password" ).isEmpty() );
+   EXPECT_FALSE( US_Session::providerPolicyError( "unsupported", "unsupported" ).isEmpty() );
+}
+
+TEST_F( SecurityProviders, DifferentDatabaseDoesNotReuseTheActiveProvider )
+{
+   US_Settings::set_defaultDB( profile );
+   const auto original = current();
+   QStringList proposed = profile;
+   proposed[3] = "other.example.invalid";
+   EXPECT_NE( original, US_Session::instance().securityProvider( proposed ) );
+   EXPECT_EQ( original, current() );
+   US_Settings::set_defaultDB( proposed );
+   EXPECT_NE( original, current() );
+}

@@ -92,10 +92,10 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
    return false;
 }
 
-void US_DirectoryProvider::signOut()
+bool US_DirectoryProvider::signOut()
 {
    QMutexLocker lock( &mutex );
-   held.clear( ownerOf( US_Settings::defaultDB() ) );
+   return held.clear( ownerOf( US_Settings::defaultDB() ) );
 }
 
 std::unique_ptr<IUS_DB2> US_DirectoryProvider::connect( const QStringList& profile )
