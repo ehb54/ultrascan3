@@ -78,24 +78,25 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QString
 std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& profile )
 {
    QMutexLocker locked( &mutex );
-   if ( profile.size() < 10 )
+   if ( profile.size() < 10 || profile.value( 9 ).isEmpty() )
    {
-      return credentials->connect( profile );
+      return noConnection( QObject::tr( "A complete database profile is required for session tokens." ) );
    }
-   owner             = ownerOf( profile );
-   connected_profile = profile;
-   start_renewing();
-
-   // The shared session first, which needs no person password.
-   if ( auto db = held_connection( profile ) )
+   owner = ownerOf( profile );
+   connected_profile.clear();
+   // A failed token login is not permission to retry with the person's password.
+   if ( !cache.load( owner ).isEmpty() )
    {
-      db->statusQuery( QStringList( "renew_session" ) );
+      auto db = held_connection( profile );
+      if ( !db || db->statusQuery( QStringList( "renew_session" ) ) != IUS_DB2::OK )
+      {
+         return noConnection( QObject::tr( "The session could not be renewed. Check the server or sign in again." ) );
+      }
+      connected_profile = profile;
+      start_renewing();
       return db;
    }
 
-   // Otherwise a new session, which takes the person's password. A held token is
-   // replaced only by a new one, so a server that cannot be reached does not
-   // cost the other programs their session.
    std::unique_ptr<IUS_DB2> login = credentials->connect( profile );
    if ( login->lastErrno() != IUS_DB2::OK )
    {
@@ -104,22 +105,22 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
    const QString token = newToken();
    if ( login->statusQuery( QStringList{ "create_session", token, QString::number( idle ) } ) != IUS_DB2::OK )
    {
-      // A server that predates session tokens has no create_session: sign in with the password alone.
-      constexpr int unknownProcedure = 1305; // ER_SP_DOES_NOT_EXIST
-      if ( login->lastFailure().serverCode == unknownProcedure )
-      {
-         return credentials->connect( profile );
-      }
-      return login; // its error says why there is no session
+      return noConnection( login->lastError() );
    }
-   cache.save( owner, token, 12 * 3600 ); // the longest the server keeps one
    login.reset();
-
-   if ( auto db = held_connection( profile ) )
+   if ( !cache.save( owner, token, 12 * 3600 ) )
    {
-      return db;
+      return noConnection( QObject::tr( "The session token could not be stored." ) );
    }
-   return credentials->connect( profile );
+   auto db = held_connection( profile );
+   if ( !db )
+   {
+      cache.clear( owner, token );
+      return noConnection( QObject::tr( "The new session could not be opened." ) );
+   }
+   connected_profile = profile;
+   start_renewing();
+   return db;
 }
 
 void US_SessionTokenProvider::start_renewing()
@@ -160,6 +161,7 @@ void US_SessionTokenProvider::signOut()
       db->statusQuery( QStringList( "end_session" ) );
    }
    cache.clear( ownerOf( profile ) );
+   connected_profile.clear();
 }
 
 US_SigningResult US_SessionTokenProvider::reconfirm( const QString& reason, const QString& secret, IUS_Prompt& prompt )

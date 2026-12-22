@@ -306,9 +306,15 @@ void US_Session::storeMasterPassword( const QString& password )
    store->save( password );
 }
 
-void US_Session::keepUnlockInProcess()
+void US_Session::keepUnlockInProcess( DesktopUnlock desktop )
 {
    QMutexLocker locked( &mutex );
+   if ( desktop == DesktopUnlock::Ignore )
+   {
+      accepted.clear();
+      store.reset( new MemoryStore );
+      return;
+   }
    store = QSharedPointer<Store>( new InProcessStore( store ) );
 }
 
@@ -374,18 +380,8 @@ US_AuthenticationResult US_Session::resolveActor( IUS_DB2& db )
    return securityProvider()->identify( db );
 }
 
-QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
+QString US_Session::securityProviderName( const QStringList& profile )
 {
-   return securityProvider( US_Settings::defaultDB() );
-}
-
-QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QStringList& profile )
-{
-   QMutexLocker locked( &mutex );
-   if ( installed_security )
-   {
-      return installed_security;
-   }
    // The environment overrides what is saved.
    QString name = qEnvironmentVariable( "US_SECURITY_PROVIDER" );
    if ( name.isEmpty() )
@@ -400,6 +396,52 @@ QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QString
    {
       name = QStringLiteral( "master-password" );
    }
+   return name;
+}
+
+QString US_Session::profileConfigurationError( const QStringList& profile )
+{
+   const QString selected = profile.value( 10 );
+   const QString effective = securityProviderName( profile );
+   const auto names = US_SecurityRegistry::names();
+   if ( !selected.isEmpty() && !names.contains( selected ) )
+   {
+      return QObject::tr( "Select a supported sign-in method for this profile." );
+   }
+   if ( !names.contains( effective ) )
+   {
+      return QObject::tr( "Unknown sign-in method. Check US_SECURITY_PROVIDER and the default provider setting." );
+   }
+   if ( !selected.isEmpty() && selected != effective )
+   {
+      return QObject::tr( "US_SECURITY_PROVIDER overrides this selection. Remove the override before saving." );
+   }
+   return {};
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QStringList& profile )
+{
+   QMutexLocker locked( &mutex );
+   if ( installed_security )
+   {
+      return installed_security;
+   }
+   const QString name = securityProviderName( profile );
+   if ( configured_security && name == configured_name )
+   {
+      return configured_security;
+   }
+   return US_SecurityRegistry::create( name, this );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
+{
+   QMutexLocker locked( &mutex );
+   if ( installed_security )
+   {
+      return installed_security;
+   }
+   const QString name = securityProviderName( US_Settings::defaultDB() );
    // Kept while configured, so what signIn() obtained is still there.
    if ( !configured_security || name != configured_name )
    {
