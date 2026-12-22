@@ -334,8 +334,12 @@ void US_RegistrationDialog::setPage( Page next, const QString& action, const QSt
    guidance->setTextFormat( Qt::PlainText );
    guidance->setText( message );
    // Reserve room for explicit line breaks before the first layout pass.
-   guidance->setMinimumHeight( guidance->heightForWidth( QWIDGETSIZE_MAX ) );
    introPanel->layout()->invalidate();
+   const auto inset    = introPanel->layout()->contentsMargins();
+   const int  minLines = guidance->text().count( '\n' ) + 1;
+   introPanel->setMinimumHeight( next == Page::Home ? inset.top() + inset.bottom() + heading->fontMetrics().height() +
+                                                         guidance->fontMetrics().lineSpacing() * minLines + 12
+                                                    : 0 );
    help->setText( next == Page::Offline ? tr( "Back" ) : tr( "Help" ) );
    alternate->setText( next == Page::Offline ? tr( "Paste" ) : next == Page::Review ? tr( "Back" ) : tr( "Offline..." ) );
    secondary->setText( next == Page::Active ? tr( "Close" ) : dismissText );

@@ -170,7 +170,8 @@ int main( int argc, char** argv )
                           {
                              if ( label->text().startsWith( "Verify your email" ) )
                              {
-                                instructionsFit = label->height() >= label->heightForWidth( label->width() );
+                                instructionsFit =
+                                   label->visibleRegion().boundingRect().height() >= label->heightForWidth( label->width() );
                              }
                           }
                           check( instructionsFit, "first-run instructions fit without clipping" );
