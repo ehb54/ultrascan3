@@ -580,15 +580,22 @@ void US_Investigator::update( void )
       // set an empty one.
       const auto         security  = US_Session::instance().securityProvider();
       IUS_PasswordStore* passwords = security->passwords();
-      if ( passwords != nullptr && !US_DBProvider::signIn( this ) )
+      // Externally managed credentials may supply a placeholder for Person.
+      // Only a profile-owned password can be written back by update_person.
+      if ( !passwords || !passwords->editable() )
+      {
+         QMessageBox::warning( this, tr( "Not Updated" ),
+                               tr( "Externally managed credentials require the contact-only save procedure. Update this record in LIMS." ) );
+         return;
+      }
+      if ( !US_DBProvider::signIn( this ) )
       {
          return;
       }
 
       QString userPW;
       QString secret_error;
-      if ( passwords == nullptr ||
-           !passwords->read( IUS_PasswordStore::Secret::Person, US_Settings::defaultDB(), userPW, secret_error ) ||
+      if ( !passwords->read( IUS_PasswordStore::Secret::Person, US_Settings::defaultDB(), userPW, secret_error ) ||
            userPW.isEmpty() )
       {
          QMessageBox::warning(
