@@ -165,6 +165,12 @@ set(CMAKE_AUTORCC ON)
 
 # --- options -----------------------------------------------------------------
 option(SOMO_ENABLE_ADOLC "Build with ADOLC automatic differentiation" OFF)
+# GRPY is a separate program that SOMO runs. By default the build uses the one in
+# us_somo/add_to_bin. Given a copy of its sources, it compiles them instead.
+set(SOMO_GRPY_SOURCE_DIR "" CACHE PATH
+    "Sources of the GRPY program (ehb54/grpy-cpp), to compile it instead of using add_to_bin's")
+option(SOMO_GRPY_NATIVE
+    "Optimize a compiled GRPY for this machine's processor; turn off for packages" ON)
 
 # The MPI and CUDA tools are not in the CMake build yet (see the top of this
 # file); say so rather than ignore the options silently.
@@ -567,6 +573,47 @@ else()
     set(_somo_helpers_glob "*_linux64")
 endif()
 file(GLOB _somo_helpers "${_somo_top}/add_to_bin/${_somo_helpers_glob}")
+# Going from the supplied GRPY to a compiled one, or back, remove the one that is
+# there: by its date it could pass for the new one and stay.
+if(SOMO_GRPY_SOURCE_DIR)
+    set(_somo_grpy_kind compiled)
+else()
+    set(_somo_grpy_kind supplied)
+endif()
+if(NOT "${SOMO_GRPY_KIND}" STREQUAL "${_somo_grpy_kind}")
+    file(GLOB _somo_grpy_old "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/GRPY_*")
+    if(_somo_grpy_old)
+        file(REMOVE ${_somo_grpy_old})
+    endif()
+    set(SOMO_GRPY_KIND ${_somo_grpy_kind} CACHE INTERNAL "The GRPY now in the build tree")
+endif()
+if(SOMO_GRPY_SOURCE_DIR)
+    # Compiled here, under the name SOMO looks for (grpy_program_path() in
+    # us_hydrodyn_grpy.cpp). It is GPLv3 and SOMO is LGPLv3, so it stays a
+    # program of its own: nothing here may link it into libus_somo.
+    if(NOT EXISTS "${SOMO_GRPY_SOURCE_DIR}/src/grpy_main.cpp")
+        message(FATAL_ERROR
+            "SOMO_GRPY_SOURCE_DIR is '${SOMO_GRPY_SOURCE_DIR}', which does not hold the "
+            "GRPY sources. Give it a clone of https://github.com/ehb54/grpy-cpp.")
+    endif()
+    if(WIN32)
+        set(_somo_grpy_name GRPY_win64)
+    elseif(APPLE)
+        set(_somo_grpy_name GRPY_osx10.11)
+    else()
+        set(_somo_grpy_name GRPY_linux64)
+    endif()
+    list(FILTER _somo_helpers EXCLUDE REGEX "/GRPY_[^/]*$")
+    set(EIGEN_INCLUDE_DIR "${SOMO_ROOT}/include" CACHE INTERNAL "Eigen for GRPY: SOMO's copy")
+    set(GRPY_NATIVE ${SOMO_GRPY_NATIVE})
+    add_subdirectory("${SOMO_GRPY_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/grpy-cpp")
+    set_target_properties(grpy PROPERTIES
+        OUTPUT_NAME "${_somo_grpy_name}"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+    set(_somo_grpy "compiled from ${SOMO_GRPY_SOURCE_DIR}")
+else()
+    set(_somo_grpy "from add_to_bin")
+endif()
 if(_somo_helpers)
     file(COPY ${_somo_helpers} DESTINATION "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 endif()
@@ -589,4 +636,5 @@ else()
     set(_somo_how "as part of the UltraScan build")
 endif()
 message(STATUS "SOMO: configured ${_somo_how}; ADOLC=${SOMO_ENABLE_ADOLC}")
+message(STATUS "SOMO: GRPY ${_somo_grpy}")
 message(STATUS "SOMO: programs in ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
