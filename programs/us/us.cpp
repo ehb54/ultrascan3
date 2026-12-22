@@ -529,10 +529,16 @@ void US_Win::launch( int index )
    QString procbin = US_Settings::appBaseDir() + "/bin/" + pname;
    QString procapp = procbin + ".app";
 
-   if ( !QFile( procapp ).exists() )
-      procapp         = procbin;
-
-   process->start( "open", QStringList(procapp) );
+   // Launch standalone development binaries directly so they inherit the
+   // isolated registration settings instead of opening in Terminal.
+   if ( !QFile::exists( procapp ) && !qEnvironmentVariableIsEmpty( "US3_SETTINGS_ROOT" ) )
+   {
+      process->start( procbin, QStringList() );
+   }
+   else
+   {
+      process->start( "open", QStringList( QFile::exists( procapp ) ? procapp : procbin ) );
+   }
 #else
    // Use full path so the binary is found regardless of PATH.
    // appBaseDir() is derived from the running executable location

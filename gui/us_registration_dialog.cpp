@@ -160,7 +160,12 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    auto font        = primary->font();
    font.setBold( true );
    primary->setFont( font );
-   outer->addLayout( US_DialogControls::actionRow( { help, alternate, closeButton, primary } ) );
+   auto footer = new QHBoxLayout;
+   footer->addWidget( help );
+   footer->addWidget( alternate );
+   footer->addStretch( 1 );
+   footer->addLayout( US_DialogControls::actionRow( { closeButton, primary } ) );
+   outer->addLayout( footer );
    connect( alternate,
             &QPushButton::clicked,
             this,
@@ -244,7 +249,7 @@ void US_RegistrationDialog::reset()
             end       ? tr( "Valid until %1" ).arg( deadline( end ) )
             : expired ? tr( "Renew in your browser" )
                       : tr( "Register in your browser" ),
-            end ? tr( "Manage or renew online. Choose Offline to import a file." )
+            end ? tr( "Renew online or choose Offline to import a file." )
                 : tr( "Verify your email to activate this computer.\nAlready have a file? Drop it here or choose Offline." ) );
    US_DialogControls::fitScrollableDialog( this, scroll );
 }

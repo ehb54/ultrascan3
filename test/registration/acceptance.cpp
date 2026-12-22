@@ -200,7 +200,9 @@ int main( int argc, char** argv )
    US_RegistrationDialog panel;
    panel.show();
    app.processEvents();
+   app.processEvents();
    panel.grab().save( path + "registered.png" );
+   check( !panel.findChild<QScrollArea*>()->verticalScrollBar()->isVisible(), "registered view fits its initial size" );
    QMimeData files;
    files.setUrls( { QUrl::fromLocalFile( path + "registration" ) } );
    QDragEnterEvent enter( QPoint( 25, 25 ), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier );
@@ -271,8 +273,9 @@ int main( int argc, char** argv )
          auto cancelButton = action( form, "Cancel" );
          check( activate->isVisible() && form->width() <= 480 &&
                    activate->width() >= activate->fontMetrics().horizontalAdvance( activate->text() ) &&
-                   restart->y() == cancelButton->y() && qAbs( restart->width() - cancelButton->width() ) <= 1 &&
-                   activate->y() == restart->y() && cancelButton->geometry().bottom() < form->height(),
+                   restart->y() == cancelButton->y() && qAbs( activate->width() - cancelButton->width() ) <= 1 &&
+                   restart->geometry().right() < cancelButton->x() && activate->y() == restart->y() &&
+                   cancelButton->geometry().bottom() < form->height(),
                 "activation and shared footer fit at 480 pixels" );
          form->grab().save( path + "ready-small.png" );
          restart->click();
