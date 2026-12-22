@@ -541,7 +541,7 @@ US_DataIO::EditedData makeEdited( std::mt19937& rng, bool simulated )
    const int                              speeds[] = { 20000, 40000, 50000, 60000 };
    const int                              rpm      = speeds[speedx( rng )];
    const double                           w2       = sq( rpm * M_PI / 30.0 );
-   US_DataIO::EditedData                  e;
+   US_DataIO::EditedData                  e{};
    e.runID       = "simrun";
    e.editID      = "1";
    e.dataType    = "RA";

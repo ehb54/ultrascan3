@@ -419,14 +419,16 @@ TEST_F( US_TimerResourceTest, MultipleTimerInstances )
    std::vector<std::unique_ptr<US_Timer>> timers;
    for ( int i = 0; i < 10; ++i )
    {
-      timers.push_back( std::make_unique<US_Timer>() );
-      const QString name = QString( "timer_%1" ).arg( i );
-      timers[i]->init_timer( name );
-      timers[i]->start_timer( name );
-      timers[i]->end_timer( name );
+      auto          timer = std::make_unique<US_Timer>();
+      const QString name  = QString( "timer_%1" ).arg( i );
+      timer->init_timer( name );
+      timer->start_timer( name );
+      timer->end_timer( name );
+      timers.push_back( std::move( timer ) );
    }
 
-   for ( int i = 0; i < 10; ++i )
+   ASSERT_EQ( 10u, timers.size() );
+   for ( size_t i = 0; i < timers.size(); ++i )
    {
       const QString name = QString( "timer_%1" ).arg( i );
       TimerLine     line;

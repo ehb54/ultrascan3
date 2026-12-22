@@ -61,6 +61,7 @@ void setup( const QVector<double>& times, US_SimulationParameters& sp, US_DataIO
    rdata.cell        = 1;
    rdata.channel     = 'S';
    rdata.description = "Synthetic";
+
    // Radii from the meniscus to the bottom, counted with an integer so the
    // number of points does not depend on rounding in a running sum.
    const double dr      = 0.01;

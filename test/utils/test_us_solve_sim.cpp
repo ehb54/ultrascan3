@@ -1365,12 +1365,15 @@ class TestUSSolveSimCache : public TestUSSolveSimCalcResiduals
          const QVector<double> expected = fit2dsa( nullptr, false );
          ASSERT_GT( expected.size(), 0 );
 
-         US_SimCache           cache( max_bytes, floats );
-         const QVector<double> cached = fit2dsa( &cache, threads );
+         // On the heap, so the pointer each task's US_SolveSim keeps is
+         //  plainly not to a local of this function
+         const auto            cache  = std::make_unique<US_SimCache>( max_bytes, floats );
+         const QVector<double> cached = fit2dsa( cache.get(), threads );
          const int             diffx  = firstDifference( cached, expected );
-         EXPECT_EQ( diffx, -1 ) << "sizes " << cached.size() << " " << expected.size() << ";  " << cache.stats_text().toStdString();
+         EXPECT_EQ( diffx, -1 ) << "sizes " << cached.size() << " " << expected.size() << ";  "
+                                << cache->stats_text().toStdString();
 
-         lastStats = cache.stats();
+         lastStats = cache->stats();
          EXPECT_GT( lastStats.hits, 0 );
          EXPECT_GT( lastStats.survivors, 0 );
          EXPECT_LE( lastStats.bytes, lastStats.max_bytes );

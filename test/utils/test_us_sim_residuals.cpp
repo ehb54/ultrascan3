@@ -176,7 +176,7 @@ double FrozenFeMatch::interp_sval( double xv, double* sx, double* sy, int ssize 
 // Data with the given radii and readings, one row per scan
 template <class Data> Data makeData( const QVector<double>& radii, const QVector<QVector<double>>& scans )
 {
-   Data d;
+   Data d{};
    d.xvalues = radii;
    for ( const QVector<double>& readings : scans )
    {
