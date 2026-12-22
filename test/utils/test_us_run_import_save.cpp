@@ -1,3 +1,4 @@
+//! \file test_us_run_import_save.cpp
 // The atomic run import against a scripted connection: what it calls, in which order, and how it ends the transaction.
 
 #include <gmock/gmock.h>
@@ -80,8 +81,11 @@ TEST_F( RunImportSaveTest, NeverUsesTheDeleteAndRebuildProcedures )
    db.fail( "new_rawData" );
    write();
 
-   for ( const QString& legacy :
-         { "delete_rawData", "delete_experiment_solutions", "delete_cell_experiments", "delete_experiment", "get_edit_desc_by_runID" } )
+   for ( const QString& legacy : { "delete_rawData",
+                                   "delete_experiment_solutions",
+                                   "delete_cell_experiments",
+                                   "delete_experiment",
+                                   "get_edit_desc_by_runID" } )
    {
       EXPECT_FALSE( db.called.contains( legacy ) ) << legacy.toStdString();
    }
@@ -93,7 +97,8 @@ TEST_F( RunImportSaveTest, ARawRowFailureRollsBackAndKeepsThePreviousRun )
 
    const QString error = write();
 
-   EXPECT_TRUE( error.startsWith( QString( US_ConvertIO::aucFileFailedMessage ).arg( aucPath(), "scripted failure" ) ) ) << error.toStdString();
+   EXPECT_TRUE( error.startsWith( QString( US_ConvertIO::aucFileFailedMessage ).arg( aucPath(), "scripted failure" ) ) )
+      << error.toStdString();
    EXPECT_TRUE( error.endsWith( US_RunImportSave::previousKeptMessage ) ) << error.toStdString();
    EXPECT_EQ( db.txn, ( QStringList{ "begin", "rollback" } ) );
    EXPECT_TRUE( db.blobs.isEmpty() );
@@ -105,7 +110,8 @@ TEST_F( RunImportSaveTest, ABlobFailureRollsBack )
 
    const QString error = write();
 
-   EXPECT_TRUE( error.startsWith( QString( US_ConvertIO::aucFileUnreadableMessage ).arg( aucPath(), "scripted failure" ) ) ) << error.toStdString();
+   EXPECT_TRUE( error.startsWith( QString( US_ConvertIO::aucFileUnreadableMessage ).arg( aucPath(), "scripted failure" ) ) )
+      << error.toStdString();
    EXPECT_EQ( db.txn, ( QStringList{ "begin", "rollback" } ) );
    EXPECT_FALSE( db.called.contains( "new_cell_experiment" ) );
 }
@@ -209,7 +215,7 @@ TEST_F( RunImportSaveTest, ACallersTransactionIsJoinedAndLeftToTheCaller )
 
    db.called.clear();
    db.fail( "new_rawData" );
-   triples = sampleTriples();
+   triples             = sampleTriples();
    const QString error = write();
    EXPECT_FALSE( error.isEmpty() );
    EXPECT_FALSE( error.contains( US_RunImportSave::previousKeptMessage ) ) << "the owner rolls back and reports";
@@ -335,7 +341,7 @@ TEST_F( RunImportSaveTest, NoRunRevisionIsReadForARefusedMissingOrUnstoredRun )
 TEST_F( RunImportSaveTest, ClaimingARunPassesItsRevisionToTheReplace )
 {
    db.rowsFor["get_run_revision"] << ( QStringList() << "OK" << "42" );
-   const auto base = US_RunImportSave::readRunBase( &db, 11 );
+   const auto              base = US_RunImportSave::readRunBase( &db, 11 );
 
    US_RunImportSave::Scope scope( &db );
    QString                 error;
@@ -375,7 +381,7 @@ TEST_F( RunImportSaveTest, ClaimingDoesNothingWithoutAnAtomicScopeAValidRevision
    base.experimentID = 11;
    base.valid        = true;
    base.revision     = 41;
-   QString error;
+   QString                 error;
 
    ScriptedDb              legacy;
    US_RunImportSave::Scope legacyScope( &legacy );
@@ -395,7 +401,7 @@ TEST_F( RunImportSaveTest, ClaimingDoesNothingWithoutAnAtomicScopeAValidRevision
 TEST_F( RunImportSaveTest, AStaleRevisionMessageSaysTheRunChangedAndWhatToDo )
 {
    US_RunImportSave::ReplaceResult result;
-   result.outcome = "STALE_REVISION";
+   result.outcome     = "STALE_REVISION";
    const QString text = US_RunImportSave::messageForResult( result );
    EXPECT_TRUE( text.contains( "changed since it was read" ) ) << text.toStdString();
    EXPECT_TRUE( text.contains( "Load the run again" ) ) << text.toStdString();
@@ -410,7 +416,7 @@ TEST_F( RunImportSaveTest, TheExperimentsProjectIsSavedThroughTheInImportEntryIn
    db.fail( "get_projectID_from_GUID", IUS_DB2::NOROWS );
    db.fail( "get_experiment_info_by_runID", IUS_DB2::NOROWS );
 
-   US_Experiment experiment = sampleExperiment();
+   US_Experiment experiment       = sampleExperiment();
    experiment.project.projectGUID = "aaaaaaaa-1111-2222-3333-444444444444";
    experiment.project.projectDesc = "Project";
    experiment.expID               = 0;
@@ -431,7 +437,7 @@ TEST_F( RunImportSaveTest, TheExperimentsProjectKeepsTheLegacyWriterOutsideATran
    db.fail( "get_projectID_from_GUID", IUS_DB2::NOROWS );
    db.fail( "get_experiment_info_by_runID", IUS_DB2::NOROWS );
 
-   US_Experiment experiment = sampleExperiment();
+   US_Experiment experiment       = sampleExperiment();
    experiment.project.projectGUID = "aaaaaaaa-1111-2222-3333-444444444444";
    experiment.expID               = 0;
    QVector<SP_SPEEDPROFILE> steps;

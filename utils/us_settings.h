@@ -121,6 +121,7 @@ class US_UTIL_EXTERN US_Settings
 
     //! \brief The security provider's name (see US_SecurityRegistry). Empty
     //! means the master password.
+    static QString requiredSecurityProvider();
     static QString            securityProvider();
     static void               set_securityProvider( const QString& );
 

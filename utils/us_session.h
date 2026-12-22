@@ -142,7 +142,7 @@ class US_UTIL_EXTERN US_Session
          Allow,
          Ignore
       };
-      void                                      keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
+      void                     keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
 
       //! \brief Use these sources when unlock is needed but no dialog can be
       //! shown. Command-line tools set them at startup.
@@ -168,6 +168,9 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
 
+      //! End the selected sign-in explicitly. Closing a launcher only detaches it.
+      bool signOut();
+      static QString providerPolicyError( const QString& required, const QString& selected );
       //! Resolve one profile without changing the active session.
       static QString                            securityProviderName( const QStringList& profile );
       //! Refuse to save a profile tested with a different provider.
@@ -205,6 +208,7 @@ class US_UTIL_EXTERN US_Session
       QSharedPointer<IUS_SecurityProvider>       installed_security;
       QSharedPointer<IUS_SecurityProvider>       configured_security;
       QString                                    configured_name;
+      QStringList configured_scope;
       QSharedPointer<IUS_AuthorizationProvider>  authorization_provider;
       Result                                     prompt_failure = Result::Ok; // Ok until a prompt-source unlock fails
 

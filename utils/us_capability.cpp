@@ -1,3 +1,4 @@
+//! \file us_capability.cpp
 #include "us_capability.h"
 
 bool US_Capability::offers( const QString& outcome, const QList<Operation>& operations, const QList<Operation>& required )

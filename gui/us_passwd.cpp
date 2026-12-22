@@ -265,7 +265,7 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
 
       if ( confirmation.isConfirmed() && !form_map["Comment:"].isEmpty() )
       {
-         form_map["ConfirmMethod"] = QStringLiteral( "master-password" );
+         form_map["ConfirmMethod"] = confirmation.method();
          break;
       }
 

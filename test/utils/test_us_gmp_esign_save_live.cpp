@@ -1,3 +1,4 @@
+//! \file test_us_gmp_esign_save_live.cpp
 // The e-signature writes against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -15,11 +16,11 @@
 namespace
 {
 #ifndef NO_DB
-const QString kPw          = "pw";
-const QString kOwnerGuid   = "00000000-0000-4000-8000-000000000002";
-const QString kFirstGuid   = "00000000-0000-4000-8000-000000000003";
-const QString kSecondGuid  = "00000000-0000-4000-8000-000000000005";
-const QString kOtherGuid   = "00000000-0000-4000-8000-000000000006";
+const QString kPw         = "pw";
+const QString kOwnerGuid  = "00000000-0000-4000-8000-000000000002";
+const QString kFirstGuid  = "00000000-0000-4000-8000-000000000003";
+const QString kSecondGuid = "00000000-0000-4000-8000-000000000005";
+const QString kOtherGuid  = "00000000-0000-4000-8000-000000000006";
 
 QString       personRow( int id, const QString& guid, const QString& role = "NONE" )
 {
@@ -35,7 +36,10 @@ QString       personRow( int id, const QString& guid, const QString& role = "NON
 class UsGmpEsignLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_gesg_"; }
+      QString prefix() const override
+      {
+         return "us3_gesg_";
+      }
 
       void seed() override
       {
@@ -78,12 +82,17 @@ TEST_F( UsGmpEsignLive, TheHeadOfToSignSignsAndTheRevisionMoves )
    ASSERT_EQ( r.outcome.toStdString(), "SAVED" ) << db.lastError().toStdString();
    EXPECT_FALSE( r.complete );
    EXPECT_GT( r.revision, base.revision );
-   EXPECT_EQ( scalar( "SELECT JSON_LENGTH( eSignStatusJson, '$.to_sign' ) FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "1" );
-   EXPECT_EQ( scalar( "SELECT JSON_VALUE( eSignStatusJson, '$.signed[0].\"3. T, first\".Decision' ) FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "Approve" );
+   EXPECT_EQ(
+      scalar( "SELECT JSON_LENGTH( eSignStatusJson, '$.to_sign' ) FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "1" );
+   EXPECT_EQ(
+      scalar(
+         "SELECT JSON_VALUE( eSignStatusJson, '$.signed[0].\"3. T, first\".Decision' ) FROM autoflowGMPReportEsign WHERE ID = 11" )
+         .toStdString(),
+      "Approve" );
 
    // The next person signs and completes the record
-   auto second = as( kSecondGuid );
-   const auto done = US_GmpEsignSave::sign( second.get(), 11, 100, "", "Approve", "t2", r.revision );
+   auto       second = as( kSecondGuid );
+   const auto done   = US_GmpEsignSave::sign( second.get(), 11, 100, "", "Approve", "t2", r.revision );
    ASSERT_EQ( done.outcome.toStdString(), "SAVED" ) << second->lastError().toStdString();
    EXPECT_TRUE( done.complete );
    EXPECT_EQ( scalar( "SELECT eSignStatusAll FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "YES" );
@@ -93,29 +102,36 @@ TEST_F( UsGmpEsignLive, AStaleCopyAndAWrongPersonAreRefusedAndChangeNothing )
 {
    const auto base = US_GmpEsignSave::readBase( &db, 100 );
    ASSERT_TRUE( base.valid );
-   ASSERT_TRUE( run( dbName, "UPDATE autoflowGMPReportEsign SET eSignStatusJson = JSON_SET( eSignStatusJson, '$.notified', JSON_ARRAY( 1 ) ) WHERE ID = 11" ) );
+   ASSERT_TRUE( run( dbName,
+                     "UPDATE autoflowGMPReportEsign SET eSignStatusJson = JSON_SET( eSignStatusJson, '$.notified', JSON_ARRAY( 1 ) "
+                     ") WHERE ID = 11" ) );
 
    const auto stale = US_GmpEsignSave::sign( &db, 11, 100, "", "Approve", "t", base.revision );
    EXPECT_EQ( stale.outcome.toStdString(), "STALE_REVISION" );
    EXPECT_FALSE( US_GmpEsignSave::reportForSign( stale ).done );
 
-   const auto fresh = US_GmpEsignSave::readBase( &db, 100 );
+   const auto fresh  = US_GmpEsignSave::readBase( &db, 100 );
    auto       second = as( kSecondGuid );
    auto       other  = as( kOtherGuid );
-   EXPECT_EQ( US_GmpEsignSave::sign( second.get(), 11, 100, "", "Approve", "t", fresh.revision ).outcome.toStdString(), "NOT_PERMITTED" );
-   EXPECT_EQ( US_GmpEsignSave::sign( other.get(), 11, 100, "", "Approve", "t", fresh.revision ).outcome.toStdString(), "NOT_PERMITTED" );
-   EXPECT_EQ( scalar( "SELECT JSON_LENGTH( eSignStatusJson, '$.to_sign' ) FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "2" );
-   EXPECT_EQ( scalar( "SELECT JSON_EXTRACT( eSignStatusJson, '$.notified[0]' ) FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "1" );
+   EXPECT_EQ( US_GmpEsignSave::sign( second.get(), 11, 100, "", "Approve", "t", fresh.revision ).outcome.toStdString(),
+              "NOT_PERMITTED" );
+   EXPECT_EQ( US_GmpEsignSave::sign( other.get(), 11, 100, "", "Approve", "t", fresh.revision ).outcome.toStdString(),
+              "NOT_PERMITTED" );
+   EXPECT_EQ(
+      scalar( "SELECT JSON_LENGTH( eSignStatusJson, '$.to_sign' ) FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "2" );
+   EXPECT_EQ(
+      scalar( "SELECT JSON_EXTRACT( eSignStatusJson, '$.notified[0]' ) FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(),
+      "1" );
 }
 
 TEST_F( UsGmpEsignLive, AnArchiveMovesAFullySignedRecordAndRefusesTheRest )
 {
-   auto other = as( kOtherGuid );
-   const auto b12 = US_GmpEsignSave::readBase( &db, 101 );
+   auto       other = as( kOtherGuid );
+   const auto b12   = US_GmpEsignSave::readBase( &db, 101 );
    ASSERT_TRUE( b12.valid );
    EXPECT_EQ( US_GmpEsignSave::archive( other.get(), 12, 101, b12.revision ).outcome.toStdString(), "NOT_PERMITTED" );
-   const auto b11 = US_GmpEsignSave::readBase( &db, 100 );
-   auto owner = as( kOwnerGuid );
+   const auto b11   = US_GmpEsignSave::readBase( &db, 100 );
+   auto       owner = as( kOwnerGuid );
    EXPECT_EQ( US_GmpEsignSave::archive( owner.get(), 11, 100, b11.revision ).outcome.toStdString(), "NOT_COMPLETE" );
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM autoflowGMPReportEsign" ).toStdString(), "2" );
 
@@ -128,7 +144,8 @@ TEST_F( UsGmpEsignLive, AnArchiveMovesAFullySignedRecordAndRefusesTheRest )
 TEST_F( UsGmpEsignLive, AFailedHistoryCopyKeepsTheRecordOnBothPaths )
 {
    ASSERT_TRUE( run( dbName,
-      "CREATE TRIGGER gesg_fail BEFORE INSERT ON autoflowGMPReportEsignHistory FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'injected'" ) );
+                     "CREATE TRIGGER gesg_fail BEFORE INSERT ON autoflowGMPReportEsignHistory FOR EACH ROW SIGNAL SQLSTATE '45000' "
+                     "SET MESSAGE_TEXT = 'injected'" ) );
 
    const auto base = US_GmpEsignSave::readBase( &db, 101 );
    const auto r    = US_GmpEsignSave::archive( &db, 12, 101, base.revision );
@@ -147,7 +164,8 @@ TEST_F( UsGmpEsignLive, TheLegacyProceduresRefuseAnUnrelatedPerson )
    auto other = as( kOtherGuid );
    EXPECT_EQ( other->statusQuery( QStringList{ "delete_gmp_review_record_by_id", "12" } ), (int) IUS_DB2::NOTPERMITTED );
    EXPECT_EQ( other->statusQuery( QStringList{ "new_gmp_review_history_record", "12" } ), (int) IUS_DB2::NOTPERMITTED );
-   EXPECT_EQ( other->statusQuery( QStringList{ "update_gmp_review_record_by_esigner", "11", "100", "{}", "YES" } ), (int) IUS_DB2::NOTPERMITTED );
+   EXPECT_EQ( other->statusQuery( QStringList{ "update_gmp_review_record_by_esigner", "11", "100", "{}", "YES" } ),
+              (int) IUS_DB2::NOTPERMITTED );
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM autoflowGMPReportEsign" ).toStdString(), "2" );
    EXPECT_EQ( scalar( "SELECT eSignStatusAll FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "NO" );
 
@@ -164,9 +182,11 @@ TEST_F( UsGmpEsignLive, WithoutTheCapabilityCheckTheDesktopStaysOnTheLegacyProce
    EXPECT_FALSE( US_GmpEsignSave::readBase( &db, 100 ).valid );
 
    // The head of to_sign may write the whole JSON through the legacy procedure
-   const QString json = "{\"to_sign\":[\"5. T, second\"],\"signed\":[{\"3. T, first\":{\"Comment\":\"\",\"Decision\":\"Approve\",\"timeDate\":\"t\"}}]}";
+   const QString json = "{\"to_sign\":[\"5. T, second\"],\"signed\":[{\"3. T, "
+                        "first\":{\"Comment\":\"\",\"Decision\":\"Approve\",\"timeDate\":\"t\"}}]}";
    EXPECT_EQ( db.statusQuery( QStringList{ "update_gmp_review_record_by_esigner", "11", "100", json, "NO" } ), (int) IUS_DB2::OK );
-   EXPECT_EQ( scalar( "SELECT JSON_LENGTH( eSignStatusJson, '$.signed' ) FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(), "1" );
+   EXPECT_EQ( scalar( "SELECT JSON_LENGTH( eSignStatusJson, '$.signed' ) FROM autoflowGMPReportEsign WHERE ID = 11" ).toStdString(),
+              "1" );
 }
 #endif
 } // namespace

@@ -29,6 +29,9 @@ US_UTIL_EXTERN QList<Choice> choices();
 //! \brief The names that can be configured.
 US_UTIL_EXTERN QStringList   names();
 
+//! Refuse a configuration before prompting or connecting.
+US_UTIL_EXTERN QSharedPointer<IUS_SecurityProvider> unavailable( const QString& reason );
+
 //! \brief The named provider; never null. An unknown name gives one that
 //! refuses everything and says so, never another mechanism.
 //! \param session The session it belongs to

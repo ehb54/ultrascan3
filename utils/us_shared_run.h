@@ -61,7 +61,7 @@ class US_UTIL_EXTERN US_SharedRun
       static QString statusText( int status );
 
       //! \brief What deleting the data of an experiment removes, as the server counts it.
-      struct DeleteImpact
+      struct US_UTIL_EXTERN DeleteImpact
       {
             bool                       bound = false; //!< The run is bound to an accepted run
             QList<QPair<QString, int>> items;         //!< Server item name and count

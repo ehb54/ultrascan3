@@ -1,35 +1,33 @@
-#include <QApplication>
-#include <qwt_scale_div.h>
-#include "us_license_t.h"
-#include "us_license.h"
-#include "us_util.h"
-#include "us_settings.h"
+#include "us_convert_gui.h"
+#include "us_astfem_math.h"
+#include "us_constants.h"
+#include "us_convertio.h"
+#include "us_db2.h"
+#include "us_experiment_gui.h"
+#include "us_get_run.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_run_details2.h"
 #include "us_plot.h"
 #include "us_math2.h"
-#include "us_convert_gui.h"
-#include "us_convertio.h"
 #include "us_optima_artifact.h"
 #include "us_run_import_save.h"
-#include "us_experiment_gui.h"
 #include "us_select_triples.h"
 #include "us_solution_gui.h"
-#include "us_db2.h"
 #include "us_passwd.h"
 #include "us_intensity.h"
-#include "us_get_run.h"
 #include "us_investigator.h"
-#include "us_constants.h"
 #include "us_time_state.h"
 #include "us_report.h"
-#include "us_gui_util.h"
 #include "us_util.h"
 #include "us_images.h"
-#include "us_tmst_plot.h"
-#include "us_astfem_math.h"
+#include "us_license.h"
+#include "us_license_t.h"
 #include "us_protocol_util.h"
+#include "us_settings.h"
+#include "us_tmst_plot.h"
+#include <QApplication>
+#include <qwt_scale_div.h>
 
 #include "us_db_provider.h"
 #include "us_notify.h"
@@ -9155,14 +9153,13 @@ DbgLv(1) << "DBSv:  files count" << files.size();
    QString                 importError;
    if ( !importScope.begin( importError ) )
    {
-      QMessageBox::warning( this,
-            tr( "Problem saving experiment" ),
-            tr( "The save could not start a database transaction:\n" ) + importError );
+      QMessageBox::warning(
+         this, tr( "Problem saving experiment" ), tr( "The save could not start a database transaction:\n" ) + importError );
       return false;
    }
 
-   const int expIDBeforeSave = ExpData.expID;
-   const auto abandonImport  = [&]()
+   const int  expIDBeforeSave = ExpData.expID;
+   const auto abandonImport   = [&]()
    {
       if ( !importScope.atomic() )
       {
@@ -9171,9 +9168,8 @@ DbgLv(1) << "DBSv:  files count" << files.size();
       QString rollbackError;
       if ( !importScope.rollback( rollbackError ) )
       {
-         QMessageBox::warning( this,
-               tr( "Problem saving experiment" ),
-               tr( "The undo of the save could not be confirmed:\n" ) + rollbackError );
+         QMessageBox::warning(
+            this, tr( "Problem saving experiment" ), tr( "The undo of the save could not be confirmed:\n" ) + rollbackError );
       }
       ExpData.expID = expIDBeforeSave;
    };
@@ -9319,7 +9315,7 @@ DbgLv(1) << "DBSv:  REPEAT disk save for raw IDs";
 
    le_status->setText( tr( "DB data and reports save IS COMPLETE." ) );
    qApp->processEvents();
-   runBase = US_RunImportSave::readRunBase( db.get(), ExpData.expID );   // a later save of this session starts from the stored run
+   runBase = US_RunImportSave::readRunBase( db.get(), ExpData.expID ); // a later save of this session starts from the stored run
    return true;
 }
 

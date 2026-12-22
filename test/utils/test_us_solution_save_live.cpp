@@ -1,3 +1,4 @@
+//! \file test_us_solution_save_live.cpp
 // The atomic solution save against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 //   US3_TEST_MYSQL             the mysql client command (default: mysql)
@@ -28,23 +29,34 @@ const QString kAnalyteB   = "dddddddd-1111-2222-3333-444444444444";
 class UsSolutionSaveLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_s1b_"; }
+      QString prefix() const override
+      {
+         return "us3_s1b_";
+      }
 
       void seed() override
       {
          ASSERT_TRUE( run( dbName,
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kPersonGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'a' );"
-            "INSERT INTO buffer ( bufferID, bufferGUID, description, pH ) VALUES ( 1, '" + kBuffer + "', 'buf', 7.0 );"
-            "INSERT INTO bufferPerson ( bufferID, personID, private ) VALUES ( 1, 2, 0 );"
-            "INSERT INTO analyte ( analyteID, analyteGUID, description, vbar ) VALUES ( 1, '" + kAnalyteA + "', 'A', 0.73 ), ( 2, '" + kAnalyteB + "', 'B', 0.73 );"
-            "INSERT INTO analytePerson ( analyteID, personID ) VALUES ( 1, 2 ), ( 2, 2 )" ) );
+                           "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                           "gmpReviewerRole, userNamePAM ) "
+                           "VALUES ( 2, '" +
+                              kPersonGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPersonPw +
+                              "' ), 1, 2, 'NONE', 'a' );"
+                              "INSERT INTO buffer ( bufferID, bufferGUID, description, pH ) VALUES ( 1, '" +
+                              kBuffer +
+                              "', 'buf', 7.0 );"
+                              "INSERT INTO bufferPerson ( bufferID, personID, private ) VALUES ( 1, 2, 0 );"
+                              "INSERT INTO analyte ( analyteID, analyteGUID, description, vbar ) VALUES ( 1, '" +
+                              kAnalyteA + "', 'A', 0.73 ), ( 2, '" + kAnalyteB +
+                              "', 'B', 0.73 );"
+                              "INSERT INTO analytePerson ( analyteID, personID ) VALUES ( 1, 2 ), ( 2, 2 )" ) );
       }
 
       void connect() override
       {
          QString error;
-         ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) ) << error.toStdString();
+         ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) )
+            << error.toStdString();
       }
 
       US_Solution make( const QString& guid, double amountA, double amountB )
@@ -69,8 +81,8 @@ class UsSolutionSaveLive : public ScratchDbFixture
 
 TEST_F( UsSolutionSaveLive, CreateReadBackEditKeepsAnUntouchedStoredFloat )
 {
-   const QString guid = "11111111-aaaa-4bbb-8ccc-000000000001";
-   US_Solution   s    = make( guid, 0.1, 2.5 );
+   const QString                 guid = "11111111-aaaa-4bbb-8ccc-000000000001";
+   US_Solution                   s    = make( guid, 0.1, 2.5 );
 
    const US_Solution::SaveResult created1 = s.saveAtomic( &db, 2 );
    ASSERT_EQ( created1.outcome.toStdString(), "SAVED" ) << db.lastError().toStdString();
@@ -80,7 +92,8 @@ TEST_F( UsSolutionSaveLive, CreateReadBackEditKeepsAnUntouchedStoredFloat )
 
    // The row as stored
    EXPECT_EQ( scalar( "SELECT description FROM solution WHERE solutionGUID = '" + guid + "'" ).toStdString(), "Lysozyme" );
-   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM solutionAnalyte WHERE solutionID = " + QString::number( created1.solutionID ) ).toInt(), 2 );
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM solutionAnalyte WHERE solutionID = " + QString::number( created1.solutionID ) ).toInt(),
+              2 );
 
    // Reopen from the database
    US_Solution reopened;
@@ -89,8 +102,9 @@ TEST_F( UsSolutionSaveLive, CreateReadBackEditKeepsAnUntouchedStoredFloat )
    ASSERT_EQ( reopened.analyteInfo.size(), 2 );
 
    // Give analyte A a stored FLOAT that decimal text would not reproduce, as an older save could have left it
-   ASSERT_TRUE( run( dbName, "UPDATE solutionAnalyte SET amount = CAST( 1/3 AS FLOAT ) WHERE analyteID = 1 AND solutionID = "
-                                + QString::number( created1.solutionID ) ) );
+   ASSERT_TRUE( run( dbName,
+                     "UPDATE solutionAnalyte SET amount = CAST( 1/3 AS FLOAT ) WHERE analyteID = 1 AND solutionID = " +
+                        QString::number( created1.solutionID ) ) );
    ASSERT_TRUE( reopened.readFromDB( created1.solutionID, &db ) == IUS_DB2::OK );
 
    // Edit: change B only; A is untouched
@@ -102,8 +116,8 @@ TEST_F( UsSolutionSaveLive, CreateReadBackEditKeepsAnUntouchedStoredFloat )
          info.amount = 3.75;
       }
    }
-   bool    changed = false;
-   QString error;
+   bool          changed = false;
+   QString       error;
    const QString payload = edited.buildSavePayload( 2, &reopened, changed, error );
    EXPECT_TRUE( payload.contains( "3.75" ) );
    EXPECT_FALSE( payload.contains( kAnalyteA ) );
@@ -113,19 +127,20 @@ TEST_F( UsSolutionSaveLive, CreateReadBackEditKeepsAnUntouchedStoredFloat )
    EXPECT_GT( saved.revision, created1.revision );
 
    const QString id = QString::number( created1.solutionID );
-   EXPECT_EQ( scalar( "SELECT amount = CAST( 1/3 AS FLOAT ) FROM solutionAnalyte WHERE analyteID = 1 AND solutionID = " + id ).toInt(), 1 );
+   EXPECT_EQ(
+      scalar( "SELECT amount = CAST( 1/3 AS FLOAT ) FROM solutionAnalyte WHERE analyteID = 1 AND solutionID = " + id ).toInt(), 1 );
    EXPECT_EQ( scalar( "SELECT amount FROM solutionAnalyte WHERE analyteID = 2 AND solutionID = " + id ).toDouble(), 3.75 );
 
    // A second edit on the old revision is stale, and an edit that changes nothing is not sent
    US_Solution again = edited;
-   again.notes = "second";
+   again.notes       = "second";
    EXPECT_EQ( again.saveAtomic( &db, 2, &edited, created1.revision ).outcome.toStdString(), "STALE_REVISION" );
    EXPECT_EQ( edited.saveAtomic( &db, 2, &edited, saved.revision ).outcome.toStdString(), "UNCHANGED" );
 
    // The same create replayed under its request key returns the original result
-   US_Solution twin = make( guid, 0.1, 2.5 );
-   const QString key = "22222222-aaaa-4bbb-8ccc-000000000002";
-   US_Solution fresh = make( "11111111-aaaa-4bbb-8ccc-000000000003", 0.1, 2.5 );
+   US_Solution                   twin   = make( guid, 0.1, 2.5 );
+   const QString                 key    = "22222222-aaaa-4bbb-8ccc-000000000002";
+   US_Solution                   fresh  = make( "11111111-aaaa-4bbb-8ccc-000000000003", 0.1, 2.5 );
    const US_Solution::SaveResult first  = fresh.saveAtomic( &db, 2, nullptr, 0, key );
    const US_Solution::SaveResult replay = fresh.saveAtomic( &db, 2, nullptr, 0, key );
    EXPECT_EQ( first.outcome.toStdString(), "SAVED" );
@@ -136,7 +151,7 @@ TEST_F( UsSolutionSaveLive, CreateReadBackEditKeepsAnUntouchedStoredFloat )
 
 TEST_F( UsSolutionSaveLive, ACreateWithAZeroAmountKeepsIt )
 {
-   US_Solution s = make( "11111111-aaaa-4bbb-8ccc-000000000004", 0, 2.5 );
+   US_Solution                   s = make( "11111111-aaaa-4bbb-8ccc-000000000004", 0, 2.5 );
    const US_Solution::SaveResult r = s.saveAtomic( &db, 2 );
    ASSERT_EQ( r.outcome.toStdString(), "SAVED" ) << db.lastError().toStdString();
    const QString id = QString::number( r.solutionID );
@@ -193,18 +208,18 @@ TEST_F( UsSolutionSaveLive, TheDesktopSaveCreatesAndEditsThroughTheAtomicProcedu
    EXPECT_EQ( QString( "edited" ), scalar( "SELECT notes FROM solution WHERE solutionID = " + QString::number( id ) ) );
 
    // The retry of a create under its key is recognised
-   US_Solution   twin = make( "11111111-aaaa-4bbb-8ccc-000000000011", 0.1, 2.5 );
-   const QString key  = "22222222-aaaa-4bbb-8ccc-000000000012";
-   const auto    one  = US_SolutionSave::saveForDesktop( &db, twin, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1, key );
+   US_Solution   twin  = make( "11111111-aaaa-4bbb-8ccc-000000000011", 0.1, 2.5 );
+   const QString key   = "22222222-aaaa-4bbb-8ccc-000000000012";
+   const auto    one   = US_SolutionSave::saveForDesktop( &db, twin, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1, key );
    const int     oneID = twin.solutionID;
    US_Solution   retry = make( "11111111-aaaa-4bbb-8ccc-000000000011", 0.1, 2.5 );
-   const auto    two  = US_SolutionSave::saveForDesktop( &db, retry, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1, key );
+   const auto    two   = US_SolutionSave::saveForDesktop( &db, retry, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1, key );
    EXPECT_TRUE( one.stored );
    EXPECT_TRUE( two.stored ) << two.text.toStdString();
    EXPECT_EQ( oneID, retry.solutionID );
 
    // A GUID that is already stored is refused for a create
-   US_Solution dup = make( guid, 0.1, 2.5 );
+   US_Solution dup       = make( guid, 0.1, 2.5 );
    const auto  dupResult = US_SolutionSave::saveForDesktop( &db, dup, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1 );
    EXPECT_FALSE( dupResult.stored );
    EXPECT_TRUE( dupResult.text.contains( "already exists" ) ) << dupResult.text.toStdString();
@@ -214,16 +229,18 @@ TEST_F( UsSolutionSaveLive, AnAdminEditsAnotherInvestigatorsSolutionAndItStaysTh
 {
    const QString adminGuid = "00000000-0000-4000-8000-000000000004";
    ASSERT_TRUE( run( dbName,
-      "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-      "VALUES ( 4, '" + adminGuid + "', 'ad', 'min', 'ad@example.org', MD5( 'admin-pw' ), 1, 4, 'NONE', 'ad' )" ) );
+                     "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                     "gmpReviewerRole, userNamePAM ) "
+                     "VALUES ( 4, '" +
+                        adminGuid + "', 'ad', 'min', 'ad@example.org', MD5( 'admin-pw' ), 1, 4, 'NONE', 'ad' )" ) );
 
    US_Settings::set_us_inv_ID( 2 );
    US_Solution made = make( "11111111-aaaa-4bbb-8ccc-000000000030", 0.1, 2.5 );
    ASSERT_TRUE( US_SolutionSave::saveForDesktop( &db, made, nullptr, nullptr, US_SolutionSave::NewSolution, 1, 1 ).stored );
    const QString id = QString::number( made.solutionID );
 
-   US_DB2  admin;
-   QString error;
+   US_DB2        admin;
+   QString       error;
    ASSERT_TRUE( admin.connectAuthenticated( host, dbName, "root", rootPw, adminGuid, "admin-pw", error ) ) << error.toStdString();
    US_Settings::set_us_inv_ID( 4 );
 
@@ -250,9 +267,9 @@ TEST_F( UsSolutionSaveLive, AnAdminEditsAnotherInvestigatorsSolutionAndItStaysTh
 
 TEST_F( UsSolutionSaveLive, AnInvalidPayloadReportsTheServersReason )
 {
-   US_Solution s = make( "11111111-aaaa-4bbb-8ccc-000000000031", 0.1, 2.5 );
-   s.analyteInfo[ 1 ].analyte.analyteGUID = kAnalyteA;
-   const US_Solution::SaveResult r = s.saveAtomic( &db, 2 );
+   US_Solution s                        = make( "11111111-aaaa-4bbb-8ccc-000000000031", 0.1, 2.5 );
+   s.analyteInfo[1].analyte.analyteGUID = kAnalyteA;
+   const US_Solution::SaveResult r      = s.saveAtomic( &db, 2 );
    EXPECT_EQ( r.outcome.toStdString(), "INVALID_PAYLOAD" );
    EXPECT_FALSE( r.detail.isEmpty() );
 }

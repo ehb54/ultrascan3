@@ -1,3 +1,4 @@
+//! \file test_us_analyte_save.cpp
 // The atomic analyte save request and its call.
 
 #include "mock_us_db2.h"
@@ -20,30 +21,30 @@ namespace
 {
 const QString kGuid = "aaaaaaaa-1111-2222-3333-444444444444";
 
-US_Analyte protein()
+US_Analyte    protein()
 {
    US_Analyte a;
-   a.analyteGUID = kGuid;
-   a.type        = US_Analyte::PROTEIN;
-   a.sequence    = "ACDEFGHIK";
-   a.description = "Lysozyme";
-   a.vbar20      = 0.7273;
-   a.mw          = 14300.5;
-   a.grad_form   = false;
-   a.extinction[ 280.0 ] = 37970.0;
+   a.analyteGUID       = kGuid;
+   a.type              = US_Analyte::PROTEIN;
+   a.sequence          = "ACDEFGHIK";
+   a.description       = "Lysozyme";
+   a.vbar20            = 0.7273;
+   a.mw                = 14300.5;
+   a.grad_form         = false;
+   a.extinction[280.0] = 37970.0;
    return a;
 }
 
 US_Analyte dna()
 {
-   US_Analyte a    = protein();
-   a.type          = US_Analyte::DNA;
+   US_Analyte a     = protein();
+   a.type           = US_Analyte::DNA;
    a.doubleStranded = true;
-   a._3prime       = true;
-   a.sodium        = 0.5;
+   a._3prime        = true;
+   a.sodium         = 0.5;
    a.extinction.clear();
-   a.extinction[ 260.0 ] = 1.25e4;
-   a.extinction[ 230.5 ] = 0.125;
+   a.extinction[260.0] = 1.25e4;
+   a.extinction[230.5] = 0.125;
    return a;
 }
 
@@ -54,8 +55,8 @@ QJsonObject parse( const QString& json )
 
 QJsonObject build( const US_Analyte& a, const US_Analyte* stored, bool* changed = nullptr )
 {
-   bool    c = false;
-   QString error;
+   bool          c = false;
+   QString       error;
    const QString json = US_AnalyteSave::buildPayload( a, 7, stored, c, error );
    EXPECT_TRUE( error.isEmpty() ) << error.toStdString();
    if ( changed != nullptr )
@@ -96,10 +97,10 @@ TEST( UsAnalyteSaveFormat, TheSpectrumSummaryIsTheFirstPair )
    EXPECT_EQ( US_AnalyteSave::spectrumSummary( dna() ).toStdString(), "230.5/0.125" );
    EXPECT_TRUE( US_AnalyteSave::spectrumSummary( US_Analyte() ).isEmpty() );
    US_Analyte zero;
-   zero.extinction[ 280.0 ] = 0.0;
+   zero.extinction[280.0] = 0.0;
    EXPECT_TRUE( US_AnalyteSave::spectrumSummary( zero ).isEmpty() );
    US_Analyte refraction;
-   refraction.refraction[ 589.0 ] = 1.5;
+   refraction.refraction[589.0] = 1.5;
    EXPECT_EQ( US_AnalyteSave::spectrumSummary( refraction ).toStdString(), "589/1.5" );
 }
 
@@ -118,7 +119,12 @@ TEST( UsAnalyteSaveCheck, TheNewAnalytePanelRules )
    EXPECT_TRUE( refused( []( US_Analyte& a ) { a.mw = std::nan( "" ); } ) );
    EXPECT_FALSE( refused( []( US_Analyte& a ) { a.vbar20 = 2.0; } ) );
    // The vbar range is checked for a protein only
-   EXPECT_FALSE( refused( []( US_Analyte& a ) { a.type = US_Analyte::DNA; a.vbar20 = 5.0; } ) );
+   EXPECT_FALSE( refused(
+      []( US_Analyte& a )
+      {
+         a.type   = US_Analyte::DNA;
+         a.vbar20 = 5.0;
+      } ) );
 }
 
 TEST( UsAnalyteSavePayload, ACreateOfAProteinCarriesTheDesktopColumns )
@@ -132,7 +138,8 @@ TEST( UsAnalyteSavePayload, ACreateOfAProteinCarriesTheDesktopColumns )
    EXPECT_EQ( p["analyte_guid"].toString(), kGuid );
    EXPECT_EQ( p.keys().size(), 5 );
    const QJsonObject f = p["fields"].toObject();
-   EXPECT_EQ( f.keys(), ( QStringList{ "description", "gradient_forming", "molecular_weight", "sequence", "spectrum", "type", "vbar" } ) );
+   EXPECT_EQ( f.keys(),
+              ( QStringList{ "description", "gradient_forming", "molecular_weight", "sequence", "spectrum", "type", "vbar" } ) );
    EXPECT_EQ( f["type"].toString().toStdString(), "Protein" );
    EXPECT_EQ( f["vbar"].toString().toStdString(), "0.7273" );
    EXPECT_TRUE( f["vbar"].isString() );
@@ -174,9 +181,9 @@ TEST( UsAnalyteSavePayload, AnAnalyteWithoutAProfileSendsNull )
 
 TEST( UsAnalyteSavePayload, AnEditSendsOnlyWhatChanged )
 {
-   const US_Analyte stored = protein();
-   US_Analyte       a      = protein();
-   a.description           = "Lysozyme, hen egg";
+   const US_Analyte stored   = protein();
+   US_Analyte       a        = protein();
+   a.description             = "Lysozyme, hen egg";
    bool              changed = false;
    const QJsonObject p       = build( a, &stored, &changed );
 
@@ -188,11 +195,11 @@ TEST( UsAnalyteSavePayload, AnEditSendsOnlyWhatChanged )
 
 TEST( UsAnalyteSavePayload, AStoredFloatReadBackIsUntouched )
 {
-   US_Analyte stored = protein();
-   stored.vbar20     = static_cast<double>( 0.7273f );   // as a FLOAT column reads back
-   stored.mw         = static_cast<double>( 14300.5f );
-   US_Analyte a      = protein();
-   a.sequence        = "ACDE";
+   US_Analyte stored   = protein();
+   stored.vbar20       = static_cast<double>( 0.7273f ); // as a FLOAT column reads back
+   stored.mw           = static_cast<double>( 14300.5f );
+   US_Analyte a        = protein();
+   a.sequence          = "ACDE";
    const QJsonObject p = build( a, &stored );
    EXPECT_EQ( p["fields"].toObject().keys(), QStringList( "sequence" ) );
 }
@@ -201,7 +208,7 @@ TEST( UsAnalyteSavePayload, ChangedSpectrumReplacesTheWholeProfile )
 {
    const US_Analyte stored = dna();
    US_Analyte       a      = dna();
-   a.extinction[ 280.0 ]   = 3.0;
+   a.extinction[280.0]     = 3.0;
    const QJsonObject p     = build( a, &stored );
    EXPECT_EQ( p["extinction"].toArray().size(), 3 );
    EXPECT_EQ( p["fields"].toObject().keys(), QStringList() );
@@ -219,9 +226,9 @@ TEST( UsAnalyteSavePayload, ANucleotideEditSendsOnlyTheChangedNucleotideColumns 
 
 TEST( UsAnalyteSavePayload, ProteinsAndOthersCarryNoNucleotideColumns )
 {
-   US_Analyte a = protein();
-   a.doubleStranded = true;
-   a.sodium         = 2.0;
+   US_Analyte a        = protein();
+   a.doubleStranded    = true;
+   a.sodium            = 2.0;
    const QJsonObject f = build( a, nullptr )["fields"].toObject();
    EXPECT_FALSE( f.contains( "double_stranded" ) );
    EXPECT_FALSE( f.contains( "sodium" ) );
@@ -243,9 +250,9 @@ TEST( UsAnalyteSavePayload, AnEmptyProfileIsNeverSent )
 
 TEST( UsAnalyteSavePayload, AnEditThatChangesNothingHasNoPayload )
 {
-   const US_Analyte stored = dna();
-   bool    changed = true;
-   QString error;
+   const US_Analyte stored  = dna();
+   bool             changed = true;
+   QString          error;
    EXPECT_TRUE( US_AnalyteSave::buildPayload( dna(), 7, &stored, changed, error ).isEmpty() );
    EXPECT_FALSE( changed );
    EXPECT_TRUE( error.isEmpty() );
@@ -253,21 +260,21 @@ TEST( UsAnalyteSavePayload, AnEditThatChangesNothingHasNoPayload )
 
 TEST( UsAnalyteSavePayload, ARequestThatCannotBeSentIsRefused )
 {
-   bool    changed = false;
-   QString error;
+   bool       changed = false;
+   QString    error;
    US_Analyte a = protein();
    a.analyteGUID.clear();
    EXPECT_TRUE( US_AnalyteSave::buildPayload( a, 7, nullptr, changed, error ).isEmpty() );
    EXPECT_FALSE( error.isEmpty() );
 
-   a = protein();
+   a        = protein();
    a.vbar20 = std::nan( "" );
    error.clear();
    EXPECT_TRUE( US_AnalyteSave::buildPayload( a, 7, nullptr, changed, error ).isEmpty() );
    EXPECT_FALSE( error.isEmpty() );
 
-   a = protein();
-   a.extinction[ 290.0 ] = INFINITY;
+   a                   = protein();
+   a.extinction[290.0] = INFINITY;
    error.clear();
    EXPECT_TRUE( US_AnalyteSave::buildPayload( a, 7, nullptr, changed, error ).isEmpty() );
    EXPECT_FALSE( error.isEmpty() );
@@ -275,10 +282,10 @@ TEST( UsAnalyteSavePayload, ARequestThatCannotBeSentIsRefused )
 
 TEST( UsAnalyteSavePayload, NonAsciiTextIsEscaped )
 {
-   US_Analyte a = protein();
-   a.description = QString::fromUtf8( "caf\xC3\xA9 \xF0\x9F\x98\x80" );
-   bool    changed = false;
-   QString error;
+   US_Analyte a          = protein();
+   a.description         = QString::fromUtf8( "caf\xC3\xA9 \xF0\x9F\x98\x80" );
+   bool          changed = false;
+   QString       error;
    const QString json = US_AnalyteSave::buildPayload( a, 7, nullptr, changed, error );
    for ( const QChar c : json )
    {
@@ -291,7 +298,7 @@ TEST( UsAnalyteSaveCall, ACreateSendsSqlNullForTheRevisionAndReadsTheRow )
 {
    StrictMock<US_DB2_Mock> db;
 
-   QStringList sent;
+   QStringList             sent;
    EXPECT_CALL( db, resultQuery( anyArgs() ) ).WillOnce( [&]( const QStringList& a ) { sent = a; } );
    EXPECT_CALL( db, lastErrno() ).WillRepeatedly( Return( IUS_DB2::OK ) );
    EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
@@ -320,7 +327,7 @@ TEST( UsAnalyteSaveCall, ARetryKeepsTheCallersKey )
    StrictMock<US_DB2_Mock> db;
    const QString           key = "bbbbbbbb-1111-2222-3333-444444444444";
 
-   QStringList sent;
+   QStringList             sent;
    EXPECT_CALL( db, resultQuery( anyArgs() ) ).WillOnce( [&]( const QStringList& a ) { sent = a; } );
    EXPECT_CALL( db, lastErrno() ).WillRepeatedly( Return( IUS_DB2::OK ) );
    EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
@@ -366,8 +373,8 @@ TEST( UsAnalyteSaveCall, AnUnchangedEditIsNotSubmitted )
 TEST( UsAnalyteSaveCall, AnUnsendableRequestIsNotSubmitted )
 {
    StrictMock<US_DB2_Mock> db;
-   US_Analyte              a = protein();
-   a.mw                      = std::nan( "" );
+   US_Analyte              a          = protein();
+   a.mw                               = std::nan( "" );
    const US_AnalyteSave::SaveResult r = US_AnalyteSave::save( &db, a, 7 );
    EXPECT_EQ( r.outcome.toStdString(), "INVALID_PAYLOAD" );
    EXPECT_FALSE( r.detail.isEmpty() );

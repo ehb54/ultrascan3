@@ -1,3 +1,4 @@
+//! \file test_us_record_delete_live.cpp
 // The atomic delete of a solution, buffer, analyte and project against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -24,14 +25,21 @@ const QString kPw        = "analyst-pw";
 class UsRecordDeleteLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_recd_"; }
+      QString prefix() const override
+      {
+         return "us3_recd_";
+      }
 
       void seed() override
       {
          ASSERT_TRUE( run( dbName,
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'a' ),"
-            "( 3, '" + kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
+                           "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                           "gmpReviewerRole, userNamePAM ) "
+                           "VALUES ( 2, '" +
+                              kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw +
+                              "' ), 1, 2, 'NONE', 'a' ),"
+                              "( 3, '" +
+                              kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
       }
 
       void connect() override
@@ -74,7 +82,10 @@ class UsRecordDeleteLive : public ScratchDbFixture
             "SET FOREIGN_KEY_CHECKS = 1;" ) );
       }
 
-      int count( const QString& sql ) { return scalar( sql ).toInt(); }
+      int count( const QString& sql )
+      {
+         return scalar( sql ).toInt();
+      }
 
       US_RecordDelete::Base base( US_RecordDelete::Kind kind, int id, IUS_DB2* conn = nullptr )
       {
@@ -97,7 +108,9 @@ TEST_F( UsRecordDeleteLive, DeletesEachKindWithItsDependentRowsAndNothingElse )
    seedRecords();
 
    // A free buffer: its links, owner, extinction profile and spectrum go; the analyte spectrum with the same ID stays
-   ASSERT_TRUE( run( dbName, "INSERT INTO spectrum ( componentID, componentType, opticsType, lambda, molarCoefficient ) VALUES ( 1, 'Analyte', 'Extinction', 290, 1 )" ) );
+   ASSERT_TRUE( run( dbName,
+                     "INSERT INTO spectrum ( componentID, componentType, opticsType, lambda, molarCoefficient ) VALUES ( 1, "
+                     "'Analyte', 'Extinction', 290, 1 )" ) );
    auto bufferBase = base( US_RecordDelete::Buffer, 1 );
    ASSERT_TRUE( bufferBase.valid );
    auto report = US_RecordDelete::deleteForDesktop( &db, US_RecordDelete::Buffer, 1, &bufferBase );
@@ -160,7 +173,8 @@ TEST_F( UsRecordDeleteLive, AStaleRevisionIsRefusedWithItsMessageAndTheRecordSta
                                                                : "solution";
       auto          b     = base( kind, id );
       ASSERT_TRUE( b.valid );
-      ASSERT_TRUE( run( dbName, "UPDATE " + table + " SET description = 'changed' WHERE " + table + "ID = " + QString::number( id ) ) );
+      ASSERT_TRUE(
+         run( dbName, "UPDATE " + table + " SET description = 'changed' WHERE " + table + "ID = " + QString::number( id ) ) );
       const auto report = US_RecordDelete::deleteForDesktop( &db, kind, id, &b );
       EXPECT_FALSE( report.deleted );
       EXPECT_TRUE( report.text.contains( "changed since it was selected" ) ) << report.text.toStdString();
@@ -174,7 +188,13 @@ TEST_F( UsRecordDeleteLive, AStaleRevisionIsRefusedWithItsMessageAndTheRecordSta
 TEST_F( UsRecordDeleteLive, ARecordInUseIsRefusedWithTheOldMessage )
 {
    seedRecords();
-   struct Case { US_RecordDelete::Kind kind; int id; QString table; QString title; };
+   struct Case
+   {
+         US_RecordDelete::Kind kind;
+         int                   id;
+         QString               table;
+         QString               title;
+   };
    const QList<Case> cases = { { US_RecordDelete::Buffer, 2, "buffer", "Buffer Not Deleted" },
                                { US_RecordDelete::Analyte, 1, "analyte", "Analyte Not Deleted" },
                                { US_RecordDelete::Solution, 1, "solution", "Delete aborted" },
@@ -251,13 +271,13 @@ TEST_F( UsRecordDeleteLive, ARepeatedRequestIsReplayedAndAKeyForAnotherRecordCon
 {
    seedRecords();
    US_RecordDelete::Request request;
-   request.kind       = US_RecordDelete::Buffer;
-   request.id         = 1;
-   request.requestKey = QUuid::createUuid().toString( QUuid::WithoutBraces );
+   request.kind        = US_RecordDelete::Buffer;
+   request.id          = 1;
+   request.requestKey  = QUuid::createUuid().toString( QUuid::WithoutBraces );
    qulonglong revision = 0;
    ASSERT_EQ( US_RecordDelete::Deleted, US_RecordDelete::readRevision( &db, US_RecordDelete::Buffer, 1, revision ) );
    request.expectedRevision = revision;
-   const auto first = US_RecordDelete::remove( &db, request );
+   const auto first         = US_RecordDelete::remove( &db, request );
    ASSERT_EQ( US_RecordDelete::Deleted, first.status ) << first.error.toStdString();
    const auto again = US_RecordDelete::remove( &db, request );
    EXPECT_EQ( US_RecordDelete::Replayed, again.status );
@@ -266,8 +286,8 @@ TEST_F( UsRecordDeleteLive, ARepeatedRequestIsReplayedAndAKeyForAnotherRecordCon
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'buffer.delete'" ) );
 
    US_RecordDelete::Request changed = request;
-   changed.kind = US_RecordDelete::Analyte;
-   changed.id   = 2;
+   changed.kind                     = US_RecordDelete::Analyte;
+   changed.id                       = 2;
    EXPECT_EQ( US_RecordDelete::KeyConflict, US_RecordDelete::remove( &db, changed ).status );
    EXPECT_EQ( 1, count( "SELECT COUNT(*) FROM analyte WHERE analyteID = 2" ) );
 }
@@ -302,9 +322,9 @@ TEST_F( UsRecordDeleteLive, TheSolutionDeleteFromTheSolutionClassUsesTheNewPath 
 {
    seedRecords();
    US_Solution solution;
-   solution.solutionID = 2;
-   solution.saveStatus = US_Solution::BOTH;
-   auto b = base( US_RecordDelete::Solution, 2 );
+   solution.solutionID       = 2;
+   solution.saveStatus       = US_Solution::BOTH;
+   auto                    b = base( US_RecordDelete::Solution, 2 );
    US_RecordDelete::Report report;
    EXPECT_EQ( IUS_DB2::OK, solution.deleteFromDB( &db, &report, &b ) );
    EXPECT_TRUE( report.deleted );

@@ -1,8 +1,9 @@
+//! \file test_us_data_delete.cpp
 // The desktop data deletes: the atomic or legacy choice, the arguments sent and the messages.
 
 #include "mock_us_db2.h"
-#include "support/scripted_db.h"
 #include "qt_test_base.h"
+#include "support/scripted_db.h"
 #include "us_data_delete.h"
 
 using ::testing::_;
@@ -17,16 +18,17 @@ using scripted_db::Rows;
 
 struct Script : scripted_db::Script
 {
-   Script()
-   {
-      ON_CALL( db, lastError() ).WillByDefault( Return( QString( "server text" ) ) );
-   }
+      Script()
+      {
+         ON_CALL( db, lastError() ).WillByDefault( Return( QString( "server text" ) ) );
+      }
 
-   void atomicServer()
-   {
-      rows[ "data_delete_capabilities" ] = { { "OK", "atomic_deletes", 1 }, { "OK", "delete_rawData_record", 1 },
-                                             { "OK", "delete_editedData_checked", 1 } };
-   }
+      void atomicServer()
+      {
+         rows["data_delete_capabilities"] = { { "OK", "atomic_deletes", 1 },
+                                              { "OK", "delete_rawData_record", 1 },
+                                              { "OK", "delete_editedData_checked", 1 } };
+      }
 };
 
 US_DataDelete::Capabilities all()
@@ -57,7 +59,7 @@ TEST( DataDeleteCapabilities, EachFlagFollowsItsOperationFromItsCapabilityProced
 
 TEST( DataDeleteRaw, AnAtomicServerGetsOnlyTheRecordAndAnOldOneTheWholeRun )
 {
-   Script atomic;
+   Script                      atomic;
    const US_DataDelete::Report one = US_DataDelete::deleteRawRecord( &atomic.db, 41, 7, all() );
    EXPECT_TRUE( one.deleted );
    const QStringList sent = atomic.call( "delete_rawData_record" );
@@ -67,7 +69,7 @@ TEST( DataDeleteRaw, AnAtomicServerGetsOnlyTheRecordAndAnOldOneTheWholeRun )
    EXPECT_FALSE( atomic.called( "delete_rawData" ) );
    EXPECT_FALSE( US_DataDelete::rawDeleteRemovesWholeRun( all() ) );
 
-   Script legacy;
+   Script                      legacy;
    const US_DataDelete::Report run = US_DataDelete::deleteRawRecord( &legacy.db, 41, 7, US_DataDelete::Capabilities() );
    EXPECT_TRUE( run.deleted );
    EXPECT_EQ( "7", legacy.call( "delete_rawData" ).value( 1 ).toStdString() );
@@ -96,7 +98,8 @@ TEST( DataDeleteReport, EachRefusalSaysWhatHappenedAndThatNothingWasDeleted )
 
    EXPECT_TRUE( US_DataDelete::reportForStatus( IUS_DB2::OK, QString(), legacy, "raw data" ).text.isEmpty() );
 
-   const US_DataDelete::Report inUse = US_DataDelete::reportForStatus( US_DataDelete::DataInUse, "required by GMP", all(), "raw data" );
+   const US_DataDelete::Report inUse =
+      US_DataDelete::reportForStatus( US_DataDelete::DataInUse, "required by GMP", all(), "raw data" );
    EXPECT_FALSE( inUse.deleted );
    EXPECT_TRUE( inUse.text.contains( "required by GMP" ) );
    EXPECT_TRUE( inUse.text.contains( "Nothing was deleted" ) );
@@ -104,9 +107,12 @@ TEST( DataDeleteReport, EachRefusalSaysWhatHappenedAndThatNothingWasDeleted )
    const US_DataDelete::Report stale = US_DataDelete::reportForStatus( US_DataDelete::StaleRevision, QString(), all(), "raw data" );
    EXPECT_TRUE( stale.text.contains( "changed since it was read" ) );
 
-   EXPECT_TRUE( US_DataDelete::reportForStatus( IUS_DB2::CALIB_IN_USE, QString(), all(), "experiment" ).text.contains( "rotor calibration" ) );
-   EXPECT_TRUE( US_DataDelete::reportForStatus( IUS_DB2::NO_RAWDATA, QString(), all(), "raw data" ).text.contains( "no longer exists" ) );
-   EXPECT_TRUE( US_DataDelete::reportForStatus( IUS_DB2::NOTPERMITTED, QString(), all(), "raw data" ).text.contains( "not permitted" ) );
+   EXPECT_TRUE( US_DataDelete::reportForStatus( IUS_DB2::CALIB_IN_USE, QString(), all(), "experiment" )
+                   .text.contains( "rotor calibration" ) );
+   EXPECT_TRUE(
+      US_DataDelete::reportForStatus( IUS_DB2::NO_RAWDATA, QString(), all(), "raw data" ).text.contains( "no longer exists" ) );
+   EXPECT_TRUE(
+      US_DataDelete::reportForStatus( IUS_DB2::NOTPERMITTED, QString(), all(), "raw data" ).text.contains( "not permitted" ) );
 
    // A database error: an atomic server undid the delete, an old one may have left part of it
    const US_DataDelete::Report undone = US_DataDelete::reportForStatus( IUS_DB2::DBERROR, "lock wait", all(), "experiment" );
@@ -134,8 +140,8 @@ TEST( DataDeleteReport, AFailedLegacyCallIsWordedFromTheServersCapabilities )
 TEST( DataDeleteRefusal, AServerRefusalIsShownNotSwallowed )
 {
    Script s;
-   s.statuses[ "delete_rawData_record" ]       = US_DataDelete::DataInUse;
-   s.statuses[ "delete_editedData_checked" ]   = US_DataDelete::StaleRevision;
+   s.statuses["delete_rawData_record"]     = US_DataDelete::DataInUse;
+   s.statuses["delete_editedData_checked"] = US_DataDelete::StaleRevision;
    EXPECT_FALSE( US_DataDelete::deleteRawRecord( &s.db, 1, 2, all() ).deleted );
    EXPECT_FALSE( US_DataDelete::deleteEdit( &s.db, 3, all() ).deleted );
    EXPECT_EQ( US_DataDelete::DataInUse, US_DataDelete::deleteRawRecord( &s.db, 1, 2, all() ).status );

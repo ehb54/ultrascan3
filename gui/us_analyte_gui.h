@@ -2,17 +2,17 @@
 #ifndef US_ANALYTE_GUI_H
 #define US_ANALYTE_GUI_H
 
-#include "us_widgets_dialog.h"
-#include "us_widgets.h"
-#include "us_extern.h"
-#include "us_help.h"
-#include "us_editor.h"
-#include "us_math2.h"
-#include "us_db2.h"
-#include "us_constants.h"
-#include "us_record_delete.h"
 #include "us_analyte.h"
 #include "us_analyte_save.h"
+#include "us_constants.h"
+#include "us_db2.h"
+#include "us_editor.h"
+#include "us_extern.h"
+#include "us_help.h"
+#include "us_math2.h"
+#include "us_record_delete.h"
+#include "us_widgets.h"
+#include "us_widgets_dialog.h"
 #include <qwt_counter.h>
 
 #include "us_minimize.h"
@@ -252,7 +252,7 @@ class US_GUI_EXTERN US_AnalyteMgrNew : public US_Widgets
       US_Analyte*   analyte;
       US_Analyte    orig_analyte;
       QString       pendingKey;
-      
+
       QPushButton*  pb_sequence;
       QPushButton*  pb_spectrum;
       QPushButton*  pb_accept;

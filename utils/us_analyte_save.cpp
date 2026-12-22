@@ -1,3 +1,4 @@
+//! \file us_analyte_save.cpp
 #include "us_analyte_save.h"
 #include "us_capability.h"
 #include "us_settings.h"
@@ -11,58 +12,65 @@
 
 namespace
 {
-   // A FLOAT column stores single precision, so compare at that precision
-   bool sameFloat( double a, double b )
-   {
-      return static_cast<float>( a ) == static_cast<float>( b );
-   }
+// A FLOAT column stores single precision, so compare at that precision
+bool sameFloat( double a, double b )
+{
+   return static_cast<float>( a ) == static_cast<float>( b );
+}
 
-   // Non-ASCII as \u escapes, so the connection charset cannot change the text
-   QString asciiJson( const QByteArray& json )
+// Non-ASCII as \u escapes, so the connection charset cannot change the text
+QString asciiJson( const QByteArray& json )
+{
+   const QString text = QString::fromUtf8( json );
+   QString       out;
+   for ( const QChar c : text )
    {
-      const QString text = QString::fromUtf8( json );
-      QString       out;
-      for ( const QChar c : text )
+      if ( c.unicode() < 0x80 )
       {
-         if ( c.unicode() < 0x80 )
-         {
-            out += c;
-         }
-         else
-         {
-            out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
-         }
+         out += c;
       }
-      return out;
-   }
-
-   QString typeName( US_Analyte::analyte_t type )
-   {
-      switch ( type )
+      else
       {
-         case US_Analyte::PROTEIN: return "Protein";
-         case US_Analyte::DNA:     return "DNA";
-         case US_Analyte::RNA:     return "RNA";
-         default:                  return "Other";
+         out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
       }
    }
+   return out;
+}
 
-   bool isNucleotide( const US_Analyte& a )
+QString typeName( US_Analyte::analyte_t type )
+{
+   switch ( type )
    {
-      return a.type == US_Analyte::DNA || a.type == US_Analyte::RNA;
+      case US_Analyte::PROTEIN:
+         return "Protein";
+      case US_Analyte::DNA:
+         return "DNA";
+      case US_Analyte::RNA:
+         return "RNA";
+      default:
+         return "Other";
    }
+}
 
-   struct Field
-   {
-         const char* name;
-         double      value;
-   };
+bool isNucleotide( const US_Analyte& a )
+{
+   return a.type == US_Analyte::DNA || a.type == US_Analyte::RNA;
+}
 
-   QList<Field> ions( const US_Analyte& a )
-   {
-      return { { "sodium", a.sodium }, { "potassium", a.potassium }, { "lithium", a.lithium },
-               { "magnesium", a.magnesium }, { "calcium", a.calcium } };
-   }
+struct Field
+{
+      const char* name;
+      double      value;
+};
+
+QList<Field> ions( const US_Analyte& a )
+{
+   return { { "sodium", a.sodium },
+            { "potassium", a.potassium },
+            { "lithium", a.lithium },
+            { "magnesium", a.magnesium },
+            { "calcium", a.calcium } };
+}
 } // namespace
 
 QString US_AnalyteSave::formatDecimal( double value )
@@ -128,8 +136,11 @@ QString US_AnalyteSave::checkValues( const US_Analyte& analyte )
    return QString();
 }
 
-QString US_AnalyteSave::buildPayload( const US_Analyte& analyte, int ownerID, const US_Analyte* stored, bool& changed,
-                                      QString& error )
+QString US_AnalyteSave::buildPayload( const US_Analyte& analyte,
+                                      int               ownerID,
+                                      const US_Analyte* stored,
+                                      bool&             changed,
+                                      QString&          error )
 {
    changed = true;
    error.clear();
@@ -140,7 +151,7 @@ QString US_AnalyteSave::buildPayload( const US_Analyte& analyte, int ownerID, co
       return QString();
    }
 
-   const bool create = ( stored == nullptr );
+   const bool  create = ( stored == nullptr );
 
    QJsonObject fields;
    const auto  addText = [&]( const char* name, const QString& value, const QString& old )
@@ -195,7 +206,7 @@ QString US_AnalyteSave::buildPayload( const US_Analyte& analyte, int ownerID, co
       const QList<Field> old = create ? now : ions( *stored );
       for ( int ii = 0; ii < now.size(); ii++ )
       {
-         if ( !addFloat( now[ ii ].name, now[ ii ].value, old[ ii ].value, false ) )
+         if ( !addFloat( now[ii].name, now[ii].value, old[ii].value, false ) )
          {
             return QString();
          }
@@ -237,10 +248,15 @@ QString US_AnalyteSave::buildPayload( const US_Analyte& analyte, int ownerID, co
    return asciiJson( QJsonDocument( payload ).toJson( QJsonDocument::Compact ) );
 }
 
-US_AnalyteSave::SaveResult US_AnalyteSave::save( IUS_DB2* db, const US_Analyte& analyte, int ownerID, const US_Analyte* stored,
-                                                 qulonglong expectedRevision, const QString& requestKey, bool inImport )
+US_AnalyteSave::SaveResult US_AnalyteSave::save( IUS_DB2*          db,
+                                                 const US_Analyte& analyte,
+                                                 int               ownerID,
+                                                 const US_Analyte* stored,
+                                                 qulonglong        expectedRevision,
+                                                 const QString&    requestKey,
+                                                 bool              inImport )
 {
-   SaveResult result;
+   SaveResult    result;
 
    bool          changed = true;
    QString       error;
@@ -259,11 +275,9 @@ US_AnalyteSave::SaveResult US_AnalyteSave::save( IUS_DB2* db, const US_Analyte& 
    }
 
    QStringList q;
-   q << ( inImport ? "save_analyte_in_import" : "save_analyte" )
-     << "1"
+   q << ( inImport ? "save_analyte_in_import" : "save_analyte" ) << "1"
      << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
-     << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )
-     << payload;
+     << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) ) << payload;
 
    db->resultQuery( q );
 
@@ -287,56 +301,66 @@ US_AnalyteSave::SaveResult US_AnalyteSave::save( IUS_DB2* db, const US_Analyte& 
    return result;
 }
 
-US_AnalyteSave::Mode US_AnalyteSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+US_AnalyteSave::Mode US_AnalyteSave::modeFromCapabilities( bool                    queried,
+                                                           const QString&          outcome,
+                                                           const QList<Operation>& operations )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( "save_analyte", contractVersion ) } ) ? Atomic : Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_analyte", contractVersion ) } ) ? Atomic
+                                                                                                                    : Legacy;
 }
 
 US_AnalyteSave::Mode US_AnalyteSave::chooseMode( IUS_DB2* db )
 {
-   return US_Capability::query( db, "analyte_save_capabilities", { Operation( "save_analyte", contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query( db, "analyte_save_capabilities", { Operation( "save_analyte", contractVersion ) } ) ? Atomic
+                                                                                                                    : Legacy;
 }
 
-US_AnalyteSave::Mode US_AnalyteSave::modeFromImportCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+US_AnalyteSave::Mode US_AnalyteSave::modeFromImportCapabilities( bool                    queried,
+                                                                 const QString&          outcome,
+                                                                 const QList<Operation>& operations )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( "save_analyte_in_import", contractVersion ) } ) ? Atomic : Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_analyte_in_import", contractVersion ) } )
+             ? Atomic
+             : Legacy;
 }
 
 US_AnalyteSave::Mode US_AnalyteSave::chooseImportMode( IUS_DB2* db )
 {
-   return US_Capability::query( db, "analyte_save_capabilities", { Operation( "save_analyte_in_import", contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query( db, "analyte_save_capabilities", { Operation( "save_analyte_in_import", contractVersion ) } )
+             ? Atomic
+             : Legacy;
 }
 
 namespace
 {
-   US_AnalyteSave::Base readStored( IUS_DB2* db, int analyteID )
+US_AnalyteSave::Base readStored( IUS_DB2* db, int analyteID )
+{
+   US_AnalyteSave::Base base;
+
+   db->query( QStringList{ "get_analyte_info", QString::number( analyteID ) } );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
    {
-      US_AnalyteSave::Base base;
-
-      db->query( QStringList{ "get_analyte_info", QString::number( analyteID ) } );
-      if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
-      {
-         return base;
-      }
-      base.ownerID = db->value( 8 ).toInt();
-
-      db->resultQuery( QStringList{ "get_analyte_revision", QString::number( analyteID ) } );
-      if ( db->lastErrno() != IUS_DB2::OK || !db->next() || db->value( 0 ).toString() != "OK" )
-      {
-         return base;
-      }
-      base.revision = db->value( 1 ).toULongLong();
-      base.valid    = base.ownerID > 0;
       return base;
    }
+   base.ownerID = db->value( 8 ).toInt();
 
-   US_AnalyteSave::Report failure( const QString& text )
+   db->resultQuery( QStringList{ "get_analyte_revision", QString::number( analyteID ) } );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() || db->value( 0 ).toString() != "OK" )
    {
-      US_AnalyteSave::Report report;
-      report.title = QObject::tr( "Analyte Save Error" );
-      report.text  = text;
-      return report;
+      return base;
    }
+   base.revision = db->value( 1 ).toULongLong();
+   base.valid    = base.ownerID > 0;
+   return base;
+}
+
+US_AnalyteSave::Report failure( const QString& text )
+{
+   US_AnalyteSave::Report report;
+   report.title = QObject::tr( "Analyte Save Error" );
+   report.text  = text;
+   return report;
+}
 } // namespace
 
 US_AnalyteSave::Base US_AnalyteSave::readBase( IUS_DB2* db, int analyteID )
@@ -351,8 +375,8 @@ US_AnalyteSave::Report US_AnalyteSave::reportForLegacyCode( int code, const QStr
    if ( !report.stored )
    {
       report.title = QObject::tr( "Analyte Save Error" );
-      report.text  = QObject::tr( "The analyte save did not finish:\n" ) + QObject::tr( "(Return Code = %1 ) " ).arg( code ) + message +
-                    "\n" + dbError;
+      report.text  = QObject::tr( "The analyte save did not finish:\n" ) + QObject::tr( "(Return Code = %1 ) " ).arg( code ) +
+                    message + "\n" + dbError;
    }
    return report;
 }
@@ -404,8 +428,12 @@ US_AnalyteSave::Report US_AnalyteSave::reportForResult( const SaveResult& result
    return report;
 }
 
-US_AnalyteSave::Report US_AnalyteSave::saveForDesktop( IUS_DB2* db, US_Analyte& analyte, const US_Analyte* original, Base* base,
-                                                       const QString& requestKey, bool inImport )
+US_AnalyteSave::Report US_AnalyteSave::saveForDesktop( IUS_DB2*          db,
+                                                       US_Analyte&       analyte,
+                                                       const US_Analyte* original,
+                                                       Base*             base,
+                                                       const QString&    requestKey,
+                                                       bool              inImport )
 {
    if ( ( inImport ? chooseImportMode( db ) : chooseMode( db ) ) == Legacy )
    {

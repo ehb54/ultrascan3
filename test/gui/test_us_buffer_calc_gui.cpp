@@ -1,3 +1,4 @@
+//! \file test_us_buffer_calc_gui.cpp
 // Characterizes the New Buffer panel's range check, density, viscosity and
 // temperature results so they can be moved without changing.
 
@@ -34,16 +35,16 @@ class RecordingNotifier : public US_Notifier
 US_BufferComponent sodiumChloride()
 {
    US_BufferComponent c;
-   c.componentID = "70";
-   c.name        = "Sodium chloride";
-   c.unit        = "mM";
-   c.range       = "0-5.326 M";
-   const double d[ 6 ] = { 0.99823, 0.0, 4.14712, -1.23975, 1.15528, -5.21415 };
-   const double v[ 6 ] = { 1.00193, -5.05987, 9.63862, 0.0, 31.6583, 0.0 };
+   c.componentID     = "70";
+   c.name            = "Sodium chloride";
+   c.unit            = "mM";
+   c.range           = "0-5.326 M";
+   const double d[6] = { 0.99823, 0.0, 4.14712, -1.23975, 1.15528, -5.21415 };
+   const double v[6] = { 1.00193, -5.05987, 9.63862, 0.0, 31.6583, 0.0 };
    for ( int i = 0; i < 6; i++ )
    {
-      c.dens_coeff[ i ] = d[ i ];
-      c.visc_coeff[ i ] = v[ i ];
+      c.dens_coeff[i] = d[i];
+      c.visc_coeff[i] = v[i];
    }
    return c;
 }
@@ -51,16 +52,16 @@ US_BufferComponent sodiumChloride()
 US_BufferComponent tris()
 {
    US_BufferComponent c;
-   c.componentID = "92";
-   c.name        = "Tris(hydroxymethyl)aminomethane";
-   c.unit        = "mM";
-   c.range       = "0-3.657 M";
-   const double d[ 6 ] = { 0.99823, 0.0, 2.84717, 1.31068, -3.93586, 38.96285 };
-   const double v[ 6 ] = { 0.99846, 0.0, 32.16556, 59.46483, 344.51401, 0.0 };
+   c.componentID     = "92";
+   c.name            = "Tris(hydroxymethyl)aminomethane";
+   c.unit            = "mM";
+   c.range           = "0-3.657 M";
+   const double d[6] = { 0.99823, 0.0, 2.84717, 1.31068, -3.93586, 38.96285 };
+   const double v[6] = { 0.99846, 0.0, 32.16556, 59.46483, 344.51401, 0.0 };
    for ( int i = 0; i < 6; i++ )
    {
-      c.dens_coeff[ i ] = d[ i ];
-      c.visc_coeff[ i ] = v[ i ];
+      c.dens_coeff[i] = d[i];
+      c.visc_coeff[i] = v[i];
    }
    return c;
 }
@@ -98,10 +99,10 @@ class US_BufferCalcGuiTest : public QObject
       US_Buffer                         buffer;
 
       // Enter a concentration for a component, as the panel's add button does.
-      static void enter( US_BufferGuiNew& panel, const US_BufferComponent& comp, double concen )
+      static void                       enter( US_BufferGuiNew& panel, const US_BufferComponent& comp, double concen )
       {
-         panel.component_list[ comp.componentID ] = comp;
-         auto* item = new QListWidgetItem( comp.name, panel.lw_allcomps, comp.componentID.toInt() );
+         panel.component_list[comp.componentID] = comp;
+         auto* item                             = new QListWidgetItem( comp.name, panel.lw_allcomps, comp.componentID.toInt() );
          panel.lw_allcomps->setCurrentItem( item );
          panel.le_concen->setText( QString::number( concen, 'g', 12 ) );
          QVERIFY( QMetaObject::invokeMethod( &panel, "add_component" ) );
@@ -163,7 +164,7 @@ class US_BufferCalcGuiTest : public QObject
       void rangeInMolarIsScaledForAMillimolarComponent()
       {
          US_BufferGuiNew panel( &investigator, &from_db, &buffer );
-         enter( panel, sodiumChloride(), 5326.0 );   // top edge, 5.326 M
+         enter( panel, sodiumChloride(), 5326.0 ); // top edge, 5.326 M
          QVERIFY( notifier->messages.isEmpty() );
          QCOMPARE( buffer.component.size(), 1 );
          QVERIFY( std::fabs( buffer.density - 1.197196807586433 ) < 1e-12 );
@@ -211,10 +212,10 @@ class US_BufferCalcGuiTest : public QObject
       void millimolarRangeWithMolarUnitIsNotConverted()
       {
          US_BufferGuiNew panel( &investigator, &from_db, &buffer );
-         enter( panel, molarSalt( "0-721 mM" ), 500.0 );      // 500 M passes a 721 limit read as M
+         enter( panel, molarSalt( "0-721 mM" ), 500.0 ); // 500 M passes a 721 limit read as M
          QVERIFY( notifier->messages.isEmpty() );
          QCOMPARE( buffer.component.size(), 1 );
-         enter( panel, molarSalt( "0-721 mM" ), 0.5 );        // 0.5 M, i.e. 500 mM, also passes
+         enter( panel, molarSalt( "0-721 mM" ), 0.5 ); // 0.5 M, i.e. 500 mM, also passes
          QVERIFY( notifier->messages.isEmpty() );
          enter( panel, molarSalt( "0-721 mM" ), 722.0 );
          QCOMPARE( notifier->messages.size(), 1 );

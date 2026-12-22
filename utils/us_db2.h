@@ -201,10 +201,10 @@ public:
     /*! \brief Like statusQueryRow(), and when the status is zero also returns
         the rows of the next result set in \a rows.
     */
-    int      statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override;
+    int statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override;
 
     //! \brief Runs the authenticated CALL and leaves the first result set unread.
-    void resultQuery( const QStringList& arguments ) override;
+    void                         resultQuery( const QStringList& arguments ) override;
 
     /*! \brief Implements a query on the active database connection,
         cleaning up any unused results from a previous query. FunctionQuery()
@@ -292,6 +292,7 @@ public:
         for a text string describing the error.
     */
     int lastErrno() override;
+    Failure                      lastFailure() override;
 
     /*! \brief Returns the ID of the row resulting from the most recent INSERT or
         UPDATE statement.

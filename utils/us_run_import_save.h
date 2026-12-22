@@ -1,3 +1,4 @@
+//! \file us_run_import_save.h
 #ifndef US_RUN_IMPORT_SAVE_H
 #define US_RUN_IMPORT_SAVE_H
 
@@ -32,13 +33,13 @@ class US_UTIL_EXTERN US_RunImportSave
       //! The answer of replace_run_data_in_import.
       struct ReplaceResult
       {
-            QString    outcome;            //!< REPLACED or a refusal name, DB_ERROR or NO_RESULT for a failed call.
-            qulonglong revision{ 0 };      //!< The experiment's row version after the removal.
-            int        rawRemoved{ 0 };    //!< Raw data rows removed.
-            int        editsRemoved{ 0 };  //!< Edit rows removed.
-            QString    detail;             //!< The reason the server left, when there is one.
+            QString    outcome;           //!< REPLACED or a refusal name, DB_ERROR or NO_RESULT for a failed call.
+            qulonglong revision{ 0 };     //!< The experiment's row version after the removal.
+            int        rawRemoved{ 0 };   //!< Raw data rows removed.
+            int        editsRemoved{ 0 }; //!< Edit rows removed.
+            QString    detail;            //!< The reason the server left, when there is one.
 
-            bool replaced() const
+            bool       replaced() const
             {
                return outcome == "REPLACED";
             }
@@ -53,14 +54,14 @@ class US_UTIL_EXTERN US_RunImportSave
       };
 
       //! Reads the revision of a stored run; not valid for a new run, on a legacy server or when the read fails.
-      static RunBase readRunBase( IUS_DB2* db, int experimentID );
+      static RunBase       readRunBase( IUS_DB2* db, int experimentID );
 
       //! Removes a run's raw data, edits, models, noise, reports, cells and solution links in the open transaction.
       //! Refused when the run's row version differs from \p expectedRevision; negative skips the check.
       static ReplaceResult replaceRunData( IUS_DB2* db, int experimentID, qlonglong expectedRevision = -1 );
 
       //! The text the user sees for a result that is not REPLACED.
-      static QString messageForResult( const ReplaceResult& result );
+      static QString       messageForResult( const ReplaceResult& result );
 
       //! Replaces the run's data with the triples' data in one transaction, or in the caller's, which then commits.
       //! Empty when stored, otherwise the reason; an owned transaction is rolled back on failure.
@@ -76,16 +77,16 @@ class US_UTIL_EXTERN US_RunImportSave
             Scope& operator=( const Scope& ) = delete;
 
             //! Opens the transaction on an Atomic server; does nothing on a Legacy one. False with the reason in \p error.
-            bool begin( QString& error );
+            bool   begin( QString& error );
             //! True when begin opened or joined a transaction.
-            bool atomic() const;
+            bool   atomic() const;
             //! Locks the run and refuses the import if its revision is no longer \p base's; it must run before the experiment save.
             //! Does nothing without an open transaction, a valid \p base or a stored run. False with the reason in \p error.
-            bool claimRun( const RunBase& base, int experimentID, QString& error );
+            bool   claimRun( const RunBase& base, int experimentID, QString& error );
             //! Commits an owned transaction. On false the outcome is unknown or the commit was refused, and \p error says which.
-            bool commit( QString& error );
+            bool   commit( QString& error );
             //! Rolls back an owned transaction. False with the reason in \p error when the rollback was not confirmed.
-            bool rollback( QString& error );
+            bool   rollback( QString& error );
 
          private:
             IUS_DB2*          db;
@@ -95,13 +96,15 @@ class US_UTIL_EXTERN US_RunImportSave
 
       //! Message formats shared with the tests.
       //! The previous data of the run was kept: %1 the reason.
-      static constexpr const char* replaceFailedMessage = "The previous data of the run could not be replaced, so the run was left as it was.\n%1\n";
+      static constexpr const char* replaceFailedMessage =
+         "The previous data of the run could not be replaced, so the run was left as it was.\n%1\n";
       //! The rollback could not be confirmed: %1 the reason.
       static constexpr const char* rollbackUnconfirmedMessage = "The rollback could not be confirmed: %1\n";
       //! The commit failed: %1 the reason.
-      static constexpr const char* commitFailedMessage = "The import could not be committed: %1\nCheck the run in the database before importing again.\n";
+      static constexpr const char* commitFailedMessage =
+         "The import could not be committed: %1\nCheck the run in the database before importing again.\n";
       //! The transaction could not be opened: %1 the reason.
-      static constexpr const char* beginFailedMessage = "The import could not start a database transaction: %1\n";
+      static constexpr const char* beginFailedMessage  = "The import could not start a database transaction: %1\n";
       //! A failed import kept the previous data.
       static constexpr const char* previousKeptMessage = "The import was undone and the previous data of the run is unchanged.\n";
 };

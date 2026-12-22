@@ -1,3 +1,4 @@
+//! \file test_us_run_import_save_live.cpp
 // The atomic run import against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -43,52 +44,67 @@ const QString kNewSol     = "56565656-0000-4000-8000-000000000004";
 class UsRunImportSaveLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_ri_"; }
+      QString prefix() const override
+      {
+         return "us3_ri_";
+      }
 
       void seed() override
       {
          // Run 10 as an earlier import and analysis left it: two triples with edits, a model with noise,
          // modelrecs, a report, a cell and a solution link. Run 11 must never change.
-         ASSERT_TRUE( run( dbName,
+         ASSERT_TRUE( run(
+            dbName,
             "SET FOREIGN_KEY_CHECKS = 0;"
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kPersonGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'a' );"
-            "INSERT INTO buffer ( bufferID, bufferGUID, description, pH ) VALUES ( 1, '" + kBuffer + "', 'buf', 7.0 );"
-            "INSERT INTO bufferPerson ( bufferID, personID, private ) VALUES ( 1, 2, 0 );"
-            "INSERT INTO analyte ( analyteID, analyteGUID, description, vbar ) VALUES ( 1, '" + kAnalyte + "', 'A', 0.73 );"
-            "INSERT INTO analytePerson ( analyteID, personID ) VALUES ( 1, 2 );"
-            "INSERT INTO channel ( channelID, channelGUID ) VALUES ( 1, '00000000-0000-4000-8000-000000110001' );"
-            "INSERT INTO solution ( solutionID, solutionGUID, description ) VALUES ( 1, '" + kSolution + "', 's1' );"
-            "INSERT INTO solutionPerson ( solutionID, personID ) VALUES ( 1, 2 );"
-            "INSERT INTO experiment ( experimentID, runID, instrumentID, dateBegin, label ) VALUES "
-            "( 10, 'run-ten', 1, '2026-01-01', 'old label' ), ( 11, 'run-eleven', 1, '2026-01-02', 'other' );"
-            "INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( 10, 2 ), ( 11, 2 );"
-            "INSERT INTO rawData ( rawDataID, rawDataGUID, label, filename, data, experimentID, solutionID, channelID ) VALUES "
-            "( 101, '00000000-0000-4000-8000-0000000a0101', 'old', 'run-ten.RA.1.A.280.auc', 'AAAA', 10, 1, 1 ),"
-            "( 102, '00000000-0000-4000-8000-0000000a0102', 'old', 'run-ten.RA.1.B.280.auc', 'BBBB', 10, 1, 1 ),"
-            "( 111, '00000000-0000-4000-8000-0000000a0111', 'other', 'run-eleven.RA.1.A.280.auc', 'CCCC', 11, 1, 1 );"
-            "INSERT INTO editedData ( editedDataID, rawDataID, editGUID, label, data, filename ) VALUES "
-            "( 201, 101, '00000000-0000-4000-8000-0000000b0201', 'e', 'EEEE', 'e201.xml' ),"
-            "( 202, 102, '00000000-0000-4000-8000-0000000b0202', 'e', 'FFFF', 'e202.xml' ),"
-            "( 211, 111, '00000000-0000-4000-8000-0000000b0211', 'e', 'GGGG', 'e211.xml' );"
-            "INSERT INTO model ( modelID, editedDataID, modelGUID, description, xml ) VALUES "
-            "( 301, 201, '00000000-0000-4000-8000-0000000c0301', 'm', '<m/>' );"
-            "INSERT INTO modelPerson ( modelID, personID ) VALUES ( 301, 2 );"
-            "INSERT INTO noise ( noiseID, noiseGUID, editedDataID, modelID, xml ) VALUES "
-            "( 401, '00000000-0000-4000-8000-0000000d0401', 201, 301, '<n/>' );"
-            "INSERT INTO pcsa_modelrecs ( mrecsID, editedDataID, modelID, mrecsGUID, description ) VALUES "
-            "( 501, 201, 301, '00000000-0000-4000-8000-0000000e0501', 'r' );"
-            "INSERT INTO report ( reportID, reportGUID, experimentID, runID, title ) VALUES "
-            "( 601, '00000000-0000-4000-8000-0000000f0601', 10, 'run-ten', 't' );"
-            "INSERT INTO cell ( cellID, cellGUID, name, holeNumber, experimentID ) VALUES "
-            "( 801, '00000000-0000-4000-8000-000000100801', '1', 0, 10 );"
-            "INSERT INTO experimentSolutionChannel ( experimentID, solutionID, channelID ) VALUES ( 10, 1, 1 ), ( 11, 1, 1 );" ) );
+            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, "
+            "userNamePAM ) "
+            "VALUES ( 2, '" +
+               kPersonGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPersonPw +
+               "' ), 1, 2, 'NONE', 'a' );"
+               "INSERT INTO buffer ( bufferID, bufferGUID, description, pH ) VALUES ( 1, '" +
+               kBuffer +
+               "', 'buf', 7.0 );"
+               "INSERT INTO bufferPerson ( bufferID, personID, private ) VALUES ( 1, 2, 0 );"
+               "INSERT INTO analyte ( analyteID, analyteGUID, description, vbar ) VALUES ( 1, '" +
+               kAnalyte +
+               "', 'A', 0.73 );"
+               "INSERT INTO analytePerson ( analyteID, personID ) VALUES ( 1, 2 );"
+               "INSERT INTO channel ( channelID, channelGUID ) VALUES ( 1, '00000000-0000-4000-8000-000000110001' );"
+               "INSERT INTO solution ( solutionID, solutionGUID, description ) VALUES ( 1, '" +
+               kSolution +
+               "', 's1' );"
+               "INSERT INTO solutionPerson ( solutionID, personID ) VALUES ( 1, 2 );"
+               "INSERT INTO experiment ( experimentID, runID, instrumentID, dateBegin, label ) VALUES "
+               "( 10, 'run-ten', 1, '2026-01-01', 'old label' ), ( 11, 'run-eleven', 1, '2026-01-02', 'other' );"
+               "INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( 10, 2 ), ( 11, 2 );"
+               "INSERT INTO rawData ( rawDataID, rawDataGUID, label, filename, data, experimentID, solutionID, channelID ) VALUES "
+               "( 101, '00000000-0000-4000-8000-0000000a0101', 'old', 'run-ten.RA.1.A.280.auc', 'AAAA', 10, 1, 1 ),"
+               "( 102, '00000000-0000-4000-8000-0000000a0102', 'old', 'run-ten.RA.1.B.280.auc', 'BBBB', 10, 1, 1 ),"
+               "( 111, '00000000-0000-4000-8000-0000000a0111', 'other', 'run-eleven.RA.1.A.280.auc', 'CCCC', 11, 1, 1 );"
+               "INSERT INTO editedData ( editedDataID, rawDataID, editGUID, label, data, filename ) VALUES "
+               "( 201, 101, '00000000-0000-4000-8000-0000000b0201', 'e', 'EEEE', 'e201.xml' ),"
+               "( 202, 102, '00000000-0000-4000-8000-0000000b0202', 'e', 'FFFF', 'e202.xml' ),"
+               "( 211, 111, '00000000-0000-4000-8000-0000000b0211', 'e', 'GGGG', 'e211.xml' );"
+               "INSERT INTO model ( modelID, editedDataID, modelGUID, description, xml ) VALUES "
+               "( 301, 201, '00000000-0000-4000-8000-0000000c0301', 'm', '<m/>' );"
+               "INSERT INTO modelPerson ( modelID, personID ) VALUES ( 301, 2 );"
+               "INSERT INTO noise ( noiseID, noiseGUID, editedDataID, modelID, xml ) VALUES "
+               "( 401, '00000000-0000-4000-8000-0000000d0401', 201, 301, '<n/>' );"
+               "INSERT INTO pcsa_modelrecs ( mrecsID, editedDataID, modelID, mrecsGUID, description ) VALUES "
+               "( 501, 201, 301, '00000000-0000-4000-8000-0000000e0501', 'r' );"
+               "INSERT INTO report ( reportID, reportGUID, experimentID, runID, title ) VALUES "
+               "( 601, '00000000-0000-4000-8000-0000000f0601', 10, 'run-ten', 't' );"
+               "INSERT INTO cell ( cellID, cellGUID, name, holeNumber, experimentID ) VALUES "
+               "( 801, '00000000-0000-4000-8000-000000100801', '1', 0, 10 );"
+               "INSERT INTO experimentSolutionChannel ( experimentID, solutionID, channelID ) VALUES ( 10, 1, 1 ), ( 11, 1, 1 "
+               ");" ) );
       }
 
       void connect() override
       {
          QString error;
-         ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) ) << error.toStdString();
+         ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) )
+            << error.toStdString();
          US_Settings::set_us_inv_ID( 2 );
 
          ASSERT_TRUE( dir.isValid() );
@@ -116,7 +132,9 @@ class UsRunImportSaveLive : public ScratchDbFixture
                                       "SELECT COUNT(*) FROM report WHERE experimentID = " + e,
                                       "SELECT COUNT(*) FROM cell WHERE experimentID = " + e,
                                       "SELECT COUNT(*) FROM experimentSolutionChannel WHERE experimentID = " + e,
-                                      "SELECT COALESCE( MD5( GROUP_CONCAT( MD5( data ) ORDER BY rawDataID ) ), '-' ) FROM rawData WHERE experimentID = " + e,
+                                      "SELECT COALESCE( MD5( GROUP_CONCAT( MD5( data ) ORDER BY rawDataID ) ), '-' ) FROM rawData "
+                                      "WHERE experimentID = " +
+                                         e,
                                       "SELECT label FROM experiment WHERE experimentID = " + e } )
          {
             parts << scalar( sql );
@@ -173,10 +191,10 @@ class UsRunImportSaveLive : public ScratchDbFixture
          auto list = triples( files, kNewSol );
          for ( auto& triple : list )
          {
-            triple.solution.solutionDesc      = "Imported";
-            triple.solution.buffer.GUID       = kNewBuffer;
+            triple.solution.solutionDesc       = "Imported";
+            triple.solution.buffer.GUID        = kNewBuffer;
             triple.solution.buffer.description = "Imported buffer";
-            triple.solution.buffer.pH         = 7.4;
+            triple.solution.buffer.pH          = 7.4;
             US_BufferComponent component;
             component.componentID = "1";
             component.name        = "Tris";
@@ -186,13 +204,13 @@ class UsRunImportSaveLive : public ScratchDbFixture
             triple.solution.buffer.componentIDs << "1";
             triple.solution.buffer.concentration << 20.0;
             US_Solution::AnalyteInfo info;
-            info.analyte.analyteGUID  = kNewAnalyte;
-            info.analyte.description  = "Imported analyte";
-            info.analyte.type         = US_Analyte::PROTEIN;
-            info.analyte.sequence     = "ACDEFGHIK";
-            info.analyte.vbar20       = 0.72;
-            info.analyte.mw           = 14300.5;
-            info.amount               = 1.0;
+            info.analyte.analyteGUID = kNewAnalyte;
+            info.analyte.description = "Imported analyte";
+            info.analyte.type        = US_Analyte::PROTEIN;
+            info.analyte.sequence    = "ACDEFGHIK";
+            info.analyte.vbar20      = 0.72;
+            info.analyte.mw          = 14300.5;
+            info.amount              = 1.0;
             triple.solution.analyteInfo << info;
          }
          return list;
@@ -202,10 +220,17 @@ class UsRunImportSaveLive : public ScratchDbFixture
       QString newRecordCounts()
       {
          return scalar( "SELECT CONCAT_WS( '|', "
-                        "( SELECT COUNT(*) FROM project WHERE projectGUID = '" + kNewProject + "' ), "
-                        "( SELECT COUNT(*) FROM buffer WHERE bufferGUID = '" + kNewBuffer + "' ), "
-                        "( SELECT COUNT(*) FROM analyte WHERE analyteGUID = '" + kNewAnalyte + "' ), "
-                        "( SELECT COUNT(*) FROM solution WHERE solutionGUID = '" + kNewSol + "' ) )" );
+                        "( SELECT COUNT(*) FROM project WHERE projectGUID = '" +
+                        kNewProject +
+                        "' ), "
+                        "( SELECT COUNT(*) FROM buffer WHERE bufferGUID = '" +
+                        kNewBuffer +
+                        "' ), "
+                        "( SELECT COUNT(*) FROM analyte WHERE analyteGUID = '" +
+                        kNewAnalyte +
+                        "' ), "
+                        "( SELECT COUNT(*) FROM solution WHERE solutionGUID = '" +
+                        kNewSol + "' ) )" );
       }
 
       //! The atomic saves the in-import entries recorded.
@@ -220,7 +245,7 @@ class UsRunImportSaveLive : public ScratchDbFixture
          return dir.path() + "/";
       }
 
-      QTemporaryDir  dir;
+      QTemporaryDir dir;
 };
 
 TEST_F( UsRunImportSaveLive, TheServerOffersTheAtomicImport )
@@ -240,13 +265,15 @@ TEST_F( UsRunImportSaveLive, AReImportReplacesTheRunAndKeepsItsIdentity )
    EXPECT_FALSE( db.transactionActive() );
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM experiment WHERE experimentID = 10 AND runID = 'run-ten'" ), QString( "1" ) );
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM rawData WHERE experimentID = 10" ), QString( "2" ) );
-   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM editedData WHERE rawDataID IN ( SELECT rawDataID FROM rawData WHERE experimentID = 10 )" ),
-              QString( "0" ) );
+   EXPECT_EQ(
+      scalar( "SELECT COUNT(*) FROM editedData WHERE rawDataID IN ( SELECT rawDataID FROM rawData WHERE experimentID = 10 )" ),
+      QString( "0" ) );
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM model WHERE modelID = 301" ), QString( "0" ) );
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM noise WHERE noiseID = 401" ), QString( "0" ) );
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM pcsa_modelrecs WHERE mrecsID = 501" ), QString( "0" ) );
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM report WHERE reportID = 601" ), QString( "0" ) );
-   EXPECT_EQ( scalar( "SELECT data FROM rawData WHERE experimentID = 10 AND filename LIKE '%.A.280.auc'" ), QString( "NEWDATA-run-ten.RA.1.A.280.auc" ) );
+   EXPECT_EQ( scalar( "SELECT data FROM rawData WHERE experimentID = 10 AND filename LIKE '%.A.280.auc'" ),
+              QString( "NEWDATA-run-ten.RA.1.A.280.auc" ) );
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM cell WHERE experimentID = 10" ), QString( "2" ) );
    EXPECT_EQ( runState( 11 ), otherRun );
 }
@@ -277,7 +304,7 @@ TEST_F( UsRunImportSaveLive, AFailureMidwayKeepsThePreviousRunReadable )
    const QString before = runState();
    auto          exp    = experiment();
    // The second file does not exist, so the first triple is already written when the import fails
-   auto t = triples( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
+   auto          t      = triples( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
 
    const QString error = US_ConvertIO::writeRawDataToDB( exp, t, dirPath(), &db );
 
@@ -299,15 +326,16 @@ TEST_F( UsRunImportSaveLive, AFailureMidwayKeepsThePreviousRunReadable )
 TEST_F( UsRunImportSaveLive, ADatabaseErrorInTheLastStepKeepsThePreviousRun )
 {
    // The server fails the cell insert of the second triple, after both raw rows and blobs are stored
-   ASSERT_TRUE( run( dbName,
-                     "CREATE TABLE ri_count ( n INT ) ENGINE = MyISAM;\n"
-                     "INSERT INTO ri_count VALUES ( 0 );\n"
-                     "DELIMITER $$\n"
-                     "CREATE TRIGGER ri_fail BEFORE INSERT ON cell FOR EACH ROW BEGIN "
-                     "UPDATE ri_count SET n = n + 1; "
-                     "IF ( SELECT n FROM ri_count ) >= 2 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'injected cell failure'; END IF; "
-                     "END$$\n"
-                     "DELIMITER ;\n" ) );
+   ASSERT_TRUE(
+      run( dbName,
+           "CREATE TABLE ri_count ( n INT ) ENGINE = MyISAM;\n"
+           "INSERT INTO ri_count VALUES ( 0 );\n"
+           "DELIMITER $$\n"
+           "CREATE TRIGGER ri_fail BEFORE INSERT ON cell FOR EACH ROW BEGIN "
+           "UPDATE ri_count SET n = n + 1; "
+           "IF ( SELECT n FROM ri_count ) >= 2 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'injected cell failure'; END IF; "
+           "END$$\n"
+           "DELIMITER ;\n" ) );
    const QString before = runState();
    auto          exp    = experiment();
    auto          t      = triples( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
@@ -336,7 +364,8 @@ TEST_F( UsRunImportSaveLive, ASolutionSavedForTheImportIsRolledBackWithIt )
    }
 
    EXPECT_FALSE( US_ConvertIO::writeRawDataToDB( exp, t, dirPath(), &db ).isEmpty() );
-   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM solution WHERE solutionGUID = '" + newSolution + "'" ), QString( "0" ) ) << "rolled back";
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM solution WHERE solutionGUID = '" + newSolution + "'" ), QString( "0" ) )
+      << "rolled back";
    EXPECT_EQ( runState(), before );
 
    // Without the failure the solution is stored in the same transaction as the run
@@ -353,22 +382,23 @@ TEST_F( UsRunImportSaveLive, ASolutionSavedForTheImportIsRolledBackWithIt )
    const QString error = US_ConvertIO::writeRawDataToDB( exp, good, dirPath(), &db );
    ASSERT_TRUE( error.isEmpty() ) << error.toStdString();
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM solution WHERE solutionGUID = '" + newSolution + "'" ), QString( "1" ) );
-   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM rawData WHERE experimentID = 10 AND solutionID = ( SELECT solutionID FROM solution WHERE solutionGUID = '" +
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM rawData WHERE experimentID = 10 AND solutionID = ( SELECT solutionID FROM solution "
+                      "WHERE solutionGUID = '" +
                       newSolution + "' )" ),
               QString( "2" ) );
 }
 
 TEST_F( UsRunImportSaveLive, TheScopeUndoesTheExperimentChangeWithAFailedImport )
 {
-   const QString before = runState();
-   auto          exp    = experiment();
-   auto          t      = triples( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
+   const QString           before = runState();
+   auto                    exp    = experiment();
+   auto                    t      = triples( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
 
    US_RunImportSave::Scope scope( &db );
    QString                 error;
    ASSERT_TRUE( scope.begin( error ) ) << error.toStdString();
    ASSERT_TRUE( scope.atomic() );
-   db.rawQuery( "UPDATE experiment SET label = 'changed by the import' WHERE experimentID = 10" );   // stands for the experiment save
+   db.rawQuery( "UPDATE experiment SET label = 'changed by the import' WHERE experimentID = 10" ); // stands for the experiment save
    const QString written = US_ConvertIO::writeRawDataToDB( exp, t, dirPath(), &db );
    EXPECT_FALSE( written.isEmpty() );
    EXPECT_TRUE( db.transactionActive() ) << "the scope owns the transaction";
@@ -379,17 +409,18 @@ TEST_F( UsRunImportSaveLive, TheScopeUndoesTheExperimentChangeWithAFailedImport 
 
 TEST_F( UsRunImportSaveLive, ANewProjectBufferAndAnalyteAreRolledBackWithAFailedImport )
 {
-   const QString before = runState();
-   const QString none   = newRecordCounts();
-   auto          exp    = experiment();
-   auto          t      = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
+   const QString           before = runState();
+   const QString           none   = newRecordCounts();
+   auto                    exp    = experiment();
+   auto                    t      = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
 
    US_RunImportSave::Scope scope( &db );
    QString                 error;
    ASSERT_TRUE( scope.begin( error ) ) << error.toStdString();
    US_Project project = newProject();
    ASSERT_EQ( US_ProjectSave::saveForImport( &db, project, 2, &error ), (int) IUS_DB2::OK ) << error.toStdString();
-   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM project WHERE projectGUID = '" + kNewProject + "'" ), QString( "1" ) ) << "visible inside the transaction";
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM project WHERE projectGUID = '" + kNewProject + "'" ), QString( "1" ) )
+      << "visible inside the transaction";
 
    const QString written = US_ConvertIO::writeRawDataToDB( exp, t, dirPath(), &db );
    EXPECT_FALSE( written.isEmpty() );
@@ -404,8 +435,8 @@ TEST_F( UsRunImportSaveLive, ANewProjectBufferAndAnalyteAreRolledBackWithAFailed
 
 TEST_F( UsRunImportSaveLive, ANewProjectBufferAndAnalyteAreStoredThroughTheInImportEntriesWithASuccessfulImport )
 {
-   auto exp = experiment();
-   auto t   = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
+   auto                    exp = experiment();
+   auto                    t   = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
 
    US_RunImportSave::Scope scope( &db );
    QString                 error;
@@ -418,23 +449,29 @@ TEST_F( UsRunImportSaveLive, ANewProjectBufferAndAnalyteAreStoredThroughTheInImp
 
    EXPECT_FALSE( db.transactionActive() );
    EXPECT_EQ( newRecordCounts(), QString( "1|1|1|1" ) );
-   EXPECT_EQ( atomicRecords(), QString( "analyte.save,buffer.save,project.save,solution.save" ) ) << "each went through its in-import entry";
-   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM projectPerson WHERE personID = 2 AND projectID = ( SELECT projectID FROM project WHERE projectGUID = '" +
+   EXPECT_EQ( atomicRecords(), QString( "analyte.save,buffer.save,project.save,solution.save" ) )
+      << "each went through its in-import entry";
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM projectPerson WHERE personID = 2 AND projectID = ( SELECT projectID FROM project WHERE "
+                      "projectGUID = '" +
                       kNewProject + "' )" ),
               QString( "1" ) );
-   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM solutionBuffer WHERE bufferID = ( SELECT bufferID FROM buffer WHERE bufferGUID = '" + kNewBuffer + "' )" ),
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM solutionBuffer WHERE bufferID = ( SELECT bufferID FROM buffer WHERE bufferGUID = '" +
+                      kNewBuffer + "' )" ),
               QString( "1" ) );
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM rawData WHERE experimentID = 10" ), QString( "2" ) );
 }
 
 TEST_F( UsRunImportSaveLive, AServerWithoutTheInImportEntriesStillSavesTheNewRecordsInTheImportsTransaction )
 {
-   ASSERT_TRUE( run( dbName, "DROP PROCEDURE save_project_in_import; DROP PROCEDURE save_buffer_in_import; DROP PROCEDURE save_analyte_in_import; "
-                             "DROP PROCEDURE project_save_capabilities; DROP PROCEDURE buffer_save_capabilities; DROP PROCEDURE analyte_save_capabilities" ) );
-   const QString before = runState();
-   const QString none   = newRecordCounts();
-   auto          exp    = experiment();
-   auto          t      = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
+   ASSERT_TRUE(
+      run( dbName,
+           "DROP PROCEDURE save_project_in_import; DROP PROCEDURE save_buffer_in_import; DROP PROCEDURE save_analyte_in_import; "
+           "DROP PROCEDURE project_save_capabilities; DROP PROCEDURE buffer_save_capabilities; DROP PROCEDURE "
+           "analyte_save_capabilities" ) );
+   const QString           before = runState();
+   const QString           none   = newRecordCounts();
+   auto                    exp    = experiment();
+   auto                    t      = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
 
    US_RunImportSave::Scope scope( &db );
    QString                 error;
@@ -454,8 +491,8 @@ TEST_F( UsRunImportSaveLive, AReImportWithTheCurrentRevisionSucceeds )
    ASSERT_TRUE( base.valid );
    EXPECT_GT( base.revision, 0u );
 
-   auto exp = experiment();
-   auto t   = triples( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
+   auto                    exp = experiment();
+   auto                    t   = triples( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
 
    US_RunImportSave::Scope scope( &db );
    QString                 error;
@@ -469,7 +506,8 @@ TEST_F( UsRunImportSaveLive, AReImportWithTheCurrentRevisionSucceeds )
    ASSERT_TRUE( scope.commit( error ) ) << error.toStdString();
 
    EXPECT_EQ( scalar( "SELECT label FROM experiment WHERE experimentID = 10" ), QString( "changed by the import" ) );
-   EXPECT_EQ( scalar( "SELECT data FROM rawData WHERE experimentID = 10 AND filename LIKE '%.A.280.auc'" ), QString( "NEWDATA-run-ten.RA.1.A.280.auc" ) );
+   EXPECT_EQ( scalar( "SELECT data FROM rawData WHERE experimentID = 10 AND filename LIKE '%.A.280.auc'" ),
+              QString( "NEWDATA-run-ten.RA.1.A.280.auc" ) );
    EXPECT_GT( US_RunImportSave::readRunBase( &db, kRun ).revision, base.revision );
 }
 
@@ -480,10 +518,10 @@ TEST_F( UsRunImportSaveLive, AReImportOfARunAnotherSessionChangedIsRefusedAndLea
 
    // A second session re-imports or edits the run after this one read it
    ASSERT_TRUE( run( dbName, "UPDATE experiment SET label = 'second session' WHERE experimentID = 10" ) );
-   const QString before = runState();
-   auto          exp    = experiment();
-   auto          t      = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
-   const QString none   = newRecordCounts();
+   const QString           before = runState();
+   auto                    exp    = experiment();
+   auto                    t      = triplesWithNewConstituents( { "run-ten.RA.1.A.280.auc", "run-ten.RA.1.B.280.auc" } );
+   const QString           none   = newRecordCounts();
 
    US_RunImportSave::Scope scope( &db );
    QString                 error;
@@ -518,14 +556,16 @@ TEST_F( UsRunImportSaveLive, AServerWithoutTheProceduresKeepsTheOldBehavior )
 {
    // A nonatomic import: a failure after the first triple leaves the run without its data
    // No modelrec is stored, as the program cannot find one
-   ASSERT_TRUE( run( dbName, "DELETE FROM pcsa_modelrecs; DROP PROCEDURE import_run_capabilities; DROP PROCEDURE replace_run_data_in_import" ) );
+   ASSERT_TRUE( run(
+      dbName, "DELETE FROM pcsa_modelrecs; DROP PROCEDURE import_run_capabilities; DROP PROCEDURE replace_run_data_in_import" ) );
    EXPECT_EQ( US_RunImportSave::chooseMode( &db ), US_RunImportSave::Legacy );
 
-   auto exp = experiment();
-   auto t   = triples( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
+   auto          exp   = experiment();
+   auto          t     = triples( { "run-ten.RA.1.A.280.auc", "missing.auc" } );
    const QString error = US_ConvertIO::writeRawDataToDB( exp, t, dirPath(), &db );
    EXPECT_FALSE( error.isEmpty() );
-   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM experiment WHERE experimentID = 10" ), QString( "0" ) ) << "the old path deletes the run: " << error.toStdString();
+   EXPECT_EQ( scalar( "SELECT COUNT(*) FROM experiment WHERE experimentID = 10" ), QString( "0" ) )
+      << "the old path deletes the run: " << error.toStdString();
    EXPECT_EQ( scalar( "SELECT COUNT(*) FROM model WHERE modelID = 301" ), QString( "0" ) );
 }
 #endif

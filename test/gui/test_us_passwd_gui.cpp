@@ -385,6 +385,7 @@ class US_PasswdGuiTest : public QObject
             US_Passwd().getPasswd_auditTrail( "GMP Run EDIT Form", "Please fill out the form:", "Synthetic, User" );
 
          QCOMPARE( form.value( "Comment:" ), QString( "synthetic comment" ) );
+         QCOMPARE( form.value( "ConfirmMethod" ), QString( "token" ) );
          QVERIFY( !form.contains( "Token Code:" ) );
          QCOMPARE( script.seen.size(), 2 );
          QCOMPARE( signing->asked, QStringList( { "GMP Run EDIT Form", "GMP Run EDIT Form" } ) );

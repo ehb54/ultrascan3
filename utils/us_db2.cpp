@@ -157,6 +157,11 @@ int US_DB2::lastErrno() {
     return db_errno;
 }
 
+IUS_DB2::Failure US_DB2::lastFailure()
+{
+   return Failure{ db_errno, lastServerErrno(), error };
+}
+
 int US_DB2::lastServerErrno()
 {
    return server_errno;

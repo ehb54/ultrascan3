@@ -1,8 +1,9 @@
+//! \file test_us_buffer_save_desktop.cpp
 // The desktop buffer save: the atomic or legacy choice, the messages and the steps around the save.
 
 #include "mock_us_db2.h"
-#include "support/scripted_db.h"
 #include "qt_test_base.h"
+#include "support/scripted_db.h"
 #include "us_buffer_calc.h"
 #include "us_buffer_save.h"
 #include "us_settings.h"
@@ -26,26 +27,26 @@ using scripted_db::Rows;
 
 struct Script : scripted_db::Script
 {
-   Script()
-   {
-      insertID = 9;
-   }
+      Script()
+      {
+         insertID = 9;
+      }
 
-   void atomicServer()
-   {
-      rows[ "buffer_save_capabilities" ] = { { "OK", "save_buffer", 1 }, { "OK", "save_buffer_in_import", 1 } };
-   }
+      void atomicServer()
+      {
+         rows["buffer_save_capabilities"] = { { "OK", "save_buffer", 1 }, { "OK", "save_buffer_in_import", 1 } };
+      }
 };
 
 US_BufferComponent comp( const QString& id )
 {
    US_BufferComponent c;
-   c.componentID     = id;
-   c.name            = "component " + id;
-   c.unit            = "mM";
-   c.range           = "0-1000 mM";
-   c.dens_coeff[ 1 ] = 0.002 * id.toInt();
-   c.visc_coeff[ 1 ] = 0.001 * id.toInt();
+   c.componentID   = id;
+   c.name          = "component " + id;
+   c.unit          = "mM";
+   c.range         = "0-1000 mM";
+   c.dens_coeff[1] = 0.002 * id.toInt();
+   c.visc_coeff[1] = 0.001 * id.toInt();
    return c;
 }
 
@@ -114,9 +115,9 @@ TEST( BufferSaveBase, IsReadOnlyFromAnAtomicServer )
 
    Script atomic;
    atomic.atomicServer();
-   atomic.rows[ "get_buffer_info" ]     = { { "guid", "desc", "1", "7.4", "1", "1", "0", 5, 0 } };
-   atomic.rows[ "get_buffer_revision" ] = { { "OK", 77 } };
-   const US_BufferSave::Base base       = US_BufferSave::readBase( &atomic.db, 12 );
+   atomic.rows["get_buffer_info"]     = { { "guid", "desc", "1", "7.4", "1", "1", "0", 5, 0 } };
+   atomic.rows["get_buffer_revision"] = { { "OK", 77 } };
+   const US_BufferSave::Base base     = US_BufferSave::readBase( &atomic.db, 12 );
    EXPECT_TRUE( base.valid );
    EXPECT_EQ( 5, base.ownerID );
    EXPECT_FALSE( base.isPrivate );
@@ -124,8 +125,8 @@ TEST( BufferSaveBase, IsReadOnlyFromAnAtomicServer )
 
    Script gone;
    gone.atomicServer();
-   gone.rows[ "get_buffer_info" ]     = { { "guid", "desc", "1", "7.4", "1", "1", "0", 5, 1 } };
-   gone.rows[ "get_buffer_revision" ] = { { "NOT_FOUND", QVariant() } };
+   gone.rows["get_buffer_info"]     = { { "guid", "desc", "1", "7.4", "1", "1", "0", 5, 1 } };
+   gone.rows["get_buffer_revision"] = { { "NOT_FOUND", QVariant() } };
    EXPECT_FALSE( US_BufferSave::readBase( &gone.db, 12 ).valid );
 }
 
@@ -186,7 +187,7 @@ TEST_F( BufferSaveDesktop, AServerWithoutTheProceduresKeepsTheLegacyPath )
    Script s;
    s.failing << "buffer_save_capabilities" << "get_bufferID";
 
-   US_Buffer                  buffer = recipe();
+   US_Buffer                   buffer = recipe();
    const US_BufferSave::Report r      = US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr );
 
    EXPECT_TRUE( s.called( "get_bufferID" ) );
@@ -199,22 +200,23 @@ TEST_F( BufferSaveDesktop, ANewBufferIsCreatedPrivateForTheSettingsInvestigator 
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_buffer" ] = { { "SAVED", 31, kGuid, 4 } };
+   s.rows["save_buffer"] = { { "SAVED", 31, kGuid, 4 } };
 
-   US_Buffer                  buffer = recipe();
-   const US_BufferSave::Report r      = US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr, "bbbbbbbb-1111-2222-3333-444444444444" );
+   US_Buffer                   buffer = recipe();
+   const US_BufferSave::Report r =
+      US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr, "bbbbbbbb-1111-2222-3333-444444444444" );
 
    EXPECT_TRUE( r.stored );
    EXPECT_TRUE( r.text.isEmpty() );
    EXPECT_EQ( "31", buffer.bufferID.toStdString() );
    const QStringList call = s.call( "save_buffer" );
    ASSERT_EQ( 5, call.size() );
-   EXPECT_EQ( "bbbbbbbb-1111-2222-3333-444444444444", call[ 2 ].toStdString() );
-   EXPECT_TRUE( IUS_DB2::isNullArgument( call[ 3 ] ) );
+   EXPECT_EQ( "bbbbbbbb-1111-2222-3333-444444444444", call[2].toStdString() );
+   EXPECT_TRUE( IUS_DB2::isNullArgument( call[3] ) );
    const QJsonObject payload = payloadOf( call );
-   EXPECT_EQ( "create", payload[ "intent" ].toString().toStdString() );
-   EXPECT_EQ( 23, payload[ "owner_id" ].toInt() );
-   EXPECT_EQ( 1, payload[ "fields" ].toObject()[ "private" ].toInt() );
+   EXPECT_EQ( "create", payload["intent"].toString().toStdString() );
+   EXPECT_EQ( 23, payload["owner_id"].toInt() );
+   EXPECT_EQ( 1, payload["fields"].toObject()["private"].toInt() );
    EXPECT_FALSE( diskCopy().isEmpty() );
 }
 
@@ -222,13 +224,13 @@ TEST_F( BufferSaveDesktop, TheManualMarkerIsLeftOffTheDescriptionAsBefore )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_buffer" ] = { { "SAVED", 31, kGuid, 4 } };
+   s.rows["save_buffer"] = { { "SAVED", 31, kGuid, 4 } };
 
-   US_Buffer buffer    = recipe();
-   buffer.description  = "Tris and salt  [M]";
+   US_Buffer buffer   = recipe();
+   buffer.description = "Tris and salt  [M]";
    US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr );
 
-   EXPECT_EQ( "Tris and salt", payloadOf( s.call( "save_buffer" ) )[ "fields" ].toObject()[ "description" ].toString().toStdString() );
+   EXPECT_EQ( "Tris and salt", payloadOf( s.call( "save_buffer" ) )["fields"].toObject()["description"].toString().toStdString() );
    EXPECT_EQ( "Tris and salt  [M]", buffer.description.toStdString() );
 }
 
@@ -236,12 +238,12 @@ TEST_F( BufferSaveDesktop, AnEditSendsTheLoadedRevisionAndOnlyWhatChanged )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_buffer" ] = { { "SAVED", 12, kGuid, 78 } };
+   s.rows["save_buffer"] = { { "SAVED", 12, kGuid, 78 } };
 
-   US_Buffer original   = recipe();
-   original.bufferID    = "12";
-   US_Buffer buffer     = original;
-   buffer.pH            = 8.0;
+   US_Buffer original = recipe();
+   original.bufferID  = "12";
+   US_Buffer buffer   = original;
+   buffer.pH          = 8.0;
    US_BufferSave::Base base;
    base.valid     = true;
    base.ownerID   = 5;
@@ -252,11 +254,11 @@ TEST_F( BufferSaveDesktop, AnEditSendsTheLoadedRevisionAndOnlyWhatChanged )
 
    EXPECT_TRUE( r.stored );
    const QStringList call = s.call( "save_buffer" );
-   EXPECT_EQ( "77", call[ 3 ].toStdString() );
+   EXPECT_EQ( "77", call[3].toStdString() );
    const QJsonObject payload = payloadOf( call );
-   EXPECT_EQ( "edit", payload[ "intent" ].toString().toStdString() );
-   EXPECT_EQ( 5, payload[ "owner_id" ].toInt() );
-   EXPECT_EQ( QStringList( { "ph" } ), payload[ "fields" ].toObject().keys() );
+   EXPECT_EQ( "edit", payload["intent"].toString().toStdString() );
+   EXPECT_EQ( 5, payload["owner_id"].toInt() );
+   EXPECT_EQ( QStringList( { "ph" } ), payload["fields"].toObject().keys() );
    EXPECT_EQ( 78u, base.revision );
 }
 
@@ -264,7 +266,7 @@ TEST_F( BufferSaveDesktop, AnEditOfAPublicBufferMakesItPrivateAsBefore )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_buffer" ] = { { "SAVED", 12, kGuid, 78 } };
+   s.rows["save_buffer"] = { { "SAVED", 12, kGuid, 78 } };
 
    US_Buffer original = recipe();
    US_Buffer buffer   = original;
@@ -277,14 +279,14 @@ TEST_F( BufferSaveDesktop, AnEditOfAPublicBufferMakesItPrivateAsBefore )
 
    US_BufferSave::saveForDesktop( &s.db, buffer, &original, &base );
 
-   EXPECT_EQ( 1, payloadOf( s.call( "save_buffer" ) )[ "fields" ].toObject()[ "private" ].toInt() );
+   EXPECT_EQ( 1, payloadOf( s.call( "save_buffer" ) )["fields"].toObject()["private"].toInt() );
 }
 
 TEST_F( BufferSaveDesktop, AStaleEditIsRefusedWithAClearMessageAndWritesNothingElse )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_buffer" ] = { { "STALE_REVISION", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_buffer"] = { { "STALE_REVISION", QVariant(), QVariant(), QVariant() } };
 
    US_Buffer original = recipe();
    US_Buffer buffer   = original;
@@ -306,9 +308,9 @@ TEST_F( BufferSaveDesktop, AnEditWithoutABaseReadsItAndRefusesWhenItCannot )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "get_buffer_info" ]     = { { "guid", "desc", "1", "7.4", "1", "1", "0", 5, 1 } };
-   s.rows[ "get_buffer_revision" ] = { { "OK", 77 } };
-   s.rows[ "save_buffer" ]         = { { "SAVED", 12, kGuid, 78 } };
+   s.rows["get_buffer_info"]     = { { "guid", "desc", "1", "7.4", "1", "1", "0", 5, 1 } };
+   s.rows["get_buffer_revision"] = { { "OK", 77 } };
+   s.rows["save_buffer"]         = { { "SAVED", 12, kGuid, 78 } };
 
    US_Buffer original = recipe();
    US_Buffer buffer   = original;
@@ -316,12 +318,12 @@ TEST_F( BufferSaveDesktop, AnEditWithoutABaseReadsItAndRefusesWhenItCannot )
    US_BufferSave::Base none;
 
    EXPECT_TRUE( US_BufferSave::saveForDesktop( &s.db, buffer, &original, &none ).stored );
-   EXPECT_EQ( "77", s.call( "save_buffer" )[ 3 ].toStdString() );
+   EXPECT_EQ( "77", s.call( "save_buffer" )[3].toStdString() );
 
    Script broken;
    broken.atomicServer();
    broken.failing << "get_buffer_info";
-   US_BufferSave::Base again;
+   US_BufferSave::Base         again;
    const US_BufferSave::Report r = US_BufferSave::saveForDesktop( &broken.db, buffer, &original, &again );
    EXPECT_FALSE( r.stored );
    EXPECT_FALSE( broken.called( "save_buffer" ) );
@@ -333,12 +335,12 @@ TEST_F( BufferSaveDesktop, AnEditThatOnlyChangesTheSpectrumIsNotSentButItsSpectr
    Script s;
    s.atomicServer();
 
-   US_Buffer original = recipe();
-   original.bufferID  = "12";
-   US_Buffer buffer   = original;
-   buffer.extinction[ 280.0 ]       = 1.5;
-   buffer.new_or_changed_spectrum   = true;
-   buffer.replace_spectrum          = false;
+   US_Buffer original             = recipe();
+   original.bufferID              = "12";
+   US_Buffer buffer               = original;
+   buffer.extinction[280.0]       = 1.5;
+   buffer.new_or_changed_spectrum = true;
+   buffer.replace_spectrum        = false;
    US_BufferSave::Base base;
    base.valid   = true;
    base.ownerID = 5;
@@ -355,10 +357,10 @@ TEST_F( BufferSaveDesktop, ARefusalLeavesTheBufferIdAndMakesNoLocalCopy )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_buffer" ] = { { "NOT_PERMITTED", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_buffer"] = { { "NOT_PERMITTED", QVariant(), QVariant(), QVariant() } };
 
-   US_Buffer buffer = recipe();
-   buffer.bufferID  = "-1";
+   US_Buffer buffer              = recipe();
+   buffer.bufferID               = "-1";
    const US_BufferSave::Report r = US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr );
 
    EXPECT_FALSE( r.stored );
@@ -371,8 +373,8 @@ TEST_F( BufferSaveDesktop, ABufferThatFailsValidationIsNotSent )
    Script s;
    s.atomicServer();
 
-   US_Buffer buffer  = recipe();
-   buffer.description = "   ";
+   US_Buffer buffer              = recipe();
+   buffer.description            = "   ";
    const US_BufferSave::Report r = US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr );
 
    EXPECT_FALSE( r.stored );
@@ -397,7 +399,7 @@ TEST_F( BufferSaveDesktop, AnImportSavesThroughTheInImportEntry )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_buffer_in_import" ] = { { "SAVED", 31, kGuid, 4 } };
+   s.rows["save_buffer_in_import"] = { { "SAVED", 31, kGuid, 4 } };
 
    US_Buffer                   buffer = recipe();
    const US_BufferSave::Report r      = US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr, QString(), true );
@@ -407,13 +409,13 @@ TEST_F( BufferSaveDesktop, AnImportSavesThroughTheInImportEntry )
    EXPECT_FALSE( s.called( "save_buffer" ) );
    const QStringList call = s.call( "save_buffer_in_import" );
    ASSERT_EQ( 5, call.size() );
-   EXPECT_EQ( 23, payloadOf( call )[ "owner_id" ].toInt() );
+   EXPECT_EQ( 23, payloadOf( call )["owner_id"].toInt() );
 }
 
 TEST_F( BufferSaveDesktop, AnImportFallsBackToTheLegacyWriterWithoutTheInImportEntry )
 {
    Script s;
-   s.rows[ "buffer_save_capabilities" ] = { { "OK", "save_buffer", 1 } };
+   s.rows["buffer_save_capabilities"] = { { "OK", "save_buffer", 1 } };
    s.failing << "get_bufferID";
 
    US_Buffer buffer = recipe();
@@ -428,7 +430,7 @@ TEST_F( BufferSaveDesktop, ARefusedImportSaveIsNotStored )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_buffer_in_import" ] = { { "TRANSACTION_LOST", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_buffer_in_import"] = { { "TRANSACTION_LOST", QVariant(), QVariant(), QVariant() } };
 
    US_Buffer buffer = recipe();
    EXPECT_FALSE( US_BufferSave::saveForDesktop( &s.db, buffer, nullptr, nullptr, QString(), true ).stored );

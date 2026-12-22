@@ -1,6 +1,7 @@
+//! \file us_buffer_save.cpp
 #include "us_buffer_save.h"
-#include "us_capability.h"
 #include "us_buffer_calc.h"
+#include "us_capability.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -14,67 +15,82 @@
 
 namespace
 {
-   // The text the legacy procedures were given, so the stored values match them
-   QString compressibilityText( double v ) { return QString::number( v, 'e', 4 ); }
-   QString phText( double v )              { return QString::number( v, 'f', 4 ); }
-   QString densityText( double v )         { return QString::number( v, 'f', 6 ); }
-   QString viscosityText( double v )       { return QString::number( v, 'f', 5 ); }
-   QString concentrationText( double v )   { return QString::number( v, 'f', 5 ); }
+// The text the legacy procedures were given, so the stored values match them
+QString compressibilityText( double v )
+{
+   return QString::number( v, 'e', 4 );
+}
+QString phText( double v )
+{
+   return QString::number( v, 'f', 4 );
+}
+QString densityText( double v )
+{
+   return QString::number( v, 'f', 6 );
+}
+QString viscosityText( double v )
+{
+   return QString::number( v, 'f', 5 );
+}
+QString concentrationText( double v )
+{
+   return QString::number( v, 'f', 5 );
+}
 
-   // A FLOAT column stores single precision, so compare at that precision
-   bool sameFloat( double a, double b )
-   {
-      return static_cast<float>( a ) == static_cast<float>( b );
-   }
+// A FLOAT column stores single precision, so compare at that precision
+bool sameFloat( double a, double b )
+{
+   return static_cast<float>( a ) == static_cast<float>( b );
+}
 
-   bool fitsFloat( double v )
-   {
-      return std::isfinite( v ) && std::fabs( v ) <= FLT_MAX;
-   }
+bool fitsFloat( double v )
+{
+   return std::isfinite( v ) && std::fabs( v ) <= FLT_MAX;
+}
 
-   // The database takes decimal text of at most 40 characters
-   bool fitsText( const QString& text )
-   {
-      return text.size() <= 40;
-   }
+// The database takes decimal text of at most 40 characters
+bool fitsText( const QString& text )
+{
+   return text.size() <= 40;
+}
 
-   // Non-ASCII as \u escapes, so the connection charset cannot change the text
-   QString asciiJson( const QByteArray& json )
+// Non-ASCII as \u escapes, so the connection charset cannot change the text
+QString asciiJson( const QByteArray& json )
+{
+   const QString text = QString::fromUtf8( json );
+   QString       out;
+   for ( const QChar c : text )
    {
-      const QString text = QString::fromUtf8( json );
-      QString       out;
-      for ( const QChar c : text )
+      if ( c.unicode() < 0x80 )
       {
-         if ( c.unicode() < 0x80 )
-         {
-            out += c;
-         }
-         else
-         {
-            out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
-         }
+         out += c;
       }
-      return out;
-   }
-
-   // The component ID as an integer the database accepts, or 0
-   int componentNumber( const QString& id )
-   {
-      bool      ok = false;
-      const int n  = id.toInt( &ok );
-      return ok && n >= 1 ? n : 0;
-   }
-
-   // Component ID to concentration of a buffer's list
-   QMap<int, double> concentrations( const US_Buffer& b )
-   {
-      QMap<int, double> map;
-      for ( int ii = 0; ii < b.component.size() && ii < b.concentration.size(); ii++ )
+      else
       {
-         map.insert( componentNumber( b.component[ ii ].componentID ), b.concentration[ ii ] );
+         out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
       }
-      return map;
    }
+   return out;
+}
+
+// The component ID as an integer the database accepts, or 0
+int componentNumber( const QString& id )
+{
+   bool      ok = false;
+   const int n  = id.toInt( &ok );
+   return ok && n >= 1 ? n : 0;
+}
+
+// Component ID to concentration of a buffer's list
+QMap<int, double> concentrations( const US_Buffer& b )
+{
+   QMap<int, double> map;
+   for ( int ii = 0; ii < b.component.size() && ii < b.concentration.size(); ii++ )
+   {
+      map.insert( componentNumber( b.component[ii].componentID ), b.concentration[ii] );
+   }
+   return map;
+}
 } // namespace
 
 US_BufferSave::Status US_BufferSave::statusFromOutcome( const QString& outcome )
@@ -171,14 +187,14 @@ QString US_BufferSave::validate( const Request& request )
    const QMap<int, double> was = edit ? concentrations( *request.stored ) : QMap<int, double>();
    for ( int ii = 0; ii < b.component.size(); ii++ )
    {
-      const double concen = b.concentration[ ii ];
-      const int    id     = componentNumber( b.component[ ii ].componentID );
+      const double concen = b.concentration[ii];
+      const int    id     = componentNumber( b.component[ii].componentID );
       if ( was.contains( id ) && sameFloat( was.value( id ), concen ) )
       {
          continue;
       }
       if ( !std::isfinite( concen ) || concen <= 0.0 || concen > FLT_MAX ||
-           !US_BufferCalc::concentrationInRange( b.component[ ii ], concen ) )
+           !US_BufferCalc::concentrationInRange( b.component[ii], concen ) )
       {
          return QObject::tr( "A concentration is out of range for its component." );
       }
@@ -203,8 +219,8 @@ QString US_BufferSave::buildPayload( const Request& request, bool& changed, QStr
    const bool       create = ( stored == nullptr );
 
    // A recipe's density and viscosity come from its components; a manual buffer keeps the given ones
-   const double density   = b.manual ? b.density : US_BufferCalc::density( b.component, b.concentration );
-   const double viscosity = b.manual ? b.viscosity : US_BufferCalc::viscosity( b.component, b.concentration );
+   const double     density   = b.manual ? b.density : US_BufferCalc::density( b.component, b.concentration );
+   const double     viscosity = b.manual ? b.viscosity : US_BufferCalc::viscosity( b.component, b.concentration );
    if ( !fitsFloat( density ) || !fitsFloat( viscosity ) )
    {
       error = "the density or viscosity of the recipe is not a number in range";
@@ -256,13 +272,13 @@ QString US_BufferSave::buildPayload( const Request& request, bool& changed, QStr
    QSet<int>               now;
    for ( int ii = 0; ii < b.component.size(); ii++ )
    {
-      const int id = componentNumber( b.component[ ii ].componentID );
+      const int id = componentNumber( b.component[ii].componentID );
       now << id;
-      if ( was.contains( id ) && sameFloat( was.value( id ), b.concentration[ ii ] ) )
+      if ( was.contains( id ) && sameFloat( was.value( id ), b.concentration[ii] ) )
       {
          continue;
       }
-      const QString text = concentrationText( b.concentration[ ii ] );
+      const QString text = concentrationText( b.concentration[ii] );
       if ( !fitsText( text ) )
       {
          error = "a concentration is too large to send";
@@ -307,7 +323,7 @@ QString US_BufferSave::buildPayload( const Request& request, bool& changed, QStr
 
 US_BufferSave::Result US_BufferSave::save( IUS_DB2* db, const Request& request )
 {
-   Result result;
+   Result        result;
 
    bool          changed = true;
    QString       error;
@@ -328,11 +344,9 @@ US_BufferSave::Result US_BufferSave::save( IUS_DB2* db, const Request& request )
    }
 
    QStringList q;
-   q << ( request.inImport ? "save_buffer_in_import" : "save_buffer" )
-     << QString::number( contractVersion )
+   q << ( request.inImport ? "save_buffer_in_import" : "save_buffer" ) << QString::number( contractVersion )
      << ( request.requestKey.isEmpty() ? US_Util::new_guid() : request.requestKey )
-     << ( request.stored == nullptr ? IUS_DB2::nullArgument() : QString::number( request.expectedRevision ) )
-     << payload;
+     << ( request.stored == nullptr ? IUS_DB2::nullArgument() : QString::number( request.expectedRevision ) ) << payload;
 
    db->resultQuery( q );
 
@@ -408,7 +422,8 @@ US_BufferSave::Status US_BufferSave::readRevision( IUS_DB2* db, int bufferID, qu
 
 US_BufferSave::Mode US_BufferSave::modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( "save_buffer", contractVersion ) } ) ? Atomic : Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_buffer", contractVersion ) } ) ? Atomic
+                                                                                                                   : Legacy;
 }
 
 US_BufferSave::Mode US_BufferSave::chooseMode( IUS_DB2* db )
@@ -416,41 +431,47 @@ US_BufferSave::Mode US_BufferSave::chooseMode( IUS_DB2* db )
    return US_Capability::query( db, "buffer_save_capabilities", { Operation( "save_buffer", contractVersion ) } ) ? Atomic : Legacy;
 }
 
-US_BufferSave::Mode US_BufferSave::modeFromImportCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations )
+US_BufferSave::Mode US_BufferSave::modeFromImportCapabilities( bool                    queried,
+                                                               const QString&          outcome,
+                                                               const QList<Operation>& operations )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( "save_buffer_in_import", contractVersion ) } ) ? Atomic : Legacy;
+   return queried && US_Capability::offers( outcome, operations, { Operation( "save_buffer_in_import", contractVersion ) } )
+             ? Atomic
+             : Legacy;
 }
 
 US_BufferSave::Mode US_BufferSave::chooseImportMode( IUS_DB2* db )
 {
-   return US_Capability::query( db, "buffer_save_capabilities", { Operation( "save_buffer_in_import", contractVersion ) } ) ? Atomic : Legacy;
+   return US_Capability::query( db, "buffer_save_capabilities", { Operation( "save_buffer_in_import", contractVersion ) } )
+             ? Atomic
+             : Legacy;
 }
 
 namespace
 {
-   US_BufferSave::Base readStored( IUS_DB2* db, int bufferID )
+US_BufferSave::Base readStored( IUS_DB2* db, int bufferID )
+{
+   US_BufferSave::Base base;
+
+   db->query( QStringList{ "get_buffer_info", QString::number( bufferID ) } );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
    {
-      US_BufferSave::Base base;
-
-      db->query( QStringList{ "get_buffer_info", QString::number( bufferID ) } );
-      if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
-      {
-         return base;
-      }
-      base.ownerID   = db->value( 7 ).toInt();
-      base.isPrivate = db->value( 8 ).toInt() != 0;
-
-      base.valid = US_BufferSave::readRevision( db, bufferID, base.revision ) == US_BufferSave::Saved && base.ownerID > 0;
       return base;
    }
+   base.ownerID   = db->value( 7 ).toInt();
+   base.isPrivate = db->value( 8 ).toInt() != 0;
 
-   US_BufferSave::Report failure( const QString& text )
-   {
-      US_BufferSave::Report report;
-      report.title = QObject::tr( "DB Buffer Write Error" );
-      report.text  = text;
-      return report;
-   }
+   base.valid = US_BufferSave::readRevision( db, bufferID, base.revision ) == US_BufferSave::Saved && base.ownerID > 0;
+   return base;
+}
+
+US_BufferSave::Report failure( const QString& text )
+{
+   US_BufferSave::Report report;
+   report.title = QObject::tr( "DB Buffer Write Error" );
+   report.text  = text;
+   return report;
+}
 } // namespace
 
 US_BufferSave::Base US_BufferSave::readBase( IUS_DB2* db, int bufferID )
@@ -575,7 +596,7 @@ US_BufferSave::Report US_BufferSave::saveForDesktop( IUS_DB2*         db,
             *base = fresh;
          }
       }
-      const Base& use         = ( base != nullptr ) ? *base : fresh;
+      const Base& use          = ( base != nullptr ) ? *base : fresh;
       request.ownerID          = use.ownerID;
       request.storedPrivate    = use.isPrivate;
       request.expectedRevision = use.revision;
