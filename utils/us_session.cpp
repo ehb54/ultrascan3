@@ -507,8 +507,8 @@ bool US_Session::signOut()
    }
    // A changed preference must not redirect logout to a different account.
    const bool ended = ( active ? active : securityProvider() )->signOut();
-   lock();
-   return ended && !isUnlocked();
+   const bool cleared = lock();
+   return ended && cleared;
 }
 
 QString US_Session::profileConfigurationError( const QStringList& profile )
