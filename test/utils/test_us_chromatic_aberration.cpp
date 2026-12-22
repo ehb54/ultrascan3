@@ -105,3 +105,20 @@ TEST( ChromaticAberration, BlankAndStarterProfilesPreserveOriginalPrecision )
       EXPECT_EQ( data[0].xvalues[1], 6.500003 );
    }
 }
+
+TEST( ChromaticAberration, WavelengthScansKeepTheirWavelengthAxis )
+{
+   US_ChromaticAberration profile;
+   QString                error;
+   ASSERT_TRUE( profile.loadFile( calibration().join( "\n" ), error ) );
+   for ( double position : { 6000.0, 249.0 } )
+   {
+      auto wi    = scanAt( position );
+      wi.type[0] = 'W';
+      wi.xvalues = { 240.0, 250.0, 260.0 };
+      QVector<US_DataIO::RawData> data{ wi, scanAt( 249 ) };
+      EXPECT_TRUE( profile.apply( data, error ) );
+      EXPECT_EQ( data[0].xvalues, wi.xvalues );
+      EXPECT_NEAR( data[1].xvalues[0], 5.998, 1e-10 );
+   }
+}
