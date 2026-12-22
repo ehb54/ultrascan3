@@ -351,6 +351,15 @@ void US_ExperimentMain::exclude_used_instruments( QStringList & occupied_instrum
   //and re-init epanGeneral:
   epanGeneral -> initPanel();
 
+  if ( !isOperatorAny && permit_lookup_failed )
+  {
+     // The failure was already reported; do not claim there is no permit
+     emit close_expsetup_msg();
+     reset();
+     emit back_to_initAutoflow();
+     return;
+  }
+
   if ( !isOperatorAny )
     {
       emit close_expsetup_msg();
@@ -1712,30 +1721,7 @@ US_ExperGuiRotor::US_ExperGuiRotor( QWidget* topw )
                 panel->addLayout( revOperGMPRunGrid );
                 panel->addStretch();
 
-                std::unique_ptr<IUS_DB2> dbP = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
-                if ( dbP != NULL )
-                {
-                   // On a failed read the lab list stays empty
-                   const US_Rotor::Status labStatus =
-                      ( dbP->lastErrno() == US_DB2::OK ) ? US_Rotor::readLabsDB( labs, dbP.get(), true ) : US_Rotor::MISC_ERROR;
-                   if ( labStatus != US_Rotor::ROTOR_OK && labStatus != US_Rotor::NOT_FOUND )
-                   {
-                      QMessageBox::warning(
-                         this, tr( "Database Problem" ), tr( "Could not read the labs from the database:\n" ) + dbP->lastError() );
-                   }
-                }
-                else
-                {
-                   US_Rotor::readLabsDisk( labs );
-                }
-
-                for ( int ii = 0; ii < labs.count(); ii++ )
-                {
-                   sl_labs << QString::number( labs[ii].ID ) + ": " + labs[ii].name;
-                }
-
-                cb_lab->clear();
-                cb_lab->addItems( sl_labs );
+                loadLabs();
 
                 connect( cb_lab, qOverload<int>( &QComboBox::activated ), this, &US_ExperGuiRotor::changeLab );
                 connect( cb_rotor, qOverload<int>( &QComboBox::activated ), this, &US_ExperGuiRotor::changeRotor );
@@ -2889,6 +2875,50 @@ void US_ExperGuiRotor::setFirstLab( void )
   savePanel();
 }
 
+// Read the lab list from the current data source into the lab combo box
+void US_ExperGuiRotor::loadLabs( void )
+{
+   std::unique_ptr<IUS_DB2> dbP = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
+
+   labs.clear();
+
+   if ( dbP != nullptr )
+   {
+      // On a failed read the lab list stays empty
+      const US_Rotor::Status labStatus =
+         ( dbP->lastErrno() == US_DB2::OK ) ? US_Rotor::readLabsDB( labs, dbP.get(), true ) : US_Rotor::MISC_ERROR;
+      if ( labStatus != US_Rotor::ROTOR_OK && labStatus != US_Rotor::NOT_FOUND )
+      {
+         warnLookupFailed( tr( "labs" ), dbP->lastError() );
+      }
+   }
+   else
+   {
+      US_Rotor::readLabsDisk( labs );
+   }
+
+   sl_labs.clear();
+   for ( int ii = 0; ii < labs.count(); ii++ )
+   {
+      sl_labs << QString::number( labs[ii].ID ) + ": " + labs[ii].name;
+   }
+
+   cb_lab->clear();
+   cb_lab->addItems( sl_labs );
+}
+
+// Report a failed database lookup and say how to recover
+void US_ExperGuiRotor::warnLookupFailed( const QString& what, const QString& error )
+{
+   QMessageBox::warning( this,
+                         tr( "Database Problem" ),
+                         tr( "Could not read the %1 from the database:\n%2\n\n"
+                             "Check the connection and that the database has the current stored "
+                             "procedures (us3_sql pull request 33), then leave this tab and open it "
+                             "again to retry." )
+                            .arg( what, error ) );
+}
+
 // Slot for change in Lab selection
 void US_ExperGuiRotor::changeLab( int ndx )
 {
@@ -2904,6 +2934,8 @@ DbgLv(1) << "EGR: chgLab labID desc" << labID << descr;
    rotors .clear();
 
    std::unique_ptr<IUS_DB2> dbP = ( sibSValue( "general", "dbdisk" ) == "DB" ) ? US_DBProvider::open() : nullptr;
+   // Read now: later queries replace this status
+   const bool               connected = ( dbP != nullptr ) && dbP->lastErrno() == US_DB2::OK;
    if ( dbP != NULL )
    {
       US_Rotor::readAbstractRotorsDB( arotors, dbP.get() );
@@ -2943,9 +2975,13 @@ DbgLv(1) << "EGR: chgLab   rot_ent" << rot_ent << "rndx" << rndx;
 
    //ALEXEY identify instruments & operators, fill Gui elements
    US_Rotor::Lab lab_selected;
-   if ( dbP )
+   if ( dbP && cb_lab->count() > 0 )
    {
-      lab_selected.readDB( labID, dbP.get(), true ); // active operators only
+      // active operators only; a failed read leaves the lab empty
+      if ( !connected || lab_selected.readDB( labID, dbP.get(), true ) != US_Rotor::ROTOR_OK )
+      {
+         warnLookupFailed( tr( "instruments and operators" ), dbP->lastError() );
+      }
    }
    instruments = lab_selected.instruments;   //ALEXEY: operators (per instrument) are read here
 
@@ -3026,6 +3062,10 @@ void US_ExperGuiRotor::changeOptima( int ndx )
    QString coptima     = cb_optima->currentText();
    QString descr       = coptima.section( ":", 1, 1 ).simplified();
 
+   // Keep nothing from the previous instrument if there is no match
+   currentInstrument = US_Rotor::Instrument();
+   mainw->currentInstrument.clear();
+
    for ( int ii = 0; ii < instruments.size(); ii++ )
    {
       QString name = instruments[ii].name.trimmed();
@@ -3089,6 +3129,7 @@ void US_ExperGuiRotor::changeOptima( int ndx )
    }
    cb_operator->clear();
    cb_operator->addItems( sl_operators );
+   setEnabledDisabledAddToORASME();
 
    //compare old and new operator lists
    if ( sl_operators.contains( currentOperator ) )

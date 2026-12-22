@@ -2123,7 +2123,7 @@ void US_eSignaturesGMP::selectGMPRun( void )
   set_revOper_panel_gui();
 
   //Enable button to change/set assigned oper(s) / rev(s)
-  pb_add_oper    -> setEnabled( true );
+  pb_add_oper->setEnabled( cb_choose_operator->count() > 0 );
   pb_remove_oper -> setEnabled( true );
   setUnset_AddRemove_RevAppr_bttn( "Reviewer" );
   setUnset_AddRemove_RevAppr_bttn( "Approver" );
@@ -2216,7 +2216,6 @@ void US_eSignaturesGMP::selectGMPRun_sa( void )
   gmp_run_details = read_autoflow_record( autoflowID, "HISTORY" );   //<== TODO: autoflowHistory should be read!!
 
   //Enable button to change/set assigned oper(s) / rev(s)
-  pb_add_oper    -> setEnabled( true );
   pb_remove_oper -> setEnabled( true );
   setUnset_AddRemove_RevAppr_bttn( "Reviewer" );
   setUnset_AddRemove_RevAppr_bttn( "Approver" );
@@ -2246,7 +2245,8 @@ void US_eSignaturesGMP::reset_set_revOper_panel( void )
   gmp_run_details   .clear();
   eSign_details     .clear();
   isEsignRecord     = false;
-  
+
+  pb_add_oper->setEnabled( false );
   pb_set_operRev -> setEnabled( false );
 }
 
@@ -2360,9 +2360,9 @@ void US_eSignaturesGMP::set_revOper_panel_gui_sa( void )
     }
   else
     {
-      pb_add_oper -> setEnabled( true );
-      pb_remove_oper -> setEnabled( true );
-      cb_choose_operator -> setEnabled( true );
+       pb_add_oper->setEnabled( cb_choose_operator->count() > 0 );
+       pb_remove_oper->setEnabled( true );
+       cb_choose_operator->setEnabled( true );
     }
   if ( reviewers_info. contains("completed") && reviewers_info["completed"] == "YES" )
     {
@@ -2879,7 +2879,7 @@ QStringList US_eSignaturesGMP::read_operators( QString optima_id )
   
   //Get operators for this instrID:
   QStringList qry;
-  qry << "get_operator_names" << optima_id;
+  qry << "get_operator_names_active" << optima_id; // activated && enabled only
   db->query( qry );
 
   if ( db->lastErrno() == US_DB2::OK )
@@ -2893,6 +2893,16 @@ QStringList US_eSignaturesGMP::read_operators( QString optima_id )
 	  
 	  instr_opers << QString::number(ID) + ". " + lname + ", " + fname;
 	}
+    }
+
+    else if ( db->lastErrno() != US_DB2::NOROWS )
+    {
+       QMessageBox::warning( this,
+                             tr( "Database Problem" ),
+                             tr( "Could not read the operators:\n%1\n\n"
+                                 "Check that the database has the current stored procedures "
+                                 "(us3_sql pull request 33), then select the run again to retry." )
+                                .arg( db->lastError() ) );
     }
 
   return instr_opers;

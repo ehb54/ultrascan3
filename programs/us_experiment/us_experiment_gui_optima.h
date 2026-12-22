@@ -298,6 +298,8 @@ class US_ExperGuiRotor : public US_WidgetsDialog
       
    private slots:
       void changeLab  ( int );     // Slot for change in lab
+      void                       loadLabs( void );
+      void                       warnLookupFailed( const QString&, const QString& );
       void changeRotor( int );     // Slot for change in rotor
       void changeCalib( int );     // Slot for change in calibration
 
@@ -1184,6 +1186,7 @@ class US_ExperimentMain : public US_Widgets
       QStringList instruments_in_use;
       QStringList instruments_no_permit;
       bool isOperatorAny;
+      bool                                            permit_lookup_failed = false; //!< operator permits could not be read
 
       int tabHeight;
       int buttLHeight;

@@ -44,8 +44,12 @@ US_Rotor::Status US_Rotor::readLabsDB( QVector<US_Rotor::Lab>& labList, IUS_DB2*
    labList = labs;
 
    // Since we're not really editing labs, let's just copy
-   // the information to disk directly
-   saveLabsDisk( labList );
+   // the information to disk directly. labs.xml is shared with the hardware
+   // editors and disk mode, so a filtered list is never written to it.
+   if ( !activeOperatorsOnly )
+   {
+      saveLabsDisk( labList );
+   }
 
    return ROTOR_OK;
 }

@@ -692,6 +692,8 @@ DbgLv(1) << "mainw->automode" << mainw->automode;
   
    int inv_lev    = US_Settings::us_inv_level();
 
+   mainw->instruments_no_permit.clear();
+
    if ( inv_lev < 3 && mainw->automode )
      {
        mainw->isOperatorAny = false;
@@ -813,9 +815,10 @@ void US_ExperGuiGeneral::check_user_level()
        // 	 {  // Must read lab/instrument/operator info one time
        auto db = US_DBProvider::open();
 
-       if ( db->lastErrno() != US_DB2::OK )
+       mainw->permit_lookup_failed = ( db->lastErrno() != US_DB2::OK );
+       if ( mainw->permit_lookup_failed )
        {
-          QMessageBox::information( this, tr( "Error" ), tr( "Error making the DB connection.\n" ) );
+          QMessageBox::information( this, tr( "Error" ), tr( "Error making the DB connection.\n" ) + db->lastError() );
        }
 
        QVector<US_Rotor::Lab> lablist;
@@ -824,8 +827,13 @@ void US_ExperGuiGeneral::check_user_level()
           const US_Rotor::Status labStatus = US_Rotor::readLabsDB( lablist, db.get(), true ); // active operators only
           if ( labStatus != US_Rotor::ROTOR_OK && labStatus != US_Rotor::NOT_FOUND )
           {
-             QMessageBox::warning(
-                this, tr( "Database Problem" ), tr( "Could not read the labs from the database:\n" ) + db->lastError() );
+             mainw->permit_lookup_failed = true;
+             QMessageBox::warning( this,
+                                   tr( "Database Problem" ),
+                                   tr( "Could not check your operator permissions:\n%1\n\n"
+                                       "Check the connection and that the database has the current stored "
+                                       "procedures (us3_sql pull request 33), then try again." )
+                                      .arg( db->lastError() ) );
           }
        }
 
@@ -1101,6 +1109,19 @@ void US_ExperGuiRotor::initPanel()
      mainw->global_reset = false;
    qDebug() << "GLOBAL RESET: " << mainw->global_reset;
 
+   // An empty instrument list may follow a failed read: read again
+   if ( sibSValue( "general", "dbdisk" ) == "DB" && cb_optima->count() == 0 )
+   {
+      const bool save_fti = first_time_init;
+      first_time_init     = true;
+      if ( labs.isEmpty() )
+      {
+         loadLabs();
+      }
+      changeLab( qMax( cb_lab->currentIndex(), 0 ) );
+      first_time_init = save_fti;
+   }
+
    // Populate GUI settings from protocol controls
    bool was_changed     = changed;       // Save changed state
 DbgLv(1) << "EGRo: inP: was_changed" << was_changed;
@@ -1310,6 +1331,18 @@ void US_ExperGuiRotor::init_grevs( void )
   qDebug() << "init_invs(), query --  " << query;
   db->query( query );
 
+  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
+  {
+     warnLookupFailed( tr( "reviewers" ), db->lastError() );
+     return;
+  }
+
+  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
+  {
+     warnLookupFailed( tr( "reviewers" ), db->lastError() );
+     return;
+  }
+
   while ( db->next() )
   {
      int     g_invID     = db->value( 0 ).toInt();
@@ -1340,6 +1373,18 @@ void US_ExperGuiRotor::init_gapprs( void )
   qDebug() << "init_apprs(), query --  " << query;
   db->query( query );
 
+  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
+  {
+     warnLookupFailed( tr( "approvers" ), db->lastError() );
+     return;
+  }
+
+  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
+  {
+     warnLookupFailed( tr( "approvers" ), db->lastError() );
+     return;
+  }
+
   while ( db->next() )
   {
      int     g_invID     = db->value( 0 ).toInt();
@@ -1369,6 +1414,12 @@ void US_ExperGuiRotor::init_gsmes( void )
   query << "get_people_gsme" << "%" + QString( "" ) + "%";
   qDebug() << "init_smes(), query --  " << query;
   db->query( query );
+
+  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
+  {
+     warnLookupFailed( tr( "SMEs" ), db->lastError() );
+     return;
+  }
 
   while ( db->next() )
   {
