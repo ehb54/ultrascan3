@@ -9,6 +9,12 @@
 
 // Hold data read in and selected from a raw XPN data directory
 US_XpnData::US_XpnData( ) {
+   // clear() maps the counts, so every count it maps is set first
+   is_raw    = false;
+   is_absorb = false;
+   is_mwl    = false;
+   ntscan    = 0;
+   etimoff   = 0;
    clear();                // Clear internal vectors
 
    dbg_level    = US_Settings::us_debug();
@@ -19,9 +25,7 @@ US_XpnData::US_XpnData( ) {
    dbuser       = QString( "aucuser" );
    dbpasw       = QString( "badpasswd" );
    fnzstx       = 0;
-   etimoff      = 0;
    sctype       = 1;
-   ntscan       = 0;
    runType      = "RI";
 DbgLv(0) << "XpDa: dbg_level" << dbg_level;
 }
@@ -1893,6 +1897,7 @@ DbgLv(1) << "XpDa:LdMw: cur_dir" << cur_dir;
    cellchans  .clear();
    ccdescs    .clear();
    triples    .clear();
+   trnodes.clear(); // Export names files from triples when empty
    fnames     .clear();
 
    for ( int trx = 0; trx < nfile; trx++ )
@@ -2024,6 +2029,13 @@ void US_XpnData::clear()
    npointt    = 0;
    slambda    = 0;
    elambda    = 0;
+   ntsrow     = 0;
+   arows      = 0;
+   frows      = 0;
+   irows      = 0;
+   wrows      = 0;
+   sstintv    = 0;
+   issintv    = 0;
 
    mapCounts();
 }
@@ -2162,7 +2174,7 @@ QDateTime time10=QDateTime::currentDateTime();
             scan.nz_stddev    = false;
             int npoint        = csdrec.rads->count();
             int nbytei        = ( npoint + 7 ) / 8;
-            QByteArray interpo( nbytei, '\255' );
+            QByteArray interpo( nbytei, '\xff' ); // every reading is flagged
             scan.interpolated = interpo;
 
 if(scx<3 || (scx+4)>nscnn)
@@ -2279,7 +2291,7 @@ time10=QDateTime::currentDateTime();
 
    // Set up the interpolated byte array (all one bits)
    int    nbytei   = ( npoint + 7 ) / 8;
-   QByteArray interpo( nbytei, '\255' );
+   QByteArray interpo( nbytei, '\xff' ); // every reading is flagged
 
    // Rebuild the raw data set for each triple
    int    ccx      = 0;
@@ -2603,108 +2615,120 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
 DbgLv(1) << "expA:   ntimes ntssda" << ntimes << ntssda
  << "e_utime e_stime" << e_utime << e_stime;
 
-   // If last scan time beyond last sysstat time, reload System Status
-   if ( e_utime > e_stime )
-   {
-      int idRun         = tSydata[ 0 ].runId;
-      tSydata.clear();
-      scan_xpndata( idRun, 'S' );
-      ntssda            = tSydata.count();
-      e_stime           = ntssda > 0 ? tSydata[ ntssda - 1 ].exptime : 0.0;
-DbgLv(1) << "expA:    UPDATED ntssda" << ntssda << "e_stime" << e_stime << "idRun" << idRun;
-   }
+// If last scan time beyond last sysstat time, reload System Status;
+//  with no System Status rows (data loaded from files) the scans alone
+//  define the time state
+if ( e_utime > e_stime && ntssda > 0 )
+{
+   int idRun = tSydata[0].runId;
+   tSydata.clear();
+   scan_xpndata( idRun, 'S' );
+   ntssda  = tSydata.count();
+   e_stime = ntssda > 0 ? tSydata[ntssda - 1].exptime : 0.0;
+   DbgLv( 1 ) << "expA:    UPDATED ntssda" << ntssda << "e_stime" << e_stime << "idRun" << idRun;
+}
 //*DEBUG*
-QVector< double > xv_scn;
-QVector< double > yv_scn;
-QVector< double > xv_tms;
-QVector< double > yv_tms;
-double utime1=scans[0].seconds;
-double uomgt1=scans[0].omega2t;
-double utime2=scans[ntimes-1].seconds;
-double uomgt2=scans[ntimes-1].omega2t;
-double avgrpm=0.0;
-for (int jj=0; jj<ntimes; jj++)
+if ( ntimes > 0 && ntssda > 0 )
 {
- avgrpm += scans[jj].rpm;
- xv_scn << scans[jj].seconds;
- yv_scn << scans[jj].omega2t;
+   QVector<double> xv_scn;
+   QVector<double> yv_scn;
+   QVector<double> xv_tms;
+   QVector<double> yv_tms;
+   double          utime1 = scans[0].seconds;
+   double          uomgt1 = scans[0].omega2t;
+   double          utime2 = scans[ntimes - 1].seconds;
+   double          uomgt2 = scans[ntimes - 1].omega2t;
+   double          avgrpm = 0.0;
+   for ( int jj = 0; jj < ntimes; jj++ )
+   {
+      avgrpm += scans[jj].rpm;
+      xv_scn << scans[jj].seconds;
+      yv_scn << scans[jj].omega2t;
+   }
+   avgrpm /= (double) ntimes;
+   double delta_t = utime2 - utime1;
+   double delta_o = uomgt2 - uomgt1;
+   double cdelt_o = sq( avgrpm * M_PI / 30. ) * delta_t;
+   DbgLv( 1 ) << "expA:DLT:SCN: time1 time2" << utime1 << utime2;
+   DbgLv( 1 ) << "expA:DLT:SCN: omgt1 omgt2" << uomgt1 << uomgt2;
+   DbgLv( 1 ) << "expA:DLT:SCN: delta-t delta-o" << delta_t << delta_o;
+   DbgLv( 1 ) << "expA:DLT:SCN: avgrpm cdelt-o" << avgrpm << cdelt_o;
+   int jutime1 = (int) utime1;
+   int jutime2 = (int) utime2;
+   int jt1     = 0;
+   int jt2     = 0;
+   for ( int jj = 0; jj < ntssda; jj++ )
+   {
+      int jtime = tSydata[jj].exptime + etimoff;
+      if ( jtime < jutime1 )
+      {
+         continue;
+      }
+      if ( jtime >= jutime2 )
+      {
+         jt2 = jj;
+         break;
+      }
+      else if ( jt1 == 0 )
+      {
+         jt1 = jj;
+      }
+   }
+   double stime1 = tSydata[jt1].exptime + etimoff;
+   double stime2 = tSydata[jt2].exptime + etimoff;
+   double somgt1 = tSydata[jt1].omgSqT;
+   double somgt2 = tSydata[jt2].omgSqT;
+   avgrpm        = 0.0;
+   for ( int jj = jt1; jj <= jt2; jj++ )
+   {
+      avgrpm += tSydata[jj].speed;
+      xv_tms << tSydata[jj].exptime + etimoff;
+      yv_tms << tSydata[jj].omgSqT;
+   }
+   avgrpm /= (double) ( jt2 - jt1 + 1 );
+   delta_t = stime2 - stime1;
+   delta_o = somgt2 - somgt1;
+   cdelt_o = sq( avgrpm * M_PI / 30. ) * delta_t;
+   DbgLv( 1 ) << "expA:DLT:TMS: time1 time2" << stime1 << stime2;
+   DbgLv( 1 ) << "expA:DLT:TMS: omgt1 omgt2" << somgt1 << somgt2;
+   DbgLv( 1 ) << "expA:DLT:TMS: delta-t delta-o" << delta_t << delta_o;
+   DbgLv( 1 ) << "expA:DLT:TMS: avgrpm cdelt-o" << avgrpm << cdelt_o;
+   double* xa_scn = xv_scn.data();
+   double* ya_scn = yv_scn.data();
+   double* xa_tms = xv_tms.data();
+   double* ya_tms = yv_tms.data();
+   double  slope_s, slope_t, icept_s, icept_t;
+   double  sigma_s, sigma_t, corre_s, corre_t;
+   int     nscnp = xv_scn.count();
+   int     ntmsp = xv_tms.count();
+   US_Math2::linefit( &xa_scn, &ya_scn, &slope_s, &icept_s, &sigma_s, &corre_s, nscnp );
+   US_Math2::linefit( &xa_tms, &ya_tms, &slope_t, &icept_t, &sigma_t, &corre_t, ntmsp );
+   DbgLv( 1 ) << "expA:DLT:SCN: npoint" << nscnp << "x1,y1,x2,y2" << xa_scn[0] << ya_scn[0] << xa_scn[nscnp - 1]
+              << ya_scn[nscnp - 1];
+   DbgLv( 1 ) << "expA:DLT:TMS: npoint" << ntmsp << "x1,y1,x2,y2" << xa_tms[0] << ya_tms[0] << xa_tms[ntmsp - 1]
+              << ya_tms[ntmsp - 1];
+   DbgLv( 1 ) << "expA:DLT:SCN:  slope" << slope_s << "intercept" << icept_s;
+   DbgLv( 1 ) << "expA:DLT:TMS:  slope" << slope_t << "intercept" << icept_t;
+   DbgLv( 1 ) << "expA:DLT:SCN:   stddev" << sigma_s << "correlation" << corre_s;
+   DbgLv( 1 ) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
+   US_Math2::linefit( &ya_scn, &xa_scn, &slope_s, &icept_s, &sigma_s, &corre_s, nscnp );
+   US_Math2::linefit( &ya_tms, &xa_tms, &slope_t, &icept_t, &sigma_t, &corre_t, ntmsp );
+   DbgLv( 1 ) << "expA:DLT:SCN: npoint" << nscnp << "x1,y1,x2,y2" << ya_scn[0] << xa_scn[0] << ya_scn[nscnp - 1]
+              << xa_scn[nscnp - 1];
+   DbgLv( 1 ) << "expA:DLT:TMS: npoint" << ntmsp << "x1,y1,x2,y2" << ya_tms[0] << xa_tms[0] << ya_tms[ntmsp - 1]
+              << xa_tms[ntmsp - 1];
+   DbgLv( 1 ) << "expA:DLT:SCN:  slope" << slope_s << "intercept" << icept_s;
+   DbgLv( 1 ) << "expA:DLT:TMS:  slope" << slope_t << "intercept" << icept_t;
+   DbgLv( 1 ) << "expA:DLT:SCN:   stddev" << sigma_s << "correlation" << corre_s;
+   DbgLv( 1 ) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
 }
-avgrpm /= (double)ntimes;
-double delta_t = utime2 - utime1;
-double delta_o = uomgt2 - uomgt1;
-double cdelt_o = sq( avgrpm * M_PI / 30. ) * delta_t;
-DbgLv(1) << "expA:DLT:SCN: time1 time2" << utime1 << utime2;
-DbgLv(1) << "expA:DLT:SCN: omgt1 omgt2" << uomgt1 << uomgt2;
-DbgLv(1) << "expA:DLT:SCN: delta-t delta-o" << delta_t << delta_o;
-DbgLv(1) << "expA:DLT:SCN: avgrpm cdelt-o" << avgrpm << cdelt_o;
-int jutime1=(int)utime1;
-int jutime2=(int)utime2;
-int jt1=0;
-int jt2=0;
-for ( int jj = 0; jj<ntssda; jj++ )
-{
- int jtime=tSydata[jj].exptime+etimoff;
- if ( jtime < jutime1 ) continue;
- if ( jtime >= jutime2 )
- {
-  jt2 = jj;
-  break;
- }
- else if ( jt1 == 0 )
- {
-  jt1 = jj;
- }
-}
-double stime1=tSydata[jt1].exptime+etimoff;
-double stime2=tSydata[jt2].exptime+etimoff;
-double somgt1=tSydata[jt1].omgSqT;
-double somgt2=tSydata[jt2].omgSqT;
-avgrpm=0.0;
-for (int jj=jt1; jj<=jt2; jj++)
-{
- avgrpm += tSydata[jj].speed;
- xv_tms << tSydata[jj].exptime+etimoff;
- yv_tms << tSydata[jj].omgSqT;
-}
-avgrpm /= (double)(jt2-jt1+1);
-delta_t = stime2 - stime1;
-delta_o = somgt2 - somgt1;
-cdelt_o = sq( avgrpm * M_PI / 30. ) * delta_t;
-DbgLv(1) << "expA:DLT:TMS: time1 time2" << stime1 << stime2;
-DbgLv(1) << "expA:DLT:TMS: omgt1 omgt2" << somgt1 << somgt2;
-DbgLv(1) << "expA:DLT:TMS: delta-t delta-o" << delta_t << delta_o;
-DbgLv(1) << "expA:DLT:TMS: avgrpm cdelt-o" << avgrpm << cdelt_o;
-double* xa_scn = xv_scn.data();
-double* ya_scn = yv_scn.data();
-double* xa_tms = xv_tms.data();
-double* ya_tms = yv_tms.data();
-double slope_s, slope_t, icept_s, icept_t;
-double sigma_s, sigma_t, corre_s, corre_t;
-int nscnp = xv_scn.count();
-int ntmsp = xv_tms.count();
-US_Math2::linefit( &xa_scn, &ya_scn, &slope_s, &icept_s, &sigma_s, &corre_s, nscnp );
-US_Math2::linefit( &xa_tms, &ya_tms, &slope_t, &icept_t, &sigma_t, &corre_t, ntmsp );
-DbgLv(1) << "expA:DLT:SCN: npoint" << nscnp << "x1,y1,x2,y2" << xa_scn[0] << ya_scn[0] << xa_scn[nscnp-1] << ya_scn[nscnp-1];
-DbgLv(1) << "expA:DLT:TMS: npoint" << ntmsp << "x1,y1,x2,y2" << xa_tms[0] << ya_tms[0] << xa_tms[ntmsp-1] << ya_tms[ntmsp-1];
-DbgLv(1) << "expA:DLT:SCN:  slope" << slope_s << "intercept" << icept_s;
-DbgLv(1) << "expA:DLT:TMS:  slope" << slope_t << "intercept" << icept_t;
-DbgLv(1) << "expA:DLT:SCN:   stddev" << sigma_s << "correlation" << corre_s;
-DbgLv(1) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
-US_Math2::linefit( &ya_scn, &xa_scn, &slope_s, &icept_s, &sigma_s, &corre_s, nscnp );
-US_Math2::linefit( &ya_tms, &xa_tms, &slope_t, &icept_t, &sigma_t, &corre_t, ntmsp );
-DbgLv(1) << "expA:DLT:SCN: npoint" << nscnp << "x1,y1,x2,y2" << ya_scn[0] << xa_scn[0] << ya_scn[nscnp-1] << xa_scn[nscnp-1];
-DbgLv(1) << "expA:DLT:TMS: npoint" << ntmsp << "x1,y1,x2,y2" << ya_tms[0] << xa_tms[0] << ya_tms[ntmsp-1] << xa_tms[ntmsp-1];
-DbgLv(1) << "expA:DLT:SCN:  slope" << slope_s << "intercept" << icept_s;
-DbgLv(1) << "expA:DLT:TMS:  slope" << slope_t << "intercept" << icept_t;
-DbgLv(1) << "expA:DLT:SCN:   stddev" << sigma_s << "correlation" << corre_s;
-DbgLv(1) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
 //*DEBUG*
 
    tsobj.open_write_data( tspath );      // Initialize TMST creation
 
    tsobj.set_keys( fkeys, ffmts );       // Define keys and formats
 
-   if ( ntssda < ntimes )
+   if ( ntssda < ntimes || ntssda == 0 )
    {
 DbgLv(1) << "expA: ntimes" << ntimes << "tspath" << tspath;
       for ( int ii = 0;  ii < ntimes; ii++ )
@@ -3034,108 +3058,120 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
 DbgLv(1) << "expA:   ntimes ntssda" << ntimes << ntssda
  << "e_utime e_stime" << e_utime << e_stime;
 
-   // If last scan time beyond last sysstat time, reload System Status
-   if ( e_utime > e_stime )
-   {
-      int idRun         = tSydata[ 0 ].runId;
-      tSydata.clear();
-      scan_xpndata( idRun, 'S' );
-      ntssda            = tSydata.count();
-      e_stime           = ntssda > 0 ? tSydata[ ntssda - 1 ].exptime : 0.0;
-DbgLv(1) << "expA:    UPDATED ntssda" << ntssda << "e_stime" << e_stime << "idRun" << idRun;
-   }
+// If last scan time beyond last sysstat time, reload System Status;
+//  with no System Status rows (data loaded from files) the scans alone
+//  define the time state
+if ( e_utime > e_stime && ntssda > 0 )
+{
+   int idRun = tSydata[0].runId;
+   tSydata.clear();
+   scan_xpndata( idRun, 'S' );
+   ntssda  = tSydata.count();
+   e_stime = ntssda > 0 ? tSydata[ntssda - 1].exptime : 0.0;
+   DbgLv( 1 ) << "expA:    UPDATED ntssda" << ntssda << "e_stime" << e_stime << "idRun" << idRun;
+}
 //*DEBUG*
-QVector< double > xv_scn;
-QVector< double > yv_scn;
-QVector< double > xv_tms;
-QVector< double > yv_tms;
-double utime1=scans[0].seconds;
-double uomgt1=scans[0].omega2t;
-double utime2=scans[ntimes-1].seconds;
-double uomgt2=scans[ntimes-1].omega2t;
-double avgrpm=0.0;
-for (int jj=0; jj<ntimes; jj++)
+if ( ntimes > 0 && ntssda > 0 )
 {
- avgrpm += scans[jj].rpm;
- xv_scn << scans[jj].seconds;
- yv_scn << scans[jj].omega2t;
+   QVector<double> xv_scn;
+   QVector<double> yv_scn;
+   QVector<double> xv_tms;
+   QVector<double> yv_tms;
+   double          utime1 = scans[0].seconds;
+   double          uomgt1 = scans[0].omega2t;
+   double          utime2 = scans[ntimes - 1].seconds;
+   double          uomgt2 = scans[ntimes - 1].omega2t;
+   double          avgrpm = 0.0;
+   for ( int jj = 0; jj < ntimes; jj++ )
+   {
+      avgrpm += scans[jj].rpm;
+      xv_scn << scans[jj].seconds;
+      yv_scn << scans[jj].omega2t;
+   }
+   avgrpm /= (double) ntimes;
+   double delta_t = utime2 - utime1;
+   double delta_o = uomgt2 - uomgt1;
+   double cdelt_o = sq( avgrpm * M_PI / 30. ) * delta_t;
+   DbgLv( 1 ) << "expA:DLT:SCN: time1 time2" << utime1 << utime2;
+   DbgLv( 1 ) << "expA:DLT:SCN: omgt1 omgt2" << uomgt1 << uomgt2;
+   DbgLv( 1 ) << "expA:DLT:SCN: delta-t delta-o" << delta_t << delta_o;
+   DbgLv( 1 ) << "expA:DLT:SCN: avgrpm cdelt-o" << avgrpm << cdelt_o;
+   int jutime1 = (int) utime1;
+   int jutime2 = (int) utime2;
+   int jt1     = 0;
+   int jt2     = 0;
+   for ( int jj = 0; jj < ntssda; jj++ )
+   {
+      int jtime = tSydata[jj].exptime + etimoff;
+      if ( jtime < jutime1 )
+      {
+         continue;
+      }
+      if ( jtime >= jutime2 )
+      {
+         jt2 = jj;
+         break;
+      }
+      else if ( jt1 == 0 )
+      {
+         jt1 = jj;
+      }
+   }
+   double stime1 = tSydata[jt1].exptime + etimoff;
+   double stime2 = tSydata[jt2].exptime + etimoff;
+   double somgt1 = tSydata[jt1].omgSqT;
+   double somgt2 = tSydata[jt2].omgSqT;
+   avgrpm        = 0.0;
+   for ( int jj = jt1; jj <= jt2; jj++ )
+   {
+      avgrpm += tSydata[jj].speed;
+      xv_tms << tSydata[jj].exptime + etimoff;
+      yv_tms << tSydata[jj].omgSqT;
+   }
+   avgrpm /= (double) ( jt2 - jt1 + 1 );
+   delta_t = stime2 - stime1;
+   delta_o = somgt2 - somgt1;
+   cdelt_o = sq( avgrpm * M_PI / 30. ) * delta_t;
+   DbgLv( 1 ) << "expA:DLT:TMS: time1 time2" << stime1 << stime2;
+   DbgLv( 1 ) << "expA:DLT:TMS: omgt1 omgt2" << somgt1 << somgt2;
+   DbgLv( 1 ) << "expA:DLT:TMS: delta-t delta-o" << delta_t << delta_o;
+   DbgLv( 1 ) << "expA:DLT:TMS: avgrpm cdelt-o" << avgrpm << cdelt_o;
+   double* xa_scn = xv_scn.data();
+   double* ya_scn = yv_scn.data();
+   double* xa_tms = xv_tms.data();
+   double* ya_tms = yv_tms.data();
+   double  slope_s, slope_t, icept_s, icept_t;
+   double  sigma_s, sigma_t, corre_s, corre_t;
+   int     nscnp = xv_scn.count();
+   int     ntmsp = xv_tms.count();
+   US_Math2::linefit( &xa_scn, &ya_scn, &slope_s, &icept_s, &sigma_s, &corre_s, nscnp );
+   US_Math2::linefit( &xa_tms, &ya_tms, &slope_t, &icept_t, &sigma_t, &corre_t, ntmsp );
+   DbgLv( 1 ) << "expA:DLT:SCN: npoint" << nscnp << "x1,y1,x2,y2" << xa_scn[0] << ya_scn[0] << xa_scn[nscnp - 1]
+              << ya_scn[nscnp - 1];
+   DbgLv( 1 ) << "expA:DLT:TMS: npoint" << ntmsp << "x1,y1,x2,y2" << xa_tms[0] << ya_tms[0] << xa_tms[ntmsp - 1]
+              << ya_tms[ntmsp - 1];
+   DbgLv( 1 ) << "expA:DLT:SCN:  slope" << slope_s << "intercept" << icept_s;
+   DbgLv( 1 ) << "expA:DLT:TMS:  slope" << slope_t << "intercept" << icept_t;
+   DbgLv( 1 ) << "expA:DLT:SCN:   stddev" << sigma_s << "correlation" << corre_s;
+   DbgLv( 1 ) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
+   US_Math2::linefit( &ya_scn, &xa_scn, &slope_s, &icept_s, &sigma_s, &corre_s, nscnp );
+   US_Math2::linefit( &ya_tms, &xa_tms, &slope_t, &icept_t, &sigma_t, &corre_t, ntmsp );
+   DbgLv( 1 ) << "expA:DLT:SCN: npoint" << nscnp << "x1,y1,x2,y2" << ya_scn[0] << xa_scn[0] << ya_scn[nscnp - 1]
+              << xa_scn[nscnp - 1];
+   DbgLv( 1 ) << "expA:DLT:TMS: npoint" << ntmsp << "x1,y1,x2,y2" << ya_tms[0] << xa_tms[0] << ya_tms[ntmsp - 1]
+              << xa_tms[ntmsp - 1];
+   DbgLv( 1 ) << "expA:DLT:SCN:  slope" << slope_s << "intercept" << icept_s;
+   DbgLv( 1 ) << "expA:DLT:TMS:  slope" << slope_t << "intercept" << icept_t;
+   DbgLv( 1 ) << "expA:DLT:SCN:   stddev" << sigma_s << "correlation" << corre_s;
+   DbgLv( 1 ) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
 }
-avgrpm /= (double)ntimes;
-double delta_t = utime2 - utime1;
-double delta_o = uomgt2 - uomgt1;
-double cdelt_o = sq( avgrpm * M_PI / 30. ) * delta_t;
-DbgLv(1) << "expA:DLT:SCN: time1 time2" << utime1 << utime2;
-DbgLv(1) << "expA:DLT:SCN: omgt1 omgt2" << uomgt1 << uomgt2;
-DbgLv(1) << "expA:DLT:SCN: delta-t delta-o" << delta_t << delta_o;
-DbgLv(1) << "expA:DLT:SCN: avgrpm cdelt-o" << avgrpm << cdelt_o;
-int jutime1=(int)utime1;
-int jutime2=(int)utime2;
-int jt1=0;
-int jt2=0;
-for ( int jj = 0; jj<ntssda; jj++ )
-{
- int jtime=tSydata[jj].exptime+etimoff;
- if ( jtime < jutime1 ) continue;
- if ( jtime >= jutime2 )
- {
-  jt2 = jj;
-  break;
- }
- else if ( jt1 == 0 )
- {
-  jt1 = jj;
- }
-}
-double stime1=tSydata[jt1].exptime+etimoff;
-double stime2=tSydata[jt2].exptime+etimoff;
-double somgt1=tSydata[jt1].omgSqT;
-double somgt2=tSydata[jt2].omgSqT;
-avgrpm=0.0;
-for (int jj=jt1; jj<=jt2; jj++)
-{
- avgrpm += tSydata[jj].speed;
- xv_tms << tSydata[jj].exptime+etimoff;
- yv_tms << tSydata[jj].omgSqT;
-}
-avgrpm /= (double)(jt2-jt1+1);
-delta_t = stime2 - stime1;
-delta_o = somgt2 - somgt1;
-cdelt_o = sq( avgrpm * M_PI / 30. ) * delta_t;
-DbgLv(1) << "expA:DLT:TMS: time1 time2" << stime1 << stime2;
-DbgLv(1) << "expA:DLT:TMS: omgt1 omgt2" << somgt1 << somgt2;
-DbgLv(1) << "expA:DLT:TMS: delta-t delta-o" << delta_t << delta_o;
-DbgLv(1) << "expA:DLT:TMS: avgrpm cdelt-o" << avgrpm << cdelt_o;
-double* xa_scn = xv_scn.data();
-double* ya_scn = yv_scn.data();
-double* xa_tms = xv_tms.data();
-double* ya_tms = yv_tms.data();
-double slope_s, slope_t, icept_s, icept_t;
-double sigma_s, sigma_t, corre_s, corre_t;
-int nscnp = xv_scn.count();
-int ntmsp = xv_tms.count();
-US_Math2::linefit( &xa_scn, &ya_scn, &slope_s, &icept_s, &sigma_s, &corre_s, nscnp );
-US_Math2::linefit( &xa_tms, &ya_tms, &slope_t, &icept_t, &sigma_t, &corre_t, ntmsp );
-DbgLv(1) << "expA:DLT:SCN: npoint" << nscnp << "x1,y1,x2,y2" << xa_scn[0] << ya_scn[0] << xa_scn[nscnp-1] << ya_scn[nscnp-1];
-DbgLv(1) << "expA:DLT:TMS: npoint" << ntmsp << "x1,y1,x2,y2" << xa_tms[0] << ya_tms[0] << xa_tms[ntmsp-1] << ya_tms[ntmsp-1];
-DbgLv(1) << "expA:DLT:SCN:  slope" << slope_s << "intercept" << icept_s;
-DbgLv(1) << "expA:DLT:TMS:  slope" << slope_t << "intercept" << icept_t;
-DbgLv(1) << "expA:DLT:SCN:   stddev" << sigma_s << "correlation" << corre_s;
-DbgLv(1) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
-US_Math2::linefit( &ya_scn, &xa_scn, &slope_s, &icept_s, &sigma_s, &corre_s, nscnp );
-US_Math2::linefit( &ya_tms, &xa_tms, &slope_t, &icept_t, &sigma_t, &corre_t, ntmsp );
-DbgLv(1) << "expA:DLT:SCN: npoint" << nscnp << "x1,y1,x2,y2" << ya_scn[0] << xa_scn[0] << ya_scn[nscnp-1] << xa_scn[nscnp-1];
-DbgLv(1) << "expA:DLT:TMS: npoint" << ntmsp << "x1,y1,x2,y2" << ya_tms[0] << xa_tms[0] << ya_tms[ntmsp-1] << xa_tms[ntmsp-1];
-DbgLv(1) << "expA:DLT:SCN:  slope" << slope_s << "intercept" << icept_s;
-DbgLv(1) << "expA:DLT:TMS:  slope" << slope_t << "intercept" << icept_t;
-DbgLv(1) << "expA:DLT:SCN:   stddev" << sigma_s << "correlation" << corre_s;
-DbgLv(1) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
 //*DEBUG*
 
    tsobj.open_write_data( tspath );      // Initialize TMST creation
 
    tsobj.set_keys( fkeys, ffmts );       // Define keys and formats
 
-   if ( ntssda < ntimes )
+   if ( ntssda < ntimes || ntssda == 0 )
    {
 DbgLv(1) << "expA: ntimes" << ntimes << "tspath" << tspath;
       for ( int ii = 0;  ii < ntimes; ii++ )
@@ -3849,8 +3885,11 @@ QString US_XpnData::runDetails( void )
    else
    {
       msg += tr( " from Directory \"%1\",\n" ).arg( cur_dir );
-      msg += tr( " using files from \"%1\"\n" ) .arg( fnames[ 0 ] );
-      msg += tr( "               to \"%1\".\n" ).arg( fnames[ nfile - 1 ] );
+      if ( !fnames.isEmpty() )
+      { // Name the file range only when files are loaded
+         msg += tr( " using files from \"%1\"\n" ).arg( fnames.first() );
+         msg += tr( "               to \"%1\".\n" ).arg( fnames.last() );
+      }
       msg += tr( "\nData Summary.\n" );
       msg += tr( "    AUC Files Count:          %1\n" ).arg( nfile );
    }
@@ -4088,9 +4127,8 @@ void US_XpnData::build_internals( )
    mxscnn        = 0;
    nlambda       = 0;
    ntriple       = 0;
-   
-   //ncelchn       = 0;  //ALEXEY do we need to reset it fro automated flow and in general ?
-      
+   ncelchn       = 0; // Counted again with the cell/channel list below
+
    int sdknt     = 0;
    sdknt         = ( runType == "RI" ) ? tAsdata.count() : sdknt;
    sdknt         = ( runType == "FI" ) ? tFsdata.count() : sdknt;
