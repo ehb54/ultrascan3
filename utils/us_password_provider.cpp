@@ -35,6 +35,31 @@ class NoConnection : public US_DB2
 };
 } // namespace
 
+bool US_PasswordProvider::profileCredentials( const QStringList& profile, QString& database, QString& person, QString& error )
+{
+   return read( Secret::Database, profile, database, error ) && read( Secret::Person, profile, person, error );
+}
+
+bool US_PasswordProvider::testProfile( const QStringList& profile, const QString& database, const QString& person,
+                                       QString& guid, QString& error )
+{
+   guid.clear();
+   QString dbPassword = database;
+   QString userPassword = person;
+   if ( !editable() && !profileCredentials( profile, dbPassword, userPassword, error ) )
+   {
+      return false;
+   }
+   US_DB2 db;
+   if ( !db.test_secure_connection( profile.value( 3 ), profile.value( 2 ), profile.value( 1 ),
+                                    dbPassword, profile.value( 6 ), userPassword, error ) )
+   {
+      return false;
+   }
+   guid = db.value( 0 ).toString();
+   return true;
+}
+
 std::unique_ptr<IUS_DB2> US_PasswordProvider::connect( const QStringList& profile )
 {
    QString database_password;

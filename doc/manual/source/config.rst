@@ -152,6 +152,10 @@ Database Configuration Panel
 You can open Database Configuration before setting a master password. Choose how
 each database profile signs in under **Sign in with**.
 
+* **Use default** follows the configured security provider. With no setting,
+  existing profiles use the master password. The environment variable
+  ``US_SECURITY_PROVIDER`` overrides the profile for the running process.
+  Remove a conflicting override before saving an explicit choice.
 * **Master password** unlocks the saved database and investigator passwords.
   Set or change it in the Master Password panel.
 * **Network account (AD/LDAP)** asks for your network password when you sign in.

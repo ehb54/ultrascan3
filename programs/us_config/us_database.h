@@ -64,8 +64,6 @@ class US_Database : public US_Widgets
     void update_lw               ( const QString& = nullptr );
     bool parse_database_url      ( const QString& );
     static QString validate_value( QLineEdit*, const QString&);
-    //! The passwords for the form's entry, typed or from the secret source
-    bool                                 form_passwords( QString&, QString&, QString& ) const;
     //! Put the form's passwords into an entry, reporting a failure
     bool                                 save_passwords( QStringList& );
 
