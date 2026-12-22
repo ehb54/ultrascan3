@@ -12,6 +12,25 @@ us3_add_gui_test(test_us_astfem_clipdata_gui
             programs;simulation
         )
 
+us3_add_gui_test(test_us_astfem_cosed_gui
+        SOURCES
+            test_us_astfem_cosed_gui.cpp
+            ${CMAKE_SOURCE_DIR}/programs/us_astfem_sim/us_astfem_sim.cpp
+            ${CMAKE_SOURCE_DIR}/programs/us_astfem_sim/us_astfem_sim.h
+            ${CMAKE_SOURCE_DIR}/programs/us_astfem_sim/us_clipdata.cpp
+            ${CMAKE_SOURCE_DIR}/programs/us_astfem_sim/us_clipdata.h
+        LIBRARIES
+            UltraScan3::Gui_Static
+        INCLUDE_DIRECTORIES
+            ${CMAKE_SOURCE_DIR}/programs
+            ${CMAKE_SOURCE_DIR}/programs/us_astfem_sim
+        LABELS
+            programs;simulation;headless
+        )
+
+target_compile_definitions(test_us_astfem_cosed_gui PRIVATE
+        US3_SOURCE_ETC_DIR="${CMAKE_SOURCE_DIR}/etc")
+
 # Persistence tests require the simulator and input-generator executables,
 # and the local-only dev license header, which is not in the repository.
 if(TARGET us_astfem_sim AND TARGET us_sim_inputs_gen
