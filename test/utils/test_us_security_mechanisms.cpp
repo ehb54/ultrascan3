@@ -110,6 +110,14 @@ TEST_F( SecurityProviders, ExplicitMasterPasswordIsDifferentFromInheritingTheSit
    EXPECT_TRUE( US_Session::instance().securityProvider( saved )->unavailableReason().contains( "unregistered" ) );
 }
 
+TEST_F( SecurityProviders, TokenLoginRequiresACompleteProfile )
+{
+   US_Settings::set_securityProvider( "master-password-session" );
+   auto db = current()->connect( {} );
+   EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "complete database profile" ) );
+}
+
 TEST_F( SecurityProviders, EveryRegisteredNameGivesItsOwnProvider )
 {
    EXPECT_EQ( QStringList( { "directory", "keychain", "keychain-session", "master-password", "master-password-session" } ),
