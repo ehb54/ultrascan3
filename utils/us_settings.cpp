@@ -328,7 +328,7 @@ void US_Settings::set_UltraScanPWFormat( int format )
 }
 
 // Security mechanisms
-QString US_Settings::securityProvider( void )
+QString US_Settings::securityProvider()
 {
    US_SettingsStore settings;
    return settings.value( "securityProvider" ).toString();
@@ -340,7 +340,7 @@ void US_Settings::set_securityProvider( const QString& name )
    settings.setValue( "securityProvider", name );
 }
 
-QStringList US_Settings::securitySecretCommand( void )
+QStringList US_Settings::securitySecretCommand()
 {
    US_SettingsStore settings;
    return settings.value( "securitySecretCommand" ).toStringList();

@@ -134,10 +134,15 @@ class US_UTIL_EXTERN US_Session
       void                     storeMasterPassword( const QString& password );
 
       //! \brief Keep later unlocks in this process only.
-      //! An unlock another process cached is still used, but nothing this
+      //! Unless Ignore is selected, another process can supply the unlock. Nothing this
       //! process accepts is written to the shared cache. For headless runs,
       //! so a scripted password never lands in the desktop's cache.
-      void                     keepUnlockInProcess();
+      enum class DesktopUnlock
+      {
+         Allow,
+         Ignore
+      };
+      void                                      keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
 
       //! \brief Use these sources when unlock is needed but no dialog can be
       //! shown. Command-line tools set them at startup.
@@ -163,6 +168,10 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
 
+      //! Resolve one profile without changing the active session.
+      static QString                            securityProviderName( const QStringList& profile );
+      //! Refuse to save a profile tested with a different provider.
+      static QString                            profileConfigurationError( const QStringList& profile );
       //! \brief The identity mechanism for the saved database; never null.
       QSharedPointer<IUS_SecurityProvider>      securityProvider();
       //! \brief The mechanism for a database profile; never null. Unless one is

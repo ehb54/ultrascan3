@@ -110,7 +110,8 @@ US_InvestigatorSave::Result outcome( US_InvestigatorSave::Status s )
 TEST( InvestigatorSaveMode, UsesItsCapabilityProcedureAndOperation )
 {
    EXPECT_EQ( US_InvestigatorSave::Atomic, US_InvestigatorSave::modeFromCapabilities( true, "OK", { { "save_investigator", 1 } } ) );
-   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::modeFromCapabilities( false, "OK", { { "save_investigator", 1 } } ) );
+   EXPECT_EQ( US_InvestigatorSave::Unavailable,
+              US_InvestigatorSave::modeFromCapabilities( false, "OK", { { "save_investigator", 1 } } ) );
    EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::modeFromCapabilities( true, "OK", { { "save_investigator_in_import", 1 } } ) );
 
    Script atomic;
@@ -119,7 +120,9 @@ TEST( InvestigatorSaveMode, UsesItsCapabilityProcedureAndOperation )
    EXPECT_TRUE( atomic.called( "investigator_save_capabilities" ) );
 
    Script none;
-   EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::chooseMode( &none.db ) );
+   EXPECT_EQ( US_InvestigatorSave::Unavailable, US_InvestigatorSave::chooseMode( &none.db ) );
+   none.failing.insert( "investigator_save_capabilities" );
+   EXPECT_EQ( US_InvestigatorSave::Unavailable, US_InvestigatorSave::chooseMode( &none.db ) );
 }
 
 TEST( InvestigatorSaveBase, IsReadOnlyFromAnAtomicServer )

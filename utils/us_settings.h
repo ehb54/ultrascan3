@@ -121,11 +121,11 @@ class US_UTIL_EXTERN US_Settings
 
     //! \brief The security provider's name (see US_SecurityRegistry). Empty
     //! means the master password.
-    static QString            securityProvider( void );
+    static QString            securityProvider();
     static void               set_securityProvider( const QString& );
 
     //! \brief The program and arguments the "keychain" provider runs.
-    static QStringList        securitySecretCommand( void );
+    static QStringList        securitySecretCommand();
     static void               set_securitySecretCommand( const QStringList& );
 
 
