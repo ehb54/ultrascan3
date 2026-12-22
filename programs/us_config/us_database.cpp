@@ -2,7 +2,6 @@
 #include "us_database.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
-#include "us_directory_provider.h"
 #include "us_gui_settings.h"
 #include "us_help.h"
 #include "us_local_server.h"
@@ -285,6 +284,8 @@ void US_Database::select_db( QListWidgetItem* entry )
       le_host              ->setText( dblist.at( i ).at( 3 ) );
       le_investigator_email->setText( dblist.at( i ).at( 6 ) );
 
+      le_password->clear();
+      le_investigator_pw->clear();
       if ( typed_here() )
       {
          // A password that cannot be read is left blank to be typed again.
@@ -438,7 +439,7 @@ void US_Database::check_add()
     }
   }
 
-  if ( !sign_in() )
+  if ( typed_here() && !sign_in() )
   {
      return;
   }
@@ -730,7 +731,7 @@ void US_Database::values_updated() const
 
 bool US_Database::network() const
 {
-   return cb_sign_in->currentData().toString() == "directory";
+   return US_Session::securityProviderName( form_entry() ) == "directory";
 }
 
 void US_Database::show_sign_in( const QString& name )
@@ -746,17 +747,15 @@ void US_Database::show_sign_in( const QString& name )
 
 void US_Database::use_sign_in()
 {
-   security = US_Session::instance().securityProvider( form_entry() );
+   const QStringList profile = form_entry();
+   security = US_Session::instance().securityProvider( profile );
+   cb_sign_in->setToolTip( tr( "Effective sign-in method: %1" ).arg( US_Session::securityProviderName( profile ) ) );
    for ( QLineEdit* field : { le_password, le_investigator_pw } )
    {
       field->setEnabled( typed_here() );
       field->setPlaceholderText( typed_here() ? QString()
                                  : network()  ? tr( "Not saved: asked when you sign in" )
                                               : tr( "From your secret source" ) );
-      if ( !typed_here() )
-      {
-         field->clear();
-      }
    }
 }
 
@@ -787,7 +786,7 @@ bool US_Database::sign_in()
    const QStringList current = US_Settings::defaultDB();
    const QStringList form    = form_entry();
    const QString     target  = QStringList{ form.value( 3 ), form.value( 2 ), form.value( 1 ) }.join( '\n' );
-   if ( network() && current.value( 10 ) == "directory" && target != signed_in_to &&
+   if ( network() && US_Session::securityProviderName( current ) == "directory" && target != signed_in_to &&
         ( current.value( 3 ) != form.value( 3 ) || current.value( 2 ) != form.value( 2 ) ||
           current.value( 1 ) != form.value( 1 ) ) &&
         !US_Notify::confirm( this,
@@ -816,8 +815,15 @@ bool US_Database::typed_here() const
 bool US_Database::save_passwords( QStringList& entry )
 {
    QString error;
-   if ( security->passwords() == nullptr ||
-        security->passwords()->write( entry, le_password->text(), le_investigator_pw->text(), error ) )
+   if ( security->passwords() == nullptr )
+   {
+      for ( int index : { 4, 5, 7, 8 } )
+      {
+         entry[index].clear();
+      }
+      return true;
+   }
+   if ( security->passwords()->write( entry, le_password->text(), le_investigator_pw->text(), error ) )
    {
       return true;
    }
@@ -825,36 +831,15 @@ bool US_Database::save_passwords( QStringList& entry )
    return false;
 }
 
-bool US_Database::form_passwords( QString& database, QString& person, QString& error ) const
-{
-   if ( typed_here() )
-   {
-      database = le_password->text();
-      person   = le_investigator_pw->text();
-      return true;
-   }
-
-   if ( security->passwords() == nullptr )
-   {
-      error = tr( "This sign-in method uses no database passwords, so a profile cannot be tested here." );
-      return false;
-   }
-
-   const QStringList entry = form_entry();
-   if ( !security->passwords()->read( IUS_PasswordStore::Secret::Database, entry, database, error ) )
-   {
-      return false;
-   }
-   if ( network() )
-   {
-      person = US_DirectoryProvider::noPersonPassword();
-      return true;
-   }
-   return security->passwords()->read( IUS_PasswordStore::Secret::Person, entry, person, error );
-}
-
 bool US_Database::test_connect( )
 {
+   const QString problem = US_Session::profileConfigurationError( form_entry() );
+   if ( !problem.isEmpty() )
+   {
+      QMessageBox::warning( this, tr( "Invalid sign-in method" ), problem );
+      return false;
+   }
+   use_sign_in();
    const QString unavailable = security->unavailableReason();
    if ( !unavailable.isEmpty() )
    {
@@ -873,25 +858,15 @@ bool US_Database::test_connect( )
       return false;
    }
 
-   QString database_pw;
-   QString person_pw;
-   QString error;
-   US_DB2  db;
-   //qDebug() << "USCFG: call test_secure...  db" << &db;
-   // A failure to sign in is reported by form_passwords().
-   if ( !typed_here() )
+   if ( !typed_here() && !sign_in() )
    {
-      sign_in();
+      return false;
    }
-   bool ok =
-      form_passwords( database_pw, person_pw, error ) &&
-      db.test_secure_connection(
-         le_host->text(), le_dbname->text(), le_username->text(), database_pw, le_investigator_email->text(), person_pw, error );
-   //qDebug() << "USCFG:  ok=" << ok;
+   QString error;
+   const bool ok = security->testProfile( form_entry(), typed_here() ? le_password->text() : QString(),
+                                          typed_here() ? le_investigator_pw->text() : QString(), uuid, error );
    if ( ok )
    {
-      uuid = db.value( 0 ).toString();   // Set class variable uuid
-//qDebug() << "USCFG:  uuid=" << uuid;
       if ( uuid.isEmpty()  ||  uuid.length() != 36 )
       {
          uuid = "00000000-0000-0000-0000-000000000000";

@@ -202,7 +202,7 @@ TEST_F( SessionTokenLive, AfterSignInNoCallCarriesThePassword )
       << "only a hash is stored";
 }
 
-TEST_F( SessionTokenLive, AnExpiredOrEndedSessionIsRefusedAndANewOneStarted )
+TEST_F( SessionTokenLive, AnExpiredTokenDoesNotSilentlyStartAPasswordSession )
 {
    auto          db    = open();
    const QString first = provider->currentToken();
@@ -210,6 +210,10 @@ TEST_F( SessionTokenLive, AnExpiredOrEndedSessionIsRefusedAndANewOneStarted )
    EXPECT_FALSE( works( *db ) ) << "an open connection stops working too";
    EXPECT_FALSE( login( alice_guid, first ) );
 
+   auto refused = US_Session::instance().openDatabase();
+   EXPECT_NE( IUS_DB2::OK, refused->lastErrno() );
+   EXPECT_EQ( first, provider->currentToken() );
+   provider->signOut();
    auto renewed = open();
    EXPECT_TRUE( works( *renewed ) );
    const QString second = provider->currentToken();

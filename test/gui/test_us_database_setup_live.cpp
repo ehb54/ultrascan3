@@ -143,7 +143,7 @@ class US_DatabaseSetupLiveTest : public QObject
          const QList<QLineEdit*> fields  = window->findChildren<QLineEdit*>();
          auto*                   sign_in = window->findChild<QComboBox*>();
          QVERIFY( sign_in != nullptr );
-         QCOMPARE( sign_in->currentText(), QString( "Master password" ) );
+         QCOMPARE( sign_in->currentText(), QString( "Use default" ) );
          QVERIFY( fields[2]->isEnabled() );
          sign_in->setCurrentIndex( sign_in->findData( "directory" ) );
          QVERIFY( !fields[2]->isEnabled() );
