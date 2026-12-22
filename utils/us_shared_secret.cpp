@@ -97,13 +97,15 @@ US_SharedSecret::Slot* US_SharedSecret::lockSlot()
 
    // Validate and map the same kernel object by ID. A second lookup of the
    // key after checking ownership could select a different segment.
-   int id = segmentId;
+   int  id      = segmentId;
+   bool created = false;
    if ( id < 0 )
    {
       const key_t key = ftok( path.constData(), 'U' );
       if ( key != static_cast<key_t>( -1 ) && key != IPC_PRIVATE )
       {
          id = shmget( key, sizeof( Slot ), IPC_CREAT | IPC_EXCL | 0600 );
+         created = id >= 0;
          if ( id < 0 && errno == EEXIST )
          {
             id = shmget( key, 0, 0 );
@@ -134,6 +136,11 @@ US_SharedSecret::Slot* US_SharedSecret::lockSlot()
       {
          return mapping;
       }
+   }
+   // A failed first attachment leaves no mapping for the destructor to release.
+   if ( created )
+   {
+      shmctl( id, IPC_RMID, nullptr );
    }
    unlockSlot();
    return nullptr;
