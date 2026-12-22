@@ -159,7 +159,7 @@ class US_UTIL_EXTERN US_Session
       //! \brief A database connection from the current provider; never null.
       //! Without an installed connection provider, the security provider
       //! connects to the saved profile.
-      std::unique_ptr<IUS_DB2> openDatabase();
+      std::unique_ptr<IUS_DB2> openDatabase( IUS_Prompt* prompt = nullptr );
 
       //! \brief Install the provider openDatabase() uses, at startup; null
       //! restores the saved-profile provider.

@@ -347,7 +347,7 @@ US_Session::Result US_Session::unlockWithPromptSources()
    return prompt_failure;
 }
 
-std::unique_ptr<IUS_DB2> US_Session::openDatabase()
+std::unique_ptr<IUS_DB2> US_Session::openDatabase( IUS_Prompt* prompt )
 {
    // Connect outside the lock, so other threads do not wait on the server.
    QSharedPointer<IUS_DBProvider> current;
@@ -360,7 +360,14 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase()
       return current->open();
    }
    const QStringList profile = US_Settings::defaultDB();
-   return resolveProvider( profile, true )->connect( profile );
+   const auto security = resolveProvider( profile, true );
+   if ( prompt && !security->signInTo( profile, *prompt ) )
+   {
+      const QString reason = security->unavailableReason();
+      return US_SecurityRegistry::unavailable( reason.isEmpty() ? QObject::tr( "Sign-in was cancelled or refused." ) : reason )
+         ->connect( profile );
+   }
+   return security->connect( profile );
 }
 
 void US_Session::setProvider( QSharedPointer<IUS_DBProvider> provider )
