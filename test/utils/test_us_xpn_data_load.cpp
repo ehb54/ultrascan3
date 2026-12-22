@@ -515,6 +515,31 @@ TEST_F( XpnLoadAucTest, ReplacesTheListsOfAnEarlierLoad )
    EXPECT_EQ( cellchans, QStringList( "4 / B" ) );
 }
 
+// Input it cannot read is refused, and the earlier load is kept.
+TEST_F( XpnLoadAucTest, RefusesNoDatasetsMissingPathsOrScanlessDatasetsAndKeepsTheEarlierLoad )
+{
+   add( aucData( 1, 'A', 280.0, 1, "a" ), "xpn-run.RI.1.A.280.auc" );
+   ASSERT_TRUE( xpn.load_auc( data, paths ) );
+
+   QVector<US_DataIO::RawData> none;
+   EXPECT_FALSE( xpn.load_auc( none, QStringList() ) );
+
+   QVector<US_DataIO::RawData> two = { aucData( 2, 'B', 230.0, 1, "b" ), aucData( 2, 'B', 260.0, 1, "b" ) };
+   EXPECT_FALSE( xpn.load_auc( two, QStringList( "/data/imports/other/other.RI.2.B.230.auc" ) ) );
+
+   QVector<US_DataIO::RawData> scanless = { aucData( 3, 'A', 280.0, 1, "c" ) };
+   scanless[0].scanData.clear();
+   EXPECT_FALSE( xpn.load_auc( scanless, QStringList( "/data/imports/other/other.RI.3.A.280.auc" ) ) );
+
+   QStringList triples;
+   EXPECT_EQ( xpn.data_triples( triples ), 1 );
+   EXPECT_EQ( triples, QStringList( "1 / A / 280" ) );
+   QString runID;
+   QString runType;
+   xpn.run_values( runID, runType );
+   EXPECT_EQ( runID, QString( "xpn-run" ) );
+}
+
 // ================================================================ export_auc after load_auc
 
 // Runs loaded from .auc files have no System Status rows; the time state is
