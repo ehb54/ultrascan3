@@ -3,7 +3,7 @@
 #define US_CALIBRATION_HISTORY_H
 
 #include "us_chromatic_history.h"
-#include <QDialog>
+#include "us_widgets_dialog.h"
 
 class QLabel;
 class QPushButton;
@@ -11,7 +11,7 @@ class QStandardItemModel;
 class QTableView;
 
 //! The caller owns the connection for the duration of the instrument editor's dialog.
-class US_CalibrationHistory : public QDialog
+class US_CalibrationHistory : public US_WidgetsDialog
 {
    public:
       US_CalibrationHistory( IUS_DB2*,
@@ -25,7 +25,6 @@ class US_CalibrationHistory : public QDialog
    private:
       void                         inspect();
       void                         newEntry();
-      void                         showStatus( const QString&, const QColor& );
       IUS_DB2*                     db;
       const int                    instrument;
       const QString                name;

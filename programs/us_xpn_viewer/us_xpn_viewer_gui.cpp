@@ -24,7 +24,7 @@
 #include "us_util.h"
 #include "us_xpn_export.h"
 #include <QApplication>
-#include <QDialogButtonBox>
+#include "us_widgets_dialog.h"
 #include <QVBoxLayout>
 #include <QtSql>
 #include <qwt_scale_div.h>
@@ -4899,34 +4899,32 @@ void US_XpnDataViewer::connect_ranges( bool conn )
 // Export data for automated processing.
 static bool retryCalibrationDialog( QWidget* parent, const QString& error )
 {
-   QDialog dialog( parent );
+   US_WidgetsDialog dialog( parent );
    dialog.setWindowTitle( QObject::tr( "Optima export" ) );
-   QVBoxLayout layout( &dialog );
-   auto*       title = new QLabel( QObject::tr( "Export stopped" ) );
-   title->setStyleSheet( "background: #b42318; color: white; font-weight: bold; padding: 8px;" );
-   layout.addWidget( title );
-   auto* reason = new QLabel( error );
+   QGridLayout layout( &dialog );
+   layout.setSpacing( 2 );
+   layout.addWidget( dialog.us_banner( QObject::tr( "Export Stopped" ) ), 0, 0, 1, 2 );
+   auto* reason = dialog.us_label( error );
    reason->setTextFormat( Qt::PlainText );
    reason->setWordWrap( true );
-   layout.addWidget( reason );
-   auto* help = new QLabel( QObject::tr( "The run is still saved. Retry after fixing the calibration problem, "
-                                         "or return to Manage Optima Runs and reopen the run later." ) );
-   help->setWordWrap( true );
-   layout.addWidget( help );
-   QDialogButtonBox buttons;
-   auto*            retry = buttons.addButton( QObject::tr( "Retry export" ), QDialogButtonBox::AcceptRole );
-   buttons.addButton( QObject::tr( "Manage Optima Runs" ), QDialogButtonBox::RejectRole );
+   layout.addWidget( reason, 1, 0, 1, 2 );
+   layout.addWidget( dialog.us_textlabel( QObject::tr( "The run is saved. Retry after fixing the calibration problem,\n"
+                                                       "or return to Manage Optima Runs and reopen it later." ),
+                                          -1,
+                                          QFont::Normal ),
+                     2,
+                     0,
+                     1,
+                     2 );
+   auto* retry  = dialog.us_pushbutton( QObject::tr( "Retry Export" ) );
+   auto* manage = dialog.us_pushbutton( QObject::tr( "Manage Optima Runs" ) );
    retry->setObjectName( "retryExport" );
-   buttons.setStyleSheet( "QPushButton { color: #17212b; background: white; border: 2px solid #394958;"
-                          " padding: 6px 10px; font-weight: bold; }"
-                          "QPushButton#retryExport { background: #2b5ea7; color: white; }"
-                          "QPushButton:focus { border: 2px dashed #17212b; }"
-                          "QPushButton#retryExport:focus { border: 2px dashed white; }"
-                          "QPushButton:pressed, QPushButton#retryExport:pressed { background: #17212b; color: white; }" );
-   retry->setDefault( true );
-   layout.addWidget( &buttons );
-   QObject::connect( &buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept );
-   QObject::connect( &buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
+   layout.addWidget( retry, 3, 0 );
+   layout.addWidget( manage, 3, 1 );
+   layout.setColumnStretch( 0, 1 );
+   layout.setColumnStretch( 1, 1 );
+   QObject::connect( retry, &QPushButton::clicked, &dialog, &QDialog::accept );
+   QObject::connect( manage, &QPushButton::clicked, &dialog, &QDialog::reject );
    return dialog.exec() == QDialog::Accepted;
 }
 
