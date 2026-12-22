@@ -93,6 +93,23 @@ TEST_F( SecurityProviders, TheEnvironmentOverridesTheSettingAndTheInstanceIsKept
    EXPECT_NE( nullptr, dynamic_cast<US_MasterPasswordProvider*>( current().data() ) );
 }
 
+TEST_F( SecurityProviders, ExplicitMasterPasswordIsDifferentFromInheritingTheSiteSetting )
+{
+   US_Settings::set_securityProvider( "directory" );
+   QStringList saved = profile.mid( 0, 10 );
+   ASSERT_EQ( 10, saved.size() );
+   EXPECT_EQ( "directory", US_Session::securityProviderName( saved ) );
+   saved << "master-password";
+   EXPECT_EQ( "master-password", US_Session::securityProviderName( saved ) );
+   EXPECT_EQ( "Master Password", US_Session::instance().securityProvider( saved )->signingLabel() );
+   EXPECT_TRUE( US_Session::profileConfigurationError( saved ).isEmpty() );
+   qputenv( "US_SECURITY_PROVIDER", "directory" );
+   EXPECT_FALSE( US_Session::profileConfigurationError( saved ).isEmpty() );
+   qputenv( "US_SECURITY_PROVIDER", "unregistered" );
+   EXPECT_FALSE( US_Session::profileConfigurationError( profile ).isEmpty() );
+   EXPECT_TRUE( US_Session::instance().securityProvider( saved )->unavailableReason().contains( "unregistered" ) );
+}
+
 TEST_F( SecurityProviders, EveryRegisteredNameGivesItsOwnProvider )
 {
    EXPECT_EQ( QStringList( { "directory", "keychain", "master-password" } ), US_SecurityRegistry::names() );
@@ -107,7 +124,8 @@ TEST_F( SecurityProviders, EveryRegisteredNameGivesItsOwnProvider )
 TEST_F( SecurityProviders, TheOfferedChoicesAreRegisteredAndTheDefaultComesFirst )
 {
    const auto choices = US_SecurityRegistry::choices();
-   ASSERT_EQ( 2, choices.size() );
+   ASSERT_EQ( 3, choices.size() );
+   EXPECT_EQ( QString( "master-password" ), choices.at( 1 ).name );
    EXPECT_TRUE( choices.first().name.isEmpty() ) << "a default profile records nothing";
    for ( const auto& choice : choices.mid( 1 ) )
    {
@@ -165,7 +183,7 @@ TEST_F( SecurityProviders, EachProviderSaysHowItsPasswordsAreKept )
    EXPECT_EQ( "own-secret", value );
 
    // Locked, it neither reads nor writes over what is there.
-   session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
+   US_SessionOverride locked( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
    const QStringList saved = entry;
    EXPECT_FALSE( US_MasterPasswordProvider().write( entry, "other", "other", error ) );
    EXPECT_FALSE( US_MasterPasswordProvider().read( Secret::Database, entry, value, error ) );

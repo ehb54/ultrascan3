@@ -138,6 +138,12 @@ US_SigningResult US_DirectoryProvider::reconfirm( const QString& reason, const Q
    return US_PasswordProvider::reconfirm( reason, secret, prompt );
 }
 
+bool US_DirectoryProvider::profileCredentials( const QStringList& profile, QString& database, QString& person, QString& error )
+{
+   person = noPersonPassword();
+   return read( Secret::Database, profile, database, error );
+}
+
 bool US_DirectoryProvider::read( Secret which, const QStringList& profile, QString& value, QString& error )
 {
    if ( which == Secret::Person )

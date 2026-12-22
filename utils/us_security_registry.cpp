@@ -59,7 +59,8 @@ class UnknownProvider : public US_PasswordProvider
 
 QList<US_SecurityRegistry::Choice> US_SecurityRegistry::choices()
 {
-   return { { QString(), QObject::tr( "Master password" ) },
+   return { { QString(), QObject::tr( "Use default" ) },
+            { QStringLiteral( "master-password" ), QObject::tr( "Master password" ) },
             { QStringLiteral( "directory" ), QObject::tr( "Network account (AD/LDAP)" ) } };
 }
 

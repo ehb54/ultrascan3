@@ -11,6 +11,8 @@
 class US_UTIL_EXTERN US_PasswordProvider : public IUS_SecurityProvider, public IUS_PasswordStore
 {
    public:
+      bool testProfile( const QStringList& profile, const QString& database, const QString& person,
+                        QString& guid, QString& error ) override;
       std::unique_ptr<IUS_DB2> connect( const QStringList& profile ) override;
       US_AuthenticationResult  identify( IUS_DB2& db ) override;
       QString                  signingLabel() const override;
@@ -19,6 +21,7 @@ class US_UTIL_EXTERN US_PasswordProvider : public IUS_SecurityProvider, public I
       IUS_PasswordStore*       passwords() override;
 
    protected:
+      virtual bool profileCredentials( const QStringList& profile, QString& database, QString& person, QString& error );
       //! \brief A connection that was never attempted, saying why
       static std::unique_ptr<IUS_DB2> noConnection( const QString& why );
 };
