@@ -30,19 +30,18 @@ Advanced Control Functions
 
     
   * - **Simulation Points:**
-    -  Specify simulation points.
-  * - **Band-loading Volume:**
-    -  Specify a band-loading volume value.
+    -  Specify the number of discretized radial grid points used in the simulation (default 200).
+  * - **Band-loading Volume (µL):**
+    -  Specify the band-loading volume in microliters (``µL``; 0 to 20 µL, default 15.0 µL for band-forming centerpieces). Values of 0.5 µL or less (including 0) treat the cell as a standard non-band-forming centerpiece.
   * - **Parameter:**
     -  Choose a parameter value.
   * - **(mesh type)**
-    -  Select from one of several mesh types, including Adaptive Space Time (ASTFEM), Claverie, Moving Hat, user File, or Adaptive Space Volume (ASVFEM).
+    -  Select from one of several mesh types, including Adaptive Space Time Mesh (ASTFEM), Claverie Mesh, Moving Hat Mesh, user File (``<appBaseDir>/etc/mesh.dat``), or AST Finite Volume Method (ASTFVM). When the experiment's buffer contains co-sedimenting or co-diffusing components, or when a non-ideal or co-sedimenting model is loaded, **ASTFVM** is required and enforced automatically.
   * - **(grid type)**
-    -  Select a moving-time or constant-time grid type.
+    -  Select a **Moving Time Grid** or **Constant Time Grid** type. When **ASTFVM** is required (co-sedimenting or non-ideal runs), **Moving Time Grid** is required and enforced automatically.
   * - **Help**
     -  Display this and other documentation. 
   * - **Cancel**
     -  Close this dialog and exit with no selections made.
   * - **Accept**
-    -  Close the dialog and communicate selections made here to the calling dialog.
- 
+    -  Close the dialog and apply the selections made here to subsequent simulations for the current triple (selections reset to defaults when changing triples or loading a new dataset).
