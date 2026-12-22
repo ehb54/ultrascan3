@@ -428,7 +428,7 @@ class US_PasswdGuiTest : public QObject
 
          QVERIFY( db != nullptr );
          QVERIFY( db->lastErrno() != IUS_DB2::OK );
-         QVERIFY2( db->lastError().contains( "master password was not entered" ), qPrintable( db->lastError() ) );
+         QVERIFY2( db->lastError().contains( "cancelled or refused" ), qPrintable( db->lastError() ) );
          QCOMPARE( script.remaining(), 0 );
          QVERIFY( store->value.isEmpty() );
       }
