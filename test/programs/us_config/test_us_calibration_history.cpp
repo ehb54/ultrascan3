@@ -5,6 +5,7 @@
 #include "us_theme.h"
 #include <QComboBox>
 #include <QDateTimeEdit>
+#include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
 #include <QSpinBox>
@@ -81,6 +82,30 @@ class CalibrationHistoryTest : public QObject
                QVERIFY( qAbs( button->width() - actions.first()->width() ) <= 1 );
                QVERIFY( button->width() >= button->sizeHint().width() );
             }
+         }
+      }
+
+      void referenceHeaderFitsAfterResize()
+      {
+         HistoryDB db;
+         db.entries = { { "2020-03-01 00:00:00.000000", "250", profile( "0" ), "current" } };
+         US_CalibrationHistory panel( &db, 101, "Optima 1", {}, 250 );
+         panel.show();
+         auto* table  = panel.findChild<QTableView*>();
+         auto* header = table->horizontalHeader();
+         auto  font   = header->font();
+         font.setBold( true );
+         const QFontMetrics metrics( font );
+         const QString      label    = table->model()->headerData( 3, Qt::Horizontal ).toString();
+         const int          required = metrics.horizontalAdvance( label ) + metrics.horizontalAdvance( '0' );
+         for ( int width : { panel.minimumSizeHint().width(), 1100, 700 } )
+         {
+            panel.resize( width, panel.height() );
+            QCoreApplication::processEvents();
+            QVERIFY2(
+               header->sectionSize( 3 ) >= required,
+               qPrintable( QString( "Reference column %1 px, needs %2 px" ).arg( header->sectionSize( 3 ) ).arg( required ) ) );
+            QVERIFY( header->sectionViewportPosition( 3 ) + header->sectionSize( 3 ) <= header->viewport()->width() );
          }
       }
 
