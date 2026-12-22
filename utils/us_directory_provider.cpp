@@ -40,9 +40,11 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
    {
       QMutexLocker lock( &mutex );
       problem.clear();
-      if ( profile.size() < 4 || !held.load( ownerOf( profile ) ).isEmpty() )
+      if ( profile.size() < 4 ) return false;
+      if ( !held.load( ownerOf( profile ) ).isEmpty() )
       {
-         return true; // connect() reports a profile that is not configured
+         signedOwner = ownerOf( profile );
+         return true;
       }
    }
    auto* ask = dynamic_cast<US_PasswordPrompt*>( &prompt );
@@ -79,6 +81,7 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
             problem = QObject::tr( "The password could not be held for UltraScan to use." );
             return false;
          }
+         signedOwner = ownerOf( profile );
          problem.clear();
          return true;
       }
@@ -95,7 +98,10 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
 bool US_DirectoryProvider::signOut()
 {
    QMutexLocker lock( &mutex );
-   return held.clear( ownerOf( US_Settings::defaultDB() ) );
+   const QString owner = signedOwner.isEmpty() ? ownerOf( US_Settings::defaultDB() ) : signedOwner;
+   if ( !held.clear( owner ) ) return false;
+   signedOwner.clear();
+   return true;
 }
 
 std::unique_ptr<IUS_DB2> US_DirectoryProvider::connect( const QStringList& profile )
