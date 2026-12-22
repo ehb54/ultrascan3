@@ -12,11 +12,19 @@
 #include "us_settings.h"
 #include "us_shared_secret.h"
 
+#include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QSharedPointer>
 #include <QTemporaryDir>
 #include <QUuid>
+#include <future>
 #include <memory>
+#ifdef Q_OS_UNIX
+#include <sys/ipc.h>
+#include <sys/shm.h>
+#include <unistd.h>
+#endif
 
 namespace
 {
@@ -85,6 +93,31 @@ TEST_F( SecurityProviders, TheEnvironmentOverridesTheSettingAndTheInstanceIsKept
    EXPECT_NE( nullptr, dynamic_cast<US_MasterPasswordProvider*>( current().data() ) );
 }
 
+TEST_F( SecurityProviders, ExplicitMasterPasswordIsDifferentFromInheritingTheSiteSetting )
+{
+   US_Settings::set_securityProvider( "directory" );
+   QStringList saved = profile.mid( 0, 10 );
+   ASSERT_EQ( 10, saved.size() );
+   EXPECT_EQ( "directory", US_Session::securityProviderName( saved ) );
+   saved << "master-password";
+   EXPECT_EQ( "master-password", US_Session::securityProviderName( saved ) );
+   EXPECT_EQ( "Master Password", US_Session::instance().securityProvider( saved )->signingLabel() );
+   EXPECT_TRUE( US_Session::profileConfigurationError( saved ).isEmpty() );
+   qputenv( "US_SECURITY_PROVIDER", "directory" );
+   EXPECT_FALSE( US_Session::profileConfigurationError( saved ).isEmpty() );
+   qputenv( "US_SECURITY_PROVIDER", "unregistered" );
+   EXPECT_FALSE( US_Session::profileConfigurationError( profile ).isEmpty() );
+   EXPECT_TRUE( US_Session::instance().securityProvider( saved )->unavailableReason().contains( "unregistered" ) );
+}
+
+TEST_F( SecurityProviders, TokenLoginRequiresACompleteProfile )
+{
+   US_Settings::set_securityProvider( "master-password-session" );
+   auto db = current()->connect( {} );
+   EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "complete database profile" ) );
+}
+
 TEST_F( SecurityProviders, EveryRegisteredNameGivesItsOwnProvider )
 {
    EXPECT_EQ( QStringList( { "directory", "keychain", "keychain-session", "master-password", "master-password-session" } ),
@@ -100,7 +133,8 @@ TEST_F( SecurityProviders, EveryRegisteredNameGivesItsOwnProvider )
 TEST_F( SecurityProviders, TheOfferedChoicesAreRegisteredAndTheDefaultComesFirst )
 {
    const auto choices = US_SecurityRegistry::choices();
-   ASSERT_EQ( 2, choices.size() );
+   ASSERT_EQ( 3, choices.size() );
+   EXPECT_EQ( QString( "master-password" ), choices.at( 1 ).name );
    EXPECT_TRUE( choices.first().name.isEmpty() ) << "a default profile records nothing";
    for ( const auto& choice : choices.mid( 1 ) )
    {
@@ -158,7 +192,7 @@ TEST_F( SecurityProviders, EachProviderSaysHowItsPasswordsAreKept )
    EXPECT_EQ( "own-secret", value );
 
    // Locked, it neither reads nor writes over what is there.
-   session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
+   US_SessionOverride locked( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
    const QStringList saved = entry;
    EXPECT_FALSE( US_MasterPasswordProvider().write( entry, "other", "other", error ) );
    EXPECT_FALSE( US_MasterPasswordProvider().read( Secret::Database, entry, value, error ) );
@@ -194,6 +228,36 @@ TEST_F( SecurityProviders, UserLevelsDecideForTheResolvedActorOnly )
    US_Settings::set_us_inv_level( saved );
 }
 
+#ifdef Q_OS_UNIX
+TEST( SharedSecretTest, RefusesNonPrivateSegment )
+{
+   const QString    name = QUuid::createUuid().toString();
+   const QByteArray hash = QCryptographicHash::hash( name.toUtf8(), QCryptographicHash::Sha256 ).toHex();
+   const QString    path =
+      QDir::temp().filePath( QStringLiteral( "ultrascan-secret-%1-%2.lock" ).arg( geteuid() ).arg( QString::fromLatin1( hash ) ) );
+   {
+      US_SharedSecret holder( name );
+      ASSERT_TRUE( holder.save( "test", "fixture", 60 ) );
+      const key_t key = ftok( QFile::encodeName( path ).constData(), 'U' );
+      ASSERT_NE( static_cast<key_t>( -1 ), key );
+      const int id = shmget( key, 0, 0 );
+      struct shmid_ds info
+      {
+      };
+      ASSERT_EQ( 0, shmctl( id, IPC_STAT, &info ) );
+      info.shm_perm.mode |= 0040;
+      ASSERT_EQ( 0, shmctl( id, IPC_SET, &info ) );
+      US_SharedSecret second( name );
+      EXPECT_FALSE( second.save( "test", "fixture", 60 ) );
+      EXPECT_TRUE( holder.load( "test" ).isEmpty() );
+      info.shm_perm.mode &= ~0040;
+      ASSERT_EQ( 0, shmctl( id, IPC_SET, &info ) );
+      EXPECT_EQ( QStringLiteral( "fixture" ), holder.load( "test" ) );
+   }
+   QFile::remove( path );
+}
+#endif
+
 TEST( SharedSecretTest, HoldsOneOwnersSecretForItsTime )
 {
    const QString name   = "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
@@ -206,6 +270,8 @@ TEST( SharedSecretTest, HoldsOneOwnersSecretForItsTime )
       EXPECT_EQ( secret, second.load( "alice" ) );
       EXPECT_TRUE( second.load( "bob" ).isEmpty() );
 
+      second.clear( "alice", "previous password" );
+      EXPECT_EQ( secret, first.load( "alice" ) );
       second.clear( "bob" );
       EXPECT_EQ( secret, first.load( "alice" ) ) << "only its owner clears it";
       second.clear( "alice" );
@@ -255,6 +321,32 @@ TEST_F( SecurityProviders, ADirectorySignInWithoutAPasswordPromptSaysWhy )
    EXPECT_FALSE( provider.read( Secret::Database, profile, value, error ) );
    EXPECT_FALSE( error.isEmpty() );
    EXPECT_NE( "You are not signed in.", error ) << "the reason sign-in failed is kept";
+}
+
+TEST_F( SecurityProviders, ConcurrentDirectoryCallsReportMissingCredentials )
+{
+   US_DirectoryProvider provider( QUuid::createUuid().toString() );
+   auto                 writer = std::async( std::launch::async,
+                             [&]
+                             {
+                                Prompt unavailable;
+                                for ( int i = 0; i < 100; ++i )
+                                {
+                                   if ( provider.signInTo( profile, unavailable ) )
+                                   {
+                                      return false;
+                                   }
+                                }
+                                return true;
+                             } );
+   for ( int i = 0; i < 100; ++i )
+   {
+      QString value;
+      QString error;
+      EXPECT_FALSE( provider.read( Secret::Database, profile, value, error ) );
+      EXPECT_FALSE( error.isEmpty() );
+   }
+   EXPECT_TRUE( writer.get() );
 }
 
 TEST_F( SecurityProviders, AProfileChoosesItsOwnSignInMethod )

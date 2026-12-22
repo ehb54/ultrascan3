@@ -19,11 +19,11 @@
 //! connector's instance file (/etc/us-optima-connector/<instance>.json): the instrument's
 //! optima_db gives the address, database and login. optima_password is the instrument
 //! record's (instrument.optimaDBpassw, as the desktop reads it); it is never printed. The
-//! instrument's chromatic aberration table (instrument.chromaticAB, as the desktop
-//! reads it) comes from the request's chromatic_aberration, else the instrument's
-//! chromatic_aberration in the connector file.
+//! converter ignores undated chromatic_aberration fields. After reading ExperimentStart
+//! it uses the connector service account to look up the dated LIMS calibration.
 //! Exit 0 is a result, 75 a read failure to retry, 5 a request or configuration
 //! the tool refuses.
+#include "us_db2.h"
 #include "us_defines.h"
 #include "us_optima_export.h"
 #include "us_revision.h"
@@ -65,6 +65,14 @@ QJsonObject resultJson( const US_OptimaExport::Result& r )
    o.insert( "files", QJsonArray::fromStringList( r.files ) );
    o.insert( "tmstamp_ok", r.tmstampOK );
    o.insert( "correct_radii", r.correctRadii );
+   if ( !r.calibrationNotice.isEmpty() )
+   {
+      o.insert( "calibration_notice", r.calibrationNotice );
+   }
+   if ( !r.calibrationEffectiveUTC.isEmpty() )
+   {
+      o.insert( "calibration_effective_utc", r.calibrationEffectiveUTC );
+   }
    o.insert( "no_data", r.noData );
    o.insert( "errors", QJsonArray::fromStringList( r.errors ) );
    return o;
@@ -76,6 +84,34 @@ int invalid( const QString& message )
    o.insert( "converter_version", converterVersion() );
    o.insert( "errors", QJsonArray{ message } );
    return print( o, 5 );
+}
+
+// The connector instance file names a two-line login and service-person
+// credential file. Do not expose either value in the converter response.
+IUS_DB2* openCalibrationDB( const QJsonObject& root, US_DB2& db )
+{
+   const auto    lims     = root.value( "lims" ).toObject();
+   const QString host     = lims.value( "host" ).toString();
+   const int     port     = lims.value( "port" ).toInt( 3306 );
+   const QString database = lims.value( "database" ).toString( root.value( "instance" ).toString() );
+   const QString user     = lims.value( "user" ).toString();
+   const QString guid     = root.value( "service_guid" ).toString();
+   QFile         file( lims.value( "secret_file" ).toString() );
+   if ( host.isEmpty() || database.isEmpty() || user.isEmpty() || guid.isEmpty() || port < 1 || port > 65535 ||
+        !file.open( QIODevice::ReadOnly | QIODevice::Text ) )
+   {
+      return nullptr;
+   }
+   QTextStream   stream( &file );
+   const QString login   = stream.readLine();
+   const QString service = stream.readLine();
+   QString       error;
+   if ( login.isEmpty() || service.isEmpty() ||
+        !db.connectAuthenticated( host + ":" + QString::number( port ), database, user, login, guid, service, error ) )
+   {
+      return nullptr;
+   }
+   return &db;
 }
 
 //! The converter contract of the LIMS Optima plugin
@@ -109,6 +145,8 @@ int handoff( const QString& configPath )
    if ( options.runId < 1 || expId < 1 || stage.isEmpty() || !QDir( stage ).exists() )
       return invalid( "the request names no run or no existing staging directory" );
 
+   US_DB2 lims;
+   options.openLims = [&]() { return openCalibrationDB( root, lims ); };
    US_XpnData                    xpn;
    const US_OptimaExport::Result r = US_OptimaExport::run( xpn, options );
    xpn.close();

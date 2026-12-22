@@ -56,8 +56,8 @@ class IUS_PasswordStore
 };
 
 //! \brief One identity mechanism: how a person signs in, connects, is
-//! identified and proves they are present when signing. A site uses exactly
-//! one, chosen on US_Session; no window knows which.
+//! identified and proves they are present when signing. US_Session selects
+//! the provider for each database profile.
 //!
 //! What a person may do is not decided here (see IUS_AuthorizationProvider),
 //! and the database server enforces both.
@@ -86,6 +86,15 @@ class IUS_SecurityProvider
       virtual bool signInTo( const QStringList&, IUS_Prompt& prompt )
       {
          return signIn( prompt );
+      }
+
+      //! Validate a proposed profile and return its verified person GUID.
+      //! Only editable password stores receive typed credentials. Other providers
+      //! complete their own proof through signInTo before this call.
+      virtual bool testProfile( const QStringList&, const QString&, const QString&, QString&, QString& error )
+      {
+         error = QStringLiteral( "This sign-in method does not support database setup." );
+         return false;
       }
 
       //! \brief End what signing in left for the person's other programs, when

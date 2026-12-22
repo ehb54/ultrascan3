@@ -1,7 +1,7 @@
 #include "us_xpn_viewer_gui.h"
-#include "us_optima_export.h"
 #include "qwt_legend.h"
 #include "qwt_picker_machine.h"
+#include "us_chromatic_aberration.h"
 #include "us_colorgradIO.h"
 #include "us_constants.h"
 #include "us_crypto.h"
@@ -15,6 +15,7 @@
 #include "us_license.h"
 #include "us_license_t.h"
 #include "us_math2.h"
+#include "us_optima_export.h"
 #include "us_passwd.h"
 #include "us_plot.h"
 #include "us_report.h"
@@ -2745,38 +2746,42 @@ void US_XpnDataViewer::check_for_sysdata( void )
 	      qDebug() << "TRY PROCEED INTO == 5/0 from check_for_sys_data()....";
 
 	      bool tmstampOK = true;
-	      export_auc_auto( tmstampOK );
-	      if ( !tmstampOK )
-		{
-		  in_reload_check_sysdata   = false;
+         if ( !export_auc_auto( tmstampOK ) )
+         {
+            in_reload_check_sysdata = false;
+            return;
+         }
+         if ( !tmstampOK )
+         {
+            in_reload_check_sysdata = false;
 
-		  QMessageBox::critical( this,
-					 tr( "GMP Compliance Problem:" ),
-					 tr( "This run did not start at zero RPM because the w2t value "
-					     "was non-zero at the beginning of the experiment. \n\n"
-					     "Therefore, the boundary conditions are unknown and the experiment "
-					     "cannot be reliably analyzed. It fails GMP requirements and will "
-					     "therefore be aborted. The run will be deleted.\n\n"
-					     "The data can be retrieved with the \"View Raw Optima Data\" function "
-					     "in the UltraScan Utilities." ) );
+            QMessageBox::critical( this,
+                                   tr( "GMP Compliance Problem:" ),
+                                   tr( "This run did not start at zero RPM because the w2t value "
+                                       "was non-zero at the beginning of the experiment. \n\n"
+                                       "Therefore, the boundary conditions are unknown and the experiment "
+                                       "cannot be reliably analyzed. It fails GMP requirements and will "
+                                       "therefore be aborted. The run will be deleted.\n\n"
+                                       "The data can be retrieved with the \"View Raw Optima Data\" function "
+                                       "in the UltraScan Utilities." ) );
 
-		  
-		  delete_autoflow_record();  /** Do we want to delete GMP run NOW? **/ 
-		  reset_auto();
-		  emit aborted_back_to_initAutoflow();
-		  
-		  return;
-		}
-	      
-	      // QString mtitle_complete  = tr( "Complete!" );
-	      // QString message_done     = tr( "Experiment was completed. Optima data saved..." );
-	      // QMessageBox::information( this, mtitle_complete, message_done );
 
-      if ( !updateautoflow_record_atLiveUpdate() )
-      {
-         in_reload_check_sysdata = false;
-         return;
-      }
+            delete_autoflow_record(); /** Do we want to delete GMP run NOW? **/
+            reset_auto();
+            emit aborted_back_to_initAutoflow();
+
+            return;
+         }
+
+         // QString mtitle_complete  = tr( "Complete!" );
+         // QString message_done     = tr( "Experiment was completed. Optima data saved..." );
+         // QMessageBox::information( this, mtitle_complete, message_done );
+
+         if ( !updateautoflow_record_atLiveUpdate() )
+         {
+            in_reload_check_sysdata = false;
+            return;
+         }
       //emit experiment_complete_auto( currentDir, ProtocolName, invID_passed, correctRadii  );  // Updtade later: what should be passed with signal ??
 
       reset_auto();
@@ -3277,7 +3282,9 @@ void US_XpnDataViewer::retrieve_xpn_raw_auto( void )
    // See if we need to fix the runID
 
 
-   QString fRunId    = QString( drDesc ).section( delim, 1, 1 );  
+   QString fRunId  = QString( drDesc ).section( delim, 1, 1 );
+   runInstrumentID = currentInstrument.value( "ID" ).toInt();
+   runStartUTC     = xpn_data->experimentStartUTC( fRunId.toInt() );
 
    qDebug() << "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!DRDESC: " << drDesc << ", fRunId:  " << fRunId; 
 
@@ -3692,28 +3699,32 @@ DbgLv(1) << "RDa: allData size" << allData.size();
        if ( !timer_check_sysdata->isActive()  ) // Check if sys_data Timer is stopped
 	 {
 	   bool tmstampOK = true;
-	   export_auc_auto( tmstampOK );
-	   if ( !tmstampOK )
-	     {
-	       in_reload_all_data = false;
+      if ( !export_auc_auto( tmstampOK ) )
+      {
+         in_reload_all_data = false;
+         return;
+      }
+      if ( !tmstampOK )
+      {
+         in_reload_all_data = false;
 
-	       QMessageBox::critical( this,
-				      tr( "GMP Compliance Problem:" ),
-				      tr( "This run did not start at zero RPM because the w2t value "
-					  "was non-zero at the beginning of the experiment. \n\n"
-					  "Therefore, the boundary conditions are unknown and the experiment "
-					  "cannot be reliably analyzed. It fails GMP requirements and will "
-					  "therefore be aborted. The run will be deleted.\n\n"
-					  "The data can be retrieved with the \"View Raw Optima Data\" function "
-					  "in the UltraScan Utilities." ) );
-	       
-	       
-	       delete_autoflow_record();  /** Do we want to delete GMP run NOW? **/ 
-	       reset_auto();
-	       emit aborted_back_to_initAutoflow();
-	       
-	       return;
-	     }
+         QMessageBox::critical( this,
+                                tr( "GMP Compliance Problem:" ),
+                                tr( "This run did not start at zero RPM because the w2t value "
+                                    "was non-zero at the beginning of the experiment. \n\n"
+                                    "Therefore, the boundary conditions are unknown and the experiment "
+                                    "cannot be reliably analyzed. It fails GMP requirements and will "
+                                    "therefore be aborted. The run will be deleted.\n\n"
+                                    "The data can be retrieved with the \"View Raw Optima Data\" function "
+                                    "in the UltraScan Utilities." ) );
+
+
+         delete_autoflow_record(); /** Do we want to delete GMP run NOW? **/
+         reset_auto();
+         emit aborted_back_to_initAutoflow();
+
+         return;
+      }
 
 
         if ( !updateautoflow_record_atLiveUpdate() )
@@ -3816,10 +3827,14 @@ DbgLv(1) << "RDa: allData size" << allData.size();
 		       
 		       //proceed to IMPORT
 		       bool tmstampOK = true;
-		       export_auc_auto( tmstampOK );
-		       qDebug() << "[Optics FAILED]tmstampOK? " << tmstampOK;
+             if ( !export_auc_auto( tmstampOK ) )
+             {
+                in_reload_all_data = false;
+                return;
+             }
+             qDebug() << "[Optics FAILED]tmstampOK? " << tmstampOK;
 
-		       opticsFailed     = true;
+             opticsFailed      = true;
              opticsFailed_type = ( runType == "RI" ) ? "IP" : "RI";
 
              // We need to include info on the failed optics here!!!
@@ -3892,6 +3907,8 @@ DbgLv(1) << "RDr:   drDesc" << drDesc;
    // See if we need to fix the runID
    QString delim     = QString( drDesc ).left( 1 );
    QString fRunId    = QString( drDesc ).section( delim, 1, 1 );
+   runInstrumentID   = currentInstrument.value( "ID" ).toInt();
+   runStartUTC       = xpn_data->experimentStartUTC( fRunId.toInt() );
    QString fExpNm    = QString( drDesc ).section( delim, 5, 5 );
    QString new_runID = fExpNm + "-run" + fRunId;
    runType           = "RI";
@@ -4254,6 +4271,8 @@ DbgLv(1) << "RDa:   **F/D MISMATCH** " << celchn << celchnf << ii;
    r_radii << allData[ 0 ].xvalues;
 
    isRaw        = false;
+   runInstrumentID = 0;
+   runStartUTC.clear();
    haveData     = true;
    ncellch      = cellchans .size();
    nlambda      = lambdas   .size();
@@ -4727,8 +4746,7 @@ DbgLv(1) << "chgOpt:   build-raw done: tm2" << tm2;
    QApplication::restoreOverrideCursor();
    QApplication::restoreOverrideCursor();
 
-   // Reset various flags, counts, and lists
-   isRaw         = true;
+   // Switching optics does not change whether the run came from an AUC file.
    haveData      = true;
    ncellch       = xpn_data->cellchannels( cellchans );
    r_radii.clear();
@@ -4877,7 +4895,7 @@ void US_XpnDataViewer::connect_ranges( bool conn )
 }
 
 // Export data for automated processing.
-void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
+bool US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
 {
    inExport = true;
 
@@ -4885,13 +4903,34 @@ void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
    QVector<int> optics;
    for ( int osx = 0; osx < noptsy; ++osx ) optics << osx;
 
-   const auto result = us_xpn_export_optics( optics, [&]( int osx ) {
-      if ( noptsy > 1 ) cb_optsys->setCurrentIndex( osx );
-      correct_radii();
-      const int files = xpn_data->export_auc_auto( allData, tmstampOK );
-      return US_XpnExportResult{ files - ( noptsy > 1 ? 2 : 0 ),
-                                 xpn_data->export_errors() };
-   } );
+   QString             profileError;
+   US_ChromaticHistory history;
+   if ( !exportCalibration( history, profileError ) )
+   {
+      QMessageBox::critical( this, tr( "Chromatic correction stopped export" ), profileError );
+      inExport = false;
+      return false;
+   }
+   const auto result =
+      us_xpn_export_optics( optics,
+                            [&]( int osx )
+                            {
+                               if ( !profileError.isEmpty() )
+                               {
+                                  return US_XpnExportResult{};
+                               }
+                               if ( noptsy > 1 )
+                               {
+                                  cb_optsys->setCurrentIndex( osx );
+                               }
+                               auto output = allData;
+                               if ( !history.profile.apply( output, profileError ) )
+                               {
+                                  return US_XpnExportResult{ 0, { profileError } };
+                               }
+                               const int files = xpn_data->export_auc_auto( output, tmstampOK );
+                               return US_XpnExportResult{ files - ( noptsy > 1 ? 2 : 0 ), xpn_data->export_errors() };
+                            } );
    const int nfiles = result.files;
    const QStringList& experrs = result.errors;
 
@@ -4907,7 +4946,14 @@ void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
                             .arg( nfiles ).arg( experrs.count() ) );
    }
 
+   if ( !profileError.isEmpty() )
+   {
+      inExport = false;
+      QMessageBox::critical( this, tr( "Chromatic correction stopped export" ), profileError );
+      return false;
+   }
    qApp->processEvents();
+   return true;
 }
    
 
@@ -4922,7 +4968,10 @@ void US_XpnDataViewer::export_auc()
                tr( "This operation will overwrite all data currently in"
                    "the same directory where these data were loaded from. Proceed? " ),
                QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel );
-      if ( status != 0 ) return;
+      if ( status != QMessageBox::Ok )
+      {
+         return;
+      }
    }
    QString runIDt = le_runID->text();              // User given run ID text
 DbgLv(1) << "ExpAuc: runIDt" << runIDt;
@@ -4969,13 +5018,33 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
    for ( int osx = 0; osx < cb_optsys->count(); ++osx )
       if ( osx != currsx ) optics << osx;
 
-   const auto result = us_xpn_export_optics( optics, [&]( int osx ) {
-      if ( osx != currsx ) cb_optsys->setCurrentIndex( osx );
-      correct_radii();
-      const int files = xpn_data->export_auc( allData );
-      return US_XpnExportResult{ files - ( osx != currsx ? 2 : 0 ),
-                                 xpn_data->export_errors() };
-   } );
+   QString             profileError;
+   US_ChromaticHistory history;
+   if ( !exportCalibration( history, profileError ) )
+   {
+      QMessageBox::critical( this, tr( "Chromatic correction stopped export" ), profileError );
+      return;
+   }
+   const auto result =
+      us_xpn_export_optics( optics,
+                            [&]( int osx )
+                            {
+                               if ( !profileError.isEmpty() )
+                               {
+                                  return US_XpnExportResult{};
+                               }
+                               if ( osx != currsx )
+                               {
+                                  cb_optsys->setCurrentIndex( osx );
+                               }
+                               auto output = allData;
+                               if ( !history.profile.apply( output, profileError ) )
+                               {
+                                  return US_XpnExportResult{ 0, { profileError } };
+                               }
+                               const int files = xpn_data->export_auc( output );
+                               return US_XpnExportResult{ files - ( osx != currsx ? 2 : 0 ), xpn_data->export_errors() };
+                            } );
    if ( cb_optsys->count() > 1 ) cb_optsys->setCurrentIndex( currsx );
 
    const int nfiles = result.files;
@@ -5381,39 +5450,43 @@ DbgLv(1) << "RLd:       NO CHANGE";
 	      qDebug() << "Exporing/Writing to disk...";
 	      // ALEXEY Export AUC data: devise export_auc_auto() function which would return directory name with saved data - to pass to emit signal below...
 	      bool tmstampOK = true;
-	      export_auc_auto( tmstampOK );
-	      qDebug() << "tmstampOK? " << tmstampOK;
-	      if ( !tmstampOK )
-		{
-		  in_reload_auto = false;
-		  
-		  QMessageBox::critical( this,
-					 tr( "GMP Compliance Problem:" ),
-					 tr( "This run did not start at zero RPM because the w2t value "
-					     "was non-zero at the beginning of the experiment. \n\n"
-					     "Therefore, the boundary conditions are unknown and the experiment "
-					     "cannot be reliably analyzed. It fails GMP requirements and will "
-					     "therefore be aborted. The run will be deleted.\n\n"
-					     "The data can be retrieved with the \"View Raw Optima Data\" function "
-					     "in the UltraScan Utilities." ) );
-		  
-		  
-		  delete_autoflow_record();  /** Do we want to delete GMP run NOW? **/ 
-		  reset_auto();
-		  emit aborted_back_to_initAutoflow();
-		  
-		  return;
-		}
-	  
-	      // QString mtitle_complete  = tr( "Complete!" );
-	      // QString message_done     = tr( "Experiment was completed. Optima data saved..." );
-	      // QMessageBox::information( this, mtitle_complete, message_done );
+         if ( !export_auc_auto( tmstampOK ) )
+         {
+            in_reload_auto = false;
+            return;
+         }
+         qDebug() << "tmstampOK? " << tmstampOK;
+         if ( !tmstampOK )
+         {
+            in_reload_auto = false;
 
-      if ( !updateautoflow_record_atLiveUpdate() )
-      {
-         in_reload_auto = false;
-         return;
-      }
+            QMessageBox::critical( this,
+                                   tr( "GMP Compliance Problem:" ),
+                                   tr( "This run did not start at zero RPM because the w2t value "
+                                       "was non-zero at the beginning of the experiment. \n\n"
+                                       "Therefore, the boundary conditions are unknown and the experiment "
+                                       "cannot be reliably analyzed. It fails GMP requirements and will "
+                                       "therefore be aborted. The run will be deleted.\n\n"
+                                       "The data can be retrieved with the \"View Raw Optima Data\" function "
+                                       "in the UltraScan Utilities." ) );
+
+
+            delete_autoflow_record(); /** Do we want to delete GMP run NOW? **/
+            reset_auto();
+            emit aborted_back_to_initAutoflow();
+
+            return;
+         }
+
+         // QString mtitle_complete  = tr( "Complete!" );
+         // QString message_done     = tr( "Experiment was completed. Optima data saved..." );
+         // QMessageBox::information( this, mtitle_complete, message_done );
+
+         if ( !updateautoflow_record_atLiveUpdate() )
+         {
+            in_reload_auto = false;
+            return;
+         }
 
       reset_auto();
 
@@ -5557,201 +5630,42 @@ DbgLv(1) << "sCM: mcolors count" << mcknt;
 }
 
 
-// Apply a chromatic aberration correction to auc data radius values <--- New function: uses lambdas/corr. from DB
-void US_XpnDataViewer::correct_radii()
+// Resolve the profile once for the whole raw run, including mixed optics.
+bool US_XpnDataViewer::exportCalibration( US_ChromaticHistory& history, QString& error )
 {
-   char wktyp[ 3 ];
-   strncpy( wktyp, allData[ 0 ].type, 2 );
-   wktyp[ 2 ] = '\0';
-   QString dtype = QString( wktyp );
-DbgLv(1) << "CR: dtype" << dtype << wktyp;
-   if ( dtype == "IP" )
+   if ( !isRaw || ( cb_optsys->count() == 1 && runType == "IP" ) )
    {
-DbgLv(0) << "NO Chromatic Aberration correction for Interference data";
-      return;			// No correction for Interference data
+      return true;
    }
 
-   QVector <double> lambda;
-   QVector <double> correction;
-   US_OptimaExport::parseChromatic( currentInstrument["chromoab"], lambda, correction );  //<--- From DB
-
-   // a correction was found
-   if (correction.size() > 0)
+   auto db = runStartUTC.isEmpty() ? nullptr : US_DBProvider::open();
+   if ( !history.lookup( db.get(), runInstrumentID, runStartUTC, error ) )
    {
-     if ( !auto_mode_bool  )
-       {
-	 		int response=QMessageBox::question( this,
-			       tr( "Chromatic Aberration Correction:" ),
-			       tr( "Wavelength correction data for currently used Optima machine\n"
-				   "are found in DB and will be used to correct your data for\n"
-				   "chromatic aberration between 190 nm and 800 nm.\n\n"
-				   "Exported data will be modified!\n") );
-			if (response == QMessageBox::No) return;
-       }
-      DbgLv(1) << "go ahead and correct..."; 
-      // For each triple, get the wavelength; then compute and apply a correction
-      US_OptimaExport::applyCorrection( allData, r_radii, lambda, correction );
+      return false;
    }
-   else // No chromatic abberation in instrument's table
-     {
-       if ( auto_mode_bool  )
-	 {
-	   correctRadii = QString("NO");
-	 }
-     }
-}
-
-
-/*
-// Apply a chromatic aberration correction to auc data radius values       <--- OLD function
-void US_XpnDataViewer::correct_radii()
-{
-   const double rad_inc = 1e-5;     // Radius precision
-   int ntripl = allData.count();
-   int npoint = allData[ 0 ].pointCount();
-   double radval;
-   QString fline;
-   QVector <double> lambda;
-   QVector <double> correction;
-   lambda.clear();
-   correction.clear();
-
-   // If coefficient values are in an etc file, use them
-   QString cofname = US_Settings::etcDir() + "/chromo-aberration-array.dat";
-   QFile cofile( cofname );
-
-   if ( cofile.open( QIODevice::ReadOnly | QIODevice::Text ) )
+   if ( history.profile.isEmpty() )
    {
-      int i=190;
-      QTextStream cotxti( &cofile );
-      while ( ! cotxti.atEnd() )
+      if ( auto_mode_bool )
       {
-         fline = cotxti.readLine().simplified();
-         if ( ! fline.isEmpty()  &&  ! fline.startsWith( "#" ) )
-         {  // Get values from first non-empty, non-comment line
-            // make sure there is one entry for each wavelength
-            if (i == fline.section( " ", 0, 0 ).simplified().toInt())
-            {
-               lambda.push_back((double) i);
-               correction.push_back(fline.section( " ", 1, 1 ).simplified().toDouble());
-            }
-            i++;
-         }
-      }
-      cofile.close();
-      if (i != 801)
-      {
-         correction.clear(); // delete any entries, invalid interpolation.
-         lambda.clear();
-         QMessageBox::warning( this,
-            tr( "Incorrect File Format..." ),
-            tr( "The wavelength correction file:\n") +
-                US_Settings::etcDir() + "/chromo-aberration-array.dat\n" +
-            tr( "is incorrectly formatted or contains invalid data.\n"
-                "Exported data will not be corrected for any chromatic\n"
-                "aberration." ) );
+         correctRadii = "NO";
+         qWarning() << history.notice << "Exporting measured radii.";
       }
       else
       {
-         QMessageBox::warning( this,
-            tr( "Chromatic Aberration Correction:" ),
-            tr( "The wavelength correction file:\n") +
-                US_Settings::etcDir() + "/chromo-aberration-array.dat\n" +
-            tr( "is found and will be used to correct your data for chromatic\n"
-                "aberration between 190 nm and 800 nm. Exported data will be modified.\n") );
+         QMessageBox::information( this, tr( "No dated calibration" ), history.notice + tr( " Exporting measured radii." ) );
       }
    }
-   else
+   else if ( !auto_mode_bool &&
+             QMessageBox::question(
+                this,
+                tr( "Chromatic Aberration Correction" ),
+                tr( "Apply the calibration effective %1 UTC to the exported radii?" ).arg( history.effectiveUTC ) ) ==
+                QMessageBox::No )
    {
-      // only use chromo-aberration-coeffs.dat if chromo-aberration-array.dat isn't available
-      cofname = US_Settings::etcDir() + "/chromo-aberration-coeffs.dat";
-      cofile.setFileName( cofname );
-
-      if ( cofile.open( QIODevice::ReadOnly | QIODevice::Text ) )
-      {
-         double a_coef  = 0.0;         // Default 5th order polynomial coefficents
-         double b1_coef = 0.0;     
-         double b2_coef = 0.0;
-         double b3_coef = 0.0;
-         double b4_coef = 0.0;
-         double b5_coef = 0.0;
-         QTextStream cotxti( &cofile );
-         while ( ! cotxti.atEnd() )
-         {
-            fline = cotxti.readLine().simplified();
-            if ( ! fline.isEmpty()  &&  ! fline.startsWith( "#" ) )
-            {  // Get values from first non-empty, non-comment line
-               a_coef  = QString( fline ).section( " ", 0, 0 )
-                         .simplified().toDouble();
-               b1_coef = QString( fline ).section( " ", 1, 1 )
-                         .simplified().toDouble();
-               b2_coef = QString( fline ).section( " ", 2, 2 )
-                         .simplified().toDouble();
-               b3_coef = QString( fline ).section( " ", 3, 3 )
-                         .simplified().toDouble();
-               b4_coef = QString( fline ).section( " ", 4, 4 )
-                         .simplified().toDouble();
-               b5_coef = QString( fline ).section( " ", 5, 5 )
-                         .simplified().toDouble();
-               break;
-            }
-         }
-         cofile.close();
-         double wl_p2, wl_p3, wl_p4, wl_p5, corr;
-         for (int i=190; i<801; i++)
-         {
-            lambda.push_back((double) i);
-            wl_p2  =      sq((double) i);      // Squared
-            wl_p3  = wl_p2 * (double) i;       // Cubed
-            wl_p4  = wl_p2 * wl_p2;            // To 4th power
-            wl_p5  = wl_p3 * wl_p2;            // To 5th power
-
-            // Wavelength-dependent correction
-            corr = a_coef + (double) i * b1_coef
-                          + wl_p2      * b2_coef
-                          + wl_p3      * b3_coef
-                          + wl_p4      * b4_coef
-                          + wl_p5      * b5_coef;
-            correction.push_back(corr);
-         }
-            QMessageBox::warning( this,
-            tr( "Chromatic Aberration Correction:" ),
-            tr( "The wavelength correction file:\n") +
-                US_Settings::etcDir() + "/chromo-aberration-coeffs.dat\n" +
-            tr( "is found and will be used to correct your data for chromatic aberration\n"
-                "between 190 nm and 800 nm. Exported data will be modified.\n") );
-      }
+      history.profile = US_ChromaticAberration{};
    }
-   // a correction was found
-   if (correction.size() > 0)
-   {
-      // For each triple, get the wavelength; then compute and apply a correction
-      for ( int jd = 0; jd < ntripl; jd++ )
-      {
-         int i=0;
-         while ((int) lambda.at(i) != (int) allData[ jd ].scanData[ 0 ].wavelength)
-         {
-            i++; // Wavelength index
-            if (i > 610) break;
-            if (correction.at(i)  != 0.0 )
-            {
-               for ( int jr = 0; jr < npoint; jr++ )
-               {  // Correct each radial point
-                  radval = r_radii[ jr ] - correction.at(i);     // Corrected radius
-                  radval = qRound( radval / rad_inc ) * rad_inc; // Rounded
-                  allData[ jd ].xvalues[ jr ] = radval;          // Replace radius
-               }
-            }
-         }
-if (jd<3 || (jd+4)>ntripl )
-DbgLv(1) << "c_r:  ri0 ro0" << r_radii[0] << allData[jd].xvalues[0]
- << "rin ron" << r_radii[npoint-1] << allData[jd].xvalues[npoint-1];
-      }
-   }
+   return true;
 }
-*/
-
-
 
 // Capture X range of latest Zoom and output meniscus profile
 void US_XpnDataViewer::currentRectf( QRectF rectf )

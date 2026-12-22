@@ -53,7 +53,7 @@ bob_pw=$(openssl rand -hex 12)
 docker run -d --pull=never --name "$name" -p 127.0.0.1::3306 \
   -e MARIADB_ROOT_PASSWORD="$root_pw" -e MARIADB_DATABASE="$database" \
   -v "$work/certs:/certs:ro" -v "$work/sql:/sql:ro" \
-  "$image" mariadbd --ssl-ca=/certs/ca.pem --ssl-cert=/certs/cert.pem --ssl-key=/certs/key.pem --general-log=1 --log-output=TABLE >/dev/null
+  "$image" mariadbd --lc-messages=fr_FR --ssl-ca=/certs/ca.pem --ssl-cert=/certs/cert.pem --ssl-key=/certs/key.pem --general-log=1 --log-output=TABLE >/dev/null
 
 sql() { docker exec -i -w /sql -e MYSQL_PWD="$root_pw" "$name" mariadb -uroot "$@"; }
 

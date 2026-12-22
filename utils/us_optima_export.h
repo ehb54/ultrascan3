@@ -2,8 +2,10 @@
 #ifndef US_OPTIMA_EXPORT_H
 #define US_OPTIMA_EXPORT_H
 
+#include "us_chromatic_history.h"
 #include "us_dataIO.h"
 #include "us_extern.h"
+#include <functional>
 
 #include <QJsonObject>
 #include <QString>
@@ -34,13 +36,6 @@ class US_UTIL_EXTERN US_OptimaExport
       //! \p ascnRows and \p iscnRows count the absorbance and interference scans.
       static void    selectOptics( int scanmask, int ascnRows, int iscnRows, QStringList& opsys );
 
-      //! The chromatic aberration table "(lambda,correction) ..." of the instrument.
-      static void    parseChromatic( const QString& chromoab, QVector<double>& lambda, QVector<double>& correction );
-
-      //! The chromatic aberration table for a handoff: the request's chromatic_aberration (null when the
-      //! instrument has none), else the instrument's chromatic_aberration in the connector file.
-      static QString chromaticFor( const QJsonObject& request, const QJsonObject& instrument );
-
       //! Whether \p requestedId is the instance ID of the plugin host named by the connector file
       //! (<plugin_state_root>/<instance>/instance-id); \p problem says why not.
       static bool    sameInstance( const QJsonObject& config, const QString& requestedId, QString& problem );
@@ -52,11 +47,6 @@ class US_UTIL_EXTERN US_OptimaExport
       static bool    handoffOptions( const QJsonObject& request, const QJsonObject& instrument, Options& options,
                                      QString& problem );
 
-      //! Applies the chromatic aberration correction to every triple from the uncorrected radii
-      //! \p r_radii, with the live update's wavelength search.
-      static void    applyCorrection( QVector<US_DataIO::RawData>& allData, const QVector<double>& r_radii,
-                                      const QVector<double>& lambda, const QVector<double>& correction );
-
       //! Settings of a headless conversion.
       struct Options
       {
@@ -66,7 +56,10 @@ class US_UTIL_EXTERN US_OptimaExport
             QString user;
             QString password;
             int     runId{ 0 };       //!< The native ExperimentRun.RunId
-            QString chromoab;         //!< The instrument's chromatic aberration table
+            QString                   chromoab;         //!< Explicit standalone --chromoab only
+            int                       instrumentId{ 0 }; //!< LIMS instrument, required for handoff
+            int                       experimentId{ 0 }; //!< Expected native experiment for the handoff
+            std::function<IUS_DB2*()> openLims;          //!< Open only after reading the native start time
             QString outputDir;        //!< The files are written flat into it
             QString correctRadii{ "YES" };
       };
@@ -85,9 +78,14 @@ class US_UTIL_EXTERN US_OptimaExport
             QStringList files;            //!< File names written
             bool        tmstampOK{ true };
             QString     correctRadii;
+            QString     calibrationNotice;
+            QString     calibrationEffectiveUTC;
             bool        noData{ false };
             QStringList errors;
       };
+
+      //! Resolve the raw run once before writing. Only standalone exports can supply a manual table.
+      static bool    calibrationFor( const Options&, const QString& startUTC, US_ChromaticHistory&, QString& error );
 
       //! Imports the run from the Optima database and writes its files.
       static Result  run( US_XpnData& xpn, const Options& options );
