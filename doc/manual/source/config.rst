@@ -180,6 +180,12 @@ Choose **File > Sign out** to end the selected sign-in. Closing the launcher
 leaves independently started programs running. Close those programs to end
 their open database connections.
 
+    If UltraScan cannot create or attach to shared memory, it may stop before
+    asking for your password. Other applications may be using all available
+    shared memory slots. Save your work, quit other applications and retry
+    the database action. If the error persists, restart your computer and
+    open UltraScan first.
+
 .. image:: _static/images/database.png
     :align: center
 
