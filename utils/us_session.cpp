@@ -359,8 +359,8 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase( IUS_Prompt* prompt )
    {
       return current->open();
    }
-   const QStringList profile = US_Settings::defaultDB();
-   const auto security = resolveProvider( profile, true );
+   const QStringList profile  = US_Settings::defaultDB();
+   const auto        security = resolveProvider( profile, true );
    if ( prompt && !security->signInTo( profile, *prompt ) )
    {
       const QString reason = security->unavailableReason();
@@ -413,11 +413,18 @@ QString US_Session::securityProviderName( const QStringList& profile )
 
 QString US_Session::providerPolicyError( const QString& required, const QString& selected )
 {
-   if ( required.isEmpty() ) return {};
+   if ( required.isEmpty() )
+   {
+      return {};
+   }
    if ( !US_SecurityRegistry::names().contains( required ) )
+   {
       return QObject::tr( "The administrator's requiredSecurityProvider setting is invalid or unavailable." );
+   }
    if ( selected != required )
+   {
       return QObject::tr( "This installation requires %1. Check the profile and US_SECURITY_PROVIDER override." ).arg( required );
+   }
    return {};
 }
 
@@ -446,8 +453,11 @@ QString US_Session::profileConfigurationError( const QStringList& profile )
 {
    const QString selected  = profile.value( 10 );
    const QString effective = securityProviderName( profile );
-   const QString policy = providerPolicyError( US_Settings::requiredSecurityProvider(), effective );
-   if ( !policy.isEmpty() ) return policy;
+   const QString policy    = providerPolicyError( US_Settings::requiredSecurityProvider(), effective );
+   if ( !policy.isEmpty() )
+   {
+      return policy;
+   }
    const auto    names     = US_SecurityRegistry::names();
    if ( !selected.isEmpty() && !names.contains( selected ) )
    {
@@ -476,24 +486,34 @@ QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
 
 QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringList& profile, bool activate )
 {
-   const QString required = US_Settings::requiredSecurityProvider();
-   const QString name = securityProviderName( profile );
-   const QString policy = providerPolicyError( required, name );
-   const QStringList scope = providerScope( profile );
+   const QString     required = US_Settings::requiredSecurityProvider();
+   const QString     name     = securityProviderName( profile );
+   const QString     policy   = providerPolicyError( required, name );
+   const QStringList scope    = providerScope( profile );
    QMutexLocker locked( &mutex );
    if ( !required.isEmpty() && ( installed_security || provider ) )
    {
-      return US_SecurityRegistry::unavailable( QObject::tr( "An installed provider cannot override the required sign-in method." ) );
+      return US_SecurityRegistry::unavailable(
+         QObject::tr( "An installed provider cannot override the required sign-in method." ) );
    }
-   if ( installed_security ) return installed_security;
-   if ( !policy.isEmpty() ) return US_SecurityRegistry::unavailable( policy );
-   if ( configured_security && name == configured_name && configured_scope == scope ) return configured_security;
+   if ( installed_security )
+   {
+      return installed_security;
+   }
+   if ( !policy.isEmpty() )
+   {
+      return US_SecurityRegistry::unavailable( policy );
+   }
+   if ( configured_security && name == configured_name && configured_scope == scope )
+   {
+      return configured_security;
+   }
    auto selected = US_SecurityRegistry::create( name, this );
    if ( activate )
    {
       configured_security = selected;
-      configured_name = name;
-      configured_scope = scope;
+      configured_name     = name;
+      configured_scope    = scope;
    }
    return selected;
 }

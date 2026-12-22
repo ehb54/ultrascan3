@@ -34,9 +34,18 @@ class UnavailableProvider : public US_PasswordProvider
       {
          return name;
       }
-      bool signIn( IUS_Prompt& ) override { return false; }
-      bool signOut() override { return false; }
-      std::unique_ptr<IUS_DB2> connect( const QStringList& ) override { return noConnection( unavailableReason() ); }
+      bool signIn( IUS_Prompt& ) override
+      {
+         return false;
+      }
+      bool signOut() override
+      {
+         return false;
+      }
+      std::unique_ptr<IUS_DB2> connect( const QStringList& ) override
+      {
+         return noConnection( unavailableReason() );
+      }
       bool testProfile( const QStringList&, const QString&, const QString&, QString& guid, QString& error ) override
       {
          guid.clear();

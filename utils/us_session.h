@@ -142,7 +142,7 @@ class US_UTIL_EXTERN US_Session
          Allow,
          Ignore
       };
-      void                     keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
+      void                                      keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
 
       //! \brief Use these sources when unlock is needed but no dialog can be
       //! shown. Command-line tools set them at startup.
@@ -159,7 +159,7 @@ class US_UTIL_EXTERN US_Session
       //! \brief A database connection from the current provider; never null.
       //! Without an installed connection provider, the security provider
       //! connects to the saved profile.
-      std::unique_ptr<IUS_DB2> openDatabase( IUS_Prompt* prompt = nullptr );
+      std::unique_ptr<IUS_DB2>                  openDatabase( IUS_Prompt* prompt = nullptr );
 
       //! \brief Install the provider openDatabase() uses, at startup; null
       //! restores the saved-profile provider.
@@ -169,8 +169,8 @@ class US_UTIL_EXTERN US_Session
       bool                     hasProvider() const;
 
       //! End the selected sign-in explicitly. Closing a launcher only detaches it.
-      bool signOut();
-      static QString providerPolicyError( const QString& required, const QString& selected );
+      bool                                      signOut();
+      static QString                            providerPolicyError( const QString& required, const QString& selected );
       //! Resolve one profile without changing the active session.
       static QString                            securityProviderName( const QStringList& profile );
       //! Refuse to save a profile tested with a different provider.
@@ -208,8 +208,8 @@ class US_UTIL_EXTERN US_Session
       QSharedPointer<IUS_SecurityProvider>       installed_security;
       QSharedPointer<IUS_SecurityProvider>       configured_security;
       QString                                    configured_name;
-      QStringList configured_scope;
-      QSharedPointer<IUS_SecurityProvider> resolveProvider( const QStringList& profile, bool activate );
+      QStringList                                configured_scope;
+      QSharedPointer<IUS_SecurityProvider>       resolveProvider( const QStringList& profile, bool activate );
       QSharedPointer<IUS_AuthorizationProvider>  authorization_provider;
       Result                                     prompt_failure = Result::Ok; // Ok until a prompt-source unlock fails
 

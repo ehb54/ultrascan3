@@ -415,9 +415,9 @@ TEST_F( SecurityProviders, RequiredMethodConstrainsOverridesWithoutChangingAcade
 TEST_F( SecurityProviders, DifferentDatabaseDoesNotReuseTheActiveProvider )
 {
    US_Settings::set_defaultDB( profile );
-   const auto original = current();
+   const auto  original = current();
    QStringList proposed = profile;
-   proposed[3] = "other.example.invalid";
+   proposed[3]          = "other.example.invalid";
    EXPECT_NE( original, US_Session::instance().securityProvider( proposed ) );
    EXPECT_EQ( original, current() );
    US_Settings::set_defaultDB( proposed );
@@ -426,15 +426,15 @@ TEST_F( SecurityProviders, DifferentDatabaseDoesNotReuseTheActiveProvider )
 
 TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )
 {
-   const QString key = QUuid::createUuid().toString();
+   const QString   key = QUuid::createUuid().toString();
    US_SharedSecret held( key );
-   const QString owner = QStringList{ profile[3], profile[2], profile[1] }.join( "\n" );
+   const QString   owner = QStringList{ profile[3], profile[2], profile[1] }.join( "\n" );
    ASSERT_TRUE( held.save( owner, "synthetic", 60 ) );
    auto directory = QSharedPointer<US_DirectoryProvider>::create( key );
    US_Session::instance().setSecurityProvider( directory );
    ASSERT_TRUE( directory->signInTo( profile, prompt ) );
    QStringList changed = profile;
-   changed[3] = "other.example.invalid";
+   changed[3]          = "other.example.invalid";
    US_Settings::set_defaultDB( changed );
    EXPECT_TRUE( US_Session::instance().signOut() );
    EXPECT_TRUE( held.load( owner ).isEmpty() );
