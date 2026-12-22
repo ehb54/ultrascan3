@@ -1,0 +1,154 @@
+//! \file test_us_calibration_history.cpp
+#include "us3_gui_test_main.h"
+#include "us_calibration_history.h"
+#include "us_db2.h"
+#include <QComboBox>
+#include <QDateTimeEdit>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTableView>
+#include <QTimer>
+
+namespace
+{
+class HistoryDB : public US_DB2
+{
+   public:
+      using US_DB2::query;
+      QVector<QStringList> entries;
+      int                  row    = -1;
+      int                  status = OK;
+      bool                 isConnected() override
+      {
+         return true;
+      }
+      int lastErrno() override
+      {
+         return status;
+      }
+      QString lastError() override
+      {
+         return "Read failed";
+      }
+      void query( const QStringList& args ) override
+      {
+         QCOMPARE( args, ( QStringList{ "list_instrument_chromatic_profiles", "101" } ) );
+         row = -1;
+      }
+      bool next() override
+      {
+         return ++row < entries.size();
+      }
+      QVariant value( unsigned i ) override
+      {
+         return entries.at( row ).at( i );
+      }
+};
+
+QString profile( const QString& first )
+{
+   QStringList pairs;
+   for ( int nm = 190; nm <= 800; ++nm )
+   {
+      pairs << QString( "(%1,%2)" ).arg( nm ).arg( nm == 190 ? first : QStringLiteral( "0" ) );
+   }
+   return pairs.join( " " );
+}
+}
+
+class CalibrationHistoryTest : public QObject
+{
+      Q_OBJECT
+   private slots:
+      void inspectOnlySelectedEntry()
+      {
+         HistoryDB db;
+         db.entries = { { "2099-03-01 00:00:00.000000", "250", profile( "0" ), "scheduled" },
+                        { "2020-03-01 00:00:00.000000", {}, {}, "current" },
+                        { "2020-01-01 00:00:00.123456", "250", profile( "0.001" ), "past" } };
+         US_CalibrationHistory panel( &db, 101, "Optima 1", {}, 250 );
+         panel.refresh();
+         auto* rows = panel.findChild<QTableView*>();
+         QCOMPARE( rows->model()->rowCount(), 3 );
+         auto* view = panel.findChild<QPushButton*>( "viewProfile" );
+         QVERIFY( view );
+         QCOMPARE( rows->currentIndex().row(), 1 );
+         QVERIFY( !view->isEnabled() );
+         rows->selectRow( 0 );
+         QVERIFY( view->isEnabled() );
+         QVERIFY( panel.findChild<QLabel*>( "historySummary" )->text().contains( "Service gap" ) );
+         QCOMPARE( rows->model()->index( 2, 1 ).data().toString(), db.entries[2][0] );
+         rows->selectRow( 2 );
+         bool inspected = false;
+         QTimer::singleShot( 0,
+                             &panel,
+                             [&]
+                             {
+                                auto* dialog = qobject_cast<QDialog*>( QApplication::activeModalWidget() );
+                                QVERIFY( dialog );
+                                dialog->reject();
+                                auto* table = dialog->findChild<QTableView*>();
+                                QCOMPARE( table->model()->rowCount(), 611 );
+                                QCOMPARE( table->editTriggers(),
+                                          QAbstractItemView::EditTriggers( QAbstractItemView::NoEditTriggers ) );
+                                QCOMPARE( table->model()->index( 0, 1 ).data().toString(), QString( "0.001" ) );
+                                QCOMPARE( table->model()->index( 60, 1 ).data().toString(), QString( "0" ) );
+                                dialog->findChild<QSpinBox*>()->setValue( 800 );
+                                QCOMPARE( table->currentIndex().row(), 610 );
+                                inspected = true;
+                             } );
+         view->click();
+         QVERIFY( inspected );
+      }
+
+      void serviceOnlyWithoutLoadedProfile()
+      {
+         HistoryDB             db;
+         US_CalibrationHistory panel( &db, 101, "Optima 1", {}, 250 );
+         bool                  checked = false;
+         QTimer::singleShot( 0,
+                             &panel,
+                             [&]
+                             {
+                                auto* dialog = qobject_cast<QDialog*>( QApplication::activeModalWidget() );
+                                QVERIFY( dialog );
+                                dialog->reject();
+                                auto* save = dialog->findChild<QDialogButtonBox*>()->button( QDialogButtonBox::Save );
+                                QVERIFY( !save->isEnabled() );
+                                dialog->findChild<QComboBox*>()->setCurrentIndex( 1 );
+                                QVERIFY( save->isEnabled() );
+                                QCOMPARE( dialog->findChild<QDateTimeEdit*>()->dateTime().offsetFromUtc(), 0 );
+                                checked = true;
+                             } );
+         panel.findChild<QPushButton*>( "newEntry" )->click();
+         QVERIFY( checked );
+         QVERIFY( db.entries.isEmpty() );
+      }
+
+      void refreshClearsStaleStatus()
+      {
+         HistoryDB             db;
+         US_CalibrationHistory panel( &db, 101, "Optima 1", {}, 250 );
+         auto*                 summary = panel.findChild<QLabel*>( "historySummary" );
+         QVERIFY( summary );
+         panel.refresh();
+         QVERIFY( summary->text().contains( "No dated entries" ) );
+         db.entries = { { "2020-01-01 00:00:00.000000", "250", profile( "0" ), "current" } };
+         panel.refresh();
+         QVERIFY( summary->text().contains( "Current calibration" ) );
+         db.entries[0][2] = "(190,0)";
+         panel.refresh();
+         QVERIFY( summary->text().contains( "Invalid" ) );
+         auto* rows = panel.findChild<QTableView*>();
+         QVERIFY( !panel.findChild<QPushButton*>( "viewProfile" )->isEnabled() );
+         db.status = IUS_DB2::DBERROR;
+         panel.refresh();
+         QCOMPARE( rows->model()->rowCount(), 0 );
+         QVERIFY( summary->text().contains( "Read failed" ) );
+      }
+};
+
+US3_GUI_TEST_MAIN( CalibrationHistoryTest )
+#include "test_us_calibration_history.moc"
