@@ -47,4 +47,7 @@ int main( int argc, char* argv[] )
   translator3.load( QString( "us_db_" ) + locale );
   application.installTranslator( &translator4 );
 
-  if ( ! US_RegistrationDialog::allowStartup() ) return 1;
+  if ( !US_RegistrationDialog::allowStartup() )
+  {
+     return 1;
+  }

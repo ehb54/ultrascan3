@@ -51,11 +51,11 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
 {
    setWindowTitle( tr( "UltraScan registration" ) );
    setAcceptDrops( true );
-   auto outer  = new QVBoxLayout( this );
-   scroll      = new QScrollArea;
+   auto outer = new QVBoxLayout( this );
+   scroll     = new QScrollArea;
    scroll->setWidgetResizable( true );
    scroll->setFrameShape( QFrame::NoFrame );
-   auto body   = new QWidget;
+   auto body    = new QWidget;
    auto content = new QVBoxLayout( body );
    content->setContentsMargins( 0, 0, 0, 0 );
    status = US_DialogControls::statusLabel( us_banner( QString() ), tr( "Registration status" ) );
