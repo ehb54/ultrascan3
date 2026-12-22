@@ -217,7 +217,7 @@ void US_CalibrationHistory::inspect()
    }
    layout.addWidget( table );
    connect( jump,
-            &QSpinBox::valueChanged,
+            qOverload<int>( &QSpinBox::valueChanged ),
             table,
             [table]( int nm )
             {
@@ -265,8 +265,10 @@ void US_CalibrationHistory::newEntry()
    save->setObjectName( "saveEntry" );
    auto* cancel = dialog.us_pushbutton( tr( "Cancel" ) );
    form.addLayout( US_DialogControls::actionRow( { save, cancel } ), 4, 0, 1, 2 );
-   connect(
-      event, &QComboBox::currentIndexChanged, &dialog, [&]( int index ) { save->setEnabled( index == 1 || !loaded.isEmpty() ); } );
+   connect( event,
+            qOverload<int>( &QComboBox::currentIndexChanged ),
+            &dialog,
+            [&]( int index ) { save->setEnabled( index == 1 || !loaded.isEmpty() ); } );
    connect( cancel, &QPushButton::clicked, &dialog, &QDialog::reject );
    connect(
       save,
