@@ -42,7 +42,7 @@ class US_UTIL_EXTERN US_SharedSecret
       bool           save( const QString& owner, const QString& secret, int seconds );
 
       //! \brief Forget this owner's secret. A non-null expected value clears only that password.
-      void           clear( const QString& owner, const QString& expected = QString() );
+      bool clear( const QString& owner, const QString& expected = QString() );
 
    private:
       struct Slot
