@@ -29,7 +29,7 @@ Before import, automatic export checks the :ref:`dated calibration <optima-expor
 If no calibration covers the run, export keeps the measured radii and sets
 ``correctRadii`` to ``NO``. A failed lookup or invalid profile stops export.
 After restoring the database connection or resolving the profile error with
-the instrument administrator, choose **Retry export**. To resume later, choose
+the instrument administrator, choose **Retry Export**. To resume later, choose
 **Manage Optima Runs** and reopen the saved run.
 
 Next, the program moves to the 'IMPORT' stage, which displays the last scan of each Triple from the intensity data. The user is prompted with the **Reference Scans: Automated Processing** message: 
