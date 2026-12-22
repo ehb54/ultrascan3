@@ -2,6 +2,7 @@
 #include "us_time_state.h"
 #include "us_settings.h"
 
+#include <QtEndian>
 #include <cstring>
 
 #ifndef _TR_
@@ -1343,25 +1344,13 @@ void US_TimeState::store_fword( char* dba, double dval )
    store_iword( dba, *iptr );
 }
 
-// Utility to store a double as a double (F8) in a data byte array.
+// Utility to store a double as a double (F8) in a data byte array:
+// the double's eight bytes in big-endian order, the order d8word() reads.
 void US_TimeState::store_dword( char* dba, double dval )
 {
-   double dwrk   = dval;
-   int*   iptr   = (int*)&dwrk;
-
-   store_iword( dba, *iptr );
-   int hx       = lit_endian ? 1 : 0;
-   int lx       = 1 - hx;
-   int ratio    = sizeof( double ) / int_size;
-   if ( ratio == 2 )
-   {
-      store_iword( dba,     *(iptr + hx) );
-      store_iword( dba + 4, *(iptr + lx) );
-   }
-   else
-   {
-      store_iword( dba, *iptr );
-   }
+   quint64 bits;
+   memcpy( &bits, &dval, sizeof( bits ) );
+   qToBigEndian( bits, dba );
 }
 
 // Utility to store an array of half-word integers
