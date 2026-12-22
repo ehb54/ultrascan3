@@ -364,24 +364,21 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
       }
    }
 
-   // RunLock, Run.
-   if ( !rows(
-           db,
-           QString( "SELECT editing, reporting FROM autoflowStages WHERE autoflowID = %1%2" ).arg( in.autoflowID ).arg( update ),
-           2,
-           r,
-           error ) )
+   // RunLock, Run. A completed edit keeps editing STARTED, so only reporting holds a run in analysis.
+   if ( !rows( db,
+               QString( "SELECT reporting FROM autoflowStages WHERE autoflowID = %1%2" ).arg( in.autoflowID ).arg( update ),
+               1,
+               r,
+               error ) )
    {
       return failed();
    }
    if ( !r.isEmpty() )
    {
-      const QString editing   = text( r[0][0] );
-      const QString reporting = text( r[0][1] );
-      const auto    held      = []( const QString& v ) { return !v.isEmpty() && v != "unknown"; };
-      if ( held( editing ) || held( reporting ) )
+      const QString reporting = text( r[0][0] );
+      if ( !reporting.isEmpty() && reporting != "unknown" )
       {
-         in.runLock = QString( "editing=%1 reporting=%2" ).arg( editing, reporting );
+         in.runLock = QString( "reporting=%1" ).arg( reporting );
       }
    }
    if ( !rows( db,

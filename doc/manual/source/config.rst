@@ -169,6 +169,23 @@ If the server refuses a token, UltraScan reports the error without retrying
 with a password. Check server availability, then sign out and sign in again
 to start a new session.
 
+Administrators can require one method for this installation by setting
+``requiredSecurityProvider`` in the native system-wide Qt settings for
+``UltraScan3/UltraScan``. For example, ``directory`` requires a network account.
+A conflicting profile, preference or environment override blocks sign-in.
+Leave the key absent to allow normal profile selection. Server account policy
+and database permissions must also be configured independently.
+
+Choose **File > Sign out** to end the selected sign-in. Closing the launcher
+leaves independently started programs running. Close those programs to end
+their open database connections.
+
+    If UltraScan cannot create or attach to shared memory, it may stop before
+    asking for your password. Other applications may be using all available
+    shared memory slots. Save your work, quit other applications and retry
+    the database action. If the error persists, restart your computer and
+    open UltraScan first.
+
 .. image:: _static/images/database.png
     :align: center
 

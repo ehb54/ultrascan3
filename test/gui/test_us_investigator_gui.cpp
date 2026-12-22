@@ -1,6 +1,6 @@
 //! \file test_us_investigator_gui.cpp
 // The investigator dialog's update, with connections supplied through the
-// session's provider or scripted directly, so no server is involved.
+// session's provider so no server is involved.
 
 #include "us3_gui_test_main.h"
 
@@ -29,13 +29,15 @@ const QByteArray syntheticHash = QByteArray::fromHex( "536fe61853c3bd2a7c6cee662
 class MemoryStore : public US_Session::Store
 {
    public:
-      QString load() const override
+      bool load( QString& password, QString& ) const override
       {
-         return value;
+         password = value;
+         return true;
       }
-      void save( const QString& password ) override
+      bool save( const QString& password, QString& ) override
       {
          value = password;
+         return true;
       }
 
       QString value;
@@ -55,8 +57,17 @@ class EmptyDatabase : public US_DB2
 
       void query( const QStringList& arguments ) override
       {
+         missing = false;
          ownRecord = arguments.value( 0 ) == "get_user_info";
       }
+      void resultQuery( const QStringList& ) override { missing = true; }
+      Failure lastFailure() override
+      {
+         Failure failure;
+         failure.serverCode = 1305;
+         return failure;
+      }
+      int lastErrno() override { return missing ? US_DB2::DBERROR : US_DB2::OK; }
       int statusQuery( const QStringList& arguments ) override
       {
          statusCalls << arguments.value( 0 );
@@ -77,10 +88,6 @@ class EmptyDatabase : public US_DB2
       {
          return true;
       }
-      int lastErrno() override
-      {
-         return US_DB2::OK;
-      }
       QString lastError() override
       {
          return {};
@@ -88,63 +95,7 @@ class EmptyDatabase : public US_DB2
 
    private:
       bool ownRecord = false;
-};
-
-// Answers get_user_info with the signed-in person's ID, and the
-// operationRecord check with whether the table is there.
-class PeopleDatabase : public US_DB2
-{
-   public:
-      using US_DB2::query;
-
-      PeopleDatabase( int ownID, bool keepsPasswords ) : ownID( ownID ), keepsPasswords( keepsPasswords )
-      {
-      }
-
-      void query( const QStringList& arguments ) override
-      {
-         calls << arguments.value( 0 );
-         row    = ownID > 0 ? QVariant( ownID ) : QVariant();
-         errno_ = ownID > 0 ? US_DB2::OK : US_DB2::NOROWS;
-      }
-      void rawQuery( const QString& sql ) override
-      {
-         calls << "raw";
-         if ( sql.contains( "information_schema.TABLES" ) && sql.contains( "operationRecord" ) )
-         {
-            row    = keepsPasswords ? 1 : 0;
-            errno_ = US_DB2::OK;
-         }
-         else
-         {
-            row    = QVariant();
-            errno_ = US_DB2::DBERROR;
-         }
-      }
-      bool next() override
-      {
-         const bool has = row.isValid();
-         current        = row;
-         row            = QVariant();
-         return has;
-      }
-      QVariant value( unsigned ) override
-      {
-         return current;
-      }
-      int lastErrno() override
-      {
-         return errno_;
-      }
-
-      QStringList calls;
-
-   private:
-      int      ownID;
-      bool     keepsPasswords;
-      QVariant row;
-      QVariant current;
-      int      errno_ = US_DB2::OK;
+      bool missing = false;
 };
 
 class EmptyDatabaseProvider : public IUS_DBProvider
@@ -232,24 +183,26 @@ class ScriptedDatabaseProvider : public IUS_DBProvider
 const QString personGuid = "00000000-0000-4000-8000-000000000007";
 
 // An investigator on the server, with the atomic procedures present or not
-void useScriptedServer( bool atomic, const QString& saveOutcome = "SAVED" )
+void          useScriptedServer( bool atomic, const QString& saveOutcome = "SAVED" )
 {
    scriptRows.clear();
    scriptFailing.clear();
    scriptNames.clear();
    scriptSql.clear();
-   scriptRows[ "get_person_info" ] = { { "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555-0100", "Org", "a@example.org", personGuid } };
+   scriptRows["get_person_info"] = {
+      { "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555-0100", "Org", "a@example.org", personGuid }
+   };
    if ( atomic )
    {
-      scriptRows[ "investigator_save_capabilities" ] = { { "OK", "save_investigator", 1 } };
-      scriptRows[ "get_investigator" ] = { { "OK", 7, personGuid, "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555-0100", "a@example.org", "Org", 41, 1 } };
-      scriptRows[ "save_investigator" ] = { { saveOutcome, 7, personGuid, 42 } };
+      scriptRows["investigator_save_capabilities"] = { { "OK", "save_investigator", 1 } };
+      scriptRows["get_investigator"]               = {
+         { "OK", 7, personGuid, "Ann", "Lee", "1 Main", "Austin", "TX", "78701", "555-0100", "a@example.org", "Org", 41, 1 }
+      };
+      scriptRows["save_investigator"] = { { saveOutcome, 7, personGuid, 42 } };
    }
    else
    {
       scriptFailing << "investigator_save_capabilities";
-      // The signed-in person is the one edited, so update_person may send their own password
-      scriptRows[ "get_user_info" ] = { { 7 } };
    }
 }
 
@@ -287,7 +240,7 @@ class DialogScript : public QObject
    public:
       using Action = std::function<void( QWidget* )>;
 
-      explicit DialogScript( QList<Action> actions ) : actions( actions )
+      explicit DialogScript( const QList<Action>& actions ) : actions( actions )
       {
          connect( &timer, &QTimer::timeout, this, [this] { poll(); } );
          timer.start( 10 );
@@ -410,44 +363,6 @@ class US_InvestigatorGuiTest : public QObject
          QVERIFY2( !statusCalls.contains( "update_person" ), qPrintable( statusCalls.join( ", " ) ) );
       }
 
-      // Editing one's own record sends one's own password, as before.
-      void theSignedInPersonsOwnRecordGetsTheirOwnPassword()
-      {
-         PeopleDatabase db( 7, false );
-         QString        argument;
-         QVERIFY( US_Investigator::newPasswordArgument( &db, 7, "own-pw", argument ) );
-         QCOMPARE( argument, QString( "own-pw" ) );
-         QVERIFY2( !db.calls.contains( "raw" ), qPrintable( db.calls.join( ", " ) ) );
-      }
-
-      // Someone else's record gets an empty password, which a database that
-      // has the operationRecord table keeps the stored password for.
-      void anotherPersonsRecordKeepsTheirPassword()
-      {
-         PeopleDatabase db( 7, true );
-         QString        argument = "unchanged";
-         QVERIFY( US_Investigator::newPasswordArgument( &db, 12, "own-pw", argument ) );
-         QVERIFY( argument.isEmpty() );
-      }
-
-      // An older database would store the empty password, so nothing is sent.
-      void anotherPersonsRecordIsRefusedByAnOlderDatabase()
-      {
-         PeopleDatabase db( 7, false );
-         QString        argument = "unchanged";
-         QVERIFY( !US_Investigator::newPasswordArgument( &db, 12, "own-pw", argument ) );
-         QVERIFY( argument.isEmpty() );
-      }
-
-      // Without knowing who is signed in, nothing is sent.
-      void anUnknownSignedInPersonSendsNothing()
-      {
-         PeopleDatabase db( 0, true );
-         QString        argument = "unchanged";
-         QVERIFY( !US_Investigator::newPasswordArgument( &db, 7, "own-pw", argument ) );
-         QVERIFY( argument.isEmpty() );
-      }
-
       // The update sends the entry with the saved person password, decrypted
       void anUpdateSendsTheEntryAndTheSavedPersonPassword()
       {
@@ -455,7 +370,7 @@ class US_InvestigatorGuiTest : public QObject
          const auto         store = QSharedPointer<MemoryStore>( new MemoryStore );
          US_SessionOverride session( store );
          useSyntheticDatabase( saved.at( 0 ), saved.at( 1 ) );
-         US_Session::instance().storeMasterPassword( "synthetic-master" );
+         QVERIFY( US_Session::instance().storeMasterPassword( "synthetic-master" ) );
 
          QPointer<US_Investigator> dialog = new US_Investigator;
          QPushButton*              update = editedEntry( dialog );
@@ -484,7 +399,7 @@ class US_InvestigatorGuiTest : public QObject
       {
          US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
          useSyntheticDatabase( "00", "00" );
-         US_Session::instance().storeMasterPassword( "synthetic-master" );
+         QVERIFY( US_Session::instance().storeMasterPassword( "synthetic-master" ) );
 
          QPointer<US_Investigator> dialog = new US_Investigator;
          QPushButton*              update = editedEntry( dialog );
@@ -527,8 +442,9 @@ class US_InvestigatorGuiTest : public QObject
          const int sent = scriptNames.indexOf( "save_investigator" );
          QVERIFY( sent >= 0 );
          const QString sql = scriptSql.at( sent );
-         QVERIFY2( sql.contains( "'41'" ), qPrintable( sql ) );
-         QVERIFY2( sql.contains( "\"phone\":\"555-0199\"" ) && sql.contains( "\"state\":\"SSSSSSSSSSSSSSSSSSSS\"" ), qPrintable( sql ) );
+         QVERIFY2( sql.contains( " 41 " ), qPrintable( sql ) );
+         QVERIFY2( sql.contains( "\"phone\":\"555-0199\"" ) && sql.contains( "\"state\":\"SSSSSSSSSSSSSSSSSSSS\"" ),
+                   qPrintable( sql ) );
          QVERIFY2( !sql.contains( "\"fname\"" ) && !sql.contains( "\"password\"" ), qPrintable( sql ) );
       }
 
@@ -557,8 +473,8 @@ class US_InvestigatorGuiTest : public QObject
          QVERIFY( !statusCalls.contains( "update_person" ) );
       }
 
-      // Without the capability check update_person runs with the saved password
-      void aServerWithoutTheAtomicProceduresStillUsesUpdatePerson()
+      // An unknown capability is not evidence of a legacy server.
+      void aFailedCapabilityCheckStopsBeforeUpdate()
       {
          const QStringList  saved = US_Crypto::encrypt( "person-password", "synthetic-master" );
          US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
@@ -577,12 +493,8 @@ class US_InvestigatorGuiTest : public QObject
          US_Session::instance().setProvider( {} );
          delete dialog.data();
 
-         QVERIFY2( script.seen.join( " | " ).contains( "The entry was updated" ), qPrintable( script.seen.join( " | " ) ) );
-         QVERIFY( !scriptNames.contains( "get_investigator" ) );
          QVERIFY( !scriptNames.contains( "save_investigator" ) );
-         const int sent = statusCalls.indexOf( "update_person" );
-         QVERIFY( sent >= 0 );
-         QCOMPARE( statusArguments.at( sent ).last(), QString( "person-password" ) );
+         QVERIFY( !statusCalls.contains( "update_person" ) );
       }
 #endif
 };

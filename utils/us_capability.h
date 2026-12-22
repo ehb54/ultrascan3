@@ -1,8 +1,9 @@
+//! \file us_capability.h
 #ifndef US_CAPABILITY_H
 #define US_CAPABILITY_H
 
-#include "us_extern.h"
 #include "ius_db2.h"
+#include "us_extern.h"
 
 #include <QList>
 #include <QPair>

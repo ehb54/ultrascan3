@@ -642,6 +642,24 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::reassignOnce( const US_Gm
    {
       return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "Every signature has been collected", "all_signed" );
    }
+   US_GmpEsignStatus proposed;
+   US_GmpEsignStatus stored;
+   QString parseError;
+   if ( !eSignID.isEmpty() )
+   {
+      if ( !w.read( QString( "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1 FOR UPDATE" ).arg( eSignID ), 1, found ) )
+      {
+         return failed< US_GmpSignResult >( w );
+      }
+      if ( found.size() != 1 || !US_GmpEsignStatus::parse( found[0][0], stored, parseError ) )
+      {
+         return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "Cannot read existing signatures" );
+      }
+   }
+   if ( !US_GmpEsignStatus::parse( r.eSignStatusJson, proposed, parseError ) || !stored.sameSignatures( proposed ) )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "Reassignment must preserve every signature", "signatures_changed" );
+   }
    if ( eSignID.isEmpty() )
    {
       // The run has no e-sign row yet: create it and link the run to it.

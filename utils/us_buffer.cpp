@@ -748,8 +748,8 @@ bool US_Buffer::writeProfile( IUS_DB2* db )
       return true;
    }
 
-   QString compType( "Buffer" );
-   QString valType( "molarExtinction" );
+   QString              compType( "Buffer" );
+   QString              valType( "molarExtinction" );
    // Create the profile, or replace a stored one (whose old values are discarded).
    QMap<double, double> stored;
    int profileID = replace_spectrum ? US_ExtProfile::fetch_eprofile( db, bufferID.toInt(), compType, valType, stored ) : -1;

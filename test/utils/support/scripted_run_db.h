@@ -1,3 +1,4 @@
+//! \file scripted_run_db.h
 // A scripted connection for the run writer tests: each stored procedure can be told what to return.
 #ifndef SCRIPTED_RUN_DB_H
 #define SCRIPTED_RUN_DB_H
@@ -84,18 +85,18 @@ class ScriptedDb : public StrictMock<US_DB2_Mock>
          lastErrorText = reason;
       }
 
-      QStringList                called;  //!< procedure names, in call order
-      QStringList                txn;     //!< begin, commit and rollback, in call order
-      bool                       txnActive = false;
-      bool                       beginOK = true;
-      bool                       commitOK = true;
-      bool                       rollbackOK = true;
-      QString                    lastErrorText;
-      QStringList                blobs;   //!< blob procedures, in call order
-      QMap<QString, QStringList> argsFor; //!< last status-query arguments
-      QMap<QString, int>         statusFor;
-      int                        blobStatus = IUS_DB2::OK;
-      int                        insertID   = 55;
+      QStringList                       called; //!< procedure names, in call order
+      QStringList                       txn;    //!< begin, commit and rollback, in call order
+      bool                              txnActive  = false;
+      bool                              beginOK    = true;
+      bool                              commitOK   = true;
+      bool                              rollbackOK = true;
+      QString                           lastErrorText;
+      QStringList                       blobs;   //!< blob procedures, in call order
+      QMap<QString, QStringList>        argsFor; //!< last status-query arguments
+      QMap<QString, int>                statusFor;
+      int                               blobStatus = IUS_DB2::OK;
+      int                               insertID   = 55;
       QMap<QString, QList<QStringList>> rowsFor; //!< rows a procedure returns
 
    private:
@@ -109,7 +110,7 @@ class ScriptedDb : public StrictMock<US_DB2_Mock>
          const QString procedure = args.value( 0 );
          called << procedure;
          argsFor[procedure] = args;
-         errno_ = scripted( procedure );
+         errno_             = scripted( procedure );
          pending.clear();
          current.clear();
 
@@ -201,9 +202,9 @@ class ScriptedDb : public StrictMock<US_DB2_Mock>
          return blobStatus;
       }
 
-      QQueue<QStringList>               pending;
-      QStringList                       current;
-      int                               errno_ = IUS_DB2::OK;
+      QQueue<QStringList> pending;
+      QStringList         current;
+      int                 errno_ = IUS_DB2::OK;
 };
 
 inline US_Experiment sampleExperiment()

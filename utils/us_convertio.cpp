@@ -3,12 +3,12 @@
 #include <QDomDocument>
 #include <QRegularExpression>
 
-#include "us_settings.h"
-#include "us_db2.h"
 #include "us_convert.h"
 #include "us_convertio.h"
-#include "us_run_import_save.h"
+#include "us_db2.h"
 #include "us_experiment.h"
+#include "us_run_import_save.h"
+#include "us_settings.h"
 #include "us_solution_save.h"
 #include "us_util.h"
 
@@ -597,9 +597,8 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
    {
       // The data may be partly written, so delete the experiment and rawData to keep the runID usable for a retry.
       q.clear();
-      q  << "delete_experiment"
-         << QString::number( ExpData.expID );
-      
+      q << "delete_experiment" << QString::number( ExpData.expID );
+
       int delete_status = db->statusQuery( q );
 
       if ( delete_status != US_DB2::OK )
@@ -607,12 +606,12 @@ QString US_ConvertIO::writeRawDataToDB( US_Experiment&                 ExpData,
          error += QObject::tr( deleteExperimentFailedMessage ).arg( QString::number( ExpData.expID ), db->lastError() );
       }
 
-//qDebug() << "cvio:WrRDB: OUT *ERR*" << error;
+      //qDebug() << "cvio:WrRDB: OUT *ERR*" << error;
       return error;
    }
-//qDebug() << "cvio:WrRDB: OUT";
+   //qDebug() << "cvio:WrRDB: OUT";
 
-   return( QString( "" ) );
+   return ( QString( "" ) );
 }
 
 QString US_ConvertIO::writeTriples( US_Experiment&                 ExpData,
@@ -621,10 +620,10 @@ QString US_ConvertIO::writeTriples( US_Experiment&                 ExpData,
                                     IUS_DB2*                       db,
                                     bool                           stopOnError )
 {
-   const int channelID = 1;
-   QString   error;
+   const int   channelID = 1;
+   QString     error;
    QStringList q;
-   int       status = US_DB2::OK;
+   int         status = US_DB2::OK;
 
    // We assume there are files, because calling program checked
 

@@ -7831,7 +7831,7 @@ if ( fromdisk )
    int idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, nullptr );
 
    // Usually (database selected), we write an additional record to DB
-   if ( dbP != NULL && atomic )
+   if ( dbP != nullptr && atomic )
    {
       US_RunProtocolSave::Report failure;
       idProt = saveProtocolAtomic( dbP.get(), failure );
@@ -7841,7 +7841,7 @@ if ( fromdisk )
          return save_aborted;
       }
    }
-   else if ( dbP != NULL )
+   else if ( dbP != nullptr )
    {
       idProt = US_ProtocolUtil::write_record( rpSubmt->us_xml, dbP.get() );
    }
@@ -7877,7 +7877,7 @@ if ( fromdisk )
    qDebug() << "Updated proto list: " << prentry;
 
    mainw->updateProtos( prentry );            // Update existing protocols list
-   if ( dbP != NULL )
+   if ( dbP != nullptr )
    { // The saved copy is the signed-in person's own protocol
       mainw->reviewed_protoID = idProt;
       mainw->reviewed_xml     = rpSubmt->us_xml;
@@ -9051,9 +9051,9 @@ void US_ExperGuiUpload::clearData_protDev()
       
       if ( status != US_DB2::OK )
        	{
-          const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
-          QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
-       	}
+            const US_DataDelete::Report rep = US_DataDelete::reportForFailedCall( db.get(), status, tr( "experiment" ) );
+            QMessageBox::information( this, rep.title, rep.text + tr( " (expID=%1)" ).arg( expID ) );
+         }
     }
 
   progress_msg->setValue( progress_msg->maximum() );
@@ -9275,17 +9275,16 @@ bool US_ExperGuiUpload::acceptSharedRun( void )
 {
    accept_id = 0;
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
-   if ( db.lastErrno() != US_DB2::OK )
+   auto db = US_DBProvider::open();
+   if ( db->lastErrno() != US_DB2::OK )
    {
       QMessageBox::warning(
-         this, tr( "Connection Problem" ), tr( "Could not connect to the database to accept the run:\n" ) + db.lastError() );
+         this, tr( "Connection Problem" ), tr( "Could not connect to the database to accept the run:\n" ) + db->lastError() );
       return false;
    }
 
    QString uid, uname;
-   int     signed_in = signedInUser( &db, &uid, &uname ) ? uid.toInt() : 0;
+   int     signed_in = signedInUser( db.get(), &uid, &uname ) ? uid.toInt() : 0;
    int     inv_id    = currProto->investigator.split( ":" )[0].toInt();
 
    // No investigator in the protocol means the signed-in person, as before
@@ -9317,7 +9316,7 @@ bool US_ExperGuiUpload::acceptSharedRun( void )
    }
 
    QString err;
-   if ( !US_SharedRun::accept( mainw->reviewed_protoID, inv_id, submission_id, mainw->reviewed_xml, &accept_id, &db, &err ) )
+   if ( !US_SharedRun::accept( mainw->reviewed_protoID, inv_id, submission_id, mainw->reviewed_xml, &accept_id, db.get(), &err ) )
    {
       QMessageBox::critical( this, tr( "Run Not Accepted" ), tr( "The run was not submitted.\n\n%1" ).arg( err ) );
       return false;
@@ -9474,36 +9473,44 @@ void US_ExperGuiUpload::cancel_reviewers( QMap< QString, QString >& protocol_det
 // Reads the signed-in person and builds the e-signature and status records of a GMP run
 bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest& request, bool devRun )
 {
-   QStringList oper_listList = rpRotor->operListAssign.split("\n");
-   QStringList rev_listList  = rpRotor->revListAssign.split("\n");
-   QStringList appr_listList = rpRotor->apprListAssign.split("\n");
-   QStringList sme_listList  = rpRotor->smeListAssign.split("\n");
+   QStringList oper_listList = rpRotor->operListAssign.split( "\n" );
+   QStringList rev_listList  = rpRotor->revListAssign.split( "\n" );
+   QStringList appr_listList = rpRotor->apprListAssign.split( "\n" );
+   QStringList sme_listList  = rpRotor->smeListAssign.split( "\n" );
 
-   QString operListJsonArray = "[";
-   QString revListJsonArray  = "[";
-   QString apprListJsonArray = "[";
-   QString smeListJsonArray  = "[";
+   QString     operListJsonArray = "[";
+   QString     revListJsonArray  = "[";
+   QString     apprListJsonArray = "[";
+   QString     smeListJsonArray  = "[";
 
    for ( int i = 0; i < oper_listList.size(); ++i )
+   {
       operListJsonArray += "\"" + oper_listList[i] + "\",";
+   }
    for ( int i = 0; i < rev_listList.size(); ++i )
+   {
       revListJsonArray += "\"" + rev_listList[i] + "\",";
+   }
    for ( int i = 0; i < appr_listList.size(); ++i )
+   {
       apprListJsonArray += "\"" + appr_listList[i] + "\",";
+   }
    for ( int i = 0; i < sme_listList.size(); ++i )
+   {
       smeListJsonArray += "\"" + sme_listList[i] + "\",";
+   }
 
-   operListJsonArray.chop(1);
-   revListJsonArray.chop(1);
-   apprListJsonArray.chop(1);
-   smeListJsonArray.chop(1);
+   operListJsonArray.chop( 1 );
+   revListJsonArray.chop( 1 );
+   apprListJsonArray.chop( 1 );
+   smeListJsonArray.chop( 1 );
    operListJsonArray += "]";
-   revListJsonArray  += "]";
+   revListJsonArray += "]";
    apprListJsonArray += "]";
-   smeListJsonArray  += "]";
+   smeListJsonArray += "]";
 
    qDebug() << "operListJsonArray -- " << operListJsonArray;
-   qDebug() << "revListJsonArray -- "  << revListJsonArray;
+   qDebug() << "revListJsonArray -- " << revListJsonArray;
    qDebug() << "apprListJsonArray -- " << apprListJsonArray;
    qDebug() << "smeListJsonArray -- " << smeListJsonArray;
 
@@ -9514,22 +9521,22 @@ bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest
    db->query( qry );
    if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
    {
-      QMessageBox::warning( this, tr( "New eSign Record Problem" ),
-                            tr( "The person creating the run could not be read:\n" ) + db->lastError() );
+      QMessageBox::warning(
+         this, tr( "New eSign Record Problem" ), tr( "The person creating the run could not be read:\n" ) + db->lastError() );
       return false;
    }
-   int     u_ID    = db->value( 0 ).toInt();
-   QString u_fname = db->value( 1 ).toString();
-   QString u_lname = db->value( 2 ).toString();
-   QString u_email = db->value( 4 ).toString();
-   int     u_level = db->value( 5 ).toInt();
+   int       u_ID    = db->value( 0 ).toInt();
+   QString   u_fname = db->value( 1 ).toString();
+   QString   u_lname = db->value( 2 ).toString();
+   QString   u_email = db->value( 4 ).toString();
+   int       u_level = db->value( 5 ).toInt();
 
-   QDateTime date = QDateTime::currentDateTime();
-   QString current_date = date.toString("MM-dd-yyyy hh:mm:ss");
+   QDateTime date         = QDateTime::currentDateTime();
+   QString   current_date = date.toString( "MM-dd-yyyy hh:mm:ss" );
 
-   QString logJsonFirstTime = "{\"Created by\":[{\"Person\":";
-   logJsonFirstTime += "\"" + QString::number(u_ID) + ". " + u_lname + ", " + u_fname +  "\",";
-   logJsonFirstTime += "\"timeDate\":\"" + current_date +  "\",";
+   QString   logJsonFirstTime = "{\"Created by\":[{\"Person\":";
+   logJsonFirstTime += "\"" + QString::number( u_ID ) + ". " + u_lname + ", " + u_fname + "\",";
+   logJsonFirstTime += "\"timeDate\":\"" + current_date + "\",";
    if ( devRun )
    {
       logJsonFirstTime += "\"Comment\": \"Created first time\"";
@@ -9537,13 +9544,13 @@ bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest
    else
    {
       logJsonFirstTime += "\"Comment\":\"";
-      logJsonFirstTime += "Operator(s):" + oper_listList.join(",") + ";";
-      logJsonFirstTime += "Reviewer(s):" + rev_listList.join(",") + ";";
-      logJsonFirstTime += "Approver(s):" + appr_listList.join(",");
+      logJsonFirstTime += "Operator(s):" + oper_listList.join( "," ) + ";";
+      logJsonFirstTime += "Reviewer(s):" + rev_listList.join( "," ) + ";";
+      logJsonFirstTime += "Approver(s):" + appr_listList.join( "," );
       logJsonFirstTime += "\"";
    }
    logJsonFirstTime += "}]}";
-   qDebug() << "logJsonFirstTimeJsonObject -- "  << logJsonFirstTime;
+   qDebug() << "logJsonFirstTimeJsonObject -- " << logJsonFirstTime;
 
    request.review.name      = request.details.value( "protocolName" );
    request.review.operators = operListJsonArray;
@@ -9556,13 +9563,13 @@ bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest
    QString createGMPRun_Json;
    createGMPRun_Json += "{ \"Person\": ";
    createGMPRun_Json += "[{";
-   createGMPRun_Json += "\"ID\":\""     + QString::number( u_ID )     + "\",";
-   createGMPRun_Json += "\"fname\":\""  + u_fname                     + "\",";
-   createGMPRun_Json += "\"lname\":\""  + u_lname                     + "\",";
-   createGMPRun_Json += "\"email\":\""  + u_email                     + "\",";
-   createGMPRun_Json += "\"level\":\""  + QString::number( u_level )  + "\"";
+   createGMPRun_Json += "\"ID\":\"" + QString::number( u_ID ) + "\",";
+   createGMPRun_Json += "\"fname\":\"" + u_fname + "\",";
+   createGMPRun_Json += "\"lname\":\"" + u_lname + "\",";
+   createGMPRun_Json += "\"email\":\"" + u_email + "\",";
+   createGMPRun_Json += "\"level\":\"" + QString::number( u_level ) + "\"";
    createGMPRun_Json += "}],";
-   createGMPRun_Json += "\"Comment\": \""   + gmp_submitter_map[ "Comment:" ]   + "\"";
+   createGMPRun_Json += "\"Comment\": \"" + gmp_submitter_map["Comment:"] + "\"";
    createGMPRun_Json += "}";
    request.statusJson = createGMPRun_Json;
 
@@ -9586,22 +9593,22 @@ bool US_ExperGuiUpload::fillGmpReview( IUS_DB2* db, US_GmpRunSave::CreateRequest
 }
 
 // Creates the run and its records; protocol_details changes only when the run is stored.
-bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QString, QString >& protocol_details )
+bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap<QString, QString>& protocol_details )
 {
    // Check DB connection
    auto db = US_DBProvider::open();
 
    if ( db->lastErrno() != US_DB2::OK )
    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-                            tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+      QMessageBox::warning(
+         this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
       return false;
    }
 
    US_GmpRunSave::CreateRequest request = US_GmpRunSave::requestFor( variant, protocol_details );
 
    // eSign record and status, for a GMP run only
-   if ( !mainw->usmode || protocol_details[ "gmpRun" ] == "YES" )
+   if ( !mainw->usmode || protocol_details["gmpRun"] == "YES" )
    {
       if ( !fillGmpReview( db.get(), request, variant == US_GmpRunSave::ProtDev ) )
       {
@@ -9609,7 +9616,7 @@ bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QStr
       }
    }
 
-   const QString key = gmpRunKeys.keyFor( US_GmpRunSave::keyPayload( request ) );
+   const QString               key    = gmpRunKeys.keyFor( US_GmpRunSave::keyPayload( request ) );
    const US_GmpRunSave::Result result = US_GmpRunSave::create( db.get(), request, key );
    US_GmpRunSave::recordResult( result, protocol_details );
    qDebug() << "Generated AUTOFLOW ID : " << result.autoflowID;
@@ -9624,21 +9631,21 @@ bool US_ExperGuiUpload::createGmpRun( US_GmpRunSave::Variant variant, QMap< QStr
 }
 
 // autoflow record for Data from Disk
-void US_ExperGuiUpload::add_autoflow_record_dataDisk( QMap< QString, QString> & protocol_details )
+void US_ExperGuiUpload::add_autoflow_record_dataDisk( QMap<QString, QString>& protocol_details )
 {
    createGmpRun( US_GmpRunSave::DataDisk, protocol_details );
 }
 
 // Standard autoflow record
-void US_ExperGuiUpload::add_autoflow_record( QMap< QString, QString> & protocol_details )
+void US_ExperGuiUpload::add_autoflow_record( QMap<QString, QString>& protocol_details )
 {
-   qDebug() << "GMPRUN FIELD: " << protocol_details[ "gmpRun" ];
+   qDebug() << "GMPRUN FIELD: " << protocol_details["gmpRun"];
 
    createGmpRun( US_GmpRunSave::Instrument, protocol_details );
 }
 
 // Add autoflow record for ProtocolDev
-void US_ExperGuiUpload::add_autoflow_record_protDev( QMap< QString, QString> & protocol_details )
+void US_ExperGuiUpload::add_autoflow_record_protDev( QMap<QString, QString>& protocol_details )
 {
    createGmpRun( US_GmpRunSave::ProtDev, protocol_details );
 }

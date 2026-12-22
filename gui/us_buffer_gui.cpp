@@ -1341,24 +1341,23 @@ DbgLv(1) << "BufN:SL: add_component()";
 DbgLv(1) << "BufN:SL: adco:" << item->text();
 
    // Verify that concentration is within a valid range
-   double rlow;
-   double rhigh;
-   US_BufferCalc::concentrationLimits( bcomp, rlow, rhigh );
-DbgLv(1) << "BufN:SL: adco:  runit" << bcomp.range << "cunit" << bcomp.unit
- << "rlow rhigh" << rlow << rhigh;
+double rlow;
+double rhigh;
+US_BufferCalc::concentrationLimits( bcomp, rlow, rhigh );
+DbgLv( 1 ) << "BufN:SL: adco:  runit" << bcomp.range << "cunit" << bcomp.unit << "rlow rhigh" << rlow << rhigh;
 
-   if ( !US_BufferCalc::concentrationInRange( bcomp, concen ) )
-   {
-      US_Notify::critical( this,
-                           tr( "Concentration Out of Range" ),
-                           tr( "Entered concentration %1 out of component range:\n"
-                               "  %2 - %3 " )
-                                 .arg( concen )
-                                 .arg( rlow )
-                                 .arg( rhigh ) +
-                              bcomp.unit );
-      return;
-   }
+if ( !US_BufferCalc::concentrationInRange( bcomp, concen ) )
+{
+   US_Notify::critical( this,
+                        tr( "Concentration Out of Range" ),
+                        tr( "Entered concentration %1 out of component range:\n"
+                            "  %2 - %3 " )
+                              .arg( concen )
+                              .arg( rlow )
+                              .arg( rhigh ) +
+                           bcomp.unit );
+   return;
+}
 
    // Check if ingredient already exists
    bool notfound = true;
@@ -1596,10 +1595,10 @@ void US_BufferGuiNew::recalc_density( void )
        le_density->setText( "" );
        return;
      }
-   buffer->density   = US_BufferCalc::density( buffer->component, buffer->concentration );
-DbgLv(1) << "BufN:SL: recalc_density()" << buffer->component[bcsize-1].name;
+     buffer->density = US_BufferCalc::density( buffer->component, buffer->concentration );
+     DbgLv( 1 ) << "BufN:SL: recalc_density()" << buffer->component[bcsize - 1].name;
 
-   le_density->setText( QString::number( buffer->density ) );
+     le_density->setText( QString::number( buffer->density ) );
 }
 
 // Slot to recalculate viscosity based on new component
@@ -1611,11 +1610,11 @@ void US_BufferGuiNew::recalc_viscosity( void )
        le_viscos->setText( "" );
        return;
      }
-   
-   buffer->viscosity = US_BufferCalc::viscosity( buffer->component, buffer->concentration );
-DbgLv(1) << "BufN:SL: recalc_viscosity()" << buffer->component[bcsize-1].name;
 
-   le_viscos->setText( QString::number( buffer->viscosity ) );
+     buffer->viscosity = US_BufferCalc::viscosity( buffer->component, buffer->concentration );
+     DbgLv( 1 ) << "BufN:SL: recalc_viscosity()" << buffer->component[bcsize - 1].name;
+
+     le_viscos->setText( QString::number( buffer->viscosity ) );
 }
 
 // Modify Viscosity and Density of Buffer for Temperature
@@ -1729,7 +1728,7 @@ void US_BufferGuiNew::newCanceled()
 {
    DbgLv( 1 ) << "BufN:SL: newCanceled()";
    pendingGUID.clear();
-   pendingKey .clear();
+   pendingKey.clear();
    buffer->person       = "";
    buffer->bufferID     = "-1";
    buffer->GUID         = "";
@@ -1782,7 +1781,7 @@ void US_BufferGuiNew::newAccepted()
    }
 
    pendingGUID.clear();
-   pendingKey .clear();
+   pendingKey.clear();
    buffer->person       = "";
    buffer->bufferID     = "-1";
    buffer->GUID         = "";
@@ -2015,7 +2014,7 @@ DbgLv(1) << "BufE:SL:  edtAcc: DB  id" << buffer->bufferID;
 bool US_BufferGuiEdit::write_db()
 {
    DbgLv( 1 ) << "BufE:SL: write_db()  bufID" << buffer->bufferID;
-   auto db = US_DBProvider::open();
+   auto                        db     = US_DBProvider::open();
    const US_BufferSave::Report report = US_BufferSave::saveForDesktop( db.get(), *buffer, &orig_buffer, &edit_base );
 
    showBufferSaveReport( this, report );

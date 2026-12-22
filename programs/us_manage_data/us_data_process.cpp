@@ -388,7 +388,7 @@ int US_DataProcess::record_remove_db( int row )
 
    if      ( cdesc.recType == 1 )
    { // remove a Raw record
-DbgLv(1) << "REC_RMV: exp ID" << cdesc.parentID;
+      DbgLv( 1 ) << "REC_RMV: exp ID" << cdesc.parentID;
       const US_DataDelete::Report rep = US_DataDelete::deleteRawRecord( db, irecID, cdesc.parentID, deleteCaps() );
 
       if ( !rep.deleted )
@@ -403,12 +403,12 @@ DbgLv(1) << "REC_RMV: exp ID" << cdesc.parentID;
    else if ( cdesc.recType == 2 )
    {  // remove an EditedData record
       const US_DataDelete::Report rep = US_DataDelete::deleteEdit( db, irecID, deleteCaps() );
-DbgLv(1) << "EDT_RMV:" << dataID << rep.status;
+      DbgLv( 1 ) << "EDT_RMV:" << dataID << rep.status;
 
       if ( !rep.deleted )
       {
          errMsg = rep.text;
-DbgLv(1) << "EDT_RMV:   dataID" << dataID << "errMsg:" << errMsg;
+         DbgLv( 1 ) << "EDT_RMV:   dataID" << dataID << "errMsg:" << errMsg;
          stat   = 2012;
       }
       else

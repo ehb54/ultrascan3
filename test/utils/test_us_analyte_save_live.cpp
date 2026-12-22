@@ -1,3 +1,4 @@
+//! \file test_us_analyte_save_live.cpp
 // The atomic analyte save against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -25,14 +26,21 @@ const QString kPw        = "analyst-pw";
 class UsAnalyteSaveLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_anas_"; }
+      QString prefix() const override
+      {
+         return "us3_anas_";
+      }
 
       void seed() override
       {
          ASSERT_TRUE( run( dbName,
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'a' ),"
-            "( 3, '" + kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
+                           "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                           "gmpReviewerRole, userNamePAM ) "
+                           "VALUES ( 2, '" +
+                              kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw +
+                              "' ), 1, 2, 'NONE', 'a' ),"
+                              "( 3, '" +
+                              kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
       }
 
       void connect() override
@@ -50,28 +58,28 @@ class UsAnalyteSaveLive : public ScratchDbFixture
       static US_Analyte protein( const QString& guid )
       {
          US_Analyte a;
-         a.analyteGUID = guid;
-         a.type        = US_Analyte::PROTEIN;
-         a.sequence    = "ACDEFGHIK";
-         a.description = "Lysozyme";
-         a.vbar20      = 0.7273;
-         a.mw          = 14300.5;
-         a.extinction[ 280.0 ] = 37970.0;
+         a.analyteGUID       = guid;
+         a.type              = US_Analyte::PROTEIN;
+         a.sequence          = "ACDEFGHIK";
+         a.description       = "Lysozyme";
+         a.vbar20            = 0.7273;
+         a.mw                = 14300.5;
+         a.extinction[280.0] = 37970.0;
          return a;
       }
 
       static US_Analyte dna( const QString& guid )
       {
-         US_Analyte a    = protein( guid );
-         a.type          = US_Analyte::DNA;
-         a.description   = "Oligo";
+         US_Analyte a     = protein( guid );
+         a.type           = US_Analyte::DNA;
+         a.description    = "Oligo";
          a.doubleStranded = true;
-         a._3prime       = true;
-         a.sodium        = 0.5;
-         a.magnesium     = 0.0625;
+         a._3prime        = true;
+         a.sodium         = 0.5;
+         a.magnesium      = 0.0625;
          a.extinction.clear();
-         a.extinction[ 260.0 ] = 1.25e4;
-         a.extinction[ 230.5 ] = 0.125;
+         a.extinction[260.0] = 1.25e4;
+         a.extinction[230.5] = 0.125;
          return a;
       }
 
@@ -98,14 +106,15 @@ TEST_F( UsAnalyteSaveLive, CreatesAProteinAndTheDesktopReadsItBack )
    ASSERT_EQ( 1, read.extinction.size() );
    EXPECT_NEAR( 37970.0, read.extinction.value( 280.0 ), 1e-6 );
    EXPECT_EQ( QString( "2" ), scalar( "SELECT personID FROM analytePerson WHERE analyteID = " + QString::number( r.analyteID ) ) );
-   EXPECT_EQ( QString( "280/37970" ), scalar( "SELECT spectrum FROM analyte WHERE analyteID = " + QString::number( r.analyteID ) ) );
+   EXPECT_EQ( QString( "280/37970" ),
+              scalar( "SELECT spectrum FROM analyte WHERE analyteID = " + QString::number( r.analyteID ) ) );
 }
 
 TEST_F( UsAnalyteSaveLive, TheStoredProfileIsTheTextTheDesktopWrites )
 {
-   const QString guid = "aaaaaaaa-1111-2222-3333-444444444442";
-   const US_Analyte a = dna( guid );
-   const auto    r    = US_AnalyteSave::save( &db, a, 2 );
+   const QString    guid = "aaaaaaaa-1111-2222-3333-444444444442";
+   const US_Analyte a    = dna( guid );
+   const auto       r    = US_AnalyteSave::save( &db, a, 2 );
    ASSERT_EQ( QString( "SAVED" ), r.outcome ) << r.detail.toStdString();
 
    QString              compType = "Analyte";
@@ -113,8 +122,10 @@ TEST_F( UsAnalyteSaveLive, TheStoredProfileIsTheTextTheDesktopWrites )
    QMap<double, double> values   = a.extinction;
    QString              expected;
    US_ExtProfile::xml_eprofile( r.analyteID, compType, valType, values, expected );
-   EXPECT_EQ( expected.toStdString(), scalar( "SELECT xml FROM extinctionProfile WHERE componentID = " + QString::number( r.analyteID ) +
-                                              " AND componentType = 'Analyte'" ).toStdString() );
+   EXPECT_EQ( expected.toStdString(),
+              scalar( "SELECT xml FROM extinctionProfile WHERE componentID = " + QString::number( r.analyteID ) +
+                      " AND componentType = 'Analyte'" )
+                 .toStdString() );
 }
 
 TEST_F( UsAnalyteSaveLive, ANucleotideKeepsItsColumnsAndTheDesktopReadsThemBack )
@@ -145,13 +156,14 @@ TEST_F( UsAnalyteSaveLive, AnEditSendsOnlyTheDifferenceAndKeepsTheProfile )
 
    US_Analyte stored;
    ASSERT_EQ( IUS_DB2::OK, stored.load( true, guid, &db ) );
-   const QString profileBefore = scalar( "SELECT xml FROM extinctionProfile WHERE componentID = " + QString::number( c.analyteID ) );
-   const QString potassium     = scalar( "SELECT potassium FROM analyte WHERE analyteGUID = '" + guid + "'" );
+   const QString profileBefore =
+      scalar( "SELECT xml FROM extinctionProfile WHERE componentID = " + QString::number( c.analyteID ) );
+   const QString potassium = scalar( "SELECT potassium FROM analyte WHERE analyteGUID = '" + guid + "'" );
 
-   US_Analyte edited = stored;
-   edited.description = "Oligo, renamed";
-   edited.complement  = true;
-   const auto e = US_AnalyteSave::save( &db, edited, 2, &stored, c.revision );
+   US_Analyte    edited = stored;
+   edited.description   = "Oligo, renamed";
+   edited.complement    = true;
+   const auto e         = US_AnalyteSave::save( &db, edited, 2, &stored, c.revision );
    ASSERT_EQ( QString( "SAVED" ), e.outcome ) << e.detail.toStdString();
    EXPECT_EQ( c.analyteID, e.analyteID );
    EXPECT_GT( e.revision, c.revision );
@@ -159,7 +171,8 @@ TEST_F( UsAnalyteSaveLive, AnEditSendsOnlyTheDifferenceAndKeepsTheProfile )
    EXPECT_EQ( QString( "1" ), scalar( "SELECT complement FROM analyte WHERE analyteGUID = '" + guid + "'" ) );
    EXPECT_EQ( potassium, scalar( "SELECT potassium FROM analyte WHERE analyteGUID = '" + guid + "'" ) );
    EXPECT_EQ( profileBefore, scalar( "SELECT xml FROM extinctionProfile WHERE componentID = " + QString::number( c.analyteID ) ) );
-   EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM extinctionProfile WHERE componentID = " + QString::number( c.analyteID ) ) );
+   EXPECT_EQ( QString( "1" ),
+              scalar( "SELECT COUNT(*) FROM extinctionProfile WHERE componentID = " + QString::number( c.analyteID ) ) );
 }
 
 TEST_F( UsAnalyteSaveLive, AChangedSpectrumReplacesTheStoredProfile )
@@ -172,16 +185,17 @@ TEST_F( UsAnalyteSaveLive, AChangedSpectrumReplacesTheStoredProfile )
 
    US_Analyte edited = stored;
    edited.extinction.clear();
-   edited.extinction[ 260.0 ] = 5.5;
-   edited.extinction[ 280.0 ] = 6.5;
-   const auto e = US_AnalyteSave::save( &db, edited, 2, &stored, c.revision );
+   edited.extinction[260.0] = 5.5;
+   edited.extinction[280.0] = 6.5;
+   const auto e             = US_AnalyteSave::save( &db, edited, 2, &stored, c.revision );
    ASSERT_EQ( QString( "SAVED" ), e.outcome ) << e.detail.toStdString();
 
    US_Analyte read;
    ASSERT_EQ( IUS_DB2::OK, read.load( true, guid, &db ) );
    EXPECT_EQ( 2, read.extinction.size() );
    EXPECT_NEAR( 6.5, read.extinction.value( 280.0 ), 1e-9 );
-   EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM extinctionProfile WHERE componentID = " + QString::number( c.analyteID ) ) );
+   EXPECT_EQ( QString( "1" ),
+              scalar( "SELECT COUNT(*) FROM extinctionProfile WHERE componentID = " + QString::number( c.analyteID ) ) );
 }
 
 TEST_F( UsAnalyteSaveLive, ARetryWithTheSameKeyIsReplayedAndAStaleEditIsRefused )
@@ -198,7 +212,7 @@ TEST_F( UsAnalyteSaveLive, ARetryWithTheSameKeyIsReplayedAndAStaleEditIsRefused 
 
    US_Analyte stored;
    ASSERT_EQ( IUS_DB2::OK, stored.load( true, guid, &db ) );
-   US_Analyte edited = stored;
+   US_Analyte edited  = stored;
    edited.description = "again";
    EXPECT_EQ( QString( "STALE_REVISION" ), US_AnalyteSave::save( &db, edited, 2, &stored, one.revision - 1 ).outcome );
    EXPECT_EQ( QString( "Lysozyme" ), scalar( "SELECT description FROM analyte WHERE analyteGUID = '" + guid + "'" ) );
@@ -212,13 +226,12 @@ TEST_F( UsAnalyteSaveLive, RefusesAnExistingGuidAndAnotherPersonsAnalyte )
 
    EXPECT_EQ( QString( "DUPLICATE_GUID" ), US_AnalyteSave::save( &db, protein( guid ), 2 ).outcome );
    // Any existing person may own a new analyte, as in the legacy save.
-   EXPECT_EQ( QString( "SAVED" ),
-              US_AnalyteSave::save( &db, protein( "aaaaaaaa-1111-2222-3333-444444444448" ), 3 ).outcome );
+   EXPECT_EQ( QString( "SAVED" ), US_AnalyteSave::save( &db, protein( "aaaaaaaa-1111-2222-3333-444444444448" ), 3 ).outcome );
    EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM analyte WHERE analyteGUID = 'aaaaaaaa-1111-2222-3333-444444444448'" ) );
 
    US_Analyte stored;
    ASSERT_EQ( IUS_DB2::OK, stored.load( true, guid, &db ) );
-   US_Analyte edited = stored;
+   US_Analyte edited  = stored;
    edited.description = "hijack";
    EXPECT_EQ( QString( "NOT_PERMITTED" ), US_AnalyteSave::save( &other, edited, 2, &stored, one.revision ).outcome );
    EXPECT_EQ( QString( "Lysozyme" ), scalar( "SELECT description FROM analyte WHERE analyteGUID = '" + guid + "'" ) );

@@ -58,9 +58,8 @@ QString US_SessionTokenProvider::currentToken() const
    return owner.isEmpty() ? QString() : cache.load( owner );
 }
 
-std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QStringList& profile )
+std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QStringList& profile, const QString& held )
 {
-   const QString held = cache.load( ownerOf( profile ) );
    QString       database_password;
    QString       error;
    if ( held.isEmpty() || !credentials->read( Secret::Database, profile, database_password, error ) )
@@ -83,16 +82,19 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
       return noConnection( QObject::tr( "A complete database profile is required for session tokens." ) );
    }
    owner = ownerOf( profile );
-   connected_profile.clear();
+   connected_profile = profile;
+   renewing = false;
    // A failed token login is not permission to retry with the person's password.
-   if ( !cache.load( owner ).isEmpty() )
+   bool available = false;
+   const QString held = cache.load( owner, &available );
+   if ( !available ) return noConnection( QObject::tr( "The session cache is unavailable." ) );
+   if ( !held.isEmpty() )
    {
-      auto db = held_connection( profile );
+      auto db = held_connection( profile, held );
       if ( !db || db->statusQuery( QStringList( "renew_session" ) ) != IUS_DB2::OK )
       {
          return noConnection( QObject::tr( "The session could not be renewed. Check the server or sign in again." ) );
       }
-      connected_profile = profile;
       start_renewing();
       return db;
    }
@@ -112,19 +114,19 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
    {
       return noConnection( QObject::tr( "The session token could not be stored." ) );
    }
-   auto db = held_connection( profile );
+   auto db = held_connection( profile, token );
    if ( !db )
    {
       cache.clear( owner, token );
       return noConnection( QObject::tr( "The new session could not be opened." ) );
    }
-   connected_profile = profile;
    start_renewing();
    return db;
 }
 
 void US_SessionTokenProvider::start_renewing()
 {
+   renewing = true;
    QCoreApplication* app = QCoreApplication::instance();
    if ( renewal || app == nullptr || QThread::currentThread() != app->thread() )
    {
@@ -138,30 +140,34 @@ void US_SessionTokenProvider::start_renewing()
 void US_SessionTokenProvider::renew()
 {
    QMutexLocker locked( &mutex );
-   if ( connected_profile.isEmpty() )
+   if ( !renewing || connected_profile.isEmpty() )
    {
       return;
    }
-   if ( auto db = held_connection( connected_profile ) )
+   const QString token = cache.load( owner );
+   auto db = held_connection( connected_profile, token );
+   if ( !db || db->statusQuery( QStringList( "renew_session" ) ) != IUS_DB2::OK )
    {
-      db->statusQuery( QStringList( "renew_session" ) );
+      // Stop background attempts. The next foreground connection must revalidate.
+      renewing = false;
    }
 }
 
-void US_SessionTokenProvider::signOut()
+bool US_SessionTokenProvider::signOut()
 {
-   QMutexLocker      locked( &mutex );
+   QMutexLocker locked( &mutex );
    const QStringList profile = connected_profile.isEmpty() ? US_Settings::defaultDB() : connected_profile;
-   if ( profile.size() < 10 )
-   {
-      return;
-   }
-   if ( auto db = held_connection( profile ) )
-   {
-      db->statusQuery( QStringList( "end_session" ) );
-   }
-   cache.clear( ownerOf( profile ) );
-   connected_profile.clear();
+   renewing = false;
+   if ( profile.size() < 10 ) return false;
+   const QString scope = ownerOf( profile );
+   bool available = false;
+   const QString token = cache.load( scope, &available );
+   if ( !available ) return false;
+   if ( token.isEmpty() ) return true;
+   auto db = held_connection( profile, token );
+   const bool ended = db && db->statusQuery( QStringList( "end_session" ) ) == IUS_DB2::OK;
+   // A concurrent sign-in may have published a replacement during the server call.
+   return cache.clear( scope, token ) && ended;
 }
 
 US_SigningResult US_SessionTokenProvider::reconfirm( const QString& reason, const QString& secret, IUS_Prompt& prompt )

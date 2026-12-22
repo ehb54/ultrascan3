@@ -1,8 +1,9 @@
+//! \file test_us_solution_save_desktop.cpp
 // The desktop solution save: the atomic or legacy choice, the messages and the steps around the save.
 
 #include "mock_us_db2.h"
-#include "support/scripted_db.h"
 #include "qt_test_base.h"
+#include "support/scripted_db.h"
 #include "us_settings.h"
 #include "us_solution_save.h"
 
@@ -26,15 +27,15 @@ using scripted_db::Rows;
 
 struct Script : scripted_db::Script
 {
-   Script()
-   {
-      insertID = 9;
-   }
+      Script()
+      {
+         insertID = 9;
+      }
 
-   void atomicServer()
-   {
-      rows[ "solution_save_capabilities" ] = { { "OK", "save_solution", 1 }, { "OK", "save_solution_in_import", 1 } };
-   }
+      void atomicServer()
+      {
+         rows["solution_save_capabilities"] = { { "OK", "save_solution", 1 }, { "OK", "save_solution_in_import", 1 } };
+      }
 };
 
 US_Solution makeSolution()
@@ -67,8 +68,12 @@ US_SolutionSave::Base baseAt( qulonglong revision )
    return base;
 }
 
-US_SolutionSave::Report save( Script& s, US_Solution& solution, const US_Solution* original, US_SolutionSave::Base* base,
-                              US_SolutionSave::Context context = US_SolutionSave::NewSolution, const QString& key = QString() )
+US_SolutionSave::Report save( Script&                  s,
+                              US_Solution&             solution,
+                              const US_Solution*       original,
+                              US_SolutionSave::Base*   base,
+                              US_SolutionSave::Context context = US_SolutionSave::NewSolution,
+                              const QString&           key     = QString() )
 {
    return US_SolutionSave::saveForDesktop( &s.db, solution, original, base, context, 3, 4, key );
 }
@@ -107,20 +112,20 @@ TEST( SolutionSaveBase, IsReadOnlyFromAnAtomicServer )
 
    Script atomic;
    atomic.atomicServer();
-   atomic.rows[ "get_solution_revision" ] = { { "OK", 77, 5 } };
-   const US_SolutionSave::Base base       = US_SolutionSave::readBase( &atomic.db, 12 );
+   atomic.rows["get_solution_revision"] = { { "OK", 77, 5 } };
+   const US_SolutionSave::Base base     = US_SolutionSave::readBase( &atomic.db, 12 );
    EXPECT_TRUE( base.valid );
    EXPECT_EQ( 5, base.ownerID );
    EXPECT_EQ( 77u, base.revision );
 
    Script gone;
    gone.atomicServer();
-   gone.rows[ "get_solution_revision" ] = { { "NOT_FOUND", QVariant(), QVariant() } };
+   gone.rows["get_solution_revision"] = { { "NOT_FOUND", QVariant(), QVariant() } };
    EXPECT_FALSE( US_SolutionSave::readBase( &gone.db, 12 ).valid );
 
    Script ownerless;
    ownerless.atomicServer();
-   ownerless.rows[ "get_solution_revision" ] = { { "OK", 77, QVariant() } };
+   ownerless.rows["get_solution_revision"] = { { "OK", 77, QVariant() } };
    EXPECT_FALSE( US_SolutionSave::readBase( &ownerless.db, 12 ).valid );
    EXPECT_FALSE( US_SolutionSave::readBase( &atomic.db, 0 ).valid );
 }
@@ -163,11 +168,9 @@ TEST( SolutionSaveReport, NewOutcomesGetAClearMessage )
 
 TEST( SolutionSaveReport, EachPanelKeepsItsOwnWordingForALegacyStatus )
 {
-   Script s;
+   Script     s;
    const auto legacy = [&]( int status, US_SolutionSave::Context context )
-   {
-      return US_SolutionSave::reportForLegacyStatus( status, &s.db, context, 3, 4 );
-   };
+   { return US_SolutionSave::reportForLegacyStatus( status, &s.db, context, 3, 4 ); };
 
    EXPECT_TRUE( legacy( IUS_DB2::OK, US_SolutionSave::NewSolution ).stored );
    EXPECT_TRUE( legacy( IUS_DB2::OK, US_SolutionSave::NewSolution ).text.isEmpty() );
@@ -215,10 +218,10 @@ TEST_F( SolutionSaveDesktop, ANewSolutionIsCreatedForTheSettingsInvestigator )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_solution" ] = { { "SAVED", 31, kSolution, 4 } };
+   s.rows["save_solution"] = { { "SAVED", 31, kSolution, 4 } };
 
    US_Solution solution = makeSolution();
-   const auto  r        = save( s, solution, nullptr, nullptr, US_SolutionSave::NewSolution, "bbbbbbbb-5555-6666-7777-888888888888" );
+   const auto  r = save( s, solution, nullptr, nullptr, US_SolutionSave::NewSolution, "bbbbbbbb-5555-6666-7777-888888888888" );
 
    EXPECT_TRUE( r.stored );
    EXPECT_TRUE( r.text.isEmpty() );
@@ -228,12 +231,12 @@ TEST_F( SolutionSaveDesktop, ANewSolutionIsCreatedForTheSettingsInvestigator )
    EXPECT_FALSE( s.called( "new_solutionBuffer" ) );
    const QStringList call = s.call( "save_solution" );
    ASSERT_EQ( 5, call.size() );
-   EXPECT_EQ( "bbbbbbbb-5555-6666-7777-888888888888", call[ 2 ].toStdString() );
-   EXPECT_TRUE( IUS_DB2::isNullArgument( call[ 3 ] ) );
+   EXPECT_EQ( "bbbbbbbb-5555-6666-7777-888888888888", call[2].toStdString() );
+   EXPECT_TRUE( IUS_DB2::isNullArgument( call[3] ) );
    const QJsonObject payload = payloadOf( call );
-   EXPECT_EQ( "create", payload[ "intent" ].toString().toStdString() );
-   EXPECT_EQ( 23, payload[ "owner_id" ].toInt() );
-   EXPECT_EQ( kBuffer, payload[ "constituents" ].toObject()[ "buffer_guid" ].toString() );
+   EXPECT_EQ( "create", payload["intent"].toString().toStdString() );
+   EXPECT_EQ( 23, payload["owner_id"].toInt() );
+   EXPECT_EQ( kBuffer, payload["constituents"].toObject()["buffer_guid"].toString() );
 }
 
 TEST_F( SolutionSaveDesktop, ASolutionWithoutARealNameIsNotSentAsBefore )
@@ -243,7 +246,7 @@ TEST_F( SolutionSaveDesktop, ASolutionWithoutARealNameIsNotSentAsBefore )
 
    US_Solution blank = makeSolution();
    blank.solutionDesc.clear();
-   US_Solution fresh = makeSolution();
+   US_Solution fresh  = makeSolution();
    fresh.solutionDesc = "New Solution";
    for ( US_Solution* solution : { &blank, &fresh } )
    {
@@ -273,23 +276,23 @@ TEST_F( SolutionSaveDesktop, AnEditSendsTheLoadedRevisionAndOnlyWhatChanged )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_solution" ] = { { "SAVED", 12, kSolution, 78 } };
+   s.rows["save_solution"] = { { "SAVED", 12, kSolution, 78 } };
 
-   US_Solution original = makeSolution();
-   original.solutionID  = 12;
-   US_Solution solution = original;
-   solution.notes       = "changed";
+   US_Solution original       = makeSolution();
+   original.solutionID        = 12;
+   US_Solution solution       = original;
+   solution.notes             = "changed";
    US_SolutionSave::Base base = baseAt( 77 );
 
-   const auto r = save( s, solution, &original, &base, US_SolutionSave::EditSolution );
+   const auto            r = save( s, solution, &original, &base, US_SolutionSave::EditSolution );
 
    EXPECT_TRUE( r.stored );
    const QStringList call = s.call( "save_solution" );
-   EXPECT_EQ( "77", call[ 3 ].toStdString() );
+   EXPECT_EQ( "77", call[3].toStdString() );
    const QJsonObject payload = payloadOf( call );
-   EXPECT_EQ( "edit", payload[ "intent" ].toString().toStdString() );
-   EXPECT_EQ( 5, payload[ "owner_id" ].toInt() );
-   EXPECT_EQ( QStringList( { "notes" } ), payload[ "fields" ].toObject().keys() );
+   EXPECT_EQ( "edit", payload["intent"].toString().toStdString() );
+   EXPECT_EQ( 5, payload["owner_id"].toInt() );
+   EXPECT_EQ( QStringList( { "notes" } ), payload["fields"].toObject().keys() );
    EXPECT_EQ( 78u, base.revision );
    EXPECT_EQ( 12, solution.solutionID );
 }
@@ -298,15 +301,15 @@ TEST_F( SolutionSaveDesktop, AStaleEditIsRefusedWithAClearMessage )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_solution" ] = { { "STALE_REVISION", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_solution"] = { { "STALE_REVISION", QVariant(), QVariant(), QVariant() } };
 
-   US_Solution original = makeSolution();
-   original.solutionID  = 12;
-   US_Solution solution = original;
-   solution.notes       = "changed";
+   US_Solution original       = makeSolution();
+   original.solutionID        = 12;
+   US_Solution solution       = original;
+   solution.notes             = "changed";
    US_SolutionSave::Base base = baseAt( 77 );
 
-   const auto r = save( s, solution, &original, &base, US_SolutionSave::EditSolution );
+   const auto            r = save( s, solution, &original, &base, US_SolutionSave::EditSolution );
 
    EXPECT_FALSE( r.stored );
    EXPECT_TRUE( r.text.contains( "changed since" ) );
@@ -318,12 +321,12 @@ TEST_F( SolutionSaveDesktop, AnEditThatChangesNothingIsNotSent )
    Script s;
    s.atomicServer();
 
-   US_Solution original = makeSolution();
-   original.solutionID  = 12;
-   US_Solution solution = original;
-   US_SolutionSave::Base base = baseAt( 77 );
+   US_Solution original           = makeSolution();
+   original.solutionID            = 12;
+   US_Solution           solution = original;
+   US_SolutionSave::Base base     = baseAt( 77 );
 
-   const auto r = save( s, solution, &original, &base, US_SolutionSave::EditSolution );
+   const auto            r = save( s, solution, &original, &base, US_SolutionSave::EditSolution );
 
    EXPECT_TRUE( r.stored );
    EXPECT_TRUE( r.text.isEmpty() );
@@ -334,8 +337,8 @@ TEST_F( SolutionSaveDesktop, AnEditWithoutABaseReadsItAndRefusesWhenItCannot )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "get_solution_revision" ] = { { "OK", 77, 5 } };
-   s.rows[ "save_solution" ]         = { { "SAVED", 12, kSolution, 78 } };
+   s.rows["get_solution_revision"] = { { "OK", 77, 5 } };
+   s.rows["save_solution"]         = { { "SAVED", 12, kSolution, 78 } };
 
    US_Solution original = makeSolution();
    original.solutionID  = 12;
@@ -344,15 +347,15 @@ TEST_F( SolutionSaveDesktop, AnEditWithoutABaseReadsItAndRefusesWhenItCannot )
    US_SolutionSave::Base none;
 
    EXPECT_TRUE( save( s, solution, &original, &none, US_SolutionSave::EditSolution ).stored );
-   EXPECT_EQ( "77", s.call( "save_solution" )[ 3 ].toStdString() );
-   EXPECT_EQ( 5, payloadOf( s.call( "save_solution" ) )[ "owner_id" ].toInt() );
+   EXPECT_EQ( "77", s.call( "save_solution" )[3].toStdString() );
+   EXPECT_EQ( 5, payloadOf( s.call( "save_solution" ) )["owner_id"].toInt() );
    EXPECT_EQ( 78u, none.revision );
 
    Script broken;
    broken.atomicServer();
    broken.failing << "get_solution_revision";
    US_SolutionSave::Base again;
-   const auto r = save( broken, solution, &original, &again, US_SolutionSave::EditSolution );
+   const auto            r = save( broken, solution, &original, &again, US_SolutionSave::EditSolution );
    EXPECT_FALSE( r.stored );
    EXPECT_FALSE( broken.called( "save_solution" ) );
    EXPECT_FALSE( r.text.isEmpty() );
@@ -376,22 +379,22 @@ namespace
 void atomicConstituentServer( Script& s )
 {
    s.atomicServer();
-   s.rows[ "buffer_save_capabilities" ]  = { { "OK", "save_buffer", 1 }, { "OK", "save_buffer_in_import", 1 } };
-   s.rows[ "analyte_save_capabilities" ] = { { "OK", "save_analyte", 1 }, { "OK", "save_analyte_in_import", 1 } };
-   s.rows[ "save_solution_in_import" ]   = { { "SAVED", 31, kSolution, 4 } };
-   s.rows[ "save_buffer_in_import" ]     = { { "SAVED", 8, kBuffer, 4 } };
-   s.rows[ "save_analyte_in_import" ]    = { { "SAVED", 9, kAnalyte, 4 } };
+   s.rows["buffer_save_capabilities"]  = { { "OK", "save_buffer", 1 }, { "OK", "save_buffer_in_import", 1 } };
+   s.rows["analyte_save_capabilities"] = { { "OK", "save_analyte", 1 }, { "OK", "save_analyte_in_import", 1 } };
+   s.rows["save_solution_in_import"]   = { { "SAVED", 31, kSolution, 4 } };
+   s.rows["save_buffer_in_import"]     = { { "SAVED", 8, kBuffer, 4 } };
+   s.rows["save_analyte_in_import"]    = { { "SAVED", 9, kAnalyte, 4 } };
    s.noRows << "get_bufferID" << "get_analyteID";
 }
 
 US_Solution newConstituentSolution()
 {
-   US_Solution solution                = makeSolution();
-   solution.buffer.description         = "Tris";
-   solution.buffer.pH                  = 7.4;
-   solution.buffer.compressibility     = 4.5e-6;
-   solution.buffer.density             = 1.0;
-   solution.buffer.viscosity           = 1.0;
+   US_Solution solution            = makeSolution();
+   solution.buffer.description     = "Tris";
+   solution.buffer.pH              = 7.4;
+   solution.buffer.compressibility = 4.5e-6;
+   solution.buffer.density         = 1.0;
+   solution.buffer.viscosity       = 1.0;
    US_BufferComponent component;
    component.componentID = "1";
    component.name        = "Tris";
@@ -400,11 +403,11 @@ US_Solution newConstituentSolution()
    solution.buffer.component << component;
    solution.buffer.componentIDs << "1";
    solution.buffer.concentration << 20.0;
-   solution.analyteInfo[ 0 ].analyte.description = "Lysozyme";
-   solution.analyteInfo[ 0 ].analyte.sequence    = "ACDEFGHIK";
-   solution.analyteInfo[ 0 ].analyte.type        = US_Analyte::PROTEIN;
-   solution.analyteInfo[ 0 ].analyte.vbar20      = 0.72;
-   solution.analyteInfo[ 0 ].analyte.mw          = 14300.5;
+   solution.analyteInfo[0].analyte.description = "Lysozyme";
+   solution.analyteInfo[0].analyte.sequence    = "ACDEFGHIK";
+   solution.analyteInfo[0].analyte.type        = US_Analyte::PROTEIN;
+   solution.analyteInfo[0].analyte.vbar20      = 0.72;
+   solution.analyteInfo[0].analyte.mw          = 14300.5;
    return solution;
 }
 } // namespace
@@ -432,7 +435,7 @@ TEST_F( SolutionSaveDesktop, AnImportOutsideATransactionKeepsTheLegacyBufferAndA
 {
    Script s;
    atomicConstituentServer( s );
-   s.rows[ "save_solution" ] = { { "SAVED", 31, kSolution, 4 } };
+   s.rows["save_solution"] = { { "SAVED", 31, kSolution, 4 } };
    ON_CALL( s.db, beginTransaction( _ ) ).WillByDefault( Return( true ) );
    ON_CALL( s.db, commitTransaction( _ ) ).WillByDefault( Return( true ) );
 
@@ -450,8 +453,8 @@ TEST_F( SolutionSaveDesktop, AnImportOfAServerWithoutTheConstituentEntriesUsesTh
 {
    Script s;
    atomicConstituentServer( s );
-   s.rows[ "buffer_save_capabilities" ]  = { { "OK", "save_buffer", 1 } };
-   s.rows[ "analyte_save_capabilities" ] = { { "OK", "save_analyte", 1 } };
+   s.rows["buffer_save_capabilities"]  = { { "OK", "save_buffer", 1 } };
+   s.rows["analyte_save_capabilities"] = { { "OK", "save_analyte", 1 } };
    ON_CALL( s.db, transactionActive() ).WillByDefault( Return( true ) );
    ON_CALL( s.db, beginTransaction( _ ) ).WillByDefault( Return( true ) );
 
@@ -467,7 +470,7 @@ TEST_F( SolutionSaveDesktop, AnImportBufferThatTheServerRefusesIsReportedAsAMiss
 {
    Script s;
    atomicConstituentServer( s );
-   s.rows[ "save_buffer_in_import" ] = { { "COMPONENT_NOT_FOUND", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_buffer_in_import"] = { { "COMPONENT_NOT_FOUND", QVariant(), QVariant(), QVariant() } };
    ON_CALL( s.db, transactionActive() ).WillByDefault( Return( true ) );
 
    US_Solution solution = newConstituentSolution();
@@ -482,7 +485,7 @@ TEST_F( SolutionSaveDesktop, AnImportAnalyteThatTheServerRefusesIsReportedAsAMis
 {
    Script s;
    atomicConstituentServer( s );
-   s.rows[ "save_analyte_in_import" ] = { { "TRANSACTION_LOST", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_analyte_in_import"] = { { "TRANSACTION_LOST", QVariant(), QVariant(), QVariant() } };
    ON_CALL( s.db, transactionActive() ).WillByDefault( Return( true ) );
 
    US_Solution solution = newConstituentSolution();

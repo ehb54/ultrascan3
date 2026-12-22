@@ -130,3 +130,26 @@ us3_add_gui_test(test_us_database_sign_in_warning_gui
             gui
         )
 target_include_directories(test_us_database_sign_in_warning_gui PRIVATE ${CMAKE_SOURCE_DIR}/programs/us_config)
+
+# The import window's desktop Save; disk_run_fixture writes the run it loads.
+us3_add_gui_test(test_us_convert_gui_save
+        SOURCES
+            test_us_convert_gui_save.cpp
+            ${CMAKE_SOURCE_DIR}/test/utils/support/disk_run_fixture.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        INCLUDE_DIRECTORIES
+            ${CMAKE_SOURCE_DIR}/test/utils/support
+        LABELS
+            gui
+        )
+
+us3_add_gui_test(test_us_shared_memory_gui
+        SOURCES
+            test_us_shared_memory_gui.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+set_tests_properties(test_us_shared_memory_gui PROPERTIES TIMEOUT 180)

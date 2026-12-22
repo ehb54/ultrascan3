@@ -936,7 +936,7 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       US_ConvertGui*    sdiag_convert;
 
    private:
-      US_GmpRunSave::KeyMemory gmpRunKeys;  // Request keys kept for retries
+      US_GmpRunSave::KeyMemory               gmpRunKeys;      // Request keys kept for retries
       QList<US_RunProtocolSave::ReportEntry> pendingReports;  // Reports collected for the atomic save
       US_RunProtocolSave::KeyMemory          protocolSaveKey; // Request key of the last atomic save
       US_ExperimentMain*   mainw;
@@ -989,12 +989,12 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       bool         connected;   // We are Connected to the Optima
       QString      json_upl;    // JSON to upload
 
-      QString                             submission_id;  // Stable id of this submit attempt, reused on retry
-      QString                             submission_key; // Protocol, investigator and digest the id belongs to
-      int                                 accept_id = 0;  // Accepted-run id from the server, 0 if none was needed
+      QString                                submission_id;  // Stable id of this submit attempt, reused on retry
+      QString                                submission_key; // Protocol, investigator and digest the id belongs to
+      int                                    accept_id = 0;  // Accepted-run id from the server, 0 if none was needed
 
       // Accept a shared or delegated run on the server before anything is written
-      bool                                acceptSharedRun( void );
+      bool                                   acceptSharedRun( void );
 
       QMap<QString,QString> gmp_submitter_map;
 
@@ -1045,7 +1045,7 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       void    add_autoflow_record( QMap< QString, QString> &protocol_details );
       void    add_autoflow_record_protDev( QMap< QString, QString> &protocol_details );
       void    add_autoflow_record_dataDisk( QMap< QString, QString> &protocol_details );
-      bool    createGmpRun( US_GmpRunSave::Variant, QMap< QString, QString >& );
+      bool    createGmpRun( US_GmpRunSave::Variant, QMap<QString, QString>& );
       bool    fillGmpReview( IUS_DB2*, US_GmpRunSave::CreateRequest&, bool );
 
       void    do_accept_reviewers( QMap< QString, QString >& );

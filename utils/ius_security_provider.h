@@ -99,8 +99,9 @@ class IUS_SecurityProvider
 
       //! \brief End what signing in left for the person's other programs, when
       //! the person is done with UltraScan.
-      virtual void signOut()
+      virtual bool signOut()
       {
+         return true;
       }
 
       //! \brief A new connection for a database profile; never null. A failed
