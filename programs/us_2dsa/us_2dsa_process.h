@@ -8,6 +8,8 @@
 #include "us_dataIO.h"
 #include "us_db2.h"
 #include "us_extern.h"
+#include "us_lamm_astfvm.h"
+#include "us_math_bf.h"
 #include "us_model.h"
 #include "us_noise.h"
 #include "us_sim_cache.h"
@@ -72,7 +74,10 @@ class US_2dsaProcess : public QObject
       //! \brief Create a 2DSA processor object
       //! \param dsets     Pointer to input experiment data
       //! \param parent    Pointer to parent object
-      US_2dsaProcess( QList< SS_DATASET* >&, QObject* = 0 );
+      explicit US_2dsaProcess( QList<SS_DATASET*>&, QObject* = nullptr );
+
+      //! \brief Destroy the 2DSA processor object and owned co-sedimenting data
+      ~US_2dsaProcess() override;
 
       //! \brief Get the simulation cache of the current fit (none when no
       //!        fit runs, or when debug text turns caching off)
@@ -131,6 +136,23 @@ class US_2dsaProcess : public QObject
       //! \param ncsol Number of last calculated solutes
       //! \returns     Number of estimated remaining steps
       int  estimate_steps( int  );
+
+      //! \brief Precompute shared co-sedimenting and band-forming gradient data
+      void                            calculate_cosedimenting_component( void );
+
+      //! \brief Get the co-sedimenting data shared with the workers
+      //! \returns       The data, or null when none is needed
+      const US_LammAstfvm::CosedData* cosed_data( void ) const
+      {
+         return csD.get();
+      }
+
+      //! \brief Get the band-forming gradient shared with the workers
+      //! \returns       The gradient, or null when none is needed
+      US_Math_BF::Band_Forming_Gradient* band_gradient( void ) const
+      {
+         return bfg;
+      }
 
       //! \brief Get message for last error
       //! \returns       Message about last error
@@ -198,6 +220,12 @@ private:
       
       US_SimulationParameters*   simparms;   // simulation parameters
 
+      QList<US_CosedComponent>                  cosed_components;      // co-sedimenting buffer components
+      US_Math_BF::Band_Forming_Gradient*        bfg = nullptr;         // band-forming gradient
+      std::shared_ptr<US_LammAstfvm::CosedData> csD;                   // co-sedimenting simulation data, shared with workers
+      bool                                      codiff_needed = false; // band-forming gradient needed
+      bool                                      cosed_needed  = false; // co-sedimenting simulation needed
+
       QObject*   parentw;      // parent object
 
       QString    errMsg;       // message from last error
@@ -234,7 +262,7 @@ private:
       int        ntcsols;      // number total task computed solutes
       int        fit_type;     // fit type flag: 0-3 => none,meni,bott,menbot
 
-      bool       abort;        // flag used with stop_fit clicked
+      bool                                      abort = false; // flag used with stop_fit clicked
 
       std::shared_ptr<US_SimCache>  simcache;     // simulation cache of the fit
       bool       fnoionly;     // flag to use noise flag on final call only

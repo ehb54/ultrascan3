@@ -3,16 +3,18 @@
 #define US_THREAD_WORKCN_H
 
 #include <QtCore>
+#include <memory>
 
-#include "us_extern.h"
+#include "us_astfem_rsa.h"
 #include "us_dataIO.h"
-#include "us_simparms.h"
+#include "us_extern.h"
+#include "us_math2.h"
+#include "us_math_bf.h"
 #include "us_model.h"
 #include "us_noise.h"
+#include "us_simparms.h"
 #include "us_solute.h"
 #include "us_solve_sim.h"
-#include "us_astfem_rsa.h"
-#include "us_math2.h"
 
 #ifndef DbgLv
 #define DbgLv(a) if(dbg_level>=a)qDebug()
@@ -34,7 +36,10 @@ typedef struct work_packet_cn_s
 
    QList< int >           solxs;     //!< solute indexes list
 
-   US_SolveSim::DataSet*  dset;      //!< data set object pointer
+   US_SolveSim::DataSet*                              dset = nullptr; //!< data set object pointer
+
+   std::shared_ptr<US_Math_BF::Band_Forming_Gradient> bandFormingGradient; //!< gradient shared by all threads (or none)
+   bool                                               failed = false;      //!< true if a simulation failed
 } WorkPacketCN;
 
 //! \brief Worker thread to do actual work of 2DSA analysis
@@ -47,10 +52,17 @@ class WorkerThreadCalcNorm : public QThread
    Q_OBJECT
 
    public:
-      WorkerThreadCalcNorm( QObject* parent = 0 );
-      ~WorkerThreadCalcNorm();
+      explicit WorkerThreadCalcNorm( QObject* parent = nullptr );
+      ~WorkerThreadCalcNorm() override;
 
       enum attr_type { ATTR_S, ATTR_K, ATTR_W, ATTR_V, ATTR_D, ATTR_F };
+
+      //! \brief Make the band-forming gradient that all solute simulations of a
+      //!        data set can share: its table is calculated only if an overlay
+      //!        component diffuses
+      //! \param dset    Data set to simulate
+      //! \returns       The gradient, or null if the data set uses none
+      static std::shared_ptr<US_Math_BF::Band_Forming_Gradient> make_gradient( US_SolveSim::DataSet* );
 
    public slots:
       //! \brief Define the work packet for a worker thread
@@ -60,7 +72,7 @@ class WorkerThreadCalcNorm : public QThread
       //! \param workout  Output work definition packet
       void get_result      ( WorkPacketCN& );
       //! \brief Run the worker thread
-      void run             ();
+      void run() override;
 
    signals:
       void work_progress   ( int );
@@ -81,6 +93,7 @@ class WorkerThreadCalcNorm : public QThread
       int  attr_y;        // y attribute flag
       int  attr_z;        // z attribute flag
       int  dbg_level;     // debug flag
+      bool                                               failed = false; // true if a simulation failed
 
       double  cff0;       // constant f/f0 (or zero)
 
@@ -88,7 +101,9 @@ class WorkerThreadCalcNorm : public QThread
       US_Model                model1;      // output model
       US_SimulationParameters simparms;    // simulation parameters
 
-      US_SolveSim::DataSet*   dset;        // data set object pointer
+      US_SolveSim::DataSet*                              dset = nullptr; // data set object pointer
+
+      std::shared_ptr<US_Math_BF::Band_Forming_Gradient> bandFormingGradient; // shared gradient (or none)
 
       QList< int >            solxs;       // list of solute indexes for thread
 

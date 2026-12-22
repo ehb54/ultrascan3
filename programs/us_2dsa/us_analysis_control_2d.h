@@ -106,6 +106,8 @@ class US_AnalysisControl2D : public US_WidgetsDialog
       void norm_complete( WorkerThreadCalcNorm* );
 
    private:
+      friend class US_2dsaAnalysisControlGuiTest;
+
       QList< SS_DATASET* >&            dsets;
       US_Model                         cusmodel;
 
