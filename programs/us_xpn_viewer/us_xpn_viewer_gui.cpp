@@ -5033,7 +5033,10 @@ void US_XpnDataViewer::export_auc()
                tr( "This operation will overwrite all data currently in"
                    "the same directory where these data were loaded from. Proceed? " ),
                QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel );
-      if ( status != 0 ) return;
+      if ( !us_xpn_overwrite_confirmed( status ) )
+      {
+         return;
+      }
    }
    QString runIDt = le_runID->text();              // User given run ID text
 DbgLv(1) << "ExpAuc: runIDt" << runIDt;

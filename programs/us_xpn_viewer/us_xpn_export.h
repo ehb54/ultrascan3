@@ -1,6 +1,7 @@
 #ifndef US_XPN_EXPORT_H
 #define US_XPN_EXPORT_H
 
+#include <QMessageBox>
 #include <QStringList>
 #include <QVector>
 
@@ -22,6 +23,12 @@ US_XpnExportResult us_xpn_export_optics( const QVector<int>& optics, Export expo
       result.errors += current.errors;
    }
    return result;
+}
+
+// The overwrite warning offers Ok and Cancel; only Ok continues the export.
+inline bool us_xpn_overwrite_confirmed( int answer )
+{
+   return answer == QMessageBox::Ok;
 }
 
 #endif
