@@ -41,6 +41,7 @@ jobs:
           files_yaml: |
             relevant:
               - .github/workflows/static-analysis.yml
+              - .github/cppcheck/**
               - .github/workflows/toolchain-build.yml
               - .github/actions/resolve-toolchain/**
               - .github/actions/setup-toolchain/**
@@ -305,7 +306,9 @@ jobs:
               --suppress=missingIncludeSystem \
               --suppress=unmatchedSuppression \
               --suppress=unusedFunction \
-              --library=qt --library=posix \
+              --suppress='*:*/vcpkg_installed/*' \
+              --library=qt --library=posix --library=googletest \
+              --library=.github/cppcheck/ultrascan3.cfg \
               --max-ctu-depth=5 \
               2> cppcheck-report.xml
           else
