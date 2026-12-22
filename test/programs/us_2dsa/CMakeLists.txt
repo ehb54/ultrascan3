@@ -59,6 +59,9 @@ us3_add_gui_test(test_us_2dsa_analysis_control_gui
             programs;analysis
         )
 
+# It runs ASTFVM fits and norm plots with switched solutions.
+set_tests_properties(test_us_2dsa_analysis_control_gui PROPERTIES TIMEOUT 600)
+
 # us_2dsa reads its memory use through psapi on Windows
 if(WIN32)
     target_link_libraries(test_us_2dsa_process PRIVATE psapi)

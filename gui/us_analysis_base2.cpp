@@ -336,7 +336,8 @@ void US_AnalysisBase2::update( int selection )
    QString errmsg = "";
    std::unique_ptr<IUS_DB2> dbP    = ( disk_controls->db() ) ? US_DBProvider::open() : nullptr;
 
-   bool                     bufin = US_SolutionVals::values( dbP.get(), d, solID, svbar, bdens, bvisc, bcomp, bmanu, errmsg );
+   solution_rec.clear(); // Keep nothing of the previous data set's solution
+   bool bufin = US_SolutionVals::values( dbP.get(), d, solID, svbar, bdens, bvisc, bcomp, bmanu, errmsg );
 
    qDebug() << "[US_AnalysisBase2][DBG] update: selection" << selection << "runID" << runID << "SolVals ok" << bufin
             << "db" << ( dbP != nullptr ) << "invID" << inv_ID() << "solID" << solID << "dataGUID" << d->dataGUID
@@ -355,6 +356,7 @@ void US_AnalysisBase2::update( int selection )
       solution_rec.buffer.manual = manual;
       int     solstat            = IUS_DB2::OK;
       QString solerr; // Used when the status alone does not say why the read failed
+      bool    sol_loaded = false;
 
       if ( solID.isEmpty() )
       {
@@ -364,17 +366,19 @@ void US_AnalysisBase2::update( int selection )
 
       else if ( solID.length() < 36  &&  dbP != nullptr )
       {  // Have DB solution ID
-         solstat = solution_rec.readFromDB( solID.toInt(), dbP.get() );
-         solerr  = dbP->lastError();
+         solstat    = solution_rec.readFromDB( solID.toInt(), dbP.get() );
+         solerr     = dbP->lastError();
+         sol_loaded = ( solstat == IUS_DB2::OK );
       }
 
       else
       {  // Have Local solution GUID
-         solstat = solution_rec.readFromDisk( solID );
-         solerr  = tr( "the solution file could not be read" );
+         solstat    = solution_rec.readFromDisk( solID );
+         solerr     = tr( "the solution file could not be read" );
+         sol_loaded = ( solstat == IUS_DB2::OK );
       }
 
-      if ( solstat == IUS_DB2::OK )
+      if ( sol_loaded )
       {
          le_solution->setText( solution_rec.solutionDesc );
          vbar  = US_Math2::calcCommonVbar( solution_rec, 20.0 );
@@ -382,12 +386,17 @@ void US_AnalysisBase2::update( int selection )
       }
       else
       { // The cleared solution has no analytes, so later vbar calculations use the default
-         QMessageBox::warning( this,
-                               tr( "Solution/Buffer Values Fetch" ),
-                               tr( "Solution %1 could not be read:\n%2\n"
-                                   "The default vbar, %3, is used." )
-                                  .arg( solID, US_Solution::readErrorText( solstat, solerr ) )
-                                  .arg( TYPICAL_VBAR ) );
+         if ( solstat != IUS_DB2::OK ) // An empty solution ID was reported above
+         {
+            QMessageBox::warning( this,
+                                  tr( "Solution/Buffer Values Fetch" ),
+                                  tr( "Solution %1 could not be read:\n%2\n"
+                                      "The default vbar, %3, is used." )
+                                     .arg( solID, US_Solution::readErrorText( solstat, solerr ) )
+                                     .arg( TYPICAL_VBAR ) );
+            solution_rec.clear();
+            solution_rec.buffer.manual = manual;
+         }
          vbar                      = TYPICAL_VBAR;
          svbar                     = QString::number( vbar );
          solution_rec.commonVbar20 = vbar;
@@ -400,6 +409,10 @@ void US_AnalysisBase2::update( int selection )
    {
       QMessageBox::warning( this, tr( "Solution/Buffer Values Fetch" ),
          errmsg );
+      // The previous triple's vbar does not apply to this one
+      vbar  = TYPICAL_VBAR;
+      svbar = QString::number( vbar );
+      le_vbar->setText( svbar );
       solution_rec.commonVbar20 = vbar;
       le_solution ->setText( tr( "( ***Undefined*** )" ) );
    }

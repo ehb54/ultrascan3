@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QTimer>
 #include <QtSvg>
+#include <cmath>
 
 #include "us_2dsa.h"
 #include "us_analysis_control_2d.h"
@@ -14,6 +15,7 @@
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_investigator.h"
+#include "us_lamm_astfvm.h"
 #include "us_license.h"
 #include "us_license_t.h"
 #include "us_loadable_noise.h"
@@ -156,9 +158,13 @@ US_2dsa::US_2dsa() : US_AnalysisBase2()
    dsets.clear();
    dsets << &dset;
 
-   us_gmp_auto_mode = false;
-   save_failed      = false;
-   auto_save_failed = false;
+   us_gmp_auto_mode      = false;
+   save_failed           = false;
+   auto_save_failed      = false;
+   auto_complete_emitted = false;
+   astfvm_auto_forced    = false;
+   saved_mesh_type       = US_SimulationParameters::ASTFEM;
+   saved_grid_type       = US_SimulationParameters::MOVING;
 }
 
 // ALEXEY: Auto-mode constructor -- runs a headless 2DSA-IT fit+save for a
@@ -174,6 +180,7 @@ US_2dsa::US_2dsa( QMap<QString, QString>& protocol_details_p ) : US_2dsa()
    us_gmp_auto_mode       = true;
    auto_triple_idx        = 0;
    auto_last_tripleID     = "";
+   auto_complete_emitted  = false;
    this->protocol_details = protocol_details_p;
    chann_to_process_2dsa  = protocol_details["chan_to_analyse"];
 
@@ -188,7 +195,8 @@ US_2dsa::US_2dsa( QMap<QString, QString>& protocol_details_p ) : US_2dsa()
    if ( !dataLoaded )
    {
       qDebug() << "[US_2dsa] auto constructor: load() failed for channel" << chann_to_process_2dsa;
-      bool success = false;
+      auto_complete_emitted = true;
+      bool success          = false;
       emit twodsa_complete_s( chann_to_process_2dsa, success, 0 );
       return;
    }
@@ -204,13 +212,7 @@ void US_2dsa::analysis_done( int updflag )
 {
    if ( updflag == (-1) )
    {  // fit has been aborted or reset for new fit
-      pb_view   ->setEnabled( false );
-      pb_save   ->setEnabled( false );
-      pb_plt3d  ->setEnabled( false );
-      pb_pltres ->setEnabled( false );
-      models   .clear();
-      ti_noises.clear();
-      ri_noises.clear();
+      clear_results();
 
       qApp->processEvents();
       return;
@@ -239,6 +241,19 @@ DbgLv(0) << "Analysis Done VARI" << vari << "model,noise counts"
  << mdesc.mid( mdesc.indexOf( "BOTTOM=" ) + 7 ).section( " ", 0, 0 );
 
       qApp->processEvents();
+      return;
+   }
+
+   if ( updflag == ( -3 ) )
+   { // headless auto-mode fit failed (stage 6); defer completion so callers connecting
+      // after synchronous constructor failures still receive it
+      if ( us_gmp_auto_mode && !auto_complete_emitted )
+      {
+         auto_save_failed      = true;
+         auto_complete_emitted = true;
+         const int completed   = auto_triple_idx;
+         QTimer::singleShot( 0, this, [this, completed]() { emit twodsa_complete_s( chann_to_process_2dsa, false, completed ); } );
+      }
       return;
    }
 
@@ -323,11 +338,15 @@ DbgLv(1) << "  edat0 sdat0 rdat0 tnoi0"
 
          if ( auto_triple_idx < dataList.size() )
          {
-            QTimer::singleShot( 0, this, &US_2dsa::run_2dsa_auto );
+            if ( !auto_complete_emitted )
+            {
+               QTimer::singleShot( 0, this, &US_2dsa::run_2dsa_auto );
+            }
          }
-         else
+         else if ( !auto_complete_emitted )
          {
-            bool success = !auto_save_failed;
+            auto_complete_emitted = true;
+            bool success          = !auto_save_failed;
             emit twodsa_complete_s( chann_to_process_2dsa, success, dataList.size() );
          }
       }
@@ -367,9 +386,22 @@ DbgLv(1) << "FitMens Done: BEST rmsd,meniscus,bottom"
    }
 }
 
+// Disable what shows or saves results, and drop the lists of models and noises
+void US_2dsa::clear_results()
+{
+   pb_view->setEnabled( false );
+   pb_save->setEnabled( false );
+   pb_plt3d->setEnabled( false );
+   pb_pltres->setEnabled( false );
+   models.clear();
+   ti_noises.clear();
+   ri_noises.clear();
+}
+
 // load the experiment data, mostly thru AnalysisBase; then disable view,save
 void US_2dsa::load( void )
 {
+   auto_complete_emitted = false;
    if ( us_gmp_auto_mode )
    {
       // ALEXEY: Headless equivalent of US_AnalysisBase2::load(), mirroring
@@ -472,7 +504,14 @@ void US_2dsa::load( void )
 
    loadDB  = disk_controls->db();
    edata   = &dataList[0]; // point to first loaded data
+   discard_fit();          // an open Fit Control holds the previous data
    baserss = 0;
+   if ( astfvm_auto_forced )
+   {
+      dset.simparams.meshType = saved_mesh_type;
+      dset.simparams.gridType = saved_grid_type;
+      astfvm_auto_forced      = false;
+   }
    speed_steps.clear();
    ti_noises.clear();
    ri_noises.clear();
@@ -581,6 +620,79 @@ DbgLv(1) << " 2dsa: js" << js << "secs" << edata->scanData[js].seconds
  << "speed" << edata->scanData[js].rpm;
 }
 //*DEBUG*
+}
+
+// Select a solution; an accepted change makes Fit Control and the fit results obsolete
+void US_2dsa::get_solution()
+{
+   const US_Solution previous      = solution_rec;
+   const double      old_density   = density;
+   const double      old_viscosity = viscosity;
+   const double      old_vbar      = vbar;
+   const bool        old_manual    = manual;
+
+   US_AnalysisBase2::get_solution();
+
+   // A cancelled dialog, or accepting the same solution again, changes none of these
+   if ( solution_rec.solutionGUID != previous.solutionGUID || solution_rec.solutionDesc != previous.solutionDesc ||
+        solution_rec.buffer.GUID != previous.buffer.GUID ||
+        solution_rec.buffer.compressibility != previous.buffer.compressibility ||
+        solution_rec.buffer.cosed_component != previous.buffer.cosed_component || density != old_density ||
+        viscosity != old_viscosity || vbar != old_vbar || manual != old_manual )
+   {
+      discard_fit();
+   }
+}
+
+// Stop and close Fit Control and discard what was fitted with it
+void US_2dsa::discard_fit()
+{
+   if ( analcd != nullptr )
+   {
+      acd_pos = analcd->pos();
+      analcd->abandon();
+      analcd = nullptr;
+   }
+
+   // Windows that show the discarded results
+   for ( US_show_norm* norms : findChildren<US_show_norm*>() )
+   {
+      norms->close();
+      norms->deleteLater();
+   }
+   if ( resplotd != nullptr )
+   {
+      resplotd->disconnect();
+      resplotd->close();
+      resplotd->deleteLater();
+      resplotd = nullptr;
+   }
+   if ( eplotcd != nullptr )
+   {
+      eplotcd->disconnect();
+      eplotcd->close();
+      eplotcd->deleteLater();
+      eplotcd = nullptr;
+   }
+   if ( te_results != nullptr )
+   {
+      te_results->close();
+   }
+
+   sdata.scanData.clear();
+   rdata.scanData.clear();
+   ti_noise.values.clear();
+   ri_noise.values.clear();
+   ti_noise.count = 0;
+   ri_noise.count = 0;
+   clear_results(); // not analysis_done( -1 ), which processes events
+
+   le_vari->setText( "0.00000" );
+   le_rmsd->setText( "0.00000" );
+   te_status->setText( tr( "Solution not initiated..." ) );
+   dataPlotClear( data_plot1 );
+   data_plot1->replot();
+   data_plot();
 }
 
 // plot the data
@@ -1020,6 +1132,8 @@ DbgLv(1) << "2DSA:SV: cusGrid" << cusGrid << "desc" << model.description;
 
          US_Model model2 = model;
          qDebug() << "::::: nmodel=" << model.components.size() << " nmodel2=" << model2.components.size();
+         const bool use_cosed_20w =
+            ( dset.simparams.meshType == US_SimulationParameters::ASTFVM && !dset.solution_rec.buffer.cosed_component.isEmpty() );
          double avtemp  = dset.temperature;
          for ( int ii = 0; ii < model2.components.size(); ii++ )
          {
@@ -1034,8 +1148,11 @@ DbgLv(1) << "2DSA:SV: cusGrid" << cusGrid << "desc" << model.description;
             US_Math2::data_correction( avtemp, sd );
             double scorr   = sd.s20w_correction;
             double dcorr   = sd.D20w_correction;
-            component->s  /= scorr;
-            component->D  /= dcorr;
+            if ( !use_cosed_20w )
+            {
+               component->s /= scorr;
+               component->D /= dcorr;
+            }
             if ( component->extinction > 0.0 )
                component->molar_concentration = component->signal_concentration / component->extinction;
          }
@@ -1043,32 +1160,52 @@ DbgLv(1) << "2DSA:SV: cusGrid" << cusGrid << "desc" << model.description;
          SIMPARAMS simparms = dset.simparams;
          int drow = lw_triples->currentRow();
          US_AstfemMath::initSimData( sdata, dataList[ drow ], 0.0 );
-         US_Astfem_RSA* astfem_rsa = new US_Astfem_RSA( model2, simparms );
-         astfem_rsa->calculate( sdata );
-
-         int kpts = 0;
-         double variance = 0.0;
-         bool sub_ri = ri_noise.values.size() > 0 ? true : false;
-         bool sub_ti = ti_noise.values.size() > 0 ? true : false;
-         qDebug() << "::::: sub_ri=" << sub_ri << " sub_ti=" << sub_ti;
-         for ( int ii = 0; ii < sdata.scanCount(); ii++ )
+         int sim_rc = 0;
+         if ( dset.simparams.meshType == US_SimulationParameters::ASTFVM )
          {
-            double rin = sub_ri ? ri_noise.values.at( ii ) : 0.0;
-            for ( int jj = 0; jj < sdata.pointCount(); jj++ )
-            { // Calculate the residuals and the RMSD
-               double tin  = sub_ti ? ti_noise.values.at( jj ) : 0.0;
-               double diff = edata->value( ii, jj ) - sdata.value( ii, jj ) - rin - tin;
-               variance += sq( diff );
-               kpts++;
-            }
+            US_LammAstfvm* lamm = new US_LammAstfvm( model2, simparms );
+            lamm->set_buffer( dset.solution_rec.buffer, nullptr, nullptr );
+            sim_rc = lamm->calculate( sdata );
+            delete lamm;
          }
-         variance  /= static_cast<double>( kpts );
-         le_vari->setText( QString::number( variance ) );
-         le_rmsd->setText( QString::number( sqrt( variance ) ) );
-         model.variance = variance;
-         if ( model.write( dbP.get() ) != IUS_DB2::OK )
+         else
          {
-            dbFailed << model.description + ": " + model.message;
+            US_Astfem_RSA* astfem_rsa = new US_Astfem_RSA( model2, simparms );
+            sim_rc                    = astfem_rsa->calculate( sdata );
+            delete astfem_rsa;
+         }
+
+         if ( sim_rc != 0 )
+         {
+            qWarning() << "[US_2dsa] save(): composite Monte Carlo re-simulation failed (rc=" << sim_rc << ")";
+            dbFailed << model.description + ": " + tr( "Composite simulation failed (rc=%1)" ).arg( sim_rc );
+         }
+         else
+         {
+            int    kpts     = 0;
+            double variance = 0.0;
+            bool   sub_ri   = ri_noise.values.size() > 0 ? true : false;
+            bool   sub_ti   = ti_noise.values.size() > 0 ? true : false;
+            qDebug() << "::::: sub_ri=" << sub_ri << " sub_ti=" << sub_ti;
+            for ( int ii = 0; ii < sdata.scanCount(); ii++ )
+            {
+               double rin = sub_ri ? ri_noise.values.at( ii ) : 0.0;
+               for ( int jj = 0; jj < sdata.pointCount(); jj++ )
+               { // Calculate the residuals and the RMSD
+                  double tin  = sub_ti ? ti_noise.values.at( jj ) : 0.0;
+                  double diff = edata->value( ii, jj ) - sdata.value( ii, jj ) - rin - tin;
+                  variance += sq( diff );
+                  kpts++;
+               }
+            }
+            variance /= static_cast<double>( kpts );
+            le_vari->setText( QString::number( variance ) );
+            le_rmsd->setText( QString::number( sqrt( variance ) ) );
+            model.variance = variance;
+            if ( model.write( dbP.get() ) != IUS_DB2::OK )
+            {
+               dbFailed << model.description + ": " + model.message;
+            }
          }
       }
    }
@@ -1387,6 +1524,27 @@ bool US_2dsa::prep_fit_dataset( int drow )
    // Skip adding speed steps if this is multi-speed, initially,
    // but set speed steps to the experiment vector.
    dset.simparams.initFromData( dbP.get(), dataList[drow], !exp_steps );
+   if ( dataLoaded )
+   {
+      dset.solution_rec = solution_rec;
+      if ( !dset.solution_rec.buffer.cosed_component.isEmpty() )
+      {
+         if ( !astfvm_auto_forced )
+         {
+            saved_mesh_type    = dset.simparams.meshType;
+            saved_grid_type    = dset.simparams.gridType;
+            astfvm_auto_forced = true;
+         }
+         dset.simparams.meshType = US_SimulationParameters::ASTFVM;
+         dset.simparams.gridType = US_SimulationParameters::MOVING;
+      }
+      else if ( astfvm_auto_forced )
+      {
+         dset.simparams.meshType = saved_mesh_type;
+         dset.simparams.gridType = saved_grid_type;
+         astfvm_auto_forced      = false;
+      }
+   }
    edata->bottom = ( edata->bottom > 0.0 ) ? edata->bottom : 0.0;
    //                     dset.simparams.bottom;
    DbgLv( 1 ) << "2DSA:o_fit: ebottom" << edata->bottom;
@@ -1437,7 +1595,8 @@ bool US_2dsa::prep_fit_dataset( int drow )
    dset.run_data        = dataList[drow];
    dset.viscosity       = viscosity;
    dset.density         = density;
-   dset.temperature     = avTemp;
+   dset.temperature           = avTemp;
+   dset.simparams.temperature = std::isfinite( avTemp ) ? avTemp : NORMAL_TEMP;
    dset.vbar20          = vbar20;
    dset.vbartb          = vbartb;
    dset.s20w_correction = sd.s20w_correction;
@@ -1514,7 +1673,7 @@ void US_2dsa::open_fitcntl()
 // twodsa_complete_s() for the whole channel.
 void US_2dsa::run_2dsa_auto( void )
 {
-   if ( !us_gmp_auto_mode )
+   if ( !us_gmp_auto_mode || auto_complete_emitted )
    {
       return;
    }
@@ -1526,8 +1685,12 @@ void US_2dsa::run_2dsa_auto( void )
    {
       qDebug() << "[US_2dsa] run_2dsa_auto(): no data loaded for channel" << chann_to_process_2dsa << "species index"
                << auto_triple_idx << "-- aborting.";
-      bool success = false;
-      emit twodsa_complete_s( chann_to_process_2dsa, success, 0 );
+      if ( !auto_complete_emitted )
+      {
+         auto_complete_emitted = true;
+         bool success          = false;
+         emit twodsa_complete_s( chann_to_process_2dsa, success, 0 );
+      }
       return;
    }
 
@@ -1552,8 +1715,12 @@ void US_2dsa::run_2dsa_auto( void )
    {
       qDebug() << "[US_2dsa] run_2dsa_auto(): prep_fit_dataset failed for" << "channel" << chann_to_process_2dsa << "species index"
                << auto_triple_idx << "-- aborting.";
-      bool success = false;
-      emit twodsa_complete_s( chann_to_process_2dsa, success, auto_triple_idx );
+      if ( !auto_complete_emitted )
+      {
+         auto_complete_emitted = true;
+         bool success          = false;
+         emit twodsa_complete_s( chann_to_process_2dsa, success, auto_triple_idx );
+      }
       return;
    }
 
@@ -1581,9 +1748,10 @@ void US_2dsa::run_2dsa_auto( void )
       {
          QTimer::singleShot( 0, this, &US_2dsa::run_2dsa_auto );
       }
-      else
+      else if ( !auto_complete_emitted )
       {
-         bool success = !auto_save_failed;
+         auto_complete_emitted = true;
+         bool success          = !auto_save_failed;
          emit twodsa_complete_s( chann_to_process_2dsa, success, dataList.size() );
       }
       return;
@@ -1613,8 +1781,12 @@ void US_2dsa::run_2dsa_auto( void )
                      " aborting this channel instead of re-fitting/"
                      "re-saving"
                   << tripleID << "a second time.";
-      bool success = false;
-      emit twodsa_complete_s( chann_to_process_2dsa, success, auto_triple_idx );
+      if ( !auto_complete_emitted )
+      {
+         auto_complete_emitted = true;
+         bool success          = false;
+         emit twodsa_complete_s( chann_to_process_2dsa, success, auto_triple_idx );
+      }
       return;
    }
 
@@ -2312,7 +2484,10 @@ void US_2dsa::reset_gui() {
 }
 
 void US_2dsa::reset_data() {
-   baserss    = 0;
+   baserss            = 0;
+   astfvm_auto_forced = false;
+   saved_mesh_type    = US_SimulationParameters::ASTFEM;
+   saved_grid_type    = US_SimulationParameters::MOVING;
    dsets.clear();
    dset = SS_DATASET();
    dsets << &dset;

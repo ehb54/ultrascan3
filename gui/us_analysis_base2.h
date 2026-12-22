@@ -227,6 +227,9 @@ class US_GUI_EXTERN US_AnalysisBase2 : public US_Widgets
       virtual void exclude_to    ( double );
       virtual void boundary_pct  ( double );
       virtual void boundary_pos  ( double );
+      //! Let the user select the solution of the current data set
+      virtual void get_solution();
+
    private:
       QVector<double> x_weights;
       QVector<double> y_weights;
@@ -246,8 +249,7 @@ class US_GUI_EXTERN US_AnalysisBase2 : public US_Widgets
 
    private slots:
       void details       ( void   );
-      void load_noise    ( int  );
-      void get_solution  ( void );
+      void load_noise( int );
       void updateSolution( US_Solution );
       bool query_noise_retain( void );
       void back_out_noise( int  );

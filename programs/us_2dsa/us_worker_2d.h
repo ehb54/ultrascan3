@@ -3,10 +3,14 @@
 #define US_THREAD_WORKER_2D_H
 
 #include <QtCore>
+#include <atomic>
 #include <memory>
+#include <mutex>
 
 #include "us_dataIO.h"
 #include "us_extern.h"
+#include "us_lamm_astfvm.h"
+#include "us_math_bf.h"
 #include "us_model.h"
 #include "us_noise.h"
 #include "us_sim_cache.h"
@@ -42,6 +46,8 @@ typedef struct work_packet_2d_s
 
    QList< US_SolveSim::DataSet* > dsets; //!< list of data set object pointers
    US_SolveSim::Simulation  sim_vals;  //!< simulation values
+   US_Math_BF::Band_Forming_Gradient*        bandFormingGradient = nullptr; //!< optional band-forming gradient
+   std::shared_ptr<US_LammAstfvm::CosedData> cosedData; //!< optional co-sedimenting data, kept alive while a worker uses it
 
    std::shared_ptr<US_SimCache>   simcache; //!< simulation cache (or none)
 
@@ -57,8 +63,8 @@ class WorkerThread2D : public QThread
    Q_OBJECT
 
    public:
-      WorkerThread2D( QObject* parent = 0 );
-      ~WorkerThread2D();
+      explicit WorkerThread2D( QObject* parent = nullptr );
+      ~WorkerThread2D() override;
 
       QVector< double >        norms;
 
@@ -70,7 +76,7 @@ class WorkerThread2D : public QThread
       //! \param workout  Output work definition packet
       void get_result      ( WorkPacket2D& );
       //! \brief Run the worker thread
-      void run             ();
+      void run() override;
       //! \brief Set a flag so a worker thread will abort as soon as possible
       void flag_abort      ();
       //! \brief Public slot to forward a progress signal
@@ -104,7 +110,11 @@ class WorkerThread2D : public QThread
       int                            noisflag = 0;  // noise flag (0-3 for NONE|TI|RI|BOTH)
       int     dbg_level;     // debug flag
 
-      bool    abort;         // should this thread be aborted?
+      std::atomic<bool>              abort{ false }; // should this thread be aborted?
+      bool                           failed = false; // did simulation fail?
+
+      std::recursive_mutex           astfvm_mutex;
+      US_LammAstfvm*                 active_astfvm = nullptr;
 
       US_DataIO::EditedData*         edata = nullptr; // experiment data (pointer)
       US_DataIO::RawData             sdata{};         // simulation data
@@ -117,12 +127,14 @@ class WorkerThread2D : public QThread
 
       QList< US_SolveSim::DataSet* > dsets;     // list of data set obj. ptrs.
       US_SolveSim::Simulation        sim_vals;  // simulation values
-      US_SolveSim*                   solvesim;  // object for calc_residuals()
+      std::atomic<US_SolveSim*>      solvesim;  // object for calc_residuals(), set by the worker, read by flag_abort()
       std::shared_ptr<US_SimCache>   simcache;  // simulation cache (or none)
       US_SolveSim::DataSet           dset_wk{}; // local copy of data set
 
-      QVector< US_Solute >    solutes_i;   // solutes input
-      QVector< US_Solute >    solutes_c;   // solutes computed
+      QVector<US_Solute>             solutes_i;                               // solutes input
+      QVector<US_Solute>             solutes_c;                               // solutes computed
+      std::unique_ptr<US_Math_BF::Band_Forming_Gradient> bandFormingGradient; // this task's copy
+      std::shared_ptr<US_LammAstfvm::CosedData>          cosedData;           // co-sed data shared with the process
 };
 
 #endif
