@@ -31,32 +31,32 @@ class US_UTIL_EXTERN US_Experiment
 
       struct RotorInfo
       {
-         int              rotorID;            //!< The rotor that was used
-         QString          rotorGUID;          //!< The GUID of the rotor
-         QString          rotorSerial;        //!< The serial number of the rotor
-         QList< CalibrationInfo > calibrationInfo; //!< All available calibration profiles for this rotor
+            int                    rotorID = 0;     //!< The rotor that was used
+            QString                rotorGUID;       //!< The GUID of the rotor
+            QString                rotorSerial;     //!< The serial number of the rotor
+            QList<CalibrationInfo> calibrationInfo; //!< All available calibration profiles for this rotor
       };
 
-      int              invID;              //!< The personID of the investigator
+      int                     invID = 0;          //!< The personID of the investigator
       QString          invGUID;            //!< The GUID of the investigator
       
       QString          name;               //!< The name of the investigator
-      int              expID;              //!< The ID of the experiment itself
+      int                     expID = 0;          //!< The ID of the experiment itself
       QString          expGUID;            //!< The GUID of the experiment
       US_Project       project;            //!< The project this experiment is associated with
       QString          runID;              //!< The run ID
-      int              labID;              //!< The lab in which the experiment was conducted
-      int              instrumentID;       //!< The identifier of the ultra-centrifuge
+      int                     labID        = 0;   //!< The lab in which the experiment was conducted
+      int                     instrumentID = 0;   //!< The identifier of the ultra-centrifuge
       QString          instrumentSerial;   //!< The serial number of the instrument
-      int              operatorID;         //!< The personID of the person who operated the centrifuge
+      int                     operatorID = 0;     //!< The personID of the person who operated the centrifuge
       QString          operatorGUID;       //!< The GUID of the operator
-      int              rotorID;            //!< The rotor that was used
+      int                     rotorID = 0;        //!< The rotor that was used
       QString          rotorGUID;          //!< The GUID of the rotor
       QString          rotorSerial;        //!< The serial number of the rotor
       QString          rotorName;          //!< The name of the rotor
-      int              calibrationID;      //!< The ID of the rotor calibration
-      double           rotorCoeff1;        //!< The first rotor stretch calibration coefficient
-      double           rotorCoeff2;        //!< The second rotor stretch coefficient
+      int                     calibrationID = 0;  //!< The ID of the rotor calibration
+      double                  rotorCoeff1   = 0.0; //!< The first rotor stretch calibration coefficient
+      double                  rotorCoeff2   = 0.0; //!< The second rotor stretch coefficient
       QDate            rotorUpdated;       //!< The date of the calibration
       QString          expType;            //!< The type of experiment
       QByteArray       opticalSystem;      //!< The type of optical system used
@@ -66,13 +66,13 @@ class US_UTIL_EXTERN US_Experiment
       QString          comments;           //!< Comments that were associated with the experiment
       QString          protocolGUID;       //!< The protocol GUID
       QString          date;               //!< The date the record was entered or last updated
-      bool             syncOK;             //!< The user has connected with the db
+      bool                    syncOK = false;     //!< The user has connected with the db
       QStringList      experimentTypes;    //!< A list of possible experiment types
       QVector< double > RIProfile;         //!< If RI data, the intensity profile
       QVector< int >    RIwvlns;           //!< For RI+MWL, wavelengths present
       QMap< QString, double > RIProfileMap; //!< Referecne Profile, cell/chanell/wavelength/scan -> radial intensity
-      int               RI_nscans;         //!< RI+MWL scans per profile
-      int               RI_nwvlns;         //!< RI+MWL wavelengths (profiles count)
+      int                     RI_nscans = 0; //!< RI+MWL scans per profile
+      int                     RI_nwvlns = 0; //!< RI+MWL wavelengths (profiles count)
 
       /*! \brief Generic constructor for the US_Experiment class.
       */
