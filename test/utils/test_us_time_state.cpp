@@ -574,6 +574,40 @@ TEST_F( US_TimeStateTest, ReadsF4FieldsAndDecodesBigEndianF8Bytes )
    EXPECT_EQ( reader.close_read_data(), 0 );
 }
 
+// An F8 field is written as the big-endian bytes of the double and reads back unchanged.
+TEST_F( US_TimeStateTest, WritesF8FieldsAsBigEndianBytesThatReadBack )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( filePath, 1.0, 0.0 ), 0 );
+   ASSERT_EQ( timeState->set_key( "f8key", "F8" ), 0 );
+
+   const double expectedDouble = -12345.6789012345;
+   ASSERT_EQ( timeState->set_value( "f8key", expectedDouble ), 0 );
+   ASSERT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->write_defs( 1.0 ), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
+
+   // A 6-byte file header, then the F8 field.
+   quint64 bits = 0;
+   std::memcpy( &bits, &expectedDouble, sizeof( bits ) );
+   const quint64 bigEndianBits = qToBigEndian( bits );
+   {
+      QFile tmst( filePath );
+      ASSERT_TRUE( tmst.open( QIODevice::ReadOnly ) );
+      const QByteArray bytes = tmst.readAll();
+      ASSERT_EQ( bytes.size(), 6 + 8 );
+      EXPECT_EQ( bytes.mid( 6 ), QByteArray( reinterpret_cast<const char*>( &bigEndianBits ), 8 ) );
+   }
+
+   US_TimeState reader;
+   ASSERT_EQ( reader.open_read_data( filePath ), 0 );
+   ASSERT_EQ( reader.read_record(), 0 );
+   int status = -1;
+   EXPECT_EQ( reader.time_dvalue( "f8key", &status ), expectedDouble );
+   EXPECT_EQ( status, 0 );
+   EXPECT_EQ( reader.close_read_data(), 0 );
+}
+
 // A file whose first four bytes are not "USTS" is refused with status 501, even when its
 // XML definitions file is valid.
 TEST_F( US_TimeStateTest, OpenReadDataRejectsAWrongMagicNumber )
