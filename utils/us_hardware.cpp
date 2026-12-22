@@ -178,6 +178,7 @@ US_AbstractCenterpiece::US_AbstractCenterpiece()
    shape         = "standard";
    angle         = 2.5;
    width         = 0.0;
+   maxRPM        = 0.0;
    path_length.clear();
    bottom_position.clear();
 }
