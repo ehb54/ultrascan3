@@ -83,7 +83,7 @@ class PasswordOnly : public US_PasswordProvider
 };
 } // namespace
 
-TEST( SessionTokenProvider, AServerWithoutCreateSessionSignsInWithThePasswordLikeThePasswordProvider )
+TEST( SessionTokenProvider, AnExplicitTokenProviderRequiresSessionSupport )
 {
    QSharedPointer<PasswordOnly> password( new PasswordOnly );
    US_SessionTokenProvider      provider( password, 3600, "us3unit" + QUuid::createUuid().toString( QUuid::Id128 ).left( 10 ) );
@@ -92,12 +92,13 @@ TEST( SessionTokenProvider, AServerWithoutCreateSessionSignsInWithThePasswordLik
    auto                         db = provider.connect( profile );
 
    ASSERT_TRUE( db != nullptr );
-   EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
+   EXPECT_NE( static_cast<int>( IUS_DB2::OK ), db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( password->failureText ) );
    EXPECT_TRUE( password->sent.contains( "create_session" ) );
    EXPECT_TRUE( provider.currentToken().isEmpty() );
 }
 
-TEST( SessionTokenProvider, TheMissingProcedureIsRecognizedByItsServerErrorNumberWhateverLanguageTheServerSpeaks )
+TEST( SessionTokenProvider, ALocalizedServerErrorCannotSelectADifferentProvider )
 {
    QSharedPointer<PasswordOnly> password( new PasswordOnly );
    password->failureText = QStringLiteral( "MySQL error: la procedura us3.create_session non esiste" );
@@ -107,8 +108,9 @@ TEST( SessionTokenProvider, TheMissingProcedureIsRecognizedByItsServerErrorNumbe
    auto                    db = provider.connect( profile );
 
    ASSERT_TRUE( db != nullptr );
-   EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
-   EXPECT_EQ( 2, password->connects ) << "the login and the password-only connection";
+   EXPECT_NE( static_cast<int>( IUS_DB2::OK ), db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( password->failureText ) );
+   EXPECT_EQ( 1, password->connects ) << "no second connection using just a password";
 }
 
 TEST( SessionTokenProvider, AnotherCreateSessionFailureIsNotTakenForAnOldServer )
