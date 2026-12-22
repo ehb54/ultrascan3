@@ -2880,6 +2880,7 @@ QStringList US_eSignaturesGMP::read_operators( QString optima_id )
 QMap<QString, QString> US_eSignaturesGMP::read_autoflowGMPReportEsign_record( QString aID, IUS_DB2* db_in )
 {
    QMap<QString, QString> eSign_record;
+   esign_read_absent = false;
 
    std::unique_ptr<IUS_DB2> db_own; // only used when no connection was passed in
    IUS_DB2*                 db = db_in;
@@ -2923,8 +2924,9 @@ QMap<QString, QString> US_eSignaturesGMP::read_autoflowGMPReportEsign_record( QS
 	  isEsignRecord = true;
 	}
     }
-  else
+  else if ( db->lastErrno() == US_DB2::NOROWS )
     {
+      esign_read_absent = true;
       //No record, so no oper/revs assigned!
       qDebug() << "No e-Sign GMP record exists!!";
 
@@ -3856,7 +3858,7 @@ QString US_eSignaturesGMP::compose_updated_admin_logJson( int u_ID, QString u_fn
            eSign_details["createUpdateLogJson"], personLabel( u_ID, u_fname, u_lname ), current_date, comment, {}, logJson ) )
    {
       qDebug() << "compose_updated_admin_logJson(): createUpdateLogJson: NOT a JSON Doc !!";
-      return eSign_details["createUpdateLogJson"];
+      return {};
    }
    return logJson;
 }
@@ -4945,7 +4947,12 @@ void US_eSignaturesGMP::esign_report( void )
   request.autoflowID    = gmpRunID_eSign.toInt();
   request.decision      = gmp_esigning_map["Decision:"] == "Reject" ? US_GmpDecision::Reject : US_GmpDecision::Approve;
   request.comment       = gmp_esigning_map["Comment:"];
-  request.confirmMethod = "password";
+  request.confirmMethod = gmp_esigning_map.value( "ConfirmMethod" );
+  if ( request.confirmMethod.isEmpty() )
+  {
+     QMessageBox::warning( this, tr( "Signing unavailable" ), tr( "The sign-in provider did not confirm this signature." ) );
+     return;
+  }
   request.confirmedAt   = QDateTime::currentDateTimeUtc().toString( Qt::ISODate );
 
   US_GmpSignResult result = sign_with_library( signer, request );
@@ -5085,7 +5092,12 @@ QMap<QString, QString> US_eSignaturesGMP::read_esign_record_versioned( QString a
    // read, makes a reassignment based on this record a conflict.
    const US_GmpResult<QByteArray> version = signing_store()->version( aID.toInt() );
    eSign_version                          = version.status == US_GmpStoreStatus::Ok ? version.value : QByteArray();
-   return read_autoflowGMPReportEsign_record( aID );
+   const auto record = read_autoflowGMPReportEsign_record( aID );
+   if ( record.isEmpty() && !esign_read_absent )
+   {
+      eSign_version.clear();
+   }
+   return record;
 }
 
 bool US_eSignaturesGMP::reassign_with_library( int            adminID,
@@ -5096,6 +5108,11 @@ bool US_eSignaturesGMP::reassign_with_library( int            adminID,
                                                const QString& eSignStatusJson,
                                                const QString& logJson )
 {
+   if ( eSign_version.isEmpty() || logJson.isEmpty() )
+   {
+      QMessageBox::warning( this, tr( "Assignment unavailable" ), tr( "Could not verify the signature record or audit history. Reload the run." ) );
+      return false;
+   }
    auto db = US_DBProvider::open( this );
    if ( db->lastErrno() != US_DB2::OK )
    {
