@@ -374,18 +374,10 @@ US_AuthenticationResult US_Session::resolveActor( IUS_DB2& db )
    return securityProvider()->identify( db );
 }
 
-QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
+namespace
 {
-   return securityProvider( US_Settings::defaultDB() );
-}
-
-QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QStringList& profile )
+QString providerName( const QStringList& profile )
 {
-   QMutexLocker locked( &mutex );
-   if ( installed_security )
-   {
-      return installed_security;
-   }
    // The environment overrides what is saved.
    QString name = qEnvironmentVariable( "US_SECURITY_PROVIDER" );
    if ( name.isEmpty() )
@@ -400,6 +392,33 @@ QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QString
    {
       name = QStringLiteral( "master-password" );
    }
+   return name;
+}
+} // namespace
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QStringList& profile )
+{
+   QMutexLocker locked( &mutex );
+   if ( installed_security )
+   {
+      return installed_security;
+   }
+   const QString name = providerName( profile );
+   if ( configured_security && name == configured_name )
+   {
+      return configured_security;
+   }
+   return US_SecurityRegistry::create( name, this );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
+{
+   QMutexLocker locked( &mutex );
+   if ( installed_security )
+   {
+      return installed_security;
+   }
+   const QString name = providerName( US_Settings::defaultDB() );
    // Kept while configured, so what signIn() obtained is still there.
    if ( !configured_security || name != configured_name )
    {

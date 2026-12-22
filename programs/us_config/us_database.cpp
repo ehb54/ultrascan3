@@ -285,6 +285,8 @@ void US_Database::select_db( QListWidgetItem* entry )
       le_host              ->setText( dblist.at( i ).at( 3 ) );
       le_investigator_email->setText( dblist.at( i ).at( 6 ) );
 
+      le_password->clear();
+      le_investigator_pw->clear();
       if ( typed_here() )
       {
          // A password that cannot be read is left blank to be typed again.
@@ -753,10 +755,6 @@ void US_Database::use_sign_in()
       field->setPlaceholderText( typed_here() ? QString()
                                  : network()  ? tr( "Not saved: asked when you sign in" )
                                               : tr( "From your secret source" ) );
-      if ( !typed_here() )
-      {
-         field->clear();
-      }
    }
 }
 
