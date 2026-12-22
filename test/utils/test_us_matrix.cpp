@@ -161,19 +161,19 @@ EXPECT_NEAR(testMatrix[i][i], largeScalar, largeScalar * 1e-10)
 }
 }
 
-TEST_F(TestUSMatrixUnit, SmallScalarOperations) {
-// Test operations with very small scalar values
-double smallScalar = 1e-15;
+// Adding 2.5 to the identity gives 3.5 on the diagonal and 2.5 elsewhere; both are exact in binary.
+TEST_F( TestUSMatrixUnit, AddScalarToIdentityAddsToEveryElement )
+{
+   US_Matrix::add( testMatrix, 2.5, 3, 3 );
 
-US_Matrix::add(testMatrix, smallScalar, 3, 3);
-
-for (int i = 0; i < 3; i++) {
-for (int j = 0; j < 3; j++) {
-double expected = (i == j) ? 1.0 + smallScalar : smallScalar;
-EXPECT_NEAR(testMatrix[i][j], expected, 1e-14)
-<< "Small scalar addition should work";
-}
-}
+   for ( int ii = 0; ii < 3; ii++ )
+   {
+      for ( int jj = 0; jj < 3; jj++ )
+      {
+         const double expected = ( ii == jj ) ? 3.5 : 2.5;
+         EXPECT_EQ( testMatrix[ii][jj], expected ) << "row " << ii << " column " << jj;
+      }
+   }
 }
 
 TEST_F(TestUSMatrixUnit, NegativeValueOperations) {
@@ -212,22 +212,136 @@ EXPECT_DOUBLE_EQ(matrix[i][j], i * 3 + j)
 }
 }
 
-TEST_F(TestUSMatrixUnit, MatrixTransposeMultiplyFullFill) {
-// Test tmm with full fill option
-QVector<double*> vecA;
-QVector<double> dataA;
-double** A = US_Matrix::construct(vecA, dataA, 2, 2);
+// A is 3x2; A'A worked by hand:
+// [0][0] = 1*1+3*3+5*5 = 35, [1][0] = 1*2+3*4+5*6 = 44, [1][1] = 2*2+4*4+6*6 = 56.
+TEST_F( TestUSMatrixUnit, TransposeProductWithFillGivesTheFullSymmetricMatrix )
+{
+   QVector<double*> vecA, vecC;
+   QVector<double>  datA, datC;
+   double**         A = US_Matrix::construct( vecA, datA, 3, 2 );
+   double**         C = US_Matrix::construct( vecC, datC, 2, 2 );
+   A[0][0]            = 1.0;
+   A[0][1]            = 2.0;
+   A[1][0]            = 3.0;
+   A[1][1]            = 4.0;
+   A[2][0]            = 5.0;
+   A[2][1]            = 6.0;
 
-A[0][0] = 1.0; A[0][1] = 2.0;
-A[1][0] = 3.0; A[1][1] = 4.0;
+   US_Matrix::tmm( A, C, 3, 2, true );
 
-QVector<double*> vecC;
-QVector<double> dataC;
-double** C = US_Matrix::construct(vecC, dataC, 2, 2);
+   EXPECT_EQ( C[0][0], 35.0 );
+   EXPECT_EQ( C[0][1], 44.0 );
+   EXPECT_EQ( C[1][0], 44.0 );
+   EXPECT_EQ( C[1][1], 56.0 );
+}
 
-US_Matrix::tmm(A, C, 2, 2, true); // With full fill
+// Without fill only the lower triangle and diagonal are written.
+TEST_F( TestUSMatrixUnit, TransposeProductWithoutFillLeavesTheUpperTriangle )
+{
+   QVector<double*> vecA, vecC;
+   QVector<double>  datA, datC;
+   double**         A = US_Matrix::construct( vecA, datA, 3, 2 );
+   double**         C = US_Matrix::construct( vecC, datC, 2, 2 );
+   A[0][0]            = 1.0;
+   A[0][1]            = 2.0;
+   A[1][0]            = 3.0;
+   A[1][1]            = 4.0;
+   A[2][0]            = 5.0;
+   A[2][1]            = 6.0;
+   C[0][1]            = -1.0;
 
-// Check that upper triangle is filled
-EXPECT_NEAR(C[0][1], C[1][0], TOLERANCE)
-<< "Upper triangle should be filled with full option";
+   US_Matrix::tmm( A, C, 3, 2, false );
+
+   EXPECT_EQ( C[0][0], 35.0 );
+   EXPECT_EQ( C[0][1], -1.0 );
+   EXPECT_EQ( C[1][0], 44.0 );
+   EXPECT_EQ( C[1][1], 56.0 );
+}
+
+// A (2x3) times B (3x2), both not symmetric; worked by hand:
+// [0][0] = 1*7+2*9+3*11 = 58,  [0][1] = 1*8+2*10+3*12 = 64,
+// [1][0] = 4*7+5*9+6*11 = 139, [1][1] = 4*8+5*10+6*12 = 154.
+TEST_F( TestUSMatrixUnit, MatrixProductOfTwoByThreeAndThreeByTwo )
+{
+   QVector<double*> vecA, vecB, vecC;
+   QVector<double>  datA, datB, datC;
+   double**         A = US_Matrix::construct( vecA, datA, 2, 3 );
+   double**         B = US_Matrix::construct( vecB, datB, 3, 2 );
+   double**         C = US_Matrix::construct( vecC, datC, 2, 2 );
+   A[0][0]            = 1.0;
+   A[0][1]            = 2.0;
+   A[0][2]            = 3.0;
+   A[1][0]            = 4.0;
+   A[1][1]            = 5.0;
+   A[1][2]            = 6.0;
+   B[0][0]            = 7.0;
+   B[0][1]            = 8.0;
+   B[1][0]            = 9.0;
+   B[1][1]            = 10.0;
+   B[2][0]            = 11.0;
+   B[2][1]            = 12.0;
+
+   US_Matrix::mmm( A, B, C, 2, 3, 2 );
+
+   EXPECT_EQ( C[0][0], 58.0 );
+   EXPECT_EQ( C[0][1], 64.0 );
+   EXPECT_EQ( C[1][0], 139.0 );
+   EXPECT_EQ( C[1][1], 154.0 );
+}
+
+TEST_F( TestUSMatrixUnit, MatrixProductOfNonSymmetricByRectangularMatrix )
+{
+   // A (2x2, not symmetric) times B (2x3); each product element worked by hand:
+   // row 0: 1*5+2*8=21, 1*6+2*9=24, 1*7+2*10=27
+   // row 1: 3*5+4*8=47, 3*6+4*9=54, 3*7+4*10=61
+   QVector<double*> vecA, vecB, vecC;
+   QVector<double>  datA, datB, datC;
+   double**         A = US_Matrix::construct( vecA, datA, 2, 2 );
+   double**         B = US_Matrix::construct( vecB, datB, 2, 3 );
+   double**         C = US_Matrix::construct( vecC, datC, 2, 3 );
+   A[0][0]            = 1.0;
+   A[0][1]            = 2.0;
+   A[1][0]            = 3.0;
+   A[1][1]            = 4.0;
+   B[0][0]            = 5.0;
+   B[0][1]            = 6.0;
+   B[0][2]            = 7.0;
+   B[1][0]            = 8.0;
+   B[1][1]            = 9.0;
+   B[1][2]            = 10.0;
+
+   US_Matrix::mmm( A, B, C, 2, 2, 3 );
+
+   const double expected[2][3] = { { 21.0, 24.0, 27.0 }, { 47.0, 54.0, 61.0 } };
+   for ( int ii = 0; ii < 2; ii++ )
+   {
+      for ( int jj = 0; jj < 3; jj++ )
+      {
+         EXPECT_DOUBLE_EQ( expected[ii][jj], C[ii][jj] ) << "row " << ii << " column " << jj;
+      }
+   }
+}
+
+TEST_F( TestUSMatrixUnit, AddScalarIncreasesEveryElementOfRectangularMatrix )
+{
+   QVector<double*> vecC;
+   QVector<double>  datC;
+   double**         C = US_Matrix::construct( vecC, datC, 2, 3 );
+   for ( int ii = 0; ii < 2; ii++ )
+   {
+      for ( int jj = 0; jj < 3; jj++ )
+      {
+         C[ii][jj] = ii * 3 + jj; // 0..5
+      }
+   }
+
+   US_Matrix::add( C, 1.5, 2, 3 );
+
+   for ( int ii = 0; ii < 2; ii++ )
+   {
+      for ( int jj = 0; jj < 3; jj++ )
+      {
+         EXPECT_DOUBLE_EQ( ii * 3 + jj + 1.5, C[ii][jj] ) << "row " << ii << " column " << jj;
+      }
+   }
 }

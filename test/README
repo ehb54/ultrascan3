@@ -57,47 +57,50 @@ ctest --test-dir build-docker -L qtest --output-on-failure
 ```
 
 ### Test Structure
-Tests use Google Test with Qt5 integration through QtTestBase. Create test files in subdirectories and they'll be automatically discovered by CMake.
+Tests use Google Test. Every gtest source includes `qt_test_base.h`, directly
+or through another test base, so that a failing check prints a `QString` as
+text. Fixtures that need a `QCoreApplication` derive from `QtTestBase`; tests
+that write files derive from `Us3FileTestBase` (`us3_file_test_base.h`), whose
+settings and data folders are a temporary sandbox. A `test_us_*.cpp` file in
+`test/utils` is discovered by CMake without further changes.
 
 ```cpp
-// test/utils/string_utils_test.cpp
+// test/utils/test_us_example.cpp
 #include "qt_test_base.h"
-#include "string_utils.h"
+#include "us_math2.h"
+#include <cmath>
 
-class StringUtilsTest : public QtTestBase {
-protected:
-    void SetUp() override {
-        QtTestBase::SetUp();
-        // Test-specific setup
-    }
-};
-
-TEST_F(StringUtilsTest, ShouldTrimWhitespace) {
-    QString input = "  hello world  ";
-    QString result = StringUtils::trim(input);
-    EXPECT_QSTRING_EQ(result, "hello world");
-}
-
-TEST_F(StringUtilsTest, ShouldHandleEmptyString) {
-    QString input = "";
-    QString result = StringUtils::trim(input);
-    EXPECT_QSTRING_EQ(result, "");
+// Expected values come from outside the code under test: a hand calculation,
+// a published vector or an analytic result, never from calling it.
+TEST( US_Math2Example, NormalDensityAtTheMeanIsOneOverSigmaRootTwoPi )
+{
+   // sigma 0.5: 1 / ( 0.5 * sqrt( 2 pi ) ) = sqrt( 2 / pi )
+   EXPECT_DOUBLE_EQ( US_Math2::normal_distribution( 0.5, 2.0, 2.0 ), std::sqrt( 2.0 / M_PI ) );
 }
 ```
 
-### Signal Testing
-Use the provided macros to test Qt signals and slots:
-
-```cpp
-TEST_F(MyWidgetTest, ShouldEmitSignalOnAction) {
-    MyWidget widget;
-    EXPECT_SIGNAL_EMITTED(widget, valueChanged, 1);
-    widget.performAction();
-}
-```
+A test for a bug fix fails without the fix: check that by building it against
+the code before the fix. Signals are checked with `QSignalSpy`.
 
 ### Test Organization
 Place tests in subdirectories that mirror your source code structure. Each directory needs a CMakeLists.txt that adds the tests to the build system.
+
+### Utils Test Suites
+
+`test/utils` builds three executables, each with its own CTest label:
+
+| Label | Executable | Needs |
+|---|---|---|
+| `gtest-unit-utils` | `test_us_utils` | nothing; database classes are tested with `StrictMock<US_DB2_Mock>` (`test/utils/mock`) |
+| `gtest-host-utils` | `test_us_utils_host` | the host's processes and terminal |
+| `gtest-source-utils` | `test_us_utils_source` | the source tree |
+
+```bash
+ctest --test-dir build/linux-debug-qt6 -L gtest-unit-utils --output-on-failure
+```
+
+The tests here are unit tests and use no database or outside service.
+Integration tests against a live database are kept outside this repository.
 
 ## Available Commands
 
@@ -114,8 +117,7 @@ The Docker container provides:
 - CMake build system with automatic parallel compilation
 - CTest with parallel test execution
 - Google Test and Google Mock frameworks
-- Qt5 development environment
-- Custom Qt testing utilities and matchers
+- Qt development environment
 
 ## Build Process
 

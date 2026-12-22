@@ -53,19 +53,12 @@ message(STATUS "Auto-discovered ${num_sources} test source files")
 
 # Non-unit dependencies are kept out of the unit binary as well as its label.
 # This also makes direct --gtest_shuffle/--gtest_repeat runs offline.
-set(DB_TEST_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_buffer_component_live.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_charset.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_connect_authenticated.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_roundtrip.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_transactions.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_session_db_connect.cpp)
 set(HOST_TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/test_us_memory.cpp)
 set(SOURCE_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_help_pages.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_regex.cpp)
 list(REMOVE_ITEM AUTO_TEST_SOURCES
-    ${DB_TEST_SOURCES} ${HOST_TEST_SOURCES} ${SOURCE_TEST_SOURCES})
+    ${HOST_TEST_SOURCES} ${SOURCE_TEST_SOURCES})
 
 # Inherit NO_DB from US3_NO_DB for both tests and libraries.
 # A test-only definition changes the US_DB2 layout and violates the ODR.
@@ -142,7 +135,6 @@ target_include_directories(test_us_utils PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(test_us_utils PRIVATE ${CMAKE_SOURCE_DIR}/programs/us_fematch)
 target_compile_definitions(test_us_utils PRIVATE US3_CHECK_UNIT_RESOURCES)
 
-us3_add_utils_suite(test_us_utils_db gtest-integration-db-utils ${DB_TEST_SOURCES})
 us3_add_utils_suite(test_us_utils_host gtest-host-utils ${HOST_TEST_SOURCES})
 us3_add_utils_suite(test_us_utils_source gtest-source-utils ${SOURCE_TEST_SOURCES})
 
@@ -168,19 +160,19 @@ add_custom_target(test_utils_unit
 # Create convenience targets for different test categories
 add_custom_target(test_utils
         COMMAND ${CMAKE_CTEST_COMMAND} -L utils --output-on-failure
-        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_host test_us_utils_source
         COMMENT "Running utility tests only"
         )
 
 add_custom_target(test_all
         COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
-        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_host test_us_utils_source
         COMMENT "Running all tests"
         )
 
 add_custom_target(test_verbose
         COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --verbose
-        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_host test_us_utils_source
         COMMENT "Running tests with verbose output"
         )
 

@@ -99,23 +99,14 @@ TEST_F(US_UtilTest, NewGuidGeneratesUniqueValues) {
     EXPECT_NE(guid1, guid3);
 }
 
-// Test md5sum_file method
-TEST_F(US_UtilTest, Md5sumFileValidFile) {
-    QString content = "Test file content for MD5 calculation";
-    const QString fileName = US_Settings::workBaseDir() + "/input.txt";
-    ASSERT_TRUE( us3WriteTestFile( fileName, content.toUtf8() ) );
+// md5sum_file returns the hex MD5 of the contents, a space, and the file size in bytes.
+// Expected digests are the RFC 1321 test vectors.
+TEST_F( US_UtilTest, Md5sumFileGivesTheDigestAndSizeOfTheContents )
+{
+   const QString fileName = US_Settings::workBaseDir() + "/input.txt";
+   ASSERT_TRUE( us3WriteTestFile( fileName, QByteArray( "abc" ) ) );
 
-    QString result = US_Util::md5sum_file(fileName);
-
-    // Should contain hash and size separated by space
-    QStringList parts = result.split(" ");
-    EXPECT_EQ(parts.size(), 2);
-
-    // Hash should be 32 characters (MD5 hex)
-    EXPECT_EQ(parts[0].length(), 32);
-
-    // Size should match content size
-    EXPECT_EQ(parts[1].toInt(), content.toUtf8().size());
+   EXPECT_THAT( US_Util::md5sum_file( fileName ), QStringEq( "900150983cd24fb0d6963f7d28e17f72 3" ) );
 }
 
 TEST_F(US_UtilTest, Md5sumFileNonExistentFile) {
@@ -127,32 +118,12 @@ TEST_F(US_UtilTest, Md5sumFileNonExistentFile) {
     EXPECT_THAT(result, QStringEq("0 0"));
 }
 
-TEST_F(US_UtilTest, Md5sumFileEmptyFile) {
+TEST_F( US_UtilTest, Md5sumFileGivesTheDigestOfAnEmptyFile )
+{
    const QString fileName = US_Settings::workBaseDir() + "/input.txt";
    ASSERT_TRUE( us3WriteTestFile( fileName, QByteArray() ) );
 
-   QString     result = US_Util::md5sum_file( fileName );
-
-   QStringList parts = result.split( " " );
-   EXPECT_EQ( parts.size(), 2 );
-
-   // Hash should still be 32 characters
-   EXPECT_EQ( parts[0].length(), 32 );
-
-   // Size should be 0
-   EXPECT_EQ( parts[1].toInt(), 0 );
-}
-
-TEST_F(US_UtilTest, Md5sumFileConsistency) {
-    QString content = "Consistent content for hash testing";
-    const QString fileName = US_Settings::workBaseDir() + "/input.txt";
-    ASSERT_TRUE( us3WriteTestFile( fileName, content.toUtf8() ) );
-
-    QString result1 = US_Util::md5sum_file(fileName);
-    QString result2 = US_Util::md5sum_file(fileName);
-
-    // Same file should produce same result
-    EXPECT_THAT(result1, QStringEq(result2));
+   EXPECT_THAT( US_Util::md5sum_file( fileName ), QStringEq( "d41d8cd98f00b204e9800998ecf8427e 0" ) );
 }
 
 // Test toUTCDatetimeText method

@@ -1,6 +1,7 @@
 //! \file test_us_sim_residuals.cpp
-// US_SimResiduals against the copies it replaced in FEMatch, autoflow analysis
-// and the GMP reporter, kept here word for word as they were at 94e74d4f3.
+// US_SimResiduals against the copy it replaced in FEMatch, kept here word for
+// word as it was at 94e74d4f3. Autoflow analysis and the GMP reporter had the
+// same calculation and differed only in where they wrote the RMSD text.
 #include "qt_test_base.h"
 #include "us_dataIO.h"
 #include "us_math2.h"
@@ -43,19 +44,6 @@ struct FrozenFeMatch : FrozenState
       TextSink* le_rmsd     = &rmsd_box;
       void      calc_residuals();
       double    interp_sval( double, double*, double*, int );
-};
-
-struct FrozenAutoflow : FrozenState
-{
-      void   calc_residuals();
-      double interp_sval( double, double*, double*, int );
-};
-
-struct FrozenReporter : FrozenState
-{
-      QString rmsd_global;
-      void    calc_residuals();
-      double  interp_sval( double, double*, double*, int );
 };
 
 // The old code logs through qDebug and DbgLv; keep the test output quiet.
@@ -160,244 +148,6 @@ void FrozenFeMatch::calc_residuals()
 
 // programs/us_fematch/us_fematch.cpp US_FeMatch::interp_sval at 94e74d4f3, word for word but for the class name
 double FrozenFeMatch::interp_sval( double xv, double* sx, double* sy, int ssize )
-{
-   for ( int jj = 1; jj < ssize; jj++ )
-   {
-      if ( xv == sx[jj] )
-      {
-         return sy[jj];
-      }
-
-      if ( xv < sx[jj] )
-      { // given x lower than array x: interpolate between point and previous
-         int    ii = jj - 1;
-         double dx = sx[jj] - sx[ii];
-         double dy = sy[jj] - sy[ii];
-         return ( sy[ii] + ( xv - sx[ii] ) * dy / dx );
-      }
-   }
-
-   // given x position not found:  interpolate using last two points
-   int    jj = ssize - 1;
-   int    ii = jj - 1;
-   double dx = sx[jj] - sx[ii];
-   double dy = sy[jj] - sy[ii];
-   return ( sy[ii] + ( xv - sx[ii] ) * dy / dx );
-}
-
-// programs/us_autoflow_analysis/us_autoflow_analysis.cpp US_Analysis_auto::calc_residuals at 94e74d4f3, word for word but for the class name
-void FrozenAutoflow::calc_residuals()
-{
-   int             dsize = edata->pointCount();
-   int             ssize = sdata->pointCount();
-   QVector<double> vecxx( dsize );
-   QVector<double> vecsx( ssize );
-   QVector<double> vecsy( ssize );
-   double*         xx = vecxx.data();
-   double*         sx = vecsx.data();
-   double*         sy = vecsy.data();
-   double          yval;
-   double          sval;
-   double          rmsd   = 0.0;
-   double          tnoi   = 0.0;
-   double          rnoi   = 0.0;
-   bool            ftin   = ti_noise.count > 0;
-   bool            frin   = ri_noise.count > 0;
-   bool            matchd = ( dsize == ssize );
-   int             kpts   = 0;
-   qDebug() << "CALC_RESID: matchd" << matchd << "dsize ssize" << dsize << ssize;
-   int             kexcls = 0;
-
-   QVector<double> resscan;
-
-   resids.clear();
-   resscan.resize( dsize );
-
-   for ( int jj = 0; jj < dsize; jj++ )
-   {
-      xx[jj] = edata->radius( jj );
-   }
-
-   for ( int jj = 0; jj < ssize; jj++ )
-   {
-      sx[jj] = sdata->radius( jj );
-      if ( sx[jj] != xx[jj] )
-      {
-         matchd = false;
-      }
-   }
-
-   for ( int ii = 0; ii < scanCount; ii++ )
-   {
-      bool usescan = !excludedScans.contains( ii );
-      if ( !usescan )
-      {
-         kexcls++;
-      }
-
-      rnoi = frin ? ri_noise.values[ii] : 0.0;
-
-      for ( int jj = 0; jj < ssize; jj++ )
-      {
-         sy[jj] = sdata->value( ii, jj );
-      }
-
-      for ( int jj = 0; jj < dsize; jj++ )
-      { // Calculate the residuals and the RMSD
-         tnoi = ftin ? ti_noise.values[jj] : 0.0;
-
-         if ( matchd )
-         {
-            sval = sy[jj];
-         }
-         else
-         {
-            sval = interp_sval( xx[jj], sx, sy, ssize );
-         }
-
-         yval = edata->value( ii, jj ) - sval - rnoi - tnoi;
-
-         if ( usescan )
-         {
-            rmsd += sq( yval );
-            kpts++;
-         }
-
-         resscan[jj] = yval;
-      }
-
-      resids << resscan;
-   }
-
-   rmsd /= (double) ( kpts );
-   //le_variance->setText( QString::number( rmsd ) );
-   rmsd = sqrt( rmsd );
-   //le_rmsd    ->setText( QString::number( rmsd ) );
-   qDebug() << "CALC_RESID: matchd" << matchd << "kexcls" << kexcls << "rmsd" << rmsd;
-}
-
-// programs/us_autoflow_analysis/us_autoflow_analysis.cpp US_Analysis_auto::interp_sval at 94e74d4f3, word for word but for the class name
-double FrozenAutoflow::interp_sval( double xv, double* sx, double* sy, int ssize )
-{
-   for ( int jj = 1; jj < ssize; jj++ )
-   {
-      if ( xv == sx[jj] )
-      {
-         return sy[jj];
-      }
-
-      if ( xv < sx[jj] )
-      { // given x lower than array x: interpolate between point and previous
-         int    ii = jj - 1;
-         double dx = sx[jj] - sx[ii];
-         double dy = sy[jj] - sy[ii];
-         return ( sy[ii] + ( xv - sx[ii] ) * dy / dx );
-      }
-   }
-
-   // given x position not found:  interpolate using last two points
-   int    jj = ssize - 1;
-   int    ii = jj - 1;
-   double dx = sx[jj] - sx[ii];
-   double dy = sy[jj] - sy[ii];
-   return ( sy[ii] + ( xv - sx[ii] ) * dy / dx );
-}
-
-// programs/us_reporter_gmp/us_reporter_gmp.cpp US_ReporterGMP::calc_residuals at 94e74d4f3, word for word but for the class name
-void FrozenReporter::calc_residuals()
-{
-   int             dsize = edata->pointCount();
-   int             ssize = sdata->pointCount();
-   QVector<double> vecxx( dsize );
-   QVector<double> vecsx( ssize );
-   QVector<double> vecsy( ssize );
-   double*         xx = vecxx.data();
-   double*         sx = vecsx.data();
-   double*         sy = vecsy.data();
-   double          yval;
-   double          sval;
-   double          rmsd   = 0.0;
-   double          tnoi   = 0.0;
-   double          rnoi   = 0.0;
-   bool            ftin   = ti_noise.count > 0;
-   bool            frin   = ri_noise.count > 0;
-   bool            matchd = ( dsize == ssize );
-   int             kpts   = 0;
-   qDebug() << "CALC_RESID: matchd" << matchd << "dsize ssize" << dsize << ssize;
-   int             kexcls = 0;
-
-   QVector<double> resscan;
-
-   resids.clear();
-   resscan.resize( dsize );
-
-   for ( int jj = 0; jj < dsize; jj++ )
-   {
-      xx[jj] = edata->radius( jj );
-   }
-
-   for ( int jj = 0; jj < ssize; jj++ )
-   {
-      sx[jj] = sdata->radius( jj );
-      if ( sx[jj] != xx[jj] )
-      {
-         matchd = false;
-      }
-   }
-
-   for ( int ii = 0; ii < scanCount; ii++ )
-   {
-      bool usescan = !excludedScans.contains( ii );
-      if ( !usescan )
-      {
-         kexcls++;
-      }
-
-      rnoi = frin ? ri_noise.values[ii] : 0.0;
-
-      for ( int jj = 0; jj < ssize; jj++ )
-      {
-         sy[jj] = sdata->value( ii, jj );
-      }
-
-      for ( int jj = 0; jj < dsize; jj++ )
-      { // Calculate the residuals and the RMSD
-         tnoi = ftin ? ti_noise.values[jj] : 0.0;
-
-         if ( matchd )
-         {
-            sval = sy[jj];
-         }
-         else
-         {
-            sval = interp_sval( xx[jj], sx, sy, ssize );
-         }
-
-         yval = edata->value( ii, jj ) - sval - rnoi - tnoi;
-
-         if ( usescan )
-         {
-            rmsd += sq( yval );
-            kpts++;
-         }
-
-         resscan[jj] = yval;
-      }
-
-      resids << resscan;
-   }
-
-   rmsd /= (double) ( kpts );
-   //le_variance->setText( QString::number( rmsd ) );
-   rmsd = sqrt( rmsd );
-
-   rmsd_global = QString::number( rmsd );
-
-   qDebug() << "CALC_RESID: matchd" << matchd << "kexcls" << kexcls << "rmsd" << rmsd;
-}
-
-// programs/us_reporter_gmp/us_reporter_gmp.cpp US_ReporterGMP::interp_sval at 94e74d4f3, word for word but for the class name
-double FrozenReporter::interp_sval( double xv, double* sx, double* sy, int ssize )
 {
    for ( int jj = 1; jj < ssize; jj++ )
    {
@@ -601,9 +351,9 @@ class TestUSSimResiduals : public QtTestBase
 {
 };
 
-// Every result the three programs showed is unchanged: the residuals bit for
-// bit, FEMatch's variance and RMSD text, and the reporter's RMSD text.
-TEST_F( TestUSSimResiduals, MatchesTheThreeOldCopies )
+// Every result the programs showed is unchanged: the residuals bit for bit,
+// and the variance and RMSD text.
+TEST_F( TestUSSimResiduals, MatchesTheOldCopy )
 {
    std::mt19937 rng( 1243 );
    int          compared = 0, allExcluded = 0, interpolated = 0;
@@ -615,22 +365,13 @@ TEST_F( TestUSSimResiduals, MatchesTheThreeOldCopies )
       QVector<QVector<double>> resids{ { 99.0 } };
       const double   variance = US_SimResiduals::calculate( c.edited, c.simulated, c.ti, c.ri, c.excluded, c.scanCount, resids );
 
-      FrozenFeMatch  fe;
-      FrozenAutoflow au;
-      FrozenReporter re;
+      FrozenFeMatch            fe;
       load( fe, c );
-      load( au, c );
-      load( re, c );
       fe.calc_residuals();
-      au.calc_residuals();
-      re.calc_residuals();
 
       ASSERT_TRUE( sameBits( resids, fe.resids ) );
-      ASSERT_TRUE( sameBits( resids, au.resids ) );
-      ASSERT_TRUE( sameBits( resids, re.resids ) );
       EXPECT_EQ( QString::number( variance ), fe.le_variance->text );
       EXPECT_EQ( QString::number( sqrt( variance ) ), fe.le_rmsd->text );
-      EXPECT_EQ( QString::number( sqrt( variance ) ), re.rmsd_global );
       compared++;
       allExcluded += c.excluded.size() == c.scanCount;
       interpolated += c.simulated.xvalues != c.edited.xvalues;
