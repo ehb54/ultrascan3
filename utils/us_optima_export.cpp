@@ -1,5 +1,6 @@
 //! \file us_optima_export.cpp
 #include "us_optima_export.h"
+#include "us_chromatic_aberration.h"
 #include "us_xpn_data.h"
 
 #include <QDir>
@@ -97,61 +98,18 @@ void US_OptimaExport::selectOptics( int scanmask, int ascnRows, int iscnRows, QS
    }
 }
 
-void US_OptimaExport::parseChromatic( const QString& chromoab, QVector<double>& lambda, QVector<double>& correction )
+bool US_OptimaExport::calibrationFor( const Options&       options,
+                                      const QString&       startUTC,
+                                      US_ChromaticHistory& history,
+                                      QString&             error )
 {
-   lambda.clear();
-   correction.clear();
-
-   const QString chromoArrayString = chromoab.trimmed();
-   if ( chromoArrayString.isEmpty() )
-      return;
-
-   const QStringList strl = chromoArrayString.split( QRegularExpression( "[\r\n\t ]+" ) );
-   for ( QString str : strl )
+   if ( options.instrumentId == 0 )
    {
-      str.remove( "(" );
-      str.remove( ")" );
-      lambda.push_back( double( str.split( "," )[0].trimmed().toFloat() ) );
-      correction.push_back( double( str.split( "," ).value( 1 ).trimmed().toFloat() ) );
+      history = US_ChromaticHistory{};
+      return history.profile.loadStored( options.chromoab, error );
    }
-}
-
-QString US_OptimaExport::chromaticFor( const QJsonObject& request, const QJsonObject& instrument )
-{
-   if ( request.contains( "chromatic_aberration" ) )
-      return request.value( "chromatic_aberration" ).toString();
-   return instrument.value( "chromatic_aberration" ).toString();
-}
-
-void US_OptimaExport::applyCorrection( QVector<US_DataIO::RawData>& allData, const QVector<double>& r_radii,
-                                       const QVector<double>& lambda, const QVector<double>& correction )
-{
-   const double rad_inc = 1e-5; // Radius precision
-   const int    ntripl  = allData.count();
-   if ( ntripl == 0 || correction.isEmpty() )
-      return;
-   const int npoint = allData[0].pointCount();
-
-   // For each triple, step to its wavelength, correcting at each nonzero entry on the way
-   for ( int jd = 0; jd < ntripl; jd++ )
-   {
-      int i = 0;
-      while ( (int)lambda.at( i ) != (int)allData[jd].scanData[0].wavelength )
-      {
-         i++; // Wavelength index
-         if ( i > 610 || i >= correction.size() )
-            break;
-         if ( correction.at( i ) != 0.0 )
-         {
-            for ( int jr = 0; jr < npoint; jr++ )
-            {                                                 // Correct each radial point
-               double radval = r_radii[jr] - correction.at( i ); // Corrected radius
-               radval        = qRound( radval / rad_inc ) * rad_inc; // Rounded
-               allData[jd].xvalues[jr] = radval;              // Replace radius
-            }
-         }
-      }
-   }
+   auto* db = startUTC.isEmpty() || !options.openLims ? nullptr : options.openLims();
+   return history.lookup( db, options.instrumentId, startUTC, error );
 }
 
 US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& options )
@@ -202,6 +160,12 @@ US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& op
    result.runStatus      = drDesc.section( delim, 11, 11 ).toInt();
    result.runName        = runIdFor( result.experimentName, fRunId );
 
+   if ( options.experimentId > 0 && result.experimentId != options.experimentId )
+   {
+      result.errors << "The Optima run belongs to a different experiment.";
+      return result;
+   }
+   const QString startUTC = xpn.experimentStartUTC( options.runId );
    const QString sMasks   = drDesc.section( delim, 7, 10 );
    const int     scanmask = scanMask( sMasks.mid( 0, 1 ) == "1", sMasks.mid( 2, 1 ) == "1", sMasks.mid( 4, 1 ) == "1",
                                       sMasks.mid( 6, 1 ) == "1" );
@@ -224,9 +188,19 @@ US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& op
    QStringList opsys;
    selectOptics( scanmask, xpn.countOf( "ascn_rows" ), xpn.countOf( "iscn_rows" ), opsys );
 
-   QVector<double> lambda;
-   QVector<double> correction;
-   parseChromatic( options.chromoab, lambda, correction );
+   US_ChromaticHistory history;
+   QString             error;
+   if ( opsys != QStringList{ "Interference" } )
+   {
+      if ( !calibrationFor( options, startUTC, history, error ) )
+      {
+         result.errors << error;
+         return result;
+      }
+      result.calibrationNotice       = history.notice;
+      result.calibrationEffectiveUTC = history.effectiveUTC;
+   }
+   const auto& profile = history.profile;
 
    QDir().mkpath( options.outputDir );
 
@@ -244,14 +218,17 @@ US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& op
          result.errors << QString( "No %1 data were built" ).arg( rtype );
          continue;
       }
-      const QVector<double> r_radii = allData[0].xvalues;
-
-      if ( rtype != "IP" ) // No correction for interference data
+      if ( rtype != "IP" )
       {
-         if ( !correction.isEmpty() )
-            applyCorrection( allData, r_radii, lambda, correction );
-         else
+         if ( profile.isEmpty() )
+         {
             result.correctRadii = "NO";
+         }
+         else if ( !profile.apply( allData, error ) )
+         {
+            result.errors << error;
+            return result;
+         }
       }
 
       xpn.export_auc_auto( allData, result.tmstampOK, options.outputDir );
@@ -276,7 +253,14 @@ bool US_OptimaExport::handoffOptions( const QJsonObject& request, const QJsonObj
    options.password     = request.value( "optima_password" ).toString();
    options.runId        = request.value( "native_run_id" ).toInt();
    options.outputDir    = request.value( "staging_dir" ).toString();
-   options.chromoab     = chromaticFor( request, instrument );
+   options.chromoab.clear();
+   options.instrumentId = request.value( "instrument_id" ).toInt();
+   options.experimentId = request.value( "native_experiment_id" ).toInt();
+   if ( options.instrumentId <= 0 || options.instrumentId != instrument.value( "instrument_id" ).toInt() )
+   {
+      problem = "The handoff does not identify a configured instrument.";
+      return false;
+   }
    if ( instrument.isEmpty() || options.host.isEmpty() || options.user.isEmpty() )
    {
       problem = QString( "the connector file gives no optima_db host and user for instrument %1" )

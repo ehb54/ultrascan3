@@ -1,4 +1,6 @@
 // Chromatic aberration in the headless export, as the live update applies it
+#include "mock/mock_us_db2.h"
+#include "us_chromatic_aberration.h"
 #include "us_optima_export.h"
 
 #include <gtest/gtest.h>
@@ -24,42 +26,120 @@ US_DataIO::RawData triple( double wavelength )
 }
 } // namespace
 
-TEST( US_OptimaExport, ChromaticTableComesFromTheRequestBeforeTheConfig )
+TEST( US_OptimaExport, NeverFallsBackToUndatedHandoffOrConfigProfiles )
 {
-   const QJsonObject inst{ { "chromatic_aberration", "(280,0.5)" } };
-   EXPECT_EQ( US_OptimaExport::chromaticFor( QJsonObject{ { "chromatic_aberration", "(279,0) (280,0.002)" } }, inst ),
-              "(279,0) (280,0.002)" );
-   // Null: the instrument has none, so the config is not used
-   EXPECT_EQ( US_OptimaExport::chromaticFor( QJsonObject{ { "chromatic_aberration", QJsonValue::Null } }, inst ), "" );
-   EXPECT_EQ( US_OptimaExport::chromaticFor( QJsonObject(), inst ), "(280,0.5)" );
+   const QJsonObject        inst{ { "instrument_id", 1 },
+                                  { "chromatic_aberration", "(280,0.5)" },
+                                  { "optima_db", QJsonObject{ { "host", "optima" }, { "user", "aucuser" } } } };
+   QJsonObject              request{ { "instrument_id", 1 },
+                                     { "native_run_id", 9 },
+                                     { "native_experiment_id", 2 },
+                                     { "optima_password", "test" },
+                                     { "chromatic_aberration", "(280,0.2)" } };
+   US_OptimaExport::Options options;
+   US_ChromaticHistory      history;
+   QString                  error;
+   ASSERT_TRUE( US_OptimaExport::handoffOptions( request, inst, options, error ) );
+   EXPECT_EQ( options.instrumentId, 1 );
+   EXPECT_TRUE( options.chromoab.isEmpty() );
+   ASSERT_TRUE( US_OptimaExport::calibrationFor( options, {}, history, error ) );
+   EXPECT_TRUE( history.profile.isEmpty() );
+   EXPECT_FALSE( history.notice.isEmpty() );
+   EXPECT_FALSE( US_OptimaExport::calibrationFor( options, "2026-05-01 00:00:00", history, error ) );
+   request.remove( "chromatic_aberration" );
+   ASSERT_TRUE( US_OptimaExport::handoffOptions( request, inst, options, error ) );
+   EXPECT_TRUE( options.chromoab.isEmpty() );
+   request.insert( "instrument_id", 2 );
+   EXPECT_FALSE( US_OptimaExport::handoffOptions( request, inst, options, error ) );
 }
 
-TEST( US_OptimaExport, ARequestTableCorrectsTheRadiiAsTheLiveUpdate )
+TEST( US_OptimaExport, DatedHandoffMatchesDesktopFromTheSameMeasuredData )
 {
-   QVector<double> lambda, correction;
-   US_OptimaExport::parseChromatic(
-      US_OptimaExport::chromaticFor( QJsonObject{ { "chromatic_aberration", "(279,0) (280,0.002)" } }, QJsonObject() ),
-      lambda, correction );
-   ASSERT_EQ( correction.size(), 2 );
-   QVector<US_DataIO::RawData> all{ triple( 280 ) };
-   const QVector<double>       radii = all[0].xvalues;
-   US_OptimaExport::applyCorrection( all, radii, lambda, correction );
-   EXPECT_NEAR( all[0].xvalues[0], 5.998, 1e-9 );
-   EXPECT_NEAR( all[0].xvalues[2], 6.998, 1e-9 );
+   using testing::Return;
+   QString table, error;
+   for ( int nm = 190; nm <= 800; ++nm )
+   {
+      table += QString( " (%1,%2)" ).arg( nm ).arg( nm == 280 ? "0.002" : "0" );
+   }
+
+   testing::StrictMock<US_DB2_Mock> db;
+   const QString                    start = "2026-05-01 00:00:00.123456";
+   const QStringList                query{ "get_instrument_chromatic_profile", "9", start };
+   EXPECT_CALL( db, isConnected() ).Times( 2 ).WillRepeatedly( Return( true ) );
+   EXPECT_CALL( db, query( query ) ).Times( 2 );
+   EXPECT_CALL( db, lastErrno() ).Times( 2 ).WillRepeatedly( Return( IUS_DB2::OK ) );
+   EXPECT_CALL( db, next() ).Times( 2 ).WillRepeatedly( Return( true ) );
+   EXPECT_CALL( db, value( 0 ) ).Times( 2 ).WillRepeatedly( Return( QVariant( start ) ) );
+   EXPECT_CALL( db, value( 1 ) ).Times( 2 ).WillRepeatedly( Return( QVariant( "250" ) ) );
+   EXPECT_CALL( db, value( 2 ) ).Times( 2 ).WillRepeatedly( Return( QVariant( table ) ) );
+   US_OptimaExport::Options options;
+   options.instrumentId = 9;
+   options.openLims     = [&]() { return &db; };
+   US_ChromaticHistory desktop, headless;
+   ASSERT_TRUE( desktop.lookup( &db, 9, start, error ) );
+   ASSERT_TRUE( US_OptimaExport::calibrationFor( options, start, headless, error ) );
+   QVector<US_DataIO::RawData> a{ triple( 280 ), triple( 281 ) };
+   auto                        b = a;
+   ASSERT_TRUE( desktop.profile.apply( a, error ) );
+   ASSERT_TRUE( headless.profile.apply( b, error ) );
+   EXPECT_NEAR( b[0].xvalues[0], 5.998, 1e-9 );
+   EXPECT_EQ( b[0].xvalues, a[0].xvalues );
+   EXPECT_EQ( b[1].xvalues, a[1].xvalues );
 }
 
-TEST( US_OptimaExport, ANullRequestTableLeavesTheRadiiAndGivesNoCorrection )
+TEST( US_OptimaExport, MissingHistoryDoesNotUseAManualTable )
 {
-   QVector<double> lambda, correction;
-   US_OptimaExport::parseChromatic(
-      US_OptimaExport::chromaticFor( QJsonObject{ { "chromatic_aberration", QJsonValue::Null } },
-                                     QJsonObject{ { "chromatic_aberration", "(280,0.5)" } } ),
-      lambda, correction );
-   // No table: run() records correct_radii NO, as the live update sets correctRadii
-   EXPECT_TRUE( correction.isEmpty() );
-   QVector<US_DataIO::RawData> all{ triple( 280 ) };
-   US_OptimaExport::applyCorrection( all, all[0].xvalues, lambda, correction );
-   EXPECT_EQ( all[0].xvalues, QVector<double>( { 6.0, 6.5, 7.0 } ) );
+   using testing::Return;
+   testing::StrictMock<US_DB2_Mock> db;
+   const QString                    start = "2026-05-01 00:00:00";
+   const QStringList                query{ "get_instrument_chromatic_profile", "2", start };
+   EXPECT_CALL( db, isConnected() ).WillOnce( Return( true ) );
+   EXPECT_CALL( db, query( query ) );
+   EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+   US_OptimaExport::Options options;
+   options.instrumentId = 2;
+   options.openLims     = [&]() { return &db; };
+   options.chromoab     = "(280,0.5)";
+   US_ChromaticHistory history;
+   QString             error;
+   ASSERT_TRUE( US_OptimaExport::calibrationFor( options, start, history, error ) );
+   EXPECT_TRUE( history.profile.isEmpty() );
+   EXPECT_FALSE( history.notice.isEmpty() );
+   options.instrumentId = 0;
+   EXPECT_FALSE( US_OptimaExport::calibrationFor( options, start, history, error ) );
+}
+
+TEST( US_OptimaExport, ServiceEndsCoverageEvenWithValidStaticOffsets )
+{
+   using testing::Return;
+   testing::StrictMock<US_DB2_Mock> db;
+   const QString                    start   = "2026-05-01 12:30:00.000001";
+   const QString                    service = "2026-05-01 12:30:00.000000";
+   const QStringList                query{ "get_instrument_chromatic_profile", "2", start };
+   EXPECT_CALL( db, isConnected() ).WillOnce( Return( true ) );
+   EXPECT_CALL( db, query( query ) );
+   EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+   EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+   EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( service ) ) );
+   EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant() ) );
+   EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant() ) );
+   US_OptimaExport::Options options;
+   options.instrumentId = 2;
+   options.openLims     = [&]() { return &db; };
+   for ( int nm = 190; nm <= 800; ++nm )
+   {
+      options.chromoab += QString( " (%1,%2)" ).arg( nm ).arg( nm == 280 ? "0.002" : "0" );
+   }
+   US_ChromaticHistory history;
+   QString             error;
+   ASSERT_TRUE( history.profile.loadStored( options.chromoab, error ) );
+   ASSERT_TRUE( US_OptimaExport::calibrationFor( options, start, history, error ) );
+   EXPECT_TRUE( history.profile.isEmpty() );
+   EXPECT_EQ( history.effectiveUTC, service );
+   EXPECT_TRUE( history.notice.contains( service ) );
+   QVector<US_DataIO::RawData> output{ triple( 280 ) };
+   ASSERT_TRUE( history.profile.apply( output, error ) );
+   EXPECT_DOUBLE_EQ( output.first().xvalues.first(), 6.0 );
 }
 
 TEST( US_OptimaExport, TheRequestNamesThePluginHostsInstanceId )
@@ -86,7 +166,9 @@ TEST( US_OptimaExport, TheHandoffRequestCarriesTheOptimaPassword )
    // The password is the instrument record's, sent by the handoff worker; the connector file names no secret file
    const QJsonObject inst{ { "instrument_id", 1 },
                            { "optima_db", QJsonObject{ { "host", "optima1" }, { "port", 5433 }, { "user", "aucuser" } } } };
-   const QJsonObject request{ { "native_run_id", 9 }, { "staging_dir", "/tmp" }, { "optima_password", "pw-from-record" } };
+   const QJsonObject request{
+      { "instrument_id", 1 }, { "native_run_id", 9 }, { "staging_dir", "/tmp" }, { "optima_password", "pw-from-record" }
+   };
    US_OptimaExport::Options o;
    QString                  problem;
    ASSERT_TRUE( US_OptimaExport::handoffOptions( request, inst, o, problem ) ) << problem.toStdString();

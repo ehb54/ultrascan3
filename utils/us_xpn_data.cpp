@@ -307,6 +307,23 @@ int US_XpnData::get_runid( QString expid)
    return runid;
 }
 
+// The Optima column is timestamptz. Let PostgreSQL convert it before Qt
+// applies the workstation's time zone or drops fractional seconds.
+static const QString experimentRunSelect =
+   "SELECT *, to_char(\"ExperimentStart\" AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') AS us_start_utc FROM ";
+
+QString US_XpnData::experimentStartUTC( int runId ) const
+{
+   for ( const auto& run : tExprun )
+   {
+      if ( run.runId == runId )
+      {
+         return run.startUTC;
+      }
+   }
+   return {};
+}
+
 // Scan an XPN database for run information
 int US_XpnData::scan_runs( QStringList& runInfo )
 {
@@ -342,13 +359,14 @@ DbgLv(1) << "XpDa:scn: ExpRun rows" << rows;
                        .arg( rows ).arg( tabname );
    emit status_text( stat_text );
 
-   qrytext  = QString( "SELECT * from " ) + qrytab;
+   qrytext = experimentRunSelect + qrytab;
    if ( ! sqry.exec( qrytext ) )
    {
       return -1;
    }
 
    const QString delim( "^" );
+   tExprun.clear();
    runInfo.clear();
    runInfo.reserve( rows );
 
@@ -363,6 +381,7 @@ DbgLv(1) << "XpDa:inforow: run exp 0 estart ename rname A F I W stat";
       exprow.expId     = sqry.value( cxs[ 1] ).toInt();
       exprow.rotorSN   = sqry.value( cxs[ 2] ).toString();
       exprow.datapath  = sqry.value( cxs[ 3] ).toString();
+      exprow.startUTC  = sqry.value( "us_start_utc" ).toString();
       exprow.expstart  = sqry.value( cxs[ 4] ).toDateTime();
       exprow.instrSN   = sqry.value( cxs[ 5] ).toString();
       exprow.scimo1sn  = sqry.value( cxs[ 6] ).toString();
@@ -448,13 +467,15 @@ DbgLv(1) << "XpDa:scn: ExpRun rows" << rows;
                        .arg( rows ).arg( tabname );
    emit status_text( stat_text );
 
-   qrytext  = QString( "SELECT * from " ) + qrytab + QString( " WHERE \"RunId\" = %1" ).arg(RunID);        //ALEXEY add WHERE ExperimentID=xxx for us_comproject
+   qrytext = experimentRunSelect + qrytab +
+             QString( " WHERE \"RunId\" = %1" ).arg( RunID ); //ALEXEY add WHERE ExperimentID=xxx for us_comproject
    if ( ! sqry.exec( qrytext ) )
    {
       return -1;
    }
 
    const QString delim( "^" );
+   tExprun.clear();
    runInfo.clear();
    runInfo.reserve( rows );
 
@@ -469,6 +490,7 @@ DbgLv(1) << "XpDa:inforow: run exp 0 estart ename rname A F I W stat";
       exprow.expId     = sqry.value( cxs[ 1] ).toInt();
       exprow.rotorSN   = sqry.value( cxs[ 2] ).toString();
       exprow.datapath  = sqry.value( cxs[ 3] ).toString();
+      exprow.startUTC  = sqry.value( "us_start_utc" ).toString();
       exprow.expstart  = sqry.value( cxs[ 4] ).toDateTime();
       exprow.instrSN   = sqry.value( cxs[ 5] ).toString();
       exprow.scimo1sn  = sqry.value( cxs[ 6] ).toString();
@@ -1965,12 +1987,12 @@ DbgLv(1) << "XpDa:LdMw:      NEW triple" << triple << trnode;
    ncell    = cells    .size();
    nchan    = chans    .size();
    ncelchn  = cellchans.size();
-   nlambda  = wavelns  .size();;
-   slambda  = wavelns[ 0 ];
-   elambda  = wavelns[ nlambda - 1 ];
-DbgLv(1) << "XpDa:LdMw: ncell nchan nlambda" << ncell << nchan << nlambda;
-DbgLv(1) << "XpDa:LdMw:   ncelchn ntriple" << ncelchn << ntriple;
-DbgLv(1) << "XpDa:LdMw:   wlns size" << wavelns.size();
+   nlambda  = wavelns.size();
+   slambda  = ( nlambda > 0 ) ? wavelns[0] : 0;
+   elambda  = ( nlambda > 0 ) ? wavelns[nlambda - 1] : 0;
+   DbgLv( 1 ) << "XpDa:LdMw: ncell nchan nlambda" << ncell << nchan << nlambda;
+   DbgLv( 1 ) << "XpDa:LdMw:   ncelchn ntriple" << ncelchn << ntriple;
+   DbgLv( 1 ) << "XpDa:LdMw:   wlns size" << wavelns.size();
 
    QString stat_text = tr( "%1 triples loaded from %2 ..." )
                       .arg( ntriple ).arg( runID );
