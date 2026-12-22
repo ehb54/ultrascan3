@@ -2924,20 +2924,20 @@ QMap<QString, QString> US_eSignaturesGMP::read_autoflowGMPReportEsign_record( QS
 	  isEsignRecord = true;
 	}
     }
-  else if ( db->lastErrno() == US_DB2::NOROWS )
+    else if ( db->lastErrno() == US_DB2::NOROWS )
     {
-      esign_read_absent = true;
-      //No record, so no oper/revs assigned!
-      qDebug() << "No e-Sign GMP record exists!!";
+       esign_read_absent = true;
+       //No record, so no oper/revs assigned!
+       qDebug() << "No e-Sign GMP record exists!!";
 
-      eSign_record[ "isEsignRecord" ]        = QString("NO");
-      isEsignRecord = false;
-      eSign_record. clear();
+       eSign_record["isEsignRecord"] = QString( "NO" );
+       isEsignRecord                 = false;
+       eSign_record.clear();
 
-      // //TEST ---------------------------
-      // eSign_record[ "operatorListJson" ]  = QString( tr( "[\"Operator 1\",\"Operator 2\",\"Operator 3\"]" ));
-      // eSign_record[ "reviewersListJson" ] = QString( tr( "[\"Reviewer 1\",\"Reviewer 2\",\"Reviewer 3\"]" ));
-      // //END TEST ------------------------
+       // //TEST ---------------------------
+       // eSign_record[ "operatorListJson" ]  = QString( tr( "[\"Operator 1\",\"Operator 2\",\"Operator 3\"]" ));
+       // eSign_record[ "reviewersListJson" ] = QString( tr( "[\"Reviewer 1\",\"Reviewer 2\",\"Reviewer 3\"]" ));
+       // //END TEST ------------------------
     }
 
   return eSign_record;
@@ -5092,7 +5092,7 @@ QMap<QString, QString> US_eSignaturesGMP::read_esign_record_versioned( QString a
    // read, makes a reassignment based on this record a conflict.
    const US_GmpResult<QByteArray> version = signing_store()->version( aID.toInt() );
    eSign_version                          = version.status == US_GmpStoreStatus::Ok ? version.value : QByteArray();
-   const auto record = read_autoflowGMPReportEsign_record( aID );
+   const auto record                      = read_autoflowGMPReportEsign_record( aID );
    if ( record.isEmpty() && !esign_read_absent )
    {
       eSign_version.clear();
@@ -5110,7 +5110,8 @@ bool US_eSignaturesGMP::reassign_with_library( int            adminID,
 {
    if ( eSign_version.isEmpty() || logJson.isEmpty() )
    {
-      QMessageBox::warning( this, tr( "Assignment unavailable" ), tr( "Could not verify the signature record or audit history. Reload the run." ) );
+      QMessageBox::warning(
+         this, tr( "Assignment unavailable" ), tr( "Could not verify the signature record or audit history. Reload the run." ) );
       return false;
    }
    auto db = US_DBProvider::open( this );

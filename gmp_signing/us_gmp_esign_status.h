@@ -78,7 +78,7 @@ class US_GmpEsignStatus
       static QString timeDateText( const QDateTime& utc );
 
       //! Reassignment may only change pending signers.
-      bool sameSignatures( const US_GmpEsignStatus& other ) const
+      bool                     sameSignatures( const US_GmpEsignStatus& other ) const
       {
          return signed_entries == other.signed_entries;
       }
