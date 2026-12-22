@@ -631,6 +631,17 @@ QString US_Integral::legend_label( int ii ) const
       }
    }
 
+   const QString key = lbl.trimmed();
+
+   if ( display_names.contains( key ) )
+   {
+      lbl = display_names[key];
+   }
+   else if ( !display_names.isEmpty() )
+   {
+      qDebug() << "US_Integral: no display name for legend label" << key << "-- names:" << display_names.keys();
+   }
+
    return lbl;
 }
 

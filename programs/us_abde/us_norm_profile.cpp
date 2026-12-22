@@ -790,8 +790,9 @@ bool US_Norm_Profile::show_signal_selection_dialog( QMap< QString, QStringList >
 //of keeping independent copies that can silently drift out of sync -- which
 //is what previously left the Analysis-stage ABDE legends unprettified while
 //the GMP-report ones were correct.
-QMap< QString, QString > US_Norm_Profile::get_channels_analytes_mwl_abde(
-        US_RunProtocol& proto, QString abde_channame )
+QMap<QString, QString> US_Norm_Profile::get_channels_analytes_mwl_abde( US_RunProtocol& proto,
+                                                                        QString         abde_channame,
+                                                                        bool            require_abde_mwl_deconv )
 {
   QMap< QString, QString > analytes_buffer_map;
 
@@ -816,56 +817,56 @@ QMap< QString, QString > US_Norm_Profile::get_channels_analytes_mwl_abde(
 	  bool   buff_req   = proto.rpRange.chrngs[ ii ].abde_buffer_spectrum;
 	  bool   mwl_deconv = proto.rpRange.chrngs[ ii ].abde_mwl_deconvolution;
 
-	  if ( nwavl > 1 && mwl_deconv )
-	    {
-	      QString sol_id = proto.rpSolut.chsols[ii].sol_id;
-	      US_Solution*   solution = new US_Solution;
-	      int solutionID = sol_id.toInt();
+     if ( nwavl > 1 && ( mwl_deconv || !require_abde_mwl_deconv ) )
+     {
+        QString      sol_id     = proto.rpSolut.chsols[ii].sol_id;
+        US_Solution* solution   = new US_Solution;
+        int          solutionID = sol_id.toInt();
 
-	      int status = US_DB2::OK;
-         status                = solution->readFromDB( solutionID, db.get() );
-         // Error reporting
-         if ( status == US_DB2::NO_BUFFER )
-         {
-            qDebug() << "[get_channels_analytes_mwl_abde] The buffer this "
-                        "solution refers to was not found.";
-            return analytes_buffer_map;
-         }
+        int          status = US_DB2::OK;
+        status              = solution->readFromDB( solutionID, db.get() );
+        // Error reporting
+        if ( status == US_DB2::NO_BUFFER )
+        {
+           qDebug() << "[get_channels_analytes_mwl_abde] The buffer this "
+                       "solution refers to was not found.";
+           return analytes_buffer_map;
+        }
 
-         else if ( status == US_DB2::NO_ANALYTE )
-         {
-            qDebug() << "[get_channels_analytes_mwl_abde] One of the analytes "
-                        "this solution refers to was not found.";
-            return analytes_buffer_map;
-         }
+        else if ( status == US_DB2::NO_ANALYTE )
+        {
+           qDebug() << "[get_channels_analytes_mwl_abde] One of the analytes "
+                       "this solution refers to was not found.";
+           return analytes_buffer_map;
+        }
 
-         else if ( status != US_DB2::OK )
-         {
-            qDebug() << "[get_channels_analytes_mwl_abde] DB error: " << db->lastError();
-            return analytes_buffer_map;
-         }
-         //End of reading Solution:
+        else if ( status != US_DB2::OK )
+        {
+           qDebug() << "[get_channels_analytes_mwl_abde] DB error: " << db->lastError();
+           return analytes_buffer_map;
+        }
+        //End of reading Solution:
 
-         //Reading Analytes
-         int num_analytes = solution->analyteInfo.size();
-         for ( int i = 0; i < num_analytes; ++i )
-         {
-            US_Analyte analyte = solution->analyteInfo[i].analyte;
-            QString    a_name  = analyte.description;
+        //Reading Analytes
+        int num_analytes = solution->analyteInfo.size();
+        for ( int i = 0; i < num_analytes; ++i )
+        {
+           US_Analyte analyte = solution->analyteInfo[i].analyte;
+           QString    a_name  = analyte.description;
 
-            QString    ana_name           = "Analyte #" + QString::number( i + 1 ) + ":";
-            analytes_buffer_map[ana_name] = a_name;
-         }
+           QString    ana_name           = "Analyte #" + QString::number( i + 1 ) + ":";
+           analytes_buffer_map[ana_name] = a_name;
+        }
 
-         //Reading Buffers
-         if ( buff_req ) //only if buffer spectrum required
-         {
-            US_Buffer buffer = solution->buffer;
-            QString   b_name = buffer.description;
+        //Reading Buffers
+        if ( buff_req ) //only if buffer spectrum required
+        {
+           US_Buffer buffer = solution->buffer;
+           QString   b_name = buffer.description;
 
-            analytes_buffer_map["Buffer:"] = b_name;
-         }
-       }
+           analytes_buffer_map["Buffer:"] = b_name;
+        }
+     }
    }
     }
 

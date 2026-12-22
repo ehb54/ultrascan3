@@ -278,6 +278,8 @@ class US_ReporterGMP : public US_Widgets
         QString AProfileGUID;                //!< Analysis profile GUID
         QString ProtocolName_auto;           //!< Auto protocol name
         QString AutoflowID_auto;             //!< Auto autoflow ID
+        bool                            report_saved_to_db =
+           false; //!< Set by write_gmp_report_DB() only when THIS session saved the GMP report into the DB; otherwise (other session did, DB/blob error) the autoflow state must not be touched
         QString FullRunName_auto;            //!< Auto full run name
         int invID;                           //!< Investigator ID
         QString runID;                       //!< Run ID
@@ -603,7 +605,11 @@ class US_ReporterGMP : public US_Widgets
         //US_Norm_Profile::get_channels_analytes_mwl_abde() (shared with the
         //Analysis-stage ABDE flow) -- call that instead of a local copy here.
         QString prettify_abde_sample_name( QMap< QString, QString >& channs_analytes_buffers, QString sample_key );
-  
+
+        //! VELOCITY-MWL: raw species name (model description) -> analyte description of the protocol, for the
+        //! species whose name matches an analyte of the channel (others are not in the map).
+        QMap<QString, QString> velmwl_species_display_names( const QString& chan_tag, const QList<US_Model>& models );
+
         QString calc_replicates_averages(void); //!< Calculate replicates averages
         QString get_replicate_group_number(QString); //!< Get replicate group number
         US_Calc::Gmp::ReplicateGroupResult get_replicate_group_results( US_ReportGMP::ReportItem,

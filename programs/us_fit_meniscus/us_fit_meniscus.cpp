@@ -1,10 +1,11 @@
 //! \file us_fit_meniscus.cpp
 //#include <QApplication>
 
-#include <QJsonDocument>
-#include <QJsonValue>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
+#include <QTimer>
 
 #include "us_convertio.h"
 #include "us_db2.h"
@@ -31,7 +32,14 @@ US_FitMeniscus::US_FitMeniscus( QMap<QString, QString> triple_info_map ) : US_Wi
   auto_mode = true;
   no_fm_data = false;
   bad_men_vals = false;
-  
+  fail_type.clear();
+  fail_reason.clear();
+  fit_out_of_range  = false;
+  fit_check_pending = false;
+  accepted_order    = 0;
+  fit_range_min     = 0.0;
+  fit_range_max     = 0.0;
+
   setWindowTitle( tr( "Fit Meniscus from 2DSA Data: ") + triple_information[ "triple_name" ] );
   setPalette( US_GuiSettings::frameColor() );
    dbg_level    = US_Settings::us_debug();
@@ -336,6 +344,18 @@ DbgLv(1) << "Main: BB";
    scan_dbase_auto( triple_information );
    get_editProfile_copy( triple_information );
    file_loaded_auto( triple_information );
+
+   // GMP: evaluate the fit once the caller has shown the window and connected the signals
+   // (out-of-range => Continue/Stop dialog). NaN at this point is flagged synchronously via bad_men_vals and
+   // handled by the caller; a failed fit after a later change of Fit Order is reported by check_fit_result().
+   refit_monitor.start( bad_men_vals );
+
+   if ( !bad_men_vals && !no_fm_data && !fit_out_of_range )
+   {
+      accepted_order = sb_order->value(); // usable fit: a failed refit can go back to this order
+   }
+
+   schedule_fit_check();
 }
 
 //Regular constructor
@@ -344,7 +364,14 @@ US_FitMeniscus::US_FitMeniscus() : US_Widgets()
    auto_mode = false;
    no_fm_data = false;
    bad_men_vals = false;
-   
+   fail_type.clear();
+   fail_reason.clear();
+   fit_out_of_range  = false;
+   fit_check_pending = false;
+   accepted_order    = 0;
+   fit_range_min     = 0.0;
+   fit_range_max     = 0.0;
+
    setWindowTitle( tr( "Fit Meniscus from 2DSA Data" ) );
    setPalette( US_GuiSettings::frameColor() );
    dbg_level    = US_Settings::us_debug();
@@ -639,9 +666,18 @@ void US_FitMeniscus::plot_data( int )
 // Plot the data
 void US_FitMeniscus::plot_data( void )
 {
-   if ( v_meni.count() < 1  &&
-        te_data->e->toPlainText().length() > 20 ) 
-      load_data();
+   if ( auto_mode && bad_men_vals )
+   {
+      return; // GMP: failed fit: no refit until the user has answered (change fit order / Stop); Update Edit is blocked
+   }
+
+   if ( v_meni.count() < 1 && te_data->e->toPlainText().length() > 20 )
+   {
+      if ( !load_data() )
+      {
+         return; // fit table has a NaN/Inf or missing value: nothing to plot or fit
+      }
+   }
 
    if ( have3val )
    {
@@ -653,67 +689,33 @@ void US_FitMeniscus::plot_data( void )
    }
 }
 
-// Load data from lines loaded to text box
-void US_FitMeniscus::load_data()
+// Parse the text of a fit table (see US_FitMeniscusTable::parse()): if strict, a NaN/Inf or missing value invalidates it
+bool US_FitMeniscus::parse_fit_table( const QString&   text,
+                                      QVector<double>& meni,
+                                      QVector<double>& bott,
+                                      QVector<double>& rmsd,
+                                      QStringList&     parsed,
+                                      QString&         error,
+                                      bool             strict )
 {
-   int count         = 0;
-   QString contents  = te_data->e->toPlainText();
-   contents.replace( QRegularExpression( "[^0-9eE\\.\\n\\+\\-]+" ), " " );
+   return US_FitMeniscusTable::parse( text, meni, bott, rmsd, parsed, error, strict );
+}
 
-   QStringList lines = contents.split( "\n", Qt::SkipEmptyParts );
+// Load data from lines loaded to text box
+bool US_FitMeniscus::load_data()
+{
    QStringList parsed;
-   v_meni.clear();
-   v_bott.clear();
-   v_rmsd.clear();
-   bott_fit          = fname_load.contains( "fitbot" );
-DbgLv(1) << "LD:  bott_fit" << bott_fit << "fname_load" << fname_load;
+   QString     error;
+   bott_fit = fname_load.contains( "fitbot" );
+   DbgLv( 1 ) << "LD:  bott_fit" << bott_fit << "fname_load" << fname_load;
 
-   for ( int ii = 0; ii < lines.size(); ii++ )
-   {
-      QStringList values = lines[ ii ].split( ' ', Qt::SkipEmptyParts );
-
-      int valsize        = values.size();
-DbgLv(1) << "LD:  ii" << ii << "valsize" << valsize;
-
-      if ( valsize < 2 )   continue;
-
-      if ( valsize > 3 )
-      {
-         values.removeFirst();
-         valsize--;
-      }
-
-      double rmeni  = values[ 0 ].toDouble();
-      double rbott  = values[ 1 ].toDouble();
-      double rmsdv  = rbott;
-
-      if ( rmeni < 5.0  || rmeni > 8.0 )  continue;
-
-      count++;
-
-      if ( valsize == 3 ) 
-      {
-         rmsdv         = values[ 2 ].toDouble();
-         v_meni << rmeni;
-         v_bott << rbott;
-         v_rmsd << rmsdv;
-
-         parsed << QString::asprintf( "%3d : ", count ) +
-                   QString::number( rmeni, 'f', 5 ) + ", " +
-                   QString::number( rbott, 'f', 5 ) + ", " +
-                   QString::number( rmsdv, 'f', 8 ); 
-
-      }
-
-      else if ( valsize == 2 )
-      {
-         v_meni << rmeni;
-         v_rmsd << rmsdv;
-
-         parsed << QString::asprintf( "%3d : ", count ) +
-                   QString::number( rmeni, 'f', 5 ) + ", " +
-                   QString::number( rmsdv, 'f', 8 ); 
-      }
+   // GMP (auto_mode): a NaN/Inf or missing value invalidates the table and the triple is stopped.
+   // Standalone window: unchanged behaviour, such a row is skipped and no message is shown.
+   if ( !parse_fit_table( te_data->e->toPlainText(), v_meni, v_bott, v_rmsd, parsed, error, auto_mode ) )
+   { // only reachable if auto_mode (reported to the caller via bad_men_vals / fail_type / fail_reason)
+      flag_bad_fit( "nan", error );
+      le_men_sel->setText( "NaN" );
+      return false;
    }
 
    bool was3val  = have3val;
@@ -726,6 +728,8 @@ DbgLv(1) << "LD:  was3val have3val" << was3val << have3val
    if ( ( have3val && !was3val )  || 
         ( !have3val && was3val ) )
       change_plot_type();
+
+   return true;
 }
 
 // Handle a mouse click according to the current pick step
@@ -733,7 +737,23 @@ void US_FitMeniscus::mouse( const QPointF& p )
 {
   double radius_min[ 2 ];
   double rmsd_min  [ 2 ];
- 
+
+  if ( auto_mode && bad_men_vals )
+  {
+     return; // GMP: failed fit, nothing to select
+  }
+
+  // GMP: the user has to pick a position within the range of the 2DSA-FM models
+  if ( auto_mode && !have3val && fit_range_max > fit_range_min &&
+       ( p.x() < fit_range_min - 1.0e-5 || p.x() > fit_range_max + 1.0e-5 ) )
+  {
+     le_status->setText( tr( "Selection %1 ignored: outside of the allowed range ( %2 - %3 )" )
+                            .arg( p.x(), 0, 'f', 5 )
+                            .arg( fit_range_min, 0, 'f', 5 )
+                            .arg( fit_range_max, 0, 'f', 5 ) );
+     return;
+  }
+
   // Plot the minimum selected by user
      
   radius_min[ 0 ] = p.x();
@@ -843,6 +863,16 @@ DbgLv(1) << "pl3d:  ixs" << jx << "f_meni f_bott w_rmsd"
    f_meni       /= w_rmsd;
    f_bott       /= w_rmsd;
 DbgLv(1) << "pl3d:  f_meni f_bott" << f_meni << f_bott;
+
+// GMP: NaN / non-finite weighted-average result => bad fit, the triple has to be stopped.
+// (The weighted average of neighboring points cannot extrapolate beyond the fitted range.)
+if ( auto_mode && ( !qIsFinite( f_meni ) || !qIsFinite( f_bott ) ) )
+{
+   flag_bad_fit( "nan", tr( "NaN meniscus/bottom position (bad fit)" ) );
+   le_men_fit->setText( "NaN" );
+   le_bot_fit->setText( "NaN" );
+   return;
+}
 
    le_men_fit->setText( QString::number( f_meni, 'f', 5 ) );
    le_bot_fit->setText( QString::number( f_bott, 'f', 5 ) );
@@ -988,6 +1018,8 @@ DbgLv(1) << "pl3d:    cblack" << cblack << "cwhite" << cwhite;
 
 void US_FitMeniscus::plot_2d( void )
 {
+   fit_out_of_range = false; // evaluated again by every fit (GMP)
+
    if ( ! bott_fit )
    {
      if ( auto_mode )
@@ -1053,7 +1085,18 @@ void US_FitMeniscus::plot_2d( void )
       maxy = qMax( maxy, rmsd_values[ ii ] );
    }
 
-   if ( count < 3 ) return;
+   if ( count < 3 )
+   {
+      if ( auto_mode && !bad_men_vals )
+      {
+         flag_bad_fit( "nan", tr( "Not enough fit-meniscus data points for a fit (bad fit)" ) );
+      }
+      return;
+   }
+
+   // GMP: remember the radial range covered by the 2DSA-FM models
+   fit_range_min = minx;
+   fit_range_max = maxx;
 
    double overscan = ( maxx - minx ) * 0.10;  // 10% overscan
 
@@ -1078,6 +1121,14 @@ void US_FitMeniscus::plot_2d( void )
 
    if ( ! US_Matrix::lsfit( c, radius_values, rmsd_values, count, order + 1 ) )
    {
+      if ( auto_mode )
+      { // GMP: treat as NaN / bad fit; the triple will be stopped
+         flag_bad_fit( "nan", tr( "Polynomial fit failed (bad fit)" ) );
+         le_men_sel->setText( "NaN" );
+         meniscus_plot->replot();
+         return;
+      }
+
       QMessageBox::warning( this,
             tr( "Data Problem" ),
             tr( "The data is inadequate for this fit order" ) );
@@ -1098,7 +1149,7 @@ void US_FitMeniscus::plot_2d( void )
    double* fit_x = vfitx.data();
    double* fit_y = vfity.data();
    double  x     = minx - overscan;
-   double fit_xvl;
+   double            fit_xvl = qQNaN();
 
    for ( int i = 0; i < fit_count; i++, x += 0.001 )
    {
@@ -1126,6 +1177,17 @@ void US_FitMeniscus::plot_2d( void )
    }
 
    le_rms_error->setText( QString::number( sqrt( rms_err / count ), 'e', 5 ) );
+
+   // GMP: the extremum of a 2nd order fit is a minimum only if the parabola opens upward (c[2] > 0);
+   // otherwise it is the HIGHEST rmsd (or there is none at all): bad fit
+   if ( auto_mode && order == 2 && !US_FitMeniscusTable::second_order_has_minimum( c[2] ) )
+   {
+      flag_bad_fit( "nan",
+                    tr( "The 2nd order fit has no minimum: the curve does not open upward (c2 = %1) (bad fit)" ).arg( c[2] ) );
+      le_men_sel->setText( "NaN" );
+      meniscus_plot->replot();
+      return;
+   }
 
    // Find the minimum
    if ( order == 2 )
@@ -1181,6 +1243,15 @@ void US_FitMeniscus::plot_2d( void )
       } while ( true );
    }
 
+   // GMP: NaN / non-finite result of the (possibly high-order) polynomial fit => bad fit
+   if ( auto_mode && ( !qIsFinite( fit_xvl ) || !qIsFinite( rms_err ) ) )
+   {
+      flag_bad_fit( "nan", tr( "NaN %1 position (bad fit)" ).arg( bott_fit ? tr( "bottom" ) : tr( "meniscus" ) ) );
+      le_men_sel->setText( "NaN" );
+      meniscus_plot->replot();
+      return;
+   }
+
    fit_curve = us_curve( meniscus_plot, tr( "Fitted Data" ) ); 
    fit_curve->setPen    ( QPen( Qt::red ) );
    fit_curve->setSamples( fit_x, fit_y, fit_count );
@@ -1207,6 +1278,14 @@ void US_FitMeniscus::plot_2d( void )
 
    // Display selected meniscus/bottom
    le_men_sel->setText( QString::number( fit_xvl, 'f', 5 ) );
+
+   // GMP: extrapolated minimum outside of the range of the 2DSA-FM models. The user will be
+   // warned (check_fit_result()) and has to pick a point within the range, or stop the triple.
+   if ( auto_mode && ( fit_xvl < minx - 1.0e-5 || fit_xvl > maxx + 1.0e-5 ) )
+   {
+      fit_out_of_range = true;
+      schedule_fit_check(); // offer Continue / Stop for this fit (also after a later change of Fit Order)
+   }
 
    //Save Best (Fitted) Meniscus Value for later comparison:
    Meniscus_fitted_2d_val = le_men_sel->text().toDouble();
@@ -1293,38 +1372,284 @@ QMap< QString, QString> US_FitMeniscus::read_autoflowAnalysis_record( const QStr
     }
 
   QStringList qry;
-  qry << "read_autoflowAnalysis_record"
-      << requestID;
-  
+  qry << "read_autoflowAnalysis_record" << requestID;
+
   db->query( qry );
 
   while ( db->next() )
-    {
-      analysis_details[ "requestID" ]      = db->value( 0 ).toString();
-      analysis_details[ "triple_name" ]    = db->value( 1 ).toString();
-      analysis_details[ "cluster" ]        = db->value( 2 ).toString();
-      analysis_details[ "filename" ]       = db->value( 3 ).toString();
-      analysis_details[ "aprofileGUID" ]   = db->value( 4 ).toString();
-      analysis_details[ "invID" ]          = db->value( 5 ).toString();
-      analysis_details[ "CurrentGfacID" ]  = db->value( 6 ).toString();
-      analysis_details[ "currentHPCARID" ] = db->value( 7 ).toString();
-      analysis_details[ "status_json" ]    = db->value( 8 ).toString();
-      analysis_details[ "status" ]         = db->value( 9 ).toString();
-      analysis_details[ "status_msg" ]     = db->value( 10 ).toString();
-      analysis_details[ "create_time" ]    = db->value( 11 ).toString();   
-      analysis_details[ "update_time" ]    = db->value( 12 ).toString();
-      analysis_details[ "create_userd" ]   = db->value( 13 ).toString();
-      analysis_details[ "update_user" ]    = db->value( 14 ).toString();
-      analysis_details[ "nextWaitStatus" ] = db->value( 15 ).toString();
-      analysis_details[ "nextWaitStatusMsg" ] = db->value( 16 ).toString();
-    }
-  
+  {
+     analysis_details["requestID"]         = db->value( 0 ).toString();
+     analysis_details["triple_name"]       = db->value( 1 ).toString();
+     analysis_details["cluster"]           = db->value( 2 ).toString();
+     analysis_details["filename"]          = db->value( 3 ).toString();
+     analysis_details["aprofileGUID"]      = db->value( 4 ).toString();
+     analysis_details["invID"]             = db->value( 5 ).toString();
+     analysis_details["CurrentGfacID"]     = db->value( 6 ).toString();
+     analysis_details["currentHPCARID"]    = db->value( 7 ).toString();
+     analysis_details["status_json"]       = db->value( 8 ).toString();
+     analysis_details["status"]            = db->value( 9 ).toString();
+     analysis_details["status_msg"]        = db->value( 10 ).toString();
+     analysis_details["create_time"]       = db->value( 11 ).toString();
+     analysis_details["update_time"]       = db->value( 12 ).toString();
+     analysis_details["create_userd"]      = db->value( 13 ).toString();
+     analysis_details["update_user"]       = db->value( 14 ).toString();
+     analysis_details["nextWaitStatus"]    = db->value( 15 ).toString();
+     analysis_details["nextWaitStatusMsg"] = db->value( 16 ).toString();
+  }
+
   return analysis_details;
+}
+
+// GMP: flag the triple as having a bad fit (no signal here: may be called from the constructor)
+void US_FitMeniscus::flag_bad_fit( const QString& type, const QString& reason )
+{
+   bad_men_vals                      = true;
+   fail_type                         = type;
+   fail_reason                       = reason;
+   triple_information["failed"]      = reason;
+   triple_information["failed_type"] = type;
+   qDebug() << "FITMEN: bad fit for triple" << triple_information["triple_name"] << "-- type, reason:" << type << reason;
+
+   if ( auto_mode )
+   {
+      pb_update->setEnabled( false ); // nothing can be accepted from a failed fit
+      schedule_fit_check();           // after the caller's own check: a failure of a refit asks the user
+   }
+}
+
+// GMP: queue one deferred check of the latest fit result (coalesces several requests)
+void US_FitMeniscus::schedule_fit_check()
+{
+   if ( !auto_mode || fit_check_pending )
+   {
+      return;
+   }
+
+   fit_check_pending = true;
+   QTimer::singleShot( 0, this, &US_FitMeniscus::check_fit_result );
+}
+
+// GMP: is the position selected by the user within the range of the 2DSA-FM models?
+bool US_FitMeniscus::selection_in_range()
+{
+   if ( bad_men_vals )
+   {
+      return false; // failed fit: nothing can be accepted (the triple is stopped)
+   }
+
+   if ( have3val || fit_range_max <= fit_range_min )
+   {
+      return true; // nothing to select by hand in the 3-D case / no range known
+   }
+
+   const double eps  = 1.0e-5;
+   QString      what = bott_fit ? tr( "bottom" ) : tr( "meniscus" );
+   bool         ok   = false;
+   double       val  = le_men_sel->text().toDouble( &ok );
+
+   if ( !ok || !qIsFinite( val ) )
+   {
+      QMessageBox::warning( this,
+                            tr( "No valid selection" ),
+                            tr( "No valid %1 position is selected.\n"
+                                "Please select a value within the range ( %2 - %3 )." )
+                               .arg( what )
+                               .arg( fit_range_min, 0, 'f', 5 )
+                               .arg( fit_range_max, 0, 'f', 5 ) );
+      return false;
+   }
+
+   if ( val < fit_range_min - eps || val > fit_range_max + eps )
+   {
+      QMessageBox::warning( this,
+                            tr( "Selection outside of allowed range" ),
+                            tr( "The selected %1 position, %2, is outside of the allowed range ( %3 - %4 ).\n\n"
+                                "Please select a value within the range." )
+                               .arg( what )
+                               .arg( val, 0, 'f', 5 )
+                               .arg( fit_range_min, 0, 'f', 5 )
+                               .arg( fit_range_max, 0, 'f', 5 ) );
+      return false;
+   }
+
+   return true;
+}
+
+// GMP: stop processing of this triple -- close the window and let the analysis
+// window cancel all subsequent sub-stages (-IT, -MC, PCSA) for the triple
+void US_FitMeniscus::stop_triple( const QString& type, const QString& reason )
+{
+   bad_men_vals                      = true;
+   fail_type                         = type;
+   fail_reason                       = reason;
+   triple_information["failed"]      = reason;
+   triple_information["failed_type"] = type;
+
+   refit_monitor.finish(); // stopped: the cancellation signal is emitted once, nothing more for this window
+   pb_update->setEnabled( false );
+
+   QMap<QString, QString> info = triple_information; // copy: window may go away on close()
+   close();
+   emit bad_meniscus_values( info );
+}
+
+// GMP: called (deferred) once the window has been created and shown
+void US_FitMeniscus::check_fit_result()
+{
+   fit_check_pending = false;
+
+   // At startup, NaN / no data are handled synchronously by the caller via bad_men_vals / no_fm_data.
+   // After a refit (Fit Order changed) the caller does not look again: a failed fit asks the user (change the
+   // fit order / Stop the triple), a finite extrapolation outside of the range asks the user again.
+   if ( !auto_mode || no_fm_data )
+   {
+      return;
+   }
+
+   switch ( refit_monitor.evaluate( bad_men_vals, fit_out_of_range ) )
+   {
+      case US_FitMeniscusTable::RefitMonitor::NOTHING:
+         if ( !bad_men_vals )
+         {
+            accepted_order = sb_order->value(); // usable fit within the range
+         }
+         return;
+
+      case US_FitMeniscusTable::RefitMonitor::ASK_FAILED:
+         handle_failed_refit();
+         return;
+
+      case US_FitMeniscusTable::RefitMonitor::ASK_RANGE:
+         break;
+   }
+
+   if ( sb_order->value() == accepted_order )
+   {
+      return; // back at an order whose result the user has already accepted (e.g. after a failed refit)
+   }
+
+   QString     what = bott_fit ? tr( "bottom" ) : tr( "meniscus" );
+   double      fval = le_men_sel->text().toDouble();
+
+   QMessageBox mb( this );
+   mb.setIcon( QMessageBox::Warning );
+   mb.setWindowTitle( tr( "FITMEN: %1" ).arg( triple_information["triple_name"] ) );
+   mb.setText( tr( "Warning:\n"
+                   "The calculated %1 position is outside of the allowed range.\n"
+                   "You can manually select a value within the range or stop\n"
+                   "processing this triple." )
+                  .arg( what ) );
+   mb.setInformativeText( tr( "Calculated %1 position: %2\nAllowed range: %3 - %4" )
+                             .arg( what )
+                             .arg( fval, 0, 'f', 5 )
+                             .arg( fit_range_min, 0, 'f', 5 )
+                             .arg( fit_range_max, 0, 'f', 5 ) );
+   mb.setWindowFlags( mb.windowFlags() | Qt::CustomizeWindowHint | Qt::WindowTitleHint );
+
+   QPushButton* btn_continue = mb.addButton( tr( "Continue" ), QMessageBox::AcceptRole );
+   QPushButton* btn_stop     = mb.addButton( tr( "Stop" ), QMessageBox::DestructiveRole );
+   mb.setDefaultButton( btn_continue );
+   mb.setEscapeButton( btn_continue ); // Esc must never stop the triple
+   mb.exec();
+
+   if ( mb.clickedButton() == btn_stop )
+   {
+      stop_triple( "range",
+                   tr( "Calculated %1 position %2 is outside of the allowed range ( %3 - %4 )" )
+                      .arg( what )
+                      .arg( fval, 0, 'f', 5 )
+                      .arg( fit_range_min, 0, 'f', 5 )
+                      .arg( fit_range_max, 0, 'f', 5 ) );
+      return;
+   }
+
+   accepted_order = sb_order->value(); // Continue: this order is the one to go back to
+
+   le_status->setText( tr( "Select a %1 position within the range ( %2 - %3 ) and use Update Edit" )
+                          .arg( what )
+                          .arg( fit_range_min, 0, 'f', 5 )
+                          .arg( fit_range_max, 0, 'f', 5 ) );
+}
+
+// GMP: a refit (Fit Order changed in the open window) failed: the user can go back and choose another
+// fit order, or stop the triple (which cancels the scheduled jobs of the triple, and of the channel for MWL)
+void US_FitMeniscus::handle_failed_refit()
+{
+   const int     failed_order = sb_order->value();
+   const QString type         = fail_type.isEmpty() ? QString( "nan" ) : fail_type;
+   const QString reason       = fail_reason;
+   const bool    can_go_back  = accepted_order >= sb_order->minimum() && accepted_order != failed_order;
+
+   QMessageBox   mb( this );
+   mb.setIcon( QMessageBox::Warning );
+   mb.setWindowTitle( tr( "FITMEN: %1" ).arg( triple_information["triple_name"] ) );
+   mb.setText( tr( "Warning:\n"
+                   "The fit with Fit Order %1 failed.\n"
+                   "You can go back and choose another fit order, or stop\n"
+                   "processing this triple." )
+                  .arg( failed_order ) );
+   mb.setInformativeText( tr( "%1\n\n\"Stop\" cancels all scheduled jobs for this triple (for a multi-wavelength\n"
+                              "analysis also for the other triples of the channel)." )
+                             .arg( reason ) );
+   mb.setWindowFlags( mb.windowFlags() | Qt::CustomizeWindowHint | Qt::WindowTitleHint );
+
+   QPushButton* btn_back = mb.addButton( can_go_back ? tr( "Change fit order" ) : tr( "Keep window" ), QMessageBox::AcceptRole );
+   QPushButton* btn_stop = mb.addButton( tr( "Stop" ), QMessageBox::DestructiveRole );
+   mb.setDefaultButton( btn_back );
+   mb.setEscapeButton( btn_back ); // Esc must never stop the triple
+   mb.exec();
+
+   if ( mb.clickedButton() == btn_stop )
+   {
+      // Recorded in the GMP Report: the marker ", user chose to stop:" (not translated, no ';') tells the Report
+      // that the user chose to stop after a failed refit (see US_ReporterGMP::user_interactions_analysis())
+      stop_triple( type, QString( "Fit Order %1 failed, user chose to stop: %2" ).arg( failed_order ).arg( reason ) );
+      return;
+   }
+
+   clear_bad_fit();
+
+   if ( can_go_back )
+   { // restore the last usable fit; the user then chooses another order
+      QSignalBlocker blocker( sb_order );
+      sb_order->setValue( accepted_order );
+   }
+
+   plot_data(); // refit at the restored order (no prompt: this order was accepted before)
+
+   le_status->setText(
+      tr( "Fit Order %1 failed; showing Fit Order %2. Choose another fit order." ).arg( failed_order ).arg( sb_order->value() ) );
+}
+
+// GMP: forget a failed fit after the user chose to change the fit order
+void US_FitMeniscus::clear_bad_fit()
+{
+   bad_men_vals = false;
+   fail_type.clear();
+   fail_reason.clear();
+   triple_information.remove( "failed" );
+   triple_information.remove( "failed_type" );
+   pb_update->setEnabled( true );
 }
 
 // Update an edit file with a new meniscus and/or bottom radius value
 void US_FitMeniscus::edit_update( void )
 {
+   // GMP: a failed fit cannot be accepted (also not by selecting a point by hand)
+   if ( auto_mode && bad_men_vals )
+   {
+      pb_update->setEnabled( false );
+      le_status->setText( tr( "The fit failed: this triple cannot be updated" ) );
+      return;
+   }
+
+   // GMP: the selected meniscus (or bottom) must be within the range of the 2DSA-FM models.
+   // Checked before the stage is locked, so the user can simply select another point.
+   if ( auto_mode && !selection_in_range() )
+   {
+      return;
+   }
+
   /***/
   //ALEXEY: if autoflow: check if edit profiles already updated from other FITMEN session
   if ( auto_mode )
@@ -1338,22 +1663,35 @@ void US_FitMeniscus::edit_update( void )
       status_fitmen_unique = read_autoflowAnalysisStages( requestID );
 
       qDebug() << "status_fitmen_unique -- " << status_fitmen_unique ;
-      //status_fitmen_unique is 0 if already STARTED:
-      
-      if ( !status_fitmen_unique )
-	{
-	  QMessageBox::information( this,
-				    tr( "FITMEN | Triple Analysis already processed" ),
-				    tr( "It appears that FITMEN stage has already been processed by "
-					"a different user from different session. \n\n"
-					"The program will return to the autoflow runs dialog where "
-					"you can re-attach to the actual current stage of the run. "));
-	  
-	  
-	  emit triple_analysis_processed( );
-	  close();
-	  return;
-	}
+      //status_fitmen_unique is 0 if already STARTED, -1 on a database error:
+
+      // statusQuery() returns -1 on a database error: only a positive result is a claim
+      if ( status_fitmen_unique <= 0 )
+      {
+         if ( status_fitmen_unique < 0 )
+         {
+            QMessageBox::warning( this,
+                                  tr( "FITMEN | Database error" ),
+                                  tr( "The FITMEN stage of this triple could not be locked because of a database error, "
+                                      "so nothing has been changed. \n\n"
+                                      "The program will return to the autoflow runs dialog where "
+                                      "you can re-attach to the run and try again. " ) );
+         }
+         else
+         {
+            QMessageBox::information( this,
+                                      tr( "FITMEN | Triple Analysis already processed" ),
+                                      tr( "It appears that FITMEN stage has already been processed by "
+                                          "a different user from different session. \n\n"
+                                          "The program will return to the autoflow runs dialog where "
+                                          "you can re-attach to the actual current stage of the run. " ) );
+         }
+
+
+         emit triple_analysis_processed();
+         close();
+         return;
+      }
     }
   /****/
   
@@ -2059,20 +2397,20 @@ DbgLv(1) << " call Remove Models";
 void US_FitMeniscus::revert_autoflow_analysis_stages_record( const QString& requestID )
 {
    // Check DB connection
-   auto db = US_DBProvider::open();
+   auto db = US_DBProvider::open(); // on the stack: the connection is closed on every return
 
    if ( db->lastErrno() != US_DB2::OK )
-     {
-       QMessageBox::warning( this, tr( "Connection Problem" ),
-			     tr( "FitMen revert: Could not connect to database \n" ) + db->lastError() );
-       return;
-     }
-   
+   {
+      QMessageBox::warning(
+         this, tr( "Connection Problem" ), tr( "FitMen revert: Could not connect to database \n" ) + db->lastError() );
+      return;
+   }
+
    //qDebug() << "BEFORE query ";
    QStringList qry;
    qry << "fitmen_autoflow_analysis_status_revert"
        << requestID;
-   
+
    db->query( qry );
    //qDebug() << "AFTER query ";
 }
@@ -2198,15 +2536,15 @@ void US_FitMeniscus::get_editProfile_copy( QMap < QString, QString > & triple_in
   db->query( query );
 
   qDebug() << "Query: " << query;
-  
-  while ( db->next() )
-    {
-      QString  filename  = db->value( 0 ).toString();
-      int      ID        = db->value( 1 ).toInt();
 
-      EProfs_to_IDs[ filename ] = ID;
-    }
-  
+  while ( db->next() )
+  {
+     QString filename = db->value( 0 ).toString();
+     int     ID       = db->value( 1 ).toInt();
+
+     EProfs_to_IDs[filename] = ID;
+  }
+
    QMap<QString, int>::iterator fn;
    for ( fn = EProfs_to_IDs.begin(); fn != EProfs_to_IDs.end(); ++fn )
    {
@@ -2225,9 +2563,9 @@ qDebug() << "EditProfile file: " << filepath << " exists";
 	{
 	  if ( !QDir( dirpath ).exists() )
 	    QDir().mkdir( dirpath );
-	    
-	  db->readBlobFromDB( filepath, "download_editData", editedDataID );
-	}
+
+     db->readBlobFromDB( filepath, "download_editData", editedDataID );
+   }
    }
 }
 
