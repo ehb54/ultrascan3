@@ -255,10 +255,12 @@ bool US_SharedSecret::clear( const QString& owner, const QString& expected )
    }
    const QByteArray ownerHash = QByteArray::fromRawData( shared->owner, strnlen( shared->owner, sizeof( shared->owner ) ) );
    const QByteArray password  = QByteArray::fromRawData( shared->secret, strnlen( shared->secret, sizeof( shared->secret ) ) );
-   if ( digest( owner ) == ownerHash && ( expected.isNull() || expected.toUtf8() == password ) )
+   const bool matches = digest( owner ) == ownerHash;
+   const bool replaced = matches && !expected.isNull() && expected.toUtf8() != password;
+   if ( matches && !replaced )
    {
       std::memset( shared, 0, sizeof( Slot ) );
    }
    unlockSlot();
-   return true;
+   return !replaced;
 }
