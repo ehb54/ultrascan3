@@ -1,6 +1,7 @@
 //! \file us_registration_dialog.cpp
 #include "us_registration_dialog.h"
 #include "us_dialog_controls.h"
+#include "us_help.h"
 #include "us_license.h"
 #include "us_license_t.h"
 #include "us_notify.h"
@@ -148,7 +149,8 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
                                         tr( "Lost your file? Verify your email on the website and download another copy. "
                                             "Restart clears only this attempt. You can also register from another device. "
                                             "For older installations use the legacy form only if needed." ),
-                                        { { tr( "Copy support details" ), [info] { QApplication::clipboard()->setText( info ); } },
+                                        { { tr( "Registration guide" ), [] { US_Help().show_help( "manual/register.html" ); } },
+                                          { tr( "Copy support details" ), [info] { QApplication::clipboard()->setText( info ); } },
                                           { tr( "Legacy form" ), legacy } },
                                         { tr( "Close" ), {} },
                                         Qt::WindowModal,
@@ -162,12 +164,11 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    auto font        = primary->font();
    font.setBold( true );
    primary->setFont( font );
-   auto footer = new QHBoxLayout;
-   footer->addWidget( help );
-   footer->addWidget( alternate );
-   footer->addStretch( 1 );
-   footer->addLayout( US_DialogControls::actionRow( { secondary, primary } ) );
+   footer = new QVBoxLayout;
    outer->addLayout( footer );
+   setTabOrder( primary, alternate );
+   setTabOrder( alternate, help );
+   setTabOrder( help, secondary );
    connect( alternate,
             &QPushButton::clicked,
             this,
@@ -191,15 +192,13 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
             this,
             [this]
             {
-               if ( page != Page::Active )
+               if ( page == Page::Active )
+               {
+                  accept();
+               }
+               else
                {
                   reject();
-                  return;
-               }
-               const QUrl url( site + "/register/?profile=1" );
-               if ( !QDesktopServices::openUrl( url ) )
-               {
-                  guidance->setText( tr( "To edit your profile, open %1" ).arg( url.toString() ) );
                }
             } );
    connect( primary,
@@ -210,8 +209,14 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
                switch ( page )
                {
                   case Page::Active:
-                     accept();
+                  {
+                     const QUrl url( site + "/register/?profile=1" );
+                     if ( !QDesktopServices::openUrl( url ) )
+                     {
+                        guidance->setText( tr( "To edit your profile, open %1" ).arg( url.toString() ) );
+                     }
                      break;
+                  }
                   case Page::Home:
                      online();
                      break;
@@ -265,14 +270,14 @@ void US_RegistrationDialog::reset()
    if ( end > QDateTime::currentSecsSinceEpoch() + renewalWindow )
    {
       setPage( Page::Active,
-               tr( "Close" ),
+               tr( "Update Profile" ),
                tr( "Valid until %1" ).arg( deadline( end ) ),
                tr( "This computer is registered. No further action is needed." ) );
    }
    else if ( end || expired )
    {
       setPage( Page::Home,
-               tr( "Renew" ),
+               tr( "Update / Renew" ),
                end ? tr( "Valid until %1" ).arg( deadline( end ) ) : tr( "Renew in your browser" ),
                tr( "Renew online or choose Offline to import a new file." ) );
    }
@@ -296,9 +301,39 @@ void US_RegistrationDialog::setPage( Page next, const QString& action, const QSt
    guidance->setText( message );
    help->setText( next == Page::Offline ? tr( "Back" ) : tr( "Help" ) );
    alternate->setText( next == Page::Offline ? tr( "Paste" ) : next == Page::Review ? tr( "Back" ) : tr( "Offline..." ) );
-   secondary->setText( next == Page::Active ? tr( "Edit profile" ) : dismissText );
+   secondary->setText( next == Page::Active ? tr( "Close" ) : dismissText );
    primary->setText( action );
-   primary->setDefault( next != Page::Waiting );
+   auto font = primary->font();
+   font.setBold( next != Page::Active && next != Page::Waiting );
+   primary->setFont( font );
+   font.setBold( next == Page::Active );
+   secondary->setFont( font );
+   // Keep long actions readable at large font sizes without widening the window.
+   while ( auto item = footer->takeAt( 0 ) )
+   {
+      delete item;
+   }
+   const auto margins     = layout()->contentsMargins();
+   const int  buttonSpace = 480 - margins.left() - margins.right() - 3 * footer->spacing();
+   if ( next == Page::Review || 4 * primary->sizeHint().width() > buttonSpace )
+   {
+      footer->addWidget( primary );
+      footer->addLayout( US_DialogControls::actionRow( { alternate, help, secondary } ) );
+   }
+   else
+   {
+      footer->addLayout( US_DialogControls::actionRow( { primary, alternate, help, secondary } ) );
+   }
+   secondary->setDefault( next == Page::Active );
+   if ( next != Page::Active )
+   {
+      primary->setDefault( next != Page::Waiting );
+   }
+   if ( next == Page::Active )
+   {
+      secondary->setFocus();
+      return;
+   }
    if ( next == Page::Waiting )
    {
       alternate->setFocus();
@@ -366,7 +401,7 @@ void US_RegistrationDialog::review( const QByteArray& bytes )
    pending = bytes;
    showStatus( tr( "Registration verified" ) );
    setPage( Page::Review,
-            tr( "Activate" ),
+            tr( "Finish Registration" ),
             tr( "Activate on this computer" ),
             tr( "Valid until %1." ).arg( deadline( candidate.expiry ) ) );
    US_DialogControls::fitScrollableDialog( this, scroll );

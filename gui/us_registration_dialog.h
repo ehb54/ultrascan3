@@ -17,6 +17,7 @@ class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
       void dropEvent( QDropEvent* ) override;
 
    private:
+      QVBoxLayout* footer;
       QPushButton* primary;
       QPushButton* secondary;
       QString      dismissText;

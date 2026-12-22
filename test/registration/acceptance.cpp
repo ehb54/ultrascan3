@@ -184,7 +184,7 @@ int main( int argc, char** argv )
                           action( panel, "Paste" )->click();
                           app.processEvents();
                           panel->grab().save( path + "ready.png" );
-                          action( panel, "Activate" )->click();
+                          action( panel, "Finish Registration" )->click();
                        } );
    check( US_RegistrationDialog::allowStartup(), "paste and continue without restart" );
    check( US_Registration::current().status == US_Registration::Valid, "offline readback" );
@@ -201,7 +201,7 @@ int main( int argc, char** argv )
    panel.show();
    app.processEvents();
    app.processEvents();
-   check( action( &panel, "Close" )->isDefault() && action( &panel, "Edit profile" )->isVisible(),
+   check( action( &panel, "Close" )->isDefault() && action( &panel, "Update Profile" )->isVisible(),
           "active registration needs no approval" );
    panel.grab().save( path + "registered.png" );
    check( !panel.findChild<QScrollArea*>()->verticalScrollBar()->isVisible(), "registered view fits its initial size" );
@@ -211,7 +211,7 @@ int main( int argc, char** argv )
    QApplication::sendEvent( &panel, &enter );
    QDropEvent drop( QPointF( 25, 25 ), Qt::CopyAction, &files, Qt::LeftButton, Qt::NoModifier );
    QApplication::sendEvent( &panel, &drop );
-   check( drop.isAccepted() && !action( &panel, "Activate" )->isHidden(), "file drop and review" );
+   check( drop.isAccepted() && !action( &panel, "Finish Registration" )->isHidden(), "file drop and review" );
    panel.reject();
    check( US_Settings::license() == saved, "cancel keeps original" );
    QFile file( US_Registration::directory() + "/current" );
@@ -270,18 +270,19 @@ int main( int argc, char** argv )
          action( form, "Paste" )->click();
          form->resize( 480, 320 );
          app.processEvents();
-         auto activate     = action( form, "Activate" );
+         auto activate     = action( form, "Finish Registration" );
          auto restart      = action( form, "Back" );
          auto cancelButton = action( form, "Cancel" );
          check( activate->isVisible() && form->width() <= 480 &&
                    activate->width() >= activate->fontMetrics().horizontalAdvance( activate->text() ) &&
-                   restart->y() == cancelButton->y() && qAbs( activate->width() - cancelButton->width() ) <= 1 &&
-                   restart->geometry().right() < cancelButton->x() && activate->y() == restart->y() &&
+                   restart->y() == cancelButton->y() && qAbs( restart->width() - cancelButton->width() ) <= 1 &&
+                   activate->geometry().bottom() < restart->y() && restart->geometry().right() < action( form, "Help" )->x() &&
+                   action( form, "Help" )->geometry().right() < cancelButton->x() &&
                    cancelButton->geometry().bottom() < form->height(),
                 "activation and shared footer fit at 480 pixels" );
          form->grab().save( path + "ready-small.png" );
          restart->click();
-         check( activate->text() == "Close" && activate->isDefault() && action( form, "Edit profile" )->isVisible() &&
+         check( cancelButton->text() == "Close" && cancelButton->isDefault() && action( form, "Update Profile" )->isVisible() &&
                    action( form, "Offline..." )->isVisible(),
                 "start over returns to the main screen" );
       }
