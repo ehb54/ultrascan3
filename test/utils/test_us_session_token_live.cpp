@@ -202,7 +202,7 @@ TEST_F( SessionTokenLive, AfterSignInNoCallCarriesThePassword )
       << "only a hash is stored";
 }
 
-TEST_F( SessionTokenLive, AnExpiredOrEndedSessionIsRefusedAndANewOneStarted )
+TEST_F( SessionTokenLive, AnExpiredTokenDoesNotSilentlyStartAPasswordSession )
 {
    auto          db    = open();
    const QString first = provider->currentToken();
@@ -210,6 +210,10 @@ TEST_F( SessionTokenLive, AnExpiredOrEndedSessionIsRefusedAndANewOneStarted )
    EXPECT_FALSE( works( *db ) ) << "an open connection stops working too";
    EXPECT_FALSE( login( alice_guid, first ) );
 
+   auto refused = US_Session::instance().openDatabase();
+   EXPECT_NE( IUS_DB2::OK, refused->lastErrno() );
+   EXPECT_EQ( first, provider->currentToken() );
+   provider->signOut();
    auto renewed = open();
    EXPECT_TRUE( works( *renewed ) );
    const QString second = provider->currentToken();
@@ -229,7 +233,9 @@ TEST_F( SessionTokenLive, ADisabledPersonsTokenIsRefused )
       ASSERT_TRUE( login( alice_guid, token ) );
       sql( QString( "UPDATE people SET %1" ).arg( change ) );
       EXPECT_FALSE( login( alice_guid, token ) );
+      EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
       sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
+      provider->signOut();
    }
 }
 
@@ -427,7 +433,10 @@ TEST_F( SessionTokenLive, SigningOutInOneProgramEndsItForTheOthers )
    EXPECT_FALSE( works( *db ) );
    runSecondProgram( "refused" );
 
-   // The program that has the password starts the next session for everyone.
+   // A rejected token requires explicit sign-out before starting another session.
+   EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
+   EXPECT_EQ( first, provider->currentToken() );
+   provider->signOut();
    auto again = open();
    EXPECT_TRUE( works( *again ) );
    EXPECT_NE( first, provider->currentToken() );

@@ -23,6 +23,9 @@ class US_UTIL_EXTERN US_SharedSecret
       //! \param segment The segment's name, e.g. userSegment()
       explicit US_SharedSecret( const QString& segment );
 
+      ~US_SharedSecret();
+      Q_DISABLE_COPY( US_SharedSecret )
+
       //! \brief This user's segment for a purpose
       static QString userSegment( const QString& purpose );
 
@@ -38,8 +41,8 @@ class US_UTIL_EXTERN US_SharedSecret
       //! \return False if it cannot be held
       bool           save( const QString& owner, const QString& secret, int seconds );
 
-      //! \brief Forget the secret, if it is this owner's.
-      void           clear( const QString& owner );
+      //! \brief Forget this owner's secret. A non-null expected value clears only that password.
+      void           clear( const QString& owner, const QString& expected = QString() );
 
    private:
       struct Slot
@@ -49,9 +52,17 @@ class US_UTIL_EXTERN US_SharedSecret
             char   secret[Capacity + 1];
       };
 
-      bool          attached();
-
+      // Returns the slot under its interprocess lock. The caller releases it.
+      Slot* lockSlot();
+      void  unlockSlot();
+#ifdef Q_OS_UNIX
+      QString keyName;
+      int     lockFd    = -1;
+      int     segmentId = -1;
+      Slot*   mapping   = nullptr;
+#else
       QSharedMemory memory;
+#endif
 };
 
 #endif

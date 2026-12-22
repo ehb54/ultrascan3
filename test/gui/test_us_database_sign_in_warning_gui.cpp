@@ -5,6 +5,7 @@
 
 #include "us3_gui_test_main.h"
 
+#include <QComboBox>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -111,6 +112,45 @@ class US_DatabaseSignInWarningTest : public QObject
       void cleanup()
       {
          US_Notify::setNotifierForTests( {} );
+      }
+
+      void explicitMasterPasswordDoesNotInheritDirectory()
+      {
+         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
+         auto*              window  = open( "current.example.invalid" );
+         auto*              methods = window->findChild<QComboBox*>();
+         QVERIFY( methods );
+         US_Settings::set_securityProvider( "directory" );
+         methods->setCurrentIndex( methods->findData( QString() ) );
+         auto*      password  = window->findChildren<QLineEdit*>().at( 2 );
+         const bool inherited = !password->isEnabled();
+         methods->setCurrentIndex( methods->findData( "master-password" ) );
+         US_Settings::set_securityProvider( {} );
+         QVERIFY( inherited );
+         QVERIFY( password->isEnabled() );
+         QCOMPARE( methods->currentData().toString(), QString( "master-password" ) );
+         delete window;
+      }
+
+      void changingMethodPreservesTypedPasswordsAndActiveProvider()
+      {
+         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
+         auto*              window  = open( "current.example.invalid" );
+         const auto         active  = US_Session::instance().securityProvider();
+         auto*              methods = window->findChild<QComboBox*>();
+         const auto         fields  = window->findChildren<QLineEdit*>();
+         QVERIFY( methods );
+         QCOMPARE( fields.size(), 7 );
+         methods->setCurrentIndex( methods->findData( QString() ) );
+         QCOMPARE( US_Session::instance().securityProvider(), active );
+         fields[2]->setText( "database draft" );
+         fields[6]->setText( "investigator draft" );
+         methods->setCurrentIndex( methods->findData( "directory" ) );
+         QVERIFY( !fields[2]->isEnabled() );
+         methods->setCurrentIndex( methods->findData( QString() ) );
+         QCOMPARE( fields[2]->text(), QString( "database draft" ) );
+         QCOMPARE( fields[6]->text(), QString( "investigator draft" ) );
+         delete window;
       }
 
       void signingInToAnotherDatabaseAsksFirstAndCancelStopsBeforeAnyPassword()

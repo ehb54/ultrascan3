@@ -2,6 +2,8 @@
 #ifndef US_DIRECTORY_PROVIDER_H
 #define US_DIRECTORY_PROVIDER_H
 
+#include <QMutex>
+
 #include "us_password_provider.h"
 #include "us_shared_secret.h"
 
@@ -47,6 +49,8 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
       bool write( QStringList& profile, const QString& database, const QString& person, QString& error ) override;
 
    private:
+      bool            profileCredentials( const QStringList& profile, QString& database, QString& person, QString& error ) override;
+      QMutex          mutex; //!< Guards held and problem, released before prompting or connecting.
       US_SharedSecret held;
       int             lifetime;
       QString         problem; //!< Why there is no password to connect with
