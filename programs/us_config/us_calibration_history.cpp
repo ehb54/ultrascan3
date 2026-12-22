@@ -41,15 +41,14 @@ class PeriodDelegate : public QStyledItemDelegate
 
       QSize sizeHint( const QStyleOptionViewItem& option, const QModelIndex& index ) const override
       {
-         return QStyledItemDelegate::sizeHint( option, index ) + QSize( 28, 12 );
+         return QStyledItemDelegate::sizeHint( option, index ) + QSize( 22, 12 );
       }
       void paint( QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index ) const override
       {
          painter->save();
          const QColor color = index.data( Qt::BackgroundRole ).value<QBrush>().color();
-         const QRect  badge = option.rect.adjusted( 10, 3, -4, -3 );
+         const QRect  badge = option.rect.adjusted( 4, 3, -4, -3 );
          painter->fillRect( option.rect, option.palette.base() );
-         painter->fillRect( QRect( option.rect.topLeft(), QSize( 6, option.rect.height() ) ), color );
          painter->fillRect( badge, color );
          painter->setFont( index.data( Qt::FontRole ).value<QFont>() );
          painter->setPen( Qt::white );
