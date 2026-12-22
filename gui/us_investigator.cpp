@@ -601,8 +601,8 @@ void US_Investigator::update( void )
       const auto mode = US_InvestigatorSave::chooseMode( db.get() );
       if ( mode == US_InvestigatorSave::Unavailable )
       {
-         QMessageBox::warning( this, tr( "Database Error" ),
-                               tr( "Could not check how this database saves investigators. Nothing was changed." ) );
+         QMessageBox::warning(
+            this, tr( "Database Error" ), tr( "Could not check how this database saves investigators. Nothing was changed." ) );
          return;
       }
       if ( mode == US_InvestigatorSave::Atomic )
