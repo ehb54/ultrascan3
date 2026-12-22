@@ -233,7 +233,9 @@ TEST_F( SessionTokenLive, ADisabledPersonsTokenIsRefused )
       ASSERT_TRUE( login( alice_guid, token ) );
       sql( QString( "UPDATE people SET %1" ).arg( change ) );
       EXPECT_FALSE( login( alice_guid, token ) );
+      EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
       sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
+      provider->signOut();
    }
 }
 
@@ -431,7 +433,10 @@ TEST_F( SessionTokenLive, SigningOutInOneProgramEndsItForTheOthers )
    EXPECT_FALSE( works( *db ) );
    runSecondProgram( "refused" );
 
-   // The program that has the password starts the next session for everyone.
+   // A rejected token requires explicit sign-out before starting another session.
+   EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
+   EXPECT_EQ( first, provider->currentToken() );
+   provider->signOut();
    auto again = open();
    EXPECT_TRUE( works( *again ) );
    EXPECT_NE( first, provider->currentToken() );
