@@ -431,8 +431,8 @@ editing privileges. For a new instrument, save it first and reopen it for editin
    each whole wavelength from 190 through 800 nm, in ascending order (611 rows).
    If validation fails, the previous profile stays loaded. For an existing
    undated profile, verify the profile and reference before assigning a date.
-2. Choose **Manage Calibrations** below the load button. **Current calibration**
-   shows what applies now. Under **Record**, select the loaded calibration or
+2. Choose **Manage Calibrations** below the load button, then **New entry**.
+   Under **Record**, select the loaded calibration or
    **Optical service**. Service ends coverage until the next dated calibration
    and requires no file.
 3. Set **Effective time (UTC)** to when the calibration or service took effect.
@@ -445,5 +445,23 @@ editing privileges. For a new instrument, save it first and reopen it for editin
 .. important::
    Saving here adds an entry immediately. Canceling the instrument edit cannot
    undo it. **Save Entry** alone does not give an undated profile an effective time.
+
+Inspect calibration history
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In **Manage Calibrations**, the newest entry appears first. **Scheduled**
+entries take effect in the future. **Current** marks the latest entry in
+effect at the time of the last refresh. If it is **Optical service**, no
+calibration applies until the next dated calibration. Each **Past** entry
+applied from its effective time up to the next entry.
+
+Select a calibration and choose **View profile** to inspect its reference and offsets in cm.
+Enter a wavelength in **Go to** to select its row. **Close** returns to the
+history without replacing the loaded profile. Service entries have no offsets.
+
+The list refreshes after a successful save. Choose **Refresh history** to
+check for changes while the window is open. If history is unavailable, check
+the database connection and ask the administrator to verify the calibration
+procedures. An unavailable history does not mean the instrument has no entries.
 
 See :ref:`optima-export-calibration` for how these entries affect older runs.

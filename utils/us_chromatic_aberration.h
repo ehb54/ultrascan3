@@ -19,6 +19,12 @@ class US_ChromaticAberration
          return offsets.isEmpty();
       }
 
+      //! Referenced offsets in cm, beginning at 190 nm, for read-only inspection.
+      const QVector<double>& corrections() const
+      {
+         return offsets;
+      }
+
       //! Replace the profile only after the entire file or database record validates.
       bool loadFile( const QString& text, QString& error )
       {
