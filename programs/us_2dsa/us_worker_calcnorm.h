@@ -73,9 +73,9 @@ class WorkerThreadCalcNorm : public QThread
                              US_Solute&, int );
 
       int  thrn;          // thread number (1,...)
-      int  nthrd;         // number of total threads
-      int  nsolutes;      // number of total input solutes
-      int  nwsols;        // number of solutes for this worker thread
+      int                     nthrd    = 0;  // number of total threads
+      int                     nsolutes = 0;  // number of total input solutes
+      int                     nwsols   = 0;  // number of solutes for this worker thread
       int  amask;         // attribute mask (xyz combination)
       int  attr_x;        // x attribute flag
       int  attr_y;        // y attribute flag
@@ -84,7 +84,7 @@ class WorkerThreadCalcNorm : public QThread
 
       double  cff0;       // constant f/f0 (or zero)
 
-      US_DataIO::EditedData*  edata;       // experiment data (pointer)
+      US_DataIO::EditedData*  edata = nullptr; // experiment data (pointer)
       US_Model                model1;      // output model
       US_SimulationParameters simparms;    // simulation parameters
 
