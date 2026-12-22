@@ -88,6 +88,15 @@ us3_add_gui_test(test_us_investigator_gui
             gui
         )
 
+us3_add_gui_test(test_us_sim_params_gui
+        SOURCES
+            test_us_sim_params_gui.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+
 # The import window's desktop Save; disk_run_fixture writes the run it loads.
 us3_add_gui_test(test_us_convert_gui_save
         SOURCES
