@@ -4,7 +4,8 @@ UltraScan registration
 Choose **Help → Manage Registration** to check when your registration expires,
 renew it or activate another computer. Older versions list this command under
 **Utilities → License Manager**. UltraScan prompts you at startup if it cannot
-find a valid registration.
+find a valid registration. If your registration is active, choose **Close**.
+**Renew** appears when 30 days or fewer remain and after expiration.
 
 Choose **Help → User Manual** or press **F1** for the installed manual.
 **Help → Registration Guide** opens this page without an internet connection.
@@ -12,7 +13,7 @@ Choose **Help → User Manual** or press **F1** for the installed manual.
 Register or renew online
 ------------------------
 
-1. Choose **Register**, **Renew** or **Manage** and leave UltraScan open.
+1. Choose **Register** or **Renew** and leave UltraScan open.
 2. Enter your email address in your browser and choose **Email me a link**.
    Open the link within 15 minutes and select **Continue**.
 3. For a new registration, select your operating systems and choose
@@ -44,7 +45,10 @@ another copy. Downloading a copy keeps the same expiration date. A rejected
 file leaves your working registration intact. Choose **Back** to discard a
 pending import or **Restart** to stop waiting for browser approval.
 
-Use **Manage** and then **Update profile** to change your details. Contact
+Choose **Edit profile** while your registration is active or visit the
+registration website and choose **Update profile**. Verify your email if
+prompted. Saving changes keeps the same expiration date and requires no
+device approval. Contact
 https://ultrascan.aucsolutions.com/support.php to change your verified email
 address. Choose **Help → Copy support details** in the registration window
 when contacting support. Keep registration files, verification links and

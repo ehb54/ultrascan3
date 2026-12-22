@@ -201,6 +201,8 @@ int main( int argc, char** argv )
    panel.show();
    app.processEvents();
    app.processEvents();
+   check( action( &panel, "Close" )->isDefault() && action( &panel, "Edit profile" )->isVisible(),
+          "active registration needs no approval" );
    panel.grab().save( path + "registered.png" );
    check( !panel.findChild<QScrollArea*>()->verticalScrollBar()->isVisible(), "registered view fits its initial size" );
    QMimeData files;
@@ -279,7 +281,8 @@ int main( int argc, char** argv )
                 "activation and shared footer fit at 480 pixels" );
          form->grab().save( path + "ready-small.png" );
          restart->click();
-         check( activate->text() == "Manage" && action( form, "Offline..." )->isVisible(),
+         check( activate->text() == "Close" && activate->isDefault() && action( form, "Edit profile" )->isVisible() &&
+                   action( form, "Offline..." )->isVisible(),
                 "start over returns to the main screen" );
       }
       form->close();

@@ -18,12 +18,15 @@ class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
 
    private:
       QPushButton* primary;
+      QPushButton* secondary;
+      QString      dismissText;
       QPushButton* help;
       QLabel*      logo;
       QLabel*      heading;
       enum class Page
       {
          Home,
+         Active,
          Offline,
          Waiting,
          Review

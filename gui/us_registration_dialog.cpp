@@ -9,6 +9,7 @@
 
 namespace
 {
+constexpr qint64 renewalWindow = 30 * 86400;
 const QString site = QStringLiteral( "https://ultrascan.aucsolutions.com" );
 QString       deadline( qint64 expiry )
 {
@@ -155,7 +156,8 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
             } );
    content->addStretch();
    alternate        = button( nullptr, tr( "Offline..." ) );
-   auto closeButton = button( nullptr, startup ? tr( "Cancel" ) : tr( "Close" ) );
+   dismissText      = startup ? tr( "Cancel" ) : tr( "Close" );
+   secondary        = button( nullptr, dismissText );
    primary          = button( nullptr, tr( "Register" ) );
    auto font        = primary->font();
    font.setBold( true );
@@ -164,7 +166,7 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    footer->addWidget( help );
    footer->addWidget( alternate );
    footer->addStretch( 1 );
-   footer->addLayout( US_DialogControls::actionRow( { closeButton, primary } ) );
+   footer->addLayout( US_DialogControls::actionRow( { secondary, primary } ) );
    outer->addLayout( footer );
    connect( alternate,
             &QPushButton::clicked,
@@ -184,7 +186,22 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
                   showOffline();
                }
             } );
-   connect( closeButton, &QPushButton::clicked, this, &QDialog::reject );
+   connect( secondary,
+            &QPushButton::clicked,
+            this,
+            [this]
+            {
+               if ( page != Page::Active )
+               {
+                  reject();
+                  return;
+               }
+               const QUrl url( site + "/register/?profile=1" );
+               if ( !QDesktopServices::openUrl( url ) )
+               {
+                  guidance->setText( tr( "To edit your profile, open %1" ).arg( url.toString() ) );
+               }
+            } );
    connect( primary,
             &QPushButton::clicked,
             this,
@@ -192,6 +209,9 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
             {
                switch ( page )
                {
+                  case Page::Active:
+                     accept();
+                     break;
                   case Page::Home:
                      online();
                      break;
@@ -242,15 +262,27 @@ void US_RegistrationDialog::reset()
    const bool expired = !end && ( US_Registration::current().status == US_Registration::Expired ||
                                   US_License_t::isValid( error ) == US_License_t::Expired );
    showStatus( end ? tr( "Registration active" ) : expired ? tr( "Registration expired" ) : tr( "UltraScan registration" ) );
-   setPage( Page::Home,
-            end       ? tr( "Manage" )
-            : expired ? tr( "Renew" )
-                      : tr( "Register" ),
-            end       ? tr( "Valid until %1" ).arg( deadline( end ) )
-            : expired ? tr( "Renew in your browser" )
-                      : tr( "Register in your browser" ),
-            end ? tr( "Renew online or choose Offline to import a file." )
-                : tr( "Verify your email to activate this computer.\nAlready have a file? Drop it here or choose Offline." ) );
+   if ( end > QDateTime::currentSecsSinceEpoch() + renewalWindow )
+   {
+      setPage( Page::Active,
+               tr( "Close" ),
+               tr( "Valid until %1" ).arg( deadline( end ) ),
+               tr( "This computer is registered. No further action is needed." ) );
+   }
+   else if ( end || expired )
+   {
+      setPage( Page::Home,
+               tr( "Renew" ),
+               end ? tr( "Valid until %1" ).arg( deadline( end ) ) : tr( "Renew in your browser" ),
+               tr( "Renew online or choose Offline to import a new file." ) );
+   }
+   else
+   {
+      setPage( Page::Home,
+               tr( "Register" ),
+               tr( "Register in your browser" ),
+               tr( "Verify your email to activate this computer.\nAlready have a file? Drop it here or choose Offline." ) );
+   }
    US_DialogControls::fitScrollableDialog( this, scroll );
 }
 
@@ -264,6 +296,7 @@ void US_RegistrationDialog::setPage( Page next, const QString& action, const QSt
    guidance->setText( message );
    help->setText( next == Page::Offline ? tr( "Back" ) : tr( "Help" ) );
    alternate->setText( next == Page::Offline ? tr( "Paste" ) : next == Page::Review ? tr( "Back" ) : tr( "Offline..." ) );
+   secondary->setText( next == Page::Active ? tr( "Edit profile" ) : dismissText );
    primary->setText( action );
    primary->setDefault( next != Page::Waiting );
    if ( next == Page::Waiting )
@@ -480,7 +513,7 @@ bool US_RegistrationDialog::allowStartup()
       return dialog.exec() == QDialog::Accepted;
    }
    const auto left = end - QDateTime::currentSecsSinceEpoch();
-   if ( left <= 30 * 86400 )
+   if ( left <= renewalWindow )
    {
       QTimer::singleShot(
          0,
