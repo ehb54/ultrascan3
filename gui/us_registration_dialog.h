@@ -17,7 +17,21 @@ class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
       void dropEvent( QDropEvent* ) override;
 
    private:
+      QPushButton* primary;
+      QPushButton* help;
+      QLabel*      logo;
+      QLabel*      heading;
+      enum class Page
+      {
+         Home,
+         Offline,
+         Waiting,
+         Review
+      };
+      Page                  page = Page::Home;
+      void                  setPage( Page, const QString&, const QString&, const QString& );
       void                  reset();
+      void                  showOffline();
       void                  showStatus( const QString& );
       void                  importFile( const QString& );
       void                  review( const QByteArray& );
@@ -27,11 +41,10 @@ class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
       void                  poll();
       void                  failedOnline();
       QLabel*               status;
-      QWidget*              choices;
-      QLabel*               summary;
+      QWidget*              offline;
+      QLabel*               guidance;
+      QPushButton*          alternate;
       QScrollArea*          scroll;
-      QPushButton*          apply;
-      QPushButton*          connectButton;
       QByteArray            pending;
       QByteArray            device;
       QTimer                timer;

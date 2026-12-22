@@ -106,14 +106,35 @@ int main( int argc, char** argv )
       previous.close();
       US_RegistrationDialog cancel( true );
       cancel.show();
-      action( &cancel, "Help and recovery" )->click();
+      app.processEvents();
+      int titleSize = 0, headingSize = 0, bodySize = 0;
+      for ( auto label : cancel.findChildren<QLabel*>() )
+      {
+         if ( label->text() == "UltraScan registration" )
+         {
+            titleSize = label->font().pointSize();
+         }
+         if ( label->text() == "Register in your browser" )
+         {
+            headingSize = label->font().pointSize();
+         }
+         if ( label->text().startsWith( "Verify your email" ) )
+         {
+            bodySize = label->font().pointSize();
+         }
+      }
+      check( titleSize > headingSize && headingSize > bodySize && bodySize > 0,
+             "title, heading and instructions have distinct type sizes" );
+
+      action( &cancel, "Help" )->click();
       auto help = cancel.findChild<QMessageBox*>();
       check( help && help->isVisible() && help->isModal(), "help opens a window-modal action notice" );
       auto details = help->detailedText();
       action( help, "Copy support details" )->click();
       check( !details.isEmpty() && app.clipboard()->text() == details && !details.contains( saved[8] ),
              "copy support details excludes registration email" );
-      action( &cancel, "Start over" )->click();
+      action( &cancel, "Offline..." )->click();
+      action( &cancel, "Back" )->click();
       action( &cancel, "Cancel" )->click();
    }
    check( preferences() == before, "open, restart and cancel preserve saved preferences" );
@@ -144,12 +165,26 @@ int main( int argc, char** argv )
                              std::exit( 4 );
                           }
                           panel->grab().save( path + "start.png" );
-                          action( panel, "Start over" )->click();
+                          check( action( panel, "Register" )->isDefault() && action( panel, "Offline..." )->isVisible(),
+                                 "initial view prioritizes online registration" );
+                          action( panel, "Offline..." )->click();
+                          app.processEvents();
+                          panel->grab().save( path + "offline.png" );
+                          action( panel, "Copy" )->click();
+                          check( app.clipboard()->text().endsWith( "/register/" ), "offline address copies" );
+                          app.clipboard()->setText( "bad input" );
+                          action( panel, "Paste" )->click();
+                          app.processEvents();
+                          panel->grab().save( path + "invalid.png" );
+                          check( action( panel, "Paste" )->isVisible(), "invalid paste keeps retry available" );
+                          action( panel, "Back" )->click();
+                          action( panel, "Offline..." )->click();
                           check( US_Settings::license() == saved, "restart preserves old settings" );
                           QApplication::clipboard()->setText( QString::fromLatin1( artifact ) );
-                          action( panel, "Paste registration" )->click();
+                          action( panel, "Paste" )->click();
+                          app.processEvents();
                           panel->grab().save( path + "ready.png" );
-                          action( panel, "Activate and continue" )->click();
+                          action( panel, "Activate" )->click();
                        } );
    check( US_RegistrationDialog::allowStartup(), "paste and continue without restart" );
    check( US_Registration::current().status == US_Registration::Valid, "offline readback" );
@@ -207,8 +242,9 @@ int main( int argc, char** argv )
       app.processEvents();
       form->grab().save( path + ( form == &oldForm ? "legacy-small.png" : "start-small.png" ) );
       auto area = form->findChild<QScrollArea*>();
-      check( area && area->verticalScrollBar()->maximum() > 0 && !area->horizontalScrollBar()->isVisible(),
-             "large type scrolls vertically on a small screen" );
+      check( area && ( form == &oldForm ? area->verticalScrollBar()->maximum() > 0 : area->verticalScrollBar()->maximum() == 0 ) &&
+                !area->horizontalScrollBar()->isVisible(),
+             "large type fits without horizontal scrolling and only legacy needs vertical scrolling" );
       bool fits = true;
       for ( auto button : form->findChildren<QPushButton*>() )
       {
@@ -220,19 +256,28 @@ int main( int argc, char** argv )
       check( fits, "large type button captions fit" );
       if ( form == &newForm )
       {
-         app.clipboard()->setText( QString::fromUtf8( renewed ) );
-         action( form, "Paste registration" )->click();
+         action( form, "Offline..." )->click();
          form->resize( 480, 320 );
          app.processEvents();
-         auto activate     = action( form, "Activate and continue" );
-         auto restart      = action( form, "Start over" );
+         form->grab().save( path + "offline-small.png" );
+         check( form->width() <= 480 && !area->horizontalScrollBar()->isVisible() && !area->verticalScrollBar()->isVisible(),
+                "offline actions fit small window" );
+         app.clipboard()->setText( QString::fromUtf8( renewed ) );
+         action( form, "Paste" )->click();
+         form->resize( 480, 320 );
+         app.processEvents();
+         auto activate     = action( form, "Activate" );
+         auto restart      = action( form, "Back" );
          auto cancelButton = action( form, "Cancel" );
          check( activate->isVisible() && form->width() <= 480 &&
                    activate->width() >= activate->fontMetrics().horizontalAdvance( activate->text() ) &&
                    restart->y() == cancelButton->y() && qAbs( restart->width() - cancelButton->width() ) <= 1 &&
-                   activate->geometry().bottom() < restart->y() && cancelButton->geometry().bottom() < form->height(),
+                   activate->y() == restart->y() && cancelButton->geometry().bottom() < form->height(),
                 "activation and shared footer fit at 480 pixels" );
          form->grab().save( path + "ready-small.png" );
+         restart->click();
+         check( activate->text() == "Manage" && action( form, "Offline..." )->isVisible(),
+                "start over returns to the main screen" );
       }
       form->close();
    }

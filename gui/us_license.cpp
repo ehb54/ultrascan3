@@ -21,13 +21,13 @@ US_License::US_License( QWidget* parent, Qt::WindowFlags flags ) : US_Widgets( f
    scroll->setWidget( body );
    outer->addWidget( scroll );
 
-   registrationStatus = US_DialogControls::statusLabel( us_banner( QString() ), tr( "Registration status" ) );
+   registrationStatus = US_DialogControls::statusLabel( us_banner( QString(), 4 ), tr( "Registration status" ) );
    layout->addWidget( registrationStatus );
    systemInfo = us_label( QString(), 0, QFont::Normal );
    systemInfo->setWordWrap( true );
    systemInfo->setTextFormat( Qt::PlainText );
    layout->addWidget( systemInfo );
-   layout->addWidget( us_banner( tr( "Registration details" ) ) );
+   layout->addWidget( us_banner( tr( "Registration details" ), 1 ) );
 
    auto form = new QFormLayout;
    form->setFieldGrowthPolicy( QFormLayout::AllNonFixedFieldsGrow );
