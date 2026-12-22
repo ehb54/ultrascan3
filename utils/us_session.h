@@ -145,7 +145,11 @@ class US_UTIL_EXTERN US_Session
       //! Unless Ignore is selected, another process can supply the unlock. Nothing this
       //! process accepts is written to the shared cache. For headless runs,
       //! so a scripted password never lands in the desktop's cache.
-      enum class DesktopUnlock { Allow, Ignore };
+      enum class DesktopUnlock
+      {
+         Allow,
+         Ignore
+      };
       void                     keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
 
       //! \brief Use these sources when unlock is needed but no dialog can be
