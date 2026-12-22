@@ -748,7 +748,7 @@ void US_Database::show_sign_in( const QString& name )
 void US_Database::use_sign_in()
 {
    const QStringList profile = form_entry();
-   security = US_Session::instance().securityProvider( profile );
+   security                  = US_Session::instance().securityProvider( profile );
    cb_sign_in->setToolTip( tr( "Effective sign-in method: %1" ).arg( US_Session::securityProviderName( profile ) ) );
    for ( QLineEdit* field : { le_password, le_investigator_pw } )
    {
@@ -863,8 +863,11 @@ bool US_Database::test_connect( )
       return false;
    }
    QString error;
-   const bool ok = security->testProfile( form_entry(), typed_here() ? le_password->text() : QString(),
-                                          typed_here() ? le_investigator_pw->text() : QString(), uuid, error );
+   const bool ok = security->testProfile( form_entry(),
+                                          typed_here() ? le_password->text() : QString(),
+                                          typed_here() ? le_investigator_pw->text() : QString(),
+                                          uuid,
+                                          error );
    if ( ok )
    {
       if ( uuid.isEmpty()  ||  uuid.length() != 36 )

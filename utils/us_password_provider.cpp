@@ -40,19 +40,22 @@ bool US_PasswordProvider::profileCredentials( const QStringList& profile, QStrin
    return read( Secret::Database, profile, database, error ) && read( Secret::Person, profile, person, error );
 }
 
-bool US_PasswordProvider::testProfile( const QStringList& profile, const QString& database, const QString& person,
-                                       QString& guid, QString& error )
+bool US_PasswordProvider::testProfile( const QStringList& profile,
+                                       const QString&     database,
+                                       const QString&     person,
+                                       QString&           guid,
+                                       QString&           error )
 {
    guid.clear();
-   QString dbPassword = database;
+   QString dbPassword   = database;
    QString userPassword = person;
    if ( !editable() && !profileCredentials( profile, dbPassword, userPassword, error ) )
    {
       return false;
    }
    US_DB2 db;
-   if ( !db.test_secure_connection( profile.value( 3 ), profile.value( 2 ), profile.value( 1 ),
-                                    dbPassword, profile.value( 6 ), userPassword, error ) )
+   if ( !db.test_secure_connection(
+           profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), dbPassword, profile.value( 6 ), userPassword, error ) )
    {
       return false;
    }
