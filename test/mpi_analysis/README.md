@@ -7,7 +7,7 @@ and compare the fitted models with stored baselines.
 
 | File | Purpose |
 |---|---|
-| `us_mpi_testdata.cpp` | Writes a simulated velocity dataset, a DMGA constraints model and a custom-grid model with the UltraScan writers (`US_DataIO::writeRawData`, `US_DataIO::writeEdits`, `US_Model::write`). Three species, 30 scans, 60 krpm, edited bottom at the stretched centerpiece bottom as `us_edit` writes it, noise σ = 0.004 from the seeded `US_Math2` generator. Options of `data`: `scans=<n>`, `interval=<s>` (seconds between scans, default 240), `nobottom` (edit without `<bottom>`), `tmst` (also write the timestate file set), `noise=<sigma>` and `species=<s>:<f/f0>:<c>[,...]` (another sample). |
+| `us_mpi_testdata.cpp` | Writes a simulated velocity dataset, a DMGA constraints model and a custom-grid model with the UltraScan writers (`US_DataIO::writeRawData`, `US_DataIO::writeEdits`, `US_Model::write`). Three species, 30 scans, 60 krpm, edited bottom at the stretched centerpiece bottom as `us_edit` writes it, noise σ = 0.004 from the seeded `US_Math2` generator. Options of `data`: `scans=<n>`, `interval=<s>` (seconds between scans, default 240), `nobottom` (edit without `<bottom>`), `tmst` (also write the timestate file set), `noise=<sigma>`, `species=<s>:<f/f0>:<c>[,...]` (another sample), `cosed` (a co-sedimenting buffer), `salt=<M>` (its salt concentration), `codiff` (a band-forming run with a salt layer which only diffuses) and `temp=<first>:<last>` (a scan temperature ramp; see below). |
 | `ga_truth_eval.py` | Scores GA fits of samples with known composition against the truth, for several seeds and builds (see below). |
 | `us_mpi_regression.py` | Builds the job archive (hpcrequest XML in the LIMS format), runs the case, reduces `analysis-results.tar` to a JSON summary and compares it with `baseline/<case>.json`. |
 | `test_us_mpi_jobconfig.cpp` | Unit tests (GoogleTest, no MPI) of `US_MPI_JobConfig`, the hpcrequest XML reader. |
@@ -122,7 +122,65 @@ documents is still to come: it is reported as XFAIL while it fails and as
 an error (XPASS) once it passes, so that the marker gets removed with the
 fix.
 
+## Co-sedimenting buffer (salt) jobs
+
+A job names the salts which sediment while the sample does as
+`<cosedcomponent>` children of the dataset's `<buffer>`:
+
+```xml
+<buffer density="0.998234" viscosity="1.00194" compress="0" manual="0">
+  <cosedcomponent id="1" name="CsCl" overlay="0" conc="1.0" s="1.2" D="10.0"
+                  vbar="0.251" dens="0.998234 0 0.12 0 0 0"
+                  visc="1.00194 0 0.05 0 0 0"/>
+</buffer>
+```
+
+| Attribute | Meaning |
+|---|---|
+| `id` | component ID |
+| `guid` or `GUID` | component GUID (optional) |
+| `name` | component name (required) |
+| `overlay` | flag:  the component is in the overlaying solution |
+| `conc` | concentration in mol/L |
+| `s` | sedimentation coefficient in Svedberg (10⁻¹³ s) |
+| `D` | diffusion coefficient in 10⁻⁶ cm²/s |
+| `vbar` | partial specific volume in cm³/g |
+| `dens`, `visc` | six coefficients each of density (g/cm³) and viscosity (mPa·s) over the concentration c |
+
+The coefficients are those of c0 + c1·√c + c2·c + c3·c² + c4·c³ + c5·c⁴.  c0
+is the value of the solvent; a sedimenting component adds only the c1 to c5
+terms to the density and viscosity of the buffer.
+
+A dataset with such components is always simulated with ASTFVM on the moving
+grid, whatever the job asks for.  The run log says
+`forcing ASTFVM + MOVING mesh` only when this changes the job's grids:  a job
+which already specifies them (the dataset entries `<radial_grid value="4"/>`
+for ASTFVM and `<time_grid value="1"/>` for the moving grid) runs without the
+message.  `us_mpi_analysis` refuses the job for the GA
+and DMGA methods, and when the buffer has a nonzero or non-finite
+compressibility, given as `<buffer compress>` or as the dataset's `<compress>`
+element, in any order.
+
+`us_mpi_testdata data ... cosed` simulates such a dataset, with the CsCl of
+the example (`salt=<M>`:  another concentration).  `codiff` instead simulates
+a band-forming run with that salt as a lower layer which only diffuses, and
+`temp=<first>:<last>` ramps the scan temperatures.  The job files of the regression script take the components from
+the dataset (or case) entry `cosed_components`.  These input cases use it:
+
+| Case | Input | Expected |
+|---|---|---|
+| `feature_2dsa_cosed_salt` | 2DSA of a dataset with CsCl | forced mesh; RMSD and mean s of the true sample, which a fit without the salt misses |
+| `feature_2dsa_cosed_meniscus` | the same with a meniscus fit (3 points) | good fits; the co-sedimentation data are built 4 to 8 times, not for every job |
+| `feature_2dsa_cosed_composite_mc` | composite Monte Carlo of a dataset without and one with salt | combined variance of the second triple as when it is fitted alone |
+| `feature_2dsa_global_cosed_unequal` | global fit of two salt datasets with different salt concentrations, which cannot share a table | good fits; each dataset's table is built once per rank, not in every simulation |
+| `feature_2dsa_global_codiff_ramps` | global fit of a warming and a cooling band-forming run with a diffusing-only salt layer, without noise | each dataset fits as well as when simulated alone, with the gradient of its own temperatures |
+| `feature_2dsa_composite_mc_variance` | the same without any salt | the same |
+
 ## Unit tests
+
+`test_us_mpi_regression.py` (ctest `mpi_analysis_regression_script`, no MPI
+run) tests the comparisons of the regression script:  NaN, infinite and
+negative variances agree with nothing.
 
 ```bash
 cmake --build build --target test_us_mpi_jobconfig

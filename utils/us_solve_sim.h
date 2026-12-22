@@ -64,6 +64,13 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
 
             int               solute_type;        //!< Solute type (0,1,2)
             bool              manual;             //!< visc.,dens. manual
+
+            // For ASTFVM:  used in place of the objects given to
+            //  calc_residuals().  Not owned and never deleted here:  who sets
+            //  them keeps the objects alive for as long as a calculation uses
+            //  this data set (or a copy of it) and resets them
+            US_Math_BF::Band_Forming_Gradient* bfg = nullptr; //!< Own band-forming gradient
+            US_LammAstfvm::CosedData*          csD = nullptr; //!< Own co-sedimentation data
     };
 
     //! Class for communicating simulation
@@ -204,6 +211,7 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     //! \param NSave          Optional pointer for saving norm vector
     //! \param bfg            Optional prebuilt band-forming gradient for ASTFVM
     //! \param csD            Optional prebuilt co-sedimenting data for ASTFVM
+    //!                       (bfg and csD serve the data sets without their own)
     //!
     //! With debug text "SimFloatNNLS=on" (see float_nnls) A, B and the
     //! concentrations are floats and the NNLS is the float one;  sim_data,

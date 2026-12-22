@@ -1593,8 +1593,12 @@ double US_MPI_Analysis::alpha_scan()
 
          US_SolveSim* solvesim = new US_SolveSim( data_sets, 0, false );
 
-         solvesim->calc_residuals( current_dataset, datasets_to_process,
-               sim_vals, true, &sv_nnls_a, &sv_nnls_b );
+         solve_residuals( *solvesim, current_dataset, datasets_to_process, sim_vals, true, &sv_nnls_a, &sv_nnls_b );
+         if ( solvesim->solve_failed() )
+         {
+            abort( "ASTFVM simulation failed during PCSA alpha scan (check buffer components, band_volume, centerpiece geometry, "
+                   "and model associations)" );
+         }
 
          v_vari             = sim_vals.variance;
          v_xnsq             = sim_vals.xnormsq;

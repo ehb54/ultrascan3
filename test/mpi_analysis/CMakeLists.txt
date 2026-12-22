@@ -55,6 +55,13 @@ if(NOT Python3_Interpreter_FOUND)
     return()
 endif()
 
+# Unit tests of the result comparisons (no MPI)
+add_test(NAME mpi_analysis_regression_script
+    COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_us_mpi_regression.py)
+set_tests_properties(mpi_analysis_regression_script PROPERTIES
+    LABELS gtest-unit-mpi_analysis
+    TIMEOUT 60)
+
 set(US_MPI_CASES
     2dsa_basic
     2dsa_refine
@@ -159,6 +166,12 @@ set(US_MPI_INPUT_CASES
     feature_no_early_stop
     feature_invalid_soft
     feature_invalid_step
+    feature_2dsa_composite_mc_variance
+    feature_2dsa_cosed_salt
+    feature_2dsa_cosed_meniscus
+    feature_2dsa_cosed_composite_mc
+    feature_2dsa_global_codiff_ramps
+    feature_2dsa_global_cosed_unequal
 )
 
 foreach(case ${US_MPI_CASES} ${US_MPI_INPUT_CASES})

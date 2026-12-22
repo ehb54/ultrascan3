@@ -8,7 +8,9 @@
 
 #include "us_dataIO.h"
 #include "us_dmga_constr.h"
+#include "us_lamm_astfvm.h"
 #include "us_math2.h"
+#include "us_math_bf.h"
 #include "us_model.h"
 #include "us_mpi_jobconfig.h"
 #include "us_mpi_sim_cache.h"
@@ -17,6 +19,9 @@
 #include "us_simparms.h"
 #include "us_solve_sim.h"
 #include "us_vector.h"
+
+#include <memory>
+#include <vector>
 
 #define SIMULATION       US_SolveSim::Simulation
 #define DATASET          US_SolveSim::DataSet
@@ -38,12 +43,13 @@ class US_MPI_Analysis : public QObject
         //! \param argc Argument count
         //! \param argv Argument vector
         US_MPI_Analysis(int argc, QStringList& argv);
+        ~US_MPI_Analysis() override;
 
-    public slots:
-                //! \brief Start the analysis process
-                void start(void);
+     public slots:
+        //! \brief Start the analysis process
+        void start();
 
-    private:
+     private:
         //! \enum attr_type
         //! \brief Enumeration for attribute types
         enum attr_type { ATTR_S, ATTR_K, ATTR_W, ATTR_V, ATTR_D, ATTR_F };
@@ -198,6 +204,19 @@ class US_MPI_Analysis : public QObject
         QDateTime startTime;                //!< Start time
 
         QList< DATASET* > data_sets;        //!< List of datasets
+
+        //! \brief A cached band-forming gradient and the scans it was built for
+        struct CachedBfg
+        {
+              US_Math_BF::Band_Forming_Gradient bfg;        //!< The gradient
+              QVector<double>                   scan_temps; //!< Temperature of each scan
+              QVector<double>                   scan_times; //!< Time of each scan
+        };
+
+        std::vector<std::unique_ptr<CachedBfg>> data_sets_bfgs; //!< Cached gradients, least recently used first
+        std::vector<std::unique_ptr<US_LammAstfvm::CosedData>>
+            data_sets_csDs;        //!< Cached co-sedimentation data, least recently used first
+        int max_cached_tables = 8; //!< Entries of each cache:  at least the data sets of one solve
 
         //! \class MPI_Job
         //! \brief Class representing an MPI job.
@@ -451,6 +470,12 @@ class US_MPI_Analysis : public QObject
         void                   prepare_timestates( int, int, int );
         static QString         timestate_path( const QString&, const QString& );
         void                   prepare_speed_steps( bool );
+        void                   calculate_cosed();
+        void                   free_cosed_data();
+        US_Math_BF::Band_Forming_Gradient* bfg_for( int );
+        US_LammAstfvm::CosedData*          cosed_data_for( int );
+        US_LammAstfvm::CosedData*          cached_cosed_data( int );
+        US_LammAstfvm::CosedData*          keep_cosed_data( std::unique_ptr<US_LammAstfvm::CosedData>, int );
         void                   check_grid_size( void );
         void                   choose_groups( void );
         void                   read_job_config( const QString& );
@@ -530,12 +555,20 @@ class US_MPI_Analysis : public QObject
                                      QVector< int >& );
         void     update_outputs    ( bool = false );
         US_Model::AnalysisType model_type( const QString& );
-        double   rmsd_combined_mc_models ( US_Model& );
+        int                                dataset_index_for_mc_model( const US_Model&, const QString&, const QString& ) const;
+        double                             rmsd_combined_mc_models( US_Model&, int );
 
         // Worker
         void     _2dsa_worker      ( void );
 
         void     calc_residuals     ( int, int, SIMULATION& );
+        void                               solve_residuals( US_SolveSim&,
+                                                            int,
+                                                            int,
+                                                            SIMULATION&,
+                                                            bool             = false,
+                                                            QVector<double>* = nullptr,
+                                                            QVector<double>* = nullptr );
         void                   seed_deme_random( void );
         void                   calc_fitness_residuals( int, int, SIMULATION& );
         void                   debug_residuals( int, int, SIMULATION&, QVector<US_Solute>& );

@@ -44,8 +44,24 @@ BASELINE_DIR = HERE / "baseline"
 # Dataset descriptors: (runID, cell, noise seed, concentration scale) and
 # optionally a dict of us_mpi_testdata options ("scans": scan count,
 # "nobottom": edit without <bottom>, "noise": noise sigma, "species": list
-# of (s in S, f/f0, concentration) replacing the default sample).  The experiment constants live in
+# of (s in S, f/f0, concentration) replacing the default sample, "cosed":
+# simulate in a co-sedimenting buffer) and of job entries of the dataset
+# ("cosed_components": <cosedcomponent> attributes of its buffer,
+# "band_volume"; also accepted per case).  The experiment constants live in
 # us_mpi_testdata.cpp.
+
+# The CsCl salt of us_mpi_testdata's "cosed" buffer, as a LIMS job gives it:
+# s in S, D in 1e-6 cm^2/s
+CSCL = {"id": "1", "name": "CsCl", "overlay": "0", "conc": "1.0",
+        "s": "1.2", "D": "10.0", "vbar": "0.251",
+        "dens": "0.998234 0 0.12 0 0 0", "visc": "1.00194 0 0.05 0 0 0"}
+SALT = {"cosed": True, "cosed_components": [CSCL]}
+# The same CsCl as a lower layer which only diffuses, in a band-forming run
+# ("codiff"), with scan temperatures ramped from and to "temp"
+CSCL_CODIFF = dict(CSCL, s="0.0")
+CODIFF = {"codiff": True, "cosed_components": [CSCL_CODIFF],
+          "band_volume": "0.015"}
+
 DS_A = ("regA", 1, 11, 1.0)
 DS_B = ("regA", 2, 23, 0.6)
 # 31 x 185 points:  an odd number of Monte Carlo deviates per iteration
@@ -55,6 +71,15 @@ DS_NOBOTTOM = ("regA", 1, 11, 1.0, {"nobottom": True})
 DS_B_OFTEN = ("regA", 2, 23, 0.6, {"interval": 150})
 DS_A_DILUTE = ("regA", 1, 11, 0.5)
 DS_B_DILUTE = ("regA", 2, 23, 0.5)
+DS_SALT = ("regS", 1, 31, 1.0, SALT)
+DS_B_SALT = ("regA", 2, 23, 0.6, SALT)
+# A second salt run with less salt:  it cannot share DS_SALT's table
+DS_SALT_LESS = ("regS", 2, 37, 1.0,
+                dict(SALT, salt=0.8, cosed_components=[dict(CSCL, conc="0.8")]))
+# A warming and a cooling run with the same mean temperature and scan times
+RAMP = dict(CODIFF, noise=0.0, species=[(5.0, 1.4, 0.5)])
+DS_WARM = ("regT", 1, 41, 1.0, dict(RAMP, temp=(15, 25)))
+DS_COOL = ("regT", 2, 41, 1.0, dict(RAMP, temp=(25, 15)))
 
 GRID_2DSA = {
     "s_min": "1.0", "s_max": "10.0",
@@ -370,6 +395,11 @@ def input_case(base, **changes):
 #   log_absent  regex the run log must not match
 #   log_max     {regex with a number group: limit}; each match must not exceed it
 #   log_min     {regex with a number group: limit}; each match must reach it
+#   log_count_between  {regex: (lo, hi)}; from lo to hi matches
+#   s_mean_range  (lo, hi) in S:  every model's signal-weighted mean s
+#   mc_variance_vs_ref  (triple, REF_CASES name, rel. tol.):  the variance
+#               of the triple's combined Monte Carlo model in
+#               analysis_files.txt must agree with the reference run's
 #   rmsd_below  the fit RMSD must be below this value
 #   rmsd_above  the fit RMSD must be above this value
 #   within      boxes (s_min, s_max, f/f0_min, f/f0_max; s in S): every solute
@@ -498,6 +528,24 @@ INPUT_CASES = {
     "input_unknown_key": input_case(
         "2dsa_basic", params=lambda p: dict(p, s_mx="10.0"),
         expect={"same_as": "2dsa_basic", "log": r"[Uu]nknown parameter.*s_mx"}),
+}
+
+# A compact grid for co-sedimenting buffers, whose ASTFVM simulations take
+# much longer
+GRID_SALT = dict(GRID_2DSA, s_grid_points="18", ff0_grid_points="6",
+                 uniform_grid="2")
+
+# Runs which only serve as the reference of an input case; they have no
+# baseline, so "check all" and "update all" do not select them
+REF_CASES = {
+    "2dsa_mc_b": {
+        "method": "2DSA", "datasets": [DS_B], "np": 2,
+        "params": dict(GRID_2DSA, mc_iterations="3"),
+    },
+    "2dsa_mc_b_salt": {
+        "method": "2DSA", "datasets": [DS_B_SALT], "np": 2,
+        "params": dict(GRID_SALT, mc_iterations="3"),
+    },
 }
 
 # GA features.  One worker (np 2) makes a GA reproducible on one platform, so
@@ -687,6 +735,58 @@ FEATURE_CASES = {
     "feature_invalid_step": input_case(
         "ga_np2", params=dict(GA_PARAMS, debug_text="s_step=-1"),
         expect={"abort": "s_step"}),
+    # The combined Monte Carlo model of a composite job is scored against its
+    #  own data set, not the first one
+    "feature_2dsa_composite_mc_variance": input_case(
+        "2dsa_composite_mc", timeout=540,
+        expect={"finite": True,
+                "mc_variance_vs_ref": ("2A260", "2dsa_mc_b", 0.2)}),
+    # A co-sedimenting salt:  forced onto the ASTFVM moving mesh, and the fit
+    #  finds the sample (mean s 4.76 S, noise 0.004) only with the salt taken
+    #  into account.  One NNLS over this grid gives RMSD 0.0040 and mean s
+    #  4.77 S with the salt, 0.040 and 3.18 S without it
+    "feature_2dsa_cosed_salt": input_case(
+        "2dsa_basic", datasets=[DS_SALT], params=dict(GRID_SALT),
+        debug_log=True, timeout=540,
+        expect={"finite": True, "rmsd_below": 0.006,
+                "s_mean_range": (4.5, 5.0),
+                "log": r"forcing ASTFVM \+ MOVING mesh"}),
+    # The co-sedimentation data are built once per meniscus point and rank,
+    #  not for every job
+    "feature_2dsa_cosed_meniscus": input_case(
+        "2dsa_meniscus", datasets=[DS_SALT],
+        params=dict(GRID_SALT, meniscus_points="3", meniscus_range="0.04",
+                    fit_mb_select="1", debug_level="1"),
+        debug_log=True, timeout=540,
+        # 0.02 cm off the true meniscus:  RMSD 0.013 and 4.5 to 5.0 S with
+        #  the salt, 0.04 and 3.0 to 3.4 S without it
+        expect={"finite": True, "rmsd_below": 0.02, "s_mean_range": (4.3, 5.2),
+                "log_count_between": {r"CosedData built for dataset": (4, 8)}}),
+    # As feature_2dsa_composite_mc_variance with a salt in the second data set
+    "feature_2dsa_cosed_composite_mc": input_case(
+        "2dsa_composite_mc", datasets=[DS_A, DS_B_SALT],
+        params=dict(GRID_SALT, mc_iterations="3"), timeout=540,
+        expect={"finite": True,
+                "mc_variance_vs_ref": ("2A260", "2dsa_mc_b_salt", 0.2)}),
+    # A global fit gives each data set the gradient of its own temperature
+    #  history.  Without noise, the warming and the cooling run alone fit with
+    #  RMSD 1.0e-6, in the global fit too;  with the first one's gradient for
+    #  both, the global fit gives 3e-4 and 5e-4
+    "feature_2dsa_global_codiff_ramps": input_case(
+        "2dsa_global", datasets=[DS_WARM, DS_COOL], timeout=540,
+        params=dict(GRID_2DSA, s_min="4.0", s_max="6.0", s_grid_points="3",
+                    ff0_min="1.2", ff0_max="1.6", ff0_grid_points="3",
+                    uniform_grid="1"),
+        expect={"finite": True, "rmsd_below": 1.0e-5}),
+    # A global fit of data sets which cannot share a salt table builds each
+    #  one's once per rank, not in every simulation.  "RSA:calc: ss size" is
+    #  logged by each ASTFEM solve, here one per table (one salt) built
+    "feature_2dsa_global_cosed_unequal": input_case(
+        "2dsa_global", datasets=[DS_SALT, DS_SALT_LESS], timeout=540,
+        params=dict(GRID_SALT, debug_level="1"), debug_log=True,
+        expect={"finite": True, "rmsd_below": 0.006,
+                "s_mean_range": (4.5, 5.0),
+                "log_count_between": {r"RSA:calc: ss size": (4, 4)}}),
 }
 INPUT_CASES.update(FEATURE_CASES)
 
@@ -740,7 +840,8 @@ def job_xml(name, case):
     for (xmin, xmax, ymin, ymax) in case.get("buckets", []):
         sub(params, "bucket", s_min=xmin, s_max=xmax, ff0_min=ymin, ff0_max=ymax)
 
-    for (run_id, cell, _seed, scale, *_opts) in case["datasets"]:
+    for (run_id, cell, _seed, scale, *opts) in case["datasets"]:
+        opts = opts[0] if opts else {}
         triple = "RI.%d.A.260" % cell
         dset = sub(root, "dataset")
         files = sub(dset, "files")
@@ -750,12 +851,15 @@ def job_xml(name, case):
             # As in LIMS jobs; "missing": listed, but not in the archive
             sub(files, "timestate", filename="%s.time_state.tmst" % run_id)
         solution = sub(dset, "solution")
-        sub(solution, "buffer", density="0.998234", viscosity="1.00194",
-            compress="0", manual="0")
+        buffer = sub(solution, "buffer", density="0.998234", viscosity="1.00194",
+                     compress="0", manual="0")
+        for comp in opts.get("cosed_components", case.get("cosed_components", [])):
+            sub(buffer, "cosedcomponent", **comp)
         sub(solution, "analyte", mw="50000", vbar20="0.72", amount="1",
             type="Protein")
         # Without band_volume the default (0.015) makes a band-forming run
-        sub(dset, "band_volume", value="0.0")
+        sub(dset, "band_volume",
+            value=opts.get("band_volume", case.get("band_volume", "0.0")))
         sub(dset, "rotor_stretch", value=case.get("rotor_stretch", "0 1e-12"))
         sub(dset, "centerpiece_bottom", value=case.get("centerpiece_bottom", "7.2"))
         sub(dset, "centerpiece_shape", value="standard")
@@ -779,6 +883,10 @@ def build_archive(name, case, testdata, casedir):
         extra += ["nobottom"] if opts.get("nobottom") else []
         extra += ["tmst"] if case.get("timestate") == "given" else []
         extra += ["noise=%g" % opts["noise"]] if "noise" in opts else []
+        extra += ["cosed"] if opts.get("cosed") else []
+        extra += ["codiff"] if opts.get("codiff") else []
+        extra += ["salt=%g" % opts["salt"]] if "salt" in opts else []
+        extra += ["temp=%g:%g" % opts["temp"]] if "temp" in opts else []
         if "species" in opts:
             extra += ["species=" + ",".join("%g:%g:%g" % sp
                                             for sp in opts["species"])]
@@ -991,6 +1099,31 @@ def job_statistics(results):
     return {}
 
 
+def analysis_file_variances(results):
+    """The variances analysis_files.txt lists:  {file name: (triple, variance)}."""
+    variances = {}
+    with tarfile.open(results) as tar:
+        for member in tar.getmembers():
+            if os.path.basename(member.name) != "analysis_files.txt":
+                continue
+            text = tar.extractfile(member).read().decode("utf-8", errors="replace")
+            for line in text.splitlines():
+                fname, *fields = line.split(";")
+                values = dict(f.split("=", 1) for f in fields if "=" in f)
+                if "variance" in values:
+                    # run is "Run: <number> <triple>"
+                    triple = (values.get("run", "").split() or [""])[-1]
+                    variances[fname] = (triple, float(values["variance"]))
+    return variances
+
+
+def combined_mc_variance(results, triple):
+    """The variance of the triple's combined Monte Carlo model, or None."""
+    found = [variance for fname, (name, variance) in analysis_file_variances(results).items()
+             if name == triple and ".mcN" in fname]
+    return found[0] if len(found) == 1 else None
+
+
 # ---------------------------------------------------------------------------
 # Comparison
 # ---------------------------------------------------------------------------
@@ -1081,17 +1214,33 @@ def in_boxes(solute, boxes):
                for (xmin, xmax, ymin, ymax) in boxes)
 
 
+def variances_agree(got, want, tol):
+    """Whether two variances agree within tol, relative to want.  A NaN,
+    infinite or negative variance agrees with nothing."""
+    if not all(math.isfinite(v) and v >= 0 for v in (got, want)):
+        return False
+    return abs(got - want) <= tol * want
+
+
 def check_fit(summary, expect):
     """Check the fitted models against the rmsd and solute limits of a case."""
     errors = []
     for fname, models in summary["models"].items():
         for model in models:
-            if "rmsd_below" in expect and model["rmsd"] >= expect["rmsd_below"]:
+            # (a negative rmsd stands for a negative variance, see
+            #  summarize_model;  NaN fails every comparison)
+            if "rmsd_below" in expect and not 0 <= model["rmsd"] < expect["rmsd_below"]:
                 errors.append("%s: rmsd %.6g not below %g"
                               % (fname, model["rmsd"], expect["rmsd_below"]))
             if "rmsd_above" in expect and model["rmsd"] <= expect["rmsd_above"]:
                 errors.append("%s: rmsd %.6g not above %g"
                               % (fname, model["rmsd"], expect["rmsd_above"]))
+            if "s_mean_range" in expect:
+                low, high = expect["s_mean_range"]
+                s_mean = model["moments"].get("s_mean", math.nan) * 1.0e13  # S
+                if not low <= s_mean <= high:
+                    errors.append("%s: mean s %.4g S not in %g to %g S"
+                                  % (fname, s_mean, low, high))
             if "within" in expect:
                 errors += ["%s: solute s %.4g S, f/f0 %.4g outside the limits"
                            % (fname, sol[0] * 1.0e13, sol[1])
@@ -1103,7 +1252,7 @@ def check_fit(summary, expect):
     return errors
 
 
-def check_input_case(name, case, args, reference):
+def check_input_case(name, case, args, reference, reference_results):
     """Run an input case; return a list of errors (empty if it passed)."""
     case = dict(case, timeout=min(args.timeout, case.get("timeout", INPUT_TIMEOUT)))
     expect = case["expect"]
@@ -1139,6 +1288,11 @@ def check_input_case(name, case, args, reference):
         values = [float(v) for v in re.findall(pattern, text)]
         if not values or min(values) < limit:
             errors.append("log /%s/: %s below %g" % (pattern, values, limit))
+    for pattern, (low, high) in expect.get("log_count_between", {}).items():
+        count = len(re.findall(pattern, text))
+        if not low <= count <= high:
+            errors.append("log /%s/: %d matches, not %d to %d"
+                          % (pattern, count, low, high))
     if "log_distinct" in expect:
         pattern, count = expect["log_distinct"]
         values = re.findall(pattern, text)
@@ -1185,6 +1339,16 @@ def check_input_case(name, case, args, reference):
     if "loose_vs" in expect:
         errors += compare(name, reference(expect["loose_vs"]), summary,
                           dict(DEFAULT_TOL, **LOOSE))
+    if "mc_variance_vs_ref" in expect:
+        triple, ref, tol = expect["mc_variance_vs_ref"]
+        got = combined_mc_variance(results, triple)
+        want = combined_mc_variance(reference_results(ref), triple)
+        if got is None or want is None:
+            errors.append("no single combined Monte Carlo variance of %s: %s, %s %s"
+                          % (triple, got, ref, want))
+        elif not variances_agree(got, want, tol):
+            errors.append("combined Monte Carlo variance of %s %.6g, %s gives %.6g"
+                          % (triple, got, ref, want))
     return errors
 
 
@@ -1239,13 +1403,28 @@ def main():
                                        CASES.get(ref) or INPUT_CASES[ref], args)
         return references[ref]
 
+    reference_archives = {}
+
+    def reference_results(ref):
+        # Result archive of a REF_CASES run, run once
+        if ref not in reference_archives:
+            run = ref + "_ref"
+            status, text, results = run_job(run, REF_CASES[ref], args)
+            if status != 0 or not results.exists():
+                tail = "\n".join(text.splitlines()[-30:])
+                raise RuntimeError("%s: us_mpi_analysis failed (exit %s)\n%s"
+                                   % (run, status, tail))
+            reference_archives[ref] = results
+        return reference_archives[ref]
+
     failed = 0
     for name in names:
         if name in INPUT_CASES:
             if args.command == "update":
                 continue    # Input cases have no baseline
             case = INPUT_CASES[name]
-            errors = check_input_case(name, case, args, reference)
+            errors = check_input_case(name, case, args, reference,
+                                      reference_results)
             pending = case.get("pending")
             if errors and pending:
                 print("%s: XFAIL (pending %s)" % (name, pending))
