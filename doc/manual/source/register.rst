@@ -8,6 +8,39 @@ Registration / License Update Panel
 .. contents:: Index
   :local: 
 
+Register or renew online
+========================
+
+If you see **Register online**, open the website and verify your email.
+On the website choose **Get registration** or retrieve an existing registration.
+To send it to this computer, enter the code shown in UltraScan and approve only
+the computer where you started registration. Leave UltraScan open while waiting.
+
+Offline computers
+=================
+
+Open https://ultrascan.aucsolutions.com/register/ on any connected device.
+Download **UltraScan.license**, transfer it using an approved method and choose
+**Import registration file** on the analysis computer. You can also drop the file
+onto the window or use **Paste registration**. Check the expiration date and
+select **Activate and continue**. The file is private. Do not include it in a
+support request.
+
+Recovery and renewal
+====================
+
+**Start over** discards the current attempt. A rejected file does not replace
+your working registration. If you lose the file, verify your email and download
+another copy. This keeps the same expiration. Use **Renew** during the final
+30 days or after expiration and import the new file on each offline computer.
+Use **Manage online** to edit your profile. Sign out on shared computers.
+An older installation continues to use its own registration.
+
+Legacy registration panel
+=========================
+
+If your version displays the contact form, follow the legacy instructions below.
+
 The registration control panel allows Ultrascan-III registration or update of a license. The contact fields should be filled out completely and then the Update / Renew button clicked. 
 If you are registering for the first time, you will be sent an e-mail with instructions for completing the registration process. If you are simply updating information, the process is complete after Update / Renew. 
 

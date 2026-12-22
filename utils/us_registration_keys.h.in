@@ -1,0 +1,4 @@
+// Generated from the installation's public registration key list.
+static const QMap<QByteArray, QByteArray> registrationKeys = {
+@US3_REGISTRATION_ENTRIES@
+};

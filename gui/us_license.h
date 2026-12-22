@@ -2,9 +2,10 @@
 #ifndef US_LICENSE_H
 #define US_LICENSE_H
 
-#include "us_widgets.h"
-#include "us_help.h"
 #include "us_extern.h"
+#include "us_help.h"
+#include "us_registration_dialog.h"
+#include "us_widgets.h"
 
 //! \brief Manage a user's UltraScan license.
 
@@ -53,6 +54,7 @@ class US_GUI_EXTERN US_License : public US_Widgets
     QPushButton* pb_request;
     QPushButton* pb_import;
 
+    QStringList   pendingRequest;
     QString firstname;
     QString lastname;
     QString institution;
@@ -102,6 +104,9 @@ class US_GUI_EXTERN US_License : public US_Widgets
     void          request( void );
     QString       form_data( void ) const;
     bool          save( void );
+
+ signals:
+    void registrationSaved();
 
  private slots:
     void help              ( void );

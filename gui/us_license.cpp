@@ -431,7 +431,7 @@ void US_License::update( void )
   }
 
   // If the email address has changed, just do a normal request.
-  QStringList license = US_Settings::license();
+  QStringList license = pendingRequest.isEmpty() ? US_Settings::license() : pendingRequest;
 
   if ( license.size() > 8 )
   {
@@ -482,7 +482,7 @@ void US_License::update_response( const QString& response )
   // the request again.  Otherwise every later attempt with this address
   // would end here.  The size is tested directly, because isValid() reports
   // a pending record from another platform or OS as BadPlatform or BadOS.
-  if ( error == 5 && US_Settings::license().size() == 12 )
+  if ( error == 5 && ( !pendingRequest.isEmpty() || US_Settings::license().size() == 12 ) )
   {
      request();
      return;
@@ -499,6 +499,7 @@ void US_License::update_response( const QString& response )
     {
       pb_update->setText( "Update / Renew" );
       update_screen();
+      emit registrationSaved();
     }
 
     // After registration, ensure basic user directories are created
@@ -522,12 +523,12 @@ void US_License::request( void )
    platform = titleCase( PLATFORM );
    os       = titleCase( OS );
 
-   // Save partial request
+   // A failed POST must never replace a usable license.
    QStringList license;
    license << lastname << firstname << institution << address << city << state << zip << phone << email << platform.toLower()
            << os.toLower() << version;
 
-   US_Settings::set_license( license );
+   pendingRequest = license;
 
    // Send request
    //qDebug() << "sending: " << form_data();
@@ -623,6 +624,7 @@ bool US_License::save( void )
 
     case US_License_t::OK:
       US_Settings::set_license( license );
+      pendingRequest.clear();
       message        = tr( "Success.\n"
           "The registration has been saved successfully." );
       isOK           = true;
