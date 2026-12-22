@@ -401,9 +401,9 @@ QString US_Session::securityProviderName( const QStringList& profile )
 
 QString US_Session::profileConfigurationError( const QStringList& profile )
 {
-   const QString selected = profile.value( 10 );
+   const QString selected  = profile.value( 10 );
    const QString effective = securityProviderName( profile );
-   const auto names = US_SecurityRegistry::names();
+   const auto    names     = US_SecurityRegistry::names();
    if ( !selected.isEmpty() && !names.contains( selected ) )
    {
       return QObject::tr( "Select a supported sign-in method for this profile." );
