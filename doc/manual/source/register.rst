@@ -5,6 +5,7 @@ Choose **Help → Manage Registration** to check when your registration expires,
 renew it or activate another computer. Older versions list this command under
 **Utilities → License Manager**. UltraScan prompts you at startup if it cannot
 find a valid registration. If your registration is active, choose **Close**.
+Under **License Status**, check your platform, expiration date and UltraScan III version.
 **Update / Renew** appears when 30 days or fewer remain and after expiration.
 
 Choose **Help → User Manual** or press **F1** for the installed manual.

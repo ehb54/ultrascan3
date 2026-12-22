@@ -1,5 +1,6 @@
 //! \file us_registration_dialog.cpp
 #include "us_registration_dialog.h"
+#include "us_defines.h"
 #include "us_dialog_controls.h"
 #include "us_help.h"
 #include "us_license.h"
@@ -63,10 +64,11 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    content->setContentsMargins( 0, 0, 0, 0 );
    status = US_DialogControls::statusLabel( us_banner( QString(), 4 ), tr( "Registration status" ) );
    content->addWidget( status );
-   auto intro = new QHBoxLayout;
+   introPanel = new QWidget;
+   content->addWidget( introPanel );
+   auto intro = new QHBoxLayout( introPanel );
    intro->setContentsMargins( 6, 8, 6, 8 );
    intro->setSpacing( 14 );
-   content->addLayout( intro );
    logo = new QLabel;
    logo->setPixmap( windowIcon().pixmap( 48, 48 ) );
    intro->addWidget( logo );
@@ -156,6 +158,32 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
                                         Qt::WindowModal,
                                         info );
             } );
+   licenseStatus = new QWidget;
+   auto details  = new QGridLayout( licenseStatus );
+   details->setContentsMargins( 0, 0, 0, 0 );
+   details->setVerticalSpacing( 2 );
+   details->setColumnStretch( 1, 1 );
+   licenseHeading = us_banner( tr( "License Status" ), 1 );
+   details->addWidget( licenseHeading, 0, 0, 1, 2 );
+   auto field = [this, details]( int row, const QString& label, const QString& value )
+   {
+      auto key  = us_label( label, 0, QFont::Bold );
+      auto text = us_textlabel( value, 0, QFont::Normal );
+      text->setTextFormat( Qt::PlainText );
+      text->setWordWrap( true );
+      text->setTextInteractionFlags( Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard );
+      text->setAccessibleName( label );
+      details->addWidget( key, row, 0 );
+      details->addWidget( text, row, 1 );
+      return text;
+   };
+   field( 1,
+          tr( "Platform / OS:" ),
+          QSysInfo::currentCpuArchitecture() + " / " + QSysInfo::prettyProductName().section( ' ', 0, 0 ) + " " +
+             QSysInfo::productVersion() );
+   expiration = field( 2, tr( "Expiration:" ), QString() );
+   field( 3, fontMetrics().height() > 22 ? tr( "Version:" ) : tr( "UltraScan III Version:" ), US_Version );
+   content->addWidget( licenseStatus );
    content->addStretch();
    alternate        = button( nullptr, tr( "Offline..." ) );
    dismissText      = startup ? tr( "Cancel" ) : tr( "Close" );
@@ -266,19 +294,17 @@ void US_RegistrationDialog::reset()
    QString    error;
    const bool expired = !end && ( US_Registration::current().status == US_Registration::Expired ||
                                   US_License_t::isValid( error ) == US_License_t::Expired );
+   expiration->setText( end ? deadline( end ) : expired ? tr( "Expired" ) : tr( "Not registered" ) );
    showStatus( end ? tr( "Registration active" ) : expired ? tr( "Registration expired" ) : tr( "UltraScan registration" ) );
    if ( end > QDateTime::currentSecsSinceEpoch() + renewalWindow )
    {
-      setPage( Page::Active,
-               tr( "Update Profile" ),
-               tr( "Valid until %1" ).arg( deadline( end ) ),
-               tr( "This computer is registered. No further action is needed." ) );
+      setPage( Page::Active, tr( "Update Profile" ), tr( "This computer is registered" ), tr( "No further action is needed." ) );
    }
    else if ( end || expired )
    {
       setPage( Page::Home,
                tr( "Update / Renew" ),
-               end ? tr( "Valid until %1" ).arg( deadline( end ) ) : tr( "Renew in your browser" ),
+               end ? tr( "Renewal available" ) : tr( "Renew in your browser" ),
                tr( "Renew online or choose Offline to import a new file." ) );
    }
    else
@@ -294,6 +320,14 @@ void US_RegistrationDialog::reset()
 void US_RegistrationDialog::setPage( Page next, const QString& action, const QString& title, const QString& message )
 {
    page = next;
+   const bool compact = next == Page::Active && primary->fontMetrics().height() > 22;
+   introPanel->setVisible( !compact );
+   licenseHeading->setVisible( !compact );
+   if ( compact )
+   {
+      showStatus( tr( "License Status: Active" ) );
+   }
+   licenseStatus->setVisible( next == Page::Home || next == Page::Active );
    offline->setVisible( next == Page::Offline );
    logo->setVisible( next != Page::Offline );
    heading->setText( title );

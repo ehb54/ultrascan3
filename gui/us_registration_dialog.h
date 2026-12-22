@@ -22,6 +22,10 @@ class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
       QPushButton* secondary;
       QString      dismissText;
       QPushButton* help;
+      QWidget*     introPanel;
+      QLabel*      licenseHeading;
+      QWidget*     licenseStatus;
+      QLabel*      expiration;
       QLabel*      logo;
       QLabel*      heading;
       enum class Page
