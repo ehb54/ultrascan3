@@ -105,9 +105,35 @@ DbgLv(1) << "CfDa: sctype" << sctype << "is_absorb" << is_absorb;
 }
 
 // Load internal values from a vector of loaded rawDatas
-void US_CfaData::load_auc( QVector< US_DataIO::RawData >& allData,
-                           const QStringList ifpaths )
+bool US_CfaData::load_auc( QVector<US_DataIO::RawData>& allData, const QStringList ifpaths )
 {
+   // Refuse input the loop below cannot read, before anything is changed:
+   // no datasets, fewer file paths than datasets, or a dataset with no scans.
+   QString problem;
+   if ( allData.isEmpty() )
+   {
+      problem = tr( "No data sets to load." );
+   }
+   else if ( ifpaths.size() < allData.size() )
+   {
+      problem = tr( "%1 data sets but only %2 file paths." ).arg( allData.size() ).arg( ifpaths.size() );
+   }
+   else
+   {
+      for ( int ii = 0; ii < allData.size() && problem.isEmpty(); ii++ )
+      {
+         if ( allData[ii].scanData.isEmpty() )
+         {
+            problem = tr( "%1 has no scans." ).arg( ifpaths[ii] );
+         }
+      }
+   }
+   if ( !problem.isEmpty() )
+   {
+      emit status_text( problem );
+      return false;
+   }
+
    QStringList chans;
    sctype       = -1;
    is_absorb    = false;
@@ -215,6 +241,7 @@ DbgLv(1) << "CfDa:LdMw:      NEW triple" << triple << trnode;
    QString stat_text = tr( "%1 triples loaded from %2 ..." )
                       .arg( ntriple ).arg( runID );
    emit status_text( stat_text );
+   return true;
 }
 
 // Return the input raw lambdas vector for the data
