@@ -378,9 +378,15 @@ bool US_Session::storeMasterPassword( const QString& password )
    return true;
 }
 
-void US_Session::keepUnlockInProcess()
+void US_Session::keepUnlockInProcess( DesktopUnlock desktop )
 {
    QMutexLocker locked( &mutex );
+   if ( desktop == DesktopUnlock::Ignore )
+   {
+      accepted.clear();
+      store.reset( new MemoryStore );
+      return;
+   }
    store = QSharedPointer<Store>( new InProcessStore( store ) );
 }
 
