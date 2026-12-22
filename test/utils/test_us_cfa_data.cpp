@@ -810,6 +810,30 @@ TEST_F( US_CfaDataTest, LoadAucTakesADuplicateTripleFromTheFileName )
    EXPECT_EQ( cfa->cc_description( "1 / B" ), QString( "Copy" ) );
 }
 
+// Input it cannot read is refused, and the earlier load is kept.
+TEST_F( US_CfaDataTest, LoadAucRefusesNoDatasetsMissingPathsOrScanlessDatasets )
+{
+   QVector<US_DataIO::RawData> allData = { aucTriple( 1, 'A', 280.0, 2, "First" ) };
+   ASSERT_TRUE( cfa->load_auc( allData, QStringList( "/data/LOADED/LOADED.RI.1.A.280.auc" ) ) );
+
+   QVector<US_DataIO::RawData> none;
+   EXPECT_FALSE( cfa->load_auc( none, QStringList() ) );
+
+   QVector<US_DataIO::RawData> two = { aucTriple( 2, 'B', 230.0, 1, "Other" ), aucTriple( 2, 'B', 260.0, 1, "Other" ) };
+   EXPECT_FALSE( cfa->load_auc( two, QStringList( "/data/OTHER/OTHER.RI.2.B.230.auc" ) ) );
+
+   QVector<US_DataIO::RawData> scanless = { aucTriple( 3, 'A', 280.0, 1, "Other" ) };
+   scanless[0].scanData.clear();
+   EXPECT_FALSE( cfa->load_auc( scanless, QStringList( "/data/OTHER/OTHER.RI.3.A.280.auc" ) ) );
+
+   EXPECT_EQ( cfa->countOf( "triple" ), 1 );
+   EXPECT_EQ( cfa->countOf( "scan" ), 2 );
+   QString runId;
+   QString runType;
+   cfa->run_values( runId, runType );
+   EXPECT_EQ( runId, QString( "LOADED" ) );
+}
+
 // Loaded .auc data is not raw CFA data, so there is nothing to export.
 TEST_F( US_CfaDataTest, ExportAfterLoadingAucFilesWritesNothing )
 {

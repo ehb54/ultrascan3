@@ -284,8 +284,10 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       //! \brief Load XPN internal variables from loaded rawDatas
       //! \param allData Vector of loaded rawDatas
       //! \param ifpaths List of auc file paths
-      void    load_auc      ( QVector< US_DataIO::RawData >&,
-                              const QStringList );
+      //! \returns       False, with nothing changed, when there are no
+      //!                datasets, fewer paths than datasets, or a dataset
+      //!                with no scans; the reason goes to status_text
+      bool        load_auc( QVector<US_DataIO::RawData>&, const QStringList );
 
       //! \brief Return lambda values for raw original
       //! \param wls     Output lambdas vector for the imported data
