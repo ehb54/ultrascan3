@@ -88,16 +88,6 @@ us3_add_gui_test(test_us_investigator_gui
             gui
         )
 
-us3_add_gui_test(test_us_shared_memory_gui
-        SOURCES
-            test_us_shared_memory_gui.cpp
-        LIBRARIES
-            UltraScan3::Gui_Static
-        LABELS
-            gui
-        )
-set_tests_properties(test_us_shared_memory_gui PROPERTIES TIMEOUT 180)
-
 # The import window's desktop Save; disk_run_fixture writes the run it loads.
 us3_add_gui_test(test_us_convert_gui_save
         SOURCES
@@ -110,3 +100,13 @@ us3_add_gui_test(test_us_convert_gui_save
         LABELS
             gui
         )
+
+us3_add_gui_test(test_us_shared_memory_gui
+        SOURCES
+            test_us_shared_memory_gui.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+set_tests_properties(test_us_shared_memory_gui PROPERTIES TIMEOUT 180)
