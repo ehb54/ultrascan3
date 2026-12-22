@@ -41,15 +41,31 @@
 #ifndef NO_DB
 namespace
 {
-// Every connection talks utf8mb4, whatever the client library or server default.
+// Every connection talks utf8mb4, whatever the client library or server
+// default. The login handshake asks for utf8 (utf8mb3): a MySQL 8 client asks
+// for utf8mb4 by a collation number MariaDB servers do not know, and the server
+// would then read the user name, and every later statement, as latin1. Account
+// names are utf8mb3 on the server, and passwords are compared as bytes, so
+// utf8 is enough for logging in; useUtf8mb4 then switches the open connection.
 MYSQL* initUtf8mb4()
 {
    MYSQL* conn = mysql_init( nullptr );
    if ( conn )
    {
-      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8mb4" );
+      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8" );
    }
    return conn;
+}
+
+// Sets utf8mb4 on an open connection, with either client library and server.
+bool useUtf8mb4( MYSQL* conn, QString& error )
+{
+   if ( mysql_set_character_set( conn, "utf8mb4" ) == 0 )
+   {
+      return true;
+   }
+   error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
+   return false;
 }
 } // namespace
 #endif
@@ -233,6 +249,12 @@ bool US_DB2::test_secure_connection(
       return false;
    }
 
+   if ( !useUtf8mb4( db, error ) )
+   {
+      err = error;
+      return false;
+   }
+
    // Let's see if the user can log in
    status    = false;
    // validate_user takes (guid, email, password): no guid yet, and the email
@@ -401,6 +423,16 @@ bool US_DB2::connect(
       connectionError = mysql_errno( db );
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
+      return false;
+   }
+
+   if ( !useUtf8mb4( db, error ) )
+   {
+      mysql_close( db );
+      db        = initUtf8mb4();
+      connected = false;
+      db_errno  = NOT_CONNECTED;
+      err       = error;
       return false;
    }
 
