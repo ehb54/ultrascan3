@@ -1,11 +1,11 @@
 //! \file gui/us_license.cpp
 #include "us_license.h"
 #include "us_defines.h"
+#include "us_dialog_controls.h"
 #include "us_help.h"
 #include "us_http_post.h"
 #include "us_license_t.h"
 #include "us_notify.h"
-#include "us_registration_layout.h"
 #include "us_settings.h"
 
 US_License::US_License( QWidget* parent, Qt::WindowFlags flags ) : US_Widgets( false, parent, flags )
@@ -21,9 +21,7 @@ US_License::US_License( QWidget* parent, Qt::WindowFlags flags ) : US_Widgets( f
    scroll->setWidget( body );
    outer->addWidget( scroll );
 
-   registrationStatus = us_banner( QString() );
-   registrationStatus->setTextFormat( Qt::PlainText );
-   registrationStatus->setWordWrap( true );
+   registrationStatus = US_DialogControls::statusLabel( us_banner( QString() ), tr( "Registration status" ) );
    layout->addWidget( registrationStatus );
    systemInfo = us_label( QString(), 0, QFont::Normal );
    systemInfo->setWordWrap( true );
@@ -77,22 +75,17 @@ US_License::US_License( QWidget* parent, Qt::WindowFlags flags ) : US_Widgets( f
    connect( cbb_licensetype, &QComboBox::currentTextChanged, this, &US_License::update_licensetype );
    layout->addStretch();
 
-   auto actions = new QHBoxLayout;
-   outer->addLayout( actions );
    auto helpButton  = us_pushbutton( tr( "Help" ) );
    auto closeButton = us_pushbutton( tr( "Close" ) );
    pb_update        = us_pushbutton( tr( "Register" ) );
-   actions->addWidget( helpButton );
-   actions->addStretch();
-   actions->addWidget( closeButton );
-   actions->addWidget( pb_update );
+   outer->addLayout( US_DialogControls::actionRow( { helpButton, closeButton, pb_update } ) );
    connect( helpButton, &QPushButton::clicked, this, &US_License::help );
    connect( closeButton, &QPushButton::clicked, this, &QWidget::close );
    connect( pb_update, &QPushButton::clicked, this, &US_License::update );
    updating_email = false;
    load_current();
    le_firstname->setFocus();
-   RegistrationLayout::fit( this, scroll );
+   US_DialogControls::fitScrollableDialog( this, scroll );
 }
 
 void US_License::help( void )

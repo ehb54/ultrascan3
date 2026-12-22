@@ -1,9 +1,9 @@
 //! \file us_registration_dialog.cpp
 #include "us_registration_dialog.h"
+#include "us_dialog_controls.h"
 #include "us_license.h"
 #include "us_license_t.h"
 #include "us_registration.h"
-#include "us_registration_layout.h"
 #include "us_settings.h"
 
 namespace
@@ -58,9 +58,7 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    auto body   = new QWidget;
    auto content = new QVBoxLayout( body );
    content->setContentsMargins( 0, 0, 0, 0 );
-   status = us_banner( QString() );
-   status->setTextFormat( Qt::PlainText );
-   status->setWordWrap( true );
+   status = US_DialogControls::statusLabel( us_banner( QString() ), tr( "Registration status" ) );
    content->addWidget( status );
    choices = new QWidget;
    content->addWidget( choices );
@@ -87,26 +85,26 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
       auto b = us_pushbutton( caption );
       b->setAutoDefault( false );
       b->setMinimumHeight( b->fontMetrics().height() + 14 );
-      row->addWidget( b );
+      if ( row )
+      {
+         row->addWidget( b );
+      }
       return b;
    };
-   status->setAccessibleName( tr( "Registration status" ) );
    status->setTextInteractionFlags( Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse );
    text( tr( "Register or renew on any connected device. This computer can stay offline." ) );
    auto address = us_lineedit( site + "/register/", 0, true );
    address->setAccessibleName( tr( "Registration website" ) );
    address->setReadOnly( true );
    layout->addWidget( address );
-   auto web = new QHBoxLayout;
-   layout->addLayout( web );
-   connectButton = button( web, tr( "Register online" ) );
+   connectButton = button( nullptr, tr( "Register online" ) );
+   auto* copy    = button( nullptr, tr( "Copy address" ) );
+   layout->addLayout( US_DialogControls::actionRow( { connectButton, copy } ) );
    connect( connectButton, &QPushButton::clicked, this, &US_RegistrationDialog::online );
-   connect( button( web, tr( "Copy address" ) ),
-            &QPushButton::clicked,
-            this,
-            [address] { QApplication::clipboard()->setText( address->text() ); } );
+   connect( copy, &QPushButton::clicked, this, [address] { QApplication::clipboard()->setText( address->text() ); } );
    text( tr( "Already have a registration?" ), true );
    text( tr( "Choose a file, drop it here, or paste the registration from the website." ) );
+   // Allow the longer file caption more room on narrow screens at large font sizes.
    auto row = new QHBoxLayout;
    layout->addLayout( row );
    connect( button( row, tr( "Import registration file" ) ),
@@ -225,7 +223,7 @@ void US_RegistrationDialog::reset()
    }
    if ( !isVisible() || reviewing )
    {
-      RegistrationLayout::fit( this, scroll );
+      US_DialogControls::fitScrollableDialog( this, scroll );
    }
 }
 
@@ -273,7 +271,7 @@ void US_RegistrationDialog::review( const QByteArray& bytes )
    choices->hide();
    summary->show();
    apply->show();
-   RegistrationLayout::fit( this, scroll );
+   US_DialogControls::fitScrollableDialog( this, scroll );
    apply->setFocus();
 }
 void US_RegistrationDialog::activate()
