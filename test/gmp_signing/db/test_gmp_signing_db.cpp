@@ -960,7 +960,7 @@ TEST_F( US_GmpSigningDb, CurrentVersionCannotAuthorizeErasingSignatures )
 {
    ASSERT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Completed );
    US_GmpDbSigningStore store( connector(), kClient, 5 );
-   const auto version = store.version( kRun );
+   const auto           version = store.version( kRun );
    ASSERT_EQ( version.status, US_GmpStoreStatus::Ok );
    const auto result = store.reassign( reassignment( version.value, seededStatus ) );
    EXPECT_EQ( result.reason, "signatures_changed" );

@@ -188,14 +188,15 @@ bool US_DB2::test_db_connection(
    QString uhost  = host.section( ":", 0, 0 ).simplified();
    int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
 
-   bool status = mysql_real_connect(
-                 conn,
-                 uhost   .toLatin1().constData(),
-                 user    .toLatin1().constData(),
-                 password.toLatin1().constData(),
-                 dbname  .toLatin1().constData(),
-                 uport, NULL, CLIENT_MULTI_STATEMENTS );
- 
+   bool    status = mysql_real_connect( conn,
+                                     uhost.toUtf8().constData(),
+                                     user.toUtf8().constData(),
+                                     password.toUtf8().constData(),
+                                     dbname.toUtf8().constData(),
+                                     uport,
+                                     NULL,
+                                     CLIENT_MULTI_STATEMENTS );
+
    if ( ! status )
       error = QString( "Test connection open error\n" ) + mysql_error( conn );
 
@@ -236,14 +237,15 @@ bool US_DB2::test_secure_connection(
    QString uhost  = host.section( ":", 0, 0 ).simplified();
    int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
 
-   bool status = mysql_real_connect(
-                 db,
-                 uhost   .toLatin1().constData(),
-                 user    .toLatin1().constData(),
-                 password.toLatin1().constData(),
-                 dbname  .toLatin1().constData(),
-                 uport, NULL, CLIENT_MULTI_STATEMENTS );
- 
+   bool    status = mysql_real_connect( db,
+                                     uhost.toUtf8().constData(),
+                                     user.toUtf8().constData(),
+                                     password.toUtf8().constData(),
+                                     dbname.toUtf8().constData(),
+                                     uport,
+                                     NULL,
+                                     CLIENT_MULTI_STATEMENTS );
+
    if ( ! status )
    {
       error = QString( "Test secure connection open error\n" ) +
@@ -398,13 +400,14 @@ bool US_DB2::connect(
       QString uhost  = host.section( ":", 0, 0 ).simplified();
       int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
 
-      connected = mysql_real_connect(
-                  db,
-                  uhost   .toLatin1().constData(),
-                  user    .toLatin1().constData(),
-                  password.toLatin1().constData(),
-                  dbname  .toLatin1().constData(),
-                  uport, NULL, CLIENT_MULTI_STATEMENTS );
+      connected = mysql_real_connect( db,
+                                      uhost.toUtf8().constData(),
+                                      user.toUtf8().constData(),
+                                      password.toUtf8().constData(),
+                                      dbname.toUtf8().constData(),
+                                      uport,
+                                      NULL,
+                                      CLIENT_MULTI_STATEMENTS );
    }
 
    catch ( std::exception &e )
@@ -1404,18 +1407,6 @@ int US_DB2::writeBlobToDB( const QString& filename,
    queryPtr += checksum.size();
    strcpy( queryPtr, "')\0" );
 
-   /*
-   QByteArray sqlQuery2( escaped_length 
-                       + queryPart1.size()
-                       + checksum.size() + 7, '\0' );
-   sqlQuery2 = queryPart1.toLatin1()
-             + blobData_escaped + "', '"
-             + checksum + "')\0";
-
-   ulong checkSize = escaped_length + queryPart1.size() + checksum.size() + 7;
-   qDebug() << ( ( sqlQuery == sqlQuery2 ) ? "check equal" : "check not equal" );
-   qDebug() << "check2 " << memcmp( sqlQuery.data(), sqlQuery2.data(), checkSize );
-*/
 
    // We can't use rawQuery() since it takes a QString
    drainResults();
@@ -1780,7 +1771,7 @@ bool US_DB2::configure_ssl( QString& err )
 #if !defined(__MINGW64__)
    // apply :@SECLEVEL=0 to the cipher
    const QString cipher = QString::asprintf( "%s:@SECLEVEL=0", CIPHER );
-   success = mysql_options( db, MYSQL_OPT_SSL_CIPHER, cipher.toLatin1().constData() );
+   success              = mysql_options( db, MYSQL_OPT_SSL_CIPHER, cipher.toUtf8().constData() );
    if ( success != 0 ) {
       error = QString( "Error setting SSL cipher: " ) + cipher;
       err = error;
@@ -1798,10 +1789,10 @@ bool US_DB2::configure_ssl( QString& err )
    const QString tls_versions ("TLSv1.2,TLSv1.3");
 #if defined(LIBMARIADB)
    // for libmariadb it is MARIADB_OPT_TLS_VERSION
-   success = mysql_options( db, MARIADB_OPT_TLS_VERSION, tls_versions.toLatin1().constData() );
+   success = mysql_options( db, MARIADB_OPT_TLS_VERSION, tls_versions.toUtf8().constData() );
 #else
    // for libmysql it is MYSQL_OPT_TLS_VERSION
-   success = mysql_options( db, MYSQL_OPT_TLS_VERSION, tls_versions.toLatin1().constData() );
+   success = mysql_options( db, MYSQL_OPT_TLS_VERSION, tls_versions.toUtf8().constData() );
 #endif
    if ( success != 0 ) {
       error = QString( "Error setting TLS version: " ) + tls_versions;
