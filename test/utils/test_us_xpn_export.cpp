@@ -28,3 +28,43 @@ TEST(XpnExport, CollectsFailuresFromEveryOpticalSystem)
     EXPECT_EQ(result.files, 0);
     EXPECT_EQ(result.errors, (QStringList{"failed optics 0", "failed optics 1"}));
 }
+
+TEST( XpnExport, RetryAfterFailedLookupCompletesOnce )
+{
+   int attempts = 0, prompts = 0, returns = 0;
+   EXPECT_TRUE( us_xpn_retry_export(
+      [&]( QString& error )
+      {
+         if ( ++attempts == 1 )
+         {
+            error = "Lookup failed";
+         }
+         return attempts == 2;
+      },
+      [&]( const QString& error )
+      {
+         EXPECT_EQ( error, "Lookup failed" );
+         ++prompts;
+         return true;
+      },
+      [&] { ++returns; } ) );
+   EXPECT_EQ( attempts, 2 );
+   EXPECT_EQ( prompts, 1 );
+   EXPECT_EQ( returns, 0 );
+}
+
+TEST( XpnExport, DecliningRetryReturnsToRunManagerOnce )
+{
+   int attempts = 0, returns = 0;
+   EXPECT_FALSE( us_xpn_retry_export(
+      [&]( QString& error )
+      {
+         ++attempts;
+         error = "Invalid profile";
+         return false;
+      },
+      []( const QString& ) { return false; },
+      [&] { ++returns; } ) );
+   EXPECT_EQ( attempts, 1 );
+   EXPECT_EQ( returns, 1 );
+}

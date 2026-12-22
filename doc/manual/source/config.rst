@@ -398,7 +398,7 @@ When Add *New Entry* or *Edit Current Entry* is selected, one of the following d
   * - **Save Entry**  
     -  Update instrument settings in the database.
   * - **Cancel**
-    -  Close the dialog without updating the database.
+    -  Discard unsaved instrument edits. Entries saved in **Manage Calibrations** remain in the database.
   * - **Installed Optical Systems**
     - Up to three optical systems available on the instrument where choices are: 
   * - * UV/Visible
@@ -417,6 +417,33 @@ For appropriate Optima Host values, consult with your administrator or with the 
 .. note::
     To delete an entry, select it and click on Delete Current Entry.
 
+.. _optima-calibration:
 
+Record a calibration or optical service
+---------------------------------------
 
+In database mode, choose **Change** beside **Instrument Preferences**.
+Select a saved Optima and choose **Edit Current Entry**. You need instrument
+editing privileges. For a new instrument, save it first and reopen it for editing.
 
+1. For a calibration, set **Radial Calibration Wavelength** and choose
+   **Load Chromatic Aberration Array**. Supply one finite offset in cm for
+   each whole wavelength from 190 through 800 nm, in ascending order (611 rows).
+   If validation fails, the previous profile stays loaded. For an existing
+   undated profile, verify the profile and reference before assigning a date.
+2. Choose **Manage Calibrations** below the load button. **Current calibration**
+   shows what applies now. Under **Record**, select the loaded calibration or
+   **Optical service**. Service ends coverage until the next dated calibration
+   and requires no file.
+3. Set **Effective time (UTC)** to when the calibration or service took effect.
+   The initial value is the current time. Convert local records to UTC and
+   leave a profile undated if the actual time is unknown.
+4. Select **Save**, check the instrument and time, then confirm with **Save**.
+   Wait for **History saved**. Duplicate times for one instrument are rejected.
+   Check the service record before retrying.
+
+.. important::
+   Saving here adds an entry immediately. Canceling the instrument edit cannot
+   undo it. **Save Entry** alone does not give an undated profile an effective time.
+
+See :ref:`optima-export-calibration` for how these entries affect older runs.

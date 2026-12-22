@@ -24,6 +24,8 @@
 #include "us_util.h"
 #include "us_xpn_export.h"
 #include <QApplication>
+#include <QDialogButtonBox>
+#include <QVBoxLayout>
 #include <QtSql>
 #include <qwt_scale_div.h>
 
@@ -4895,20 +4897,66 @@ void US_XpnDataViewer::connect_ranges( bool conn )
 }
 
 // Export data for automated processing.
+static bool retryCalibrationDialog( QWidget* parent, const QString& error )
+{
+   QDialog dialog( parent );
+   dialog.setWindowTitle( QObject::tr( "Optima export" ) );
+   QVBoxLayout layout( &dialog );
+   auto*       title = new QLabel( QObject::tr( "Export stopped" ) );
+   title->setStyleSheet( "background: #b42318; color: white; font-weight: bold; padding: 8px;" );
+   layout.addWidget( title );
+   auto* reason = new QLabel( error );
+   reason->setTextFormat( Qt::PlainText );
+   reason->setWordWrap( true );
+   layout.addWidget( reason );
+   auto* help = new QLabel( QObject::tr( "The run is still saved. Retry after fixing the calibration problem, "
+                                         "or return to Manage Optima Runs and reopen the run later." ) );
+   help->setWordWrap( true );
+   layout.addWidget( help );
+   QDialogButtonBox buttons;
+   auto*            retry = buttons.addButton( QObject::tr( "Retry export" ), QDialogButtonBox::AcceptRole );
+   buttons.addButton( QObject::tr( "Manage Optima Runs" ), QDialogButtonBox::RejectRole );
+   retry->setObjectName( "retryExport" );
+   buttons.setStyleSheet( "QPushButton { color: #17212b; background: white; border: 2px solid #394958;"
+                          " padding: 6px 10px; font-weight: bold; }"
+                          "QPushButton#retryExport { background: #2b5ea7; color: white; }"
+                          "QPushButton:focus { border: 2px dashed #17212b; }"
+                          "QPushButton#retryExport:focus { border: 2px dashed white; }"
+                          "QPushButton:pressed, QPushButton#retryExport:pressed { background: #17212b; color: white; }" );
+   retry->setDefault( true );
+   layout.addWidget( &buttons );
+   QObject::connect( &buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept );
+   QObject::connect( &buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
+   return dialog.exec() == QDialog::Accepted;
+}
+
 bool US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
 {
    inExport = true;
+   return us_xpn_retry_export(
+      [&]( QString& error )
+      {
+         tmstampOK = true;
+         return tryExportAuto( tmstampOK, error );
+      },
+      [&]( const QString& error ) { return retryCalibrationDialog( this, error ); },
+      [&]
+      {
+         inExport = false;
+         reset_auto();
+         emit aborted_back_to_initAutoflow();
+      } );
+}
 
+bool US_XpnDataViewer::tryExportAuto( bool& tmstampOK, QString& profileError )
+{
    const int noptsy = cb_optsys->count();
    QVector<int> optics;
    for ( int osx = 0; osx < noptsy; ++osx ) optics << osx;
 
-   QString             profileError;
    US_ChromaticHistory history;
    if ( !exportCalibration( history, profileError ) )
    {
-      QMessageBox::critical( this, tr( "Chromatic correction stopped export" ), profileError );
-      inExport = false;
       return false;
    }
    const auto result =
@@ -4948,15 +4996,12 @@ bool US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
 
    if ( !profileError.isEmpty() )
    {
-      inExport = false;
-      QMessageBox::critical( this, tr( "Chromatic correction stopped export" ), profileError );
       return false;
    }
    qApp->processEvents();
+   inExport = false;
    return true;
 }
-   
-
 
 
 // Slot to export to openAUC
@@ -4968,7 +5013,7 @@ void US_XpnDataViewer::export_auc()
                tr( "This operation will overwrite all data currently in"
                    "the same directory where these data were loaded from. Proceed? " ),
                QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel );
-      if ( status != QMessageBox::Ok )
+      if ( !us_xpn_overwrite_confirmed( status ) )
       {
          return;
       }
@@ -5633,7 +5678,7 @@ DbgLv(1) << "sCM: mcolors count" << mcknt;
 // Resolve the profile once for the whole raw run, including mixed optics.
 bool US_XpnDataViewer::exportCalibration( US_ChromaticHistory& history, QString& error )
 {
-   if ( !isRaw || ( cb_optsys->count() == 1 && runType == "IP" ) )
+   if ( !isRaw || ( cb_optsys->count() == 1 && ( runType == "IP" || runType == "WI" ) ) )
    {
       return true;
    }
