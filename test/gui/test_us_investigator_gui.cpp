@@ -295,14 +295,13 @@ class US_InvestigatorGuiTest : public QObject
          QVERIFY2( !db.calls.contains( "raw" ), qPrintable( db.calls.join( ", " ) ) );
       }
 
-      // Someone else's record gets an empty password, which a database that
-      // has the operationRecord table keeps the stored password for.
-      void anotherPersonsRecordKeepsTheirPassword()
+      void anOperationTableCannotProvePasswordPreservation()
       {
          PeopleDatabase db( 7, true );
-         QString        argument = "unchanged";
-         QVERIFY( US_Investigator::newPasswordArgument( &db, 12, "own-pw", argument ) );
+         QString argument;
+         QVERIFY( !US_Investigator::newPasswordArgument( &db, 12, "own-pw", argument ) );
          QVERIFY( argument.isEmpty() );
+         QVERIFY( !db.calls.contains( "raw" ) );
       }
 
       // An older database would store the empty password, so nothing is sent.

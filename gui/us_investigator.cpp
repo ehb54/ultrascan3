@@ -543,9 +543,8 @@ bool US_Investigator::newPasswordArgument( IUS_DB2* db, int editedID, const QStr
       return true;
    }
 
-   db->rawQuery( "SELECT COUNT(*) FROM information_schema.TABLES "
-                 "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'operationRecord'" );
-   return db->lastErrno() == US_DB2::OK && db->next() && db->value( 0 ).toInt() > 0;
+   // No contact-only save contract on this path.
+   return false;
 }
 
 void US_Investigator::update( void )

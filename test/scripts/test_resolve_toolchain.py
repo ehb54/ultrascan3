@@ -66,6 +66,7 @@ class ResolveToolchainTest(unittest.TestCase):
             "windows-x64": ("windows-2022", "archive", "false"),
             "ubuntu2404-x64": ("ubuntu-24.04", "container", "true"),
             "oraclelinux8-x64": ("ubuntu-24.04", "container", "true"),
+            "oraclelinux10-x64": ("ubuntu-24.04", "container", "true"),
         }
         for target, (runner, kind, needs_container) in expected_runners.items():
             with self.subTest(target=target):
