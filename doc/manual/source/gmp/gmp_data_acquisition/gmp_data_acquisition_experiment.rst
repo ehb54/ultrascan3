@@ -66,6 +66,25 @@ Selection of the hardware and experiment type, along with the assignment of role
 .. image:: ../../_static/images/gmp/data_acquisition/experiment/gmp_data_acquisition_experiment_14.png
     :align: center
 
+**Who appears in the role lists.** Every list shows only accounts that are both activated and enabled. In addition:
+
+* **Operator:** the person must have a permit for the selected instrument.
+* **Reviewer** and **Approver:** the person must have the matching GMP role.
+* **SME:** any activated and enabled account.
+
+A person can hold only one of the Operator, Reviewer and Approver roles in a run. **Add to List** is disabled when a list has no candidates. The same operator rule applies when roles are reassigned in the e-signature programs. Disabling an account does not change roles or signatures already recorded.
+
+If a list cannot be read, a **Database Problem** warning is shown. Check the database connection and stored procedures, then leave the tab and open it again to retry.
+
+**For database administrators.** These lists need the stored procedures from `us3_sql pull request 33 <https://github.com/ehb54/us3_sql/pull/33>`_. Apply both scripts to every LIMS database **before** installing the matching UltraScan version:
+
+.. code-block:: bash
+
+    mysql -u us3admin -p DATABASE_NAME < us3_people_procs.sql
+    mysql -u us3admin -p DATABASE_NAME < us3_hardware_procs.sql
+
+``us3_people_procs.sql`` filters the investigator, reviewer and approver lists and adds ``get_people_gsme``. ``us3_hardware_procs.sql`` adds ``get_operator_names_active`` and leaves ``get_operator_names`` unchanged for hardware editing.
+
 
 2.1. Advanced Lab/Rotor/Calibration
 ---------------------------------------
