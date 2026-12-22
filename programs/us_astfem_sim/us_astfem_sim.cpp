@@ -6,6 +6,8 @@
 #include <QScopedValueRollback>
 #include <QTemporaryFile>
 
+#include <cmath>
+
 #include "us_astfem_math.h"
 #include "us_astfem_rsa.h"
 #include "us_astfem_sim.h"
@@ -41,6 +43,53 @@ static QString speed_suffix( int rpm )
    return QString::asprintf( "-%06d", rpm );
 }
 
+static bool has_nonideal_solute( const US_Model& model )
+{
+   if ( model.coSedSolute >= 0 )
+   {
+      return true;
+   }
+   for ( const US_Model::SimulationComponent& sc : model.components )
+   {
+      if ( sc.sigma != 0.0 || sc.delta != 0.0 )
+      {
+         return true;
+      }
+   }
+   return false;
+}
+
+static US_Model correct_model_for_buffer( const US_Model& model, const US_Buffer& buffer, double temperature )
+{
+   US_Model corrected = model;
+   for ( int jc = 0; jc < corrected.components.size(); jc++ )
+   {
+      US_Math2::SolutionData sol_data;
+      sol_data.density   = buffer.density;
+      sol_data.viscosity = buffer.viscosity;
+      sol_data.manual    = buffer.manual;
+      sol_data.vbar20    = corrected.components.at( jc ).vbar20;
+      sol_data.vbar      = US_Math2::adjust_vbar20( sol_data.vbar20, temperature );
+
+      US_Math2::data_correction( temperature, sol_data );
+
+      if ( std::isfinite( sol_data.s20w_correction ) && std::abs( sol_data.s20w_correction ) > 1.0e-12 )
+      {
+         corrected.components[jc].s /= sol_data.s20w_correction;
+      }
+      else
+      {
+         // Neutral buoyancy in the buffer: the solute does not sediment
+         corrected.components[jc].s = 0.0;
+      }
+      if ( std::isfinite( sol_data.D20w_correction ) && sol_data.D20w_correction > 0.0 )
+      {
+         corrected.components[jc].D /= sol_data.D20w_correction;
+      }
+   }
+   return corrected;
+}
+
 // US_Astfem_Sim constructor
 US_Astfem_Sim::US_Astfem_Sim( QWidget* p, Qt::WindowFlags f )
    : US_Widgets( true, p, f )
@@ -64,6 +113,10 @@ US_Astfem_Sim::US_Astfem_Sim( QWidget* p, Qt::WindowFlags f )
    // Initialize buffer density to default water @ 20C:
    buffer.density      = DENS_20W;
    buffer.viscosity    = VISC_20W;
+   // A solution record needs a buffer ID and GUID; buffers on disk have ID "0"
+   buffer.bufferID     = QStringLiteral( "0" );
+   buffer.GUID         = QStringLiteral( "5e4d0f4c-6b0f-4c0e-9d45-20c0a1f5b3a1" );
+   buffer.description  = tr( "Water (20 C)" );
    rotor               = US_Rotor::Rotor();
    rotor_calibration   = US_Rotor::RotorCalibration();
    astfem              = nullptr;
@@ -154,22 +207,27 @@ US_Astfem_Sim::US_Astfem_Sim( QWidget* p, Qt::WindowFlags f )
    us_grid  ( moviePlot );
    moviePlot->setMinimumSize( 600, 275);
    moviePlot->setAxisScale( QwtPlot::yLeft, 0.0, 2.0 );
-   moviePlot->setAxisScale( QwtPlot::xBottom, 5.8, 7.2 );
+   moviePlot->setAxisScale( QwtPlot::xBottom, simparams.meniscus, simparams.bottom );
 
    plot->addLayout( plot1 );
 
 
-   QLabel* lb_time  = us_label( tr( "Time( in seconds):" ) );
-   lcd_time         = us_lcd( 6, 0 );
-   QLabel* lb_speed = us_label( tr( "Current Speed:" ) );
-   lcd_speed        = us_lcd( 5, 0 );
+   QLabel* lb_time  = us_label( tr( "Time [s]:" ) );
+   lcd_time         = us_lcd( 7, 0 );
+   QLabel* lb_speed = us_label( tr( "Current Speed [rpm]:" ) );
+   lcd_speed        = us_lcd( 6, 0 );
+   QLabel* lb_scan  = us_label( tr( "Current Scan:" ) );
+   lcd_scan         = us_lcd( 5, 0 );
    lb_time->setAlignment ( Qt::AlignCenter );
    lb_speed->setAlignment( Qt::AlignCenter );
+   lb_scan->setAlignment( Qt::AlignCenter );
 
    timeSpeed->addWidget( lb_time );
    timeSpeed->addWidget( lcd_time );
    timeSpeed->addWidget( lb_speed );
    timeSpeed->addWidget( lcd_speed );
+   timeSpeed->addWidget( lb_scan );
+   timeSpeed->addWidget( lcd_scan );
 
    // Saved Scans
    plot2              = new US_Plot( scanPlot,
@@ -182,7 +240,7 @@ US_Astfem_Sim::US_Astfem_Sim( QWidget* p, Qt::WindowFlags f )
    grid2->enableY(    true );
    scanPlot->setMinimumSize( 600, 275);
    scanPlot->setAxisScale( QwtPlot::yLeft,   0.0, 2.0 );
-   scanPlot->setAxisScale( QwtPlot::xBottom, 5.8, 7.2 );
+   scanPlot->setAxisScale( QwtPlot::xBottom, simparams.meniscus, simparams.bottom );
 
    lb_component  = us_label( tr( "Component:" ) );
    lcd_component = us_lcd  ( 7, 0 );
@@ -254,8 +312,7 @@ int US_Astfem_Sim::init_from_args( const US_SimCliArgs& args )
       QString   load_error;
       if ( US_SimInputLoader::buffer( args.buffer, inputs_db.get(), US_Settings::us_inv_ID(), loaded, load_error ) )
       {
-         buffer = loaded;
-         change_buffer( buffer );
+         change_buffer( loaded );
       }
       else
       {
@@ -278,6 +335,24 @@ int US_Astfem_Sim::init_from_args( const US_SimCliArgs& args )
          // The file omits bottom_position; mirror the loaded at-rest bottom.
          // An explicit --centerpiece overrides it below.
          simparams.bottom_position = simparams.bottom;
+         if ( simparams.meshType == US_SimulationParameters::ASTFVM )
+         {
+            astfvm_auto_selected = false;
+         }
+         else if ( buffer.compressibility > 0.0 || !buffer.cosed_component.isEmpty() || has_nonideal_solute( system ) )
+         {
+            if ( !buffer.cosed_component.isEmpty() )
+            {
+               qWarning().noquote() << "US_Astfem_Sim: co-sedimenting/gradient buffer requires ASTFVM; "
+                                       "promoting simulation meshType to ASTFVM.";
+            }
+            simparams.meshType   = US_SimulationParameters::ASTFVM;
+            astfvm_auto_selected = true;
+         }
+         else
+         {
+            astfvm_auto_selected = false;
+         }
          set_parameters();
       }
       delete dialog;
@@ -335,7 +410,7 @@ int US_Astfem_Sim::init_from_args( const US_SimCliArgs& args )
          {
             reportHeadlessLoadFailure( "centerpiece", range_error, errors_to_cl, gui_needed, error_occured );
          }
-         else if ( !simparams.setHardware( NULL, simparams.rotorCalID, cp, ch ) )
+         else if ( !simparams.setHardware( nullptr, simparams.rotorCalID, cp, ch ) )
          { // Reject invalid geometry instead of using the default bottom.
             reportHeadlessLoadFailure(
                "centerpiece", "hardware definitions could not be applied", errors_to_cl, gui_needed, error_occured );
@@ -343,15 +418,19 @@ int US_Astfem_Sim::init_from_args( const US_SimCliArgs& args )
          else
          { // Record the selected centerpiece in the experiment record.
             QList<US_AbstractCenterpiece> cp_list;
-            US_AbstractCenterpiece::read_centerpieces( NULL, cp_list );
+            US_AbstractCenterpiece::read_centerpieces( nullptr, cp_list );
             sim_centerpiece_id = cp_list[cp].serial_number;
 
-            // setHardware() moves only bottom_position. Rebuild the radial
-            // grid the loaded simparams laid out, as sim_parameters() does,
-            // so its readings and radii agree on the new bottom.
+            // Keep simparams.bottom at rest in sync with bottom_position and
+            // preserve a positive band_volume when switching to a band-forming
+            // centerpiece. Rebuild the radial grid if simparams was loaded.
+            simparams.bottom = simparams.bottom_position;
+            if ( simparams.band_forming && simparams.band_volume <= 0.0 )
+            {
+               simparams.band_volume = 0.015;
+            }
             if ( !args.simparams.isEmpty() && loaded_simparams )
             {
-               simparams.bottom = simparams.bottom_position;
                set_parameters();
             }
          }
@@ -455,13 +534,13 @@ int US_Astfem_Sim::init_from_args( const US_SimCliArgs& args )
       }
    }
    // set movie flag if needed
-   if ( args.movie )
+   if ( args.movie && ck_movie != nullptr )
    {
       ck_movie->setChecked( true );
       movieFlag = true;
    }
    // set timecorr flag if needed
-   if ( args.timecorr )
+   if ( args.timecorr && ck_timeCorr != nullptr )
    {
       ck_timeCorr->setChecked( true );
       time_correctionFlag = true;
@@ -590,11 +669,10 @@ void US_Astfem_Sim::init_simparams( void )
    double  rpm          = 45000.0; // Initialized rotor speed
 
    // set up bottom start and rotor coefficients from hardware file
-   simparams.setHardware( NULL, rotor_calibr, 0, 0 );
+   simparams.setHardware( nullptr, rotor_calibr, 0, 0 );
 
-   // calculate bottom from rpm, channel bottom pos., rotor coefficients
-   double bottom        = US_AstfemMath::calc_bottom( rpm, simparams.bottom_position,
-                                                    simparams.rotorcoeffs );
+   // Store meniscus and bottom at rest; rotor stretch is applied per speed during simulation.
+   double bottom        = simparams.bottom_position;
    double menisc_curr   = 5.8 + bottom - simparams.bottom_position;
 
    simparams.mesh_radius.clear();
@@ -627,6 +705,7 @@ void US_Astfem_Sim::init_simparams( void )
    simparams.band_volume       = 0.015;
    simparams.rotorCalID        = rotor_calibr;
    simparams.band_forming      = false;
+   astfvm_auto_selected        = false;
 }
 
 void US_Astfem_Sim::new_model( void )
@@ -643,15 +722,21 @@ void US_Astfem_Sim::change_model( US_Model m )
    pb_buffer  ->setEnabled( true );
    pb_simParms->setEnabled( true );
    pb_rotor->setEnabled(true);
-   // set default of FVM if model is non-ideal
-   if ( system.components[ 0 ].sigma != 0.0  ||
-        system.components[ 0 ].delta != 0.0  ||
-        system.coSedSolute           >= 0    ||
-        buffer.compressibility       >  0.0 )
-      simparams.meshType = US_SimulationParameters::ASTFVM;
-
-   else  // normal (ideal) default
-      simparams.meshType = US_SimulationParameters::ASTFEM;
+   pb_saveSim->setEnabled( false );
+   // set default of FVM if model or buffer is non-ideal
+   if ( has_nonideal_solute( system ) || buffer.compressibility > 0.0 || !buffer.cosed_component.isEmpty() )
+   {
+      if ( simparams.meshType != US_SimulationParameters::ASTFVM )
+      {
+         simparams.meshType   = US_SimulationParameters::ASTFVM;
+         astfvm_auto_selected = true;
+      }
+   }
+   else // normal (ideal) default
+   {
+      simparams.meshType   = US_SimulationParameters::ASTFEM;
+      astfvm_auto_selected = false;
+   }
 
    change_status();
 
@@ -671,10 +756,24 @@ void US_Astfem_Sim::new_buffer( void )
 
 void US_Astfem_Sim::change_buffer( US_Buffer b )
 {
-   buffer = b;
+   const bool prev_nonideal_buf = buffer.compressibility > 0.0 || !buffer.cosed_component.isEmpty();
+   buffer                       = b;
+   const bool new_nonideal_buf  = buffer.compressibility > 0.0 || !buffer.cosed_component.isEmpty();
+   pb_saveSim->setEnabled( false );
 
-   if ( buffer.compressibility  >  0.0 )
-      simparams.meshType = US_SimulationParameters::ASTFVM;
+   if ( new_nonideal_buf )
+   {
+      if ( simparams.meshType != US_SimulationParameters::ASTFVM )
+      {
+         simparams.meshType   = US_SimulationParameters::ASTFVM;
+         astfvm_auto_selected = true;
+      }
+   }
+   else if ( prev_nonideal_buf && !has_nonideal_solute( system ) && astfvm_auto_selected )
+   {
+      simparams.meshType   = US_SimulationParameters::ASTFEM;
+      astfvm_auto_selected = false;
+   }
 
    change_status();
 }
@@ -755,25 +854,46 @@ DbgLv(1) << "assignrotor is called" << calibration.coeff1 << calibration.coeff2;
    simparams.rotorcoeffs[1]   = calibration.coeff2;
    simparams.rotorCalID       = QString::number( calibration.ID );
    rotor = rot;
-DbgLv(1) << "simparams_assign" << simparams.rotorcoeffs[0] << simparams.rotorcoeffs[1];
+   pb_saveSim->setEnabled( false );
+   DbgLv( 1 ) << "simparams_assign" << simparams.rotorcoeffs[0] << simparams.rotorcoeffs[1];
 }
 
 void US_Astfem_Sim::sim_parameters( void )
 {
    simparams.meniscus = meniscus_ar;
    simparams.bottom   = simparams.bottom_position;
-DbgLv(1) << "SimPar:MAIN:simp: nspeed" << simparams.speed_step.count()
- << "speed0" << simparams.speed_step[0].rotorspeed;
+   DbgLv( 1 ) << "SimPar:MAIN:simp: nspeed" << simparams.speed_step.count() << "speed0" << simparams.speed_step[0].rotorspeed;
 
-   US_SimParamsGui* dialog = new US_SimParamsGui( simparams );
+   const US_SimulationParameters::MeshType prev_mesh = simparams.meshType;
+   US_SimParamsGui*                        dialog    = new US_SimParamsGui( simparams );
 
-   connect( dialog, &US_SimParamsGui::complete, this, &US_Astfem_Sim::set_parameters );
+   connect( dialog,
+            &US_SimParamsGui::complete,
+            this,
+            [this, prev_mesh]()
+            {
+               if ( !buffer.cosed_component.isEmpty() && simparams.meshType != US_SimulationParameters::ASTFVM )
+               {
+                  US_Notify::warning( this,
+                                      tr( "ASTFVM Required" ),
+                                      tr( "Co-sedimenting or gradient buffers require the ASTFVM solver.\n"
+                                          "The mesh type has been restored to ASTFVM." ) );
+                  simparams.meshType   = US_SimulationParameters::ASTFVM;
+                  astfvm_auto_selected = true;
+               }
+               else if ( simparams.meshType != prev_mesh )
+               {
+                  astfvm_auto_selected = false;
+               }
+               set_parameters();
+            } );
 
    dialog->exec();
 }
 
 void US_Astfem_Sim::set_parameters( void )
 {
+   pb_saveSim->setEnabled( false );
    // Below, the speed steps are rebuilt from this call's time state. A run's
    // record is written from the steps as they were given instead, by the
    // simparams file or the parameters dialog: any change from the last
@@ -1004,6 +1124,7 @@ void US_Astfem_Sim::start_simulation( void )
    sim_datas.resize( nstep );
    DbgLv( 1 ) << "start_simulation is called, steps:" << nstep;
    // Experimental grid setting starts from here
+   int scan_offset = 0;
    for ( int jd = 0; jd < nstep; jd++ )
    {
       sim_datas[ jd ].xvalues .clear();
@@ -1047,10 +1168,12 @@ void US_Astfem_Sim::start_simulation( void )
 
       // For each scan set the informations for each scan on
       // the experimental grid.
-      int scan_index = 0;
       for ( int js = 0; js < nscans; js++ )
       {
-         sim_datas[jd].scanData[js]            = sim_data_all.scanData[scan_index++];
+         if ( scan_offset < sim_data_all.scanData.size() )
+         {
+            sim_datas[jd].scanData[js] = sim_data_all.scanData[scan_offset++];
+         }
          sim_datas[jd].scanData[js].wavelength = system.wavelength;
          sim_datas[jd].scanData[js].plateau    = 0.0;
          sim_datas[jd].scanData[js].delta_r    = simparams.radial_resolution;
@@ -1061,8 +1184,10 @@ void US_Astfem_Sim::start_simulation( void )
 
 
    lb_progress->setText( tr( "% Completed:" ) );
+   progress_text = lb_progress->text();
    progress->reset();
    lcd_component->display( 0 );
+   lcd_scan->display( 0 );
 
    stopFlag         = false;
 
@@ -1070,68 +1195,25 @@ void US_Astfem_Sim::start_simulation( void )
    simparams.sim    = true;
    simparams.firstScanIsConcentration = false;
 
-   // ASTFEM fills the composite dataset; ASTFVM fills sim_datas[ 0 ].
-   noise_to_composite = ( simparams.meshType != US_SimulationParameters::ASTFVM );
+   // Both ASTFEM and ASTFVM fill the composite dataset (sim_data_all).
+   noise_to_composite = true;
 
-   // Here we simulate on simulation grid and get
-   // back the scans on desired grid i.e. either
-   // experimental or simulation
-   if ( simparams.meshType != US_SimulationParameters::ASTFVM )
-   {  // the normal case:  ASTFEM (finite element)
-      if ( system.associations.size() > 0 )
-         lb_component->setText( tr( "RA Step:"   ) );
-      else
-         lb_component->setText( tr( "Component:" ) );
+   if ( system.associations.size() > 0 )
+   {
+      lb_component->setText( tr( "RA Step:" ) );
+   }
+   else
+   {
+      lb_component->setText( tr( "Component:" ) );
+   }
 
-      if ( astfem )
-      {
-         astfem->disconnect();
-         delete( astfem );
-      }
+   {
+      const double                       bottom_ar = simparams.bottom_position;
+      const QScopedValueRollback<double> guard_m( simparams.meniscus, meniscus_ar );
+      const QScopedValueRollback<double> guard_b( simparams.bottom, bottom_ar );
 
-      // make sure the selected model is adjusted for the selected temperature
-      // and buffer conditions:
-      // make a copy of the original system to correct s and D for visc and dens.
-      // save original model unmodified, pass the density/viscosity corrected data
-      // to astfem_rsa for simulating experimental space:
-      //
-      US_Model system_corrected = system;
-      for ( int jc = 0; jc < system_corrected.components.size(); jc++ )
-      {
-         US_Math2::SolutionData sol_data;
-         sol_data.density   = buffer.density;
-         sol_data.viscosity = buffer.viscosity;
-         sol_data.manual    = buffer.manual;
-         double temp = simparams.temperature;
-         sol_data.vbar20 = system_corrected.components.at(jc).vbar20;
-         sol_data.vbar   = US_Math2::adjust_vbar20(sol_data.vbar20, temp);
-
-         US_Math2::data_correction( simparams.temperature, sol_data );
-
-         system_corrected.components[ jc ].s /= sol_data.s20w_correction;
-         system_corrected.components[ jc ].D /= sol_data.D20w_correction;
-      }
-
-      astfem = new US_Astfem_RSA( system_corrected, simparams );
-
-      connect( astfem, &US_Astfem_RSA::new_scan, this, &US_Astfem_Sim::update_movie_plot );
-      connect( astfem, &US_Astfem_RSA::current_component, this, &US_Astfem_Sim::update_progress );
-      connect( astfem, &US_Astfem_RSA::new_time, this, &US_Astfem_Sim::update_time );
-      connect( astfem, &US_Astfem_RSA::current_speed, this, &US_Astfem_Sim::update_speed );
-      connect( astfem, &US_Astfem_RSA::calc_progress, this, &US_Astfem_Sim::show_progress );
-      connect( astfem, &US_Astfem_RSA::calc_done, this, &US_Astfem_Sim::calc_over );
-
-      astfem->set_movie_flag( ck_movie->isChecked() );
-      astfem->set_buffer( buffer );
-      astfem->set_debug_flag( dbg_level );
-
-      double bottom_ar    = simparams.bottom_position;
-      simparams.meniscus  = meniscus_ar;
-      simparams.bottom    = bottom_ar;
-      int kscan           = sim_data_all.scanCount();
-
-      // Set the radius values in data sets
-      int points = qRound( ( simparams.bottom - simparams.meniscus ) / simparams.radial_resolution ) + 1;
+      const int                          kscan  = sim_data_all.scanCount();
+      const int                          points = qRound( ( bottom_ar - meniscus_ar ) / simparams.radial_resolution ) + 1;
       sim_data_all.xvalues.resize( points );
 
       // Initialize reading values to zero for all scans (all speeds), sized
@@ -1146,70 +1228,145 @@ void US_Astfem_Sim::start_simulation( void )
 
       for ( int jd = 0; jd < nstep; jd++ )
       {  // Set radius values for current speed's dataset
-         double stretch_fac  = stretch( simparams.rotorcoeffs,
-                                        simparams.speed_step[ jd ].rotorspeed );
-         simparams.meniscus  = meniscus_ar + stretch_fac;
-         simparams.bottom    = bottom_ar   + stretch_fac;
-         double radval       = simparams.meniscus;
-         sim_datas[ jd ].xvalues.resize( points );
+         const double stretch_fac = stretch( simparams.rotorcoeffs, simparams.speed_step[jd].rotorspeed );
+         double       radval      = meniscus_ar + stretch_fac;
+         sim_datas[jd].xvalues.resize( points );
 
          for ( int jp = 0; jp < points; jp++ )
          {
-            sim_datas[ jd ].xvalues[ jp ] = radval;
+            sim_datas[jd].xvalues[jp] = radval;
             // Set radius value in composite dataset (for multi-speed)
             if ( jd == 0 )
-               sim_data_all.xvalues[ jp ] = radval;
-            radval                       += simparams.radial_resolution;
+               sim_data_all.xvalues[jp] = radval;
+            radval += simparams.radial_resolution;
          }
-DbgLv(1) << "out:astfem_radial_ranges" << sim_datas[jd].xvalues[0] << sim_datas[jd].xvalues[points-1]
- << af_params.current_meniscus << af_params.current_bottom << jd;
+         DbgLv( 1 ) << "out:astfem_radial_ranges" << sim_datas[jd].xvalues[0] << sim_datas[jd].xvalues[points - 1]
+                    << af_params.current_meniscus << af_params.current_bottom << jd;
       }
 
-      // Set meniscus and bottom for (composite?) dataset to 1st speed range
-      simparams.meniscus  = sim_data_all.xvalues[ 0 ];
-      simparams.bottom    = sim_data_all.xvalues[ points - 1 ];
+      // Here we simulate on simulation grid and get
+      // back the scans on desired grid i.e. either
+      // experimental or simulation
+      if ( simparams.meshType != US_SimulationParameters::ASTFVM )
+      { // the normal case:  ASTFEM (finite element)
+         if ( !buffer.cosed_component.isEmpty() )
+         {
+            const QString msg =
+               tr( "Co-sedimenting or gradient buffers require the ASTFVM solver and cannot be simulated with ASTFEM." );
+            DbgLv( 0 ) << "US_Astfem_Sim:" << msg;
+            qWarning().noquote() << "US_Astfem_Sim:" << msg;
+            US_Notify::critical( this, tr( "Simulation Failed" ), msg );
+            sim_failed = true;
+            pb_stop->setEnabled( false );
+            pb_start->setEnabled( true );
+            return;
+         }
 
-      // Compute the simulation dataset
-      if ( astfem->calculate( sim_data_all ) < 0 )
-      { // Stop before saving if the solver fails; restore the controls
-         // that finish() would otherwise reset.
-         DbgLv( 0 ) << "US_Astfem_Sim: simulation failed";
-         sim_failed = true;
-         pb_stop->setEnabled( false );
-         pb_start->setEnabled( true );
-         delete astfem;
-         astfem = NULL;
-         return;
+         if ( astfem )
+         {
+            astfem->disconnect();
+            delete astfem;
+            astfem = nullptr;
+         }
+
+         // make sure the selected model is adjusted for the selected temperature
+         // and buffer conditions:
+         // make a copy of the original system to correct s and D for visc and dens.
+         // save original model unmodified, pass the density/viscosity corrected data
+         // to astfem_rsa for simulating experimental space:
+         US_Model system_corrected = correct_model_for_buffer( system, buffer, simparams.temperature );
+
+         astfem = new US_Astfem_RSA( system_corrected, simparams );
+
+         connect( astfem, &US_Astfem_RSA::new_scan, this, &US_Astfem_Sim::update_movie_plot );
+         connect( astfem, &US_Astfem_RSA::current_component, this, &US_Astfem_Sim::update_progress );
+         connect( astfem, &US_Astfem_RSA::new_time, this, &US_Astfem_Sim::update_time );
+         connect( astfem, &US_Astfem_RSA::current_speed, this, &US_Astfem_Sim::update_speed );
+         connect( astfem, &US_Astfem_RSA::calc_progress, this, &US_Astfem_Sim::show_progress );
+         connect( astfem, &US_Astfem_RSA::calc_done, this, &US_Astfem_Sim::calc_over );
+
+         astfem->set_movie_flag( ck_movie->isChecked() );
+         astfem->set_buffer( buffer );
+         astfem->set_debug_flag( dbg_level );
+
+         // Set meniscus and bottom for composite dataset to 1st speed range during solve;
+         // QScopedValueRollback restores them to at-rest values on scope exit.
+         simparams.meniscus = sim_data_all.xvalues[0];
+         simparams.bottom   = sim_data_all.xvalues[points - 1];
+
+         // Compute the simulation dataset
+         if ( astfem->calculate( sim_data_all ) < 0 )
+         { // Stop before saving if the solver fails; restore the controls
+            // that finish() would otherwise reset.
+            DbgLv( 0 ) << "US_Astfem_Sim: simulation failed";
+            US_Notify::critical( this, tr( "Simulation Failed" ), tr( "The solver could not simulate this model and buffer." ) );
+            sim_failed = true;
+            pb_stop->setEnabled( false );
+            pb_start->setEnabled( true );
+            delete astfem;
+            astfem = nullptr;
+            return;
+         }
+         calc_over();
       }
-      calc_over();
-   }
-   else
-   {
-      QScopedValueRollback<double> rollback_meniscus( simparams.meniscus );
-      QScopedValueRollback<double> rollback_bottom( simparams.bottom );
-      if ( !sim_datas.isEmpty() && !sim_datas[0].xvalues.isEmpty() )
+      else
       {
-         simparams.meniscus = sim_datas[0].xvalues.first();
-         simparams.bottom   = sim_datas[0].xvalues.last();
-      }
+         if ( !system.associations.isEmpty() )
+         {
+            const QString msg = tr( "ASTFVM (required for co-sedimenting, compressible, or non-ideal simulations) does not support "
+                                    "reacting/associating models." );
+            DbgLv( 0 ) << "US_Astfem_Sim:" << msg;
+            qWarning().noquote() << "US_Astfem_Sim:" << msg;
+            US_Notify::critical( this, tr( "Simulation Failed" ), msg );
+            sim_failed = true;
+            pb_stop->setEnabled( false );
+            pb_start->setEnabled( true );
+            return;
+         }
 
-      astfvm = new US_LammAstfvm( system, simparams );
+         if ( astfvm )
+         {
+            astfvm->disconnect();
+            delete astfvm;
+            astfvm = nullptr;
+         }
 
-      connect( astfvm, &US_LammAstfvm::new_scan, this, &US_Astfem_Sim::update_movie_plot );
-      connect( astfvm, &US_LammAstfvm::comp_progress, this, &US_Astfem_Sim::update_progress );
-      connect( astfvm, &US_LammAstfvm::new_time, this, &US_Astfem_Sim::update_time );
-      connect( astfvm, &US_LammAstfvm::calc_progress, this, &US_Astfem_Sim::show_progress );
-      connect( astfvm, &US_LammAstfvm::calc_done, this, &US_Astfem_Sim::calc_over );
-      astfvm->set_buffer( buffer );
-      if ( astfvm->calculate( sim_datas[0] ) != 0 )
-      { // Stop before saving if the solver fails, as for ASTFEM above.
-         DbgLv( 0 ) << "US_Astfem_Sim: simulation failed";
-         sim_failed = true;
-         pb_stop->setEnabled( false );
-         pb_start->setEnabled( true );
-         delete astfvm;
-         astfvm = NULL;
-         return;
+         // US_LammAstfvm expects 20,W s/D when co-sedimenting buffer or legacy coSedSolute
+         // is active; otherwise it expects experimental-space s/D at buffer/temperature.
+         astfvm_model = ( buffer.cosed_component.isEmpty() && system.coSedSolute < 0 )
+                           ? correct_model_for_buffer( system, buffer, simparams.temperature )
+                           : system;
+
+         // Set meniscus and bottom for composite dataset to 1st speed range BEFORE
+         // constructing US_LammAstfvm so its constructor captures stretched limits;
+         // QScopedValueRollback restores them to at-rest values on scope exit.
+         simparams.meniscus = sim_data_all.xvalues[0];
+         simparams.bottom   = sim_data_all.xvalues[points - 1];
+
+         astfvm = new US_LammAstfvm( astfvm_model, simparams );
+
+         connect( astfvm, &US_LammAstfvm::new_scan, this, &US_Astfem_Sim::update_movie_plot );
+         connect( astfvm, &US_LammAstfvm::comp_progress, this, &US_Astfem_Sim::update_progress );
+         connect( astfvm, &US_LammAstfvm::new_time, this, &US_Astfem_Sim::update_time );
+         connect( astfvm, &US_LammAstfvm::calc_start, this, &US_Astfem_Sim::start_calc );
+         connect( astfvm, &US_LammAstfvm::calc_progress, this, &US_Astfem_Sim::show_progress );
+         connect( astfvm, &US_LammAstfvm::calc_done, this, &US_Astfem_Sim::calc_over );
+
+         astfvm->setMovieFlag( ck_movie->isChecked() );
+         astfvm->set_buffer( buffer );
+
+         if ( astfvm->calculate( sim_data_all ) != 0 )
+         { // Stop before saving if the solver fails, as for ASTFEM above.
+            DbgLv( 0 ) << "US_Astfem_Sim: simulation failed";
+            US_Notify::critical( this, tr( "Simulation Failed" ), tr( "The solver could not simulate this model and buffer." ) );
+            sim_failed = true;
+            pb_stop->setEnabled( false );
+            pb_start->setEnabled( true );
+            delete astfvm;
+            astfvm = nullptr;
+            return;
+         }
+         calc_over();
       }
    }
 
@@ -1253,24 +1410,27 @@ DbgLv(1) << "FIN:  progress maxsize" << progress->maximum();
    int jex  = simparams.speed_step.count() - 1;
    update_speed( (int)simparams.speed_step[ jex ].rotorspeed );
 
-   stopFlag = false;
-   for ( int  i = 0; i < simparams.speed_step.size(); i++ )
-   plot(i);
+   const bool was_stopped = stopFlag;
+   stopFlag               = false;
+   for ( int i = 0; i < simparams.speed_step.size(); i++ )
+   {
+      plot( i );
+   }
 
-   pb_stop   ->setEnabled( false  );
+   pb_stop->setEnabled( false );
    pb_start  ->setEnabled( true );
-   pb_saveSim->setEnabled( true );
+   pb_saveSim->setEnabled( !was_stopped );
 
    if ( astfem )
    {
       delete astfem;
-      astfem      = NULL;
+      astfem = nullptr;
    }
 
    if ( astfvm )
    {
       delete astfvm;
-      astfvm      = NULL;
+      astfvm = nullptr;
    }
 }
 
@@ -1635,11 +1795,22 @@ DbgLv(1) << "ASIM:svscn: IN";
       target_dir.removeRecursively();
       target_dir.mkpath( target_dir.absolutePath() );
    }
-   save_simulation( odir );
+   if ( !save_simulation( odir ) )
+   {
+      DbgLv( 0 ) << "US_Astfem_Sim: save_simulation failed for" << odir;
+      if ( !save_reported )
+      {
+         US_Notify::critical(
+            this, tr( "Simulation Save Failed" ), tr( "Could not save all simulation files to\n%1." ).arg( odir ) );
+      }
+   }
 }
 
 bool US_Astfem_Sim::save_simulation( QString odir, bool supress_dialog, bool write_records )
 {
+   save_reported = false;
+   saved_clip_meta.clear();
+
    const QString record_error = record_run_telemetry();
    if ( !record_error.isEmpty() )
    {
@@ -1797,10 +1968,27 @@ DbgLv(1) << "ASIM:svscn: 1-speed file paths"  << odir << tmst_fpath;
          }
       } // End:  multi-speed case
    }  // End:  output directory specified
-   // Only a headless --save writes the experiment, solution and edit records.
+   // Interactive saves ask whether to also create experiment, solution, and edit records.
    if ( !write_records )
    {
-      return true;
+      if ( supress_dialog )
+      {
+         return true;
+      }
+
+      QMessageBox msgBox( this );
+      msgBox.setIcon( QMessageBox::Question );
+      msgBox.setWindowTitle( tr( "Save edit?" ) );
+      msgBox.setText( tr( "Do you want to save an edit for this simulation?" ) );
+      msgBox.setInformativeText( tr( "Saving the edit will automatically create an edit and solution for this dataset.\n"
+                                     "This allows you to directly analyze the data." ) );
+      msgBox.addButton( QMessageBox::Yes );
+      msgBox.addButton( QMessageBox::No );
+      msgBox.setDefaultButton( QMessageBox::No );
+      if ( msgBox.exec() != QMessageBox::Yes )
+      {
+         return true;
+      }
    }
 
    // Ensure trailing /
@@ -1829,10 +2017,15 @@ DbgLv(1) << "ASIM:svscn: 1-speed file paths"  << odir << tmst_fpath;
 
    if ( sol.analyteInfo.isEmpty() )
    {
+      qDebug() << "Error: could not create solution record (no analyte info)";
       return false;
    }
 
-   sol.saveToDisk();
+   if ( !sol.saveToDisk() )
+   {
+      qDebug() << "Error: could not save solution record to disk";
+      return false;
+   }
 
    // Write experiment and edit records beside each dataset.
    // Each speed-specific run has its own directory, run ID, and raw GUID.
@@ -1911,21 +2104,44 @@ DbgLv(1) << "ASIM:svscn: 1-speed file paths"  << odir << tmst_fpath;
       ev.editGUID   = US_SimRecord::guid( guid_seed, "edit." + edit_runid );
       ev.dataGUID   = US_Util::uuid_unparse( reinterpret_cast<uchar*>( sim_data.rawGUID ) );
 
-      US_SimulationParameters::editRadiiFromCell(
-         ev, af_params.current_meniscus, af_params.current_bottom, simparams.radial_resolution );
+      const SavedClipMeta clip_meta = ( jd < saved_clip_meta.size() ) ? saved_clip_meta[jd] : SavedClipMeta();
+      const double edit_bottom      = ( clip_meta.saved_max_radius > 0.0 ) ? clip_meta.saved_max_radius : af_params.current_bottom;
+      US_SimulationParameters::editRadiiFromCell( ev, af_params.current_meniscus, edit_bottom, simparams.radial_resolution );
+      // Preserve the physical (stretched) cell bottom; radial cropping only trims rangeRight/plateau.
+      ev.bottom = af_params.current_bottom;
       // A clipped run's edit excludes the clipped readings (the solver drops
       // readings at or above ODlimit); otherwise nothing written is excluded.
       if ( has_ref )
       {
          ev.ODlimit = sample_max[jd];
       }
-      else if ( od_limit > 0.0 )
+      else if ( clip_meta.clipped && !interference_mode() )
       {
-         // The .auc stores the clip as a float, which can read back just below
-         // od_limit. Sitting 1e-5 of the limit below it still catches every
-         // clipped reading, and is under one 16-bit step (1/65535 of the range),
-         // so no reading stored below the clip reaches it.
-         ev.ODlimit = od_limit * ( 1.0 - 1.0e-5 );
+         const double min_f   = static_cast<double>( static_cast<float>( clip_meta.min_d ) );
+         const double max_f   = static_cast<double>( static_cast<float>( clip_meta.max_d ) );
+         const double delta_w = ( clip_meta.max_d - clip_meta.min_d ) / 65535.0;
+         const double delta_r = ( max_f - min_f ) / 65535.0;
+         if ( clip_meta.max_d < clip_meta.clip_threshold )
+         {
+            // Cropping the radial range dropped all readings that reached the threshold.
+            ev.ODlimit = clip_meta.clip_threshold;
+         }
+         else if ( delta_w > 0.0 && delta_r > 0.0 )
+         {
+            const double  clip_val = qMin( clip_meta.clip_threshold, clip_meta.max_d );
+            const quint16 si_clip  = static_cast<quint16>(
+               qBound<qint64>( qint64( 0 ), qRound64( ( clip_val - clip_meta.min_d ) / delta_w ), qint64( 65535 ) ) );
+            const double stored_clip = min_f + static_cast<double>( si_clip ) * delta_r;
+            // US_DataIO::writeEdits formats ODlimit with ('f', 8). Place ODlimit
+            // halfway between the clip bin and the bin below it when delta_r exceeds
+            // the 8-decimal rounding step so every reloaded clipped reading satisfies
+            // value >= ODlimit and unclipped readings below the clip bin remain < ODlimit.
+            ev.ODlimit = ( delta_r > 2.0e-8 ) ? ( stored_clip - 0.5 * delta_r ) : ( std::floor( stored_clip * 1.0e8 ) * 1.0e-8 );
+         }
+         else
+         {
+            ev.ODlimit = std::floor( min_f * 1.0e8 ) * 1.0e-8;
+         }
       }
       else
       {
@@ -2084,6 +2300,8 @@ DbgLv(1) << "Sim:SV: reset s1plat" << s1plat;
          maxrad         = brad;
          dthresh        = maxc;
       }
+      // Keep the meniscus spike, twice s1plat, within the threshold too.
+      s1plat = qMin( s1plat, ( dthresh * 0.5 ) );
    } else
    { // Headless: clip at --od-limit if given, else leave readings unclipped.
       maxrad  = brad;
@@ -2137,6 +2355,11 @@ DbgLv(1) << "Sim:SV: reset s1plat" << s1plat;
       }
    }
 
+
+   const bool    clip_active = !interference_mode() && ( maxc > dthresh || ( supress_dialog && od_limit > 0.0 ) );
+   SavedClipMeta clip_meta;
+   clip_meta.clipped        = clip_active;
+   clip_meta.clip_threshold = dthresh;
 
    if ( interference_mode() )
    { // The interference detector's own grid, in fringes, with its noise model.
@@ -2238,6 +2461,22 @@ DbgLv(1) << "Sim:SV: reset s1plat" << s1plat;
 
          progress->setValue( ( js + 1 ) );
       }
+
+      if ( !sim_data.xvalues.isEmpty() )
+      {
+         // Mirror US_DataIO::writeRawData()/readRawData() float header reconstruction
+         // so editRadiiFromCell's rangeRight never exceeds the reloaded xvalues.last().
+         double rad_f = static_cast<double>( static_cast<float>( sim_data.xvalues.first() ) );
+         if ( sim_data.xvalues.size() >= 2 )
+         {
+            const double dr_f = static_cast<double>( static_cast<float>( sim_data.xvalues[1] - sim_data.xvalues[0] ) );
+            for ( int jp = 1; jp < sim_data.xvalues.size(); jp++ )
+            {
+               rad_f += dr_f;
+            }
+         }
+         clip_meta.saved_max_radius = std::floor( rad_f * 1.0e8 ) * 1.0e-8;
+      }
    }
 
    QString run_id    = dirname.section( "/", -1, -1 );
@@ -2300,6 +2539,24 @@ DbgLv(1) << "Sim:SV:  run_id_from_save_xla" << run_id;
    }
    else
    {
+      double min_d = 1.0e99;
+      double max_d = -1.0e99;
+      for ( const US_DataIO::Scan& sc : sim_data.scanData )
+      {
+         for ( double v : sc.rvalues )
+         {
+            min_d = qMin( min_d, v );
+            max_d = qMax( max_d, v );
+         }
+      }
+      if ( min_d <= max_d )
+      {
+         clip_meta.min_d = min_d;
+         clip_meta.max_d = max_d;
+      }
+      saved_clip_meta.resize( qMax( static_cast<int>( saved_clip_meta.size() ), i1 + 1 ) );
+      saved_clip_meta[i1] = clip_meta;
+
       wstat = US_DataIO::writeRawData( ofname, sim_data );
    }
 DbgLv(1) << "Sim:SV: after_write_rawdata" << ofname;
@@ -2314,6 +2571,7 @@ DbgLv(1) << "Sim:SV: after_write_rawdata" << ofname;
       }
       else
       {
+         save_reported = true;
          US_Notify::critical(
             this,
             tr( "Simulation Save Failed" ),
@@ -2346,14 +2604,15 @@ void US_Astfem_Sim::plot( int step )
       min_y_axis += simparams.baseline;
       max_y_axis += simparams.baseline;
    }
-   // For co-sedimenting solutes axis are auto-scaled
-   if ( system.coSedSolute >= 0 )
+   // For co-sedimenting solutes axes are auto-scaled
+   if ( system.coSedSolute >= 0 || !buffer.cosed_component.isEmpty() )
    {
       scanPlot->setAxisAutoScale( QwtPlot::xBottom );
       scanPlot->setAxisAutoScale( QwtPlot::yLeft   );
    }
    else
    {
+      scanPlot->setAxisAutoScale( QwtPlot::xBottom );
       scanPlot->setAxisScale( QwtPlot::yLeft, min_y_axis, max_y_axis );
    }
 
@@ -2387,8 +2646,15 @@ void US_Astfem_Sim::plot( int step )
 
       for ( int j = 0; j < scan_count; j++ )
       {
-         for ( int k = 0; k < points; k++ )
-            y[ j ][ k ] = sim_datas[ step ].value( j, k );
+         const int rcount = qMin( points, static_cast<int>( sim_datas[step].scanData[j].rvalues.size() ) );
+         for ( int k = 0; k < rcount; k++ )
+         {
+            y[j][k] = sim_datas[step].value( j, k );
+         }
+         for ( int k = rcount; k < points; k++ )
+         {
+            y[j][k] = 0.0;
+         }
       }
 
       for ( int j = 0; j < scan_count; j++ )
@@ -2452,39 +2718,21 @@ DbgLv(1) << "ASIM: over: progmax" << progress_value << "progress_text" << progre
 // slot to update movie plot
 void US_Astfem_Sim::update_movie_plot( QVector< double >* x, double* c )
 {
-   double total_c = 0.0;
-   double yscale  = 0.0;
-
-   if ( simparams.meshType != US_SimulationParameters::ASTFVM  ||
-        system.coSedSolute < 0 )
-   {  // Get total concentration of all components
-      for ( int ii = 0; ii < system.components.size(); ii++ )
-         total_c += system.components[ ii ].signal_concentration;
-
-      yscale         = total_c * 3.0;
-   }
-   else
-   {  // Get total concentration of non-cosed components
-      for ( int ii = 0; ii < system.components.size(); ii++ )
-      {
-         if ( ii != system.coSedSolute )
-            total_c += system.components[ ii ].signal_concentration;
-      }
-
-      yscale         = total_c * 7.0;
-   }
-
-   moviePlot->setAxisScale( QwtPlot::yLeft, 0, yscale );
-   moviePlot->setAxisAutoScale( QwtPlot::xBottom );
+   QwtPlotGrid* grid2 = us_grid( moviePlot );
+   grid2->enableX( true );
+   grid2->enableY( true );
+   moviePlot->setAxisAutoScale( QwtPlot::yLeft );
+   moviePlot->setAxisScale( QwtPlot::xBottom, simparams.meniscus, simparams.bottom );
 
    double* r = new double [ x->size() ];
 
    for ( int i = 0; i < x->size(); i++ ) r[ i ] = (*x)[ i ];
 
-   QwtPlotCurve* curve =
-      new QwtPlotCurve( "Scan Number " + QString::number( ++curve_count ) );
+   curve_count++;
+   lcd_scan->display( curve_count );
+   QwtPlotCurve* curve = new QwtPlotCurve( "Scan Number " + QString::number( curve_count ) );
 
-   curve->setPen    ( QPen( Qt::yellow, 3 ) );
+   curve->setPen( QPen( US_GuiSettings::plotCurve(), 3 ) );
    curve->setSamples(r, c, x->size() );
    curve->attach ( moviePlot );
 
@@ -2535,13 +2783,16 @@ void US_Astfem_Sim::update_time( double time )
    double dtime = qRound( time );
    lcd_time ->display( dtime );
 
-   int tstep    = (int)qRound( dtime * 100.0 / times_comp );
-   tstep        = ( icomponent - 1 ) * 100 + tstep;
-   if ( tstep != kstep )
+   if ( simparams.meshType != US_SimulationParameters::ASTFVM )
    {
-      show_progress( tstep );
-DbgLv(1) << "ASIM: upd_tm: tstep" << tstep << "dtime" << dtime << "icomponent" << icomponent
- << "times_comp" << times_comp;
+      int tstep = (int) qRound( dtime * 100.0 / times_comp );
+      tstep     = ( icomponent - 1 ) * 100 + tstep;
+      if ( tstep != kstep )
+      {
+         show_progress( tstep );
+         DbgLv( 1 ) << "ASIM: upd_tm: tstep" << tstep << "dtime" << dtime << "icomponent" << icomponent << "times_comp"
+                    << times_comp;
+      }
+      kstep = tstep;
    }
-   kstep        = tstep;
 }
