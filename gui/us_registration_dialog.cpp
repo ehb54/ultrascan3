@@ -3,6 +3,7 @@
 #include "us_dialog_controls.h"
 #include "us_license.h"
 #include "us_license_t.h"
+#include "us_notify.h"
 #include "us_registration.h"
 #include "us_settings.h"
 
@@ -129,25 +130,11 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
             this,
             [this]
             {
-               QMessageBox box( this );
-               box.setWindowTitle( tr( "Registration help" ) );
-               box.setText( tr( "Lost your file? Verify your email on the website and download another copy. "
-                                "Start over clears only this attempt. You can also register from another device. "
-                                "For older installations use the legacy form only if needed." ) );
-               auto details = box.addButton( tr( "Copy support details" ), QMessageBox::ActionRole );
-               auto old     = box.addButton( tr( "Legacy form" ), QMessageBox::ActionRole );
-               box.addButton( QMessageBox::Close );
                const auto info = QString( "UltraScan %1 / %2 / %3" )
                                     .arg( QCoreApplication::applicationVersion(),
                                           QSysInfo::productType(),
                                           localExpiry() ? "registered" : "registration required" );
-               box.setDetailedText( info );
-               box.exec();
-               if ( box.clickedButton() == details )
-               {
-                  QApplication::clipboard()->setText( info );
-               }
-               if ( box.clickedButton() == old )
+               auto legacy = [this]
                {
                   reset();
                   auto panel = new US_License;
@@ -164,15 +151,26 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
                               }
                            } );
                   panel->show();
-               }
+               };
+               US_Notify::offerActions( this,
+                                        tr( "Registration help" ),
+                                        tr( "Lost your file? Verify your email on the website and download another copy. "
+                                            "Start over clears only this attempt. You can also register from another device. "
+                                            "For older installations use the legacy form only if needed." ),
+                                        { { tr( "Copy support details" ), [info] { QApplication::clipboard()->setText( info ); } },
+                                          { tr( "Legacy form" ), legacy } },
+                                        { tr( "Close" ), {} },
+                                        Qt::WindowModal,
+                                        info );
             } );
    content->addStretch();
-   auto actions = new QHBoxLayout;
-   outer->addLayout( actions );
-   connect( button( actions, tr( "Start over" ) ), &QPushButton::clicked, this, &US_RegistrationDialog::reset );
-   actions->addStretch();
-   connect( button( actions, startup ? tr( "Cancel" ) : tr( "Close" ) ), &QPushButton::clicked, this, &QDialog::reject );
-   apply = button( actions, startup ? tr( "Activate and continue" ) : tr( "Activate" ) );
+   auto restart     = button( nullptr, tr( "Start over" ) );
+   auto closeButton = button( nullptr, startup ? tr( "Cancel" ) : tr( "Close" ) );
+   // Keep the long startup caption out of the equal-width columns on small screens.
+   apply            = button( outer, startup ? tr( "Activate and continue" ) : tr( "Activate" ) );
+   outer->addLayout( US_DialogControls::actionRow( { restart, closeButton } ) );
+   connect( restart, &QPushButton::clicked, this, &US_RegistrationDialog::reset );
+   connect( closeButton, &QPushButton::clicked, this, &QDialog::reject );
    connect( apply, &QPushButton::clicked, this, &US_RegistrationDialog::activate );
    timer.setSingleShot( true );
    connect( &timer, &QTimer::timeout, this, &US_RegistrationDialog::poll );
@@ -420,46 +418,31 @@ bool US_RegistrationDialog::allowStartup()
             {
                return;
             }
-            auto lock = new QLockFile( dir + "/reminder.lock" );
+            auto lock = QSharedPointer<QLockFile>::create( dir + "/reminder.lock" );
             if ( !lock->tryLock() )
             {
-               delete lock;
                return;
             }
             const auto path = dir + "/reminders.ini";
             const auto mark = QString::number( end ) + "/" + QString::number( left <= 86400 ? 1 : left <= 7 * 86400 ? 7 : 30 );
             if ( QSettings( path, QSettings::IniFormat ).contains( mark ) )
             {
-               delete lock;
                return;
             }
-            auto notice = new QMessageBox( QMessageBox::Information,
-                                           tr( "UltraScan registration" ),
-                                           tr( "Registration expires %1. You can continue working." ).arg( deadline( end ) ),
-                                           QMessageBox::NoButton,
-                                           QApplication::activeWindow() );
-            notice->setAttribute( Qt::WA_DeleteOnClose );
-            auto manage = notice->addButton( tr( "Renew or import" ), QMessageBox::ActionRole );
-            auto later  = notice->addButton( tr( "Later" ), QMessageBox::RejectRole );
-            connect( notice, &QObject::destroyed, [lock] { delete lock; } );
-            connect( notice,
-                     &QMessageBox::buttonClicked,
-                     notice,
-                     [=]( QAbstractButton* b )
-                     {
-                        if ( b == later )
-                        {
-                           QSettings( path, QSettings::IniFormat ).setValue( mark, true );
-                        }
-                        if ( b == manage )
-                        {
-                           auto dialog = new US_RegistrationDialog;
-                           dialog->setAttribute( Qt::WA_DeleteOnClose );
-                           dialog->show();
-                        }
-                     } );
-            notice->setWindowModality( Qt::NonModal );
-            notice->show();
+            auto manage = []
+            {
+               auto dialog = new US_RegistrationDialog;
+               dialog->setAttribute( Qt::WA_DeleteOnClose );
+               dialog->show();
+            };
+            // Retain the cross-process lock until the notice is destroyed.
+            auto later = [lock, path, mark] { QSettings( path, QSettings::IniFormat ).setValue( mark, true ); };
+            US_Notify::offerActions( QApplication::activeWindow(),
+                                     tr( "UltraScan registration" ),
+                                     tr( "Registration expires %1. You can continue working." ).arg( deadline( end ) ),
+                                     { { tr( "Renew or import" ), manage } },
+                                     { tr( "Later" ), later },
+                                     Qt::NonModal );
          } );
    }
    return true;

@@ -106,6 +106,13 @@ int main( int argc, char** argv )
       previous.close();
       US_RegistrationDialog cancel( true );
       cancel.show();
+      action( &cancel, "Help and recovery" )->click();
+      auto help = cancel.findChild<QMessageBox*>();
+      check( help && help->isVisible() && help->isModal(), "help opens a window-modal action notice" );
+      auto details = help->detailedText();
+      action( help, "Copy support details" )->click();
+      check( !details.isEmpty() && app.clipboard()->text() == details && !details.contains( saved[8] ),
+             "copy support details excludes registration email" );
       action( &cancel, "Start over" )->click();
       action( &cancel, "Cancel" )->click();
    }
@@ -211,6 +218,22 @@ int main( int argc, char** argv )
          }
       }
       check( fits, "large type button captions fit" );
+      if ( form == &newForm )
+      {
+         app.clipboard()->setText( QString::fromUtf8( renewed ) );
+         action( form, "Paste registration" )->click();
+         form->resize( 480, 320 );
+         app.processEvents();
+         auto activate     = action( form, "Activate and continue" );
+         auto restart      = action( form, "Start over" );
+         auto cancelButton = action( form, "Cancel" );
+         check( activate->isVisible() && form->width() <= 480 &&
+                   activate->width() >= activate->fontMetrics().horizontalAdvance( activate->text() ) &&
+                   restart->y() == cancelButton->y() && qAbs( restart->width() - cancelButton->width() ) <= 1 &&
+                   activate->geometry().bottom() < restart->y() && cancelButton->geometry().bottom() < form->height(),
+                "activation and shared footer fit at 480 pixels" );
+         form->grab().save( path + "ready-small.png" );
+      }
       form->close();
    }
    return 0;
