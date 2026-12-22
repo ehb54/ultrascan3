@@ -69,6 +69,33 @@ class US_UTIL_EXTERN US_Settings
     //! \brief Get the base directory in which ./bin apps reside
     static QString     appBaseDir();
 
+    //! \brief Locate the Qt Assistant executable used for help.
+    //!
+    //! Uses Assistant bundled in appBaseDir()/bin when present; otherwise
+    //! the Qt installation this program is linked against.
+    //! \param error If non-null, receives the reason when no path is returned.
+    //! \param searched If non-null, receives every location examined.
+    //! \return The executable path, or an empty string on failure.
+    static QString            assistantPath( QString* error = nullptr, QStringList* searched = nullptr );
+
+    //! \brief Resolve Qt Assistant from explicit directories.
+    //!
+    //! Bundled directories are examined first. A bundled candidate that
+    //! exists but is not an executable file is an error; the Qt directories
+    //! are then not searched.
+    static QString            resolveAssistant( const QStringList& bundledDirs,
+                                                const QStringList& qtDirs,
+                                                QString*           error    = nullptr,
+                                                QStringList*       searched = nullptr );
+
+    //! \brief Assistant executable paths relative to a directory, in
+    //! preference order, for this platform.
+    static QStringList        assistantNames();
+
+    //! \brief Existing directories of the linked Qt installation searched
+    //! for Assistant.
+    static QStringList        assistantQtDirs();
+
     //! \brief Get work base directory for archive,results,reports.etc
     static QString     workBaseDir();
     //! \brief Set the work base directory for archive,results,reports.etc
@@ -87,6 +114,10 @@ class US_UTIL_EXTERN US_Settings
     static QByteArray  UltraScanPW( void );
     //! \brief Set the cryptographic hash of the master password
     static void        set_UltraScanPW( const QByteArray& );
+    //! \brief Get the format of the master password hash (1 when unrecorded)
+    static int                UltraScanPWFormat( void );
+    //! \brief Set the format of the master password hash
+    static void               set_UltraScanPWFormat( int );
 
     // Misc
     
@@ -139,14 +170,30 @@ class US_UTIL_EXTERN US_Settings
     //! \brief Set the last set investigator ID
     static void        set_us_inv_ID( int );
 
-    //! \brief Get the Debug text setting as a string list
+    //! \brief Get the effective Debug text setting as a string list
+    //!        (user entries merged over installation defaults in desktop builds;
+    //!        process-local effective list in NO_DB builds)
     static QStringList debug_text(     void );
+    //! \brief Get the raw user Debug text entries without installation defaults
+    static QStringList        debug_text_user();
+    //! \brief Get the resolved installation default Debug text entries
+    static QStringList        debug_text_defaults();
+    //! \brief Clear the cached installation default Debug text entries so they
+    //!        are reloaded on next access
+    static void               reload_debug_defaults();
     //! \brief Get a flag if given string matches any in debug text
     static bool        debug_match(    QString );
     //! \brief Get the string value for a match in debug_text
     static QString     debug_value(    QString );
     //! \brief Set the Debug text setting as a string list
     static void        set_debug_text( QStringList );
+    //! \brief Use a fixed, already resolved Debug text list for the rest of
+    //!        this process (e.g. a us_mpi_analysis job's list):  debug_text()
+    //!        returns it as is, without merging installation defaults, and
+    //!        nothing is saved to the user's settings
+    static void               set_debug_text_session( const QStringList& resolved );
+    //! \brief Return to the saved (and default) Debug text lists
+    static void               clear_debug_text_session();
 
     //! \brief Get the advanced level setting
     static int         advanced_level( void );

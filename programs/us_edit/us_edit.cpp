@@ -4,6 +4,7 @@
 //#include <QDomDocument>
 #include "us_constants.h"
 #include "us_convertio.h"
+#include "us_db_provider.h"
 #include "us_edit.h"
 #include "us_edit_scan.h"
 #include "us_editor.h"
@@ -1134,7 +1135,7 @@ pb_plateau->setVisible(false);
    //QLabel*
    lb_dataStart   = us_label(      tr( "Data Start:" ), -1 );
 //QLineEdit*
-   le_dataStart   = us_lineedit( "", 1, true );
+   le_dataStart   = us_lineedit( "", 1, false );
    le_dataStart->setAccessibleName( tr( "Data Start" ) );
    //QPushButton*
    //pb_dataEnd     = us_pushbutton( tr( "Specify Range/End:" ), false );
@@ -1227,6 +1228,8 @@ pb_plateau->setVisible(false);
 //   connect( pb_dataRange,    SIGNAL( clicked() ), SLOT( set_dataRange() ) );
 //   connect( pb_plateau,      SIGNAL( clicked() ), SLOT( set_plateau()   ) );
    connect( pb_dataEnd,      &QAbstractButton::clicked, this, &US_Edit::set_dataRange );
+   connect( le_dataStart, &QLineEdit::editingFinished, this, &US_Edit::manual_data_start );
+   connect( le_dataEnd, &QLineEdit::editingFinished, this, &US_Edit::manual_data_end );
    connect( ct_odlim,        &QwtCounter::valueChanged,
                              this, &US_Edit::od_radius_limit );
    connect( pb_noise,        &QAbstractButton::clicked, this, &US_Edit::noise );
@@ -1761,7 +1764,7 @@ pb_plateau->setVisible(false);
    //QLabel*
    lb_dataStart   = us_label(      tr( "Data Start:" ), -1 );
 //QLineEdit*
-   le_dataStart   = us_lineedit( "", 1, true );
+   le_dataStart   = us_lineedit( "", 1, false );
    le_dataStart->setAccessibleName( tr( "Data Start" ) );
    //QPushButton*
    //pb_dataEnd     = us_pushbutton( tr( "Specify Range/End:" ), false );
@@ -1853,6 +1856,8 @@ pb_plateau->setVisible(false);
 //   connect( pb_dataRange,    SIGNAL( clicked() ), SLOT( set_dataRange() ) );
 //   connect( pb_plateau,      SIGNAL( clicked() ), SLOT( set_plateau()   ) );
    connect( pb_dataEnd,      &QAbstractButton::clicked, this, &US_Edit::set_dataRange );
+   connect( le_dataStart, &QLineEdit::editingFinished, this, &US_Edit::manual_data_start );
+   connect( le_dataEnd, &QLineEdit::editingFinished, this, &US_Edit::manual_data_end );
    connect( ct_odlim,        &QwtCounter::valueChanged,
                              this, &US_Edit::od_radius_limit );
    connect( pb_noise,        &QAbstractButton::clicked, this, &US_Edit::noise );
@@ -2420,7 +2425,7 @@ pb_plateau->setVisible(false);
    //QLabel*
    lb_dataStart   = us_label(      tr( "Data Start:" ), -1 );
 //QLineEdit*
-   le_dataStart   = us_lineedit( "", 1, true );
+   le_dataStart   = us_lineedit( "", 1, false );
    le_dataStart->setAccessibleName( tr( "Data Start" ) );
    //QPushButton*
    //pb_dataEnd     = us_pushbutton( tr( "Specify Range/End:" ), false );
@@ -2478,6 +2483,8 @@ pb_plateau->setVisible(false);
 //   connect( pb_dataRange,    SIGNAL( clicked() ), SLOT( set_dataRange() ) );
 //   connect( pb_plateau,      SIGNAL( clicked() ), SLOT( set_plateau()   ) );
    connect( pb_dataEnd,      &QAbstractButton::clicked, this, &US_Edit::set_dataRange );
+   connect( le_dataStart, &QLineEdit::editingFinished, this, &US_Edit::manual_data_start );
+   connect( le_dataEnd, &QLineEdit::editingFinished, this, &US_Edit::manual_data_end );
    connect( ct_odlim,        &QwtCounter::valueChanged,
                              this, &US_Edit::od_radius_limit );
    connect( pb_noise,        &QAbstractButton::clicked, this, &US_Edit::noise );
@@ -3396,8 +3403,8 @@ DbgLv(1) << " celchns    size" << celchns.size() << ncelchn;
    {  // no experiment type yet and data read from DB:  try for DB exp type
       if ( dbP == NULL )
       {
-         US_Passwd pw;
-         dbP          = new US_DB2( pw.getPasswd() );
+         dbP_owned = US_DBProvider::open();
+         dbP       = dbP_owned.get();
 
          if ( dbP == NULL  ||  dbP->lastErrno() != US_DB2::OK )
          {
@@ -4354,30 +4361,28 @@ void US_Edit::read_aprofile_data_from_aprofile()
   QString aprofile_xml;
 
   // Check DB connection
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
+  auto    db = US_DBProvider::open();
 
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
-      return;
-    }
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning(
+        this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+     return;
+  }
 
   // qDebug() << "AProfGUID: " << AProfileGUID;
 
 
   QStringList qry;
   qry << "get_aprofile_info" << AProfileGUID;
-  db.query( qry );
+  db->query( qry );
 
-  while ( db.next() )
-    {
-      //currProf.aprofID     = db.value( 0 ).toInt();
-      //currProf.aprofname   = db.value( 1 ).toString();
-      aprofile_xml         = db.value( 2 ).toString();
-    }
+  while ( db->next() )
+  {
+     //currProf.aprofID     = db.value( 0 ).toInt();
+     //currProf.aprofname   = db.value( 1 ).toString();
+     aprofile_xml = db->value( 2 ).toString();
+  }
 
   //qDebug() << "aprofile_xml: " <<  aprofile_xml;
 
@@ -4427,20 +4432,18 @@ void US_Edit::read_centerpiece_names_from_protocol()
   cell_to_centerpiece.clear();
 
   // Check DB connection
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
+  auto db = US_DBProvider::open();
 
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
-      return;
-    }
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning(
+        this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+     return;
+  }
 
   QString xmlstr( "" );
 
-  US_ProtocolUtil::read_record_auto( ProtocolName_auto, idInv_auto.toInt(),  &xmlstr, NULL, &db );
+  US_ProtocolUtil::read_record_auto( ProtocolName_auto, idInv_auto.toInt(), &xmlstr, nullptr, db.get() );
 
   qDebug() << "Protocol READ !!! ";
 
@@ -4717,45 +4720,43 @@ void US_Edit::read_centerpiece_params( int trx )
    centerpiece_info.clear();
 
    // Check DB connection
-   US_Passwd pw;
-   QString masterPW = pw.getPasswd();
-   US_DB2 db( masterPW );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
-     {
-       QMessageBox::warning( this, tr( "Connection Problem" ),
-			     tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
-       return;
-     }
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning(
+         this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+      return;
+   }
 
    //Establish correspondence btw centerpiece name & ID (centerpieceID)
    query.clear();
    query << "get_abstractCenterpiece_names";
-   db.query( query );
+   db->query( query );
 
-   while ( db.next() )
-     {
-       QString id   =  db.value( 0 ).toString();
-       QString name =  db.value( 1 ).toString();
+   while ( db->next() )
+   {
+      QString id   = db->value( 0 ).toString();
+      QString name = db->value( 1 ).toString();
 
-       if ( centerpiece_names[ trx ] == name )
-	 {
-	   centerpieceID_read = id;
-	   break;
-	 }
-     }
+      if ( centerpiece_names[trx] == name )
+      {
+         centerpieceID_read = id;
+         break;
+      }
+   }
 
    //Get Centerpiece info
    query.clear();
    query << "get_abstractCenterpiece_info" << centerpieceID_read;
-   db.query( query );
-   db.next();
+   db->query( query );
+   db->next();
 
    //Curent
-   centerpiece_info[ "name" ]       = db.value( 1 ).toString();
-   centerpiece_info[ "bottom" ]     = db.value( 3 ).toString();
-   centerpiece_info[ "pathlen" ]    = db.value( 6 ).toString();
-   centerpiece_info[ "angle" ]      = db.value( 7 ).toString();
+   centerpiece_info["name"]    = db->value( 1 ).toString();
+   centerpiece_info["bottom"]  = db->value( 3 ).toString();
+   centerpiece_info["pathlen"] = db->value( 6 ).toString();
+   centerpiece_info["angle"]   = db->value( 7 ).toString();
 
    //Global
    centparms_info.clear();
@@ -5112,13 +5113,11 @@ int US_Edit::scan_db_auto( void )
    QStringList runIDs;
    QStringList infoDs;
 
-   US_Passwd   pw;
-   US_DB2      db( pw.getPasswd() );
+   auto        db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-        tr( "Could not connect to database\n" ) + db.lastError() );
+      QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database\n" ) + db->lastError() );
       return naucf;
    }
 
@@ -5143,16 +5142,16 @@ int US_Edit::scan_db_auto( void )
    qDebug() << "IN scan_db_auto: query: " << query;
 
 
-   db.query( query );
+   db->query( query );
 
-   while ( db.next() )
+   while ( db->next() )
    {  // Accumulate data description objects from database information
-      QString rawDataID = db.value( 0 ).toString();
-      QString label     = db.value( 1 ).toString();
-      QString filename  = db.value( 2 ).toString();
-      QString date      = db.value( 5 ).toString() + " UTC";
-      QString rawPers   = db.value( 6 ).toString();
-      QString rawGUID   = db.value( 7 ).toString();
+      QString rawDataID = db->value( 0 ).toString();
+      QString label     = db->value( 1 ).toString();
+      QString filename  = db->value( 2 ).toString();
+      QString date      = db->value( 5 ).toString() + " UTC";
+      QString rawPers   = db->value( 6 ).toString();
+      QString rawGUID   = db->value( 7 ).toString();
       QString runID     = filename.section( ".",  0, -6 );
 
       QString tripID    = filename.section( ".", -4, -2 );
@@ -5252,13 +5251,11 @@ void US_Edit::load_db_auto( QList< DataDesc_auto >& sdescs )
    work.mkdir( runID );
 
    // Connect to DB
-   US_Passwd pw;
-   US_DB2 db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-         tr( "Could not connect to database\n " ) + db.lastError() );
+      QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database\n " ) + db->lastError() );
       return;
    }
 
@@ -5282,10 +5279,9 @@ void US_Edit::load_db_auto( QList< DataDesc_auto >& sdescs )
          {
             QStringList query;
             query << "get_rawData" << QString::number( idRaw );
-            db.query( query );
-            db.next();
-            ddesc.dcheck       = db.value( 8 ).toString() + " " +
-                                 db.value( 9 ).toString();
+            db->query( query );
+            db->next();
+            ddesc.dcheck       = db->value( 8 ).toString() + " " + db->value( 9 ).toString();
             dcheck             = ddesc.dcheck;
          }
 
@@ -5298,8 +5294,8 @@ void US_Edit::load_db_auto( QList< DataDesc_auto >& sdescs )
       // Download the DB record to a file (if need be)
       if ( dload_auc )
       {
-         db.readBlobFromDB( filename, "download_aucData", idRaw );
-         int stat           = db.lastErrno();
+         db->readBlobFromDB( filename, "download_aucData", idRaw );
+         int stat = db->lastErrno();
 
          if ( stat != US_DB2::OK )
          {
@@ -5472,8 +5468,8 @@ DbgLv(1) << " celchns    size" << celchns.size() << ncelchn;
    {  // no experiment type yet and data read from DB:  try for DB exp type
       if ( dbP == NULL )
       {
-         US_Passwd pw;
-         dbP          = new US_DB2( pw.getPasswd() );
+         dbP_owned = US_DBProvider::open();
+         dbP       = dbP_owned.get();
 
          if ( dbP == NULL  ||  dbP->lastErrno() != US_DB2::OK )
          {
@@ -6105,8 +6101,8 @@ DbgLv(1) << " celchns    size" << celchns.size() << ncelchn;
    {  // no experiment type yet and data read from DB:  try for DB exp type
       if ( dbP == NULL )
       {
-         US_Passwd pw;
-         dbP          = new US_DB2( pw.getPasswd() );
+         dbP_owned = US_DBProvider::open();
+         dbP       = dbP_owned.get();
 
          if ( dbP == NULL  ||  dbP->lastErrno() != US_DB2::OK )
          {
@@ -10188,12 +10184,14 @@ void US_Edit::floating( void )
 void US_Edit::write( void )
 {
    // Determine if we are using the database
-   US_DB2* dbP    = NULL;
+   // A connection for this call only; the member connection is left alone.
+   std::unique_ptr<IUS_DB2> db_owned;
+   IUS_DB2*                 dbP = nullptr;
 
    if ( disk_controls->db() )
    {
-      US_Passwd pw;
-      dbP            = new US_DB2( pw.getPasswd() );
+      db_owned = US_DBProvider::open();
+      dbP      = db_owned.get();
 
       if ( dbP->lastErrno() != US_DB2::OK )
       {
@@ -10251,9 +10249,7 @@ bool US_Edit::isSaved_auto( void )
    bool isDataSaved = false;
 
    // Then we're working in DB, so verify connectivity
-   US_Passwd pw;
-   QString masterpw = pw.getPasswd();
-   US_DB2* db = new US_DB2( masterpw );
+   auto db = US_DBProvider::open();
 
    if ( db->lastErrno() != US_DB2::OK )
      {
@@ -10286,9 +10282,7 @@ int US_Edit::read_autoflow_stages_record( int autoflowID  )
    int status = 0;
 
    // Check DB connection
-   US_Passwd pw;
-   QString masterpw = pw.getPasswd();
-   US_DB2* db = new US_DB2( masterpw );
+   auto db = US_DBProvider::open();
 
    if ( db->lastErrno() != US_DB2::OK )
      {
@@ -10313,9 +10307,7 @@ int US_Edit::read_autoflow_stages_record( int autoflowID  )
 void US_Edit::revert_autoflow_stages_record( int autoflowID )
 {
    // Check DB connection
-   US_Passwd pw;
-   QString masterpw = pw.getPasswd();
-   US_DB2* db = new US_DB2( masterpw );
+   auto db = US_DBProvider::open();
 
    if ( db->lastErrno() != US_DB2::OK )
      {
@@ -10338,9 +10330,7 @@ void US_Edit::revert_autoflow_stages_record( int autoflowID )
 QMap< QString, QString> US_Edit::read_autoflow_record( int autoflowID  )
 {
    // Check DB connection
-   US_Passwd pw;
-   QString masterpw = pw.getPasswd();
-   US_DB2* db = new US_DB2( masterpw );
+   auto                    db = US_DBProvider::open();
 
    QMap <QString, QString> protocol_details;
 
@@ -10951,21 +10941,22 @@ void US_Edit::write_auto( void )
 
   /*******************************************************/
 
-   // Determine if we are using the database
-   US_DB2* dbP  = NULL;
+     // Determine if we are using the database
+     // A connection for this call only; the member connection is left alone.
+     std::unique_ptr<IUS_DB2> db_owned;
+     IUS_DB2*                 dbP = nullptr;
 
-   if ( disk_controls->db() )
-   {
-      US_Passwd pw;
-      dbP            = new US_DB2( pw.getPasswd() );
+     if ( disk_controls->db() )
+     {
+        db_owned = US_DBProvider::open();
+        dbP      = db_owned.get();
 
-      if ( dbP->lastErrno() != US_DB2::OK )
-      {
-         QMessageBox::warning( this, tr( "Connection Problem" ),
-           tr( "Could not connect to database: \n" ) + dbP->lastError() );
-         return;
-      }
-   }
+        if ( dbP->lastErrno() != US_DB2::OK )
+        {
+           QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database: \n" ) + dbP->lastError() );
+           return;
+        }
+     }
 
 
    /*************************************************************************************************************/
@@ -11331,9 +11322,7 @@ void US_Edit::record_edit_status( QMap< QString, bool> auto_meniscus, QString dt
   //END DEBUG
 
   // Check DB connection
-  US_Passwd pw;
-  QString masterpw = pw.getPasswd();
-  US_DB2* db = new US_DB2( masterpw );
+  auto db = US_DBProvider::open();
 
   if ( db->lastErrno() != US_DB2::OK )
     {
@@ -11442,16 +11431,14 @@ void US_Edit::delete_autoflow_record( void )
   QString OptimaName        = details_at_editing_local[ "OptimaName" ];
 
   // Check DB connection
-  US_Passwd pw;
-  QString masterpw = pw.getPasswd();
-  US_DB2* db = new US_DB2( masterpw );
+  auto    db = US_DBProvider::open();
 
-   if ( db->lastErrno() != US_DB2::OK )
-     {
-       QMessageBox::warning( this, tr( "Connection Problem" ),
-			     tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-       return;
-     }
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning(
+        this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+     return;
+  }
 
    QStringList qry;
    // qry << "delete_autoflow_record"
@@ -11848,15 +11835,15 @@ void US_Edit::write_triple_auto( int trx )
     {
       if ( dbP == NULL )
 	{
-	  US_Passwd pw;
-	  dbP          = new US_DB2( pw.getPasswd() );
-	  if ( dbP == NULL  ||  dbP->lastErrno() != US_DB2::OK )
-	    {
-	      QMessageBox::warning( this, tr( "Connection Problem" ),
-				     tr( "Could not connect to database \n" ) + dbP->lastError() );
-	      return;
-	    }
-	}
+      dbP_owned = US_DBProvider::open();
+      dbP       = dbP_owned.get();
+      if ( dbP == nullptr || dbP->lastErrno() != US_DB2::OK )
+      {
+         QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + dbP->lastError() );
+         dbP = nullptr; // so the next call connects again
+         return;
+      }
+   }
     }
 
    triple_index = trx;
@@ -12247,12 +12234,13 @@ DbgLv(1) << "EDT:WrTripl:   triple" << triple;
    {
       if ( dbP == NULL )
       {
-         US_Passwd pw;
-         dbP          = new US_DB2( pw.getPasswd() );
+         dbP_owned = US_DBProvider::open();
+         dbP       = dbP_owned.get();
          if ( dbP == NULL  ||  dbP->lastErrno() != US_DB2::OK )
          {
             QMessageBox::warning( this, tr( "Connection Problem" ),
               tr( "Could not connect to database \n" ) + dbP->lastError() );
+            dbP = nullptr; // so the next call connects again
             return;
          }
       }
@@ -12285,13 +12273,15 @@ void US_Edit::apply_prior( void )
    QString filename;
    QString filepath;
    int     index1;
-   US_DB2* dbP    = NULL;
-DbgLv(1) << "AppPri: IN  dkdb" << disk_controls->db();
+   // A connection for this call only; the member connection is left alone.
+   std::unique_ptr<IUS_DB2> db_owned;
+   IUS_DB2*                 dbP = nullptr;
+   DbgLv( 1 ) << "AppPri: IN  dkdb" << disk_controls->db();
 
    if ( disk_controls->db() )
    {
-      US_Passwd pw;
-      dbP            = new US_DB2( pw.getPasswd() );
+      db_owned = US_DBProvider::open();
+      dbP      = db_owned.get();
 
       if ( dbP->lastErrno() != US_DB2::OK )
       {
@@ -12499,20 +12489,18 @@ void US_Edit::prior_equil( void )
 
    if ( disk_controls->db() )
    {  // Get prior equilibrium edits from DB
-      US_Passwd pw;
-      US_DB2 db( pw.getPasswd() );
+      auto db = US_DBProvider::open();
 
-      if ( db.lastErrno() != US_DB2::OK )
+      if ( db->lastErrno() != US_DB2::OK )
       {
-         QMessageBox::warning( this, tr( "Connection Problem" ),
-           tr( "Could not connect to database \n" ) + db.lastError() );
+         QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
          return;
       }
 
       int     rawDataIDnum = -1;
       QString opError;
 
-      if ( US_ConvertIO::findRawDataId( &db, US_Util::uuid_unparse( (uchar*) data.rawGUID ), rawDataIDnum, opError ) !=
+      if ( US_ConvertIO::findRawDataId( db.get(), US_Util::uuid_unparse( (uchar*) data.rawGUID ), rawDataIDnum, opError ) !=
            IUS_DB2::OK )
       {
          QMessageBox::warning( this,
@@ -12526,16 +12514,16 @@ void US_Edit::prior_equil( void )
       QStringList q;
       q << "get_editedDataIDs" << rawDataID;
 
-      db.query( q );
+      db->query( q );
 
 
       QStringList editDataIDs;
       QStringList filenames;
 
-      while ( db.next() )
+      while ( db->next() )
       {
-         editDataIDs << db.value( 0 ).toString();
-         filenames   << db.value( 2 ).toString();
+         editDataIDs << db->value( 0 ).toString();
+         filenames << db->value( 2 ).toString();
       }
 
       if ( editDataIDs.size() == 0 )
@@ -12559,7 +12547,7 @@ void US_Edit::prior_equil( void )
 
       editLabel         = filename.section( ".", -6, -6 );
       filename          = workingDir + filename;
-      db.readBlobFromDB( filename, "download_editData", dataID );
+      db->readBlobFromDB( filename, "download_editData", dataID );
 
       cefnames << filename;   // save the first file name
 
@@ -12568,7 +12556,7 @@ void US_Edit::prior_equil( void )
       {
          data    = *outData[ ii ];
 
-         if ( US_ConvertIO::findRawDataId( &db, US_Util::uuid_unparse( (uchar*) data.rawGUID ), rawDataIDnum, opError ) !=
+         if ( US_ConvertIO::findRawDataId( db.get(), US_Util::uuid_unparse( (uchar*) data.rawGUID ), rawDataIDnum, opError ) !=
               IUS_DB2::OK )
          { // Without its raw record, this triple has no matching edit
             cefnames << "";
@@ -12578,21 +12566,21 @@ void US_Edit::prior_equil( void )
 
          q.clear();
          q << "get_editedDataIDs" << rawDataID;
-         db.query( q );
+         db->query( q );
          filename.clear();
          bool found = false;
 
-         while ( db.next() )
+         while ( db->next() )
          {
-            dataID      = db.value( 0 ).toString().toInt();
-            filename    = db.value( 2 ).toString();
+            dataID      = db->value( 0 ).toString().toInt();
+            filename    = db->value( 2 ).toString();
             QString elb = filename.section( ".", -6, -6 );
 
             if ( elb == editLabel )
             {
                found = true;
                filename = workingDir + filename;
-               db.readBlobFromDB( filename, "download_editData", dataID );
+               db->readBlobFromDB( filename, "download_editData", dataID );
                cefnames << filename;
                break;
             }
@@ -13583,8 +13571,7 @@ void US_Edit::write_mwl_auto( int trx )
 {
    mwl_auto_write_ok = false; // every early 'return' below is a failure
 
-   US_Passwd pw;
-   US_DB2*   dbP = new US_DB2( pw.getPasswd() );
+   auto dbP = US_DBProvider::open();
 
    if ( dbP->lastErrno() != US_DB2::OK )
    {
@@ -13659,7 +13646,7 @@ void US_Edit::write_mwl_auto( int trx )
      {
         double bottom_cent = centerpieceParameters[trx][1].toDouble(); // Should be from centerpiece info from protocol
         US_SimulationParameters simparams;
-        simparams.initFromData( dbP, data, idInv_auto.toInt(), false, runID, dataType );
+        simparams.initFromData( dbP.get(), data, idInv_auto.toInt(), false, runID, dataType );
         bottom = simparams.bottom;
         qDebug() << "[in write_mwl_auto()]: bottom_cent, bottom -- " << bottom_cent << ", " << bottom;
      }
@@ -13803,7 +13790,7 @@ void US_Edit::write_mwl_auto( int trx )
       // filename: MartinR_EcoRI_Digest_GMP_Optima1_23OCT23-run1985.23102502280.RI.2.A.260.xml
       QString triplename_qry_wvl = triplename_qry + swavl;
 
-      QString rawGUID = get_rawDataGUID( dbP, filebase_qry, triplename_qry_wvl );
+      QString rawGUID = get_rawDataGUID( dbP.get(), filebase_qry, triplename_qry_wvl );
 
       qDebug() << "rawGUID -- " <<rawGUID;
       // QString rawGUID  = US_Util::uuid_unparse(
@@ -13825,8 +13812,7 @@ void US_Edit::write_mwl_auto( int trx )
       {
          if ( dbP == NULL )
          {
-            US_Passwd pw;
-            dbP          = new US_DB2( pw.getPasswd() );
+            dbP = US_DBProvider::open();
             if ( dbP == NULL  ||  dbP->lastErrno() != US_DB2::OK )
             {
                QMessageBox::warning( this, tr( "Connection Problem" ),
@@ -13838,8 +13824,8 @@ void US_Edit::write_mwl_auto( int trx )
          QString editID   = editIDs[ idax ];
 
          // Output the edit database record
-         wrstat = write_edit_db( dbP, filename, editGUID, editID, rawGUID );
-DbgLv(1) << "EDT:WrMwl:  dax fname" << idax << filename << "wrstat" << wrstat;
+         wrstat = write_edit_db( dbP.get(), filename, editGUID, editID, rawGUID );
+         DbgLv( 1 ) << "EDT:WrMwl:  dax fname" << idax << filename << "wrstat" << wrstat;
 
          if ( wrstat != 0 )
             return;
@@ -14058,12 +14044,13 @@ DbgLv(1) << "EDT:WrMwl:     write_xml_file stat" << wrstat;
       {
          if ( dbP == NULL )
          {
-            US_Passwd pw;
-            dbP          = new US_DB2( pw.getPasswd() );
+            dbP_owned = US_DBProvider::open();
+            dbP       = dbP_owned.get();
             if ( dbP == NULL  ||  dbP->lastErrno() != US_DB2::OK )
             {
                QMessageBox::warning( this, tr( "Connection Problem" ),
                  tr( "Could not connect to database \n" ) + dbP->lastError() );
+               dbP = nullptr; // so the next call connects again
                return;
             }
          }
@@ -14836,6 +14823,246 @@ double US_Edit::radius_indexed( const double radi )
    return data.radius( data.xindex( radi ) );
 }
 
+// Data Start (left data limit) typed into its field
+void US_Edit::manual_data_start( void )
+{
+   apply_manual_range( true );
+}
+
+// Top/Bottom (right data limit) typed into its field
+void US_Edit::manual_data_end( void )
+{
+   apply_manual_range( false );
+}
+
+// Apply a data limit typed by the user: validate it, snap it to a data point (as a
+// plot pick does), then refresh the plot, plateau, baseline and the values that the
+// edit profile is written from (range_left, range_right, plateau, baseline).
+void US_Edit::apply_manual_range( bool left_edited )
+{
+   if ( manual_range_busy )
+   {
+      return; // message box focus changes re-emit editingFinished
+   }
+
+   manual_range_busy = true;
+
+   QLineEdit* le       = left_edited ? le_dataStart : le_dataEnd;
+   const bool rightSet = ( range_right > 0.0 && range_right < 9.0 );
+   const bool leftSet  = ( range_left > 0.0 );
+
+   // Put back what the field showed before (blank when that limit is not set yet)
+   auto       restore = [&]()
+   {
+      if ( left_edited )
+      {
+         le->setText( leftSet ? QString::number( range_left, 'f', 8 ) : QString( "" ) );
+      }
+      else
+      {
+         le->setText( rightSet ? QString::number( range_right, 'f', 8 ) : QString( "" ) );
+      }
+   };
+
+   auto reject = [&]( const QString& why )
+   {
+      restore();
+      QMessageBox::warning( this, tr( "Invalid Data Range" ), why );
+      manual_range_busy = false;
+   };
+
+   const QString typed = le->text().trimmed();
+
+   // Nothing to do: field cleared/unchanged, or no data loaded, or equilibrium data
+   // (its ranges are kept per speed by the pick workflow)
+   if ( data.scanData.isEmpty() || data.xvalues.isEmpty() || expIsEquil )
+   {
+      restore();
+      manual_range_busy = false;
+      return;
+   }
+
+   if ( typed.isEmpty() )
+   {
+      restore();
+      manual_range_busy = false;
+      return;
+   }
+
+   bool   ok  = false;
+   double val = typed.toDouble( &ok );
+
+   if ( !ok )
+   {
+      reject( tr( "\"%1\" is not a valid radius." ).arg( typed ) );
+      return;
+   }
+
+   // Field left unchanged (e.g. just tabbed through): nothing to apply
+   const double current = left_edited ? range_left : range_right;
+   if ( ( left_edited ? leftSet : rightSet ) && qAbs( val - current ) < 1.0e-7 )
+   {
+      restore();
+      manual_range_busy = false;
+      return;
+   }
+
+   double men = le_meniscus->text().toDouble();
+   if ( men <= 0.0 )
+   {
+      men = meniscus;
+   }
+
+   if ( men <= 0.0 || step < RANGE )
+   {
+      reject( tr( "Please select the meniscus (and air gap, for interference data) first." ) );
+      return;
+   }
+
+   if ( step == BASELINE_LINEAR_CORR )
+   {
+      reject( tr( "Please finish the linear baseline correction before changing the data range." ) );
+      return;
+   }
+
+   if ( val < data.xvalues.first() || val > data.xvalues.last() )
+   {
+      reject( tr( "The radius must lie within the data: %1 to %2 cm." )
+                 .arg( data.xvalues.first(), 0, 'f', 3 )
+                 .arg( data.xvalues.last(), 0, 'f', 3 ) );
+      return;
+   }
+
+   val = radius_indexed( val ); // snap to the nearest data point
+
+   const int minPoints = 20; // baseline/plateau need room after the left limit
+
+   if ( left_edited )
+   {
+      if ( val <= men )
+      {
+         reject( tr( "Data Start must be greater than the meniscus (%1 cm)." ).arg( men, 0, 'f', 3 ) );
+         return;
+      }
+
+      if ( rightSet && data.xindex( range_right ) - data.xindex( val ) < minPoints )
+      {
+         reject( tr( "Data Start must be at least %1 data points left of the data end (%2 cm)." )
+                    .arg( minPoints )
+                    .arg( range_right, 0, 'f', 3 ) );
+         return;
+      }
+   }
+
+   else
+   {
+      if ( !leftSet )
+      {
+         reject( tr( "Please set Data Start first." ) );
+         return;
+      }
+
+      if ( ( val - men ) < 0.4 || data.xindex( val ) - data.xindex( range_left ) < minPoints )
+      {
+         reject( tr( "The data end must be at least 0.4 cm beyond the meniscus and at least\n"
+                     "%1 data points beyond Data Start (%2 cm)." )
+                    .arg( minPoints )
+                    .arg( range_left, 0, 'f', 3 ) );
+         return;
+      }
+   }
+
+   if ( left_edited )
+   {
+      range_left = val;
+      le_dataStart->setText( QString::number( range_left, 'f', 8 ) );
+   }
+
+   else
+   {
+      le_dataEnd->setText( QString::number( val, 'f', 8 ) );
+
+      if ( !rightSet )
+      { // First definition of the data end: identical to a ctrl-click pick at that radius
+         manual_range_busy = false;
+         mouse( QPointF( val, 0.0 ) );
+         return;
+      }
+
+      range_right = val;
+      plateau     = range_right - _PLATEAU_OFFSET_;
+      le_plateau->setText( QString::number( plateau, 'f', 8 ) );
+   }
+
+   if ( !rightSet )
+   { // Data end not picked yet: just mark the new Data Start on the plot
+      if ( v_line != nullptr )
+      {
+         v_line->detach();
+         delete v_line;
+         v_line = nullptr;
+      }
+
+      draw_vline( range_left );
+      data_plot->replot();
+      manual_range_busy = false;
+      return;
+   }
+
+   // Both limits known: redo what picking them does
+   if ( dataType == "IP" )
+   {
+      US_DataIO::EditValues edits;
+      edits.rangeLeft    = range_left;
+      edits.rangeRight   = range_right;
+      edits.gapTolerance = ct_gaps->value();
+
+      for ( int i = 0; i < data.scanData.size(); i++ )
+      {
+         if ( !includes.contains( i ) )
+         {
+            edits.excludes << i;
+         }
+      }
+
+      US_DataIO::calc_integral( data, edits );
+   }
+
+   if ( bl_corr_slope != 0.0 || bl_corr_yintercept != 0.0 )
+   {
+      plot_range_and_blc();
+   }
+   else
+   {
+      plot_range();
+   }
+
+   qApp->processEvents();
+
+   if ( dataType != "IP" )
+   {
+      gap_check();
+   }
+
+   pb_report->setEnabled( true );
+   pb_write->setEnabled( true );
+   pb_dataEnd->setIcon( check );
+   pb_noise->setEnabled( true );
+   pb_spikes->setEnabled( true );
+
+   if ( us_edit_auto_mode_manual || us_edit_auto_mode_manual_bll )
+   {
+      pb_pass->setEnabled( true );
+   }
+
+   ck_writemwl->setEnabled( isMwl );
+   changes_made = true;
+
+   next_step(); // recomputes baseline (from the left limit) and the fields
+
+   manual_range_busy = false;
+}
+
 
 // Create general data set information report file
 void US_Edit::create_report_auto( QString& ss, int trx )
@@ -15459,6 +15686,10 @@ void US_Edit::pass_values( void )
   //make sure all principal params account for possible manual field edit:
   meniscus     = le_meniscus->text().toDouble();
   range_right  = le_dataEnd->text().toDouble();
+  if ( le_dataStart->text().toDouble() > 0.0 )
+  {
+     range_left = le_dataStart->text().toDouble();
+  }
 
   QStringList triple_params, triple_params_blc;
   triple_params <<  QString::number(meniscus)

@@ -13,39 +13,45 @@
   "targets": {
     "macos-arm64": {
       "kind": "archive",
-      "asset": "us3-toolchain-macos-arm64-qt6-38681512299.1.tar.zst",
-      "sha256": "01da7c65b2d3548c6621aea50a5caa4d4d81a37775db3dffd60dd550c8c9fb94",
+      "asset": "us3-toolchain-macos-arm64-qt6-50761031123.1.tar.zst",
+      "sha256": "3132864edb9879323529329ed9490d0f03d5d7dbdd0dc1fba4974ddd17f3c5f8",
       "repository": "ehb54/ultrascan3",
       "release_tag": "toolchain",
-      "inputs_digest": "9edd7eb1de5abbebaeb3cc1151bdb85b327aa32847a5136aa499f4b72bc55e02"
+      "inputs_digest": "a57c8ba3a0a7b62ef17046ccdc9f24528d67b2752ae85926069aa193c9fddb45"
     },
     "macos-x64": {
       "kind": "archive",
-      "asset": "us3-toolchain-macos-x64-qt6-38681512299.1.tar.zst",
-      "sha256": "4a4db2f77e473867872435ca2862e5eba5684c2a596461411f176f51a94b46b1",
+      "asset": "us3-toolchain-macos-x64-qt6-50761031123.1.tar.zst",
+      "sha256": "29eda1b87b712dec5bcd3aeaba3e99c40350fd216fc6c7b741c8bf1c838ac5a0",
       "repository": "ehb54/ultrascan3",
       "release_tag": "toolchain",
-      "inputs_digest": "ec9843bc844bb12e107a66a84fbfd2823720f10fb7345fa68bcd78a8526f0f8c"
+      "inputs_digest": "91fee8aad6316eeb72544b8259152fa3eef205099c345da624b279ee6ad397b8"
     },
     "windows-x64": {
       "kind": "archive",
-      "asset": "us3-toolchain-windows-x64-qt6-38681512299.1.tar.zst",
-      "sha256": "d01e01920b7c44eed9b4851b50a9e060b73f842a093969d3406922207158293c",
+      "asset": "us3-toolchain-windows-x64-qt6-50761031123.1.tar.zst",
+      "sha256": "d1a260f82108cab974b5956e231e6811510b4cc798f7dfb03b18bbfed8c0d81c",
       "repository": "ehb54/ultrascan3",
       "release_tag": "toolchain",
-      "inputs_digest": "6cf144bab9888c9fba0ece070230189cfa5613c212f57297ca876b00159ef396"
+      "inputs_digest": "e18dcd26d0c96169baf3aab918d24b51701ec3f0fb4c3bb70f14ce984efeb6ea"
     },
     "ubuntu2404-x64": {
       "kind": "container",
       "image": "ghcr.io/ehb54/us3-toolchain-ubuntu2404",
-      "digest": "sha256:e0f657dba9231441b6949f69e70d5187df3260cb0ae09172fd88808a8788f0c2",
-      "inputs_digest": "e3867dc41e9d1f29ce0ed58ea9d6e112cfc1a28e5eaa5a92e3b89ca81839e1b9"
+      "digest": "sha256:7f227f8436add566951c35b310d2b2dd54d0713b5df2c05d06ff6d22589da7c0",
+      "inputs_digest": "3112baaebbcc77719ffed123750f45c6709cba2a191ed79dbe49095f0fb2410d"
     },
     "oraclelinux8-x64": {
       "kind": "container",
       "image": "ghcr.io/ehb54/us3-toolchain-oraclelinux8",
-      "digest": "sha256:53073b60b5d9aca51d0dd7e3f4f6ad7e71dffa86c4cb6028c9b80ff31b447b2d",
-      "inputs_digest": "c353405f0fb33a162ddf22e54ffb2fee266d9cc2a210aae3d411365800a8668f"
+      "digest": "sha256:b5d50294bead1978ade2ee4dec963bdbd7c236515cb75ab20e8b7ed7be0ea259",
+      "inputs_digest": "e6df3d441f33da465ced493f045c602dab672b873d27ed0fe6f30980c0f7dc66"
+    },
+    "oraclelinux10-x64": {
+      "kind": "container",
+      "image": "ghcr.io/ehb54/us3-toolchain-oraclelinux10",
+      "digest": "sha256:ca896ee0518e533e869423ca0f17902c8070ac8ee57a67178536ace4a9477e51",
+      "inputs_digest": "8786965aac656d03e802ba2568bff6ee3ca3fdc27ac9d73fcc85e023d61c823c"
     }
   }
 }

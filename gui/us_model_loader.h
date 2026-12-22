@@ -2,13 +2,15 @@
 #ifndef US_MODEL_LOAD_H
 #define US_MODEL_LOAD_H
 
-#include "us_extern.h"
-#include "us_widgets_dialog.h"
-#include "us_widgets.h"
+#include "ius_db2.h"
 #include "us_dataIO.h"
+#include "us_extern.h"
+#include "us_help.h"
 #include "us_model.h"
 #include "us_plot.h"
-#include "us_help.h"
+#include "us_widgets.h"
+#include "us_widgets_dialog.h"
+#include <memory>
 
 /*! \brief A dialog class to select a model and load its distribution data
 */
@@ -62,6 +64,9 @@ class US_GUI_EXTERN US_ModelLoader : public US_WidgetsDialog
       */
       US_ModelLoader( bool, QString&, QList< US_Model >&, QStringList& );
 
+      //! \brief Destructor: closes the database connection, if one was opened
+      ~US_ModelLoader();
+
       void accepted_auto(  QStringList );
       void accepted_multiple_auto( QStringList );
 
@@ -80,7 +85,8 @@ class US_GUI_EXTERN US_ModelLoader : public US_WidgetsDialog
       QStringList&         runIDs;    // input runIDs list argument
       bool                 multi;     // flag if multiple models can be selected
       QString              editGUID;  // edit GUID to possibly match
-      IUS_DB2*             dbP;       // pointer to a database connection
+      IUS_DB2*                 dbP;       // pointer to a database connection
+      std::unique_ptr<IUS_DB2> dbP_owned; // the connection dbP points to, when opened here
 
       US_Help showHelp;
 
@@ -141,6 +147,11 @@ class US_GUI_EXTERN US_ModelLoader : public US_WidgetsDialog
 
       QStringList          mdescrs;
       QStringList          wrunIDs;
+
+      //! \brief Load the selected models into the output arguments
+      //! \return True when every selected model loaded; otherwise
+      //!         the failures are reported and no models are returned
+      bool                 load_selected( void );
 
    private slots:
       /*! \brief Load model at a given index

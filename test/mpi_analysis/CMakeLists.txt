@@ -94,6 +94,10 @@ set(US_MPI_CASES
 
 # Input-handling cases: defective or unusual job input (see INPUT_CASES)
 set(US_MPI_INPUT_CASES
+    input_pcsa_mc_shutdown
+    input_pcsa_mc_shutdown_uneven
+    input_pcsa_mc_shutdown_idle
+    input_pcsa_mc_shutdown_pmasters
     input_hpcxml_missing
     input_hpcxml_two
     input_hpcxml_named
@@ -119,6 +123,10 @@ set(US_MPI_INPUT_CASES
     input_centerpiece_bottom_default
     feature_cache_off
     feature_cache_default_policy
+    feature_cache_host_size
+    feature_cache_job_over_default
+    feature_cache_on_over_default
+    feature_cache_spaced
     feature_cache_large
     feature_cache_small
     feature_cache_reused
@@ -142,6 +150,9 @@ set(US_MPI_INPUT_CASES
     feature_2dsa_cache_no_limit
     feature_2dsa_cache_host_size
     feature_2dsa_cache_room
+    feature_debug_defaults_env
+    feature_debug_defaults_override
+    feature_debug_defaults_site_file
     feature_no_early_stop
     feature_invalid_soft
     feature_invalid_step
@@ -203,5 +214,31 @@ foreach(variant "off;SimCache=off" "small;SimCacheMB=1" "recent;SimCacheMB=1,Sim
     set_tests_properties(mpi_analysis_simcache_${tag} PROPERTIES
         LABELS "mpi;regression;simcache"
         TIMEOUT 600
+        RESOURCE_LOCK mpi_analysis)
+endforeach()
+
+# The same in the float modes (float simulations, a node cache holding floats,
+#  the float NNLS):  the cache must not change the fit either.  Their results
+#  differ from the double baselines by float rounding, so each case is compared
+#  with its own run in the float modes without a cache variant (for 2DSA and
+#  PCSA:  without a cache).
+set(US_MPI_FLOAT_MODES "SimFloat=on,SimFloatNNLS=on")
+
+foreach(variant "small;SimCacheMB=1" "recent;SimCacheMB=1,SimCachePolicy=recent"
+                "nodes;NodeSplit=2,SimCacheLimitMB=4096" "stress;SimCacheStress=1,SimCacheLimitMB=4096")
+    list(GET variant 0 tag)
+    list(GET variant 1 dtext)
+    add_test(NAME mpi_analysis_simcache_float_${tag}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/us_mpi_regression.py
+            check ${US_MPI_CACHE_CASES}
+            --debug-text ${US_MPI_FLOAT_MODES},${dtext}
+            --reference-debug-text ${US_MPI_FLOAT_MODES}
+            --program $<TARGET_FILE:us_mpi_analysis>
+            --testdata $<TARGET_FILE:us_mpi_testdata>
+            --mpirun ${MPIEXEC_EXECUTABLE}
+            --workdir ${CMAKE_CURRENT_BINARY_DIR}/work_simcache_float_${tag})
+    set_tests_properties(mpi_analysis_simcache_float_${tag} PROPERTIES
+        LABELS "mpi;regression;simcache"
+        TIMEOUT 900
         RESOURCE_LOCK mpi_analysis)
 endforeach()

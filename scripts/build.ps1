@@ -112,6 +112,7 @@ param(
     [switch]$qt5,
     [string]${arch}       = "",
     [string]${vcpkg-root} = "",
+    [string]${default-debug-text} = $null,
     [switch]${repair-vcpkg},
     [switch]${help}
 )
@@ -145,6 +146,9 @@ if (${help}) {
     Write-Host "  --arch x64               Target x64 architecture [default: auto-detect]"
     Write-Host "  --arch arm64             Target ARM64 architecture"
     Write-Host "  --vcpkg-root <path>      Path to vcpkg installation"
+    Write-Host "  --default-debug-text <list>  Default debug_text entries baked into binaries"
+    Write-Host "                           (comma-separated, e.g. SimFloat=on,SimFloatNNLS=on; kept in the"
+    Write-Host "                           CMake cache by later configures that omit it; --default-debug-text \"\" clears it)"
     Write-Host "  --repair-vcpkg           Reset and clean an existing vcpkg git repo before use"
     Write-Host "  --help                   Show this help message"
     Write-Host ""
@@ -1109,7 +1113,18 @@ Test-PathLengthRisk `
 # all dependencies declared in vcpkg.json for the active feature and triplet.
 # =============================================================================
 Write-Host "Configuring..." -ForegroundColor Cyan
-cmake --preset $Preset -DUS3_PROFILE="${profile}" -DVCPKG_INSTALL_OPTIONS="$VcpkgInstallOptions"
+# TEST builds use the app presets; vcpkg.json's test feature adds GoogleTest.
+$FeatureArgs = @()
+if ($profile -eq "TEST") {
+    $FeatureArgs = @("-DVCPKG_MANIFEST_FEATURES=$($QtSuffix.TrimStart('-'))-app;test")
+}
+$DebugTextArgs = @()
+if ($PSBoundParameters.ContainsKey('default-debug-text')) {
+    $DebugTextArgs = @("-DUS3_DEFAULT_DEBUG_TEXT=${default-debug-text}")
+} elseif (Test-Path Env:US3_DEFAULT_DEBUG_TEXT) {
+    $DebugTextArgs = @("-DUS3_DEFAULT_DEBUG_TEXT=$($env:US3_DEFAULT_DEBUG_TEXT)")
+}
+cmake --preset $Preset -DUS3_PROFILE="${profile}" -DVCPKG_INSTALL_OPTIONS="$VcpkgInstallOptions" @FeatureArgs @DebugTextArgs
 if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: CMake configuration failed." -ForegroundColor Red; exit $LASTEXITCODE }
 
 # Read back what the toolchain resolved rather than recomputing its rule.
@@ -1157,11 +1172,8 @@ if ($profile -ne "HPC") {
 
 Write-Host ""
 Write-Host "Building..." -ForegroundColor Cyan
-# Always run a full build first. This mirrors build.sh, which performs a full
-# cmake --build before the package target so all us_*.exe companion programs
-# are compiled and present in bin/ when the staging script's glob runs.
-# package_windows_nsis depends only on deploy_windows -> us, so without this
-# step the other 68 program executables would never be built before staging.
+# Keep the wrapper full build for its other enabled targets. The APP package
+# target also builds its own complete program and documentation dependencies.
 cmake --build $BuildDir --config $BuildType --parallel $BuildJobs
 if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Build failed." -ForegroundColor Red; exit $LASTEXITCODE }
 
@@ -1177,12 +1189,11 @@ Write-Host "Build complete!"                           -ForegroundColor Green
 Write-Host "==========================================" -ForegroundColor Green
 Write-Host ""
 if (${pkg}) {
-    $InstallerPattern = "build/$Preset/UltraScan3-*-Windows.exe"
-    $InstallerFile = Get-ChildItem -Path $InstallerPattern -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($InstallerFile) {
-        Write-Host "Installer: $($InstallerFile.FullName)" -ForegroundColor Green
-    } else {
-        Write-Host "Installer: build/$Preset/UltraScan3-*-Windows.exe" -ForegroundColor Yellow
+    try {
+        & "$PSScriptRoot/report-package.ps1" -ReceiptPath (Join-Path $BuildDir "package-path.txt")
+    } catch {
+        Write-Host "ERROR: Package output reporting failed: $_" -ForegroundColor Red
+        exit 1
     }
     Write-Host ""
 }

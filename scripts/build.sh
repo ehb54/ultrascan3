@@ -28,6 +28,13 @@ PROFILE="APP"          # default profile
 QT_VARIANT="qt6"       # qt6 | qt5
 ARCH=""
 US3_VCPKG_ROOT="${US3_VCPKG_ROOT:-}"
+DEFAULT_DEBUG_TEXT_SET=false
+if [ "${US3_DEFAULT_DEBUG_TEXT+x}" = "x" ]; then
+  DEFAULT_DEBUG_TEXT="$US3_DEFAULT_DEBUG_TEXT"
+  DEFAULT_DEBUG_TEXT_SET=true
+else
+  DEFAULT_DEBUG_TEXT=""
+fi
 
 # Parse options
 while [[ $# -gt 0 ]]; do
@@ -47,6 +54,11 @@ while [[ $# -gt 0 ]]; do
       ;;
     --vcpkg-root)
       US3_VCPKG_ROOT="$2"; shift 2
+      ;;
+    --default-debug-text)
+      DEFAULT_DEBUG_TEXT="$2"
+      DEFAULT_DEBUG_TEXT_SET=true
+      shift 2
       ;;
     --pkg)
       BUILD_PKG=true
@@ -82,6 +94,10 @@ while [[ $# -gt 0 ]]; do
       echo "  --arch x64           Target x64 architecture [default: auto-detect]"
       echo "  --arch arm64         Target ARM64 architecture"
       echo "  --vcpkg-root <path>  Path to vcpkg installation"
+      echo "  --default-debug-text <list>  Default debug_text entries baked into binaries"
+      echo "                         (comma-separated, e.g. SimFloat=on,SimFloatNNLS=on;"
+      echo "                         kept in the CMake cache by later configures that omit it;"
+      echo "                         --default-debug-text \"\" clears it)"
       echo "  --help               Show this help message"
       echo ""
       echo "PROFILE:"
@@ -112,6 +128,7 @@ while [[ $# -gt 0 ]]; do
       echo "  US3_VCPKG_CACHE     Override binary cache path (default: \$HOME/.vcpkg-cache)"
       echo "  US3_VCPKG_DOWNLOADS Override downloads cache path"
       echo "  US3_SCRATCH_ROOT    Override Linux CI scratch root"
+      echo "  US3_DEFAULT_DEBUG_TEXT  Default debug_text entries baked into binaries"
       exit 0
       ;;
     [Aa][Pp][Pp]|[Tt][Ee][Ss][Tt]|[Hh][Pp][Cc])
@@ -413,13 +430,22 @@ elif [ "$PLATFORM" = "Linux" ]; then
 
   # ---------------------------------------------------------------------------
   # RHEL/Rocky 8: Python 3.6 is the system default but vcpkg's meson port
-  # requires >= 3.7. bootstrap-linux.sh registers python3.9 via
+  # requires >= 3.10. bootstrap-linux.sh registers python3.12 via
   # update-alternatives, but that only affects that shell's hash table.
   # Create a shim in a temp dir so every subprocess (including cmake/vcpkg)
-  # sees python3 >= 3.9 without needing a new login shell.
-  if [ -x /usr/bin/python3.9 ]; then
+  # sees python3 >= 3.12 without needing a new login shell.
+  # Only shim when the active python3 is too old: distros whose python3 is
+  # already 3.12 (e.g. Ubuntu 24.04) also ship /usr/bin/python3.12, and a
+  # shim there would shadow an activated venv/conda python3, sending the
+  # Sphinx `python3 -m pip install` below to the system interpreter.
+  if [ -x /usr/bin/python3.12 ] && \
+     ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
     _PYTHON_SHIM_DIR="$(mktemp -d)"
-    ln -sf /usr/bin/python3.9 "${_PYTHON_SHIM_DIR}/python3"
+    # A wrapper, not a symlink: through a symlink sys.executable would be the
+    # temp path, and pip writes it into the shebang of every script it installs
+    # (sphinx-build), which then breaks once this temp dir is gone.
+    printf '#!/bin/sh\nexec /usr/bin/python3.12 "$@"\n' > "${_PYTHON_SHIM_DIR}/python3"
+    chmod +x "${_PYTHON_SHIM_DIR}/python3"
     export PATH="${_PYTHON_SHIM_DIR}:${PATH}"
     echo "python3 shimmed to: $(python3 --version 2>&1)"
   fi
@@ -783,6 +809,14 @@ _add_user_bin_to_path() {
 # previously installed sphinx-build is found in CI without .bash_profile.
 _add_user_bin_to_path
 
+# An earlier build.sh could leave a sphinx-build whose shebang names a deleted
+# temporary python3 shim. pip treats it as installed, so reinstall Sphinx to
+# rewrite the script.
+if command -v sphinx-build &>/dev/null && ! sphinx-build --version &>/dev/null; then
+  echo "sphinx-build at $(command -v sphinx-build) does not run - reinstalling Sphinx..."
+  _pip_install --force-reinstall --no-deps -r "$SPHINX_REQUIREMENTS"
+fi
+
 if ! command -v sphinx-build &>/dev/null; then
   echo "sphinx-build not found - attempting to install from requirements.txt..."
   if [ -f "$SPHINX_REQUIREMENTS" ] && python3 -m pip --version &>/dev/null; then
@@ -905,10 +939,21 @@ _fix_qt6_x11r6_paths
 # CONFIGURE AND BUILD
 # =============================================================================
 echo "Configuring..."
+# TEST builds use the app presets; vcpkg.json's test feature adds GoogleTest.
+FEATURE_ARGS=()
+if [ "$PROFILE" = "TEST" ]; then
+  FEATURE_ARGS=(-DVCPKG_MANIFEST_FEATURES="${QT_VARIANT}-app;test")
+fi
+DEBUG_TEXT_ARGS=()
+if [ "$DEFAULT_DEBUG_TEXT_SET" = true ]; then
+  DEBUG_TEXT_ARGS=(-DUS3_DEFAULT_DEBUG_TEXT="${DEFAULT_DEBUG_TEXT}")
+fi
 cmake --preset "$CONFIGURE_PRESET" \
   -DUS3_PROFILE="${PROFILE}" \
   -DVCPKG_ROOT="$US3_VCPKG_ROOT" \
-  -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
+  -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS" \
+  ${FEATURE_ARGS[@]+"${FEATURE_ARGS[@]}"} \
+  ${DEBUG_TEXT_ARGS[@]+"${DEBUG_TEXT_ARGS[@]}"}
 
 # Read back what the toolchain resolved rather than recomputing its rule.
 VCPKG_INSTALLED_DIR="$(sed -n 's|^VCPKG_INSTALLED_DIR:PATH=||p' \
@@ -1019,13 +1064,11 @@ if [ "$BUILD_PKG" = true ] && [ "$PLATFORM" = "Linux" ]; then
   if [ "$PROFILE" = "HPC" ]; then
     _PKG_TARGET="package_linux_hpc_tarball"
     _PKG_LABEL="Linux HPC tarball"
-    _PKG_GLOB="${BUILD_DIR}/UltraScan3-HPC-*-Linux-*.tar.xz"
     _PKG_STAGE="_hpc_stage/UltraScan3-HPC"
     _DEPLOY_TARGET="deploy_linux_hpc"
   else
     _PKG_TARGET="package_linux_tarball"
     _PKG_LABEL="Linux tarball"
-    _PKG_GLOB="${BUILD_DIR}/UltraScan3-*-Linux-*.tar.xz"
     _PKG_STAGE="_stage/UltraScan3"
     _DEPLOY_TARGET="deploy_linux"
   fi
@@ -1058,13 +1101,7 @@ if [ "$BUILD_PKG" = true ] && [ "$PLATFORM" = "Linux" ]; then
   echo "=========================================="
   echo ""
 
-  for pkg in ${_PKG_GLOB}; do
-    if [ -f "$pkg" ]; then
-      PKG_SIZE=$(du -sh "$pkg" 2>/dev/null | cut -f1 || echo "unknown")
-      echo "  Created : $pkg"
-      echo "  Size    : ${PKG_SIZE}"
-    fi
-  done
+  bash scripts/report-package.sh "$BUILD_DIR/package-path.txt"
   echo ""
 fi
 
@@ -1091,7 +1128,6 @@ if [ "$BUILD_PKG" = true ] && [ "$PLATFORM" = "macOS" ]; then
     # ------------------------------------------------------------------
     _MAC_PKG_TARGET="package_macos_hpc_tarball"
     _MAC_PKG_LABEL="macOS HPC tarball"
-    _MAC_PKG_GLOB="${BUILD_DIR}/UltraScan3-HPC-*-macOS-*.tar.gz"
     _MAC_DEPLOY_TARGET="deploy_macos_hpc"
 
     echo ""
@@ -1122,13 +1158,7 @@ if [ "$BUILD_PKG" = true ] && [ "$PLATFORM" = "macOS" ]; then
     echo "=========================================="
     echo ""
 
-    for pkg in ${_MAC_PKG_GLOB}; do
-      if [ -f "$pkg" ]; then
-        PKG_SIZE=$(du -sh "$pkg" 2>/dev/null | cut -f1 || echo "unknown")
-        echo "  Created : $pkg"
-        echo "  Size    : ${PKG_SIZE}"
-      fi
-    done
+    bash scripts/report-package.sh "$BUILD_DIR/package-path.txt"
     echo ""
 
   else
@@ -1164,13 +1194,7 @@ if [ "$BUILD_PKG" = true ] && [ "$PLATFORM" = "macOS" ]; then
     echo "=========================================="
     echo ""
 
-    for pkg in "$BUILD_DIR"/UltraScan3-*-macOS.pkg; do
-      if [ -f "$pkg" ]; then
-        PKG_SIZE=$(du -sh "$pkg" 2>/dev/null | cut -f1 || echo "unknown")
-        echo "  Created : $pkg"
-        echo "  Size    : ${PKG_SIZE}"
-      fi
-    done
+    bash scripts/report-package.sh "$BUILD_DIR/package-path.txt"
     echo ""
     echo "To install (requires admin password):"
     echo "  sudo installer -pkg <path>.pkg -target /"

@@ -177,9 +177,9 @@ public:
     QString protoname;              //!< Current linked protocol name
     QString protoGUID;              //!< Current linked protocol GUID
 
-    int aprofID;                    //!< Analysis Profile DB ID
-    int protoID;                    //!< Protocol DB ID
-    int nchan;                      //!< Number of channels
+    int                          aprofID = 0; //!< Analysis Profile DB ID
+    int                          protoID = 0; //!< Protocol DB ID
+    int                          nchan   = 1; //!< Number of channels (the constructor adds one)
 
     QStringList pchans;             //!< Profile channels
     QStringList chndescs;           //!< Channel descriptions

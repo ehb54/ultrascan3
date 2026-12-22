@@ -1,5 +1,6 @@
 //! \file us_mwl_species_sim.cpp
 
+#include "us_notify.h"
 #include <QApplication>
 #include <QTemporaryFile>
 
@@ -8,6 +9,7 @@
 #include "us_buffer_gui.h"
 #include "us_convert.h"
 #include "us_data_loader.h"
+#include "us_db_provider.h"
 #include "us_experiment.h"
 #include "us_gui_settings.h"
 #include "us_hardware.h"
@@ -16,10 +18,10 @@
 #include "us_license_t.h"
 #include "us_math2.h"
 #include "us_mwl_species_sim.h"
-#include "us_passwd.h"
 #include "us_rotor_gui.h"
 #include "us_select_runs.h"
 #include "us_settings.h"
+#include "us_sim_input_loader.h"
 #include "us_sim_inputs.h"
 #include "us_sim_optics.h"
 #include "us_sim_params_gui.h"
@@ -231,7 +233,6 @@ DbgLv(1) << "PlotData1:  tripx" << tripx;
 
    data_plot1->replot();
 
-//   te_desc->setText( rdata->description );
 
    return;
 }
@@ -363,7 +364,6 @@ void US_MwlSpeciesSim::select_models_auto( QString invID_passed, QStringList m_t
    // Get a set of descriptions for distribution data
    DbgLv( 1 ) << "  smdls: call ML dbload" << dbload << "mfilt" << mfilt << "pfilts" << pfilts;
    QApplication::setOverrideCursor( QCursor( Qt::WaitCursor ) );
-   // US_ModelLoader dialog( dbload, mfilt, models, mdescs, pfilts );
    // No description filter here: the stage type (2DSA-IT / 2DSA-CG-IT) is
    // matched precisely in US_ModelLoader::accepted_multiple_auto().
    QString auto_filt;
@@ -451,24 +451,23 @@ void US_MwlSpeciesSim::select_models_auto( QString invID_passed, QStringList m_t
 // Select buffer (water) for VEL-MWL:GMP
 void US_MwlSpeciesSim::define_buffer_auto( int invID_p )
 {
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != IUS_DB2::OK )
+   if ( db->lastErrno() != IUS_DB2::OK )
    {
-      QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db.lastError() );
+      US_Notify::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
       return;
    }
 
    QStringList q;
    q << "get_buffer_desc" << QString::number( invID_p );
-   db.query( q );
+   db->query( q );
 
    QString buffID_w;
-   while ( db.next() )
+   while ( db->next() )
    {
-      QString buffID = db.value( 0 ).toString();
-      QString desc   = db.value( 1 ).toString();
+      QString buffID = db->value( 0 ).toString();
+      QString desc   = db->value( 1 ).toString();
 
       if ( QString::compare( desc, "water", Qt::CaseInsensitive ) == 0 )
       {
@@ -478,7 +477,7 @@ void US_MwlSpeciesSim::define_buffer_auto( int invID_p )
    }
 
    qDebug() << "[buffID_w] -- " << buffID_w;
-   buffer.readFromDB( &db, buffID_w );
+   buffer.readFromDB( db.get(), buffID_w );
    qDebug() << "[in us_mwl_sp_sim's define_buffer_auto()] : " << buffer.person << buffer.description << buffer.compressibility
             << buffer.density << buffer.viscosity;
 
@@ -531,7 +530,6 @@ void US_MwlSpeciesSim::sim_params_auto( QMap<QString, QString> run_params )
    // then accept
    dialog->accepted_auto();
 
-   // dialog->exec();
 
    emit stage_progress( "params", 1, 1 );
 }
@@ -619,7 +617,6 @@ void US_MwlSpeciesSim::select_rotor_auto( QStringList r_defs )
    connect( rotorInfo, &US_RotorGui::RotorCalibrationSelected, this, &US_MwlSpeciesSim::assign_rotor );
    rotorInfo->selectSimRotor( r_defs );
 
-   // rotorInfo->exec();
 
    emit stage_progress( "rotor", 1, 1 );
 }
@@ -732,7 +729,6 @@ DbgLv(1) << " sims: build from model" << model.description;
                        .arg( nmodels ).arg( jm + 1 ).arg( triple );
       te_status->setText( smsg );
       qApp->processEvents();
-//sleep( 3 );
       kmodels++;
       if ( stopFlag )
          break;
@@ -775,7 +771,7 @@ void US_MwlSpeciesSim::save_sims_auto( void )
    if ( orunid.isEmpty() )
    {
       qDebug() << "save_sims_auto: empty orunid -- nothing saved";
-      QMessageBox::warning( this, tr( "Save Simulations" ), tr( "No run ID is set; the simulations cannot be saved." ) );
+      US_Notify::warning( this, tr( "Save Simulations" ), tr( "No run ID is set; the simulations cannot be saved." ) );
       return;
    }
 
@@ -796,9 +792,9 @@ void US_MwlSpeciesSim::save_sims_auto( void )
          if ( !ok )
          {
             qDebug() << "save_sims_auto: could not delete stale entry" << fi.absoluteFilePath();
-            QMessageBox::warning( this,
-                                  tr( "Simulation Cleanup Failed" ),
-                                  tr( "A previous simulation file could not be deleted:\n%1" ).arg( fi.absoluteFilePath() ) );
+            US_Notify::warning( this,
+                                tr( "Simulation Cleanup Failed" ),
+                                tr( "A previous simulation file could not be deleted:\n%1" ).arg( fi.absoluteFilePath() ) );
             return;
          }
          nstale++;
@@ -820,7 +816,7 @@ void US_MwlSpeciesSim::save_sims( void )
    //  rather than leaving it waiting
    if ( !save_sims_to( savedir ) )
    {
-      QMessageBox::warning( this, tr( "Save Simulations" ), tr( "The simulations could not be saved to\n%1" ).arg( savedir ) );
+      US_Notify::warning( this, tr( "Save Simulations" ), tr( "The simulations could not be saved to\n%1" ).arg( savedir ) );
       return;
    }
 
@@ -883,22 +879,24 @@ int US_MwlSpeciesSim::init_from_args( const US_SimCliArgs& args )
       }
    }
 
+   // Buffer and rotor come from the database or the local data folders, as
+   // the data location says, without any dialog.
+   const std::unique_ptr<IUS_DB2> inputs_db = openSimInputDatabase( args );
+
    if ( !args.buffer.isEmpty() )
    {
-      QString       load_id = args.buffer;
-      US_BufferGui* dialog  = new US_BufferGui( true, buffer, US_Disk_DB_Controls::Default );
-      bool          success = dialog->load_buffer( load_id, buffer );
-      dialog->close();
-      if ( !success )
+      US_Buffer loaded;
+      QString   load_error;
+      if ( US_SimInputLoader::buffer( args.buffer, inputs_db.get(), US_Settings::us_inv_ID(), loaded, load_error ) )
       {
-         reportHeadlessLoadFailure( "buffer", load_id, errors_to_cl, gui_needed, error_occured );
-         loaded_buffer = false;
+         buffer = loaded;
+         change_buffer( buffer );
       }
       else
       {
-         change_buffer( buffer );
+         reportSimInputFailure( "buffer", args.buffer, load_error, errors_to_cl, gui_needed, error_occured );
+         loaded_buffer = false;
       }
-      delete dialog;
    }
 
    if ( !args.simparams.isEmpty() )
@@ -932,33 +930,21 @@ int US_MwlSpeciesSim::init_from_args( const US_SimCliArgs& args )
 
    if ( !args.rotor.isEmpty() )
    {
-      US_Rotor::Rotor            rotorval;
-      US_Rotor::RotorCalibration calibration;
-      QString                    rotor_id      = args.rotor;
-      US_Disk_DB_Controls*       disk_controls = new US_Disk_DB_Controls( US_Disk_DB_Controls::Default );
-      int                        dbdisk        = ( disk_controls->db() ) ? US_Disk_DB_Controls::DB : US_Disk_DB_Controls::Disk;
-      US_RotorGui*               rotorInfo     = new US_RotorGui( true, dbdisk, rotorval, calibration );
-      double                     coeff1        = 0.0;
-      double                     coeff2        = 0.0;
-      bool                       status        = rotorInfo->load_rotor( rotor_id, coeff1, coeff2 );
-
-      if ( status )
+      US_SimInputLoader::RotorChoice choice;
+      QString                        load_error;
+      if ( US_SimInputLoader::rotor( args.rotor, inputs_db.get(), choice, load_error ) )
       {
-         rotor                    = rotorInfo->currentRotor;
-         rotor_calib              = rotorInfo->currentCalibration;
-         simparams.rotorcoeffs[0] = coeff1;
-         simparams.rotorcoeffs[1] = coeff2;
-         simparams.rotorCalID     = QString::number( rotorInfo->currentCalibration.ID );
-         rotorInfo->close();
+         rotor                    = choice.rotor;
+         rotor_calib              = choice.calibration;
+         simparams.rotorcoeffs[0] = choice.coeff1;
+         simparams.rotorcoeffs[1] = choice.coeff2;
+         simparams.rotorCalID     = QString::number( choice.calibration.ID );
       }
       else
       {
-         rotorInfo->close();
-         reportHeadlessLoadFailure( "rotor", rotor_id, errors_to_cl, gui_needed, error_occured );
+         reportSimInputFailure( "rotor", args.rotor, load_error, errors_to_cl, gui_needed, error_occured );
          loaded_rotor = false;
       }
-      delete rotorInfo;
-      delete disk_controls;
    }
 
    {
@@ -2093,9 +2079,7 @@ DbgLv(1) << "AMATH: wrts: Unable to open" << tmst_fpath;
    {  // Accumulate the times at scans
       scantimes << sim_data.scanData[ ii ].seconds;
    }
-//DbgLv(1) << " writetimestate : no of scans" << nscans ;
 
-   //if ( simparams.sim == false )
    if ( spsim == false )
    {
       double d   = -2.0/3.0;
@@ -2113,8 +2097,7 @@ DbgLv(1) << "AMATH: wrts: Unable to open" << tmst_fpath;
       sp         = &simparams.speed_step[ 0 ];
       rate       = (double) sp->acceleration ;
       t_acc      = (int)qRound( sp->rotorspeed / rate );
-      rate       = (double)sp->rotorspeed / (double)t_acc;
-//DbgLv(1)<< " rate is given by user : t_acc from timestate" << t_acc << rate;
+      rate       = (double) sp->rotorspeed / (double) t_acc;
    }
 
    int d1     = 0;
@@ -2144,7 +2127,6 @@ DbgLv(1) << "AMATH: wrts: Unable to open" << tmst_fpath;
 
          d1          = (int)duration_prev + 1;
 
-         //if ( simparams.sim == false )
          if ( spsim == false )
             // Use calculated rate when user doesn't know it
             t_acc = ( int)qRound( double( qAbs( speed - prvs_speed ) ) / rate );

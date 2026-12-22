@@ -29,20 +29,21 @@
 //       savePanel();        (subclasses)
 //       status();           (subclasses)
 
-#include "us_experiment_gui_optima.h"
-#include "us_run_protocol.h"
-#include "us_rotor_gui.h"
-#include "us_rotor.h"
-#include "us_solution_gui.h"
-#include "us_extinction_gui.h"
-#include "us_table.h"
-#include "us_xpn_data.h"
-#include "us_license.h"
-#include "us_license_t.h"
-#include "us_sleep.h"
-#include "us_util.h"
 #include "us_crypto.h"
 #include "us_db2.h"
+#include "us_db_provider.h"
+#include "us_experiment_gui_optima.h"
+#include "us_extinction_gui.h"
+#include "us_license.h"
+#include "us_license_t.h"
+#include "us_rotor.h"
+#include "us_rotor_gui.h"
+#include "us_run_protocol.h"
+#include "us_sleep.h"
+#include "us_solution_gui.h"
+#include "us_table.h"
+#include "us_util.h"
+#include "us_xpn_data.h"
 
 #define setCbCurrentText(a,b)  a->setCurrentText(b)
 
@@ -752,10 +753,9 @@ void US_ExperGuiGeneral::check_runname()
 
 void US_ExperGuiGeneral::update_inv( void )
 {
-   US_Passwd   pw;
-   US_DB2      db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
 //qDebug() << "USCFG: UpdInv: ERROR connect";
       QMessageBox::information( this,
@@ -766,13 +766,13 @@ void US_ExperGuiGeneral::update_inv( void )
    }
 
    QStringList q( "get_user_info" );
-   db.query( q );
-   db.next();
+   db->query( q );
+   db->next();
 
-   int ID        = db.value( 0 ).toInt();
-   QString fname = db.value( 1 ).toString();
-   QString lname = db.value( 2 ).toString();
-   int     level = db.value( 5 ).toInt();
+   int     ID    = db->value( 0 ).toInt();
+   QString fname = db->value( 1 ).toString();
+   QString lname = db->value( 2 ).toString();
+   int     level = db->value( 5 ).toInt();
 
    qDebug() << "USCFG: UpdInv: ID,name,lev" << ID << fname << lname << level;
 //if(ID<1) return;
@@ -811,73 +811,88 @@ void US_ExperGuiGeneral::check_user_level()
        
        // if ( instr_opers.count() < 1 )
        // 	 {  // Must read lab/instrument/operator info one time
-	   US_Passwd   pw;
-	   US_DB2      db( pw.getPasswd() );
-	   
-	   if ( db.lastErrno() != US_DB2::OK )
-	     {
-	       QMessageBox::information( this, tr( "Error" ),
-					 tr( "Error making the DB connection.\n" ) );
-	     }
-	   
-	   QVector< US_Rotor::Lab > lablist;
-	   US_Rotor::readLabsDB( lablist, &db, true );  // active operators only
+       auto db = US_DBProvider::open();
 
-	   qDebug() << "check_user_level():  lablist.count() -- " << lablist.count();
-	   
-	   for ( int ii = 0; ii < lablist.count(); ii++ )
-	     {  // Look through lab info
-	       QList< US_Rotor::Instrument > instruments
-		 = lablist[ ii ].instruments;
+       if ( db->lastErrno() != US_DB2::OK )
+       {
+          QMessageBox::information( this, tr( "Error" ), tr( "Error making the DB connection.\n" ) );
+       }
 
-	       ul2_operator_for_optima.clear();
+       QVector<US_Rotor::Lab> lablist;
+       if ( db->lastErrno() == US_DB2::OK )
+       {
+          const US_Rotor::Status labStatus = US_Rotor::readLabsDB( lablist, db.get(), true ); // active operators only
+          if ( labStatus != US_Rotor::ROTOR_OK && labStatus != US_Rotor::NOT_FOUND )
+          {
+             QMessageBox::warning(
+                this, tr( "Database Problem" ), tr( "Could not read the labs from the database:\n" ) + db->lastError() );
+          }
+       }
 
-	       qDebug() << "check_user_level():  instruments.count() -- " << instruments.count();
-	       
-	       //First, set map of usl2_oper_to_Optimas to default: false
-	       for ( int kk = 0; kk < instruments.count(); kk++ )
-		 {
-		   QString inname = instruments[ kk ].name;
-		   // Skip any non-Optima
-		   if ( ! inname.startsWith( "Optima" ) )
-		     continue;
-		   		   
-		   ul2_operator_for_optima[ inname ] = false;
-		 }
+      // Without a lab list the user is an operator on no Optima
+      if ( lablist.isEmpty() )
+      {
+         ul2_operator_for_optima.clear();
+      }
 
-	       //Go over instruments, and determine if the current user an operator: per instrument
-	       for ( int jj = 0; jj < instruments.count(); jj++ )
-		 {  // Look at instruments in the lab
-		   QString inname = instruments[ jj ].name;
-		   
-		   // Skip any non-Optima
-		   if ( ! inname.startsWith( "Optima" ) )
-		     continue;
-		   
-		   QList< US_Rotor::Operator > operators = instruments[ jj ].operators;
-		   
-		   for ( int kk = 0; kk < operators.count(); kk++ )
-		     {  // Look at operators permitted on the instrument
-		       int opr_id     = operators[ kk ].ID;
-		       QString olname = operators[ kk ].lname;
-		       QString ofname = operators[ kk ].fname;
-		       QString oID    = QString::number( opr_id );
+      qDebug() << "check_user_level():  lablist.count() -- " << lablist.count();
 
-		       //QMap
-		       if ( pID == oID )
-			 {
-			   ul2_operator_for_optima[ inname ] = true;
-			   break;
-			 }
-		       
-		       // // Entry is string combining operator and instrument name
-		       // instr_opers << oID + ": " + olname + ", " + ofname
-		       // 	 + "^" + inname;
-		     } 
-		 }
-	     } 
-	 } 
-       
+      for ( int ii = 0; ii < lablist.count(); ii++ )
+      { // Look through lab info
+         QList<US_Rotor::Instrument> instruments = lablist[ii].instruments;
+
+         ul2_operator_for_optima.clear();
+
+         qDebug() << "check_user_level():  instruments.count() -- " << instruments.count();
+
+         //First, set map of usl2_oper_to_Optimas to default: false
+         for ( int kk = 0; kk < instruments.count(); kk++ )
+         {
+            QString inname = instruments[kk].name;
+            // Skip any non-Optima
+            if ( !inname.startsWith( "Optima" ) )
+            {
+               continue;
+            }
+
+            ul2_operator_for_optima[inname] = false;
+         }
+
+         //Go over instruments, and determine if the current user an operator: per instrument
+         for ( int jj = 0; jj < instruments.count(); jj++ )
+         { // Look at instruments in the lab
+            QString inname = instruments[jj].name;
+
+            // Skip any non-Optima
+            if ( !inname.startsWith( "Optima" ) )
+            {
+               continue;
+            }
+
+            QList<US_Rotor::Operator> operators = instruments[jj].operators;
+
+            for ( int kk = 0; kk < operators.count(); kk++ )
+            { // Look at operators permitted on the instrument
+               int     opr_id = operators[kk].ID;
+               QString olname = operators[kk].lname;
+               QString ofname = operators[kk].fname;
+               QString oID    = QString::number( opr_id );
+
+               //QMap
+               if ( pID == oID )
+               {
+                  ul2_operator_for_optima[inname] = true;
+                  break;
+               }
+
+               // // Entry is string combining operator and instrument name
+               // instr_opers << oID + ": " + olname + ", " + ofname
+               // 	 + "^" + inname;
+            }
+         }
+      }
+     }
+
        // // See if investigator is in permit list
        // for ( int ii = 0; ii < instr_opers.count(); ii++ )
        // 	 {
@@ -1278,108 +1293,92 @@ void US_ExperGuiRotor::setEnabledDisabledAddToORASME( void )
 
 void US_ExperGuiRotor::init_grevs( void )
 {
-  cb_choose_rev  -> clear();
-  
-  US_Passwd   pw;
-  QString     masterPW  = pw.getPasswd();
-  US_DB2      db( masterPW );  // New constructor
+   cb_choose_rev->clear();
 
-  if ( db.lastErrno() != US_DB2::OK )
-    {
+   auto db = US_DBProvider::open(); // New constructor
+
+   if ( db->lastErrno() != US_DB2::OK )
+   {
       // Error message here
-      QMessageBox::information( this,
-				tr( "DB Connection Problem" ),
-				tr( "There was an error connecting to the database:\n" ) 
-				+ db.lastError() );
+      QMessageBox::information(
+         this, tr( "DB Connection Problem" ), tr( "There was an error connecting to the database:\n" ) + db->lastError() );
       return;
-    }
-  
+   }
+
   QStringList query;
   query << "get_people_grev" << "%" + QString("") + "%";
   qDebug() << "init_invs(), query --  " << query;
-  db.query( query );
+  db->query( query );
 
-  while ( db.next() )
-    {
-      int g_invID         = db.value( 0 ).toInt();
-      QString g_lastName  = db.value( 1 ).toString();
-      QString g_firstName = db.value( 2 ).toString();
-      
-      //populate 
-      cb_choose_rev->addItem( QString::number( g_invID ) + ". " + 
-			      g_lastName + ", " + g_firstName );
-      
-    }
+  while ( db->next() )
+  {
+     int     g_invID     = db->value( 0 ).toInt();
+     QString g_lastName  = db->value( 1 ).toString();
+     QString g_firstName = db->value( 2 ).toString();
+
+     //populate
+     cb_choose_rev->addItem( QString::number( g_invID ) + ". " + g_lastName + ", " + g_firstName );
+  }
 }
 
 void US_ExperGuiRotor::init_gapprs( void )
 {
-  cb_choose_appr  -> clear();
-  
-  US_Passwd   pw;
-  QString     masterPW  = pw.getPasswd();
-  US_DB2      db( masterPW );  // New constructor
+   cb_choose_appr->clear();
 
-  if ( db.lastErrno() != US_DB2::OK )
-    {
+   auto db = US_DBProvider::open(); // New constructor
+
+   if ( db->lastErrno() != US_DB2::OK )
+   {
       // Error message here
-      QMessageBox::information( this,
-				tr( "DB Connection Problem" ),
-				tr( "There was an error connecting to the database:\n" ) 
-				+ db.lastError() );
+      QMessageBox::information(
+         this, tr( "DB Connection Problem" ), tr( "There was an error connecting to the database:\n" ) + db->lastError() );
       return;
-    }
-  
+   }
+
   QStringList query;
   query << "get_people_gappr" << "%" + QString("") + "%";
   qDebug() << "init_apprs(), query --  " << query;
-  db.query( query );
+  db->query( query );
 
-  while ( db.next() )
-    {
-      int g_invID         = db.value( 0 ).toInt();
-      QString g_lastName  = db.value( 1 ).toString();
-      QString g_firstName = db.value( 2 ).toString();
-      
-      //populate
-      cb_choose_appr->addItem( QString::number( g_invID ) + ". " + 
-			       g_lastName + ", " + g_firstName );
-    }
+  while ( db->next() )
+  {
+     int     g_invID     = db->value( 0 ).toInt();
+     QString g_lastName  = db->value( 1 ).toString();
+     QString g_firstName = db->value( 2 ).toString();
+
+     //populate
+     cb_choose_appr->addItem( QString::number( g_invID ) + ". " + g_lastName + ", " + g_firstName );
+  }
 }
 
 void US_ExperGuiRotor::init_gsmes( void )
 {
-  cb_choose_sme  -> clear();
-  
-  US_Passwd   pw;
-  QString     masterPW  = pw.getPasswd();
-  US_DB2      db( masterPW );  // New constructor
+   cb_choose_sme->clear();
 
-  if ( db.lastErrno() != US_DB2::OK )
-    {
+   auto db = US_DBProvider::open(); // New constructor
+
+   if ( db->lastErrno() != US_DB2::OK )
+   {
       // Error message here
-      QMessageBox::information( this,
-				tr( "DB Connection Problem" ),
-				tr( "There was an error connecting to the database:\n" ) 
-				+ db.lastError() );
+      QMessageBox::information(
+         this, tr( "DB Connection Problem" ), tr( "There was an error connecting to the database:\n" ) + db->lastError() );
       return;
-    }
-  
-  QStringList query;
-  query << "get_people_gsme" << "%" + QString("") + "%";
-  qDebug() << "init_smes(), query --  " << query;
-  db.query( query );
+   }
 
-  while ( db.next() )
-    {
-      int g_invID         = db.value( 0 ).toInt();
-      QString g_lastName  = db.value( 1 ).toString();
-      QString g_firstName = db.value( 2 ).toString();
-      
-      //populate
-      cb_choose_sme->addItem( QString::number( g_invID ) + ". " + 
-			      g_lastName + ", " + g_firstName );
-    }
+  QStringList query;
+  query << "get_people_gsme" << "%" + QString( "" ) + "%";
+  qDebug() << "init_smes(), query --  " << query;
+  db->query( query );
+
+  while ( db->next() )
+  {
+     int     g_invID     = db->value( 0 ).toInt();
+     QString g_lastName  = db->value( 1 ).toString();
+     QString g_firstName = db->value( 2 ).toString();
+
+     //populate
+     cb_choose_sme->addItem( QString::number( g_invID ) + ". " + g_lastName + ", " + g_firstName );
+  }
 }
 
 
@@ -2732,6 +2731,7 @@ void US_ExperGuiSolutions::savePanel()
    nchanf              = 0;
    QString chn_none( "none" );
    QString unspec      = tr( "(unspecified)" );
+   QStringList unread_solus; // Solutions that could not be read
    srchans.clear();
    suchans.clear();
    susolus.clear();
@@ -2817,11 +2817,19 @@ void US_ExperGuiSolutions::savePanel()
 	 }
        
        qDebug() << "sol save 3";
-       
-       US_Solution soludata;
-       solutionData( solution, soludata );
-       solu_ids [ solution ]  = sol_id;
-       solu_data[ solution ]  = soludata;
+
+       // The protocol keeps only the solution name and ID, so it is saved
+       //  even when the solution cannot be read; solutionData has warned,
+       //  and a solution that failed once in this save is not read again
+       if ( !unread_solus.contains( solution ) )
+       {
+          US_Solution soludata;
+          if ( !solutionData( solution, soludata ) )
+          {
+             unread_solus << solution;
+          }
+       }
+       solu_ids[solution]  = sol_id;
        //pro_comms[ solution ]  = ch_comment;
        pro_comms[ iistr ]  = ch_comment;
      }
@@ -3935,27 +3943,20 @@ DbgLv(1) << "EGAp:inP: protoname" << protoname << "aprofname" << aprofname;
       aprofname       = protoname;
 DbgLv(1) << "EGAp:inP:  protoname" << protoname << "aprofname" << aprofname;
 DbgLv(1) << "EGAp:inP:  sdiag" << sdiag;
-   sdiag->auto_name_passed( protoname, aprofname );
-
-
-   //sdiag->reset();
-
-   sdiag->currProf.aprofname  = aprofname;
-   sdiag->currProf.protoname  = protoname;
-   sdiag->currProf.protoGUID  = mainw->currProto.protoGUID;
-   sdiag->currProf.protoID    = mainw->currProto.protoID;
-DbgLv(1) << "EGAp:inP:  sdiag inherit" << "proto GUID ID"
- << mainw->currProto.protoGUID << mainw->currProto.protoID;
-sdiag->progress_cb = mainw->aprof_progress_cb; // set only while a protocol is being loaded
+sdiag->progress_cb = mainw->aprof_progress_cb;
 sdiag->inherit_protocol( currProto );
 sdiag->progress_cb = nullptr;
-DbgLv(1) << "EGAp:inP:  sdiag initPanels()";
-   mainw->currAProf           = sdiag->currProf;
-   sdiag->initPanels();
-   mainw->currAProf           = sdiag->currProf;
+if ( !sdiag->profileUsableFor( *currProto ) )
+{
+   mainw->currAProf = US_AnaProfile();
+   return;
+}
 
-
-   qDebug() << "EXP_APROFILE_GUI -- initPanel(): sdiag->currProf.aprofname -- " << sdiag->currProf.aprofname;
+sdiag->auto_name_passed( protoname, aprofname );
+sdiag->currProf.protoGUID = currProto->protoGUID;
+sdiag->currProf.protoID   = currProto->protoID;
+sdiag->initPanels();
+mainw->currAProf = sdiag->currProf;
 }
 
 void US_ExperGuiAProfile::reset_sdiag( void )
@@ -3968,6 +3969,10 @@ void US_ExperGuiAProfile::reset_sdiag( void )
 
 void US_ExperGuiAProfile::savePanel()
 {
+   if ( !sdiag->profileUsableFor( mainw->currProto ) )
+   {
+      return;
+   }
 DbgLv(1) << "EGAp:svP:  sdiag savePanels()";
    sdiag->savePanels();
    mainw->currAProf = sdiag->currProf;
@@ -4834,17 +4839,14 @@ bool US_ExperGuiUpload::extinctionProfilesExist( QStringList& msg_to_user )
   qDebug() << "ref_channs -- " << ref_channs;
 
   //DB
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Database Problem" ),
-         tr( "Database returned the following error: \n" ) +  db.lastError() );
-      
-      return false;
-    }
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning( this, tr( "Database Problem" ), tr( "Database returned the following error: \n" ) + db->lastError() );
+
+     return false;
+  }
 
   //over channels
   for ( int ii = 0; ii < rpRange->nranges; ii++ )
@@ -4887,85 +4889,85 @@ bool US_ExperGuiUpload::extinctionProfilesExist( QStringList& msg_to_user )
 	      int solutionID = sol_id.toInt();
 	      
 	      int status = US_DB2::OK;
-	      status = solution->readFromDB  ( solutionID, &db );
-	      // Error reporting
-	      if ( status == US_DB2::NO_BUFFER )
-		{
-		  QMessageBox::information( this,
-					    tr( "Attention" ),
-					    tr( "The buffer this solution refers to was not found.\n"
-						"Please restore and try again.\n" ) );
-		  return false;
-		}
-	      
-	      else if ( status == US_DB2::NO_ANALYTE )
-		{
-		  QMessageBox::information( this,
-					    tr( "Attention" ),
-					    tr( "One of the analytes this solution refers to was not found.\n"
-						"Please restore and try again.\n" ) );
-		  return false;
-		}
-	      
-	      else if ( status != US_DB2::OK )
-		{
-		  QMessageBox::warning( this, tr( "Database Problem" ),
-					tr( "Database returned the following error: \n" ) +  db.lastError() );
-		  return false;
-		}
-	      //End of reading Solution:
-	      
-	      //Reading Analytes
-	      int num_analytes = solution->analyteInfo.size();
-	      for (int i=0; i < num_analytes; ++i )
-		{
-		  US_Analyte analyte = solution->analyteInfo[ i ].analyte;
-		  QString a_name     = analyte.description;
-		  QString a_ID       = analyte.analyteID;
-		  QString a_GUID     = analyte.analyteGUID;
-		  
-		  qDebug() << "Solution "  << solution->solutionDesc
-			   << ", (GUID)Analyte " << "(" << a_GUID << ")" << a_name
-			   << ", (ID)Analyte " << "(" << a_ID << ")" << a_name;
-		  
-		  analyte.extinction.clear();
-		  analyte.load( true, a_GUID, &db );
-		  
-		  //QMap <double, double> extinction[ wavelength ] <=> value
-		  qDebug() << "[Analyte]Extinction Profile wvls: " 
-			   << analyte.extinction.keys();
-		  
-		  //Check if ext. profile: (1) exists; (2) in range of specs channel-wvls.
-		  QString a_desc = "ANALYTE: " + a_name;
-		  if ( !validExtinctionProfile( a_desc, all_wvls, analyte.extinction.keys(), msg_to_user ) )
-		    all_profiles_exist = false;
-		}
-	      //End of reading Analytes
-	      
-	      //Reading Buffers
-	      if ( buff_req ) //only if buffer spectrum required
-		{
-		  US_Buffer buffer = solution->buffer;
-		  QString b_name   = buffer.description;
-		  QString b_ID     = buffer.bufferID;
-		  qDebug() << "Solution "  << solution->solutionDesc
-			   << ", (ID)Buffer " << "(" << b_ID << ")" << b_name;
-		  
-		  buffer.extinction.clear();
-		  buffer.readFromDB( &db, b_ID );
-		  
-		  //QMap <double, double> extinction[ wavelength ] <=> value
-		  qDebug() << "[Buffer]Extinction Profile wvls: " 
-			   << buffer.extinction.keys();
-		  
-		  //Check if ext. profile: (1) exists; (2) in range of specs channel-wvls.
-		  QString b_desc = "BUFFER: " + b_name;
-		  if ( !validExtinctionProfile( b_desc, all_wvls, buffer.extinction.keys(), msg_to_user ) )
-		    all_profiles_exist = false;
-		}
-	      //End of reading Buffers
-	    }
-	}
+         status                = solution->readFromDB( solutionID, db.get() );
+         // Error reporting
+         if ( status == US_DB2::NO_BUFFER )
+         {
+            QMessageBox::information( this,
+                                      tr( "Attention" ),
+                                      tr( "The buffer this solution refers to was not found.\n"
+                                          "Please restore and try again.\n" ) );
+            return false;
+         }
+
+         else if ( status == US_DB2::NO_ANALYTE )
+         {
+            QMessageBox::information( this,
+                                      tr( "Attention" ),
+                                      tr( "One of the analytes this solution refers to was not found.\n"
+                                          "Please restore and try again.\n" ) );
+            return false;
+         }
+
+         else if ( status != US_DB2::OK )
+         {
+            QMessageBox::warning(
+               this, tr( "Database Problem" ), tr( "Database returned the following error: \n" ) + db->lastError() );
+            return false;
+         }
+         //End of reading Solution:
+
+         //Reading Analytes
+         int num_analytes = solution->analyteInfo.size();
+         for ( int i = 0; i < num_analytes; ++i )
+         {
+            US_Analyte analyte = solution->analyteInfo[i].analyte;
+            QString    a_name  = analyte.description;
+            QString    a_ID    = analyte.analyteID;
+            QString    a_GUID  = analyte.analyteGUID;
+
+            qDebug() << "Solution " << solution->solutionDesc << ", (GUID)Analyte " << "(" << a_GUID << ")" << a_name
+                     << ", (ID)Analyte " << "(" << a_ID << ")" << a_name;
+
+            analyte.extinction.clear();
+            analyte.load( true, a_GUID, db.get() );
+
+            //QMap <double, double> extinction[ wavelength ] <=> value
+            qDebug() << "[Analyte]Extinction Profile wvls: " << analyte.extinction.keys();
+
+            //Check if ext. profile: (1) exists; (2) in range of specs channel-wvls.
+            QString a_desc = "ANALYTE: " + a_name;
+            if ( !validExtinctionProfile( a_desc, all_wvls, analyte.extinction.keys(), msg_to_user ) )
+            {
+               all_profiles_exist = false;
+            }
+         }
+         //End of reading Analytes
+
+         //Reading Buffers
+         if ( buff_req ) //only if buffer spectrum required
+         {
+            US_Buffer buffer = solution->buffer;
+            QString   b_name = buffer.description;
+            QString   b_ID   = buffer.bufferID;
+            qDebug() << "Solution " << solution->solutionDesc << ", (ID)Buffer " << "(" << b_ID << ")" << b_name;
+
+            buffer.extinction.clear();
+            buffer.readFromDB( db.get(), b_ID );
+
+            //QMap <double, double> extinction[ wavelength ] <=> value
+            qDebug() << "[Buffer]Extinction Profile wvls: " << buffer.extinction.keys();
+
+            //Check if ext. profile: (1) exists; (2) in range of specs channel-wvls.
+            QString b_desc = "BUFFER: " + b_name;
+            if ( !validExtinctionProfile( b_desc, all_wvls, buffer.extinction.keys(), msg_to_user ) )
+            {
+               all_profiles_exist = false;
+            }
+         }
+         //End of reading Buffers
+       }
+   }
     }
   return all_profiles_exist;
 }

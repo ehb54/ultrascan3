@@ -1,7 +1,6 @@
 //! \file test_us_buffer_component_live.cpp
-// US_BufferComponent::getAllFromDB against live servers. It opens its own
-// connection from the default database in the settings and the master
-// password, so a mocked IUS_DB2 cannot reach it.
+// US_BufferComponent::getAllFromDB against live servers, on a connection
+// opened from the default database in the settings and the master password.
 //
 // The seed cases read the seeded uslims3_test database and change nothing.
 // Set US3_TEST_LIVE_DB=1; the local dev-stack defaults can be overridden with
@@ -16,8 +15,9 @@
 // Its checks are one test case because they share those procedures, and ctest
 // runs test cases in parallel.
 //
-// US_DB2 always connects over TLS with the client certificates in etc/mysql,
-// so both servers must trust etc/mysql/ca-cert.pem.
+// US_DB2 always connects over TLS, with etc/mysql/ca-cert.pem as its CA and
+// no client certificate, so both servers must have TLS on.  Some client
+// libraries also check that each server certificate chains to that CA.
 
 #include <gtest/gtest.h>
 
@@ -51,6 +51,13 @@ void          setDefaultDatabase( const QString& host,
                             personCipher[1], personGuid };
    US_Settings::set_databases( { entry } );
    US_Settings::set_defaultDB( entry );
+}
+
+// Reads the components on a connection opened with the given master password.
+bool readAll( const QString& masterPW, QMap<QString, US_BufferComponent>& components, QString* error )
+{
+   US_DB2 db( masterPW );
+   return US_BufferComponent::getAllFromDB( db, components, error );
 }
 
 US_BufferComponent sentinel()
@@ -108,7 +115,7 @@ TEST_F( BufferComponentSeedDb, ReadsEverySeededComponent )
 
    QMap<QString, US_BufferComponent> components;
    QString                           error;
-   ASSERT_TRUE( US_BufferComponent::getAllFromDB( kMasterPassword, components, &error ) ) << error.toStdString();
+   ASSERT_TRUE( readAll( kMasterPassword, components, &error ) ) << error.toStdString();
    EXPECT_EQ( stored, components.size() );
    ASSERT_TRUE( components.contains( id ) );
    EXPECT_EQ( name, components[id].name );
@@ -120,7 +127,7 @@ TEST_F( BufferComponentSeedDb, AConnectionThatCannotOpenFailsAndKeepsTheList )
    QMap<QString, US_BufferComponent> components{ { "sentinel", sentinel() } };
    QString                           error;
    // Another master password cannot decrypt the stored DB password.
-   EXPECT_FALSE( US_BufferComponent::getAllFromDB( "another master password", components, &error ) );
+   EXPECT_FALSE( readAll( "another master password", components, &error ) );
    EXPECT_FALSE( error.isEmpty() );
    ASSERT_EQ( 1, components.size() );
    EXPECT_EQ( QString( "previous component" ), components["sentinel"].name );
@@ -214,7 +221,7 @@ TEST_F( BufferComponentScratchDb, UnreadableComponentsAndAFailedListAreReported 
       SCOPED_TRACE( "a component that cannot be read is left out" );
       QMap<QString, US_BufferComponent> components;
       QString                           error;
-      EXPECT_TRUE( US_BufferComponent::getAllFromDB( kMasterPassword, components, &error ) ) << error.toStdString();
+      EXPECT_TRUE( readAll( kMasterPassword, components, &error ) ) << error.toStdString();
       ASSERT_EQ( 1, components.size() );
       EXPECT_EQ( QString( "Readable" ), components["1"].name );
    }
@@ -225,7 +232,7 @@ TEST_F( BufferComponentScratchDb, UnreadableComponentsAndAFailedListAreReported 
       SCOPED_TRACE( "no component can be read" );
       QMap<QString, US_BufferComponent> components{ { "sentinel", sentinel() } };
       QString                           error;
-      EXPECT_FALSE( US_BufferComponent::getAllFromDB( kMasterPassword, components, &error ) );
+      EXPECT_FALSE( readAll( kMasterPassword, components, &error ) );
       EXPECT_EQ( QString( "none of the 1 buffer components could be read" ), error );
       ASSERT_EQ( 1, components.size() );
       EXPECT_TRUE( components.contains( "sentinel" ) );
@@ -237,7 +244,7 @@ TEST_F( BufferComponentScratchDb, UnreadableComponentsAndAFailedListAreReported 
       SCOPED_TRACE( "the component list cannot be queried" );
       QMap<QString, US_BufferComponent> components{ { "sentinel", sentinel() } };
       QString                           error;
-      EXPECT_FALSE( US_BufferComponent::getAllFromDB( kMasterPassword, components, &error ) );
+      EXPECT_FALSE( readAll( kMasterPassword, components, &error ) );
       EXPECT_TRUE( error.contains( "get_buffer_component_desc" ) ) << error.toStdString();
       ASSERT_EQ( 1, components.size() );
       EXPECT_TRUE( components.contains( "sentinel" ) );

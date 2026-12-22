@@ -4,11 +4,12 @@
 #include "errmsg.h"
 #include "mysqld_error.h"
 #endif
-#include "us_settings.h"
 #include "us_crypto.h"
-#include "us_gzip.h"
+#include "us_settings.h"
 #include "us_util.h"
 
+#include <QFile>
+#include <QFileInfo>
 #include <QRegularExpression>
 
 #define CIPHER \
@@ -37,17 +38,44 @@
 "AES256-SHA:" \
 "AES128-SHA"
 
+#ifndef NO_DB
+namespace
+{
+// Every connection talks utf8mb4, whatever the client library or server default.
+MYSQL* initUtf8mb4()
+{
+   MYSQL* conn = mysql_init( nullptr );
+   if ( conn )
+   {
+      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8mb4" );
+   }
+   return conn;
+}
+} // namespace
+#endif
+
+#if !defined( NO_DB ) && defined( LIBMARIADB ) && !defined( Q_OS_WIN )
+// Connector/C's dialog plugin, which PAM accounts use, asks for anything the
+// stored password did not satisfy -- a refused password, a second factor --
+// by prompting on the controlling terminal. It calls this function instead
+// when the application exports one. UltraScan never answers such a prompt:
+// a desktop has nobody at that terminal and a headless run would wait on it,
+// so returning nothing fails the login at once. Windows looks only in the
+// executable, so this does not reach it there.
+extern "C" __attribute__( ( visibility( "default" ) ) ) char* mariadb_auth_dialog( MYSQL*, int, const char*, char*, int )
+{
+   return nullptr;
+}
+#endif
+
 US_DB2::US_DB2()
 {
 #ifndef NO_DB
-   QString certPath = US_Settings::appBaseDir() + QString( "/etc/mysql/" );
-   keyFile    = certPath + QString( "server-key.pem" );
-   certFile   = certPath + QString( "server-cert.pem" );
-   caFile     = certPath + QString( "ca-cert.pem" );
+   caFile = US_Settings::appBaseDir() + QString( "/etc/mysql/ca-cert.pem" );
 
    connected  = false;
    result     = NULL;
-   db         = mysql_init( NULL );
+   db         = initUtf8mb4();
 #endif
 }
 
@@ -56,14 +84,11 @@ US_DB2::US_DB2( const QString& ){}
 #else
 US_DB2::US_DB2( const QString& masterPW )
 {
-   QString certPath = US_Settings::appBaseDir() + QString( "/etc/mysql/" );
-   keyFile    = certPath + QString( "server-key.pem" );
-   certFile   = certPath + QString( "server-cert.pem" );
-   caFile     = certPath + QString( "ca-cert.pem" );
+   caFile = US_Settings::appBaseDir() + QString( "/etc/mysql/ca-cert.pem" );
 
    connected  = false;
    result     = NULL;
-   db         = mysql_init( NULL );
+   db         = initUtf8mb4();
 
    QString err;
    if ( ! connect( masterPW, err ) )
@@ -117,7 +142,7 @@ bool US_DB2::test_db_connection(
 {
    error = "";
 
-   MYSQL* conn = mysql_init( NULL );
+   MYSQL* conn = initUtf8mb4();
    if ( ! conn )
    {
       error = QString( "Test connection allocation error" );
@@ -127,14 +152,15 @@ bool US_DB2::test_db_connection(
    QString uhost  = host.section( ":", 0, 0 ).simplified();
    int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
 
-   bool status = mysql_real_connect(
-                 conn,
-                 uhost   .toLatin1().constData(),
-                 user    .toLatin1().constData(),
-                 password.toLatin1().constData(),
-                 dbname  .toLatin1().constData(),
-                 uport, NULL, CLIENT_MULTI_STATEMENTS );
- 
+   bool    status = mysql_real_connect( conn,
+                                     uhost.toUtf8().constData(),
+                                     user.toUtf8().constData(),
+                                     password.toUtf8().constData(),
+                                     dbname.toUtf8().constData(),
+                                     uport,
+                                     NULL,
+                                     CLIENT_MULTI_STATEMENTS );
+
    if ( ! status )
       error = QString( "Test connection open error\n" ) + mysql_error( conn );
 
@@ -175,14 +201,15 @@ bool US_DB2::test_secure_connection(
    QString uhost  = host.section( ":", 0, 0 ).simplified();
    int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
 
-   bool status = mysql_real_connect(
-                 db,
-                 uhost   .toLatin1().constData(),
-                 user    .toLatin1().constData(),
-                 password.toLatin1().constData(),
-                 dbname  .toLatin1().constData(),
-                 uport, NULL, CLIENT_MULTI_STATEMENTS );
- 
+   bool    status = mysql_real_connect( db,
+                                     uhost.toUtf8().constData(),
+                                     user.toUtf8().constData(),
+                                     password.toUtf8().constData(),
+                                     dbname.toUtf8().constData(),
+                                     uport,
+                                     NULL,
+                                     CLIENT_MULTI_STATEMENTS );
+
    if ( ! status )
    {
       error = QString( "Test secure connection open error\n" ) +
@@ -228,6 +255,18 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
        return false;
    }
 
+   // Without the master password the stored passwords cannot be decrypted,
+   // and an empty login would only be refused by the server -- or, for an
+   // account that authenticates through PAM, be asked for again on the
+   // terminal, which a headless run never answers.
+   if ( masterPW.isEmpty() )
+   {
+      db_errno = NOT_CONNECTED;
+      error    = QObject::tr( "US_DB2 error: the master password was not entered" );
+      err      = error;
+      return false;
+   }
+
    QString user     = defaultDB.at( 1 );
    QString dbname   = defaultDB.at( 2 );
    QString host     = defaultDB.at( 3 );
@@ -249,16 +288,15 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       //   for any stored procedure that returns result sets.
       QString uhost  = host.section( ":", 0, 0 ).simplified();
       int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
-//qDebug() << "DB: connect uport" << uport << "uhost" << uhost;
 
-      connected = mysql_real_connect(
-                  db,
-                  uhost   .toLatin1().constData(),
-                  user    .toLatin1().constData(),
-                  password.toLatin1().constData(),
-                  dbname  .toLatin1().constData(),
-                  uport, NULL, CLIENT_MULTI_STATEMENTS );
- 
+      connected = mysql_real_connect( db,
+                                      uhost.toUtf8().constData(),
+                                      user.toUtf8().constData(),
+                                      password.toUtf8().constData(),
+                                      dbname.toUtf8().constData(),
+                                      uport,
+                                      NULL,
+                                      CLIENT_MULTI_STATEMENTS );
    }
 
    catch ( std::exception &e )
@@ -298,7 +336,9 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
 
    if ( db_errno != OK )
    {
-      err = error;
+      // The server refused the login, so there is no connection to use
+      connected = false;
+      err       = error;
       return false;
    }
    
@@ -356,13 +396,14 @@ bool US_DB2::connect(
       QString uhost  = host.section( ":", 0, 0 ).simplified();
       int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
 
-      connected = mysql_real_connect(
-                  db,
-                  uhost   .toLatin1().constData(),
-                  user    .toLatin1().constData(),
-                  password.toLatin1().constData(),
-                  dbname  .toLatin1().constData(),
-                  uport, NULL, CLIENT_MULTI_STATEMENTS );
+      connected = mysql_real_connect( db,
+                                      uhost.toUtf8().constData(),
+                                      user.toUtf8().constData(),
+                                      password.toUtf8().constData(),
+                                      dbname.toUtf8().constData(),
+                                      uport,
+                                      NULL,
+                                      CLIENT_MULTI_STATEMENTS );
    }
 
    catch ( std::exception &e )
@@ -424,7 +465,8 @@ bool US_DB2::connectAuthenticated( const QString& host,
 
    if ( db_errno != OK )
    {
-      err = error;
+      connected = false;
+      err       = error;
       return false;
    }
 
@@ -482,6 +524,8 @@ bool US_DB2::beginTransaction( QString& transaction_error )
 
    inTransaction        = true;
    rolledBackByDeadlock = false;
+   transactionLost      = false;
+   transactionLostText.clear();
    transaction_error.clear();
    return true;
 }
@@ -505,15 +549,26 @@ bool US_DB2::commitTransaction( QString& transaction_error )
    // directly rather than through rawQuery(), so without this it is answered
    // with "Commands out of sync" and the whole transaction is lost at the last
    // step -- with the rollback that follows failing for the same reason.
+   // A procedure whose results were left unread is checked as they go.
    drainResults();
+   notePendingStatementEnd();
 
    // A COMMIT after the transaction has ended succeeds as a no-op, so check
    // first or lost writes would be reported as committed.  The client does
    // not always see what ended it: a procedure can catch a deadlock itself,
    // or roll back on its own.
-   if ( transactionEndedEarly() )
+   if ( !transactionLost && transactionEndedEarly() )
    {
-      transaction_error = transactionEndedText();
+      // Later statements are refused, or they would commit on their own
+      const unsigned int code = mysql_errno( db );
+      transactionLost         = true;
+      transactionLostText =
+         ( code == CR_SERVER_LOST || code == CR_SERVER_GONE_ERROR ) ? QString( mysql_error( db ) ) : transactionEndedText();
+   }
+
+   if ( transactionLost )
+   {
+      transaction_error = transactionLostText;
       return false;
    }
 
@@ -558,6 +613,7 @@ bool US_DB2::rollbackTransaction( QString& transaction_error )
    // Same reason as commitTransaction(), and it matters more here: a rollback
    // that cannot run is a partial load left in place.
    drainResults();
+   notePendingStatementEnd();
 
    inTransaction = false;
 
@@ -574,7 +630,7 @@ bool US_DB2::rollbackTransaction( QString& transaction_error )
 
    if ( ended_early )
    {
-      transaction_error = transactionEndedText();
+      transaction_error = transactionLost ? transactionLostText : transactionEndedText();
       return false;
    }
 
@@ -605,10 +661,16 @@ void US_DB2::noteStatementError()
    // so that error alone says what ended it.  A lock wait timeout does so only
    // when innodb_rollback_on_timeout is set, and is not recorded.  Remember
    // the error while it is still on the connection; the next statement
-   // replaces it.
+   // replaces it. The transaction is gone, so later statements are refused:
+   // the status still shows it open, and one run now would commit on its own.
    if ( inTransaction && mysql_errno( db ) == ER_LOCK_DEADLOCK )
    {
       rolledBackByDeadlock = true;
+      if ( !transactionLost )
+      {
+         transactionLost     = true;
+         transactionLostText = QObject::tr( serverRollbackMessage );
+      }
    }
 }
 
@@ -649,11 +711,20 @@ void US_DB2::rawQuery( const QString& )
 #else
 void US_DB2::rawQuery( const QString& sqlQuery )
 {
+   statementEndedTransaction = false;
+
    // Make sure that we clear out any unused
    //   result sets
    drainResults();
+   notePendingStatementEnd();
 
-   if ( mysql_query( db, sqlQuery.toLatin1() ) != 0 )
+   if ( refuseAfterLostTransaction() )
+   {
+      return;
+   }
+
+   pendingStatement = sqlQuery;
+   if ( mysql_query( db, sqlQuery.toUtf8() ) != 0 )
    {
       error = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
@@ -670,7 +741,106 @@ void US_DB2::rawQuery( const QString& sqlQuery )
          error = QString( "MySQL error: " ) + mysql_error( db );
          noteStatementError();
       }
+      else
+      {
+         noteTransactionEnd( sqlQuery );
+      }
    }
+}
+
+bool US_DB2::refuseAfterLostTransaction()
+{
+   statementRefused = inTransaction && transactionLost;
+   if ( statementRefused )
+   {
+      error = transactionLostText;
+   }
+   return statementRefused;
+}
+
+void US_DB2::noteTransactionEnd( const QString& sqlQuery )
+{
+   // The status comes with the statement's last packet: query() and
+   // statusQuery() read every set first (finishResults()); results left for
+   // the caller are checked when the next statement drains them
+   // (notePendingStatementEnd()), and the commit checks again.
+   if ( !inTransaction || transactionLost || ( db->server_status & SERVER_STATUS_IN_TRANS ) != 0 )
+   {
+      return;
+   }
+
+   transactionLost           = true;
+   statementEndedTransaction = true;
+   if ( rolledBackByDeadlock )
+   {
+      transactionLostText = QObject::tr( serverRollbackMessage );
+      error               = transactionLostText;
+      return;
+   }
+
+   // Name the procedure for a CALL, else the start of the statement.
+   QString                         what = sqlQuery.simplified();
+   static const QRegularExpression call( "^CALL\\s+(\\w+)", QRegularExpression::CaseInsensitiveOption );
+   const QRegularExpressionMatch   m = call.match( what );
+   what                              = m.hasMatch() ? "CALL " + m.captured( 1 ) : what.left( 60 );
+   transactionLostText               = QObject::tr( transactionEndedByMessage ).arg( what );
+   error                             = transactionLostText;
+}
+
+bool US_DB2::finishResults( const QString& sqlQuery )
+{
+   // A procedure's last packet carries the final transaction status; the
+   // autoflow procedures return a result set before their own COMMIT, so it
+   // is only seen once every set has been read.
+   int next = 0;
+   while ( ( next = mysql_next_result( db ) ) == 0 )
+   {
+      MYSQL_RES* extra = mysql_store_result( db );
+      if ( extra != nullptr )
+      {
+         mysql_free_result( extra );
+      }
+   }
+   QString failure;
+   if ( next > 0 )
+   {
+      failure = noteResultError();
+   }
+   pendingStatement.clear();
+   noteTransactionEnd( sqlQuery );
+   if ( !failure.isEmpty() )
+   {
+      error = failure;
+   }
+   return next <= 0;
+}
+
+QString US_DB2::noteResultError()
+{
+   const QString reason   = QString( "MySQL error: " ) + mysql_error( db );
+   const bool    was_lost = transactionLost;
+   noteStatementError();
+   if ( was_lost || !transactionLost )
+   {
+      return reason;
+   }
+   statementEndedTransaction = true;
+   return transactionLostText;
+}
+
+void US_DB2::notePendingStatementEnd()
+{
+   if ( pendingStatement.isEmpty() )
+   {
+      return;
+   }
+   // The drained statement already returned to its caller; what it did is
+   // recorded so the statement about to run is refused, not blamed.
+   const QString drained          = pendingStatement;
+   const bool    ended_by_current = statementEndedTransaction;
+   pendingStatement.clear();
+   noteTransactionEnd( drained );
+   statementEndedTransaction = ended_by_current;
 }
 #endif
 
@@ -682,12 +852,33 @@ int US_DB2::statusQuery( const QString& sqlQuery )
    db_errno = DBERROR;
 
    this->rawQuery( sqlQuery );
+   if ( statementRefused )
+   {
+      return db_errno;
+   }
+   bool ended_transaction = statementEndedTransaction;
+
+   // A statement the server refused itself -- a duplicate key, a wrong
+   // argument count -- has its reason in the MySQL error rawQuery() kept.
+   // last_error() holds only what a procedure recorded, possibly for an
+   // earlier call, so it is asked only when the statement ran.
+   if ( mysql_errno( db ) != 0 )
+   {
+      return db_errno;
+   }
+
    if ( result )
    {
       row       = mysql_fetch_row( result );
       db_errno     = atoi( row[ 0 ] );
       mysql_free_result( result );
       result = NULL;
+      if ( !finishResults( sqlQuery ) )
+      {
+         db_errno = DBERROR;
+         return db_errno;
+      }
+      ended_transaction = ended_transaction || statementEndedTransaction;
    }
 
    if ( db_errno != 0 )
@@ -700,6 +891,12 @@ int US_DB2::statusQuery( const QString& sqlQuery )
          mysql_free_result( result );
          result = NULL;
       }
+   }
+
+   if ( ended_transaction )
+   {
+      db_errno = DBERROR;
+      error    = transactionLostText;
    }
 
    return db_errno;
@@ -744,6 +941,13 @@ void US_DB2::query( const QString& sqlQuery )
 {
    this->rawQuery( sqlQuery );
 
+   if ( statementRefused )
+   {
+      db_errno = DBERROR;
+      return;
+   }
+   bool ended_transaction = statementEndedTransaction;
+
    // A statement the server refused outright leaves no result set, and
    // rawQuery() reports that only through `error`.  Without this, db_errno
    // still holds whatever the previous query returned, so lastErrno() answers
@@ -787,6 +991,16 @@ void US_DB2::query( const QString& sqlQuery )
             {} // Error retrieving result set
          }
       }
+
+      // The data set is stored, so the rest can be read now.
+      if ( !finishResults( sqlQuery ) )
+      {
+         mysql_free_result( result );
+         result   = nullptr;
+         db_errno = DBERROR;
+         return;
+      }
+      ended_transaction = ended_transaction || statementEndedTransaction;
    }
 
    // A procedure that returns before its status set -- an empty GUID, a
@@ -824,6 +1038,15 @@ void US_DB2::query( const QString& sqlQuery )
 
    else
       error     = "";
+
+   // The call itself ran, but the caller's transaction did not survive it.
+   if ( ended_transaction )
+   {
+      mysql_free_result( result );
+      result   = nullptr;
+      db_errno = DBERROR;
+      error    = transactionLostText;
+   }
 }
 #endif
 
@@ -917,8 +1140,13 @@ QVariant US_DB2::value( unsigned ){ return QVariant(); }
 #else
 QVariant US_DB2::value( unsigned index )
 {
-   if ( row && ( index < mysql_field_count( db ) ) )
-      return QVariant( QString( row[ index ] ) );
+   // The stored result's own width: the connection's field count describes
+   // whatever it read last, which after query() is the procedure's final
+   // packet.
+   if ( row && result && ( index < mysql_num_fields( result ) ) )
+   {
+      return QVariant( QString( row[index] ) );
+   }
 
    return QVariant();
 }
@@ -989,11 +1217,10 @@ int US_DB2::writeBlobToDB( const QString& filename,
    // Now let's start building the query
    QString queryPart1 = "CALL " + procedure + "('" + escapeLiteral( guid ) + "', '" + escapeLiteral( userPW ) + "', " +
                         QString::number( tableID ) + ", '";
-   QByteArray sqlQuery( escaped_length 
-                      + queryPart1.size()
-                      + checksum.size() + 7, '\0' );
-   strcpy( sqlQuery.data(), queryPart1.toLatin1().constData() );
-   char* queryPtr = sqlQuery.data() + queryPart1.size();
+   const QByteArray part1 = queryPart1.toUtf8();
+   QByteArray       sqlQuery( escaped_length + part1.size() + checksum.size() + 7, '\0' );
+   strcpy( sqlQuery.data(), part1.constData() );
+   char* queryPtr = sqlQuery.data() + part1.size();
    memcpy( queryPtr, blobData_escaped.data(), escaped_length );
    queryPtr += escaped_length;
    strcpy( queryPtr, "', '" );
@@ -1006,7 +1233,7 @@ int US_DB2::writeBlobToDB( const QString& filename,
    QByteArray sqlQuery2( escaped_length 
                        + queryPart1.size()
                        + checksum.size() + 7, '\0' );
-   sqlQuery2 = queryPart1.toLatin1()
+   sqlQuery2 = queryPart1.toUtf8()
              + blobData_escaped + "', '"
              + checksum + "')\0";
 
@@ -1017,6 +1244,13 @@ int US_DB2::writeBlobToDB( const QString& filename,
 
    // We can't use rawQuery() since it takes a QString
    drainResults();
+   notePendingStatementEnd();
+
+   if ( refuseAfterLostTransaction() )
+   {
+      db_errno = DBERROR;
+      return DBERROR;
+   }
 
    if ( mysql_query( db, sqlQuery.data() ) != 0 )
    {
@@ -1031,9 +1265,20 @@ int US_DB2::writeBlobToDB( const QString& filename,
    row      = mysql_fetch_row( result );
    db_errno = atoi( row[ 0 ] );
 
-//qDebug() << "Debug " << lastDebug();
    mysql_free_result( result );
    result = NULL;
+
+   statementEndedTransaction = false;
+   const bool finished       = finishResults( "CALL " + procedure );
+   if ( !finished || statementEndedTransaction )
+   {
+      db_errno = DBERROR;
+      if ( finished )
+      {
+         error = transactionLostText;
+      }
+      return DBERROR;
+   }
 
    if ( db_errno == BAD_CHECKSUM )
    {
@@ -1052,6 +1297,30 @@ int US_DB2::writeBlobToDB( const QString& filename,
    return db_errno;
 }
 #endif
+
+int US_DB2::writeBlobFile( const QString& filename, const QByteArray& data, QString& error )
+{
+   QFile fout( filename );
+   if ( !fout.open( QIODevice::WriteOnly ) )
+   {
+      error = QString( "readBlob: could not write file " ) + filename;
+      return DBERROR;
+   }
+
+   const qint64  written = fout.write( data );
+   const bool    flushed = fout.flush();
+   const bool    failed  = written != data.size() || !flushed || fout.error() != QFileDevice::NoError;
+   const QString reason  = fout.errorString();
+   fout.close();
+
+   if ( failed )
+   {
+      error = QString( "readBlob: could not write all %1 bytes to %2: %3" ).arg( data.size() ).arg( filename, reason );
+      QFile::remove( filename );
+      return DBERROR;
+   }
+   return OK;
+}
 
 #ifdef NO_DB
 int US_DB2::readBlobFromDB( const QString& , const QString& , const int ) { return 0; }
@@ -1072,8 +1341,15 @@ int US_DB2::readBlobFromDB( const QString& filename,
    // Make sure that we clear out any unused
    //   result sets
    drainResults();
+   notePendingStatementEnd();
 
-   if ( mysql_query( db, sqlQuery.toLatin1() ) != OK )
+   if ( refuseAfterLostTransaction() )
+   {
+      db_errno = DBERROR;
+      return DBERROR;
+   }
+
+   if ( mysql_query( db, sqlQuery.toUtf8() ) != OK )
    {
       error = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
@@ -1090,7 +1366,17 @@ int US_DB2::readBlobFromDB( const QString& filename,
    result = NULL;
 
    // Now get the result data
-   if ( mysql_next_result( db ) == 0 )
+   QByteArray data;
+   bool       have_data = false;
+   const int  next      = mysql_next_result( db );
+   if ( next > 0 )
+   {
+      error    = noteResultError();
+      db_errno = DBERROR;
+      return DBERROR;
+   }
+
+   if ( next == 0 )
    {
       result = mysql_store_result( db );
 
@@ -1107,8 +1393,6 @@ int US_DB2::readBlobFromDB( const QString& filename,
       mysql_free_result( result );
       result = NULL;
 
-      // Since we got data, let's write it out
-      QFile fout( filename );
       if ( checksum != calculated )
       {
          error = QString( "readBlob: data transmission error (MD5 checksum)" ) ;
@@ -1116,19 +1400,36 @@ int US_DB2::readBlobFromDB( const QString& filename,
          db_errno = BAD_CHECKSUM;
       }
 
-      else if ( ! fout.open( QIODevice::WriteOnly ) )
-      {
-         error = QString( "readBlob: could not write file " ) + filename;
-
-         db_errno = DBERROR;
-      }
-
       else
       {
-         fout.write( aucData );
-         fout.close();
+         data      = aucData;
+         have_data = true;
       }
-if(!error.isEmpty()) qDebug() << error;
+   }
+
+   statementEndedTransaction = false;
+   const bool finished       = finishResults( "CALL " + procedure );
+   if ( !finished || statementEndedTransaction )
+   {
+      db_errno = DBERROR;
+      if ( finished )
+      {
+         error = transactionLostText;
+      }
+      return db_errno;
+   }
+
+   if ( have_data )
+   {
+      const int written = writeBlobFile( filename, data, error );
+      if ( written != OK )
+      {
+         db_errno = written;
+      }
+   }
+   if ( !error.isEmpty() )
+   {
+      qDebug() << error;
    }
 
    return db_errno;
@@ -1201,64 +1502,6 @@ unsigned long US_DB2::mysqlEscapeString( QByteArray& to, QByteArray& from, unsig
 #endif
 
 #ifdef NO_DB
-int US_DB2::writeAucToDB( const QString&, int ) { return 0; }
-#else
-int US_DB2::writeAucToDB( const QString& filename, int tableID ) 
-{
-   // First compress th file
-   US_Gzip gz;
-   int     retCode = gz.gzip( filename );
-   
-   QString fn = filename;
-
-   if ( retCode == 0 )
-   {  
-      fn  += ".gz";  // gzip renames the file
-      retCode = writeBlobToDB( fn, "upload_aucData", tableID );
-
-      // Now uncompress the file
-      gz.gzip( fn );
-   }
-
-   return retCode;
-}
-#endif
-
-#ifdef NO_DB
-int US_DB2::readAucFromDB( const QString&, int ) { return 0; }
-#else
-int US_DB2::readAucFromDB( const QString& filename, int tableID ) 
-{
-   QString fn = filename + ".gz";
-
-   int retCode = readBlobFromDB( fn, "download_aucData", tableID );
-
-   if ( retCode == OK )
-   {
-      // Check to see if it is a gzipped file
-      char  buf[ 2 ];
-      QFile t( fn );
-      t.open( QIODevice::ReadOnly );
-      t.peek( buf, 2 );
-      t.close();
-
-      // Look for gzip magic number
-      if ( buf[ 0 ] == '\037'  &&  buf[ 1 ] == '\213' )
-      {
-         US_Gzip gz;
-         retCode = gz.gunzip( fn );
-      }
-      else // not a gz file, jsut rename it
-      {
-         QFile::rename( fn, filename ); 
-      }
-   }
-
-   return retCode;
-}
-#endif
-
-#ifdef NO_DB
 bool US_DB2::configure_ssl( QString& err )
 {
    error = "";
@@ -1271,20 +1514,26 @@ bool US_DB2::configure_ssl( QString& err )
    int success = -1;
    error = "";
    err = error;
-   // Set connection to use ssl encryption
-   success = mysql_options( db, MYSQL_OPT_SSL_KEY, keyFile.toLatin1().constData() );
-   if ( success != 0 ) {
-      error = QString( "Error setting SSL key file: " ) + keyFile;
-      err = error;
+#if defined( LIBMARIADB )
+   // Connector/C fails a CA file it cannot load with whatever error OpenSSL
+   // queued first, usually "no cipher match", so name the file here instead.
+   const QFileInfo ca( caFile );
+   if ( !ca.isFile() || !ca.isReadable() )
+   {
+      error = QString( "TLS CA file not found or unreadable: " ) + caFile;
+      err   = error;
       return false;
    }
-   success = mysql_options( db, MYSQL_OPT_SSL_CERT, certFile.toLatin1().constData() );
-   if ( success != 0 ) {
-      error = QString( "Error setting SSL cert file: " ) + certFile;
-      err = error;
-      return false;
-   }
-   success = mysql_options( db, MYSQL_OPT_SSL_CA, caFile.toLatin1().constData() );
+#endif
+   // Set connection to use ssl encryption.
+   // No client certificate is sent.  No database account requires one, and a
+   // server whose TLS library refuses SHA-1 certificate signatures rejected the
+   // handshake when the shared one formerly in etc/mysql was sent.  TLS stays
+   // on: libmariadb enables it when a CA file is set, libmysql through
+   // MYSQL_OPT_SSL_MODE below.
+   // In the file system's encoding, so a path with non-ASCII characters
+   // reaches the connector intact.
+   success = mysql_options( db, MYSQL_OPT_SSL_CA, QFile::encodeName( caFile ).constData() );
    if ( success != 0 ) {
       error = QString( "Error setting SSL CA file: " ) + caFile;
       err = error;
@@ -1313,7 +1562,7 @@ bool US_DB2::configure_ssl( QString& err )
 #if !defined(__MINGW64__)
    // apply :@SECLEVEL=0 to the cipher
    const QString cipher = QString::asprintf( "%s:@SECLEVEL=0", CIPHER );
-   success = mysql_options( db, MYSQL_OPT_SSL_CIPHER, cipher.toLatin1().constData() );
+   success              = mysql_options( db, MYSQL_OPT_SSL_CIPHER, cipher.toUtf8().constData() );
    if ( success != 0 ) {
       error = QString( "Error setting SSL cipher: " ) + cipher;
       err = error;
@@ -1331,10 +1580,10 @@ bool US_DB2::configure_ssl( QString& err )
    const QString tls_versions ("TLSv1.2,TLSv1.3");
 #if defined(LIBMARIADB)
    // for libmariadb it is MARIADB_OPT_TLS_VERSION
-   success = mysql_options( db, MARIADB_OPT_TLS_VERSION, tls_versions.toLatin1().constData() );
+   success = mysql_options( db, MARIADB_OPT_TLS_VERSION, tls_versions.toUtf8().constData() );
 #else
    // for libmysql it is MYSQL_OPT_TLS_VERSION
-   success = mysql_options( db, MYSQL_OPT_TLS_VERSION, tls_versions.toLatin1().constData() );
+   success = mysql_options( db, MYSQL_OPT_TLS_VERSION, tls_versions.toUtf8().constData() );
 #endif
    if ( success != 0 ) {
       error = QString( "Error setting TLS version: " ) + tls_versions;

@@ -1,12 +1,14 @@
 #include "mock_us_db2.h"
 #include "qt_test_base.h"
 #include "us3_test_io.h"
+#include "us_settings.h"
 #include "us_simparms.h"
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
+#include <cstring>
 #include <gmock/gmock-matchers.h>
 
 using ::testing::_;
@@ -40,14 +42,14 @@ class US_SimulationParametersTest : public QtTestBase
       // Helper to create test RawData
       US_DataIO::RawData                       createTestRawData()
       {
-         US_DataIO::RawData rawData;
+         US_DataIO::RawData rawData{};
          rawData.type[0]     = '\0'; // Clear the type array by setting first char to null terminator
          rawData.channel     = 'A';
          rawData.cell        = 1;
          rawData.description = "Test data";
 
          // Add some test scans
-         US_DataIO::Scan scan;
+         US_DataIO::Scan scan{};
          scan.seconds     = 0.0;
          scan.omega2t     = 0.0;
          scan.rpm         = 3000.0;
@@ -64,7 +66,7 @@ class US_SimulationParametersTest : public QtTestBase
       // Helper to create test EditedData
       US_DataIO::EditedData createTestEditedData()
       {
-         US_DataIO::EditedData editData;
+         US_DataIO::EditedData editData{};
          editData.runID    = "test_run";
          editData.dataType = "RA";
          editData.channel  = "A";
@@ -73,7 +75,7 @@ class US_SimulationParametersTest : public QtTestBase
          editData.bottom   = 7.2;
 
          // Add test scans
-         US_DataIO::Scan scan;
+         US_DataIO::Scan scan{};
          scan.seconds = 0.0;
          scan.omega2t = 0.0;
          scan.rpm     = 3000.0;
@@ -282,11 +284,11 @@ TEST_F(US_SimulationParametersTest, ComputeSpeedSteps_SingleSpeedScans_CreatesOn
 
     // Create scans with constant speed
     for (int i = 0; i < 10; ++i) {
-        US_DataIO::Scan scan;
-        scan.seconds = i * 360.0; // 6-minute intervals
-        scan.rpm = 3000.0;
-        scan.omega2t = scan.seconds * scan.rpm * scan.rpm * 4.0 * M_PI * M_PI / (60.0 * 60.0);
-        scans << scan;
+       US_DataIO::Scan scan{};
+       scan.seconds = i * 360.0; // 6-minute intervals
+       scan.rpm     = 3000.0;
+       scan.omega2t = scan.seconds * scan.rpm * scan.rpm * 4.0 * M_PI * M_PI / ( 60.0 * 60.0 );
+       scans << scan;
     }
 
     QVector<US_SimulationParameters::SpeedProfile> speedSteps;
@@ -375,4 +377,175 @@ TEST_F( US_SimulationParametersTest, EditRadiiScaleThePlateauInsetOnAShortColumn
    double frac = ( ev.plateau - meniscus ) / ( bottom - meniscus );
    EXPECT_GT( frac, 0.5 );
    EXPECT_LT( frac, 1.0 );
+}
+
+namespace
+{
+US_DataIO::EditedData editedWithScanTimes( double first, double last )
+{
+   US_DataIO::EditedData edata{};
+   US_DataIO::Scan       scan{};
+   scan.seconds = first;
+   edata.scanData << scan;
+   scan.seconds = last;
+   edata.scanData << scan;
+   return edata;
+}
+
+US_SimulationParameters::SpeedProfile stepWithTimes( int first, int last )
+{
+   US_SimulationParameters::SpeedProfile step;
+   step.time_first = first;
+   step.time_last  = last;
+   step.rotorspeed = 45000;
+   return step;
+}
+} // namespace
+
+TEST_F( US_SimulationParametersTest, SpeedStepsCoverData_StepSpanningScans )
+{
+   const QVector<US_SimulationParameters::SpeedProfile> steps{ stepWithTimes( 100, 5000 ) };
+
+   EXPECT_TRUE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 100, 5000 ) ) );
+   EXPECT_TRUE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 200, 4000 ) ) );
+}
+
+TEST_F( US_SimulationParametersTest, SpeedStepsCoverData_ScansOutsideStep )
+{
+   const QVector<US_SimulationParameters::SpeedProfile> steps{ stepWithTimes( 100, 5000 ) };
+
+   EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 99, 4000 ) ) );
+   EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 200, 5001 ) ) );
+}
+
+// Scan times count in whole seconds, as the cluster fit (us_mpi_analysis) counts them
+TEST_F( US_SimulationParametersTest, SpeedStepsCoverData_WholeSeconds )
+{
+   const QVector<US_SimulationParameters::SpeedProfile> steps{ stepWithTimes( 100, 5000 ) };
+
+   EXPECT_TRUE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 100.0, 5000.4 ) ) );
+   EXPECT_TRUE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 100.9, 5000.9 ) ) );
+   EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 99.9, 4000.0 ) ) );
+   EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 200.0, 5001.0 ) ) );
+}
+
+TEST_F( US_SimulationParametersTest, SpeedStepsCoverData_NoStepsOrNoScans )
+{
+   const QVector<US_SimulationParameters::SpeedProfile> steps{ stepWithTimes( 100, 5000 ) };
+
+   EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( {}, editedWithScanTimes( 200, 4000 ) ) );
+   EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, US_DataIO::EditedData{} ) );
+}
+
+namespace
+{
+US_SimulationParameters::SpeedProfile stepWithScans( int rotorspeed, int scans )
+{
+   US_SimulationParameters::SpeedProfile step;
+   step.rotorspeed = rotorspeed;
+   step.scans      = scans;
+   return step;
+}
+} // namespace
+
+TEST_F( US_SimulationParametersTest, MergeTimeStateSteps_KeepsExperimentScanCounts )
+{
+   QVector<US_SimulationParameters::SpeedProfile> steps{ stepWithScans( 40000, 30 ), stepWithScans( 50000, 20 ) };
+   QVector<US_SimulationParameters::SpeedProfile> tssteps{ stepWithScans( 40100, 7 ),
+                                                           stepWithScans( 50100, 8 ),
+                                                           stepWithScans( 60100, 9 ) };
+
+   US_SimulationParameters::mergeTimeStateSteps( steps, tssteps );
+
+   ASSERT_EQ( steps.size(), 3 );
+   EXPECT_EQ( steps[0].rotorspeed, 40100 );
+   EXPECT_EQ( steps[1].rotorspeed, 50100 );
+   EXPECT_EQ( steps[2].rotorspeed, 60100 );
+   EXPECT_EQ( steps[0].scans, 30 );
+   EXPECT_EQ( steps[1].scans, 20 );
+   EXPECT_EQ( steps[2].scans, 20 ); // an extra step takes the last experiment step's count
+   EXPECT_EQ( tssteps[0].scans, 30 );
+   EXPECT_EQ( tssteps[2].scans, 20 );
+}
+
+TEST_F( US_SimulationParametersTest, MergeTimeStateSteps_NoExperimentStepsUsesTimeState )
+{
+   QVector<US_SimulationParameters::SpeedProfile> steps;
+   QVector<US_SimulationParameters::SpeedProfile> tssteps{ stepWithScans( 45000, 12 ) };
+
+   US_SimulationParameters::mergeTimeStateSteps( steps, tssteps );
+
+   ASSERT_EQ( steps.size(), 1 );
+   EXPECT_EQ( steps[0].rotorspeed, 45000 );
+   EXPECT_EQ( steps[0].scans, 12 );
+   EXPECT_EQ( tssteps[0].scans, 12 );
+}
+
+TEST_F( US_SimulationParametersTest, MergeTimeStateSteps_NoTimeStateStepsKeepsExperimentSteps )
+{
+   QVector<US_SimulationParameters::SpeedProfile> steps{ stepWithScans( 40000, 30 ) };
+   QVector<US_SimulationParameters::SpeedProfile> tssteps;
+
+   US_SimulationParameters::mergeTimeStateSteps( steps, tssteps );
+
+   ASSERT_EQ( steps.size(), 1 );
+   EXPECT_EQ( steps[0].rotorspeed, 40000 );
+   EXPECT_EQ( steps[0].scans, 30 );
+}
+
+// Every field of a new simulation speed profile starts at zero or its
+// default, whatever the memory held before.
+TEST_F( US_SimulationParametersTest, SimSpeedProfStartsAtKnownValues )
+{
+   alignas( US_SimulationParameters::SimSpeedProf ) unsigned char storage[sizeof( US_SimulationParameters::SimSpeedProf )];
+   std::memset( storage, 0x5a, sizeof storage );
+   auto* ssp = new ( storage ) US_SimulationParameters::SimSpeedProf();
+   EXPECT_EQ( ssp->time_e_step, 0 );
+   EXPECT_EQ( ssp->time_l_scan, 0 );
+   EXPECT_EQ( ssp->acceleration, 400.0 );
+   ssp->~SimSpeedProf();
+}
+
+// The rotor and centerpiece come from the experiment of the investigator
+// given, so that a report on another investigator's run finds them.
+TEST_F( US_SimulationParametersTest, InitFromEditedDataLooksUpTheGivenInvestigatorsRun )
+{
+   ::testing::NiceMock<US_DB2_Mock> db;
+   QStringList                      lookups;
+   ON_CALL( db, query( ::testing::An<const QStringList&>() ) )
+      .WillByDefault(
+         [&]( const QStringList& q )
+         {
+            if ( q.value( 0 ) == "get_experiment_info_by_runID" )
+            {
+               lookups << q.join( "|" );
+            }
+         } );
+   ON_CALL( db, lastErrno() ).WillByDefault( Return( IUS_DB2::NOROWS ) );
+   ON_CALL( db, isConnected() ).WillByDefault( Return( false ) );
+
+   US_DataIO::EditedData editData = createTestEditedData();
+   const int             saved    = US_Settings::us_inv_ID();
+   US_Settings::set_us_inv_ID( 3 );
+
+   simparms->initFromData( &db, editData, true, 7 );
+   simparms->initFromData( &db, editData, true );
+   US_Settings::set_us_inv_ID( saved );
+
+   EXPECT_EQ( lookups,
+              QStringList( { "get_experiment_info_by_runID|" + editData.runID + "|7",
+                             "get_experiment_info_by_runID|" + editData.runID + "|3" } ) );
+}
+
+// Experiment speed steps cover the data when the scans lie within the run
+// they describe, from the first step's start to the last step's end, as the
+// cluster analysis that fits the models decides it.
+TEST_F( US_SimulationParametersTest, SpeedStepsCoverData_MultiSpeedRun )
+{
+   const QVector<US_SimulationParameters::SpeedProfile> steps{ stepWithTimes( 100, 3000 ), stepWithTimes( 3100, 8000 ) };
+
+   EXPECT_TRUE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 200, 7900 ) ) );
+   EXPECT_TRUE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 3200, 7000 ) ) );
+   EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 99, 7900 ) ) );
+   EXPECT_FALSE( US_SimulationParameters::speedStepsCoverData( steps, editedWithScanTimes( 200, 8001 ) ) );
 }

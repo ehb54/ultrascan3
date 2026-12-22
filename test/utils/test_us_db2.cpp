@@ -1,14 +1,26 @@
 //! \file test_us_db2.cpp
 // US_DB2::composeQuery(): stored-procedure invocation and credential placement,
 // and how a refused procedure name fails the query and the blob transfers.  The escaping itself is in
-// test_us_db2_escaping.cpp; the rest of US_DB2 needs a live server.
+// test_us_db2_escaping.cpp.  US_DB2::writeBlobFile(): how a downloaded blob is written to its file.
+// A missing TLS CA file is reported by name. The rest of US_DB2 needs a live
+// server.
 
 #include "qt_test_base.h"
 #include "us_db2.h"
+#include "us_settings.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
+
+#ifdef Q_OS_UNIX
+#include <csignal>
+#include <sys/resource.h>
+#endif
 
 namespace
 {
@@ -129,3 +141,113 @@ TEST( UsDb2Query, AnEmptyArgumentIsStillPassedAsAnEmptyLiteral )
 {
    EXPECT_EQ( call( QStringList() << "p" << "" << "z" ), QString( "CALL p('%1', '%2', '', 'z')" ).arg( kGuid ).arg( kPw ) );
 }
+
+TEST( UsDb2Query, DisconnectedAdapterDoesNotOwnATransaction )
+{
+   US_DB2 db;
+   EXPECT_FALSE( db.transactionActive() );
+   QString error;
+   EXPECT_FALSE( db.beginTransaction( error ) );
+   EXPECT_FALSE( db.transactionActive() );
+}
+
+// writeBlobFile():  how readBlobFromDB() writes a download (ultrascan-tickets#1251).
+TEST( UsDb2BlobFile, WritesEveryByte )
+{
+   QTemporaryDir dir;
+   ASSERT_TRUE( dir.isValid() );
+   const QString    path = dir.filePath( "run.auc" );
+   const QByteArray data( 1 << 20, 'x' );
+   QString          error;
+   EXPECT_EQ( US_DB2::writeBlobFile( path, data, error ), IUS_DB2::OK );
+   EXPECT_TRUE( error.isEmpty() );
+   QFile file( path );
+   ASSERT_TRUE( file.open( QIODevice::ReadOnly ) );
+   EXPECT_EQ( file.readAll(), data );
+}
+
+TEST( UsDb2BlobFile, AFileThatCannotBeOpenedIsAnError )
+{
+   QTemporaryDir dir;
+   ASSERT_TRUE( dir.isValid() );
+   const QString path = dir.filePath( "missing-folder/run.auc" );
+   QString       error;
+   EXPECT_EQ( US_DB2::writeBlobFile( path, QByteArray( "data" ), error ), IUS_DB2::DBERROR );
+   EXPECT_TRUE( error.contains( path ) );
+   EXPECT_FALSE( QFile::exists( path ) );
+}
+
+#ifdef Q_OS_UNIX
+// A short write, as on a full disk:  the process's file size limit stops the
+// write partway.  The error is reported and the partial file removed.
+TEST( UsDb2BlobFile, AShortWriteIsAnErrorAndLeavesNoPartialFile )
+{
+   QTemporaryDir dir;
+   ASSERT_TRUE( dir.isValid() );
+   const QString path = dir.filePath( "run.auc" );
+   QString       error;
+   int           status = IUS_DB2::OK;
+
+   struct rlimit saved;
+   ASSERT_EQ( getrlimit( RLIMIT_FSIZE, &saved ), 0 );
+   void ( *savedHandler )( int ) = signal( SIGXFSZ, SIG_IGN ); // EFBIG instead of the signal
+   struct rlimit limited         = saved;
+   limited.rlim_cur              = 4096;
+   ASSERT_EQ( setrlimit( RLIMIT_FSIZE, &limited ), 0 );
+   status = US_DB2::writeBlobFile( path, QByteArray( 1 << 16, 'x' ), error );
+   setrlimit( RLIMIT_FSIZE, &saved );
+   signal( SIGXFSZ, savedHandler );
+
+   EXPECT_EQ( status, IUS_DB2::DBERROR );
+   EXPECT_TRUE( error.contains( "65536" ) ) << error.toStdString();
+   EXPECT_FALSE( QFile::exists( path ) );
+}
+#endif
+
+#if defined( LIBMARIADB ) && !defined( NO_DB )
+// Connector/C fails a CA file it cannot load with an unrelated queued OpenSSL
+// error, usually "no cipher match". The file is named before any connection,
+// whether nothing or a directory is at its path. The unit layout stages no
+// etc/mysql, so the CA is missing here.
+TEST( UsDb2Tls, AMissingOrNonFileCaIsReportedByName )
+{
+   const QString ca = US_Settings::appBaseDir() + "/etc/mysql/ca-cert.pem";
+   if ( QFileInfo::exists( ca ) )
+   {
+      GTEST_SKIP() << "something is already at the CA path: " << ca.toStdString();
+   }
+
+   const auto expectNamed = [&]( const char* what )
+   {
+      US_DB2  db;
+      QString error;
+      EXPECT_FALSE( db.connect( "127.0.0.1:1", "none", "none", "none", error ) ) << what;
+      EXPECT_TRUE( error.contains( "TLS CA file not found or unreadable" ) ) << what << ": " << error.toStdString();
+      EXPECT_TRUE( error.contains( ca ) ) << what << ": " << error.toStdString();
+      EXPECT_FALSE( error.contains( "cipher" ) ) << what << ": " << error.toStdString();
+   };
+
+   expectNamed( "missing" );
+
+   ASSERT_TRUE( QDir().mkpath( ca ) );
+   expectNamed( "directory" );
+   EXPECT_TRUE( QDir().rmdir( ca ) );
+   QDir().rmdir( QFileInfo( ca ).path() ); // etc/mysql, if this test made it
+}
+#endif
+
+#ifndef NO_DB
+// Without the master password nothing can be decrypted; the connection is
+// refused before the server is contacted (127.0.0.1:1 would be refused too,
+// but with a different message).
+TEST( UsDb2Connect, AnEmptyMasterPasswordIsRefusedBeforeConnecting )
+{
+   US_Settings::set_defaultDB( { "Synthetic", "user", "db", "127.0.0.1:1", "00", "00", "a@example.invalid", "00", "00", "guid" } );
+
+   US_DB2  db;
+   QString error;
+   EXPECT_FALSE( db.connect( QString(), error ) );
+   EXPECT_TRUE( error.contains( "master password was not entered" ) ) << error.toStdString();
+   EXPECT_EQ( db.lastErrno(), IUS_DB2::NOT_CONNECTED );
+}
+#endif

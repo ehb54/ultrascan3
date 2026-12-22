@@ -1,9 +1,7 @@
 include ( ../library.pri )
 
 QT            += opengl
-greaterThan( QT_VERSION, 4.99 ) {
 QT            += printsupport
-}
 
 unix:   TARGET = us_gui
 macx:   LIBS  += -L../lib -lus_utils
@@ -43,6 +41,7 @@ HEADERS      = \
                us_failed_gmp_run_gui.h  \
                us_get_run.h             \
                us_gui_settings.h        \
+               us_ana_profile_load_gui.h \
                us_gui_util.h            \
                us_help.h                \
                us_images.h              \
@@ -51,12 +50,16 @@ HEADERS      = \
                us_license.h             \
                us_load_auc.h            \
                us_loadable_noise.h      \
+               us_auto_noise.h          \
+               us_distrib_stick.h          \
                us_minimize.h            \
                us_model_gui.h           \
                us_model_loader.h        \
                us_mwl_data.h            \
                us_new_spectrum.h        \
                us_noise_loader.h        \
+               us_db_provider.h         \
+               us_notify.h              \
                us_passwd.h              \
                us_plot.h                \
                us_plot3d.h              \
@@ -64,6 +67,8 @@ HEADERS      = \
                us_project_gui.h         \
                us_properties.h          \
                us_resids_bitmap.h       \
+               us_resplot_fem.h         \
+               us_plot_control_fem.h    \
                us_report_gui.h          \
                us_report_general_gui.h  \
                us_rotor_gui.h           \
@@ -115,12 +120,16 @@ SOURCES      = \
                us_license.cpp             \
                us_load_auc.cpp            \
                us_loadable_noise.cpp      \
+               us_auto_noise.cpp          \
+               us_distrib_stick.cpp          \
                us_minimize.cpp            \
                us_model_gui.cpp           \
                us_model_loader.cpp        \
                us_mwl_data.cpp            \
                us_new_spectrum.cpp        \
                us_noise_loader.cpp        \
+               us_db_provider.cpp         \
+               us_notify.cpp              \
                us_passwd.cpp              \
                us_plot.cpp                \
                us_plot3d.cpp              \
@@ -128,6 +137,8 @@ SOURCES      = \
                us_project_gui.cpp         \
                us_properties.cpp          \
                us_resids_bitmap.cpp       \
+               us_resplot_fem.cpp         \
+               us_plot_control_fem.cpp    \
                us_report_gui.cpp          \
                us_report_general_gui.cpp  \
                us_rotor_gui.cpp           \

@@ -124,7 +124,8 @@ US_SimulationParameters::SimSpeedProf::SimSpeedProf()
    time_e_accel      = 0;
    time_f_scan       = 0;
    time_l_scan       = 0;
-  // sim               = false ;
+   time_e_step       = 0;
+   // sim               = false ;
 }
 
 // Set simulation parameter values from an experimental RawData set.
@@ -466,8 +467,7 @@ DbgLv(2) << "SP:iFD: bottom" << bottom;
 }
 
 // Set simulation parameter values from an experimental EditedData set.
-void US_SimulationParameters::initFromData( IUS_DB2* db,
-   US_DataIO::EditedData& editdata, bool incl_speed )
+void US_SimulationParameters::initFromData( IUS_DB2* db, US_DataIO::EditedData& editdata, bool incl_speed, int invID )
 {
    SpeedProfile sp;
 
@@ -553,9 +553,7 @@ DbgLv(1) << "SP:iFD:    cp_id" << cp_id;
       int         cpIDsv   = cp_id;
 //DbgLv(2) << "Sim parms:runID" << editdata.runID;
 //DbgLv(2) << "Sim parms:invID" << US_Settings::us_inv_ID();
-      query << "get_experiment_info_by_runID"
-            << editdata.runID
-            << QString::number( US_Settings::us_inv_ID() );
+      query << "get_experiment_info_by_runID" << editdata.runID << QString::number( invID < 0 ? US_Settings::us_inv_ID() : invID );
       db->query( query );
       stat_db = db->lastErrno();
 //DbgLv(2) << "Sim parms:query() stat" << stat_db;
@@ -678,6 +676,52 @@ DbgLv(1) << "SP:rSS:   step" << nsteps << "rotorspeed" << sp.rotorspeed
    }
 
    return nsteps;
+}
+
+// Replace experiment speed steps with TimeState ones, keeping the experiment scan counts
+void US_SimulationParameters::mergeTimeStateSteps( QVector<SpeedProfile>& speedsteps, QVector<SpeedProfile>& tssteps )
+{
+   const int kstep = speedsteps.count();
+
+   if ( kstep == 0 )
+   {
+      speedsteps = tssteps;
+      return;
+   }
+
+   int kscan = speedsteps[0].scans;
+
+   for ( int jj = 0; jj < tssteps.count(); jj++ )
+   {
+      if ( jj < kstep )
+      {
+         kscan          = speedsteps[jj].scans;
+         speedsteps[jj] = tssteps[jj];
+      }
+      else
+      {
+         speedsteps << tssteps[jj];
+      }
+
+      speedsteps[jj].scans = kscan;
+      tssteps[jj].scans    = kscan;
+   }
+}
+
+// Whether experiment speed steps cover the first and last scan times of a data set
+bool US_SimulationParameters::speedStepsCoverData( const QVector<SpeedProfile>& speedsteps, const US_DataIO::EditedData& editdata )
+{
+   if ( speedsteps.isEmpty() || editdata.scanData.isEmpty() )
+   {
+      return false;
+   }
+
+   // In whole seconds, as the cluster fit (us_mpi_analysis) compares them
+   const int first = static_cast<int>( editdata.scanData.first().seconds );
+   const int last  = static_cast<int>( editdata.scanData.last().seconds );
+
+   // The scans must lie within the run the steps describe
+   return first >= speedsteps.first().time_first && last <= speedsteps.last().time_last;
 }
 
 // Compute the speed steps vector from data scans

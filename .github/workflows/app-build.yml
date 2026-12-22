@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       target:
-        description: "macos-arm64 | macos-x64 | windows-x64 | ubuntu2404-x64 | oraclelinux8-x64"
+        description: "macos-arm64 | macos-x64 | windows-x64 | ubuntu2404-x64 | oraclelinux8-x64 | oraclelinux10-x64"
         required: true
         type: string
       profile:
@@ -45,6 +45,7 @@ on:
           - windows-x64
           - ubuntu2404-x64
           - oraclelinux8-x64
+          - oraclelinux10-x64
       profile:
         required: false
         default: APP
@@ -81,52 +82,19 @@ jobs:
       container:   ${{ steps.r.outputs.container }}
       needs_container: ${{ steps.r.outputs.needs_container }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || 'main' }}
           fetch-depth: 1
 
       - name: Resolve target
         id: r
-        shell: bash
-        env:
-          TARGET: ${{ inputs.target }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, sys
-
-          target = os.environ["TARGET"]
-          lock = json.load(open("buildsys/toolchain.lock.json"))
-          pin = lock["targets"].get(target)
-          if pin is None:
-              sys.exit(f"no toolchain pin for target '{target}'")
-
-          runners = {
-              "macos-arm64":      "macos-15",
-              "macos-x64":        "macos-15-intel",
-              "windows-x64":      "windows-2022",
-              "ubuntu2404-x64":   "ubuntu-24.04",
-              "oraclelinux8-x64": "ubuntu-24.04",
-          }
-          print(f"runner={runners[target]}")
-
-          if pin["kind"] == "container":
-              digest = pin.get("digest") or ""
-              if not digest:
-                  sys.exit(
-                      f"toolchain pin for '{target}' has no image digest.\n"
-                      "Run the Toolchain workflow and merge the pin update."
-                  )
-              # Pinned by digest, not tag: a tag can be moved, a digest cannot.
-              print(f"container={pin['image']}@{digest}")
-              print("needs_container=true")
-          else:
-              print("container=")
-              print("needs_container=false")
-          PY
-
-          echo "--- resolved ---"; cat "$GITHUB_OUTPUT"
+        uses: ./.github/actions/resolve-toolchain
+        with:
+          target: ${{ inputs.target }}
+          # Keep app-build compatible with partial toolchain-build dispatches and
+          # in-flight pin PRs; PR-time CI workflows opt into strict freshness checks.
+          check_freshness: "false"
 
   # Linux: build inside the pinned toolchain image.
   build-container:
@@ -143,7 +111,7 @@ jobs:
     steps:
       # Version metadata requires a full Git checkout.
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || 'main' }}
           fetch-depth: 0
@@ -151,7 +119,7 @@ jobs:
       - name: Verify build metadata
         shell: bash
         run: |
-          git config --global --add safe.directory "$PWD"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo "describe: $(git describe --tags --always --dirty 2>/dev/null || echo none)"
           echo "sha     : $(git rev-parse HEAD)"
 
@@ -172,7 +140,7 @@ jobs:
     timeout-minutes: 360
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || 'main' }}
           fetch-depth: 0

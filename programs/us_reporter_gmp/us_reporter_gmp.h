@@ -5,21 +5,27 @@
 #include <QPrinter>
 
 #include "../us_abde/us_norm_profile.h"
-#include "../us_analysis_profile/us_analysis_profile.h"
 #include "../us_ddist_combine/us_ddist_combine.h"
-#include "../us_fematch/us_fematch.h"
 #include "../us_integral/us_integral.h"
 #include "../us_pseudo3d_combine/us_pseudo3d_combine.h"
+#include "us_ana_profile_loader.h"
+#include "us_calc_replicate_group.h"
 #include "us_db2.h"
 #include "us_extern.h"
 #include "us_gmp_progress.h"
 #include "us_help.h"
 #include "us_passwd.h"
+#include "us_plot_control_fem.h"
 #include "us_protocol_util.h"
+#include "us_resplot_fem.h"
 #include "us_run_protocol.h"
 #include "us_select_item.h"
+#include "us_simparms.h"
 #include "us_solution.h"
+#include "us_thread_worker.h"
 #include "us_widgets.h"
+
+class US_ModelSimulation;
 
 /**
  * @class US_ReporterGMP
@@ -57,16 +63,16 @@ class US_ReporterGMP : public US_Widgets
          */
         void write_gmp_report_DB_test(QString runID, QString protocolID, int invID, QString protocolName, QString esign);
 
-        QTreeWidget* genTree;               //!< General report tree
-        QTreeWidget* miscTree;              //!< Miscellaneous report tree
-        QTreeWidget* perChanTree;           //!< Per-channel report tree
-        QTreeWidget* combPlotsTree;         //!< Combined plots tree
+        QTreeWidget*           genTree       = nullptr;       //!< General report tree
+        QTreeWidget*           miscTree      = nullptr;       //!< Miscellaneous report tree
+        QTreeWidget*           perChanTree   = nullptr;       //!< Per-channel report tree
+        QTreeWidget*           combPlotsTree = nullptr;       //!< Combined plots tree
         bool first_time_gen_tree_build;     //!< Flag for first time general tree build
         bool first_time_misc_tree_build;    //!< Flag for first time miscellaneous tree build
         bool first_time_perChan_tree_build; //!< Flag for first time per-channel tree build
 
         bool auto_mode;                     //!< Flag for auto mode
-        QLabel* lb_hdr1;                    //!< Header label
+        QLabel*                lb_hdr1 = nullptr;             //!< Header label
 
         US_GmpProgress*        progress_msg = nullptr; //!< The ONE progress dialog (lazily created by
                                                        //!< gmp_progress(); only ever hidden)
@@ -83,12 +89,11 @@ class US_ReporterGMP : public US_Widgets
 
         QString ap_xml;                     //!< XML string for analysis profile
 
-        US_Norm_Profile*  sdiag_norm_profile;
-        US_Integral*           sdiag_integral;
+        US_Norm_Profile*       sdiag_norm_profile = nullptr;
+        US_Integral*           sdiag_integral     = nullptr;
 
-        US_Pseudo3D_Combine* sdiag_pseudo3d; //!< Pseudo3D combine dialog
-        US_DDistr_Combine* sdiag_combplot;   //!< D distribution combine dialog
-        US_AnalysisProfileGui* sdiag;        //!< Analysis profile GUI dialog
+        US_Pseudo3D_Combine*   sdiag_pseudo3d = nullptr; //!< Pseudo3D combine dialog
+        US_DDistr_Combine*     sdiag_combplot = nullptr; //!< D distribution combine dialog
         US_AnaProfile currAProf;            //!< Current analysis profile
         US_AnaProfile::AnaProf2DSA cAP2;    //!< 2DSA analysis profile
         US_AnaProfile::AnaProfPCSA cAPp;    //!< PCSA analysis profile
@@ -108,15 +113,7 @@ class US_ReporterGMP : public US_Widgets
         QMap<QString, QStringList> channdesc_to_overlapping_wvls; //!< Channel descriptions to overlapping wavelengths map
 
         QPointer<US_ResidPlotFem> resplotd;    //!< Residual plot dialog
-        QPointer<US_PlotControlFem> eplotcd;   //!< Plot control dialog
-        US_DataIO::EditedData* rg_editdata();  //!< Edited data
-        US_DataIO::RawData* rg_simdata();      //!< Simulated data
-        QList<int>* rg_excllist();             //!< Exclusion list
-        US_Model* rg_model();                  //!< Model
-        US_Noise* rg_ti_noise();               //!< TI noise
-        US_Noise* rg_ri_noise();               //!< RI noise
-        QPointer<US_ResidsBitmap> rg_resbmap(); //!< Residuals bitmap
-        QString rg_tripleInfo();               //!< Triple information
+        QPointer<US_PlotControlFem> eplotcd;     //!< Plot control dialog
 
         struct GenReportMaskStructure
         {
@@ -191,14 +188,14 @@ class US_ReporterGMP : public US_Widgets
 
         bool GMP_report;                 //!< Flag for GMP report
 
-        US_Plot* plotLayout1; //!< Plot layout 1
-        US_Plot* plotLayout2; //!< Plot layout 2
+        US_Plot*                plotLayout1 = nullptr; //!< Plot layout 1
+        US_Plot*                plotLayout2 = nullptr; //!< Plot layout 2
 
         // Widgets
-        QwtPlot* data_plot1; //!< Data plot 1
-        QwtPlot* data_plot2; //!< Data plot 2
+        QwtPlot*                data_plot1 = nullptr; //!< Data plot 1
+        QwtPlot*                data_plot2 = nullptr; //!< Data plot 2
 
-    private:
+     private:
         QJsonObject json;                         //!< JSON object
         QMap<QString, QTreeWidgetItem*> topItem;  //!< Map of top items
         QMap<QString, QTreeWidgetItem*> solutionItem; //!< Map of solution items
@@ -241,8 +238,8 @@ class US_ReporterGMP : public US_Widgets
 
         QList<QStringList> gmpReportsDBdata; //!< GMP reports DB data
         QList<QStringList> autoflowdata;     //!< Autoflow data
-        US_SelectItem* pdiag_autoflow;       //!< Autoflow select item dialog
-        US_SelectItem* pdiag_autoflow_db;    //!< Autoflow select item dialog for DB
+        US_SelectItem*                  pdiag_autoflow    = nullptr; //!< Autoflow select item dialog
+        US_SelectItem*                  pdiag_autoflow_db = nullptr; //!< Autoflow select item dialog for DB
 
         QString html_assembled;              //!< Assembled HTML string
         QString html_failed;                 //!< Failed HTML string
@@ -261,22 +258,22 @@ class US_ReporterGMP : public US_Widgets
 
         US_Help showHelp;                    //!< Help display object
 
-        QPushButton* pb_download_report;     //!< Download report button
-        QPushButton* pb_gen_report;          //!< Generate report button
-        QPushButton* pb_view_report;         //!< View report button
-        QPushButton* pb_view_report_db;      //!< View report from DB button
-        QPushButton* pb_view_report_auto;    //!< View auto report button
-        QPushButton* pb_select_all;          //!< Select all button
-        QPushButton* pb_unselect_all;        //!< Unselect all button
-        QPushButton* pb_expand_all;          //!< Expand all button
-        QPushButton* pb_collapse_all;        //!< Collapse all button
-        QPushButton* pb_help;                //!< Help button
-        QPushButton* pb_close;               //!< Close button
-        QLineEdit* le_loaded_run;            //!< Loaded run line edit
-        QLineEdit* le_loaded_run_db;         //!< Loaded run DB line edit
+        QPushButton*                    pb_download_report  = nullptr; //!< Download report button
+        QPushButton*                    pb_gen_report       = nullptr; //!< Generate report button
+        QPushButton*                    pb_view_report      = nullptr; //!< View report button
+        QPushButton*                    pb_view_report_db   = nullptr; //!< View report from DB button
+        QPushButton*                    pb_view_report_auto = nullptr; //!< View auto report button
+        QPushButton*                    pb_select_all       = nullptr; //!< Select all button
+        QPushButton*                    pb_unselect_all     = nullptr; //!< Unselect all button
+        QPushButton*                    pb_expand_all       = nullptr; //!< Expand all button
+        QPushButton*                    pb_collapse_all     = nullptr; //!< Collapse all button
+        QPushButton*                    pb_help             = nullptr; //!< Help button
+        QPushButton*                    pb_close            = nullptr; //!< Close button
+        QLineEdit*                      le_loaded_run       = nullptr; //!< Loaded run line edit
+        QLineEdit*                      le_loaded_run_db    = nullptr; //!< Loaded run DB line edit
 
-        QTextEdit* te_fpath_info;            //!< File path info text edit
-        QTextEdit* te_fpath_info_db;         //!< File path info DB text edit
+        QTextEdit*                      te_fpath_info    = nullptr; //!< File path info text edit
+        QTextEdit*                      te_fpath_info_db = nullptr; //!< File path info DB text edit
 
         QString AProfileGUID;                //!< Analysis profile GUID
         QString ProtocolName_auto;           //!< Auto protocol name
@@ -368,7 +365,7 @@ class US_ReporterGMP : public US_Widgets
         void                                              assemble_pdf( US_GmpProgress* );   //!< Assemble PDF
         void add_solution_details(const QString, const QString, QString&); //!< Add solution details
         void assemble_parts(QString&); //!< Assemble parts
-        int list_all_gmp_reports_db(QList<QStringList>&, US_DB2*); //!< List all GMP reports from DB
+        int                    list_all_gmp_reports_db( QList<QStringList>&, IUS_DB2* ); //!< List all GMP reports from DB
         int list_all_autoflow_records(QList<QStringList>&); //!< List all autoflow records
         QMap<QString, QString> read_autoflow_record(int); //!< Read autoflow record
         void write_pdf_report(void); //!< Write PDF report
@@ -382,7 +379,7 @@ class US_ReporterGMP : public US_Widgets
         void                   user_interactions_analysis_velmwl( QString, QString );
 
         void assemble_run_details_html(void); //!< Assemble run details in HTML
-        int get_expID_by_runID_invID(US_DB2*, QString); //!< Get experiment ID by run ID and investigator ID
+        int                    get_expID_by_runID_invID( IUS_DB2*, QString ); //!< Get experiment ID by run ID and investigator ID
         double get_loading_volume(int); //!< Get loading volume
 
         void                   read_autoflowStatus_record( QString&,
@@ -411,11 +408,15 @@ class US_ReporterGMP : public US_Widgets
 
         void read_reportLists_from_aprofile(QStringList&, QStringList&); //!< Read report lists from analysis profile
         bool readReportLists(QXmlStreamReader&, QMap<QString, QString>&, QMap<QString, QString>&); //!< Read report lists
-        QStringList buildDroppedTriplesList(US_DB2*, QMap<QString, QString>); //!< Build dropped triples list
+        QStringList buildDroppedTriplesList( IUS_DB2*, QMap<QString, QString> ); //!< Build dropped triples list
 
-        void read_protocol_and_reportMasks(void); //!< Read protocol and report masks
-        QMap<QString, QString> read_autoflowIntensity(QString, US_DB2*); //!< Read autoflow intensity
-        QMap<QString, QString> read_autoflowGMPReportEsign_record(US_DB2*); //!< Read autoflow GMP report electronic signature record
+        //! \brief Read protocol and report masks
+        //! \returns false if the analysis profile cannot be used
+        bool        read_protocol_and_reportMasks( void );
+        void        report_load_refused();                                  //!< Offer to load the automatic report's run again
+        QMap<QString, QString> read_autoflowIntensity( QString, IUS_DB2* ); //!< Read autoflow intensity
+        QMap<QString, QString> read_autoflowGMPReportEsign_record(
+           IUS_DB2* ); //!< Read autoflow GMP report electronic signature record
         QString get_assigned_oper_revs(QJsonDocument); //!< Get assigned operator revisions
         void parse_gen_mask_json(const QString); //!< Parse general mask JSON
         QMap<QString, QMap<QString, QString>> parse_comb_plots_json(const QString); //!< Parse combined plots JSON
@@ -446,14 +447,16 @@ class US_ReporterGMP : public US_Widgets
         QVector<US_DataIO::RawData> rawData; //!< Raw data vector
         QVector<US_DataIO::EditedData> editedData; //!< Edited data vector
 
-        QVector<SP_SPEEDPROFILE> speed_steps; //!< Speed steps
+        QVector<US_SimulationParameters::SpeedProfile> speed_steps; //!< Speed steps
 
         US_DataIO::EditedData* edata; //!< Edited data
         US_DataIO::RawData* rdata; //!< Raw data
         US_DataIO::RawData* sdata; //!< Simulation data
+
+        US_ModelSimulation*                            simrun = nullptr; //!< Simulation runner
+
         US_DataIO::RawData wsdata; //!< Workspace data
 
-        QPointer<US_ResidsBitmap> rbmapd; //!< Residuals bitmap dialog
 
         /**
          * @class ModelDesc
@@ -540,26 +543,15 @@ class US_ReporterGMP : public US_Widgets
 
         US_Noise ri_noise; //!< RI noise
         US_Noise ti_noise; //!< TI noise
+        QString                   noise_problem; //!< Why the current model's noise was not loaded, for the report
         QList<int> excludedScans; //!< Excluded scans list
         US_Solution solution_rec; //!< Solution record
 
         US_Math2::SolutionData solution; //!< Solution data
         QVector<QVector<double>> resids; //!< Residuals vector
 
-        US_SimulationParameters simparams; //!< Simulation parameters
-        QList<US_DataIO::RawData> tsimdats; //!< Simulation data list
-        QList<US_Model> tmodels; //!< Models list
-        QVector<int> kcomps; //!< Components vector
+        US_SimulationParameters   simparams; //!< Simulation parameters
 
-        QStringList noiIDs; //!< Noise GUIDs list
-        QStringList noiEdIDs; //!< Noise edit GUIDs list
-        QStringList noiMoIDs; //!< Noise model GUIDs list
-        QStringList noiTypes; //!< Noise types list
-        QStringList modIDs; //!< Model GUIDs list
-        QStringList modEdIDs; //!< Model edit GUIDs list
-        QStringList modDescs; //!< Model descriptions list
-
-        int thrdone; //!< Thread done flag
 
         double density; //!< Density
         double viscosity; //!< Viscosity
@@ -577,6 +569,8 @@ class US_ReporterGMP : public US_Widgets
         bool cnstff; //!< Constant f/f0 flag
         bool exp_steps; //!< Experimental steps flag
         bool dat_steps; //!< Data steps flag
+        bool                      report_aborted = false; //!< User aborted a simulation; stop the report
+        QStringList               unsaved_plots;          //!< Plot files an autoflow report could not write
         bool is_dmga_mc; //!< DMGA Monte Carlo flag
 
         QMap<QString, QString> adv_vals; //!< Advanced values map
@@ -590,22 +584,17 @@ class US_ReporterGMP : public US_Widgets
 
         QString rmsd_global; //!< Global RMSD
 
-        bool        simulate_triple( const QString, QString ); //!< Simulate triple; false if its data could not be loaded
+        bool                      simulate_triple( const QString, QString ); //!< Simulate triple; false on load failure or abort
+        void        report_generation_aborted();       //!< Tell the user the report was aborted and offer to generate it again
         bool loadData(QMap<QString, QString>&); //!< Load data
         bool loadModel(QMap<QString, QString>&); //!< Load model
-        bool loadNoises(QMap<QString, QString>&); //!< Load noises
-        void loadNoises_whenAbsent(void); //!< Load noises when absent
-        int count_noise_auto(US_DataIO::EditedData*, US_Model*, QStringList&, QStringList&); //!< Count noise automatically
+        bool        loadNoises( const QMap<QString, QString>& ); //!< Load noises
 
-        int id_list_db_auto(QString); //!< Get ID list from DB automatically
-        int models_in_edit_auto(QString, QStringList&); //!< Get models in edit automatically
-        int noises_in_model_auto(QString, QStringList&); //!< Get noises in model automatically
-        void simulateModel(QMap<QString, QString>&); //!< Simulate model
+        bool        simulateModel( QMap<QString, QString>& );    //!< Simulate model; false if the user aborts
         void adjustModel(void); //!< Adjust model
 
         QStringList scan_dbase_models(QStringList); //!< Scan database models
 
-        QString text_model(US_Model, int); //!< Convert model to text
         QString html_header(QString, QString, US_DataIO::EditedData*); //!< Generate HTML header
         QString html_header_abde(QString, QString, QString); //!< Generate HTML header
         QString distrib_info(QMap<QString, QString>&); //!< Generate distribution information
@@ -617,15 +606,16 @@ class US_ReporterGMP : public US_Widgets
   
         QString calc_replicates_averages(void); //!< Calculate replicates averages
         QString get_replicate_group_number(QString); //!< Get replicate group number
-        QMap<QString, double> get_replicate_group_results(US_ReportGMP::ReportItem, QString, QStringList); //!< Get replicate group results
+        US_Calc::Gmp::ReplicateGroupResult get_replicate_group_results( US_ReportGMP::ReportItem,
+                                                                        QString,
+                                                                        QStringList,
+                                                                        int ); //!< Get replicate group results
         void assemble_replicate_av_integration_html(void); //!< Assemble replicate average integration HTML
         bool triple_exist_inMWL( QString );
         
         QString get_filename(QString); //!< Get file name
 
-    public slots:
-        void thread_progress(int, int); //!< Slot for thread progress
-        void thread_complete(int); //!< Slot for thread completion
+     public slots:
         void resplot_done(void); //!< Slot for residuals plot done
         void update_progress(int); //!< Slot for updating progress
 
@@ -635,8 +625,9 @@ class US_ReporterGMP : public US_Widgets
 
     private slots:
         void check_failed_triples(void); //!< Check failed triples
-        QMap<QString, QString> read_autoflowAnalysis_record(US_DB2*, const QString&); //!< Read autoflow analysis record
-        QMap<QString, QString> read_autoflowAnalysisHistory_record(US_DB2*, const QString&); //!< Read autoflow analysis history record
+        QMap<QString, QString> read_autoflowAnalysis_record( IUS_DB2*, const QString& ); //!< Read autoflow analysis record
+        QMap<QString, QString> read_autoflowAnalysisHistory_record( IUS_DB2*,
+                                                                    const QString& ); //!< Read autoflow analysis history record
         void check_models(int); //!< Check models
         void check_for_missing_models(void); //!< Check for missing models
         void check_for_dropped_triples(void); //!< Check for dropped triples
@@ -657,8 +648,7 @@ class US_ReporterGMP : public US_Widgets
         void calc_residuals(void); //!< Calculate residuals
         void assemble_distrib_html(QMap<QString, QString>&); //!< Assemble distribution HTML
         void assemble_distrib_ABDE_html( QString& ); //!< Assemble distribution HTML
-        void assemble_plots_html(QStringList, QString = QString("")); //!< Assemble plots HTML
-        double interp_sval(double, double*, double*, int); //!< Interpolate s-value
+        void                   assemble_plots_html( QStringList, QString = QString( "" ) ); //!< Assemble plots HTML
         void plotres(QMap<QString, QString>&); //!< Plot residuals
         void plot_pseudo3D(QString, QString); //!< Plot pseudo 3D
         //! VELOCITY-MWL: per-channel "VELOCITY-MWL Analysis" report section
@@ -694,15 +684,6 @@ class US_ReporterGMP : public US_Widgets
         QMap<QString, QString> read_autoflowGMPReportEsign_record(QString); //!< Read autoflow GMP report electronic signature record
         void get_assigned_oper_revs(QJsonDocument, QStringList&); //!< Get assigned operator revisions
 
-        QString indent(int) const; //!< Generate indent
-        QString table_row(const QString&, const QString&) const; //!< Generate table row with 2 columns
-        QString table_row(const QString&, const QString&, const QString&) const; //!< Generate table row with 3 columns
-        QString table_row(const QString&, const QString&, const QString&, const QString&) const; //!< Generate table row with 4 columns
-        QString table_row(const QString&, const QString&, const QString&, const QString&, const QString&) const; //!< Generate table row with 5 columns
-        QString table_row(const QString&, const QString&, const QString&, const QString&, const QString&, const QString&) const; //!< Generate table row with 6 columns
-        QString table_row(const QString&, const QString&, const QString&, const QString&, const QString&, const QString&, const QString&) const; //!< Generate table row with 7 columns
-        QString table_row(const QString&, const QString&, const QString&, const QString&, const QString&, const QString&, const QString&, const QString&) const; //!< Generate table row with 8 columns
-        QString table_row(const QString&, const QString&, const QString&, const QString&, const QString&, const QString&, const QString&, const QString&, const QString&) const; //!< Generate table row with 9 columns
 
         /**
          * @brief Paint the page for the PDF report.
@@ -748,6 +729,15 @@ class US_ReporterGMP : public US_Widgets
          * @return The resolved, guaranteed-available font family name.
          */
         static QString reportFontFamily(bool monospace = false);
+
+        /**
+         * @brief Report a plot file that could not be written.
+         *
+         * Interactive reports show a warning; autoflow reports log it and list the
+         * file in the message shown when the report is complete.
+         * @param filename The file name
+         */
+        void           plot_not_saved( const QString& filename );
 
         /**
          * @brief Write plot to file.

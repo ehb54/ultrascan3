@@ -133,10 +133,18 @@ public:
        "the connection was lost during the commit, so whether it took effect is unknown: %1";
     static constexpr const char* serverRollbackMessage =
        "the server had already rolled the transaction back after a deadlock, so nothing written in it was kept "
-       "and anything run after that ran outside the transaction";
+       "and the statements after it were not run";
+    static constexpr const char* transactionEndedByMessage =
+       "the transaction ended during \"%1\", so the statements after it were not run; "
+       "some rows written in it may have been kept";
     static constexpr const char* transactionEndedMessage =
        "the transaction had already ended, by an implicit commit or a rollback by the server, "
        "so some rows written in it may have been kept";
+
+    bool transactionActive() const final
+    {
+       return inTransaction;
+    }
 
     /*! \brief Begin a transaction with START TRANSACTION. See IUS_DB2. */
     bool                         beginTransaction( QString& error ) final;
@@ -296,7 +304,8 @@ public:
                with query(), and then use the table ID for that record
                to read the corresponding binary information to a file
                using readBlobFromDB(). ReadBlobFromDB() will return
-               dbStatus.ERROR if the file cannot be opened, or pass through
+               dbStatus.ERROR if the file cannot be opened or not every byte
+               can be written to it (see writeBlobFile()), or pass through
                any error codes returned by the db.
 
         \param filename The complete and absolute pathname of the file to
@@ -313,35 +322,6 @@ public:
                contains the raw binary data.
     */
     int readBlobFromDB( const QString& filename, const QString& procedure, const int tableID ) override;
-
-    /*! \brief Reads AUC data from the database and writes it to the
-               specified file.  If the downloaded data is compressed, it
-               is decompressed.
-
-        \param filename The complete and absolute pathname of the destination
-               file name.
-
-        \param tableID The integer primary-key index of the record that
-               contains the raw AUC data.
-
-        \return dbStatus.ERROR if the file cannot be opened, or
-                any error codes returned by the db.
-    */
-    int readAucFromDB( const QString& filename, int tableID ) override;
-
-    /*! \brief Loads AUC data from a file, compresses it, and writes it to the
-               database.
-
-        \param filename The complete and absolute pathname of the file with
-               the binary data.
-
-        \param tableID The integer primary-key index of the record where the
-               raw AUC data will be pplaced.
-
-        \return dbStatus.ERROR if the file cannot be opened, or
-                any error codes returned by the db.
-    */
-    int writeAucToDB( const QString& filename, int tableID ) override;
 
     /*! \brief Inserts escape codes into a string, preparing the string to be inserted
                into a mysql database
@@ -380,25 +360,50 @@ public:
     //! Error format when a procedure name is refused; %1 is the name.
     static constexpr const char* invalidProcedureMessage = "not a valid procedure name: '%1'";
 
+    /*! \brief Writes downloaded blob data to a file, as readBlobFromDB() does.
+
+        \param filename The file to write; it is created or truncated.
+        \param data     The bytes to write.
+        \param error    Set to a description when the write fails.
+
+        \return OK when every byte was written and flushed.  DBERROR when the
+                file cannot be opened, or when fewer bytes were written or the
+                flush failed (e.g. a full disk); a partly written file is then
+                removed.
+    */
+    static int                   writeBlobFile( const QString& filename, const QByteArray& data, QString& error );
+
  private:
-    bool       connected;
+    bool       connected            = false;
     bool       inTransaction        = false;
     //! A deadlock in the open transaction, after which the server rolled it back.
     bool       rolledBackByDeadlock = false;
+    //! The open transaction ended before the caller committed it (an implicit
+    //! commit, a procedure's own COMMIT or ROLLBACK, or a deadlock); later
+    //! statements are refused until the caller commits or rolls back.
+    bool       transactionLost      = false;
+    //! Why transactionLost was set, naming the statement that ended it.
+    QString    transactionLostText;
+    //! Set by rawQuery(): the statement was refused, not run.
+    bool       statementRefused          = false;
+    //! Set by rawQuery(): this statement ended the open transaction.
+    bool       statementEndedTransaction = false;
+    //! The last statement whose results may still be unread. Reading them
+    //! brings the transaction status up to date, so a procedure that commits
+    //! after returning a result set is named when they are drained.
+    QString    pendingStatement;
 #ifndef NO_DB
     MYSQL*     db;
     MYSQL_RES* result;
-    MYSQL_ROW  row;
+    MYSQL_ROW  row = nullptr;
 #endif
     QString    email;
     QString    userPW;
     QString    guid;
 
-    QString    certFile;
-    QString    keyFile;
     QString    caFile;
     QString    error;
-    int        db_errno;
+    int            db_errno = NOT_CONNECTED;
 
     //! \brief Consume and discard any result sets still pending on the
     //!        connection.
@@ -421,6 +426,29 @@ public:
     //! \brief Why the transaction ended before commit or rollback: the
     //!        deadlock if one was recorded, otherwise that rows may have been kept.
     QString        transactionEndedText() const;
+
+    //! \brief Refuses a statement after the open transaction was lost, with
+    //!        the reason in lastError(); sets statementRefused.
+    bool           refuseAfterLostTransaction();
+
+    //! \brief After a statement succeeds inside a transaction, records it if
+    //!        the server no longer has the transaction open.
+    void           noteTransactionEnd( const QString& sqlQuery );
+
+    //! \brief Reads the result sets \p sqlQuery still has pending, leaving
+    //!        `result` alone, then checks whether it ended the transaction.
+    //!        Sets statementEndedTransaction if it did.
+    //! \return False, with the reason in `error`, when a statement after the
+    //!         results already read failed.
+    bool           finishResults( const QString& sqlQuery );
+
+    //! \brief Records a failure reading a statement's result sets, and returns
+    //!        why: the server's error, or that it rolled the transaction back.
+    QString        noteResultError();
+
+    //! \brief After drainResults(): records whether the statement whose
+    //!        results were drained ended the transaction, naming it.
+    void           notePendingStatementEnd();
 
     //! \brief Escapes \p value for use inside a single-quoted SQL literal.
     static QString escapeLiteral( QString value );

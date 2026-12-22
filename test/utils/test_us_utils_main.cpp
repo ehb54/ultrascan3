@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
@@ -46,7 +47,10 @@ class QtTestEnvironment : public ::testing::Environment
          sandbox_ = std::make_unique<QTemporaryDir>( parent + "/ultrascan3-utils-tests-XXXXXX" );
          ASSERT_TRUE( sandbox_->isValid() ) << "Could not create the process-local test sandbox";
 
-         const QString root          = sandbox_->path();
+         // Canonical, so paths under it match QDir::currentPath() where the
+         // temporary directory is under a symlink, such as /var on macOS.
+         const QString root = QFileInfo( sandbox_->path() ).canonicalFilePath();
+         ASSERT_FALSE( root.isEmpty() ) << "Could not resolve the test sandbox path";
          const QString settingsRoot  = root + "/settings";
          const QString workRoot      = root + "/work";
          const QString importRoot    = workRoot + "/imports";
@@ -88,6 +92,13 @@ class QtTestEnvironment : public ::testing::Environment
 
          // Optional: Suppress Qt debug output during tests
          qputenv( "QT_LOGGING_RULES", "*.debug=false" );
+
+         // Isolate from ambient debug-defaults environment variables, site file, and compiled-in build defaults.
+         qunsetenv( "US3_DEBUG_DEFAULTS" );
+         qunsetenv( "US3_DEBUG_DEFAULTS_FILE" );
+         qputenv( "US3_DEBUG_DEFAULTS_IGNORE_BUILD", "1" );
+         qputenv( "US3_DEBUG_DEFAULTS_IGNORE_SITE", "1" );
+         US_Settings::reload_debug_defaults();
 
          // Initialize writable paths in this process's sandbox before tests run.
          US_Settings::set_workBaseDir( workRoot );

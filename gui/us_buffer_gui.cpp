@@ -1,16 +1,45 @@
 //! \file us_buffer_gui.cpp
 #include "us_buffer_gui.h"
-#include "us_gui_settings.h"
-#include "us_settings.h"
-#include "us_db2.h"
-#include "us_passwd.h"
 #include "us_constants.h"
-#include "us_investigator.h"
-#include "us_table.h"
+#include "us_db2.h"
+#include "us_db_provider.h"
 #include "us_editor.h"
-#include "us_util.h"
-#include "us_math2.h"
 #include "us_eprofile.h"
+#include "us_gui_settings.h"
+#include "us_investigator.h"
+#include "us_math2.h"
+#include "us_notify.h"
+#include "us_settings.h"
+#include "us_table.h"
+#include "us_util.h"
+
+namespace
+{
+void showBufferSaveError( QWidget* parent, int result, const QString& error )
+{
+   if ( result == -6 )
+   {
+      US_Notify::warning( parent,
+                          QObject::tr( "Local Buffer Copy Error" ),
+                          QObject::tr( "The buffer was saved to the database, but its local disk copy could not be written.\n"
+                                       "You do not need to save it to the database again.\n\n" ) +
+                             error );
+   }
+   else if ( result < 0 )
+   {
+      // -8: the commit failed and the rollback was confirmed, so nothing was kept.
+      // -10: the rollback could not be confirmed; the error text gives what is known.
+      const QString message =
+         result == -8    ? QObject::tr( "The database commit failed and the save was rolled back, so the buffer was "
+                                        "not stored. You can save it again.\n" )
+         : result == -10 ? QObject::tr( "The buffer save failed and its rollback could not be confirmed, so some of it "
+                                        "may be stored. Check the stored buffer before retrying.\n" )
+                         : QObject::tr( "Error saving the buffer to the database:\n" );
+      US_Notify::critical(
+         parent, QObject::tr( "DB Buffer Write Error" ), message + QObject::tr( "(Return Code = %1) " ).arg( result ) + error );
+   }
+}
+}
 
 //! Tab for selection of a buffer
 US_BufferGuiSelect::US_BufferGuiSelect( int *invID, int *select_db_disk,
@@ -176,7 +205,10 @@ bool US_BufferGuiSelect::load_buffer(const QString& load_init, US_Buffer& buffer
             }
             buffer = *(this->buffer);
          } else {
-            buffer.readFromDisk(filenames[i]);
+            if ( !buffer.readFromDisk( filenames[i] ) )
+            {
+               return false;
+            }
             buffer.component.clear();
 
             for (const auto& index : buffer.componentIDs)
@@ -197,7 +229,8 @@ bool US_BufferGuiSelect::load_buffer(const QString& load_init, US_Buffer& buffer
 
 void US_BufferGuiSelect::select_buffer()
 {
-   if ( lw_buffer_list->currentRow() < 0 )
+   // A row without a record (none selected, or the empty-list placeholder)
+   if ( lw_buffer_list->currentRow() < 0 || lw_buffer_list->currentRow() >= buffer_metadata.size() )
    {
 DbgLv(1) << "BufS:  selbuf: ROW<0";
       reset();
@@ -215,7 +248,11 @@ DbgLv(1) << "BufS:  selbuf: ROW" << lw_buffer_list->currentRow();
          return;
       }
    }
-   else           read_from_disk( item );
+   else if ( !read_from_disk( item ) )
+   {
+      reset();
+      return;
+   }
 
    // Write values to screen
    le_density   ->setText( QString::number( buffer->density,    'f', 6 ) );
@@ -254,6 +291,12 @@ DbgLv(0) << "MwDa: dbg_level" << dbg_level;
 void US_BufferGuiSelect::select_buffer( QListWidgetItem *tmp_item )
 {
    QListWidgetItem *item = tmp_item;
+   const int        row  = lw_buffer_list->row( item );
+   if ( row < 0 || row >= buffer_metadata.size() )
+   {
+      reset();
+      return;
+   }
    if ( from_db )
    {
       if ( !read_from_db( item ) )
@@ -262,7 +305,11 @@ void US_BufferGuiSelect::select_buffer( QListWidgetItem *tmp_item )
          return;
       }
    }
-   else            read_from_disk( item );
+   else if ( !read_from_disk( item ) )
+   {
+      reset();
+      return;
+   }
 
    // Write values to screen
    le_density   ->setText( QString::number( buffer->density,    'f', 6 ) );
@@ -297,24 +344,36 @@ DbgLv(1) << "shco: name conc unit" << name << sconc << unit
    lw_buffer_comps->addItem( name + " (" + sconc + " " + unit + ")" );
 }
 
-// Read buffer information from the local disk
-void US_BufferGuiSelect::read_from_disk( QListWidgetItem* item )
+// Read buffer information from the local disk. On failure the user is told
+// and the buffer is unchanged.
+bool US_BufferGuiSelect::read_from_disk( QListWidgetItem* item )
 {
    int row = lw_buffer_list->row( item );
-   int buf = buffer_metadata[ row ].index;
-DbgLv(1) << "row: " << row << " buf: "  << buf;
-   buffer->extinction.clear();
-
-   if ( ! buffer->readFromDisk( filenames[ buf ] ) )
-      qDebug() << "read failed";
-
-   buffer->component.clear();
-
-   for ( int ii = 0; ii < buffer->componentIDs.size(); ii++ )
-   {
-      QString index = buffer->componentIDs[ ii ];
-      buffer->component << component_list[ index ];
+   if ( row < 0 || row >= buffer_metadata.size() || buffer_metadata[row].index >= filenames.size() )
+   { // Not a listed record; leave the loaded buffer unchanged
+      return false;
    }
+   int buf = buffer_metadata[ row ].index;
+   DbgLv( 1 ) << "row: " << row << " buf: " << buf;
+   // Read into a copy so a failed read leaves the current buffer as it is
+   US_Buffer loaded = *buffer;
+   loaded.extinction.clear();
+
+   if ( !loaded.readFromDisk( filenames[buf] ) )
+   {
+      US_Notify::warning( this, tr( "Buffer Not Loaded" ), tr( "The buffer file could not be read:\n%1" ).arg( filenames[buf] ) );
+      return false;
+   }
+
+   loaded.component.clear();
+
+   for ( int ii = 0; ii < loaded.componentIDs.size(); ii++ )
+   {
+      QString index = loaded.componentIDs[ii];
+      loaded.component << component_list[index];
+   }
+   *buffer = loaded;
+   return true;
 }
 
 // Read buffer information from the database (by buffer list item)
@@ -330,25 +389,24 @@ bool US_BufferGuiSelect::read_from_db( QListWidgetItem* item )
 // and the buffer is unchanged.
 bool US_BufferGuiSelect::read_from_db( const QString& bufferID )
 {
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
    // Get the buffer data from the database
-   if ( db.lastErrno() != IUS_DB2::OK )
+   if ( db->lastErrno() != IUS_DB2::OK )
    {
-      connect_error( db.lastError() );
+      connect_error( db->lastError() );
       return false;
    }
 
    DbgLv( 1 ) << "BufS-rddb-bfid  bufID" << bufferID;
-   if ( !buffer->readFromDB( &db, bufferID ) )
+   if ( !buffer->readFromDB( db.get(), bufferID ) )
    {
-      QMessageBox::warning(
+      US_Notify::warning(
          this,
          tr( "Buffer Not Loaded" ),
          tr( "Buffer %1 could not be read from the database:\n%2" )
             .arg( bufferID,
-                  db.lastError().isEmpty() ? tr( "the buffer or one of its components was not found" ) : db.lastError() ) );
+                  db->lastError().isEmpty() ? tr( "the buffer or one of its components was not found" ) : db->lastError() ) );
       return false;
    }
    if ( buffer->component.size() > 0 )
@@ -473,6 +531,13 @@ DbgLv(1) << "BufS-search:  *ERROR* ii" << ii << "jj" << jj
 
       lw_buffer_list->addItem( info.description );
    }
+
+   // Rebuilding the list drops the selection without a selection signal, so
+   // actions that need a selected buffer must be reset here.
+   if ( lw_buffer_list->currentRow() < 0 )
+   {
+      reset();
+   }
 }
 
 // Verify path to local buffer files and create directory if need be
@@ -485,9 +550,7 @@ bool US_BufferGuiSelect::buffer_path( QString& path )
    {
       if ( ! dir.mkpath( path ) )
       {
-         QMessageBox::critical( this,
-            tr( "Bad Buffer Path" ),
-            tr( "Could not create default directory for buffers\n" ) + path );
+         US_Notify::critical( this, tr( "Bad Buffer Path" ), tr( "Could not create default directory for buffers\n" ) + path );
          return false;
       }
    }
@@ -571,9 +634,7 @@ DbgLv(1) << "BufS-info values" << buffer->extinction.values();
    {
       double waveln   = keys[ ii ];
       double extinc   = buffer->extinction[ waveln ];
-DbgLv(1) << "BufS-info:  ii" << ii << "waveln extinc" << waveln << extinc;
-//QString spair   = QString::number( waveln ) + " / " +
-//                        QString::number( extinc ) + "  ";
+      DbgLv( 1 ) << "BufS-info:  ii" << ii << "waveln extinc" << waveln << extinc;
 
       QString spair;    
       if (extinc < 0)
@@ -627,20 +688,18 @@ DbgLv(1) << "BufS-info:  ii" << ii << "waveln extinc" << waveln << extinc;
 // Display a spectrum dialog for list/manage
 void US_BufferGuiSelect::spectrum( void )
 {
-  qDebug() << buffer->extinction;
-  
-  if (buffer->extinction.isEmpty())
-    {
-      QMessageBox::information( this,
-      tr( "WARNING" ),
-      tr( "Buffer does not have spectrum data!" ) );
-    }
-  else
-    {
-      US_ViewSpectrum *w = new US_ViewSpectrum(buffer->extinction);
-      w->setParent(this, Qt::Window);
+   qDebug() << buffer->extinction;
+
+   if ( buffer->extinction.isEmpty() )
+   {
+      US_Notify::information( this, tr( "WARNING" ), tr( "Buffer does not have spectrum data!" ) );
+   }
+   else
+   {
+      US_ViewSpectrum* w = new US_ViewSpectrum( buffer->extinction );
+      w->setParent( this, Qt::Window );
       w->show();
-    }
+   }
 }
 
 // Remove a selected buffer
@@ -648,9 +707,7 @@ void US_BufferGuiSelect::delete_buffer( void )
 {
    if ( buffer->GUID.size() == 0 || lw_buffer_list->currentRow() < 0 )
    {
-      QMessageBox::information( this,
-            tr( "Attention" ),
-            tr( "First select the buffer to be deleted." ) );
+      US_Notify::information( this, tr( "Attention" ), tr( "First select the buffer to be deleted." ) );
       return;
    }
 
@@ -683,10 +740,10 @@ void US_BufferGuiSelect::delete_disk( void )
 
    if ( buffer_in_use( bufGUID ) )
    {
-      QMessageBox::warning( this,
-         tr( "Buffer Not Deleted" ),
-         tr( "The buffer could not be deleted,\n"
-             "since it is in use in one or more solutions." ) );
+      US_Notify::warning( this,
+                          tr( "Buffer Not Deleted" ),
+                          tr( "The buffer could not be deleted,\n"
+                              "since it is in use in one or more solutions." ) );
       return;
    }
 
@@ -742,48 +799,45 @@ bool US_BufferGuiSelect::buffer_in_use( QString& bufferGUID )
 // Delete a buffer from the database (if not in use by another table type)
 void US_BufferGuiSelect::delete_db( void )
 {
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != IUS_DB2::OK )
+   if ( db->lastErrno() != IUS_DB2::OK )
    {
-      connect_error( db.lastError() );
+      connect_error( db->lastError() );
       return;
    }
 
    QStringList q( "get_bufferID" );
    q << buffer->GUID;
 
-   db.query( q );
+   db->query( q );
 
-   int status = db.lastErrno();
+   int status = db->lastErrno();
 
    if (  status == IUS_DB2::OK )
    {
-      db.next();
-      QString bufferID = db.value( 0 ).toString();
+      db->next();
+      QString bufferID = db->value( 0 ).toString();
 
       q[ 0 ] = "delete_buffer";
       q[ 1 ] = bufferID;
-      status = db.statusQuery( q );
+      status = db->statusQuery( q );
 
       QString compType("Buffer");
    }
 
    if ( status == IUS_DB2::BUFFR_IN_USE )
    {
-      QMessageBox::warning( this,
-         tr( "Buffer Not Deleted" ),
-         tr( "This buffer could not be deleted since\n"
-             "it is in use in one or more solutions." ) );
+      US_Notify::warning( this,
+                          tr( "Buffer Not Deleted" ),
+                          tr( "This buffer could not be deleted since\n"
+                              "it is in use in one or more solutions." ) );
       return;
    }
 
    if ( status != IUS_DB2::OK )
    {
-      QMessageBox::warning( this,
-         tr( "Attention" ),
-         tr( "Delete failed.\n\n" ) + db.lastError() );
+      US_Notify::warning( this, tr( "Attention" ), tr( "Delete failed.\n\n" ) + db->lastError() );
    }
 }
 
@@ -800,11 +854,26 @@ void US_BufferGuiSelect::query( void )
    }
 }
 
+// Show an empty list: the placeholder is not a record, and records listed
+// earlier must not be matched or selected any more
+void US_BufferGuiSelect::show_no_buffers( void )
+{
+   buffer_metadata.clear();
+   lw_buffer_list->addItem( tr( "No buffer files found." ) );
+   lw_buffer_list->item( 0 )->setFlags( Qt::NoItemFlags );
+   reset();
+}
+
 // Read buffer information from local disk
 void US_BufferGuiSelect::read_buffer( void )
 {
    QString path;
    if ( ! buffer_path( path ) ) return;
+
+   // Drop the old list and its records first: clearing a list with a selected
+   // row signals a selection, which must not read the records being replaced
+   buffer_metadata.clear();
+   lw_buffer_list->clear();
 
    filenames   .clear();
    descriptions.clear();
@@ -854,7 +923,7 @@ void US_BufferGuiSelect::read_buffer( void )
    lw_buffer_list->clear();
 
    if ( descriptions.size() == 0 )
-      lw_buffer_list->addItem( "No buffer files found." );
+      show_no_buffers();
    else
    {
       le_search->setReadOnly( false );
@@ -865,14 +934,18 @@ void US_BufferGuiSelect::read_buffer( void )
 // Read buffer information from the database
 void US_BufferGuiSelect::read_db( void )
 {
-   US_Passwd pw;
-   US_DB2 db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != IUS_DB2::OK )
+   if ( db->lastErrno() != IUS_DB2::OK )
    {
-      connect_error( db.lastError() );
+      connect_error( db->lastError() );
       return;
    }
+
+   // Drop the old list and its records first: clearing a list with a selected
+   // row signals a selection, which must not read the records being replaced
+   buffer_metadata.clear();
+   lw_buffer_list->clear();
 
    bufferIDs   .clear();
    descriptions.clear();
@@ -883,12 +956,12 @@ void US_BufferGuiSelect::read_db( void )
 
    QStringList q;
    q << "get_buffer_desc" << QString::number( *personID );
-   db.query( q );
+   db->query( q );
 
-   while ( db.next() )
+   while ( db->next() )
    {
-      bufferIDs    << db.value( 0 ).toString();
-      descriptions << db.value( 1 ).toString();
+      bufferIDs << db->value( 0 ).toString();
+      descriptions << db->value( 1 ).toString();
       GUIDs        << "";
    }
 
@@ -896,7 +969,7 @@ void US_BufferGuiSelect::read_db( void )
 
    if ( descriptions.size() == 0 )
    {
-      lw_buffer_list->addItem( "No buffer files found." );
+      show_no_buffers();
    }
    else
    {
@@ -909,8 +982,7 @@ void US_BufferGuiSelect::read_db( void )
 // Report a database connection error
 void US_BufferGuiSelect::connect_error( const QString& error )
 {
-   QMessageBox::warning( this, tr( "Connection Problem" ),
-                        tr( "Could not connect to database \n" ) + error );
+   US_Notify::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + error );
 }
 
 // Accept a selected buffer for return to the caller
@@ -990,8 +1062,7 @@ US_BufferGuiNew::US_BufferGuiNew( int *invID, int *select_db_disk,
 
    QPushButton* pb_cancel   = us_pushbutton( tr( "Cancel" ) );
    pb_accept                = us_pushbutton( tr( "Accept" ) );
-   pb_spectrum              = us_pushbutton( tr( "Enter Spectrum" ) );
-   //QPushButton* pb_spectrum = us_pushbutton( tr( "Enter Spectrum" ) );
+   pb_spectrum               = us_pushbutton( tr( "Enter Spectrum" ) );
    QPushButton* pb_help     = us_pushbutton( tr( "Help" ) );
    QPushButton *pb_new_bcomp = us_pushbutton("Create new");
    pb_new_bcomp -> hide(); // disabled - see issue # 275
@@ -1124,10 +1195,7 @@ US_BufferGuiNew::US_BufferGuiNew( int *invID, int *select_db_disk,
             this,        &US_BufferGuiNew::ph );
    connect( le_compress, &QLineEdit::editingFinished, 
             this,        &US_BufferGuiNew::compressibility );
-   connect( ck_manual,   &QAbstractButton::toggled,
-            this,        &US_BufferGuiNew::manual_flag );
-   //connect( pb_spectrum, SIGNAL( clicked()   ),
-   //         this,        SLOT  ( spectrum()  ) );
+   connect( ck_manual, &QAbstractButton::toggled, this, &US_BufferGuiNew::manual_flag );
 
    connect( pb_spectrum, &QAbstractButton::clicked,
             this,        &US_BufferGuiNew::spectrum_class );
@@ -1159,10 +1227,29 @@ void US_BufferGuiNew::init_buffer( void )
    }
    if ( from_db ) {
       QApplication::setOverrideCursor( QCursor( Qt::WaitCursor ) );
-      US_Passwd pw;
-      QString p = pw.getPasswd();
-      US_BufferComponent::getAllFromDB( p, component_list );
+      auto    db = US_DBProvider::open();
+      QString error;
+      bool    read = false;
+      // A refused login leaves the connection open, so check the login itself.
+      if ( db->lastErrno() != US_DB2::OK )
+      {
+         error = db->lastError();
+      }
+      else
+      {
+         read = US_BufferComponent::getAllFromDB( *db, component_list, &error );
+      }
       QApplication::restoreOverrideCursor();
+      if ( !read )
+      {
+         // The list stays empty, so the next visit to this panel reads it again
+         component_list.clear();
+         US_Notify::warning( this,
+                             tr( "Buffer Components Not Loaded" ),
+                             tr( "The buffer components could not be read from the database, so only water "
+                                 "is listed:\n%1" )
+                                .arg( error ) );
+      }
    } else {
       // Read all buffer components from the
       //  $ULTRASCAN3/etc/bufferComponents xml file:
@@ -1170,9 +1257,6 @@ void US_BufferGuiNew::init_buffer( void )
 
    }
 
-   // In case we just re-synced in Settings panel,
-   //   reread components and recompose list widget
-   // US_BufferComponent::getAllFromHD( component_list );
 DbgLv(1) << "BufN:SL: init_buffer  comps" << component_list.size();
    QStringList keys = component_list.keys();
    std::sort( keys.begin(), keys.end() );
@@ -1228,15 +1312,14 @@ DbgLv(1) << "BufN:SL: new_desc:" << buffer->description;
 }
 
 // Slot to select water as buffer
-void US_BufferGuiNew::select_water(QListWidgetItem* item){
-   // Get selected component
-   // QListWidgetItem* item    = lw_allcomps->currentItem();
+void US_BufferGuiNew::select_water( QListWidgetItem* item )
+{
    if ( item->type() > 0 ) {
       return;
    }
    if (lw_bufcomps->count() > 0) {
-      QMessageBox::warning(this, tr("Warning!"),
-                           tr("Please remove all the selected buffer components before choosing [ Water (H2O) ]!"));
+      US_Notify::warning(
+         this, tr( "Warning!" ), tr( "Please remove all the selected buffer components before choosing [ Water (H2O) ]!" ) );
       return;
    }
    new QListWidgetItem(item->text(), lw_bufcomps, -1);
@@ -1252,7 +1335,6 @@ void US_BufferGuiNew::select_water(QListWidgetItem* item){
    pb_accept->setEnabled( can_accept );
    pb_spectrum->setEnabled( can_accept );
    calc_visc_dent_temp();
-
 }
 
 // Slot for entry of concentration to complete add-component
@@ -1260,8 +1342,7 @@ void US_BufferGuiNew::add_component()
 {
 DbgLv(1) << "BufN:SL: add_component()";
    if ( lw_bufcomps->count() > 0 && lw_bufcomps->item(0)->type() < 0){
-      QMessageBox::warning(this, tr("Warning!"),
-                        tr("Please remove the water component before choosing any other components!"));
+      US_Notify::warning( this, tr( "Warning!" ), tr( "Please remove the water component before choosing any other components!" ) );
       return;
    }
    double concen   = le_concen->text().toDouble();
@@ -1296,11 +1377,14 @@ DbgLv(1) << "BufN:SL: adco:  runit" << runit << "cunit" << bcomp.unit
 
    if ( concen < rlow  ||  concen > rhigh )
    {
-      QMessageBox::critical( this,
-         tr( "Concentration Out of Range" ),
-         tr( "Entered concentration %1 out of component range:\n"
-             "  %2 - %3 " ).arg( concen ).arg( rlow ).arg(rhigh )
-            + bcomp.unit );
+      US_Notify::critical( this,
+                           tr( "Concentration Out of Range" ),
+                           tr( "Entered concentration %1 out of component range:\n"
+                               "  %2 - %3 " )
+                                 .arg( concen )
+                                 .arg( rlow )
+                                 .arg( rhigh ) +
+                              bcomp.unit );
       return;
    }
 
@@ -1356,35 +1440,40 @@ void US_BufferGuiNew::create_new_buffer_component() {
    DbgLv(1) << "BufN:New BComp";
    // check if connected to database
    if (!from_db) { // if not, exceed
-      QMessageBox::critical(this, tr("No database connection"), tr("Without a database you can create new buffer components."));
+      US_Notify::critical(
+         this, tr( "No database connection" ), tr( "Without a database you cannot create new buffer components." ) );
       return;
    }
    // check user level against database
-   US_Passwd   pw;
-   US_DB2      db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != IUS_DB2::OK )
+   if ( db->lastErrno() != IUS_DB2::OK )
    {
-//qDebug() << "USCFG: UpdInv: ERROR connect";
-      QMessageBox::information( this,
-                                tr( "Error" ),
-                                tr( "Error making the DB connection.\n" ) );
-
+      US_Notify::information( this, tr( "Error" ), tr( "Error making the DB connection.\n" ) );
       return;
    }
 
    QStringList q( "get_user_info" );
-   db.query( q );
-   db.next();
+   db->query( q );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+   {
+      US_Notify::warning( this,
+                          tr( "User Level Unknown" ),
+                          tr( "Your user level could not be read from the database, so new buffer "
+                              "components cannot be created:\n%1" )
+                             .arg( db->lastError() ) );
+      return;
+   }
 
-   int ID        = db.value( 0 ).toInt();
-   QString fname = db.value( 1 ).toString();
-   QString lname = db.value( 2 ).toString();
-   int     level = db.value( 5 ).toInt();
+   int     ID    = db->value( 0 ).toInt();
+   QString fname = db->value( 1 ).toString();
+   QString lname = db->value( 2 ).toString();
+   int     level = db->value( 5 ).toInt();
    if (level < 2){
-      QMessageBox::critical(this, tr("Insufficient permissions"),
-                            tr("You have not enough permissions on the currently selected database to create "
-                               "new buffer components.\nYou need to be an admin or superuser."));
+      US_Notify::critical( this,
+                           tr( "Insufficient permissions" ),
+                           tr( "You have not enough permissions on the currently selected database to create "
+                               "new buffer components.\nYou need to be an admin or superuser." ) );
       return;
    }
    // permissions sufficient
@@ -1398,12 +1487,12 @@ void US_BufferGuiNew::create_new_buffer_component() {
    {
       return;
    }
-   if ( bc.saveToDB( &db ) < 0 )
+   if ( bc.saveToDB( db.get() ) < 0 )
    {
-      QMessageBox::warning(
+      US_Notify::warning(
          this,
          tr( "Buffer Component Not Saved" ),
-         tr( "The buffer component \"%1\" could not be saved to the database:\n%2" ).arg( bc.name, db.lastError() ) );
+         tr( "The buffer component \"%1\" could not be saved to the database:\n%2" ).arg( bc.name, db->lastError() ) );
       return;
    }
 
@@ -1411,13 +1500,13 @@ void US_BufferGuiNew::create_new_buffer_component() {
    // as they are when the list cannot be read back.
    QMap<QString, US_BufferComponent> reloaded;
    QString                           error;
-   if ( !US_BufferComponent::getAllFromDB( pw.getPasswd(), reloaded, &error ) )
+   if ( !US_BufferComponent::getAllFromDB( *db, reloaded, &error ) )
    {
-      QMessageBox::warning( this,
-                            tr( "Buffer Components Not Reloaded" ),
-                            tr( "The buffer component \"%1\" was saved, but the component list could not be "
-                                "read back from the database:\n%2" )
-                               .arg( bc.name, error ) );
+      US_Notify::warning( this,
+                          tr( "Buffer Components Not Reloaded" ),
+                          tr( "The buffer component \"%1\" was saved, but the component list could not be "
+                              "read back from the database:\n%2" )
+                             .arg( bc.name, error ) );
       return;
    }
    component_list = reloaded;
@@ -1448,9 +1537,8 @@ void US_BufferGuiNew::select_bcomp( )
    }
    le_concen->setEnabled(true);
    QString compID  = QString::number( item->type() );
-   US_BufferComponent bcomp = component_list[ compID ];
-   //int bcx         = lw_allcomps->currentRow();
-DbgLv(1) << "BufN:SL: select_bcomp()" << item->text();
+   US_BufferComponent bcomp   = component_list[compID];
+   DbgLv( 1 ) << "BufN:SL: select_bcomp()" << item->text();
    QString bctext  = item->text();
 DbgLv(1) << "BufN:SL:  selb:  cname" << bcomp.name << "crange" << bcomp.range
  << "cunit" << bcomp.unit;
@@ -1509,10 +1597,8 @@ DbgLv(1) << "BufN:SL: remove_bcomp()" << item->text();
 	     }
 	 }
        qDebug() << "index: " << index << ", buf_size: " << buffer->component.size();
-       
-       //buffer->component.removeAt( index );
-       
-       
+
+
        qDebug() << "Updated buffer components: ";
        for ( int ii = 0; ii < buffer->component.size(); ii++ )
 	 {
@@ -1723,9 +1809,8 @@ void US_BufferGuiNew::spectrum_class( void )
 // Slot to cancel edited buffer
 void US_BufferGuiNew::newCanceled()
 {
-
-  
-DbgLv(1) << "BufN:SL: newCanceled()";
+   DbgLv( 1 ) << "BufN:SL: newCanceled()";
+   pendingGUID.clear();
    buffer->person       = "";
    buffer->bufferID     = "-1";
    buffer->GUID         = "";
@@ -1745,23 +1830,39 @@ DbgLv(1) << "BufN:SL: newCanceled()";
 // Slot to accept edited buffer
 void US_BufferGuiNew::newAccepted()
 {
-DbgLv(1) << "BufN:SL: newAccepted()";
-   buffer->GUID         = US_Util::new_guid();
+   DbgLv( 1 ) << "BufN:SL: newAccepted()";
+   // The shared buffer may still hold the identity of the buffer selected on
+   //  the Select panel. A new buffer never takes it over: it gets its own GUID,
+   //  kept across failed saves, and no ID until a save stores it.
+   if ( pendingGUID.isEmpty() )
+   {
+      pendingGUID = US_Util::new_guid();
+   }
+   buffer->GUID     = pendingGUID;
+   buffer->bufferID = "-1";
 
-   
+   // A failed save shows its error and keeps the entered buffer on New for
+   //  retry or Cancel
    if ( from_db )
    { // Add buffer to database
-      write_db  ();
+      if ( !write_db() )
+      {
+         return;
+      }
       DbgLv(1) << "BufN:SL:  newAcc: DB  id" << buffer->bufferID;
       qDebug() << "BufferID: " << buffer->bufferID;
    }
 
    else
    { // Add buffer to local disk
-DbgLv(1) << "BufN:SL:  newAcc: Disk";
-      write_disk();
+      DbgLv( 1 ) << "BufN:SL:  newAcc: Disk";
+      if ( !write_disk() )
+      {
+         return;
+      }
    }
 
+   pendingGUID.clear();
    buffer->person       = "";
    buffer->bufferID     = "-1";
    buffer->GUID         = "";
@@ -1778,37 +1879,26 @@ DbgLv(1) << "BufN:SL:  newAcc: Disk";
    emit newBufAccepted();
 }
 
-// Write new buffer to database
-void US_BufferGuiNew::write_db()
+// Write new buffer to database; true when the database holds the buffer
+bool US_BufferGuiNew::write_db()
 {
-DbgLv(1) << "BufN:SL: write_db()  bufID" << buffer->bufferID;
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
-   int idBuf    = buffer->saveToDB( &db, "1" );
-   // -5 (profile) and -6 (disk copy) fail after the buffer row is saved; saveToDB
-   // has already set the buffer's real ID, so keep it.
-   if ( idBuf != -5 && idBuf != -6 )
-   {
-      buffer->bufferID = QString::number( idBuf );
-   }
+   DbgLv( 1 ) << "BufN:SL: write_db()  bufID" << buffer->bufferID;
+   auto    db = US_DBProvider::open();
+   QString error;
+   int     idBuf = buffer->saveToDB( db.get(), "1", &error );
+   // saveToDB manages bufferID: rollback restores the old ID, while a disk
+   // copy failure (-6) retains the committed ID. Never store an error as an ID.
 
-   if ( idBuf < 0 )
-   {
+   showBufferSaveError( this, idBuf, error );
 
-      QString msg  = tr( "(Return Code = %1 ) " ).arg( idBuf )
-                     + db.lastError();
-      QMessageBox::critical( this,
-          tr( "DB Buffer Write Error" ),
-          tr( "Error updating buffer in the database:\n" )
-          + msg );
-   }
-   
-   qDebug() << "BufferID: " << buffer->bufferID << ", Description: " << buffer->description << ", Extintcion key #: " << buffer->extinction.keys().count();
-   
+   qDebug() << "BufferID: " << buffer->bufferID << ", Description: " << buffer->description
+            << ", Extintcion key #: " << buffer->extinction.keys().count();
+   // -6: the database save committed and only the local copy failed
+   return idBuf >= 0 || idBuf == -6;
 }
 
-// Write new buffer to local disk file
-void US_BufferGuiNew::write_disk()
+// Write new buffer to local disk file; true when the file was written
+bool US_BufferGuiNew::write_disk()
 {
 DbgLv(1) << "BufN:SL: write_disk()  bufID" << buffer->GUID;
    QString path     = US_Settings::dataDir() + "/buffers";
@@ -1816,8 +1906,14 @@ DbgLv(1) << "BufN:SL: write_disk()  bufID" << buffer->GUID;
    bool    newFile;
    QString filename = US_Buffer::get_filename( path, buffer->GUID, newFile );
 
-   buffer->writeToDisk( filename );
-DbgLv(1) << "BufN:SL: write_disk()    newFile" << newFile;
+   if ( !buffer->writeToDisk( filename ) )
+   {
+      US_Notify::critical(
+         this, tr( "Buffer Write Error" ), tr( "The buffer could not be saved to the local file:\n%1" ).arg( filename ) );
+      return false;
+   }
+   DbgLv( 1 ) << "BufN:SL: write_disk()    newFile" << newFile;
+   return true;
 }
 
 
@@ -1843,18 +1939,15 @@ US_BufferGuiEdit::US_BufferGuiEdit( int *invID, int *select_db_disk,
    QPushButton* pb_help     = us_pushbutton( tr( "Help" ) );
    QLabel* bn_modbuf        = us_banner( tr( "Edit an existing buffer" ) );
    QLabel* lb_descrip       = us_label( tr( "Description:" ) );
-   QLabel* lb_ph            = us_label( tr( "pH:" ) );
-   //QLabel* bn_spacer        = us_banner( "" );
+   QLabel*      lb_ph            = us_label( tr( "pH:" ) );
    le_descrip    = us_lineedit( buffer->description );
    le_descrip->setAccessibleName( tr( "Description" ) );
    le_ph         = us_lineedit( QString::number( buffer->pH, 'f', 4 ) );
    le_ph->setAccessibleName( tr( "pH" ) );
 
    bn_modbuf->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-   //bn_spacer->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
    pb_accept->setEnabled( false );
    us_setReadOnly( le_descrip, true );
-   //us_setReadOnly( le_descrip, false );
 
    int row = 0;
    main->addWidget( bn_modbuf,       row++, 0, 1, 8 );
@@ -1873,10 +1966,7 @@ US_BufferGuiEdit::US_BufferGuiEdit( int *invID, int *select_db_disk,
    
    connect( le_descrip,   &QLineEdit::editingFinished, 
 	     this,        &US_BufferGuiEdit::description );
-   connect( le_ph,       &QLineEdit::editingFinished, 
-            this,        &US_BufferGuiEdit::ph );
-   // connect( pb_spectrum, SIGNAL( clicked()  ),
-   //          this,        SLOT  ( spectrum() ) );
+   connect( le_ph, &QLineEdit::editingFinished, this, &US_BufferGuiEdit::ph );
    connect( pb_spectrum, &QAbstractButton::clicked,
             this,        &US_BufferGuiEdit::spectrum_class );
    connect( pb_help,     &QAbstractButton::clicked,
@@ -1970,50 +2060,55 @@ void US_BufferGuiEdit::editAccepted()
 DbgLv(1) << "BufE:SL: editAccepted()  bufGUID" << buffer->GUID;
    if ( from_db )
    { // Update buffer in database
-      write_db  ();
+      if ( !write_db() )
+      { // The error is shown; stay on the edit so it can be retried or cancelled
+         return;
+      }
 DbgLv(1) << "BufE:SL:  edtAcc: DB  id" << buffer->bufferID;
    }
 
    else
    { // Update buffer on local disk
-DbgLv(1) << "BufE:SL:  edtAcc: Disk";
-      write_disk();
+      DbgLv( 1 ) << "BufE:SL:  edtAcc: Disk";
+      if ( !write_disk() )
+      { // The error is shown; stay on the edit so it can be retried or cancelled
+         return;
+      }
    }
 
    emit editBufAccepted();
 }
 
-// Write updated buffer to database
-void US_BufferGuiEdit::write_db()
+// Write updated buffer to database; true when the database holds the edit
+bool US_BufferGuiEdit::write_db()
 {
-DbgLv(1) << "BufE:SL: write_db()  bufID" << buffer->bufferID;
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
-   int idBuf    = buffer->saveToDB( &db, "1" );
+   DbgLv( 1 ) << "BufE:SL: write_db()  bufID" << buffer->bufferID;
+   auto    db = US_DBProvider::open();
+   QString error;
+   int     idBuf = buffer->saveToDB( db.get(), "1", &error );
 
-   if ( idBuf < 0 )
-   {
-
-      QString msg  = tr( "(Return Code = %1 ) " ).arg( idBuf )
-                     + db.lastError();
-      QMessageBox::critical( this,
-          tr( "DB Buffer Write Error" ),
-          tr( "Error updating buffer in the database:\n" )
-          + msg );
-   }
+   showBufferSaveError( this, idBuf, error );
+   // -6: the database save committed and only the local copy failed
+   return idBuf >= 0 || idBuf == -6;
 }
 
-// Write updated buffer to local disk file
-void US_BufferGuiEdit::write_disk()
+// Write updated buffer to local disk file; true when the file was written
+bool US_BufferGuiEdit::write_disk()
 {
-DbgLv(1) << "BufE:SL: write_disk()  GUID" << buffer->GUID;
-   QString path     = US_Settings::dataDir() + "/buffers";
+   DbgLv( 1 ) << "BufE:SL: write_disk()  GUID" << buffer->GUID;
+   QString path = US_Settings::dataDir() + "/buffers";
 
    bool    newFile;
    QString filename = US_Buffer::get_filename( path, buffer->GUID, newFile );
 
-   buffer->writeToDisk( filename );
-DbgLv(1) << "BufE:SL: write_disk()    newFile" << newFile;
+   if ( !buffer->writeToDisk( filename ) )
+   {
+      US_Notify::critical(
+         this, tr( "Buffer Write Error" ), tr( "The buffer could not be saved to the local file:\n%1" ).arg( filename ) );
+      return false;
+   }
+   DbgLv( 1 ) << "BufE:SL: write_disk()    newFile" << newFile;
+   return true;
 }
 
 
@@ -2119,7 +2214,6 @@ void US_BufferGuiSettings::assign_investigator( int invID )
 // Get buffer components from DB and write to */etc/bufferComponents.xml
 void US_BufferGuiSettings::synch_components( void )
 {
-   US_Passwd pw;
    QMap< QString, US_BufferComponent > component_list;
    qApp->processEvents();
 DbgLv(1) << "setB:synchc read to HD from DB";
@@ -2127,7 +2221,13 @@ DbgLv(1) << "setB:synchc read to HD from DB";
    // Read components from DB, write to HD
    component_list.clear();
    QString error;
-   if ( !US_BufferComponent::getAllFromDB( pw.getPasswd(), component_list, &error ) )
+   auto    db = US_DBProvider::open();
+   // A refused login leaves the connection open, so check the login itself.
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      error = db->lastError();
+   }
+   if ( !error.isEmpty() || !US_BufferComponent::getAllFromDB( *db, component_list, &error ) )
    {
       le_syncstat->setText( tr( "Not synchronized; the database could not be read: %1" ).arg( error ) );
       return;
@@ -2225,12 +2325,9 @@ void US_BufferGui::checkTab( int currentTab )
      editTab    ->init_buffer();
      if (editTab->edit_buffer_description == "")
        {
-	 QMessageBox::information( this,
-	 tr( "WARNING" ),
-	 tr( "No Buffer selected! Please select Buffer from the list" ) );
- 
-	 emit editBufAccepted();
-	 
+          US_Notify::information( this, tr( "WARNING" ), tr( "No Buffer selected! Please select Buffer from the list" ) );
+
+          emit editBufAccepted();
        }
    }
 }
@@ -2483,13 +2580,12 @@ void US_BufferComponentRequerster::accept(void) {
          }
    }
    if (exists_already){
-      QMessageBox::critical(this, tr("Duplicate error"),
-                            tr("A buffer component with the same name and range already exists.\n\n")+msg);
+      US_Notify::critical(
+         this, tr( "Duplicate error" ), tr( "A buffer component with the same name and range already exists.\n\n" ) + msg );
       return;
    }
    else {
-      QMessageBox::information(this, tr("Input error"),
-                            msg);
+      US_Notify::information( this, tr( "Input error" ), msg );
       return;
    }
    this->close();

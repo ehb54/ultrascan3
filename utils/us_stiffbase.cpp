@@ -358,8 +358,7 @@ void US_StiffBase::SetGauss( void )
 }
 
 
-void US_StiffBase::AffineMapping( int NK, double xd[4][2], int gauss_ind, 
-      double x[5] ) 
+void US_StiffBase::AffineMapping( int NK, double xd[4][2], int gauss_ind, double x[2] )
 {
    x[ 0 ] = 0.0;
    x[ 1 ] = 0.0;

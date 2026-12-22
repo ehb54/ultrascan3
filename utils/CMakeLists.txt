@@ -22,6 +22,30 @@ if(US3_NO_DB)
     )
 endif()
 
+# The calculations (us_calc_*.cpp) are compiled without floating-point
+# contraction (FMA), so their basic arithmetic does not depend on it (see
+# us_calc_fp.h, whose pragmas also cover MSVC and qmake builds).
+if(NOT MSVC)
+    file(GLOB CALC_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/us_calc_*.cpp")
+    set_source_files_properties(${CALC_SOURCES} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
+# Generate build-time debug_text defaults header for both shared and static utils.
+set(US3_DEFAULT_DEBUG_TEXT_C_ESCAPED "${US3_DEFAULT_DEBUG_TEXT}")
+string(REPLACE "\\" "\\\\" US3_DEFAULT_DEBUG_TEXT_C_ESCAPED "${US3_DEFAULT_DEBUG_TEXT_C_ESCAPED}")
+string(REPLACE "\"" "\\\"" US3_DEFAULT_DEBUG_TEXT_C_ESCAPED "${US3_DEFAULT_DEBUG_TEXT_C_ESCAPED}")
+string(REPLACE "\r" "" US3_DEFAULT_DEBUG_TEXT_C_ESCAPED "${US3_DEFAULT_DEBUG_TEXT_C_ESCAPED}")
+string(REPLACE "\n" "," US3_DEFAULT_DEBUG_TEXT_C_ESCAPED "${US3_DEFAULT_DEBUG_TEXT_C_ESCAPED}")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/us_debug_text_defaults.h.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/us_debug_text_defaults.h"
+    @ONLY
+)
+set_source_files_properties(
+    "${CMAKE_CURRENT_SOURCE_DIR}/us_debug_text.cpp"
+    PROPERTIES COMPILE_DEFINITIONS US3_HAS_DEBUG_TEXT_DEFAULTS_H
+)
+
 # Create the utils library
 add_library(us_utils ${UTILS_SOURCES} ${UTILS_HEADERS})
 

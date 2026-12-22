@@ -55,9 +55,11 @@ message(STATUS "Auto-discovered ${num_sources} test source files")
 # This also makes direct --gtest_shuffle/--gtest_repeat runs offline.
 set(DB_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_buffer_component_live.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_charset.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_connect_authenticated.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_roundtrip.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_transactions.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_transactions.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_session_db_connect.cpp)
 set(HOST_TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/test_us_memory.cpp)
 set(SOURCE_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_help_pages.cpp
@@ -104,7 +106,8 @@ endfunction()
 us3_add_utils_suite(test_us_utils gtest-unit-utils
     ${AUTO_TEST_SOURCES} ${AUTO_TEST_HEADERS}
     support/disk_run_fixture.cpp support/disk_run_fixture.h
-    fixtures/analyte.qrc)
+    fixtures/analyte.qrc
+    ${CMAKE_SOURCE_DIR}/programs/us_fematch/us_dmga_mc_stats.cpp)
 # Unit resource readers use appBaseDir()/etc. Never point that layout at
 # source/etc: stage only declared inputs next to the isolated unit executable.
 set(US3_UNIT_LAYOUT "${CMAKE_CURRENT_BINARY_DIR}/unit-layout")
@@ -135,33 +138,49 @@ endforeach()
 configure_file(support/unit_resources.h.in
     "${CMAKE_CURRENT_BINARY_DIR}/unit_resources.h" @ONLY)
 target_include_directories(test_us_utils PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+# US_DmgaMcStats is a us_fematch class that needs only utils.
+target_include_directories(test_us_utils PRIVATE ${CMAKE_SOURCE_DIR}/programs/us_fematch)
 target_compile_definitions(test_us_utils PRIVATE US3_CHECK_UNIT_RESOURCES)
 
 us3_add_utils_suite(test_us_utils_db gtest-integration-db-utils ${DB_TEST_SOURCES})
 us3_add_utils_suite(test_us_utils_host gtest-host-utils ${HOST_TEST_SOURCES})
 us3_add_utils_suite(test_us_utils_source gtest-source-utils ${SOURCE_TEST_SOURCES})
 
+# Exercise the qmake / command-line -DUS3_DEFAULT_DEBUG_TEXT=a=1,b=2 stringify
+# path without the CMake-generated us_debug_text_defaults.h header.
+add_executable(test_us_debug_text_define
+    support/debug_text_define_test.cpp
+    ${CMAKE_SOURCE_DIR}/utils/us_debug_text.cpp)
+target_include_directories(test_us_debug_text_define PRIVATE ${CMAKE_SOURCE_DIR}/utils)
+target_compile_definitions(test_us_debug_text_define PRIVATE
+    US_UTIL_STATIC
+    "US3_DEFAULT_DEBUG_TEXT=SimFloat=on,SimFloatNNLS=on")
+target_link_libraries(test_us_debug_text_define PRIVATE Qt::Core ${GTEST_LIBRARIES})
+gtest_discover_tests(test_us_debug_text_define
+    PROPERTIES LABELS gtest-unit-utils TIMEOUT 60
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_custom_target(test_utils_unit
     COMMAND ${CMAKE_CTEST_COMMAND} -L gtest-unit-utils --output-on-failure
-    DEPENDS test_us_utils
+    DEPENDS test_us_utils test_us_debug_text_define
     COMMENT "Running offline utility unit tests")
 
 # Create convenience targets for different test categories
 add_custom_target(test_utils
         COMMAND ${CMAKE_CTEST_COMMAND} -L utils --output-on-failure
-        DEPENDS test_us_utils test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_db test_us_utils_host test_us_utils_source
         COMMENT "Running utility tests only"
         )
 
 add_custom_target(test_all
         COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
-        DEPENDS test_us_utils test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_db test_us_utils_host test_us_utils_source
         COMMENT "Running all tests"
         )
 
 add_custom_target(test_verbose
         COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --verbose
-        DEPENDS test_us_utils test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_utils_db test_us_utils_host test_us_utils_source
         COMMENT "Running tests with verbose output"
         )
 
@@ -182,3 +201,7 @@ add_custom_target(test_individual_discovery
         DEPENDS test_us_utils
         COMMENT "Test individual test discovery"
         )
+
+# Profiles recorded from the analysis profile window
+target_compile_definitions(test_us_utils PRIVATE
+        PROFILE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/programs/us_analysis_profile/fixtures")

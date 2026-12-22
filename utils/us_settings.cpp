@@ -1,7 +1,14 @@
 //! \file us_settings.cpp
 #include "us_settings.h"
+#include "us_debug_text.h"
 #include "us_defines.h"
 
+#include <QDebug>
+#include <QDir>
+#include <QFileInfo>
+#include <QLibraryInfo>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QtNumeric>
 
 QSettings::Format US_SettingsStore::format( void )
@@ -134,6 +141,11 @@ QString US_Settings::etcDir( void )
 // Base to application directory
 QString US_Settings::appBaseDir( void )
 {
+   if ( !QCoreApplication::instance() )
+   {
+      return QString();
+   }
+
    QString base = qApp->applicationDirPath().remove( QRegularExpression( "/bin$" ) );
 
    if ( base.contains( ".app/Contents" ) )
@@ -147,6 +159,134 @@ QString US_Settings::appBaseDir( void )
    return base;
 }
 
+// Executable names for Qt Assistant within a directory, in preference order
+QStringList US_Settings::assistantNames( void )
+{
+#if defined( Q_OS_MAC )
+   return { "Assistant.app/Contents/MacOS/Assistant", "assistant" };
+#elif defined( Q_OS_WIN )
+   return { "assistant.exe" };
+#else
+   return { "assistant" };
+#endif
+}
+
+// Directories of the linked Qt installation that may hold Assistant
+QStringList US_Settings::assistantQtDirs( void )
+{
+#if QT_VERSION >= QT_VERSION_CHECK( 6, 0, 0 )
+   const QString prefix = QLibraryInfo::path( QLibraryInfo::PrefixPath );
+   QStringList   dirs   = { QLibraryInfo::path( QLibraryInfo::BinariesPath ),
+                            QLibraryInfo::path( QLibraryInfo::LibraryExecutablesPath ) };
+
+   // vcpkg installs Qt 6 tools under the prefix's tools/Qt6/bin.
+   if ( !prefix.isEmpty() )
+   {
+      dirs << prefix + "/tools/Qt6/bin";
+   }
+#else
+   QStringList dirs = { QLibraryInfo::location( QLibraryInfo::BinariesPath ),
+                        QLibraryInfo::location( QLibraryInfo::LibraryExecutablesPath ) };
+#endif
+
+   // A deployed tree's qt.conf gives paths such as bin/bin that do not
+   // exist; only directories that exist are searched or reported.
+   QStringList unique;
+
+   for ( const QString& dir : dirs )
+   {
+      const QString clean = QDir::cleanPath( dir );
+
+      if ( !dir.isEmpty() && QFileInfo( clean ).isDir() && !unique.contains( clean ) )
+      {
+         unique << clean;
+      }
+   }
+
+   return unique;
+}
+
+// Locate Qt Assistant: bundled beside the programs, else the linked Qt
+QString US_Settings::assistantPath( QString* error, QStringList* searched )
+{
+   return resolveAssistant( { appBaseDir() + "/bin" }, assistantQtDirs(), error, searched );
+}
+
+// Resolve Qt Assistant from explicit bundled and Qt directories
+QString US_Settings::resolveAssistant( const QStringList& bundledDirs,
+                                       const QStringList& qtDirs,
+                                       QString*           error,
+                                       QStringList*       searched )
+{
+   const QStringList names = assistantNames();
+
+   if ( error )
+   {
+      error->clear();
+   }
+
+   // A bundled viewer that exists must be usable; never substitute another.
+   for ( const QString& dir : bundledDirs )
+   {
+      for ( const QString& name : names )
+      {
+         const QString   path = QDir::cleanPath( dir + "/" + name );
+         const QFileInfo info( path );
+
+         if ( searched )
+         {
+            *searched << path;
+         }
+
+         // A present Assistant.app with no usable inner binary is broken too.
+         const QString top = QDir::cleanPath( dir + "/" + name.section( '/', 0, 0 ) );
+
+         if ( !QFileInfo::exists( top ) )
+         {
+            continue;
+         }
+
+         if ( info.isFile() && info.isExecutable() )
+         {
+            return info.absoluteFilePath();
+         }
+
+         if ( error )
+         {
+            *error = QObject::tr( "The bundled Qt Assistant is not an "
+                                  "executable file:\n%1" )
+                        .arg( path );
+         }
+         return QString();
+      }
+   }
+
+   for ( const QString& dir : qtDirs )
+   {
+      for ( const QString& name : names )
+      {
+         const QString   path = QDir::cleanPath( dir + "/" + name );
+         const QFileInfo info( path );
+
+         if ( searched )
+         {
+            *searched << path;
+         }
+
+         if ( info.isFile() && info.isExecutable() )
+         {
+            return info.absoluteFilePath();
+         }
+      }
+   }
+
+   if ( error )
+   {
+      *error = QObject::tr( "Qt Assistant, which displays UltraScan help, "
+                            "was not found." );
+   }
+   return QString();
+}
 
 // License
 QStringList US_Settings::license( void )
@@ -172,6 +312,19 @@ void US_Settings::set_UltraScanPW( const QByteArray& hash )
 {
   US_SettingsStore settings;
   settings.setValue( "UltraScanPW", hash );
+}
+
+// Hashes stored before the format was recorded are format 1.
+int US_Settings::UltraScanPWFormat( void )
+{
+   US_SettingsStore settings;
+   return settings.value( "UltraScanPWFormat", 1 ).toInt();
+}
+
+void US_Settings::set_UltraScanPWFormat( int format )
+{
+   US_SettingsStore settings;
+   settings.setValue( "UltraScanPWFormat", format );
 }
 
 // Temperature Tolerance
@@ -290,6 +443,91 @@ void US_Settings::set_us_debug( int level )
 #endif
 
 // debug text
+namespace
+{
+QMutex& debug_defaults_mutex()
+{
+   static QMutex mutex;
+   return mutex;
+}
+
+bool& debug_defaults_loaded()
+{
+   static bool loaded = false;
+   return loaded;
+}
+
+QStringList& debug_defaults_cache()
+{
+   static QStringList cached;
+   return cached;
+}
+
+// A process's fixed, already resolved debug text (us_mpi_analysis:  the
+//  job's), returned by debug_text() instead of the saved and default lists
+bool& debug_session_active()
+{
+   static bool active = false;
+   return active;
+}
+
+QStringList& debug_session_list()
+{
+   static QStringList list;
+   return list;
+}
+
+bool debug_session( QStringList& list )
+{
+   QMutexLocker lock( &debug_defaults_mutex() );
+   if ( debug_session_active() )
+   {
+      list = debug_session_list();
+   }
+   return debug_session_active();
+}
+} // namespace
+
+void US_Settings::set_debug_text_session( const QStringList& resolved )
+{
+   QMutexLocker lock( &debug_defaults_mutex() );
+   debug_session_list()   = resolved;
+   debug_session_active() = true;
+}
+
+void US_Settings::clear_debug_text_session()
+{
+   QMutexLocker lock( &debug_defaults_mutex() );
+   debug_session_list().clear();
+   debug_session_active() = false;
+}
+
+QStringList US_Settings::debug_text_defaults()
+{
+   QMutexLocker lock( &debug_defaults_mutex() );
+   if ( !debug_defaults_loaded() )
+   {
+      const US_DebugText::Resolution res = US_DebugText::load_installation_defaults();
+      debug_defaults_cache()             = res.texts();
+      debug_defaults_loaded()            = true;
+
+      // Problems of the default layers (an unreadable file, a refused test
+      //  hook) are reported once per load, as us_mpi_analysis logs them
+      for ( const QString& warning : res.warnings )
+      {
+         qWarning().noquote() << "Debug text defaults:" << warning;
+      }
+   }
+   return debug_defaults_cache();
+}
+
+void US_Settings::reload_debug_defaults()
+{
+   QMutexLocker lock( &debug_defaults_mutex() );
+   debug_defaults_loaded() = false;
+   debug_defaults_cache().clear();
+}
+
 #ifndef NO_DB
 void US_Settings::set_debug_text( QStringList debuglist )
 {
@@ -300,10 +538,27 @@ void US_Settings::set_debug_text( QStringList debuglist )
       settings.setValue( "debug_text", debuglist );
 }
 
-QStringList US_Settings::debug_text( void )
+QStringList US_Settings::debug_text_user()
 {
    US_SettingsStore settings;
-   return settings.value( "debug_text", "" ).toStringList();
+   return settings.value( "debug_text", QStringList() ).toStringList();
+}
+
+QStringList US_Settings::debug_text( void )
+{
+   QStringList session;
+   if ( debug_session( session ) )
+   {
+      return session;
+   }
+
+   const QStringList defaults = debug_text_defaults();
+   const QStringList user     = debug_text_user();
+   if ( defaults.isEmpty() )
+   {
+      return user;
+   }
+   return US_DebugText::merge( defaults, user );
 }
 
 #else
@@ -316,8 +571,19 @@ void US_Settings::set_debug_text( QStringList debuglist )
       us_sett_debug_text  = debuglist;
 }
 
+QStringList US_Settings::debug_text_user()
+{
+   return us_sett_debug_text;
+}
+
 QStringList US_Settings::debug_text( void )
 {
+   QStringList session;
+   if ( debug_session( session ) )
+   {
+      return session;
+   }
+
    return us_sett_debug_text;
 }
 #endif

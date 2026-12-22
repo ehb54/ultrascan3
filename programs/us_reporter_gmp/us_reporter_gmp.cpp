@@ -1,3 +1,4 @@
+#include "us_db_provider.h"
 #include <QCollator>
 #include <QCoreApplication>
 #include <QDir>
@@ -8,9 +9,22 @@
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPrinter>
+#include <QRegularExpression>
+#include <QTimer>
+
+#include <memory>
 
 #include "../us/us_revision.h"
-#include "../us_fematch/us_thread_worker.h"
+#include "us_ana_profile_load_gui.h"
+#include "us_calc_matching.h"
+#include "us_calc_range.h"
+#include "us_calc_replicate.h"
+#include "us_calc_replicate_group.h"
+#include "us_calc_report_item.h"
+#include "us_calc_report_lookup.h"
+#include "us_calc_run_checks.h"
+#include "us_calc_tolerance.h"
+#include "us_calc_units.h"
 #include "us_constants.h"
 #include "us_convertio.h"
 #include "us_defines.h"
@@ -21,12 +35,21 @@
 #include "us_math2.h"
 #include "us_protocol_util.h"
 #include "us_reporter_gmp.h"
+#include "us_reporter_gmp_duration.h"
+#include "us_thread_worker.h"
+
+#include "us_auto_noise.h"
+#include "us_distrib_stick.h"
+#include "us_model_simulation.h"
+#include "us_report_text.h"
 #include "us_settings.h"
+#include "us_sim_residuals.h"
 #include "us_solution_vals.h"
-#include "us_tar.h"
 #include "us_tmst_plot.h"
 
-#define MIN_NTC   25
+using US_ReportText::indent;
+using US_ReportText::table_row;
+
 
 // Macro stringification helpers
 #define STRINGIFY(x) #x
@@ -61,63 +84,57 @@ void US_ReporterGMP::write_gmp_report_DB_test( QString report_filepath, QString 
 {
   
   bool clear_GMP_report_record = false;
-  
-  US_Passwd pw;
-  US_DB2    db( pw.getPasswd() );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Could not connect to database \n" ) +  db.lastError() );
-      return;
-    }
+
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+     return;
+  }
 
 
   //Write HTML strign to file & later save to DB withing general archive
   qDebug() << "[TEST] Writing HTML Blob of filePath -- " << html_filePath;
-  
-  int writeStatus_html = db.writeBlobToDB( html_filePath,
-					   QString( "upload_gmpReportData_html" ),
-					   autolfowGMPReportID );
-  
+
+  int writeStatus_html = db->writeBlobToDB( html_filePath, QString( "upload_gmpReportData_html" ), autolfowGMPReportID );
+
   if ( writeStatus_html == US_DB2::DBERROR )
     {
-      QMessageBox::warning(this, "Error", "Error processing html file:\n"
-			   + html_filePath + "\n" + db.lastError() +
-			   "\n" + "Could not open file or no data \n");
-      clear_GMP_report_record = true;
+       QMessageBox::warning( this,
+                             "Error",
+                             "Error processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" +
+                                "Could not open file or no data \n" );
+       clear_GMP_report_record = true;
     }
   
   else if ( writeStatus_html != US_DB2::OK )
     {
-      QMessageBox::warning(this, "Error", "returned processing html file:\n" +
-			   html_filePath + "\n" + db.lastError() + "\n");
-      
-      clear_GMP_report_record = true;
+       QMessageBox::warning( this, "Error", "returned processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" );
+
+       clear_GMP_report_record = true;
     }
   
   /**********************************************************************************/
   //// .Tar Blob
   qDebug() << "[TEST] Writing .TAR Blob of filePath -- " << report_filepath;
-  
-  int writeStatus= db.writeBlobToDB(report_filepath,
-				    QString( "upload_gmpReportData" ),
-				    autolfowGMPReportID );
-  
+
+  int writeStatus = db->writeBlobToDB( report_filepath, QString( "upload_gmpReportData" ), autolfowGMPReportID );
+
   if ( writeStatus == US_DB2::DBERROR )
     {
-      QMessageBox::warning(this, "Error", "Error processing file:\n"
-			   + report_filepath + "\n" + db.lastError() +
-			   "\n" + "Could not open file or no data \n");
-      clear_GMP_report_record = true;
+       QMessageBox::warning( this,
+                             "Error",
+                             "Error processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" +
+                                "Could not open file or no data \n" );
+       clear_GMP_report_record = true;
     }
   
   else if ( writeStatus != US_DB2::OK )
     {
-      QMessageBox::warning(this, "Error", "returned processing file:\n" +
-			   report_filepath + "\n" + db.lastError() + "\n");
-      
-      clear_GMP_report_record = true;
+       QMessageBox::warning( this, "Error", "returned processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" );
+
+       clear_GMP_report_record = true;
     }
   
   /*************************************************************************/
@@ -132,7 +149,7 @@ void US_ReporterGMP::write_gmp_report_DB_test( QString report_filepath, QString 
       // qry.clear();
       // qry << "clear_autoflowGMPReportRecord" << QString::number( autolfowGMPReportID );
       // db.query( qry );
-      
+
       //Maybe revert 'reporting' stage in the autoflowStages??
     }
   else
@@ -143,15 +160,15 @@ void US_ReporterGMP::write_gmp_report_DB_test( QString report_filepath, QString 
       //get user info
       qry.clear();
       qry <<  QString( "get_user_info" );
-      db.query( qry );
-      db.next();
-      
-      int ID        = db.value( 0 ).toInt();
-      QString fname = db.value( 1 ).toString();
-      QString lname = db.value( 2 ).toString();
-      QString email = db.value( 4 ).toString();
-      int     level = db.value( 5 ).toInt();
-      
+      db->query( qry );
+      db->next();
+
+      int     ID    = db->value( 0 ).toInt();
+      QString fname = db->value( 1 ).toString();
+      QString lname = db->value( 2 ).toString();
+      QString email = db->value( 4 ).toString();
+      int     level = db->value( 5 ).toInt();
+
       QString reporting_Json;
       
       reporting_Json. clear();
@@ -170,8 +187,8 @@ void US_ReporterGMP::write_gmp_report_DB_test( QString report_filepath, QString 
 	  << autoStatusID
 	  << autoID
 	  << reporting_Json;
-      
-      db.query( qry );
+
+      db->query( qry );
     }
 }
  
@@ -619,46 +636,47 @@ US_ReporterGMP::US_ReporterGMP( QString a_mode ) : US_Widgets()
 //Autoflow: loadRun_auto
 void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details )
 {
-  AProfileGUID       = protocol_details[ "aprofileguid" ];
-  ProtocolName_auto  = protocol_details[ "protocolName" ];
-  invID              = protocol_details[ "invID_passed" ].toInt();
-  runID              = protocol_details[ "runID" ];
-  runName            = protocol_details[ "experimentName" ];
-  FileName           = protocol_details[ "filename" ];
-  intensityID        = protocol_details[ "intensityID" ];
-  AutoflowID_auto    = protocol_details[ "autoflowID" ];
-  analysisIDs        = protocol_details[ "analysisIDs" ];
-  autoflowStatusID   = protocol_details[ "statusID" ];
-  optimaName         = protocol_details[ "OptimaName" ] ;
-  dataSource         = protocol_details[ "dataSource" ] ;
-  expType            = protocol_details[ "expType" ] ;
-  simulatedData      = false;
-  abde_channList. clear();
-  abde_ranges_percents. clear();
-  abde_rmsd. clear();
-  abde_menisc. clear();
-  abde_plots_filenames. clear();
-  abde_data_per_channel. clear();
-  velmwl_channList.clear();
-  velmwl_chan_species.clear();
-  velmwl_chan_guids.clear();
-  velmwl_chan_fname.clear();
-  velmwl_chan_selected_species.clear();
-  editing_time_velmwl.clear();
+   reset_report_panel();
+   AProfileGUID      = protocol_details["aprofileguid"];
+   ProtocolName_auto = protocol_details["protocolName"];
+   invID             = protocol_details["invID_passed"].toInt();
+   runID             = protocol_details["runID"];
+   runName           = protocol_details["experimentName"];
+   FileName          = protocol_details["filename"];
+   intensityID       = protocol_details["intensityID"];
+   AutoflowID_auto   = protocol_details["autoflowID"];
+   analysisIDs       = protocol_details["analysisIDs"];
+   autoflowStatusID  = protocol_details["statusID"];
+   optimaName        = protocol_details["OptimaName"];
+   dataSource        = protocol_details["dataSource"];
+   expType           = protocol_details["expType"];
+   simulatedData     = false;
+   abde_channList.clear();
+   abde_ranges_percents.clear();
+   abde_rmsd.clear();
+   abde_menisc.clear();
+   abde_plots_filenames.clear();
+   abde_data_per_channel.clear();
+   velmwl_channList.clear();
+   velmwl_chan_species.clear();
+   velmwl_chan_guids.clear();
+   velmwl_chan_fname.clear();
+   velmwl_chan_selected_species.clear();
+   editing_time_velmwl.clear();
 
-  prot_details_at_report = protocol_details;
-  
-  QString full_runname = protocol_details[ "filename" ];
-  FullRunName_auto = runName + "-run" + runID;
-  if ( full_runname.contains(",") && full_runname.contains("IP") && full_runname.contains("RI") )
-    {
+   prot_details_at_report = protocol_details;
+
+   QString full_runname = protocol_details["filename"];
+   FullRunName_auto     = runName + "-run" + runID;
+   if ( full_runname.contains( "," ) && full_runname.contains( "IP" ) && full_runname.contains( "RI" ) )
+   {
       QString full_runname_edited  = full_runname.split(",")[0];
       full_runname_edited.chop(3);
       full_runname = full_runname_edited + " (combined RI+IP) ";
 
       FullRunName_auto += " (combined RI+IP) ";   //Captures protDev names...
-    }
-  
+   }
+
   //lb_hdr1 ->setText( QString( tr("Report for run: %1") ).arg(FileName) );
   lb_hdr1 ->setText( QString( tr("Report for run: %1") ).arg( FullRunName_auto ) );
   lb_hdr1->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
@@ -681,7 +699,11 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
 
   
   //Now, read protocol's 'reportMask' && reportItems masks && populate trees
-  read_protocol_and_reportMasks( );
+  if ( !read_protocol_and_reportMasks() )
+  {
+     report_load_refused();
+     return;
+  }
   progress_msg->setValue( 7 );
   qApp->processEvents();
 
@@ -765,7 +787,7 @@ void US_ReporterGMP::loadRun_auto ( QMap < QString, QString > & protocol_details
 
 
 //read eSign GMP record for assigned oper(s) && rev(s) && status
-QMap< QString, QString> US_ReporterGMP::read_autoflowGMPReportEsign_record( US_DB2* db )
+QMap<QString, QString> US_ReporterGMP::read_autoflowGMPReportEsign_record( IUS_DB2* db )
 {
   QMap< QString, QString> eSign_record;
   
@@ -886,16 +908,13 @@ void US_ReporterGMP::check_for_dropped_triples( void )
 //check for failed triples
 void US_ReporterGMP::check_failed_triples( void )
 {
+   auto db = US_DBProvider::open();
 
-  US_Passwd pw;
-  US_DB2    db( pw.getPasswd() );
-
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Could not connect to database \n" ) +  db.lastError() );
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
       return;
-    }
+   }
 
   QStringList tripleNames;
   
@@ -906,14 +925,14 @@ void US_ReporterGMP::check_failed_triples( void )
       QString requestID = analysisIDs_list[i];
       
       qDebug() << "GMP Report: RequestID: " << requestID;
-      
-      analysis_details = read_autoflowAnalysis_record( &db, requestID );
+
+      analysis_details = read_autoflowAnalysis_record( db.get(), requestID );
 
       if ( !analysis_details.size() )
 	{
-	  analysis_details = read_autoflowAnalysisHistory_record( &db, requestID );
-	  qDebug() << "GMP Report: analysis_details.size() FROM autoflowAnalysisHistory -- " << analysis_details.size();
-	}
+      analysis_details = read_autoflowAnalysisHistory_record( db.get(), requestID );
+      qDebug() << "GMP Report: analysis_details.size() FROM autoflowAnalysisHistory -- " << analysis_details.size();
+   }
       else
 	qDebug() << "GMP Report: analysis_details.size() FROM autoflowAnalysis -- " << analysis_details.size();
 
@@ -985,7 +1004,7 @@ void US_ReporterGMP::check_failed_triples( void )
 }
 
 // Read AutoflowAnalysisRecord
-QMap< QString, QString>  US_ReporterGMP::read_autoflowAnalysis_record( US_DB2* db, const QString& requestID )
+QMap<QString, QString> US_ReporterGMP::read_autoflowAnalysis_record( IUS_DB2* db, const QString& requestID )
 {
   QMap <QString, QString> analysis_details;
   
@@ -1026,13 +1045,12 @@ QMap< QString, QString>  US_ReporterGMP::read_autoflowAnalysis_record( US_DB2* d
 	}
     }
 
-  //qDebug() << "In reading autoflwoAnalysis record: json: " << analysis_details[ "status_json" ] ;
-  
+
   return analysis_details;
 }
 
 // Read AutoflowAnalysisHistory Record
-QMap< QString, QString>  US_ReporterGMP::read_autoflowAnalysisHistory_record( US_DB2* db, const QString& requestID )
+QMap<QString, QString> US_ReporterGMP::read_autoflowAnalysisHistory_record( IUS_DB2* db, const QString& requestID )
 {
   QMap <QString, QString> analysis_details;
   
@@ -1069,8 +1087,7 @@ QMap< QString, QString>  US_ReporterGMP::read_autoflowAnalysisHistory_record( US
 	}
     }
 
-  //qDebug() << "In reading autoflwoAnalysis record: json: " << analysis_details[ "status_json" ] ;
-  
+
   return analysis_details;
 }
 
@@ -1263,11 +1280,10 @@ void US_ReporterGMP::check_models ( int autoflowID )
 	  Array_of_tripleNames.push_back( tripleName );
 	}
     }
-      
-  US_Passwd   pw;
-  US_DB2* db = new US_DB2( pw.getPasswd() );
-    
-  if ( db->lastErrno() != US_DB2::OK )
+
+    auto db = US_DBProvider::open();
+
+    if ( db->lastErrno() != US_DB2::OK )
     {
       QApplication::restoreOverrideCursor();
       QMessageBox::information( this,
@@ -1360,8 +1376,7 @@ void US_ReporterGMP::check_models ( int autoflowID )
   //DEBUG
 
   //test
-  delete db;
-  
+    db.reset();
 }
 
 //Create QMap for shorter desctiption of triple's models (2DSA-IT, ...) to modelIDs, OR to modelGUIDs
@@ -1437,60 +1452,56 @@ QMap< QString, QString > US_ReporterGMP::parse_models_desc_json( QString modelDe
 //load GMP Rpeort from DB (.PDF)
 void US_ReporterGMP::load_gmp_report_db ( void )
 {
-  // //TESTING *************
-  // QFile fin( "/home/alexey/ultrascan/reports/SBird-DNA-EcoRI-101322-PD9-run1843_GMP_DB_bySysTar.tar.gz" );
-  // if ( ! fin.open( QIODevice::ReadOnly ) )
-  //  {
-  //    qDebug() << "cannot open file ";;
-  //    return;
-  //  }
-  // QByteArray blobData = fin.readAll();
-  // fin.close();
+   // //TESTING *************
+   // QFile fin( "/home/alexey/ultrascan/reports/SBird-DNA-EcoRI-101322-PD9-run1843_GMP_DB_bySysTar.tar.gz" );
+   // if ( ! fin.open( QIODevice::ReadOnly ) )
+   //  {
+   //    return;
+   //  }
+   // QByteArray blobData = fin.readAll();
+   // fin.close();
 
-  // qDebug() << "BlobData size -- " << blobData.size();
-  // return;
-  // //END TESTING *********
-  
-  US_Passwd pw;
-  US_DB2 db( pw.getPasswd() );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
-			    tr( "Could not connect to database \n" ) + db.lastError() );
+   // return;
+   // //END TESTING *********
+
+   auto db = US_DBProvider::open();
+
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
       return;
-    }
-  
-  list_all_gmp_reports_db( gmpReportsDBdata, &db );
+   }
 
-  QString pdtitle( tr( "Select GMP Report" ) );
-  QStringList hdrs;
-  int         prx;
-  
-  hdrs << "ID"
-       << "Run Name"
-    //<< "Protocol Name"
-       << "Created"
-       << "Filename (.pdf)";
-         
-  QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
+   list_all_gmp_reports_db( gmpReportsDBdata, db.get() );
 
-  pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -3 );
+   QString     pdtitle( tr( "Select GMP Report" ) );
+   QStringList hdrs;
+   int         prx;
 
-  QString gmpReport_id_selected("");
-  QString gmpReport_runname_selected("");
-  QString gmpReport_runname_selected_c("");
-  QString gmpReport_filename_pdf ("");
-  
-  if ( pdiag_autoflow_db->exec() == QDialog::Accepted )
-    {
+   hdrs << "ID"
+        << "Run Name"
+        //<< "Protocol Name"
+        << "Created"
+        << "Filename (.pdf)";
+
+   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
+
+   pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -3 );
+
+   QString gmpReport_id_selected( "" );
+   QString gmpReport_runname_selected( "" );
+   QString gmpReport_runname_selected_c( "" );
+   QString gmpReport_filename_pdf( "" );
+
+   if ( pdiag_autoflow_db->exec() == QDialog::Accepted )
+   {
       gmpReport_id_selected        = gmpReportsDBdata[ prx ][ 0 ];
       gmpReport_runname_selected_c = gmpReportsDBdata[ prx ][ 1 ];
       gmpReport_filename_pdf       = gmpReportsDBdata[ prx ][ 3 ];
 
       pb_view_report_db -> setEnabled( false );
       te_fpath_info_db  -> setText( "" );
-    }
+   }
   else
     return;
 
@@ -1519,25 +1530,23 @@ void US_ReporterGMP::load_gmp_report_db ( void )
   QString GMPReportfname = "GMP_Report_from_DB.tar";
   //QString GMPReportfname = "GMP_Report_from_DB.rar";
   QString GMPReportfpath = dirName + "/" + GMPReportfname;
-  
-  int db_read = db.readBlobFromDB( GMPReportfpath,
-				   "download_gmpReportData",
-				   gmpReport_id_selected.toInt() );
+
+  int     db_read = db->readBlobFromDB( GMPReportfpath, "download_gmpReportData", gmpReport_id_selected.toInt() );
 
   if ( db_read == US_DB2::DBERROR )
     {
-      QMessageBox::warning(this, "Error", "Error processing file:\n"
-			   + GMPReportfpath + "\n" + db.lastError() +
-			   "\n" + "Could not open file or no data \n");
+       QMessageBox::warning( this,
+                             "Error",
+                             "Error processing file:\n" + GMPReportfpath + "\n" + db->lastError() + "\n" +
+                                "Could not open file or no data \n" );
 
-      return;
+       return;
     }
   else if ( db_read != US_DB2::OK )
     {
-      QMessageBox::warning(this, "Error", "returned processing file:\n" +
-			   GMPReportfpath + "\n" + db.lastError() + "\n");
+       QMessageBox::warning( this, "Error", "returned processing file:\n" + GMPReportfpath + "\n" + db->lastError() + "\n" );
 
-      return;
+       return;
     }
   
   // <--- TESTING: tried .tar.gz - NOT compatible (even for different Linux distros...) ****
@@ -1585,7 +1594,7 @@ void US_ReporterGMP::load_gmp_report_db ( void )
 
 
 // Query autoflow (history) table for records
-int US_ReporterGMP::list_all_gmp_reports_db( QList< QStringList >& gmpReportsDBdata, US_DB2* db)
+int US_ReporterGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDBdata, IUS_DB2* db )
 {
   int nrecs        = 0;   
   gmpReportsDBdata.clear();
@@ -1706,7 +1715,11 @@ void US_ReporterGMP::load_gmp_run ( void )
   qDebug() << "aprofileguid: " << AProfileGUID;
 
   // Now, read protocol's 'reportMask' && reportItems masks && populate trees
-  read_protocol_and_reportMasks();
+  if ( !read_protocol_and_reportMasks() )
+  {
+     gmp_progress_hide();
+     return;
+  }
 
   if ( expType == "VELOCITY" )
   {
@@ -1873,10 +1886,9 @@ int US_ReporterGMP::list_all_autoflow_records( QList< QStringList >& autoflowdat
   autoflowdata.clear();
 
   QStringList qry;
-  
-  US_Passwd pw;
-  US_DB2* db = new US_DB2( pw.getPasswd() );
-  
+
+  auto        db = US_DBProvider::open();
+
   if ( db->lastErrno() != US_DB2::OK )
     {
       QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
@@ -1988,9 +2000,9 @@ int US_ReporterGMP::list_all_autoflow_records( QList< QStringList >& autoflowdat
     }
 
   //test
-  delete db;
-  
-  return nrecs;
+    db.reset();
+
+    return nrecs;
 }
 
 
@@ -1998,9 +2010,7 @@ int US_ReporterGMP::list_all_autoflow_records( QList< QStringList >& autoflowdat
 QMap< QString, QString>  US_ReporterGMP::read_autoflow_record( int autoflowID  )
 {
    // Check DB connection
-   US_Passwd pw;
-   QString masterpw = pw.getPasswd();
-   US_DB2* db = new US_DB2( masterpw );
+   auto                    db = US_DBProvider::open();
 
    QMap <QString, QString> protocol_details;
    
@@ -2057,57 +2067,72 @@ QMap< QString, QString>  US_ReporterGMP::read_autoflow_record( int autoflowID  )
 
 
    //test
-   delete db;
-   
-   return protocol_details;
+     db.reset();
+
+     return protocol_details;
+}
+
+// The automatic report stage has no button that loads the run again, so offer it here
+void US_ReporterGMP::report_load_refused()
+{
+   gmp_progress_hide();
+
+   QMessageBox msgBox( this );
+   msgBox.setIcon( QMessageBox::Information );
+   msgBox.setWindowTitle( tr( "Report Not Loaded" ) );
+   msgBox.setText( tr( "The run's protocol or analysis profile could not be loaded." ) );
+   msgBox.setInformativeText( tr( "Correct the problem and select Load Again." ) );
+   QPushButton* bRetry = msgBox.addButton( tr( "Load Again" ), QMessageBox::AcceptRole );
+   QPushButton* bClose = msgBox.addButton( tr( "Close" ), QMessageBox::RejectRole );
+   msgBox.setDefaultButton( bClose );
+   msgBox.setEscapeButton( bClose );
+   msgBox.exec();
+
+   if ( msgBox.clickedButton() == bRetry )
+   {
+      // After loadRun_auto has returned, so the retry does not run inside it
+      QMap<QString, QString> details = prot_details_at_report;
+      QTimer::singleShot( 0, this, [this, details]() mutable { loadRun_auto( details ); } );
+   }
 }
 
 //read protocol's rpeortMask
-void US_ReporterGMP::read_protocol_and_reportMasks( void )
+bool US_ReporterGMP::read_protocol_and_reportMasks( void )
 {
   //read protocol into US_RunProtocol structure:
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
-      return;
-    }
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     gmp_progress_hide();
+     QMessageBox::warning(
+        this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+     return false;
+  }
 
 
   //read protocol
   progress_msg->setValue( 2 );
   qApp->processEvents();
-  QString xmlstr( "" );
-  US_ProtocolUtil::read_record_auto( ProtocolName_auto, invID,  &xmlstr, NULL, &db );
-  QXmlStreamReader xmli( xmlstr );
-  currProto. fromXml( xmli );
+  US_RunProtocol protocol;
+  if ( !US_AnaProfileLoader::readProtocol( ProtocolName_auto, invID, *db, protocol ) )
+  {
+     gmp_progress_hide();
+     QMessageBox::warning( this, tr( "Analysis Profile" ), tr( "Could not read the run protocol." ) );
+     return false;
+  }
   progress_msg->setValue( 3 );
   qApp->processEvents();
-  
-  //Debug: protocol
-  qDebug() << "Protocols' details: -- "
-	   << currProto.investigator
-	   << currProto.runname
-	   << currProto.protoname
-	   << currProto.protoID
-	   << currProto.project
-	   << currProto.temperature
-	   << currProto.temeq_delay
-	   << currProto.exp_label;
 
   //read AProfile into US_AnaProfile structure
-  sdiag = new US_AnalysisProfileGui;
+  US_AnaProfileLoader::Options options;
 
   // Reflect the (slow) DB reading of reports/reportItems in the progress bar
   const int     stage_max   = progress_msg->maximum(); // 12 / 11 depending on load path
   const QString stage_dt    = tr( "Accessing run's protocol..." );
   bool          in_subrange = false;
 
-  sdiag->progress_cb = [this, stage_max, &in_subrange]( int done, int total, const QString& detail )
+  options.progress = [this, stage_max, &in_subrange]( int done, int total, const QString& detail )
   {
      if ( total <= 0 )
      {
@@ -2126,8 +2151,7 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
      qApp->processEvents();
   };
 
-  sdiag->inherit_protocol( &currProto );
-  sdiag->progress_cb = nullptr; // lambda captures a local: clear it
+  const US_AnaProfileLoader::Result loaded = US_AnaProfileLoader::load( protocol, db.get(), options );
 
   if ( in_subrange ) // restore the stage's own scale
   {
@@ -2137,9 +2161,17 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
   progress_msg->setValue( 4 );
   qApp->processEvents();
 
-  qDebug() << "After Inheriting Protocol -- ";
-  
-  currAProf              = sdiag->currProf;
+  if ( !loaded.loaded || !loaded.has_channels )
+  {
+     gmp_progress_hide(); // The reason is shown on its own
+  }
+  if ( !US_AnaProfileLoadGui::usable( this, loaded ) )
+  {
+     return false;
+  }
+
+  currProto                     = protocol;
+  currAProf                     = loaded.profile;
   currAProf.protoGUID    = currProto.protoGUID;
   currAProf.protoID      = currProto.protoID;
   currAProf.protoname    = currProto.protoname;
@@ -2216,7 +2248,7 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
 	   << reportGMP .pseudo3d_2dsait_mw_d;
 
   //autoflowIntensity
-  intensityRIMap = read_autoflowIntensity( intensityID, &db );
+  intensityRIMap = read_autoflowIntensity( intensityID, db.get() );
   progress_msg->setValue( 5 );
   qApp->processEvents();
   
@@ -2235,8 +2267,9 @@ void US_ReporterGMP::read_protocol_and_reportMasks( void )
 
   //read eSign record for opers, revs, apprs.
   eSign_details. clear();
-  eSign_details = read_autoflowGMPReportEsign_record( &db );
-    
+  eSign_details = read_autoflowGMPReportEsign_record( db.get() );
+
+  return true;
 }
 
 //combPlots parms
@@ -2276,7 +2309,7 @@ QMap< QString, QMap< QString, QString > > US_ReporterGMP::parse_comb_plots_json(
 }
 
 //read Intensity info
-QMap< QString, QString > US_ReporterGMP::read_autoflowIntensity( QString ID, US_DB2* db )
+QMap<QString, QString> US_ReporterGMP::read_autoflowIntensity( QString ID, IUS_DB2* db )
 {
   QString iJson;
   QMap< QString, QString > iMap;
@@ -2429,14 +2462,12 @@ void US_ReporterGMP::build_miscTree ( void )
   miscTree->resizeColumnToContents( 0 );
   miscTree->resizeColumnToContents( 1 );
 
-  // qDebug() << "misc Tree first time build ? " << first_time_misc_tree_build;
   // if ( first_time_misc_tree_build )
   //   {
-  //     qDebug() << "Resizing misc Tree: ";
   //     miscTree->setMinimumHeight( (miscTree->height())*0.6 );
   //     first_time_misc_tree_build = false;
   //   }
-  
+
   connect( miscTree, &QTreeWidget::itemChanged,
   	   this,    &US_ReporterGMP::changedItem );
 
@@ -2656,7 +2687,6 @@ void US_ReporterGMP::build_genTree ( void )
   genTree->resizeColumnToContents( 0 );
   genTree->resizeColumnToContents( 1 );
 
-  //qDebug() << "Build gen Tree: height -- " << genTree->height();
   qDebug() << "gen Tree first time build ? " << first_time_gen_tree_build;
   if ( first_time_gen_tree_build )
     {
@@ -2772,10 +2802,9 @@ bool US_ReporterGMP::read_velmwl_channels( void )
    velmwl_chan_fname.clear();
    velmwl_chan_selected_species.clear();
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
       qDebug() << "[VEL-MWL] DB connection failed -- no channels read.";
       return false;
@@ -2783,19 +2812,19 @@ bool US_ReporterGMP::read_velmwl_channels( void )
 
    QStringList qry;
    qry << "read_autoflowAnalysisVelMwl_record" << AutoflowID_auto;
-   db.query( qry );
+   db->query( qry );
 
-   if ( db.lastErrno() != US_DB2::OK || !db.next() )
+   if ( db->lastErrno() != US_DB2::OK || !db->next() )
    {
       qDebug() << "[VEL-MWL] no autoflowAnalysisVelMwl record for autoflowID" << AutoflowID_auto;
       return false;
    }
 
-   QJsonObject jobj = QJsonDocument::fromJson( db.value( 0 ).toString().toUtf8() ).object();
+   QJsonObject jobj = QJsonDocument::fromJson( db->value( 0 ).toString().toUtf8() ).object();
 
    // Species the user picked for the Integration Results (column 2): a channel
    // missing here (older run, or nothing recorded) means "show every species".
-   QJsonObject selobj = QJsonDocument::fromJson( db.value( 2 ).toString().toUtf8() ).object();
+   QJsonObject selobj = QJsonDocument::fromJson( db->value( 2 ).toString().toUtf8() ).object();
 
    QCollator   collator;
    collator.setNumericMode( true ); // S2 < S10
@@ -3010,7 +3039,6 @@ void US_ReporterGMP::build_perChanTree_abde ( void )
   perChanTree->resizeColumnToContents( 0 );
   perChanTree->resizeColumnToContents( 1 );
 
-  //qDebug() << "Build perChan Tree: height -- " << perChanTree->height();
   qDebug() << "perChan Tree first time build ? " << first_time_perChan_tree_build;
   if ( first_time_perChan_tree_build )
     {
@@ -3240,7 +3268,7 @@ void US_ReporterGMP::build_perChanTree ( void )
               if ( tripleMaskItemName.contains( "Plots" ) )
               {
                  tripleReportMasksPlotList.clear();
-                 tripleReportMasksPlotList << "Experiment-Simulation Velocity Data (noise corrected) "
+                 tripleReportMasksPlotList << "Experiment-Simulation Velocity Data (noise corrected)"
                                            << "Experiment-Simulation Residuals";
 
                  // << "Sedimentation Coefficient Distribution"
@@ -3472,7 +3500,6 @@ void US_ReporterGMP::build_perChanTree ( void )
   perChanTree->resizeColumnToContents( 0 );
   perChanTree->resizeColumnToContents( 1 );
 
-  //qDebug() << "Build perChan Tree: height -- " << perChanTree->height();
   qDebug() << "perChan Tree first time build ? " << first_time_perChan_tree_build;
   if ( first_time_perChan_tree_build )
     {
@@ -3681,9 +3708,15 @@ void US_ReporterGMP::reset_report_panel ( void )
 
   if ( !auto_mode )
     {
-      te_fpath_info    -> setText( "" );
-      le_loaded_run_db -> setText( "" );
-      te_fpath_info_db -> setText( "" );
+       pb_gen_report->setEnabled( false );
+       pb_view_report->setEnabled( false );
+       pb_select_all->setEnabled( false );
+       pb_unselect_all->setEnabled( false );
+       pb_expand_all->setEnabled( false );
+       pb_collapse_all->setEnabled( false );
+       te_fpath_info->setText( "" );
+       le_loaded_run_db->setText( "" );
+       te_fpath_info_db->setText( "" );
     }
       
   //cleaning genTree && it's objects
@@ -3936,7 +3969,17 @@ void US_ReporterGMP::generate_report( void )
   mkdir( US_Settings::reportDir(), subDirName );
   QStringList f_exts = QStringList() <<  "*.*"; 
   remove_files_by_mask( dirName, f_exts );
+  // The earlier report is gone; View Generated Report waits for this one.
+  pb_view_report->setEnabled( false );
+  // Only the interactive window has the report path field.
+  if ( te_fpath_info != nullptr )
+  {
+     te_fpath_info->clear();
+  }
   ///////////////////////////////////////////////////
+
+  report_aborted = false;
+  unsaved_plots.clear();
 
   int msg_range = currProto.rpSolut.nschan + 5;
 
@@ -4031,6 +4074,11 @@ void US_ReporterGMP::generate_report( void )
                 // Without its data, this triple's plots would show the last one's.
                 if ( !simulate_triple( currentTripleName, models_to_do[j] ) )
                 {
+                   if ( report_aborted )
+                   {
+                      report_generation_aborted();
+                      return;
+                   }
                    continue;
                 }
 
@@ -4143,6 +4191,11 @@ void US_ReporterGMP::generate_report( void )
                    // Without its data, this triple's plots would show the last one's.
                    if ( !simulate_triple( currentTripleName, models_to_do[j] ) )
                    {
+                      if ( report_aborted )
+                      {
+                         report_generation_aborted();
+                         return;
+                      }
                       continue;
                    }
 
@@ -4298,9 +4351,8 @@ void US_ReporterGMP::generate_report( void )
       qDebug() << "operRevToSignJsonObject -- "  << eSignStatusJson;
 
 
-      US_Passwd   pw;
-      US_DB2* db = new US_DB2( pw.getPasswd() );
-      
+      auto db = US_DBProvider::open();
+
       if ( db->lastErrno() != US_DB2::OK )
 	{
 	  QApplication::restoreOverrideCursor();
@@ -4356,6 +4408,9 @@ void US_ReporterGMP::generate_report( void )
    db->statusQuery( qry );
    /****/
 
+   // Done with the database: release the connection before the modal dialog below
+   db.reset();
+
    //Inform user of the PDF location
    QMessageBox msgBox_a;
    msgBox_a.setText( tr( "Report PDF Ready!" ) );
@@ -4366,11 +4421,18 @@ void US_ReporterGMP::generate_report( void )
           "Reviwer(s) of the current GMP report will be notified." )
          .arg( filePath ) );
 
+   if ( !unsaved_plots.isEmpty() )
+   {
+      msgBox_a.setInformativeText( msgBox_a.informativeText() + "\n\n" +
+                                   tr( "%n plot file(s) could not be written:", "", static_cast<int>( unsaved_plots.size() ) ) +
+                                   "\n" + unsaved_plots.mid( 0, 10 ).join( "\n" ) + ( unsaved_plots.size() > 10 ? "\n..." : "" ) );
+   }
+
    msgBox_a.setWindowTitle( tr( "Report Generation Complete" ) );
    QPushButton* Open = msgBox_a.addButton( tr( "View Report" ), QMessageBox::YesRole );
    //QPushButton *Cancel  = msgBox_a.addButton(tr("Ignore Data"), QMessageBox::RejectRole);
 
-   msgBox_a.setIcon( QMessageBox::Information );
+   msgBox_a.setIcon( unsaved_plots.isEmpty() ? QMessageBox::Information : QMessageBox::Warning );
    msgBox_a.exec();
 
    if ( msgBox_a.clickedButton() == Open )
@@ -4433,12 +4495,11 @@ int US_ReporterGMP::load_velmwl_models( const QString& chan_tag, QList<US_Model>
    models.clear();
    species.clear();
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      qDebug() << "[VEL-MWL] load models: DB connection failed:" << db.lastError();
+      qDebug() << "[VEL-MWL] load models: DB connection failed:" << db->lastError();
       return 0;
    }
 
@@ -4449,7 +4510,7 @@ int US_ReporterGMP::load_velmwl_models( const QString& chan_tag, QList<US_Model>
    {
       const QString guid = guids[ii].trimmed();
       US_Model      mdl;
-      int           rc = mdl.load( true, guid, &db );
+      int           rc = mdl.load( true, guid, db.get() );
 
       // load() does not check that the GUID was found: verify what came back
       if ( rc != US_DB2::OK || mdl.components.isEmpty() || mdl.modelGUID.compare( guid, Qt::CaseInsensitive ) != 0 )
@@ -4471,61 +4532,6 @@ QString US_ReporterGMP::html_header_velmwl( QString title, QString runName, QStr
    QString s = html_header_abde( title, runName, chanName );
    s.replace( "<h1>ABDE Analysis", "<h1>VELOCITY-MWL Analysis" );
    return s;
-}
-
-// Fraction (%) of a model's total signal concentration whose component values
-// of given type lie within [low,high] -- the same integration (and range units)
-// as used for the VELOCITY report; supported = false for unknown types
-static double velmwl_range_fraction( const US_Model& mdl, const QString& type, double low, double high, bool& supported )
-{
-   supported    = true;
-   double sum_c = 0.0;
-   double int_c = 0.0;
-
-   for ( int ii = 0; ii < mdl.components.size(); ++ii )
-   {
-      const US_Model::SimulationComponent& sc   = mdl.components[ii];
-      double                               conc = sc.signal_concentration;
-      sum_c += conc;
-
-      double v, lo, hi;
-      if ( type == "s" )
-      {
-         v  = sc.s;
-         lo = low * 1.0e-13;
-         hi = high * 1.0e-13;
-      }
-      else if ( type == "D" )
-      {
-         v  = sc.D;
-         lo = low * 1.0e-7;
-         hi = high * 1.0e-7;
-      }
-      else if ( type == "f/f0" )
-      {
-         v  = sc.f_f0;
-         lo = low;
-         hi = high;
-      }
-      else if ( type == "MW" )
-      {
-         v  = sc.mw;
-         lo = low * 1.0e3;
-         hi = high * 1.0e3;
-      } // kDa -> Da
-      else
-      {
-         supported = false;
-         return 0.0;
-      }
-
-      if ( v >= lo && v <= hi )
-      {
-         int_c += conc;
-      }
-   }
-
-   return ( sum_c > 0.0 ) ? ( int_c / sum_c ) * 100.0 : 0.0;
 }
 
 // VELOCITY-MWL: timestamps, species (models) used, analysis settings,
@@ -4654,17 +4660,19 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
             double                   high       = curr_item.range_high;
             QString                  range      = "[" + QString::number( low ) + " - " + QString::number( high ) + "]";
 
-            bool                     supported;
-            double                   frac_tot_m = velmwl_range_fraction( models[im], type, low, high, supported );
+            // The fraction and pass/fail (US_Calc "velmwl_report_item")
+            const US_Calc::Gmp::VelMwlItemResult item_result = US_Calc::Gmp::evaluate_velmwl_item(
+               models[im].calc_model(), { type, curr_item.method, low, high, frac_tot_r, tol_r } );
 
-            if ( !supported )
+            if ( !item_result.supported )
             {
                mstr_sp += table_row(
                   type, range, tr( "n/a" ) + " (" + QString::number( frac_tot_r ) + "%)", QString::number( tol_r ), tr( "n/a" ) );
                continue;
             }
 
-            QString passed = ( qAbs( frac_tot_m - frac_tot_r ) <= tol_r ) ? "YES" : "NO";
+            double  frac_tot_m = item_result.fraction_percent;
+            QString passed     = item_result.passed ? "YES" : "NO";
 
             mstr_sp += table_row( type,
                                   range,
@@ -4915,11 +4923,7 @@ void US_ReporterGMP::get_abde_percents( QMap< QString, QMap < QString, QMap < QS
 
 void US_ReporterGMP::get_abde_data_per_channel(QMap< QString, QMap < QString, QVector<QVector<double>> > >& data_per_chan)
 {
-  abde_data_per_channel = data_per_chan;
-
-  // qDebug() << "Passed data_for_chan 2A: xvalues -- "   << abde_data_per_channel["2A"]["xvalues"];
-  // qDebug() << "Passed data_for_chan 2A: yvaluesN -- "  << abde_data_per_channel["2A"]["yvaluesN"];
-  // qDebug() << "Passed data_for_chan 2A: integralN -- " << abde_data_per_channel["2A"]["integralN"];
+   abde_data_per_channel = data_per_chan;
 }
 
 void US_ReporterGMP::get_abde_selected_signals( QMap< QString, QStringList >& selected_signals_p )
@@ -4932,10 +4936,9 @@ void US_ReporterGMP::get_abde_selected_signals( QMap< QString, QStringList >& se
 QMap< QString, QString> US_ReporterGMP::read_autoflowGMPReportEsign_record( QString aID)
 {
   QMap< QString, QString> eSign_record;
-  
-  US_Passwd pw;
-  US_DB2* db = new US_DB2( pw.getPasswd() );
-  
+
+  auto                    db = US_DBProvider::open();
+
   if ( db->lastErrno() != US_DB2::OK )
     {
       QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
@@ -4977,9 +4980,9 @@ QMap< QString, QString> US_ReporterGMP::read_autoflowGMPReportEsign_record( QStr
 
 
   //test
-  delete db;
-  
-  return eSign_record;
+    db.reset();
+
+    return eSign_record;
 }
 
 //form a string of opers/revs out of jsonDoc
@@ -5000,17 +5003,14 @@ void US_ReporterGMP::get_assigned_oper_revs( QJsonDocument jsonDoc, QStringList&
 // Scan database for models associated with run sets
 QStringList  US_ReporterGMP::scan_dbase_models( QStringList runIDs )
 {
-   QStringList   wDescrs;
-  
-   US_Passwd   pw;
-   US_DB2      db( pw.getPasswd() );
+   QStringList wDescrs;
 
-   if ( db.lastErrno() != US_DB2::OK )
+   auto        db = US_DBProvider::open();
+
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      QMessageBox::information( this,
-         tr( "DB Connection Problem" ),
-         tr( "There was an error connecting to the database:\n" )
-         + db.lastError() );
+      QMessageBox::information(
+         this, tr( "DB Connection Problem" ), tr( "There was an error connecting to the database:\n" ) + db->lastError() );
       return wDescrs;
    }
 
@@ -5029,14 +5029,14 @@ DbgLv(1) << "ScMd: UNASSGN: no-UNASSIGNED" << no_una;
    // First accumulate model information for UNASSIGNED models
    query.clear();
    query << "get_model_desc_by_editID" << QString::number( invID ) << "1";
-   db.query( query );
+   db->query( query );
 
-   while ( db.next() )
+   while ( db->next() )
    {
-      QString mdlid    = db.value( 0 ).toString();
-      QString mdlGid   = db.value( 1 ).toString();
-      QString mdesc    = db.value( 2 ).toString();
-      QString edtid    = db.value( 6 ).toString();
+      QString mdlid    = db->value( 0 ).toString();
+      QString mdlGid   = db->value( 1 ).toString();
+      QString mdesc    = db->value( 2 ).toString();
+      QString edtid    = db->value( 6 ).toString();
       int     kk       = mdesc.lastIndexOf( ".model" );
       mdesc            = ( kk < 1 ) ? mdesc : mdesc.left( kk );
       QString mrunid   = mdesc.section( ".", -3, -3 );
@@ -5060,14 +5060,14 @@ DbgLv(1) << "ScMd: runid UNASGN editId 1   nmodel" << nmodel;
       QString runid    = runIDs[ rr ];
       query.clear();
       query << "get_model_desc_by_runID" << QString::number( invID ) << runid;
-      db.query( query );
+      db->query( query );
 
-      while( db.next() )
+      while ( db->next() )
       {
-         QString mdlid    = db.value( 0 ).toString();
-         QString mdlGid   = db.value( 1 ).toString();
-         QString mdesc    = db.value( 2 ).toString();
-         QString edtid    = db.value( 6 ).toString();
+         QString mdlid    = db->value( 0 ).toString();
+         QString mdlGid   = db->value( 1 ).toString();
+         QString mdesc    = db->value( 2 ).toString();
+         QString edtid    = db->value( 6 ).toString();
          int     kk       = mdesc.lastIndexOf( ".model" );
          mdesc            = ( kk < 1 ) ? mdesc : mdesc.left( kk );
          mmIDs   << mdlid;
@@ -5082,14 +5082,14 @@ DbgLv(1) << "ScMd: runid" << runid << "nmodel" << nmodel;
       QString grunid   = "Global-" + runid + "%";
       query.clear();
       query << "get_model_desc_by_runID" << QString::number( invID ) << grunid;
-      db.query( query );
+      db->query( query );
 
-      while( db.next() )
+      while ( db->next() )
       {
-         QString mdlid    = db.value( 0 ).toString();
-         QString mdlGid   = db.value( 1 ).toString();
-         QString mdesc    = db.value( 2 ).toString();
-         QString edtid    = db.value( 6 ).toString();
+         QString mdlid    = db->value( 0 ).toString();
+         QString mdlGid   = db->value( 1 ).toString();
+         QString mdesc    = db->value( 2 ).toString();
+         QString edtid    = db->value( 6 ).toString();
          int     kk       = mdesc.lastIndexOf( ".model" );
          mdesc            = ( kk < 1 ) ? mdesc : mdesc.left( kk );
          mmIDs   << mdlid;
@@ -5105,16 +5105,16 @@ DbgLv(1) << "ScMd:scan time(1)" << timer.elapsed();
    // Accumulate model information for "Global-" UNASSIGNED models
    query.clear();
    query << "get_model_desc_by_runID" << QString::number( invID ) << "Global-%";
-   db.query( query );
+   db->query( query );
 
-   while ( db.next() )
+   while ( db->next() )
    {
-      QString mdlid    = db.value( 0 ).toString();
+      QString mdlid = db->value( 0 ).toString();
       if ( mmIDs.contains( mdlid ) )
          continue;
 
-      QString mdlGid   = db.value( 1 ).toString();
-      QString mdesc    = db.value( 2 ).toString();
+      QString mdlGid   = db->value( 1 ).toString();
+      QString mdesc    = db->value( 2 ).toString();
       int     kk       = mdesc.lastIndexOf( ".model" );
       mdesc            = ( kk < 1 ) ? mdesc : mdesc.left( kk );
       mmIDs   << mdlid;
@@ -5127,13 +5127,15 @@ DbgLv(1) << "ScMd: runid glob% UNASGN editId 1   nmodel" << nmodel;
 
    query.clear();
    query << "count_models" << QString::number( invID );
-   ntmodel  = db.functionQuery( query );
-DbgLv(1) << "ScMd: ntmodel" << ntmodel << "nmodel" << nmodel;
-DbgLv(1) << "ScMd:scan time(2)" << timer.elapsed();
-int m=nmodel-1;
-if ( m>1 ) {
-DbgLv(1) << "ScMd: 0: id,gid,eid,desc" << mmIDs[0] << mmGUIDs[0] << meIDs[0] << mmDescs[0];
-DbgLv(1) << "ScMd: m: id,gid,eid,desc" << mmIDs[m] << mmGUIDs[m] << meIDs[m] << mmDescs[m]; }
+   ntmodel = db->functionQuery( query );
+   DbgLv( 1 ) << "ScMd: ntmodel" << ntmodel << "nmodel" << nmodel;
+   DbgLv( 1 ) << "ScMd:scan time(2)" << timer.elapsed();
+   int m = nmodel - 1;
+   if ( m > 1 )
+   {
+      DbgLv( 1 ) << "ScMd: 0: id,gid,eid,desc" << mmIDs[0] << mmGUIDs[0] << meIDs[0] << mmDescs[0];
+      DbgLv( 1 ) << "ScMd: m: id,gid,eid,desc" << mmIDs[m] << mmGUIDs[m] << meIDs[m] << mmDescs[m];
+   }
 
    // Scan all saved models from the end back, saving any
    //   cell description by edit ID
@@ -5147,9 +5149,9 @@ DbgLv(1) << "ScMd: m: id,gid,eid,desc" << mmIDs[m] << mmGUIDs[m] << meIDs[m] << 
       QString mdlid    = mmIDs[ mm ];
       query.clear();
       query << "get_model_info" << mdlid;
-      db.query( query );
-      db.next();
-      QString mxml     = db.value( 2 ).toString();
+      db->query( query );
+      db->next();
+      QString mxml     = db->value( 2 ).toString();
       int     kk       = mxml.indexOf( "dataDescrip=" );
 DbgLv(1) << "ScMd: mm kk medtid" << mm << kk << medtid;
 
@@ -5186,6 +5188,40 @@ DbgLv(1) << "ScMd:scan time(3)" << timer.elapsed();
 }
 
 //simulate triple
+// Tell the user an aborted simulation stopped the report, and let them generate it
+// again. In AUTO mode the Generate Report button is hidden, so the message offers
+// the retry itself.
+void US_ReporterGMP::report_generation_aborted()
+{
+   gmp_progress_hide();
+   QApplication::restoreOverrideCursor();
+   pb_gen_report->setEnabled( true );
+
+   QMessageBox msgBox( this );
+   msgBox.setIcon( QMessageBox::Information );
+   msgBox.setWindowTitle( tr( "Report Generation Aborted" ) );
+   msgBox.setText( tr( "The simulation was aborted, so no report was written." ) );
+   QPushButton* bRetry = nullptr;
+   if ( auto_mode )
+   {
+      msgBox.setInformativeText( tr( "Select Generate Again to start the report over." ) );
+      bRetry = msgBox.addButton( tr( "Generate Again" ), QMessageBox::AcceptRole );
+      msgBox.addButton( tr( "Close" ), QMessageBox::RejectRole );
+   }
+   else
+   {
+      msgBox.setInformativeText( tr( "Select Generate Report to start the report over." ) );
+      msgBox.addButton( QMessageBox::Ok );
+   }
+   msgBox.exec();
+
+   if ( bRetry != nullptr && msgBox.clickedButton() == bRetry )
+   {
+      // After generate_report has returned, so the retry does not run inside it.
+      QTimer::singleShot( 0, this, &US_ReporterGMP::generate_report );
+   }
+}
+
 bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_model )
 {
    // Show msg while data downloaded and simulated
@@ -5274,8 +5310,7 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   QString tmst_fpath = US_Settings::resultDir() + "/" + FileName_parsed + "/"
     + FileName_parsed + ".time_state.tmst";
 
-  US_Passwd   pw;
-  US_DB2*     dbP    = new US_DB2( pw.getPasswd() );
+  auto        dbP = US_DBProvider::open();
   QStringList query;
   QString     expID;
   int         idExp  = 0;
@@ -5288,15 +5323,15 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
     {
       dbP->next();
       idExp              = dbP->value( 1 ).toInt();
-      US_SimulationParameters::speedstepsFromDB( dbP, idExp, speed_steps );
+      US_SimulationParameters::speedstepsFromDB( dbP.get(), idExp, speed_steps );
     }
   
   // Check out whether we need to read TimeState from the DB
-  bool newfile       = US_TimeState::dbSyncToLF( dbP, tmst_fpath, idExp );
+    bool      newfile = US_TimeState::dbSyncToLF( dbP.get(), tmst_fpath, idExp );
 
-  //Get speed info
-  QFileInfo check_file( tmst_fpath );
-  if ( check_file.exists()  &&  check_file.isFile() )
+    //Get speed info
+    QFileInfo check_file( tmst_fpath );
+    if ( check_file.exists() && check_file.isFile() )
     {  // Get speed_steps from an existing timestate file
       simparams.simSpeedsFromTimeState( tmst_fpath );
       simparams.speedstepsFromSSprof();
@@ -5322,27 +5357,7 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
 	}
       //*DEBUG*
 
-      int kstep      = speed_steps.count();
-      int kscan      = speed_steps[ 0 ].scans;
-      for ( int jj = 0; jj < simparams.speed_step.count(); jj++ )
-	{
-	  if ( jj < kstep )
-	    {
-	      kscan          = speed_steps[ jj ].scans;
-	      speed_steps[ jj ] = simparams.speed_step[ jj ];
-	    }
-	  else
-            speed_steps << simparams.speed_step[ jj ];
-	  
-	  speed_steps[ jj ].scans = kscan;
-	  simparams.speed_step[ jj ].scans = kscan;
-	  qDebug() << "LD:    (s) tf tl wf wl scns"
-		   << speed_steps[jj].time_first
-		   << speed_steps[jj].time_last
-		   << speed_steps[jj].w2t_first
-		   << speed_steps[jj].w2t_last
-		   << speed_steps[jj].scans;
-	}
+   US_SimulationParameters::mergeTimeStateSteps( speed_steps, simparams.speed_step );
     }
   progress_msg->setValue( 2 );
   qApp->processEvents();
@@ -5369,14 +5384,13 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   bool    bufvl = false;
   QString errmsg;
   qDebug() << "Fem:Upd: (0)svbar" << svbar;
-  
-  bufvl = US_SolutionVals::values( dbP, edata, solID, svbar, bdens,
-				   bvisc, bcomp, bmanu, errmsg );
+
+  bufvl                    = US_SolutionVals::values( dbP.get(), edata, solID, svbar, bdens, bvisc, bcomp, bmanu, errmsg );
   // Read the solution; when that fails, use the default vbar, which later vbar calculations
   // also use for the cleared solution, since it has no analytes
   const auto read_solution = [&]( bool fromDb )
   {
-     const int     solstat = fromDb ? solution_rec.readFromDB( solID.toInt(), dbP ) : solution_rec.readFromDisk( solID );
+     const int     solstat = fromDb ? solution_rec.readFromDB( solID.toInt(), dbP.get() ) : solution_rec.readFromDisk( solID );
      const QString solerr  = fromDb ? dbP->lastError() : tr( "the solution file could not be read" );
      if ( solstat != IUS_DB2::OK )
      {
@@ -5406,11 +5420,11 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
 	  QMessageBox::warning( this, tr( "Solution/Buffer Fetch" ),
 				tr( "Empty solution ID value!" ) );
 	}
-      
-      else if ( solID.length() < 36  &&  dbP != NULL )
-      {
-         read_solution( true );
-      }
+
+   else if ( solID.length() < 36 && dbP.get() != NULL )
+   {
+      read_solution( true );
+   }
 
       else
       {
@@ -5433,7 +5447,7 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
 
 
   //test
-  delete dbP;
+  dbP.reset();
 
   // Calculate basic parameters for other functions [ from us_fematch's ::update()-> data_plot() ]
   double avgTemp     = edata->average_temperature();
@@ -5445,11 +5459,15 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   solution.vbar      = US_Math2::calcCommonVbar( solution_rec, avgTemp );
   
   US_Math2::data_correction( avgTemp, solution );
-  
+
 
   //Load Model (latest ) && noise(s)
-  loadModel( triple_info_map  );
-  
+  // A model that cannot be used skips this triple and model, as missing data does
+  if ( !loadModel( triple_info_map ) )
+  {
+     return false;
+  }
+
   // triple_info_map[ "stage_name" ] = QString("2DSA-IT");
   // if ( !loadModel( triple_info_map  ) && !model_exists )
   //   {
@@ -5459,7 +5477,6 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   // 	  triple_info_map[ "stage_name" ] = QString("2DSA");
   // 	  if ( !loadModel( triple_info_map  ) && !model_exists )
   // 	    {
-  // 	      qDebug() << "In loadModel(): No models (2DSA-IT, 2DSA-FM, 2DSA) found for triple -- " << triple_info_map[ "triple_name" ];
 
   // 	      QMessageBox::critical( this, tr( "No Model Found" ),
   // 				     QString( tr( "In loadModel(): No models (2DSA-IT, 2DSA-FM, 2DSA) found for triple %1" ))
@@ -5474,44 +5491,17 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   qApp->processEvents();
 
   //Simulate Model
-  simulateModel( triple_info_map );
+  if ( !simulateModel( triple_info_map ) )
+  {
+     report_aborted = true;
+     return false;
+  }
 
   // Dialog stays up (next triple/model, combined plots, PDF...)
   qApp->processEvents();
 
   return true;
-
-  /*
-  // Show plot
-  resplotd = new US_ResidPlotFem( this, true );
-  //resplotd->setWindowFlags( Qt::Dialog | Qt::WindowTitleHint | Qt::WindowMinimizeButtonHint);
-  resplotd->setWindowModality(Qt::ApplicationModal);
-  resplotd->show();
-  */
 }
-
-// public function to get pointer to edit data
-US_DataIO::EditedData*      US_ReporterGMP::rg_editdata() { return edata;     }
-
-// public function to get pointer to list of excluded scans
-QList< int >*               US_ReporterGMP::rg_excllist() { return &excludedScans;}
-
-// public function to get pointer to sim data
-US_DataIO::RawData*         US_ReporterGMP::rg_simdata()  { return sdata;     }
-
-// public function to get pointer to load model
-US_Model*                   US_ReporterGMP::rg_model()    { return &model;    }
-
-// public function to get pointer to TI noise
-US_Noise*                   US_ReporterGMP::rg_ti_noise() { return &ti_noise; }
-
-// public function to get pointer to RI noise
-US_Noise*                   US_ReporterGMP::rg_ri_noise() { return &ri_noise; }
-
-// public function to get pointer to resid bitmap diag
-QPointer< US_ResidsBitmap > US_ReporterGMP::rg_resbmap()  { return rbmapd;    }
-
-QString  US_ReporterGMP::rg_tripleInfo()  { return tripleInfo;    }
 
 
 //Load rawData/editedData
@@ -5527,12 +5517,11 @@ bool US_ReporterGMP::loadData( QMap < QString, QString > & triple_information )
       return false;
    };
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      return fail( tr( "There was an error connecting to the database:\n" ) + db.lastError() );
+      return fail( tr( "There was an error connecting to the database:\n" ) + db->lastError() );
    }
 
    const QString tripleName      = triple_information["triple_name"];
@@ -5545,7 +5534,7 @@ bool US_ReporterGMP::loadData( QMap < QString, QString > & triple_information )
    int       editedDataID = -1;
    QString   editUpdated;
    QString   error;
-   const int status = US_EditedDataLoaders::loadReporter( &db,
+   const int status = US_EditedDataLoaders::loadReporter( db.get(),
                                                           tripleName,
                                                           runID,
                                                           requestedEditID,
@@ -5571,11 +5560,10 @@ bool US_ReporterGMP::loadData( QMap < QString, QString > & triple_information )
 //Load rawData/editedData
 bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 {
-  US_Passwd   pw;
-  US_DB2* db = new US_DB2( pw.getPasswd() );
-    
-  if ( db->lastErrno() != US_DB2::OK )
-    {
+   auto db = US_DBProvider::open();
+
+   if ( db->lastErrno() != US_DB2::OK )
+   {
       QApplication::restoreOverrideCursor();
       QMessageBox::information( this,
 				tr( "DB Connection Problem" ),
@@ -5583,15 +5571,14 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 				+ db->lastError() );
       
       return false;
-    }
+   }
 
   // //first, get ModelIDs corresponding to editedDataID AND triple_stage && select latest one
   // QStringList query;
   // query << "get_modelDescsIDs" << triple_information[ "eID" ];
   // db->query( query );
-  
-  // qDebug() << "In loadModel() Query: " << query;
-  
+
+
   // int latest_update_time = 1e100;
   // int mID=0;
 
@@ -5621,8 +5608,7 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
   // 		      latest_update_time = time_to_now;
   // 		      //qDebug() << "Edited profile MAX, NOW, DATE, sec-to-now -- " << latest_update_time << now << date << date.secsTo(now);
 
-  // 		      qDebug() << "Model 2DSA: ID, desc, timetonow -- " << modelID << description << time_to_now;
-		  		      
+
   // 		      mID       = modelID;
   // 		    }
   // 		}
@@ -5634,9 +5620,8 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
   // 		{
   // 		  latest_update_time = time_to_now;
   // 		  //qDebug() << "Edited profile MAX, NOW, DATE, sec-to-now -- " << latest_update_time << now << date << date.secsTo(now);
-		  
-  // 		  qDebug() << "Model NON-2DSA: ID, desc, timetonow -- " << modelID << description << time_to_now;
-		  
+
+
   // 		  mID       = modelID;
   // 		}
   // 	    }
@@ -5660,16 +5645,37 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
   //   }
 
 
-  int mID = Triple_to_ModelsDesc[ triple_information[ "triple_name" ] ] [ triple_information[ "stage_name" ] ].toInt();
-  
+    const QString triple = triple_information.value( "triple_name" );
+    const QString stage  = triple_information.value( "stage_name" );
+    const int     mID    = Triple_to_ModelsDesc.value( triple ).value( stage ).toInt();
+
+    // The report says why the triple and model are missing, without a message
+    // box that would stop an unattended report
+    auto          skipped = [this]( const QString& reason )
+    {
+       qWarning().noquote() << "US_ReporterGMP:" << reason;
+       html_assembled += "<p class=\"pagebreak \">\n";
+       html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
+    };
+    if ( mID <= 0 )
+    {
+       skipped( tr( "No model was found for %1 (%2)." ).arg( triple, stage ) );
+       return false;
+    }
+
   int  rc      = 0;
   qDebug() << "ModelID to retrieve for triple, stage: -- "
 	   << triple_information[ "triple_name" ]
 	   << triple_information[ "stage_name" ]
 	   << mID;
-  
-  rc   = model.load( QString::number( mID ), db );
+
+  rc = model.load( QString::number( mID ), db.get() );
   qDebug() << "LdM:  model load rc" << rc;
+  if ( rc != US_DB2::OK )
+  {
+     skipped( tr( "Could not load model %1 for %2 (%3)." ).arg( mID ).arg( triple, stage ) );
+     return false;
+  }
   qApp->processEvents();
 
   //EditDataUpdated for the model:
@@ -5682,14 +5688,13 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 		   model.description.contains( "_mcN" ) );
   qDebug() << "post-Load mC" << model.monteCarlo << "is_dmga_mc" << is_dmga_mc
 	   << "description" << model.description;
-  
-  if ( model.components.size() == 0 )
-    {
-      QMessageBox::critical( this, tr( "Empty Model" ),
-			     tr( "Loaded model has ZERO components!" ) );
-      return false;
-    }
-  
+
+  if ( model.components.isEmpty() )
+  {
+     skipped( tr( "Model %1 for %2 (%3) has no components." ).arg( mID ).arg( triple, stage ) );
+     return false;
+  }
+
   ti_noise.count = 0;
   ri_noise.count = 0;
   ti_noise.values.clear();
@@ -5702,878 +5707,106 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
   qApp->processEvents();
 
   //test:
-  delete db;
-  
+  db.reset();
+
   loadNoises( triple_information );
   
   return true;
 }
 
-//Load Noises
-bool US_ReporterGMP::loadNoises( QMap < QString, QString > & triple_information )
+// Load the noise of the model, as autoflow analysis and the GMP reporter choose it
+bool US_ReporterGMP::loadNoises( const QMap<QString, QString>& triple_information )
 {
-  US_Passwd   pw;
-  US_DB2* db = new US_DB2( pw.getPasswd() );
-    
-  if ( db->lastErrno() != US_DB2::OK )
-    {
-      QApplication::restoreOverrideCursor();
-      QMessageBox::information( this,
-				tr( "DB Connection Problem" ),
-				tr( "There was an error connecting to the database:\n" )
-				+ db->lastError() );
-      
-      return false;
-    }
-
-  // get noiseIDs, types & lastUpd by modelID
-  QStringList query;
-  query << "get_noiseTypesIDs" << triple_information[ "mID" ];
-  db->query( query );
-  
-  qDebug() << "In loadNoises() Query: " << query;
-
-  int latest_update_time_ti = 1e100;
-  int latest_update_time_ri = 1e100;
-  int nID_ti=0;
-  int nID_ri=0;
-  
-  while ( db->next() )
-    {
-      int       noiseID        = db->value( 0 ).toInt();
-      QString   noiseType      = db->value( 1 ).toString();
-      //QString  date                = US_Util::toUTCDatetimeText( db->value( 2 ).toDateTime().toString( "yyyy/MM/dd HH:mm" ), true );
-      QDateTime date          = db->value( 2 ).toDateTime();
-
-      QDateTime now = QDateTime::currentDateTime();
-
-      qDebug() << "Noises: noiseID, noiseType, date -- " << noiseID << noiseType << date; 
-      
-      if ( noiseType.contains( "ti_" ) ) 
-	{
-	  int time_to_now = date.secsTo(now);
-	  if ( time_to_now < latest_update_time_ti )
-	    {
-	      latest_update_time_ti = time_to_now;
-	      	      
-	      nID_ti       = noiseID;
-	    }
-	}
-      if ( noiseType.contains( "ri_" ) ) 
-	{
-	  int time_to_now = date.secsTo(now);
-	  if ( time_to_now < latest_update_time_ri )
-	    {
-	      latest_update_time_ri = time_to_now;
-	      	      
-	      nID_ri       = noiseID;
-	    }
-	}
-    }
-
-  
-  
-  //ALEXEY: treat the case when model (like -MC does not possess its own noises -- use latest available noises for prior model like -IT  )
-  //int US_LoadableNoise::count_noise() in ../../gui/us_loadable_noise.cpp
-  //void US_FeMatch::load_noise( ) in us_fematch.cpp
-  if ( !nID_ti && !nID_ri ) 
-    loadNoises_whenAbsent();
-  
-  //creare US_noise objects
-  if ( nID_ti )
-    {
-      ti_noise.load( QString::number( nID_ti ), db );
-      qDebug() << "loadNoises() NORMAL: ti_noise created: ID -- " << nID_ti;
-    }
-  if ( nID_ri )
-    {
-      ri_noise.load( QString::number( nID_ri ), db );
-      qDebug() << "loadNoises() NORMAL: ri_noise created: ID -- " << nID_ri;
-    }
-  
-  // noise loaded:  insure that counts jive with data
-  int ntinois = ti_noise.values.size();
-  int nrinois = ri_noise.values.size();
-  int nscans  = edata->scanCount();
-  int npoints = edata->pointCount();
-  int npadded = 0;
-
-
-  qDebug() << "ti_noise.count, ri_noise.count: " <<  ti_noise.count << ri_noise.count;
-  qDebug() << "ti_noise.values.size(), ri_noise.values.size(): " << ti_noise.values.size() << ri_noise.values.size();
-  
-  if ( ntinois > 0  &&  ntinois < npoints )
-    {  // pad out ti noise values to radius count
-      int jj      = ntinois;
-      while ( jj++ < npoints )
-	ti_noise.values << 0.0;
-      ti_noise.count = ti_noise.values.size();
-      npadded++;
-    }
-  
-  if ( nrinois > 0  &&  nrinois < nscans )
-    {  // pad out ri noise values to scan count
-      int jj      = nrinois;
-      while ( jj++ < nscans )
-	ri_noise.values << 0.0;
-      ri_noise.count = ri_noise.values.size();
-      npadded++;
-    }
-  
-  if ( npadded  > 0 )
-      {  // let user know that padding occurred
-	QString pmsg;
-	
-	if ( npadded == 1 )
-	  pmsg = tr( "The noise file was padded out with zeroes\n"
-		     "in order to match the data range." );
-	else
-	  pmsg = tr( "The noise files were padded out with zeroes\n"
-		     "in order to match the data ranges." );
-	
-	QMessageBox::information( this, tr( "Noise Padded Out" ), pmsg );
-      }
-
-  //test:
-  delete db;
-  return true;
-}
-
-//Load Noises when absent for the model loaded (like -MC models)
-void US_ReporterGMP::loadNoises_whenAbsent( )
-{
-   QStringList mieGUIDs;  // list of GUIDs of models-in-edit
-   QStringList nieGUIDs;  // list of GUIDS:type:index of noises-in-edit
-   QString     editGUID  = edata->editGUID;         // loaded edit GUID
-   QString     modelGUID = model.modelGUID;         // loaded model GUID
-   
-   int noisdf  = US_Settings::noise_dialog();
-   int nenois  = count_noise_auto( edata, &model, mieGUIDs, nieGUIDs );
-
-   qDebug() << "load_noise_whenAbsent(): mieGUIDs, nieGUIDs, editGUID, modelGUID -- " <<  mieGUIDs << nieGUIDs << editGUID << modelGUID;
-   qDebug() << "load_noise_whenAbsent(): noisdf, nenois -- " << noisdf << nenois;
-
-   if ( nenois > 0 )
-   {  // There is/are noise(s):  ask user if she wants to load
-      US_Passwd pw;
-      US_DB2* dbP  = new US_DB2( pw.getPasswd() );
-
-      if ( nenois > 1  &&  noisdf == 0 )
-      {  // Noise exists and noise-dialog flag set to "Auto-load"
-         QString descn = nieGUIDs.at( 0 );
-         QString noiID = descn.section( ":", 0, 0 );
-         QString typen = descn.section( ":", 1, 1 );
-         QString mdlx1 = descn.section( ":", 2, 2 );
-
-         if ( typen == "ti" )
-	   {
-	     ti_noise.load( true, noiID, dbP );
-	     qDebug() << "load_noise_whenAbsent(): ti_noise created: ID -- " << noiID;
-	     qDebug() << "load_noise_whenAbsent(): ti_noise.count: -- " << ti_noise.count;
-	   }
-         else
-	   {
-	     ri_noise.load( true, noiID, dbP );
-	     qDebug() << "load_noise_whenAbsent(): ri_noise created: ID -- " << noiID;
-	     qDebug() << "load_noise_whenAbsent(): ri_noise.count: -- " << ri_noise.count;
-	   }
-	 
-         descn         = nieGUIDs.at( 1 );
-         QString mdlx2 = descn.section( ":", 2, 2 );
-         int kenois    = ( mdlx1 == mdlx2 ) ? 2 : 1;
-         if ( kenois == 2 )
-         {  // Second noise from same model:  g/et it, too
-            noiID         = descn.section( ":", 0, 0 );
-            typen         = descn.section( ":", 1, 1 );
-            if ( typen == "ti" )
-	      {
-		ti_noise.load( true, noiID, dbP );
-		qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti--" << noiID;
-		qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ti_noise.count --" << ti_noise.count;
-	      }
-            else
-	      {
-		ri_noise.load( true, noiID, dbP );
-		qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri--" << noiID;
-		qDebug() << "load_noise_whenAbsent(): Noise 2: noiID, loaded ri_noise.count --" << ri_noise.count;
-	      }
-	 }
-
-      }
-      else
-      {  // only 1:  just load it
-         QString noiID = nieGUIDs.at( 0 );
-         QString typen = noiID.section( ":", 1, 1 );
-         noiID         = noiID.section( ":", 0, 0 );
-
-         if ( typen == "ti" )
-	   ti_noise.load( true, noiID, dbP );
-	 
-         else
-	   ri_noise.load( true, noiID, dbP );
-      }
-   }
-}
-
-
-// Determine if edit/model related noise available and build lists
-int US_ReporterGMP::count_noise_auto( US_DataIO::EditedData* edata,
-					US_Model* model, QStringList& mieGUIDs, QStringList& nieGUIDs  )
-{
-   int noidiag = US_Settings::noise_dialog();
-
-   int nenois  = 0;       // number of edited-data-related noises
-   
-   if ( edata == NULL )
-     return nenois;
-
-   QStringList nimGUIDs;  // list of GUIDs:type:index of noises-in-models
-   QStringList tmpGUIDs;  // temporary noises-in-model list
-   QString     daEditGUID = edata->editGUID;        // loaded edit GUID
-   QString     modelGUID  = ( model == 0 ) ?        // loaded model GUID
-                           "" : model->modelGUID;
-   QString     lmodlGUID;                           // list model GUID
-   QString     lnoisGUID;                           // list noise GUID
-   QString     modelIndx;                           // "0001" style model index
-
-   id_list_db_auto  ( daEditGUID );
-
-   // Get a list of models-with-noise tied to the loaded edit
-   int nemods  = models_in_edit_auto ( daEditGUID, mieGUIDs );
-
-   if ( nemods == 0 )
-   {
-     //QApplication::restoreOverrideCursor();
-      return nemods;          // Go no further if no models-with-noise for edit
-   }
-
-   int latemx  = 0;   // Index to latest model-in-edit
-
-   // If no model is loaded, pick the model GUID of the latest noise
-   if ( model == 0 )
-      modelGUID   = mieGUIDs[ latemx ];
-
-   // Get a list of noises tied to the loaded model
-   int nmnois  = noises_in_model_auto( modelGUID, nimGUIDs );
-
-   // If the loaded model has no noise, try the latest model
-   if ( nmnois == 0 )
-   {
-      modelGUID   = mieGUIDs[ latemx ];
-      nmnois      = noises_in_model_auto( modelGUID, nimGUIDs );
-   }
-
-   // Insure that the loaded/latest model heads the model-in-edit list
-   if ( modelGUID != mieGUIDs[ 0 ] )
-   {
-      if ( ! mieGUIDs.removeOne( modelGUID ) )
-      {
-         qDebug( "*ERROR* Loaded/Latest model not in model-in-edit list!" );
-         QApplication::restoreOverrideCursor();
-         return 0;
-      }
-
-      mieGUIDs.insert( 0, modelGUID );
-   }
-
-
-   int kk = 0;                // running output models index
-
-   if ( nmnois > 0 )
-   {  // If loaded model has noise, put noise in list
-      nieGUIDs << nimGUIDs;   // initialize noise-in-edit list
-      kk++;
-   }
-
-   nenois      = nmnois;      // initial noise-in-edit count is noises in model
-
-   for ( int ii = 1; ii < nemods; ii++ )
-   {  // Search through models in edit
-      lmodlGUID  = mieGUIDs[ ii ];                    // this model's GUID
-      modelIndx  = QString::asprintf( "%4.4d", kk );  // models-in-edit index
-
-      // Find the noises tied to this model
-      int kenois = noises_in_model_auto( lmodlGUID, tmpGUIDs );
-
-      if ( kenois > 0 )
-      {  // if we have 1 or 2 noises, add to noise-in-edit list
-         nenois    += qMin( 2, kenois );
-         // adjust entry to have the right model-in-edit index
-         lnoisGUID  = tmpGUIDs.at( 0 ).section( ":", 0, 1 )
-            + ":" + modelIndx;
-         nieGUIDs << lnoisGUID;
-         if ( kenois > 1 )
-         {  // add a second noise to the list
-            lnoisGUID  = tmpGUIDs.at( 1 ).section( ":", 0, 1 )
-               + ":" + modelIndx;
-            nieGUIDs << lnoisGUID;
-         }
-	 
-         kk++;
-      }
-   }
-
-
-   if ( nenois > 0 )
-   {  // There is/are noise(s):  ask user if she wants to load
-      QMessageBox msgBox;
-      QString     amsg;
-      QString     msg;
-
-      if ( model == 0 )
-         amsg = tr( ", associated with the loaded edit.\n" );
-
-      else
-         amsg = tr( ", associated with the loaded edit/model.\n" );
-
-      if ( nenois > 1 )
-      {
-         msg  = tr( "There are noise files" ) + amsg
-              + tr( "Do you want to load some of them?" );
-      }
-
-      else
-      {  // Single noise file: check its value range versus experiment
-         QString noiID  = nieGUIDs.at( 0 ).section( ":", 0, 0 );
-         US_Noise i_noise;
-
-	 US_Passwd pw;
-	 US_DB2 db( pw.getPasswd() );
-	 i_noise.load( true, noiID, &db );
-         
-         double datmin  = edata->value( 0, 0 );
-         double datmax  = datmin;
-         double noimin  = 1.0e10;
-         double noimax  = -noimin;
-         int    npoint  = edata->pointCount();
-
-         for ( int ii = 0; ii < edata->scanData.size(); ii++ )
-         {
-            for ( int jj = 0; jj < npoint; jj++ )
-            {
-               double datval = edata->value( ii, jj );
-               datmin        = qMin( datmin, datval );
-               datmax        = qMax( datmax, datval );
-            }
-         }
-
-         for ( int ii = 0; ii < i_noise.values.size(); ii++ )
-         {
-            double noival = i_noise.values[ ii ];
-            noimin        = qMin( noimin, noival );
-            noimax        = qMax( noimax, noival );
-         }
-
-         if ( ( noimax - noimin ) > ( datmax - datmin ) )
-         {  // Insert a warning if noise appears corrupt or unusual
-            amsg = amsg
-               + tr( "\nBUT THE NOISE HAS AN UNUSUALLY LARGE DATA RANGE.\n\n" );
-         }
-
-         msg  = tr( "There is a noise file" ) + amsg
-              + tr( "Do you want to load it?" );
-      }
-
-DbgLv(2) << "LaNoi:noidiag  " << noidiag;
-      if ( noidiag > 0 )
-      {
-         msgBox.setWindowTitle( tr( "Edit/Model Associated Noise" ) );
-         msgBox.setText( msg );
-         msgBox.setStandardButtons( QMessageBox::No | QMessageBox::Yes );
-         msgBox.setDefaultButton( QMessageBox::Yes );
-
-         if ( msgBox.exec() != QMessageBox::Yes )
-         {  // user did not say "yes":  return zero count
-            nenois  = 0;       // number of edited-data-related noises
-         }
-      }
-
-      if ( kk < nemods )
-      {  // Models with noise were found, so truncate models list
-         for ( int ii = 0; ii < ( nemods - kk ); ii++ )
-            mieGUIDs.removeLast();
-      }
-   }
-
-   return nenois;
-}
-
-// build a list of noise(GUIDs) for a given model(GUID)
-int US_ReporterGMP::noises_in_model_auto( QString mGUID, QStringList& nGUIDs )
-{
-   QString xnGUID;
-   QString xmGUID;
-   QString xntype;
-
-   nGUIDs.clear();
-
-   for ( int ii = 0; ii < noiIDs.size(); ii++ )
-   {  // Examine noises list; Save to this list if model GUID matches
-      xnGUID = noiIDs  .at( ii );
-      xmGUID = noiMoIDs.at( ii );
-      xntype = noiTypes.at( ii );
-
-      xntype = xntype.contains( "ri_nois", Qt::CaseInsensitive ) ?
-	"ri" : "ti";
-     
-      if ( mGUID == xmGUID )
-	nGUIDs << xnGUID + ":" + xntype + ":0000";
-   }
-   
-   return nGUIDs.size();
-}
-
-// Build a list of models(GUIDs) for a given edit(GUID)
-int US_ReporterGMP::models_in_edit_auto( QString eGUID, QStringList& mGUIDs )
-{
-   QString xmGUID;
-   QString xeGUID;
-   QString xrGUID;
-   QStringList reGUIDs;
-
-   mGUIDs.clear();
-
-   for ( int ii = 0; ii < modIDs.size(); ii++ )
-   {  // Examine models list; Save to this list if edit GUID matches
-      xmGUID = modIDs.at( ii );
-      xeGUID = modEdIDs.at( ii );
-     
-      if ( eGUID == xeGUID )
-      {
-         mGUIDs << xmGUID;
-      }
-   }
-
-   return mGUIDs.size();
-}
-
-// Build lists of noise and model IDs for database
-int US_ReporterGMP::id_list_db_auto( QString daEditGUID )
-{
-   QStringList query;
-   
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
-
-   if ( db.lastErrno() != US_DB2::OK )
-      return 0;
-
-   query.clear();
-   query << "get_editID" << daEditGUID;
-   db.query( query );
-   db.next();
-   QString daEditID = db.value( 0 ).toString();
-DbgLv(1) << "LaNoi:idlDB:  daEdit ID GUID" << daEditID << daEditGUID;
-
-   noiIDs  .clear();
-   noiEdIDs.clear();
-   noiMoIDs.clear();
-   noiTypes.clear();
-   modIDs  .clear();
-   modEdIDs.clear();
-   modDescs.clear();
-
-   QStringList reqIDs;
-   QString     noiEdID;
-
-   // Build noise, edit, model ID lists for all noises
-   query.clear();
-   query << "get_noise_desc_by_editID" << QString::number( invID ) << daEditID;
-   db.query( query );
-
-   while ( db.next() )
-   {  // Accumulate lists from noise records
-      noiEdID   = db.value( 2 ).toString();
-
-      noiIDs   << db.value( 1 ).toString();
-      noiTypes << db.value( 4 ).toString();
-      noiMoIDs << db.value( 5 ).toString();
-   }
-
-DbgLv(1) << "LaNoi:idlDB: noiTypes size" << noiTypes.size();
-   // Build model, edit ID lists for all models
-   query.clear();
-   query << "get_model_desc_by_editID" << QString::number( invID ) << daEditID;
-   db.query( query );
-
-   while ( db.next() )
-   {  // Accumulate from db desc entries matching noise model IDs
-      QString modGUID = db.value( 1 ).toString();
-      QString modEdID = db.value( 6 ).toString();
-
-      if ( noiMoIDs.contains( modGUID )  &&   modEdID == daEditID )
-      {  // Only list models that have associated noise and match edit
-         modIDs   << modGUID;
-         modDescs << db.value( 2 ).toString();
-         modEdIDs << db.value( 5 ).toString();
-      }
-   }
-DbgLv(1) << "LaNoi:idlDB: modDescs size" << modDescs.size();
-
-   // Loop through models to edit out any extra monteCarlo models
-   for ( int ii = modIDs.size() - 1; ii >=0; ii-- )
-   {  // Work from the back so any removed records do not affect indexes
-      QString mdesc  = modDescs.at( ii );
-      QString asysID = mdesc.section( ".", -2, -2 );
-      bool    mCarlo = ( asysID.contains( "-MC" )  &&
-                         asysID.contains( "_mc" ) );
-      QString reqID  = asysID.section( "_", 0, -2 );
-
-      if ( mCarlo )
-      {  // Treat monte carlo in a special way (as single composite model)
-         if ( reqIDs.contains( reqID ) )
-         {  // already have this request GUID, so remove this model
-            modIDs  .removeAt( ii );
-            modDescs.removeAt( ii );
-            modEdIDs.removeAt( ii );
-         }
-
-         else
-         {  // This is the first time for this request, so save it in a list
-            reqIDs << reqID;
-         }
-      }
-   }
-
-   // Create list of edit GUIDs for noises
-   for ( int ii = 0; ii < noiTypes.size(); ii++ )
-   {
-      QString moGUID  = noiMoIDs.at( ii );
-      int     jj      = modIDs.indexOf( moGUID );
-DbgLv(2) << "LaNoi:idlDB: ii jj moGUID" << ii << jj << moGUID;
-
-      QString edGUID  = ( jj < 0 ) ? "" : modEdIDs.at( jj );
-
-      noiEdIDs << edGUID;
-   }
-
-   return noiIDs.size();
+   // The report says why, without a message box that would stop an unattended report
+   noise_problem.clear();
+   return US_AutoNoise::load( this, invID, triple_information, edata, model, ti_noise, ri_noise, &noise_problem );
 }
 
 //Simulate Model
-void US_ReporterGMP::simulateModel( QMap < QString, QString> & tripleInfo )
+bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
 {
-  progress_msg->setLabelText( QString("Simulating model %1 for triple %2...")
-			      .arg( tripleInfo[ "stage_name" ])
-			      .arg( tripleInfo[ "triple_name" ] ) );
-  progress_msg->setValue( 0 );
-  qApp->processEvents();
-  
-  int    nconc   = edata->pointCount();
-  double radlo   = edata->radius( 0 );
-  double radhi   = edata->radius( nconc - 1 );
-
-  int lc=model_used.components.size()-1;
-  qDebug() << "SimMdl: 0) s D c"
-	   << model_used.components[ 0].s << model_used.components[ 0].D
-	   << model_used.components[ 0].signal_concentration << "  n" << lc;
-  qDebug() << "SimMdl: n) s D c"
-	   << model_used.components[lc].s << model_used.components[lc].D
-	   << model_used.components[lc].signal_concentration;
-
-  adjustModel();
-
-  qDebug() << "SimMdl: 0) s D c"
-	   << model.components[ 0].s << model.components[ 0].D
-	   << model.components[ 0].signal_concentration;
-  qDebug() << "SimMdl: n) s D c"
-	   << model.components[lc].s << model.components[lc].D
-	   << model.components[lc].signal_concentration;
-   
-  // Initialize simulation parameters using edited data information
-  US_Passwd pw;
-  US_DB2* dbP = new US_DB2( pw.getPasswd() );
-  
-  simparams.initFromData( dbP, *edata, dat_steps );
-  simparams.simpoints         = adv_vals[ "simpoints" ].toInt();
-  simparams.meshType          = US_SimulationParameters::ASTFEM;
-  simparams.gridType          = US_SimulationParameters::MOVING;
-  simparams.radial_resolution = (double)( radhi - radlo ) / ( nconc - 1 );
-  //   simparams.bottom            = simparams.bottom_position;
-  qDebug() << "SimMdl: simpoints" << simparams.simpoints
-	   << "rreso" << simparams.radial_resolution
-	   << "bottom_sim" << simparams.bottom << "bottom_dat" << edata->bottom;
-  //simparams.meniscus          = 5.8;
-  
-  //sdata.scanData.resize( total_scans );
-  //int terpsize    = ( points + 7 ) / 8;
+   progress_msg->setLabelText(
+      QString( "Simulating model %1 for triple %2..." ).arg( tripleInfo["stage_name"] ).arg( tripleInfo["triple_name"] ) );
+   progress_msg->setValue( 0 );
+   qApp->processEvents();
 
 
-  //test
-  delete dbP;
-  
-  if ( exp_steps )
-    simparams.speed_step        = speed_steps;
-  
-  qDebug() << "SimMdl: speed_steps:" << simparams.speed_step.size();
-  
-  QString mtyp = adv_vals[ "meshtype"   ];
-  QString gtyp = adv_vals[ "gridtype"   ];
-  QString bvol = adv_vals[ "bandvolume" ];
-  
-  
-  if ( gtyp.contains( "Constant" ) )
-    simparams.gridType = US_SimulationParameters::FIXED;
-  
-  if ( model.components[ 0 ].sigma == 0.0  &&
-       model.components[ 0 ].delta == 0.0)
-    simparams.meshType = US_SimulationParameters::ASTFEM;
-  else
-    simparams.meshType = US_SimulationParameters::ASTFVM;
-  
-  simparams.firstScanIsConcentration = false;
-  
-  double concval1      = 0.0;
-  
-  if ( simparams.band_forming )
-    {
-      simparams.band_volume = bvol.toDouble();
-      //concval1              = 1.0;
-      //simparams.firstScanIsConcentration = true;
-    }
-  else
-    simparams.band_volume = 0.0;
-  
-  // Make a simulation copy of the experimental data without actual readings
+   adjustModel();
 
-  qDebug() << "SimulateModel: --- 1";
-  
-  US_AstfemMath::initSimData( *sdata, *edata, concval1 );// Gets experimental time grid set
 
-  qDebug() << "SimulateModel: --- 2";
-  
-  
-  QString tmst_fpath = US_Settings::resultDir() + "/" + FileName_parsed + "/"
-    + FileName_parsed + ".time_state.tmst";
-  QFileInfo check_file( tmst_fpath );
-  simparams.sim      = ( edata->channel == "S" );
-  
-  if ( ( check_file.exists() ) && ( check_file.isFile() ) )
-    {
-      if ( US_AstfemMath::timestate_onesec( tmst_fpath, *sdata ) )
-	{  // Load timestate that is already at 1-second-intervals
-	  simparams.simSpeedsFromTimeState( tmst_fpath );
-	  qDebug() << "SimMdl: timestate file exists" << tmst_fpath << " timestateobject,count = "
-		   << simparams.tsobj << simparams.sim_speed_prof.count();
-	  simparams.speedstepsFromSSprof();
-	}
-      
-      else
-	{  // Replace timestate with a new one that is at 1-second-intervals
-	  // if ( drow == 0 )
-	  //   {
-	  QString tmst_fdefs = QString( tmst_fpath ).replace( ".tmst", ".xml" );
-	  QString tmst_fpsav = tmst_fpath + "-orig";
-	  QString tmst_fdsav = tmst_fdefs + "-orig";
-	  simparams.sim      = ( edata->channel == "S" );
-	  
-	  // Rename existing (non-1sec-intv) files
-	  QFile::rename( tmst_fpath, tmst_fpsav );
-	  QFile::rename( tmst_fdefs, tmst_fdsav );
-	  // Create a new 1-second-interval file set
-	  US_AstfemMath::writetimestate( tmst_fpath, simparams, *sdata );
-	  qDebug() << "SimMdl: 1-sec-intv file created";
-	  // }
-	  
-	  simparams.simSpeedsFromTimeState( tmst_fpath );
-	  simparams.speedstepsFromSSprof();
-	}
-    }
-  else
-    {
-      qDebug() << "SimMdl: timestate file does not exist";
-      if ( ! simparams.sim )
-	{  // Compute acceleration rate for non-astfem_sim data
-	  const double tfac = ( 4.0 / 3.0 );
-	  double t2   = simparams.speed_step[ 0 ].time_first;
-	  double w2t  = simparams.speed_step[ 0 ].w2t_first;
-	  double om1t = simparams.speed_step[ 0 ].rotorspeed * M_PI / 30.0;
-	  double w2   = sq( om1t );
-	  double t1   = tfac * ( t2 - ( w2t / w2 ) );
-	  int t_acc   = (int)qRound( t1 );
-	  double rate = (double)( simparams.speed_step[ 0 ].rotorspeed )
-	    / (double)t_acc;
-	  qDebug() << "SimMdl:  accel-calc:  t1 t2 w2t t_acc speed rate"
-		   << t1 << t2 << w2t << t_acc << simparams.speed_step[0].rotorspeed << rate;
-	  simparams.speed_step[ 0 ].acceleration = (int)qRound( rate );
-	}
-    }
-  QStringList check_results = US_AstfemMath::check_acceleration(simparams.speed_step, edata->scanData);
-  if ( !check_results.isEmpty() ) {
+   // Initialize simulation parameters using edited data information
+   auto dbP = US_DBProvider::open();
+
+   // Use the experiment speed steps if they cover the data; otherwise derive steps from the scans
+   exp_steps                 = US_SimulationParameters::speedStepsCoverData( speed_steps, *edata );
+   dat_steps                 = !exp_steps;
+   QString     tmst_fpath    = US_Settings::resultDir() + "/" + FileName_parsed + "/" + FileName_parsed + ".time_state.tmst";
+   QStringList check_results = US_ModelSimulation::prepare(
+      dbP.get(), invID, *edata, model, adv_vals, exp_steps, speed_steps, tmst_fpath, simparams, *sdata );
+   dbP.reset();
+   if ( !check_results.isEmpty() )
+   {
       QMessageBox msgBox( this );
       msgBox.setWindowTitle( tr( qPrintable( check_results[0] ) ) );
-      if ( check_results.size() > 1 ) {
-          msgBox.setTextFormat( Qt::RichText );
-          msgBox.setText( tr( qPrintable( check_results[1] ) ) );
+      if ( check_results.size() > 1 )
+      {
+         msgBox.setTextFormat( Qt::RichText );
+         msgBox.setText( tr( qPrintable( check_results[1] ) ) );
       }
-      if ( check_results.size() > 2 ) {
-          QString info = "";
-          for ( int i = 2; i < check_results.size(); i++ ) {
-              info += check_results[i] + "\n";
-          }
-          msgBox.setInformativeText( tr( qPrintable( info ) ) );
+      if ( check_results.size() > 2 )
+      {
+         QString info = "";
+         for ( int i = 2; i < check_results.size(); i++ )
+         {
+            info += check_results[i] + "\n";
+         }
+         msgBox.setInformativeText( tr( qPrintable( info ) ) );
       }
-      msgBox.addButton( tr( "Continue" ), QMessageBox::RejectRole );
-      QPushButton* bAbort = msgBox.addButton( tr( "Abort" ),
-                                                                                                      QMessageBox::YesRole );
+      // Escape and closing the box abort, as in autoflow analysis
+      QPushButton* bContinue = msgBox.addButton( tr( "Continue" ), QMessageBox::AcceptRole );
+      QPushButton* bAbort    = msgBox.addButton( tr( "Abort" ), QMessageBox::RejectRole );
       msgBox.setDefaultButton( bAbort );
+      msgBox.setEscapeButton( bAbort );
       msgBox.exec();
 
-      if ( msgBox.clickedButton() == bAbort ) {
-          QApplication::restoreOverrideCursor();
-          qApp->processEvents();
-          return;
+      if ( msgBox.clickedButton() != bContinue )
+      {
+         QApplication::restoreOverrideCursor();
+         qApp->processEvents();
+         return false;
       }
-  }
+   }
 
-  sdata->cell        = rdata->cell;
-  sdata->channel     = rdata->channel;
-  sdata->description = rdata->description;
-  
-  if ( dbg_level > 0 )
-    simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
-  
-  //start_time = QDateTime::currentDateTime();
-  int ncomp  = model.components.size();
-  //compress   = le_compress->text().toDouble();
-  progress_msg->setRange( 0, ncomp );
-  // progress_msg->reset();
-  
-  nthread    = US_Settings::threads();
-  int ntc    = ( ncomp + nthread - 1 ) / nthread;
-  nthread    = ( ntc > MIN_NTC ) ? nthread : 1;
+   sdata->cell        = rdata->cell;
+   sdata->channel     = rdata->channel;
+   sdata->description = rdata->description;
 
-  /*
-  //TEST
-  nthread = 10;
-  */
-  
-  qDebug() << "SimMdl: nthread" << nthread << "ncomp" << ncomp
-	   << "ntc" << ntc << "meshtype" << simparams.meshType;
-  
-  // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
-  //if ( nthread < 2 )
-  if ( nthread < 999 )
-    {
-      if ( model.components[ 0 ].sigma == 0.0  &&
-	   model.components[ 0 ].delta == 0.0  &&
-	   model.coSedSolute           <  0.0  &&
-	   compress                    == 0.0 )
-	{
-	  qDebug() << "SimMdl: (fematch:)Finite Element Solver is called";
-	  //*DEBUG*
-	  for(int ii=0; ii<model.components.size(); ii++ )
-	    {
-	      qDebug() << "SimMdl:   comp" << ii << "s D v"
-		       << model.components[ii].s
-		       << model.components[ii].D
-		       << model.components[ii].vbar20 << "  c"
-		       << model.components[ii].signal_concentration;
-	    }
-	  qDebug() << "SimMdl: (fematch:)Sim Pars--";
-	  simparams.debug();
-	  //*DEBUG*
-	  US_Astfem_RSA* astfem_rsa = new US_Astfem_RSA( model, simparams );
-	  
-	  connect( astfem_rsa, &US_Astfem_RSA::current_component,
-	   	   this,       &US_ReporterGMP::update_progress );
-	  astfem_rsa->set_debug_flag( dbg_level );
-	  solution_rec.buffer.compressibility = compress;
-	  solution_rec.buffer.manual          = manual;
-	  //astfem_rsa->set_buffer( solution_rec.buffer );
-	  
-	  astfem_rsa->calculate( *sdata );
-	  //*DEBUG*
-	  int kpts=0;
-	  double trmsd=0.0;
-	  double tnoi=0.0;
-	  double rnoi=0.0;
-	  bool ftin=ti_noise.count > 0;
-	  bool frin=ri_noise.count > 0;
-	  for(int ss=0; ss<sdata->scanCount(); ss++)
-	    {
-	      rnoi = frin ? ri_noise.values[ss] : 0.0;
-	      for (int rr=0; rr<sdata->pointCount(); rr++)
-		{
-		  tnoi = ftin ? ti_noise.values[rr] : 0.0;
-		  double rval=edata->value(ss,rr) - sdata->value(ss,rr) - rnoi - tnoi;
-		  trmsd += sq( rval );
-		  kpts++;
-		}
-	    }
-	  trmsd = sqrt( trmsd / (float)kpts );
-	  qDebug() << "SimMdl: (1)trmsd" << trmsd;
-	  //*DEBUG*
-	}
-      else
-	{
-	  qDebug() << "SimMdl: (fematch:)Finite Volume Solver is called";
-	  US_LammAstfvm *astfvm     = new US_LammAstfvm( model, simparams );
-	  astfvm->calculate(     *sdata );
-	}
-      //-----------------------
-      //Simulation part is over
-      //-----------------------
-      
-      show_results( triple_info_map );
-    }
-  
-  else
-    {  // Do multi-thread calculations
+   if ( dbg_level > 0 )
+   {
+      simparams.save_simparms( US_Settings::etcDir() + "/sp_fematch.xml" );
+   }
 
-      qDebug() << "Simulate Model: Multi-thread -- ";
-      
-      solution_rec.buffer.compressibility = compress;
-      solution_rec.buffer.manual          = manual;
-      tsimdats.clear();
-      tmodels .clear();
-      kcomps  .clear();
-      QList< ThreadWorker* >         tworkers;
-      QList< QThreadEx* >            wthreads;
-      
-      // Build models for each thread
-      for ( int ii = 0; ii < ncomp; ii++ )
-	{
-	  if ( ii < nthread )
-	    {  // First time through per thread:  get initial model and sim data
-	      tmodels << model;
-	      tmodels[ ii ].components.clear();
-	      US_DataIO::RawData sdat = *sdata;
-	      tsimdats << sdat;
-	      kcomps   << 0;
-	    }
-	  
-	  // Partition thread models from round-robin fetch of components
-	  int jj = ii % nthread;
-	  tmodels[ jj ].components << model.components[ ii ];
-	}
-      
-      thrdone   = 0;
-      solution_rec.buffer.manual = manual;
-      
-      // Build worker threads and begin running
-      for ( int ii = 0; ii < nthread; ii++ )
-	{
-	  ThreadWorker* tworker = new ThreadWorker( tmodels[ ii ], simparams,
-						    tsimdats[ ii ], solution_rec.buffer, ii );
-	  QThreadEx*    wthread = new QThreadEx();
-	  
-	  tworker->moveToThread( wthread );
-	  
-	  tworkers << tworker;
-	  wthreads << wthread;
-	  
-	  connect( wthread, &QThread::started,
-		   tworker, &ThreadWorker::calc_simulation );
-	  
-	  connect( tworker, &ThreadWorker::work_progress,
-	   	   this,    &US_ReporterGMP::thread_progress );
-	  connect( tworker, &ThreadWorker::work_complete,
-		   this,    &US_ReporterGMP::thread_complete );
-	  
-	  wthread->start();
-	}
-    }
+   int ncomp = model.components.size();
+   progress_msg->setRange( 0, ncomp );
+
+   // The report simulates each triple in this thread, so it has the result before the next
+   if ( simrun == nullptr )
+   {
+      simrun = new US_ModelSimulation( this );
+      connect( simrun, &US_ModelSimulation::component, this, &US_ReporterGMP::update_progress );
+   }
+   // The run's buffer: the solution's, with the program's compressibility (hardwired
+   // to zero for now) and manual flag; the solution record keeps what was loaded
+   US_Buffer run_buffer       = solution_rec.buffer;
+   run_buffer.compressibility = compress;
+   run_buffer.manual          = manual;
+   if ( !simrun->simulate( model, simparams, *sdata, run_buffer, dbg_level ) )
+   {
+      return false;
+   }
+   show_results( triple_info_map );
+
+   return true;
 }
 
 // Update progress bar as each component is completed
@@ -6597,12 +5830,6 @@ void US_ReporterGMP::show_results( QMap <QString, QString> & tripleInfo )
    //distrib_plot_resids();        // plot residuals
 
    // data_plot();                  // re-plot data+simulation
-
-   // if ( rbmapd != 0 )
-   // {
-   //    bmd_pos  = rbmapd->pos();
-   //    rbmapd->close();
-   // }
 
    assemble_distrib_html( tripleInfo );
 
@@ -6741,10 +5968,9 @@ void US_ReporterGMP::process_combined_plots_individual ( QString triplesname_p, 
       // //DEBUG
       // bool b_1 = modelDescModified[ ii ].contains( triplesname_mod );
       // bool b_2 =  modelDescModified[ ii ].contains( re_sm );
-      // qDebug() << "b_1, b_2 -- " << b_1 << b_2;
       // modelGuidExistsForStage_ind( triplesname, stage_model, modelDescModifiedGuid[ ii ] );
       // //DEBUG
-      
+
       //fiter by type|model
       if ( modelDescModified[ ii ].contains( triplesname_mod ) &&
 	   //modelDescModified[ ii ].contains( stage_model ) &&
@@ -6833,108 +6059,107 @@ void US_ReporterGMP::process_combined_plots_individual ( QString triplesname_p, 
 			       << sim_ranges["s_ranges"];
 		    }
 		  //add c_parms["CG_model"] = QString("YES"); //OR "NO"
-		  c_parms["CG_model"] = isCGM; 
-		  
-		  //qDebug() << "over models: c_params -- " << c_params;
-		  
-		  //ALEXEY: here it plots s20 combPlot (xtype == 0)	  
-		  plotted_ids_colors_map_s_type = sdiag_combplot-> changedPlotX_auto( 0, c_parms );
-		 		  
-		  write_plot( imgComb02File, sdiag_combplot->rp_data_plot1() );                //<-- rp_data_plot1() gives combined plot
-		  imgComb02File.replace( svgext, pngext ); 
-		  CombPlotsFileNames << imgComb02File;
-		  
-		  CombPlotsParmsMap       [ imgComb02File ] = plotted_ids_colors_map_s_type. firstKey();
-		  CombPlotsParmsMap_Colors[ imgComb02File ] = plotted_ids_colors_map_s_type[ plotted_ids_colors_map_s_type. firstKey() ];
-		}
-	      //type: 1:MW
-	      else if ( type == "MW" )
-		{
-		  imgComb02File += ".MW" + svgext;
-		  
-		  t_m = "MW," + stage_model;
-		  c_parms = comboPlotsMap[ t_m ];
-		  qDebug() << "[MW-INDCOMB] c_parms [BEFORE]-- " << c_parms;
-		  convert_ranges_global( c_parms, pow(10,3) );
-		  qDebug() << "[MW-INDCOMB] c_parms [AFTER]-- " << c_parms;
-		  //put ranges into c_parms:
-		  QString c_ranges = convert_ranges( ranges, pow(10,3) );
-		  qDebug() << "MW ranges [before, after] -- "
-			   << ranges.join(",") << ", " << c_ranges;
-		  c_parms[ "Ranges" ] = c_ranges;
-		  //c_parms[ "Ranges" ] = ranges.join(",");
+          c_parms["CG_model"] = isCGM;
 
-		  //add c_parms["CG_model"] = QString("YES"); //OR "NO"
-		  c_parms["CG_model"] = isCGM; 
-		  
-		  plotted_ids_colors_map_s_type = sdiag_combplot-> changedPlotX_auto( 1, c_parms );
-		  
-		  write_plot( imgComb02File, sdiag_combplot->rp_data_plot1() );              //<-- rp_data_plot1() gives combined plot
-		  imgComb02File.replace( svgext, pngext );
-		  CombPlotsFileNames << imgComb02File;
-		  
-		  CombPlotsParmsMap       [ imgComb02File ] = plotted_ids_colors_map_s_type. firstKey();
-		  CombPlotsParmsMap_Colors[ imgComb02File ] = plotted_ids_colors_map_s_type[ plotted_ids_colors_map_s_type. firstKey() ];
-		}
-	      //type 2:D
-	      else if ( type == "D" )
-		{
-		  imgComb02File += ".D20" + svgext;
-		  
-		  t_m = "D," + stage_model;
-		  c_parms = comboPlotsMap[ t_m ];
-		  qDebug() << "[D-INDCOMB] c_parms [BEFORE]-- " << c_parms;
-		  convert_ranges_global( c_parms, pow(10,-7) );
-		  qDebug() << "[D-INDCOMB] c_parms [AFTER]-- " << c_parms;
-		  //put ranges into c_parms:
-		  QString c_ranges = convert_ranges( ranges, pow(10,-7) );
-		  qDebug() << "D ranges [before, after] -- "
-			   << ranges.join(",") << ", " << c_ranges;
-		  c_parms[ "Ranges" ] = c_ranges;
-		  //c_parms[ "Ranges" ] = ranges.join(",");
 
-		  //add c_parms["CG_model"] = QString("YES"); //OR "NO"
-		  c_parms["CG_model"] = isCGM; 
-		  
-		  plotted_ids_colors_map_s_type = sdiag_combplot-> changedPlotX_auto( 2, c_parms );
-		  
-		  write_plot( imgComb02File, sdiag_combplot->rp_data_plot1() );              //<-- rp_data_plot1() gives combined plot
-		  imgComb02File.replace( svgext, pngext );
-		  CombPlotsFileNames << imgComb02File;
-		  
-		  CombPlotsParmsMap       [ imgComb02File ] = plotted_ids_colors_map_s_type. firstKey();
-		  CombPlotsParmsMap_Colors[ imgComb02File ] = plotted_ids_colors_map_s_type[ plotted_ids_colors_map_s_type. firstKey() ];
-		}
-	      //type 3:f/f0
-	      else if ( type == "f/f0" )
-		{
-		  imgComb02File += ".f_f0" + svgext;
-		  
-		  t_m = "f/f0," + stage_model;
-		  c_parms = comboPlotsMap[ t_m ];
-		  //put ranges into c_parms:
-		  c_parms[ "Ranges" ] = ranges.join(",");
+          //ALEXEY: here it plots s20 combPlot (xtype == 0)
+          plotted_ids_colors_map_s_type = sdiag_combplot->changedPlotX_auto( 0, c_parms );
 
-		  if ( sim_ranges. contains("k_ranges") )
-		    c_parms[ "k_ranges" ] = sim_ranges["k_ranges"].join(",");
+          write_plot( imgComb02File, sdiag_combplot->rp_data_plot1() ); //<-- rp_data_plot1() gives combined plot
+          imgComb02File.replace( svgext, pngext );
+          CombPlotsFileNames << imgComb02File;
 
-		  //add c_parms["CG_model"] = QString("YES"); //OR "NO"
-		  c_parms["CG_model"] = isCGM; 
-		  
-		  plotted_ids_colors_map_s_type = sdiag_combplot-> changedPlotX_auto( 3, c_parms );
-		  
-		  write_plot( imgComb02File, sdiag_combplot->rp_data_plot1() );              //<-- rp_data_plot1() gives combined plot
-		  imgComb02File.replace( svgext, pngext );
-		  CombPlotsFileNames << imgComb02File;
-		  
-		  CombPlotsParmsMap       [ imgComb02File ] = plotted_ids_colors_map_s_type. firstKey();
-		  CombPlotsParmsMap_Colors[ imgComb02File ] = plotted_ids_colors_map_s_type[ plotted_ids_colors_map_s_type. firstKey() ];
-		}
-	      
-	      // reset plot after processign certain type {s,D,MW...}
-	      //sdiag_combplot->reset_data_plot1();
-	    }
-	}
+          CombPlotsParmsMap[imgComb02File]        = plotted_ids_colors_map_s_type.firstKey();
+          CombPlotsParmsMap_Colors[imgComb02File] = plotted_ids_colors_map_s_type[plotted_ids_colors_map_s_type.firstKey()];
+      }
+      //type: 1:MW
+      else if ( type == "MW" )
+      {
+         imgComb02File += ".MW" + svgext;
+
+         t_m     = "MW," + stage_model;
+         c_parms = comboPlotsMap[t_m];
+         qDebug() << "[MW-INDCOMB] c_parms [BEFORE]-- " << c_parms;
+         convert_ranges_global( c_parms, pow( 10, 3 ) );
+         qDebug() << "[MW-INDCOMB] c_parms [AFTER]-- " << c_parms;
+         //put ranges into c_parms:
+         QString c_ranges = convert_ranges( ranges, pow( 10, 3 ) );
+         qDebug() << "MW ranges [before, after] -- " << ranges.join( "," ) << ", " << c_ranges;
+         c_parms["Ranges"] = c_ranges;
+         //c_parms[ "Ranges" ] = ranges.join(",");
+
+         //add c_parms["CG_model"] = QString("YES"); //OR "NO"
+         c_parms["CG_model"] = isCGM;
+
+         plotted_ids_colors_map_s_type = sdiag_combplot->changedPlotX_auto( 1, c_parms );
+
+         write_plot( imgComb02File, sdiag_combplot->rp_data_plot1() ); //<-- rp_data_plot1() gives combined plot
+         imgComb02File.replace( svgext, pngext );
+         CombPlotsFileNames << imgComb02File;
+
+         CombPlotsParmsMap[imgComb02File]        = plotted_ids_colors_map_s_type.firstKey();
+         CombPlotsParmsMap_Colors[imgComb02File] = plotted_ids_colors_map_s_type[plotted_ids_colors_map_s_type.firstKey()];
+      }
+      //type 2:D
+      else if ( type == "D" )
+      {
+         imgComb02File += ".D20" + svgext;
+
+         t_m     = "D," + stage_model;
+         c_parms = comboPlotsMap[t_m];
+         qDebug() << "[D-INDCOMB] c_parms [BEFORE]-- " << c_parms;
+         convert_ranges_global( c_parms, pow( 10, -7 ) );
+         qDebug() << "[D-INDCOMB] c_parms [AFTER]-- " << c_parms;
+         //put ranges into c_parms:
+         QString c_ranges = convert_ranges( ranges, pow( 10, -7 ) );
+         qDebug() << "D ranges [before, after] -- " << ranges.join( "," ) << ", " << c_ranges;
+         c_parms["Ranges"] = c_ranges;
+         //c_parms[ "Ranges" ] = ranges.join(",");
+
+         //add c_parms["CG_model"] = QString("YES"); //OR "NO"
+         c_parms["CG_model"] = isCGM;
+
+         plotted_ids_colors_map_s_type = sdiag_combplot->changedPlotX_auto( 2, c_parms );
+
+         write_plot( imgComb02File, sdiag_combplot->rp_data_plot1() ); //<-- rp_data_plot1() gives combined plot
+         imgComb02File.replace( svgext, pngext );
+         CombPlotsFileNames << imgComb02File;
+
+         CombPlotsParmsMap[imgComb02File]        = plotted_ids_colors_map_s_type.firstKey();
+         CombPlotsParmsMap_Colors[imgComb02File] = plotted_ids_colors_map_s_type[plotted_ids_colors_map_s_type.firstKey()];
+      }
+      //type 3:f/f0
+      else if ( type == "f/f0" )
+      {
+         imgComb02File += ".f_f0" + svgext;
+
+         t_m               = "f/f0," + stage_model;
+         c_parms           = comboPlotsMap[t_m];
+         //put ranges into c_parms:
+         c_parms["Ranges"] = ranges.join( "," );
+
+         if ( sim_ranges.contains( "k_ranges" ) )
+         {
+            c_parms["k_ranges"] = sim_ranges["k_ranges"].join( "," );
+         }
+
+         //add c_parms["CG_model"] = QString("YES"); //OR "NO"
+         c_parms["CG_model"] = isCGM;
+
+         plotted_ids_colors_map_s_type = sdiag_combplot->changedPlotX_auto( 3, c_parms );
+
+         write_plot( imgComb02File, sdiag_combplot->rp_data_plot1() ); //<-- rp_data_plot1() gives combined plot
+         imgComb02File.replace( svgext, pngext );
+         CombPlotsFileNames << imgComb02File;
+
+         CombPlotsParmsMap[imgComb02File]        = plotted_ids_colors_map_s_type.firstKey();
+         CombPlotsParmsMap_Colors[imgComb02File] = plotted_ids_colors_map_s_type[plotted_ids_colors_map_s_type.firstKey()];
+      }
+
+      // reset plot after processign certain type {s,D,MW...}
+      //sdiag_combplot->reset_data_plot1();
+       }
+   }
     }
   
   //assemble IND combined plots into html
@@ -7105,27 +6330,24 @@ void US_ReporterGMP::process_combined_plots ( QString filename_passed )
 	  QRegularExpression re_sm(reg_exp_sm);
 	  /**/
 
-	  // //DEBUG
-	  // bool b_1 = modelDescModified[ ii ].contains( re_sm );
-	  // qDebug() << "b_1, modelDescModified[ ii ], reg_exp_sm  -- " << b_1 << modelDescModified[ ii ] << reg_exp_sm;
-	  // modelGuidExistsForStage( modelNames[ m ], modelDescModifiedGuid[ ii ] );
-	  // //
-	  
-	  if ( //modelDescModified[ ii ].contains( modelNames[ m ] )
-	       modelDescModified[ ii ].contains( re_sm ) &&
-	       modelGuidExistsForStage( modelNames[ m ], modelDescModifiedGuid[ ii ] ) )
-	    {
-	      isModel = true;
+     // //DEBUG
+     // bool b_1 = modelDescModified[ ii ].contains( re_sm );
+     // modelGuidExistsForStage( modelNames[ m ], modelDescModifiedGuid[ ii ] );
+     // //
 
-	      //retrieve s,Model combPlot params:
-	      QString t_m = "s," + modelNames[ m ];
-	      QMap < QString, QString > c_params = comboPlotsMap[ t_m ];
-	      //qDebug() << "over models: c_params -- " << c_params;
-	      plotted_ids_colors_map_s_type = sdiag_combplot-> model_select_auto ( modelDescModified[ ii ], c_params ); //ALEXEY: here it plots s20 combPlot (xtype == 0)
+     if ( //modelDescModified[ ii ].contains( modelNames[ m ] )
+        modelDescModified[ii].contains( re_sm ) && modelGuidExistsForStage( modelNames[m], modelDescModifiedGuid[ii] ) )
+     {
+        isModel = true;
 
-	    }
-	}
-      
+        //retrieve s,Model combPlot params:
+        QString                t_m      = "s," + modelNames[m];
+        QMap<QString, QString> c_params = comboPlotsMap[t_m];
+        plotted_ids_colors_map_s_type =
+           sdiag_combplot->model_select_auto( modelDescModified[ii], c_params ); //ALEXEY: here it plots s20 combPlot (xtype == 0)
+     }
+   }
+
       ++pr_cp_val;
       progress_msg->setValue( pr_cp_val );
       
@@ -7375,85 +6597,8 @@ void US_ReporterGMP::plot_pseudo3D( QString triple_name,  QString stage_model)
 // Calculate residual absorbance values (data - sim - noise)
 void US_ReporterGMP::calc_residuals()
 {
-   int     dsize  = edata->pointCount();
-   int     ssize  = sdata->pointCount();
-   QVector< double > vecxx( dsize );
-   QVector< double > vecsx( ssize );
-   QVector< double > vecsy( ssize );
-   double* xx     = vecxx.data();
-   double* sx     = vecsx.data();
-   double* sy     = vecsy.data();
-   double  yval;
-   double  sval;
-   double  rmsd   = 0.0;
-   double  tnoi   = 0.0;
-   double  rnoi   = 0.0;
-   bool    ftin   = ti_noise.count > 0;
-   bool    frin   = ri_noise.count > 0;
-   bool    matchd = ( dsize == ssize );
-   int     kpts   = 0;
-   qDebug() << "CALC_RESID: matchd" << matchd << "dsize ssize" << dsize << ssize;
-   int kexcls=0;
- 
-   QVector< double > resscan;
-
-   resids .clear();
-   resscan.resize( dsize );
-
-   for ( int jj = 0; jj < dsize; jj++ )
-   {
-      xx[ jj ] = edata->radius( jj );
-   }
-
-   for ( int jj = 0; jj < ssize; jj++ )
-   {
-      sx[ jj ] = sdata->radius( jj );
-      if ( sx[ jj ] != xx[ jj ] )  matchd = false;
-   }
-
-   for ( int ii = 0; ii < scanCount; ii++ )
-   {
-      bool usescan = !excludedScans.contains( ii );
-if(!usescan) kexcls++;
-
-      rnoi     = frin ? ri_noise.values[ ii ] : 0.0;
-
-      for ( int jj = 0; jj < ssize; jj++ )
-      {
-         sy[ jj ] = sdata->value( ii, jj );
-      }
-
-      for ( int jj = 0; jj < dsize; jj++ )
-      { // Calculate the residuals and the RMSD
-         tnoi          = ftin ? ti_noise.values[ jj ] : 0.0;
-
-         if ( matchd )
-            sval          = sy[ jj ];
-         else
-            sval          = interp_sval( xx[ jj ], sx, sy, ssize );
-
-         yval          = edata->value( ii, jj ) - sval - rnoi - tnoi;
-
-         if ( usescan )
-         {
-            rmsd         += sq( yval );
-            kpts++;
-         }
-
-         resscan[ jj ] = yval;
-      }
-
-      resids << resscan;
-   }
-
-   rmsd  /= (double)( kpts );
-   //le_variance->setText( QString::number( rmsd ) );
-   rmsd   = sqrt( rmsd );
-
-   rmsd_global =  QString::number( rmsd );
-
-   qDebug() << "CALC_RESID: matchd" << matchd << "kexcls" << kexcls << "rmsd" << rmsd;
-
+   const double variance = US_SimResiduals::calculate( *edata, *sdata, ti_noise, ri_noise, excludedScans, scanCount, resids );
+   rmsd_global           = QString::number( sqrt( variance ) );
 }
 
 //output HTML string for run details
@@ -7472,9 +6617,8 @@ void  US_ReporterGMP::assemble_run_details_html( void )
 
   qDebug() << "[in assemble_run_details_html()], FileName,  fileNameList -- "
 	   << FileName <<  fileNameList;
-  
-  US_Passwd pw;
-  US_DB2*   dbP  = new US_DB2( pw.getPasswd() );
+
+  auto dbP = US_DBProvider::open();
   if ( dbP->lastErrno() != US_DB2::OK )
     {
       QMessageBox::warning( this, tr( "Connection Problem, run details" ),
@@ -7514,7 +6658,7 @@ void  US_ReporterGMP::assemble_run_details_html( void )
       //html_assembled += tr("<br>");
       
       //3. get expID based on runID && invID
-      int experimentID = get_expID_by_runID_invID( dbP, fileNameList[ i ] );
+      int experimentID = get_expID_by_runID_invID( dbP.get(), fileNameList[i] );
 
       qDebug() << "[in assemble_run_details_html()], experimentID -- "
 	       << experimentID;
@@ -7532,8 +6676,7 @@ void  US_ReporterGMP::assemble_run_details_html( void )
       QString xdefs;
       QString cksumd;
       QDateTime datedt;
-      US_TimeState::dbExamine( dbP, &tmstID, &experimentID, &tfname,
-			       &xdefs, &cksumd, &datedt );
+      US_TimeState::dbExamine( dbP.get(), &tmstID, &experimentID, &tfname, &xdefs, &cksumd, &datedt );
 
       qDebug() << "Assembling Run Details: expID tmstID tfname cksumd datedt"
 	       << experimentID << tmstID << tfname << cksumd << datedt;
@@ -7555,7 +6698,7 @@ void  US_ReporterGMP::assemble_run_details_html( void )
       
       QString tfpath = dirname + "/" +  tfname;
 
-      const bool tmstOK = ( US_TimeState::dbDownload( dbP, tmstID, tfpath ) == US_DB2::OK );
+      const bool tmstOK = ( US_TimeState::dbDownload( dbP.get(), tmstID, tfpath ) == US_DB2::OK );
       // And write the xdefs sibling file, only next to a downloaded .tmst
       QString xfpath = QString( tfpath ).replace( ".tmst", ".xml" );
       qDebug() << "Assembling Run Details:   xfpath" << xfpath << "downloaded" << tmstOK;
@@ -7630,13 +6773,13 @@ void  US_ReporterGMP::assemble_run_details_html( void )
 			   );
 
       html_assembled += table_row( tr( "Parameter: " ),
-				   tr( "Target Value:" ),
-				   tr( "Tolerance:"),
-				   tr( "Measured Value:" ),
-				   tr( "Std. Dev." ),
-				   tr( "PASSED ?" ));
+                                   tr( "Target Value:" ),
+                                   tr( "Tolerance:" ),
+                                   tr( "Measured Value:" ),
+                                   tr( "Std. Dev." ),
+                                   tr( "PASSED ?" ) );
 
-      
+
       //Iterate over Time Stamp params...
       for ( int i=0; i < dkeys.size(); ++i )
 	{
@@ -7654,96 +6797,86 @@ void  US_ReporterGMP::assemble_run_details_html( void )
 	  //Exp. Duration
 	  if ( dkeys[ i ] == "Time" )
 	    {
-	      val_target       = currProto. rpSpeed. ssteps[0].duration +  (double) ( currProto. rpSpeed. ssteps[0].speed / currProto. rpSpeed. ssteps[0].accel );
-	      qDebug() << "Assembling Run Details: exp. duration, speed, accel -- "
-		       << currProto. rpSpeed. ssteps[0].duration
-		       << currProto. rpSpeed. ssteps[0].speed
-		       << currProto. rpSpeed. ssteps[0].accel;
-	      int  hours_r     = (int)qFloor( val_target / 3600.0 );
-	      int  mins_r      = (int)qRound( ( val_target - hours_r * 3600.0 ) / 60.0 );
-	      QString hh_r     = "h";
-	      QString val_target_hh_mm    = QString::asprintf( "%d %s %02d m", hours_r, hh_r.toLatin1( ).data(), mins_r );
+          val_target = US_Calc::Gmp::run_duration_target(
+             currProto.rpSpeed.ssteps[0].duration, currProto.rpSpeed.ssteps[0].speed, currProto.rpSpeed.ssteps[0].accel );
+          QString      val_target_hh_mm = US_ReporterGmp::duration_hours_minutes( val_target );
 
-	      //tol: based on 1st AProfile->ReportGMP
-	      QString channel_desc_alt = chndescs_alt[ 0 ];
-	      QString channel_desc     = chndescs[ 0 ];
-	      QString wvl              = QString::number( ch_wvls[ channel_desc_alt ][ 0 ] );
-	      US_ReportGMP reportGMP   = ch_reports[ channel_desc_alt ][ wvl ];
-	      val_tol = reportGMP. experiment_duration_tol;
-	      
-	      val_measured = dmaxs[ dkeys[ i ] ] - dmins[ dkeys[ i ] ]; //in mins
-	      double val_measured_sec = val_measured * 60.0;
-	      hours_r     = (int)qFloor( val_measured_sec / 3600.0 );
-	      mins_r      = (int)qRound( ( val_measured_sec - hours_r * 3600.0 ) / 60.0 );
-	      QString val_measured_hh_mm   = QString::asprintf( "%d %s %02d m", hours_r, hh_r.toLatin1( ).data(), mins_r );
+          //tol: based on 1st AProfile->ReportGMP
+          QString      channel_desc_alt = chndescs_alt[0];
+          QString      wvl              = QString::number( ch_wvls[channel_desc_alt][0] );
+          US_ReportGMP reportGMP        = ch_reports[channel_desc_alt][wvl];
+          val_tol                       = reportGMP.experiment_duration_tol;
 
-	      val_passed  = ( val_measured_sec >= ( val_target * (1 - val_tol/100.0)  ) && val_measured_sec <= ( val_target * (1 + val_tol/100.0) ) ) ? "YES" : "NO";
-	      
-	      html_assembled += table_row( tr( "Duration" ),
-					   val_target_hh_mm,
-					   QString::number( val_tol ) + "%",
-					   val_measured_hh_mm,
-					   "",
-					   val_passed ) ;
-	    }
+          val_measured                                      = dmaxs[dkeys[i]] - dmins[dkeys[i]]; //in mins
+          const US_Calc::Gmp::RunCheckResult duration_check = US_Calc::Gmp::check_run_duration( val_measured, val_target, val_tol );
+          QString                            val_measured_hh_mm = US_ReporterGmp::duration_hours_minutes( duration_check.value );
+          val_passed                                            = duration_check.passed ? "YES" : "NO";
 
-	  //Temperature
-	  if ( dkeys[ i ] .contains("Temperature") )
-	    {
-	      val_tol    = 0.5;   //plus-minus 0.5 C
-	      val_target = currProto.temperature; 
-	      val_measured = davgs_stdd_first_scan [ dkeys[ i ] ][ "Avg" ];
-	      val_passed  = ( val_measured  >= ( val_target - val_tol ) && val_measured  <= ( val_target + val_tol ) ) ? "YES" : "NO";
+          html_assembled +=
+             table_row( tr( "Duration" ), val_target_hh_mm, QString::number( val_tol ) + "%", val_measured_hh_mm, "", val_passed );
+       }
 
-	      val_measured_stdd = davgs_stdd_first_scan [ dkeys[ i ] ][ "Stdd" ];
-	  
-	      html_assembled += table_row( dkeys[ i ] + " (&#8451;)",
-					   QString::number( val_target ),
-					   "&#177;" + QString::number( val_tol ),
-					   QString::number( val_measured ),
-					   QString::number( val_measured_stdd ),
-					   val_passed );
+       //Temperature
+       if ( dkeys[i].contains( "Temperature" ) )
+       {
+          const US_Calc::Gmp::RunCheckResult check =
+             US_Calc::Gmp::check_temperature( davgs_stdd_first_scan[dkeys[i]]["Avg"], currProto.temperature );
+          val_tol      = check.check.tolerance; // plus-minus, degrees C
+          val_target   = check.check.target;
+          val_measured = check.value;
+          val_passed   = check.passed ? "YES" : "NO";
 
-	      //Plot Temp. plot
-	      QString img01File = dirName + "/" + "RunDetails_Temperature" + svgext;
-	      write_plot( img01File, tsdiag->rp_data_plot1( "Temperature" ) );
-	      img01File.replace( svgext, pngext ); 
-	      RunDetailsPlotsFileNames << img01File;
-	    }
+          val_measured_stdd = davgs_stdd_first_scan[dkeys[i]]["Stdd"];
 
-	  //RawSpeed
-	  if ( dkeys[ i ] .contains("RawSpeed") )
-	    {
-	      val_tol    = 4; //plus-minus 4 RPM
-	      val_target = currProto. rpSpeed. ssteps[0].speed; 
-	      val_measured = davgs_stdd_first_scan [ dkeys[ i ] ][ "Avg" ];
-	      val_passed  = ( val_measured  >= ( val_target - val_tol ) && val_measured  <= ( val_target + val_tol ) ) ? "YES" : "NO"; 
-	  	  
-	      html_assembled += table_row( "Speed (RPM)",
-					   QString::number( val_target ),
-					   "&#177;" + QString::number( val_tol ),
-					   QString::number( val_measured ),
-					   "",
-					   val_passed );
+          html_assembled += table_row( dkeys[i] + " (&#8451;)",
+                                       QString::number( val_target ),
+                                       "&#177;" + QString::number( val_tol ),
+                                       QString::number( val_measured ),
+                                       QString::number( val_measured_stdd ),
+                                       val_passed );
 
-	      //Plot Raw Speed plot
-	      QString img01File = dirName + "/" + "RunDetails_Speed" + svgext;
-	      write_plot( img01File, tsdiag->rp_data_plot1( "RawSpeed" ) );
-	      img01File.replace( svgext, pngext ); 
-	      RunDetailsPlotsFileNames << img01File;
-	    }
-	   
-	  
-	  // html_assembled += tr(
-	  // 		       "<tr><td>%1: </td> <td>%2 to %3</td> <td>Avg.: %4</td></tr>"
-	  // 		       )
-	  //   .arg( dkeys[ i ] )                 //1
-	  //   .arg( dmins[ dkeys[ i ] ] )        //2
-	  //   .arg( dmaxs[ dkeys[ i ] ] )        //3
-	  //   .arg( davgs [ dkeys[ i ] ] )       //4
-	  //   ;
-	}
-      
+          //Plot Temp. plot
+          QString img01File = dirName + "/" + "RunDetails_Temperature" + svgext;
+          write_plot( img01File, tsdiag->rp_data_plot1( "Temperature" ) );
+          img01File.replace( svgext, pngext );
+          RunDetailsPlotsFileNames << img01File;
+       }
+
+       //RawSpeed
+       if ( dkeys[i].contains( "RawSpeed" ) )
+       {
+          const US_Calc::Gmp::RunCheckResult check =
+             US_Calc::Gmp::check_speed( davgs_stdd_first_scan[dkeys[i]]["Avg"], currProto.rpSpeed.ssteps[0].speed );
+          val_tol      = check.check.tolerance; // plus-minus, rpm
+          val_target   = check.check.target;
+          val_measured = check.value;
+          val_passed   = check.passed ? "YES" : "NO";
+
+          html_assembled += table_row( "Speed (RPM)",
+                                       QString::number( val_target ),
+                                       "&#177;" + QString::number( val_tol ),
+                                       QString::number( val_measured ),
+                                       "",
+                                       val_passed );
+
+          //Plot Raw Speed plot
+          QString img01File = dirName + "/" + "RunDetails_Speed" + svgext;
+          write_plot( img01File, tsdiag->rp_data_plot1( "RawSpeed" ) );
+          img01File.replace( svgext, pngext );
+          RunDetailsPlotsFileNames << img01File;
+       }
+
+
+       // html_assembled += tr(
+       // 		       "<tr><td>%1: </td> <td>%2 to %3</td> <td>Avg.: %4</td></tr>"
+       // 		       )
+       //   .arg( dkeys[ i ] )                 //1
+       //   .arg( dmins[ dkeys[ i ] ] )        //2
+       //   .arg( dmaxs[ dkeys[ i ] ] )        //3
+       //   .arg( davgs [ dkeys[ i ] ] )       //4
+       //   ;
+   }
+
       html_assembled += tr(
 			   "</table>"
 			   );
@@ -7758,11 +6891,11 @@ void  US_ReporterGMP::assemble_run_details_html( void )
   html_assembled += "</p>\n";
 
   //test
-  delete dbP;
+  dbP.reset();
 }
 
 //get expID
-int US_ReporterGMP::get_expID_by_runID_invID( US_DB2* dbP, QString runID_filename )
+int US_ReporterGMP::get_expID_by_runID_invID( IUS_DB2* dbP, QString runID_filename )
 {
   QStringList query;
   int         idExp  = 0;
@@ -7781,6 +6914,135 @@ int US_ReporterGMP::get_expID_by_runID_invID( US_DB2* dbP, QString runID_filenam
   return idExp;
 }
 
+
+namespace
+{
+//! Meniscus and data range limits saved with an edit profile (editedData XML).
+struct EditProfileValues
+{
+      bool   valid      = false;
+      double meniscus   = 0.0;
+      double rangeLeft  = 0.0;
+      double rangeRight = 0.0;
+};
+
+//! Download the editedData XML of editID and read <meniscus radius=...> and
+//! <data_range left=... right=...> from its <parameters> section.
+EditProfileValues read_edit_profile_values( IUS_DB2* db, int editID )
+{
+   EditProfileValues vals;
+
+   if ( editID < 1 )
+   {
+      return vals;
+   }
+
+   const QString xmlPath = US_Settings::tmpDir() + "/gmp_report_edit_" + QString::number( editID ) + ".xml";
+
+   if ( db->readBlobFromDB( xmlPath, "download_editData", editID ) != IUS_DB2::OK )
+   {
+      return vals;
+   }
+
+   QFile file( xmlPath );
+
+   if ( !file.open( QIODevice::ReadOnly ) )
+   {
+      return vals;
+   }
+
+   bool             haveMeniscus = false;
+   bool             haveRange    = false;
+
+   QXmlStreamReader xml( &file );
+
+   while ( !xml.atEnd() )
+   {
+      xml.readNext();
+
+      if ( !xml.isStartElement() )
+      {
+         continue;
+      }
+
+      const QXmlStreamAttributes attrs = xml.attributes();
+
+      if ( xml.name() == QLatin1String( "meniscus" ) && attrs.hasAttribute( "radius" ) )
+      {
+         vals.meniscus = attrs.value( "radius" ).toDouble();
+         haveMeniscus  = true;
+      }
+      else if ( xml.name() == QLatin1String( "data_range" ) && attrs.hasAttribute( "left" ) && attrs.hasAttribute( "right" ) )
+      {
+         vals.rangeLeft  = attrs.value( "left" ).toDouble();
+         vals.rangeRight = attrs.value( "right" ).toDouble();
+         haveRange       = true;
+      }
+   }
+
+   file.close();
+   QFile::remove( xmlPath );
+
+   vals.valid = haveMeniscus && haveRange && !xml.hasError();
+   return vals;
+}
+
+//! Edit ID (editedData table) of the data a model was fitted to: model GUID -> edit GUID -> edit ID.
+int edit_id_from_model_guid( IUS_DB2* db, const QString& modelGuid )
+{
+   US_Model mdl;
+
+   if ( mdl.load( true, modelGuid, db ) != IUS_DB2::OK || mdl.editGUID.isEmpty() )
+   {
+      return 0;
+   }
+
+   QStringList qry;
+   qry << "get_editID" << mdl.editGUID;
+   db->query( qry );
+
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+   {
+      return 0;
+   }
+
+   return db->value( 0 ).toInt();
+}
+
+//! Newest edit of a run for one cell/channel (any wavelength: the edits apply to the whole
+//! channel), from the same query US_EditedDataLoaders::loadAutoflow() uses
+//! (get_editedDataFilenamesIDs: filename, editID, rawDataID, date).
+int latest_edit_id_for_channel( IUS_DB2* db, const QString& runID, const QString& cell, const QString& channel )
+{
+   QStringList qry;
+   qry << "get_editedDataFilenamesIDs" << runID;
+   db->query( qry );
+
+   if ( db->lastErrno() != IUS_DB2::OK )
+   {
+      return 0;
+   }
+
+   // e.g. "<run>.<edit label>.RI.2.A.260.xml": ".2.A."
+   const QRegularExpression re( "\\." + QRegularExpression::escape( cell ) + "\\." + QRegularExpression::escape( channel ) +
+                                "\\." );
+   QDateTime                newest;
+   int                      editID = 0;
+
+   while ( db->next() )
+   {
+      const QDateTime date = db->value( 3 ).toDateTime();
+
+      if ( re.match( db->value( 0 ).toString() ).hasMatch() && ( !newest.isValid() || date > newest ) )
+      {
+         newest = date;
+         editID = db->value( 1 ).toInt();
+      }
+   }
+
+   return editID;
+}
+} // namespace
 
 //output HTML string for user interactions
 void US_ReporterGMP::assemble_user_inputs_html( void )
@@ -8343,6 +7605,28 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 	.arg( status_map[ "Person" ][ "level" ] )                   //5
 	;
 
+      // Channels dropped at 3. IMPORT ("3 / B" -> "3B"): not processed, so no edit profile to report
+      QStringList dropped_chans;
+      {
+         const QString imp_json = data_types_import.value( im.key() );
+
+         if ( !imp_json.isEmpty() )
+         {
+            QMap<QString, QMap<QString, QString>> imp_map = parse_autoflowStatus_json( imp_json, im.key() );
+
+            for ( const QString& key : { QString( "Channels" ), QString( "Selected Channel" ) } )
+            {
+               if ( imp_map.contains( "DroppedItems" ) && imp_map["DroppedItems"].contains( key ) )
+               {
+                  for ( const QString& ch : imp_map["DroppedItems"][key].split( ",", Qt::SkipEmptyParts ) )
+                  {
+                     dropped_chans << ch.simplified().remove( " / " ).remove( " " );
+                  }
+               }
+            }
+         }
+      }
+
       //iterate over channels for Meniscus type:
       html_assembled += tr(
 			   "<table style=\"margin-left:10px\">"
@@ -8357,54 +7641,191 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
       for ( mp = status_map[ "Meniscus" ].begin(); mp != status_map[ "Meniscus" ].end(); ++mp )
 	{
 	  QString val_str   = mp.value();
-	  QString chann_str = mp.key();
-	  
-	  if ( expType == "ABDE" )
-	    {
-	      bool mwl_abde = false;
-	      for ( int ii = 0; ii < currProto.rpRange. nranges; ii++ )
-		{
-		  if ( currProto.rpRange. chrngs[ii].wvlens.size() > 1 )
-		    {
-		      mwl_abde = true;
-		      break;
-		    }
-		}
+     QString       chann_str = mp.key();
 
-	      QString menisc_val;
-	      if (mwl_abde)
-		menisc_val = QString::number( abde_menisc[ chann_str.replace(" / ","")] );
-	      else
-		{
-		  QString chann_swl = chann_str.split(" / ")[0] + chann_str.split(" / ")[1];
-		  menisc_val = QString::number( abde_menisc[ chann_swl ] );
-		}
+     // Skip channels dropped at 3. IMPORT and, for ABDE, channels not processed by ABDE
+     const QString chan_tag_m = QString( mp.key() ).remove( " / " ).remove( " " ); // "3 / B" -> "3B"
+     if ( dropped_chans.contains( chan_tag_m ) ||
+          ( expType == "ABDE" && !abde_channList.isEmpty() && !abde_channList.contains( chan_tag_m ) ) )
+     {
+        continue;
+     }
 
-	      val_str = "manual;  Meniscus Value: " + menisc_val;
-	    }
-	  
-	  html_assembled += tr(
-			       "<tr>"
-			       "<td> Channel:  %1 </td>"
-			       "<td> Type:     %2 </td>"
-			       "</tr>"
-			       )
-	    .arg( mp.key()  )  //1
-	    .arg( val_str )    //2
-	    ;
-	}
+     if ( expType == "ABDE" )
+     {
+        bool mwl_abde = false;
+        for ( int ii = 0; ii < currProto.rpRange.nranges; ii++ )
+        {
+           if ( currProto.rpRange.chrngs[ii].wvlens.size() > 1 )
+           {
+              mwl_abde = true;
+              break;
+           }
+        }
+
+        QString menisc_val;
+        if ( mwl_abde )
+        {
+           menisc_val = QString::number( abde_menisc[chann_str.replace( " / ", "" )] );
+        }
+        else
+        {
+           QString chann_swl = chann_str.split( " / " )[0] + chann_str.split( " / " )[1];
+           menisc_val        = QString::number( abde_menisc[chann_swl] );
+        }
+
+        val_str = "manual;  Meniscus Value: " + menisc_val;
+     }
+
+     html_assembled += tr( "<tr>"
+                           "<td> Channel:  %1 </td>"
+                           "<td> Type:     %2 </td>"
+                           "</tr>" )
+                          .arg( mp.key() ) //1
+                          .arg( val_str )  //2
+        ;
+   }
       html_assembled += tr( "</table>" );
 
-      //Edit Profiles Saved:
-      // Single-cell table (see note above).
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<tr><td><b><i>Edit Profiles Saved on: </i></b></td></tr>"
-			   "<tr><td style=\"padding-left:15px\"> %1 (UTC)</td></tr>"
-			   "</table>"
-			   )
-	.arg( data_types_edit_ts[ im.key() ] )           //1
-	;
+      //Edit Profile: saved-on time, selected meniscus and data range limits.
+      // The values are read from the editedData XML of each triple of this data type.
+      // Everything is kept in one table so a page break cannot separate the
+      // heading from its values (see note above).
+      QString edit_profile_rows;
+      {
+         struct EditEntry
+         {
+               QString label;  // triple or channel, shown only when there are several entries
+               int     editID; // editedData ID
+         };
+
+         auto             db_edit = US_DBProvider::open();
+         const bool       isIP    = ( im.key() == "IP" );
+         const bool       dbOk    = ( db_edit->lastErrno() == US_DB2::OK );
+         QList<EditEntry> entries;
+
+         if ( expType == "VELOCITY-MWL" )
+         {
+            // No triple list / edit IDs here (check_models() runs for VELOCITY only):
+            // per approved channel, follow its first species model to the edit record.
+            if ( !isIP )
+            {
+               read_velmwl_channels();
+
+               for ( const QString& chan_tag : velmwl_channList )
+               {
+                  if ( dropped_chans.contains( chan_tag ) )
+                  {
+                     continue;
+                  }
+
+                  const QStringList guids = velmwl_chan_guids.value( chan_tag );
+                  const int         editID =
+                     ( dbOk && !guids.isEmpty() ) ? edit_id_from_model_guid( db_edit.get(), guids.first().trimmed() ) : 0;
+                  entries << EditEntry{ tr( "Channel: " ) + chan_tag.left( chan_tag.size() - 1 ) + " / " + chan_tag.right( 1 ),
+                                        editID };
+               }
+            }
+         }
+         else if ( expType == "ABDE" )
+         {
+            // Same situation as VELOCITY-MWL (no triple list, no models): ABDE data is RI only and
+            // its edits apply to a whole channel, so look up the newest edit of each ABDE channel (channels without one are not listed).
+            if ( !isIP )
+            {
+               const QString runID_edit = get_filename( "0.A.0" ); // not an Interference triple -> RI run ID
+
+               for ( const QString& chan_tag : abde_channList )
+               {
+                  if ( dropped_chans.contains( chan_tag ) )
+                  {
+                     continue;
+                  }
+
+                  const QString cell    = chan_tag.left( chan_tag.size() - 1 );
+                  const QString channel = chan_tag.right( 1 );
+                  const int     editID  = dbOk ? latest_edit_id_for_channel( db_edit.get(), runID_edit, cell, channel ) : 0;
+
+                  // Channels skipped in ABDE processing (e.g. B / reference channels) have no edit record: leave them out
+                  if ( editID > 0 )
+                  {
+                     entries << EditEntry{ tr( "Channel: " ) + cell + " / " + channel, editID };
+                  }
+               }
+            }
+         }
+         else
+         {
+            for ( const QString& triple : Array_of_tripleNames )
+            {
+               if ( triple.contains( "Interference" ) != isIP )
+               {
+                  continue;
+               }
+
+               // Dropped triples (a dropped channel = all its triples) were not processed: no edit profile
+               QString triple_nodots = triple;
+               triple_nodots.remove( '.' );
+               bool is_dropped = false;
+               for ( QString dropped : droppedTriplesList )
+               {
+                  if ( dropped.remove( '.' ) == triple_nodots )
+                  {
+                     is_dropped = true;
+                     break;
+                  }
+               }
+               if ( is_dropped || dropped_chans.contains( triple.section( ".", 0, 1 ).remove( '.' ) ) )
+               {
+                  continue;
+               }
+
+               const QStringList tp = triple.split( "." );
+               entries << EditEntry{ tr( "Channel: " ) + ( tp.size() == 3 ? tp[0] + " / " + tp[1] + " / " + tp[2] : triple ),
+                                     Triple_to_ModelsDesc[triple]["eID"].toInt() };
+            }
+         }
+
+         for ( const EditEntry& entry : entries )
+         {
+            edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( entry.label );
+
+            EditProfileValues ev;
+
+            if ( dbOk )
+            {
+               ev = read_edit_profile_values( db_edit.get(), entry.editID );
+            }
+
+            if ( ev.valid )
+            {
+               edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Selected Meniscus: %1 cm</td></tr>"
+                                        "<tr><td style=\"padding-left:30px\"> Left Data Range Limit: %2 cm</td></tr>"
+                                        "<tr><td style=\"padding-left:30px\"> Right Data Range Limit: %3 cm</td></tr>" )
+                                       .arg( QString::number( ev.meniscus, 'f', 3 ) )
+                                       .arg( QString::number( ev.rangeLeft, 'f', 3 ) )
+                                       .arg( QString::number( ev.rangeRight, 'f', 3 ) );
+            }
+            else
+            {
+               edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Edit profile values not available</td></tr>" );
+            }
+         }
+      }
+
+      if ( edit_profile_rows.isEmpty() )
+      {
+         edit_profile_rows = tr( "<tr><td style=\"padding-left:15px\"> Edit profile values not available</td></tr>" );
+      }
+
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<tr><td><b><i>Edit Profile: </i></b></td></tr>"
+                            "<tr><td style=\"padding-left:15px\"> Saved on: %1 (UTC)</td></tr>"
+                            "%2"
+                            "</table>" )
+                           .arg( data_types_edit_ts[im.key()] ) //1
+                           .arg( edit_profile_rows )            //2
+         ;
 
       // This is the specific label/value pair ("Comment at the Time of Data
       // Saving:" / "Comment: ...") that was previously observed splitting
@@ -8496,18 +7917,17 @@ void US_ReporterGMP::user_interactions_analysis_abde( QString analysisABDEJson, 
   // channel without "selected_signals" = older run: every signal is shown.
   QString signals_html;
   {
-     US_Passwd pw_sg;
-     US_DB2    db_sg( pw_sg.getPasswd() );
+     auto db_sg = US_DBProvider::open();
 
-     if ( db_sg.lastErrno() == US_DB2::OK )
+     if ( db_sg->lastErrno() == US_DB2::OK )
      {
         QStringList qry_sg;
         qry_sg << "read_autoflowAnalysisABDE_record" << AutoflowID_auto;
-        db_sg.query( qry_sg );
+        db_sg->query( qry_sg );
 
-        if ( db_sg.lastErrno() == US_DB2::OK && db_sg.next() )
+        if ( db_sg->lastErrno() == US_DB2::OK && db_sg->next() )
         {
-           QJsonObject root = QJsonDocument::fromJson( db_sg.value( 2 ).toString().toUtf8() ).object();
+           QJsonObject root = QJsonDocument::fromJson( db_sg->value( 2 ).toString().toUtf8() ).object();
 
            for ( auto it = root.constBegin(); it != root.constEnd(); ++it )
            {
@@ -8632,19 +8052,18 @@ void US_ReporterGMP::user_interactions_analysis_velmwl( QString analysisVelMwlJs
    // (autoflowAnalysisVelMwl.speciesSelections)
    QString species_html;
    {
-      US_Passwd pw_sp;
-      US_DB2    db_sp( pw_sp.getPasswd() );
+      auto db_sp = US_DBProvider::open();
 
-      if ( db_sp.lastErrno() == US_DB2::OK )
+      if ( db_sp->lastErrno() == US_DB2::OK )
       {
          QStringList qry_sp;
          qry_sp << "read_autoflowAnalysisVelMwl_record" << AutoflowID_auto;
-         db_sp.query( qry_sp );
+         db_sp->query( qry_sp );
 
-         if ( db_sp.lastErrno() == US_DB2::OK && db_sp.next() )
+         if ( db_sp->lastErrno() == US_DB2::OK && db_sp->next() )
          {
-            QJsonObject dec = QJsonDocument::fromJson( db_sp.value( 0 ).toString().toUtf8() ).object(); // channels' decisions
-            QJsonObject sel = QJsonDocument::fromJson( db_sp.value( 2 ).toString().toUtf8() ).object(); // species selections
+            QJsonObject dec = QJsonDocument::fromJson( db_sp->value( 0 ).toString().toUtf8() ).object(); // channels' decisions
+            QJsonObject sel = QJsonDocument::fromJson( db_sp->value( 2 ).toString().toUtf8() ).object(); // species selections
 
             // All channels, whether decided (Approved/Rejected) or having a species
             // selection
@@ -8854,27 +8273,25 @@ void US_ReporterGMP::read_reportLists_from_aprofile( QStringList & dropped_tripl
   QString aprofile_xml;
   
   // Check DB connection
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
-      return;
-    }
+  auto                    db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning(
+        this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+     return;
+  }
 
   qDebug() << "AProfGUID: " << AProfileGUID;
     
   QStringList qry;
   qry << "get_aprofile_info" << AProfileGUID;
-  db.query( qry );
-  
-  while ( db.next() )
-    {
-      aprofile_xml         = db.value( 2 ).toString();
-    }
+  db->query( qry );
+
+  while ( db->next() )
+  {
+     aprofile_xml = db->value( 2 ).toString();
+  }
 
   if ( !aprofile_xml.isEmpty() )
     {
@@ -8883,12 +8300,12 @@ void US_ReporterGMP::read_reportLists_from_aprofile( QStringList & dropped_tripl
     }
 
   //Now, construct list of dropped triples per optical system used:
-  dropped_triples_RI = buildDroppedTriplesList( &db, channame_to_reportIDs_RI );
-  dropped_triples_IP = buildDroppedTriplesList( &db, channame_to_reportIDs_IP );
+    dropped_triples_RI = buildDroppedTriplesList( db.get(), channame_to_reportIDs_RI );
+    dropped_triples_IP = buildDroppedTriplesList( db.get(), channame_to_reportIDs_IP );
 }
 
 //Build list of dropped triples out of channame_to_reportIDs QMap;
-QStringList US_ReporterGMP::buildDroppedTriplesList ( US_DB2* dbP, QMap <QString, QString> channame_to_reportIDs )
+QStringList US_ReporterGMP::buildDroppedTriplesList( IUS_DB2* dbP, QMap<QString, QString> channame_to_reportIDs )
 {
   QStringList dropped_triples_list;
   
@@ -9019,54 +8436,53 @@ void US_ReporterGMP::read_autoflowStatus_record( QString& importRIJson,
    analysisVelMwlJson.clear();
    analysisVelMwlts.clear();
 
-   US_Passwd pw;
-   US_DB2    db( pw.getPasswd() );
+   auto db = US_DBProvider::open();
 
-   if ( db.lastErrno() != US_DB2::OK )
+   if ( db->lastErrno() != US_DB2::OK )
    {
-      QMessageBox::warning( this, tr( "Connection Problem: Read autoflowStatus" ),
-			    tr( "Could not connect to database \n" ) +  db.lastError() );
+      QMessageBox::warning(
+         this, tr( "Connection Problem: Read autoflowStatus" ), tr( "Could not connect to database \n" ) + db->lastError() );
       return;
    }
 
   QStringList qry;
   qry << "read_autoflow_status_record" << autoflowStatusID;
 
-  db.query( qry );
+  db->query( qry );
 
-  if ( db.lastErrno() == US_DB2::OK )    
-    {
-      while ( db.next() )
-	{
-	  importRIJson  = db.value( 0 ).toString();
-	  importRIts    = db.value( 1 ).toString();
-	  importIPJson  = db.value( 2 ).toString();
-	  importIPts    = db.value( 3 ).toString();
+  if ( db->lastErrno() == US_DB2::OK )
+  {
+     while ( db->next() )
+     {
+        importRIJson = db->value( 0 ).toString();
+        importRIts   = db->value( 1 ).toString();
+        importIPJson = db->value( 2 ).toString();
+        importIPts   = db->value( 3 ).toString();
 
-	  editRIJson    = db.value( 4 ).toString();
-	  editRIts      = db.value( 5 ).toString();
-	  editIPJson    = db.value( 6 ).toString();
-	  editIPts      = db.value( 7 ).toString();
+        editRIJson = db->value( 4 ).toString();
+        editRIts   = db->value( 5 ).toString();
+        editIPJson = db->value( 6 ).toString();
+        editIPts   = db->value( 7 ).toString();
 
-	  analysisJson  = db.value( 8 ).toString();
+        analysisJson = db->value( 8 ).toString();
 
-	  stopOptimaJson = db.value( 9 ).toString();
-	  stopOptimats   = db.value( 10 ).toString();
+        stopOptimaJson = db->value( 9 ).toString();
+        stopOptimats   = db->value( 10 ).toString();
 
-	  skipOptimaJson = db.value( 11 ).toString();
-	  skipOptimats   = db.value( 12 ).toString();
+        skipOptimaJson = db->value( 11 ).toString();
+        skipOptimats   = db->value( 12 ).toString();
 
-	  analysisCancelJson = db.value( 13 ).toString();
+        analysisCancelJson = db->value( 13 ).toString();
 
-	  createdGMPrunJson = db.value( 14 ).toString();
-	  createdGMPrunts   = db.value( 15 ).toString();
-	  
-	  analysisABDEJson = db.value( 16 ).toString();
-	  analysisABDEts   = db.value( 17 ).toString();
-     analysisVelMwlJson = db.value( 18 ).toString();
-     analysisVelMwlts   = db.value( 19 ).toString();
-   }
-    }
+        createdGMPrunJson = db->value( 14 ).toString();
+        createdGMPrunts   = db->value( 15 ).toString();
+
+        analysisABDEJson   = db->value( 16 ).toString();
+        analysisABDEts     = db->value( 17 ).toString();
+        analysisVelMwlJson = db->value( 18 ).toString();
+        analysisVelMwlts   = db->value( 19 ).toString();
+     }
+  }
 
   qDebug() << "Read_autoflow_status: stopOptimaJson, skipOptimaJson, analysisJson -- "
 	   << stopOptimaJson
@@ -9249,7 +8665,11 @@ void  US_ReporterGMP::assemble_distrib_html( QMap < QString, QString> & tripleIn
 {
   //QString html_distibutions = distrib_info();
   html_assembled += "<p class=\"pagebreak \">\n";
-  html_assembled += html_header( "US_Fematch", text_model( model, 2 ), edata );
+  html_assembled += html_header( "US_Fematch", US_ReportText::text_model( model, 2, true ), edata );
+  if ( !noise_problem.isEmpty() )
+  {
+     html_assembled += indent( 2 ) + "<p><b>" + tr( "Warning:" ) + "</b> " + noise_problem.toHtmlEscaped() + "</p>\n";
+  }
   html_assembled += distrib_info( tripleInfo );
   html_assembled += "</p>\n";
   html_assembled += "</body></html>";
@@ -9374,9 +8794,8 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
 	     QString::asprintf( "%10.4e", x_val ) + ", " + 
 	     QString::asprintf( "%10.4e", y_dna_val ) + ", " +
 	     QString::asprintf( "%10.4e", yp_int_dna_val );
-	 }
-       //qDebug() << abde_dist_info; 
-       
+    }
+
        html_abde_s += abde_dist_info + "<br>";
      }
   
@@ -9678,129 +9097,6 @@ void  US_ReporterGMP::assemble_plots_html( QStringList PlotsFilenames, const QSt
   
   html_assembled += "</p>\n";
 }
-
-  
-// Interpolate an sdata y (readings) value for a given x (radius)
-double US_ReporterGMP::interp_sval( double xv, double* sx, double* sy, int ssize )
-{
-   for ( int jj = 1; jj < ssize; jj++ )
-   {
-      if ( xv == sx[ jj ] )
-      {
-         return sy[ jj ];
-      }
-
-      if ( xv < sx[ jj ] )
-      {  // given x lower than array x: interpolate between point and previous
-         int    ii = jj - 1;
-         double dx = sx[ jj ] - sx[ ii ];
-         double dy = sy[ jj ] - sy[ ii ];
-         return ( sy[ ii ] + ( xv - sx[ ii ] ) * dy / dx );
-      }
-   }
-
-   // given x position not found:  interpolate using last two points
-   int    jj = ssize - 1;
-   int    ii = jj - 1;
-   double dx = sx[ jj ] - sx[ ii ];
-   double dy = sy[ jj ] - sy[ ii ];
-   return ( sy[ ii ] + ( xv - sx[ ii ] ) * dy / dx );
-}
-
-// Model type text string
-QString US_ReporterGMP::text_model( US_Model model, int width )
-{
-   QString stitle = model.typeText();
-   QString title  = stitle;
-   QString m_desc = model. description;
-
-   if ( width != 0 )
-   {  // long title:  add any suffixes and check need to center
-      switch ( (int)model.analysis )
-      {
-         case (int)US_Model::TWODSA:
-         case (int)US_Model::TWODSA_MW:
-            title = tr( "2-Dimensional Spectrum Analysis" );
-
-	    if ( m_desc. contains("-IT") )
-	      title = title + " (IT)";
-
-	    break;
-
-         case (int)US_Model::GA:
-         case (int)US_Model::GA_MW:
-            title = tr( "Genetic Algorithm Analysis" );
-            break;
-
-         case (int)US_Model::COFS:
-            title = tr( "C(s) Analysis" );
-            break;
-
-         case (int)US_Model::FE:
-            title = tr( "Finite Element Analysis" );
-            break;
-
-         case (int)US_Model::PCSA:
-            title = tr( "Parametrically Constrained Spectrum Analysis\n" );
-
-            if ( stitle.contains( "-SL" ) )
-               title += tr( "(Straight Line)" );
-
-            else if ( stitle.contains( "-IS" ) )
-               title += tr( "(Increasing Sigmoid)" );
-
-            else if ( stitle.contains( "-DS" ) )
-               title += tr( "(Decreasing Sigmoid)" );
-
-            else if ( stitle.contains( "-HL" ) )
-               title += tr( "(Horizontal Line)" );
-
-            else if ( stitle.contains( "-2O" ) )
-               title += tr( "(2nd-Order Power Law)" );
-
-            break;
-
-         case (int)US_Model::DMGA:
-            title = tr( "Discrete Model Genetic Algorithm" );
-            break;
-
-         case (int)US_Model::MANUAL:
-         default:
-            title = tr( "2-Dimensional Spectrum Analysis" );
-            break;
-      }
-
-
-            if ( stitle.contains( "-SL" ) )
-      if ( model.associations.size() > 1 )
-         title = title + " (RA)";
-
-      if ( model.global == US_Model::MENISCUS )
-         title = title + " (Menisc.)";
-
-      else if ( model.global == US_Model::GLOBAL )
-         title = title + " (Global)";
-
-      else if ( model.global == US_Model::SUPERGLOBAL )
-         title = title + " (S.Glob.)";
-
-      if ( model.monteCarlo )
-         title = title + " (MC)";
-
-      if ( width > title.length() )
-      {  // long title centered:  center it in fixed-length string
-         int lent = title.length();
-         int lenl = ( width - lent ) / 2;
-         int lenr = width - lent - lenl;
-         title    = QString( " " ).repeated( lenl ) + title
-                  + QString( " " ).repeated( lenr );
-      }
-   }
-
-   return title;
-}
-
-
 // Compose a report HTML header
 QString US_ReporterGMP::html_header( QString title, QString head1,
 				     US_DataIO::EditedData* edata )
@@ -9961,177 +9257,131 @@ QString US_ReporterGMP::calc_replicates_averages( void )
 
   if ( !channdesc_to_overlapping_wvls.isEmpty() ) 
     html_str_replicate_av += tr( "<h2>Replicate Groups Averaging Results:</h2>\n" );
-  
-  QMap< QString, QStringList>::iterator chw;
+
+  QMap<QString, QStringList>::iterator chw;
   for ( chw = channdesc_to_overlapping_wvls.begin(); chw != channdesc_to_overlapping_wvls.end(); ++chw )
-    {
-      QString ch_alt_desc  = chw.key();
-      QStringList all_wvls = chw.value();
-      QString o_type       = ch_alt_desc.split(":")[1];
+  {
+     QString       ch_alt_desc = chw.key();
+     QStringList   all_wvls    = chw.value();
+     QString       o_type      = ch_alt_desc.split( ":" )[1];
 
-      QStringList unique_wvls;
-      QStringList unique_channels;
-      QMap < QString, QStringList > same_wvls_chann_map; // wvl: channel list
-      
-      for( int i=0; i<all_wvls.size(); ++i )
-	{
-	  QString curr_triple = all_wvls[ i ];
-	  QString curr_chann  = all_wvls[ i ].split(".")[0];  
-	  QString curr_wvl    = all_wvls[ i ].split(".")[1];
+     // The triples that take part in averaging, split into one subgroup per
+     // wavelength (US_Calc "report_replicate_group")
+     QVector<bool> included;
+     for ( const QString& triple : all_wvls )
+     {
+        included << triple_exist_inMWL( triple );
+     }
+     const US_Calc::Gmp::ReplicateLayout layout = US_Calc::Gmp::replicate_layout( all_wvls, included );
 
-	  //check if actual triple is considered in MWL settings
-	  if ( !triple_exist_inMWL( curr_triple ) )
-	    continue;
+     QString                             replicate_group_number = get_replicate_group_number( ch_alt_desc );
 
-	  unique_wvls               << curr_wvl;
-	  unique_channels           << curr_chann;
+     html_str_replicate_av += "\n" + indent( 2 ) +
+                              tr( "<h3>Replicate Group #%1: [Channels: %2 (%3)] </h3>\n" )
+                                 .arg( replicate_group_number )
+                                 .arg( layout.channels.join( "," ) )
+                                 .arg( o_type );
 
-	  //here, add to list FULL channel desc, e.g. "1A:Iterf.", or "1A:UV/vis."
-	  //same_wvls_chann_map[ curr_wvl ] << curr_chann; //BEFORE
-	  same_wvls_chann_map[ curr_wvl ] << curr_chann + ":" + o_type; //Will this work?
-	}
-      
-      unique_wvls.     removeDuplicates();
-      unique_channels. removeDuplicates();
+     for ( int j = 0; j < layout.subgroups.size(); ++j )
+     {
+        const US_Calc::Gmp::ReplicateSubgroup& subgroup = layout.subgroups[j];
+        QString                                u_wvl    = subgroup.wavelength;
 
-      QString replicate_group_number = get_replicate_group_number( ch_alt_desc );
-      
-      html_str_replicate_av += "\n" + indent( 2 ) + tr( "<h3>Replicate Group #%1: [Channels: %2 (%3)] </h3>\n" )
-	.arg( replicate_group_number )
-	.arg( unique_channels.join(",") )
-	.arg( o_type );
-      
-      
-      //iterate over unique wvls
-      for ( int j=0; j < unique_wvls.size(); ++j )
-	{
-	  QString u_wvl = unique_wvls[j];
+        // Full channel descriptions, e.g. "1A:Interf." or "1A:UV/vis."
+        QStringList                            channs_for_wvl;
+        QString                                replicate_subgroup_triples;
+        for ( const QString& channel : subgroup.channels )
+        {
+           channs_for_wvl << channel + ":" + o_type;
+           replicate_subgroup_triples += channel + "." + u_wvl + ",";
+        }
+        replicate_subgroup_triples.chop( 1 );
 
-	  QString replicate_subgroup_triples;
-	  for ( int jj=0; jj < same_wvls_chann_map[ u_wvl ].size(); ++jj )
-	    replicate_subgroup_triples += same_wvls_chann_map[ u_wvl ][ jj ].split(":")[0] + "." + u_wvl + ",";
+        html_str_replicate_av +=
+           "\n" + indent( 2 ) +
+           tr( "<h3>Subgroup #%1: [Triples: %2] </h3>\n" ).arg( QString::number( j + 1 ) ).arg( replicate_subgroup_triples );
 
-	  replicate_subgroup_triples.chop(1);
-	  
-	  html_str_replicate_av += "\n" + indent( 2 ) + tr( "<h3>Subgroup #%1: [Triples: %2] </h3>\n" )
-	    .arg( QString::number( j+1 ) )
-	    .arg( replicate_subgroup_triples );
+        html_str_replicate_av += indent( 2 ) + "<table style=\"font-size:80%\">\n";
+        html_str_replicate_av += table_row( tr( "Type:" ),
+                                            tr( "Method:" ),
+                                            tr( "Range:" ),
+                                            tr( "Av. Integration, Model (target):" ),
+                                            tr( "St. Dev.:" ),
+                                            tr( "Av. Fraction %, Model (target):" ),
+                                            tr( "St. Dev.:" ),
+                                            tr( "Tol.%:" ),
+                                            tr( "PASSED?" ) );
 
-	  html_str_replicate_av += indent( 2 ) + "<table style=\"font-size:80%\">\n";
-	  html_str_replicate_av += table_row( tr( "Type:" ),
-					      tr( "Method:" ),
-					      tr( "Range:"),
-					      tr( "Av. Integration, Model (target):" ),
-					      tr( "St. Dev.:"),
-					      tr( "Av. Fraction %, Model (target):"),
-					      tr( "St. Dev.:" ),
-					      tr( "Tol.%:"),
-					      tr( "PASSED?")
-					      );
-	  	  
-	  //Reference GMP Report, ReportItems for 1st channel in a replicate group && over each wavelength:
-	  US_ReportGMP ref_group_report = ch_reports[ ch_alt_desc ][ u_wvl ];
-	  int report_items_number = ref_group_report.reportItems.size();
-	  for ( int kk = 0; kk < report_items_number; ++kk )
-	    {
-	      US_ReportGMP::ReportItem ref_group_item = ref_group_report.reportItems[ kk ];
+        // The reference items:  those of the group's first channel at this wavelength
+        US_ReportGMP ref_group_report    = ch_reports[ch_alt_desc][u_wvl];
+        int          report_items_number = ref_group_report.reportItems.size();
+        for ( int kk = 0; kk < report_items_number; ++kk )
+        {
+           US_ReportGMP::ReportItem ref_group_item = ref_group_report.reportItems[kk];
 
-	      QString type           = ref_group_item.type;
-	      QString method         = ref_group_item.method;
-	      if( method.contains ("PCSA") )
-		method = "PCSA";
-	      QString int_val_r      = QString::number( ref_group_item.integration_val );
-	      double  frac_tot_r     = ref_group_item.total_percent;
-	      double  frac_tot_tol_r = ref_group_item.tolerance ;
-	      double  low            = ref_group_item.range_low;
-	      double  high           = ref_group_item.range_high;
+           QString                  type   = ref_group_item.type;
+           QString                  method = ref_group_item.method;
+           if ( method.contains( "PCSA" ) )
+           {
+              method = "PCSA";
+           }
+           QString                                  int_val_r      = QString::number( ref_group_item.integration_val );
+           double                                   frac_tot_r     = ref_group_item.total_percent;
+           double                                   frac_tot_tol_r = ref_group_item.tolerance;
+           double                                   low            = ref_group_item.range_low;
+           double                                   high           = ref_group_item.range_high;
 
-	      QString range          = "[" + QString::number(low) + " - " + QString::number(high) + "]";
-	   
-	      QMap<QString, double> replicate_g_results = get_replicate_group_results( ref_group_item, u_wvl, same_wvls_chann_map[ u_wvl ] );
+           QString                                  range = "[" + QString::number( low ) + " - " + QString::number( high ) + "]";
 
-	      //print results into HTML report:
-	      /* 
-		 Replicate Group #: [channles: 1A, 2A, 5A]
-		    Sub-Group #: [wvl: 280]
-		      type,  method,   range,    integration_AV (target),   St.Dev.   Fraction of Total AV. (target)   PASSED?
-		      s      2DSA-MC   3.2-3.7   integration_sim_av         st_dev      XXX                             YES/NO 
-	      */
+           const US_Calc::Gmp::ReplicateGroupResult group =
+              get_replicate_group_results( ref_group_item, u_wvl, channs_for_wvl, subgroup.channels.size() );
 
-	      double frac_tot_m_av = replicate_g_results["tot_percent_av"];
-	      QString tot_av_frac_passed = ( frac_tot_m_av >= ( frac_tot_r * (1 - frac_tot_tol_r/100.0)  )
-					     && frac_tot_m_av <= ( frac_tot_r * (1 + frac_tot_tol_r/100.0)  ) ) ? "YES" : "NO";
+           QString int_std_dev     = "N/A";
+           QString percent_std_dev = "N/A";
+           if ( group.show_sd )
+           {
+              int_std_dev     = QString( "%1" ).arg( group.sd_range_concentration, 10, 'e', 2 );
+              percent_std_dev = QString( "%1%" ).arg( group.sd_fraction_percent, 0, 'f', 2 );
+           }
 
-	      //descide if we show std deviations
-	      int num_triples_in_subgroup = replicate_subgroup_triples.split(",").size();
-	      qDebug() << "triples_list, num_triples_in_subgroup, replicate_g_results[\"int_st_dev\"], "
-	      	       << "replicate_g_results[\"tot_percent_st_dev\"] -- "
-	      	       << replicate_subgroup_triples << num_triples_in_subgroup << replicate_g_results["int_st_dev"]
-	      	       << replicate_g_results["tot_percent_st_dev"];
-	      
-	      QString int_std_dev     = "N/A";
-	      QString percent_std_dev = "N/A";
-	      if ( num_triples_in_subgroup > 1 )
-		{
-		  int_std_dev     = QString("%1").arg(replicate_g_results["int_st_dev"], 10, 'e', 2);
-		  percent_std_dev = QString("%1%").arg(replicate_g_results["tot_percent_st_dev"], 0, 'f', 2);
-		}
-	      qDebug() << "int_std_dev, percent_std_dev -- " << int_std_dev << percent_std_dev;
-	      
-	      html_str_replicate_av += table_row( type,
-						  method,
-						  range,
-						  QString::asprintf( "%10.4e",  replicate_g_results["int_av"] ) + " (" + int_val_r + ")",
-						  //QString::asprintf( "%10.2e",  int_std_dev ),
-						  int_std_dev,
-						  QString::asprintf( "%5.2f%%", replicate_g_results["tot_percent_av"] ) +
-						                                   " (" + QString::asprintf( "%5.2f%%", frac_tot_r ) + ")",
-						  //QString::asprintf( "%5.2f%%",  percent_std_dev ),
-						  percent_std_dev,
-						  QString::number( frac_tot_tol_r ),
-						  tot_av_frac_passed
-						  );
-	    }
-	  
-	  html_str_replicate_av += indent( 3 ) + "</table>\n";
-	}
-    }
-  
+           html_str_replicate_av += table_row(
+              type,
+              method,
+              range,
+              QString::asprintf( "%10.4e", group.mean_range_concentration ) + " (" + int_val_r + ")",
+              int_std_dev,
+              QString::asprintf( "%5.2f%%", group.mean_fraction_percent ) + " (" + QString::asprintf( "%5.2f%%", frac_tot_r ) + ")",
+              percent_std_dev,
+              QString::number( frac_tot_tol_r ),
+              group.passed ? "YES" : "NO" );
+        }
+
+        html_str_replicate_av += indent( 3 ) + "</table>\n";
+     }
+  }
+
   return html_str_replicate_av;
 }
 
+// Whether a triple takes part in replicate averaging:  the triple's channel
+// settings and report are looked up here, the rule is US_Calc's.
 bool US_ReporterGMP::triple_exist_inMWL( QString curr_triple )
 {
-  bool ex = true;
-  QString curr_chann  = curr_triple.split(".")[0];  
-  QString curr_wvl    = curr_triple.split(".")[1];
-  QString chann_desc_full;
-  QStringList wvls_not;
-  for( int i=0; i < chndescs_alt.size(); ++i)
-    {
-      QString chan_from_desc = chndescs_alt[i].split(":")[0];
-      if ( chan_from_desc == curr_chann )
-	{
-	  wvls_not = currAProf.wvl_not_run[i].split(":");
-	  chann_desc_full = chndescs_alt[i];
-	  break;
-	}
-    }
-  if ( wvls_not.contains(curr_wvl) )
-    {
-      ex = false;
-      qDebug() << "Triple: " << curr_triple << " will not be considered in replicas averaging! [MWL settings]"; 
-    }
-
-  //now, check if ReportGMP has 'Integration Results' checked (even for triple that is included)
-  US_ReportGMP report_for_triple = ch_reports[ chann_desc_full ][ curr_wvl ];
-  if ( !report_for_triple. integration_results_mask )
-    {
-      ex = false;
-      qDebug() << "Triple: " << curr_triple << " will not be considered in replicas averaging! [ReportGMP settings]"; 
-    }
-  
-  return ex;
+   QString curr_chann = curr_triple.split( "." )[0];
+   QString curr_wvl   = curr_triple.split( "." )[1];
+   QString chann_desc_full;
+   QString wvls_not;
+   for ( int i = 0; i < chndescs_alt.size(); ++i )
+   {
+      if ( chndescs_alt[i].split( ":" )[0] == curr_chann )
+      {
+         wvls_not        = currAProf.wvl_not_run[i];
+         chann_desc_full = chndescs_alt[i];
+         break;
+      }
+   }
+   US_ReportGMP report_for_triple = ch_reports[chann_desc_full][curr_wvl];
+   return US_Calc::Gmp::replicate_triple_included( curr_wvl, wvls_not, report_for_triple.integration_results_mask );
 }
 
 
@@ -10153,126 +9403,45 @@ QString US_ReporterGMP::get_replicate_group_number( QString ch_alt_desc )
   return replicate_gn;
 }
 
-//Get Integration Results from same Replicate subGroup | same-wvl | same-report-items: 
-QMap<QString, double> US_ReporterGMP::get_replicate_group_results( US_ReportGMP::ReportItem ref_report_item, QString u_wvl, QStringList channs_for_wvl )
+// A reference item's result over a replicate subgroup:  the report items of
+// each channel are looked up here (filled in by distrib_info), the members,
+// averages and pass/fail come from US_Calc.
+US_Calc::Gmp::ReplicateGroupResult US_ReporterGMP::get_replicate_group_results( US_ReportGMP::ReportItem ref_report_item,
+                                                                                QString                  u_wvl,
+                                                                                QStringList              channs_for_wvl,
+                                                                                int                      listed_triples )
 {
-  double int_res_sim = 0;
-  double int_res_sim_av = 0;
-  double tot_percent_sim = 0;
-  double tot_percent_sim_av = 0;
-  
-  int    same_item_counter = 0;
-  double st_dev_int_1 = 0;
-  double st_dev_int_final = 0;
-  double st_dev_tot_percent_1 = 0;
-  double st_dev_tot_percent_final = 0;
-  QVector< double > int_res_sim_vector;
-  QVector< double > tot_percent_sim_vector;
+   auto as_replicate_item = []( const US_ReportGMP::ReportItem& item )
+   {
+      US_Calc::Gmp::ReplicateItem r;
+      r.type                = item.type;
+      r.method              = item.method;
+      r.low                 = item.range_low;
+      r.high                = item.range_high;
+      r.integration_value   = item.integration_val;
+      r.target_percent      = item.total_percent;
+      r.tolerance           = item.tolerance;
+      r.range_concentration = item.integration_val_sim;
+      r.fraction_percent    = item.total_percent_sim;
+      return r;
+   };
 
-  QMap< QString, double > results;
-  
-  //iterate over UR_ReportsGMPs && pick ones correspondning to 'chan_desc_alt.contains("ch_wvls[i]")' && wavelength == u_wvl;
-  int nchna   = currAProf.pchans.count();
-  for ( int i = 0; i < channs_for_wvl.size(); ++i )   //over channels for a given wvl in Replicate group:
-    {
-      US_ReportGMP reportGMP;
-      for ( int j = 0; j < nchna; j++ )       //over all channels
-	{
-	  QString channel_desc_alt = chndescs_alt[ j ];
-
-	  // //For now, do not consider IP type!!!
-	  // if ( channel_desc_alt.contains("Interf") ) 
-	  //   continue;
-	  
-	  //if ( channel_desc_alt.split(":")[0].contains( channs_for_wvl[ i ] ) )  
-	  if ( channel_desc_alt .contains( channs_for_wvl[ i ] ) )  
-	    {
-	      qDebug() << "In get_replicate_group_results(): channel_desc_alt, channs_for_wvl[ i ], wvl -- "
-		       << channel_desc_alt
-		       << channs_for_wvl[ i ]
-		       << u_wvl;
-
-	      //Select US_ReportGMP for channel in a Replicate group && representative wvl!
-	      reportGMP = ch_reports[ channel_desc_alt ][ u_wvl ];
-
-	      break;
-	    }
-	}
-            
-      //then pick report's ReportItem corresponding to the passed ref_report_item:
-      int report_items_number = reportGMP. reportItems.size();
-      for ( int kk = 0; kk < report_items_number; ++kk )
-	{
-	   US_ReportGMP::ReportItem curr_item = reportGMP. reportItems[ kk ];
-
-	   //Compare ref_report_item with curr_item:
-	   QString ref_type           = ref_report_item.type;
-	   QString ref_method         = ref_report_item.method;
-	   QString ref_int_val        = QString::number( ref_report_item.integration_val );
-	   double  ref_frac_tot       = ref_report_item.total_percent;
-	   double  ref_frac_tot_tol   = ref_report_item.tolerance ;
-	   double  ref_low            = ref_report_item.range_low;
-	   double  ref_high           = ref_report_item.range_high;
-
-	   QString _type           = curr_item.type;
-	   QString _method         = curr_item.method;
-	   QString _int_val        = QString::number( curr_item.integration_val );
-	   double  _frac_tot       = curr_item.total_percent;
-	   double  _frac_tot_tol   = curr_item.tolerance ;
-	   double  _low            = curr_item.range_low;
-	   double  _high           = curr_item.range_high;
-
-	   //Comparison nased on: type/method [s-2DSA-IT], ranges [3.2 - 3.7] && integration value: CAN BE EXTENDED if needed 
-	   if ( ref_type    == _type      &&
-		ref_method  == _method    &&
-		ref_low     == _low       &&
-		ref_high    == _high      &&
-		ref_int_val == _int_val      )
-	     {
-	       
-	       //can add an average fraction percent from model (if needed)
-
-	       qDebug() << "For Triple: " << channs_for_wvl[ i ] << "." << u_wvl
-			<< ", Type/Method: " << _type << ": " << _method
-			<< ", Range: " << "[" << _low << " - " << _high << "]" 
-			<< ", Simulated Integr. Val: " << curr_item. integration_val_sim
-			<< ", Fraction %: " << curr_item. total_percent_sim;
-
-	       if ( curr_item. integration_val_sim >= 0 )
-		 {
-		   int_res_sim            += curr_item. integration_val_sim;
-		   tot_percent_sim        += curr_item. total_percent_sim;
-		   int_res_sim_vector     .push_back( curr_item. integration_val_sim );
-		   tot_percent_sim_vector .push_back( curr_item. total_percent_sim );
-
-		   ++same_item_counter;
-		 }
-	     }
-	}
-    }
-
-  if ( same_item_counter )
-    {
-      int_res_sim_av     = double( int_res_sim / same_item_counter );
-      tot_percent_sim_av = double( tot_percent_sim / same_item_counter ); 
-
-      for( int i=0; i<int_res_sim_vector.size(); ++i )
-	{
-	  st_dev_int_1         += ( int_res_sim_av - int_res_sim_vector[i] ) * ( int_res_sim_av - int_res_sim_vector[i] );
-	  st_dev_tot_percent_1 += ( tot_percent_sim_av - tot_percent_sim_vector[i] ) * ( tot_percent_sim_av - tot_percent_sim_vector[i] );
-	}
-      
-      st_dev_int_final         = sqrt( st_dev_int_1 ) / (sqrt( int_res_sim_vector.size() ));  
-      st_dev_tot_percent_final = sqrt( st_dev_tot_percent_1 ) / (sqrt( tot_percent_sim_vector.size() ));  
-    }
-
-  results[ "int_av" ]             = int_res_sim_av;
-  results[ "tot_percent_av" ]     = tot_percent_sim_av;
-  results[ "int_st_dev" ]         = st_dev_int_final;
-  results[ "tot_percent_st_dev" ] = st_dev_tot_percent_final;
-
-    
-  return results;
+   const QStringList                             channel_descs = chndescs_alt.mid( 0, currAProf.pchans.count() );
+   QVector<QVector<US_Calc::Gmp::ReplicateItem>> channel_items;
+   for ( const QString& channel : channs_for_wvl )
+   {
+      QVector<US_Calc::Gmp::ReplicateItem> items;
+      const int                            index = US_Calc::Gmp::replicate_channel_index( channel_descs, channel );
+      if ( index >= 0 )
+      {
+         for ( const US_ReportGMP::ReportItem& item : ch_reports[channel_descs[index]][u_wvl].reportItems )
+         {
+            items << as_replicate_item( item );
+         }
+      }
+      channel_items << items;
+   }
+   return US_Calc::Gmp::evaluate_replicate_group( as_replicate_item( ref_report_item ), channel_items, listed_triples );
 }
 
 // Distribution information HTML string
@@ -10338,13 +9507,7 @@ QString US_ReporterGMP::distrib_info( QMap < QString, QString> & tripleInfo )
 		      rmsd_global  );
    mstr += table_row( tr( "Model-reported RMSD:"    ),
 		      ( rmsd_m > 0.0 ) ? QString::number( rmsd_m ) : "(none)" );
-   
-   double sum_mw  = 0.0;
-   double sum_s   = 0.0;
-   double sum_D   = 0.0;
-   double sum_c   = 0.0;
-   double sum_v   = 0.0;
-   double sum_k   = 0.0;
+
    double mink    = 1e+99;
    double maxk    = -1e+99;
    double minv    = 1e+99;
@@ -10352,33 +9515,26 @@ QString US_ReporterGMP::distrib_info( QMap < QString, QString> & tripleInfo )
 
    for ( int ii = 0; ii < ncomp; ii++ )
    {
-      double conc = model_used.components[ ii ].signal_concentration;
       double kval = model_used.components[ ii ].f_f0;
-      double vval = model_used.components[ ii ].vbar20;
-      sum_c      += conc;
-      sum_mw     += ( model_used.components[ ii ].mw * conc );
-      sum_s      += ( model_used.components[ ii ].s  * conc );
-      sum_D      += ( model_used.components[ ii ].D  * conc );
-      sum_v      += ( vval * conc );
-      sum_k      += ( kval * conc );
+      double vval = model_used.components[ii].vbar20;
       mink        = qMin( kval, mink );
       maxk        = qMax( kval, maxk );
       minv        = qMin( vval, minv );
       maxv        = qMax( vval, maxv );
    }
 
-   mstr += table_row( tr( "Weight Average s20,W:" ),
-                      QString::asprintf( "%6.4e", ( sum_s  / sum_c ) ) );
-   mstr += table_row( tr( "Weight Average D20,W:" ),
-                      QString::asprintf( "%6.4e", ( sum_D  / sum_c ) ) );
-   mstr += table_row( tr( "W.A. Molecular Weight:" ),
-                      QString::asprintf( "%6.4e", ( sum_mw / sum_c ) ) );
+   // Weight averages and total concentration from US_Calc, divided as
+   // before, so a zero total still prints nan or inf.
+   const US_Calc::ModelMeans means = US_Calc::model_means( model_used.calc_model() );
+   const double              sum_c = means.total_concentration;
+
+   mstr += table_row( tr( "Weight Average s20,W:" ), QString::asprintf( "%6.4e", means.s ) );
+   mstr += table_row( tr( "Weight Average D20,W:" ), QString::asprintf( "%6.4e", means.D ) );
+   mstr += table_row( tr( "W.A. Molecular Weight:" ), QString::asprintf( "%6.4e", means.mw ) );
    if ( ! cnstff )
-      mstr += table_row( tr( "Weight Average f/f0:" ),
-                         QString::number( ( sum_k / sum_c ) ) );
+      mstr += table_row( tr( "Weight Average f/f0:" ), QString::number( means.f_f0 ) );
    if ( ! cnstvb )
-      mstr += table_row( tr( "Weight Average vbar20:" ),
-                         QString::number( ( sum_v / sum_c ) ) );
+      mstr += table_row( tr( "Weight Average vbar20:" ), QString::number( means.vbar20 ) );
    mstr += table_row( tr( "Total Concentration:" ),
                       QString::asprintf( "%6.4e", sum_c ) );
 
@@ -10634,162 +9790,78 @@ model_used.components[ ii ].vbar20 ),
    mstr += indent( 2 ) + "</table>\n";
 
 
-   //Now add Basic Report params comparison to actual Run Details
-   QString t_name = model_used.description.split(".")[1];
-   QString wvl    = t_name.mid(2,3);
-   QString cellID = t_name.mid(0,1);
-   qDebug() << "In DISTRIB: triple, cellID, wvl -- " << t_name << cellID << wvl;
-
-   qDebug() << "Model description, mdla, msim -- " << model_used.description <<  mdla << msim;
-   QString model_name = mdla.split("_")[1];
-   if ( model_name.contains("PCSA") )
-     model_name = "PCSA";
-   if ( model_name.contains("-CG") )
-     model_name = model_name.replace("-CG", "");
-   
-   double tot_conc_r, tot_conc_r_factor, tot_conc_tol_r, rmsd_r, av_int_r, exp_dur_r, exp_dur_tol_r;
-   double loading_volume_r, loading_volume_tol_r ;
+   //Now add Basic Report params comparison to actual Run Details:  the
+   // triple's inputs are chosen by US_Calc ("report_lookup").
+   const US_Calc::Gmp::ModelDescriptionParts parts                = US_Calc::Gmp::parse_model_description( model_used.description );
+   const bool                                interference_triple  = tripleInfo["triple_name"].contains( "Interference" );
+   const bool                                simulated_absorbance = dataSource.contains( "DiskAUC:Absorbance" ) && simulatedData;
+   const int                                 nchna                = currAProf.pchans.count();
+   const int                                 channel_index        = parts.ok ? US_Calc::Gmp::report_channel_index(
+                                           chndescs_alt.mid( 0, nchna ), parts.triple, interference_triple, simulated_absorbance )
+                                                                             : -1;
+   if ( channel_index < 0 )
+   {
+      // Without the triple's report there is nothing to compare with.
+      qDebug() << "distrib_info: no report applies to model" << model_used.description
+               << "- comparison and integration results left out";
+      return mstr;
+   }
+   QString       t_name     = parts.triple;
+   QString       wvl        = parts.wavelength;
+   QString       cellID     = parts.cell;
+   QString       model_name = parts.model_name;
 
    //length of run (based on rdata - for current triple )
-   double last_f  = rdata ->scanData.last().seconds;
-   double first_f = rdata ->scanData.first().seconds;
-   int  hours     = (int)qFloor( last_f / 3600.0 );
-   int  mins      = (int)qRound( ( last_f - hours * 3600.0 ) / 60.0 );
-   QString hh     = ( hours == 1 ) ? tr( "hr" ) : tr( "hrs" );
-   hh    = "h";
-   QString wks    = QString::asprintf( "%d %s %02d m", hours, hh.toLatin1( ).data(), mins );
-   int fmins     = (int)qFloor( first_f / 60.0 );
-   int fsecs     = first_f - fmins * 60.0;
-   QString mm    = ( fmins == 1 ) ? tr( "min" ) : tr( "mins" );
-   QString scan1time = QString::asprintf( "%d m %02d s", fmins, fsecs );
-   //end of length
-   
-   US_ReportGMP* reportGMP;  //reference
-   int nchna   = currAProf.pchans.count();
-   for ( int i = 0; i < nchna; i++ )
-     {
-       QString channel_desc_alt = chndescs_alt[ i ];
+   double        last_f = rdata->scanData.last().seconds;
+   QString       wks    = US_ReporterGmp::duration_hours_minutes( last_f );
 
-       qDebug() << "Identifying report for triple -- " << t_name   // 2A660
-		<< ", tripleInfo:  "                   << tripleInfo[ "triple_name" ]                     // 2AInterference
-		<< ", channel_desc_alt: "              << channel_desc_alt;
+   const QString channel_desc_alt = chndescs_alt[channel_index];
+   US_ReportGMP* reportGMP        = &( ch_reports[channel_desc_alt][wvl] );
+   double        tot_conc_r       = reportGMP->tot_conc;
+   double        tot_conc_tol_r   = reportGMP->tot_conc_tol;
+   double        rmsd_r           = reportGMP->rmsd_limit;
+   double        av_int_r         = reportGMP->av_intensity;
+   double        exp_dur_r        = reportGMP->experiment_duration;
+   double        exp_dur_tol_r    = reportGMP->experiment_duration_tol;
+   QString       exp_dur_r_hh_mm  = US_ReporterGmp::duration_hours_minutes( exp_dur_r );
 
-       if ( tripleInfo[ "triple_name" ].contains("Interference") && !channel_desc_alt.contains("Interf") )
-	 continue;
+   double        tot_conc_r_factor    = currAProf.lc_ratios[channel_index];
+   double        loading_volume_r     = currAProf.l_volumes[channel_index];
+   double        loading_volume_tol_r = currAProf.lv_tolers[channel_index];
 
-       //'S' data
-       QString channelNameProt = channel_desc_alt.split(":")[0];
-       if ( dataSource .contains("DiskAUC:Absorbance") && simulatedData )
-	 channelNameProt = channelNameProt. replace( "A", "S" );
-       
-       if ( t_name. contains( channelNameProt ) )  
-	 {
-	   qDebug() << "So, what are channel_desc_alt, wvl ? " << channel_desc_alt << wvl;
-	     
-	   reportGMP = &( ch_reports[ channel_desc_alt ][ wvl ] );
+   // autoflowIntensity (for the triple's wavelength); NaN when none applies
+   double        av_int_exp =
+      US_Calc::Gmp::triple_intensity( intensityRIMap, US_Calc::Gmp::intensity_triple( t_name, simulated_absorbance ) );
 
-	   tot_conc_r     = reportGMP-> tot_conc ;
-	   tot_conc_tol_r = reportGMP-> tot_conc_tol ;
-	   rmsd_r         = reportGMP-> rmsd_limit ;
-	   av_int_r       = reportGMP-> av_intensity ;
-	   exp_dur_r      = reportGMP-> experiment_duration ;
-	   exp_dur_tol_r  = reportGMP-> experiment_duration_tol ;
-
-	   tot_conc_r_factor    = currAProf. lc_ratios [ i ] ;
-	   loading_volume_r     = currAProf. l_volumes [ i ] ;
-	   loading_volume_tol_r = currAProf. lv_tolers [ i ] ;
-	   
-	   break;
-	 }
-     }
-   //transform exp_duration_report into hh mm format
-   int  hours_r     = (int)qFloor( exp_dur_r / 3600.0 );
-   int  mins_r      = (int)qRound( ( exp_dur_r - hours_r * 3600.0 ) / 60.0 );
-   QString hh_r     = ( hours_r == 1 ) ? tr( "hr" ) : tr( "hrs" );
-   hh_r    = "h";
-   QString exp_dur_r_hh_mm    = QString::asprintf( "%d %s %02d m", hours_r, hh_r.toLatin1( ).data(), mins_r );
-   //end of exp_dur_r transformation
-
-   //'S' data
-   if ( dataSource .contains("DiskAUC:Absorbance") && simulatedData )
-     t_name = t_name. replace("S","A");
-   
-   //autoflowIntensity (for specific wvl)
-   double av_int_exp;
-   QList< QString > intensity_keys = intensityRIMap.keys();
-   if ( intensity_keys.size() ==  1 ) //single wvl
-     {
-       av_int_exp = intensityRIMap.first().toDouble();
-       qDebug() << "single wvl: key, value -- " << intensityRIMap.firstKey() << intensityRIMap.first();
-     }
-   else //MWL
-     {
-       QMap<QString, QString >::iterator jj;
-       for ( jj = intensityRIMap.begin(); jj != intensityRIMap.end(); ++jj )
-	 {
-	   if ( t_name.contains( jj.key() ) )
-	     {
-	       av_int_exp = jj.value().toDouble();
-	       break;
-	     }
-	 }
-     }
-   //
+   // The triple as the intensity and the report mask name it
+   t_name = US_Calc::Gmp::intensity_triple( t_name, simulated_absorbance );
 
    //Caclulate loading volume based on centerpiece geomentry && fitted meniscus
    //double loading_volume_measured = 451;
    double loading_volume_measured = get_loading_volume( cellID.toInt() );
 
-   //passes
-   tot_conc_r *= tot_conc_r_factor;
-   QString tot_conc_passed = ( sum_c  >= ( tot_conc_r * (1 - tot_conc_tol_r/100.0)  ) && sum_c  <= ( tot_conc_r * (1 + tot_conc_tol_r/100.0) ) ) ? "YES" : "NO";
-   QString exp_dur_passed  = ( last_f >= ( exp_dur_r * (1 - exp_dur_tol_r/100.0)  )   && last_f <= ( exp_dur_r * (1 + exp_dur_tol_r/100.0) ) ) ? "YES" : "NO";
-   QString rmsd_passed = ( rmsd_global.toDouble() <= rmsd_r ) ? "YES" : "NO";
-   QString av_int_passed = ( av_int_exp > av_int_r ) ? "YES" : "NO";
-   QString loading_volume_passed  = ( loading_volume_measured >= ( loading_volume_r * (1 - loading_volume_tol_r/100.0)  )
-				      && loading_volume_measured <= ( loading_volume_r * (1 + loading_volume_tol_r/100.0) ) ) ? "YES" : "NO";
-   //end passes
+   // The checks and their rules (US_Calc "report_run_checks")
+   auto   yes_no = []( const US_Calc::Gmp::RunCheckResult& r ) { return r.passed ? QString( "YES" ) : QString( "NO" ); };
+   const US_Calc::Gmp::RunCheckResult tot_conc_check =
+      US_Calc::Gmp::check_total_concentration( sum_c, tot_conc_r, tot_conc_r_factor, tot_conc_tol_r );
+   tot_conc_r              = tot_conc_check.check.target;
+   QString tot_conc_passed = yes_no( tot_conc_check );
+   QString exp_dur_passed  = yes_no( US_Calc::Gmp::check_experiment_duration( last_f, exp_dur_r, exp_dur_tol_r ) );
+   QString rmsd_passed     = yes_no( US_Calc::Gmp::check_rmsd( rmsd_global.toDouble(), rmsd_r ) );
+   QString av_int_passed   = yes_no( US_Calc::Gmp::check_minimum_intensity( av_int_exp, av_int_r ) );
+   QString loading_volume_passed =
+      yes_no( US_Calc::Gmp::check_loading_volume( loading_volume_measured, loading_volume_r, loading_volume_tol_r ) );
 
    //check what to show on the report
-   if ( tripleInfo[ "triple_name" ].contains("Interference") )
-     t_name.replace("660", "Interference");
-
-   qDebug() << "[XXXXXX] t_name, model_name: " << t_name <<  model_name;
-   
-   QMap < QString, QString > Model_parms_to_compare = perChanMask_edited.ShowTripleModelParts[ t_name ][ model_name ]; //2A660 => 2AInterference, 
-   bool show_tot_conc = false;
-   bool show_rmsd     = false;
-   bool show_exp_dur  = false;
-   bool show_min_int  = false;
-   bool show_integration = false;
-   bool show_loading_vol = false;
-
-   QMap< QString, QString >::iterator sh;
-   for ( sh = Model_parms_to_compare.begin(); sh != Model_parms_to_compare.end(); ++sh )
-     {
-       if ( sh.key().contains( "Concentration" ) && sh.value().toInt() )
-	 show_tot_conc = true;
-
-       if ( sh.key().contains( "RMSD" ) && sh.value().toInt() )
-	 show_rmsd = true;
-
-       if ( sh.key().contains( "Duration" ) && sh.value().toInt() )
-	 show_exp_dur = true;
-
-       if ( sh.key().contains( "Intensity" ) && sh.value().toInt() )
-	 show_min_int = true;
-       
-       if ( sh.key().contains( "Loading" ) && sh.value().toInt() )
-	 show_loading_vol = true;
-       
-       if ( sh.key().contains( "Integration" ) && sh.value().toInt() )
-	 show_integration = true;
-     }
-
-   bool show_comparison_section = false;
-   if ( show_tot_conc || show_rmsd || show_exp_dur || show_min_int || show_loading_vol )
-     show_comparison_section = true;
-   //////////////////////////////////////
+   t_name                            = US_Calc::Gmp::mask_triple( t_name, interference_triple );
+   const US_Calc::Gmp::MaskRows rows = US_Calc::Gmp::mask_rows( perChanMask_edited.ShowTripleModelParts[t_name][model_name] );
+   bool                         show_tot_conc           = rows.total_concentration;
+   bool                         show_rmsd               = rows.rmsd;
+   bool                         show_exp_dur            = rows.experiment_duration;
+   bool                         show_min_int            = rows.minimum_intensity;
+   bool                         show_integration        = rows.integration_results;
+   bool                         show_loading_vol        = rows.loading_volume;
+   bool                         show_comparison_section = rows.comparison_section();
 
    qDebug() << "XXXXX: show_comparison_section -- " << show_comparison_section;
    
@@ -10834,10 +9906,7 @@ model_used.components[ ii ].vbar20 ),
        // Show only if not Absorbance || not Interference
        qDebug() << "Show_INTENSITY: dataSource -- " << dataSource;
        qDebug() << "Show_INTENSITY: tripleInfo[ \"triple_name\" ] -- " << tripleInfo[ "triple_name" ];
-       bool RIdata = ( dataSource. contains( "DiskAUC:Absorbance" ) ||
-		       dataSource. contains( "DiskAUC:PseudoAbsorbance" ) ||
-		       tripleInfo[ "triple_name" ].contains("Interference") ) ?
-	 false : true;
+       bool RIdata = US_Calc::Gmp::minimum_intensity_shown( dataSource, tripleInfo["triple_name"].contains( "Interference" ) );
        qDebug() << "Show_INTENSITY: RIdata ? " << RIdata;
        if ( show_min_int && RIdata )  
 	 {
@@ -10860,31 +9929,16 @@ model_used.components[ ii ].vbar20 ),
        mstr += indent( 2 ) + "</table>\n";
      }
 
-   //Now, integration results
-   //1st, check if for a given model (method) there are reportItems:
-   bool method_type_combo_exists = false;
-   int report_items_number = reportGMP-> reportItems.size();
-   for ( int kk = 0; kk < report_items_number; ++kk )
+     //Now, integration results:  shown when a report item applies to this model
+     int         report_items_number = reportGMP->reportItems.size();
+     QStringList item_methods;
+     for ( int kk = 0; kk < report_items_number; ++kk )
      {
-       US_ReportGMP::ReportItem curr_item = reportGMP-> reportItems[ kk ];
-       QString method         = curr_item.method;
-       if( method.contains ("PCSA") )
-	 method = "PCSA";
-       /* */
-       QStringList a_method_types = method.split("-");
-       bool method_identity = true;
-       for (const QString& sub : a_method_types )
-	 {
-	  if (!mdla.contains(sub) )
-	    method_identity = false; 
-	 }
-	/* */
-	 
-       if ( mdla.contains ( method ) || method_identity )
-	 method_type_combo_exists = true;
+        item_methods << reportGMP->reportItems[kk].method;
      }
-   
-   if ( show_integration && method_type_combo_exists )
+     const bool method_type_combo_exists = US_Calc::Gmp::any_method_matches( item_methods, model_used.description );
+
+     if ( show_integration && method_type_combo_exists )
      {
        mstr += "\n" + indent( 2 ) + tr( "<h3>Integration Results: Fraction of Total Concentration:</h3>\n" );
        mstr += indent( 2 ) + "<table>\n";
@@ -10895,115 +9949,53 @@ model_used.components[ ii ].vbar20 ),
 			  tr( "Fraction % from Model (target):" ),
 			  tr( "Tolerance, %:"),
 			  tr( "PASSED ?" ));
+       const US_Calc::Model range_model = model_used.calc_model();
        for ( int kk = 0; kk < report_items_number; ++kk )
 	 {
-	   US_ReportGMP::ReportItem curr_item = reportGMP-> reportItems[ kk ];
-	   QString type           = curr_item.type;
-	   QString method         = curr_item.method;
-	   if( method.contains ("PCSA") )
-	     method = "PCSA";
-	   
-	   QString int_val_r      = QString::number( curr_item.integration_val );
-	   double  frac_tot_r     = curr_item.total_percent;
-	   double  frac_tot_tol_r = curr_item.tolerance ;
-	   double  low            = curr_item.range_low;
-	   double  high           = curr_item.range_high;
-	   
-	   QString range = "[" + QString::number(low) + " - " + QString::number(high) + "]";
-	   
-	   //integrate over model_used
-	   double int_val_m = 0;
-	   double variable_val_within_range = 0;
-	   for ( int ii = 0; ii < ncomp; ii++ )
-	     {
-	       double conc = model_used.components[ ii ].signal_concentration;
-	       double s_20 = model_used.components[ ii ].s;
-	       double D_20 = model_used.components[ ii ].D;
-	       double f_f0 = model_used.components[ ii ].f_f0;
-	       double mw   = model_used.components[ ii ].mw;
-	       
-	       if ( type == "s" )
-		 {
-		   if ( s_20 >= low*pow(10,-13) && s_20 <= high*pow(10,-13) )
-		     {
-		       int_val_m += conc;
-		       variable_val_within_range += s_20*conc;
-		     }
-		 }
-	       else if ( type == "D" )
-		 {
-		   if ( D_20 >= low*pow(10,-7) && D_20 <= high*pow(10,-7) )
-		     {
-		       int_val_m += conc;
-		       variable_val_within_range += D_20*conc;
-		     }
-		 }
-	       else if ( type == "f/f0")
-		 {
-		   if ( f_f0 >= low && f_f0 <= high )
-		     {
-		       int_val_m += conc;
-		       variable_val_within_range += f_f0*conc;
-		     }
-		 }
-	       else if ( type == "MW")
-		 {
-		   if ( mw >= low*pow(10,3) && mw <= high*pow(10,3) )
-		     {
-		       int_val_m += conc;
-		       variable_val_within_range += mw*conc;
-		     }
-		 }
-	     }
-	   
-	   double frac_tot_m = double( int_val_m / sum_c ) * 100.0;
-	   // QString tot_frac_passed = ( frac_tot_m >= ( frac_tot_r * (1 - frac_tot_tol_r/100.0)  )
-	   // 			       && frac_tot_m <= ( frac_tot_r * (1 + frac_tot_tol_r/100.0)  ) ) ? "YES" : "NO";
+       US_ReportGMP::ReportItem             curr_item      = reportGMP->reportItems[kk];
+       QString                              type           = curr_item.type;
+       QString                              int_val_r      = QString::number( curr_item.integration_val );
+       double                               frac_tot_r     = curr_item.total_percent;
+       double                               frac_tot_tol_r = curr_item.tolerance;
+       double                               low            = curr_item.range_low;
+       double                               high           = curr_item.range_high;
 
-	   QString tot_frac_passed = ( qAbs( frac_tot_m - frac_tot_r ) <= frac_tot_tol_r ) ? "YES" : "NO";
+       QString                              range = "[" + QString::number( low ) + " - " + QString::number( high ) + "]";
 
-	   double wav_variable_within_range = double( variable_val_within_range / int_val_m );
+       // The item's range result, fraction and pass/fail (US_Calc "report_item")
+       const US_Calc::Gmp::ReportItemResult item_result =
+          US_Calc::Gmp::evaluate_report_item( range_model, { type, curr_item.method, low, high, frac_tot_r, frac_tot_tol_r } );
+       double     int_val_m                 = item_result.range_concentration;
+       double     frac_tot_m                = item_result.fraction_percent;
+       double     wav_variable_within_range = item_result.within_range_mean;
+       QString    tot_frac_passed           = item_result.passed ? "YES" : "NO";
 
-	   /* */
-	   QStringList a_method_types = method.split("-");
-	   bool method_identity = true;
-	   for (const QString& sub : a_method_types )
-	     {
-	       if (!mdla.contains(sub) )
-		 method_identity = false; 
-	     }
-	   /* */
-	   
-	   //if ( mdla.contains ( method ) )
-	   if ( method_identity )
-	     {
-	       // curr_item. integration_val_sim = int_val_m;
-	       // curr_item. total_percent_sim   = frac_tot_m;
-	       // curr_item. passed              = tot_frac_passed;
+       const bool method_identity = US_Calc::Gmp::method_matches( curr_item.method, model_used.description );
 
-	       reportGMP-> reportItems[ kk ]. integration_val_sim = int_val_m;
-	       reportGMP-> reportItems[ kk ]. total_percent_sim   = frac_tot_m;
-	       reportGMP-> reportItems[ kk ]. passed              = tot_frac_passed;
+       //if ( mdla.contains ( method ) )
+       if ( method_identity )
+       {
+          // curr_item. integration_val_sim = int_val_m;
+          // curr_item. total_percent_sim   = frac_tot_m;
+          // curr_item. passed              = tot_frac_passed;
 
-	       qDebug() << "In distrib_info(), fill simulated integration vals: for chann/wvl/type/method/low/high, "
-			<< "Inter. val. Sim -- "
-			<< wvl
-			<< curr_item.type
-			<< curr_item.method
-			<< curr_item.range_low
-			<< curr_item.range_high
-			<< int_val_m;
-	       
-	       mstr += table_row( type,
-				  range,
-				  QString::asprintf( "%10.4e", wav_variable_within_range ),
-				  QString::asprintf( "%10.4e", int_val_m ) + " (" + int_val_r + ")",
-				  QString::asprintf( "%5.2f%%", frac_tot_m ) + " (" + QString::number( frac_tot_r ) + "%)",
-				  QString::number( frac_tot_tol_r ),
-				  tot_frac_passed );
-	     }
+          reportGMP->reportItems[kk].integration_val_sim = int_val_m;
+          reportGMP->reportItems[kk].total_percent_sim   = frac_tot_m;
+          reportGMP->reportItems[kk].passed              = tot_frac_passed;
 
-	 }
+          qDebug() << "In distrib_info(), fill simulated integration vals: for chann/wvl/type/method/low/high, "
+                   << "Inter. val. Sim -- " << wvl << curr_item.type << curr_item.method << curr_item.range_low
+                   << curr_item.range_high << int_val_m;
+
+          mstr += table_row( type,
+                             range,
+                             QString::asprintf( "%10.4e", wav_variable_within_range ),
+                             QString::asprintf( "%10.4e", int_val_m ) + " (" + int_val_r + ")",
+                             QString::asprintf( "%5.2f%%", frac_tot_m ) + " (" + QString::number( frac_tot_r ) + "%)",
+                             QString::number( frac_tot_tol_r ),
+                             tot_frac_passed );
+       }
+    }
        mstr += indent( 2 ) + "</table>\n";
      }
    //End of integration results
@@ -11268,7 +10260,7 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
   double vol = 0;
   
   double speed   =  currProto. rpSpeed. ssteps[0].speed ;
-  double stretch = simparams.rotorcoeffs[ 0 ] * speed + simparams.rotorcoeffs[ 1 ] * sq( speed ) ;
+  double stretch = US_Calc::Gmp::rotor_stretch( simparams.rotorcoeffs[0], simparams.rotorcoeffs[1], speed );
 
   qDebug() << "Centerpeice: stretch: " << stretch;
 
@@ -11289,15 +10281,13 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
     }
   
   // Check DB connection
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
-  
-  if ( db.lastErrno() != US_DB2::OK )
+    auto db = US_DBProvider::open();
+
+    if ( db->lastErrno() != US_DB2::OK )
     {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Read protocol: Could not connect to database \n" ) + db.lastError() );
-      return vol;
+       QMessageBox::warning(
+          this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+       return vol;
     }
   
   //Find centerpieceID on DB based on centerpiece name:
@@ -11305,19 +10295,19 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
   QStringList query;
   query.clear();
   query << "get_abstractCenterpiece_names";
-  db.query( query );
-  
-  while ( db.next() )
-    {
-      QString id   =  db.value( 0 ).toString();
-      QString name =  db.value( 1 ).toString();
-      
-      if ( centerpiece_name == name )
-	{
-	  centerpieceID_read = id;
-	  break;
-	}
-    }
+  db->query( query );
+
+  while ( db->next() )
+  {
+     QString id   = db->value( 0 ).toString();
+     QString name = db->value( 1 ).toString();
+
+     if ( centerpiece_name == name )
+     {
+        centerpieceID_read = id;
+        break;
+     }
+  }
 
   if ( centerpieceID_read.isEmpty() )
     {
@@ -11329,110 +10319,26 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
   //Now, get centerpiece info
   query.clear();
   query << "get_abstractCenterpiece_info" << centerpieceID_read;
-  db.query( query );
-  db.next();
-  
-  QString c_name       = db.value( 1 ).toString();
-  double  c_bottom     = db.value( 3 ).toString().toDouble();
-  double  c_pathlength = db.value( 6 ).toString().toDouble();
-  double  c_angle      = db.value( 7 ).toString().toDouble();
+  db->query( query );
+  db->next();
+
+  QString c_name       = db->value( 1 ).toString();
+  double  c_bottom     = db->value( 3 ).toString().toDouble();
+  double  c_pathlength = db->value( 6 ).toString().toDouble();
+  double  c_angle      = db->value( 7 ).toString().toDouble();
 
   qDebug() << "In get_loading_volume(): c_name, c_bottom, c_pathlength, c_angle -- "
 	   << c_name << c_bottom << c_pathlength << c_angle;
 
-  //add stretching
-  c_bottom += stretch;
-
   //meniscus position
   double meniscus = model_used. meniscus;
   qDebug() << "In get_loading_volume(): meniscus -- " << meniscus;
-  
-  //calulate loading volume
-  vol = ( c_bottom*c_bottom - meniscus*meniscus ) * ( 1000*c_pathlength*c_angle*M_PI ) / 360.0;
-  
+
+  // Loading volume from the centerpiece geometry, the bottom stretched for the
+  // first speed step and the fitted meniscus (US_Calc "report_run_checks")
+  vol = US_Calc::Gmp::loading_volume( c_bottom, stretch, meniscus, c_pathlength, c_angle );
+
   return vol;
-}
-
-
-// String to accomplish line indentation
-QString  US_ReporterGMP::indent( const int spaces ) const
-{
-   return ( QString( " " ).leftJustified( spaces, ' ' ) );
-}
-
-// Table row HTML with 2 columns
-QString  US_ReporterGMP::table_row( const QString& s1, const QString& s2 ) const
-{
-   return( indent( 6 ) + "<tr><td>" + s1 + "</td><td>" + s2 + "</td></tr>\n" );
-}
-
-// Table row HTML with 3 columns
-QString  US_ReporterGMP::table_row( const QString& s1, const QString& s2,
-                               const QString& s3 ) const
-{
-   return ( indent( 6 ) + "<tr><td>" + s1 + "</td><td>" + s2 + "</td><td>" + s3
-            + "</td></tr>\n" );
-}
-
-// Table row HTML with 4 columns
-QString  US_ReporterGMP::table_row( const QString& s1, const QString& s2,
-                               const QString& s3, const QString& s4 ) const
-{
-   return ( indent( 6 ) + "<tr><td>" + s1 + "</td><td>" + s2 + "</td><td>" + s3
-            + "</td><td>" + s4 + "</td></tr>\n" );
-}
-
-// Table row HTML with 5 columns
-QString  US_ReporterGMP::table_row( const QString& s1, const QString& s2,
-                               const QString& s3, const QString& s4,
-                               const QString& s5 ) const
-{
-   return ( indent( 6 ) + "<tr><td>" + s1 + "</td><td>" + s2 + "</td><td>" + s3
-            + "</td><td>" + s4 + "</td><td>" + s5 + "</td></tr>\n" );
-}
-
-// Table row HTML with 6 columns
-QString  US_ReporterGMP::table_row( const QString& s1, const QString& s2,
-                               const QString& s3, const QString& s4,
-                               const QString& s5, const QString& s6 ) const
-{
-   return ( indent( 6 ) + "<tr><td>" + s1 + "</td><td>" + s2 + "</td><td>"
-            + s3 + "</td><td>" + s4 + "</td><td>" + s5 + "</td><td>"
-            + s6 + "</td><td>\n" );
-}
-
-// Table row HTML with 7 columns
-QString  US_ReporterGMP::table_row( const QString& s1, const QString& s2,
-                               const QString& s3, const QString& s4,
-                               const QString& s5, const QString& s6,
-                               const QString& s7 ) const
-{
-   return ( indent( 6 ) + "<tr><td>" + s1 + "</td><td>" + s2 + "</td><td>"
-            + s3 + "</td><td>" + s4 + "</td><td>" + s5 + "</td><td>"
-            + s6 + "</td><td>" + s7 + "</td></tr>\n" );
-}
-
-// Table row HTML with 8 columns
-QString  US_ReporterGMP::table_row( const QString& s1, const QString& s2,
-				    const QString& s3, const QString& s4,
-				    const QString& s5, const QString& s6,
-				    const QString& s7, const QString& s8 ) const
-{
-   return ( indent( 6 ) + "<tr><td>" + s1 + "</td><td>" + s2 + "</td><td>"
-            + s3 + "</td><td>" + s4 + "</td><td>" + s5 + "</td><td>"
-            + s6 + "</td><td>" + s7 + "</td><td>" + s8 + "</td></tr>\n" );
-}
-
-// Table row HTML with 9 columns
-QString  US_ReporterGMP::table_row( const QString& s1, const QString& s2,
-				    const QString& s3, const QString& s4,
-				    const QString& s5, const QString& s6,
-				    const QString& s7, const QString& s8,
-				    const QString& s9 ) const
-{
-   return ( indent( 6 ) + "<tr><td>" + s1 + "</td><td>" + s2 + "</td><td>"
-            + s3 + "</td><td>" + s4 + "</td><td>" + s5 + "</td><td>"
-            + s6 + "</td><td>" + s7 + "</td><td>" + s8 + "</td><td>" + s9 + "</td></tr>\n" );
 }
 
 
@@ -11505,8 +10411,8 @@ void US_ReporterGMP::plotres( QMap < QString, QString> & tripleInfo )
   //const QString pngext( ".svgz" );
   
   QString tripnode  = QString( currentTripleName ).replace( ".", "" );
-  QString basename  = dirName + "/" + text_model( model, 0 ) + "." + tripnode + "."; 
-  //QString basename  = US_Settings::reportDir() + "/" + edata->runID + "/" + text_model( model, 0 ) + "." + tripnode + ".";
+  QString            basename  = dirName + "/" + US_ReportText::text_model( model, 0, true ) + "." + tripnode + ".";
+  //QString basename  = US_Settings::reportDir() + "/" + edata->runID + "/" + US_ReportText::text_model( model, 0, true ) + "." + tripnode + ".";
 
   QString img01File = basename + "velocity_nc" + svgext;
   QString img02File = basename + "residuals"   + pngext;
@@ -11520,7 +10426,9 @@ void US_ReporterGMP::plotres( QMap < QString, QString> & tripleInfo )
   QString img10File = basename + "3dplot"      + pngext;
 
   // Plots for Exp-Sim ovelray (with noises rmoved && residual plot)
-  resplotd = new US_ResidPlotFem( this, "REPORT" );
+  US_ResidPlotInputs inputs = US_ResidPlotInputs::of( *edata, *sdata, excludedScans, ti_noise, ri_noise );
+  inputs.triple_info        = this->tripleInfo; // the member, not the QMap parameter of the same name
+  resplotd           = new US_ResidPlotFem( inputs, US_ResidPlotFem::Report, this );
 
   if ( show_vel )
     {
@@ -11533,24 +10441,21 @@ void US_ReporterGMP::plotres( QMap < QString, QString> & tripleInfo )
       write_plot( img02File, resplotd->rp_data_plot2() );  //<-- rp_data_plot2() gives residuals plot
       PlotsFileNames << img02File;
     }
-      
-  //Stick Plots for S-, MW-, D- distributions
-  plotLayout1 = new US_Plot( data_plot1,
-			     tr( "Residuals" ),
-			     tr( "Radius (cm)" ),
-			     tr( "OD Difference" ),
-			     true, "^resids [0-9].*", "rainbow" );
-  
-  plotLayout2 = new US_Plot( data_plot2,
-			     tr( "Velocity Data" ),
-			     tr( "Radius (cm)" ),
-			     tr( "Absorbance" ),
-			     true, ".*in range", "rainbow" );
-  
-  data_plot1->setMinimumSize( 560, 240 );
-  data_plot2->setMinimumSize( 560, 240 );
 
-  if ( show_sd )
+    // The dialog only renders the two images and is never shown, so it is not closed.
+    delete resplotd;
+
+    //Stick Plots for S-, MW-, D- distributions
+    plotLayout1 =
+       new US_Plot( data_plot1, tr( "Residuals" ), tr( "Radius (cm)" ), tr( "OD Difference" ), true, "^resids [0-9].*", "rainbow" );
+
+    plotLayout2 =
+       new US_Plot( data_plot2, tr( "Velocity Data" ), tr( "Radius (cm)" ), tr( "Absorbance" ), true, ".*in range", "rainbow" );
+
+    data_plot1->setMinimumSize( 560, 240 );
+    data_plot2->setMinimumSize( 560, 240 );
+
+    if ( show_sd )
     {
       distrib_plot_stick( 0 );               // s-distr.
       write_plot( img03File, data_plot1 );
@@ -11614,93 +10519,10 @@ void US_ReporterGMP::plotres( QMap < QString, QString> & tripleInfo )
 }
 
 
-// Do stick type distribution plot
+// Plot the model's distribution as sticks
 void US_ReporterGMP::distrib_plot_stick( int type )
 {
-   QString pltitle = tr( "Run " ) + edata->runID + tr( " :\nCell " )
-      + edata->cell + " (" + edata->wavelength + " nm)";
-   QString xatitle;
-   QString yatitle = tr( "Rel. Concentr." );
-
-   if ( type == 0 )
-   {
-      pltitle = pltitle + tr( "\ns20,W Distribution" );
-      xatitle = tr( "Corrected Sedimentation Coefficient" );
-   }
-
-   else if ( type == 1 )
-   {
-      pltitle = pltitle + tr( "\nMW Distribution" );
-      xatitle = tr( "Molecular Weight (Dalton)" );
-   }
-
-   else if ( type == 2 )
-   {
-      pltitle = pltitle + tr( "\nD20,W Distribution" );
-      xatitle = tr( "D20,W (cm^2/sec)" );
-   }
-
-   dataPlotClear( data_plot1 );
-
-   data_plot1->setTitle(                       pltitle );
-   data_plot1->setAxisTitle( QwtPlot::yLeft,   yatitle );
-   data_plot1->setAxisTitle( QwtPlot::xBottom, xatitle );
-
-   QwtPlotGrid*  data_grid = us_grid(  data_plot1 );
-   QwtPlotCurve* data_curv = us_curve( data_plot1, "distro" );
-
-
-   int     dsize  = model_used.components.size();
-   QVector< double > vecx( dsize );
-   QVector< double > vecy( dsize );
-   double* xx     = vecx.data();
-   double* yy     = vecy.data();
-   double  xmin   = 1.0e30;
-   double  xmax   = -1.0e30;
-   double  ymin   = 1.0e30;
-   double  ymax   = -1.0e30;
-   double  xval;
-   double  yval;
-   double  rdif;
-
-   for ( int jj = 0; jj < dsize; jj++ )
-   {
-      xval     = ( type == 0 ) ? model_used.components[ jj ].s :
-               ( ( type == 1 ) ? model_used.components[ jj ].mw :
-                                 model_used.components[ jj ].D );
-      yval     = model_used.components[ jj ].signal_concentration;
-      xx[ jj ] = xval;
-      yy[ jj ] = yval;
-      xmin     = qMin( xval, xmin );
-      xmax     = qMax( xval, xmax );
-      ymin     = qMin( yval, ymin );
-      ymax     = qMax( yval, ymax );
-   }
-
-   rdif   = ( xmax - xmin ) / 20.0;
-   xmin  -= rdif;
-   xmax  += rdif;
-   rdif   = ( ymax - ymin ) / 20.0;
-   ymin  -= rdif;
-   ymax  += rdif;
-   xmin   = ( type == 0 ) ? xmin : qMax( xmin, 0.0 );
-   ymin   = qMax( ymin, 0.0 );
-
-   data_grid->enableYMin ( true );
-   data_grid->enableY    ( true );
-   data_grid->setMajorPen(
-      QPen( US_GuiSettings::plotMinGrid(), 0, Qt::DotLine ) );
-
-   data_curv->setSamples( xx, yy, dsize );
-   data_curv->setPen    ( QPen( Qt::yellow, 3, Qt::SolidLine ) );
-   data_curv->setStyle  ( QwtPlotCurve::Sticks );
-
-   data_plot1->setAxisAutoScale( QwtPlot::xBottom );
-   data_plot1->setAxisAutoScale( QwtPlot::yLeft   );
-   data_plot1->setAxisScale( QwtPlot::xBottom, xmin, xmax );
-   data_plot1->setAxisScale( QwtPlot::yLeft,   ymin, ymax );
-
-   data_plot1->replot();
+   US_DistribStick::plot( this, data_plot1, edata, model_used, type );
 }
 
 // Do 2d type distribution plot
@@ -11840,11 +10662,26 @@ bool US_ReporterGMP::mkdir( const QString& baseDir, const QString& subdir )
 
    if ( folder.mkdir( subdir ) ) return true;
 
+   // Shown in autoflow too: without its folder the report cannot be written
    QMessageBox::warning( this,
       tr( "File error" ),
       tr( "Could not create the directory:\n" ) + baseDir + "/" + subdir );
 
    return false;
+}
+
+// An autoflow report is generated unattended, so the failure is logged and shown in
+// the message at the end instead of stopping the report with a dialog.
+void US_ReporterGMP::plot_not_saved( const QString& filename )
+{
+   if ( auto_mode )
+   {
+      qWarning() << "Unable to write file" << filename;
+      unsaved_plots << QFileInfo( filename ).fileName();
+      return;
+   }
+
+   QMessageBox::warning( this, tr( "File Write Error" ), tr( "Unable to write file:\n%1" ).arg( filename ) );
 }
 
 // Write out a plot
@@ -11853,38 +10690,11 @@ void US_ReporterGMP::write_plot( const QString& filename, const QwtPlot* plot )
    if ( filename.contains( ".svg" ) )
    {  // Save an SVG file and a PNG copy
       if ( US_GuiUtil::save_plot( filename, plot ) != 0 )
-         QMessageBox::warning( this, tr( "File Write Error" ),
-            tr( "Unable to write file" ) + filename );
+      {
+         plot_not_saved( filename );
+      }
    }
-   
-//    else if ( filename.endsWith( "rbitmap.png" ) )
-//    {  // Special case of rbitmap PNG
-//       if ( rbmapd == 0 )
-//       {  // if it is not currently displayed, display it
-//          rbmapd = new US_ResidsBitmap( resids );
-//          rbmapd->move( bmd_pos );
-//          rbmapd->show();
-//          rbmapd->raise();
-//       }
 
-//       else
-//       {  // if already displayed,  replot and re-activate
-//          rbmapd->replot( resids );
-//          rbmapd->raise();
-//          rbmapd->activateWindow();
-//       }
-
-// #if QT_VERSION > 0x050000
-//       QPixmap pixmap = ((QWidget*)rbmapd)->grab();
-// #else
-//       QPixmap pixmap = QPixmap::grabWidget( rbmapd, 0, 0,
-//                                             rbmapd->width(), rbmapd->height() );
-// #endif
-
-//       if ( ! pixmap.save( filename ) )
-//          QMessageBox::warning( this, tr( "File Write Error" ),
-//             tr( "Unable to write file" ) + filename );
-//    }
 
     else if ( filename.endsWith( "3dplot.png" ) )
     {  // Special case of 3dplot PNG
@@ -11908,16 +10718,18 @@ void US_ReporterGMP::write_plot( const QString& filename, const QwtPlot* plot )
  #endif
 
        if ( ! ok )
-          QMessageBox::warning( this, tr( "File Write Error" ),
-             tr( "Unable to write file" ) + filename );
+       {
+          plot_not_saved( filename );
+       }
     }
 
    else if ( filename.endsWith( ".png" ) )
    {  // General case of PNG
      qDebug() << "SAVING PNGs!!!!";
       if ( US_GuiUtil::save_png( filename, plot ) != 0 )
-         QMessageBox::warning( this, tr( "File Write Error" ),
-            tr( "Unable to write file" ) + filename );
+      {
+         plot_not_saved( filename );
+      }
    }
 }
 
@@ -11930,47 +10742,6 @@ void US_ReporterGMP::resplot_done()
   resplotd   = 0; // <--- TEMP
 }
 
-
-// Update progress when thread reports
-void US_ReporterGMP::thread_progress( int thr, int icomp )
-{
-  qDebug() <<  "Updating progress multiple threads, thr, icomp -- " << thr << icomp;
-   int kcomp     = 0;
-   kcomps[ thr ] = icomp;
-   for ( int ii = 0; ii < nthread; ii++ )
-      kcomp += kcomps[ ii ];
-   progress_msg->setValue( kcomp );
-   qApp->processEvents();
-   qDebug() << "THR PROGR thr icomp" << thr << icomp << "kcomp" << kcomp;
-}
-
-
-// Update count of threads completed and colate simulations when all are done
-void US_ReporterGMP::thread_complete( int thr )
-{
-   thrdone++;
-   qDebug() << "THR COMPL thr" << thr << "thrdone" << thrdone;
-
-   if ( thrdone >= nthread )
-   {  // All threads are done, so sum thread simulation data
-      for ( int ii = 0; ii < sdata->scanData.size(); ii++ )
-      {
-         for ( int jj = 0; jj < sdata->xvalues.size(); jj++ )
-         {
-            //double conc = 0.0;
-            double conc = sdata->value( ii, jj );
-
-            for ( int kk = 0; kk < nthread; kk++ )
-               conc += tsimdats[ kk ].value( ii, jj );
-
-            sdata->setValue( ii, jj, conc );
-         }
-      }
-
-      // Then show the results
-      show_results( triple_info_map );
-   }
-}
 
 // Adjust model components based on buffer, vbar, and temperature
 void US_ReporterGMP::adjustModel( )
@@ -13561,89 +12332,85 @@ void US_ReporterGMP::write_pdf_report( void )
    //        return;
    //      }
 
-   //    //Write HTML strign to file & later save to DB withing general archive
-   //    QString html_filePath = dirName + "/" + "html_string.html";
-   //    QFile file_html_str( html_filePath );
-   //    qDebug() << "HTML to be written: filepath -- " << html_filePath;
-   //    if(!file_html_str.open(QIODevice::WriteOnly))
-   //      file_html_str.close();
-   //    else
-   //      {
-   //        file_html_str.write( html_assembled.toUtf8() );
-   //        //QTextStream out(&file_html_str); out << html_assembled;
-   //        file_html_str.close();
-   //      }
+  //    //Write HTML strign to file & later save to DB withing general archive
+  //    QString html_filePath = dirName + "/" + "html_string.html";
+  //    QFile file_html_str( html_filePath );
+  //    if(!file_html_str.open(QIODevice::WriteOnly))
+  //      file_html_str.close();
+  //    else
+  //      {
+  //        file_html_str.write( html_assembled.toUtf8() );
+  //        //QTextStream out(&file_html_str); out << html_assembled;
+  //        file_html_str.close();
+  //      }
 
-   //    qDebug() << "html_filePath: " << html_filePath;
-   //    int writeStatus_html = db.writeBlobToDB(html_filePath,
-   //    					  QString( "upload_gmpReportData_html" ),
-   //    					  r_ID );
+  //    int writeStatus_html = db.writeBlobToDB(html_filePath,
+  //    					  QString( "upload_gmpReportData_html" ),
+  //    					  r_ID );
 
-   //    qApp->processEvents();
-   //    if ( writeStatus_html == US_DB2::DBERROR )
-   //      {
-   //        QMessageBox::warning(this, "Error", "Error processing html file:\n"
-   //    			   + html_filePath + "\n" + db.lastError() +
-   //    			   "\n" + "Could not open file or no data \n");
-   //      }
-  
-   //    else if ( writeStatus_html != US_DB2::OK )
-   //      {
-   //        QMessageBox::warning(this, "Error", "returned processing html file:\n" +
-   //    			   html_filePath + "\n" + db.lastError() + "\n");
-  
-   //      }
+  //    qApp->processEvents();
+  //    if ( writeStatus_html == US_DB2::DBERROR )
+  //      {
+  //        QMessageBox::warning(this, "Error", "Error processing html file:\n"
+  //    			   + html_filePath + "\n" + db.lastError() +
+  //    			   "\n" + "Could not open file or no data \n");
+  //      }
 
-   //    //
-  
-   //    QStringList file_exts;
-   //    //file_exts << "*.png" << "*.svgz";
-   //    file_exts << "*.svgz" << "*.html";                // retain *pngs (BUT remove *html) for further assembly at e-Signing
-   //    remove_files_by_mask( dirName, file_exts );
+  //    else if ( writeStatus_html != US_DB2::OK )
+  //      {
+  //        QMessageBox::warning(this, "Error", "returned processing html file:\n" +
+  //    			   html_filePath + "\n" + db.lastError() + "\n");
 
-   //    QString tarFilename_t = subDirName + "_GMP_DB.tar";
-   //    //QString tarFilename_t = subDirName + "_GMP_DB.rar";
-  
-   //    QProcess *process = new QProcess(this);
-   //    process->setWorkingDirectory( US_Settings::reportDir() );
-   //    process->start("tar", QStringList() << "-cvf" << tarFilename_t << subDirName );
-   //    //process->start("rar", QStringList() << "a" << tarFilename_t << subDirName );
-   //    //sleep( 5 );                     //Maybe implement something like a timer to check on completion!!!
-   //    process -> waitForFinished();
-   //    process -> close();
-  
-   //    qDebug() << "tar command: " << "tar " << "-cvf " << tarFilename_t << ", " << subDirName;
+  //      }
 
-   //    QString r_filepath = US_Settings::reportDir() + "/" + tarFilename_t;
-   //    qDebug() << "r_filepath: " << r_filepath;
+  //    //
 
-  
-   //    qApp->processEvents();
-  
-   //    //Like process -> returned signal??
-  
-   //    int writeStatus= db.writeBlobToDB(r_filepath,
-   //    				    QString( "upload_gmpReportData" ),
-   //    				    r_ID );
-   //    qApp->processEvents();
-  
-   //    if ( writeStatus == US_DB2::DBERROR )
-   //      {
-   //        QMessageBox::warning(this, "Error", "Error processing file:\n"
-   //    			   + r_filepath + "\n" + db.lastError() +
-   //    			   "\n" + "Could not open file or no data \n");
-   //      }
-  
-   //    else if ( writeStatus != US_DB2::OK )
-   //      {
-   //        QMessageBox::warning(this, "Error", "returned processing file:\n" +
-   //    			   r_filepath + "\n" + db.lastError() + "\n");
-  
-   //      }
+  //    QStringList file_exts;
+  //    //file_exts << "*.png" << "*.svgz";
+  //    file_exts << "*.svgz" << "*.html";                // retain *pngs (BUT remove *html) for further assembly at e-Signing
+  //    remove_files_by_mask( dirName, file_exts );
 
-   //  /****** END TEST *************************************************************/
+  //    QString tarFilename_t = subDirName + "_GMP_DB.tar";
+  //    //QString tarFilename_t = subDirName + "_GMP_DB.rar";
 
-  
+  //    QProcess *process = new QProcess(this);
+  //    process->setWorkingDirectory( US_Settings::reportDir() );
+  //    process->start("tar", QStringList() << "-cvf" << tarFilename_t << subDirName );
+  //    //process->start("rar", QStringList() << "a" << tarFilename_t << subDirName );
+  //    //sleep( 5 );                     //Maybe implement something like a timer to check on completion!!!
+  //    process -> waitForFinished();
+  //    process -> close();
+
+
+  //    QString r_filepath = US_Settings::reportDir() + "/" + tarFilename_t;
+
+
+  //    qApp->processEvents();
+
+  //    //Like process -> returned signal??
+
+  //    int writeStatus= db.writeBlobToDB(r_filepath,
+  //    				    QString( "upload_gmpReportData" ),
+  //    				    r_ID );
+  //    qApp->processEvents();
+
+  //    if ( writeStatus == US_DB2::DBERROR )
+  //      {
+  //        QMessageBox::warning(this, "Error", "Error processing file:\n"
+  //    			   + r_filepath + "\n" + db.lastError() +
+  //    			   "\n" + "Could not open file or no data \n");
+  //      }
+
+  //    else if ( writeStatus != US_DB2::OK )
+  //      {
+  //        QMessageBox::warning(this, "Error", "returned processing file:\n" +
+  //    			   r_filepath + "\n" + db.lastError() + "\n");
+
+  //      }
+
+  //  /****** END TEST *************************************************************/
+
+
   //Now delete all .png && .svgz && tar entire directory
   if ( auto_mode )
     {
@@ -13652,37 +12419,7 @@ void US_ReporterGMP::write_pdf_report( void )
       file_exts << "*.svgz" << "*.html" << "*.txt";                // retain *pngs (BUT remove *html) for further assembly at e-Signing
       remove_files_by_mask( dirName, file_exts );
 
-      
-      //Archive using US_Tar [does NOT work for filename lengths >=100 char]
-      /****************************************************************************
-      QDir odir( dirName );
-      QStringList fileList = odir.entryList( QStringList( "*.pdf" ), QDir::Files );
 
-      QStringList fileList_fullPath;
-      for (int i=0; i<fileList.size(); ++i )
-       	{
-       	  fileList_fullPath << dirName + "/" + fileList[i];
-       	  qDebug() << "Files -- " << dirName + "/" + fileList[i];
-       	}
-      
-      US_Tar tar;
-      int result;
-       QString tarFilename = dirName + "/" + subDirName + ".tar.gz";
-       QStringList list_t;
-       //result = tar.create( tarFilename, dirName, &list_t );
-       result = tar.create( tarFilename, fileList_fullPath, &list_t );
-       
-       if ( result != TAR_OK )
-	 {
-	   QString errormsg = QString("Error: Problem creating tar archive %1").arg( tarFilename );
-	   
-	   QMessageBox::warning( this, tr( "Error with creating .TAR" ),
-				 errormsg );
-	   
-	   return;
-	 }
-      ***************************************************************************/
-      
       //Archive using system TAR: do NOT use gZip (.tgz, .tar.gz)!!! 
       //<------ TESTING!!!! ***************************************************************
       // QString tarFilename_t = subDirName + "_GMP_DB.tgz";
@@ -13856,10 +12593,6 @@ void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
   // Translate so that 0,0 is the text rect corner
   painter->translate(textRect.left(), textRect.top());
 
-  // qDebug() << "Painter's settings: font, metrics -- "
-  // 	   << painter->fontMetrics()
-  // 	   << painter->fontInfo()
-  // 	   << painter->font();
 
   qDebug() << "Painter's settings: font, metrics -- "
 	   << painter->fontInfo().family()
@@ -13913,16 +12646,14 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 {
   QString report_filepath = US_Settings::reportDir() + "/" + filename;
   qDebug() << "Writing Blob of filePath -- " << report_filepath;
-  
-  US_Passwd pw;
-  US_DB2    db( pw.getPasswd() );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Connection Problem" ),
-			    tr( "Could not connect to database \n" ) +  db.lastError() );
-      return;
-    }
+
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+     return;
+  }
 
   QStringList qry;
   
@@ -13930,8 +12661,8 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
   int status_report_unique = 0;
   qry << "autoflow_report_status"
       << AutoflowID_auto;
-  
-  status_report_unique = db.statusQuery( qry );
+
+  status_report_unique = db->statusQuery( qry );
 
   qDebug() << "status_report_unique -- " << status_report_unique ;
   
@@ -13956,9 +12687,9 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
       << filename_pdf;
     
   int autolfowGMPReportID = 0;
-  int state_new_gmpReport = db.statusQuery( qry );
-  autolfowGMPReportID = db.lastInsertID();
-  
+  int state_new_gmpReport = db->statusQuery( qry );
+  autolfowGMPReportID     = db->lastInsertID();
+
   bool clear_GMP_report_record = false;
 
   qDebug() << "state_new_gmpReport, autolfowGMPReportID -- "
@@ -13967,25 +12698,23 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
   
   if ( state_new_gmpReport == US_DB2::OK  && autolfowGMPReportID > 0 )
     {
-      int writeStatus= db.writeBlobToDB(report_filepath,
-					QString( "upload_gmpReportData" ),
-					autolfowGMPReportID );
+       int writeStatus = db->writeBlobToDB( report_filepath, QString( "upload_gmpReportData" ), autolfowGMPReportID );
 
-      if ( writeStatus == US_DB2::DBERROR )
-	{
-	  QMessageBox::warning(this, "Error", "Error processing file:\n"
-			       + report_filepath + "\n" + db.lastError() +
-			       "\n" + "Could not open file or no data \n");
-	  clear_GMP_report_record = true;
-	}
-      
+       if ( writeStatus == US_DB2::DBERROR )
+       {
+          QMessageBox::warning( this,
+                                "Error",
+                                "Error processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" +
+                                   "Could not open file or no data \n" );
+          clear_GMP_report_record = true;
+       }
+
       else if ( writeStatus != US_DB2::OK )
 	{
-	  QMessageBox::warning(this, "Error", "returned processing file:\n" +
-			       report_filepath + "\n" + db.lastError() + "\n");
-	  
-	  clear_GMP_report_record = true;
-	}
+      QMessageBox::warning( this, "Error", "returned processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" );
+
+      clear_GMP_report_record = true;
+   }
 
       /*************************************************************************/
       //Write HTML strign to file & later save to DB withing general archive
@@ -14002,25 +12731,23 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 	  file_html_str.close();
 	}
 
-      int writeStatus_html = db.writeBlobToDB( html_filePath,
-					       QString( "upload_gmpReportData_html" ),
-					       autolfowGMPReportID );
+   int writeStatus_html = db->writeBlobToDB( html_filePath, QString( "upload_gmpReportData_html" ), autolfowGMPReportID );
 
-      if ( writeStatus_html == US_DB2::DBERROR )
-	{
-	  QMessageBox::warning(this, "Error", "Error processing html file:\n"
-			       + html_filePath + "\n" + db.lastError() +
-			       "\n" + "Could not open file or no data \n");
-	  clear_GMP_report_record = true;
-	}
-      
+   if ( writeStatus_html == US_DB2::DBERROR )
+   {
+      QMessageBox::warning( this,
+                            "Error",
+                            "Error processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" +
+                               "Could not open file or no data \n" );
+      clear_GMP_report_record = true;
+   }
+
       else if ( writeStatus_html != US_DB2::OK )
 	{
-	  QMessageBox::warning(this, "Error", "returned processing html file:\n" +
-			       html_filePath + "\n" + db.lastError() + "\n");
-	  
-	  clear_GMP_report_record = true;
-	}
+      QMessageBox::warning( this, "Error", "returned processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" );
+
+      clear_GMP_report_record = true;
+   }
 
       /*************************************************************************/
       
@@ -14029,10 +12756,10 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 	{
 	  qry.clear();
 	  qry << "clear_autoflowGMPReportRecord" << QString::number( autolfowGMPReportID );
-	  db.query( qry );
+     db->query( qry );
 
-	  //Maybe revert 'reporting' stage in the autoflowStages??
-	}
+     //Maybe revert 'reporting' stage in the autoflowStages??
+   }
       else
 	{
 	  //Report generated && .PDF GMP report saved to autoflowGMPReport:
@@ -14041,40 +12768,37 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
 	  //get user info
 	  qry.clear();
 	  qry <<  QString( "get_user_info" );
-	  db.query( qry );
-	  db.next();
-	  
-	  int ID        = db.value( 0 ).toInt();
-	  QString fname = db.value( 1 ).toString();
-	  QString lname = db.value( 2 ).toString();
-	  QString email = db.value( 4 ).toString();
-	  int     level = db.value( 5 ).toInt();
+     db->query( qry );
+     db->next();
 
-	  QString reporting_Json;
+     int     ID    = db->value( 0 ).toInt();
+     QString fname = db->value( 1 ).toString();
+     QString lname = db->value( 2 ).toString();
+     QString email = db->value( 4 ).toString();
+     int     level = db->value( 5 ).toInt();
 
-	  reporting_Json. clear();
-	  reporting_Json += "{ \"Person\": ";
-	  
-	  reporting_Json += "[{";
-	  reporting_Json += "\"ID\":\""     + QString::number( ID )     + "\",";
-	  reporting_Json += "\"fname\":\""  + fname                     + "\",";
-	  reporting_Json += "\"lname\":\""  + lname                     + "\",";
-	  reporting_Json += "\"email\":\""  + email                     + "\",";
-	  reporting_Json += "\"level\":\""  + QString::number( level )  + "\"";
-	  reporting_Json += "}]}";
-	  	  
-	  qry.clear();
-	  qry << "update_autoflowStatusReport_record"
-	      << autoflowStatusID
-	      << AutoflowID_auto
-	      << reporting_Json;
-	  
-	  db.query( qry );
-      	}
+     QString reporting_Json;
+
+     reporting_Json.clear();
+     reporting_Json += "{ \"Person\": ";
+
+     reporting_Json += "[{";
+     reporting_Json += "\"ID\":\"" + QString::number( ID ) + "\",";
+     reporting_Json += "\"fname\":\"" + fname + "\",";
+     reporting_Json += "\"lname\":\"" + lname + "\",";
+     reporting_Json += "\"email\":\"" + email + "\",";
+     reporting_Json += "\"level\":\"" + QString::number( level ) + "\"";
+     reporting_Json += "}]}";
+
+     qry.clear();
+     qry << "update_autoflowStatusReport_record" << autoflowStatusID << AutoflowID_auto << reporting_Json;
+
+     db->query( qry );
+   }
     }
   else
     {
-      QMessageBox::warning(this, "Error returned processing file", "File: " + report_filepath + db.lastError());
+       QMessageBox::warning( this, "Error returned processing file", "File: " + report_filepath + db->lastError() );
     }
 }
 
@@ -14791,14 +13515,24 @@ void US_ReporterGMP::assemble_parts( QString & html_str )
     	{
 	  if ( genMask_edited.has_anagen_items ) 
 	    html_str += html_analysis_profile;
-	  if ( expType == "VELOCITY")
-	    {
-	      if ( genMask_edited.has_ana2dsa_items ) 
-		html_str += html_analysis_profile_2dsa;
-	      if ( genMask_edited.has_anapcsa_items ) 
-		html_str += html_analysis_profile_pcsa ;
-	    }
-	}
+     // 2DSA Controls: VELOCITY and VELOCITY-MWL (MWL runs use the same
+     // 2DSA Analysis Profile controls)
+     if ( expType == "VELOCITY" || expType == "VELOCITY-MWL" )
+     {
+        if ( genMask_edited.has_ana2dsa_items )
+        {
+           html_str += html_analysis_profile_2dsa;
+        }
+     }
+     // PCSA Controls: VELOCITY only
+     if ( expType == "VELOCITY" )
+     {
+        if ( genMask_edited.has_anapcsa_items )
+        {
+           html_str += html_analysis_profile_pcsa;
+        }
+     }
+      }
     }
 }
 
@@ -14807,23 +13541,20 @@ void US_ReporterGMP::assemble_parts( QString & html_str )
 void US_ReporterGMP::add_solution_details( const QString sol_id, const QString sol_comment, QString& html_solutions )
 {
   //get Solution info by ID:
-  US_Passwd pw;
-  QString masterPW = pw.getPasswd();
-  US_DB2 db( masterPW );
-  
-  if ( db.lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "Database Problem" ),
-         tr( "Database returned the following error: \n" ) +  db.lastError() );
-      
-      return;
-    }
+  auto db = US_DBProvider::open();
+
+  if ( db->lastErrno() != US_DB2::OK )
+  {
+     QMessageBox::warning( this, tr( "Database Problem" ), tr( "Database returned the following error: \n" ) + db->lastError() );
+
+     return;
+  }
 
   US_Solution*   solution = new US_Solution;
   int solutionID = sol_id.toInt();
 
   int status = US_DB2::OK;
-  status = solution->readFromDB  ( solutionID, &db );
+  status                = solution->readFromDB( solutionID, db.get() );
 
   // Error reporting
   if ( status == US_DB2::NO_BUFFER )
@@ -14844,8 +13575,7 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
   
   else if ( status != US_DB2::OK )
     {
-      QMessageBox::warning( this, tr( "Database Problem" ),
-			    tr( "Database returned the following error: \n" ) +  db.lastError() );
+       QMessageBox::warning( this, tr( "Database Problem" ), tr( "Database returned the following error: \n" ) + db->lastError() );
     }
   //End of reading Solution:
 

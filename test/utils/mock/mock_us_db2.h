@@ -24,6 +24,7 @@ public:
     MOCK_METHOD(bool, connect, (const QString& host, const QString& dbname,
             const QString& user, const QString& password,
             QString& error), (override));
+    MOCK_METHOD( bool, transactionActive, (), ( const, override ) );
     MOCK_METHOD( bool, beginTransaction, ( QString & error ), ( override ) );
     MOCK_METHOD( bool, commitTransaction, ( QString & error ), ( override ) );
     MOCK_METHOD( bool, rollbackTransaction, ( QString & error ), ( override ) );
@@ -69,14 +70,6 @@ public:
 
     MOCK_METHOD(int, readBlobFromDB,
                 (const QString& filename, const QString& procedure, const int tableID),
-                (override));
-
-    MOCK_METHOD(int, writeAucToDB,
-                (const QString& filename, int tableID),
-                (override));
-
-    MOCK_METHOD(int, readAucFromDB,
-                (const QString& filename, int tableID),
                 (override));
 
     // Utility methods

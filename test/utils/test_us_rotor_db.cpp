@@ -207,6 +207,46 @@ TEST_F( RotorDb, LabListStopsAtAFailedQueryOrLab )
    EXPECT_EQ( 1, labs.size() );
 }
 
+// GMP/Experiment callers: success, no active operators, and a failed lookup
+TEST_F( RotorDb, ActiveOperatorLookupHandlesSuccessEmptyAndFailure )
+{
+   for ( int status : { IUS_DB2::OK, IUS_DB2::NOROWS, IUS_DB2::DBERROR } )
+   {
+      SCOPED_TRACE( status );
+      {
+         InSequence sequence;
+         expectLabRow( "3", "AUC Lab" );
+         expectIds( { "get_instrument_names", "3" }, { "5" } );
+         expectInstrumentRow( "5" );
+         EXPECT_CALL( db, query( args( { "get_operator_names_active", "5" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( status ) );
+         if ( status == IUS_DB2::OK )
+         {
+            EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+            EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "8" ) ) );
+            EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( "oper-guid" ) ) );
+            EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "Doe" ) ) );
+            EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( "Jan" ) ) );
+            EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+         }
+      }
+      Lab lab = previousLab();
+      if ( status == IUS_DB2::DBERROR )
+      {
+         EXPECT_EQ( US_Rotor::MISC_ERROR, lab.readDB( 3, &db, true ) );
+         EXPECT_EQ( 99, lab.ID );
+         EXPECT_TRUE( lab.instruments.isEmpty() );
+      }
+      else
+      {
+         EXPECT_EQ( US_Rotor::ROTOR_OK, lab.readDB( 3, &db, true ) );
+         ASSERT_EQ( 1, lab.instruments.size() );
+         EXPECT_EQ( status == IUS_DB2::OK ? 1 : 0, lab.instruments[0].operators.size() );
+      }
+      ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+   }
+}
+
 // Abstract rotors and rotors
 
 TEST_F( RotorDb, AbstractRotorReadMapsColumnsAndRejectsAMissingRow )
