@@ -104,7 +104,7 @@ US_SharedSecret::Slot* US_SharedSecret::lockSlot()
       const key_t key = ftok( path.constData(), 'U' );
       if ( key != static_cast<key_t>( -1 ) && key != IPC_PRIVATE )
       {
-         id = shmget( key, sizeof( Slot ), IPC_CREAT | IPC_EXCL | 0600 );
+         id      = shmget( key, sizeof( Slot ), IPC_CREAT | IPC_EXCL | 0600 );
          created = id >= 0;
          if ( id < 0 && errno == EEXIST )
          {

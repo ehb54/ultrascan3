@@ -184,7 +184,7 @@ TEST_F( SecurityProviders, EachProviderSaysHowItsPasswordsAreKept )
 
    // Locked, it neither reads nor writes over what is there.
    US_SessionOverride locked( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
-   const QStringList saved = entry;
+   const QStringList  saved = entry;
    EXPECT_FALSE( US_MasterPasswordProvider().write( entry, "other", "other", error ) );
    EXPECT_FALSE( US_MasterPasswordProvider().read( Secret::Database, entry, value, error ) );
    EXPECT_EQ( saved, entry );

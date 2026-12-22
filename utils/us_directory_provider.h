@@ -49,7 +49,7 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
       bool write( QStringList& profile, const QString& database, const QString& person, QString& error ) override;
 
    private:
-      bool profileCredentials( const QStringList& profile, QString& database, QString& person, QString& error ) override;
+      bool            profileCredentials( const QStringList& profile, QString& database, QString& person, QString& error ) override;
       QMutex          mutex; //!< Guards held and problem, released before prompting or connecting.
       US_SharedSecret held;
       int             lifetime;

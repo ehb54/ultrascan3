@@ -11,8 +11,11 @@
 class US_UTIL_EXTERN US_PasswordProvider : public IUS_SecurityProvider, public IUS_PasswordStore
 {
    public:
-      bool testProfile( const QStringList& profile, const QString& database, const QString& person,
-                        QString& guid, QString& error ) override;
+      bool                     testProfile( const QStringList& profile,
+                                            const QString&     database,
+                                            const QString&     person,
+                                            QString&           guid,
+                                            QString&           error ) override;
       std::unique_ptr<IUS_DB2> connect( const QStringList& profile ) override;
       US_AuthenticationResult  identify( IUS_DB2& db ) override;
       QString                  signingLabel() const override;
