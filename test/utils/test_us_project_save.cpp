@@ -1,3 +1,4 @@
+//! \file test_us_project_save.cpp
 // Typed NULL in the authenticated routine builder, and the atomic project save payload.
 
 #include "mock_us_db2.h"
@@ -17,7 +18,7 @@ namespace
 {
 const QString kProject = "aaaaaaaa-1111-2222-3333-444444444444";
 
-US_Project makeProject()
+US_Project    makeProject()
 {
    US_Project p;
    p.projectGUID      = kProject;
@@ -48,9 +49,9 @@ Matcher<const QStringList&> anyArgs()
 
 TEST( UsProjectSavePayload, ACreateCarriesEveryField )
 {
-   US_Project  p       = makeProject();
-   bool        changed = false;
-   QString     error;
+   US_Project        p       = makeProject();
+   bool              changed = false;
+   QString           error;
    const QJsonObject o = parse( p.buildSavePayload( 7, nullptr, changed, error ) );
 
    EXPECT_TRUE( changed );
@@ -73,8 +74,8 @@ TEST( UsProjectSavePayload, AnEmptyFieldIsSentAsEmptyText )
 {
    US_Project p = makeProject();
    p.molecules.clear();
-   bool    changed = false;
-   QString error;
+   bool              changed = false;
+   QString           error;
    const QJsonObject f = parse( p.buildSavePayload( 7, nullptr, changed, error ) )["fields"].toObject();
    ASSERT_TRUE( f.contains( "molecules" ) );
    EXPECT_TRUE( f["molecules"].isString() );
@@ -83,12 +84,12 @@ TEST( UsProjectSavePayload, AnEmptyFieldIsSentAsEmptyText )
 
 TEST( UsProjectSavePayload, AnEditSendsOnlyChangedFields )
 {
-   const US_Project stored = makeProject();
-   US_Project       p      = makeProject();
-   p.goals  = "new goals";
-   p.status = "paid";
-   bool    changed = false;
-   QString error;
+   const US_Project stored   = makeProject();
+   US_Project       p        = makeProject();
+   p.goals                   = "new goals";
+   p.status                  = "paid";
+   bool              changed = false;
+   QString           error;
    const QJsonObject o = parse( p.buildSavePayload( 7, &stored, changed, error ) );
 
    EXPECT_TRUE( changed );
@@ -101,10 +102,10 @@ TEST( UsProjectSavePayload, AnEditSendsOnlyChangedFields )
 
 TEST( UsProjectSavePayload, AnEditThatChangesNothingHasNoPayload )
 {
-   const US_Project stored = makeProject();
-   const US_Project p      = makeProject();
-   bool    changed = true;
-   QString error;
+   const US_Project stored  = makeProject();
+   const US_Project p       = makeProject();
+   bool             changed = true;
+   QString          error;
    EXPECT_TRUE( p.buildSavePayload( 7, &stored, changed, error ).isEmpty() );
    EXPECT_FALSE( changed );
    EXPECT_TRUE( error.isEmpty() );
@@ -112,14 +113,14 @@ TEST( UsProjectSavePayload, AnEditThatChangesNothingHasNoPayload )
 
 TEST( UsProjectSavePayload, AProjectWithoutAGuidOrWithAnUnknownStatusIsNotSent )
 {
-   US_Project p = makeProject();
+   US_Project p       = makeProject();
    bool       changed = false;
    QString    error;
    p.projectGUID.clear();
    EXPECT_TRUE( p.buildSavePayload( 7, nullptr, changed, error ).isEmpty() );
    EXPECT_FALSE( error.isEmpty() );
 
-   p = makeProject();
+   p        = makeProject();
    p.status = "done";
    error.clear();
    EXPECT_TRUE( p.buildSavePayload( 7, nullptr, changed, error ).isEmpty() );
@@ -128,10 +129,10 @@ TEST( UsProjectSavePayload, AProjectWithoutAGuidOrWithAnUnknownStatusIsNotSent )
 
 TEST( UsProjectSavePayload, NonAsciiTextIsEscaped )
 {
-   US_Project p = makeProject();
-   p.notes = QString::fromUtf8( "caf\xC3\xA9 \xF0\x9F\x98\x80\nsecond \"line\"" );
-   bool    changed = false;
-   QString error;
+   US_Project p          = makeProject();
+   p.notes               = QString::fromUtf8( "caf\xC3\xA9 \xF0\x9F\x98\x80\nsecond \"line\"" );
+   bool          changed = false;
+   QString       error;
    const QString json = p.buildSavePayload( 7, nullptr, changed, error );
    for ( const QChar c : json )
    {
@@ -145,7 +146,7 @@ TEST( UsProjectSaveAtomic, ACreateSendsSqlNullForTheRevisionAndReadsTheRow )
    StrictMock<US_DB2_Mock> db;
    US_Project              p = makeProject();
 
-   QStringList sent;
+   QStringList             sent;
    EXPECT_CALL( db, resultQuery( anyArgs() ) ).WillOnce( [&]( const QStringList& a ) { sent = a; } );
    EXPECT_CALL( db, lastErrno() ).WillRepeatedly( Return( IUS_DB2::OK ) );
    EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
@@ -191,7 +192,7 @@ TEST( UsProjectSaveAtomic, AnEditSendsTheExpectedRevisionAndReportsStale )
    StrictMock<US_DB2_Mock> db;
    const US_Project        stored = makeProject();
    US_Project              p      = makeProject();
-   p.notes = "changed";
+   p.notes                        = "changed";
 
    QStringList sent;
    EXPECT_CALL( db, resultQuery( anyArgs() ) ).WillOnce( [&]( const QStringList& a ) { sent = a; } );

@@ -189,7 +189,7 @@ class US_pcsa : public US_AnalysisBase2
 
         //! \brief Writes a bitmap
         //! \param filename Name of the bitmap file
-        void write_bmap(const QString filename);
+        void    write_bmap( const QString& filename );
 
         //! \brief Loads data
         void load(void);

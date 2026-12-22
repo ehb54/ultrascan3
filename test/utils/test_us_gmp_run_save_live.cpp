@@ -1,3 +1,4 @@
+//! \file test_us_gmp_run_save_live.cpp
 // GMP run creation and the failed-run reset against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -6,8 +7,8 @@
 #include "support/scratch_db_fixture.h"
 
 #include "us_db2.h"
-#include "us_settings.h"
 #include "us_gmp_run_save.h"
+#include "us_settings.h"
 
 #include <QDir>
 #include <QProcess>
@@ -23,7 +24,10 @@ const QString kOtherGuid  = "00000000-0000-4000-8000-000000000003";
 class UsGmpRunSaveLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_gmpr_"; }
+      QString prefix() const override
+      {
+         return "us3_gmpr_";
+      }
 
       void seed() override
       {
@@ -49,7 +53,8 @@ class UsGmpRunSaveLive : public ScratchDbFixture
       void connect() override
       {
          QString error;
-         ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) ) << error.toStdString();
+         ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) )
+            << error.toStdString();
       }
 
       void beforeDrop() override
@@ -62,34 +67,58 @@ class UsGmpRunSaveLive : public ScratchDbFixture
       {
          const QString id = QString::number( run );
          QStringList   parts;
-         parts << scalar( "SELECT CONCAT_WS( '|', protName, cellChNum, tripleNum, duration, runName, COALESCE( expID, '~' ), status, "
-                          "COALESCE( dataPath, '~' ), COALESCE( optimaName, '~' ), invID, corrRadii, expAborted, label, gmpRun, aprofileGUID, "
-                          "operatorID, devRecord, expType, dataSource, COALESCE( filenameProtDevDataDisk, '~' ), "
-                          "IF( gmpReviewID IS NULL, 'n', 'y' ), IF( statusID IS NULL, 'n', 'y' ) ) FROM autoflow WHERE ID = " + id );
-         for ( const QString& t : { "autoflowStages", "autoflowGMPReportEsign", "autoflowStatus", "autoflowAnalysisABDE", "autoflowAnalysisABDEStages",
-                                    "autoflowAnalysisVelMwl", "autoflowAnalysisVelMwlStages" } )
+         parts << scalar(
+            "SELECT CONCAT_WS( '|', protName, cellChNum, tripleNum, duration, runName, COALESCE( expID, '~' ), status, "
+            "COALESCE( dataPath, '~' ), COALESCE( optimaName, '~' ), invID, corrRadii, expAborted, label, gmpRun, aprofileGUID, "
+            "operatorID, devRecord, expType, dataSource, COALESCE( filenameProtDevDataDisk, '~' ), "
+            "IF( gmpReviewID IS NULL, 'n', 'y' ), IF( statusID IS NULL, 'n', 'y' ) ) FROM autoflow WHERE ID = " +
+            id );
+         for ( const QString& t : { "autoflowStages",
+                                    "autoflowGMPReportEsign",
+                                    "autoflowStatus",
+                                    "autoflowAnalysisABDE",
+                                    "autoflowAnalysisABDEStages",
+                                    "autoflowAnalysisVelMwl",
+                                    "autoflowAnalysisVelMwlStages" } )
          {
             parts << scalar( "SELECT COUNT(*) FROM " + t + " WHERE autoflowID = " + id );
          }
-         parts << scalar( "SELECT CONCAT_WS( '|', autoflowName, operatorListJson, reviewersListJson, approversListJson, smeListJson, createUpdateLogJson ) "
-                          "FROM autoflowGMPReportEsign WHERE autoflowID = " + id );
+         parts << scalar( "SELECT CONCAT_WS( '|', autoflowName, operatorListJson, reviewersListJson, approversListJson, "
+                          "smeListJson, createUpdateLogJson ) "
+                          "FROM autoflowGMPReportEsign WHERE autoflowID = " +
+                          id );
          parts << scalar( "SELECT COALESCE( etype, '~' ) FROM autoflowAnalysisABDE WHERE autoflowID = " + id );
          return parts.join( ";" );
       }
 
-      void exec( const QString& sql ) { db.rawQuery( sql ); }
+      void exec( const QString& sql )
+      {
+         db.rawQuery( sql );
+      }
 };
 
 
 US_GmpRunSave::CreateRequest makeRequest( US_GmpRunSave::Variant variant, const QString& expType, bool review, const QString& tag )
 {
    US_GmpRunSave::CreateRequest r;
-   r.variant = variant;
-   r.details = { { "protocolName", "Prot " + tag }, { "CellChNumber", "2" }, { "TripleNumber", "1/A" }, { "duration", "3600" },
-                 { "experimentName", "run-" + tag }, { "experimentId", "7" }, { "OptimaName", "Optima 1" }, { "invID_passed", "2" },
-                 { "label", "Lbl" }, { "gmpRun", "YES" }, { "aprofileguid", "11111111-2222-4333-8444-555555555555" },
-                 { "operatorID", "2" }, { "expType", expType }, { "dataPath", "/data/x" }, { "dataSource", "INSTRUMENT" },
-                 { "status", "EDITING" }, { "filenameProtDevDataDisk", "f.auc" } };
+   r.variant   = variant;
+   r.details   = { { "protocolName", "Prot " + tag },
+                   { "CellChNumber", "2" },
+                   { "TripleNumber", "1/A" },
+                   { "duration", "3600" },
+                   { "experimentName", "run-" + tag },
+                   { "experimentId", "7" },
+                   { "OptimaName", "Optima 1" },
+                   { "invID_passed", "2" },
+                   { "label", "Lbl" },
+                   { "gmpRun", "YES" },
+                   { "aprofileguid", "11111111-2222-4333-8444-555555555555" },
+                   { "operatorID", "2" },
+                   { "expType", expType },
+                   { "dataPath", "/data/x" },
+                   { "dataSource", "INSTRUMENT" },
+                   { "status", "EDITING" },
+                   { "filenameProtDevDataDisk", "f.auc" } };
    r.hasReview = review;
    if ( review )
    {
@@ -110,21 +139,28 @@ TEST_F( UsGmpRunSaveLive, TheServerOffersBothOperations )
 
 TEST_F( UsGmpRunSaveLive, ACreateLeavesTheRowsTheExistingSequenceLeaves )
 {
-   exec( "INSERT INTO autoflowHistory ( ID, protName, runName, status, gmpRun, expType, devRecord ) VALUES ( 100, 'parent', 'parent', 'E-SIGNATURES', 'YES', 'VELOCITY', 'YES' )" );
-   struct Shape { US_GmpRunSave::Variant variant; QString expType; bool review; };
-   const QList<Shape> shapes = { { US_GmpRunSave::Instrument, "VELOCITY", false }, { US_GmpRunSave::Instrument, "ABDE", true },
+   exec( "INSERT INTO autoflowHistory ( ID, protName, runName, status, gmpRun, expType, devRecord ) VALUES ( 100, 'parent', "
+         "'parent', 'E-SIGNATURES', 'YES', 'VELOCITY', 'YES' )" );
+   struct Shape
+   {
+         US_GmpRunSave::Variant variant;
+         QString                expType;
+         bool                   review;
+   };
+   const QList<Shape> shapes = { { US_GmpRunSave::Instrument, "VELOCITY", false },    { US_GmpRunSave::Instrument, "ABDE", true },
                                  { US_GmpRunSave::Instrument, "VELOCITY-MWL", true }, { US_GmpRunSave::DataDisk, "VELOCITY", true },
-                                 { US_GmpRunSave::ProtDev, "VELOCITY", true }, { US_GmpRunSave::ProtDev, "ABDE", false } };
-   int n = 0;
+                                 { US_GmpRunSave::ProtDev, "VELOCITY", true },        { US_GmpRunSave::ProtDev, "ABDE", false } };
+   int                n      = 0;
    for ( const Shape& s : shapes )
    {
       SCOPED_TRACE( s.expType.toStdString() + ( s.review ? " review" : " plain" ) + " variant " + std::to_string( s.variant ) );
-      const QString tag = QString::number( n++ );
+      const QString               tag = QString::number( n++ );
       const US_GmpRunSave::Result old = US_GmpRunSave::createLegacy( &db, makeRequest( s.variant, s.expType, s.review, tag ) );
       ASSERT_TRUE( old.stored() ) << old.step.toStdString() << " " << old.detail.toStdString();
       exec( "UPDATE autoflowHistory SET devRecord = 'YES' WHERE ID = 100" );
 
-      const US_GmpRunSave::Result now = US_GmpRunSave::createAtomic( &db, makeRequest( s.variant, s.expType, s.review, tag ), QString() );
+      const US_GmpRunSave::Result now =
+         US_GmpRunSave::createAtomic( &db, makeRequest( s.variant, s.expType, s.review, tag ), QString() );
       ASSERT_EQ( "SAVED", now.outcome.toStdString() ) << now.detail.toStdString();
       EXPECT_GT( now.autoflowID, old.autoflowID );
       EXPECT_EQ( runText( old.autoflowID ), runText( now.autoflowID ) );
@@ -159,24 +195,33 @@ TEST_F( UsGmpRunSaveLive, AMissingParentRunIsReportedByBothPaths )
    EXPECT_EQ( "STEP_FAILED", legacy.outcome.toStdString() );
    EXPECT_EQ( "mark_autoflowHistoryDevRun_Processed", legacy.step.toStdString() );
    EXPECT_GT( legacy.autoflowID, 0 ) << "the run row it had already made is named";
-   EXPECT_EQ( "0", scalar( "SELECT COUNT(*) FROM autoflowGMPReportEsign WHERE autoflowID = " + QString::number( legacy.autoflowID ) ).toStdString() )
+   EXPECT_EQ( "0",
+              scalar( "SELECT COUNT(*) FROM autoflowGMPReportEsign WHERE autoflowID = " + QString::number( legacy.autoflowID ) )
+                 .toStdString() )
       << "nothing was done after the failed step";
 
    const auto atomic = US_GmpRunSave::createAtomic( &db, makeRequest( US_GmpRunSave::ProtDev, "VELOCITY", true, "p2" ), QString() );
    EXPECT_EQ( "NOT_FOUND", atomic.outcome.toStdString() );
-   EXPECT_EQ( "0", scalar( "SELECT COUNT(*) FROM autoflow WHERE runName = 'run-p2'" ).toStdString() ) << "the atomic call leaves nothing";
+   EXPECT_EQ( "0", scalar( "SELECT COUNT(*) FROM autoflow WHERE runName = 'run-p2'" ).toStdString() )
+      << "the atomic call leaves nothing";
 }
 
 TEST_F( UsGmpRunSaveLive, AResetLeavesTheRowsTheExistingSequenceLeaves )
 {
-   struct Seed { int run{ 0 }, intensity{ 0 }, status{ 0 }, failed{ 0 }; QList<int> analyses, reports; };
+   struct Seed
+   {
+         int        run{ 0 }, intensity{ 0 }, status{ 0 }, failed{ 0 };
+         QList<int> analyses, reports;
+   };
    const auto seed = [this]( const QString& tag )
    {
       Seed s;
-      exec( "INSERT INTO autoflow ( protName, runName, status, gmpRun, expType, dataPath, filename, label ) VALUES ( 'p', 'r-" + tag + "', 'REPORT', 'YES', 'VELOCITY', '/d', 'f.auc', 'l' )" );
-      s.run = scalar( "SELECT LAST_INSERT_ID()" ).toInt();
+      exec( "INSERT INTO autoflow ( protName, runName, status, gmpRun, expType, dataPath, filename, label ) VALUES ( 'p', 'r-" +
+            tag + "', 'REPORT', 'YES', 'VELOCITY', '/d', 'f.auc', 'l' )" );
+      s.run            = scalar( "SELECT LAST_INSERT_ID()" ).toInt();
       const QString id = QString::number( s.run );
-      exec( "INSERT INTO autoflowStages ( autoflowID, liveUpdate, import, editing ) VALUES ( " + id + ", 'STARTED', 'DONE', 'DONE' )" );
+      exec( "INSERT INTO autoflowStages ( autoflowID, liveUpdate, import, editing ) VALUES ( " + id +
+            ", 'STARTED', 'DONE', 'DONE' )" );
       exec( "INSERT INTO autoflowIntensity ( autoflowID, intensityRI, intensityIP ) VALUES ( " + id + ", '{}', '{}' )" );
       s.intensity = scalar( "SELECT LAST_INSERT_ID()" ).toInt();
       exec( "INSERT INTO autoflowStatus ( autoflowID, createdGMPrun ) VALUES ( " + id + ", '{}' )" );
@@ -185,42 +230,59 @@ TEST_F( UsGmpRunSaveLive, AResetLeavesTheRowsTheExistingSequenceLeaves )
       s.failed = scalar( "SELECT LAST_INSERT_ID()" ).toInt();
       for ( int i = 1; i <= 2; ++i )
       {
-         exec( "INSERT INTO autoflowAnalysis ( tripleName, filename, aprofileGUID, invID, autoflowID, status ) VALUES ( 't" + QString::number( i ) + "', 'f', UUID(), 2, " + id + ", 'COMPLETE' )" );
+         exec( "INSERT INTO autoflowAnalysis ( tripleName, filename, aprofileGUID, invID, autoflowID, status ) VALUES ( 't" +
+               QString::number( i ) + "', 'f', UUID(), 2, " + id + ", 'COMPLETE' )" );
          s.analyses << scalar( "SELECT LAST_INSERT_ID()" ).toInt();
-         exec( "INSERT INTO autoflowAnalysisHistory ( requestID, tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( " + QString::number( 1000 + s.analyses.last() ) + ", 't', 'f', UUID(), 2, " + id + " )" );
-         exec( "INSERT INTO autoflowReport ( reportGUID, channelName, tripleDropped ) VALUES ( UUID(), 'c', 'dropped-" + tag + "' )" );
+         exec(
+            "INSERT INTO autoflowAnalysisHistory ( requestID, tripleName, filename, aprofileGUID, invID, autoflowID ) VALUES ( " +
+            QString::number( 1000 + s.analyses.last() ) + ", 't', 'f', UUID(), 2, " + id + " )" );
+         exec( "INSERT INTO autoflowReport ( reportGUID, channelName, tripleDropped ) VALUES ( UUID(), 'c', 'dropped-" + tag +
+               "' )" );
          s.reports << scalar( "SELECT LAST_INSERT_ID()" ).toInt();
       }
-      exec( "INSERT INTO autoflowModelsLink ( autoflowAnalysisID, modelsDesc, autoflowID ) VALUES ( " + QString::number( s.analyses.first() ) + ", '{}', " + id + " )" );
-      exec( "UPDATE autoflow SET intensityID = " + QString::number( s.intensity ) + ", statusID = " + QString::number( s.status ) + ", failedID = " + QString::number( s.failed ) + " WHERE ID = " + id );
-      exec( "INSERT INTO autoflowHistory ( ID, protName, runName, status, gmpRun, expType ) VALUES ( " + id + ", 'p', 'r-" + tag + "', 'REPORT', 'YES', 'VELOCITY' )" );
+      exec( "INSERT INTO autoflowModelsLink ( autoflowAnalysisID, modelsDesc, autoflowID ) VALUES ( " +
+            QString::number( s.analyses.first() ) + ", '{}', " + id + " )" );
+      exec( "UPDATE autoflow SET intensityID = " + QString::number( s.intensity ) + ", statusID = " + QString::number( s.status ) +
+            ", failedID = " + QString::number( s.failed ) + " WHERE ID = " + id );
+      exec( "INSERT INTO autoflowHistory ( ID, protName, runName, status, gmpRun, expType ) VALUES ( " + id + ", 'p', 'r-" + tag +
+            "', 'REPORT', 'YES', 'VELOCITY' )" );
       return s;
    };
    const auto state = [this]( const Seed& s )
    {
       const QString id = QString::number( s.run );
       QStringList   parts;
-      parts << scalar( "SELECT CONCAT_WS( '|', status, COALESCE( dataPath, '~' ), COALESCE( filename, '~' ), COALESCE( intensityID, '~' ), COALESCE( statusID, '~' ), COALESCE( failedID, '~' ), COALESCE( analysisIDs, '~' ) ) FROM autoflow WHERE ID = " + id );
+      parts << scalar(
+         "SELECT CONCAT_WS( '|', status, COALESCE( dataPath, '~' ), COALESCE( filename, '~' ), COALESCE( intensityID, '~' ), "
+         "COALESCE( statusID, '~' ), COALESCE( failedID, '~' ), COALESCE( analysisIDs, '~' ) ) FROM autoflow WHERE ID = " +
+         id );
       parts << scalar( "SELECT CONCAT_WS( '|', liveUpdate, import, editing ) FROM autoflowStages WHERE autoflowID = " + id );
-      for ( const QString& t : { "autoflowIntensity", "autoflowStatus", "autoflowFailed", "autoflowAnalysisHistory", "autoflowModelsLink" } )
+      for ( const QString& t :
+            { "autoflowIntensity", "autoflowStatus", "autoflowFailed", "autoflowAnalysisHistory", "autoflowModelsLink" } )
       {
          parts << scalar( "SELECT COUNT(*) FROM " + t + " WHERE autoflowID = " + id );
       }
       parts << scalar( "SELECT COUNT(*) FROM autoflowHistory WHERE ID = " + id );
       parts << scalar( "SELECT GROUP_CONCAT( status ) FROM autoflowAnalysis WHERE autoflowID = " + id );
-      parts << scalar( "SELECT GROUP_CONCAT( tripleDropped ) FROM autoflowReport WHERE reportID IN ( " + QString::number( s.reports.first() ) + "," + QString::number( s.reports.last() ) + " )" );
+      parts << scalar( "SELECT GROUP_CONCAT( tripleDropped ) FROM autoflowReport WHERE reportID IN ( " +
+                       QString::number( s.reports.first() ) + "," + QString::number( s.reports.last() ) + " )" );
       return parts.join( ";" );
    };
    const auto request = []( const Seed& s, const QString& expected )
    {
       US_GmpRunSave::ResetRequest r;
-      r.autoflowID = s.run; r.intensityID = s.intensity; r.statusID = s.status; r.failedID = s.failed;
-      r.analysisIDs = s.analyses; r.reportIDs = s.reports; r.expectedStatus = expected;
+      r.autoflowID     = s.run;
+      r.intensityID    = s.intensity;
+      r.statusID       = s.status;
+      r.failedID       = s.failed;
+      r.analysisIDs    = s.analyses;
+      r.reportIDs      = s.reports;
+      r.expectedStatus = expected;
       return r;
    };
 
-   const Seed a = seed( "a" );
-   const Seed b = seed( "a" );
+   const Seed a   = seed( "a" );
+   const Seed b   = seed( "a" );
    const auto old = US_GmpRunSave::resetLegacy( &db, request( a, QString() ) );
    ASSERT_TRUE( old.stored() ) << old.step.toStdString() << " " << old.detail.toStdString();
 

@@ -79,7 +79,7 @@ struct US_GmpFitmenInputs
       QString                       filename; //!< the run's file name, also the edit profiles' label
       QString                       runStatus;
       QString                       gmpRun;
-      QString                       runLock;   //!< autoflowStages editing and reporting, when either is not free
+      QString                       runLock;   //!< autoflowStages reporting, when it is not free
       QString                       triple;    //!< such as 1.A.260 or 1.A.Interference
       QString                       tripleCut; //!< such as 1A260; interference is 660
       bool                          interference = false;

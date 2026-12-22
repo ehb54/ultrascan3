@@ -162,7 +162,7 @@ class US_UTIL_EXTERN US_RunProtocolSave
       static Report reportForResult( const Result& result );
 
       //! Remembers the key of the last request, so a repeat of the same request is sent under the same key.
-      class KeyMemory
+      class US_UTIL_EXTERN KeyMemory
       {
          public:
             //! The remembered key when \p payload is the one last asked about, otherwise a new key.

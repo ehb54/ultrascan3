@@ -1,3 +1,4 @@
+//! \file test_us_data_delete_live.cpp
 // The desktop data deletes against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -5,8 +6,8 @@
 
 #include "support/scratch_db_fixture.h"
 
-#include "us_db2.h"
 #include "us_data_delete.h"
+#include "us_db2.h"
 #include "us_settings.h"
 
 #include <QDir>
@@ -23,15 +24,23 @@ const QString kOtherGuid  = "00000000-0000-4000-8000-000000000003";
 class UsDataDeleteLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_ddel_"; }
+      QString prefix() const override
+      {
+         return "us3_ddel_";
+      }
 
       void seed() override
       {
          ASSERT_TRUE( run( dbName,
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kPersonGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'a' );"
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 3, '" + kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'c' )" ) );
+                           "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                           "gmpReviewerRole, userNamePAM ) "
+                           "VALUES ( 2, '" +
+                              kPersonGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPersonPw +
+                              "' ), 1, 2, 'NONE', 'a' );"
+                              "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                              "gmpReviewerRole, userNamePAM ) "
+                              "VALUES ( 3, '" +
+                              kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPersonPw + "' ), 1, 2, 'NONE', 'c' )" ) );
 
          ASSERT_TRUE( run( dbName, seedSql() ) );
       }
@@ -39,23 +48,26 @@ class UsDataDeleteLive : public ScratchDbFixture
       void connect() override
       {
          QString error;
-         ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) ) << error.toStdString();
+         ASSERT_TRUE( db.connectAuthenticated( host, dbName, "root", rootPw, kPersonGuid, kPersonPw, error ) )
+            << error.toStdString();
       }
 
       //! Two runs of Alice: RUNA with raw 101 and 102 (edits 201, 203; models 301, 302), RUNG named by an autoflow row
       static QString seedSql()
       {
-         return
-            "SET FOREIGN_KEY_CHECKS = 0;"
-            "INSERT INTO experiment ( experimentID, runID, instrumentID, dateBegin ) VALUES ( 10, 'RUNA', 1, '2026-01-01' ), ( 30, 'RUNG', 1, '2026-01-01' );"
-            "INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( 10, 2 ), ( 30, 2 );"
-            "INSERT INTO rawData ( rawDataID, rawDataGUID, experimentID, solutionID, channelID ) VALUES "
-            "( 101, UUID(), 10, 1, 1 ), ( 102, UUID(), 10, 1, 1 ), ( 121, UUID(), 30, 1, 1 );"
-            "INSERT INTO editedData ( editedDataID, rawDataID, editGUID ) VALUES ( 201, 101, UUID() ), ( 203, 102, UUID() ), ( 221, 121, UUID() );"
-            "INSERT INTO model ( modelID, editedDataID, modelGUID ) VALUES ( 301, 201, UUID() ), ( 302, 203, UUID() ), ( 321, 221, UUID() );"
-            "INSERT INTO modelPerson ( modelID, personID ) VALUES ( 301, 2 ), ( 302, 2 ), ( 321, 2 );"
-            "INSERT INTO autoflow ( ID, filename, runName ) VALUES ( 1, 'RUNG-extra', 'g' );"
-            "SET FOREIGN_KEY_CHECKS = 1";
+         return "SET FOREIGN_KEY_CHECKS = 0;"
+                "INSERT INTO experiment ( experimentID, runID, instrumentID, dateBegin ) VALUES ( 10, 'RUNA', 1, '2026-01-01' ), ( "
+                "30, 'RUNG', 1, '2026-01-01' );"
+                "INSERT INTO experimentPerson ( experimentID, personID ) VALUES ( 10, 2 ), ( 30, 2 );"
+                "INSERT INTO rawData ( rawDataID, rawDataGUID, experimentID, solutionID, channelID ) VALUES "
+                "( 101, UUID(), 10, 1, 1 ), ( 102, UUID(), 10, 1, 1 ), ( 121, UUID(), 30, 1, 1 );"
+                "INSERT INTO editedData ( editedDataID, rawDataID, editGUID ) VALUES ( 201, 101, UUID() ), ( 203, 102, UUID() ), ( "
+                "221, 121, UUID() );"
+                "INSERT INTO model ( modelID, editedDataID, modelGUID ) VALUES ( 301, 201, UUID() ), ( 302, 203, UUID() ), ( 321, "
+                "221, UUID() );"
+                "INSERT INTO modelPerson ( modelID, personID ) VALUES ( 301, 2 ), ( 302, 2 ), ( 321, 2 );"
+                "INSERT INTO autoflow ( ID, filename, runName ) VALUES ( 1, 'RUNG-extra', 'g' );"
+                "SET FOREIGN_KEY_CHECKS = 1";
       }
 };
 
@@ -99,7 +111,7 @@ TEST_F( UsDataDeleteLive, DataAGmpRunNeedsIsRefusedAndNothingChanges )
 {
    const US_DataDelete::Capabilities caps = US_DataDelete::readCapabilities( &db );
 
-   const US_DataDelete::Report edit = US_DataDelete::deleteEdit( &db, 221, caps );
+   const US_DataDelete::Report       edit = US_DataDelete::deleteEdit( &db, 221, caps );
    EXPECT_FALSE( edit.deleted );
    EXPECT_EQ( edit.status, US_DataDelete::DataInUse );
    EXPECT_TRUE( edit.text.contains( "GMP" ) ) << edit.text.toStdString();
@@ -112,8 +124,9 @@ TEST_F( UsDataDeleteLive, DataAGmpRunNeedsIsRefusedAndNothingChanges )
 
 TEST_F( UsDataDeleteLive, AFailureInTheMiddleOfAnExperimentDeleteLeavesEverythingInPlace )
 {
-   ASSERT_TRUE( run( dbName, "CREATE TRIGGER dd_stop BEFORE DELETE ON experiment FOR EACH ROW "
-                             "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'injected'" ) );
+   ASSERT_TRUE( run( dbName,
+                     "CREATE TRIGGER dd_stop BEFORE DELETE ON experiment FOR EACH ROW "
+                     "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'injected'" ) );
    QStringList q;
    q << "delete_experiment" << "10";
    const int status = db.statusQuery( q );

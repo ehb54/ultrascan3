@@ -709,26 +709,26 @@ void US_Project::show( void )
 
 namespace
 {
-   // Non-ASCII as \u escapes, so the connection charset cannot change the text
-   QString asciiJson( const QByteArray& json )
+// Non-ASCII as \u escapes, so the connection charset cannot change the text
+QString asciiJson( const QByteArray& json )
+{
+   const QString text = QString::fromUtf8( json );
+   QString       out;
+   for ( const QChar c : text )
    {
-      const QString text = QString::fromUtf8( json );
-      QString       out;
-      for ( const QChar c : text )
+      if ( c.unicode() < 0x80 )
       {
-         if ( c.unicode() < 0x80 )
-         {
-            out += c;
-         }
-         else
-         {
-            out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
-         }
+         out += c;
       }
-      return out;
+      else
+      {
+         out += QString( "\\u%1" ).arg( static_cast<uint>( c.unicode() ), 4, 16, QLatin1Char( '0' ) );
+      }
    }
+   return out;
+}
 
-   const QStringList kStatuses = { "submitted", "designed", "scheduled", "uploaded", "anlyzed", "invoiced", "paid", "other" };
+const QStringList kStatuses = { "submitted", "designed", "scheduled", "uploaded", "anlyzed", "invoiced", "paid", "other" };
 }
 
 QString US_Project::buildSavePayload( int ownerID, const US_Project* stored, bool& changed, QString& error ) const
@@ -747,7 +747,7 @@ QString US_Project::buildSavePayload( int ownerID, const US_Project* stored, boo
       return QString();
    }
 
-   const bool create = ( stored == nullptr );
+   const bool  create = ( stored == nullptr );
 
    QJsonObject fields;
    const auto  put = [&]( const char* name, const QString& value, const QString* old )
@@ -757,19 +757,19 @@ QString US_Project::buildSavePayload( int ownerID, const US_Project* stored, boo
          fields.insert( name, value );
       }
    };
-   const US_Project none;
+   const US_Project  none;
    const US_Project& was = create ? none : *stored;
-   put( "goals",             goals,            &was.goals );
-   put( "molecules",         molecules,        &was.molecules );
-   put( "purity",            purity,           &was.purity );
-   put( "expense",           expense,          &was.expense );
+   put( "goals", goals, &was.goals );
+   put( "molecules", molecules, &was.molecules );
+   put( "purity", purity, &was.purity );
+   put( "expense", expense, &was.expense );
    put( "buffer_components", bufferComponents, &was.bufferComponents );
-   put( "salt_information",  saltInformation,  &was.saltInformation );
-   put( "auc_questions",     AUC_questions,    &was.AUC_questions );
-   put( "exp_design",        expDesign,        &was.expDesign );
-   put( "notes",             notes,            &was.notes );
-   put( "description",       projectDesc,      &was.projectDesc );
-   put( "status",            status,           &was.status );
+   put( "salt_information", saltInformation, &was.saltInformation );
+   put( "auc_questions", AUC_questions, &was.AUC_questions );
+   put( "exp_design", expDesign, &was.expDesign );
+   put( "notes", notes, &was.notes );
+   put( "description", projectDesc, &was.projectDesc );
+   put( "status", status, &was.status );
 
    if ( !create && fields.isEmpty() )
    {
@@ -786,8 +786,12 @@ QString US_Project::buildSavePayload( int ownerID, const US_Project* stored, boo
    return asciiJson( QJsonDocument( payload ).toJson( QJsonDocument::Compact ) );
 }
 
-US_Project::SaveResult US_Project::saveAtomic( IUS_DB2* db, int ownerID, const US_Project* stored,
-                                               qulonglong expectedRevision, const QString& requestKey, bool inImport )
+US_Project::SaveResult US_Project::saveAtomic( IUS_DB2*          db,
+                                               int               ownerID,
+                                               const US_Project* stored,
+                                               qulonglong        expectedRevision,
+                                               const QString&    requestKey,
+                                               bool              inImport )
 {
    SaveResult result;
 
@@ -813,11 +817,9 @@ US_Project::SaveResult US_Project::saveAtomic( IUS_DB2* db, int ownerID, const U
    }
 
    QStringList q;
-   q << ( inImport ? "save_project_in_import" : "save_project" )
-     << "1"
+   q << ( inImport ? "save_project_in_import" : "save_project" ) << "1"
      << ( requestKey.isEmpty() ? US_Util::new_guid() : requestKey )
-     << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) )
-     << payload;
+     << ( stored == nullptr ? IUS_DB2::nullArgument() : QString::number( expectedRevision ) ) << payload;
 
    db->resultQuery( q );
 

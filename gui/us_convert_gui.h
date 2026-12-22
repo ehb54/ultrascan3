@@ -2,14 +2,14 @@
 #ifndef US_CONVERT_GUI_H
 #define US_CONVERT_GUI_H
 
-#include "us_extern.h"
-#include "us_widgets.h"
-#include "us_help.h"
-#include "us_plot.h"
 #include "us_convert.h"
 #include "us_experiment.h"
+#include "us_extern.h"
+#include "us_help.h"
+#include "us_plot.h"
 #include "us_run_import_save.h"
 #include "us_gmp_import_calc.h"
+#include "us_widgets.h"
 //#include "us_license_t.h"
 //#include "us_license.h"
 #include "us_dataIO.h"
@@ -94,7 +94,7 @@ class US_GUI_EXTERN US_ConvertGui : public US_Widgets
 
       aucStatus      saveStatus;
       //! The run's revision when it was loaded from the database; the import is refused when the run changed since.
-      US_RunImportSave::RunBase runBase;
+      US_RunImportSave::RunBase             runBase;
       US_Help        showHelp;
       US_PlotPicker* picker;
       US_Plot*       usplot;

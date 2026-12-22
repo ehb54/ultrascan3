@@ -1,9 +1,10 @@
+//! \file us_buffer_save.h
 #ifndef US_BUFFER_SAVE_H
 #define US_BUFFER_SAVE_H
 
+#include "ius_db2.h"
 #include "us_buffer.h"
 #include "us_extern.h"
-#include "ius_db2.h"
 
 //! The atomic buffer save: validates, builds the request and calls save_buffer.
 //! Spectra and local files are not touched.
@@ -33,28 +34,31 @@ class US_UTIL_EXTERN US_BufferSave
       //! What the caller supplies.
       struct Request
       {
-            US_Buffer        buffer;                 //!< The buffer to store, with the full component list and concentrations.
-            int              ownerID{ 0 };           //!< The person who owns the buffer; for an edit, the current owner.
-            bool             isPrivate{ true };      //!< Private or public.
-            const US_Buffer* stored{ nullptr };      //!< The buffer as last read, for an edit; null for a create.
-            bool             storedPrivate{ true };  //!< The stored privacy, for an edit.
+            US_Buffer        buffer;                //!< The buffer to store, with the full component list and concentrations.
+            int              ownerID{ 0 };          //!< The person who owns the buffer; for an edit, the current owner.
+            bool             isPrivate{ true };     //!< Private or public.
+            const US_Buffer* stored{ nullptr };     //!< The buffer as last read, for an edit; null for a create.
+            bool             storedPrivate{ true }; //!< The stored privacy, for an edit.
             qulonglong       expectedRevision{ 0 }; //!< The revision the edit is based on; unused for a create.
-            QString          requestKey;             //!< A GUID to retry a request under; a new one when empty.
-            bool             inImport{ false };      //!< Save inside the caller's open transaction (save_buffer_in_import).
+            QString          requestKey;            //!< A GUID to retry a request under; a new one when empty.
+            bool             inImport{ false };     //!< Save inside the caller's open transaction (save_buffer_in_import).
       };
 
       //! Result of a save; the error text carries no record contents.
       struct Result
       {
             Status     status{ InvalidRequest };
-            QString    outcome;          //!< The database's outcome name, or the reason nothing was sent.
-            int        bufferID{ 0 };    //!< Set for Saved and Replayed.
-            QString    bufferGUID;       //!< Set for Saved and Replayed.
-            qulonglong revision{ 0 };    //!< The buffer's revision, for Saved and Replayed.
+            QString    outcome;       //!< The database's outcome name, or the reason nothing was sent.
+            int        bufferID{ 0 }; //!< Set for Saved and Replayed.
+            QString    bufferGUID;    //!< Set for Saved and Replayed.
+            qulonglong revision{ 0 }; //!< The buffer's revision, for Saved and Replayed.
             QString    error;
 
             //! True when the buffer is stored: Saved or Replayed
-            bool stored() const { return status == Saved || status == Replayed; }
+            bool       stored() const
+            {
+               return status == Saved || status == Replayed;
+            }
       };
 
       //! The contract version this class speaks.
@@ -100,27 +104,27 @@ class US_UTIL_EXTERN US_BufferSave
             bool    stored{ false };  //!< The database holds the buffer.
             bool    warning{ false }; //!< Show as a warning, not an error; set with a stored buffer or an unchanged one.
             QString title;
-            QString text;             //!< Empty when there is nothing to show.
+            QString text; //!< Empty when there is nothing to show.
       };
 
       //! The message for a legacy saveToDB result code.
-      static Report reportForLegacyCode( int code, const QString& error );
+      static Report  reportForLegacyCode( int code, const QString& error );
 
       //! The message for an atomic save result.
-      static Report reportForResult( const Result& result );
+      static Report  reportForResult( const Result& result );
 
       //! The desktop save: atomic or legacy as the server allows, then the spectrum and the local copy.
       //! A new buffer is saved private for the investigator in the settings.
       //! \p inImport saves in the caller's open transaction when the server has the in-import entry.
-      static Report saveForDesktop( IUS_DB2*        db,
-                                    US_Buffer&      buffer,
-                                    const US_Buffer* original,
-                                    Base*           base,
-                                    const QString&  requestKey = QString(),
-                                    bool            inImport   = false );
+      static Report  saveForDesktop( IUS_DB2*         db,
+                                     US_Buffer&       buffer,
+                                     const US_Buffer* original,
+                                     Base*            base,
+                                     const QString&   requestKey = QString(),
+                                     bool             inImport   = false );
 
       //! Map the database's outcome name to a status. An unknown name is DbFailed.
-      static Status statusFromOutcome( const QString& outcome );
+      static Status  statusFromOutcome( const QString& outcome );
 
       //! The rules the New Buffer and Edit panels apply; empty when the request passes, otherwise the reason.
       static QString validate( const Request& request );
@@ -130,9 +134,9 @@ class US_UTIL_EXTERN US_BufferSave
       static QString buildPayload( const Request& request, bool& changed, QString& error );
 
       //! Validates, then saves through save_buffer; an edit that changes nothing is not sent.
-      static Result save( IUS_DB2* db, const Request& request );
+      static Result  save( IUS_DB2* db, const Request& request );
 
       //! Reads the revision an edit should expect with get_buffer_revision.
-      static Status readRevision( IUS_DB2* db, int bufferID, qulonglong& revision, QString* error = nullptr );
+      static Status  readRevision( IUS_DB2* db, int bufferID, qulonglong& revision, QString* error = nullptr );
 };
 #endif

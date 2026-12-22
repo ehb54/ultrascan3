@@ -526,27 +526,6 @@ void US_Investigator::queryDB( void )
    }
 }
 
-bool US_Investigator::newPasswordArgument( IUS_DB2* db, int editedID, const QString& ownPassword, QString& argument )
-{
-   argument.clear();
-
-   db->query( QStringList( "get_user_info" ) );
-   const int ownID = ( db->lastErrno() == US_DB2::OK && db->next() ) ? db->value( 0 ).toInt() : 0;
-   if ( ownID <= 0 )
-   {
-      return false;
-   }
-   if ( ownID == editedID )
-   {
-      argument = ownPassword;
-      return true;
-   }
-
-   db->rawQuery( "SELECT COUNT(*) FROM information_schema.TABLES "
-                 "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'operationRecord'" );
-   return db->lastErrno() == US_DB2::OK && db->next() && db->value( 0 ).toInt() > 0;
-}
-
 void US_Investigator::update( void )
 {
    if ( le_invID->text().isEmpty() )
@@ -578,6 +557,25 @@ void US_Investigator::update( void )
          return;
       }
 
+      const auto mode = US_InvestigatorSave::chooseMode( db.get() );
+      if ( mode == US_InvestigatorSave::Unavailable )
+      {
+         QMessageBox::warning(
+            this, tr( "Database Error" ), tr( "Could not check how this database saves investigators. Nothing was changed." ) );
+         return;
+      }
+      if ( mode == US_InvestigatorSave::Atomic )
+      {
+         atomic_update( db.get() );
+         return;
+      }
+
+      if ( base.valid || !pendingKey.isEmpty() || !US_InvestigatorSave::legacySelfEdit( db.get(), le_invID->text().toInt() ) )
+      {
+         QMessageBox::warning( this, tr( "Not Updated" ),
+                               tr( "This edit needs the contact-only save procedure. Reload the record or update it in LIMS." ) );
+         return;
+      }
       // The update carries the person's saved password; without it, it would
       // set an empty one.
       const auto         security  = US_Session::instance().securityProvider();
@@ -598,19 +596,6 @@ void US_Investigator::update( void )
          return;
       }
 
-      const auto mode = US_InvestigatorSave::chooseMode( db.get() );
-      if ( mode == US_InvestigatorSave::Unavailable )
-      {
-         QMessageBox::warning(
-            this, tr( "Database Error" ), tr( "Could not check how this database saves investigators. Nothing was changed." ) );
-         return;
-      }
-      if ( mode == US_InvestigatorSave::Atomic )
-      {
-         atomic_update( db.get(), userPW );
-         return;
-      }
-
       QStringList query;
       query << "update_person";
       query << le_invID  ->text();
@@ -623,18 +608,7 @@ void US_Investigator::update( void )
       query << le_phone  ->text();
       query << le_email  ->text();
       query << le_org    ->text();
-
-      QString new_password;
-      if ( !newPasswordArgument( db.get(), le_invID->text().toInt(), userPW, new_password ) )
-      {
-         QMessageBox::warning( this,
-                               tr( "Not Updated" ),
-                               tr( "This database cannot update another person's record from here "
-                                   "without replacing their password.\n\n"
-                                   "Update the record in the LIMS instead." ) );
-         return;
-      }
-      query << new_password;
+      query << userPW;
 
       // Error check
       int status = db->statusQuery( query );
@@ -653,36 +627,34 @@ void US_Investigator::update( void )
    }
 }
 
-// Saves the contact fields only; the saved password is the credential of the call and is never written.
-void US_Investigator::atomic_update( IUS_DB2* db, const QString& credential )
+// The connection owns the verified identity, including any session token.
+void US_Investigator::atomic_update( IUS_DB2* db )
 {
-   const QString guid = US_Settings::defaultDB().value( 9 );
-
    US_InvestigatorSave::Fields entered;
-   entered[ "fname" ]        = le_fname  ->text();
-   entered[ "lname" ]        = le_lname  ->text();
-   entered[ "address" ]      = le_address->text();
-   entered[ "city" ]         = le_city   ->text();
-   entered[ "state" ]        = le_state  ->text();
-   entered[ "zip" ]          = le_zip    ->text();
-   entered[ "phone" ]        = le_phone  ->text();
-   entered[ "email" ]        = le_email  ->text();
-   entered[ "organization" ] = le_org    ->text();
+   entered["fname"]        = le_fname->text();
+   entered["lname"]        = le_lname->text();
+   entered["address"]      = le_address->text();
+   entered["city"]         = le_city->text();
+   entered["state"]        = le_state->text();
+   entered["zip"]          = le_zip->text();
+   entered["phone"]        = le_phone->text();
+   entered["email"]        = le_email->text();
+   entered["organization"] = le_org->text();
 
-   const US_InvestigatorSave::Report report = US_InvestigatorSave::saveForDesktop(
-      db, guid, credential, le_invGuid->text(), entered, &base, pendingKey );
+   const US_InvestigatorSave::Report report =
+      US_InvestigatorSave::saveForDesktop( db, le_invGuid->text(), entered, &base, pendingKey );
 
    if ( report.stored )
    {
-      info.lastName     = entered[ "lname" ];
-      info.firstName    = entered[ "fname" ];
-      info.address      = entered[ "address" ];
-      info.city         = entered[ "city" ];
-      info.state        = entered[ "state" ];
-      info.zip          = entered[ "zip" ];
-      info.phone        = entered[ "phone" ];
-      info.email        = entered[ "email" ];
-      info.organization = entered[ "organization" ];
+      info.lastName     = entered["lname"];
+      info.firstName    = entered["fname"];
+      info.address      = entered["address"];
+      info.city         = entered["city"];
+      info.state        = entered["state"];
+      info.zip          = entered["zip"];
+      info.phone        = entered["phone"];
+      info.email        = entered["email"];
+      info.organization = entered["organization"];
 
       QMessageBox::information( this, tr( "Success" ), tr( "The entry was updated.\n" ) );
    }
@@ -771,15 +743,7 @@ void US_Investigator::get_inv_data( QListWidgetItem* item )
    // The revision a later save expects, so a change by someone else is refused
    base = US_InvestigatorSave::Base();
    pendingKey.clear();
-   QString pw;
-   QString pwError;
-   IUS_PasswordStore* passwords = US_Session::instance().securityProvider()->passwords();
-   if ( passwords != nullptr &&
-        passwords->read( IUS_PasswordStore::Secret::Person, US_Settings::defaultDB(), pw, pwError ) && !pw.isEmpty() )
-   {
-      base = US_InvestigatorSave::readBase( db.get(), US_Settings::defaultDB().value( 9 ), pw, info.invGuid );
-   }
-
+   base = US_InvestigatorSave::readBase( db.get(), info.invGuid );
 }
 
 void US_Investigator::close( void )

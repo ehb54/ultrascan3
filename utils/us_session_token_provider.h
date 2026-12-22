@@ -31,7 +31,7 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       ~US_SessionTokenProvider() override;
 
       QString                  unavailableReason() const override;
-      void                     signOut() override;
+      bool                     signOut() override;
       bool                     signIn( IUS_Prompt& prompt ) override;
       std::unique_ptr<IUS_DB2> connect( const QStringList& profile ) override;
       US_SigningResult         reconfirm( const QString& reason, const QString& secret, IUS_Prompt& prompt ) override;
@@ -53,11 +53,12 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       mutable US_SharedSecret             cache;
       QString                             owner; //!< Server, database and person last connected
       QStringList                         connected_profile;
+      bool                                renewing = false;
       QPointer<QTimer>                    renewal;
 
       void                                start_renewing();
       //! A connection using the cached session, or nothing
-      std::unique_ptr<IUS_DB2>            held_connection( const QStringList& profile );
+      std::unique_ptr<IUS_DB2>            held_connection( const QStringList& profile, const QString& token );
 };
 
 #endif

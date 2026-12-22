@@ -141,7 +141,8 @@ class US_eSignaturesGMP : public US_Widgets
         QList<QStringList> autoflowdata; //!< List of autoflow data.
         US_SelectItem* pdiag_autoflow; //!< Dialog for selecting autoflow.
 
-        bool isEsignRecord; //!< Flag to indicate if it is an eSign record.
+        bool esign_read_absent = false;
+        bool isEsignRecord = false; //!< Flag to indicate if it is an eSign record.
 
         // Widgets for downloading, reviewing, and e-signing GMP reports
         QPushButton* pb_loadreport_db; //!< Button to load report from DB.

@@ -69,6 +69,8 @@ HEADERS      = us_ana_profile.h   \
                us_eprofile.h      \
                us_experiment.h  \
                us_global.h        \
+               us_shared_segment.h \
+               ius_shared_segment.h \
                us_hardware.h      \
                us_hydrosim.h      \
                us_http_post.h     \
@@ -170,6 +172,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_eprofile.cpp      \
                us_experiment.cpp  \
                us_global.cpp        \
+               us_shared_segment.cpp \
                us_hardware.cpp      \
                us_http_post.cpp     \
                us_hydrosim.cpp      \

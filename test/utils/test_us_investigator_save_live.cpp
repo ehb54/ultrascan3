@@ -1,3 +1,4 @@
+//! \file test_us_investigator_save_live.cpp
 // The desktop investigator save against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -24,15 +25,26 @@ const QString kPw        = "analyst-pw";
 class UsInvestigatorSaveLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_invs_"; }
+      QString prefix() const override
+      {
+         return "us3_invs_";
+      }
 
       void seed() override
       {
-         ASSERT_TRUE( run( dbName,
-            "INSERT INTO people ( personID, personGUID, fname, lname, address, city, state, zip, phone, email, organization, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kOwnerGuid + "', 'Ann', 'Lee', '1 Main', 'Austin', 'TX', '78701', '555-0100', 'a@example.org', 'Org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'a' ),"
-            "( 3, '" + kOtherGuid + "', 'Bob', 'Roe', '2 Main', 'Dallas', 'TX', '75001', '555-0101', 'c@example.org', 'Org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' ),"
-            "( 4, '" + kAdminGuid + "', 'Cy', 'Ng', '3 Main', 'Waco', 'TX', '76701', '555-0102', 'd@example.org', 'Org', MD5( '" + kPw + "' ), 1, 3, 'NONE', 'd' );" ) );
+         ASSERT_TRUE( run(
+            dbName,
+            "INSERT INTO people ( personID, personGUID, fname, lname, address, city, state, zip, phone, email, organization, "
+            "password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
+            "VALUES ( 2, '" +
+               kOwnerGuid + "', 'Ann', 'Lee', '1 Main', 'Austin', 'TX', '78701', '555-0100', 'a@example.org', 'Org', MD5( '" + kPw +
+               "' ), 1, 2, 'NONE', 'a' ),"
+               "( 3, '" +
+               kOtherGuid + "', 'Bob', 'Roe', '2 Main', 'Dallas', 'TX', '75001', '555-0101', 'c@example.org', 'Org', MD5( '" + kPw +
+               "' ), 1, 2, 'NONE', 'c' ),"
+               "( 4, '" +
+               kAdminGuid + "', 'Cy', 'Ng', '3 Main', 'Waco', 'TX', '76701', '555-0102', 'd@example.org', 'Org', MD5( '" + kPw +
+               "' ), 1, 3, 'NONE', 'd' );" ) );
       }
 
       void connect() override
@@ -48,10 +60,10 @@ class UsInvestigatorSaveLive : public ScratchDbFixture
          return scalar( "SELECT " + name + " FROM people WHERE personID = " + QString::number( id ) );
       }
 
-      US_InvestigatorSave::Fields everyField( IUS_DB2* conn, const QString& guid, const QString& personGuid )
+      US_InvestigatorSave::Fields everyField( IUS_DB2* conn, const QString& personGuid )
       {
          US_InvestigatorSave::Person person;
-         EXPECT_EQ( US_InvestigatorSave::Saved, US_InvestigatorSave::read( conn, guid, kPw, personGuid, person ) );
+         EXPECT_EQ( US_InvestigatorSave::Saved, US_InvestigatorSave::read( conn, personGuid, person ) );
          return person.fields;
       }
 
@@ -61,20 +73,20 @@ class UsInvestigatorSaveLive : public ScratchDbFixture
 TEST_F( UsInvestigatorSaveLive, TheDesktopSaveStoresOnlyTheChangedFieldsAndNeverTouchesTheCredential )
 {
    ASSERT_EQ( US_InvestigatorSave::Atomic, US_InvestigatorSave::chooseMode( &db ) );
-   const QString passwordBefore = column( "password" );
-   const QString levelBefore    = column( "userlevel" );
+   const QString             passwordBefore = column( "password" );
+   const QString             levelBefore    = column( "userlevel" );
 
-   US_InvestigatorSave::Base base = US_InvestigatorSave::readBase( &db, kOwnerGuid, kPw, kOwnerGuid );
+   US_InvestigatorSave::Base base = US_InvestigatorSave::readBase( &db, kOwnerGuid );
    ASSERT_TRUE( base.valid );
    EXPECT_EQ( 2, base.personID );
    EXPECT_TRUE( base.editable );
 
    US_InvestigatorSave::Fields entered = base.fields;
-   entered[ "phone" ]                  = "555-0199";
-   entered[ "state" ]                  = "Northern Territory 2";
-   ASSERT_EQ( 20, entered[ "state" ].size() );
-   QString key;
-   const auto report = US_InvestigatorSave::saveForDesktop( &db, kOwnerGuid, kPw, kOwnerGuid, entered, &base, key );
+   entered["phone"]                    = "555-0199";
+   entered["state"]                    = "Northern Territory 2";
+   ASSERT_EQ( 20, entered["state"].size() );
+   QString    key;
+   const auto report = US_InvestigatorSave::saveForDesktop( &db, kOwnerGuid, entered, &base, key );
    ASSERT_TRUE( report.stored ) << report.text.toStdString();
 
    EXPECT_EQ( QString( "555-0199" ), column( "phone" ) );
@@ -85,28 +97,28 @@ TEST_F( UsInvestigatorSaveLive, TheDesktopSaveStoresOnlyTheChangedFieldsAndNever
    EXPECT_GT( base.revision, 0u );
 
    // The next edit from the same panel uses the revision the save returned
-   entered[ "city" ] = "Houston";
-   ASSERT_TRUE( US_InvestigatorSave::saveForDesktop( &db, kOwnerGuid, kPw, kOwnerGuid, entered, &base, key ).stored );
+   entered["city"] = "Houston";
+   ASSERT_TRUE( US_InvestigatorSave::saveForDesktop( &db, kOwnerGuid, entered, &base, key ).stored );
    EXPECT_EQ( QString( "Houston" ), column( "city" ) );
 }
 
 TEST_F( UsInvestigatorSaveLive, AChangeBySomeoneElseAfterTheLoadIsRefusedAsStale )
 {
-   US_InvestigatorSave::Base base = US_InvestigatorSave::readBase( &db, kOwnerGuid, kPw, kOwnerGuid );
+   US_InvestigatorSave::Base base = US_InvestigatorSave::readBase( &db, kOwnerGuid );
    ASSERT_TRUE( base.valid );
 
-   US_InvestigatorSave::Base adminBase = US_InvestigatorSave::readBase( &admin, kAdminGuid, kPw, kOwnerGuid );
+   US_InvestigatorSave::Base adminBase = US_InvestigatorSave::readBase( &admin, kOwnerGuid );
    ASSERT_TRUE( adminBase.valid );
    EXPECT_TRUE( adminBase.editable );
    US_InvestigatorSave::Fields byAdmin = adminBase.fields;
-   byAdmin[ "organization" ]           = "Admin Org";
+   byAdmin["organization"]             = "Admin Org";
    QString adminKey;
-   ASSERT_TRUE( US_InvestigatorSave::saveForDesktop( &admin, kAdminGuid, kPw, kOwnerGuid, byAdmin, &adminBase, adminKey ).stored );
+   ASSERT_TRUE( US_InvestigatorSave::saveForDesktop( &admin, kOwnerGuid, byAdmin, &adminBase, adminKey ).stored );
 
    US_InvestigatorSave::Fields entered = base.fields;
-   entered[ "phone" ]                  = "555-0111";
+   entered["phone"]                    = "555-0111";
    QString    key;
-   const auto report = US_InvestigatorSave::saveForDesktop( &db, kOwnerGuid, kPw, kOwnerGuid, entered, &base, key );
+   const auto report = US_InvestigatorSave::saveForDesktop( &db, kOwnerGuid, entered, &base, key );
    EXPECT_FALSE( report.stored );
    EXPECT_TRUE( report.text.contains( "changed by someone else" ) ) << report.text.toStdString();
    EXPECT_EQ( QString( "555-0100" ), column( "phone" ) );
@@ -115,35 +127,36 @@ TEST_F( UsInvestigatorSaveLive, AChangeBySomeoneElseAfterTheLoadIsRefusedAsStale
 
 TEST_F( UsInvestigatorSaveLive, AnotherPersonIsNotPermittedAndADuplicateEmailIsNamed )
 {
-   US_InvestigatorSave::Base base = US_InvestigatorSave::readBase( &other, kOtherGuid, kPw, kOwnerGuid );
+   US_InvestigatorSave::Base base = US_InvestigatorSave::readBase( &other, kOwnerGuid );
    ASSERT_TRUE( base.valid );
    EXPECT_FALSE( base.editable );
    US_InvestigatorSave::Fields entered = base.fields;
-   entered[ "phone" ]                  = "555-0122";
+   entered["phone"]                    = "555-0122";
    QString    key;
-   const auto refused = US_InvestigatorSave::saveForDesktop( &other, kOtherGuid, kPw, kOwnerGuid, entered, &base, key );
+   const auto refused = US_InvestigatorSave::saveForDesktop( &other, kOwnerGuid, entered, &base, key );
    EXPECT_FALSE( refused.stored );
    EXPECT_TRUE( refused.text.contains( "own record" ) ) << refused.text.toStdString();
    EXPECT_EQ( QString( "555-0100" ), column( "phone" ) );
 
-   US_InvestigatorSave::Base mine = US_InvestigatorSave::readBase( &db, kOwnerGuid, kPw, kOwnerGuid );
+   US_InvestigatorSave::Base mine = US_InvestigatorSave::readBase( &db, kOwnerGuid );
    ASSERT_TRUE( mine.valid );
-   entered            = mine.fields;
-   entered[ "email" ] = "c@example.org";
-   const auto dup     = US_InvestigatorSave::saveForDesktop( &db, kOwnerGuid, kPw, kOwnerGuid, entered, &mine, key );
+   entered          = mine.fields;
+   entered["email"] = "c@example.org";
+   const auto dup   = US_InvestigatorSave::saveForDesktop( &db, kOwnerGuid, entered, &mine, key );
    EXPECT_FALSE( dup.stored );
    EXPECT_TRUE( dup.text.contains( "email" ) ) << dup.text.toStdString();
    EXPECT_EQ( QString( "a@example.org" ), column( "email" ) );
 
    const QString missing = "00000000-0000-4000-8000-0000000000ff";
-   EXPECT_EQ( US_InvestigatorSave::NotFound, US_InvestigatorSave::read( &db, kOwnerGuid, kPw, missing, *std::make_unique<US_InvestigatorSave::Person>() ) );
+   EXPECT_EQ( US_InvestigatorSave::NotFound,
+              US_InvestigatorSave::read( &db, missing, *std::make_unique<US_InvestigatorSave::Person>() ) );
 }
 
 TEST_F( UsInvestigatorSaveLive, WithoutTheCapabilityCheckTheLegacyUpdateStillKeepsThePasswordAndTakesTwentyCharacters )
 {
    ASSERT_TRUE( run( dbName, "DROP PROCEDURE investigator_save_capabilities" ) );
    EXPECT_EQ( US_InvestigatorSave::Legacy, US_InvestigatorSave::chooseMode( &db ) );
-   EXPECT_FALSE( US_InvestigatorSave::readBase( &db, kOwnerGuid, kPw, kOwnerGuid ).valid );
+   EXPECT_FALSE( US_InvestigatorSave::readBase( &db, kOwnerGuid ).valid );
 
    const QString passwordBefore = column( "password" );
    QStringList   query;

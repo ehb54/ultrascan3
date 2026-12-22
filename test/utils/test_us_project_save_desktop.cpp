@@ -1,8 +1,9 @@
+//! \file test_us_project_save_desktop.cpp
 // The desktop project save: the atomic or legacy choice, the messages and the steps around the save.
 
 #include "mock_us_db2.h"
-#include "support/scripted_db.h"
 #include "qt_test_base.h"
+#include "support/scripted_db.h"
 #include "us_project_save.h"
 #include "us_settings.h"
 
@@ -24,23 +25,37 @@ using scripted_db::Rows;
 
 struct Script : scripted_db::Script
 {
-   Script()
-   {
-      insertID = 9;
-   }
+      Script()
+      {
+         insertID = 9;
+      }
 
-   void atomicServer()
-   {
-      rows[ "project_save_capabilities" ] = { { "OK", "save_project", 1 }, { "OK", "save_project_in_import", 1 } };
-   }
+      void atomicServer()
+      {
+         rows["project_save_capabilities"] = { { "OK", "save_project", 1 }, { "OK", "save_project_in_import", 1 } };
+      }
 
-   // A stored project: info row (value 12 is the owner) and its revision
-   void storedProject( int id, int owner, int revision )
-   {
-      rows[ "get_projectID_from_GUID" ] = { { id } };
-      rows[ "get_project_info" ]        = { { id, kGuid, "goals", "mol", "95%", "exp", "buf", "salt", "q", "notes", "desc", "submitted", owner, "design", QDateTime() } };
-      rows[ "get_project_revision" ]    = { { "OK", revision } };
-   }
+      // A stored project: info row (value 12 is the owner) and its revision
+      void storedProject( int id, int owner, int revision )
+      {
+         rows["get_projectID_from_GUID"] = { { id } };
+         rows["get_project_info"]        = { { id,
+                                               kGuid,
+                                               "goals",
+                                               "mol",
+                                               "95%",
+                                               "exp",
+                                               "buf",
+                                               "salt",
+                                               "q",
+                                               "notes",
+                                               "desc",
+                                               "submitted",
+                                               owner,
+                                               "design",
+                                               QDateTime() } };
+         rows["get_project_revision"]    = { { "OK", revision } };
+      }
 };
 
 US_Project project()
@@ -115,7 +130,7 @@ TEST( ProjectSaveBase, IsReadOnlyFromAnAtomicServer )
    Script gone;
    gone.atomicServer();
    gone.storedProject( 12, 5, 77 );
-   gone.rows[ "get_project_revision" ] = { { "NOT_FOUND", QVariant() } };
+   gone.rows["get_project_revision"] = { { "NOT_FOUND", QVariant() } };
    EXPECT_FALSE( US_ProjectSave::readBase( &gone.db, 12 ).valid );
 }
 
@@ -202,7 +217,7 @@ TEST_F( ProjectSaveDesktop, ANewProjectIsCreatedForTheSettingsInvestigatorAndKep
    Script s;
    s.atomicServer();
    s.noRows << "get_projectID_from_GUID";
-   s.rows[ "save_project" ] = { { "SAVED", 31, kGuid, 4 } };
+   s.rows["save_project"] = { { "SAVED", 31, kGuid, 4 } };
 
    US_Project                   p = project();
    const US_ProjectSave::Report r = US_ProjectSave::saveForDesktop( &s.db, p, nullptr, nullptr );
@@ -214,10 +229,10 @@ TEST_F( ProjectSaveDesktop, ANewProjectIsCreatedForTheSettingsInvestigatorAndKep
    EXPECT_FALSE( s.called( "new_project2" ) );
    const QStringList call = s.call( "save_project" );
    ASSERT_EQ( 5, call.size() );
-   EXPECT_TRUE( IUS_DB2::isNullArgument( call[ 3 ] ) );
+   EXPECT_TRUE( IUS_DB2::isNullArgument( call[3] ) );
    const QJsonObject payload = payloadOf( call );
-   EXPECT_EQ( "create", payload[ "intent" ].toString().toStdString() );
-   EXPECT_EQ( 23, payload[ "owner_id" ].toInt() );
+   EXPECT_EQ( "create", payload["intent"].toString().toStdString() );
+   EXPECT_EQ( 23, payload["owner_id"].toInt() );
    EXPECT_TRUE( hasDiskCopy() );
 }
 
@@ -225,12 +240,12 @@ TEST_F( ProjectSaveDesktop, AnEditSendsTheLoadedRevisionAndOnlyWhatChanged )
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_project" ] = { { "SAVED", 12, kGuid, 78 } };
+   s.rows["save_project"] = { { "SAVED", 12, kGuid, 78 } };
 
-   US_Project original  = project();
-   original.projectID   = 12;
-   US_Project p         = original;
-   p.notes              = "new notes";
+   US_Project original = project();
+   original.projectID  = 12;
+   US_Project p        = original;
+   p.notes             = "new notes";
    US_ProjectSave::Base base;
    base.valid    = true;
    base.ownerID  = 5;
@@ -241,11 +256,11 @@ TEST_F( ProjectSaveDesktop, AnEditSendsTheLoadedRevisionAndOnlyWhatChanged )
    EXPECT_TRUE( r.stored );
    EXPECT_FALSE( s.called( "get_projectID_from_GUID" ) );
    const QStringList call = s.call( "save_project" );
-   EXPECT_EQ( "77", call[ 3 ].toStdString() );
+   EXPECT_EQ( "77", call[3].toStdString() );
    const QJsonObject payload = payloadOf( call );
-   EXPECT_EQ( "edit", payload[ "intent" ].toString().toStdString() );
-   EXPECT_EQ( 5, payload[ "owner_id" ].toInt() );
-   EXPECT_EQ( QStringList( { "notes" } ), payload[ "fields" ].toObject().keys() );
+   EXPECT_EQ( "edit", payload["intent"].toString().toStdString() );
+   EXPECT_EQ( 5, payload["owner_id"].toInt() );
+   EXPECT_EQ( QStringList( { "notes" } ), payload["fields"].toObject().keys() );
    EXPECT_EQ( 78u, base.revision );
    EXPECT_EQ( 12, p.projectID );
 }
@@ -255,19 +270,19 @@ TEST_F( ProjectSaveDesktop, AProjectNotLoadedFromTheDatabaseIsEditedFromAFreshRe
    Script s;
    s.atomicServer();
    s.storedProject( 12, 5, 77 );
-   s.rows[ "save_project" ] = { { "SAVED", 12, kGuid, 78 } };
+   s.rows["save_project"] = { { "SAVED", 12, kGuid, 78 } };
 
-   US_Project p = project();
-   p.notes      = "from disk";
+   US_Project p                   = project();
+   p.notes                        = "from disk";
    const US_ProjectSave::Report r = US_ProjectSave::saveForDesktop( &s.db, p, nullptr, nullptr );
 
    EXPECT_TRUE( r.stored );
    const QStringList call = s.call( "save_project" );
-   EXPECT_EQ( "77", call[ 3 ].toStdString() );
+   EXPECT_EQ( "77", call[3].toStdString() );
    const QJsonObject payload = payloadOf( call );
-   EXPECT_EQ( "edit", payload[ "intent" ].toString().toStdString() );
-   EXPECT_EQ( 5, payload[ "owner_id" ].toInt() );
-   EXPECT_EQ( QStringList( { "notes" } ), payload[ "fields" ].toObject().keys() );
+   EXPECT_EQ( "edit", payload["intent"].toString().toStdString() );
+   EXPECT_EQ( 5, payload["owner_id"].toInt() );
+   EXPECT_EQ( QStringList( { "notes" } ), payload["fields"].toObject().keys() );
    EXPECT_EQ( 12, p.projectID );
 }
 
@@ -276,9 +291,9 @@ TEST_F( ProjectSaveDesktop, AnEditThatChangesNothingSendsNothingAndIsStored )
    Script s;
    s.atomicServer();
 
-   US_Project original = project();
-   original.projectID  = 12;
-   US_Project p        = original;
+   US_Project original    = project();
+   original.projectID     = 12;
+   US_Project           p = original;
    US_ProjectSave::Base base;
    base.valid    = true;
    base.ownerID  = 5;
@@ -295,7 +310,7 @@ TEST_F( ProjectSaveDesktop, AStaleRevisionIsRefusedWithAMessageAndTheProjectIsNo
 {
    Script s;
    s.atomicServer();
-   s.rows[ "save_project" ] = { { "STALE_REVISION", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_project"] = { { "STALE_REVISION", QVariant(), QVariant(), QVariant() } };
 
    US_Project original = project();
    original.projectID  = 12;
@@ -333,26 +348,28 @@ TEST_F( ProjectSaveDesktop, ABaseOfAnotherProjectIsNotUsed )
    Script s;
    s.atomicServer();
    s.noRows << "get_projectID_from_GUID";
-   s.rows[ "save_project" ] = { { "SAVED", 31, kGuid, 4 } };
+   s.rows["save_project"] = { { "SAVED", 31, kGuid, 4 } };
 
-   US_Project original = project();
-   original.projectGUID = "bbbbbbbb-1111-2222-3333-444444444444";
-   original.projectID   = 12;
-   US_Project p         = project();
+   US_Project original    = project();
+   original.projectGUID   = "bbbbbbbb-1111-2222-3333-444444444444";
+   original.projectID     = 12;
+   US_Project           p = project();
    US_ProjectSave::Base base;
    base.valid    = true;
    base.ownerID  = 5;
    base.revision = 77;
 
    EXPECT_TRUE( US_ProjectSave::saveForDesktop( &s.db, p, &original, &base ).stored );
-   EXPECT_EQ( "create", payloadOf( s.call( "save_project" ) )[ "intent" ].toString().toStdString() );
+   EXPECT_EQ( "create", payloadOf( s.call( "save_project" ) )["intent"].toString().toStdString() );
 }
 
 TEST( ProjectSaveMode, TheImportEntryIsChosenOnItsOwnOperation )
 {
-   EXPECT_EQ( US_ProjectSave::Atomic, US_ProjectSave::modeFromImportCapabilities( true, "OK", { { "save_project_in_import", 1 } } ) );
+   EXPECT_EQ( US_ProjectSave::Atomic,
+              US_ProjectSave::modeFromImportCapabilities( true, "OK", { { "save_project_in_import", 1 } } ) );
    EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::modeFromImportCapabilities( true, "OK", { { "save_project", 1 } } ) );
-   EXPECT_EQ( US_ProjectSave::Legacy, US_ProjectSave::modeFromImportCapabilities( false, "OK", { { "save_project_in_import", 1 } } ) );
+   EXPECT_EQ( US_ProjectSave::Legacy,
+              US_ProjectSave::modeFromImportCapabilities( false, "OK", { { "save_project_in_import", 1 } } ) );
 
    Script atomic;
    atomic.atomicServer();
@@ -367,7 +384,7 @@ TEST_F( ProjectSaveDesktop, AnImportCreatesThroughTheInImportEntryForTheGivenOwn
    Script s;
    s.atomicServer();
    s.noRows << "get_projectID_from_GUID";
-   s.rows[ "save_project_in_import" ] = { { "SAVED", 31, kGuid, 4 } };
+   s.rows["save_project_in_import"] = { { "SAVED", 31, kGuid, 4 } };
 
    US_Project p      = project();
    const int  status = US_ProjectSave::saveForImport( &s.db, p, 41 );
@@ -377,8 +394,8 @@ TEST_F( ProjectSaveDesktop, AnImportCreatesThroughTheInImportEntryForTheGivenOwn
    EXPECT_FALSE( s.called( "new_project2" ) );
    const QStringList call = s.call( "save_project_in_import" );
    ASSERT_EQ( 5, call.size() );
-   EXPECT_TRUE( IUS_DB2::isNullArgument( call[ 3 ] ) );
-   EXPECT_EQ( 41, payloadOf( call )[ "owner_id" ].toInt() );
+   EXPECT_TRUE( IUS_DB2::isNullArgument( call[3] ) );
+   EXPECT_EQ( 41, payloadOf( call )["owner_id"].toInt() );
    EXPECT_EQ( 31, p.projectID );
 }
 
@@ -387,21 +404,21 @@ TEST_F( ProjectSaveDesktop, AnImportOfAStoredProjectEditsItWithItsRevisionAndKee
    Script s;
    s.atomicServer();
    s.storedProject( 12, 5, 77 );
-   s.rows[ "save_project_in_import" ] = { { "SAVED", 12, kGuid, 78 } };
+   s.rows["save_project_in_import"] = { { "SAVED", 12, kGuid, 78 } };
 
    US_Project p = project();
    p.notes      = "new notes";
    EXPECT_EQ( IUS_DB2::OK, US_ProjectSave::saveForImport( &s.db, p, 41 ) );
 
    const QStringList call = s.call( "save_project_in_import" );
-   EXPECT_EQ( "77", call[ 3 ].toStdString() );
-   EXPECT_EQ( 5, payloadOf( call )[ "owner_id" ].toInt() );
+   EXPECT_EQ( "77", call[3].toStdString() );
+   EXPECT_EQ( 5, payloadOf( call )["owner_id"].toInt() );
 }
 
 TEST_F( ProjectSaveDesktop, AnImportFallsBackToTheLegacyWriterWithoutTheInImportEntry )
 {
    Script s;
-   s.rows[ "project_save_capabilities" ] = { { "OK", "save_project", 1 } };
+   s.rows["project_save_capabilities"] = { { "OK", "save_project", 1 } };
    s.noRows << "get_projectID_from_GUID";
 
    US_Project p = project();
@@ -417,7 +434,7 @@ TEST_F( ProjectSaveDesktop, ARefusedImportSaveReportsAFailureWithItsReason )
    Script s;
    s.atomicServer();
    s.noRows << "get_projectID_from_GUID";
-   s.rows[ "save_project_in_import" ] = { { "NOT_PERMITTED", QVariant(), QVariant(), QVariant() } };
+   s.rows["save_project_in_import"] = { { "NOT_PERMITTED", QVariant(), QVariant(), QVariant() } };
 
    US_Project p = project();
    QString    error;

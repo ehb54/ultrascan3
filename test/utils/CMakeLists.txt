@@ -77,7 +77,11 @@ set(DB_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_session_token_live.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_shared_run_live.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_solution_save_live.cpp)
-set(HOST_TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/test_us_memory.cpp)
+# The host suite uses the system's shared memory and starts processes.
+set(HOST_TEST_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_memory.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_shared_segment_contract.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_global_ipc.cpp)
 set(SOURCE_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_help_pages.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_regex.cpp)
@@ -161,6 +165,11 @@ target_compile_definitions(test_us_utils PRIVATE US3_CHECK_UNIT_RESOURCES)
 
 us3_add_utils_suite(test_us_utils_db gtest-integration-db-utils ${DB_TEST_SOURCES})
 us3_add_utils_suite(test_us_utils_host gtest-host-utils ${HOST_TEST_SOURCES})
+# Another UltraScan process for test_us_global_ipc.
+add_executable(us_global_peer support/us_global_peer.cpp)
+target_link_libraries(us_global_peer PRIVATE ${US_UTILS_LINK_TARGET} Qt::Core)
+add_dependencies(test_us_utils_host us_global_peer)
+target_compile_definitions(test_us_utils_host PRIVATE US3_GLOBAL_PEER="$<TARGET_FILE:us_global_peer>")
 us3_add_utils_suite(test_us_utils_source gtest-source-utils ${SOURCE_TEST_SOURCES})
 
 # Exercise the qmake / command-line -DUS3_DEFAULT_DEBUG_TEXT=a=1,b=2 stringify

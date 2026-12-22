@@ -1,11 +1,15 @@
+//! \file test_us_buffer_calc.cpp
 #include "qt_test_base.h"
 #include "us_buffer_calc.h"
 #include <cmath>
 
 namespace
 {
-US_BufferComponent make( const QString& id, const QString& unit, const QString& range,
-                         const double ( &d )[ 6 ], const double ( &v )[ 6 ] )
+US_BufferComponent make( const QString& id,
+                         const QString& unit,
+                         const QString& range,
+                         const double ( &d )[6],
+                         const double ( &v )[6] )
 {
    US_BufferComponent c;
    c.componentID = id;
@@ -14,16 +18,16 @@ US_BufferComponent make( const QString& id, const QString& unit, const QString& 
    c.range       = range;
    for ( int i = 0; i < 6; i++ )
    {
-      c.dens_coeff[ i ] = d[ i ];
-      c.visc_coeff[ i ] = v[ i ];
+      c.dens_coeff[i] = d[i];
+      c.visc_coeff[i] = v[i];
    }
    return c;
 }
 
-const double kNaClD[ 6 ] = { 0.99823, 0.0, 4.14712, -1.23975, 1.15528, -5.21415 };
-const double kNaClV[ 6 ] = { 1.00193, -5.05987, 9.63862, 0.0, 31.6583, 0.0 };
-const double kTrisD[ 6 ] = { 0.99823, 0.0, 2.84717, 1.31068, -3.93586, 38.96285 };
-const double kTrisV[ 6 ] = { 0.99846, 0.0, 32.16556, 59.46483, 344.51401, 0.0 };
+const double       kNaClD[6] = { 0.99823, 0.0, 4.14712, -1.23975, 1.15528, -5.21415 };
+const double       kNaClV[6] = { 1.00193, -5.05987, 9.63862, 0.0, 31.6583, 0.0 };
+const double       kTrisD[6] = { 0.99823, 0.0, 2.84717, 1.31068, -3.93586, 38.96285 };
+const double       kTrisV[6] = { 0.99846, 0.0, 32.16556, 59.46483, 344.51401, 0.0 };
 
 US_BufferComponent nacl( const QString& unit = "mM", const QString& range = "0-5.326 M" )
 {

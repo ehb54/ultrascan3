@@ -614,8 +614,16 @@ TEST_F( US_GmpFitmenDb, TakenOrAutomaticStagesAreNotEligible )
    admin.exec( QString( "UPDATE autoflow SET gmpRun = 'NO' WHERE ID = %1" ).arg( kRun ) );
    EXPECT_EQ( preview( kOwner ).reason, "not_gmp" );
    seed();
-   admin.exec( QString( "UPDATE autoflowStages SET editing = 'STARTED' WHERE autoflowID = %1" ).arg( kRun ) );
+   admin.exec( QString( "UPDATE autoflowStages SET reporting = 'STARTED' WHERE autoflowID = %1" ).arg( kRun ) );
    EXPECT_EQ( preview( kOwner ).reason, "run_locked" );
+}
+
+// A completed edit leaves its claim set, so the run reaches analysis with editing STARTED
+TEST_F( US_GmpFitmenDb, ACompletedEditDoesNotHoldTheRun )
+{
+   admin.exec( QString( "UPDATE autoflowStages SET `import` = 'STARTED', editing = 'STARTED' WHERE autoflowID = %1" ).arg( kRun ) );
+   const US_GmpFitmenResult r = preview( kOwner );
+   EXPECT_EQ( r.outcome, US_GmpFitmenOutcome::Completed ) << r.toJson().toStdString();
 }
 
 TEST_F( US_GmpFitmenDb, AFailingWriteRollsBackTheWholeDecision )

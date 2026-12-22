@@ -1,3 +1,4 @@
+//! \file test_us_buffer_save_live.cpp
 // The atomic buffer save against a scratch database.
 // The environment is described in support/scratch_db_fixture.h.
 
@@ -25,14 +26,21 @@ const QString kPw        = "analyst-pw";
 class UsBufferSaveLive : public ScratchDbFixture
 {
    protected:
-      QString prefix() const override { return "us3_bufs_"; }
+      QString prefix() const override
+      {
+         return "us3_bufs_";
+      }
 
       void seed() override
       {
          ASSERT_TRUE( run( dbName,
-            "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, gmpReviewerRole, userNamePAM ) "
-            "VALUES ( 2, '" + kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'a' ),"
-            "( 3, '" + kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
+                           "INSERT INTO people ( personID, personGUID, fname, lname, email, password, activated, userlevel, "
+                           "gmpReviewerRole, userNamePAM ) "
+                           "VALUES ( 2, '" +
+                              kOwnerGuid + "', 'a', 'b', 'a@example.org', MD5( '" + kPw +
+                              "' ), 1, 2, 'NONE', 'a' ),"
+                              "( 3, '" +
+                              kOtherGuid + "', 'c', 'd', 'c@example.org', MD5( '" + kPw + "' ), 1, 2, 'NONE', 'c' );" ) );
       }
 
       void connect() override
@@ -114,8 +122,8 @@ TEST_F( UsBufferSaveLive, CreatesABufferAndTheDesktopReadsItBack )
    EXPECT_FALSE( read.manual );
    ASSERT_EQ( 2, read.component.size() );
    EXPECT_EQ( QStringList( { "1", "2" } ), read.componentIDs );
-   EXPECT_NEAR( 20.0, read.concentration[ 0 ], 1e-5 );
-   EXPECT_NEAR( 0.12346, read.concentration[ 1 ], 1e-6 );
+   EXPECT_NEAR( 20.0, read.concentration[0], 1e-5 );
+   EXPECT_NEAR( 0.12346, read.concentration[1], 1e-6 );
    EXPECT_EQ( QString( "2" ), scalar( "SELECT personID FROM bufferPerson WHERE bufferID = " + QString::number( r.bufferID ) ) );
    EXPECT_EQ( QString( "1" ), scalar( "SELECT private FROM bufferPerson WHERE bufferID = " + QString::number( r.bufferID ) ) );
 }
@@ -128,10 +136,12 @@ QString storedAs( US_DB2& conn, int id )
       conn.rawQuery( sql );
       return conn.next() ? conn.value( 0 ).toString() : QString( "<no row>" );
    };
-   return one( "SELECT CONCAT_WS( '|', description, compressibility, pH, density, viscosity, manual ) FROM buffer WHERE bufferID = " +
-               QString::number( id ) ) +
+   return one(
+             "SELECT CONCAT_WS( '|', description, compressibility, pH, density, viscosity, manual ) FROM buffer WHERE bufferID = " +
+             QString::number( id ) ) +
           " # " +
-          one( "SELECT GROUP_CONCAT( CONCAT( bufferComponentID, ':', concentration ) ORDER BY bufferComponentID ) FROM bufferLink WHERE bufferID = " +
+          one( "SELECT GROUP_CONCAT( CONCAT( bufferComponentID, ':', concentration ) ORDER BY bufferComponentID ) FROM bufferLink "
+               "WHERE bufferID = " +
                QString::number( id ) );
 }
 
@@ -141,7 +151,7 @@ int legacyCreate( US_DB2& conn, US_Buffer b )
    US_Settings::set_us_inv_ID( 2 );
    b.density   = US_BufferCalc::density( b.component, b.concentration );
    b.viscosity = US_BufferCalc::viscosity( b.component, b.concentration );
-   QString error;
+   QString   error;
    const int id = b.saveToDB( &conn, "1", &error );
    EXPECT_GT( id, 0 ) << error.toStdString();
    return id;
@@ -153,13 +163,14 @@ TEST_F( UsBufferSaveLive, StoresTheSameValuesAsTheLegacyCreate )
    ASSERT_GT( madeID, 0 );
 
    // The density and viscosity the caller carries are not used for a recipe
-   US_Buffer b = recipe( "bbbbbbbb-1111-2222-3333-444444444443" );
-   b.density   = 5.0;
-   b.viscosity = 6.0;
+   US_Buffer b  = recipe( "bbbbbbbb-1111-2222-3333-444444444443" );
+   b.density    = 5.0;
+   b.viscosity  = 6.0;
    const auto r = US_BufferSave::save( &db, create( b ) );
    ASSERT_EQ( US_BufferSave::Saved, r.status ) << r.error.toStdString();
    EXPECT_EQ( storedAs( db, madeID ).toStdString(), storedAs( db, r.bufferID ).toStdString() );
-   EXPECT_NE( QString( "1" ), scalar( "SELECT CAST( density AS CHAR ) FROM buffer WHERE bufferID = " + QString::number( r.bufferID ) ) );
+   EXPECT_NE( QString( "1" ),
+              scalar( "SELECT CAST( density AS CHAR ) FROM buffer WHERE bufferID = " + QString::number( r.bufferID ) ) );
 }
 
 TEST_F( UsBufferSaveLive, AnEditOfTheComponentsStoresTheDensityAndViscosityOfTheNewRecipe )
@@ -169,10 +180,11 @@ TEST_F( UsBufferSaveLive, AnEditOfTheComponentsStoresTheDensityAndViscosityOfThe
    US_Buffer  stored;
    qulonglong revision = 0;
    ASSERT_TRUE( reread( &db, one.bufferID, stored, revision ) );
-   const QString before = scalar( "SELECT CONCAT( density, '|', viscosity ) FROM buffer WHERE bufferID = " + QString::number( one.bufferID ) );
+   const QString before =
+      scalar( "SELECT CONCAT( density, '|', viscosity ) FROM buffer WHERE bufferID = " + QString::number( one.bufferID ) );
 
-   US_Buffer edited = stored;
-   edited.concentration[ 0 ] = 300.0;
+   US_Buffer edited        = stored;
+   edited.concentration[0] = 300.0;
    addComponent( edited, "3", 50.0 );
    US_BufferSave::Request req = create( edited );
    req.stored                 = &stored;
@@ -192,7 +204,8 @@ TEST_F( UsBufferSaveLive, AnEditOfTheComponentsStoresTheDensityAndViscosityOfThe
    ASSERT_GT( madeID, 0 );
    EXPECT_EQ( storedAs( db, madeID ).toStdString(), storedAs( db, e.bufferID ).toStdString() );
    EXPECT_NE( before.toStdString(),
-              scalar( "SELECT CONCAT( density, '|', viscosity ) FROM buffer WHERE bufferID = " + QString::number( one.bufferID ) ).toStdString() );
+              scalar( "SELECT CONCAT( density, '|', viscosity ) FROM buffer WHERE bufferID = " + QString::number( one.bufferID ) )
+                 .toStdString() );
 }
 
 TEST_F( UsBufferSaveLive, ARetryWithTheSameKeyIsReplayed )
@@ -209,7 +222,7 @@ TEST_F( UsBufferSaveLive, ARetryWithTheSameKeyIsReplayed )
    EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM buffer WHERE bufferGUID = '" + guid + "'" ) );
 
    // The same key for other contents is a conflict, not a second save
-   auto changed             = req;
+   auto changed               = req;
    changed.buffer.description = "different";
    EXPECT_EQ( US_BufferSave::KeyConflict, US_BufferSave::save( &db, changed ).status );
    EXPECT_EQ( QString( "Tris and salt" ), descriptionOf( guid ) );
@@ -226,10 +239,10 @@ TEST_F( UsBufferSaveLive, AnEditAtTheRereadRevisionSavesAndAStaleOneIsRefused )
    ASSERT_TRUE( reread( &db, one.bufferID, stored, revision ) );
    EXPECT_EQ( one.revision, revision );
 
-   US_Buffer edited = stored;
-   edited.description = "Tris, salt and EDTA";
-   edited.pH          = 8.0;
-   edited.concentration[ 0 ] = 25.0;
+   US_Buffer edited        = stored;
+   edited.description      = "Tris, salt and EDTA";
+   edited.pH               = 8.0;
+   edited.concentration[0] = 25.0;
    edited.component.removeAt( 1 );
    edited.componentIDs.removeAt( 1 );
    edited.concentration.removeAt( 1 );
@@ -253,8 +266,8 @@ TEST_F( UsBufferSaveLive, AnEditAtTheRereadRevisionSavesAndAStaleOneIsRefused )
    EXPECT_EQ( QString( "Tris, salt and EDTA" ), read.description );
    EXPECT_NEAR( 8.0, read.pH, 1e-6 );
    EXPECT_EQ( QStringList( { "1", "3" } ), read.componentIDs );
-   EXPECT_NEAR( 25.0, read.concentration[ 0 ], 1e-5 );
-   EXPECT_NEAR( 1.5, read.concentration[ 1 ], 1e-5 );
+   EXPECT_NEAR( 25.0, read.concentration[0], 1e-5 );
+   EXPECT_NEAR( 1.5, read.concentration[1], 1e-5 );
    EXPECT_EQ( QString( "0" ), scalar( "SELECT private FROM bufferPerson WHERE bufferID = " + QString::number( e.bufferID ) ) );
 
    // The revision just stored is the one a second edit needs
@@ -308,8 +321,8 @@ TEST_F( UsBufferSaveLive, AnotherPersonCannotEditOrReadTheRevisionOfAPrivateBuff
    US_Buffer  stored;
    qulonglong revision = 0;
    ASSERT_TRUE( reread( &db, one.bufferID, stored, revision ) );
-   US_Buffer edited   = stored;
-   edited.description = "hijack";
+   US_Buffer edited           = stored;
+   edited.description         = "hijack";
    US_BufferSave::Request req = create( edited );
    req.stored                 = &stored;
    req.expectedRevision       = revision;
@@ -339,9 +352,9 @@ TEST_F( UsBufferSaveLive, RefusesAnExistingGuidAndAnEditOfAMissingBuffer )
    EXPECT_EQ( US_BufferSave::DuplicateGuid, US_BufferSave::save( &db, create( recipe( guid ) ) ).status );
    EXPECT_EQ( QString( "1" ), scalar( "SELECT COUNT(*) FROM buffer" ) );
 
-   US_Buffer  stored = recipe( "bbbbbbbb-1111-2222-3333-44444444444b" );
-   US_Buffer  edited = stored;
-   edited.description = "gone";
+   US_Buffer stored           = recipe( "bbbbbbbb-1111-2222-3333-44444444444b" );
+   US_Buffer edited           = stored;
+   edited.description         = "gone";
    US_BufferSave::Request req = create( edited );
    req.stored                 = &stored;
    req.expectedRevision       = 1;
