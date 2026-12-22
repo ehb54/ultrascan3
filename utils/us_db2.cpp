@@ -333,6 +333,15 @@ bool US_DB2::connectProfile( const QStringList& profile,
 }
 #endif
 
+bool US_DB2::loginRejected() const
+{
+#ifdef NO_DB
+   return false;
+#else
+   return connectionError == ER_ACCESS_DENIED_ERROR;
+#endif
+}
+
 #ifdef NO_DB
 bool US_DB2::connect( const QString&, const QString&, const QString&,
                       const QString&, QString& ){ return false; }
@@ -342,15 +351,20 @@ bool US_DB2::connect(
         const QString& user,  const QString& password, 
         QString& err )
 {
-  if ( connected ) return true;
+   connectionError = 0;
+   if ( connected )
+   {
+      return true;
+   }
 
-  const bool config_status = configure_ssl( err );
-  if ( ! config_status ) {
-     db_errno = NOT_CONNECTED;
-     error = QString( "Connect open error:\n" ) + err;
-     err = error;
-     return false;
-  }
+   const bool config_status = configure_ssl( err );
+   if ( !config_status )
+   {
+      db_errno = NOT_CONNECTED;
+      error    = QString( "Connect open error:\n" ) + err;
+      err      = error;
+      return false;
+   }
    try
    {
       // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
@@ -384,6 +398,7 @@ bool US_DB2::connect(
    if ( ! connected )
    {
       db_errno = NOT_CONNECTED;
+      connectionError = mysql_errno( db );
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
       return false;

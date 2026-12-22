@@ -72,6 +72,9 @@ public:
                                  const QString& email, const QString& pw,
                                  QString& err ) override;
 
+    //! Whether the database server rejected the most recent connection credentials.
+    bool loginRejected() const;
+
     /*! \brief Connects to a database using the currently defined database
         stored by US_Config and \ref US_Settings. This constructor
         uses an SSL connection.
@@ -404,9 +407,10 @@ public:
     static int                   writeBlobFile( const QString& filename, const QByteArray& data, QString& error );
 
  private:
-    bool       connected = false;
+    unsigned int connectionError = 0;
+    bool         connected       = false;
     //! What instance() returns.
-    QString    reached;
+    QString      reached;
     bool       inTransaction        = false;
     //! A deadlock in the open transaction, after which the server rolled it back.
     bool       rolledBackByDeadlock = false;

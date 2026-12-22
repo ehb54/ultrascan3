@@ -183,15 +183,26 @@ US_InvestigatorSave::Mode US_InvestigatorSave::modeFromCapabilities( bool       
                                                                      const QString&          outcome,
                                                                      const QList<Operation>& operations )
 {
-   return queried && US_Capability::offers( outcome, operations, { Operation( "save_investigator", contractVersion ) } ) ? Atomic
-                                                                                                                         : Legacy;
+   if ( !queried || outcome != "OK" )
+   {
+      return Unavailable;
+   }
+   return US_Capability::offers( outcome, operations, { Operation( "save_investigator", contractVersion ) } )
+             ? Atomic
+             : Legacy;
 }
 
 US_InvestigatorSave::Mode US_InvestigatorSave::chooseMode( IUS_DB2* db )
 {
-   return US_Capability::query( db, "investigator_save_capabilities", { Operation( "save_investigator", contractVersion ) } )
-             ? Atomic
-             : Legacy;
+   QString outcome;
+   QList<Operation> operations;
+   const bool queried = US_Capability::read( db, "investigator_save_capabilities", outcome, operations );
+   // A pre-capability server reports ER_SP_DOES_NOT_EXIST.
+   if ( !queried && db->lastFailure().serverCode == 1305 )
+   {
+      return Legacy;
+   }
+   return modeFromCapabilities( queried, outcome, operations );
 }
 
 US_InvestigatorSave::Base US_InvestigatorSave::readBase( IUS_DB2*       db,
