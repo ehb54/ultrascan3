@@ -333,8 +333,8 @@ QString US_Settings::requiredSecurityProvider()
    // Only the administrator's store can constrain all desktop profiles.
    QSettings site( QSettings::NativeFormat, QSettings::SystemScope, US3, "UltraScan" );
    site.setFallbacksEnabled( false );
-   const bool configured = site.contains( "requiredSecurityProvider" );
-   const QString method = site.value( "requiredSecurityProvider" ).toString();
+   const bool    configured = site.contains( "requiredSecurityProvider" );
+   const QString method     = site.value( "requiredSecurityProvider" ).toString();
    if ( site.status() != QSettings::NoError || ( configured && method.isEmpty() ) )
    {
       return QStringLiteral( "<invalid site configuration>" );

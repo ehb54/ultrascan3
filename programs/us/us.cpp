@@ -189,12 +189,17 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
   //addMenu(  P_CONFIG, tr( "&Configuration" ), file );
   //addMenu(  P_ADMIN , tr( "&Administrator" ), file );
   //file->addSeparator();
-  file->addAction( tr( "Sign out" ), this, [this]() {
-     if ( !US_Session::instance().signOut() )
+  file->addAction(
+     tr( "Sign out" ),
+     this,
+     [this]()
      {
-        QMessageBox::warning( this, tr( "Sign out" ), tr( "Could not confirm sign-out. Check the server and close all UltraScan programs." ) );
-     }
-  } );
+        if ( !US_Session::instance().signOut() )
+        {
+           QMessageBox::warning(
+              this, tr( "Sign out" ), tr( "Could not confirm sign-out. Check the server and close all UltraScan programs." ) );
+        }
+     } );
   addMenu(  P_EXIT, tr( "E&xit"          ), file );
 
   //QMenu* type1 = new QMenu( tr( "&Velocity Data" ), file );
