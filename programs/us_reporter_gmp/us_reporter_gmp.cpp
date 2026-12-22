@@ -5259,10 +5259,12 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   adv_vals[ "modelsim"   ] = "mean";
 
   resids.clear();
-  dataLoaded = false;
-  buffLoaded = false;
-  haveSim    = false;
-  resplotd   = 0;       //<--TEMP
+  solution_rec.clear();
+  dataLoaded        = false;
+  buffLoaded        = false;
+  haveSim           = false;
+  simulation_failed = false;
+  resplotd          = 0; //<--TEMP
   ti_noise.count = 0;
   ri_noise.count = 0;
 
@@ -5385,63 +5387,66 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   QString errmsg;
   qDebug() << "Fem:Upd: (0)svbar" << svbar;
 
+  const auto skip_triple = [&]( const QString& reason )
+  {
+     solution_rec.clear();
+     buffLoaded = false;
+     dbP.reset();
+     report_aborted = false;
+     qWarning().noquote() << "US_ReporterGMP:" << reason;
+     html_assembled += "<p class=\"pagebreak \">\n";
+     html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
+     return false;
+  };
+
+  solution_rec.clear();
   bufvl                    = US_SolutionVals::values( dbP.get(), edata, solID, svbar, bdens, bvisc, bcomp, bmanu, errmsg );
-  // Read the solution; when that fails, use the default vbar, which later vbar calculations
-  // also use for the cleared solution, since it has no analytes
+  // Read the solution; unresolved solution/buffer inputs skip this triple so it is never
+  // simulated with stale or placeholder values
   const auto read_solution = [&]( bool fromDb )
   {
      const int     solstat = fromDb ? solution_rec.readFromDB( solID.toInt(), dbP.get() ) : solution_rec.readFromDisk( solID );
      const QString solerr  = fromDb ? dbP->lastError() : tr( "the solution file could not be read" );
      if ( solstat != IUS_DB2::OK )
      {
-        QMessageBox::warning( this,
-                              tr( "Solution/Buffer Fetch" ),
-                              tr( "Solution %1 could not be read:\n%2\n"
-                                  "The default vbar, %3, is used." )
-                                 .arg( solID, US_Solution::readErrorText( solstat, solerr ) )
-                                 .arg( TYPICAL_VBAR ) );
-        solution_rec.commonVbar20 = TYPICAL_VBAR;
+        return skip_triple( tr( "Solution %1 for %2 (%3) could not be read: %4" )
+                               .arg( solID, triple_n, stage_n, US_Solution::readErrorText( solstat, solerr ) ) );
      }
+     return true;
   };
   progress_msg->setValue( 3 );
 
   //Hardwire compressibility to zero, for now
-  bcomp="0.0";
+  bcomp = "0.0";
   if ( bufvl )
-    {
-      buffLoaded  = false;
-      buffLoaded  = true;
-      density     = bdens.toDouble();
-      viscosity   = bvisc.toDouble();
-      compress    = bcomp.toDouble();
-      manual      = ( !bmanu.isEmpty()  &&  bmanu == "1" );
-      if ( solID.isEmpty() )
-	{
-	  QMessageBox::warning( this, tr( "Solution/Buffer Fetch" ),
-				tr( "Empty solution ID value!" ) );
-	}
+  {
+     buffLoaded = false;
+     buffLoaded = true;
+     density    = bdens.toDouble();
+     viscosity  = bvisc.toDouble();
+     compress   = bcomp.toDouble();
+     manual     = ( !bmanu.isEmpty() && bmanu == "1" );
+     if ( solID.isEmpty() )
+     {
+        return skip_triple( tr( "Empty solution ID value for %1 (%2)." ).arg( triple_n, stage_n ) );
+     }
 
-   else if ( solID.length() < 36 && dbP.get() != NULL )
-   {
-      read_solution( true );
-   }
+     if ( !read_solution( solID.length() < 36 && dbP.get() != nullptr ) )
+     {
+        return false;
+     }
 
-      else
-      {
-         read_solution( false );
-      }
-
-      vbar          = solution_rec.commonVbar20;
-      svbar         = QString::number( vbar );
-      
-    }
+     vbar  = solution_rec.commonVbar20;
+     svbar = QString::number( vbar );
+  }
   else
-    {
-      QMessageBox::warning( this, tr( "Solution/Buffer Fetch" ),
-			    errmsg );
-      solution_rec.commonVbar20 = vbar;
-    }
-  
+  {
+     const QString reason = errmsg.isEmpty()
+                               ? tr( "Solution/buffer lookup failed for %1 (%2)." ).arg( triple_n, stage_n )
+                               : tr( "Solution/buffer lookup failed for %1 (%2): %3" ).arg( triple_n, stage_n, errmsg );
+     return skip_triple( reason );
+  }
+
   ti_noise.count = 0;
   ri_noise.count = 0;
 
@@ -5493,7 +5498,8 @@ bool US_ReporterGMP::simulate_triple( const QString triplesname, QString stage_m
   //Simulate Model
   if ( !simulateModel( triple_info_map ) )
   {
-     report_aborted = true;
+     // A model that cannot be simulated skips this triple and model; the user aborting ends the report
+     report_aborted = !simulation_failed;
      return false;
   }
 
@@ -5725,6 +5731,7 @@ bool US_ReporterGMP::loadNoises( const QMap<QString, QString>& triple_informatio
 //Simulate Model
 bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
 {
+   simulation_failed = false;
    progress_msg->setLabelText(
       QString( "Simulating model %1 for triple %2..." ).arg( tripleInfo["stage_name"] ).arg( tripleInfo["triple_name"] ) );
    progress_msg->setValue( 0 );
@@ -5800,8 +5807,24 @@ bool US_ReporterGMP::simulateModel( QMap<QString, QString>& tripleInfo )
    US_Buffer run_buffer       = solution_rec.buffer;
    run_buffer.compressibility = compress;
    run_buffer.manual          = manual;
-   if ( !simrun->simulate( model, simparams, *sdata, run_buffer, dbg_level ) )
+
+   // The model that is simulated: with co-sedimenting buffer components the solver
+   // wants s and D at 20,W; model stays in experiment space for the report
+   US_Model sim_model = US_ModelSimulation::solver_model( model_used, model, run_buffer );
+
+   if ( !simrun->simulate( sim_model, simparams, *sdata, run_buffer, dbg_level ) )
    {
+      simulation_failed = simrun->failed();
+      if ( simulation_failed )
+      {
+         // The report says why, without a message box that would stop an unattended report
+         const QString reason = tr( "The model of %1 (%2) could not be simulated." )
+                                   .arg( tripleInfo.value( "triple_name" ), tripleInfo.value( "stage_name" ) );
+         qWarning().noquote() << "US_ReporterGMP:" << reason;
+         html_assembled += "<p class=\"pagebreak \">\n";
+         html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
+         QApplication::restoreOverrideCursor();
+      }
       return false;
    }
    show_results( triple_info_map );

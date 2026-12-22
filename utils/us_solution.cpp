@@ -888,11 +888,10 @@ void US_Solution::clear( void )
    solutionID   = 0;
    solutionGUID = QString( "" );
    solutionDesc = QString( "" );
-   buffer.bufferID    = QString( "-1" );
-   buffer.GUID        = QString( ""  );
-   buffer.description = QString( "" );
-   buffer.density     = 0.0;
-   buffer.viscosity   = 0.0;
+   buffer           = US_Buffer();
+   buffer.bufferID  = QString( "-1" );
+   buffer.density   = 0.0;
+   buffer.viscosity = 0.0;
    commonVbar20 = 0.0;
    storageTemp  = 20.0;
    notes        = QString( "" );
