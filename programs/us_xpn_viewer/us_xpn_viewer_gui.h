@@ -388,6 +388,7 @@ class US_XpnDataViewer : public US_Widgets
      
      void   export_auc     ( void );
      bool   export_auc_auto( bool& );
+     bool   tryExportAuto( bool&, QString& );
 
      void   changeRadius   ( void );
      void   changeCellCh   ( void );

@@ -65,7 +65,7 @@ class US_ChromaticAberration
          }
          for ( const auto& triple : std::as_const( data ) )
          {
-            if ( interference( triple ) )
+            if ( skipCorrection( triple ) )
             {
                continue;
             }
@@ -78,7 +78,7 @@ class US_ChromaticAberration
          constexpr double increment = 1e-5; // AUC radial precision
          for ( auto& triple : data )
          {
-            if ( interference( triple ) )
+            if ( skipCorrection( triple ) )
             {
                continue;
             }
@@ -98,9 +98,10 @@ class US_ChromaticAberration
    private:
       QVector<double> offsets;
 
-      static bool     interference( const US_DataIO::RawData& triple )
+      static bool     skipCorrection( const US_DataIO::RawData& triple )
       {
-         return triple.type[0] == 'I' && triple.type[1] == 'P';
+         // WI stores wavelengths on the x axis and a scan position in the wavelength field.
+         return ( triple.type[0] == 'I' && triple.type[1] == 'P' ) || ( triple.type[0] == 'W' && triple.type[1] == 'I' );
       }
 
       static bool validWavelength( double nm )
