@@ -46,6 +46,14 @@ struct US_ChromaticHistory
             return false;
          }
 
+         return readEntry( db, error );
+      }
+
+      //! Decode the common three-column prefix of the lookup and history results.
+      bool readEntry( IUS_DB2* db, QString& error )
+      {
+         *this = US_ChromaticHistory{};
+         error.clear();
          effectiveUTC            = db->value( 0 ).toString();
          const QString reference = db->value( 1 ).toString();
          const QString stored    = db->value( 2 ).toString();
