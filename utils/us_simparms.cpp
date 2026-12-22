@@ -542,7 +542,7 @@ DbgLv(1) << "SP:iFD:    cp_id" << cp_id;
       computeSpeedSteps( &editdata.scanData, speed_step );
 
 #ifndef NO_DB
-   double  rpm         = editdata.scanData[ 0 ].rpm;
+   double rpm = editdata.scanData.isEmpty() ? 0.0 : editdata.scanData[0].rpm;
    if ( db != NULL )
    {  // If reading from the database, get rotor,centerpiece info from DB
       int         stat_db = 0;
@@ -731,6 +731,10 @@ void US_SimulationParameters::computeSpeedSteps(
 {
    SpeedProfile sp;
    speedsteps.clear();
+   if ( scans == nullptr || scans->isEmpty() )
+   {
+      return;
+   }
    int     dbg_level   = US_Settings::us_debug();
    int     scanCount   = (*scans).size();
    double  time1       = (*scans)[ 0 ].seconds;

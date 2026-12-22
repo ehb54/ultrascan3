@@ -20,6 +20,7 @@
 #include "us_loadable_noise.h"
 #include "us_matrix.h"
 #include "us_model_simulation.h"
+#include "us_notify.h"
 #include "us_report.h"
 #include "us_report_text.h"
 #include "us_settings.h"
@@ -648,6 +649,7 @@ DbgLv(1) << "Fem:Upd: (0)svbar" << svbar;
 
    QString errmsg;
    std::unique_ptr<IUS_DB2> dbP = dkdb_cntrls->db() ? US_DBProvider::open() : nullptr;
+   solution_rec.clear();
    bufvl                        = US_SolutionVals::values( dbP.get(), edata, solID, svbar, bdens, bvisc, bcomp, bmanu, errmsg );
    //Hardwire compressibility to zero, for now
    bcomp="0.0";
@@ -691,6 +693,7 @@ DbgLv(1) << "Fem:Upd: (0)svbar" << svbar;
                                    "The default vbar, %3, is used." )
                                   .arg( solID, US_Solution::readErrorText( solstat, solerr ) )
                                   .arg( TYPICAL_VBAR ) );
+         solution_rec.clear();
          solution_rec.commonVbar20 = TYPICAL_VBAR;
          solution_rec.solutionDesc = tr( "( ***Undefined*** )" );
       }
@@ -945,6 +948,11 @@ if(sdata->value(ss-1,hh)==0.0) {
 // Save the report and image data
 void US_FeMatch::save_data( void )
 {
+   if ( !haveSim )
+   {
+      return;
+   }
+
    if ( eplotcd == 0  ||  eplotcd->data_3dplot() == 0 )
    {  // if no 3d plot control up,  ask what user wants for 3d plot save
       if ( eplotcd == 0 )
@@ -1201,6 +1209,11 @@ DbgLv(1) << "cnstvb" << cnstvb << "img06File" << img06File;
 // View the report text
 void US_FeMatch::view_report( )
 {
+   if ( !haveSim )
+   {
+      return;
+   }
+
    QString mtext;
    QTextStream ts( &mtext );
 
@@ -2028,19 +2041,28 @@ void US_FeMatch::simulate_model()
    run_buffer.compressibility = compress;
    run_buffer.manual          = manual;
 
+   // The model that is simulated: with co-sedimenting buffer components the solver
+   // wants s and D at 20,W; model stays in experiment space for the results
+   US_Model sim_model = US_ModelSimulation::solver_model( model_used, model, run_buffer );
+
    // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
    bool started = false;
    if ( nthread < 2 )
    {
-      started = simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level );
+      started = simulation()->simulate( sim_model, simparams, *sdata, run_buffer, dbg_level );
       if ( started )
       {
          show_results();
       }
+      else if ( simulation()->failed() )
+      {
+         simulation_failed();
+         return;
+      }
    }
    else
    {
-      started = simulation()->start( model, simparams, *sdata, run_buffer, nthread );
+      started = simulation()->start( sim_model, simparams, *sdata, run_buffer, nthread );
    }
 
    // Nothing ran, so no results come to give the controls back
@@ -2094,9 +2116,70 @@ void US_FeMatch::hold_run_controls( bool hold )
    }
 }
 
+// Give back the controls and tell the user that the solver could not simulate
+void US_FeMatch::simulation_failed()
+{
+   hold_run_controls( false );
+   // After the release, which gives the result buttons their earlier state back
+   clear_simulation_results();
+   QApplication::restoreOverrideCursor();
+   US_Notify::critical( this,
+                        tr( "Simulation Failed" ),
+                        tr( "The model could not be simulated. Check the model, the buffer's components and the "
+                            "simulation parameters." ) );
+}
+
+// Drop the simulation, its residuals and everything that shows or saves them
+void US_FeMatch::clear_simulation_results()
+{
+   haveSim = false;
+   resids.clear();
+   le_variance->setText( "0.0" );
+   le_rmsd->setText( "0.0" );
+
+   pb_view->setEnabled( false );
+   pb_save->setEnabled( false );
+   pb_distrib->setEnabled( false );
+   pb_plot3d->setEnabled( false );
+   pb_plotres->setEnabled( false );
+   pb_distrib->setText( tr( "s20,W Distribution" ) );
+
+   if ( eplotcd != nullptr )
+   {
+      epd_pos = eplotcd->pos();
+      eplotcd->close();
+      eplotcd = nullptr;
+   }
+
+   if ( resplotd != nullptr )
+   {
+      rpd_pos = resplotd->pos();
+      resplotd->close();
+      resplotd = nullptr;
+   }
+
+   if ( rbmapd != nullptr )
+   {
+      bmd_pos = rbmapd->pos();
+      rbmapd->close();
+      rbmapd = nullptr;
+   }
+
+   // Empty the residual plot and redraw the data without simulation curves
+   dataPlotClear( data_plot1 );
+   data_plot1->replot();
+   data_plot();
+}
+
 // Show simulation and residual when the simulation is complete
 void US_FeMatch::show_results( )
 {
+   if ( simulation()->failed() )
+   {
+      simulation_failed();
+      return;
+   }
+
    progress->setValue( progress->maximum() );
 
 #if 0

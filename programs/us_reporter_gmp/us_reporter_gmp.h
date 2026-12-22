@@ -544,6 +544,7 @@ class US_ReporterGMP : public US_Widgets
         US_Noise ri_noise; //!< RI noise
         US_Noise ti_noise; //!< TI noise
         QString                   noise_problem; //!< Why the current model's noise was not loaded, for the report
+        bool                      simulation_failed = false; //!< The solver could not simulate the current model
         QList<int> excludedScans; //!< Excluded scans list
         US_Solution solution_rec; //!< Solution record
 
@@ -590,7 +591,7 @@ class US_ReporterGMP : public US_Widgets
         bool loadModel(QMap<QString, QString>&); //!< Load model
         bool        loadNoises( const QMap<QString, QString>& ); //!< Load noises
 
-        bool        simulateModel( QMap<QString, QString>& );    //!< Simulate model; false if the user aborts
+        bool        simulateModel( QMap<QString, QString>& ); //!< Simulate model; false if the user aborts or the solver fails
         void adjustModel(void); //!< Adjust model
 
         QStringList scan_dbase_models(QStringList); //!< Scan database models

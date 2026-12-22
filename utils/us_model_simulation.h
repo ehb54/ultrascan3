@@ -77,14 +77,37 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! used: 25, or the debug text value "MinThreadComponents=N".
       static int         minThreadComponents();
 
+      //! \brief The model to simulate: the one in experimental space for an ordinary
+      //! buffer, and for a buffer with co-sedimenting components the one at 20,W
+      //! conditions, as the finite volume solver then corrects s and D itself for
+      //! the buffer and temperature. The programs convert their model to
+      //! experimental space for reports and plots; the converted model also holds
+      //! the vbar20 and molar concentration they fill in, which the 20,W model
+      //! lacks.
+      //! \param model_20w The model as loaded, s and D at 20,W
+      //! \param model_exp \a model_20w converted to experimental space
+      //! \param buffer    The run's buffer
+      static US_Model    solver_model( const US_Model& model_20w, const US_Model& model_exp, const US_Buffer& buffer );
+
+      //! \brief Whether the last simulate() or start() run failed: a solver
+      //! refused its input or could not simulate. The data are then not a
+      //! simulation. For start() the answer is valid from finished().
+      bool               failed() const;
+
       //! \brief Solve \a model into \a sdata in this thread: the finite element
-      //! solver for an ideal, non-co-sedimenting model in a buffer without
-      //! compressibility, otherwise the finite volume solver. Emits component()
-      //! as each component starts or finishes.
-      //! \param buffer Decides the solver by its compressibility; neither
-      //!               solver is given it.
+      //! solver for an ideal, non-co-sedimenting model on a non-ASTFVM mesh in
+      //! a buffer without compressibility or co-sedimenting components,
+      //! otherwise the finite volume solver. Emits component() as each
+      //! component starts or finishes.
+      //! \param buffer Passed to the finite volume solver (which applies its
+      //!               density, viscosity, compressibility and co-sedimenting
+      //!               components) and checked to pick the solver; the finite
+      //!               element solver is not given it.
+      //! \param model  In the space solver_model() returns for \a buffer; the
+      //!               solvers only read it
       //! \return False, solving nothing, while a run is still running or when
-      //! \a model has no components.
+      //! \a model has no components; false also when the solver refused the
+      //! run or failed, with \a sdata not a simulation (failed() is then true).
       bool               simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
@@ -95,6 +118,8 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       //! worker threads and start them. Emits progress() with the components
       //! done in all threads, and finished() once their results are added
       //! into \a sdata, which must stay valid until then.
+      //! \param model   In the space solver_model() returns for \a buffer; the
+      //!                workers get a copy
       //! \param buffer  The workers get a copy
       //! \param nthread Lowered to the number of components if it is above it,
       //!                and to 1 for a model with associations or a
@@ -112,11 +137,13 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       void component( int icomp );
       //! \brief start(): the components finished in all threads
       void progress( int kcomp );
-      //! \brief start(): every thread is done and \a sdata holds the sum
+      //! \brief start(): every thread is done and \a sdata holds the sum; check
+      //! failed() before using it
       void finished();
 
    private slots:
       void thread_progress( int thr, int icomp );
+      void thread_failed( int thr );
       void thread_complete( int thr );
 
    private:
@@ -124,6 +151,7 @@ class US_UTIL_EXTERN US_ModelSimulation : public QObject
       int                            nthread = 0;
       int                            thrdone = 0;
       bool                           solving = false; //!< Inside simulate()
+      bool                           failure = false; //!< The last run failed
       QVector<int>                   kcomps;
       QList<US_DataIO::RawData>      tsimdats;
       QList<US_Model>                tmodels;
