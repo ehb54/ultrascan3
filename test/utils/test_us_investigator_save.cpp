@@ -15,7 +15,6 @@ namespace
 const QString                kGuid    = "00000000-0000-4000-8000-000000000002";
 const QString                kOther   = "00000000-0000-4000-8000-000000000003";
 const QString                kKey     = "0b0f0e0d-1234-4321-a1b2-c3d4e5f60718";
-const QString                kSession = "analyst-pw";
 
 US_InvestigatorSave::Request request()
 {
@@ -39,7 +38,8 @@ class InvestigatorSave : public QtTestBase
       {
          QStringList args = { procedure };
          args << tail;
-         EXPECT_CALL( db, rawQuery( US_DB2::composeQuery( "CALL", args, kGuid, kSession ) ) );
+         EXPECT_CALL( db, resultQuery( args ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
       }
 
       void expectOutcome( const QString& outcome, const QVariant& revision = QVariant() )
@@ -54,7 +54,7 @@ class InvestigatorSave : public QtTestBase
 
       US_InvestigatorSave::Result save( const US_InvestigatorSave::Request& r )
       {
-         return US_InvestigatorSave::save( &db, kGuid, kSession, r );
+         return US_InvestigatorSave::save( &db, r );
       }
 };
 } // namespace
@@ -205,7 +205,7 @@ TEST_F( InvestigatorSave, ReadReturnsTheFieldsRevisionAndEditRight )
       EXPECT_CALL( db, value( static_cast<unsigned>( i ) ) ).WillRepeatedly( Return( row[i] ) );
    }
    US_InvestigatorSave::Person person;
-   EXPECT_EQ( US_InvestigatorSave::Saved, US_InvestigatorSave::read( &db, kGuid, kSession, kGuid, person ) );
+   EXPECT_EQ( US_InvestigatorSave::Saved, US_InvestigatorSave::read( &db, kGuid, person ) );
    EXPECT_EQ( 2, person.personID );
    EXPECT_EQ( 42ULL, person.revision );
    EXPECT_TRUE( person.editable );
@@ -223,7 +223,7 @@ TEST_F( InvestigatorSave, ReadReportsAMissingOrForbiddenPerson )
       expectOutcome( c.first );
       US_InvestigatorSave::Person person;
       QString                     error;
-      EXPECT_EQ( c.second, US_InvestigatorSave::read( &db, kGuid, kSession, kOther, person, &error ) );
+      EXPECT_EQ( c.second, US_InvestigatorSave::read( &db, kOther, person, &error ) );
       EXPECT_FALSE( error.isEmpty() );
    }
 }

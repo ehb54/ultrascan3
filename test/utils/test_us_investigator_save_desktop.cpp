@@ -16,9 +16,7 @@ using ::testing::Return;
 
 namespace
 {
-const QString kActor   = "00000000-0000-4000-8000-000000000002";
 const QString kPerson  = "00000000-0000-4000-8000-000000000003";
-const QString kSession = "analyst-pw";
 
 using Rows = QList<QVariantList>;
 
@@ -156,13 +154,13 @@ TEST( InvestigatorSaveBase, IsReadOnlyFromAnAtomicServer )
 {
    Script legacy;
    legacy.stored( 77 );
-   EXPECT_FALSE( US_InvestigatorSave::readBase( &legacy.db, kActor, kSession, kPerson ).valid );
+   EXPECT_FALSE( US_InvestigatorSave::readBase( &legacy.db, kPerson ).valid );
    EXPECT_FALSE( legacy.called( "get_investigator" ) );
 
    Script atomic;
    atomic.atomicServer();
    atomic.stored( 77 );
-   const US_InvestigatorSave::Base base = US_InvestigatorSave::readBase( &atomic.db, kActor, kSession, kPerson );
+   const US_InvestigatorSave::Base base = US_InvestigatorSave::readBase( &atomic.db, kPerson );
    EXPECT_TRUE( base.valid );
    EXPECT_EQ( 3, base.personID );
    EXPECT_TRUE( base.editable );
@@ -172,7 +170,7 @@ TEST( InvestigatorSaveBase, IsReadOnlyFromAnAtomicServer )
    Script gone;
    gone.atomicServer();
    gone.rows["get_investigator"] = { { "NOT_FOUND", QVariant() } };
-   EXPECT_FALSE( US_InvestigatorSave::readBase( &gone.db, kActor, kSession, kPerson ).valid );
+   EXPECT_FALSE( US_InvestigatorSave::readBase( &gone.db, kPerson ).valid );
 }
 
 TEST( InvestigatorSaveReport, EachOutcomeHasItsOwnMessage )
@@ -216,12 +214,12 @@ class InvestigatorSaveDesktop : public QtTestBase
       {
          script.atomicServer();
          script.stored( 41 );
-         return US_InvestigatorSave::readBase( &script.db, kActor, kSession, kPerson );
+         return US_InvestigatorSave::readBase( &script.db, kPerson );
       }
 
       US_InvestigatorSave::Report save( US_InvestigatorSave::Base* b )
       {
-         return US_InvestigatorSave::saveForDesktop( &script.db, kActor, kSession, kPerson, entered, b, key );
+         return US_InvestigatorSave::saveForDesktop( &script.db, kPerson, entered, b, key );
       }
 };
 
@@ -237,7 +235,7 @@ TEST_F( InvestigatorSaveDesktop, SendsOnlyTheChangedFieldsAtTheRevisionReadAtLoa
    EXPECT_TRUE( report.text.isEmpty() );
 
    const QString sql = script.statement( "save_investigator" );
-   EXPECT_TRUE( sql.contains( "'41'" ) ) << sql.toStdString();
+   EXPECT_TRUE( sql.contains( " 41 " ) ) << sql.toStdString();
    const QJsonObject fields = payloadOf( sql ).value( "fields" ).toObject();
    EXPECT_EQ( QStringList( { "phone", "state" } ), fields.keys() );
    EXPECT_EQ( QString( 20, 'S' ), fields.value( "state" ).toString() );
@@ -296,7 +294,7 @@ TEST_F( InvestigatorSaveDesktop, RefusesWithoutSendingWhenNothingChangedTheField
    entered["state"] = "TX";
    entered["city"]  = "Dallas";
    script.stored( 41, 0 );
-   b      = US_InvestigatorSave::readBase( &script.db, kActor, kSession, kPerson );
+   b      = US_InvestigatorSave::readBase( &script.db, kPerson );
    report = save( &b );
    EXPECT_FALSE( report.stored );
    EXPECT_TRUE( report.text.contains( "own record" ) );
@@ -312,7 +310,7 @@ TEST_F( InvestigatorSaveDesktop, ReadsTheBaseAgainWhenNoneWasReadAtLoad )
 
    US_InvestigatorSave::Base none;
    EXPECT_TRUE( save( &none ).stored );
-   EXPECT_TRUE( script.statement( "save_investigator" ).contains( "'55'" ) );
+   EXPECT_TRUE( script.statement( "save_investigator" ).contains( " 55 " ) );
    EXPECT_EQ( 56u, none.revision );
 }
 

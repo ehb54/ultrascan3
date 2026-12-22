@@ -79,12 +79,10 @@ class US_UTIL_EXTERN US_InvestigatorSave
       static Status        statusFromOutcome( const QString& outcome );
 
       //! Validates, checks authority and calls save_investigator; it owns its transaction, so it must not run inside one.
-      static Result        save( IUS_DB2* db, const QString& guid, const QString& credential, const Request& request );
+      static Result        save( IUS_DB2* db, const Request& request );
 
       //! Read one investigator and the revision a save should expect, with get_investigator.
       static Status        read( IUS_DB2*       db,
-                                 const QString& guid,
-                                 const QString& credential,
                                  const QString& personGuid,
                                  Person&        person,
                                  QString*       error = nullptr );
@@ -106,6 +104,9 @@ class US_UTIL_EXTERN US_InvestigatorSave
       //! Asks investigator_save_capabilities; only a missing procedure permits legacy writes on query failure.
       static Mode chooseMode( IUS_DB2* db );
 
+      //! Legacy routines may overwrite the target password. Require a verified self-edit.
+      static bool legacySelfEdit( IUS_DB2* db, int editedID );
+
       //! What an edit is based on, read when the investigator is loaded.
       struct Base
       {
@@ -117,7 +118,7 @@ class US_UTIL_EXTERN US_InvestigatorSave
       };
 
       //! Reads the stored values and revision; not valid on a legacy server or when the read fails.
-      static Base readBase( IUS_DB2* db, const QString& guid, const QString& credential, const QString& personGuid );
+      static Base readBase( IUS_DB2* db, const QString& personGuid );
 
       //! What the desktop panel shows after a save.
       struct Report
@@ -133,8 +134,6 @@ class US_UTIL_EXTERN US_InvestigatorSave
 
       //! The desktop save on an atomic server: sends only the fields that differ from the base. The database decides who may save.
       static Report saveForDesktop( IUS_DB2*       db,
-                                    const QString& guid,
-                                    const QString& credential,
                                     const QString& personGuid,
                                     const Fields&  entered,
                                     Base*          base,

@@ -88,7 +88,7 @@ class US_GUI_EXTERN US_Investigator : public US_WidgetsDialog
 
       bool         check_fields( void );
       bool         changed     ( void );
-      void                         atomic_update( IUS_DB2*, const QString& );
+      void                         atomic_update( IUS_DB2* );
 
    private slots:
       void queryDB     ( void );
