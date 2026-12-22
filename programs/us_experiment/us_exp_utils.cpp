@@ -1337,12 +1337,6 @@ void US_ExperGuiRotor::init_grevs( void )
      return;
   }
 
-  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
-  {
-     warnLookupFailed( tr( "reviewers" ), db->lastError() );
-     return;
-  }
-
   while ( db->next() )
   {
      int     g_invID     = db->value( 0 ).toInt();
@@ -1372,12 +1366,6 @@ void US_ExperGuiRotor::init_gapprs( void )
   query << "get_people_gappr" << "%" + QString("") + "%";
   qDebug() << "init_apprs(), query --  " << query;
   db->query( query );
-
-  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
-  {
-     warnLookupFailed( tr( "approvers" ), db->lastError() );
-     return;
-  }
 
   if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
   {
