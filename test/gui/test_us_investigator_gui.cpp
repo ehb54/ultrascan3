@@ -55,16 +55,17 @@ class EmptyDatabase : public US_DB2
 
       void query( const QStringList& arguments ) override
       {
+         missing = false;
          ownRecord = arguments.value( 0 ) == "get_user_info";
       }
-      void resultQuery( const QStringList& ) override {}
+      void resultQuery( const QStringList& ) override { missing = true; }
       Failure lastFailure() override
       {
          Failure failure;
          failure.serverCode = 1305;
          return failure;
       }
-      int lastErrno() override { return ownRecord ? US_DB2::OK : US_DB2::DBERROR; }
+      int lastErrno() override { return missing ? US_DB2::DBERROR : US_DB2::OK; }
       int statusQuery( const QStringList& arguments ) override
       {
          statusCalls << arguments.value( 0 );
@@ -92,6 +93,7 @@ class EmptyDatabase : public US_DB2
 
    private:
       bool ownRecord = false;
+      bool missing = false;
 };
 
 class EmptyDatabaseProvider : public IUS_DBProvider

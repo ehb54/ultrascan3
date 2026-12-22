@@ -33,16 +33,17 @@ const QMap<QString, Factory>& providers()
    return all;
 }
 
-class UnknownProvider : public US_PasswordProvider
+class UnavailableProvider : public US_PasswordProvider
 {
    public:
-      explicit UnknownProvider( const QString& name ) : name( name )
+      explicit UnavailableProvider( const QString& name ) : name( name )
       {
       }
       QString unavailableReason() const override
       {
-         return QObject::tr( "Unknown security provider: %1" ).arg( name );
+         return name;
       }
+      bool signIn( IUS_Prompt& ) override { return false; }
       US_AuthenticationResult identify( IUS_DB2& ) override
       {
          return US_AuthenticationResult::unavailable( unavailableReason() );
@@ -81,5 +82,11 @@ QStringList US_SecurityRegistry::names()
 QSharedPointer<IUS_SecurityProvider> US_SecurityRegistry::create( const QString& name, const US_Session* session )
 {
    const Factory factory = providers().value( name );
-   return QSharedPointer<IUS_SecurityProvider>( factory ? factory( session ) : new UnknownProvider( name ) );
+   return factory ? QSharedPointer<IUS_SecurityProvider>( factory( session ) )
+                  : unavailable( QObject::tr( "Unknown security provider: %1" ).arg( name ) );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_SecurityRegistry::unavailable( const QString& reason )
+{
+   return QSharedPointer<IUS_SecurityProvider>( new UnavailableProvider( reason ) );
 }
