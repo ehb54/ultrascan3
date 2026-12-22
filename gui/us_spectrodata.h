@@ -116,17 +116,17 @@ private:
    QList< double > rdata;        //!< Raster data: z-values at each pixel
    QRectF          drecti;       //!< Data rectangle for x,y plot ranges
 
-   double          xmin;         //!< X minimum
-   double          xmax;         //!< X maximum
-   double          xrng;         //!< X data range (xmax-xmin)
-   double          xinc;         //!< X increment (xreso-1)/xrng
-   double          ymin;         //!< Y minimum
-   double          ymax;         //!< Y maximum
-   double          yrng;         //!< Y data range (ymax-ymin)
-   double          yinc;         //!< Y increment (yreso-1)/xrng
-   double          zmin;         //!< Z minimum
-   double          zmax;         //!< Z maximum
-   double          zminr;        //!< Z minimum in raster w floor adjust
+   double          xmin  = 0.0;  //!< X minimum
+   double          xmax  = 0.0;  //!< X maximum
+   double          xrng  = 0.0;  //!< X data range (xmax-xmin)
+   double          xinc  = 0.0;  //!< X increment (xreso-1)/xrng
+   double          ymin  = 0.0;  //!< Y minimum
+   double          ymax  = 0.0;  //!< Y maximum
+   double          yrng  = 0.0;  //!< Y data range (ymax-ymin)
+   double          yinc  = 0.0;  //!< Y increment (yreso-1)/xrng
+   double          zmin  = 0.0;  //!< Z minimum
+   double          zmax  = 0.0;  //!< Z maximum
+   double          zminr = 0.0;  //!< Z minimum in raster w floor adjust
    double          xreso;        //!< number of X pixels per scan
    double          yreso;        //!< number of Y scans
    double          resol;        //!< resolution parameter for Gaussian

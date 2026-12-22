@@ -53,9 +53,18 @@ class EmptyDatabase : public US_DB2
       using US_DB2::query;
       using US_DB2::statusQuery;
 
-      void query( const QStringList& ) override
+      void query( const QStringList& arguments ) override
       {
+         ownRecord = arguments.value( 0 ) == "get_user_info";
       }
+      void resultQuery( const QStringList& ) override {}
+      Failure lastFailure() override
+      {
+         Failure failure;
+         failure.serverCode = 1305;
+         return failure;
+      }
+      int lastErrno() override { return ownRecord ? US_DB2::OK : US_DB2::DBERROR; }
       int statusQuery( const QStringList& arguments ) override
       {
          statusCalls << arguments.value( 0 );
@@ -64,20 +73,25 @@ class EmptyDatabase : public US_DB2
       }
       bool next() override
       {
-         return false;
+         const bool available = ownRecord;
+         ownRecord            = false;
+         return available;
+      }
+      QVariant value( unsigned ) override
+      {
+         return 7;
       }
       bool isConnected() override
       {
          return true;
       }
-      int lastErrno() override
-      {
-         return US_DB2::OK;
-      }
       QString lastError() override
       {
          return {};
       }
+
+   private:
+      bool ownRecord = false;
 };
 
 class EmptyDatabaseProvider : public IUS_DBProvider
@@ -424,7 +438,7 @@ class US_InvestigatorGuiTest : public QObject
          const int sent = scriptNames.indexOf( "save_investigator" );
          QVERIFY( sent >= 0 );
          const QString sql = scriptSql.at( sent );
-         QVERIFY2( sql.contains( "'41'" ), qPrintable( sql ) );
+         QVERIFY2( sql.contains( " 41 " ), qPrintable( sql ) );
          QVERIFY2( sql.contains( "\"phone\":\"555-0199\"" ) && sql.contains( "\"state\":\"SSSSSSSSSSSSSSSSSSSS\"" ),
                    qPrintable( sql ) );
          QVERIFY2( !sql.contains( "\"fname\"" ) && !sql.contains( "\"password\"" ), qPrintable( sql ) );
@@ -455,8 +469,8 @@ class US_InvestigatorGuiTest : public QObject
          QVERIFY( !statusCalls.contains( "update_person" ) );
       }
 
-      // Without the capability check update_person runs with the saved password
-      void aServerWithoutTheAtomicProceduresStillUsesUpdatePerson()
+      // An unknown capability is not evidence of a legacy server.
+      void aFailedCapabilityCheckStopsBeforeUpdate()
       {
          const QStringList  saved = US_Crypto::encrypt( "person-password", "synthetic-master" );
          US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
@@ -475,12 +489,8 @@ class US_InvestigatorGuiTest : public QObject
          US_Session::instance().setProvider( {} );
          delete dialog.data();
 
-         QVERIFY2( script.seen.join( " | " ).contains( "The entry was updated" ), qPrintable( script.seen.join( " | " ) ) );
-         QVERIFY( !scriptNames.contains( "get_investigator" ) );
          QVERIFY( !scriptNames.contains( "save_investigator" ) );
-         const int sent = statusCalls.indexOf( "update_person" );
-         QVERIFY( sent >= 0 );
-         QCOMPARE( statusArguments.at( sent ).last(), QString( "person-password" ) );
+         QVERIFY( !statusCalls.contains( "update_person" ) );
       }
 #endif
 };

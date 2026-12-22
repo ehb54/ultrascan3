@@ -87,8 +87,6 @@ US_InvestigatorSave::Status US_InvestigatorSave::statusFromOutcome( const QStrin
 }
 
 US_InvestigatorSave::Result US_InvestigatorSave::save( IUS_DB2*       db,
-                                                       const QString& guid,
-                                                       const QString& credential,
                                                        const Request& request )
 {
    Result        result;
@@ -115,8 +113,8 @@ US_InvestigatorSave::Result US_InvestigatorSave::save( IUS_DB2*       db,
                               request.requestKey,
                               QString::number( request.expectedRevision ),
                               payload( request.personGuid, request.fields ) };
-   db->rawQuery( US_DB2::composeQuery( "CALL", args, guid, credential ) );
-   if ( !db->next() )
+   db->resultQuery( args );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
    {
       result.status = DbFailed;
       result.error  = QObject::tr( "The investigator could not be saved." );
@@ -136,15 +134,13 @@ US_InvestigatorSave::Result US_InvestigatorSave::save( IUS_DB2*       db,
 }
 
 US_InvestigatorSave::Status US_InvestigatorSave::read( IUS_DB2*       db,
-                                                       const QString& guid,
-                                                       const QString& credential,
                                                        const QString& personGuid,
                                                        Person&        person,
                                                        QString*       error )
 {
    const QStringList args = { "get_investigator", personGuid };
-   db->rawQuery( US_DB2::composeQuery( "CALL", args, guid, credential ) );
-   if ( !db->next() )
+   db->resultQuery( args );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
    {
       if ( error != nullptr )
       {
@@ -203,9 +199,13 @@ US_InvestigatorSave::Mode US_InvestigatorSave::chooseMode( IUS_DB2* db )
    return modeFromCapabilities( queried, outcome, operations );
 }
 
+bool US_InvestigatorSave::legacySelfEdit( IUS_DB2* db, int editedID )
+{
+   db->query( QStringList( "get_user_info" ) );
+   return editedID > 0 && db->lastErrno() == IUS_DB2::OK && db->next() && db->value( 0 ).toInt() == editedID;
+}
+
 US_InvestigatorSave::Base US_InvestigatorSave::readBase( IUS_DB2*       db,
-                                                         const QString& guid,
-                                                         const QString& credential,
                                                          const QString& personGuid )
 {
    Base base;
@@ -215,7 +215,7 @@ US_InvestigatorSave::Base US_InvestigatorSave::readBase( IUS_DB2*       db,
    }
 
    Person person;
-   if ( read( db, guid, credential, personGuid, person ) != Saved )
+   if ( read( db, personGuid, person ) != Saved )
    {
       return base;
    }
@@ -270,8 +270,6 @@ US_InvestigatorSave::Report US_InvestigatorSave::reportForResult( const Result& 
 }
 
 US_InvestigatorSave::Report US_InvestigatorSave::saveForDesktop( IUS_DB2*       db,
-                                                                 const QString& guid,
-                                                                 const QString& credential,
                                                                  const QString& personGuid,
                                                                  const Fields&  entered,
                                                                  Base*          base,
@@ -289,7 +287,7 @@ US_InvestigatorSave::Report US_InvestigatorSave::saveForDesktop( IUS_DB2*       
    Base fresh;
    if ( base == nullptr || !base->valid )
    {
-      fresh = readBase( db, guid, credential, personGuid );
+      fresh = readBase( db, personGuid );
       if ( !fresh.valid )
       {
          return refuse( QObject::tr( "The investigator could not be read to save the change:\n" ) + db->lastError() );
@@ -334,7 +332,7 @@ US_InvestigatorSave::Report US_InvestigatorSave::saveForDesktop( IUS_DB2*       
    request.actorLevel       = 0;
    request.targetID         = use.personID;
 
-   const Result result = save( db, guid, credential, request );
+   const Result result = save( db, request );
    if ( result.status != DbFailed )
    {
       requestKey.clear();

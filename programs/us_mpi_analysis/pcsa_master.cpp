@@ -1616,8 +1616,17 @@ double US_MPI_Analysis::alpha_scan()
    sv_nnls_a.clear();
    sv_nnls_b.clear();
 
-   const int    lgv  = 0 - (int) qFloor( log10( varmx ) );
-   const int    lgx  = -1 - (int) qFloor( log10( xnomx ) );
+   // A zero maximum (no alphas, or a perfect fit) has no logarithm: no scaling
+   int lgv = 0;
+   int lgx = 0;
+   if ( varmx > 0.0 )
+   {
+      lgv = 0 - (int) qFloor( log10( varmx ) );
+   }
+   if ( xnomx > 0.0 )
+   {
+      lgx = -1 - (int) qFloor( log10( xnomx ) );
+   }
    const double vscl = qPow( 10.0, lgv );
    const double xscl = qPow( 10.0, lgx );
    DbgLv( 1 ) << "Log-varia Log-xnorm" << lgv << lgx << "vscl xscl" << vscl << xscl;
