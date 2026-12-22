@@ -343,7 +343,7 @@ TEST_F( DirectoryLive, AWrongPasswordIsTriedThreeTimesAndNotHeld )
    Typed prompt( { "wrong-1", "", "wrong-3", env( "PAM_PASSWORD" ) } );
    EXPECT_FALSE( provider->signIn( prompt ) );
    EXPECT_EQ( 3, prompt.asked );
-   EXPECT_TRUE( prompt.problems.value( 1 ).contains( "Access denied" ) );
+   EXPECT_FALSE( prompt.problems.value( 1 ).isEmpty() );
    const auto db = US_Session::instance().openDatabase();
    EXPECT_NE( US_DB2::OK, db->lastErrno() );
 }

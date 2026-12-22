@@ -88,7 +88,8 @@ class US_UTIL_EXTERN US_InvestigatorSave
       enum Mode
       {
          Atomic, //!< The server offers save_investigator at this contract version.
-         Legacy  //!< update_person; also the answer when the capability check fails.
+         Legacy, //!< Server without this operation.
+         Unavailable //!< Cannot establish a safe save path.
       };
 
       //! One operation and contract version pair of investigator_save_capabilities.
@@ -97,7 +98,7 @@ class US_UTIL_EXTERN US_InvestigatorSave
       //! Atomic only for outcome OK and save_investigator at this contract version.
       static Mode modeFromCapabilities( bool queried, const QString& outcome, const QList<Operation>& operations );
 
-      //! Asks investigator_save_capabilities; a missing procedure or a failed call gives Legacy.
+      //! Asks investigator_save_capabilities; only a missing procedure permits legacy writes on query failure.
       static Mode chooseMode( IUS_DB2* db );
 
       //! What an edit is based on, read when the investigator is loaded.
