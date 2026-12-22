@@ -61,9 +61,13 @@ void setup( const QVector<double>& times, US_SimulationParameters& sp, US_DataIO
    rdata.cell        = 1;
    rdata.channel     = 'S';
    rdata.description = "Synthetic";
-   for ( double rr = sp.meniscus; rr <= sp.bottom + 1.0e-9; rr += 0.01 )
+   // Radii from the meniscus to the bottom, counted with an integer so the
+   // number of points does not depend on rounding in a running sum.
+   const double dr      = 0.01;
+   const int    npoints = static_cast<int>( ( sp.bottom - sp.meniscus ) / dr + 1.0e-6 ) + 1;
+   for ( int ii = 0; ii < npoints; ii++ )
    {
-      rdata.xvalues << rr;
+      rdata.xvalues << sp.meniscus + ii * dr;
    }
    for ( double seconds : times )
    {
