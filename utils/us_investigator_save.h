@@ -87,8 +87,8 @@ class US_UTIL_EXTERN US_InvestigatorSave
       //! Which save a server supports.
       enum Mode
       {
-         Atomic, //!< The server offers save_investigator at this contract version.
-         Legacy, //!< Server without this operation.
+         Atomic,     //!< The server offers save_investigator at this contract version.
+         Legacy,     //!< Server without this operation.
          Unavailable //!< Cannot establish a safe save path.
       };
 
