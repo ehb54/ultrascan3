@@ -1,9 +1,13 @@
 //! \file acceptance.cpp
 #include "us_defines.h"
+#include "us_gui_settings.h"
+#include "us_license.h"
 #include "us_license_t.h"
+#include "us_notify.h"
 #include "us_registration.h"
 #include "us_registration_dialog.h"
 #include "us_settings.h"
+#include "us_theme.h"
 #include <cstdio>
 
 static void check( bool ok, const char* label )
@@ -55,6 +59,59 @@ int main( int argc, char** argv )
                          PLATFORM,  OS,          "4.3" };
    US_Settings::set_license( saved );
    check( US_License_t::isValid( error ) == US_License_t::Pending, "pending old request" );
+   US_Theme::apply();
+   auto preferences = []
+   {
+      US_SettingsStore store;
+      QVariantMap      result;
+      for ( const auto& key : store.allKeys() )
+      {
+         result.insert( key, store.value( key ) );
+      }
+      return result;
+   };
+   const auto before  = preferences();
+   const auto style   = app.style();
+   const auto palette = app.palette();
+   const auto font    = app.font();
+   const auto sheet   = app.styleSheet();
+   {
+      US_License previous;
+      previous.show();
+      app.processEvents();
+      previous.grab().save( path + "legacy.png" );
+      struct Recorder : US_Notifier
+      {
+            bool warned = false;
+            void notify( Kind kind, QWidget*, const QString&, const QString& text ) override
+            {
+               warned = kind == Kind::Warning && text.contains( "City" );
+            }
+      };
+      auto recorder = QSharedPointer<Recorder>::create();
+      US_Notify::setNotifierForTests( recorder );
+      bool cleared = false;
+      for ( auto edit : previous.findChildren<QLineEdit*>() )
+      {
+         if ( edit->accessibleName() == "City" )
+         {
+            edit->clear();
+            cleared = edit->text().isEmpty();
+         }
+      }
+      check( cleared, "legacy test leaves city blank before submit" );
+      action( &previous, "Finish Registration" )->click();
+      US_Notify::setNotifierForTests( {} );
+      check( recorder->warned, "legacy validation uses shared warning" );
+      previous.close();
+      US_RegistrationDialog cancel( true );
+      cancel.show();
+      action( &cancel, "Start over" )->click();
+      action( &cancel, "Cancel" )->click();
+   }
+   check( preferences() == before, "open, restart and cancel preserve saved preferences" );
+   check( app.style() == style && app.palette() == palette && app.font() == font && app.styleSheet() == sheet,
+          "registration preserves application theme" );
    const auto signedResult = US_Registration::check( artifact );
    check( signedResult.status == US_Registration::Valid, "website artifact" );
    check( US_Registration::check( artifact, signedResult.expiry - 1 ).status == US_Registration::Valid, "before deadline" );
@@ -130,5 +187,31 @@ int main( int argc, char** argv )
           "website renewal applied" );
    check( US_Registration::install( artifact ).status == US_Registration::Older && US_Registration::current().term == next.term,
           "older replacement rejected" );
+   US_GuiSettings::set_fontSize( 18 );
+   US_Theme::apply();
+   US_License            oldForm;
+   US_RegistrationDialog newForm( true );
+   for ( QWidget* form : QList<QWidget*>{ &oldForm, &newForm } )
+   {
+      form->show();
+      app.processEvents();
+      form->grab().save( path + ( form == &oldForm ? "legacy-18.png" : "start-18.png" ) );
+      form->resize( 480, 320 );
+      app.processEvents();
+      form->grab().save( path + ( form == &oldForm ? "legacy-small.png" : "start-small.png" ) );
+      auto area = form->findChild<QScrollArea*>();
+      check( area && area->verticalScrollBar()->maximum() > 0 && !area->horizontalScrollBar()->isVisible(),
+             "large type scrolls vertically on a small screen" );
+      bool fits = true;
+      for ( auto button : form->findChildren<QPushButton*>() )
+      {
+         if ( button->isVisible() && button->width() < button->fontMetrics().horizontalAdvance( button->text() ) )
+         {
+            fits = false;
+         }
+      }
+      check( fits, "large type button captions fit" );
+      form->close();
+   }
    return 0;
 }

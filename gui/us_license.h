@@ -9,14 +9,6 @@
 
 //! \brief Manage a user's UltraScan license.
 
-/*! \class US_License
-
-    This class allows a user to set license data either manually or
-    via import of a mail message.
-*/
-
-//! \note All spacing values are in pixel units.
-
 class US_GUI_EXTERN US_License : public US_Widgets
 {
   Q_OBJECT
@@ -33,27 +25,9 @@ class US_GUI_EXTERN US_License : public US_Widgets
     */
     US_License( QWidget* parent = nullptr, Qt::WindowFlags flags = Qt::WindowFlags() );
 
-    //! \brief A null destructor.
-    ~US_License() {};
-    static constexpr int spacing{ 5 };        //!< Spacing between widgets.
-    static constexpr int commaWidth{ 10 };    //!< Spacing for a simple comma.
-    static constexpr int buttonw{ 180 };      //!< Width of each pushbutton.
-    static constexpr int full_buttonw{ 610 }; //!< Width of large line edit widgets.
-    static constexpr int half_buttonw{ 295 }; //!< Width of small line edit widgets.
-    static constexpr int pushbutton{ 156 };   //!< Width of pushbuttons on bottom row.
-    static constexpr int rowHeight{ 26 };     //!< Height of each row of widgets.
-    static constexpr int smallColumn{ 90 };   //!< Width of a small column
-    static constexpr int mediumColumn{ 110 }; //!< Width of a medium column
-    static constexpr int codeWidth{ 60 };     //!< Width of license code line edit widgets
-
  private:
-    QPushButton* pb_cancel;
-    QPushButton* pb_save;
-    QPushButton* pb_help;
-    QPushButton* pb_load;
-    QPushButton* pb_request;
-    QPushButton* pb_import;
-
+    QLabel*       registrationStatus;
+    QLabel*       systemInfo;
     QStringList   pendingRequest;
     QString firstname;
     QString lastname;
@@ -75,19 +49,8 @@ class US_GUI_EXTERN US_License : public US_Widgets
     QLineEdit* le_lastname;
     QLineEdit* le_institution;
     QLineEdit* le_city;
-    QLineEdit* le_email;
-    QLineEdit* le_platform;
-    QLineEdit* le_expiration;
-    QLineEdit* le_registration;
-
-    QLabel*    lbl_version;
-    QLabel*    lbl_platform;
-    QLabel*    lbl_expiration;
-    QLabel*    lbl_valid;
-
-    QComboBox* cbb_state;
-    QComboBox* cbb_os1;
-    QComboBox* cbb_version;
+    QLineEdit*    le_email;
+    QComboBox*    cbb_state;
     QComboBox* cbb_licensetype;
     
     US_Help       online_help;

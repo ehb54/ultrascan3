@@ -3,8 +3,8 @@
 #include "us_license.h"
 #include "us_license_t.h"
 #include "us_registration.h"
+#include "us_registration_layout.h"
 #include "us_settings.h"
-#include "us_theme.h"
 
 namespace
 {
@@ -47,49 +47,53 @@ QString problem( US_Registration::Status error )
 }
 }
 
-US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : QDialog( parent )
+US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : US_WidgetsDialog( parent )
 {
-   US_Theme::apply();
    setWindowTitle( tr( "UltraScan registration" ) );
    setAcceptDrops( true );
    auto outer  = new QVBoxLayout( this );
-   auto scroll = new QScrollArea;
+   scroll      = new QScrollArea;
    scroll->setWidgetResizable( true );
    scroll->setFrameShape( QFrame::NoFrame );
    auto body   = new QWidget;
-   auto layout = new QVBoxLayout( body );
-   layout->setSpacing( 10 );
+   auto content = new QVBoxLayout( body );
+   content->setContentsMargins( 0, 0, 0, 0 );
+   status = us_banner( QString() );
+   status->setTextFormat( Qt::PlainText );
+   status->setWordWrap( true );
+   content->addWidget( status );
+   choices = new QWidget;
+   content->addWidget( choices );
+   summary = us_label( tr( "UltraScan verified this registration. Activate it to save it on this computer, or choose Start over to "
+                           "select another registration." ),
+                       0,
+                       QFont::Normal );
+   summary->setWordWrap( true );
+   content->addWidget( summary );
+   auto layout = new QVBoxLayout( choices );
+   layout->setContentsMargins( 0, 0, 0, 0 );
    scroll->setWidget( body );
    outer->addWidget( scroll );
-   auto text = [layout]( QString value, bool title = false )
+   auto text = [this, layout]( QString value, bool title = false )
    {
-      auto label = new QLabel( value );
+      auto label = title ? us_banner( value ) : us_label( value, 0, QFont::Normal );
       label->setTextFormat( Qt::PlainText );
       label->setWordWrap( true );
-      if ( title )
-      {
-         auto font = label->font();
-         font.setBold( true );
-         font.setPointSize( font.pointSize() + 2 );
-         label->setFont( font );
-      }
       layout->addWidget( label );
       return label;
    };
-   auto button = []( QLayout* row, QString caption )
+   auto button = [this]( QLayout* row, QString caption )
    {
-      auto b = new QPushButton( caption );
+      auto b = us_pushbutton( caption );
       b->setAutoDefault( false );
       b->setMinimumHeight( b->fontMetrics().height() + 14 );
       row->addWidget( b );
       return b;
    };
-   text( tr( "UltraScan registration" ), true );
-   status = text( QString() );
    status->setAccessibleName( tr( "Registration status" ) );
    status->setTextInteractionFlags( Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse );
    text( tr( "Register or renew on any connected device. This computer can stay offline." ) );
-   auto address = new QLineEdit( site + "/register/" );
+   auto address = us_lineedit( site + "/register/", 0, true );
    address->setAccessibleName( tr( "Registration website" ) );
    address->setReadOnly( true );
    layout->addWidget( address );
@@ -121,7 +125,7 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
             &QPushButton::clicked,
             this,
             [this] { review( QApplication::clipboard()->text().toUtf8() ); } );
-   auto help = button( layout, tr( "Help and recovery" ) );
+   auto help = button( content, tr( "Help and recovery" ) );
    connect( help,
             &QPushButton::clicked,
             this,
@@ -164,7 +168,7 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
                   panel->show();
                }
             } );
-   layout->addStretch();
+   content->addStretch();
    auto actions = new QHBoxLayout;
    outer->addLayout( actions );
    connect( button( actions, tr( "Start over" ) ), &QPushButton::clicked, this, &US_RegistrationDialog::reset );
@@ -182,31 +186,12 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
                ++attempt;
                timer.stop();
             } );
-   for ( auto control : findChildren<QWidget*>() )
-   {
-      if ( !qobject_cast<QPushButton*>( control ) && !qobject_cast<QLineEdit*>( control ) )
-      {
-         continue;
-      }
-      auto pal = control->palette();
-      pal.setColor( QPalette::Mid, US_Theme::isDark() ? QColor( "#99acba" ) : QColor( "#637588" ) );
-      if ( control == apply || control == connectButton )
-      {
-         pal.setColor( QPalette::Button, QColor( "#2b5ea7" ) );
-         pal.setColor( QPalette::ButtonText, Qt::white );
-         pal.setColor( QPalette::Midlight, QColor( "#204876" ) );
-         pal.setColor( QPalette::Dark, QColor( "#163551" ) );
-      }
-      control->setPalette( pal );
-   }
-   resize( QSize( 540, 393 ).boundedTo( QGuiApplication::primaryScreen()->availableGeometry().size() ) );
    reset();
 }
 
-void US_RegistrationDialog::showStatus( const QString& message, const QString& color )
+void US_RegistrationDialog::showStatus( const QString& message )
 {
    status->setText( message );
-   status->setStyleSheet( "QLabel { padding: 8px; font-weight: bold; color: white; background: " + color + "; }" );
 }
 
 void US_RegistrationDialog::reset()
@@ -215,25 +200,32 @@ void US_RegistrationDialog::reset()
    timer.stop();
    device.clear();
    pending.clear();
+   const bool reviewing = !summary->isHidden();
+   choices->show();
+   summary->hide();
    apply->hide();
    connectButton->setEnabled( true );
    const auto end = localExpiry();
    connectButton->setText( end ? tr( "Manage online" ) : tr( "Register online" ) );
    if ( end )
    {
-      showStatus( tr( "Registered until %1" ).arg( deadline( end ) ), "#1d7a46" );
+      showStatus( tr( "Registered until %1" ).arg( deadline( end ) ) );
    }
    else
    {
       QString msg;
       if ( US_Registration::current().status == US_Registration::Expired || US_License_t::isValid( msg ) == US_License_t::Expired )
       {
-         showStatus( problem( US_Registration::Expired ), "#b42318" );
+         showStatus( problem( US_Registration::Expired ) );
       }
       else
       {
          showStatus( tr( "Registration required" ) );
       }
+   }
+   if ( !isVisible() || reviewing )
+   {
+      RegistrationLayout::fit( this, scroll );
    }
 }
 
@@ -250,7 +242,7 @@ void US_RegistrationDialog::dropEvent( QDropEvent* e )
    if ( urls.size() != 1 || !urls.first().isLocalFile() )
    {
       reset();
-      showStatus( tr( "Choose one local registration file." ), "#b42318" );
+      showStatus( tr( "Choose one local registration file." ) );
       return;
    }
    e->acceptProposedAction();
@@ -262,7 +254,7 @@ void US_RegistrationDialog::importFile( const QString& path )
    if ( !QFileInfo( file ).isFile() || !file.open( QIODevice::ReadOnly ) )
    {
       reset();
-      showStatus( tr( "Cannot open file. Choose a readable registration file." ), "#b42318" );
+      showStatus( tr( "Cannot open file. Choose a readable registration file." ) );
       return;
    }
    review( file.read( 4097 ) );
@@ -273,12 +265,15 @@ void US_RegistrationDialog::review( const QByteArray& bytes )
    const auto candidate = US_Registration::check( bytes );
    if ( candidate.status != US_Registration::Valid )
    {
-      showStatus( problem( candidate.status ), "#b42318" );
+      showStatus( problem( candidate.status ) );
       return;
    }
    pending = bytes;
-   showStatus( tr( "Ready to activate until %1" ).arg( deadline( candidate.expiry ) ), "#1d7a46" );
+   showStatus( tr( "Ready to activate until %1" ).arg( deadline( candidate.expiry ) ) );
+   choices->hide();
+   summary->show();
    apply->show();
+   RegistrationLayout::fit( this, scroll );
    apply->setFocus();
 }
 void US_RegistrationDialog::activate()
@@ -290,7 +285,7 @@ void US_RegistrationDialog::activate()
    }
    else
    {
-      showStatus( problem( result.status ), "#b42318" );
+      showStatus( problem( result.status ) );
    }
 }
 
@@ -298,13 +293,13 @@ void US_RegistrationDialog::online()
 {
    reset();
    connectButton->setEnabled( false );
-   showStatus( tr( "Connecting… You can still import a file." ), "#2b5ea7" );
+   showStatus( tr( "Connecting… You can still import a file." ) );
    request( "device", "client_id=ultrascan3-desktop&scope=registration.download" );
 }
 void US_RegistrationDialog::failedOnline()
 {
    reset();
-   showStatus( tr( "Online activation unavailable. Open the address on another device and import a file." ), "#805800" );
+   showStatus( tr( "Online activation unavailable. Open the address on another device and import a file." ) );
 }
 void US_RegistrationDialog::poll()
 {
@@ -371,7 +366,7 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                   }
                   interval = 5;
                   elapsed.start();
-                  showStatus( tr( "Enter %1 on the website to approve this device." ).arg( code ), "#2b5ea7" );
+                  showStatus( tr( "Enter %1 on the website to approve this device." ).arg( code ) );
                   if ( !QDesktopServices::openUrl( QUrl( site + "/register/?code=" + code ) ) )
                   {
                      failedOnline();

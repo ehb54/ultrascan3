@@ -2,10 +2,11 @@
 #ifndef US_REGISTRATION_DIALOG_H
 #define US_REGISTRATION_DIALOG_H
 #include "us_extern.h"
+#include "us_widgets_dialog.h"
 #include <QtNetwork>
 #include <QtWidgets>
 
-class US_GUI_EXTERN US_RegistrationDialog : public QDialog
+class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
 {
    public:
       explicit US_RegistrationDialog( bool startup = false, QWidget* parent = nullptr );
@@ -17,7 +18,7 @@ class US_GUI_EXTERN US_RegistrationDialog : public QDialog
 
    private:
       void                  reset();
-      void                  showStatus( const QString&, const QString& color = "#5a6672" );
+      void                  showStatus( const QString& );
       void                  importFile( const QString& );
       void                  review( const QByteArray& );
       void                  activate();
@@ -26,6 +27,9 @@ class US_GUI_EXTERN US_RegistrationDialog : public QDialog
       void                  poll();
       void                  failedOnline();
       QLabel*               status;
+      QWidget*              choices;
+      QLabel*               summary;
+      QScrollArea*          scroll;
       QPushButton*          apply;
       QPushButton*          connectButton;
       QByteArray            pending;
