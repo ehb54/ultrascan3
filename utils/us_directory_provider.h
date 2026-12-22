@@ -41,7 +41,7 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
 
       bool                     signIn( IUS_Prompt& prompt ) override;
       bool                     signInTo( const QStringList& profile, IUS_Prompt& prompt ) override;
-      void                     signOut() override;
+      bool                     signOut() override;
       std::unique_ptr<IUS_DB2> connect( const QStringList& profile ) override;
       QString                  signingLabel() const override;
       US_SigningResult         reconfirm( const QString& reason, const QString& secret, IUS_Prompt& prompt ) override;
