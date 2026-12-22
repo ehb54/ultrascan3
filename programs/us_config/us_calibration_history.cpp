@@ -1,7 +1,6 @@
 //! \file us_calibration_history.cpp
 #include "us_calibration_history.h"
-#include "us_gui_settings.h"
-#include "us_theme.h"
+#include "us_dialog_controls.h"
 #include <QComboBox>
 #include <QDateTimeEdit>
 #include <QGridLayout>
@@ -16,7 +15,6 @@
 #include <QTableView>
 #include <QTimeZone>
 #include <QVBoxLayout>
-#include <algorithm>
 
 Q_DECLARE_METATYPE( US_ChromaticHistory )
 
@@ -57,19 +55,6 @@ class PeriodDelegate : public QStyledItemDelegate
       }
 };
 
-QTableView* readOnlyTable( QStandardItemModel* model, QWidget* parent )
-{
-   auto* table = new QTableView( parent );
-   table->setModel( model );
-   table->setEditTriggers( QAbstractItemView::NoEditTriggers );
-   table->setSelectionBehavior( QAbstractItemView::SelectRows );
-   table->setSelectionMode( QAbstractItemView::SingleSelection );
-   table->verticalHeader()->hide();
-   table->horizontalHeader()->setSectionResizeMode( QHeaderView::Stretch );
-   US_Theme::tag( table, US_Theme::Edit );
-   table->setFont( QFont( US_GuiSettings::fontFamily(), US_GuiSettings::fontSize() ) );
-   return table;
-}
 }
 
 US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      connection,
@@ -91,60 +76,23 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
    auto* title = us_banner( tr( "Calibration History: %1" ).arg( name ) );
    title->setTextFormat( Qt::PlainText );
    layout->addWidget( title );
-   summary = us_label( QString() );
+   summary = US_DialogControls::statusLabel( us_label( QString() ), tr( "Calibration status" ) );
    summary->setObjectName( "historySummary" );
-   summary->setTextFormat( Qt::PlainText );
-   summary->setWordWrap( true );
    layout->addWidget( summary );
 
    model = new QStandardItemModel( this );
    model->setHorizontalHeaderLabels( { tr( "Period" ), tr( "Start (UTC)" ), tr( "Event" ), tr( "Reference" ) } );
-   rows = readOnlyTable( model, this );
+   rows = US_DialogControls::readOnlyTable( model, this, 1 );
    rows->setItemDelegateForColumn( 0, new PeriodDelegate( rows ) );
-   auto*     header          = rows->horizontalHeader();
-   // Only the time column stretches. Reserve room for the full bold heading
-   // even when every reference value is shorter than the heading.
-   const int referenceColumn = 3;
-   auto      headerFont      = header->font();
-   headerFont.setBold( true );
-   const QFontMetrics metrics( headerFont );
-   const auto         heading = model->headerData( referenceColumn, Qt::Horizontal ).toString();
-   const int          width   = metrics.horizontalAdvance( heading ) + 2 * metrics.horizontalAdvance( '0' );
-   model->setHeaderData( referenceColumn, Qt::Horizontal, QSize( width, header->sizeHint().height() ), Qt::SizeHintRole );
-   for ( int column : { 0, 2, 3 } )
-   {
-      header->setSectionResizeMode( column, QHeaderView::ResizeToContents );
-   }
-   rows->verticalHeader()->setSectionResizeMode( QHeaderView::ResizeToContents );
-   connect( header,
-            &QHeaderView::sectionResized,
-            this,
-            [this]( int column )
-            {
-               if ( column == 1 )
-               {
-                  rows->resizeRowsToContents();
-               }
-            } );
    layout->addWidget( rows, 1 );
 
-   auto* actions = new QGridLayout;
-   view          = us_pushbutton( tr( "View Profile" ) );
+   view = us_pushbutton( tr( "View Profile" ) );
    view->setObjectName( "viewProfile" );
    auto* reload = us_pushbutton( tr( "Refresh History" ) );
    auto* add    = us_pushbutton( tr( "New Entry..." ) );
    add->setObjectName( "newEntry" );
-   auto*     close  = us_pushbutton( tr( "Close" ) );
-   int       column = 0;
-   const int buttonWidth =
-      std::max( { view->sizeHint().width(), reload->sizeHint().width(), add->sizeHint().width(), close->sizeHint().width() } );
-   for ( auto* button : { view, reload, add, close } )
-   {
-      actions->setColumnMinimumWidth( column, buttonWidth );
-      actions->setColumnStretch( column, 1 );
-      actions->addWidget( button, 0, column++ );
-   }
-   layout->addLayout( actions );
+   auto* close = us_pushbutton( tr( "Close" ) );
+   layout->addLayout( US_DialogControls::actionRow( { view, reload, add, close } ) );
    connect( close, &QPushButton::clicked, this, &QDialog::reject );
    connect( reload, &QPushButton::clicked, this, &US_CalibrationHistory::refresh );
    connect( add, &QPushButton::clicked, this, &US_CalibrationHistory::newEntry );
@@ -260,7 +208,7 @@ void US_CalibrationHistory::inspect()
    layout.addLayout( navigation );
    QStandardItemModel offsetsModel;
    offsetsModel.setHorizontalHeaderLabels( { tr( "Wavelength (nm)" ), tr( "Offset (cm)" ) } );
-   auto*       table   = readOnlyTable( &offsetsModel, &dialog );
+   auto*       table   = US_DialogControls::readOnlyTable( &offsetsModel, &dialog );
    const auto& offsets = entry.profile.corrections();
    for ( int i = 0; i < offsets.size(); ++i )
    {
@@ -302,15 +250,9 @@ void US_CalibrationHistory::newEntry()
    form.addWidget( dialog.us_label( tr( "Record:" ) ), 1, 0 );
    form.addWidget( event, 1, 1 );
 
-   QDateTimeEdit effective;
-   US_Theme::tag( &effective, US_Theme::Edit );
-   effective.setFont( event->font() );
-   effective.setTimeZone( QTimeZone::UTC );
-   effective.setDisplayFormat( "yyyy-MM-dd HH:mm:ss" );
-   effective.setCalendarPopup( true );
-   effective.setDateTime( now.addMSecs( -now.time().msec() ) );
+   auto* effective = US_DialogControls::utcDateTimeEdit( &dialog, now.addMSecs( -now.time().msec() ) );
    form.addWidget( dialog.us_label( tr( "Effective Time (UTC):" ) ), 2, 0 );
-   form.addWidget( &effective, 2, 1 );
+   form.addWidget( effective, 2, 1 );
    form.addWidget( dialog.us_textlabel( tr( "Use the actual calibration or service time.\n"
                                             "Saving records this entry immediately, even if you cancel instrument edits." ),
                                         -1,
@@ -319,15 +261,10 @@ void US_CalibrationHistory::newEntry()
                    0,
                    1,
                    2 );
-   auto* buttons = new QGridLayout;
-   auto* save    = dialog.us_pushbutton( tr( "Save" ), !loaded.isEmpty() );
+   auto* save = dialog.us_pushbutton( tr( "Save" ), !loaded.isEmpty() );
    save->setObjectName( "saveEntry" );
    auto* cancel = dialog.us_pushbutton( tr( "Cancel" ) );
-   buttons->addWidget( save, 0, 0 );
-   buttons->addWidget( cancel, 0, 1 );
-   buttons->setColumnStretch( 0, 1 );
-   buttons->setColumnStretch( 1, 1 );
-   form.addLayout( buttons, 4, 0, 1, 2 );
+   form.addLayout( US_DialogControls::actionRow( { save, cancel } ), 4, 0, 1, 2 );
    connect(
       event, &QComboBox::currentIndexChanged, &dialog, [&]( int index ) { save->setEnabled( index == 1 || !loaded.isEmpty() ); } );
    connect( cancel, &QPushButton::clicked, &dialog, &QDialog::reject );
@@ -342,9 +279,9 @@ void US_CalibrationHistory::newEntry()
          const QString question =
             service ? tr( "Record optical service for %1 at %2 UTC?\nRuns from that time until the next calibration "
                           "will use measured radii." )
-                         .arg( name, effective.text() )
+                         .arg( name, effective->text() )
                     : tr( "Confirm that the loaded calibration for %1 took effect at %2 UTC with a %3 nm reference." )
-                         .arg( name, effective.text() )
+                         .arg( name, effective->text() )
                          .arg( reference );
          if ( QMessageBox::question( &dialog,
                                      tr( "Confirm effective time" ),
@@ -354,10 +291,10 @@ void US_CalibrationHistory::newEntry()
          {
             return;
          }
-         if ( US_ChromaticHistory::record( db, instrument, effective.dateTime(), service ? nullptr : &loaded, reference, error ) )
+         if ( US_ChromaticHistory::record( db, instrument, effective->dateTime(), service ? nullptr : &loaded, reference, error ) )
          {
             QMessageBox::information(
-               &dialog, tr( "History saved" ), tr( "%1 effective %2 UTC" ).arg( event->currentText(), effective.text() ) );
+               &dialog, tr( "History saved" ), tr( "%1 effective %2 UTC" ).arg( event->currentText(), effective->text() ) );
             dialog.accept();
             return;
          }
