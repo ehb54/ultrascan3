@@ -162,7 +162,7 @@ Process p[] = {
      QObject::tr( "Loading Rotor Calibration" ),
      QObject::tr( "Rotor Calibration Program" ) },
 
-   { P_LICENSE, 1, 0, "us_license", QObject::tr( "Loading License Manager" ), QObject::tr( "License Manager Program" ) },
+   { P_LICENSE, 1, 0, "us_license", QObject::tr( "Opening registration" ), QObject::tr( "Registration Manager" ) },
 
    { P_VHWCOMB,
      0,
@@ -382,11 +382,11 @@ Process p[] = {
 };
 
 //! An array of help_data
-help_data h[] = { { HELP, PAGE, QObject::tr( "Help..." ), "manual/index.html" },
-                  { HELP_REG, PAGE, QObject::tr( "Registration Information..." ), "register.html" },
-                  { HELP_HOME, URL, QObject::tr( "UltraScan Home Page..." ), "http://www.ultrascan3.aucsolutions.com/" },
-                  { HELP_UPGRADE, URL, QObject::tr( "Upgrade Page..." ), "http://www.ultrascan3.aucsolutions.com/download.php" },
-                  { HELP_LICENSE, PAGE, QObject::tr( "License Information..." ), "register.html" },
+help_data h[] = { { HELP, PAGE, QObject::tr( "User Manual" ), "manual/index.html" },
+                  { HELP_REG, PAGE, QObject::tr( "Registration Guide" ), "manual/register.html" },
+                  { HELP_HOME, URL, QObject::tr( "UltraScan Website" ), "https://ultrascan.aucsolutions.com/" },
+                  { HELP_UPGRADE, URL, QObject::tr( "Upgrade Page..." ), "https://ultrascan3.aucsolutions.com/download.php" },
+                  { HELP_LICENSE, URL, QObject::tr( "Copyright and License" ), "https://ultrascan.aucsolutions.com/license.php" },
                   { HELP_ABOUT, METHOD, QObject::tr( "About Ultrascan..." ), "" },
                   { HELP_CREDITS, METHOD, QObject::tr( "UltraScan Credits..." ), "" },
                   { HELP_NOTICES, METHOD, QObject::tr( "Show Notices..." ), "" },

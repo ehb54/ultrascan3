@@ -235,8 +235,7 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
   addMenu(  P_RAMP     , tr( "Speed &Ramp Analysis"              ), utilities );
   addMenu(  P_COLORGRAD, tr( "Color &Gradient Generator"         ), utilities );
   addMenu(  P_RPTGEN   , tr( "&Report Generator"                 ), utilities );
-  addMenu(  P_ROTORCAL , tr( "Rotor &Calibration"                ), utilities );
-  addMenu(  P_LICENSE  , tr( "&License Manager"                  ), utilities );
+  addMenu( P_ROTORCAL, tr( "Rotor &Calibration" ), utilities );
 
   // addMenu(  P_GMPRPT   , tr( "&GMP Report Generator and Viewer"  ), utilities );
 #if 0    // temporarily disable Create Experiment until truly ready
@@ -280,15 +279,19 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
 
   ///////////////
   QMenu* help        = new QMenu( tr( "&Help" ),        this );
-  addMenu( HELP_HOME   , tr("UltraScan &Home"    ), help );
-  addMenu( HELP        , tr("UltraScan &Manual"  ), help );
-  addMenu( HELP_REG    , tr("&Register Software" ), help );
-  addMenu( HELP_UPGRADE, tr("&Upgrade UltraScan" ), help );
-  addMenu( HELP_LICENSE, tr("UltraScan &License" ), help );
-  addMenu( HELP_ABOUT  , tr("&About"             ), help );
-  addMenu( HELP_CREDITS, tr("&Credits"           ), help );
-  addMenu( HELP_NOTICES, tr("Show &Notices"      ), help );
-  
+  addMenu( HELP, tr( "User &Manual" ), help );
+  addMenu( HELP_HOME, tr( "UltraScan &Website" ), help );
+  help->addSeparator();
+  addMenu( P_LICENSE, tr( "Manage &Registration..." ), help );
+  addMenu( HELP_REG, tr( "Registration &Guide" ), help );
+  help->addSeparator();
+  addMenu( HELP_UPGRADE, tr( "&Upgrade UltraScan" ), help );
+  addMenu( HELP_NOTICES, tr( "Show &Notices" ), help );
+  help->addSeparator();
+  addMenu( HELP_LICENSE, tr( "Copyright and &License" ), help );
+  addMenu( HELP_CREDITS, tr( "&Credits" ), help );
+  addMenu( HELP_ABOUT, tr( "&About UltraScan" ), help );
+
 #ifndef Q_OS_MAC
   QFont bfont = QFont( US_GuiSettings::fontFamily(),
                        US_GuiSettings::fontSize() - 1,
@@ -393,6 +396,14 @@ void US_Win::update_user_level( void ) {
 void US_Win::addMenu( int index, const QString& label, QMenu* menu )
 {
   US_Action* action = new US_Action( index, label, menu );
+  if ( index == HELP )
+  {
+     action->setShortcut( QKeySequence( Qt::Key_F1 ) );
+  }
+  if ( index == HELP_ABOUT )
+  {
+     action->setMenuRole( QAction::AboutRole );
+  }
 
 #ifndef Q_OS_MAC
   QFont      font   = QFont( US_GuiSettings::fontFamily(),
