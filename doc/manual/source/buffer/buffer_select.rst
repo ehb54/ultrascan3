@@ -45,8 +45,15 @@ Buffer Sel. Functions:
     
     * - **(buffer list, left-side)** 
       - The items listed on the left side are all the descriptions (names) of buffers available or the descriptions as limited by the **Search** text. A single click on a list item selects a buffer.
-    * - **(component list, right-side)**
-      - The items listed on the right side are the components of the currently selected buffer, along with each one's concentration. This list is solely for information purposes.
+    * - **Buffer Components** (upper component list, right-side)
+      - For standard buffers, lists the components of the currently selected buffer and their concentrations. For
+        :ref:`co-sedimenting / band-forming buffers <cosedimenting-buffers>`, the banner switches to
+        **Overlaying Cosedimenting Components** and lists the overlaying reservoir components in mM. This list is
+        solely for information purposes.
+    * - **Cosedimenting Components** (lower component list, right-side)
+      - For :ref:`co-sedimenting / band-forming buffers <cosedimenting-buffers>`, lists the lower-solution
+        co-sedimenting components of the currently selected buffer and their concentrations in mM. Disabled when a
+        standard buffer is selected. This list is solely for information purposes.
     * - **Search:**
       - Enter a partial description to search for a specific buffer or set of buffers. Clear the text to expand to the full list.
     * - **Density**
@@ -66,7 +73,7 @@ Buffer Sel. Functions:
     * - **Delete Buffer**
       - Permanently delete the currently selected buffer. A confirmation dialog will appear to allow you to cancel the delete request or to proceed with it. Upon confirmation, the removal will proceed regardless of any further action ("Cancel" or "Accept").
     * - **Buffer Details**
-      - Open a :ref:`Buffer Information <buffer_details>` dialog showing detailed information about the currently selected buffer.
+      - Open a :ref:`Buffer Information <buffer_details>` dialog showing detailed information about the currently selected buffer, including each co-sedimenting component's concentration (mM), sedimentation coefficient (s), diffusion coefficient (cm^2/s), vbar (cm^3/g), start condition, and density/viscosity coefficients.
     * - **Help**
       - Show this documentation.
     * - **Temperature:**

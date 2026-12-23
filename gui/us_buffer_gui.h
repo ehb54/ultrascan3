@@ -55,6 +55,7 @@ class US_GUI_EXTERN US_BufferGuiSelect: public US_Widgets
       //! Currently selected buffer is accepted by User
       void bufferAccepted( void );
       void selectionCanceled( void );
+      void bufferLoaded( void );
 
    private:
 
@@ -79,10 +80,13 @@ class US_GUI_EXTERN US_BufferGuiSelect: public US_Widgets
 
       QListWidget*  lw_buffer_list;
       QListWidget*  lw_buffer_comps;
+      QListWidget*  lw_cosed_comps;
 
       QSlider*      sl_temp;
 
       US_Help       showHelp;
+
+      QLabel*       bn_bcomps;
 
       // For list widget
       class BufferInfo
@@ -118,6 +122,8 @@ class US_GUI_EXTERN US_BufferGuiSelect: public US_Widgets
       bool read_from_db( const QString& );
       void search          ( const QString& = QString() );
       void show_component  ( const QString&, double );
+      void show_cosed_component( const QString&, double, bool );
+      void populate_components( void );
       void reject          ( void );
       void accept          ( void );
       void read_buffer     ( void );
@@ -154,8 +160,21 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       //!                         buffer (for editing and adding new buffers)
       US_BufferGuiNew( int*, int*, US_Buffer* );
       //US_Extinction *w;
-      
-            
+
+      //! \brief Write finalized cosedimenting coefficients back into the buffer's component list.
+      static void finalize_cosed_components( QList<US_CosedComponent>&               comps,
+                                             const QMap<QString, US_CosedComponent>& upper_cosed,
+                                             const QMap<QString, US_CosedComponent>& lower_cosed,
+                                             const QMap<QString, US_CosedComponent>& base,
+                                             double                                  base_dens,
+                                             double                                  base_visc );
+
+      bool        isNewBufferInProgress( void ) const
+      {
+         return new_buffer_in_progress;
+      }
+
+
    signals:
       void newBufAccepted( void );  //! New buffer accepted
       void newBufCanceled( void );
@@ -168,6 +187,9 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       bool          from_db;
       int           dbg_level;
       US_Buffer*    buffer;
+      bool                                cosed;
+      bool                                new_buffer_in_progress;
+      QGridLayout*                        main;
       //! GUID of the buffer being created; kept across failed saves so a
       //!   retry updates anything already stored instead of adding a second buffer
       QString                             pendingGUID;
@@ -178,20 +200,25 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       QLabel*       lb_bselect;
       QLabel*       lb_density;
       QLabel*       lb_viscos;
+      QLabel*                             lb_bselect_name;
 
       QLineEdit*    le_descrip;
       QLineEdit*    le_concen;
+      QLineEdit*                          le_cosed_name;
       QLineEdit*    le_density;
       QLineEdit*    le_viscos;
       QLineEdit*    le_ph;   
       QLineEdit*    le_compress;
 
       QCheckBox*    ck_manual;
+      QPushButton*                        pb_cosed;
 
       QSlider*      sl_temp;
 
       QListWidget*  lw_allcomps;
       QListWidget*  lw_bufcomps;
+      QListWidget*                        lw_upper_cosedcomps;
+      QListWidget*                        lw_lower_cosedcomps;
 
       //! A BufferComponent map structure for all components in 
       //!   template list (stored in us_home/etc/buffer.xml). 
@@ -199,14 +226,21 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
 
       US_Help       showHelp;
 
+      void                                buildLayout( bool cosedMode, const QString& bufferName = QString() );
+      void                                populateAllComps( void );
+
    private slots:
 
       void new_description ();
       void add_component   ();
+      void add_cosed_component( bool overlaying );
+      void add_upper_cosed_component();
+      void add_lower_cosed_component();
       void create_new_buffer_component();
       void select_bcomp    ();
       void select_water    ( QListWidgetItem* );
       void remove_bcomp    ( QListWidgetItem* );
+      void remove_cosedcomp( QListWidgetItem* );
       void recalc_density  ( void );
       void recalc_viscosity( void );
       void ph              ( void );
@@ -214,6 +248,7 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       void density         ( void );
       void viscosity       ( void );
       void manual_flag     ( bool );
+      void toggle_cosed_mode( void );
       //void spectrum        ( void );
       void spectrum_class  ( void );
       void newAccepted     ( void );
@@ -223,10 +258,12 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       void update_db_disk  ( bool );
       void calc_visc_dent_temp ( void );
       void set_temp20 ( void );
+      bool can_accept( void );
       void help( void ) { showHelp.show_help( "buffer/buffer_new.html" ); };
       
    public slots:
       void init_buffer		( void );
+      void setNewBufferInProgress( bool inProgress );
 };
 
 
@@ -254,6 +291,7 @@ class US_GUI_EXTERN US_BufferGuiEdit : public US_Widgets
    signals:
       void editBufAccepted( void );  //! Edited buffer accepted
       void editBufCanceled( void );
+      void bufferModified( void );
 
    private:
 
