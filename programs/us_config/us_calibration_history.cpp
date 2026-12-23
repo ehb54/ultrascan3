@@ -1,6 +1,7 @@
 //! \file us_calibration_history.cpp
 #include "us_calibration_history.h"
 #include "us_dialog_controls.h"
+#include "us_help.h"
 #include <QComboBox>
 #include <QDateTimeEdit>
 #include <QGridLayout>
@@ -55,6 +56,14 @@ class PeriodDelegate : public QStyledItemDelegate
       }
 };
 
+
+// Opens the manual at one section of the preferences page.
+QPushButton* helpButton( US_WidgetsDialog* window, const QString& section )
+{
+   auto* button = window->us_pushbutton( QObject::tr( "Help" ) );
+   QObject::connect( button, &QPushButton::clicked, window, [section] { US_Help().show_help( "config.html#" + section ); } );
+   return button;
+}
 }
 
 US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      connection,
@@ -92,7 +101,8 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
    add          = us_pushbutton( tr( "New Entry..." ) );
    add->setObjectName( "newEntry" );
    auto* close = us_pushbutton( tr( "Close" ) );
-   layout->addLayout( US_DialogControls::actionRow( { view, reload, add, close } ) );
+   layout->addLayout(
+      US_DialogControls::actionRow( { view, reload, add, helpButton( this, "optima-calibration-history" ), close } ) );
    connect( close, &QPushButton::clicked, this, &QDialog::reject );
    connect( reload, &QPushButton::clicked, this, &US_CalibrationHistory::refresh );
    connect( add, &QPushButton::clicked, this, &US_CalibrationHistory::newEntry );
@@ -107,7 +117,7 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
                view->setEnabled( !selected.isEmpty() && selected.first().data( Qt::UserRole ).isValid() );
             } );
    refresh();
-   resize( rows->fontMetrics().horizontalAdvance( '0' ) * 64, rows->fontMetrics().height() * 17 );
+   resize( rows->fontMetrics().horizontalAdvance( '0' ) * 76, rows->fontMetrics().height() * 17 );
 }
 
 void US_CalibrationHistory::refresh()
@@ -223,7 +233,7 @@ void US_CalibrationHistory::inspect()
    for ( int i = 0; i < offsets.size(); ++i )
    {
       offsetsModel.appendRow( { new QStandardItem( QString::number( US_ChromaticAberration::first + i ) ),
-                                new QStandardItem( QString::number( offsets[i], 'g', 7 ) ) } );
+                                new QStandardItem( QString::number( offsets[i], 'f', 6 ) ) } );
    }
    layout.addWidget( table );
    connect( jump,
@@ -239,7 +249,7 @@ void US_CalibrationHistory::inspect()
    jump->setValue( entry.referenceNm );
    auto* close = dialog.us_pushbutton( tr( "Close" ) );
    connect( close, &QPushButton::clicked, &dialog, &QDialog::accept );
-   layout.addWidget( close );
+   layout.addLayout( US_DialogControls::actionRow( { helpButton( &dialog, "optima-calibration-history" ), close } ) );
    dialog.resize( fontMetrics().horizontalAdvance( '0' ) * 46, fontMetrics().height() * 24 );
    dialog.exec();
 }
@@ -274,7 +284,7 @@ void US_CalibrationHistory::newEntry()
    auto* save = dialog.us_pushbutton( tr( "Save" ), !loaded.isEmpty() );
    save->setObjectName( "saveEntry" );
    auto* cancel = dialog.us_pushbutton( tr( "Cancel" ) );
-   form.addLayout( US_DialogControls::actionRow( { save, cancel } ), 4, 0, 1, 2 );
+   form.addLayout( US_DialogControls::actionRow( { save, helpButton( &dialog, "optima-calibration" ), cancel } ), 4, 0, 1, 2 );
    connect( event,
             qOverload<int>( &QComboBox::currentIndexChanged ),
             &dialog,

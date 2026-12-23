@@ -81,7 +81,7 @@ class CalibrationHistoryTest : public QObject
          US_CalibrationHistory panel( &db, 101, "Optima 1", {}, 250 );
          panel.show();
          const auto actions = panel.findChildren<QPushButton*>( QString(), Qt::FindDirectChildrenOnly );
-         QCOMPARE( actions.size(), 4 );
+         QCOMPARE( actions.size(), 5 );
          for ( const int width : { panel.minimumSizeHint().width(), panel.sizeHint().width() + 300 } )
          {
             panel.resize( width, panel.height() );
@@ -126,7 +126,7 @@ class CalibrationHistoryTest : public QObject
          HistoryDB db;
          db.entries = { { "2099-03-01 00:00:00.000000", "250", profile( "0" ), "scheduled" },
                         { "2020-03-01 00:00:00.000000", {}, {}, "current" },
-                        { "2020-01-01 00:00:00.123456", "250", profile( "0.001" ), "past" } };
+                        { "2020-01-01 00:00:00.123456", "250", profile( "-2.2e-05" ), "past" } };
          US_CalibrationHistory panel( &db, 101, "Optima 1", {}, 250 );
          panel.refresh();
          auto* rows = panel.findChild<QTableView*>();
@@ -152,8 +152,8 @@ class CalibrationHistoryTest : public QObject
                                 QCOMPARE( table->model()->rowCount(), 611 );
                                 QCOMPARE( table->editTriggers(),
                                           QAbstractItemView::EditTriggers( QAbstractItemView::NoEditTriggers ) );
-                                QCOMPARE( table->model()->index( 0, 1 ).data().toString(), QString( "0.001" ) );
-                                QCOMPARE( table->model()->index( 60, 1 ).data().toString(), QString( "0" ) );
+                                QCOMPARE( table->model()->index( 0, 1 ).data().toString(), QString( "-0.000022" ) );
+                                QCOMPARE( table->model()->index( 60, 1 ).data().toString(), QString( "0.000000" ) );
                                 dialog->findChild<QSpinBox*>()->setValue( 800 );
                                 QCOMPARE( table->currentIndex().row(), 610 );
                                 inspected = true;

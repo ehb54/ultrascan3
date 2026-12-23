@@ -352,6 +352,8 @@ Instrument Preference Panel
 
 The Optima host configuration panel allows you to configure the connection to one or more Optima instruments in your lab. Here you can enter the description, host address and port of the Optima instrument, as well as Optima database name, user name, and password. Additional information includes a radial calibration wavelength, a file from which to upload a chromatic aberration array, and installed optical systems.
 
+.. _instrument-entry:
+
 When Add *New Entry* or *Edit Current Entry* is selected, one of the following dialogs is opened: 
 
 .. image:: _static/images/optima_config_new.png
@@ -451,6 +453,8 @@ editing privileges. For a new instrument, save it first and reopen it for editin
    correction. To keep correcting them, also record the earlier calibration with
    its actual time. Do this before loading a replacement if you have no copy of
    the earlier file.
+
+.. _optima-calibration-history:
 
 Inspect calibration history
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
