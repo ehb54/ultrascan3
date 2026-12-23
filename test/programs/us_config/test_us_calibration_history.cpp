@@ -56,7 +56,7 @@ class HistoryDB : public US_DB2
       }
       QVariant value( unsigned i ) override
       {
-         return version ? QVariant( dated ? "4.3" : "4.2" ) : QVariant( entries.at( row ).at( i ) );
+         return version ? QVariant( dated ? "4.3.0-dev" : "4.2.0" ) : QVariant( entries.at( row ).at( i ) );
       }
 };
 

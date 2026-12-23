@@ -5,7 +5,7 @@
 #include "ius_db2.h"
 #include <QVersionNumber>
 
-//! The release line of a LIMS, such as 4.3, for choosing between procedures of different releases.
+//! The version of a LIMS, without a suffix such as -dev, for choosing between procedures of different releases.
 //! This is the only place that interprets a missing procedure as an older LIMS.
 struct US_LimsVersion
 {

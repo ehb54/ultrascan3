@@ -33,7 +33,7 @@ class CalibrationDB : public testing::NiceMock<US_DB2_Mock>
             Failure            failure;
             QList<QStringList> rows;
       };
-      Answer             version{ {}, { { "4.3" } } };
+      Answer             version{ {}, { { "4.3.0-dev" } } };
       Answer             profile;
       Answer             entries{ {}, { { start, "NULL", "NULL", "past" } } }; // the instrument's whole history
       QList<QStringList> calls;
@@ -241,8 +241,9 @@ TEST( ChromaticHistory, LimsOlderThanTheMinimumIsRefused )
    QVersionNumber release;
    QString        error;
    ASSERT_TRUE( US_LimsVersion::read( &db, release, error ) );
-   EXPECT_EQ( release, QVersionNumber( 4, 3 ) );
+   EXPECT_EQ( release, QVersionNumber( 4, 3, 0 ) );
    EXPECT_TRUE( US_LimsVersion::read( &db, release, error, "4.3" ) );
+   EXPECT_FALSE( US_LimsVersion::read( &db, release, error, "4.3.1" ) );
    EXPECT_FALSE( US_LimsVersion::read( &db, release, error, "4.10" ) );
    EXPECT_TRUE( error.contains( "4.3" ) && error.contains( "4.10" ) );
 
