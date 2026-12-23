@@ -58,7 +58,7 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
 
       void                                start_renewing();
       //! A connection using the cached session, or nothing
-      std::unique_ptr<IUS_DB2>            held_connection( const QStringList& profile, const QString& token );
+      std::unique_ptr<IUS_DB2> held_connection( const QStringList& profile, const QString& token, bool* rejected = nullptr );
 };
 
 #endif

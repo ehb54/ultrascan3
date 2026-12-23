@@ -153,7 +153,7 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
 
    bool reject_chosen = false;
 
-   // Ask the user to input the password
+   int             failedAttempts = 0;
    while ( true )
    {
       QDialog dialog( anchor_window( this ) );
@@ -267,6 +267,13 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
          break;
       }
 
+      if ( form_map.value( "Comment:" ).trimmed().isEmpty() )
+      {
+         form_map.clear();
+         US_Notify::critical( anchor_window( this ), tr( "Comment Required" ), tr( "Enter a comment before signing." ) );
+         continue;
+      }
+
       // Check the password; a sign-off never uses or updates the cached unlock.
       const US_SigningResult confirmation = security->reconfirm( title, pw, prompt );
 
@@ -277,16 +284,18 @@ QMap<QString, QString> US_Passwd::getPasswd_auditTrail( QString title, QString i
          break;
       }
 
-      if ( confirmation.isConfirmed() && !form_map["Comment:"].isEmpty() )
+      if ( confirmation.isConfirmed() )
       {
          form_map["ConfirmMethod"] = confirmation.method();
          break;
       }
 
-      US_Notify::critical( anchor_window( this ),
-                           tr( "No Comment and/or Password Error" ),
-                           tr( "<font color='red'><b>ERROR:</b></font> The Comment field is empty, "
-                               "or the password is incorrect." ) );
+      form_map.clear();
+      US_Notify::critical( anchor_window( this ), tr( "Signature Refused" ), confirmation.message() );
+      if ( ++failedAttempts >= 3 )
+      {
+         break;
+      }
    }
 
 
