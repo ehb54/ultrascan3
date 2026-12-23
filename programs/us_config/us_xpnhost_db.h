@@ -59,8 +59,7 @@ class US_XpnHostDB : public US_Widgets
     
     QPushButton* pb_add;   
     QPushButton* pb_delete;
-    QPushButton* pb_edit;
-    QPushButton* pb_reset; 
+    QPushButton*             pb_edit;
     QPushButton* pb_testConnect;
 
     QLabel* host;
