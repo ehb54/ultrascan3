@@ -7,6 +7,12 @@
 #include "us_util.h"
 #include "us_eprofile.h"
 
+#include <QSet>
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <utility>
+
 bool US_BufferComponent::getAllFromDB( IUS_DB2& db, QMap<QString, US_BufferComponent>& componentList, QString* error )
 {
    // The connection may be shared, so whatever its last statement returned
@@ -63,22 +69,24 @@ bool US_BufferComponent::getAllFromDB( IUS_DB2& db, QMap<QString, US_BufferCompo
 
 namespace
 {
-// Parse the first six whitespace-separated tokens as coefficients.
-bool parseCoefficients( const QStringList& tokens, double* coeff )
+// Parse six finite whitespace-separated coefficients. Legacy buffer density
+// strings may carry a range suffix after the sixth token.
+bool parseCoefficients( const QStringList& tokens, double* coeff, bool allowTrailing = false )
 {
-   if ( tokens.size() < 6 )
+   if ( allowTrailing ? ( tokens.size() < 6 ) : ( tokens.size() != 6 ) )
    {
       return false;
    }
 
    for ( int i = 0; i < 6; i++ )
    {
-      bool ok  = false;
-      coeff[i] = tokens[i].toDouble( &ok );
-      if ( !ok )
+      bool         ok = false;
+      const double v  = tokens[i].toDouble( &ok );
+      if ( !ok || !std::isfinite( v ) )
       {
          return false;
       }
+      coeff[i] = v;
    }
    return true;
 }
@@ -105,7 +113,7 @@ bool US_BufferComponent::getInfoFromDB( IUS_DB2* db )
    // Viscosity holds exactly six coefficients; density may carry a legacy range after its six.
    double            rowVisc[6];
    double            rowDens[6];
-   if ( viscosity.size() != 6 || !parseCoefficients( viscosity, rowVisc ) || !parseCoefficients( density, rowDens ) )
+   if ( !parseCoefficients( viscosity, rowVisc ) || !parseCoefficients( density, rowDens, true ) )
    {
       return false;
    }
@@ -298,6 +306,469 @@ int US_BufferComponent::saveToDB(IUS_DB2 * db) {
    return idBufferComponent;
 }
 
+namespace
+{
+bool fuzzyEqualConc( double a, double b )
+{
+   return ( qFuzzyIsNull( a ) && qFuzzyIsNull( b ) ) || qFuzzyCompare( a, b );
+}
+
+QString cosedComponentLabel( const QString& name, const QString& componentID )
+{
+   if ( !name.isEmpty() )
+   {
+      return name;
+   }
+   if ( !componentID.isEmpty() )
+   {
+      return componentID;
+   }
+   return QStringLiteral( "<unnamed>" );
+}
+
+bool validateCosedNonNegative( const US_CosedComponent& cc, QString* error = nullptr )
+{
+   if ( !std::isfinite( cc.conc ) || cc.conc < 0.0 )
+   {
+      if ( error != nullptr )
+      {
+         *error = QObject::tr( "Co-sedimenting component \"%1\" has invalid concentration %2 (must be finite and >= 0)." )
+                     .arg( cosedComponentLabel( cc.name, cc.componentID ), QString::number( cc.conc, 'g', 12 ) );
+      }
+      return false;
+   }
+   if ( !std::isfinite( cc.d_coeff ) || cc.d_coeff < 0.0 )
+   {
+      if ( error != nullptr )
+      {
+         *error = QObject::tr( "Co-sedimenting component \"%1\" has invalid diffusion coefficient %2 (must be finite and >= 0)." )
+                     .arg( cosedComponentLabel( cc.name, cc.componentID ), QString::number( cc.d_coeff, 'g', 12 ) );
+      }
+      return false;
+   }
+   return true;
+}
+
+QString formatCoefficients( const double* coeff )
+{
+   QStringList values;
+   values.reserve( 6 );
+   for ( int i = 0; i < 6; i++ )
+   {
+      values << QString::number( coeff[i], 'g', 12 );
+   }
+   return values.join( ' ' );
+}
+
+bool parseOptionalFiniteAttr( const QXmlStreamAttributes& attrs, const QString& name, double& out )
+{
+   if ( !attrs.hasAttribute( name ) )
+   {
+      return true;
+   }
+
+   bool         ok  = false;
+   const double val = attrs.value( name ).toString().trimmed().toDouble( &ok );
+   if ( !ok || !std::isfinite( val ) )
+   {
+      return false;
+   }
+   out = val;
+   return true;
+}
+
+bool readCoefficientsElement( QXmlStreamReader& xml, double* coeff )
+{
+   const QXmlStreamAttributes a = xml.attributes();
+   for ( const QXmlStreamAttribute& attr : a )
+   {
+      const QString attrName = attr.name().toString();
+      if ( attrName.startsWith( 'c' ) && attrName.size() > 1 )
+      {
+         bool      idxOk = false;
+         const int idx   = attrName.mid( 1 ).toInt( &idxOk );
+         if ( idxOk && ( idx < 0 || idx >= 6 ) )
+         {
+            return false;
+         }
+      }
+   }
+   for ( int i = 0; i < 6; i++ )
+   {
+      if ( !parseOptionalFiniteAttr( a, QStringLiteral( "c%1" ).arg( i ), coeff[i] ) )
+      {
+         return false;
+      }
+   }
+   return true;
+}
+
+bool readCosedComponentXml( QXmlStreamReader& xml, US_CosedComponent& bc, QString* error = nullptr )
+{
+   const QXmlStreamAttributes a = xml.attributes();
+   bc.id                        = a.value( "id" ).toInt();
+   bc.componentID               = a.value( "id" ).toString();
+   bc.GUID                      = a.value( "GUID" ).toString();
+   bc.name                      = a.value( "name" ).toString();
+   bc.overlaying                = US_Util::bool_flag( a.value( "overlaying" ).toString() );
+   bc.concentration_offset      = 0.0;
+
+   QString    badAttr;
+   QString    badVal;
+   const auto parseAttr = [&]( const QString& attrName, double& out ) -> bool
+   {
+      if ( !parseOptionalFiniteAttr( a, attrName, out ) )
+      {
+         badAttr = attrName;
+         badVal  = a.value( attrName ).toString().trimmed();
+         return false;
+      }
+      return true;
+   };
+
+   double rawS = 0.0;
+   double rawD = 0.0;
+   if ( !parseAttr( QStringLiteral( "concentration" ), bc.conc ) ||
+        !parseAttr( QStringLiteral( "sedimentationCoefficient" ), rawS ) ||
+        !parseAttr( QStringLiteral( "diffusionCoefficient" ), rawD ) || !parseAttr( QStringLiteral( "vbar" ), bc.vbar ) )
+   {
+      const QString msg = QObject::tr( "Co-sedimenting component \"%1\" has invalid %2 \"%3\" (must be a finite number)." )
+                             .arg( cosedComponentLabel( bc.name, bc.componentID ), badAttr, badVal );
+      if ( error != nullptr )
+      {
+         *error = msg;
+      }
+      qDebug() << msg;
+      return false;
+   }
+   bc.s_coeff = rawS * 1E-13;
+   bc.d_coeff = rawD * 1E-6;
+   QString validationError;
+   if ( !validateCosedNonNegative( bc, &validationError ) )
+   {
+      if ( error != nullptr )
+      {
+         *error = validationError;
+      }
+      qDebug() << validationError;
+      return false;
+   }
+
+   while ( !xml.atEnd() )
+   {
+      if ( xml.isEndElement() && xml.name() == "cosed_component" )
+      {
+         return true;
+      }
+
+      if ( xml.isStartElement() && xml.name() == "densityCoefficients" )
+      {
+         if ( !readCoefficientsElement( xml, bc.dens_coeff ) )
+         {
+            return false;
+         }
+      }
+      else if ( xml.isStartElement() && xml.name() == "viscosityCoefficients" )
+      {
+         if ( !readCoefficientsElement( xml, bc.visc_coeff ) )
+         {
+            return false;
+         }
+      }
+
+      xml.readNext();
+   }
+
+   return false;
+}
+
+// Concentration-dependent density/viscosity terms live at indices 1..5; index 0 is the base value.
+bool has_increment( const US_CosedComponent& comp )
+{
+   for ( int ii = 1; ii < 6; ii++ )
+   {
+      if ( comp.dens_coeff[ii] != 0.0 || comp.visc_coeff[ii] != 0.0 )
+      {
+         return true;
+      }
+   }
+   return false;
+}
+} // namespace
+
+bool US_CosedComponent::getInfoFromDB( IUS_DB2* db, QString* error )
+{
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
+   if ( db == nullptr )
+   {
+      if ( error != nullptr )
+      {
+         *error = QObject::tr( "No database connection." );
+      }
+      return false;
+   }
+
+   QStringList q( "get_cosed_component_info" );
+   q << componentID;
+
+   db->query( q );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+   {
+      return false;
+   }
+
+   const QString     rowName       = db->value( 0 ).toString();
+   const QVariant    concVar       = db->value( 1 );
+   bool              concOk        = false;
+   const double      rowConc       = concVar.toDouble( &concOk );
+   const QVariant    sVar          = db->value( 2 );
+   bool              sOk           = false;
+   const double      rowS          = sVar.toDouble( &sOk ) * 1E-13;
+   const QVariant    dVar          = db->value( 3 );
+   bool              dOk           = false;
+   const double      rowD          = dVar.toDouble( &dOk ) * 1E-6;
+   const QString     rawDensity    = db->value( 4 ).toString();
+   const QStringList density       = rawDensity.split( ' ', Qt::SkipEmptyParts );
+   const QString     rawViscosity  = db->value( 5 ).toString();
+   const QStringList viscosity     = rawViscosity.split( ' ', Qt::SkipEmptyParts );
+   const bool        rowOverlaying = US_Util::bool_flag( db->value( 6 ).toString() );
+   const QString     rowGuid       = db->value( 7 ).toString();
+   const QVariant    vbarVar       = db->value( 8 );
+   bool              vbarOk        = false;
+   const double      rowVbar       = vbarVar.toDouble( &vbarOk );
+
+   const auto        reportInvalidField = [&]( const QString& field, const QString& rawValue )
+   {
+      const QString msg = QObject::tr( "Co-sedimenting component \"%1\" has invalid %2 \"%3\"." )
+                             .arg( cosedComponentLabel( rowName, componentID ), field, rawValue );
+      if ( error != nullptr )
+      {
+         *error = msg;
+      }
+      qDebug() << msg;
+      return false;
+   };
+
+   double rowDens[6];
+   double rowVisc[6];
+   if ( !concOk || !std::isfinite( rowConc ) )
+   {
+      return reportInvalidField( QStringLiteral( "concentration" ), concVar.toString() );
+   }
+   if ( !sOk || !std::isfinite( rowS ) )
+   {
+      return reportInvalidField( QStringLiteral( "sedimentation coefficient" ), sVar.toString() );
+   }
+   if ( !dOk || !std::isfinite( rowD ) )
+   {
+      return reportInvalidField( QStringLiteral( "diffusion coefficient" ), dVar.toString() );
+   }
+   if ( !vbarOk || !std::isfinite( rowVbar ) )
+   {
+      return reportInvalidField( QStringLiteral( "vbar" ), vbarVar.toString() );
+   }
+   if ( !parseCoefficients( density, rowDens ) )
+   {
+      return reportInvalidField( QStringLiteral( "density coefficients" ), rawDensity );
+   }
+   if ( !parseCoefficients( viscosity, rowVisc ) )
+   {
+      return reportInvalidField( QStringLiteral( "viscosity coefficients" ), rawViscosity );
+   }
+
+   US_CosedComponent candidate;
+   candidate.name        = rowName;
+   candidate.componentID = componentID;
+   candidate.conc        = rowConc;
+   candidate.d_coeff     = rowD;
+   QString validationError;
+   if ( !validateCosedNonNegative( candidate, &validationError ) )
+   {
+      if ( error != nullptr )
+      {
+         *error = validationError;
+      }
+      qDebug() << validationError;
+      return false;
+   }
+
+   id                   = componentID.toInt();
+   name                 = rowName;
+   conc                 = rowConc;
+   s_coeff              = rowS;
+   d_coeff              = rowD;
+   overlaying           = rowOverlaying;
+   GUID                 = rowGuid;
+   vbar                 = rowVbar;
+   concentration_offset = 0.0;
+   for ( int i = 0; i < 6; i++ )
+   {
+      dens_coeff[i] = rowDens[i];
+      visc_coeff[i] = rowVisc[i];
+   }
+   return true;
+}
+
+void US_CosedComponent::component( QXmlStreamReader& xml, QList<US_CosedComponent>& componentList, QList<QString>& componentIDList )
+{
+   US_CosedComponent bc;
+   if ( readCosedComponentXml( xml, bc ) )
+   {
+      componentList << bc;
+      componentIDList << bc.componentID;
+   }
+}
+
+int US_CosedComponent::saveToDB( IUS_DB2* db, const int buffer_ID, QString* error )
+{
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
+   if ( db == nullptr )
+   {
+      if ( error != nullptr )
+      {
+         *error = QObject::tr( "No database connection." );
+      }
+      return -9;
+   }
+   if ( !validateCosedNonNegative( *this, error ) )
+   {
+      return -4;
+   }
+
+   QStringList q;
+   q << "get_cosed_componentID" << GUID;
+   db->query( q );
+
+   const int status = db->lastErrno();
+   if ( status != IUS_DB2::OK && status != IUS_DB2::NOROWS )
+   {
+      if ( error != nullptr )
+      {
+         *error = db->lastError();
+      }
+      qDebug() << "get_cosed_componentID error=" << status;
+      return -9;
+   }
+
+   const QString density   = formatCoefficients( dens_coeff );
+   const QString viscosity = formatCoefficients( visc_coeff );
+   const QString concStr   = QString::number( conc, 'g', 12 );
+   const QString sStr      = QString::number( s_coeff * 1e13, 'g', 12 );
+   const QString dStr      = QString::number( d_coeff * 1e6, 'g', 12 );
+   const QString vbarStr   = QString::number( vbar, 'g', 12 );
+
+   if ( status == IUS_DB2::NOROWS )
+   {
+      q.clear();
+      q << "add_cosed_component" << GUID << QString::number( buffer_ID ) << name << concStr << sStr << dStr
+        << US_Util::bool_string( overlaying ) << density << viscosity << vbarStr;
+
+      db->statusQuery( q );
+      const int addStatus = db->lastErrno();
+      if ( addStatus != IUS_DB2::OK )
+      {
+         if ( error != nullptr )
+         {
+            *error = db->lastError();
+         }
+         qDebug() << "add_cosed_component error=" << addStatus;
+         return -1;
+      }
+
+      const int idCosedComponent = db->lastInsertID();
+      qDebug() << "cosed_component_ID for new cosed component:" << idCosedComponent;
+      componentID = QString::number( idCosedComponent );
+      id          = idCosedComponent;
+      return id;
+   }
+
+   if ( !db->next() )
+   {
+      qDebug() << "get_cosed_componentID returned no row for GUID=" << GUID;
+      if ( error != nullptr )
+      {
+         *error = QObject::tr( "Cosedimenting component lookup returned no row for GUID %1." ).arg( GUID );
+      }
+      return -9;
+   }
+
+   const QString cosed_compID = db->value( 0 ).toString();
+   const int     existingId   = cosed_compID.toInt();
+
+   q.clear();
+   q << "update_cosed_component" << QString::number( buffer_ID ) << cosed_compID << name << concStr << sStr << dStr
+     << US_Util::bool_string( overlaying ) << density << viscosity << vbarStr;
+
+   db->statusQuery( q );
+   const int updateStatus = db->lastErrno();
+   if ( updateStatus != IUS_DB2::OK )
+   {
+      if ( error != nullptr )
+      {
+         *error = db->lastError();
+      }
+      qDebug() << "update_cosed_component error=" << updateStatus;
+      return -1;
+   }
+
+   id          = existingId;
+   componentID = cosed_compID;
+   return id;
+}
+
+US_CosedComponent US_CosedComponent::clone() const
+{
+   return *this;
+}
+
+bool US_CosedComponent::operator==( const US_CosedComponent& c ) const
+{
+   if ( name != c.name )
+   {
+      return false;
+   }
+   // Compare the coefficients, not the arrays' addresses
+   if ( !std::equal( std::begin( dens_coeff ), std::end( dens_coeff ), std::begin( c.dens_coeff ) ) )
+   {
+      return false;
+   }
+   if ( !std::equal( std::begin( visc_coeff ), std::end( visc_coeff ), std::begin( c.visc_coeff ) ) )
+   {
+      return false;
+   }
+   if ( s_coeff != c.s_coeff )
+   {
+      return false;
+   }
+   if ( d_coeff != c.d_coeff )
+   {
+      return false;
+   }
+   if ( vbar != c.vbar )
+   {
+      return false;
+   }
+   if ( !fuzzyEqualConc( conc, c.conc ) )
+   {
+      return false;
+   }
+   if ( overlaying != c.overlaying )
+   {
+      return false;
+   }
+   if ( concentration_offset != c.concentration_offset )
+   {
+      return false;
+   }
+   return true;
+}
+
 //-------------  US_Buffer
 US_Buffer::US_Buffer()
 {
@@ -316,7 +787,9 @@ US_Buffer::US_Buffer()
    refraction   .clear();
    fluorescence .clear();
    component    .clear();
+   cosed_component.clear();
    componentIDs .clear();
+   cosed_componentIDs.clear();
    concentration.clear();
 }
 
@@ -395,11 +868,34 @@ void US_Buffer::putSpectrum( IUS_DB2* db, const QString& type ) const
    }
 }
 
-bool US_Buffer::writeToDisk( const QString& filename ) const
+bool US_Buffer::writeToDisk( const QString& filename, QString* error ) const
 {
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
+
+   for ( const US_CosedComponent& cc : std::as_const( cosed_component ) )
+   {
+      QString validationError;
+      if ( !validateCosedNonNegative( cc, &validationError ) )
+      {
+         if ( error != nullptr )
+         {
+            *error = validationError;
+         }
+         qDebug() << validationError;
+         return false;
+      }
+   }
+
    QFile file( filename );
    if ( ! file.open( QIODevice::WriteOnly | QIODevice::Text) )
    {
+      if ( error != nullptr )
+      {
+         *error = QObject::tr( "Cannot open file for writing: %1" ).arg( filename );
+      }
        qDebug() << "Cannot open file for writing: " << filename;
        return false;
    }
@@ -432,6 +928,37 @@ bool US_Buffer::writeToDisk( const QString& filename ) const
       xml.writeEndElement(); // component
    }
 
+   for ( int i = 0; i < cosed_component.size(); i++ )
+   {
+      const US_CosedComponent& bc = cosed_component[i];
+      xml.writeStartElement( "cosed_component" );
+      xml.writeAttribute( "id", bc.componentID.isEmpty() ? QString::number( i ) : bc.componentID );
+      xml.writeAttribute( "name", bc.name );
+      xml.writeAttribute( "GUID", bc.GUID );
+      xml.writeAttribute( "concentration", QString::number( bc.conc, 'g', 12 ) );
+      xml.writeAttribute( "sedimentationCoefficient", QString::number( bc.s_coeff * 1E+13, 'g', 12 ) );
+      xml.writeAttribute( "diffusionCoefficient", QString::number( bc.d_coeff * 1E+6, 'g', 12 ) );
+      xml.writeAttribute( "overlaying", US_Util::bool_string( bc.overlaying ) );
+      xml.writeAttribute( "vbar", QString::number( bc.vbar, 'g', 12 ) );
+
+      const auto writeCoefficients = [&xml]( const char* tag, const double* coeff )
+      {
+         xml.writeStartElement( tag );
+         for ( int j = 0; j < 6; j++ )
+         {
+            const QString factor = QString::asprintf( "c%i", j );
+            const QString value  = QString::number( coeff[j], 'g', 12 );
+            xml.writeAttribute( factor, value );
+         }
+         xml.writeEndElement();
+      };
+
+      writeCoefficients( "densityCoefficients", bc.dens_coeff );
+      writeCoefficients( "viscosityCoefficients", bc.visc_coeff );
+
+      xml.writeEndElement(); // cosed_component
+   }
+
    xml.writeStartElement( "spectrum" );
 
    // Each spectrum is written at its own wavelengths.
@@ -457,8 +984,13 @@ bool US_Buffer::writeToDisk( const QString& filename ) const
    return !xml.hasError() && file.flush() && file.error() == QFileDevice::NoError;
 }
 
-bool US_Buffer::readFromDB( IUS_DB2* db, const QString& bufID )
+bool US_Buffer::readFromDB( IUS_DB2* db, const QString& bufID, QString* error )
 {
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
+
    QStringList q( "get_buffer_info" );
    q << bufID;   // bufferID from list widget entry
 
@@ -490,7 +1022,9 @@ bool US_Buffer::readFromDB( IUS_DB2* db, const QString& bufID )
       loaded.manual = US_Util::bool_flag( db->value( 6 ).toString() );
 
    loaded.component.clear();
+   loaded.cosed_component.clear();
    loaded.componentIDs.clear();
+   loaded.cosed_componentIDs.clear();
    loaded.concentration.clear();
    q                   .clear();
 
@@ -522,6 +1056,39 @@ bool US_Buffer::readFromDB( IUS_DB2* db, const QString& bufID )
       loaded.component << bc;
    }
 
+   q.clear();
+   q << "get_cosed_components" << bufID;
+
+   db->query( q );
+   status = db->lastErrno();
+   if ( status != IUS_DB2::OK && status != IUS_DB2::NOROWS )
+   {
+      const QString dbError = db->lastError();
+      if ( error != nullptr )
+      {
+         *error = dbError;
+      }
+      qDebug() << "get_cosed_components error=" << status << dbError;
+      return false;
+   }
+
+   while ( db->next() )
+   {
+      loaded.cosed_componentIDs << db->value( 0 ).toString();
+   }
+
+   for ( const auto& cosed_componentID : std::as_const( loaded.cosed_componentIDs ) )
+   {
+      US_CosedComponent bc;
+      bc.componentID = cosed_componentID;
+      if ( !bc.getInfoFromDB( db, error ) )
+      {
+         qDebug() << "get_cosed_component_info failed for component" << bc.componentID;
+         return false;
+      }
+      loaded.cosed_component << bc;
+   }
+
    // A buffer without a stored profile has no extinction values.
    QString compType("Buffer");
    QString valType("molarExtinction");
@@ -538,6 +1105,40 @@ int US_Buffer::saveToDB( IUS_DB2* db, const QString private_buffer, QString* err
    {
       error->clear();
    }
+
+   QSet<QString> seenGuids;
+   QSet<QString> seenUpperNames;
+   QSet<QString> seenLowerNames;
+   for ( const US_CosedComponent& cc : std::as_const( cosed_component ) )
+   {
+      if ( !validateCosedNonNegative( cc, error ) )
+      {
+         return -4;
+      }
+      if ( seenGuids.contains( cc.GUID ) )
+      {
+         if ( error != nullptr )
+         {
+            *error = cc.GUID.isEmpty() ? QObject::tr( "Duplicate empty GUID among co-sedimenting components." )
+                                       : QObject::tr( "Duplicate co-sedimenting component GUID \"%1\"." ).arg( cc.GUID );
+         }
+         return -4;
+      }
+      seenGuids.insert( cc.GUID );
+
+      QSet<QString>& layerNames = cc.overlaying ? seenUpperNames : seenLowerNames;
+      if ( layerNames.contains( cc.name ) )
+      {
+         if ( error != nullptr )
+         {
+            *error = QObject::tr( "Duplicate co-sedimenting component \"%1\" in the %2 layer." )
+                        .arg( cc.name, cc.overlaying ? QObject::tr( "upper" ) : QObject::tr( "lower" ) );
+         }
+         return -4;
+      }
+      layerNames.insert( cc.name );
+   }
+
    int idBuffer = 0;
    QStringList q;
    q << "get_bufferID" << GUID;
@@ -587,11 +1188,24 @@ int US_Buffer::saveToDB( IUS_DB2* db, const QString private_buffer, QString* err
       qWarning() << "buffer transaction begin failed:" << transactionError;
       return -7;
    }
-   const bool    ownsTransaction = transaction.owns();
-   const QString previousID      = bufferID;
-   const auto    fail            = [&]( int code )
+   const bool                 ownsTransaction  = transaction.owns();
+   const QString              previousID       = bufferID;
+   const QStringList          previousCosedIDs = cosed_componentIDs;
+   QList<QPair<int, QString>> previousCosedComponentIDs;
+   previousCosedComponentIDs.reserve( cosed_component.size() );
+   for ( const US_CosedComponent& cc : std::as_const( cosed_component ) )
    {
-      bufferID = previousID;
+      previousCosedComponentIDs.append( { cc.id, cc.componentID } );
+   }
+   const auto fail = [&]( int code )
+   {
+      bufferID           = previousID;
+      cosed_componentIDs = previousCosedIDs;
+      for ( int i = 0; i < cosed_component.size() && i < previousCosedComponentIDs.size(); ++i )
+      {
+         cosed_component[i].id          = previousCosedComponentIDs[i].first;
+         cosed_component[i].componentID = previousCosedComponentIDs[i].second;
+      }
       if ( error != nullptr && error->isEmpty() )
       {
          *error = db->lastError();
@@ -689,7 +1303,29 @@ int US_Buffer::saveToDB( IUS_DB2* db, const QString private_buffer, QString* err
          return fail( -4 );
       }
    }
-   
+
+   qDebug() << "bufferID before adding cosed components called:" << bufferID;
+
+   QStringList savedCosedIDs;
+   savedCosedIDs.reserve( cosed_component.size() );
+   for ( US_CosedComponent& cc : cosed_component )
+   {
+      QString   cosedError;
+      const int IDcosed = cc.saveToDB( db, bufferID.toInt(), error != nullptr ? &cosedError : nullptr );
+
+      if ( IDcosed < 0 || db->lastErrno() != IUS_DB2::OK )
+      {
+         if ( error != nullptr && !cosedError.isEmpty() )
+         {
+            *error = cosedError;
+         }
+         qDebug() << "add_cosed_component id,result=" << cc.componentID << IDcosed << cosedError;
+         return fail( -4 );
+      }
+      savedCosedIDs << cc.componentID;
+   }
+   cosed_componentIDs = savedCosedIDs;
+
    qDebug() << "bufferID before putSpectrum() called: " << bufferID;
 
    QString compType("Buffer");
@@ -760,12 +1396,21 @@ int US_Buffer::saveToDB( IUS_DB2* db, const QString private_buffer, QString* err
 }
 
 
-bool US_Buffer::readFromDisk( const QString& filename ) 
+bool US_Buffer::readFromDisk( const QString& filename, QString* error )
 {
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
+
    QFile file( filename );
    
    if ( ! file.open( QIODevice::ReadOnly | QIODevice::Text) )
    {
+      if ( error != nullptr )
+      {
+         *error = QObject::tr( "Cannot open file for reading: %1" ).arg( filename );
+      }
        qDebug() << "Cannot open file for reading: " << filename;
        return false;
    }
@@ -786,7 +1431,12 @@ bool US_Buffer::readFromDisk( const QString& filename )
 
       if ( xml.isStartElement() && xml.name() == "buffer" && !found )
       {
-         loaded.readBuffer( xml );
+         if ( !loaded.readBuffer( xml, error ) )
+         {
+            file.close();
+            qDebug() << "Cannot read buffer from file: " << filename << "invalid buffer record";
+            return false;
+         }
          found = true;
       }
    }
@@ -795,7 +1445,12 @@ bool US_Buffer::readFromDisk( const QString& filename )
 
    if ( xml.hasError() || !found )
    {
-      qDebug() << "Cannot read buffer from file: " << filename << ( found ? xml.errorString() : QString( "no buffer element" ) );
+      const QString reason = found ? xml.errorString() : QObject::tr( "no buffer element" );
+      if ( error != nullptr )
+      {
+         *error = reason;
+      }
+      qDebug() << "Cannot read buffer from file: " << filename << reason;
       return false;
    }
 
@@ -810,7 +1465,7 @@ QString US_Buffer::get_filename(
       US_DataFiles::get_filename( path, guid, "B", "buffer", "guid", newFile );
 }
 
-void US_Buffer::readBuffer( QXmlStreamReader& xml )
+bool US_Buffer::readBuffer( QXmlStreamReader& xml, QString* error )
 {
    QXmlStreamAttributes a = xml.attributes();
 
@@ -824,7 +1479,10 @@ void US_Buffer::readBuffer( QXmlStreamReader& xml )
    manual          = US_Util::bool_flag( a.value( "manual" ).toString() );
 
    concentration.clear();
-   componentIDs .clear();
+   componentIDs.clear();
+   cosed_componentIDs.clear();
+   component.clear();
+   cosed_component.clear();
 
    while ( ! xml.atEnd() )
    {
@@ -835,13 +1493,26 @@ void US_Buffer::readBuffer( QXmlStreamReader& xml )
          QXmlStreamAttributes a = xml.attributes();
          concentration << a.value( "concentration" ).toString().toDouble();
          componentIDs  << a.value( "id"            ).toString();
-      } 
+      }
+
+      if ( xml.isStartElement() && xml.name() == "cosed_component" )
+      {
+         US_CosedComponent bc;
+         if ( !readCosedComponentXml( xml, bc, error ) )
+         {
+            return false;
+         }
+         cosed_component << bc;
+         cosed_componentIDs << bc.componentID;
+      }
 
       if ( xml.isStartElement()  &&  xml.name() == "spectrum" )
          readSpectrum( xml );
 
       xml.readNext();
    }
+
+   return true;
 }
 
 void US_Buffer::readSpectrum( QXmlStreamReader& xml )
@@ -941,6 +1612,86 @@ void US_Buffer::compositeCoeffs( double* d_coeff, double* v_coeff )
    d_coeff[ 5 ] *= ( 1.0e-6 / sumc4 );
 }
 
+bool US_Buffer::split_cosed_layers( const QList<US_CosedComponent>&   comps,
+                                    QMap<QString, US_CosedComponent>& upper_cosed,
+                                    QMap<QString, US_CosedComponent>& lower_cosed,
+                                    QMap<QString, US_CosedComponent>& equal_cosed,
+                                    QString*                          error )
+{
+   upper_cosed.clear();
+   lower_cosed.clear();
+   equal_cosed.clear();
+   if ( error != nullptr )
+   {
+      error->clear();
+   }
+
+   QMap<QString, US_CosedComponent> upper_in;
+   QMap<QString, US_CosedComponent> lower_in;
+   for ( const US_CosedComponent& cc : comps )
+   {
+      QMap<QString, US_CosedComponent>& layer = cc.overlaying ? upper_in : lower_in;
+      if ( layer.contains( cc.name ) )
+      {
+         if ( error != nullptr )
+         {
+            *error = QObject::tr( "Duplicate co-sedimenting component \"%1\" in the %2 layer." )
+                        .arg( cc.name, cc.overlaying ? QObject::tr( "upper" ) : QObject::tr( "lower" ) );
+         }
+         return false;
+      }
+      layer[cc.name] = cc;
+   }
+
+   for ( auto it = upper_in.constBegin(); it != upper_in.constEnd(); ++it )
+   {
+      if ( !lower_in.contains( it.key() ) )
+      {
+         US_CosedComponent cc    = it.value();
+         cc.overlaying           = true;
+         cc.concentration_offset = 0.0;
+         upper_cosed[it.key()]   = cc;
+      }
+   }
+
+   for ( auto it = lower_in.constBegin(); it != lower_in.constEnd(); ++it )
+   {
+      US_CosedComponent lo = it.value();
+      if ( !upper_in.contains( it.key() ) )
+      {
+         lo.overlaying           = false;
+         lo.concentration_offset = 0.0;
+         lower_cosed[it.key()]   = lo;
+         continue;
+      }
+
+      US_CosedComponent up = upper_in.value( it.key() );
+      if ( fuzzyEqualConc( up.conc, lo.conc ) )
+      {
+         US_CosedComponent eq    = ( has_increment( up ) && !has_increment( lo ) ) ? up : lo;
+         eq.overlaying           = false;
+         eq.concentration_offset = 0.0;
+         equal_cosed[it.key()]   = eq;
+      }
+      else if ( up.conc > lo.conc )
+      {
+         up.overlaying           = true;
+         up.concentration_offset = lo.conc;
+         up.conc                 = up.conc - lo.conc;
+         upper_cosed[it.key()]   = up;
+      }
+      else
+      {
+         lo.overlaying           = false;
+         lo.concentration_offset = up.conc;
+         lo.conc                 = lo.conc - up.conc;
+         lower_cosed[it.key()]   = lo;
+      }
+   }
+
+   return true;
+}
+
 void US_Buffer::dumpBuffer( void ) const
 {
    qDebug() << "person         " << person;
@@ -959,5 +1710,10 @@ void US_Buffer::dumpBuffer( void ) const
    for ( int i = 0; i < component.size(); i++ )
    {
       qDebug() << component[ i ].name << concentration[ i ] << componentIDs[ i ];
+   }
+   qDebug() << "Cosed Components" << cosed_component.size();
+   for ( const US_CosedComponent& cc : cosed_component )
+   {
+      qDebug() << cc.name << cc.conc << cc.overlaying << cc.componentID;
    }
 };
