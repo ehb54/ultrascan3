@@ -4953,7 +4953,7 @@ void US_eSignaturesGMP::esign_report( void )
      QMessageBox::warning( this, tr( "Signing unavailable" ), tr( "The sign-in provider did not confirm this signature." ) );
      return;
   }
-  request.confirmedAt   = QDateTime::currentDateTimeUtc().toString( Qt::ISODate );
+  request.confirmedAt = QDateTime::currentDateTimeUtc().toString( Qt::ISODate );
 
   US_GmpSignResult result = sign_with_library( signer, request );
   // Busy, failed and unknown outcomes are retried with the same operation ID,
