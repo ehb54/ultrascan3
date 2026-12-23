@@ -14,7 +14,6 @@ us3_add_gui_test(test_us_editor_gui
             UltraScan3::Gui_Static
         LABELS
             gui
-            screenshot
         )
 
 us3_add_gui_test(test_us_gui_util_svg

@@ -68,11 +68,11 @@ illustrates the manual, so it only has to be set up once.
    that no other test uses:
 
    ```cpp
-   US3_SCREENSHOT( &window, "editor" );
+   US3_SCREENSHOT( &window, "calibration-history" );
    ```
 
 3. Add `screenshot` to the test's `LABELS`.
-4. Take the approved picture with the image that CI uses, then look at it and commit it:
+4. Take the picture, look at it and commit it:
 
    ```bash
    scripts/screenshots.sh update build-docker
@@ -81,14 +81,21 @@ illustrates the manual, so it only has to be set up once.
 5. To show it in the manual:
 
    ```rst
-   .. image:: _static/images/screens/editor.png
+   .. image:: _static/images/screens/calibration-history.png
    ```
 
 `scripts/screenshots.sh check build-docker` takes every picture again and fails if one differs from
 its approved picture. The new pictures are in `build-docker/screenshots`. If the change is intended,
 run `update` and commit the new picture with the code that changed the window.
 
-An ordinary test run draws each window but saves and compares nothing.
+An ordinary test run, including the one on a pull request, draws each window but saves and compares
+nothing. Refresh the manual's pictures before a release, all on one Linux system since fonts
+differ. A changed picture is not a failure, because fonts and Qt updates change them too. Test facts, such as a value or whether text
+fits, with an ordinary assertion.
+
+Put all windows of one program in one test program, since each test program has to be linked.
+Take a picture only for the manual or for a window whose layout matters. A new picture replaces the
+old one, so there is one file for each window.
 
 ### Test Structure
 Tests use Google Test with Qt5 integration through QtTestBase. Create test files in subdirectories and they'll be automatically discovered by CMake.

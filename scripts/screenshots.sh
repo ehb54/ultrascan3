@@ -6,7 +6,7 @@
 #   check    take every picture and fail if one differs from its approved picture
 #
 # The approved pictures are in doc/manual/source/_static/images/screens, where manual pages use them.
-# Take them with the image that CI uses, since fonts differ between systems. See test/README.
+# Take all of them on one Linux system before a release, since fonts differ. See test/README.
 set -euo pipefail
 usage() { sed -n '2,10p' "$0"; exit 2; }
 [ $# -ge 2 ] || usage
