@@ -45,6 +45,7 @@ class US_Astfem_Sim : public US_Widgets
    private:
       bool           stopFlag;            //!< Flag to stop the simulation
       bool           sim_failed;          //!< Set when start_simulation() could not produce data
+      bool           save_reported = false; //!< Set when save_xla() already told the user a save failed
       bool           movieFlag;           //!< Flag to show a movie during simulation
       bool           save_movie;          //!< Flag to save the generated frames
       bool           time_correctionFlag; //!< Flag to apply time correction - Currently not implemented/connected
@@ -75,9 +76,20 @@ class US_Astfem_Sim : public US_Widgets
       QVector<QString>           ref_raw_guids; //!< RI: reference dataset raw GUID per speed step, set by save_xla
       QVector<double>            sample_max;    //!< RI: largest sample intensity per speed step, for its edit file
       QVector<double>            ref_max;       //!< RI: largest reference intensity per speed step, for its edit file
-      bool noise_to_composite = true;     //!< Apply ASTFEM noise to the composite before splitting by speed
+      bool                       noise_to_composite   = true;  //!< Apply ASTFEM noise to the composite before splitting by speed
+      bool                       astfvm_auto_selected = false; //!< True when ASTFVM was auto-selected by model or buffer settings
+      struct SavedClipMeta
+      {
+            bool   clipped          = false;
+            double clip_threshold   = 0.0;
+            double saved_max_radius = 0.0;
+            double min_d            = 0.0;
+            double max_d            = 0.0;
+      };
+      QVector<SavedClipMeta>  saved_clip_meta; //!< Per-step clip/range metadata captured by save_xla
       QString                 guid_seed;  //!< Seed for reproducible GUIDs, from --guid-seed; empty mints random ones
       QString                 edit_stamp; //!< Fixed yyMMddhhmm for the edit filename, from --edit-timestamp; empty uses the clock
+      friend class US_AstfemCosedGuiTest;
 
       QCheckBox*     ck_movie;            //!< Pointer to QCheckbox for movie display
       QCheckBox*     ck_savemovie;        //!< Pointer to QCheckbox for saving movie frames
@@ -97,6 +109,7 @@ class US_Astfem_Sim : public US_Widgets
 
       QLCDNumber*    lcd_time;            //!< Pointer to time lcd
       QLCDNumber*    lcd_speed;           //!< Pointer to speed lcd
+      QLCDNumber*                      lcd_scan;            //!< Pointer to scan lcd
       QLCDNumber*    lcd_component;       //!< Pointer to component lcd
       QProgressBar*  progress;            //!< Pointer to progress bar
 
@@ -112,9 +125,10 @@ class US_Astfem_Sim : public US_Widgets
       int            progress_value;      //!< Current progress value
       int            progress_maximum;    //!< Progress maximum value
 
-      US_Astfem_RSA*          astfem;     //!< Pointer to the astfem simulation engine
-      US_LammAstfvm*          astfvm;     //!< Pointer to the astfvm simulation engine
-      US_Model                system;     //!< Model object
+      US_Astfem_RSA*                   astfem;       //!< Pointer to the astfem simulation engine
+      US_LammAstfvm*                   astfvm;       //!< Pointer to the astfvm simulation engine
+      US_Model                         system;       //!< Model object (20,W reference space)
+      US_Model                         astfvm_model; //!< Solver-scoped model copy for ASTFVM (lives for astfvm lifetime)
       US_Buffer               buffer;     //!< Buffer object
       US_Rotor::Rotor         rotor;      //!< Rotor object
       US_Rotor::RotorCalibration rotor_calibration; //!< Rotor calibration object
