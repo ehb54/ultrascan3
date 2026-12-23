@@ -1591,10 +1591,18 @@ double US_MPI_Analysis::alpha_scan()
          sim_vals.alpha     = calpha;
          sim_vals.zsolutes  = mrec.isolutes;
 
-         US_SolveSim* solvesim = new US_SolveSim( data_sets, 0, false );
+         US_SolveSim*                       solvesim  = new US_SolveSim( data_sets, 0, false );
+         const int                          bfg_index = bfg_index_for( current_dataset );
+         US_Math_BF::Band_Forming_Gradient* bfg       = ( bfg_index >= 0 ) ? &data_sets_bfgs[bfg_index] : nullptr;
+         US_LammAstfvm::CosedData*          csD       = cosed_data_for( current_dataset, datasets_to_process );
 
-         solvesim->calc_residuals( current_dataset, datasets_to_process,
-               sim_vals, true, &sv_nnls_a, &sv_nnls_b );
+         solvesim->calc_residuals(
+            current_dataset, datasets_to_process, sim_vals, true, &sv_nnls_a, &sv_nnls_b, nullptr, bfg, csD );
+         if ( solvesim->solve_failed() )
+         {
+            abort( "ASTFVM simulation failed during PCSA alpha scan (check buffer components, band_volume, centerpiece geometry, "
+                   "and model associations)" );
+         }
 
          v_vari             = sim_vals.variance;
          v_xnsq             = sim_vals.xnormsq;
