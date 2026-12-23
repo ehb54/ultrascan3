@@ -22,8 +22,10 @@
 #include "us_settings.h"
 #include "us_tmst_plot.h"
 #include "us_util.h"
+#include "us_widgets_dialog.h"
 #include "us_xpn_export.h"
 #include <QApplication>
+#include <QVBoxLayout>
 #include <QtSql>
 #include <qwt_scale_div.h>
 
@@ -4895,20 +4897,64 @@ void US_XpnDataViewer::connect_ranges( bool conn )
 }
 
 // Export data for automated processing.
+static bool retryCalibrationDialog( QWidget* parent, const QString& error )
+{
+   US_WidgetsDialog dialog( parent );
+   dialog.setWindowTitle( QObject::tr( "Optima export" ) );
+   QGridLayout layout( &dialog );
+   layout.setSpacing( 2 );
+   layout.addWidget( dialog.us_banner( QObject::tr( "Export Stopped" ) ), 0, 0, 1, 2 );
+   auto* reason = dialog.us_label( error );
+   reason->setTextFormat( Qt::PlainText );
+   reason->setWordWrap( true );
+   layout.addWidget( reason, 1, 0, 1, 2 );
+   layout.addWidget( dialog.us_textlabel( QObject::tr( "The run is saved. Retry after fixing the calibration problem,\n"
+                                                       "or return to Manage Optima Runs and reopen it later." ),
+                                          -1,
+                                          QFont::Normal ),
+                     2,
+                     0,
+                     1,
+                     2 );
+   auto* retry  = dialog.us_pushbutton( QObject::tr( "Retry Export" ) );
+   auto* manage = dialog.us_pushbutton( QObject::tr( "Manage Optima Runs" ) );
+   retry->setObjectName( "retryExport" );
+   layout.addWidget( retry, 3, 0 );
+   layout.addWidget( manage, 3, 1 );
+   layout.setColumnStretch( 0, 1 );
+   layout.setColumnStretch( 1, 1 );
+   QObject::connect( retry, &QPushButton::clicked, &dialog, &QDialog::accept );
+   QObject::connect( manage, &QPushButton::clicked, &dialog, &QDialog::reject );
+   return dialog.exec() == QDialog::Accepted;
+}
+
 bool US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
 {
    inExport = true;
+   return us_xpn_retry_export(
+      [&]( QString& error )
+      {
+         tmstampOK = true;
+         return tryExportAuto( tmstampOK, error );
+      },
+      [&]( const QString& error ) { return retryCalibrationDialog( this, error ); },
+      [&]
+      {
+         inExport = false;
+         reset_auto();
+         emit aborted_back_to_initAutoflow();
+      } );
+}
 
+bool US_XpnDataViewer::tryExportAuto( bool& tmstampOK, QString& profileError )
+{
    const int noptsy = cb_optsys->count();
    QVector<int> optics;
    for ( int osx = 0; osx < noptsy; ++osx ) optics << osx;
 
-   QString             profileError;
    US_ChromaticHistory history;
    if ( !exportCalibration( history, profileError ) )
    {
-      QMessageBox::critical( this, tr( "Chromatic correction stopped export" ), profileError );
-      inExport = false;
       return false;
    }
    const auto result =
@@ -4948,15 +4994,12 @@ bool US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
 
    if ( !profileError.isEmpty() )
    {
-      inExport = false;
-      QMessageBox::critical( this, tr( "Chromatic correction stopped export" ), profileError );
       return false;
    }
    qApp->processEvents();
+   inExport = false;
    return true;
 }
-   
-
 
 
 // Slot to export to openAUC
@@ -4968,7 +5011,7 @@ void US_XpnDataViewer::export_auc()
                tr( "This operation will overwrite all data currently in"
                    "the same directory where these data were loaded from. Proceed? " ),
                QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel );
-      if ( status != QMessageBox::Ok )
+      if ( !us_xpn_overwrite_confirmed( status ) )
       {
          return;
       }
@@ -5633,7 +5676,7 @@ DbgLv(1) << "sCM: mcolors count" << mcknt;
 // Resolve the profile once for the whole raw run, including mixed optics.
 bool US_XpnDataViewer::exportCalibration( US_ChromaticHistory& history, QString& error )
 {
-   if ( !isRaw || ( cb_optsys->count() == 1 && runType == "IP" ) )
+   if ( !isRaw || ( cb_optsys->count() == 1 && ( runType == "IP" || runType == "WI" ) ) )
    {
       return true;
    }
