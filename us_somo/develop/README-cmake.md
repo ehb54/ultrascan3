@@ -70,6 +70,33 @@ To run the programs, source `qt5env` first. On macOS they find the Qwt
 framework through its `DYLD_FRAMEWORK_PATH`; on Windows put `$QTDIR/bin` and
 `$QWTDIR/lib` on `PATH`.
 
+## Compiling GRPY too
+
+SOMO runs GRPY as a separate program. The build normally copies the one in
+`us_somo/add_to_bin`, which has to run on any machine. To compile it for your
+own machine instead, clone its sources and name the directory when you
+configure:
+
+    git clone https://github.com/ehb54/grpy-cpp.git ~/src/grpy-cpp
+    cmake --preset qt5 -DSOMO_GRPY_SOURCE_DIR=$HOME/src/grpy-cpp
+    cmake --build --preset qt5 -j 8
+
+GRPY is then built along with SOMO, using SOMO's copy of Eigen, and placed next
+to the programs under the name SOMO looks for. `--target grpy` builds it alone.
+
+It is optimized for the processor of the machine doing the build, so the result
+may not run on another one. Use `-DSOMO_GRPY_NATIVE=OFF` for anything you will
+distribute. On Windows it is always built portable.
+
+To go back to the supplied program, configure with `-DSOMO_GRPY_SOURCE_DIR=`.
+
+With qmake, build GRPY on its own (`-DGRPY_NATIVE=ON`, see its README) and copy
+the program over the one in `us_somo/bin` (`us_somo/bin64` on Linux).
+
+GRPY is under the GPLv3 and SOMO under the LGPLv3. Building the two together is
+fine because GRPY remains a program of its own; do not link it into
+`libus_somo`.
+
 ## VS Code and Qt Creator
 
 Both read `CMakePresets.json`. Open `us_somo/develop` as the project folder
