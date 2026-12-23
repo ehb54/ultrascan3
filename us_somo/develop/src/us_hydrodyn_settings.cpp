@@ -1414,6 +1414,7 @@ void US_Hydrodyn::write_config(const QString& fname)
       parameters[ "hydro.mass" ] = QString( "%1" ).arg( hydro.mass );
       parameters[ "hydro.bead_inclusion" ] = QString( "%1" ).arg( hydro.bead_inclusion );
       parameters[ "hydro.grpy_bead_inclusion" ] = QString( "%1" ).arg( hydro.grpy_bead_inclusion );
+      parameters[ "hydro.grpy_reduced" ] = QString( "%1" ).arg( hydro.grpy_reduced );
       parameters[ "hydro.grpy_single" ] = QString( "%1" ).arg( hydro.grpy_single );
       parameters[ "hydro.grpy_shell" ] = QString( "%1" ).arg( hydro.grpy_shell );
       parameters[ "hydro.grpy_shell_tol" ] = QString( "%1" ).arg( hydro.grpy_shell_tol );
@@ -1935,6 +1936,9 @@ bool US_Hydrodyn::load_config_json ( QString &json )
    if ( parameters.count( "hydro.mass" ) ) hydro.mass = parameters[ "hydro.mass" ].toDouble();
    if ( parameters.count( "hydro.bead_inclusion" ) ) hydro.bead_inclusion = parameters[ "hydro.bead_inclusion" ] == "1";
    if ( parameters.count( "hydro.grpy_bead_inclusion" ) ) hydro.grpy_bead_inclusion = parameters[ "hydro.grpy_bead_inclusion" ] == "1";
+   if ( parameters.count( "hydro.grpy_reduced" ) ) {
+      hydro.grpy_reduced = parameters[ "hydro.grpy_reduced" ] == "1";
+   }
    if ( parameters.count( "hydro.grpy_single" ) ) {
       hydro.grpy_single = parameters[ "hydro.grpy_single" ] == "1";
    }
@@ -2968,6 +2972,7 @@ void US_Hydrodyn::hard_coded_defaults()
    hydro.mass                                               = 0.0;                  // mass correction
    hydro.bead_inclusion                                     = false;      // false: exclude hidden beads; true: use all beads
    hydro.grpy_bead_inclusion                                = false;      // false: exclude hidden beads; true: use all beads
+   hydro.grpy_reduced                                       = false;      // false: exact solver (default); true: reduced solver (large systems)
    hydro.grpy_single                                        = false;      // false: double precision (default); true: single/float (large systems)
    hydro.grpy_shell                                         = false;      // false: off (default); true: shell reduction with a convergence check
    hydro.grpy_shell_tol                                     = 0.005;      // 0.5% required of every requested observable
@@ -4019,6 +4024,11 @@ QString US_Hydrodyn::default_differences_hydro()
    {
       str += QString(base + "Inclusion of Buried Beads in Hydrodynamic Calculations: %1\n")
          .arg(hydro.bead_inclusion ? "Include" : "Exclude");
+   }
+   if ( hydro.grpy_reduced != default_hydro.grpy_reduced )
+   {
+      str += QString(base + "GRPY solver: %1\n")
+         .arg(hydro.grpy_reduced ? "Reduced (for large systems)" : "Exact (default)");
    }
    if ( hydro.grpy_single != default_hydro.grpy_single )
    {

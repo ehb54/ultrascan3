@@ -51,6 +51,8 @@ struct Options {
    bool        single = false;            // single-precision storage/factor: half the memory
    int         tile   = 256;
    std::string ooc_dir;                   // "" = in core; else spill the tiled matrix here
+   int         reduced = 0;               // 0 = exact solver; 1 = reduced solver; 2 = the same,
+                                          // closer to exact. The other three do not apply to it
 };
 
 // What a solve returns. `report` is the GRPY report text verbatim, which is what SOMO

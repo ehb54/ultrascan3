@@ -45,6 +45,7 @@ struct hydro_options
    double mass;               // mass correction
    bool bead_inclusion;         // false: exclude hidden beads; true: use all beads
    bool grpy_bead_inclusion;    // false: exclude hidden beads; true: use all beads
+   bool grpy_reduced;           // false: exact solver (default); true: reduced solver (for large systems)
    bool grpy_single;            // false: double precision (default); true: single/float (for large systems)
    // Shell reduction (issue 984): run exact GRPY on a solvent-exposed subset of beads,
    // with a convergence ladder that reports the error it introduced. Off by default so
@@ -134,6 +135,7 @@ class US_EXTERN US_Hydrodyn_Hydro : public QFrame
       QGroupBox *bg_overlap;
       QGroupBox *bg_bead_inclusion;
       QGroupBox *bg_grpy_bead_inclusion;
+      QGroupBox *bg_grpy_solver;
       QGroupBox *bg_grpy_precision;
       QGroupBox *bg_grpy_shell;
 
@@ -169,6 +171,8 @@ class US_EXTERN US_Hydrodyn_Hydro : public QFrame
       QRadioButton *rb_inclusion;
       QRadioButton *rb_grpy_exclusion;
       QRadioButton *rb_grpy_inclusion;
+      QRadioButton *rb_grpy_exact;
+      QRadioButton *rb_grpy_reduced;
       QRadioButton *rb_grpy_double;
       QRadioButton *rb_grpy_float;
       QRadioButton *rb_grpy_shell_off;
@@ -226,6 +230,7 @@ class US_EXTERN US_Hydrodyn_Hydro : public QFrame
       void select_bead_inclusion(int);
       void select_grpy_bead_inclusion();
       void select_grpy_bead_inclusion(int);
+      void select_grpy_solver();
       void select_grpy_precision();
       void select_grpy_precision(int);
       void select_grpy_shell();

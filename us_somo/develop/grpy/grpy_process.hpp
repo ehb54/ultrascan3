@@ -115,6 +115,38 @@ inline void parse_report( const QString& report, Results& r ) {
    r.report = report.toStdString();
 }
 
+// Whether a report came from the reduced solver. The program states it, and falls back to
+// the exact solver by itself on models too small to gain from reduction, so this is what a
+// result must be labelled from -- not from what was asked for.
+inline bool report_is_reduced( const QString& report ) {
+   return report.contains( "Reduced solver:" );
+}
+
+// Whether this GRPY program includes the reduced solver.
+//
+// This has to be asked before a run. A program without it ignores GRPY_REDUCED and solves
+// exactly, so a large model would skip the exact solver's memory check and then be given to
+// the exact solver. A program that predates --features takes it for the name of an input
+// file and fails, which reads as "no".
+inline bool program_has_reduced_solver( const QString& program ) {
+   if ( !QFileInfo( program ).isExecutable() ) {
+      return false;
+   }
+   QProcess proc;
+   proc.start( program, QStringList() << "--features", QIODevice::ReadOnly );
+   if ( !proc.waitForFinished( 5000 ) ) {
+      proc.kill();
+      proc.waitForFinished( 1000 );
+      return false;
+   }
+   if ( proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0 ) {
+      return false;
+   }
+   const QStringList features = QString::fromLocal8Bit( proc.readAllStandardOutput() )
+      .split( QRegularExpression( "\\s+" ), Qt::SkipEmptyParts );
+   return features.contains( "reduced-solver" );
+}
+
 // Split a chunk of the program's stdout into progress records and report text. The banner
 // is carriage-return separated and overwrites itself in a terminal; the report is the part
 // that is not a banner record.
@@ -271,6 +303,7 @@ public:
       bool    single     = false;                 // -> GRPY_SINGLE
       QString ooc_dir;                            // -> GRPY_OOC
       int     threads    = 0;                     // -> GRPY_THREADS (0 = the program decides)
+      int     reduced    = 0;                     // -> GRPY_REDUCED (0 = the exact solver)
    };
 
    ProcessSolver( const Config& cfg, std::function<bool()> should_stop = {} )
@@ -381,6 +414,13 @@ private:
       }
       if ( cfg_.threads > 0 ) {
          env.insert( "GRPY_THREADS", QString::number( cfg_.threads ) );
+      }
+      // Always set or cleared, never inherited: a GRPY_REDUCED left in the environment would
+      // otherwise change the solver behind a run that has settled on the exact one.
+      if ( cfg_.reduced > 0 ) {
+         env.insert( "GRPY_REDUCED", QString::number( cfg_.reduced ) );
+      } else {
+         env.remove( "GRPY_REDUCED" );
       }
       // Ask for the high-precision report. The program's default report is the Fortran's
       // own ES11.3 -- four significant figures -- which is right for a drop-in replacement

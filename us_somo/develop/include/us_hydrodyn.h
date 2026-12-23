@@ -345,6 +345,9 @@ class US_EXTERN US_Hydrodyn : public QFrame
       int grpy_used_beads_count( const vector < PDB_atom > & use_model );
       int grpy_used_beads_count( const vector < PDB_atom * > use_model );
 
+      // whether the installed GRPY program includes the reduced solver
+      bool grpy_has_reduced_solver();
+
       int total_beads_count( const vector < PDB_atom > & use_model );
       // protons at pH
       double protons_at_pH( double pH, const struct PDB_model & model );
@@ -1054,6 +1057,9 @@ class US_EXTERN US_Hydrodyn : public QFrame
       // line, so the radius inherits the unreliability. The values remain in the on-disk
       // report, annotated, for the record.
       bool                                  grpy_viscosity_unreliable;
+      // The solver this run uses: 0 exact, 1 or 2 reduced. Settled once, before the memory
+      // check, because the check depends on it and may itself change it.
+      int                                   grpy_run_reduced;
       QMap < QString, double >              grpy_addl_param;
       int                                   grpy_last_used_beads;
       // File-name suffix for the GRPY settings that change the answer (empty for

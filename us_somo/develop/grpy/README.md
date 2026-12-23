@@ -45,7 +45,13 @@ a drop-in for the Fortran GRPY it replaces:
 - a non-zero exit is a failure, and its stderr is the message.
 
 Everything added since the Fortran is an environment variable — `GRPY_SINGLE`, `GRPY_OOC`,
-`GRPY_THREADS`, `GRPY_HP` — so the command line stays the published one.
+`GRPY_THREADS`, `GRPY_HP`, `GRPY_REDUCED` — so the command line stays the published one.
+
+The exception is `GRPY --features`, which lists what a build has beyond the Fortran. SOMO asks
+before it uses the reduced solver, because a program without it ignores `GRPY_REDUCED` and
+solves exactly: a model too large for the exact solver would then get past the memory check.
+Afterwards SOMO records the solver from the report, not from the request, since the program
+solves small models exactly either way.
 
 ## Tests
 
@@ -56,8 +62,8 @@ Everything added since the Fortran is an environment variable — `GRPY_SINGLE`,
 `test_shell` drives the ladder with an analytic model whose exact answer is known, so the
 reported error bar can be checked for actually bounding the true error. `test_process`
 drives `ProcessSolver` with a fake GRPY program that replays a real golden report and the
-real progress banner, covering parsing, progress, a non-zero exit, a missing program and a
-mid-solve stop.
+real progress banner, covering parsing, progress, the choice of solver, a non-zero exit, a
+missing program and a mid-solve stop.
 
 The solver's own numerical validation — golden comparison against the original Fortran —
 lives with the solver, in `grpy-cpp`.

@@ -470,6 +470,46 @@ void US_Hydrodyn_Hydro::setupGUI()
       rb_grpy_inclusion->setChecked(true);
    }
 
+   bg_grpy_solver = new QGroupBox( us_tr( "GRPY Solver:" ) );
+
+   rb_grpy_exact = new QRadioButton();
+   rb_grpy_exact->setText(us_tr(" Exact (default) "));
+   rb_grpy_exact->setEnabled(true);
+   rb_grpy_exact->setFont(QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize));
+   rb_grpy_exact->setPalette( PALET_NORMAL );
+   AUTFBACK( rb_grpy_exact );
+   connect(rb_grpy_exact, SIGNAL(clicked()), this, SLOT(select_grpy_solver()));
+
+   rb_grpy_reduced = new QRadioButton();
+   rb_grpy_reduced->setText(us_tr(" Reduced (for large systems) "));
+   rb_grpy_reduced->setFont(QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize));
+   rb_grpy_reduced->setPalette( PALET_NORMAL );
+   AUTFBACK( rb_grpy_reduced );
+   connect(rb_grpy_reduced, SIGNAL(clicked()), this, SLOT(select_grpy_solver()));
+
+   // The reduced solver is part of the GRPY program, and not every GRPY program has it.
+   if ( ((US_Hydrodyn *)us_hydrodyn)->grpy_has_reduced_solver() ) {
+      rb_grpy_reduced->setToolTip(us_tr("Uses every bead, and closely approximates the exact result<br>"
+                                        "in much less time and memory.<br>"
+                                        "Numerical precision and shell reduction do not apply to it."));
+   } else {
+      rb_grpy_reduced->setEnabled(false);
+      rb_grpy_reduced->setToolTip(us_tr("The installed GRPY program does not include the reduced solver."));
+   }
+
+   {
+      QHBoxLayout * bl = new QHBoxLayout; bl->setContentsMargins( 0, 0, 0, 0 ); bl->setSpacing( 0 );
+      bl->addWidget( rb_grpy_exact );
+      bl->addWidget( rb_grpy_reduced );
+      bg_grpy_solver->setLayout( bl );
+   }
+
+   if ( !(*hydro).grpy_reduced ) {
+      rb_grpy_exact->setChecked(true);
+   } else {
+      rb_grpy_reduced->setChecked(true);
+   }
+
    bg_grpy_precision = new QGroupBox( us_tr( "GRPY Numerical Precision:" ) );
 
    rb_grpy_double = new QRadioButton();
@@ -601,6 +641,10 @@ void US_Hydrodyn_Hydro::setupGUI()
       rb_grpy_shell_on->setChecked(true);
    }
 
+   // Both belong to the exact solver. They keep their settings while greyed out.
+   bg_grpy_precision->setEnabled( !(*hydro).grpy_reduced );
+   bg_grpy_shell    ->setEnabled( !(*hydro).grpy_reduced );
+
 
    bg_buried = new QGroupBox( "Include Buried Beads in Volume Correction for Calculation of (for SMI):" );
 
@@ -727,6 +771,8 @@ void US_Hydrodyn_Hydro::setupGUI()
    background->addWidget( bg_bead_inclusion , j , 0 , 1 + ( j+2 ) - ( j ) , 1 + ( 1 ) - ( 0 ) );
    j+=3;
    background->addWidget( bg_grpy_bead_inclusion , j , 0 , 1 + ( j+2 ) - ( j ) , 1 + ( 1 ) - ( 0 ) );
+   j+=3;
+   background->addWidget( bg_grpy_solver , j , 0 , 1 + ( j+2 ) - ( j ) , 1 + ( 1 ) - ( 0 ) );
    j+=3;
    background->addWidget( bg_grpy_precision , j , 0 , 1 + ( j+2 ) - ( j ) , 1 + ( 1 ) - ( 0 ) );
    j+=3;
@@ -886,6 +932,14 @@ void US_Hydrodyn_Hydro::select_grpy_bead_inclusion() {
 void US_Hydrodyn_Hydro::select_grpy_bead_inclusion(int val)
 {
    (*hydro).grpy_bead_inclusion = val;
+   ((US_Hydrodyn *)us_hydrodyn)->display_default_differences();
+}
+
+void US_Hydrodyn_Hydro::select_grpy_solver()
+{
+   (*hydro).grpy_reduced = rb_grpy_reduced->isChecked();
+   bg_grpy_precision->setEnabled( !(*hydro).grpy_reduced );
+   bg_grpy_shell    ->setEnabled( !(*hydro).grpy_reduced );
    ((US_Hydrodyn *)us_hydrodyn)->display_default_differences();
 }
 
