@@ -4,6 +4,9 @@
 #include "us_notify.h"
 #include "us_settings.h"
 
+#include <QSignalBlocker>
+#include <cmath>
+
 //!< level-conditioned debug print
 #define DbgLv(a) if(dbg_level>=a)qDebug()
 
@@ -206,6 +209,16 @@ US_SimParamsGui::US_SimParamsGui(
    connect( cmb_mesh, qOverload< int >( &QComboBox::activated ), 
                       this, &US_SimParamsGui::update_mesh );
 
+   // Moving Grid Combo Box
+   cmb_moving = us_comboBox();
+   cmb_moving->setMaxVisibleItems( 5 );
+   cmb_moving->addItem( "Constant Time Grid (Claverie/Acceleration)" );
+   cmb_moving->addItem( "Moving Time Grid (ASTFEM/Moving Hat)" );
+   cmb_moving->setCurrentIndex( (int) simparams.gridType );
+   connect( cmb_moving, qOverload<int>( &QComboBox::activated ), this, &US_SimParamsGui::update_moving );
+
+   main->addWidget( cmb_moving, row++, 0, 1, 4 );
+
    // Right Column
    row = 1;
    // Centerpiece
@@ -228,15 +241,28 @@ US_SimParamsGui::US_SimParamsGui(
          + QString( QChar( 181 ) ) + "l):" );
    main->addWidget( lb_lamella, row, 4, 1, 3 );
 
-   cnt_lamella = us_counter( 3, 1, 20, 15 );
+   cnt_lamella = us_counter( 3, 1, 20, simparams.band_forming ? simparams.band_volume * 1000.0 : 15.0 );
    cnt_lamella->setSingleStep    ( 0.1 );
    cnt_lamella->setIncSteps( QwtCounter::Button1,   1 );
    cnt_lamella->setIncSteps( QwtCounter::Button2,  10 );
-   cnt_lamella->setEnabled( false );
+   cnt_lamella->setEnabled( simparams.band_forming );
 
    main->addWidget( cnt_lamella, row++, 7, 1, 1 );
    connect( cnt_lamella, &QwtCounter::valueChanged, 
                          this, &US_SimParamsGui::update_lamella );
+
+   // Cell angle
+   QLabel* lb_angle = us_label( tr( "Cell Angle (deg):" ) );
+   main->addWidget( lb_angle, row, 4, 1, 3 );
+
+   cnt_angle = us_counter( 3, 0.0, 45.0, simparams.cp_angle );
+   cnt_angle->setSingleStep( 0.1 );
+   cnt_angle->setIncSteps( QwtCounter::Button1, 1 );
+   cnt_angle->setIncSteps( QwtCounter::Button2, 5 );
+   cnt_angle->setEnabled( true );
+
+   main->addWidget( cnt_angle, row++, 7, 1, 1 );
+   connect( cnt_angle, &QwtCounter::valueChanged, this, &US_SimParamsGui::update_cell_angle );
 
    // Meniscus position 
    QLabel* lb_meniscus = us_label( tr( "Meniscus Position (cm):" ) );
@@ -379,17 +405,6 @@ US_SimParamsGui::US_SimParamsGui(
    connect( cnt_temperature, &QwtCounter::valueChanged,
                              this, &US_SimParamsGui::update_temp );
 
-   // Moving Grid Combo Box
-   cmb_moving = us_comboBox();
-   cmb_moving->setMaxVisibleItems( 5 );
-   cmb_moving->addItem( "Constant Time Grid (Claverie/Acceleration)" );
-   cmb_moving->addItem( "Moving Time Grid (ASTFEM/Moving Hat)" );
-   cmb_moving->setCurrentIndex( (int)simparams.gridType );
-   connect( cmb_moving, qOverload< int >( &QComboBox::activated ), 
-                        this, &US_SimParamsGui::update_moving );
-   
-   main->addWidget( cmb_moving, row++, 4, 1, 4 );
-
    // Status box
    le_status       = us_lineedit();
    us_setReadOnly( le_status, true );
@@ -427,29 +442,32 @@ US_SimParamsGui::US_SimParamsGui(
 }
 
 bool US_SimParamsGui::load_params( const QString& load_init, US_SimulationParameters& params ) {
-   bool loaded = false;
+   bool                    loaded_ok = false;
 
    // Save rotor parameters as they are upon entry
    QString sv_rcal   = params.rotorCalID;
    double sv_rcoef1  = params.rotorcoeffs[ 0 ];
    double sv_rcoef2  = params.rotorcoeffs[ 1 ];
 
-   if ( params.load_simparms( load_init ) == 0 )
+   US_SimulationParameters loaded = params;
+   if ( loaded.load_simparms( load_init ) == 0 )
    {
       // Override loaded rotor parameters with the settings at entry
-      params.rotorCalID       = sv_rcal;
-      params.rotorcoeffs[ 0 ] = sv_rcoef1;
-      params.rotorcoeffs[ 1 ] = sv_rcoef2;
-      loaded = true;
-      for ( int jj = 0; jj < params.speed_step.count(); jj++ )
+      loaded.rotorCalID     = sv_rcal;
+      loaded.rotorcoeffs[0] = sv_rcoef1;
+      loaded.rotorcoeffs[1] = sv_rcoef2;
+      loaded_ok             = true;
+      for ( int jj = 0; jj < loaded.speed_step.count(); jj++ )
       {
-         US_SimulationParameters::SpeedProfile* ss   = &params.speed_step[ jj ];
+         US_SimulationParameters::SpeedProfile* ss = &loaded.speed_step[jj];
          ss->avg_speed  = (double)ss->rotorspeed;
          ss->set_speed  = ss->rotorspeed;
       }
+      params    = loaded;
       simparams = params;
+      backup_parms();
    }
-   return loaded;
+   return loaded_ok;
 }
 
 
@@ -476,78 +494,40 @@ void US_SimParamsGui::accepted_auto( void )
 
 void US_SimParamsGui::backup_parms( void )
 {
-   US_SimulationParameters::SpeedProfile sp;
-   simparams_backup.speed_step.clear();
+   simparams_backup = simparams;
+}
 
-   for ( int i = 0; i < simparams.speed_step.size(); i ++ )
+void US_SimParamsGui::restore_backup()
+{
+   simparams = simparams_backup;
    {
-      simparams_backup.speed_step << sp;
+      const QSignalBlocker angleBlocker( cnt_angle );
+      const QSignalBlocker bandBlocker( rb_band );
+      const QSignalBlocker standardBlocker( rb_standard );
+      const QSignalBlocker lamellaBlocker( cnt_lamella );
 
-      US_SimulationParameters::SpeedProfile* ss   = &simparams       .speed_step[ i ];
-      US_SimulationParameters::SpeedProfile* ssbu = &simparams_backup.speed_step[ i ];
-
-      ssbu->duration_hours    = ss->duration_hours;
-      ssbu->duration_minutes  = ss->duration_minutes;
-      ssbu->delay_hours       = ss->delay_hours;
-      ssbu->delay_minutes     = ss->delay_minutes;
-      ssbu->rotorspeed        = ss->rotorspeed;
-      ssbu->avg_speed         = ss->avg_speed;
-      ssbu->set_speed         = ss->set_speed;
-      ssbu->speed_stddev      = ss->speed_stddev;
-      ssbu->scans             = ss->scans;
-      ssbu->acceleration      = ss->acceleration;
-      ssbu->acceleration_flag = ss->acceleration_flag;
+      cnt_angle->setValue( simparams.cp_angle );
+      rb_band->setChecked( simparams.band_forming );
+      rb_standard->setChecked( !simparams.band_forming );
+      cnt_lamella->setValue( simparams.band_forming ? simparams.band_volume * 1000.0 : 15.0 );
+      cnt_lamella->setEnabled( simparams.band_forming );
    }
+}
 
-   simparams_backup.simpoints         = simparams.simpoints;
-   simparams_backup.radial_resolution = simparams.radial_resolution;
-   simparams_backup.meniscus          = simparams.meniscus;
-   simparams_backup.bottom            = simparams.bottom;
-   simparams_backup.rnoise            = simparams.rnoise;
-   simparams_backup.tinoise           = simparams.tinoise;
-   simparams_backup.rinoise           = simparams.rinoise;
-   simparams_backup.baseline          = simparams.baseline;
+void US_SimParamsGui::reject()
+{
+   restore_backup();
+   US_WidgetsDialog::reject();
 }
 
 void US_SimParamsGui::revert( void )
 {
-   US_SimulationParameters::SpeedProfile sp;
-   simparams.speed_step.clear();
-
-   for ( int i = 0; i < simparams_backup.speed_step.size(); i ++ )
+   DbgLv( 1 ) << "SPG: revert==";
+   if ( dbg_level > 0 )
    {
-      simparams.speed_step << sp;
-
-      US_SimulationParameters::SpeedProfile* ss   = &simparams       .speed_step[ i ];
-      US_SimulationParameters::SpeedProfile* ssbu = &simparams_backup.speed_step[ i ];
-
-      ss->duration_hours    = ssbu->duration_hours;
-      ss->duration_minutes  = ssbu->duration_minutes;
-      ss->delay_hours       = ssbu->delay_hours;
-      ss->delay_minutes     = ssbu->delay_minutes;
-      ss->rotorspeed        = ssbu->rotorspeed;
-      ss->avg_speed         = ssbu->avg_speed;
-      ss->set_speed         = ssbu->set_speed;
-      ss->speed_stddev      = ssbu->speed_stddev;
-      ss->scans             = ssbu->scans;
-      ss->acceleration      = ssbu->acceleration;
-      ss->acceleration_flag = ssbu->acceleration_flag;
+      simparams.debug();
    }
-
-   simparams.simpoints         = simparams_backup.simpoints;
-   simparams.radial_resolution = simparams_backup.radial_resolution;
-   simparams.meniscus          = simparams_backup.meniscus;
-   simparams.bottom            = simparams_backup.bottom;
-   simparams.rnoise            = simparams_backup.rnoise;
-   simparams.lrnoise           = simparams_backup.lrnoise;
-   simparams.tinoise           = simparams_backup.tinoise;
-   simparams.rinoise           = simparams_backup.rinoise;
-   simparams.baseline          = simparams_backup.baseline;
-   simparams.bottom_position   = simparams_backup.bottom_position;
-DbgLv(1) << "SPG: revert==";
-if(dbg_level>0)
- simparams.debug();
-DbgLv(1) << "SPG: ==revert";
+   DbgLv( 1 ) << "SPG: ==revert";
 
    reject();
 }
@@ -890,8 +870,13 @@ void US_SimParamsGui::load( void )
    double sv_rcoef1  = simparams.rotorcoeffs[ 0 ];
    double sv_rcoef2  = simparams.rotorcoeffs[ 1 ];
 
-   if ( simparams.load_simparms( fn ) == 0 )
+   US_SimulationParameters loaded      = simparams;
+   const int               rc          = loaded.load_simparms( fn );
+   const bool              valid_angle = std::isfinite( loaded.cp_angle ) && loaded.cp_angle >= 0.0 && loaded.cp_angle <= 45.0;
+
+   if ( rc == 0 && valid_angle )
    {
+      simparams          = loaded;
       current_speed_step = 0;
       int steps = simparams.speed_step.size();
       disconnect_all();
@@ -931,6 +916,7 @@ void US_SimParamsGui::load( void )
       cnt_acceleration    ->setEnabled( sp->acceleration_flag );
       
       cnt_lamella         ->setValue( simparams.band_volume * 1000.0  );
+      cnt_angle->setValue( simparams.cp_angle );
       cnt_simpoints       ->setValue( simparams.simpoints         );
       cnt_radial_res      ->setValue( simparams.radial_resolution );
       cnt_meniscus        ->setValue( simparams.meniscus          );
@@ -958,6 +944,17 @@ void US_SimParamsGui::load( void )
 
       le_status->setText( tr( "Settings were loaded from:  " )
                           + fn );
+   }
+
+   else if ( rc == 0 )
+   {
+      US_Notify::information( this,
+                              tr( "UltraScan Error" ),
+                              tr( "Please note:\n\n"
+                                  "The Simulation Profile contains an invalid or out-of-range "
+                                  "cell angle (%1 deg). Valid range is [0.0, 45.0]:\n\n" )
+                                    .arg( loaded.cp_angle ) +
+                                 fn );
    }
 
    else
@@ -1066,6 +1063,12 @@ void US_SimParamsGui::update_lamella       ( double lamella )
    report_mods();
 }
 
+void US_SimParamsGui::update_cell_angle( double angle )
+{
+   simparams.cp_angle = angle;
+   report_mods();
+}
+
 void US_SimParamsGui::update_meniscus      ( double meniscus )
 {
    double rad_precis   = simparams.radial_resolution * 0.1;
@@ -1162,6 +1165,7 @@ void US_SimParamsGui::disconnect_all( )
    cnt_scans           ->disconnect();
    cnt_selected_speed  ->disconnect();
    cnt_lamella         ->disconnect();
+   cnt_angle->disconnect();
    cnt_meniscus        ->disconnect();
    cnt_bottom          ->disconnect();
    cnt_simpoints       ->disconnect();
@@ -1201,6 +1205,7 @@ void US_SimParamsGui::reconnect_all( )
                                   this, &US_SimParamsGui::update_speed_profile );
    connect( cnt_lamella,          &QwtCounter::valueChanged, 
                                   this, &US_SimParamsGui::update_lamella );
+   connect( cnt_angle, &QwtCounter::valueChanged, this, &US_SimParamsGui::update_cell_angle );
    connect( cnt_meniscus,         &QwtCounter::valueChanged, 
                                   this, &US_SimParamsGui::update_meniscus );
    connect( cnt_bottom,           &QwtCounter::valueChanged, 

@@ -21,6 +21,7 @@ class US_GUI_EXTERN US_SimParamsGui : public US_WidgetsDialog
       bool load_params( const QString& load_init, US_SimulationParameters& params );
       void set_run_params( QMap<QString, QString> );
       void accepted_auto( void );
+      void reject() override;
 
    signals:
       void complete( void );
@@ -49,6 +50,7 @@ class US_GUI_EXTERN US_SimParamsGui : public US_WidgetsDialog
       QwtCounter*   cnt_scans;
       QwtCounter*   cnt_selected_speed;
       QwtCounter*   cnt_lamella;
+      QwtCounter*              cnt_angle;
       QwtCounter*   cnt_meniscus;
       QwtCounter*   cnt_bottom;
       QwtCounter*   cnt_simpoints;
@@ -69,6 +71,7 @@ class US_GUI_EXTERN US_SimParamsGui : public US_WidgetsDialog
 
       void update_combobox( void );
       void backup_parms   ( void );
+      void                     restore_backup();
       void check_delay    ( void );
 
    private slots:
@@ -93,6 +96,7 @@ class US_GUI_EXTERN US_SimParamsGui : public US_WidgetsDialog
       void report_mods          ( void   );
 
       void update_lamella       ( double lamella );
+      void update_cell_angle( double angle );
       void update_meniscus      ( double meniscus );
       void update_bottom        ( double bottom );
       void update_simpoints     ( double simpoints );
