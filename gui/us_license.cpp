@@ -258,6 +258,15 @@ void US_License::update( void )
       return;
    }
 
+   // Catches typing mistakes only; the server makes the full check
+   static const QRegularExpression address( "^[^\\s@]+@[^\\s@.]+(\\.[^\\s@.]+)+$" );
+   if ( !address.match( email ).hasMatch() )
+   {
+      US_Notify::warning( this, tr( "Request Error" ), tr( "Please enter a valid email address, such as name@example.org." ) );
+      le_email->setFocus();
+      return;
+   }
+
   // Nothing is sent or saved unless the registration server can be reached.
   // This comes before the e-mail-change question, so nobody is asked to
   // confirm a change that cannot be sent.
@@ -313,6 +322,21 @@ void US_License::update_response( const QString& response )
   if ( error == 5 && ( !pendingRequest.isEmpty() || US_Settings::license().size() == 12 ) )
   {
      request();
+     return;
+  }
+
+  // 7: the email was never confirmed, perhaps because the message was lost
+  if ( error == 7 )
+  {
+     if ( US_Notify::confirm( this,
+                              tr( "Email not confirmed" ),
+                              tr( "This email address has not been confirmed yet. Open the link in the confirmation email, "
+                                  "then select 'Finish Registration'.\n\n"
+                                  "If you did not receive it, check your spam folder. Send another confirmation email?" ),
+                              US_Notifier::Choices::YesOrNo ) )
+     {
+        request();
+     }
      return;
   }
 

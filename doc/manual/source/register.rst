@@ -33,6 +33,11 @@ Register or renew online
    choose **Approve device**. Only approve a request you started yourself.
    If the code expires, start again from the registration window.
 
+If your browser does not open, go to https://ultrascan.aucsolutions.com/register/
+on any device and enter the code shown in UltraScan. If UltraScan cannot
+connect, it names the server and port. Ask your network administrator to
+allow outgoing HTTPS or use the file method below.
+
 If device approval is unavailable, use the file method below. Sign out when
 you finish on a shared computer.
 
@@ -80,7 +85,9 @@ contact form, enter your name, email, institution, city, state and license
 type. Select **NON-US** if applicable. Choose **Register**, follow the
 confirmation link in your email, then return to the form and choose
 **Finish Registration**. Use **Update / Renew** to update an existing
-registration. A changed email address requires verification.
+registration. A changed email address requires verification. If the
+confirmation email does not arrive, choose **Finish Registration** and accept
+the offer to send another.
 
 The legacy form needs an HTTPS connection to ultrascan.aucsolutions.com.
 If the connection fails, check your network or proxy settings and retry.

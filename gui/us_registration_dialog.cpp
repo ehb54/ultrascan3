@@ -12,6 +12,7 @@
 namespace
 {
 constexpr qint64 renewalWindow = 30 * 86400;
+constexpr int    timeoutSeconds = 15;
 const QString site = QStringLiteral( "https://ultrascan.aucsolutions.com" );
 QString       deadline( qint64 expiry )
 {
@@ -74,6 +75,7 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    intro->addWidget( logo );
    guidance = us_label( QString(), 0, QFont::Normal );
    guidance->setWordWrap( true );
+   guidance->setTextInteractionFlags( Qt::TextSelectableByMouse );
    auto description = new QVBoxLayout;
    description->setSpacing( 3 );
    heading = us_label( QString(), 2, QFont::Bold );
@@ -284,6 +286,13 @@ void US_RegistrationDialog::showStatus( const QString& message )
    status->setText( message );
 }
 
+void US_RegistrationDialog::fit()
+{
+   // Text set since the last layout pass is not in the cached heights yet.
+   introPanel->updateGeometry();
+   US_DialogControls::fitScrollableDialog( this, scroll );
+}
+
 void US_RegistrationDialog::reset()
 {
    ++attempt;
@@ -314,7 +323,7 @@ void US_RegistrationDialog::reset()
                tr( "Register in your browser" ),
                tr( "Verify your email to activate this computer.\nAlready have a file? Drop it here or choose Offline." ) );
    }
-   US_DialogControls::fitScrollableDialog( this, scroll );
+   fit();
 }
 
 void US_RegistrationDialog::setPage( Page next, const QString& action, const QString& title, const QString& message )
@@ -393,7 +402,7 @@ void US_RegistrationDialog::showOffline()
             tr( "Import..." ),
             tr( "Import or paste a registration" ),
             tr( "Get a file from this site on another device." ) );
-   US_DialogControls::fitScrollableDialog( this, scroll );
+   fit();
 }
 
 void US_RegistrationDialog::dragEnterEvent( QDragEnterEvent* e )
@@ -436,7 +445,7 @@ void US_RegistrationDialog::review( const QByteArray& bytes )
       showOffline();
       showStatus( tr( "Cannot import registration" ) );
       heading->setText( problem( candidate.status ) );
-      US_DialogControls::fitScrollableDialog( this, scroll );
+      fit();
       return;
    }
    pending = bytes;
@@ -445,7 +454,7 @@ void US_RegistrationDialog::review( const QByteArray& bytes )
             tr( "Finish Registration" ),
             tr( "Activate on this computer" ),
             tr( "Valid until %1." ).arg( deadline( candidate.expiry ) ) );
-   US_DialogControls::fitScrollableDialog( this, scroll );
+   fit();
 }
 void US_RegistrationDialog::activate()
 {
@@ -458,7 +467,7 @@ void US_RegistrationDialog::activate()
    {
       showStatus( tr( "Activation failed" ) );
       heading->setText( problem( result.status ) );
-      US_DialogControls::fitScrollableDialog( this, scroll );
+      fit();
    }
 }
 
@@ -470,20 +479,27 @@ void US_RegistrationDialog::online()
             tr( "Restart" ),
             tr( "Finish registration in your browser" ),
             tr( "Keep this window open. After verifying your email, enter the code on the website and choose Approve device." ) );
-   US_DialogControls::fitScrollableDialog( this, scroll );
+   fit();
    request( "device", "client_id=ultrascan3-desktop&scope=registration.download" );
 }
-void US_RegistrationDialog::failedOnline()
+void US_RegistrationDialog::failedOnline( const QString& title, const QString& message )
 {
    showOffline();
-   showStatus( tr( "Could not connect" ) );
+   showStatus( title );
    heading->setText( tr( "Choose Back to retry or import a file" ) );
+   guidance->setText( message );
+   fit();
+}
+void US_RegistrationDialog::codeExpired()
+{
+   failedOnline( tr( "Device code expired" ),
+                 tr( "The device code expired before it was approved. Go back and start again to get a new code." ) );
 }
 void US_RegistrationDialog::poll()
 {
    if ( elapsed.elapsed() >= 600000 )
    {
-      failedOnline();
+      codeExpired();
       return;
    }
    request( "token", "client_id=ultrascan3-desktop&grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=" + device );
@@ -500,7 +516,7 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
    }
    auto      reply      = operation == "current" ? network.get( req ) : network.post( req, data );
    const int generation = attempt;
-   QTimer::singleShot( 15000,
+   QTimer::singleShot( timeoutSeconds * 1000,
                        reply,
                        [reply]
                        {
@@ -521,6 +537,26 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                }
                const auto bytes      = reply->read( 8193 );
                const int  statusCode = reply->attribute( QNetworkRequest::HttpStatusCodeAttribute ).toInt();
+               if ( statusCode == 0 )
+               {
+                  // No HTTP answer. Only the timer aborts a current request.
+                  const auto why = reply->error() == QNetworkReply::OperationCanceledError
+                                      ? tr( "No answer within %1 seconds." ).arg( timeoutSeconds )
+                                      : reply->errorString();
+                  const QUrl url = reply->url();
+                  failedOnline( tr( "Could not connect" ),
+                                tr( "UltraScan cannot reach %1 on port %2 (HTTPS):\n%3\n"
+                                    "Check your network connection. A firewall or proxy may be blocking outgoing HTTPS. Ask your "
+                                    "network administrator to allow it, or get a file from this site on another device." )
+                                   .arg( url.host(), QString::number( url.port( 443 ) ), why ) );
+                  return;
+               }
+               auto unexpected = [this, statusCode]
+               {
+                  failedOnline( tr( "Registration website problem" ),
+                                tr( "The registration website could not complete the request (HTTP status %1). Try again later." )
+                                   .arg( statusCode ) );
+               };
                if ( operation == "current" && statusCode == 200 )
                {
                   review( bytes );
@@ -539,7 +575,7 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                   const auto code = obj.value( "user_code" ).toString();
                   if ( !QRegularExpression( "^[A-F0-9]{10}$" ).match( code ).hasMatch() || device.size() != 64 )
                   {
-                     failedOnline();
+                     unexpected();
                      return;
                   }
                   interval = 5;
@@ -547,12 +583,13 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                   showStatus( tr( "Approve this computer" ) );
                   heading->setText( tr( "Device code: %1" ).arg( code ) );
                   heading->setTextInteractionFlags( Qt::TextSelectableByMouse );
-                  US_DialogControls::fitScrollableDialog( this, scroll );
                   if ( !QDesktopServices::openUrl( QUrl( site + "/register/?code=" + code ) ) )
                   {
-                     failedOnline();
-                     return;
+                     guidance->setText( tr( "Your browser did not open. Keep this window open and go to\n%1\non any device. "
+                                            "Verify your email, enter the code and choose Approve device." )
+                                           .arg( site + "/register/" ) );
                   }
+                  fit();
                }
                else if ( operation == "token" && statusCode == 200 && token.size() == 64 )
                {
@@ -563,9 +600,14 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                {
                   interval += 5;
                }
+               else if ( operation == "token" && error == "expired_token" )
+               {
+                  codeExpired();
+                  return;
+               }
                else if ( operation != "token" || error != "authorization_pending" )
                {
-                  failedOnline();
+                  unexpected();
                   return;
                }
                timer.start( interval * 1000 );

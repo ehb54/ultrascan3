@@ -109,3 +109,13 @@ us3_add_gui_test(test_us_convert_gui_save
         LABELS
             gui
         )
+
+us3_add_gui_test(test_us_registration_network
+        SOURCES
+            test_us_registration_network.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+            OpenSSL::Crypto
+        LABELS
+            gui
+        )

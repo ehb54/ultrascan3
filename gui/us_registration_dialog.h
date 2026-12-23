@@ -38,6 +38,7 @@ class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
       };
       Page                  page = Page::Home;
       void                  setPage( Page, const QString&, const QString&, const QString& );
+      void                  fit();
       void                  reset();
       void                  showOffline();
       void                  showStatus( const QString& );
@@ -47,7 +48,8 @@ class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
       void                  online();
       void                  request( const QString&, const QByteArray& );
       void                  poll();
-      void                  failedOnline();
+      void                  failedOnline( const QString&, const QString& );
+      void                  codeExpired();
       QLabel*               status;
       QWidget*              offline;
       QLabel*               guidance;
