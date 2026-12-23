@@ -105,6 +105,21 @@ US_Astfem_RSA::US_Astfem_RSA( US_Model&                model,
 //!< care for non-reacting systems and calculate_ra2 takes care for reacting systems.
 int US_Astfem_RSA::calculate( US_DataIO::RawData& exp_data )
 {
+   return calculate_impl( exp_data, nullptr );
+}
+
+int US_Astfem_RSA::calculate( US_DataIO::RawData& exp_data, QList<US_CosedComponent>& cosed_comps )
+{
+   return calculate_impl( exp_data, &cosed_comps );
+}
+
+int US_Astfem_RSA::calculate_impl( US_DataIO::RawData& exp_data, const QList<US_CosedComponent>* cosed_comps )
+{
+   if ( exp_data.scanData.isEmpty() || exp_data.pointCount() == 0 || simparams.speed_step.isEmpty() )
+   {
+      return -1;
+   }
+
    // Reject inconsistent composite input before a scan can silently retain
    // zero signal because it belongs to no speed step.
    const bool composite = !exp_data.scanData.isEmpty() &&
@@ -528,7 +543,64 @@ DbgLv(2)<< "s_n_D_values are" << sc->s << sc->D  << cc ;
 
       if ( ! reacting[ cc ] ) // noninteracting
       {
-         initialize_conc( cc, CT0, true ); // Initialize the concentration vector on initial grid
+         if ( cosed_comps != nullptr )
+         {
+            const US_CosedComponent* matched_cc = nullptr;
+
+            if ( !sc->analyteGUID.isEmpty() )
+            {
+               for ( const US_CosedComponent& cosed_comp : *cosed_comps )
+               {
+                  if ( cosed_comp.GUID == sc->analyteGUID )
+                  {
+                     matched_cc = &cosed_comp;
+                     break;
+                  }
+               }
+            }
+
+            if ( matched_cc == nullptr && !sc->name.isEmpty() )
+            {
+               for ( const US_CosedComponent& cosed_comp : *cosed_comps )
+               {
+                  if ( cosed_comp.name == sc->name )
+                  {
+                     matched_cc = &cosed_comp;
+                     break;
+                  }
+               }
+            }
+
+            double c_upper = 0.0;
+            double c_lower = 0.0;
+            if ( matched_cc != nullptr )
+            {
+               if ( simparams.band_forming )
+               {
+                  c_upper = matched_cc->concentration_offset + ( matched_cc->overlaying ? matched_cc->conc : 0.0 );
+                  c_lower = matched_cc->concentration_offset + ( matched_cc->overlaying ? 0.0 : matched_cc->conc );
+               }
+               else
+               {
+                  const double uniform = matched_cc->concentration_offset + matched_cc->conc;
+                  c_upper              = uniform;
+                  c_lower              = uniform;
+               }
+            }
+            else
+            {
+               const double fallback =
+                  ( sc->molar_concentration != 0.0 ) ? sc->molar_concentration : sc->signal_concentration;
+               c_upper = simparams.band_forming ? 0.0 : fallback;
+               c_lower = fallback;
+            }
+
+            initialize_conc( cc, CT0, true, c_upper, c_lower ); // Initialize the concentration vector on initial grid
+         }
+         else
+         {
+            initialize_conc( cc, CT0, true ); // Initialize the concentration vector on initial grid
+         }
 
          // Resizes for the s and D values
          af_params.s   .resize( 1 );
@@ -685,7 +757,14 @@ totT2+=(clcSt2.msecsTo(clcSt3));
             double s_omg_fac    = qAbs( sc->s ) * af_params.omega_s;
 
             // Length of time grid on simulation grid for constant speed zone
-            af_params.dt        = lg_bm_rat / ( s_omg_fac * ( simparams.simpoints  ) );
+            if ( s_omg_fac > 0.0 )
+            {
+               af_params.dt = lg_bm_rat / ( s_omg_fac * simparams.simpoints );
+            }
+            else
+            {
+               af_params.dt = ( simparams.simpoints > 0 ) ? duration / simparams.simpoints : duration;
+            }
 DbgLv(1) << "RSA:calc:  dt" << af_params.dt << "rat omgf simp"
  << lg_bm_rat << s_omg_fac << simparams.simpoints
  << "b m omgs s" << af_params.current_bottom << af_params.current_meniscus
@@ -693,12 +772,15 @@ DbgLv(1) << "RSA:calc:  dt" << af_params.dt << "rat omgf simp"
             if ( af_params.dt < 0.0 )
                break;
 
-            if ( af_params.dt > duration)
+            if ( af_params.dt > duration )
             {
 //double dtsv=af_params.dt;
-               af_params.dt        = duration;
-               af_params.simpoints = 1 + (int)( lg_bm_rat / ( s_omg_fac * af_params.dt ) );
-
+               af_params.dt = duration;
+               if ( s_omg_fac > 0.0 && af_params.dt > 0.0 )
+               {
+                  const double computed_simpts = 1.0 + lg_bm_rat / ( s_omg_fac * af_params.dt );
+                  af_params.simpoints          = static_cast<int>( qMin( computed_simpts, 10000.0 ) );
+               }
             }
 
             af_params.time_steps = qCeil ( duration / af_params.dt );
@@ -1590,25 +1672,105 @@ if(mxct<CT0.concentration[j]) {mxct=CT0.concentration[j];}
         else // interpolation
         {
             US_AstfemMath::MfemInitial C;
-            int    nval  = CT0.concentration.size();
+            int                        cval = CT0.concentration.size();
             C.radius       .clear();
             C.concentration.clear();
-            C.radius       .reserve( nval );
-            C.concentration.reserve( nval );
-            double dr  = ( af_params.current_bottom - af_params.current_meniscus )
-                      / (double)( nval - 1 );
+            C.radius.reserve( cval );
+            C.concentration.reserve( cval );
+            double dr  = ( af_params.current_bottom - af_params.current_meniscus ) / (double) ( cval - 1 );
             double rad = af_params.current_meniscus;
-            for ( int j = 0; j < nval; j++ )
+            for ( int j = 0; j < cval; j++ )
             {
                 C.radius       .append( rad );
                 C.concentration.append( 0.0 );
                 rad   += dr;
             }
             US_AstfemMath::interpolate_C0( af_c0, C );
-            for ( int j = 0; j < nval; j++ )
-                CT0.concentration[ j ] += C.concentration[ j ];
+            for ( int j = 0; j < cval; j++ )
+            {
+               CT0.concentration[j] += C.concentration[j];
+            }
         }
     }
+}
+
+// Initializes total concentration vector with upper/lower band concentrations
+void US_Astfem_RSA::initialize_conc( int kk, US_AstfemMath::MfemInitial& CT0, bool noninteracting, double c_upper, double c_lower )
+{
+   Q_UNUSED( kk );
+   int    nval = static_cast<int>( af_c0.concentration.size() );
+
+   double lamella_width = 0.0;
+   if ( simparams.band_forming )
+   {
+      const double angl = ( simparams.cp_angle != 0.0 ) ? simparams.cp_angle : 2.5;
+      const double plen = ( simparams.cp_pathlen != 0.0 ) ? simparams.cp_pathlen : 1.2;
+      const double base = sq( af_params.current_meniscus ) + simparams.band_volume * 360.0 / ( angl * plen * M_PI );
+      lamella_width     = sqrt( qMax( base, sq( af_params.current_meniscus ) ) ) - af_params.current_meniscus;
+   }
+
+   DbgLv( 2 ) << "nval=" << nval << "c_upper=" << c_upper << "c_lower=" << c_lower;
+   DbgLv( 2 ) << "lamella_width=" << lamella_width << "band_forming=" << simparams.band_forming;
+
+   if ( nval == 0 )
+   {
+      nval = static_cast<int>( CT0.concentration.size() );
+
+      if ( !simparams.band_forming )
+      {
+         for ( int j = 0; j < nval; j++ )
+         {
+            CT0.concentration[j] += c_upper;
+         }
+      }
+      else
+      {
+         const double band_end = af_params.current_meniscus + lamella_width;
+         for ( int j = 0; j < nval; j++ )
+         {
+            CT0.concentration[j] += ( CT0.radius[j] <= band_end ) ? c_upper : c_lower;
+         }
+      }
+   }
+   else
+   {
+      if ( noninteracting )
+      {
+         CT0.radius.clear();
+         CT0.concentration.clear();
+         CT0.radius.reserve( nval );
+         CT0.concentration.reserve( nval );
+
+         for ( int jj = 0; jj < nval; jj++ )
+         {
+            CT0.radius.append( af_c0.radius[jj] );
+            CT0.concentration.append( af_c0.concentration[jj] );
+         }
+      }
+      else
+      {
+         US_AstfemMath::MfemInitial C;
+         const int                  cval = static_cast<int>( CT0.concentration.size() );
+         if ( cval > 1 )
+         {
+            C.radius.reserve( cval );
+            C.concentration.reserve( cval );
+            const double dr  = ( af_params.current_bottom - af_params.current_meniscus ) / static_cast<double>( cval - 1 );
+            double       rad = af_params.current_meniscus;
+            for ( int j = 0; j < cval; j++ )
+            {
+               C.radius.append( rad );
+               C.concentration.append( 0.0 );
+               rad += dr;
+            }
+            US_AstfemMath::interpolate_C0( af_c0, C );
+            for ( int j = 0; j < cval; j++ )
+            {
+               CT0.concentration[j] += C.concentration[j];
+            }
+         }
+      }
+   }
 }
 
 //-----------------------------------------
