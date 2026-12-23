@@ -10,11 +10,11 @@ UltraScan-III Configuration and Preference
   :local: 
 
 
-There are a number of parameters that can be set to customize UltraScan-III according to personal preferences. The configuration panel is accessed from the main menu under the Edit menu: 
+Use this panel to choose folders, appearance, databases and instruments. Open it from the main UltraScan window with **Edit**, then **Preferences**.
 
 
 
-.. image:: _static/images/config.png
+.. image:: _static/images/screens/preferences.png
     :align: center
 
 .. rst-class::
@@ -22,53 +22,52 @@ There are a number of parameters that can be set to customize UltraScan-III acco
 
     **UltraScan-III Configuration**
 
-If you start UltraScan-III for the first time, the configuration settings will be set to the UltraScan default settings. After starting the configuration panel, you can edit the items in the list or click on the respective pushbutton for the file selection window to select your preferred web browser or set data paths. When a path is required, select the desired directory name. For the browser, select a filename of a preferred browser. 
+UltraScan starts with default settings. Type a new value or choose the button beside it to browse. Choose **Save** to keep changes to the directories. The other settings on this panel are saved in their own windows, and the data location is saved as soon as you select it.
 
-Configuration Functions
-^^^^^^^^^^^^^^^^^^^^^^^
+**Directories**
 
 .. list-table::
   :widths: 20 50
   :header-rows: 0
-  
-  * - **WWW Browser:**
-    - This is the path to the executable of your html browser. If your preferred browser (for example, firefox) is in your search path, the single word 'firefox' will suffice here, otherwise enter the complete path.
-  * - **Base Work Directory:** 
-    - The default location for all UltraScan related files and folders.
-  * - **Import Directory:**  
-    - The location where all data to be.
+
+  * - **WWW Browser**
+    - The program that opens web pages. If it is in your search path, its name is enough, such as ``firefox``. Otherwise enter the full path.
+  * - **Base Work Directory**
+    - The main folder for your UltraScan files. **Save** creates this folder and the two below if they do not exist.
+  * - **Imports Directory**
+    - The folder for imported experimental data.
   * - **Temporary Directory**
-    - The location where UltraScan stores temporary files.
+    - The folder for temporary files.
 
-
-**Miscellaneous Settings:**
+**Miscellaneous Settings**
 
 .. list-table::
   :widths: 20 50
-  :header-rows: 0        
+  :header-rows: 0
 
   * - **Default Data Location**
-    - The default location of the data storage and retrieval.         
-  * - **Color Preferences:** 
-    - See the Color Configuration below on the :ref:`Change <col-change>` button if you want to load or define a different color scheme.
-  * - **Font Preferences:** 
-    - See the Font Configuration below on the :ref:`Change <fon-change>` button if you want to set a new default font for all of UltraScan's applications. 
-  * - **Database Preferences:** 
-    - See the Database Configuration below on the :ref:`Change <dat-change>` button if you want to set the database username, password, database name and server host name.
-  * - **Master Password:** 
-    - See the Database Configuration below on the :ref:`Change <mp-change>` button to set or reset your personal **UltraScan-III** password. Be sure to remember the password. If it is lost, you will need to reset all saved database information in the *Database Preferences* panel.
-  * - **Advanced Settings:** 
-    - See the Database Configuration below on the :ref:`Change <adv-change>` button to set advanced settings related to debug, advanced level, and number of threads.
+    - Where UltraScan loads and saves data unless you choose otherwise: **Database** or **Local Disk**.
+  * - **Color Preferences**
+    - Choose light or dark colors, or define your own. See :ref:`Color Configuration Panel <col-change>`.
+  * - **Font Preferences**
+    - Choose the font and size for all windows. See :ref:`Font Configuration Panel <fon-change>`.
+  * - **Database Preferences**
+    - Add your LIMS databases and choose the default. See :ref:`Database Configuration Panel <dat-change>`.
+  * - **Master Password**
+    - Set the password that protects your saved database passwords. Set it before adding a database. See :ref:`Master Password Panel <mp-change>`.
+  * - **Advanced Settings**
+    - Set debug output, the advanced level and the number of threads. See :ref:`Advanced Configuration Panel <adv-change>`.
+  * - **Instrument Preferences**
+    - Set up Optima instruments and record their calibrations. Available when the data location is **Database**. See :ref:`Instrument Preference Panel <opt-change>`.
 
-Once all settings are correct, click on **Save** to make your settings permanent.
 
+.. _col-change:
 
 Color Configuration Panel
 =========================
 
-.. _col-change:
 
-.. image:: _static/images/color-1.png
+.. image:: _static/images/screens/color-preferences.png
     :align: center
 
 .. rst-class::
@@ -78,9 +77,7 @@ Color Configuration Panel
 
 
 
-The color configuration control can be invoked from the configuration panel by clicking on the *Change* button from the color preferences option.
-
-The panel has two sections, a *preview* section (on the left) and a *control* section (on the right). With this module you can select custom color combinations for all screen elements (widgets) used by UltraScan and save them as custom color schemes. You can also set the desired margin around graphs.
+The left side previews the colors. The right side changes them. You can also set the margin around plots.
 
 **Style** selects the Qt widget style. UltraScan uses *Fusion* by default, which is the only style that renders identically on Linux, Windows and macOS and that honors the UltraScan color settings on every platform.
 
@@ -96,9 +93,14 @@ The panel has two sections, a *preview* section (on the left) and a *control* se
   * - **Dark**
     - Always use the dark defaults.
 
-The color scheme only decides which *defaults* are used. Every color you redefine below overrides the default for both schemes, so a screen element you have customized keeps its color when the desktop switches between light and dark. Setting an element back to its UltraScan default (select *UltraScan Default* in the scheme list and click *Set as Current*) makes it follow the light/dark switch again.
+The color scheme only decides which *defaults* are used. Every color you redefine below overrides the default in every scheme, so a screen element you have customized keeps its color when the desktop switches between light and dark. Setting an element back to its UltraScan default (select *UltraScan Default* in the scheme list and click *Set as Current*) makes it follow the light/dark switch again.
 
-To change a widget's color, select the widget you would like to change from the screen element listbox. All applicable colors for that widget will be shown in the Assign new Colors section. Click on the Change button for the desired color definition of the selected widget. A **Color Select** dialog will be displayed that lets you select and define custom colors for the selected color definition. After you click on the "OK" button you will be returned to the color configuration control window and the new color will be applied to the preview section of the screen. Continue to define new colors for each widget until all color changes you want to make have been applied.
+**Change a color**
+
+1. Select an item under **Select a Screen Element**. Its colors appear under **Assign new Colors**.
+2. Choose **Change** beside a color and pick a new one. The color chooser belongs to your operating system and may look different from the picture below.
+3. Repeat for other colors and check the preview.
+4. Choose **Set as Current** to use the colors in UltraScan. **Reset** returns to the colors in use.
 
 .. image:: _static/images/color-2.png
     :align: center
@@ -106,34 +108,35 @@ To change a widget's color, select the widget you would like to change from the 
 .. rst-class::
     :align: center
 
-    **Color Select Dialog**
+    **Color Chooser**
+
+**Save and reuse your colors**
+
+- To save the colors shown, enter a name and choose **Save Color Scheme as**. Blanks are removed from the name.
+- To use a saved scheme, select it under **Select Color Scheme**, then choose **Set as Current**.
+- To delete a saved scheme, select it and choose **Delete**. **Current Scheme** and **UltraScan Default** cannot be deleted.
 
 
-To reset to the previous color definition, click on the *Reset* button. Click on *Set as Current* to apply the colors to the current scheme. If you want to save the scheme, define a name (without spaces) under Save Color Scheme as: and click on the Save Color Scheme as: button. Keep in mind that certain names are reserved for predefined UltraScan color schemes, and they cannot be overridden.
-
-The number of colors that can be simultaneously displayed on the screen depends on your display adapter's memory and resolution. Common display settings are 16 bit (65536 colors), and 24 bit (~16.8 million colors).
-
-If you want to delete a custom scheme, select the scheme and click on the Delete button. Predefined UltraScan schemes cannot be deleted. To select a different scheme from the list of available color schemes, simply double click on the desired scheme and click on the Save as Current button. 
-
-
+.. _fon-change:
 
 Font Configuration Panel
 ========================
 
-.. _fon-change:
 
 
-.. image:: _static/images/usfont-1.png
+.. image:: _static/images/screens/font-preferences.png
     :align: center
 
 .. rst-class::
     :align: center
 
-    **Current Font Dialog**
+    **Font Configuration**
 
-Using this dialog, you can change the default font for all of UltraScan's applications. All fonts used in UltraScan are listed in this dialogue, and you should pick a font that displays well in the allotted space. When changing the font, a **Font Selection Dialog** will be displayed that lets you select and define custom fonts for UltraScan. After you click on the OK button you will be returned to the font configuration control window and the new font will be applied to the preview section of the screen.
+1. Choose **Select Base Font** and pick a font and size. The font chooser belongs to your operating system and may look different from the picture below.
+2. Check the samples. UltraScan uses slightly smaller and larger sizes of the same font in some places.
+3. Choose **Save**. Windows that you open afterward use the new font.
 
-Selecting *Save* will save the currently displayed font as the UltraScan *default* font.
+**Select Default** returns to the standard font. Choose **Save** to keep it.
 
 .. image:: _static/images/usfont-2.png
     :align: center
@@ -141,18 +144,19 @@ Selecting *Save* will save the currently displayed font as the UltraScan *defaul
 .. rst-class::
     :align: center
 
-    **Font Selection Dialog**
+    **Font Chooser**
 
+
+.. _dat-change:
 
 Database Configuration Panel
 ============================
 
-.. _dat-change:
 
 .. note::
-    Whenever UltraScan needs to use a database entry, it needs the user's master password. The first time it is needed, it will prompt for it and save it in memory, but not on disk storage. When needed again, UltraScan uses the stored password. Before this can be done, the master password needs to be set up and a cryptographic hash of the password stored. Use the Master Password panel, accessed form the main configuration panel, to set up or change the master password. 
+    Set a :ref:`master password <mp-change>` first. UltraScan encrypts your saved database passwords with it, and asks for it the first time it connects to a database.
 
-.. image:: _static/images/database.png
+.. image:: _static/images/screens/database-preferences.png
     :align: center
 
 .. rst-class::
@@ -161,21 +165,44 @@ Database Configuration Panel
     **Database Configuration**
 
 
-The database configuration panel allows you to configure the connection to the database that holds your experimental data. Here you can enter the name of the database, the username you use to connect to the database engine as well as your database login password, and finally the name of the host on which the database engine is running. UltraScan offers the option to configure multiple databases for facilities that may use multiple databases from different sites. The currently selected database is listed with the "(default)" tag. To change the default database, simply double-click on the desired database in the "Database List" section to select the database that needs to be set as default. Now click on the Save as Default button. The name in the database list with the "(default)" tag will then reflect the new default database.
+Your LIMS administrator can give you the connection details. You can save several databases. The one marked **(default)** is the one UltraScan uses.
+
+**Add a database**
+
+1. Choose **Reset** to clear the fields.
+2. Fill in every field. If you copied a database address that starts with ``mysql://`` from your LIMS, choose **Paste** to fill in most of them, then enter what is missing.
+3. Choose **Test Database Connectivity**. **Save Entry** becomes available when the connection succeeds.
+4. Choose **Save Entry**. The first database you save becomes the default.
+
+.. list-table::
+  :widths: 20 50
+  :header-rows: 0
+
+  * - **Database Description**
+    - Your own name for this database, shown in the list. Saving with a name that is already in the list replaces that entry.
+  * - **User Name** and **DB Password**
+    - The login for the database itself. Everyone at a facility usually shares it.
+  * - **Database Name**
+    - The name of the LIMS database, such as ``uslims3_Research``.
+  * - **Host Address**
+    - The address of the LIMS server.
+  * - **Investigator Email** and **Investigator Password**
+    - Your own LIMS login.
+
+**Work with saved databases**
+
+- To change the default, double-click a database in the list. UltraScan switches to it right away and marks it **(default)**.
+- To edit an entry, double-click it, change the fields, test the connection and choose **Save Entry**. This also makes it the default.
+- To remove an entry, double-click it, then choose **Delete Current Entry**. This removes it only from UltraScan on this computer. The database is not affected.
 
 
-When Reset is selected, the fields are cleared and a new entry can be entered. The Test DB Connectivity button will try to connect to the database in the Detailed Information fields to provide a confirmation that the data is correct.
-
-
-To delete an entry, select it and click on Delete Current Entry. 
-
+.. _mp-change:
 
 Master Password Panel
 =====================
 
-.. _mp-change:
 
-.. image:: _static/images/master-pw.png
+.. image:: _static/images/screens/master-password.png
     :align: center
 
 .. rst-class::
@@ -183,21 +210,26 @@ Master Password Panel
     
     **Change Master Password**
 
-The user's master password needs to be entered in order to access encrypted database information. Enter the **old password** and the **new password** *twice* to change the password. When entering the password for the first time, the Old Password entry will not be shown.
+The master password encrypts the database passwords that UltraScan saves on this computer. UltraScan asks for it when it first needs one of them and remembers it only while UltraScan is in use.
+
+1. Enter the old password. This field is not shown the first time.
+2. Enter the new password in both fields.
+3. Choose **Save**. Your saved database entries are encrypted again with the new password.
 
 .. caution::
-     There is no way to recover the master password so it must be remembered. If the password is lost, UltraScan can be reset, but all database login settings will have to be manually reentered. 
+     The master password cannot be recovered. If you lose it, you have to enter your database logins again.
 
+
+.. _adv-change:
 
 Advanced Configuration Panel
 ============================
 
-.. _adv-change:
 
 .. note:: 
     Some **UltraScan-III** applications output debug text to STDOUT or a log file. Some only include certain GUI elements when in an advanced mode. Certain applications can benefit from use of more than one thread. These variations are governed by the configuration values that are set in this panel. Actual values should be set only under the guidance of software developers, since meanings of settings vary considerably from application to application.
 
-.. image:: _static/images/advanced_config.png
+.. image:: _static/images/screens/advanced-settings.png
     :align: center
 
 .. rst-class::
@@ -222,7 +254,7 @@ Adv. Config. Functions
     - For certain applications, there are options that should only be visible and changeable by a highly knowledgeable user working in advanced mode. The level of advanced mode may be set with the counter here.
   * - **Number of Threads**
     - On multi-core computers, a thread count greater than one is advantageous in certain applications that are thread-aware. The number depends on the application and the available resources.
-  * - **Noise Dialog Level**
+  * - **Noise Dialog Flag**
     - This function enables user to select from multiple noise profiles that are associated with a model. When the level flag is 1 (enabled), in :doc:`Finite Element Viewer <fe_match/fe_match_main>`, user is prompted to select from a list of noise profiles, where the earlier profiles will have higher Model Sibling 000#. See :doc:`Finite Element Viewer <fe_match/fe_match_main>` help documentation for further instructions.
   * - **Reset to Last Saved** 
     -  All of the above settings can be made to revert to last-saved settings by clicking this button.
@@ -326,23 +358,23 @@ In ``us_mpi_analysis``, rank 0 reads the site defaults file and environment defa
   :widths: 20 50
   :header-rows: 0 
 
-  * - **Reset** 
-    - Indicate that parameters are to be reset and the plots re-displayed based on original parameters.
-  * - **Help** 
-    - Display this detailed help.
-  * - **Close** 
-    - Close all windows and exit.
+  * - **Save**
+    - Save the settings on this panel.
+  * - **Help**
+    - Display this help.
+  * - **Close**
+    - Close this window. Changes that you have not saved are lost.
 
-
-Instrument Preference Panel
-===================================
 
 .. _opt-change:
 
-.. note:: 
-    Whenever UltraScan needs to use an Optima host entry, it needs the user's master password. The first time it is needed, it will prompt for it and save it in memory, but not on disk storage. When needed again, UltraScan uses the stored password. Before this can be done, the master password needs to be set up and a cryptographic hash of the password stored. Use the :ref:`Master Password <mp-change>` panel, accessed from the main configuration panel, to set up or change the master password. 
+Instrument Preference Panel
+===========================
 
-.. image:: _static/images/optima_host_config.png
+
+Use this panel to connect UltraScan to your Optima instruments. The instruments are stored in your default LIMS database, so everyone at your facility sees the same list. Only administrators can add, edit or delete one.
+
+.. image:: _static/images/screens/instrument-list.png
     :align: center
 
 .. rst-class::
@@ -350,17 +382,32 @@ Instrument Preference Panel
 
     **Instrument Configuration**
 
-The Optima host configuration panel allows you to configure the connection to one or more Optima instruments in your lab. Here you can enter the description, host address and port of the Optima instrument, as well as Optima database name, user name, and password. Additional information includes a radial calibration wavelength, a file from which to upload a chromatic aberration array, and installed optical systems.
+.. list-table::
+  :widths: 20 50
+  :header-rows: 0
 
-When Add *New Entry* or *Edit Current Entry* is selected, one of the following dialogs is opened: 
+  * - **Instrument List**
+    - Select an instrument to see its settings below the list.
+  * - **Add New Entry**
+    - Set up another instrument.
+  * - **Edit Current Entry**
+    - Change the selected instrument, or record its calibration. See :ref:`Record a calibration <optima-calibration>`.
+  * - **Delete Current Entry**
+    - Delete the selected instrument. An instrument that experiments use cannot be deleted.
+  * - **Test Connectivity**
+    - Check that UltraScan can reach the selected instrument.
 
-.. image:: _static/images/optima_config_new.png
+.. _instrument-entry:
+
+**Add New Entry** and **Edit Current Entry** open this window. **Manage Calibrations** is available only for an instrument that is already saved.
+
+.. image:: _static/images/screens/instrument-editor.png
     :align: center
 
 .. rst-class::
     :align: center
 
-    **New Entry Dialog**
+    **Instrument Entry Dialog**
 
 **Optima Host Connection Information**
 
@@ -369,21 +416,21 @@ When Add *New Entry* or *Edit Current Entry* is selected, one of the following d
   :header-rows: 0
 
   * - **Instrument Host Description**
-    - An Optima host description, always given in a strict “Optima (number)” form, such as “Optima 1”.
+    - The instrument's name. Always use the form “Optima” and a number, such as “Optima 1”.
   * - **Instrument Serial Number**
     - The instrument's serial number.
   * - **Instrument DB Host Address**
-    - IP address to the Optima, generally in a non-routable subnet (example: 192.168.*.*).
+    - The network address of the Optima, usually a private address such as 192.168.1.10.
   * - **Instrument DB Port**
-    - Port to the Optima database.
+    - The port of the Optima's database, normally 5432.
   * - **Instrument Status Msg Port:**
-    - Port used for the UltraScan data acquisition software (ssl-encrypted data exchange)
+    - The port that reports the instrument's status to UltraScan during a run. The connection is encrypted.
   * - **Instrument DB Name**
-    - Name of the database on the Optima AUC system.
+    - The name of the database on the Optima, normally ``AUC_DATA_DB``.
   * - **Instrument DB Username**
-    - Optima database login name.
+    - The login name for the Optima's database.
   * - **Instrument DB Password**
-    - Optima database login password.
+    - The password for that login.
 
 **Chromatic Aberration Information**
 
@@ -392,31 +439,102 @@ When Add *New Entry* or *Edit Current Entry* is selected, one of the following d
   :header-rows: 0
 
   * - **Radial Calibration Wavelength**
-    -  Wavelength at which radial calibration was performed. 
-  * - **(Load) Chromatic Aberration Array**
-    -  A file (specified in a file dialog) containing an array of wavelength/value pairs that specify radial position corrections for each wavelength.
-  * - **Save Entry**  
-    -  Update instrument settings in the database.
-  * - **Cancel**
-    -  Close the dialog without updating the database.
-  * - **Installed Optical Systems**
-    - Up to three optical systems available on the instrument where choices are: 
-  * - * UV/Visible
-      * Rayleigh interference
-      * (not installed) - Available optical slot
-    -
+    - The wavelength at which the radial calibration was done, normally 250 nm.
+  * - **Load Chromatic Aberration Array**
+    - Load a file with one radial correction for each wavelength. See :ref:`Record a calibration <optima-calibration>` for the format.
+  * - **Manage Calibrations**
+    - See the calibration history, or record a calibration or an optical service.
 
-**Installed Optical Systems**: 
-Text description of which optical system is installed (UV/Visible, Rayleigh interference or available slot)
+**Installed Optical Systems**
 
-Test the connection to the new or modified instrument by clicking *Test Connectivity*
+For each of the three positions, choose the optical system that is installed, or **(not installed)**.
 
+Choose **Save Entry** to save the instrument, or **Cancel** to discard your changes. Entries that you saved in **Manage Calibrations** are kept either way.
 
-For appropriate Optima Host values, consult with your administrator or with the authors of this software.
+Ask your administrator for the connection settings.
 
-.. note::
-    To delete an entry, select it and click on Delete Current Entry.
+.. _optima-calibration:
 
+Record a calibration or optical service
+---------------------------------------
 
+In database mode, choose **Change** beside **Instrument Preferences**.
+Select a saved Optima and choose **Edit Current Entry**. You need instrument
+editing privileges. For a new instrument, save it first and reopen it for editing.
 
+1. For a calibration, set **Radial Calibration Wavelength** and choose
+   **Load Chromatic Aberration Array**. Supply one finite offset in cm for
+   each whole wavelength from 190 through 800 nm, in ascending order (611 rows).
+   If validation fails, the previous profile stays loaded. For an existing
+   undated profile, verify the profile and reference before assigning a date.
 
+   Each row of the file has the wavelength in nm and its offset in cm. This is
+   the part around a 250 nm reference:
+
+   .. code-block:: text
+
+      249 -0.000010
+      250 0
+      251 0.000010
+
+2. Choose **Manage Calibrations** below the load button, then **New Entry**.
+   Under **Record**, select the loaded calibration or
+   **Optical service**. Service ends coverage until the next dated calibration
+   and requires no file.
+3. Set **Effective Time (UTC)** to when the calibration or service took effect.
+   The initial value is the current time. The line below the field shows the
+   same moment in your local time, so you can check the conversion. Only UTC is
+   recorded. Leave a profile undated if the actual time is unknown.
+4. Select **Save**, check the instrument and time, then confirm with **Save**.
+   Wait for **History saved**. Duplicate times for one instrument are rejected.
+   Check the service record before retrying.
+
+.. image:: _static/images/screens/calibration-entry.png
+    :align: center
+
+.. rst-class::
+    :align: center
+
+    **New Calibration Entry**
+
+.. important::
+   Saving here adds an entry immediately. Canceling the instrument edit cannot
+   undo it. **Save Entry** alone does not give an undated profile an effective time.
+
+   Until the first dated entry is recorded, exports use the instrument's undated
+   profile. After that, runs from before the first entry export without
+   correction. To keep correcting them, also record the earlier calibration with
+   its actual time. Do this before loading a replacement if you have no copy of
+   the earlier file.
+
+.. _optima-calibration-history:
+
+Inspect calibration history
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In **Manage Calibrations**, the newest entry appears first. **Scheduled**
+entries take effect in the future. **Current** marks the latest entry in
+effect at the time of the last refresh. If it is **Optical service**, no
+calibration applies until the next dated calibration. Each **Past** entry
+applied from its effective time up to the next entry.
+
+.. image:: _static/images/screens/calibration-history.png
+    :align: center
+
+.. rst-class::
+    :align: center
+
+    **Calibration History**
+
+Select a calibration and choose **View Profile** to inspect its reference and offsets in cm.
+Enter a wavelength in **Go to Wavelength** to select its row. **Close** returns to the
+history without replacing the loaded profile. Service entries have no offsets.
+
+The list refreshes after a successful save. Choose **Refresh History** to
+check for changes while the window is open. If history is unavailable, check
+the database connection and ask the administrator to verify the calibration
+procedures. An unavailable history does not mean the instrument has no entries.
+If the LIMS does not support dated calibrations, **New Entry** is disabled and
+exports use the instrument's undated profile until the LIMS is upgraded.
+
+See :ref:`optima-export-calibration` for how these entries affect older runs.

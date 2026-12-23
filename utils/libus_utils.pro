@@ -38,6 +38,9 @@ HEADERS      = us_ana_profile.h   \
                us_crc.h           \
                us_credential_source.h \
                us_csv_data.h      \
+               us_chromatic_aberration.h \
+               us_chromatic_history.h \
+               us_lims_version.h \
                us_dataIO.h        \
                us_datafiles.h     \
                us_db2.h           \

@@ -56,6 +56,47 @@ Run only the native headless UI tests with:
 ctest --test-dir build-docker -L qtest --output-on-failure
 ```
 
+### Pictures of windows
+
+A GUI test can take a picture of its window. The same picture shows a reviewer what changed and
+illustrates the manual, so it only has to be set up once.
+
+1. Open the window in a GUI test with made-up data that a user would recognize. Never use a real
+   name, server or instrument. Fix every date, time zone and window size that
+   would otherwise vary.
+2. Include `us3_screenshot.h` and add one line. Use lower-case words joined by hyphens, and a name
+   that no other test uses:
+
+   ```cpp
+   US3_SCREENSHOT( &window, "calibration-history" );
+   ```
+
+3. Add `screenshot` to the test's `LABELS`.
+4. Take the picture, look at it and commit it:
+
+   ```bash
+   scripts/screenshots.sh update build-docker
+   ```
+
+5. To show it in the manual:
+
+   ```rst
+   .. image:: _static/images/screens/calibration-history.png
+   ```
+
+`scripts/screenshots.sh check build-docker` takes every picture again and fails if one differs from
+its approved picture. The new pictures are in `build-docker/screenshots`. If the change is intended,
+run `update` and commit the new picture with the code that changed the window.
+
+An ordinary test run, including the one on a pull request, draws each window but saves and compares
+nothing. Refresh the manual's pictures before a release, all on one Linux system since fonts
+differ. A changed picture is not a failure, because fonts and Qt updates change them too. Test facts, such as a value or whether text
+fits, with an ordinary assertion.
+
+Put all windows of one program in one test program, since each test program has to be linked.
+Take a picture only for the manual or for a window whose layout matters. A new picture replaces the
+old one, so there is one file for each window.
+
 ### Test Structure
 Tests use Google Test with Qt5 integration through QtTestBase. Create test files in subdirectories and they'll be automatically discovered by CMake.
 

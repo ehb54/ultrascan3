@@ -109,3 +109,12 @@ us3_add_gui_test(test_us_convert_gui_save
         LABELS
             gui
         )
+
+us3_add_gui_test(test_us3_screenshot
+        SOURCES
+            test_us3_screenshot.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
