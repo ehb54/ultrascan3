@@ -2,6 +2,7 @@
 #include <QTextEdit>
 
 #include "us3_gui_test_main.h"
+#include "us3_screenshot.h"
 #include "us_editor.h"
 
 class US_EditorGuiTest : public QObject
@@ -20,6 +21,7 @@ private slots:
         editor.e->setFocus();
         QTest::keyClicks(editor.e, "headless QTest");
         QCOMPARE(editor.e->toPlainText(), QString("headless QTest"));
+        US3_SCREENSHOT( &editor, "editor" );
 
         QAction* clearAction = nullptr;
         for (QAction* action : editor.findChildren<QAction*>())

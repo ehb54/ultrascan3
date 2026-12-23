@@ -14,6 +14,7 @@ us3_add_gui_test(test_us_editor_gui
             UltraScan3::Gui_Static
         LABELS
             gui
+            screenshot
         )
 
 us3_add_gui_test(test_us_gui_util_svg
@@ -106,6 +107,15 @@ us3_add_gui_test(test_us_convert_gui_save
             UltraScan3::Gui_Static
         INCLUDE_DIRECTORIES
             ${CMAKE_SOURCE_DIR}/test/utils/support
+        LABELS
+            gui
+        )
+
+us3_add_gui_test(test_us3_screenshot
+        SOURCES
+            test_us3_screenshot.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
         LABELS
             gui
         )
