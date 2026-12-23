@@ -89,7 +89,7 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
    view = us_pushbutton( tr( "View Profile" ) );
    view->setObjectName( "viewProfile" );
    auto* reload = us_pushbutton( tr( "Refresh History" ) );
-   auto* add    = us_pushbutton( tr( "New Entry..." ) );
+   add          = us_pushbutton( tr( "New Entry..." ) );
    add->setObjectName( "newEntry" );
    auto* close = us_pushbutton( tr( "Close" ) );
    layout->addLayout( US_DialogControls::actionRow( { view, reload, add, close } ) );
@@ -114,10 +114,18 @@ void US_CalibrationHistory::refresh()
 {
    model->removeRows( 0, model->rowCount() );
    view->setEnabled( false );
+   add->setEnabled( true );
    QString error;
-   if ( !IUS_DB2::requireConnected( db, "Calibration history", error ) )
+   bool    dated = false;
+   if ( !US_LimsFeatures::supports( db, US_ChromaticHistory::feature, US_ChromaticHistory::featureVersion, dated, error ) )
    {
       summary->setText( tr( "History unavailable. %1" ).arg( error ) );
+      return;
+   }
+   if ( !dated )
+   {
+      add->setEnabled( false );
+      summary->setText( tr( "This LIMS does not support dated calibrations. Exports use the instrument's undated profile." ) );
       return;
    }
    db->query( QStringList{ "list_instrument_chromatic_profiles", QString::number( instrument ) } );

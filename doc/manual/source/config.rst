@@ -463,5 +463,7 @@ The list refreshes after a successful save. Choose **Refresh History** to
 check for changes while the window is open. If history is unavailable, check
 the database connection and ask the administrator to verify the calibration
 procedures. An unavailable history does not mean the instrument has no entries.
+If the LIMS does not support dated calibrations, **New Entry** is disabled and
+exports use the instrument's undated profile until the LIMS is upgraded.
 
 See :ref:`optima-export-calibration` for how these entries affect older runs.

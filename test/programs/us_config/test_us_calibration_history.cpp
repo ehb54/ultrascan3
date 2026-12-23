@@ -19,32 +19,44 @@ class HistoryDB : public US_DB2
    public:
       using US_DB2::query;
       QVector<QStringList> entries;
-      int                  row    = -1;
-      int                  status = OK;
+      int                  row     = -1;
+      int                  status  = OK;
+      QString              message = "Read failed";
+      bool                 dated   = true; // the LIMS lists dated calibrations
+      bool                 listing = false;
       bool                 isConnected() override
       {
          return true;
       }
       int lastErrno() override
       {
-         return status;
+         return listing ? int( OK ) : status;
+      }
+      Failure lastFailure() override
+      {
+         return { lastErrno(), 0, lastError() };
       }
       QString lastError() override
       {
-         return "Read failed";
+         return message;
       }
       void query( const QStringList& args ) override
       {
-         QCOMPARE( args, ( QStringList{ "list_instrument_chromatic_profiles", "101" } ) );
+         listing = args == QStringList{ "get_lims_features" };
+         if ( !listing )
+         {
+            QCOMPARE( args, ( QStringList{ "list_instrument_chromatic_profiles", "101" } ) );
+         }
          row = -1;
       }
       bool next() override
       {
-         return ++row < entries.size();
+         return ++row < ( listing ? 1 + int( dated ) : int( entries.size() ) );
       }
       QVariant value( unsigned i ) override
       {
-         return entries.at( row ).at( i );
+         return listing ? QVariant( QStringList{ "lims", "4.3", "dated_calibration", "1" }.at( 2 * row + int( i ) ) )
+                        : QVariant( entries.at( row ).at( i ) );
       }
 };
 
@@ -194,6 +206,12 @@ class CalibrationHistoryTest : public QObject
          panel.refresh();
          QCOMPARE( rows->model()->rowCount(), 0 );
          QVERIFY( summary->text().contains( "Read failed" ) );
+         auto* add = panel.findChild<QPushButton*>( "newEntry" );
+         QVERIFY( add->isEnabled() );
+         db.dated = false;
+         panel.refresh();
+         QVERIFY( summary->text().contains( "does not support dated calibrations" ) );
+         QVERIFY( !add->isEnabled() );
       }
 };
 

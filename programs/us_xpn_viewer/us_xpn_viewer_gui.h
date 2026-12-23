@@ -274,6 +274,7 @@ class US_XpnDataViewer : public US_Widgets
      bool           isRaw;
      int                             runInstrumentID{ 0 };
      QString                         runStartUTC;
+     QString                         runUndatedProfile;
      bool           haveData;
      bool           haveTmst;
      bool           in_reload;

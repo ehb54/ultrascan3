@@ -34,5 +34,6 @@ class US_CalibrationHistory : public US_WidgetsDialog
       QTableView*                  rows;
       QStandardItemModel*          model;
       QPushButton*                 view;
+      QPushButton*                 add;
 };
 #endif
