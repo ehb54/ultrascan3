@@ -195,6 +195,25 @@ jobs:
           fi
           exit "$RESULT"
 
+      # Not yet a required check. Download the pictures to approve them; see test/README.
+      - name: Check pictures of windows
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          _vcpkg_prefix="${PWD}/build/linux-debug-qt6/vcpkg_installed/x64-linux-dynamic"
+          export LD_LIBRARY_PATH="${_vcpkg_prefix}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          export QT_PLUGIN_PATH="${_vcpkg_prefix}/Qt6/plugins"
+          scripts/screenshots.sh check build/linux-debug-qt6
+
+      - name: Upload pictures of windows
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-pictures-${{ github.run_number }}
+          path: build/linux-debug-qt6/screenshots/
+          retention-days: 7
+          if-no-files-found: ignore
+
       # Fixture tests of the package targets, makeall.sh and the manual
       # Makefile; they need only CMake, Ninja and Python from this image.
       - name: Run packaging tests

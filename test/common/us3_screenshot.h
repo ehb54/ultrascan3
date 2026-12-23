@@ -98,12 +98,13 @@ inline QString take( QWidget* window, const QString& name )
 }
 }
 
-//! Take a picture of \p window in a test function. Give each picture its own \p name.
+//! Take a picture of \p window in a test. Give each picture its own \p name. A difference fails the
+//! test but does not end it, so one run shows every picture that changed.
 #define US3_SCREENSHOT( window, name )                                                                                             \
    do                                                                                                                              \
    {                                                                                                                               \
       const QString screenshotProblem = US3_Screenshot::take( window, name );                                                      \
-      QVERIFY2( screenshotProblem.isEmpty(), qPrintable( screenshotProblem ) );                                                    \
+      QTest::qVerify( screenshotProblem.isEmpty(), name, qPrintable( screenshotProblem ), __FILE__, __LINE__ );                    \
    } while ( false )
 
 #endif

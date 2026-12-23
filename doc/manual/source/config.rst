@@ -356,13 +356,13 @@ The Optima host configuration panel allows you to configure the connection to on
 
 When Add *New Entry* or *Edit Current Entry* is selected, one of the following dialogs is opened: 
 
-.. image:: _static/images/optima_config_new.png
+.. image:: _static/images/screens/instrument-editor.png
     :align: center
 
 .. rst-class::
     :align: center
 
-    **New Entry Dialog**
+    **Instrument Entry Dialog**
 
 **Optima Host Connection Information**
 
@@ -438,11 +438,20 @@ editing privileges. For a new instrument, save it first and reopen it for editin
    **Optical service**. Service ends coverage until the next dated calibration
    and requires no file.
 3. Set **Effective Time (UTC)** to when the calibration or service took effect.
-   The initial value is the current time. Convert local records to UTC and
-   leave a profile undated if the actual time is unknown.
+   The initial value is the current time. The line below the field shows the
+   same moment in your local time, so you can check the conversion. Only UTC is
+   recorded. Leave a profile undated if the actual time is unknown.
 4. Select **Save**, check the instrument and time, then confirm with **Save**.
    Wait for **History saved**. Duplicate times for one instrument are rejected.
    Check the service record before retrying.
+
+.. image:: _static/images/screens/calibration-entry.png
+    :align: center
+
+.. rst-class::
+    :align: center
+
+    **New Calibration Entry**
 
 .. important::
    Saving here adds an entry immediately. Canceling the instrument edit cannot
@@ -464,6 +473,14 @@ entries take effect in the future. **Current** marks the latest entry in
 effect at the time of the last refresh. If it is **Optical service**, no
 calibration applies until the next dated calibration. Each **Past** entry
 applied from its effective time up to the next entry.
+
+.. image:: _static/images/screens/calibration-history.png
+    :align: center
+
+.. rst-class::
+    :align: center
+
+    **Calibration History**
 
 Select a calibration and choose **View Profile** to inspect its reference and offsets in cm.
 Enter a wavelength in **Go to Wavelength** to select its row. **Close** returns to the

@@ -57,6 +57,13 @@ class PeriodDelegate : public QStyledItemDelegate
 };
 
 
+// A help for people entering or reading a time. The recorded time is always UTC.
+QString localTime( const QDateTime& utc )
+{
+   const QDateTime local = utc.toLocalTime();
+   return local.toString( "yyyy-MM-dd HH:mm " ) + local.timeZoneAbbreviation();
+}
+
 // Opens the manual at one section of the preferences page.
 QPushButton* helpButton( US_WidgetsDialog* window, const QString& section )
 {
@@ -184,7 +191,9 @@ void US_CalibrationHistory::refresh()
       auto* event = new QStandardItem( !valid ? tr( "Invalid profile" ) : service ? tr( "Optical service" ) : tr( "Calibration" ) );
       event->setToolTip( valid ? entry.notice : error );
       auto* date = new QStandardItem( time );
-      date->setToolTip( time + " UTC" );
+      auto  utc  = QDateTime::fromString( entry.effectiveUTC.left( 19 ), "yyyy-MM-dd HH:mm:ss" );
+      utc.setTimeZone( QTimeZone::utc() );
+      date->setToolTip( utc.isValid() ? tr( "%1 UTC\nYour local time: %2" ).arg( time, localTime( utc ) ) : time + " UTC" );
       model->appendRow(
          { badge, date, event, new QStandardItem( valid && !service ? tr( "%1 nm" ).arg( entry.referenceNm ) : tr( "—" ) ) } );
    }
@@ -273,18 +282,24 @@ void US_CalibrationHistory::newEntry()
    auto* effective = US_DialogControls::utcDateTimeEdit( &dialog, now.addMSecs( -now.time().msec() ) );
    form.addWidget( dialog.us_label( tr( "Effective Time (UTC):" ) ), 2, 0 );
    form.addWidget( effective, 2, 1 );
+   auto* local = dialog.us_label( QString(), -1, QFont::Normal );
+   local->setObjectName( "localTime" );
+   auto showLocal = [local]( const QDateTime& utc ) { local->setText( tr( "Your local time: %1" ).arg( localTime( utc ) ) ); };
+   showLocal( effective->dateTime() );
+   connect( effective, &QDateTimeEdit::dateTimeChanged, local, showLocal );
+   form.addWidget( local, 3, 1 );
    form.addWidget( dialog.us_textlabel( tr( "Use the actual calibration or service time.\n"
                                             "Saving records this entry immediately, even if you cancel instrument edits." ),
                                         -1,
                                         QFont::Normal ),
-                   3,
+                   4,
                    0,
                    1,
                    2 );
    auto* save = dialog.us_pushbutton( tr( "Save" ), !loaded.isEmpty() );
    save->setObjectName( "saveEntry" );
    auto* cancel = dialog.us_pushbutton( tr( "Cancel" ) );
-   form.addLayout( US_DialogControls::actionRow( { save, helpButton( &dialog, "optima-calibration" ), cancel } ), 4, 0, 1, 2 );
+   form.addLayout( US_DialogControls::actionRow( { save, helpButton( &dialog, "optima-calibration" ), cancel } ), 5, 0, 1, 2 );
    connect( event,
             qOverload<int>( &QComboBox::currentIndexChanged ),
             &dialog,
@@ -305,6 +320,7 @@ void US_CalibrationHistory::newEntry()
                                   : tr( "Confirm that the loaded calibration for %1 took effect at %2 UTC with a %3 nm reference." )
                                     .arg( name, effective->text() )
                                     .arg( reference );
+         question += tr( "\nYour local time: %1" ).arg( localTime( effective->dateTime() ) );
          if ( firstEntry )
          {
             question += tr( "\n\nThis is the first dated entry for this instrument. After saving, its undated profile is no "

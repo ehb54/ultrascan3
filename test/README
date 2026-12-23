@@ -62,7 +62,8 @@ A GUI test can take a picture of its window. The same picture shows a reviewer w
 illustrates the manual, so it only has to be set up once.
 
 1. Open the window in a GUI test with made-up data that a user would recognize. Never use a real
-   name, server or instrument. Fix every date and window size that would otherwise vary.
+   name, server or instrument. Fix every date, time zone and window size that
+   would otherwise vary.
 2. Include `us3_screenshot.h` and add one line. Use lower-case words joined by hyphens, and a name
    that no other test uses:
 
