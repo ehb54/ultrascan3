@@ -1,5 +1,6 @@
 // test_us_math2_unit.cpp - Unit tests for US_Math2 class
 #include "qt_test_base.h"
+#include "us_constants.h"
 #include "us_dataIO.h"
 #include "us_math2.h"
 #include "us_solution.h"
@@ -982,3 +983,67 @@ TEST_F( TestUSMath2Unit, NnlsFloatAbortFlagStopsWithFeasibleSolution )
    }
    EXPECT_NEAR( rnorm, sqrt( 30.0 ), 1e-6 );
 }
+
+// ============================================================================
+// WATER PROPERTIES TESTS
+// ============================================================================
+
+TEST_F( TestUSMath2Unit, WaterPropertiesMatchesDataCorrectionAcrossTemperatures )
+{
+   for ( const double temp : { 4.0, 20.0, 25.0, 37.0 } )
+   {
+      SCOPED_TRACE( temp );
+      double density   = -1.0;
+      double viscosity = -1.0;
+      US_Math2::water_properties( temp, density, viscosity );
+
+      US_Math2::SolutionData sol{};
+      sol.density   = DENS_20W;
+      sol.viscosity = VISC_20W;
+      sol.vbar      = TYPICAL_VBAR;
+      sol.vbar20    = TYPICAL_VBAR;
+      sol.manual    = false;
+      US_Math2::data_correction( temp, sol );
+
+      EXPECT_DOUBLE_EQ( density, sol.density_wt );
+      EXPECT_DOUBLE_EQ( viscosity, sol.viscosity_wt );
+   }
+}
+
+TEST_F( TestUSMath2Unit, WaterPropertiesAt20CMatchesConstants )
+{
+   double density   = 0.0;
+   double viscosity = 0.0;
+   US_Math2::water_properties( 20.0, density, viscosity );
+
+   EXPECT_NEAR( density, DENS_20W, 1e-4 );
+   EXPECT_NEAR( viscosity, VISC_20W, 1e-4 );
+}
+
+#ifndef OLD_WATER_MODEL
+TEST_F( TestUSMath2Unit, WaterPropertiesMatchesReferenceValues )
+{
+   struct ReferencePoint
+   {
+         double temp;
+         double density;
+         double viscosity;
+   };
+   const ReferencePoint refs[] = {
+      { 4.0, 0.9999807618, 1.5673201388 },
+      { 25.0, 0.9970529909, 0.8899967737 },
+      { 37.0, 0.9933349999, 0.6913034204 },
+   };
+
+   for ( const ReferencePoint& ref : refs )
+   {
+      SCOPED_TRACE( ref.temp );
+      double density   = 0.0;
+      double viscosity = 0.0;
+      US_Math2::water_properties( ref.temp, density, viscosity );
+
+      EXPECT_NEAR( density, ref.density, 1e-9 );
+      EXPECT_NEAR( viscosity, ref.viscosity, 1e-9 );
+   }
+}
+#endif
