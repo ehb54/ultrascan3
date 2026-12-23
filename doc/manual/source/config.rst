@@ -14,7 +14,7 @@ There are a number of parameters that can be set to customize UltraScan-III acco
 
 
 
-.. image:: _static/images/config.png
+.. image:: _static/images/screens/preferences.png
     :align: center
 
 .. rst-class::
@@ -68,7 +68,7 @@ Color Configuration Panel
 
 .. _col-change:
 
-.. image:: _static/images/color-1.png
+.. image:: _static/images/screens/color-preferences.png
     :align: center
 
 .. rst-class::
@@ -123,7 +123,7 @@ Font Configuration Panel
 .. _fon-change:
 
 
-.. image:: _static/images/usfont-1.png
+.. image:: _static/images/screens/font-preferences.png
     :align: center
 
 .. rst-class::
@@ -152,7 +152,7 @@ Database Configuration Panel
 .. note::
     Whenever UltraScan needs to use a database entry, it needs the user's master password. The first time it is needed, it will prompt for it and save it in memory, but not on disk storage. When needed again, UltraScan uses the stored password. Before this can be done, the master password needs to be set up and a cryptographic hash of the password stored. Use the Master Password panel, accessed form the main configuration panel, to set up or change the master password. 
 
-.. image:: _static/images/database.png
+.. image:: _static/images/screens/database-preferences.png
     :align: center
 
 .. rst-class::
@@ -175,7 +175,7 @@ Master Password Panel
 
 .. _mp-change:
 
-.. image:: _static/images/master-pw.png
+.. image:: _static/images/screens/master-password.png
     :align: center
 
 .. rst-class::
@@ -197,7 +197,7 @@ Advanced Configuration Panel
 .. note:: 
     Some **UltraScan-III** applications output debug text to STDOUT or a log file. Some only include certain GUI elements when in an advanced mode. Certain applications can benefit from use of more than one thread. These variations are governed by the configuration values that are set in this panel. Actual values should be set only under the guidance of software developers, since meanings of settings vary considerably from application to application.
 
-.. image:: _static/images/advanced_config.png
+.. image:: _static/images/screens/advanced-settings.png
     :align: center
 
 .. rst-class::
@@ -342,7 +342,7 @@ Instrument Preference Panel
 .. note:: 
     Whenever UltraScan needs to use an Optima host entry, it needs the user's master password. The first time it is needed, it will prompt for it and save it in memory, but not on disk storage. When needed again, UltraScan uses the stored password. Before this can be done, the master password needs to be set up and a cryptographic hash of the password stored. Use the :ref:`Master Password <mp-change>` panel, accessed from the main configuration panel, to set up or change the master password. 
 
-.. image:: _static/images/optima_host_config.png
+.. image:: _static/images/screens/instrument-list.png
     :align: center
 
 .. rst-class::
