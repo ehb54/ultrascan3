@@ -166,6 +166,9 @@ class US_FeMatch : public US_Widgets
       //! \brief Whether a simulation is still running.
       bool                        simulation_running() const;
 
+      //! \brief Release the controls and tell the user that the simulation failed.
+      void                        simulation_failed();
+
       //! \brief Disable the controls that start a run or change its data, model
       //! or results while it runs; with \a hold false, give them back the state
       //! they had.

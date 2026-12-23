@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QTemporaryDir>
 
 using ::testing::_;
 using ::testing::AnyNumber;
@@ -653,6 +654,74 @@ TEST_F( SolutionDb, MissingSolutionFileClearsTheSolution )
    QString guid = "99999999-8888-7777-6666-555555555555";
    EXPECT_EQ( IUS_DB2::NO_SOLUTION, solution.readFromDisk( guid ) );
    expectCleared();
+}
+
+TEST_F( SolutionDb, ClearAndFailedDiskReadResetFullBuffer )
+{
+   auto populateBuffer = [&]()
+   {
+      solution.buffer                 = US_Buffer();
+      solution.buffer.bufferID        = "42";
+      solution.buffer.GUID            = "11111111-2222-3333-4444-555555555555";
+      solution.buffer.description     = "Populated cosed buffer";
+      solution.buffer.density         = 1.05;
+      solution.buffer.viscosity       = 1.25;
+      solution.buffer.compressibility = 4.5e-5;
+      solution.buffer.manual          = true;
+
+      US_BufferComponent bc;
+      bc.componentID = "10";
+      bc.name        = "NaCl";
+      solution.buffer.component << bc;
+      solution.buffer.concentration << 0.15;
+
+      US_CosedComponent cc;
+      cc.componentID = "20";
+      cc.GUID        = "66666666-7777-8888-9999-000000000000";
+      cc.name        = "Sucrose";
+      cc.d_coeff     = 5.0e-6;
+      cc.vbar        = 0.62;
+      cc.conc        = 0.4;
+      solution.buffer.cosed_component << cc;
+      solution.buffer.cosed_componentIDs << cc.componentID;
+   };
+
+   auto expectBufferReset = [&]()
+   {
+      EXPECT_TRUE( solution.buffer.cosed_component.isEmpty() );
+      EXPECT_TRUE( solution.buffer.cosed_componentIDs.isEmpty() );
+      EXPECT_TRUE( solution.buffer.component.isEmpty() );
+      EXPECT_TRUE( solution.buffer.concentration.isEmpty() );
+      EXPECT_TRUE( solution.buffer.GUID.isEmpty() );
+      EXPECT_TRUE( solution.buffer.description.isEmpty() );
+      EXPECT_DOUBLE_EQ( 0.0, solution.buffer.compressibility );
+      EXPECT_FALSE( solution.buffer.manual );
+      EXPECT_EQ( QString( "-1" ), solution.buffer.bufferID );
+      EXPECT_DOUBLE_EQ( 0.0, solution.buffer.density );
+      EXPECT_DOUBLE_EQ( 0.0, solution.buffer.viscosity );
+   };
+
+   populateBuffer();
+   solution.clear();
+   expectBufferReset();
+
+   QTemporaryDir emptyWorkDir;
+   ASSERT_TRUE( emptyWorkDir.isValid() );
+   const QString savedWorkDir = US_Settings::workBaseDir();
+   struct WorkDirGuard
+   {
+         QString saved;
+         ~WorkDirGuard()
+         {
+            US_Settings::set_workBaseDir( saved );
+         }
+   } guard{ savedWorkDir };
+   US_Settings::set_workBaseDir( emptyWorkDir.path() );
+
+   populateBuffer();
+   QString missingGuid = "99999999-8888-7777-6666-555555555556";
+   EXPECT_NE( IUS_DB2::OK, solution.readFromDisk( missingGuid ) );
+   expectBufferReset();
 }
 
 TEST_F( SolutionDb, SolutionFileWithAMissingBufferClearsTheSolution )

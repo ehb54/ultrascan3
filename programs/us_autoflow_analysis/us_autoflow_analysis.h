@@ -143,6 +143,11 @@ class US_Analysis_auto : public US_Widgets
        */
       US_ModelSimulation*            simulation( void );
 
+      /**
+       * @brief The message for a simulation the solver could not do.
+       */
+      QString                        simulation_failure_text( void );
+
       US_DataIO::RawData             wsdata; /**< Raw data for the workspace. */
 
       /**

@@ -2,11 +2,13 @@
 #include "us_model_simulation.h"
 #include "us_astfem_math.h"
 #include "us_astfem_rsa.h"
+#include "us_constants.h"
 #include "us_lamm_astfvm.h"
 #include "us_math2.h"
 #include "us_settings.h"
 #include "us_thread_worker.h"
 #include <QScopedValueRollback>
+#include <cmath>
 
 US_ModelSimulation::US_ModelSimulation( QObject* parent ) : QObject( parent )
 {
@@ -44,6 +46,15 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
 
    // Initialize simulation parameters using edited data information
    simparams.initFromData( db, edata, !exp_steps, invID );
+   if ( !edata.scanData.isEmpty() )
+   {
+      const double avg_temp = edata.average_temperature();
+      simparams.temperature = std::isfinite( avg_temp ) ? avg_temp : NORMAL_TEMP;
+   }
+   else
+   {
+      simparams.temperature = NORMAL_TEMP;
+   }
    simparams.simpoints = adv_vals.value( "simpoints" ).toInt();
    simparams.meshType  = US_SimulationParameters::ASTFEM;
    simparams.gridType  = US_SimulationParameters::MOVING;
@@ -125,7 +136,7 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
       simparams.tsobj          = nullptr;
       simparams.sim_speed_prof = US_SimulationParameters().sim_speed_prof;
 
-      if ( !simparams.sim )
+      if ( !simparams.sim && !simparams.speed_step.isEmpty() )
       { // Compute acceleration rate for non-astfem_sim data
          const double tfac                    = ( 4.0 / 3.0 );
          double       t2                      = simparams.speed_step[0].time_first;
@@ -165,6 +176,29 @@ int US_ModelSimulation::minThreadComponents()
    return ( ok && value >= 0 ) ? value : 25;
 }
 
+US_Model US_ModelSimulation::solver_model( const US_Model& model_20w, const US_Model& model_exp, const US_Buffer& buffer )
+{
+   if ( buffer.cosed_component.isEmpty() )
+   {
+      return model_exp;
+   }
+
+   // The programs fill in what the 20,W model lacks while converting
+   US_Model  model = model_20w;
+   const int ncomp = qMin( model.components.size(), model_exp.components.size() );
+   for ( int ii = 0; ii < ncomp; ii++ )
+   {
+      model.components[ii].vbar20              = model_exp.components[ii].vbar20;
+      model.components[ii].molar_concentration = model_exp.components[ii].molar_concentration;
+   }
+   return model;
+}
+
+bool US_ModelSimulation::failed() const
+{
+   return failure;
+}
+
 bool US_ModelSimulation::simulate( US_Model&                model,
                                    US_SimulationParameters& simparams,
                                    US_DataIO::RawData&      sdata,
@@ -179,24 +213,31 @@ bool US_ModelSimulation::simulate( US_Model&                model,
 
    // The solvers process events, from which another run may be asked for
    const QScopedValueRollback<bool> in_solve( solving, true );
+   int                              rc = 0;
 
-   if ( model.components[0].sigma == 0.0 && model.components[0].delta == 0.0 && model.coSedSolute < 0.0 &&
-        buffer.compressibility == 0.0 )
+   if ( simparams.meshType != US_SimulationParameters::ASTFVM && model.components[0].sigma == 0.0 &&
+        model.components[0].delta == 0.0 && model.coSedSolute < 0 && buffer.compressibility == 0.0 &&
+        buffer.cosed_component.isEmpty() )
    {
       US_Astfem_RSA astfem_rsa( model, simparams );
 
       connect( &astfem_rsa, &US_Astfem_RSA::current_component, this, &US_ModelSimulation::component );
       astfem_rsa.set_debug_flag( dbg_level );
 
-      astfem_rsa.calculate( sdata );
+      rc = astfem_rsa.calculate( sdata );
    }
    else
    {
       US_LammAstfvm astfvm( model, simparams );
+
       connect( &astfvm, &US_LammAstfvm::comp_progress, this, &US_ModelSimulation::component );
-      astfvm.calculate( sdata );
+
+      // The buffer gives density, viscosity, compressibility and any cosedimenting components
+      astfvm.set_buffer( buffer );
+      rc = astfvm.calculate( sdata );
    }
-   return true;
+   failure = ( rc != 0 );
+   return !failure;
 }
 
 bool US_ModelSimulation::start( US_Model&                model,
@@ -210,6 +251,8 @@ bool US_ModelSimulation::start( US_Model&                model,
    {
       return false;
    }
+
+   failure = false;
 
    // A model with associations or a co-sedimenting solute stays whole
    const bool coupled = !model.associations.isEmpty() || model.coSedSolute >= 0;
@@ -254,6 +297,7 @@ bool US_ModelSimulation::start( US_Model&                model,
       connect( wthread, &QThread::started, tworker, &US_ThreadWorker::calc_simulation );
 
       connect( tworker, &US_ThreadWorker::work_progress, this, &US_ModelSimulation::thread_progress );
+      connect( tworker, &US_ThreadWorker::work_failed, this, &US_ModelSimulation::thread_failed );
       connect( tworker, &US_ThreadWorker::work_complete, this, &US_ModelSimulation::thread_complete );
       // Once its part is done, the thread stops; then it and its worker are
       // deleted. The stop is direct, so the destructor's wait() needs no event loop.
@@ -265,6 +309,12 @@ bool US_ModelSimulation::start( US_Model&                model,
       wthread->start();
    }
    return true;
+}
+
+// A worker's solver refused or failed; its signal comes before its completion
+void US_ModelSimulation::thread_failed( int )
+{
+   failure = true;
 }
 
 // Update the count of components done in all threads

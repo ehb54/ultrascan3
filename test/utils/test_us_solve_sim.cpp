@@ -9,12 +9,20 @@
 #include "us_sim_cache.h"
 #include "us_solve_sim.h"
 #include <QFile>
+#include <QLockFile>
 #include <QPair>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QVector>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <random>
 #include <thread>
 
@@ -459,6 +467,25 @@ TEST_F( TestUSSolveSimNnlsNoise, EachDataSetHasItsOwnNoise )
 // ============================================================================
 // CALC_RESIDUALS ON SIMULATED DATA (ASTFEM)
 // ============================================================================
+
+// Held by each test that writes, or must not see, <appBaseDir>/etc/bandform.config: test
+//  processes that run at the same time share that directory.
+class BandformConfigLock
+{
+   public:
+      BandformConfigLock()
+      {
+         lock_file.setStaleLockTime( 0 ); // stale only if its process is gone
+      }
+
+      bool lock()
+      {
+         return lock_file.tryLock( 50000 );
+      }
+
+   private:
+      QLockFile lock_file{ US_Settings::appBaseDir() + "/bandform.config.lock" };
+};
 
 class TestUSSolveSimCalcResiduals : public QtTestBase
 {
@@ -1319,6 +1346,20 @@ class TestUSSolveSimCache : public TestUSSolveSimCalcResiduals
          return US_SimCache::sim_bytes( simdat );
       }
 
+      // Simulate with ASTFVM, which takes the buffer from the solution, in water
+      void useAstfvm()
+      {
+         dset.simparams.meshType            = US_SimulationParameters::ASTFVM;
+         dset.solution_rec.buffer.density   = DENS_20W;
+         dset.solution_rec.buffer.viscosity = VISC_20W;
+      }
+
+      // Whether a task fit any of its solutes to a non-zero concentration
+      static bool hasFit( const US_SolveSim::Simulation& sim )
+      {
+         return std::any_of( sim.solutes.begin(), sim.solutes.end(), []( const US_Solute& sol ) { return sol.c > 0.0; } );
+      }
+
       US_DataIO::EditedData       base;
       QVector<QVector<US_Solute>> subgrids;
       int                         noisflag = 0;
@@ -1403,6 +1444,8 @@ TEST_F( TestUSSolveSimCache, BandFormingFloatFitIsUnchangedByCache )
    //  with and without a cache, in double and with both float switches, and
    //  the float fit stays close to the double one.  The config is written
    //  into the test layout for this test only.
+   BandformConfigLock config_lock;
+   ASSERT_TRUE( config_lock.lock() );
    const QString cfgpath = US_Settings::appBaseDir() + "/etc/bandform.config";
    if ( QFile::exists( cfgpath ) )
    {
@@ -1575,6 +1618,522 @@ TEST_F( TestUSSolveSimCache, CustomGridFitIsUnchanged )
    EXPECT_EQ( firstDifference( fitCustom( &cache ), expected ), -1 );
    EXPECT_EQ( firstDifference( fitCustom( &cache ), expected ), -1 );
    EXPECT_EQ( cache.stats().hits, input.zsolutes.size() );
+}
+
+TEST_F( TestUSSolveSimCache, AstfvmIterationsOfFitParameterAreUnchanged )
+{
+   // Each value of a fit parameter clears the cache, as us_2dsa does;  tasks
+   // of a value get the simulations of no other value
+   useAstfvm();
+   const QVector<US_Solute> solutes = subgrids[0];
+   US_SimCache              cache( 1024LL * 1024 * 1024 );
+   QVector<double>          previous;
+
+   for ( double meniscus : { 5.9, 5.85 } )
+   {
+      SCOPED_TRACE( meniscus );
+      dset.simparams.meniscus = meniscus;
+      dset.run_data.meniscus  = meniscus;
+      cache.clear();
+
+      const US_SolveSim::Simulation uncached = task( solutes, nullptr );
+      ASSERT_TRUE( hasFit( uncached ) );
+      QVector<double> expected;
+      appendResult( expected, uncached );
+      EXPECT_NE( firstDifference( expected, previous ), -1 );
+      previous = expected;
+
+      const qint64    hits = cache.stats().hits;
+      QVector<double> first;
+      appendResult( first, task( solutes, &cache ) );
+      EXPECT_EQ( firstDifference( first, expected ), -1 );
+      EXPECT_EQ( cache.stats().hits, hits );
+
+      QVector<double> again;
+      appendResult( again, task( solutes, &cache ) );
+      EXPECT_EQ( firstDifference( again, expected ), -1 );
+      EXPECT_EQ( cache.stats().hits, hits + solutes.size() );
+   }
+}
+
+TEST_F( TestUSSolveSimCache, AstfvmInputsOutsideComponentAreNotReused )
+{
+   // ASTFVM applies buffer properties while it simulates, so no component value shows them
+   useAstfvm();
+   US_CosedComponent cosed;
+   cosed.name          = QStringLiteral( "SucroseBase" );
+   cosed.GUID          = QStringLiteral( "11111111-1111-1111-1111-111111111111" );
+   cosed.d_coeff       = 5.0e-6;
+   cosed.vbar          = 0.62;
+   cosed.conc          = 0.4;
+   cosed.dens_coeff[0] = DENS_20W;
+   cosed.dens_coeff[1] = 0.10;
+   cosed.visc_coeff[0] = VISC_20W;
+   cosed.visc_coeff[1] = 0.15;
+   dset.solution_rec.buffer.cosed_component << cosed;
+   dset.solution_rec.buffer.manual = true;
+
+   const QVector<US_Solute>           solutes = { US_Solute( 2.5e-13, 1.25 ), US_Solute( 4.5e-13, 1.6 ) };
+   const US_SolveSim::DataSet         saved   = dset;
+
+   const QList<std::function<void()>> changes = {
+      [this]() { dset.solution_rec.buffer.density += 0.05; },
+      [this]() { dset.solution_rec.buffer.viscosity += 0.2; },
+      [this]() { dset.solution_rec.buffer.cosed_component[0].conc += 0.4; },
+   };
+
+   for ( int ii = 0; ii < changes.size(); ii++ )
+   {
+      SCOPED_TRACE( ii );
+      dset = saved;
+      US_SimCache                   cache( 1024LL * 1024 * 1024 );
+      const US_SolveSim::Simulation unchanged = task( solutes, &cache );
+      ASSERT_TRUE( hasFit( unchanged ) );
+      QVector<double> first;
+      appendResult( first, unchanged );
+      const qint64 hits = cache.stats().hits;
+
+      changes[ii]();
+      QVector<double> cached;
+      appendResult( cached, task( solutes, &cache ) );
+      EXPECT_EQ( cache.stats().hits, hits );
+
+      QVector<double> expected;
+      appendResult( expected, task( solutes, nullptr ) );
+      EXPECT_EQ( firstDifference( cached, expected ), -1 );
+      EXPECT_NE( firstDifference( first, expected ), -1 );
+   }
+
+   // Compressibility on an ideal ASTFVM buffer also changes the key
+   dset = saved;
+   dset.solution_rec.buffer.cosed_component.clear();
+   US_SimCache                   comp_cache( 1024LL * 1024 * 1024 );
+   const US_SolveSim::Simulation uncomp = task( solutes, &comp_cache );
+   ASSERT_TRUE( hasFit( uncomp ) );
+   QVector<double> before_comp;
+   appendResult( before_comp, uncomp );
+   const qint64 comp_hits = comp_cache.stats().hits;
+
+   dset.solution_rec.buffer.compressibility = 1.0e-9;
+   QVector<double> cached_comp;
+   appendResult( cached_comp, task( solutes, &comp_cache ) );
+   EXPECT_EQ( comp_cache.stats().hits, comp_hits );
+
+   QVector<double> expected_comp;
+   appendResult( expected_comp, task( solutes, nullptr ) );
+   EXPECT_EQ( firstDifference( cached_comp, expected_comp ), -1 );
+   EXPECT_NE( firstDifference( before_comp, expected_comp ), -1 );
+}
+
+TEST_F( TestUSSolveSimCache, FailedAstfvmSimulationIsNotCached )
+{
+   // ASTFVM refuses co-sedimenting buffer components together with compressibility
+   useAstfvm();
+   US_CosedComponent cosed;
+   cosed.name    = QStringLiteral( "SucroseRefused" );
+   cosed.GUID    = QStringLiteral( "22222222-2222-2222-2222-222222222222" );
+   cosed.d_coeff = 5.0e-6;
+   cosed.vbar    = 0.62;
+   cosed.conc    = 0.4;
+   dset.solution_rec.buffer.cosed_component << cosed;
+   dset.solution_rec.buffer.compressibility = 1.0e-6;
+
+   const QVector<US_Solute> solutes = subgrids[0].mid( 0, 3 );
+   US_SimCache              cache( 1024LL * 1024 * 1024 );
+   task( solutes, &cache );
+
+   EXPECT_EQ( cache.stats().entries, 0 );
+   EXPECT_EQ( cache.stats().hits, 0 );
+
+   // The same simulations are cached if they succeed
+   dset.solution_rec.buffer.compressibility = 0.0;
+   task( solutes, &cache );
+   EXPECT_EQ( cache.stats().entries, solutes.size() );
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, AstfvmForwardsGradientsAndSkipsDoubleCorrection )
+{
+   BandformConfigLock config_lock;
+   ASSERT_TRUE( config_lock.lock() );
+
+   dset.simparams.meshType            = US_SimulationParameters::ASTFVM;
+   dset.simparams.band_forming        = true;
+   dset.simparams.band_volume         = 0.015;
+   dset.solution_rec.buffer.density   = 1.05;
+   dset.solution_rec.buffer.viscosity = 1.02;
+   dset.solution_rec.buffer.manual    = true;
+   dset.s20w_correction               = 1.25;
+   dset.D20w_correction               = 1.15;
+
+   US_CosedComponent cosed;
+   cosed.name          = QStringLiteral( "SucroseGrad" );
+   cosed.GUID          = QStringLiteral( "33333333-3333-3333-3333-333333333333" );
+   cosed.s_coeff       = 0.0;
+   cosed.d_coeff       = 1.0e-5;
+   cosed.vbar          = 0.62;
+   cosed.conc          = 0.4;
+   cosed.overlaying    = true;
+   cosed.dens_coeff[0] = 1.05;
+   cosed.dens_coeff[1] = 0.06;
+   cosed.visc_coeff[0] = 1.02;
+   cosed.visc_coeff[1] = 0.12;
+   dset.solution_rec.buffer.cosed_component << cosed;
+
+   // Ground-truth simulation at exact 20,W coefficients (must NOT be divided by s20w_correction before ASTFVM)
+   US_Model comp_model;
+   comp_model.components.resize( 1 );
+   comp_model.components[0].vbar20 = dset.vbar20;
+   comp_model.components[0].s      = 4.0e-13;
+   comp_model.components[0].f_f0   = 1.4;
+   comp_model.update_coefficients();
+
+   US_DataIO::RawData grid;
+   US_AstfemMath::initSimData( grid, dset.run_data, 0.0 );
+   US_DataIO::RawData ref_sim = grid;
+   {
+      US_LammAstfvm solver( comp_model, dset.simparams );
+      solver.set_buffer( dset.solution_rec.buffer );
+      ASSERT_EQ( solver.calculate( ref_sim ), 0 );
+   }
+   for ( int ss = 0; ss < NSCANS; ss++ )
+   {
+      for ( int rr = 0; rr < NPOINTS; rr++ )
+      {
+         dset.run_data.scanData[ss].rvalues[rr] = ref_sim.value( ss, rr );
+      }
+   }
+
+   // Solver-owned gradient path
+   US_SolveSim::Simulation owned_sim;
+   owned_sim.solutes << US_Solute( 4.0e-13, 1.4 );
+   {
+      US_SolveSim ss( dsets, 1, false );
+      ss.calc_residuals( 0, 1, owned_sim );
+   }
+   ASSERT_EQ( owned_sim.solutes.size(), 1 );
+   EXPECT_NEAR( owned_sim.solutes[0].c, 1.0, 1.0e-9 );
+   EXPECT_LT( owned_sim.variance, 1.0e-18 );
+
+   // Caller-owned shared Band_Forming_Gradient must survive calc_residuals and match solver-owned output
+   auto bfg = std::make_unique<US_Math_BF::Band_Forming_Gradient>( dset.simparams.meniscus,
+                                                                   dset.simparams.bottom,
+                                                                   dset.simparams.band_volume,
+                                                                   dset.solution_rec.buffer.cosed_component,
+                                                                   dset.simparams.cp_pathlen,
+                                                                   dset.simparams.cp_angle );
+   ASSERT_TRUE( bfg->get_eigenvalues() );
+   ASSERT_TRUE( bfg->calculate_gradient( dset.simparams, &grid ) );
+
+   US_SolveSim::Simulation bfg_sim;
+   bfg_sim.solutes << US_Solute( 4.0e-13, 1.4 );
+   {
+      US_SolveSim ss( dsets, 1, false );
+      ss.calc_residuals( 0, 1, bfg_sim, false, nullptr, nullptr, nullptr, bfg.get(), nullptr );
+   }
+   EXPECT_FALSE( bfg->is_empty );
+   ASSERT_EQ( bfg_sim.solutes.size(), 1 );
+   EXPECT_NEAR( bfg_sim.solutes[0].c, owned_sim.solutes[0].c, 1.0e-12 );
+   EXPECT_EQ( firstDifference( bfg_sim.sim_data.scanData[NSCANS / 2].rvalues, owned_sim.sim_data.scanData[NSCANS / 2].rvalues ),
+              -1 );
+
+   // Caller-owned shared CosedData for sedimenting buffer components must survive calc_residuals and match
+   dset.simparams.band_forming = false;
+   dset.solution_rec.buffer.cosed_component.clear();
+   US_CosedComponent salt;
+   salt.name                          = QStringLiteral( "CsCl" );
+   salt.GUID                          = QStringLiteral( "44444444-4444-4444-4444-444444444444" );
+   salt.s_coeff                       = 2.8e-13;
+   salt.d_coeff                       = 1.0e-5;
+   salt.vbar                          = 0.251;
+   salt.conc                          = 1.5;
+   salt.dens_coeff[0]                 = DENS_20W;
+   salt.dens_coeff[2]                 = 0.10;
+   salt.visc_coeff[0]                 = VISC_20W;
+   salt.visc_coeff[2]                 = -0.02;
+   dset.solution_rec.buffer.density   = DENS_20W;
+   dset.solution_rec.buffer.viscosity = VISC_20W;
+   dset.solution_rec.buffer.cosed_component << salt;
+
+   US_Math2::SolutionData salt_corr;
+   salt_corr.density   = DENS_20W;
+   salt_corr.viscosity = VISC_20W;
+   salt_corr.vbar20    = salt.vbar;
+   salt_corr.vbar      = salt.vbar;
+   salt_corr.manual    = false;
+   US_Math2::data_correction( dset.simparams.temperature, salt_corr );
+
+   US_Model salt_model;
+   salt_model.components.resize( 1 );
+   salt_model.components[0].name                 = salt.name;
+   salt_model.components[0].analyteGUID          = salt.GUID;
+   salt_model.components[0].s                    = salt.s_coeff / salt_corr.s20w_correction;
+   salt_model.components[0].D                    = salt.d_coeff / salt_corr.D20w_correction;
+   salt_model.components[0].vbar20               = salt.vbar;
+   salt_model.components[0].f_f0                 = 0.0;
+   salt_model.components[0].analyte_type         = 4;
+   salt_model.components[0].molar_concentration  = salt.conc;
+   salt_model.components[0].signal_concentration = salt.conc;
+   salt_model.update_coefficients();
+
+   auto csd = std::make_unique<US_LammAstfvm::CosedData>(
+      salt_model, dset.simparams, &grid, &dset.solution_rec.buffer.cosed_component, DENS_20W, VISC_20W );
+   ASSERT_FALSE( csd->is_empty );
+
+   US_SolveSim::Simulation csd_owned;
+   csd_owned.solutes << US_Solute( 4.0e-13, 1.4 );
+   {
+      US_SolveSim ss( dsets, 1, false );
+      ss.calc_residuals( 0, 1, csd_owned );
+   }
+
+   US_SolveSim::Simulation csd_shared;
+   csd_shared.solutes << US_Solute( 4.0e-13, 1.4 );
+   {
+      US_SolveSim ss( dsets, 1, false );
+      ss.calc_residuals( 0, 1, csd_shared, false, nullptr, nullptr, nullptr, nullptr, csd.get() );
+   }
+   EXPECT_FALSE( csd->is_empty );
+   EXPECT_EQ( firstDifference( csd_shared.sim_data.scanData[NSCANS / 2].rvalues, csd_owned.sim_data.scanData[NSCANS / 2].rvalues ),
+              -1 );
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, NonCosedAstfvmAppliesBufferCorrection )
+{
+   dset.solution_rec.buffer.density   = 1.03;
+   dset.solution_rec.buffer.viscosity = 1.30;
+   dset.solution_rec.buffer.manual    = true;
+   dset.solution_rec.buffer.cosed_component.clear();
+   dset.density   = 1.03;
+   dset.viscosity = 1.30;
+   dset.manual    = true;
+
+   US_Math2::SolutionData sd;
+   sd.density   = dset.density;
+   sd.viscosity = dset.viscosity;
+   sd.manual    = dset.manual;
+   sd.vbar20    = dset.vbar20;
+   sd.vbar      = US_Math2::adjust_vbar20( sd.vbar20, dset.temperature );
+   US_Math2::data_correction( dset.temperature, sd );
+   dset.vbartb          = sd.vbar;
+   dset.s20w_correction = sd.s20w_correction;
+   dset.D20w_correction = sd.D20w_correction;
+   ASSERT_GT( dset.s20w_correction, 1.3 );
+   ASSERT_GT( dset.D20w_correction, 1.2 );
+
+   // Synthesize data from a known 20,W solute (s = 4.5e-13, D = 5.0e-7)
+   US_Model truth_model;
+   truth_model.components.resize( 1 );
+   truth_model.components[0].vbar20 = dset.vbar20;
+   truth_model.components[0].s      = 4.5e-13;
+   truth_model.components[0].D      = 5.0e-7;
+   truth_model.update_coefficients();
+   const double true_s20w = truth_model.components[0].s;
+   const double true_D20w = truth_model.components[0].D;
+   const double true_k    = truth_model.components[0].f_f0;
+
+   US_Model     exp_model = truth_model;
+   exp_model.components[0].s /= dset.s20w_correction;
+   exp_model.components[0].D /= dset.D20w_correction;
+
+   US_DataIO::RawData ref_sim;
+   US_AstfemMath::initSimData( ref_sim, dset.run_data, 0.0 );
+   {
+      US_Astfem_RSA astfem( exp_model, dset.simparams );
+      ASSERT_EQ( astfem.calculate( ref_sim ), 0 );
+   }
+   for ( int ss = 0; ss < NSCANS; ss++ )
+   {
+      for ( int rr = 0; rr < NPOINTS; rr++ )
+      {
+         dset.run_data.scanData[ss].rvalues[rr] = ref_sim.value( ss, rr );
+      }
+   }
+
+   // stype 0 (s, k): non-cosed ASTFVM recovers true s20,W and agrees with ASTFEM
+   {
+      dset.solute_type = 0;
+      US_SolveSim::Simulation input;
+      input.solutes << US_Solute( 3.0e-13, true_k ) << US_Solute( true_s20w, true_k ) << US_Solute( 6.0e-13, true_k );
+
+      dset.simparams.meshType     = US_SimulationParameters::ASTFEM;
+      US_SolveSim::Simulation fem = fit( input, 0, 0.0 );
+      dset.simparams.meshType     = US_SimulationParameters::ASTFVM;
+      US_SolveSim::Simulation fvm = fit( input, 0, 0.0 );
+
+      const QVector<double>   fem_c = fittedConc( input.solutes, fem.solutes );
+      const QVector<double>   fvm_c = fittedConc( input.solutes, fvm.solutes );
+      EXPECT_NEAR( fem_c[1], 1.0, 1.0e-9 );
+      EXPECT_LT( fem_c[0], 1.0e-9 );
+      EXPECT_LT( fem_c[2], 1.0e-9 );
+      EXPECT_LT( fem.variance, 1.0e-9 );
+      EXPECT_NEAR( fvm_c[1], 1.0, 2.0e-2 );
+      EXPECT_NEAR( fvm_c[1], fem_c[1], 2.0e-2 );
+      EXPECT_LT( fvm_c[0], 2.0e-2 );
+      EXPECT_LT( fvm_c[2], 2.0e-2 );
+      EXPECT_LT( fvm.variance, 1.0e-5 );
+   }
+
+   // stype 1 (s, vbar with fixed f/f0): non-cosed ASTFVM recovers true s20,W
+   {
+      dset.solute_type = 1;
+      US_SolveSim::Simulation input;
+      input.solutes << US_Solute( 3.0e-13, true_k, 0.0, dset.vbar20 ) << US_Solute( true_s20w, true_k, 0.0, dset.vbar20 )
+                    << US_Solute( 6.0e-13, true_k, 0.0, dset.vbar20 );
+
+      dset.simparams.meshType     = US_SimulationParameters::ASTFVM;
+      US_SolveSim::Simulation fvm = fit( input, 0, 0.0 );
+
+      const QVector<double>   fvm_c = fittedConc( input.solutes, fvm.solutes );
+      EXPECT_NEAR( fvm_c[1], 1.0, 2.0e-2 );
+      EXPECT_LT( fvm_c[0], 2.0e-2 );
+      EXPECT_LT( fvm_c[2], 2.0e-2 );
+      EXPECT_LT( fvm.variance, 1.0e-5 );
+   }
+
+   // stype 2 (custom s, D grid): non-cosed ASTFVM recovers true s20,W and D20,W
+   {
+      dset.solute_type = 2;
+      US_SolveSim::Simulation input;
+      input.zsolutes << US_ZSolute( 3.0e-13, true_D20w, dset.vbar20, 0.0 ) << US_ZSolute( true_s20w, true_D20w, dset.vbar20, 0.0 )
+                     << US_ZSolute( 6.0e-13, true_D20w, dset.vbar20, 0.0 );
+
+      dset.simparams.meshType     = US_SimulationParameters::ASTFVM;
+      US_SolveSim::Simulation fvm = fit( input, 0, 0.0 );
+
+      const QVector<double>   fvm_c = fittedConc( input.zsolutes, fvm.zsolutes );
+      EXPECT_NEAR( fvm_c[1], 1.0, 2.0e-2 );
+      EXPECT_LT( fvm_c[0], 2.0e-2 );
+      EXPECT_LT( fvm_c[2], 2.0e-2 );
+      EXPECT_LT( fvm.variance, 1.0e-5 );
+   }
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, FailedAstfvmSolveFlagsFailureAndSkipsCache )
+{
+   dset.simparams.meshType                  = US_SimulationParameters::ASTFVM;
+   dset.solution_rec.buffer.compressibility = 4.5e-5;
+
+   US_CosedComponent cosed;
+   cosed.name    = QStringLiteral( "SucroseCompressible" );
+   cosed.GUID    = QStringLiteral( "66666666-6666-6666-6666-666666666666" );
+   cosed.d_coeff = 5.0e-6;
+   cosed.vbar    = 0.62;
+   cosed.conc    = 0.4;
+   dset.solution_rec.buffer.cosed_component << cosed;
+
+   for ( int ss = 0; ss < NSCANS; ss++ )
+   {
+      dset.run_data.scanData[ss].rvalues.fill( 0.5 );
+   }
+
+   US_SimCache             cache( 1024LL * 1024 * 1024 );
+   US_SolveSim::Simulation sim;
+   sim.solutes << US_Solute( 3.0e-13, 1.5 ) << US_Solute( 5.0e-13, 2.0 );
+
+   US_SolveSim solvesim( dsets, 1, false );
+   solvesim.set_sim_cache( &cache );
+   solvesim.calc_residuals( 0, 1, sim );
+
+   EXPECT_TRUE( solvesim.solve_failed() );
+   EXPECT_TRUE( qIsNaN( sim.variance ) );
+   ASSERT_EQ( sim.variances.size(), 1 );
+   EXPECT_TRUE( qIsNaN( sim.variances[0] ) );
+   EXPECT_EQ( cache.stats().entries, 0 );
+   EXPECT_EQ( cache.stats().hits, 0 );
+}
+
+// A stop reaches the ASTFVM solve in progress: the solve halts on the first progress
+// step, the interrupted simulation is neither cached nor fitted, and it is no failed simulation.
+TEST_F( TestUSSolveSimCalcResiduals, AbortStopsARunningAstfvmSolve )
+{
+#ifdef NO_DB
+   GTEST_SKIP() << "calc_progress / astfvm_progress is disabled under NO_DB";
+#endif
+   dset.simparams.meshType            = US_SimulationParameters::ASTFVM;
+   dset.solution_rec.buffer.density   = DENS_20W;
+   dset.solution_rec.buffer.viscosity = VISC_20W;
+   for ( int ss = 0; ss < NSCANS; ss++ )
+   {
+      dset.run_data.scanData[ss].rvalues.fill( 0.5 );
+   }
+
+   US_SolveSim::Simulation input;
+   // A very fast sedimenting solute produces multiple progress emissions
+   input.solutes << US_Solute( 6.0e-10, 1.0 );
+
+   // Normal ASTFVM solve: count progress emissions
+   std::atomic<int> full_progress_count{ 0 };
+   {
+      US_SolveSim::Simulation full = input;
+      US_SolveSim             solvesim( dsets, 1, false );
+      QObject::connect(
+         &solvesim,
+         &US_SolveSim::astfvm_progress,
+         &solvesim,
+         [&]( int ) { full_progress_count.fetch_add( 1 ); },
+         Qt::DirectConnection );
+      solvesim.calc_residuals( 0, 1, full );
+      EXPECT_FALSE( solvesim.solve_failed() );
+   }
+   ASSERT_GE( full_progress_count.load(), 2 ) << "the run needs at least two progress steps to verify early abort";
+
+   US_SimCache             cache( 1024LL * 1024 * 1024 );
+   US_SolveSim::Simulation stopped = input;
+   stopped.solutes[0].c            = 0.25;
+   US_SolveSim solvesim( dsets, 1, false );
+   solvesim.set_sim_cache( &cache );
+
+   std::mutex              mu;
+   std::condition_variable cv;
+   bool                    reached_active_solve = false;
+   bool                    abort_sent           = false;
+   std::atomic<int>        stopped_progress_count{ 0 };
+
+   QObject::connect(
+      &solvesim,
+      &US_SolveSim::astfvm_progress,
+      &solvesim,
+      [&]( int )
+      {
+         if ( stopped_progress_count.fetch_add( 1 ) == 0 )
+         {
+            std::unique_lock<std::mutex> lock( mu );
+            reached_active_solve = true;
+            cv.notify_all();
+            cv.wait_for( lock, std::chrono::seconds( 5 ), [&] { return abort_sent; } );
+         }
+      },
+      Qt::DirectConnection );
+
+   std::thread worker( [&] { solvesim.calc_residuals( 0, 1, stopped ); } );
+
+   bool        reached = false;
+   {
+      std::unique_lock<std::mutex> lock( mu );
+      reached = cv.wait_for( lock, std::chrono::seconds( 10 ), [&] { return reached_active_solve; } );
+   }
+
+   if ( reached )
+   {
+      solvesim.abort_work();
+   }
+   {
+      std::lock_guard<std::mutex> lock( mu );
+      abort_sent = true;
+   }
+   cv.notify_all();
+   worker.join();
+
+   ASSERT_TRUE( reached ) << "the solve never emitted astfvm_progress";
+   EXPECT_EQ( stopped_progress_count.load(), 1 );
+   EXPECT_LT( stopped_progress_count.load(), full_progress_count.load() );
+   EXPECT_FALSE( solvesim.solve_failed() );
+   EXPECT_EQ( cache.stats().entries, 0 );
+   EXPECT_TRUE( stopped.variances.isEmpty() );
+   EXPECT_TRUE( stopped.sim_data.scanData.isEmpty() );
+   EXPECT_DOUBLE_EQ( stopped.variance, 0.0 );
+   ASSERT_EQ( stopped.solutes.size(), 1 );
+   EXPECT_DOUBLE_EQ( stopped.solutes[0].c, 0.25 );
 }
 
 // --- Normal-equation fitness ---------------------------------------------------
@@ -1807,6 +2366,11 @@ TEST_F( TestUSSolveSimNormal, RefusesWhatItDoesNotHandle )
       dset.solute_type = 1;
       refused( plain );
       dset.solute_type = 0;
+   }
+   { // Finite-volume mesh (buffer density/viscosity/gradients)
+      dset.simparams.meshType = US_SimulationParameters::ASTFVM;
+      refused( plain );
+      dset.simparams.meshType = US_SimulationParameters::ASTFEM;
    }
 }
 

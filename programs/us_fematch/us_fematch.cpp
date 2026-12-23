@@ -20,6 +20,7 @@
 #include "us_loadable_noise.h"
 #include "us_matrix.h"
 #include "us_model_simulation.h"
+#include "us_notify.h"
 #include "us_report.h"
 #include "us_report_text.h"
 #include "us_settings.h"
@@ -648,6 +649,7 @@ DbgLv(1) << "Fem:Upd: (0)svbar" << svbar;
 
    QString errmsg;
    std::unique_ptr<IUS_DB2> dbP = dkdb_cntrls->db() ? US_DBProvider::open() : nullptr;
+   solution_rec.clear();
    bufvl                        = US_SolutionVals::values( dbP.get(), edata, solID, svbar, bdens, bvisc, bcomp, bmanu, errmsg );
    //Hardwire compressibility to zero, for now
    bcomp="0.0";
@@ -691,6 +693,7 @@ DbgLv(1) << "Fem:Upd: (0)svbar" << svbar;
                                    "The default vbar, %3, is used." )
                                   .arg( solID, US_Solution::readErrorText( solstat, solerr ) )
                                   .arg( TYPICAL_VBAR ) );
+         solution_rec.clear();
          solution_rec.commonVbar20 = TYPICAL_VBAR;
          solution_rec.solutionDesc = tr( "( ***Undefined*** )" );
       }
@@ -2028,19 +2031,28 @@ void US_FeMatch::simulate_model()
    run_buffer.compressibility = compress;
    run_buffer.manual          = manual;
 
+   // The model that is simulated: with co-sedimenting buffer components the solver
+   // wants s and D at 20,W; model stays in experiment space for the results
+   US_Model sim_model = US_ModelSimulation::solver_model( model_used, model, run_buffer );
+
    // Do simulation by several possible ways: 1-/Multi-thread, ASTFEM/ASTFVM
    bool started = false;
    if ( nthread < 2 )
    {
-      started = simulation()->simulate( model, simparams, *sdata, run_buffer, dbg_level );
+      started = simulation()->simulate( sim_model, simparams, *sdata, run_buffer, dbg_level );
       if ( started )
       {
          show_results();
       }
+      else if ( simulation()->failed() )
+      {
+         simulation_failed();
+         return;
+      }
    }
    else
    {
-      started = simulation()->start( model, simparams, *sdata, run_buffer, nthread );
+      started = simulation()->start( sim_model, simparams, *sdata, run_buffer, nthread );
    }
 
    // Nothing ran, so no results come to give the controls back
@@ -2094,9 +2106,26 @@ void US_FeMatch::hold_run_controls( bool hold )
    }
 }
 
+// Give back the controls and tell the user that the solver could not simulate
+void US_FeMatch::simulation_failed()
+{
+   hold_run_controls( false );
+   QApplication::restoreOverrideCursor();
+   US_Notify::critical( this,
+                        tr( "Simulation Failed" ),
+                        tr( "The model could not be simulated. Check the model, the buffer's components and the "
+                            "simulation parameters." ) );
+}
+
 // Show simulation and residual when the simulation is complete
 void US_FeMatch::show_results( )
 {
+   if ( simulation()->failed() )
+   {
+      simulation_failed();
+      return;
+   }
+
    progress->setValue( progress->maximum() );
 
 #if 0

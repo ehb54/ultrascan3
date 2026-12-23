@@ -13,6 +13,8 @@ Simulation Product Output Summary
 
 When the **Simulate Model** button is clicked in the **Finite Element Model Viewer** window, a simulation is performed using the Edit data, a Loaded Model, and simulation parameters primarily created using the edit data set. A simulation data set is created that has the same ranges as the edit set, but with readings values that are calculated and compared to the actual experimental data. The comparison spawns a number of new dialogs and options that allow the user to evaluate the quality of the model.
 
+If the solver cannot simulate the selected model, a **Simulation Failed** notice is displayed instead of partial results. The window controls are restored immediately so you can adjust the model, buffer, or simulation parameters and safely run the simulation again.
+
  * **Finite Element Data/Residuals Viewer** - Visual comparison of simulated and experimental data. Graphical display of time and radially invariant noises subtracted. 
  * **Residuals Pixel Map** - Bit map of every scan as a pixel line and the positive or negative difference of the model to the data are highlighted as red (negative) and green(positive) pixels. an Excellent residual map will have a random distribution of red and green pixels. 
  * :doc:`3-Dimensional Plot Controls <../3d_plot>`- 3D plots of the simulated data.
