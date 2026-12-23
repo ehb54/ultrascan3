@@ -167,11 +167,12 @@ unchanged. Interference data, wavelength scan axes and reopened AUC files
 receive no additional correction.
 
 A missing start time, a run before the first calibration or an optical service
-gap leaves the radii unchanged. The viewer does not substitute an undated
-profile. A valid profile with all zero offsets still counts as a match.
+gap leaves the radii unchanged. A valid profile with all zero offsets still
+counts as a match.
 
-A LIMS that has not been upgraded for dated calibrations keeps one undated
-profile per instrument. Export then says so and offers that profile. It is
-the profile stored now, so it may not match the calibration in effect when an
-older run was made.
+An instrument without any dated entry, or on a LIMS that does not support
+dated calibrations, has one undated profile. Export then says so and offers
+that profile. It is the profile stored now, so it may not match the
+calibration in effect when an older run was made. After the first dated entry
+is recorded, the undated profile is no longer used for that instrument.
 See :ref:`optima-calibration` to record a known calibration time.

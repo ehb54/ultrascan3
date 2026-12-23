@@ -4,50 +4,59 @@
 
 #include "ius_db2.h"
 #include "us_chromatic_aberration.h"
-#include "us_lims_features.h"
+#include "us_lims_version.h"
 
 //! Resolve one instrument at one UTC instant, before exporting any optics.
 //! Stored offsets already use the selected reference. Never normalize them a second time.
 struct US_ChromaticHistory
 {
-      US_ChromaticAberration       profile;
-      QString                      effectiveUTC;
-      int                          referenceNm = 0;
-      QString                      notice;
-      bool                         datedSupported = true; //!< False when the LIMS does not list the feature
-      static constexpr const char* feature        = "dated_calibration";
-      static constexpr int         featureVersion = 1;
+      US_ChromaticAberration profile;
+      QString                effectiveUTC;
+      int                    referenceNm = 0;
+      QString                notice;
+      bool                   datedSupported = true; //!< False when the LIMS is older than 4.3
+      //! True when the profile in use has no effective time
+      bool                   isUndated() const
+      {
+         return !profile.isEmpty() && effectiveUTC.isEmpty();
+      }
 
-      //! \param undated The instrument's undated profile. Used only when the LIMS has no dated calibrations.
+      static bool supported( IUS_DB2* db, bool& dated, QString& error )
+      {
+         QVersionNumber release;
+         const bool     known = US_LimsVersion::read( db, release, error );
+         dated                = known && release >= QVersionNumber( 4, 3 );
+         return known;
+      }
+
+      //! \param undated The instrument's undated profile. Used only while the instrument has no dated entry.
       bool lookup( IUS_DB2* db, int instrument, const QString& startUTC, const QString& undated, QString& error )
       {
          *this = US_ChromaticHistory{};
          error.clear();
-         if ( !US_LimsFeatures::supports( db, feature, featureVersion, datedSupported, error ) )
+         if ( !supported( db, datedSupported, error ) )
          {
             return false;
          }
          if ( !datedSupported )
          {
-            return useUndated( undated, error );
-         }
-         if ( startUTC.isEmpty() )
-         {
-            notice = "No experiment start time is available.";
-            return true;
+            return useUndated( undated, "This LIMS does not support dated calibrations. ", error );
          }
          if ( instrument <= 0 )
          {
             error = "No Optima instrument was selected for calibration.";
             return false;
          }
+         if ( startUTC.isEmpty() )
+         {
+            return uncovered( db, instrument, undated, "No experiment start time is available.", error );
+         }
 
          db->query( QStringList{ "get_instrument_chromatic_profile", QString::number( instrument ), startUTC } );
          const int status = db->lastErrno();
          if ( status == IUS_DB2::NOROWS )
          {
-            notice = "No dated calibration covers this experiment.";
-            return true;
+            return uncovered( db, instrument, undated, "No dated calibration covers this experiment.", error );
          }
          if ( status != IUS_DB2::OK || !db->next() )
          {
@@ -135,15 +144,32 @@ struct US_ChromaticHistory
       }
 
    private:
-      bool useUndated( const QString& undated, QString& error )
+      //! One dated entry of any kind, even a scheduled one, ends the use of the undated profile.
+      bool uncovered( IUS_DB2* db, int instrument, const QString& undated, const QString& reason, QString& error )
+      {
+         db->query( QStringList{ "list_instrument_chromatic_profiles", QString::number( instrument ) } );
+         if ( db->lastErrno() != IUS_DB2::OK )
+         {
+            error = "Could not read the calibration history. " + db->lastError();
+            return false;
+         }
+         if ( db->next() )
+         {
+            notice = reason;
+            return true;
+         }
+         return useUndated( undated, "This instrument has no dated calibrations. ", error );
+      }
+
+      bool useUndated( const QString& undated, const QString& reason, QString& error )
       {
          if ( !profile.loadStored( undated, error ) )
          {
             error = "Invalid undated chromatic calibration. " + error;
             return false;
          }
-         notice = "This LIMS does not support dated calibrations. ";
-         notice += profile.isEmpty() ? "The instrument has no chromatic profile." : "Using the instrument's undated profile.";
+         notice =
+            reason + ( profile.isEmpty() ? "The instrument has no chromatic profile." : "Using the instrument's undated profile." );
          return true;
       }
 };

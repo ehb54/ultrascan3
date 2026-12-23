@@ -115,9 +115,10 @@ void US_CalibrationHistory::refresh()
    model->removeRows( 0, model->rowCount() );
    view->setEnabled( false );
    add->setEnabled( true );
+   firstEntry = false;
    QString error;
    bool    dated = false;
-   if ( !US_LimsFeatures::supports( db, US_ChromaticHistory::feature, US_ChromaticHistory::featureVersion, dated, error ) )
+   if ( !US_ChromaticHistory::supported( db, dated, error ) )
    {
       summary->setText( tr( "History unavailable. %1" ).arg( error ) );
       return;
@@ -179,7 +180,8 @@ void US_CalibrationHistory::refresh()
    }
    if ( model->rowCount() == 0 )
    {
-      summary->setText( tr( "No dated entries for this instrument." ) );
+      firstEntry = true;
+      summary->setText( tr( "No dated entries for this instrument. Exports use its undated profile." ) );
    }
    else
    {
@@ -284,15 +286,21 @@ void US_CalibrationHistory::newEntry()
       &dialog,
       [&]
       {
-         QString       error;
-         const bool    service = event->currentIndex() == 1;
-         const QString question =
-            service ? tr( "Record optical service for %1 at %2 UTC?\nRuns from that time until the next calibration "
-                          "will use measured radii." )
-                         .arg( name, effective->text() )
-                    : tr( "Confirm that the loaded calibration for %1 took effect at %2 UTC with a %3 nm reference." )
-                         .arg( name, effective->text() )
-                         .arg( reference );
+         QString    error;
+         const bool service  = event->currentIndex() == 1;
+         QString    question = service
+                                  ? tr( "Record optical service for %1 at %2 UTC?\nRuns from that time until the next calibration "
+                                        "will use measured radii." )
+                                    .arg( name, effective->text() )
+                                  : tr( "Confirm that the loaded calibration for %1 took effect at %2 UTC with a %3 nm reference." )
+                                    .arg( name, effective->text() )
+                                    .arg( reference );
+         if ( firstEntry )
+         {
+            question += tr( "\n\nThis is the first dated entry for this instrument. After saving, its undated profile is no "
+                            "longer used, and runs that started before this time export without correction. To keep "
+                            "correcting them, also record the earlier calibration with its actual time." );
+         }
          if ( QMessageBox::question( &dialog,
                                      tr( "Confirm effective time" ),
                                      question,

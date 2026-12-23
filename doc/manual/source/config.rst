@@ -446,6 +446,12 @@ editing privileges. For a new instrument, save it first and reopen it for editin
    Saving here adds an entry immediately. Canceling the instrument edit cannot
    undo it. **Save Entry** alone does not give an undated profile an effective time.
 
+   Until the first dated entry is recorded, exports use the instrument's undated
+   profile. After that, runs from before the first entry export without
+   correction. To keep correcting them, also record the earlier calibration with
+   its actual time. Do this before loading a replacement if you have no copy of
+   the earlier file.
+
 Inspect calibration history
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

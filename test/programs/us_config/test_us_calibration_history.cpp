@@ -7,6 +7,7 @@
 #include <QDateTimeEdit>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableView>
@@ -22,15 +23,15 @@ class HistoryDB : public US_DB2
       int                  row     = -1;
       int                  status  = OK;
       QString              message = "Read failed";
-      bool                 dated   = true; // the LIMS lists dated calibrations
-      bool                 listing = false;
+      bool                 dated   = true; // LIMS 4.3
+      bool                 version = false;
       bool                 isConnected() override
       {
          return true;
       }
       int lastErrno() override
       {
-         return listing ? int( OK ) : status;
+         return version ? int( OK ) : status;
       }
       Failure lastFailure() override
       {
@@ -42,8 +43,8 @@ class HistoryDB : public US_DB2
       }
       void query( const QStringList& args ) override
       {
-         listing = args == QStringList{ "get_lims_features" };
-         if ( !listing )
+         version = args == QStringList{ "get_lims_version" };
+         if ( !version )
          {
             QCOMPARE( args, ( QStringList{ "list_instrument_chromatic_profiles", "101" } ) );
          }
@@ -51,12 +52,11 @@ class HistoryDB : public US_DB2
       }
       bool next() override
       {
-         return ++row < ( listing ? 1 + int( dated ) : int( entries.size() ) );
+         return ++row < ( version ? 1 : int( entries.size() ) );
       }
       QVariant value( unsigned i ) override
       {
-         return listing ? QVariant( QStringList{ "lims", "4.3", "dated_calibration", "1" }.at( 2 * row + int( i ) ) )
-                        : QVariant( entries.at( row ).at( i ) );
+         return version ? QVariant( dated ? "4.3" : "4.2" ) : QVariant( entries.at( row ).at( i ) );
       }
 };
 
@@ -184,6 +184,43 @@ class CalibrationHistoryTest : public QObject
          panel.findChild<QPushButton*>( "newEntry" )->click();
          QVERIFY( checked );
          QVERIFY( db.entries.isEmpty() );
+      }
+
+      void warnsOnlyBeforeTheFirstEntry()
+      {
+         for ( const bool first : { true, false } )
+         {
+            HistoryDB db;
+            if ( !first )
+            {
+               db.entries = { { "2020-01-01 00:00:00.000000", "250", profile( "0" ), "current" } };
+            }
+            US_CalibrationHistory panel( &db, 101, "Optima 1", {}, 250 );
+            QString               question;
+            QTimer::singleShot( 0,
+                                &panel,
+                                [&]
+                                {
+                                   auto* dialog = qobject_cast<QDialog*>( QApplication::activeModalWidget() );
+                                   QVERIFY( dialog );
+                                   dialog->findChild<QComboBox*>()->setCurrentIndex( 1 );
+                                   QTimer::singleShot( 0,
+                                                       dialog,
+                                                       [&question, dialog]
+                                                       {
+                                                          auto* box =
+                                                             qobject_cast<QMessageBox*>( QApplication::activeModalWidget() );
+                                                          QVERIFY( box );
+                                                          question = box->text();
+                                                          box->reject();
+                                                          QTimer::singleShot( 0, dialog, &QDialog::reject );
+                                                       } );
+                                   dialog->findChild<QPushButton*>( "saveEntry" )->click();
+                                } );
+            panel.findChild<QPushButton*>( "newEntry" )->click();
+            QVERIFY( question.contains( "Record optical service" ) );
+            QCOMPARE( question.contains( "first dated entry" ), first );
+         }
       }
 
       void refreshClearsStaleStatus()

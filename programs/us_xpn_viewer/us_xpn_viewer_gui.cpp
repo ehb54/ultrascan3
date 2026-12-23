@@ -5810,16 +5810,16 @@ bool US_XpnDataViewer::exportCalibration( US_ChromaticHistory& history, QString&
    }
    else if ( auto_mode_bool )
    {
-      if ( !history.datedSupported )
+      if ( history.isUndated() )
       {
          qWarning() << history.notice;
       }
    }
    else
    {
-      const QString prompt = history.datedSupported
-                                ? tr( "Apply the calibration effective %1 UTC to the exported radii?" ).arg( history.effectiveUTC )
-                                : history.notice + tr( " Apply it to the exported radii?" );
+      const QString prompt = history.isUndated()
+                                ? history.notice + tr( " Apply it to the exported radii?" )
+                                : tr( "Apply the calibration effective %1 UTC to the exported radii?" ).arg( history.effectiveUTC );
       if ( QMessageBox::question( this, tr( "Chromatic Aberration Correction" ), prompt ) == QMessageBox::No )
       {
          history.profile = US_ChromaticAberration{};

@@ -8060,16 +8060,7 @@ void US_ExperGuiUpload::submitExperiment_confirm()
      QMessageBox::warning( this, tr( "Optima chromatic calibration" ), profileError );
      return;
   }
-  // Keep the existing submission check for installations still dating their
-  // legacy profiles. A service entry has an effective time and cannot use this
-  // path. Export uses an undated profile only on a LIMS without dated calibrations.
-  US_ChromaticAberration legacy;
-  if ( history.effectiveUTC.isEmpty() && !legacy.loadStored( undatedProfile, profileError ) )
-  {
-     QMessageBox::warning( this, tr( "Invalid Optima chromatic profile" ), profileError );
-     return;
-  }
-  if ( history.profile.isEmpty() && legacy.isEmpty() )
+  if ( history.profile.isEmpty() )
   {
      QMessageBox msgBox_chromo;
      msgBox_chromo.setIcon( QMessageBox::Critical );
