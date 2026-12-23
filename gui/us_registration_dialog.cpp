@@ -469,7 +469,7 @@ void US_RegistrationDialog::online()
    setPage( Page::Waiting,
             tr( "Restart" ),
             tr( "Finish registration in your browser" ),
-            tr( "You can also choose Offline to import a file." ) );
+            tr( "Keep this window open. After verifying your email, enter the code on the website and choose Approve device." ) );
    US_DialogControls::fitScrollableDialog( this, scroll );
    request( "device", "client_id=ultrascan3-desktop&scope=registration.download" );
 }
@@ -545,7 +545,9 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                   interval = 5;
                   elapsed.start();
                   showStatus( tr( "Approve this computer" ) );
-                  heading->setText( tr( "Enter %1 in your browser" ).arg( code ) );
+                  heading->setText( tr( "Device code: %1" ).arg( code ) );
+                  heading->setTextInteractionFlags( Qt::TextSelectableByMouse );
+                  US_DialogControls::fitScrollableDialog( this, scroll );
                   if ( !QDesktopServices::openUrl( QUrl( site + "/register/?code=" + code ) ) )
                   {
                      failedOnline();
