@@ -799,7 +799,7 @@ bool US_Database::sign_in()
    }
 
    US_DialogPrompt prompt( this );
-   if ( !security->signInTo( form_entry(), prompt ) )
+   if ( !US_Session::instance().signInForSetup( form, prompt, security ) )
    {
       return false;
    }

@@ -171,6 +171,7 @@ bool US_DirectoryProvider::read( Secret which, const QStringList& profile, QStri
    value = held.load( ownerOf( profile ) );
    if ( !value.isEmpty() )
    {
+      signedOwner = ownerOf( profile );
       return true;
    }
    error = problem.isEmpty() ? QObject::tr( "You are not signed in." ) : problem;
