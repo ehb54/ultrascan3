@@ -441,10 +441,13 @@ TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )
    ASSERT_TRUE( held.save( owner, "synthetic", 60 ) );
    auto directory = QSharedPointer<US_DirectoryProvider>::create( key );
    US_Session::instance().setSecurityProvider( directory );
-   ASSERT_TRUE( directory->signInTo( profile, prompt ) );
+   QSharedPointer<IUS_SecurityProvider> setup;
+   ASSERT_TRUE( US_Session::instance().signInForSetup( profile, prompt, setup ) );
+   US_Session::instance().setSecurityProvider( {} );
    QStringList changed = profile;
    changed[3]          = "other.example.invalid";
    US_Settings::set_defaultDB( changed );
+   ASSERT_NE( setup, current() );
    EXPECT_TRUE( US_Session::instance().signOut() );
    EXPECT_TRUE( held.load( owner ).isEmpty() );
 }

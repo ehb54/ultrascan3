@@ -212,8 +212,9 @@ TEST_F( SessionTokenLive, AnExpiredTokenDoesNotSilentlyStartAPasswordSession )
 
    auto refused = US_Session::instance().openDatabase();
    EXPECT_NE( IUS_DB2::OK, refused->lastErrno() );
+   EXPECT_TRUE( refused->lastError().contains( "File > Sign out" ) );
    EXPECT_EQ( first, provider->currentToken() );
-   provider->signOut();
+   ASSERT_TRUE( provider->signOut() );
    auto renewed = open();
    EXPECT_TRUE( works( *renewed ) );
    const QString second = provider->currentToken();
@@ -221,6 +222,20 @@ TEST_F( SessionTokenLive, AnExpiredTokenDoesNotSilentlyStartAPasswordSession )
 
    EXPECT_EQ( IUS_DB2::OK, renewed->statusQuery( QStringList( "end_session" ) ) );
    EXPECT_FALSE( login( alice_guid, second ) );
+}
+
+TEST_F( SessionTokenLive, AnUnavailableDatabaseLoginDoesNotDiscardTheSession )
+{
+   open();
+   const QString token       = provider->currentToken();
+   QStringList   unavailable = US_Settings::defaultDB();
+   unavailable[1]            = "absent_disposable_login";
+   auto failed               = provider->connect( unavailable );
+   EXPECT_NE( IUS_DB2::OK, failed->lastErrno() );
+   EXPECT_FALSE( failed->lastError().contains( "File > Sign out" ) );
+   EXPECT_EQ( token, provider->currentToken() );
+   EXPECT_TRUE( works( *open() ) );
+   EXPECT_EQ( token, provider->currentToken() );
 }
 
 TEST_F( SessionTokenLive, ADisabledPersonsTokenIsRefused )

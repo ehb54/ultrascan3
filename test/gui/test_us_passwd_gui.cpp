@@ -458,8 +458,21 @@ class US_PasswdGuiTest : public QObject
          QCOMPARE( script.seen.size(), 2 );
          QCOMPARE( notifier->messages.size(), 1 );
          QCOMPARE( notifier->messages.at( 0 ).kind, US_Notifier::Kind::Critical );
-         QVERIFY2( notifier->messages.at( 0 ).text.contains( "the password is incorrect" ),
+         QVERIFY2( notifier->messages.at( 0 ).text.contains( "The password is incorrect" ),
                    qPrintable( notifier->messages.at( 0 ).text ) );
+      }
+
+      void threeRefusalsEndSigningWithoutReturningAnAuditForm()
+      {
+         DialogScript script( { fillSignoff( "  ", "wrong" ),
+                                fillSignoff( "one", "wrong" ),
+                                fillSignoff( "two", "wrong" ),
+                                fillSignoff( "three", "wrong" ),
+                                cancel() } );
+         QVERIFY(
+            US_Passwd().getPasswd_auditTrail( "GMP Run EDIT Form", "Please fill out the form:", "Synthetic, User" ).isEmpty() );
+         QCOMPARE( script.seen.size(), 4 );
+         QCOMPARE( notifier->messages.first().title, QString( "Comment Required" ) );
       }
 
       void anInstalledSigningProviderReplacesTheMasterPassword()

@@ -512,16 +512,34 @@ QStringList providerScope( const QStringList& profile )
 }
 }
 
+bool US_Session::signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security )
+{
+   security = resolveProvider( profile, false );
+   if ( !security->signInTo( profile, prompt ) )
+   {
+      return false;
+   }
+   QMutexLocker guard( &mutex );
+   setup_security = security;
+   return true;
+}
+
 bool US_Session::signOut()
 {
-   QSharedPointer<IUS_SecurityProvider> active;
+   QSharedPointer<IUS_SecurityProvider> active, setup;
    {
       QMutexLocker guard( &mutex );
       active = installed_security ? installed_security : configured_security;
+      setup.swap( setup_security );
    }
    // A changed preference must not redirect logout to a different account.
-   const bool ended = ( active ? active : securityProvider() )->signOut();
-   const bool cleared = lock();
+   if ( !active )
+   {
+      active = securityProvider();
+   }
+   const bool setupEnded = !setup || setup == active || setup->signOut();
+   const bool ended      = active->signOut() && setupEnded;
+   const bool cleared    = lock();
    return ended && cleared;
 }
 
@@ -583,6 +601,24 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
    if ( configured_security && name == configured_name && configured_scope == scope )
    {
       return configured_security;
+   }
+   if ( activate && configured_security )
+   {
+      // A provider can contact its server or read the session's master key.
+      // Never hold the session mutex across that call.
+      const auto previous = configured_security;
+      locked.unlock();
+      const bool ended = previous->signOut();
+      locked.relock();
+      if ( !ended || previous != configured_security )
+      {
+         return US_SecurityRegistry::unavailable(
+            QObject::tr( "Could not end the previous sign-in. Check the server and try again." ) );
+      }
+      if ( previous == setup_security )
+      {
+         setup_security.clear();
+      }
    }
    auto selected = US_SecurityRegistry::create( name, this );
    if ( activate )

@@ -58,7 +58,7 @@ QString US_SessionTokenProvider::currentToken() const
    return owner.isEmpty() ? QString() : cache.load( owner );
 }
 
-std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QStringList& profile, const QString& held )
+std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QStringList& profile, const QString& held, bool* rejected )
 {
    QString       database_password;
    QString       error;
@@ -69,6 +69,10 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QString
    std::unique_ptr<US_DB2> db( new US_DB2 );
    if ( !db->connectProfile( profile, database_password, held, error ) )
    {
+      if ( rejected )
+      {
+         *rejected = db->lastErrno() == IUS_DB2::BADPASS;
+      }
       return nullptr;
    }
    return std::unique_ptr<IUS_DB2>( db.release() );
@@ -90,10 +94,18 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
    if ( !available ) return noConnection( QObject::tr( "The session cache is unavailable." ) );
    if ( !held.isEmpty() )
    {
-      auto db = held_connection( profile, held );
-      if ( !db || db->statusQuery( QStringList( "renew_session" ) ) != IUS_DB2::OK )
+      bool      rejected = false;
+      auto      db       = held_connection( profile, held, &rejected );
+      const int status   = db ? db->statusQuery( QStringList( "renew_session" ) ) : IUS_DB2::NOT_CONNECTED;
+      if ( rejected || status == IUS_DB2::BADPASS )
       {
-         return noConnection( QObject::tr( "The session could not be renewed. Check the server or sign in again." ) );
+         // Keep the refusal shared until explicit logout. An automatic retry
+         // from another desktop process must not start a password session.
+         return noConnection( QObject::tr( "The server refused this session. Choose File > Sign out, then sign in again." ) );
+      }
+      if ( status != IUS_DB2::OK )
+      {
+         return noConnection( QObject::tr( "The session could not be renewed. Check the connection and try again." ) );
       }
       start_renewing();
       return db;
@@ -164,8 +176,10 @@ bool US_SessionTokenProvider::signOut()
    const QString token = cache.load( scope, &available );
    if ( !available ) return false;
    if ( token.isEmpty() ) return true;
-   auto db = held_connection( profile, token );
-   const bool ended = db && db->statusQuery( QStringList( "end_session" ) ) == IUS_DB2::OK;
+   bool       rejected = false;
+   auto       db       = held_connection( profile, token, &rejected );
+   const int  status   = db ? db->statusQuery( QStringList( "end_session" ) ) : IUS_DB2::NOT_CONNECTED;
+   const bool ended    = rejected || status == IUS_DB2::OK || status == IUS_DB2::BADPASS;
    // A concurrent sign-in may have published a replacement during the server call.
    return cache.clear( scope, token ) && ended;
 }
@@ -176,7 +190,15 @@ US_SigningResult US_SessionTokenProvider::reconfirm( const QString& reason, cons
    {
       return US_SigningResult::refused( QObject::tr( "No password was entered." ) );
    }
-   auto db = US_Session::instance().openDatabase();
+   const QStringList profile = US_Settings::defaultDB();
+   {
+      QMutexLocker locked( &mutex );
+      if ( !owner.isEmpty() && owner != ownerOf( profile ) )
+      {
+         return US_SigningResult::unavailable( QObject::tr( "The active database changed. Reopen the signing form." ) );
+      }
+   }
+   auto db = connect( profile );
    if ( db->lastErrno() != IUS_DB2::OK )
    {
       return US_SigningResult::unavailable( db->lastError() );
