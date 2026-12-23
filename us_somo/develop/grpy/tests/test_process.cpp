@@ -181,6 +181,72 @@ int main( int argc, char** argv ) {
       QFile::remove( fake );
    }
 
+   // ---- the solver choice reaches the program ---------------------------------
+   // Set or cleared on every run, whatever this process inherited: a GRPY_REDUCED left in
+   // the environment must not change the solver behind a run that has settled on the exact.
+   {
+      const QString seen = tmp.filePath( "seen_reduced.txt" );
+      const QString fake = tmp.filePath( "fake_grpy_env.sh" );
+      QFile f( fake );
+      f.open( QIODevice::WriteOnly | QIODevice::Text );
+      QTextStream( &f ) << "#!/bin/sh\n"
+                        << "printf '%s' \"${GRPY_REDUCED-unset}\" > " << seen << "\n"
+                        << "cat " << golden << "\n";
+      f.close();
+      QFile::setPermissions( fake, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner );
+
+      auto sees = [ & ]( int level ) -> QString {
+         ProcessSolver::Config cfg;
+         cfg.program  = fake;
+         cfg.rung_dir = tmp.path();
+         cfg.reduced  = level;
+         ProcessSolver( cfg ).run_one( beads, phys, {} );
+         QFile r( seen );
+         r.open( QIODevice::ReadOnly | QIODevice::Text );
+         return QString::fromUtf8( r.readAll() );
+      };
+      qputenv( "GRPY_REDUCED", "2" );
+      fails += chk( "the exact solver is asked for by clearing GRPY_REDUCED", sees( 0 ) == "unset" );
+      fails += chk( "the reduced solver is asked for with GRPY_REDUCED=1", sees( 1 ) == "1" );
+      qunsetenv( "GRPY_REDUCED" );
+      fails += chk( "its closer setting is asked for with GRPY_REDUCED=2", sees( 2 ) == "2" );
+      QFile::remove( fake );
+   }
+
+   // ---- whether the program has the reduced solver ----------------------------
+   {
+      auto probe = [ & ]( const QString& body ) -> bool {
+         const QString fake = tmp.filePath( "fake_grpy_features.sh" );
+         QFile f( fake );
+         f.open( QIODevice::WriteOnly | QIODevice::Text );
+         QTextStream( &f ) << "#!/bin/sh\n" << body << "\n";
+         f.close();
+         QFile::setPermissions( fake, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner );
+         const bool has = program_has_reduced_solver( fake );
+         QFile::remove( fake );
+         return has;
+      };
+      fails += chk( "a program that lists the reduced solver has it",
+                    probe( "[ \"$1\" = --features ] && echo reduced-solver" ) );
+      fails += chk( "a program built without it does not", !probe( "exit 0" ) );
+      fails += chk( "a program that predates --features does not",
+                    !probe( "echo \"GRPY: cannot open '$1'\" >&2; exit 2" ) );
+      fails += chk( "an error that mentions it is not a yes",
+                    !probe( "echo reduced-solver; exit 1" ) );
+      fails += chk( "a missing program does not",
+                    !program_has_reduced_solver( tmp.filePath( "definitely_not_here" ) ) );
+   }
+
+   // ---- which solver a report came from ---------------------------------------
+   {
+      QFile g( golden );
+      g.open( QIODevice::ReadOnly | QIODevice::Text );
+      const QString exact = QString::fromUtf8( g.readAll() );
+      fails += chk( "an exact report is not taken for a reduced one", !report_is_reduced( exact ) );
+      fails += chk( "a reduced report is recognised",
+                    report_is_reduced( " Reduced solver: approximates the exact GRPY solution\n" + exact ) );
+   }
+
    // ---- a failing run ---------------------------------------------------------
    {
       const QString fake = write_fake_grpy( tmp, golden, 3 );

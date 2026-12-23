@@ -61,6 +61,24 @@ static bool truthy( QString v ) {
    return v == "1" || v == "true" || v == "yes" || v == "on";
 }
 
+// Which solver to run: 0 exact, 1 reduced, 2 reduced and closer to exact. The options window
+// offers the first two. The script parameter grpy_reduced overrides it, then the environment
+// variable GRPY_REDUCED, as for the precision; both also accept 2.
+static int grpy_reduced_level( const map < QString, QString > & gparams, bool setting ) {
+   QString v;
+   if ( gparams.count( "grpy_reduced" ) ) {
+      v = gparams.at( "grpy_reduced" );
+   } else if ( !qEnvironmentVariableIsEmpty( "GRPY_REDUCED" ) ) {
+      v = QString( qgetenv( "GRPY_REDUCED" ) );
+   } else {
+      return setting ? 1 : 0;
+   }
+   if ( v.trimmed() == "2" ) {
+      return 2;
+   }
+   return truthy( v ) ? 1 : 0;
+}
+
 // Pause a US_Timer across a blocking modal dialog, resuming on scope exit.
 //
 // The GRPY run is timed end to end, but the results-writing path prompts for a filename
@@ -170,11 +188,15 @@ void US_Hydrodyn::grpy_write_shell_model( const vector < int > & idx,
 // target accuracy, or with intrinsic viscosity required rather than not, the retained beads
 // differ, and without this the files would silently overwrite each other.
 //
+//   red       reduced solver (red2: its closer-to-exact setting)
 //   sp        single precision
 //   SR0_5     shell reduction, 0.5% target accuracy
 //   eta/noeta whether intrinsic viscosity had to converge
-static QString grpy_settings_suffix( bool single, bool shell, double tol, bool require_eta ) {
+static QString grpy_settings_suffix( int reduced, bool single, bool shell, double tol, bool require_eta ) {
    QString s;
+   if ( reduced ) {
+      s += reduced > 1 ? QString( "-red%1" ).arg( reduced ) : QString( "-red" );
+   }
    if ( single ) {
       s += "-sp";
    }
@@ -202,6 +224,13 @@ static QString grpy_pct( double frac, int prec = 3 ) {
 static double grpy_matrix_bytes( int beads, bool single ) {
    const double dim = 11.0 * (double) beads;
    return dim * dim * 0.5 * ( single ? 4.0 : 8.0 ) * 1.10;
+}
+
+// Peak bytes for the reduced solver, which never builds that matrix: its memory grows in
+// proportion to the bead count. Bounds what was measured on models of 2000 to 31000 beads
+// with 1 to 60 threads.
+static double grpy_reduced_bytes( int beads, int level ) {
+   return 3.5e8 + ( level > 1 ? 1.4e5 : 7e4 ) * (double) beads;
 }
 
 // Inverse of the above: the largest bead count that still fits the guard's budget
@@ -347,6 +376,10 @@ static QString grpy_program_path() {
       "GRPY_linux64"
 #endif
       );
+}
+
+bool US_Hydrodyn::grpy_has_reduced_solver() {
+   return grpy::program_has_reduced_solver( grpy_program_path() );
 }
 
 bool US_Hydrodyn::calc_grpy_hydro() {
@@ -587,6 +620,38 @@ bool US_Hydrodyn::calc_grpy_hydro() {
 
    editor_msg( "dark blue", grpy_to_process.join( "\n" ) );
 
+   // Ends the run before it starts. In script mode a refusal is a failure: there is no one
+   // to read the editor, and the script must not report success.
+   const auto refuse = [ this ]( const QString & msg ) {
+      editor_msg( "red", msg );
+      if ( gui_script ) {
+         fprintf( stderr, "%s", (const char *) ( msg + "\n" ).toUtf8() );
+         exit( -1 );
+      }
+      set_enabled();
+      pb_calc_hydro->setEnabled( grpy_was_hydro_enabled );
+      pb_calc_zeno->setEnabled( true );
+      pb_bead_saxs->setEnabled( true );
+      pb_calc_grpy->setEnabled( true );
+      pb_calc_hullrad->setEnabled( true );
+      pb_rescale_bead_model->setEnabled( misc.target_volume != 0e0 || misc.equalize_radii );
+      pb_show_hydro_results->setEnabled( false );
+      progress->reset();
+      grpy_success = false;
+   };
+
+   // Never fall back to the exact solver here: that would answer with a calculation that
+   // was not asked for, and one that a model chosen for the reduced solver may not fit.
+   grpy_run_reduced = grpy_reduced_level( gparams, hydro.grpy_reduced );
+   if ( grpy_run_reduced && !grpy_has_reduced_solver() ) {
+      refuse( QString( us_tr( "GRPY: the reduced solver was requested, but the installed GRPY"
+                              " program does not include it:\n%1\n"
+                              "Set the GRPY Solver to Exact in the Hydrodynamic Calculation"
+                              " Options, or install a GRPY program that includes it.\n" ) )
+              .arg( grpy_program_path() ) );
+      return false;
+   }
+
    // Pre-flight memory guard (issue 987): GRPY holds the tiled upper triangle of the
    // 11N x 11N mobility matrix in RAM, with peak ~ (11N)^2/2 * scalar bytes. A model
    // larger than physical RAM will thrash the machine to a standstill (e.g. 20k beads
@@ -605,9 +670,11 @@ bool US_Hydrodyn::calc_grpy_hydro() {
       // judges the run that will actually happen rather than the dialog's settings.
       const bool single_eff = gparams.count( "grpy_single" )
          ? truthy( gparams[ "grpy_single" ] ) : hydro.grpy_single;
-      const bool shell_eff  = gparams.count( "grpy_shell" )
-         ? truthy( gparams[ "grpy_shell" ] )  : hydro.grpy_shell;
-      const double est = grpy_matrix_bytes( max_beads, single_eff );
+      const bool shell_eff  = !grpy_run_reduced
+         && ( gparams.count( "grpy_shell" )
+              ? truthy( gparams[ "grpy_shell" ] )  : hydro.grpy_shell );
+      const double est = grpy_run_reduced
+         ? grpy_reduced_bytes( max_beads, grpy_run_reduced ) : grpy_matrix_bytes( max_beads, single_eff );
 
       // Shell reduction (issue 984) makes this survivable: its ladder is capped to what
       // fits (see ShellOptions::max_beads at the call site), so an oversized model yields
@@ -661,19 +728,33 @@ bool US_Hydrodyn::calc_grpy_hydro() {
 
       if ( ram > 0 && max_beads > 0 && est > 0.70 * (double) ram && !shell_can_help ) {
          const double GB = 1024.0 * 1024.0 * 1024.0;
+         const double est_reduced = grpy_reduced_bytes( max_beads, 1 );
+         // The way out that keeps every bead and every quantity, where there is one.
+         const bool   reduced_can_help =
+            !grpy_run_reduced && est_reduced <= 0.70 * (double) ram && grpy_has_reduced_solver();
          QString msg =
             QString( us_tr( "GRPY memory estimate exceeds available RAM:\n"
                             "the largest selected model has %1 beads and would need about "
-                            "%2 GB in %3 precision, but this machine has %4 GB.\n"
-                            "Enable single precision (about half the memory) or reduce the "
-                            "model; for much larger structures use the ZENO method instead, "
-                            "which is nearly size-independent (but does not compute "
-                            "rotational diffusion). Then retry.\n" ) )
+                            "%2 GB %3, but this machine has %4 GB.\n" ) )
             .arg( max_beads )
             .arg( est / GB, 0, 'f', 1 )
-            .arg( single_eff ? us_tr( "single" ) : us_tr( "double" ) )
+            .arg( grpy_run_reduced ? us_tr( "with the reduced solver" )
+                  : single_eff ? us_tr( "in single precision" ) : us_tr( "in double precision" ) )
             .arg( (double) ram / GB, 0, 'f', 1 );
-         if ( !shell_eff ) {
+         if ( reduced_can_help ) {
+            msg += QString( us_tr( "\nThe reduced GRPY solver would need about %1 GB. It uses every "
+                                   "bead and closely approximates the exact result. Select it as "
+                                   "the GRPY Solver in the Hydrodynamic Calculation Options.\n\n" ) )
+               .arg( est_reduced / GB, 0, 'f', 1 );
+         }
+         msg += grpy_run_reduced
+            ? us_tr( "Reduce the model, or use the ZENO method instead, which is nearly "
+                     "size-independent (but does not compute rotational diffusion). Then retry.\n" )
+            : us_tr( "Enable single precision (about half the memory) or reduce the "
+                     "model; for much larger structures use the ZENO method instead, "
+                     "which is nearly size-independent (but does not compute "
+                     "rotational diffusion). Then retry.\n" );
+         if ( !shell_eff && !grpy_run_reduced ) {
             msg += us_tr( "\nGRPY shell reduction is another option: it computes on the "
                           "most solvent-exposed beads only, stopping when the result stops "
                           "changing, and reports the remaining error. Unlike ZENO it still "
@@ -681,28 +762,22 @@ bool US_Hydrodyn::calc_grpy_hydro() {
          }
          if ( gui_script ) {
             // headless script mode: proper failure, no blocking dialog.
-            editor_msg( "red", msg );
-            fprintf( stderr, "%s", (const char *) ( msg + "\n" ).toUtf8() );
-            exit( -1 );
+            refuse( msg );
+            return false;
          }
          // interactive: let the user override, but default to Cancel.
-         if ( QMessageBox::warning(
+         const int choice = QMessageBox::warning(
                  this, windowTitle() + us_tr( ": GRPY memory" ),
                  msg + us_tr( "\nRun anyway (the interface may become unresponsive and the "
                               "machine may swap heavily)?" ),
-                 us_tr( "&Cancel" ), us_tr( "Run &anyway" ), QString(), 0, 0 ) == 0 ) {
-            editor_msg( "red", us_tr( "GRPY cancelled: model too large for available memory.\n" ) );
-            set_enabled();
-            pb_calc_hydro->setEnabled( grpy_was_hydro_enabled );
-            pb_calc_zeno->setEnabled( true );
-            pb_bead_saxs->setEnabled( true );
-            pb_calc_grpy->setEnabled( true );
-            pb_calc_hullrad->setEnabled( true );
-            pb_rescale_bead_model->setEnabled( misc.target_volume != 0e0 || misc.equalize_radii );
-            pb_show_hydro_results->setEnabled( false );
-            progress->reset();
-            grpy_success = false;
+                 us_tr( "&Cancel" ), us_tr( "Run &anyway" ),
+                 reduced_can_help ? us_tr( "Use the &reduced solver" ) : QString(), 0, 0 );
+         if ( choice == 0 ) {
+            refuse( us_tr( "GRPY cancelled: model too large for available memory.\n" ) );
             return false;
+         }
+         if ( choice == 2 ) {
+            grpy_run_reduced = 1;      // this run only: the setting is the user's to change
          }
       }
    }
@@ -818,6 +893,16 @@ void US_Hydrodyn::grpy_process_next() {
          ? gparams[ "grpy_ooc_dir" ]
          : QString::fromLocal8Bit( qgetenv( "GRPY_OOC_DIR" ) );
       opt.ooc_dir = ooc_dir.trimmed().toStdString();
+      opt.reduced = grpy_run_reduced;
+      if ( opt.reduced ) {
+         // Both are about the matrix the exact solver builds. Cleared, so that nothing below
+         // records them as part of how this result was obtained.
+         opt.single = false;
+         opt.ooc_dir.clear();
+         editor_msg( "dark blue",
+                     us_tr( "GRPY options: reduced solver (numerical precision, out-of-core and"
+                            " shell reduction do not apply)\n" ) );
+      }
       if ( opt.single || !opt.ooc_dir.empty() ) {
          editor_msg( "dark blue",
                      QString( us_tr( "GRPY options: %1%2\n" ) )
@@ -842,6 +927,9 @@ void US_Hydrodyn::grpy_process_next() {
          sopt.enabled = truthy( gparams[ "grpy_shell" ] );
       } else if ( !qEnvironmentVariableIsEmpty( "GRPY_SHELL" ) ) {
          sopt.enabled = true;
+      }
+      if ( opt.reduced ) {
+         sopt.enabled = false;                              // the reduced solver uses every bead
       }
       if ( gparams.count( "grpy_shell_tol" ) ) {
          double v = gparams[ "grpy_shell_tol" ].toDouble();
@@ -876,7 +964,7 @@ void US_Hydrodyn::grpy_process_next() {
       // every file the run writes -- the shell models below and the results in
       // grpy_finished() -- so they cannot disagree. Empty for default settings, leaving
       // those file names exactly as they have always been.
-      grpy_settings_sfx = grpy_settings_suffix( opt.single, sopt.enabled, sopt.tol, require_eta );
+      grpy_settings_sfx = grpy_settings_suffix( opt.reduced, opt.single, sopt.enabled, sopt.tol, require_eta );
 
       // What this run will actually use, overrides included.
       grpy_eff_hydro                          = hydro;
@@ -953,6 +1041,7 @@ void US_Hydrodyn::grpy_process_next() {
       pcfg.full_input  = grpy_path;
       pcfg.full_beads  = (int) in.beads.size();
       pcfg.rung_dir    = get_somo_dir();
+      pcfg.reduced     = opt.reduced;
       pcfg.single      = opt.single;
       pcfg.ooc_dir     = QString::fromStdString( opt.ooc_dir );
       pcfg.threads     = USglobal->config_list.numThreads;
@@ -973,6 +1062,15 @@ void US_Hydrodyn::grpy_process_next() {
             qApp->processEvents();
          } );
       grpy_stdout = QString::fromStdString( r.report );
+
+      // Recorded from the report rather than from the request: the program solves a model
+      // too small to gain from reduction exactly.
+      grpy_eff_hydro.grpy_reduced = grpy::report_is_reduced( grpy_stdout );
+      if ( opt.reduced && !grpy_eff_hydro.grpy_reduced ) {
+         editor_msg( "dark blue",
+                     us_tr( "GRPY: this model is too small to gain from the reduced solver;"
+                            " the exact solver was used\n" ) );
+      }
       grpy_viscosity_unreliable = srep.viscosity_unreliable;
 
       // Report the beads the calculation ACTUALLY used. grpy_last_used_beads was set at

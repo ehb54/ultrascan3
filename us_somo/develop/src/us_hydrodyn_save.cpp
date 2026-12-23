@@ -308,6 +308,10 @@ US_Hydrodyn_Save::US_Hydrodyn_Save(
             "__SECTION__",
             "GRPY options",
 
+            "hydro.grpy_reduced",
+            "GRPY reduced solver",
+            "GRPY reduced solver",
+
             "hydro.grpy_single",
             "GRPY single precision",
             "GRPY single precision",
@@ -719,6 +723,10 @@ US_Hydrodyn_Save::US_Hydrodyn_Save(
             
             "__SECTION__",
             "GRPY options",
+
+            "hydro.grpy_reduced",
+            "GRPY reduced solver",
+            "GRPY reduced solver",
 
             "hydro.grpy_single",
             "GRPY single precision",
@@ -1404,6 +1412,13 @@ US_Hydrodyn_Save::US_Hydrodyn_Save(
          field_to_save_data_type[field[i]] = DT_DOUBLE;
          field_to_precision[field[i]] = 6;
          field_to_format[field[i]] = 'g';
+         continue;
+      }
+
+      if ( field[i] == "hydro.grpy_reduced" )
+      {
+         field_to_save_data[field[i]] = (void *)&(save->data.hydro.grpy_reduced);
+         field_to_save_data_type[field[i]] = DT_BOOL;
          continue;
       }
 
