@@ -184,6 +184,9 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
 
+      //! Keep a successful profile setup sign-in available for explicit sign-out.
+      bool signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security );
+
       //! End the selected sign-in explicitly. Closing a launcher only detaches it.
       bool                                      signOut();
       static QString                            providerPolicyError( const QString& required, const QString& selected );
@@ -223,6 +226,7 @@ class US_UTIL_EXTERN US_Session
       QSharedPointer<IUS_DBProvider>             provider;
       QSharedPointer<IUS_SecurityProvider>       installed_security;
       QSharedPointer<IUS_SecurityProvider>       configured_security;
+      QSharedPointer<IUS_SecurityProvider>       setup_security;
       QString                                    configured_name;
       QStringList                                configured_scope;
       QSharedPointer<IUS_SecurityProvider>       resolveProvider( const QStringList& profile, bool activate );
