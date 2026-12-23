@@ -359,9 +359,11 @@ bool US_BufferGuiSelect::read_from_disk( QListWidgetItem* item )
    US_Buffer loaded = *buffer;
    loaded.extinction.clear();
 
-   if ( !loaded.readFromDisk( filenames[buf] ) )
+   QString error;
+   if ( !loaded.readFromDisk( filenames[buf], &error ) )
    {
-      US_Notify::warning( this, tr( "Buffer Not Loaded" ), tr( "The buffer file could not be read:\n%1" ).arg( filenames[buf] ) );
+      const QString detail = error.isEmpty() ? filenames[buf] : QStringLiteral( "%1\n%2" ).arg( filenames[buf], error );
+      US_Notify::warning( this, tr( "Buffer Not Loaded" ), tr( "The buffer file could not be read:\n%1" ).arg( detail ) );
       return false;
    }
 
@@ -399,14 +401,14 @@ bool US_BufferGuiSelect::read_from_db( const QString& bufferID )
    }
 
    DbgLv( 1 ) << "BufS-rddb-bfid  bufID" << bufferID;
-   if ( !buffer->readFromDB( db.get(), bufferID ) )
+   QString error;
+   if ( !buffer->readFromDB( db.get(), bufferID, &error ) )
    {
+      const QString reason = !error.isEmpty()            ? error
+                             : db->lastError().isEmpty() ? tr( "the buffer or one of its components was not found" )
+                                                         : db->lastError();
       US_Notify::warning(
-         this,
-         tr( "Buffer Not Loaded" ),
-         tr( "Buffer %1 could not be read from the database:\n%2" )
-            .arg( bufferID,
-                  db->lastError().isEmpty() ? tr( "the buffer or one of its components was not found" ) : db->lastError() ) );
+         this, tr( "Buffer Not Loaded" ), tr( "Buffer %1 could not be read from the database:\n%2" ).arg( bufferID, reason ) );
       return false;
    }
    if ( buffer->component.size() > 0 )
@@ -1222,58 +1224,60 @@ void US_BufferGuiNew::update_db_disk ( bool state )
 // Slot for change to New panel
 void US_BufferGuiNew::init_buffer( void )
 {
-   if ( !component_list.isEmpty() ) {
-      return;
-   }
-   if ( from_db ) {
-      QApplication::setOverrideCursor( QCursor( Qt::WaitCursor ) );
-      auto    db = US_DBProvider::open();
-      QString error;
-      bool    read = false;
-      // A refused login leaves the connection open, so check the login itself.
-      if ( db->lastErrno() != US_DB2::OK )
+   if ( component_list.isEmpty() )
+   {
+      if ( from_db )
       {
-         error = db->lastError();
+         QApplication::setOverrideCursor( QCursor( Qt::WaitCursor ) );
+         auto    db = US_DBProvider::open();
+         QString error;
+         bool    read = false;
+         // A refused login leaves the connection open, so check the login itself.
+         if ( db->lastErrno() != US_DB2::OK )
+         {
+            error = db->lastError();
+         }
+         else
+         {
+            read = US_BufferComponent::getAllFromDB( *db, component_list, &error );
+         }
+         QApplication::restoreOverrideCursor();
+         if ( !read )
+         {
+            // The list stays empty, so the next visit to this panel reads it again
+            component_list.clear();
+            US_Notify::warning( this,
+                                tr( "Buffer Components Not Loaded" ),
+                                tr( "The buffer components could not be read from the database, so only water "
+                                    "is listed:\n%1" )
+                                   .arg( error ) );
+         }
       }
       else
       {
-         read = US_BufferComponent::getAllFromDB( *db, component_list, &error );
+         // Read all buffer components from the
+         //  $ULTRASCAN3/etc/bufferComponents xml file:
+         US_BufferComponent::getAllFromHD( component_list );
       }
-      QApplication::restoreOverrideCursor();
-      if ( !read )
+
+      DbgLv( 1 ) << "BufN:SL: init_buffer  comps" << component_list.size();
+      QStringList keys = component_list.keys();
+      std::sort( keys.begin(), keys.end() );
+      lw_allcomps->clear();
+
+      for ( int ii = 0; ii < keys.size(); ii++ )
       {
-         // The list stays empty, so the next visit to this panel reads it again
-         component_list.clear();
-         US_Notify::warning( this,
-                             tr( "Buffer Components Not Loaded" ),
-                             tr( "The buffer components could not be read from the database, so only water "
-                                 "is listed:\n%1" )
-                                .arg( error ) );
+         QString            key   = keys[ii];
+         US_BufferComponent bcomp = component_list[key];
+
+         QString            sitem = bcomp.name + " (" + bcomp.range + ")";
+
+         // Insert the buffer component with it's key
+         new QListWidgetItem( sitem, lw_allcomps, key.toInt() );
       }
-   } else {
-      // Read all buffer components from the
-      //  $ULTRASCAN3/etc/bufferComponents xml file:
-      US_BufferComponent::getAllFromHD( component_list );
-
+      new QListWidgetItem( "Water (H2O)", lw_allcomps, -1 );
+      DbgLv( 1 ) << "BufN:SL: init_buffer   lw_allcomps rebuilt";
    }
-
-DbgLv(1) << "BufN:SL: init_buffer  comps" << component_list.size();
-   QStringList keys = component_list.keys();
-   std::sort( keys.begin(), keys.end() );
-   lw_allcomps->clear();
-
-   for ( int ii = 0; ii < keys.size(); ii++ )
-   {
-      QString key              = keys[ ii ];
-      US_BufferComponent bcomp = component_list[ key ];
-
-      QString sitem = bcomp.name + " (" + bcomp.range + ")";
-
-      // Insert the buffer component with it's key
-      new QListWidgetItem( sitem, lw_allcomps, key.toInt() );
-   }
-   new QListWidgetItem( "Water (H2O)", lw_allcomps, -1 );
-DbgLv(1) << "BufN:SL: init_buffer   lw_allcomps rebuilt";
 
    // Coming (back) into New panel, all should be cleared
    lw_bufcomps->clear();
@@ -1293,6 +1297,8 @@ DbgLv(1) << "BufN:SL: init_buffer   lw_allcomps rebuilt";
    buffer->component    .clear();
    buffer->componentIDs .clear();
    buffer->concentration.clear();
+   buffer->cosed_component.clear();
+   buffer->cosed_componentIDs.clear();
    buffer->extinction.clear();
    sl_temp->setValue(20);
 }
@@ -1314,7 +1320,8 @@ DbgLv(1) << "BufN:SL: new_desc:" << buffer->description;
 // Slot to select water as buffer
 void US_BufferGuiNew::select_water( QListWidgetItem* item )
 {
-   if ( item->type() > 0 ) {
+   if ( item == nullptr || item->type() > 0 )
+   {
       return;
    }
    if (lw_bufcomps->count() > 0) {
@@ -1328,6 +1335,8 @@ void US_BufferGuiNew::select_water( QListWidgetItem* item )
    buffer->component.clear();
    buffer->componentIDs.clear();
    buffer->concentration.clear();
+   buffer->cosed_component.clear();
+   buffer->cosed_componentIDs.clear();
    buffer->density = DENS_20W;
    buffer->viscosity = VISC_20W;
    buffer->manual = ck_manual->isChecked();
@@ -1818,6 +1827,8 @@ void US_BufferGuiNew::newCanceled()
    buffer->component    .clear();
    buffer->componentIDs .clear();
    buffer->concentration.clear();
+   buffer->cosed_component.clear();
+   buffer->cosed_componentIDs.clear();
    lw_bufcomps->clear();
    le_descrip->clear();
    le_concen->clear();
@@ -1870,6 +1881,8 @@ void US_BufferGuiNew::newAccepted()
    buffer->component    .clear();
    buffer->componentIDs .clear();
    buffer->concentration.clear();
+   buffer->cosed_component.clear();
+   buffer->cosed_componentIDs.clear();
    lw_bufcomps->clear();
    le_descrip->clear();
    le_concen->clear();
@@ -1906,10 +1919,12 @@ DbgLv(1) << "BufN:SL: write_disk()  bufID" << buffer->GUID;
    bool    newFile;
    QString filename = US_Buffer::get_filename( path, buffer->GUID, newFile );
 
-   if ( !buffer->writeToDisk( filename ) )
+   QString error;
+   if ( !buffer->writeToDisk( filename, &error ) )
    {
+      const QString detail = error.isEmpty() ? filename : QStringLiteral( "%1\n%2" ).arg( filename, error );
       US_Notify::critical(
-         this, tr( "Buffer Write Error" ), tr( "The buffer could not be saved to the local file:\n%1" ).arg( filename ) );
+         this, tr( "Buffer Write Error" ), tr( "The buffer could not be saved to the local file:\n%1" ).arg( detail ) );
       return false;
    }
    DbgLv( 1 ) << "BufN:SL: write_disk()    newFile" << newFile;
@@ -2101,10 +2116,12 @@ bool US_BufferGuiEdit::write_disk()
    bool    newFile;
    QString filename = US_Buffer::get_filename( path, buffer->GUID, newFile );
 
-   if ( !buffer->writeToDisk( filename ) )
+   QString error;
+   if ( !buffer->writeToDisk( filename, &error ) )
    {
+      const QString detail = error.isEmpty() ? filename : QStringLiteral( "%1\n%2" ).arg( filename, error );
       US_Notify::critical(
-         this, tr( "Buffer Write Error" ), tr( "The buffer could not be saved to the local file:\n%1" ).arg( filename ) );
+         this, tr( "Buffer Write Error" ), tr( "The buffer could not be saved to the local file:\n%1" ).arg( detail ) );
       return false;
    }
    DbgLv( 1 ) << "BufE:SL: write_disk()    newFile" << newFile;

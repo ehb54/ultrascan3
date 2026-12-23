@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <limits>
 
 using ::testing::_;
 using ::testing::AtLeast;
@@ -166,6 +167,14 @@ class BufferDb : public QtTestBase
          EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( "0" ) ) );
       }
 
+      // A buffer without cosedimenting components
+      void expectNoCosedComponents()
+      {
+         EXPECT_CALL( db, query( args( { "get_cosed_components", "41" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+         EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      }
+
       void expectProfileRead( const QString& id, const QString& xml )
       {
          EXPECT_CALL( db, query( args( { "get_eprofile", id, "Buffer" } ) ) );
@@ -233,6 +242,7 @@ TEST_F( BufferDb, LoadMapsInfoColumnsComponentsAndProfile )
       EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
       expectComponentRow( "5", "Sodium chloride" );
       expectComponentRow( "6", "Glycerol" );
+      expectNoCosedComponents();
       expectProfileRead( "41", profileXml( stored ) );
    }
    buffer.componentIDs << "stale";
@@ -269,6 +279,7 @@ TEST_F( BufferDb, LoadTakesTheManualFlagFromTheDescriptionMarker )
       EXPECT_CALL( db, query( args( { "get_buffer_components", "41" } ) ) );
       EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
       EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      expectNoCosedComponents();
       expectProfileRead( "41", profileXml( { { 280.0, 1.0 } } ) );
    }
    EXPECT_CALL( db, value( 6 ) ).Times( 0 );
@@ -323,6 +334,7 @@ TEST_F( BufferDb, LoadWithoutAStoredProfileHasNoExtinction )
       EXPECT_CALL( db, query( args( { "get_buffer_components", "41" } ) ) );
       EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
       EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      expectNoCosedComponents();
       EXPECT_CALL( db, query( args( { "get_eprofile", "41", "Buffer" } ) ) );
       EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
    }
@@ -1012,5 +1024,1014 @@ TEST_F( BufferDb, ParticipatingFailureLeavesRollbackToCaller )
    EXPECT_EQ( -4, buffer.saveToDB( &db, "1" ) );
    EXPECT_EQ( QString( "7" ), buffer.bufferID );
    EXPECT_TRUE( diskCopy().isEmpty() );
+}
+
+TEST_F( BufferDb, LoadReadsCosedComponentsAndMapsAllFields )
+{
+   {
+      InSequence sequence;
+      expectInfoRow( "Phosphate & salt" );
+      EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0" ) ) );
+      EXPECT_CALL( db, query( args( { "get_buffer_components", "41" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      EXPECT_CALL( db, query( args( { "get_cosed_components", "41" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "12" ) ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      EXPECT_CALL( db, query( args( { "get_cosed_component_info", "12" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "Sucrose" ) ) );
+      EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( "0.0005" ) ) );
+      EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "2.5" ) ) );
+      EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( "5.2" ) ) );
+      EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( "1.0 0.1 0.01 0.001 1e-4 1e-5" ) ) );
+      EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( "1.002 0.2 0.02 0.002 2e-4 2e-5" ) ) );
+      EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "1" ) ) );
+      EXPECT_CALL( db, value( 7 ) ).WillOnce( Return( QVariant( "cosed-guid-12" ) ) );
+      EXPECT_CALL( db, value( 8 ) ).WillOnce( Return( QVariant( "0.618" ) ) );
+      EXPECT_CALL( db, query( args( { "get_eprofile", "41", "Buffer" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+   }
+
+   ASSERT_TRUE( buffer.readFromDB( &db, "41" ) );
+   EXPECT_EQ( QStringList{ "12" }, buffer.cosed_componentIDs );
+   ASSERT_EQ( 1, buffer.cosed_component.size() );
+   const US_CosedComponent& cc = buffer.cosed_component[0];
+   EXPECT_EQ( 12, cc.id );
+   EXPECT_EQ( QString( "12" ), cc.componentID );
+   EXPECT_EQ( QString( "Sucrose" ), cc.name );
+   EXPECT_EQ( QString( "cosed-guid-12" ), cc.GUID );
+   EXPECT_DOUBLE_EQ( 0.0005, cc.conc );
+   EXPECT_DOUBLE_EQ( 2.5e-13, cc.s_coeff );
+   EXPECT_DOUBLE_EQ( 5.2e-6, cc.d_coeff );
+   EXPECT_DOUBLE_EQ( 0.618, cc.vbar );
+   EXPECT_TRUE( cc.overlaying );
+   EXPECT_DOUBLE_EQ( 1e-5, cc.dens_coeff[5] );
+   EXPECT_DOUBLE_EQ( 2e-5, cc.visc_coeff[5] );
+}
+
+TEST_F( BufferDb, LoadFailsWhenCosedComponentsProcedureIsMissing )
+{
+   prepareLoadedBuffer();
+   US_CosedComponent existing;
+   existing.id          = 12;
+   existing.componentID = "12";
+   existing.GUID        = "cosed-guid-existing";
+   existing.name        = "Sucrose";
+   existing.conc        = 0.25;
+   existing.overlaying  = true;
+   buffer.cosed_component << existing;
+   buffer.cosed_componentIDs << "12";
+
+   {
+      InSequence sequence;
+      expectInfoRow( "Phosphate & salt" );
+      EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0" ) ) );
+      EXPECT_CALL( db, query( args( { "get_buffer_components", "41" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      EXPECT_CALL( db, query( args( { "get_cosed_components", "41" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::DBERROR ) );
+      EXPECT_CALL( db, lastError() ).WillOnce( Return( QString( "PROCEDURE us3.get_cosed_components does not exist" ) ) );
+   }
+
+   EXPECT_FALSE( buffer.readFromDB( &db, "41" ) );
+   expectLoadedBufferUnchanged();
+   EXPECT_EQ( QStringList{ "12" }, buffer.cosed_componentIDs );
+   ASSERT_EQ( 1, buffer.cosed_component.size() );
+   EXPECT_EQ( existing, buffer.cosed_component[0] );
+
+   // A subsequent save on the preserved buffer must still persist the stored component rather than erasing it.
+   ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+   buffer.component.clear();
+   buffer.componentIDs.clear();
+   buffer.concentration.clear();
+   {
+      InSequence sequence;
+      expectLookup( true );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "41" ) ) );
+      expectOwnedBegin();
+      expectStatus( updateArgs() );
+      expectStatus( { "delete_buffer_components", "41" } );
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "cosed-guid-existing" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "12" ) ) );
+      EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) )
+         .WillOnce( Invoke(
+            []( const QStringList& q )
+            {
+               EXPECT_EQ( QString( "update_cosed_component" ), q.value( 0 ) );
+               EXPECT_EQ( QString( "12" ), q.value( 2 ) );
+               return IUS_DB2::OK;
+            } ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, commitTransaction( _ ) ).WillOnce( Return( true ) );
+   }
+   EXPECT_EQ( 41, buffer.saveToDB( &db, "1" ) );
+   EXPECT_EQ( QStringList{ "12" }, buffer.cosed_componentIDs );
+}
+
+TEST_F( BufferDb, LoadFailsWhenCosedComponentQueryLosesConnection )
+{
+   prepareLoadedBuffer();
+   {
+      InSequence sequence;
+      expectInfoRow( "Phosphate & salt" );
+      EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0" ) ) );
+      EXPECT_CALL( db, query( args( { "get_buffer_components", "41" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      EXPECT_CALL( db, query( args( { "get_cosed_components", "41" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::DBERROR ) );
+      EXPECT_CALL( db, lastError() ).WillOnce( Return( QString( "Lost connection to MySQL server during query" ) ) );
+   }
+
+   QString error = "stale";
+   EXPECT_FALSE( buffer.readFromDB( &db, "41", &error ) );
+   EXPECT_EQ( QString( "Lost connection to MySQL server during query" ), error );
+   expectLoadedBufferUnchanged();
+}
+
+TEST_F( BufferDb, LoadFailsWhenACosedComponentInfoCannotBeRead )
+{
+   prepareLoadedBuffer();
+   {
+      InSequence sequence;
+      expectInfoRow( "Phosphate & salt" );
+      EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0" ) ) );
+      EXPECT_CALL( db, query( args( { "get_buffer_components", "41" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      EXPECT_CALL( db, query( args( { "get_cosed_components", "41" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "12" ) ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      EXPECT_CALL( db, query( args( { "get_cosed_component_info", "12" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "Sucrose" ) ) );
+      EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( "0.5" ) ) );
+      EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "2.5" ) ) );
+      EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( "5.2" ) ) );
+      EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( "1.0 0.1" ) ) );
+      EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( "1 2 3 4 5 6" ) ) );
+      EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0" ) ) );
+      EXPECT_CALL( db, value( 7 ) ).WillOnce( Return( QVariant( "cosed-guid-12" ) ) );
+      EXPECT_CALL( db, value( 8 ) ).WillOnce( Return( QVariant( "0.618" ) ) );
+   }
+
+   QString error = "stale";
+   EXPECT_FALSE( buffer.readFromDB( &db, "41", &error ) );
+   EXPECT_TRUE( error.contains( "Sucrose" ) ) << error.toStdString();
+   EXPECT_TRUE( error.contains( "1.0 0.1" ) ) << error.toStdString();
+   expectLoadedBufferUnchanged();
+}
+
+TEST_F( BufferDb, SavePersistsCosedComponentsAndUpdatesIds )
+{
+   prepareBuffer();
+   buffer.component.clear();
+   buffer.componentIDs.clear();
+   buffer.concentration.clear();
+
+   US_CosedComponent cc;
+   cc.GUID       = "cosed-guid-1";
+   cc.name       = "CsCl";
+   cc.conc       = 0.0005123456789;
+   cc.s_coeff    = 1.23456789012e-13;
+   cc.d_coeff    = 9.87654321098e-6;
+   cc.vbar       = 0.25123456789;
+   cc.overlaying = true;
+   for ( int i = 0; i < 6; ++i )
+   {
+      cc.dens_coeff[i] = 0.123456789012 * ( i + 1 );
+      cc.visc_coeff[i] = 0.234567890123 * ( i + 1 );
+   }
+   buffer.cosed_component << cc;
+
+   {
+      InSequence sequence;
+      expectLookup( false );
+      expectOwnedBegin();
+      expectStatus( newBufferArgs() );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 88 ) );
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "cosed-guid-1" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      const QStringList expectedAdd{
+         "add_cosed_component",
+         "cosed-guid-1",
+         "88",
+         "CsCl",
+         "0.0005123456789",
+         "1.23456789012",
+         "9.87654321098",
+         "1",
+         "0.123456789012 0.246913578024 0.370370367036 0.493827156048 0.61728394506 0.740740734072",
+         "0.234567890123 0.469135780246 0.703703670369 0.938271560492 1.17283945061 1.40740734074",
+         "0.25123456789",
+      };
+      EXPECT_CALL( db, statusQuery( args( expectedAdd ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 305 ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, commitTransaction( _ ) ).WillOnce( Return( true ) );
+   }
+
+   EXPECT_EQ( 88, buffer.saveToDB( &db, "1" ) );
+   EXPECT_EQ( 305, buffer.cosed_component[0].id );
+   EXPECT_EQ( QString( "305" ), buffer.cosed_component[0].componentID );
+   EXPECT_EQ( QStringList{ "305" }, buffer.cosed_componentIDs );
+}
+
+TEST_F( BufferDb, SaveRejectsDuplicateCosedGuidsAndSameLayerNamesBeforeTouchingDb )
+{
+   auto makeComp = []( const QString& guid, const QString& name, bool overlaying )
+   {
+      US_CosedComponent cc;
+      cc.GUID       = guid;
+      cc.name       = name;
+      cc.overlaying = overlaying;
+      return cc;
+   };
+
+   const struct
+   {
+         const char*              label;
+         QList<US_CosedComponent> comps;
+         const char*              expectedSubstr;
+   } invalidCases[]{
+      { "duplicate guid across layers", { makeComp( "dup-guid", "A", true ), makeComp( "dup-guid", "B", false ) }, "dup-guid" },
+      { "duplicate empty guid", { makeComp( "", "A", true ), makeComp( "", "B", false ) }, "empty GUID" },
+      { "duplicate upper name", { makeComp( "guid-1", "Sucrose", true ), makeComp( "guid-2", "Sucrose", true ) }, "upper" },
+      { "duplicate lower name", { makeComp( "guid-1", "Sucrose", false ), makeComp( "guid-2", "Sucrose", false ) }, "lower" },
+   };
+
+   // StrictMock ensures zero database queries are issued before validation rejects the save.
+   for ( const auto& tc : invalidCases )
+   {
+      SCOPED_TRACE( tc.label );
+      buffer = US_Buffer();
+      prepareBuffer();
+      buffer.bufferID        = "7";
+      buffer.cosed_component = tc.comps;
+
+      QString error = "stale";
+      EXPECT_EQ( -4, buffer.saveToDB( &db, "1", &error ) );
+      EXPECT_TRUE( error.contains( tc.expectedSubstr ) ) << error.toStdString();
+      EXPECT_EQ( QString( "7" ), buffer.bufferID );
+      EXPECT_TRUE( diskCopy().isEmpty() );
+   }
+}
+
+TEST_F( BufferDb, SaveAllowsSameNameInUpperAndLowerLayersWithDistinctGuids )
+{
+   prepareBuffer();
+   buffer.component.clear();
+   buffer.componentIDs.clear();
+   buffer.concentration.clear();
+
+   US_CosedComponent upper;
+   upper.GUID       = "guid-upper";
+   upper.name       = "Sucrose";
+   upper.overlaying = true;
+   US_CosedComponent lower;
+   lower.GUID       = "guid-lower";
+   lower.name       = "Sucrose";
+   lower.overlaying = false;
+   buffer.cosed_component << upper << lower;
+
+   {
+      InSequence sequence;
+      expectLookup( false );
+      expectOwnedBegin();
+      expectStatus( newBufferArgs() );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 88 ) );
+
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "guid-upper" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 401 ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "guid-lower" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 402 ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+
+      EXPECT_CALL( db, commitTransaction( _ ) ).WillOnce( Return( true ) );
+   }
+
+   EXPECT_EQ( 88, buffer.saveToDB( &db, "1" ) );
+   EXPECT_EQ( 401, buffer.cosed_component[0].id );
+   EXPECT_EQ( 402, buffer.cosed_component[1].id );
+   EXPECT_EQ( ( QStringList{ "401", "402" } ), buffer.cosed_componentIDs );
+}
+
+TEST_F( BufferDb, SaveRestoresCosedComponentIdsOnRollbackAndSyncsOnSuccess )
+{
+   prepareBuffer();
+   buffer.bufferID = "7";
+   buffer.component.clear();
+   buffer.componentIDs.clear();
+   buffer.concentration.clear();
+
+   US_CosedComponent first;
+   first.id          = 11;
+   first.componentID = "11";
+   first.GUID        = "guid-first";
+   first.name        = "CsCl";
+   first.overlaying  = true;
+
+   US_CosedComponent second;
+   second.id          = 22;
+   second.componentID = "22";
+   second.GUID        = "guid-second";
+   second.name        = "Sucrose";
+   second.overlaying  = false;
+
+   buffer.cosed_component << first << second;
+   buffer.cosed_componentIDs = QStringList{ "11", "22" };
+
+   // First component succeeds, second fails -> rollback must restore both IDs and cosed_componentIDs.
+   {
+      InSequence sequence;
+      expectLookup( true );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "41" ) ) );
+      expectOwnedBegin();
+      expectStatus( updateArgs() );
+      expectStatus( { "delete_buffer_components", "41" } );
+
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "guid-first" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 501 ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "guid-second" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) ).WillOnce( Return( IUS_DB2::DBERROR ) );
+      EXPECT_CALL( db, lastErrno() ).Times( AtLeast( 1 ) ).WillRepeatedly( Return( IUS_DB2::DBERROR ) );
+      EXPECT_CALL( db, lastError() ).WillOnce( Return( QString( "second failed" ) ) );
+      EXPECT_CALL( db, rollbackTransaction( _ ) ).WillOnce( Return( true ) );
+   }
+
+   QString error;
+   EXPECT_EQ( -4, buffer.saveToDB( &db, "1", &error ) );
+   EXPECT_EQ( QString( "7" ), buffer.bufferID );
+   EXPECT_EQ( 11, buffer.cosed_component[0].id );
+   EXPECT_EQ( QString( "11" ), buffer.cosed_component[0].componentID );
+   EXPECT_EQ( 22, buffer.cosed_component[1].id );
+   EXPECT_EQ( QString( "22" ), buffer.cosed_component[1].componentID );
+   EXPECT_EQ( ( QStringList{ "11", "22" } ), buffer.cosed_componentIDs );
+   ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+
+   // Subsequent successful save updates IDs and synchronizes cosed_componentIDs.
+   {
+      InSequence sequence;
+      expectLookup( true );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "41" ) ) );
+      expectOwnedBegin();
+      expectStatus( updateArgs() );
+      expectStatus( { "delete_buffer_components", "41" } );
+
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "guid-first" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 601 ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "guid-second" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 602 ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+
+      EXPECT_CALL( db, commitTransaction( _ ) ).WillOnce( Return( true ) );
+   }
+
+   EXPECT_EQ( 41, buffer.saveToDB( &db, "1" ) );
+   EXPECT_EQ( 601, buffer.cosed_component[0].id );
+   EXPECT_EQ( QString( "601" ), buffer.cosed_component[0].componentID );
+   EXPECT_EQ( 602, buffer.cosed_component[1].id );
+   EXPECT_EQ( QString( "602" ), buffer.cosed_component[1].componentID );
+   EXPECT_EQ( ( QStringList{ "601", "602" } ), buffer.cosed_componentIDs );
+}
+
+TEST_F( BufferDb, SaveFailsClosedWhenACosedComponentFails )
+{
+   for ( const bool emptyLookupRow : { false, true } )
+   {
+      SCOPED_TRACE( emptyLookupRow );
+      buffer = US_Buffer();
+      prepareBuffer();
+      buffer.bufferID = "7";
+      buffer.component.clear();
+      buffer.componentIDs.clear();
+      buffer.concentration.clear();
+
+      US_CosedComponent cc;
+      cc.GUID        = "cosed-guid-fail";
+      cc.name        = "Failing";
+      cc.componentID = "99";
+      buffer.cosed_component << cc;
+
+      {
+         InSequence sequence;
+         expectLookup( true );
+         EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+         EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "41" ) ) );
+         expectOwnedBegin();
+         expectStatus( updateArgs() );
+         expectStatus( { "delete_buffer_components", "41" } );
+         EXPECT_CALL( db, query( args( { "get_cosed_componentID", "cosed-guid-fail" } ) ) );
+         if ( emptyLookupRow )
+         {
+            // get_cosed_componentID succeeds with OK but yields no row: saveToDB returns -9 even though lastErrno is OK.
+            EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+            EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+         }
+         else
+         {
+            EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+            EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) ).WillOnce( Return( IUS_DB2::DBERROR ) );
+            EXPECT_CALL( db, lastErrno() ).Times( AtLeast( 1 ) ).WillRepeatedly( Return( IUS_DB2::DBERROR ) );
+            EXPECT_CALL( db, lastError() ).WillOnce( Return( QString( "cosed save failed" ) ) );
+         }
+         EXPECT_CALL( db, rollbackTransaction( _ ) ).WillOnce( Return( true ) );
+      }
+
+      QString error;
+      EXPECT_EQ( -4, buffer.saveToDB( &db, "1", &error ) );
+      EXPECT_FALSE( error.isEmpty() );
+      if ( emptyLookupRow )
+      {
+         EXPECT_TRUE( error.contains( "no row" ) );
+      }
+      else
+      {
+         EXPECT_EQ( QString( "cosed save failed" ), error );
+      }
+      EXPECT_EQ( QString( "7" ), buffer.bufferID );
+      EXPECT_TRUE( diskCopy().isEmpty() );
+      ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+   }
+}
+
+class CosedComponentDb : public QtTestBase
+{
+   protected:
+      StrictMock<US_DB2_Mock> db;
+      US_CosedComponent       component;
+
+      void                    prepareStale()
+      {
+         component.id                   = 99;
+         component.componentID          = "17";
+         component.GUID                 = "stale-guid";
+         component.name                 = "Stale";
+         component.conc                 = 1.25;
+         component.s_coeff              = 3.5e-13;
+         component.d_coeff              = 4.5e-6;
+         component.vbar                 = 0.72;
+         component.overlaying           = true;
+         component.concentration_offset = 0.1;
+         for ( int i = 0; i < 6; ++i )
+         {
+            component.dens_coeff[i] = -10.0 - i;
+            component.visc_coeff[i] = -20.0 - i;
+         }
+      }
+
+      void checkStale() const
+      {
+         EXPECT_EQ( 99, component.id );
+         EXPECT_EQ( QString( "17" ), component.componentID );
+         EXPECT_EQ( QString( "stale-guid" ), component.GUID );
+         EXPECT_EQ( QString( "Stale" ), component.name );
+         EXPECT_DOUBLE_EQ( 1.25, component.conc );
+         EXPECT_DOUBLE_EQ( 3.5e-13, component.s_coeff );
+         EXPECT_DOUBLE_EQ( 4.5e-6, component.d_coeff );
+         EXPECT_DOUBLE_EQ( 0.72, component.vbar );
+         EXPECT_TRUE( component.overlaying );
+         EXPECT_DOUBLE_EQ( 0.1, component.concentration_offset );
+         for ( int i = 0; i < 6; ++i )
+         {
+            EXPECT_DOUBLE_EQ( -10.0 - i, component.dens_coeff[i] );
+            EXPECT_DOUBLE_EQ( -20.0 - i, component.visc_coeff[i] );
+         }
+      }
+};
+
+TEST_F( CosedComponentDb, GetInfoMapsValidRowAndResetsOffset )
+{
+   prepareStale();
+   {
+      InSequence sequence;
+      EXPECT_CALL( db, query( args( { "get_cosed_component_info", "17" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "Ficoll" ) ) );
+      EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( "0.0005" ) ) );
+      EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "1.75" ) ) );
+      EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( "3.25" ) ) );
+      EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( "1 2 3 4 5 6" ) ) );
+      EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( "6 5 4 3 2 1" ) ) );
+      EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0" ) ) );
+      EXPECT_CALL( db, value( 7 ) ).WillOnce( Return( QVariant( "guid-17" ) ) );
+      EXPECT_CALL( db, value( 8 ) ).WillOnce( Return( QVariant( "0.65" ) ) );
+   }
+
+   ASSERT_TRUE( component.getInfoFromDB( &db ) );
+   EXPECT_EQ( 17, component.id );
+   EXPECT_EQ( QString( "17" ), component.componentID );
+   EXPECT_EQ( QString( "Ficoll" ), component.name );
+   EXPECT_EQ( QString( "guid-17" ), component.GUID );
+   EXPECT_DOUBLE_EQ( 0.0005, component.conc );
+   EXPECT_DOUBLE_EQ( 1.75e-13, component.s_coeff );
+   EXPECT_DOUBLE_EQ( 3.25e-6, component.d_coeff );
+   EXPECT_DOUBLE_EQ( 0.65, component.vbar );
+   EXPECT_FALSE( component.overlaying );
+   EXPECT_DOUBLE_EQ( 0.0, component.concentration_offset );
+   for ( int i = 0; i < 6; ++i )
+   {
+      EXPECT_DOUBLE_EQ( i + 1, component.dens_coeff[i] );
+      EXPECT_DOUBLE_EQ( 6 - i, component.visc_coeff[i] );
+   }
+}
+
+TEST_F( CosedComponentDb, GetInfoRejectsFailedOrEmptyQueryAndKeepsComponent )
+{
+   for ( int status : { IUS_DB2::DBERROR, IUS_DB2::NOROWS, IUS_DB2::OK } )
+   {
+      SCOPED_TRACE( status );
+      prepareStale();
+      {
+         InSequence sequence;
+         EXPECT_CALL( db, query( args( { "get_cosed_component_info", "17" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( status ) );
+         if ( status == IUS_DB2::OK )
+         {
+            EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+         }
+      }
+      EXPECT_CALL( db, value( _ ) ).Times( 0 );
+      EXPECT_FALSE( component.getInfoFromDB( &db ) );
+      checkStale();
+      ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+   }
+}
+
+TEST_F( CosedComponentDb, GetInfoRejectsShortOrMalformedCoefficientsWithoutCrash )
+{
+   const struct
+   {
+         const char* label;
+         QString     conc;
+         QString     s;
+         QString     d;
+         QString     density;
+         QString     viscosity;
+         QString     vbar;
+         const char* expectedValue;
+   } cases[]{
+      { "short density (5)", "0.5", "1.0", "2.0", "1 2 3 4 5", "1 2 3 4 5 6", "0.65", "1 2 3 4 5" },
+      { "short viscosity (5)", "0.5", "1.0", "2.0", "1 2 3 4 5 6", "1 2 3 4 5", "0.65", "1 2 3 4 5" },
+      { "oversized density (7)", "0.5", "1.0", "2.0", "1 2 3 4 5 6 7", "1 2 3 4 5 6", "0.65", "1 2 3 4 5 6 7" },
+      { "oversized viscosity (7)", "0.5", "1.0", "2.0", "1 2 3 4 5 6", "1 2 3 4 5 6 7", "0.65", "1 2 3 4 5 6 7" },
+      { "empty viscosity", "0.5", "1.0", "2.0", "1 2 3 4 5 6", "", "0.65", "viscosity coefficients" },
+      { "non-numeric density", "0.5", "1.0", "2.0", "1 2 bad 4 5 6", "1 2 3 4 5 6", "0.65", "1 2 bad 4 5 6" },
+      { "NaN density", "0.5", "1.0", "2.0", "1 2 NaN 4 5 6", "1 2 3 4 5 6", "0.65", "1 2 NaN 4 5 6" },
+      { "inf viscosity", "0.5", "1.0", "2.0", "1 2 3 4 5 6", "1 2 3 inf 5 6", "0.65", "1 2 3 inf 5 6" },
+      { "non-numeric concentration", "bad", "1.0", "2.0", "1 2 3 4 5 6", "1 2 3 4 5 6", "0.65", "bad" },
+      { "NaN sedimentation", "0.5", "NaN", "2.0", "1 2 3 4 5 6", "1 2 3 4 5 6", "0.65", "NaN" },
+      { "inf diffusion", "0.5", "1.0", "inf", "1 2 3 4 5 6", "1 2 3 4 5 6", "0.65", "inf" },
+      { "NaN vbar", "0.5", "1.0", "2.0", "1 2 3 4 5 6", "1 2 3 4 5 6", "NaN", "NaN" },
+   };
+
+   for ( const auto& tc : cases )
+   {
+      SCOPED_TRACE( tc.label );
+      prepareStale();
+      {
+         InSequence sequence;
+         EXPECT_CALL( db, query( args( { "get_cosed_component_info", "17" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+         EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+         EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "Ficoll" ) ) );
+         EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( tc.conc ) ) );
+         EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( tc.s ) ) );
+         EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( tc.d ) ) );
+         EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( tc.density ) ) );
+         EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( tc.viscosity ) ) );
+         EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0" ) ) );
+         EXPECT_CALL( db, value( 7 ) ).WillOnce( Return( QVariant( "guid-17" ) ) );
+         EXPECT_CALL( db, value( 8 ) ).WillOnce( Return( QVariant( tc.vbar ) ) );
+      }
+      QString error = "stale";
+      EXPECT_FALSE( component.getInfoFromDB( &db, &error ) );
+      EXPECT_TRUE( error.contains( "Ficoll" ) ) << error.toStdString();
+      EXPECT_TRUE( error.contains( tc.expectedValue ) ) << error.toStdString();
+      checkStale();
+      ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+   }
+}
+
+TEST_F( CosedComponentDb, SaveInsertsNewAndUpdatesExistingWithoutOverwritingId )
+{
+   component.GUID       = "cosed-guid-save";
+   component.name       = "Dextran";
+   component.conc       = 0.000512345678901;
+   component.s_coeff    = 3.45678901234e-13;
+   component.d_coeff    = 7.65432109876e-6;
+   component.vbar       = 0.654321098765;
+   component.overlaying = true;
+   for ( int i = 0; i < 6; ++i )
+   {
+      component.dens_coeff[i] = 1.0 + 1e-9 * ( i + 1 );
+      component.visc_coeff[i] = 2.0 + 1e-9 * ( i + 1 );
+   }
+
+   const QString     expectedDensity   = "1.000000001 1.000000002 1.000000003 1.000000004 1.000000005 1.000000006";
+   const QString     expectedViscosity = "2.000000001 2.000000002 2.000000003 2.000000004 2.000000005 2.000000006";
+   const QStringList expectedAdd{
+      "add_cosed_component", "cosed-guid-save", "41", "Dextran",       "0.000512345678901",
+      "3.45678901234",       "7.65432109876",   "1",  expectedDensity, expectedViscosity,
+      "0.654321098765",
+   };
+   {
+      InSequence sequence;
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "cosed-guid-save" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, statusQuery( args( expectedAdd ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 211 ) );
+   }
+   ASSERT_EQ( 211, component.saveToDB( &db, 41 ) );
+   EXPECT_EQ( 211, component.id );
+   EXPECT_EQ( QString( "211" ), component.componentID );
+   ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+
+   // Existing GUID takes the update branch and preserves the looked-up cosed_compID without calling lastInsertID.
+   component.id          = 0;
+   component.componentID = "stale";
+   const QStringList expectedUpdate{
+      "update_cosed_component", "41", "211",           "Dextran",         "0.000512345678901", "3.45678901234",
+      "7.65432109876",          "1",  expectedDensity, expectedViscosity, "0.654321098765",
+   };
+   EXPECT_CALL( db, lastInsertID() ).Times( 0 );
+   {
+      InSequence sequence;
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "cosed-guid-save" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "211" ) ) );
+      EXPECT_CALL( db, statusQuery( args( expectedUpdate ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+   }
+   ASSERT_EQ( 211, component.saveToDB( &db, 41 ) );
+   EXPECT_EQ( 211, component.id );
+   EXPECT_EQ( QString( "211" ), component.componentID );
+}
+
+TEST_F( CosedComponentDb, SaveFailsWithErrorWhenLookupReturnsOkWithoutRow )
+{
+   component.GUID = "cosed-guid-missing-row";
+   {
+      InSequence sequence;
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "cosed-guid-missing-row" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+   }
+
+   QString error;
+   EXPECT_EQ( -9, component.saveToDB( &db, 41, &error ) );
+   EXPECT_FALSE( error.isEmpty() );
+   EXPECT_TRUE( error.contains( "cosed-guid-missing-row" ) );
+}
+
+TEST_F( CosedComponentDb, GetInfoRejectsNegativeConcentrationAndDiffusionAndKeepsComponent )
+{
+   const struct
+   {
+         const char* label;
+         QString     conc;
+         QString     d;
+         const char* expectedValue;
+   } cases[]{
+      { "negative concentration", "-0.01", "2.0", "-0.01" },
+      { "negative diffusion", "0.5", "-2.0", "-2e-06" },
+   };
+
+   for ( const auto& tc : cases )
+   {
+      SCOPED_TRACE( tc.label );
+      prepareStale();
+      {
+         InSequence sequence;
+         EXPECT_CALL( db, query( args( { "get_cosed_component_info", "17" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+         EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+         EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "Ficoll" ) ) );
+         EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( tc.conc ) ) );
+         EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "1.0" ) ) );
+         EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( tc.d ) ) );
+         EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( "1 2 3 4 5 6" ) ) );
+         EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( "1 2 3 4 5 6" ) ) );
+         EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0" ) ) );
+         EXPECT_CALL( db, value( 7 ) ).WillOnce( Return( QVariant( "guid-17" ) ) );
+         EXPECT_CALL( db, value( 8 ) ).WillOnce( Return( QVariant( "0.65" ) ) );
+      }
+      QString error = "stale";
+      EXPECT_FALSE( component.getInfoFromDB( &db, &error ) );
+      EXPECT_TRUE( error.contains( "Ficoll" ) ) << error.toStdString();
+      EXPECT_TRUE( error.contains( tc.expectedValue ) ) << error.toStdString();
+      checkStale();
+      ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+   }
+}
+
+TEST_F( CosedComponentDb, GetInfoAcceptsZeroConcentrationDiffusionAndNegativeSedimentation )
+{
+   prepareStale();
+   {
+      InSequence sequence;
+      EXPECT_CALL( db, query( args( { "get_cosed_component_info", "17" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "Lipid" ) ) );
+      EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( "0.0" ) ) );
+      EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "-2.5" ) ) );
+      EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( "0.0" ) ) );
+      EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( "1 2 3 4 5 6" ) ) );
+      EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( "6 5 4 3 2 1" ) ) );
+      EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "1" ) ) );
+      EXPECT_CALL( db, value( 7 ) ).WillOnce( Return( QVariant( "guid-float" ) ) );
+      EXPECT_CALL( db, value( 8 ) ).WillOnce( Return( QVariant( "0.98" ) ) );
+   }
+
+   ASSERT_TRUE( component.getInfoFromDB( &db ) );
+   EXPECT_DOUBLE_EQ( 0.0, component.conc );
+   EXPECT_DOUBLE_EQ( -2.5e-13, component.s_coeff );
+   EXPECT_DOUBLE_EQ( 0.0, component.d_coeff );
+}
+
+TEST_F( CosedComponentDb, SaveRejectsInvalidConcentrationAndDiffusionWithoutTouchingDb )
+{
+   const double nan = std::numeric_limits<double>::quiet_NaN();
+   const double inf = std::numeric_limits<double>::infinity();
+   const struct
+   {
+         const char* label;
+         QString     name;
+         double      conc;
+         double      d_coeff;
+         QString     expectedName;
+         QString     expectedValue;
+   } cases[]{
+      { "negative conc", "CsCl", -0.01, 5.0e-6, "CsCl", "-0.01" },
+      { "negative d_coeff", "Sucrose", 0.1, -2.5e-6, "Sucrose", "-2.5e-06" },
+      { "NaN conc unnamed", "", nan, 5.0e-6, "<unnamed>", "nan" },
+      { "inf d_coeff", "Dextran", 0.1, inf, "Dextran", "inf" },
+   };
+
+   // StrictMock ensures zero database calls are issued.
+   for ( const auto& tc : cases )
+   {
+      SCOPED_TRACE( tc.label );
+      component             = US_CosedComponent();
+      component.id          = 99;
+      component.componentID = tc.name.isEmpty() ? QString() : QString( "17" );
+      component.GUID        = "guid-invalid";
+      component.name        = tc.name;
+      component.conc        = tc.conc;
+      component.d_coeff     = tc.d_coeff;
+
+      const QString prevID = component.componentID;
+      QString       error  = "stale";
+      EXPECT_EQ( -4, component.saveToDB( &db, 41, &error ) );
+      EXPECT_TRUE( error.contains( tc.expectedName ) ) << error.toStdString();
+      EXPECT_TRUE( error.contains( tc.expectedValue ) ) << error.toStdString();
+      EXPECT_EQ( 99, component.id );
+      EXPECT_EQ( prevID, component.componentID );
+   }
+}
+
+TEST_F( CosedComponentDb, SaveAcceptsZeroConcentrationDiffusionAndNegativeSedimentation )
+{
+   component.GUID       = "guid-float";
+   component.name       = "Lipid";
+   component.conc       = 0.0;
+   component.s_coeff    = -2.5e-13;
+   component.d_coeff    = 0.0;
+   component.vbar       = 0.98;
+   component.overlaying = true;
+
+   const QStringList expectedAdd{
+      "add_cosed_component", "guid-float", "41", "Lipid", "0", "-2.5", "0", "1", "0 0 0 0 0 0", "0 0 0 0 0 0", "0.98",
+   };
+   {
+      InSequence sequence;
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "guid-float" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, statusQuery( args( expectedAdd ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 312 ) );
+   }
+   ASSERT_EQ( 312, component.saveToDB( &db, 41 ) );
+   EXPECT_EQ( 312, component.id );
+   EXPECT_EQ( QString( "312" ), component.componentID );
+}
+
+TEST_F( BufferDb, LoadFailsWhenCosedComponentHasNegativeConcentrationOrDiffusion )
+{
+   const struct
+   {
+         const char* label;
+         QString     conc;
+         QString     d;
+         const char* expectedValue;
+   } cases[]{
+      { "negative conc", "-0.05", "5.2", "-0.05" },
+      { "negative d", "0.5", "-5.2", "-5.2e-06" },
+   };
+
+   for ( const auto& tc : cases )
+   {
+      SCOPED_TRACE( tc.label );
+      buffer = US_Buffer();
+      prepareLoadedBuffer();
+      {
+         InSequence sequence;
+         expectInfoRow( "Phosphate & salt" );
+         EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0" ) ) );
+         EXPECT_CALL( db, query( args( { "get_buffer_components", "41" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+         EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+         EXPECT_CALL( db, query( args( { "get_cosed_components", "41" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+         EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+         EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "12" ) ) );
+         EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+         EXPECT_CALL( db, query( args( { "get_cosed_component_info", "12" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+         EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+         EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "Sucrose" ) ) );
+         EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( tc.conc ) ) );
+         EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "2.5" ) ) );
+         EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( tc.d ) ) );
+         EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( "1 2 3 4 5 6" ) ) );
+         EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( "1 2 3 4 5 6" ) ) );
+         EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "0" ) ) );
+         EXPECT_CALL( db, value( 7 ) ).WillOnce( Return( QVariant( "cosed-guid-12" ) ) );
+         EXPECT_CALL( db, value( 8 ) ).WillOnce( Return( QVariant( "0.618" ) ) );
+      }
+      QString error = "stale";
+      EXPECT_FALSE( buffer.readFromDB( &db, "41", &error ) );
+      EXPECT_TRUE( error.contains( "Sucrose" ) ) << error.toStdString();
+      EXPECT_TRUE( error.contains( tc.expectedValue ) ) << error.toStdString();
+      expectLoadedBufferUnchanged();
+      ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
+   }
+}
+
+TEST_F( BufferDb, SaveRejectsNegativeCosedConcentrationAndDiffusionBeforeTouchingDb )
+{
+   const struct
+   {
+         const char* label;
+         QString     name;
+         QString     componentID;
+         double      conc;
+         double      d_coeff;
+         QString     expectedName;
+         QString     expectedValue;
+   } cases[]{
+      { "negative conc", "CsCl", "11", -0.02, 5.0e-6, "CsCl", "-0.02" },
+      { "negative d_coeff by id", "", "42", 0.1, -3.0e-6, "42", "-3e-06" },
+   };
+
+   // StrictMock ensures zero database queries are issued before validation rejects the save.
+   for ( const auto& tc : cases )
+   {
+      SCOPED_TRACE( tc.label );
+      buffer = US_Buffer();
+      prepareBuffer();
+      buffer.bufferID = "7";
+      US_CosedComponent cc;
+      cc.id          = 11;
+      cc.componentID = tc.componentID;
+      cc.GUID        = "guid-neg";
+      cc.name        = tc.name;
+      cc.conc        = tc.conc;
+      cc.d_coeff     = tc.d_coeff;
+      buffer.cosed_component << cc;
+
+      QString error = "stale";
+      EXPECT_EQ( -4, buffer.saveToDB( &db, "1", &error ) );
+      EXPECT_TRUE( error.contains( tc.expectedName ) ) << error.toStdString();
+      EXPECT_TRUE( error.contains( tc.expectedValue ) ) << error.toStdString();
+      EXPECT_EQ( QString( "7" ), buffer.bufferID );
+      EXPECT_EQ( 11, buffer.cosed_component[0].id );
+      EXPECT_EQ( tc.componentID, buffer.cosed_component[0].componentID );
+      EXPECT_TRUE( diskCopy().isEmpty() );
+   }
+}
+
+TEST_F( BufferDb, SaveRejectsNonFiniteCosedConcentrationAndDiffusionBeforeTouchingDb )
+{
+   const double nan = std::numeric_limits<double>::quiet_NaN();
+   const double inf = std::numeric_limits<double>::infinity();
+   const struct
+   {
+         const char* label;
+         QString     name;
+         double      conc;
+         double      d_coeff;
+         QString     expectedValue;
+   } cases[]{
+      { "NaN conc", "CsCl", nan, 5.0e-6, "nan" },
+      { "inf d_coeff", "Sucrose", 0.1, inf, "inf" },
+   };
+
+   // StrictMock ensures zero database queries are issued before validation rejects the save.
+   for ( const auto& tc : cases )
+   {
+      SCOPED_TRACE( tc.label );
+      buffer = US_Buffer();
+      prepareBuffer();
+      buffer.bufferID = "7";
+      US_CosedComponent cc;
+      cc.id          = 11;
+      cc.componentID = "11";
+      cc.GUID        = "guid-nonfinite";
+      cc.name        = tc.name;
+      cc.conc        = tc.conc;
+      cc.d_coeff     = tc.d_coeff;
+      buffer.cosed_component << cc;
+
+      QString error = "stale";
+      EXPECT_EQ( -4, buffer.saveToDB( &db, "1", &error ) );
+      EXPECT_TRUE( error.contains( tc.name ) ) << error.toStdString();
+      EXPECT_TRUE( error.contains( tc.expectedValue ) ) << error.toStdString();
+      EXPECT_EQ( QString( "7" ), buffer.bufferID );
+      EXPECT_EQ( 11, buffer.cosed_component[0].id );
+      EXPECT_EQ( QString( "11" ), buffer.cosed_component[0].componentID );
+      EXPECT_TRUE( diskCopy().isEmpty() );
+   }
+}
+
+TEST_F( BufferDb, SaveAcceptsZeroCosedConcDiffAndNegativeSedimentation )
+{
+   prepareBuffer();
+   buffer.component.clear();
+   buffer.componentIDs.clear();
+   buffer.concentration.clear();
+
+   US_CosedComponent cc;
+   cc.GUID       = "guid-buf-float";
+   cc.name       = "Lipid";
+   cc.conc       = 0.0;
+   cc.s_coeff    = -2.5e-13;
+   cc.d_coeff    = 0.0;
+   cc.vbar       = 0.98;
+   cc.overlaying = true;
+   buffer.cosed_component << cc;
+
+   {
+      InSequence sequence;
+      expectLookup( false );
+      expectOwnedBegin();
+      expectStatus( newBufferArgs() );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 88 ) );
+      EXPECT_CALL( db, query( args( { "get_cosed_componentID", "guid-buf-float" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      const QStringList expectedAdd{
+         "add_cosed_component", "guid-buf-float", "88", "Lipid", "0", "-2.5", "0", "1", "0 0 0 0 0 0", "0 0 0 0 0 0", "0.98",
+      };
+      EXPECT_CALL( db, statusQuery( args( expectedAdd ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 320 ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, commitTransaction( _ ) ).WillOnce( Return( true ) );
+   }
+
+   EXPECT_EQ( 88, buffer.saveToDB( &db, "1" ) );
+   EXPECT_EQ( 320, buffer.cosed_component[0].id );
+   EXPECT_EQ( QString( "320" ), buffer.cosed_component[0].componentID );
 }
 }
