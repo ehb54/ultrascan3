@@ -142,7 +142,7 @@ class US_UTIL_EXTERN US_Session
          Allow,
          Ignore
       };
-      void                                      keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
+      void                     keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
 
       //! \brief Use these sources when unlock is needed but no dialog can be
       //! shown. Command-line tools set them at startup.
@@ -159,7 +159,7 @@ class US_UTIL_EXTERN US_Session
       //! \brief A database connection from the current provider; never null.
       //! Without an installed connection provider, the security provider
       //! connects to the saved profile.
-      std::unique_ptr<IUS_DB2>                  openDatabase( IUS_Prompt* prompt = nullptr );
+      std::unique_ptr<IUS_DB2> openDatabase( IUS_Prompt* prompt = nullptr );
 
       //! \brief Install the provider openDatabase() uses, at startup; null
       //! restores the saved-profile provider.
@@ -172,7 +172,7 @@ class US_UTIL_EXTERN US_Session
       bool signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security );
 
       //! End the selected sign-in explicitly. Closing a launcher only detaches it.
-      bool                                      signOut();
+      bool signOut();
       static QString                            providerPolicyError( const QString& required, const QString& selected );
       //! Resolve one profile without changing the active session.
       static QString                            securityProviderName( const QStringList& profile );

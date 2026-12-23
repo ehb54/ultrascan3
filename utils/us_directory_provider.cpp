@@ -100,7 +100,7 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
 
 bool US_DirectoryProvider::signOut()
 {
-   QMutexLocker lock( &mutex );
+   QMutexLocker  lock( &mutex );
    const QString owner = signedOwner.isEmpty() ? ownerOf( US_Settings::defaultDB() ) : signedOwner;
    if ( !held.clear( owner ) )
    {

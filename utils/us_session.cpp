@@ -476,7 +476,7 @@ QString US_Session::profileConfigurationError( const QStringList& profile )
    {
       return policy;
    }
-   const auto    names     = US_SecurityRegistry::names();
+   const auto names = US_SecurityRegistry::names();
    if ( !selected.isEmpty() && !names.contains( selected ) )
    {
       return QObject::tr( "Select a supported sign-in method for this profile." );
@@ -508,7 +508,7 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
    const QString     name     = securityProviderName( profile );
    const QString     policy   = providerPolicyError( required, name );
    const QStringList scope    = providerScope( profile );
-   QMutexLocker locked( &mutex );
+   QMutexLocker      locked( &mutex );
    if ( !required.isEmpty() && ( installed_security || provider ) )
    {
       return US_SecurityRegistry::unavailable(
