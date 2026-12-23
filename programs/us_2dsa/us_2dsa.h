@@ -79,7 +79,9 @@ class US_2dsa : public US_AnalysisBase2
         US_2dsa( QMap<QString, QString>& protocol_details_p );
 
         //! \brief Function to handle analysis completion.
-        //! \param status The status of the analysis.
+        //! \param status The status of the analysis (-1 = aborted/reset,
+        //!        -2 = update intermediate model/noises, -3 = headless auto-mode
+        //!        fit failed at stage 6, 0/1/2 = fit complete [plain/plot/save]).
         void analysis_done(int status);
 
         //! \brief Function to handle the completion of residual plot.
@@ -171,6 +173,8 @@ class US_2dsa : public US_AnalysisBase2
         QString                auto_last_tripleID;
 
      private:
+        friend class US_2dsaAnalysisControlGuiTest;
+
         //! \brief true when the last save() saved nothing or could not write a
         //! model to the DB.
         bool                           save_failed;
@@ -178,6 +182,10 @@ class US_2dsa : public US_AnalysisBase2
         //! \brief true when a save() for this channel did not save everything
         //! (GMP auto mode); the channel then reports failure.
         bool                           auto_save_failed;
+
+        //! \brief true once twodsa_complete_s() has been emitted or queued for
+        //! this channel (GMP auto mode), preventing duplicate completion signals.
+        bool                              auto_complete_emitted = false;
 
         //! \brief Describe a noise whose DB write failed.
         //! \param noise  The noise.
@@ -235,6 +243,9 @@ class US_2dsa : public US_AnalysisBase2
 
         bool loadDB; //!< Flag for loading from database.
         bool exp_steps; //!< Flag for experimental steps.
+        bool                              astfvm_auto_forced; //!< Flag: ASTFVM/MOVING auto-forced for cosed triple.
+        US_SimulationParameters::MeshType saved_mesh_type;    //!< Mesh type saved prior to auto-forcing ASTFVM.
+        US_SimulationParameters::GridType saved_grid_type;    //!< Grid type saved prior to auto-forcing ASTFVM.
 
         double rmsd; //!< Root mean square deviation.
 
