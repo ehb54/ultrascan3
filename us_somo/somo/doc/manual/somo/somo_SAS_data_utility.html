@@ -415,8 +415,18 @@ into account (York <i>et al.</i>, <i>Am. J. Phys.</i> <b>72</b>, 367 (2004)), ea
 a noisy reference, such as a dilute curve, does not bias the ratios, and fitting the reference to a curve
 gives the inverse of fitting the curve to the reference.
 The table gives the ratio with its standard error (enlarged by the square root of the reduced
-&chi;<sup>2</sup> when that is above 1), the revised concentration (<i>ratio</i> &times; the reference's
-concentration), written with three decimals below 10 mg/ml and two from 10 mg/ml up (the value the new series gets), and its difference from the stated one, the offset and the reduced &chi;<sup>2</sup>.
+&chi;<sup>2</sup> when that is above 1), both with three decimals (an error that would read 0.000 is shown as
+&lt;0.001), the revised concentration (<i>ratio</i> &times; the reference's
+concentration), written with three decimals below 10 mg/ml and two from 10 mg/ml up (the value the new series gets), its difference from the stated one, the dilution step from the next more concentrated curve, the offset and the reduced &chi;<sup>2</sup>.
+The ratios are rounded only in the table: the revised concentrations and the check against the fit are computed
+from the unrounded ones, so repeating them from the rounded ratios can give slightly different values, most of all
+for the most dilute curves.<p>
+<b><i>Dil. step from rev. conc.</i></b> is the revised concentration of the next more concentrated curve (by stated
+concentration) divided by this curve's, also from the unrounded values, so that an error in one dilution, or one that
+changes along the series, can be seen. Its error comes from those of the two ratios, taken as independent: it usually
+grows towards the most dilute curves, and a difference from the stated step that is no larger than it means little.
+Resting the mouse on the cell shows the stated step. The cell is blank for the most concentrated curve, for repeats
+(curves with the same stated concentration as the one before) and for curves without a stated concentration.
 <ul>
 <li><b><i>Reference</i></b>: the curve whose concentration is taken as correct; by default the most
 concentrated. The intensities fix only the ratios between the curves: all the revised concentrations, and
@@ -448,7 +458,7 @@ subtraction.<p>
 Under the table, two average dilution factors (mean &plusmn; sd, two decimals) show whether an error is systematic:
 <ul>
 <li><b>revised / stated concentration</b>, over the curves other than the reference: a mean away from 1 with a small sd means that all the curves are off by the same factor relative to the reference, as when the dilutions are each made from one stock (or when the reference's own concentration is off);<p>
-<li><b>the step between successive curves</b> (their revised concentrations, the curves taken by stated concentration), next to the stated step: for serial dilutions, where a small error in each step adds up along the series, so that in the first factor the curves drift instead of sharing one value. When the stated steps are not all the same, their range is given; curves with the same stated concentration are repeats, not a step.<br>
+<li><b>the step between successive curves</b> (their revised concentrations, the curves taken by stated concentration; each step is in the <b><i>Dil. step from rev. conc.</i></b> column), next to the stated step: for serial dilutions, where a small error in each step adds up along the series, so that in the first factor the curves drift instead of sharing one value. When the stated steps are not all the same, their range is given; curves with the same stated concentration are repeats, not a step.<br>
 </ul>
 Both are computed from the unrounded revised concentrations; curves without a stated concentration are left out. The same line goes to the message area when the new series is made.<br>
 In the image above, it seems that the dilution steps were slightly smaller than the stated factor of 2, whether they were done directly from the starting stock or in a serial manner (with the sixth dilution not following a regular pattern as the others do), resulting in higher "real" concentrations at each dilution. The pink shaded areas indicate that besides the concentration factor the curves present significant differences in the low-<i>q</i> region.<p>
@@ -1200,7 +1210,7 @@ distribution. <br><a href=copyright.html>Copyright &copy; notice</a>.<br><br> Th
 </font>
 <p>
 <font face="helvetica" size="-1">
-Last modified on December 13, 2026
+Last modified on December 24, 2026
 </font>
 </body>
 </html>

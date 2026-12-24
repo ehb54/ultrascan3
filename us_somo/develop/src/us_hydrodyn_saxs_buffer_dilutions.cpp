@@ -18,10 +18,11 @@
 #define DIL_RATIO    4
 #define DIL_REVISED  5
 #define DIL_DIFF     6
-#define DIL_RATIO_C  7
-#define DIL_CHECK    8
-#define DIL_OFFSET   9
-#define DIL_CHI2R   10
+#define DIL_STEP     7
+#define DIL_RATIO_C  8
+#define DIL_CHECK    9
+#define DIL_OFFSET  10
+#define DIL_CHI2R   11
 
 US_Hydrodyn_Saxs_Buffer_Dilutions::US_Hydrodyn_Saxs_Buffer_Dilutions(
                                                                       US_Hydrodyn_Saxs_Buffer * buffer,
@@ -177,10 +178,18 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::setupGUI()
    QStringList hdr;
    hdr << us_tr( "Use\nrevised" ) << us_tr( "Curve" ) << us_tr( "Stated conc.\n[mg/ml]" ) << us_tr( "Stated\nfrom" )
        << us_tr( "Ratio to\nreference" ) << us_tr( "Revised conc.\n[mg/ml]" ) << us_tr( "Difference" )
-       << us_tr( "Ratio over\ncheck range" ) << us_tr( "Check vs.\nfit" ) << us_tr( "Offset" ) << us_tr( "Reduced\nchi^2" );
+       << us_tr( "Dil. step from\nrev. conc." ) << us_tr( "Ratio over\ncheck range" ) << us_tr( "Check vs.\nfit" ) << us_tr( "Offset" ) << us_tr( "Reduced\nchi^2" );
    filling = true;
    t_results = new QTableWidget( (int) files.size(), hdr.size(), this );
    t_results->setHorizontalHeaderLabels( hdr );
+   for ( int c : { DIL_RATIO, DIL_RATIO_C } )
+   {
+      t_results->horizontalHeaderItem( c )->setToolTip( us_tr( "Shown with three decimals; the revised concentrations and the check vs. fit\n"
+                                                               "are computed from the unrounded ratios" ) );
+   }
+   t_results->horizontalHeaderItem( DIL_STEP )->setToolTip( us_tr( "The revised concentration of the next more concentrated curve (by stated concentration)\n"
+                                                                   "divided by this curve's, from the unrounded values: the steps averaged under the table.\n"
+                                                                   "The error comes from those of the two ratios, taken as independent" ) );
    t_results->horizontalHeaderItem( DIL_REVISED )->setToolTip( us_tr( "Written with three decimals below 10 mg/ml and two from 10 mg/ml up;\n"
                                                                       "the new series gets the value written" ) );
    t_results->verticalHeader()->hide();
@@ -304,6 +313,17 @@ QString US_Hydrodyn_Saxs_Buffer_Dilutions::conc_text( double c )
    int d;
    double r = conc_rounded( c, &d );
    return QString::number( r, 'f', d );
+}
+
+// for the table only: what is computed from the ratios uses them unrounded
+QString US_Hydrodyn_Saxs_Buffer_Dilutions::ratio_text( double ratio, double sd )
+{
+   QString s_sd = QString::number( sd, 'f', 3 );
+   if ( s_sd == "0.000" )
+   {
+      s_sd = "<0.001";
+   }
+   return QString( "%1 \302\261 %2" ).arg( ratio, 0, 'f', 3 ).arg( s_sd );
 }
 
 QTableWidgetItem * US_Hydrodyn_Saxs_Buffer_Dilutions::cell( const QString & text, bool numeric )
@@ -595,6 +615,7 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::fit()
 {
    read_stated();
    fit_ratio_val.clear();
+   fit_ratio_sd.clear();
    fit_implied.clear();
    fit_revised.clear();
    fit_factors.clear();
@@ -666,10 +687,11 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::fit()
       n_fit++;
       npts_used = npts;
       fit_ratio_val[ f ] = ratio;
+      fit_ratio_sd [ f ] = ratio_sd;
       double implied = ratio * c_ref;
       fit_implied[ f ] = implied;
       fit_revised[ f ] = conc_rounded( implied );
-      t_results->setItem( i, DIL_RATIO, cell( QString( "%1 \302\261 %2" ).arg( ratio, 0, 'g', 5 ).arg( ratio_sd, 0, 'g', 2 ) ) );
+      t_results->setItem( i, DIL_RATIO, cell( ratio_text( ratio, ratio_sd ) ) );
       t_results->setItem( i, DIL_REVISED, cell( conc_text( implied ) ) );
       if ( stated.count( f ) )
       {
@@ -690,7 +712,7 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::fit()
             double rel = r2 / ratio - 1e0;
             double tol = 0.02 + 3e0 * sqrt( ratio_sd * ratio_sd + r2_sd * r2_sd ) / fabs( ratio );
             flagged = fabs( rel ) > tol;
-            t_results->setItem( i, DIL_RATIO_C, cell( QString( "%1 \302\261 %2" ).arg( r2, 0, 'g', 5 ).arg( r2_sd, 0, 'g', 2 ) ) );
+            t_results->setItem( i, DIL_RATIO_C, cell( ratio_text( r2, r2_sd ) ) );
             t_results->setItem( i, DIL_CHECK, cell( QString( "%1%2 %" ).arg( rel >= 0e0 ? "+" : "" ).arg( 100e0 * rel, 0, 'f', 1 ) ) );
             if ( flagged )
             {
@@ -739,7 +761,8 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::fit()
 // - revised / stated over the curves other than the reference: one factor shared by all the curves is an error they
 //   share relative to the reference (e.g. dilutions each made from one stock);
 // - the step between successive curves, by stated concentration (curves with the same stated concentration are repeats,
-//   not a step), next to the stated step: in a serial dilution an error in each step adds up along the series.
+//   not a step), next to the stated step: in a serial dilution an error in each step adds up along the series. Each
+//   step goes to its own row of the table (the less concentrated curve's), with its error.
 // Curves without a stated concentration, or without a positive revised one, are left out.
 void US_Hydrodyn_Saxs_Buffer_Dilutions::compute_factors()
 {
@@ -787,8 +810,13 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::compute_factors()
    }
    stable_sort( by_stated.begin(), by_stated.end(),
                 []( const pair < double, QString > & a, const pair < double, QString > & b ) { return a.first < b.first; } );
+   // the relative error of a curve's ratio to the reference
+   auto rel_sd = [ & ]( const QString & f ) {
+      return fit_ratio_val.count( f ) && fit_ratio_sd.count( f ) ? fit_ratio_sd[ f ] / fit_ratio_val[ f ] : 0e0;
+   };
    vector < double > step;
    vector < double > step_stated;
+   filling = true;
    for ( int i = 0; i + 1 < (int) by_stated.size(); i++ )
    {
       const QString & a = by_stated[ i ].second;
@@ -799,7 +827,12 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::compute_factors()
       }
       step       .push_back( fit_implied[ a ] / fit_implied[ b ] );
       step_stated.push_back( stated[ a ] / stated[ b ] );
+      double step_sd = step.back() * sqrt( rel_sd( a ) * rel_sd( a ) + rel_sd( b ) * rel_sd( b ) );
+      QTableWidgetItem * it = cell( ratio_text( step.back(), step_sd ) );
+      it->setToolTip( QString( us_tr( "From %1 to this curve; stated step %2" ) ).arg( a ).arg( step_stated.back(), 0, 'f', 2 ) );
+      t_results->setItem( files.indexOf( b ), DIL_STEP, it );
    }
+   filling = false;
 
    QStringList lines;
    if ( rel.size() )

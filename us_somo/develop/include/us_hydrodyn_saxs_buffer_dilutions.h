@@ -40,6 +40,9 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Dilutions : public QFrame
       static double                   conc_rounded( double c, int * decimals = 0 );
       static QString                  conc_text( double c );
 
+      // a ratio and its standard error as the table shows them: three decimals, an error that would read 0.000 as <0.001
+      static QString                  ratio_text( double ratio, double sd );
+
    private:
       US_Hydrodyn_Saxs_Buffer *       buffer;
       US_Config *                     USglobal;
@@ -68,6 +71,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Dilutions : public QFrame
       double                          fit_q_from;
       double                          fit_q_to;
       map < QString, double >         fit_ratio_val;
+      map < QString, double >         fit_ratio_sd; // none for the reference (its ratio is 1, exactly)
       map < QString, double >         fit_implied;  // ratio x the reference's concentration, unrounded
       map < QString, double >         fit_revised;  // fit_implied as written (conc_rounded): what the new series gets
       QString                         fit_factors;  // the average dilution factors, one per line
@@ -78,7 +82,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Dilutions : public QFrame
                                                  double & chi2r, int & npts, QString & err );
       QTableWidgetItem *              cell( const QString & text, bool numeric = true );
       void                            read_stated();
-      void                            compute_factors();
+      void                            compute_factors();  // the averages (fit_factors) and the table's dilution steps
 
    private slots:
       void                            fit();
