@@ -465,7 +465,7 @@ void US_Hydrodyn::write_bead_model( QString fname,
    }
 
    if (fgrpy) {
-      double tot_mw = model_mw( use_model );
+      double tot_mw = hydro.mass_correction ? hydro.mass : model_mw( use_model );
 
       fprintf(fgrpy,
               "%-30s\tTitle\n"
