@@ -1,3 +1,4 @@
+add_subdirectory(us)
 add_subdirectory(us_2dsa)
 add_subdirectory(us_analysis_profile)
 add_subdirectory(us_astfem_sim)

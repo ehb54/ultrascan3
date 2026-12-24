@@ -9,6 +9,7 @@
 #include "us_db2.h"
 #include "us_db_provider.h"
 #include "us_defines.h"
+#include "us_endpoints.h"
 #include "us_gui_settings.h"
 #include "us_images.h"
 #include "us_license.h"
@@ -359,7 +360,7 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
    if ( US_Settings::default_data_location() != 2 ) {
       // notices only if location is database
       connect( &notices_get_url, &US_GetUrl::downloaded, this, &US_Win::notices_ready, Qt::UniqueConnection );
-      notices_get_url.get("https://ultrascan.aucsolutions.com/notices.json");
+      notices_get_url.get( US_Endpoints::notices() );
    }
 }
 
@@ -835,11 +836,11 @@ void US_Win::logo( int width )
 
     // --- Clickable "Additional contributors" link ---
     QLabel* contribLabel = new QLabel( smallframe );
-    contribLabel->setText(
-            "<a style='color:#FFFFFF; text-decoration:underline;' "
-            "href=\"https://www.ultrascan.aucsolutions.com/contributors.php\">"
-            "Additional contributors</a>"
-    );
+    contribLabel->setText( "<a style='color:#FFFFFF; text-decoration:underline;' "
+                           "href=\"" +
+                           US_Endpoints::contributorsPage() +
+                           "\">"
+                           "Additional contributors</a>" );
     contribLabel->setTextFormat( Qt::RichText );
     contribLabel->setTextInteractionFlags( Qt::TextBrowserInteraction );
     contribLabel->setOpenExternalLinks( true );
@@ -913,29 +914,34 @@ void US_Win::help( int index )
       break;
 
     case HELP_ABOUT:
-      QMessageBox::information( this,
-        tr( "About UltraScan..." ),
-        tr( "UltraScan III version %1 (%2)\n"
-            "Source Identifier: %3\n"
-            "Source Date: %4\n"
-            "Copyright 1989 - 2025\n"
-            "Borries Demeler\n\n"
-            "For more information, please visit:\n"
-            "https://www.ultrascan.aucsolutions.com/\n\n"
-            "The author can be reached at:\n"
-            "The University of Montana\n"
-            "Department of Chemistry and Biochemistry\n"
-            "32 Campus Drive\n"
-            "Missoula, Montana  59812\n"
-            "Phone:  (406) 285-1935\n"
-            "E-mail: borries.demeler@umontana.edu" ).arg( US_Version ).arg( BUILDNUM ).arg( GIT_REVISION ).arg( REVISION_DATE ) );
+       QMessageBox::information( this,
+                                 tr( "About UltraScan..." ),
+                                 tr( "UltraScan III version %1 (%2)\n"
+                                     "Source Identifier: %3\n"
+                                     "Source Date: %4\n"
+                                     "Copyright 1989 - 2025\n"
+                                     "Borries Demeler\n\n"
+                                     "For more information, please visit:\n"
+                                     "%5\n\n"
+                                     "The author can be reached at:\n"
+                                     "The University of Montana\n"
+                                     "Department of Chemistry and Biochemistry\n"
+                                     "32 Campus Drive\n"
+                                     "Missoula, Montana  59812\n"
+                                     "Phone:  (406) 285-1935\n"
+                                     "E-mail: borries.demeler@umontana.edu" )
+                                    .arg( US_Version )
+                                    .arg( BUILDNUM )
+                                    .arg( GIT_REVISION )
+                                    .arg( REVISION_DATE )
+                                    .arg( US_Endpoints::aboutWebsite() ) );
 
-      statusBar()->showMessage( tr( "Ready" ) );
-      break;
+       statusBar()->showMessage( tr( "Ready" ) );
+       break;
 
     case HELP_NOTICES:
       ln_time    = ln_time.addYears( -1 );
-      notices_get_url.get("https://ultrascan.aucsolutions.com/notices.json");
+      notices_get_url.get( US_Endpoints::notices() );
       break;
 
     default:

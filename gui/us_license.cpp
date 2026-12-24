@@ -1,11 +1,12 @@
 //! \file gui/us_license.cpp
 #include "us_license.h"
-#include "us_license_t.h"
-#include "us_settings.h"
+#include "us_defines.h"
+#include "us_endpoints.h"
 #include "us_gui_settings.h"
 #include "us_help.h"
-#include "us_defines.h"
 #include "us_http_post.h"
+#include "us_license_t.h"
+#include "us_settings.h"
 
 US_License::US_License( QWidget* parent, Qt::WindowFlags flags ) 
   : US_Widgets( true, parent, flags )
@@ -464,7 +465,7 @@ void US_License::update( void )
 
 //qDebug() << "requesting update";
   // Send request
-  QString url     = "https://ultrascan.aucsolutions.com/update-license-new.php";
+  QString      url      = US_Endpoints::registrationUpdate();
   US_HttpPost* transmit = new US_HttpPost( url, form_data() );
   connect( transmit, &US_HttpPost::US_Http_post_response, this, &US_License::update_response );
 }
@@ -531,7 +532,7 @@ void US_License::request( void )
 
    // Send request
    //qDebug() << "sending: " << form_data();
-   QString      url      = "https://ultrascan.aucsolutions.com/request-license.php";
+   QString      url      = US_Endpoints::registrationRequest();
    US_HttpPost* transmit = new US_HttpPost( url, form_data() );
    connect( transmit, &US_HttpPost::US_Http_post_response, this, &US_License::request_response );
 }
@@ -647,17 +648,17 @@ QString US_License::trim( const QString& st )
    return s;
 }
 
-// Can the registration server be reached on port 443 (HTTPS)?  This asks for
-// the small static file the main window reads its notices from, the same way
-// US_HttpPost sends a registration: through the same proxy, with the same TLS
-// settings.  Any HTTP answer means the port is open, a redirect included.
+// Can the registration server be reached on port 443 (HTTPS)?  This asks it
+// for a small static file, the same way US_HttpPost sends a registration:
+// through the same proxy, with the same TLS settings.  Any HTTP answer means
+// the port is open, a redirect included.
 // Otherwise the user is told why, and update() stops before anything is sent
 // or saved.  It also stops, without a message, if the dialog was closed
 // during the check.
 bool US_License::server_reachable( void )
 {
    const int         timeout_s = 15;
-   const QUrl        url( "https://ultrascan.aucsolutions.com/notices.json" );
+   const QUrl        url( US_Endpoints::registrationProbe() );
    QNetworkRequest   request( url );
    QSslConfiguration conf = request.sslConfiguration();
 
