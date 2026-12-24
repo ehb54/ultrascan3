@@ -43,6 +43,7 @@ HEADERS      = us_ana_profile.h   \
                us_db2.h           \
                us_debug_text.h    \
                us_dmga_constr.h   \
+               us_endpoints.h     \
                us_eprofile.h      \
                us_experiment.h  \
                us_global.h        \
@@ -114,6 +115,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_db2.cpp           \
                us_debug_text.cpp    \
                us_dmga_constr.cpp   \
+               us_endpoints.cpp     \
                us_eprofile.cpp      \
                us_experiment.cpp  \
                us_global.cpp        \
