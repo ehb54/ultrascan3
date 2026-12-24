@@ -4,7 +4,9 @@ name: UltraScan3 Nightly Build
 # All matrix jobs use the same resolved origin/main SHA.
 
 run-name: >-
-    ${{ inputs.ol10_validation_candidate
+    ${{ inputs.ol10_feature_pair
+      && format('OL10 feature pair [{0}]', github.ref_name)
+      || inputs.ol10_validation_candidate
       && format('Nightly [OL10 validation] run #{0}', github.run_number)
       || github.event_name == 'schedule'
       && format('Nightly [main] run #{0}', github.run_number)
@@ -15,6 +17,10 @@ on:
     - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
+      ol10_feature_pair:
+        description: "Build OL10 desktop and MPI artifacts from the selected branch without publishing a release"
+        type: boolean
+        default: false
       ol10_validation_candidate:
         description: "Publish an OL10 desktop prerelease from the selected ref with its own tag"
         type: boolean
@@ -26,9 +32,30 @@ permissions:
   packages: read
 
 jobs:
+  build-ol10-feature:
+    name: OL10 feature ${{ matrix.profile }}
+    if: github.event_name == 'workflow_dispatch' && inputs.ol10_feature_pair
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { profile: APP, label: desktop }
+          - { profile: HPC, label: mpi }
+    uses: ./.github/workflows/app-build.yml
+    with:
+      target: oraclelinux10-x64
+      profile: ${{ matrix.profile }}
+      qt_variant: qt6
+      ref: ${{ github.sha }}
+      artifact_name: ol10-feature-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.label }}
+      artifact_retention_days: 14
+
   build-ol10-validation:
     name: Oracle Linux 10 APP validation candidate
-    if: github.event_name == 'workflow_dispatch' && inputs.ol10_validation_candidate
+    if: github.event_name == 'workflow_dispatch' && inputs.ol10_validation_candidate && !inputs.ol10_feature_pair
     uses: ./.github/workflows/app-build.yml
     with:
       target: oraclelinux10-x64
@@ -95,7 +122,7 @@ jobs:
   # =========================================================================
   check-changes:
     name: "Gate: decide whether nightly build is needed"
-    if: ${{ !inputs.ol10_validation_candidate && (github.repository == 'ehb54/ultrascan3' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !inputs.ol10_feature_pair && !inputs.ol10_validation_candidate && (github.repository == 'ehb54/ultrascan3' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     outputs:
       has_changes: ${{ steps.detect.outputs.has_changes }}
