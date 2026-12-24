@@ -58,6 +58,43 @@ class DialogControlsTest : public QObject
          QCOMPARE( table->selectionModel()->selectedIndexes().size(), 2 );
       }
 
+      void stretchColumnSurvivesColumnChanges()
+      {
+         QStandardItemModel model;
+         QWidget            parent;
+         auto*              table  = US_DialogControls::readOnlyTable( &model, &parent, 1 );
+         auto*              header = table->horizontalHeader();
+         for ( int pass = 0; pass < 2; ++pass )
+         {
+            model.setHorizontalHeaderLabels( { "Period", "Start (UTC)", "Event" } );
+            QCOMPARE( header->sectionResizeMode( 0 ), QHeaderView::ResizeToContents );
+            QCOMPARE( header->sectionResizeMode( 1 ), QHeaderView::Stretch );
+            QCOMPARE( header->sectionResizeMode( 2 ), QHeaderView::ResizeToContents );
+            model.clear();
+         }
+      }
+
+      void actionsStayEqualWhenCaptionChanges()
+      {
+         QWidget parent;
+         auto*   layout = new QVBoxLayout( &parent );
+         auto*   first  = new QPushButton( "Register" );
+         auto*   second = new QPushButton( "Close" );
+         layout->addLayout( US_DialogControls::actionRow( { first, second } ) );
+         parent.show();
+         for ( const QString caption : { "Finish Registration Now", "Go" } )
+         {
+            first->setText( caption );
+            QCoreApplication::processEvents();
+            parent.resize( parent.minimumSizeHint() );
+            QCoreApplication::processEvents();
+            QVERIFY( qAbs( first->width() - second->width() ) <= 1 );
+            QVERIFY( first->width() >= first->sizeHint().width() );
+         }
+         const int widest = qMax( first->sizeHint().width(), second->sizeHint().width() );
+         QVERIFY( qAbs( first->width() - widest ) <= 1 );
+      }
+
       void convertsTheInstantToUtc()
       {
          QWidget parent;
@@ -66,6 +103,36 @@ class DialogControlsTest : public QObject
          QCOMPARE( edit->dateTime().offsetFromUtc(), 0 );
          QCOMPARE( edit->dateTime().toSecsSinceEpoch(), start.toSecsSinceEpoch() );
          QCOMPARE( edit->text(), QString( "2026-03-15 09:00:00" ) );
+      }
+
+      void changedTextInNestedPanelFitsAtOnce()
+      {
+         QWidget dialog;
+         auto*   layout  = new QVBoxLayout( &dialog );
+         auto*   scroll  = new QScrollArea;
+         auto*   body    = new QWidget;
+         auto*   content = new QVBoxLayout( body );
+         auto*   panel   = new QWidget;
+         auto*   column  = new QVBoxLayout( panel );
+         auto*   message = new QLabel( "Short" );
+         message->setWordWrap( true );
+         column->addWidget( message );
+         content->addWidget( panel );
+         scroll->setFrameShape( QFrame::NoFrame );
+         scroll->setWidgetResizable( true );
+         scroll->setWidget( body );
+         layout->addWidget( scroll );
+         layout->addWidget( new QPushButton( "Close" ) );
+         US_DialogControls::fitScrollableDialog( &dialog, scroll );
+         dialog.show();
+         QTest::qWait( 50 );
+         message->setText( QString( "A longer message that needs several lines. " ).repeated( 12 ) );
+         US_DialogControls::fitScrollableDialog( &dialog, scroll );
+         const int height = dialog.height();
+         QTest::qWait( 50 );
+         QCOMPARE( scroll->verticalScrollBar()->maximum(), 0 );
+         US_DialogControls::fitScrollableDialog( &dialog, scroll );
+         QCOMPARE( dialog.height(), height );
       }
 
       void longFormKeepsActionsOutsideScrollArea()
