@@ -87,8 +87,9 @@ class TestLauncherAddresses : public QObject
             }
          }
          const QMap<int, QString> expected = {
-            { US_WinData::HELP_HOME, "http://www.ultrascan3.aucsolutions.com/" },
-            { US_WinData::HELP_UPGRADE, "http://www.ultrascan3.aucsolutions.com/download.php" },
+            { US_WinData::HELP_HOME, "https://ultrascan.aucsolutions.com/" },
+            { US_WinData::HELP_UPGRADE, "https://ultrascan3.aucsolutions.com/download.php" },
+            { US_WinData::HELP_LICENSE, "https://ultrascan.aucsolutions.com/license.php" },
          };
          QCOMPARE( pages, expected );
       }

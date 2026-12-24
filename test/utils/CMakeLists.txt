@@ -200,6 +200,34 @@ target_include_directories(test_us_endpoints_preview PRIVATE
 target_compile_definitions(test_us_endpoints_preview PRIVATE
     US_UTIL_STATIC US3_HAS_ENDPOINTS_CONFIG_H)
 
+# Which issuer the signature check accepts, with a key used only here.
+function(us3_write_test_registration_key)  # The function keeps this value local.
+    set(US3_REGISTRATION_ENTRIES
+        "{\"test\", QByteArray::fromBase64(\"6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=\")},")
+    configure_file(${CMAKE_SOURCE_DIR}/utils/us_registration_keys.h.in
+        registration-test-key/us_registration_keys.h @ONLY)
+endfunction()
+us3_write_test_registration_key()
+function(us3_add_issuer_test target origin)
+    add_executable(${target}
+        support/registration_issuer_test.cpp
+        ${CMAKE_SOURCE_DIR}/utils/us_endpoints.cpp
+        ${CMAKE_SOURCE_DIR}/utils/us_registration.cpp)
+    target_include_directories(${target} PRIVATE
+        ${CMAKE_CURRENT_BINARY_DIR}/registration-test-key ${CMAKE_SOURCE_DIR}/utils)
+    target_compile_definitions(${target} PRIVATE
+        US_UTIL_STATIC "EXPECTED_ORIGIN=\"${origin}\"" ${ARGN})
+    target_link_libraries(${target} PRIVATE Qt::Core OpenSSL::Crypto ${GTEST_LIBRARIES})
+    gtest_discover_tests(${target}
+        TEST_PREFIX "${target}."
+        PROPERTIES LABELS gtest-unit-utils TIMEOUT 60)
+endfunction()
+us3_add_issuer_test(test_us_registration_issuer https://ultrascan.aucsolutions.com)
+us3_add_issuer_test(test_us_registration_issuer_preview https://localhost:18443
+    US3_HAS_ENDPOINTS_CONFIG_H)
+target_include_directories(test_us_registration_issuer_preview PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}/endpoints-preview)
+
 # The settings themselves: defaults, a valid preview and rejected values.
 function(us3_add_endpoint_settings_test name expected)
     add_test(NAME endpoint_settings_${name}
@@ -227,25 +255,25 @@ us3_add_endpoint_settings_test(reject_http_notices "US3_NOTICES_URL[ \n]+must[ \
 
 add_custom_target(test_utils_unit
     COMMAND ${CMAKE_CTEST_COMMAND} -L gtest-unit-utils --output-on-failure
-    DEPENDS test_us_utils test_us_debug_text_define test_us_endpoints test_us_endpoints_builtin test_us_endpoints_preview
+    DEPENDS test_us_utils test_us_debug_text_define test_us_endpoints test_us_endpoints_builtin test_us_endpoints_preview test_us_registration_issuer test_us_registration_issuer_preview
     COMMENT "Running offline utility unit tests")
 
 # Create convenience targets for different test categories
 add_custom_target(test_utils
         COMMAND ${CMAKE_CTEST_COMMAND} -L utils --output-on-failure
-        DEPENDS test_us_utils test_us_debug_text_define test_us_endpoints test_us_endpoints_builtin test_us_endpoints_preview test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_endpoints test_us_endpoints_builtin test_us_endpoints_preview test_us_registration_issuer test_us_registration_issuer_preview test_us_utils_db test_us_utils_host test_us_utils_source
         COMMENT "Running utility tests only"
         )
 
 add_custom_target(test_all
         COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
-        DEPENDS test_us_utils test_us_debug_text_define test_us_endpoints test_us_endpoints_builtin test_us_endpoints_preview test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_endpoints test_us_endpoints_builtin test_us_endpoints_preview test_us_registration_issuer test_us_registration_issuer_preview test_us_utils_db test_us_utils_host test_us_utils_source
         COMMENT "Running all tests"
         )
 
 add_custom_target(test_verbose
         COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --verbose
-        DEPENDS test_us_utils test_us_debug_text_define test_us_endpoints test_us_endpoints_builtin test_us_endpoints_preview test_us_utils_db test_us_utils_host test_us_utils_source
+        DEPENDS test_us_utils test_us_debug_text_define test_us_endpoints test_us_endpoints_builtin test_us_endpoints_preview test_us_registration_issuer test_us_registration_issuer_preview test_us_utils_db test_us_utils_host test_us_utils_source
         COMMENT "Running tests with verbose output"
         )
 

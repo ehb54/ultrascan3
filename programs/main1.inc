@@ -47,27 +47,7 @@ int main( int argc, char* argv[] )
   translator3.load( QString( "us_db_" ) + locale );
   application.installTranslator( &translator4 );
 
-  // See if we need to update the license
-  QString ErrorMessage;
-
-  int result = US_License_t::isValid( ErrorMessage );
-  if ( result != US_License_t::OK )
+  if ( !US_RegistrationDialog::allowStartup() )
   {
-    QMessageBox mBox;
-
-    QPushButton* cancel   = mBox.addButton( QMessageBox::Cancel );
-    QPushButton* Register = mBox.addButton( qApp->translate( "UltraScan", "Register"),
-        QMessageBox::ActionRole);
-
-    mBox.setDefaultButton( Register );
-    mBox.setWindowTitle  ( qApp->translate( "UltraScan", "UltraScan License Problem" ) );
-    mBox.setText         ( ErrorMessage );
-    mBox.setIcon         ( QMessageBox::Critical );
-    mBox.exec();
-
-    if ( mBox.clickedButton() == cancel )  exit( -1 );
-
-    US_License* license = new US_License();
-    license->show();
-    return application.exec();
+     return 1;
   }

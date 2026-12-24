@@ -269,3 +269,18 @@ install(TARGETS us_utils
         ARCHIVE DESTINATION lib
         RUNTIME DESTINATION bin
         )
+
+# Registration trust roots are build inputs. Never read them from user settings.
+set(US3_REGISTRATION_KEYS "" CACHE STRING "Semicolon-separated key-id:base64-public-key pairs")
+set(US3_REGISTRATION_ENTRIES "")
+foreach(entry IN LISTS US3_REGISTRATION_KEYS)
+    if(NOT entry MATCHES "^([A-Za-z0-9_-]+):([A-Za-z0-9+/]+=)$")
+        message(FATAL_ERROR "Invalid registration public key entry")
+    endif()
+    string(LENGTH "${CMAKE_MATCH_2}" key_length)
+    if(NOT key_length EQUAL 44)
+        message(FATAL_ERROR "Ed25519 public keys require 32 bytes")
+    endif()
+    string(APPEND US3_REGISTRATION_ENTRIES "{\"${CMAKE_MATCH_1}\", QByteArray::fromBase64(\"${CMAKE_MATCH_2}\")},\n")
+endforeach()
+configure_file(us_registration_keys.h.in us_registration_keys.h @ONLY)

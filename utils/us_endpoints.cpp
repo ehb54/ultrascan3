@@ -22,6 +22,16 @@ QString US_Endpoints::registrationIssuer()
    return QStringLiteral( US3_REGISTRATION_ISSUER );
 }
 
+QString US_Endpoints::registrationPage()
+{
+   return registrationOrigin() + QStringLiteral( "/register/" );
+}
+
+QString US_Endpoints::registrationService( const QString& operation )
+{
+   return registrationOrigin() + QStringLiteral( "/registration/v1/" ) + operation + QStringLiteral( "/" );
+}
+
 QString US_Endpoints::registrationRequest()
 {
    return registrationOrigin() + QStringLiteral( "/request-license.php" );
@@ -44,12 +54,17 @@ QString US_Endpoints::notices()
 
 QString US_Endpoints::homePage()
 {
-   return QStringLiteral( "http://www.ultrascan3.aucsolutions.com/" );
+   return QStringLiteral( "https://ultrascan.aucsolutions.com/" );
 }
 
 QString US_Endpoints::downloadPage()
 {
-   return QStringLiteral( "http://www.ultrascan3.aucsolutions.com/download.php" );
+   return QStringLiteral( "https://ultrascan3.aucsolutions.com/download.php" );
+}
+
+QString US_Endpoints::licensePage()
+{
+   return QStringLiteral( "https://ultrascan.aucsolutions.com/license.php" );
 }
 
 QString US_Endpoints::contributorsPage()
