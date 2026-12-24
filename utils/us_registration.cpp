@@ -1,5 +1,6 @@
 //! \file us_registration.cpp
 #include "us_registration.h"
+#include "us_endpoints.h"
 #include "us_registration_keys.h"
 #include <memory>
 #include <openssl/evp.h>
@@ -115,9 +116,9 @@ US_Registration US_Registration::check( const QByteArray& raw, qint64 now )
    auto       term      = payload.value( "jti" ).toString().toLatin1();
    auto       issued    = payload.value( "iat" ).toVariant().toLongLong();
    auto       expiry    = payload.value( "exp" ).toVariant().toLongLong();
-   const auto canonical = QByteArray( R"({"v":1,"iss":"https://ultrascan.aucsolutions.com","aud":"ultrascan3","rid":")" ) + rid +
-                          R"(","jti":")" + term + R"(","iat":)" + QByteArray::number( issued ) + R"(,"exp":)" +
-                          QByteArray::number( expiry ) + "}";
+   const auto canonical = QByteArray( R"({"v":1,"iss":")" ) + US_Endpoints::registrationIssuer().toLatin1() +
+                          R"(","aud":"ultrascan3","rid":")" + rid + R"(","jti":")" + term + R"(","iat":)" +
+                          QByteArray::number( issued ) + R"(,"exp":)" + QByteArray::number( expiry ) + "}";
    if ( decoded[1] != canonical || rid.size() != 36 || term.size() != 36 || QUuid( QString::fromLatin1( rid ) ).isNull() ||
         QUuid( QString::fromLatin1( term ) ).isNull() || issued < 0 || expiry <= issued )
    {

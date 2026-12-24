@@ -1,7 +1,7 @@
 //! \file test_us_registration_network.cpp
 // Drives the registration windows against a local HTTPS server that stands in
 // for the registration website. Requests reach it through an HTTP proxy
-// setting, so the production addresses and TLS checks stay in use.
+// setting, so the configured addresses and TLS checks stay in use.
 
 #include "us3_gui_test_main.h"
 
@@ -23,13 +23,15 @@
 #include <openssl/pem.h>
 #include <openssl/x509v3.h>
 
+#include "us_endpoints.h"
 #include "us_license.h"
 #include "us_notify.h"
 #include "us_registration_dialog.h"
 
 namespace
 {
-const char* const host = "ultrascan.aucsolutions.com";
+const QUrl       website_url( US_Endpoints::registrationOrigin() );
+const QByteArray host = website_url.host().toLatin1();
 
 struct Identity
 {
@@ -57,10 +59,11 @@ Identity makeIdentity()
    X509_gmtime_adj( X509_getm_notAfter( cert.get() ), 86400 );
    X509_set_pubkey( cert.get(), key.get() );
    std::unique_ptr<X509_NAME, decltype( &X509_NAME_free )> name( X509_NAME_new(), X509_NAME_free );
-   X509_NAME_add_entry_by_txt( name.get(), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>( host ), -1, -1, 0 );
+   X509_NAME_add_entry_by_txt(
+      name.get(), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>( host.constData() ), -1, -1, 0 );
    X509_set_subject_name( cert.get(), name.get() );
    X509_set_issuer_name( cert.get(), name.get() );
-   const QByteArray san       = QByteArray( "DNS:" ) + host;
+   const QByteArray san       = "DNS:" + host;
    auto             extension = X509V3_EXT_conf_nid( nullptr, nullptr, NID_subject_alt_name, san.constData() );
    X509_add_ext( cert.get(), extension, -1 );
    X509_EXTENSION_free( extension );
@@ -244,6 +247,10 @@ class TestRegistrationNetwork : public QObject
    private slots:
       void initTestCase()
       {
+         if ( website_url.host() == "localhost" )
+         {
+            QSKIP( "Qt uses no proxy for localhost. Configure US3_REGISTRATION_ORIGIN with another host name for this test." );
+         }
          QVERIFY( QSslSocket::supportsSsl() );
          identity = makeIdentity();
          QVERIFY( !identity.certificate.isNull() && !identity.key.isNull() );
@@ -281,7 +288,8 @@ class TestRegistrationNetwork : public QObject
             button( &dialog, "Register" )->click();
             QTRY_VERIFY( shown( &dialog ).contains( "Could not connect" ) );
             const auto text = shown( &dialog );
-            QVERIFY2( text.contains( host ) && text.contains( "port 443" ), qPrintable( text ) );
+            QVERIFY2( text.contains( host ) && text.contains( QString( "port %1" ).arg( website_url.port( 443 ) ) ),
+                      qPrintable( text ) );
             QVERIFY2( text.contains( "firewall" ), qPrintable( text ) );
             QTRY_VERIFY( fits( &dialog ) );
             QCOMPARE( US_Settings::license(), pending );
@@ -326,8 +334,7 @@ class TestRegistrationNetwork : public QObject
          QTRY_COMPARE( website->count( device ), 1 );
          QTRY_VERIFY( shown( &dialog ).contains( "browser did not open" ) );
          const auto text = shown( &dialog );
-         QVERIFY2( text.contains( "ABCDEF1234" ) && text.contains( "https://ultrascan.aucsolutions.com/register/" ),
-                   qPrintable( text ) );
+         QVERIFY2( text.contains( "ABCDEF1234" ) && text.contains( US_Endpoints::registrationPage() ), qPrintable( text ) );
          QTRY_VERIFY( fits( &dialog ) );
          QTRY_VERIFY_WITH_TIMEOUT( website->count( token ) > 0, 15000 );
          QVERIFY( shown( &dialog ).contains( "ABCDEF1234" ) );

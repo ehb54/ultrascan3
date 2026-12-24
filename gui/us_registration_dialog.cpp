@@ -2,6 +2,7 @@
 #include "us_registration_dialog.h"
 #include "us_defines.h"
 #include "us_dialog_controls.h"
+#include "us_endpoints.h"
 #include "us_help.h"
 #include "us_license.h"
 #include "us_license_t.h"
@@ -13,8 +14,7 @@ namespace
 {
 constexpr qint64 renewalWindow = 30 * 86400;
 constexpr int    timeoutSeconds = 15;
-const QString site = QStringLiteral( "https://ultrascan.aucsolutions.com" );
-QString       deadline( qint64 expiry )
+QString          deadline( qint64 expiry )
 {
    return QDateTime::fromSecsSinceEpoch( expiry ).toString( "dd MMM yyyy HH:mm:ss t" );
 }
@@ -104,7 +104,7 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    layout->setContentsMargins( 0, 0, 0, 0 );
    auto addressRow = new QHBoxLayout;
    layout->addLayout( addressRow );
-   auto address = us_label( site + "/register/", 0, QFont::Normal );
+   auto address = us_label( US_Endpoints::registrationPage(), 0, QFont::Normal );
    address->setAccessibleName( tr( "Registration website" ) );
    address->setTextInteractionFlags( Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard );
    address->setWordWrap( true );
@@ -240,7 +240,7 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
                {
                   case Page::Active:
                   {
-                     const QUrl url( site + "/register/?profile=1" );
+                     const QUrl url( US_Endpoints::registrationPage() + "?profile=1" );
                      if ( !QDesktopServices::openUrl( url ) )
                      {
                         guidance->setText( tr( "To edit your profile, open %1" ).arg( url.toString() ) );
@@ -507,7 +507,7 @@ void US_RegistrationDialog::poll()
 
 void US_RegistrationDialog::request( const QString& operation, const QByteArray& data )
 {
-   QNetworkRequest req( QUrl( site + "/registration/v1/" + operation + "/" ) );
+   QNetworkRequest req( QUrl( US_Endpoints::registrationService( operation ) ) );
    req.setAttribute( QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy );
    req.setHeader( QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded" );
    if ( operation == "current" )
@@ -583,11 +583,11 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                   showStatus( tr( "Approve this computer" ) );
                   heading->setText( tr( "Device code: %1" ).arg( code ) );
                   heading->setTextInteractionFlags( Qt::TextSelectableByMouse );
-                  if ( !QDesktopServices::openUrl( QUrl( site + "/register/?code=" + code ) ) )
+                  if ( !QDesktopServices::openUrl( QUrl( US_Endpoints::registrationPage() + "?code=" + code ) ) )
                   {
                      guidance->setText( tr( "Your browser did not open. Keep this window open and go to\n%1\non any device. "
                                             "Verify your email, enter the code and choose Approve device." )
-                                           .arg( site + "/register/" ) );
+                                           .arg( US_Endpoints::registrationPage() ) );
                   }
                   fit();
                }
