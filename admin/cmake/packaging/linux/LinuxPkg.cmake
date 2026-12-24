@@ -30,6 +30,17 @@ set(_FINAL_PKG "${CMAKE_BINARY_DIR}/${US3_LINUX_ARCHIVE_NAME}")
 
 message(STATUS "[LinuxPkg] Tarball target output: ${_FINAL_PKG}")
 
+set(_DESKTOP_MANIFEST_COMMAND "")
+set(_DESKTOP_VERIFY_COMMAND "")
+if("$ENV{US3_OL10_DESKTOP_MANIFEST}" STREQUAL "1")
+    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+    set(_DESKTOP_MANIFEST_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/desktop_manifest.py")
+    set(_DESKTOP_MANIFEST_COMMAND COMMAND "${Python3_EXECUTABLE}" "${_DESKTOP_MANIFEST_SCRIPT}"
+        write "${PROJECT_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_stage/UltraScan3")
+    set(_DESKTOP_VERIFY_COMMAND COMMAND "${Python3_EXECUTABLE}" "${_DESKTOP_MANIFEST_SCRIPT}"
+        verify "${PROJECT_SOURCE_DIR}" "${_FINAL_PKG}")
+endif()
+
 # ---------------------------------------------------------------------------
 # Custom target: package_linux_tarball
 #
@@ -45,6 +56,7 @@ add_custom_target(package_linux_tarball
 
     # Remove any previous archive
     COMMAND ${CMAKE_COMMAND} -E remove -f "${_FINAL_PKG}"
+    ${_DESKTOP_MANIFEST_COMMAND}
 
     # Create the tarball: cd to the _stage dir parent so the archive root
     # is "UltraScan3/" (matching the legacy us3-Linux64-<ver>.tar.xz layout)
@@ -52,6 +64,7 @@ add_custom_target(package_linux_tarball
     COMMAND ${CMAKE_COMMAND} -E tar cJf "${_FINAL_PKG}"
             --format=gnutar
             -- "UltraScan3"
+    ${_DESKTOP_VERIFY_COMMAND}
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/_stage"
 
     COMMAND ${CMAKE_COMMAND} -E echo "=========================================="
