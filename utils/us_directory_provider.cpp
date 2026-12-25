@@ -220,26 +220,6 @@ bool US_DirectoryProvider::write( QStringList& profile, const QString&, const QS
    return true;
 }
 
-QString US_DirectoryProvider::sessionSecret( const QStringList& profile )
-{
-   QMutexLocker lock( &mutex );
-   return held.load( ownerOf( profile ) );
-}
-
-bool US_DirectoryProvider::adoptSessionSecret( const QStringList& profile, const QString& secret )
-{
-   if ( secret.isEmpty() )
-   {
-      return false;
-   }
-   QMutexLocker lock( &mutex );
-   // Checked by the next login, which forgets it if the server refuses it.
-   held.save( ownerOf( profile ), secret, lifetime );
-   signedOwner = ownerOf( profile );
-   problem.clear();
-   return true;
-}
-
 bool US_DirectoryProvider::logsInAsPerson() const
 {
    return true;
@@ -249,4 +229,27 @@ void US_DirectoryProvider::forgetSessionSecret( const QStringList& profile )
 {
    QMutexLocker lock( &mutex );
    held.clear( ownerOf( profile ) );
+}
+
+bool US_DirectoryProvider::sessionLogin( const QStringList&, QString& user, QString& password, QString& error )
+{
+   {
+      QMutexLocker lock( &mutex );
+      user     = desktop_user;
+      password = desktop_password;
+   }
+   if ( ( !user.isEmpty() && !password.isEmpty() ) || US_Settings::desktopAccount( user, password ) )
+   {
+      return true;
+   }
+   error = QObject::tr( "This computer has no desktop account for signing in with a server account. "
+                        "Ask your administrator to set it up." );
+   return false;
+}
+
+void US_DirectoryProvider::setDesktopAccount( const QString& user, const QString& password )
+{
+   QMutexLocker lock( &mutex );
+   desktop_user     = user;
+   desktop_password = password;
 }

@@ -25,18 +25,21 @@ class OneConnection : public NiceMock<US_DB2_Mock>
           failure( capabilityText ),
           createFails( createFails )
       {
-         ON_CALL( *this, statusQuery( ::testing::An<const QString&>() ) )
+         // The capability check: one row, or the server's error.
+         ON_CALL( *this, rawQuery( ::testing::_ ) )
             .WillByDefault(
                [this]( const QString& statement )
                {
                   *this->sent << statement;
-                  if ( statement.contains( "server_capabilities" ) && code != 0 )
+                  rows   = 0;
+                  failed = statement.contains( "server_capabilities" ) && code != 0;
+                  if ( !failed && statement.contains( "server_capabilities" ) )
                   {
-                     failed = true;
-                     return static_cast<int>( IUS_DB2::DBERROR );
+                     rows = 1;
                   }
-                  return static_cast<int>( IUS_DB2::OK );
                } );
+         ON_CALL( *this, next() ).WillByDefault( [this]() { return rows-- > 0; } );
+         ON_CALL( *this, value( ::testing::_ ) ).WillByDefault( []( unsigned ) { return QVariant( 1 ); } );
          ON_CALL( *this, statusQuery( ::testing::An<const QStringList&>() ) )
             .WillByDefault(
                [this]( const QStringList& arguments )
@@ -66,6 +69,7 @@ class OneConnection : public NiceMock<US_DB2_Mock>
       QString      failure;
       bool         createFails;
       bool         failed = false;
+      int          rows   = 0;
 };
 
 class PasswordOnly : public US_PasswordProvider
@@ -138,4 +142,32 @@ TEST( SessionTokenProvider, AFailedSessionStartIsNotAPasswordSession )
    EXPECT_TRUE( db->lastError().contains( "create_session failed" ) );
    EXPECT_EQ( 1, made.password->connects );
    EXPECT_TRUE( made.provider.currentToken().isEmpty() );
+}
+
+namespace
+{
+// A server account provider on a computer without the site's desktop account.
+class PersonWithoutDesktop : public PasswordOnly
+{
+   public:
+      bool logsInAsPerson() const override
+      {
+         return true;
+      }
+      bool sessionLogin( const QStringList&, QString&, QString&, QString& error ) override
+      {
+         error = QStringLiteral( "no desktop account" );
+         return false;
+      }
+};
+} // namespace
+
+TEST( SessionTokenProvider, AServerAccountSignInNeedsTheDesktopAccountBeforeUsingThePassword )
+{
+   QSharedPointer<PersonWithoutDesktop> person( new PersonWithoutDesktop );
+   US_SessionTokenProvider              provider( person, QSharedPointer<IUS_TokenStore>( new US_MemoryTokenStore ) );
+   auto                                 db = provider.connect( profile );
+   EXPECT_NE( static_cast<int>( IUS_DB2::OK ), db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "no desktop account" ) );
+   EXPECT_EQ( 0, person->connects );
 }

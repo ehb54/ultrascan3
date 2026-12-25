@@ -85,10 +85,10 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       US_SigningResult                    confirmPam( const QStringList& profile, const QString& secret );
       //! After the session ended: forgets what this program holds, so the next sign-in asks
       std::unique_ptr<IUS_DB2>            ended( const QStringList& profile, const QString& token );
+      //! Seconds the session has left, as the server says, or 0
+      qint64                              seconds_left( IUS_DB2& db, const QStringList& profile, const QString& token );
       //! A connection with the session token, or nothing; refused says the server refused the token
       std::unique_ptr<IUS_DB2> held_connection( const QStringList& profile, const QString& token, bool* refused = nullptr );
-      //! Starts a session on a connection made with the password; seconds left, or 0
-      qint64                   start_session( IUS_DB2& login, const QStringList& profile, const QString& token, QString& error );
 };
 
 #endif

@@ -34,6 +34,10 @@ class US_UTIL_EXTERN US_PasswordProvider : public IUS_SecurityProvider, public I
       //! \return False if it is not accepted, e.g. no longer the master password
       virtual bool             adoptSessionSecret( const QStringList& profile, const QString& secret );
 
+      //! \brief The database login connections with a session token use. By
+      //! default the profile's own, with its saved password.
+      virtual bool             sessionLogin( const QStringList& profile, QString& user, QString& password, QString& error );
+
       //! \brief Forget what this program holds to sign in, after its session
       //! ended, so that the next sign-in asks instead of starting a session
       //! unseen.

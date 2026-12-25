@@ -44,11 +44,14 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
       QString                  signingLabel() const override;
       US_SigningResult         reconfirm( const QString& reason, const QString& secret, IUS_Prompt& prompt ) override;
       bool                     read( Secret which, const QStringList& profile, QString& value, QString& error ) override;
-      bool    write( QStringList& profile, const QString& database, const QString& person, QString& error ) override;
-      QString sessionSecret( const QStringList& profile ) override;
-      bool    adoptSessionSecret( const QStringList& profile, const QString& secret ) override;
-      void    forgetSessionSecret( const QStringList& profile ) override;
-      bool    logsInAsPerson() const override;
+      void                     forgetSessionSecret( const QStringList& profile ) override;
+      bool                     logsInAsPerson() const override;
+      bool write( QStringList& profile, const QString& database, const QString& person, QString& error ) override;
+      //! The site's desktop account: the server account password only starts the session.
+      bool sessionLogin( const QStringList& profile, QString& user, QString& password, QString& error ) override;
+
+      //! \brief Use this desktop account instead of the site setting. For tests.
+      void setDesktopAccount( const QString& user, const QString& password );
 
    protected:
       //! \brief Log in to the profile's database with this password.
@@ -74,7 +77,9 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
       QString signedOwner;
       Held    held;
       int     lifetime;
-      QString problem; //!< Why there is no password to connect with
+      QString problem;      //!< Why there is no password to connect with
+      QString desktop_user; //!< Set by tests; else the site setting
+      QString desktop_password;
 };
 
 #endif

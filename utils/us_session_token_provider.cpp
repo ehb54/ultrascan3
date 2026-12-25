@@ -35,10 +35,19 @@ bool isGuid( const QString& value )
    return !QUuid::fromString( value ).isNull() && value.size() == 36;
 }
 
-// ER_SP_DOES_NOT_EXIST
-constexpr int UnknownProcedure = 1305;
+// The server's error for an unknown procedure, ER_SP_DOES_NOT_EXIST
+enum
+{
+   UnknownProcedure = 1305
+};
 
-QString       expiredMessage()
+QString notCutOverMessage()
+{
+   return QObject::tr( "Signing in with a server account needs a database server that only runs "
+                       "UltraScan's procedures. Ask your administrator to finish its upgrade." );
+}
+
+QString expiredMessage()
 {
    return QObject::tr( "Your session has expired. Sign in again." );
 }
@@ -143,14 +152,17 @@ QString US_SessionTokenProvider::currentToken() const
 
 std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QStringList& profile, const QString& token, bool* refused )
 {
-   QString database_password;
+   QString user;
+   QString password;
    QString error;
-   if ( token.isEmpty() || !credentials->read( Secret::Database, profile, database_password, error ) )
+   if ( token.isEmpty() || !credentials->sessionLogin( profile, user, password, error ) )
    {
       return nullptr;
    }
+   QStringList login = profile;
+   login[1]          = user;
    std::unique_ptr<US_DB2> db( new US_DB2 );
-   if ( !db->connectProfile( profile, database_password, token, error ) )
+   if ( !db->connectProfile( login, password, token, error ) )
    {
       if ( refused )
       {
@@ -161,33 +173,19 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QString
    return std::unique_ptr<IUS_DB2>( db.release() );
 }
 
-qint64 US_SessionTokenProvider::start_session( IUS_DB2& login, const QStringList& profile, const QString& token, QString& error )
+qint64 US_SessionTokenProvider::seconds_left( IUS_DB2& db, const QStringList& profile, const QString& token )
 {
-   const QString guid   = profile.value( 9 );
-   const int     status = credentials->logsInAsPerson()
-                         // The PAM login itself proved the person; no password goes in the call.
-                             ? login.statusQuery( QStringLiteral( "CALL create_session_pam('%1', %2)" ).arg( token ).arg( idle ) )
-                             : login.statusQuery( QStringList{ "create_session", token, QString::number( idle ) } );
-   if ( status != IUS_DB2::OK )
+   const QString guid = profile.value( 9 );
+   if ( !isGuid( guid ) )
    {
-      error = login.lastError();
       return 0;
    }
-   // The server decides how long the session lasts.
-   qint64 seconds = 0;
-   if ( isGuid( guid ) )
+   db.rawQuery( QStringLiteral( "CALL renew_session('%1', '%2')" ).arg( guid, token ) );
+   if ( db.next() && db.value( 0 ).toInt() == IUS_DB2::OK )
    {
-      login.rawQuery( QStringLiteral( "CALL renew_session('%1', '%2')" ).arg( guid, token ) );
-      if ( login.next() && login.value( 0 ).toInt() == IUS_DB2::OK )
-      {
-         seconds = login.value( 2 ).toLongLong();
-      }
+      return db.value( 2 ).toLongLong();
    }
-   if ( seconds <= 0 )
-   {
-      error = QObject::tr( "The server did not say how long the session lasts." );
-   }
-   return seconds;
+   return 0;
 }
 
 std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& profile )
@@ -241,33 +239,101 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
    {
       return credentials->connect( profile );
    }
-   std::unique_ptr<IUS_DB2> login = credentials->connect( profile );
-   if ( login->lastErrno() != IUS_DB2::OK )
+   const bool person = credentials->logsInAsPerson();
+   if ( person )
    {
-      return login;
+      // Checked before the server account password is used.
+      QString user;
+      QString password;
+      if ( !credentials->sessionLogin( profile, user, password, error ) )
+      {
+         return noConnection( error );
+      }
    }
-   if ( login->statusQuery( QStringLiteral( "CALL server_capabilities()" ) ) != IUS_DB2::OK )
+   std::unique_ptr<IUS_DB2> login;
+   if ( person )
    {
-      // Only the server's own "no such procedure" marks an older server, which
-      // is connected to with the password, as before, on a connection the
-      // failed check has not marked. Any other failure is not taken for one.
+      // A plain login as the person: their account may only start a session.
+      QString password;
+      if ( !credentials->read( Secret::Database, profile, password, error ) )
+      {
+         return noConnection( error );
+      }
+      std::unique_ptr<US_DB2> own( new US_DB2 );
+      const bool              in = own->connect( profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), password, error );
+      password.fill( QChar( 0 ) );
+      if ( !in )
+      {
+         if ( own->loginRejected() )
+         {
+            credentials->forgetSessionSecret( profile );
+         }
+         return noConnection( error );
+      }
+      login.reset( own.release() );
+   }
+   else
+   {
+      login = credentials->connect( profile );
+      if ( login->lastErrno() != IUS_DB2::OK )
+      {
+         return login;
+      }
+   }
+   login->rawQuery( QStringLiteral( "CALL server_capabilities()" ) );
+   if ( !login->next() )
+   {
+      // Only the server's own "no such procedure" marks an older server. Any
+      // other failure is not taken for one.
       if ( login->lastFailure().serverCode != UnknownProcedure )
       {
          return noConnection( login->lastError() );
       }
+      if ( person )
+      {
+         return noConnection( notCutOverMessage() );
+      }
+      // Connected to with the password, as before, on a connection the failed
+      // check has not marked.
       using_sessions   = false;
       without_sessions = owner;
       login.reset();
       return credentials->connect( profile );
    }
-   const QString token   = newToken();
-   const qint64  seconds = start_session( *login, profile, token, error );
-   if ( seconds <= 0 )
+   // A server account only signs in where the desktop account reaches nothing
+   // without a session.
+   if ( person && login->value( 5 ).toInt() != 1 )
    {
-      return noConnection( error );
+      return noConnection( notCutOverMessage() );
+   }
+
+   const QString token  = newToken();
+   const int     status = person
+                         // The PAM login itself proved the person; no password goes in the call.
+                             ? login->statusQuery( QStringLiteral( "CALL create_session_pam('%1', %2)" ).arg( token ).arg( idle ) )
+                             : login->statusQuery( QStringList{ "create_session", token, QString::number( idle ) } );
+   if ( status != IUS_DB2::OK )
+   {
+      return noConnection( login->lastError() );
    }
    login.reset();
+   if ( person )
+   {
+      // The server account password has done its job.
+      credentials->forgetSessionSecret( profile );
+   }
 
+   auto db = held_connection( profile, token );
+   if ( !db )
+   {
+      return noConnection( QObject::tr( "The new session could not be opened." ) );
+   }
+   // The server decides how long the session lasts.
+   const qint64 seconds = seconds_left( *db, profile, token );
+   if ( seconds <= 0 )
+   {
+      return noConnection( QObject::tr( "The server did not say how long the session lasts." ) );
+   }
    entry.token   = token;
    entry.secret  = credentials->sessionSecret( profile );
    entry.expires = QDateTime::currentSecsSinceEpoch() + seconds;
@@ -276,12 +342,6 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
       qWarning() << "Sign-in sessions are not shared between programs:" << error;
       private_.reset( new US_MemoryTokenStore );
       private_->save( owner, entry, error );
-   }
-   auto db = held_connection( profile, token );
-   if ( !db )
-   {
-      store().clear( owner, token, error );
-      return noConnection( QObject::tr( "The new session could not be opened." ) );
    }
    last_token     = token;
    using_sessions = true;

@@ -178,3 +178,9 @@ bool US_PasswordProvider::logsInAsPerson() const
 void US_PasswordProvider::forgetSessionSecret( const QStringList& )
 {
 }
+
+bool US_PasswordProvider::sessionLogin( const QStringList& profile, QString& user, QString& password, QString& error )
+{
+   user = profile.value( 1 );
+   return read( Secret::Database, profile, password, error );
+}

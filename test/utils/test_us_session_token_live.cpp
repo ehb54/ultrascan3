@@ -6,6 +6,7 @@
 #include "qt_test_base.h"
 #include "us_crypto.h"
 #include "us_db2.h"
+#include "us_directory_provider.h"
 #include "us_master_password_provider.h"
 #include "us_profile_person_verifier.h"
 #include "us_session.h"
@@ -522,6 +523,175 @@ TEST_F( SessionTokenLive, TheTokenFileIsPrivateAndGoesAtSignOut )
                                      QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther ) );
    provider->signOut();
    EXPECT_FALSE( QFileInfo::exists( file.filePath() ) );
+}
+
+// Server account (PAM) sign-in on a server cut over to procedure-only access:
+// run_session_token_pam_live.sh makes it; without US3_TOKEN_PAM_USER these skip.
+class Typed : public US_PasswordPrompt
+{
+   public:
+      explicit Typed( QStringList answers ) : answers( std::move( answers ) )
+      {
+      }
+      bool password( const QString&, const QString&, const QString&, QString& value ) override
+      {
+         if ( asked >= answers.size() )
+         {
+            return false;
+         }
+         value = answers.at( asked++ );
+         return true;
+      }
+      QStringList answers;
+      int         asked = 0;
+};
+
+class SessionTokenPamLive : public QtTestBase
+{
+   protected:
+      void SetUp() override
+      {
+         host = qEnvironmentVariable( "US3_TOKEN_DB_HOST" );
+         if ( host.isEmpty() || env( "PAM_USER" ).isEmpty() )
+         {
+            GTEST_SKIP() << "US3_TOKEN_PAM_USER not set; see run_session_token_pam_live.sh";
+         }
+         QString error;
+         ASSERT_TRUE( admin.connectAuthenticated(
+            host, database(), env( "ADMIN_USER" ), env( "ADMIN_PASSWORD" ), admin_guid, env( "ADMIN_PASSWORD" ), error ) )
+            << error.toStdString();
+         sql( "DELETE FROM authSession" );
+         sql( "UPDATE authSetting SET value = '1' WHERE name = 'procedure_only'" );
+         session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
+         ASSERT_TRUE( directory.isValid() );
+         profile = QStringList{ "Disposable", env( "PAM_USER" ), database(), host, "", "", "pat@example.invalid", "",
+                                "",           pat_guid,          "directory" };
+         US_Settings::set_defaultDB( profile );
+         provider.reset( program() );
+         US_Session::instance().setSecurityProvider( provider );
+      }
+      // Another program of the same person, sharing the token file
+      US_SessionTokenProvider* program( bool desktop = true )
+      {
+         auto* pam = new US_DirectoryProvider;
+         if ( desktop )
+         {
+            pam->setDesktopAccount( env( "SHARED_USER" ), env( "SHARED_PASSWORD" ) );
+         }
+         return new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( pam ),
+                                             QSharedPointer<IUS_TokenStore>( new US_TokenFile( directory.path() ) ) );
+      }
+      static QString env( const char* name )
+      {
+         return qEnvironmentVariable( QByteArray( "US3_TOKEN_" ).append( name ).constData() );
+      }
+      static QString database()
+      {
+         return env( "DB_NAME" );
+      }
+      void sql( const QString& statement )
+      {
+         admin.rawQuery( statement );
+      }
+      QString one( const QString& query )
+      {
+         admin.rawQuery( query );
+         return admin.next() ? admin.value( 0 ).toString() : QString( "(no row)" );
+      }
+      int statementsContaining( const QString& text )
+      {
+         return one( QString( "SELECT COUNT(*) FROM mysql.general_log WHERE LOCATE( UNHEX('%1'), argument ) > 0" )
+                        .arg( QString::fromLatin1( text.toLatin1().toHex() ) ) )
+            .toInt();
+      }
+      static bool works( IUS_DB2& db )
+      {
+         db.query( QStringList( "get_user_info" ) );
+         return db.lastErrno() == IUS_DB2::OK && db.next();
+      }
+      QString owner() const
+      {
+         return QStringList{ profile[3], profile[2], profile[9] }.join( "\n" );
+      }
+
+      US_DB2                                  admin;
+      std::unique_ptr<US_SessionOverride>     session;
+      QSharedPointer<US_SessionTokenProvider> provider;
+      QTemporaryDir                           directory;
+      QStringList                             profile;
+      QString                                 host;
+};
+
+TEST_F( SessionTokenPamLive, OneSignInConnectsThroughTheDesktopAccountAndKeepsOnlyTheToken )
+{
+   Typed prompt( { env( "PAM_PASSWORD" ) } );
+   ASSERT_TRUE( provider->signIn( prompt ) );
+   auto db = provider->connect( profile );
+   ASSERT_EQ( IUS_DB2::OK, db->lastErrno() ) << db->lastError().toStdString();
+   EXPECT_TRUE( works( *db ) );
+   const auto actor = US_Session::instance().resolveActor( *db );
+   EXPECT_TRUE( actor.isAuthenticated() ) << actor.message().toStdString();
+
+   IUS_TokenStore::Entry entry;
+   QString               error;
+   ASSERT_TRUE( US_TokenFile( directory.path() ).load( owner(), entry, error ) );
+   EXPECT_FALSE( entry.token.isEmpty() );
+   EXPECT_TRUE( entry.secret.isEmpty() ) << "no password goes in the file";
+   EXPECT_EQ( 0, statementsContaining( env( "PAM_PASSWORD" ) ) ) << "the password only logs in";
+   QString kept;
+   EXPECT_FALSE( provider->read( IUS_PasswordStore::Secret::Database, profile, kept, error ) ) << "and is wiped";
+   EXPECT_EQ( "1", one( "SELECT COUNT(*) FROM authSession WHERE method = 'pam'" ) );
+}
+
+TEST_F( SessionTokenPamLive, AnotherProgramSignsInWithoutAsking )
+{
+   Typed prompt( { env( "PAM_PASSWORD" ) } );
+   ASSERT_TRUE( provider->signIn( prompt ) );
+   ASSERT_EQ( IUS_DB2::OK, provider->connect( profile )->lastErrno() );
+
+   std::unique_ptr<US_SessionTokenProvider> other( program() );
+   Typed                                    never( {} );
+   EXPECT_TRUE( other->signInTo( profile, never ) );
+   EXPECT_EQ( 0, never.asked );
+   auto db = other->connect( profile );
+   ASSERT_EQ( IUS_DB2::OK, db->lastErrno() ) << db->lastError().toStdString();
+   EXPECT_TRUE( works( *db ) );
+   EXPECT_EQ( "1", one( "SELECT COUNT(*) FROM authSession" ) );
+}
+
+TEST_F( SessionTokenPamLive, AServerNotCutOverRefusesServerAccountSignIn )
+{
+   sql( "UPDATE authSetting SET value = '0' WHERE name = 'procedure_only'" );
+   Typed prompt( { env( "PAM_PASSWORD" ) } );
+   provider->signIn( prompt );
+   auto db = provider->connect( profile );
+   EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "procedures" ) ) << db->lastError().toStdString();
+   EXPECT_EQ( "0", one( "SELECT COUNT(*) FROM authSession" ) );
+}
+
+TEST_F( SessionTokenPamLive, WithoutTheDesktopAccountThePasswordIsNotUsed )
+{
+   provider.reset( program( false ) );
+   Typed prompt( { env( "PAM_PASSWORD" ) } );
+   provider->signIn( prompt );
+   const int logins = statementsContaining( "create_session_pam" );
+   auto      db     = provider->connect( profile );
+   EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "desktop account" ) ) << db->lastError().toStdString();
+   EXPECT_EQ( logins, statementsContaining( "create_session_pam" ) );
+}
+
+TEST_F( SessionTokenPamLive, SigningTakesTheServerAccountPasswordAgain )
+{
+   Typed prompt( { env( "PAM_PASSWORD" ) } );
+   ASSERT_TRUE( provider->signIn( prompt ) );
+   ASSERT_EQ( IUS_DB2::OK, provider->connect( profile )->lastErrno() );
+   Typed none( {} );
+   EXPECT_EQ( Status::Refused, provider->reconfirm( "Synthetic review", "not-the-password", none ).status() );
+   const auto signed_ = provider->reconfirm( "Synthetic review", env( "PAM_PASSWORD" ), none );
+   EXPECT_EQ( Status::Confirmed, signed_.status() ) << signed_.message().toStdString();
+   EXPECT_EQ( "1", one( "SELECT COUNT(*) FROM authSigningGrant WHERE used IS NULL" ) );
 }
 #endif
 } // namespace
