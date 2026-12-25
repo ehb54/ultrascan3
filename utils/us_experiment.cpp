@@ -416,7 +416,7 @@ bool US_Experiment::sameSolution( int previousID, const QString& previousGUID, i
       return solutionID == previousID;
    }
 
-   return solutionGUID == previousGUID;
+   return !solutionGUID.isEmpty() && solutionGUID == previousGUID;
 }
 
 int US_Experiment::saveToDisk(
