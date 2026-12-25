@@ -125,110 +125,84 @@ void US_Action::onTriggered( bool )
 US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
   : QMainWindow( parent, flags )
 {
-   // Attach to the shared record now and keep it until exit, so a password
-   // unlocked here or in a program started from here stays available to the
-   // others. A failure is reported by whatever later needs the record.
-   US_Global&            global   = US_Global::instance();
-   const US_GlobalStatus attached = global.acquire();
-   if ( !attached.ok() )
+   if ( !US_Settings::status().isEmpty() )
    {
-      qDebug().noquote() << "US_Win:" << attached.message();
+      qDebug( "US_Win: invalid settings" );
+      QMessageBox::critical( parent,
+                             windowTitle(),
+                             QString( tr( "There is a error with your settings file:\n"
+                                          "\"%1\"\n"
+                                          "This can cause various problems and should be corrected.\n" ) )
+                                .arg( US_Settings::status() ),
+                             QMessageBox::Ok | QMessageBox::NoButton,
+                             QMessageBox::NoButton );
    }
 
-  if ( !US_Settings::status().isEmpty() ) {
-     qDebug( "US_Win: invalid settings" );
-     QMessageBox::critical(parent
-                           ,windowTitle()
-                           ,QString(
-                                    tr(
-                                       "There is a error with your settings file:\n"
-                                       "\"%1\"\n"
-                                       "This can cause various problems and should be corrected.\n"
-                                       )
-                                    )
-                           .arg( US_Settings::status() )
-                           ,QMessageBox::Ok | QMessageBox::NoButton
-                           ,QMessageBox::NoButton
-                           );
-  }
+   setBaseSize( QSize( 710, 532 ) );
+   setMinimumWidth( 710 );
+   setMinimumHeight( 532 );
+   setWindowTitle( "UltraScan III" );
 
-  // The launcher's window starts the cascade of windows again.
-  (void) global.setPosition( QPoint( 50, 50 ) );
-  QString auto_positioning = US_Settings::debug_value("auto_positioning");
-  QPoint  point;
-  if ( auto_positioning.toLower() == "true" && global.movePosition( QPoint( 30, 30 ), &point ).ok() )
-  {
-     placed_from_record = true;
-     setGeometry( QRect( point, point + QPoint( 710, 532 ) ) );
-  }
-  else
-  {
-    setBaseSize(QSize(710, 532));
-    setMinimumWidth(710);
-    setMinimumHeight(532);
-  }
-  setWindowTitle( "UltraScan III" );
+   QIcon us3_icon = US_Images::getIcon( US_Images::US3_ICON );
+   setWindowIcon( us3_icon );
 
-  QIcon us3_icon = US_Images::getIcon( US_Images::US3_ICON );
-  setWindowIcon( us3_icon );
+   procs = QList<procData*>(); // Initialize to an empty list
 
-  procs = QList<procData*>(); // Initialize to an empty list
+   ////////////
+   QMenu* file = new QMenu( tr( "&File" ), this );
 
-  ////////////
-  QMenu* file = new QMenu( tr( "&File" ), this );
+   //addMenu(  P_CONFIG, tr( "&Configuration" ), file );
+   //addMenu(  P_ADMIN , tr( "&Administrator" ), file );
+   //file->addSeparator();
+   file->addAction(
+      tr( "Sign out" ),
+      this,
+      [this]()
+      {
+         if ( !US_Session::instance().signOut() )
+         {
+            QMessageBox::warning(
+               this, tr( "Sign out" ), tr( "Could not confirm sign-out. Check the server and close all UltraScan programs." ) );
+         }
+      } );
+   addMenu( P_EXIT, tr( "E&xit" ), file );
 
-  //addMenu(  P_CONFIG, tr( "&Configuration" ), file );
-  //addMenu(  P_ADMIN , tr( "&Administrator" ), file );
-  //file->addSeparator();
-  file->addAction(
-     tr( "Sign out" ),
-     this,
-     [this]()
-     {
-        if ( !US_Session::instance().signOut() )
-        {
-           QMessageBox::warning(
-              this, tr( "Sign out" ), tr( "Could not confirm sign-out. Check the server and close all UltraScan programs." ) );
-        }
-     } );
-  addMenu(  P_EXIT, tr( "E&xit"          ), file );
+   //QMenu* type1 = new QMenu( tr( "&Velocity Data" ), file );
+   //addMenu( 21, tr( "&Absorbance Data"     ), type1 );
+   //addMenu( 22, tr( "&Interference Data"   ), type1 );
+   //addMenu( 23, tr( "&Fluorescense Data"   ), type1 );
+   //addMenu( 24, tr( "&Edit Cell ID's Data" ), type1 );
 
-  //QMenu* type1 = new QMenu( tr( "&Velocity Data" ), file );
-  //addMenu( 21, tr( "&Absorbance Data"     ), type1 );
-  //addMenu( 22, tr( "&Interference Data"   ), type1 );
-  //addMenu( 23, tr( "&Fluorescense Data"   ), type1 );
-  //addMenu( 24, tr( "&Edit Cell ID's Data" ), type1 );
+   ///////////////
+   QMenu* edit = new QMenu( tr( "&Edit" ), this );
+   //addMenu( 12, tr( "&Equilibrium Data" )    , edit );
+   //addMenu( 13, tr( "Edit &Wavelength Data" ), edit );
+   //addMenu( 14, tr( "View/Edit &Multiwavelength Data" ), edit );
+   addMenu( P_EDIT, tr( "&Edit Data" ), edit );
+   edit->addSeparator();
+   addMenu( P_CONFIG, tr( "&Preferences" ), edit );
 
-  ///////////////
-  QMenu* edit        = new QMenu( tr( "&Edit" ),       this );
-  //addMenu( 12, tr( "&Equilibrium Data" )    , edit );
-  //addMenu( 13, tr( "Edit &Wavelength Data" ), edit );
-  //addMenu( 14, tr( "View/Edit &Multiwavelength Data" ), edit );
-  addMenu(  P_EDIT,   tr( "&Edit Data" )          , edit );
-  edit->addSeparator();
-  addMenu(  P_CONFIG, tr( "&Preferences" )        , edit );
-  
-  /////////////
-  QMenu* velocity    = new QMenu( tr( "&Velocity" ),    this );
-  addMenu(  P_FEMA     , tr( "&Finite Element Model Viewer" ),                          velocity );
-  addMenu(  P_2DSA     , tr( "&2-Dimensional Spectrum Analysis (2DSA)" ),               velocity );
-  addMenu(  P_FITMEN   , tr( "&Fit Meniscus"                     ),                     velocity );
-  addMenu(  P_GAINIT   , tr( "&Initialize Genetic Algorithm (GA)" ),                    velocity );
-  addMenu(  P_DMGAINIT , tr( "Initialize Discrete Model &Genetic Algorithm (DMGA)" ),   velocity );
-  addMenu(  P_PCSA     , tr( "&Parametrically Constrained Spectrum Analysis (PCSA)" ),  velocity );
-  addMenu(  P_GRIDEDIT , tr( "C&ustom Grid Editor (CG)" ),              velocity );
-  addMenu(  P_VHWE     , tr( "&Enhanced van Holde - Weischet (vHW)" ),  velocity );
-  addMenu(  P_DCDT     , tr( "&Time Derivative (dC/dt)" ),              velocity );
-  addMenu(  P_SECOND   , tr( "Second &Moment" ),                        velocity );
-  velocity->addSeparator();
-  addMenu(  P_RMSD     , tr( "&Query Model RMSDs" ),                velocity );
-  addMenu(  P_FEMSTAT  , tr( "FE Model &Statistics" ),              velocity );
-  addMenu(  P_PSEUDO3D , tr( "&Combine Pseudo-3D Distributions" ),  velocity );
-  addMenu(  P_VHWCOMB  , tr( "Combine Distribution &Plots (vHW)" ), velocity );
-  addMenu(  P_DDCOMB   , tr( "Combine Discrete Distrib&utions"   ), velocity );
-  addMenu(  P_INTCOMB  , tr( "Combine I&ntegral Distributions"   ), velocity );
-  addMenu(  P_GLOMODL  , tr( "Create Glo&bal Model"              ), velocity );
-  addMenu(  P_DENSMTCH , tr( "Density Matc&hing"                 ), velocity );
+   /////////////
+   QMenu* velocity = new QMenu( tr( "&Velocity" ), this );
+   addMenu( P_FEMA, tr( "&Finite Element Model Viewer" ), velocity );
+   addMenu( P_2DSA, tr( "&2-Dimensional Spectrum Analysis (2DSA)" ), velocity );
+   addMenu( P_FITMEN, tr( "&Fit Meniscus" ), velocity );
+   addMenu( P_GAINIT, tr( "&Initialize Genetic Algorithm (GA)" ), velocity );
+   addMenu( P_DMGAINIT, tr( "Initialize Discrete Model &Genetic Algorithm (DMGA)" ), velocity );
+   addMenu( P_PCSA, tr( "&Parametrically Constrained Spectrum Analysis (PCSA)" ), velocity );
+   addMenu( P_GRIDEDIT, tr( "C&ustom Grid Editor (CG)" ), velocity );
+   addMenu( P_VHWE, tr( "&Enhanced van Holde - Weischet (vHW)" ), velocity );
+   addMenu( P_DCDT, tr( "&Time Derivative (dC/dt)" ), velocity );
+   addMenu( P_SECOND, tr( "Second &Moment" ), velocity );
+   velocity->addSeparator();
+   addMenu( P_RMSD, tr( "&Query Model RMSDs" ), velocity );
+   addMenu( P_FEMSTAT, tr( "FE Model &Statistics" ), velocity );
+   addMenu( P_PSEUDO3D, tr( "&Combine Pseudo-3D Distributions" ), velocity );
+   addMenu( P_VHWCOMB, tr( "Combine Distribution &Plots (vHW)" ), velocity );
+   addMenu( P_DDCOMB, tr( "Combine Discrete Distrib&utions" ), velocity );
+   addMenu( P_INTCOMB, tr( "Combine I&ntegral Distributions" ), velocity );
+   addMenu( P_GLOMODL, tr( "Create Glo&bal Model" ), velocity );
+   addMenu( P_DENSMTCH, tr( "Density Matc&hing" ), velocity );
 
 #ifdef EQUI_MENU
   QMenu* equilibrium = new QMenu( tr( "E&quilibrium" ), this );
@@ -364,14 +338,6 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
       // notices only if location is database
       connect( &notices_get_url, &US_GetUrl::downloaded, this, &US_Win::notices_ready, Qt::UniqueConnection );
       notices_get_url.get("https://ultrascan.aucsolutions.com/notices.json");
-   }
-}
-
-US_Win::~US_Win()
-{
-   if ( placed_from_record )
-   {
-      (void) US_Global::instance().movePosition( QPoint( -30, -30 ) );
    }
 }
 

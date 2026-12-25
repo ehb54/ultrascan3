@@ -21,8 +21,8 @@
 //! fails; it is never replaced by another mechanism.
 //!
 //! Unlocking checks a candidate against the hash US_Settings stores and
-//! caches the accepted password where every UltraScan process of this user
-//! sees it, so one unlock covers the programs the launcher starts.
+//! keeps the accepted password in this process. Other programs of the same
+//! person get it through their sign-in session, not from here.
 //! Candidates come from a US_CredentialSource: the GUI passes a dialog,
 //! command-line tools the environment or the terminal.
 //!
@@ -43,10 +43,10 @@ class US_UTIL_EXTERN US_Session
          Cancelled,     //!< The person declined to enter one
          Unavailable,   //!< No source could supply a candidate
          UnknownFormat, //!< The stored hash was saved by a newer version, in a format this one cannot check
-         StorageFailed  //!< The shared cache could not be read or written; storageError() says why
+         StorageFailed  //!< The store could not be read or written; storageError() says why
       };
 
-      //! \brief Where the accepted password is kept between processes.
+      //! \brief Where the accepted password is kept.
       //! Both members return false, with a sentence in error, when the store
       //! cannot be used; a successful load of nothing gives an empty password.
       class Store
@@ -90,20 +90,19 @@ class US_UTIL_EXTERN US_Session
       static bool              isHashFormatKnown();
 
       //! \brief Why a new master password cannot be stored, or empty when it can.
-      //! The hash and the shared cache keep Latin-1 bytes, and the cache at
-      //! most US_Global::PasswdBytes of them; a password that does not fit
-      //! would not be the one the person typed.
+      //! The hash keeps Latin-1 bytes; a password outside Latin-1 would not
+      //! be the one the person typed.
       static QString           unstorableReason( const QString& password );
 
       //! \brief A sentence describing a result, for messages and logs.
       static QString           describe( Result result );
 
-      //! \brief Why the shared cache last failed, empty if it has not.
+      //! \brief Why the store last failed, empty if it has not.
       //! Names the failed step and the system's diagnostic, never a password.
       QString                  storageError() const;
 
-      //! \brief Whether a master password has been accepted, here or by
-      //! another process sharing the cache. False when the cache cannot be read.
+      //! \brief Whether a master password has been accepted. False when the
+      //! store cannot be read.
       bool                     isUnlocked() const;
 
       //! \brief Use the cached password, else ask the source until one matches.
@@ -117,16 +116,11 @@ class US_UTIL_EXTERN US_Session
       [[nodiscard]] Result     unlock( const QList<US_CredentialSource*>& sources );
 
       //! \brief Clear the cached password.
-      //! This process forgets it either way; false when the shared cache
-      //! could not be cleared, so other processes may still use it.
+      //! False when the store could not be cleared.
       [[nodiscard]] bool       lock();
 
       //! \brief The accepted password, or empty when locked or when the
-      //! cache cannot be read (storageError() then says why).
-      //! The cache decides: when another process locks or changes the
-      //! password, that reaches this process too. While the cache still holds
-      //! what this process accepted, the password is returned exactly as
-      //! entered (the cache keeps only 64 Latin-1 bytes).
+      //! store cannot be read (storageError() then says why).
       //! Callers use it to decrypt the stored database credentials.
       QString                  masterKey() const;
 
@@ -149,9 +143,9 @@ class US_UTIL_EXTERN US_Session
       [[nodiscard]] bool       storeMasterPassword( const QString& password );
 
       //! \brief Keep later unlocks in this process only.
-      //! Unless Ignore is selected, another process can supply the unlock. Nothing this
-      //! process accepts is written to the shared cache. For headless runs,
-      //! so a scripted password never lands in the desktop's cache.
+      //! Unless Ignore is selected, an unlock already in the store is used.
+      //! Nothing accepted later is written to that store. For headless runs,
+      //! so a scripted password never lands where the desktop keeps its unlock.
       enum class DesktopUnlock
       {
          Allow,
@@ -221,7 +215,6 @@ class US_UTIL_EXTERN US_Session
    private:
       mutable QRecursiveMutex                    mutex;
       QSharedPointer<Store>                      store;
-      QString                                    accepted; // as entered in this process
       QList<QSharedPointer<US_CredentialSource>> prompt_sources;
       QSharedPointer<IUS_DBProvider>             provider;
       QSharedPointer<IUS_SecurityProvider>       installed_security;
@@ -235,7 +228,6 @@ class US_UTIL_EXTERN US_Session
       mutable QString                            storage_error;               // the last failure of the store
 
       bool                                       load( QString& cached ) const;
-      QString                                    keyFrom( const QString& cached ) const;
 
       static QByteArray                          hashOf( const QString& password );
 
@@ -244,7 +236,7 @@ class US_UTIL_EXTERN US_Session
 };
 
 //! \brief Makes US_Session::instance() return a session over the given store
-//! for this object's lifetime, so tests never touch the shared cache.
+//! for this object's lifetime, so tests never touch the process's own.
 class US_UTIL_EXTERN US_SessionOverride
 {
    public:

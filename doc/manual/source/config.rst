@@ -192,12 +192,6 @@ asks every program it started to close, so each can ask to save your work, and
 signs out once they have all closed. A program you keep open stays signed in.
 Programs started outside the launcher keep running.
 
-    If UltraScan cannot create or attach to shared memory, it may stop before
-    asking for your password. Other applications may be using all available
-    shared memory slots. Save your work, quit other applications and retry
-    the database action. If the error persists, restart your computer and
-    open UltraScan first.
-
 .. image:: _static/images/database.png
     :align: center
 
@@ -333,8 +327,6 @@ Adv. Config. Functions
       - Step size scaling DMGA early-termination patience with the number of floating parameters in ``us_mpi_analysis`` (clamped to at least 1). Default: ``ksame_step=3``.
     * - DB_ENFORCE_DEFAULT_SSL_SECURITY
       - Flag to enforce the use of the OS configured default SSL security level for database connections, instead of lowering it to zero for UltraScan database connections.
-    * - auto_positioning
-      - ``auto_positioning=true`` enables the legacy window positioning behavior on Linux and macOS instead of relying on the OS window manager (must include ``=true``, not a bare flag; ignored on Windows).
     * - ga_normal
       - ``ga_normal=1`` computes GA fitness in ``us_mpi_analysis`` from the normal equations (Cholesky + NNLS on the Gram matrix) when eligible instead of QR. Default: ``ga_normal=0``.
     * - ga_normal_check

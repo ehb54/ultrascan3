@@ -11,7 +11,6 @@
 #include <QtCore>
 #include <QtWidgets>
 
-#include "us_global.h"
 #include "us_extern.h"
 
 /*! \brief Set up widgets the UltraScan way.

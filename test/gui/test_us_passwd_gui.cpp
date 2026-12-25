@@ -18,7 +18,6 @@
 #include "us_credential_source.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
-#include "us_global.h"
 #include "us_master_password_provider.h"
 #include "us_notify.h"
 #include "us_passwd.h"
@@ -36,7 +35,7 @@ class MemoryStore : public US_Session::Store
       {
          if ( !readable )
          {
-            error = "could not attach (shmat: Too many open files)";
+            error = "synthetic store failure";
             return false;
          }
          password = value;
@@ -50,45 +49,6 @@ class MemoryStore : public US_Session::Store
 
       QString value;
       bool    readable = true;
-};
-
-// Simulate a full system pool without taking segment slots from other programs.
-class FullPoolSegment : public IUS_SharedSegment
-{
-   public:
-      bool   full = true;
-
-      Attach attach( QString& error ) override
-      {
-         if ( full )
-         {
-            error = "shmget: No space left on device";
-            return Attach::CreateFailed;
-         }
-         return Attach::StartedSession;
-      }
-
-      bool lock( QString& ) override
-      {
-         return true;
-      }
-      void unlock() override
-      {
-      }
-      char* data() override
-      {
-         return bytes;
-      }
-      qsizetype size() const override
-      {
-         return sizeof( bytes );
-      }
-      void detach() override
-      {
-      }
-
-   private:
-      alignas( QPoint ) char bytes[US_Global::RecordBytes] = {};
 };
 
 // Records each message US_Passwd reports, instead of showing it.
@@ -323,35 +283,12 @@ class US_PasswdGuiTest : public QObject
          QCOMPARE( script.remaining(), 1 );
          QCOMPARE( notifier->messages.size(), 1 );
          QCOMPARE( notifier->messages.at( 0 ).kind, US_Notifier::Kind::Critical );
-         QVERIFY2( notifier->messages.at( 0 ).text.contains( "shmat" ), qPrintable( notifier->messages.at( 0 ).text ) );
+         QVERIFY2( notifier->messages.at( 0 ).text.contains( "synthetic store failure" ),
+                   qPrintable( notifier->messages.at( 0 ).text ) );
 
          // Once the cache can be used, the same action works.
          store->readable = true;
          QCOMPARE( US_Passwd().getPasswd(), QString( "synthetic-master" ) );
-      }
-
-      void fullSystemPoolExplainsRecoveryBeforePrompting()
-      {
-         auto              segment = QSharedPointer<FullPoolSegment>::create();
-         US_GlobalOverride installed( segment );
-         session.reset(); // Use the production shared store with our private segment.
-         DialogScript script( { typePassword( "synthetic-master" ) } );
-
-         QVERIFY( US_Passwd().getPasswd().isEmpty() );
-         QCOMPARE( script.remaining(), 1 );
-         QCOMPARE( notifier->messages.size(), 1 );
-         const auto& message = notifier->messages.first();
-         QCOMPARE( message.kind, US_Notifier::Kind::Critical );
-         QVERIFY( message.text.contains( "could not create" ) );
-         QVERIFY( message.text.contains( "shmget" ) );
-         QVERIFY( message.text.contains( "shared memory slots" ) );
-         QVERIFY( message.text.contains( "restart your computer" ) );
-         QVERIFY( !message.text.contains( "could not be shared" ) );
-
-         segment->full = false;
-         QCOMPARE( US_Passwd().getPasswd(), QString( "synthetic-master" ) );
-         QCOMPARE( script.remaining(), 0 );
-         QCOMPARE( notifier->messages.size(), 1 );
       }
 
       void cancelReturnsNothingAndCachesNothing()

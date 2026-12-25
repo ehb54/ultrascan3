@@ -301,15 +301,6 @@ void US_SecondMoment::view( void )
    {
       te_results = new US_Editor( US_Editor::DEFAULT, true, QString(), this );
       te_results->resize( 600, 700 );
-      QString auto_positioning = US_Settings::debug_value("auto_positioning");
-      if ( global_positioning && !auto_positioning.isEmpty() && auto_positioning.toLower() == "true" )
-      {
-         QPoint p;
-         if ( US_Global::instance().position( p ).ok() )
-         {
-            te_results->move( p.x() + 30, p.y() + 30 );
-         }
-      }
       te_results->e->setFont( QFont( US_GuiSettings::fontFamily(),
                                      US_GuiSettings::fontSize() ) );
    }

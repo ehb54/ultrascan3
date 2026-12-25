@@ -78,7 +78,7 @@ QString US_Passwd::getPasswd( void )
 {
    US_Session& session = US_Session::instance();
 
-   // If the pw is in global memory, return it
+   // Already unlocked in this program
    if ( session.isUnlocked() )
    {
       return session.masterKey();
