@@ -89,9 +89,14 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether this version can check the stored hash's format.
       static bool              isHashFormatKnown();
 
+      //! \brief The longest master password, in Latin-1 bytes, that can be set.
+      //! UltraScan 4.2 programs share the settings and keep the password in
+      //! this many bytes, so a longer one would not open the database there.
+      static constexpr int     MaxPasswordBytes = 64;
+
       //! \brief Why a new master password cannot be stored, or empty when it can.
       //! The hash keeps Latin-1 bytes; a password outside Latin-1 would not
-      //! be the one the person typed.
+      //! be the one the person typed. It can be at most MaxPasswordBytes long.
       static QString           unstorableReason( const QString& password );
 
       //! \brief A sentence describing a result, for messages and logs.

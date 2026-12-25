@@ -39,21 +39,12 @@ TEST_F(US_DB2_MockTest, ListQueryWorks) {
     EXPECT_EQ(result, IUS_DB2::OK);
 }
 
-// Example 3: Connection testing - clear which overload
+// Example 3: Connection testing
 TEST_F(US_DB2_MockTest, ConnectionMethods) {
     NiceMockDB mockDB;
 
-    QString masterPW = "password123";
     QString error;
 
-    // Master password version
-    EXPECT_CALL(mockDB, connect(masterPW, Ref(error)))
-            .WillOnce(Return(true));
-
-    bool result1 = mockDB.connect(masterPW, error);
-    EXPECT_TRUE(result1);
-
-    // Full credentials version
     QString host = "localhost", db = "test", user = "user", pass = "pass";
     EXPECT_CALL(mockDB, connect(host, db, user, pass, Ref(error)))
             .WillOnce(Return(true));
@@ -121,19 +112,19 @@ TEST_F(US_DB2_MockTest, ComplexWorkflow) {
 
     InSequence seq;
 
-    QString masterPW = "secret";
+    QString     host = "localhost", db = "test", user = "user", pass = "secret";
     QString error;
     QStringList getModelQuery{"get_modelID", "test-guid"};
 
     // Strict sequence of operations
-    EXPECT_CALL(*mockDB, connect(masterPW, Ref(error)));
+    EXPECT_CALL( *mockDB, connect( host, db, user, pass, Ref( error ) ) ).WillOnce( Return( true ) );
     EXPECT_CALL(*mockDB, query(getModelQuery));
     EXPECT_CALL(*mockDB, lastErrno()).WillOnce(Return(IUS_DB2::OK));
     EXPECT_CALL(*mockDB, next()).WillOnce(Return(true));
     EXPECT_CALL(*mockDB, value(0)).WillOnce(Return(QVariant("42")));
 
     // Execute workflow
-    EXPECT_TRUE(mockDB->connect(masterPW, error));
+    EXPECT_TRUE( mockDB->connect( host, db, user, pass, error ) );
     mockDB->query(getModelQuery);
     EXPECT_EQ(mockDB->lastErrno(), IUS_DB2::OK);
     EXPECT_TRUE(mockDB->next());
