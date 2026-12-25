@@ -28,7 +28,7 @@ US_Database::US_Database( QWidget* w, Qt::WindowFlags flags )
 
   security = US_Session::instance().securityProvider();
 
-  // The window stays open: a database signed in to with a network account needs
+  // The window stays open: a database signed in to with a server account needs
   // no master password. test_connect() refuses the entries that do.
   const QString unavailable = security->unavailableReason();
   if ( !unavailable.isEmpty() )
@@ -36,7 +36,7 @@ US_Database::US_Database( QWidget* w, Qt::WindowFlags flags )
      QMessageBox::information( this,
                                tr( "Passwords Unavailable" ),
                                unavailable + tr( "\n\nSet it before adding a database that saves passwords. A database "
-                                                 "you sign in to with your network account does not need it." ) );
+                                                 "you sign in to with your server account does not need it." ) );
   }
 
   // check if DA (com/acad) opened

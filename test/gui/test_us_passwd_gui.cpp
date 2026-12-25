@@ -18,6 +18,7 @@
 #include "us_credential_source.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
+#include "us_master_password_provider.h"
 #include "us_notify.h"
 #include "us_passwd.h"
 #include "us_session.h"
@@ -222,6 +223,9 @@ class US_PasswdGuiTest : public QObject
          store = QSharedPointer<MemoryStore>( new MemoryStore );
          session.reset();
          session.reset( new US_SessionOverride( store ) );
+         // These cases are about the master password's own dialogs, which a
+         // server without sessions still signs with.
+         US_Session::instance().setSecurityProvider( QSharedPointer<IUS_SecurityProvider>( new US_MasterPasswordProvider ) );
          US_Settings::set_UltraScanPW( syntheticHash );
          qApp->setProperty( US_Notify::HeadlessProperty, QVariant() );
          notifier = QSharedPointer<RecordingNotifier>( new RecordingNotifier );

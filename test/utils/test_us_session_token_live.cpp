@@ -11,11 +11,15 @@
 #include "us_session.h"
 #include "us_session_token_provider.h"
 #include "us_settings.h"
+#include "us_token_file.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QProcess>
 #include <QSharedPointer>
+#include <QTemporaryDir>
 #include <QUuid>
 #include <memory>
 
@@ -45,6 +49,11 @@ class SessionTokenLive : public QtTestBase
             host, database(), env( "ADMIN_USER" ), env( "ADMIN_PASSWORD" ), admin_guid, env( "ADMIN_PASSWORD" ), error ) )
             << error.toStdString();
          sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
+         if ( !env( "OLD_SERVER" ).isEmpty() &&
+              !QString( ::testing::UnitTest::GetInstance()->current_test_info()->name() ).startsWith( "AServerWithoutSessions" ) )
+         {
+            GTEST_SKIP() << "a session test, and this server has no sessions";
+         }
          // The second program shares the first one's session.
          if ( env( "ACTION" ).isEmpty() )
          {
@@ -53,15 +62,16 @@ class SessionTokenLive : public QtTestBase
 
          session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
          US_Session::instance().storeMasterPassword( master );
-         // A segment of this test's own, never the user's. The second program
-         // is told the first one's.
-         segment = env( "SEGMENT" );
-         if ( segment.isEmpty() )
+         // A token file of this test's own, never the user's. The second
+         // program is told the first one's.
+         tokens = env( "DIR" );
+         if ( tokens.isEmpty() )
          {
-            segment = "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
+            directory.reset( new QTemporaryDir ); // only this user can enter it
+            ASSERT_TRUE( directory->isValid() );
+            tokens = directory->path();
          }
-         provider.reset(
-            new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( new US_MasterPasswordProvider ), 3600, segment ) );
+         provider.reset( make( 3600 ) );
          US_Session::instance().setSecurityProvider( provider );
 
          const QStringList account = US_Crypto::encrypt( env( "SHARED_PASSWORD" ), master );
@@ -78,6 +88,12 @@ class SessionTokenLive : public QtTestBase
                                        alice_guid } );
       }
 
+      US_SessionTokenProvider* make( int idle )
+      {
+         return new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( new US_MasterPasswordProvider ),
+                                             QSharedPointer<IUS_TokenStore>( new US_TokenFile( tokens ) ),
+                                             idle );
+      }
       static QString env( const char* name )
       {
          return qEnvironmentVariable( QByteArray( "US3_TOKEN_" ).append( name ).constData() );
@@ -137,16 +153,17 @@ class SessionTokenLive : public QtTestBase
       QSharedPointer<US_SessionTokenProvider> provider;
       IUS_Prompt                              prompt;
       QString                                 host;
-      QString                                 segment;
+      QString                                 tokens;
+      std::unique_ptr<QTemporaryDir>          directory;
 
-      // This test binary again, as another program using the same shared
-      // segment but holding the wrong person password: only a shared session
-      // can sign it in.
+      // This test binary again, as another program using the same token file
+      // but holding the wrong person password: only a shared session can sign
+      // it in.
       void                                    runSecondProgram( const QString& action )
       {
          QProcess            child;
          QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-         environment.insert( "US3_TOKEN_SEGMENT", segment );
+         environment.insert( "US3_TOKEN_DIR", tokens );
          environment.insert( "US3_TOKEN_ACTION", action );
          child.setProcessEnvironment( environment );
          child.setProcessChannelMode( QProcess::MergedChannels );
@@ -212,9 +229,12 @@ TEST_F( SessionTokenLive, AnExpiredTokenDoesNotSilentlyStartAPasswordSession )
 
    auto refused = US_Session::instance().openDatabase();
    EXPECT_NE( IUS_DB2::OK, refused->lastErrno() );
-   EXPECT_TRUE( refused->lastError().contains( "File > Sign out" ) );
-   EXPECT_EQ( first, provider->currentToken() );
-   ASSERT_TRUE( provider->signOut() );
+   EXPECT_TRUE( refused->lastError().contains( "expired" ) ) << refused->lastError().toStdString();
+   EXPECT_TRUE( provider->currentToken().isEmpty() ) << "the refused token is removed";
+   EXPECT_FALSE( US_Session::instance().isUnlocked() ) << "the next sign-in asks";
+   EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() ) << "no password session starts unseen";
+
+   US_Session::instance().storeMasterPassword( master ); // signing in again
    auto renewed = open();
    EXPECT_TRUE( works( *renewed ) );
    const QString second = provider->currentToken();
@@ -251,6 +271,7 @@ TEST_F( SessionTokenLive, ADisabledPersonsTokenIsRefused )
       EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
       sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
       provider->signOut();
+      US_Session::instance().storeMasterPassword( master ); // signing in again
    }
 }
 
@@ -286,8 +307,7 @@ TEST_F( SessionTokenLive, RenewingPutsOffTheIdleEndButNotTheHardOne )
 
 TEST_F( SessionTokenLive, ARunningProgramKeepsItsOpenConnectionPastTheIdleTime )
 {
-   provider.reset(
-      new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( new US_MasterPasswordProvider ), 3, segment ) );
+   provider.reset( make( 3 ) );
    US_Session::instance().setSecurityProvider( provider );
    auto          db    = open();
    const QString token = provider->currentToken();
@@ -398,6 +418,21 @@ TEST_F( SessionTokenLive, PasswordsStillWorkForDesktopsThatSendThem )
    EXPECT_FALSE( login( pat_guid, "anything" ) ) << "a PAM person still cannot use the shared login";
 }
 
+// Run against a server without the session procedures:
+// US3_TOKEN_OLD_SERVER=1 with a us3_sql ref from before them.
+TEST_F( SessionTokenLive, AServerWithoutSessionsIsUsedWithThePasswordAsBefore )
+{
+   if ( env( "OLD_SERVER" ).isEmpty() )
+   {
+      GTEST_SKIP() << "needs a server without session procedures";
+   }
+   auto db = open();
+   EXPECT_TRUE( works( *db ) );
+   EXPECT_TRUE( provider->currentToken().isEmpty() ) << "no session, nothing kept";
+   EXPECT_FALSE( QFileInfo::exists( QDir( tokens ).filePath( "sessions" ) ) );
+   EXPECT_EQ( "Master Password", provider->signingLabel() ) << "signs as before";
+}
+
 // Run only as the child of the tests below.
 TEST_F( SessionTokenLive, SecondProgram )
 {
@@ -418,6 +453,10 @@ TEST_F( SessionTokenLive, SecondProgram )
    if ( action == "end" )
    {
       EXPECT_EQ( IUS_DB2::OK, db->statusQuery( QStringList( "end_session" ) ) );
+   }
+   if ( action == "signout" )
+   {
+      EXPECT_TRUE( provider->signOut() );
    }
 }
 
@@ -444,19 +483,45 @@ TEST_F( SessionTokenLive, SigningOutInOneProgramEndsItForTheOthers )
    auto          db    = open();
    const QString first = provider->currentToken();
 
-   runSecondProgram( "end" );
+   runSecondProgram( "signout" );
    EXPECT_FALSE( works( *db ) );
-   runSecondProgram( "refused" );
+   EXPECT_TRUE( provider->currentToken().isEmpty() ) << "the entry went with the sign-out";
 
-   // A rejected token requires explicit sign-out before starting another session.
-   EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
-   EXPECT_EQ( first, provider->currentToken() );
-   provider->signOut();
+   // Still holding the master password, this program does not sign back in unseen.
+   auto refused = US_Session::instance().openDatabase();
+   EXPECT_NE( IUS_DB2::OK, refused->lastErrno() );
+   EXPECT_TRUE( refused->lastError().contains( "expired" ) ) << refused->lastError().toStdString();
+   EXPECT_EQ( 0, sessions() );
+
+   US_Session::instance().storeMasterPassword( master ); // signing in again
    auto again = open();
    EXPECT_TRUE( works( *again ) );
    EXPECT_NE( first, provider->currentToken() );
    runSecondProgram( "use" );
-   EXPECT_EQ( 1, sessions() ) << "the ended one is gone";
+   EXPECT_EQ( 1, sessions() );
+}
+
+TEST_F( SessionTokenLive, AnEndedSessionGivesEveryProgramOneSignIn )
+{
+   auto db = open();
+   runSecondProgram( "end" ); // ended on the server, still in the file
+   EXPECT_FALSE( works( *db ) );
+   runSecondProgram( "refused" ); // finds it refused and removes it
+   EXPECT_TRUE( provider->currentToken().isEmpty() );
+   EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
+   EXPECT_FALSE( US_Session::instance().isUnlocked() );
+}
+
+TEST_F( SessionTokenLive, TheTokenFileIsPrivateAndGoesAtSignOut )
+{
+   open();
+   const QFileInfo file( QDir( tokens ).filePath( "sessions" ) );
+   ASSERT_TRUE( file.exists() );
+   EXPECT_EQ( QFileDevice::ReadOwner | QFileDevice::WriteOwner,
+              file.permissions() & ( QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                                     QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther ) );
+   provider->signOut();
+   EXPECT_FALSE( QFileInfo::exists( file.filePath() ) );
 }
 #endif
 } // namespace

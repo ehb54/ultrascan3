@@ -852,7 +852,7 @@ if(UNIX AND NOT APPLE AND NOT US3_PROFILE STREQUAL "HPC")
     find_package(X11 REQUIRED)
 elseif(WIN32)
     # Windows system libraries
-    set(WIN32_SYSTEM_LIBS ws2_32 advapi32 gdi32 user32 kernel32 psapi)
+    set(WIN32_SYSTEM_LIBS ws2_32 advapi32 crypt32 gdi32 user32 kernel32 psapi)
 endif()
 
 # ---------------------------------------------------------------------------

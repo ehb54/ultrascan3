@@ -1,9 +1,11 @@
 //! \file us.cpp
-#include <QtCore>
-#include <QTcpSocket>
+#include <QElapsedTimer>
+#include <QFileInfo>
 #include <QFontDatabase>
-#include <QtWidgets/QApplication>
+#include <QTcpSocket>
 #include <QVersionNumber>
+#include <QtCore>
+#include <QtWidgets/QApplication>
 
 #include "us.h"
 #include "us_db2.h"
@@ -16,7 +18,6 @@
 #include "us_revision.h"
 #include "us_session.h"
 #include "us_settings.h"
-#include "us_shared_secret.h"
 #include "us_sleep.h"
 #include "us_theme.h"
 #include "us_win_data.h"
@@ -374,10 +375,6 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
       connect( &notices_get_url, &US_GetUrl::downloaded, this, &US_Win::notices_ready, Qt::UniqueConnection );
       notices_get_url.get("https://ultrascan.aucsolutions.com/notices.json");
    }
-
-   // What the programs launched from this window share to sign in lasts as
-   // long as the window does.
-   US_SharedSecret::holdForProcess();
 }
 
 US_Win::~US_Win()
@@ -604,68 +601,106 @@ void US_Win::launch( int index )
       tr( "Loaded " ) + p[ index ].runningMsg + "..." );
 }
 
-void US_Win::closeProcs( void )
+bool US_Win::closeProcs( void )
 {
-  QString                    names;
+   QString names;
+   for ( const auto d : procs )
+   {
+      names += d->name + "\n";
+   }
 
-  for (const auto d : procs)
-  {
-    names       += d->name + "\n";
-  }
+   QMessageBox box( this );
+   box.setWindowTitle( tr( "Close UltraScan" ) );
+   box.setText( tr( "These programs are still open:\n\n%1\n"
+                    "Closing the launcher closes them and signs you out. Each program "
+                    "can ask to save your work first." )
+                   .arg( names ) );
+   QPushButton* close  = box.addButton( tr( "&Close all" ), QMessageBox::AcceptRole );
+   QPushButton* kill   = box.addButton( tr( "&Terminate" ), QMessageBox::DestructiveRole );
+   QPushButton* cancel = box.addButton( tr( "C&ancel" ), QMessageBox::RejectRole );
+   close->setToolTip( tr( "Ask each program to close, as if its window were closed" ) );
+   kill->setToolTip( tr( "Stop programs that have stopped responding, without saving" ) );
+   cancel->setToolTip( tr( "Keep the launcher and the programs open" ) );
+   box.setDefaultButton( close );
+   box.exec();
 
-  QString isAre  = ( procs.size() > 1 ) ? "es are" : " is";
-  QString itThem = ( procs.size() > 1 ) ? "them"   : "it";
-  
-  QMessageBox box;
-  box.setWindowTitle( tr( "Attention" ) );
-  box.setText( QString( tr( "The following process%1 still active:\n\n%2"
-                            "\nYou can leave %3 open or close %3.\n"
-                            "If a program is unresponsive, you can terminate it." )
-                             .arg( isAre ).arg( names ).arg( itThem ) ) );
+   if ( box.clickedButton() == cancel || box.clickedButton() == nullptr )
+   {
+      return false;
+   }
 
-  QString leaveText = tr( "&Leave open" );
-  QString closeText = tr( "&Close" );
-  QString killText  = tr( "&Terminate" );
+   QList<QProcess*> running;
+   for ( const auto d : procs )
+   {
+      running << d->proc;
+      if ( box.clickedButton() == kill )
+      {
+         d->proc->kill();
+      }
+      else
+      {
+         // A polite request: the program's windows close and may ask to save.
+         d->proc->terminate();
+      }
+   }
 
-  QPushButton* close = box.addButton( closeText, QMessageBox::YesRole );
-  QPushButton* kill  = box.addButton( killText , QMessageBox::NoRole );
-  QPushButton* leave = box.addButton( leaveText, QMessageBox::NoRole );
+   // Wait while the programs close, keeping the launcher responsive.
+   QElapsedTimer waited;
+   waited.start();
+   auto stillOpen = [&running]()
+   {
+      QStringList open;
+      for ( QProcess* process : running )
+      {
+         if ( process->state() != QProcess::NotRunning )
+         {
+            open << process->program();
+         }
+      }
+      return open;
+   };
+   while ( !stillOpen().isEmpty() && waited.elapsed() < 15000 )
+   {
+      qApp->processEvents( QEventLoop::AllEvents, 100 );
+      US_Sleep::msleep( 50 );
+   }
 
-  close->setToolTip( tr( "Close the process normally" ) );
-  kill ->setToolTip( tr( "When process appears to be stuck" ) );
-  leave->setToolTip( tr( "Leave the process running" ) );
+   const QStringList open = stillOpen();
+   if ( !open.isEmpty() )
+   {
+      QStringList shown;
+      for ( const QString& program : open )
+      {
+         shown << QFileInfo( program ).baseName();
+      }
+      QMessageBox::information( this,
+                                tr( "Close UltraScan" ),
+                                tr( "These programs are still open, perhaps waiting for you to save:\n\n%1\n\n"
+                                    "You stay signed in. Close the launcher again when you are done." )
+                                   .arg( shown.join( "\n" ) ) );
+      return false;
+   }
 
-  box.setDefaultButton( close );
-
-  box.exec();
-
-  if ( box.clickedButton() == leave ) return;
-
-  for (const auto proc: procs )
-  {
-    procData* d       = proc;
-    QProcess* process = d->proc;
-    
-    if ( box.clickedButton() == kill )
-      process->kill();
-    else
-      process->terminate();
-  }
-
-  // We need to sleep slightly (one millisecond) so that the system can clean 
-  // up and properly release shared memory.
-  g.scheduleDelete();
-  US_Sleep::msleep( 1 );
+   // We need to sleep slightly (one millisecond) so that the system can clean
+   // up and properly release shared memory.
+   g.scheduleDelete();
+   US_Sleep::msleep( 1 );
+   return true;
 }
 
 void US_Win::closeEvent( QCloseEvent* e )
 {
-   // Programs left running or still closing keep the session; it ends when
-   // none of them renews it.
-   if ( !procs.isEmpty() )
+   // Closing the launcher closes the programs it started and then signs out.
+   // If one stays open, for example to save, the launcher and the sign-in stay.
+   if ( !procs.isEmpty() && !closeProcs() )
    {
-      closeProcs();
+      e->ignore();
+      return;
    }
+   // Programs started outside the launcher are refused on their next call and
+   // ask to sign in again. A server that cannot be reached ends the session at
+   // its idle limit.
+   US_Session::instance().signOut();
    e->accept();
 }
 
