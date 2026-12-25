@@ -1,6 +1,7 @@
 //! \file us_directory_provider.cpp
 #include "us_directory_provider.h"
 
+#include <QDateTime>
 #include <QObject>
 #include <QUuid>
 
@@ -22,12 +23,45 @@ QString US_DirectoryProvider::noPersonPassword()
    return QStringLiteral( "-" );
 }
 
-US_DirectoryProvider::US_DirectoryProvider( const QString& segment, int lifetime ) :
-    held( segment.isEmpty() ? US_SharedSecret::userSegment( QStringLiteral( "Network" ) ) : segment ),
-    lifetime( lifetime )
+QString US_DirectoryProvider::Held::load( const QString& who ) const
 {
-   // Attach now, so the segment lasts as long as this program.
-   held.load( QString() );
+   if ( who != owner || QDateTime::currentSecsSinceEpoch() >= expires )
+   {
+      return {};
+   }
+   return value;
+}
+
+void US_DirectoryProvider::Held::save( const QString& who, const QString& password, int seconds )
+{
+   clear( owner );
+   owner   = who;
+   value   = password;
+   expires = QDateTime::currentSecsSinceEpoch() + seconds;
+}
+
+void US_DirectoryProvider::Held::clear( const QString& who, const QString& expected )
+{
+   if ( who != owner || ( !expected.isNull() && expected != value ) )
+   {
+      return;
+   }
+   value.fill( QChar( 0 ) );
+   value.clear();
+   owner.clear();
+   expires = 0;
+}
+
+US_DirectoryProvider::US_DirectoryProvider( int lifetime ) : lifetime( lifetime )
+{
+}
+
+bool US_DirectoryProvider::login( const QStringList& profile, const QString& password, QString& error, bool& rejected )
+{
+   US_DB2     db;
+   const bool ok = db.connect( profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), password, error );
+   rejected      = !ok && db.loginRejected();
+   return ok;
 }
 
 bool US_DirectoryProvider::signIn( IUS_Prompt& prompt )
@@ -54,7 +88,7 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
    if ( ask == nullptr )
    {
       QMutexLocker lock( &mutex );
-      problem = QObject::tr( "Signing in with a network account needs a password prompt." );
+      problem = QObject::tr( "Signing in with a server account needs a password prompt." );
       return false;
    }
 
@@ -75,20 +109,18 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
          continue;
       }
 
-      US_DB2 db;
-      if ( db.connect( profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), value, error ) )
+      bool rejected = false;
+      if ( login( profile, value, error, rejected ) )
       {
          QMutexLocker lock( &mutex );
-         if ( !held.save( ownerOf( profile ), value, lifetime ) )
-         {
-            problem = QObject::tr( "The password could not be held for UltraScan to use." );
-            return false;
-         }
+         held.save( ownerOf( profile ), value, lifetime );
+         value.fill( QChar( 0 ) );
          signedOwner = ownerOf( profile );
          problem.clear();
          return true;
       }
-      if ( !db.loginRejected() )
+      value.fill( QChar( 0 ) );
+      if ( !rejected )
       {
          break;
       }
@@ -102,10 +134,7 @@ bool US_DirectoryProvider::signOut()
 {
    QMutexLocker  lock( &mutex );
    const QString owner = signedOwner.isEmpty() ? ownerOf( US_Settings::defaultDB() ) : signedOwner;
-   if ( !held.clear( owner ) )
-   {
-      return false;
-   }
+   held.clear( owner );
    signedOwner.clear();
    return true;
 }
@@ -136,7 +165,7 @@ std::unique_ptr<IUS_DB2> US_DirectoryProvider::connect( const QStringList& profi
 
 QString US_DirectoryProvider::signingLabel() const
 {
-   return QStringLiteral( "Your Network Password" );
+   return QStringLiteral( "Your Server Account Password" );
 }
 
 US_SigningResult US_DirectoryProvider::reconfirm( const QString& reason, const QString& secret, IUS_Prompt& prompt )

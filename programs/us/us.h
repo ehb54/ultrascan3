@@ -1,4 +1,7 @@
 //! \file us.h
+#ifndef US_H
+#define US_H
+
 #if QT_VERSION > 0x050000
 #include <QtWidgets>
 #else
@@ -63,7 +66,8 @@ private slots:
   void closeSplash     ( void );
   void terminated      ( int, QProcess::ExitStatus );
   void closeEvent      ( QCloseEvent* );
-  void closeProcs      ( void );
+  //! Closes the programs started here; false if one stays open.
+  bool closeProcs( void );
   void notices_ready   ();
 };
 
@@ -100,3 +104,4 @@ private:
   int  index;
 };
 
+#endif

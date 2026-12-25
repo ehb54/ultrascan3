@@ -3,6 +3,7 @@
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_images.h"
+#include "us_termination.h"
 #include "us_theme.h"
 #include "us_widgets.h"
 
@@ -14,6 +15,7 @@ US_WidgetsDialog::US_WidgetsDialog( QWidget* w, Qt::WindowFlags f, bool set_styl
 {
   if (set_style)
       US_Theme::apply();
+  US_Termination::install();
 
   if ( ! g.isValid() )
   {

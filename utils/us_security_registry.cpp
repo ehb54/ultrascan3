@@ -79,7 +79,7 @@ QList<US_SecurityRegistry::Choice> US_SecurityRegistry::choices()
 {
    return { { QString(), QObject::tr( "Use default" ) },
             { QStringLiteral( "master-password" ), QObject::tr( "Master password" ) },
-            { QStringLiteral( "directory" ), QObject::tr( "Network account (AD/LDAP)" ) } };
+            { QStringLiteral( "directory" ), QObject::tr( "Server account (PAM)" ) } };
 }
 
 QStringList US_SecurityRegistry::names()

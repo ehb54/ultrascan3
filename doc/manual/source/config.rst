@@ -158,22 +158,22 @@ each database profile signs in under **Sign in with**.
   Remove a conflicting override before saving an explicit choice.
 * **Master password** unlocks the saved database and investigator passwords.
   Set or change it in the Master Password panel.
-* **Network account (AD/LDAP)** asks for your network password when you sign in.
-  The profile does not save it. Open UltraScan programs can reuse it for up to
-  12 hours. Signing out clears it. Signing in to another directory database
-  replaces the sign-in used by your other open programs. Database Configuration
-  asks for confirmation before making that change.
+* **Server account (PAM)** asks for the password of your account on the
+  database server when you sign in. The server checks it through PAM, against
+  a directory such as Active Directory or the server's own accounts. The
+  profile does not save it, and each UltraScan program you open asks for it.
 
 Administrators can require one method for this installation by setting
 ``requiredSecurityProvider`` in the native system-wide Qt settings for
-``UltraScan3/UltraScan``. For example, ``directory`` requires a network account.
+``UltraScan3/UltraScan``. For example, ``directory`` requires a server account.
 A conflicting profile, preference or environment override blocks sign-in.
 Leave the key absent to allow normal profile selection. Server account policy
 and database permissions must also be configured independently.
 
 Choose **File > Sign out** to end the selected sign-in. Closing the launcher
-leaves independently started programs running. Close those programs to end
-their open database connections.
+asks every program it started to close, so each can ask to save your work, and
+signs out once they have all closed. A program you keep open stays signed in.
+Programs started outside the launcher keep running.
 
 .. image:: _static/images/database.png
     :align: center

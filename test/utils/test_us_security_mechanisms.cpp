@@ -10,22 +10,14 @@
 #include "us_security_registry.h"
 #include "us_session.h"
 #include "us_settings.h"
-#include "us_shared_secret.h"
 
-#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QSharedPointer>
 #include <QTemporaryDir>
 #include <QUuid>
 #include <future>
 #include <memory>
-#ifdef Q_OS_UNIX
-#include <sys/ipc.h>
-#include <sys/shm.h>
-#include <unistd.h>
-#endif
 
 namespace
 {
@@ -223,184 +215,6 @@ TEST_F( SecurityProviders, UserLevelsDecideForTheResolvedActorOnly )
    US_Settings::set_us_inv_level( saved );
 }
 
-#ifdef Q_OS_UNIX
-TEST( SharedSecretTest, RefusesNonPrivateSegment )
-{
-   const QString name = QUuid::createUuid().toString();
-   const QString path = US_SharedSecret::lockFile( name );
-   ASSERT_FALSE( path.isEmpty() );
-   {
-      US_SharedSecret holder( name );
-      ASSERT_TRUE( holder.save( "test", "fixture", 60 ) );
-      const key_t key = ftok( QFile::encodeName( path ).constData(), 'U' );
-      ASSERT_NE( static_cast<key_t>( -1 ), key );
-      const int id = shmget( key, 0, 0 );
-      struct shmid_ds info
-      {
-      };
-      ASSERT_EQ( 0, shmctl( id, IPC_STAT, &info ) );
-      info.shm_perm.mode |= 0040;
-      ASSERT_EQ( 0, shmctl( id, IPC_SET, &info ) );
-      US_SharedSecret second( name );
-      EXPECT_FALSE( second.save( "test", "fixture", 60 ) );
-      EXPECT_TRUE( holder.load( "test" ).isEmpty() );
-      info.shm_perm.mode &= ~0040;
-      ASSERT_EQ( 0, shmctl( id, IPC_SET, &info ) );
-      EXPECT_EQ( QStringLiteral( "fixture" ), holder.load( "test" ) );
-   }
-   QFile::remove( path );
-}
-
-namespace
-{
-// Sets an environment variable for one scope.
-class ScopedEnvironment
-{
-   public:
-      ScopedEnvironment( const char* name, const QByteArray& value ) :
-          name( name ),
-          had( qEnvironmentVariableIsSet( name ) ),
-          saved( qgetenv( name ) )
-      {
-         qputenv( name, value );
-      }
-      ~ScopedEnvironment()
-      {
-         had ? qputenv( name, saved ) : qunsetenv( name );
-      }
-      Q_DISABLE_COPY( ScopedEnvironment )
-
-   private:
-      const char*      name;
-      const bool       had;
-      const QByteArray saved;
-};
-
-bool onlyOwnerCanEnter( const QString& directory )
-{
-   const QFileInfo info( directory );
-   return info.isDir() && !info.isSymLink() && info.ownerId() == geteuid() &&
-          ( info.permissions() & ( QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup |
-                                   QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther ) ) == 0;
-}
-} // namespace
-
-TEST( SharedSecretTest, KeepsItsLockWhereOnlyThisUserCanEnter )
-{
-   const QString path = US_SharedSecret::lockFile( QUuid::createUuid().toString() );
-   ASSERT_FALSE( path.isEmpty() );
-   EXPECT_TRUE( onlyOwnerCanEnter( QFileInfo( path ).absolutePath() ) ) << qPrintable( path );
-   EXPECT_FALSE( QFileInfo( path ).absolutePath() == QDir::temp().absolutePath() );
-}
-
-TEST( SharedSecretTest, PublicTempFileDoesNotBlockSharing )
-{
-   // Where the lock used to be, made first by someone else and readable by all.
-   const QString    name = "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
-   const QByteArray hash = QCryptographicHash::hash( name.toUtf8(), QCryptographicHash::Sha256 ).toHex();
-   const QString    old =
-      QDir::temp().filePath( QStringLiteral( "ultrascan-secret-%1-%2.lock" ).arg( geteuid() ).arg( QString::fromLatin1( hash ) ) );
-   {
-      QFile squat( old );
-      ASSERT_TRUE( squat.open( QIODevice::WriteOnly ) );
-      ASSERT_TRUE( squat.setPermissions( QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
-                                         QFileDevice::ReadOther ) );
-   }
-   {
-      US_SharedSecret first( name );
-      US_SharedSecret second( name );
-      EXPECT_TRUE( first.save( "alice", "synthetic", 60 ) );
-      EXPECT_EQ( QStringLiteral( "synthetic" ), second.load( "alice" ) );
-   }
-   QFile::remove( old );
-   QFile::remove( US_SharedSecret::lockFile( name ) );
-}
-
-TEST( SharedSecretTest, RefusesNonPrivateLock )
-{
-   const QString name = QUuid::createUuid().toString();
-   const QString path = US_SharedSecret::lockFile( name );
-   ASSERT_FALSE( path.isEmpty() );
-   {
-      QFile lock( path );
-      ASSERT_TRUE( lock.open( QIODevice::WriteOnly ) );
-      ASSERT_TRUE( lock.setPermissions( QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
-                                        QFileDevice::ReadOther ) );
-   }
-   {
-      US_SharedSecret holder( name );
-      EXPECT_FALSE( holder.save( "alice", "synthetic", 60 ) );
-      EXPECT_TRUE( holder.load( "alice" ).isEmpty() );
-   }
-   QFile::remove( path );
-}
-
-TEST( SharedSecretTest, UsesAPrivateHomeDirectoryWithoutARuntimeDirectory )
-{
-   QTemporaryDir home;
-   QTemporaryDir open;
-   ASSERT_TRUE( home.isValid() && open.isValid() );
-   ASSERT_TRUE( QFile::setPermissions( open.path(),
-                                       QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner |
-                                          QFileDevice::ReadOther | QFileDevice::ExeOther ) );
-   ScopedEnvironment homeVariable( "HOME", QFile::encodeName( home.path() ) );
-   ScopedEnvironment runtime( "XDG_RUNTIME_DIR", QFile::encodeName( open.path() ) );
-
-   const QString     path = US_SharedSecret::lockFile( "fallback" );
-   EXPECT_EQ( QDir( home.path() ).filePath( ".ultrascan/run" ), QFileInfo( path ).absolutePath() );
-   EXPECT_TRUE( onlyOwnerCanEnter( QFileInfo( path ).absolutePath() ) );
-
-   // A run directory others can enter is not used.
-   ASSERT_TRUE(
-      QFile::setPermissions( QFileInfo( path ).absolutePath(),
-                             QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner | QFileDevice::ExeOther ) );
-   EXPECT_TRUE( US_SharedSecret::lockFile( "fallback" ).isEmpty() );
-   US_SharedSecret refused( "fallback" );
-   EXPECT_FALSE( refused.save( "alice", "synthetic", 60 ) );
-}
-#endif
-
-#ifdef Q_OS_WIN
-TEST( SharedSecretTest, WindowsSegmentNamesTheAccount )
-{
-   const QString name = US_SharedSecret::userSegment( "Network" );
-   ASSERT_FALSE( name.isEmpty() );
-   EXPECT_TRUE( name.startsWith( "UltraScanNetworkS-1-" ) ) << qPrintable( name );
-   EXPECT_EQ( name, US_SharedSecret::userSegment( "Network" ) );
-}
-#endif
-
-TEST( SharedSecretTest, HoldsOneOwnersSecretForItsTime )
-{
-   const QString name   = "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
-   const QString secret = QString::fromUtf8( "pass w\xc3\xb6rd" );
-   {
-      US_SharedSecret first( name );
-      US_SharedSecret second( name );
-      EXPECT_TRUE( first.load( "alice" ).isEmpty() );
-      EXPECT_TRUE( first.save( "alice", secret, 60 ) );
-      EXPECT_EQ( secret, second.load( "alice" ) );
-      EXPECT_TRUE( second.load( "bob" ).isEmpty() );
-
-      EXPECT_FALSE( second.clear( "alice", "previous password" ) );
-      EXPECT_EQ( secret, first.load( "alice" ) );
-      second.clear( "bob" );
-      EXPECT_EQ( secret, first.load( "alice" ) ) << "only its owner clears it";
-      second.clear( "alice" );
-      EXPECT_TRUE( first.load( "alice" ).isEmpty() );
-
-      EXPECT_TRUE( first.save( "alice", secret, 0 ) );
-      EXPECT_TRUE( second.load( "alice" ).isEmpty() ) << "expired";
-
-      const QString longest( US_SharedSecret::Capacity, 'x' );
-      EXPECT_TRUE( first.save( "alice", longest, 60 ) );
-      EXPECT_EQ( longest, second.load( "alice" ) );
-      EXPECT_FALSE( first.save( "alice", longest + "x", 60 ) ) << "too long to hold whole";
-   }
-   US_SharedSecret later( name );
-   EXPECT_TRUE( later.load( "alice" ).isEmpty() ) << "gone once no program holds it";
-}
-
 TEST_F( SecurityProviders, ADirectoryAccountSendsADifferentUnguessablePersonPasswordEachTime )
 {
    QStringList profile;
@@ -408,7 +222,7 @@ TEST_F( SecurityProviders, ADirectoryAccountSendsADifferentUnguessablePersonPass
    {
       profile << QString::number( i );
    }
-   US_DirectoryProvider provider( "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 ), 60 );
+   US_DirectoryProvider provider( 60 );
    QString              first;
    QString              second;
    QString              error;
@@ -426,7 +240,7 @@ TEST_F( SecurityProviders, ADirectorySignInWithoutAPasswordPromptSaysWhy )
    {
       profile << QString::number( i );
    }
-   US_DirectoryProvider provider( "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 ), 60 );
+   US_DirectoryProvider provider( 60 );
    EXPECT_FALSE( provider.signInTo( profile, prompt ) ) << "the test prompt cannot ask for a password";
    QString value;
    QString error;
@@ -437,7 +251,7 @@ TEST_F( SecurityProviders, ADirectorySignInWithoutAPasswordPromptSaysWhy )
 
 TEST_F( SecurityProviders, ConcurrentDirectoryCallsReportMissingCredentials )
 {
-   US_DirectoryProvider provider( QUuid::createUuid().toString() );
+   US_DirectoryProvider provider;
    auto                 writer = std::async( std::launch::async,
                              [&]
                              {
@@ -471,7 +285,7 @@ TEST_F( SecurityProviders, AProfileChoosesItsOwnSignInMethod )
    }
    EXPECT_EQ( "Master Password", US_Session::instance().securityProvider( profile )->signingLabel() );
    profile << "directory";
-   EXPECT_EQ( "Your Network Password", US_Session::instance().securityProvider( profile )->signingLabel() );
+   EXPECT_EQ( "Your Server Account Password", US_Session::instance().securityProvider( profile )->signingLabel() );
 }
 
 #ifndef Q_OS_WIN
@@ -552,21 +366,91 @@ TEST_F( SecurityProviders, DifferentDatabaseDoesNotReuseTheActiveProvider )
    EXPECT_NE( original, current() );
 }
 
+// A directory provider whose server accepts one password, so its sign-in can
+// be tested without one.
+class AcceptingDirectory : public US_DirectoryProvider
+{
+   public:
+      explicit AcceptingDirectory( int lifetime = Lifetime ) : US_DirectoryProvider( lifetime )
+      {
+      }
+      int logins = 0;
+
+   protected:
+      bool login( const QStringList&, const QString& password, QString& error, bool& rejected ) override
+      {
+         logins++;
+         rejected = password != "synthetic";
+         error    = rejected ? QStringLiteral( "Access denied" ) : QString();
+         return !rejected;
+      }
+};
+
+// Answers the master password prompt and the password prompt.
+class Typing : public Prompt, public US_PasswordPrompt
+{
+   public:
+      explicit Typing( QStringList typed ) : typed( std::move( typed ) )
+      {
+      }
+      bool password( const QString&, const QString&, const QString&, QString& value ) override
+      {
+         passwords++;
+         if ( typed.isEmpty() )
+         {
+            return false;
+         }
+         value = typed.takeFirst();
+         return true;
+      }
+      QStringList typed;
+      int         passwords = 0;
+};
+
+TEST_F( SecurityProviders, ADirectorySignInIsHeldByThisProgramOnlyUntilSignOut )
+{
+   auto   directory = QSharedPointer<AcceptingDirectory>::create();
+   Typing typing( { "wrong", "synthetic" } );
+   ASSERT_TRUE( directory->signInTo( profile, typing ) );
+   EXPECT_EQ( 2, typing.passwords ) << "asked again after a rejected password";
+   QString value;
+   QString error;
+   ASSERT_TRUE( directory->read( Secret::Database, profile, value, error ) );
+   EXPECT_EQ( "synthetic", value );
+
+   AcceptingDirectory another;
+   EXPECT_FALSE( another.read( Secret::Database, profile, value, error ) ) << "another program has to ask";
+
+   EXPECT_TRUE( directory->signInTo( profile, typing ) );
+   EXPECT_EQ( 2, typing.passwords ) << "this program does not ask twice";
+   EXPECT_TRUE( directory->signOut() );
+   EXPECT_FALSE( directory->read( Secret::Database, profile, value, error ) ) << "wiped at sign-out";
+}
+
+TEST_F( SecurityProviders, ADirectoryPasswordIsForgottenWhenItsTimeIsUp )
+{
+   AcceptingDirectory directory( 0 );
+   Typing             typing( { "synthetic" } );
+   ASSERT_TRUE( directory.signInTo( profile, typing ) );
+   QString value;
+   QString error;
+   EXPECT_FALSE( directory.read( Secret::Database, profile, value, error ) ) << "held for no time";
+}
+
 TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )
 {
-   const QString   key = QUuid::createUuid().toString();
-   US_SharedSecret held( key );
-   const QString   owner = QStringList{ profile[3], profile[2], profile[1] }.join( "\n" );
-   ASSERT_TRUE( held.save( owner, "synthetic", 60 ) );
-   auto directory = QSharedPointer<US_DirectoryProvider>::create( key );
+   auto directory = QSharedPointer<AcceptingDirectory>::create();
    US_Session::instance().setSecurityProvider( directory );
+   Typing                               typing( { "synthetic" } );
    QSharedPointer<IUS_SecurityProvider> setup;
-   ASSERT_TRUE( US_Session::instance().signInForSetup( profile, prompt, setup ) );
+   ASSERT_TRUE( US_Session::instance().signInForSetup( profile, typing, setup ) );
    US_Session::instance().setSecurityProvider( {} );
    QStringList changed = profile;
    changed[3]          = "other.example.invalid";
    US_Settings::set_defaultDB( changed );
    ASSERT_NE( setup, current() );
    EXPECT_TRUE( US_Session::instance().signOut() );
-   EXPECT_TRUE( held.load( owner ).isEmpty() );
+   QString value;
+   QString error;
+   EXPECT_FALSE( directory->read( Secret::Database, profile, value, error ) );
 }

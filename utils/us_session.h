@@ -171,7 +171,7 @@ class US_UTIL_EXTERN US_Session
       //! Keep a successful profile setup sign-in available for explicit sign-out.
       bool signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security );
 
-      //! End the selected sign-in explicitly. Closing a launcher only detaches it.
+      //! End the selected sign-in. The launcher does when it closes, once the programs it started have closed.
       bool signOut();
       static QString                            providerPolicyError( const QString& required, const QString& selected );
       //! Resolve one profile without changing the active session.
