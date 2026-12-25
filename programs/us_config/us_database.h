@@ -31,7 +31,7 @@ class US_Database : public US_Widgets
     bool                                 typed_here() const;
     //! How the form's database is signed in to
     QComboBox*                           cb_sign_in;
-    //! Whether that is with the person's network account
+    //! Whether that is with the person's server account (PAM)
     bool                                 network() const;
     //! Select a profile's way of signing in
     void                                 show_sign_in( const QString& );

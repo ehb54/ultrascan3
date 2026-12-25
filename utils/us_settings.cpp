@@ -342,6 +342,15 @@ QString US_Settings::requiredSecurityProvider()
    return method;
 }
 
+bool US_Settings::desktopAccount( QString& user, QString& password )
+{
+   QSettings site( QSettings::NativeFormat, QSettings::SystemScope, US3, "UltraScan" );
+   site.setFallbacksEnabled( false );
+   user     = site.value( "desktopAccountUser" ).toString();
+   password = site.value( "desktopAccountPassword" ).toString();
+   return site.status() == QSettings::NoError && !user.isEmpty() && !password.isEmpty();
+}
+
 QString US_Settings::securityProvider()
 {
    US_SettingsStore settings;

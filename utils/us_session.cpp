@@ -361,7 +361,9 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase( IUS_Prompt* prompt )
    }
    const QStringList profile  = US_Settings::defaultDB();
    const auto        security = resolveProvider( profile, true );
-   if ( prompt && !security->signInTo( profile, *prompt ) )
+   // Without a complete profile there is nothing to sign in to; the
+   // connection says so instead of asking for a password.
+   if ( prompt && profile.size() >= 10 && !security->signInTo( profile, *prompt ) )
    {
       const QString reason = security->unavailableReason();
       return US_SecurityRegistry::unavailable( reason.isEmpty() ? QObject::tr( "Sign-in was cancelled or refused." ) : reason )
@@ -476,7 +478,7 @@ QString US_Session::profileConfigurationError( const QStringList& profile )
    {
       return policy;
    }
-   const auto    names     = US_SecurityRegistry::names();
+   const auto names = US_SecurityRegistry::names();
    if ( !selected.isEmpty() && !names.contains( selected ) )
    {
       return QObject::tr( "Select a supported sign-in method for this profile." );
@@ -508,7 +510,7 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
    const QString     name     = securityProviderName( profile );
    const QString     policy   = providerPolicyError( required, name );
    const QStringList scope    = providerScope( profile );
-   QMutexLocker locked( &mutex );
+   QMutexLocker      locked( &mutex );
    if ( !required.isEmpty() && ( installed_security || provider ) )
    {
       return US_SecurityRegistry::unavailable(
