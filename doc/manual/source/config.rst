@@ -180,9 +180,10 @@ A conflicting profile, preference or environment override blocks sign-in.
 Leave the key absent to allow normal profile selection. Server account policy
 and database permissions must also be configured independently.
 
-For server account sign-in, the installer also sets ``desktopAccountUser`` and
-``desktopAccountPassword`` in the same system-wide settings: the database
-account every desktop at the site connects through once you are signed in.
+For server account sign-in, the administrator also sets ``desktopAccountUser``
+and ``desktopAccountPassword`` in the same system-wide settings on each
+computer: the database account every desktop at the site connects through
+once you are signed in.
 On a server upgraded to procedure-only access that account can only run
 UltraScan's procedures, and each of them needs your session, so it gives no
 access on its own.
