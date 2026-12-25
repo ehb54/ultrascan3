@@ -449,15 +449,16 @@ TEST_F( US_SessionTest, AHashInAnUnknownFormatIsNeverChecked )
    EXPECT_FALSE( s.isUnlocked() );
 }
 
-TEST_F( US_SessionTest, OnlyPasswordsTheHashKeepsWholeCanBeStored )
+TEST_F( US_SessionTest, OnlyLatin1PasswordsUpToTheLimitCanBeStored )
 {
    EXPECT_TRUE( US_Session::unstorableReason( "synthetic-master" ).isEmpty() );
    EXPECT_TRUE( US_Session::unstorableReason( QString::fromUtf8( "caf\xc3\xa9" ) ).isEmpty() );
-   EXPECT_TRUE( US_Session::unstorableReason( QString( 200, QLatin1Char( 'x' ) ) ).isEmpty() );
+   EXPECT_TRUE( US_Session::unstorableReason( QString( US_Session::MaxPasswordBytes, QLatin1Char( 'x' ) ) ).isEmpty() );
 
    // U+20AC and U+5BC6 are outside Latin-1; they would hash as '?'.
    EXPECT_FALSE( US_Session::unstorableReason( QString::fromUtf8( "pa\xe2\x82\xacs" ) ).isEmpty() );
    EXPECT_FALSE( US_Session::unstorableReason( QString::fromUtf8( "\xe5\xaf\x86" ) ).isEmpty() );
+   EXPECT_FALSE( US_Session::unstorableReason( QString( US_Session::MaxPasswordBytes + 1, QLatin1Char( 'x' ) ) ).isEmpty() );
 }
 
 namespace

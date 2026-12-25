@@ -136,6 +136,10 @@ QString US_Session::unstorableReason( const QString& password )
    {
       return QObject::tr( "The password can only use Latin-1 characters." );
    }
+   if ( password.toLatin1().size() > MaxPasswordBytes )
+   {
+      return QObject::tr( "The password can be at most %1 characters long." ).arg( MaxPasswordBytes );
+   }
    return QString();
 }
 

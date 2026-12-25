@@ -53,10 +53,18 @@ void          setDefaultDatabase( const QString& host,
    US_Settings::set_defaultDB( entry );
 }
 
-// Reads the components on a connection opened with the given master password.
+// Reads the components on a connection opened as master password sign-in
+// opens it: the default database's stored passwords are decrypted with the
+// given master password. A wrong one leaves the connection unopened.
 bool readAll( const QString& masterPW, QMap<QString, US_BufferComponent>& components, QString* error )
 {
-   US_DB2 db( masterPW );
+   const QStringList profile = US_Settings::defaultDB();
+   US_DB2            db;
+   QString           connectError;
+   db.connectProfile( profile,
+                      US_Crypto::decrypt( profile.at( 4 ), masterPW, profile.at( 5 ) ),
+                      US_Crypto::decrypt( profile.at( 7 ), masterPW, profile.at( 8 ) ),
+                      connectError );
    return US_BufferComponent::getAllFromDB( db, components, error );
 }
 

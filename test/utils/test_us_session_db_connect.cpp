@@ -108,7 +108,13 @@ TEST_F( US_SessionDbConnectLive, WrongMasterPasswordNeitherUnlocksNorConnects )
    EXPECT_TRUE( db->lastError().contains( "master password was not entered" ) ) << db->lastError().toStdString();
 
    // A key that is not the master password does not decrypt the stored ones.
-   US_DB2 wrong( "wrong" );
+   const QStringList profile = US_Settings::defaultDB();
+   US_DB2            wrong;
+   QString           error;
+   EXPECT_FALSE( wrong.connectProfile( profile,
+                                       US_Crypto::decrypt( profile.at( 4 ), "wrong", profile.at( 5 ) ),
+                                       US_Crypto::decrypt( profile.at( 7 ), "wrong", profile.at( 8 ) ),
+                                       error ) );
    EXPECT_NE( wrong.lastErrno(), US_DB2::OK );
 }
 #endif

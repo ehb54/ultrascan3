@@ -36,11 +36,10 @@
 #include <QRegularExpression>
 #include <QCryptographicHash>
 
-#include <QWaitCondition>
-#include <QSharedMemory>
+#include <QMutex>
 #include <QProcess>
 #include <QThread>
-#include <QMutex>
+#include <QWaitCondition>
 
 #include <QJsonArray>
 #include <QJsonDocument>
