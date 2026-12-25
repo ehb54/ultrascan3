@@ -56,6 +56,7 @@ class ProfileAuthentication : public QtTestBase
 
       void expectQuery( int status )
       {
+         EXPECT_CALL( db, isConnected() ).WillOnce( Return( true ) );
          EXPECT_CALL( db, query( Matcher<const QStringList&>( Eq( QStringList{ "get_user_info" } ) ) ) );
          EXPECT_CALL( db, lastErrno() ).WillOnce( Return( status ) );
       }
@@ -99,6 +100,26 @@ TEST_F( ProfileAuthentication, DistinguishesARefusalFromAnUnavailableAnswer )
       const auto result = provider.identify( db );
       expectNoActor( result, item.second );
       EXPECT_EQ( QString( "the server's reason" ), result.message() );
+   }
+}
+
+// A refused login leaves the connection closed with the server's reason; the
+// provider reports that refusal instead of asking the closed connection.
+TEST_F( ProfileAuthentication, AClosedConnectionReportsTheRefusedLoginWithoutAsking )
+{
+   const QList<int>          refusals{ IUS_DB2::NO_ACCT, IUS_DB2::INACTIVE, IUS_DB2::BADPASS, IUS_DB2::NOTPERMITTED };
+   US_MasterPasswordProvider provider;
+   for ( const int status : refusals )
+   {
+      SCOPED_TRACE( status );
+      InSequence sequence;
+      EXPECT_CALL( db, isConnected() ).WillOnce( Return( false ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( status ) );
+      EXPECT_CALL( db, lastError() ).WillOnce( Return( QString( "MySQL: Invalid user level" ) ) );
+
+      const auto result = provider.identify( db );
+      expectNoActor( result, Status::Refused );
+      EXPECT_EQ( QString( "MySQL: Invalid user level" ), result.message() );
    }
 }
 
