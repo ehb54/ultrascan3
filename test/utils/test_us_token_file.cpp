@@ -277,8 +277,8 @@ class SessionSharing : public QtTestBase
       void SetUp() override
       {
          session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
-         US_Session::instance().storeMasterPassword( "synthetic-master" );
-         US_Session::instance().lock();
+         EXPECT_TRUE( US_Session::instance().storeMasterPassword( "synthetic-master" ) );
+         EXPECT_TRUE( US_Session::instance().lock() );
          store.reset( new US_MemoryTokenStore );
          provider.reset(
             new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( new US_MasterPasswordProvider ), store ) );

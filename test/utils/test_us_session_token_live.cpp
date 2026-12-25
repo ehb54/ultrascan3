@@ -235,7 +235,7 @@ TEST_F( SessionTokenLive, AnExpiredTokenDoesNotSilentlyStartAPasswordSession )
    EXPECT_FALSE( US_Session::instance().isUnlocked() ) << "the next sign-in asks";
    EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() ) << "no password session starts unseen";
 
-   US_Session::instance().storeMasterPassword( master ); // signing in again
+   EXPECT_TRUE( US_Session::instance().storeMasterPassword( master ) ); // signing in again
    auto renewed = open();
    EXPECT_TRUE( works( *renewed ) );
    const QString second = provider->currentToken();
@@ -272,7 +272,7 @@ TEST_F( SessionTokenLive, ADisabledPersonsTokenIsRefused )
       EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
       sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
       provider->signOut();
-      US_Session::instance().storeMasterPassword( master ); // signing in again
+      EXPECT_TRUE( US_Session::instance().storeMasterPassword( master ) ); // signing in again
    }
 }
 
@@ -494,7 +494,7 @@ TEST_F( SessionTokenLive, SigningOutInOneProgramEndsItForTheOthers )
    EXPECT_TRUE( refused->lastError().contains( "expired" ) ) << refused->lastError().toStdString();
    EXPECT_EQ( 0, sessions() );
 
-   US_Session::instance().storeMasterPassword( master ); // signing in again
+   EXPECT_TRUE( US_Session::instance().storeMasterPassword( master ) ); // signing in again
    auto again = open();
    EXPECT_TRUE( works( *again ) );
    EXPECT_NE( first, provider->currentToken() );
