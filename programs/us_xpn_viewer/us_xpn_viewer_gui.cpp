@@ -1195,6 +1195,10 @@ void US_XpnDataViewer::reset( void )
    currentDir    = US_Settings::importDir() + "/" + runID;
    cb_cellchn ->disconnect();
    cb_cellchn ->clear();
+   // Export visits every listed optical system, so those of the last raw run
+   // must not stay listed for data loaded from files
+   cb_optsys->disconnect();
+   cb_optsys->clear();
    le_dir     ->setText( currentDir );
    le_runID   ->setText( runID );
    //le_dbhost  ->setText( xpnhost + ":" + xpnport + "   (" + xpndesc + ")" );       //New
@@ -5029,10 +5033,13 @@ void US_XpnDataViewer::export_auc()
 {
    if ( !isRaw )
    {
-      int status = QMessageBox::information( this, tr( "Data Overwrite Warning..." ),
-               tr( "This operation will overwrite all data currently in"
-                   "the same directory where these data were loaded from. Proceed? " ),
-               QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel );
+      int status = QMessageBox::information( this,
+                                             tr( "Data Overwrite Warning..." ),
+                                             tr( "This operation will overwrite the .auc files in "
+                                                 "the same directory where these data were loaded from. "
+                                                 "An existing time state is kept. Proceed? " ),
+                                             QMessageBox::Ok | QMessageBox::Cancel,
+                                             QMessageBox::Cancel );
       if ( !us_xpn_overwrite_confirmed( status ) )
       {
          return;
@@ -5670,6 +5677,13 @@ DbgLv(1) << "sCM: mcolors count" << mcknt;
 // Apply a chromatic aberration correction to auc data radius values <--- New function: uses lambdas/corr. from DB
 void US_XpnDataViewer::correct_radii()
 {
+   // Files are exported with corrected radii, so the radii of loaded files
+   // are left as they are: a second correction would move them again
+   if ( !isRaw )
+   {
+      return;
+   }
+
    const double rad_inc = 1e-5;     // Radius precision
 
    char wktyp[ 3 ];
