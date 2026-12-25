@@ -174,6 +174,14 @@ void US_Convert::readLegacyData(
       // A file that cannot be read as a scan is left out
       if ( !US_DataIO::readLegacyFile( dir + fileList[i], data ) )
       {
+         qDebug() << "CVT:rdLegD: left out, not a readable scan:" << fileList[i];
+         continue;
+      }
+
+      // So is one that has its header but no readings: there is nothing to convert
+      if ( data.xvalues.isEmpty() )
+      {
+         qDebug() << "CVT:rdLegD: left out, no readings:" << fileList[i];
          continue;
       }
 
@@ -184,19 +192,22 @@ void US_Convert::readLegacyData(
 
       if ( runType == "RI" )          // Split out the two readings in RI data
       {
-         US_DataIO::BeckmanRawScan data2 = data;  // Alter to store 2nd dataset
          // The third column holds the second reading.  readLegacyFile()
-         // drops that column when every value is zero or missing, so the
-         // second readings are then all zero.
-         const bool                hasSecond = ( data.stddevs.size() == data.rvalues.size() );
+         // drops that column when every value is zero or missing: the file
+         // then has no second reading, and there is no channel B.  Zeros in
+         // its place would later be taken for a measured intensity.
+         if ( data.stddevs.size() != data.rvalues.size() )
+         {
+            rawLegacyData << data;
+            continue;
+         }
+
+         US_DataIO::BeckmanRawScan data2 = data;  // Alter to store 2nd dataset
          for ( int j = 0; j < data.rvalues.size(); j++ )
          {
-            data2.rvalues[j] = hasSecond ? data2.stddevs[j] : 0.0;
-            if ( hasSecond )
-            {
-               data.stddevs[j]  = 0.0;
-               data2.stddevs[j] = 0.0;
-            }
+            data2.rvalues[j] = data2.stddevs[j];
+            data.stddevs[j]  = 0.0;
+            data2.stddevs[j] = 0.0;
          }
 
          data2.channel = 'B';
@@ -323,7 +334,9 @@ int US_Convert::saveToDisk(
           // Wavelengths of one cell and channel that round to the same whole
           // number: the first keeps the number, later ones get the next unused
           // letter suffix, b to z, then zb to zz and so on, so every file is kept.
-          // Readers take this file name field as text, so any suffix reads back.
+          // The suffix is only in the file name.  The experiment XML keeps the
+          // fractional wavelength, which US_Experiment::readFromDisk() does not
+          // match to the rounded wavelength of the file.
           QString suffix;
           while ( usedNames.contains( cell + "." + channel + "." + wavelength + suffix ) )
           {
