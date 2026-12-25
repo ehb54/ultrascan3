@@ -831,7 +831,7 @@ bool US_Database::save_passwords( QStringList& entry )
    return false;
 }
 
-bool US_Database::test_connect( )
+bool US_Database::test_connect()
 {
    const QString problem = US_Session::profileConfigurationError( form_entry() );
    if ( !problem.isEmpty() )
@@ -862,7 +862,7 @@ bool US_Database::test_connect( )
    {
       return false;
    }
-   QString error;
+   QString    error;
    const bool ok = security->testProfile( form_entry(),
                                           typed_here() ? le_password->text() : QString(),
                                           typed_here() ? le_investigator_pw->text() : QString(),

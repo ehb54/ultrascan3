@@ -4,6 +4,7 @@
 
 #include "ius_db2.h"
 #include "us_experiment.h"
+#include "us_project_save.h"
 #include "us_settings.h"
 #include "us_simparms.h"
 #include "us_util.h"
@@ -70,7 +71,9 @@ int US_Experiment::saveToDB_auto( bool update, IUS_DB2* db, QVector<SP_SPEEDPROF
    }
 
    // Let's see if the project is in the db already
-   int status = project.saveToDB_auto( invID_passed, db ); // ALEXEY -- invID_passed must be used !!!
+   // A run import's transaction takes the project through the atomic in-import entry when the server has one
+   int status = db->transactionActive() ? US_ProjectSave::saveForImport( db, project, invID_passed )
+                                        : project.saveToDB_auto( invID_passed, db ); // ALEXEY -- invID_passed must be used !!!
 
    if ( status == IUS_DB2::NO_PROJECT )
    {
@@ -409,6 +412,16 @@ qDebug() << "Exp:rdDB: rfo OPENED  xmlFile size" << xmlFile.size();
    return is_db_error( status ) ? status : IUS_DB2::OK;
 }
 
+bool US_Experiment::sameSolution( int previousID, const QString& previousGUID, int solutionID, const QString& solutionGUID )
+{
+   if ( solutionID > 0 )
+   {
+      return solutionID == previousID;
+   }
+
+   return !solutionGUID.isEmpty() && solutionGUID == previousGUID;
+}
+
 int US_Experiment::saveToDisk(
     QList< US_Convert::TripleInfo >& triples,
     QString runType,
@@ -526,7 +539,7 @@ qDebug() << "  EsTD: triples loop" << triples.size();
       QString csolGUID = trp->solution.solutionGUID;
       QString csolDesc = trp->solution.solutionDesc;
 
-      if ( csolID == psolID  ||  ( csolID < 0 && csolGUID == psolGUID ) )
+      if ( US_Experiment::sameSolution( psolID, psolGUID, csolID, csolGUID ) )
       {
          csolID           = psolID;
          csolGUID         = psolGUID;

@@ -96,6 +96,13 @@ class ModelDb : public QtTestBase
          return files;
       }
 
+      // A server without model_save_capabilities: the write falls back to the legacy procedures
+      void expectLegacyServer()
+      {
+         EXPECT_CALL( db, resultQuery( args( { "model_save_capabilities" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::DBERROR ) );
+      }
+
       void expectInfo( const QString& id, const QString& xml )
       {
          EXPECT_CALL( db, query( args( { "get_model_info", id } ) ) );
@@ -187,6 +194,7 @@ TEST_F( ModelDb, WriteCreatesANewModelWithRawXmlAndTheInvestigator )
       InSequence sequence;
       EXPECT_CALL( db, query( args( { "get_modelID", kGuid } ) ) );
       EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      expectLegacyServer();
       EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) )
          .WillOnce( Invoke(
             [&written]( const QStringList& q )
@@ -230,6 +238,7 @@ TEST_F( ModelDb, WriteUpdatesAnExistingModelWithoutTheInvestigator )
       EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
       EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
       EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "42" ) ) );
+      expectLegacyServer();
       EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) )
          .WillOnce( Invoke(
             [&written]( const QStringList& q )
@@ -262,6 +271,7 @@ TEST_F( ModelDb, WriteAssignsAGuidWhenTheModelHasNone )
                lookedUp = q.value( 1 );
             } ) );
       EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      expectLegacyServer();
       EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) )
          .WillOnce( Invoke(
             [&written]( const QStringList& q )
@@ -284,6 +294,7 @@ TEST_F( ModelDb, FailedWriteReturnsItsStatusAndKeepsTheDiskCopy )
       InSequence sequence;
       EXPECT_CALL( db, query( args( { "get_modelID", kGuid } ) ) );
       EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      expectLegacyServer();
       EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) ).WillOnce( Return( IUS_DB2::DBERROR ) );
    }
    EXPECT_EQ( IUS_DB2::DBERROR, model.write( true, QString(), &db ) );
@@ -341,6 +352,7 @@ TEST_F( ModelDb, FailedWriteSaysWhenNoLocalCopyCouldBeSaved )
       InSequence sequence;
       EXPECT_CALL( db, query( args( { "get_modelID", kGuid } ) ) );
       EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      expectLegacyServer();
       EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) ).WillOnce( Return( IUS_DB2::DBERROR ) );
    }
    EXPECT_EQ( IUS_DB2::DBERROR, model.write( true, QString(), &db ) );
@@ -358,6 +370,7 @@ TEST_F( ModelDb, WriteInsertsWhenTheLookupFindsNoRow )
       EXPECT_CALL( db, query( args( { "get_modelID", kGuid } ) ) );
       EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
       EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      expectLegacyServer();
       EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) )
          .WillOnce( Invoke(
             [&written]( const QStringList& q )
