@@ -153,7 +153,7 @@ class US_BufferAuthLiveTest : public QObject
       void init()
       {
          session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
-         US_Session::instance().storeMasterPassword( master );
+         QVERIFY( US_Session::instance().storeMasterPassword( master ) );
          notifier.reset( new RecordingNotifier );
          US_Notify::setNotifierForTests( notifier );
          setLevel( alice_guid, 2 );
@@ -172,12 +172,15 @@ class US_BufferAuthLiveTest : public QObject
          auto db = US_Session::instance().openDatabase();
          QVERIFY2( db->lastErrno() == US_DB2::OK, qPrintable( db->lastError() ) );
          // The instance comes from the connection, so settings that change
-         // after it opened do not relabel it.
-         const QStringList profile = US_Settings::defaultDB();
-         QStringList       other   = profile;
-         other[2]                  = "another_database";
+         // after it opened do not relabel it. The provider is taken first:
+         // asking the session again after the change would end this sign-in,
+         // as moving to another database does.
+         const auto        provider = US_Session::instance().securityProvider();
+         const QStringList profile  = US_Settings::defaultDB();
+         QStringList       other    = profile;
+         other[2]                   = "another_database";
          US_Settings::set_defaultDB( other );
-         const auto actor = US_Session::instance().resolveActor( *db );
+         const auto actor = provider->identify( *db );
          US_Settings::set_defaultDB( profile );
 
          qInfo() << "  actor: person" << actor.personID() << "level" << actor.userLevel() << "instance" << actor.instance()
@@ -222,6 +225,9 @@ class US_BufferAuthLiveTest : public QObject
          QCOMPARE( stored( "live-alice-denied" ), 0 );
          QVERIFY2( lastMessage().contains( "Error making the DB connection" ), qPrintable( lastMessage() ) );
 
+         // A session the server refuses signs the person out; signing in
+         // again is refused at login.
+         QVERIFY( US_Session::instance().storeMasterPassword( master ) );
          auto       db    = US_Session::instance().openDatabase();
          const auto actor = US_Session::instance().resolveActor( *db );
          qInfo() << "  provider says:" << actor.message();
