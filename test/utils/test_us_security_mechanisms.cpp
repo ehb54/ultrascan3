@@ -148,7 +148,7 @@ TEST_F( SecurityProviders, TheOfferedChoicesAreRegisteredAndTheDefaultComesFirst
 TEST_F( SecurityProviders, AnUnknownNameRefusesEverything )
 {
    US_Settings::set_securityProvider( "smartcard" );
-   US_Session::instance().storeMasterPassword( "synthetic-master" );
+   ASSERT_TRUE( US_Session::instance().storeMasterPassword( "synthetic-master" ) );
    QString value;
    QString error;
 
@@ -179,7 +179,7 @@ TEST_F( SecurityProviders, OnlyTheMasterPasswordProviderAsksForIt )
 
 TEST_F( SecurityProviders, EachProviderSaysHowItsPasswordsAreKept )
 {
-   US_Session::instance().storeMasterPassword( "synthetic-master" );
+   ASSERT_TRUE( US_Session::instance().storeMasterPassword( "synthetic-master" ) );
    US_MasterPasswordProvider master;
    US_KeychainProvider       keychain( { "unused" } );
    QStringList               entry = profile;
@@ -207,7 +207,7 @@ TEST_F( SecurityProviders, EachProviderSaysHowItsPasswordsAreKept )
 
 TEST_F( SecurityProviders, MasterPasswordSigningConfirmsOnlyTheMasterPassword )
 {
-   US_Session::instance().storeMasterPassword( "synthetic-master" );
+   ASSERT_TRUE( US_Session::instance().storeMasterPassword( "synthetic-master" ) );
    US_MasterPasswordProvider master;
 
    EXPECT_TRUE( master.signingUnavailableReason().isEmpty() );

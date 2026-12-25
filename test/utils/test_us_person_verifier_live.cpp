@@ -47,7 +47,7 @@ class PersonVerifierLive : public QtTestBase
          sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
          sql( QString( "UPDATE people SET userlevel = 4 WHERE personGUID = '%1'" ).arg( admin_guid ) );
          session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
-         US_Session::instance().storeMasterPassword( master );
+         ASSERT_TRUE( US_Session::instance().storeMasterPassword( master ) );
       }
 
       static QString env( const char* name )
