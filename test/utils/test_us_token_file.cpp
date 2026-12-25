@@ -107,6 +107,20 @@ TEST_F( TokenFile, AnExpiredSessionIsRemovedByWhoeverReadsIt )
    EXPECT_FALSE( QFileInfo::exists( file() ) ) << "nothing is left behind";
 }
 
+TEST_F( TokenFile, ASignInWithoutASessionIsSharedAndExpiresAlike )
+{
+   ASSERT_TRUE( store->save( "alice", entry( QString(), 600, "the master password" ), error ) );
+   Entry read;
+   ASSERT_TRUE( US_TokenFile( directory.path() ).load( "alice", read, error ) );
+   EXPECT_TRUE( read.isEmpty() ) << "no session";
+   EXPECT_EQ( "the master password", read.secret );
+
+   ASSERT_TRUE( store->save( "alice", entry( QString(), -1, "the master password" ), error ) );
+   EXPECT_TRUE( store->load( "alice", read, error ) );
+   EXPECT_TRUE( read.secret.isEmpty() );
+   EXPECT_FALSE( QFileInfo::exists( file() ) );
+}
+
 TEST_F( TokenFile, ClearingARefusedTokenKeepsANewerSession )
 {
    ASSERT_TRUE( store->save( "alice", entry( "newer" ), error ) );
@@ -257,6 +271,16 @@ TEST( MemoryTokenStore, KeepsSessionsForThisProgramOnly )
    ASSERT_TRUE( store.save( "bob", entry( "old", -1 ), error ) );
    EXPECT_TRUE( store.load( "bob", read, error ) );
    EXPECT_TRUE( read.isEmpty() );
+}
+
+TEST( MemoryTokenStore, ASignInWithoutASessionExpiresToo )
+{
+   US_MemoryTokenStore store;
+   QString             error;
+   ASSERT_TRUE( store.save( "alice", entry( QString(), -1, "the master password" ), error ) );
+   Entry read;
+   EXPECT_TRUE( store.load( "alice", read, error ) );
+   EXPECT_TRUE( read.secret.isEmpty() );
 }
 
 // Records whether it was asked for the master password.
