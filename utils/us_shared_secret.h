@@ -26,7 +26,8 @@ class US_UTIL_EXTERN US_SharedSecret
       ~US_SharedSecret();
       Q_DISABLE_COPY( US_SharedSecret )
 
-      //! \brief This user's segment for a purpose
+      //! \brief This user's segment for a purpose. Empty on Windows if the
+      //! account's SID cannot be read, which leaves nothing to attach to.
       static QString userSegment( const QString& purpose );
 
       //! \brief Keep the network sign-in's segment for as long as this process
@@ -42,6 +43,12 @@ class US_UTIL_EXTERN US_SharedSecret
 
       //! \brief Forget this owner's secret. A non-null expected value clears only that password.
       bool           clear( const QString& owner, const QString& expected = QString() );
+
+#ifdef Q_OS_UNIX
+      //! \brief The lock file for a segment, in a directory only this user
+      //! can enter, or empty if there is none
+      static QString lockFile( const QString& segment );
+#endif
 
    private:
       struct Slot

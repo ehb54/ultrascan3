@@ -15,6 +15,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSharedPointer>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -225,10 +226,9 @@ TEST_F( SecurityProviders, UserLevelsDecideForTheResolvedActorOnly )
 #ifdef Q_OS_UNIX
 TEST( SharedSecretTest, RefusesNonPrivateSegment )
 {
-   const QString    name = QUuid::createUuid().toString();
-   const QByteArray hash = QCryptographicHash::hash( name.toUtf8(), QCryptographicHash::Sha256 ).toHex();
-   const QString    path =
-      QDir::temp().filePath( QStringLiteral( "ultrascan-secret-%1-%2.lock" ).arg( geteuid() ).arg( QString::fromLatin1( hash ) ) );
+   const QString name = QUuid::createUuid().toString();
+   const QString path = US_SharedSecret::lockFile( name );
+   ASSERT_FALSE( path.isEmpty() );
    {
       US_SharedSecret holder( name );
       ASSERT_TRUE( holder.save( "test", "fixture", 60 ) );
@@ -249,6 +249,124 @@ TEST( SharedSecretTest, RefusesNonPrivateSegment )
       EXPECT_EQ( QStringLiteral( "fixture" ), holder.load( "test" ) );
    }
    QFile::remove( path );
+}
+
+namespace
+{
+// Sets an environment variable for one scope.
+class ScopedEnvironment
+{
+   public:
+      ScopedEnvironment( const char* name, const QByteArray& value ) :
+          name( name ),
+          had( qEnvironmentVariableIsSet( name ) ),
+          saved( qgetenv( name ) )
+      {
+         qputenv( name, value );
+      }
+      ~ScopedEnvironment()
+      {
+         had ? qputenv( name, saved ) : qunsetenv( name );
+      }
+      Q_DISABLE_COPY( ScopedEnvironment )
+
+   private:
+      const char*      name;
+      const bool       had;
+      const QByteArray saved;
+};
+
+bool onlyOwnerCanEnter( const QString& directory )
+{
+   const QFileInfo info( directory );
+   return info.isDir() && !info.isSymLink() && info.ownerId() == geteuid() &&
+          ( info.permissions() & ( QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup |
+                                   QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther ) ) == 0;
+}
+} // namespace
+
+TEST( SharedSecretTest, KeepsItsLockWhereOnlyThisUserCanEnter )
+{
+   const QString path = US_SharedSecret::lockFile( QUuid::createUuid().toString() );
+   ASSERT_FALSE( path.isEmpty() );
+   EXPECT_TRUE( onlyOwnerCanEnter( QFileInfo( path ).absolutePath() ) ) << qPrintable( path );
+   EXPECT_FALSE( QFileInfo( path ).absolutePath() == QDir::temp().absolutePath() );
+}
+
+TEST( SharedSecretTest, PublicTempFileDoesNotBlockSharing )
+{
+   // Where the lock used to be, made first by someone else and readable by all.
+   const QString    name = "us3test" + QUuid::createUuid().toString( QUuid::Id128 ).left( 12 );
+   const QByteArray hash = QCryptographicHash::hash( name.toUtf8(), QCryptographicHash::Sha256 ).toHex();
+   const QString    old =
+      QDir::temp().filePath( QStringLiteral( "ultrascan-secret-%1-%2.lock" ).arg( geteuid() ).arg( QString::fromLatin1( hash ) ) );
+   {
+      QFile squat( old );
+      ASSERT_TRUE( squat.open( QIODevice::WriteOnly ) );
+      ASSERT_TRUE( squat.setPermissions( QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                                         QFileDevice::ReadOther ) );
+   }
+   {
+      US_SharedSecret first( name );
+      US_SharedSecret second( name );
+      EXPECT_TRUE( first.save( "alice", "synthetic", 60 ) );
+      EXPECT_EQ( QStringLiteral( "synthetic" ), second.load( "alice" ) );
+   }
+   QFile::remove( old );
+   QFile::remove( US_SharedSecret::lockFile( name ) );
+}
+
+TEST( SharedSecretTest, RefusesNonPrivateLock )
+{
+   const QString name = QUuid::createUuid().toString();
+   const QString path = US_SharedSecret::lockFile( name );
+   ASSERT_FALSE( path.isEmpty() );
+   {
+      QFile lock( path );
+      ASSERT_TRUE( lock.open( QIODevice::WriteOnly ) );
+      ASSERT_TRUE( lock.setPermissions( QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                                        QFileDevice::ReadOther ) );
+   }
+   {
+      US_SharedSecret holder( name );
+      EXPECT_FALSE( holder.save( "alice", "synthetic", 60 ) );
+      EXPECT_TRUE( holder.load( "alice" ).isEmpty() );
+   }
+   QFile::remove( path );
+}
+
+TEST( SharedSecretTest, UsesAPrivateHomeDirectoryWithoutARuntimeDirectory )
+{
+   QTemporaryDir home;
+   QTemporaryDir open;
+   ASSERT_TRUE( home.isValid() && open.isValid() );
+   ASSERT_TRUE( QFile::setPermissions( open.path(),
+                                       QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner |
+                                          QFileDevice::ReadOther | QFileDevice::ExeOther ) );
+   ScopedEnvironment homeVariable( "HOME", QFile::encodeName( home.path() ) );
+   ScopedEnvironment runtime( "XDG_RUNTIME_DIR", QFile::encodeName( open.path() ) );
+
+   const QString     path = US_SharedSecret::lockFile( "fallback" );
+   EXPECT_EQ( QDir( home.path() ).filePath( ".ultrascan/run" ), QFileInfo( path ).absolutePath() );
+   EXPECT_TRUE( onlyOwnerCanEnter( QFileInfo( path ).absolutePath() ) );
+
+   // A run directory others can enter is not used.
+   ASSERT_TRUE(
+      QFile::setPermissions( QFileInfo( path ).absolutePath(),
+                             QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner | QFileDevice::ExeOther ) );
+   EXPECT_TRUE( US_SharedSecret::lockFile( "fallback" ).isEmpty() );
+   US_SharedSecret refused( "fallback" );
+   EXPECT_FALSE( refused.save( "alice", "synthetic", 60 ) );
+}
+#endif
+
+#ifdef Q_OS_WIN
+TEST( SharedSecretTest, WindowsSegmentNamesTheAccount )
+{
+   const QString name = US_SharedSecret::userSegment( "Network" );
+   ASSERT_FALSE( name.isEmpty() );
+   EXPECT_TRUE( name.startsWith( "UltraScanNetworkS-1-" ) ) << qPrintable( name );
+   EXPECT_EQ( name, US_SharedSecret::userSegment( "Network" ) );
 }
 #endif
 
@@ -410,6 +528,16 @@ TEST_F( SecurityProviders, RequiredMethodConstrainsOverridesWithoutChangingAcade
    EXPECT_TRUE( US_Session::providerPolicyError( "directory", "directory" ).isEmpty() );
    EXPECT_FALSE( US_Session::providerPolicyError( "directory", "master-password" ).isEmpty() );
    EXPECT_FALSE( US_Session::providerPolicyError( "unsupported", "unsupported" ).isEmpty() );
+}
+
+TEST_F( SecurityProviders, AnIncompleteProfileSaysItIsNotConfiguredWithoutAsking )
+{
+   US_Settings::set_defaultDB( QStringList() );
+   const auto db = US_Session::instance().openDatabase( &prompt );
+   ASSERT_NE( nullptr, db );
+   EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "DB not configured" ) ) << qPrintable( db->lastError() );
+   EXPECT_EQ( 0, prompt.asked );
 }
 
 TEST_F( SecurityProviders, DifferentDatabaseDoesNotReuseTheActiveProvider )

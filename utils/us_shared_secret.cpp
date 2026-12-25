@@ -8,6 +8,7 @@
 #ifdef Q_OS_UNIX
 #include <QDir>
 #include <QFile>
+#include <QStringList>
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/file.h>
@@ -17,30 +18,124 @@
 #include <unistd.h>
 #endif
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+// sddl.h needs the types windows.h declares.
+#include <windows.h>
+
+#include <sddl.h>
+#endif
+
 namespace
 {
 QByteArray digest( const QString& owner )
 {
    return QCryptographicHash::hash( owner.toUtf8(), QCryptographicHash::Sha256 ).toHex();
 }
+
+#ifdef Q_OS_UNIX
+// True for a real directory, not a link, that only this user owns and can enter.
+bool isPrivateDirectory( const QString& path )
+{
+   struct stat info
+   {
+   };
+   return lstat( QFile::encodeName( path ).constData(), &info ) == 0 && S_ISDIR( info.st_mode ) && info.st_uid == geteuid() &&
+          ( info.st_mode & 077 ) == 0;
+}
+
+// The login session's runtime directory, or else ~/.ultrascan/run, created
+// for this user alone. Empty if neither is private.
+QString lockDirectory()
+{
+   const QString runtime = qEnvironmentVariable( "XDG_RUNTIME_DIR" );
+   if ( QDir::isAbsolutePath( runtime ) && isPrivateDirectory( runtime ) )
+   {
+      return runtime;
+   }
+   const QString home = QDir::homePath();
+   if ( !QDir::isAbsolutePath( home ) )
+   {
+      return {};
+   }
+   QString path = home;
+   for ( const QString& part : QStringList{ QStringLiteral( ".ultrascan" ), QStringLiteral( "run" ) } )
+   {
+      path += '/' + part;
+      // An existing directory keeps its mode; only the last one must be private.
+      if ( mkdir( QFile::encodeName( path ).constData(), 0700 ) != 0 && errno != EEXIST )
+      {
+         return {};
+      }
+   }
+   return isPrivateDirectory( path ) ? path : QString();
+}
+#endif
+
+#ifdef Q_OS_WIN
+// The string form of this process's account SID, or empty.
+QString accountSid()
+{
+   HANDLE token = nullptr;
+   if ( !OpenProcessToken( GetCurrentProcess(), TOKEN_QUERY, &token ) )
+   {
+      return {};
+   }
+   QString sid;
+   DWORD   size = 0;
+   GetTokenInformation( token, TokenUser, nullptr, 0, &size );
+   if ( size > 0 )
+   {
+      QByteArray buffer( static_cast<int>( size ), '\0' );
+      if ( GetTokenInformation( token, TokenUser, buffer.data(), size, &size ) )
+      {
+         LPWSTR text = nullptr;
+         if ( ConvertSidToStringSidW( reinterpret_cast<TOKEN_USER*>( buffer.data() )->User.Sid, &text ) )
+         {
+            sid = QString::fromWCharArray( text );
+            LocalFree( text );
+         }
+      }
+   }
+   CloseHandle( token );
+   return sid;
+}
+#endif
 } // namespace
 
 US_SharedSecret::US_SharedSecret( const QString& segment )
 {
 #ifdef Q_OS_UNIX
-   keyName = QDir::temp().filePath(
-      QStringLiteral( "ultrascan-secret-%1-%2.lock" ).arg( geteuid() ).arg( QString::fromLatin1( digest( segment ) ) ) );
+   keyName = lockFile( segment );
 #else
+   // An empty key, as when the account is unknown, attaches to nothing.
    memory.setKey( segment );
 #endif
 }
+
+#ifdef Q_OS_UNIX
+QString US_SharedSecret::lockFile( const QString& segment )
+{
+   const QString directory = lockDirectory();
+   if ( directory.isEmpty() )
+   {
+      return {};
+   }
+   return QDir( directory )
+      .filePath( QStringLiteral( "ultrascan-secret-%1-%2.lock" ).arg( geteuid() ).arg( QString::fromLatin1( digest( segment ) ) ) );
+}
+#endif
 
 QString US_SharedSecret::userSegment( const QString& purpose )
 {
 #ifndef Q_OS_WIN
    return QString( "UltraScan%1%2" ).arg( purpose ).arg( getuid() );
 #else
-   return "UltraScan" + purpose;
+   // Another account in the same Windows session must not share the name.
+   const QString sid = accountSid();
+   return sid.isEmpty() ? QString() : "UltraScan" + purpose + sid;
 #endif
 }
 
@@ -71,6 +166,10 @@ bool exclusiveLock( int fd )
 
 US_SharedSecret::Slot* US_SharedSecret::lockSlot()
 {
+   if ( keyName.isEmpty() )
+   {
+      return nullptr;
+   }
    const QByteArray path = QFile::encodeName( keyName );
    if ( lockFd < 0 )
    {
@@ -184,6 +283,10 @@ US_SharedSecret::~US_SharedSecret() = default;
 
 US_SharedSecret::Slot* US_SharedSecret::lockSlot()
 {
+   if ( memory.key().isEmpty() )
+   {
+      return nullptr;
+   }
    if ( !memory.isAttached() && !memory.attach() && !memory.create( sizeof( Slot ) ) && !memory.attach() )
    {
       return nullptr;
