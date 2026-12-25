@@ -2670,7 +2670,7 @@ void US_auditTrailGMP::user_interactions_analysis_abde( QString name, QString an
   
 }
 
-// do user-interactions-analysis separately:VELOCITY-MWL
+// User interactions: report generation (6. REPORT)
 void US_auditTrailGMP::user_interactions_report( QString              name,
                                                  QString              GMPreportJson,
                                                  QString              GMPreportts,
@@ -2684,15 +2684,16 @@ void US_auditTrailGMP::user_interactions_report( QString              name,
 
    if ( GMPreportJson.isEmpty() )
    {
-      html_assembled += tr( "<table>"
-                            "<tr><td> There was NO report generation. </td></tr>"
-                            "</table>" );
+      // An empty event does not mean that no report exists: the run may be
+      // older than the event, or the database may not return it.
+      const QString none_msg = tr( "No report generation event is recorded for this run." );
+      html_assembled += "<table><tr><td> " + none_msg + " </td></tr></table>";
 
       QTextEdit* te_none = us_textedit();
       te_none->setFixedHeight( RowHeight * 2 );
       te_none->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
       us_setReadOnly( te_none, true );
-      te_none->setText( tr( "There was NO report generation." ) );
+      te_none->setText( none_msg );
       genL->addWidget( te_none );
    }
    else
@@ -2791,6 +2792,7 @@ void US_auditTrailGMP::user_interactions_report( QString              name,
    html_assembled += tr( "<hr>" );
 }
 
+// do user-interactions-analysis separately:VELOCITY-MWL
 void US_auditTrailGMP::user_interactions_analysis_velmwl( QString              name,
                                                           QString              analysisVelMwlJson,
                                                           QString              analysisVelMwlts,
