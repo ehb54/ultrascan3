@@ -6,6 +6,7 @@
 #ifndef NO_DB
 #include "us_crypto.h"
 #endif
+#include "us_credential_source.h"
 #include "us_session.h"
 
 US_MasterPasswordProvider::US_MasterPasswordProvider( const US_Session* session ) : session( session )
@@ -114,4 +115,54 @@ bool US_MasterPasswordProvider::write( QStringList& profile, const QString& data
    profile.replace( 8, own.at( 1 ) );
    return true;
 #endif
+}
+
+QString US_MasterPasswordProvider::sessionSecret( const QStringList& )
+{
+   return current().masterKey();
+}
+
+namespace
+{
+// Gives one candidate, the master password another program kept.
+class KeptSecret : public US_CredentialSource
+{
+   public:
+      explicit KeptSecret( const QString& secret ) : secret( secret )
+      {
+      }
+      bool available() const override
+      {
+         return !secret.isEmpty();
+      }
+      Outcome request( const QString&, int, QString& value ) override
+      {
+         value = secret;
+         return Outcome::Provided;
+      }
+      int maxAttempts() const override
+      {
+         return 1;
+      }
+
+   private:
+      QString secret;
+};
+} // namespace
+
+bool US_MasterPasswordProvider::adoptSessionSecret( const QStringList&, const QString& secret )
+{
+   if ( current().isUnlocked() )
+   {
+      return true;
+   }
+   KeptSecret source( secret );
+   // Unlocking checks the candidate against the stored hash, as typing it would.
+   // The session is only const here because tests pass their own.
+   return const_cast<US_Session&>( current() ).unlock( source ) == US_Session::Result::Ok;
+}
+
+void US_MasterPasswordProvider::forgetSessionSecret( const QStringList& )
+{
+   const_cast<US_Session&>( current() ).lock();
 }

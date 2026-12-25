@@ -160,8 +160,18 @@ each database profile signs in under **Sign in with**.
   Set or change it in the Master Password panel.
 * **Server account (PAM)** asks for the password of your account on the
   database server when you sign in. The server checks it through PAM, against
-  a directory such as Active Directory or the server's own accounts. The
-  profile does not save it, and each UltraScan program you open asks for it.
+  a directory such as Active Directory or the server's own accounts. It is
+  used once, to start your session, and is not saved anywhere. The server
+  must have been upgraded to procedure-only access, and the computer needs
+  the site's desktop account (see below).
+
+Signing in starts a session on the server. The programs you open use it
+without asking again, through a file that only your account can read. The
+session ends when you sign out, after an hour that no program uses it, or at
+most 12 hours after sign-in (10 hours for a server account). When it has
+ended, the next program asks you to sign in again; a program run without a
+window stops and says so. A server without session support asks in each
+program, as earlier versions did.
 
 Administrators can require one method for this installation by setting
 ``requiredSecurityProvider`` in the native system-wide Qt settings for
@@ -169,6 +179,14 @@ Administrators can require one method for this installation by setting
 A conflicting profile, preference or environment override blocks sign-in.
 Leave the key absent to allow normal profile selection. Server account policy
 and database permissions must also be configured independently.
+
+For server account sign-in, the administrator also sets ``desktopAccountUser``
+and ``desktopAccountPassword`` in the same system-wide settings on each
+computer: the database account every desktop at the site connects through
+once you are signed in.
+On a server upgraded to procedure-only access that account can only run
+UltraScan's procedures, and each of them needs your session, so it gives no
+access on its own.
 
 Choose **File > Sign out** to end the selected sign-in. Closing the launcher
 asks every program it started to close, so each can ask to save your work, and

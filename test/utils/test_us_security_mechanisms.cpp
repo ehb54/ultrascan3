@@ -9,6 +9,7 @@
 #include "us_master_password_provider.h"
 #include "us_security_registry.h"
 #include "us_session.h"
+#include "us_session_token_provider.h"
 #include "us_settings.h"
 
 #include <QDir>
@@ -40,6 +41,13 @@ class Prompt : public US_MasterPasswordPrompt
       bool answers = true;
 };
 
+// The password provider behind a registered provider, which adds session tokens.
+template <class Provider> Provider* credentialsOf( const QSharedPointer<IUS_SecurityProvider>& provider )
+{
+   auto* tokens = dynamic_cast<US_SessionTokenProvider*>( provider.data() );
+   return tokens ? dynamic_cast<Provider*>( tokens->credentialProvider().data() ) : nullptr;
+}
+
 class SecurityProviders : public QtTestBase
 {
    protected:
@@ -70,7 +78,7 @@ class SecurityProviders : public QtTestBase
 
 TEST_F( SecurityProviders, TheMasterPasswordIsTheDefault )
 {
-   EXPECT_NE( nullptr, dynamic_cast<US_MasterPasswordProvider*>( current().data() ) );
+   EXPECT_NE( nullptr, credentialsOf<US_MasterPasswordProvider>( current() ) );
    EXPECT_EQ( "Master Password", current()->signingLabel() );
    EXPECT_TRUE( current()->passwords()->editable() );
 }
@@ -79,11 +87,11 @@ TEST_F( SecurityProviders, TheEnvironmentOverridesTheSettingAndTheInstanceIsKept
 {
    US_Settings::set_securityProvider( "keychain" );
    const auto keychain = current();
-   EXPECT_NE( nullptr, dynamic_cast<US_KeychainProvider*>( keychain.data() ) );
+   EXPECT_NE( nullptr, credentialsOf<US_KeychainProvider>( keychain ) );
    EXPECT_EQ( keychain, current() ) << "what sign-in obtained must still be there";
 
    qputenv( "US_SECURITY_PROVIDER", "master-password" );
-   EXPECT_NE( nullptr, dynamic_cast<US_MasterPasswordProvider*>( current().data() ) );
+   EXPECT_NE( nullptr, credentialsOf<US_MasterPasswordProvider>( current() ) );
 }
 
 TEST_F( SecurityProviders, ExplicitMasterPasswordIsDifferentFromInheritingTheSiteSetting )
@@ -101,6 +109,17 @@ TEST_F( SecurityProviders, ExplicitMasterPasswordIsDifferentFromInheritingTheSit
    qputenv( "US_SECURITY_PROVIDER", "unregistered" );
    EXPECT_FALSE( US_Session::profileConfigurationError( profile ).isEmpty() );
    EXPECT_TRUE( US_Session::instance().securityProvider( saved )->unavailableReason().contains( "unregistered" ) );
+}
+
+TEST_F( SecurityProviders, TokenLoginRequiresACompleteProfile )
+{
+   auto db = current()->connect( {} );
+   EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "not configured" ) ) << db->lastError().toStdString();
+   QStringList untested = profile;
+   untested[9].clear();
+   db = current()->connect( untested );
+   EXPECT_TRUE( db->lastError().contains( "complete database profile" ) ) << db->lastError().toStdString();
 }
 
 TEST_F( SecurityProviders, EveryRegisteredNameGivesItsOwnProvider )
