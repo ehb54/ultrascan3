@@ -41,15 +41,42 @@
 #ifndef NO_DB
 namespace
 {
-// Every connection talks utf8mb4, whatever the client library or server default.
-MYSQL* initUtf8mb4()
+// Returns a new, unopened connection whose login handshake asks for utf8
+// (utf8mb3). A MySQL 8 client asks for utf8mb4 by a collation number MariaDB
+// servers do not know, and the server would then read the user name, and every
+// later statement, as latin1. Account names are utf8mb3 on the server, and
+// passwords are compared as bytes, so utf8 is enough for logging in.
+// useUtf8mb4 switches the connection to utf8mb4 once it is open.
+MYSQL* initConnection()
 {
    MYSQL* conn = mysql_init( nullptr );
    if ( conn )
    {
-      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8mb4" );
+      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8" );
    }
    return conn;
+}
+
+// Closes the session on conn and leaves a new, unopened connection there, so
+// the caller can try to connect again.
+void resetConnection( MYSQL*& conn )
+{
+   mysql_close( conn );
+   conn = initConnection();
+}
+
+// Sets utf8mb4 on an open connection, whatever the client library or server
+// default. On failure the session is closed and conn is a new, unopened
+// connection, so the caller can try to connect again.
+bool useUtf8mb4( MYSQL*& conn, QString& error )
+{
+   if ( mysql_set_character_set( conn, "utf8mb4" ) == 0 )
+   {
+      return true;
+   }
+   error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
+   resetConnection( conn );
+   return false;
 }
 } // namespace
 #endif
@@ -75,7 +102,7 @@ US_DB2::US_DB2()
 
    connected  = false;
    result     = NULL;
-   db         = initUtf8mb4();
+   db         = initConnection();
 #endif
 }
 
@@ -88,7 +115,7 @@ US_DB2::US_DB2( const QString& masterPW )
 
    connected  = false;
    result     = NULL;
-   db         = initUtf8mb4();
+   db         = initConnection();
 
    QString err;
    if ( ! connect( masterPW, err ) )
@@ -142,7 +169,7 @@ bool US_DB2::test_db_connection(
 {
    error = "";
 
-   MYSQL* conn = initUtf8mb4();
+   MYSQL* conn = initConnection();
    if ( ! conn )
    {
       error = QString( "Test connection allocation error" );
@@ -215,6 +242,12 @@ bool US_DB2::test_secure_connection(
       error = QString( "Test secure connection open error\n" ) +
               mysql_error( db );
       err   = mysql_error( db );
+      return false;
+   }
+
+   if ( !useUtf8mb4( db, error ) )
+   {
+      err = error;
       return false;
    }
 
@@ -320,6 +353,14 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       return false;
    }
 
+   if ( !useUtf8mb4( db, error ) )
+   {
+      db_errno  = NOT_CONNECTED;
+      connected = false;
+      err       = error;
+      return false;
+   }
+
    email  = defaultDB.at( 6 );  // Save for later
 
    // DB Internal PW
@@ -337,6 +378,7 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
    if ( db_errno != OK )
    {
       // The server refused the login, so there is no connection to use
+      resetConnection( db );
       connected = false;
       err       = error;
       return false;
@@ -426,6 +468,14 @@ bool US_DB2::connect(
       return false;
    }
 
+   if ( !useUtf8mb4( db, error ) )
+   {
+      db_errno  = NOT_CONNECTED;
+      connected = false;
+      err       = error;
+      return false;
+   }
+
   return connected;
 }
 #endif
@@ -465,6 +515,7 @@ bool US_DB2::connectAuthenticated( const QString& host,
 
    if ( db_errno != OK )
    {
+      resetConnection( db );
       connected = false;
       err       = error;
       return false;
@@ -1359,7 +1410,24 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
    // First result set is status
    result   = mysql_store_result( db );
-   row      = mysql_fetch_row( result );
+   row      = result ? mysql_fetch_row( result ) : nullptr;
+   if ( !row )
+   {
+      if ( result )
+      {
+         mysql_free_result( result );
+         result = nullptr;
+      }
+      error                     = QString( "readBlob: " ) + procedure + " returned no status";
+      db_errno                  = DBERROR;
+      statementEndedTransaction = false;
+      finishResults( "CALL " + procedure );
+      if ( statementEndedTransaction )
+      {
+         error = transactionLostText;
+      }
+      return db_errno;
+   }
    db_errno = atoi( row[ 0 ] );
 
    mysql_free_result( result );
@@ -1376,12 +1444,20 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
-   if ( next == 0 )
+   if ( next == 0 && ( result = mysql_store_result( db ) ) != nullptr && ( row = mysql_fetch_row( result ) ) == nullptr )
    {
-      result = mysql_store_result( db );
+      mysql_free_result( result );
+      result = nullptr;
+      if ( db_errno == OK )
+      {
+         error    = QString( "readBlob: " ) + procedure + " returned no data";
+         db_errno = NOROWS;
+      }
+   }
 
+   if ( result )
+   {
       // Make sure we get the data and the right number of bytes
-      row    = mysql_fetch_row( result );
       ulong* lengths = mysql_fetch_lengths( result );
 
       // Now convert
