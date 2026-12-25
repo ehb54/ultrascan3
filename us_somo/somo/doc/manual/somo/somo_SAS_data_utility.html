@@ -454,12 +454,16 @@ check range: a concentrated reference often does, without affecting the high-<i>
 subtraction.<p>
 </ul>
 <p>
-Under the table, two average dilution factors (mean &plusmn; sd, two decimals) show whether an error is systematic:
+Under the table, two average dilution factors show whether an error is systematic. Both are weighted by the errors
+(each value counts as 1/error<sup>2</sup>), so the most dilute curves, with the largest errors, count the least. Each
+average is given with its error, both with three decimals, and with the reduced &chi;<sup>2</sup> of the values around
+it. A reduced &chi;<sup>2</sup> well above 1 means that the values differ by more than their errors: one average does not
+describe them all, and its error, which can be very small, does not show how much they differ. The two averages are:
 <ul>
-<li><b>revised / stated concentration</b>, over the curves other than the reference: a mean away from 1 with a small sd means that all the curves are off by the same factor relative to the reference, as when the dilutions are each made from one stock (or when the reference's own concentration is off);<p>
-<li><b>the step between successive curves</b> (their revised concentrations, the curves taken by stated concentration; each step is in the <b><i>Dil. step from rev. conc.</i></b> column), next to the stated step: for serial dilutions, where a small error in each step adds up along the series, so that in the first factor the curves drift instead of sharing one value. When the stated steps are not all the same, their range is given; curves with the same stated concentration are repeats, not a step.<br>
+<li><b>revised / stated concentration</b>, over the curves other than the reference: an average away from 1 with a reduced &chi;<sup>2</sup> near 1 or below means that all the curves are off by the same factor relative to the reference, as when the dilutions are each made from one stock (or when the reference's own concentration is off);<p>
+<li><b>the step between successive curves</b> (their revised concentrations, the curves taken by stated concentration; each step is in the <b><i>Dil. step from rev. conc.</i></b> column), next to the stated step: for serial dilutions, where a small error in each step adds up along the series, so that in the first factor the curves drift instead of sharing one value (its reduced &chi;<sup>2</sup> is then well above 1, and the step is the average to use). When the stated steps are not all the same, their range is given; curves with the same stated concentration are repeats, not a step.<br>
 </ul>
-Both are computed from the unrounded revised concentrations; curves without a stated concentration are left out. The same line goes to the message area when the new series is made.<br>
+Both are computed from the unrounded revised concentrations and errors; curves without a stated concentration are left out. For curves without errors that are exact copies but for a factor, the error is zero and the plain average is given on its own. The same line goes to the message area when the new series is made.<br>
 In the image above, it seems that the dilution steps were slightly smaller than the stated factor of 2, whether they were done directly from the starting stock or in a serial manner (with the sixth dilution not following a regular pattern as the others do), resulting in higher "real" concentrations at each dilution. The pink shaded areas indicate that besides the concentration factor the curves present significant differences in the low-<i>q</i> region.<p>
 <p>
 <b><i>Use revised</i></b> chooses, for each curve, which concentration goes with it: checked, the revised one;
@@ -1209,7 +1213,7 @@ distribution. <br><a href=copyright.html>Copyright &copy; notice</a>.<br><br> Th
 </font>
 <p>
 <font face="helvetica" size="-1">
-Last modified on December 24, 2026
+Last modified on December 25, 2026
 </font>
 </body>
 </html>

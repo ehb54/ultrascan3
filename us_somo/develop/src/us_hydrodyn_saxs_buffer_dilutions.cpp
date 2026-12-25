@@ -90,7 +90,7 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::setupGUI()
                                  "taken as correct, so all the revised concentrations scale with its concentration: choose the curve whose "
                                  "concentration is best known. Use a q range where interactions play no role (high q); the ratio over the check "
                                  "range should agree, and when it does not the difference is not just the concentration.\n"
-                                 "Under the table, the average dilution factors: revised / stated over the curves other than the reference "
+                                 "Under the table, the average dilution factors, weighted by the errors: revised / stated over the curves other than the reference "
                                  "(all the curves off by one factor: an error they share, e.g. the stock), and the step between successive "
                                  "curves next to the stated one (serial dilutions, where an error adds up at each step).\n"
                                  "Type a stated concentration where there is none (or to change one), then press Fit. Make the new series "
@@ -224,13 +224,16 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::setupGUI()
    AUTFBACK( lbl_factors );
    lbl_factors->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
    lbl_factors->setTextInteractionFlags( Qt::TextSelectableByMouse );
-   lbl_factors->setToolTip( us_tr( "Revised / stated: mean \302\261 sd over the curves other than the reference. A mean away from 1 with a small sd:\n"
-                                   "the curves share one error relative to the reference (e.g. dilutions each made from one stock, or\n"
+   lbl_factors->setToolTip( us_tr( "Averages weighted by the errors (1 / error^2), each with its error and the reduced chi^2 of the values around it.\n"
+                                   "A reduced chi^2 well above 1: the values differ by more than their errors, so one average does not describe them\n"
+                                   "all, and its error does not show how much they differ.\n"
+                                   "Revised / stated: over the curves other than the reference. An average away from 1 with a reduced chi^2 near\n"
+                                   "1 or below: the curves share one error relative to the reference (e.g. dilutions each made from one stock, or\n"
                                    "the reference's own concentration).\n"
                                    "Dilution step: each curve's revised concentration over the next one's, by stated concentration\n"
                                    "(curves with the same stated concentration left out), next to the stated step. For serial dilutions,\n"
                                    "where an error in each step adds up along the series.\n"
-                                   "Both from the unrounded revised concentrations." ) );
+                                   "Both from the unrounded revised concentrations and errors." ) );
 
    lbl_status = new QLabel( "", this );
    lbl_status->setWordWrap( true );
@@ -756,10 +759,11 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::fit()
    pb_make->setEnabled( true );
 }
 
-// the average dilution factors of the last fit, from the unrounded revised concentrations (fit_implied), as mean +- sd
-// (sample sd) with two decimals:
+// the average dilution factors of the last fit, from the unrounded revised concentrations (fit_implied) and the errors of
+// their ratios, each with its error (three decimals) and the reduced chi^2 of the values around it:
 // - revised / stated over the curves other than the reference: one factor shared by all the curves is an error they
-//   share relative to the reference (e.g. dilutions each made from one stock);
+//   share relative to the reference (e.g. dilutions each made from one stock). In a serial dilution it drifts along the
+//   series: the reduced chi^2 shows it, the error of the average does not;
 // - the step between successive curves, by stated concentration (curves with the same stated concentration are repeats,
 //   not a step), next to the stated step: in a serial dilution an error in each step adds up along the series. Each
 //   step goes to its own row of the table (the less concentrated curve's), with its error.
@@ -767,34 +771,47 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::fit()
 void US_Hydrodyn_Saxs_Buffer_Dilutions::compute_factors()
 {
    fit_factors.clear();
-   auto mean_sd = []( const vector < double > & v, double & mean, double & sd ) {
-      mean = 0e0;
-      sd   = 0e0;
-      for ( double x : v )
+   // the average of v weighted by 1 / sd^2; the plain average, on its own, when an error is 0 (curves without errors that
+   // are equal but for a factor), which can not be a weight
+   auto weighted = []( const vector < double > & v, const vector < double > & sd ) -> QString {
+      bool have_sd = true;
+      for ( int i = 0; i < (int) v.size(); i++ )
       {
-         mean += x;
+         have_sd = have_sd && sd[ i ] > 1e-9 * fabs( v[ i ] );
       }
-      mean /= (double) v.size();
+      double sw  = 0e0;
+      double swv = 0e0;
+      for ( int i = 0; i < (int) v.size(); i++ )
+      {
+         double w = have_sd ? 1e0 / ( sd[ i ] * sd[ i ] ) : 1e0;
+         sw  += w;
+         swv += w * v[ i ];
+      }
+      double mean = swv / sw;
+      if ( !have_sd )
+      {
+         return QString::number( mean, 'f', 3 );
+      }
+      QString s = ratio_text( mean, 1e0 / sqrt( sw ) );
       if ( v.size() > 1 )
       {
-         for ( double x : v )
+         double chi2 = 0e0;
+         for ( int i = 0; i < (int) v.size(); i++ )
          {
-            sd += ( x - mean ) * ( x - mean );
+            chi2 += ( v[ i ] - mean ) * ( v[ i ] - mean ) / ( sd[ i ] * sd[ i ] );
          }
-         sd = sqrt( sd / (double) ( v.size() - 1 ) );
+         s += QString( us_tr( ", reduced chi^2 %1" ) ).arg( chi2 / (double) ( v.size() - 1 ), 0, 'f', 2 );
       }
+      return s;
    };
-   auto text = [ & ]( const vector < double > & v ) {
-      double mean;
-      double sd;
-      mean_sd( v, mean, sd );
-      return v.size() > 1
-         ? QString( "%1 \302\261 %2" ).arg( mean, 0, 'f', 2 ).arg( sd, 0, 'f', 2 )
-         : QString::number( mean, 'f', 2 );
+   // the relative error of a curve's ratio to the reference
+   auto rel_sd = [ & ]( const QString & f ) {
+      return fit_ratio_val.count( f ) && fit_ratio_sd.count( f ) ? fit_ratio_sd[ f ] / fit_ratio_val[ f ] : 0e0;
    };
 
    vector < pair < double, QString > > by_stated;
    vector < double > rel;
+   vector < double > rel_err;
    for ( int i = 0; i < (int) files.size(); i++ )
    {
       const QString & f = files[ i ];
@@ -805,16 +822,14 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::compute_factors()
       by_stated.push_back( pair < double, QString >( -stated[ f ], f ) );
       if ( f != fit_ref )
       {
-         rel.push_back( fit_implied[ f ] / stated[ f ] );
+         rel    .push_back( fit_implied[ f ] / stated[ f ] );
+         rel_err.push_back( rel.back() * rel_sd( f ) );
       }
    }
    stable_sort( by_stated.begin(), by_stated.end(),
                 []( const pair < double, QString > & a, const pair < double, QString > & b ) { return a.first < b.first; } );
-   // the relative error of a curve's ratio to the reference
-   auto rel_sd = [ & ]( const QString & f ) {
-      return fit_ratio_val.count( f ) && fit_ratio_sd.count( f ) ? fit_ratio_sd[ f ] / fit_ratio_val[ f ] : 0e0;
-   };
    vector < double > step;
+   vector < double > step_err;
    vector < double > step_stated;
    filling = true;
    for ( int i = 0; i + 1 < (int) by_stated.size(); i++ )
@@ -827,8 +842,8 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::compute_factors()
       }
       step       .push_back( fit_implied[ a ] / fit_implied[ b ] );
       step_stated.push_back( stated[ a ] / stated[ b ] );
-      double step_sd = step.back() * sqrt( rel_sd( a ) * rel_sd( a ) + rel_sd( b ) * rel_sd( b ) );
-      QTableWidgetItem * it = cell( ratio_text( step.back(), step_sd ) );
+      step_err   .push_back( step.back() * sqrt( rel_sd( a ) * rel_sd( a ) + rel_sd( b ) * rel_sd( b ) ) );
+      QTableWidgetItem * it = cell( ratio_text( step.back(), step_err.back() ) );
       it->setToolTip( QString( us_tr( "From %1 to this curve; stated step %2" ) ).arg( a ).arg( step_stated.back(), 0, 'f', 2 ) );
       t_results->setItem( files.indexOf( b ), DIL_STEP, it );
    }
@@ -837,18 +852,20 @@ void US_Hydrodyn_Saxs_Buffer_Dilutions::compute_factors()
    QStringList lines;
    if ( rel.size() )
    {
-      lines << QString( us_tr( "Average dilution factor, revised / stated concentration: %1 (%2 curve(s), the reference left out)" ) )
-         .arg( text( rel ) ).arg( rel.size() );
+      lines << QString( us_tr( "Weighted average dilution factor, revised / stated concentration: %1 (%2 curve(s), the reference left out)" ) )
+         .arg( weighted( rel, rel_err ) ).arg( rel.size() );
    }
    if ( step.size() )
    {
       double lo = *min_element( step_stated.begin(), step_stated.end() );
       double hi = *max_element( step_stated.begin(), step_stated.end() );
-      double mean;
-      double sd;
-      mean_sd( step_stated, mean, sd );
-      lines << QString( us_tr( "Average dilution step between successive curves, revised: %1 (%2 step(s)); %3" ) )
-         .arg( text( step ) ).arg( step.size() )
+      double mean = 0e0;
+      for ( double x : step_stated )
+      {
+         mean += x / (double) step_stated.size();
+      }
+      lines << QString( us_tr( "Weighted average dilution step between successive curves, revised: %1 (%2 step(s)); %3" ) )
+         .arg( weighted( step, step_err ) ).arg( step.size() )
          .arg( hi <= lo * 1.01
                ? QString( us_tr( "stated %1" ) ).arg( mean, 0, 'f', 2 )
                : QString( us_tr( "the stated steps differ, from %1 to %2" ) ).arg( lo, 0, 'f', 2 ).arg( hi, 0, 'f', 2 ) );
