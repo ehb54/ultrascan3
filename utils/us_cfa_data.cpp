@@ -10,6 +10,9 @@
 US_CfaData::US_CfaData( )
 {
    clear();                // Clear internal vectors
+   is_absorb = false;
+   is_mwl    = false;
+   is_raw    = false;
 
    dbg_level    = US_Settings::us_debug();
 DbgLv(0) << "CfDa: dbg_level" << dbg_level;
@@ -105,9 +108,35 @@ DbgLv(1) << "CfDa: sctype" << sctype << "is_absorb" << is_absorb;
 }
 
 // Load internal values from a vector of loaded rawDatas
-void US_CfaData::load_auc( QVector< US_DataIO::RawData >& allData,
-                           const QStringList ifpaths )
+bool US_CfaData::load_auc( QVector<US_DataIO::RawData>& allData, const QStringList ifpaths )
 {
+   // Refuse input the loop below cannot read, before anything is changed:
+   // no datasets, fewer file paths than datasets, or a dataset with no scans.
+   QString problem;
+   if ( allData.isEmpty() )
+   {
+      problem = tr( "No data sets to load." );
+   }
+   else if ( ifpaths.size() < allData.size() )
+   {
+      problem = tr( "%1 data sets but only %2 file paths." ).arg( allData.size() ).arg( ifpaths.size() );
+   }
+   else
+   {
+      for ( int ii = 0; ii < allData.size() && problem.isEmpty(); ii++ )
+      {
+         if ( allData[ii].scanData.isEmpty() )
+         {
+            problem = tr( "%1 has no scans." ).arg( ifpaths[ii] );
+         }
+      }
+   }
+   if ( !problem.isEmpty() )
+   {
+      emit status_text( problem );
+      return false;
+   }
+
    QStringList chans;
    sctype       = -1;
    is_absorb    = false;
@@ -215,6 +244,7 @@ DbgLv(1) << "CfDa:LdMw:      NEW triple" << triple << trnode;
    QString stat_text = tr( "%1 triples loaded from %2 ..." )
                       .arg( ntriple ).arg( runID );
    emit status_text( stat_text );
+   return true;
 }
 
 // Return the input raw lambdas vector for the data
@@ -300,6 +330,11 @@ DbgLv(1) << "BldRawD IN";
 
    allData.clear();
 
+   if ( ntriple < 1 || r_radii.count() < 2 )
+   {
+      return 0; // Nothing imported to build from
+   }
+
    // Build the radius vector
    a_radii         = r_radii;
    double rad_inc  = ( a_radii[ npoint - 1 ] - a_radii[ 0 ] ) 
@@ -315,57 +350,53 @@ DbgLv(1) << "BldRawD rad_inc" << rad_inc << "npoint" << npoint;
    QByteArray interpo( nbytei, '\0' );
 
    // Build a raw data set for each triple
-   char   dtype0   = 'R';
-   char   dtype1   = is_absorb ? 'A' : 'I';
-   int    ccx      = 0;
-   int    wvx      = 0;
-   int    scnbr    = 0;
-   int    scnid    = 0;
-   int    snx      = 0;
-   int    six      = 0;
-   nscnn           = scnnbrs.count();
-   int    mnscan   = nscnn;
-   int    mxscan   = 0;
-DbgLv(1) << "BldRawD szs: ccd" << ccdescs.size()
- << "wvs" << wavelns.size() << "nlambda" << nlambda;
+   char       dtype0 = 'R';
+   char       dtype1 = is_absorb ? 'A' : 'I';
+   int        scnbr  = 0;
+   int        scnid  = 0;
+   int        snx    = 0;
+   int        six    = 0;
+   nscnn             = scnnbrs.count();
+   int mnscan        = nscnn;
+   int mxscan        = 0;
+   DbgLv( 1 ) << "BldRawD szs: ccd" << ccdescs.size() << "wvs" << wavelns.size() << "nlambda" << nlambda;
 
    for ( int trx = 0; trx < ntriple; trx++ )
    {
-DbgLv(1) << "BldRawD     trx" << trx << " building scans... ccx" << ccx;
+      DbgLv( 1 ) << "BldRawD     trx" << trx << " building scans...";
       US_DataIO::RawData rdata;
       QString uuid_str  = US_Util::new_guid();
       US_Util::uuid_parse( uuid_str, (unsigned char*)rdata.rawGUID );
       // Set triple values
       rdata.type[ 0 ]   = dtype0;
       rdata.type[ 1 ]   = dtype1;
-      QString celchn    = cellchans[ ccx ];
-      rdata.cell        = celchn.section( "/", 0, 0 ).toInt();
-      rdata.channel     = celchn.section( "/", 1, 1 ).simplified()
-                          .toLatin1().data()[ 0 ];
-QString str_ch=celchn.section("/",1,1).simplified();
-QByteArray bar_ch=str_ch.toLatin1();
-char* chp_ch=bar_ch.data();
-char  chr_ch=chp_ch[0];
-DbgLv(1) << "BldRawD        channel" << rdata.channel
- << "str" << str_ch << "bar" << bar_ch << "chp" << chp_ch << "chr" << chr_ch;
-      rdata.xvalues     = a_radii;
-      npoint            = a_radii.count();
-      int ndscan        = 0;
-      int rdx           = 0;
-      int kspstep       = 1;
-      int kscx          = 0;
-      int nspstep       = 0;
-      int kscan         = 0;
-      double rpm_min    = 1e+9;
-      double rpm_max    = 1e-9;
-      double rpm_sum    = 0.0;
-      double rpm_set    = tcmetas[ 0 ].drpm;
-      double rpm_setp   = rpm_set;
-      double rpm_avg    = 0.0;
-      rdata.description = ccdescs.at( ccx );
-      QString triple    = triples[ trx ].replace( " / ", "/" );
 
-QDateTime time10=QDateTime::currentDateTime();
+      // Cell, channel and wavelength come from the triple itself, since a
+      // cell/channel may be scanned at fewer wavelengths than another
+      QString triple    = QString( triples[trx] ).replace( " / ", "/" );
+      QString schan     = triple.section( "/", 1, 1 );
+      QString celchn    = triple.section( "/", 0, 0 ) + " / " + schan;
+      int     iwavl     = triple.section( "/", 2, 2 ).toInt();
+      int     ccx       = cellchans.indexOf( celchn );
+      rdata.cell        = triple.section( "/", 0, 0 ).toInt();
+      rdata.channel     = schan.toLatin1().at( 0 );
+      rdata.description = ccdescs.at( ccx );
+
+      rdata.xvalues      = a_radii;
+      npoint             = a_radii.count();
+      int       ndscan   = 0;
+      int       kscx     = 0;
+      int       nspstep  = 0;
+      int       kscan    = 0;
+      double    rpm_min  = 1e+9;
+      double    rpm_max  = 1e-9;
+      double    rpm_sum  = 0.0;
+      double    rpm_set  = tcmetas[0].drpm;
+      double    rpm_setp = rpm_set;
+      double    rpm_avg  = 0.0;
+
+      QDateTime time10 = QDateTime::currentDateTime();
+      int       rdx    = 0;
       for ( int scx = 0; scx < nscnn; scx++ )
       {  // Set scan values
          int frec, lrec;
@@ -387,64 +418,62 @@ QDateTime time10=QDateTime::currentDateTime();
             continue;
          }
 if(scx<3 || (scx+4)>nscnn)
-DbgLv(1) << "BldRawD       trx wvx scx snx" << trx << wvx << scx << snx
- << "scnid" << scnid << "frec lrec" << frec << lrec;
+   DbgLv( 1 ) << "BldRawD       trx scx snx" << trx << scx << snx << "scnid" << scnid << "frec lrec" << frec << lrec;
 
          six               = scan_id_index( scnid );
-         rpm_set           = tcmetas[ six ].drpm;
-         rpm_setp          = rpm_set;
+         rpm_setp          = rpm_set; // Set speed of the previous scan
+         rpm_set           = tcmetas[six].drpm;
          scan.rpm          = rpm_set;
          scan.seconds      = tcmetas[ six ].time;
          scan.omega2t      = tcmetas[ six ].w2t;
          scan.temperature  = tcmetas[ six ].tempera;
-         scan.wavelength   = wavelns[ wvx ];
+         scan.wavelength   = iwavl;
          scan.delta_r      = rad_inc;
          scan.rvalues.reserve( npoint );
          scan.interpolated = interpo;
 
-         if ( scx > 0  &&  scan.rpm != r_rpms[ scx - 1 ] )
-            kspstep++;
-
-if(scx<3 || (scx+4)>nscnn)
-DbgLv(1) << "BldRawD        rpm_set rpm_setp" << rpm_set << rpm_setp;
-         if ( rpm_set != rpm_setp )
-         {  // For a new speed step, re-do speeds in the previous one
+         if ( scx < 3 || ( scx + 4 ) > nscnn )
+         {
+            DbgLv( 1 ) << "BldRawD        rpm_set rpm_setp" << rpm_set << rpm_setp;
+         }
+         if ( kscan > 0 && rpm_set != rpm_setp )
+         { // For a new speed step, re-do speeds in the previous one
             nspstep++;
-            rpm_avg           = rpm_sum / (double)kscan;
-            double rpmavr     = (double)qRound( rpm_avg );
+            rpm_avg       = rpm_sum / (double) kscan;
+            double rpmavr = (double) qRound( rpm_avg );
 
-            for ( int jsx = kscx; jsx < scx; jsx++ )
+            for ( int jsx = kscx; jsx < ndscan; jsx++ )
             {
                // Store the average over the speed step as the scan speed
-               rdata.scanData[ jsx ].rpm    = rpmavr;
+               rdata.scanData[jsx].rpm = rpmavr;
             }
 
             if ( trx == 0 )
-            {  // Save speeds at first triple
+            { // Save speeds at first triple
                a_rpms << rpm_avg;
                s_rpms << rpm_setp;
             }
 
             // Reinitialize for next speed step
-            kscx              = scx;
-            kscan             = 1;
-            rpm_sum           = 0.0;
+            kscx    = ndscan;
+            kscan   = 1;
+            rpm_sum = 0.0;
          }
          else
-         {  // Bump scan count in a speed step
+         { // Bump scan count in a speed step
             kscan++;
          }
 
          // Accumulate rpm min,max,sum
-         rpm_min           = qMin( rpm_min, scan.rpm );
-         rpm_max           = qMax( rpm_max, scan.rpm );
-         rpm_sum          += scan.rpm;
-//*DEBUG*
-if(trx==0) {
-DbgLv(1) << "BldRawD      scx" << scx << "trx" << trx
- << "seconds" << scan.seconds << "rpm" << scan.rpm << "ss" << rpm_set
- << "speed step" << kspstep << nspstep+1;
-}
+         rpm_min = qMin( rpm_min, scan.rpm );
+         rpm_max = qMax( rpm_max, scan.rpm );
+         rpm_sum += scan.rpm;
+         //*DEBUG*
+         if ( trx == 0 )
+         {
+            DbgLv( 1 ) << "BldRawD      scx" << scx << "trx" << trx << "seconds" << scan.seconds << "rpm" << scan.rpm << "ss"
+                       << rpm_set << "speed step" << nspstep + 1;
+         }
 //*DEBUG*
          if ( trx == 0 )
             r_rpms << scan.rpm;
@@ -505,14 +534,11 @@ DbgLv(1) << "BldRawD     trx" << trx << " saving allData... ndscan" << ndscan;
                           .arg( ntriple ).arg( trx + 1 );
       emit status_text( stat_text );
 
-      wvx++;
+      QString nxtrip = ( trx + 1 < ntriple ) ? QString( triples[trx + 1] ).replace( " / ", "/" ) : QString();
 
-      if ( wvx >= nlambda )
-      {  // After final wavelength, reset at next cell/channel
-         ccx++;
-         wvx  = 0;
-
-         // Free up some memory if it is getting tight
+      if ( nxtrip.section( "/", 0, 1 ) != triple.section( "/", 0, 1 ) )
+      { // After the final wavelength of a cell/channel,
+         // free up some memory if it is getting tight
          int memAv = US_Memory::memory_profile();
 
          if ( memAv < low_memApc )
@@ -538,8 +564,10 @@ DbgLv(1) << "BldRawD  DONE ntriple" << ntriple << "mxscan" << mxscan
 int US_CfaData::export_auc( QVector< US_DataIO::RawData >& allData )
 {
    int nfiles        = 0;
-   if ( ! is_raw )
+   if ( !is_raw || allData.isEmpty() )
+   {
       return nfiles;
+   }
 
    int ntrips        = allData.count();
    QString ftype     = QString( allData[ 0 ].type[ 0 ] ) +
@@ -627,8 +655,10 @@ DbgLv(1) << "expA:  ii" << ii << "scannbr scanid" << scannbr << scanid
       tsobj.set_value( fkeys[ 4 ], tcmetas[ jjc ].w2t      );  // Omega2T
       tsobj.set_value( fkeys[ 5 ], tcmetas[ jjc ].tempera  );  // Temperature
       tsobj.set_value( fkeys[ 6 ], tcmetas[ jjc ].pressure );  // Pressure
-      tsobj.set_value( fkeys[ 7 ], tdmetas[ jjd ].period   );  // Period
-      tsobj.set_value( fkeys[ 8 ], tdmetas[ jjd ].jitter   );  // Jitter
+      // Period and jitter are zero in a file without DIOMeta values
+      bool hvdio = ( jjd < tdmetas.count() );
+      tsobj.set_value( fkeys[7], hvdio ? tdmetas[jjd].period : 0.0 );
+      tsobj.set_value( fkeys[8], hvdio ? tdmetas[jjd].jitter : 0.0 );
 
       // Write the scan record
       tsobj.flush_record();
@@ -698,6 +728,23 @@ void US_CfaData::scan_cfafile( const QString dbpath, const int sctp )
    tradius.clear();
    tsampls.clear();
    twvlnss.clear();
+
+   // Summaries start empty, so a file that cannot be used yields no triples
+   cellchans.clear();
+   ccdescs.clear();
+   triples.clear();
+   trnodes.clear();
+   wavelns.clear();
+   scanids.clear();
+   scnnbrs.clear();
+   ntriple = 0;
+   ncelchn = 0;
+   nlambda = 0;
+
+   if ( dbpath.isEmpty() )
+   {
+      return;
+   }
 QDateTime time00=QDateTime::currentDateTime();
 
    dbcfa           = QSqlDatabase::addDatabase( "QSQLITE" );
@@ -836,6 +883,11 @@ DbgLv(1) << "CfDa:scn: ii" << ii << "dbtab" << dbtab << "rows" << rows
 
       if ( dbtab == "Scans" )
       {
+         if ( tsmetas.isEmpty() )
+         {
+            continue; // No scans of the requested type
+         }
+
          QString tripl = tsmetas[ 0 ].triple;
 DbgLv(1) << "CfDa:scn: ii" << ii << "  triple" << tripl;
          int lsc       = 0;
@@ -843,10 +895,13 @@ DbgLv(1) << "CfDa:scn: ii" << ii << "  triple" << tripl;
          for ( int jj = 0; jj < tsmetas.count(); jj++ )
             lsc           = qMax( lsc, tsmetas[ jj ].scanNbr );
 
-         int snx       = tscans.count() == 0 ?
-                         scan_nbr_index( tripl,   1 ) :
-                         scan_nbr_index( tripl, lsc );
-DbgLv(1) << "CfDa:scn: ii" << ii << "  snx lsc" << snx << lsc;
+         int snx = tscans.count() == 0 ? scan_nbr_index( tripl, 1 ) : scan_nbr_index( tripl, lsc );
+         DbgLv( 1 ) << "CfDa:scn: ii" << ii << "  snx lsc" << snx << lsc;
+         if ( snx < 0 )
+         {
+            continue;
+         }
+
          int frec      = tsmetas[ snx ].firstRec;
          int lrec      = tsmetas[ snx ].lastRec;
 
@@ -1052,14 +1107,17 @@ DbgLv(1) << "CfDa:scn: TIMEMS total scan " << time00.msecsTo(time20);
 
    // Now build arrays that summarize the contents of the DB
 
-   cellchans .clear();
-   ccdescs   .clear();
-   triples   .clear();
-   trnodes   .clear();
-   wavelns   .clear();
-   scanids   .clear();
-   scnnbrs   .clear();
    int ndups     = 0;
+
+   // Scans, speeds and radius coefficients are needed to build any data
+   // and a radius grid needs at least two pixels
+   if ( tsmetas.isEmpty() || tcmetas.isEmpty() || tinstrs.isEmpty() || tradius.isEmpty() || tinstrs[0].npixel < 2 )
+   {
+      qDebug() << "CFA file" << dbpath
+               << "lacks ScanMeta, CFAMeta,"
+                  " Instrument or Radius values";
+      return;
+   }
 
    for ( int ii = 0; ii < tsmetas.count(); ii++ )
    {  // Use ScanMeta data to get cell/channel, triple, lambda lists
@@ -1208,6 +1266,10 @@ for(int jj=0;jj<scanids.count();jj++)
  DbgLv(1) << "CfDA:scn:  scanid" << jj+1 << ":" << scanids[jj];
 for(int jj=0;jj<scnnbrs.count();jj++)
  DbgLv(1) << "CfDA:scn:  scannbr" << jj+1 << ":" << scnnbrs[jj];
+if ( npoint < 3 )
+{
+   return; // The radius statistics below read three points
+}
 int lpnt=npoint-1;
 double rrng=(double)lpnt;
 double ravg=(r_radii[lpnt]-r_radii[0])/rrng;
@@ -1369,8 +1431,11 @@ QString US_CfaData::runDetails( void )
 
    else
    {
-      msg += tr( " using files from \"%1\"\n" ) .arg( fnames[ 0 ] );
-      msg += tr( "               to \"%1\".\n" ).arg( fnames[ nfile - 1 ] );
+      if ( !fnames.isEmpty() )
+      { // Name the file range only when files are loaded
+         msg += tr( " using files from \"%1\"\n" ).arg( fnames.first() );
+         msg += tr( "               to \"%1\".\n" ).arg( fnames.last() );
+      }
       msg += tr( "\nData Summary.\n" );
       msg += tr( "    AUC Files Count:          %1\n" ).arg( nfile );
    }
@@ -1476,26 +1541,19 @@ QString US_CfaData::runDetails( void )
                 .arg( tcmetas[ lcm ].w2t );
       msg += tr( "  Table Name:  'DIOMeta'\n" );
       msg += tr( "    Count:                    %1\n" ).arg( kdmeta );
-      msg += tr( "    First ScanID:             %1\n" )
-                .arg( tdmetas[   0 ].scanId );
-      msg += tr( "    Last ScanID:              %1\n" )
-                .arg( tdmetas[ ldm ].scanId );
-      msg += tr( "    First RPM:                %1\n" )
-                .arg( tdmetas[   0 ].rpm );
-      msg += tr( "    Last RPM:                 %1\n" )
-                .arg( tdmetas[ ldm ].rpm );
-      msg += tr( "    First Count:              %1\n" )
-                .arg( tdmetas[   0 ].count );
-      msg += tr( "    Last Count:               %1\n" )
-                .arg( tdmetas[ ldm ].count );
-      msg += tr( "    First Period:             %1\n" )
-                .arg( tdmetas[   0 ].period );
-      msg += tr( "    Last Period:              %1\n" )
-                .arg( tdmetas[ ldm ].period );
-      msg += tr( "    First Jitter:             %1\n" )
-                .arg( tdmetas[   0 ].jitter );
-      msg += tr( "    Last Jitter:              %1\n" )
-                .arg( tdmetas[ ldm ].jitter );
+      if ( !tdmetas.isEmpty() )
+      { // Not every file has DIOMeta rows
+         msg += tr( "    First ScanID:             %1\n" ).arg( tdmetas[0].scanId );
+         msg += tr( "    Last ScanID:              %1\n" ).arg( tdmetas[ldm].scanId );
+         msg += tr( "    First RPM:                %1\n" ).arg( tdmetas[0].rpm );
+         msg += tr( "    Last RPM:                 %1\n" ).arg( tdmetas[ldm].rpm );
+         msg += tr( "    First Count:              %1\n" ).arg( tdmetas[0].count );
+         msg += tr( "    Last Count:               %1\n" ).arg( tdmetas[ldm].count );
+         msg += tr( "    First Period:             %1\n" ).arg( tdmetas[0].period );
+         msg += tr( "    Last Period:              %1\n" ).arg( tdmetas[ldm].period );
+         msg += tr( "    First Jitter:             %1\n" ).arg( tdmetas[0].jitter );
+         msg += tr( "    Last Jitter:              %1\n" ).arg( tdmetas[ldm].jitter );
+      }
       msg += tr( "  Table Name:  'Angles'\n" );
       msg += tr( "    Count:                    %1\n" ).arg( kangle );
       msg += tr( "    First Cell:               %1\n" )
@@ -1571,18 +1629,17 @@ QString US_CfaData::runDetails( void )
                + "   ( " + tsmetas[ 0 ].triple + " )\n";
       msg += tr( "    Total Table Rows:         %1\n" )
                 .arg( totals[ "Scans" ] );
-      msg += tr( "    First ScanID:             %1\n" )
-                .arg( tscans [   0 ].scanId );
-      msg += tr( "    Last ScanID:              %1\n" )
-                .arg( tscans [ lsc ].scanId );
-      msg += tr( "    First Intensity:          %1\n" )
-                .arg( tscans [   0 ].intensity );
-      msg += tr( "    Last Intensity:           %1\n" )
-                .arg( tscans [ lsc ].intensity );
-      msg += tr( "    First Int.Std.Dev.:       %1\n" )
-                .arg( tscans [   0 ].stdd );
-      msg += tr( "    Last Int.Std.Dev.:        %1\n" )
-                .arg( tscans [ lsc ].stdd );
+
+      if ( kscans > 0 )
+      { // Building raw data frees these values when memory is low
+         msg += tr( "    First ScanID:             %1\n" ).arg( tscans[0].scanId );
+         msg += tr( "    Last ScanID:              %1\n" ).arg( tscans[lsc].scanId );
+         msg += tr( "    First Intensity:          %1\n" ).arg( tscans[0].intensity );
+         msg += tr( "    Last Intensity:           %1\n" ).arg( tscans[lsc].intensity );
+         msg += tr( "    First Int.Std.Dev.:       %1\n" ).arg( tscans[0].stdd );
+         msg += tr( "    Last Int.Std.Dev.:        %1\n" ).arg( tscans[lsc].stdd );
+      }
+
       msg += tr( "  Table Name:  'WavelengthScan'\n" );
       msg += tr( "    Count:                    %1\n" ).arg( kwvlss );
 
@@ -1618,7 +1675,7 @@ QString US_CfaData::runDetails( void )
       }
    }  // END: input is raw CFA DB
 
-   else
+   else if ( !triples.isEmpty() )
    {  // Input is AUC files
       QDir tdir( cur_dir, "*", QDir::Name,
                  QDir::Files | QDir::Readable );

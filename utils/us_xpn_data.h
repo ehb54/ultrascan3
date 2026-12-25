@@ -284,8 +284,10 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       //! \brief Load XPN internal variables from loaded rawDatas
       //! \param allData Vector of loaded rawDatas
       //! \param ifpaths List of auc file paths
-      void    load_auc      ( QVector< US_DataIO::RawData >&,
-                              const QStringList );
+      //! \returns       False, with nothing changed, when there are no
+      //!                datasets, fewer paths than datasets, or a dataset
+      //!                with no scans; the reason goes to status_text
+      bool        load_auc( QVector<US_DataIO::RawData>&, const QStringList );
 
       //! \brief Return lambda values for raw original
       //! \param wls     Output lambdas vector for the imported data
@@ -318,6 +320,11 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       int     rebuild_rawData ( QVector< US_DataIO::RawData >& );
 
       //! \brief Export to openAUC
+      //!
+      //! Each file is named by its own data type.  An existing time state is
+      //! kept when the data were loaded from files, since the scans alone
+      //! cannot restore its second-by-second records.  Under a new run ID it is
+      //! copied from the directory the data were loaded from.
       //! \param allData Input vector of rawDatas built from XPN data
       //! \returns       Number of files actually written.  A triple the writer
       //!                rejects is not counted;  export_error() describes it.
@@ -469,6 +476,14 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       QString   runID;               //!< Run ID
       QString   runType;             //!< Run Type (usually "RI")
       QStringList exp_errors;        //!< Triples the last export could not write
+
+      //! \brief The file name, without a directory, of each exported dataset
+      QStringList               export_names( const QVector<US_DataIO::RawData>& ) const;
+
+      //! \brief Keep the time state that loaded data came with
+      //! \param tspath  Path of the time state the export is to write
+      //! \returns       Number of files copied, or -1 if there is none to keep
+      int                       keep_time_state( const QString& tspath ) const;
 
    private slots:
 
