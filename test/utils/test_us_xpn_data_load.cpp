@@ -774,6 +774,41 @@ TEST_F( XpnExportLoadedAucTest, AnExistingTimeStateIsKept )
    }
 }
 
+// Exported under a new run ID, the run keeps the time state it was loaded with.
+TEST_F( XpnExportLoadedAucTest, AChangedRunIdCopiesTheLoadedTimeState )
+{
+   loadOneTriple();
+   const QString loaded = caseWorkRoot() + "/source/xpn-run/";
+   ASSERT_TRUE( QDir().mkpath( loaded ) );
+   ASSERT_TRUE( xpn.load_auc( data, QStringList( loaded + "xpn-run.RI.1.A.280.auc" ) ) );
+   for ( const QString& type : { QString( "tmst" ), QString( "xml" ) } )
+   {
+      QFile file( loaded + "xpn-run.time_state." + type );
+      ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
+      ASSERT_GT( file.write( "loaded " + type.toLatin1() ), 0 );
+   }
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      const QString runID     = automated ? "renamed-auto" : "renamed";
+      bool          tmstampOK = false;
+      xpn.set_run_values( runID, "RI" );
+
+      // The .auc file and both time state files are written and counted
+      EXPECT_EQ( automated ? xpn.export_auc_auto( data, tmstampOK ) : xpn.export_auc( data ), 3 );
+
+      const QString base = US_Settings::importDir() + "/" + runID + "/" + runID;
+      EXPECT_TRUE( QFile::exists( base + ".RI.1.A.280.auc" ) );
+      for ( const QString& type : { QString( "tmst" ), QString( "xml" ) } )
+      {
+         QFile file( base + ".time_state." + type );
+         ASSERT_TRUE( file.open( QIODevice::ReadOnly ) ) << qPrintable( file.fileName() );
+         EXPECT_EQ( file.readAll(), "loaded " + type.toLatin1() );
+      }
+   }
+}
+
 // System Status rows describe the database run they were read with.
 TEST_F( XpnExportLoadedAucTest, ALoadOrAClearDropsTheStatusRowsOfTheRunBefore )
 {

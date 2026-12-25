@@ -1431,8 +1431,11 @@ QString US_CfaData::runDetails( void )
 
    else
    {
-      msg += tr( " using files from \"%1\"\n" ) .arg( fnames[ 0 ] );
-      msg += tr( "               to \"%1\".\n" ).arg( fnames[ nfile - 1 ] );
+      if ( !fnames.isEmpty() )
+      { // Name the file range only when files are loaded
+         msg += tr( " using files from \"%1\"\n" ).arg( fnames.first() );
+         msg += tr( "               to \"%1\".\n" ).arg( fnames.last() );
+      }
       msg += tr( "\nData Summary.\n" );
       msg += tr( "    AUC Files Count:          %1\n" ).arg( nfile );
    }
@@ -1538,26 +1541,19 @@ QString US_CfaData::runDetails( void )
                 .arg( tcmetas[ lcm ].w2t );
       msg += tr( "  Table Name:  'DIOMeta'\n" );
       msg += tr( "    Count:                    %1\n" ).arg( kdmeta );
-      msg += tr( "    First ScanID:             %1\n" )
-                .arg( tdmetas[   0 ].scanId );
-      msg += tr( "    Last ScanID:              %1\n" )
-                .arg( tdmetas[ ldm ].scanId );
-      msg += tr( "    First RPM:                %1\n" )
-                .arg( tdmetas[   0 ].rpm );
-      msg += tr( "    Last RPM:                 %1\n" )
-                .arg( tdmetas[ ldm ].rpm );
-      msg += tr( "    First Count:              %1\n" )
-                .arg( tdmetas[   0 ].count );
-      msg += tr( "    Last Count:               %1\n" )
-                .arg( tdmetas[ ldm ].count );
-      msg += tr( "    First Period:             %1\n" )
-                .arg( tdmetas[   0 ].period );
-      msg += tr( "    Last Period:              %1\n" )
-                .arg( tdmetas[ ldm ].period );
-      msg += tr( "    First Jitter:             %1\n" )
-                .arg( tdmetas[   0 ].jitter );
-      msg += tr( "    Last Jitter:              %1\n" )
-                .arg( tdmetas[ ldm ].jitter );
+      if ( !tdmetas.isEmpty() )
+      { // Not every file has DIOMeta rows
+         msg += tr( "    First ScanID:             %1\n" ).arg( tdmetas[0].scanId );
+         msg += tr( "    Last ScanID:              %1\n" ).arg( tdmetas[ldm].scanId );
+         msg += tr( "    First RPM:                %1\n" ).arg( tdmetas[0].rpm );
+         msg += tr( "    Last RPM:                 %1\n" ).arg( tdmetas[ldm].rpm );
+         msg += tr( "    First Count:              %1\n" ).arg( tdmetas[0].count );
+         msg += tr( "    Last Count:               %1\n" ).arg( tdmetas[ldm].count );
+         msg += tr( "    First Period:             %1\n" ).arg( tdmetas[0].period );
+         msg += tr( "    Last Period:              %1\n" ).arg( tdmetas[ldm].period );
+         msg += tr( "    First Jitter:             %1\n" ).arg( tdmetas[0].jitter );
+         msg += tr( "    Last Jitter:              %1\n" ).arg( tdmetas[ldm].jitter );
+      }
       msg += tr( "  Table Name:  'Angles'\n" );
       msg += tr( "    Count:                    %1\n" ).arg( kangle );
       msg += tr( "    First Cell:               %1\n" )
@@ -1679,7 +1675,7 @@ QString US_CfaData::runDetails( void )
       }
    }  // END: input is raw CFA DB
 
-   else
+   else if ( !triples.isEmpty() )
    {  // Input is AUC files
       QDir tdir( cur_dir, "*", QDir::Name,
                  QDir::Files | QDir::Readable );
