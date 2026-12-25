@@ -7,6 +7,8 @@
 #include "us_time_state.h"
 #include "us_simparms.h"
 
+#include <QRegularExpression>
+
 // Hold data read in and selected from a raw XPN data directory
 US_XpnData::US_XpnData( ) {
    // clear() maps the counts, so every count it maps is set first
@@ -1923,7 +1925,9 @@ DbgLv(1) << "XpDa:LdMw: cur_dir" << cur_dir;
    cellchans  .clear();
    ccdescs    .clear();
    triples    .clear();
-   trnodes.clear(); // Export names files from triples when empty
+   trnodes.clear(); // The nodes of a database run do not describe loaded files
+   tSydata.clear(); // Nor do its System Status rows and time offset
+   etimoff = 0;
    fnames     .clear();
 
    for ( int trx = 0; trx < nfile; trx++ )
@@ -2036,6 +2040,8 @@ void US_XpnData::clear()
    tFsdata    .clear();
    tIsdata    .clear();
    tWsdata    .clear();
+   tSydata.clear();
+   etimoff = 0;
 
    fpaths     .clear();
    fnames     .clear();
@@ -2201,7 +2207,7 @@ QDateTime time10=QDateTime::currentDateTime();
             scan.nz_stddev    = false;
             int npoint        = csdrec.rads->count();
             int nbytei        = ( npoint + 7 ) / 8;
-            QByteArray interpo( nbytei, '\xff' ); // every reading is flagged
+            QByteArray interpo( nbytei, '\0' ); // no reading is flagged as interpolated
             scan.interpolated = interpo;
 
 if(scx<3 || (scx+4)>nscnn)
@@ -2316,9 +2322,9 @@ time10=QDateTime::currentDateTime();
    const int low_memApc = 20;
    npoint          = a_radii.count();
 
-   // Set up the interpolated byte array (all one bits)
+   // Set up the interpolated byte array: no reading is flagged as interpolated
    int    nbytei   = ( npoint + 7 ) / 8;
-   QByteArray interpo( nbytei, '\xff' ); // every reading is flagged
+   QByteArray interpo( nbytei, '\0' );
 
    // Rebuild the raw data set for each triple
    int    ccx      = 0;
@@ -2511,6 +2517,35 @@ DbgLv(1) << "rBldRawD   timi1" << timi1 << "timi2" << timi2
    return ntriple;
 }
 
+// Name the exported file of each dataset
+QStringList US_XpnData::export_names( const QVector<US_DataIO::RawData>& allData ) const
+{
+   static const QRegularExpression node_rx( "^[0-9]+\\.[A-Z]\\.[0-9]+[a-z]*$" );
+   const bool                      have_nodes = ( trnodes.count() == allData.count() );
+   const bool                      have_files = ( fnames.count() == allData.count() );
+   QStringList                     names;
+
+   for ( int ii = 0; ii < allData.count(); ii++ )
+   {
+      const US_DataIO::RawData& rdata = allData[ii];
+      // The cell, channel and wavelength come from the run that was built or,
+      // for loaded data, from the name of the file it was loaded from
+      QString                   node  = have_nodes ? trnodes[ii] : QString();
+      if ( !have_nodes && have_files )
+      {
+         node = fnames[ii].section( ".", -4, -2 );
+      }
+      if ( !have_nodes && !node_rx.match( node ).hasMatch() )
+      {
+         const double wavelength = rdata.scanData.isEmpty() ? 0.0 : rdata.scanData[0].wavelength;
+         node = QString( "%1.%2.%3" ).arg( rdata.cell ).arg( QChar( rdata.channel ) ).arg( qRound( wavelength ) );
+      }
+      names << runID + "." + QString::fromLatin1( rdata.type, 2 ) + "." + node + ".auc";
+   }
+
+   return names;
+}
+
 // Export RawData to openAUC (.auc) and TMST (.tmst) files
 int US_XpnData::export_auc( QVector< US_DataIO::RawData >& allData )
 {
@@ -2523,12 +2558,13 @@ int US_XpnData::export_auc( QVector< US_DataIO::RawData >& allData )
 
    double ss_reso     = US_Settings::speedResolution();
    int ntrips        = allData.count();
-   QString ftype     = QString( allData[ 0 ].type[ 0 ] ) +
-                       QString( allData[ 0 ].type[ 1 ] );
-   QString fbase     = runID + "." + ftype + ".";
+   if ( ntrips < 1 )
+   {
+      return nfiles;
+   }
+   const QStringList names     = export_names( allData );
    QString cur_dir   = US_Settings::importDir() + "/" + runID + "/";
-DbgLv(1) << "expA: ntrips ftype fbase" << ntrips << ftype << fbase
- << "cur_dir" << cur_dir;
+   DbgLv( 1 ) << "expA: ntrips" << ntrips << "cur_dir" << cur_dir;
    QDir dir;
    if ( ! dir.exists( cur_dir ) )
    {
@@ -2545,32 +2581,10 @@ DbgLv(1) << "expA: ntrips ftype fbase" << ntrips << ftype << fbase
    // Output AUC files and find first dataset with maximum scans
    int mxscans       = 0;
    int iiuse         = 0;
-DbgLv(1) << "expA: ktrips" << triples.count() << "ktnodes" << trnodes.count();
-   if ( trnodes.count() == 0  &&  ntrips > 0 )
-   {
-      for ( int ii = 0; ii < ntrips; ii++ )
-      {
-         QString tripl = triples[ ii ];
-         QString tnode = tripl.replace( " / ", "." );
-         trnodes << tnode;
-      }
-DbgLv(1) << "expA: ntrips" << ntrips << "ktnodes" << trnodes.count();
-   }
-
    for ( int ii = 0; ii < ntrips; ii++ )
    {  // Create a file for each triple
       US_DataIO::RawData* rdata = &allData[ ii ];
-#if 0
-      QString trnode    = QString::number( rdata->cell ) + "." +
-                          QString( rdata->channel ) + "." +
-                          QString::asprintf( "%03d",
-                                qRound( rdata->scanData[ 0 ].wavelength ) );
-#endif
-      QString trnode    = trnodes[ ii ];
-//DbgLv(1) << "expA: ii" << ii << "triples[ii]" << triples[ii]
-// << "trnodes[ii]" << trnodes[ii] << "trnode" << trnode;
-DbgLv(1) << "expA: ii" << ii << "trnodes[ii]" << trnodes[ii] << "trnode" << trnode;
-      QString fname     = fbase + trnode + ".auc";
+      QString             fname     = names[ii];
       QString fpath     = cur_dir + fname;
 
       int wstat         = US_DataIO::writeRawData( fpath, *rdata );
@@ -2750,6 +2764,13 @@ if ( ntimes > 0 && ntssda > 0 )
    DbgLv( 1 ) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
 }
 //*DEBUG*
+
+// The time state of loaded data can only be made from its scans.  One that
+// exists came from the System Status rows and holds more, so it is kept.
+if ( !is_raw && ntssda == 0 && QFile::exists( tspath ) )
+{
+   return nfiles;
+}
 
    tsobj.open_write_data( tspath );      // Initialize TMST creation
 
@@ -2965,12 +2986,13 @@ int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& t
 
    double ss_reso     = US_Settings::speedResolution();
    int ntrips        = allData.count();
-   QString ftype     = QString( allData[ 0 ].type[ 0 ] ) +
-                       QString( allData[ 0 ].type[ 1 ] );
-   QString fbase     = runID + "." + ftype + ".";
+   if ( ntrips < 1 )
+   {
+      return nfiles;
+   }
+   const QStringList names     = export_names( allData );
    QString cur_dir   = US_Settings::importDir() + "/" + runID + "/";
-DbgLv(1) << "expA: ntrips ftype fbase" << ntrips << ftype << fbase
- << "cur_dir" << cur_dir;
+   DbgLv( 1 ) << "expA: ntrips" << ntrips << "cur_dir" << cur_dir;
    QDir dir;
    if ( ! dir.exists( cur_dir ) )
    {
@@ -2987,32 +3009,10 @@ DbgLv(1) << "expA: ntrips ftype fbase" << ntrips << ftype << fbase
    // Output AUC files and find first dataset with maximum scans
    int mxscans       = 0;
    int iiuse         = 0;
-DbgLv(1) << "expA: ktrips" << triples.count() << "ktnodes" << trnodes.count();
-   if ( trnodes.count() == 0  &&  ntrips > 0 )
-   {
-      for ( int ii = 0; ii < ntrips; ii++ )
-      {
-         QString tripl = triples[ ii ];
-         QString tnode = tripl.replace( " / ", "." );
-         trnodes << tnode;
-      }
-DbgLv(1) << "expA: ntrips" << ntrips << "ktnodes" << trnodes.count();
-   }
-
    for ( int ii = 0; ii < ntrips; ii++ )
    {  // Create a file for each triple
       US_DataIO::RawData* rdata = &allData[ ii ];
-#if 0
-      QString trnode    = QString::number( rdata->cell ) + "." +
-                          QString( rdata->channel ) + "." +
-                          QString::asprintf( "%03d",
-                                qRound( rdata->scanData[ 0 ].wavelength ) );
-#endif
-      QString trnode    = trnodes[ ii ];
-//DbgLv(1) << "expA: ii" << ii << "triples[ii]" << triples[ii]
-// << "trnodes[ii]" << trnodes[ii] << "trnode" << trnode;
-DbgLv(1) << "expA: ii" << ii << "trnodes[ii]" << trnodes[ii] << "trnode" << trnode;
-      QString fname     = fbase + trnode + ".auc";
+      QString             fname     = names[ii];
       QString fpath     = cur_dir + fname;
 
       int wstat         = US_DataIO::writeRawData( fpath, *rdata );
@@ -3193,6 +3193,13 @@ if ( ntimes > 0 && ntssda > 0 )
    DbgLv( 1 ) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
 }
 //*DEBUG*
+
+// The time state of loaded data can only be made from its scans.  One that
+// exists came from the System Status rows and holds more, so it is kept.
+if ( !is_raw && ntssda == 0 && QFile::exists( tspath ) )
+{
+   return nfiles;
+}
 
    tsobj.open_write_data( tspath );      // Initialize TMST creation
 

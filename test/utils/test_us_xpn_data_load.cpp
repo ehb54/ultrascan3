@@ -20,6 +20,7 @@
 #include "us_util.h"
 #include "us_xpn_data.h"
 
+#include <QDir>
 #include <QFile>
 #include <QtMath>
 
@@ -52,6 +53,20 @@ struct InterferenceTable
       friend type                                memberOf( InterferenceTable );
 };
 
+struct SystemStatusTable
+{
+      using type = QVector<US_XpnData::tbSyData> US_XpnData::*;
+      friend type                                memberOf( SystemStatusTable );
+};
+
+struct TimeOffset
+{
+      using type = int US_XpnData::*;
+      friend type      memberOf( TimeOffset );
+};
+
+template struct GrantMember<SystemStatusTable, &US_XpnData::tSydata>;
+template struct GrantMember<TimeOffset, &US_XpnData::etimoff>;
 template struct GrantMember<AbsorbanceTable, &US_XpnData::tAsdata>;
 template struct GrantMember<InterferenceTable, &US_XpnData::tIsdata>;
 
@@ -252,7 +267,7 @@ TEST_F( XpnBuildRawDataTest, EachAbsorbanceScanCarriesItsRowsValues )
    ASSERT_NO_FATAL_FAILURE( expectReadings( built[1].scanData[1], rowBase( 2, 280, 1, 2 ) ) );
 }
 
-TEST_F( XpnBuildRawDataTest, MarksEveryReadingInterpolatedAndStoresNoDeviations )
+TEST_F( XpnBuildRawDataTest, MarksNoReadingInterpolatedAndStoresNoDeviations )
 {
    absorbanceRows( xpn ) << absorbanceRow( 1, "A", 280, 1, 1, 300, 45000.0 );
    xpn.set_run_values( "xpn-run", "RI" );
@@ -261,9 +276,46 @@ TEST_F( XpnBuildRawDataTest, MarksEveryReadingInterpolatedAndStoresNoDeviations 
 
    ASSERT_EQ( built[0].scanData.size(), 1 );
    const US_DataIO::Scan& scan = built[0].scanData[0];
-   EXPECT_EQ( scan.interpolated.toHex().toStdString(), "ff" );
+   EXPECT_EQ( scan.interpolated.toHex().toStdString(), "00" );
    EXPECT_FALSE( scan.nz_stddev );
    EXPECT_TRUE( scan.stddevs.isEmpty() );
+}
+
+// Spike detection fits a line to the neighbours that are not interpolated, so
+// it needs the readings of an imported run to count as measured.
+TEST_F( XpnBuildRawDataTest, ASpikeInABuiltScanIsFound )
+{
+   // 31 readings of 1.000 and 1.001 in turn, 0.01 cm apart, with a 5 at point 15
+   US_XpnData::tbAsData row = absorbanceRow( 1, "A", 280, 1, 1, 300, 45000.0 );
+   row.rads.clear();
+   row.vals.clear();
+   for ( int ii = 0; ii < 31; ii++ )
+   {
+      row.rads << 6.0 + 0.01 * ii;
+      row.vals << ( ii == 15 ? 5.0 : 1.0 + 0.001 * ( ii % 2 ) );
+   }
+   row.count = 31;
+
+   for ( const bool rebuild : { false, true } )
+   {
+      SCOPED_TRACE( rebuild ? "rebuilt" : "built" );
+      absorbanceRows( xpn ).clear();
+      absorbanceRows( xpn ) << row;
+      xpn.set_run_values( "xpn-run", "RI" );
+      ASSERT_EQ( xpn.build_rawData( built ), 1 );
+      if ( rebuild )
+      {
+         ASSERT_EQ( xpn.rebuild_rawData( built ), 1 );
+      }
+      ASSERT_EQ( built[0].xvalues.size(), 31 );
+      ASSERT_EQ( built[0].scanData.size(), 1 );
+      const US_DataIO::Scan& scan = built[0].scanData[0];
+
+      double                 value = 0.0;
+      EXPECT_TRUE( US_DataIO::spike_check( scan, built[0].xvalues, 15, 0, 31, &value ) );
+      EXPECT_NEAR( value, 1.0005, 0.001 );
+      EXPECT_FALSE( US_DataIO::spike_check( scan, built[0].xvalues, 5, 0, 31, &value ) );
+   }
 }
 
 TEST_F( XpnBuildRawDataTest, OrdersScansByStageThenScanNumberAndSkipsMissingOnes )
@@ -637,6 +689,119 @@ TEST_F( XpnExportLoadedAucTest, ExportAfterADatabaseBuildNamesFilesFromTheLoaded
 
    EXPECT_TRUE( QFile::exists( runDir() + "xpn-run.RI.4.B.230.auc" ) );
    EXPECT_FALSE( QFile::exists( runDir() + "xpn-run.RI.2.A.280.auc" ) );
+}
+
+// Files of different data types can hold the same cell, channel and
+// wavelength.  Each keeps its own type in its name, and none replaces another.
+TEST_F( XpnExportLoadedAucTest, EachFileIsNamedByItsOwnDataType )
+{
+   US_DataIO::RawData intensity = aucData( 1, 'A', 280.0, 1, "intensity" );
+   US_DataIO::RawData fringes   = aucData( 1, 'A', 280.0, 1, "fringes" );
+   memcpy( fringes.type, "IP", 2 );
+   const QStringList names{ "xpn-run.IP.1.A.280.auc", "xpn-run.RI.1.A.280.auc" };
+   data << fringes << intensity;
+   ASSERT_TRUE( xpn.load_auc( data, { "/data/imports/xpn-run/" + names[0], "/data/imports/xpn-run/" + names[1] } ) );
+
+   bool tmstampOK = false;
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "automated" : "by hand" );
+      QDir( runDir() ).removeRecursively();
+      EXPECT_EQ( automated ? xpn.export_auc_auto( data, tmstampOK ) : xpn.export_auc( data ), 4 );
+
+      EXPECT_EQ( QDir( runDir() ).entryList( { "*.auc" }, QDir::Files, QDir::Name ), names );
+      US_DataIO::RawData reread;
+      ASSERT_EQ( US_DataIO::readRawData( runDir() + names[0], reread ), US_DataIO::OK );
+      EXPECT_EQ( reread.description, QString( "fringes" ) );
+      ASSERT_EQ( US_DataIO::readRawData( runDir() + names[1], reread ), US_DataIO::OK );
+      EXPECT_EQ( reread.description, QString( "intensity" ) );
+   }
+}
+
+// Two wavelengths that round to 280 nm are saved as "280" and "280b"
+TEST_F( XpnExportLoadedAucTest, AWavelengthSuffixInTheFileNameIsKept )
+{
+   const QStringList names{ "xpn-run.RI.1.A.280.auc", "xpn-run.RI.1.A.280b.auc" };
+   data << aucData( 1, 'A', 279.8, 1, "first" ) << aucData( 1, 'A', 280.2, 1, "second" );
+   ASSERT_TRUE( xpn.load_auc( data, { "/data/imports/xpn-run/" + names[0], "/data/imports/xpn-run/" + names[1] } ) );
+
+   EXPECT_EQ( xpn.export_auc( data ), 4 );
+
+   EXPECT_EQ( QDir( runDir() ).entryList( { "*.auc" }, QDir::Files, QDir::Name ), names );
+}
+
+TEST_F( XpnExportLoadedAucTest, AFileNameWithoutATripleIsReplacedByTheDatas )
+{
+   data << aucData( 2, 'B', 260.0, 1, "first" );
+   ASSERT_TRUE( xpn.load_auc( data, QStringList( "/data/imports/xpn-run/copy.auc" ) ) );
+
+   EXPECT_EQ( xpn.export_auc( data ), 3 );
+
+   EXPECT_TRUE( QFile::exists( runDir() + "xpn-run.RI.2.B.260.auc" ) );
+}
+
+TEST_F( XpnExportLoadedAucTest, NoDataWritesNothing )
+{
+   bool tmstampOK = false;
+   EXPECT_EQ( xpn.export_auc( data ), 0 );
+   EXPECT_EQ( xpn.export_auc_auto( data, tmstampOK ), 0 );
+}
+
+// The time state of the run's first export has a record for every second,
+// which the scans of the loaded files cannot restore.
+TEST_F( XpnExportLoadedAucTest, AnExistingTimeStateIsKept )
+{
+   loadOneTriple();
+   ASSERT_TRUE( QDir().mkpath( runDir() ) );
+   const QStringList kept{ runDir() + "xpn-run.time_state.tmst", runDir() + "xpn-run.time_state.xml" };
+   for ( const QString& path : kept )
+   {
+      QFile file( path );
+      ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
+      ASSERT_EQ( file.write( "every second" ), 12 );
+   }
+
+   // Only the .auc file is written and counted
+   bool tmstampOK = false;
+   EXPECT_EQ( xpn.export_auc( data ), 1 );
+   EXPECT_EQ( xpn.export_auc_auto( data, tmstampOK ), 1 );
+
+   for ( const QString& path : kept )
+   {
+      QFile file( path );
+      ASSERT_TRUE( file.open( QIODevice::ReadOnly ) );
+      EXPECT_EQ( file.readAll(), QByteArray( "every second" ) ) << qPrintable( path );
+   }
+}
+
+// System Status rows describe the database run they were read with.
+TEST_F( XpnExportLoadedAucTest, ALoadOrAClearDropsTheStatusRowsOfTheRunBefore )
+{
+   for ( const bool load : { true, false } )
+   {
+      SCOPED_TRACE( load ? "load" : "clear" );
+      US_XpnData::tbSyData row;
+      row.runId    = 7;
+      row.exptime  = 5000;
+      row.stageNum = 1;
+      row.tempera  = 4.0;
+      row.speed    = 3000.0;
+      row.omgSqT   = 1.0;
+      ( xpn.*memberOf( SystemStatusTable() ) ) << row << row << row << row;
+      xpn.*memberOf( TimeOffset() ) = -120;
+
+      if ( load )
+      {
+         loadOneTriple();
+      }
+      else
+      {
+         xpn.clear();
+      }
+
+      EXPECT_TRUE( ( xpn.*memberOf( SystemStatusTable() ) ).isEmpty() );
+      EXPECT_EQ( xpn.*memberOf( TimeOffset() ), 0 );
+   }
 }
 
 // ================================================================ viewer overwrite warning
