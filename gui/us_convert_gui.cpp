@@ -9212,11 +9212,14 @@ DbgLv(1) << "DBSv:  files count" << files.size();
 
    if ( !transaction.commit( transaction_error ) )
    {
-      QString rollback_error;
-      transaction.rollback( rollback_error );
-      QMessageBox::warning( this,
-                            tr( "Problem saving experiment" ),
-                            tr( "The save could not be committed, so nothing was changed:\n" ) + transaction_error );
+      // Only a confirmed rollback says nothing was changed: the server may
+      // have committed before the connection dropped.
+      QString       rollback_error;
+      const bool    rolled_back = transaction.rollback( rollback_error );
+      const QString text        = rolled_back ? tr( "The save could not be committed, so nothing was changed:\n" )
+                                              : tr( "The save may or may not have completed. Reload the run from the "
+                                                    "database before saving it again:\n" );
+      QMessageBox::warning( this, tr( "Problem saving experiment" ), text + transaction_error );
       le_status->setText( tr( "*ERROR* Problem saving experiment." ) );
       return false;
    }

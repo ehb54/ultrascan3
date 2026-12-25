@@ -4328,7 +4328,9 @@ void US_ReporterGMP::generate_report( void )
 
       // write_gmp_report_DB stored the report, started the signatures and
       // moved the run to history in one transaction; without it, stop here.
-      if ( !report_published )
+      // A report another session stored still leaves this PDF on disk, so its
+      // location and any plot files that could not be written are shown.
+      if ( !report_published && !report_already_stored )
       {
          return;
       }
@@ -4338,10 +4340,14 @@ void US_ReporterGMP::generate_report( void )
    msgBox_a.setText( tr( "Report PDF Ready!" ) );
    msgBox_a.setInformativeText(
       tr( "Report PDF was saved at: \n%1\n\n"
-          "When this dialog is closed, the report can be re-opened by clicking \'View Generated Report\' button at the bottom."
-          "\n\n"
-          "Reviwer(s) of the current GMP report will be notified." )
+          "When this dialog is closed, the report can be re-opened by clicking \'View Generated Report\' button at the bottom." )
          .arg( filePath ) );
+
+   if ( report_published )
+   {
+      msgBox_a.setInformativeText( msgBox_a.informativeText() + "\n\n" +
+                                   tr( "Reviewer(s) of the current GMP report will be notified." ) );
+   }
 
    if ( !unsaved_plots.isEmpty() )
    {
@@ -12567,6 +12573,7 @@ void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
 void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf )
 {
    report_published        = false;
+   report_already_stored   = false;
    QString report_filepath = US_Settings::reportDir() + "/" + filename;
 
    auto    db = US_DBProvider::open();
@@ -12655,6 +12662,7 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
       }
       if ( done.reason == "report_exists" )
       {
+         report_already_stored = true;
          QMessageBox::information( this,
                                    tr( "The Program State Updated / Being Updated" ),
                                    tr( "This happened because you, or different user "

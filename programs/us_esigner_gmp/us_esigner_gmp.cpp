@@ -2881,6 +2881,7 @@ QMap<QString, QString> US_eSignaturesGMP::read_autoflowGMPReportEsign_record( QS
 {
    QMap<QString, QString> eSign_record;
    esign_read_absent = false;
+   esign_read_error.clear();
 
    std::unique_ptr<IUS_DB2> db_own; // only used when no connection was passed in
    IUS_DB2*                 db = db_in;
@@ -2892,6 +2893,7 @@ QMap<QString, QString> US_eSignaturesGMP::read_autoflowGMPReportEsign_record( QS
 
       if ( db->lastErrno() != US_DB2::OK )
       {
+         esign_read_error = db->lastError();
          QMessageBox::warning(
             this, tr( "LIMS DB Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
 
@@ -2938,6 +2940,10 @@ QMap<QString, QString> US_eSignaturesGMP::read_autoflowGMPReportEsign_record( QS
        // eSign_record[ "operatorListJson" ]  = QString( tr( "[\"Operator 1\",\"Operator 2\",\"Operator 3\"]" ));
        // eSign_record[ "reviewersListJson" ] = QString( tr( "[\"Reviewer 1\",\"Reviewer 2\",\"Reviewer 3\"]" ));
        // //END TEST ------------------------
+    }
+    else
+    {
+       esign_read_error = db->lastError();
     }
 
   return eSign_record;
@@ -3730,25 +3736,27 @@ void US_eSignaturesGMP::assignOperRevs( void )
       msg_rev.exec();
       
       if (msg_rev.clickedButton() == Accept)
-	{
-	  //Update te fileds
-	  te_operator_names -> setText( oper_list );
-	  te_reviewer_names -> setText( rev_list );
-	  te_appr_names     -> setText( appr_list );
-	  
-	  //Minimum structure JSON for logJsonUpdateTime:
-	  QString logJsonUpdateTime = compose_updated_admin_logJson( u_ID, u_fname, u_lname,
-								     old_opers, new_opers,
-								     old_revs, new_revs,
-								     old_apprs, new_apprs ) ;
-	  qDebug() << "logJsonUpdateTimeJsonObject -- "  << logJsonUpdateTime;
+      {
+         //Minimum structure JSON for logJsonUpdateTime:
+         QString logJsonUpdateTime =
+            compose_updated_admin_logJson( u_ID, u_fname, u_lname, old_opers, new_opers, old_revs, new_revs, old_apprs, new_apprs );
+         qDebug() << "logJsonUpdateTimeJsonObject -- " << logJsonUpdateTime;
 
-     if ( !reassign_with_library(
-             u_ID, operListJsonArray, revListJsonArray, apprListJsonArray, smeListJsonArray, eSignStatusJson, logJsonUpdateTime ) )
-     {
-        return;
-     }
-   }
+         if ( !reassign_with_library( u_ID,
+                                      operListJsonArray,
+                                      revListJsonArray,
+                                      apprListJsonArray,
+                                      smeListJsonArray,
+                                      eSignStatusJson,
+                                      logJsonUpdateTime ) )
+         {
+            return;
+         }
+         // Only stored lists are shown: a refused change can then be tried again.
+         te_operator_names->setText( oper_list );
+         te_reviewer_names->setText( rev_list );
+         te_appr_names->setText( appr_list );
+      }
       else
 	{
 	  qDebug() << "Canceling oper(s)/rev(s) change...";
@@ -5093,9 +5101,11 @@ QMap<QString, QString> US_eSignaturesGMP::read_esign_record_versioned( QString a
    const US_GmpResult<QByteArray> version = signing_store()->version( aID.toInt() );
    eSign_version                          = version.status == US_GmpStoreStatus::Ok ? version.value : QByteArray();
    const auto record                      = read_autoflowGMPReportEsign_record( aID );
+   eSign_version_error                    = version.status == US_GmpStoreStatus::Ok ? QString() : version.error;
    if ( record.isEmpty() && !esign_read_absent )
    {
       eSign_version.clear();
+      eSign_version_error = esign_read_error;
    }
    return record;
 }
@@ -5110,8 +5120,12 @@ bool US_eSignaturesGMP::reassign_with_library( int            adminID,
 {
    if ( eSign_version.isEmpty() || logJson.isEmpty() )
    {
-      QMessageBox::warning(
-         this, tr( "Assignment unavailable" ), tr( "Could not verify the signature record or audit history. Reload the run." ) );
+      QString text = tr( "Could not verify the signature record or audit history. Reload the run." );
+      if ( eSign_version.isEmpty() && !eSign_version_error.isEmpty() )
+      {
+         text += "\n\n" + eSign_version_error;
+      }
+      QMessageBox::warning( this, tr( "Assignment unavailable" ), text );
       return false;
    }
    auto db = US_DBProvider::open( this );

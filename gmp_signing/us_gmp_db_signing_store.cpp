@@ -174,29 +174,6 @@ QByteArray fileSha256( const QString& path, bool& ok )
    return hash.result().toHex();
 }
 
-//! A procedure's status row; anything but 0 is a failure.
-bool procedure( IUS_DB2& db, const QStringList& call, QString& error )
-{
-   const int status = db.statusQuery( call );
-   if ( status != IUS_DB2::OK )
-   {
-      error = QString( "%1 returned %2: %3" ).arg( call.value( 0 ) ).arg( status ).arg( db.lastError() );
-      return false;
-   }
-   return true;
-}
-
-bool upload( IUS_DB2& db, const QString& path, const char* name, int id, QString& error )
-{
-   const int status = db.writeBlobToDB( path, name, id );
-   if ( status != IUS_DB2::OK )
-   {
-      error = QString( "%1 returned %2: %3" ).arg( name ).arg( status ).arg( db.lastError() );
-      return false;
-   }
-   return true;
-}
-
 bool download( IUS_DB2& db, const QString& path, const char* name, int id, QString& error )
 {
    const int status = db.readBlobFromDB( path, name, id );
