@@ -541,7 +541,7 @@ US_DataIO::EditedData makeEdited( std::mt19937& rng, bool simulated )
    const int                              speeds[] = { 20000, 40000, 50000, 60000 };
    const int                              rpm      = speeds[speedx( rng )];
    const double                           w2       = sq( rpm * M_PI / 30.0 );
-   US_DataIO::EditedData                  e;
+   US_DataIO::EditedData                  e{};
    e.runID       = "simrun";
    e.editID      = "1";
    e.dataType    = "RA";
@@ -1086,6 +1086,7 @@ TEST_F( TestUSModelSimulation, OneRunAtATime )
    US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
    US_Buffer          buffer;
    US_ModelSimulation sim;
+   EXPECT_FALSE( sim.running() );
 
    US_Model           empty = model;
    empty.components.clear();
@@ -1109,27 +1110,12 @@ TEST_F( TestUSModelSimulation, OneRunAtATime )
    EXPECT_NE( dumpData( data ), dumpData( grid ) );
    EXPECT_TRUE( sim.simulate( model, simparams, other, buffer, 0 ) );
    EXPECT_NE( dumpData( other ), dumpData( grid ) );
-}
 
-// Without a time state file, an earlier run's speed profile is not kept: the
-// parameters hold the profile new parameters start with
-TEST_F( TestUSModelSimulation, PrepareWithoutTimeStateDropsAnEarlierSpeedProfile )
-{
-   QTemporaryDir root;
-   US_Settings::set_workBaseDir( root.path() );
-   std::mt19937            rng( 23 );
-   US_DataIO::EditedData   edata = makeEdited( rng, false );
-   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
-   US_Model                model = manyComponents( 2 );
-   US_SimulationParameters fresh;
-   US_DataIO::RawData      grid;
-   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", fresh, grid );
-
-   US_SimulationParameters reused;
-   reused.sim_speed_prof.resize( 3 );
-   reused.sim_speed_prof[0].rotorspeed = 12345;
-   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", reused, grid );
-   EXPECT_EQ( dumpParms( reused, root.path() ), dumpParms( fresh, root.path() ) );
+   // Once finished, a refused run can be started again and gives the same result
+   US_DataIO::RawData again = grid;
+   ASSERT_TRUE( sim.start( model, simparams, again, buffer, 2 ) );
+   ASSERT_TRUE( done.wait( 300000 ) );
+   EXPECT_EQ( dumpData( again ), dumpData( data ) );
 }
 
 // The worker threads stop and are deleted once their results are added.
@@ -1245,6 +1231,14 @@ TEST_F( TestUSModelSimulation, ARunWithoutATimeStateDropsAnEarlierProfile )
    US_ModelSimulation::prepare(
       nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, root.path() + "/none.tmst", simparams, grid );
    EXPECT_EQ( simparams.tsobj, nullptr );
+
+   // The parameters are those a fresh run without a time state gets: the
+   //  earlier run's speed profile is not kept
+   US_SimulationParameters fresh;
+   US_DataIO::RawData      freshGrid;
+   US_ModelSimulation::prepare(
+      nullptr, -1, edata, manyComponents( 1 ), adv, false, {}, root.path() + "/none.tmst", fresh, freshGrid );
+   EXPECT_EQ( dumpParms( simparams, root.path() ), dumpParms( fresh, root.path() ) );
 }
 
 // Association rules and a co-sedimenting solute name components by their
@@ -1264,44 +1258,6 @@ TEST_F( TestUSModelSimulation, ModelsWithAssociationsOrACoSedimentingSoluteUseOn
    cosedimenting.coSedSolute = 0;
    EXPECT_EQ( US_ModelSimulation::threadCount( cosedimenting ), 1 );
    US_Settings::set_threads( savedThreads );
-}
-
-// A second start() while the first run's workers still write their
-// results would free what they write to; it is refused instead.
-TEST_F( TestUSModelSimulation, StartIsRefusedWhileARunIsInProgress )
-{
-   QTemporaryDir root;
-   US_Settings::set_workBaseDir( root.path() );
-   std::mt19937            rng( 19 );
-   US_DataIO::EditedData   edata = makeEdited( rng, false );
-   QMap<QString, QString>  adv{ { "simpoints", "50" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
-   const US_Model          model = manyComponents( 2 * 26 + 1 );
-   US_SimulationParameters simparams;
-   US_DataIO::RawData      grid;
-   US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/none.tmst", simparams, grid );
-
-   US_DataIO::RawData first  = grid;
-   US_DataIO::RawData second = grid;
-   US_Model           m      = model;
-   US_Buffer          buffer;
-   US_ModelSimulation sim;
-   QSignalSpy         done( &sim, &US_ModelSimulation::finished );
-
-   EXPECT_FALSE( sim.running() );
-   ASSERT_TRUE( sim.start( m, simparams, first, buffer, 2 ) );
-   EXPECT_TRUE( sim.running() );
-   EXPECT_FALSE( sim.start( m, simparams, second, buffer, 2 ) );
-   ASSERT_TRUE( done.wait( 300000 ) );
-   EXPECT_FALSE( sim.running() );
-   EXPECT_EQ( dumpData( second ), dumpData( grid ) ); // the refused run wrote nothing
-
-   ASSERT_TRUE( sim.start( m, simparams, second, buffer, 2 ) );
-   ASSERT_TRUE( done.wait( 300000 ) );
-   EXPECT_EQ( dumpData( second ), dumpData( first ) );
-
-   US_Model empty = model;
-   empty.components.clear();
-   EXPECT_FALSE( sim.start( empty, simparams, second, buffer, 2 ) );
 }
 
 // The solvers process events, so a second run can be asked for from inside

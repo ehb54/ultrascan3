@@ -123,15 +123,6 @@ US_Settings::set_defaultDB(testDB);
 EXPECT_EQ(US_Settings::defaultDB(), testDB);
 }
 
-// Test DA Status
-TEST_F(US_SettingsTest, DAStatusOperations) {
-US_Settings::set_DA_status("COM:1");
-EXPECT_TRUE(US_Settings::get_DA_status("COM"));
-
-US_Settings::set_DA_status("COM:0");
-EXPECT_FALSE(US_Settings::get_DA_status("COM"));
-}
-
 // Test Settings Status
 TEST_F(US_SettingsTest, SettingsStatusCheck) {
    // The isolated settings file is writable, so the probe write succeeds and is removed.

@@ -40,3 +40,17 @@ TEST( US_RunProtocolDefaults, ResetCopiesInitializedControlFlags )
    EXPECT_FALSE( reset.rpSpeed.spin_down );
    EXPECT_FALSE( reset.rpSpeed.radial_calib );
 }
+
+TEST( US_RunProtocolTime, DayHourMinuteSecondListConvertsToTotalSeconds )
+{
+   // 1 d 02:03:04 = 86400 + 7200 + 180 + 4 s.
+   QList<int> dhms{ 1, 2, 3, 4 };
+   double     seconds = -1.0;
+   US_RunProtocol::timeFromList( seconds, dhms );
+   EXPECT_DOUBLE_EQ( 93784.0, seconds );
+
+   // Two days alone isolates the day factor: 2 * 86400 s.
+   dhms = { 2, 0, 0, 0 };
+   US_RunProtocol::timeFromList( seconds, dhms );
+   EXPECT_DOUBLE_EQ( 172800.0, seconds );
+}

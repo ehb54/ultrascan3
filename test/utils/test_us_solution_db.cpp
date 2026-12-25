@@ -330,6 +330,40 @@ TEST_F( SolutionDb, ReadWithoutAStoredProfileHasNoExtinction )
    EXPECT_TRUE( solution.analyteInfo.isEmpty() );
 }
 
+TEST_F( SolutionDb, ReadKeepsEachAnalyteWithItsStoredAmount )
+{
+   {
+      InSequence sequence;
+      expectSolutionRow();
+      expectSolutionBufferRow();
+      expectBufferRead();
+      expectAnalyteRows( { kAnalyteGuid } );
+      // US_Analyte::load for analyte 12, a protein with no stored profile. Its debug
+      // line reads the status a second time.
+      EXPECT_CALL( db, query( args( { "get_analyteID", kAnalyteGuid } ) ) );
+      EXPECT_CALL( db, lastErrno() ).Times( AtLeast( 1 ) ).WillRepeatedly( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "12" ) ) );
+      EXPECT_CALL( db, query( args( { "get_analyte_info", "12" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).Times( AtLeast( 1 ) ).WillRepeatedly( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( "Protein" ) ) );
+      EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "" ) ) );
+      EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( "0.72" ) ) );
+      EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( "Analyte A" ) ) );
+      EXPECT_CALL( db, value( 6 ) ).WillOnce( Return( QVariant( "50000" ) ) );
+      EXPECT_CALL( db, query( args( { "get_eprofile", "12", "Analyte" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, query( args( { "get_eprofile", "7", "Sample" } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+   }
+   ASSERT_EQ( IUS_DB2::OK, solution.readFromDB( 7, &db ) );
+   ASSERT_EQ( 1, solution.analyteInfo.size() );
+   EXPECT_EQ( kAnalyteGuid, solution.analyteInfo[0].analyte.analyteGUID );
+   EXPECT_EQ( QString( "Analyte A" ), solution.analyteInfo[0].analyte.description );
+   EXPECT_DOUBLE_EQ( 2.5, solution.analyteInfo[0].amount );
+}
+
 // Save
 
 TEST_F( SolutionDb, SaveInsertsANewSolutionAndItsAnalytes )
@@ -460,6 +494,26 @@ TEST_F( SolutionDb, FailedAnalyteUnlinkStopsBeforeNewLinks )
       EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 55 ) );
       EXPECT_CALL( db, statusQuery( args( { "delete_solutionAnalytes", "55" } ) ) ).WillOnce( Return( IUS_DB2::DBERROR ) );
    }
+   EXPECT_EQ( IUS_DB2::DBERROR, solution.saveToDB( 11, 2, &db ) );
+}
+
+TEST_F( SolutionDb, FailedBufferLinkStopsBeforeAnalyteLinks )
+{
+   prepareToSave();
+   solution.buffer.GUID        = kBufferGuid;
+   solution.buffer.description = "Buffer A";
+   {
+      InSequence sequence;
+      EXPECT_CALL( db, query( args( { "get_bufferID", kBufferGuid } ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      expectAnalyteFound();
+      expectNoSolutionRow();
+      EXPECT_CALL( db, statusQuery( args( newSolutionArgs() ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 55 ) );
+      EXPECT_CALL( db, statusQuery( args( { "new_solutionBuffer", "55", "0", kBufferGuid } ) ) )
+         .WillOnce( Return( IUS_DB2::DBERROR ) );
+   }
+   // The strict mock fails on delete_solutionAnalytes or new_solutionAnalyte.
    EXPECT_EQ( IUS_DB2::DBERROR, solution.saveToDB( 11, 2, &db ) );
 }
 

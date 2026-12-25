@@ -26,4 +26,5 @@ Examples to extend:
 The utility writer does not own transactions; its cleanup is deliberately tested
 for nontransactional callers. No utils caller of begin/commit/rollback was found
 outside US_DB2 itself. Do not invent rollback expectations here. Actual DB
-transaction behavior remains in the separately selected live-DB tests.
+transaction behavior is covered by the integration tests kept outside this
+repository.

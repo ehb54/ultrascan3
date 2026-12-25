@@ -1113,6 +1113,71 @@ TEST_F( TestUSSolveSimCalcResiduals, TikhonovAfterNormCutKeepsColumnsAligned )
    }
 }
 
+// The s20w and D20w corrections take each solute from standard (20 C, water) to experimental space:
+//  s_T = s20w / s20w_correction and D_T = D20w / D20w_correction.  At fixed vbar the friction of an
+//  (s, f/f0) solute goes as (f/f0)^(3/2) s^(1/2), so D goes as (f/f0)^(-3/2) s^(-1/2).  With both
+//  corrections equal to c, solute (s, k) at experimental conditions is therefore the same as solute
+//  (s / c, k * c) with both corrections 1 (s_T = s / c, D_T = D / c).
+TEST_F( TestUSSolveSimCalcResiduals, StandardSpaceCorrectionsConvertSolutesToExperimentalSpace )
+{
+   const double            corr = 1.25;
+   US_SolveSim::Simulation input;
+   US_SolveSim::Simulation experimental;
+   for ( double sval : { 2.0, 4.0, 6.0 } )
+   {
+      input.solutes << US_Solute( sval * 1.0e-13, 1.6 );
+      experimental.solutes << US_Solute( sval * 1.0e-13 / corr, 1.6 * corr );
+   }
+
+   // Data simulated at uncorrected conditions for the experimental-space solutes
+   QVector<double> amatrix = basis( experimental );
+   ASSERT_EQ( amatrix.size(), 3 * NTOTAL );
+   const QVector<double> conc = { 0.3, 0.5, 0.2 };
+   setData( amatrix, conc, QVector<double>( NPOINTS, 0.0 ), QVector<double>( NSCANS, 0.0 ) );
+
+   // Fitting the standard-space solutes with the corrections applied finds the same concentrations
+   dset.s20w_correction        = corr;
+   dset.D20w_correction        = corr;
+   US_SolveSim::Simulation sim = fit( input, 0, 0.0 );
+
+   EXPECT_LT( sim.variance, 1e-12 );
+   EXPECT_LT( maxDiff( fittedConc( input.solutes, sim.solutes ), conc ), 1e-6 );
+}
+
+// Readings at or above the data set's OD limit are not used:  the fit of otherwise exact data
+//  still finds the true concentrations when some readings are replaced by values above the limit.
+TEST_F( TestUSSolveSimCalcResiduals, ReadingsAtOrAboveTheOdLimitAreLeftOutOfTheFit )
+{
+   US_SolveSim::Simulation input;
+   for ( double sval : { 2.0, 4.0, 6.0 } )
+   {
+      input.solutes << US_Solute( sval * 1.0e-13, 1.6 );
+   }
+   QVector<double> amatrix = basis( input );
+   ASSERT_EQ( amatrix.size(), 3 * NTOTAL );
+   // Total loading concentration 0.5:  no exact reading reaches the limit below
+   const QVector<double> conc = { 0.15, 0.25, 0.1 };
+   setData( amatrix, conc, QVector<double>( NPOINTS, 0.0 ), QVector<double>( NSCANS, 0.0 ) );
+
+   const double odlimit  = 0.8;
+   dset.run_data.ODlimit = odlimit;
+   int nover             = 0;
+   for ( int ss = 2; ss < NSCANS; ss += 3 )
+   {
+      for ( int rr = 5; rr < NPOINTS; rr += 7 )
+      {
+         ASSERT_LT( dset.run_data.scanData[ss].rvalues[rr], odlimit );
+         // Saturated readings: one exactly at the limit, the rest 1.2 times it
+         dset.run_data.scanData[ss].rvalues[rr] = ( nover == 0 ) ? odlimit : 1.2 * odlimit;
+         nover++;
+      }
+   }
+
+   US_SolveSim::Simulation sim = fit( input, 0, 0.0 );
+
+   EXPECT_LT( maxDiff( fittedConc( input.solutes, sim.solutes ), conc ), 1e-8 );
+}
+
 // ============================================================================
 // Simulation cache:  a fit gives the same result with and without a cache
 // ============================================================================
@@ -1300,12 +1365,15 @@ class TestUSSolveSimCache : public TestUSSolveSimCalcResiduals
          const QVector<double> expected = fit2dsa( nullptr, false );
          ASSERT_GT( expected.size(), 0 );
 
-         US_SimCache           cache( max_bytes, floats );
-         const QVector<double> cached = fit2dsa( &cache, threads );
+         // On the heap, so the pointer each task's US_SolveSim keeps is
+         //  plainly not to a local of this function
+         const auto            cache  = std::make_unique<US_SimCache>( max_bytes, floats );
+         const QVector<double> cached = fit2dsa( cache.get(), threads );
          const int             diffx  = firstDifference( cached, expected );
-         EXPECT_EQ( diffx, -1 ) << "sizes " << cached.size() << " " << expected.size() << ";  " << cache.stats_text().toStdString();
+         EXPECT_EQ( diffx, -1 ) << "sizes " << cached.size() << " " << expected.size() << ";  "
+                                << cache->stats_text().toStdString();
 
-         lastStats = cache.stats();
+         lastStats = cache->stats();
          EXPECT_GT( lastStats.hits, 0 );
          EXPECT_GT( lastStats.survivors, 0 );
          EXPECT_LE( lastStats.bytes, lastStats.max_bytes );

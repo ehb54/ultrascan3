@@ -88,17 +88,37 @@ class US_SimulationParametersTest : public QtTestBase
          return editData;
       }
 
-      // Helper to create test XML content
+      // Write the run file initFromData reads: rotor calibration 2 (etc/rotors/C0000002.xml) and,
+      // for cell 2 channel C, the centerpiece with serial number 4 (etc/abstractCenterpieces.xml).
+      ::testing::AssertionResult writeRunFile( const QString& runID, const QString& dataType )
+      {
+         const QString dir = US_Settings::resultDir() + "/" + runID;
+         if ( !QDir().mkpath( dir ) )
+         {
+            return ::testing::AssertionFailure() << "cannot create " << dir.toStdString();
+         }
+         return us3WriteTestFile( dir + "/" + runID + "." + dataType + ".xml",
+                                  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                                  "<experiment>\n"
+                                  "<calibration id=\"2\" coeff1=\"0\" coeff2=\"0\" />\n"
+                                  "<dataset cell=\"2\" channel=\"C\">\n"
+                                  "<centerpiece id=\"4\" />\n"
+                                  "</dataset>\n"
+                                  "</experiment>\n" );
+      }
+
+      // Helper to create test XML content; every value differs from the constructor default.
       QString createTestSimParmsXml()
       {
          return QString( "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                          "<!DOCTYPE US_SimParams>\n"
                          "<SimParams version=\"1.0\">\n"
-                         "<params meshType=\"ASTFEM\" gridType=\"Moving\" simpoints=\"200\" "
-                         "radialres=\"0.001\" meniscus=\"5.8\" bottom=\"7.2\" "
+                         "<params meshType=\"Claverie\" gridType=\"Fixed\" simpoints=\"350\" "
+                         "radialres=\"0.002\" meniscus=\"6.1\" bottom=\"7.05\" "
                          "rnoise=\"0.0\" lrnoise=\"0.0\" tinoise=\"0.0\" rinoise=\"0.0\" "
-                         "temperature=\"20.0\" bandform=\"0\" "
-                         "sector=\"0\" pathlength=\"1.2\" angle=\"2.5\" width=\"0.0\">\n"
+                         "temperature=\"22.5\" bandform=\"1\" bandvolume=\"0.025\" "
+                         "rotorCalID=\"2\" rotorcoeffs=\"1.5e-08 2.5e-12\" "
+                         "sector=\"2\" pathlength=\"0.3\" angle=\"0.5\" width=\"0.323\">\n"
                          "<speedstep rotorspeed=\"3000\" scans=\"50\" timefirst=\"0\" timelast=\"3600\" "
                          "w2tfirst=\"0.0\" w2tlast=\"3600000.0\" duration_hrs=\"1\" duration_mins=\"0\" "
                          "delay_hrs=\"0\" delay_mins=\"0\" acceleration=\"400\" accelerflag=\"1\" />\n"
@@ -222,24 +242,33 @@ TEST_F( US_SimulationParametersTest, SetHardware_RejectsOutOfRangeIndexes )
 }
 
 // Load SimParms Tests
-TEST_F(US_SimulationParametersTest, LoadSimparms_ValidFile_LoadsCorrectly) {
-    QString xmlContent = createTestSimParmsXml();
-    const QString filename   = tempDir->filePath( "test_simparms.xml" );
-    ASSERT_TRUE( us3WriteTestFile( filename, xmlContent.toUtf8() ) );
+TEST_F( US_SimulationParametersTest, LoadSimparms_ValidFile_LoadsCorrectly )
+{
+   const QString filename = tempDir->filePath( "test_simparms.xml" );
+   ASSERT_TRUE( us3WriteTestFile( filename, createTestSimParmsXml().toUtf8() ) );
 
-    int result = simparms->load_simparms(filename);
+   EXPECT_EQ( simparms->load_simparms( filename ), 0 );
 
-    EXPECT_EQ(result, 0);
-    EXPECT_EQ(simparms->meshType, US_SimulationParameters::ASTFEM);
-    EXPECT_EQ(simparms->gridType, US_SimulationParameters::MOVING);
-    EXPECT_EQ(simparms->simpoints, 200);
-    EXPECT_EQ(simparms->radial_resolution, 0.001);
-    EXPECT_EQ(simparms->meniscus, 5.8);
-    EXPECT_EQ(simparms->bottom, 7.2);
-    EXPECT_EQ(simparms->temperature, 20.0);
-    EXPECT_FALSE(simparms->band_forming);
-    EXPECT_EQ(simparms->speed_step.size(), 1);
-    EXPECT_EQ(simparms->speed_step[0].rotorspeed, 3000);
+   EXPECT_EQ( simparms->meshType, US_SimulationParameters::CLAVERIE );
+   EXPECT_EQ( simparms->gridType, US_SimulationParameters::FIXED );
+   EXPECT_EQ( simparms->simpoints, 350 );
+   EXPECT_EQ( simparms->radial_resolution, 0.002 );
+   EXPECT_EQ( simparms->meniscus, 6.1 );
+   EXPECT_EQ( simparms->bottom, 7.05 );
+   EXPECT_EQ( simparms->temperature, 22.5 );
+   EXPECT_TRUE( simparms->band_forming );
+   EXPECT_EQ( simparms->band_volume, 0.025 );
+   EXPECT_EQ( simparms->rotorCalID, QString( "2" ) );
+   EXPECT_EQ( simparms->rotorcoeffs[0], 1.5e-08 );
+   EXPECT_EQ( simparms->rotorcoeffs[1], 2.5e-12 );
+   EXPECT_EQ( simparms->cp_sector, 2 );
+   EXPECT_EQ( simparms->cp_pathlen, 0.3 );
+   EXPECT_EQ( simparms->cp_angle, 0.5 );
+   EXPECT_EQ( simparms->cp_width, 0.323 );
+   ASSERT_EQ( simparms->speed_step.size(), 1 );
+   EXPECT_EQ( simparms->speed_step[0].rotorspeed, 3000 );
+   EXPECT_EQ( simparms->speed_step[0].scans, 50 );
+   EXPECT_EQ( simparms->speed_step[0].time_last, 3600 );
 }
 
 TEST_F(US_SimulationParametersTest, LoadSimparms_NonExistentFile_ReturnsError) {
@@ -302,25 +331,70 @@ TEST_F(US_SimulationParametersTest, ComputeSpeedSteps_SingleSpeedScans_CreatesOn
 }
 
 // InitFromData Tests
-TEST_F(US_SimulationParametersTest, InitFromData_RawData_SetsBasicParameters) {
-    US_DataIO::RawData rawData = createTestRawData();
-    QString runID = "test_run";
-    QString dataType = "RA";
+// The run file names calibration 2 and, for cell 2 channel C, centerpiece serial 4. Channel C is
+// row 1 of that centerpiece: bottom 6.613, path length 0.3, width 0.323, angle 0, rectangular (2).
+// Calibration 2 has coefficients 1.20642e-08 and 5.29077e-12, so at 3000 rpm the bottom is
+// 6.613 + 1.20642e-08 * 3000 + 5.29077e-12 * 9e6 = 6.613 + 3.61926e-05 + 4.761693e-05 = 6.61308380953.
+TEST_F( US_SimulationParametersTest, InitFromData_RawData_SetsBasicParameters )
+{
+   US_DataIO::RawData rawData = createTestRawData();
+   rawData.channel            = 'C';
+   rawData.cell               = 2;
+   ASSERT_TRUE( writeRunFile( "initraw_run", "RA" ) );
 
-    simparms->initFromData( nullptr, rawData, true, runID, dataType );
+   simparms->initFromData( nullptr, rawData, true, QString( "initraw_run" ), QString( "RA" ) );
 
-    // Basic parameters should be set
-    EXPECT_EQ(simparms->rotorCalID, "0");
-    EXPECT_EQ(simparms->bottom_position, 7.2);
+   EXPECT_EQ( simparms->rotorCalID, QString( "2" ) );
+   EXPECT_EQ( simparms->rotorcoeffs[0], 1.20642e-08 );
+   EXPECT_EQ( simparms->rotorcoeffs[1], 5.29077e-12 );
+   EXPECT_EQ( simparms->bottom_position, 6.613 );
+   EXPECT_EQ( simparms->cp_pathlen, 0.3 );
+   EXPECT_EQ( simparms->cp_width, 0.323 );
+   EXPECT_EQ( simparms->cp_angle, 0.0 );
+   EXPECT_EQ( simparms->cp_sector, 2 );
+   // The sum of three rounded terms near 6.6 is good to a few units in 1e-15.
+   EXPECT_NEAR( simparms->bottom, 6.61308380953, 1e-12 );
+   ASSERT_EQ( simparms->speed_step.size(), 1 );
+   EXPECT_EQ( simparms->speed_step[0].rotorspeed, 3000 );
+   EXPECT_EQ( simparms->speed_step[0].scans, 2 );
 }
 
-TEST_F(US_SimulationParametersTest, InitFromData_EditedData_SetsBasicParameters) {
-    US_DataIO::EditedData editData = createTestEditedData();
+// Edited data gives its own meniscus, and a positive edited bottom replaces the computed one.
+TEST_F( US_SimulationParametersTest, InitFromData_EditedData_SetsBasicParameters )
+{
+   US_DataIO::EditedData editData = createTestEditedData();
+   editData.runID                 = "initedit_run";
+   editData.channel               = "C";
+   editData.cell                  = "2";
+   editData.meniscus              = 6.05;
+   editData.bottom                = 7.01;
+   ASSERT_TRUE( writeRunFile( editData.runID, editData.dataType ) );
 
-    simparms->initFromData( nullptr, editData, true );
+   simparms->initFromData( nullptr, editData, true );
 
-    EXPECT_EQ(simparms->meniscus, 5.8);
-    EXPECT_EQ(simparms->bottom_position, 7.2);
+   EXPECT_EQ( simparms->meniscus, 6.05 );
+   EXPECT_EQ( simparms->bottom, 7.01 );
+   EXPECT_EQ( simparms->rotorCalID, QString( "2" ) );
+   EXPECT_EQ( simparms->rotorcoeffs[0], 1.20642e-08 );
+   EXPECT_EQ( simparms->rotorcoeffs[1], 5.29077e-12 );
+   EXPECT_EQ( simparms->bottom_position, 6.613 );
+   EXPECT_EQ( simparms->cp_pathlen, 0.3 );
+   EXPECT_EQ( simparms->cp_sector, 2 );
+}
+
+// With no positive edited bottom, the bottom is computed from the centerpiece and rotor stretch.
+TEST_F( US_SimulationParametersTest, InitFromData_EditedDataWithoutBottomComputesIt )
+{
+   US_DataIO::EditedData editData = createTestEditedData();
+   editData.runID                 = "initedit0_run";
+   editData.channel               = "C";
+   editData.cell                  = "2";
+   editData.bottom                = 0.0;
+   ASSERT_TRUE( writeRunFile( editData.runID, editData.dataType ) );
+
+   simparms->initFromData( nullptr, editData, true );
+
+   EXPECT_NEAR( simparms->bottom, 6.61308380953, 1e-12 );
 }
 TEST_F( US_SimulationParametersTest, EditRadiiSpanTheWholeColumn )
 {

@@ -15,8 +15,8 @@ using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::StrictMock;
 
-// getAllFromDB is tested here on a given connection; the master-password
-// overload, which opens its own, is in test_us_buffer_component_live.cpp.
+// getAllFromDB is tested here on a given connection. The master-password
+// overload opens its own, so it needs a live database and is not tested here.
 
 namespace
 {
@@ -347,4 +347,59 @@ TEST( BufferComponentListDb, AComponentThatCannotBeReadFailsTheList )
    QString                           error;
    EXPECT_FALSE( US_BufferComponent::getAllFromDB( db, components, &error ) );
    EXPECT_TRUE( error.contains( "none of the 1 buffer components" ) ) << error.toStdString();
+}
+
+TEST( BufferComponentListDb, EveryReadableComponentIsListedUnderItsIdWithItsValues )
+{
+   StrictMock<US_DB2_Mock> db;
+   {
+      InSequence sequence;
+      EXPECT_CALL( db, isConnected() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, query( Matcher<const QStringList&>( Eq( QStringList{ "get_buffer_component_desc" } ) ) ) );
+      EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "73" ) ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+      EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "74" ) ) );
+      EXPECT_CALL( db, next() ).WillOnce( Return( false ) );
+      for ( const QString& id : { QString( "73" ), QString( "74" ) } )
+      {
+         const bool first = id == "73";
+         EXPECT_CALL( db, query( Matcher<const QStringList&>( Eq( QStringList{ "get_buffer_component_info", id } ) ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
+         EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
+         EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( first ? "mM" : "M" ) ) );
+         EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( first ? "Sodium chloride" : "Glycerol" ) ) );
+         EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( first ? "1 2 3 4 5 6" : "7 8 9 10 11 12" ) ) );
+         EXPECT_CALL( db, value( 3 ) ).WillOnce( Return( QVariant( first ? "21 22 23 24 25 26" : "31 32 33 34 35 36" ) ) );
+         EXPECT_CALL( db, value( 4 ) ).WillOnce( Return( QVariant( first ? "0 to 1" : "0 to 2" ) ) );
+         EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( first ? "0" : "1" ) ) );
+      }
+   }
+
+   QMap<QString, US_BufferComponent> components;
+   QString                           error;
+   ASSERT_TRUE( US_BufferComponent::getAllFromDB( db, components, &error ) ) << qPrintable( error );
+   ASSERT_EQ( ( QStringList{ "73", "74" } ), QStringList( components.keys() ) );
+
+   const US_BufferComponent& salt = components["73"];
+   EXPECT_EQ( QString( "73" ), salt.componentID );
+   EXPECT_EQ( QString( "mM" ), salt.unit );
+   EXPECT_EQ( QString( "Sodium chloride" ), salt.name );
+   EXPECT_EQ( QString( "0 to 1" ), salt.range );
+   EXPECT_FALSE( salt.grad_form );
+   const US_BufferComponent& glycerol = components["74"];
+   EXPECT_EQ( QString( "74" ), glycerol.componentID );
+   EXPECT_EQ( QString( "M" ), glycerol.unit );
+   EXPECT_EQ( QString( "Glycerol" ), glycerol.name );
+   EXPECT_EQ( QString( "0 to 2" ), glycerol.range );
+   EXPECT_TRUE( glycerol.grad_form );
+   for ( int i = 0; i < 6; ++i )
+   {
+      SCOPED_TRACE( i );
+      EXPECT_DOUBLE_EQ( 1.0 + i, salt.visc_coeff[i] );
+      EXPECT_DOUBLE_EQ( 21.0 + i, salt.dens_coeff[i] );
+      EXPECT_DOUBLE_EQ( 7.0 + i, glycerol.visc_coeff[i] );
+      EXPECT_DOUBLE_EQ( 31.0 + i, glycerol.dens_coeff[i] );
+   }
 }

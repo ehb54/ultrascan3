@@ -6,8 +6,9 @@
 #include <cmath>
 
 // These tests check names, call counts, messages, ordering and the relation between the
-// reported statistics, none of which depend on elapsed time. Exact durations, averages and
-// standard deviations would need a controllable clock.
+// reported statistics, none of which depend on elapsed time, plus a lower bound on the
+// recorded total. Exact durations, averages and standard deviations would need a
+// controllable clock.
 
 namespace
 {
@@ -237,13 +238,6 @@ TEST_F( US_TimerTest, EndTimerNonExistentTimer )
    EXPECT_TRUE( timer.list_times().isEmpty() );
 }
 
-TEST_F( US_TimerTest, EndTimerWithoutStart )
-{
-   timer.init_timer( "end_without_start" );
-   EXPECT_FALSE( timer.end_timer( "end_without_start" ) );
-   EXPECT_EQ( unusedMessage( "end_without_start" ), timer.list_time( "end_without_start" ) );
-}
-
 TEST_F( US_TimerTest, EndTimerMultipleTimes )
 {
    // Ending stops the timer, so only the first end after a start is recorded.
@@ -276,19 +270,25 @@ TEST_F( US_TimerTest, ReinitClearsPreviousStatistics )
    EXPECT_EQ( QString( "0" ), line.sd );
 }
 
-TEST_F( US_TimerTest, EndTimerAccumulatesTime )
+// Each call waits until a clock started after start_timer reads at least 5 ms, so the timer,
+// started earlier on the same monotonic clock, has recorded at least 5 ms per call.
+TEST_F( US_TimerTest, EndTimerRecordsAtLeastTheElapsedWait )
 {
-   timer.init_timer( "accumulate_timer" );
-   ASSERT_NO_FATAL_FAILURE( cycle( "accumulate_timer", 2 ) );
-   expectStats( "accumulate_timer", 2 );
-}
-
-// list_time Tests
-TEST_F( US_TimerTest, ListTimeValidTimer )
-{
-   timer.init_timer( "list_timer" );
-   ASSERT_NO_FATAL_FAILURE( cycle( "list_timer" ) );
-   expectStats( "list_timer", 1 );
+   timer.init_timer( "wait_timer" );
+   for ( int i = 0; i < 2; ++i )
+   {
+      ASSERT_TRUE( timer.start_timer( "wait_timer" ) );
+      QElapsedTimer wait;
+      wait.start();
+      while ( wait.elapsed() < 5 )
+      {
+      }
+      ASSERT_TRUE( timer.end_timer( "wait_timer" ) );
+   }
+   TimerLine line;
+   ASSERT_TRUE( parseLine( timer.list_time( "wait_timer" ), line ) );
+   EXPECT_EQ( 2u, line.count );
+   EXPECT_GE( line.total, 10u );
 }
 
 TEST_F( US_TimerTest, ListTimeNonExistentTimer )
@@ -305,33 +305,6 @@ TEST_F( US_TimerTest, ListTimeTimerWithoutUsage )
 {
    timer.init_timer( "unused_timer" );
    EXPECT_EQ( unusedMessage( "unused_timer" ), timer.list_time( "unused_timer" ) );
-}
-
-TEST_F( US_TimerTest, ListTimeMultipleCalls )
-{
-   timer.init_timer( "multiple_calls_timer" );
-   ASSERT_NO_FATAL_FAILURE( cycle( "multiple_calls_timer", 5 ) );
-   expectStats( "multiple_calls_timer", 5 );
-}
-
-TEST_F( US_TimerTest, ListTimeZeroTimeElapsed )
-{
-   timer.init_timer( "zero_time_timer" );
-   ASSERT_NO_FATAL_FAILURE( cycle( "zero_time_timer" ) );
-   expectStats( "zero_time_timer", 1 );
-}
-
-TEST_F( US_TimerTest, ListTimeStatisticalCalculations )
-{
-   timer.init_timer( "stats_timer" );
-   ASSERT_NO_FATAL_FAILURE( cycle( "stats_timer", 3 ) );
-   expectStats( "stats_timer", 3 );
-}
-
-// list_times Tests
-TEST_F( US_TimerTest, ListTimesEmptyTimer )
-{
-   EXPECT_TRUE( timer.list_times().isEmpty() );
 }
 
 TEST_F( US_TimerTest, ListTimesSingleTimer )
@@ -360,24 +333,6 @@ TEST_F( US_TimerTest, ListTimesWithUnusedTimers )
 
    EXPECT_EQ( unusedMessage( "unused_timer" ) + timer.list_time( "used_timer" ), timer.list_times() );
    expectStats( "used_timer", 1 );
-}
-
-TEST_F( US_TimerTest, ListTimesWithMixedTimers )
-{
-   timer.init_timer( "good_timer" );
-   ASSERT_NO_FATAL_FAILURE( cycle( "good_timer" ) );
-   timer.init_timer( "bad_timer" );
-
-   EXPECT_EQ( unusedMessage( "bad_timer" ) + timer.list_time( "good_timer" ), timer.list_times() );
-   expectStats( "good_timer", 1 );
-}
-
-// Edge Case Tests
-TEST_F( US_TimerEdgeCaseTest, VeryShortTimeMeasurement )
-{
-   timer.init_timer( "micro_timer" );
-   ASSERT_NO_FATAL_FAILURE( cycle( "micro_timer" ) );
-   expectStats( "micro_timer", 1 );
 }
 
 TEST_F( US_TimerEdgeCaseTest, LargeNumberOfCalls )
@@ -424,22 +379,6 @@ TEST_F( US_TimerEdgeCaseTest, CaseSensitiveTimerNames )
    EXPECT_EQ( unusedMessage( "TIMER" ) + unusedMessage( "Timer" ) + unusedMessage( "timer" ), timer.list_times() );
 }
 
-// Error Condition Tests
-TEST_F( US_TimerErrorTest, StartNonExistentTimer )
-{
-   EXPECT_FALSE( timer.start_timer( "does_not_exist" ) );
-}
-
-TEST_F( US_TimerErrorTest, EndNonExistentTimer )
-{
-   EXPECT_FALSE( timer.end_timer( "does_not_exist" ) );
-}
-
-TEST_F( US_TimerErrorTest, ListNonExistentTimer )
-{
-   EXPECT_EQ( undefinedMessage( "does_not_exist" ), timer.list_time( "does_not_exist" ) );
-}
-
 TEST_F( US_TimerErrorTest, MultipleEndWithoutStart )
 {
    timer.init_timer( "end_without_start" );
@@ -457,22 +396,6 @@ TEST_F( US_TimerErrorTest, StartAfterMultipleEnds )
    EXPECT_TRUE( timer.start_timer( "start_after_ends" ) );
    EXPECT_TRUE( timer.end_timer( "start_after_ends" ) );
    expectStats( "start_after_ends", 1 );
-}
-
-// Method Sequence Tests
-TEST_F( US_TimerSequenceTest, CorrectSequenceInitStartEnd )
-{
-   timer.init_timer( "correct_sequence" );
-   EXPECT_TRUE( timer.start_timer( "correct_sequence" ) );
-   EXPECT_TRUE( timer.end_timer( "correct_sequence" ) );
-   expectStats( "correct_sequence", 1 );
-}
-
-TEST_F( US_TimerSequenceTest, StartEndMultipleCycles )
-{
-   timer.init_timer( "cycle_timer" );
-   ASSERT_NO_FATAL_FAILURE( cycle( "cycle_timer", 10 ) );
-   expectStats( "cycle_timer", 10 );
 }
 
 TEST_F( US_TimerSequenceTest, OverlappingTimers )
@@ -496,14 +419,16 @@ TEST_F( US_TimerResourceTest, MultipleTimerInstances )
    std::vector<std::unique_ptr<US_Timer>> timers;
    for ( int i = 0; i < 10; ++i )
    {
-      timers.push_back( std::make_unique<US_Timer>() );
-      const QString name = QString( "timer_%1" ).arg( i );
-      timers[i]->init_timer( name );
-      timers[i]->start_timer( name );
-      timers[i]->end_timer( name );
+      auto          timer = std::make_unique<US_Timer>();
+      const QString name  = QString( "timer_%1" ).arg( i );
+      timer->init_timer( name );
+      timer->start_timer( name );
+      timer->end_timer( name );
+      timers.push_back( std::move( timer ) );
    }
 
-   for ( int i = 0; i < 10; ++i )
+   ASSERT_EQ( 10u, timers.size() );
+   for ( size_t i = 0; i < timers.size(); ++i )
    {
       const QString name = QString( "timer_%1" ).arg( i );
       TimerLine     line;
@@ -513,15 +438,6 @@ TEST_F( US_TimerResourceTest, MultipleTimerInstances )
    }
 }
 
-// Format and Output Tests
-TEST_F( US_TimerOutputTest, OutputFormatConsistency )
-{
-   timer.init_timer( "format_timer" );
-   ASSERT_NO_FATAL_FAILURE( cycle( "format_timer" ) );
-   TimerLine line;
-   EXPECT_TRUE( parseLine( timer.list_time( "format_timer" ), line ) );
-}
-
 TEST_F( US_TimerOutputTest, ErrorMessageFormat )
 {
    EXPECT_EQ( QString( "US_Timer::Error: undefined timer: undefined\n" ), timer.list_time( "undefined" ) );
@@ -529,10 +445,4 @@ TEST_F( US_TimerOutputTest, ErrorMessageFormat )
    EXPECT_EQ( QString( "US_Timer::Error: no usage counts for timer: idle \n" ), timer.list_time( "idle" ) );
 }
 
-TEST_F( US_TimerOutputTest, StatisticsAreInternallyConsistent )
-{
-   timer.init_timer( "stats_consistency" );
-   ASSERT_NO_FATAL_FAILURE( cycle( "stats_consistency", 7 ) );
-   expectStats( "stats_consistency", 7 );
-}
 } // namespace

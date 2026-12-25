@@ -4,6 +4,8 @@
 #include "us_sim_species.h"
 #include "us_util.h"
 
+#include <cmath>
+
 class US_SimSpeciesTest : public QtTestBase
 {
    protected:
@@ -56,8 +58,24 @@ TEST_F( US_SimSpeciesTest, ModelCoefficientsAreComputed )
    ASSERT_TRUE( US_SimSpecies::model( model, error ) ) << error.toStdString();
    const US_Model::SimulationComponent& sc = model.components[0];
 
-   EXPECT_GT( sc.s, 0.0 );
-   EXPECT_GT( sc.D, 0.0 );
+   // From mw and f/f0 at 20 C in water (R T = R_GC * K20, density DENS_20W, viscosity
+   // VISC_20W centipoise): f = f/f0 * 6 pi eta r with 4/3 pi r^3 = vbar mw / N_A, then
+   // D = R T / ( N_A f ) and s = mw ( 1 - vbar rho ) / ( N_A f ).
+   const double                         mw       = 50000.0;
+   const double                         vbar     = TYPICAL_VBAR;
+   const double                         buoyancy = 1.0 - vbar * DENS_20W;
+   const double                         r        = std::cbrt( 3.0 * vbar * mw / ( 4.0 * M_PI * AVOGADRO ) );
+   const double                         f        = 1.25 * 6.0 * M_PI * ( 0.01 * VISC_20W ) * r;
+   const double                         D        = R_GC * K20 / ( AVOGADRO * f );
+   const double                         s        = mw * buoyancy / ( AVOGADRO * f );
+
+   EXPECT_NEAR( sc.f, f, 1e-12 * f );
+   EXPECT_NEAR( sc.D, D, 1e-12 * D );
+   EXPECT_NEAR( sc.s, s, 1e-12 * s );
+
+   // Svedberg equation:  s / D = M ( 1 - vbar rho ) / ( R T ).
+   const double svedberg = mw * buoyancy / ( R_GC * K20 );
+   EXPECT_NEAR( sc.s / sc.D, svedberg, 1e-12 * svedberg );
 }
 
 TEST_F( US_SimSpeciesTest, DefaultComponentTracksSimulationComponent )
