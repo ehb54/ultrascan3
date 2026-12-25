@@ -489,8 +489,8 @@ bool US_Session::signOut()
    }
    const bool setupEnded = !setup || setup == active || setup->signOut();
    const bool ended      = active->signOut() && setupEnded;
-   lock();
-   return ended && !isUnlocked();
+   const bool locked     = lock();
+   return ended && locked && !isUnlocked();
 }
 
 QString US_Session::profileConfigurationError( const QStringList& profile )

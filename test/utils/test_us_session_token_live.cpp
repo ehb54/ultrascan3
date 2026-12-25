@@ -63,7 +63,7 @@ class SessionTokenLive : public QtTestBase
          }
 
          session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
-         US_Session::instance().storeMasterPassword( master );
+         ASSERT_TRUE( US_Session::instance().storeMasterPassword( master ) );
          // A token file of this test's own, never the user's. The second
          // program is told the first one's.
          tokens = env( "DIR" );
