@@ -3,6 +3,8 @@
 #include "us_settings.h"
 #include "us_util.h"
 
+#include <QRegularExpression>
+
 // The constructor clears out the data structure
 US_Rotor::US_Rotor()
 {
@@ -708,7 +710,13 @@ QString US_Rotor::get_filename(
 {
    QDir        f( path );
    QStringList filter( fileMask );
-   QStringList f_names = f.entryList( filter, QDir::Files, QDir::Name );
+   // Only numbered names (the mask's letter, seven digits, ".xml") count: the
+   // wildcard also matches names such as "Rbackup1.xml", whose number would
+   // read as 0.
+   const QRegularExpression numbered( "^" + QRegularExpression::escape( fileMask.left( 1 ) ) + "[0-9]{7}\\.xml$",
+                                      QRegularExpression::CaseInsensitiveOption );
+   QStringList              f_names = f.entryList( filter, QDir::Files, QDir::Name ).filter( numbered );
+   f_names.sort( Qt::CaseInsensitive );
    QString     filename;
    newFile = true;
 

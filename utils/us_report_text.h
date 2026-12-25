@@ -23,6 +23,12 @@ template <class... Cells> QString table_row( const QString& first, const Cells&.
    return table_row( QStringList{ first, QString( rest )... } );
 }
 
+//! \brief \a text for use inside HTML, with "<" and ">" escaped.
+//!
+//! "&" is left alone: descriptions in models from earlier releases already
+//! hold "&lt;" and "&gt;", which must not be escaped again.
+US_UTIL_EXTERN QString html_text( const QString& text );
+
 //! \brief The model's analysis type; with \a width above 0, the long
 //! title with its suffixes (reversible associations, the fitted meniscus or
 //! bottom, global fits and Monte Carlo), centered in \a width characters if

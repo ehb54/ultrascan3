@@ -3,8 +3,10 @@
 // the output is decoded here without libarchive.
 // US_Archive::compress() fails, names the archive and leaves no partial archive
 // when the archive cannot be written completely.
+// It also fails on a source file it cannot read completely.
 // US_Archive::extract() leaves the files it writes readable, fails on a damaged
-// archive, and refuses entries that would land outside the target folder.
+// archive or a file it cannot write completely, and refuses entries that would
+// land outside the target folder.
 
 #include "qt_test_base.h"
 #include "us_archive.h"
@@ -273,6 +275,23 @@ TEST_F( TestUSArchiveCompress, WriteToAFullDeviceFails )
 
    EXPECT_TRUE( archive.getError().contains( tar ) ) << qPrintable( archive.getError() );
    EXPECT_TRUE( QFileInfo::exists( "/dev/full" ) );
+}
+
+// The process's own memory opens as a regular file, but reading it from the
+// start fails with an I/O error, as a damaged disk would.
+TEST_F( TestUSArchiveCompress, ASourceThatCannotBeReadFailsAndRemovesTheArchive )
+{
+   const QString unreadable = "/proc/self/mem";
+   if ( !QFileInfo( unreadable ).isFile() )
+   {
+      GTEST_SKIP() << "no /proc/self/mem on this system";
+   }
+   QString tar = path( "job.tar" );
+
+   EXPECT_FALSE( archive.compress( { path( "source/job.bin" ), unreadable }, tar ) );
+
+   EXPECT_TRUE( archive.getError().contains( unreadable ) ) << qPrintable( archive.getError() );
+   EXPECT_FALSE( QFile::exists( tar ) );
 }
 
 TEST_F( TestUSArchiveCompress, TargetInAMissingFolderFails )
@@ -596,6 +615,44 @@ TEST_F( TestUSArchiveExtract, EntryWithDotDotInsideTheTargetIsExtracted )
    ASSERT_TRUE( archive.extract( path( "ok.tar" ), path( "out" ) ) ) << qPrintable( archive.getError() );
 
    EXPECT_EQ( read( path( "out/b.txt" ) ), QByteArray( "inside" ) );
+}
+
+#ifdef Q_OS_UNIX
+// The process's file size limit stops each file partway, as a full disk would.
+// The small file fits the write buffer, so its failure shows only when the
+// buffer is flushed; the large one fails while its data is written.
+TEST_F( TestUSArchiveExtract, AFileThatCannotBeWrittenFailsAndIsRemoved )
+{
+   write( path( "small.tar" ), tarOf( ustarEntry( "small.txt", QByteArray( 4096, 's' ) ) ) );
+   write( path( "large.tar" ), tarOf( ustarEntry( "large.txt", noisy( 1 << 18 ) ) ) );
+
+   for ( const QString& name : { QString( "small" ), QString( "large" ) } )
+   {
+      SCOPED_TRACE( qPrintable( name ) );
+      struct rlimit saved;
+      ASSERT_EQ( getrlimit( RLIMIT_FSIZE, &saved ), 0 );
+      void ( *savedHandler )( int ) = signal( SIGXFSZ, SIG_IGN ); // EFBIG instead of the signal
+      struct rlimit limited         = saved;
+      limited.rlim_cur              = 1000;
+      ASSERT_EQ( setrlimit( RLIMIT_FSIZE, &limited ), 0 );
+      const bool ok = archive.extract( path( name + ".tar" ), path( "out" ) );
+      setrlimit( RLIMIT_FSIZE, &saved );
+      signal( SIGXFSZ, savedHandler );
+
+      EXPECT_FALSE( ok );
+      EXPECT_TRUE( archive.getError().contains( name + ".txt" ) ) << qPrintable( archive.getError() );
+      EXPECT_FALSE( QFile::exists( path( "out/" + name + ".txt" ) ) );
+   }
+}
+#endif
+
+TEST_F( TestUSArchiveExtract, ZeroByteArchiveFails )
+{
+   write( path( "empty.tar" ), QByteArray() );
+
+   EXPECT_FALSE( archive.extract( path( "empty.tar" ), path( "out" ) ) );
+
+   EXPECT_TRUE( archive.getError().contains( "empty.tar" ) ) << qPrintable( archive.getError() );
 }
 
 // The hand-built tar format is read as expected, so the failures above come from the damage alone
