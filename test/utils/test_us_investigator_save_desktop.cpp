@@ -16,7 +16,7 @@ using ::testing::Return;
 
 namespace
 {
-const QString kPerson  = "00000000-0000-4000-8000-000000000003";
+const QString kPerson = "00000000-0000-4000-8000-000000000003";
 
 using Rows = QList<QVariantList>;
 

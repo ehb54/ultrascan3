@@ -82,10 +82,7 @@ class US_UTIL_EXTERN US_InvestigatorSave
       static Result        save( IUS_DB2* db, const Request& request );
 
       //! Read one investigator and the revision a save should expect, with get_investigator.
-      static Status        read( IUS_DB2*       db,
-                                 const QString& personGuid,
-                                 Person&        person,
-                                 QString*       error = nullptr );
+      static Status        read( IUS_DB2* db, const QString& personGuid, Person& person, QString* error = nullptr );
 
       //! Which save a server supports.
       enum Mode

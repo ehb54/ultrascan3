@@ -12,9 +12,9 @@ using ::testing::StrictMock;
 
 namespace
 {
-const QString                kGuid    = "00000000-0000-4000-8000-000000000002";
-const QString                kOther   = "00000000-0000-4000-8000-000000000003";
-const QString                kKey     = "0b0f0e0d-1234-4321-a1b2-c3d4e5f60718";
+const QString                kGuid  = "00000000-0000-4000-8000-000000000002";
+const QString                kOther = "00000000-0000-4000-8000-000000000003";
+const QString                kKey   = "0b0f0e0d-1234-4321-a1b2-c3d4e5f60718";
 
 US_InvestigatorSave::Request request()
 {
