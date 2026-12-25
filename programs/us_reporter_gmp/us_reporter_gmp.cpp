@@ -10,6 +10,7 @@
 #include <QPdfWriter>
 #include <QPrinter>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QTimer>
 
 #include <memory>
@@ -11075,7 +11076,7 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
    {
       // The checksum of the stored results, filled in by write_pdf_report()
       html_header.insert( html_header.lastIndexOf( "</div>" ),
-                          tr( "Results checksum (SHA-256): %1<br>" ).arg( US_ReportResults::checksum_placeholder ) );
+                          US_ReportResults::checksum_line( US_ReportResults::checksum_placeholder ) );
    }
    report_results.set_run( "autoflow_id", AutoflowID_auto.toLongLong() );
    report_results.set_run( "run_id", runID );
@@ -12398,15 +12399,34 @@ void US_ReporterGMP::write_pdf_report( void )
   
   html_assembled += html_footer;
 
-  // Every result is in report_results now; the header shows the checksum of
-  // the JSON that write_gmp_report_DB() stores
-  report_results_json = report_results.to_json();
-  html_assembled.replace( US_ReportResults::checksum_placeholder, US_ReportResults::sha256( report_results_json ) );
-
   QString subDirName  = runName + "-run" + runID;
   QString dirName     = US_Settings::reportDir() + "/" + subDirName;
   mkdir( US_Settings::reportDir(), subDirName );
-    
+
+  // Every result is in report_results now.  The JSON goes into the report
+  // folder before it is archived, so the archive has the exact bytes whose
+  // checksum the header shows, and write_gmp_report_DB() uploads that file.
+  report_results_json = report_results.to_json();
+  if ( results_storable )
+  {
+     const QString results_filePath = dirName + "/results.json";
+     QSaveFile     file_results( results_filePath );
+     if ( file_results.open( QIODevice::WriteOnly ) && file_results.write( report_results_json ) == report_results_json.size() &&
+          file_results.commit() )
+     {
+        html_assembled.replace( US_ReportResults::checksum_placeholder, US_ReportResults::sha256( report_results_json ) );
+     }
+     else
+     {
+        results_storable = false;
+        html_assembled.replace( US_ReportResults::checksum_placeholder, tr( "results not stored" ) );
+        QMessageBox::warning( this,
+                              tr( "Results Not Saved" ),
+                              tr( "The report's results could not be written, so they are not stored with it:\n" ) +
+                                 results_filePath + "\n" + file_results.errorString() );
+     }
+  }
+
   //QString fileName  = runName + ".pdf";
   QString fileName = US_RunProtocol::sanitize_name( ProtocolName_auto ) + ".pdf"; // Use unique protocol name for .pdf filename;
                                                                                   // strip path chars (legacy names may contain "/")
@@ -12798,17 +12818,26 @@ void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
 }
 
 
-// Whether the database has the results procedures: an unknown report ID
-// gives NOROWS where they exist, and a server error where they do not.
+// Whether to print the results checksum and store the results.  An unknown
+// report ID gives NOROWS where the database has the results procedures.  After
+// any other answer only a successful lookup that does not find the procedure
+// says no: for a passing failure the upload is tried, and reports its error.
 bool US_ReporterGMP::results_procedures_exist( void )
 {
    auto db = US_DBProvider::open();
    if ( db->lastErrno() != US_DB2::OK )
    {
-      return false;
+      return true;
    }
    const int status = db->statusQuery( QStringList() << "download_gmpReportData_results" << "0" );
-   return status == US_DB2::NOROWS || status == US_DB2::OK;
+   if ( status == US_DB2::NOROWS || status == US_DB2::OK )
+   {
+      return true;
+   }
+   db->rawQuery( "SELECT COUNT(*) FROM information_schema.ROUTINES "
+                 "WHERE ROUTINE_SCHEMA = DATABASE() AND ROUTINE_NAME = 'download_gmpReportData_results'" );
+   // rawQuery() leaves lastErrno() as it was; a failed lookup has no row
+   return !( db->next() && db->value( 0 ).toInt() == 0 );
 }
 
 //write GMP report to DB
@@ -12892,35 +12921,23 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
       QString dirName1     = US_Settings::reportDir() + "/" + subDirName1;
       QString html_filePath = dirName1 + "/" + "html_string.html";
 
-      // The results as JSON, stored before html_s, which prints their
-      // checksum.  If they cannot be stored, the report is kept and its
-      // html_s says so in place of the checksum.
+      // The results file from write_pdf_report(), stored before html_s, which
+      // prints its checksum.  If it cannot be stored, the report is kept: its
+      // archive has the file, and html_s keeps the checksum and says so.
       if ( results_storable && !clear_GMP_report_record )
       {
-         const QString results_filePath = dirName1 + "/" + "results.json";
-         QFile         file_results( results_filePath );
-         bool          results_saved = false;
-         QString       results_error = tr( "Could not write " ) + results_filePath;
-         if ( file_results.open( QIODevice::WriteOnly ) )
+         const QString results_filePath = dirName1 + "/results.json";
+         if ( db->writeBlobToDB( results_filePath, QString( "upload_gmpReportData_results" ), autolfowGMPReportID ) != US_DB2::OK )
          {
-            const bool written = file_results.write( report_results_json ) == report_results_json.size();
-            file_results.close();
-            if ( written )
-            {
-               results_saved = db->writeBlobToDB(
-                                  results_filePath, QString( "upload_gmpReportData_results" ), autolfowGMPReportID ) == US_DB2::OK;
-               results_error = db->lastError();
-            }
-         }
-         if ( !results_saved )
-         {
+            const QString results_error = db->lastError();
+            const QString sha256        = US_ReportResults::sha256( report_results_json );
             html_assembled.replace(
-               tr( "Results checksum (SHA-256): %1<br>" ).arg( US_ReportResults::sha256( report_results_json ) ),
-               tr( "Results checksum (SHA-256): results not stored<br>" ) );
+               US_ReportResults::checksum_line( sha256 ),
+               US_ReportResults::checksum_line( sha256 + tr( " (results stored in the report archive only)" ) ) );
             QMessageBox::warning( this,
                                   tr( "Results Not Saved" ),
-                                  tr( "The GMP report was saved, but its results could not be stored "
-                                      "as JSON (autoflowGMPReport.results):\n" ) +
+                                  tr( "The GMP report was saved with its results in the report archive, but they "
+                                      "could not also be stored as JSON (autoflowGMPReport.results):\n" ) +
                                      results_error );
          }
       }

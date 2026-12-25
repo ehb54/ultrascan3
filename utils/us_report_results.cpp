@@ -3,11 +3,17 @@
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
+#include <QObject>
 #include <cmath>
 
 const QString US_ReportResults::checksum_placeholder = QStringLiteral( "@@US_REPORT_RESULTS_SHA256@@" );
 
-void          US_ReportResults::clear()
+QString       US_ReportResults::checksum_line( const QString& value )
+{
+   return QObject::tr( "Results checksum (SHA-256): %1<br>" ).arg( value );
+}
+
+void US_ReportResults::clear()
 {
    run_ = QJsonObject();
    sections_.clear();

@@ -15,6 +15,10 @@
 //! \brief The results of a GMP report as JSON, stored with the report in
 //! autoflowGMPReport.results.  The report adds an entry next to each result
 //! it prints, from the same values.
+//!
+//! Numbers keep full precision, except "rmsd" in the "rmsd" section: that is
+//! the value as printed, to six significant digits, which is also the value
+//! the RMSD check compares with its limit.
 class US_UTIL_EXTERN US_ReportResults
 {
    public:
@@ -23,6 +27,10 @@ class US_UTIL_EXTERN US_ReportResults
 
       //! \brief Text the report header carries until the checksum is known.
       static const QString checksum_placeholder;
+
+      //! \brief The report header's checksum line, with \a value as the
+      //! checksum.  Every place that writes or replaces the line uses this.
+      static QString       checksum_line( const QString& value );
 
       //! \brief Removes the run fields and every entry.
       void                 clear();

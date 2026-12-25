@@ -98,6 +98,20 @@ TEST_F( TestUSReportResults, NonAsciiNamesAreUtf8 )
    EXPECT_TRUE( results.to_json().contains( QByteArray( "\xc3\x85\xce\xb2" ) ) );
 }
 
+TEST_F( TestUSReportResults, ChecksumLineCanBeFilledInAndReplaced )
+{
+   const QString sum    = US_ReportResults::sha256( QByteArray( "abc" ) );
+   QString       header = "<div>" + US_ReportResults::checksum_line( US_ReportResults::checksum_placeholder ) + "</div>";
+   ASSERT_TRUE( header.contains( US_ReportResults::checksum_placeholder ) );
+
+   header.replace( US_ReportResults::checksum_placeholder, sum );
+   EXPECT_EQ( header, "<div>" + US_ReportResults::checksum_line( sum ) + "</div>" );
+
+   header.replace( US_ReportResults::checksum_line( sum ), US_ReportResults::checksum_line( "not stored" ) );
+   EXPECT_FALSE( header.contains( sum ) );
+   EXPECT_TRUE( header.contains( "not stored" ) );
+}
+
 TEST_F( TestUSReportResults, Sha256IsLowercaseHex )
 {
    EXPECT_EQ( US_ReportResults::sha256( QByteArray( "abc" ) ),
