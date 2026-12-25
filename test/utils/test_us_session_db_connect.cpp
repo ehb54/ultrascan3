@@ -91,6 +91,11 @@ TEST_F( US_SessionDbConnectLive, UnlockedMasterPasswordOpensTheProfile )
    db->rawQuery( "SELECT @US3_ID" );
    ASSERT_TRUE( db->next() );
    EXPECT_GT( db->value( 0 ).toInt(), 0 );
+
+   // The sign-in is shared with this person's other programs; end it so the
+   // next test starts signed out.
+   db.reset();
+   EXPECT_TRUE( session.signOut() );
 }
 
 TEST_F( US_SessionDbConnectLive, WrongMasterPasswordNeitherUnlocksNorConnects )
