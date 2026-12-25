@@ -60,58 +60,52 @@ void resetConnection( MYSQL*& conn )
    conn = initConnection();
 }
 
-enum class OpenResult
-{
-   Open,
-   Refused, // the server refused the connection or the login: mysql_error( conn ) says why
-   Unusable // logged in, but the session could not be set up: error says why
-};
-
-// Opens conn, an unopened connection from initConnection, on host ("name" or
-// "name:port") and sets the session to utf8mb4.
-//
-// The login handshake asks for utf8 (utf8mb3). A MySQL 8 client asks for
-// utf8mb4 by a collation number MariaDB servers do not know, and the server
-// would then read the user name, and every later statement, as latin1. Account
-// names are utf8mb3 on the server, and passwords are compared as bytes, so utf8
-// is enough for logging in; the open session is then switched to utf8mb4,
+// Opens conn, which comes from initConnection, and sets utf8mb4 on it,
 // whatever the client library or server default.
 //
-// CLIENT_MULTI_STATEMENTS allows multiple queries and multiple result sets
-// from a single stored procedure. It is required for any stored procedure that
-// returns result sets.
+// The login handshake asks for utf8 (utf8mb3), and the open connection is then
+// switched to utf8mb4. A MySQL 8 client asks for utf8mb4 by a collation number
+// MariaDB servers do not know, and the server would then read the user name,
+// and every later statement, as latin1. Account names are utf8mb3 on the
+// server, and passwords are compared as bytes, so utf8 is enough for logging in.
 //
-// When the session cannot be set up, it is closed and conn is a new, unopened
-// connection, so the caller can try to connect again.
-OpenResult openConnection( MYSQL*&        conn,
-                           const QString& host,
-                           const QString& dbname,
-                           const QString& user,
-                           const QString& password,
-                           QString&       error )
+// On failure the session is closed, conn is a new, unopened connection, so the
+// caller can try to connect again, and error says why. loginErrno is then the
+// client library's error number if the server could not be reached or refused
+// the login, and 0 if only the switch to utf8mb4 failed.
+bool openConnection( MYSQL*&        conn,
+                     const QString& host,
+                     const QString& user,
+                     const QString& password,
+                     const QString& database,
+                     int            port,
+                     unsigned long  flags,
+                     QString&       error,
+                     unsigned int&  loginErrno )
 {
-   const QString uhost = host.section( ":", 0, 0 ).simplified();
-   const int     uport = host.section( ":", 1, 1 ).simplified().toInt();
-
+   loginErrno = 0;
    if ( !mysql_real_connect( conn,
-                             uhost.toUtf8().constData(),
+                             host.toUtf8().constData(),
                              user.toUtf8().constData(),
                              password.toUtf8().constData(),
-                             dbname.toUtf8().constData(),
-                             uport,
+                             database.toUtf8().constData(),
+                             port,
                              nullptr,
-                             CLIENT_MULTI_STATEMENTS ) )
+                             flags ) )
    {
-      return OpenResult::Refused;
+      loginErrno = mysql_errno( conn );
+      error      = mysql_error( conn );
    }
-
-   if ( mysql_set_character_set( conn, "utf8mb4" ) != 0 )
+   else if ( mysql_set_character_set( conn, "utf8mb4" ) != 0 )
    {
       error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
-      resetConnection( conn );
-      return OpenResult::Unusable;
    }
-   return OpenResult::Open;
+   else
+   {
+      return true;
+   }
+   resetConnection( conn );
+   return false;
 }
 } // namespace
 #endif
@@ -226,16 +220,20 @@ bool US_DB2::test_db_connection(
       return false;
    }
 
-   const OpenResult opened = openConnection( conn, host, dbname, user, password, error );
+   QString      uhost = host.section( ":", 0, 0 ).simplified();
+   int          uport = host.section( ":", 1, 1 ).simplified().toInt();
 
-   if ( opened == OpenResult::Refused )
+   unsigned int loginErrno = 0;
+   const bool   status = openConnection( conn, uhost, user, password, dbname, uport, CLIENT_MULTI_STATEMENTS, error, loginErrno );
+
+   if ( loginErrno != 0 )
    {
-      error = QString( "Test connection open error\n" ) + mysql_error( conn );
+      error.prepend( "Test connection open error\n" );
    }
 
    mysql_close( conn );
 
-   return opened == OpenResult::Open;
+   return status;
 }
 #endif
 
@@ -267,19 +265,13 @@ bool US_DB2::test_secure_connection(
       return false;
    }
 
-   const OpenResult opened = openConnection( db, host, dbname, user, password, error );
+   QString      uhost = host.section( ":", 0, 0 ).simplified();
+   int          uport = host.section( ":", 1, 1 ).simplified().toInt();
 
-   if ( opened == OpenResult::Refused )
+   unsigned int loginErrno = 0;
+   if ( !openConnection( db, uhost, user, password, dbname, uport, CLIENT_MULTI_STATEMENTS, err, loginErrno ) )
    {
-      error = QString( "Test secure connection open error\n" ) +
-              mysql_error( db );
-      err   = mysql_error( db );
-      return false;
-   }
-
-   if ( opened == OpenResult::Unusable )
-   {
-      err = error;
+      error = loginErrno != 0 ? "Test secure connection open error\n" + err : err;
       return false;
    }
 
@@ -414,11 +406,17 @@ bool US_DB2::connect(
       err      = error;
       return false;
    }
-   OpenResult opened = OpenResult::Refused;
-   QString    openError;
+   QString      openError;
+   unsigned int loginErrno = 0;
    try
    {
-      opened = openConnection( db, host, dbname, user, password, openError );
+      // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
+      //   multiple result sets from a single stored procedure. It is required
+      //   for any stored procedure that returns result sets.
+      QString uhost = host.section( ":", 0, 0 ).simplified();
+      int     uport = host.section( ":", 1, 1 ).simplified().toInt();
+
+      connected = openConnection( db, uhost, user, password, dbname, uport, CLIENT_MULTI_STATEMENTS, openError, loginErrno );
    }
 
    catch ( std::exception &e )
@@ -433,21 +431,12 @@ bool US_DB2::connect(
    error = "";
    inTransaction        = false;
    rolledBackByDeadlock = false;
-   connected            = opened == OpenResult::Open;
-   if ( opened == OpenResult::Refused )
+   if ( !connected )
    {
       db_errno = NOT_CONNECTED;
-      connectionError = mysql_errno( db );
-      error = QString( "Connect open error: " ) + mysql_error( db );
-      err = error;
-      return false;
-   }
-
-   if ( opened == OpenResult::Unusable )
-   {
-      db_errno = NOT_CONNECTED;
-      error    = openError;
-      err      = error;
+      connectionError = loginErrno;
+      error           = loginErrno != 0 ? "Connect open error: " + openError : openError;
+      err             = error;
       return false;
    }
 
