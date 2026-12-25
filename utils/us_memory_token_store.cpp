@@ -7,7 +7,7 @@ bool US_MemoryTokenStore::load( const QString& owner, Entry& entry, QString& )
 {
    QMutexLocker lock( &mutex );
    entry = entries.value( owner );
-   if ( !entry.isEmpty() && entry.expires <= QDateTime::currentSecsSinceEpoch() )
+   if ( ( !entry.isEmpty() || !entry.secret.isEmpty() ) && entry.expires <= QDateTime::currentSecsSinceEpoch() )
    {
       entries.remove( owner );
       entry = Entry();

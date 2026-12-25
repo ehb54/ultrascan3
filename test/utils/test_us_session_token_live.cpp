@@ -50,8 +50,9 @@ class SessionTokenLive : public QtTestBase
             host, database(), env( "ADMIN_USER" ), env( "ADMIN_PASSWORD" ), admin_guid, env( "ADMIN_PASSWORD" ), error ) )
             << error.toStdString();
          sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
-         if ( !env( "OLD_SERVER" ).isEmpty() &&
-              !QString( ::testing::UnitTest::GetInstance()->current_test_info()->name() ).startsWith( "AServerWithoutSessions" ) )
+         const QString test = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+         if ( !env( "OLD_SERVER" ).isEmpty() && !test.startsWith( "AServerWithoutSessions" ) &&
+              !( test == "SecondProgram" && env( "ACTION" ).startsWith( "locked" ) ) )
          {
             GTEST_SKIP() << "a session test, and this server has no sessions";
          }
@@ -429,9 +430,47 @@ TEST_F( SessionTokenLive, AServerWithoutSessionsIsUsedWithThePasswordAsBefore )
    }
    auto db = open();
    EXPECT_TRUE( works( *db ) );
-   EXPECT_TRUE( provider->currentToken().isEmpty() ) << "no session, nothing kept";
-   EXPECT_FALSE( QFileInfo::exists( QDir( tokens ).filePath( "sessions" ) ) );
+   EXPECT_TRUE( provider->currentToken().isEmpty() ) << "no session, so no token";
    EXPECT_EQ( "Master Password", provider->signingLabel() ) << "signs as before";
+}
+
+TEST_F( SessionTokenLive, AServerWithoutSessionsStillSharesOneSignInBetweenPrograms )
+{
+   if ( env( "OLD_SERVER" ).isEmpty() )
+   {
+      GTEST_SKIP() << "needs a server without session procedures";
+   }
+   runSecondProgram( "locked-refused" ); // nothing to share before signing in
+   auto db = open();
+   EXPECT_TRUE( works( *db ) );
+   const QFileInfo file( QDir( tokens ).filePath( "sessions" ) );
+   ASSERT_TRUE( file.exists() ) << "the sign-in is shared through the private file";
+   EXPECT_EQ( QFileDevice::ReadOwner | QFileDevice::WriteOwner,
+              file.permissions() & ( QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                                     QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther ) );
+   EXPECT_TRUE( provider->currentToken().isEmpty() ) << "there is still no session";
+
+   runSecondProgram( "locked-use" ); // signs in from the file without asking
+}
+
+TEST_F( SessionTokenLive, AServerWithoutSessionsEndsTheSharedSignInEverywhereAtSignOut )
+{
+   if ( env( "OLD_SERVER" ).isEmpty() )
+   {
+      GTEST_SKIP() << "needs a server without session procedures";
+   }
+   auto db = open();
+   runSecondProgram( "locked-signout" );
+   EXPECT_FALSE( QFileInfo::exists( QDir( tokens ).filePath( "sessions" ) ) );
+
+   // This program does not reconnect unseen with the master password it still holds.
+   auto refused = US_Session::instance().openDatabase();
+   EXPECT_NE( IUS_DB2::OK, refused->lastErrno() );
+   EXPECT_FALSE( US_Session::instance().isUnlocked() );
+
+   US_Session::instance().storeMasterPassword( master ); // signing in again shares again
+   EXPECT_TRUE( works( *open() ) );
+   runSecondProgram( "locked-use" );
 }
 
 // Run only as the child of the tests below.
@@ -441,6 +480,23 @@ TEST_F( SessionTokenLive, SecondProgram )
    if ( action.isEmpty() )
    {
       GTEST_SKIP() << "run by the two-program tests";
+   }
+   if ( action.startsWith( "locked" ) )
+   {
+      // A program started without the master password: only a shared sign-in opens the database.
+      US_Session::instance().lock();
+      auto db = US_Session::instance().openDatabase();
+      if ( action == "locked-refused" )
+      {
+         EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+         return;
+      }
+      EXPECT_TRUE( works( *db ) ) << db->lastError().toStdString();
+      if ( action == "locked-signout" )
+      {
+         EXPECT_TRUE( provider->signOut() );
+      }
+      return;
    }
    forgetThePersonPassword();
    if ( action == "refused" )

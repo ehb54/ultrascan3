@@ -24,10 +24,10 @@ class US_UTIL_EXTERN US_PasswordProvider : public IUS_SecurityProvider, public I
       IUS_PasswordStore*       passwords() override;
 
       //! \brief What another program of this person needs to connect to the
-      //! profile's database without asking, kept with the session token: the
-      //! master password, or the server account password. Empty if nothing
-      //! is to be kept, such as for a keychain, which another program reads
-      //! for itself.
+      //! profile's database without asking, kept with the session token, or
+      //! alone on a server without sessions: the master password. Empty if
+      //! nothing is to be kept, such as for a keychain, which another program
+      //! reads for itself, or a server account, whose token is enough.
       virtual QString          sessionSecret( const QStringList& profile );
 
       //! \brief Take a secret another program kept with its session token.
