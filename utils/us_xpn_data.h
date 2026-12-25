@@ -323,7 +323,8 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       //!
       //! Each file is named by its own data type.  An existing time state is
       //! kept when the data were loaded from files, since the scans alone
-      //! cannot restore its second-by-second records.
+      //! cannot restore its second-by-second records.  Under a new run ID it is
+      //! copied from the directory the data were loaded from.
       //! \param allData Input vector of rawDatas built from XPN data
       //! \returns       Number of files actually written.  A triple the writer
       //!                rejects is not counted;  export_error() describes it.
@@ -478,6 +479,11 @@ class US_UTIL_EXTERN US_XpnData : public QObject
 
       //! \brief The file name, without a directory, of each exported dataset
       QStringList               export_names( const QVector<US_DataIO::RawData>& ) const;
+
+      //! \brief Keep the time state that loaded data came with
+      //! \param tspath  Path of the time state the export is to write
+      //! \returns       Number of files copied, or -1 if there is none to keep
+      int                       keep_time_state( const QString& tspath ) const;
 
    private slots:
 

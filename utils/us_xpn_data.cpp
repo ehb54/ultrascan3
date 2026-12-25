@@ -2546,6 +2546,37 @@ QStringList US_XpnData::export_names( const QVector<US_DataIO::RawData>& allData
    return names;
 }
 
+// Keep the time state that loaded data came with
+int US_XpnData::keep_time_state( const QString& tspath ) const
+{
+   // The time state of loaded data can only be made from its scans.  One that
+   // exists came from the System Status rows and holds more, so it is kept.
+   if ( is_raw || !tSydata.isEmpty() )
+   {
+      return -1;
+   }
+   if ( QFile::exists( tspath ) )
+   {
+      return 0;
+   }
+
+   // Under a new run ID, the time state is copied from the loaded directory
+   const QString loaded = cur_dir + cur_dir.section( "/", -2, -2 ).simplified() + ".time_state.tmst";
+   if ( !QFile::exists( loaded ) || !QFile::copy( loaded, tspath ) )
+   {
+      return -1;
+   }
+   const QString loaded_defs = loaded.left( loaded.length() - 4 ) + "xml";
+   const QString defs        = tspath.left( tspath.length() - 4 ) + "xml";
+   QFile::remove( defs ); // Definitions left without a time state describe no file
+   if ( !QFile::copy( loaded_defs, defs ) )
+   {
+      QFile::remove( tspath ); // It cannot be read without its definitions
+      return -1;
+   }
+   return 2;
+}
+
 // Export RawData to openAUC (.auc) and TMST (.tmst) files
 int US_XpnData::export_auc( QVector< US_DataIO::RawData >& allData )
 {
@@ -2765,11 +2796,10 @@ if ( ntimes > 0 && ntssda > 0 )
 }
 //*DEBUG*
 
-// The time state of loaded data can only be made from its scans.  One that
-// exists came from the System Status rows and holds more, so it is kept.
-if ( !is_raw && ntssda == 0 && QFile::exists( tspath ) )
+const int nkept = keep_time_state( tspath );
+if ( nkept >= 0 )
 {
-   return nfiles;
+   return nfiles + nkept;
 }
 
    tsobj.open_write_data( tspath );      // Initialize TMST creation
@@ -3194,11 +3224,10 @@ if ( ntimes > 0 && ntssda > 0 )
 }
 //*DEBUG*
 
-// The time state of loaded data can only be made from its scans.  One that
-// exists came from the System Status rows and holds more, so it is kept.
-if ( !is_raw && ntssda == 0 && QFile::exists( tspath ) )
+const int nkept = keep_time_state( tspath );
+if ( nkept >= 0 )
 {
-   return nfiles;
+   return nfiles + nkept;
 }
 
    tsobj.open_write_data( tspath );      // Initialize TMST creation

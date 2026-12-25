@@ -864,6 +864,31 @@ TEST_F( US_CfaDataTest, IndexOfLambdaFindsTheExactOrNearestWavelength )
    EXPECT_EQ( cfa->indexOfLambda( 900 ), 1 );
 }
 
+// A file without DIOMeta rows can be imported and exported, so it can be described too.
+TEST_F( US_CfaDataTest, RunDetailsWithoutDioMetaReportACountOfZero )
+{
+   CfaSpec spec = standardSpec();
+   spec.dios.clear();
+   QString dir = makeRun( "RUN7", spec );
+   ASSERT_TRUE( cfa->import_data( dir, 1 ) );
+
+   const QString details = cfa->runDetails();
+   EXPECT_TRUE( details.contains( "  Table Name:  'DIOMeta'\n    Count:                    0\n"
+                                  "  Table Name:  'Angles'\n" ) )
+      << details.toStdString();
+}
+
+// A refused load leaves a new object without files to name.
+TEST_F( US_CfaDataTest, RunDetailsAfterARefusedFirstLoadReportNoFiles )
+{
+   QVector<US_DataIO::RawData> none;
+   ASSERT_FALSE( cfa->load_auc( none, QStringList() ) );
+
+   const QString details = cfa->runDetails();
+   EXPECT_FALSE( details.contains( "using file" ) ) << details.toStdString();
+   EXPECT_TRUE( details.contains( "    AUC Files Count:          0\n" ) ) << details.toStdString();
+}
+
 TEST_F( US_CfaDataTest, RunDetailsOfARawImportReportTheFileAndCounts )
 {
    QVector<US_DataIO::RawData> allData;
