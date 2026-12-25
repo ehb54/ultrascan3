@@ -1347,6 +1347,7 @@ void US_Hydrodyn::grpy_finished( int, QProcess::ExitStatus )
                    grpy_settings_sfx + ".grpy_res" );
       if ( !overwrite_hydro ) {
          GRPY_PAUSE_TIMER;   // operator response time is not compute
+         GrpyTimerPause pause_this_model( timers, "compute grpy this model" );   // nor part of this model's saved time
          grpy_out_name = fileNameCheck( grpy_out_name, 0, this );
       }
       QFile f( grpy_out_name );
