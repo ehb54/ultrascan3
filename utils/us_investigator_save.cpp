@@ -86,8 +86,7 @@ US_InvestigatorSave::Status US_InvestigatorSave::statusFromOutcome( const QStrin
    return names.value( outcome, DbFailed );
 }
 
-US_InvestigatorSave::Result US_InvestigatorSave::save( IUS_DB2*       db,
-                                                       const Request& request )
+US_InvestigatorSave::Result US_InvestigatorSave::save( IUS_DB2* db, const Request& request )
 {
    Result        result;
 
@@ -133,10 +132,7 @@ US_InvestigatorSave::Result US_InvestigatorSave::save( IUS_DB2*       db,
    return result;
 }
 
-US_InvestigatorSave::Status US_InvestigatorSave::read( IUS_DB2*       db,
-                                                       const QString& personGuid,
-                                                       Person&        person,
-                                                       QString*       error )
+US_InvestigatorSave::Status US_InvestigatorSave::read( IUS_DB2* db, const QString& personGuid, Person& person, QString* error )
 {
    const QStringList args = { "get_investigator", personGuid };
    db->resultQuery( args );
@@ -205,8 +201,7 @@ bool US_InvestigatorSave::legacySelfEdit( IUS_DB2* db, int editedID )
    return editedID > 0 && db->lastErrno() == IUS_DB2::OK && db->next() && db->value( 0 ).toInt() == editedID;
 }
 
-US_InvestigatorSave::Base US_InvestigatorSave::readBase( IUS_DB2*       db,
-                                                         const QString& personGuid )
+US_InvestigatorSave::Base US_InvestigatorSave::readBase( IUS_DB2* db, const QString& personGuid )
 {
    Base base;
    if ( chooseMode( db ) != Atomic )

@@ -572,7 +572,8 @@ void US_Investigator::update( void )
 
       if ( base.valid || !pendingKey.isEmpty() || !US_InvestigatorSave::legacySelfEdit( db.get(), le_invID->text().toInt() ) )
       {
-         QMessageBox::warning( this, tr( "Not Updated" ),
+         QMessageBox::warning( this,
+                               tr( "Not Updated" ),
                                tr( "This edit needs the contact-only save procedure. Reload the record or update it in LIMS." ) );
          return;
       }
@@ -584,8 +585,10 @@ void US_Investigator::update( void )
       // Only a profile-owned password can be written back by update_person.
       if ( !passwords || !passwords->editable() )
       {
-         QMessageBox::warning( this, tr( "Not Updated" ),
-                               tr( "Externally managed credentials require the contact-only save procedure. Update this record in LIMS." ) );
+         QMessageBox::warning(
+            this,
+            tr( "Not Updated" ),
+            tr( "Externally managed credentials require the contact-only save procedure. Update this record in LIMS." ) );
          return;
       }
       if ( !US_DBProvider::signIn( this ) )
