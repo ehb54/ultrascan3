@@ -8,17 +8,20 @@
 //! use one session without each asking for a password.
 //!
 //! An entry belongs to one owner: the server, database and person signed in.
-//! It holds the session token and the password the program needs to log in to
-//! the database with it: the master password, or the person's server account
-//! password for a PAM profile. Only US_Session and its providers use it.
+//! It holds the session token and what the program needs beside it to log in
+//! to the database: the master password for the master password method, and
+//! nothing for a server account. For a server without sessions an entry holds
+//! the master password with no token, so the person's programs still sign in
+//! once. Only US_Session and its providers use it.
 class IUS_TokenStore
 {
    public:
       struct Entry
       {
-            QString token;       //!< The session token, sent in place of the person's password
-            QString secret;      //!< The password the program logs in to the database with
+            QString token;       //!< The session token, sent in place of the person's password; empty without a session
+            QString secret;      //!< What the program needs beside the token: the master password, or nothing
             qint64  expires = 0; //!< Seconds since the epoch, as the server gave them
+            //! Whether the entry holds no session (it may still hold a secret)
             bool    isEmpty() const
             {
                return token.isEmpty();
