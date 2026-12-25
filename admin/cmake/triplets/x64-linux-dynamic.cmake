@@ -5,6 +5,9 @@ set(VCPKG_LIBRARY_LINKAGE dynamic)
 set(VCPKG_CMAKE_SYSTEM_NAME Linux)
 set(VCPKG_BUILD_TYPE release)
 
+# Include the OL10 accessibility selection in the vcpkg binary cache ABI.
+set(VCPKG_ENV_PASSTHROUGH US3_QT_ATSPI)
+
 # Prevent vcpkg's qt_install_submodule.cmake from injecting
 # -DCMAKE_OSX_DEPLOYMENT_TARGET=14 into the inner qtbase configure.
 # Qt interprets any non-empty CMAKE_OSX_DEPLOYMENT_TARGET on a non-Darwin

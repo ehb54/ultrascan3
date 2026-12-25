@@ -87,7 +87,7 @@ jobs:
           shopt -s nullglob
           archives=(artifacts/UltraScan3-*-Linux-*.tar.xz)
           [[ ${#archives[@]} == 1 ]]
-          python3 admin/cmake/packaging/linux/desktop_manifest.py verify . "${archives[0]}"
+          python3 admin/cmake/packaging/linux/desktop_manifest.py verify . "${archives[0]}" --require-atspi
           SOURCE_COMMIT=$(git rev-parse HEAD)
           BUILD_NUMBER=$(git rev-list --count HEAD)
           TAG="nightly-ol10-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -314,7 +314,7 @@ jobs:
           cp_first "artifacts/nightly-${GITHUB_RUN_ID}-RHEL-10-x86_64/UltraScan3-*-Linux-*.tar.xz" \
             "us3-redhat-10-x86_64-${LABEL}.tar.xz"
           python3 admin/cmake/packaging/linux/desktop_manifest.py verify . \
-            "release-assets/us3-redhat-10-x86_64-${LABEL}.tar.xz"
+            "release-assets/us3-redhat-10-x86_64-${LABEL}.tar.xz" --require-atspi
           cp_first "artifacts/nightly-${GITHUB_RUN_ID}-HPC-RHEL-10-x86_64/UltraScan3-HPC-*-Linux-*.tar.xz" \
             "us3-HPC-redhat-10-x86_64-${LABEL}.tar.xz"
 

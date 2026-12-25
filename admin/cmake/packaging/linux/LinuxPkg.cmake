@@ -36,9 +36,9 @@ if("$ENV{US3_OL10_DESKTOP_MANIFEST}" STREQUAL "1")
     find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
     set(_DESKTOP_MANIFEST_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/desktop_manifest.py")
     set(_DESKTOP_MANIFEST_COMMAND COMMAND "${Python3_EXECUTABLE}" "${_DESKTOP_MANIFEST_SCRIPT}"
-        write "${PROJECT_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_stage/UltraScan3")
+        write "${PROJECT_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_stage/UltraScan3" --require-atspi)
     set(_DESKTOP_VERIFY_COMMAND COMMAND "${Python3_EXECUTABLE}" "${_DESKTOP_MANIFEST_SCRIPT}"
-        verify "${PROJECT_SOURCE_DIR}" "${_FINAL_PKG}")
+        verify "${PROJECT_SOURCE_DIR}" "${_FINAL_PKG}" --require-atspi)
 endif()
 
 # ---------------------------------------------------------------------------
