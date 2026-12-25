@@ -1,11 +1,12 @@
 //! \file us_experiment_ra.cpp
 
-#include "us_settings.h"
-#include "us_db2.h"
-#include "us_passwd.h"
-#include "us_investigator.h"
-#include "us_util.h"
 #include "us_experiment_ra.h"
+#include "us_db2.h"
+#include "us_experiment.h"
+#include "us_investigator.h"
+#include "us_passwd.h"
+#include "us_settings.h"
+#include "us_util.h"
 
 US_ExperimentRa::US_ExperimentRa( void )
 {
@@ -351,7 +352,7 @@ qDebug() << "  EsTD: triples loop" << triples.size();
       QString csolGUID = trp->solution.solutionGUID;
       QString csolDesc = trp->solution.solutionDesc;
 
-      if ( csolID == psolID  ||  ( csolID < 0 && csolGUID == psolGUID ) )
+      if ( US_Experiment::sameSolution( psolID, psolGUID, csolID, csolGUID ) )
       {
          csolID           = psolID;
          csolGUID         = psolGUID;
