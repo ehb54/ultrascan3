@@ -149,8 +149,31 @@ Database Configuration Panel
 
 .. _dat-change:
 
-.. note::
-    Whenever UltraScan needs to use a database entry, it needs the user's master password. The first time it is needed, it will prompt for it and save it in memory, but not on disk storage. When needed again, UltraScan uses the stored password. Before this can be done, the master password needs to be set up and a cryptographic hash of the password stored. Use the Master Password panel, accessed form the main configuration panel, to set up or change the master password. 
+You can open Database Configuration before setting a master password. Choose how
+each database profile signs in under **Sign in with**.
+
+* **Use default** follows the configured security provider. With no setting,
+  existing profiles use the master password. The environment variable
+  ``US_SECURITY_PROVIDER`` overrides the profile for the running process.
+  Remove a conflicting override before saving an explicit choice.
+* **Master password** unlocks the saved database and investigator passwords.
+  Set or change it in the Master Password panel.
+* **Server account (PAM)** asks for the password of your account on the
+  database server when you sign in. The server checks it through PAM, against
+  a directory such as Active Directory or the server's own accounts. The
+  profile does not save it, and each UltraScan program you open asks for it.
+
+Administrators can require one method for this installation by setting
+``requiredSecurityProvider`` in the native system-wide Qt settings for
+``UltraScan3/UltraScan``. For example, ``directory`` requires a server account.
+A conflicting profile, preference or environment override blocks sign-in.
+Leave the key absent to allow normal profile selection. Server account policy
+and database permissions must also be configured independently.
+
+Choose **File > Sign out** to end the selected sign-in. Closing the launcher
+asks every program it started to close, so each can ask to save your work, and
+signs out once they have all closed. A program you keep open stays signed in.
+Programs started outside the launcher keep running.
 
 .. image:: _static/images/database.png
     :align: center
