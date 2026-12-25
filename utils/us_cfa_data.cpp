@@ -350,17 +350,16 @@ DbgLv(1) << "BldRawD rad_inc" << rad_inc << "npoint" << npoint;
    QByteArray interpo( nbytei, '\0' );
 
    // Build a raw data set for each triple
-   char   dtype0   = 'R';
-   char   dtype1   = is_absorb ? 'A' : 'I';
-   int    scnbr    = 0;
-   int    scnid    = 0;
-   int    snx      = 0;
-   int    six      = 0;
-   nscnn           = scnnbrs.count();
-   int    mnscan   = nscnn;
-   int    mxscan   = 0;
-DbgLv(1) << "BldRawD szs: ccd" << ccdescs.size()
- << "wvs" << wavelns.size() << "nlambda" << nlambda;
+   char       dtype0 = 'R';
+   char       dtype1 = is_absorb ? 'A' : 'I';
+   int        scnbr  = 0;
+   int        scnid  = 0;
+   int        snx    = 0;
+   int        six    = 0;
+   nscnn             = scnnbrs.count();
+   int mnscan        = nscnn;
+   int mxscan        = 0;
+   DbgLv( 1 ) << "BldRawD szs: ccd" << ccdescs.size() << "wvs" << wavelns.size() << "nlambda" << nlambda;
 
    for ( int trx = 0; trx < ntriple; trx++ )
    {
@@ -383,18 +382,18 @@ DbgLv(1) << "BldRawD szs: ccd" << ccdescs.size()
       rdata.channel     = schan.toLatin1().at( 0 );
       rdata.description = ccdescs.at( ccx );
 
-      rdata.xvalues     = a_radii;
-      npoint            = a_radii.count();
-      int ndscan        = 0;
-      int kscx          = 0;
-      int nspstep       = 0;
-      int kscan         = 0;
-      double rpm_min    = 1e+9;
-      double rpm_max    = 1e-9;
-      double rpm_sum    = 0.0;
-      double rpm_set    = tcmetas[ 0 ].drpm;
-      double rpm_setp   = rpm_set;
-      double rpm_avg    = 0.0;
+      rdata.xvalues      = a_radii;
+      npoint             = a_radii.count();
+      int       ndscan   = 0;
+      int       kscx     = 0;
+      int       nspstep  = 0;
+      int       kscan    = 0;
+      double    rpm_min  = 1e+9;
+      double    rpm_max  = 1e-9;
+      double    rpm_sum  = 0.0;
+      double    rpm_set  = tcmetas[0].drpm;
+      double    rpm_setp = rpm_set;
+      double    rpm_avg  = 0.0;
 
       QDateTime time10 = QDateTime::currentDateTime();
       int       rdx    = 0;
