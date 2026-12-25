@@ -227,6 +227,11 @@ void US_Hydrodyn_Dad::update_plot_errors( vector < double > &grid,
                                                 vector < double > &errors,
                                                 QColor             use_color )
 {
+   if ( current_mode == MODE_SCALE )
+   {
+      return scale_update_plot_errors();
+   }
+
    plot_errors->detachItems( QwtPlotItem::Rtti_PlotCurve );
    plot_errors->detachItems( QwtPlotItem::Rtti_PlotMarker );;
 
@@ -640,30 +645,22 @@ void US_Hydrodyn_Dad::errors()
             hide_widgets( plot_errors_widgets, false );
             cb_plot_errors_group  ->hide();
             cb_plot_errors_pct    ->hide();
-            cb_plot_errors_sd     ->hide();
             cb_plot_errors_rev    ->hide();
 
-            // QStringList files = all_selected_files();
-            // bool use_errors = true;
-            // for ( int i = 0; i < (int) files.size(); ++i )
-            // {
-            //    us_qdebug( files[ i ] );
-            //    if ( !f_errors.count( files[ i ] ) ||
-            //         !is_nonzero_vector( f_errors[ files[ i ] ] ) ||
-            //         f_errors[ files[ i ] ].size() != f_Is[ files[ i ] ].size() )
-            //    {
-            //       use_errors = false;
-            //       break;
-            //    }
-            // }
-               
-            // if ( !use_errors )
-            // {
-            //    disconnect( cb_plot_errors_sd, SIGNAL( clicked() ), 0, 0 );
-            //    cb_plot_errors_sd->setChecked( false );
-            //    connect( cb_plot_errors_sd, SIGNAL( clicked() ), SLOT( set_plot_errors_sd() ) );
-            //    cb_plot_errors_sd->hide();
-            // }
+            // residuals divided by the SDs are offered only when every curve has SDs
+            bool sd_ok = scale_selected.size() > 0;
+            for ( set < QString >::iterator it = scale_selected.begin(); sd_ok && it != scale_selected.end(); ++it )
+            {
+               sd_ok = scale_e.count( *it ) && scale_q.count( *it ) &&
+                  scale_e[ *it ].size() == scale_q[ *it ].size() && is_nonzero_vector( scale_e[ *it ] );
+            }
+            if ( !sd_ok )
+            {
+               disconnect( cb_plot_errors_sd, SIGNAL( clicked() ), 0, 0 );
+               cb_plot_errors_sd->setChecked( false );
+               connect( cb_plot_errors_sd, SIGNAL( clicked() ), SLOT( set_plot_errors_sd() ) );
+               cb_plot_errors_sd->hide();
+            }
 
             // "running" so normal update enables doesn't handle this
             plot_dist->enableAxis( QwtPlot::xBottom, !plot_errors->isVisible() );
@@ -1226,6 +1223,8 @@ bool US_Hydrodyn_Dad::plot_file( QString file,
                              );
 
             curveeb->setPen( QPen( PLOT_COLOR( file ), use_line_width, Qt::SolidLine ) );
+            // the bars are not listed in the legend
+            curveeb->setItemAttribute( QwtPlotItem::Legend, false );
             curveeb->attach( plot_dist );
 
             if ( use_q_exclude.count( x[0] ) ) {
@@ -1269,7 +1268,7 @@ bool US_Hydrodyn_Dad::plot_file( QString file,
          curve->attach( plot_dist );
          for ( unsigned int i = 0; i < q_points; i++ )
          {
-            QwtPlotCurve *curveeb = new QwtPlotCurve( file );
+            QwtPlotCurve *curveeb = new QwtPlotCurve( UPU_EB_PREFIX + file );
             curveeb->setStyle( QwtPlotCurve::Lines );
 
             x[ 0 ] = q[ i ];
@@ -1284,6 +1283,8 @@ bool US_Hydrodyn_Dad::plot_file( QString file,
                            );
 
             curveeb->setPen( QPen( PLOT_COLOR( file ), use_line_width, Qt::SolidLine ) );
+            // the bars are not listed in the legend
+            curveeb->setItemAttribute( QwtPlotItem::Legend, false );
             curveeb->attach( plot_dist );
          }            
       }
