@@ -47,7 +47,12 @@ QString notCutOverMessage()
                        "UltraScan's procedures. Ask your administrator to finish its upgrade." );
 }
 
-QString expiredMessage()
+// How long a sign-in to a server without sessions is shared between programs:
+// as long as a master password session on a server that has them. The server
+// keeps no session, so this program's clock measures it.
+constexpr qint64 secondsWithoutSession = 12 * 3600;
+
+QString          expiredMessage()
 {
    return QObject::tr( "Your session has expired. Sign in again." );
 }
@@ -207,10 +212,23 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
    IUS_TokenStore::Entry entry;
    QString               error;
    load( owner, entry, error );
-   if ( entry.isEmpty() && !last_token.isEmpty() )
+   if ( entry.isEmpty() && entry.secret.isEmpty() && ( !last_token.isEmpty() || shared_without_session ) )
    {
       // Signed out, or expired, in another program: not restarted unseen.
+      shared_without_session = false;
       return ended( profile, QString() );
+   }
+   if ( entry.isEmpty() && !entry.secret.isEmpty() )
+   {
+      // A sign-in to a server without sessions, shared by another program.
+      if ( credentials->adoptSessionSecret( profile, entry.secret ) )
+      {
+         using_sessions         = false;
+         without_sessions       = owner;
+         shared_without_session = true;
+         return credentials->connect( profile );
+      }
+      store().clear( owner, QString(), error );
    }
    if ( !entry.isEmpty() )
    {
@@ -237,7 +255,12 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
 
    if ( owner == without_sessions )
    {
-      return credentials->connect( profile );
+      auto db = credentials->connect( profile );
+      if ( db->lastErrno() == IUS_DB2::OK && !shared_without_session )
+      {
+         share_without_session( profile );
+      }
+      return db;
    }
    const bool person = credentials->logsInAsPerson();
    if ( person )
@@ -298,7 +321,12 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
       using_sessions   = false;
       without_sessions = owner;
       login.reset();
-      return credentials->connect( profile );
+      auto db = credentials->connect( profile );
+      if ( db->lastErrno() == IUS_DB2::OK )
+      {
+         share_without_session( profile );
+      }
+      return db;
    }
    // A server account only signs in where the desktop account reaches nothing
    // without a session.
@@ -365,6 +393,28 @@ bool US_SessionTokenProvider::sessionsInUse() const
    QString               error;
    const_cast<US_SessionTokenProvider*>( this )->store().load( ownerOf( profile ), entry, error );
    return !entry.isEmpty();
+}
+
+void US_SessionTokenProvider::share_without_session( const QStringList& profile )
+{
+   // Only what the person's other programs need to connect: the master
+   // password. A method that keeps nothing has nothing to share.
+   IUS_TokenStore::Entry entry;
+   entry.secret = credentials->sessionSecret( profile );
+   if ( entry.secret.isEmpty() )
+   {
+      return;
+   }
+   entry.expires = QDateTime::currentSecsSinceEpoch() + secondsWithoutSession;
+   QString error;
+   if ( store().save( owner, entry, error ) )
+   {
+      shared_without_session = true;
+   }
+   else
+   {
+      qWarning() << "Sign-ins are not shared between programs:" << error;
+   }
 }
 
 std::unique_ptr<IUS_DB2> US_SessionTokenProvider::ended( const QStringList& profile, const QString& token )
@@ -437,6 +487,7 @@ bool US_SessionTokenProvider::signOut()
       credentials->forgetSessionSecret( profile );
    }
    last_token.clear();
+   shared_without_session = false;
    return credentials->signOut() && finished;
 }
 

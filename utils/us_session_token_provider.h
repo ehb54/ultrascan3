@@ -69,16 +69,20 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       mutable QMutex                      mutex;
       QString                             owner; //!< Server, database and person last connected
       QStringList                         connected_profile;
-      QString                             last_token;             //!< The session this program last used
-      bool                                using_sessions = false; //!< The server has sessions
-      QString                             without_sessions;       //!< The owner whose server has none
-      bool                                renewing = false;
+      QString                             last_token;                     //!< The session this program last used
+      bool                                using_sessions = false;         //!< The server has sessions
+      QString                             without_sessions;               //!< The owner whose server has none
+      bool                                shared_without_session = false; //!< Shared a sign-in to it
+      bool                                renewing               = false;
       QPointer<QTimer>                    renewal;
 
       //! The store to use, after noting why the shared one cannot be.
       IUS_TokenStore&                     store();
       bool                                load( const QString& owner, IUS_TokenStore::Entry& entry, QString& error );
       void                                start_renewing();
+      //! \brief Keep this program's sign-in to a server without sessions, with no
+      //! token, so the person's other programs connect without asking.
+      void                                share_without_session( const QStringList& profile );
       //! Whether this program signs in with a session, as far as it knows
       bool                                sessionsInUse() const;
       //! A PAM person's signature: their own login, and a grant for the session
