@@ -202,7 +202,7 @@ void US_Convert::readLegacyData(
             continue;
          }
 
-         US_DataIO::BeckmanRawScan data2 = data;  // Alter to store 2nd dataset
+         US_DataIO::BeckmanRawScan data2 = data; // Alter to store 2nd dataset
          for ( int j = 0; j < data.rvalues.size(); j++ )
          {
             data2.rvalues[j] = data2.stddevs[j];

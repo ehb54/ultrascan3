@@ -44,6 +44,12 @@ class US_DataProcess : public QObject
         //! \return Status code of the operation
         int record_remove_local( int recordID );
 
+        //! \brief Ask the server what removing a raw record also removes
+        //! \param row   Row of the record
+        //! \param text  Receives the text to confirm, empty if there is none
+        //! \return 0 to go on, or the server's refusal status (message in lastError())
+        int     remove_preview( int row, QString& text );
+
         //! \brief Get the last error message
         //! \return Last error message
         QString lastError( void );
@@ -63,38 +69,41 @@ class US_DataProcess : public QObject
         bool raw_ancestor_ok( int recordID );
 
     private:
-        QString                 errMsg;     //!< Message from the last error
-        QWidget*                parentw;    //!< Parent widget
-        IUS_DB2*                db;         //!< Pointer to database connection
-        US_DataModel*           da_model;   //!< Data model object
-        US_DataModel::DataDesc  cdesc;      //!< Current record description
-        US_SyncExperiment*      syncExper;  //!< Experiment synchronizer
-        int                     dbg_level;  //!< Debug level
-        bool                               delCapsRead; //!< The delete capabilities were read
-        US_DataDelete::Capabilities        delCaps;     //!< What the server offers for deletes
+       //! \brief The message for a record remove the server refused or failed
+       QString                            remove_error( const QString& procedure, int stat );
 
-        const US_DataDelete::Capabilities& deleteCaps( void );
+       QString                            errMsg;      //!< Message from the last error
+       QWidget*                           parentw;     //!< Parent widget
+       IUS_DB2*                           db;          //!< Pointer to database connection
+       US_DataModel*                      da_model;    //!< Data model object
+       US_DataModel::DataDesc             cdesc;       //!< Current record description
+       US_SyncExperiment*                 syncExper;   //!< Experiment synchronizer
+       int                                dbg_level;   //!< Debug level
+       bool                               delCapsRead; //!< The delete capabilities were read
+       US_DataDelete::Capabilities        delCaps;     //!< What the server offers for deletes
 
-     private slots:
-        //! \brief Get the filename of a model record
-        //! \param desc Pointer to DataDesc object
-        //! \return Filename of the model record
-        QString get_model_filename( US_DataModel::DataDesc* desc );
+       const US_DataDelete::Capabilities& deleteCaps( void );
 
-        //! \brief Get the filename of a model record
-        //! \param guid GUID of the model record
-        //! \return Filename of the model record
-        QString get_model_filename( QString guid );
+    private slots:
+       //! \brief Get the filename of a model record
+       //! \param desc Pointer to DataDesc object
+       //! \return Filename of the model record
+       QString get_model_filename( US_DataModel::DataDesc* desc );
 
-        //! \brief Get the filename of a noise record
-        //! \param desc Pointer to DataDesc object
-        //! \return Filename of the noise record
-        QString get_noise_filename( US_DataModel::DataDesc* desc );
+       //! \brief Get the filename of a model record
+       //! \param guid GUID of the model record
+       //! \return Filename of the model record
+       QString get_model_filename( QString guid );
 
-        //! \brief Get the filename of a noise record
-        //! \param guid GUID of the noise record
-        //! \return Filename of the noise record
-        QString get_noise_filename( QString guid );
+       //! \brief Get the filename of a noise record
+       //! \param desc Pointer to DataDesc object
+       //! \return Filename of the noise record
+       QString get_noise_filename( US_DataModel::DataDesc* desc );
+
+       //! \brief Get the filename of a noise record
+       //! \param guid GUID of the noise record
+       //! \return Filename of the noise record
+       QString get_noise_filename( QString guid );
 };
 
 #endif // US_DATA_PROCESS_H

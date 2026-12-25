@@ -189,8 +189,22 @@ public:
     */
     int statusQuery( const QStringList& arguments ) override;
 
+    /*! \brief Like statusQuery(), but returns the columns of the first result
+        row in \a firstRow, the status first.
+
+        \param arguments A list that contains the function name and any
+                         additional arguments needed.
+        \param firstRow  Receives the columns of the first row.
+    */
+    int                          statusQueryRow( const QStringList& arguments, QStringList& firstRow ) override;
+
+    /*! \brief Like statusQueryRow(), and when the status is zero also returns
+        the rows of the next result set in \a rows.
+    */
+    int      statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override;
+
     //! \brief Runs the authenticated CALL and leaves the first result set unread.
-    void                         resultQuery( const QStringList& arguments ) override;
+    void     resultQuery( const QStringList& arguments ) override;
 
     /*! \brief Implements a query on the active database connection,
         cleaning up any unused results from a previous query. FunctionQuery()
@@ -248,7 +262,7 @@ public:
     bool isConnected() override;
 
     //! \brief The server and database a connect call reached.
-    QString                      instance() const override
+    QString  instance() const override
     {
        return reached;
     }
