@@ -33,7 +33,8 @@ Do not move or rename files here without updating `MacOsPkg.cmake` and `MacDeplo
 
 ## Upgrading older installations
 
-The installer uses the existing shared-memory limits. It no longer installs a
+UltraScan's programs no longer keep a shared-memory record, so the installer
+leaves the system's shared-memory limits as they are. It no longer installs a
 boot job or writes kernel settings. On upgrade, it unloads the old
 `system/ultrascan_sysctl` job if registered and removes
 `/Library/LaunchDaemons/ultrascan_sysctl.plist` if present. This also handles

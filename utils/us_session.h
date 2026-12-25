@@ -6,24 +6,31 @@
 #include <QRecursiveMutex>
 #include <QSharedPointer>
 #include <QString>
+#include <functional>
+#include <memory>
 
+#include "ius_authorization_provider.h"
 #include "ius_db_provider.h"
+#include "ius_security_provider.h"
 #include "us_credential_source.h"
 #include "us_extern.h"
 
-//! \brief The process's unlocked state for the master password.
+//! \brief The process's unlocked state for the master password, and where the
+//! security mechanisms are chosen: one IUS_SecurityProvider for authentication
+//! and one IUS_AuthorizationProvider. A configured name that is not known
+//! fails; it is never replaced by another mechanism.
 //!
 //! Unlocking checks a candidate against the hash US_Settings stores and
-//! caches the accepted password where every UltraScan process of this user
-//! sees it, so one unlock covers the programs the launcher starts.
+//! keeps the accepted password in this process. Other programs of the same
+//! person get it through their sign-in session, not from here.
 //! Candidates come from a US_CredentialSource: the GUI passes a dialog,
 //! command-line tools the environment or the terminal.
 //!
 //! Every member may be called from any thread; one mutex serializes them,
 //! and an unlock holds it while it asks, so other threads wait for the
-//! answer. The process-wide settings (store, prompt sources and provider)
-//! are made at startup; tests replace the whole session with
-//! US_SessionOverride.
+//! answer. The process-wide settings (store, prompt sources, database and
+//! authentication providers) are made at startup; tests replace the whole
+//! session with US_SessionOverride.
 class US_UTIL_EXTERN US_Session
 {
    public:
@@ -36,10 +43,10 @@ class US_UTIL_EXTERN US_Session
          Cancelled,     //!< The person declined to enter one
          Unavailable,   //!< No source could supply a candidate
          UnknownFormat, //!< The stored hash was saved by a newer version, in a format this one cannot check
-         StorageFailed  //!< The shared cache could not be read or written; storageError() says why
+         StorageFailed  //!< The store could not be read or written; storageError() says why
       };
 
-      //! \brief Where the accepted password is kept between processes.
+      //! \brief Where the accepted password is kept.
       //! Both members return false, with a sentence in error, when the store
       //! cannot be used; a successful load of nothing gives an empty password.
       class Store
@@ -83,20 +90,19 @@ class US_UTIL_EXTERN US_Session
       static bool              isHashFormatKnown();
 
       //! \brief Why a new master password cannot be stored, or empty when it can.
-      //! The hash and the shared cache keep Latin-1 bytes, and the cache at
-      //! most US_Global::PasswdBytes of them; a password that does not fit
-      //! would not be the one the person typed.
+      //! The hash keeps Latin-1 bytes; a password outside Latin-1 would not
+      //! be the one the person typed.
       static QString           unstorableReason( const QString& password );
 
       //! \brief A sentence describing a result, for messages and logs.
       static QString           describe( Result result );
 
-      //! \brief Why the shared cache last failed, empty if it has not.
+      //! \brief Why the store last failed, empty if it has not.
       //! Names the failed step and the system's diagnostic, never a password.
       QString                  storageError() const;
 
-      //! \brief Whether a master password has been accepted, here or by
-      //! another process sharing the cache. False when the cache cannot be read.
+      //! \brief Whether a master password has been accepted. False when the
+      //! store cannot be read.
       bool                     isUnlocked() const;
 
       //! \brief Use the cached password, else ask the source until one matches.
@@ -110,16 +116,11 @@ class US_UTIL_EXTERN US_Session
       [[nodiscard]] Result     unlock( const QList<US_CredentialSource*>& sources );
 
       //! \brief Clear the cached password.
-      //! This process forgets it either way; false when the shared cache
-      //! could not be cleared, so other processes may still use it.
+      //! False when the store could not be cleared.
       [[nodiscard]] bool       lock();
 
       //! \brief The accepted password, or empty when locked or when the
-      //! cache cannot be read (storageError() then says why).
-      //! The cache decides: when another process locks or changes the
-      //! password, that reaches this process too. While the cache still holds
-      //! what this process accepted, the password is returned exactly as
-      //! entered (the cache keeps only 64 Latin-1 bytes).
+      //! store cannot be read (storageError() then says why).
       //! Callers use it to decrypt the stored database credentials.
       QString                  masterKey() const;
 
@@ -142,9 +143,9 @@ class US_UTIL_EXTERN US_Session
       [[nodiscard]] bool       storeMasterPassword( const QString& password );
 
       //! \brief Keep later unlocks in this process only.
-      //! Unless Ignore is selected, another process can supply the unlock. Nothing this
-      //! process accepts is written to the shared cache. For headless runs,
-      //! so a scripted password never lands in the desktop's cache.
+      //! Unless Ignore is selected, an unlock already in the store is used.
+      //! Nothing accepted later is written to that store. For headless runs,
+      //! so a scripted password never lands where the desktop keeps its unlock.
       enum class DesktopUnlock
       {
          Allow,
@@ -166,10 +167,9 @@ class US_UTIL_EXTERN US_Session
       [[nodiscard]] Result     unlockWithPromptSources();
 
       //! \brief A database connection from the current provider; never null.
-      //! Without an installed provider, connects with the saved profile and
-      //! the master password; when none was entered that fails at once,
-      //! without contacting the server.
-      std::unique_ptr<IUS_DB2> openDatabase();
+      //! Without an installed connection provider, the security provider
+      //! connects to the saved profile.
+      std::unique_ptr<IUS_DB2> openDatabase( IUS_Prompt* prompt = nullptr );
 
       //! \brief Install the provider openDatabase() uses, at startup; null
       //! restores the saved-profile provider.
@@ -177,6 +177,35 @@ class US_UTIL_EXTERN US_Session
 
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
+
+      //! Keep a successful profile setup sign-in available for explicit sign-out.
+      bool signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security );
+
+      //! End the selected sign-in. The launcher does when it closes, once the programs it started have closed.
+      bool signOut();
+      static QString                            providerPolicyError( const QString& required, const QString& selected );
+      //! Resolve one profile without changing the active session.
+      static QString                            securityProviderName( const QStringList& profile );
+      //! Refuse to save a profile tested with a different provider.
+      static QString                            profileConfigurationError( const QStringList& profile );
+      //! \brief The identity mechanism for the saved database; never null.
+      QSharedPointer<IUS_SecurityProvider>      securityProvider();
+      //! \brief The mechanism for a database profile; never null. Unless one is
+      //! installed, the name in US_SECURITY_PROVIDER, else the profile's own
+      //! (its eleventh entry), else US_Settings::securityProvider(), else
+      //! "master-password".
+      QSharedPointer<IUS_SecurityProvider>      securityProvider( const QStringList& profile );
+      //! \brief Install a provider; null returns to the configuration.
+      void                                      setSecurityProvider( QSharedPointer<IUS_SecurityProvider> provider );
+
+      //! \brief Who is signed in, for an action on this connection, as the
+      //! security provider identifies it. Asks anew every time.
+      US_AuthenticationResult                   resolveActor( IUS_DB2& db );
+
+      //! \brief Who may do what; never null.
+      QSharedPointer<IUS_AuthorizationProvider> authorization();
+      //! \brief Install an authorization provider; null restores user levels.
+      void                                      setAuthorization( QSharedPointer<IUS_AuthorizationProvider> provider );
 
       //! \brief The format of the stored password hash.
       //! 1 is an unsalted SHA-1 of the Latin-1 bytes, also assumed when no
@@ -186,14 +215,19 @@ class US_UTIL_EXTERN US_Session
    private:
       mutable QRecursiveMutex                    mutex;
       QSharedPointer<Store>                      store;
-      QString                                    accepted; // as entered in this process
       QList<QSharedPointer<US_CredentialSource>> prompt_sources;
       QSharedPointer<IUS_DBProvider>             provider;
+      QSharedPointer<IUS_SecurityProvider>       installed_security;
+      QSharedPointer<IUS_SecurityProvider>       configured_security;
+      QSharedPointer<IUS_SecurityProvider>       setup_security;
+      QString                                    configured_name;
+      QStringList                                configured_scope;
+      QSharedPointer<IUS_SecurityProvider>       resolveProvider( const QStringList& profile, bool activate );
+      QSharedPointer<IUS_AuthorizationProvider>  authorization_provider;
       Result                                     prompt_failure = Result::Ok; // Ok until a prompt-source unlock fails
       mutable QString                            storage_error;               // the last failure of the store
 
       bool                                       load( QString& cached ) const;
-      QString                                    keyFrom( const QString& cached ) const;
 
       static QByteArray                          hashOf( const QString& password );
 
@@ -202,7 +236,7 @@ class US_UTIL_EXTERN US_Session
 };
 
 //! \brief Makes US_Session::instance() return a session over the given store
-//! for this object's lifetime, so tests never touch the shared cache.
+//! for this object's lifetime, so tests never touch the process's own.
 class US_UTIL_EXTERN US_SessionOverride
 {
    public:

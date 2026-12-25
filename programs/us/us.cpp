@@ -1,9 +1,11 @@
 //! \file us.cpp
-#include <QtCore>
-#include <QTcpSocket>
+#include <QElapsedTimer>
+#include <QFileInfo>
 #include <QFontDatabase>
-#include <QtWidgets/QApplication>
+#include <QTcpSocket>
 #include <QVersionNumber>
+#include <QtCore>
+#include <QtWidgets/QApplication>
 
 #include "us.h"
 #include "us_db2.h"
@@ -14,6 +16,7 @@
 #include "us_license.h"
 #include "us_license_t.h"
 #include "us_revision.h"
+#include "us_session.h"
 #include "us_settings.h"
 #include "us_sleep.h"
 #include "us_theme.h"
@@ -122,99 +125,84 @@ void US_Action::onTriggered( bool )
 US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
   : QMainWindow( parent, flags )
 {
-   // Attach to the shared record now and keep it until exit, so a password
-   // unlocked here or in a program started from here stays available to the
-   // others. A failure is reported by whatever later needs the record.
-   US_Global&            global   = US_Global::instance();
-   const US_GlobalStatus attached = global.acquire();
-   if ( !attached.ok() )
+   if ( !US_Settings::status().isEmpty() )
    {
-      qDebug().noquote() << "US_Win:" << attached.message();
+      qDebug( "US_Win: invalid settings" );
+      QMessageBox::critical( parent,
+                             windowTitle(),
+                             QString( tr( "There is a error with your settings file:\n"
+                                          "\"%1\"\n"
+                                          "This can cause various problems and should be corrected.\n" ) )
+                                .arg( US_Settings::status() ),
+                             QMessageBox::Ok | QMessageBox::NoButton,
+                             QMessageBox::NoButton );
    }
 
-  if ( !US_Settings::status().isEmpty() ) {
-     qDebug( "US_Win: invalid settings" );
-     QMessageBox::critical(parent
-                           ,windowTitle()
-                           ,QString(
-                                    tr(
-                                       "There is a error with your settings file:\n"
-                                       "\"%1\"\n"
-                                       "This can cause various problems and should be corrected.\n"
-                                       )
-                                    )
-                           .arg( US_Settings::status() )
-                           ,QMessageBox::Ok | QMessageBox::NoButton
-                           ,QMessageBox::NoButton
-                           );
-  }
+   setBaseSize( QSize( 710, 532 ) );
+   setMinimumWidth( 710 );
+   setMinimumHeight( 532 );
+   setWindowTitle( "UltraScan III" );
 
-  // The launcher's window starts the cascade of windows again.
-  (void) global.setPosition( QPoint( 50, 50 ) );
-  QString auto_positioning = US_Settings::debug_value("auto_positioning");
-  QPoint  point;
-  if ( auto_positioning.toLower() == "true" && global.movePosition( QPoint( 30, 30 ), &point ).ok() )
-  {
-     placed_from_record = true;
-     setGeometry( QRect( point, point + QPoint( 710, 532 ) ) );
-  }
-  else
-  {
-    setBaseSize(QSize(710, 532));
-    setMinimumWidth(710);
-    setMinimumHeight(532);
-  }
-  setWindowTitle( "UltraScan III" );
+   QIcon us3_icon = US_Images::getIcon( US_Images::US3_ICON );
+   setWindowIcon( us3_icon );
 
-  QIcon us3_icon = US_Images::getIcon( US_Images::US3_ICON );
-  setWindowIcon( us3_icon );
+   procs = QList<procData*>(); // Initialize to an empty list
 
-  procs = QList<procData*>(); // Initialize to an empty list
+   ////////////
+   QMenu* file = new QMenu( tr( "&File" ), this );
 
-  ////////////
-  QMenu* file = new QMenu( tr( "&File" ), this );
+   //addMenu(  P_CONFIG, tr( "&Configuration" ), file );
+   //addMenu(  P_ADMIN , tr( "&Administrator" ), file );
+   //file->addSeparator();
+   file->addAction(
+      tr( "Sign out" ),
+      this,
+      [this]()
+      {
+         if ( !US_Session::instance().signOut() )
+         {
+            QMessageBox::warning(
+               this, tr( "Sign out" ), tr( "Could not confirm sign-out. Check the server and close all UltraScan programs." ) );
+         }
+      } );
+   addMenu( P_EXIT, tr( "E&xit" ), file );
 
-  //addMenu(  P_CONFIG, tr( "&Configuration" ), file );
-  //addMenu(  P_ADMIN , tr( "&Administrator" ), file );
-  //file->addSeparator();
-  addMenu(  P_EXIT, tr( "E&xit"          ), file );
+   //QMenu* type1 = new QMenu( tr( "&Velocity Data" ), file );
+   //addMenu( 21, tr( "&Absorbance Data"     ), type1 );
+   //addMenu( 22, tr( "&Interference Data"   ), type1 );
+   //addMenu( 23, tr( "&Fluorescense Data"   ), type1 );
+   //addMenu( 24, tr( "&Edit Cell ID's Data" ), type1 );
 
-  //QMenu* type1 = new QMenu( tr( "&Velocity Data" ), file );
-  //addMenu( 21, tr( "&Absorbance Data"     ), type1 );
-  //addMenu( 22, tr( "&Interference Data"   ), type1 );
-  //addMenu( 23, tr( "&Fluorescense Data"   ), type1 );
-  //addMenu( 24, tr( "&Edit Cell ID's Data" ), type1 );
+   ///////////////
+   QMenu* edit = new QMenu( tr( "&Edit" ), this );
+   //addMenu( 12, tr( "&Equilibrium Data" )    , edit );
+   //addMenu( 13, tr( "Edit &Wavelength Data" ), edit );
+   //addMenu( 14, tr( "View/Edit &Multiwavelength Data" ), edit );
+   addMenu( P_EDIT, tr( "&Edit Data" ), edit );
+   edit->addSeparator();
+   addMenu( P_CONFIG, tr( "&Preferences" ), edit );
 
-  ///////////////
-  QMenu* edit        = new QMenu( tr( "&Edit" ),       this );
-  //addMenu( 12, tr( "&Equilibrium Data" )    , edit );
-  //addMenu( 13, tr( "Edit &Wavelength Data" ), edit );
-  //addMenu( 14, tr( "View/Edit &Multiwavelength Data" ), edit );
-  addMenu(  P_EDIT,   tr( "&Edit Data" )          , edit );
-  edit->addSeparator();
-  addMenu(  P_CONFIG, tr( "&Preferences" )        , edit );
-  
-  /////////////
-  QMenu* velocity    = new QMenu( tr( "&Velocity" ),    this );
-  addMenu(  P_FEMA     , tr( "&Finite Element Model Viewer" ),                          velocity );
-  addMenu(  P_2DSA     , tr( "&2-Dimensional Spectrum Analysis (2DSA)" ),               velocity );
-  addMenu(  P_FITMEN   , tr( "&Fit Meniscus"                     ),                     velocity );
-  addMenu(  P_GAINIT   , tr( "&Initialize Genetic Algorithm (GA)" ),                    velocity );
-  addMenu(  P_DMGAINIT , tr( "Initialize Discrete Model &Genetic Algorithm (DMGA)" ),   velocity );
-  addMenu(  P_PCSA     , tr( "&Parametrically Constrained Spectrum Analysis (PCSA)" ),  velocity );
-  addMenu(  P_GRIDEDIT , tr( "C&ustom Grid Editor (CG)" ),              velocity );
-  addMenu(  P_VHWE     , tr( "&Enhanced van Holde - Weischet (vHW)" ),  velocity );
-  addMenu(  P_DCDT     , tr( "&Time Derivative (dC/dt)" ),              velocity );
-  addMenu(  P_SECOND   , tr( "Second &Moment" ),                        velocity );
-  velocity->addSeparator();
-  addMenu(  P_RMSD     , tr( "&Query Model RMSDs" ),                velocity );
-  addMenu(  P_FEMSTAT  , tr( "FE Model &Statistics" ),              velocity );
-  addMenu(  P_PSEUDO3D , tr( "&Combine Pseudo-3D Distributions" ),  velocity );
-  addMenu(  P_VHWCOMB  , tr( "Combine Distribution &Plots (vHW)" ), velocity );
-  addMenu(  P_DDCOMB   , tr( "Combine Discrete Distrib&utions"   ), velocity );
-  addMenu(  P_INTCOMB  , tr( "Combine I&ntegral Distributions"   ), velocity );
-  addMenu(  P_GLOMODL  , tr( "Create Glo&bal Model"              ), velocity );
-  addMenu(  P_DENSMTCH , tr( "Density Matc&hing"                 ), velocity );
+   /////////////
+   QMenu* velocity = new QMenu( tr( "&Velocity" ), this );
+   addMenu( P_FEMA, tr( "&Finite Element Model Viewer" ), velocity );
+   addMenu( P_2DSA, tr( "&2-Dimensional Spectrum Analysis (2DSA)" ), velocity );
+   addMenu( P_FITMEN, tr( "&Fit Meniscus" ), velocity );
+   addMenu( P_GAINIT, tr( "&Initialize Genetic Algorithm (GA)" ), velocity );
+   addMenu( P_DMGAINIT, tr( "Initialize Discrete Model &Genetic Algorithm (DMGA)" ), velocity );
+   addMenu( P_PCSA, tr( "&Parametrically Constrained Spectrum Analysis (PCSA)" ), velocity );
+   addMenu( P_GRIDEDIT, tr( "C&ustom Grid Editor (CG)" ), velocity );
+   addMenu( P_VHWE, tr( "&Enhanced van Holde - Weischet (vHW)" ), velocity );
+   addMenu( P_DCDT, tr( "&Time Derivative (dC/dt)" ), velocity );
+   addMenu( P_SECOND, tr( "Second &Moment" ), velocity );
+   velocity->addSeparator();
+   addMenu( P_RMSD, tr( "&Query Model RMSDs" ), velocity );
+   addMenu( P_FEMSTAT, tr( "FE Model &Statistics" ), velocity );
+   addMenu( P_PSEUDO3D, tr( "&Combine Pseudo-3D Distributions" ), velocity );
+   addMenu( P_VHWCOMB, tr( "Combine Distribution &Plots (vHW)" ), velocity );
+   addMenu( P_DDCOMB, tr( "Combine Discrete Distrib&utions" ), velocity );
+   addMenu( P_INTCOMB, tr( "Combine I&ntegral Distributions" ), velocity );
+   addMenu( P_GLOMODL, tr( "Create Glo&bal Model" ), velocity );
+   addMenu( P_DENSMTCH, tr( "Density Matc&hing" ), velocity );
 
 #ifdef EQUI_MENU
   QMenu* equilibrium = new QMenu( tr( "E&quilibrium" ), this );
@@ -350,14 +338,6 @@ US_Win::US_Win( QWidget* parent, Qt::WindowFlags flags )
       // notices only if location is database
       connect( &notices_get_url, &US_GetUrl::downloaded, this, &US_Win::notices_ready, Qt::UniqueConnection );
       notices_get_url.get("https://ultrascan.aucsolutions.com/notices.json");
-   }
-}
-
-US_Win::~US_Win()
-{
-   if ( placed_from_record )
-   {
-      (void) US_Global::instance().movePosition( QPoint( -30, -30 ) );
    }
 }
 
@@ -575,62 +555,103 @@ void US_Win::launch( int index )
       tr( "Loaded " ) + p[ index ].runningMsg + "..." );
 }
 
-void US_Win::closeProcs( void )
+bool US_Win::closeProcs( void )
 {
-  QString                    names;
+   QString names;
+   for ( const auto d : procs )
+   {
+      names += d->name + "\n";
+   }
 
-  for (const auto d : procs)
-  {
-    names       += d->name + "\n";
-  }
+   QMessageBox box( this );
+   box.setWindowTitle( tr( "Close UltraScan" ) );
+   box.setText( tr( "These programs are still open:\n\n%1\n"
+                    "Closing the launcher closes them and signs you out. Each program "
+                    "can ask to save your work first." )
+                   .arg( names ) );
+   QPushButton* close  = box.addButton( tr( "&Close all" ), QMessageBox::AcceptRole );
+   QPushButton* kill   = box.addButton( tr( "&Terminate" ), QMessageBox::DestructiveRole );
+   QPushButton* cancel = box.addButton( tr( "C&ancel" ), QMessageBox::RejectRole );
+   close->setToolTip( tr( "Ask each program to close, as if its window were closed" ) );
+   kill->setToolTip( tr( "Stop programs that have stopped responding, without saving" ) );
+   cancel->setToolTip( tr( "Keep the launcher and the programs open" ) );
+   box.setDefaultButton( close );
+   box.exec();
 
-  QString isAre  = ( procs.size() > 1 ) ? "es are" : " is";
-  QString itThem = ( procs.size() > 1 ) ? "them"   : "it";
-  
-  QMessageBox box;
-  box.setWindowTitle( tr( "Attention" ) );
-  box.setText( QString( tr( "The following process%1 still active:\n\n%2"
-                            "\nYou can leave %3 open or close %3.\n"
-                            "If a program is unresponsive, you can terminate it." )
-                             .arg( isAre ).arg( names ).arg( itThem ) ) );
+   if ( box.clickedButton() == cancel || box.clickedButton() == nullptr )
+   {
+      return false;
+   }
 
-  QString leaveText = tr( "&Leave open" );
-  QString closeText = tr( "&Close" );
-  QString killText  = tr( "&Terminate" );
+   QList<QProcess*> running;
+   for ( const auto d : procs )
+   {
+      running << d->proc;
+      if ( box.clickedButton() == kill )
+      {
+         d->proc->kill();
+      }
+      else
+      {
+         // A polite request: the program's windows close and may ask to save.
+         d->proc->terminate();
+      }
+   }
 
-  QPushButton* close = box.addButton( closeText, QMessageBox::YesRole );
-  QPushButton* kill  = box.addButton( killText , QMessageBox::NoRole );
-  QPushButton* leave = box.addButton( leaveText, QMessageBox::NoRole );
+   // Wait while the programs close, keeping the launcher responsive.
+   QElapsedTimer waited;
+   waited.start();
+   auto stillOpen = [&running]()
+   {
+      QStringList open;
+      for ( QProcess* process : running )
+      {
+         if ( process->state() != QProcess::NotRunning )
+         {
+            open << process->program();
+         }
+      }
+      return open;
+   };
+   while ( !stillOpen().isEmpty() && waited.elapsed() < 15000 )
+   {
+      qApp->processEvents( QEventLoop::AllEvents, 100 );
+      US_Sleep::msleep( 50 );
+   }
 
-  close->setToolTip( tr( "Close the process normally" ) );
-  kill ->setToolTip( tr( "When process appears to be stuck" ) );
-  leave->setToolTip( tr( "Leave the process running" ) );
+   const QStringList open = stillOpen();
+   if ( !open.isEmpty() )
+   {
+      QStringList shown;
+      for ( const QString& program : open )
+      {
+         shown << QFileInfo( program ).baseName();
+      }
+      QMessageBox::information( this,
+                                tr( "Close UltraScan" ),
+                                tr( "These programs are still open, perhaps waiting for you to save:\n\n%1\n\n"
+                                    "You stay signed in. Close the launcher again when you are done." )
+                                   .arg( shown.join( "\n" ) ) );
+      return false;
+   }
 
-  box.setDefaultButton( close );
-
-  box.exec();
-
-  if ( box.clickedButton() == leave ) return;
-
-  for (const auto proc: procs )
-  {
-    procData* d       = proc;
-    QProcess* process = d->proc;
-    
-    if ( box.clickedButton() == kill )
-      process->kill();
-    else
-      process->terminate();
-  }
-
-  // Ending the modules detaches them; the shared record stays until the last
-  // UltraScan process, this one included, detaches.
+   return true;
 }
 
 void US_Win::closeEvent( QCloseEvent* e )
 {
-  if ( ! procs.isEmpty() ) closeProcs();
-  e->accept();
+   // Closing the launcher closes the programs it started and then signs out.
+   // If one stays open, for example to save, the launcher and the sign-in stay.
+   if ( !procs.isEmpty() && !closeProcs() )
+   {
+      e->ignore();
+      return;
+   }
+   // Programs started outside the launcher are refused on their next call and
+   // ask to sign in again. A server that cannot be reached ends the session at
+   // its idle limit.
+   US_Session::instance().signOut();
+   e->accept();
 }
 
 

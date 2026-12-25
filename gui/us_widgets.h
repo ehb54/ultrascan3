@@ -11,7 +11,6 @@
 #include <QtCore>
 #include <QtWidgets>
 
-#include "us_global.h"
 #include "us_extern.h"
 #include "us_gui_settings.h"
 
@@ -25,21 +24,13 @@
 class US_GUI_EXTERN US_Widgets : public QFrame
 {
   public:
-     //! With auto_positioning enabled, the constructor moves the window to
-     //! the position in the shared record and advances that by QPoint( 30, 30 ).
-     //! Otherwise, or when the record cannot be used, the system places it.
+     //! The system places the window. The first argument is kept for the
+     //! programs that pass it and has no effect.
 #ifndef Q_OS_WIN
     US_Widgets( bool = true, QWidget* p = nullptr, Qt::WindowFlags f = Qt::WindowFlags() );
 #else
     US_Widgets( bool = false, QWidget* p = nullptr, Qt::WindowFlags f = Qt::WindowFlags() );
 #endif
-
-    //! The destructor moves the shared position back by QPoint( 30, 30 ) if
-    //! the constructor advanced it.
-    ~US_Widgets( void );
-
-    //! Whether this window was placed from the shared record (true) or by the system
-    bool global_positioning;
 
     //! Very light gray palette for read-only line edits
     QPalette vlgray;

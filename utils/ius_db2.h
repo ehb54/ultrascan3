@@ -148,6 +148,12 @@ public:
     virtual bool next() = 0;
     virtual QVariant value(unsigned index) = 0;
     virtual bool isConnected() = 0;
+    //! \brief The installation this connection reached, as "host[:port]/database",
+    //! or empty when it has not connected or cannot say.
+    virtual QString              instance() const
+    {
+       return {};
+    }
 
     // Guard a possibly-null connection pointer, reporting a formatted error.
     // Static, so it is safe to call before db is known to be non-null, and
@@ -169,6 +175,18 @@ public:
     // Error methods (used in tests and error handling)
     virtual QString lastError() = 0;
     virtual int lastErrno() = 0;
+    //! Everything known about the last failed call, in one value
+    struct Failure
+    {
+          int     status     = 0; //!< lastErrno(): the procedure's status, or DBERROR when the server refused the statement
+          int     serverCode = 0; //!< the server's own error number, such as 1305 for an unknown procedure; 0 when it ran
+          QString text;           //!< lastError()
+    };
+    //! The default has no server code; a connection that knows it overrides this.
+    virtual Failure lastFailure()
+    {
+       return Failure{ lastErrno(), 0, lastError() };
+    }
     virtual int lastInsertID() = 0;
 
     // Connection test methods (used in tests)
