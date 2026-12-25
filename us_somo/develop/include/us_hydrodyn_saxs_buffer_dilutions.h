@@ -24,7 +24,7 @@ using namespace std;
 // the file header, and can be typed in where there are none. The new series is a copy of the curves, their
 // intensities unchanged, each with the stated or the revised concentration, as chosen per curve. Revised concentrations
 // are written with three decimals below 10 mg/ml and two from 10 mg/ml up, and the new series gets the value written.
-// Under the table, the average dilution factors: revised / stated over the curves other than the reference, and the
+// Under the table, the average dilution factors, weighted by the errors: revised / stated over the curves other than the reference, and the
 // step between successive curves next to the stated step.
 
 class US_EXTERN US_Hydrodyn_Saxs_Buffer_Dilutions : public QFrame
