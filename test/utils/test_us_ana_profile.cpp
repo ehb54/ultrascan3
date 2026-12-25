@@ -641,6 +641,22 @@ TEST_F( US_AnaProfile2DSATest, MissingConstantFrictionalRatioReadsAsTheDefault )
    EXPECT_EQ( read.parms[1].ff0_const, 1.0 );
 }
 
+// A channel without grid_repetitions gets the default 8, not 0, which no analysis can use
+TEST_F( US_AnaProfile2DSATest, MissingGridRepetitionsReadAsTheDefault )
+{
+   const QString              xml = "<p_2dsa>"
+                                    "<channel_parms channel=\"1A\" grid_repetitions=\"3\"/>"
+                                    "<channel_parms channel=\"2A\"/>"
+                                    "</p_2dsa>";
+
+   QXmlStreamReader           reader( xml );
+   US_AnaProfile::AnaProf2DSA read;
+   ASSERT_TRUE( read.fromXml( reader ) );
+   ASSERT_EQ( read.parms.size(), 2 );
+   EXPECT_EQ( read.parms[0].gridreps, 3 );
+   EXPECT_EQ( read.parms[1].gridreps, 8 );
+}
+
 TEST_F(US_AnaProfile2DSATest, DefaultParametersAreCorrect) {
 EXPECT_EQ(twoDSA->parms.size(), 1);
 

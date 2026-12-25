@@ -41,13 +41,13 @@
 #ifndef NO_DB
 namespace
 {
-// Every connection talks utf8mb4, whatever the client library or server
-// default. The login handshake asks for utf8 (utf8mb3): a MySQL 8 client asks
-// for utf8mb4 by a collation number MariaDB servers do not know, and the server
-// would then read the user name, and every later statement, as latin1. Account
-// names are utf8mb3 on the server, and passwords are compared as bytes, so
-// utf8 is enough for logging in; useUtf8mb4 then switches the open connection.
-MYSQL* initUtf8mb4()
+// Returns a new, unopened connection whose login handshake asks for utf8
+// (utf8mb3). A MySQL 8 client asks for utf8mb4 by a collation number MariaDB
+// servers do not know, and the server would then read the user name, and every
+// later statement, as latin1. Account names are utf8mb3 on the server, and
+// passwords are compared as bytes, so utf8 is enough for logging in.
+// useUtf8mb4 switches the connection to utf8mb4 once it is open.
+MYSQL* initConnection()
 {
    MYSQL* conn = mysql_init( nullptr );
    if ( conn )
@@ -57,14 +57,18 @@ MYSQL* initUtf8mb4()
    return conn;
 }
 
-// Sets utf8mb4 on an open connection, with either client library and server.
-bool useUtf8mb4( MYSQL* conn, QString& error )
+// Sets utf8mb4 on an open connection, whatever the client library or server
+// default. On failure the session is closed and conn is a new, unopened
+// connection, so the caller can try to connect again.
+bool useUtf8mb4( MYSQL*& conn, QString& error )
 {
    if ( mysql_set_character_set( conn, "utf8mb4" ) == 0 )
    {
       return true;
    }
    error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
+   mysql_close( conn );
+   conn = initConnection();
    return false;
 }
 } // namespace
@@ -91,7 +95,7 @@ US_DB2::US_DB2()
 
    connected  = false;
    result     = NULL;
-   db         = initUtf8mb4();
+   db         = initConnection();
 #endif
 }
 
@@ -104,7 +108,7 @@ US_DB2::US_DB2( const QString& masterPW )
 
    connected  = false;
    result     = NULL;
-   db         = initUtf8mb4();
+   db         = initConnection();
 
    QString err;
    if ( ! connect( masterPW, err ) )
@@ -158,7 +162,7 @@ bool US_DB2::test_db_connection(
 {
    error = "";
 
-   MYSQL* conn = initUtf8mb4();
+   MYSQL* conn = initConnection();
    if ( ! conn )
    {
       error = QString( "Test connection allocation error" );
