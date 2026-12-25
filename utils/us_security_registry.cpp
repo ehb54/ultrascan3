@@ -15,20 +15,20 @@ namespace
 {
 using Factory = std::function<IUS_SecurityProvider*( const US_Session* )>;
 
+IUS_SecurityProvider* tokens( US_PasswordProvider* credentials )
+{
+   return new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( credentials ) );
+}
+
 const QMap<QString, Factory>& providers()
 {
+   // Every way of signing in starts a session and connects with its token,
+   // which the person's other programs share. An older server without the
+   // session procedures is connected to with the password, as before.
    static const QMap<QString, Factory> all = {
-      { "master-password", []( const US_Session* session ) { return new US_MasterPasswordProvider( session ); } },
-      { "keychain", []( const US_Session* ) { return new US_KeychainProvider; } },
-      { "directory", []( const US_Session* ) { return new US_DirectoryProvider; } },
-      // The same sources of passwords, with session tokens on the connections
-      { "master-password-session",
-        []( const US_Session* session ) {
-           return new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( new US_MasterPasswordProvider( session ) ) );
-        } },
-      { "keychain-session",
-        []( const US_Session* )
-        { return new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( new US_KeychainProvider ) ); } },
+      { "master-password", []( const US_Session* session ) { return tokens( new US_MasterPasswordProvider( session ) ); } },
+      { "keychain", []( const US_Session* ) { return tokens( new US_KeychainProvider ); } },
+      { "directory", []( const US_Session* ) { return tokens( new US_DirectoryProvider ); } },
    };
    return all;
 }
@@ -88,7 +88,7 @@ QList<US_SecurityRegistry::Choice> US_SecurityRegistry::choices()
 {
    return { { QString(), QObject::tr( "Use default" ) },
             { QStringLiteral( "master-password" ), QObject::tr( "Master password" ) },
-            { QStringLiteral( "directory" ), QObject::tr( "Network account (AD/LDAP)" ) } };
+            { QStringLiteral( "directory" ), QObject::tr( "Server account (PAM)" ) } };
 }
 
 QStringList US_SecurityRegistry::names()
