@@ -143,8 +143,8 @@ class US_eSignaturesGMP : public US_Widgets
         US_SelectItem* pdiag_autoflow; //!< Dialog for selecting autoflow.
 
         bool                       esign_read_absent = false;
-        QString                    esign_read_error;          //!< Why the last read of the e-sign record failed.
-        bool                       isEsignRecord     = false; //!< Flag to indicate if it is an eSign record.
+        QString                    esign_read_error;      //!< Why the last read of the e-sign record failed.
+        bool                       isEsignRecord = false; //!< Flag to indicate if it is an eSign record.
 
         // Widgets for downloading, reviewing, and e-signing GMP reports
         QPushButton* pb_loadreport_db; //!< Button to load report from DB.
