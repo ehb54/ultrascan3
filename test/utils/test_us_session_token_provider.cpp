@@ -7,6 +7,7 @@
 #include "us_password_provider.h"
 #include "us_session_token_provider.h"
 
+#include <QDateTime>
 #include <QSharedPointer>
 #include <memory>
 
@@ -94,6 +95,7 @@ class PasswordOnly : public US_PasswordProvider
 };
 
 const QStringList profile{ "d", "user", "db", "host", "a", "b", "e@example.invalid", "c", "d", "guid" };
+const QString     owner = QStringLiteral( "host\ndb\nguid" ); // whose entry the profile's sign-in is
 
 struct Fixture
 {
@@ -113,6 +115,99 @@ TEST( SessionTokenProvider, AServerWithoutTheSessionProceduresIsUsedWithThePassw
 
    made.provider.connect( profile );
    EXPECT_EQ( 3, made.password->connects ) << "the server is not asked again";
+}
+
+namespace
+{
+// A method that keeps a secret for the person's other programs, as the master
+// password method does.
+class KeepsASecret : public PasswordOnly
+{
+   public:
+      QString                  held  = QStringLiteral( "the master password" );
+      int                      asked = 0; // connections made without the secret, which would ask
+
+      std::unique_ptr<IUS_DB2> connect( const QStringList& given ) override
+      {
+         if ( held.isEmpty() )
+         {
+            ++asked;
+            held = QStringLiteral( "the master password" );
+         }
+         return PasswordOnly::connect( given );
+      }
+      QString sessionSecret( const QStringList& ) override
+      {
+         return held;
+      }
+      bool adoptSessionSecret( const QStringList&, const QString& secret ) override
+      {
+         held = secret;
+         return true;
+      }
+      void forgetSessionSecret( const QStringList& ) override
+      {
+         held.clear();
+      }
+};
+
+struct Sharing
+{
+      QSharedPointer<IUS_TokenStore> store{ new US_MemoryTokenStore };
+      QSharedPointer<KeepsASecret>   first{ new KeepsASecret };
+      QSharedPointer<KeepsASecret>   second{ new KeepsASecret };
+      US_SessionTokenProvider        one{ first, store };
+      US_SessionTokenProvider        two{ second, store };
+};
+} // namespace
+
+TEST( SessionTokenProvider, AServerWithoutSessionsSharesTheSecretAloneWithTheOtherPrograms )
+{
+   Sharing made;
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), made.one.connect( profile )->lastErrno() );
+   IUS_TokenStore::Entry entry;
+   QString               error;
+   ASSERT_TRUE( made.store->load( owner, entry, error ) );
+   EXPECT_TRUE( entry.token.isEmpty() ) << "no session, so no token";
+   EXPECT_EQ( "the master password", entry.secret );
+   EXPECT_GT( entry.expires, QDateTime::currentSecsSinceEpoch() );
+
+   made.second->held.clear(); // another program, started without the master password
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), made.two.connect( profile )->lastErrno() );
+   EXPECT_EQ( "the master password", made.second->held ) << "taken from the shared entry";
+   EXPECT_EQ( 0, made.second->asked ) << "the second program did not ask";
+   EXPECT_TRUE( made.two.currentToken().isEmpty() ) << "there is still no session";
+}
+
+TEST( SessionTokenProvider, AServerWithoutSessionsEndsTheSharedSecretEverywhereAtSignOut )
+{
+   Sharing made;
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), made.one.connect( profile )->lastErrno() );
+   made.second->held.clear();
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), made.two.connect( profile )->lastErrno() );
+
+   EXPECT_TRUE( made.two.signOut() );
+   auto refused = made.one.connect( profile );
+   EXPECT_NE( static_cast<int>( IUS_DB2::OK ), refused->lastErrno() ) << "not reconnected unseen";
+   EXPECT_TRUE( made.first->held.isEmpty() ) << "the first program forgot the secret";
+
+   // Signing in again shares again.
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), made.one.connect( profile )->lastErrno() );
+   EXPECT_EQ( 1, made.first->asked );
+   made.second->held.clear();
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), made.two.connect( profile )->lastErrno() );
+   EXPECT_EQ( 0, made.second->asked );
+}
+
+TEST( SessionTokenProvider, AMethodThatKeepsNothingSharesNothingWithoutSessions )
+{
+   Fixture made;
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), made.provider.connect( profile )->lastErrno() );
+   IUS_TokenStore::Entry entry;
+   QString               error;
+   ASSERT_TRUE( made.store->load( owner, entry, error ) );
+   EXPECT_TRUE( entry.token.isEmpty() );
+   EXPECT_TRUE( entry.secret.isEmpty() ) << "nothing kept, so nothing shared";
 }
 
 TEST( SessionTokenProvider, TheServerCodeNotTheMessageMarksAnOlderServer )
