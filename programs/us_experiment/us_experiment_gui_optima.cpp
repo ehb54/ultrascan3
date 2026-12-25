@@ -1146,23 +1146,6 @@ DbgLv(1) << "EGGe:main: prnames,prdata counts" << pr_names.count() << protdata.c
       /////mainw->reset();  //testing
    }
 #endif
-#if 0  // GARY: Rebuild protocol list after investigator change
-   if ( investID != old_investID )
-   {
-      mainw->solutions_change = true;
-
-      bool fromdisk         = US_Settings::debug_match( "protocolFromDisk" );
-      bool load_db          = fromdisk ? false : use_db;
-      US_Passwd  pw;
-      US_DB2* dbP           = load_db ? new US_DB2( pw.getPasswd() ) : NULL;
-
-      US_ProtocolUtil::list_all( protdata, dbP );
-
-      for ( int ii = 0; ii < protdata.count(); ii++ )
-         pr_names << protdata[ ii ][ 0 ];
-DbgLv(1) << "EGGe:main: prnames,prdata counts" << pr_names.count() << protdata.count();
-   }
-#endif
 
    check_runname();
 

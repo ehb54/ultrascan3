@@ -11,6 +11,8 @@
 #endif
 #include "us_db2.h"
 #include "us_global.h"
+#include "us_level_authorization.h"
+#include "us_security_registry.h"
 #include "us_settings.h"
 
 namespace
@@ -421,7 +423,7 @@ US_Session::Result US_Session::unlockWithPromptSources()
    return result;
 }
 
-std::unique_ptr<IUS_DB2> US_Session::openDatabase()
+std::unique_ptr<IUS_DB2> US_Session::openDatabase( IUS_Prompt* prompt )
 {
    // Connect outside the lock, so other threads do not wait on the server.
    QSharedPointer<IUS_DBProvider> current;
@@ -429,11 +431,21 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase()
       QMutexLocker locked( &mutex );
       current = provider;
    }
-   if ( current )
+   if ( current && US_Settings::requiredSecurityProvider().isEmpty() )
    {
       return current->open();
    }
-   return std::unique_ptr<IUS_DB2>( new US_DB2( masterKey() ) );
+   const QStringList profile  = US_Settings::defaultDB();
+   const auto        security = resolveProvider( profile, true );
+   // Without a complete profile there is nothing to sign in to; the
+   // connection says so instead of asking for a password.
+   if ( prompt && profile.size() >= 10 && !security->signInTo( profile, *prompt ) )
+   {
+      const QString reason = security->unavailableReason();
+      return US_SecurityRegistry::unavailable( reason.isEmpty() ? QObject::tr( "Sign-in was cancelled or refused." ) : reason )
+         ->connect( profile );
+   }
+   return security->connect( profile );
 }
 
 void US_Session::setProvider( QSharedPointer<IUS_DBProvider> provider )
@@ -445,7 +457,201 @@ void US_Session::setProvider( QSharedPointer<IUS_DBProvider> provider )
 bool US_Session::hasProvider() const
 {
    QMutexLocker locked( &mutex );
-   return !provider.isNull();
+   return !provider.isNull() && US_Settings::requiredSecurityProvider().isEmpty();
+}
+
+US_AuthenticationResult US_Session::resolveActor( IUS_DB2& db )
+{
+   // Ask outside the lock, so other threads do not wait on the server.
+   return securityProvider()->identify( db );
+}
+
+QString US_Session::securityProviderName( const QStringList& profile )
+{
+   // The environment overrides what is saved.
+   QString name = qEnvironmentVariable( "US_SECURITY_PROVIDER" );
+   if ( name.isEmpty() )
+   {
+      name = profile.value( 10 );
+   }
+   if ( name.isEmpty() )
+   {
+      name = US_Settings::securityProvider();
+   }
+   if ( name.isEmpty() )
+   {
+      name = US_Settings::requiredSecurityProvider();
+      if ( name.isEmpty() )
+      {
+         name = QStringLiteral( "master-password" );
+      }
+   }
+   return name;
+}
+
+QString US_Session::providerPolicyError( const QString& required, const QString& selected )
+{
+   if ( required.isEmpty() )
+   {
+      return {};
+   }
+   if ( !US_SecurityRegistry::names().contains( required ) )
+   {
+      return QObject::tr( "The administrator's requiredSecurityProvider setting is invalid or unavailable." );
+   }
+   if ( selected != required )
+   {
+      return QObject::tr( "This installation requires %1. Check the profile and US_SECURITY_PROVIDER override." ).arg( required );
+   }
+   return {};
+}
+
+namespace
+{
+QStringList providerScope( const QStringList& profile )
+{
+   return { profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), profile.value( 9 ) };
+}
+}
+
+bool US_Session::signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security )
+{
+   security = resolveProvider( profile, false );
+   if ( !security->signInTo( profile, prompt ) )
+   {
+      return false;
+   }
+   QMutexLocker guard( &mutex );
+   setup_security = security;
+   return true;
+}
+
+bool US_Session::signOut()
+{
+   QSharedPointer<IUS_SecurityProvider> active, setup;
+   {
+      QMutexLocker guard( &mutex );
+      active = installed_security ? installed_security : configured_security;
+      setup.swap( setup_security );
+   }
+   // A changed preference must not redirect logout to a different account.
+   if ( !active )
+   {
+      active = securityProvider();
+   }
+   const bool setupEnded = !setup || setup == active || setup->signOut();
+   const bool ended      = active->signOut() && setupEnded;
+   lock();
+   return ended && !isUnlocked();
+}
+
+QString US_Session::profileConfigurationError( const QStringList& profile )
+{
+   const QString selected  = profile.value( 10 );
+   const QString effective = securityProviderName( profile );
+   const QString policy    = providerPolicyError( US_Settings::requiredSecurityProvider(), effective );
+   if ( !policy.isEmpty() )
+   {
+      return policy;
+   }
+   const auto names = US_SecurityRegistry::names();
+   if ( !selected.isEmpty() && !names.contains( selected ) )
+   {
+      return QObject::tr( "Select a supported sign-in method for this profile." );
+   }
+   if ( !names.contains( effective ) )
+   {
+      return QObject::tr( "Unknown sign-in method. Check US_SECURITY_PROVIDER and the default provider setting." );
+   }
+   if ( !selected.isEmpty() && selected != effective )
+   {
+      return QObject::tr( "US_SECURITY_PROVIDER overrides this selection. Remove the override before saving." );
+   }
+   return {};
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider( const QStringList& profile )
+{
+   return resolveProvider( profile, false );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::securityProvider()
+{
+   return resolveProvider( US_Settings::defaultDB(), true );
+}
+
+QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringList& profile, bool activate )
+{
+   const QString     required = US_Settings::requiredSecurityProvider();
+   const QString     name     = securityProviderName( profile );
+   const QString     policy   = providerPolicyError( required, name );
+   const QStringList scope    = providerScope( profile );
+   QMutexLocker      locked( &mutex );
+   if ( !required.isEmpty() && ( installed_security || provider ) )
+   {
+      return US_SecurityRegistry::unavailable(
+         QObject::tr( "An installed provider cannot override the required sign-in method." ) );
+   }
+   if ( installed_security )
+   {
+      return installed_security;
+   }
+   if ( !policy.isEmpty() )
+   {
+      return US_SecurityRegistry::unavailable( policy );
+   }
+   if ( configured_security && name == configured_name && configured_scope == scope )
+   {
+      return configured_security;
+   }
+   if ( activate && configured_security )
+   {
+      // A provider can contact its server or read the session's master key.
+      // Never hold the session mutex across that call.
+      const auto previous = configured_security;
+      locked.unlock();
+      const bool ended = previous->signOut();
+      locked.relock();
+      if ( !ended || previous != configured_security )
+      {
+         return US_SecurityRegistry::unavailable(
+            QObject::tr( "Could not end the previous sign-in. Check the server and try again." ) );
+      }
+      if ( previous == setup_security )
+      {
+         setup_security.clear();
+      }
+   }
+   auto selected = US_SecurityRegistry::create( name, this );
+   if ( activate )
+   {
+      configured_security = selected;
+      configured_name     = name;
+      configured_scope    = scope;
+   }
+   return selected;
+}
+
+void US_Session::setSecurityProvider( QSharedPointer<IUS_SecurityProvider> provider )
+{
+   QMutexLocker locked( &mutex );
+   installed_security = provider;
+}
+
+QSharedPointer<IUS_AuthorizationProvider> US_Session::authorization()
+{
+   QMutexLocker locked( &mutex );
+   if ( authorization_provider )
+   {
+      return authorization_provider;
+   }
+   return QSharedPointer<IUS_AuthorizationProvider>( new US_LevelAuthorization );
+}
+
+void US_Session::setAuthorization( QSharedPointer<IUS_AuthorizationProvider> provider )
+{
+   QMutexLocker locked( &mutex );
+   authorization_provider = provider;
 }
 
 QByteArray US_Session::hashOf( const QString& password )

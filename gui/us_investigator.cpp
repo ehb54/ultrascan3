@@ -1,11 +1,10 @@
 //! \file us_investigator.cpp
 
 #include "us_investigator.h"
-#include "us_crypto.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
 #include "us_gui_settings.h"
-#include "us_passwd.h"
+#include "us_session.h"
 #include "us_settings.h"
 
 /*! Construct a new US_Investigator interface.
@@ -558,25 +557,23 @@ void US_Investigator::update( void )
          return;
       }
 
-      // Unlocked by the connection above, so this does not ask again unless
-      // another program locked it meanwhile. Without it the saved password
-      // cannot be decrypted, and the update would set an empty one.
-      US_Passwd pw( this );
-      QString   masterPW = pw.getPasswd();
-      if ( masterPW.isEmpty() )
+      // The update carries the person's saved password; without it, it would
+      // set an empty one.
+      const auto         security  = US_Session::instance().securityProvider();
+      IUS_PasswordStore* passwords = security->passwords();
+      if ( passwords != nullptr && !US_DBProvider::signIn( this ) )
       {
          return;
       }
 
-      // DB Internal PW
-      const QStringList info   = US_Settings::defaultDB();
-      const QString     userPW = info.size() > 8 ? US_Crypto::decrypt( info.at( 7 ), masterPW, info.at( 8 ) ) : QString();
-      if ( userPW.isEmpty() )
+      QString userPW;
+      QString secret_error;
+      if ( passwords == nullptr ||
+           !passwords->read( IUS_PasswordStore::Secret::Person, US_Settings::defaultDB(), userPW, secret_error ) ||
+           userPW.isEmpty() )
       {
-         QMessageBox::warning( this,
-                               tr( "Database Error" ),
-                               tr( "Your password for this database could not be read from the saved\n"
-                                   "database settings, so the entry was not updated." ) );
+         QMessageBox::warning(
+            this, tr( "Password Error" ), tr( "Your saved password could not be read, so nothing was updated.\n" ) + secret_error );
          return;
       }
 

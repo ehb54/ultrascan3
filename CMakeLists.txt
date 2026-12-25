@@ -852,7 +852,7 @@ if(UNIX AND NOT APPLE AND NOT US3_PROFILE STREQUAL "HPC")
     find_package(X11 REQUIRED)
 elseif(WIN32)
     # Windows system libraries
-    set(WIN32_SYSTEM_LIBS ws2_32 advapi32 gdi32 user32 kernel32 psapi)
+    set(WIN32_SYSTEM_LIBS ws2_32 advapi32 crypt32 gdi32 user32 kernel32 psapi)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -986,6 +986,12 @@ elseif(BUILD_TESTING AND NOT US3_NO_DB)
     # CLI tests.
     add_subdirectory(programs/us_sim_inputs_gen)
     add_subdirectory(programs/us_import_run)
+endif()
+
+# Headless token save: needs only Utils and the database. With the programs
+# suite, programs/CMakeLists.txt adds it with the other program directories.
+if(NOT US3_BUILD_PROGRAMS AND NOT US3_NO_DB AND NOT US3_PROFILE STREQUAL "HPC")
+    add_subdirectory(programs/us_token_save)
 endif()
 
 if(US3_BUILD_PROGRAMS AND NOT US3_NO_DB)

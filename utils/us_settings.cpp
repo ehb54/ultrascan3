@@ -327,6 +327,54 @@ void US_Settings::set_UltraScanPWFormat( int format )
    settings.setValue( "UltraScanPWFormat", format );
 }
 
+// Security mechanisms
+QString US_Settings::requiredSecurityProvider()
+{
+   // Only the administrator's store can constrain all desktop profiles.
+   QSettings site( QSettings::NativeFormat, QSettings::SystemScope, US3, "UltraScan" );
+   site.setFallbacksEnabled( false );
+   const bool    configured = site.contains( "requiredSecurityProvider" );
+   const QString method     = site.value( "requiredSecurityProvider" ).toString();
+   if ( site.status() != QSettings::NoError || ( configured && method.isEmpty() ) )
+   {
+      return QStringLiteral( "<invalid site configuration>" );
+   }
+   return method;
+}
+
+bool US_Settings::desktopAccount( QString& user, QString& password )
+{
+   QSettings site( QSettings::NativeFormat, QSettings::SystemScope, US3, "UltraScan" );
+   site.setFallbacksEnabled( false );
+   user     = site.value( "desktopAccountUser" ).toString();
+   password = site.value( "desktopAccountPassword" ).toString();
+   return site.status() == QSettings::NoError && !user.isEmpty() && !password.isEmpty();
+}
+
+QString US_Settings::securityProvider()
+{
+   US_SettingsStore settings;
+   return settings.value( "securityProvider" ).toString();
+}
+
+void US_Settings::set_securityProvider( const QString& name )
+{
+   US_SettingsStore settings;
+   settings.setValue( "securityProvider", name );
+}
+
+QStringList US_Settings::securitySecretCommand()
+{
+   US_SettingsStore settings;
+   return settings.value( "securitySecretCommand" ).toStringList();
+}
+
+void US_Settings::set_securitySecretCommand( const QStringList& command )
+{
+   US_SettingsStore settings;
+   settings.setValue( "securitySecretCommand", command );
+}
+
 // Temperature Tolerance
 double US_Settings::tempTolerance( void )
 {

@@ -66,7 +66,8 @@ private slots:
   void closeSplash     ( void );
   void terminated      ( int, QProcess::ExitStatus );
   void closeEvent      ( QCloseEvent* );
-  void closeProcs      ( void );
+  //! Closes the programs started here; false if one stays open.
+  bool closeProcs( void );
   void notices_ready   ();
 };
 

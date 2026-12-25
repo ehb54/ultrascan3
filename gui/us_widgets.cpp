@@ -4,19 +4,22 @@
 
 #include "qwt_plot_canvas.h"
 
-#include "us_widgets.h"
 #include "us_gui_settings.h"
-#include "us_theme.h"
 #include "us_gui_util.h"
-#include "us_settings.h"
 #include "us_images.h"
+#include "us_settings.h"
+#include "us_termination.h"
+#include "us_theme.h"
 #include "us_util.h"
+#include "us_widgets.h"
 
 US_Widgets::US_Widgets( bool set_position, QWidget* w, Qt::WindowFlags f ) : QFrame( w, f )
 {
   // Install the UltraScan look (style, palette, font and style sheet).  This
   // is a no-op once it has been done for the current configuration.
   US_Theme::apply();
+  // A termination request from the launcher closes this program's windows.
+  US_Termination::install();
 
   global_positioning = false;
 #ifndef Q_OS_WIN
