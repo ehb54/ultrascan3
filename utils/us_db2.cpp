@@ -41,12 +41,7 @@
 #ifndef NO_DB
 namespace
 {
-// Returns a new, unopened connection whose login handshake asks for utf8
-// (utf8mb3). A MySQL 8 client asks for utf8mb4 by a collation number MariaDB
-// servers do not know, and the server would then read the user name, and every
-// later statement, as latin1. Account names are utf8mb3 on the server, and
-// passwords are compared as bytes, so utf8 is enough for logging in.
-// useUtf8mb4 switches the connection to utf8mb4 once it is open.
+// Returns a new, unopened connection for openConnection.
 MYSQL* initConnection()
 {
    MYSQL* conn = mysql_init( nullptr );
@@ -65,16 +60,50 @@ void resetConnection( MYSQL*& conn )
    conn = initConnection();
 }
 
-// Sets utf8mb4 on an open connection, whatever the client library or server
-// default. On failure the session is closed and conn is a new, unopened
-// connection, so the caller can try to connect again.
-bool useUtf8mb4( MYSQL*& conn, QString& error )
+// Opens conn, which comes from initConnection, and sets utf8mb4 on it,
+// whatever the client library or server default.
+//
+// The login handshake asks for utf8 (utf8mb3), and the open connection is then
+// switched to utf8mb4. A MySQL 8 client asks for utf8mb4 by a collation number
+// MariaDB servers do not know, and the server would then read the user name,
+// and every later statement, as latin1. Account names are utf8mb3 on the
+// server, and passwords are compared as bytes, so utf8 is enough for logging in.
+//
+// On failure the session is closed, conn is a new, unopened connection, so the
+// caller can try to connect again, and error says why. loginErrno is then the
+// client library's error number if the server could not be reached or refused
+// the login, and 0 if only the switch to utf8mb4 failed.
+bool openConnection( MYSQL*&        conn,
+                     const QString& host,
+                     const QString& user,
+                     const QString& password,
+                     const QString& database,
+                     int            port,
+                     unsigned long  flags,
+                     QString&       error,
+                     unsigned int&  loginErrno )
 {
-   if ( mysql_set_character_set( conn, "utf8mb4" ) == 0 )
+   loginErrno = 0;
+   if ( !mysql_real_connect( conn,
+                             host.toUtf8().constData(),
+                             user.toUtf8().constData(),
+                             password.toUtf8().constData(),
+                             database.toUtf8().constData(),
+                             port,
+                             nullptr,
+                             flags ) )
+   {
+      loginErrno = mysql_errno( conn );
+      error      = mysql_error( conn );
+   }
+   else if ( mysql_set_character_set( conn, "utf8mb4" ) != 0 )
+   {
+      error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
+   }
+   else
    {
       return true;
    }
-   error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
    resetConnection( conn );
    return false;
 }
@@ -194,17 +223,13 @@ bool US_DB2::test_db_connection(
    QString uhost  = host.section( ":", 0, 0 ).simplified();
    int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
 
-   bool    status = mysql_real_connect( conn,
-                                     uhost.toUtf8().constData(),
-                                     user.toUtf8().constData(),
-                                     password.toUtf8().constData(),
-                                     dbname.toUtf8().constData(),
-                                     uport,
-                                     NULL,
-                                     CLIENT_MULTI_STATEMENTS );
+   unsigned int loginErrno = 0;
+   const bool   status = openConnection( conn, uhost, user, password, dbname, uport, CLIENT_MULTI_STATEMENTS, error, loginErrno );
 
-   if ( ! status )
-      error = QString( "Test connection open error\n" ) + mysql_error( conn );
+   if ( loginErrno != 0 )
+   {
+      error.prepend( "Test connection open error\n" );
+   }
 
    mysql_close( conn );
 
@@ -243,31 +268,14 @@ bool US_DB2::test_secure_connection(
    QString uhost  = host.section( ":", 0, 0 ).simplified();
    int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
 
-   bool    status = mysql_real_connect( db,
-                                     uhost.toUtf8().constData(),
-                                     user.toUtf8().constData(),
-                                     password.toUtf8().constData(),
-                                     dbname.toUtf8().constData(),
-                                     uport,
-                                     NULL,
-                                     CLIENT_MULTI_STATEMENTS );
-
-   if ( ! status )
+   unsigned int loginErrno = 0;
+   if ( !openConnection( db, uhost, user, password, dbname, uport, CLIENT_MULTI_STATEMENTS, err, loginErrno ) )
    {
-      error = QString( "Test secure connection open error\n" ) +
-              mysql_error( db );
-      err   = mysql_error( db );
-      return false;
-   }
-
-   if ( !useUtf8mb4( db, error ) )
-   {
-      err = error;
+      error = loginErrno != 0 ? "Test secure connection open error\n" + err : err;
       return false;
    }
 
    // Let's see if the user can log in
-   status    = false;
    // validate_user takes (guid, email, password): no guid yet, and the email
    // goes in the slot composeQuery reserves for the password.
    QString q = composeQuery( "CALL", QStringList() << "validate_user" << pw, QString(), email );
@@ -398,6 +406,8 @@ bool US_DB2::connect(
       err      = error;
       return false;
    }
+   QString      openError;
+   unsigned int loginErrno = 0;
    try
    {
       // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
@@ -406,14 +416,7 @@ bool US_DB2::connect(
       QString uhost  = host.section( ":", 0, 0 ).simplified();
       int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
 
-      connected = mysql_real_connect( db,
-                                      uhost.toUtf8().constData(),
-                                      user.toUtf8().constData(),
-                                      password.toUtf8().constData(),
-                                      dbname.toUtf8().constData(),
-                                      uport,
-                                      NULL,
-                                      CLIENT_MULTI_STATEMENTS );
+      connected = openConnection( db, uhost, user, password, dbname, uport, CLIENT_MULTI_STATEMENTS, openError, loginErrno );
    }
 
    catch ( std::exception &e )
@@ -431,17 +434,9 @@ bool US_DB2::connect(
    if ( ! connected )
    {
       db_errno = NOT_CONNECTED;
-      connectionError = mysql_errno( db );
-      error = QString( "Connect open error: " ) + mysql_error( db );
-      err = error;
-      return false;
-   }
-
-   if ( !useUtf8mb4( db, error ) )
-   {
-      db_errno  = NOT_CONNECTED;
-      connected = false;
-      err       = error;
+      connectionError = loginErrno;
+      error           = loginErrno != 0 ? "Connect open error: " + openError : openError;
+      err             = error;
       return false;
    }
 
