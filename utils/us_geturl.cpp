@@ -2,7 +2,8 @@
 #include "us_geturl.h"
 
 US_GetUrl::US_GetUrl() {
-   manager = new QNetworkAccessManager();
+   // Owned by this object, so it is freed with it
+   manager = new QNetworkAccessManager( this );
 }
 
 void US_GetUrl::get( const QString & url) {
@@ -15,7 +16,11 @@ void US_GetUrl::get( const QString & url) {
 }
 
 void US_GetUrl::ReplyFinished(QNetworkReply *reply) {
-   m_DownloadedData = reply->readAll();
+   // Only a successful reply is data; after an error (HTTP error status,
+   // refused or dropped connection) the downloaded data is empty
+   m_DownloadedData = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+   // The manager does not free finished replies
+   reply->deleteLater();
    emit downloaded();
 }
 

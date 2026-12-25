@@ -30,7 +30,7 @@ public:
     /**
      * @brief Returns the downloaded data.
      *
-     * @return The downloaded data as a QByteArray.
+     * @return The body of the last successful reply; empty after a failed request.
      */
     QByteArray downloadedData() const;
 

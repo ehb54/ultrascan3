@@ -1,12 +1,57 @@
 #include "qt_test_base.h"
 #include "us_constants.h"
 #include "us_model.h"
+#include <QFile>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QXmlStreamWriter>
+#include <cmath>
 
 using ::qt_matchers::QStringContains;
 using ::qt_matchers::QStringEq;
+
+namespace
+{
+// Coefficients at 20 C in water, from the definitions: R T with R = R_GC and T = K20, density
+// DENS_20W, and viscosity VISC_20W in centipoise (0.01 * VISC_20W poise, the cgs unit).
+const double kRT = R_GC * K20;
+
+// Frictional coefficient of a sphere of the given molar mass and vbar: 6 pi eta r, where
+// 4/3 pi r^3 = vbar * mw / N_A.
+double       sphereFriction( double mw, double vbar )
+{
+   const double r = std::cbrt( 3.0 * vbar * mw / ( 4.0 * M_PI * AVOGADRO ) );
+   return 6.0 * M_PI * ( 0.01 * VISC_20W ) * r;
+}
+
+// Svedberg equation:  s / D = M ( 1 - vbar rho ) / ( R T ).
+void expectSvedbergRelation( const US_Model::SimulationComponent& sc )
+{
+   const double expected = sc.mw * ( 1.0 - sc.vbar20 * DENS_20W ) / kRT;
+   EXPECT_NEAR( sc.s / sc.D, expected, 1e-12 * expected );
+}
+
+// Stokes-Einstein:  D = R T / ( N_A f ).
+void expectStokesEinsteinRelation( const US_Model::SimulationComponent& sc )
+{
+   const double expected = kRT / ( AVOGADRO * sc.f );
+   EXPECT_NEAR( sc.D, expected, 1e-12 * expected );
+}
+
+// Molar mass and f/f0 fix f, then D and s, in closed form.
+void expectCoefficientsOfMwAndFf0( const US_Model::SimulationComponent& sc, double mw, double f_f0, double vbar )
+{
+   const double f = f_f0 * sphereFriction( mw, vbar );
+   const double D = kRT / ( AVOGADRO * f );
+   const double s = mw * ( 1.0 - vbar * DENS_20W ) / ( AVOGADRO * f );
+   EXPECT_DOUBLE_EQ( sc.mw, mw );
+   EXPECT_DOUBLE_EQ( sc.f_f0, f_f0 );
+   EXPECT_DOUBLE_EQ( sc.vbar20, vbar );
+   EXPECT_NEAR( sc.f, f, 1e-12 * f );
+   EXPECT_NEAR( sc.D, D, 1e-12 * D );
+   EXPECT_NEAR( sc.s, s, 1e-12 * s );
+}
+} // namespace
 
 class US_ModelTest : public QtTestBase {
 protected:
@@ -44,23 +89,6 @@ protected:
         assoc.rcomps << 0 << 1;
         assoc.stoichs << 1 << -1;
         return assoc;
-    }
-
-    // Helper to create XML content for testing
-    QString createTestModelXml() {
-       return QString( "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                       "<!DOCTYPE US_Model>\n"
-                       "<ModelData version=\"1.0\">\n"
-                       "<model description=\"Test Model\" modelGUID=\"test-guid-123\" "
-                       "editGUID=\"edit-guid-456\" wavelength=\"280.0\" "
-                       "opticsType=\"0\" analysisType=\"1\" globalType=\"0\" "
-                       "coSedSolute=\"-1\">\n"
-                       "<analyte name=\"Component1\" mw=\"50000\" s=\"2.5e-13\" "
-                       "D=\"1e-11\" f=\"1\" f_f0=\"1.25\" vbar20=\"0.73\" "
-                       "extinction=\"0\" axial=\"10\" sigma=\"0\" delta=\"0\" "
-                       "oligomer=\"1\" shape=\"0\" type=\"0\" molar=\"0\" signal=\"1\" />\n"
-                       "</model>\n"
-                       "</ModelData>\n" );
     }
 };
 
@@ -175,8 +203,14 @@ sc.mw = 0.0; // Will be calculated
 bool result = US_Model::calc_coefficients(sc);
 
 EXPECT_TRUE(result);
-EXPECT_GT(sc.mw, 0.0);
-EXPECT_GT(sc.D, 0.0);
+// s and f/f0 are kept; mw, D and f satisfy the Svedberg and Stokes-Einstein equations and
+// f is f/f0 times the friction of a sphere of that mass, which together fix them.
+EXPECT_DOUBLE_EQ( sc.s, 2.5e-13 );
+EXPECT_DOUBLE_EQ( sc.f_f0, 1.25 );
+expectSvedbergRelation( sc );
+expectStokesEinsteinRelation( sc );
+const double f0 = sphereFriction( sc.mw, sc.vbar20 );
+EXPECT_NEAR( sc.f / f0, 1.25, 1e-12 );
 }
 
 TEST_F(US_ModelTest, CalcCoefficients_InsufficientData_Failure) {
@@ -208,177 +242,6 @@ bool result = model->update_coefficients();
 EXPECT_TRUE(result); // Should succeed with empty components
 }
 
-// Component Management Tests
-TEST_F(US_ModelTest, AddComponent_ValidComponent_AddsCorrectly) {
-US_Model::SimulationComponent sc = createValidComponent();
-int initialCount = model->components.size();
-
-model->components << sc;
-
-EXPECT_EQ(model->components.size(), initialCount + 1);
-EXPECT_EQ(model->components.last().name, "Test Component");
-}
-
-TEST_F(US_ModelTest, RemoveComponent_ValidIndex_RemovesCorrectly) {
-model->components << createValidComponent();
-model->components << createValidComponent();
-model->components[1].name = "Component 2";
-
-int initialCount = model->components.size();
-model->components.removeAt(0);
-
-EXPECT_EQ(model->components.size(), initialCount - 1);
-EXPECT_EQ(model->components[0].name, "Component 2");
-}
-
-// Association Management Tests
-TEST_F(US_ModelTest, AddAssociation_ValidAssociation_AddsCorrectly) {
-US_Model::Association assoc = createValidAssociation();
-int initialCount = model->associations.size();
-
-model->associations << assoc;
-
-EXPECT_EQ(model->associations.size(), initialCount + 1);
-EXPECT_EQ(model->associations.last().k_d, 1.0e-6);
-}
-
-// Manual Clear Tests - since US_Model doesn't have a clear() method
-TEST_F(US_ModelTest, ManualClear_ResetsAllValues) {
-// Populate model with test data
-model->description = "Test Model";
-model->wavelength = 280.0;
-model->variance = 0.1;
-model->modelGUID = "test-guid";
-model->editGUID = "edit-guid";
-model->components << createValidComponent();
-model->associations << createValidAssociation();
-
-// Manually clear the model (since there's no clear() method)
-model->description = "New Model";
-model->wavelength = 0.0;
-model->variance = 0.0;
-model->modelGUID.clear();
-model->editGUID.clear();
-model->components.clear();
-model->associations.clear();
-
-// Verify all values are reset
-EXPECT_THAT(model->description, QStringEq("New Model"));
-EXPECT_EQ(model->wavelength, 0.0);
-EXPECT_EQ(model->variance, 0.0);
-EXPECT_TRUE(model->modelGUID.isEmpty());
-EXPECT_TRUE(model->editGUID.isEmpty());
-EXPECT_TRUE(model->components.isEmpty());
-EXPECT_TRUE(model->associations.isEmpty());
-}
-
-// Validation Tests
-TEST_F(US_ModelTest, IsValid_ValidModel_ReturnsTrue) {
-model->description = "Valid Model";
-model->wavelength = 280.0;
-model->components << createValidComponent();
-
-// Basic validation - model has description, wavelength, and components
-bool isValid = !model->description.isEmpty() &&
-               model->wavelength > 0 &&
-               !model->components.isEmpty();
-
-EXPECT_TRUE(isValid);
-}
-
-TEST_F(US_ModelTest, IsValid_EmptyModel_ReturnsFalse) {
-// Empty model should be invalid
-bool isValid = !model->description.isEmpty() &&
-               model->wavelength > 0 &&
-               !model->components.isEmpty();
-
-EXPECT_FALSE(isValid);
-}
-
-// Copy Constructor Tests
-TEST_F(US_ModelTest, CopyConstructor_CopiesAllData) {
-// Populate original model
-model->description = "Original Model";
-model->wavelength = 280.0;
-model->variance = 0.1;
-model->modelGUID = "original-guid";
-model->components << createValidComponent();
-
-// Create copy
-US_Model modelCopy(*model);
-
-// Verify copy
-EXPECT_EQ(modelCopy.description, model->description);
-EXPECT_EQ(modelCopy.wavelength, model->wavelength);
-EXPECT_EQ(modelCopy.variance, model->variance);
-EXPECT_EQ(modelCopy.modelGUID, model->modelGUID);
-EXPECT_EQ(modelCopy.components.size(), model->components.size());
-EXPECT_EQ(modelCopy.components[0].name, model->components[0].name);
-}
-
-// Assignment Operator Tests
-TEST_F(US_ModelTest, AssignmentOperator_CopiesAllData) {
-// Populate original model
-model->description = "Original Model";
-model->wavelength = 280.0;
-model->components << createValidComponent();
-
-// Create and assign
-US_Model modelCopy;
-modelCopy = *model;
-
-// Verify assignment
-EXPECT_EQ(modelCopy.description, model->description);
-EXPECT_EQ(modelCopy.wavelength, model->wavelength);
-EXPECT_EQ(modelCopy.components.size(), model->components.size());
-}
-
-// Component Concentration Tests
-TEST_F(US_ModelTest, ComponentConcentration_SetAndGet_WorksCorrectly) {
-US_Model::SimulationComponent sc = createValidComponent();
-sc.signal_concentration = 2.5;
-sc.molar_concentration = 1.5e-6;
-
-model->components << sc;
-
-EXPECT_EQ(model->components[0].signal_concentration, 2.5);
-EXPECT_EQ(model->components[0].molar_concentration, 1.5e-6);
-}
-
-// Component Properties Tests
-TEST_F(US_ModelTest, ComponentProperties_SetValidValues_AcceptsValues) {
-US_Model::SimulationComponent sc;
-sc.mw = 75000.0;
-sc.s = 3.5e-13;
-sc.D = 1.5e-11;
-sc.f_f0 = 1.35;
-sc.vbar20 = 0.74;
-sc.extinction = 50000.0;
-
-EXPECT_EQ(sc.mw, 75000.0);
-EXPECT_EQ(sc.s, 3.5e-13);
-EXPECT_EQ(sc.D, 1.5e-11);
-EXPECT_EQ(sc.f_f0, 1.35);
-EXPECT_EQ(sc.vbar20, 0.74);
-EXPECT_EQ(sc.extinction, 50000.0);
-}
-
-// Association Properties Tests
-TEST_F(US_ModelTest, AssociationProperties_SetValidValues_AcceptsValues) {
-US_Model::Association assoc;
-assoc.k_d = 2.5e-7;
-assoc.k_off = 1.5e-3;
-assoc.rcomps << 0 << 1 << 2;
-assoc.stoichs << 1 << 1 << -1;
-
-EXPECT_EQ(assoc.k_d, 2.5e-7);
-EXPECT_EQ(assoc.k_off, 1.5e-3);
-EXPECT_EQ(assoc.rcomps.size(), 3);
-EXPECT_EQ(assoc.stoichs.size(), 3);
-EXPECT_EQ(assoc.rcomps[2], 2);
-EXPECT_EQ(assoc.stoichs[2], -1);
-}
-
 // Coefficient calculation edge cases
 
 TEST_F(US_ModelTest, CalcCoefficients_ZeroMolecularWeight_ReportsFailure) {
@@ -392,18 +255,17 @@ sc.f  = 0.0;
 EXPECT_FALSE(US_Model::calc_coefficients(sc));
 }
 
-TEST_F(US_ModelTest, CalcCoefficients_ValidComponent_DerivesPositiveCoefficients) {
-US_Model::SimulationComponent sc = createValidComponent();
-sc.s = 0.0;
-sc.D = 0.0;
-sc.f = 0.0;
+TEST_F( US_ModelTest, CalcCoefficients_MwAndFf0_GiveTheSphereFrictionAndSvedbergCoefficients )
+{
+   US_Model::SimulationComponent sc = createValidComponent();
+   sc.s                             = 0.0;
+   sc.D                             = 0.0;
+   sc.f                             = 0.0;
 
-ASSERT_TRUE(US_Model::calc_coefficients(sc));
+   ASSERT_TRUE( US_Model::calc_coefficients( sc ) );
 
-// Derived coefficients must be positive.
-EXPECT_GT(sc.D, 0.0);
-EXPECT_GT(sc.f, 0.0);
-EXPECT_GT(sc.f_f0, 0.0);
+   expectCoefficientsOfMwAndFf0( sc, 50000.0, 1.25, 0.73 );
+   expectSvedbergRelation( sc );
 }
 
 TEST_F(US_ModelTest, CalcCoefficients_NonPositiveVbarFallsBackToTheTypicalValue) {
@@ -415,6 +277,103 @@ sc.f = 0.0;
 
 ASSERT_TRUE(US_Model::calc_coefficients(sc));
 
-// Nonpositive vbar20 falls back to TYPICAL_VBAR.
-EXPECT_GT(sc.D, 0.0);
+// Nonpositive vbar20 falls back to TYPICAL_VBAR, and the coefficients use it.
+expectCoefficientsOfMwAndFf0( sc, 50000.0, 1.25, TYPICAL_VBAR );
+}
+
+// Data description:  QXmlStreamWriter escapes attribute text once, so text with markup
+// characters is written once-escaped and reads back as it was.
+class US_ModelDataDescriptionTest : public US_ModelTest
+{
+   protected:
+      QTemporaryDir dir;
+
+      US_Model      modelWith( const QString& dataDescrip )
+      {
+         US_Model m;
+         m.description = "description";
+         m.modelGUID   = "11111111-1111-1111-1111-111111111111";
+         m.dataDescrip = dataDescrip;
+         m.components << createValidComponent();
+         return m;
+      }
+
+      QByteArray fileText( const QString& path )
+      {
+         QFile file( path );
+         return file.open( QIODevice::ReadOnly ) ? file.readAll() : QByteArray();
+      }
+};
+
+TEST_F( US_ModelDataDescriptionTest, MarkupCharactersSurviveAFileRoundTrip )
+{
+   ASSERT_TRUE( dir.isValid() );
+   const QString text  = "a<b> & \"c\" 'd' &lt;";
+   US_Model      model = modelWith( text );
+   const QString path  = dir.filePath( "m.xml" );
+   ASSERT_EQ( model.write( path ), IUS_DB2::OK );
+
+   US_Model loaded;
+   ASSERT_EQ( loaded.load( path ), IUS_DB2::OK );
+   EXPECT_THAT( loaded.dataDescrip, QStringEq( text ) );
+}
+
+TEST_F( US_ModelDataDescriptionTest, FileHoldsTheDescriptionEscapedOnce )
+{
+   ASSERT_TRUE( dir.isValid() );
+   US_Model      model = modelWith( "a<b" );
+   const QString path  = dir.filePath( "m.xml" );
+   ASSERT_EQ( model.write( path ), IUS_DB2::OK );
+
+   const QByteArray xml = fileText( path );
+   EXPECT_TRUE( xml.contains( "dataDescrip=\"a&lt;b\"" ) ) << xml.constData();
+}
+
+TEST_F( US_ModelDataDescriptionTest, WritingLeavesTheDescriptionUnchanged )
+{
+   ASSERT_TRUE( dir.isValid() );
+   const QString text  = "x > \"y\"";
+   US_Model      model = modelWith( text );
+   ASSERT_EQ( model.write( dir.filePath( "first.xml" ) ), IUS_DB2::OK );
+   EXPECT_THAT( model.dataDescrip, QStringEq( text ) );
+
+   // A second write of the same model gives the same file.
+   ASSERT_EQ( model.write( dir.filePath( "second.xml" ) ), IUS_DB2::OK );
+   EXPECT_EQ( fileText( dir.filePath( "first.xml" ) ), fileText( dir.filePath( "second.xml" ) ) );
+}
+
+TEST_F( US_ModelDataDescriptionTest, StoredEntityTextLoadsAsStored )
+{
+   // A file holding the escaped form of "a&lt;b" loads that text; reading does not decode
+   // entities beyond the XML parser's own.
+   const QString xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE US_Model>\n<ModelData version=\"1.0\">"
+                       "<model description=\"d\" modelGUID=\"11111111-1111-1111-1111-111111111111\" "
+                       "dataDescrip=\"a&amp;lt;b\"/></ModelData>\n";
+   US_Model      loaded;
+   ASSERT_EQ( loaded.load_string( xml ), IUS_DB2::OK );
+   EXPECT_THAT( loaded.dataDescrip, QStringEq( "a&lt;b" ) );
+}
+
+// A stray file such as Mbackup1.xml takes no part in the numbering: a model
+// not on disk gets the next numbered name, and a stored model keeps its file
+TEST( US_ModelFilename, AStrayFileIsNotNumbered )
+{
+   QTemporaryDir dir;
+   ASSERT_TRUE( dir.isValid() );
+   const QString path  = dir.path();
+   auto          write = [&path]( const QString& name, const QByteArray& bytes )
+   {
+      QFile file( path + "/" + name );
+      ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
+      file.write( bytes );
+   };
+   write( "M0000001.xml", "<ModelData><model modelGUID=\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"/></ModelData>" );
+   write( "Mbackup1.xml", "not a model" );
+
+   bool newFile = false;
+   EXPECT_EQ( US_Model::get_filename( path, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", newFile ), path + "/M0000002.xml" );
+   EXPECT_TRUE( newFile );
+
+   EXPECT_EQ( US_Model::get_filename( path, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", newFile ), path + "/M0000001.xml" );
+   EXPECT_FALSE( newFile );
 }

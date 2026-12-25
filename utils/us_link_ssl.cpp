@@ -169,8 +169,11 @@ void Link::rx(void)
          rpm         = rootObj["speed"].toString();
          temperature = rootObj["temperature"].toString();
          vacuum      = rootObj["vacuum"].toString();
-         current_stage = rootObj["stage"].toString().split("/")[0];
-         tot_stages  = rootObj["stage"].toString().split("/")[1];
+         // "stage" is "current/total"; a value without "/" gives the current
+         // stage and an empty total
+         const QStringList stage = rootObj["stage"].toString().split( "/" );
+         current_stage           = stage.value( 0 );
+         tot_stages              = stage.value( 1 );
          running_scans = rootObj["Running scan"].toString();
          tot_scans   = rootObj["Total scans"].toString();
       } else {

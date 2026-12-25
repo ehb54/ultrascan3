@@ -1,6 +1,8 @@
 //! \file us_datafiles.cpp
 #include "us_datafiles.h"
 
+#include <QRegularExpression>
+
 // Get a data file name; either by matching the GUID,
 //  finding a numeric gap in existing file names,
 //  or bumping to the next number past the last used.
@@ -17,8 +19,14 @@ QString US_DataFiles::get_filename( const QString& path, const QString& guid,
 {
    QDir f( path );
    QStringList filter( lfchar + "???????.xml" );
-   QStringList f_names = f.entryList( filter, QDir::Files, QDir::Name );
-   f_names.sort();
+   // Only numbered names (lfchar, seven digits, ".xml") take part in the GUID
+   // search and the numbering; the wildcard also matches names such as
+   // "Mbackup1.xml", whose number would read as 0.  The match ignores case
+   // like the wildcard does on case-insensitive file systems.
+   const QRegularExpression numbered( "^" + QRegularExpression::escape( lfchar ) + "[0-9]{7}\\.xml$",
+                                      QRegularExpression::CaseInsensitiveOption );
+   QStringList              f_names = f.entryList( filter, QDir::Files, QDir::Name ).filter( numbered );
+   f_names.sort( Qt::CaseInsensitive );
    newFile             = true;   // Assume file will be new
    QString     ofname  = "";     // Start with empty output file name
    int         numFile = 1;      // Default number if no files exist

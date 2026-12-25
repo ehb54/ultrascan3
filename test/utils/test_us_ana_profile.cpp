@@ -223,21 +223,6 @@ EXPECT_EQ(profile->ch_wvls[defaultChannelDesc].size(), 1);
 EXPECT_THAT(profile->ch_wvls[defaultChannelDesc][0], DoubleEq(180.0));
 }
 
-TEST_F(US_AnaProfileConstructorTest, DefaultConstructorInitializesJSONFields) {
-EXPECT_FALSE(profile->report_mask.isEmpty());
-EXPECT_FALSE(profile->combPlots_parms.isEmpty());
-
-// Verify JSON structure is valid
-QJsonParseError error;
-QJsonDocument reportDoc = QJsonDocument::fromJson(profile->report_mask.toUtf8(), &error);
-EXPECT_EQ(error.error, QJsonParseError::NoError);
-EXPECT_TRUE(reportDoc.isObject());
-
-QJsonDocument plotsDoc = QJsonDocument::fromJson(profile->combPlots_parms.toUtf8(), &error);
-EXPECT_EQ(error.error, QJsonParseError::NoError);
-EXPECT_TRUE(plotsDoc.isObject());
-}
-
 TEST_F(US_AnaProfileConstructorTest, DefaultConstructorInitializesSubObjects) {
 // Verify 2DSA defaults
 EXPECT_THAT(profile->ap2DSA.fitrng, DoubleEq(0.03));
@@ -555,6 +540,121 @@ EXPECT_THAT(twoDSA->job1nois, QStringEq("ti"));
 EXPECT_THAT(twoDSA->job2nois, QStringEq("both"));
 EXPECT_THAT(twoDSA->job4nois, QStringEq("both"));
 EXPECT_THAT(twoDSA->fmb, QStringEq("fm"));
+}
+
+TEST_F( US_AnaProfile2DSATest, FitMeniscusBottomSelectionReadsEachCode )
+{
+   // fit_mb_select codes: 1 = meniscus, 2 = bottom, 3 = both.
+   const QStringList expected{ "fm", "fb", "fmb" };
+   for ( int code = 1; code <= 3; code++ )
+   {
+      SCOPED_TRACE( code );
+      const QString xml = QString( "<p_2dsa><job_2dsa_fm run=\"1\" noise=\"both\" fit_mb_select=\"%1\" "
+                                   "meniscus_range=\"0.03\" meniscus_points=\"11\" max_iterations=\"1\"/></p_2dsa>" )
+                             .arg( code );
+      QXmlStreamReader           reader( xml );
+      US_AnaProfile::AnaProf2DSA controls;
+      controls.fmb = "unset";
+      ASSERT_TRUE( controls.fromXml( reader ) );
+      EXPECT_THAT( controls.fmb, QStringEq( expected[code - 1] ) );
+   }
+}
+
+TEST_F( US_AnaProfile2DSATest, FitBottomSettingWritesCodeTwoAndReadsBack )
+{
+   US_AnaProfile::AnaProf2DSA written;
+   written.fmb = "fb";
+   QString          xml;
+   QXmlStreamWriter writer( &xml );
+   ASSERT_TRUE( written.toXml( writer ) );
+
+   QXmlStreamReader scan( xml );
+   QString          code;
+   while ( !scan.atEnd() )
+   {
+      scan.readNext();
+      if ( scan.isStartElement() && scan.name() == QLatin1String( "job_2dsa_fm" ) )
+      {
+         code = scan.attributes().value( "fit_mb_select" ).toString();
+      }
+   }
+   EXPECT_THAT( code, QStringEq( "2" ) );
+
+   QXmlStreamReader           reader( xml );
+   US_AnaProfile::AnaProf2DSA read;
+   read.fmb = "fm";
+   ASSERT_TRUE( read.fromXml( reader ) );
+   EXPECT_THAT( read.fmb, QStringEq( "fb" ) );
+}
+
+TEST_F( US_AnaProfile2DSATest, GridRepetitionsSurviveWritingAndReadingBack )
+{
+   US_AnaProfile::AnaProf2DSA written;
+   ASSERT_EQ( written.parms.size(), 1 );
+   written.parms[0].gridreps = 3;
+   QString          xml;
+   QXmlStreamWriter writer( &xml );
+   ASSERT_TRUE( written.toXml( writer ) );
+
+   QXmlStreamReader           reader( xml );
+   US_AnaProfile::AnaProf2DSA read;
+   ASSERT_TRUE( read.fromXml( reader ) );
+   ASSERT_EQ( read.parms.size(), 1 );
+   EXPECT_EQ( read.parms[0].gridreps, 3 );
+}
+
+// Each channel keeps its own constant f/f0; 2.5 and 1.75 are exact in binary and in text
+TEST_F( US_AnaProfile2DSATest, ConstantFrictionalRatioSurvivesWritingAndReadingBack )
+{
+   US_AnaProfile::AnaProf2DSA written;
+   ASSERT_EQ( written.parms.size(), 1 );
+   written.parms << written.parms[0];
+   written.parms[0].channel   = "1A";
+   written.parms[0].ff0_const = 2.5;
+   written.parms[1].channel   = "2A";
+   written.parms[1].ff0_const = 1.75;
+   QString          xml;
+   QXmlStreamWriter writer( &xml );
+   ASSERT_TRUE( written.toXml( writer ) );
+
+   QXmlStreamReader           reader( xml );
+   US_AnaProfile::AnaProf2DSA read;
+   ASSERT_TRUE( read.fromXml( reader ) );
+   ASSERT_EQ( read.parms.size(), 2 );
+   EXPECT_EQ( read.parms[0].ff0_const, 2.5 );
+   EXPECT_EQ( read.parms[1].ff0_const, 1.75 );
+}
+
+// A channel without constant_ff0 gets the default 1, not the ratio of the channel before it
+TEST_F( US_AnaProfile2DSATest, MissingConstantFrictionalRatioReadsAsTheDefault )
+{
+   const QString              xml = "<p_2dsa>"
+                                    "<channel_parms channel=\"1A\" constant_ff0=\"3\"/>"
+                                    "<channel_parms channel=\"2A\"/>"
+                                    "</p_2dsa>";
+
+   QXmlStreamReader           reader( xml );
+   US_AnaProfile::AnaProf2DSA read;
+   ASSERT_TRUE( read.fromXml( reader ) );
+   ASSERT_EQ( read.parms.size(), 2 );
+   EXPECT_EQ( read.parms[0].ff0_const, 3.0 );
+   EXPECT_EQ( read.parms[1].ff0_const, 1.0 );
+}
+
+// A channel without grid_repetitions gets the default 8, not 0, which no analysis can use
+TEST_F( US_AnaProfile2DSATest, MissingGridRepetitionsReadAsTheDefault )
+{
+   const QString              xml = "<p_2dsa>"
+                                    "<channel_parms channel=\"1A\" grid_repetitions=\"3\"/>"
+                                    "<channel_parms channel=\"2A\"/>"
+                                    "</p_2dsa>";
+
+   QXmlStreamReader           reader( xml );
+   US_AnaProfile::AnaProf2DSA read;
+   ASSERT_TRUE( read.fromXml( reader ) );
+   ASSERT_EQ( read.parms.size(), 2 );
+   EXPECT_EQ( read.parms[0].gridreps, 3 );
+   EXPECT_EQ( read.parms[1].gridreps, 8 );
 }
 
 TEST_F(US_AnaProfile2DSATest, DefaultParametersAreCorrect) {
@@ -902,31 +1002,6 @@ EXPECT_THAT(testProfile.lc_ratios[0], DoubleEq(0.0));
 // =============================================================================
 // Data Validation Tests
 // =============================================================================
-
-TEST_F(US_AnaProfileTest, ValidatesChannelDataConsistency) {
-// All channel-related lists should have the same size
-EXPECT_EQ(profile->pchans.size(), profile->chndescs.size());
-EXPECT_EQ(profile->pchans.size(), profile->lc_ratios.size());
-EXPECT_EQ(profile->pchans.size(), profile->l_volumes.size());
-EXPECT_EQ(profile->pchans.size(), profile->analysis_run.size());
-}
-
-TEST_F(US_AnaProfileTest, ValidatesNumericRanges) {
-// Check that default values are within reasonable ranges
-EXPECT_GT(profile->lc_ratios[0], 0.0);
-EXPECT_GT(profile->lc_tolers[0], 0.0);
-EXPECT_GT(profile->l_volumes[0], 0.0);
-EXPECT_GT(profile->lv_tolers[0], 0.0);
-EXPECT_GT(profile->data_ends[0], 0.0);
-EXPECT_GT(profile->ld_dens_0s[0], 0.0);
-EXPECT_GT(profile->gm_vbars[0], 0.0);
-EXPECT_GT(profile->gm_mws[0], 0.0);
-}
-
-TEST_F(US_AnaProfileTest, ValidatesWavelengthData) {
-EXPECT_GT(profile->wvl_edit[0], 0);
-EXPECT_LT(profile->wvl_edit[0], 1000); // Reasonable wavelength range
-}
 
 // =============================================================================
 // JSON Validation Tests

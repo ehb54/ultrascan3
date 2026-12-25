@@ -1239,12 +1239,11 @@ void US_Model::write_stream( QXmlStreamWriter& xml )
    if ( monteCarlo )
       xml.writeAttribute   ( "monteCarlo",  "1"                             );
 
-   if ( ! dataDescrip.isEmpty() )
+   // QXmlStreamWriter escapes attribute text, so the description is written
+   // as it is and reads back unchanged.
+   if ( !dataDescrip.isEmpty() )
    {
-      dataDescrip.replace( '"', "&quot;" ); // Replace '"' character
-      dataDescrip.replace( '<', "&lt;" );   // Replace '<' character
-      dataDescrip.replace( '>', "&gt;" );   // Replace '>' character
-      xml.writeAttribute   ( "dataDescrip", dataDescrip                     );
+      xml.writeAttribute( "dataDescrip", dataDescrip );
    }
 
    // Write metadata
@@ -1401,7 +1400,11 @@ QString US_Model::get_filename( const QString& path, const QString& guid,
 {
    QDir f( path );
    QStringList filter( "M???????.xml" );
-   QStringList f_names = f.entryList( filter, QDir::Files, QDir::Name );
+   // Only numbered names ("M", seven digits, ".xml") count: the wildcard also
+   // matches names such as "Mbackup1.xml", whose number would read as 0.
+   static const QRegularExpression numbered( "^M[0-9]{7}\\.xml$", QRegularExpression::CaseInsensitiveOption );
+   QStringList                     f_names = f.entryList( filter, QDir::Files, QDir::Name ).filter( numbered );
+   f_names.sort( Qt::CaseInsensitive );
    QString fnamo;
    newFile   = true;
 
@@ -1445,7 +1448,7 @@ QString US_Model::get_filename( const QString& path, const QString& guid,
       {
          QString fnamck = "M" + QString::asprintf( "%07i", ii + 1 ) + ".xml";
 
-         if ( ! f_names.contains( fnamck ) )
+         if ( !f_names.contains( fnamck, Qt::CaseInsensitive ) )
          {  // There is a hole in the sequence, so re-use this number
             number = ii;
             break;

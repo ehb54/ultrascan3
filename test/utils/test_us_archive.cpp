@@ -1,15 +1,26 @@
 //! \file test_us_archive.cpp
 // US_Archive::gzip() writes one complete gzip member and nothing after it;
 // the output is decoded here without libarchive.
-// US_Archive::extract() leaves the files it writes readable.
+// US_Archive::compress() fails, names the archive and leaves no partial archive
+// when the archive cannot be written completely.
+// It also fails on a source file it cannot read completely.
+// US_Archive::extract() leaves the files it writes readable, fails on a damaged
+// archive or a file it cannot write completely, and refuses entries that would
+// land outside the target folder.
 
 #include "qt_test_base.h"
 #include "us_archive.h"
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtEndian>
+
+#ifdef Q_OS_UNIX
+#include <csignal>
+#include <sys/resource.h>
+#endif
 
 namespace
 {
@@ -83,6 +94,60 @@ QByteArray svgLike( int lines )
    }
    return data + "</svg>\n";
 }
+
+//! One ustar entry (POSIX.1-1988): a 512-byte header, then the data padded to 512 bytes.
+//! Names over 100 bytes are split at a '/' into the 155-byte prefix field.
+QByteArray ustarEntry( const QByteArray& name, const QByteArray& data, char type = '0' )
+{
+   QByteArray header( 512, '\0' );
+   auto       put = [&header]( int offset, const QByteArray& value ) { header.replace( offset, value.size(), value ); };
+   if ( name.size() <= 100 )
+   {
+      put( 0, name );
+   }
+   else
+   {
+      const int split = name.lastIndexOf( '/', 155 );
+      put( 345, name.left( split ) );
+      put( 0, name.mid( split + 1 ) );
+   }
+   put( 100, "0000644" );
+   put( 108, "0000000" );
+   put( 116, "0000000" );
+   put( 124, QByteArray::number( data.size(), 8 ).rightJustified( 11, '0' ) );
+   put( 136, "00000000000" );
+   put( 156, QByteArray( 1, type ) );
+   put( 257, QByteArray( "ustar", 6 ) );
+   put( 263, "00" );
+   // The checksum is the byte sum of the header with its own field read as spaces
+   put( 148, "        " );
+   int sum = 0;
+   for ( const char byte : header )
+   {
+      sum += static_cast<quint8>( byte );
+   }
+   put( 148, QByteArray::number( sum, 8 ).rightJustified( 6, '0' ) + QByteArray( 1, '\0' ) + " " );
+   return header + data + QByteArray( ( 512 - data.size() % 512 ) % 512, '\0' );
+}
+
+//! A complete tar file: the entries, then two zero blocks marking the end
+QByteArray tarOf( const QByteArray& entries )
+{
+   return entries + QByteArray( 1024, '\0' );
+}
+
+//! Bytes that deflate cannot shrink much, so a cut gzip stream ends inside them
+QByteArray noisy( int size )
+{
+   QByteArray data( size, '\0' );
+   quint32    state = 12345u;
+   for ( char& byte : data )
+   {
+      state = state * 1103515245u + 12345u;
+      byte  = static_cast<char>( state >> 24 );
+   }
+   return data;
+}
 } // namespace
 
 class TestUSArchive : public QtTestBase
@@ -138,6 +203,143 @@ class TestUSArchiveExtract : public TestUSArchive
          return ( QFile::permissions( name ) & needed ) == needed;
       }
 };
+
+class TestUSArchiveCompress : public TestUSArchive
+{
+   protected:
+      void SetUp() override
+      {
+         TestUSArchive::SetUp();
+         QDir().mkpath( path( "source" ) );
+         write( path( "source/job.bin" ), noisy( 1 << 16 ) );
+      }
+};
+
+#ifdef Q_OS_UNIX
+// The process's file size limit stops the archive partway through the data,
+// as a full disk would. The 64 KiB of noise cannot fit under the 16 KiB limit.
+TEST_F( TestUSArchiveCompress, ShortWriteFailsAndRemovesThePartialArchive )
+{
+   QString       tar = path( "job.tar" );
+
+   struct rlimit saved;
+   ASSERT_EQ( getrlimit( RLIMIT_FSIZE, &saved ), 0 );
+   void ( *savedHandler )( int ) = signal( SIGXFSZ, SIG_IGN ); // EFBIG instead of the signal
+   struct rlimit limited         = saved;
+   limited.rlim_cur              = 16384;
+   ASSERT_EQ( setrlimit( RLIMIT_FSIZE, &limited ), 0 );
+   const bool ok = archive.compress( { path( "source/job.bin" ) }, tar );
+   setrlimit( RLIMIT_FSIZE, &saved );
+   signal( SIGXFSZ, savedHandler );
+
+   EXPECT_FALSE( ok );
+   EXPECT_TRUE( archive.getError().contains( tar ) ) << qPrintable( archive.getError() );
+   EXPECT_FALSE( QFile::exists( tar ) );
+}
+
+// The same archive, compressed, also fails: the gzip filter passes on the write error
+TEST_F( TestUSArchiveCompress, ShortWriteOfACompressedArchiveFails )
+{
+   QString       tgz = path( "job.tar.gz" );
+
+   struct rlimit saved;
+   ASSERT_EQ( getrlimit( RLIMIT_FSIZE, &saved ), 0 );
+   void ( *savedHandler )( int ) = signal( SIGXFSZ, SIG_IGN );
+   struct rlimit limited         = saved;
+   limited.rlim_cur              = 16384;
+   ASSERT_EQ( setrlimit( RLIMIT_FSIZE, &limited ), 0 );
+   const bool ok = archive.compress( { path( "source/job.bin" ) }, tgz );
+   setrlimit( RLIMIT_FSIZE, &saved );
+   signal( SIGXFSZ, savedHandler );
+
+   EXPECT_FALSE( ok );
+   EXPECT_TRUE( archive.getError().contains( tgz ) ) << qPrintable( archive.getError() );
+   EXPECT_FALSE( QFile::exists( tgz ) );
+}
+#endif
+
+// A link named job.tar leads to /dev/full, where every write fails with ENOSPC.
+// The small archive is buffered until close, so the failure shows only there.
+// The device is not a regular file, so it is left in place.
+TEST_F( TestUSArchiveCompress, WriteToAFullDeviceFails )
+{
+   if ( !QFileInfo::exists( "/dev/full" ) )
+   {
+      GTEST_SKIP() << "no /dev/full on this system";
+   }
+   write( path( "source/small.txt" ), "small" );
+   QString tar = path( "job.tar" );
+   ASSERT_TRUE( QFile::link( "/dev/full", tar ) );
+
+   EXPECT_FALSE( archive.compress( { path( "source/small.txt" ) }, tar ) );
+
+   EXPECT_TRUE( archive.getError().contains( tar ) ) << qPrintable( archive.getError() );
+   EXPECT_TRUE( QFileInfo::exists( "/dev/full" ) );
+}
+
+// The process's own memory opens as a regular file, but reading it from the
+// start fails with an I/O error, as a damaged disk would.
+TEST_F( TestUSArchiveCompress, ASourceThatCannotBeReadFailsAndRemovesTheArchive )
+{
+   const QString unreadable = "/proc/self/mem";
+   if ( !QFileInfo( unreadable ).isFile() )
+   {
+      GTEST_SKIP() << "no /proc/self/mem on this system";
+   }
+   QString tar = path( "job.tar" );
+
+   EXPECT_FALSE( archive.compress( { path( "source/job.bin" ), unreadable }, tar ) );
+
+   EXPECT_TRUE( archive.getError().contains( unreadable ) ) << qPrintable( archive.getError() );
+   EXPECT_FALSE( QFile::exists( tar ) );
+}
+
+TEST_F( TestUSArchiveCompress, TargetInAMissingFolderFails )
+{
+   QString tar = path( "no-such-folder/job.tar" );
+
+   EXPECT_FALSE( archive.compress( { path( "source/job.bin" ) }, tar ) );
+
+   EXPECT_TRUE( archive.getError().contains( tar ) ) << qPrintable( archive.getError() );
+   EXPECT_FALSE( QFile::exists( tar ) );
+}
+
+TEST_F( TestUSArchiveCompress, TargetInAReadOnlyFolderFails )
+{
+   QDir().mkpath( path( "locked" ) );
+   ASSERT_TRUE( QFile::setPermissions( path( "locked" ), QFileDevice::ReadOwner | QFileDevice::ExeOwner ) );
+   {
+      // An administrator writes through the permissions; then there is nothing to test
+      QFile probe( path( "locked/probe" ) );
+      if ( probe.open( QIODevice::WriteOnly ) )
+      {
+         probe.close();
+         probe.remove();
+         QFile::setPermissions( path( "locked" ), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner );
+         GTEST_SKIP() << "folder permissions are not enforced for this user";
+      }
+   }
+   QString    tar = path( "locked/job.tar" );
+
+   const bool ok = archive.compress( { path( "source/job.bin" ) }, tar );
+   QFile::setPermissions( path( "locked" ), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner );
+
+   EXPECT_FALSE( ok );
+   EXPECT_TRUE( archive.getError().contains( tar ) ) << qPrintable( archive.getError() );
+   EXPECT_FALSE( QFile::exists( tar ) );
+}
+
+// The archive written under no limit holds the whole file, so the failures above come from the limit alone
+TEST_F( TestUSArchiveCompress, CompleteWriteSucceeds )
+{
+   QString tar = path( "job.tar" );
+
+   ASSERT_TRUE( archive.compress( { path( "source/job.bin" ) }, tar ) ) << qPrintable( archive.getError() );
+   ASSERT_TRUE( archive.extract( tar, path( "out" ) ) ) << qPrintable( archive.getError() );
+
+   EXPECT_TRUE( archive.getError().isEmpty() );
+   EXPECT_EQ( read( path( "out/job.bin" ) ), noisy( 1 << 16 ) );
+}
 
 TEST_F( TestUSArchiveGzip, CompressesAndKeepsTheSource )
 {
@@ -297,4 +499,169 @@ TEST_F( TestUSArchiveExtract, ReplacesFilesTheOwnerCannotReadOrWrite )
       EXPECT_TRUE( ownerCanReadAndWrite( name ) ) << only;
       EXPECT_EQ( read( name ), QByteArray( "new" ) ) << only;
    }
+}
+
+// A folder is stored with its own name and every nested folder in each entry path, so
+// extraction rebuilds the same tree.
+TEST_F( TestUSArchiveExtract, CompressedFolderKeepsNestedRelativePaths )
+{
+   ASSERT_TRUE( QDir().mkpath( path( "source/a/b" ) ) );
+   write( path( "source/a/b/c.txt" ), "deep" );
+   write( path( "source/a/top.txt" ), "top" );
+   QString tar = path( "tree.tar" );
+   ASSERT_TRUE( archive.compress( { path( "source/a" ) }, tar ) ) << qPrintable( archive.getError() );
+
+   QStringList extracted;
+   ASSERT_TRUE( archive.extract( tar, path( "out" ), &extracted ) ) << qPrintable( archive.getError() );
+
+   EXPECT_EQ( read( path( "out/a/b/c.txt" ) ), QByteArray( "deep" ) );
+   EXPECT_EQ( read( path( "out/a/top.txt" ) ), QByteArray( "top" ) );
+   EXPECT_FALSE( QFile::exists( path( "out/c.txt" ) ) );
+   EXPECT_FALSE( QFile::exists( path( "out/a/c.txt" ) ) );
+   for ( QString& name : extracted )
+   {
+      name = QDir::cleanPath( name );
+   }
+   extracted.sort();
+   QStringList expected = { QDir::cleanPath( path( "out/a/b/c.txt" ) ), QDir::cleanPath( path( "out/a/top.txt" ) ) };
+   expected.sort();
+   EXPECT_EQ( expected, extracted );
+}
+
+// A tar file cut short inside an entry's data fails, names the entry, and leaves no partial file
+TEST_F( TestUSArchiveExtract, TruncatedTarFails )
+{
+   write( path( "cut.tar" ), tarOf( ustarEntry( "a.txt", QByteArray( 4096, 'x' ) ) ).left( 512 + 1000 ) );
+
+   EXPECT_FALSE( archive.extract( path( "cut.tar" ), path( "out" ) ) );
+
+   EXPECT_TRUE( archive.getError().contains( "a.txt" ) ) << qPrintable( archive.getError() );
+   EXPECT_FALSE( QFile::exists( path( "out/a.txt" ) ) );
+}
+
+// A tar file cut inside the second entry's header fails after extracting the first
+TEST_F( TestUSArchiveExtract, TarCutInsideAHeaderFails )
+{
+   const QByteArray first = ustarEntry( "a.txt", "complete" );
+   write( path( "cut.tar" ), tarOf( first + ustarEntry( "b.txt", "lost" ) ).left( first.size() + 100 ) );
+
+   EXPECT_FALSE( archive.extract( path( "cut.tar" ), path( "out" ) ) );
+
+   EXPECT_FALSE( archive.getError().isEmpty() );
+   EXPECT_FALSE( QFile::exists( path( "out/b.txt" ) ) );
+}
+
+TEST_F( TestUSArchiveExtract, TruncatedTarGzFails )
+{
+   QDir().mkpath( path( "source" ) );
+   write( path( "source/job.bin" ), noisy( 64 * 1024 ) );
+   QString tgz = path( "job.tar.gz" );
+   ASSERT_TRUE( archive.compress( { path( "source/job.bin" ) }, tgz ) ) << qPrintable( archive.getError() );
+   const QByteArray whole = read( tgz );
+   ASSERT_GT( whole.size(), 32 * 1024 );
+   write( tgz, whole.left( whole.size() / 2 ) );
+
+   EXPECT_FALSE( archive.extract( tgz, path( "out" ) ) );
+
+   EXPECT_FALSE( archive.getError().isEmpty() );
+   EXPECT_FALSE( QFile::exists( path( "out/job.bin" ) ) );
+}
+
+TEST_F( TestUSArchiveExtract, EntryClimbingOutOfTheTargetIsRefused )
+{
+   write( path( "evil.tar" ), tarOf( ustarEntry( "../escaped.txt", "outside" ) ) );
+
+   EXPECT_FALSE( archive.extract( path( "evil.tar" ), path( "out" ) ) );
+
+   EXPECT_TRUE( archive.getError().contains( "../escaped.txt" ) ) << qPrintable( archive.getError() );
+   EXPECT_FALSE( QFile::exists( path( "escaped.txt" ) ) );
+}
+
+TEST_F( TestUSArchiveExtract, NestedEntryClimbingOutOfTheTargetIsRefused )
+{
+   write( path( "evil.tar" ), tarOf( ustarEntry( "a/../../escaped.txt", "outside" ) ) );
+
+   EXPECT_FALSE( archive.extract( path( "evil.tar" ), path( "out" ) ) );
+
+   EXPECT_FALSE( QFile::exists( path( "escaped.txt" ) ) );
+}
+
+TEST_F( TestUSArchiveExtract, FolderEntryClimbingOutOfTheTargetIsRefused )
+{
+   write( path( "evil.tar" ), tarOf( ustarEntry( "../made/", QByteArray(), '5' ) ) );
+
+   EXPECT_FALSE( archive.extract( path( "evil.tar" ), path( "out" ) ) );
+
+   EXPECT_FALSE( QFileInfo::exists( path( "made" ) ) );
+}
+
+TEST_F( TestUSArchiveExtract, AbsoluteEntryIsRefused )
+{
+   const QString outside = QDir::cleanPath( path( "absolute.txt" ) );
+   ASSERT_TRUE( QDir::isAbsolutePath( outside ) );
+   ASSERT_LE( outside.toUtf8().size(), 255 ) << "too long for a ustar name";
+   write( path( "evil.tar" ), tarOf( ustarEntry( outside.toUtf8(), "outside" ) ) );
+
+   EXPECT_FALSE( archive.extract( path( "evil.tar" ), path( "out" ) ) );
+
+   EXPECT_FALSE( QFile::exists( outside ) );
+}
+
+// ".." that stays inside the target is an ordinary path
+TEST_F( TestUSArchiveExtract, EntryWithDotDotInsideTheTargetIsExtracted )
+{
+   write( path( "ok.tar" ), tarOf( ustarEntry( "a/../b.txt", "inside" ) ) );
+
+   ASSERT_TRUE( archive.extract( path( "ok.tar" ), path( "out" ) ) ) << qPrintable( archive.getError() );
+
+   EXPECT_EQ( read( path( "out/b.txt" ) ), QByteArray( "inside" ) );
+}
+
+#ifdef Q_OS_UNIX
+// The process's file size limit stops each file partway, as a full disk would.
+// The small file fits the write buffer, so its failure shows only when the
+// buffer is flushed; the large one fails while its data is written.
+TEST_F( TestUSArchiveExtract, AFileThatCannotBeWrittenFailsAndIsRemoved )
+{
+   write( path( "small.tar" ), tarOf( ustarEntry( "small.txt", QByteArray( 4096, 's' ) ) ) );
+   write( path( "large.tar" ), tarOf( ustarEntry( "large.txt", noisy( 1 << 18 ) ) ) );
+
+   for ( const QString& name : { QString( "small" ), QString( "large" ) } )
+   {
+      SCOPED_TRACE( qPrintable( name ) );
+      struct rlimit saved;
+      ASSERT_EQ( getrlimit( RLIMIT_FSIZE, &saved ), 0 );
+      void ( *savedHandler )( int ) = signal( SIGXFSZ, SIG_IGN ); // EFBIG instead of the signal
+      struct rlimit limited         = saved;
+      limited.rlim_cur              = 1000;
+      ASSERT_EQ( setrlimit( RLIMIT_FSIZE, &limited ), 0 );
+      const bool ok = archive.extract( path( name + ".tar" ), path( "out" ) );
+      setrlimit( RLIMIT_FSIZE, &saved );
+      signal( SIGXFSZ, savedHandler );
+
+      EXPECT_FALSE( ok );
+      EXPECT_TRUE( archive.getError().contains( name + ".txt" ) ) << qPrintable( archive.getError() );
+      EXPECT_FALSE( QFile::exists( path( "out/" + name + ".txt" ) ) );
+   }
+}
+#endif
+
+TEST_F( TestUSArchiveExtract, ZeroByteArchiveFails )
+{
+   write( path( "empty.tar" ), QByteArray() );
+
+   EXPECT_FALSE( archive.extract( path( "empty.tar" ), path( "out" ) ) );
+
+   EXPECT_TRUE( archive.getError().contains( "empty.tar" ) ) << qPrintable( archive.getError() );
+}
+
+// The hand-built tar format is read as expected, so the failures above come from the damage alone
+TEST_F( TestUSArchiveExtract, HandBuiltTarIsExtracted )
+{
+   write( path( "ok.tar" ), tarOf( ustarEntry( "a.txt", QByteArray( 4096, 'x' ) ) + ustarEntry( "b.txt", "second" ) ) );
+
+   ASSERT_TRUE( archive.extract( path( "ok.tar" ), path( "out" ) ) ) << qPrintable( archive.getError() );
+
+   EXPECT_EQ( read( path( "out/a.txt" ) ), QByteArray( 4096, 'x' ) );
+   EXPECT_EQ( read( path( "out/b.txt" ) ), QByteArray( "second" ) );
 }
