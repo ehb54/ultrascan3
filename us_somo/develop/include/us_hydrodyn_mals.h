@@ -1354,6 +1354,13 @@ class US_EXTERN US_Hydrodyn_Mals : public QFrame
 
       bool load_file( QString file, bool load_conc = false );
 
+      // curves of the current load other than time curves whose points all have a standard deviation, some zero or
+      // less and at least one positive, with the standard deviations as read; zero_sd_resolve(), after the load, asks
+      // once what to do with them (US_Hydrodyn_Zero_SD)
+      QStringList                         zero_sd_names;
+      map < QString, vector < double > >  zero_sd_pending;
+      void                                zero_sd_resolve();
+
       void plot_files( bool save_zoom_state = false );
 
       bool plot_file( QString file,
