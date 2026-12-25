@@ -20,6 +20,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QXmlStreamReader>
 
 using us3test::DatasetSpec;
 using us3test::DiskRun;
@@ -87,6 +88,39 @@ TEST_F( DiskRunRecordsTest, ReadsTheExperimentAndMatchesItToTheTriples )
       EXPECT_FALSE( triples[ii].excluded );
       EXPECT_EQ( triples[ii].solution.solutionGUID.toStdString(), run.solutionGUID.toStdString() );
    }
+}
+
+TEST_F( DiskRunRecordsTest, ReadsEachHardwareAndCalibrationFieldFromItsOwnAttribute )
+{
+   // The record is rewritten through saveToDisk() with every hardware ID and
+   // both calibration coefficients distinct, so a field read from a
+   // neighbouring attribute shows.  The coefficients are dyadic fractions,
+   // exact as a float and as QString::number() text, so they compare exactly.
+   const DiskRun run = us3test::writeDiskRun( parentDir(), "hardware-run", "RA", { DatasetSpec{ 1, 'A', "280" } } );
+   ASSERT_FALSE( run.dir.isEmpty() );
+   ASSERT_EQ( readRaw( run ), US_Convert::OK );
+   ASSERT_EQ( experiment.readFromDisk( triples, runType, run.runID, run.dir ), US_Convert::OK );
+
+   experiment.labID         = 3;
+   experiment.instrumentID  = 5;
+   experiment.operatorID    = 8;
+   experiment.rotorID       = 6;
+   experiment.calibrationID = 10;
+   experiment.rotorCoeff1   = 0.5;
+   experiment.rotorCoeff2   = 0.0625;
+   QVector<SP_SPEEDPROFILE> noSteps;
+   ASSERT_EQ( experiment.saveToDisk( triples, runType, run.runID, run.dir, noSteps ), US_Convert::OK );
+
+   US_Experiment reread;
+   ASSERT_EQ( reread.readFromDisk( triples, runType, run.runID, run.dir ), US_Convert::OK );
+
+   EXPECT_EQ( reread.labID, 3 );
+   EXPECT_EQ( reread.instrumentID, 5 );
+   EXPECT_EQ( reread.operatorID, 8 );
+   EXPECT_EQ( reread.rotorID, 6 );
+   EXPECT_EQ( reread.calibrationID, 10 );
+   EXPECT_EQ( reread.rotorCoeff1, 0.5 );
+   EXPECT_EQ( reread.rotorCoeff2, 0.0625 );
 }
 
 TEST_F( DiskRunRecordsTest, NamesTheProjectButDoesNotLoadIt )
@@ -173,10 +207,9 @@ TEST_F( DiskRunRecordsTest, LeavesATripleWithNoExperimentDatasetUnfilled )
 
 TEST_F( DiskRunRecordsTest, DoesNotReturnTheSerializedSpeedSteps )
 {
-   // saveToDisk() writes <speedstep> elements and readFromDisk() walks past
-   // them: there is no out parameter for them and no member they land in.  A
-   // caller that needs the profile has to parse the same file itself, which is
-   // why the seed path has been writing zero speedstep rows.
+   // saveToDisk() writes <speedstep> elements and this readFromDisk() overload walks
+   // past them: it has no out parameter for them. The experiment and triple records
+   // it does return are read in full around them.
    const DiskRun run =
       us3test::writeDiskRun( parentDir(), "speedstep-run", "RA", { DatasetSpec{ 1, 'A', "280" } }, twoSpeedSteps() );
    ASSERT_FALSE( run.dir.isEmpty() );
@@ -184,13 +217,35 @@ TEST_F( DiskRunRecordsTest, DoesNotReturnTheSerializedSpeedSteps )
 
    ASSERT_EQ( experiment.readFromDisk( triples, runType, run.runID, run.dir ), US_Convert::OK );
 
+   EXPECT_EQ( experiment.runID.toStdString(), run.runID.toStdString() );
+   EXPECT_EQ( experiment.expType.toStdString(), "velocity" );
+   ASSERT_EQ( triples.size(), 1 );
+   EXPECT_EQ( guidOf( triples[0] ).toStdString(), run.rawGUIDs[0].toStdString() );
+   EXPECT_EQ( triples[0].tripleFilename.toStdString(), run.aucFiles[0].toStdString() );
+   EXPECT_EQ( triples[0].tripleID, 1 );
+   EXPECT_EQ( triples[0].solution.solutionGUID.toStdString(), run.solutionGUID.toStdString() );
+
+   // The steps are in the file, as written: read them back with the speed-step reader.
    QFile xml( run.dir + run.runID + ".RA.xml" );
    ASSERT_TRUE( xml.open( QIODevice::ReadOnly ) );
-   const QString text = QString::fromUtf8( xml.readAll() );
-
-   EXPECT_EQ( text.count( "<speedstep" ), 2 );
-   EXPECT_TRUE( text.contains( "rotorspeed=\"40000\"" ) );
-   EXPECT_TRUE( text.contains( "rotorspeed=\"50000\"" ) );
+   QXmlStreamReader         reader( &xml );
+   QVector<SP_SPEEDPROFILE> steps;
+   while ( !reader.atEnd() )
+   {
+      reader.readNext();
+      if ( reader.isStartElement() && reader.name() == QString( "speedstep" ) )
+      {
+         SP_SPEEDPROFILE step;
+         US_SimulationParameters::speedstepFromXml( reader, step );
+         steps << step;
+      }
+   }
+   ASSERT_FALSE( reader.hasError() ) << reader.errorString().toStdString();
+   ASSERT_EQ( steps.size(), 2 );
+   EXPECT_EQ( steps[0].rotorspeed, 40000 );
+   EXPECT_EQ( steps[0].scans, 5 );
+   EXPECT_EQ( steps[1].rotorspeed, 50000 );
+   EXPECT_EQ( steps[1].scans, 5 );
 }
 
 TEST_F( DiskRunRecordsTest, LoadsTheProjectRecordTheExperimentNames )
@@ -323,13 +378,69 @@ TEST_F( DiskRunRecordsTest, WritesAnEmptyProfileWhenTheOpticalSystemIsNotRi )
    EXPECT_EQ( experiment.readRIDisk( run.runID, run.dir ), US_Convert::BADXML );
 }
 
-TEST_F( DiskRunRecordsTest, BlanksTheSolutionGuidOfADatasetWhoseSolutionIdIsUnset )
+namespace
 {
-   // saveToDisk() run-length encodes repeated solutions across datasets, and
-   // starts from id -1 with an empty GUID.  A triple whose solutionID is still
-   // -1 therefore matches that seed and is written with no solution GUID at
-   // all -- which is how a run ends up with the empty GUIDs the GUI then
-   // patches over with the preceding triple's.
+// Save the triples over the run, then read the run back as the converter does.
+QList<US_Convert::TripleInfo> saveAndReread( const DiskRun& run, QList<US_Convert::TripleInfo>& triples )
+{
+   US_Experiment            experiment;
+   QVector<SP_SPEEDPROFILE> none;
+   if ( experiment.saveToDisk( triples, "RA", run.runID, run.dir, none ) != US_Convert::OK )
+   {
+      ADD_FAILURE() << "saveToDisk failed";
+      return {};
+   }
+
+   QList<US_Convert::TripleInfo> reread;
+   QVector<US_DataIO::RawData>   raw;
+   QString                       type;
+   US_Experiment                 again;
+   if ( US_Convert::readUS3Disk( run.dir, raw, reread, type ) != US_Convert::OK ||
+        again.readFromDisk( reread, type, run.runID, run.dir ) != US_Convert::OK )
+   {
+      ADD_FAILURE() << "the saved run could not be read back";
+      return {};
+   }
+
+   return reread;
+}
+
+const QString kFirstSolution  = "11111111-1111-4111-8111-111111111111";
+const QString kSecondSolution = "22222222-2222-4222-8222-222222222222";
+}
+
+TEST_F( DiskRunRecordsTest, SolutionsNotYetInTheDatabaseKeepTheirOwnGuids )
+{
+   // A solution saved only to disk has ID 0, so two different ones share an
+   // ID and differ only in GUID.
+   const DiskRun run = us3test::writeDiskRun(
+      parentDir(), "disk-solutions-run", "RA", { DatasetSpec{ 1, 'A', "280" }, DatasetSpec{ 2, 'A', "280" } } );
+   ASSERT_FALSE( run.dir.isEmpty() );
+   ASSERT_EQ( readRaw( run ), US_Convert::OK );
+   ASSERT_EQ( experiment.readFromDisk( triples, runType, run.runID, run.dir ), US_Convert::OK );
+   ASSERT_EQ( triples.size(), 2 );
+
+   const QString guids[] = { kFirstSolution, kSecondSolution };
+   const QString descs[] = { "first solution", "second solution" };
+   for ( int ii = 0; ii < 2; ii++ )
+   {
+      triples[ii].solution.solutionID   = 0;
+      triples[ii].solution.solutionGUID = guids[ii];
+      triples[ii].solution.solutionDesc = descs[ii];
+   }
+
+   const QList<US_Convert::TripleInfo> reread = saveAndReread( run, triples );
+   ASSERT_EQ( reread.size(), 2 );
+   for ( int ii = 0; ii < 2; ii++ )
+   {
+      EXPECT_EQ( reread[ii].solution.solutionID, 0 ) << ii;
+      EXPECT_EQ( reread[ii].solution.solutionGUID.toStdString(), guids[ii].toStdString() ) << ii;
+      EXPECT_EQ( reread[ii].solution.solutionDesc.toStdString(), descs[ii].toStdString() ) << ii;
+   }
+}
+
+TEST_F( DiskRunRecordsTest, ASolutionWithAnUnsetIdKeepsItsGuid )
+{
    const DiskRun run = us3test::writeDiskRun(
       parentDir(), "unset-solution-run", "RA", { DatasetSpec{ 1, 'A', "280" }, DatasetSpec{ 1, 'A', "410" } } );
    ASSERT_FALSE( run.dir.isEmpty() );
@@ -337,26 +448,80 @@ TEST_F( DiskRunRecordsTest, BlanksTheSolutionGuidOfADatasetWhoseSolutionIdIsUnse
    ASSERT_EQ( experiment.readFromDisk( triples, runType, run.runID, run.dir ), US_Convert::OK );
    ASSERT_EQ( triples.size(), 2 );
 
-   // Rewrite the same run with the sentinel id the fixture avoids.
    for ( int ii = 0; ii < triples.size(); ii++ )
    {
       triples[ii].solution.solutionID = -1;
    }
 
-   QVector<SP_SPEEDPROFILE> none;
-   ASSERT_EQ( experiment.saveToDisk( triples, runType, run.runID, run.dir, none ), US_Convert::OK );
-
-   QList<US_Convert::TripleInfo> reread;
-   QVector<US_DataIO::RawData>   rawAgain;
-   QString                       typeAgain;
-   ASSERT_EQ( US_Convert::readUS3Disk( run.dir, rawAgain, reread, typeAgain ), US_Convert::OK );
-
-   US_Experiment again;
-   ASSERT_EQ( again.readFromDisk( reread, typeAgain, run.runID, run.dir ), US_Convert::OK );
+   const QList<US_Convert::TripleInfo> reread = saveAndReread( run, triples );
    ASSERT_EQ( reread.size(), 2 );
+   EXPECT_EQ( reread[0].solution.solutionGUID.toStdString(), run.solutionGUID.toStdString() );
+   EXPECT_EQ( reread[1].solution.solutionGUID.toStdString(), run.solutionGUID.toStdString() );
+}
 
-   EXPECT_TRUE( reread[0].solution.solutionGUID.isEmpty() );
-   EXPECT_TRUE( reread[1].solution.solutionGUID.isEmpty() );
+TEST_F( DiskRunRecordsTest, ADatasetSharingADatabaseSolutionTakesTheFirstDatasetsDetails )
+{
+   // A database solution is identified by its ID, so a later dataset with the
+   // same ID is written with the details of the first.
+   const DiskRun run = us3test::writeDiskRun(
+      parentDir(), "shared-solution-run", "RA", { DatasetSpec{ 1, 'A', "280" }, DatasetSpec{ 2, 'A', "280" } } );
+   ASSERT_FALSE( run.dir.isEmpty() );
+   ASSERT_EQ( readRaw( run ), US_Convert::OK );
+   ASSERT_EQ( experiment.readFromDisk( triples, runType, run.runID, run.dir ), US_Convert::OK );
+   ASSERT_EQ( triples.size(), 2 );
+
+   triples[0].solution.solutionID   = 42;
+   triples[0].solution.solutionGUID = kFirstSolution;
+   triples[0].solution.solutionDesc = "shared solution";
+   triples[1].solution.solutionID   = 42;
+   triples[1].solution.solutionGUID.clear();
+   triples[1].solution.solutionDesc.clear();
+
+   const QList<US_Convert::TripleInfo> reread = saveAndReread( run, triples );
+   ASSERT_EQ( reread.size(), 2 );
+   EXPECT_EQ( reread[1].solution.solutionID, 42 );
+   EXPECT_EQ( reread[1].solution.solutionGUID.toStdString(), kFirstSolution.toStdString() );
+   EXPECT_EQ( reread[1].solution.solutionDesc.toStdString(), "shared solution" );
+}
+
+TEST_F( DiskRunRecordsTest, DatasetsWithoutASolutionKeepTheirOwnIdAndDescription )
+{
+   const DiskRun run =
+      us3test::writeDiskRun( parentDir(), "no-solution-run", "RA", { DatasetSpec{ 1, 'A', "280" }, DatasetSpec{ 2, 'A', "280" } } );
+   ASSERT_FALSE( run.dir.isEmpty() );
+   ASSERT_EQ( readRaw( run ), US_Convert::OK );
+   ASSERT_EQ( experiment.readFromDisk( triples, runType, run.runID, run.dir ), US_Convert::OK );
+   ASSERT_EQ( triples.size(), 2 );
+
+   const QStringList descs{ "first note", "second note" };
+   for ( int ii = 0; ii < 2; ii++ )
+   {
+      triples[ii].solution.solutionID = 0;
+      triples[ii].solution.solutionGUID.clear();
+      triples[ii].solution.solutionDesc = descs[ii];
+   }
+
+   const QList<US_Convert::TripleInfo> reread = saveAndReread( run, triples );
+   ASSERT_EQ( reread.size(), 2 );
+   for ( int ii = 0; ii < 2; ii++ )
+   {
+      EXPECT_EQ( reread[ii].solution.solutionID, 0 ) << ii;
+      EXPECT_EQ( reread[ii].solution.solutionGUID.toStdString(), "" ) << ii;
+      EXPECT_EQ( reread[ii].solution.solutionDesc.toStdString(), descs[ii].toStdString() ) << ii;
+   }
+}
+
+TEST( UsExperimentSameSolution, ComparesDatabaseSolutionsByIdAndOthersByGuid )
+{
+   EXPECT_TRUE( US_Experiment::sameSolution( 42, kFirstSolution, 42, "" ) );
+   EXPECT_FALSE( US_Experiment::sameSolution( 42, kFirstSolution, 43, kFirstSolution ) );
+   EXPECT_FALSE( US_Experiment::sameSolution( 0, kFirstSolution, 0, kSecondSolution ) );
+   EXPECT_TRUE( US_Experiment::sameSolution( 0, kFirstSolution, 0, kFirstSolution ) );
+   EXPECT_FALSE( US_Experiment::sameSolution( -1, "", -1, kFirstSolution ) );
+   EXPECT_TRUE( US_Experiment::sameSolution( 42, kFirstSolution, -1, kFirstSolution ) );
+   // Neither dataset has a solution, so there is none to share
+   EXPECT_FALSE( US_Experiment::sameSolution( -1, "", 0, "" ) );
+   EXPECT_FALSE( US_Experiment::sameSolution( 0, "", 0, "" ) );
 }
 
 TEST_F( DiskRunRecordsTest, ReportsCantOpenWhenAnRiRunHasNoProfile )
