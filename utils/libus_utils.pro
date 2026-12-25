@@ -45,7 +45,6 @@ HEADERS      = us_ana_profile.h   \
                us_dmga_constr.h   \
                us_eprofile.h      \
                us_experiment.h  \
-               us_global.h        \
                us_hardware.h      \
                us_hydrosim.h      \
                us_http_post.h     \
@@ -128,7 +127,6 @@ SOURCES      = us_ana_profile.cpp   \
                us_dmga_constr.cpp   \
                us_eprofile.cpp      \
                us_experiment.cpp  \
-               us_global.cpp        \
                us_hardware.cpp      \
                us_http_post.cpp     \
                us_hydrosim.cpp      \

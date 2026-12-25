@@ -64,11 +64,21 @@ class DialogSource : public US_CredentialSource
 };
 } // namespace
 
+namespace
+{
+// The result's description, with the failed step when the shared cache failed.
+QString explain( const US_Session& session, US_Session::Result result )
+{
+   const QString text = US_Session::describe( result );
+   return result == US_Session::Result::StorageFailed ? text + "\n\n" + session.storageError() : text;
+}
+} // namespace
+
 QString US_Passwd::getPasswd( void )
 {
    US_Session& session = US_Session::instance();
 
-   // If the pw is in global memory, return it
+   // Already unlocked in this program
    if ( session.isUnlocked() )
    {
       return session.masterKey();
@@ -80,7 +90,7 @@ QString US_Passwd::getPasswd( void )
       const US_Session::Result result = session.unlockWithPromptSources();
       if ( result != US_Session::Result::Ok )
       {
-         US_Notify::critical( anchor_window( this ), tr( "Password Error" ), US_Session::describe( result ) );
+         US_Notify::critical( anchor_window( this ), tr( "Password Error" ), explain( session, result ) );
          return QString();
       }
       return session.masterKey();
@@ -109,7 +119,11 @@ QString US_Passwd::getPasswd( void )
    const US_Session::Result result = session.unlock( dialog );
    if ( result != US_Session::Result::Ok )
    {
-      if ( result != US_Session::Result::Cancelled )
+      if ( result == US_Session::Result::StorageFailed )
+      {
+         US_Notify::critical( anchor_window( this ), tr( "Password Error" ), explain( session, result ) );
+      }
+      else if ( result != US_Session::Result::Cancelled )
       {
          US_Notify::information( anchor_window( this ), tr( "Password Error" ), US_Session::describe( result ) );
       }

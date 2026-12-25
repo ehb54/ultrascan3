@@ -63,7 +63,7 @@ class SessionTokenLive : public QtTestBase
          }
 
          session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
-         US_Session::instance().storeMasterPassword( master );
+         ASSERT_TRUE( US_Session::instance().storeMasterPassword( master ) );
          // A token file of this test's own, never the user's. The second
          // program is told the first one's.
          tokens = env( "DIR" );
@@ -236,7 +236,7 @@ TEST_F( SessionTokenLive, AnExpiredTokenDoesNotSilentlyStartAPasswordSession )
    EXPECT_FALSE( US_Session::instance().isUnlocked() ) << "the next sign-in asks";
    EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() ) << "no password session starts unseen";
 
-   US_Session::instance().storeMasterPassword( master ); // signing in again
+   EXPECT_TRUE( US_Session::instance().storeMasterPassword( master ) ); // signing in again
    auto renewed = open();
    EXPECT_TRUE( works( *renewed ) );
    const QString second = provider->currentToken();
@@ -273,7 +273,7 @@ TEST_F( SessionTokenLive, ADisabledPersonsTokenIsRefused )
       EXPECT_NE( IUS_DB2::OK, US_Session::instance().openDatabase()->lastErrno() );
       sql( "UPDATE people SET userlevel = 2, activated = 1, account_enabled = 1" );
       provider->signOut();
-      US_Session::instance().storeMasterPassword( master ); // signing in again
+      EXPECT_TRUE( US_Session::instance().storeMasterPassword( master ) ); // signing in again
    }
 }
 
@@ -468,7 +468,7 @@ TEST_F( SessionTokenLive, AServerWithoutSessionsEndsTheSharedSignInEverywhereAtS
    EXPECT_NE( IUS_DB2::OK, refused->lastErrno() );
    EXPECT_FALSE( US_Session::instance().isUnlocked() );
 
-   US_Session::instance().storeMasterPassword( master ); // signing in again shares again
+   EXPECT_TRUE( US_Session::instance().storeMasterPassword( master ) ); // signing in again shares again
    EXPECT_TRUE( works( *open() ) );
    runSecondProgram( "locked-use" );
 }
@@ -484,7 +484,7 @@ TEST_F( SessionTokenLive, SecondProgram )
    if ( action.startsWith( "locked" ) )
    {
       // A program started without the master password: only a shared sign-in opens the database.
-      US_Session::instance().lock();
+      ASSERT_TRUE( US_Session::instance().lock() );
       auto db = US_Session::instance().openDatabase();
       if ( action == "locked-refused" )
       {
@@ -550,7 +550,7 @@ TEST_F( SessionTokenLive, SigningOutInOneProgramEndsItForTheOthers )
    EXPECT_TRUE( refused->lastError().contains( "expired" ) ) << refused->lastError().toStdString();
    EXPECT_EQ( 0, sessions() );
 
-   US_Session::instance().storeMasterPassword( master ); // signing in again
+   EXPECT_TRUE( US_Session::instance().storeMasterPassword( master ) ); // signing in again
    auto again = open();
    EXPECT_TRUE( works( *again ) );
    EXPECT_NE( first, provider->currentToken() );

@@ -153,7 +153,7 @@ class US_BufferAuthLiveTest : public QObject
       void init()
       {
          session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
-         US_Session::instance().storeMasterPassword( master );
+         QVERIFY( US_Session::instance().storeMasterPassword( master ) );
          notifier.reset( new RecordingNotifier );
          US_Notify::setNotifierForTests( notifier );
          setLevel( alice_guid, 2 );
@@ -227,7 +227,7 @@ class US_BufferAuthLiveTest : public QObject
 
          // A session the server refuses signs the person out; signing in
          // again is refused at login.
-         US_Session::instance().storeMasterPassword( master );
+         QVERIFY( US_Session::instance().storeMasterPassword( master ) );
          auto       db    = US_Session::instance().openDatabase();
          const auto actor = US_Session::instance().resolveActor( *db );
          qInfo() << "  provider says:" << actor.message();
@@ -246,7 +246,15 @@ class US_BufferAuthLiveTest : public QObject
                }
                std::unique_ptr<IUS_DB2> open() override
                {
-                  std::unique_ptr<IUS_DB2> db( new US_DB2( master ) );
+                  // Connects as master password sign-in does.
+                  const QStringList profile = US_Settings::defaultDB();
+                  auto*             conn    = new US_DB2;
+                  QString           error;
+                  conn->connectProfile( profile,
+                                        US_Crypto::decrypt( profile.at( 4 ), master, profile.at( 5 ) ),
+                                        US_Crypto::decrypt( profile.at( 7 ), master, profile.at( 8 ) ),
+                                        error );
+                  std::unique_ptr<IUS_DB2> db( conn );
                   test->setLevel( alice_guid, 1 );
                   return db;
                }

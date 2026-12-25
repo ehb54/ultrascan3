@@ -2,23 +2,15 @@
 #ifndef US_WIDGETS_H
 #define US_WIDGETS_H
 
-#include <QtCore>
-#if QT_VERSION > 0x050000
-#include <QtWidgets>
-#include "qwt_picker_machine.h"
-#else
-#include <QtGui>
-#define setSingleStep(a) setStep(a)
-#define setMinorPen(a) setMinPen(a)
-#define setMajorPen(a) setMajPen(a)
-#endif
 #include "qwt_counter.h"
+#include "qwt_picker_machine.h"
 #include "qwt_plot.h"
+#include "qwt_plot_curve.h"
 #include "qwt_plot_grid.h"
 #include "qwt_plot_picker.h"
-#include "qwt_plot_curve.h"
+#include <QtCore>
+#include <QtWidgets>
 
-#include "us_global.h"
 #include "us_extern.h"
 #include "us_gui_settings.h"
 
@@ -32,23 +24,13 @@
 class US_GUI_EXTERN US_Widgets : public QFrame
 {
   public:
-    //! The constructor connects to global memory and moves the screen to
-    //! the point saved there. It adjusts the location point by QPoint( 30, 30).
+     //! The system places the window. The first argument is kept for the
+     //! programs that pass it and has no effect.
 #ifndef Q_OS_WIN
     US_Widgets( bool = true, QWidget* p = nullptr, Qt::WindowFlags f = Qt::WindowFlags() );
 #else
     US_Widgets( bool = false, QWidget* p = nullptr, Qt::WindowFlags f = Qt::WindowFlags() );
 #endif
-
-    //! The destructor readjusts the location point in global memory to
-    //! a value of QPoint( -30, -30 )
-    ~US_Widgets( void );
-
-    //! Connect to global memory and make the values accessible.
-    US_Global g;
-
-    //! flag if the widget is positioned by ultrascan3 or by the OS
-    bool global_positioning;
 
     //! Very light gray palette for read-only line edits
     QPalette vlgray;

@@ -24,15 +24,6 @@ public:
     */
     US_DB2();
 
-    /*! \brief Constructor for the US_DB2 class. Initialization is performed
-        and connection is attempted. Connects to a database using the currently
-        defined database stored by US_Config and \ref US_Settings. This
-        constructor uses an SSL connection.
-
-        \param masterPW Master password to decrypt DB password
-    */
-    US_DB2( const QString& );
-
     /*! \brief Generic destructor for the US_DB2 class. Database connection
         is terminated and any resources in use are closed and deleted.
         A transaction still open is rolled back first.
@@ -74,15 +65,6 @@ public:
 
     //! Whether the database server rejected the most recent connection credentials.
     bool loginRejected() const;
-
-    /*! \brief Connects to a database using the currently defined database
-        stored by US_Config and \ref US_Settings. This constructor
-        uses an SSL connection.
-
-        \param masterPW Master password to decrypt DB password
-        \param err      A reference to a string for error responses.
-    */
-    bool connect( const QString& masterPW, QString& err ) override;
 
     /*! \brief Connects to a database using authentication parameters
         supplied in the argument list.

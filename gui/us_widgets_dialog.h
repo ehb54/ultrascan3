@@ -2,23 +2,15 @@
 #ifndef US_WIDGETS_DIALOG_H
 #define US_WIDGETS_DIALOG_H
 
-#include <QtCore>
-#if QT_VERSION > 0x050000
-#include <QtWidgets>
-#include "qwt_picker_machine.h"
-#else
-#include <QtGui>
-#define setSingleStep(a) setStep(a)
-#define setMinorPen(a) setMinPen(a)
-#define setMajorPen(a) setMajPen(a)
-#endif
 #include "qwt_counter.h"
+#include "qwt_picker_machine.h"
 #include "qwt_plot.h"
+#include "qwt_plot_curve.h"
 #include "qwt_plot_grid.h"
 #include "qwt_plot_picker.h"
-#include "qwt_plot_curve.h"
+#include <QtCore>
+#include <QtWidgets>
 
-#include "us_global.h"
 #include "us_extern.h"
 
 /*! \brief Set up widgets the UltraScan way.
@@ -35,9 +27,6 @@ class US_GUI_EXTERN US_WidgetsDialog : public QDialog
     //! \param f - Window flags, defaults to Qt::WindowFlags()
 	//! \param set_style - Flag for setting the style, defaults to true
     US_WidgetsDialog( QWidget* w, Qt::WindowFlags f = Qt::WindowFlags(), bool set_style = true );
-
-    //! Connect to global memory and make the values accessible.
-    US_Global g;
 
     //! Very light gray palette for read-only line edits
     QPalette vlgray;
