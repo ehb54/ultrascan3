@@ -2104,13 +2104,47 @@ void US_Hydrodyn_Save::tab_changed(int)
    update_enables_possible();
 }
 
+// The parameters of the list to save that this version knows, in the list's order. The list comes from the settings file,
+// which another SOMO version may have written, or from a script, so it can hold names that are not in the maps; those are
+// added to unknown.
+static vector < QString > us_hydrodyn_save_known( const vector < QString >            & listed,
+                                                  const map < QString, unsigned int > & pos,
+                                                  const map < QString, void * >       & data,
+                                                  QStringList                         * unknown = 0 )
+{
+   vector < QString > known;
+   for ( const QString & f : listed )
+   {
+      if ( pos.count( f ) && data.count( f ) )
+      {
+         known.push_back( f );
+      } else if ( unknown ) {
+         *unknown << f;
+      }
+   }
+   return known;
+}
+
 QString US_Hydrodyn_Save::header()
 {
+   QStringList unknown;
+   const vector < QString > to_save = us_hydrodyn_save_known( save->field, field_to_pos, field_to_save_data, &unknown );
+   {
+      // once for each set of names: the header is written for every results file
+      static QString told;
+      if ( unknown.size() && unknown.join( "," ) != told )
+      {
+         told = unknown.join( "," );
+         ( ( US_Hydrodyn * ) us_hydrodyn )->editor_msg( "dark red",
+                                                        QString( us_tr( "Parameters to save that this version of SOMO does not know, left out of the results: %1\n" ) )
+                                                        .arg( unknown.join( ", " ) ) );
+      }
+   }
    QString result;
    QString this_field;
-   for ( unsigned int i = 0; i < save->field.size(); i++ )
+   for ( unsigned int i = 0; i < to_save.size(); i++ )
    {
-      this_field = descriptive_name[field_to_pos[save->field[i]]].replace("\"", "''");
+      this_field = descriptive_name[field_to_pos[to_save[i]]].replace("\"", "''");
       if ( this_field.contains("[ X, Y, Z ]") ||
            this_field.contains("[ X:Z, X:Y, Y:Z ]") )
       {
@@ -2133,76 +2167,77 @@ QString US_Hydrodyn_Save::header()
    return result + "\n";
 }
 
-// #define ZARG(s) arg(s,0,field_to_format[save->field[i]],field_to_precision[save->field[i]]).replace(QRegularExpression( QStringLiteral( "\\.0+$" ) ),"")
-// #define DBFARG(s) printf("i = %u _field <%s> _format <%c> _precision <%d>\n",i,save->field[i].toLatin1().data(), field_to_format[save->field[i]],field_to_precision[save->field[i]]);fflush(stdout)
-#define FARG(s) arg(s,0,field_to_format[save->field[i]],field_to_precision[save->field[i]])
+// #define ZARG(s) arg(s,0,field_to_format[to_save[i]],field_to_precision[to_save[i]]).replace(QRegularExpression( QStringLiteral( "\\.0+$" ) ),"")
+// #define DBFARG(s) printf("i = %u _field <%s> _format <%c> _precision <%d>\n",i,to_save[i].toLatin1().data(), field_to_format[to_save[i]],field_to_precision[to_save[i]]);fflush(stdout)
+#define FARG(s) arg(s,0,field_to_format[to_save[i]],field_to_precision[to_save[i]])
 
 QString US_Hydrodyn_Save::dataString(save_data *data)
 {
    save->data = *data;
+   const vector < QString > to_save = us_hydrodyn_save_known( save->field, field_to_pos, field_to_save_data );
    QString result;
-   for ( unsigned int i = 0; i < save->field.size(); i++ )
+   for ( unsigned int i = 0; i < to_save.size(); i++ )
    {
-      switch(field_to_save_data_type[save->field[i]]) 
+      switch(field_to_save_data_type[to_save[i]]) 
       {
       case DT_QSTRING       :
          result += QString("%1\"%2\"")
             .arg(i ? "," : "")
-            .arg(*((QString *)(field_to_save_data[save->field[i]])));
+            .arg(*((QString *)(field_to_save_data[to_save[i]])));
          break;
       case DT_BOOL          :
          result += QString("%1%2")
             .arg(i ? "," : "")
-            .arg(*((bool *)(field_to_save_data[save->field[i]])) ? 1 : 0 );
+            .arg(*((bool *)(field_to_save_data[to_save[i]])) ? 1 : 0 );
          break;
       case DT_FLOAT         :
          result += QString("%1%2")
             .arg(i ? "," : "")
-            .FARG((*(float *)(field_to_save_data[save->field[i]])))
+            .FARG((*(float *)(field_to_save_data[to_save[i]])))
             .replace( "e+", "e" )
             ;
-         // DBFARG((*(float *)(field_to_save_data[save->field[i]])));
+         // DBFARG((*(float *)(field_to_save_data[to_save[i]])));
          break;
       case DT_DOUBLE        :
          result += QString("%1%2")
             .arg(i ? "," : "")
-            .FARG(*((double *)(field_to_save_data[save->field[i]])))
+            .FARG(*((double *)(field_to_save_data[to_save[i]])))
             .replace( "e+", "e" )
             ;
-         // DBFARG((*(double *)(field_to_save_data[save->field[i]])));
+         // DBFARG((*(double *)(field_to_save_data[to_save[i]])));
          break;
       case DT_INT           :
          result += QString("%1%2")
             .arg(i ? "," : "")
-            .arg(*((int *)(field_to_save_data[save->field[i]])));
+            .arg(*((int *)(field_to_save_data[to_save[i]])));
          break;
       case DT_UNSIGNED_INT  :
          result += QString("%1%2")
             .arg(i ? "," : "")
-            .arg(*((unsigned int *)(field_to_save_data[save->field[i]])));
+            .arg(*((unsigned int *)(field_to_save_data[to_save[i]])));
          break;
       case DT_TRIPLE_DOUBLE :
          result += QString("%1%2,%3,%4")
             .arg(i ? "," : "")
-            .FARG(*((double *)(field_to_save_data[save->field[i]])))
-            .FARG(*((double *)(field_to_save_data[save->field[i]]) + 1))
-            .FARG(*((double *)(field_to_save_data[save->field[i]]) + 2))
+            .FARG(*((double *)(field_to_save_data[to_save[i]])))
+            .FARG(*((double *)(field_to_save_data[to_save[i]]) + 1))
+            .FARG(*((double *)(field_to_save_data[to_save[i]]) + 2))
             .replace( "e+", "e" )
             ;
 
-         // DBFARG((*(double *)(field_to_save_data[save->field[i]])));
+         // DBFARG((*(double *)(field_to_save_data[to_save[i]])));
          break;
       case DT_DOUBLE_NA     :
          {
-            double tmp = *((double *)(field_to_save_data[save->field[i]]));
+            double tmp = *((double *)(field_to_save_data[to_save[i]]));
             if ( tmp >= 0 )
             {
                result += QString("%1%2")
                   .arg(i ? "," : "")
-                  .FARG(*((double *)(field_to_save_data[save->field[i]])))
+                  .FARG(*((double *)(field_to_save_data[to_save[i]])))
                   .replace( "e+", "e" )
                   ;
-               // DBFARG((*(double *)(field_to_save_data[save->field[i]])));
+               // DBFARG((*(double *)(field_to_save_data[to_save[i]])));
             } else {
                result += ",NA";
             }
