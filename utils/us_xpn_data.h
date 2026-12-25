@@ -320,6 +320,10 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       int     rebuild_rawData ( QVector< US_DataIO::RawData >& );
 
       //! \brief Export to openAUC
+      //!
+      //! Each file is named by its own data type.  An existing time state is
+      //! kept when the data were loaded from files, since the scans alone
+      //! cannot restore its second-by-second records.
       //! \param allData Input vector of rawDatas built from XPN data
       //! \returns       Number of files actually written.  A triple the writer
       //!                rejects is not counted;  export_error() describes it.
@@ -471,6 +475,9 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       QString   runID;               //!< Run ID
       QString   runType;             //!< Run Type (usually "RI")
       QStringList exp_errors;        //!< Triples the last export could not write
+
+      //! \brief The file name, without a directory, of each exported dataset
+      QStringList               export_names( const QVector<US_DataIO::RawData>& ) const;
 
    private slots:
 

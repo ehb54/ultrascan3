@@ -10,6 +10,9 @@
 US_CfaData::US_CfaData( )
 {
    clear();                // Clear internal vectors
+   is_absorb = false;
+   is_mwl    = false;
+   is_raw    = false;
 
    dbg_level    = US_Settings::us_debug();
 DbgLv(0) << "CfDa: dbg_level" << dbg_level;

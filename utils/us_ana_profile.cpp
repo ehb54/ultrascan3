@@ -699,7 +699,8 @@ bool US_AnaProfile::AnaProf2DSA::fromXml( QXmlStreamReader& xmli )
             parm1.k_min      = kmin;
             parm1.k_max      = kmax;
             parm1.k_grpts    = kgpts;
-            parm1.gridreps   = grreps;
+            // A profile without grid_repetitions keeps the default count
+            parm1.gridreps                  = attr.hasAttribute( "grid_repetitions" ) ? grreps : Parm2DSA().gridreps;
             parm1.cust_grid  = cgrid;
             parm1.cgrid_name = cgrid_n;
 	    parm1.cust_id    = cgrid_i;
