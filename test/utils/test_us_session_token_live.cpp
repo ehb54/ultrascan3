@@ -468,7 +468,7 @@ TEST_F( SessionTokenLive, AServerWithoutSessionsEndsTheSharedSignInEverywhereAtS
    EXPECT_NE( IUS_DB2::OK, refused->lastErrno() );
    EXPECT_FALSE( US_Session::instance().isUnlocked() );
 
-   US_Session::instance().storeMasterPassword( master ); // signing in again shares again
+   EXPECT_TRUE( US_Session::instance().storeMasterPassword( master ) ); // signing in again shares again
    EXPECT_TRUE( works( *open() ) );
    runSecondProgram( "locked-use" );
 }
@@ -484,7 +484,7 @@ TEST_F( SessionTokenLive, SecondProgram )
    if ( action.startsWith( "locked" ) )
    {
       // A program started without the master password: only a shared sign-in opens the database.
-      US_Session::instance().lock();
+      ASSERT_TRUE( US_Session::instance().lock() );
       auto db = US_Session::instance().openDatabase();
       if ( action == "locked-refused" )
       {
