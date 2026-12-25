@@ -70,6 +70,20 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
         return false;
     }
 
+    // An entry that cannot be written completely leaves no partial file behind
+    auto fail_write = [&]( QFile& file )
+    {
+       const QString name = file.fileName();
+       error              = QObject::tr( "US_Archive: Error: Failed to write file: %1: %2" ).arg( name, file.errorString() );
+       // Closing tries the buffered data again and fails again, after which
+       // file.remove() would leave the file in place, so remove it by name
+       file.close();
+       QFile::remove( name );
+       archive_read_close( archive );
+       archive_read_free( archive );
+       return false;
+    };
+
     // Loop into the archive file as far as it has files.  ARCHIVE_EOF ends a
     // complete archive; any other stop is an error such as a truncated file.
     while ( ( result = archive_read_next_header( archive, &entry ) ) == ARCHIVE_OK || result == ARCHIVE_WARN )
@@ -134,14 +148,19 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
                    static_cast<size_t>( dstream.writeRawData( static_cast<const char*>( buff ), static_cast<qint64>( size ) ) );
                 if ( size != size_o )
                 {
-                   error = "US_Archive: Error: Failed to write data blocks: " + target.absolutePath();
-                   file.close();
-                   archive_read_close( archive );
-                   archive_read_free( archive );
-                   return false;
+                   return fail_write( file );
                 }
              }
+             // Small entries are written only here, so a full disk shows only here
+             if ( !file.flush() )
+             {
+                return fail_write( file );
+             }
              file.close();
+             if ( file.error() != QFileDevice::NoError )
+             {
+                return fail_write( file );
+             }
              // ARCHIVE_EOF means all of the entry's data was read; a short
              // or damaged archive leaves no partial file behind
              if ( result != ARCHIVE_EOF )
@@ -172,6 +191,15 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
     {
        error = QObject::tr( "US_Archive: Error: Failed to read %1: %2" )
                   .arg( filename, QString::fromUtf8( archive_error_string( archive ) ) );
+       archive_read_close( archive );
+       archive_read_free( archive );
+       return false;
+    }
+
+    // libarchive reads a zero-byte file as a complete archive without entries
+    if ( archive_format( archive ) == ARCHIVE_FORMAT_EMPTY )
+    {
+       error = QObject::tr( "US_Archive: Error: The archive is an empty file: %1" ).arg( filename );
        archive_read_close( archive );
        archive_read_free( archive );
        return false;
@@ -317,7 +345,22 @@ bool US_Archive::compress(const QStringList& list, QString& filename) {
         }
 
         // Write the file header
-        QByteArray file_content = file.readAll();
+        const qint64 file_size    = file.size();
+        QByteArray   file_content = file.readAll();
+        // readAll() returns what it got before an error, so check that it got
+        // everything: callers delete the originals once they are archived
+        if ( file.error() != QFileDevice::NoError || file_content.size() < file_size )
+        {
+           const QString reason = file.errorString();
+           archive_write_close( archive );
+           archive_write_free( archive );
+           if ( QFileInfo( filename ).isFile() )
+           {
+              QFile::remove( filename );
+           }
+           error = QObject::tr( "US_Archive: Error: Failed to read file: %1: %2" ).arg( absolute, reason );
+           return false;
+        }
         file.close();
         entry = archive_entry_new();
         archive_entry_set_pathname(entry, relative.toUtf8().constData());
