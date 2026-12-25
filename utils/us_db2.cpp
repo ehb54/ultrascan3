@@ -57,6 +57,14 @@ MYSQL* initConnection()
    return conn;
 }
 
+// Closes the session on conn and leaves a new, unopened connection there, so
+// the caller can try to connect again.
+void resetConnection( MYSQL*& conn )
+{
+   mysql_close( conn );
+   conn = initConnection();
+}
+
 // Sets utf8mb4 on an open connection, whatever the client library or server
 // default. On failure the session is closed and conn is a new, unopened
 // connection, so the caller can try to connect again.
@@ -67,8 +75,7 @@ bool useUtf8mb4( MYSQL*& conn, QString& error )
       return true;
    }
    error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
-   mysql_close( conn );
-   conn = initConnection();
+   resetConnection( conn );
    return false;
 }
 } // namespace
@@ -371,6 +378,7 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
    if ( db_errno != OK )
    {
       // The server refused the login, so there is no connection to use
+      resetConnection( db );
       connected = false;
       err       = error;
       return false;
@@ -507,6 +515,7 @@ bool US_DB2::connectAuthenticated( const QString& host,
 
    if ( db_errno != OK )
    {
+      resetConnection( db );
       connected = false;
       err       = error;
       return false;
@@ -1401,7 +1410,24 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
    // First result set is status
    result   = mysql_store_result( db );
-   row      = mysql_fetch_row( result );
+   row      = result ? mysql_fetch_row( result ) : nullptr;
+   if ( !row )
+   {
+      if ( result )
+      {
+         mysql_free_result( result );
+         result = nullptr;
+      }
+      error                     = QString( "readBlob: " ) + procedure + " returned no status";
+      db_errno                  = DBERROR;
+      statementEndedTransaction = false;
+      finishResults( "CALL " + procedure );
+      if ( statementEndedTransaction )
+      {
+         error = transactionLostText;
+      }
+      return db_errno;
+   }
    db_errno = atoi( row[ 0 ] );
 
    mysql_free_result( result );
@@ -1418,12 +1444,20 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
-   if ( next == 0 )
+   if ( next == 0 && ( result = mysql_store_result( db ) ) != nullptr && ( row = mysql_fetch_row( result ) ) == nullptr )
    {
-      result = mysql_store_result( db );
+      mysql_free_result( result );
+      result = nullptr;
+      if ( db_errno == OK )
+      {
+         error    = QString( "readBlob: " ) + procedure + " returned no data";
+         db_errno = NOROWS;
+      }
+   }
 
+   if ( result )
+   {
       // Make sure we get the data and the right number of bytes
-      row    = mysql_fetch_row( result );
       ulong* lengths = mysql_fetch_lengths( result );
 
       // Now convert
