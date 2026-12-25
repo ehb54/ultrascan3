@@ -352,7 +352,6 @@ DbgLv(1) << "BldRawD rad_inc" << rad_inc << "npoint" << npoint;
    // Build a raw data set for each triple
    char   dtype0   = 'R';
    char   dtype1   = is_absorb ? 'A' : 'I';
-   int        ccx      = 0;
    int    scnbr    = 0;
    int    scnid    = 0;
    int    snx      = 0;
@@ -365,26 +364,28 @@ DbgLv(1) << "BldRawD szs: ccd" << ccdescs.size()
 
    for ( int trx = 0; trx < ntriple; trx++ )
    {
-DbgLv(1) << "BldRawD     trx" << trx << " building scans... ccx" << ccx;
+      DbgLv( 1 ) << "BldRawD     trx" << trx << " building scans...";
       US_DataIO::RawData rdata;
       QString uuid_str  = US_Util::new_guid();
       US_Util::uuid_parse( uuid_str, (unsigned char*)rdata.rawGUID );
       // Set triple values
       rdata.type[ 0 ]   = dtype0;
       rdata.type[ 1 ]   = dtype1;
+
       // Cell, channel and wavelength come from the triple itself, since a
       // cell/channel may be scanned at fewer wavelengths than another
-      QString triple       = QString( triples[trx] ).replace( " / ", "/" );
-      QString schan        = triple.section( "/", 1, 1 );
-      QString celchn       = triple.section( "/", 0, 0 ) + " / " + schan;
-      int     iwavl        = triple.section( "/", 2, 2 ).toInt();
-      ccx                  = cellchans.indexOf( celchn );
-      rdata.cell           = triple.section( "/", 0, 0 ).toInt();
-      rdata.channel        = schan.toLatin1().at( 0 );
+      QString triple    = QString( triples[trx] ).replace( " / ", "/" );
+      QString schan     = triple.section( "/", 1, 1 );
+      QString celchn    = triple.section( "/", 0, 0 ) + " / " + schan;
+      int     iwavl     = triple.section( "/", 2, 2 ).toInt();
+      int     ccx       = cellchans.indexOf( celchn );
+      rdata.cell        = triple.section( "/", 0, 0 ).toInt();
+      rdata.channel     = schan.toLatin1().at( 0 );
+      rdata.description = ccdescs.at( ccx );
+
       rdata.xvalues     = a_radii;
       npoint            = a_radii.count();
       int ndscan        = 0;
-      int    rdx           = 0;
       int kscx          = 0;
       int nspstep       = 0;
       int kscan         = 0;
@@ -394,9 +395,9 @@ DbgLv(1) << "BldRawD     trx" << trx << " building scans... ccx" << ccx;
       double rpm_set    = tcmetas[ 0 ].drpm;
       double rpm_setp   = rpm_set;
       double rpm_avg    = 0.0;
-      rdata.description    = ccdescs.at( ccx );
 
       QDateTime time10 = QDateTime::currentDateTime();
+      int       rdx    = 0;
       for ( int scx = 0; scx < nscnn; scx++ )
       {  // Set scan values
          int frec, lrec;
