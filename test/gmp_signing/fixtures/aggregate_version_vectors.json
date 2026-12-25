@@ -1,0 +1,195 @@
+{
+    "format": "agg-v1",
+    "vectors": [
+        {
+            "name": "root only, empty children",
+            "note": "A table with no rows writes its name and 0.",
+            "aggregate": "buffer",
+            "tables": [
+                {
+                    "table": "buffer",
+                    "rows": [
+                        [
+                            7,
+                            12
+                        ]
+                    ]
+                },
+                {
+                    "table": "bufferLink",
+                    "rows": []
+                },
+                {
+                    "table": "bufferPerson",
+                    "rows": []
+                },
+                {
+                    "table": "extinctionProfile",
+                    "rows": []
+                },
+                {
+                    "table": "spectrum",
+                    "rows": []
+                },
+                {
+                    "table": "imageBuffer",
+                    "rows": []
+                }
+            ],
+            "bytes": "agg-v1\nbuffer\nbuffer\n1\n1:7,2:12\nbufferLink\n0\nbufferPerson\n0\nextinctionProfile\n0\nspectrum\n0\nimageBuffer\n0\n",
+            "sha256": "7fe69ad27fdffd66fba8e3b357201bc18799ee18dec4cd093b38facc8e58cabd"
+        },
+        {
+            "name": "composite keys and a pre-migration version",
+            "note": "Each key column, then rowVersion; version 0 is a row not changed since the migration.",
+            "aggregate": "buffer",
+            "tables": [
+                {
+                    "table": "buffer",
+                    "rows": [
+                        [
+                            7,
+                            12
+                        ]
+                    ]
+                },
+                {
+                    "table": "bufferLink",
+                    "rows": [
+                        [
+                            7,
+                            3,
+                            0
+                        ],
+                        [
+                            7,
+                            41,
+                            1005
+                        ]
+                    ]
+                },
+                {
+                    "table": "bufferPerson",
+                    "rows": [
+                        [
+                            7,
+                            13
+                        ]
+                    ]
+                },
+                {
+                    "table": "extinctionProfile",
+                    "rows": []
+                },
+                {
+                    "table": "spectrum",
+                    "rows": []
+                },
+                {
+                    "table": "imageBuffer",
+                    "rows": []
+                }
+            ],
+            "bytes": "agg-v1\nbuffer\nbuffer\n1\n1:7,2:12\nbufferLink\n2\n1:7,1:3,1:0\n1:7,2:41,4:1005\nbufferPerson\n1\n1:7,2:13\nextinctionProfile\n0\nspectrum\n0\nimageBuffer\n0\n",
+            "sha256": "d45bf6f8da0dc9a6c87f91ca085f884a3a31c68cc6dadc29fb95c018dae11c42"
+        },
+        {
+            "name": "nullable key column",
+            "note": "A null key column is written as length 0. Only the listed tables are part of this vector.",
+            "aggregate": "experiment",
+            "tables": [
+                {
+                    "table": "experiment",
+                    "rows": [
+                        [
+                            31,
+                            77
+                        ]
+                    ]
+                },
+                {
+                    "table": "experimentPerson",
+                    "rows": [
+                        [
+                            31,
+                            null,
+                            78
+                        ]
+                    ]
+                }
+            ],
+            "bytes": "agg-v1\nexperiment\nexperiment\n1\n2:31,2:77\nexperimentPerson\n1\n2:31,0:,2:78\n",
+            "sha256": "46b38065bad419a6770f5fb96277d9c1e412d938b3eaa26fd875fdf20d7f8cf5"
+        },
+        {
+            "name": "delete and reinsert of the same key",
+            "note": "Same key as the next vector, new version from the sequence: the hashes differ.",
+            "aggregate": "rotor",
+            "tables": [
+                {
+                    "table": "rotor",
+                    "rows": [
+                        [
+                            4,
+                            90
+                        ]
+                    ]
+                },
+                {
+                    "table": "rotorCalibration",
+                    "rows": [
+                        [
+                            6,
+                            91
+                        ]
+                    ]
+                },
+                {
+                    "table": "radialCalibration",
+                    "rows": []
+                }
+            ],
+            "bytes": "agg-v1\nrotor\nrotor\n1\n1:4,2:90\nrotorCalibration\n1\n1:6,2:91\nradialCalibration\n0\n",
+            "sha256": "46050d8ae21341c8408bb0eceaf7d490e137c0c134b6e6f793e6466eca2534f4"
+        },
+        {
+            "name": "delete and reinsert of the same key, before",
+            "note": "",
+            "aggregate": "rotor",
+            "tables": [
+                {
+                    "table": "rotor",
+                    "rows": [
+                        [
+                            4,
+                            90
+                        ]
+                    ]
+                },
+                {
+                    "table": "rotorCalibration",
+                    "rows": [
+                        [
+                            6,
+                            55
+                        ]
+                    ]
+                },
+                {
+                    "table": "radialCalibration",
+                    "rows": []
+                }
+            ],
+            "bytes": "agg-v1\nrotor\nrotor\n1\n1:4,2:90\nrotorCalibration\n1\n1:6,2:55\nradialCalibration\n0\n",
+            "sha256": "ada702e0ac3490cd0d8bfb28772c834edcad11e7fab01ed0f6788039a890c8c9"
+        },
+        {
+            "name": "100,000 child rows",
+            "note": "experiment row [1, 1], then rawData rows [k, k] for k = 1 to 100000; rows are generated, not listed",
+            "aggregate": "experiment",
+            "generated": "experiment:[1,1]; rawData:[k,k] k=1..100000",
+            "byteLength": 1577844,
+            "sha256": "f3d35122ed986862da5ff8292ae4c5b80f881e8a75fc995bd31e49b9c681d72e"
+        }
+    ]
+}

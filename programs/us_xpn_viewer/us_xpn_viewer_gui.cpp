@@ -1972,48 +1972,72 @@ void US_XpnDataViewer::delete_autoflow_record( void )
 
    db->statusQuery( qry );
 }
-   
 
-//Delete autoflow record upon Run abortion
-void US_XpnDataViewer::updateautoflow_record_atLiveUpdate( void )
+
+// Move the run on to import.  False when the live update stage could not
+// be claimed or the run could not be updated; the program is then closed and
+// the caller must not go on to import.
+bool US_XpnDataViewer::updateautoflow_record_atLiveUpdate( void )
 {
   /***/
    //--- Check if saving already initiated
    int status_liveupdate_unique;
    status_liveupdate_unique = read_autoflow_stages_record( autoflowID_passed );
-   
-   qDebug() << "status_liveupdate_unique -- " << status_liveupdate_unique ;
-   
-   if ( !status_liveupdate_unique )
-     {
-       QMessageBox::information( this,
-				 tr( "The Program State Updated / Being Updated" ),
-				 tr( "The program advanced or is advancing to the next stage!\n\n"
-				     "This happened because you or different user "
-				     "used different program session to proceed to the IMPORT or later stage. \n\n"
-				     "The program will return to the autoflow runs dialog where "
-				     "you can re-attach to the actual current stage of the run. "
-				     "Please allow some time for the status to be updated.") );
-       
 
-       reset_auto();
-       emit close_program(); 
-       return;
-     }
+   qDebug() << "status_liveupdate_unique -- " << status_liveupdate_unique;
+
+   // 1 means this session took the flag; 0 that another holds it, and below
+   // 0 a database error, in which case nothing was taken either.
+   if ( status_liveupdate_unique != 1 )
+   {
+      if ( status_liveupdate_unique < 0 )
+      {
+         QMessageBox::warning( this,
+                               tr( "Live Update Stage Not Claimed" ),
+                               tr( "The live update stage could not be claimed because of a database error.\n\n"
+                                   "The program will return to the autoflow runs dialog, where you can "
+                                   "re-attach to the run." ) );
+      }
+      else
+      {
+         QMessageBox::information( this,
+                                   tr( "The Program State Updated / Being Updated" ),
+                                   tr( "The program advanced or is advancing to the next stage!\n\n"
+                                       "This happened because you or different user "
+                                       "used different program session to proceed to the IMPORT or later stage. \n\n"
+                                       "The program will return to the autoflow runs dialog where "
+                                       "you can re-attach to the actual current stage of the run. "
+                                       "Please allow some time for the status to be updated." ) );
+      }
+
+
+      reset_auto();
+      emit close_program();
+      return false;
+   }
    //-------------------------------------------
    /****/
 
-   details_at_live_update[ "runID" ] = RunID_to_retrieve;
-  
+   // Releases the flag and closes the program after a failure.
+   auto give_up = [this]()
+   {
+      revert_autoflow_stages_record( autoflowID_passed );
+      reset_auto();
+      emit close_program();
+      return false;
+   };
+
+   details_at_live_update["runID"] = RunID_to_retrieve;
+
    // Check DB connection
    auto db = US_DBProvider::open();
 
    if ( db->lastErrno() != US_DB2::OK )
-     {
-       QMessageBox::warning( this, tr( "Connection Problem" ),
-			     tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-       return;
-     }
+   {
+      QMessageBox::warning(
+         this, tr( "Connection Problem" ), tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
+      return give_up();
+   }
 
    QStringList qry;
    qry << "update_autoflow_at_live_update"
@@ -2021,7 +2045,14 @@ void US_XpnDataViewer::updateautoflow_record_atLiveUpdate( void )
        << currentDir
        << OptimaName;
 
-   db->query( qry );
+   const int update_status = db->statusQuery( qry );
+   if ( update_status != US_DB2::OK )
+   {
+      QMessageBox::warning( this,
+                            tr( "Run Not Updated" ),
+                            tr( "The run could not be moved on to import (status %1):\n" ).arg( update_status ) + db->lastError() );
+      return give_up();
+   }
 
    details_at_live_update[ "dataPath" ] = currentDir;
 
@@ -2085,6 +2116,7 @@ void US_XpnDataViewer::updateautoflow_record_atLiveUpdate( void )
    revert_autoflow_stages_record( autoflowID_passed );
    /**/
 
+   return true;
 }
 
 //Read autoflowStages record
@@ -2099,7 +2131,7 @@ int US_XpnDataViewer::read_autoflow_stages_record( int autoflowID  )
      {
        QMessageBox::warning( this, tr( "Connection Problem" ),
 			     tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-       return status;
+       return US_DB2::DBERROR;
      }
 
 
@@ -2738,19 +2770,23 @@ void US_XpnDataViewer::check_for_sysdata( void )
 	      // QString mtitle_complete  = tr( "Complete!" );
 	      // QString message_done     = tr( "Experiment was completed. Optima data saved..." );
 	      // QMessageBox::information( this, mtitle_complete, message_done );
-	      
-	      updateautoflow_record_atLiveUpdate();
-	      //emit experiment_complete_auto( currentDir, ProtocolName, invID_passed, correctRadii  );  // Updtade later: what should be passed with signal ??
-	      
-	      reset_auto();
-	      
-	      in_reload_check_sysdata   = false;
-	      
-	      emit experiment_complete_auto( details_at_live_update );
-	      
-	      return;
-	    }
-	}
+
+      if ( !updateautoflow_record_atLiveUpdate() )
+      {
+         in_reload_check_sysdata = false;
+         return;
+      }
+      //emit experiment_complete_auto( currentDir, ProtocolName, invID_passed, correctRadii  );  // Updtade later: what should be passed with signal ??
+
+      reset_auto();
+
+      in_reload_check_sysdata = false;
+
+      emit experiment_complete_auto( details_at_live_update );
+
+      return;
+       }
+   }
     }
   
  
@@ -3835,16 +3871,20 @@ DbgLv(1) << "RDa: allData size" << allData.size();
 	       return;
 	     }
 
-  
-	   updateautoflow_record_atLiveUpdate();
 
-	   reset_auto();
-	   
-	   in_reload_all_data   = false;  
-	   
-	   emit experiment_complete_auto( details_at_live_update  ); 
-	   return;
-	 }
+        if ( !updateautoflow_record_atLiveUpdate() )
+        {
+           in_reload_all_data = false;
+           return;
+        }
+
+        reset_auto();
+
+        in_reload_all_data = false;
+
+        emit experiment_complete_auto( details_at_live_update );
+        return;
+    }
      }
   
 
@@ -3936,20 +3976,25 @@ DbgLv(1) << "RDa: allData size" << allData.size();
 		       qDebug() << "[Optics FAILED]tmstampOK? " << tmstampOK;
 
 		       opticsFailed     = true;
-		       opticsFailed_type = (runType == "RI" ) ? "IP" : "RI";
-		       
-		       updateautoflow_record_atLiveUpdate(); // We need to include info on the failed optics here!!!
+             opticsFailed_type = ( runType == "RI" ) ? "IP" : "RI";
 
-		       reset_auto();
-	   
-		       in_reload_all_data   = false;  
-	   
-		       emit experiment_complete_auto( details_at_live_update  ); 
-		       return;
-		     }
-		 }
-	     }
-	 }
+             // We need to include info on the failed optics here!!!
+             if ( !updateautoflow_record_atLiveUpdate() )
+             {
+                in_reload_all_data = false;
+                return;
+             }
+
+             reset_auto();
+
+             in_reload_all_data = false;
+
+             emit experiment_complete_auto( details_at_live_update );
+             return;
+           }
+       }
+        }
+    }
      }
 
 
@@ -5520,19 +5565,23 @@ DbgLv(1) << "RLd:       NO CHANGE";
 	      // QString message_done     = tr( "Experiment was completed. Optima data saved..." );
 	      // QMessageBox::information( this, mtitle_complete, message_done );
 
-	      updateautoflow_record_atLiveUpdate();
+      if ( !updateautoflow_record_atLiveUpdate() )
+      {
+         in_reload_auto = false;
+         return;
+      }
 
-	      reset_auto();
+      reset_auto();
 
-	      in_reload_auto   = false;
-	      	      
-	      //emit experiment_complete_auto( currentDir, ProtocolName, invID_passed, correctRadii  );  // Updtade later: what should be passed with signal ??
-	      emit experiment_complete_auto( details_at_live_update );
-	      
-	      return;
-	    }
-	}
-         
+      in_reload_auto = false;
+
+      //emit experiment_complete_auto( currentDir, ProtocolName, invID_passed, correctRadii  );  // Updtade later: what should be passed with signal ??
+      emit experiment_complete_auto( details_at_live_update );
+
+      return;
+       }
+   }
+
        in_reload_auto   = false;         // Flag no longer in the midst of reload
        
        qDebug() << "Exit from reloaData with no change!";

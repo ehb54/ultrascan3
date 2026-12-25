@@ -133,6 +133,42 @@ class DependencyLayersTest(unittest.TestCase):
             files["utils/CMakeLists.txt"] += link
             self.assertRejected(files, "the utils build links the GUI library")
 
+    def signing_tree(self):
+        files = dict(VALID)
+        files["gmp_signing/CMakeLists.txt"] = "add_library(us_gmp_signing STATIC us_sign.cpp)\ntarget_link_libraries(us_gmp_signing PUBLIC us_utils)\n"
+        files["gmp_signing/libus_gmp_signing.pro"] = "include ( ../library.pri )\nSOURCES = us_sign.cpp\n"
+        files["gmp_signing/us_sign.h"] = '#ifndef US_SIGN_H\n#define US_SIGN_H\n#include "us_base.h"\n#endif\n'
+        files["gmp_signing/us_sign.cpp"] = '#include "us_sign.h"\n'
+        files["programs/us_alpha/us_alpha.cpp"] += '#include "us_sign.h"\n'
+        return files
+
+    def test_signing_library_used_by_a_program_passes(self):
+        code, output = run_checker(self.signing_tree())
+        self.assertEqual(code, 0, output)
+
+    def test_signing_library_including_a_gui_header_is_rejected(self):
+        files = self.signing_tree()
+        files["gmp_signing/us_sign.cpp"] += '#include "us_widget.h"\n'
+        self.assertRejected(files, "gmp_signing includes us_widget.h: a header that exists only in gui/")
+
+    def test_utils_or_gui_including_a_signing_header_is_rejected(self):
+        files = self.signing_tree()
+        files["utils/us_base.cpp"] += '#include "us_sign.h"\n'
+        self.assertRejected(files, "utils includes us_sign.h: a header that exists only in gmp_signing/")
+        files = self.signing_tree()
+        files["gui/us_widget.cpp"] += '#include "us_sign.h"\n'
+        self.assertRejected(files, "gui includes us_sign.h: a header that exists only in gmp_signing/")
+
+    def test_signing_library_including_a_program_header_is_rejected(self):
+        files = self.signing_tree()
+        files["gmp_signing/us_sign.cpp"] += '#include "../programs/us_alpha/us_alpha.h"\n'
+        self.assertRejected(files, "gmp_signing includes ../programs/us_alpha/us_alpha.h: a path into programs/")
+
+    def test_signing_build_linking_gui_is_rejected(self):
+        files = self.signing_tree()
+        files["gmp_signing/CMakeLists.txt"] += "target_link_libraries(us_gmp_signing PRIVATE UltraScan3::Gui)\n"
+        self.assertRejected(files, "gmp_signing/CMakeLists.txt:3: the gmp_signing build links the GUI library")
+
     def test_program_include_cycle_is_rejected(self):
         files = dict(VALID)
         files["programs/us_beta/us_beta.cpp"] += '#include "../us_alpha/us_alpha.h"\n'

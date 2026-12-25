@@ -44,6 +44,11 @@ add_subdirectory(dependency_layers)  # No upward or circular dependencies betwee
 add_subdirectory(utils)
 add_subdirectory(calc)  # US_Calc unit tests, fixtures and legacy characterization
 
+# GMP report signing (us_gmp_signing); DB-enabled builds only.
+if(TARGET UltraScan3::GmpSigning_Static)
+    add_subdirectory(gmp_signing)
+endif()
+
 # GUI tests require the DB-enabled GUI library; NO_DB builds run utils tests.
 if(TARGET UltraScan3::Gui_Static)
     add_subdirectory(gui)
