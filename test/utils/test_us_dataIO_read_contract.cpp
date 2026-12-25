@@ -11,14 +11,6 @@
 
 namespace
 {
-// Byte offsets of the fixed-size header fields, derived from writeRawData():
-// 4 magic + 2 version + 2 type + 1 cell + 1 channel + 16 GUID + 240 description
-// = 266, then seven 4-byte floats = 294, then a 2-byte scan count = 296.
-constexpr int kMagicOffset   = 0;
-constexpr int kVersionOffset = 4;
-constexpr int kTypeOffset    = 6;
-constexpr int kFirstScanMark = 296;
-
 constexpr double kScanRpm = 45130.0;
 
 US_DataIO::RawData makeRawData()
@@ -58,7 +50,7 @@ US_DataIO::RawData makeRawData()
 }
 
 // One QTemporaryDir per case, holding a freshly written valid fixture plus any
-// mutated copies the case needs.
+// extended copy the case needs.
 class AucFixture
 {
 public:
@@ -74,22 +66,9 @@ public:
     }
 
     QString validPath() const { return dir_.path() + "/valid.auc"; }
-    QString path(const QString& name) const { return dir_.path() + "/" + name; }
-    const QByteArray& bytes() const { return bytes_; }
-
-    // Write a mutated copy and return its path.
-    QString mutated(const QString& name, int offset, const QByteArray& patch) const
+    QString path( const QString& name ) const
     {
-        QByteArray copy = bytes_;
-        EXPECT_LE(offset + patch.size(), copy.size());
-        copy.replace(offset, patch.size(), patch);
-
-        const QString target = path(name);
-        QFile ff(target);
-        EXPECT_TRUE(ff.open(QIODevice::WriteOnly));
-        ff.write(copy);
-        ff.close();
-        return target;
+       return dir_.path() + "/" + name;
     }
 
     // Write a copy with extra bytes past the stored checksum.
@@ -204,10 +183,6 @@ TEST(AucReadContract, BytesAfterTheChecksumAreIgnored)
               US_DataIO::OK);
     EXPECT_EQ(data.scanCount(), 2);
 }
-
-// ---------------------------------------------------------------------------
-// Destination state on failure
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Global settings dependency

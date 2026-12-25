@@ -562,9 +562,6 @@ TEST_F( US_VectorL2NormTest, CalculatesNormWithVerySmallValues )
    EXPECT_DOUBLE_EQ( vec.L2norm(), std::ldexp( 5.0, -40 ) );
 }
 
-// Tests for size method
-class US_VectorSizeTest : public US_VectorTest {};
-
 // Tests for assign method
 class US_VectorAssignTest : public US_VectorTest {};
 
@@ -608,8 +605,3 @@ vec.assign(0, 10.0);
 EXPECT_EQ(vec[0], 10.0);
 EXPECT_EQ(vec[1], 5.0); // unchanged
 }
-
-// Tests for operator[] method
-class US_VectorOperatorIndexTest : public US_VectorTest
-{
-};

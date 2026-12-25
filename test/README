@@ -99,8 +99,10 @@ Place tests in subdirectories that mirror your source code structure. Each direc
 ctest --test-dir build/linux-debug-qt6 -L gtest-unit-utils --output-on-failure
 ```
 
-The tests here are unit tests and use no database or outside service.
-Integration tests against a live database are kept outside this repository.
+The tests in `test/utils` are unit tests and use no database or outside service.
+Some program tests (`test/programs/us_edited_data_loaders` and
+`test/programs/us_analysis_profile`) can also run against a live database, and
+skip those cases without one.
 
 ## Available Commands
 
