@@ -41,6 +41,13 @@ TARGETS: dict[str, dict[str, str]] = {
         "dockerfile": "buildsys/docker/oraclelinux8.Dockerfile",
         "image_name": "us3-toolchain-oraclelinux8",
     },
+    "oraclelinux10-x64": {
+        "runner": "ubuntu-24.04",
+        "group": "linux",
+        "kind": "container",
+        "dockerfile": "buildsys/docker/oraclelinux10.Dockerfile",
+        "image_name": "us3-toolchain-oraclelinux10",
+    },
 }
 
 # Keep in sync with .github/workflows/toolchain-build.yml (plan job).
