@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       target:
-        description: "macos-arm64 | macos-x64 | windows-x64 | ubuntu2404-x64 | oraclelinux8-x64"
+        description: "macos-arm64 | macos-x64 | windows-x64 | ubuntu2404-x64 | oraclelinux8-x64 | oraclelinux10-x64"
         required: true
         type: string
       profile:
@@ -45,6 +45,7 @@ on:
           - windows-x64
           - ubuntu2404-x64
           - oraclelinux8-x64
+          - oraclelinux10-x64
       profile:
         required: false
         default: APP
