@@ -81,11 +81,31 @@ TEST( US_GmpAutoflowRequest, EditDecisions )
 {
    US_GmpAutoflowRequest r;
    ASSERT_TRUE( parse( "edit-save", kActor + kSave + R"(,"triples":{"2.A.280":{"meniscus":5.9,"reason":"From the plot"}})", r ) );
-   EXPECT_DOUBLE_EQ( r.edit.meniscus.value( "2.A.280" ), 5.9 );
+   EXPECT_TRUE( r.edit.changes.value( "2.A.280" ).hasMeniscus );
+   EXPECT_DOUBLE_EQ( r.edit.changes.value( "2.A.280" ).meniscus, 5.9 );
+   EXPECT_FALSE( r.edit.changes.value( "2.A.280" ).hasRangeLeft );
    EXPECT_EQ( r.edit.reasons.value( "2.A.280" ), "From the plot" );
    EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"triples":{"2.A.280":{"meniscus":4.9,"reason":"x"}})", r ) );
    EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"triples":{"2.A.280":{"meniscus":5.9,"bottom":7.2}})", r ) );
    EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"reference_center":5.87)", r ) );
+   ASSERT_TRUE(
+      parse( "edit-prepare",
+             kActor + R"(,"triples":{"2.A.280":{"data_left":5.96,"data_right":7.05,"excluded_scans":[0,3],"reason":"x"}})",
+             r ) );
+   const US_GmpEditCalc::Change c = r.edit.changes.value( "2.A.280" );
+   EXPECT_FALSE( c.hasMeniscus );
+   EXPECT_DOUBLE_EQ( c.rangeLeft, 5.96 );
+   EXPECT_DOUBLE_EQ( c.rangeRight, 7.05 );
+   EXPECT_EQ( c.excludes, QList<int>( { 0, 3 } ) );
+   for ( const char* bad : { R"({"reason":"x"})",
+                             R"({"data_left":4.9,"reason":"x"})",
+                             R"({"data_right":"7","reason":"x"})",
+                             R"({"excluded_scans":[1.5],"reason":"x"})",
+                             R"({"excluded_scans":[-1],"reason":"x"})",
+                             R"({"excluded_scans":3,"reason":"x"})" } )
+   {
+      EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"triples":{"2.A.280":)" + bad + "}", r ) ) << bad;
+   }
 }
 
 TEST( US_GmpAutoflowRequest, AnalysisFitNamesOneRequest )

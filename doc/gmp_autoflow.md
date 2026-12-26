@@ -68,7 +68,7 @@ Fields not listed are refused.
 | `drop_channels` | import | channels to leave out, such as `"2 / B"`; in a run with both optics, `"RI:2 / B"` or `"IP:2 / B"` leaves it out of one, a bare channel out of both |
 | `drop_comment` | import | why they are left out |
 | `scan_view` | prepares | `{"max_scans": 200, "max_points": 500}`: how many scans and radii of each triple to return for review, 2 to 100000 each; it does not change the `version` |
-| `triples` | edit | `{"2.A.280": {"meniscus": 5.9, "reason": "..."}}`: a changed meniscus, 5.0 to 7.5 cm, with its reason; an interference triple is named by its wavelength, such as `"2.A.660"` |
+| `triples` | edit | `{"2.A.280": {"meniscus": 5.9, "data_left": 5.95, "data_right": 7.05, "excluded_scans": [0, 1], "reason": "..."}}`: what a person changes, at least one field, with its reason (see below); an interference triple is named by its wavelength, such as `"2.A.660"` |
 
 A save must repeat the decisions of the prepare whose version it gives.
 
@@ -104,6 +104,14 @@ as they will be stored (intensity as pseudo-absorbance, after the reference scan
 as they were stored (the `.auc` file keeps them to about 1e-5 of their range);
 interference readings are the raw fringes, before the air gap and fringe shifts are removed. Draw the proposed
 reference range, meniscus, data range and plateau over them from the fields above.
+
+A changed triple follows `us_edit`'s rules. A changed `meniscus` (5.0 to 7.5 cm) moves the start of the range to 0.03 cm
+past it unless `data_left` is given. `data_left` and `data_right` take the nearest data point and must lie within the
+data; the start must be past the meniscus, the end at least 0.4 cm past the meniscus, and the range at least 20 points
+long. A changed end puts the plateau 0.1 cm inside it. `excluded_scans` lists every scan to leave out, counted from 0,
+in place of the profile's exclusions (an empty list keeps all). The triple's `changed` names the fields a person gave.
+The edit status marks such a triple `manual`, as the desktop's manual edit does, and its comment starts with the new
+range and the number of scans excluded.
 
 `edit-save` returns `edits` (triple, run ID, edit ID and GUID, file name, SHA-256 of the edit file), `requests`
 (with request IDs and run IDs), `analysis_ids`, `status_id` and `status`. Each edit's data set report is stored as

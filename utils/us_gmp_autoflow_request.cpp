@@ -215,7 +215,8 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
       const QJsonValue triples = o.value( "triples" );
       if ( !triples.isUndefined() && !triples.isObject() )
       {
-         error = "triples must map a triple such as \"2.A.280\" to {\"meniscus\", \"reason\"}";
+         error = "triples must map a triple such as \"2.A.280\" to {\"meniscus\", \"data_left\", \"data_right\", "
+                 "\"excluded_scans\", \"reason\"}";
          return false;
       }
       const QJsonObject t = triples.toObject();
@@ -224,7 +225,7 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
          const QJsonObject e = it.value().toObject();
          for ( const QString& key : e.keys() )
          {
-            if ( key != "meniscus" && key != "reason" )
+            if ( !QStringList{ "meniscus", "data_left", "data_right", "excluded_scans", "reason" }.contains( key ) )
             {
                error = "unknown field " + it.key() + "." + key;
                return false;
@@ -235,14 +236,46 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
             error = "reason must be text";
             return false;
          }
-         if ( !QRegularExpression( "^\\d+\\.[A-H]\\.\\d+$" ).match( it.key() ).hasMatch() || !e.value( "meniscus" ).isDouble() ||
-              e.value( "meniscus" ).toDouble() < 5.0 || e.value( "meniscus" ).toDouble() > 7.5 )
+         US_GmpEditCalc::Change c;
+         const auto             radius = [&]( const char* key, double low, double high, bool& has, double& out )
+         {
+            const QJsonValue v = e.value( key );
+            has                = !v.isUndefined();
+            out                = v.toDouble();
+            return !has || ( v.isDouble() && out >= low && out <= high );
+         };
+         if ( !QRegularExpression( "^\\d+\\.[A-H]\\.\\d+$" ).match( it.key() ).hasMatch() ||
+              !radius( "meniscus", 5.0, 7.5, c.hasMeniscus, c.meniscus ) )
          {
             error = "triples must map a triple such as \"2.A.280\" to a meniscus between 5.0 and 7.5 cm";
             return false;
          }
-         request.edit.meniscus[it.key()] = e.value( "meniscus" ).toDouble();
-         request.edit.reasons[it.key()]  = e.value( "reason" ).toString();
+         if ( !radius( "data_left", 5.0, 8.0, c.hasRangeLeft, c.rangeLeft ) ||
+              !radius( "data_right", 5.0, 8.0, c.hasRangeRight, c.rangeRight ) )
+         {
+            error = "data_left and data_right must be radii between 5.0 and 8.0 cm";
+            return false;
+         }
+         const QJsonValue scans = e.value( "excluded_scans" );
+         c.hasExcludes          = !scans.isUndefined();
+         bool whole             = !c.hasExcludes || ( scans.isArray() && scans.toArray().size() <= 100000 );
+         for ( const QJsonValue& v : scans.toArray() )
+         {
+            whole = whole && v.isDouble() && v.toDouble() == double( v.toInt() ) && v.toInt() >= 0;
+            c.excludes << v.toInt();
+         }
+         if ( !whole )
+         {
+            error = "excluded_scans must be an array of scan indexes, from 0";
+            return false;
+         }
+         if ( !c.hasMeniscus && !c.hasRangeLeft && !c.hasRangeRight && !c.hasExcludes )
+         {
+            error = it.key() + " names no change";
+            return false;
+         }
+         request.edit.changes[it.key()] = c;
+         request.edit.reasons[it.key()] = e.value( "reason" ).toString();
       }
    }
    return true;

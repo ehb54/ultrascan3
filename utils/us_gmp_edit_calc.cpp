@@ -4,6 +4,9 @@
 #include "us_math2.h"
 #include "us_settings.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSet>
 #include <QXmlStreamWriter>
 
 #include <cmath>
@@ -362,6 +365,104 @@ void US_GmpEditCalc::asStored( TripleEdit& e )
    }
 }
 
+QString US_GmpEditCalc::applyChange( US_DataIO::RawData& data, const Change& change, TripleEdit& e, QString& field )
+{
+   const int    points = data.xvalues.size();
+   const double first  = points > 0 ? data.xvalues.first() : 0.0;
+   const double last   = points > 0 ? data.xvalues.last() : 0.0;
+   const auto   inside = [&]( double radius ) { return radius >= first && radius <= last; };
+   const auto   cm     = []( double radius ) { return QString::number( radius, 'f', 3 ); };
+
+   if ( change.hasMeniscus )
+   {
+      e.meniscus  = change.meniscus;
+      e.rangeLeft = e.meniscus + kRangeLeftOffset;
+   }
+   if ( ( change.hasRangeLeft && !inside( change.rangeLeft ) ) || ( change.hasRangeRight && !inside( change.rangeRight ) ) )
+   {
+      field = change.hasRangeLeft && !inside( change.rangeLeft ) ? "data_left" : "data_right";
+      return QString( "The data range must lie within the data: %1 to %2 cm" ).arg( cm( first ), cm( last ) );
+   }
+   if ( change.hasRangeLeft )
+   {
+      e.rangeLeft = QString::number( data.xvalues[data.xindex( change.rangeLeft )] ).toDouble();
+      if ( e.rangeLeft <= e.meniscus )
+      {
+         field = "data_left";
+         return QString( "The data start must be greater than the meniscus (%1 cm)" ).arg( cm( e.meniscus ) );
+      }
+   }
+   if ( change.hasRangeRight )
+   {
+      e.rangeRight = QString::number( data.xvalues[data.xindex( change.rangeRight )] ).toDouble();
+      e.plateau    = e.rangeRight - kPlateauOffset;
+      if ( e.rangeRight - e.meniscus < kRangeMinimum )
+      {
+         field = "data_right";
+         return QString( "The data end must be at least %1 cm past the meniscus (%2 cm)" )
+            .arg( kRangeMinimum )
+            .arg( cm( e.meniscus ) );
+      }
+   }
+   if ( ( change.hasRangeLeft || change.hasRangeRight ) && data.xindex( e.rangeRight ) - data.xindex( e.rangeLeft ) < kRangePoints )
+   {
+      field = change.hasRangeRight ? "data_right" : "data_left";
+      return QString( "The data range must be at least %1 points long" ).arg( kRangePoints );
+   }
+   if ( change.hasExcludes )
+   {
+      for ( int scan : change.excludes )
+      {
+         if ( scan < 0 || scan >= data.scanData.size() )
+         {
+            field = "excluded_scans";
+            return QString( "There is no scan %1; the triple has scans 1 to %2" ).arg( scan + 1 ).arg( data.scanData.size() );
+         }
+      }
+      if ( QSet<int>( change.excludes.begin(), change.excludes.end() ).size() >= data.scanData.size() )
+      {
+         field = "excluded_scans";
+         return "At least one scan must be kept";
+      }
+   }
+   if ( change.hasMeniscus || change.hasRangeLeft || change.hasRangeRight )
+   {
+      if ( data.xindex( e.rangeLeft ) + 11 > points )
+      {
+         field = change.hasRangeLeft ? "data_left" : "meniscus";
+         return "The data range starts too close to the end of the data";
+      }
+      if ( e.interference )
+      {
+         finishInterference( data, e, e.plateau );
+      }
+      else
+      {
+         const Finish f = finish( data, e.rangeLeft, e.rangeRight, e.plateau, false );
+         e.baseline     = f.baseline;
+         e.baselineOd   = f.baselineOd;
+      }
+   }
+   e.automatic = false;
+   asStored( e );
+   return QString();
+}
+
+QString US_GmpEditCalc::describeChange( const Change& change, const TripleEdit& e )
+{
+   QStringList parts;
+   if ( change.hasRangeLeft || change.hasRangeRight )
+   {
+      parts << QString( "data range %1 to %2 cm" ).arg( e.rangeLeft ).arg( e.rangeRight );
+   }
+   if ( change.hasExcludes )
+   {
+      const int count = QSet<int>( change.excludes.begin(), change.excludes.end() ).size();
+      parts << QString( count == 1 ? "%1 scan excluded" : "%1 scans excluded" ).arg( count );
+   }
+   return parts.join( "; " );
+}
+
 QString US_GmpEditCalc::checkEdit( const TripleEdit& e )
 {
    if ( e.meniscus == 0.0 )
@@ -669,15 +770,21 @@ QString US_GmpEditCalc::editStatusJson( const Person&                 person,
                                         const QMap<QString, bool>&    automatic,
                                         const QMap<QString, QString>& manualComments )
 {
+   // The text inside a JSON string
+   const auto text = []( const QString& s )
+   {
+      const QString quoted = QString::fromUtf8( QJsonDocument( QJsonArray{ s } ).toJson( QJsonDocument::Compact ) );
+      return quoted.mid( 2, quoted.size() - 4 );
+   };
    QString json = "{ \"Person\": ";
    json += "[{";
    json += "\"ID\":\"" + QString::number( person.id ) + "\",";
-   json += "\"fname\":\"" + person.fname + "\",";
-   json += "\"lname\":\"" + person.lname + "\",";
-   json += "\"email\":\"" + person.email + "\",";
+   json += "\"fname\":\"" + text( person.fname ) + "\",";
+   json += "\"lname\":\"" + text( person.lname ) + "\",";
+   json += "\"email\":\"" + text( person.email ) + "\",";
    json += "\"level\":\"" + QString::number( person.level ) + "\"";
    json += "}],";
-   json += "\"Comment when SAVED\": \"" + comment + "\",";
+   json += "\"Comment when SAVED\": \"" + text( comment ) + "\",";
    json += "\"Meniscus\": ";
    json += "[{";
    for ( auto it = automatic.constBegin(); it != automatic.constEnd(); ++it )
@@ -685,7 +792,7 @@ QString US_GmpEditCalc::editStatusJson( const Person&                 person,
       json += "\"" + it.key() + "\":\"" + ( it.value() ? QString( "automated" ) : QString( "manual" ) );
       if ( !it.value() )
       {
-         json += ", Comment: " + manualComments.value( it.key() ) + "\",";
+         json += ", Comment: " + text( manualComments.value( it.key() ) ) + "\",";
       }
       else
       {

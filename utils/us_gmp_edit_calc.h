@@ -21,6 +21,10 @@ class US_UTIL_EXTERN US_GmpEditCalc
       static constexpr double kRangeLeftOffset        = 0.03;
       //! The plateau sits this far inside the right end of the range.
       static constexpr double kPlateauOffset          = 0.1;
+      //! A chosen data end is at least this far past the meniscus.
+      static constexpr double kRangeMinimum           = 0.4;
+      //! A chosen range is at least this many points long.
+      static constexpr int    kRangePoints            = 20;
       //! The start of the meniscus search; the edge of the cell.
       static constexpr double kMeniscusStart          = 5.87;
       //! The start of the search for simulated data.
@@ -125,7 +129,7 @@ class US_UTIL_EXTERN US_GmpEditCalc
             double      baselineOd = 0.0;
             bool        spikes     = false;
             QStringList scanExclusion;       //!< begin, end, nth
-            bool        automatic    = true; //!< the meniscus was not changed by a person
+            bool        automatic    = true; //!< not changed by a person
             bool        interference = false;
             double      airGapLeft   = 0.0;
             double      airGapRight  = 0.0;
@@ -139,6 +143,28 @@ class US_UTIL_EXTERN US_GmpEditCalc
                                                const QList<QStringList>&    exclusions,
                                                bool                         simulated,
                                                double&                      plateau );
+
+      //! What a person changes in one triple's edit; what is not given keeps its proposed value.
+      struct Change
+      {
+            bool       hasMeniscus   = false;
+            double     meniscus      = 0.0;
+            bool       hasRangeLeft  = false;
+            double     rangeLeft     = 0.0;
+            bool       hasRangeRight = false;
+            double     rangeRight    = 0.0;
+            bool       hasExcludes   = false;
+            QList<int> excludes; //!< every scan left out, from 0, in place of the profile's
+      };
+
+      //! Applies \p change to \p e as us_edit does: a meniscus moves the left end of the range, a chosen limit
+      //! takes the nearest data point, and a chosen right end moves the plateau. Then the baseline and plateau are
+      //! set again. The reason it cannot be applied, with its field in \p field, or empty.
+      static QString           applyChange( US_DataIO::RawData& data, const Change& change, TripleEdit& e, QString& field );
+
+      //! The change as the edit status names it: "data range 5.95 to 7.05 cm; 3 scans excluded", or empty when only
+      //! the meniscus changed.
+      static QString           describeChange( const Change& change, const TripleEdit& e );
 
       //! The automatic edits of interference triples, as automaticEdits; \p geometries holds each triple's sector.
       static QList<TripleEdit> automaticInterferenceEdits( const QVector<US_DataIO::RawData>& data,

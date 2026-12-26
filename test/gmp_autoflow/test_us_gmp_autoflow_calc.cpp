@@ -5,6 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtMath>
 
 namespace
@@ -74,6 +77,83 @@ TEST( US_GmpEditCalc, AutomaticEditsHoldTheValuesAsTheDesktopStoresThem )
    EXPECT_FALSE( US_GmpEditCalc::checkEdit( bad ).isEmpty() );
 }
 
+TEST( US_GmpEditCalc, APersonsLimitsFollowTheDesktopsRules )
+{
+   QVector<US_DataIO::RawData>      data{ synthetic( 20, 5.95 ) };
+   double                           plateau = 0.0;
+   const US_GmpEditCalc::TripleEdit proposed =
+      US_GmpEditCalc::automaticEdits( data, QStringList( "2 / A / 280" ), QList<double>( { 7.0 } ), {}, false, plateau )[0];
+   const auto apply = [&]( const US_GmpEditCalc::Change& c, US_GmpEditCalc::TripleEdit& e, QString& field )
+   {
+      e = proposed;
+      field.clear();
+      return US_GmpEditCalc::applyChange( data[0], c, e, field );
+   };
+   US_GmpEditCalc::TripleEdit e;
+   QString                    field;
+
+   // A limit takes the nearest data point; the right one moves the plateau, the left one the baseline
+   US_GmpEditCalc::Change     c;
+   c.hasRangeLeft  = true;
+   c.rangeLeft     = 6.0004;
+   c.hasRangeRight = true;
+   c.rangeRight    = 6.8;
+   EXPECT_EQ( apply( c, e, field ), "" );
+   EXPECT_DOUBLE_EQ( e.meniscus, 5.95 );
+   EXPECT_DOUBLE_EQ( e.rangeLeft, 6.0 );
+   EXPECT_DOUBLE_EQ( e.rangeRight, 6.8 );
+   EXPECT_DOUBLE_EQ( e.plateau, 6.7 );
+   EXPECT_DOUBLE_EQ( e.baseline, 6.005 );
+   EXPECT_FALSE( e.automatic );
+   EXPECT_EQ( US_GmpEditCalc::checkEdit( e ), "" );
+   EXPECT_EQ( US_GmpEditCalc::describeChange( c, e ), "data range 6 to 6.8 cm" );
+
+   // A chosen left limit stays when the meniscus is changed with it
+   c             = US_GmpEditCalc::Change();
+   c.hasMeniscus = true;
+   c.meniscus    = 5.9;
+   EXPECT_EQ( apply( c, e, field ), "" );
+   EXPECT_DOUBLE_EQ( e.rangeLeft, 5.93 );
+   EXPECT_EQ( US_GmpEditCalc::describeChange( c, e ), "" );
+   c.hasRangeLeft = true;
+   c.rangeLeft    = 6.0;
+   EXPECT_EQ( apply( c, e, field ), "" );
+   EXPECT_DOUBLE_EQ( e.rangeLeft, 6.0 );
+
+   const auto refused = [&]( const char* limit, double radius )
+   {
+      US_GmpEditCalc::Change b;
+      ( QString( limit ) == "data_left" ? b.hasRangeLeft : b.hasRangeRight ) = true;
+      ( QString( limit ) == "data_left" ? b.rangeLeft : b.rangeRight )       = radius;
+      EXPECT_NE( apply( b, e, field ), "" ) << limit << " " << radius;
+      EXPECT_EQ( field, limit ) << radius;
+   };
+   refused( "data_left", 5.95 );      // at the meniscus
+   data[0].xvalues[200] = 5.95000001; // a float-stored radius
+   refused( "data_left", 5.95 );
+   refused( "data_left", 5.0 );   // outside the data
+   refused( "data_left", 6.985 ); // 15 points from the end
+   refused( "data_right", 7.3 );  // outside the data
+   refused( "data_right", 6.3 );  // under 0.4 cm past the meniscus
+}
+
+TEST( US_GmpEditCalc, APersonsScansReplaceTheProfiles )
+{
+   US_DataIO::RawData         data = synthetic( 5, 5.95 );
+   US_GmpEditCalc::TripleEdit e;
+   QString                    field;
+   US_GmpEditCalc::Change     c;
+   c.hasExcludes = true;
+   c.excludes    = { 0, 4, 4 };
+   EXPECT_EQ( US_GmpEditCalc::applyChange( data, c, e, field ), "" );
+   EXPECT_EQ( US_GmpEditCalc::describeChange( c, e ), "2 scans excluded" );
+   c.excludes = { 5 };
+   EXPECT_NE( US_GmpEditCalc::applyChange( data, c, e, field ), "" );
+   EXPECT_EQ( field, "excluded_scans" );
+   c.excludes = { 0, 1, 2, 3, 4 };
+   EXPECT_NE( US_GmpEditCalc::applyChange( data, c, e, field ), "" );
+}
+
 TEST( US_GmpEditCalc, EditFileIsTheDesktopFormat )
 {
    US_GmpEditCalc::EditFile f;
@@ -134,6 +214,17 @@ TEST( US_GmpEditCalc, EditStatusNamesThePersonAndEachMeniscus )
               "{ \"Person\": [{\"ID\":\"107\",\"fname\":\"GMP\",\"lname\":\"Operator_UL2\",\"email\":\"p107@fixture.test\","
               "\"level\":\"2\"}],\"Comment when SAVED\": \"Fixture edit\",\"Meniscus\": "
               "[{\"2 / A / 280\":\"automated\",\"2 / B / 280\":\"automated\"}]}" );
+}
+
+TEST( US_GmpEditCalc, EditStatusIsJsonWhateverThePersonTypes )
+{
+   const US_GmpEditCalc::Person person{ 107, "GMP", "O\"Neil", "p107@fixture.test", 2 };
+   const QString                reason = "Peak at \"5.9\" \\ noisy";
+   const QString                json =
+      US_GmpEditCalc::editStatusJson( person, "Said \"ok\"", { { "2 / A / 280", false } }, { { "2 / A / 280", reason } } );
+   const QJsonObject o = QJsonDocument::fromJson( json.toUtf8() ).object();
+   EXPECT_EQ( o.value( "Comment when SAVED" ).toString(), "Said \"ok\"" ) << json.toStdString();
+   EXPECT_EQ( o.value( "Meniscus" ).toArray()[0].toObject().value( "2 / A / 280" ).toString(), "manual, Comment: " + reason );
 }
 
 TEST( US_GmpImportCalc, ReferenceProfileAndPseudoAbsorbance )

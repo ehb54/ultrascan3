@@ -6,6 +6,7 @@
 #define US_GMP_AUTOFLOW_STORE_H
 
 #include "us_extern.h"
+#include "us_gmp_edit_calc.h"
 #include "us_gmp_fitmen_result.h"
 #include "us_gmp_fitmen_store.h"
 
@@ -32,11 +33,11 @@ struct US_GmpImportDecision
       QString     dropComment;               //!< required when channels are dropped
 };
 
-//! What a person decided at the edit review: a meniscus per triple, with a reason.
+//! What a person decided at the edit review: changes per triple, each with a reason.
 struct US_GmpEditDecision
 {
-      QMap<QString, double>  meniscus; //!< "2.A.280" -> radius
-      QMap<QString, QString> reasons;  //!< "2.A.280" -> why it was changed
+      QMap<QString, US_GmpEditCalc::Change> changes; //!< "2.A.280" -> what is changed
+      QMap<QString, QString>                reasons; //!< "2.A.280" -> why it was changed
 };
 
 //! How much of each triple's scans a prepare returns for review: evenly spaced scans and radii, first and last

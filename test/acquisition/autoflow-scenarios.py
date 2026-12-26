@@ -389,6 +389,58 @@ def scan_view(args):
     return c.report()
 
 
+def limits_and_scans(args):
+    c = Case(args, "a person's data range and excluded scans")
+    c.check("import completes", import_default(c))
+    rc, plain = c.run("edit-prepare", ACTOR)
+    p = (plain.get("triples") or [{}])[0]
+    c.check("the proposal has no changed field", p.get("changed") == [] and p.get("automatic_meniscus"), p.get("changed"))
+    name, reason = p.get("triple"), 'Bubble near the "base"'
+    chosen = {"data_left": round(p["data_left"] + 0.05, 4), "data_right": round(p["data_right"] - 0.1, 4),
+              "excluded_scans": [0, 3], "reason": reason}
+    dec = {"triples": {name: chosen}}
+    rc, prep = c.run("edit-prepare", dict(ACTOR, **dec))
+    c.check("prepare completes", rc == 0, prep.get("message"))
+    t = (prep.get("triples") or [{}])[0]
+    c.check("the range is the person's, at data points", abs(t.get("data_left", 0) - chosen["data_left"]) < 0.002 and
+            abs(t.get("data_right", 0) - chosen["data_right"]) < 0.002, [t.get("data_left"), t.get("data_right")])
+    c.check("the plateau is 0.1 cm inside the end", abs(t.get("data_right", 0) - t.get("plateau", 0) - 0.1) < 1e-5, t.get("plateau"))
+    c.check("the meniscus is still the automatic one", t.get("automatic_meniscus") and t.get("meniscus") == p["meniscus"])
+    c.check("the listed scans replace the profile's", t.get("excluded_scans") == [0, 3], t.get("excluded_scans"))
+    c.check("the changed fields are named", t.get("changed") == ["data_left", "data_right", "excluded_scans"], t.get("changed"))
+    c.check("the version differs from the plain proposal's", prep.get("version") != plain.get("version"))
+    rc, other = c.save("edit-save", prep, 7, {"triples": {name: dict(chosen, excluded_scans=[0, 4])}})
+    c.check("a save with other scans than reviewed is a conflict (exit 3)", rc == 3, other.get("message"))
+    rc, saved = c.save("edit-save", prep, 8, dec)
+    c.check("save completes", rc == 0, saved.get("message"))
+    edit = [e["edit_id"] for e in saved.get("edits", []) if e["triple"] == name] or [0]
+    xml = c.one("SELECT CONVERT(data USING utf8) FROM editedData WHERE editedDataID = %d" % edit[0]) or ""
+    c.check("the edit file holds the range and the excluded scans", 'data_range left="%.8f" right="%.8f"' %
+            (t.get("data_left", 0), t.get("data_right", 0)) in xml and '<exclude scan="0"/>' in xml and
+            '<exclude scan="3"/>' in xml and xml.count("<exclude ") == 2, xml[-900:])
+    raw = c.sql("SELECT editRI FROM autoflowStatus WHERE autoflowID = 501")
+    st = c.one("SELECT JSON_VALID(editRI) FROM autoflowStatus WHERE autoflowID = 501")
+    c.check("the edit status is valid JSON", st == "1", raw)
+    note = c.one("SELECT editRI LIKE '%manual, Comment: data range %; 2 scans excluded; Bubble near the %' "
+                 "FROM autoflowStatus WHERE autoflowID = 501")
+    c.check("the edit status names the change and the reason", note == "1", raw)
+    return c.report()
+
+
+def limits_refused(args):
+    c = Case(args, "a data range or scan list that cannot be used")
+    c.check("import completes", import_default(c))
+    rc, plain = c.run("edit-prepare", ACTOR)
+    p = (plain.get("triples") or [{}])[0]
+    for field, value in (("data_left", p["meniscus"]), ("data_right", round(p["meniscus"] + 0.2, 4)), ("data_right", 7.9),
+                         ("excluded_scans", [p["scans"]]), ("excluded_scans", list(range(p["scans"])))):
+        rc, r = c.run("edit-prepare", dict(ACTOR, triples={p["triple"]: {field: value, "reason": "Trial"}}))
+        c.check("%s %s is invalid (exit 5) and names the field" % (field, str(value)[:20]),
+                rc == 5 and r.get("data", r).get("field") == field, r)
+    nothing_saved(c, "EDIT_DATA")
+    return c.report()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sql", required=True)
@@ -401,7 +453,7 @@ def main():
     ap.add_argument("db")
     a = ap.parse_args()
     cases = [combined_adjusted, combined_repeated, combined_recovery] if a.combined else \
-        [mwl_import, mwl_edit] if a.mwl else [adjusted, corrupt, stale, repeated, recovery, invalid, scan_view]
+        [mwl_import, mwl_edit] if a.mwl else [adjusted, limits_and_scans, limits_refused, corrupt, stale, repeated, recovery, invalid, scan_view]
     out = [f(a) for f in cases if not a.only or f.__name__ == a.only]
     json.dump(out, sys.stdout, indent=1)
     sys.stdout.write("\n")

@@ -1452,6 +1452,58 @@ US_GmpAutoflowResult US_GmpAutoflowStore::importOnce( const QUuid&              
 namespace
 {
 //! One optics type's stored data and its automatic edits.
+//! The fields of \a c a person gave.
+QStringList changedFields( const US_GmpEditCalc::Change& c )
+{
+   QStringList f;
+   if ( c.hasMeniscus )
+   {
+      f << "meniscus";
+   }
+   if ( c.hasRangeLeft )
+   {
+      f << "data_left";
+   }
+   if ( c.hasRangeRight )
+   {
+      f << "data_right";
+   }
+   if ( c.hasExcludes )
+   {
+      f << "excluded_scans";
+   }
+   return f;
+}
+
+//! The decisions as a version and an operation record hash them: only what was given.
+QJsonObject changesJson( const US_GmpEditDecision& decision )
+{
+   QJsonObject o;
+   for ( auto it = decision.changes.constBegin(); it != decision.changes.constEnd(); ++it )
+   {
+      const US_GmpEditCalc::Change& c = it.value();
+      QJsonObject                   t{ { "reason", decision.reasons.value( it.key() ) } };
+      if ( c.hasMeniscus )
+      {
+         t.insert( "meniscus", number( c.meniscus ) );
+      }
+      if ( c.hasRangeLeft )
+      {
+         t.insert( "data_left", number( c.rangeLeft ) );
+      }
+      if ( c.hasRangeRight )
+      {
+         t.insert( "data_right", number( c.rangeRight ) );
+      }
+      if ( c.hasExcludes )
+      {
+         t.insert( "excluded_scans", intArray( c.excludes ) );
+      }
+      o.insert( it.key(), t );
+   }
+   return o;
+}
+
 struct EditPass
 {
       QString                           runID;
@@ -1467,6 +1519,7 @@ struct EditPass
       QList<double>                     bottoms;
       QMap<QString, bool>               automatic;
       QMap<QString, QString>            reasons;
+      QMap<int, QStringList>            changed; //!< the fields a person changed, by triple
 };
 
 //! An analysis request and the run ID of the optics it names.
@@ -1578,8 +1631,8 @@ bool US_GmpAutoflowStore::EditWork::build( IUS_DB2&                  db,
       passes << p;
    }
 
-   // A person's meniscus names a triple of one of the passes.
-   for ( auto it = decision.meniscus.constBegin(); it != decision.meniscus.constEnd(); ++it )
+   // A person's change names a triple of one of the passes.
+   for ( auto it = decision.changes.constBegin(); it != decision.changes.constEnd(); ++it )
    {
       bool known = false;
       for ( const EditPass& p : passes )
@@ -1617,13 +1670,7 @@ bool US_GmpAutoflowStore::EditWork::build( IUS_DB2&                  db,
                   { "investigator", details.value( "invID_passed" ) },
                   { "raw", stringArray( rawShas ) } };
    // The decisions reviewed with this proposal: a save must repeat them
-   QJsonObject decided;
-   for ( auto it = decision.meniscus.constBegin(); it != decision.meniscus.constEnd(); ++it )
-   {
-      decided.insert( it.key(),
-                      QJsonObject{ { "meniscus", number( it.value() ) }, { "reason", decision.reasons.value( it.key() ) } } );
-   }
-   v.insert( "triples", decided );
+   v.insert( "triples", changesJson( decision ) );
    version = sha256( QJsonDocument( v ).toJson( QJsonDocument::Compact ) );
    return true;
 }
@@ -1757,8 +1804,8 @@ bool US_GmpAutoflowStore::EditWork::buildPass( IUS_DB2&                  db,
       p.edits = US_GmpEditCalc::automaticInterferenceEdits( p.data, p.triples, dataEnds, exclusions, geometries, plateau );
    }
 
-   // A person's meniscus replaces the automatic one, and moves the left end of the range.
-   for ( auto it = decision.meniscus.constBegin(); it != decision.meniscus.constEnd(); ++it )
+   // A person's changes replace the proposed values.
+   for ( auto it = decision.changes.constBegin(); it != decision.changes.constEnd(); ++it )
    {
       const int trx = p.names.indexOf( it.key() );
       if ( trx < 0 )
@@ -1769,25 +1816,18 @@ bool US_GmpAutoflowStore::EditWork::buildPass( IUS_DB2&                  db,
       {
          result = R::make( O::Invalid,
                            "invalid",
-                           "A reason is required to change the meniscus of " + it.key(),
+                           "A reason is required to change the edit of " + it.key(),
                            QJsonObject{ { "field", "reason" }, { "triple", it.key() } } );
          return false;
       }
-      US_GmpEditCalc::TripleEdit& e = p.edits[trx];
-      e.meniscus                    = it.value();
-      e.rangeLeft                   = e.meniscus + US_GmpEditCalc::kRangeLeftOffset;
-      if ( ip )
+      QString       field;
+      const QString why = US_GmpEditCalc::applyChange( p.data[trx], it.value(), p.edits[trx], field );
+      if ( !why.isEmpty() )
       {
-         US_GmpEditCalc::finishInterference( p.data[trx], e, e.plateau );
+         result =
+            R::make( O::Invalid, "invalid", it.key() + ": " + why, QJsonObject{ { "field", field }, { "triple", it.key() } } );
+         return false;
       }
-      else
-      {
-         const US_GmpEditCalc::Finish f = US_GmpEditCalc::finish( p.data[trx], e.rangeLeft, e.rangeRight, e.plateau, false );
-         e.baseline                     = f.baseline;
-         e.baselineOd                   = f.baselineOd;
-      }
-      e.automatic = false;
-      US_GmpEditCalc::asStored( e );
    }
    for ( int trx = 0; trx < p.edits.size(); trx++ )
    {
@@ -1798,13 +1838,26 @@ bool US_GmpAutoflowStore::EditWork::buildPass( IUS_DB2&                  db,
             O::Invalid, "invalid", p.names[trx] + ": " + why, QJsonObject{ { "field", "meniscus" }, { "triple", p.names[trx] } } );
          return false;
       }
-      const QStringList& x = p.edits[trx].scanExclusion;
-      p.excludes << US_GmpEditCalc::excludedScans(
-         p.data[trx].scanCount(), x.value( 0 ).toInt(), x.value( 1 ).toInt(), x.value( 2 ).toInt() );
+      const QStringList&           x      = p.edits[trx].scanExclusion;
+      const US_GmpEditCalc::Change change = decision.changes.value( p.names[trx] );
+      if ( change.hasExcludes )
+      {
+         QList<int> scans = QSet<int>( change.excludes.begin(), change.excludes.end() ).values();
+         std::sort( scans.begin(), scans.end() );
+         p.excludes << scans;
+      }
+      else
+      {
+         p.excludes << US_GmpEditCalc::excludedScans(
+            p.data[trx].scanCount(), x.value( 0 ).toInt(), x.value( 1 ).toInt(), x.value( 2 ).toInt() );
+      }
       p.automatic[p.triples[trx]] = p.edits[trx].automatic;
       if ( !p.edits[trx].automatic )
       {
-         p.reasons[p.triples[trx]] = decision.reasons.value( p.names[trx] );
+         const QString what        = US_GmpEditCalc::describeChange( change, p.edits[trx] );
+         const QString reason      = decision.reasons.value( p.names[trx] );
+         p.reasons[p.triples[trx]] = what.isEmpty() ? reason : what + "; " + reason;
+         p.changed[trx]            = changedFields( change );
       }
 
       // write_triple_auto: the bottom from the stored run
@@ -1840,7 +1893,8 @@ QJsonObject US_GmpAutoflowStore::EditWork::preview( const US_GmpScanView& view )
                         { "included_scans", intArray( included ) },
                         { "scan_exclusion", stringArray( e.scanExclusion ) },
                         { "meniscus", e.meniscus },
-                        { "automatic_meniscus", e.automatic },
+                        { "automatic_meniscus", !p.changed.value( trx ).contains( "meniscus" ) },
+                        { "changed", stringArray( p.changed.value( trx ) ) },
                         { "data_left", e.rangeLeft },
                         { "data_right", e.rangeRight },
                         { "plateau", e.plateau },
@@ -1897,14 +1951,12 @@ QByteArray US_GmpAutoflowStore::editSha256( int                        autoflowI
                                             const US_GmpEditDecision&  decision,
                                             const QString&             comment )
 {
-   QJsonObject m;
-   for ( auto it = decision.meniscus.constBegin(); it != decision.meniscus.constEnd(); ++it )
-   {
-      m.insert( it.key(), QJsonObject{ { "meniscus", number( it.value() ) }, { "reason", decision.reasons.value( it.key() ) } } );
-   }
-   QJsonObject o{ { "kind", editKind },       { "actor", actor.personID },
-                  { "autoflow", autoflowID }, { "version", QString::fromLatin1( version ) },
-                  { "triples", m },           { "comment", comment } };
+   QJsonObject o{ { "kind", editKind },
+                  { "actor", actor.personID },
+                  { "autoflow", autoflowID },
+                  { "version", QString::fromLatin1( version ) },
+                  { "triples", changesJson( decision ) },
+                  { "comment", comment } };
    return sha256( QJsonDocument( o ).toJson( QJsonDocument::Compact ) );
 }
 
