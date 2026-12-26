@@ -18,9 +18,14 @@ bool parse( const QString& command, const QByteArray& body, US_GmpAutoflowReques
 
 TEST( US_GmpAutoflowRequest, KnowsItsCommands )
 {
-   EXPECT_EQ(
-      US_GmpAutoflowRequest::commands(),
-      QStringList( { "import-prepare", "import-save", "edit-prepare", "edit-save", "analysis-status", "analysis-complete" } ) );
+   EXPECT_EQ( US_GmpAutoflowRequest::commands(),
+              QStringList( { "import-prepare",
+                             "import-save",
+                             "edit-prepare",
+                             "edit-save",
+                             "analysis-status",
+                             "analysis-fit",
+                             "analysis-complete" } ) );
    US_GmpAutoflowRequest r;
    EXPECT_FALSE( parse( "import", kActor, r ) );
 }
@@ -81,6 +86,21 @@ TEST( US_GmpAutoflowRequest, EditDecisions )
    EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"triples":{"2.A.280":{"meniscus":4.9,"reason":"x"}})", r ) );
    EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"triples":{"2.A.280":{"meniscus":5.9,"bottom":7.2}})", r ) );
    EXPECT_FALSE( parse( "edit-prepare", kActor + R"(,"reference_center":5.87)", r ) );
+}
+
+TEST( US_GmpAutoflowRequest, AnalysisFitNamesOneRequest )
+{
+   const QByteArray      op = R"(,"operation_id":"5a1e0000-0000-4000-8000-000000000001")";
+   US_GmpAutoflowRequest r;
+   ASSERT_TRUE( parse( "analysis-fit", kActor + op + R"(,"request_id":7001)", r ) );
+   EXPECT_EQ( r.requestID, 7001 );
+   EXPECT_FALSE( r.operationID.isNull() );
+   EXPECT_FALSE( parse( "analysis-fit", kActor + op, r ) );
+   EXPECT_FALSE( parse( "analysis-fit", kActor + R"(,"request_id":7001)", r ) );
+   EXPECT_FALSE( parse( "analysis-fit", kActor + op + R"(,"request_id":0)", r ) );
+   // The value is the program's to compute, not the caller's to give
+   EXPECT_FALSE( parse( "analysis-fit", kActor + op + R"(,"request_id":7001,"meniscus":5.9)", r ) );
+   EXPECT_FALSE( parse( "analysis-status", kActor + R"(,"request_id":7001)", r ) );
 }
 
 TEST( US_GmpAutoflowRequest, ScanViewOnPreparesOnly )

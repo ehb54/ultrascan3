@@ -618,6 +618,92 @@ TEST_F( US_GmpFitmenDb, TakenOrAutomaticStagesAreNotEligible )
    EXPECT_EQ( preview( kOwner ).reason, "run_locked" );
 }
 
+TEST_F( US_GmpFitmenDb, AutomaticFitCommitsTheBestFitOnce )
+{
+   seed( "FITMEN_AUTO" );
+   const QUuid              op( kOp );
+   US_GmpFitmenStore        store( connector(), kClient, 5 );
+   const US_GmpFitmenResult r = store.applyAutomatic( op, kRun, kR260, actor( kOwner ) );
+   ASSERT_EQ( r.outcome, US_GmpFitmenOutcome::Completed ) << r.toJson().toStdString();
+   const double men = r.data.value( "committed" ).toObject().value( "meniscus" ).toDouble();
+   EXPECT_NEAR( men, 5.86, 1e-3 );
+   expectWhole( kOwner, men );
+   EXPECT_TRUE( admin.one( QString( "SELECT analysis FROM autoflowStatus WHERE ID = %1" ).arg( kStatus ) )
+                   .contains( "best fit applied automatically, by F10, L10" ) );
+
+   const QString after = state();
+   EXPECT_EQ( store.applyAutomatic( op, kRun, kR260, actor( kOwner ) ).toJson(), r.toJson() );
+   EXPECT_EQ( store.applyAutomatic( op, kRun, kR280, actor( kOwner ) ).reason, "request_mismatch" );
+   EXPECT_EQ( store.applyAutomatic( QUuid( kOther ), kRun, kR260, actor( kOwner ) ).outcome, US_GmpFitmenOutcome::NotEligible );
+   EXPECT_EQ( state(), after );
+}
+
+TEST_F( US_GmpFitmenDb, AutomaticFitMatchesTheManualBestFit )
+{
+   const US_GmpFitmenResult p = preview( kOwner );
+   const double men = p.data.value( "fit" ).toObject().value( "recommended" ).toObject().value( "meniscus" ).toDouble();
+   ASSERT_EQ( apply( kOp, kOwner, p.data.value( "version" ).toString().toLatin1(), men ).outcome, US_GmpFitmenOutcome::Completed );
+   const QString edits  = "SELECT GROUP_CONCAT( MD5( data ) ORDER BY editedDataID ) FROM editedData";
+   const QString manual = admin.one( edits );
+   seed( "FITMEN_AUTO" );
+   US_GmpFitmenStore store( connector(), kClient, 5 );
+   ASSERT_EQ( store.applyAutomatic( QUuid( kOp ), kRun, kR260, actor( kOwner ) ).outcome, US_GmpFitmenOutcome::Completed );
+   EXPECT_EQ( admin.one( edits ), manual );
+}
+
+TEST_F( US_GmpFitmenDb, AutomaticFitStopsWhereAPersonIsNeeded )
+{
+   US_GmpFitmenStore store( connector(), kClient, 5 );
+   const auto        refused = [&]( const char* reason )
+   {
+      const QString            before = state();
+      const US_GmpFitmenResult r      = store.applyAutomatic( QUuid( kOp ), kRun, kR260, actor( kOwner ) );
+      EXPECT_EQ( r.outcome, US_GmpFitmenOutcome::NotEligible ) << r.toJson().toStdString();
+      EXPECT_EQ( r.reason, reason ) << r.toJson().toStdString();
+      EXPECT_FALSE( r.message.isEmpty() );
+      EXPECT_EQ( state(), before );
+   };
+   refused( "manual" );
+
+   // The best fit is at or past the data of one wavelength of the channel
+   seed( "FITMEN_AUTO" );
+   admin.exec( QString( "UPDATE editedData SET data = '%1' WHERE editedDataID = %2" ).arg( profile( "280", 5.85 ) ).arg( kE280 ) );
+   refused( "fit_refused" );
+
+   seed( "FITMEN_AUTO" );
+   admin.exec( "DELETE FROM model" );
+   refused( "no_fm_models" );
+
+   // Downward-opening: the curve has no minimum
+   seed( "FITMEN_AUTO" );
+   admin.exec( "UPDATE model SET variance = POW( 0.004 - 0.5 * POW( meniscus - 5.86, 2 ), 2 )" );
+   refused( "fit_refused" );
+
+   // The minimum is beyond the last radius tested
+   seed( "FITMEN_AUTO" );
+   admin.exec( "UPDATE model SET variance = POW( 0.004 + 0.5 * POW( meniscus - 5.95, 2 ), 2 )" );
+   refused( "fit_refused" );
+
+   // Too few points for a curve
+   seed( "FITMEN_AUTO" );
+   admin.exec( "DELETE FROM model WHERE modelID > 501" );
+   refused( "no_fit" );
+
+   seed( "FITMEN_AUTO" );
+   admin.exec( QString( "UPDATE autoflow SET failedID = 3 WHERE ID = %1" ).arg( kRun ) );
+   refused( "failed" );
+
+   seed( "FITMEN_AUTO" );
+   admin.exec( QString( "UPDATE autoflowAnalysisStages SET analysisFitmen = 'STARTED' WHERE requestID = %1" ).arg( kR260 ) );
+   refused( "claimed" );
+
+   seed( "FITMEN_AUTO" );
+   const QString before = state();
+   EXPECT_EQ( store.applyAutomatic( QUuid( kOp ), kRun + 1, kR260, actor( kOwner ) ).reason, "other_run" );
+   EXPECT_EQ( store.applyAutomatic( QUuid( kOp ), kRun, kR260, actor( kStranger ) ).reason, "unauthorized" );
+   EXPECT_EQ( state(), before );
+}
+
 // A completed edit leaves its claim set, so the run reaches analysis with editing STARTED
 TEST_F( US_GmpFitmenDb, ACompletedEditDoesNotHoldTheRun )
 {
@@ -804,5 +890,69 @@ TEST_F( US_GmpFitmenDb, ProgramPreviewsAndAppliesAsItsCallerRunsIt )
    other.insert( "selection", QJsonObject{ { "meniscus", 5.85 } } );
    run( "apply", other, code );
    EXPECT_EQ( code, 3 );
+}
+#endif
+
+#ifdef US_GMP_AUTOFLOW_EXE
+TEST_F( US_GmpFitmenDb, AutoflowProgramReportsAndAppliesTheAutomaticFit )
+{
+   seed( "FITMEN_AUTO" );
+   admin.exec( QString( "UPDATE autoflow SET analysisIDs = '%2,%3,%4' WHERE ID = %1" ).arg( kRun ).arg( kR260 ).arg( kR280 ).arg( kR2A ) );
+   admin.exec( QString( "UPDATE autoflowAnalysis SET statusJson = '{\"to_process\":[\"2DSA_IT\"],\"processed\":[{\"2DSA_FM\":\"COMPLETE\"}],"
+                        "\"submitted\":\"FITMEN_AUTO\"}' WHERE requestID = %1" )
+                  .arg( kR260 ) );
+   QTemporaryDir       work;
+   QProcessEnvironment pe = QProcessEnvironment::systemEnvironment();
+   pe.insert( "US_DB_PASSWORD", env.password );
+   pe.insert( "US_INV_PASSWORD", kServicePassword );
+   const auto run = [&]( const QString& command, QJsonObject request, int& code )
+   {
+      request.insert( "autoflow_id", kRun );
+      request.insert( "actor_person_id", kOwner );
+      request.insert( "actor_guid", guidOf( kOwner ) );
+      QProcess p;
+      p.setProcessEnvironment( pe );
+      p.start( US_GMP_AUTOFLOW_EXE,
+               QStringList{ command,
+                            "--host",
+                            env.host,
+                            "--database",
+                            env.name,
+                            "--user",
+                            env.user,
+                            "--investigator-guid",
+                            guidOf( kService ),
+                            "--work-dir",
+                            work.path() } );
+      p.write( QJsonDocument( request ).toJson( QJsonDocument::Compact ) );
+      p.closeWriteChannel();
+      p.waitForFinished( 60000 );
+      code = p.exitCode();
+      return QJsonDocument::fromJson( p.readAllStandardOutput() ).object();
+   };
+   const auto triple = [&]( const QJsonObject& status )
+   {
+      for ( const QJsonValue& t : status.value( "triples" ).toArray() )
+      {
+         if ( t.toObject().value( "request_id" ).toInt() == kR260 )
+         {
+            return t.toObject();
+         }
+      }
+      return QJsonObject();
+   };
+   int               code   = -1;
+   const QJsonObject before = run( "analysis-status", QJsonObject(), code );
+   ASSERT_EQ( code, 0 ) << QJsonDocument( before ).toJson().toStdString();
+   EXPECT_EQ( triple( before ).value( "state" ).toString(), "waiting_fit" ) << QJsonDocument( before ).toJson().toStdString();
+   EXPECT_EQ( triple( before ).value( "fit" ).toObject().value( "kind" ).toString(), "automatic" );
+
+   const QJsonObject req{ { "operation_id", kOp }, { "request_id", kR260 } };
+   const QJsonObject done = run( "analysis-fit", req, code );
+   ASSERT_EQ( code, 0 ) << QJsonDocument( done ).toJson().toStdString();
+   expectWhole( kOwner, done.value( "committed" ).toObject().value( "meniscus" ).toDouble() );
+   EXPECT_EQ( run( "analysis-fit", req, code ), done );
+   // Applied, it waits only for the daemon
+   EXPECT_EQ( triple( run( "analysis-status", QJsonObject(), code ) ).value( "state" ).toString(), "running" );
 }
 #endif

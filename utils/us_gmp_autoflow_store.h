@@ -91,6 +91,10 @@ class US_UTIL_EXTERN US_GmpAutoflowStore
       //! The analysis progress of run \a autoflowID (US_GmpAnalysisProgress::evaluate).  Writes nothing.
       US_GmpAutoflowResult analysisStatus( int autoflowID, const US_GmpAutoflowActor& actor );
 
+      //! Applies the best fit meniscus of \a requestID, a triple of the run waiting at FITMEN_AUTO
+      //! (US_GmpFitmenStore::applyAutomatic).
+      US_GmpAutoflowResult analysisFit( const QUuid& operationID, int autoflowID, const US_GmpAutoflowActor& actor, int requestID );
+
       //! Moves run \a autoflowID from ANALYSIS to REPORT in one transaction, when its requests are still
       //! \a analysisIDs, as observed, and every one is in history for this run.
       US_GmpAutoflowResult analysisComplete( const QUuid&               operationID,

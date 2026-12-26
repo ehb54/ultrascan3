@@ -10,7 +10,8 @@
 
 QStringList US_GmpAutoflowRequest::commands()
 {
-   return QStringList{ "import-prepare", "import-save", "edit-prepare", "edit-save", "analysis-status", "analysis-complete" };
+   return QStringList{ "import-prepare",  "import-save",  "edit-prepare",     "edit-save",
+                       "analysis-status", "analysis-fit", "analysis-complete" };
 }
 
 bool US_GmpAutoflowRequest::fromJson( const QString&         command,
@@ -37,6 +38,7 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
    const bool        import   = command.startsWith( "import" );
    const bool        status   = command == "analysis-status";
    const bool        complete = command == "analysis-complete";
+   const bool        fit      = command == "analysis-fit";
 
    QSet<QString>     known{ "autoflow_id", "actor_person_id", "actor_guid" };
    if ( save )
@@ -47,6 +49,10 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
    {
       known += QSet<QString>{ "operation_id", "analysis_ids" };
    }
+   else if ( fit )
+   {
+      known += QSet<QString>{ "operation_id", "request_id" };
+   }
    else if ( !status )
    {
       known += QSet<QString>{ "scan_view" };
@@ -55,7 +61,7 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
    {
       known += QSet<QString>{ "reference_center", "drop_channels", "drop_comment" };
    }
-   else if ( !status && !complete )
+   else if ( !status && !complete && !fit )
    {
       known += QSet<QString>{ "triples" };
    }
@@ -143,6 +149,16 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
       }
    }
 
+   if ( fit )
+   {
+      request.operationID = QUuid( o.value( "operation_id" ).toString() );
+      if ( request.operationID.isNull() )
+      {
+         error = "operation_id must be a UUID";
+         return false;
+      }
+      return positive( "request_id", request.requestID );
+   }
    if ( complete )
    {
       request.operationID = QUuid( o.value( "operation_id" ).toString() );

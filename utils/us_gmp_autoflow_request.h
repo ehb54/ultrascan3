@@ -12,10 +12,11 @@
 
 struct US_UTIL_EXTERN US_GmpAutoflowRequest
 {
-      QString              command; //!< import-prepare, import-save, edit-prepare, edit-save, analysis-status or analysis-complete
+      QString              command; //!< import-prepare, import-save, edit-prepare, edit-save, analysis-status, analysis-fit or analysis-complete
       int                  autoflowID = 0;
       US_GmpAutoflowActor  actor;
-      QUuid                operationID; //!< saves and analysis-complete
+      QUuid                operationID; //!< saves, analysis-fit and analysis-complete
+      int                  requestID = 0; //!< analysis-fit: the triple's analysis request
       QString              analysisIDs; //!< analysis-complete: the requests the caller observed
       QByteArray           version;     //!< saves only
       QString              comment;     //!< saves only

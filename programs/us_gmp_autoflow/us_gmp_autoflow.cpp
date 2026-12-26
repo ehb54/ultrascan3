@@ -269,6 +269,10 @@ int main( int argc, char* argv[] )
    {
       result = store.analysisStatus( request.autoflowID, request.actor );
    }
+   else if ( command == "analysis-fit" )
+   {
+      result = store.analysisFit( request.operationID, request.autoflowID, request.actor, request.requestID );
+   }
    else if ( command == "analysis-complete" )
    {
       result = store.analysisComplete( request.operationID, request.autoflowID, request.actor, request.analysisIDs );

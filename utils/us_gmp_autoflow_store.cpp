@@ -931,6 +931,14 @@ US_GmpAutoflowResult US_GmpAutoflowStore::analysisStatus( int autoflowID, const 
    return R::make( O::Completed, "", "", US_GmpAnalysisProgress::evaluate( snapshot ) );
 }
 
+US_GmpAutoflowResult US_GmpAutoflowStore::analysisFit( const QUuid&               operationID,
+                                                       int                        autoflowID,
+                                                       const US_GmpAutoflowActor& actor,
+                                                       int                        requestID )
+{
+   return US_GmpFitmenStore( connect, client, lockWaitSeconds ).applyAutomatic( operationID, autoflowID, requestID, actor );
+}
+
 QByteArray US_GmpAutoflowStore::completeSha256( int autoflowID, const US_GmpAutoflowActor& actor, const QString& analysisIDs )
 {
    const QJsonObject o{

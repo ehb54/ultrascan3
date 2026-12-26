@@ -135,6 +135,17 @@ failed or canceled (`2DSA`, `2DSA_FM`, `2DSA_IT`, `2DSA_MC` or `PCSA` written as
 `canceled`, or a canceled `FITMEN` when the triple has a `2DSA_IT` or `2DSA_MC` stage). It does not check the run a
 request names.
 
+`analysis-fit` applies the automatic fit meniscus of one triple, as the desktop's Analysis tab does for a profile
+with automatic FITMEN. It takes `operation_id` and the `request_id` of a triple that `analysis-status` reports as
+`waiting_fit` with `fit.kind` `automatic`. In one transaction it fits the models, writes the best meniscus (and bottom)
+into every edit profile of the channel, removes the other fit models, records an audit line and releases the channel's
+requests to the daemon. It returns the committed values as `us_gmp_fitmen` does.
+
+The desktop cancels the channel's remaining jobs when there is no usable fit. This command instead writes nothing and
+answers `not_eligible`, so a person decides: `no_fm_models`, `no_fit` (too few points or an irregular grid) or
+`fit_refused` (the curve has no minimum, the minimum is outside the positions tested, or the value is past the data
+range or its limits). Other reasons are `manual`, `claimed`, `failed`, `other_run`, `run_locked` and `unauthorized`.
+
 `analysis-complete` moves the run from `ANALYSIS` to `REPORT` as the desktop does when its analysis ends, but only when
 `analysis-status` would report `complete` and the run's requests are still the `analysis_ids` given. It checks this
 again in its transaction, with the run and its reporting stage locked, and refuses with `conflict` (`not_at_analysis`,
