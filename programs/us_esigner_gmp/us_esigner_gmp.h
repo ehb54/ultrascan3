@@ -80,6 +80,7 @@ class US_eSignaturesGMP : public US_Widgets
         QMap<QString, QString> gmp_run_details; //!< Map of GMP run details.
         QMap<QString, QString> eSign_details; //!< Map of eSign details.
         QByteArray                 eSign_version; //!< The report aggregate's version read just before eSign_details.
+        QString                    eSign_version_error; //!< Why eSign_version is empty after a failed read.
         QMap<QString, QString> eSign_details_auto; //!< Map of eSign details for auto mode.
         QMap<QString, QString> it_details; //!< Map of IT details.
         QStringList reassign; //!< List of reassigned items.
@@ -142,7 +143,8 @@ class US_eSignaturesGMP : public US_Widgets
         US_SelectItem* pdiag_autoflow; //!< Dialog for selecting autoflow.
 
         bool                       esign_read_absent = false;
-        bool                       isEsignRecord     = false; //!< Flag to indicate if it is an eSign record.
+        QString                    esign_read_error;      //!< Why the last read of the e-sign record failed.
+        bool                       isEsignRecord = false; //!< Flag to indicate if it is an eSign record.
 
         // Widgets for downloading, reviewing, and e-signing GMP reports
         QPushButton* pb_loadreport_db; //!< Button to load report from DB.

@@ -2358,7 +2358,6 @@ void US_Analysis_auto::process_velmwl_after_all_channels_decided( void )
                   "could not read channel decisions.";
       // Nothing is claimed here, so there is nothing to release: the claim
       // is taken later, in finalize_velmwl_species_selection().
-      progress_msg_2dsa->hide();
       db.reset();
       progress_msg_2dsa->hide();
       QMessageBox::warning( this, tr( "VELOCITY-MWL" ), tr( "Could not read the channel decisions." ) );

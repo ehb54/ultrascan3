@@ -1283,9 +1283,7 @@ int US_DB2::writeBlobToDB( const QString& filename,
    const QByteArray queryPart1 = ( "CALL " + procedure + "('" + escapeLiteral( guid ) + "', '" + escapeLiteral( userPW ) + "', " +
                                    QString::number( tableID ) + ", '" )
                                     .toUtf8();
-   QByteArray sqlQuery( escaped_length 
-                      + queryPart1.size()
-                      + checksum.size() + 7, '\0' );
+   QByteArray sqlQuery( escaped_length + queryPart1.size() + checksum.size() + 7, '\0' );
    memcpy( sqlQuery.data(), queryPart1.constData(), queryPart1.size() );
    char* queryPtr = sqlQuery.data() + queryPart1.size();
    memcpy( queryPtr, blobData_escaped.data(), escaped_length );
