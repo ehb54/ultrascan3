@@ -8,6 +8,7 @@
 //!   us_gmp_autoflow edit-prepare   (same options) < request.json
 //!   us_gmp_autoflow edit-save      (same options) < request.json
 //!   us_gmp_autoflow analysis-status (same options) < request.json
+//!   us_gmp_autoflow analysis-cancel (same options) < request.json
 //!   us_gmp_autoflow analysis-complete (same options) < request.json
 //!   us_gmp_autoflow --version
 //!   us_gmp_autoflow --self-test
@@ -273,9 +274,14 @@ int main( int argc, char* argv[] )
    {
       result = store.analysisFit( request.operationID, request.autoflowID, request.actor, request.requestID );
    }
+   else if ( command == "analysis-cancel" )
+   {
+      result = store.analysisCancel( request.operationID, request.autoflowID, request.actor, request.requestID, request.comment );
+   }
    else if ( command == "analysis-complete" )
    {
-      result = store.analysisComplete( request.operationID, request.autoflowID, request.actor, request.analysisIDs );
+      result = store.analysisComplete(
+         request.operationID, request.autoflowID, request.actor, request.analysisIDs, request.without, request.comment );
    }
    else if ( command == "edit-prepare" )
    {

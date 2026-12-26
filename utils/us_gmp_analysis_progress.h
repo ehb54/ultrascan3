@@ -63,6 +63,11 @@ class US_UTIL_EXTERN US_GmpAnalysisProgress
       //! "desktop_complete" is the desktop's rule, which also counts a live failed or canceled stage.
       static QJsonObject evaluate( const Snapshot& snapshot );
 
+      //! What still blocks a run of \a progress when a person goes on without the requests \a without: a blocker as
+      //! above, or empty.  Only requests in history that failed or were canceled can be left out, and one must be
+      //! complete.  \a names returns their triples.
+      static QJsonObject blockerWithout( const QJsonObject& progress, const QList<int>& without, QStringList& names );
+
       //! The request IDs of autoflow.analysisIDs: positive, distinct, comma separated.
       static bool        requestIDs( const QString& analysisIDs, QList<int>& ids, QString& error );
 

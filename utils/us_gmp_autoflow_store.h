@@ -56,6 +56,7 @@ class US_UTIL_EXTERN US_GmpAutoflowStore
       static const char* importKind;   //!< "gmp.import"
       static const char* editKind;     //!< "gmp.edit"
       static const char* completeKind; //!< "gmp.analysis-complete"
+      static const char* cancelKind;   //!< "gmp.analysis-cancel"
 
       //! \a workDir holds the fetched artifact and written files of one request.
       US_GmpAutoflowStore( Connect connect, const QString& client, const QString& workDir, int lockWaitSeconds = 30 );
@@ -96,12 +97,23 @@ class US_UTIL_EXTERN US_GmpAutoflowStore
       //! (US_GmpFitmenStore::applyAutomatic).
       US_GmpAutoflowResult analysisFit( const QUuid& operationID, int autoflowID, const US_GmpAutoflowActor& actor, int requestID );
 
+      //! Cancels the analysis of \a requestID, a triple of the run, for the reason in \a comment, as the desktop's
+      //! Analysis tab does: the request is marked CANCELED and the daemon stops its job.
+      US_GmpAutoflowResult analysisCancel( const QUuid&               operationID,
+                                           int                        autoflowID,
+                                           const US_GmpAutoflowActor& actor,
+                                           int                        requestID,
+                                           const QString&             comment );
+
       //! Moves run \a autoflowID from ANALYSIS to REPORT in one transaction, when its requests are still
-      //! \a analysisIDs, as observed, and every one is in history for this run.
+      //! \a analysisIDs, as observed, and every one is in history for this run.  \a without names the failed or
+      //! canceled ones a person goes on without, for the reason in \a comment.
       US_GmpAutoflowResult analysisComplete( const QUuid&               operationID,
                                              int                        autoflowID,
                                              const US_GmpAutoflowActor& actor,
-                                             const QString&             analysisIDs );
+                                             const QString&             analysisIDs,
+                                             const QList<int>&          without = QList<int>(),
+                                             const QString&             comment = QString() );
 
       //! The hashes an operation record keeps.
       static QByteArray    importSha256( int                         autoflowID,
@@ -109,7 +121,14 @@ class US_UTIL_EXTERN US_GmpAutoflowStore
                                          const QByteArray&           version,
                                          const US_GmpImportDecision& decision,
                                          const QString&              comment );
-      static QByteArray    completeSha256( int autoflowID, const US_GmpAutoflowActor& actor, const QString& analysisIDs );
+      static QByteArray    completeSha256( int                        autoflowID,
+                                           const US_GmpAutoflowActor& actor,
+                                           const QString&             analysisIDs,
+                                           const QList<int>&          without = QList<int>(),
+                                           const QString&             comment = QString() );
+      static QByteArray    cancelSha256( int autoflowID, const US_GmpAutoflowActor& actor, int requestID, const QString& comment );
+      //! The desktop's record of a cancellation, which its report and audit trail split at "; ": who and why.
+      static QString       cancelAction( const QString& firstName, const QString& lastName, const QString& reason );
       static QByteArray    editSha256( int                        autoflowID,
                                        const US_GmpAutoflowActor& actor,
                                        const QByteArray&          version,
@@ -121,7 +140,15 @@ class US_UTIL_EXTERN US_GmpAutoflowStore
                                          int                        autoflowID,
                                          const US_GmpAutoflowActor& actor,
                                          const QString&             analysisIDs,
+                                         const QList<int>&          without,
+                                         const QString&             comment,
                                          const QByteArray&          sha );
+      US_GmpAutoflowResult cancelOnce( const QUuid&               operationID,
+                                       int                        autoflowID,
+                                       const US_GmpAutoflowActor& actor,
+                                       int                        requestID,
+                                       const QString&             comment,
+                                       const QByteArray&          sha );
 
       struct ImportWork;
       struct ImportRun;

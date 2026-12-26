@@ -441,6 +441,75 @@ def limits_refused(args):
     return c.report()
 
 
+def at_analysis(c):
+    """Imports and edits the run, then puts its two requests where the daemon has a 2DSA job of each running."""
+    c.check("import completes", import_default(c))
+    rc, prep = c.run("edit-prepare", ACTOR)
+    rc, saved = c.save("edit-save", prep, 2)
+    c.check("edit completes", rc == 0, saved.get("message"))
+    c.sql("UPDATE autoflowAnalysis SET status = 'RUNNING', currentGfacID = CONCAT('10', requestID), "
+          "statusJson = JSON_SET(JSON_REMOVE(statusJson, '$.to_process[0]'), '$.submitted', '2DSA')")
+
+
+def to_history(c, request, status):
+    """What the submission daemon does with a request that ended."""
+    c.sql("UPDATE autoflowAnalysis SET status = '%s', statusJson = JSON_REMOVE(statusJson, '$.submitted') WHERE requestID = %d; "
+          "INSERT INTO autoflowAnalysisHistory (requestID, tripleName, clusterDefault, filename, aprofileGUID, invID, statusJson, "
+          "status, statusMsg, autoflowID) SELECT requestID, tripleName, clusterDefault, filename, aprofileGUID, invID, statusJson, "
+          "status, statusMsg, autoflowID FROM autoflowAnalysis WHERE requestID = %d; "
+          "DELETE FROM autoflowAnalysis WHERE requestID = %d" % (status, request, request, request))
+
+
+def cancel_and_continue(args):
+    c = Case(args, "one triple canceled with a reason, then the run continued without it")
+    at_analysis(c)
+
+    def cancel(request, n, comment="Leaking; see \"notes\"", **extra):
+        return c.run("analysis-cancel", dict(ACTOR, operation_id=OP % n, request_id=request, comment=comment, **extra))
+
+    def complete(n, **extra):
+        return c.run("analysis-complete", dict(ACTOR, operation_id=OP % n, analysis_ids="1,2", **extra))
+
+    rc, r = cancel(99, 11)
+    c.check("a request of another run is refused (exit 4)", rc == 4, r)
+    c.sql("UPDATE autoflowAnalysis SET status = 'COMPLETE' WHERE requestID = 2")
+    rc, r = cancel(2, 12)
+    c.check("a stage that just finished is busy (exit 2)", rc == 2 and r.get("reason") == "stage_ending", r)
+    c.sql("UPDATE autoflowAnalysis SET status = 'RUNNING' WHERE requestID = 2")
+    rc, r = cancel(2, 13)
+    c.check("the running triple is canceled", rc == 0 and r.get("stage") == "2DSA", r)
+    c.check("only its request is marked, keeping the job for the daemon to stop",
+            c.sql("SELECT requestID, status, currentGfacID FROM autoflowAnalysis ORDER BY requestID") ==
+            [["1", "RUNNING", "101"], ["2", "CANCELED", "102"]])
+    record = c.one("SELECT JSON_UNQUOTE(JSON_EXTRACT(analysisCancel, '$.\"2.B.280\"')) FROM autoflowStatus WHERE autoflowID = 501") or ""
+    c.check("the status record names the person and the reason as the desktop does",
+            record.startswith("CANCELED, by ") and '; COMMENT, Leaking, see "notes"; 20' in record and record.count(";") == 2, record)
+    rc, again = cancel(2, 13)
+    c.check("the same operation returns its receipt", rc == 0 and again == r, again)
+    rc, r = cancel(2, 14)
+    c.check("canceling it again is a conflict (exit 3)", rc == 3 and r.get("reason") == "ended", r)
+    rc, r = complete(15, without=[2], comment="Reported without B")
+    c.check("the run waits while the other triple runs (exit 4)", rc == 4 and r.get("reason") == "in_progress", r)
+    to_history(c, 1, "FINISHED")
+    to_history(c, 2, "CANCELED")
+    rc, r = complete(16)
+    c.check("the run does not go on by itself (exit 4)", rc == 4 and r.get("reason") == "request_failed", r)
+    rc, r = complete(17, without=[1, 2], comment="x")
+    c.check("a finished triple cannot be left out (exit 4)", rc == 4 and r.get("reason") == "not_ended", r)
+    c.check("the run is still at ANALYSIS", c.one("SELECT status FROM autoflow WHERE ID = 501") == "ANALYSIS")
+    rc, r = complete(18, without=[2], comment="Reported without B")
+    c.check("a person continues without it", rc == 0 and r.get("without") == ["2.B.280"], r)
+    c.check("the run is at REPORT", c.one("SELECT status FROM autoflow WHERE ID = 501") == "REPORT")
+    keys = c.sql("SELECT JSON_KEYS(analysisCancel, '$[0]'), JSON_KEYS(analysisCancel, '$[1]'), JSON_LENGTH(analysisCancel) "
+                 "FROM autoflowStatus WHERE autoflowID = 501")
+    c.check("both decisions are on record", keys == [['["2.B.280"]', '["2.B.280 (run continued without)"]', "2"]], keys)
+    rc, again = complete(18, without=[2], comment="Reported without B")
+    c.check("the same operation returns its receipt", rc == 0 and again == r, again)
+    rc, r = cancel(1, 19)
+    c.check("nothing is canceled after ANALYSIS (exit 3)", rc == 3 and r.get("reason") == "not_at_analysis", r)
+    return c.report()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sql", required=True)
@@ -453,7 +522,7 @@ def main():
     ap.add_argument("db")
     a = ap.parse_args()
     cases = [combined_adjusted, combined_repeated, combined_recovery] if a.combined else \
-        [mwl_import, mwl_edit] if a.mwl else [adjusted, limits_and_scans, limits_refused, corrupt, stale, repeated, recovery, invalid, scan_view]
+        [mwl_import, mwl_edit] if a.mwl else [adjusted, limits_and_scans, limits_refused, cancel_and_continue, corrupt, stale, repeated, recovery, invalid, scan_view]
     out = [f(a) for f in cases if not a.only or f.__name__ == a.only]
     json.dump(out, sys.stdout, indent=1)
     sys.stdout.write("\n")

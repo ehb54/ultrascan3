@@ -140,3 +140,38 @@ TEST( GmpAnalysisProgress, CompleteRequestNamesTheObservedRequests )
    EXPECT_FALSE( US_GmpAutoflowRequest::fromJson(
       "analysis-complete", "{" + base + R"(, "analysis_ids": "1,2", "version": "x"})", request, error ) );
 }
+
+TEST( GmpAnalysisProgress, APersonMayGoOnWithoutAnEndedTriple )
+{
+   US_GmpAnalysisProgress::Snapshot s;
+   QString                          error;
+   const QJsonObject                f = fixture( GMP_AUTOFLOW_FIXTURES "/analysis/history-error-and-canceled.json" );
+   ASSERT_TRUE( US_GmpAnalysisProgress::fromJson( f.value( "snapshot" ).toObject(), s, error ) );
+   QStringList names;
+   const auto  reason = [&]( const QList<int>& without )
+   {
+      return US_GmpAnalysisProgress::blockerWithout( US_GmpAnalysisProgress::evaluate( s ), without, names )
+         .value( "reason" )
+         .toString();
+   };
+   // Both ended: nothing is left to report
+   EXPECT_EQ( reason( {} ), "request_failed" );
+   EXPECT_EQ( reason( { 2 } ), "request_failed" );
+   EXPECT_EQ( reason( { 1, 2 } ), "no_results" );
+   s.history[1].status = "FINISHED";
+   EXPECT_EQ( reason( { 2 } ), "" );
+   EXPECT_EQ( names, QStringList( s.history[2].triple ) );
+   // A triple with results is not left out
+   EXPECT_EQ( reason( { 1, 2 } ), "not_ended" );
+   // One the daemon has not archived yet still blocks
+   s.live[2] = s.history.take( 2 );
+   EXPECT_EQ( reason( { 2 } ), "in_progress" );
+}
+
+TEST( GmpAnalysisProgress, CancelRecordHasTheThreePartsTheDesktopReportSplits )
+{
+   // The report splits the value at "CANCELED, by", then at ";": person, reason and the time the procedure adds
+   const QString record = US_GmpAutoflowStore::cancelAction( "Ann", "O;Neil", "Leak;\nsee \"notes\"" ) + "; 2026-12-25 10:00:00";
+   EXPECT_EQ( record, "CANCELED, by Ann, O,Neil; COMMENT, Leak, see \"notes\"; 2026-12-25 10:00:00" );
+   EXPECT_EQ( record.split( "CANCELED, by" )[1].split( ";" ).size(), 3 );
+}

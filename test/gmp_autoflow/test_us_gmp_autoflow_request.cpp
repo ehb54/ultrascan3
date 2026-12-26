@@ -25,6 +25,7 @@ TEST( US_GmpAutoflowRequest, KnowsItsCommands )
                              "edit-save",
                              "analysis-status",
                              "analysis-fit",
+                             "analysis-cancel",
                              "analysis-complete" } ) );
    US_GmpAutoflowRequest r;
    EXPECT_FALSE( parse( "import", kActor, r ) );
@@ -121,6 +122,28 @@ TEST( US_GmpAutoflowRequest, AnalysisFitNamesOneRequest )
    // The value is the program's to compute, not the caller's to give
    EXPECT_FALSE( parse( "analysis-fit", kActor + op + R"(,"request_id":7001,"meniscus":5.9)", r ) );
    EXPECT_FALSE( parse( "analysis-status", kActor + R"(,"request_id":7001)", r ) );
+}
+
+TEST( US_GmpAutoflowRequest, CancelAndLeavingOutNeedAReason )
+{
+   US_GmpAutoflowRequest r;
+   const QByteArray      op = R"(,"operation_id":"5a1e0000-0000-4000-8000-000000000001")";
+   ASSERT_TRUE( parse( "analysis-cancel", kActor + op + R"(,"request_id":7001,"comment":"Leaking cell")", r ) );
+   EXPECT_EQ( r.requestID, 7001 );
+   EXPECT_EQ( r.comment, "Leaking cell" );
+   EXPECT_FALSE( parse( "analysis-cancel", kActor + op + R"(,"request_id":7001)", r ) );
+   EXPECT_FALSE( parse( "analysis-cancel", kActor + op + R"(,"request_id":7001,"comment":" ")", r ) );
+   EXPECT_FALSE( parse( "analysis-cancel", kActor + op + R"(,"comment":"Leaking cell")", r ) );
+
+   const QByteArray ids = R"(,"analysis_ids":"7,8,9")";
+   ASSERT_TRUE( parse( "analysis-complete", kActor + op + ids + R"(,"without":[8],"comment":"Leaking cell")", r ) );
+   EXPECT_EQ( r.without, QList<int>( { 8 } ) );
+   EXPECT_FALSE( parse( "analysis-complete", kActor + op + ids + R"(,"without":[8])", r ) );
+   EXPECT_FALSE( parse( "analysis-complete", kActor + op + ids + R"(,"comment":"x")", r ) );
+   for ( const char* bad : { "[]", "[8,8]", "[5]", "8", "[\"8\"]" } )
+   {
+      EXPECT_FALSE( parse( "analysis-complete", kActor + op + ids + R"(,"comment":"x","without":)" + bad, r ) ) << bad;
+   }
 }
 
 TEST( US_GmpAutoflowRequest, ScanViewOnPreparesOnly )

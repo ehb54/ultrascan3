@@ -14,6 +14,8 @@ us_gmp_autoflow import-save    (same options) < request.json
 us_gmp_autoflow edit-prepare   (same options) < request.json
 us_gmp_autoflow edit-save      (same options) < request.json
 us_gmp_autoflow analysis-status (same options) < request.json
+us_gmp_autoflow analysis-fit (same options) < request.json
+us_gmp_autoflow analysis-cancel (same options) < request.json
 us_gmp_autoflow analysis-complete (same options) < request.json
 us_gmp_autoflow --version
 us_gmp_autoflow --self-test
@@ -32,6 +34,7 @@ build accepts, so a caller can refuse a build that is too old for it.
 | `import-prepare`, `import-save` | `EDITING`, data an `optima-artifact://` reference | `EDIT_DATA` |
 | `edit-prepare`, `edit-save` | `EDIT_DATA` | `ANALYSIS`, with one analysis request per triple |
 | `analysis-status` | any | (writes nothing) |
+| `analysis-fit`, `analysis-cancel` | `ANALYSIS` | `ANALYSIS` |
 | `analysis-complete` | `ANALYSIS`, every request finished | `REPORT` |
 
 ## Instance and credentials
@@ -68,6 +71,7 @@ Fields not listed are refused.
 | `drop_channels` | import | channels to leave out, such as `"2 / B"`; in a run with both optics, `"RI:2 / B"` or `"IP:2 / B"` leaves it out of one, a bare channel out of both |
 | `drop_comment` | import | why they are left out |
 | `scan_view` | prepares | `{"max_scans": 200, "max_points": 500}`: how many scans and radii of each triple to return for review, 2 to 100000 each; it does not change the `version` |
+| `without` | `analysis-complete` | request IDs from `analysis_ids` that failed or were canceled and are left out; needs `comment` |
 | `triples` | edit | `{"2.A.280": {"meniscus": 5.9, "data_left": 5.95, "data_right": 7.05, "excluded_scans": [0, 1], "reason": "..."}}`: what a person changes, at least one field, with its reason (see below); an interference triple is named by its wavelength, such as `"2.A.660"` |
 
 A save must repeat the decisions of the prepare whose version it gives.
@@ -153,6 +157,18 @@ The desktop cancels the channel's remaining jobs when there is no usable fit. Th
 answers `not_eligible`, so a person decides: `no_fm_models`, `no_fit` (too few points or an irregular grid) or
 `fit_refused` (the curve has no minimum, the minimum is outside the positions tested, or the value is past the data
 range or its limits). Other reasons are `manual`, `claimed`, `failed`, `other_run`, `run_locked` and `unauthorized`.
+
+`analysis-cancel` cancels the analysis of one triple, as the desktop's Analysis tab does. It takes `operation_id`,
+`request_id` and `comment`, the reason. It marks the request `CANCELED`, which makes the submission daemon stop its job
+and move the request to history, and records the triple, the person and the reason in the run's status record, where the
+desktop's report and audit trail read them (a `;` in the reason becomes `,`, since they split at it). A request that has
+already ended is a `conflict` (`ended`); `busy` means it has not started yet (`not_started`), a stage has just finished
+(`stage_ending`) or its fit meniscus is being processed (`claimed`).
+
+A run with a failed or canceled triple stays at `ANALYSIS` until a person goes on without it. `analysis-complete` then
+takes `without`, the request IDs to leave out, and `comment`, the reason, which is recorded with the cancellations. Only
+requests in history that failed or were canceled can be left out (`not_ended` otherwise), and at least one triple must
+be complete (`no_results`).
 
 `analysis-complete` moves the run from `ANALYSIS` to `REPORT` as the desktop does when its analysis ends, but only when
 `analysis-status` would report `complete` and the run's requests are still the `analysis_ids` given. It checks this

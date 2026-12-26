@@ -438,6 +438,47 @@ QJsonObject US_GmpAnalysisProgress::evaluate( const Snapshot& s )
                        { "blockers", blockers },        { "desktop_complete", desktopComplete } };
 }
 
+QJsonObject US_GmpAnalysisProgress::blockerWithout( const QJsonObject& progress, const QList<int>& without, QStringList& names )
+{
+   names.clear();
+   QSet<int> left;
+   int       complete = 0;
+   for ( const QJsonValue& v : progress.value( "triples" ).toArray() )
+   {
+      const QJsonObject t     = v.toObject();
+      const int         id    = t.value( "request_id" ).toInt();
+      const QString     state = t.value( "state" ).toString();
+      const bool        ended =
+         t.value( "location" ).toString() == "history" && ( state == "failed" || state == "error" || state == "canceled" );
+      if ( ended && without.contains( id ) )
+      {
+         left.insert( id );
+         names << t.value( "triple" ).toString();
+      }
+      complete += state == "complete" ? 1 : 0;
+   }
+   for ( const QJsonValue& v : progress.value( "blockers" ).toArray() )
+   {
+      const QJsonObject b = v.toObject();
+      if ( b.value( "reason" ).toString() != "request_failed" || !left.contains( b.value( "request_id" ).toInt() ) )
+      {
+         return b;
+      }
+   }
+   for ( int id : without )
+   {
+      if ( !left.contains( id ) )
+      {
+         return blocker( "not_ended", QString( "Request %1 did not fail and was not canceled" ).arg( id ), id );
+      }
+   }
+   if ( !left.isEmpty() && complete == 0 )
+   {
+      return blocker( "no_results", "No triple of the run has results to report" );
+   }
+   return QJsonObject();
+}
+
 QJsonObject US_GmpAnalysisProgress::toJson( const Snapshot& s )
 {
    QJsonArray live, history;

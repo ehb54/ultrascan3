@@ -10,8 +10,8 @@
 
 QStringList US_GmpAutoflowRequest::commands()
 {
-   return QStringList{ "import-prepare",  "import-save",  "edit-prepare",     "edit-save",
-                       "analysis-status", "analysis-fit", "analysis-complete" };
+   return QStringList{ "import-prepare",  "import-save",  "edit-prepare",    "edit-save",
+                       "analysis-status", "analysis-fit", "analysis-cancel", "analysis-complete" };
 }
 
 bool US_GmpAutoflowRequest::fromJson( const QString&         command,
@@ -39,6 +39,7 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
    const bool        status   = command == "analysis-status";
    const bool        complete = command == "analysis-complete";
    const bool        fit      = command == "analysis-fit";
+   const bool        cancel   = command == "analysis-cancel";
 
    QSet<QString>     known{ "autoflow_id", "actor_person_id", "actor_guid" };
    if ( save )
@@ -47,7 +48,11 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
    }
    else if ( complete )
    {
-      known += QSet<QString>{ "operation_id", "analysis_ids" };
+      known += QSet<QString>{ "operation_id", "analysis_ids", "without", "comment" };
+   }
+   else if ( cancel )
+   {
+      known += QSet<QString>{ "operation_id", "request_id", "comment" };
    }
    else if ( fit )
    {
@@ -61,7 +66,7 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
    {
       known += QSet<QString>{ "reference_center", "drop_channels", "drop_comment" };
    }
-   else if ( !status && !complete && !fit )
+   else if ( !status && !complete && !fit && !cancel )
    {
       known += QSet<QString>{ "triples" };
    }
@@ -127,6 +132,16 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
       return false;
    }
 
+   const auto comment = [&]()
+   {
+      request.comment = o.value( "comment" ).toString();
+      if ( request.comment.trimmed().isEmpty() || request.comment.size() > 2000 )
+      {
+         error = "comment is required, at most 2000 characters";
+         return false;
+      }
+      return true;
+   };
    if ( save )
    {
       request.operationID = QUuid( o.value( "operation_id" ).toString() );
@@ -141,15 +156,13 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
          error = "version must be the version a prepare returned";
          return false;
       }
-      request.comment = o.value( "comment" ).toString();
-      if ( request.comment.trimmed().isEmpty() || request.comment.size() > 2000 )
+      if ( !comment() )
       {
-         error = "comment is required, at most 2000 characters";
          return false;
       }
    }
 
-   if ( fit )
+   if ( fit || cancel )
    {
       request.operationID = QUuid( o.value( "operation_id" ).toString() );
       if ( request.operationID.isNull() )
@@ -157,7 +170,7 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
          error = "operation_id must be a UUID";
          return false;
       }
-      return positive( "request_id", request.requestID );
+      return positive( "request_id", request.requestID ) && ( fit || comment() );
    }
    if ( complete )
    {
@@ -173,6 +186,31 @@ bool US_GmpAutoflowRequest::fromJson( const QString&         command,
       if ( !o.value( "analysis_ids" ).isString() || !US_GmpAnalysisProgress::requestIDs( request.analysisIDs, ids, why ) )
       {
          error = "analysis_ids must be the run's request IDs as analysis-status reported them";
+         return false;
+      }
+      const QJsonValue without = o.value( "without" );
+      if ( !without.isUndefined() )
+      {
+         bool listed = without.isArray() && !without.toArray().isEmpty();
+         for ( const QJsonValue& v : without.toArray() )
+         {
+            listed = listed && v.isDouble() && v.toDouble() == double( v.toInt() ) && ids.contains( v.toInt() ) &&
+                     !request.without.contains( v.toInt() );
+            request.without << v.toInt();
+         }
+         if ( !listed )
+         {
+            error = "without must be an array of distinct request IDs from analysis_ids";
+            return false;
+         }
+         if ( !comment() )
+         {
+            return false;
+         }
+      }
+      else if ( o.contains( "comment" ) )
+      {
+         error = "comment is the reason for without";
          return false;
       }
    }
