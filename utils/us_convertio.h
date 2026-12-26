@@ -236,6 +236,8 @@ class US_UTIL_EXTERN US_ConvertIO
       //! the solution GUID, %3 the status, %4 the database error.
       static constexpr const char* experimentSolutionLinkFailedMessage =
          "MySQL error associating experiment %1\n with solution %2\n code: %3  error: %4\n";
+      //! A triple's description does not name a channel: %1 the description.
+      static constexpr const char* noChannelMessage              = "Triple description \"%1\" does not name a channel\n";
       //! Deleting the partly written experiment failed: %1 the experiment id,
       //! %2 the database error.
       static constexpr const char* deleteExperimentFailedMessage = "MySQL error deleting experiment %1\n%2\n";

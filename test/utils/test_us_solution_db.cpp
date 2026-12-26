@@ -350,6 +350,25 @@ TEST_F( SolutionDb, SaveInsertsANewSolutionAndItsAnalytes )
    EXPECT_EQ( US_Solution::BOTH, solution.saveStatus );
 }
 
+TEST_F( SolutionDb, ASolutionSavedWithNoExperimentSendsExperimentZero )
+{
+   prepareToSave();
+   {
+      InSequence sequence;
+      expectAnalyteFound();
+      expectNoSolutionRow();
+      QStringList expected = newSolutionArgs();
+      expected[6]          = "0";
+      EXPECT_CALL( db, statusQuery( args( expected ) ) ).WillOnce( Return( IUS_DB2::OK ) );
+      EXPECT_CALL( db, lastInsertID() ).WillOnce( Return( 55 ) );
+      EXPECT_CALL( db, statusQuery( args( { "delete_solutionAnalytes", "55" } ) ) ).WillOnce( Return( IUS_DB2::NOROWS ) );
+      EXPECT_CALL( db, statusQuery( args( { "new_solutionAnalyte", "55", "0", kAnalyteGuid, "2.5" } ) ) )
+         .WillOnce( Return( IUS_DB2::OK ) );
+   }
+   ASSERT_EQ( IUS_DB2::OK, solution.saveToDB( 0, 2, &db ) );
+   EXPECT_EQ( 55, solution.solutionID );
+}
+
 TEST_F( SolutionDb, SaveUpdatesAStoredSolution )
 {
    prepareToSave();
