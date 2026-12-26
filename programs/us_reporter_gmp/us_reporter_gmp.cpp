@@ -12672,6 +12672,13 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
                                        "after closing this dialog window." ) );
          return;
       }
+      if ( done.reason == "not_permitted" )
+      {
+         QMessageBox::warning( this, tr( "GMP Report Not Saved" ),
+                               tr( "Your account is not permitted to write this run's report:\n" ) + done.error +
+                                  tr( "\n\nNothing was saved." ) );
+         return;
+      }
       if ( done.status == US_GmpStoreStatus::Refused || done.status == US_GmpStoreStatus::Changed )
       {
          QMessageBox::warning( this, tr( "GMP Report Not Saved" ), done.error + tr( "\n\nNothing was saved." ) );

@@ -203,7 +203,7 @@ class US_AnalysisProfileInheritTest : public QObject
                const QString     master = "fixture";
                const QStringList secret = US_Crypto::encrypt( password, master );
                QCOMPARE( secret.size(), 2 );
-               session.session().storeMasterPassword( master );
+               QVERIFY( session.session().storeMasterPassword( master ) );
                US_Settings::set_defaultDB( { "fixture",
                                              "fixture",
                                              "profile1329",

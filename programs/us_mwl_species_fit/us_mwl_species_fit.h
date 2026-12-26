@@ -171,13 +171,13 @@ class US_MwlSpeciesFit : public US_AnalysisBase2
         //!         (i.e. it won); false if an earlier decision (this or
         //!         another session) already won this channel and this
         //!         click was not recorded.
-        bool                        record_velmwl_channel_decision( QString  chann,
-                                                                    QString  decision,
-                                                                    QString  filename,
-                                                                    QString& recorded_decision,
-                                                                    QString& recorded_decisionByName,
-                                                                    QString& recorded_decisionTs,
-                                                                    QString& recorded_filename );
+        bool                        record_velmwl_channel_decision( const QString& chann,
+                                                                    const QString& decision,
+                                                                    const QString& filename,
+                                                                    QString&       recorded_decision,
+                                                                    QString&       recorded_decisionByName,
+                                                                    QString&       recorded_decisionTs,
+                                                                    QString&       recorded_filename );
 
      private:
         bool ready = false;
@@ -200,8 +200,7 @@ class US_MwlSpeciesFit : public US_AnalysisBase2
         void loadSpecs(void);
         void loadSpecs_auto( QMap< QString, QMap< double, double > > );
         bool read_protocol(QStringList &);
-        bool validExtinctionProfile( QString, QList< double >,
-				     QList< double >, QStringList& );
+        bool validExtinctionProfile( const QString&, const QList<double>&, const QList<double>&, QStringList& );
         void reject_velmwl( void );
         void accept_velmwl( void );
 
@@ -218,10 +217,10 @@ class US_MwlSpeciesFit : public US_AnalysisBase2
         int triple_index(const int index);
 
         //! \brief Apply noise to data
-        //! \param type Noise type
-        //! \param ri_noise RI noise object
+        //! \param tripx Index of the triple
         //! \param ti_noise TI noise object
-        void apply_noise(const int type, US_Noise& ri_noise, US_Noise& ti_noise);
+        //! \param ri_noise RI noise object
+        void apply_noise( const int tripx, US_Noise& ti_noise, US_Noise& ri_noise );
 
         //! \brief Plot data (variant 2)
         void plot_data2(void);

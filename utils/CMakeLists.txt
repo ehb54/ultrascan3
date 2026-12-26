@@ -14,11 +14,17 @@ if(US3_NO_DB)
         "${CMAKE_CURRENT_SOURCE_DIR}/us_cfa_data.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/us_xpn_data.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/us_link_ssl.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_optima_submit.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_optima_export.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_autoflow_records.cpp"
     )
     list(REMOVE_ITEM UTILS_HEADERS
         "${CMAKE_CURRENT_SOURCE_DIR}/us_cfa_data.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/us_xpn_data.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/us_link_ssl.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_optima_submit.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_optima_export.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_autoflow_records.h"
     )
     # The manual GMP fit-meniscus decision is for DB builds only.
     file(GLOB GMP_FITMEN_FILES "${CMAKE_CURRENT_SOURCE_DIR}/us_gmp_fitmen_*")

@@ -84,6 +84,16 @@ extern "C" __attribute__( ( visibility( "default" ) ) ) char* mariadb_auth_dialo
 }
 #endif
 
+#ifndef NO_DB
+namespace
+{
+QString installationName( const QString& host, const QString& dbname )
+{
+   return host.simplified().toLower() + "/" + dbname.simplified();
+}
+} // namespace
+#endif
+
 US_DB2::US_DB2()
 {
 #ifndef NO_DB
@@ -145,6 +155,11 @@ QString US_DB2::lastError() {
 
 int US_DB2::lastErrno() {
     return db_errno;
+}
+
+IUS_DB2::Failure US_DB2::lastFailure()
+{
+   return Failure{ db_errno, lastServerErrno(), error };
 }
 
 int US_DB2::lastServerErrno()
@@ -294,118 +309,65 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       return false;
    }
 
-   QString user     = defaultDB.at( 1 );
-   QString dbname   = defaultDB.at( 2 );
-   QString host     = defaultDB.at( 3 );
-   QString cipher   = defaultDB.at( 4 );
-   QString iv       = defaultDB.at( 5 );  // Initialization vector
+   const QString password = US_Crypto::decrypt( defaultDB.at( 4 ), masterPW, defaultDB.at( 5 ) );
+   const QString own      = US_Crypto::decrypt( defaultDB.at( 7 ), masterPW, defaultDB.at( 8 ) );
 
-   QString password = US_Crypto::decrypt( cipher, masterPW, iv );
-   const bool config_status = configure_ssl( err );
-   if ( ! config_status ) {
-      db_errno = NOT_CONNECTED;
-      error = QString( "Connect open error:\n" ) + err;
-      err = error;
-      return false;
-   }
-   try
+   return connectProfile( defaultDB, password, own, err );
+}
+
+bool US_DB2::connectProfile( const QStringList& profile,
+                             const QString&     databasePassword,
+                             const QString&     personPassword,
+                             QString&           err )
+{
+   if ( profile.size() < 10 )
    {
-      // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
-      //   multiple result sets from a single stored procedure. It is required
-      //   for any stored procedure that returns result sets.
-      QString uhost  = host.section( ":", 0, 0 ).simplified();
-      int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
-
-      connected = mysql_real_connect( db,
-                                      uhost.toUtf8().constData(),
-                                      user.toUtf8().constData(),
-                                      password.toUtf8().constData(),
-                                      dbname.toUtf8().constData(),
-                                      uport,
-                                      NULL,
-                                      CLIENT_MULTI_STATEMENTS );
+      err = "US_DB2 error: DB not configured";
    }
-
-   catch ( std::exception &e )
+   else if ( connectAuthenticated(
+                profile.at( 3 ), profile.at( 2 ), profile.at( 1 ), databasePassword, profile.at( 9 ), personPassword, err ) )
    {
-      db_errno = NOT_CONNECTED;
-      error = e.what();
-      err = "US_DB2: uncaught exception " + error;
-      return false;
-   }
-
-   db_errno = OK;
-   error = "";
-   inTransaction        = false;
-   rolledBackByDeadlock = false;
-
-   if ( ! connected )
-   {
-      db_errno = NOT_CONNECTED;
-      error = QString( "Connect open error: " ) + mysql_error( db );
-      err = error;
-      return false;
-   }
-
-   if ( !useUtf8mb4( db, error ) )
-   {
-      mysql_close( db );
-      db        = initUtf8mb4();
-      connected = false;
-      db_errno  = NOT_CONNECTED;
-      err       = error;
-      return false;
-   }
-
-   email  = defaultDB.at( 6 );  // Save for later
-
-   // DB Internal PW
-   cipher = defaultDB.at( 7 );
-   iv     = defaultDB.at( 8 );
-   userPW = US_Crypto::decrypt( cipher, masterPW, iv );
-   guid   = defaultDB.at( 9 );
-
-   // validate_user takes (guid, email, password), so the password goes in the
-   // first caller-argument slot and the empty email in the password slot.
-   QString q = composeQuery( "CALL", QStringList() << "validate_user" << userPW, guid, QString() );
-
-   this->query( q );
-
-   if ( db_errno != OK )
-   {
-      // The server refused the login, so there is no connection to use
-      connected = false;
-      err       = error;
-      return false;
-   }
-   
-   next();  // Setup for calling routine to just use value()
-
-   // See if email was changed in the database
-   if ( email != this->value( 1 ).toString() )
-   {
-      QList< QStringList > dbinfo = US_Settings::databases();
-
-      for ( int i = 0; i < dbinfo.size(); i++ )
+      // See if email was changed in the database
+      if ( email != profile.at( 6 ) )
       {
-         QStringList info = dbinfo.at( i );
-         
-         if ( info.at( 9 ) == guid )  // Found it
-         {
-            email = this->value( 1 ).toString();
-            info.replace( 6, email );
-            US_Settings::set_defaultDB( info );  // Update the current DB 
-            dbinfo.replace( i, info );
-            break;
-         }
-      }
+         QList<QStringList> dbinfo = US_Settings::databases();
 
-      US_Settings::set_databases( dbinfo );  // Update the full DB list
+         for ( int i = 0; i < dbinfo.size(); i++ )
+         {
+            QStringList info = dbinfo.at( i );
+
+            if ( info.at( 9 ) == guid ) // Found it
+            {
+               info.replace( 6, email );
+               US_Settings::set_defaultDB( info ); // Update the current DB
+               dbinfo.replace( i, info );
+               break;
+            }
+         }
+
+         US_Settings::set_databases( dbinfo ); // Update the full DB list
+      }
+      return true;
    }
 
-   return connected;
+   // Keep the server's refusal status so callers can tell it from an outage.
+   if ( db_errno == OK )
+   {
+      db_errno = NOT_CONNECTED;
+   }
+   error = "US_DB2 error: could not connect\n" + err;
+   return false;
 }
 #endif
+
+bool US_DB2::loginRejected() const
+{
+#ifdef NO_DB
+   return false;
+#else
+   return connectionError == ER_ACCESS_DENIED_ERROR;
+#endif
+}
 
 #ifdef NO_DB
 bool US_DB2::connect( const QString&, const QString&, const QString&,
@@ -416,15 +378,20 @@ bool US_DB2::connect(
         const QString& user,  const QString& password, 
         QString& err )
 {
-  if ( connected ) return true;
+   connectionError = 0;
+   if ( connected )
+   {
+      return true;
+   }
 
-  const bool config_status = configure_ssl( err );
-  if ( ! config_status ) {
-     db_errno = NOT_CONNECTED;
-     error = QString( "Connect open error:\n" ) + err;
-     err = error;
-     return false;
-  }
+   const bool config_status = configure_ssl( err );
+   if ( !config_status )
+   {
+      db_errno = NOT_CONNECTED;
+      error    = QString( "Connect open error:\n" ) + err;
+      err      = error;
+      return false;
+   }
    try
    {
       // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
@@ -458,6 +425,7 @@ bool US_DB2::connect(
    if ( ! connected )
    {
       db_errno = NOT_CONNECTED;
+      connectionError = mysql_errno( db );
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
       return false;
@@ -473,11 +441,19 @@ bool US_DB2::connect(
       return false;
    }
 
-  return connected;
+   reached = installationName( host, dbname );
+
+   return connected;
 }
 #endif
 
 #ifdef NO_DB
+bool US_DB2::connectProfile( const QStringList&, const QString&, const QString&, QString& err )
+{
+   err = "Database support is disabled";
+   return false;
+}
+
 bool US_DB2::connectAuthenticated( const QString&,
                                    const QString&,
                                    const QString&,
@@ -979,6 +955,102 @@ int US_DB2::statusQuery( const QStringList& arguments )
    return statusQuery( composed );
 }
 
+#ifdef NO_DB
+int US_DB2::statusQueryRow( const QStringList&, QStringList& firstRow )
+{
+   firstRow.clear();
+   return 0;
+}
+#else
+// One result row as strings, NULL as empty
+static QStringList rowStrings( MYSQL_ROW row, unsigned int ncols )
+{
+   QStringList cols;
+   for ( unsigned int ii = 0; ii < ncols; ii++ )
+   {
+      cols << ( row[ii] != NULL ? QString::fromUtf8( row[ii] ) : QString() );
+   }
+   return cols;
+}
+
+int US_DB2::statusQueryRow( const QStringList& arguments, QStringList& firstRow )
+{
+   firstRow.clear();
+
+   const QString composed = buildQuery( arguments );
+   if ( composed.isEmpty() )
+   {
+      return refuseArguments( arguments );
+   }
+
+   db_errno = DBERROR;
+   this->rawQuery( composed );
+
+   if ( mysql_errno( db ) != 0 )
+   {
+      return db_errno;
+   }
+
+   if ( result )
+   {
+      row = mysql_fetch_row( result );
+      if ( row != NULL )
+      {
+         firstRow = rowStrings( row, mysql_num_fields( result ) );
+         db_errno = atoi( row[0] );
+      }
+      mysql_free_result( result );
+      result = NULL;
+   }
+
+   if ( db_errno != 0 )
+   {
+      this->rawQuery( "SELECT last_error()" );
+      if ( result )
+      {
+         row   = mysql_fetch_row( result );
+         error = ( row != NULL && row[0] != NULL ) ? row[0] : "";
+         mysql_free_result( result );
+         result = NULL;
+      }
+   }
+
+   return db_errno;
+}
+#endif
+
+#ifdef NO_DB
+int US_DB2::statusQueryRows( const QStringList&, QStringList& firstRow, QList<QStringList>& rows )
+{
+   firstRow.clear();
+   rows.clear();
+   return 0;
+}
+#else
+int US_DB2::statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows )
+{
+   rows.clear();
+   int stat = statusQueryRow( arguments, firstRow );
+
+   if ( stat == 0 && mysql_next_result( db ) == 0 )
+   {
+      result = mysql_store_result( db );
+      if ( result )
+      {
+         const unsigned int ncols = mysql_num_fields( result );
+         while ( ( row = mysql_fetch_row( result ) ) != NULL )
+         {
+            rows << rowStrings( row, ncols );
+         }
+         mysql_free_result( result );
+         result = NULL;
+      }
+   }
+
+   return stat;
+}
+#endif
+
 int US_DB2::functionQuery( const QStringList& arguments )
 {
    const QString composed = buildQuerySelect( arguments );
@@ -1127,6 +1199,31 @@ void US_DB2::query( const QStringList& arguments )
    query( composed );
 }
 
+#ifdef NO_DB
+void US_DB2::resultQuery( const QStringList& ) {}
+#else
+void US_DB2::resultQuery( const QStringList& arguments )
+{
+   const QString composed = buildQuery( arguments );
+   if ( composed.isEmpty() )
+   {
+      refuseArguments( arguments );
+      return;
+   }
+
+   db_errno = DBERROR;
+   rawQuery( composed );
+
+   if ( mysql_errno( db ) != 0 )
+   {
+      return;
+   }
+
+   db_errno = OK;
+   error    = "";
+}
+#endif
+
 QString US_DB2::escapeLiteral( QString value )
 {
    // Backslash first:  escaping the quotes first would then double the
@@ -1166,7 +1263,7 @@ QString US_DB2::composeQuery( const QString& keyword, const QStringList& argumen
 
    for ( int i = 1; i < arguments.size(); i++ )
    {
-      newquery += ", '" + escapeLiteral( arguments[i] ) + "'";
+      newquery += isNullArgument( arguments[i] ) ? QString( ", NULL" ) : ", '" + escapeLiteral( arguments[i] ) + "'";
    }
 
    newquery += ")";
@@ -1197,6 +1294,20 @@ bool US_DB2::next( void )
    }
 
    return false;
+}
+#endif
+
+#ifdef NO_DB
+QByteArray US_DB2::bytesValue( unsigned ){ return QByteArray(); }
+#else
+QByteArray US_DB2::bytesValue( unsigned index )
+{
+   if ( !row || !result || index >= mysql_num_fields( result ) || !row[index] )
+   {
+      return QByteArray();
+   }
+   const unsigned long* lengths = mysql_fetch_lengths( result );
+   return lengths ? QByteArray( row[index], static_cast<int>( lengths[index] ) ) : QByteArray( row[index] );
 }
 #endif
 
@@ -1294,18 +1405,6 @@ int US_DB2::writeBlobToDB( const QString& filename,
    queryPtr += checksum.size();
    strcpy( queryPtr, "')\0" );
 
-   /*
-   QByteArray sqlQuery2( escaped_length 
-                       + queryPart1.size()
-                       + checksum.size() + 7, '\0' );
-   sqlQuery2 = queryPart1.toUtf8()
-             + blobData_escaped + "', '"
-             + checksum + "')\0";
-
-   ulong checkSize = escaped_length + queryPart1.size() + checksum.size() + 7;
-   qDebug() << ( ( sqlQuery == sqlQuery2 ) ? "check equal" : "check not equal" );
-   qDebug() << "check2 " << memcmp( sqlQuery.data(), sqlQuery2.data(), checkSize );
-*/
 
    // We can't use rawQuery() since it takes a QString
    drainResults();

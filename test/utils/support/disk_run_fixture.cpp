@@ -141,10 +141,6 @@ DiskRun writeDiskRun( const QString&                  parentDir,
       triple.tripleFilename        = name;
       triple.excluded              = false;
       triple.centerpiece           = 1;
-      // Not -1: US_Experiment::saveToDisk() starts its run-length encoding of
-      // repeated solutions from that value, so a first triple carrying it is
-      // written with an empty solution GUID.  See the characterization test
-      // BlanksTheSolutionGuidOfADatasetWhoseSolutionIdIsUnset.
       triple.solution.solutionID   = 1;
       triple.solution.solutionGUID = run.solutionGUID;
       triple.solution.solutionDesc = "disk-run fixture solution";

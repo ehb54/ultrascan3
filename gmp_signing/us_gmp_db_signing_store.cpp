@@ -127,6 +127,7 @@ US_GmpResult< T > failed( const US_DbUnitOfWork& w )
       case US_DbUnitOfWork::Failure::Busy: return fail< T >( US_GmpStoreStatus::Busy, w.error() );
       case US_DbUnitOfWork::Failure::Duplicate: return fail< T >( US_GmpStoreStatus::Duplicate, w.error() );
       case US_DbUnitOfWork::Failure::Unknown: return fail< T >( US_GmpStoreStatus::Unknown, w.error() );
+      case US_DbUnitOfWork::Failure::NotPermitted: return fail< T >( US_GmpStoreStatus::Refused, w.error(), "not_permitted" );
       default: return fail< T >( US_GmpStoreStatus::Failed, w.error() );
    }
 }

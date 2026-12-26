@@ -4,6 +4,7 @@
 #include "us_gui_settings.h"
 #include "us_help.h"
 #include "us_license_t.h"
+#include "us_notify.h"
 #include "us_session.h"
 #include "us_settings.h"
 
@@ -235,7 +236,15 @@ void US_Admin::save( void )
   }
 
   // Store the new hash and cache the new password.
-  session.storeMasterPassword( newPW );
+  if ( !session.storeMasterPassword( newPW ) )
+  {
+     US_Notify::critical( this,
+                          tr( "Master Password" ),
+                          tr( "The master password was changed, but it could not be shared with the UltraScan "
+                              "programs that are running. Close them, start them again and enter the new "
+                              "password when asked.\n\n%1" )
+                             .arg( session.storageError() ) );
+  }
   close();
 }
 

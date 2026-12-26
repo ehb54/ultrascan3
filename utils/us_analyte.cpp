@@ -1109,6 +1109,11 @@ DEBUG_QUERY;
 
    // The disk copy is written only after the commit. If it fails, the DB keeps
    // the analyte; the error and its message are returned.
+   return write_local_copy();
+}
+
+int US_Analyte::write_local_copy()
+{
    QString path;
    if ( !analyte_path( path ) )
    {

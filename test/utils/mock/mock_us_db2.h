@@ -46,15 +46,21 @@ public:
     MOCK_METHOD(void, query, (const QStringList& arguments), (override));
     MOCK_METHOD(int, statusQuery, (const QString& sqlQuery), (override));
     MOCK_METHOD(int, statusQuery, (const QStringList& arguments), (override));
+    MOCK_METHOD( void, resultQuery, ( const QStringList& arguments ), ( override ) );
 
     // Other methods (no overloads)
     MOCK_METHOD(void, rawQuery, (const QString& sqlQuery), (override));
     MOCK_METHOD(int, functionQuery, (const QStringList& arguments), (override));
+    MOCK_METHOD( int,
+                 statusQueryRows,
+                 ( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ),
+                 ( override ) );
 
     // Result methods
     MOCK_METHOD(bool, next, (), (override));
     MOCK_METHOD(QVariant, value, (unsigned index), (override));
     MOCK_METHOD(bool, isConnected, (), (override));
+    MOCK_METHOD( QString, instance, (), ( const, override ) );
     MOCK_METHOD(int, numRows, (), (override));
 
     // Error handling methods

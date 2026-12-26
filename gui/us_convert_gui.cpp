@@ -1,33 +1,33 @@
-#include <QApplication>
-#include <qwt_scale_div.h>
-#include "us_license_t.h"
-#include "us_license.h"
-#include "us_util.h"
-#include "us_settings.h"
+#include "us_convert_gui.h"
+#include "us_astfem_math.h"
+#include "us_constants.h"
+#include "us_convertio.h"
+#include "us_db2.h"
+#include "us_experiment_gui.h"
+#include "us_get_run.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_run_details2.h"
 #include "us_plot.h"
 #include "us_math2.h"
-#include "us_convert_gui.h"
-#include "us_convertio.h"
-#include "us_experiment_gui.h"
+#include "us_optima_artifact.h"
+#include "us_run_import_save.h"
 #include "us_select_triples.h"
 #include "us_solution_gui.h"
-#include "us_db2.h"
 #include "us_passwd.h"
 #include "us_intensity.h"
-#include "us_get_run.h"
 #include "us_investigator.h"
-#include "us_constants.h"
 #include "us_time_state.h"
 #include "us_report.h"
-#include "us_gui_util.h"
 #include "us_util.h"
 #include "us_images.h"
-#include "us_tmst_plot.h"
-#include "us_astfem_math.h"
+#include "us_license.h"
+#include "us_license_t.h"
 #include "us_protocol_util.h"
+#include "us_settings.h"
+#include "us_tmst_plot.h"
+#include <QApplication>
+#include <qwt_scale_div.h>
 
 #include "us_db_provider.h"
 #include "us_notify.h"
@@ -1742,7 +1742,27 @@ void US_ConvertGui::import_data_auto( QMap < QString, QString > & details_at_liv
     protDev_bool = true;
  
   
-  impType     = getImports_auto( details_at_live_update[ "dataPath" ] );
+  // A plugin artifact is fetched into the import directory; the record keeps the reference
+  QString dataDir = details_at_live_update[ "dataPath" ];
+  if ( US_OptimaArtifact::isReference( dataDir ) )
+    {
+      auto                            db = US_DBProvider::open();
+      US_OptimaArtifact::DbSource     source( db.get() );
+      const US_OptimaArtifact::Result fetched = ( db->lastErrno() == US_DB2::OK )
+         ? US_OptimaArtifact::fetch( dataDir, autoflowID_passed, source, US_Settings::importDir() )
+         : US_OptimaArtifact::Result{ false, QString(), db->lastError() };
+      if ( !fetched.ok )
+	{
+	  QMessageBox::critical( this, tr( "Optima Data Not Fetched" ),
+				 tr( "The converted Optima data could not be fetched from the LIMS:\n\n%1\n\n"
+				     "The run stays at this stage; try again later." ).arg( fetched.error ) );
+	  resetAll_auto();
+	  emit saving_complete_back_to_initAutoflow( );
+	  return;
+	}
+      dataDir = fetched.directory;
+    }
+  impType     = getImports_auto( dataDir );
   
   //Check if combined RI+IP run
   QString CellChNumber_str = details_at_live_update[ "CellChNumber" ];         
@@ -4583,6 +4603,7 @@ DbgLv(1) << "CGui: ldUS3DB: call ldUS3Dk";
 
    saveStatus = BOTH;         // override from loadUS3Disk()
    ExpData.syncOK = true;     // since we just read it from there
+   runBase        = US_RunImportSave::readRunBase( db.get(), ExpData.expID );
 
    enableControls();
 
@@ -9125,6 +9146,42 @@ DbgLv(1) << "DBSv:  files count" << files.size();
    // If saveStatus == BOTH already, then it came from the db to begin with
    // and it should be updated. Otherwise, there shouldn't be any database
    // records with this runID found
+
+   // The experiment, its speed steps and the raw data are one transaction when the server supports it, so a
+   // failure keeps the previous run
+   US_RunImportSave::Scope importScope( db.get() );
+   QString                 importError;
+   if ( !importScope.begin( importError ) )
+   {
+      QMessageBox::warning(
+         this, tr( "Problem saving experiment" ), tr( "The save could not start a database transaction:\n" ) + importError );
+      return false;
+   }
+
+   const int  expIDBeforeSave = ExpData.expID;
+   const auto abandonImport   = [&]()
+   {
+      if ( !importScope.atomic() )
+      {
+         return;
+      }
+      QString rollbackError;
+      if ( !importScope.rollback( rollbackError ) )
+      {
+         QMessageBox::warning(
+            this, tr( "Problem saving experiment" ), tr( "The undo of the save could not be confirmed:\n" ) + rollbackError );
+      }
+      ExpData.expID = expIDBeforeSave;
+   };
+
+   QString claimError;
+   if ( !importScope.claimRun( runBase, ExpData.expID, claimError ) )
+   {
+      QMessageBox::warning( this, tr( "Problem saving experiment" ), claimError );
+      abandonImport();
+      return false;
+   }
+
    QApplication::setOverrideCursor( QCursor( Qt::WaitCursor ) );
    le_status->setText( tr( "Saving Experiment to DB ..." ) );
    qApp->processEvents();
@@ -9149,6 +9206,7 @@ DbgLv(1) << "DBSv:  files count" << files.size();
             tr( "Project missing" ),
             tr( "The project associated with this experiment could not be "
                 "updated or added to the database.\n" ) );
+      abandonImport();
       return false;
    }
 
@@ -9158,6 +9216,7 @@ DbgLv(1) << "DBSv:  files count" << files.size();
       QMessageBox::warning( this,
             tr( "Duplicate runID" ),
             tr( "The runID already exists in the database.\n" ) );
+      abandonImport();
       return false;
    }
 
@@ -9171,6 +9230,7 @@ DbgLv(1) << "DBSv:  files count" << files.size();
                             tr( "The experiment could not be saved to the database.\n"
                                 "For RI data, the RI profile XML may be invalid.\n" ) +
                                db->lastError() );
+      abandonImport();
       return false;
    }
 
@@ -9180,6 +9240,7 @@ DbgLv(1) << "DBSv:  files count" << files.size();
       QMessageBox::warning( this,
                             tr( "Problem saving experiment information" ),
                             tr( "MySQL Error : " ) + db->lastError() + " (" + QString::number( status ) + ")" );
+      abandonImport();
       return false;
    }
 
@@ -9194,6 +9255,11 @@ DbgLv(1) << "DBSv:  files count" << files.size();
 
    QString writeStatus = US_ConvertIO::writeRawDataToDB( ExpData, out_tripinfo, dir, db.get() );
 
+   if ( writeStatus.isEmpty() && !importScope.commit( importError ) )
+   {
+      writeStatus = tr( "The save could not be committed:\n" ) + importError;
+   }
+
    QApplication::restoreOverrideCursor();
 
    if ( ! writeStatus.isEmpty() )
@@ -9203,6 +9269,7 @@ DbgLv(1) << "DBSv:  files count" << files.size();
             tr( "Problem saving experiment" ),
             tr( "Unspecified database error: " ) + writeStatus );
       le_status->setText( tr( "*ERROR* Problem saving experiment." ) );
+      abandonImport();
       return false;
    }
 
@@ -9251,6 +9318,7 @@ DbgLv(1) << "DBSv:  REPEAT disk save for raw IDs";
 
    le_status->setText( tr( "DB data and reports save IS COMPLETE." ) );
    qApp->processEvents();
+   runBase = US_RunImportSave::readRunBase( db.get(), ExpData.expID ); // a later save of this session starts from the stored run
    return true;
 }
 
