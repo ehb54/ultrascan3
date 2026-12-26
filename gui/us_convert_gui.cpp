@@ -1962,7 +1962,7 @@ void US_ConvertGui::import_data_auto( QMap < QString, QString > & details_at_liv
         // double low_ref  = 5.87 - 0.005;
         // double high_ref = 5.87 + 0.005;
 
-        centerpoint_ref_def = 5.87;
+        centerpoint_ref_def = US_GmpImportCalc::kReferenceCenter;
         plot_last_scans( centerpoint_ref_def );
         // process_reference_auto( centerpoint_ref_def );
 
@@ -2143,7 +2143,7 @@ void US_ConvertGui::process_optics()
           // double low_ref  = 5.87 - 0.005;
           // double high_ref = 5.87 + 0.005;
 
-          centerpoint_ref_def = 5.87;
+          centerpoint_ref_def = US_GmpImportCalc::kReferenceCenter;
           plot_last_scans( centerpoint_ref_def );
           //process_reference_auto( centerpoint_ref_def );
 
@@ -3312,211 +3312,28 @@ void US_ConvertGui::readProtocol_auto( void )
    qDebug() << "idProtocol_read -- " << idProtocol_read;
    qDebug() << "Protocol READ !!! ";
     
-   QXmlStreamReader xmli( xmlstr );
-   //mainw->loadProto.fromXml( xmli );
-   
-   while( ! xmli.atEnd() )
-     {
-       xmli.readNext();
-       
-       if ( xmli.isStartElement() )
-	 {
-	   QString ename   = xmli.name().toString();
-	   
-	   if ( ename == "protocol" )
-	     {
-	       QXmlStreamAttributes attr = xmli.attributes();
-	       ProtInfo.protname        = attr.value( "description"  ).toString();
-	       ProtInfo.protGUID        = attr.value( "guid"         ).toString();
-	       ProtInfo.project         = attr.value( "project"      ).toString();
-	       ProtInfo.projectID       = attr.value( "projectid"    ).toString().toInt();
-	       ProtInfo.optimahost      = attr.value( "optima_host"  ).toString();
-	       ProtInfo.investigator    = attr.value( "investigator" ).toString();
-	       ProtInfo.temperature     = attr.value( "temperature"  ).toString().toDouble();
-
-	       qDebug() << ProtInfo.protname << ProtInfo.protGUID
-			<< ProtInfo.project  << ProtInfo.projectID
-			<< ProtInfo.optimahost << ProtInfo.investigator
-			<< ProtInfo.temperature;
-	     }
-	   
-	   else if ( ename == "rotor" )      { readProtocolRotor_auto( xmli ); }
-	   // else if ( ename == "speed" )      { rpSpeed.fromXml( xmli ); }
-	   else if ( ename == "cells" )      { readProtocolCells_auto( xmli ); }
-	   else if ( ename == "solutions" )  { readProtocolSolutions_auto( xmli ); }
-	   else if ( ename == "optics" )     { readProtocolOptics_auto( xmli ); }
-	   // else if ( ename == "ranges"  )    { rpRange.fromXml( xmli ); }
-	   // else if ( ename == "spectra" )    { rpRange.fromXml( xmli ); }
-	 }
-     }
-
-   qDebug() << "Protocol Sections READ !!! ";
+   US_GmpImportCalc::readProtocol( xmlstr, ProtInfo );
+   qDebug() << "Protocol read:" << idProtocol_read << ProtInfo.protname << ProtInfo.protGUID;
 }
 
 bool US_ConvertGui::readProtocolRotor_auto( QXmlStreamReader& xmli )
 {
-   while( ! xmli.atEnd() )
-   {
-      QString ename   = xmli.name().toString();
-
-      if ( xmli.isStartElement() )
-      {
-         if ( ename == "rotor" )
-         {
-            QXmlStreamAttributes attr = xmli.attributes();
-            ProtInfo.ProtRotor.laboratory  = attr.value( "laboratory"  ).toString();
-            ProtInfo.ProtRotor.rotor       = attr.value( "rotor"       ).toString();
-            ProtInfo.ProtRotor.calibration = attr.value( "calibration" ).toString();
-            ProtInfo.ProtRotor.labID       = attr.value( "labid"       ).toString().toInt();
-            ProtInfo.ProtRotor.rotID       = attr.value( "rotid"       ).toString().toInt();
-            ProtInfo.ProtRotor.calID       = attr.value( "calid"       ).toString().toInt();
-            ProtInfo.ProtRotor.absID       = attr.value( "absid"       ).toString().toInt();
-            ProtInfo.ProtRotor.labGUID     = attr.value( "labguid"     ).toString();
-            ProtInfo.ProtRotor.rotGUID     = attr.value( "rotguid"     ).toString();
-            ProtInfo.ProtRotor.calGUID     = attr.value( "calguid"     ).toString();
-            ProtInfo.ProtRotor.absGUID     = attr.value( "absguid"     ).toString();
-	    
-	    ProtInfo.ProtRotor.operID      = attr.value( "operid"       ).toString().toInt();
-	    ProtInfo.ProtRotor.exptype     = attr.value( "exptype"      ).toString();
-	    ProtInfo.ProtRotor.instID      = attr.value( "instid"       ).toString().toInt();
-
-	    qDebug() << "labID: " << ProtInfo.ProtRotor.labID << attr.value( "labid"       ).toString().toInt();
-         }
-
-         else
-            break;
-      }
-
-      else if ( xmli.isEndElement()  &&  ename == "rotor" )
-         break;
-
-      xmli.readNext();
-   }
-
-   return ( ! xmli.hasError() );
+   return US_GmpImportCalc::readRotor( xmli, ProtInfo );
 }
 
 bool US_ConvertGui::readProtocolCells_auto( QXmlStreamReader& xmli )
 {
-  ProtInfo.ProtCells.cells_used.clear();
-  
-  while( ! xmli.atEnd() )
-    {
-      QString ename   = xmli.name().toString();
-      
-      if ( xmli.isStartElement() )
-	{
-	  
-	  if ( ename == "cells" )
-	    {
-	      QXmlStreamAttributes attr = xmli.attributes();
-	      ProtInfo.ProtCells.ncell          = attr.value( "total_holes" ).toString().toInt();
-	      ProtInfo.ProtCells.nused          = attr.value( "used_holes"  ).toString().toInt();
-
-	      qDebug() << "Cells: " << ProtInfo.ProtCells.ncell  << attr.value( "total_holes" ).toString().toInt();
-	    }
-	  
-	  else if ( ename == "cell" )
-	    {
-	      QXmlStreamAttributes attr = xmli.attributes();
-	      Cell cu;
-	      cu.cell        = attr.value( "id"             ).toString().toInt();
-	      cu.centerpiece = attr.value( "centerpiece"    ).toString();
-	      cu.windows     = attr.value( "windows"        ).toString();
-	      cu.cbalance    = attr.value( "counterbalance" ).toString();
-	      // do not include counterbalance
-	      if ( cu.cbalance.isEmpty() )
-		ProtInfo.ProtCells.cells_used << cu;
-	    }
-	}
-      
-      bool was_end    = xmli.isEndElement();  // Just read was End of element?
-      xmli.readNext();                        // Read the next element
-      
-      if ( was_end  &&  ename == "cells" )    // Break after "</cells>"
-	break;
-    }
-  
-  return ( ! xmli.hasError() );
+   return US_GmpImportCalc::readCells( xmli, ProtInfo );
 }
 
 bool US_ConvertGui::readProtocolSolutions_auto( QXmlStreamReader& xmli )
 {
-   // nschan               = 0;
-   ProtInfo.ProtSolutions.chsols.clear();
-
-   while( ! xmli.atEnd() )
-   {  // Read elements from solution portion of XML stream
-      QString ename   = xmli.name().toString();
-
-      if ( xmli.isStartElement() )
-      {
-	if ( ename == "solution" )
-	  {  // Accumulate each solution object
-	    ChanSolu cs;
-	    QXmlStreamAttributes attr = xmli.attributes();
-	    cs.channel     = attr.value( "channel"      ).toString();
-	    cs.solution    = attr.value( "name"         ).toString();
-	    cs.sol_id      = attr.value( "id"           ).toString();
-	    cs.ch_comment  = attr.value( "chan_comment" ).toString();
-	    ProtInfo.ProtSolutions.chsols << cs;
-	  }
-      }
-
-      bool was_end    = xmli.isEndElement();   // Just read was End of element?
-      xmli.readNext();                         // Read the next element
-
-      if ( was_end  &&  ename == "solutions" ) // Break after "</solutions>"
-         break;
-   }
-   return ( ! xmli.hasError() );
+   return US_GmpImportCalc::readSolutions( xmli, ProtInfo );
 }
-
 
 bool US_ConvertGui::readProtocolOptics_auto( QXmlStreamReader& xmli )
 {
-  ProtInfo.ProtOptics.chopts.clear();
-
-  while( ! xmli.atEnd() )
-    {  // Read elements from optics portion of XML stream
-      QString ename   = xmli.name().toString();
-      
-      if ( xmli.isStartElement() )
-	{
-	  if ( ename == "optical_system" )
-	    {
-	      ChanOptics co;
-	      QXmlStreamAttributes attr = xmli.attributes();
-	      co.channel      =  attr.value( "channel" ).toString();
-	      QString dt1     =  attr.value( "scan1"   ).toString();
-	      QString dt2     =  attr.value( "scan2"   ).toString();
-	      QString dt;
-	      
-	      if ( !dt1. isEmpty() ) //RI
-		{
-		  if ( dt2. isEmpty() ) 
-		    dt = "RI";
-		  else
-		    dt = "combined";
-		}
-	      else // not RI ( then IP by default but check...)
-		{
-		  dt = "IP";
-		  if ( dt2. isEmpty() )
-		    dt = "none";
-		}
-	      co.data_type   = dt;
-	      ProtInfo.ProtOptics.chopts << co;
-	    }
-	}
-      
-      bool was_end    = xmli.isEndElement();   // Just read was End of element?
-      xmli.readNext();                         // Read the next element
-
-      if ( was_end  &&  ename == "optics" )    // Break after "</optics>"
-         break;
-    }
-  return ( ! xmli.hasError() );
+   return US_GmpImportCalc::readOptics( xmli, ProtInfo );
 }
 
 
@@ -3719,21 +3536,8 @@ void US_ConvertGui::getLabInstrumentOperatorInfo_auto( void )
      }  
    ///////////////////////////////////////////////////////////////////////
 
-   int num_cent_holes = int(ProtInfo.ProtSolutions.chsols.size()/ProtInfo.ProtCells.cells_used.size());
-
-   //Fix for GMP:dataDisk
-   /***
-       When mixed RI+IP data, it's possible that #total_chsols (channels) is less than 2*#cells_used
-       E.g., 1/A,1/B,2/A,2/B,5/A,5/B = RI (6 channels) + only 6/A IP (1 IP channel)
-       So, #total_chsols = 6+1 = 7, while #cells_used = 4 (1,2,5,6)
-       So, num_cent_holes = 7 / 4 = 1 (should be 2 !)
-       Possible fix: if #total_chsols > #cells_used: just make num_cent_holes = 2! 
-    ***/
-   if ( dataSource.contains("Disk") && us_convert_auto_mode && !us_import_ssf_abde )
-     {
-       if ( ProtInfo.ProtSolutions.chsols.size() > ProtInfo.ProtCells.cells_used.size() )
-	 num_cent_holes = 2;
-     }
+   const int num_cent_holes =
+      US_GmpImportCalc::holesPerCell( ProtInfo, dataSource.contains( "Disk" ) && us_convert_auto_mode && !us_import_ssf_abde );
    
    
    qDebug() << " num_cent_holes:: ProtInfo.ProtSolutions.chsols.size()/ProtInfo.ProtCells.cells_used.size() -- " << num_cent_holes << ProtInfo.ProtSolutions.chsols.size() << "/" << ProtInfo.ProtCells.cells_used.size();
@@ -4079,27 +3883,8 @@ void US_ConvertGui::getLabInstrumentOperatorInfo_auto( void )
 //get index of ProtInfo's Solutions based on channel name && data type:
 int US_ConvertGui::getProtSolIndex( QString channel_name, QString dtype )
 {
-  int index = 0;
-  channel_name = channel_name.simplified();
-  channel_name.replace( " ", "" );
-
-  QStringList channelList = channel_name.split("/");
-  QString channel_name_mod = channelList[0] + " / " + channelList[1];
-  
-  qDebug() << "In getProtSolIndex():  ProtInfo.ProtSolutions.chsols.size(), channel_name_mod -- "
-	   <<  ProtInfo.ProtSolutions.chsols.size() << ", " << channel_name_mod; 
-  
-  for ( int i=0; i < ProtInfo.ProtSolutions.chsols.size(); ++i ) 
-    {
-      qDebug() << "ProtInfo.ProtSolutions.chsols[ i ].channel -- " << ProtInfo.ProtSolutions.chsols[ i ].channel;
-      if ( ProtInfo.ProtSolutions.chsols[ i ].channel. startsWith( channel_name_mod ) )
-	{
-	  index = i;
-	  break;
-	}
-    }
-
-  return index;
+  Q_UNUSED( dtype );
+  return US_GmpImportCalc::solutionIndex( ProtInfo, channel_name );
 }
 
 //Check for consistency btw channel's name, dataType, && optics system
@@ -4671,81 +4456,11 @@ DbgLv(1) << "CGui: gExpInf: IN";
    // OK, proceed
 
    // Calculate average temperature
-   double sum   = 0.0;
-   double count = 0.0;
-   for ( int ii = 0; ii < allData.size(); ii++ )
-   {
-      US_DataIO::RawData* raw = &allData[ ii ];
-      int kscan    = raw->scanData.size();
-      for ( int jj = 0; jj < kscan; jj++ )
-      {
-         sum         += raw->scanData[ jj ].temperature;
-      }
+   US_GmpImportCalc::runStatistics( allData, US_Settings::speedResolution(), ExpData.runTemp, ExpData.rpms );
 
-      count       += kscan;
-   }
-
-   ExpData.runTemp       = QString::number( sum / count );
-
-   // Load information we're passing
    char* optSysPtr       = ExpData.opticalSystem.data();
    strncpy( optSysPtr, allData[ 0 ].type, 2 );
    optSysPtr[ 2 ] = '\0';
-
-   double ss_reso      = US_Settings::speedResolution();
-
-   // A list of unique rpms
-   ExpData.rpms.clear();
-   for ( int ii = 0; ii < allData.size(); ii++ )
-   {
-      US_DataIO::RawData* raw = &allData[ ii ];
-      for ( int jj = 0; jj < raw->scanData.size(); jj++ )
-      {
-         double rpm     = raw->scanData[ jj ].rpm;
-         rpm            = qRound( rpm / ss_reso ) * ss_reso;
-         if ( ! ExpData.rpms.contains( rpm ) )
-            ExpData.rpms << rpm;
-      }
-   }
-
-   // Now sort the rpm list.  Use a modified bubble sort;
-   // the list might already be almost ordered
-   bool done = false;
-   while ( !done )
-   {
-      done = true;
-      for ( int i = 0; i < ExpData.rpms.size() - 1; i++ )
-      {
-         if ( ExpData.rpms[ i ] > ExpData.rpms[ i + 1 ] )
-         {
-            ExpData.rpms.swapItemsAt( i, i + 1 );
-            done = false;
-         }
-      }
-   }
-
-
-// ALEXEY: fill the rest of ExpData from protocol saved, not from US_Exp..Gui...
-   
-//    int dbdisk = ( disk_controls->db() ) ? US_Disk_DB_Controls::DB
-//                                         : US_Disk_DB_Controls::Disk;
-
-//    US_ExperimentGui* expInfo = new US_ExperimentGui( true,    // signal_wanted
-//                                                      ExpData,
-//                                                      dbdisk );
-
-//    connect( expInfo, SIGNAL( updateExpInfoSelection( US_Experiment& ) ),
-//             this   , SLOT  ( updateExpInfo         ( US_Experiment& ) ) );
-
-//    connect( expInfo, SIGNAL( cancelExpInfoSelection() ),
-//             this   , SLOT  ( cancelExpInfo         () ) );
-
-//    connect( expInfo, SIGNAL( use_db        ( bool ) ),
-//                      SLOT  ( update_disk_db( bool ) ) );
-
-//    expInfo->exec();
-// DbgLv(1) << "CGui: gExpInf: RTN";
-   
 }
 
 void US_ConvertGui::getExpInfo( void )
@@ -5729,7 +5444,7 @@ void US_ConvertGui::process_reference_auto( const double low, const double high 
 // NEW way, one point
 void US_ConvertGui::process_reference_auto( const double centerpoint )
 {
-  double dr = 0.01;
+  double dr = US_GmpImportCalc::kReferenceHalfWidth;
   reference_start = centerpoint - dr;
   reference_end = centerpoint + dr;
 
@@ -6048,110 +5763,12 @@ void US_ConvertGui::PseudoCalcAvg( void )
          return;
    }
 
-   US_DataIO::RawData* referenceData = outData[ tripDatax ];
-   int ref_size = referenceData->pointCount();
+   // Appended, as before: a profile read from disk stays in front
+   ExpData.RIProfile += US_GmpImportCalc::referenceProfile( *outData[ tripDatax ], reference_start, reference_end,
+                                                            allExcludes[ tripDatax ].excludes );
+   US_GmpImportCalc::applyPseudoAbsorbance( outData, ExpData.RIProfile );
+   isPseudo = true;
 
-   for ( int ss = 0; ss < referenceData->scanCount(); ss++ )
-   {
-         US_DataIO::Scan* scan = &referenceData->scanData[ ss ];
-
-         int    rr     = 0;
-         int    count  = 0;
-         double sum    = 0.0;
-
-         while ( referenceData->radius( rr ) < reference_start  &&
-                rr < ref_size )
-             rr++;
-
-         while ( referenceData->radius( rr ) < reference_end  &&
-                rr < ref_size )
-         {
-             sum += scan->rvalues[ rr ];
-             count++;
-             rr++;
-         }
-
-         if ( count > 0 )
-         {
-             //ExpData.RIProfile << sum / count;
-
-             if ( sum > 0 )
-            ExpData.RIProfile << sum / count;
-             else
-            ExpData.RIProfile << 1.0;
-         }
-         else
-             ExpData.RIProfile << 1.0;    // See the log10 function, later
-
-   }
-
-   // Now average around excluded values
-   int lastGood  = 0;
-   int countBad  = 0;
-   for ( int ss = 0; ss < ExpData.RIProfile.size(); ss++ )
-   {
-         // In case there are adjacent excluded scans...
-         if ( allExcludes[ tripDatax ].contains( ss ) )
-             countBad++;
-
-         // Calculate average of before and after for intervening values
-         else if ( countBad > 0 )
-         {
-             double newAvg = ( ExpData.RIProfile[ lastGood ]
-                              + ExpData.RIProfile[ ss ] ) / 2.0;
-
-             for ( int rr = lastGood + 1; rr < ss; rr++ )
-            ExpData.RIProfile[ rr ] = newAvg;
-
-             countBad = 0;
-         }
-
-         // Normal situation -- value is not excluded
-         else
-             lastGood = ss;
-
-   }
-
-   // Now calculate the pseudo-absorbance
-   int ndxmax    = ExpData.RIProfile.size() - 1;
-
-   // ATTENTION:
-   // below, goes over data for all triples && applies ExpData.RIProfile calculated for the reference triple only
-   // Ref. triple is (above): US_DataIO::RawData* referenceData = outData[ tripDatax ];
-   // triplDatax -- index of the currently selected triple
-   for ( int trx = 0; trx < outData.size(); trx++ )
-   {
-         US_DataIO::RawData* currentData = outData[ trx ];
-         int kcpoint   = currentData->pointCount();
-
-         //HERE: calculate ExpData.RIProfile for each triple..
-
-         for ( int ss = 0; ss < currentData->scanCount(); ss++ )
-         {
-             US_DataIO::Scan* scan = &currentData->scanData[ ss ];
-
-             for ( int rr = 0; rr < kcpoint; rr++ )
-             {
-            double rvalue = scan->rvalues[ rr ];
-
-            // Protect against possible inf's and nan's, if a reading
-            // evaluates to 0 or wherever log function is undefined or -inf
-            if ( rvalue < 1.0 ) rvalue = 1.0;
-
-            // Check for boundary condition
-            int ndx        = qMin( ss, ndxmax );
-            double prval   = ExpData.RIProfile[ ndx ];
-            scan->rvalues[ rr ] = ( prval != 0.0 ) ?
-                                    log10( prval / rvalue ) : 0.0;
-             }
-         }
-
-         // Let's mark pseudo-absorbance as different from RI data,
-         //  since it needs some different processing in some places
-         isPseudo = true;
-   }
-
-   // Enable intensity plot
    referenceDefined = true;
    DbgLv(1) << "CGui:PCA: (7)referDef=" << referenceDefined;
    pb_intensity->setEnabled( true );
@@ -6455,19 +6072,11 @@ DbgLv(1) << "CGui: show_intensity  scndiv scnfra" << scndiv << scnfra;
       intensityJsonRI += "}]";
    }
    else
-     {  // For non-MWL, set scan numbers vector
-       double sum = 0.0;
-       for ( int ii = 0; ii < ExpData.RIProfile.size(); ii++ )
-	 {
-	   scan_nbrs << (double)( ii + 1 );
-	   sum += ExpData.RIProfile[ ii ];
-	 }
-       double av_int = double( sum / ExpData.RIProfile.size() );
-       qDebug() << "Non-MWL: Av. Intensity is -- " << av_int;
-       
-       intensityJsonRI += "\"" + QString::number( av_int ) + "\"";
+     {  // For non-MWL, the mean of the reference profile
+       intensityJsonRI = US_GmpImportCalc::intensityJson( ExpData.RIProfile );
+       qApp->processEvents();
+       return;
      }
-   
 
    intensityJsonRI += "}";
    qDebug() << "intensityJsonRI -- " << intensityJsonRI;
@@ -8288,6 +7897,7 @@ void US_ConvertGui::record_import_status( bool auto_ref, QString runtype )
   QString lname = db->value( 2 ).toString();
   QString email = db->value( 4 ).toString();
   int     level = db->value( 5 ).toInt();
+  const US_GmpEditCalc::Person person{ ID, fname, lname, email, level };
 
   qDebug() << "IN US_convert, record RI status: ID,name,email,lev" << ID << fname << lname << email << level;
   
@@ -8310,70 +7920,9 @@ void US_ConvertGui::record_import_status( bool auto_ref, QString runtype )
   
   if ( runtype == "RI" || runtype == "RA" )
     {
-      QString refScan = auto_ref ? QString("automated") : QString("manual");
-	
-      importRI_Json. clear();
-      importRI_Json += "{ \"Person\": ";
-
-      importRI_Json += "[{";
-      importRI_Json += "\"ID\":\""     + QString::number( ID )     + "\",";
-      importRI_Json += "\"fname\":\""  + fname                     + "\",";
-      importRI_Json += "\"lname\":\""  + lname                     + "\",";
-      importRI_Json += "\"email\":\""  + email                     + "\",";
-      importRI_Json += "\"level\":\""  + QString::number( level )  + "\"";
-      importRI_Json += "}],";
-
-      importRI_Json += "\"RefScan\": \"" + refScan + "\"";
-
-      //Now, add comment from SAVING form:
-      importRI_Json += ", \"Comment when SAVED\": \"" + gmp_submitter_map[ "Comment:" ] + "\"";      
-      
-      //Now check if there are comments on dropped {Triples, Channels, Selected Cahnnel}
-      if ( !drop_operations[ runType ]. isEmpty() )
-	{
-	  importRI_Json += ", \"Dropped\": ";
-	  importRI_Json += "[{";
-	  QMap<QString, QString>::iterator jj;
-	  for ( jj = drop_operations[ runType ].begin(); jj != drop_operations[ runType ].end(); ++jj )
-	    {
-	      qDebug() << "QMAP: drop_operations[ runType ], key / value -- " << runType << jj.key() << jj.value();
-	      importRI_Json += "\"" + jj.key() + "\": \"" + jj.value() + "\",";
-	    }
-	  importRI_Json.chop(1);
-	  importRI_Json += "}]";
-	}
-
-   // Names of the actually dropped triples / channels (recorded in
-   // drop_items):
-   if ( !drop_items[runType].isEmpty() )
-   {
-      importRI_Json += ", \"DroppedItems\": ";
-      importRI_Json += "[{";
-      QMap<QString, QStringList>::iterator di;
-      for ( di = drop_items[runType].begin(); di != drop_items[runType].end(); ++di )
-      {
-         importRI_Json += "\"" + di.key() + "\": \"" + di.value().join( ", " ) + "\",";
-      }
-      importRI_Json.chop( 1 );
-      importRI_Json += "}]";
-   }
-
-      //Now check if check_scans() found a mismatch between expected and
-      //collected scan counts for any triple in this run:
-      if ( !scan_difference_map[ runType ].isEmpty() )
-	{
-	  importRI_Json += ", \"ScanDifference\": ";
-	  importRI_Json += "[";
-	  foreach ( QString sd_line, scan_difference_map[ runType ] )
-	    {
-	      importRI_Json += "\"" + sd_line + "\",";
-	    }
-	  importRI_Json.chop(1);
-	  importRI_Json += "]";
-	}
-      //////////////////////////////////////////////////////////////////////////////////
-      
-      importRI_Json += "}";
+      importRI_Json = US_GmpImportCalc::importStatusJson( person, auto_ref, gmp_submitter_map[ "Comment:" ],
+                                                         drop_operations[ runType ], drop_items[ runType ],
+                                                         scan_difference_map[ runType ] );
       
       if ( !autoflowStatusID )
 	{
@@ -8400,70 +7949,9 @@ void US_ConvertGui::record_import_status( bool auto_ref, QString runtype )
 
   if ( runtype == "IP" )
     {
-      QString refScan = auto_ref ? QString("automated") : QString("manual");
-      
-      importIP_Json. clear();
-      importIP_Json += "{ \"Person\": ";
-
-      importIP_Json += "[{";
-      importIP_Json += "\"ID\":\""     + QString::number( ID )     + "\",";
-      importIP_Json += "\"fname\":\""  + fname                     + "\",";
-      importIP_Json += "\"lname\":\""  + lname                     + "\",";
-      importIP_Json += "\"email\":\""  + email                     + "\",";
-      importIP_Json += "\"level\":\""  + QString::number( level )  + "\"";
-      importIP_Json += "}],";
-
-      importIP_Json += "\"RefScan\": \"" + refScan + "\"";
-
-      //Now, add comment from SAVING form:
-      importIP_Json += ", \"Comment when SAVED\": \"" + gmp_submitter_map[ "Comment:" ] + "\"";  
-
-      //Now check if there are comments on dropped {Triples, Channels, Selected Cahnnel}
-      if ( !drop_operations[ runType ]. isEmpty() )
-	{
-	  importIP_Json += ", \"Dropped\": ";
-	  importIP_Json += "[{";
-	  QMap<QString, QString>::iterator jj;
-	  for ( jj = drop_operations[ runType ].begin(); jj != drop_operations[ runType ].end(); ++jj )
-	    {
-	      qDebug() << "QMAP: drop_operations[ runType ], key / value -- " << runType << jj.key() << jj.value();
-	      importIP_Json += "\"" + jj.key() + "\": \"" + jj.value() + "\",";
-	    }
-	  importIP_Json.chop(1);
-	  importIP_Json += "}]";
-	}
-
-   // Names of the actually dropped triples / channels (recorded in
-   // drop_items):
-   if ( !drop_items[runType].isEmpty() )
-   {
-      importIP_Json += ", \"DroppedItems\": ";
-      importIP_Json += "[{";
-      QMap<QString, QStringList>::iterator di;
-      for ( di = drop_items[runType].begin(); di != drop_items[runType].end(); ++di )
-      {
-         importIP_Json += "\"" + di.key() + "\": \"" + di.value().join( ", " ) + "\",";
-      }
-      importIP_Json.chop( 1 );
-      importIP_Json += "}]";
-   }
-
-      //Now check if check_scans() found a mismatch between expected and
-      //collected scan counts for any triple in this run:
-      if ( !scan_difference_map[ runType ].isEmpty() )
-	{
-	  importIP_Json += ", \"ScanDifference\": ";
-	  importIP_Json += "[";
-	  foreach ( QString sd_line, scan_difference_map[ runType ] )
-	    {
-	      importIP_Json += "\"" + sd_line + "\",";
-	    }
-	  importIP_Json.chop(1);
-	  importIP_Json += "]";
-	}
-      //////////////////////////////////////////////////////////////////////////////////
-
-      importIP_Json += "}";
+      importIP_Json = US_GmpImportCalc::importStatusJson( person, auto_ref, gmp_submitter_map[ "Comment:" ],
+                                                         drop_operations[ runType ], drop_items[ runType ],
+                                                         scan_difference_map[ runType ] );
       
       if ( !autoflowStatusID )
 	{
@@ -11026,126 +10514,18 @@ DbgLv(1) << "number of times in file" << n_times;
 
 int US_ConvertGui::prepareTimeState() {
    QString tmst_fbase   = runID + ".time_state.tmst";
-   QString defs_fbase   = runID + ".time_state.xml";
    QDir     writeDir( US_Settings::tmpDir() ); // Writes timestate to tmp directory
-
-
-   QString  dirname     = writeDir.absolutePath() + "/";
-
-   //QString tmst_fdir    = currentDir;
-   QString tmst_fdir    = dirname;
-
-   QString tmst_fname   = tmst_fdir + tmst_fbase;
-   QString defs_fname   = tmst_fdir + defs_fbase;
+   QString  tmst_fname  = writeDir.absolutePath() + "/" + tmst_fbase;
    QVector< double > rrpms;
    int     nmscans      = isMwl ? mwl_data.raw_speeds( rrpms ) : 0;
-
-   bool time_state_exists = !tmst_fnamei.isEmpty() && QFile::exists( tmst_fnamei );
-   bool use_existing = false;
-   bool calculate_timestate =false;
-
-
-   // Determine if TimeState of right character already exists
-   if ( time_state_exists )
-   {  // An input TMST exists
-      time_state.open_read_data( tmst_fnamei, true );
-      bool constti;
-      double timeinc;
-      double ftime;
-      QStringList fkeys;
-      QStringList ffmts;
-      int  ntimes     = time_state.time_range( &constti, &timeinc, &ftime );
-      int  nvalues    = time_state.field_keys( &fkeys, &ffmts );
-      DbgLv(1) << "wTS: TMST file exists:" << tmst_fnamei;
-
-
-      // See if all file characteristics match what is now needed
-      bool use_exstsf = ( ntimes >= nmscans );  // Use existing TMST file?
-      use_exstsf      = ( fkeys.contains( "RawSpeed" ) ) ? use_exstsf : false;
-      use_exstsf      = ( nvalues > 2 )      ? use_exstsf : false;
-      if ( constti )
-      {  // Constant time increment
-         use_exstsf   = ( ntimes > nmscans ) ? use_exstsf : false;
-         use_exstsf   = ( timeinc > 0.0 )    ? use_exstsf : false;
-      }
-      else
-      {  // Non-constant time increment
-         use_exstsf   = ( ntimes >= nmscans ) ? use_exstsf : false;
-         use_exstsf   = ( timeinc == 0.0    ) ? use_exstsf : false;
-         use_exstsf   = ( fkeys.contains( "Time" ) ) ? use_exstsf : false;
-      }
-DbgLv(1) << "wTS: use_exstsf" << use_exstsf << "ntimes nmscans nvalues"
- << ntimes << nmscans << nvalues;
-
-      if ( use_exstsf )
-      {  // Existing files have enough: we can use them;  need to copy?
-
-         use_existing = true;
-      }
-      else {
-         use_existing = false;
-         calculate_timestate = true;
-      }
-
-   }
-   if ( use_existing ) {
-      const int n_ssprof = US_SimulationParameters::ssProfFromTimeState( &time_state, simparams.sim_speed_prof );
-
-      if ( n_ssprof > 0 ) {
-         const int n_speedsteps = simparams.speedstepsFromSSprof();
-         if ( n_speedsteps > 0 ) {
-            speedsteps.clear();
-            speedsteps = simparams.speed_step;
-            return n_speedsteps;
-         }
-         else {
-            calculate_timestate = true;
-         }
-      }
-      else {
-         calculate_timestate = true;
-      }
-   }
-   else {
-      calculate_timestate = true;
-   }
-   if ( calculate_timestate ) {
-      // Compute speed steps from all raw auc data
-      US_SimulationParameters::computeSpeedSteps( allData, speedsteps );
-      int n_speedsteps = speedsteps.size();
-      simparams.speed_step = speedsteps;
-      //
-      US_DataIO::RawData all_data = US_DataIO::RawData();
-      QVector<US_DataIO::Scan> scans;
-      QVector<double> times;
-
-      for ( int ii = 0; ii < allData.count(); ii++ ) {
-         for ( int jj = 0; jj < allData[ii].scanCount(); jj++ ) {
-            if ( !times.contains(allData[ii].scanData[jj].seconds) ) {
-               scans << allData[ii].scanData[jj];
-               times << allData[ii].scanData[jj].seconds;
-            }
-         }
-      }
-      times.clear();
-
-      struct SortBySeconds {
-         bool operator()(const US_DataIO::Scan& a, const US_DataIO::Scan& b) const {
-            return a.seconds < b.seconds;
-         }
-      };
-      // Sort the scans by their respective attribute seconds
-      std::sort(scans.begin(), scans.end(), SortBySeconds());
-      all_data.scanData = scans;
-      const int n_times    = US_AstfemMath::writetimestate( tmst_fname, simparams, all_data );
+   QString used;
+   const int n_speedsteps = US_GmpImportCalc::prepareTimeState( allData, simparams, speedsteps, tmst_fnamei, nmscans,
+                                                                tmst_fname, used );
+   if ( used == tmst_fname )
       tmst_fnamei = tmst_fname;
-      time_state.close_read_data();
-      time_state.open_read_data( tmst_fnamei, true );
-
-
-      return n_speedsteps;
-   }
-   return 0;
+   time_state.close_read_data();
+   time_state.open_read_data( used, true );
+   return n_speedsteps;
 }
 
 // Function to write TimeState files to the database

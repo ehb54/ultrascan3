@@ -1748,6 +1748,36 @@ TEST_F( US_GmpAssign, OnePersonOneRoleAndARecordToChange )
    EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord" ), "0" );
 }
 
+// A run in progress has its signers but no signing status, which its report's publication writes.
+TEST_F( US_GmpAssign, SignersCanChangeBeforeTheReportExists )
+{
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   admin.exec( QString( "UPDATE autoflow SET status = 'ANALYSIS' WHERE ID = %1" ).arg( kRun ) );
+   admin.exec( QString( "UPDATE autoflowGMPReportEsign SET eSignStatusJson = NULL WHERE ID = %1" ).arg( kEsign ) );
+
+   // With a report, a record without its status is still refused
+   US_GmpAssignRequest q = assignment( store.version( kRun ).value );
+   q.reviewers           = QList<int>{ 50 };
+   EXPECT_EQ( store.assign( q ).reason, QString( "record_inconsistent" ) );
+
+   admin.exec( "DELETE FROM autoflowGMPReport" );
+   q                                         = assignment( store.version( kRun ).value );
+   q.reviewers                               = QList<int>{ 50 };
+   const US_GmpResult<US_GmpSignResult> done = store.assign( q );
+   ASSERT_EQ( done.status, US_GmpStoreStatus::Ok ) << done.reason.toStdString() << ": " << done.error.toStdString();
+   EXPECT_EQ( done.value.toSign, QStringList( { "1. Admin_UL4, Admin", "50. L50, F50", "102. Test, Level2" } ) );
+   const QStringList row = admin.row(
+      QString( "SELECT reviewersListJson, eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1" ).arg( kEsign ), 2 );
+   EXPECT_EQ( row[0], R"(["50. L50, F50"])" );
+   EXPECT_EQ( row[1], R"({"signed":[],"to_sign":["1. Admin_UL4, Admin","50. L50, F50","102. Test, Level2"]})" );
+
+   // Changed again, from the status now stored
+   q             = assignment( store.version( kRun ).value );
+   q.operationID = QUuid( QString( "6f1c1e5e-0000-4000-8000-0000000000c5" ) );
+   q.reviewers   = QList<int>{ 103 };
+   EXPECT_EQ( store.assign( q ).status, US_GmpStoreStatus::Ok );
+}
+
 #ifdef US_GMP_SIGN_EXE
 // The version and reassign commands as their caller runs them, without
 // --work-dir.

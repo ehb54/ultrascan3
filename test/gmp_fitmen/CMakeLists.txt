@@ -29,6 +29,10 @@ if(TARGET us_gmp_fitmen)
     add_dependencies(test_gmp_fitmen_db us_gmp_fitmen)
     target_compile_definitions(test_gmp_fitmen_db PRIVATE US_GMP_FITMEN_EXE="$<TARGET_FILE:us_gmp_fitmen>")
 endif()
+if(TARGET us_gmp_autoflow)
+    add_dependencies(test_gmp_fitmen_db us_gmp_autoflow)
+    target_compile_definitions(test_gmp_fitmen_db PRIVATE US_GMP_AUTOFLOW_EXE="$<TARGET_FILE:us_gmp_autoflow>")
+endif()
 gtest_discover_tests(test_gmp_fitmen_db
         PROPERTIES
             LABELS gtest-db-gmp-fitmen

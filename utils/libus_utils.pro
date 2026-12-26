@@ -45,6 +45,8 @@ HEADERS      = us_ana_profile.h   \
                us_gmp_run_save.h \
                us_autoflow_records.h \
                us_optima_artifact.h \
+               us_gmp_edit_calc.h \
+               us_gmp_import_calc.h \
                us_optima_export.h \
                us_optima_submit.h \
                us_gmp_esign_save.h \
@@ -148,6 +150,8 @@ SOURCES      = us_ana_profile.cpp   \
                us_gmp_run_save.cpp \
                us_autoflow_records.cpp \
                us_optima_artifact.cpp \
+               us_gmp_edit_calc.cpp \
+               us_gmp_import_calc.cpp \
                us_optima_export.cpp \
                us_optima_submit.cpp \
                us_gmp_esign_save.cpp \
@@ -234,6 +238,11 @@ SOURCES      += $$files(us_calc_*.cpp)
    # The manual GMP fit-meniscus decision
    HEADERS      += $$files(us_gmp_fitmen_*.h)
    SOURCES      += $$files(us_gmp_fitmen_*.cpp)
+   # The GMP import and edit stages of us_gmp_autoflow
+   HEADERS      += $$files(us_gmp_autoflow_*.h)
+   SOURCES      += $$files(us_gmp_autoflow_*.cpp)
+   HEADERS      += $$files(us_gmp_analysis_*.h)
+   SOURCES      += $$files(us_gmp_analysis_*.cpp)
 }
 contains( DEFINES, NO_DB ) {
    LIBS         += -L$${MPIPATH}/lib

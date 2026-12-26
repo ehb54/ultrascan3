@@ -8,6 +8,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 
+#include <algorithm>
+
 using O = US_GmpFitmenOutcome;
 
 const char* US_GmpFitmenStore::kind = "gmp.fitmen";
@@ -118,6 +120,29 @@ US_GmpFitmenResult fromUnit( const US_DbUnitOfWork& w )
       default:
          return US_GmpFitmenResult::make( O::Failed, "failed", "Nothing was saved: " + w.error() );
    }
+}
+
+//! Why the best fit of \a rv may not be applied unseen: no minimum, or one outside the radii tested.  Empty when it may.
+QString unattendedProblem( const US_GmpFitmenInputs& in, const US_GmpFitmenReview& rv )
+{
+   if ( rv.mode != "meniscus" )
+   {
+      return QString();
+   }
+   const QVector<double>& c = rv.fit2d.coefficients;
+   if ( c.size() != 3 || !( c[2] > 0.0 ) )
+   {
+      return "The fit has no minimum";
+   }
+   const auto range = std::minmax_element( in.table.meniscus.begin(), in.table.meniscus.end() );
+   if ( rv.fit2d.minimum < *range.first || rv.fit2d.minimum > *range.second )
+   {
+      return QString( "The best fit ( %1 ) is outside the meniscus positions tested ( %2 to %3 )" )
+         .arg( rv.recommendedMeniscus, 0, 'f', 5 )
+         .arg( *range.first, 0, 'f', 5 )
+         .arg( *range.second, 0, 'f', 5 );
+   }
+   return QString();
 }
 
 US_GmpFitmenResult reviewRefusal( const US_GmpFitmenReview& rv )
@@ -244,13 +269,41 @@ US_GmpFitmenResult US_GmpFitmenStore::apply( const QUuid&                operati
                                   []( const US_GmpFitmenResult& r ) { return r.outcome == O::Busy; } );
 }
 
+QByteArray US_GmpFitmenStore::automaticSha256( int autoflowID, int requestID, const US_GmpFitmenActor& actor )
+{
+   const QJsonObject o{
+      { "automatic", true }, { "actor", actor.personID }, { "autoflow", autoflowID }, { "request", requestID }
+   };
+   return QCryptographicHash::hash( QJsonDocument( o ).toJson( QJsonDocument::Compact ), QCryptographicHash::Sha256 ).toHex();
+}
+
+US_GmpFitmenResult US_GmpFitmenStore::applyAutomatic( const QUuid&             operationID,
+                                                      int                      autoflowID,
+                                                      int                      requestID,
+                                                      const US_GmpFitmenActor& actor )
+{
+   if ( operationID.isNull() || autoflowID <= 0 || requestID <= 0 || actor.personID <= 0 || actor.personGUID.isEmpty() )
+   {
+      return US_GmpFitmenResult::make( O::Invalid, "invalid", "operation_id, autoflow_id, request_id and actor are required" );
+   }
+   const QByteArray sha = automaticSha256( autoflowID, requestID, actor );
+   return US_DbUnitOfWork::rerun(
+      [&]
+      {
+         return applyOnce(
+            operationID, requestID, actor, QByteArray(), US_GmpFitmenSettings(), US_GmpFitmenChoice(), sha, autoflowID );
+      },
+      []( const US_GmpFitmenResult& r ) { return r.outcome == O::Busy; } );
+}
+
 US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid&                operationID,
                                                  int                         requestID,
                                                  const US_GmpFitmenActor&    actor,
                                                  const QByteArray&           version,
                                                  const US_GmpFitmenSettings& settings,
                                                  const US_GmpFitmenChoice&   choice,
-                                                 const QByteArray&           sha )
+                                                 const QByteArray&           sha,
+                                                 int                         automaticRun )
 {
    using namespace US_GmpFitmenSql;
    QString                        error;
@@ -277,7 +330,12 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid&                ope
    {
       return US_GmpFitmenResult::make( busy( d ) ? O::Busy : O::Failed, busy( d ) ? "busy" : "failed", error );
    }
-   const int                  runID = r.isEmpty() ? 0 : r[0][0].toInt();
+   const int                  runID     = r.isEmpty() ? 0 : r[0][0].toInt();
+   const bool                 automatic = automaticRun > 0;
+   if ( automatic && runID > 0 && runID != automaticRun )
+   {
+      return US_GmpFitmenResult::make( O::NotEligible, "other_run", "The analysis request belongs to another run" );
+   }
 
    US_DbUnitOfWork::Operation op;
    op.id                   = operationID;
@@ -301,7 +359,7 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid&                ope
       // Experiment, Model, RunLock, Run and Analysis rows, in that order.
       US_GmpFitmenInputs in;
       bool               isBusy = false;
-      if ( !US_GmpFitmenInputsReader::read( w.connection(), requestID, true, in, error, isBusy ) )
+      if ( !US_GmpFitmenInputsReader::read( w.connection(), requestID, true, in, error, isBusy, automatic ) )
       {
          return US_GmpFitmenResult::make( isBusy ? O::Busy : O::Failed, isBusy ? "busy" : "failed", error );
       }
@@ -345,7 +403,7 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid&                ope
                }
                outcome = US_GmpFitmenResult::make( O::Busy, "busy", "The operation is being recorded" );
             }
-            else if ( US_GmpFitmenSelection::version( in, settings ) != version )
+            else if ( !automatic && US_GmpFitmenSelection::version( in, settings ) != version )
             {
                return US_GmpFitmenResult::make(
                   O::Conflict, "changed", "The fit or its run changed after it was reviewed; review it again" );
@@ -355,9 +413,30 @@ US_GmpFitmenResult US_GmpFitmenStore::applyOnce( const QUuid&                ope
                const US_GmpFitmenReview rv = US_GmpFitmenSelection::review( in, settings );
                if ( !rv.ok )
                {
-                  return reviewRefusal( rv );
+                  return automatic ? US_GmpFitmenResult::make( O::NotEligible, "no_fit", rv.message ) : reviewRefusal( rv );
                }
-               const US_GmpFitmenDecision dc = US_GmpFitmenSelection::decide( in, rv, choice );
+               US_GmpFitmenChoice chosen = choice;
+               if ( automatic )
+               {
+                  const QString problem = unattendedProblem( in, rv );
+                  if ( !problem.isEmpty() )
+                  {
+                     return US_GmpFitmenResult::make( O::NotEligible, "fit_refused", problem );
+                  }
+                  chosen.hasMeniscus = true;
+                  chosen.meniscus    = rv.recommendedMeniscus;
+                  chosen.hasBottom   = rv.mode == "meniscus_bottom";
+                  chosen.bottom      = rv.recommendedBottom;
+               }
+               US_GmpFitmenDecision dc = US_GmpFitmenSelection::decide( in, rv, chosen );
+               if ( !dc.ok && automatic )
+               {
+                  return US_GmpFitmenResult::make( O::NotEligible, "fit_refused", dc.message );
+               }
+               if ( automatic )
+               {
+                  dc.action = "best fit applied automatically";
+               }
                if ( !dc.ok )
                {
                   return US_GmpFitmenResult::make(

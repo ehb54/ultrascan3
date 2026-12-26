@@ -8,6 +8,7 @@
 #include "us_help.h"
 #include "us_plot.h"
 #include "us_run_import_save.h"
+#include "us_gmp_import_calc.h"
 #include "us_widgets.h"
 //#include "us_license_t.h"
 //#include "us_license.h"
@@ -75,87 +76,15 @@ class US_GUI_EXTERN US_ConvertGui : public US_Widgets
 
   private:
 
-      struct ChanOptics
-      {
-	QString     channel;
-	QString     data_type;
-      };
-      
-      struct ProtocolOptics
-      {
-	QVector< ChanOptics > chopts;
-      };
-	
-      struct ChanSolu
-      {
-	QString     channel;       //!< Channel name ("2 / A")
-	QString     solution;      //!< Solution name
-	QString     sol_id;        //!< Solution Id/GUID
-	QString     ch_comment;    //!< Channel protocol comment
-      };
-  
-      struct ProtocolSolutions
-      {
-	QVector< ChanSolu > chsols;  //!< Channel solutions,comments
-      };
+      using ChanOptics        = US_GmpImportCalc::ChanOptics;
+      using ProtocolOptics    = US_GmpImportCalc::ProtocolOptics;
+      using ChanSolu          = US_GmpImportCalc::ChanSolu;
+      using ProtocolSolutions = US_GmpImportCalc::ProtocolSolutions;
+      using Cell              = US_GmpImportCalc::Cell;
+      using ProtocolCells     = US_GmpImportCalc::ProtocolCells;
+      using ProtocolRotor     = US_GmpImportCalc::ProtocolRotor;
+      using ProtocolInfo      = US_GmpImportCalc::ProtocolInfo;
 
-      struct Cell
-      {
-	int         cell;          //!< Cell number
-	QString     centerpiece;   //!< Centerpiece description
-	QString     windows;       //!< Windows (quartz|sapphire)
-	QString     cbalance;      //!< Counterbalance description
-      };
-  
-      struct ProtocolCells
-      {
-	int         ncell;         //!< Number of total cells
-	int         nused;         //!< Number of cells used
-	QVector< Cell > cells_used;
-      };
-  
-      struct ProtocolRotor
-      {
-	QString     laboratory;    //!< Laboratory with rotor
-	QString     rotor;         //!< Rotor description
-	QString     calibration;   //!< Rotor Calibration description
-	QString     exptype;
-	QString     operatorname; 
-	QString     instrumentname;
-	
-	QString     labGUID;       //!< Laboratory GUID
-	QString     rotGUID;       //!< Rotor GUID
-	QString     calGUID;       //!< Rotor Calibration GUID
-	QString     absGUID;       //!< Abstract Rotor GUID
-	
-	int         labID;         //!< Laboratory bB Id
-	int         rotID;         //!< Rotor DB Id
-	int         calID;         //!< Rotor Calibration DB Id
-	int         absID;         //!< Abstract Rotor DB Id
-	int         operID;
-	int         instID;
-      };
-  
-      struct ProtocolInfo
-      {
-	QString      investigator;   //!< Investigator name
-	QString      runname;        //!< Run ID (name)
-	QString      protname;       //!< Protocol name (description)
-	QString      protGUID;       //!< Protocol GUID
-	QString      project;        //!< Project description
-	QString      optimahost;     //!< Optima host (numeric IP address)
-	
-	int          projectID; 
-	double       temperature;    //!< Run temperature in degrees centigrade
-	double       temeq_delay;    //!< Temperature-equilibration delay minutes
-
-	ProtocolRotor     ProtRotor;
-	ProtocolCells     ProtCells;
-	ProtocolSolutions ProtSolutions;
-	ProtocolOptics    ProtOptics;
-
-      };
-       
       ProtocolInfo ProtInfo;
 
       bool  us_convert_auto_mode;

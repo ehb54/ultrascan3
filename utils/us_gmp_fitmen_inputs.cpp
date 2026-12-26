@@ -204,7 +204,13 @@ bool US_GmpFitmenInputsReader::authority( IUS_DB2&       db,
    return true;
 }
 
-bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_GmpFitmenInputs& in, QString& error, bool& busy )
+bool US_GmpFitmenInputsReader::read( IUS_DB2&            db,
+                                     int                 requestID,
+                                     bool                lock,
+                                     US_GmpFitmenInputs& in,
+                                     QString&            error,
+                                     bool&               busy,
+                                     bool                automatic )
 {
    in                         = US_GmpFitmenInputs();
    in.requestID               = requestID;
@@ -382,10 +388,10 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
       }
    }
    if ( !rows( db,
-               QString( "SELECT invID, filename, status, gmpRun, statusID FROM autoflow WHERE ID = %1%2" )
+               QString( "SELECT invID, filename, status, gmpRun, statusID, COALESCE( failedID, 0 ) FROM autoflow WHERE ID = %1%2" )
                   .arg( in.autoflowID )
                   .arg( share ),
-               5,
+               6,
                r,
                error ) )
    {
@@ -398,6 +404,7 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
    in.runStatus = text( r[0][2] );
    in.gmpRun    = text( r[0][3] );
    in.statusID  = r[0][4].toInt();
+   in.runFailed = r[0][5].toInt() != 0;
    if ( lock && in.statusID > 0 &&
         !rows( db, QString( "SELECT ID FROM autoflowStatus WHERE ID = %1 FOR UPDATE" ).arg( in.statusID ), 1, r, error ) )
    {
@@ -584,11 +591,19 @@ bool US_GmpFitmenInputsReader::read( IUS_DB2& db, int requestID, bool lock, US_G
    {
       return refuse( "stage", "The run is not in analysis" );
    }
-   if ( in.submitted == "FITMEN_AUTO" )
+   if ( automatic && in.runFailed )
+   {
+      return refuse( "failed", "The run is marked failed" );
+   }
+   if ( !automatic && in.submitted == "FITMEN_AUTO" )
    {
       return refuse( "automatic", "This triple's fit meniscus is automatic" );
    }
-   if ( in.submitted != "FITMEN" || in.request.status != "WAIT" || !in.request.nextWaitStatus.isEmpty() || !in.hasStagesRow )
+   if ( automatic && in.submitted == "FITMEN" )
+   {
+      return refuse( "manual", "This triple's fit meniscus is decided by a person" );
+   }
+   if ( in.submitted != ( automatic ? "FITMEN_AUTO" : "FITMEN" ) || in.request.status != "WAIT" || !in.request.nextWaitStatus.isEmpty() || !in.hasStagesRow )
    {
       return refuse( "stage", "This triple is not waiting for a fit meniscus review" );
    }

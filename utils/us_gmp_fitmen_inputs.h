@@ -79,6 +79,7 @@ struct US_GmpFitmenInputs
       QString                       filename; //!< the run's file name, also the edit profiles' label
       QString                       runStatus;
       QString                       gmpRun;
+      bool                          runFailed = false; //!< the run is marked failed
       QString                       runLock;   //!< autoflowStages reporting, when it is not free
       QString                       triple;    //!< such as 1.A.260 or 1.A.Interference
       QString                       tripleCut; //!< such as 1A260; interference is 660
@@ -114,8 +115,15 @@ namespace US_GmpFitmenInputsReader
 {
 //! The inputs for \a requestID.  False, with \a error, on a database
 //! failure (\a busy on a lock wait or deadlock).  When \a lock, rows are
-//! read in the global lock order for the commit.
-US_UTIL_EXTERN bool    read( IUS_DB2& db, int requestID, bool lock, US_GmpFitmenInputs& inputs, QString& error, bool& busy );
+//! read in the global lock order for the commit.  \a automatic reads for the
+//! automatic fit: only a FITMEN_AUTO stage of a run not marked failed is eligible.
+US_UTIL_EXTERN bool    read( IUS_DB2&            db,
+                             int                 requestID,
+                             bool                lock,
+                             US_GmpFitmenInputs& inputs,
+                             QString&            error,
+                             bool&               busy,
+                             bool                automatic = false );
 
 //! The person's authority on the run: "owner", "operator" or "admin", or
 //! empty for none.  \a personGUID must be the person's.
