@@ -5,16 +5,17 @@
 #include <QApplication>
 #include <QDomDocument>
 
-#include "us_extern.h"
+#include "us_abstractrotor_gui.h"
 #include "us_db2.h"
+#include "us_editor_gui.h"
+#include "us_extern.h"
+#include "us_help.h"
+#include "us_investigator.h"
 #include "us_rotor.h"
+#include "us_rotor_view.h"
+#include "us_simparms.h"
 #include "us_widgets.h"
 #include "us_widgets_dialog.h"
-#include "us_help.h"
-#include "us_editor_gui.h"
-#include "us_investigator.h"
-#include "us_abstractrotor_gui.h"
-#include "us_simparms.h"
 
 /*! \class US_RotorGui
    This class provides an interface to the Rotor tables of USLIMS and
@@ -134,6 +135,7 @@ class US_GUI_EXTERN US_RotorGui : public US_WidgetsDialog
       void selectRotor        ( QListWidgetItem * );
       void deleteRotor        ( void );
       bool readCalibrationProfiles( int );
+      US_RotorView::Actor viewActor() const;
       void selectCalibration  ( QListWidgetItem * );
       void viewReport         ( void );
       void deleteCalibration  ( void );
