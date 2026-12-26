@@ -49,6 +49,11 @@ if(TARGET UltraScan3::GmpSigning_Static)
     add_subdirectory(gmp_signing)
 endif()
 
+# The manual GMP fit-meniscus decision in utils; DB-enabled builds only.
+if(TARGET UltraScan3::Utils_Static AND NOT US3_NO_DB)
+    add_subdirectory(gmp_fitmen)
+endif()
+
 # GUI tests require the DB-enabled GUI library; NO_DB builds run utils tests.
 if(TARGET UltraScan3::Gui_Static)
     add_subdirectory(gui)
