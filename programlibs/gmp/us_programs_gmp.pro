@@ -22,8 +22,10 @@ unix {
 HEADERS      = ../../programs/us_esigner_gmp/us_esigner_gmp.h             \
                ../../programs/us_reporter_gmp/us_reporter_gmp.h           \
                ../../programs/us_reporter_gmp/us_reporter_gmp_duration.h  \
+               ../../programs/us_reporter_gmp/us_reporter_historical.h    \
                ../../programs/us_autoflow_analysis/us_autoflow_analysis.h
 
 SOURCES      = ../../programs/us_esigner_gmp/us_esigner_gmp.cpp             \
                ../../programs/us_reporter_gmp/us_reporter_gmp.cpp           \
+               ../../programs/us_reporter_gmp/us_reporter_historical.cpp    \
                ../../programs/us_autoflow_analysis/us_autoflow_analysis.cpp
