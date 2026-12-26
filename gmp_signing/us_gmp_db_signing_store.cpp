@@ -1310,12 +1310,14 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::assignOnce( const US_GmpA
                                : refuse( "Every signature has been collected", "esign_complete" );
    }
    const QStringList record = found[ 0 ];
+   // Until the report is published no status is stored, and everyone listed has still to sign.
+   const bool        beforeReport = reportIDs.isEmpty() && record[5].trimmed().isEmpty();
    US_GmpEsignStatus status;
-   if ( !US_GmpEsignStatus::parse( record[ 5 ], status, error ) )
+   if ( !beforeReport && !US_GmpEsignStatus::parse( record[5], status, error ) )
    {
       return refuse( "The e-signature record's state cannot be read: " + error, "record_inconsistent" );
    }
-   if ( status.toSign().isEmpty() )
+   if ( !beforeReport && status.toSign().isEmpty() )
    {
       return refuse( "Every signature has been collected", "esign_complete" );
    }
