@@ -24,6 +24,9 @@ writes nothing to the database; it returns the proposal and a `version`, a SHA-2
 was computed from. A save repeats the computation, refuses if its version is not the one given, and writes
 everything in one transaction.
 
+`--version` prints one JSON object with the version, the interface and schema numbers and `commands`, the commands this
+build accepts, so a caller can refuse a build that is too old for it.
+
 | Command | Run status before | After a save |
 |---|---|---|
 | `import-prepare`, `import-save` | `EDITING`, data an `optima-artifact://` reference | `EDIT_DATA` |
@@ -123,9 +126,10 @@ each stage's status, and `submitted`). `state` is one of:
 | `invalid` | its stage status cannot be read |
 
 `complete` is true only when the run is a supported GMP run at `ANALYSIS`, is not marked failed, has a non-empty,
-well-formed list of requests, and every request is only in history, for this run, with a readable stage status. Otherwise `blockers` lists why, each with
+well-formed list of requests, and every request is only in history, for this run, with a readable stage status and no
+failed, canceled or error outcome. Otherwise `blockers` lists why, each with
 a `reason` (`unsupported`, `not_at_analysis`, `failed`, `no_requests`, `invalid_requests`, `missing`, `other_run`,
-`invalid_status`, `in_progress`), a `message` and, for one request, its `request_id`. `desktop_complete` is the
+`invalid_status`, `in_progress`, `request_failed`), a `message` and, for one request, its `request_id`. `desktop_complete` is the
 desktop's own rule: every request is in history, or still in the analysis table with a stage the desktop shows as
 failed or canceled (`2DSA`, `2DSA_FM`, `2DSA_IT`, `2DSA_MC` or `PCSA` written as `FAILED`, `failed`, `CANCELED` or
 `canceled`, or a canceled `FITMEN` when the triple has a `2DSA_IT` or `2DSA_MC` stage). It does not check the run a

@@ -1,7 +1,9 @@
 {
  "expect": {
-  "blockers": [],
-  "complete": true,
+  "blockers": [
+   "request_failed"
+  ],
+  "complete": false,
   "desktop_complete": true,
   "states": {
    "1": "error",

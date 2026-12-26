@@ -157,7 +157,8 @@ def derive(source):
         s["history"][0]["status"] = "error"
         s["history"][1]["status"] = "CANCELED"
     case("history-error-and-canceled", history_outcomes,
-         {**complete, "states": {**states("complete"), str(first): "error", str(second): "canceled"}})
+         {**complete, "complete": False, "blockers": ["request_failed"],
+          "states": {**states("complete"), str(first): "error", str(second): "canceled"}})
 
     def waiting_fit(s, stage, claim):
         for r in s["live"]:

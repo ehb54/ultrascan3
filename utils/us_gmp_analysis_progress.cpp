@@ -387,8 +387,15 @@ QJsonObject US_GmpAnalysisProgress::evaluate( const Snapshot& s )
       }
       else if ( !live )
       {
-         const QString h = q.status.toLower();
-         state           = ( h == "failed" || h == "error" || h == "canceled" ) ? h : "complete";
+         const QString h     = q.status.toLower();
+         const bool    ended = h == "failed" || h == "error" || h == "canceled";
+         state               = ended ? h : "complete";
+         if ( ended )
+         {
+            // The desktop goes on with such a triple because a person is there to judge it.
+            blockers.append(
+               blocker( "request_failed", QString( "Request %1 (%2) ended as %3" ).arg( id ).arg( q.triple, h ), id ) );
+         }
       }
       else
       {

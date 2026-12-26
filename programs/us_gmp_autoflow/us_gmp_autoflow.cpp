@@ -32,6 +32,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -80,6 +81,7 @@ int version()
    o.insert( "version", US_Version );
    o.insert( "api", kApi );
    o.insert( "schema", kSchema );
+   o.insert( "commands", QJsonArray::fromStringList( US_GmpAutoflowRequest::commands() ) );
    std::printf( "%s\n", QJsonDocument( o ).toJson( QJsonDocument::Compact ).constData() );
    return 0;
 }
