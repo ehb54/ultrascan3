@@ -26,6 +26,7 @@
 #include "us_model_simulation.h"
 #include "us_notify.h"
 #include "us_protocol_util.h"
+#include "us_record_delete.h"
 #include "us_run_protocol.h"
 #include "us_settings.h"
 #include "us_sim_residuals.h"
@@ -1151,20 +1152,18 @@ void US_Analysis_auto::gui_update( )
 	      FitMen->setWindowFlags( Qt::Dialog | Qt::WindowTitleHint | Qt::WindowMinimizeButtonHint);
 	      FitMen->setWindowModality(Qt::ApplicationModal);
 	      /***************************************************************************************************/
-	      connect( FitMen, &US_FitMeniscus::editProfiles_updated,
-		       this, &US_Analysis_auto::update_autoflowAnalysis_statuses );
+         // The dialog's commit writes the audit and releases the channel itself.
+         connect( FitMen, &US_FitMeniscus::editProfiles_updated, this, &US_Analysis_auto::fitmen_committed );
 
-	      connect( FitMen, &US_FitMeniscus::editProfiles_updated_earlier,
-		       this, &US_Analysis_auto::editProfiles_updated_earlier );
+         connect( FitMen, &US_FitMeniscus::editProfiles_updated_earlier, this, &US_Analysis_auto::editProfiles_updated_earlier );
 
-	      connect( FitMen, &US_FitMeniscus::triple_analysis_processed,
-		       this, &US_Analysis_auto::triple_analysis_processed );
+         connect( FitMen, &US_FitMeniscus::triple_analysis_processed, this, &US_Analysis_auto::triple_analysis_processed );
 
-	      // connect( FitMen, SIGNAL( bad_meniscus_values( QMap < QString, QString > & ) ),  //This will take care of BAD values
-	      // 	       this, SLOT( delete_jobs_at_fitmen( QMap < QString, QString > & ) ) );
-		      
-		       
-	      FitMen->show();
+         // connect( FitMen, SIGNAL( bad_meniscus_values( QMap < QString, QString > & ) ),  //This will take care of BAD values
+         // 	       this, SLOT( delete_jobs_at_fitmen( QMap < QString, QString > & ) ) );
+
+
+         FitMen->show();
 
          Manual_update[triple_curr_key] = true;
 
@@ -2360,7 +2359,6 @@ void US_Analysis_auto::process_velmwl_after_all_channels_decided( void )
                   "could not read channel decisions.";
       // Nothing is claimed here, so there is nothing to release: the claim
       // is taken later, in finalize_velmwl_species_selection().
-      progress_msg_2dsa->hide();
       db.reset();
       progress_msg_2dsa->hide();
       QMessageBox::warning( this, tr( "VELOCITY-MWL" ), tr( "Could not read the channel decisions." ) );
@@ -4597,6 +4595,15 @@ void US_Analysis_auto::record_or_update_analysis_meniscus_status( IUS_DB2* db, Q
   return;
 }
 
+
+// slot after a manual FITMEN commit, which wrote the audit and the releases
+void US_Analysis_auto::fitmen_committed( QMap<QString, QString>& triple_info )
+{
+   connect( timer_update, &QTimer::timeout, this, &US_Analysis_auto::gui_update );
+   timer_update->start( 5000 );
+
+   qDebug() << "Timer restarted after FITMEN for triple -- " << triple_info["triple_name_key"];
+}
 
 // slot to update autoflowAnalysis record at fitmen stage WHEN already treated from different session
 void US_Analysis_auto::editProfiles_updated_earlier ( void )
@@ -7406,11 +7413,12 @@ DbgLv(1) << "  Delete: " << recID << recFname.section("/",-1,-1) << recDesc;
 
             if ( recID != "-1"  &&  dbP != NULL )
             {  // Delete model (and any child noise) from DB
-               query.clear();
-               query << "delete_model" << recID;
-               int stat = dbP->statusQuery( query );
-               if ( stat != 0 )
-                  qDebug() << "delete_model error" << stat;
+               const US_RecordDelete::Report rep =
+                  US_RecordDelete::deleteForDesktop( dbP.get(), US_RecordDelete::Model, recID.toInt() );
+               if ( !rep.deleted )
+               {
+                  qDebug() << "delete_model error" << rep.legacyCode << rep.text;
+               }
 else DbgLv(1) << "     DB record deleted";
             }
          }

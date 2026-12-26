@@ -431,17 +431,16 @@ DbgLv(1) << "MwDa:L  trx" << trx << "duplicate iwvl" << iwvl << triple
    ncelchn  = cellchans.size();
    nlamb_i  = ri_wavelns.size();;
    nlambda  = nlamb_i;
-   slambda  = ri_wavelns[ 0 ];
-DbgLv(1) << "MwDa:LdMw: ncell nchan nlambda" << ncell << nchan << nlambda;
-DbgLv(1) << "MwDa:LdMw:   ncelchn ntriple" << ncelchn << ntriple;
-int klam=ntriple/ncelchn;
-if(nlambda>(klam+2))
- DbgLv(1) << "MwDa:LdMw:   wl k.."
-  << ri_wavelns[klam-2]
-  << ri_wavelns[klam-1]
-  << ri_wavelns[klam  ]
-  << ri_wavelns[klam+1]
-  << ri_wavelns[klam+2];
+   slambda  = ( nlamb_i > 0 ) ? ri_wavelns[0] : 0;
+   DbgLv( 1 ) << "MwDa:LdMw: ncell nchan nlambda" << ncell << nchan << nlambda;
+   DbgLv( 1 ) << "MwDa:LdMw:   ncelchn ntriple" << ncelchn << ntriple;
+   // Show the wavelengths around index klam; klam - 2 must be a valid index
+   int klam = ntriple / ncelchn;
+   if ( klam >= 2 && nlambda > ( klam + 2 ) )
+   {
+      DbgLv( 1 ) << "MwDa:LdMw:   wl k.." << ri_wavelns[klam - 2] << ri_wavelns[klam - 1] << ri_wavelns[klam]
+                 << ri_wavelns[klam + 1] << ri_wavelns[klam + 2];
+   }
 
    if ( ( nlambda * ncelchn ) == ntriple )
    {  // If all cells have same wavelengths, just duplicate list

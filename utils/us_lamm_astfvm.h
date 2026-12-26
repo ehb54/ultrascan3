@@ -36,6 +36,10 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
             //! \brief Destroy mesh
             ~Mesh();
 
+            // Owns raw arrays; copying would double-delete them
+            Mesh( const Mesh& )              = delete;
+            Mesh&   operator=( const Mesh& ) = delete;
+
             //! \brief Initialize mesh
             //! \param s  Sedimentation coefficient
             //! \param D  Diffusion coefficient
@@ -106,10 +110,10 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
 
             int     Nx;       // number of points in radial direction
             int     Nt;       // number of points in time direction
-            int     scn;      // index to next available salt data scan
+            int                     scn = 0;  // index to next available salt data scan
             double* xs;       // grids in radial direction
-            double  t0;       // 1st time intervals in use.
-            double  t1;       // 2nd time intervals in use.
+            double                  t0 = 0.0; // 1st time intervals in use.
+            double                  t1 = 0.0; // 2nd time intervals in use.
             double* Cs0;      // salt concentration for the 1st time interval
             double* Cs1;      // salt concentration for the 2nd time interval
             int     dbg_level;          // debug level
@@ -186,11 +190,11 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
 
       US_Model&                 model;       // input model
       US_SimulationParameters&  simparams;   // input simulation parameters
-      US_DataIO::RawData*       auc_data;    // input/output AUC data
+      US_DataIO::RawData*       auc_data = nullptr; // input/output AUC data
 
-      US_AstfemMath::MfemData   af_data;     // internal data
+      US_AstfemMath::MfemData   af_data{}; // internal data
 
-      Mesh*   msh;             // radial grid
+      Mesh*                     msh = nullptr; // radial grid
 
       int     NonIdealCaseNo;  // non-ideal case number
                                // = 0 : ideal, constant s, D
@@ -205,7 +209,7 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
 
       double  density;         // buffer density
       double  compressib;      // factor for compressibility
-      double  vbar_salt;       // vbar of the salt
+      double                    vbar_salt = 0.0; // vbar of the salt
 
       SaltData* saltdata;      // data handle for cosedimenting
 
@@ -223,8 +227,8 @@ class US_UTIL_EXTERN US_LammAstfvm : public QObject
 
       double  param_m;         // m of cell (meniscus)
       double  param_b;         // b of cell (bottom)
-      double  param_s;         // base s value (sedimentation coefficient)
-      double  param_D;         // base D value (diffusion coefficient)
+      double                    param_s = 0.0;   // base s value (sedimentation coefficient)
+      double                    param_D = 0.0;   // base D value (diffusion coefficient)
       double  param_w2;        // rpm-based omega-sq-t, w2=(rpm*pi/30)^2
 
       double  err_tol;         // error tolerance for mesh refinement

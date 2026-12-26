@@ -14,6 +14,10 @@ class US_UTIL_EXTERN US_StiffBase
       //! \brief Cleans up memory allocation
       ~US_StiffBase();
 
+      // Owns raw arrays; copying would double-delete them
+      US_StiffBase( const US_StiffBase& )            = delete;
+      US_StiffBase& operator=( const US_StiffBase& ) = delete;
+
       //! \brief Triplet class (x,y,w) for gaussians
       class Gauss2D
       {
@@ -63,7 +67,7 @@ class US_UTIL_EXTERN US_StiffBase
       void SetGauss( void );
 
       // map a Gauss point (gauss_ind) in standard elem to real elem (*x)
-      void AffineMapping( int, double [4][2], int, double [5] ) ;
+      void     AffineMapping( int, double[4][2], int, double[2] );
 
       // Jacobian d_xi/d_x of the mapping at the Gauss pts (gauss_ind)
       void Jacobian( int, double [4][2], int, double [5] );

@@ -1,6 +1,7 @@
 //! \file us_noise.cpp
 #include "us_noise.h"
 #include "us_constants.h"
+#include "us_model_save.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -244,18 +245,52 @@ int US_Noise::write( IUS_DB2* db )
       return status;
    }
 
-   if ( status != IUS_DB2::OK || !db->next() )
+   const bool    exists   = status == IUS_DB2::OK && db->next();
+   const QString storedID = exists ? db->value( 0 ).toString() : QString();
+
+   if ( US_ModelSave::chooseMode( db, US_ModelSave::Noise ) == US_ModelSave::Atomic )
+   {
+      US_ModelSave::NoiseRequest request;
+      request.guid        = noiseGUID;
+      request.modelID     = modelID.toInt();
+      request.modelGUID   = modelGUID;
+      request.editID      = editID.toInt();
+      request.noiseType   = typen;
+      request.description = description;
+      request.xml         = contents;
+      request.create      = !exists;
+
+      US_ModelSave::Result result;
+      QString              error;
+      if ( exists && US_ModelSave::readRevision( db, US_ModelSave::Noise, storedID.toInt(), request.expectedRevision, &error ) !=
+                        US_ModelSave::Saved )
+      {
+         result.status = US_ModelSave::DbFailed;
+         result.error  = error;
+      }
+      else
+      {
+         result = US_ModelSave::save( db, request );
+      }
+      if ( result.stored() )
+      {
+         message = exists ? QObject::tr( "updated" ) : QObject::tr( "created" );
+         return IUS_DB2::OK;
+      }
+      const QString reason = US_ModelSave::reasonFor( US_ModelSave::Noise, result );
+      message              = QObject::tr( "could not be written" ) + ( reason.isEmpty() ? QString() : ": " + reason );
+      return US_ModelSave::legacyStatus( result );
+   }
+
+   if ( !exists )
    {
       q << "new_noise" << noiseGUID << editID << modelID << modelGUID << typen << description << contents;
       message = QObject::tr( "created" );
-      //qDebug() << "get_noiseID stat GUID" << db->lastErrno() << noiseGUID;
    }
    else
    {
-      QString noiseID = db->value( 0 ).toString();
-      q << "update_noise" << noiseID << noiseGUID << editID << modelID << modelGUID << typen << description << contents;
+      q << "update_noise" << storedID << noiseGUID << editID << modelID << modelGUID << typen << description << contents;
       message = QObject::tr( "updated" );
-      //qDebug() << "get_noiseID ID GUID" << noiseID << noiseGUID;
    }
 
    const int wstat = db->statusQuery( q );
@@ -264,9 +299,6 @@ int US_Noise::write( IUS_DB2* db )
       message = QObject::tr( "could not be written" );
    }
    return wstat;
-   //int updstat = db->statusQuery( q );
-   //qDebug() << "new/update_noise stat" << updstat;
-   //return updstat;
 }
 
 // write noise to local disk

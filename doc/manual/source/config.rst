@@ -149,8 +149,42 @@ Database Configuration Panel
 
 .. _dat-change:
 
-.. note::
-    Whenever UltraScan needs to use a database entry, it needs the user's master password. The first time it is needed, it will prompt for it and save it in memory, but not on disk storage. When needed again, UltraScan uses the stored password. Before this can be done, the master password needs to be set up and a cryptographic hash of the password stored. Use the Master Password panel, accessed form the main configuration panel, to set up or change the master password. 
+You can open Database Configuration before setting a master password. Choose how
+each database profile signs in under **Sign in with**.
+
+* **Use default** follows the configured security provider. With no setting,
+  existing profiles use the master password. The environment variable
+  ``US_SECURITY_PROVIDER`` overrides the profile for the running process.
+  Remove a conflicting override before saving an explicit choice.
+* **Master password** unlocks the saved database and investigator passwords.
+  Set or change it in the Master Password panel.
+* **Network account (AD/LDAP)** asks for your network password when you sign in.
+  The profile does not save it. Open UltraScan programs can reuse it for up to
+  12 hours. Signing out clears it. Signing in to another directory database
+  replaces the sign-in used by your other open programs. Database Configuration
+  asks for confirmation before making that change.
+
+Providers with a ``-session`` suffix require server support for session tokens.
+If the server refuses a token, UltraScan reports the error without retrying
+with a password. Check server availability, then sign out and sign in again
+to start a new session.
+
+Administrators can require one method for this installation by setting
+``requiredSecurityProvider`` in the native system-wide Qt settings for
+``UltraScan3/UltraScan``. For example, ``directory`` requires a network account.
+A conflicting profile, preference or environment override blocks sign-in.
+Leave the key absent to allow normal profile selection. Server account policy
+and database permissions must also be configured independently.
+
+Choose **File > Sign out** to end the selected sign-in. Closing the launcher
+leaves independently started programs running. Close those programs to end
+their open database connections.
+
+    If UltraScan cannot create or attach to shared memory, it may stop before
+    asking for your password. Other applications may be using all available
+    shared memory slots. Save your work, quit other applications and retry
+    the database action. If the error persists, restart your computer and
+    open UltraScan first.
 
 .. image:: _static/images/database.png
     :align: center
@@ -398,7 +432,7 @@ When Add *New Entry* or *Edit Current Entry* is selected, one of the following d
   * - **Save Entry**  
     -  Update instrument settings in the database.
   * - **Cancel**
-    -  Close the dialog without updating the database.
+    -  Discard unsaved instrument edits. Entries saved in **Manage Calibrations** remain in the database.
   * - **Installed Optical Systems**
     - Up to three optical systems available on the instrument where choices are: 
   * - * UV/Visible
@@ -417,6 +451,51 @@ For appropriate Optima Host values, consult with your administrator or with the 
 .. note::
     To delete an entry, select it and click on Delete Current Entry.
 
+.. _optima-calibration:
 
+Record a calibration or optical service
+---------------------------------------
 
+In database mode, choose **Change** beside **Instrument Preferences**.
+Select a saved Optima and choose **Edit Current Entry**. You need instrument
+editing privileges. For a new instrument, save it first and reopen it for editing.
 
+1. For a calibration, set **Radial Calibration Wavelength** and choose
+   **Load Chromatic Aberration Array**. Supply one finite offset in cm for
+   each whole wavelength from 190 through 800 nm, in ascending order (611 rows).
+   If validation fails, the previous profile stays loaded. For an existing
+   undated profile, verify the profile and reference before assigning a date.
+2. Choose **Manage Calibrations** below the load button, then **New Entry**.
+   Under **Record**, select the loaded calibration or
+   **Optical service**. Service ends coverage until the next dated calibration
+   and requires no file.
+3. Set **Effective Time (UTC)** to when the calibration or service took effect.
+   The initial value is the current time. Convert local records to UTC and
+   leave a profile undated if the actual time is unknown.
+4. Select **Save**, check the instrument and time, then confirm with **Save**.
+   Wait for **History saved**. Duplicate times for one instrument are rejected.
+   Check the service record before retrying.
+
+.. important::
+   Saving here adds an entry immediately. Canceling the instrument edit cannot
+   undo it. **Save Entry** alone does not give an undated profile an effective time.
+
+Inspect calibration history
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In **Manage Calibrations**, the newest entry appears first. **Scheduled**
+entries take effect in the future. **Current** marks the latest entry in
+effect at the time of the last refresh. If it is **Optical service**, no
+calibration applies until the next dated calibration. Each **Past** entry
+applied from its effective time up to the next entry.
+
+Select a calibration and choose **View Profile** to inspect its reference and offsets in cm.
+Enter a wavelength in **Go to Wavelength** to select its row. **Close** returns to the
+history without replacing the loaded profile. Service entries have no offsets.
+
+The list refreshes after a successful save. Choose **Refresh History** to
+check for changes while the window is open. If history is unavailable, check
+the database connection and ask the administrator to verify the calibration
+procedures. An unavailable history does not mean the instrument has no entries.
+
+See :ref:`optima-export-calibration` for how these entries affect older runs.

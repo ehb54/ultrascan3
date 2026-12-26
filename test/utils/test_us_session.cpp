@@ -52,21 +52,36 @@ const QString    klyuchik           = QString::fromUtf8( "\xd0\xba\xd0\xbb\xd1\x
 // Pass?word1 with U+013F in place of '?': the same Latin-1 bytes.
 const QString    passOther          = QString( "Pass" ) + QChar( 0x013F ) + "word1";
 
+// The shared cache in memory; it can be told to fail as shared memory can.
 class MemoryStore : public US_Session::Store
 {
    public:
-      QString load() const override
+      bool load( QString& password, QString& error ) const override
       {
-         return value;
+         if ( !readable )
+         {
+            error = "could not attach (shmat: Too many open files)";
+            return false;
+         }
+         password = value;
+         return true;
       }
-      void save( const QString& password ) override
+      bool save( const QString& password, QString& error ) override
       {
+         if ( !writable )
+         {
+            error = "could not lock (semop: Invalid argument)";
+            return false;
+         }
          value = password;
          saves++;
+         return true;
       }
 
       QString value;
-      int     saves = 0;
+      int     saves    = 0;
+      bool    readable = true;
+      bool    writable = true;
 };
 
 // Replays scripted outcomes and candidates, and counts what the session asks.
@@ -323,7 +338,7 @@ TEST_F( US_SessionTest, LockClearsTheCache )
 {
    store->value = "synthetic-master";
    US_Session s = session();
-   s.lock();
+   EXPECT_TRUE( s.lock() );
    EXPECT_FALSE( s.isUnlocked() );
    EXPECT_TRUE( s.masterKey().isEmpty() );
 }
@@ -352,7 +367,7 @@ TEST_F( US_SessionTest, StoreMasterPasswordWritesHashFormatAndCache )
    US_Settings::set_UltraScanPW( {} );
    US_Session s = session();
 
-   s.storeMasterPassword( "synthetic-master" );
+   EXPECT_TRUE( s.storeMasterPassword( "synthetic-master" ) );
 
    EXPECT_EQ( US_Settings::UltraScanPW(), syntheticHash );
    EXPECT_EQ( US_Settings::UltraScanPWFormat(), US_Session::CurrentHashFormat );
@@ -514,10 +529,84 @@ TEST_F( US_SessionTest, EveryResultHasADescription )
                                        US_Session::Result::Wrong,
                                        US_Session::Result::Cancelled,
                                        US_Session::Result::Unavailable,
-                                       US_Session::Result::UnknownFormat } )
+                                       US_Session::Result::UnknownFormat,
+                                       US_Session::Result::StorageFailed } )
    {
       EXPECT_FALSE( US_Session::describe( result ).isEmpty() );
    }
+}
+
+TEST_F( US_SessionTest, AnUnreadableCacheIsReportedWithoutAsking )
+{
+   store->readable  = false;
+   US_Session     s = session();
+   ScriptedSource source( { provided( "synthetic-master" ) } );
+
+   EXPECT_EQ( s.unlock( source ), US_Session::Result::StorageFailed );
+   EXPECT_TRUE( source.attempts.isEmpty() );
+   EXPECT_FALSE( s.isUnlocked() );
+   EXPECT_TRUE( s.storageError().contains( "shmat" ) );
+   EXPECT_FALSE( s.storageError().contains( "synthetic-master" ) );
+}
+
+TEST_F( US_SessionTest, AnAcceptedPasswordThatCannotBeCachedLeavesTheSessionLocked )
+{
+   store->writable  = false;
+   US_Session     s = session();
+   ScriptedSource source( { provided( "synthetic-master" ) } );
+
+   EXPECT_EQ( s.unlock( source ), US_Session::Result::StorageFailed );
+   EXPECT_FALSE( s.isUnlocked() );
+   EXPECT_TRUE( s.masterKey().isEmpty() );
+   EXPECT_TRUE( s.storageError().contains( "semop" ) );
+}
+
+TEST_F( US_SessionTest, ALockThatCannotBeSharedIsReported )
+{
+   US_Session     s = session();
+   ScriptedSource source( { provided( "synthetic-master" ) } );
+   ASSERT_EQ( s.unlock( source ), US_Session::Result::Ok );
+
+   store->writable = false;
+   EXPECT_FALSE( s.lock() );
+   EXPECT_TRUE( s.storageError().contains( "semop" ) );
+}
+
+TEST_F( US_SessionTest, ANewPasswordThatCannotBeCachedIsStoredButNotUnlocked )
+{
+   store->writable = false;
+   US_Session s    = session();
+
+   EXPECT_FALSE( s.storeMasterPassword( "new-synthetic-master" ) );
+   EXPECT_TRUE( s.matches( "new-synthetic-master" ) );
+   EXPECT_FALSE( s.isUnlocked() );
+}
+
+TEST_F( US_SessionTest, AStorageFailureOfThePromptSourcesIsNotRemembered )
+{
+   store->readable = false;
+   US_Session s    = session();
+   s.setPromptSources( { QSharedPointer<US_CredentialSource>(
+      new ScriptedSource( { provided( "synthetic-master" ), provided( "synthetic-master" ) } ) ) } );
+
+   EXPECT_EQ( s.unlockWithPromptSources(), US_Session::Result::StorageFailed );
+   store->readable = true;
+   EXPECT_EQ( s.unlockWithPromptSources(), US_Session::Result::Ok );
+   EXPECT_EQ( s.masterKey(), QString( "synthetic-master" ) );
+}
+
+TEST_F( US_SessionTest, InProcessSessionsNeedNoSharedCache )
+{
+   store->readable = false;
+   store->writable = false;
+   US_Session s    = session();
+   s.keepUnlockInProcess();
+   ScriptedSource source( { provided( "synthetic-master" ) } );
+
+   EXPECT_EQ( s.unlock( source ), US_Session::Result::Ok );
+   EXPECT_EQ( s.masterKey(), QString( "synthetic-master" ) );
+   EXPECT_TRUE( s.lock() );
+   EXPECT_FALSE( s.isUnlocked() );
 }
 
 class US_CredentialSourceTest : public QtTestBase
@@ -678,13 +767,15 @@ namespace
 class FieldStore : public US_Session::Store
 {
    public:
-      QString load() const override
+      bool load( QString& password, QString& ) const override
       {
-         return US_Global::decodePasswd( field );
+         password = US_Global::decodePasswd( field );
+         return true;
       }
-      void save( const QString& password ) override
+      bool save( const QString& password, QString& ) override
       {
          US_Global::encodePasswd( password, field );
+         return true;
       }
 
    private:
@@ -712,8 +803,20 @@ TEST_F( US_SessionTest, APasswordLongerThanTheCacheIsKeptWhole )
 
    ASSERT_EQ( s.unlock( source ), US_Session::Result::Ok );
    EXPECT_EQ( s.masterKey(), longPassword );
-   s.lock();
+   EXPECT_TRUE( s.lock() );
    EXPECT_FALSE( s.isUnlocked() );
+}
+
+TEST_F( US_SessionTest, IsolatedUnlockNeitherReadsNorChangesTheDesktop )
+{
+   store->value = "desktop";
+   US_Session s = session();
+   s.keepUnlockInProcess( US_Session::DesktopUnlock::Ignore );
+   EXPECT_FALSE( s.isUnlocked() );
+   ScriptedSource source( { provided( "synthetic-master" ) } );
+   ASSERT_EQ( US_Session::Result::Ok, s.unlock( source ) );
+   EXPECT_EQ( "synthetic-master", s.masterKey() );
+   EXPECT_EQ( "desktop", store->value );
 }
 
 TEST_F( US_SessionTest, InProcessUnlocksAreNotWrittenToTheSharedCache )
@@ -749,7 +852,8 @@ TEST_F( US_SessionTest, APasswordChangedByAnotherProcessReachesThisOne )
 
    // us_config in another process changes the password and caches the new one.
    US_Settings::set_UltraScanPW( QCryptographicHash::hash( QByteArray( "changed-master" ), QCryptographicHash::Sha1 ) );
-   field->save( "changed-master" );
+   QString error;
+   ASSERT_TRUE( field->save( "changed-master", error ) );
 
    EXPECT_EQ( s.masterKey(), QString( "changed-master" ) );
 }
@@ -761,7 +865,8 @@ TEST_F( US_SessionTest, ALockByAnotherProcessReachesThisOne )
    ScriptedSource             source( { provided( "synthetic-master" ) } );
    ASSERT_EQ( s.unlock( source ), US_Session::Result::Ok );
 
-   field->save( QString() );
+   QString error;
+   ASSERT_TRUE( field->save( QString(), error ) );
 
    EXPECT_FALSE( s.isUnlocked() );
 }
@@ -773,7 +878,7 @@ TEST_F( US_SessionTest, ALockHoldsInAnInProcessSessionThatUsedAnotherProcesssUnl
    s.keepUnlockInProcess();
    ASSERT_TRUE( s.isUnlocked() );
 
-   s.lock();
+   EXPECT_TRUE( s.lock() );
 
    EXPECT_FALSE( s.isUnlocked() );
    EXPECT_EQ( store->value, QString( "synthetic-master" ) ) << "the shared cache is not this process's to clear";

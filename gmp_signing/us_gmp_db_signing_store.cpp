@@ -127,6 +127,7 @@ US_GmpResult< T > failed( const US_DbUnitOfWork& w )
       case US_DbUnitOfWork::Failure::Busy: return fail< T >( US_GmpStoreStatus::Busy, w.error() );
       case US_DbUnitOfWork::Failure::Duplicate: return fail< T >( US_GmpStoreStatus::Duplicate, w.error() );
       case US_DbUnitOfWork::Failure::Unknown: return fail< T >( US_GmpStoreStatus::Unknown, w.error() );
+      case US_DbUnitOfWork::Failure::NotPermitted: return fail< T >( US_GmpStoreStatus::Refused, w.error(), "not_permitted" );
       default: return fail< T >( US_GmpStoreStatus::Failed, w.error() );
    }
 }
@@ -666,6 +667,26 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::reassignOnce( const US_Gm
    if ( eSignID == "0" )
    {
       return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "Every signature has been collected", "all_signed" );
+   }
+   US_GmpEsignStatus proposed;
+   US_GmpEsignStatus stored;
+   QString           parseError;
+   if ( !eSignID.isEmpty() )
+   {
+      if ( !w.read(
+              QString( "SELECT eSignStatusJson FROM autoflowGMPReportEsign WHERE ID = %1 FOR UPDATE" ).arg( eSignID ), 1, found ) )
+      {
+         return failed<US_GmpSignResult>( w );
+      }
+      if ( found.size() != 1 || !US_GmpEsignStatus::parse( found[0][0], stored, parseError ) )
+      {
+         return fail<US_GmpSignResult>( US_GmpStoreStatus::Failed, "Cannot read existing signatures" );
+      }
+   }
+   if ( !US_GmpEsignStatus::parse( r.eSignStatusJson, proposed, parseError ) || !stored.sameSignatures( proposed ) )
+   {
+      return fail<US_GmpSignResult>(
+         US_GmpStoreStatus::Refused, "Reassignment must preserve every signature", "signatures_changed" );
    }
    if ( eSignID.isEmpty() )
    {
@@ -1339,12 +1360,14 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::assignOnce( const US_GmpA
                                : refuse( "Every signature has been collected", "esign_complete" );
    }
    const QStringList record = found[ 0 ];
+   // Until the report is published no status is stored, and everyone listed has still to sign.
+   const bool        beforeReport = reportIDs.isEmpty() && record[5].trimmed().isEmpty();
    US_GmpEsignStatus status;
-   if ( !US_GmpEsignStatus::parse( record[ 5 ], status, error ) )
+   if ( !beforeReport && !US_GmpEsignStatus::parse( record[5], status, error ) )
    {
       return refuse( "The e-signature record's state cannot be read: " + error, "record_inconsistent" );
    }
-   if ( status.toSign().isEmpty() )
+   if ( !beforeReport && status.toSign().isEmpty() )
    {
       return refuse( "Every signature has been collected", "esign_complete" );
    }

@@ -1606,7 +1606,7 @@ qDebug() << "BGR:   jgrid_s" << jgrid_s << "jreps" << jreps;
 
    // Find the repetitions and k grid points that work best
    int kdiff       = 99999;
-   int kreps       = reps[ 0 ];
+   int kreps       = reps.isEmpty() ? min_reps : reps[0];
    int kgrid_k     = ngrid_k;
 
    for ( int ii = 0; ii < reps.count(); ii++ )

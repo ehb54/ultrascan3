@@ -734,8 +734,11 @@ void US_2dsa::view( void )
       QString auto_positioning = US_Settings::debug_value("auto_positioning");
       if ( global_positioning && !auto_positioning.isEmpty() && auto_positioning.toLower() == "true" )
       {
-         QPoint p = g.global_position();
-         te_results->move( p.x() + 30, p.y() + 30 );
+         QPoint p;
+         if ( US_Global::instance().position( p ).ok() )
+         {
+            te_results->move( p.x() + 30, p.y() + 30 );
+         }
       }
       te_results->e->setFont( QFont( US_GuiSettings::fontFamily(),
                                      US_GuiSettings::fontSize() ) );
@@ -2094,7 +2097,7 @@ void US_2dsa::write_report( QTextStream& ts )
 }
 
 // Write resids bitmap plot file
-void US_2dsa::write_bmap( const QString plotFile )
+void US_2dsa::write_bmap( const QString& plotFile )
 {
    // Generate the residuals array
    bool have_ri = ri_noise.count > 0;

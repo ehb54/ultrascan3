@@ -20,7 +20,7 @@
 # OPTIONS
 #   --hpc      Also install MPI (required for the HPC build profile)
 #   --pkg      Enable Linux packaging prerequisite handling for --pkg builds
-#   --dry-run  Print what would be installed without actually installing
+#   --dry-run  Print the packages and privileged commands without running them
 #   --help     Show this message and exit
 #
 # SUPPORTED PLATFORMS
@@ -28,10 +28,10 @@
 #   Ubuntu 22.04 LTS (Jammy)
 #   Ubuntu 24.04 LTS (Noble)  <-- primary GitHub Actions runner target
 #   Debian 12 (Bookworm)
-#   Rocky Linux 8
-#   AlmaLinux 8
-#   Oracle Linux 8
-#   RHEL 8
+#   Rocky Linux 8, 10
+#   AlmaLinux 8, 10
+#   Oracle Linux 8, 10
+#   RHEL 8, 10
 #
 # macOS is intentionally out of scope: Homebrew and Xcode are developer
 # choices that build.sh already handles (Xcode version switching, MPI hint).
@@ -83,6 +83,27 @@ if [ "$(id -u)" != "0" ]; then
   SUDO="sudo"
 fi
 
+# Every change to the system goes through run_privileged or write_system_file.
+# With --dry-run they print the change instead of making it, so the preview
+# follows the same decisions as the installation.
+run_privileged() {
+  if [ "$DRY_RUN" = true ]; then
+    log "  ${DEBIAN_FRONTEND:+DEBIAN_FRONTEND=$DEBIAN_FRONTEND }${SUDO:+$SUDO }$*"
+  else
+    ${SUDO:+$SUDO} "$@"
+  fi
+}
+
+# write_system_file PATH: write stdin to PATH.
+write_system_file() {
+  if [ "$DRY_RUN" = true ]; then
+    log "  write $1 with this content:"
+    sed 's/^/      /'
+  else
+    ${SUDO:+$SUDO} bash -c "cat > $1"
+  fi
+}
+
 # Detect CI mode or NONINTERACTIVE
 NON_INTERACTIVE=false
 if [ "${CI:-false}" = "true" ] || [ "${US3_BOOTSTRAP_NONINTERACTIVE:-false}" = "true" ]; then
@@ -125,8 +146,95 @@ On macOS, build.sh handles Xcode selection and brew-based MPI hints directly."
     ;;
 esac
 
+# Major release (8, 10, ...) for RHEL-family repo and package names.
+OS_MAJOR="${OS_VERSION_ID%%.*}"
+
+# EPEL release package. Rocky and AlmaLinux ship it as epel-release; Oracle
+# Linux names it per major release; RHEL has none and uses Fedora's
+# RPM, which install_fedora_epel verifies first.
+case "$OS_ID" in
+  ol)   EPEL_PKG="oracle-epel-release-el${OS_MAJOR}" ;;
+  rhel) EPEL_PKG="epel-release-latest-${OS_MAJOR}.noarch.rpm" ;;
+  *)    EPEL_PKG="epel-release" ;;
+esac
+
 log "Detected: ${OS_ID} ${OS_VERSION_ID} (${OS_CODENAME:-n/a}) [family: ${DISTRO_FAMILY}]"
 log ""
+
+# install_fedora_epel: download Fedora's epel-release RPM, check that it is
+# signed with the EPEL key for this release, and install it. dnf itself does not
+# check the signature of an RPM that does not come from a repository.
+# The key files are pinned by SHA-256. Their fingerprints are listed at
+# https://fedoraproject.org/security/:
+#   8:  94E279EB8D8F25B21810ADF121EA45AB2F86D6A1
+#   9:  FF8AD1344597106ECE813B918A3872BF3228467C
+#   10: 7D8D15CBFC4E62688591FB2633D98517E37ED158
+install_fedora_epel() {
+  local url="https://dl.fedoraproject.org/pub/epel" key="RPM-GPG-KEY-EPEL-${OS_MAJOR}" key_sha256 dir result
+  case "$OS_MAJOR" in
+    8)  key_sha256="cd1db21a863185127f2e3b264c97fb1c6c44c316385707999041ea475c110d1c" ;;
+    9)  key_sha256="fcf0eab4f05a1c0de6363ac4b707600a27a9d774e9b491059e59e6921b255a84" ;;
+    10) key_sha256="de390fc168eae5ab2852e9e93d34a0b9ddf05cf9ce90ee28d97de26a4b1f6b93" ;;
+    *)  die "No EPEL signing key is known for RHEL '${OS_MAJOR}'." ;;
+  esac
+
+  if rpm -q epel-release &>/dev/null; then
+    log "epel-release is already installed."
+    return 0
+  fi
+
+  if [ "$DRY_RUN" = true ]; then
+    log "  download ${url}/${EPEL_PKG} to a temporary directory"
+    log "  verify its signature with ${url}/${key} (sha256 ${key_sha256}); stop if it does not match"
+    run_privileged dnf install -y "<temporary directory>/${EPEL_PKG}"
+    return 0
+  fi
+
+  dir="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$dir'" EXIT
+  curl -fsSL --proto-redir '=https' --retry 3 -o "$dir/$key" "$url/$key" \
+    || die "Could not download the EPEL signing key: $url/$key"
+  curl -fsSL --proto-redir '=https' --retry 3 -o "$dir/$EPEL_PKG" "$url/$EPEL_PKG" \
+    || die "Could not download $url/$EPEL_PKG"
+  echo "$key_sha256  $dir/$key" | sha256sum --check --status \
+    || die "The EPEL signing key $url/$key is not the expected one. Nothing was installed."
+  # A keyring of its own, so that only this key is accepted and the system
+  # keyring stays as it is.
+  rpmkeys --dbpath "$dir/keyring" --import "$dir/$key" \
+    || die "Could not import the EPEL signing key."
+  # An unsigned RPM also passes --checksig, so require a signature in the output.
+  result="$(LC_ALL=C rpmkeys --dbpath "$dir/keyring" --checksig "$dir/$EPEL_PKG" 2>&1)" \
+    && [[ "$result" == *": digests signatures OK" ]] \
+    || die "$EPEL_PKG is not signed with the EPEL key. Nothing was installed. ($result)"
+  log "Verified the signature of $EPEL_PKG."
+  run_privileged dnf install -y "$dir/$EPEL_PKG"
+  rm -rf "$dir"
+  trap - EXIT
+}
+
+# CRB (CodeReady Builder) repository names, in the order they are tried:
+#   Rocky 8.6 and later, AlmaLinux 10:  crb
+#   Oracle Linux 8 / 10:                ol<major>_codeready_builder
+#   RHEL 8 / 10:                        codeready-builder-for-rhel-<major>-<arch>-rpms
+#   Rocky 8.5 and earlier:              powertools
+CRB_REPOS=(
+  crb
+  "ol${OS_MAJOR}_codeready_builder"
+  "codeready-builder-for-rhel-${OS_MAJOR}-$(uname -m)-rpms"
+  powertools
+)
+
+# True when python3 is older than the 3.10 that vcpkg's meson port needs. If
+# python3 is not installed yet, judge by the version the release ships: 3.6 on
+# 8, 3.9 on 9, 3.12 on 10.
+python3_too_old() {
+  if command -v python3 &>/dev/null; then
+    ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null
+  else
+    [ "${OS_MAJOR:-0}" -lt 10 ] 2>/dev/null
+  fi
+}
 
 # =============================================================================
 # PRECHECK: BASE TOOLS ALREADY ON PATH
@@ -157,10 +265,12 @@ log ""
 # code.  The logical groups (TOOLCHAIN, AUTOTOOLS, etc.) are identical across
 # families — only the package names differ.
 #
-# RHEL/Rocky/OL8 notes:
+# RHEL-family notes:
 #   - ninja-build, patchelf, nasm, autoconf-archive are in EPEL (enabled below).
-#   - On Oracle Linux 8, EPEL is enabled via oracle-epel-release-el8.
-#   - On Oracle Linux 8, CRB is named ol8_codeready_builder.
+#   - On Oracle Linux, EPEL is enabled via oracle-epel-release-el<major>.
+#   - On Oracle Linux, CRB is named ol<major>_codeready_builder.
+#   - RHEL has no epel-release package; Fedora's is downloaded and verified.
+#   - On RHEL, CRB is named codeready-builder-for-rhel-<major>-<arch>-rpms.
 #   - Many -devel packages live in the CRB/PowerTools repo (enabled below).
 #   - The RHEL xcb packages are split differently from Debian but cover the
 #     same XCB headers that vcpkg qtbase requires.
@@ -375,21 +485,25 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   # git: vcpkg clones itself and its ports from GitHub
   # pkgconf-pkg-config: provides pkg-config on RHEL 8 (pkg-config is an alias)
   # make: required by some vcpkg port build systems that fall back from ninja
+  #   RHEL 10 ships GCC 14 as the system compiler and has no gcc-toolset-13,
+  #   so the toolset is only requested on older releases.
   PKGS_TOOLCHAIN=(
     cmake
     ninja-build
     gcc
     gcc-c++
-    gcc-toolset-13
     make
     git
     pkgconf-pkg-config
   )
+  if [ "${OS_MAJOR:-0}" -lt 10 ] 2>/dev/null; then
+    PKGS_TOOLCHAIN+=(gcc-toolset-13)
+  fi
 
   # --- Autotools chain ------------------------------------------------------
   # Same logical role as on Debian. autoconf-archive is in EPEL on Rocky/RHEL
-  # and also in Oracle Linux EPEL (oracle-epel-release-el8); it is available
-  # on all supported EL8 variants once EPEL is enabled.
+  # and also in Oracle Linux EPEL (oracle-epel-release-el<major>); it is
+  # available on all supported variants once EPEL is enabled.
   # libtool-ltdl-devel: the RHEL equivalent of Debian's libltdl-dev —
   #   provides ltdl.h required by ports that call LT_LIB_DLLOAD in configure.ac
   PKGS_AUTOTOOLS=(
@@ -433,12 +547,17 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
   # perl-open: provides the 'open' pragma used by vcpkg port build-aux scripts
   #   (e.g. expand-selected-hashes in libxcrypt).  Not installed by default in
   #   the Rocky 8 container — its absence causes "Can't locate open.pm" failures.
+  # perl: the full Perl distribution with every core module.  RHEL 10 splits
+  #   even FindBin (used by the OpenSSL Configure script) into its own package,
+  #   so listing modules one by one keeps breaking; the explicit entries above
+  #   stay for older releases where they are not part of this set.
   PKGS_CODEGEN=(
     nasm
     gperf
     bison
     flex
     file
+    perl
     perl-IPC-Cmd
     perl-Time-Piece
     perl-open
@@ -463,8 +582,7 @@ elif [ "$DISTRO_FAMILY" = "rhel" ]; then
     python3
     python3-pip
   )
-  if ! command -v python3 >/dev/null 2>&1 || \
-     ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
+  if python3_too_old; then
     PKGS_PYTHON+=(python3.12 python3.12-pip)
   elif rpm -q python3.12 >/dev/null 2>&1; then
     PKGS_PYTHON+=(python3.12-pip)
@@ -614,31 +732,6 @@ if [ "$INSTALL_PKG" = true ]; then
 fi
 
 # =============================================================================
-# DRY-RUN MODE
-# =============================================================================
-if [ "$DRY_RUN" = true ]; then
-  log "Dry-run mode -- nothing will be installed."
-  log ""
-  log "Packages that would be installed:"
-  for pkg in "${ALL_PKGS[@]}"; do
-    echo "  $pkg"
-  done
-  log ""
-  if [ "$DISTRO_FAMILY" = "debian" ]; then
-    log "Commands that would run:"
-    log "  ${SUDO:+$SUDO }apt-get update -qq"
-    log "  ${SUDO:+$SUDO }apt-get install -y ${ALL_PKGS[*]}"
-  elif [ "$DISTRO_FAMILY" = "rhel" ]; then
-    log "Commands that would run:"
-    log "  ${SUDO:+$SUDO }dnf install -y epel-release"
-    log "  ${SUDO:+$SUDO }dnf config-manager --set-enabled crb  # or powertools on older Rocky 8"
-    log "  ${SUDO:+$SUDO }dnf install -y ${ALL_PKGS[*]}"
-    log "  update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 312"
-  fi
-  exit 0
-fi
-
-# =============================================================================
 # FILTER: ONLY INSTALL WHAT IS MISSING
 # =============================================================================
 # Use the correct package query tool for each distro family so that dev/header
@@ -680,10 +773,31 @@ for pkg in "${PKGS_TO_INSTALL[@]}"; do
 done
 log ""
 
+# will_exist PATH PACKAGE: true if PATH exists once the packages are installed.
+# A dry run installs nothing, so there it also counts packages on the list.
+will_exist() {
+  [ -e "$1" ] && return 0
+  [ "$DRY_RUN" = true ] && [[ " ${PKGS_TO_INSTALL[*]} " == *" $2 "* ]]
+}
+
+# True if python3 is too old once the packages are installed. On release 8,
+# installing the system Python 3.6 also takes over /usr/bin/python3, unless
+# another version was selected there by hand (alternatives in manual mode).
+# A dry run has to predict that.
+python3_too_old_after_install() {
+  python3_too_old && return 0
+  [ "$DRY_RUN" = true ] && [ "$OS_MAJOR" = 8 ] \
+    && [[ " ${PKGS_TO_INSTALL[*]} " == *" python3 "* ]] \
+    && [ "$(command -v python3)" = /usr/bin/python3 ] \
+    && ! LC_ALL=C update-alternatives --display python3 2>/dev/null | grep -q 'status is manual'
+}
+
 # =============================================================================
 # CONFIRMATION (interactive mode only)
 # =============================================================================
-if [ "$NON_INTERACTIVE" = false ]; then
+if [ "$DRY_RUN" = true ]; then
+  log "Dry-run mode -- nothing will be changed. Commands that would run:"
+elif [ "$NON_INTERACTIVE" = false ]; then
   read -rp "[bootstrap] Proceed with installation? [y/N] " answer
   if [[ ! "$answer" =~ ^[Yy]$ ]]; then
     log "Aborted. No packages were installed."
@@ -698,9 +812,9 @@ if [ "$DISTRO_FAMILY" = "debian" ]; then
 
   log "Updating apt package index..."
   if [ "$NON_INTERACTIVE" = true ]; then
-    DEBIAN_FRONTEND=noninteractive ${SUDO:+$SUDO} apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive run_privileged apt-get update -qq
   else
-    ${SUDO:+$SUDO} apt-get update -qq
+    run_privileged apt-get update -qq
   fi
 
   log "Installing packages..."
@@ -712,48 +826,47 @@ if [ "$DISTRO_FAMILY" = "debian" ]; then
   # name above, which never existed as an apt package on any Ubuntu/Debian
   # suite).
   if [ "$NON_INTERACTIVE" = true ]; then
-    DEBIAN_FRONTEND=noninteractive ${SUDO:+$SUDO} apt-get install -y \
+    DEBIAN_FRONTEND=noninteractive run_privileged apt-get install -y \
       --no-install-recommends \
       "${PKGS_TO_INSTALL[@]}" \
       || die "apt-get install failed for: ${PKGS_TO_INSTALL[*]} (check package names for this distro/release)"
   else
-    ${SUDO:+$SUDO} apt-get install -y "${PKGS_TO_INSTALL[@]}" \
+    run_privileged apt-get install -y "${PKGS_TO_INSTALL[@]}" \
       || die "apt-get install failed for: ${PKGS_TO_INSTALL[*]} (check package names for this distro/release)"
   fi
 
 elif [ "$DISTRO_FAMILY" = "rhel" ]; then
 
   # Enable EPEL — provides ninja-build, patchelf, nasm, autoconf-archive
-  # On Oracle Linux 8 the EPEL release package has a different name.
   log "Enabling EPEL repository..."
-  if [ "$OS_ID" = "ol" ]; then
-    ${SUDO:+$SUDO} dnf install -y oracle-epel-release-el8
+  if [ "$OS_ID" = "rhel" ]; then
+    install_fedora_epel
   else
-    ${SUDO:+$SUDO} dnf install -y epel-release
+    run_privileged dnf install -y "$EPEL_PKG"
   fi
 
   # Enable CRB (CodeReady Builder) — provides mesa-*-devel, xcb-util-*,
   # libxkbcommon-*-devel, harfbuzz-devel, wayland-*-devel, and others.
-  # Repo name varies by distro and version:
-  #   Rocky 8.5 and earlier:  powertools
-  #   Rocky 8.6 and later:    crb
-  #   Oracle Linux 8:         ol8_codeready_builder
-  # Try each name in turn; warn but continue if none succeed.
+  # Try each name in CRB_REPOS in turn; warn but continue if none succeed.
   log "Enabling CRB/PowerTools repository..."
   CRB_ENABLED=false
-  for crb_name in crb ol8_codeready_builder powertools; do
-    if ${SUDO:+$SUDO} dnf config-manager --set-enabled "$crb_name" 2>/dev/null; then
-      log "Enabled repo: $crb_name"
+  if [ "$DRY_RUN" = true ]; then
+    log "  (tried in this order until one succeeds)"
+  fi
+  for crb_name in "${CRB_REPOS[@]}"; do
+    if run_privileged dnf config-manager --set-enabled "$crb_name" 2>/dev/null; then
       CRB_ENABLED=true
+      [ "$DRY_RUN" = true ] && continue
+      log "Enabled repo: $crb_name"
       break
     fi
   done
   if [ "$CRB_ENABLED" = false ]; then
-    warn "Could not enable CRB/PowerTools/ol8_codeready_builder repo. Some packages may not be available."
+    warn "Could not enable the CRB/CodeReady Builder/PowerTools repo. Some packages may not be available."
   fi
 
   log "Installing packages..."
-  ${SUDO:+$SUDO} dnf install -y "${PKGS_TO_INSTALL[@]}"
+  run_privileged dnf install -y "${PKGS_TO_INSTALL[@]}"
 
 fi
 
@@ -765,21 +878,23 @@ fi
 # the enable script.  We write a profile.d snippet so that CC/CXX are set
 # for all subsequent shells and subprocesses, and also activate it for the
 # current shell session so build-toolchain.sh and build.sh pick it up immediately.
-if [ "$DISTRO_FAMILY" = "rhel" ] && [ -f /opt/rh/gcc-toolset-13/enable ]; then
+if [ "$DISTRO_FAMILY" = "rhel" ] && will_exist /opt/rh/gcc-toolset-13/enable gcc-toolset-13; then
   GCC13_PROFILE="/etc/profile.d/gcc-toolset-13.sh"
   if [ ! -f "$GCC13_PROFILE" ]; then
     log "Writing gcc-toolset-13 activation to ${GCC13_PROFILE}..."
-    ${SUDO:+$SUDO} bash -c "cat > ${GCC13_PROFILE}" <<'EOF'
+    write_system_file "$GCC13_PROFILE" <<'EOF'
 # Added by UltraScan3 bootstrap-linux.sh
 # Activates GCC 13 from gcc-toolset-13 for all shells on Rocky/RHEL 8.
 # Rocky 8's default GCC 8.5 cannot build Qt 6.12 (C++17 noexcept failures).
 source /opt/rh/gcc-toolset-13/enable
 EOF
   fi
-  # Activate for the current shell session
-  # shellcheck disable=SC1091
-  source /opt/rh/gcc-toolset-13/enable
-  log "GCC toolset 13 activated: $(g++ --version | head -1)"
+  if [ "$DRY_RUN" = false ]; then
+    # Activate for the current shell session
+    # shellcheck disable=SC1091
+    source /opt/rh/gcc-toolset-13/enable
+    log "GCC toolset 13 activated: $(g++ --version | head -1)"
+  fi
 fi
 
 # =============================================================================
@@ -794,12 +909,14 @@ fi
 # Only touch update-alternatives (which requires sudo) when the currently
 # active python3 is actually too old; otherwise this would re-run on every
 # invocation and prompt for sudo even when nothing needs to change.
-if [ "$DISTRO_FAMILY" = "rhel" ] && [ -x /usr/bin/python3.12 ]; then
-  if ! python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)' 2>/dev/null; then
+if [ "$DISTRO_FAMILY" = "rhel" ] && will_exist /usr/bin/python3.12 python3.12; then
+  if python3_too_old_after_install; then
     log "Registering python3.12 as the default python3 via update-alternatives..."
-    ${SUDO:+$SUDO} update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 100
-    ${SUDO:+$SUDO} update-alternatives --set python3 /usr/bin/python3.12
-    log "python3 now resolves to: $(python3 --version 2>&1) at $(command -v python3)"
+    run_privileged update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 100
+    run_privileged update-alternatives --set python3 /usr/bin/python3.12
+    if [ "$DRY_RUN" = false ]; then
+      log "python3 now resolves to: $(python3 --version 2>&1) at $(command -v python3)"
+    fi
   else
     log "python3 ($(python3 --version 2>&1)) already satisfies >= 3.10; skipping update-alternatives."
   fi
@@ -815,9 +932,9 @@ fi
 if [ "$DISTRO_FAMILY" = "rhel" ] && [ "$INSTALL_HPC" = true ]; then
   MPI_BIN="/usr/lib64/openmpi/bin"
   PROFILE_SNIPPET="/etc/profile.d/openmpi.sh"
-  if [ -d "$MPI_BIN" ] && [ ! -f "$PROFILE_SNIPPET" ]; then
+  if will_exist "$MPI_BIN" openmpi-devel && [ ! -f "$PROFILE_SNIPPET" ]; then
     log "Adding OpenMPI to PATH via ${PROFILE_SNIPPET}..."
-    ${SUDO:+$SUDO} bash -c "cat > ${PROFILE_SNIPPET}" <<'EOF'
+    write_system_file "$PROFILE_SNIPPET" <<'EOF'
 # Added by UltraScan3 bootstrap-linux.sh
 # Makes mpicxx/mpirun available without 'module load mpi'
 export PATH="/usr/lib64/openmpi/bin:$PATH"
@@ -826,11 +943,19 @@ EOF
     # Also export for the current shell session so the verification below works
     export PATH="${MPI_BIN}:$PATH"
     export LD_LIBRARY_PATH="/usr/lib64/openmpi/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    log "OpenMPI PATH configured. Future shells will pick this up automatically."
+    if [ "$DRY_RUN" = false ]; then
+      log "OpenMPI PATH configured. Future shells will pick this up automatically."
+    fi
   elif [ -d "$MPI_BIN" ]; then
     # Snippet already exists — ensure current shell can still find mpicxx
     export PATH="${MPI_BIN}:$PATH"
   fi
+fi
+
+if [ "$DRY_RUN" = true ]; then
+  log ""
+  log "Dry run complete. Nothing was changed."
+  exit 0
 fi
 
 # =============================================================================

@@ -443,3 +443,35 @@ TEST( US_SimOpticsTest, InterferenceStructureIsSharedByEverySpeedStep )
    EXPECT_EQ( structure, drawn );
    EXPECT_EQ( first.scanData[0].rvalues[100], second.scanData[0].rvalues[100] );
 }
+
+TEST( US_SimOpticsTest, WavelengthScanHandlesEmptyAndMismatchedAbsorbanceInputs )
+{
+   const US_SimOptics::WavelengthScan settings = smallScan();
+
+   // Empty xvalues / rvalues: interpolate() returns 0.0 absorbance -> sample equals reference.
+   US_DataIO::RawData                 emptyData;
+   emptyData.type[0] = 'R';
+   emptyData.type[1] = 'I';
+   emptyData.cell    = 1;
+   emptyData.channel = 'A';
+   US_DataIO::Scan emptyScan;
+   emptyScan.temperature = 20.0;
+   emptyScan.rpm         = 45000.0;
+   emptyScan.seconds     = 100.0;
+   emptyData.scanData << emptyScan;
+
+   US_DataIO::RawData sample;
+   US_DataIO::RawData reference;
+   US_SimOptics::toWavelengthScan( emptyData, quiet(), settings, {}, sample, reference );
+   ASSERT_EQ( sample.scanData.size(), 1 );
+   ASSERT_EQ( sample.xvalues.size(), 21 );
+   EXPECT_DOUBLE_EQ( sample.scanData[0].rvalues[10], reference.scanData[0].rvalues[10] );
+
+   // Mismatched xvalues vs rvalues size: interpolate() returns 0.0 safely without out-of-bounds access.
+   US_DataIO::RawData mismatched = emptyData;
+   mismatched.xvalues << 6.4 << 6.5 << 6.6;
+   mismatched.scanData[0].rvalues << 0.5;
+   US_SimOptics::toWavelengthScan( mismatched, quiet(), settings, {}, sample, reference );
+   ASSERT_EQ( sample.scanData.size(), 1 );
+   EXPECT_DOUBLE_EQ( sample.scanData[0].rvalues[10], reference.scanData[0].rvalues[10] );
+}

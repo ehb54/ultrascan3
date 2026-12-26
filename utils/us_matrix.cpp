@@ -737,6 +737,13 @@ ata_d_thr_t::ata_d_thr_t(int a_thread) : QThread() {
    work_done = 1;
    work_to_do_waiters = 0;
    work_done_waiters = 0;
+   columns            = 0;
+   c_start            = 0;
+   c_end              = 0;
+   product            = nullptr;
+   dataarray          = nullptr;
+   i                  = 0;
+   j                  = 0;
 }
 
 void ata_d_thr_t::ata_d_thr_setup(unsigned int a_columns,

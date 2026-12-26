@@ -88,31 +88,31 @@ class WorkerThreadPc : public QThread
 
       QMutex   mutex;        // mutex
 
-      long int maxrss;       // maximum rss memory used
+      long int                       maxrss = 0; // maximum rss memory used
 
-      double  str_y;         // start model y value
-      double  end_y;         // end   model y value
-      double  par1;          // task par1 value
-      double  par2;          // task par2 value
-      double  par3;          // task par3 value
+      double                         str_y = 0.0; // start model y value
+      double                         end_y = 0.0; // end   model y value
+      double                         par1  = 0.0; // task par1 value
+      double                         par2  = 0.0; // task par2 value
+      double                         par3  = 0.0; // task par3 value
 
       int     thrn;          // thread number (1,...)
-      int     taskx;         // grid refinement task index
+      int                            taskx = 0;     // grid refinement task index
       int     depth;         // depth index
-      int     iter;          // iteration index
-      int     menmcx;        // meniscus / monte carlo index
-      int     typeref;       // type of refinement (0=UGRID, ...)
-      int     nscans;        // number of scans in experiment
-      int     npoints;       // number of radius points in experiment
-      int     nsolutes;      // number of input solutes for this task
-      int     noisflag;      // noise flag (0-3 for NONE|TI|RI|BOTH)
+      int                            iter     = 0;  // iteration index
+      int                            menmcx   = 0;  // meniscus / monte carlo index
+      int                            typeref  = 0;  // type of refinement (0=UGRID, ...)
+      int                            nscans   = 0;  // number of scans in experiment
+      int                            npoints  = 0;  // number of radius points in experiment
+      int                            nsolutes = 0;  // number of input solutes for this task
+      int                            noisflag = 0;  // noise flag (0-3 for NONE|TI|RI|BOTH)
       int     dbg_level;     // debug flag
 
       bool    abort;         // should this thread be aborted?
 
-      US_DataIO::EditedData*  edata;       // experiment data (pointer)
-      US_DataIO::RawData      sdata;       // simulation data
-      US_DataIO::RawData      rdata;       // residuals
+      US_DataIO::EditedData*         edata = nullptr; // experiment data (pointer)
+      US_DataIO::RawData             sdata{};         // simulation data
+      US_DataIO::RawData             rdata{};         // residuals
       US_Model                model;       // output model
       US_Noise                ri_noise;    // computed radially-invariant noise
       US_Noise                ti_noise;    // computed time-invariant noise
@@ -123,13 +123,13 @@ class WorkerThreadPc : public QThread
       US_SolveSim::Simulation        sim_vals;  // simulation values
       US_SolveSim*                   solvesim;  // object for calc_residuals()
       std::shared_ptr<US_SimCache>   simcache;  // simulation cache (or none)
-      US_SolveSim::DataSet           dset_wk;   // local copy of data set
+      US_SolveSim::DataSet           dset_wk{}; // local copy of data set
 
       QVector< US_ZSolute >   solutes_i;   // solutes input
       QVector< US_ZSolute >   solutes_c;   // solutes computed
 
-      QVector< double >*      psv_nnls_a;  // pointer to saved nnls A matrix
-      QVector< double >*      psv_nnls_b;  // pointer to saved nnls B matrix
+      QVector<double>*               psv_nnls_a = nullptr; // pointer to saved nnls A matrix
+      QVector<double>*               psv_nnls_b = nullptr; // pointer to saved nnls B matrix
 };
 
 #endif

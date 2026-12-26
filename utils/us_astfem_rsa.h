@@ -110,27 +110,27 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
                               //!< on window or not
       bool simout_flag;       //!< Decides whether simulated data should be stored
                               //!< or cleared
-      bool is_zero;           //!< Set and tested for each solute point
+      bool                                    is_zero = false; //!< Set and tested for each solute point
       US_StiffBase stfb0;     //!< Structure used for numerical integration
                               //   on a quadrilateral
-      double density;         //!< Density of the buffer
-      double compressib;      //!< Compressibility of the buffer
-      double d_coeff[ 6 ];    //!< SD Adjust buffer density coefficients
-      double v_coeff[ 6 ];    //!< SD Adjust buffer viscosity coefficients
+      double                                  density    = 0.0; //!< Density of the buffer
+      double                                  compressib = 0.0; //!< Compressibility of the buffer
+      double                                  d_coeff[6]{};     //!< SD Adjust buffer density coefficients
+      double                                  v_coeff[6]{};     //!< SD Adjust buffer viscosity coefficients
 
       //! Keep track of time globally for w2t_integral calculation
-      double last_time;       //!< Time used for last scan or last speed zone
-      double w2t_integral;    //!< Keep track of w2t_integral value globally
-      double tot_conc;        //!< Total concentration in model
-      int    Nx;              //!< Number of points used in radial direction
+      double                                  last_time    = 0.0; //!< Time used for last scan or last speed zone
+      double                                  w2t_integral = 0.0; //!< Keep track of w2t_integral value globally
+      double                                  tot_conc     = 0.0; //!< Total concentration in model
+      int                                     Nx           = 0;   //!< Number of points used in radial direction
       int    dbg_level;       //!< Debug level
 
-      US_AstfemMath::AstFemParameters af_params;  //!< Parameters used for adaptive
-                                                  //!<  space time finite element solution
-      US_AstfemMath::MfemData         af_data;    //!< A data set comprised of scans from
-                                                  //!<   one sample taken at constant speed
+      US_AstfemMath::AstFemParameters         af_params{}; //!< Parameters used for adaptive
+                                                           //!<  space time finite element solution
+      US_AstfemMath::MfemData                 af_data{};   //!< A data set comprised of scans from
+                                                           //!<   one sample taken at constant speed
       US_AstfemMath::MfemInitial      af_c0 ;     //!< Initial concentration conditions
-      double*                         xA;         //<! x values array
+      double*                                 xA = nullptr; //<! x values array
       QVector< double >               x;          //<! Radii of grid points
 
       QVector< US_AstfemMath::ReactionGroup > rg; //<! Used for reacting system

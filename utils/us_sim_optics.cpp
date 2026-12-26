@@ -26,6 +26,10 @@ void resizeScans( US_DataIO::RawData& data, int points, double delta_r )
 // Linear interpolation on ascending xs, clamped at both ends.
 double interpolate( const QVector<double>& xs, const QVector<double>& ys, double x )
 {
+   if ( xs.isEmpty() || xs.size() != ys.size() )
+   {
+      return 0.0;
+   }
    if ( x <= xs.first() )
    {
       return ys.first();

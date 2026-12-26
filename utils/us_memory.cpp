@@ -85,10 +85,10 @@ long int US_Memory::rss_max( long int& rssmax )
 // Return the memory profile: used, available, total
 int US_Memory::memory_profile( int* pMemA, int* pMemT, int* pMemU )
 {
-   int memavail;
-   int memtotal;
-   int memused;
-   int memavpc;
+   int memavail = 0;
+   int memtotal = 0;
+   int memused  = 0;
+   int memavpc  = 0;
 #ifdef Q_OS_LINUX       // Unix: use free command
    QProcess qproc;
    qproc.start( "free", QStringList() << "-m" );
@@ -142,24 +142,36 @@ qDebug() << "  UsMEM:Mac:  totmem" << totbytes << "memtotal" << memtotal;
    const double mb_bytes = ( 1024. * 1024. );
    MEMORYSTATUSEX mstatx;
    mstatx.dwLength  = sizeof( mstatx );
-   GlobalMemoryStatusEx( &mstatx );
-   long memload     = (long)mstatx.dwMemoryLoad;
-   memtotal         = qRound( (double)mstatx.ullTotalPhys / mb_bytes );
-   memavail         = qRound( (double)mstatx.ullAvailPhys / mb_bytes );
-   memused          = memtotal - memavail;
-   memavpc          = qRound( memavail * 100.0 / memtotal );
-//qDebug() << "  UsMEM:Win:  mstatx.dwMemoryLoad" << mstatx.dwMemoryLoad;
-//qDebug() << "  UsMEM:Win:  mstatx.ullTotalPhys" << mstatx.ullTotalPhys;
-//qDebug() << "  UsMEM:Win:  mstatx.ullAvailPhys" << mstatx.ullAvailPhys;
-//qDebug() << "  UsMEM:Win:  gb_bytes" << gb_bytes;
-qDebug() << "  UsMEM:Win:  memload" << memload << "memavpc" << memavpc;
+   long memload     = 0;
+   if ( GlobalMemoryStatusEx( &mstatx ) )
+   {
+      memload  = (long) mstatx.dwMemoryLoad;
+      memtotal = qRound( (double) mstatx.ullTotalPhys / mb_bytes );
+      memavail = qRound( (double) mstatx.ullAvailPhys / mb_bytes );
+      memused  = memtotal - memavail;
+      memavpc  = ( memtotal > 0 ) ? qRound( memavail * 100.0 / memtotal ) : 0;
+   }
+   //qDebug() << "  UsMEM:Win:  mstatx.dwMemoryLoad" << mstatx.dwMemoryLoad;
+   //qDebug() << "  UsMEM:Win:  mstatx.ullTotalPhys" << mstatx.ullTotalPhys;
+   //qDebug() << "  UsMEM:Win:  mstatx.ullAvailPhys" << mstatx.ullAvailPhys;
+   //qDebug() << "  UsMEM:Win:  gb_bytes" << gb_bytes;
+   qDebug() << "  UsMEM:Win:  memload" << memload << "memavpc" << memavpc;
 #endif
-qDebug() << "  UsMEM: memtotal,avail,used" << memtotal << memavail << memused;
+   qDebug() << "  UsMEM: memtotal,avail,used" << memtotal << memavail << memused;
 
-   memavpc          = qRound( memavail * 100.0 / memtotal );
-   if ( pMemA != NULL )  *pMemA = memavail;
-   if ( pMemT != NULL )  *pMemT = memtotal;
-   if ( pMemU != NULL )  *pMemU = memused;
+   memavpc = ( memtotal > 0 ) ? qRound( memavail * 100.0 / memtotal ) : 0;
+   if ( pMemA != NULL )
+   {
+      *pMemA = memavail;
+   }
+   if ( pMemT != NULL )
+   {
+      *pMemT = memtotal;
+   }
+   if ( pMemU != NULL )
+   {
+      *pMemU = memused;
+   }
 
    return memavpc;
 }

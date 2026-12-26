@@ -1,4 +1,7 @@
 //! \file us.h
+#ifndef US_H
+#define US_H
+
 #if QT_VERSION > 0x050000
 #include <QtWidgets>
 #else
@@ -32,14 +35,14 @@ public:
   //! \brief Public function to update the user/investigator level
   void update_user_level( void );
 
-private:
-  US_Global  g;
+  private:
   QLabel*    bigframe;
   QLabel*    smallframe;
   QLabel*    splash_shadow;
   US_Help    showhelp;
   QDateTime  ln_time;                // Last notice-check time
-  
+  bool       placed_from_record = false; // Placed from the shared record's position
+
   void addMenu( int, const QString&, QMenu* );
   void splash ( void );
   void logo   ( int );
@@ -100,3 +103,4 @@ private:
   int  index;
 };
 
+#endif

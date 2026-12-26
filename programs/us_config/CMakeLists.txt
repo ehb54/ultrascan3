@@ -11,6 +11,7 @@ add_executable(us_config
     ${src_dir}/us_admin.cpp
     ${src_dir}/us_database.cpp
     ${src_dir}/us_config.cpp
+    ${src_dir}/us_calibration_history.cpp
     ${src_dir}/us_newxpnhost_db.cpp
 )
 

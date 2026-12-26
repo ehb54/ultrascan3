@@ -1,6 +1,7 @@
 #ifndef US_XPN_EXPORT_H
 #define US_XPN_EXPORT_H
 
+#include <QMessageBox>
 #include <QStringList>
 #include <QVector>
 
@@ -9,6 +10,25 @@ struct US_XpnExportResult
    int files = 0;
    QStringList errors;
 };
+
+// A completed run has no reload timer left to retry the export.
+template <typename Attempt, typename Retry, typename ReturnToManager>
+bool us_xpn_retry_export( Attempt attempt, Retry retry, ReturnToManager returnToManager )
+{
+   for ( ;; )
+   {
+      QString error;
+      if ( attempt( error ) )
+      {
+         return true;
+      }
+      if ( !retry( error ) )
+      {
+         returnToManager();
+         return false;
+      }
+   }
+}
 
 // Capture each optical system's errors before the next export resets them.
 template <typename Export>
@@ -22,6 +42,12 @@ US_XpnExportResult us_xpn_export_optics( const QVector<int>& optics, Export expo
       result.errors += current.errors;
    }
    return result;
+}
+
+// The overwrite warning offers Ok and Cancel; only Ok continues the export.
+inline bool us_xpn_overwrite_confirmed( int answer )
+{
+   return answer == QMessageBox::Ok;
 }
 
 #endif

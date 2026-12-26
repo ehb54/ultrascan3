@@ -87,6 +87,7 @@ HEADERS      = \
                us_table.h               \
                us_theme.h               \
                us_tmst_plot.h           \
+               us_dialog_controls.h     \
                us_widgets.h             \
                us_widgets_dialog.h      \
                us_gmp_progress.h

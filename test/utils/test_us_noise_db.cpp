@@ -103,6 +103,9 @@ class NoiseDb : public QtTestBase
       // Captures a status query whose leading arguments are expected.
       void expectWrite( const QStringList& head, QString& xml, int status )
       {
+         // A server without model_save_capabilities: the write falls back to the legacy procedures
+         EXPECT_CALL( db, resultQuery( args( { "model_save_capabilities" } ) ) );
+         EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::DBERROR ) );
          EXPECT_CALL( db, statusQuery( Matcher<const QStringList&>( _ ) ) )
             .WillOnce( Invoke(
                [head, &xml, status]( const QStringList& q )

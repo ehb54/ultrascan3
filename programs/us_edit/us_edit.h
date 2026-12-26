@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "us_extern.h"
+#include "us_gmp_edit_calc.h"
 #include "us_widgets.h"
 #include "us_help.h"
 #include "us_plot.h"
@@ -66,6 +67,8 @@ class US_Edit : public US_Widgets
                       // fill this widget (see manual_edit_auto()).
 
     QPointF      fixedPoint;
+
+    bool         manual_range_busy = false; // guards against re-entry while a typed data limit is applied
 
     enum
     {
@@ -453,6 +456,7 @@ class US_Edit : public US_Widgets
       int  create_autoflowAnalysis_record( IUS_DB2*, QString&,  QString& );
       void create_autoflowAnalysisStages_record( IUS_DB2*, int );
       QString compose_json( bool );
+      US_GmpEditCalc::Profile gmp_profile( void ) const;
 
       void delete_autoflow_record ( void );
 
@@ -520,6 +524,8 @@ class US_Edit : public US_Widgets
       void set_meniscus      ( void );
       void set_airGap        ( void );
       void set_dataRange     ( void );
+      void                    manual_data_start(); // Data Start field edited by the user
+      void                    manual_data_end();   // Top/Bottom (data end) field edited by the user
       void set_plateau       ( void );
       void set_linear_baseline_corr( void );
       void mouse             ( const QPointF& );
@@ -586,17 +592,15 @@ class US_Edit : public US_Widgets
       int  apply_edits       ( US_DataIO::EditValues parameters );
       int  lambdas_by_cell   ( int = -1 );
       double radius_indexed  ( const double );
-                             
+      void                    apply_manual_range( bool ); // validate/apply a typed Data Start (true) or Data End (false)
+
       QString      indent       ( int );
 
       QString      html_header  ( const QString, const QString );
-      QString      html_header_auto ( const QString, const QString, const int );
             
       QString      run_details  ( void );
-      QString      run_details_auto  ( int );
       
       QString      scan_info    ( void );
-      QString      scan_info_auto    ( int );
       
       QString      table_row    ( const QString, const QString );
       QString      table_row    ( const QString, const QString,

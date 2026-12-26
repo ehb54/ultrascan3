@@ -45,24 +45,24 @@ class US_UTIL_EXTERN US_Rotor
       class Instrument
       {
          public:
-         int       ID;        //!< The database ID of the instrument
-         QString   name;      //!< The name of the instrument
-         QString   serial;    //!< The serial number of the instrument
-         int       radialCalID;
-         QString   optimaHost;
-         int       optimaPort;
-         QString   optimaDBname;
-         QString   optimaDBusername;
-         QString   optimaDBpassw;
-         int       selected;
-         QString   os1;
-         QString   os2;
-         QString   os3;
+            int             ID = 0; //!< The database ID of the instrument
+            QString         name;   //!< The name of the instrument
+            QString         serial; //!< The serial number of the instrument
+            int             radialCalID = 0;
+            QString         optimaHost;
+            int             optimaPort = 0;
+            QString         optimaDBname;
+            QString         optimaDBusername;
+            QString         optimaDBpassw;
+            int             selected = 0;
+            QString         os1;
+            QString         os2;
+            QString         os3;
 
-         QString   radcalwvl;
-         QString   chromoab;
-	 
-         QList< Operator > operators;  //!< A list of people authorized to use the instrument
+            QString         radcalwvl;
+            QString         chromoab;
+
+            QList<Operator> operators; //!< A list of people authorized to use the instrument
       };
 
       //! \brief the Lab class describes a location where AUC hardware is used
@@ -185,9 +185,9 @@ class US_UTIL_EXTERN US_Rotor
          public:
          int     ID;           //!< The ID of this calibration
          QString GUID;         //!< The GUID of this calibration
-         int     rotorID;      //!< The ID of the rotor this calibration is associated with
+         int     rotorID = -1; //!< The ID of the rotor this calibration is associated with
          QString rotorGUID;    //!< The GUID of the rotor this calibration is associated with
-         int     calibrationExperimentID; //!< The ID of the experiment that contains the calibration data
+         int     calibrationExperimentID = -1; //!< The ID of the experiment that contains the calibration data
          QString calibrationExperimentGUID; //!< The GUID of the experiment that contains the calibration data
          double  coeff1;       //!< The first order coefficient for the second order polynomial
          double  coeff2;       //!< The second order coefficient for the second order polynomial
@@ -263,7 +263,7 @@ class US_UTIL_EXTERN US_Rotor
       AbstractRotor     currentAbstractRotor;   //!< Current abstractRotor structure
       Rotor             currentRotor;           //!< Current rotor structure
       RotorCalibration  currentCalibration;     //!< Current calibration structure
-      int               labID;                  //!< ID of the current lab
+      int               labID = -1;             //!< ID of the current lab
 
       /*! \brief A function to read information about all labs from DB
 

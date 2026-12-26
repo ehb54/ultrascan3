@@ -17,6 +17,7 @@ US_ModelRecord::US_ModelRecord( void )
    end_y      = 0.0;
    par1       = 0.0;
    par2       = 0.0;
+   par3       = 0.0;
    variance   = 9999.9;
    rmsd       = 9999.9;
    xmin       = 0.0;

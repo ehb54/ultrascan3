@@ -94,7 +94,11 @@ class ScriptedConnection
                {
                   sent << "CALL " + call.value( 0 );
                   errno_ = failures.value( call.value( 0 ), 0 );
-                  return errno_ == 0 ? IUS_DB2::OK : IUS_DB2::DBERROR;
+                  if ( statuses.contains( call.value( 0 ) ) )
+                  {
+                     return statuses.value( call.value( 0 ) );
+                  }
+                  return errno_ == 0 ? int( IUS_DB2::OK ) : int( IUS_DB2::DBERROR );
                } ) );
          ON_CALL( db, writeBlobToDB( _, _, _ ) )
             .WillByDefault( Invoke(
@@ -116,6 +120,7 @@ class ScriptedConnection
       QStringList                       sent;
       QMap<QString, int>                failures; //!< text in a statement, or a procedure name -> server error
       QMap<QString, QList<QStringList>> rowsFor;
+      QMap<QString, int>                statuses; //!< procedure name -> status it returns
       int                               commitErrno = 0;
 
    private:
@@ -262,6 +267,14 @@ TEST( US_DbUnitOfWork, FailuresAreClassified )
       ASSERT_TRUE( w.begin() );
       EXPECT_FALSE( w.setReceipt( "{}" ) );
       EXPECT_EQ( w.failure(), US_DbUnitOfWork::Failure::Failed );
+   }
+   {
+      ScriptedConnection c;
+      c.statuses["allowed_proc"] = IUS_DB2::NOTPERMITTED;
+      US_DbUnitOfWork w( c.db, operation() );
+      ASSERT_TRUE( w.begin() );
+      EXPECT_FALSE( w.call( { "allowed_proc" } ) );
+      EXPECT_EQ( w.failure(), US_DbUnitOfWork::Failure::NotPermitted );
    }
    {
       ScriptedConnection c;

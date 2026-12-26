@@ -18,28 +18,26 @@ US_Widgets::US_Widgets( bool set_position, QWidget* w, Qt::WindowFlags f ) : QFr
   // is a no-op once it has been done for the current configuration.
   US_Theme::apply();
 
-  if ( ! g.isValid() )
-  {
-    // Do something for invalid global memory
-   qDebug( "us_win: invalid global memory" );
-  }
-  QPoint poit = g.global_position();
+  global_positioning = false;
 #ifndef Q_OS_WIN
+  // Only placing the window needs the shared record.
   QString auto_positioning = US_Settings::debug_value("auto_positioning");
-  if ( !auto_positioning.isEmpty() && auto_positioning.toLower() == "true" )
+  if ( set_position && auto_positioning.toLower() == "true" )
   {
-     global_positioning = set_position;
+     QPoint                p;
+     const US_GlobalStatus status = US_Global::instance().movePosition( QPoint( 30, 30 ), &p );
+     if ( status.ok() )
+     {
+        global_positioning = true;
+        move( p );
+     }
+     else
+     {
+        qDebug().noquote() << "The system places this window:" << status.message();
+     }
   }
-  else
-  {
-     global_positioning = false;
-  }
-  if ( global_positioning && !auto_positioning.isEmpty() && auto_positioning.toLower() == "true" )
-  {
-    QPoint p = g.global_position();
-    g.set_global_position( p + QPoint( 30, 30 ) );
-    move( p );
-  }
+#else
+  Q_UNUSED( set_position )
 #endif
 
   vlgray = US_GuiSettings::readonlyColor();
@@ -52,15 +50,11 @@ US_Widgets::US_Widgets( bool set_position, QWidget* w, Qt::WindowFlags f ) : QFr
 
 US_Widgets::~US_Widgets()
 {
-   QPoint poit = g.global_position();
-#ifndef Q_OS_WIN
-   QString auto_positioning = US_Settings::debug_value("auto_positioning");
-   if ( global_positioning && !auto_positioning.isEmpty() && auto_positioning.toLower() == "true" )
+   if ( global_positioning )
    {
-      QPoint p = g.global_position();
-      g.set_global_position( p - QPoint( 30, 30 ) );
+      // Positioning is optional; a failure leaves the next window 30 pixels further on.
+      (void) US_Global::instance().movePosition( QPoint( -30, -30 ) );
    }
-#endif
 }
 
 // label

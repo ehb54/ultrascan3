@@ -41,30 +41,31 @@
 #ifndef NO_DB
 namespace
 {
-// Every connection talks utf8mb4, whatever the client library or server default.
+// Every connection talks utf8mb4, whatever the client library or server
+// default. The login handshake asks for utf8 (utf8mb3): a MySQL 8 client asks
+// for utf8mb4 by a collation number MariaDB servers do not know, and the server
+// would then read the user name, and every later statement, as latin1. Account
+// names are utf8mb3 on the server, and passwords are compared as bytes, so
+// utf8 is enough for logging in; useUtf8mb4 then switches the open connection.
 MYSQL* initUtf8mb4()
 {
    MYSQL* conn = mysql_init( nullptr );
    if ( conn )
    {
-      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8mb4" );
+      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8" );
    }
    return conn;
 }
 
-// Statements are sent as UTF-8 and results are read as UTF-8, so the
-// connection says so rather than taking the server's default, which some
-// servers apply whatever the client asked for in the handshake.  The server
-// converts to each column's own character set: text a latin1 column cannot
-// hold is refused there instead of being changed on the way.
-bool useUtf8mb4( MYSQL* handle, QString& error )
+// Sets utf8mb4 on an open connection, with either client library and server.
+bool useUtf8mb4( MYSQL* conn, QString& error )
 {
-   if ( mysql_set_character_set( handle, "utf8mb4" ) != 0 )
+   if ( mysql_set_character_set( conn, "utf8mb4" ) == 0 )
    {
-      error = QString( "Connect open error: cannot use utf8mb4: " ) + mysql_error( handle );
-      return false;
+      return true;
    }
-   return true;
+   error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
+   return false;
 }
 } // namespace
 #endif
@@ -86,7 +87,8 @@ extern "C" __attribute__( ( visibility( "default" ) ) ) char* mariadb_auth_dialo
 // One job at a time, from one thread; the connection is published only after its login succeeds.
 #ifndef NO_DB
 static MYSQL* sharedDb = nullptr;
-static QMutex sharedLock;
+static QMutex  sharedLock;
+static QString sharedReached; // the installation sharedDb is connected to
 static bool   sharedWanted() { return qEnvironmentVariableIsSet( "US3_DB_SHARED_SNAPSHOT" ); }
 
 void US_DB2::endSharedSnapshot()
@@ -174,6 +176,16 @@ static void noteRead( const QString& call, int status, int rows, const QString& 
    }
 }
 
+#ifndef NO_DB
+namespace
+{
+QString installationName( const QString& host, const QString& dbname )
+{
+   return host.simplified().toLower() + "/" + dbname.simplified();
+}
+} // namespace
+#endif
+
 US_DB2::US_DB2()
 {
 #ifndef NO_DB
@@ -235,6 +247,11 @@ QString US_DB2::lastError() {
 
 int US_DB2::lastErrno() {
     return db_errno;
+}
+
+IUS_DB2::Failure US_DB2::lastFailure()
+{
+   return Failure{ db_errno, lastServerErrno(), error };
 }
 
 int US_DB2::lastServerErrno()
@@ -384,153 +401,65 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       return false;
    }
 
-   QString user     = defaultDB.at( 1 );
-   QString dbname   = defaultDB.at( 2 );
-   QString host     = defaultDB.at( 3 );
-   QString cipher   = defaultDB.at( 4 );
-   QString iv       = defaultDB.at( 5 );  // Initialization vector
+   const QString password = US_Crypto::decrypt( defaultDB.at( 4 ), masterPW, defaultDB.at( 5 ) );
+   const QString own      = US_Crypto::decrypt( defaultDB.at( 7 ), masterPW, defaultDB.at( 8 ) );
 
-   QString password = US_Crypto::decrypt( cipher, masterPW, iv );
-   QMutexLocker sharedGuard( sharedWanted() ? &sharedLock : nullptr );
-   const bool reuse = sharedWanted() && sharedDb != nullptr;
-   if ( reuse )
+   return connectProfile( defaultDB, password, own, err );
+}
+
+bool US_DB2::connectProfile( const QStringList& profile,
+                             const QString&     databasePassword,
+                             const QString&     personPassword,
+                             QString&           err )
+{
+   if ( profile.size() < 10 )
    {
-      mysql_close( db );
-      db        = sharedDb;
-      connected = true;
+      err = "US_DB2 error: DB not configured";
    }
-   const bool config_status = reuse ? true : configure_ssl( err );
-   if ( ! config_status ) {
-      db_errno = NOT_CONNECTED;
-      error = QString( "Connect open error:\n" ) + err;
-      err = error;
-      return false;
-   }
-   if ( ! reuse ) try
+   else if ( connectAuthenticated(
+                profile.at( 3 ), profile.at( 2 ), profile.at( 1 ), databasePassword, profile.at( 9 ), personPassword, err ) )
    {
-      // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
-      //   multiple result sets from a single stored procedure. It is required
-      //   for any stored procedure that returns result sets.
-      QString uhost  = host.section( ":", 0, 0 ).simplified();
-      int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
-
-      connected = mysql_real_connect( db,
-                                      uhost.toUtf8().constData(),
-                                      user.toUtf8().constData(),
-                                      password.toUtf8().constData(),
-                                      dbname.toUtf8().constData(),
-                                      uport,
-                                      NULL,
-                                      CLIENT_MULTI_STATEMENTS );
-   }
-
-   catch ( std::exception &e )
-   {
-      db_errno = NOT_CONNECTED;
-      error = e.what();
-      err = "US_DB2: uncaught exception " + error;
-      return false;
-   }
-
-   db_errno = OK;
-   error = "";
-   inTransaction        = false;
-   rolledBackByDeadlock = false;
-
-   if ( ! connected )
-   {
-      db_errno = NOT_CONNECTED;
-      error = QString( "Connect open error: " ) + mysql_error( db );
-      err = error;
-      return false;
-   }
-
-   if ( !useUtf8mb4( db, error ) )
-   {
-      mysql_close( db );
-      db        = mysql_init( nullptr );
-      connected = false;
-      db_errno  = NOT_CONNECTED;
-      err       = error;
-      return false;
-   }
-
-   if ( ! reuse && sharedWanted() )
-   {
-      // The worker's reads must not record a login, and must not hold a row lock that blocks one.
-      // Any failure to establish the snapshot aborts the connection.
-      const char* setup[] = { "SET @US3_NO_LOGIN_UPDATE = 1",
-                              "SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ",
-                              qgetenv( "US3_DB_SHARED_SNAPSHOT" ) == "ro" ? "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"
-                                                                          : "START TRANSACTION WITH CONSISTENT SNAPSHOT" };
-      for ( const char* statement : setup )
+      // See if email was changed in the database; a worker does not write the host's settings
+      if ( !sharedWanted() && email != profile.at( 6 ) )
       {
-         if ( mysql_query( db, statement ) != 0 )
+         QList<QStringList> dbinfo = US_Settings::databases();
+
+         for ( int i = 0; i < dbinfo.size(); i++ )
          {
-            db_errno = NOT_CONNECTED;
-            error     = QString( "Snapshot setup failed: " ) + QString( statement ) + ": " + mysql_error( db );
-            err       = error;
-            connected = false;
-            return false;
+            QStringList info = dbinfo.at( i );
+
+            if ( info.at( 9 ) == guid ) // Found it
+            {
+               info.replace( 6, email );
+               US_Settings::set_defaultDB( info ); // Update the current DB
+               dbinfo.replace( i, info );
+               break;
+            }
          }
+
+         US_Settings::set_databases( dbinfo ); // Update the full DB list
       }
+      return true;
    }
 
-   email  = defaultDB.at( 6 );  // Save for later
-
-   // DB Internal PW
-   cipher = defaultDB.at( 7 );
-   iv     = defaultDB.at( 8 );
-   userPW = US_Crypto::decrypt( cipher, masterPW, iv );
-   guid   = defaultDB.at( 9 );
-
-   // validate_user takes (guid, email, password), so the password goes in the
-   // first caller-argument slot and the empty email in the password slot.
-   QString q = composeQuery( "CALL", QStringList() << "validate_user" << userPW, guid, QString() );
-
-   this->query( q );
-
-   if ( db_errno != OK )
+   // Keep the server's refusal status so callers can tell it from an outage.
+   if ( db_errno == OK )
    {
-      // The server refused the login, so there is no connection to use
-      connected = false;
-      err       = error;
-      return false;
+      db_errno = NOT_CONNECTED;
    }
-
-   // The shared connection is published only once its login has succeeded
-   if ( ! reuse && sharedWanted() )
-   {
-      sharedDb = db;
-   }
-   
-   next();  // Setup for calling routine to just use value()
-
-   // See if email was changed in the database; a worker does not write the host's settings
-   if ( ! sharedWanted() && email != this->value( 1 ).toString() )
-   {
-      QList< QStringList > dbinfo = US_Settings::databases();
-
-      for ( int i = 0; i < dbinfo.size(); i++ )
-      {
-         QStringList info = dbinfo.at( i );
-         
-         if ( info.at( 9 ) == guid )  // Found it
-         {
-            email = this->value( 1 ).toString();
-            info.replace( 6, email );
-            US_Settings::set_defaultDB( info );  // Update the current DB 
-            dbinfo.replace( i, info );
-            break;
-         }
-      }
-
-      US_Settings::set_databases( dbinfo );  // Update the full DB list
-   }
-
-   return connected;
+   error = "US_DB2 error: could not connect\n" + err;
+   return false;
 }
 #endif
+
+bool US_DB2::loginRejected() const
+{
+#ifdef NO_DB
+   return false;
+#else
+   return connectionError == ER_ACCESS_DENIED_ERROR;
+#endif
+}
 
 #ifdef NO_DB
 bool US_DB2::connect( const QString&, const QString&, const QString&,
@@ -541,15 +470,20 @@ bool US_DB2::connect(
         const QString& user,  const QString& password, 
         QString& err )
 {
-  if ( connected ) return true;
+   connectionError = 0;
+   if ( connected )
+   {
+      return true;
+   }
 
-  const bool config_status = configure_ssl( err );
-  if ( ! config_status ) {
-     db_errno = NOT_CONNECTED;
-     error = QString( "Connect open error:\n" ) + err;
-     err = error;
-     return false;
-  }
+   const bool config_status = configure_ssl( err );
+   if ( !config_status )
+   {
+      db_errno = NOT_CONNECTED;
+      error    = QString( "Connect open error:\n" ) + err;
+      err      = error;
+      return false;
+   }
    try
    {
       // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
@@ -583,6 +517,7 @@ bool US_DB2::connect(
    if ( ! connected )
    {
       db_errno = NOT_CONNECTED;
+      connectionError = mysql_errno( db );
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
       return false;
@@ -591,18 +526,26 @@ bool US_DB2::connect(
    if ( !useUtf8mb4( db, error ) )
    {
       mysql_close( db );
-      db        = mysql_init( nullptr );
+      db        = initUtf8mb4();
       connected = false;
       db_errno  = NOT_CONNECTED;
       err       = error;
       return false;
    }
 
-  return connected;
+   reached = installationName( host, dbname );
+
+   return connected;
 }
 #endif
 
 #ifdef NO_DB
+bool US_DB2::connectProfile( const QStringList&, const QString&, const QString&, QString& err )
+{
+   err = "Database support is disabled";
+   return false;
+}
+
 bool US_DB2::connectAuthenticated( const QString&,
                                    const QString&,
                                    const QString&,
@@ -615,6 +558,27 @@ bool US_DB2::connectAuthenticated( const QString&,
    return false;
 }
 #else
+// The worker's reads must not record a login, and must not hold a row lock that blocks one.
+// Any failure to establish the snapshot aborts the connection.
+bool US_DB2::startSharedSnapshot( QString& err )
+{
+   const char* setup[] = { "SET @US3_NO_LOGIN_UPDATE = 1", "SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+                           qgetenv( "US3_DB_SHARED_SNAPSHOT" ) == "ro" ? "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"
+                                                                       : "START TRANSACTION WITH CONSISTENT SNAPSHOT" };
+   for ( const char* statement : setup )
+   {
+      if ( mysql_query( db, statement ) != 0 )
+      {
+         db_errno  = NOT_CONNECTED;
+         error     = QString( "Snapshot setup failed: " ) + statement + ": " + mysql_error( db );
+         err       = error;
+         connected = false;
+         return false;
+      }
+   }
+   return true;
+}
+
 bool US_DB2::connectAuthenticated( const QString& host,
                                    const QString& dbname,
                                    const QString& user,
@@ -623,7 +587,33 @@ bool US_DB2::connectAuthenticated( const QString& host,
                                    const QString& personPassword,
                                    QString&       err )
 {
-   if ( !connect( host, dbname, user, password, err ) )
+   const bool   shared = !connected && sharedWanted();
+   QMutexLocker shared_guard( shared ? &sharedLock : nullptr );
+   const bool   reuse = shared && sharedDb != nullptr;
+
+   if ( reuse )
+   {
+      if ( sharedReached != installationName( host, dbname ) )
+      {
+         db_errno = NOT_CONNECTED;
+         error    = "The worker session is open on another database";
+         err      = error;
+         return false;
+      }
+      if ( db != sharedDb )
+      {
+         mysql_close( db );
+      }
+      db                   = sharedDb;
+      connected            = true;
+      connectionError      = 0;
+      db_errno             = OK;
+      error                = "";
+      inTransaction        = false;
+      rolledBackByDeadlock = false;
+      reached              = sharedReached;
+   }
+   else if ( !connect( host, dbname, user, password, err ) || ( shared && !startSharedSnapshot( err ) ) )
    {
       return false;
    }
@@ -640,6 +630,13 @@ bool US_DB2::connectAuthenticated( const QString& host,
       connected = false;
       err       = error;
       return false;
+   }
+
+   // The shared connection is published only once its login has succeeded
+   if ( shared && !reuse )
+   {
+      sharedDb      = db;
+      sharedReached = reached;
    }
 
    // Leave the row where the profile connect leaves it, so callers that read
@@ -1104,6 +1101,102 @@ int US_DB2::statusQuery( const QStringList& arguments )
    return statusQuery( composed );
 }
 
+#ifdef NO_DB
+int US_DB2::statusQueryRow( const QStringList&, QStringList& firstRow )
+{
+   firstRow.clear();
+   return 0;
+}
+#else
+// One result row as strings, NULL as empty
+static QStringList rowStrings( MYSQL_ROW row, unsigned int ncols )
+{
+   QStringList cols;
+   for ( unsigned int ii = 0; ii < ncols; ii++ )
+   {
+      cols << ( row[ii] != NULL ? QString::fromUtf8( row[ii] ) : QString() );
+   }
+   return cols;
+}
+
+int US_DB2::statusQueryRow( const QStringList& arguments, QStringList& firstRow )
+{
+   firstRow.clear();
+
+   const QString composed = buildQuery( arguments );
+   if ( composed.isEmpty() )
+   {
+      return refuseArguments( arguments );
+   }
+
+   db_errno = DBERROR;
+   this->rawQuery( composed );
+
+   if ( mysql_errno( db ) != 0 )
+   {
+      return db_errno;
+   }
+
+   if ( result )
+   {
+      row = mysql_fetch_row( result );
+      if ( row != NULL )
+      {
+         firstRow = rowStrings( row, mysql_num_fields( result ) );
+         db_errno = atoi( row[0] );
+      }
+      mysql_free_result( result );
+      result = NULL;
+   }
+
+   if ( db_errno != 0 )
+   {
+      this->rawQuery( "SELECT last_error()" );
+      if ( result )
+      {
+         row   = mysql_fetch_row( result );
+         error = ( row != NULL && row[0] != NULL ) ? row[0] : "";
+         mysql_free_result( result );
+         result = NULL;
+      }
+   }
+
+   return db_errno;
+}
+#endif
+
+#ifdef NO_DB
+int US_DB2::statusQueryRows( const QStringList&, QStringList& firstRow, QList<QStringList>& rows )
+{
+   firstRow.clear();
+   rows.clear();
+   return 0;
+}
+#else
+int US_DB2::statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows )
+{
+   rows.clear();
+   int stat = statusQueryRow( arguments, firstRow );
+
+   if ( stat == 0 && mysql_next_result( db ) == 0 )
+   {
+      result = mysql_store_result( db );
+      if ( result )
+      {
+         const unsigned int ncols = mysql_num_fields( result );
+         while ( ( row = mysql_fetch_row( result ) ) != NULL )
+         {
+            rows << rowStrings( row, ncols );
+         }
+         mysql_free_result( result );
+         result = NULL;
+      }
+   }
+
+   return stat;
+}
+#endif
+
 int US_DB2::functionQuery( const QStringList& arguments )
 {
    const QString composed = buildQuerySelect( arguments );
@@ -1281,6 +1374,31 @@ void US_DB2::query( const QStringList& arguments )
 #endif
 }
 
+#ifdef NO_DB
+void US_DB2::resultQuery( const QStringList& ) {}
+#else
+void US_DB2::resultQuery( const QStringList& arguments )
+{
+   const QString composed = buildQuery( arguments );
+   if ( composed.isEmpty() )
+   {
+      refuseArguments( arguments );
+      return;
+   }
+
+   db_errno = DBERROR;
+   rawQuery( composed );
+
+   if ( mysql_errno( db ) != 0 )
+   {
+      return;
+   }
+
+   db_errno = OK;
+   error    = "";
+}
+#endif
+
 QString US_DB2::escapeLiteral( QString value )
 {
    // Backslash first:  escaping the quotes first would then double the
@@ -1320,7 +1438,7 @@ QString US_DB2::composeQuery( const QString& keyword, const QStringList& argumen
 
    for ( int i = 1; i < arguments.size(); i++ )
    {
-      newquery += ", '" + escapeLiteral( arguments[i] ) + "'";
+      newquery += isNullArgument( arguments[i] ) ? QString( ", NULL" ) : ", '" + escapeLiteral( arguments[i] ) + "'";
    }
 
    newquery += ")";
@@ -1351,6 +1469,20 @@ bool US_DB2::next( void )
    }
 
    return false;
+}
+#endif
+
+#ifdef NO_DB
+QByteArray US_DB2::bytesValue( unsigned ){ return QByteArray(); }
+#else
+QByteArray US_DB2::bytesValue( unsigned index )
+{
+   if ( !row || !result || index >= mysql_num_fields( result ) || !row[index] )
+   {
+      return QByteArray();
+   }
+   const unsigned long* lengths = mysql_fetch_lengths( result );
+   return lengths ? QByteArray( row[index], static_cast<int>( lengths[index] ) ) : QByteArray( row[index] );
 }
 #endif
 
@@ -1450,18 +1582,6 @@ int US_DB2::writeBlobToDB( const QString& filename,
    queryPtr += checksum.size();
    strcpy( queryPtr, "')\0" );
 
-   /*
-   QByteArray sqlQuery2( escaped_length 
-                       + queryPart1.size()
-                       + checksum.size() + 7, '\0' );
-   sqlQuery2 = queryPart1.toUtf8()
-             + blobData_escaped + "', '"
-             + checksum + "')\0";
-
-   ulong checkSize = escaped_length + queryPart1.size() + checksum.size() + 7;
-   qDebug() << ( ( sqlQuery == sqlQuery2 ) ? "check equal" : "check not equal" );
-   qDebug() << "check2 " << memcmp( sqlQuery.data(), sqlQuery2.data(), checkSize );
-*/
 
    // We can't use rawQuery() since it takes a QString
    drainResults();
