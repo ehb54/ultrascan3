@@ -17,6 +17,7 @@ struct US_ReporterHistoricalOptions
       bool    keep_work     = false;   //!< Keep the scratch directory under output_dir
       bool    capture       = false;   //!< Capture a live run's custom report input instead
       bool    publish       = false;   //!< Publish a live standard run's report for its owner instead
+      QString target;                  //!< With publish, the database the caller means: NAME@HOSTNAME:PORT as the server reports them
 };
 
 //! \brief Runs the reporter's own report stage on one completed run and

@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "us_db2.h"
+#include "us_db_provider.h"
 #include "us_gmp_report_document.h"
 #include "us_defines.h"
 #include "us_report_results.h"
@@ -65,12 +66,13 @@ QString usage()
 {
    return "Usage: us_reporter_historical --autoflow-id ID --investigator-id ID --output-dir DIR [--keep-work]\n"
           "       us_reporter_historical --capture --autoflow-id ID [--investigator-id ID] --output-dir DIR [--keep-work]\n"
-          "       us_reporter_historical --publish --autoflow-id ID --output-dir DIR [--keep-work]\n"
+          "       us_reporter_historical --publish --autoflow-id ID --target NAME@HOSTNAME:PORT --output-dir DIR [--keep-work]\n"
           "       us_reporter_historical --version\n"
           "Generates the historical report of one completed run from its autoflowHistory ID, or with --capture\n"
           "captures the report input (bundle/, bundle.tar, results.json) of a live run at its report stage that\n"
           "awaits custom report input, or with --publish generates and publishes the standard report of a live\n"
-          "VELOCITY run at its report stage for the run's owner.\n"
+          "VELOCITY run at its report stage for the run's owner. --target is DATABASE(), @@hostname and @@port of\n"
+          "the database that holds the run; the program stops when its own settings select another.\n"
           "The database password comes from US_MASTER_PASSWORD. Only --publish writes to the database, once.\n"
           "Prints one JSON object on standard output; the exit status is 0 only if the outputs were produced with no failure.";
 }
@@ -135,12 +137,17 @@ int US_ReporterHistorical::parse( const QStringList& args, US_ReporterHistorical
       {
          options.publish = true;
       }
-      else if ( ( arg == "--autoflow-id" || arg == "--investigator-id" || arg == "--output-dir" ) && ii + 1 < args.size() )
+      else if ( ( arg == "--autoflow-id" || arg == "--investigator-id" || arg == "--output-dir" || arg == "--target" ) && ii + 1 < args.size() )
       {
          const QString value = args[++ii];
          if ( arg == "--output-dir" )
          {
             options.output_dir = value;
+            continue;
+         }
+         if ( arg == "--target" )
+         {
+            options.target = value;
             continue;
          }
          bool      ok = false;
@@ -167,6 +174,11 @@ int US_ReporterHistorical::parse( const QStringList& args, US_ReporterHistorical
    if ( ( options.capture || options.publish ) && ( options.autoflow_id == 0 || options.output_dir.isEmpty() ) )
    {
       message = QString( options.capture ? "--capture" : "--publish" ) + " needs --autoflow-id and --output-dir\n" + usage();
+      return 2;
+   }
+   if ( options.publish == options.target.isEmpty() )
+   {
+      message = "--publish needs --target, and no other mode takes it\n" + usage();
       return 2;
    }
    if ( options.publish && options.investigator_id > 0 )
@@ -343,8 +355,33 @@ int US_ReporterHistorical::run( const US_ReporterHistoricalOptions& options, QJs
          reporter->enable_historical();
       }
 
-      QMap<QString, QString> details = reporter->read_autoflow_record( options.autoflow_id );
-      if ( !reporter->historical_failed() )
+      // The same run ID can exist in another instance's database, so the caller's is checked before the run is read.
+      // The reporter exists by now, so a dialog of the connection is recorded and closed.
+      if ( options.publish )
+      {
+         const auto db = US_DBProvider::open();
+         QString    selected;
+         if ( db->lastErrno() == US_DB2::OK )
+         {
+            db->rawQuery( "SELECT CONCAT( DATABASE(), '@', @@hostname, ':', @@port )" );
+            selected = db->next() ? db->value( 0 ).toString() : QString();
+         }
+         if ( selected.isEmpty() )
+         {
+            failures.append( QJsonObject{ { "kind", "database" }, { "detail", db->lastError() } } );
+         }
+         else if ( selected != options.target )
+         {
+            failures.append( QJsonObject{ { "kind", "wrong_database" }, { "expected", options.target }, { "selected", selected } } );
+         }
+      }
+
+      QMap<QString, QString> details;
+      if ( failures.isEmpty() )
+      {
+         details = reporter->read_autoflow_record( options.autoflow_id );
+      }
+      if ( failures.isEmpty() && !reporter->historical_failed() )
       {
          if ( details.value( "protocolName" ).isEmpty() )
          {

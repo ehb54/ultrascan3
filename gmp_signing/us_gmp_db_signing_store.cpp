@@ -852,7 +852,8 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::publishOnce( const US_Gmp
 
    // The run moves to E-SIGNATURES from REPORT; one already there stays.
    // The run row comes next in the lock order, before the report rows.
-   if ( !w.lock( US_DbUnitOfWork::Lock::Run, QString( "SELECT status FROM autoflow WHERE ID = %1 FOR UPDATE" ).arg( run ), 1, found ) )
+   if ( !w.lock( US_DbUnitOfWork::Lock::Run,
+                 QString( "SELECT status, COALESCE( failedID, 0 ) FROM autoflow WHERE ID = %1 FOR UPDATE" ).arg( run ), 2, found ) )
    {
       return failed< US_GmpSignResult >( w );
    }
@@ -861,6 +862,12 @@ US_GmpResult< US_GmpSignResult > US_GmpDbSigningStore::publishOnce( const US_Gmp
       return fail< US_GmpSignResult >( US_GmpStoreStatus::Failed, "The run is not in progress", "run_missing" );
    }
    const QString runStatus = found[ 0 ][ 0 ];
+   // Someone may have marked the run failed while its report was generated.
+   if ( found[ 0 ][ 1 ] != "0" )
+   {
+      return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The run is marked failed; no report is published for it",
+                                       "run_failed" );
+   }
    if ( runStatus != "REPORT" && runStatus != "E-SIGNATURES" )
    {
       return fail< US_GmpSignResult >( US_GmpStoreStatus::Refused, "The run is at " + runStatus + ", not ready for its report",

@@ -1227,6 +1227,21 @@ TEST_F( US_GmpReportPublish, RunStatusDecidesWhetherTheReportIsWritten )
    EXPECT_EQ( admin.one( QString( "SELECT status FROM autoflowHistory WHERE ID = %1" ).arg( kRun ) ), "E-SIGNATURES" );
 }
 
+// A run marked failed while its report was generated keeps its stage and gets no report until it is unmarked.
+TEST_F( US_GmpReportPublish, FailedRunIsRefused )
+{
+   seedReport();
+   admin.exec( QString( "UPDATE autoflow SET failedID = 77 WHERE ID = %1" ).arg( kRun ) );
+   US_GmpDbSigningStore                 store( connector(), kClient, 5 );
+   const US_GmpResult<US_GmpSignResult> r = store.publish( publication( kPublishOp ) );
+   EXPECT_EQ( r.status, US_GmpStoreStatus::Refused );
+   EXPECT_EQ( r.reason, QString( "run_failed" ) );
+   expectUnpublished();
+
+   admin.exec( QString( "UPDATE autoflow SET failedID = 0 WHERE ID = %1" ).arg( kRun ) );
+   EXPECT_EQ( store.publish( publication( kPublishOp ) ).status, US_GmpStoreStatus::Ok );
+}
+
 TEST_F( US_GmpReportPublish, TakenReportingStageIsRefused )
 {
    seedReport();
