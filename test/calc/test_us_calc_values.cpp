@@ -120,7 +120,7 @@ TEST( UsCalcCoefficientValues, MissingVbarBecomesTypical )
 
 TEST( UsCalcCoefficientValues, OneCoefficientIsNotAPair )
 {
-   for ( double Component::* only : { &Component::s, &Component::D, &Component::mw, &Component::f, &Component::f_f0 } )
+   for ( double Component::*only : { &Component::s, &Component::D, &Component::mw, &Component::f, &Component::f_f0 } )
    {
       Component c;
       c.vbar20 = 0.72;
@@ -128,7 +128,7 @@ TEST( UsCalcCoefficientValues, OneCoefficientIsNotAPair )
       EXPECT_FALSE( calc_coefficients( c ) );
    }
    // No shape is more compact than a sphere.
-   for ( double Component::* first : { &Component::D, &Component::f } )
+   for ( double Component::*first : { &Component::D, &Component::f } )
    {
       Component c;
       c.vbar20 = 0.72;
