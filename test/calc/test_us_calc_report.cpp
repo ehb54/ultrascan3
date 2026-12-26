@@ -349,7 +349,7 @@ TEST( UsCalcReplicateGroup, NegativeAndEmptyMembers )
    EXPECT_EQ( empty.mean_fraction_percent, 0.0 );
    EXPECT_EQ( empty.sd_range_concentration, 0.0 );
    EXPECT_EQ( empty.sd_fraction_percent, 0.0 );
-   EXPECT_FALSE( empty.passed ); // 0 is outside 26 +/- 10 % of 26
+   EXPECT_FALSE( empty.passed ); // 0 is outside 26 +/- 10 points
 
    ReplicateItem zero_target  = ref;
    zero_target.target_percent = 0.0;
@@ -395,7 +395,7 @@ TEST( UsCalcReplicateGroup, ShowSd )
 
 // 3e.  The mean passes within the tolerance of the target in percentage
 // points, as a single triple does, not in percent of the target.
-TEST( UsCalcReplicateGroup, RelativeTolerance )
+TEST( UsCalcReplicateGroup, PercentagePointTolerance )
 {
    const ReplicateItem ref         = replicate_item( -1.0, -1.0 );
    const double        lower       = 26.0 * ( 1.0 - 10.0 / 100.0 );
