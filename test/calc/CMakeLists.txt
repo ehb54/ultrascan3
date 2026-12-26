@@ -20,6 +20,7 @@ add_executable(test_us_calc
         test_us_calc_rules.cpp
         test_us_calc_units.cpp
         test_us_calc_validation.cpp
+        test_us_calc_values.cpp
         test_us_calc_version.cpp
         )
 target_link_libraries(test_us_calc PRIVATE ${US_CALC_LINK_TARGET} gtest gtest_main)
