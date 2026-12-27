@@ -904,6 +904,31 @@ TEST_F( XpnExportLoadedAucTest, ATimeStateCopiedWithoutItsDefinitionsIsNotKept )
    }
 }
 
+// A file name without a triple falls back to the data's triple, which
+// another loaded file can already have.
+TEST_F( XpnExportLoadedAucTest, ASecondDatasetWithTheSameFileNameIsRefused )
+{
+   const QString name = "xpn-run.RI.1.A.280.auc";
+   data << aucData( 1, 'A', 280.0, 1, "original" ) << aucData( 1, 'A', 280.0, 1, "backup" );
+   ASSERT_TRUE( xpn.load_auc( data, { "/data/imports/xpn-run/" + name, "/data/imports/xpn-run/xpn-run.RI.1.A.280_old.auc" } ) );
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      QDir( runDir() ).removeRecursively();
+
+      // One .auc file and the two time state files
+      EXPECT_EQ( exportWith( automated ), 3 );
+
+      const QStringList errors = xpn.export_errors();
+      ASSERT_EQ( errors.size(), 1 );
+      EXPECT_TRUE( errors[0].startsWith( name + ": " ) ) << qPrintable( errors[0] );
+      US_DataIO::RawData reread;
+      ASSERT_EQ( US_DataIO::readRawData( runDir() + name, reread ), US_DataIO::OK );
+      EXPECT_EQ( reread.description, QString( "original" ) );
+   }
+}
+
 // System Status rows describe the database run they were read with.
 TEST_F( XpnExportLoadedAucTest, ALoadOrAClearDropsTheStatusRowsOfTheRunBefore )
 {

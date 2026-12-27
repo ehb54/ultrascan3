@@ -2625,6 +2625,12 @@ int US_XpnData::export_auc( QVector< US_DataIO::RawData >& allData )
       QString             fname     = names[ii];
       QString fpath     = cur_dir + fname;
 
+      if ( names.indexOf( fname ) < ii )
+      { // Another dataset was already written under this name
+         exp_errors << tr( "%1: more than one dataset has this file name" ).arg( fname );
+         continue;
+      }
+
       int wstat         = US_DataIO::writeRawData( fpath, *rdata );
 
       if ( wstat != US_DataIO::OK )
@@ -3051,6 +3057,12 @@ int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& t
       US_DataIO::RawData* rdata = &allData[ ii ];
       QString             fname     = names[ii];
       QString fpath     = cur_dir + fname;
+
+      if ( names.indexOf( fname ) < ii )
+      { // Another dataset was already written under this name
+         exp_errors << tr( "%1: more than one dataset has this file name" ).arg( fname );
+         continue;
+      }
 
       int wstat         = US_DataIO::writeRawData( fpath, *rdata );
 
