@@ -511,7 +511,7 @@ TEST_F( UsConvertLegacyTest, ConvertsInterferenceWithTheSpacingFromItsDescriptio
 TEST_F( UsConvertLegacyTest, DerivesTheInterferenceSpacingWhenTheDescriptionHasNone )
 {
    // With no number in the description the spacing is the full range over
-   // the point count: 0.006 cm / 3 = 0.002 cm.
+   // the number of intervals: 0.006 cm / 3 = 0.002 cm.
    write( "00001.IP1",
           scanText( "Interference data", "P 1 20.0 50000 3000 7.5E+10 660 1", "5.900 1.5\n5.902 2.5\n5.904 3.25\n5.906 4.0\n" ) );
 
@@ -527,8 +527,8 @@ TEST_F( UsConvertLegacyTest, DerivesTheInterferenceSpacingWhenTheDescriptionHasN
 
 TEST_F( UsConvertLegacyTest, DerivesTheInterferenceSpacingWhenTheDescriptionIsOneWord )
 {
-   // Readings 0.003 cm apart: the spacing is the range over the point
-   // count, 0.009 cm / 3 = 0.003 cm.
+   // Readings 0.003 cm apart: the spacing is the range over the number of
+   // intervals, 0.009 cm / 3 = 0.003 cm.
    write( "00001.IP1",
           scanText( "Interference", "P 1 20.0 50000 3000 7.5E+10 660 1", "5.900 1.5\n5.903 2.5\n5.906 3.25\n5.909 4.0\n" ) );
 

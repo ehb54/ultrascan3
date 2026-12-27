@@ -153,7 +153,7 @@ class US_BufferAuthLiveTest : public QObject
       void init()
       {
          session.reset( new US_SessionOverride( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
-         QVERIFY( US_Session::instance().storeMasterPassword( master ) );
+         US_Session::instance().storeMasterPassword( master );
          notifier.reset( new RecordingNotifier );
          US_Notify::setNotifierForTests( notifier );
          setLevel( alice_guid, 2 );
@@ -227,7 +227,7 @@ class US_BufferAuthLiveTest : public QObject
 
          // A session the server refuses signs the person out; signing in
          // again is refused at login.
-         QVERIFY( US_Session::instance().storeMasterPassword( master ) );
+         US_Session::instance().storeMasterPassword( master );
          auto       db    = US_Session::instance().openDatabase();
          const auto actor = US_Session::instance().resolveActor( *db );
          qInfo() << "  provider says:" << actor.message();

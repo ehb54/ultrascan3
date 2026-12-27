@@ -1,7 +1,6 @@
 //! \file us_master_password_provider.cpp
 #include "us_master_password_provider.h"
 
-#include <QDebug>
 #include <QObject>
 
 #ifndef NO_DB
@@ -85,6 +84,12 @@ bool US_MasterPasswordProvider::read( Secret which, const QStringList& profile, 
 #else
    const int at = which == Secret::Database ? 4 : 7;
    value        = US_Crypto::decrypt( profile.at( at ), master, profile.at( at + 1 ) );
+   // A saved password that does not decrypt is not sent as an empty one.
+   if ( value.isEmpty() && !profile.at( at ).isEmpty() )
+   {
+      error = QObject::tr( "The saved password cannot be read with this master password." );
+      return false;
+   }
    return true;
 #endif
 }
@@ -165,8 +170,5 @@ bool US_MasterPasswordProvider::adoptSessionSecret( const QStringList&, const QS
 
 void US_MasterPasswordProvider::forgetSessionSecret( const QStringList& )
 {
-   if ( !const_cast<US_Session&>( current() ).lock() )
-   {
-      qWarning() << "The master password could not be forgotten:" << current().storageError();
-   }
+   const_cast<US_Session&>( current() ).lock();
 }

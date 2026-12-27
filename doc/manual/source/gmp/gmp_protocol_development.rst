@@ -198,7 +198,7 @@ A new protocol name and GMP e-signer roles must be assigned before the 'Submit t
 .. image:: ../_static/images/protocol_development/protocol_development_21.png 
     :align: center
 
-The 'OK' button prompts the 'GMP Run Submitter Form', allowing the user to add a comment and prompting them for their master password for authentication.
+The 'OK' button prompts the 'GMP Run Submitter Form', allowing the user to add a comment and prompting them for their password for authentication (see :ref:`sign-off password <sign-off-password>`).
 
 .. image:: ../_static/images/protocol_development/protocol_development_22.png 
     :align: center
@@ -218,7 +218,7 @@ Clicking **OK** displays the converted absorbance data following the automated r
 .. image:: ../_static/images/protocol_development/protocol_development_25.png 
     :align: center
     
-The **Save** button prompts the **GMP Run IMPORT Form**, allowing the user to add a comment and prompting them for their master password for authentication.
+The **Save** button prompts the **GMP Run IMPORT Form**, allowing the user to add a comment and prompting them for their password for authentication (see :ref:`sign-off password <sign-off-password>`).
 
 .. image:: ../_static/images/protocol_development/protocol_development_26.png 
     :align: center
@@ -233,7 +233,7 @@ The editing window presents the user with the data edited in accordance with 'Da
 .. image:: ../_static/images/protocol_development/protocol_development_28.png
     :align: center
     
-The **Save Edit Profiles** button prompts the **GMP Run EDIT Form**, allowing the user to add a comment and prompting them for their master password for authentication.
+The **Save Edit Profiles** button prompts the **GMP Run EDIT Form**, allowing the user to add a comment and prompting them for their password for authentication (see :ref:`sign-off password <sign-off-password>`).
 
 .. image:: ../_static/images/protocol_development/protocol_development_29.png
     :align: center

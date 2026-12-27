@@ -56,6 +56,26 @@ QString          expiredMessage()
 {
    return QObject::tr( "Your session has expired. Sign in again." );
 }
+
+// Whether a saved profile has this server, database, login, email and person.
+bool isSaved( const QStringList& profile )
+{
+   QList<QStringList> records = US_Settings::databases();
+   records << US_Settings::defaultDB();
+   for ( const QStringList& record : records )
+   {
+      bool same = record.size() >= 10 && profile.size() >= 10;
+      for ( int field : { 1, 2, 3, 6, 9 } )
+      {
+         same = same && record.value( field ) == profile.value( field );
+      }
+      if ( same )
+      {
+         return true;
+      }
+   }
+   return false;
+}
 } // namespace
 
 US_SessionTokenProvider::US_SessionTokenProvider( QSharedPointer<US_PasswordProvider> credentials,
@@ -113,24 +133,81 @@ bool US_SessionTokenProvider::signInTo( const QStringList& profile, IUS_Prompt& 
       IUS_TokenStore::Entry entry;
       QString               error;
       load( ownerOf( profile ), entry, error );
+      sign_in_failed = false;
       // Another program's session, with what this one needs to use it.
-      if ( !entry.isEmpty() && credentials->adoptSessionSecret( profile, entry.secret ) )
+      // On a server without sessions the entry holds the secret and no token.
+      if ( ( !entry.isEmpty() || !entry.secret.isEmpty() ) && credentials->adoptSessionSecret( profile, entry.secret ) )
       {
+         // Remembered, so a sign-out elsewhere is noticed even if this program never connects.
+         if ( entry.isEmpty() )
+         {
+            shared_without_session = true;
+         }
+         else
+         {
+            last_token = entry.token;
+         }
+         signed_profile = profile;
          return true;
       }
-      // The session this program used has ended: ask, not sign in unseen.
-      if ( !entry.isEmpty() || !last_token.isEmpty() )
+      // The sign-in this program used has ended: ask, not sign in unseen.
+      if ( !entry.isEmpty() || !last_token.isEmpty() || ( shared_without_session && entry.secret.isEmpty() ) )
       {
+         shared_without_session = false;
          ended( profile, entry.token );
       }
    }
-   if ( !credentials->signInTo( profile, prompt ) )
-   {
-      return false;
-   }
+   const bool   signed_in = credentials->signInTo( profile, prompt );
    QMutexLocker locked( &mutex );
-   last_token.clear();
-   return true;
+   sign_in_failed = !signed_in;
+   if ( signed_in )
+   {
+      last_token.clear();
+      signed_profile = profile;
+   }
+   return signed_in;
+}
+
+bool US_SessionTokenProvider::signInForSetup( const QStringList& profile, IUS_Prompt& prompt )
+{
+   // Only a server account's test needs the password this program no longer holds.
+   if ( !credentials->logsInAsPerson() )
+   {
+      return signInTo( profile, prompt );
+   }
+   {
+      QMutexLocker          locked( &mutex );
+      IUS_TokenStore::Entry entry;
+      QString               error;
+      setup_session.clear();
+      sign_in_failed = false;
+      // The session proves a saved profile only; an edited one is tested with the password.
+      if ( isSaved( profile ) && !profile.value( 9 ).isEmpty() )
+      {
+         load( ownerOf( profile ), entry, error );
+         if ( !entry.isEmpty() && credentials->adoptSessionSecret( profile, entry.secret ) )
+         {
+            setup_session = ownerOf( profile );
+            return true;
+         }
+      }
+   }
+   const bool   signed_in = credentials->signInTo( profile, prompt );
+   QMutexLocker locked( &mutex );
+   sign_in_failed = !signed_in;
+   return signed_in;
+}
+
+QString US_SessionTokenProvider::signInProblem()
+{
+   {
+      QMutexLocker locked( &mutex );
+      if ( !sign_in_failed )
+      {
+         return {};
+      }
+   }
+   return credentials->signInProblem();
 }
 
 bool US_SessionTokenProvider::testProfile( const QStringList& profile,
@@ -139,7 +216,48 @@ bool US_SessionTokenProvider::testProfile( const QStringList& profile,
                                            QString&           guid,
                                            QString&           error )
 {
-   return credentials->testProfile( profile, database, person, guid, error );
+   QMutexLocker locked( &mutex );
+   if ( setup_session.isEmpty() || setup_session != ownerOf( profile ) || !isSaved( profile ) )
+   {
+      locked.unlock();
+      return credentials->testProfile( profile, database, person, guid, error );
+   }
+   // Signed in through the session other programs share: the test connects with it.
+   guid.clear();
+   IUS_TokenStore::Entry entry;
+   load( ownerOf( profile ), entry, error );
+   bool    refused = false;
+   QString why;
+   auto    db = held_connection( profile, entry.token, &refused, &why );
+   if ( !db )
+   {
+      if ( entry.isEmpty() || refused )
+      {
+         // Ended meanwhile: the next test asks for the password.
+         setup_session.clear();
+         ended( profile, entry.token );
+         error = expiredMessage();
+      }
+      else
+      {
+         error = why;
+      }
+      return false;
+   }
+   db->query( QStringList( "get_user_info" ) );
+   if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+   {
+      error = db->lastError();
+      return false;
+   }
+   // get_user_info: ID, firstName, lastName, phone, email, userLevel
+   if ( db->value( 4 ).toString().compare( profile.value( 6 ), Qt::CaseInsensitive ) != 0 )
+   {
+      error = QObject::tr( "The email address is not the one of the signed-in account." );
+      return false;
+   }
+   guid = profile.value( 9 );
+   return true;
 }
 
 QString US_SessionTokenProvider::currentToken() const
@@ -155,27 +273,49 @@ QString US_SessionTokenProvider::currentToken() const
    return entry.token;
 }
 
-std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QStringList& profile, const QString& token, bool* refused )
+std::unique_ptr<IUS_DB2> US_SessionTokenProvider::tokenConnection( const QStringList& login,
+                                                                   const QString&     password,
+                                                                   const QString&     token,
+                                                                   QString&           error,
+                                                                   bool&              refused )
+{
+   std::unique_ptr<US_DB2> db( new US_DB2 );
+   if ( !db->connectProfile( login, password, token, error ) )
+   {
+      refused = db->lastErrno() == IUS_DB2::BADPASS;
+      return nullptr;
+   }
+   return std::unique_ptr<IUS_DB2>( db.release() );
+}
+
+std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QStringList& profile,
+                                                                   const QString&     token,
+                                                                   bool*              refused,
+                                                                   QString*           why )
 {
    QString user;
    QString password;
    QString error;
-   if ( token.isEmpty() || !credentials->sessionLogin( profile, user, password, error ) )
+   bool                     rejected = false;
+   std::unique_ptr<IUS_DB2> db;
+   if ( !token.isEmpty() && credentials->sessionLogin( profile, user, password, error ) )
    {
-      return nullptr;
+      QStringList login = profile;
+      login[1]          = user;
+      db                = tokenConnection( login, password, token, error, rejected );
    }
-   QStringList login = profile;
-   login[1]          = user;
-   std::unique_ptr<US_DB2> db( new US_DB2 );
-   if ( !db->connectProfile( login, password, token, error ) )
+   if ( !db )
    {
       if ( refused )
       {
-         *refused = db->lastErrno() == IUS_DB2::BADPASS;
+         *refused = rejected;
       }
-      return nullptr;
+      if ( why )
+      {
+         *why = error;
+      }
    }
-   return std::unique_ptr<IUS_DB2>( db.release() );
+   return db;
 }
 
 qint64 US_SessionTokenProvider::seconds_left( IUS_DB2& db, const QStringList& profile, const QString& token )
@@ -195,6 +335,11 @@ qint64 US_SessionTokenProvider::seconds_left( IUS_DB2& db, const QStringList& pr
 
 std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& profile )
 {
+   // The historical report's read-only connection must write nothing, and a session is a written row.
+   if ( qEnvironmentVariableIsSet( "US3_DB_SHARED_SNAPSHOT" ) && !credentials->logsInAsPerson() )
+   {
+      return credentials->connect( profile );
+   }
    if ( profile.size() < 10 )
    {
       // Says the database is not configured, without asking.
@@ -226,7 +371,13 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
          using_sessions         = false;
          without_sessions       = owner;
          shared_without_session = true;
-         return credentials->connect( profile );
+         auto db                = credentials->connect( profile );
+         // A sign-in made after the secret changed replaces the entry no other program can use.
+         if ( db->lastErrno() == IUS_DB2::OK && credentials->sessionSecret( profile ) != entry.secret )
+         {
+            share_without_session( profile );
+         }
+         return db;
       }
       store().clear( owner, QString(), error );
    }
@@ -466,7 +617,10 @@ void US_SessionTokenProvider::renew()
 bool US_SessionTokenProvider::signOut()
 {
    QMutexLocker      locked( &mutex );
-   const QStringList profile = connected_profile.isEmpty() ? US_Settings::defaultDB() : connected_profile;
+   // The database this program used or signed in to, not one made the default since.
+   const QStringList profile = !connected_profile.isEmpty() ? connected_profile
+                               : !signed_profile.isEmpty()  ? signed_profile
+                                                            : US_Settings::defaultDB();
    renewing                  = false;
    bool finished             = true;
    if ( profile.size() >= 10 )
@@ -489,6 +643,21 @@ bool US_SessionTokenProvider::signOut()
    last_token.clear();
    shared_without_session = false;
    return credentials->signOut() && finished;
+}
+
+bool US_SessionTokenProvider::release()
+{
+   {
+      // The session and its shared entry stay for the person's other programs.
+      QMutexLocker locked( &mutex );
+      renewing               = false;
+      shared_without_session = false;
+      last_token.clear();
+      setup_session.clear();
+      signed_profile.clear();
+      connected_profile.clear();
+   }
+   return credentials->release();
 }
 
 QString US_SessionTokenProvider::signingLabel() const

@@ -12,6 +12,7 @@
 #include "ius_authorization_provider.h"
 #include "ius_db_provider.h"
 #include "ius_security_provider.h"
+#include "ius_token_store.h"
 #include "us_credential_source.h"
 #include "us_extern.h"
 
@@ -37,47 +38,42 @@ class US_UTIL_EXTERN US_Session
       //! \brief The result of an unlock or a confirmation.
       enum class Result
       {
-         Ok,            //!< Unlocked, or the candidate matched
-         NotSet,        //!< No master password has been set
-         Wrong,         //!< Every candidate was wrong
-         Cancelled,     //!< The person declined to enter one
-         Unavailable,   //!< No source could supply a candidate
-         UnknownFormat, //!< The stored hash was saved by a newer version, in a format this one cannot check
-         StorageFailed  //!< The store could not be read or written; storageError() says why
+         Ok,           //!< Unlocked, or the candidate matched
+         NotSet,       //!< No master password has been set
+         Wrong,        //!< Every candidate was wrong
+         Cancelled,    //!< The person declined to enter one
+         Unavailable,  //!< No source could supply a candidate
+         UnknownFormat //!< The stored hash was saved by a newer version, in a format this one cannot check
       };
 
-      //! \brief Where the accepted password is kept.
-      //! Both members return false, with a sentence in error, when the store
-      //! cannot be used; a successful load of nothing gives an empty password.
+      //! \brief Where the accepted password is kept; empty when there is none.
       class Store
       {
          public:
-            virtual ~Store()                                             = default;
-            virtual bool load( QString& password, QString& error ) const = 0;
-            virtual bool save( const QString& password, QString& error ) = 0;
+            virtual ~Store()                       = default;
+            virtual QString load() const           = 0;
+            virtual void    save( const QString& ) = 0;
       };
 
       //! \brief A store private to this process.
       class US_UTIL_EXTERN MemoryStore : public Store
       {
          public:
-            bool load( QString& password, QString& ) const override
+            QString load() const override
             {
-               password = value;
-               return true;
+               return value;
             }
-            bool save( const QString& password, QString& ) override
+            void save( const QString& password ) override
             {
                value = password;
-               return true;
             }
 
          private:
             QString value;
       };
 
-      //! \brief The process-wide session, cached in the user's shared memory,
-      //! or the one a US_SessionOverride has installed.
+      //! \brief The process-wide session, which keeps its unlock in this
+      //! process, or the one a US_SessionOverride has installed.
       static US_Session& instance();
 
       //! \brief A session over another store (tests use an in-memory one).
@@ -102,30 +98,23 @@ class US_UTIL_EXTERN US_Session
       //! \brief A sentence describing a result, for messages and logs.
       static QString           describe( Result result );
 
-      //! \brief Why the store last failed, empty if it has not.
-      //! Names the failed step and the system's diagnostic, never a password.
-      QString                  storageError() const;
-
-      //! \brief Whether a master password has been accepted. False when the
-      //! store cannot be read.
+      //! \brief Whether a master password has been accepted.
       bool                     isUnlocked() const;
 
       //! \brief Use the cached password, else ask the source until one matches.
       //! The accepted password is cached. A source that gives up after
-      //! maxAttempts() wrong candidates yields Wrong. When the cache cannot
-      //! be read the source is not asked, and when the accepted password
-      //! cannot be cached the session stays locked: both yield StorageFailed.
+      //! maxAttempts() wrong candidates yields Wrong.
       [[nodiscard]] Result     unlock( US_CredentialSource& source );
 
       //! \brief As unlock( source ), asking the first available source.
       [[nodiscard]] Result     unlock( const QList<US_CredentialSource*>& sources );
 
       //! \brief Clear the cached password.
-      //! False when the store could not be cleared.
-      [[nodiscard]] bool       lock();
+      void                     lock();
 
-      //! \brief The accepted password, or empty when locked or when the
-      //! store cannot be read (storageError() then says why).
+      //! \brief The accepted password, or empty when locked. A password that
+      //! no longer matches the stored hash, because another program changed
+      //! it, counts as locked, so the person is asked for the new one.
       //! Callers use it to decrypt the stored database credentials.
       QString                  masterKey() const;
 
@@ -143,20 +132,28 @@ class US_UTIL_EXTERN US_Session
 
       //! \brief Store a new master password and cache it.
       //! The caller has already checked the old one and re-encrypted what
-      //! depends on it. The hash is stored either way; false when the
-      //! password could not be cached, which leaves the session locked.
-      [[nodiscard]] bool       storeMasterPassword( const QString& password );
+      //! depends on it.
+      void                     storeMasterPassword( const QString& password );
 
-      //! \brief Keep later unlocks in this process only.
-      //! Unless Ignore is selected, an unlock already in the store is used.
-      //! Nothing accepted later is written to that store. For headless runs,
-      //! so a scripted password never lands where the desktop keeps its unlock.
+      //! \brief Whether an unlock already in the store may be used. Ignore
+      //! also keeps sign-in sessions in this process, away from the shared file.
       enum class DesktopUnlock
       {
          Allow,
          Ignore
       };
+
+      //! \brief Keep later unlocks in this process only.
+      //! Unless Ignore is selected, an unlock already in the store is used.
+      //! Nothing accepted later is written to that store. For headless runs,
+      //! so a scripted password never lands where the desktop keeps its unlock.
       void                     keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
+
+      //! \brief Where this session's providers keep sign-in sessions; null means the shared sign-in file.
+      QSharedPointer<IUS_TokenStore> tokenStore() const;
+
+      //! \brief Keep sign-in sessions there for providers made from now on. For tests.
+      void                           setTokenStore( QSharedPointer<IUS_TokenStore> store );
 
       //! \brief Use these sources when unlock is needed but no dialog can be
       //! shown. Command-line tools set them at startup.
@@ -168,7 +165,6 @@ class US_UTIL_EXTERN US_Session
       //! \brief unlock() with the prompt sources.
       //! The first result other than Ok is kept and returned again, so a
       //! wrong or cancelled password is not asked for on every database access.
-      //! StorageFailed is not kept, so a later call can succeed.
       [[nodiscard]] Result     unlockWithPromptSources();
 
       //! \brief A database connection from the current provider; never null.
@@ -183,7 +179,8 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
 
-      //! Keep a successful profile setup sign-in available for explicit sign-out.
+      //! Sign in to a profile being set up. Its provider is kept for the same
+      //! server, database, login and method, and for explicit sign-out.
       bool signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security );
 
       //! End the selected sign-in. The launcher does when it closes, once the programs it started have closed.
@@ -220,19 +217,22 @@ class US_UTIL_EXTERN US_Session
    private:
       mutable QRecursiveMutex                    mutex;
       QSharedPointer<Store>                      store;
+      QSharedPointer<IUS_TokenStore>             token_store; //!< Null means the shared sign-in file
       QList<QSharedPointer<US_CredentialSource>> prompt_sources;
       QSharedPointer<IUS_DBProvider>             provider;
       QSharedPointer<IUS_SecurityProvider>       installed_security;
       QSharedPointer<IUS_SecurityProvider>       configured_security;
       QSharedPointer<IUS_SecurityProvider>       setup_security;
+      QString                                    setup_name;
+      QStringList                                setup_scope;
       QString                                    configured_name;
       QStringList                                configured_scope;
       QSharedPointer<IUS_SecurityProvider>       resolveProvider( const QStringList& profile, bool activate );
       QSharedPointer<IUS_AuthorizationProvider>  authorization_provider;
       Result                                     prompt_failure = Result::Ok; // Ok until a prompt-source unlock fails
-      mutable QString                            storage_error;               // the last failure of the store
+      mutable QByteArray                         checked;                     // what the cached password last matched
 
-      bool                                       load( QString& cached ) const;
+      bool                                       stillMatches( const QString& cached ) const;
 
       static QByteArray                          hashOf( const QString& password );
 
