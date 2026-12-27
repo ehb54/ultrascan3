@@ -398,14 +398,16 @@ TEST( UsCalcReplicateGroup, ShowSd )
 TEST( UsCalcReplicateGroup, PercentagePointTolerance )
 {
    const ReplicateItem ref         = replicate_item( -1.0, -1.0 );
-   const double        lower       = 26.0 * ( 1.0 - 10.0 / 100.0 );
-   const double        upper       = 26.0 * ( 1.0 + 10.0 / 100.0 );
    auto                mean_passes = [&]( double fraction )
    { return evaluate_replicate_group( ref, one_item_each( { replicate_item( 0.2, fraction ) } ), 1 ).passed; };
-   EXPECT_TRUE( mean_passes( lower ) );
-   EXPECT_TRUE( mean_passes( upper ) );
-   EXPECT_TRUE( mean_passes( std::nextafter( lower, 0.0 ) ) );
-   EXPECT_TRUE( mean_passes( std::nextafter( upper, 100.0 ) ) );
+   // Target 26 with tolerance 10:  16 to 36, both edges included.
+   EXPECT_TRUE( mean_passes( 16.0 ) );
+   EXPECT_TRUE( mean_passes( 36.0 ) );
+   EXPECT_FALSE( mean_passes( std::nextafter( 16.0, 0.0 ) ) );
+   EXPECT_FALSE( mean_passes( std::nextafter( 36.0, 100.0 ) ) );
+   // Outside 10 % of the target (23.4 to 28.6) and still inside the window.
+   EXPECT_TRUE( mean_passes( 23.0 ) );
+   EXPECT_TRUE( mean_passes( 29.0 ) );
 
    // Three triples at 30 % pass one by one (26 +/- 10 points), and so does
    // their 30 % mean; 10 % of the target (23.4 - 28.6) would fail it.
