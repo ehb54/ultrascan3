@@ -133,15 +133,17 @@ class US_UTIL_EXTERN US_Session
       //! depends on it.
       void                     storeMasterPassword( const QString& password );
 
-      //! \brief Keep later unlocks in this process only.
-      //! Unless Ignore is selected, another process can supply the unlock. Nothing this
-      //! process accepts is written to the shared cache. For headless runs,
-      //! so a scripted password never lands in the desktop's cache.
+      //! \brief Whether an unlock another process cached may be used.
       enum class DesktopUnlock
       {
          Allow,
          Ignore
       };
+
+      //! \brief Keep later unlocks in this process only.
+      //! Unless Ignore is selected, another process can supply the unlock. Nothing this
+      //! process accepts is written to the shared cache. For headless runs,
+      //! so a scripted password never lands in the desktop's cache.
       void                     keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
 
       //! \brief Use these sources when unlock is needed but no dialog can be
