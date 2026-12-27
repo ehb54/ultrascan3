@@ -10,10 +10,15 @@
 #include <archive.h>
 #include <archive_entry.h>
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QPair>
 #include <QTemporaryDir>
+
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 namespace
 {
@@ -282,4 +287,191 @@ TEST_F( US_GmpReportArchiveTest, PackedRunDirectoryUnpacksToTheSameFiles )
    }
    EXPECT_FALSE( QFile::exists( packed + ".partial" ) );
 }
+TEST_F( US_GmpReportArchiveTest, ArchivesThatCannotBeReadSayWhy )
+{
+   QStringList   members;
+   const QString missing = work.filePath( "missing.tar" );
+   QString       error;
+   EXPECT_FALSE( US_GmpReportArchive::list( missing, members, error ) );
+   EXPECT_TRUE( error.startsWith( "cannot read the report archive: " ) ) << error.toStdString();
+   error.clear();
+   EXPECT_EQ( unpackOnly( missing, "Run", error ), Status::Invalid );
+   EXPECT_TRUE( error.startsWith( "cannot read the report archive: " ) ) << error.toStdString();
+
+   // Cut inside a header and inside a member's data.
+   const QByteArray whole = contents( kFixtures + "/standard.tar" );
+   for ( const int size : { 700, 1100, 1700 } )
+   {
+      const QString tar = work.filePath( "short.tar" );
+      QFile         f( tar );
+      ASSERT_TRUE( f.open( QIODevice::WriteOnly ) );
+      f.write( whole.left( size ) );
+      f.close();
+      error.clear();
+      EXPECT_FALSE( US_GmpReportArchive::list( tar, members, error ) ) << size;
+      EXPECT_TRUE( error.startsWith( "cannot read the report archive: " ) ) << size << error.toStdString();
+      error.clear();
+      EXPECT_EQ( unpackOnly( tar, "GMP-Run-Alpha", error ), Status::Invalid ) << size;
+      EXPECT_TRUE( error.startsWith( "cannot read the report archive: " ) ) << size << error.toStdString();
+   }
+
+   error.clear();
+   const QString nowhere = work.filePath( "nowhere" );
+   EXPECT_EQ( US_GmpReportArchive::unpack( kFixtures + "/standard.tar", "GMP-Run-Alpha", nowhere, members, error ),
+              Status::Invalid );
+   EXPECT_EQ( error, "the workspace " + nowhere + " is missing or not empty" );
+}
+
+TEST_F( US_GmpReportArchiveTest, NamesTheDiskRefusesAreReported )
+{
+   const QByteArray                    longName( 300, 'n' );
+   const QPair<QList<Member>, QString> archives[] = { { { { "Run/" + longName } }, "cannot write " },
+                                                      { { { "Run/" + longName + "/", AE_IFDIR } }, "cannot create " },
+                                                      { { { "Run/" + longName + "/a.pdf" } }, "cannot create the directory of " } };
+   int                                 n          = 0;
+   for ( const auto& a : archives )
+   {
+      QDir( out() ).removeRecursively();
+      ASSERT_TRUE( QDir().mkpath( out() ) );
+      const QString tar = writeTar( work.filePath( QString( "long%1.tar" ).arg( n++ ) ), a.first );
+      QString       error;
+      EXPECT_EQ( unpackOnly( tar, "Run", error ), Status::Invalid );
+      EXPECT_TRUE( error.startsWith( a.second + out() ) ) << error.toStdString();
+   }
+}
+
+TEST_F( US_GmpReportArchiveTest, HolesInAMemberAreZeros )
+{
+   // Data at 8192 and nothing before or after it, in a member of 20000 bytes.
+   const QString         tar = work.filePath( "sparse.tar" );
+   struct archive*       a   = archive_write_new();
+   struct archive_entry* e   = archive_entry_new();
+   archive_write_set_format_pax( a );
+   ASSERT_EQ( archive_write_open_filename( a, QFile::encodeName( tar ).constData() ), ARCHIVE_OK );
+   archive_entry_set_pathname( e, "Run/plot.png" );
+   archive_entry_set_filetype( e, AE_IFREG );
+   archive_entry_set_perm( e, 0644 );
+   archive_entry_set_size( e, 20000 );
+   archive_entry_sparse_add_entry( e, 8192, 512 );
+   ASSERT_EQ( archive_write_header( a, e ), ARCHIVE_OK );
+   QByteArray whole( 20000, '\0' );
+   whole.replace( 8192, 512, QByteArray( 512, 'x' ) );
+   archive_write_data( a, whole.constData(), size_t( whole.size() ) );
+   archive_entry_free( e );
+   archive_write_close( a );
+   archive_write_free( a );
+
+   QString error;
+   ASSERT_EQ( unpackOnly( tar, "Run", error ), Status::Ok ) << error.toStdString();
+   EXPECT_EQ( contents( out() + "/Run/plot.png" ), whole );
+}
+
+TEST_F( US_GmpReportArchiveTest, UnsafeNamesSayWhichPart )
+{
+   QString error;
+   EXPECT_TRUE( US_GmpReportArchive::memberPath( "Run", "a/b.pdf", error ).isEmpty() );
+   EXPECT_EQ( error, QString( "unsafe PDF file name" ) );
+   for ( const QString& run : { QString(), QString( "a//b" ), QString( "Run" ) + QChar( '\0' ) } )
+   {
+      error.clear();
+      EXPECT_TRUE( US_GmpReportArchive::memberPath( run, "r.pdf", error ).isEmpty() );
+      EXPECT_EQ( error, QString( "unsafe run directory" ) );
+   }
+}
+
+TEST_F( US_GmpReportArchiveTest, PackedMembersKeepTheirTimeAndPlainPermissions )
+{
+   ASSERT_TRUE( QDir( out() ).mkpath( "Run/sub" ) );
+   QFile plot( out() + "/Run/sub/plot.png" );
+   ASSERT_TRUE( plot.open( QIODevice::WriteOnly ) );
+   plot.write( "plot" );
+   ASSERT_TRUE( plot.flush() );
+   ASSERT_TRUE( plot.setFileTime( QDateTime::fromSecsSinceEpoch( 1700000000 ), QFileDevice::FileModificationTime ) );
+   plot.close();
+   ASSERT_TRUE( plot.setPermissions( QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner ) );
+   const QString tar = work.filePath( "packed.tar" );
+   QString       error;
+   ASSERT_TRUE( US_GmpReportArchive::pack( out(), "Run", tar, error ) ) << error.toStdString();
+
+   struct archive* a = archive_read_new();
+   archive_read_support_format_tar( a );
+   ASSERT_EQ( archive_read_open_filename( a, QFile::encodeName( tar ).constData(), 10240 ), ARCHIVE_OK );
+   struct archive_entry* e = nullptr;
+   QStringList           seen;
+   while ( archive_read_next_header( a, &e ) == ARCHIVE_OK )
+   {
+      const bool dir = archive_entry_filetype( e ) == AE_IFDIR;
+      seen << archive_entry_pathname( e );
+      EXPECT_EQ( int( archive_entry_perm( e ) ), dir ? 0755 : 0644 ) << seen.last().toStdString();
+      EXPECT_EQ( int( archive_entry_size( e ) ), dir ? 0 : 4 ) << seen.last().toStdString();
+      if ( !dir )
+      {
+         EXPECT_EQ( qint64( archive_entry_mtime( e ) ), 1700000000 );
+         EXPECT_EQ( archive_entry_mtime_nsec( e ), 0 );
+      }
+   }
+   archive_read_free( a );
+   EXPECT_EQ( seen, QStringList() << "Run/" << "Run/sub/" << "Run/sub/plot.png" );
+}
+
+TEST_F( US_GmpReportArchiveTest, PackingReplacesAnArchiveAndLeavesNoPartialFile )
+{
+   ASSERT_TRUE( QDir( out() ).mkpath( "Run" ) );
+   const QString tar = work.filePath( "packed.tar" );
+   QString       error;
+   ASSERT_TRUE( US_GmpReportArchive::pack( out(), "Run", tar, error ) ) << error.toStdString();
+   QFile added( out() + "/Run/r.pdf" );
+   ASSERT_TRUE( added.open( QIODevice::WriteOnly ) );
+   added.write( "%PDF-" );
+   added.close();
+   ASSERT_TRUE( US_GmpReportArchive::pack( out(), "Run", tar, error ) ) << error.toStdString();
+   QStringList members;
+   ASSERT_TRUE( US_GmpReportArchive::list( tar, members, error ) );
+   EXPECT_EQ( members, QStringList() << "Run" << "Run/r.pdf" );
+
+   // Nowhere to write it.
+   error.clear();
+   EXPECT_FALSE( US_GmpReportArchive::pack( out(), "Run", work.filePath( "no/such/packed.tar" ), error ) );
+   EXPECT_TRUE( error.startsWith( "cannot write the report archive: " ) ) << error.toStdString();
+   // A directory is in the way.
+   const QString taken = work.filePath( "taken.tar" );
+   ASSERT_TRUE( QDir().mkpath( taken + "/inside" ) );
+   EXPECT_FALSE( US_GmpReportArchive::pack( out(), "Run", taken, error ) );
+   EXPECT_EQ( error, "cannot write " + taken );
+   EXPECT_FALSE( QFile::exists( taken + ".partial" ) );
+   EXPECT_FALSE( US_GmpReportArchive::pack( out(), "Other", tar, error ) );
+   EXPECT_TRUE( error.startsWith( "no run directory " ) ) << error.toStdString();
+}
+
+#ifdef Q_OS_UNIX
+TEST_F( US_GmpReportArchiveTest, OnlyReadableRegularFilesArePacked )
+{
+   ASSERT_TRUE( QDir( out() ).mkpath( "Run" ) );
+   const QString target = work.filePath( "target.pdf" );
+   QFile         f( target );
+   ASSERT_TRUE( f.open( QIODevice::WriteOnly ) );
+   f.write( "%PDF-" );
+   f.close();
+   const QString tar  = work.filePath( "packed.tar" );
+   const QString link = out() + "/Run/link.pdf";
+   QString       error;
+   ASSERT_TRUE( QFile::link( target, link ) );
+   EXPECT_FALSE( US_GmpReportArchive::pack( out(), "Run", tar, error ) );
+   EXPECT_EQ( error, QString( "cannot pack Run/link.pdf: not a regular file or directory" ) );
+   EXPECT_FALSE( QFile::exists( tar + ".partial" ) );
+   ASSERT_TRUE( QFile::remove( link ) );
+
+   // The superuser can read any file.
+   if ( geteuid() != 0 )
+   {
+      const QString closed = out() + "/Run/closed.pdf";
+      ASSERT_TRUE( QFile::copy( target, closed ) );
+      ASSERT_TRUE( QFile::setPermissions( closed, QFileDevice::Permissions() ) );
+      EXPECT_FALSE( US_GmpReportArchive::pack( out(), "Run", tar, error ) );
+      EXPECT_TRUE( error.startsWith( "cannot read " + closed ) ) << error.toStdString();
+      EXPECT_FALSE( QFile::exists( tar + ".partial" ) );
+   }
+   EXPECT_FALSE( QFile::exists( tar ) );
+}
+#endif
 } // namespace

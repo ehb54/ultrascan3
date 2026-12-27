@@ -2,11 +2,11 @@
 #ifndef US_BUFFER_GUI_H
 #define US_BUFFER_GUI_H
 
-#include "us_extern.h"
-#include "us_widgets_dialog.h"
-#include "us_widgets.h"
 #include "us_buffer.h"
+#include "us_extern.h"
 #include "us_help.h"
+#include "us_widgets.h"
+#include "us_widgets_dialog.h"
 
 #include "us_minimize.h"
 #include "us_extinction_gui.h"
@@ -154,8 +154,8 @@ class US_GUI_EXTERN US_BufferGuiNew : public US_Widgets
       //!                         buffer (for editing and adding new buffers)
       US_BufferGuiNew( int*, int*, US_Buffer* );
       //US_Extinction *w;
-      
-            
+
+
    signals:
       void newBufAccepted( void );  //! New buffer accepted
       void newBufCanceled( void );

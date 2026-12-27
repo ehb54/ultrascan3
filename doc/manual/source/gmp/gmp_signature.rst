@@ -31,7 +31,7 @@ View e-signatures' opens a PDF file containing only the current e-signatures
 .. image:: ../_static/images/gmp/signature/gmp_signature_05.png
     :align: center
 
-'e-Sign Report' prompts the 'GMP e-Signing Form', allowing the user to add feedback in the form of a comment, and requiring their master password for authentication.
+'e-Sign Report' prompts the 'GMP e-Signing Form', allowing the user to add feedback in the form of a comment, and requiring their password for authentication (see :ref:`sign-off password <sign-off-password>`).
 
 .. image:: ../_static/images/gmp/signature/gmp_signature_06.png
     :align: center

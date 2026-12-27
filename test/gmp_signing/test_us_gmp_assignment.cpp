@@ -97,3 +97,31 @@ TEST( US_GmpAssignmentTest, UpdateIsAppendedToTheLog )
    EXPECT_TRUE( QJsonDocument::fromJson( out.toUtf8() ).object().contains( "Updated by (0)" ) );
    EXPECT_FALSE( US_GmpAssignment::withUpdate( "not json", kOp1, "t", "c", {}, out ) );
 }
+
+TEST( US_GmpAssignmentTest, NamesWithoutAnIDAreComparedAsText )
+{
+   const US_GmpRoleMerge r = US_GmpAssignment::mergeRole( {}, {}, QStringList{ "A, B", "C, D", "A, B", kOp1, kOp1 } );
+   EXPECT_EQ( r.names, QStringList( { "A, B", "C, D", kOp1 } ) );
+   EXPECT_TRUE( US_GmpAssignment::multipleRoles( { { "A, B" }, { "C, D" }, { "A, B" } } ).isEmpty() );
+   EXPECT_EQ( US_GmpAssignment::multipleRoles( { { kRev3, kOp1 }, { kOp1 }, { kRev3 } } ), QList<int>( { 1, 103 } ) );
+}
+
+TEST( US_GmpAssignmentTest, BlankStoredNamesAreSkipped )
+{
+   const US_GmpRoleMerge r = US_GmpAssignment::mergeRole( { "", kOp1, "  ", kOp7 }, { 1 }, std::nullopt );
+   EXPECT_EQ( r.names, QStringList( { kOp1, kOp7 } ) );
+   EXPECT_EQ( r.toSign, QStringList{ kOp7 } );
+}
+
+TEST( US_GmpAssignmentTest, LogEntriesAreNumberedByEarlierUpdatesOnly )
+{
+   QString log = R"json({"Created by":[{}],"Note":"x"})json";
+   for ( int i = 0; i < 3; ++i )
+   {
+      ASSERT_TRUE( US_GmpAssignment::withUpdate( log, kOp1, "t", QString::number( i ), {}, log ) );
+   }
+   const QJsonObject entries = QJsonDocument::fromJson( log.toUtf8() ).object();
+   EXPECT_EQ( entries.keys(), QStringList() << "Created by" << "Note" << "Updated by (0)" << "Updated by (1)" << "Updated by (2)" );
+   EXPECT_EQ( entries.value( "Updated by (2)" ).toArray().at( 0 ).toObject().value( "Comment" ).toString(), QString( "2" ) );
+   EXPECT_FALSE( US_GmpAssignment::withUpdate( "[]", kOp1, "t", "c", {}, log ) );
+}
