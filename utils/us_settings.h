@@ -119,8 +119,8 @@ class US_UTIL_EXTERN US_Settings
     //! \brief Set the format of the master password hash
     static void               set_UltraScanPWFormat( int );
 
-    //! \brief The security provider's name (see US_SecurityRegistry). Empty
-    //! means the master password.
+    //! \brief The security provider every profile must use, set by the
+    //! administrator system-wide. Empty means none is required.
     static QString            requiredSecurityProvider();
 
     //! \brief The database account every desktop at this site connects
@@ -130,6 +130,9 @@ class US_UTIL_EXTERN US_Settings
     //! over to procedure-only access it reaches nothing without a token.
     //! \return False if it is not set
     static bool               desktopAccount( QString& user, QString& password );
+
+    //! \brief The security provider's name (see US_SecurityRegistry). Empty
+    //! means the master password.
     static QString            securityProvider();
     static void               set_securityProvider( const QString& );
 

@@ -171,7 +171,7 @@ class US_DatabaseSetupLiveTest : public QObject
          delete window;
       }
 
-      void signingInToAnotherDirectoryDatabaseAsksTheQuestionOnce()
+      void signingInToAnotherDirectoryDatabaseAsksForThePasswordOnceAndNoQuestion()
       {
          const QString host = qEnvironmentVariable( "US3_VERIFY_DB_HOST" );
          if ( host.isEmpty() )
@@ -213,7 +213,7 @@ class US_DatabaseSetupLiveTest : public QObject
          US_Notify::setNotifierForTests( {} );
          QVERIFY2( messages.contains( "The connection was successful." ), qPrintable( messages.join( " / " ) ) );
          QCOMPARE( asked, 1 );
-         QCOMPARE( notifier->questions.size(), 1 );
+         QCOMPARE( notifier->questions.size(), 0 );
          US_Session::instance().securityProvider()->signOut();
          delete window;
       }

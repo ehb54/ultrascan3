@@ -161,9 +161,12 @@ each database profile signs in under **Sign in with**.
 * **Server account (PAM)** asks for the password of your account on the
   database server when you sign in. The server checks it through PAM, against
   a directory such as Active Directory or the server's own accounts. It is
-  used once, to start your session, and is not saved anywhere. The server
-  must have been upgraded to procedure-only access, and the computer needs
-  the site's desktop account (see below).
+  used once, to start your session, and is not saved anywhere: the program
+  that asked keeps it in its own memory until the session has started, and
+  never longer than 12 hours. After three wrong passwords the sign-in stops
+  and the program says why; it also says why when the server cannot be
+  reached. The server must have been upgraded to procedure-only access, and
+  the computer needs the site's desktop account (see below).
 
 Signing in starts a session on the server. The programs you open use it
 without asking again, through a file that only your account can read. The
@@ -188,10 +191,31 @@ On a server upgraded to procedure-only access that account can only run
 UltraScan's procedures, and each of them needs your session, so it gives no
 access on its own.
 
-Choose **File > Sign out** to end the selected sign-in. Closing the launcher
-asks every program it started to close, so each can ask to save your work, and
-signs out once they have all closed. A program you keep open stays signed in.
-Programs started outside the launcher keep running.
+Choose **File > Sign out** to end your session. It ends on the server and is
+removed from the file your programs share, so it ends for every open
+UltraScan program, however it was started. With the master password, sign-out
+also locks every open program. A program that is still open is refused the
+next time it uses the database and asks you to sign in again. If the server
+cannot be reached, the launcher says that sign-out could not be confirmed;
+the session then ends on the server once no program has used it for an hour.
+
+Closing the launcher asks every program it started to close, so each can ask
+to save your work, and signs out once they have all closed. If a program
+stays open, the launcher stays open and signed in. Programs started outside
+the launcher keep running and ask you to sign in again when they next use the
+database.
+
+.. _sign-off-password:
+
+GMP forms that record a sign-off, such as the **GMP Run Submitter Form** and
+the **GMP e-Signing Form**, ask for a comment and for your password every
+time, even while you are signed in. The password field follows the sign-in
+method of the default database profile. With the master password it is
+**Your Password**, your own UltraScan password, or **Master Password** on a
+server without session support. With a server account it is **Your Server
+Account Password**. If the password is refused, the form says why and opens
+again. After three refused passwords it closes without signing, and you can
+start the action again.
 
 .. image:: _static/images/database.png
     :align: center

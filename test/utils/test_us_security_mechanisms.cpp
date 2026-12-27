@@ -163,6 +163,18 @@ TEST_F( SecurityProviders, AnUnknownNameRefusesEverything )
    EXPECT_TRUE( db->lastError().contains( "smartcard" ) ) << db->lastError().toStdString();
 }
 
+TEST_F( SecurityProviders, AnUnknownNameCanBeCorrectedWithoutARestart )
+{
+   US_Settings::set_defaultDB( profile );
+   US_Settings::set_securityProvider( "typo" );
+   EXPECT_TRUE( current()->unavailableReason().contains( "typo" ) );
+
+   US_Settings::set_securityProvider( "directory" );
+   EXPECT_TRUE( current()->unavailableReason().isEmpty() ) << current()->unavailableReason().toStdString();
+   EXPECT_EQ( "Your Server Account Password", current()->signingLabel() );
+   US_Settings::set_defaultDB( QStringList() );
+}
+
 TEST_F( SecurityProviders, OnlyTheMasterPasswordProviderAsksForIt )
 {
    EXPECT_TRUE( US_MasterPasswordProvider().signIn( prompt ) );
@@ -394,6 +406,7 @@ class AcceptingDirectory : public US_DirectoryProvider
       {
       }
       int logins = 0;
+      using US_DirectoryProvider::holdsPassword;
 
    protected:
       bool login( const QStringList&, const QString& password, QString& error, bool& rejected ) override
@@ -454,6 +467,61 @@ TEST_F( SecurityProviders, ADirectoryPasswordIsForgottenWhenItsTimeIsUp )
    QString value;
    QString error;
    EXPECT_FALSE( directory.read( Secret::Database, profile, value, error ) ) << "held for no time";
+   EXPECT_FALSE( directory.holdsPassword() ) << "wiped when found expired, not at the next sign-in";
+}
+
+TEST_F( SecurityProviders, AFailedDirectorySignInSaysWhyUnlessThePersonDeclined )
+{
+   AcceptingDirectory directory;
+   Typing             wrong( { "one", "two", "three", "four" } );
+   EXPECT_FALSE( directory.signInTo( profile, wrong ) );
+   EXPECT_EQ( 3, wrong.passwords ) << "three tries";
+   EXPECT_EQ( "Access denied", directory.signInProblem() );
+
+   Typing declines( {} );
+   EXPECT_FALSE( directory.signInTo( profile, declines ) );
+   EXPECT_TRUE( directory.signInProblem().isEmpty() ) << directory.signInProblem().toStdString();
+
+   Typing right( { "synthetic" } );
+   EXPECT_TRUE( directory.signInTo( profile, right ) );
+   EXPECT_TRUE( directory.signInProblem().isEmpty() );
+}
+
+TEST_F( SecurityProviders, ASignInThatFailsGivesTheConnectionItsReason )
+{
+   US_Settings::set_defaultDB( profile );
+   US_Session::instance().setSecurityProvider( QSharedPointer<AcceptingDirectory>::create() );
+   Typing     wrong( { "one", "two", "three" } );
+   const auto db = US_Session::instance().openDatabase( &wrong );
+   EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "Access denied" ) ) << db->lastError().toStdString();
+   US_Settings::set_defaultDB( QStringList() );
+}
+
+TEST_F( SecurityProviders, ASetupSignInIsKeptThroughTestSaveAndBecomingTheDefault )
+{
+   QStringList setup = profile;
+   setup << "directory";
+   Typing                               declines( {} );
+   QSharedPointer<IUS_SecurityProvider> tested;
+   QSharedPointer<IUS_SecurityProvider> saved;
+   US_Session::instance().signInForSetup( setup, declines, tested );
+   // A passed test fills in the person's GUID before the profile is saved.
+   setup[9] = "guid-from-the-test";
+   US_Session::instance().signInForSetup( setup, declines, saved );
+   EXPECT_EQ( tested, saved ) << "saving uses the provider the test signed in";
+   EXPECT_EQ( tested, US_Session::instance().securityProvider( setup ) );
+
+   US_Settings::set_defaultDB( setup );
+   EXPECT_EQ( tested, current() ) << "and so does the profile once it is the default";
+
+   QStringList other = setup;
+   other[1]          = "bob";
+   EXPECT_NE( tested, US_Session::instance().securityProvider( other ) ) << "another login signs in itself";
+   other     = setup;
+   other[10] = "master-password";
+   EXPECT_NE( tested, US_Session::instance().securityProvider( other ) ) << "and so does another method";
+   US_Settings::set_defaultDB( QStringList() );
 }
 
 TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )
