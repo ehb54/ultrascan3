@@ -37,11 +37,8 @@ class US_Database : public US_Widgets
     void                                 show_sign_in( const QString& );
     //! The form as a profile, without passwords
     QStringList                          form_entry() const;
-    //! Let the form's sign-in method ask for what it needs
+    //! Let the form's sign-in method ask for what it needs, and say why it failed
     bool                                 sign_in();
-    //! The database (host, name, user) this window has signed in to after the
-    //! person agreed to leave the one in use, so saving does not ask again
-    QString                              signed_in_to;
     //! Follow the list: its sign-in method, and which fields are typed
     void                                 use_sign_in();
     QString            uuid;

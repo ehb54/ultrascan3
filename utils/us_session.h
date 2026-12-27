@@ -12,6 +12,7 @@
 #include "ius_authorization_provider.h"
 #include "ius_db_provider.h"
 #include "ius_security_provider.h"
+#include "ius_token_store.h"
 #include "us_credential_source.h"
 #include "us_extern.h"
 
@@ -133,16 +134,25 @@ class US_UTIL_EXTERN US_Session
       //! depends on it.
       void                     storeMasterPassword( const QString& password );
 
-      //! \brief Keep later unlocks in this process only.
-      //! Unless Ignore is selected, another process can supply the unlock. Nothing this
-      //! process accepts is written to the shared cache. For headless runs,
-      //! so a scripted password never lands in the desktop's cache.
+      //! \brief Whether an unlock another process cached may be used. Ignore
+      //! also keeps sign-in sessions in this process, away from the shared file.
       enum class DesktopUnlock
       {
          Allow,
          Ignore
       };
+
+      //! \brief Keep later unlocks in this process only.
+      //! Unless Ignore is selected, another process can supply the unlock. Nothing this
+      //! process accepts is written to the shared cache. For headless runs,
+      //! so a scripted password never lands in the desktop's cache.
       void                     keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
+
+      //! \brief Where this session's providers keep sign-in sessions; null means the shared sign-in file.
+      QSharedPointer<IUS_TokenStore> tokenStore() const;
+
+      //! \brief Keep sign-in sessions there for providers made from now on. For tests.
+      void                           setTokenStore( QSharedPointer<IUS_TokenStore> store );
 
       //! \brief Use these sources when unlock is needed but no dialog can be
       //! shown. Command-line tools set them at startup.
@@ -168,7 +178,8 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
 
-      //! Keep a successful profile setup sign-in available for explicit sign-out.
+      //! Sign in to a profile being set up. Its provider is kept for the same
+      //! server, database, login and method, and for explicit sign-out.
       bool signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security );
 
       //! End the selected sign-in. The launcher does when it closes, once the programs it started have closed.
@@ -205,12 +216,15 @@ class US_UTIL_EXTERN US_Session
    private:
       mutable QRecursiveMutex                    mutex;
       QSharedPointer<Store>                      store;
+      QSharedPointer<IUS_TokenStore>             token_store; //!< Null means the shared sign-in file
       QString                                    accepted; // as entered in this process
       QList<QSharedPointer<US_CredentialSource>> prompt_sources;
       QSharedPointer<IUS_DBProvider>             provider;
       QSharedPointer<IUS_SecurityProvider>       installed_security;
       QSharedPointer<IUS_SecurityProvider>       configured_security;
       QSharedPointer<IUS_SecurityProvider>       setup_security;
+      QString                                    setup_name;
+      QStringList                                setup_scope;
       QString                                    configured_name;
       QStringList                                configured_scope;
       QSharedPointer<IUS_SecurityProvider>       resolveProvider( const QStringList& profile, bool activate );

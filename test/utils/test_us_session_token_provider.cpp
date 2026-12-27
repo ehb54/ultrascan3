@@ -117,6 +117,18 @@ TEST( SessionTokenProvider, AServerWithoutTheSessionProceduresIsUsedWithThePassw
    EXPECT_EQ( 3, made.password->connects ) << "the server is not asked again";
 }
 
+TEST( SessionTokenProvider, AReadOnlyReportConnectionStartsNoSession )
+{
+   Fixture made;
+   made.password->capabilityCode = 0;
+   qputenv( "US3_DB_SHARED_SNAPSHOT", "1" );
+   auto db = made.provider.connect( profile );
+   qunsetenv( "US3_DB_SHARED_SNAPSHOT" );
+   EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
+   EXPECT_EQ( 1, made.password->connects );
+   EXPECT_TRUE( made.password->sent.isEmpty() ) << made.password->sent.join( "; " ).toStdString();
+}
+
 namespace
 {
 // A method that keeps a secret for the person's other programs, as the master
