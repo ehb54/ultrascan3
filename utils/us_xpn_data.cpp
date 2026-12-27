@@ -2715,6 +2715,11 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
  << "kscans" << kscans << "mxscans" << mxscans << "iiuse" << iiuse;
    }
 
+   if ( nfiles == 0 )
+   { // A folder that received no .auc file keeps the time state it has
+      return nfiles;
+   }
+
    // A time state kept or copied for loaded data needs none of the work below
    const QString tspath = cur_dir + runID + ".time_state.tmst";
    const int     nkept  = keep_time_state( tspath );
@@ -3147,6 +3152,11 @@ int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& t
       }
 DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
  << "kscans" << kscans << "mxscans" << mxscans << "iiuse" << iiuse;
+   }
+
+   if ( nfiles == 0 )
+   { // A folder that received no .auc file keeps the time state it has
+      return nfiles;
    }
 
    // A time state kept or copied for loaded data needs none of the work below

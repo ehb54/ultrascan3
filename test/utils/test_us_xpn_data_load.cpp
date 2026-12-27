@@ -1090,6 +1090,50 @@ TEST_F( XpnExportLoadedAucTest, BuiltDatasetsWithTheSameTripleAreNotWritten )
    }
 }
 
+// A dataset with one radius is refused by the writer.
+TEST_F( XpnExportLoadedAucTest, WithoutAWrittenAucFileTheTimeStateOfAnotherRunIsLeftAlone )
+{
+   const QString loaded = caseWorkRoot() + "/source/xpn-run/";
+   loadOneTriple( loaded );
+   ASSERT_NO_FATAL_FAILURE( writeTimeState( loaded, "xpn-run", "loaded" ) );
+   data[0].xvalues = QVector<double>{ 6.0 };
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      const QString runID = automated ? "other-auto" : "other";
+      const QString dir   = US_Settings::importDir() + "/" + runID + "/";
+      ASSERT_NO_FATAL_FAILURE( writeTimeState( dir, runID, "another run" ) );
+      xpn.set_run_values( runID, "RI" );
+
+      EXPECT_EQ( exportWith( automated ), 0 );
+
+      EXPECT_EQ( xpn.export_errors().size(), 1 );
+      EXPECT_EQ( timeStateText( dir, runID, "tmst" ), QByteArray( "another run tmst" ) );
+      EXPECT_EQ( timeStateText( dir, runID, "xml" ), QByteArray( "another run xml" ) );
+   }
+}
+
+// Without a loaded time state the scans would give one, also to a folder
+// that received no .auc file.
+TEST_F( XpnExportLoadedAucTest, WithoutAWrittenAucFileNoTimeStateIsWritten )
+{
+   loadOneTriple( caseWorkRoot() + "/source/xpn-run/" );
+   data[0].xvalues = QVector<double>{ 6.0 };
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      const QString runID = automated ? "other-auto" : "other";
+      xpn.set_run_values( runID, "RI" );
+
+      EXPECT_EQ( exportWith( automated ), 0 );
+
+      EXPECT_EQ( xpn.export_errors().size(), 1 );
+      EXPECT_FALSE( QFile::exists( US_Settings::importDir() + "/" + runID + "/" + runID + ".time_state.tmst" ) );
+   }
+}
+
 // A System Status reload that returns no rows, as without a database
 // connection, leaves the rows already read in place.
 TEST_F( XpnExportLoadedAucTest, AStatusReloadWithoutRowsKeepsTheRowsAlreadyRead )
@@ -1181,6 +1225,19 @@ TEST( XpnOverwriteWarning, NoOtherAnswerContinuesTheExport )
 {
    EXPECT_FALSE( us_xpn_overwrite_confirmed( 0 ) );
    EXPECT_FALSE( us_xpn_overwrite_confirmed( QMessageBox::NoButton ) );
+}
+
+// ================================================================ viewer file count
+
+// A further optical system writes the two time state files again.
+TEST( XpnExportFileCount, AFurtherOpticalSystemDoesNotCountTheTimeStateAgain )
+{
+   EXPECT_EQ( us_xpn_auc_files( 5 ), 3 );
+}
+
+TEST( XpnExportFileCount, AnOpticalSystemThatWroteNothingCountsNoFiles )
+{
+   EXPECT_EQ( us_xpn_auc_files( 0 ), 0 );
 }
 
 // ================================================================ counts before any data
