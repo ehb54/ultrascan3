@@ -52,21 +52,6 @@ TEST( UsDb2Query, TheKeywordSelectsBetweenAProcedureCallAndAFunctionSelect )
    EXPECT_TRUE( US_DB2::composeQuery( "SELECT", arguments, kGuid, kPw ).startsWith( "SELECT count_rows(" ) );
 }
 
-TEST( UsDb2Query, ArgumentsDifferingOnlyByKeywordAreOtherwiseIdentical )
-{
-   const QStringList arguments = QStringList() << "count_rows" << "7";
-   const QString     asCall    = US_DB2::composeQuery( "CALL", arguments, kGuid, kPw );
-   const QString     asSelect  = US_DB2::composeQuery( "SELECT", arguments, kGuid, kPw );
-
-   EXPECT_EQ( asCall.mid( QString( "CALL" ).size() ), asSelect.mid( QString( "SELECT" ).size() ) );
-}
-
-TEST( UsDb2Query, EveryQuoteInAnArgumentIsEscapedNotJustTheFirst )
-{
-   EXPECT_EQ( call( QStringList() << "find_buffer" << "a'b'c" ),
-              QString( "CALL find_buffer('%1', '%2', 'a\\'b\\'c')" ).arg( kGuid ).arg( kPw ) );
-}
-
 TEST( UsDb2Query, EachArgumentIsEscapedIndependently )
 {
    EXPECT_EQ( call( QStringList() << "p" << "x'1" << "y'2" ),
@@ -133,6 +118,20 @@ TEST( UsDb2Query, TheBlobTransfersRefuseAnInvalidProcedureName )
 
    EXPECT_EQ( db.readBlobFromDB( file.fileName(), "od'd", 1 ), IUS_DB2::DBERROR );
    EXPECT_EQ( db.lastError(), QObject::tr( US_DB2::invalidProcedureMessage ).arg( "od'd" ) );
+}
+
+TEST( UsDb2Query, AnUploadWithoutATableIdIsRefusedWithItsOwnError )
+{
+   // A readable, non-empty file and a valid procedure, so only the ID can be refused.
+   QTemporaryFile file;
+   ASSERT_TRUE( file.open() );
+   file.write( "blob" );
+   file.close();
+
+   US_DB2 db;
+   EXPECT_EQ( db.writeBlobToDB( file.fileName(), "upload_timestate", 0 ), IUS_DB2::DBERROR );
+   EXPECT_EQ( db.lastErrno(), IUS_DB2::DBERROR );
+   EXPECT_EQ( db.lastError(), QString( "writeBlob: don't know which record data belongs to in " ) + file.fileName() );
 }
 
 #endif

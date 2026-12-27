@@ -93,6 +93,8 @@ class ScriptedDb : public StrictMock<US_DB2_Mock>
       bool                              rollbackOK = true;
       QString                           lastErrorText;
       QStringList                       blobs;   //!< blob procedures, in call order
+      QStringList                       blobPaths; //!< blob file paths, in call order
+      QList<int>                        blobIDs;   //!< blob table IDs, in call order
       QMap<QString, QStringList>        argsFor; //!< last status-query arguments
       QMap<QString, int>                statusFor;
       int                               blobStatus = IUS_DB2::OK;
@@ -195,9 +197,11 @@ class ScriptedDb : public StrictMock<US_DB2_Mock>
          return ( (int) index < current.size() ) ? QVariant( current[index] ) : QVariant();
       }
 
-      int onBlob( const QString&, const QString& procedure, const int )
+      int onBlob( const QString& path, const QString& procedure, const int tableID )
       {
          blobs << procedure;
+         blobPaths << path;
+         blobIDs << tableID;
          errno_ = blobStatus;
          return blobStatus;
       }

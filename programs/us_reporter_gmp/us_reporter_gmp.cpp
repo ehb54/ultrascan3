@@ -50,6 +50,7 @@
 #include "us_solution_vals.h"
 #include "us_tmst_plot.h"
 
+using US_ReportText::html_text;
 using US_ReportText::indent;
 using US_ReportText::table_row;
 
@@ -4496,7 +4497,7 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
    mstr += "\n" + indent( 2 ) + tr( "<h3>Deconvolved Species (Models Used):</h3>\n" ) + indent( 2 ) + "<table>\n";
    for ( int im = 0; im < models.size(); ++im )
    {
-      mstr += table_row( species[im] + ":", models[im].dataDescrip );
+      mstr += table_row( species[im] + ":", html_text( models[im].dataDescrip ) );
    }
    mstr += indent( 2 ) + "</table>\n";
 
@@ -4522,7 +4523,7 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
                     "Signal Concentration<br>";
    for ( int im = 0; im < models.size(); ++im )
    {
-      html_d += species[im] + ": " + models[im].dataDescrip + "<br>";
+      html_d += species[im] + ": " + html_text( models[im].dataDescrip ) + "<br>";
       for ( int ic = 0; ic < models[im].components.size(); ++ic )
       {
          const US_Model::SimulationComponent& sc = models[im].components[ic];
@@ -4574,7 +4575,7 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
             continue; // species not chosen for the Report
          }
 
-         QString mstr_sp = "<h4>" + species[im] + ": " + models[im].dataDescrip + " signal</h4>\n";
+         QString mstr_sp = "<h4>" + species[im] + ": " + html_text( models[im].dataDescrip ) + " signal</h4>\n";
          mstr_sp += indent( 2 ) + "<table>\n";
          mstr_sp += header_trftp;
 

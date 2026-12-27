@@ -118,9 +118,4 @@ public:
     }
 };
 
-// Additional aliases used by test files
-using MockDB = US_DB2_Mock;
-using NiceMockDB = ::testing::NiceMock<US_DB2_Mock>;
-using StrictMockDB = ::testing::StrictMock<US_DB2_Mock>;
-
 #endif // US_DB2_MOCK_H
