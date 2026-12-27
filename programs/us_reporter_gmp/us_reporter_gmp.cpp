@@ -1839,10 +1839,17 @@ int US_ReporterGMP::list_all_autoflow_records( QList< QStringList >& autoflowdat
 	{
 	  if ( status == "LIVE_UPDATE" )
 	    autoflowentry << QString( tr( "RUNNING" ) );
-	  if ( status == "EDITING" || status == "EDIT_DATA" || status == "ANALYSIS" || status == "REPORT" || status == "E-SIGNATURES" )
-	    autoflowentry << QString( tr( "COMPLETED" ) );
-	    //autoflowentry << time_started.toString();
-	}
+     else if ( status == "EDITING" || status == "EDIT_DATA" || status == "ANALYSIS" || status == "REPORT" ||
+               status == "E-SIGNATURES" )
+     {
+        autoflowentry << QString( tr( "COMPLETED" ) );
+     }
+     else // Every run has a value in this column
+     {
+        autoflowentry << QString( tr( "UNKNOWN" ) );
+     }
+     //autoflowentry << time_started.toString();
+   }
 
       if ( status == "EDITING" )
 	status = "LIMS_IMPORT";
@@ -13503,7 +13510,6 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
                              .arg( a_amount )                     //3
          ;
 
-      QString a_mw     = QString::number( analyte.mw ) + " D";
       QString a_vbar20 = QString::number( analyte.vbar20 );
       
       int seqlen       = analyte.sequence.length();
@@ -13528,17 +13534,16 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
 	  for ( int ii = 0; ii < 26; ii++ )
 	    {
 	      QString letter  = QString( QChar( 'a' + ii ) );
-	      int lcount      = analyte.sequence.count( letter );
-	      total          += lcount;
-	      if ( lcount > 0 )
-		{
-		  seqsmry     += QString::asprintf( "%d", lcount )
-		    + " " + letter.toUpper() + ", ";
-		  //seqsmry          += "\n  ";
-		}
-	    }
-	  seqsmry     += QString::asprintf( "%d", total ) + " tot";
-	}
+         int     lcount  = analyte.sequence.count( letter, Qt::CaseInsensitive );
+         total += lcount;
+         if ( lcount > 0 )
+         {
+            seqsmry += QString::asprintf( "%d", lcount ) + " " + letter.toUpper() + ", ";
+            //seqsmry          += "\n  ";
+         }
+       }
+       seqsmry += QString::asprintf( "%d", total ) + " tot";
+   }
 
       QString a_type   = tr( "Carbohydrate/Other" );
       a_type           = analyte.type == ( US_Analyte::PROTEIN ) ? tr( "Protein" ) : a_type;
@@ -13548,8 +13553,13 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
       //absorbing residues
       US_Math2::Peptide p;
       US_Math2::calc_vbar( p, analyte.sequence, 20.0 );
-      analyte.mw         = ( analyte.mw == 0.0 ) ? p.mw : analyte.mw;
-      
+      // The calculated weight is that of a peptide
+      if ( analyte.mw == 0.0 && analyte.type == US_Analyte::PROTEIN && seqlen > 0 )
+      {
+         analyte.mw = p.mw;
+      }
+      const QString a_mw = QString::number( analyte.mw ) + " D";
+
       // Absorbing residues
       int cys = int(p.c);
       int hao = int(p.j);
