@@ -222,7 +222,7 @@ QList<PageText> textOf( const QByteArray& stream )
    QList<PageText>   found;
    QStack<State>     saved;
    State             now;
-   QList<QPointF>    path;
+   QPolygonF         path;
    QTransform        text;
    PageText          run;
    QStringList       operands;
@@ -252,7 +252,7 @@ QList<PageText> textOf( const QByteArray& stream )
       }
       else if ( t == "W*" || t == "W" )
       {
-         now.clip = now.clip.intersected( QPolygonF( path ).boundingRect() );
+         now.clip = now.clip.intersected( path.boundingRect() );
       }
       else if ( t == "n" )
       {

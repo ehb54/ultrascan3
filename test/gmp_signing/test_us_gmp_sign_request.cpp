@@ -338,7 +338,12 @@ TEST( US_GmpSignRequest, EachRefusalSaysWhatIsWrong )
    EXPECT_EQ( error, QString( "comment is longer than 4000 bytes" ) );
    o.insert( "comment", QString( "a" ) + QChar( '\0' ) );
    EXPECT_FALSE( parse( o, error ) );
+#if QT_VERSION >= QT_VERSION_CHECK( 6, 0, 0 )
    EXPECT_EQ( error, QString( "comment contains a NUL character" ) );
+#else
+   // Qt 5 decodes only up to the NUL, so the Unicode check refuses it first.
+   EXPECT_EQ( error, QString( "comment is not valid Unicode text" ) );
+#endif
    QByteArray surrogate = QJsonDocument( good() ).toJson();
    surrogate.replace( "Looks right", "Looks \\ud800 right" );
    EXPECT_FALSE( parse( surrogate, r, s, error ) );
