@@ -692,6 +692,34 @@ TEST_F( HeadlessBesideADesktop, ARunThatIgnoresTheDesktopNeitherUsesNorChangesIt
    EXPECT_EQ( desktop.secret, sharedEntry().secret );
 }
 
+TEST_F( HeadlessBesideADesktop, ASavedPasswordThatDoesNotDecryptIsNotReadAsEmpty )
+{
+   // No sign-in to take from another program, so the saved password is what connects.
+   US_Session::instance().setTokenStore( QSharedPointer<IUS_TokenStore>( new US_MemoryTokenStore ) );
+   unlockAndSave();
+   const auto store = current()->passwords();
+   QString    value;
+   QString    error;
+   ASSERT_TRUE( store->read( IUS_PasswordStore::Secret::Database, target, value, error ) );
+   EXPECT_EQ( "db-secret", value );
+
+   // Saved under another master password, as while a profile is being rewritten.
+   QStringList other = target;
+   other[5][0]       = other[5][0] == QChar( '0' ) ? QChar( '1' ) : QChar( '0' );
+   value             = "unchanged";
+   EXPECT_FALSE( store->read( IUS_PasswordStore::Secret::Database, other, value, error ) );
+   EXPECT_FALSE( error.isEmpty() );
+   const auto db = current()->connect( other );
+   EXPECT_TRUE( db->lastError().contains( error ) ) << "a login was sent: " << db->lastError().toStdString();
+
+   // An empty password that was saved is still read.
+   QStringList empty = target;
+   ASSERT_TRUE( store->write( empty, QString(), QString(), error ) );
+   value = "unchanged";
+   EXPECT_TRUE( store->read( IUS_PasswordStore::Secret::Database, empty, value, error ) );
+   EXPECT_TRUE( value.isEmpty() );
+}
+
 TEST_F( HeadlessBesideADesktop, ARunThatAllowsTheDesktopUsesItsSignIn )
 {
    US_Settings::set_defaultDB( target );
