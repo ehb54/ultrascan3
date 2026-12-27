@@ -387,6 +387,7 @@ class AcceptingDirectory : public US_DirectoryProvider
       {
       }
       int logins = 0;
+      using US_DirectoryProvider::holdsPassword;
 
    protected:
       bool login( const QStringList&, const QString& password, QString& error, bool& rejected ) override
@@ -447,6 +448,7 @@ TEST_F( SecurityProviders, ADirectoryPasswordIsForgottenWhenItsTimeIsUp )
    QString value;
    QString error;
    EXPECT_FALSE( directory.read( Secret::Database, profile, value, error ) ) << "held for no time";
+   EXPECT_FALSE( directory.holdsPassword() ) << "wiped when found expired, not at the next sign-in";
 }
 
 TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )

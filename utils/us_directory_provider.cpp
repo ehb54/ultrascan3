@@ -23,13 +23,18 @@ QString US_DirectoryProvider::noPersonPassword()
    return QStringLiteral( "-" );
 }
 
-QString US_DirectoryProvider::Held::load( const QString& who ) const
+US_DirectoryProvider::Held::~Held()
 {
-   if ( who != owner || QDateTime::currentSecsSinceEpoch() >= expires )
+   wipe();
+}
+
+QString US_DirectoryProvider::Held::load( const QString& who )
+{
+   if ( !owner.isEmpty() && QDateTime::currentSecsSinceEpoch() >= expires )
    {
-      return {};
+      wipe();
    }
-   return value;
+   return who == owner ? value : QString();
 }
 
 void US_DirectoryProvider::Held::save( const QString& who, const QString& password, int seconds )
@@ -40,12 +45,22 @@ void US_DirectoryProvider::Held::save( const QString& who, const QString& passwo
    expires = QDateTime::currentSecsSinceEpoch() + seconds;
 }
 
-void US_DirectoryProvider::Held::clear( const QString& who, const QString& expected )
+void US_DirectoryProvider::Held::clear( const QString& who, QString* expected )
 {
-   if ( who != owner || ( !expected.isNull() && expected != value ) )
+   if ( who != owner || ( expected != nullptr && *expected != value ) )
    {
       return;
    }
+   if ( expected != nullptr )
+   {
+      // A copy shares the characters; overwriting works only on the last one.
+      expected->clear();
+   }
+   wipe();
+}
+
+void US_DirectoryProvider::Held::wipe()
+{
    value.fill( QChar( 0 ) );
    value.clear();
    owner.clear();
@@ -114,7 +129,7 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
       {
          QMutexLocker lock( &mutex );
          held.save( ownerOf( profile ), value, lifetime );
-         value.fill( QChar( 0 ) );
+         value.clear();
          signedOwner = ownerOf( profile );
          problem.clear();
          return true;
@@ -128,6 +143,12 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
    QMutexLocker lock( &mutex );
    problem = error;
    return false;
+}
+
+bool US_DirectoryProvider::holdsPassword()
+{
+   QMutexLocker lock( &mutex );
+   return !held.value.isEmpty();
 }
 
 bool US_DirectoryProvider::signOut()
@@ -157,7 +178,7 @@ std::unique_ptr<IUS_DB2> US_DirectoryProvider::connect( const QStringList& profi
    {
       // Not to be tried again: the password has changed or the account is shut.
       QMutexLocker lock( &mutex );
-      held.clear( ownerOf( profile ), password );
+      held.clear( ownerOf( profile ), &password );
       problem = error;
    }
    return std::unique_ptr<IUS_DB2>( db.release() );
