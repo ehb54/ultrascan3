@@ -263,8 +263,9 @@ bool US_DB2::test_secure_connection(
 
    if ( db_errno != OK )
    {
-      error = mysql_error( db );
-      err   = error;
+      // query() has set error to the reason; the refused session is closed
+      resetConnection( db );
+      err = error;
       return false;
    }
    
