@@ -480,6 +480,11 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       //! \brief The file name, without a directory, of each exported dataset
       QStringList               export_names( const QVector<US_DataIO::RawData>& ) const;
 
+      //! \brief Decide which datasets that share an export file name are written
+      //! \param names  The export file name of each dataset
+      //! \returns       For each dataset, why it is not written, or an empty string
+      QStringList               export_refusals( const QStringList& names ) const;
+
       //! \brief Keep the time state that loaded data came with
       //! \param tspath  Path of the time state the export is to write
       //! \returns       Number of files copied, or -1 if there is none to keep
