@@ -48,22 +48,6 @@ class US_ReporterGMP : public US_Widgets
          */
         US_ReporterGMP(QString param);
 
-        /**
-         * @brief Constructor for US_ReporterGMP for testing.
-         * @param test_params The parameters for testing
-         */
-        US_ReporterGMP(QMap<QString, QString> test_params);
-
-        /**
-         * @brief Function to write GMP report to DB for testing.
-         * @param runID The run ID
-         * @param protocolID The protocol ID
-         * @param invID The investigator ID
-         * @param protocolName The protocol name
-         * @param esign The electronic signature
-         */
-        void write_gmp_report_DB_test(QString runID, QString protocolID, int invID, QString protocolName, QString esign);
-
         QTreeWidget*           genTree       = nullptr;       //!< General report tree
         QTreeWidget*           miscTree      = nullptr;       //!< Miscellaneous report tree
         QTreeWidget*           perChanTree   = nullptr;       //!< Per-channel report tree
