@@ -169,12 +169,14 @@ each database profile signs in under **Sign in with**.
   the computer needs the site's desktop account (see below).
 
 Signing in starts a session on the server. The programs you open use it
-without asking again, through a file that only your account can read. The
-session ends when you sign out, after an hour that no program uses it, or at
-most 12 hours after sign-in (10 hours for a server account). When it has
+without asking again, through a file that only your account can read. A
+program that cannot use that file asks you itself and keeps its own session.
+The session ends when you sign out, after an hour that no program uses it, or
+at most 12 hours after sign-in (10 hours for a server account). When it has
 ended, the next program asks you to sign in again; a program run without a
-window stops and says so. A server without session support asks in each
-program, as earlier versions did.
+window stops and says so. On a server without session support, your programs
+share the master password sign-in through the same file, for at most 12 hours
+or until you sign out.
 
 Administrators can require one method for this installation by setting
 ``requiredSecurityProvider`` in the native system-wide Qt settings for
