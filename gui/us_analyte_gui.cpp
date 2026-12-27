@@ -2134,10 +2134,13 @@ void US_AnalyteMgrNew::update_nucleotide( void )
       MW += 17.01;
       if ( analyte->doubleStranded )  MW += 17.01; 
    }
-   else // we have phosphate
+   else // we have phosphate: PO4, 30.974 + 4 * 15.999
    {
-      MW += 94.87;
-      if ( analyte->doubleStranded ) MW += 94.87;
+      MW += 94.97;
+      if ( analyte->doubleStranded )
+      {
+         MW += 94.97;
+      }
    }
 
    if ( analyte->_5prime )
