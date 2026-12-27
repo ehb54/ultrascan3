@@ -409,6 +409,16 @@ qDebug() << "Exp:rdDB: rfo OPENED  xmlFile size" << xmlFile.size();
    return is_db_error( status ) ? status : IUS_DB2::OK;
 }
 
+bool US_Experiment::sameSolution( int previousID, const QString& previousGUID, int solutionID, const QString& solutionGUID )
+{
+   if ( solutionID > 0 )
+   {
+      return solutionID == previousID;
+   }
+
+   return !solutionGUID.isEmpty() && solutionGUID == previousGUID;
+}
+
 int US_Experiment::saveToDisk(
     QList< US_Convert::TripleInfo >& triples,
     QString runType,
@@ -526,7 +536,7 @@ qDebug() << "  EsTD: triples loop" << triples.size();
       QString csolGUID = trp->solution.solutionGUID;
       QString csolDesc = trp->solution.solutionDesc;
 
-      if ( csolID == psolID  ||  ( csolID < 0 && csolGUID == psolGUID ) )
+      if ( US_Experiment::sameSolution( psolID, psolGUID, csolID, csolGUID ) )
       {
          csolID           = psolID;
          csolGUID         = psolGUID;
