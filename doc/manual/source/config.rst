@@ -195,9 +195,9 @@ access on its own.
 
 Choose **File > Sign out** to end your session. It ends on the server and is
 removed from the file your programs share, so it ends for every open
-UltraScan program, however it was started. With the master password, sign-out
-also locks every open program. A program that is still open is refused the
-next time it uses the database and asks you to sign in again. If the server
+UltraScan program, however it was started. A program that is still open is
+refused the next time it uses the database and asks you to sign in again,
+with the master password or your server account password. If the server
 cannot be reached, the launcher says that sign-out could not be confirmed;
 the session then ends on the server once no program has used it for an hour.
 
