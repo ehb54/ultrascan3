@@ -4276,6 +4276,7 @@ DbgLv(1) << "RDa: dir" << dir;
    // Set the runID and directory
    runID             = new_runID;
    currentDir        = dir;
+   loadedDir         = dir;
    le_runID ->setText( runID );
    le_dir   ->setText( currentDir );
 DbgLv(1) << "RDa: runID" << runID;
@@ -5066,7 +5067,7 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
    { // Name the folder the files go to, which follows the run ID
       const QString destination = US_Settings::importDir() + "/" + new_runID;
       QString       question;
-      if ( QDir( destination ) == QDir( currentDir ) )
+      if ( QDir( destination ) == QDir( loadedDir ) )
       {
          question = tr( "This operation will overwrite the .auc files in the directory "
                         "these data were loaded from:\n%1\n\n"
