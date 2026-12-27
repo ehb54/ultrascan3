@@ -162,6 +162,9 @@ each database profile signs in under **Sign in with**.
   database server when you sign in. The server checks it through PAM, against
   a directory such as Active Directory or the server's own accounts. The
   profile does not save it, and each UltraScan program you open asks for it.
+  A program keeps it in its own memory for at most 12 hours and then asks
+  again. After three wrong passwords the sign-in stops and the program says
+  why; it also says why when the server cannot be reached.
 
 Administrators can require one method for this installation by setting
 ``requiredSecurityProvider`` in the native system-wide Qt settings for
@@ -170,10 +173,26 @@ A conflicting profile, preference or environment override blocks sign-in.
 Leave the key absent to allow normal profile selection. Server account policy
 and database permissions must also be configured independently.
 
-Choose **File > Sign out** to end the selected sign-in. Closing the launcher
-asks every program it started to close, so each can ask to save your work, and
-signs out once they have all closed. A program you keep open stays signed in.
-Programs started outside the launcher keep running.
+Choose **File > Sign out** to sign out in the launcher. With the master
+password this locks every open UltraScan program, and the next one that
+connects to the database asks for the master password again. With a server
+account it ends only the launcher's own sign-in: a program that is already
+open keeps its sign-in until you close it, for at most 12 hours.
+
+Closing the launcher asks every program it started to close, so each can ask
+to save your work, and signs out once they have all closed. If a program
+stays open, the launcher stays open and signed in. Programs started outside
+the launcher keep running.
+
+.. _sign-off-password:
+
+GMP forms that record a sign-off, such as the **GMP Run Submitter Form** and
+the **GMP e-Signing Form**, ask for a comment and for your password every
+time, even while you are signed in. The password field follows the sign-in
+method of the default database profile: **Master Password** with the master
+password, **Your Server Account Password** with a server account. If the
+password is refused, the form says why and opens again. After three refused
+passwords it closes without signing, and you can start the action again.
 
 .. image:: _static/images/database.png
     :align: center
