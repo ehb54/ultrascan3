@@ -156,10 +156,6 @@ class KillableDb : public IUS_DB2
          id = this->inner->value( 0 ).toString();
       }
 
-      bool connect( const QString& m, QString& e ) override
-      {
-         return inner->connect( m, e );
-      }
       bool connect( const QString& h, const QString& d, const QString& u, const QString& p, QString& e ) override
       {
          return inner->connect( h, d, u, p, e );
@@ -1784,7 +1780,13 @@ TEST_F( US_GmpAssign, ProgramReportsCandidatesAndReassignsAsItsCallerRunsIt )
    EXPECT_EQ( version.value( "result" ).toString(), QString( "completed" ) );
    US_GmpDbSigningStore store( connector(), kClient, 5 );
    EXPECT_EQ( version.value( "version" ).toString().toLatin1(), store.version( kRun ).value );
-   const QJsonArray reviewers = version.value( "candidates" ).toObject().value( "reviewers" ).toArray();
+   const QJsonArray           reviewers = version.value( "candidates" ).toObject().value( "reviewers" ).toArray();
+   const QJsonObject          lists     = version.value( "candidates" ).toObject();
+   const US_GmpAssignmentView view      = store.candidates( kRun ).value;
+   EXPECT_EQ( lists.value( "operators" ).toArray().size(), view.operators.size() );
+   EXPECT_EQ( reviewers.size(), view.reviewers.size() );
+   EXPECT_EQ( lists.value( "approvers" ).toArray().size(), view.approvers.size() );
+   EXPECT_GT( view.operators.size(), 0 );
    ASSERT_EQ( reviewers.size(), 2 );
    EXPECT_EQ( reviewers.at( 0 ).toObject(), QJsonObject( { { "person_id", 50 }, { "label", "50. L50, F50" } } ) );
 
@@ -1826,3 +1828,938 @@ TEST_F( US_GmpAssign, ProgramReportsCandidatesAndReassignsAsItsCallerRunsIt )
    EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM operationRecord WHERE kind = 'gmp.reassign'" ), "1" );
 }
 #endif
+
+// The tests below read, change or fail single statements of a store call.
+namespace
+{
+//! What a connection was sent, and what a test does to it.
+struct Script
+{
+      QStringList                               sent; //!< every statement and call, in order
+      int                                       connections = 0;
+      std::function<void( const QString& )>     before; //!< runs before a statement is sent
+      std::function<int( int, const QString& )> fail;   //!< a server error in place of the connection's nth statement
+      std::function<QString( const QString&, unsigned, const QString& )> value; //!< alters a value a statement returned
+      QString withoutRows;                                                      //!< a statement containing this returns no row
+};
+
+class ScriptedDb : public KillableDb
+{
+   public:
+      ScriptedDb( std::unique_ptr<US_DB2> inner, Admin* admin, Script& script ) :
+          KillableDb( std::move( inner ), admin, Plan::None, -1, nullptr ),
+          script( script )
+      {
+         ++script.connections;
+      }
+
+      bool beginTransaction( QString& e ) override
+      {
+         return refused( "BEGIN" ) ? failed( e ) : KillableDb::beginTransaction( e );
+      }
+      bool commitTransaction( QString& e ) override
+      {
+         return refused( "COMMIT" ) ? failed( e ) : KillableDb::commitTransaction( e );
+      }
+      void rawQuery( const QString& q ) override
+      {
+         if ( !refused( q ) )
+         {
+            KillableDb::rawQuery( q );
+         }
+      }
+      int statusQuery( const QStringList& a ) override
+      {
+         return refused( "CALL " + a.join( ' ' ) ) ? IUS_DB2::DBERROR : KillableDb::statusQuery( a );
+      }
+      int writeBlobToDB( const QString& f, const QString& p, const int id ) override
+      {
+         return refused( QString( "CALL %1 %2" ).arg( p ).arg( id ) ) ? IUS_DB2::DBERROR : KillableDb::writeBlobToDB( f, p, id );
+      }
+      int readBlobFromDB( const QString& f, const QString& p, const int id ) override
+      {
+         return refused( QString( "CALL %1 %2" ).arg( p ).arg( id ) ) ? IUS_DB2::DBERROR : KillableDb::readBlobFromDB( f, p, id );
+      }
+      bool next() override
+      {
+         const bool none = !script.withoutRows.isEmpty() && statement.contains( script.withoutRows );
+         return code == 0 && !none && KillableDb::next();
+      }
+      QVariant value( unsigned i ) override
+      {
+         const QVariant v = KillableDb::value( i );
+         return script.value ? QVariant( script.value( statement, i, v.toString() ) ) : v;
+      }
+      QString lastError() override
+      {
+         return code ? QString( "scripted error" ) : KillableDb::lastError();
+      }
+      int lastServerErrno() override
+      {
+         return code ? code : KillableDb::lastServerErrno();
+      }
+
+   private:
+      bool refused( const QString& text )
+      {
+         statement = text;
+         script.sent << text;
+         if ( script.before )
+         {
+            script.before( text );
+         }
+         code = script.fail ? script.fail( count++, text ) : 0;
+         return code != 0;
+      }
+
+      static bool failed( QString& e )
+      {
+         e = "scripted error";
+         return false;
+      }
+
+      Script& script;
+      QString statement;
+      int     code  = 0;
+      int     count = 0;
+};
+
+const char* const kReadBackLists  = "SELECT operatorListJson, reviewersListJson, approversListJson, smeListJson";
+const char* const kReadBackReport = "SELECT SHA2( r.data, 256 )";
+const char* const kReadBackSign   = "SELECT eSignStatusJson, eSignStatusAll, SHA2( data, 256 )";
+
+int               position( const QStringList& sent, const QString& text )
+{
+   for ( int i = 0; i < sent.size(); ++i )
+   {
+      if ( sent[i].contains( text ) )
+      {
+         return i;
+      }
+   }
+   return -1;
+}
+} // namespace
+
+//! The four writes and the four reads of the store, each ready to run on a
+//! run that allows it.
+class US_GmpStoreCalls : public US_GmpAssign
+{
+   protected:
+      using Result = US_GmpResult<US_GmpSignResult>;
+      using Write  = std::function<Result( US_GmpDbSigningStore& )>;
+
+      US_GmpDbSigningStore::Connect scripted( Script& script )
+      {
+         return [this, &script]( QString& error ) -> std::unique_ptr<IUS_DB2>
+         {
+            auto db = std::make_unique<US_DB2>();
+            if ( !db->connectAuthenticated(
+                    env.host, env.name, env.user, env.password, guidOf( kService ), kServicePassword, error ) )
+            {
+               return nullptr;
+            }
+            return std::make_unique<ScriptedDb>( std::move( db ), &admin, script );
+         };
+      }
+
+      Result run( Script& script, const Write& write )
+      {
+         US_GmpDbSigningStore store( scripted( script ), kClient, 5 );
+         return write( store );
+      }
+
+      //! Everything a write may change.
+      QStringList state()
+      {
+         QStringList sums;
+         for ( const char* t : { "operationRecord",
+                                 "autoflowGMPReport",
+                                 "autoflowGMPReportEsign",
+                                 "autoflowGMPReportEsignHistory",
+                                 "autoflowStages",
+                                 "autoflow",
+                                 "autoflowHistory",
+                                 "autoflowStatus" } )
+         {
+            sums << QString( t ) + " " + admin.row( QString( "CHECKSUM TABLE %1" ).arg( t ), 2 ).value( 1 );
+         }
+         return sums;
+      }
+
+      //! A signature by \a person, prepared and not committed.
+      Write signature( int person )
+      {
+         US_GmpDbSigningStore store( connector(), kClient, 5 );
+         InterposedStore      held( store, work.filePath( QString( "held-%1" ).arg( ++holds ) ) );
+         held.hold = true;
+         sign( held, person, request( kOp, person ) );
+         EXPECT_FALSE( held.prepared.archivePath.isEmpty() );
+         return committing( held.snapshot, held.prepared );
+      }
+      static Write committing( const US_GmpSnapshot& snapshot, const US_GmpPrepared& prepared )
+      {
+         return [snapshot, prepared]( US_GmpDbSigningStore& s ) { return s.commit( snapshot, prepared ); };
+      }
+
+      QByteArray version()
+      {
+         return US_GmpDbSigningStore( connector(), kClient, 5 ).version( kRun ).value;
+      }
+
+      US_GmpReassignment newLists()
+      {
+         return reassignment( version(), R"({"signed":[],"to_sign":["1. Admin_UL4, Admin","50. L50, F50","102. Test, Level2"]})" );
+      }
+      static Write reassigning( const US_GmpReassignment& r )
+      {
+         return [r]( US_GmpDbSigningStore& s ) { return s.reassign( r ); };
+      }
+
+      US_GmpAssignRequest newReviewer()
+      {
+         US_GmpAssignRequest q = assignment( version() );
+         q.reviewers           = QList<int>{ 50 };
+         return q;
+      }
+      static Write assigning( const US_GmpAssignRequest& q )
+      {
+         return [q]( US_GmpDbSigningStore& s ) { return s.assign( q ); };
+      }
+
+      //! The run at REPORT with no report, and the report to write.
+      US_GmpPublication newReport()
+      {
+         for ( const char* sql : { "DELETE FROM autoflowGMPReport",
+                                   "DELETE FROM autoflowHistory WHERE ID = 345",
+                                   "DELETE FROM autoflowStatus WHERE autoflowID = 345",
+                                   "INSERT INTO autoflowStatus ( ID, autoflowID ) VALUES ( 77, 345 )",
+                                   "UPDATE autoflow SET status = 'REPORT', corrRadii = 'YES', expAborted = 'NO', devRecord = 'NO', "
+                                   "expType = 'VELOCITY' WHERE ID = 345",
+                                   "UPDATE autoflowGMPReportEsign SET eSignStatusJson = NULL WHERE autoflowID = 345" } )
+         {
+            admin.exec( sql );
+         }
+         US_GmpPublication p;
+         p.operationID      = QUuid( QString( kPublishOp ) );
+         p.reporter         = { kService, guidOf( kService ) };
+         p.autoflowID       = kRun;
+         p.autoflowStatusID = 77;
+         p.runName          = "GMP-Run-Alpha";
+         p.protocolName     = "GMP-Prot";
+         p.fileNamePdf      = "report_alpha.pdf";
+         p.archivePath      = file( "report.tar", archive );
+         p.htmlPath         = file( "report.html", "<h1>Report</h1>" );
+         p.reportingJson    = R"({"Person":[{"ID":"900"}]})";
+         return p;
+      }
+      static Write publishing( const US_GmpPublication& p )
+      {
+         return [p]( US_GmpDbSigningStore& s ) { return s.publish( p ); };
+      }
+
+      QString file( const QString& name, const QByteArray& bytes )
+      {
+         QFile f( work.filePath( name ) );
+         EXPECT_TRUE( f.open( QIODevice::WriteOnly ) );
+         f.write( bytes );
+         return f.fileName();
+      }
+
+      //! \a write is refused with \a reason, and nothing changes.
+      void expectRefused( const Write& write, US_GmpStoreStatus status, const QString& reason )
+      {
+         const QStringList before = state();
+         Script            script;
+         const Result      r = run( script, write );
+         EXPECT_EQ( r.status, status ) << r.reason.toStdString() << ": " << r.error.toStdString();
+         EXPECT_EQ( r.reason, reason ) << r.error.toStdString();
+         EXPECT_EQ( state(), before );
+      }
+
+      //! Answers each statement of \a write in turn with an error.  An error is
+      //! reported and a lock wait is Busy once every attempt met it; both
+      //! leave nothing.  Then a write that waits once for a lock goes through.
+      void expectEachFailureReported( const Write& write )
+      {
+         const QStringList before = state();
+         QString           sql;
+         int               statements = 0;
+         for ( ; sql != "COMMIT"; ++statements )
+         {
+            for ( const int code : { 1146, 1205 } )
+            {
+               Script script;
+               script.fail = [&]( int n, const QString& text )
+               {
+                  if ( n == statements )
+                  {
+                     sql = text;
+                     return code;
+                  }
+                  return 0;
+               };
+               const Result r = run( script, write );
+               SCOPED_TRACE( QString( "error %1 for: %2" ).arg( code ).arg( sql ).toStdString() );
+               EXPECT_EQ( r.status, code == 1205 ? US_GmpStoreStatus::Busy : US_GmpStoreStatus::Failed );
+               EXPECT_EQ( r.reason, QString() );
+               EXPECT_TRUE( r.error.contains( "scripted error" ) ) << r.error.toStdString();
+               EXPECT_EQ( script.connections, code == 1205 ? int( US_DbUnitOfWork::attempts ) : 1 );
+               ASSERT_EQ( state(), before );
+            }
+         }
+         EXPECT_GT( statements, 10 );
+
+         Script script;
+         script.fail    = [&]( int n, const QString& ) { return n == 4 && script.connections == 1 ? 1213 : 0; };
+         const Result r = run( script, write );
+         EXPECT_EQ( r.status, US_GmpStoreStatus::Ok ) << r.reason.toStdString() << ": " << r.error.toStdString();
+         EXPECT_EQ( script.connections, 2 );
+         EXPECT_NE( state(), before );
+      }
+
+      //! Each value \a write reads back in the statement \a sql, changed, and
+      //! no row at all, is a failure that leaves nothing.
+      void expectReadBack( const Write& write, const QString& sql, int columns )
+      {
+         const QStringList before = state();
+         for ( int column = -1; column < columns; ++column )
+         {
+            SCOPED_TRACE( column );
+            Script script;
+            if ( column < 0 )
+            {
+               script.withoutRows = sql;
+            }
+            script.value = [&]( const QString& statement, unsigned i, const QString& v )
+            { return statement.contains( sql ) && int( i ) == column ? QString( "9" ) : v; };
+            const Result r = run( script, write );
+            EXPECT_EQ( r.status, US_GmpStoreStatus::Failed );
+            EXPECT_TRUE( r.error.contains( "read back" ) ) << r.error.toStdString();
+            EXPECT_EQ( state(), before );
+         }
+      }
+
+      //! \a write takes its locks in the store's order, records its run and
+      //! waits as long as it was told to.
+      void expectLocksInOrder( const Write& write, const QStringList& order, const QString& operationID )
+      {
+         Script       script;
+         const Result r = run( script, write );
+         ASSERT_EQ( r.status, US_GmpStoreStatus::Ok ) << r.reason.toStdString() << ": " << r.error.toStdString();
+         int last = -1;
+         for ( const QString& text : order )
+         {
+            const int at = position( script.sent, text );
+            EXPECT_GT( at, last ) << text.toStdString() << " in\n" << script.sent.join( "\n" ).toStdString();
+            last = at;
+         }
+         EXPECT_GE( position( script.sent, "innodb_lock_wait_timeout = 5" ), 0 );
+         EXPECT_EQ( admin.one( QString( "SELECT roots FROM operationRecord WHERE operationID = '%1'" ).arg( operationID ) ),
+                    QString( "[{\"aggregate\":\"gmpReport\",\"id\":%1}]" ).arg( kRun ) );
+      }
+
+      void addRecord( const QUuid& id, const QString& kind, const QByteArray& sha, const QString& receipt )
+      {
+         admin.exec( QString( "INSERT INTO operationRecord ( operationID, kind, roots, client, requestSHA256, receipt ) VALUES "
+                              "( '%1', '%2', '[]', 'test', '%3', '%4' )" )
+                        .arg( id.toString( QUuid::WithoutBraces ), kind, QString::fromLatin1( sha ), receipt ) );
+      }
+
+      //! An operation ID recorded for anything but this request, or with a
+      //! receipt that cannot be read, is refused.
+      void expectOnlyItsOwnRecord( const Write& write, const QUuid& id, const QString& kind, const QByteArray& sha )
+      {
+         const QString    receipt = QString::fromUtf8( US_GmpSignResult::make( US_GmpOutcome::Completed, "", "Earlier" ).toJson() );
+         const QByteArray other( 64, 'b' );
+         const struct
+         {
+               QString    kind;
+               QByteArray sha;
+               QString    receipt;
+         } records[] = { { "gmp.other", sha, receipt }, { kind, other, receipt }, { kind, sha, "{}" } };
+         for ( const auto& r : records )
+         {
+            SCOPED_TRACE( ( r.kind + " " + r.receipt ).toStdString() );
+            admin.exec( "TRUNCATE TABLE operationRecord" );
+            addRecord( id, r.kind, r.sha, r.receipt );
+            expectRefused( write, US_GmpStoreStatus::Refused, "request_mismatch" );
+         }
+         admin.exec( "TRUNCATE TABLE operationRecord" );
+         addRecord( id, kind, sha, receipt );
+         const QStringList before = state();
+         Script            script;
+         const Result      r = run( script, write );
+         EXPECT_EQ( r.status, US_GmpStoreStatus::Ok ) << r.error.toStdString();
+         EXPECT_EQ( r.value.message, QString( "Earlier" ) );
+         EXPECT_EQ( state(), before );
+      }
+
+      //! \a write, made for \a person, is refused while their account is off
+      //! or when the GUID is not theirs.
+      void expectActivePerson( const Write& write, int person, const QString& inactive )
+      {
+         const QString set = "UPDATE people SET %1 WHERE personID = " + QString::number( person );
+         for ( const QString& column : { QString( "activated" ), QString( "account_enabled" ) } )
+         {
+            SCOPED_TRACE( column.toStdString() );
+            admin.exec( set.arg( column + " = 0" ) );
+            expectRefused( write, US_GmpStoreStatus::Refused, inactive );
+            admin.exec( set.arg( column + " = 1" ) );
+         }
+         admin.exec( set.arg( "personGUID = '" + guidOf( 7 ) + "'" ) );
+         expectRefused( write, US_GmpStoreStatus::Refused, "unknown_signer" );
+         admin.exec( QString( "DELETE FROM people WHERE personID = %1" ).arg( person ) );
+         expectRefused( write, US_GmpStoreStatus::Refused, "unknown_signer" );
+      }
+
+      //! \a write is Busy while \a stages of the run are taken.
+      void expectRunLock( const Write& write, const QStringList& stages )
+      {
+         const QString set = "UPDATE autoflowStages SET %1 = %2 WHERE autoflowID = " + QString::number( kRun );
+         for ( const QString& stage : stages )
+         {
+            SCOPED_TRACE( stage.toStdString() );
+            admin.exec( set.arg( stage, "'STARTED'" ) );
+            expectRefused( write, US_GmpStoreStatus::Busy, "run_locked" );
+            admin.exec( set.arg( stage, "'unknown'" ) );
+         }
+      }
+
+      int holds = 0;
+};
+
+const char* const kClaim = "JSON_OBJECT( 'owner', 'o-1', 'kind', 'person', 'person', 50, 'host', 'h', 'program', "
+                           "'us_reporter_gmp', 'since', UTC_TIMESTAMP(), 'renewed', UTC_TIMESTAMP(), 'expires', "
+                           "UTC_TIMESTAMP() + INTERVAL 5 MINUTE )";
+
+TEST_F( US_GmpStoreCalls, ReadReturnsEveryStoredFieldAndTakesNoLock )
+{
+   const auto read = [this]( Script& script, const QString& dir )
+   {
+      EXPECT_TRUE( QDir( work.path() ).mkpath( dir ) );
+      US_GmpDbSigningStore store( scripted( script ), kClient, 5 );
+      return store.read( kReport, kRun, work.filePath( dir ) );
+   };
+   Script     script;
+   const auto live = read( script, "live" );
+   ASSERT_EQ( live.status, US_GmpStoreStatus::Ok ) << live.error.toStdString();
+   EXPECT_EQ( live.value.reportID, kReport );
+   EXPECT_EQ( live.value.autoflowID, kRun );
+   EXPECT_EQ( live.value.runName, QString( "GMP-Run-Alpha" ) );
+   EXPECT_EQ( live.value.fileNamePdf, QString( "report_alpha.pdf" ) );
+   EXPECT_EQ( contents( live.value.archivePath ), archive );
+   EXPECT_TRUE( contents( live.value.htmlPath ).startsWith( "<h1>Report</h1>" ) );
+   EXPECT_EQ( live.value.eSignID, kEsign );
+   EXPECT_EQ( live.value.operatorsJson, QString( R"(["1. Admin_UL4, Admin"])" ) );
+   EXPECT_EQ( live.value.reviewersJson, QString( R"(["103. Test, Level3"])" ) );
+   EXPECT_EQ( live.value.approversJson, QString( R"(["102. Test, Level2"])" ) );
+   EXPECT_EQ( live.value.eSignStatusJson, seededStatus );
+   EXPECT_EQ( live.value.eSignStatusAll, QString( "NO" ) );
+   EXPECT_FALSE( live.value.hasHistory );
+   EXPECT_EQ( live.value.aggregateVersion, version() );
+   EXPECT_EQ( live.value.aggregateVersion.size(), 64 );
+   EXPECT_EQ( position( script.sent, "FOR UPDATE" ), -1 );
+   EXPECT_EQ( position( script.sent, "SHARE MODE" ), -1 );
+   EXPECT_GE( position( script.sent, "innodb_lock_wait_timeout = 5" ), 0 );
+
+   // Changed while it is read: read it again.
+   Script changing;
+   changing.before = [this]( const QString& sql )
+   {
+      if ( sql.contains( "download_gmpReportData_html" ) )
+      {
+         admin.exec( QString( "UPDATE autoflowGMPReportEsign SET eSignStatusAll = 'YES' WHERE ID = %1" ).arg( kEsign ) );
+      }
+   };
+   const auto torn = read( changing, "torn" );
+   EXPECT_EQ( torn.status, US_GmpStoreStatus::Busy );
+   EXPECT_EQ( torn.reason, QString( "report_changing" ) );
+
+   // After the final signature the record is in history.
+   seed( beforeFinal() );
+   ASSERT_EQ( sign( 102, request( kOp, 102 ) ).outcome, US_GmpOutcome::Completed );
+   Script     again;
+   const auto done = read( again, "done" );
+   ASSERT_EQ( done.status, US_GmpStoreStatus::Ok ) << done.error.toStdString();
+   EXPECT_EQ( done.value.eSignID, 0 );
+   EXPECT_TRUE( done.value.hasHistory );
+   EXPECT_EQ( done.value.historyStatusJson, admin.one( "SELECT eSignStatusJson FROM autoflowGMPReportEsignHistory" ) );
+}
+
+TEST_F( US_GmpStoreCalls, EachFailedReadIsReported )
+{
+   ASSERT_TRUE( QDir( work.path() ).mkpath( "read" ) );
+   using Read    = std::function<QPair<US_GmpStoreStatus, QString>( US_GmpDbSigningStore& )>;
+   const auto of = []( const auto& r ) { return QPair<US_GmpStoreStatus, QString>( r.status, r.error ); };
+   ASSERT_EQ( sign( 1, request( kOp, 1 ) ).outcome, US_GmpOutcome::Completed );
+   const QPair<const char*, Read> reads[] = {
+      { "read", [&]( US_GmpDbSigningStore& s ) { return of( s.read( kReport, kRun, work.filePath( "read" ) ) ); } },
+      { "findOperation", [&]( US_GmpDbSigningStore& s ) { return of( s.findOperation( QUuid( QString( kOp ) ) ) ); } },
+      { "version", [&]( US_GmpDbSigningStore& s ) { return of( s.version( kRun ) ); } },
+      { "candidates", [&]( US_GmpDbSigningStore& s ) { return of( s.candidates( kRun ) ); } }
+   };
+   for ( const auto& r : reads )
+   {
+      Script plain;
+      {
+         US_GmpDbSigningStore store( scripted( plain ), kClient, 5 );
+         ASSERT_EQ( r.second( store ).first, US_GmpStoreStatus::Ok ) << r.first;
+      }
+      for ( int at = 0; at < plain.sent.size(); ++at )
+      {
+         // Only a lock wait timeout and a deadlock are worth another try.
+         for ( const int code : { 1146, 1204, 1205, 1206, 1212, 1213, 1214 } )
+         {
+            SCOPED_TRACE( QString( "%1, error %2 for: %3" ).arg( r.first ).arg( code ).arg( plain.sent[at] ).toStdString() );
+            Script script;
+            script.fail = [&]( int n, const QString& ) { return n == at ? code : 0; };
+            US_GmpDbSigningStore store( scripted( script ), kClient, 5 );
+            const auto           result = r.second( store );
+            EXPECT_EQ( result.first, code == 1205 || code == 1213 ? US_GmpStoreStatus::Busy : US_GmpStoreStatus::Failed );
+            EXPECT_TRUE( result.second.contains( "scripted error" ) ) << result.second.toStdString();
+         }
+      }
+      US_GmpDbSigningStore none(
+         []( QString& error )
+         {
+            error = "no route";
+            return std::unique_ptr<IUS_DB2>();
+         },
+         kClient,
+         5 );
+      EXPECT_EQ( r.second( none ).first, US_GmpStoreStatus::Failed ) << r.first;
+      EXPECT_TRUE( r.second( none ).second.contains( "no route" ) ) << r.first;
+   }
+}
+
+TEST_F( US_GmpStoreCalls, EachFailedStatementOfASignatureIsReported )
+{
+   expectEachFailureReported( signature( 1 ) );
+}
+
+TEST_F( US_GmpStoreCalls, EachFailedStatementOfTheFinalSignatureIsReported )
+{
+   seed( beforeFinal() );
+   expectEachFailureReported( signature( 102 ) );
+}
+
+TEST_F( US_GmpStoreCalls, EachFailedStatementOfAReassignmentIsReported )
+{
+   expectEachFailureReported( reassigning( newLists() ) );
+}
+
+TEST_F( US_GmpStoreCalls, EachFailedStatementOfAFirstAssignmentIsReported )
+{
+   admin.exec( "DELETE FROM autoflowGMPReportEsign" );
+   US_GmpReassignment r = newLists();
+   r.eSignStatusJson    = R"({"to_sign":["1. Admin_UL4, Admin"]})";
+   expectEachFailureReported( reassigning( r ) );
+}
+
+TEST_F( US_GmpStoreCalls, EachFailedStatementOfAChangeOfSignersIsReported )
+{
+   expectEachFailureReported( assigning( newReviewer() ) );
+}
+
+TEST_F( US_GmpStoreCalls, EachFailedStatementOfAReportIsReported )
+{
+   expectEachFailureReported( publishing( newReport() ) );
+}
+
+TEST_F( US_GmpStoreCalls, NoConnectionWritesNothing )
+{
+   US_GmpDbSigningStore store(
+      []( QString& error )
+      {
+         error = "no route";
+         return std::unique_ptr<IUS_DB2>();
+      },
+      kClient,
+      5 );
+   const Write sign = signature( 1 );
+   for ( const Write& write : { sign, reassigning( newLists() ), assigning( newReviewer() ), publishing( newReport() ) } )
+   {
+      const Result r = write( store );
+      EXPECT_EQ( r.status, US_GmpStoreStatus::Failed );
+      EXPECT_TRUE( r.error.contains( "no route" ) ) << r.error.toStdString();
+   }
+}
+
+TEST_F( US_GmpStoreCalls, ASignatureThatDoesNotReadBackIsNotKept )
+{
+   expectReadBack( signature( 1 ), kReadBackSign, 5 );
+   seed( beforeFinal() );
+   expectReadBack( signature( 102 ), kReadBackSign, 5 );
+}
+
+TEST_F( US_GmpStoreCalls, AReassignmentThatDoesNotReadBackIsNotKept )
+{
+   expectReadBack( reassigning( newLists() ), kReadBackLists, 6 );
+   expectReadBack( assigning( newReviewer() ), kReadBackLists, 6 );
+}
+
+TEST_F( US_GmpStoreCalls, AReportThatDoesNotReadBackIsNotKept )
+{
+   expectReadBack( publishing( newReport() ), kReadBackReport, 6 );
+}
+
+TEST_F( US_GmpStoreCalls, FilesThatCannotBeReadAreNotStored )
+{
+   US_GmpPublication p = newReport();
+   for ( QString* path : { &p.archivePath, &p.htmlPath } )
+   {
+      const QString kept = *path;
+      *path              = work.filePath( "missing" );
+      expectRefused( publishing( p ), US_GmpStoreStatus::Failed, "" );
+      *path = kept;
+   }
+}
+
+TEST_F( US_GmpStoreCalls, LocksAreTakenInOneOrder )
+{
+   const QString     record = "INSERT INTO operationRecord";
+   const QStringList sign   = { "FROM autoflowStages WHERE autoflowID = 345 FOR UPDATE",
+                                "FROM autoflowGMPReport WHERE autoflowHistoryID = 345 ORDER BY ID FOR UPDATE",
+                                "FROM autoflowGMPReportEsign WHERE autoflowID = 345 ORDER BY ID FOR UPDATE",
+                                "FROM people WHERE personID = ",
+                                record,
+                                "UPDATE operationRecord SET receipt",
+                                "COMMIT" };
+   expectLocksInOrder( signature( 1 ), sign, kOp );
+   seed( seededStatus );
+   expectLocksInOrder( reassigning( newLists() ), sign, kReassignOp );
+   seed( seededStatus );
+   const US_GmpAssignRequest q = newReviewer();
+   expectLocksInOrder( assigning( q ), sign, q.operationID.toString( QUuid::WithoutBraces ) );
+   QStringList publish = sign;
+   publish.insert( 1, "FROM autoflow WHERE ID = 345 FOR UPDATE" );
+   expectLocksInOrder( publishing( newReport() ), publish, kPublishOp );
+}
+
+TEST_F( US_GmpStoreCalls, ASignatureIsOnlyWrittenOnTheReportItWasMadeFor )
+{
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   InterposedStore      held( store, work.filePath( "held" ) );
+   held.hold = true;
+   sign( held, 1, request( kOp, 1 ) );
+   ASSERT_EQ( held.snapshot.eSignID, kEsign );
+
+   US_GmpSnapshot changed = held.snapshot;
+   changed.reportID       = kReport + 1;
+   expectRefused( committing( changed, held.prepared ), US_GmpStoreStatus::Changed, "report_changed" );
+   changed         = held.snapshot;
+   changed.eSignID = 0;
+   expectRefused( committing( changed, held.prepared ), US_GmpStoreStatus::Changed, "report_changed" );
+   changed                  = held.snapshot;
+   changed.aggregateVersion = QByteArray( 64, 'a' );
+   expectRefused( committing( changed, held.prepared ), US_GmpStoreStatus::Changed, "report_changed" );
+
+   US_GmpPrepared lost = held.prepared;
+   lost.sheetPath      = work.filePath( "missing" );
+   expectRefused( committing( held.snapshot, lost ), US_GmpStoreStatus::Failed, "" );
+   lost             = held.prepared;
+   lost.archivePath = work.filePath( "missing" );
+   expectRefused( committing( held.snapshot, lost ), US_GmpStoreStatus::Failed, "" );
+
+   Script script;
+   EXPECT_EQ( run( script, committing( held.snapshot, held.prepared ) ).status, US_GmpStoreStatus::Ok );
+}
+
+TEST_F( US_GmpStoreCalls, EveryWriteRespectsTheRunLock )
+{
+   const QString claimed  = QString( "UPDATE autoflowStages SET reporting = %1 WHERE autoflowID = %2" ).arg( kClaim ).arg( kRun );
+   const Write   writes[] = { signature( 1 ), reassigning( newLists() ), assigning( newReviewer() ) };
+   for ( const Write& write : writes )
+   {
+      expectRunLock( write, { "reporting", "esigning" } );
+      admin.exec( claimed );
+      expectRefused( write, US_GmpStoreStatus::Busy, "run_locked" );
+      admin.exec( "UPDATE autoflowStages SET reporting = 'unknown'" );
+   }
+   expectRunLock( publishing( newReport() ), { "esigning" } );
+   admin.exec( claimed );
+   expectRefused( publishing( newReport() ), US_GmpStoreStatus::Refused, "report_exists" );
+
+   // No stages row at all.
+   admin.exec( "DELETE FROM autoflowStages" );
+   expectRefused( reassigning( newLists() ), US_GmpStoreStatus::Failed, "run_missing" );
+   expectRefused( assigning( newReviewer() ), US_GmpStoreStatus::Failed, "run_missing" );
+   expectRefused( publishing( newReport() ), US_GmpStoreStatus::Failed, "run_missing" );
+}
+
+TEST_F( US_GmpStoreCalls, OnlyAnActivePersonMayReassign )
+{
+   US_GmpReassignment r = newLists();
+   r.admin              = { 50, guidOf( 50 ) };
+   expectActivePerson( reassigning( r ), 50, "inactive" );
+}
+
+TEST_F( US_GmpStoreCalls, OnlyAnActivePersonMayStoreTheReport )
+{
+   US_GmpPublication p = newReport();
+   p.reporter          = { 50, guidOf( 50 ) };
+   expectActivePerson( publishing( p ), 50, "inactive" );
+}
+
+TEST_F( US_GmpStoreCalls, OnlyAnActiveOwnerOrAdministratorMayChangeTheSigners )
+{
+   // 102 owns the run.
+   US_GmpAssignRequest q = assignment( version(), 102 );
+   q.reviewers           = QList<int>{ 50 };
+   admin.exec( "UPDATE people SET userlevel = 1 WHERE personID = 102" );
+   expectRefused( assigning( q ), US_GmpStoreStatus::Refused, "not_permitted" );
+   admin.exec( "UPDATE people SET userlevel = 2 WHERE personID = 102" );
+   expectActivePerson( assigning( q ), 102, "not_permitted" );
+}
+
+TEST_F( US_GmpStoreCalls, AnOperationIDAnswersOnlyForItsOwnRequest )
+{
+   const US_GmpReassignment r = newLists();
+   expectOnlyItsOwnRecord( reassigning( r ), r.operationID, "gmp.reassign", r.requestSha256 );
+   const US_GmpAssignRequest q = newReviewer();
+   expectOnlyItsOwnRecord( assigning( q ), q.operationID, "gmp.reassign", q.requestSha256() );
+   const US_GmpPublication p = newReport();
+   expectOnlyItsOwnRecord( publishing( p ), p.operationID, "gmp.publish", p.requestSha256() );
+}
+
+TEST_F( US_GmpStoreCalls, FindOperationReturnsOnlySignatures )
+{
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   const QUuid          id( QString( "6f1c1e5e-0000-4000-8000-0000000000d1" ) );
+   const QByteArray     sha( 64, 'c' );
+   EXPECT_EQ( store.findOperation( id ).status, US_GmpStoreStatus::NotFound );
+
+   addRecord( id, "gmp.reassign", sha, "{}" );
+   const auto other = store.findOperation( id );
+   EXPECT_EQ( other.status, US_GmpStoreStatus::Ok );
+   EXPECT_TRUE( other.value.requestSha256.isEmpty() );
+
+   admin.exec( "TRUNCATE TABLE operationRecord" );
+   addRecord( id, "gmp.sign", sha, "{}" );
+   EXPECT_EQ( store.findOperation( id ).status, US_GmpStoreStatus::Failed );
+
+   admin.exec( "TRUNCATE TABLE operationRecord" );
+   addRecord(
+      id, "gmp.sign", sha, QString::fromUtf8( US_GmpSignResult::make( US_GmpOutcome::Completed, "", "Earlier" ).toJson() ) );
+   const auto found = store.findOperation( id );
+   ASSERT_EQ( found.status, US_GmpStoreStatus::Ok );
+   EXPECT_EQ( found.value.requestSha256, sha );
+   EXPECT_EQ( found.value.receipt.message, QString( "Earlier" ) );
+}
+
+// Another attempt with the same ID commits between the first look and the
+// insert, which then finds the key taken.
+TEST_F( US_GmpStoreCalls, AReportStoredMeanwhileGivesItsReceipt )
+{
+   const US_GmpPublication p = newReport();
+   const QString receipt     = QString::fromUtf8( US_GmpSignResult::make( US_GmpOutcome::Completed, "", "Earlier" ).toJson() );
+   Script        taken;
+   taken.before = [&]( const QString& sql )
+   {
+      if ( sql.startsWith( "INSERT INTO operationRecord" ) )
+      {
+         addRecord( p.operationID, "gmp.publish", p.requestSha256(), receipt );
+      }
+   };
+   const Result r = run( taken, publishing( p ) );
+   EXPECT_EQ( r.status, US_GmpStoreStatus::Ok ) << r.error.toStdString();
+   EXPECT_EQ( r.value.message, QString( "Earlier" ) );
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "0" );
+
+   admin.exec( "TRUNCATE TABLE operationRecord" );
+   Script vanished;
+   vanished.fail  = []( int, const QString& sql ) { return sql.startsWith( "INSERT INTO operationRecord" ) ? 1062 : 0; };
+   const Result v = run( vanished, publishing( p ) );
+   EXPECT_EQ( v.status, US_GmpStoreStatus::Failed );
+   EXPECT_TRUE( v.error.contains( "cannot be read" ) ) << v.error.toStdString();
+   EXPECT_EQ( admin.one( "SELECT COUNT(*) FROM autoflowGMPReport" ), "0" );
+}
+
+TEST_F( US_GmpStoreCalls, TheFirstRowsOfAnEmptyDatabaseWork )
+{
+   US_GmpPublication p = newReport();
+   admin.exec( "TRUNCATE TABLE autoflowGMPReportEsign" );
+   admin.exec( "TRUNCATE TABLE autoflowGMPReport" );
+   US_GmpReassignment r = newLists();
+   r.eSignStatusJson    = R"({"to_sign":["1. Admin_UL4, Admin"]})";
+   Script       script;
+   const Result created = run( script, reassigning( r ) );
+   ASSERT_EQ( created.status, US_GmpStoreStatus::Ok ) << created.error.toStdString();
+   EXPECT_EQ( admin.one( "SELECT ID FROM autoflowGMPReportEsign" ), "1" );
+   const Result stored = run( script, publishing( p ) );
+   ASSERT_EQ( stored.status, US_GmpStoreStatus::Ok ) << stored.error.toStdString();
+   EXPECT_EQ( admin.row( "SELECT ID, autoflowHistoryID, autoflowHistoryName, protocolName, fileNamePdf FROM autoflowGMPReport", 5 ),
+              QStringList() << "1" << "345" << "GMP-Run-Alpha" << "GMP-Prot" << "report_alpha.pdf" );
+}
+
+TEST_F( US_GmpStoreCalls, ReportsNeedARunItsRecordAndSigners )
+{
+   const US_GmpPublication p = newReport();
+   admin.exec( "UPDATE autoflowGMPReportEsign SET operatorListJson = '[]', reviewersListJson = '[]', approversListJson = '[]'" );
+   expectRefused( publishing( p ), US_GmpStoreStatus::Failed, "no_signers" );
+   // Every list is used, in the order of signing.
+   admin.exec( "UPDATE autoflowGMPReportEsign SET approversListJson = '[\"102. Test, Level2\",\"50. L50, F50\"]'" );
+   Script       script;
+   const Result r = run( script, publishing( p ) );
+   ASSERT_EQ( r.status, US_GmpStoreStatus::Ok ) << r.error.toStdString();
+   EXPECT_EQ( r.value.nextSignerID, 102 );
+   EXPECT_EQ( admin.one( "SELECT eSignStatusJson FROM autoflowGMPReportEsign" ),
+              R"({"to_sign":["102. Test, Level2","50. L50, F50"]})" );
+
+   // The stage reads as free while a report row exists.
+   newReport();
+   admin.exec( "UPDATE autoflowStages SET reporting = 'unknown'" );
+   admin.exec( "TRUNCATE TABLE operationRecord" );
+   admin.exec( "DELETE FROM autoflow WHERE ID = 345" );
+   expectRefused( publishing( p ), US_GmpStoreStatus::Failed, "run_missing" );
+   admin.exec( "INSERT INTO autoflow ( ID, protName, runName, status, gmpRun ) VALUES ( 345, 'GMP-Prot', 'GMP-Run-Alpha', "
+               "'REPORT', 'YES' )" );
+   admin.exec( "INSERT INTO autoflowGMPReport ( ID, autoflowHistoryID ) VALUES ( 12, 345 )" );
+   expectRefused( publishing( p ), US_GmpStoreStatus::Refused, "report_exists" );
+}
+
+TEST_F( US_GmpStoreCalls, ReassignmentReadsTheStoredAndTheNewState )
+{
+   seed( beforeFinal() );
+   // Nobody is left to sign.
+   US_GmpReassignment r = newLists();
+   QJsonObject        o = QJsonDocument::fromJson( beforeFinal().toUtf8() ).object();
+   o.insert( "to_sign", QJsonArray() );
+   r.eSignStatusJson = QString::fromUtf8( QJsonDocument( o ).toJson( QJsonDocument::Compact ) );
+   Script       script;
+   const Result none = run( script, reassigning( r ) );
+   ASSERT_EQ( none.status, US_GmpStoreStatus::Ok ) << none.error.toStdString();
+   EXPECT_EQ( none.value.nextSignerID, 0 );
+
+   seed( seededStatus );
+   r                 = newLists();
+   r.eSignStatusJson = "[]";
+   expectRefused( reassigning( r ), US_GmpStoreStatus::Refused, "signatures_changed" );
+   admin.exec( "UPDATE autoflowGMPReportEsign SET eSignStatusJson = '[]'" );
+   expectRefused( reassigning( newLists() ), US_GmpStoreStatus::Failed, "" );
+}
+
+TEST_F( US_GmpStoreCalls, CandidatesComeFromTheRunsInstrumentWithoutLocks )
+{
+   Script script;
+   {
+      US_GmpDbSigningStore store( scripted( script ), kClient, 5 );
+      EXPECT_EQ( ids( store.candidates( kRun ).value.operators ), QList<int>( { 1, 50 } ) );
+   }
+   EXPECT_EQ( position( script.sent, "FOR UPDATE" ), -1 );
+   EXPECT_EQ( position( script.sent, "SHARE MODE" ), -1 );
+
+   US_GmpDbSigningStore store( connector(), kClient, 5 );
+   EXPECT_EQ( store.candidates( kRun + 1 ).reason, QString( "run_missing" ) );
+   admin.exec( "UPDATE people SET account_enabled = 0 WHERE personID = 1" );
+   EXPECT_EQ( ids( store.candidates( kRun ).value.operators ), QList<int>{ 50 } );
+   admin.exec( "UPDATE people SET account_enabled = 1, userlevel = 1 WHERE personID = 1" );
+   EXPECT_EQ( ids( store.candidates( kRun ).value.operators ), QList<int>{ 50 } );
+
+   // Permits for instrument 1 do not stand in for a protocol that names none.
+   admin.exec( "INSERT INTO permits ( personID, instrumentID ) VALUES ( 50, 1 ), ( 50, 0 )" );
+   admin.exec( "UPDATE protocol SET xml = '<ProtocolData><protocol/></ProtocolData>' WHERE description = 'GMP-Prot'" );
+   admin.exec( "DELETE FROM permits WHERE instrumentID = 0" );
+   EXPECT_TRUE( store.candidates( kRun ).value.operators.isEmpty() );
+
+   // Once its report is written the run is in history.
+   admin.exec( "UPDATE protocol SET xml = '<P><rotor instid=\"1\"/><rotor instid=\"5\"/></P>' WHERE description = 'GMP-Prot'" );
+   admin.exec( "INSERT INTO autoflowHistory ( ID, protName, runName, invID ) SELECT ID, protName, runName, invID FROM autoflow "
+               "WHERE ID = 345" );
+   admin.exec( "DELETE FROM autoflow WHERE ID = 345" );
+   EXPECT_EQ( ids( store.candidates( kRun ).value.operators ), QList<int>{ 50 } );
+   admin.exec( "DELETE FROM autoflowHistory WHERE ID = 345" );
+}
+
+TEST_F( US_GmpStoreCalls, EachRoleCanBeChangedAlone )
+{
+   admin.exec( "UPDATE people SET gmpReviewerRole = 'APPROVER' WHERE personID = 50" );
+   const QString log = R"j({"Created by":[{"Person":"900. L900, F900"}],"Updated by (0)":[{"Person":"1. L1, F1"}]})j";
+   admin.exec( "UPDATE autoflowGMPReportEsign SET smeListJson = '[\"7. S, M\"]', createUpdateLogJson = '" + log + "'" );
+
+   US_GmpAssignRequest q = assignment( version() );
+   q.operators           = QList<int>{ 50 };
+   Script       script;
+   const Result operators = run( script, assigning( q ) );
+   ASSERT_EQ( operators.status, US_GmpStoreStatus::Ok ) << operators.reason.toStdString();
+   EXPECT_EQ( operators.value.toSign, QStringList( { "50. L50, F50", "103. Test, Level3", "102. Test, Level2" } ) );
+   EXPECT_EQ( operators.value.nextSignerID, 50 );
+
+   q             = assignment( version() );
+   q.operationID = QUuid( QString( "6f1c1e5e-0000-4000-8000-0000000000d2" ) );
+   q.operators   = QList<int>{ 1 };
+   q.approvers   = QList<int>{ 102, 50 };
+   ASSERT_EQ( run( script, assigning( q ) ).status, US_GmpStoreStatus::Ok );
+   q             = assignment( version() );
+   q.operationID = QUuid( QString( "6f1c1e5e-0000-4000-8000-0000000000d3" ) );
+   q.approvers   = QList<int>{ 50 };
+   ASSERT_EQ( run( script, assigning( q ) ).status, US_GmpStoreStatus::Ok );
+
+   const QStringList row = admin.row( "SELECT operatorListJson, reviewersListJson, approversListJson, smeListJson, "
+                                      "createUpdateLogJson FROM autoflowGMPReportEsign",
+                                      5 );
+   EXPECT_EQ( row[0], R"(["1. L1, F1"])" );
+   EXPECT_EQ( row[1], R"(["103. Test, Level3"])" );
+   EXPECT_EQ( row[2], R"(["50. L50, F50"])" );
+   EXPECT_EQ( row[3], R"(["7. S, M"])" );
+   // Earlier entries stay, and each change adds one.
+   const QJsonObject entries = QJsonDocument::fromJson( row[4].toUtf8() ).object();
+   EXPECT_EQ( entries.keys(),
+              QStringList() << "Created by" << "Updated by (0)" << "Updated by (1)" << "Updated by (2)" << "Updated by (3)" );
+   const QJsonObject earlier = QJsonDocument::fromJson( log.toUtf8() ).object();
+   EXPECT_EQ( entries.value( "Updated by (0)" ), earlier.value( "Updated by (0)" ) );
+}
+
+TEST_F( US_GmpStoreCalls, WhoeverSignedStaysInTheirRole )
+{
+   // 103 and 50 review; 103 has signed and is no longer a reviewer.
+   seed( R"j({"signed":[{"1. Admin_UL4, Admin":{"Comment":"a","Decision":"Approve","timeDate":"11-28-2026 10:00:00 (UTC)"}},)j"
+         R"j({"103. Test, Level3":{"Comment":"b","Decision":"Approve","timeDate":"11-28-2026 11:00:00 (UTC)"}}],)j"
+         R"j("to_sign":["50. L50, F50","102. Test, Level2"]})j" );
+   admin.exec( "UPDATE autoflowGMPReportEsign SET reviewersListJson = '[\"103. Test, Level3\",\"50. L50, F50\"]'" );
+   admin.exec( "UPDATE people SET gmpReviewerRole = 'NONE' WHERE personID IN ( 103, 50 )" );
+
+   US_GmpAssignRequest q = assignment( version() );
+   q.reviewers           = QList<int>{ 103, 50 };
+   expectRefused( assigning( q ), US_GmpStoreStatus::Refused, "person_not_eligible" ); // 50 has not signed
+   q.reviewers = QList<int>{ 103 };
+   Script       script;
+   const Result r = run( script, assigning( q ) );
+   ASSERT_EQ( r.status, US_GmpStoreStatus::Ok ) << r.reason.toStdString();
+   EXPECT_EQ( r.value.toSign, QStringList{ "102. Test, Level2" } );
+   EXPECT_EQ( admin.one( "SELECT reviewersListJson FROM autoflowGMPReportEsign" ), R"(["103. Test, Level3"])" );
+   const QJsonObject state =
+      QJsonDocument::fromJson( admin.one( "SELECT eSignStatusJson FROM autoflowGMPReportEsign" ).toUtf8() ).object();
+   EXPECT_EQ( state.value( "signed" ).toArray().size(), 2 );
+}
+
+TEST_F( US_GmpStoreCalls, SignersChangeOnlyOnARecordThatCanBeRead )
+{
+   const QString set = "UPDATE autoflowGMPReportEsign SET %1";
+   admin.exec( set.arg( "eSignStatusJson = '[]'" ) );
+   expectRefused( assigning( newReviewer() ), US_GmpStoreStatus::Refused, "record_inconsistent" );
+   admin.exec( set.arg( "eSignStatusJson = '{\"signed\":[],\"to_sign\":[]}'" ) );
+   expectRefused( assigning( newReviewer() ), US_GmpStoreStatus::Refused, "esign_complete" );
+   admin.exec( set.arg( "eSignStatusJson = '" + seededStatus + "', createUpdateLogJson = '[]'" ) );
+   expectRefused( assigning( newReviewer() ), US_GmpStoreStatus::Refused, "record_inconsistent" );
+
+   // A record that never held a signature or a log gets both.
+   admin.exec( set.arg( "eSignStatusJson = '{\"to_sign\":[\"1. Admin_UL4, Admin\"]}', createUpdateLogJson = NULL" ) );
+   Script script;
+   ASSERT_EQ( run( script, assigning( newReviewer() ) ).status, US_GmpStoreStatus::Ok );
+   const QStringList row = admin.row( "SELECT eSignStatusJson, smeListJson, createUpdateLogJson FROM autoflowGMPReportEsign", 3 );
+   EXPECT_EQ( QJsonDocument::fromJson( row[0].toUtf8() ).object().value( "signed" ), QJsonValue( QJsonArray() ) );
+   EXPECT_EQ( row[1], "[]" );
+   EXPECT_TRUE( QJsonDocument::fromJson( row[2].toUtf8() ).object().contains( "Updated by (0)" ) );
+
+   // Without its run, and once every signature is collected.
+   seed( seededStatus );
+   admin.exec( "DELETE FROM autoflow WHERE ID = 345" );
+   expectRefused( assigning( newReviewer() ), US_GmpStoreStatus::Failed, "run_missing" );
+   admin.exec( "INSERT INTO autoflow ( ID, protName, runName, status, invID, gmpRun ) VALUES ( 345, 'GMP-Prot', 'GMP-Run-Alpha', "
+               "'E-SIGNATURES', 102, 'YES' )" );
+   seed( beforeFinal() );
+   ASSERT_EQ( sign( 102, request( kOp, 102 ) ).outcome, US_GmpOutcome::Completed );
+   expectRefused( assigning( newReviewer() ), US_GmpStoreStatus::Refused, "esign_complete" );
+}

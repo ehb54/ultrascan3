@@ -50,6 +50,7 @@
 #include "us_solution_vals.h"
 #include "us_tmst_plot.h"
 
+using US_ReportText::html_text;
 using US_ReportText::indent;
 using US_ReportText::table_row;
 
@@ -4328,7 +4329,9 @@ void US_ReporterGMP::generate_report( void )
 
       // write_gmp_report_DB stored the report, started the signatures and
       // moved the run to history in one transaction; without it, stop here.
-      if ( !report_published )
+      // A report another session stored still leaves this PDF on disk, so its
+      // location and any plot files that could not be written are shown.
+      if ( !report_published && !report_already_stored )
       {
          return;
       }
@@ -4338,10 +4341,14 @@ void US_ReporterGMP::generate_report( void )
    msgBox_a.setText( tr( "Report PDF Ready!" ) );
    msgBox_a.setInformativeText(
       tr( "Report PDF was saved at: \n%1\n\n"
-          "When this dialog is closed, the report can be re-opened by clicking \'View Generated Report\' button at the bottom."
-          "\n\n"
-          "Reviwer(s) of the current GMP report will be notified." )
+          "When this dialog is closed, the report can be re-opened by clicking \'View Generated Report\' button at the bottom." )
          .arg( filePath ) );
+
+   if ( report_published )
+   {
+      msgBox_a.setInformativeText( msgBox_a.informativeText() + "\n\n" +
+                                   tr( "Reviewer(s) of the current GMP report will be notified." ) );
+   }
 
    if ( !unsaved_plots.isEmpty() )
    {
@@ -4490,7 +4497,7 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
    mstr += "\n" + indent( 2 ) + tr( "<h3>Deconvolved Species (Models Used):</h3>\n" ) + indent( 2 ) + "<table>\n";
    for ( int im = 0; im < models.size(); ++im )
    {
-      mstr += table_row( species[im] + ":", models[im].dataDescrip );
+      mstr += table_row( species[im] + ":", html_text( models[im].dataDescrip ) );
    }
    mstr += indent( 2 ) + "</table>\n";
 
@@ -4516,7 +4523,7 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
                     "Signal Concentration<br>";
    for ( int im = 0; im < models.size(); ++im )
    {
-      html_d += species[im] + ": " + models[im].dataDescrip + "<br>";
+      html_d += species[im] + ": " + html_text( models[im].dataDescrip ) + "<br>";
       for ( int ic = 0; ic < models[im].components.size(); ++ic )
       {
          const US_Model::SimulationComponent& sc = models[im].components[ic];
@@ -4568,7 +4575,7 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
             continue; // species not chosen for the Report
          }
 
-         QString mstr_sp = "<h4>" + species[im] + ": " + models[im].dataDescrip + " signal</h4>\n";
+         QString mstr_sp = "<h4>" + species[im] + ": " + html_text( models[im].dataDescrip ) + " signal</h4>\n";
          mstr_sp += indent( 2 ) + "<table>\n";
          mstr_sp += header_trftp;
 
@@ -12567,6 +12574,7 @@ void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
 void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf )
 {
    report_published        = false;
+   report_already_stored   = false;
    QString report_filepath = US_Settings::reportDir() + "/" + filename;
 
    auto    db = US_DBProvider::open();
@@ -12655,6 +12663,7 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
       }
       if ( done.reason == "report_exists" )
       {
+         report_already_stored = true;
          QMessageBox::information( this,
                                    tr( "The Program State Updated / Being Updated" ),
                                    tr( "This happened because you, or different user "

@@ -127,16 +127,6 @@ EXPECT_EQ(project->status, "submitted");
 EXPECT_EQ(project->saveStatus, US_Project::NOT_SAVED);
 }
 
-// DiskPath Tests
-TEST_F(US_ProjectTest, DiskPath_ValidPath_ReturnsTrue) {
-QString path;
-bool result = project->diskPath(path);
-
-EXPECT_TRUE(result);
-EXPECT_FALSE(path.isEmpty());
-EXPECT_TRUE(path.contains("projects"));
-}
-
 TEST_F(US_ProjectTest, DiskPath_CreatesDirectoryIfNeeded) {
 QString path;
 bool result = project->diskPath(path);
@@ -357,4 +347,63 @@ TEST_F( US_ProjectTest, FileBlockingDataDirectoryReportsFailureWithoutReplacingI
    QFile file( blocker );
    ASSERT_TRUE( file.open( QIODevice::ReadOnly ) );
    EXPECT_EQ( file.readAll(), QByteArray( "sentinel" ) );
+}
+
+// Each text field is written to its own element, so a saved project reloads with every
+// field unchanged.
+TEST_F( US_ProjectTest, SaveToDisk_EveryTextFieldRoundTripsThroughItsOwnElement )
+{
+   project->projectID        = 731;
+   project->projectGUID      = "12345678-1234-1234-1234-123456789012";
+   project->goals            = "field goals";
+   project->molecules        = "field molecules";
+   project->purity           = "field purity";
+   project->expense          = "field expense";
+   project->bufferComponents = "field bufferComponents";
+   project->saltInformation  = "field saltInformation";
+   project->AUC_questions    = "field AUC_questions";
+   project->expDesign        = "field expDesign";
+   project->notes            = "field notes";
+   project->projectDesc      = "field description";
+   project->saveToDisk();
+
+   US_Project reloaded;
+   QString    guid = "12345678-1234-1234-1234-123456789012";
+   ASSERT_EQ( reloaded.readFromDisk( guid ), IUS_DB2::OK );
+   EXPECT_EQ( reloaded.projectID, 731 );
+   EXPECT_EQ( reloaded.projectGUID, QString( "12345678-1234-1234-1234-123456789012" ) );
+   EXPECT_EQ( reloaded.goals, QString( "field goals" ) );
+   EXPECT_EQ( reloaded.molecules, QString( "field molecules" ) );
+   EXPECT_EQ( reloaded.purity, QString( "field purity" ) );
+   EXPECT_EQ( reloaded.expense, QString( "field expense" ) );
+   EXPECT_EQ( reloaded.bufferComponents, QString( "field bufferComponents" ) );
+   EXPECT_EQ( reloaded.saltInformation, QString( "field saltInformation" ) );
+   EXPECT_EQ( reloaded.AUC_questions, QString( "field AUC_questions" ) );
+   EXPECT_EQ( reloaded.expDesign, QString( "field expDesign" ) );
+   EXPECT_EQ( reloaded.notes, QString( "field notes" ) );
+   EXPECT_EQ( reloaded.projectDesc, QString( "field description" ) );
+}
+
+// A stray file such as Pbackup1.xml takes no part in the numbering: a new
+// project gets the next numbered name and the existing project is left as it was
+TEST_F( US_ProjectTest, SaveToDiskLeavesAnotherProjectBesideAStrayFileUntouched )
+{
+   const QString other = createTestProjectXml( "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 7 );
+   QString       existing;
+   writeIntoProjectsDir( other, "P0000001.xml", &existing );
+   writeIntoProjectsDir( "not a project", "Pbackup1.xml" );
+
+   populateTestProject();
+   project->projectGUID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+   project->saveToDisk();
+
+   const QString path = QFileInfo( existing ).absolutePath();
+   QFile         kept( existing );
+   ASSERT_TRUE( kept.open( QIODevice::ReadOnly ) );
+   EXPECT_EQ( kept.readAll(), other.toUtf8() );
+   US_Project reloaded;
+   QString    guid = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+   ASSERT_EQ( reloaded.readFromDisk( guid ), IUS_DB2::OK );
+   EXPECT_EQ( reloaded.goals, project->goals );
+   EXPECT_TRUE( QFile::exists( path + "/P0000002.xml" ) );
 }

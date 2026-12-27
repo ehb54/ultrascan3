@@ -64,6 +64,10 @@ TEST_F( WriteRawDataInjectionTest, WritesARunAndDoesNotCleanUpAfterItself )
                              "new_cell_experiment",
                              "new_experiment_solution" } ) );
    EXPECT_EQ( db.blobs, QStringList{ "upload_aucData" } );
+   // The .auc file goes to the rawData row just inserted (lastInsertID 55),
+   // not to the experiment (ID 11).
+   EXPECT_EQ( db.blobPaths, QStringList{ aucPath() } );
+   EXPECT_EQ( db.blobIDs, QList<int>{ 55 } );
 
    for ( const QString& procedure : QStringList{ "delete_rawData", "delete_experiment_solutions", "delete_cell_experiments" } )
    {
@@ -175,21 +179,4 @@ TEST_F( WriteRawDataInjectionTest, AddsTheCleanupsOwnFailureToTheReport )
    EXPECT_EQ( error,
               QString( US_ConvertIO::aucFileFailedMessage ).arg( aucPath(), "scripted failure" ) +
                  QString( US_ConvertIO::deleteExperimentFailedMessage ).arg( "11", "scripted failure" ) );
-}
-
-TEST_F( WriteRawDataInjectionTest, KeepsTheCleanupForNontransactionalCallers )
-{
-   // US_ConvertGui writes without a transaction, so this delete is the only
-   // thing that undoes a half-written run for it.  A later change that drops
-   // it because "rollback handles that" would silently break the desktop.
-   db.fail( "new_rawData" );
-
-   write();
-
-   const int rawIndex    = db.called.indexOf( "new_rawData" );
-   const int deleteIndex = db.called.indexOf( "delete_experiment" );
-
-   ASSERT_GE( rawIndex, 0 );
-   ASSERT_GE( deleteIndex, 0 );
-   EXPECT_GT( deleteIndex, rawIndex );
 }

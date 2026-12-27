@@ -10,42 +10,15 @@
 #include "us_crypto.h"
 #endif
 #include "us_db2.h"
-#include "us_global.h"
 #include "us_level_authorization.h"
+#include "us_memory_token_store.h"
 #include "us_security_registry.h"
 #include "us_settings.h"
 
 namespace
 {
-// The accepted password in the process's shared record, which serializes
-// threads and processes itself.
-class SharedMemoryStore : public US_Session::Store
-{
-   public:
-      bool load( QString& password, QString& error ) const override
-      {
-         return succeeded( US_Global::instance().readPasswd( password ), error );
-      }
-      bool save( const QString& password, QString& error ) override
-      {
-         return succeeded( US_Global::instance().writePasswd( password ), error );
-      }
-
-   private:
-      static bool succeeded( const US_GlobalStatus& status, QString& error )
-      {
-         if ( !status.ok() )
-         {
-            error = status.message();
-         }
-         return status.ok();
-      }
-};
-
-// Keeps its own unlock, falling back to another process's cached one until
-// this process locks; never writes the shared cache. Another process's unlock
-// is only a convenience here, so a shared cache that cannot be read counts as
-// holding none, and headless runs work without shared memory.
+// Keeps its own unlock, falling back to the store it replaced until it locks;
+// never writes that store.
 class InProcessStore : public US_Session::Store
 {
    public:
@@ -53,30 +26,18 @@ class InProcessStore : public US_Session::Store
       {
       }
 
-      bool load( QString& password, QString& ) const override
+      QString load() const override
       {
-         password.clear();
          if ( locked )
          {
-            return true;
+            return QString();
          }
-         if ( !value.isEmpty() )
-         {
-            password = value;
-            return true;
-         }
-         QString unused;
-         if ( !shared->load( password, unused ) )
-         {
-            password.clear();
-         }
-         return true;
+         return value.isEmpty() ? shared->load() : value;
       }
-      bool save( const QString& password, QString& ) override
+      void save( const QString& password ) override
       {
          value  = password;
          locked = password.isEmpty();
-         return true;
       }
 
    private:
@@ -117,6 +78,21 @@ bool savedCredentialsOpenWith( const QString& password )
    return true;
 #endif
 }
+
+// The stored hash and the saved credentials a password is checked against.
+QByteArray savedState()
+{
+   QByteArray state = US_Settings::UltraScanPW();
+#ifndef NO_DB
+   QList<QStringList> records = US_Settings::databases();
+   records << US_Settings::defaultDB();
+   for ( const QStringList& record : records )
+   {
+      state += '\n' + record.value( 4 ).toLatin1() + ' ' + record.value( 5 ).toLatin1();
+   }
+#endif
+   return state;
+}
 } // namespace
 
 US_Session* US_Session::override_session = nullptr;
@@ -127,7 +103,7 @@ US_Session& US_Session::instance()
    {
       return *override_session;
    }
-   static US_Session session( QSharedPointer<Store>( new SharedMemoryStore ) );
+   static US_Session session( QSharedPointer<Store>( new MemoryStore ) );
    return session;
 }
 
@@ -163,9 +139,9 @@ QString US_Session::unstorableReason( const QString& password )
    {
       return QObject::tr( "The password can only use Latin-1 characters." );
    }
-   if ( password.toLatin1().size() > US_Global::PasswdBytes )
+   if ( password.toLatin1().size() > MaxPasswordBytes )
    {
-      return QObject::tr( "The password can be at most %1 characters long." ).arg( US_Global::PasswdBytes );
+      return QObject::tr( "The password can be at most %1 characters long." ).arg( MaxPasswordBytes );
    }
    return QString();
 }
@@ -187,28 +163,8 @@ QString US_Session::describe( Result result )
       case Result::UnknownFormat:
          return QObject::tr( "The master password was saved by a newer version of UltraScan, which this version "
                              "cannot check. Use the newer version to unlock the database or change the password." );
-      case Result::StorageFailed:
-         return QObject::tr( "UltraScan could not access the shared password cache." );
    }
    return QString();
-}
-
-QString US_Session::storageError() const
-{
-   QMutexLocker locked( &mutex );
-   return storage_error;
-}
-
-bool US_Session::load( QString& cached ) const
-{
-   QString error;
-   if ( !store->load( cached, error ) )
-   {
-      cached.clear();
-      storage_error = error;
-      return false;
-   }
-   return true;
 }
 
 bool US_Session::isUnlocked() const
@@ -219,12 +175,7 @@ bool US_Session::isUnlocked() const
 US_Session::Result US_Session::unlock( US_CredentialSource& source )
 {
    QMutexLocker locked( &mutex );
-   QString      cached;
-   if ( !load( cached ) )
-   {
-      return Result::StorageFailed;
-   }
-   if ( !keyFrom( cached ).isEmpty() )
+   if ( isUnlocked() )
    {
       return Result::Ok;
    }
@@ -253,15 +204,7 @@ US_Session::Result US_Session::unlock( US_CredentialSource& source )
 
       if ( matches( candidate ) )
       {
-         QString error;
-         if ( !store->save( candidate, error ) )
-         {
-            // Not cached means other programs cannot use it: stay locked.
-            storage_error = error;
-            accepted.clear();
-            return Result::StorageFailed;
-         }
-         accepted = candidate;
+         store->save( candidate );
          return Result::Ok;
       }
       source.rejected();
@@ -272,12 +215,7 @@ US_Session::Result US_Session::unlock( US_CredentialSource& source )
 US_Session::Result US_Session::unlock( const QList<US_CredentialSource*>& sources )
 {
    QMutexLocker locked( &mutex );
-   QString      cached;
-   if ( !load( cached ) )
-   {
-      return Result::StorageFailed;
-   }
-   if ( !keyFrom( cached ).isEmpty() )
+   if ( isUnlocked() )
    {
       return Result::Ok;
    }
@@ -299,44 +237,38 @@ US_Session::Result US_Session::unlock( const QList<US_CredentialSource*>& source
    return Result::Unavailable;
 }
 
-bool US_Session::lock()
+void US_Session::lock()
 {
    QMutexLocker locked( &mutex );
-   accepted.clear();
-   QString error;
-   if ( !store->save( QString(), error ) )
-   {
-      storage_error = error;
-      return false;
-   }
-   return true;
+   store->save( QString() );
+   checked.clear();
 }
 
 QString US_Session::masterKey() const
 {
-   QMutexLocker locked( &mutex );
-   QString      cached;
-   load( cached );
-   return keyFrom( cached );
+   QMutexLocker  locked( &mutex );
+   const QString cached = store->load();
+   // A password changed in another program no longer opens anything here.
+   return cached.isEmpty() || stillMatches( cached ) ? cached : QString();
 }
 
-QString US_Session::keyFrom( const QString& cached ) const
+bool US_Session::stillMatches( const QString& cached ) const
 {
-   // The cache decides, so a lock or a password change by another process
-   // reaches this one. The shared cache holds at most 64 Latin-1 bytes, so
-   // while it still holds what this process accepted, that password is used
-   // as entered rather than as read back.
-   if ( accepted.isEmpty() || cached.isEmpty() )
+   if ( !isPasswordSet() || !isHashFormatKnown() )
    {
-      return cached;
+      return true;
    }
-   char field[US_Global::PasswdBytes];
-   US_Global::encodePasswd( accepted, field );
-   if ( cached == accepted || cached == US_Global::decodePasswd( field ) )
+   // Checking saved credentials derives a key, so a result is kept until what is saved changes.
+   const QByteArray state = QCryptographicHash::hash( cached.toUtf8(), QCryptographicHash::Sha256 ) + savedState();
+   if ( state != checked )
    {
-      return accepted;
+      if ( !matches( cached ) )
+      {
+         return false;
+      }
+      checked = state;
    }
-   return cached;
+   return true;
 }
 
 US_Session::Result US_Session::confirm( const QString& reason, const QString& candidate ) const
@@ -364,20 +296,12 @@ bool US_Session::matches( const QString& candidate ) const
    return ( isLatin1( candidate ) && !candidate.contains( QLatin1Char( '?' ) ) ) || savedCredentialsOpenWith( candidate );
 }
 
-bool US_Session::storeMasterPassword( const QString& password )
+void US_Session::storeMasterPassword( const QString& password )
 {
    QMutexLocker locked( &mutex );
    US_Settings::set_UltraScanPW( hashOf( password ) );
    US_Settings::set_UltraScanPWFormat( CurrentHashFormat );
-   QString error;
-   if ( !store->save( password, error ) )
-   {
-      storage_error = error;
-      accepted.clear();
-      return false;
-   }
-   accepted = password;
-   return true;
+   store->save( password );
 }
 
 void US_Session::keepUnlockInProcess( DesktopUnlock desktop )
@@ -385,11 +309,26 @@ void US_Session::keepUnlockInProcess( DesktopUnlock desktop )
    QMutexLocker locked( &mutex );
    if ( desktop == DesktopUnlock::Ignore )
    {
-      accepted.clear();
       store.reset( new MemoryStore );
+      // Its sign-in sessions stay in this process too; a provider made earlier is dropped unused.
+      token_store.reset( new US_MemoryTokenStore );
+      configured_security.clear();
+      setup_security.clear();
       return;
    }
    store = QSharedPointer<Store>( new InProcessStore( store ) );
+}
+
+QSharedPointer<IUS_TokenStore> US_Session::tokenStore() const
+{
+   QMutexLocker locked( &mutex );
+   return token_store;
+}
+
+void US_Session::setTokenStore( QSharedPointer<IUS_TokenStore> store )
+{
+   QMutexLocker locked( &mutex );
+   token_store = store;
 }
 
 void US_Session::setPromptSources( const QList<QSharedPointer<US_CredentialSource>>& sources )
@@ -417,10 +356,8 @@ US_Session::Result US_Session::unlockWithPromptSources()
    {
       sources << source.data();
    }
-   const Result result = unlock( sources );
-   // A shared cache that failed may work next time; the other failures stay.
-   prompt_failure      = result == Result::StorageFailed ? Result::Ok : result;
-   return result;
+   prompt_failure = unlock( sources );
+   return prompt_failure;
 }
 
 std::unique_ptr<IUS_DB2> US_Session::openDatabase( IUS_Prompt* prompt )
@@ -437,9 +374,15 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase( IUS_Prompt* prompt )
    }
    const QStringList profile  = US_Settings::defaultDB();
    const auto        security = resolveProvider( profile, true );
-   if ( prompt && !security->signInTo( profile, *prompt ) )
+   // Without a complete profile there is nothing to sign in to; the
+   // connection says so instead of asking for a password.
+   if ( prompt && profile.size() >= 10 && !security->signInTo( profile, *prompt ) )
    {
-      const QString reason = security->unavailableReason();
+      QString reason = security->unavailableReason();
+      if ( reason.isEmpty() )
+      {
+         reason = security->signInProblem();
+      }
       return US_SecurityRegistry::unavailable( reason.isEmpty() ? QObject::tr( "Sign-in was cancelled or refused." ) : reason )
          ->connect( profile );
    }
@@ -510,18 +453,26 @@ QStringList providerScope( const QStringList& profile )
 {
    return { profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), profile.value( 9 ) };
 }
+
+// Server, database and login; the person's GUID is only known once a setup test has passed.
+QStringList setupScope( const QStringList& profile )
+{
+   return { profile.value( 3 ), profile.value( 2 ), profile.value( 1 ) };
+}
 }
 
 bool US_Session::signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security )
 {
    security = resolveProvider( profile, false );
-   if ( !security->signInTo( profile, prompt ) )
    {
-      return false;
+      // Kept before asking, so the next step of the same setup does not ask again.
+      QMutexLocker guard( &mutex );
+      setup_security = security;
+      // An installed provider answers for every profile and is never matched by name.
+      setup_name     = security == installed_security ? QString() : securityProviderName( profile );
+      setup_scope    = setupScope( profile );
    }
-   QMutexLocker guard( &mutex );
-   setup_security = security;
-   return true;
+   return security->signInForSetup( profile, prompt );
 }
 
 bool US_Session::signOut()
@@ -539,8 +490,8 @@ bool US_Session::signOut()
    }
    const bool setupEnded = !setup || setup == active || setup->signOut();
    const bool ended      = active->signOut() && setupEnded;
-   const bool cleared    = lock();
-   return ended && cleared;
+   lock();
+   return ended && !isUnlocked();
 }
 
 QString US_Session::profileConfigurationError( const QStringList& profile )
@@ -552,7 +503,7 @@ QString US_Session::profileConfigurationError( const QStringList& profile )
    {
       return policy;
    }
-   const auto    names     = US_SecurityRegistry::names();
+   const auto names = US_SecurityRegistry::names();
    if ( !selected.isEmpty() && !names.contains( selected ) )
    {
       return QObject::tr( "Select a supported sign-in method for this profile." );
@@ -584,7 +535,7 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
    const QString     name     = securityProviderName( profile );
    const QString     policy   = providerPolicyError( required, name );
    const QStringList scope    = providerScope( profile );
-   QMutexLocker locked( &mutex );
+   QMutexLocker      locked( &mutex );
    if ( !required.isEmpty() && ( installed_security || provider ) )
    {
       return US_SecurityRegistry::unavailable(
@@ -608,7 +559,8 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
       // Never hold the session mutex across that call.
       const auto previous = configured_security;
       locked.unlock();
-      const bool ended = previous->signOut();
+      // Another profile takes its place; that is not a sign-out for other programs.
+      const bool ended = previous->release();
       locked.relock();
       if ( !ended || previous != configured_security )
       {
@@ -620,7 +572,9 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
          setup_security.clear();
       }
    }
-   auto selected = US_SecurityRegistry::create( name, this );
+   // A sign-in made while setting up this profile carries on.
+   const bool setup    = setup_security && name == setup_name && setupScope( profile ) == setup_scope;
+   auto       selected = setup ? setup_security : US_SecurityRegistry::create( name, this );
    if ( activate )
    {
       configured_security = selected;

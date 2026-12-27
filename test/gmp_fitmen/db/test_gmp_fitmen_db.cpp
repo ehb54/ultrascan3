@@ -135,10 +135,6 @@ class KillableDb : public IUS_DB2
          this->inner->next();
          id = this->inner->value( 0 ).toString();
       }
-      bool connect( const QString& m, QString& e ) override
-      {
-         return inner->connect( m, e );
-      }
       bool connect( const QString& h, const QString& d, const QString& u, const QString& p, QString& e ) override
       {
          return inner->connect( h, d, u, p, e );

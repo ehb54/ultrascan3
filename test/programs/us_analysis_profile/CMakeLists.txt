@@ -26,17 +26,6 @@ us3_add_gui_test(test_us_analysis_profile_run_report_gui
 set_property(TEST test_us_analysis_profile_run_report_gui APPEND PROPERTY ENVIRONMENT "QT_LOGGING_RULES=*.debug=false")
 set_tests_properties(test_us_analysis_profile_run_report_gui PROPERTIES TIMEOUT 180)
 
-us3_add_gui_test(test_us_analysis_profile_shared_memory_gui
-        SOURCES
-            test_us_analysis_profile_shared_memory_gui.cpp
-        LIBRARIES
-            us_analysis_profile_lib
-        LABELS
-            programs
-        )
-set_property(TEST test_us_analysis_profile_shared_memory_gui APPEND PROPERTY ENVIRONMENT "QT_LOGGING_RULES=*.debug=false")
-set_tests_properties(test_us_analysis_profile_shared_memory_gui PROPERTIES TIMEOUT 180)
-
 # Runs each case in its own process and compares it with its record
 find_package(Python3 COMPONENTS Interpreter)
 add_executable(test_us_analysis_profile_inherit_gui test_us_analysis_profile_inherit_gui.cpp)

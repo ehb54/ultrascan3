@@ -14,10 +14,8 @@
 #   2. Validates the exact removal target to prevent accidental rm -rf.
 #   3. Optionally prompts for confirmation (bypassed with --yes).
 #   4. Kills running UltraScan3 processes (best-effort, non-fatal).
-#   5. Stops and unloads the ultrascan_sysctl LaunchDaemon.
-#   6. Removes /Library/LaunchDaemons/ultrascan_sysctl.plist.
-#   7. Removes /Applications/UltraScan3 (ONLY that exact path).
-#   8. Forgets the PKG receipt via pkgutil.
+#   5. Removes /Applications/UltraScan3 (ONLY that exact path).
+#   6. Forgets the PKG receipt via pkgutil.
 #
 # Safety guarantees:
 #   - Will NEVER rm -rf any path other than the literal string
@@ -35,7 +33,8 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 # Logging setup — must happen before any other output.
 # ---------------------------------------------------------------------------
-readonly TIMESTAMP=$(date '+%Y%m%d-%H%M%S')
+TIMESTAMP=$(date '+%Y%m%d-%H%M%S')
+readonly TIMESTAMP
 readonly LOG="/tmp/UltraScan3-uninstall-${TIMESTAMP}.log"
 
 # Tee every line to both stdout and the log file.
@@ -58,8 +57,6 @@ log "============================================================"
 # SAFETY: APP_DIR is the ONLY path this script will ever pass to rm -rf.
 # It is validated by checksum-of-string logic below before use.
 readonly APP_DIR="/Applications/UltraScan3"
-readonly DAEMON_PLIST="/Library/LaunchDaemons/ultrascan_sysctl.plist"
-readonly DAEMON_LABEL="ultrascan_sysctl"
 readonly PKG_ID="com.aucsolutions.ultrascan3"
 
 # ---------------------------------------------------------------------------
@@ -156,7 +153,6 @@ if [ "${DRY_RUN}" -eq 0 ] && [ "${AUTO_YES}" -eq 0 ]; then
     echo ""
     echo "  This will PERMANENTLY remove:"
     echo "    ${APP_DIR}"
-    echo "    ${DAEMON_PLIST}"
     echo "    PKG receipt: ${PKG_ID}"
     echo ""
     echo -n "  Proceed? Type YES (uppercase) to confirm: "
@@ -200,43 +196,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 5. Stop and unload the LaunchDaemon.
-# ---------------------------------------------------------------------------
-log "------------------------------------------------------------"
-log "Removing LaunchDaemon ${DAEMON_LABEL} ..."
-
-if [ -f "${DAEMON_PLIST}" ]; then
-    log "  Plist found: ${DAEMON_PLIST}"
-
-    # Try modern bootout first, fall back to legacy unload.
-    if [ "${DRY_RUN}" -eq 0 ]; then
-        if /bin/launchctl bootout system "${DAEMON_PLIST}" >>"$LOG" 2>&1; then
-            log "  launchctl bootout system — succeeded"
-        else
-            _rc=$?
-            log "  launchctl bootout returned ${_rc} (daemon may not be running — OK)"
-            /bin/launchctl unload -w "${DAEMON_PLIST}" >>"$LOG" 2>&1 || true
-            log "  launchctl unload fallback — complete"
-        fi
-    else
-        log "[DRY-RUN] would: launchctl bootout system ${DAEMON_PLIST}"
-    fi
-else
-    log "  ${DAEMON_PLIST} not found — skipping daemon unload"
-fi
-
-# ---------------------------------------------------------------------------
-# 6. Remove the LaunchDaemon plist.
-# ---------------------------------------------------------------------------
-if [ -f "${DAEMON_PLIST}" ]; then
-    run rm -f "${DAEMON_PLIST}"
-    log "  Removed ${DAEMON_PLIST}"
-else
-    log "  ${DAEMON_PLIST} already absent — skipping"
-fi
-
-# ---------------------------------------------------------------------------
-# 7. Remove /Applications/UltraScan3.
+# 5. Remove /Applications/UltraScan3.
 #
 #    The APP_DIR variable has already passed the three-check safety guard
 #    above.  We perform one final inline assertion immediately before the
@@ -258,7 +218,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 8. Forget the PKG receipt.
+# 6. Forget the PKG receipt.
 # ---------------------------------------------------------------------------
 log "------------------------------------------------------------"
 log "Forgetting PKG receipt: ${PKG_ID} ..."
@@ -278,9 +238,6 @@ if [ "${DRY_RUN}" -eq 1 ]; then
     log "DRY-RUN complete — no changes were made."
 else
     log "UltraScan3 uninstall complete."
-    log ""
-    log "  Note: sysctl shared-memory values set by the LaunchDaemon"
-    log "  will revert to macOS defaults on the next reboot."
 fi
 log "  Full log: ${LOG}"
 log "============================================================"

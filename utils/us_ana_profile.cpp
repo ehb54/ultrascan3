@@ -699,11 +699,15 @@ bool US_AnaProfile::AnaProf2DSA::fromXml( QXmlStreamReader& xmli )
             parm1.k_min      = kmin;
             parm1.k_max      = kmax;
             parm1.k_grpts    = kgpts;
-            parm1.gridreps   = grreps;
+            // A profile without grid_repetitions keeps the default count
+            parm1.gridreps                  = attr.hasAttribute( "grid_repetitions" ) ? grreps : Parm2DSA().gridreps;
             parm1.cust_grid  = cgrid;
             parm1.cgrid_name = cgrid_n;
 	    parm1.cust_id    = cgrid_i;
             parm1.varyvbar   = US_Util::bool_flag( vvflag );
+            // A profile without constant_ff0 keeps the default ratio
+            parm1.ff0_const =
+               attr.hasAttribute( "constant_ff0" ) ? attr.value( "constant_ff0" ).toString().toDouble() : Parm2DSA().ff0_const;
             parm1.have_custg = ( ! cgrid.isEmpty()  &&
                                  cgrid.length() == 36 );
 
@@ -851,6 +855,8 @@ bool US_AnaProfile::AnaProf2DSA::toXml( QXmlStreamWriter& xmlo )
                                                     parms[ ii ].varyvbar ) );
       xmlo.writeAttribute   ( "constant_ff0",       QString::number(
                                                     parms[ ii ].ff0_const ) );
+      // fromXml reads the repetitions from this channel_parms element
+      xmlo.writeAttribute( "grid_repetitions", QString::number( parms[ii].gridreps ) );
       xmlo.writeAttribute   ( "custom_grid_guid",   parms[ ii ].cust_grid );
 
       QString m_cg_id = (parms[ ii ].cust_id > 0) ?

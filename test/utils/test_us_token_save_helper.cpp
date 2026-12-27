@@ -43,8 +43,8 @@ class TokenSave : public QtTestBase
 
       void            SetUp() override
       {
-         config.profile          = { "name", "dbuser", "uslims3_a",     "lims.example",  "",
-                                     "",     "",       "stored-person", "stored-secret", "other-guid" };
+         config.profile          = QStringList{ "name", "dbuser", "uslims3_a",     "lims.example",  "",
+                                       "",     "",       "stored-person", "stored-secret", "other-guid" };
          config.databasePassword = "dbpass";
       }
 

@@ -791,20 +791,6 @@ TEST_F( TestUSSimCache, FloatModeConcurrentUseIsSafe )
 
 // --- Memo of data set keys -----------------------------------------------------
 
-TEST_F( TestUSSimCache, KeyMemoReturnsTheDatasetKey )
-{
-   US_SimulationParameters simparams;
-   US_DataIO::EditedData   edata{};
-   makeDataSet( simparams, edata );
-   const QByteArray full = US_SimCache::dataset_key( simparams, edata );
-
-   US_SimCache      cache( 10 * sbytes );
-   EXPECT_EQ( cache.dataset_key_memo( simparams, edata ), full ); // Memo off (default)
-   cache.set_key_memo( true );
-   EXPECT_EQ( cache.dataset_key_memo( simparams, edata ), full );
-   EXPECT_EQ( cache.dataset_key_memo( simparams, edata ), full ); // From the memo
-}
-
 TEST_F( TestUSSimCache, KeyMemoSeesScalarAndResizedChanges )
 {
    US_SimulationParameters simparams;

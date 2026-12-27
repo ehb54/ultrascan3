@@ -51,20 +51,19 @@ TEST_F(US_HelpPagesTest, ValidateAllHelpPagesExist) {
     
     for (const QString& dir : targetDirs) {
         QString dirPath = rootPath + "/" + dir;
-        if (!QFile::exists(dirPath)) continue;
-        
+        ASSERT_TRUE( QFileInfo( dirPath ).isDir() ) << "Missing source directory " << dirPath.toStdString();
+
         QDirIterator it(dirPath, {"*.cpp", "*.h", "*.hpp", "*.cc"}, QDir::Files, QDirIterator::Subdirectories);
         while (it.hasNext()) {
             allCalls.append(extractHelpCalls(it.next()));
         }
     }
 
-    if (allCalls.isEmpty()) {
-        std::cout << "No show_help() calls found in scanned directories." << std::endl;
-        return;
-    }
+    // The sources make over a hundred show_help() calls, so finding none means the scan is broken.
+    ASSERT_FALSE( allCalls.isEmpty() ) << "No show_help() calls found under " << rootPath.toStdString();
 
     const QString sourcePath = rootPath + "/doc/manual/source/";
+    ASSERT_TRUE( QFileInfo( sourcePath ).isDir() ) << "Missing manual sources " << sourcePath.toStdString();
     int missingCount = 0;
     QStringList missingFiles;
 

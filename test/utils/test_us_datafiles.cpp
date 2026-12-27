@@ -261,34 +261,60 @@ EXPECT_TRUE(newFile) << "Should indicate new file with empty parameters";
 EXPECT_TRUE(result.endsWith("/0000001.xml")) << "Should handle empty leading char";
 }
 
-TEST_F(TestUSDataFilesUnit, GetFilenameUnreadableFile) {
-// Create a file but make it unreadable (this test may be platform dependent)
-QFile file(testPath + "/M0000001.xml");
-ASSERT_TRUE(file.open(QIODevice::WriteOnly));
-file.write("invalid xml content");
-file.close();
+TEST_F( TestUSDataFilesUnit, GetFilenameSkipsAFileThatIsNotXml )
+{
+   // M0000001.xml opens but holds no XML, so the GUID cannot match it;
+   // it still takes number 1, and the next free number is 2.
+   QFile file( testPath + "/M0000001.xml" );
+   ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
+   file.write( "invalid xml content" );
+   file.close();
 
-// Note: Making file unreadable may not work on all platforms in test environment
-// but we test the behavior when file can't be opened
-bool newFile = false;
-QString result = US_DataFiles::get_filename(testPath, "any-guid", "M",
-                                            "model", "guid", newFile);
+   bool    newFile = false;
+   QString result  = US_DataFiles::get_filename( testPath, "any-guid", "M", "model", "guid", newFile );
 
-// Should either find the file or create a new one
-EXPECT_TRUE(result.contains(".xml")) << "Should return valid filename";
+   EXPECT_TRUE( newFile );
+   EXPECT_EQ( result, testPath + "/M0000002.xml" );
 }
 
-TEST_F(TestUSDataFilesUnit, GetFilenameMaxNumberFormat) {
-// Test with maximum 7-digit number
-createEmptyXmlFile("M9999999.xml");
+TEST_F( TestUSDataFilesUnit, GetFilenameUsesTheFirstFreeNumberBelowTheHighest )
+{
+   // Numbers 1 to 9999998 are free below M9999999.xml, so the first gap is 1
+   createEmptyXmlFile( "M9999999.xml" );
 
-bool newFile = false;
-QString result = US_DataFiles::get_filename(testPath, "non-existing", "M",
-                                            "model", "guid", newFile);
+   bool    newFile = false;
+   QString result  = US_DataFiles::get_filename( testPath, "non-existing", "M", "model", "guid", newFile );
 
-EXPECT_TRUE(newFile) << "Should indicate new file creation";
-// Note: This will overflow the 7-digit format, behavior depends on implementation
-EXPECT_TRUE(result.contains(".xml")) << "Should still return XML filename";
+   EXPECT_TRUE( newFile );
+   EXPECT_EQ( result, testPath + "/M0000001.xml" );
+}
+
+TEST_F( TestUSDataFilesUnit, GetFilenameIgnoresNamesThatAreNotNumbered )
+{
+   // Mbackup1.xml matches the "M???????.xml" wildcard but has no number, so it
+   // must not make number 1 look free while M0000001.xml holds another record
+   createXmlFile( "M0000001.xml", "model", "guid", "existing-guid" );
+   createXmlFile( "Mbackup1.xml", "model", "guid", "backup-guid" );
+
+   bool    newFile = false;
+   QString result  = US_DataFiles::get_filename( testPath, "new-guid", "M", "model", "guid", newFile );
+
+   EXPECT_TRUE( newFile );
+   EXPECT_EQ( result, testPath + "/M0000002.xml" );
+}
+
+TEST_F( TestUSDataFilesUnit, GetFilenameDoesNotReturnAFileThatIsNotNumbered )
+{
+   // A record found only in a file outside the numbered names gets a numbered
+   // name of its own, so the stray file is never written to
+   createXmlFile( "M0000001.xml", "model", "guid", "existing-guid" );
+   createXmlFile( "Mbackup1.xml", "model", "guid", "backup-guid" );
+
+   bool    newFile = false;
+   QString result  = US_DataFiles::get_filename( testPath, "backup-guid", "M", "model", "guid", newFile );
+
+   EXPECT_TRUE( newFile );
+   EXPECT_EQ( result, testPath + "/M0000002.xml" );
 }
 
 // ============================================================================

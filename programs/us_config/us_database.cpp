@@ -5,7 +5,6 @@
 #include "us_gui_settings.h"
 #include "us_help.h"
 #include "us_local_server.h"
-#include "us_notify.h"
 #include "us_security_registry.h"
 #include "us_session.h"
 #include "us_settings.h"
@@ -28,7 +27,7 @@ US_Database::US_Database( QWidget* w, Qt::WindowFlags flags )
 
   security = US_Session::instance().securityProvider();
 
-  // The window stays open: a database signed in to with a network account needs
+  // The window stays open: a database signed in to with a server account needs
   // no master password. test_connect() refuses the entries that do.
   const QString unavailable = security->unavailableReason();
   if ( !unavailable.isEmpty() )
@@ -36,7 +35,7 @@ US_Database::US_Database( QWidget* w, Qt::WindowFlags flags )
      QMessageBox::information( this,
                                tr( "Passwords Unavailable" ),
                                unavailable + tr( "\n\nSet it before adding a database that saves passwords. A database "
-                                                 "you sign in to with your network account does not need it." ) );
+                                                 "you sign in to with your server account does not need it." ) );
   }
 
   // check if DA (com/acad) opened
@@ -781,30 +780,19 @@ QStringList US_Database::form_entry() const
 
 bool US_Database::sign_in()
 {
-   // One network sign-in is held for all programs, so signing in to another
-   // database replaces the one they are using.
-   const QStringList current = US_Settings::defaultDB();
-   const QStringList form    = form_entry();
-   const QString     target  = QStringList{ form.value( 3 ), form.value( 2 ), form.value( 1 ) }.join( '\n' );
-   if ( network() && US_Session::securityProviderName( current ) == "directory" && target != signed_in_to &&
-        ( current.value( 3 ) != form.value( 3 ) || current.value( 2 ) != form.value( 2 ) ||
-          current.value( 1 ) != form.value( 1 ) ) &&
-        !US_Notify::confirm( this,
-                             tr( "Sign in to another database" ),
-                             tr( "Signing in to this database signs you out of \"%1\", the database UltraScan is using now. "
-                                 "Programs that are open may need you to sign in again.\n\nContinue?" )
-                                .arg( current.value( 0 ) ) ) )
-   {
-      return false;
-   }
-
+   // The session keeps this sign-in for the profile, so testing, saving and
+   // making it the default ask once. No server session starts or ends here.
    US_DialogPrompt prompt( this );
-   if ( !US_Session::instance().signInForSetup( form, prompt, security ) )
+   if ( US_Session::instance().signInForSetup( form_entry(), prompt, security ) )
    {
-      return false;
+      return true;
    }
-   signed_in_to = target;
-   return true;
+   const QString problem = security->signInProblem();
+   if ( !problem.isEmpty() )
+   {
+      QMessageBox::warning( this, tr( "Sign-in Failed" ), problem );
+   }
+   return false;
 }
 
 bool US_Database::typed_here() const

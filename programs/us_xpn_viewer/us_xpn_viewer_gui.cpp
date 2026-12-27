@@ -1199,6 +1199,10 @@ void US_XpnDataViewer::reset( void )
    currentDir    = US_Settings::importDir() + "/" + runID;
    cb_cellchn ->disconnect();
    cb_cellchn ->clear();
+   // Export visits every listed optical system, so those of the last raw run
+   // must not stay listed for data loaded from files
+   cb_optsys->disconnect();
+   cb_optsys->clear();
    le_dir     ->setText( currentDir );
    le_runID   ->setText( runID );
    //le_dbhost  ->setText( xpnhost + ":" + xpnport + "   (" + xpndesc + ")" );       //New
@@ -3284,9 +3288,10 @@ void US_XpnDataViewer::retrieve_xpn_raw_auto( void )
    // See if we need to fix the runID
 
 
-   QString fRunId  = QString( drDesc ).section( delim, 1, 1 );
-   runInstrumentID = currentInstrument.value( "ID" ).toInt();
-   runStartUTC     = xpn_data->experimentStartUTC( fRunId.toInt() );
+   QString fRunId    = QString( drDesc ).section( delim, 1, 1 );
+   runInstrumentID   = currentInstrument.value( "ID" ).toInt();
+   runUndatedProfile = currentInstrument.value( "chromoab" );
+   runStartUTC       = xpn_data->experimentStartUTC( fRunId.toInt() );
 
    qDebug() << "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!DRDESC: " << drDesc << ", fRunId:  " << fRunId; 
 
@@ -3910,6 +3915,7 @@ DbgLv(1) << "RDr:   drDesc" << drDesc;
    QString delim     = QString( drDesc ).left( 1 );
    QString fRunId    = QString( drDesc ).section( delim, 1, 1 );
    runInstrumentID   = currentInstrument.value( "ID" ).toInt();
+   runUndatedProfile = currentInstrument.value( "chromoab" );
    runStartUTC       = xpn_data->experimentStartUTC( fRunId.toInt() );
    QString fExpNm    = QString( drDesc ).section( delim, 5, 5 );
    QString new_runID = fExpNm + "-run" + fRunId;
@@ -4180,6 +4186,7 @@ DbgLv(1) << "RDa: dir" << dir;
    // Set the runID and directory
    runID             = new_runID;
    currentDir        = dir;
+   loadedDir         = dir;
    le_runID ->setText( runID );
    le_dir   ->setText( currentDir );
 DbgLv(1) << "RDa: runID" << runID;
@@ -4275,6 +4282,7 @@ DbgLv(1) << "RDa:   **F/D MISMATCH** " << celchn << celchnf << ii;
    isRaw        = false;
    runInstrumentID = 0;
    runStartUTC.clear();
+   runUndatedProfile.clear();
    haveData     = true;
    ncellch      = cellchans .size();
    nlambda      = lambdas   .size();
@@ -4293,7 +4301,11 @@ DbgLv(1) << "RDa:   rvS rvE" << r_radii[0] << r_radii[npoint-1];
    ct_from->setMaximum( nscan );
    ct_to  ->setMaximum( nscan );
 
-   xpn_data->load_auc( allData, ifpaths );
+   if ( !xpn_data->load_auc( allData, ifpaths ) )
+   { // The status line shows the reason; no control may use the data
+      haveData = false;
+      return;
+   }
 
    QString tspath = currentDir + "/" + runID + ".time_state.tmst";
    haveTmst       = QFile( tspath ).exists();
@@ -5005,17 +5017,8 @@ bool US_XpnDataViewer::tryExportAuto( bool& tmstampOK, QString& profileError )
 // Slot to export to openAUC
 void US_XpnDataViewer::export_auc()
 {
-   if ( !isRaw )
-   {
-      int status = QMessageBox::information( this, tr( "Data Overwrite Warning..." ),
-               tr( "This operation will overwrite all data currently in"
-                   "the same directory where these data were loaded from. Proceed? " ),
-               QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel );
-      if ( !us_xpn_overwrite_confirmed( status ) )
-      {
-         return;
-      }
-   }
+   QString new_runID = runID;
+
    QString runIDt = le_runID->text();              // User given run ID text
 DbgLv(1) << "ExpAuc: runIDt" << runIDt;
 DbgLv(1) << "ExpAuc: runID" << runID;
@@ -5023,7 +5026,7 @@ DbgLv(1) << "ExpAuc: runID" << runID;
    if ( runIDt != runID )
    {  // Set runID to new entry given by user
       static QRegularExpression rx( "[^A-Za-z0-9_-]" );              // Possibly modify entry
-      QString new_runID  = runIDt;
+      new_runID          = runIDt;
       int pos            = 0;
 
       while ( ( pos = new_runID.indexOf( rx ) ) != -1 )
@@ -5039,7 +5042,42 @@ DbgLv(1) << "ExpAuc: new_runID len" << new_runID.length();
 DbgLv(1) << "ExpAuc: corr new_runID len" << new_runID.length();
 DbgLv(1) << "ExpAuc: new_runID" << new_runID;
       }
+   }
 
+   if ( !isRaw )
+   { // Name the folder the files go to, which follows the run ID
+      const QString destination = US_Settings::importDir() + "/" + new_runID;
+      QString       question;
+      if ( QDir( destination ) == QDir( loadedDir ) )
+      {
+         question = tr( "This operation will overwrite the .auc files in the directory "
+                        "these data were loaded from:\n%1\n\n"
+                        "An existing time state is kept. Proceed? " );
+      }
+      else if ( QDir( destination ).exists() )
+      {
+         question = tr( "The files will be written to a directory that already exists "
+                        "and may hold another run:\n%1\n\n"
+                        "Its .auc files of the same names and its time state "
+                        "will be replaced. Proceed? " );
+      }
+      else
+      {
+         question = tr( "The files will be written to a new directory:\n%1\n\nProceed? " );
+      }
+      int status = QMessageBox::information( this,
+                                             tr( "Data Overwrite Warning..." ),
+                                             question.arg( destination ),
+                                             QMessageBox::Ok | QMessageBox::Cancel,
+                                             QMessageBox::Cancel );
+      if ( !us_xpn_overwrite_confirmed( status ) )
+      {
+         return;
+      }
+   }
+
+   if ( runIDt != runID )
+   {
       // Let the user know that the runID name has changed
       QMessageBox::warning( this,
          tr( "RunId Name Changed" ),
@@ -5681,8 +5719,8 @@ bool US_XpnDataViewer::exportCalibration( US_ChromaticHistory& history, QString&
       return true;
    }
 
-   auto db = runStartUTC.isEmpty() ? nullptr : US_DBProvider::open();
-   if ( !history.lookup( db.get(), runInstrumentID, runStartUTC, error ) )
+   auto db = US_DBProvider::open();
+   if ( !history.lookup( db.get(), runInstrumentID, runStartUTC, runUndatedProfile, error ) )
    {
       return false;
    }
@@ -5698,14 +5736,22 @@ bool US_XpnDataViewer::exportCalibration( US_ChromaticHistory& history, QString&
          QMessageBox::information( this, tr( "No dated calibration" ), history.notice + tr( " Exporting measured radii." ) );
       }
    }
-   else if ( !auto_mode_bool &&
-             QMessageBox::question(
-                this,
-                tr( "Chromatic Aberration Correction" ),
-                tr( "Apply the calibration effective %1 UTC to the exported radii?" ).arg( history.effectiveUTC ) ) ==
-                QMessageBox::No )
+   else if ( auto_mode_bool )
    {
-      history.profile = US_ChromaticAberration{};
+      if ( history.isUndated() )
+      {
+         qWarning() << history.notice;
+      }
+   }
+   else
+   {
+      const QString prompt = history.isUndated()
+                                ? history.notice + tr( " Apply it to the exported radii?" )
+                                : tr( "Apply the calibration effective %1 UTC to the exported radii?" ).arg( history.effectiveUTC );
+      if ( QMessageBox::question( this, tr( "Chromatic Aberration Correction" ), prompt ) == QMessageBox::No )
+      {
+         history.profile = US_ChromaticAberration{};
+      }
    }
    return true;
 }

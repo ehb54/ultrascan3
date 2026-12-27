@@ -19,8 +19,9 @@
 //! connector's instance file (/etc/us-optima-connector/<instance>.json): the instrument's
 //! optima_db gives the address, database and login. optima_password is the instrument
 //! record's (instrument.optimaDBpassw, as the desktop reads it); it is never printed. The
-//! converter ignores undated chromatic_aberration fields. After reading ExperimentStart
-//! it uses the connector service account to look up the dated LIMS calibration.
+//! converter ignores the request's chromatic_aberration field. After reading ExperimentStart
+//! it uses the connector service account to look up the dated LIMS calibration, or the
+//! undated profile of an instrument that has no dated one.
 //! Exit 0 is a result, 75 a read failure to retry, 5 a request or configuration
 //! the tool refuses.
 #include "us_db2.h"

@@ -90,7 +90,9 @@ class US_DataIOLoadTest : public QtTestBase
 };
 
 // Raw scans carry no plateau and the raw file does not store one; loadData gives
-// every edited scan the reading at the edit's plateau radius.
+// every edited scan the reading at the edit's plateau radius. The fixture reading at
+// radius 5.8 + 0.1 p of scan s is 0.1 ( s + 1 ) + 0.01 p, so at 6.3 (p = 5) the kept
+// scans 0, 2 and 3 read 0.15, 0.35 and 0.45.
 TEST_F( US_DataIOLoadTest, EveryEditedScanHasThePlateauReading )
 {
    QTemporaryDir dir;
@@ -111,10 +113,16 @@ TEST_F( US_DataIOLoadTest, EveryEditedScanHasThePlateauReading )
       ASSERT_EQ( ed.scanData.size(), 3 ); // scan 1 is excluded
       const int point = ed.xindex( 6.3 );
       ASSERT_GT( point, 0 );
+      // Radii are stored as single-precision floats.
+      EXPECT_NEAR( ed.xvalues[point], 6.3, 1e-5 );
 
-      for ( const US_DataIO::Scan& scan : ed.scanData )
+      // Readings are stored as 16-bit steps of ( 0.5 - 0.1 ) / 65535 = 6.1e-6 over the file's
+      // range, so a read-back value is within half a step (3.1e-6) of the value written; a
+      // neighbouring radius or scan differs by at least 0.01.
+      const double expected[] = { 0.15, 0.35, 0.45 };
+      for ( int scan = 0; scan < ed.scanData.size(); scan++ )
       {
-         EXPECT_EQ( scan.plateau, scan.rvalues[point] );
+         EXPECT_NEAR( ed.scanData[scan].plateau, expected[scan], 4e-6 ) << "scan " << scan;
       }
    }
 }

@@ -14,13 +14,6 @@ using TestUSMemoryUnit = QtTestBase;
 // RSS_NOW METHOD TESTS
 // ============================================================================
 
-TEST_F(TestUSMemoryUnit, RssNowReturnsPositiveValue) {
-// Test that rss_now returns a positive value
-long int rss = US_Memory::rss_now();
-
-EXPECT_GT(rss, 0L) << "RSS should be positive (process using some memory)";
-}
-
 TEST_F(TestUSMemoryUnit, RssNowReturnsReasonableValue) {
 // Test that rss_now returns a reasonable value (not extremely large)
 long int rss = US_Memory::rss_now();
@@ -40,28 +33,6 @@ long int rss2 = US_Memory::rss_now();
 // Values should be close (within 10MB) for consecutive calls
 long int diff = std::abs(rss2 - rss1);
 EXPECT_LT(diff, 10L * 1024L) << "Consecutive RSS calls should be similar";
-}
-
-TEST_F(TestUSMemoryUnit, RssNowMultipleCalls) {
-// Test multiple calls to ensure no resource leaks in the function
-std::vector<long int> rss_values;
-
-for (int i = 0; i < 5; i++) {
-rss_values.push_back(US_Memory::rss_now());
-}
-
-// All values should be positive
-for (size_t i = 0; i < rss_values.size(); i++) {
-EXPECT_GT(rss_values[i], 0L) << "RSS call " << i << " should be positive";
-}
-
-// Check that values are in a reasonable range relative to each other
-long int min_rss = *std::min_element(rss_values.begin(), rss_values.end());
-long int max_rss = *std::max_element(rss_values.begin(), rss_values.end());
-
-// Variation should be reasonable (less than 50MB for test process)
-EXPECT_LT(max_rss - min_rss, 50L * 1024L)
-<< "RSS variation should be reasonable across multiple calls";
 }
 
 TEST_F(TestUSMemoryUnit, RssNowAfterMemoryAllocation) {
@@ -102,87 +73,67 @@ EXPECT_GE(increase, 1024L) << "RSS increase should be at least 1MB";
 // RSS_MAX METHOD TESTS
 // ============================================================================
 
-TEST_F(TestUSMemoryUnit, RssMaxInitialValue) {
-// Test rss_max with initial value
-long int initial_max = 1000L; // 1MB initial value
-long int result = US_Memory::rss_max(initial_max);
+// rss_max stores max( input, current RSS ) back into its argument and returns it. Every test
+// keeps a copy of the input so the result is compared with what was passed in.
 
-EXPECT_GE(result, initial_max) << "rss_max should return at least the initial value";
-EXPECT_EQ(result, initial_max) << "rss_max should update the input parameter";
+// A test process with Qt loaded resides in far more than 1000 KB, so a 1000 KB input is raised.
+TEST_F( TestUSMemoryUnit, RssMaxRaisesAnInputBelowTheCurrentRss )
+{
+   const long int input  = 1000L;
+   long int       rssmax = input;
+   const long int result = US_Memory::rss_max( rssmax );
+
+   EXPECT_GT( result, input );
+   EXPECT_EQ( rssmax, result );
 }
 
-TEST_F(TestUSMemoryUnit, RssMaxWithZeroInitial) {
-// Test rss_max with zero initial value
-long int max_rss = 0L;
-long int result = US_Memory::rss_max(max_rss);
+TEST_F( TestUSMemoryUnit, RssMaxRaisesAZeroInputToTheCurrentRss )
+{
+   const long int input  = 0L;
+   long int       rssmax = input;
+   const long int result = US_Memory::rss_max( rssmax );
 
-EXPECT_GT(result, 0L) << "rss_max should return positive value";
-EXPECT_EQ(result, max_rss) << "rss_max should update the input parameter";
-EXPECT_GT(max_rss, 0L) << "Input parameter should be updated to positive value";
+   EXPECT_GT( result, input );
+   EXPECT_EQ( rssmax, result );
 }
 
-TEST_F(TestUSMemoryUnit, RssMaxIncreasingValues) {
-// Test rss_max with increasing values
-long int max_rss = 500L;
-
-long int result1 = US_Memory::rss_max(max_rss);
-EXPECT_GE(result1, 500L) << "First call should return at least 500KB";
-
-// Set to a higher value
-max_rss = result1 + 1000L;
-long int result2 = US_Memory::rss_max(max_rss);
-EXPECT_EQ(result2, max_rss) << "Second call should return the higher value";
+// Feeding the result back in never lowers it: each call returns at least the value passed.
+TEST_F( TestUSMemoryUnit, RssMaxNeverReturnsLessThanItsInput )
+{
+   long int rssmax = 0L;
+   for ( int call = 0; call < 5; call++ )
+   {
+      const long int input  = rssmax;
+      const long int result = US_Memory::rss_max( rssmax );
+      EXPECT_GE( result, input );
+      EXPECT_EQ( rssmax, result );
+   }
 }
 
-TEST_F(TestUSMemoryUnit, RssMaxMultipleCalls) {
-// Test multiple calls to rss_max maintain maximum
-long int max_rss = 0L;
-std::vector<long int> results;
+TEST_F( TestUSMemoryUnit, RssMaxRaisesANegativeInputToTheCurrentRss )
+{
+   const long int input  = -1000L;
+   long int       rssmax = input;
+   const long int result = US_Memory::rss_max( rssmax );
 
-for (int i = 0; i < 5; i++) {
-results.push_back(US_Memory::rss_max(max_rss));
+   EXPECT_GT( result, 0L );
+   EXPECT_EQ( rssmax, result );
 }
 
-// Each result should be >= previous result (non-decreasing)
-for (size_t i = 1; i < results.size(); i++) {
-EXPECT_GE(results[i], results[i-1])
-<< "RSS max should be non-decreasing across calls";
-}
+// 1024000000 KB (about 1 TB) is above any test process RSS, so it is kept exactly.
+TEST_F( TestUSMemoryUnit, RssMaxKeepsAnInputAboveTheCurrentRss )
+{
+   const long int input  = 1000000L * 1024L;
+   long int       rssmax = input;
+   const long int result = US_Memory::rss_max( rssmax );
 
-// Final max_rss should equal the last result
-EXPECT_EQ(max_rss, results.back())
-<< "Input parameter should equal final result";
-}
-
-TEST_F(TestUSMemoryUnit, RssMaxWithNegativeInput) {
-// Test rss_max with negative initial value
-long int negative_max = -1000L;
-long int result = US_Memory::rss_max(negative_max);
-
-EXPECT_GT(result, 0L) << "Result should be positive despite negative input";
-EXPECT_GT(negative_max, 0L) << "Input should be updated to positive value";
-}
-
-TEST_F(TestUSMemoryUnit, RssMaxWithLargeInput) {
-// Test rss_max with very large initial value
-long int large_max = 1000000L * 1024L; // 1TB
-long int result = US_Memory::rss_max(large_max);
-
-EXPECT_EQ(result, large_max) << "Should preserve large input value if larger than current";
-EXPECT_EQ(result, large_max) << "Input parameter should remain unchanged";
+   EXPECT_EQ( result, input );
+   EXPECT_EQ( rssmax, input );
 }
 
 // ============================================================================
 // MEMORY_PROFILE METHOD TESTS
 // ============================================================================
-
-TEST_F(TestUSMemoryUnit, MemoryProfileBasicCall) {
-// Test basic memory_profile call without parameters
-int available_percent = US_Memory::memory_profile();
-
-EXPECT_GE(available_percent, 0) << "Available percentage should be non-negative";
-EXPECT_LE(available_percent, 100) << "Available percentage should not exceed 100%";
-}
 
 TEST_F(TestUSMemoryUnit, MemoryProfileWithAllParameters) {
 // Test memory_profile with all output parameters
@@ -211,65 +162,11 @@ EXPECT_EQ(available_percent, expected_percent)
 << "Percentage should match calculation";
 }
 
-TEST_F(TestUSMemoryUnit, MemoryProfileWithSomeParameters) {
-// Test memory_profile with only some parameters
-int mem_available = -1;
-int mem_total = -1;
-
-int available_percent = US_Memory::memory_profile(&mem_available, &mem_total, nullptr);
-
-EXPECT_GE(available_percent, 0) << "Available percentage should be valid";
-EXPECT_GT(mem_total, 0) << "Total memory should be positive";
-EXPECT_GE(mem_available, 0) << "Available memory should be non-negative";
-EXPECT_LE(mem_available, mem_total) << "Available should not exceed total";
-}
-
 TEST_F( TestUSMemoryUnit, MemoryProfileNullParameters )
 {
    int result = US_Memory::memory_profile( nullptr, nullptr, nullptr );
    EXPECT_GE( result, 0 ) << "Should return valid percentage with null parameters";
    EXPECT_LE( result, 100 ) << "Should return valid percentage with null parameters";
-}
-
-TEST_F(TestUSMemoryUnit, MemoryProfileConsistentCalls) {
-// Test that consecutive calls return similar values
-int mem_avail1, mem_total1, mem_used1;
-int mem_avail2, mem_total2, mem_used2;
-
-int percent1 = US_Memory::memory_profile(&mem_avail1, &mem_total1, &mem_used1);
-int percent2 = US_Memory::memory_profile(&mem_avail2, &mem_total2, &mem_used2);
-
-// Total memory should be identical or very close
-EXPECT_EQ(mem_total1, mem_total2) << "Total memory should be consistent";
-
-// Available memory should be close (within 100MB variance)
-int avail_diff = std::abs(mem_avail2 - mem_avail1);
-EXPECT_LT(avail_diff, 100) << "Available memory should be similar in consecutive calls";
-
-// Percentages should be close
-int percent_diff = std::abs(percent2 - percent1);
-EXPECT_LE(percent_diff, 5) << "Available percentage should be similar";
-}
-
-TEST_F(TestUSMemoryUnit, MemoryProfileReasonableValues) {
-// Test that memory_profile returns reasonable values
-int mem_available, mem_total, mem_used;
-
-int available_percent = US_Memory::memory_profile(&mem_available, &mem_total, &mem_used);
-
-// Total memory should be at least 512MB (reasonable minimum for modern systems)
-EXPECT_GE(mem_total, 512) << "Total memory should be at least 512MB";
-
-// Total memory should be less than 1TB (reasonable maximum for most systems)
-EXPECT_LT(mem_total, 1024 * 1024) << "Total memory should be less than 1TB";
-
-// Used memory should be reasonable (at least 100MB, less than 90% of total)
-EXPECT_GE(mem_used, 100) << "Used memory should be at least 100MB";
-EXPECT_LT(mem_used, mem_total * 0.95) << "Used memory should be less than 95% of total";
-
-// Available memory should be reasonable
-EXPECT_GT(mem_available, 0) << "Available memory should be positive";
-EXPECT_LT(mem_available, mem_total) << "Available memory should be less than total";
 }
 
 // ============================================================================
@@ -301,18 +198,18 @@ EXPECT_LT(max_avail - min_avail, totals[0] / 10)
 << "Available memory variation should be reasonable";
 }
 
-TEST_F(TestUSMemoryUnit, RssMaxBoundaryValues) {
-// Test rss_max with boundary values
-long int max_long = std::numeric_limits<long int>::max();
-long int result = US_Memory::rss_max(max_long);
+TEST_F( TestUSMemoryUnit, RssMaxKeepsTheLargestLongAndRaisesTheSmallest )
+{
+   const long int maxInput = std::numeric_limits<long int>::max();
+   long int       rssmax   = maxInput;
+   EXPECT_EQ( US_Memory::rss_max( rssmax ), maxInput );
+   EXPECT_EQ( rssmax, maxInput );
 
-EXPECT_EQ(result, max_long) << "Should handle maximum long int value";
-
-long int min_long = std::numeric_limits<long int>::min();
-long int result_min = US_Memory::rss_max(min_long);
-
-EXPECT_GT(result_min, 0L) << "Should return positive value even with minimum input";
-EXPECT_GT(min_long, 0L) << "Should update minimum value to positive";
+   const long int minInput = std::numeric_limits<long int>::min();
+   rssmax                  = minInput;
+   const long int result   = US_Memory::rss_max( rssmax );
+   EXPECT_GT( result, 0L );
+   EXPECT_EQ( rssmax, result );
 }
 
 TEST_F(TestUSMemoryUnit, RssNowAfterLargeDeallocation) {

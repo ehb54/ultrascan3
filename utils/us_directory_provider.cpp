@@ -1,6 +1,7 @@
 //! \file us_directory_provider.cpp
 #include "us_directory_provider.h"
 
+#include <QDateTime>
 #include <QObject>
 #include <QUuid>
 
@@ -22,12 +23,60 @@ QString US_DirectoryProvider::noPersonPassword()
    return QStringLiteral( "-" );
 }
 
-US_DirectoryProvider::US_DirectoryProvider( const QString& segment, int lifetime ) :
-    held( segment.isEmpty() ? US_SharedSecret::userSegment( QStringLiteral( "Network" ) ) : segment ),
-    lifetime( lifetime )
+US_DirectoryProvider::Held::~Held()
 {
-   // Attach now, so the segment lasts as long as this program.
-   held.load( QString() );
+   wipe();
+}
+
+QString US_DirectoryProvider::Held::load( const QString& who )
+{
+   if ( !owner.isEmpty() && QDateTime::currentSecsSinceEpoch() >= expires )
+   {
+      wipe();
+   }
+   return who == owner ? value : QString();
+}
+
+void US_DirectoryProvider::Held::save( const QString& who, const QString& password, int seconds )
+{
+   clear( owner );
+   owner   = who;
+   value   = password;
+   expires = QDateTime::currentSecsSinceEpoch() + seconds;
+}
+
+void US_DirectoryProvider::Held::clear( const QString& who, QString* expected )
+{
+   if ( who != owner || ( expected != nullptr && *expected != value ) )
+   {
+      return;
+   }
+   if ( expected != nullptr )
+   {
+      // A copy shares the characters; overwriting works only on the last one.
+      expected->clear();
+   }
+   wipe();
+}
+
+void US_DirectoryProvider::Held::wipe()
+{
+   value.fill( QChar( 0 ) );
+   value.clear();
+   owner.clear();
+   expires = 0;
+}
+
+US_DirectoryProvider::US_DirectoryProvider( int lifetime ) : lifetime( lifetime )
+{
+}
+
+bool US_DirectoryProvider::login( const QStringList& profile, const QString& password, QString& error, bool& rejected )
+{
+   US_DB2     db;
+   const bool ok = db.connect( profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), password, error );
+   rejected      = !ok && db.loginRejected();
+   return ok;
 }
 
 bool US_DirectoryProvider::signIn( IUS_Prompt& prompt )
@@ -40,6 +89,7 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
    {
       QMutexLocker lock( &mutex );
       problem.clear();
+      declined = false;
       if ( profile.size() < 4 )
       {
          return false;
@@ -54,18 +104,20 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
    if ( ask == nullptr )
    {
       QMutexLocker lock( &mutex );
-      problem = QObject::tr( "Signing in with a network account needs a password prompt." );
+      problem = QObject::tr( "Signing in with a server account needs a password prompt." );
       return false;
    }
 
    // Few tries: a directory locks an account after repeated wrong passwords.
    QString error;
+   bool    cancelled = false;
    for ( int attempt = 0; attempt < 3; attempt++ )
    {
       QString value;
       if ( !ask->password( profile.value( 0 ), profile.value( 1 ), error, value ) )
       {
-         error = QObject::tr( "Sign-in was cancelled." );
+         error     = QObject::tr( "Sign-in was cancelled." );
+         cancelled = true;
          break;
       }
       // An empty password would make the login prompt on the terminal.
@@ -75,37 +127,45 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
          continue;
       }
 
-      US_DB2 db;
-      if ( db.connect( profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), value, error ) )
+      bool rejected = false;
+      if ( login( profile, value, error, rejected ) )
       {
          QMutexLocker lock( &mutex );
-         if ( !held.save( ownerOf( profile ), value, lifetime ) )
-         {
-            problem = QObject::tr( "The password could not be held for UltraScan to use." );
-            return false;
-         }
+         held.save( ownerOf( profile ), value, lifetime );
+         value.clear();
          signedOwner = ownerOf( profile );
          problem.clear();
          return true;
       }
-      if ( !db.loginRejected() )
+      value.fill( QChar( 0 ) );
+      if ( !rejected )
       {
          break;
       }
    }
    QMutexLocker lock( &mutex );
-   problem = error;
+   problem  = error;
+   declined = cancelled;
    return false;
+}
+
+QString US_DirectoryProvider::signInProblem()
+{
+   QMutexLocker lock( &mutex );
+   return declined ? QString() : problem;
+}
+
+bool US_DirectoryProvider::holdsPassword()
+{
+   QMutexLocker lock( &mutex );
+   return !held.value.isEmpty();
 }
 
 bool US_DirectoryProvider::signOut()
 {
-   QMutexLocker lock( &mutex );
+   QMutexLocker  lock( &mutex );
    const QString owner = signedOwner.isEmpty() ? ownerOf( US_Settings::defaultDB() ) : signedOwner;
-   if ( !held.clear( owner ) )
-   {
-      return false;
-   }
+   held.clear( owner );
    signedOwner.clear();
    return true;
 }
@@ -128,7 +188,7 @@ std::unique_ptr<IUS_DB2> US_DirectoryProvider::connect( const QStringList& profi
    {
       // Not to be tried again: the password has changed or the account is shut.
       QMutexLocker lock( &mutex );
-      held.clear( ownerOf( profile ), password );
+      held.clear( ownerOf( profile ), &password );
       problem = error;
    }
    return std::unique_ptr<IUS_DB2>( db.release() );
@@ -136,7 +196,7 @@ std::unique_ptr<IUS_DB2> US_DirectoryProvider::connect( const QStringList& profi
 
 QString US_DirectoryProvider::signingLabel() const
 {
-   return QStringLiteral( "Your Network Password" );
+   return QStringLiteral( "Your Server Account Password" );
 }
 
 US_SigningResult US_DirectoryProvider::reconfirm( const QString& reason, const QString& secret, IUS_Prompt& prompt )
@@ -189,4 +249,38 @@ bool US_DirectoryProvider::write( QStringList& profile, const QString&, const QS
       }
    }
    return true;
+}
+
+bool US_DirectoryProvider::logsInAsPerson() const
+{
+   return true;
+}
+
+void US_DirectoryProvider::forgetSessionSecret( const QStringList& profile )
+{
+   QMutexLocker lock( &mutex );
+   held.clear( ownerOf( profile ) );
+}
+
+bool US_DirectoryProvider::sessionLogin( const QStringList&, QString& user, QString& password, QString& error )
+{
+   {
+      QMutexLocker lock( &mutex );
+      user     = desktop_user;
+      password = desktop_password;
+   }
+   if ( ( !user.isEmpty() && !password.isEmpty() ) || US_Settings::desktopAccount( user, password ) )
+   {
+      return true;
+   }
+   error = QObject::tr( "This computer has no desktop account for signing in with a server account. "
+                        "Ask your administrator to set it up." );
+   return false;
+}
+
+void US_DirectoryProvider::setDesktopAccount( const QString& user, const QString& password )
+{
+   QMutexLocker lock( &mutex );
+   desktop_user     = user;
+   desktop_password = password;
 }

@@ -30,15 +30,13 @@ const QByteArray syntheticHash = QByteArray::fromHex( "536fe61853c3bd2a7c6cee662
 class MemoryStore : public US_Session::Store
 {
    public:
-      bool load( QString& password, QString& ) const override
+      QString load() const override
       {
-         password = value;
-         return true;
+         return value;
       }
-      bool save( const QString& password, QString& ) override
+      void save( const QString& password ) override
       {
          value = password;
-         return true;
       }
 
       QString value;
@@ -58,17 +56,23 @@ class EmptyDatabase : public US_DB2
 
       void query( const QStringList& arguments ) override
       {
-         missing = false;
+         missing   = false;
          ownRecord = arguments.value( 0 ) == "get_user_info";
       }
-      void resultQuery( const QStringList& ) override { missing = true; }
+      void resultQuery( const QStringList& ) override
+      {
+         missing = true;
+      }
       Failure lastFailure() override
       {
          Failure failure;
          failure.serverCode = 1305;
          return failure;
       }
-      int lastErrno() override { return missing ? US_DB2::DBERROR : US_DB2::OK; }
+      int lastErrno() override
+      {
+         return missing ? US_DB2::DBERROR : US_DB2::OK;
+      }
       int statusQuery( const QStringList& arguments ) override
       {
          statusCalls << arguments.value( 0 );
@@ -96,7 +100,7 @@ class EmptyDatabase : public US_DB2
 
    private:
       bool ownRecord = false;
-      bool missing = false;
+      bool missing   = false;
 };
 
 class EmptyDatabaseProvider : public IUS_DBProvider
@@ -391,7 +395,7 @@ class US_InvestigatorGuiTest : public QObject
          const auto         store = QSharedPointer<MemoryStore>( new MemoryStore );
          US_SessionOverride session( store );
          useSyntheticDatabase( saved.at( 0 ), saved.at( 1 ) );
-         QVERIFY( US_Session::instance().storeMasterPassword( "synthetic-master" ) );
+         US_Session::instance().storeMasterPassword( "synthetic-master" );
 
          QPointer<US_Investigator> dialog = new US_Investigator;
          QPushButton*              update = editedEntry( dialog );
@@ -420,7 +424,7 @@ class US_InvestigatorGuiTest : public QObject
       {
          US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
          useSyntheticDatabase( "00", "00" );
-         QVERIFY( US_Session::instance().storeMasterPassword( "synthetic-master" ) );
+         US_Session::instance().storeMasterPassword( "synthetic-master" );
 
          QPointer<US_Investigator> dialog = new US_Investigator;
          QPushButton*              update = editedEntry( dialog );

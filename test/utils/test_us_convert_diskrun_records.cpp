@@ -484,6 +484,33 @@ TEST_F( DiskRunRecordsTest, ADatasetSharingADatabaseSolutionTakesTheFirstDataset
    EXPECT_EQ( reread[1].solution.solutionDesc.toStdString(), "shared solution" );
 }
 
+TEST_F( DiskRunRecordsTest, DatasetsWithoutASolutionKeepTheirOwnIdAndDescription )
+{
+   const DiskRun run =
+      us3test::writeDiskRun( parentDir(), "no-solution-run", "RA", { DatasetSpec{ 1, 'A', "280" }, DatasetSpec{ 2, 'A', "280" } } );
+   ASSERT_FALSE( run.dir.isEmpty() );
+   ASSERT_EQ( readRaw( run ), US_Convert::OK );
+   ASSERT_EQ( experiment.readFromDisk( triples, runType, run.runID, run.dir ), US_Convert::OK );
+   ASSERT_EQ( triples.size(), 2 );
+
+   const QStringList descs{ "first note", "second note" };
+   for ( int ii = 0; ii < 2; ii++ )
+   {
+      triples[ii].solution.solutionID = 0;
+      triples[ii].solution.solutionGUID.clear();
+      triples[ii].solution.solutionDesc = descs[ii];
+   }
+
+   const QList<US_Convert::TripleInfo> reread = saveAndReread( run, triples );
+   ASSERT_EQ( reread.size(), 2 );
+   for ( int ii = 0; ii < 2; ii++ )
+   {
+      EXPECT_EQ( reread[ii].solution.solutionID, 0 ) << ii;
+      EXPECT_EQ( reread[ii].solution.solutionGUID.toStdString(), "" ) << ii;
+      EXPECT_EQ( reread[ii].solution.solutionDesc.toStdString(), descs[ii].toStdString() ) << ii;
+   }
+}
+
 TEST( UsExperimentSameSolution, ComparesDatabaseSolutionsByIdAndOthersByGuid )
 {
    EXPECT_TRUE( US_Experiment::sameSolution( 42, kFirstSolution, 42, "" ) );
@@ -492,6 +519,9 @@ TEST( UsExperimentSameSolution, ComparesDatabaseSolutionsByIdAndOthersByGuid )
    EXPECT_TRUE( US_Experiment::sameSolution( 0, kFirstSolution, 0, kFirstSolution ) );
    EXPECT_FALSE( US_Experiment::sameSolution( -1, "", -1, kFirstSolution ) );
    EXPECT_TRUE( US_Experiment::sameSolution( 42, kFirstSolution, -1, kFirstSolution ) );
+   // Neither dataset has a solution, so there is none to share
+   EXPECT_FALSE( US_Experiment::sameSolution( -1, "", 0, "" ) );
+   EXPECT_FALSE( US_Experiment::sameSolution( 0, "", 0, "" ) );
 }
 
 TEST_F( DiskRunRecordsTest, ReportsCantOpenWhenAnRiRunHasNoProfile )

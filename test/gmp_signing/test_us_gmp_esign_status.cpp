@@ -156,4 +156,18 @@ TEST( US_GmpEsignStatus, MissingListsAreEmpty )
    EXPECT_TRUE( s.signatures().isEmpty() );
    EXPECT_EQ( s.eligibility( 1 ), US_GmpEligibility::AllSigned );
 }
+TEST( US_GmpEsignStatus, OnlyTheSignersOwnFirstEntryIsMoved )
+{
+   const QDateTime         when = at( "2026-11-29T10:00:00Z" );
+   const US_GmpEsignStatus s    = parsed( kAssigned ).withSignature( 103, US_GmpDecision::Approve, "", when );
+   EXPECT_EQ( s.toSign(), QStringList() << kOperator << kApprover );
+   ASSERT_EQ( s.signatures().size(), 1 );
+   EXPECT_EQ( s.signatures().first().label, kReviewer );
+
+   const US_GmpEsignStatus twice =
+      parsed( R"({"to_sign":["1. A, B","2. C, D","1. A, B"]})" ).withSignature( 1, US_GmpDecision::Approve, "", when );
+   EXPECT_EQ( twice.toSign(), QStringList() << "2. C, D" << "1. A, B" );
+   EXPECT_EQ( twice.signatures().size(), 1 );
+}
+
 } // namespace
