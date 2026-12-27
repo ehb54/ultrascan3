@@ -282,9 +282,9 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::held_connection( const QString
                                                                    bool*              refused,
                                                                    QString*           why )
 {
-   QString user;
-   QString password;
-   QString error;
+   QString                  user;
+   QString                  password;
+   QString                  error;
    bool                     rejected = false;
    std::unique_ptr<IUS_DB2> db;
    if ( !token.isEmpty() && credentials->sessionLogin( profile, user, password, error ) )
