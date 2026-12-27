@@ -664,11 +664,19 @@ TEST( UsCalcHeaderIntegral, LevelsAreRepeatedAdditions )
 {
    const QVector<double> levels = boundary_levels( { 7, 5.0, 60.0, 1 } );
    ASSERT_EQ( levels.size(), 8 );
-   double expected = 5.0 * 0.01;
-   for ( double level : levels )
+   // 0.05 plus seven additions of 0.6 / 7 in doubles, calculated outside
+   // UltraScan; 0.05 + k * 0.6 / 7 differs from the third level on.
+   const double expected[] = { 0.05,
+                               0.13571428571428573,
+                               0.22142857142857145,
+                               0.30714285714285716,
+                               0.3928571428571429,
+                               0.47857142857142865,
+                               0.5642857142857144,
+                               0.6500000000000001 };
+   for ( int i = 0; i < 8; ++i )
    {
-      EXPECT_EQ( level, expected );
-      expected += 60.0 * 0.01 / 7.0;
+      EXPECT_EQ( levels[i], expected[i] ) << i;
    }
    EXPECT_TRUE( boundary_levels( { -1, 0.0, 100.0, 1 } ).isEmpty() );
 
@@ -1237,15 +1245,15 @@ TEST( UsCalcHeaderVersion, ResultsCarryTheCurrentVersion )
       evaluate_velmwl_item( m, item ).algorithm,
       evaluate_replicate_group( replicate( 1.0, 1.0 ), {}, 1 ).algorithm,
    };
-   const QStringList names = { "range_summary", "range_summary",         "replicate_summary",
-                               "mc_composite",  "integral_distribution", "weighted_statistics",
-                               "report_item",   "velmwl_report_item",    "report_replicate_group" };
+   const QStringList names      = { "range_summary", "range_summary",         "replicate_summary",
+                                    "mc_composite",  "integral_distribution", "weighted_statistics",
+                                    "report_item",   "velmwl_report_item",    "report_replicate_group" };
+   const int         versions[] = { 1, 1, 1, 1, 1, 1, 1, 1, 2 };
    ASSERT_EQ( made.size(), names.size() );
    for ( int i = 0; i < names.size(); ++i )
    {
       EXPECT_EQ( made[i].name, names[i] );
-      EXPECT_EQ( made[i].version, algorithm( names[i] ).version );
-      EXPECT_GT( made[i].version, 0 );
+      EXPECT_EQ( made[i].version, versions[i] ) << names[i].toStdString();
       EXPECT_FALSE( made[i].description.isEmpty() );
    }
    const AlgorithmVersion unknown = algorithm( "Range_Summary" );

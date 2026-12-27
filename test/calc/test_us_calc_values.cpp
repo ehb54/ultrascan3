@@ -1,6 +1,10 @@
 //! \file test_us_calc_values.cpp
-// Every output of the US_Calc calculations against reference values that were
-// computed outside UltraScan from the defining equations.
+// Outputs of the US_Calc calculations against reference values that were
+// computed outside UltraScan from the defining equations:  coefficients,
+// ranges, replicates, composites, integral distributions, smoothing,
+// statistics, tolerances, validation and the report items.  The unit
+// conversions, the run checks and the other reporter rules are checked in the
+// other test_us_calc_* files.
 
 #include <gtest/gtest.h>
 
@@ -11,7 +15,6 @@
 
 #include <cmath>
 #include <limits>
-#include <random>
 
 #include "us_calc_coefficients.h"
 #include "us_calc_composite.h"
@@ -375,28 +378,65 @@ TEST( UsCalcStatisticsValues, ConstantIterationsHaveZeroMoments )
    }
 }
 
-// Negative concentrations can leave any one limit undefined.
+// The concentrations are summed in value order.  A lower limit is the first
+// value whose sum reaches its level; an upper limit is the value before the
+// first one, after the first value, whose sum is above its level.  A limit
+// whose level is never met is undefined.
 TEST( UsCalcStatisticsValues, AnUndefinedLimitIsAlwaysDiagnosed )
 {
-   std::mt19937_64                        rng( 11 );
-   std::uniform_real_distribution<double> u( -1.0, 0.2 );
-   int                                    undefined = 0, defined = 0;
-   for ( int t = 0; t < 5000; ++t )
-   {
-      QVector<double> v, c;
-      for ( int i = 0; i < 2 + t % 4; ++i )
-      {
-         v.push_back( 1.0 + i );
-         c.push_back( std::pow( u( rng ), 3 ) );
-      }
-      const WeightedStatistics st = weighted_statistics( v, c, StatisticsConvention::ConcentrationDistribution );
-      const bool nan = qIsNaN( st.confidence95_low ) || qIsNaN( st.confidence95_high ) || qIsNaN( st.confidence99_low ) ||
-                       qIsNaN( st.confidence99_high );
-      ASSERT_EQ( has( st.diagnostics, Issue::EmptyRange ), nan ) << t;
-      ++( nan ? undefined : defined );
-   }
-   EXPECT_GT( undefined, 0 );
-   EXPECT_GT( defined, 0 );
+   const auto limits = []( const QVector<double>& v, const QVector<double>& c )
+   { return weighted_statistics( v, c, StatisticsConvention::ConcentrationDistribution ); };
+
+   // Sums 0.1, 0.5, 0.9, 1:  the lower levels are reached at 1, the upper
+   // ones are passed at 4.
+   const WeightedStatistics defined = limits( { 1.0, 2.0, 3.0, 4.0 }, { 0.1, 0.4, 0.4, 0.1 } );
+   EXPECT_EQ( defined.confidence95_low, 1.0 );
+   EXPECT_EQ( defined.confidence99_low, 1.0 );
+   EXPECT_EQ( defined.confidence95_high, 3.0 );
+   EXPECT_EQ( defined.confidence99_high, 3.0 );
+   EXPECT_FALSE( has( defined.diagnostics, Issue::EmptyRange ) );
+
+   // Sums -1, 0, 1 of a total of 1:  every level is met at 3.
+   const WeightedStatistics negative_first = limits( { 1.0, 2.0, 3.0 }, { -1.0, 1.0, 1.0 } );
+   EXPECT_EQ( negative_first.confidence95_low, 3.0 );
+   EXPECT_EQ( negative_first.confidence99_low, 3.0 );
+   EXPECT_EQ( negative_first.confidence95_high, 2.0 );
+   EXPECT_EQ( negative_first.confidence99_high, 2.0 );
+   EXPECT_FALSE( has( negative_first.diagnostics, Issue::EmptyRange ) );
+
+   // Sums 0.999, 1:  the upper levels are passed at both values.
+   const WeightedStatistics first_value = limits( { 1.0, 2.0 }, { 0.999, 0.001 } );
+   EXPECT_EQ( first_value.confidence95_low, 1.0 );
+   EXPECT_EQ( first_value.confidence99_low, 1.0 );
+   EXPECT_EQ( first_value.confidence95_high, 1.0 );
+   EXPECT_EQ( first_value.confidence99_high, 1.0 );
+   EXPECT_FALSE( has( first_value.diagnostics, Issue::EmptyRange ) );
+
+   // A total of -1 with sums -0.01, -0.02, -1:  only the lower 99 % level
+   // (-0.005) is never reached.
+   const WeightedStatistics one_limit = limits( { 1.0, 2.0, 3.0 }, { -0.01, -0.01, -0.98 } );
+   EXPECT_EQ( one_limit.confidence95_low, 1.0 );
+   EXPECT_TRUE( qIsNaN( one_limit.confidence99_low ) );
+   EXPECT_EQ( one_limit.confidence95_high, 1.0 );
+   EXPECT_EQ( one_limit.confidence99_high, 1.0 );
+   EXPECT_TRUE( has( one_limit.diagnostics, Issue::EmptyRange ) );
+
+   // A total of -3 with sums -1, -2, -3:  the lower levels (-0.015 and
+   // -0.075) are never reached.
+   const WeightedStatistics lower = limits( { 1.0, 2.0, 3.0 }, { -1.0, -1.0, -1.0 } );
+   EXPECT_TRUE( qIsNaN( lower.confidence95_low ) );
+   EXPECT_TRUE( qIsNaN( lower.confidence99_low ) );
+   EXPECT_EQ( lower.confidence95_high, 1.0 );
+   EXPECT_EQ( lower.confidence99_high, 1.0 );
+   EXPECT_TRUE( has( lower.diagnostics, Issue::EmptyRange ) );
+
+   // A total of -2 with sums -3, -2:  no level (-0.01 to -1.99) is met.
+   const WeightedStatistics none = limits( { 1.0, 2.0 }, { -3.0, 1.0 } );
+   EXPECT_TRUE( qIsNaN( none.confidence95_low ) );
+   EXPECT_TRUE( qIsNaN( none.confidence99_low ) );
+   EXPECT_TRUE( qIsNaN( none.confidence95_high ) );
+   EXPECT_TRUE( qIsNaN( none.confidence99_high ) );
+   EXPECT_TRUE( has( none.diagnostics, Issue::EmptyRange ) );
 }
 
 // The variance and upper limits of one value are undefined, not an error.
