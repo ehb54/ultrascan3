@@ -497,3 +497,41 @@ TEST_F( SharedSignIn, AfterAChangedMasterPasswordTheNewSignInIsSharedWithProgram
    EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
    EXPECT_EQ( 0, later.prompt.asked );
 }
+
+TEST_F( SharedSignIn, ASignOutElsewhereLocksAProgramThatTookTheSessionButNeverConnected )
+{
+   // Another program's session on a server with sessions.
+   IUS_TokenStore::Entry entry;
+   QString               error;
+   entry.token   = QStringLiteral( "0123456789abcdef" );
+   entry.secret  = firstMaster;
+   entry.expires = QDateTime::currentSecsSinceEpoch() + 3600;
+   ASSERT_TRUE( shared->save( owner, entry, error ) );
+
+   Program idle( shared );
+   ASSERT_TRUE( idle.tokens->signInTo( US_Settings::defaultDB(), idle.prompt ) );
+   ASSERT_EQ( 0, idle.prompt.asked );
+   ASSERT_TRUE( idle.session.isUnlocked() );
+
+   ASSERT_TRUE( shared->clear( owner, entry.token, error ) ); // signed out in the other program
+
+   EXPECT_TRUE( idle.tokens->signInTo( US_Settings::defaultDB(), idle.prompt ) );
+   EXPECT_EQ( 1, idle.prompt.asked ) << "a signed-out person is asked before anything connects";
+}
+
+TEST_F( SharedSignIn, ASignOutElsewhereLocksAProgramThatTookASignInWithoutSessionsButNeverConnected )
+{
+   Program one( shared );
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), one.open()->lastErrno() );
+
+   Program idle( shared );
+   ASSERT_TRUE( idle.tokens->signInTo( US_Settings::defaultDB(), idle.prompt ) );
+   ASSERT_EQ( 0, idle.prompt.asked );
+
+   ASSERT_TRUE( one.session.signOut() );
+   ASSERT_FALSE( one.session.isUnlocked() );
+
+   auto db = idle.open();
+   EXPECT_EQ( 1, idle.prompt.asked ) << "a signed-out person is asked before anything connects";
+   EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
+}

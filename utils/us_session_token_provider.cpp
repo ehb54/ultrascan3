@@ -117,11 +117,21 @@ bool US_SessionTokenProvider::signInTo( const QStringList& profile, IUS_Prompt& 
       // On a server without sessions the entry holds the secret and no token.
       if ( ( !entry.isEmpty() || !entry.secret.isEmpty() ) && credentials->adoptSessionSecret( profile, entry.secret ) )
       {
+         // Remembered, so a sign-out elsewhere is noticed even if this program never connects.
+         if ( entry.isEmpty() )
+         {
+            shared_without_session = true;
+         }
+         else
+         {
+            last_token = entry.token;
+         }
          return true;
       }
-      // The session this program used has ended: ask, not sign in unseen.
-      if ( !entry.isEmpty() || !last_token.isEmpty() )
+      // The sign-in this program used has ended: ask, not sign in unseen.
+      if ( !entry.isEmpty() || !last_token.isEmpty() || ( shared_without_session && entry.secret.isEmpty() ) )
       {
+         shared_without_session = false;
          ended( profile, entry.token );
       }
    }
