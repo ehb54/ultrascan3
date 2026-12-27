@@ -325,6 +325,36 @@ TEST_F( XpnBuildRawDataTest, ASpikeInABuiltScanIsFound )
    }
 }
 
+// A reload of a run in progress adds the scans read since the build.
+TEST_F( XpnBuildRawDataTest, AScanAddedByARebuildFlagsNoReadingAsInterpolated )
+{
+   US_XpnData::tbAsData row = absorbanceRow( 1, "A", 280, 1, 1, 300, 45000.0 );
+   row.rads.clear();
+   row.vals.clear();
+   for ( int ii = 0; ii < 31; ii++ )
+   {
+      row.rads << 6.0 + 0.01 * ii;
+      row.vals << ( ii == 15 ? 5.0 : 1.0 + 0.001 * ( ii % 2 ) );
+   }
+   row.count = 31;
+   absorbanceRows( xpn ) << row;
+   xpn.set_run_values( "xpn-run", "RI" );
+   ASSERT_EQ( xpn.build_rawData( built ), 1 );
+   ASSERT_EQ( built[0].scanData.size(), 1 );
+
+   row.scanSeqN = 2;
+   row.exptime  = 600;
+   absorbanceRows( xpn ) << row;
+   ASSERT_EQ( xpn.rebuild_rawData( built ), 1 );
+
+   ASSERT_EQ( built[0].scanData.size(), 2 );
+   const US_DataIO::Scan& added = built[0].scanData[1];
+   EXPECT_EQ( added.interpolated, QByteArray( 4, '\0' ) );
+   double value = 0.0;
+   EXPECT_TRUE( US_DataIO::spike_check( added, built[0].xvalues, 15, 0, 31, &value ) );
+   EXPECT_NEAR( value, 1.0005, 0.001 );
+}
+
 TEST_F( XpnBuildRawDataTest, OrdersScansByStageThenScanNumberAndSkipsMissingOnes )
 {
    // 2 / A / 280 has stage 1 scans 1 and 2 and stage 2 scan 1;
@@ -591,6 +621,18 @@ TEST_F( XpnLoadAucTest, CountsTheScansOfTheLoadedFilesAndClearsTheCount )
 
    EXPECT_EQ( xpn.countOf( "scan_all" ), 5 );
    EXPECT_TRUE( xpn.runDetails().contains( "    Total Scans Count:        5\n" ) );
+}
+
+TEST_F( XpnLoadAucTest, ASecondLoadCountsOnlyItsOwnScans )
+{
+   add( aucData( 1, 'A', 280.0, 3, "first" ), "xpn-run.RI.1.A.280.auc" );
+   add( aucData( 1, 'A', 260.0, 2, "first" ), "xpn-run.RI.1.A.260.auc" );
+   ASSERT_TRUE( xpn.load_auc( data, paths ) );
+   ASSERT_EQ( xpn.countOf( "scan_all" ), 5 );
+
+   ASSERT_TRUE( xpn.load_auc( data, paths ) );
+
+   EXPECT_EQ( xpn.countOf( "scan_all" ), 5 );
 }
 
 // Input it cannot read is refused, and the earlier load is kept.

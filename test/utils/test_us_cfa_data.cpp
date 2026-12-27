@@ -253,6 +253,31 @@ QString typeOf( const US_DataIO::RawData& data )
    return QString( QChar( data.type[0] ) ) + QChar( data.type[1] );
 }
 
+// The speed lists have no reader; a member pointer obtained by explicit
+// template instantiation, where access checks do not apply, reads them.
+template <typename Tag, typename Tag::type Member> struct GrantMember
+{
+      friend typename Tag::type memberOf( Tag )
+      {
+         return Member;
+      }
+};
+
+struct SetSpeeds
+{
+      using type = QVector<double> US_CfaData::*;
+      friend type                  memberOf( SetSpeeds );
+};
+
+struct AverageSpeeds
+{
+      using type = QVector<double> US_CfaData::*;
+      friend type                  memberOf( AverageSpeeds );
+};
+
+template struct GrantMember<SetSpeeds, &US_CfaData::s_rpms>;
+template struct GrantMember<AverageSpeeds, &US_CfaData::a_rpms>;
+
 } // namespace
 
 class US_CfaDataTest : public Us3FileTestBase
@@ -646,6 +671,49 @@ TEST_F( US_CfaDataTest, BuildGivesEachSpeedStepItsOwnSpeedWhenATripleMissesAScan
    {
       SCOPED_TRACE( sx );
       EXPECT_EQ( allData[0].scanData[sx].rpm, double( setSpeeds[sx] ) );
+   }
+}
+
+// A triple first scanned after a speed change has no scans in the step
+// before, so its first scan starts no new step.
+TEST_F( US_CfaDataTest, BuildGivesATripleWithoutScansInTheFirstSpeedStepTheSpeedOfItsOwnStep )
+{
+   CfaSpec   spec;
+   const int setSpeeds[4] = { 20000, 20000, 40000, 40000 };
+   int       scanId       = 0;
+   for ( int scanNumber = 1; scanNumber <= 4; scanNumber++ )
+   {
+      for ( const int wavelength : { 350, 280 } )
+      {
+         if ( wavelength == 280 && scanNumber < 3 )
+         {
+            continue; // 280 nm has no scan at the first speed
+         }
+         scanId++;
+         spec.scans.push_back( { scanId, 1, 0, wavelength, scanNumber, 1, readingsOf( scanId ) } );
+         const int setSpeed = setSpeeds[scanNumber - 1];
+         spec.speeds.push_back( { scanId, setSpeed - 5, setSpeed, 20, 0.5, 10.0 * scanId, 1.0 * scanId } );
+      }
+   }
+   QString dir = makeRun( "RUN7", spec );
+   ASSERT_TRUE( cfa->import_data( dir, 1 ) );
+
+   QVector<US_DataIO::RawData> allData;
+   ASSERT_EQ( cfa->build_rawData( allData ), 2 );
+   // The first triple gives the speed steps of the run
+   ASSERT_EQ( allData[0].scanData[0].wavelength, 280.0 );
+   EXPECT_EQ( ( *cfa ).*memberOf( SetSpeeds() ), QVector<double>{ 40000.0 } );
+   EXPECT_EQ( ( *cfa ).*memberOf( AverageSpeeds() ), QVector<double>{ 40000.0 } );
+   for ( int tx = 0; tx < 2; tx++ )
+   {
+      SCOPED_TRACE( tx );
+      const bool late = ( allData[tx].scanData[0].wavelength == 280.0 );
+      ASSERT_EQ( allData[tx].scanCount(), late ? 2 : 4 );
+      for ( int sx = 0; sx < allData[tx].scanCount(); sx++ )
+      {
+         SCOPED_TRACE( sx );
+         EXPECT_EQ( allData[tx].scanData[sx].rpm, double( setSpeeds[late ? sx + 2 : sx] ) );
+      }
    }
 }
 
