@@ -766,9 +766,11 @@ TEST( UsCalcHeaderIntegral, OneDifferingDuplicate )
 TEST( UsCalcHeaderIntegral, SharedValuesAreKeptExactly )
 {
    int rounded = 0;
-   for ( double vbar = 0.1; vbar < 0.9; vbar += 0.05 )
+   // vbar 0.10 to 0.85 in steps of 0.05, counted with an integer.
+   for ( int i = 0; i < 16; ++i )
    {
-      Component c;
+      const double vbar = 0.1 + 0.05 * i;
+      Component    c;
       c.s                    = 4e-13;
       c.f_f0                 = 1.5;
       c.vbar20               = vbar;
