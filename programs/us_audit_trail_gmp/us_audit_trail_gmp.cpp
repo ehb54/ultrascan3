@@ -1070,9 +1070,10 @@ QList<QStringList> US_auditTrailGMP::editProfileEntries( const QString&         
    };
 
    QList<EditRow> rows;
-   auto           db = US_DBProvider::open();
+   auto           db        = US_DBProvider::open();
+   const bool     connected = db->lastErrno() == US_DB2::OK;
 
-   if ( !runID.isEmpty() && db->lastErrno() == US_DB2::OK )
+   if ( !runID.isEmpty() && connected )
    {
       QStringList qry;
       qry << "get_editedDataFilenamesIDs" << runID;
@@ -1090,7 +1091,7 @@ QList<QStringList> US_auditTrailGMP::editProfileEntries( const QString&         
    // VELOCITY-MWL: a species model of each channel ("2A" -> model GUID), to reach the edit it was fitted to
    QMap<QString, QString> mwl_model_guid;
 
-   if ( expType == "VELOCITY-MWL" && db->lastErrno() == US_DB2::OK )
+   if ( expType == "VELOCITY-MWL" && connected )
    {
       QStringList qry;
       qry << "read_autoflowAnalysisVelMwl_record" << autoflowID_passed;
@@ -1151,7 +1152,7 @@ QList<QStringList> US_auditTrailGMP::editProfileEntries( const QString&         
 
       // The edit the models generated in the GMP analysis are linked to takes precedence over the newest
       // one (VELOCITY: per triple; VELOCITY-MWL: per channel). ABDE has no models: newest edit.
-      if ( db->lastErrno() == US_DB2::OK )
+      if ( connected )
       {
          int linkedEditID = 0;
 
@@ -1180,8 +1181,7 @@ QList<QStringList> US_auditTrailGMP::editProfileEntries( const QString&         
       QStringList entry;
       entry << tr( "Channel: " ) + kp.join( " / " ).simplified().replace( "  ", " " );
 
-      const EditProfileValues ev =
-         ( editID > 0 && db->lastErrno() == US_DB2::OK ) ? read_edit_profile_values( db.get(), editID ) : EditProfileValues();
+      const EditProfileValues ev = ( editID > 0 && connected ) ? read_edit_profile_values( db.get(), editID ) : EditProfileValues();
 
       if ( ev.valid )
       {
@@ -1323,8 +1323,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
       te_comm1    ->setFont( QFont( US_Widgets::fixedFont().family(),
 				    US_GuiSettings::fontSize() - 1) );
       us_setReadOnly( te_comm1, true );
-      te_comm1 -> setText( status_map[ "Comment" ][ "comment" ] );
-    
+      te_comm1->setPlainText( status_map["Comment"]["comment"] );
+
       row=0;
       genL3 -> addWidget( lb_comm,      row++,   0,  1,  6  );
       genL3 -> addWidget( lb_comm1,     row,     1,  1,  2  );
@@ -1502,9 +1502,9 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 	      te_comm1    ->setFont( QFont( US_Widgets::fixedFont().family(),
 					    US_GuiSettings::fontSize() - 1) );
 	      us_setReadOnly( te_comm1, true );
-	      te_comm1 -> setText( t_comment );
-	      
-	      row=0;
+         te_comm1->setPlainText( t_comment );
+
+         row=0;
 	      genL3 -> addWidget( lb_comm,      row++,   0,  1,  6  );
 	      genL3 -> addWidget( lb_comm1,     row,     1,  1,  2  );
 	      genL3 -> addWidget( te_comm1,     row++,   3,  1,  3  );
@@ -1715,9 +1715,9 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 	  us_setReadOnly( te_comm1, true );
 	  QString t_comment       = status_map[ "Comment when SAVED" ][ "comment_when_saved"].isEmpty() ?
 	    "N/A" : status_map[ "Comment when SAVED" ][ "comment_when_saved"];
-	  te_comm1 -> setText( t_comment );
-	  	  
-	  row=0;
+     te_comm1->setPlainText( t_comment );
+
+     row=0;
 	  genL3 -> addWidget( lb_comm,      row++,   0,  1,  6  );
 	  genL3 -> addWidget( lb_comm1,     row,     1,  1,  2  );
 	  genL3 -> addWidget( te_comm1,     row++,   3,  1,  3  );
@@ -1758,14 +1758,11 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 		{
 		  triples_dropped << dtype_opt_dropped_triples[ i ];
 
-		  html_assembled += tr(
-				       "<tr>"
-				       "<td> Triple Name: </td> <td style=\"color:red;\"> %1 </td> "
-				       "</tr>"
-				   )
-		    .arg( dtype_opt_dropped_triples[ i ] )
-		    ;
-		}
+        html_assembled += tr( "<tr>"
+                              "<td> Triple Name: </td> <td style=\"color:red;\"> %1 </td> "
+                              "</tr>" )
+                             .arg( US_RunEvents::html( dtype_opt_dropped_triples[i] ) );
+      }
 
 	      html_assembled += tr(
 				   "</table>"
@@ -1816,16 +1813,14 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 		  QString comm_curr = dr.key() + ":\n" + dr.value();
 		  comm_list << comm_curr;
 
-		  html_assembled += tr(
-				       "<tr>"
-				       "<td> Dropped:     %1 </td>"
-				       "<td> Comment:     %2 </td>"
-				       "</tr>"
-				       )
-		    .arg( dr.key()   )     //1
-		    .arg( dr.value() )     //2
-		    ;
-		}
+        html_assembled += tr( "<tr>"
+                              "<td> Dropped:     %1 </td>"
+                              "<td> Comment:     %2 </td>"
+                              "</tr>" )
+                             .arg( US_RunEvents::html( dr.key() ) )   //1
+                             .arg( US_RunEvents::html( dr.value() ) ) //2
+           ;
+      }
 	      html_assembled += tr( "</table>" );
 
          // Names of the actually dropped triples / channels (recorded
@@ -1909,14 +1904,11 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 		{
 		  scandiff_list << sd.value();
 
-		  html_assembled += tr(
-				       "<tr>"
-				       "<td style=\"color:red;\"> %1 </td> "
-				       "</tr>"
-				       )
-		    .arg( sd.value() )
-		    ;
-		}
+        html_assembled += tr( "<tr>"
+                              "<td style=\"color:red;\"> %1 </td> "
+                              "</tr>" )
+                             .arg( US_RunEvents::html( sd.value() ) );
+      }
 	      html_assembled += tr( "</table>" );
 
 	      QTextEdit* te_scandiff1    = us_textedit();
@@ -2135,7 +2127,7 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
                             ? "N/A"
                             : status_map["Comment when SAVED"]["comment_when_saved"];
 
-     te_comm1->setText( t_comment );
+     te_comm1->setPlainText( t_comment );
 
      row = 0;
      genL4->addWidget( lb_comm, row++, 0, 1, 6 );
@@ -2256,24 +2248,25 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 	  QStringList s_map_keys = status_map. keys();
 	  for (int i=0; i < s_map_keys.size(); ++i  )
 	    {
-	      QMap <QString, QString > admin_map = status_map[ s_map_keys [ i ] ]; 
-	      
-	      QString p_id   = admin_map[ "Person" ].split(".")[0].trimmed();
-	      QString p_name = admin_map[ "Person" ].split(".")[1].trimmed();
-	      
-	      //Comment (replacements):
+	      QMap <QString, QString > admin_map = status_map[ s_map_keys [ i ] ];
+
+         const US_RunEvents::Person admin  = US_RunEvents::person( admin_map["Person"] );
+         const QString              p_id   = admin.id;
+         const QString              p_name = admin.name;
+
+         //Comment (replacements):
 	      QString c_repls = admin_map[ "Comment" ];
 	      QString c_repls_str;
 	      if ( c_repls. contains("replacement:") )
 		{
 		  QStringList c_repls_list = c_repls. split(";");
 		  for ( int j=0; j<c_repls_list.size(); ++j )
-		    c_repls_str += c_repls_list[j].replace("replacement:",": ") + "<br>";
-		}
+           c_repls_str += US_RunEvents::html( c_repls_list[j].replace( "replacement:", ": " ) ) + "<br>";
+      }
 	      else
-		c_repls_str = c_repls;
+            c_repls_str = US_RunEvents::html( c_repls );
 
-	      QHBoxLayout* genL_i   = new QHBoxLayout();
+         QHBoxLayout* genL_i   = new QHBoxLayout();
 	      genL_i->setSpacing        ( 2 );
 	      genL_i->setContentsMargins( 20, 10, 20, 15 );
 	      
@@ -2327,9 +2320,9 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 	      te_comm1    ->setFont( QFont( US_Widgets::fixedFont().family(),
 					    US_GuiSettings::fontSize() - 1) );
 	      us_setReadOnly( te_comm1, true );
-	      te_comm1 -> setText( c_repls_str);
-	      
-	      row=0;
+         te_comm1->setHtml( c_repls_str );
+
+         row=0;
 	      genL3 -> addWidget( lb_comm,      row++,   0,  1,  6  );
 	      genL3 -> addWidget( lb_comm1,     row,     1,  1,  2  );
 	      genL3 -> addWidget( te_comm1,     row++,   3,  1,  3  );
@@ -2465,8 +2458,8 @@ void US_auditTrailGMP::user_interactions_analysis_abde( QString name, QString an
   te_comm1    ->setFont( QFont( US_Widgets::fixedFont().family(),
 				US_GuiSettings::fontSize() - 1) );
   us_setReadOnly( te_comm1, true );
-  te_comm1 -> setText( status_map[ "Comment" ][ "comment" ] );
-  
+  te_comm1->setPlainText( status_map["Comment"]["comment"] );
+
   row=0;
   genL3 -> addWidget( lb_comm,      row++,   0,  1,  6  );
   genL3 -> addWidget( lb_comm1,     row,     1,  1,  2  );
@@ -2608,24 +2601,22 @@ void US_auditTrailGMP::user_interactions_analysis_abde( QString name, QString an
   
   
   //html_assembled += tr("<br>");
-  html_assembled += tr(
-		          "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Performed by: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr><td>User ID: </td> <td>%1</td></tr>"
-			   "<tr><td>Name: </td><td> %2, %3 </td></tr>"
-			   "<tr><td>E-mail: </td><td> %4 </td> </tr>"
-			   "<tr><td>Level: </td><td> %5 </td></tr>"
-			   "</table>"
-			   )
-    .arg( status_map[ "Person" ][ "ID"] )                       //1
-    .arg( status_map[ "Person" ][ "lname" ] )                   //2
-    .arg( status_map[ "Person" ][ "fname" ] )                   //3
-    .arg( status_map[ "Person" ][ "email" ] )                   //4
-    .arg( status_map[ "Person" ][ "level" ] )                   //5
-    ;
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Performed by: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr><td>User ID: </td> <td>%1</td></tr>"
+                        "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                        "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                        "<tr><td>Level: </td><td> %5 </td></tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map["Person"]["ID"] ) )    //1
+                       .arg( US_RunEvents::html( status_map["Person"]["lname"] ) ) //2
+                       .arg( US_RunEvents::html( status_map["Person"]["fname"] ) ) //3
+                       .arg( US_RunEvents::html( status_map["Person"]["email"] ) ) //4
+                       .arg( US_RunEvents::html( status_map["Person"]["level"] ) ) //5
+     ;
 
   html_assembled += tr(
 			   "<table style=\"margin-left:10px\">"
@@ -2640,20 +2631,18 @@ void US_auditTrailGMP::user_interactions_analysis_abde( QString name, QString an
 			   )
     .arg( analysisABDEts )     //1
     ;
-  
-  html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Comment at the Time of ABDE Profile Processing: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr>"
-			   "<td> Comment:  %1 </td> "
-			   "</tr>"
-			   "</table>"
-			   )
-    .arg( status_map[ "Comment" ][ "comment"] )     //1
-    ;
+
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Comment at the Time of ABDE Profile Processing: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr>"
+                        "<td> Comment:  %1 </td> "
+                        "</tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map["Comment"]["comment"] ) ) //1
+     ;
   if ( !signals_html.isEmpty() )
   {
      html_assembled += tr( "<table style=\"margin-left:10px\">"
@@ -2718,11 +2707,11 @@ void US_auditTrailGMP::user_interactions_report( QString              name,
                             "<table style=\"margin-left:25px\">"
                             "<tr><td> Generated at: %6 (UTC)</td></tr>"
                             "</table>" )
-                           .arg( status_map["Person"]["ID"] )
-                           .arg( status_map["Person"]["lname"] )
-                           .arg( status_map["Person"]["fname"] )
-                           .arg( status_map["Person"]["email"] )
-                           .arg( status_map["Person"]["level"] )
+                           .arg( US_RunEvents::html( status_map["Person"]["ID"] ) )
+                           .arg( US_RunEvents::html( status_map["Person"]["lname"] ) )
+                           .arg( US_RunEvents::html( status_map["Person"]["fname"] ) )
+                           .arg( US_RunEvents::html( status_map["Person"]["email"] ) )
+                           .arg( US_RunEvents::html( status_map["Person"]["level"] ) )
                            .arg( GMPreportts );
 
       QLabel*      lb_init  = us_label( tr( "Generated by:" ) );
@@ -2869,7 +2858,7 @@ void US_auditTrailGMP::user_interactions_analysis_velmwl( QString              n
    te_comm1->setFixedHeight( RowHeight * 2 );
    te_comm1->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
    us_setReadOnly( te_comm1, true );
-   te_comm1->setText( status_map["Comment"]["comment"] );
+   te_comm1->setPlainText( status_map["Comment"]["comment"] );
 
    row = 0;
    genL3->addWidget( lb_comm, row++, 0, 1, 6 );
@@ -3017,11 +3006,11 @@ void US_auditTrailGMP::user_interactions_analysis_velmwl( QString              n
                          "<tr><td>E-mail: </td><td> %4 </td> </tr>"
                          "<tr><td>Level: </td><td> %5 </td></tr>"
                          "</table>" )
-                        .arg( status_map["Person"]["ID"] )    // 1
-                        .arg( status_map["Person"]["lname"] ) // 2
-                        .arg( status_map["Person"]["fname"] ) // 3
-                        .arg( status_map["Person"]["email"] ) // 4
-                        .arg( status_map["Person"]["level"] ) // 5
+                        .arg( US_RunEvents::html( status_map["Person"]["ID"] ) )    // 1
+                        .arg( US_RunEvents::html( status_map["Person"]["lname"] ) ) // 2
+                        .arg( US_RunEvents::html( status_map["Person"]["fname"] ) ) // 3
+                        .arg( US_RunEvents::html( status_map["Person"]["email"] ) ) // 4
+                        .arg( US_RunEvents::html( status_map["Person"]["level"] ) ) // 5
       ;
 
    html_assembled += tr( "<table style=\"margin-left:10px\">"
@@ -3047,7 +3036,7 @@ void US_auditTrailGMP::user_interactions_analysis_velmwl( QString              n
                          "<td> Comment:  %1 </td> "
                          "</tr>"
                          "</table>" )
-                        .arg( status_map["Comment"]["comment"] ) // 1
+                        .arg( US_RunEvents::html( status_map["Comment"]["comment"] ) ) // 1
       ;
    html_assembled += tr( "<table style=\"margin-left:10px\">"
                          "<caption align=left> <b><i>Channels' Decisions and Species Selected "
@@ -3067,9 +3056,9 @@ void US_auditTrailGMP::user_interactions_analysis( QString name, QString analysi
 {
         
       html_assembled += tr( "<h3 align=left>Meniscus Position from FITMEN Stage, Job Cancellation (5. ANALYSIS)</h3>" );
-      
-      QMap < QString, QString > analysis_status_map       = parse_autoflowStatus_analysis_json( analysisJson );
-      QMap < QString, QString > analysisCancel_status_map = parse_autoflowStatus_analysis_json( analysisCancelJson );
+
+      const QList<US_RunEvents::Event> menisci   = US_RunEvents::events( analysisJson );
+      const QList<US_RunEvents::Event> cancelled = US_RunEvents::events( analysisCancelJson );
 
       //GUI
       QHBoxLayout* genL   = new QHBoxLayout();
@@ -3086,36 +3075,18 @@ void US_auditTrailGMP::user_interactions_analysis( QString name, QString analysi
       
       if ( !p_2dsa_auto_fitmen ) // interactive FITMEN (manual)
 	{
-	  QMap < QString, QString >::iterator mfa;
-	  for ( mfa = analysis_status_map.begin(); mfa != analysis_status_map.end(); ++mfa )
-	    {
-	      
-	      QString mfa_value         = mfa.value();
-	      QString pos               = mfa_value.split(", by")[0];
-	      QString performed_by_time = mfa_value.split(", by")[1];
-	      
-	      QString performed_by, when;
-	      if ( performed_by_time.contains(";") )
-		{
-		  performed_by      = performed_by_time.split(";")[0];
-		  when              = performed_by_time.split(";")[1];  
-		}
-	      else
-		{
-		  performed_by = performed_by_time;
-		  when         = "N/A";
-		}
+      for ( const US_RunEvents::Event& event : menisci )
+      {
+         QLabel* lb_men1        = us_label( tr("Channel:") );
+         QLineEdit* le_men1        = us_lineedit( event.subject, 0, true );
+         QLabel* lb_men2        = us_label( tr("Type:") );
+         QLineEdit* le_men2        = us_lineedit( event.action, 0, true );
+         QLabel* lb_men3        = us_label( tr("Performed by:") );
+         QLineEdit* le_men3        = us_lineedit( event.person, 0, true );
+         QLabel* lb_men4        = us_label( tr("TimeStamp:") );
+         QLineEdit* le_men4        = us_lineedit( event.time + " (UTC)", 0, true );
 
-	      QLabel* lb_men1        = us_label( tr("Channel:") );
-	      QLineEdit* le_men1     = us_lineedit( mfa.key(), 0, true );
-	      QLabel* lb_men2        = us_label( tr("Type:") );
-	      QLineEdit* le_men2     = us_lineedit( pos, 0, true );
-	      QLabel* lb_men3        = us_label( tr("Performed by:") );
-	      QLineEdit* le_men3     = us_lineedit( performed_by, 0, true );
-	      QLabel* lb_men4        = us_label( tr("TimeStamp:") );
-	      QLineEdit* le_men4     = us_lineedit( when + " (UTC)", 0, true );
-	      
-	      genL1 -> addWidget( lb_men1,     row,     1,  1,  2  );
+         genL1 -> addWidget( lb_men1,     row,     1,  1,  2  );
 	      genL1 -> addWidget( le_men1,     row,     3,  1,  3  );
 	      genL1 -> addWidget( lb_men2,     row,     6,  1,  2  );
 	      genL1 -> addWidget( le_men2,     row,     8,  1,  3  );
@@ -3123,12 +3094,11 @@ void US_auditTrailGMP::user_interactions_analysis( QString name, QString analysi
 	      genL1 -> addWidget( le_men3,     row,     13, 1,  3  );
 	      genL1 -> addWidget( lb_men4,     row,     16, 1,  2  );
 	      genL1 -> addWidget( le_men4,     row++,   18, 1,  3  );
-	      
-	    }
+      }
 
-	  //assemble html
-	  assemble_GMP_analysis_fitmen( analysis_status_map );
-	}
+     //assemble html
+     assemble_GMP_analysis_fitmen( menisci );
+   }
       else //automatic mode
 	{
 	  QTextEdit* te_fitmen    = us_textedit();
@@ -3151,38 +3121,19 @@ void US_auditTrailGMP::user_interactions_analysis( QString name, QString analysi
 
       if ( !analysisCancelJson. isEmpty() )
 	{
-	  QMap < QString, QString >::iterator cj;
-	  for ( cj = analysisCancel_status_map.begin(); cj != analysisCancel_status_map.end(); ++cj )
-	    {
-	      
-	      QString cj_value                 = cj.value();
-	      QString performed_by_reason_time = cj_value.split("CANCELED, by")[1];
-	      
-	      QString performed_by, reason, when;
-	      if ( performed_by_reason_time.contains(";") )
-		{
-		  performed_by      = performed_by_reason_time.split(";")[0];
-		  reason            = performed_by_reason_time.split(";")[1];
-		  when              = performed_by_reason_time.split(";")[2];  
-		}
-	      else
-		{
-		  performed_by = performed_by_reason_time;
-		  reason       = "N/A";
-		  when         = "N/A";
-		}
-	      
-	      QLabel* lb_canc1        = us_label( tr("Jobs Canceled for:") );
-	      QLineEdit* le_canc1     = us_lineedit( cj.key(), 0, true );
-	      QLabel* lb_canc2        = us_label( tr("Canceled by:") );
-	      QLineEdit* le_canc2     = us_lineedit( performed_by, 0, true );
-	      QLabel* lb_canc3        = us_label( tr("Reason:") );
-	      QLineEdit* le_canc3     = us_lineedit( reason, 0, true );
-	      QLabel* lb_canc4        = us_label( tr("TimeStamp:") );
-	      QLineEdit* le_canc4     = us_lineedit( when + " (UTC)", 0, true );
-	      
-	      
-	      genL1 -> addWidget( lb_canc1,     row,     1,  1,  2  );
+      for ( const US_RunEvents::Event& event : cancelled )
+      {
+         QLabel* lb_canc1        = us_label( tr("Jobs Canceled for:") );
+         QLineEdit* le_canc1        = us_lineedit( event.subject, 0, true );
+         QLabel* lb_canc2        = us_label( tr("Canceled by:") );
+         QLineEdit* le_canc2        = us_lineedit( event.person, 0, true );
+         QLabel* lb_canc3        = us_label( tr("Reason:") );
+         QLineEdit* le_canc3        = us_lineedit( event.reason, 0, true );
+         QLabel* lb_canc4        = us_label( tr("TimeStamp:") );
+         QLineEdit* le_canc4        = us_lineedit( event.time + " (UTC)", 0, true );
+
+
+         genL1 -> addWidget( lb_canc1,     row,     1,  1,  2  );
 	      genL1 -> addWidget( le_canc1,     row,     3,  1,  3  );
 	      genL1 -> addWidget( lb_canc2,     row,     6,  1,  2  );
 	      genL1 -> addWidget( le_canc2,     row,     8,  1,  3  );
@@ -3190,8 +3141,8 @@ void US_auditTrailGMP::user_interactions_analysis( QString name, QString analysi
 	      genL1 -> addWidget( le_canc3,     row,     13, 1,  3  );
 	      genL1 -> addWidget( lb_canc4,     row,     16, 1,  2  );
 	      genL1 -> addWidget( le_canc4,     row++,   18, 1,  3  );
-	    }
-	}
+      }
+   }
       else //no cancelled jobs
 	{
 	  QTextEdit* te_canceled    = us_textedit();
@@ -3226,7 +3177,7 @@ void US_auditTrailGMP::user_interactions_analysis( QString name, QString analysi
       groupBoxes. push_back( groupBox );
 
       //assemble html
-      assemble_GMP_analysis_cancelled( analysisCancel_status_map, analysisCancelJson );
+      assemble_GMP_analysis_cancelled( cancelled, analysisCancelJson );
       html_assembled += tr("<hr>");
 }
 
@@ -3721,47 +3672,6 @@ QMap< QString, QMap < QString, QString > > US_auditTrailGMP::parse_autoflowStatu
 }
 
 
-//Parse autoflowStatus Analysis Json
-QMap < QString, QString > US_auditTrailGMP::parse_autoflowStatus_analysis_json( QString statusJson )
-{
-  QMap <QString, QString>  status_map;
-
-  QJsonDocument jsonDoc = QJsonDocument::fromJson( statusJson.toUtf8() );
-  
-  if ( jsonDoc. isArray() )
-    {
-      QJsonArray json_array  = jsonDoc.array();
-      qDebug() << "IN ANALYSIS_JSON [ARRAY]: " << json_array;
-      
-      for (int i=0; i < json_array.size(); ++i )
-	{
-	  foreach(const QString& key, json_array[ i ].toObject().keys())
-	    {
-	      QJsonValue value = json_array[ i ].toObject().value(key);
-	      qDebug() << "ANALYSIS_JSON [ARRAY]: key, value: " << key << value.toString();
-	      
-	      status_map[ key ] = value.toString();
-	    }
-	}
-    }
-  else if ( jsonDoc. isObject() )
-    {
-      QJsonObject json_obj  = jsonDoc.object();
-      qDebug() << "IN ANALYSIS_JSON [OBJECT]: " << json_obj;
-
-      foreach(const QString& key, json_obj.keys())
-	{
-	  QJsonValue value = json_obj.value(key);
-	  qDebug() << "ANALYSIS_JSON [OBJECT]: key, value: " << key << value;
-
-	  status_map[ key ] = value.toString();
-	}
-    }
-    
-  return status_map;
-  
-}
-
 //display oper/revs/appr.
 void US_auditTrailGMP::display_reviewers_auto( int& row, QMap< QString, QString> eSign_d, QString JsonListName, QGridLayout* genL )
 {
@@ -3833,7 +3743,7 @@ void US_auditTrailGMP::display_reviewers_auto( int& row, QMap< QString, QString>
      te_comment->setFixedHeight( RowHeight * 2 );
      te_comment->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
      us_setReadOnly( te_comment, true );
-     te_comment->setText( e_comment );
+     te_comment->setPlainText( e_comment );
 
 
      QLineEdit* le_stat = check_eSign_status_for_gmpReport_auto( current_reviewer, eSign_d );
@@ -4013,24 +3923,22 @@ void US_auditTrailGMP::assemble_GMP_init( QMap< QString, QMap < QString, QString
   html_assembled += tr( "<h3 align=left>GMP Run Initiation (1. EXPERIMENT)</h3>" );
   
   //html_assembled += tr("<br>");
-  html_assembled += tr(
-		           "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Initiated by: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr><td>User ID: </td> <td>%1</td></tr>"
-			   "<tr><td>Name: </td><td> %2, %3 </td></tr>"
-			   "<tr><td>E-mail: </td><td> %4 </td> </tr>"
-			   "<tr><td>Level: </td><td> %5 </td></tr>"
-			   "</table>"
-			   )
-    .arg( status_map_c[ "Person" ][ "ID"] )                       //1
-    .arg( status_map_c[ "Person" ][ "lname" ] )                   //2
-    .arg( status_map_c[ "Person" ][ "fname" ] )                   //3
-    .arg( status_map_c[ "Person" ][ "email" ] )                   //4
-    .arg( status_map_c[ "Person" ][ "level" ] )                   //5
-    ;
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Initiated by: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr><td>User ID: </td> <td>%1</td></tr>"
+                        "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                        "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                        "<tr><td>Level: </td><td> %5 </td></tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map_c["Person"]["ID"] ) )    //1
+                       .arg( US_RunEvents::html( status_map_c["Person"]["lname"] ) ) //2
+                       .arg( US_RunEvents::html( status_map_c["Person"]["fname"] ) ) //3
+                       .arg( US_RunEvents::html( status_map_c["Person"]["email"] ) ) //4
+                       .arg( US_RunEvents::html( status_map_c["Person"]["level"] ) ) //5
+     ;
 
   html_assembled += tr(
 			   "<table style=\"margin-left:10px\">"
@@ -4045,20 +3953,18 @@ void US_auditTrailGMP::assemble_GMP_init( QMap< QString, QMap < QString, QString
 			   )
     .arg( createdGMPrunts )     //1
     ;
-  
-  html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Comment at the Time of GMP Run Initiation: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr>"
-			   "<td> Comment:  %1 </td> "
-			   "</tr>"
-			   "</table>"
-			   )
-    .arg( status_map_c[ "Comment" ][ "comment"] )     //1
-    ;
+
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Comment at the Time of GMP Run Initiation: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr>"
+                        "<td> Comment:  %1 </td> "
+                        "</tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map_c["Comment"]["comment"] ) ) //1
+     ;
   html_assembled += tr("<hr>");
 }
 
@@ -4076,57 +3982,51 @@ void US_auditTrailGMP::assemble_GMP_live_update( QMap< QString, QMap < QString, 
     .arg( dtype_opt )                       //1
     ;
 
-  html_assembled += tr(
-		       "<table style=\"margin-left:10px\">"
-		       "<caption align=left> <b><i>Performed by: </i></b> </caption>"
-		       "</table>"
-		       
-		       "<table style=\"margin-left:25px\">"
-		       "<tr><td>User ID: </td> <td>%1</td></tr>"
-		       "<tr><td>Name: </td><td> %2, %3 </td></tr>"
-		       "<tr><td>E-mail: </td><td> %4 </td> </tr>"
-		       "<tr><td>Level: </td><td> %5 </td></tr>"
-		       "</table>"
-		       )
-    .arg( status_map[ "Person" ][ "ID"] )                       //1
-    .arg( status_map[ "Person" ][ "lname" ] )                   //2
-    .arg( status_map[ "Person" ][ "fname" ] )                   //3
-    .arg( status_map[ "Person" ][ "email" ] )                   //4
-    .arg( status_map[ "Person" ][ "level" ] )                   //5
-    ;
-  
-  html_assembled += tr(
-		       "<table style=\"margin-left:10px\">"
-		       "<caption align=left> <b><i>Operation, Timestamp: </i></b> </caption>"
-		       "</table>"
-		       
-		       "<table style=\"margin-left:25px\">"
-		       "<tr>"
-		       "<td> Type:             %1 </td> "
-		       "<td> Performed at:     %2 (UTC)</td>"
-		       "</tr>"
-		       "</table>"
-		       )
-    .arg( status_map[ "Remote Operation" ][ "type"] )     //1
-    .arg( oper_ts )                                       //2
-    ;
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Performed by: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr><td>User ID: </td> <td>%1</td></tr>"
+                        "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                        "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                        "<tr><td>Level: </td><td> %5 </td></tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map["Person"]["ID"] ) )    //1
+                       .arg( US_RunEvents::html( status_map["Person"]["lname"] ) ) //2
+                       .arg( US_RunEvents::html( status_map["Person"]["fname"] ) ) //3
+                       .arg( US_RunEvents::html( status_map["Person"]["email"] ) ) //4
+                       .arg( US_RunEvents::html( status_map["Person"]["level"] ) ) //5
+     ;
+
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Operation, Timestamp: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr>"
+                        "<td> Type:             %1 </td> "
+                        "<td> Performed at:     %2 (UTC)</td>"
+                        "</tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map["Remote Operation"]["type"] ) ) //1
+                       .arg( oper_ts )                                                      //2
+     ;
 
   QString t_comment = status_map[ "Comment" ][ "comment"].isEmpty() ? "N/A" : status_map[ "Comment" ][ "comment"];
-  html_assembled += tr(
-		       "<table style=\"margin-left:10px\">"
-		       "<caption align=left> <b><i>Reason for Operation: </i></b> </caption>"
-		       "</table>"
-		       
-		       "<table style=\"margin-left:25px\">"
-		       "<tr>"
-		       "<td> Comment:          %1 </td> "
-		       "</tr>"
-		       "</table>"
-		       )
-    .arg( t_comment )                                      //1
-    ;
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Reason for Operation: </i></b> </caption>"
+                        "</table>"
 
-   html_assembled += tr("<br>");
+                        "<table style=\"margin-left:25px\">"
+                        "<tr>"
+                        "<td> Comment:          %1 </td> "
+                        "</tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( t_comment ) ) //1
+     ;
+
+  html_assembled += tr( "<br>" );
 }
 
 
@@ -4145,56 +4045,49 @@ void US_auditTrailGMP::assemble_GMP_import( QMap< QString, QMap < QString, QStri
     .arg( dtype_opt )                       //1
     ;
 
-  html_assembled += tr(
-		       "<table style=\"margin-left:10px\">"
-		       "<caption align=left> <b><i>Performed by: </i></b> </caption>"
-		       "</table>"
-		       
-		       "<table style=\"margin-left:25px\">"
-		       "<tr><td>User ID: </td> <td>%1</td></tr>"
-		       "<tr><td>Name: </td><td> %2, %3 </td></tr>"
-		       "<tr><td>E-mail: </td><td> %4 </td> </tr>"
-		       "<tr><td>Level: </td><td> %5 </td></tr>"
-		       "</table>"
-		       )
-    .arg( status_map[ "Person" ][ "ID"] )                       //1
-    .arg( status_map[ "Person" ][ "lname" ] )                   //2
-    .arg( status_map[ "Person" ][ "fname" ] )                   //3
-    .arg( status_map[ "Person" ][ "email" ] )                   //4
-    .arg( status_map[ "Person" ][ "level" ] )                   //5
-    ;
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Performed by: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr><td>User ID: </td> <td>%1</td></tr>"
+                        "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                        "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                        "<tr><td>Level: </td><td> %5 </td></tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map["Person"]["ID"] ) )    //1
+                       .arg( US_RunEvents::html( status_map["Person"]["lname"] ) ) //2
+                       .arg( US_RunEvents::html( status_map["Person"]["fname"] ) ) //3
+                       .arg( US_RunEvents::html( status_map["Person"]["email"] ) ) //4
+                       .arg( US_RunEvents::html( status_map["Person"]["level"] ) ) //5
+     ;
 
   QString ref_scan_method = ( dataSource. contains( "Absorbance" ) ) ? "N/A" : status_map[ "RefScan" ][ "type"];
-  html_assembled += tr(
-		       "<table style=\"margin-left:10px\">"
-		       "<caption align=left> <b><i>Reference Scan, Data Saving: </i></b> </caption>"
-		       "</table>"
-		       
-		       "<table style=\"margin-left:25px\">"
-		       "<tr>"
-		       "<td> Ref. Scan Method:  %1 </td> "
-		       "<td> Data Saved at:     %2 (UTC)</td>"
-		       "</tr>"
-		       "</table>"
-		       )
-    .arg( ref_scan_method )     //1
-    .arg( oper_ts  )            //2
-    ;
-  
-  html_assembled += tr(
-		       "<table style=\"margin-left:10px\">"
-		       "<caption align=left> <b><i>Comment at the Time of Data Saving: </i></b> </caption>"
-		       "</table>"
-		       
-		       "<table style=\"margin-left:25px\">"
-		       "<tr>"
-		       "<td> Comment:  %1 </td> "
-		       "</tr>"
-		       "</table>"
-		       )
-    .arg( status_map[ "Comment when SAVED" ][ "comment_when_saved"] )     //1
-    ;
-      
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Reference Scan, Data Saving: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr>"
+                        "<td> Ref. Scan Method:  %1 </td> "
+                        "<td> Data Saved at:     %2 (UTC)</td>"
+                        "</tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( ref_scan_method ) ) //1
+                       .arg( oper_ts )                               //2
+     ;
+
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Comment at the Time of Data Saving: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr>"
+                        "<td> Comment:  %1 </td> "
+                        "</tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map["Comment when SAVED"]["comment_when_saved"] ) ) //1
+     ;
 }
 
 
@@ -4215,25 +4108,23 @@ void US_auditTrailGMP::assemble_GMP_editing( QMap<QString, QMap<QString, QString
     .arg( dtype_opt )                       //1
     ;
 
-  html_assembled += tr(
-		       "<table style=\"margin-left:10px\">"
-		       "<caption align=left> <b><i>Performed by: </i></b> </caption>"
-		       "</table>"
-		       
-		       "<table style=\"margin-left:25px\">"
-		       "<tr><td>User ID: </td> <td>%1</td>"
-		       "<tr><td>Name: </td><td> %2, %3 </td></tr>"
-		       "<tr><td>E-mail: </td><td> %4 </td> </tr>"
-		       "<tr><td>Level: </td><td> %5 </td></tr>"
-		       "</table>"
-		       )
-    .arg( status_map[ "Person" ][ "ID"] )                       //1
-    .arg( status_map[ "Person" ][ "lname" ] )                   //2
-    .arg( status_map[ "Person" ][ "fname" ] )                   //3
-    .arg( status_map[ "Person" ][ "email" ] )                   //4
-    .arg( status_map[ "Person" ][ "level" ] )                   //5
-    ;
-  
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Performed by: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr><td>User ID: </td> <td>%1</td>"
+                        "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                        "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                        "<tr><td>Level: </td><td> %5 </td></tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map["Person"]["ID"] ) )    //1
+                       .arg( US_RunEvents::html( status_map["Person"]["lname"] ) ) //2
+                       .arg( US_RunEvents::html( status_map["Person"]["fname"] ) ) //3
+                       .arg( US_RunEvents::html( status_map["Person"]["email"] ) ) //4
+                       .arg( US_RunEvents::html( status_map["Person"]["level"] ) ) //5
+     ;
+
   //iterate over channels for Meniscus type:
   html_assembled += tr(
 		       "<table style=\"margin-left:10px\">"
@@ -4247,15 +4138,13 @@ void US_auditTrailGMP::assemble_GMP_editing( QMap<QString, QMap<QString, QString
   QMap < QString, QString >::iterator mp;
   for ( mp = status_map[ "Meniscus" ].begin(); mp != status_map[ "Meniscus" ].end(); ++mp )
     {
-      html_assembled += tr(
-			   "<tr>"
-			   "<td> Channel:  %1 </td>"
-			   "<td> Type:     %2 </td>"
-			   "</tr>"
-			   )
-	.arg( mp.key()   )     //1
-	.arg( mp.value() )     //2
-	;
+       html_assembled += tr( "<tr>"
+                             "<td> Channel:  %1 </td>"
+                             "<td> Type:     %2 </td>"
+                             "</tr>" )
+                            .arg( US_RunEvents::html( mp.key() ) )   //1
+                            .arg( US_RunEvents::html( mp.value() ) ) //2
+          ;
     }
   html_assembled += tr( "</table>" );
 
@@ -4264,7 +4153,7 @@ void US_auditTrailGMP::assemble_GMP_editing( QMap<QString, QMap<QString, QString
 
   for ( const QStringList& ee : editEntries )
   {
-     edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( ee[0] );
+     edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( US_RunEvents::html( ee[0] ) );
 
      if ( ee[1].isEmpty() )
      {
@@ -4293,25 +4182,22 @@ void US_auditTrailGMP::assemble_GMP_editing( QMap<QString, QMap<QString, QString
                        .arg( edit_profile_rows ) //2
      ;
 
-  html_assembled += tr(
-		       "<table style=\"margin-left:10px\">"
-		       "<caption align=left> <b><i>Comment at the Time of Data Saving: </i></b> </caption>"
-		       "</table>"
-		       
-		       "<table style=\"margin-left:25px\">"
-		       "<tr>"
-		       "<td> Comment:  %1 </td> "
-		       "</tr>"
-		       "</table>"
-		       )
-    .arg( status_map[ "Comment when SAVED" ][ "comment_when_saved"] )     //1
-    ;
-  
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Comment at the Time of Data Saving: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr>"
+                        "<td> Comment:  %1 </td> "
+                        "</tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map["Comment when SAVED"]["comment_when_saved"] ) ) //1
+     ;
 }
 
 
 //ANALYSIS-fitmen html
-void US_auditTrailGMP::assemble_GMP_analysis_fitmen( QMap < QString, QString > analysis_status_map )
+void US_auditTrailGMP::assemble_GMP_analysis_fitmen( const QList<US_RunEvents::Event>& menisci )
 {
   html_assembled += tr(
 		       "<table style=\"margin-left:10px\">"
@@ -4321,47 +4207,28 @@ void US_auditTrailGMP::assemble_GMP_analysis_fitmen( QMap < QString, QString > a
 		       "<table style=\"margin-left:25px\">"
 		       )
     ;
-  
-  QMap < QString, QString >::iterator mfa;
-  for ( mfa = analysis_status_map.begin(); mfa != analysis_status_map.end(); ++mfa )
-    {
-      
-      QString mfa_value         = mfa.value();
-      QString pos               = mfa_value.split(", by")[0];
-      QString performed_by_time = mfa_value.split(", by")[1];
-      
-      QString performed_by, when;
-      if ( performed_by_time.contains(";") )
-	{
-	  performed_by      = performed_by_time.split(";")[0];
-	  when              = performed_by_time.split(";")[1];  
-	}
-      else
-	{
-	  performed_by = performed_by_time;
-	  when         = "N/A";
-	}
-      html_assembled += tr(			       
-			   "<tr>"
-			   "<td> Channel:  %1, </td>"
-			   "<td>           %2, </td>"
-			   "<td> by:       %3, </td>"
-			   "<td> at:       %4 (UTC)</td>"
-			   "</tr>"
-						       )
-	.arg( mfa.key()   )     //1
-	.arg( pos )             //2
-	.arg( performed_by )    //3
-	.arg( when )            //4
-	;
-    }
-  
+
+  for ( const US_RunEvents::Event& event : menisci )
+  {
+     html_assembled += tr( "<tr>"
+                           "<td> Channel:  %1, </td>"
+                           "<td>           %2, </td>"
+                           "<td> by:       %3, </td>"
+                           "<td> at:       %4 (UTC)</td>"
+                           "</tr>" )
+                          .arg( US_RunEvents::html( event.subject ) ) //1
+                          .arg( US_RunEvents::html( event.action ) )  //2
+                          .arg( US_RunEvents::html( event.person ) )  //3
+                          .arg( US_RunEvents::html( event.time ) )    //4
+        ;
+  }
+
   html_assembled += tr( "</table>" );
 }
 						     
 //ANALYSIS-cancelled html
-void US_auditTrailGMP::assemble_GMP_analysis_cancelled( QMap < QString, QString > analysisCancel_status_map,
-							QString analysisCancelJson )
+void US_auditTrailGMP::assemble_GMP_analysis_cancelled( const QList<US_RunEvents::Event>& cancelled,
+                                                        const QString&                    analysisCancelJson )
 {
   html_assembled += tr(
 		       "<table style=\"margin-left:10px\">"
@@ -4375,47 +4242,27 @@ void US_auditTrailGMP::assemble_GMP_analysis_cancelled( QMap < QString, QString 
   if ( !analysisCancelJson. isEmpty() )
     {
       qDebug() << "analysisCancelJson QMap NOT empty!";
-      
-      QMap < QString, QString >::iterator cj;
-      for ( cj = analysisCancel_status_map.begin(); cj != analysisCancel_status_map.end(); ++cj )
-	{
-	  
-	  QString cj_value                 = cj.value();
-	  QString performed_by_reason_time = cj_value.split("CANCELED, by")[1];
-	  
-	  QString performed_by, reason, when;
-	  if ( performed_by_reason_time.contains(";") )
-	    {
-	      performed_by      = performed_by_reason_time.split(";")[0];
-	      reason            = performed_by_reason_time.split(";")[1];
-	      when              = performed_by_reason_time.split(";")[2];  
-	    }
-	  else
-	    {
-	      performed_by = performed_by_reason_time;
-	      reason       = "N/A";
-	      when         = "N/A";
-	    }
-	  html_assembled += tr(			       
-			       "<tr>"
-			       "<td> Jobs Canceled for:  %1, </td>"
-			       "</tr>"
-			       "<tr>"
-			       "<td> Jobs Canceled by:   %2, </td>"
-			       "</tr>"
-			       "<tr>"
-			       "<td> Reason:             %3, </td>"
-			       "</tr>"
-			       "<tr>"
-			       "<td> When:               %4  (UTC)</td>"
-			       "</tr>"
-						       )
-	    .arg( cj.key()   )      //1
-	    .arg( performed_by )    //2
-	    .arg( reason )          //3
-	    .arg( when )            //4
-	    ;
-	}
+
+      for ( const US_RunEvents::Event& event : cancelled )
+      {
+         html_assembled += tr( "<tr>"
+                               "<td> Jobs Canceled for:  %1, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> Jobs Canceled by:   %2, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> Reason:             %3, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> When:               %4  (UTC)</td>"
+                               "</tr>" )
+                              .arg( US_RunEvents::html( event.subject ) ) //1
+                              .arg( US_RunEvents::html( event.person ) )  //2
+                              .arg( US_RunEvents::html( event.reason ) )  //3
+                              .arg( US_RunEvents::html( event.time ) )    //4
+            ;
+      }
     }
   else
     {
@@ -4452,8 +4299,9 @@ void US_auditTrailGMP::assemble_GMP_esign_reassign( QMap < QString, QMap <QStrin
 	.arg( QString::number( i+1 ) )                       //1
 	;
 
-      QString p_id   = admin_map[ "Person" ].split(".")[0].trimmed();
-      QString p_name = admin_map[ "Person" ].split(".")[1].trimmed();
+      const US_RunEvents::Person admin  = US_RunEvents::person( admin_map["Person"] );
+      const QString              p_id   = admin.id;
+      const QString              p_name = admin.name;
 
       //Comment (replacements):
       QString c_repls = admin_map[ "Comment" ];
@@ -4462,27 +4310,25 @@ void US_auditTrailGMP::assemble_GMP_esign_reassign( QMap < QString, QMap <QStrin
 	{
 	  QStringList c_repls_list = c_repls. split(";");
 	  for ( int j=0; j<c_repls_list.size(); ++j )
-	    c_repls_str += c_repls_list[j].replace("replacement:",": ") + "<br>";
-	}
+        c_repls_str += US_RunEvents::html( c_repls_list[j].replace( "replacement:", ": " ) ) + "<br>";
+   }
       else
-	c_repls_str = c_repls;
-      
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Performed by: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr><td>User: </td> <td>%1 (ID: %2)</td>"
-			   "<tr><td>TimeDate: </td><td> %3 </td></tr>"
-			   "<tr><td>Reassingments: </td><td> %4 </td> </tr>"
-			   "</table>"
-			   )
-	.arg( p_name )                            //1
-	.arg( p_id )                              //2
-	.arg( admin_map[ "timeDate" ] )           //3
-	.arg( c_repls_str )                       //4
-	;
+         c_repls_str = US_RunEvents::html( c_repls );
+
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<caption align=left> <b><i>Performed by: </i></b> </caption>"
+                            "</table>"
+
+                            "<table style=\"margin-left:25px\">"
+                            "<tr><td>User: </td> <td>%1 (ID: %2)</td>"
+                            "<tr><td>TimeDate: </td><td> %3 </td></tr>"
+                            "<tr><td>Reassingments: </td><td> %4 </td> </tr>"
+                            "</table>" )
+                           .arg( US_RunEvents::html( p_name ) )                //1
+                           .arg( US_RunEvents::html( p_id ) )                  //2
+                           .arg( US_RunEvents::html( admin_map["timeDate"] ) ) //3
+                           .arg( c_repls_str )                                 //4
+         ;
     }
 }
   
@@ -4530,13 +4376,11 @@ void US_auditTrailGMP::initHTML( void )
   rptpage  += "  </style>\n";
   rptpage  += "  </head>\n  <body>\n";
 
-  QString html_title = tr(
-			  "<h2 align=center>Audit Trail for GMP Run: <br><i>%1</i></h2>"
-			  "<hr>"
-			  )
-    .arg( gmpRunName_passed )       //1                      
-    ;
-  
+  QString html_title = tr( "<h2 align=center>Audit Trail for GMP Run: <br><i>%1</i></h2>"
+                           "<hr>" )
+                          .arg( US_RunEvents::html( gmpRunName_passed ) ) //1
+     ;
+
   html_assembled +=
     rptpage
     + html_title;
@@ -4553,37 +4397,31 @@ void US_auditTrailGMP::closeHTML( void )
 //eSigs HTML
 void US_auditTrailGMP::assemble_esigs( QMap<QString, QString> esigs_html )
 {
-  QString uname = esigs_html[ "Name" ].split(".")[1].simplified();
-  QString uid   = esigs_html[ "Name" ].split(".")[0].simplified();
+   const US_RunEvents::Person signer = US_RunEvents::person( esigs_html["Name"] );
+   const QString              name_c = signer.name + " (ID=" + signer.id + ")";
 
-  QString name_c = uname + " (ID=" + uid + ")";
-  
-  html_assembled_esigs += tr( "<h3 style=\"margin-left:10px\">%1</h3>" )
-    .arg( name_c );
+   html_assembled_esigs += tr( "<h3 style=\"margin-left:10px\">%1</h3>" ).arg( US_RunEvents::html( name_c ) );
 
-  QString eStatus;
-  if ( esigs_html[ "Status" ].contains("NOT SIGNED") ) 
-    eStatus = "<td style=\"color:rgb(139, 128, 0);\"><b><i>" + esigs_html[ "Status" ] + "</i></b></td>";
-  else
-    {
+   QString eStatus;
+   if ( esigs_html["Status"].contains( "NOT SIGNED" ) )
+      eStatus = "<td style=\"color:rgb(139, 128, 0);\"><b><i>" + US_RunEvents::html( esigs_html["Status"] ) + "</i></b></td>";
+   else
+   {
       if ( esigs_html[ "Status" ].contains("Approve"))
-	eStatus = "<td style=\"color:green;\"><b><i>" + esigs_html[ "Status" ] + "</i></b></td>";
+         eStatus = "<td style=\"color:green;\"><b><i>" + US_RunEvents::html( esigs_html["Status"] ) + "</i></b></td>";
       else if ( esigs_html[ "Status" ].contains("Reject") )
-	eStatus = "<td style=\"color:red;\"><b><i>" + esigs_html[ "Status" ] + "</i></b></td>";
+         eStatus = "<td style=\"color:red;\"><b><i>" + US_RunEvents::html( esigs_html["Status"] ) + "</i></b></td>";
     }
-  
-  html_assembled_esigs += tr(
-			     "<table style=\"margin-left:30px\">"
-			     "<tr><td>Role:        </td> <td> %1 </td></tr>"
-			     "<tr><td>Status:      </td>      %2      </tr>"
-			     "<tr><td>Comment:     </td> <td> %3 </td></tr>"
-			     "<tr><td>e-Signed at: </td> <td> %4 </td></tr>"
-			     "</table>"
-			     )
-    .arg( esigs_html[ "Role" ] )                   //1
-    .arg( eStatus )                                //2
-    .arg( esigs_html[ "Comment" ] )                //3
-    .arg( esigs_html[ "Date" ] )                   //4
-    ;
-  
+
+    html_assembled_esigs += tr( "<table style=\"margin-left:30px\">"
+                                "<tr><td>Role:        </td> <td> %1 </td></tr>"
+                                "<tr><td>Status:      </td>      %2      </tr>"
+                                "<tr><td>Comment:     </td> <td> %3 </td></tr>"
+                                "<tr><td>e-Signed at: </td> <td> %4 </td></tr>"
+                                "</table>" )
+                               .arg( US_RunEvents::html( esigs_html["Role"] ) )    //1
+                               .arg( eStatus )                                     //2
+                               .arg( US_RunEvents::html( esigs_html["Comment"] ) ) //3
+                               .arg( US_RunEvents::html( esigs_html["Date"] ) )    //4
+       ;
 }

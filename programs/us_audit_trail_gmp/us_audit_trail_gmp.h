@@ -10,6 +10,7 @@
 #include "us_extern.h"
 #include "us_help.h"
 #include "us_protocol_util.h"
+#include "us_run_events.h"
 #include "us_run_protocol.h"
 #include "us_select_item.h"
 #include "us_solution.h"
@@ -193,11 +194,6 @@ class US_auditTrailGMP : public US_Widgets
   //! \return A map of the parsed autoflow status.
   QMap<QString, QMap<QString, QString>> parse_autoflowStatus_json( const QString json, const QString key );
 
-  //! \brief Parse the autoflow status analysis JSON.
-  //! \param json The JSON string.
-  //! \return A map of the parsed analysis status.
-  QMap<QString, QString>                parse_autoflowStatus_analysis_json( QString json );
-
   //! \brief Read the report lists from the analysis profile.
   //! \param reportList The list of reports.
   //! \param methodList The list of methods.
@@ -263,13 +259,13 @@ class US_auditTrailGMP : public US_Widgets
                                            const QList<QStringList>&             editEntries );
 
   //! \brief Assemble the GMP analysis fitmen data.
-  //! \param details The details map.
-  void        assemble_GMP_analysis_fitmen( QMap<QString, QString> details );
+  //! \param menisci The meniscus entries.
+  void               assemble_GMP_analysis_fitmen( const QList<US_RunEvents::Event>& menisci );
 
   //! \brief Assemble the GMP analysis cancelled data.
-  //! \param details The details map.
-  //! \param status The status of the GMP.
-  void        assemble_GMP_analysis_cancelled( QMap<QString, QString> details, QString status );
+  //! \param cancelled The entries of cancelled jobs.
+  //! \param analysisCancelJson The stored entries, empty if no jobs were cancelled.
+  void        assemble_GMP_analysis_cancelled( const QList<US_RunEvents::Event>& cancelled, const QString& analysisCancelJson );
 
   //! \brief Assemble the GMP eSign reassign data.
   //! \param statusMap The map of the status.

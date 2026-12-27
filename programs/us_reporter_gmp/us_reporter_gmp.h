@@ -403,8 +403,8 @@ class US_ReporterGMP : public US_Widgets
                                                            QString&,
                                                            QString& ); //!< Read autoflow status record (last 2:
                                                                        //!< analysisVelMwl json/ts)
-        QMap<QString, QMap<QString, QString>> parse_autoflowStatus_json(const QString, const QString); //!< Parse autoflow status JSON
-        QMap<QString, QString> parse_autoflowStatus_analysis_json(const QString); //!< Parse autoflow status analysis JSON
+        QMap<QString, QMap<QString, QString>> parse_autoflowStatus_json( const QString,
+                                                                         const QString ); //!< Parse autoflow status JSON
 
         void read_reportLists_from_aprofile(QStringList&, QStringList&); //!< Read report lists from analysis profile
         bool readReportLists(QXmlStreamReader&, QMap<QString, QString>&, QMap<QString, QString>&); //!< Read report lists
