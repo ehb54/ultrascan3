@@ -202,6 +202,9 @@ cannot be reached, the launcher says that sign-out could not be confirmed;
 the session then ends on the server once no program has used it for an hour.
 Making another database the default is not a sign-out: programs that still
 use the previous database keep its session.
+A program in which you typed the master password and which has not used the
+database yet is not reached by a sign-out in another program. It stays
+unlocked until you close it.
 
 Closing the launcher asks every program it started to close, so each can ask
 to save your work, and signs out once they have all closed. If a program
