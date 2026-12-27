@@ -78,3 +78,50 @@ QList<US_RunEvents::Event> US_RunEvents::events( const QString& json )
    std::stable_sort( events.begin(), events.end(), []( const Event& a, const Event& b ) { return a.subject < b.subject; } );
    return events;
 }
+
+bool US_RunEvents::numberedLess( const QString& a, const QString& b )
+{
+   const auto isDigit = []( QChar c ) { return c >= QChar( '0' ) && c <= QChar( '9' ); };
+   // The digits from position i without leading zeros; i moves past them
+   const auto number  = [&isDigit]( const QString& text, int& i )
+   {
+      const int start = i;
+      while ( i < text.size() && isDigit( text[i] ) )
+      {
+         ++i;
+      }
+      int first = start;
+      while ( first < i - 1 && text[first] == QChar( '0' ) )
+      {
+         ++first;
+      }
+      return text.mid( first, i - first );
+   };
+
+   int i = 0;
+   int j = 0;
+   while ( i < a.size() && j < b.size() )
+   {
+      if ( isDigit( a[i] ) && isDigit( b[j] ) )
+      {
+         const QString x = number( a, i );
+         const QString y = number( b, j );
+         if ( x != y )
+         {
+            return x.size() != y.size() ? x.size() < y.size() : x < y;
+         }
+         continue;
+      }
+      const QChar x = a[i++].toCaseFolded();
+      const QChar y = b[j++].toCaseFolded();
+      if ( x != y )
+      {
+         return x < y;
+      }
+   }
+   if ( i < a.size() || j < b.size() )
+   {
+      return j < b.size();
+   }
+   return a < b;
+}

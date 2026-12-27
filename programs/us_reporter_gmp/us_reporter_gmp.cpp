@@ -1,5 +1,4 @@
 #include "us_db_provider.h"
-#include <QCollator>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -2829,9 +2828,6 @@ bool US_ReporterGMP::read_velmwl_channels( void )
    // missing here (older run, or nothing recorded) means "show every species".
    QJsonObject selobj = QJsonDocument::fromJson( db->value( 2 ).toString().toUtf8() ).object();
 
-   QCollator   collator;
-   collator.setNumericMode( true ); // S2 < S10
-
    for ( auto it = jobj.constBegin(); it != jobj.constEnd(); ++it )
    {
       QJsonObject chdec = it.value().toObject();
@@ -2843,9 +2839,7 @@ bool US_ReporterGMP::read_velmwl_channels( void )
 
       QJsonObject mobj    = chdec.value( "models" ).toObject();
       QStringList species = mobj.keys();
-      std::sort( species.begin(),
-                 species.end(),
-                 [&collator]( const QString& a, const QString& b ) { return collator.compare( a, b ) < 0; } );
+      std::sort( species.begin(), species.end(), US_RunEvents::numberedLess );
 
       QStringList guids;
       for ( int ii = 0; ii < species.size(); ++ii )
@@ -8042,11 +8036,7 @@ void US_ReporterGMP::user_interactions_analysis_velmwl( QString analysisVelMwlJs
                   chan_keys << k;
                }
             }
-            QCollator collator;
-            collator.setNumericMode( true );
-            std::sort( chan_keys.begin(),
-                       chan_keys.end(),
-                       [&collator]( const QString& x, const QString& y ) { return collator.compare( x, y ) < 0; } );
+            std::sort( chan_keys.begin(), chan_keys.end(), US_RunEvents::numberedLess );
 
             for ( const QString& key : chan_keys )
             {

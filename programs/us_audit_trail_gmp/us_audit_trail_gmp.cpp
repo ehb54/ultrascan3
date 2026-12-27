@@ -1,6 +1,5 @@
 #include "us_db_provider.h"
 #include <QApplication>
-#include <QCollator>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QPdfWriter>
@@ -2912,11 +2911,7 @@ void US_auditTrailGMP::user_interactions_analysis_velmwl( QString              n
                   chan_keys << k;
                }
             }
-            QCollator collator;
-            collator.setNumericMode( true );
-            std::sort( chan_keys.begin(),
-                       chan_keys.end(),
-                       [&collator]( const QString& x, const QString& y ) { return collator.compare( x, y ) < 0; } );
+            std::sort( chan_keys.begin(), chan_keys.end(), US_RunEvents::numberedLess );
 
             for ( const QString& key : chan_keys )
             {

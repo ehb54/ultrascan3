@@ -58,3 +58,17 @@ TEST( RunEvents, HtmlSurvivesFurtherArguments )
    EXPECT_EQ( US_RunEvents::html( "a<b & 5%2" ), "a&lt;b &amp; 5&#37;2" );
    EXPECT_EQ( QString( "%1 %2" ).arg( US_RunEvents::html( "5%2" ) ).arg( "x" ), "5&#37;2 x" );
 }
+
+TEST( RunEvents, PutsNumbersInNumberOrder )
+{
+   const QStringList ordered = { "",        "2 / A", "2 / A / 280", "2 / B", "10 / A", "10 / a", "20000000000000000000 / A",
+                                 "Protein", "S1",    "S02",         "s2",    "S10",    "S10a" };
+   for ( int i = 0; i < ordered.size(); ++i )
+   {
+      for ( int j = 0; j < ordered.size(); ++j )
+      {
+         EXPECT_EQ( US_RunEvents::numberedLess( ordered[i], ordered[j] ), i < j )
+            << qPrintable( ordered[i] ) << " and " << qPrintable( ordered[j] );
+      }
+   }
+}

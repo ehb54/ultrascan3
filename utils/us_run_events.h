@@ -42,6 +42,11 @@ class US_UTIL_EXTERN US_RunEvents
       //! \param json A stored object, or an array of objects, of subject and entry text.
       static QList<Event> events( const QString& json );
 
+      //! \brief Whether a comes before b with the numbers in them in number order ("2 / A", "10 / A"), in any locale.
+      //! \param a The first text.
+      //! \param b The second text.
+      static bool         numberedLess( const QString& a, const QString& b );
+
    private:
       static Event event( const QString& subject, const QString& entry );
 };

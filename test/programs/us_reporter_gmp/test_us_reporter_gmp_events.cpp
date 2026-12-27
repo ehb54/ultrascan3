@@ -13,6 +13,8 @@
 
 namespace
 {
+using SpeciesMap = QMap<QString, QStringList>;
+
 // Private members, through explicit instantiation, for which access is not checked.
 template <typename Tag, typename Tag::type Member> struct Reach
 {
@@ -34,6 +36,9 @@ REACH( Assemble, void ( US_ReporterGMP::* )(), assemble_user_inputs_html );
 REACH( Html, QString US_ReporterGMP::*, html_assembled );
 REACH( StatusID, QString US_ReporterGMP::*, autoflowStatusID );
 REACH( ExpType, QString US_ReporterGMP::*, expType );
+REACH( ReadChannels, bool ( US_ReporterGMP::* )(), read_velmwl_channels );
+REACH( Species, SpeciesMap US_ReporterGMP::*, velmwl_chan_species );
+REACH( Models, SpeciesMap US_ReporterGMP::*, velmwl_chan_guids );
 REACH( Profile2DSA, US_AnaProfile::AnaProf2DSA US_ReporterGMP::*, cAP2 );
 
 const QString Typed = "a<b and c>d; 95%4 & <i>50%1</i>";
@@ -101,6 +106,23 @@ class TestReporterGmpEvents : public QObject
          QVERIFY2( all.contains( "Reason: COMMENT, first, When: 2026-08-08 08:08:08 (UTC) Jobs Canceled for: 3 / A / 280, "
                                  "Jobs Canceled by: Di, Four, Reason: COMMENT, second, When: 2026-08-09 08:08:08 (UTC)" ),
                    qPrintable( all ) );
+      }
+
+      void channels_and_species_are_in_number_order_in_any_locale()
+      {
+         script.rows["read_autoflowAnalysisVelMwl_record"] = {
+            { R"({"10 / A":{"decision":"Accepted","models":{"S10":"ten","S2":"two"}},"2 / A":{"decision":"Rejected"}})", "", "{}" }
+         };
+         const QLocale locale;
+         QLocale::setDefault( QLocale::c() );
+         US_ReporterGMP window;
+         const bool     read = ( window.*reach( ReadChannels() ) )();
+         const QString  all  = report( "VELOCITY-MWL" );
+         QLocale::setDefault( locale );
+         QVERIFY( read );
+         QCOMPARE( ( window.*reach( Species() ) ).value( "10A" ), ( QStringList{ "S2", "S10" } ) );
+         QCOMPARE( ( window.*reach( Models() ) ).value( "10A" ), ( QStringList{ "two", "ten" } ) );
+         QVERIFY2( all.contains( "2 / A: Rejected 10 / A: Approved" ), qPrintable( all ) );
       }
 
       void text_is_shown_as_it_was_typed()
