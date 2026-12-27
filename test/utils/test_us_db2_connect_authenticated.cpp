@@ -3,9 +3,9 @@
 //
 // The test installs a stand-in validate_user that accepts one password, so it
 // needs a scratch database without the US3 procedures: when validate_user
-// already exists the test skips rather than replace it.  The checks are one
-// test case because they share that procedure, and ctest runs test cases in
-// parallel.
+// already exists the test skips rather than replace it.  Each test case
+// installs and drops that procedure, so they must not run at the same time:
+// ctest runs the database suite under one resource lock.
 //
 // It needs a MariaDB or MySQL server and skips without one.  Set
 //   US3_TEST_DB_HOST      host or host:port
@@ -137,6 +137,20 @@ TEST_F( US_DB2_LiveConnectAuthenticated, ConnectsOnlyWhenValidateUserAcceptsTheC
    EXPECT_TRUE( check.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) )
       << error.toStdString();
 
+   // The settings check sends a password outside latin1 unchanged too
+   error.clear();
+   EXPECT_TRUE( check.test_secure_connection( host, name, user, password, "tester@example.com", widePassword, error ) )
+      << error.toStdString();
+
+   // A check the server refused for its database password can be repeated
+   US_DB2 retried;
+   error.clear();
+   EXPECT_FALSE( retried.test_secure_connection( host, name, user, password + "-wrong", "tester@example.com", "right", error ) );
+   EXPECT_FALSE( error.isEmpty() );
+   error.clear();
+   EXPECT_TRUE( retried.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) )
+      << error.toStdString();
+
    // A password outside latin1 is accepted, and a blob upload sends it unchanged
    US_DB2 wide;
    error.clear();
@@ -155,6 +169,43 @@ TEST_F( US_DB2_LiveConnectAuthenticated, ConnectsOnlyWhenValidateUserAcceptsTheC
    wide.rawQuery( "SELECT CONCAT_WS( ',', @blob_password, @blob_size, @blob_sum )" );
    ASSERT_TRUE( wide.next() );
    EXPECT_EQ( wide.value( 0 ).toString(), QString( widePassword.toUtf8().toHex().toUpper() ) + ",5,1" );
+}
+
+TEST_F( US_DB2_LiveConnectAuthenticated, TheSettingsCheckLeavesNoSessionAndKeepsAnOpenOne )
+{
+   // The check can be repeated after a success, and the person's ID stays readable
+   US_DB2  check;
+   QString error;
+   ASSERT_TRUE( check.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) )
+      << error.toStdString();
+   EXPECT_EQ( check.value( 0 ).toInt(), 42 );
+   EXPECT_FALSE( check.isConnected() );
+   error.clear();
+   EXPECT_TRUE( check.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) )
+      << error.toStdString();
+   EXPECT_EQ( check.value( 0 ).toInt(), 42 );
+
+   // The object can still open its own session after a check
+   error.clear();
+   EXPECT_TRUE( check.connect( host, name, user, password, error ) ) << error.toStdString();
+   check.rawQuery( "SELECT 1" );
+   EXPECT_TRUE( check.next() ) << check.lastError().toStdString();
+
+   // An open session refuses the check and stays as it was, transaction included
+   US_DB2 open;
+   error.clear();
+   ASSERT_TRUE( open.connect( host, name, user, password, error ) ) << error.toStdString();
+   ASSERT_TRUE( open.beginTransaction( error ) ) << error.toStdString();
+   open.rawQuery( "SET @us3_test_kept = CONNECTION_ID()" );
+   error.clear();
+   EXPECT_FALSE( open.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) );
+   EXPECT_TRUE( error.contains( "already open" ) ) << error.toStdString();
+   EXPECT_EQ( open.lastError().toStdString(), error.toStdString() );
+   EXPECT_TRUE( open.isConnected() );
+   open.rawQuery( "SELECT @us3_test_kept = CONNECTION_ID()" );
+   ASSERT_TRUE( open.next() ) << open.lastError().toStdString();
+   EXPECT_EQ( open.value( 0 ).toInt(), 1 );
+   EXPECT_TRUE( open.commitTransaction( error ) ) << error.toStdString();
 }
 #endif
 } // namespace

@@ -222,6 +222,14 @@ bool US_DB2::test_secure_connection(
 {
    error = "";
 
+   if ( connected )
+   {
+      // A second connect on an open handle would end its session
+      error = QString( "Test secure connection error: this connection is already open" );
+      err   = error;
+      return false;
+   }
+
    if ( ! db )
    {
       error = QString( "Test secure connection allocation error" );
@@ -280,6 +288,9 @@ bool US_DB2::test_secure_connection(
    }
    
    next();  // Setup for calling routine to just use value()
+
+   // The stored row stays readable; the session is closed so the check can be repeated
+   resetConnection( db );
 
    return true;
 }
