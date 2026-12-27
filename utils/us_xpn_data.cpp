@@ -2667,6 +2667,14 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
  << "kscans" << kscans << "mxscans" << mxscans << "iiuse" << iiuse;
    }
 
+   // A time state kept or copied for loaded data needs none of the work below
+   const QString tspath = cur_dir + runID + ".time_state.tmst";
+   const int     nkept  = keep_time_state( tspath );
+   if ( nkept >= 0 )
+   {
+      return nfiles + nkept;
+   }
+
    // Create a speed step vector
    QVector< US_SimulationParameters::SpeedProfile > speedsteps;
    QVector< US_DataIO::Scan > scans;
@@ -2703,8 +2711,7 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
          << "F4"          << "I2"       << "I2";
 
    US_TimeState tsobj;
-   tsobj.setTimeStateType(US_TimeState::TIMESTATE_TYPE::ORIGINAL);
-   QString tspath    = cur_dir + runID + ".time_state.tmst";
+   tsobj.setTimeStateType( US_TimeState::TIMESTATE_TYPE::ORIGINAL );
    int ntimes        = scans.count();
    int ntssda        = tSydata.count();
    double e_utime    = ( ntimes > 0 ) ? scans[ ntimes - 1 ].seconds : 0.0;
@@ -2819,12 +2826,6 @@ if ( ntimes > 0 && ntssda > 0 )
    DbgLv( 1 ) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
 }
 //*DEBUG*
-
-const int nkept = keep_time_state( tspath );
-if ( nkept >= 0 )
-{
-   return nfiles + nkept;
-}
 
    tsobj.open_write_data( tspath );      // Initialize TMST creation
 
@@ -3099,6 +3100,14 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
  << "kscans" << kscans << "mxscans" << mxscans << "iiuse" << iiuse;
    }
 
+   // A time state kept or copied for loaded data needs none of the work below
+   const QString tspath = cur_dir + runID + ".time_state.tmst";
+   const int     nkept  = keep_time_state( tspath );
+   if ( nkept >= 0 )
+   {
+      return nfiles + nkept;
+   }
+
    // Create a speed step vector
    QVector< US_SimulationParameters::SpeedProfile > speedsteps;
    QVector< US_DataIO::Scan > scans;
@@ -3136,8 +3145,7 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
          << "F4"          << "I2"       << "I2";
 
    US_TimeState tsobj;
-   tsobj.setTimeStateType(US_TimeState::TIMESTATE_TYPE::ORIGINAL);
-   QString tspath    = cur_dir + runID + ".time_state.tmst";
+   tsobj.setTimeStateType( US_TimeState::TIMESTATE_TYPE::ORIGINAL );
    int ntimes        = scans.count();
    int ntssda        = tSydata.count();
    double e_utime    = ntimes > 0 ? scans[ ntimes - 1 ].seconds : 0.0;
@@ -3252,12 +3260,6 @@ if ( ntimes > 0 && ntssda > 0 )
    DbgLv( 1 ) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
 }
 //*DEBUG*
-
-const int nkept = keep_time_state( tspath );
-if ( nkept >= 0 )
-{
-   return nfiles + nkept;
-}
 
    tsobj.open_write_data( tspath );      // Initialize TMST creation
 
