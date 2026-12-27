@@ -99,8 +99,13 @@ function(us3_add_utils_suite target label)
         target_link_libraries(${target} PRIVATE MySQL::Client)
     endif()
     # A single composite label avoids list splitting in discovery properties.
+    # The database tests share one scratch database, so they run one at a time.
+    set(suite_lock "")
+    if(label STREQUAL "gtest-integration-db-utils")
+        set(suite_lock RESOURCE_LOCK us3_test_db)
+    endif()
     gtest_discover_tests(${target}
-        PROPERTIES LABELS ${label} TIMEOUT 60
+        PROPERTIES LABELS ${label} TIMEOUT 60 ${suite_lock}
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
 
