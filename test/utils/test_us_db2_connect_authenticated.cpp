@@ -137,6 +137,11 @@ TEST_F( US_DB2_LiveConnectAuthenticated, ConnectsOnlyWhenValidateUserAcceptsTheC
    EXPECT_TRUE( check.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) )
       << error.toStdString();
 
+   // The settings check sends a password outside latin1 unchanged too
+   error.clear();
+   EXPECT_TRUE( check.test_secure_connection( host, name, user, password, "tester@example.com", widePassword, error ) )
+      << error.toStdString();
+
    // A password outside latin1 is accepted, and a blob upload sends it unchanged
    US_DB2 wide;
    error.clear();
