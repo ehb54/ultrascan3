@@ -144,6 +144,18 @@ TEST_F( SecurityProviders, AnUnknownNameRefusesEverything )
    EXPECT_TRUE( db->lastError().contains( "smartcard" ) ) << db->lastError().toStdString();
 }
 
+TEST_F( SecurityProviders, AnUnknownNameCanBeCorrectedWithoutARestart )
+{
+   US_Settings::set_defaultDB( profile );
+   US_Settings::set_securityProvider( "typo" );
+   EXPECT_TRUE( current()->unavailableReason().contains( "typo" ) );
+
+   US_Settings::set_securityProvider( "directory" );
+   EXPECT_TRUE( current()->unavailableReason().isEmpty() ) << current()->unavailableReason().toStdString();
+   EXPECT_EQ( "Your Server Account Password", current()->signingLabel() );
+   US_Settings::set_defaultDB( QStringList() );
+}
+
 TEST_F( SecurityProviders, OnlyTheMasterPasswordProviderAsksForIt )
 {
    EXPECT_TRUE( US_MasterPasswordProvider().signIn( prompt ) );
