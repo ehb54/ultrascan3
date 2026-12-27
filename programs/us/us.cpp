@@ -40,6 +40,7 @@ using namespace US_WinData;
   a license.  If a valid license is not found, it launches the
   \ref US_License window.
 */
+#ifndef US_WIN_NO_MAIN
 int main( int argc, char* argv[] )
 {
   QString options( getenv( "ULTRASCAN_OPTIONS" ) );
@@ -109,6 +110,7 @@ int main( int argc, char* argv[] )
 #endif
   return application.exec();
 }
+#endif
 
 //////////////US_Action
 US_Action::US_Action( int i, const QString& text, QObject* parent) 
@@ -407,6 +409,11 @@ void US_Win::onIndexTriggered( int index )
 
 void US_Win::terminated( int code, QProcess::ExitStatus status )
 {
+   // A program the launcher stopped itself did not crash.
+   if ( closing )
+   {
+      status = QProcess::NormalExit;
+   }
 qDebug() << "PROCESS terminated:  code" << code << "status" << status;
   QList<procData*>::iterator pr;
 
@@ -478,6 +485,11 @@ qDebug() << "PROCESS   status" << status << "e-stderr len" << estderr.length();
 
 void US_Win::launch( int index )
 {
+   // Nothing is started while the launcher is closing its programs.
+   if ( closing )
+   {
+      return;
+   }
    static const int trig_secs=3600;
    index        -= P_CONFIG;
    QString pname = p[ index ].name;
@@ -517,13 +529,17 @@ void US_Win::launch( int index )
   connect( process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this, &US_Win::terminated );
 
 #ifdef Q_OS_MAC
-   QString procbin = US_Settings::appBaseDir() + "/bin/" + pname;
-   QString procapp = procbin + ".app";
+  // The program inside the bundle is started itself, so the launcher keeps
+  // the process and can close it. "open" would return at once.
+  QString procbin = US_Settings::appBaseDir() + "/bin/" + pname;
+  QString procapp = procbin + ".app/Contents/MacOS/" + pname;
 
-   if ( !QFile( procapp ).exists() )
-      procapp         = procbin;
+  if ( QFile( procapp ).exists() )
+  {
+     procbin = procapp;
+  }
 
-   process->start( "open", QStringList(procapp) );
+  process->start( procbin, QStringList() );
 #else
    // Use full path so the binary is found regardless of PATH.
    // appBaseDir() is derived from the running executable location
@@ -583,10 +599,11 @@ bool US_Win::closeProcs( void )
       return false;
    }
 
-   QList<QProcess*> running;
-   for ( const auto d : procs )
+   // The programs leave procs as they end, in terminated().
+   closing = true;
+   menuBar()->setEnabled( false );
+   for ( const auto d : std::as_const( procs ) )
    {
-      running << d->proc;
       if ( box.clickedButton() == kill )
       {
          d->proc->kill();
@@ -601,31 +618,20 @@ bool US_Win::closeProcs( void )
    // Wait while the programs close, keeping the launcher responsive.
    QElapsedTimer waited;
    waited.start();
-   auto stillOpen = [&running]()
-   {
-      QStringList open;
-      for ( QProcess* process : running )
-      {
-         if ( process->state() != QProcess::NotRunning )
-         {
-            open << process->program();
-         }
-      }
-      return open;
-   };
-   while ( !stillOpen().isEmpty() && waited.elapsed() < 15000 )
+   while ( !procs.isEmpty() && waited.elapsed() < 15000 )
    {
       qApp->processEvents( QEventLoop::AllEvents, 100 );
       US_Sleep::msleep( 50 );
    }
+   menuBar()->setEnabled( true );
+   closing = false;
 
-   const QStringList open = stillOpen();
-   if ( !open.isEmpty() )
+   if ( !procs.isEmpty() )
    {
       QStringList shown;
-      for ( const QString& program : open )
+      for ( const auto d : std::as_const( procs ) )
       {
-         shown << QFileInfo( program ).baseName();
+         shown << d->name;
       }
       QMessageBox::information( this,
                                 tr( "Close UltraScan" ),
@@ -642,7 +648,7 @@ void US_Win::closeEvent( QCloseEvent* e )
 {
    // Closing the launcher closes the programs it started and then signs out.
    // If one stays open, for example to save, the launcher and the sign-in stay.
-   if ( !procs.isEmpty() && !closeProcs() )
+   if ( closing || ( !procs.isEmpty() && !closeProcs() ) )
    {
       e->ignore();
       return;

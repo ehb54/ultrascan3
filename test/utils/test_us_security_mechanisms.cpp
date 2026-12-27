@@ -7,11 +7,13 @@
 #include "us_keychain_provider.h"
 #include "us_level_authorization.h"
 #include "us_master_password_provider.h"
+#include "us_memory_token_store.h"
 #include "us_security_registry.h"
 #include "us_session.h"
 #include "us_session_token_provider.h"
 #include "us_settings.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QSharedPointer>
@@ -161,6 +163,18 @@ TEST_F( SecurityProviders, AnUnknownNameRefusesEverything )
    const auto db = current()->connect( profile );
    EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
    EXPECT_TRUE( db->lastError().contains( "smartcard" ) ) << db->lastError().toStdString();
+}
+
+TEST_F( SecurityProviders, AnUnknownNameCanBeCorrectedWithoutARestart )
+{
+   US_Settings::set_defaultDB( profile );
+   US_Settings::set_securityProvider( "typo" );
+   EXPECT_TRUE( current()->unavailableReason().contains( "typo" ) );
+
+   US_Settings::set_securityProvider( "directory" );
+   EXPECT_TRUE( current()->unavailableReason().isEmpty() ) << current()->unavailableReason().toStdString();
+   EXPECT_EQ( "Your Server Account Password", current()->signingLabel() );
+   US_Settings::set_defaultDB( QStringList() );
 }
 
 TEST_F( SecurityProviders, OnlyTheMasterPasswordProviderAsksForIt )
@@ -394,6 +408,7 @@ class AcceptingDirectory : public US_DirectoryProvider
       {
       }
       int logins = 0;
+      using US_DirectoryProvider::holdsPassword;
 
    protected:
       bool login( const QStringList&, const QString& password, QString& error, bool& rejected ) override
@@ -454,6 +469,120 @@ TEST_F( SecurityProviders, ADirectoryPasswordIsForgottenWhenItsTimeIsUp )
    QString value;
    QString error;
    EXPECT_FALSE( directory.read( Secret::Database, profile, value, error ) ) << "held for no time";
+   EXPECT_FALSE( directory.holdsPassword() ) << "wiped when found expired, not at the next sign-in";
+}
+
+TEST_F( SecurityProviders, AFailedDirectorySignInSaysWhyUnlessThePersonDeclined )
+{
+   AcceptingDirectory directory;
+   Typing             wrong( { "one", "two", "three", "four" } );
+   EXPECT_FALSE( directory.signInTo( profile, wrong ) );
+   EXPECT_EQ( 3, wrong.passwords ) << "three tries";
+   EXPECT_EQ( "Access denied", directory.signInProblem() );
+
+   Typing declines( {} );
+   EXPECT_FALSE( directory.signInTo( profile, declines ) );
+   EXPECT_TRUE( directory.signInProblem().isEmpty() ) << directory.signInProblem().toStdString();
+
+   Typing right( { "synthetic" } );
+   EXPECT_TRUE( directory.signInTo( profile, right ) );
+   EXPECT_TRUE( directory.signInProblem().isEmpty() );
+}
+
+TEST_F( SecurityProviders, AFailedDirectorySignInSaysWhyThroughItsSessionTokens )
+{
+   const QString                  owner = QStringLiteral( "db.example.invalid:3307\nuslims3_lab\nguid" );
+   QSharedPointer<IUS_TokenStore> store( new US_MemoryTokenStore );
+   US_SessionTokenProvider        tokens( QSharedPointer<AcceptingDirectory>::create(), store );
+   Typing                         wrong( { "one", "two", "three" } );
+   EXPECT_FALSE( tokens.signInTo( profile, wrong ) );
+   EXPECT_EQ( "Access denied", tokens.signInProblem() );
+
+   Typing declines( {} );
+   EXPECT_FALSE( tokens.signInTo( profile, declines ) );
+   EXPECT_TRUE( tokens.signInProblem().isEmpty() ) << tokens.signInProblem().toStdString();
+
+   // A session another program started is used without asking, so nothing failed.
+   Typing unanswered( { "one", "two", "three" } );
+   EXPECT_FALSE( tokens.signInTo( profile, unanswered ) );
+   IUS_TokenStore::Entry entry;
+   QString               error;
+   entry.token   = "token";
+   entry.expires = QDateTime::currentSecsSinceEpoch() + 60;
+   ASSERT_TRUE( store->save( owner, entry, error ) );
+   Typing unused( {} );
+   EXPECT_TRUE( tokens.signInTo( profile, unused ) );
+   EXPECT_EQ( 0, unused.passwords );
+   EXPECT_TRUE( tokens.signInProblem().isEmpty() ) << tokens.signInProblem().toStdString();
+}
+
+TEST_F( SecurityProviders, ASetupSignInWithSessionTokensAsksOnceAndLeavesOtherSessionsAlone )
+{
+   const QString                  owner = QStringLiteral( "db.example.invalid:3307\nuslims3_lab\nguid" );
+   QSharedPointer<IUS_TokenStore> store( new US_MemoryTokenStore );
+   IUS_TokenStore::Entry          shared;
+   QString                        error;
+   shared.token   = "the session the open programs use";
+   shared.expires = QDateTime::currentSecsSinceEpoch() + 60;
+   ASSERT_TRUE( store->save( owner, shared, error ) );
+
+   // Another database on the same server, before its test has given the person's GUID.
+   QStringList setup = profile;
+   setup[2]          = "uslims3_other";
+   setup[9].clear();
+   auto                    directory = QSharedPointer<AcceptingDirectory>::create();
+   US_SessionTokenProvider tokens( directory, store );
+   Typing                  typing( { "synthetic" } );
+   ASSERT_TRUE( tokens.signInTo( setup, typing ) );
+   // A passed test fills in the GUID; saving and becoming the default sign in again.
+   setup[9] = "guid";
+   EXPECT_TRUE( tokens.signInTo( setup, typing ) );
+   EXPECT_TRUE( tokens.signInTo( setup, typing ) );
+   EXPECT_EQ( 1, typing.passwords ) << "asked once";
+   EXPECT_EQ( 1, directory->logins );
+
+   IUS_TokenStore::Entry kept;
+   ASSERT_TRUE( store->load( owner, kept, error ) );
+   EXPECT_EQ( shared.token, kept.token ) << "the open programs keep their session";
+   ASSERT_TRUE( store->load( QStringLiteral( "db.example.invalid:3307\nuslims3_other\nguid" ), kept, error ) );
+   EXPECT_TRUE( kept.isEmpty() ) << "a setup sign-in starts no session";
+}
+
+TEST_F( SecurityProviders, ASignInThatFailsGivesTheConnectionItsReason )
+{
+   US_Settings::set_defaultDB( profile );
+   US_Session::instance().setSecurityProvider( QSharedPointer<AcceptingDirectory>::create() );
+   Typing     wrong( { "one", "two", "three" } );
+   const auto db = US_Session::instance().openDatabase( &wrong );
+   EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "Access denied" ) ) << db->lastError().toStdString();
+   US_Settings::set_defaultDB( QStringList() );
+}
+
+TEST_F( SecurityProviders, ASetupSignInIsKeptThroughTestSaveAndBecomingTheDefault )
+{
+   QStringList setup = profile;
+   setup << "directory";
+   Typing                               declines( {} );
+   QSharedPointer<IUS_SecurityProvider> tested;
+   QSharedPointer<IUS_SecurityProvider> saved;
+   US_Session::instance().signInForSetup( setup, declines, tested );
+   // A passed test fills in the person's GUID before the profile is saved.
+   setup[9] = "guid-from-the-test";
+   US_Session::instance().signInForSetup( setup, declines, saved );
+   EXPECT_EQ( tested, saved ) << "saving uses the provider the test signed in";
+   EXPECT_EQ( tested, US_Session::instance().securityProvider( setup ) );
+
+   US_Settings::set_defaultDB( setup );
+   EXPECT_EQ( tested, current() ) << "and so does the profile once it is the default";
+
+   QStringList other = setup;
+   other[1]          = "bob";
+   EXPECT_NE( tested, US_Session::instance().securityProvider( other ) ) << "another login signs in itself";
+   other     = setup;
+   other[10] = "master-password";
+   EXPECT_NE( tested, US_Session::instance().securityProvider( other ) ) << "and so does another method";
+   US_Settings::set_defaultDB( QStringList() );
 }
 
 TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )

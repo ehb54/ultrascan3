@@ -47,9 +47,10 @@ class UnavailableProvider : public US_PasswordProvider
       {
          return false;
       }
+      // There is no sign-in to end, so a corrected setting can replace it.
       bool signOut() override
       {
-         return false;
+         return true;
       }
       std::unique_ptr<IUS_DB2> connect( const QStringList& ) override
       {

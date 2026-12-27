@@ -113,6 +113,7 @@ bool US_SessionTokenProvider::signInTo( const QStringList& profile, IUS_Prompt& 
       IUS_TokenStore::Entry entry;
       QString               error;
       load( ownerOf( profile ), entry, error );
+      sign_in_failed = false;
       // Another program's session, with what this one needs to use it.
       // On a server without sessions the entry holds the secret and no token.
       if ( ( !entry.isEmpty() || !entry.secret.isEmpty() ) && credentials->adoptSessionSecret( profile, entry.secret ) )
@@ -135,13 +136,26 @@ bool US_SessionTokenProvider::signInTo( const QStringList& profile, IUS_Prompt& 
          ended( profile, entry.token );
       }
    }
-   if ( !credentials->signInTo( profile, prompt ) )
-   {
-      return false;
-   }
+   const bool   signed_in = credentials->signInTo( profile, prompt );
    QMutexLocker locked( &mutex );
-   last_token.clear();
-   return true;
+   sign_in_failed = !signed_in;
+   if ( signed_in )
+   {
+      last_token.clear();
+   }
+   return signed_in;
+}
+
+QString US_SessionTokenProvider::signInProblem()
+{
+   {
+      QMutexLocker locked( &mutex );
+      if ( !sign_in_failed )
+      {
+         return {};
+      }
+   }
+   return credentials->signInProblem();
 }
 
 bool US_SessionTokenProvider::testProfile( const QStringList& profile,
@@ -206,6 +220,11 @@ qint64 US_SessionTokenProvider::seconds_left( IUS_DB2& db, const QStringList& pr
 
 std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& profile )
 {
+   // The historical report's read-only connection must write nothing, and a session is a written row.
+   if ( qEnvironmentVariableIsSet( "US3_DB_SHARED_SNAPSHOT" ) && !credentials->logsInAsPerson() )
+   {
+      return credentials->connect( profile );
+   }
    if ( profile.size() < 10 )
    {
       // Says the database is not configured, without asking.

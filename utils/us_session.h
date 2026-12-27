@@ -134,15 +134,17 @@ class US_UTIL_EXTERN US_Session
       //! depends on it.
       void                     storeMasterPassword( const QString& password );
 
-      //! \brief Keep later unlocks in this process only.
-      //! Unless Ignore is selected, an unlock already in the store is used.
-      //! Nothing accepted later is written to that store. For headless runs,
-      //! so a scripted password never lands where the desktop keeps its unlock.
+      //! \brief Whether an unlock already in the store may be used.
       enum class DesktopUnlock
       {
          Allow,
          Ignore
       };
+
+      //! \brief Keep later unlocks in this process only.
+      //! Unless Ignore is selected, an unlock already in the store is used.
+      //! Nothing accepted later is written to that store. For headless runs,
+      //! so a scripted password never lands where the desktop keeps its unlock.
       void                     keepUnlockInProcess( DesktopUnlock desktop = DesktopUnlock::Allow );
 
       //! \brief Use these sources when unlock is needed but no dialog can be
@@ -169,7 +171,8 @@ class US_UTIL_EXTERN US_Session
       //! \brief Whether a provider has been installed.
       bool                     hasProvider() const;
 
-      //! Keep a successful profile setup sign-in available for explicit sign-out.
+      //! Sign in to a profile being set up. Its provider is kept for the same
+      //! server, database, login and method, and for explicit sign-out.
       bool signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security );
 
       //! End the selected sign-in. The launcher does when it closes, once the programs it started have closed.
@@ -211,6 +214,8 @@ class US_UTIL_EXTERN US_Session
       QSharedPointer<IUS_SecurityProvider>       installed_security;
       QSharedPointer<IUS_SecurityProvider>       configured_security;
       QSharedPointer<IUS_SecurityProvider>       setup_security;
+      QString                                    setup_name;
+      QStringList                                setup_scope;
       QString                                    configured_name;
       QStringList                                configured_scope;
       QSharedPointer<IUS_SecurityProvider>       resolveProvider( const QStringList& profile, bool activate );

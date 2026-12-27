@@ -52,6 +52,7 @@ class US_Win : public QMainWindow
       };
 
       QList<procData*> procs;
+      bool             closing = false; //!< closeProcs() is waiting for the programs to end
 
       US_GetUrl        notices_get_url;
 

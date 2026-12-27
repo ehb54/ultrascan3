@@ -40,6 +40,7 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
       bool                     signIn( IUS_Prompt& prompt ) override;
       bool                     signInTo( const QStringList& profile, IUS_Prompt& prompt ) override;
       bool                     signOut() override;
+      QString                  signInProblem() override;
       std::unique_ptr<IUS_DB2> connect( const QStringList& profile ) override;
       QString                  signingLabel() const override;
       US_SigningResult         reconfirm( const QString& reason, const QString& secret, IUS_Prompt& prompt ) override;
@@ -58,6 +59,9 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
       //! \param rejected Set when the server refused the password itself
       virtual bool login( const QStringList& profile, const QString& password, QString& error, bool& rejected );
 
+      //! \brief Whether a password is in memory, expired or not.
+      bool         holdsPassword();
+
    private:
       //! \brief The password this program signed in with, for one owner.
       struct Held
@@ -66,14 +70,20 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
             QString value;
             qint64  expires = 0;
 
-            QString load( const QString& who ) const;
+            ~Held();
+            //! The owner's password; one whose time is up is wiped.
+            QString load( const QString& who );
             void    save( const QString& who, const QString& password, int seconds );
-            //! Wipes the password; a non-null expected value clears only that one.
-            void    clear( const QString& who, const QString& expected = QString() );
+            //! Wipes the password. Given an expected value, clears only that
+            //! one, and empties the caller's copy first so no copy outlives it.
+            void    clear( const QString& who, QString* expected = nullptr );
+            void    wipe();
       };
 
       bool    profileCredentials( const QStringList& profile, QString& database, QString& person, QString& error ) override;
       QMutex  mutex; //!< Guards held and problem, released before prompting or connecting.
+      //! Whether the person closed the last password prompt.
+      bool    declined = false;
       QString signedOwner;
       Held    held;
       int     lifetime;

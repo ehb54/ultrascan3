@@ -360,7 +360,11 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase( IUS_Prompt* prompt )
    // connection says so instead of asking for a password.
    if ( prompt && profile.size() >= 10 && !security->signInTo( profile, *prompt ) )
    {
-      const QString reason = security->unavailableReason();
+      QString reason = security->unavailableReason();
+      if ( reason.isEmpty() )
+      {
+         reason = security->signInProblem();
+      }
       return US_SecurityRegistry::unavailable( reason.isEmpty() ? QObject::tr( "Sign-in was cancelled or refused." ) : reason )
          ->connect( profile );
    }
@@ -431,18 +435,26 @@ QStringList providerScope( const QStringList& profile )
 {
    return { profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), profile.value( 9 ) };
 }
+
+// Server, database and login; the person's GUID is only known once a setup test has passed.
+QStringList setupScope( const QStringList& profile )
+{
+   return { profile.value( 3 ), profile.value( 2 ), profile.value( 1 ) };
+}
 }
 
 bool US_Session::signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security )
 {
    security = resolveProvider( profile, false );
-   if ( !security->signInTo( profile, prompt ) )
    {
-      return false;
+      // Kept before asking, so the next step of the same setup does not ask again.
+      QMutexLocker guard( &mutex );
+      setup_security = security;
+      // An installed provider answers for every profile and is never matched by name.
+      setup_name     = security == installed_security ? QString() : securityProviderName( profile );
+      setup_scope    = setupScope( profile );
    }
-   QMutexLocker guard( &mutex );
-   setup_security = security;
-   return true;
+   return security->signInTo( profile, prompt );
 }
 
 bool US_Session::signOut()
@@ -541,7 +553,9 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
          setup_security.clear();
       }
    }
-   auto selected = US_SecurityRegistry::create( name, this );
+   // A sign-in made while setting up this profile carries on.
+   const bool setup    = setup_security && name == setup_name && setupScope( profile ) == setup_scope;
+   auto       selected = setup ? setup_security : US_SecurityRegistry::create( name, this );
    if ( activate )
    {
       configured_security = selected;
