@@ -479,6 +479,32 @@ TEST_F( SecurityProviders, ASignInThatFailsGivesTheConnectionItsReason )
    US_Settings::set_defaultDB( QStringList() );
 }
 
+TEST_F( SecurityProviders, ASetupSignInIsKeptThroughTestSaveAndBecomingTheDefault )
+{
+   QStringList setup = profile;
+   setup << "directory";
+   Typing                               declines( {} );
+   QSharedPointer<IUS_SecurityProvider> tested;
+   QSharedPointer<IUS_SecurityProvider> saved;
+   US_Session::instance().signInForSetup( setup, declines, tested );
+   // A passed test fills in the person's GUID before the profile is saved.
+   setup[9] = "guid-from-the-test";
+   US_Session::instance().signInForSetup( setup, declines, saved );
+   EXPECT_EQ( tested, saved ) << "saving uses the provider the test signed in";
+   EXPECT_EQ( tested, US_Session::instance().securityProvider( setup ) );
+
+   US_Settings::set_defaultDB( setup );
+   EXPECT_EQ( tested, current() ) << "and so does the profile once it is the default";
+
+   QStringList other = setup;
+   other[1]          = "bob";
+   EXPECT_NE( tested, US_Session::instance().securityProvider( other ) ) << "another login signs in itself";
+   other     = setup;
+   other[10] = "master-password";
+   EXPECT_NE( tested, US_Session::instance().securityProvider( other ) ) << "and so does another method";
+   US_Settings::set_defaultDB( QStringList() );
+}
+
 TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )
 {
    auto directory = QSharedPointer<AcceptingDirectory>::create();
