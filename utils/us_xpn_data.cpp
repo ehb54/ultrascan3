@@ -7,6 +7,7 @@
 #include "us_time_state.h"
 #include "us_simparms.h"
 
+#include <QFileInfo>
 #include <QRegularExpression>
 
 // Hold data read in and selected from a raw XPN data directory
@@ -2555,14 +2556,20 @@ int US_XpnData::keep_time_state( const QString& tspath ) const
    {
       return -1;
    }
-   if ( QFile::exists( tspath ) )
+   const QString loaded = cur_dir + cur_dir.section( "/", -2, -2 ).simplified() + ".time_state.tmst";
+   if ( !QFile::exists( loaded ) )
    {
-      return 0;
+      return -1;
+   }
+   if ( QFileInfo( loaded ) == QFileInfo( tspath ) )
+   {
+      return 0; // Exported into the directory the data were loaded from
    }
 
-   // Under a new run ID, the time state is copied from the loaded directory
-   const QString loaded = cur_dir + cur_dir.section( "/", -2, -2 ).simplified() + ".time_state.tmst";
-   if ( !QFile::exists( loaded ) || !QFile::copy( loaded, tspath ) )
+   // Elsewhere the time state is copied from the loaded directory; one that
+   // is already there describes another run
+   QFile::remove( tspath );
+   if ( !QFile::copy( loaded, tspath ) )
    {
       return -1;
    }
