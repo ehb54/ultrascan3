@@ -25,6 +25,7 @@
 #include "us_gmp_autoflow_request.h"
 #include "us_gmp_autoflow_store.h"
 #include "us_gmp_edit_calc.h"
+#include "us_program_input.h"
 #include "us_settings.h"
 
 #include <QCommandLineParser>
@@ -48,7 +49,7 @@ namespace
 const int         kApi             = 1;
 //! The us3_sql version whose procedures and tables it uses.
 const char* const kSchema          = "4.3.0";
-const qint64      kMaxRequestBytes = 64 * 1024;
+const int         kMaxRequestBytes = 64 * 1024;
 
 QTextStream&      err()
 {
@@ -210,15 +211,15 @@ int main( int argc, char* argv[] )
    }
    qputenv( "US3_SETTINGS_ROOT", QFile::encodeName( requestDir.filePath( "settings" ) ) );
 
-   QFile in;
-   if ( !in.open( stdin, QIODevice::ReadOnly ) )
+   QByteArray input;
+   switch ( us_read_program_input( stdin, kMaxRequestBytes, input ) )
    {
-      return invalid( "The request cannot be read" );
-   }
-   const QByteArray input = in.read( kMaxRequestBytes + 1 );
-   if ( input.size() > kMaxRequestBytes )
-   {
-      return invalid( "The request is too long" );
+      case US_ProgramInputStatus::TooLong:
+         return invalid( "The request is too long" );
+      case US_ProgramInputStatus::Unreadable:
+         return invalid( "The request cannot be read" );
+      case US_ProgramInputStatus::Complete:
+         break;
    }
 
    US_GmpAutoflowRequest request;
