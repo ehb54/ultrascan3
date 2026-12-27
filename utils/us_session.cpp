@@ -241,6 +241,7 @@ void US_Session::lock()
 {
    QMutexLocker locked( &mutex );
    store->save( QString() );
+   checked.clear();
 }
 
 QString US_Session::masterKey() const
