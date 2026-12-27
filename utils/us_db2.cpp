@@ -242,6 +242,8 @@ bool US_DB2::test_secure_connection(
       error = QString( "Test secure connection open error\n" ) +
               mysql_error( db );
       err   = mysql_error( db );
+      // A handle that failed to connect cannot be used for another attempt
+      resetConnection( db );
       return false;
    }
 
@@ -261,8 +263,9 @@ bool US_DB2::test_secure_connection(
 
    if ( db_errno != OK )
    {
-      error = mysql_error( db );
-      err   = error;
+      // query() has set error to the reason; the refused session is closed
+      resetConnection( db );
+      err = error;
       return false;
    }
    
@@ -350,6 +353,8 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       db_errno = NOT_CONNECTED;
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
+      // A handle that failed to connect cannot be used for another attempt
+      resetConnection( db );
       return false;
    }
 
@@ -465,6 +470,8 @@ bool US_DB2::connect(
       db_errno = NOT_CONNECTED;
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
+      // A handle that failed to connect cannot be used for another attempt
+      resetConnection( db );
       return false;
    }
 
@@ -1428,7 +1435,10 @@ int US_DB2::readBlobFromDB( const QString& filename,
       }
       return db_errno;
    }
-   db_errno = atoi( row[ 0 ] );
+   db_errno         = atoi( row[0] );
+   const int status = db_errno;
+   // The call ran, so the text of an earlier failure no longer applies
+   error.clear();
 
    mysql_free_result( result );
    result = NULL;
@@ -1444,14 +1454,15 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
-   if ( next == 0 && ( result = mysql_store_result( db ) ) != nullptr && ( row = mysql_fetch_row( result ) ) == nullptr )
+   if ( next == 0 )
    {
-      mysql_free_result( result );
-      result = nullptr;
-      if ( db_errno == OK )
+      result = mysql_store_result( db );
+      row    = result ? mysql_fetch_row( result ) : nullptr;
+      if ( result && !row )
       {
-         error    = QString( "readBlob: " ) + procedure + " returned no data";
-         db_errno = NOROWS;
+         // An empty data set holds nothing to convert
+         mysql_free_result( result );
+         result = nullptr;
       }
    }
 
@@ -1493,6 +1504,23 @@ int US_DB2::readBlobFromDB( const QString& filename,
          error = transactionLostText;
       }
       return db_errno;
+   }
+
+   if ( status != OK )
+   {
+      // A refusing procedure sends only its status and records the reason
+      rawQuery( "SELECT last_error()" );
+      if ( this->next() )
+      {
+         error = value( 0 ).toString();
+      }
+      drainResults();
+      db_errno = status;
+   }
+   else if ( db_errno == OK && !have_data )
+   {
+      error    = QString( "readBlob: " ) + procedure + " returned no data";
+      db_errno = NOROWS;
    }
 
    if ( have_data )

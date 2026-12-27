@@ -145,7 +145,9 @@ TEST( US_DB2_LiveCharsetLogin, UserAndPasswordOutsideAsciiLogIn )
    US_DB2 probe;
    EXPECT_TRUE( probe.test_db_connection( host, "", loginUser, loginPassword, error ) ) << error.toStdString();
 
+   // A refused password does not stop the same object logging in afterwards
    US_DB2 login;
+   EXPECT_FALSE( login.connect( host, "", loginUser, "wrong", error ) );
    EXPECT_TRUE( login.connect( host, "", loginUser, loginPassword, error ) ) << error.toStdString();
    if ( login.isConnected() )
    {

@@ -597,6 +597,35 @@ TEST_F( UsConvertSaveTest, SplitRegionsSaveTheirStandardDeviations )
    EXPECT_NEAR( upper.scanData[0].stddevs[1], 0.5, 1e-6 );
 }
 
+TEST_F( UsConvertSaveTest, ASplitRegionWithDeviationsInOnlyOneScanReadsBack )
+{
+   // The first scan has no deviation above 6.25 cm; the second has them everywhere.
+   add( makeData( 1, 'A', 280.0, 0.0, 2 ), "1 / A / 280" );
+   raw[0].scanData[0].stddevs   = { 0.1, 0.2, 0.3, 0.0, 0.0 };
+   raw[0].scanData[0].nz_stddev = true;
+   raw[0].scanData[1].stddevs   = { 0.1, 0.2, 0.3, 0.4, 0.5 };
+   raw[0].scanData[1].nz_stddev = true;
+   QList<double> bounds{ 5.9, 6.25, 6.5 };
+   US_Convert::splitRAData( raw, triples, 0, bounds );
+   excludes = QVector<US_Convert::Excludes>( raw.size() );
+   ASSERT_FALSE( raw[1].scanData[0].nz_stddev );
+   ASSERT_TRUE( raw[1].scanData[1].nz_stddev );
+
+   ASSERT_EQ( save(), US_Convert::OK );
+
+   const US_DataIO::RawData upper = readBack( "save-run.RA.1.C.280.auc" );
+   ASSERT_EQ( upper.scanData.size(), 2 );
+   EXPECT_EQ( upper.scanData[0].stddevs, ( QVector<double>{ 0.0, 0.0 } ) );
+   EXPECT_NEAR( upper.scanData[0].rvalues[0], 3.0, 1e-3 );
+   EXPECT_NEAR( upper.scanData[0].rvalues[1], 4.0, 1e-3 );
+   // Standard deviations are stored as 16-bit steps over 0 to 0.5.
+   ASSERT_EQ( upper.scanData[1].stddevs.size(), 2 );
+   EXPECT_NEAR( upper.scanData[1].stddevs[0], 0.4, 1e-5 );
+   EXPECT_NEAR( upper.scanData[1].stddevs[1], 0.5, 1e-5 );
+   EXPECT_NEAR( upper.scanData[1].rvalues[0], 13.0, 1e-3 );
+   EXPECT_NEAR( upper.scanData[1].rvalues[1], 14.0, 1e-3 );
+}
+
 TEST_F( UsConvertSaveTest, SplitRegionsSaveAsSeparateChannelFiles )
 {
    add( makeData( 1, 'A', 280.0, 0.0 ), "1 / A / 280" );
