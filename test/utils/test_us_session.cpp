@@ -7,6 +7,7 @@
 #include "us_credential_source.h"
 #include "us_crypto.h"
 #include "us_db2.h"
+#include "us_master_password_provider.h"
 #include "us_session.h"
 #include "us_settings.h"
 
