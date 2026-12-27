@@ -111,7 +111,9 @@ class US_UTIL_EXTERN US_Session
       //! \brief Clear the cached password.
       void                     lock();
 
-      //! \brief The accepted password, or empty when locked.
+      //! \brief The accepted password, or empty when locked. A password that
+      //! no longer matches the stored hash, because another program changed
+      //! it, counts as locked, so the person is asked for the new one.
       //! Callers use it to decrypt the stored database credentials.
       QString                  masterKey() const;
 
@@ -214,6 +216,9 @@ class US_UTIL_EXTERN US_Session
       QSharedPointer<IUS_SecurityProvider>       resolveProvider( const QStringList& profile, bool activate );
       QSharedPointer<IUS_AuthorizationProvider>  authorization_provider;
       Result                                     prompt_failure = Result::Ok; // Ok until a prompt-source unlock fails
+      mutable QByteArray                         checked;                     // what the cached password last matched
+
+      bool                                       stillMatches( const QString& cached ) const;
 
       static QByteArray                          hashOf( const QString& password );
 

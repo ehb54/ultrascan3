@@ -77,6 +77,21 @@ bool savedCredentialsOpenWith( const QString& password )
    return true;
 #endif
 }
+
+// The stored hash and the saved credentials a password is checked against.
+QByteArray savedState()
+{
+   QByteArray state = US_Settings::UltraScanPW();
+#ifndef NO_DB
+   QList<QStringList> records = US_Settings::databases();
+   records << US_Settings::defaultDB();
+   for ( const QStringList& record : records )
+   {
+      state += '\n' + record.value( 4 ).toLatin1() + ' ' + record.value( 5 ).toLatin1();
+   }
+#endif
+   return state;
+}
 } // namespace
 
 US_Session* US_Session::override_session = nullptr;
@@ -229,8 +244,29 @@ void US_Session::lock()
 
 QString US_Session::masterKey() const
 {
-   QMutexLocker locked( &mutex );
-   return store->load();
+   QMutexLocker  locked( &mutex );
+   const QString cached = store->load();
+   // A password changed in another program no longer opens anything here.
+   return cached.isEmpty() || stillMatches( cached ) ? cached : QString();
+}
+
+bool US_Session::stillMatches( const QString& cached ) const
+{
+   if ( !isPasswordSet() || !isHashFormatKnown() )
+   {
+      return true;
+   }
+   // Checking saved credentials derives a key, so a result is kept until what is saved changes.
+   const QByteArray state = QCryptographicHash::hash( cached.toUtf8(), QCryptographicHash::Sha256 ) + savedState();
+   if ( state != checked )
+   {
+      if ( !matches( cached ) )
+      {
+         return false;
+      }
+      checked = state;
+   }
+   return true;
 }
 
 US_Session::Result US_Session::confirm( const QString& reason, const QString& candidate ) const

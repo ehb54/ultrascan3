@@ -275,7 +275,8 @@ TEST( SessionTokenProvider, AServerAccountSignInNeedsTheDesktopAccountBeforeUsin
 
 namespace
 {
-const QString firstMaster = QStringLiteral( "synthetic-master" );
+const QString firstMaster  = QStringLiteral( "synthetic-master" );
+const QString secondMaster = QStringLiteral( "changed-master" );
 
 QByteArray    hashOf( const QString& master )
 {
@@ -414,6 +415,14 @@ class SharedSignIn : public QtTestBase
          US_Settings::set_defaultDB( profile_before );
       }
 
+      // What Preferences does in another program: re-encrypt, then store the new hash.
+      static void changeMasterPassword( const QString& master )
+      {
+         US_Settings::set_defaultDB( savedProfile( master ) );
+         US_Session preferences( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
+         preferences.storeMasterPassword( master );
+      }
+
       QSharedPointer<IUS_TokenStore> shared{ new US_MemoryTokenStore };
       QByteArray                     hash_before;
       QStringList                    profile_before;
@@ -437,4 +446,34 @@ TEST_F( SharedSignIn, ASecondProgramOnAServerWithoutSessionsOpensTheDatabaseWith
    EXPECT_EQ( 0, two.prompt.asked ) << "the person signed in once";
    ASSERT_FALSE( two.master->passwords.isEmpty() );
    EXPECT_EQ( "db-secret", two.master->passwords.last() );
+}
+
+TEST_F( SharedSignIn, AChangedMasterPasswordMakesARunningProgramAskAgain )
+{
+   Program running( shared );
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), running.open()->lastErrno() );
+   ASSERT_EQ( 1, running.prompt.asked );
+
+   changeMasterPassword( secondMaster );
+   running.prompt.types = secondMaster;
+
+   auto db = running.open();
+   EXPECT_EQ( 2, running.prompt.asked ) << "the password it holds no longer opens the saved credentials";
+   EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
+   EXPECT_FALSE( running.master->passwords.contains( QString() ) ) << "no login went out with an empty password";
+   EXPECT_EQ( "db-secret", running.master->passwords.last() );
+   EXPECT_EQ( secondMaster, running.session.masterKey() );
+}
+
+TEST_F( SharedSignIn, AChangedMasterPasswordDoesNotSendAnEmptyPasswordWhenNoOneCanBeAsked )
+{
+   Program running( shared );
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), running.open()->lastErrno() );
+
+   changeMasterPassword( secondMaster );
+
+   auto db = running.session.openDatabase();
+   EXPECT_NE( static_cast<int>( IUS_DB2::OK ), db->lastErrno() );
+   EXPECT_FALSE( running.master->passwords.contains( QString() ) );
+   EXPECT_FALSE( running.session.isUnlocked() );
 }

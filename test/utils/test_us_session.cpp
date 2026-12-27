@@ -690,16 +690,48 @@ TEST_F( US_SessionTest, InProcessSessionsStillUseAnEarlierUnlock )
    EXPECT_TRUE( source.attempts.isEmpty() );
 }
 
-TEST_F( US_SessionTest, APasswordChangedInTheStoreReachesTheSession )
+TEST_F( US_SessionTest, APasswordChangedByAnotherProgramLocksThisOne )
 {
+   US_Settings::set_defaultDB( savedDatabase( "synthetic-master" ) );
    US_Session     s = session();
-   ScriptedSource source( { provided( "synthetic-master" ) } );
+   ScriptedSource first( { provided( "synthetic-master" ) } );
+   ASSERT_EQ( s.unlock( first ), US_Session::Result::Ok );
+
+   // Another program, with its own store, re-encrypts and stores the new hash.
+   US_Settings::set_defaultDB( savedDatabase( "changed-master" ) );
+   US_Session other( QSharedPointer<MemoryStore>( new MemoryStore ) );
+   other.storeMasterPassword( "changed-master" );
+
+   EXPECT_EQ( store->value, QString( "synthetic-master" ) ) << "nothing reached this program's store";
+   EXPECT_FALSE( s.isUnlocked() );
+   EXPECT_TRUE( s.masterKey().isEmpty() ) << "the old password opens nothing any more";
+
+   ScriptedSource again( { provided( "synthetic-master" ), provided( "changed-master" ) } );
+   EXPECT_EQ( s.unlock( again ), US_Session::Result::Ok );
+   EXPECT_EQ( again.attempts.size(), 2 ) << "asked again, and the old password is refused";
+   EXPECT_EQ( s.masterKey(), QString( "changed-master" ) );
+}
+
+TEST_F( US_SessionTest, AnAmbiguousPasswordIsCheckedAgainOnlyWhenWhatIsSavedChanges )
+{
+   const QString ambiguous = "Pass?word1";
+   US_Settings::set_UltraScanPW( QCryptographicHash::hash( ambiguous.toLatin1(), QCryptographicHash::Sha1 ) );
+   US_Settings::set_defaultDB( savedDatabase( ambiguous ) );
+   US_Session     s = session();
+   ScriptedSource source( { provided( ambiguous ) } );
    ASSERT_EQ( s.unlock( source ), US_Session::Result::Ok );
 
-   US_Settings::set_UltraScanPW( QCryptographicHash::hash( QByteArray( "changed-master" ), QCryptographicHash::Sha1 ) );
-   store->value = "changed-master";
+   // Each check of the saved credentials derives a key, which takes tens of milliseconds.
+   const auto started = std::chrono::steady_clock::now();
+   for ( int i = 0; i < 200; i++ )
+   {
+      ASSERT_EQ( s.masterKey(), ambiguous );
+   }
+   EXPECT_LT( std::chrono::steady_clock::now() - started, std::chrono::seconds( 2 ) );
 
-   EXPECT_EQ( s.masterKey(), QString( "changed-master" ) );
+   // The same Latin-1 bytes, so the same hash, but the saved credentials no longer open.
+   US_Settings::set_defaultDB( savedDatabase( passOther ) );
+   EXPECT_FALSE( s.isUnlocked() );
 }
 
 TEST_F( US_SessionTest, ALockInTheStoreReachesTheSession )
