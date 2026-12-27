@@ -100,10 +100,10 @@ int US_TimeState::open_write_data( QString fpath,
    fmts.clear();
    offs.clear();
 
-   // Write out the file header, then clear it from the work record: a field
+   // Write out the file header, then clear the whole work record: a field
    // not set before the first flush is zero, as in every later record
    dso->writeRawData( cdata, fhdr_size );
-   memset( cdata, 0, fhdr_size );
+   memset( cwork, 0, sizeof( cwork ) );
    file_size   = (qint64)fhdr_size;
 
    return status;

@@ -70,15 +70,11 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
         return false;
     }
 
-    // An entry that cannot be written completely leaves no partial file behind
-    auto fail_write = [&]( QFile& file )
+    // An entry that cannot be written completely leaves the target as it was
+    auto fail_write = [&]( QSaveFile& file )
     {
-       const QString name = file.fileName();
-       error              = QObject::tr( "US_Archive: Error: Failed to write file: %1: %2" ).arg( name, file.errorString() );
-       // Closing tries the buffered data again and fails again, after which
-       // file.remove() would leave the file in place, so remove it by name
-       file.close();
-       QFile::remove( name );
+       error = QObject::tr( "US_Archive: Error: Failed to write file: %1: %2" ).arg( file.fileName(), file.errorString() );
+       file.cancelWriting();
        archive_read_close( archive );
        archive_read_free( archive );
        return false;
@@ -128,15 +124,28 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
              return false;
           }
 
-          QFile file( target.absoluteFilePath() );
-          // An existing file must be writable to be replaced, and readable afterwards
-          if ( file.exists() )
+          // The data goes to a temporary file beside the target, which takes
+          // the target's name only after the whole entry was read
+          QSaveFile                      file( target.absoluteFilePath() );
+          const bool                     existed  = target.exists();
+          const QFileDevice::Permissions previous = existed ? target.permissions() : QFileDevice::Permissions();
+          // QSaveFile refuses an existing file the owner cannot write
+          if ( existed && !previous.testFlag( QFileDevice::WriteOwner ) )
           {
-             file.setPermissions( file.permissions() | QFileDevice::ReadOwner | QFileDevice::WriteOwner );
+             QFile::setPermissions( target.absoluteFilePath(), previous | QFileDevice::WriteOwner );
           }
-          if ( file.open( QIODevice::WriteOnly ) )
+          const bool opened = file.open( QIODevice::WriteOnly );
+          if ( existed && !previous.testFlag( QFileDevice::WriteOwner ) )
           {
-             QDataStream dstream( &file );
+             QFile::setPermissions( target.absoluteFilePath(), previous );
+          }
+          if ( opened )
+          {
+             // A replaced file keeps its permissions and is readable and writable afterwards
+             if ( existed )
+             {
+                file.setPermissions( previous | QFileDevice::ReadOwner | QFileDevice::WriteOwner );
+             }
              const void* buff;
              size_t      size;
              int64_t     offset;
@@ -144,9 +153,7 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
              while ( ( result = archive_read_data_block( archive, &buff, &size, &offset ) ) == ARCHIVE_OK ||
                      result == ARCHIVE_WARN )
              {
-                size_t size_o =
-                   static_cast<size_t>( dstream.writeRawData( static_cast<const char*>( buff ), static_cast<qint64>( size ) ) );
-                if ( size != size_o )
+                if ( file.write( static_cast<const char*>( buff ), static_cast<qint64>( size ) ) != static_cast<qint64>( size ) )
                 {
                    return fail_write( file );
                 }
@@ -156,21 +163,20 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
              {
                 return fail_write( file );
              }
-             file.close();
-             if ( file.error() != QFileDevice::NoError )
-             {
-                return fail_write( file );
-             }
              // ARCHIVE_EOF means all of the entry's data was read; a short
-             // or damaged archive leaves no partial file behind
+             // or damaged archive leaves the target as it was
              if ( result != ARCHIVE_EOF )
              {
                 error = QObject::tr( "US_Archive: Error: Failed to read %1 from %2: %3" )
                            .arg( entry_path, filename, QString::fromUtf8( archive_error_string( archive ) ) );
-                file.remove();
+                file.cancelWriting();
                 archive_read_close( archive );
                 archive_read_free( archive );
                 return false;
+             }
+             if ( !file.commit() )
+             {
+                return fail_write( file );
              }
              emit itemExtracted( entry_path, target.absoluteFilePath() );
              file_list_in << target.absoluteFilePath();

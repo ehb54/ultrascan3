@@ -575,17 +575,19 @@ QString US_Project::get_filename(
 {
    QDir        f( path );
    QStringList filter( "P???????.xml" );
-   // Only numbered names ("P", seven digits, ".xml") count: the wildcard also
-   // matches names such as "Pbackup1.xml", whose number would read as 0.
+   // Every name the wildcard matches is searched for the GUID, but only
+   // numbered names ("P", seven digits, ".xml") take part in the numbering:
+   // the number of a name such as "Pbackup1.xml" would read as 0.
    static const QRegularExpression numbered( "^P[0-9]{7}\\.xml$", QRegularExpression::CaseInsensitiveOption );
-   QStringList                     f_names = f.entryList( filter, QDir::Files, QDir::Name ).filter( numbered );
-   f_names.sort( Qt::CaseInsensitive );
-   QString     filename;
+   QStringList                     all_names = f.entryList( filter, QDir::Files, QDir::Name );
+   all_names.sort( Qt::CaseInsensitive );
+   const QStringList f_names = all_names.filter( numbered );
+   QString           filename;
    newFile = true;
 
-   for ( int i = 0; i < f_names.size(); i++ )
+   for ( int i = 0; i < all_names.size(); i++ )
    {
-      QFile b_file( path + "/" + f_names[ i ] );
+      QFile b_file( path + "/" + all_names[i] );
 
       if ( ! b_file.open( QIODevice::ReadOnly | QIODevice::Text) ) continue;
 
@@ -604,7 +606,7 @@ QString US_Project::get_filename(
                if ( a.value( "guid" ).toString() == projectGUID )
                {
                   newFile  = false;
-                  filename = path + "/" + f_names[ i ];
+                  filename = path + "/" + all_names[i];
                }
 
                break;

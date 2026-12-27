@@ -57,7 +57,10 @@ public:
 
     /*! \brief Provides a quick test of database connectivity
         over an SSL connection. The database is merely opened and
-        then immediately closed.
+        then immediately closed, so the check can be repeated; on
+        success value() reads the row validate_user returned. An
+        object that is already connected refuses the check and keeps
+        its session.
 
         \param host     The name of the host of the database server.
         \param dbname   The name of the database to access.
