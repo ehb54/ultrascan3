@@ -31,6 +31,7 @@ HEADERS      = us_ana_profile.h   \
                us_sim_residuals.h \
                us_model_simulation.h \
                us_report_text.h \
+               us_program_input.h \
                us_buffer.h        \
                us_buffer_calc.h   \
                us_capability.h    \

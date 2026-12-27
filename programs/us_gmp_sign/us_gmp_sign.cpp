@@ -31,6 +31,7 @@
 #include "us_gmp_sign_request.h"
 #include "us_gmp_sign_result.h"
 #include "us_gmp_signing_operation.h"
+#include "us_program_input.h"
 
 #include <QCommandLineParser>
 #include <QCryptographicHash>
@@ -56,7 +57,7 @@ const int         kApi             = 1;
 //! The us3_sql version whose procedures and tables it uses.
 const char* const kSchema          = "4.3.0";
 //! The longest request read from stdin.
-const qint64      kMaxRequestBytes = 64 * 1024;
+const int         kMaxRequestBytes = 64 * 1024;
 
 QTextStream&      err()
 {
@@ -109,19 +110,6 @@ int answer( const US_GmpSignResult& result )
 int invalid( const QString& message )
 {
    return answer( US_GmpSignResult::make( US_GmpOutcome::Invalid, "", message ) );
-}
-
-QByteArray readStdin( bool& tooLong )
-{
-   QFile in;
-   if ( !in.open( stdin, QIODevice::ReadOnly ) )
-   {
-      tooLong = false;
-      return QByteArray();
-   }
-   QByteArray input = in.read( kMaxRequestBytes + 1 );
-   tooLong          = input.size() > kMaxRequestBytes;
-   return input;
 }
 
 QString secret( const char* variable )
@@ -368,11 +356,15 @@ int main( int argc, char* argv[] )
    }
    qputenv( "US3_SETTINGS_ROOT", QFile::encodeName( requestDir.filePath( "settings" ) ) );
 
-   bool             tooLong = false;
-   const QByteArray input   = readStdin( tooLong );
-   if ( tooLong )
+   QByteArray input;
+   switch ( us_read_program_input( stdin, kMaxRequestBytes, input ) )
    {
-      return invalid( "The request is too long" );
+      case US_ProgramInputStatus::TooLong:
+         return invalid( "The request is too long" );
+      case US_ProgramInputStatus::Unreadable:
+         return invalid( "The request cannot be read" );
+      case US_ProgramInputStatus::Complete:
+         break;
    }
 
    const QString        host        = parser.value( host_option );
