@@ -37,6 +37,7 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       QString                  unavailableReason() const override;
       bool                     signIn( IUS_Prompt& prompt ) override;
       bool                     signInTo( const QStringList& profile, IUS_Prompt& prompt ) override;
+      QString                  signInProblem() override;
       bool                     testProfile( const QStringList& profile,
                                             const QString&     database,
                                             const QString&     person,
@@ -74,6 +75,7 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       QString                             without_sessions;               //!< The owner whose server has none
       bool                                shared_without_session = false; //!< Shared a sign-in to it
       bool                                renewing               = false;
+      bool                                sign_in_failed         = false; //!< The password provider refused the last sign-in
       QPointer<QTimer>                    renewal;
 
       //! The store to use, after noting why the shared one cannot be.

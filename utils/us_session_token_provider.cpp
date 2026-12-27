@@ -113,6 +113,7 @@ bool US_SessionTokenProvider::signInTo( const QStringList& profile, IUS_Prompt& 
       IUS_TokenStore::Entry entry;
       QString               error;
       load( ownerOf( profile ), entry, error );
+      sign_in_failed = false;
       // Another program's session, with what this one needs to use it.
       if ( !entry.isEmpty() && credentials->adoptSessionSecret( profile, entry.secret ) )
       {
@@ -124,13 +125,26 @@ bool US_SessionTokenProvider::signInTo( const QStringList& profile, IUS_Prompt& 
          ended( profile, entry.token );
       }
    }
-   if ( !credentials->signInTo( profile, prompt ) )
-   {
-      return false;
-   }
+   const bool   signed_in = credentials->signInTo( profile, prompt );
    QMutexLocker locked( &mutex );
-   last_token.clear();
-   return true;
+   sign_in_failed = !signed_in;
+   if ( signed_in )
+   {
+      last_token.clear();
+   }
+   return signed_in;
+}
+
+QString US_SessionTokenProvider::signInProblem()
+{
+   {
+      QMutexLocker locked( &mutex );
+      if ( !sign_in_failed )
+      {
+         return {};
+      }
+   }
+   return credentials->signInProblem();
 }
 
 bool US_SessionTokenProvider::testProfile( const QStringList& profile,

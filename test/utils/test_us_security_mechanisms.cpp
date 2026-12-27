@@ -7,11 +7,13 @@
 #include "us_keychain_provider.h"
 #include "us_level_authorization.h"
 #include "us_master_password_provider.h"
+#include "us_memory_token_store.h"
 #include "us_security_registry.h"
 #include "us_session.h"
 #include "us_session_token_provider.h"
 #include "us_settings.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QSharedPointer>
@@ -485,6 +487,33 @@ TEST_F( SecurityProviders, AFailedDirectorySignInSaysWhyUnlessThePersonDeclined 
    Typing right( { "synthetic" } );
    EXPECT_TRUE( directory.signInTo( profile, right ) );
    EXPECT_TRUE( directory.signInProblem().isEmpty() );
+}
+
+TEST_F( SecurityProviders, AFailedDirectorySignInSaysWhyThroughItsSessionTokens )
+{
+   const QString                  owner = QStringLiteral( "db.example.invalid:3307\nuslims3_lab\nguid" );
+   QSharedPointer<IUS_TokenStore> store( new US_MemoryTokenStore );
+   US_SessionTokenProvider        tokens( QSharedPointer<AcceptingDirectory>::create(), store );
+   Typing                         wrong( { "one", "two", "three" } );
+   EXPECT_FALSE( tokens.signInTo( profile, wrong ) );
+   EXPECT_EQ( "Access denied", tokens.signInProblem() );
+
+   Typing declines( {} );
+   EXPECT_FALSE( tokens.signInTo( profile, declines ) );
+   EXPECT_TRUE( tokens.signInProblem().isEmpty() ) << tokens.signInProblem().toStdString();
+
+   // A session another program started is used without asking, so nothing failed.
+   Typing unanswered( { "one", "two", "three" } );
+   EXPECT_FALSE( tokens.signInTo( profile, unanswered ) );
+   IUS_TokenStore::Entry entry;
+   QString               error;
+   entry.token   = "token";
+   entry.expires = QDateTime::currentSecsSinceEpoch() + 60;
+   ASSERT_TRUE( store->save( owner, entry, error ) );
+   Typing unused( {} );
+   EXPECT_TRUE( tokens.signInTo( profile, unused ) );
+   EXPECT_EQ( 0, unused.passwords );
+   EXPECT_TRUE( tokens.signInProblem().isEmpty() ) << tokens.signInProblem().toStdString();
 }
 
 TEST_F( SecurityProviders, ASignInThatFailsGivesTheConnectionItsReason )
