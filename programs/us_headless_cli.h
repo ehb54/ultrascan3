@@ -91,7 +91,7 @@ inline void useHeadlessCredentials( const US_SimCliArgs& args )
       return;
    }
    US_Session& session = US_Session::instance();
-   session.keepUnlockInProcess();
+   session.keepUnlockInProcess( US_Session::DesktopUnlock::Ignore );
    session.setPromptSources( { environment, QSharedPointer<US_CredentialSource>( new US_TerminalCredentialSource ) } );
 }
 
