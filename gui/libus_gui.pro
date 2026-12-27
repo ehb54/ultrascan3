@@ -89,6 +89,7 @@ HEADERS      = \
                us_tmst_plot.h           \
                us_dialog_controls.h     \
                us_widgets.h             \
+               us_termination.h         \
                us_widgets_dialog.h      \
                us_gmp_progress.h
 
@@ -159,6 +160,7 @@ SOURCES      = \
                us_theme.cpp               \
                us_tmst_plot.cpp           \
                us_widgets.cpp             \
+               us_termination.cpp         \
                us_widgets_dialog.cpp
 
 
