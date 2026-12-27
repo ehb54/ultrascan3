@@ -242,6 +242,8 @@ bool US_DB2::test_secure_connection(
       error = QString( "Test secure connection open error\n" ) +
               mysql_error( db );
       err   = mysql_error( db );
+      // A handle that failed to connect cannot be used for another attempt
+      resetConnection( db );
       return false;
    }
 
@@ -350,6 +352,8 @@ bool US_DB2::connect( const QString& masterPW, QString& err )
       db_errno = NOT_CONNECTED;
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
+      // A handle that failed to connect cannot be used for another attempt
+      resetConnection( db );
       return false;
    }
 
@@ -465,6 +469,8 @@ bool US_DB2::connect(
       db_errno = NOT_CONNECTED;
       error = QString( "Connect open error: " ) + mysql_error( db );
       err = error;
+      // A handle that failed to connect cannot be used for another attempt
+      resetConnection( db );
       return false;
    }
 
