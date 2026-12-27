@@ -3935,13 +3935,6 @@ DbgLv(1) << "EGAp:inP: IN";
 DbgLv(1) << "EGAp:inP: aa  rpAprof" << rpAprof;
    QString protoname  = currProto->protoname;
 DbgLv(1) << "EGAp:inP: bb" << protoname;
-   QString aprofname  = rpAprof->aprofname;
-DbgLv(1) << "EGAp:inP: protoname" << protoname << "aprofname" << aprofname;
-   if ( protoname.isEmpty() )
-      protoname       = mainw->loadProto.protoname;
-   if ( aprofname.isEmpty() )
-      aprofname       = protoname;
-DbgLv(1) << "EGAp:inP:  protoname" << protoname << "aprofname" << aprofname;
 DbgLv(1) << "EGAp:inP:  sdiag" << sdiag;
 sdiag->progress_cb = mainw->aprof_progress_cb;
 sdiag->inherit_protocol( currProto );
@@ -3952,6 +3945,18 @@ if ( !sdiag->profileUsableFor( *currProto ) )
    return;
 }
 
+// Read the profile name only now: loading gives a renamed protocol's profile its new name
+QString aprofname = rpAprof->aprofname;
+DbgLv( 1 ) << "EGAp:inP: protoname" << protoname << "aprofname" << aprofname;
+if ( protoname.isEmpty() )
+{
+   protoname = mainw->loadProto.protoname;
+}
+if ( aprofname.isEmpty() )
+{
+   aprofname = protoname;
+}
+DbgLv( 1 ) << "EGAp:inP:  protoname" << protoname << "aprofname" << aprofname;
 sdiag->auto_name_passed( protoname, aprofname );
 sdiag->currProf.protoGUID = currProto->protoGUID;
 sdiag->currProf.protoID   = currProto->protoID;

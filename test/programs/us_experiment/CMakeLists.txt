@@ -19,6 +19,7 @@ us3_add_gui_test(test_us_experiment_disk_gui
             ${CMAKE_SOURCE_DIR}/programs
             ${US_EXPERIMENT_DIR}
             ${US_ANALYSIS_PROFILE_DIR}
+            ${CMAKE_SOURCE_DIR}/test/programs/us_analysis_profile
         LABELS
             programs
         )
