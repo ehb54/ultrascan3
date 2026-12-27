@@ -477,3 +477,23 @@ TEST_F( SharedSignIn, AChangedMasterPasswordDoesNotSendAnEmptyPasswordWhenNoOneC
    EXPECT_FALSE( running.master->passwords.contains( QString() ) );
    EXPECT_FALSE( running.session.isUnlocked() );
 }
+
+TEST_F( SharedSignIn, AfterAChangedMasterPasswordTheNewSignInIsSharedWithProgramsStartedLater )
+{
+   Program running( shared );
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), running.open()->lastErrno() );
+   changeMasterPassword( secondMaster );
+   running.prompt.types = secondMaster;
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), running.open()->lastErrno() );
+
+   IUS_TokenStore::Entry entry;
+   QString               error;
+   ASSERT_TRUE( shared->load( owner, entry, error ) );
+   EXPECT_EQ( secondMaster, entry.secret ) << "the shared entry no longer holds the old password";
+
+   Program later( shared );
+   later.prompt.types = secondMaster;
+   auto db            = later.open();
+   EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
+   EXPECT_EQ( 0, later.prompt.asked );
+}

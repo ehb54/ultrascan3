@@ -227,7 +227,13 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
          using_sessions         = false;
          without_sessions       = owner;
          shared_without_session = true;
-         return credentials->connect( profile );
+         auto db                = credentials->connect( profile );
+         // A sign-in made after the secret changed replaces the entry no other program can use.
+         if ( db->lastErrno() == IUS_DB2::OK && credentials->sessionSecret( profile ) != entry.secret )
+         {
+            share_without_session( profile );
+         }
+         return db;
       }
       store().clear( owner, QString(), error );
    }
