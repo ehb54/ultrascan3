@@ -27,6 +27,7 @@
 #include "us_db2.h"
 #include "us_defines.h"
 #include "us_optima_export.h"
+#include "us_program_input.h"
 #include "us_revision.h"
 #include "us_xpn_data.h"
 
@@ -118,9 +119,17 @@ IUS_DB2* openCalibrationDB( const QJsonObject& root, US_DB2& db )
 //! The converter contract of the LIMS Optima plugin
 int handoff( const QString& configPath )
 {
-   QFile input;
-   input.open( stdin, QIODevice::ReadOnly );
-   const QJsonObject request = QJsonDocument::fromJson( input.read( 64 * 1024 ) ).object();
+   QByteArray input;
+   switch ( us_read_program_input( stdin, 64 * 1024, input ) )
+   {
+      case US_ProgramInputStatus::TooLong:
+         return invalid( "The request is too long" );
+      case US_ProgramInputStatus::Unreadable:
+         return invalid( "The request cannot be read" );
+      case US_ProgramInputStatus::Complete:
+         break;
+   }
+   const QJsonObject request = QJsonDocument::fromJson( input ).object();
    QFile             config( configPath );
    if ( !config.open( QIODevice::ReadOnly ) )
       return invalid( "--config names no readable connector instance file" );

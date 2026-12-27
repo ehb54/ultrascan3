@@ -245,6 +245,48 @@ TEST_F( US_GmpSignCli, RequestsUpTo64KiBAreRead )
    }
 }
 
+TEST_F( US_GmpSignCli, ARequestThatArrivesInPartsIsReadWhole )
+{
+   const QByteArray request =
+      R"({"operation_id":"6f1c1e5e-0000-4000-8000-000000000001","report_id":12,"autoflow_id":345,"signer_person_id":1,)"
+      R"("signer_guid":"00000000-0000-4000-8000-000000000001","decision":"approve","comment":"ok",)"
+      R"("reviewed_pdf_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",)"
+      R"("confirm_method":"password","confirmed_at":"2026-11-29T09:59:00Z"})";
+   QProcess p;
+   p.start( exe, signArgs() );
+   ASSERT_TRUE( p.waitForStarted() );
+   p.write( request.left( 100 ) );
+   ASSERT_TRUE( p.waitForBytesWritten() );
+   // Long enough for the program to have read the first part
+   EXPECT_FALSE( p.waitForFinished( 3000 ) );
+   p.write( request.mid( 100 ) );
+   p.closeWriteChannel();
+   ASSERT_TRUE( p.waitForFinished( 60000 ) );
+   // The request was accepted: it got as far as the database, which is not there
+   EXPECT_EQ( p.exitCode(), 6 );
+   const QString message = onlyJson( p.readAllStandardOutput() ).value( "message" ).toString();
+   EXPECT_TRUE( message.contains( "Could not connect" ) ) << message.toStdString();
+}
+
+TEST_F( US_GmpSignCli, ALongerRequestIsRefusedFromAPipeToo )
+{
+   const Ran r = run( exe, signArgs(), QByteArray( 64 * 1024 + 1, ' ' ), home.path() );
+   EXPECT_EQ( r.exitCode, 5 );
+   EXPECT_EQ( onlyJson( r.out ).value( "message" ).toString(), QString( "The request is too long" ) );
+}
+
+#ifndef Q_OS_WIN
+TEST_F( US_GmpSignCli, InputThatCannotBeReadIsReported )
+{
+   QProcess p;
+   p.setStandardInputFile( work.path() ); // a directory opens but cannot be read
+   p.start( exe, signArgs() );
+   ASSERT_TRUE( p.waitForFinished( 60000 ) );
+   EXPECT_EQ( p.exitCode(), 5 );
+   EXPECT_EQ( onlyJson( p.readAllStandardOutput() ).value( "message" ).toString(), QString( "The request cannot be read" ) );
+}
+#endif
+
 TEST_F( US_GmpSignCli, FailuresAreLoggedWithTheirOperation )
 {
    const QByteArray request =
