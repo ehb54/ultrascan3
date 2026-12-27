@@ -929,6 +929,49 @@ TEST_F( XpnExportLoadedAucTest, ASecondDatasetWithTheSameFileNameIsRefused )
    }
 }
 
+// A System Status reload that returns no rows, as without a database
+// connection, leaves the rows already read in place.
+TEST_F( XpnExportLoadedAucTest, AStatusReloadWithoutRowsKeepsTheRowsAlreadyRead )
+{
+   US_DataIO::RawData raw = aucData( 1, 'A', 280.0, 3, "first" );
+   for ( US_DataIO::Scan& scan : raw.scanData )
+   {
+      scan.rpm         = 45000.0;
+      scan.temperature = 20.0;
+      scan.omega2t     = 2.2e7 * scan.seconds;
+   }
+   data << raw;
+   xpn.set_run_values( "xpn-run", "RI" );
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      // Six rows that end at 500 s, before the last scan at 1800 s
+      QVector<US_XpnData::tbSyData>& rows = xpn.*memberOf( SystemStatusTable() );
+      rows.clear();
+      for ( int ii = 0; ii < 6; ii++ )
+      {
+         US_XpnData::tbSyData row;
+         row.runId    = 7;
+         row.exptime  = 100 * ii;
+         row.stageNum = 1;
+         row.tempera  = 20.0;
+         row.speed    = ii == 0 ? 0.0 : 45000.0;
+         row.omgSqT   = 2.2e7 * row.exptime;
+         rows << row;
+      }
+
+      EXPECT_EQ( exportWith( automated ), 3 );
+
+      EXPECT_EQ( rows.size(), 6 );
+      // The rows give a record for each second, the scans only three
+      US_TimeState reader;
+      ASSERT_EQ( reader.open_read_data( runDir() + "xpn-run.time_state.tmst" ), 0 );
+      EXPECT_GT( reader.time_count(), 3 );
+      EXPECT_EQ( reader.close_read_data(), 0 );
+   }
+}
+
 // System Status rows describe the database run they were read with.
 TEST_F( XpnExportLoadedAucTest, ALoadOrAClearDropsTheStatusRowsOfTheRunBefore )
 {

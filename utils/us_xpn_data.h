@@ -485,6 +485,10 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       //! \returns       Number of files copied, or -1 if there is none to keep
       int                       keep_time_state( const QString& tspath ) const;
 
+      //! \brief Read the System Status rows again, keeping them if none come back
+      //! \param idRun  Run ID in the Optima database
+      void                      reload_status( int idRun );
+
    private slots:
 
       // Create key-indexed mappings of useful values

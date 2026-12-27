@@ -2547,6 +2547,18 @@ QStringList US_XpnData::export_names( const QVector<US_DataIO::RawData>& allData
    return names;
 }
 
+// Read the System Status rows of a run again
+void US_XpnData::reload_status( const int idRun )
+{
+   const QVector<tbSyData> rows = tSydata;
+   tSydata.clear();
+   scan_xpndata( idRun, 'S' );
+   if ( tSydata.isEmpty() )
+   {
+      tSydata = rows; // A failed read does not drop the rows already read
+   }
+}
+
 // Keep the time state that loaded data came with
 int US_XpnData::keep_time_state( const QString& tspath ) const
 {
@@ -2706,8 +2718,7 @@ DbgLv(1) << "expA:   ntimes ntssda" << ntimes << ntssda
 if ( e_utime > e_stime && ntssda > 0 )
 {
    int idRun = tSydata[0].runId;
-   tSydata.clear();
-   scan_xpndata( idRun, 'S' );
+   reload_status( idRun );
    ntssda  = tSydata.count();
    e_stime = ntssda > 0 ? tSydata[ntssda - 1].exptime : 0.0;
    DbgLv( 1 ) << "expA:    UPDATED ntssda" << ntssda << "e_stime" << e_stime << "idRun" << idRun;
@@ -3140,8 +3151,7 @@ DbgLv(1) << "expA:   ntimes ntssda" << ntimes << ntssda
 if ( e_utime > e_stime && ntssda > 0 )
 {
    int idRun = tSydata[0].runId;
-   tSydata.clear();
-   scan_xpndata( idRun, 'S' );
+   reload_status( idRun );
    ntssda  = tSydata.count();
    e_stime = ntssda > 0 ? tSydata[ntssda - 1].exptime : 0.0;
    DbgLv( 1 ) << "expA:    UPDATED ntssda" << ntssda << "e_stime" << e_stime << "idRun" << idRun;
@@ -4134,8 +4144,7 @@ DbgLv(1) << "XpDa:Det: sdknt ssknt" << sdknt << ssknt
  << "  e_dtime e_stime" << e_dtime << e_stime;
    if ( e_stime < e_dtime )
    {  // For System Status last time less than last data time, rescan SysStat
-      tSydata.clear();
-      scan_xpndata( runID, 'S' );
+      reload_status( runID );
       ssknt          = tSydata.count();
       e_stime        = ssknt > 0 ? tSydata[ ssknt - 1 ].exptime : 0.0;
 DbgLv(1) << "XpDa:Det:  UPD ssknt e_stime" << ssknt << e_stime;
