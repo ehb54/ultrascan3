@@ -82,10 +82,15 @@ class ScriptedConnection
                } ) );
          ON_CALL( db, rollbackTransaction( _ ) )
             .WillByDefault( Invoke(
-               [this]( QString& )
+               [this]( QString& error )
                {
                   sent << "ROLLBACK";
                   open = false;
+                  if ( rollbackFails )
+                  {
+                     error = "rollback failed";
+                     return false;
+                  }
                   return true;
                } ) );
          ON_CALL( db, statusQuery( An<const QStringList&>() ) )
@@ -122,6 +127,7 @@ class ScriptedConnection
       QMap<QString, QList<QStringList>> rowsFor;
       QMap<QString, int>                statuses; //!< procedure name -> status it returns
       int                               commitErrno = 0;
+      bool                              rollbackFails = false;
 
    private:
       QList<QStringList> pending;
@@ -142,6 +148,17 @@ US_DbUnitOfWork::Operation operation()
    op.lockWaitSeconds = 7;
    op.procedures      = { "allowed_proc", "upload_x" };
    return op;
+}
+
+//! The warnings \a body logs.
+template <typename F> QStringList warningsOf( F body )
+{
+   static QStringList seen;
+   seen.clear();
+   const auto earlier = qInstallMessageHandler( []( QtMsgType, const QMessageLogContext&, const QString& text ) { seen << text; } );
+   body();
+   qInstallMessageHandler( earlier );
+   return seen;
 }
 
 int indexOf( const QStringList& sent, const QString& text )
@@ -309,4 +326,97 @@ TEST( US_DbUnitOfWork, RerunStopsAtTheFirstResultThatIsNotBusy )
    runs = 0;
    EXPECT_EQ( US_DbUnitOfWork::rerun( [&] { return ++runs * 0; }, busy ), 0 );
    EXPECT_EQ( runs, US_DbUnitOfWork::attempts );
+}
+
+TEST( US_DbUnitOfWork, OnlyLockWaitsAndDeadlocksAreBusy )
+{
+   for ( const int code : { 1146, 1204, 1205, 1206, 1212, 1213, 1214 } )
+   {
+      const auto expected = code == 1205 || code == 1213 ? US_DbUnitOfWork::Failure::Busy : US_DbUnitOfWork::Failure::Failed;
+      ScriptedConnection c;
+      c.failures["SELECT 1"] = code;
+      US_DbUnitOfWork    w( c.db, operation() );
+      QList<QStringList> rows;
+      ASSERT_TRUE( w.begin() );
+      EXPECT_FALSE( w.read( "SELECT 1", 1, rows ) );
+      EXPECT_EQ( w.failure(), expected ) << code;
+      EXPECT_EQ( w.error(), QString( "scripted error" ) );
+   }
+}
+
+TEST( US_DbUnitOfWork, OnlyALostConnectionLeavesACommitUnknown )
+{
+   for ( const int code : { 1205, 1213, 1146, 2005, 2006, 2007, 2012, 2013, 2014 } )
+   {
+      ScriptedConnection c;
+      c.commitErrno = code;
+      US_DbUnitOfWork w( c.db, operation() );
+      ASSERT_TRUE( w.begin() );
+      EXPECT_FALSE( w.commit() );
+      EXPECT_EQ( w.failure(),
+                 code == 2006 || code == 2013   ? US_DbUnitOfWork::Failure::Unknown
+                 : code == 1205 || code == 1213 ? US_DbUnitOfWork::Failure::Busy
+                                                : US_DbUnitOfWork::Failure::Failed )
+         << code;
+      EXPECT_EQ( w.error(), QString( "commit failed" ) );
+   }
+}
+
+TEST( US_DbUnitOfWork, TheFirstPersonIsRecorded )
+{
+   ScriptedConnection         c;
+   US_DbUnitOfWork::Operation op = operation();
+   op.actingPersonID             = 1;
+   US_DbUnitOfWork w( c.db, op );
+   ASSERT_TRUE( w.begin() );
+   ASSERT_TRUE( w.record() );
+   EXPECT_TRUE( c.sent[0].contains( "@US3_ACTING_ID = 1," ) ) << c.sent[0].toStdString();
+   EXPECT_TRUE( c.sent.last().contains( "]', 1, NULLIF( @US3_ID, 0 )" ) ) << c.sent.last().toStdString();
+}
+
+TEST( US_DbUnitOfWork, RollingBackHappensOnceAndBeforeClearing )
+{
+   ScriptedConnection c;
+   {
+      US_DbUnitOfWork w( c.db, operation() );
+      ASSERT_TRUE( w.begin() );
+      w.rollback();
+      EXPECT_EQ( c.sent.last(), QString( "ROLLBACK" ) );
+      w.rollback();
+   }
+   EXPECT_EQ( c.sent.count( "ROLLBACK" ), 1 );
+   EXPECT_TRUE( c.sent.last().contains( "@US3_ACTING_ID = NULL" ) );
+
+   ScriptedConnection unused;
+   {
+      US_DbUnitOfWork w( unused.db, operation() );
+   }
+   EXPECT_EQ( indexOf( unused.sent, "@US3_ACTING_ID" ), -1 ) << "nothing was set, so nothing is cleared";
+}
+
+TEST( US_DbUnitOfWork, CleanupThatFailsIsLogged )
+{
+   const auto end = []( int clearing, bool rollbackFails )
+   {
+      return warningsOf(
+         [=]
+         {
+            ScriptedConnection c;
+            c.failures["@US3_ACTING_ID = NULL"] = clearing;
+            c.rollbackFails                     = rollbackFails;
+            US_DbUnitOfWork w( c.db, operation() );
+            EXPECT_TRUE( w.begin() );
+         } );
+   };
+   // A connection that is gone keeps no variables.
+   for ( const int code : { 0, 2006, 2013 } )
+   {
+      EXPECT_EQ( end( code, false ), QStringList() ) << code;
+   }
+   const QStringList cleared = end( 1146, false );
+   ASSERT_EQ( cleared.size(), 1 );
+   EXPECT_TRUE( cleared[0].contains( "attribution not cleared" ) ) << cleared[0].toStdString();
+   const QStringList rolledBack = end( 0, true );
+   ASSERT_EQ( rolledBack.size(), 1 ) << rolledBack.join( " | " ).toStdString();
+   EXPECT_TRUE( rolledBack[0].contains( "rollback not confirmed" ) ) << rolledBack[0].toStdString();
 }

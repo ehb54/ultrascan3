@@ -7,7 +7,15 @@
 #include "us_gmp_renderer.h"
 
 #include <QFile>
+#include <QGuiApplication>
+#include <QPainter>
+#include <QPolygonF>
+#include <QPrinter>
+#include <QRectF>
+#include <QScreen>
+#include <QStack>
 #include <QTemporaryDir>
+#include <QTransform>
 
 namespace
 {
@@ -185,5 +193,291 @@ TEST_F( US_GmpRendererPdf, UnwritablePathFails )
       US_GmpRenderer::writeReport( "<p>x</p>", "", status( kTwoSigned ), roles(), work.filePath( "no/such/dir/r.pdf" ), error ) );
    EXPECT_FALSE( error.isEmpty() );
    EXPECT_FALSE( US_GmpRenderer::writeSignatureSheet( "<p>x</p>", work.filePath( "no/such/dir/s.pdf" ), error ) );
+}
+
+//! One run of text on a page, in points from the page's top left corner.
+struct PageText
+{
+      QPointF     at;
+      double      size = 0;
+      QRectF      clip;
+      QStringList glyphs;
+      bool        blue = false;
+};
+
+//! The text drawn by a page's content stream.
+QList<PageText> textOf( const QByteArray& stream )
+{
+   struct State
+   {
+         QTransform matrix;
+         QRectF     clip = QRectF( 0, 0, 612, 792 );
+         bool       blue = false;
+   };
+   const auto onPage = []( const QTransform& m, double x, double y )
+   {
+      const QPointF p = m.map( QPointF( x, y ) );
+      return QPointF( p.x(), 792 - p.y() );
+   };
+   QList<PageText>   found;
+   QStack<State>     saved;
+   State             now;
+   QPolygonF         path;
+   QTransform        text;
+   PageText          run;
+   QStringList       operands;
+   const QStringList tokens = QString::fromLatin1( stream ).simplified().split( ' ' );
+   for ( const QString& t : tokens )
+   {
+      const auto n = [&]( int fromEnd ) { return operands.value( operands.size() - fromEnd ).toDouble(); };
+      if ( t == "q" )
+      {
+         saved.push( now );
+      }
+      else if ( t == "Q" && !saved.isEmpty() )
+      {
+         now = saved.pop();
+      }
+      else if ( t == "cm" )
+      {
+         now.matrix = QTransform( n( 6 ), n( 5 ), n( 4 ), n( 3 ), n( 2 ), n( 1 ) ) * now.matrix;
+      }
+      else if ( t == "scn" )
+      {
+         now.blue = n( 3 ) == 0 && n( 2 ) == 0 && n( 1 ) == 1;
+      }
+      else if ( t == "m" || t == "l" )
+      {
+         path << onPage( now.matrix, n( 2 ), n( 1 ) );
+      }
+      else if ( t == "W*" || t == "W" )
+      {
+         now.clip = now.clip.intersected( path.boundingRect() );
+      }
+      else if ( t == "n" )
+      {
+         path.clear();
+      }
+      else if ( t == "BT" )
+      {
+         run      = PageText();
+         run.clip = now.clip;
+         run.blue = now.blue;
+      }
+      else if ( t == "Tf" )
+      {
+         run.size = n( 1 );
+      }
+      else if ( t == "Tm" )
+      {
+         text = QTransform( n( 6 ), n( 5 ), n( 4 ), n( 3 ), n( 2 ), n( 1 ) );
+      }
+      else if ( t == "Td" )
+      {
+         text = QTransform::fromTranslate( n( 2 ), n( 1 ) ) * text;
+         if ( run.glyphs.isEmpty() )
+         {
+            run.at = onPage( text * now.matrix, 0, 0 );
+         }
+      }
+      else if ( t == "Tj" )
+      {
+         run.glyphs << operands.value( operands.size() - 1 );
+      }
+      else if ( t == "ET" )
+      {
+         found << run;
+      }
+      else
+      {
+         operands << t;
+         continue;
+      }
+      operands.clear();
+   }
+   return found;
+}
+
+//! The text of each page of a PDF.
+QList<QList<PageText>> pagesOf( const QString& path )
+{
+   QFile f( path );
+   EXPECT_TRUE( f.open( QIODevice::ReadOnly ) );
+   const QByteArray       pdf = f.readAll();
+   QList<QList<PageText>> pages;
+   for ( int at = pdf.indexOf( "\nstream" ); at >= 0; at = pdf.indexOf( "\nstream", at + 1 ) )
+   {
+      const int  from = pdf.indexOf( '\n', at + 1 ) + 1;
+      QByteArray data = pdf.mid( from, pdf.indexOf( "endstream", from ) - from );
+      // qUncompress wants the length before the zlib data; 0 lets it find out.
+      if ( data.startsWith( '\x78' ) )
+      {
+         data = qUncompress( QByteArray( 4, '\0' ) + data );
+      }
+      if ( data.contains( " Tf " ) && data.contains( "BT" ) )
+      {
+         pages << textOf( data );
+      }
+   }
+   return pages;
+}
+
+const double kMargin = 12 / 25.4 * 72;
+
+//! The height of a line of the default font on a PDF page.
+double       printedLineHeight( const QString& path )
+{
+   QPrinter printer( QPrinter::PrinterResolution );
+   printer.setOutputFormat( QPrinter::PdfFormat );
+   printer.setOutputFileName( path );
+   QPainter painter( &printer );
+   return painter.fontMetrics().height();
+}
+
+TEST_F( US_GmpRendererPdf, EveryReportPageHasItsTextInTheMarginsAndTheSignersBelow )
+{
+   const US_GmpEsignStatus s     = status( kTwoSigned );
+   const QString           sheet = US_GmpRenderer::signatureSheetHtml( s, roles() );
+   QString                 longHtml, error;
+   for ( int i = 0; i < 200; ++i )
+   {
+      longHtml += QString( "<p>Line %1 of a long report</p>" ).arg( i );
+   }
+   const double footerLine = printedLineHeight( work.filePath( "line.pdf" ) );
+   const int    size       = QGuiApplication::font().pointSize();
+   const double dpi        = QGuiApplication::primaryScreen()->logicalDotsPerInchY();
+
+   for ( const QString& html : { QString( "<p>Body</p>" ), longHtml } )
+   {
+      const QString pdf = work.filePath( "report.pdf" );
+      ASSERT_TRUE( US_GmpRenderer::writeReport( html, sheet, s, roles(), pdf, error ) ) << error.toStdString();
+      const QList<QList<PageText>> pages = pagesOf( pdf );
+      ASSERT_EQ( pages.size(), US_GmpRenderer::pageCount( pdf ) );
+      ASSERT_EQ( pages.size() > 2, html == longHtml );
+      ASSERT_LT( pages.size(), 10 );
+
+      QList<QStringList> labels, before;
+      for ( int i = 0; i < pages.size(); ++i )
+      {
+         SCOPED_TRACE( i );
+         QList<PageText>    footer;
+         int                lines = 0;
+         QList<QStringList> drawn;
+         for ( const PageText& t : pages[i] )
+         {
+            if ( t.blue )
+            {
+               footer << t;
+               continue;
+            }
+            // The report's 7 point text, laid out at the screen's resolution.
+            EXPECT_NEAR( t.clip.left(), kMargin, 0.01 );
+            EXPECT_NEAR( t.clip.top(), kMargin, 0.01 );
+            EXPECT_NEAR( t.clip.right(), 612 - kMargin, 0.01 );
+            EXPECT_NEAR( t.clip.bottom(), 792 - kMargin - footerLine, 0.01 );
+            if ( t.clip.contains( t.at ) )
+            {
+               ++lines;
+               drawn << t.glyphs;
+               if ( html == longHtml && i == 0 )
+               {
+                  EXPECT_EQ( t.size, qRound( 7 * dpi / 72 ) );
+                  EXPECT_NEAR( t.at.x(), kMargin + 4, 0.5 );
+               }
+            }
+         }
+         EXPECT_GT( lines, html == longHtml && i + 1 < pages.size() ? 20 : 3 );
+
+         EXPECT_NE( drawn, before ) << "each page continues the report";
+         before = drawn;
+
+         // Two signers and the page number, small, unclipped, on the page.
+         ASSERT_EQ( footer.size(), 3 );
+         const double textBottom = 792 - kMargin - footerLine;
+         for ( const PageText& t : footer )
+         {
+            EXPECT_EQ( t.size, int( size * 0.8 ) );
+            EXPECT_EQ( t.clip, QRectF( 0, 0, 612, 792 ) );
+            EXPECT_GT( t.at.y(), textBottom );
+            EXPECT_LT( t.at.y(), textBottom + 2 * footerLine );
+         }
+         EXPECT_NEAR( footer[0].at.x(), kMargin, 0.5 );
+         EXPECT_NEAR( footer[1].at.x(), kMargin, 0.5 );
+         EXPECT_GT( footer[1].at.y(), footer[0].at.y() );
+         EXPECT_NE( footer[0].glyphs, footer[1].glyphs );
+         EXPECT_GT( footer[2].at.x(), 500 );
+         EXPECT_LT( footer[2].at.x(), 612 - kMargin );
+         // Between the two signers' lines.
+         EXPECT_GT( footer[2].at.y(), footer[0].at.y() );
+         EXPECT_LT( footer[2].at.y(), footer[1].at.y() );
+         labels << footer[2].glyphs;
+      }
+
+      // "Page 1/3": the number changes, the total does not, and the last is the total.
+      for ( int i = 0; i < labels.size(); ++i )
+      {
+         ASSERT_EQ( labels[i].size(), QString( "Page 1/3" ).size() );
+         EXPECT_EQ( labels[i][7], labels[0][7] );
+         EXPECT_EQ( labels[i][5] == labels[i][7], i + 1 == labels.size() );
+         EXPECT_EQ( i > 0 && labels[i][5] == labels[i - 1][5], false );
+      }
+   }
+}
+
+TEST_F( US_GmpRendererPdf, TheSheetUsesTheWholePage )
+{
+   const QString pdf = work.filePath( "eSignatures.pdf" );
+   QString       error;
+   ASSERT_TRUE(
+      US_GmpRenderer::writeSignatureSheet( US_GmpRenderer::signatureSheetHtml( status( kTwoSigned ), roles() ), pdf, error ) );
+   const QList<QList<PageText>> pages = pagesOf( pdf );
+   ASSERT_EQ( pages.size(), 1 );
+   ASSERT_GT( pages[0].size(), 10 );
+   // Qt prints a document 2 cm from the edges of the paper.
+   EXPECT_NEAR( pages[0][0].at.x(), 2 / 2.54 * 72, 1 );
+   EXPECT_EQ( pages[0][0].clip, QRectF( 0, 0, 612, 792 ) );
+}
+
+TEST_F( US_GmpRendererPdf, FilesThatAreNotWrittenAreNamed )
+{
+   const QString missing = work.filePath( "no/such/dir/r.pdf" );
+   QString       error;
+   EXPECT_FALSE( US_GmpRenderer::writeReport( "<p>x</p>", "", status( kTwoSigned ), roles(), missing, error ) );
+   EXPECT_TRUE( error.endsWith( missing ) ) << error.toStdString();
+   error.clear();
+   EXPECT_FALSE( US_GmpRenderer::writeSignatureSheet( "<p>x</p>", missing, error ) );
+   EXPECT_EQ( error, "could not write " + missing );
+   EXPECT_EQ( US_GmpRenderer::pageCount( missing ), 0 );
+}
+
+TEST( US_GmpRenderer, ParsingRolesReplacesTheEarlierNames )
+{
+   US_GmpRoles   r;
+   QString       error;
+   const QString names = R"(["1. A, B"])";
+   ASSERT_TRUE( US_GmpRoles::parse( names, names, names, r, error ) );
+   ASSERT_TRUE( US_GmpRoles::parse( names, names, names, r, error ) );
+   EXPECT_EQ( r.operators, QStringList{ "1. A, B" } );
+   EXPECT_EQ( r.reviewers, QStringList{ "1. A, B" } );
+   EXPECT_EQ( r.approvers, QStringList{ "1. A, B" } );
+   ASSERT_TRUE( US_GmpRoles::parse( "", "null", "[]", r, error ) );
+   EXPECT_TRUE( r.operators.isEmpty() && r.reviewers.isEmpty() && r.approvers.isEmpty() );
+}
+
+TEST( US_GmpRenderer, RoleListErrorsNameTheList )
+{
+   const QStringList names = { "operatorListJson", "reviewersListJson", "approversListJson" };
+   for ( int i = 0; i < names.size(); ++i )
+   {
+      US_GmpRoles r;
+      QString     error;
+      QStringList lists = { "[]", "[]", "[]" };
+      lists[i]          = "{}";
+      EXPECT_FALSE( US_GmpRoles::parse( lists[0], lists[1], lists[2], r, error ) );
+      EXPECT_EQ( error, names[i] + " is not a JSON array" );
+      lists[i] = "[1]";
+      EXPECT_FALSE( US_GmpRoles::parse( lists[0], lists[1], lists[2], r, error ) );
+      EXPECT_EQ( error, names[i] + " holds a value that is not a name" );
+   }
 }
 } // namespace
