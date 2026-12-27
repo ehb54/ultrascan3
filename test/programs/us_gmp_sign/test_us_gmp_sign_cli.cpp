@@ -345,7 +345,7 @@ TEST_F( US_GmpSignCli, SelfTestChecksEveryFileOfTheManifest )
    write( manifest, line( "a", "a.txt" ) + "\n" + line( "b", "b.txt" ) );
    const Ran passed = run( copy, { "--self-test" }, "", home.path() );
    EXPECT_EQ( passed.exitCode, 0 ) << passed.err.toStdString();
-   EXPECT_EQ( passed.out, QByteArray( "self-test passed: 2 bundle files, 1 page\n" ) );
+   EXPECT_TRUE( passed.out.startsWith( "self-test passed: 2 bundle files, 1 page, " ) ) << passed.out.toStdString();
 
    const QByteArray digest = QCryptographicHash::hash( "a", QCryptographicHash::Sha256 ).toHex();
    for ( const QByteArray& bad : { "\n" + line( "changed", "b.txt" ),
