@@ -1302,6 +1302,27 @@ TEST( XpnOverwriteWarning, NoOtherAnswerContinuesTheExport )
    EXPECT_FALSE( us_xpn_overwrite_confirmed( QMessageBox::NoButton ) );
 }
 
+// ================================================================ viewer run ID
+
+TEST( XpnExportRunId, AnEmptyRunIdIsNotGiven )
+{
+   EXPECT_FALSE( us_xpn_run_id_given( QString() ) );
+   EXPECT_FALSE( us_xpn_run_id_given( "" ) );
+   EXPECT_TRUE( us_xpn_run_id_given( "xpn-run" ) );
+}
+
+// The data keep their run ID when given an empty one, so the files of an
+// export with an empty run ID would go to the folder of the run ID before.
+TEST_F( XpnExportLoadedAucTest, AnEmptyRunIdLeavesTheRunIdOfTheDataInPlace )
+{
+   loadOneTriple();
+   xpn.set_run_values( "", "RI" );
+
+   EXPECT_EQ( xpn.export_auc( data ), 3 );
+
+   EXPECT_TRUE( QFile::exists( runDir() + "xpn-run.RI.1.A.280.auc" ) );
+}
+
 // ================================================================ viewer file count
 
 // A further optical system writes the two time state files again.
