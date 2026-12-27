@@ -300,6 +300,64 @@ TEST_F( US_TimeStateTest, FieldsNotSetInTheFirstRecordAreZero )
    EXPECT_EQ( fileBytes( filePath ), headerPlus( QByteArray( "\x00\x00\x00\x00\x01\x2C", 6 ) ) );
 }
 
+// The first record is clear past the six header bytes as well.
+TEST_F( US_TimeStateTest, FieldsNotSetPastTheHeaderLengthAreZeroInTheFirstRecord )
+{
+   const QString filePath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( filePath ), 0 );
+   ASSERT_EQ( timeState->set_key( "first", "I4" ), 0 );
+   ASSERT_EQ( timeState->set_key( "second", "I4" ), 0 );
+   ASSERT_EQ( timeState->set_key( "third", "I4" ), 0 );
+
+   ASSERT_EQ( timeState->set_value( "first", 1 ), 0 );
+   EXPECT_EQ( timeState->flush_record(), 0 );
+   EXPECT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->write_defs(), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
+
+   EXPECT_EQ( fileBytes( filePath ).toHex(), headerPlus( QByteArray( "\x00\x00\x00\x01", 4 ) + QByteArray( 20, '\0' ) ).toHex() );
+
+   US_TimeState reader;
+   ASSERT_EQ( reader.open_read_data( filePath ), 0 );
+   ASSERT_EQ( reader.read_record(), 0 );
+   int status = -1;
+   EXPECT_EQ( reader.time_ivalue( "first", &status ), 1 );
+   EXPECT_EQ( reader.time_ivalue( "second", &status ), 0 );
+   EXPECT_EQ( reader.time_ivalue( "third", &status ), 0 );
+   EXPECT_EQ( reader.close_read_data(), 0 );
+}
+
+// A writer opened after reading a file starts from a clear record.
+TEST_F( US_TimeStateTest, AWriteAfterAReadStartsFromAClearRecord )
+{
+   const QString firstPath = getTempFilePath();
+   ASSERT_EQ( timeState->open_write_data( firstPath ), 0 );
+   ASSERT_EQ( timeState->set_key( "first", "I4" ), 0 );
+   ASSERT_EQ( timeState->set_key( "second", "I4" ), 0 );
+   ASSERT_EQ( timeState->set_key( "third", "I4" ), 0 );
+   ASSERT_EQ( timeState->set_value( "first", 0x01020304 ), 0 );
+   ASSERT_EQ( timeState->set_value( "second", 0x05060708 ), 0 );
+   ASSERT_EQ( timeState->set_value( "third", 0x090A0B0C ), 0 );
+   ASSERT_EQ( timeState->flush_record(), 0 );
+   ASSERT_EQ( timeState->write_defs(), 0 );
+   ASSERT_EQ( timeState->close_write_data(), 0 );
+
+   US_TimeState reused;
+   ASSERT_EQ( reused.open_read_data( firstPath ), 0 );
+   ASSERT_EQ( reused.read_record(), 0 );
+   ASSERT_EQ( reused.close_read_data(), 0 );
+
+   const QString secondPath = tempDir->path() + "/second.tmst";
+   ASSERT_EQ( reused.open_write_data( secondPath ), 0 );
+   ASSERT_EQ( reused.set_key( "first", "I4" ), 0 );
+   ASSERT_EQ( reused.set_key( "second", "I4" ), 0 );
+   ASSERT_EQ( reused.set_key( "third", "I4" ), 0 );
+   ASSERT_EQ( reused.flush_record(), 0 );
+   ASSERT_EQ( reused.close_write_data(), 0 );
+
+   EXPECT_EQ( fileBytes( secondPath ).toHex(), headerPlus( QByteArray( 12, '\0' ) ).toHex() );
+}
+
 // The definitions file names every key and format in order, with the record count and times.
 TEST_F( US_TimeStateTest, WriteDefinitionsRecordsKeysFormatsAndTimes )
 {

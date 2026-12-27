@@ -539,6 +539,46 @@ TEST_F( TestUSArchiveExtract, TruncatedTarFails )
    EXPECT_FALSE( QFile::exists( path( "out/a.txt" ) ) );
 }
 
+// A file already at the target keeps its content and permissions when the archive is cut
+// inside the entry that would replace it, and nothing else is left in the folder
+TEST_F( TestUSArchiveExtract, TarCutInsideAnEntryKeepsTheExistingFile )
+{
+   write( path( "cut.tar" ), tarOf( ustarEntry( "a.txt", QByteArray( 4096, 'x' ) ) ).left( 512 + 1000 ) );
+   QDir().mkpath( path( "out" ) );
+   const QString name = path( "out/a.txt" );
+
+   for ( const QFileDevice::Permissions permissions :
+         { QFileDevice::ReadOwner | QFileDevice::WriteOwner, QFileDevice::Permissions( QFileDevice::ReadOwner ) } )
+   {
+      SCOPED_TRACE( static_cast<int>( permissions ) );
+      QFile::remove( name );
+      write( name, "old good content" );
+      ASSERT_TRUE( QFile::setPermissions( name, permissions ) );
+      const QFileDevice::Permissions before = QFile::permissions( name );
+
+      EXPECT_FALSE( archive.extract( path( "cut.tar" ), path( "out" ) ) );
+
+      EXPECT_TRUE( archive.getError().contains( "a.txt" ) ) << qPrintable( archive.getError() );
+      EXPECT_EQ( read( name ), QByteArray( "old good content" ) );
+      EXPECT_EQ( QFile::permissions( name ), before );
+      EXPECT_EQ( QDir( path( "out" ) ).entryList( QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot ),
+                 QStringList( "a.txt" ) );
+   }
+}
+
+// A complete archive replaces a file already at the target and leaves nothing else in the folder
+TEST_F( TestUSArchiveExtract, CompleteTarReplacesTheExistingFile )
+{
+   write( path( "ok.tar" ), tarOf( ustarEntry( "a.txt", QByteArray( 4096, 'x' ) ) ) );
+   QDir().mkpath( path( "out" ) );
+   write( path( "out/a.txt" ), "old good content" );
+
+   ASSERT_TRUE( archive.extract( path( "ok.tar" ), path( "out" ) ) ) << qPrintable( archive.getError() );
+
+   EXPECT_EQ( read( path( "out/a.txt" ) ), QByteArray( 4096, 'x' ) );
+   EXPECT_EQ( QDir( path( "out" ) ).entryList( QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot ), QStringList( "a.txt" ) );
+}
+
 // A tar file cut inside the second entry's header fails after extracting the first
 TEST_F( TestUSArchiveExtract, TarCutInsideAHeaderFails )
 {
@@ -643,6 +683,30 @@ TEST_F( TestUSArchiveExtract, AFileThatCannotBeWrittenFailsAndIsRemoved )
       EXPECT_TRUE( archive.getError().contains( name + ".txt" ) ) << qPrintable( archive.getError() );
       EXPECT_FALSE( QFile::exists( path( "out/" + name + ".txt" ) ) );
    }
+}
+
+// A file already at the target keeps its content when its replacement cannot be written
+TEST_F( TestUSArchiveExtract, AFileThatCannotBeWrittenKeepsTheExistingFile )
+{
+   write( path( "large.tar" ), tarOf( ustarEntry( "large.txt", noisy( 1 << 18 ) ) ) );
+   QDir().mkpath( path( "out" ) );
+   write( path( "out/large.txt" ), "old good content" );
+
+   struct rlimit saved;
+   ASSERT_EQ( getrlimit( RLIMIT_FSIZE, &saved ), 0 );
+   void ( *savedHandler )( int ) = signal( SIGXFSZ, SIG_IGN ); // EFBIG instead of the signal
+   struct rlimit limited         = saved;
+   limited.rlim_cur              = 1000;
+   ASSERT_EQ( setrlimit( RLIMIT_FSIZE, &limited ), 0 );
+   const bool ok = archive.extract( path( "large.tar" ), path( "out" ) );
+   setrlimit( RLIMIT_FSIZE, &saved );
+   signal( SIGXFSZ, savedHandler );
+
+   EXPECT_FALSE( ok );
+   EXPECT_TRUE( archive.getError().contains( "large.txt" ) ) << qPrintable( archive.getError() );
+   EXPECT_EQ( read( path( "out/large.txt" ) ), QByteArray( "old good content" ) );
+   EXPECT_EQ( QDir( path( "out" ) ).entryList( QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot ),
+              QStringList( "large.txt" ) );
 }
 #endif
 

@@ -303,18 +303,36 @@ TEST_F( TestUSDataFilesUnit, GetFilenameIgnoresNamesThatAreNotNumbered )
    EXPECT_EQ( result, testPath + "/M0000002.xml" );
 }
 
-TEST_F( TestUSDataFilesUnit, GetFilenameDoesNotReturnAFileThatIsNotNumbered )
+TEST_F( TestUSDataFilesUnit, GetFilenameReturnsAFileThatIsNotNumberedForItsGuid )
 {
-   // A record found only in a file outside the numbered names gets a numbered
-   // name of its own, so the stray file is never written to
+   // A record stored in a file outside the numbered names keeps that file, so
+   // saving it again does not add a second file with the same GUID
    createXmlFile( "M0000001.xml", "model", "guid", "existing-guid" );
-   createXmlFile( "Mbackup1.xml", "model", "guid", "backup-guid" );
+   createXmlFile( "Mabcdefg.xml", "model", "guid", "renamed-guid" );
 
-   bool    newFile = false;
-   QString result  = US_DataFiles::get_filename( testPath, "backup-guid", "M", "model", "guid", newFile );
+   bool    newFile = true;
+   QString result  = US_DataFiles::get_filename( testPath, "renamed-guid", "M", "model", "guid", newFile );
+
+   EXPECT_FALSE( newFile );
+   EXPECT_EQ( result, testPath + "/Mabcdefg.xml" );
+
+   // The same file still takes no part in the numbering
+   result = US_DataFiles::get_filename( testPath, "new-guid", "M", "model", "guid", newFile );
 
    EXPECT_TRUE( newFile );
    EXPECT_EQ( result, testPath + "/M0000002.xml" );
+}
+
+TEST_F( TestUSDataFilesUnit, GetFilenameFillsAGapBesideAFileThatIsNotNumbered )
+{
+   createXmlFile( "M0000002.xml", "model", "guid", "existing-guid" );
+   createXmlFile( "Mabcdefg.xml", "model", "guid", "renamed-guid" );
+
+   bool    newFile = false;
+   QString result  = US_DataFiles::get_filename( testPath, "new-guid", "M", "model", "guid", newFile );
+
+   EXPECT_TRUE( newFile );
+   EXPECT_EQ( result, testPath + "/M0000001.xml" );
 }
 
 // ============================================================================

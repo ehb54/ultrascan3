@@ -5009,8 +5009,7 @@ void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
       if ( noptsy > 1 ) cb_optsys->setCurrentIndex( osx );
       correct_radii();
       const int files = xpn_data->export_auc_auto( allData, tmstampOK );
-      return US_XpnExportResult{ files - ( noptsy > 1 ? 2 : 0 ),
-                                 xpn_data->export_errors() };
+      return US_XpnExportResult{ noptsy > 1 ? us_xpn_auc_files( files ) : files, xpn_data->export_errors() };
    } );
    const int nfiles = result.files;
    const QStringList& experrs = result.errors;
@@ -5061,6 +5060,13 @@ DbgLv(1) << "ExpAuc: new_runID len" << new_runID.length();
 DbgLv(1) << "ExpAuc: corr new_runID len" << new_runID.length();
 DbgLv(1) << "ExpAuc: new_runID" << new_runID;
       }
+   }
+
+   if ( !us_xpn_run_id_given( new_runID ) )
+   { // Without a run ID the files would go to the folder of the run ID before
+      QMessageBox::warning(
+         this, tr( "RunId Name Missing" ), tr( "The runId name is empty.\nEnter a runId name before the export." ) );
+      return;
    }
 
    if ( !isRaw )
@@ -5122,8 +5128,7 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
       if ( osx != currsx ) cb_optsys->setCurrentIndex( osx );
       correct_radii();
       const int files = xpn_data->export_auc( allData );
-      return US_XpnExportResult{ files - ( osx != currsx ? 2 : 0 ),
-                                 xpn_data->export_errors() };
+      return US_XpnExportResult{ osx != currsx ? us_xpn_auc_files( files ) : files, xpn_data->export_errors() };
    } );
    if ( cb_optsys->count() > 1 ) cb_optsys->setCurrentIndex( currsx );
 

@@ -65,7 +65,14 @@ struct TimeOffset
       friend type      memberOf( TimeOffset );
 };
 
+struct TripleNodes
+{
+      using type = QStringList US_XpnData::*;
+      friend type              memberOf( TripleNodes );
+};
+
 template struct GrantMember<SystemStatusTable, &US_XpnData::tSydata>;
+template struct GrantMember<TripleNodes, &US_XpnData::trnodes>;
 template struct GrantMember<TimeOffset, &US_XpnData::etimoff>;
 template struct GrantMember<AbsorbanceTable, &US_XpnData::tAsdata>;
 template struct GrantMember<InterferenceTable, &US_XpnData::tIsdata>;
@@ -316,6 +323,36 @@ TEST_F( XpnBuildRawDataTest, ASpikeInABuiltScanIsFound )
       EXPECT_NEAR( value, 1.0005, 0.001 );
       EXPECT_FALSE( US_DataIO::spike_check( scan, built[0].xvalues, 5, 0, 31, &value ) );
    }
+}
+
+// A reload of a run in progress adds the scans read since the build.
+TEST_F( XpnBuildRawDataTest, AScanAddedByARebuildFlagsNoReadingAsInterpolated )
+{
+   US_XpnData::tbAsData row = absorbanceRow( 1, "A", 280, 1, 1, 300, 45000.0 );
+   row.rads.clear();
+   row.vals.clear();
+   for ( int ii = 0; ii < 31; ii++ )
+   {
+      row.rads << 6.0 + 0.01 * ii;
+      row.vals << ( ii == 15 ? 5.0 : 1.0 + 0.001 * ( ii % 2 ) );
+   }
+   row.count = 31;
+   absorbanceRows( xpn ) << row;
+   xpn.set_run_values( "xpn-run", "RI" );
+   ASSERT_EQ( xpn.build_rawData( built ), 1 );
+   ASSERT_EQ( built[0].scanData.size(), 1 );
+
+   row.scanSeqN = 2;
+   row.exptime  = 600;
+   absorbanceRows( xpn ) << row;
+   ASSERT_EQ( xpn.rebuild_rawData( built ), 1 );
+
+   ASSERT_EQ( built[0].scanData.size(), 2 );
+   const US_DataIO::Scan& added = built[0].scanData[1];
+   EXPECT_EQ( added.interpolated, QByteArray( 4, '\0' ) );
+   double value = 0.0;
+   EXPECT_TRUE( US_DataIO::spike_check( added, built[0].xvalues, 15, 0, 31, &value ) );
+   EXPECT_NEAR( value, 1.0005, 0.001 );
 }
 
 TEST_F( XpnBuildRawDataTest, OrdersScansByStageThenScanNumberAndSkipsMissingOnes )
@@ -586,6 +623,18 @@ TEST_F( XpnLoadAucTest, CountsTheScansOfTheLoadedFilesAndClearsTheCount )
    EXPECT_TRUE( xpn.runDetails().contains( "    Total Scans Count:        5\n" ) );
 }
 
+TEST_F( XpnLoadAucTest, ASecondLoadCountsOnlyItsOwnScans )
+{
+   add( aucData( 1, 'A', 280.0, 3, "first" ), "xpn-run.RI.1.A.280.auc" );
+   add( aucData( 1, 'A', 260.0, 2, "first" ), "xpn-run.RI.1.A.260.auc" );
+   ASSERT_TRUE( xpn.load_auc( data, paths ) );
+   ASSERT_EQ( xpn.countOf( "scan_all" ), 5 );
+
+   ASSERT_TRUE( xpn.load_auc( data, paths ) );
+
+   EXPECT_EQ( xpn.countOf( "scan_all" ), 5 );
+}
+
 // Input it cannot read is refused, and the earlier load is kept.
 TEST_F( XpnLoadAucTest, RefusesNoDatasetsMissingPathsOrScanlessDatasetsAndKeepsTheEarlierLoad )
 {
@@ -658,6 +707,11 @@ class XpnExportLoadedAucTest : public Us3FileTestBase
       {
          QFile file( dir + runID + ".time_state." + type );
          return file.open( QIODevice::ReadOnly ) ? file.readAll() : QByteArray( "unreadable" );
+      }
+
+      int writeAuc( const QString& path, US_DataIO::RawData raw )
+      {
+         return US_DataIO::writeRawData( path, raw );
       }
 
       int exportWith( const bool automated )
@@ -942,9 +996,258 @@ TEST_F( XpnExportLoadedAucTest, ASecondDatasetWithTheSameFileNameIsRefused )
       const QStringList errors = xpn.export_errors();
       ASSERT_EQ( errors.size(), 1 );
       EXPECT_TRUE( errors[0].startsWith( name + ": " ) ) << qPrintable( errors[0] );
+      EXPECT_TRUE( errors[0].contains( "xpn-run.RI.1.A.280_old.auc" ) ) << qPrintable( errors[0] );
       US_DataIO::RawData reread;
       ASSERT_EQ( US_DataIO::readRawData( runDir() + name, reread ), US_DataIO::OK );
       EXPECT_EQ( reread.description, QString( "original" ) );
+   }
+}
+
+// A copy made by the operating system sorts before the file it was made
+// from.  Its name gives no triple, so it falls back to the original's name.
+TEST_F( XpnExportLoadedAucTest, ACopySortingBeforeTheOriginalDoesNotReplaceIt )
+{
+   const QString original = "xpn-run.RI.1.A.280.auc";
+   for ( const QString& copy : { QString( "xpn-run.RI.1.A.280 copy.auc" ),
+                                 QString( "xpn-run.RI.1.A.280 - Copy.auc" ),
+                                 QString( "xpn-run.RI.1.A.280-old.auc" ),
+                                 QString( "xpn-run.RI.1.A.280(1).auc" ) } )
+   {
+      for ( const bool automated : { false, true } )
+      {
+         SCOPED_TRACE( qPrintable( copy + ( automated ? ", export_auc_auto" : ", export_auc" ) ) );
+         QDir( runDir() ).removeRecursively();
+         ASSERT_TRUE( QDir().mkpath( runDir() ) );
+         ASSERT_EQ( writeAuc( runDir() + original, aucData( 1, 'A', 280.0, 3, "original" ) ), US_DataIO::OK );
+         ASSERT_EQ( writeAuc( runDir() + copy, aucData( 1, 'A', 280.0, 2, "backup" ) ), US_DataIO::OK );
+
+         // Every .auc file of the folder, sorted by name, as the viewer loads them
+         const QStringList files = QDir( runDir() ).entryList( { "*.auc" }, QDir::Files, QDir::Name );
+         ASSERT_EQ( files, QStringList( { copy, original } ) );
+         QStringList paths;
+         data.clear();
+         for ( const QString& file : files )
+         {
+            US_DataIO::RawData raw;
+            ASSERT_EQ( US_DataIO::readRawData( runDir() + file, raw ), US_DataIO::OK );
+            data << raw;
+            paths << runDir() + file;
+         }
+         US_XpnData loaded;
+         ASSERT_TRUE( loaded.load_auc( data, paths ) );
+         bool tmstampOK = false;
+
+         // The original's .auc file and the two time state files
+         EXPECT_EQ( automated ? loaded.export_auc_auto( data, tmstampOK ) : loaded.export_auc( data ), 3 );
+
+         const QStringList errors = loaded.export_errors();
+         ASSERT_EQ( errors.size(), 1 );
+         EXPECT_TRUE( errors[0].startsWith( original + ": " ) ) << qPrintable( errors[0] );
+         EXPECT_TRUE( errors[0].contains( copy ) ) << qPrintable( errors[0] );
+         US_DataIO::RawData reread;
+         ASSERT_EQ( US_DataIO::readRawData( runDir() + original, reread ), US_DataIO::OK );
+         EXPECT_EQ( reread.description, QString( "original" ) );
+         EXPECT_EQ( reread.scanCount(), 3 );
+         ASSERT_EQ( US_DataIO::readRawData( runDir() + copy, reread ), US_DataIO::OK );
+         EXPECT_EQ( reread.description, QString( "backup" ) );
+      }
+   }
+}
+
+// Under a new run ID the name still belongs to the file it was loaded from.
+TEST_F( XpnExportLoadedAucTest, ACopySortingFirstIsRefusedUnderANewRunIdToo )
+{
+   const QString loaded = caseWorkRoot() + "/source/xpn-run/";
+   data << aucData( 1, 'A', 280.0, 1, "backup" ) << aucData( 1, 'A', 280.0, 1, "original" );
+   ASSERT_TRUE( xpn.load_auc( data, { loaded + "xpn-run.RI.1.A.280 copy.auc", loaded + "xpn-run.RI.1.A.280.auc" } ) );
+   xpn.set_run_values( "renamed", "RI" );
+
+   EXPECT_EQ( xpn.export_auc( data ), 3 );
+
+   EXPECT_EQ( xpn.export_errors().size(), 1 );
+   US_DataIO::RawData reread;
+   ASSERT_EQ( US_DataIO::readRawData( US_Settings::importDir() + "/renamed/renamed.RI.1.A.280.auc", reread ), US_DataIO::OK );
+   EXPECT_EQ( reread.description, QString( "original" ) );
+}
+
+// Two files whose names give no triple share a name neither was loaded from.
+TEST_F( XpnExportLoadedAucTest, DatasetsThatShareANameNoneWasLoadedFromAreNotWritten )
+{
+   const QString name = "xpn-run.RI.1.A.280.auc";
+   data << aucData( 1, 'A', 280.0, 1, "first" ) << aucData( 1, 'A', 280.0, 1, "second" ) << aucData( 2, 'B', 260.0, 1, "third" );
+   ASSERT_TRUE( xpn.load_auc( data, { runDir() + "copy.auc", runDir() + "old.auc", runDir() + "xpn-run.RI.2.B.260.auc" } ) );
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      QDir( runDir() ).removeRecursively();
+      ASSERT_TRUE( QDir().mkpath( runDir() ) );
+      // A file of that name that was not loaded
+      ASSERT_EQ( writeAuc( runDir() + name, aucData( 1, 'A', 280.0, 1, "present" ) ), US_DataIO::OK );
+
+      exportWith( automated );
+
+      const QStringList errors = xpn.export_errors();
+      ASSERT_EQ( errors.size(), 2 );
+      EXPECT_TRUE( errors[0].startsWith( name + ": " ) && errors[0].contains( "copy.auc" ) ) << qPrintable( errors[0] );
+      EXPECT_TRUE( errors[1].startsWith( name + ": " ) && errors[1].contains( "old.auc" ) ) << qPrintable( errors[1] );
+      US_DataIO::RawData reread;
+      ASSERT_EQ( US_DataIO::readRawData( runDir() + name, reread ), US_DataIO::OK );
+      EXPECT_EQ( reread.description, QString( "present" ) );
+      // The dataset with a name of its own is written
+      ASSERT_EQ( US_DataIO::readRawData( runDir() + "xpn-run.RI.2.B.260.auc", reread ), US_DataIO::OK );
+      EXPECT_EQ( reread.description, QString( "third" ) );
+   }
+}
+
+// Data built from a database run have no file to own a name.
+TEST_F( XpnExportLoadedAucTest, BuiltDatasetsWithTheSameTripleAreNotWritten )
+{
+   for ( const bool nodes : { true, false } )
+   {
+      for ( const bool automated : { false, true } )
+      {
+         SCOPED_TRACE(
+            QString( "%1, %2" ).arg( nodes ? "nodes" : "no nodes", automated ? "export_auc_auto" : "export_auc" ).toStdString() );
+         QDir( runDir() ).removeRecursively();
+         US_XpnData built;
+         built.set_run_values( "xpn-run", "RI" );
+         if ( nodes )
+         {
+            built.*memberOf( TripleNodes() ) = QStringList{ "1.A.280", "1.A.280", "2.B.260" };
+         }
+         data.clear();
+         data << aucData( 1, 'A', 280.0, 1, "first" ) << aucData( 1, 'A', 280.0, 1, "second" )
+              << aucData( 2, 'B', 260.0, 1, "third" );
+         bool tmstampOK = false;
+
+         automated ? built.export_auc_auto( data, tmstampOK ) : built.export_auc( data );
+
+         const QStringList errors = built.export_errors();
+         ASSERT_EQ( errors.size(), 2 );
+         EXPECT_TRUE( errors[0].startsWith( "xpn-run.RI.1.A.280.auc: " ) ) << qPrintable( errors[0] );
+         EXPECT_TRUE( errors[1].startsWith( "xpn-run.RI.1.A.280.auc: " ) ) << qPrintable( errors[1] );
+         EXPECT_EQ( QDir( runDir() ).entryList( { "*.auc" }, QDir::Files ), QStringList( "xpn-run.RI.2.B.260.auc" ) );
+      }
+   }
+}
+
+// A dataset with one radius is refused by the writer.
+TEST_F( XpnExportLoadedAucTest, WithoutAWrittenAucFileTheTimeStateOfAnotherRunIsLeftAlone )
+{
+   const QString loaded = caseWorkRoot() + "/source/xpn-run/";
+   loadOneTriple( loaded );
+   ASSERT_NO_FATAL_FAILURE( writeTimeState( loaded, "xpn-run", "loaded" ) );
+   data[0].xvalues = QVector<double>{ 6.0 };
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      const QString runID = automated ? "other-auto" : "other";
+      const QString dir   = US_Settings::importDir() + "/" + runID + "/";
+      ASSERT_NO_FATAL_FAILURE( writeTimeState( dir, runID, "another run" ) );
+      xpn.set_run_values( runID, "RI" );
+
+      EXPECT_EQ( exportWith( automated ), 0 );
+
+      EXPECT_EQ( xpn.export_errors().size(), 1 );
+      EXPECT_EQ( timeStateText( dir, runID, "tmst" ), QByteArray( "another run tmst" ) );
+      EXPECT_EQ( timeStateText( dir, runID, "xml" ), QByteArray( "another run xml" ) );
+   }
+}
+
+// Without a loaded time state the scans would give one, also to a folder
+// that received no .auc file.
+TEST_F( XpnExportLoadedAucTest, WithoutAWrittenAucFileNoTimeStateIsWritten )
+{
+   loadOneTriple( caseWorkRoot() + "/source/xpn-run/" );
+   data[0].xvalues = QVector<double>{ 6.0 };
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      const QString runID = automated ? "other-auto" : "other";
+      xpn.set_run_values( runID, "RI" );
+
+      EXPECT_EQ( exportWith( automated ), 0 );
+
+      EXPECT_EQ( xpn.export_errors().size(), 1 );
+      EXPECT_FALSE( QFile::exists( US_Settings::importDir() + "/" + runID + "/" + runID + ".time_state.tmst" ) );
+   }
+}
+
+// A connection attempt reads no run, so the loaded files stay what is exported.
+TEST_F( XpnExportLoadedAucTest, AFailedConnectionAfterALoadKeepsTheLoadedTimeState )
+{
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      data.clear();
+      loadOneTriple( runDir() );
+      ASSERT_NO_FATAL_FAILURE( writeTimeState( runDir(), "xpn-run", "every second" ) );
+      ASSERT_FALSE( xpn.connect_data( "127.0.0.1", 1, "nodb", "nouser", "nopw" ) );
+
+      // Only the .auc file is written and counted
+      EXPECT_EQ( exportWith( automated ), 1 );
+
+      EXPECT_EQ( timeStateText( runDir(), "xpn-run", "tmst" ), QByteArray( "every second tmst" ) );
+   }
+}
+
+// A run picked after the load can leave its System Status rows and no scans.
+TEST_F( XpnExportLoadedAucTest, StatusRowsOfAnotherRunDoNotReplaceTheLoadedTimeState )
+{
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      data.clear();
+      loadOneTriple( runDir() );
+      ASSERT_NO_FATAL_FAILURE( writeTimeState( runDir(), "xpn-run", "every second" ) );
+      QVector<US_XpnData::tbSyData>& rows = xpn.*memberOf( SystemStatusTable() );
+      for ( int ii = 0; ii < 30; ii++ )
+      {
+         US_XpnData::tbSyData row;
+         row.runId    = 99;
+         row.exptime  = 100 * ii;
+         row.stageNum = 1;
+         row.tempera  = 4.0;
+         row.speed    = ii == 0 ? 0.0 : 3000.0;
+         row.omgSqT   = 1.0e5 * row.exptime;
+         rows << row;
+      }
+
+      EXPECT_EQ( exportWith( automated ), 1 );
+
+      EXPECT_EQ( timeStateText( runDir(), "xpn-run", "tmst" ), QByteArray( "every second tmst" ) );
+   }
+}
+
+// The folder of files loaded earlier says nothing about a run built later.
+TEST_F( XpnExportLoadedAucTest, ARunBuiltAfterALoadDoesNotTakeTheLoadedTimeState )
+{
+   const QString loaded = caseWorkRoot() + "/source/xpn-run/";
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      data.clear();
+      loadOneTriple( loaded );
+      ASSERT_NO_FATAL_FAILURE( writeTimeState( loaded, "xpn-run", "loaded" ) );
+      absorbanceRows( xpn ).clear();
+      absorbanceRows( xpn ) << absorbanceRow( 2, "A", 280, 1, 1, 300, 45000.0 ) << absorbanceRow( 2, "A", 280, 1, 2, 600, 45000.0 );
+      const QString runID = automated ? "built-auto" : "built";
+      xpn.set_run_values( runID, "RI" );
+      QVector<US_DataIO::RawData> built;
+      ASSERT_EQ( xpn.build_rawData( built ), 1 );
+      bool tmstampOK = false;
+
+      EXPECT_EQ( automated ? xpn.export_auc_auto( built, tmstampOK ) : xpn.export_auc( built ), 3 );
+
+      const QString dir = US_Settings::importDir() + "/" + runID + "/";
+      EXPECT_NE( timeStateText( dir, runID, "tmst" ), QByteArray( "loaded tmst" ) );
+      US_TimeState reader;
+      ASSERT_EQ( reader.open_read_data( dir + runID + ".time_state.tmst" ), 0 );
+      EXPECT_EQ( reader.time_count(), 2 );
+      EXPECT_EQ( reader.close_read_data(), 0 );
    }
 }
 
@@ -1039,6 +1342,40 @@ TEST( XpnOverwriteWarning, NoOtherAnswerContinuesTheExport )
 {
    EXPECT_FALSE( us_xpn_overwrite_confirmed( 0 ) );
    EXPECT_FALSE( us_xpn_overwrite_confirmed( QMessageBox::NoButton ) );
+}
+
+// ================================================================ viewer run ID
+
+TEST( XpnExportRunId, AnEmptyRunIdIsNotGiven )
+{
+   EXPECT_FALSE( us_xpn_run_id_given( QString() ) );
+   EXPECT_FALSE( us_xpn_run_id_given( "" ) );
+   EXPECT_TRUE( us_xpn_run_id_given( "xpn-run" ) );
+}
+
+// The data keep their run ID when given an empty one, so the files of an
+// export with an empty run ID would go to the folder of the run ID before.
+TEST_F( XpnExportLoadedAucTest, AnEmptyRunIdLeavesTheRunIdOfTheDataInPlace )
+{
+   loadOneTriple();
+   xpn.set_run_values( "", "RI" );
+
+   EXPECT_EQ( xpn.export_auc( data ), 3 );
+
+   EXPECT_TRUE( QFile::exists( runDir() + "xpn-run.RI.1.A.280.auc" ) );
+}
+
+// ================================================================ viewer file count
+
+// A further optical system writes the two time state files again.
+TEST( XpnExportFileCount, AFurtherOpticalSystemDoesNotCountTheTimeStateAgain )
+{
+   EXPECT_EQ( us_xpn_auc_files( 5 ), 3 );
+}
+
+TEST( XpnExportFileCount, AnOpticalSystemThatWroteNothingCountsNoFiles )
+{
+   EXPECT_EQ( us_xpn_auc_files( 0 ), 0 );
 }
 
 // ================================================================ counts before any data

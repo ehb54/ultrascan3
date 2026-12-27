@@ -8,6 +8,7 @@
 #include "us_simparms.h"
 
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 
 // Hold data read in and selected from a raw XPN data directory
@@ -62,7 +63,6 @@ bool US_XpnData::connect_data( const QString xpnhost, const int xpnport,
    dbuser        = ( adbuser.isEmpty() ) ? dbuser : adbuser;
    dbpasw        = ( adbpasw.isEmpty() ) ? dbpasw : adbpasw;
    is_absorb     = false;
-   is_raw        = true;
 
    dbxpn           = QSqlDatabase::addDatabase( "QPSQL", "XpnData" );
 DbgLv(1) << "XpDa:cnc: drivers" << dbxpn.drivers();
@@ -2134,6 +2134,7 @@ DbgLv(1) << "BldRawD IN";
    npoint          = a_radii.count();
 
    allData.clear();
+   is_raw = true; // The triples built here replace any loaded from files
 
    // Set up the interpolated byte array (all one bits)
    // int    nbytei   = ( npoint + 7 ) / 8;
@@ -2550,6 +2551,49 @@ QStringList US_XpnData::export_names( const QVector<US_DataIO::RawData>& allData
    return names;
 }
 
+// Say why each dataset that shares its export file name is not written
+QStringList US_XpnData::export_refusals( const QStringList& names ) const
+{
+   // Loaded data own the name of the file they were loaded from
+   const bool          loaded     = ( trnodes.count() != names.count() && fnames.count() == names.count() );
+   const QString       loaded_run = cur_dir.section( "/", -2, -2 ).simplified();
+   QHash<QString, int> users;
+   QHash<QString, int> owners;
+   QVector<bool>       owns( names.count(), false );
+
+   for ( int ii = 0; ii < names.count(); ii++ )
+   {
+      users[names[ii]]++;
+      owns[ii] = loaded && fnames[ii] == loaded_run + names[ii].mid( runID.length() );
+      if ( owns[ii] )
+      {
+         owners[names[ii]]++;
+      }
+   }
+
+   QStringList refusals;
+   for ( int ii = 0; ii < names.count(); ii++ )
+   {
+      const QString& name = names[ii];
+      QString        refusal;
+      if ( users[name] > 1 && !loaded )
+      {
+         refusal = tr( "%1: more than one dataset has this file name" ).arg( name );
+      }
+      else if ( users[name] > 1 && owners[name] != 1 )
+      {
+         refusal = tr( "%1: %2 was not written, because more than one dataset has this file name" ).arg( name, fnames[ii] );
+      }
+      else if ( users[name] > 1 && !owns[ii] )
+      {
+         refusal = tr( "%1: %2 was not written, because this is the name of another loaded file" ).arg( name, fnames[ii] );
+      }
+      refusals << refusal;
+   }
+
+   return refusals;
+}
+
 // Read the System Status rows of a run again
 void US_XpnData::reload_status( const int idRun )
 {
@@ -2567,7 +2611,7 @@ int US_XpnData::keep_time_state( const QString& tspath ) const
 {
    // The time state of loaded data can only be made from its scans.  One that
    // exists came from the System Status rows and holds more, so it is kept.
-   if ( is_raw || !tSydata.isEmpty() )
+   if ( is_raw )
    {
       return -1;
    }
@@ -2616,6 +2660,7 @@ int US_XpnData::export_auc( QVector< US_DataIO::RawData >& allData )
       return nfiles;
    }
    const QStringList names     = export_names( allData );
+   const QStringList refusals  = export_refusals( names ); // Decided before any file is written
    QString cur_dir   = US_Settings::importDir() + "/" + runID + "/";
    DbgLv( 1 ) << "expA: ntrips" << ntrips << "cur_dir" << cur_dir;
    QDir dir;
@@ -2640,9 +2685,9 @@ int US_XpnData::export_auc( QVector< US_DataIO::RawData >& allData )
       QString             fname     = names[ii];
       QString fpath     = cur_dir + fname;
 
-      if ( names.indexOf( fname ) < ii )
-      { // Another dataset was already written under this name
-         exp_errors << tr( "%1: more than one dataset has this file name" ).arg( fname );
+      if ( !refusals[ii].isEmpty() )
+      { // The name belongs to another dataset, or to none of those that have it
+         exp_errors << refusals[ii];
          continue;
       }
 
@@ -2668,6 +2713,11 @@ int US_XpnData::export_auc( QVector< US_DataIO::RawData >& allData )
       }
 DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
  << "kscans" << kscans << "mxscans" << mxscans << "iiuse" << iiuse;
+   }
+
+   if ( nfiles == 0 )
+   { // A folder that received no .auc file keeps the time state it has
+      return nfiles;
    }
 
    // A time state kept or copied for loaded data needs none of the work below
@@ -3049,6 +3099,7 @@ int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& t
       return nfiles;
    }
    const QStringList names     = export_names( allData );
+   const QStringList refusals  = export_refusals( names ); // Decided before any file is written
    QString cur_dir   = US_Settings::importDir() + "/" + runID + "/";
    DbgLv( 1 ) << "expA: ntrips" << ntrips << "cur_dir" << cur_dir;
    QDir dir;
@@ -3073,9 +3124,9 @@ int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& t
       QString             fname     = names[ii];
       QString fpath     = cur_dir + fname;
 
-      if ( names.indexOf( fname ) < ii )
-      { // Another dataset was already written under this name
-         exp_errors << tr( "%1: more than one dataset has this file name" ).arg( fname );
+      if ( !refusals[ii].isEmpty() )
+      { // The name belongs to another dataset, or to none of those that have it
+         exp_errors << refusals[ii];
          continue;
       }
 
@@ -3101,6 +3152,11 @@ int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& t
       }
 DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
  << "kscans" << kscans << "mxscans" << mxscans << "iiuse" << iiuse;
+   }
+
+   if ( nfiles == 0 )
+   { // A folder that received no .auc file keeps the time state it has
+      return nfiles;
    }
 
    // A time state kept or copied for loaded data needs none of the work below

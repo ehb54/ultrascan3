@@ -70,3 +70,21 @@ TEST_F( RotorDiskTest, ABackupFileDoesNotRestartTheNumbering )
    EXPECT_TRUE( read( "R0000002.xml" ).contains( "second" ) );
    EXPECT_EQ( read( "Rbackup1.xml" ), QByteArray( "<RotorData/>" ) );
 }
+
+// A rotor stored in a file whose name is not numbered is saved to that file again
+TEST_F( RotorDiskTest, ARotorInAFileThatIsNotNumberedKeepsItsFile )
+{
+   save( 11, "first" );
+   ASSERT_TRUE( QFile::rename( dir + "/R0000001.xml", dir + "/Rabcdefg.xml" ) );
+
+   save( 11, "renamed" );
+
+   EXPECT_EQ( files(), QStringList( "Rabcdefg.xml" ) );
+   EXPECT_TRUE( read( "Rabcdefg.xml" ).contains( "renamed" ) );
+
+   // The same file still takes no part in the numbering
+   save( 12, "second" );
+
+   EXPECT_EQ( files(), ( QStringList{ "R0000001.xml", "Rabcdefg.xml" } ) );
+   EXPECT_TRUE( read( "R0000001.xml" ).contains( "second" ) );
+}
