@@ -194,13 +194,15 @@ TEST_F( US_GmpSignCli, SelfTestNeedsTheBundleManifest )
    EXPECT_NE( changed.exitCode, 0 );
    EXPECT_TRUE( changed.err.contains( "bin/us_gmp_sign" ) );
 }
+
+// Qt may print a notice of its own before the program's message.
 TEST_F( US_GmpSignCli, StderrSaysWhyARequestWasNotTaken )
 {
    const Ran unknown = run( exe, { "sign", "--no-such-option" }, "", home.path() );
    EXPECT_EQ( unknown.exitCode, 5 );
    EXPECT_TRUE( unknown.err.contains( "no-such-option" ) ) << unknown.err.toStdString();
    const Ran none = run( exe, {}, "", home.path() );
-   EXPECT_TRUE( none.err.startsWith( "usage: us_gmp_sign sign|version|reassign" ) ) << none.err.toStdString();
+   EXPECT_TRUE( none.err.contains( "usage: us_gmp_sign sign|version|reassign" ) ) << none.err.toStdString();
    for ( const QString& option : { "host", "database", "user", "investigator-guid", "work-dir" } )
    {
       QStringList args = signArgs();
@@ -209,7 +211,7 @@ TEST_F( US_GmpSignCli, StderrSaysWhyARequestWasNotTaken )
       const Ran r = run( exe, args, "{}", home.path() );
       EXPECT_EQ( r.exitCode, 5 ) << option.toStdString();
       EXPECT_EQ( onlyJson( r.out ).value( "message" ).toString(), "Missing option --" + option );
-      EXPECT_EQ( r.err, "--" + option.toUtf8() + " is required\n" );
+      EXPECT_TRUE( r.err.endsWith( "--" + option.toUtf8() + " is required\n" ) ) << r.err.toStdString();
    }
 
    QFile file( work.filePath( "file" ) );
@@ -220,7 +222,7 @@ TEST_F( US_GmpSignCli, StderrSaysWhyARequestWasNotTaken )
    const Ran r                            = run( exe, args, "{}", home.path() );
    EXPECT_EQ( r.exitCode, 6 );
    EXPECT_EQ( onlyJson( r.out ).value( "reason" ).toString(), QString( "workspace" ) );
-   EXPECT_TRUE( r.err.startsWith( "--work-dir is not a writable directory: " ) ) << r.err.toStdString();
+   EXPECT_TRUE( r.err.contains( "--work-dir is not a writable directory: " ) ) << r.err.toStdString();
 }
 
 TEST_F( US_GmpSignCli, RequestsUpTo64KiBAreRead )
@@ -264,7 +266,7 @@ TEST_F( US_GmpSignCli, SelfTestChecksEveryFileOfTheManifest )
 {
    const Ran none = run( exe, { "--self-test" }, "", home.path() );
    EXPECT_EQ( none.exitCode, 1 );
-   EXPECT_TRUE( none.err.startsWith( "self-test failed: no bundle manifest at " ) ) << none.err.toStdString();
+   EXPECT_TRUE( none.err.contains( "self-test failed: no bundle manifest at " ) ) << none.err.toStdString();
 
    QTemporaryDir bundle;
    ASSERT_TRUE( QDir().mkpath( bundle.filePath( "bin" ) ) );
@@ -298,7 +300,7 @@ TEST_F( US_GmpSignCli, SelfTestChecksEveryFileOfTheManifest )
       write( manifest, line( "a", "a.txt" ) + bad );
       const Ran r = run( copy, { "--self-test" }, "", home.path() );
       EXPECT_EQ( r.exitCode, 1 ) << bad.toStdString();
-      EXPECT_TRUE( r.err.startsWith( "self-test failed: bundle file differs from its manifest: " ) ) << r.err.toStdString();
+      EXPECT_TRUE( r.err.contains( "self-test failed: bundle file differs from its manifest: " ) ) << r.err.toStdString();
    }
 }
 } // namespace
