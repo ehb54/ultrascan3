@@ -703,8 +703,9 @@ void US_Win::closeEvent( QCloseEvent* e )
       e->ignore();
       return;
    }
-   // A server account sign-in ends for the launcher only. The master password
-   // unlock is cleared for every program, so the next one to need it asks.
+   // Programs started outside the launcher are refused on their next call and
+   // ask to sign in again. A server that cannot be reached ends the session at
+   // its idle limit.
    US_Session::instance().signOut();
    e->accept();
 }

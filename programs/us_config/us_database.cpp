@@ -781,7 +781,7 @@ QStringList US_Database::form_entry() const
 bool US_Database::sign_in()
 {
    // The session keeps this sign-in for the profile, so testing, saving and
-   // making it the default ask once. Other programs keep their own sign-in.
+   // making it the default ask once. No server session starts or ends here.
    US_DialogPrompt prompt( this );
    if ( US_Session::instance().signInForSetup( form_entry(), prompt, security ) )
    {
