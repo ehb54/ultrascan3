@@ -3,12 +3,17 @@
 #include <gtest/gtest.h>
 
 #include "us_gmp_assign_request.h"
+#include "us_gmp_db_signing_store.h"
 #include "us_gmp_sign_request.h"
 #include "us_gmp_sign_result.h"
+#include "us_gmp_signing_store.h"
 
+#include <QCryptographicHash>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTemporaryDir>
 #include <QTimeZone>
 
 namespace
@@ -264,4 +269,244 @@ TEST( US_GmpAssignRequestTest, RefusesAnythingElse )
    EXPECT_TRUE( US_GmpAssignRequest::autoflowFromProgramInput( R"({"autoflow_id":345})", id, error ) );
    EXPECT_EQ( id, 345 );
    EXPECT_FALSE( US_GmpAssignRequest::autoflowFromProgramInput( R"({"autoflow_id":345,"x":1})", id, error ) );
+}
+
+namespace
+{
+QByteArray fileWith( const QTemporaryDir& dir, const QString& name, const QByteArray& bytes )
+{
+   QFile f( dir.filePath( name ) );
+   EXPECT_TRUE( f.open( QIODevice::WriteOnly ) );
+   f.write( bytes );
+   return QCryptographicHash::hash( bytes, QCryptographicHash::Sha256 ).toHex();
+}
+
+QByteArray hashOf( const QJsonObject& o )
+{
+   return QCryptographicHash::hash( QJsonDocument( o ).toJson( QJsonDocument::Compact ), QCryptographicHash::Sha256 ).toHex();
+}
+} // namespace
+
+TEST( US_GmpSignRequest, IdsRunFromOneToTheLargestInteger )
+{
+   for ( const char* key : { "report_id", "autoflow_id", "signer_person_id" } )
+   {
+      for ( const double id : { 1.0, 2147483647.0 } )
+      {
+         QJsonObject o = good();
+         o.insert( key, id );
+         QString error;
+         EXPECT_TRUE( parse( o, error ) ) << key << ": " << error.toStdString();
+      }
+      for ( const double id : { 0.0, 0.5, 2147483648.0 } )
+      {
+         QJsonObject o = good();
+         o.insert( key, id );
+         QString error;
+         EXPECT_FALSE( parse( o, error ) ) << key << " " << id;
+         EXPECT_EQ( error, QString( key ) + " is not a positive integer" );
+      }
+   }
+}
+
+TEST( US_GmpSignRequest, EachRefusalSaysWhatIsWrong )
+{
+   US_GmpSignRequest r;
+   US_GmpSigner      s;
+   QString           error;
+   EXPECT_FALSE( parse( "[]", r, s, error ) );
+   EXPECT_EQ( error, QString( "the input is not one JSON object" ) );
+   error.clear();
+   EXPECT_FALSE( parse( QJsonDocument( good() ).toJson() + "{}", r, s, error ) );
+   EXPECT_EQ( error, QString( "the input is not one JSON object" ) );
+
+   QJsonObject o = good();
+   o.insert( "signer_label", "7. A, B" );
+   EXPECT_FALSE( parse( o, error ) );
+   EXPECT_EQ( error, QString( "signer_label is not a request field" ) );
+   for ( const QString& key : good().keys() )
+   {
+      o = good();
+      o.remove( key );
+      EXPECT_FALSE( parse( o, error ) );
+      EXPECT_EQ( error, key + " is missing" );
+   }
+
+   o = good();
+   o.insert( "comment", QString( US_GmpSignRequest::maxCommentBytes + 1, 'a' ) );
+   EXPECT_FALSE( parse( o, error ) );
+   EXPECT_EQ( error, QString( "comment is longer than 4000 bytes" ) );
+   o.insert( "comment", QString( "a" ) + QChar( '\0' ) );
+   EXPECT_FALSE( parse( o, error ) );
+   EXPECT_EQ( error, QString( "comment contains a NUL character" ) );
+   QByteArray surrogate = QJsonDocument( good() ).toJson();
+   surrogate.replace( "Looks right", "Looks \\ud800 right" );
+   EXPECT_FALSE( parse( surrogate, r, s, error ) );
+   EXPECT_EQ( error, QString( "comment is not valid Unicode text" ) );
+}
+
+TEST( US_GmpSignRequest, DecisionIsReadAndHashed )
+{
+   QJsonObject o = good();
+   o.insert( "decision", "reject" );
+   US_GmpSignRequest r;
+   US_GmpSigner      s;
+   QString           error;
+   ASSERT_TRUE( parse( QJsonDocument( o ).toJson(), r, s, error ) ) << error.toStdString();
+   EXPECT_EQ( r.decision, US_GmpDecision::Reject );
+   o.remove( "operation_id" );
+   EXPECT_EQ( r.canonicalJson( s ), QJsonDocument( o ).toJson( QJsonDocument::Compact ) );
+   EXPECT_EQ( r.requestSha256( s ), hashOf( o ) );
+}
+
+TEST( US_GmpSignResult, EveryFieldIsReadBack )
+{
+   US_GmpSignResult r = US_GmpSignResult::make( US_GmpOutcome::NotEligible, "wrong_order", "Waiting" );
+   r.nextSignerID     = 1;
+   r.allSigned        = true;
+   r.toSign           = QStringList{ "1. A, B", "2. C, D" };
+   EXPECT_EQ( QJsonDocument::fromJson( r.toJson() ).object().value( "next_signer_id" ).toInt(), 1 );
+   US_GmpSignResult back;
+   ASSERT_TRUE( US_GmpSignResult::fromJson( r.toJson(), back ) );
+   EXPECT_EQ( back.outcome, US_GmpOutcome::NotEligible );
+   EXPECT_EQ( back.reason, QString( "wrong_order" ) );
+   EXPECT_EQ( back.message, QString( "Waiting" ) );
+   EXPECT_EQ( back.nextSignerID, 1 );
+   EXPECT_TRUE( back.allSigned );
+   EXPECT_EQ( back.toSign, r.toSign );
+
+   for ( const char* key : { "result", "reason", "message", "all_signed" } )
+   {
+      QJsonObject o = QJsonDocument::fromJson( r.toJson() ).object();
+      o.remove( key );
+      EXPECT_FALSE( US_GmpSignResult::fromJson( QJsonDocument( o ).toJson(), back ) ) << key;
+      o.insert( key, 5 );
+      EXPECT_FALSE( US_GmpSignResult::fromJson( QJsonDocument( o ).toJson(), back ) ) << key;
+   }
+   QJsonObject o = QJsonDocument::fromJson( r.toJson() ).object();
+   o.insert( "signed_at", "yesterday" );
+   EXPECT_FALSE( US_GmpSignResult::fromJson( QJsonDocument( o ).toJson(), back ) );
+   EXPECT_FALSE( US_GmpSignResult::fromJson( "[]", back ) );
+}
+
+TEST( US_GmpAssignRequestTest, IdsRunFromOneToTheLargestInteger )
+{
+   for ( const char* key : { "autoflow_id", "admin_person_id" } )
+   {
+      for ( const double id : { 1.0, 2147483647.0, 0.0, 1.5, 2147483648.0 } )
+      {
+         QJsonObject o = goodAssign();
+         o[key]        = id;
+         US_GmpAssignRequest r;
+         QString             error;
+         EXPECT_EQ( parseAssign( o, r, error ), id == 1.0 || id == 2147483647.0 ) << key << " " << id;
+      }
+   }
+   QJsonObject o  = goodAssign();
+   o["reviewers"] = QJsonArray{ 1 };
+   US_GmpAssignRequest r;
+   QString             error;
+   EXPECT_TRUE( parseAssign( o, r, error ) ) << error.toStdString();
+}
+
+TEST( US_GmpAssignRequestTest, EachRefusalSaysWhatIsWrong )
+{
+   US_GmpAssignRequest r;
+   QString             error;
+   QByteArray          bytes = QJsonDocument( goodAssign() ).toJson();
+   bytes.replace( "password", "pass\xC3word" );
+   EXPECT_FALSE( US_GmpAssignRequest::fromProgramInput( bytes, r, error ) );
+   EXPECT_EQ( error, QString( "the input is not valid UTF-8" ) );
+   for ( const char* input : { "[]", "{", "" } )
+   {
+      EXPECT_FALSE( US_GmpAssignRequest::fromProgramInput( input, r, error ) );
+      EXPECT_EQ( error, QString( "the input is not one JSON object" ) );
+      error.clear();
+   }
+   for ( const QString& key : goodAssign().keys() )
+   {
+      QJsonObject o = goodAssign();
+      o.remove( key );
+      EXPECT_FALSE( parseAssign( o, r, error ) );
+      EXPECT_EQ( error, key + " is missing" );
+   }
+   QJsonObject o = goodAssign();
+   o["sme"]      = QJsonValue::Null;
+   EXPECT_FALSE( parseAssign( o, r, error ) );
+   EXPECT_EQ( error, QString( "sme is not a request field" ) );
+}
+
+TEST( US_GmpAssignRequestTest, HashCoversEverythingButTheOperationID )
+{
+   QJsonObject o  = goodAssign();
+   o["operators"] = QJsonArray{ 1, 2 };
+   US_GmpAssignRequest r;
+   QString             error;
+   ASSERT_TRUE( parseAssign( o, r, error ) ) << error.toStdString();
+   o.remove( "operation_id" );
+   EXPECT_EQ( r.canonicalJson(), QJsonDocument( o ).toJson( QJsonDocument::Compact ) );
+   EXPECT_EQ( r.requestSha256(), hashOf( o ) );
+}
+
+TEST( US_GmpReassignmentTest, HashCoversEveryValue )
+{
+   US_GmpReassignment r;
+   r.admin           = { 9, "g" };
+   r.autoflowID      = 345;
+   r.autoflowName    = "n";
+   r.expectedVersion = "v";
+   r.operatorsJson   = "o";
+   r.reviewersJson   = "r";
+   r.approversJson   = "a";
+   r.smeJson         = "s";
+   r.eSignStatusJson = "e";
+   r.logJson         = "l";
+   EXPECT_EQ( r.valuesSha256(),
+              hashOf( { { "admin_person_id", 9 },
+                        { "admin_guid", "g" },
+                        { "autoflow_id", 345 },
+                        { "autoflow_name", "n" },
+                        { "expected_version", "v" },
+                        { "operators", "o" },
+                        { "reviewers", "r" },
+                        { "approvers", "a" },
+                        { "sme", "s" },
+                        { "esign_status", "e" },
+                        { "log", "l" } } ) );
+}
+
+TEST( US_GmpPublicationTest, HashCoversEveryValueAndBothFiles )
+{
+   QTemporaryDir dir;
+   ASSERT_TRUE( dir.isValid() );
+   const QByteArray  archive = fileWith( dir, "a.tar", "archive" );
+   const QByteArray  html    = fileWith( dir, "h.html", "html" );
+   US_GmpPublication p;
+   p.reporter         = { 9, "g" };
+   p.autoflowID       = 345;
+   p.autoflowStatusID = 77;
+   p.runName          = "n";
+   p.protocolName     = "p";
+   p.fileNamePdf      = "f";
+   p.reportingJson    = "j";
+   p.archivePath      = dir.filePath( "a.tar" );
+   p.htmlPath         = dir.filePath( "h.html" );
+   EXPECT_EQ( p.requestSha256(),
+              hashOf( { { "reporter_person_id", 9 },
+                        { "reporter_guid", "g" },
+                        { "autoflow_id", 345 },
+                        { "autoflow_status_id", 77 },
+                        { "run_name", "n" },
+                        { "protocol_name", "p" },
+                        { "file_name_pdf", "f" },
+                        { "archive_sha256", QString::fromLatin1( archive ) },
+                        { "html_sha256", QString::fromLatin1( html ) },
+                        { "reporting", "j" } } ) );
+   for ( QString* path : { &p.archivePath, &p.htmlPath } )
+   {
+      const QString kept = *path;
+      *path              = dir.filePath( "missing" );
+      EXPECT_TRUE( p.requestSha256().isEmpty() );
+      *path = kept;
+   }
 }
