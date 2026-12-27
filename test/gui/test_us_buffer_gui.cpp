@@ -24,15 +24,13 @@ namespace
 class MemoryStore : public US_Session::Store
 {
    public:
-      bool load( QString& password, QString& ) const override
+      QString load() const override
       {
-         password = value;
-         return true;
+         return value;
       }
-      bool save( const QString& password, QString& ) override
+      void save( const QString& password ) override
       {
          value = password;
-         return true;
       }
 
       QString value;

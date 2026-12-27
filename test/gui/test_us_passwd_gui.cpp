@@ -1,8 +1,7 @@
 //! \file test_us_passwd_gui.cpp
 // US_Passwd's dialogs, retry loop and caching, driven through the modal
 // dialogs it opens. Its messages are recorded through US_Notify instead of
-// shown. The session uses an in-memory store so the user's shared memory is
-// never touched.
+// shown. The session uses its own in-memory store, not the program's.
 
 #include "us3_gui_test_main.h"
 
@@ -31,63 +30,16 @@ const QByteArray syntheticHash = QByteArray::fromHex( "536fe61853c3bd2a7c6cee662
 class MemoryStore : public US_Session::Store
 {
    public:
-      bool load( QString& password, QString& error ) const override
+      QString load() const override
       {
-         if ( !readable )
-         {
-            error = "could not attach (shmat: Too many open files)";
-            return false;
-         }
-         password = value;
-         return true;
+         return value;
       }
-      bool save( const QString& password, QString& ) override
+      void save( const QString& password ) override
       {
          value = password;
-         return true;
       }
 
       QString value;
-      bool    readable = true;
-};
-
-// Simulate a full system pool without taking segment slots from other programs.
-class FullPoolSegment : public IUS_SharedSegment
-{
-   public:
-      bool   full = true;
-
-      Attach attach( QString& error ) override
-      {
-         if ( full )
-         {
-            error = "shmget: No space left on device";
-            return Attach::CreateFailed;
-         }
-         return Attach::StartedSession;
-      }
-
-      bool lock( QString& ) override
-      {
-         return true;
-      }
-      void unlock() override
-      {
-      }
-      char* data() override
-      {
-         return bytes;
-      }
-      qsizetype size() const override
-      {
-         return sizeof( bytes );
-      }
-      void detach() override
-      {
-      }
-
-   private:
-      alignas( QPoint ) char bytes[US_Global::RecordBytes] = {};
 };
 
 // Records each message US_Passwd reports, instead of showing it.
@@ -311,46 +263,6 @@ class US_PasswdGuiTest : public QObject
          QCOMPARE( script.seen, QStringList( { "Master Password", "Master Password" } ) );
          QCOMPARE( notifier->texts(), QStringList( { "The password is incorrect." } ) );
          QCOMPARE( store->value, QString( "synthetic-master" ) );
-      }
-
-      void anUnreadableCacheIsReportedOnceWithItsCauseAndNoDialog()
-      {
-         store->readable = false;
-         DialogScript script( { typePassword( "synthetic-master" ) } );
-
-         QVERIFY( US_Passwd().getPasswd().isEmpty() );
-         QCOMPARE( script.remaining(), 1 );
-         QCOMPARE( notifier->messages.size(), 1 );
-         QCOMPARE( notifier->messages.at( 0 ).kind, US_Notifier::Kind::Critical );
-         QVERIFY2( notifier->messages.at( 0 ).text.contains( "shmat" ), qPrintable( notifier->messages.at( 0 ).text ) );
-
-         // Once the cache can be used, the same action works.
-         store->readable = true;
-         QCOMPARE( US_Passwd().getPasswd(), QString( "synthetic-master" ) );
-      }
-
-      void fullSystemPoolExplainsRecoveryBeforePrompting()
-      {
-         auto              segment = QSharedPointer<FullPoolSegment>::create();
-         US_GlobalOverride installed( segment );
-         session.reset(); // Use the production shared store with our private segment.
-         DialogScript script( { typePassword( "synthetic-master" ) } );
-
-         QVERIFY( US_Passwd().getPasswd().isEmpty() );
-         QCOMPARE( script.remaining(), 1 );
-         QCOMPARE( notifier->messages.size(), 1 );
-         const auto& message = notifier->messages.first();
-         QCOMPARE( message.kind, US_Notifier::Kind::Critical );
-         QVERIFY( message.text.contains( "could not create" ) );
-         QVERIFY( message.text.contains( "shmget" ) );
-         QVERIFY( message.text.contains( "shared memory slots" ) );
-         QVERIFY( message.text.contains( "restart your computer" ) );
-         QVERIFY( !message.text.contains( "could not be shared" ) );
-
-         segment->full = false;
-         QCOMPARE( US_Passwd().getPasswd(), QString( "synthetic-master" ) );
-         QCOMPARE( script.remaining(), 0 );
-         QCOMPARE( notifier->messages.size(), 1 );
       }
 
       void cancelReturnsNothingAndCachesNothing()

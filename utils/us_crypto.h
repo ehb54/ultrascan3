@@ -8,7 +8,7 @@
     
     Encryption uses AES-256-GCM with an explicitly supplied password.
     Decryption also supports legacy AES-128-CBC data. This helper does not
-    retrieve passwords from shared memory or prompt the user.
+    keep passwords or prompt the user.
 */
 class US_UTIL_EXTERN US_Crypto
 {

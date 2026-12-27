@@ -1,0 +1,20 @@
+name: macOS installer
+on:
+  pull_request:
+    paths:
+      - 'pkg/macos/**'
+      - 'admin/cmake/packaging/macos/MacOsPkg.cmake'
+      - 'test/packaging/macos-pkg.sh'
+      - '.github/workflows/macos-pkg.yml'
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test fresh installation and legacy upgrades
+        run: bash test/packaging/macos-pkg.sh --install

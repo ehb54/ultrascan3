@@ -18,8 +18,8 @@ class US_GUI_EXTERN US_Passwd : public US_Widgets
     //! A null destructor. 
     ~US_Passwd() {};
 
-    //!  If it is in global memory, return it.  Otherwise ask the user and
-    //!  save it to global memory.
+    //!  If this program has unlocked it, return it. Otherwise ask the user
+    //!  and keep it for this program.
     //!  \retval password The unecrypted master password.
     QString getPasswd( void );
     QMap < QString, QString > getPasswd_auditTrail( QString, QString, QString );

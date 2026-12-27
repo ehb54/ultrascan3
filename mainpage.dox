@@ -23,7 +23,6 @@
     - \ref US_dmGA_Constraints
     - \ref US_ExtProfile
     - \ref US_GetUrl
-    - \ref US_Global
     - \ref US_Hardware
       - \ref US_AbstractCenterpiece
     - \ref US_HttpPost

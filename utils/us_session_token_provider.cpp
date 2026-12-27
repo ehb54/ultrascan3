@@ -135,14 +135,25 @@ bool US_SessionTokenProvider::signInTo( const QStringList& profile, IUS_Prompt& 
       load( ownerOf( profile ), entry, error );
       sign_in_failed = false;
       // Another program's session, with what this one needs to use it.
-      if ( !entry.isEmpty() && credentials->adoptSessionSecret( profile, entry.secret ) )
+      // On a server without sessions the entry holds the secret and no token.
+      if ( ( !entry.isEmpty() || !entry.secret.isEmpty() ) && credentials->adoptSessionSecret( profile, entry.secret ) )
       {
+         // Remembered, so a sign-out elsewhere is noticed even if this program never connects.
+         if ( entry.isEmpty() )
+         {
+            shared_without_session = true;
+         }
+         else
+         {
+            last_token = entry.token;
+         }
          signed_profile = profile;
          return true;
       }
-      // The session this program used has ended: ask, not sign in unseen.
-      if ( !entry.isEmpty() || !last_token.isEmpty() )
+      // The sign-in this program used has ended: ask, not sign in unseen.
+      if ( !entry.isEmpty() || !last_token.isEmpty() || ( shared_without_session && entry.secret.isEmpty() ) )
       {
+         shared_without_session = false;
          ended( profile, entry.token );
       }
    }
@@ -360,7 +371,13 @@ std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& pr
          using_sessions         = false;
          without_sessions       = owner;
          shared_without_session = true;
-         return credentials->connect( profile );
+         auto db                = credentials->connect( profile );
+         // A sign-in made after the secret changed replaces the entry no other program can use.
+         if ( db->lastErrno() == IUS_DB2::OK && credentials->sessionSecret( profile ) != entry.secret )
+         {
+            share_without_session( profile );
+         }
+         return db;
       }
       store().clear( owner, QString(), error );
    }

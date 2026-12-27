@@ -21,27 +21,7 @@ US_Widgets::US_Widgets( bool set_position, QWidget* w, Qt::WindowFlags f ) : QFr
   // A termination request from the launcher closes this program's windows.
   US_Termination::install();
 
-  global_positioning = false;
-#ifndef Q_OS_WIN
-  // Only placing the window needs the shared record.
-  QString auto_positioning = US_Settings::debug_value("auto_positioning");
-  if ( set_position && auto_positioning.toLower() == "true" )
-  {
-     QPoint                p;
-     const US_GlobalStatus status = US_Global::instance().movePosition( QPoint( 30, 30 ), &p );
-     if ( status.ok() )
-     {
-        global_positioning = true;
-        move( p );
-     }
-     else
-     {
-        qDebug().noquote() << "The system places this window:" << status.message();
-     }
-  }
-#else
   Q_UNUSED( set_position )
-#endif
 
   vlgray = US_GuiSettings::readonlyColor();
 
@@ -49,15 +29,6 @@ US_Widgets::US_Widgets( bool set_position, QWidget* w, Qt::WindowFlags f ) : QFr
 
   QIcon us3_icon = US_Images::getIcon( US_Images::US3_ICON );
   setWindowIcon( us3_icon );
-}
-
-US_Widgets::~US_Widgets()
-{
-   if ( global_positioning )
-   {
-      // Positioning is optional; a failure leaves the next window 30 pixels further on.
-      (void) US_Global::instance().movePosition( QPoint( -30, -30 ) );
-   }
 }
 
 // label

@@ -31,7 +31,7 @@
 #include "us_crypto.h"
 #include "us_defines.h"
 #include "us_db2.h"
-#include "us_global.h"
+#include "us_session.h"
 #include "us_passwd.h"
 #include "us_settings.h"
 
@@ -666,8 +666,10 @@ int main( int argc, char** argv )
    // Master password, as Edit > Preferences stores it
    const QString master = env( "US3_BL_MASTER_PW", "baseline-master" );
    US_Settings::set_UltraScanPW( QCryptographicHash::hash( master.toLatin1(), QCryptographicHash::Sha1 ) );
-   US_Global g;
-   g.setPasswd( master );
+   if ( !US_Session::instance().storeMasterPassword( master ) )
+   {
+      qFatal( "the master password could not be stored" );
+   }
 
    // Default LIMS database entry, as Database Preferences stores it
    const QStringList dbpw  = US_Crypto::encrypt( env( "US3_BL_LIMS_DBPASS" ), master );

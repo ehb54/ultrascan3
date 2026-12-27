@@ -4,7 +4,6 @@
 #include "errmsg.h"
 #include "mysqld_error.h"
 #endif
-#include "us_crypto.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -145,31 +144,6 @@ US_DB2::US_DB2()
 #endif
 }
 
-#ifdef NO_DB
-US_DB2::US_DB2( const QString& ){}
-#else
-US_DB2::US_DB2( const QString& masterPW )
-{
-   caFile = US_Settings::appBaseDir() + QString( "/etc/mysql/ca-cert.pem" );
-
-   connected  = false;
-   result     = NULL;
-   db         = initConnection();
-
-   QString err;
-   if ( ! connect( masterPW, err ) )
-   {
-      db_errno = NOT_CONNECTED;
-      error = "US_DB2 error: could not connect\n" + err;
-      return;
-   }
-
-   db_errno  = OK;
-   error     = "";
-   connected = true;
-}
-#endif
-
 US_DB2::~US_DB2()
 {
 #ifndef NO_DB
@@ -289,8 +263,9 @@ bool US_DB2::test_secure_connection(
 
    if ( db_errno != OK )
    {
-      error = mysql_error( db );
-      err   = error;
+      // query() has set error to the reason; the refused session is closed
+      resetConnection( db );
+      err = error;
       return false;
    }
    
@@ -300,40 +275,7 @@ bool US_DB2::test_secure_connection(
 }
 #endif
 
-#ifdef NO_DB
-bool US_DB2::connect( const QString&, QString& ){ return false; }
-#else
-bool US_DB2::connect( const QString& masterPW, QString& err )
-{
-   if ( connected ) return true;
-
-   QStringList defaultDB = US_Settings::defaultDB();
-   if ( defaultDB.size() < 6 )
-   {
-       db_errno = NOT_CONNECTED;
-       error = "US_DB2 error: DB not configured";
-       err = error;
-       return false;
-   }
-
-   // Without the master password the stored passwords cannot be decrypted,
-   // and an empty login would only be refused by the server -- or, for an
-   // account that authenticates through PAM, be asked for again on the
-   // terminal, which a headless run never answers.
-   if ( masterPW.isEmpty() )
-   {
-      db_errno = NOT_CONNECTED;
-      error    = QObject::tr( "US_DB2 error: the master password was not entered" );
-      err      = error;
-      return false;
-   }
-
-   const QString password = US_Crypto::decrypt( defaultDB.at( 4 ), masterPW, defaultDB.at( 5 ) );
-   const QString own      = US_Crypto::decrypt( defaultDB.at( 7 ), masterPW, defaultDB.at( 8 ) );
-
-   return connectProfile( defaultDB, password, own, err );
-}
-
+#ifndef NO_DB
 bool US_DB2::connectProfile( const QStringList& profile,
                              const QString&     databasePassword,
                              const QString&     personPassword,
@@ -389,13 +331,12 @@ bool US_DB2::loginRejected() const
 }
 
 #ifdef NO_DB
-bool US_DB2::connect( const QString&, const QString&, const QString&,
-                      const QString&, QString& ){ return false; }
+bool US_DB2::connect( const QString&, const QString&, const QString&, const QString&, QString& )
+{
+   return false;
+}
 #else
-bool US_DB2::connect( 
-        const QString& host,  const QString& dbname, 
-        const QString& user,  const QString& password, 
-        QString& err )
+bool US_DB2::connect( const QString& host, const QString& dbname, const QString& user, const QString& password, QString& err )
 {
    connectionError = 0;
    if ( connected )
@@ -1566,7 +1507,10 @@ int US_DB2::readBlobFromDB( const QString& filename,
       }
       return db_errno;
    }
-   db_errno = atoi( row[ 0 ] );
+   db_errno         = atoi( row[0] );
+   const int status = db_errno;
+   // The call ran, so the text of an earlier failure no longer applies
+   error.clear();
 
    mysql_free_result( result );
    result = NULL;
@@ -1582,14 +1526,15 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
-   if ( next == 0 && ( result = mysql_store_result( db ) ) != nullptr && ( row = mysql_fetch_row( result ) ) == nullptr )
+   if ( next == 0 )
    {
-      mysql_free_result( result );
-      result = nullptr;
-      if ( db_errno == OK )
+      result = mysql_store_result( db );
+      row    = result ? mysql_fetch_row( result ) : nullptr;
+      if ( result && !row )
       {
-         error    = QString( "readBlob: " ) + procedure + " returned no data";
-         db_errno = NOROWS;
+         // An empty data set holds nothing to convert
+         mysql_free_result( result );
+         result = nullptr;
       }
    }
 
@@ -1631,6 +1576,23 @@ int US_DB2::readBlobFromDB( const QString& filename,
          error = transactionLostText;
       }
       return db_errno;
+   }
+
+   if ( status != OK )
+   {
+      // A refusing procedure sends only its status and records the reason
+      rawQuery( "SELECT last_error()" );
+      if ( this->next() )
+      {
+         error = value( 0 ).toString();
+      }
+      drainResults();
+      db_errno = status;
+   }
+   else if ( db_errno == OK && !have_data )
+   {
+      error    = QString( "readBlob: " ) + procedure + " returned no data";
+      db_errno = NOROWS;
    }
 
    if ( have_data )
