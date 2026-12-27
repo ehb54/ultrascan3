@@ -14,7 +14,7 @@
 
 namespace
 {
-// The old code writes its results into line edits or a string.
+// The old code writes its results into line edits.
 struct TextSink
 {
       QString text;
