@@ -40,6 +40,7 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
       bool                     signIn( IUS_Prompt& prompt ) override;
       bool                     signInTo( const QStringList& profile, IUS_Prompt& prompt ) override;
       bool                     signOut() override;
+      QString                  signInProblem() override;
       std::unique_ptr<IUS_DB2> connect( const QStringList& profile ) override;
       QString                  signingLabel() const override;
       US_SigningResult         reconfirm( const QString& reason, const QString& secret, IUS_Prompt& prompt ) override;
@@ -74,6 +75,8 @@ class US_UTIL_EXTERN US_DirectoryProvider : public US_PasswordProvider
 
       bool    profileCredentials( const QStringList& profile, QString& database, QString& person, QString& error ) override;
       QMutex  mutex; //!< Guards held and problem, released before prompting or connecting.
+      //! Whether the person closed the last password prompt.
+      bool    declined = false;
       QString signedOwner;
       Held    held;
       int     lifetime;

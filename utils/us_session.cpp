@@ -365,7 +365,11 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase( IUS_Prompt* prompt )
    // connection says so instead of asking for a password.
    if ( prompt && profile.size() >= 10 && !security->signInTo( profile, *prompt ) )
    {
-      const QString reason = security->unavailableReason();
+      QString reason = security->unavailableReason();
+      if ( reason.isEmpty() )
+      {
+         reason = security->signInProblem();
+      }
       return US_SecurityRegistry::unavailable( reason.isEmpty() ? QObject::tr( "Sign-in was cancelled or refused." ) : reason )
          ->connect( profile );
    }

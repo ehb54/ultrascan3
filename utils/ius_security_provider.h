@@ -75,10 +75,17 @@ class IUS_SecurityProvider
       // Signing in
 
       //! \brief Get whatever it needs from the person before connecting.
-      //! \return False if they declined or it failed; they have been told.
+      //! \return False if they declined or it failed; signInProblem() says why.
       virtual bool signIn( IUS_Prompt& )
       {
          return true;
+      }
+
+      //! \brief Why the last sign-in failed, to show the person. Empty after
+      //! a success, when they declined, or when the prompt already told them.
+      virtual QString signInProblem()
+      {
+         return {};
       }
 
       //! \brief signIn() for a profile other than the saved one, as when a

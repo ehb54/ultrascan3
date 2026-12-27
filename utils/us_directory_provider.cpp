@@ -89,6 +89,7 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
    {
       QMutexLocker lock( &mutex );
       problem.clear();
+      declined = false;
       if ( profile.size() < 4 )
       {
          return false;
@@ -109,12 +110,14 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
 
    // Few tries: a directory locks an account after repeated wrong passwords.
    QString error;
+   bool    cancelled = false;
    for ( int attempt = 0; attempt < 3; attempt++ )
    {
       QString value;
       if ( !ask->password( profile.value( 0 ), profile.value( 1 ), error, value ) )
       {
-         error = QObject::tr( "Sign-in was cancelled." );
+         error     = QObject::tr( "Sign-in was cancelled." );
+         cancelled = true;
          break;
       }
       // An empty password would make the login prompt on the terminal.
@@ -141,8 +144,15 @@ bool US_DirectoryProvider::signInTo( const QStringList& profile, IUS_Prompt& pro
       }
    }
    QMutexLocker lock( &mutex );
-   problem = error;
+   problem  = error;
+   declined = cancelled;
    return false;
+}
+
+QString US_DirectoryProvider::signInProblem()
+{
+   QMutexLocker lock( &mutex );
+   return declined ? QString() : problem;
 }
 
 bool US_DirectoryProvider::holdsPassword()

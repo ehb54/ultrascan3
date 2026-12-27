@@ -451,6 +451,34 @@ TEST_F( SecurityProviders, ADirectoryPasswordIsForgottenWhenItsTimeIsUp )
    EXPECT_FALSE( directory.holdsPassword() ) << "wiped when found expired, not at the next sign-in";
 }
 
+TEST_F( SecurityProviders, AFailedDirectorySignInSaysWhyUnlessThePersonDeclined )
+{
+   AcceptingDirectory directory;
+   Typing             wrong( { "one", "two", "three", "four" } );
+   EXPECT_FALSE( directory.signInTo( profile, wrong ) );
+   EXPECT_EQ( 3, wrong.passwords ) << "three tries";
+   EXPECT_EQ( "Access denied", directory.signInProblem() );
+
+   Typing declines( {} );
+   EXPECT_FALSE( directory.signInTo( profile, declines ) );
+   EXPECT_TRUE( directory.signInProblem().isEmpty() ) << directory.signInProblem().toStdString();
+
+   Typing right( { "synthetic" } );
+   EXPECT_TRUE( directory.signInTo( profile, right ) );
+   EXPECT_TRUE( directory.signInProblem().isEmpty() );
+}
+
+TEST_F( SecurityProviders, ASignInThatFailsGivesTheConnectionItsReason )
+{
+   US_Settings::set_defaultDB( profile );
+   US_Session::instance().setSecurityProvider( QSharedPointer<AcceptingDirectory>::create() );
+   Typing     wrong( { "one", "two", "three" } );
+   const auto db = US_Session::instance().openDatabase( &wrong );
+   EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+   EXPECT_TRUE( db->lastError().contains( "Access denied" ) ) << db->lastError().toStdString();
+   US_Settings::set_defaultDB( QStringList() );
+}
+
 TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )
 {
    auto directory = QSharedPointer<AcceptingDirectory>::create();
