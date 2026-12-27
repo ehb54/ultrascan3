@@ -1134,6 +1134,81 @@ TEST_F( XpnExportLoadedAucTest, WithoutAWrittenAucFileNoTimeStateIsWritten )
    }
 }
 
+// A connection attempt reads no run, so the loaded files stay what is exported.
+TEST_F( XpnExportLoadedAucTest, AFailedConnectionAfterALoadKeepsTheLoadedTimeState )
+{
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      data.clear();
+      loadOneTriple( runDir() );
+      ASSERT_NO_FATAL_FAILURE( writeTimeState( runDir(), "xpn-run", "every second" ) );
+      ASSERT_FALSE( xpn.connect_data( "127.0.0.1", 1, "nodb", "nouser", "nopw" ) );
+
+      // Only the .auc file is written and counted
+      EXPECT_EQ( exportWith( automated ), 1 );
+
+      EXPECT_EQ( timeStateText( runDir(), "xpn-run", "tmst" ), QByteArray( "every second tmst" ) );
+   }
+}
+
+// A run picked after the load can leave its System Status rows and no scans.
+TEST_F( XpnExportLoadedAucTest, StatusRowsOfAnotherRunDoNotReplaceTheLoadedTimeState )
+{
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      data.clear();
+      loadOneTriple( runDir() );
+      ASSERT_NO_FATAL_FAILURE( writeTimeState( runDir(), "xpn-run", "every second" ) );
+      QVector<US_XpnData::tbSyData>& rows = xpn.*memberOf( SystemStatusTable() );
+      for ( int ii = 0; ii < 30; ii++ )
+      {
+         US_XpnData::tbSyData row;
+         row.runId    = 99;
+         row.exptime  = 100 * ii;
+         row.stageNum = 1;
+         row.tempera  = 4.0;
+         row.speed    = ii == 0 ? 0.0 : 3000.0;
+         row.omgSqT   = 1.0e5 * row.exptime;
+         rows << row;
+      }
+
+      EXPECT_EQ( exportWith( automated ), 1 );
+
+      EXPECT_EQ( timeStateText( runDir(), "xpn-run", "tmst" ), QByteArray( "every second tmst" ) );
+   }
+}
+
+// The folder of files loaded earlier says nothing about a run built later.
+TEST_F( XpnExportLoadedAucTest, ARunBuiltAfterALoadDoesNotTakeTheLoadedTimeState )
+{
+   const QString loaded = caseWorkRoot() + "/source/xpn-run/";
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      data.clear();
+      loadOneTriple( loaded );
+      ASSERT_NO_FATAL_FAILURE( writeTimeState( loaded, "xpn-run", "loaded" ) );
+      absorbanceRows( xpn ).clear();
+      absorbanceRows( xpn ) << absorbanceRow( 2, "A", 280, 1, 1, 300, 45000.0 ) << absorbanceRow( 2, "A", 280, 1, 2, 600, 45000.0 );
+      const QString runID = automated ? "built-auto" : "built";
+      xpn.set_run_values( runID, "RI" );
+      QVector<US_DataIO::RawData> built;
+      ASSERT_EQ( xpn.build_rawData( built ), 1 );
+      bool tmstampOK = false;
+
+      EXPECT_EQ( automated ? xpn.export_auc_auto( built, tmstampOK ) : xpn.export_auc( built ), 3 );
+
+      const QString dir = US_Settings::importDir() + "/" + runID + "/";
+      EXPECT_NE( timeStateText( dir, runID, "tmst" ), QByteArray( "loaded tmst" ) );
+      US_TimeState reader;
+      ASSERT_EQ( reader.open_read_data( dir + runID + ".time_state.tmst" ), 0 );
+      EXPECT_EQ( reader.time_count(), 2 );
+      EXPECT_EQ( reader.close_read_data(), 0 );
+   }
+}
+
 // A System Status reload that returns no rows, as without a database
 // connection, leaves the rows already read in place.
 TEST_F( XpnExportLoadedAucTest, AStatusReloadWithoutRowsKeepsTheRowsAlreadyRead )
