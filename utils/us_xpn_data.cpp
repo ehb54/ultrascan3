@@ -7,6 +7,7 @@
 #include "us_time_state.h"
 #include "us_simparms.h"
 
+#include <QFileInfo>
 #include <QRegularExpression>
 
 // Hold data read in and selected from a raw XPN data directory
@@ -1928,6 +1929,7 @@ DbgLv(1) << "XpDa:LdMw: cur_dir" << cur_dir;
    trnodes.clear(); // The nodes of a database run do not describe loaded files
    tSydata.clear(); // Nor do its System Status rows and time offset
    etimoff = 0;
+   ntscan  = 0;
    fnames     .clear();
 
    for ( int trx = 0; trx < nfile; trx++ )
@@ -1935,6 +1937,7 @@ DbgLv(1) << "XpDa:LdMw: cur_dir" << cur_dir;
       US_DataIO::RawData* rdata = &allData[ trx ];
 
       nscan            = rdata->scanCount();
+      ntscan += nscan;
       mnscan           = qMin( mnscan, nscan );
       mxscan           = qMax( mxscan, nscan );
       int     icell    = rdata->cell;
@@ -2042,6 +2045,7 @@ void US_XpnData::clear()
    tWsdata    .clear();
    tSydata.clear();
    etimoff = 0;
+   ntscan  = 0;
 
    fpaths     .clear();
    fnames     .clear();
@@ -2546,6 +2550,18 @@ QStringList US_XpnData::export_names( const QVector<US_DataIO::RawData>& allData
    return names;
 }
 
+// Read the System Status rows of a run again
+void US_XpnData::reload_status( const int idRun )
+{
+   const QVector<tbSyData> rows = tSydata;
+   tSydata.clear();
+   scan_xpndata( idRun, 'S' );
+   if ( tSydata.isEmpty() )
+   {
+      tSydata = rows; // A failed read does not drop the rows already read
+   }
+}
+
 // Keep the time state that loaded data came with
 int US_XpnData::keep_time_state( const QString& tspath ) const
 {
@@ -2555,14 +2571,20 @@ int US_XpnData::keep_time_state( const QString& tspath ) const
    {
       return -1;
    }
-   if ( QFile::exists( tspath ) )
+   const QString loaded = cur_dir + cur_dir.section( "/", -2, -2 ).simplified() + ".time_state.tmst";
+   if ( !QFile::exists( loaded ) )
    {
-      return 0;
+      return -1;
+   }
+   if ( QFileInfo( loaded ) == QFileInfo( tspath ) )
+   {
+      return 0; // Exported into the directory the data were loaded from
    }
 
-   // Under a new run ID, the time state is copied from the loaded directory
-   const QString loaded = cur_dir + cur_dir.section( "/", -2, -2 ).simplified() + ".time_state.tmst";
-   if ( !QFile::exists( loaded ) || !QFile::copy( loaded, tspath ) )
+   // Elsewhere the time state is copied from the loaded directory; one that
+   // is already there describes another run
+   QFile::remove( tspath );
+   if ( !QFile::copy( loaded, tspath ) )
    {
       return -1;
    }
@@ -2618,6 +2640,12 @@ int US_XpnData::export_auc( QVector< US_DataIO::RawData >& allData )
       QString             fname     = names[ii];
       QString fpath     = cur_dir + fname;
 
+      if ( names.indexOf( fname ) < ii )
+      { // Another dataset was already written under this name
+         exp_errors << tr( "%1: more than one dataset has this file name" ).arg( fname );
+         continue;
+      }
+
       int wstat         = US_DataIO::writeRawData( fpath, *rdata );
 
       if ( wstat != US_DataIO::OK )
@@ -2640,6 +2668,14 @@ int US_XpnData::export_auc( QVector< US_DataIO::RawData >& allData )
       }
 DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
  << "kscans" << kscans << "mxscans" << mxscans << "iiuse" << iiuse;
+   }
+
+   // A time state kept or copied for loaded data needs none of the work below
+   const QString tspath = cur_dir + runID + ".time_state.tmst";
+   const int     nkept  = keep_time_state( tspath );
+   if ( nkept >= 0 )
+   {
+      return nfiles + nkept;
    }
 
    // Create a speed step vector
@@ -2678,8 +2714,7 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
          << "F4"          << "I2"       << "I2";
 
    US_TimeState tsobj;
-   tsobj.setTimeStateType(US_TimeState::TIMESTATE_TYPE::ORIGINAL);
-   QString tspath    = cur_dir + runID + ".time_state.tmst";
+   tsobj.setTimeStateType( US_TimeState::TIMESTATE_TYPE::ORIGINAL );
    int ntimes        = scans.count();
    int ntssda        = tSydata.count();
    double e_utime    = ( ntimes > 0 ) ? scans[ ntimes - 1 ].seconds : 0.0;
@@ -2693,8 +2728,7 @@ DbgLv(1) << "expA:   ntimes ntssda" << ntimes << ntssda
 if ( e_utime > e_stime && ntssda > 0 )
 {
    int idRun = tSydata[0].runId;
-   tSydata.clear();
-   scan_xpndata( idRun, 'S' );
+   reload_status( idRun );
    ntssda  = tSydata.count();
    e_stime = ntssda > 0 ? tSydata[ntssda - 1].exptime : 0.0;
    DbgLv( 1 ) << "expA:    UPDATED ntssda" << ntssda << "e_stime" << e_stime << "idRun" << idRun;
@@ -2795,12 +2829,6 @@ if ( ntimes > 0 && ntssda > 0 )
    DbgLv( 1 ) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
 }
 //*DEBUG*
-
-const int nkept = keep_time_state( tspath );
-if ( nkept >= 0 )
-{
-   return nfiles + nkept;
-}
 
    tsobj.open_write_data( tspath );      // Initialize TMST creation
 
@@ -3045,6 +3073,12 @@ int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& t
       QString             fname     = names[ii];
       QString fpath     = cur_dir + fname;
 
+      if ( names.indexOf( fname ) < ii )
+      { // Another dataset was already written under this name
+         exp_errors << tr( "%1: more than one dataset has this file name" ).arg( fname );
+         continue;
+      }
+
       int wstat         = US_DataIO::writeRawData( fpath, *rdata );
 
       if ( wstat != US_DataIO::OK )
@@ -3067,6 +3101,14 @@ int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& t
       }
 DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
  << "kscans" << kscans << "mxscans" << mxscans << "iiuse" << iiuse;
+   }
+
+   // A time state kept or copied for loaded data needs none of the work below
+   const QString tspath = cur_dir + runID + ".time_state.tmst";
+   const int     nkept  = keep_time_state( tspath );
+   if ( nkept >= 0 )
+   {
+      return nfiles + nkept;
    }
 
    // Create a speed step vector
@@ -3106,8 +3148,7 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
          << "F4"          << "I2"       << "I2";
 
    US_TimeState tsobj;
-   tsobj.setTimeStateType(US_TimeState::TIMESTATE_TYPE::ORIGINAL);
-   QString tspath    = cur_dir + runID + ".time_state.tmst";
+   tsobj.setTimeStateType( US_TimeState::TIMESTATE_TYPE::ORIGINAL );
    int ntimes        = scans.count();
    int ntssda        = tSydata.count();
    double e_utime    = ntimes > 0 ? scans[ ntimes - 1 ].seconds : 0.0;
@@ -3121,8 +3162,7 @@ DbgLv(1) << "expA:   ntimes ntssda" << ntimes << ntssda
 if ( e_utime > e_stime && ntssda > 0 )
 {
    int idRun = tSydata[0].runId;
-   tSydata.clear();
-   scan_xpndata( idRun, 'S' );
+   reload_status( idRun );
    ntssda  = tSydata.count();
    e_stime = ntssda > 0 ? tSydata[ntssda - 1].exptime : 0.0;
    DbgLv( 1 ) << "expA:    UPDATED ntssda" << ntssda << "e_stime" << e_stime << "idRun" << idRun;
@@ -3223,12 +3263,6 @@ if ( ntimes > 0 && ntssda > 0 )
    DbgLv( 1 ) << "expA:DLT:TMS:   stddev" << sigma_t << "correlation" << corre_t;
 }
 //*DEBUG*
-
-const int nkept = keep_time_state( tspath );
-if ( nkept >= 0 )
-{
-   return nfiles + nkept;
-}
 
    tsobj.open_write_data( tspath );      // Initialize TMST creation
 
@@ -4115,8 +4149,7 @@ DbgLv(1) << "XpDa:Det: sdknt ssknt" << sdknt << ssknt
  << "  e_dtime e_stime" << e_dtime << e_stime;
    if ( e_stime < e_dtime )
    {  // For System Status last time less than last data time, rescan SysStat
-      tSydata.clear();
-      scan_xpndata( runID, 'S' );
+      reload_status( runID );
       ssknt          = tSydata.count();
       e_stime        = ssknt > 0 ? tSydata[ ssknt - 1 ].exptime : 0.0;
 DbgLv(1) << "XpDa:Det:  UPD ssknt e_stime" << ssknt << e_stime;

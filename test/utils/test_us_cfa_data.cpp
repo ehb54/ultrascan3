@@ -68,6 +68,7 @@ struct CfaSpec
       double                 magnif     = 0.125;
       double                 coef[4]    = { 5.0, 2.0, 0.0, 0.0 };
       bool                   instrument = true;
+      bool                   absAngles  = true; // AbsMeta and Angles rows
       std::vector<ScanRow>   scans;
       std::vector<SpeedRow>  speeds;
       std::vector<DioRow>    dios;
@@ -157,8 +158,11 @@ void writeCfaDb( const QString& path, const CfaSpec& spec )
             " Description TEXT, UnitsString TEXT)" );
       exec( q, "CREATE TABLE Scans (ID INTEGER PRIMARY KEY, ScanID INTEGER, Intensity REAL, Std REAL)" );
 
-      exec( q, "INSERT INTO AbsMeta VALUES (1, 1, 2, 1, 3)" );
-      exec( q, "INSERT INTO Angles VALUES (1, 1, 0, 0.5, 0.25, 0.125)" );
+      if ( spec.absAngles )
+      {
+         exec( q, "INSERT INTO AbsMeta VALUES (1, 1, 2, 1, 3)" );
+         exec( q, "INSERT INTO Angles VALUES (1, 1, 0, 0.5, 0.25, 0.125)" );
+      }
       if ( spec.instrument )
       {
          exec( q,
@@ -604,6 +608,47 @@ TEST_F( US_CfaDataTest, BuildSkipsScanNumbersATripleDoesNotHave )
    EXPECT_EQ( cfa->countOf( "scan" ), 2 );
 }
 
+// A scan number missing before a speed change leaves the triple fewer scans
+// than scan numbers; each scan it has keeps the speed of its own step.
+TEST_F( US_CfaDataTest, BuildGivesEachSpeedStepItsOwnSpeedWhenATripleMissesAScanNumber )
+{
+   CfaSpec   spec;
+   const int setSpeeds[4] = { 20000, 20000, 40000, 40000 };
+   int       scanId       = 0;
+   for ( int scanNumber = 1; scanNumber <= 4; scanNumber++ )
+   {
+      for ( const int wavelength : { 280, 350 } )
+      {
+         if ( wavelength == 350 && scanNumber == 2 )
+         {
+            continue; // 350 nm has no scan 2, in the first speed step
+         }
+         scanId++;
+         spec.scans.push_back( { scanId, 1, 0, wavelength, scanNumber, 1, readingsOf( scanId ) } );
+         const int setSpeed = setSpeeds[scanNumber - 1];
+         spec.speeds.push_back( { scanId, setSpeed - 5, setSpeed, 20, 0.5, 10.0 * scanId, 1.0 * scanId } );
+      }
+   }
+   QString dir = makeRun( "RUN7", spec );
+   ASSERT_TRUE( cfa->import_data( dir, 1 ) );
+
+   QVector<US_DataIO::RawData> allData;
+   ASSERT_EQ( cfa->build_rawData( allData ), 2 );
+   ASSERT_EQ( allData[0].scanCount(), 4 );
+   ASSERT_EQ( allData[1].scanCount(), 3 );
+   const double missing[3] = { 20000.0, 40000.0, 40000.0 };
+   for ( int sx = 0; sx < 3; sx++ )
+   {
+      SCOPED_TRACE( sx );
+      EXPECT_EQ( allData[1].scanData[sx].rpm, missing[sx] );
+   }
+   for ( int sx = 0; sx < 4; sx++ )
+   {
+      SCOPED_TRACE( sx );
+      EXPECT_EQ( allData[0].scanData[sx].rpm, double( setSpeeds[sx] ) );
+   }
+}
+
 // -----------------------------------------------------------------------------
 // Export
 // -----------------------------------------------------------------------------
@@ -846,6 +891,19 @@ TEST_F( US_CfaDataTest, ExportAfterLoadingAucFilesWritesNothing )
    EXPECT_TRUE( QDir( dir ).entryList( QDir::Files ).isEmpty() );
 }
 
+// Loaded .auc data replaces an import's summaries but not its tables, so
+// there is no raw run left to build.
+TEST_F( US_CfaDataTest, BuildAfterLoadingAucFilesBuildsNothing )
+{
+   QVector<US_DataIO::RawData> built;
+   ASSERT_NO_FATAL_FAILURE( importStandard( built ) );
+   QVector<US_DataIO::RawData> loaded = { aucTriple( 1, 'A', 280.0, 1, "First" ) };
+   ASSERT_TRUE( cfa->load_auc( loaded, QStringList( caseWorkRoot() + "/LOADED/LOADED.RI.1.A.280.auc" ) ) );
+
+   EXPECT_EQ( cfa->build_rawData( built ), 0 );
+   EXPECT_TRUE( built.isEmpty() );
+}
+
 // -----------------------------------------------------------------------------
 // Lookups and details
 // -----------------------------------------------------------------------------
@@ -876,6 +934,39 @@ TEST_F( US_CfaDataTest, RunDetailsWithoutDioMetaReportACountOfZero )
    EXPECT_TRUE( details.contains( "  Table Name:  'DIOMeta'\n    Count:                    0\n"
                                   "  Table Name:  'Angles'\n" ) )
       << details.toStdString();
+}
+
+// Samples, AbsMeta and Angles rows are not needed to import a file either.
+TEST_F( US_CfaDataTest, RunDetailsWithoutSamplesAbsMetaOrAnglesReportCountsOfZero )
+{
+   CfaSpec spec   = standardSpec();
+   spec.absAngles = false;
+   spec.samples.clear();
+   QString dir = makeRun( "RUN7", spec );
+   ASSERT_TRUE( cfa->import_data( dir, 1 ) );
+
+   const QString details = cfa->runDetails();
+   EXPECT_TRUE( details.contains( "  Table Name:  'AbsMeta'\n    Count:                    0\n"
+                                  "  Table Name:  'ScanMeta'\n" ) )
+      << details.toStdString();
+   EXPECT_TRUE( details.contains( "  Table Name:  'Angles'\n    Count:                    0\n"
+                                  "  Table Name:  'Instrument'\n" ) )
+      << details.toStdString();
+   EXPECT_TRUE( details.contains( "  Table Name:  'Samples'\n    Count:                    0\n"
+                                  "  Table Name:  'Scans'\n" ) )
+      << details.toStdString();
+}
+
+// A failed import leaves no table rows to describe.
+TEST_F( US_CfaDataTest, RunDetailsAfterAFailedImportListNoTables )
+{
+   QString dir = makeRun( "RUN7", standardSpec() );
+   ASSERT_FALSE( cfa->import_data( dir, 3 ) );
+
+   const QString details = cfa->runDetails();
+   EXPECT_TRUE( details.contains( " using file \"run.sqlite\" .\n" ) ) << details.toStdString();
+   EXPECT_TRUE( details.contains( "    Triples Count:            0\n" ) ) << details.toStdString();
+   EXPECT_FALSE( details.contains( "Database Tables." ) ) << details.toStdString();
 }
 
 // A refused load leaves a new object without files to name.
