@@ -330,7 +330,7 @@ DbgLv(1) << "BldRawD IN";
 
    allData.clear();
 
-   if ( ntriple < 1 || r_radii.count() < 2 )
+   if ( !is_raw || ntriple < 1 || r_radii.count() < 2 )
    {
       return 0; // Nothing imported to build from
    }
@@ -1446,27 +1446,22 @@ QString US_CfaData::runDetails( void )
    msg += tr( "    Scan Count (max.):        %1\n" ).arg( nscan );
    msg += tr( "    Wavelengths Count:        %1\n" ).arg( nlambda );
 
-   if ( is_raw )
-   {  // Input is raw CFA DB
+   if ( is_raw && ntriple > 0 )
+   { // Input is raw CFA DB; a failed import leaves no rows to describe
       msg += tr( "\nDatabase Tables.\n" );
       msg += tr( "  Table Name:  'AbsMeta'\n" );
       msg += tr( "    Count:                    %1\n" ).arg( kameta );
-      msg += tr( "    First ScanID:             %1\n" )
-                .arg( tametas[   0 ].scanId );
-      msg += tr( "    Last ScanID:              %1\n" )
-                .arg( tametas[ lam ].scanId );
-      msg += tr( "    First DataID:             %1\n" )
-                .arg( tametas[   0 ].dataId );
-      msg += tr( "    Last DataID:              %1\n" )
-                .arg( tametas[ lam ].dataId );
-      msg += tr( "    First BlankID:            %1\n" )
-                .arg( tametas[   0 ].blankId );
-      msg += tr( "    Last BlankID:             %1\n" )
-                .arg( tametas[ lam ].blankId );
-      msg += tr( "    First NoLightID:          %1\n" )
-                .arg( tametas[   0 ].nolightId );
-      msg += tr( "    Last NoLightID:           %1\n" )
-                .arg( tametas[ lam ].nolightId );
+      if ( !tametas.isEmpty() )
+      { // Not every file has AbsMeta rows
+         msg += tr( "    First ScanID:             %1\n" ).arg( tametas[0].scanId );
+         msg += tr( "    Last ScanID:              %1\n" ).arg( tametas[lam].scanId );
+         msg += tr( "    First DataID:             %1\n" ).arg( tametas[0].dataId );
+         msg += tr( "    Last DataID:              %1\n" ).arg( tametas[lam].dataId );
+         msg += tr( "    First BlankID:            %1\n" ).arg( tametas[0].blankId );
+         msg += tr( "    Last BlankID:             %1\n" ).arg( tametas[lam].blankId );
+         msg += tr( "    First NoLightID:          %1\n" ).arg( tametas[0].nolightId );
+         msg += tr( "    Last NoLightID:           %1\n" ).arg( tametas[lam].nolightId );
+      }
       msg += tr( "  Table Name:  'ScanMeta'\n" );
       msg += tr( "    Count:                    %1\n" ).arg( ksmeta );
       msg += tr( "    First ScanID:             %1\n" )
@@ -1556,26 +1551,19 @@ QString US_CfaData::runDetails( void )
       }
       msg += tr( "  Table Name:  'Angles'\n" );
       msg += tr( "    Count:                    %1\n" ).arg( kangle );
-      msg += tr( "    First Cell:               %1\n" )
-                .arg( tangles[   0 ].cell );
-      msg += tr( "    Last Cell:                %1\n" )
-                .arg( tangles[ lan ].cell );
-      msg += tr( "    First Channel:            %1\n" )
-                .arg( tangles[   0 ].channel );
-      msg += tr( "    Last Channel:             %1\n" )
-                .arg( tangles[ lan ].channel );
-      msg += tr( "    First Offset:             %1\n" )
-                .arg( tangles[   0 ].offset );
-      msg += tr( "    Last Offset:              %1\n" )
-                .arg( tangles[ lan ].offset );
-      msg += tr( "    First Delay:              %1\n" )
-                .arg( tangles[   0 ].delay );
-      msg += tr( "    Last Delay:               %1\n" )
-                .arg( tangles[ lan ].delay );
-      msg += tr( "    First Duration:           %1\n" )
-                .arg( tangles[   0 ].duration );
-      msg += tr( "    Last Duration:            %1\n" )
-                .arg( tangles[ lan ].duration );
+      if ( !tangles.isEmpty() )
+      { // Not every file has Angles rows
+         msg += tr( "    First Cell:               %1\n" ).arg( tangles[0].cell );
+         msg += tr( "    Last Cell:                %1\n" ).arg( tangles[lan].cell );
+         msg += tr( "    First Channel:            %1\n" ).arg( tangles[0].channel );
+         msg += tr( "    Last Channel:             %1\n" ).arg( tangles[lan].channel );
+         msg += tr( "    First Offset:             %1\n" ).arg( tangles[0].offset );
+         msg += tr( "    Last Offset:              %1\n" ).arg( tangles[lan].offset );
+         msg += tr( "    First Delay:              %1\n" ).arg( tangles[0].delay );
+         msg += tr( "    Last Delay:               %1\n" ).arg( tangles[lan].delay );
+         msg += tr( "    First Duration:           %1\n" ).arg( tangles[0].duration );
+         msg += tr( "    Last Duration:            %1\n" ).arg( tangles[lan].duration );
+      }
       msg += tr( "  Table Name:  'Instrument'\n" );
       msg += tr( "    Instrument Type:          %1\n" )
                 .arg( tinstrs[   0 ].type );
@@ -1604,26 +1592,19 @@ QString US_CfaData::runDetails( void )
                 .arg( tradius[   0 ].coef4 );
       msg += tr( "  Table Name:  'Samples'\n" );
       msg += tr( "    Count:                    %1\n" ).arg( ksampl );
-      msg += tr( "    First Cell:               %1\n" )
-                .arg( tsampls[   0 ].cell );
-      msg += tr( "    Last Cell:                %1\n" )
-                .arg( tsampls[ lsa ].cell );
-      msg += tr( "    First Channel:            %1\n" )
-                .arg( tsampls[   0 ].channel );
-      msg += tr( "    Last Channel:             %1\n" )
-                .arg( tsampls[ lsa ].channel );
-      msg += tr( "    First Concentration:      %1\n" )
-                .arg( tsampls[   0 ].concen );
-      msg += tr( "    Last Concentration:       %1\n" )
-                .arg( tsampls[ lsa ].concen );
-      msg += tr( "    First Description:        %1\n" )
-                .arg( tsampls[   0 ].descript );
-      msg += tr( "    Last Description:         %1\n" )
-                .arg( tsampls[ lsa ].descript );
-      msg += tr( "    First Units:              %1\n" )
-                .arg( tsampls[   0 ].units );
-      msg += tr( "    Last Units:               %1\n" )
-                .arg( tsampls[ lsa ].units );
+      if ( !tsampls.isEmpty() )
+      { // Not every file has Samples rows
+         msg += tr( "    First Cell:               %1\n" ).arg( tsampls[0].cell );
+         msg += tr( "    Last Cell:                %1\n" ).arg( tsampls[lsa].cell );
+         msg += tr( "    First Channel:            %1\n" ).arg( tsampls[0].channel );
+         msg += tr( "    Last Channel:             %1\n" ).arg( tsampls[lsa].channel );
+         msg += tr( "    First Concentration:      %1\n" ).arg( tsampls[0].concen );
+         msg += tr( "    Last Concentration:       %1\n" ).arg( tsampls[lsa].concen );
+         msg += tr( "    First Description:        %1\n" ).arg( tsampls[0].descript );
+         msg += tr( "    Last Description:         %1\n" ).arg( tsampls[lsa].descript );
+         msg += tr( "    First Units:              %1\n" ).arg( tsampls[0].units );
+         msg += tr( "    Last Units:               %1\n" ).arg( tsampls[lsa].units );
+      }
       msg += tr( "  Table Name:  'Scans'\n" );
       msg += tr( "    First+Last Count:         %1"   ).arg( kscans )
                + "   ( " + tsmetas[ 0 ].triple + " )\n";
@@ -1673,7 +1654,7 @@ QString US_CfaData::runDetails( void )
          msg += tr( "    Last Averaging:           %1\n" )
                    .arg( twvlens[ lwv ].avging );
       }
-   }  // END: input is raw CFA DB
+   } // END: input is raw CFA DB
 
    else if ( !triples.isEmpty() )
    {  // Input is AUC files
