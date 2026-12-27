@@ -15,6 +15,7 @@
 #include "us_license_t.h"
 #include "us_rotor_gui.h"
 #include "us_run_details2.h"
+#include "us_run_events.h"
 #include "us_select_item.h"
 #include "us_sleep.h"
 #include "us_solution_gui.h"
@@ -22,7 +23,6 @@
 #include "us_util.h"
 #include "us_xpn_data.h"
 
-#include <QCollator>
 #include <algorithm>
 #include <memory>
 
@@ -2720,10 +2720,8 @@ QMap <QString, QStringList> US_ExperGuiRotor::build_protocol_for_data_import( QM
   chann_list. removeDuplicates();
   channels_for_dataDisk. removeDuplicates();
 
-  QCollator collator;
-  collator.setNumericMode(true);
-  std::sort(chann_list.begin(), chann_list.end(), collator);
-  std::sort(channels_for_dataDisk.begin(), channels_for_dataDisk.end(), collator);
+  std::sort( chann_list.begin(), chann_list.end(), US_RunEvents::numberedLess );
+  std::sort( channels_for_dataDisk.begin(), channels_for_dataDisk.end(), US_RunEvents::numberedLess );
 
   qDebug() << "List of unique channel numbers -- " << chann_list;
   qDebug() << "List of unique channel names   -- " << chann_to_wvls.keys();
