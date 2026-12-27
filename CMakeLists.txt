@@ -996,6 +996,7 @@ elseif(BUILD_TESTING AND NOT US3_NO_DB)
     add_subdirectory(programs/us_gmp_fitmen)
     add_subdirectory(programs/us_gmp_autoflow)
     add_subdirectory(programs/us_optima_export)
+    add_subdirectory(programs/us_rotor_calc)
 endif()
 
 # Headless GMP acquisition baseline harness (test/acquisition/README.md)

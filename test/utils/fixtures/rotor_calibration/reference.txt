@@ -1,0 +1,280 @@
+== four-cells
+coef 2.9248047668690991e-18 2.5227777777780935e-07 5.3611111111105008e-12
+point 10000 0.003058333333333605 0.0034308456580946305 0.0026858210085725794
+point 20000 0.0071916666666670161 0.0077003565841005867 0.0066829767492334454
+point 30000 0.012391666666667096 0.012860971379599217 0.011922361953734974
+point 40000 0.018669444444444728 0.019122690623430739 0.018216198265458717
+CALIBRATION REPORT FOR ROTOR: Default Rotor
+PERFORMED ON: (date)
+
+Calibration is based on data from run: Cal-run
+
+The following equation was fitted to the measured stretch values for this rotor:
+
+Stretch = 2.92480e-18 + 2.52278e-07 rpm + 5.36111e-12 rpm^2
+
+Below is a listing of the stretching values as a function of speed:
+
+Speed: Stretch (cm): Standard Dev.:
+    0   0.00000e+00   0.00000e+00
+20000   3.05833e-03   3.72512e-04
+30000   7.19167e-03   5.08690e-04
+40000   1.23917e-02   4.69305e-04
+50000   1.86694e-02   4.53246e-04
+
+Based on these stretching factors, the bottom of each cell and channel at rest is estimated to be as follows:
+
+Cell: Channel:     Top:       Bottom:     Length:       Center:
+
+ 1       1      5.81101e+00 7.10304e+00 1.29203e+00 6.45702e+00
+ 1       2      5.81607e+00 7.10307e+00 1.28700e+00 6.45957e+00
+ 2       1      5.82084e+00 7.10511e+00 1.28427e+00 6.46297e+00
+ 2       2      5.82617e+00     N/D         N/D           N/D     
+ 3       1      5.83114e+00 7.10721e+00 1.27607e+00 6.46917e+00
+ 3       2      5.83614e+00 7.10704e+00 1.27090e+00 6.47159e+00
+ 4       1      5.84114e+00 7.10911e+00 1.26797e+00 6.47512e+00
+ 4       2      5.84594e+00 7.10894e+00 1.26300e+00 6.47744e+00
+_______________________________________________________________
+Avgs. for CPs:  5.82356e+00 7.10509e+00 1.28205e+00 6.46407e+00
+
+
+-- end
+== uneven
+coef 1.9245740697771464e-17 6.5690585029724245e-07 -3.84283862767478e-12
+point 3000 0.0017076146189875991 0.0028186389211520067 0.00059659031682319152
+point 6000 0.0038326146189874206 0.0049223393548728763 0.0027428898831019649
+point 15000 0.0095201146189878207 0.010622314124521805 0.0084179151134538364
+point 30000 0.01570761461898728 0.016403585164341424 0.015011644073633135
+point 42000 0.021020114618987444 0.0219700323785855 0.020070196859389388
+CALIBRATION REPORT FOR ROTOR: Default Rotor
+PERFORMED ON: (date)
+
+Calibration is based on data from run: Cal-run
+
+The following equation was fitted to the measured stretch values for this rotor:
+
+Stretch = 1.92457e-17 + 6.56906e-07 rpm + -3.84284e-12 rpm^2
+
+Below is a listing of the stretching values as a function of speed:
+
+Speed: Stretch (cm): Standard Dev.:
+    0   0.00000e+00   0.00000e+00
+ 6000   1.70761e-03   1.11102e-03
+15000   3.83261e-03   1.08972e-03
+30000   9.52011e-03   1.10220e-03
+42000   1.57076e-02   6.95971e-04
+50000   2.10201e-02   9.49918e-04
+
+Based on these stretching factors, the bottom of each cell and channel at rest is estimated to be as follows:
+
+Cell: Channel:     Top:       Bottom:     Length:       Center:
+
+ 1       1      5.80291e+00 7.09474e+00 1.29183e+00 6.44883e+00
+ 2       1      5.81283e+00 7.09658e+00 1.28375e+00 6.45470e+00
+ 3       1      5.82274e+00 7.09899e+00 1.27625e+00 6.46087e+00
+ 4       1      5.83291e+00 7.10108e+00 1.26817e+00 6.46699e+00
+_______________________________________________________________
+Avgs. for CPs:  5.81283e+00 7.09677e+00 1.28394e+00 6.45480e+00
+
+
+-- end
+== two-cells
+coef -1.1615526518588636e-16 6.8857142857142121e-07 -1.5238095238092879e-12
+point 10000 0.0067333333333332301 0.0072307757718039706 0.0062358908948624897
+point 20000 0.013161904761904522 0.013808717986057342 0.012515091537751703
+point 35000 0.022233333333333268 0.022652881194921828 0.021813785471744708
+CALIBRATION REPORT FOR ROTOR: Default Rotor
+PERFORMED ON: (date)
+
+Calibration is based on data from run: Cal-run
+
+The following equation was fitted to the measured stretch values for this rotor:
+
+Stretch = -1.16155e-16 + 6.88571e-07 rpm + -1.52381e-12 rpm^2
+
+Below is a listing of the stretching values as a function of speed:
+
+Speed: Stretch (cm): Standard Dev.:
+    0   0.00000e+00   0.00000e+00
+20000   6.73333e-03   4.97442e-04
+35000   1.31619e-02   6.46813e-04
+50000   2.22333e-02   4.19548e-04
+
+Based on these stretching factors, the bottom of each cell and channel at rest is estimated to be as follows:
+
+Cell: Channel:     Top:       Bottom:     Length:       Center:
+
+ 1       1      5.79986e+00 7.09174e+00 1.29187e+00 6.44580e+00
+ 1       2      5.80436e+00 7.09168e+00 1.28731e+00 6.44802e+00
+ 2       1      5.80936e+00 7.09368e+00 1.28431e+00 6.45152e+00
+ 2       2      5.81468e+00     N/D         N/D           N/D     
+_______________________________________________________________
+Avgs. for CPs:  nan nan nan nan
+
+
+-- end
+== clean
+coef 1.0881543810986023e-16 2.7999999999997387e-07 5.0000000000004739e-12
+point 10000 0.0033999999999998688 0.0034000000000001624 0.0033999999999995752
+point 20000 0.0073999999999997618 0.007400000000000146 0.0073999999999993776
+point 30000 0.012899999999999821 0.012900000000000409 0.012899999999999233
+point 40000 0.019399999999999772 0.019400000000000157 0.019399999999999386
+point 50000 0.0264 0.026400000000000881 0.026399999999999119
+CALIBRATION REPORT FOR ROTOR: Default Rotor
+PERFORMED ON: (date)
+
+Calibration is based on data from run: Cal-run
+
+The following equation was fitted to the measured stretch values for this rotor:
+
+Stretch = 1.08815e-16 + 2.80000e-07 rpm + 5.00000e-12 rpm^2
+
+Below is a listing of the stretching values as a function of speed:
+
+Speed: Stretch (cm): Standard Dev.:
+    0   0.00000e+00   0.00000e+00
+20000   3.40000e-03   2.93737e-16
+30000   7.40000e-03   3.84593e-16
+40000   1.29000e-02   5.87475e-16
+50000   1.94000e-02   3.84593e-16
+60000   2.64000e-02   8.81212e-16
+
+Based on these stretching factors, the bottom of each cell and channel at rest is estimated to be as follows:
+
+Cell: Channel:     Top:       Bottom:     Length:       Center:
+
+ 1       1      5.81252e+00 7.10452e+00 1.29200e+00 6.45852e+00
+ 2       1      5.82252e+00 7.10652e+00 1.28400e+00 6.46452e+00
+ 3       1      5.83252e+00 7.10852e+00 1.27600e+00 6.47052e+00
+ 4       1      5.84252e+00 7.11052e+00 1.26800e+00 6.47652e+00
+_______________________________________________________________
+Avgs. for CPs:  5.82252e+00 7.10652e+00 1.28400e+00 6.46452e+00
+
+
+-- end
+== mask
+coef -2.9157846457996109e-17 1.1370651645966504e-07 5.8425099713109488e-12
+point 10000 0.001719677443385601 0.001719677443385601 0.001719677443385601
+point 20000 0.004585062058770302 0.005202646268744858 0.003967477848795746
+point 30000 0.0087094916133834514 0.009690501722901446 0.007728481503865456
+point 40000 0.013948985913348484 0.014664372579617148 0.013233599247079821
+point 50000 0.020178553340790828 0.021067451311927533 0.019289655369654123
+point 60000 0.027903438825780467 0.028701232817902381 0.027105644833658554
+CALIBRATION REPORT FOR ROTOR: Default Rotor
+PERFORMED ON: (date)
+
+Calibration is based on data from run: Cal-run at 260 nm
+
+The following equation was fitted to the measured stretch values for this rotor:
+
+Stretch = -2.91578e-17 + 1.13707e-07 rpm + 5.84251e-12 rpm^2
+
+Below is a listing of the edge positions at rest for the 7 calibration channels (in cm):
+
+Edge: Position: Std. Dev.: Predicted: Difference:
+  1   5.93836   1.17928e-02   5.930    -8.35693e-03
+  2   6.02836   1.16150e-02   6.020    -8.35693e-03
+  3   6.10840   1.14974e-02   6.100    -8.39859e-03
+  4   6.23836   1.19695e-02   6.230    -8.35693e-03
+  5   6.31832   1.19111e-02   6.310    -8.31526e-03
+  6   6.41844   1.17310e-02   6.410    -8.44026e-03
+  7   6.55819   1.17377e-02   6.550    -8.19026e-03
+  8   6.65848   1.17902e-02   6.650    -8.48193e-03
+  9   6.73836   1.23158e-02   6.730    -8.35693e-03
+ 10   6.86911   1.17828e-02   6.860    -9.10693e-03
+ 11   6.94798   1.20498e-02   6.940    -7.98193e-03
+ 12   7.07844   1.15559e-02   7.070    -8.44026e-03
+ 13   7.15832   1.16442e-02   7.150    -8.31526e-03
+
+
+Below is a listing of the stretching values as a function of speed:
+
+Speed: Stretch (cm): Standard Dev.:
+    0   0.00000e+00   0.00000e+00
+10000   1.71968e-03   0.00000e+00
+20000   4.58506e-03   3.08792e-04
+30000   8.70949e-03   4.90505e-04
+40000   1.39490e-02   3.57693e-04
+50000   2.01786e-02   4.44449e-04
+60000   2.79034e-02   3.98897e-04
+
+-- end
+== mask-min
+coef -3.8705111308067306e-16 1.3030339532547093e-07 5.6377261404835676e-12
+point 20000 0.0048646182111410103 0.0048646182111410103 0.0048646182111410103
+point 30000 0.0089800028265255311 0.0098616170220460504 0.0080983886310050119
+point 40000 0.01422089622618113 0.015394940418961035 0.013046852033401224
+point 50000 0.020628006225970191 0.02152495039628282 0.019731062055657562
+point 60000 0.028106690839626497 0.028977990741058036 0.027235390938194957
+CALIBRATION REPORT FOR ROTOR: Default Rotor
+PERFORMED ON: (date)
+
+Calibration is based on data from run: Cal-run at 260 nm
+
+The following equation was fitted to the measured stretch values for this rotor:
+
+Stretch = -3.87051e-16 + 1.30303e-07 rpm + 5.63773e-12 rpm^2
+
+Below is a listing of the edge positions at rest for the 7 calibration channels (in cm):
+
+Edge: Position: Std. Dev.: Predicted: Difference:
+  1   5.93913   1.20341e-02   5.930    -9.12550e-03
+  2   6.02933   1.14577e-02   6.020    -9.32550e-03
+  3   6.10928   1.16116e-02   6.100    -9.27550e-03
+  4   6.23923   1.17653e-02   6.230    -9.22550e-03
+  5   6.31918   1.19993e-02   6.310    -9.17550e-03
+  6   6.41938   1.16340e-02   6.410    -9.37550e-03
+  7   6.55933   1.16692e-02   6.550    -9.32550e-03
+  8   6.65933   1.20770e-02   6.650    -9.32550e-03
+  9   6.73948   1.23526e-02   6.730    -9.47550e-03
+ 10   6.87028   1.18002e-02   6.860    -1.02755e-02
+ 11   6.94908   1.23716e-02   6.940    -9.07550e-03
+ 12   7.07933   1.16766e-02   7.070    -9.32550e-03
+ 13   7.15928   1.16159e-02   7.150    -9.27550e-03
+
+
+Below is a listing of the stretching values as a function of speed:
+
+Speed: Stretch (cm): Standard Dev.:
+    0   0.00000e+00   0.00000e+00
+20000   4.86462e-03   0.00000e+00
+30000   8.98000e-03   4.40807e-04
+40000   1.42209e-02   5.87022e-04
+50000   2.06280e-02   4.48472e-04
+60000   2.81067e-02   4.35650e-04
+
+-- end
+== mask-few
+coef 8.2733943123063786e-19 1.3771941547544596e-07 5.373962873847709e-12
+point 10000 0.001990061196366375 0.001990061196366375 0.001990061196366375
+point 20000 0.0046775611963665508 0.0057455616645311269 0.0036095607282019748
+point 30000 0.0091945613134077828 0.0098609023797291365 0.008528220247086429
+point 40000 0.014031646462947016 0.014657080340125462 0.01340621258576857
+CALIBRATION REPORT FOR ROTOR: Default Rotor
+PERFORMED ON: (date)
+
+Calibration is based on data from run: Cal-run at 260 nm
+
+The following equation was fitted to the measured stretch values for this rotor:
+
+Stretch = 8.27339e-19 + 1.37719e-07 rpm + 5.37396e-12 rpm^2
+
+Below is a listing of the edge positions at rest for the 7 calibration channels (in cm):
+
+Edge: Position: Std. Dev.: Predicted: Difference:
+  1   5.93021   4.01012e-04   5.930    -2.14042e-04
+  2   6.01996   3.82484e-04   6.020    3.59575e-05
+  3   6.09978   4.27577e-04   6.100    2.23458e-04
+  4   6.22990   5.32350e-04   6.230    9.84575e-05
+
+
+Below is a listing of the stretching values as a function of speed:
+
+Speed: Stretch (cm): Standard Dev.:
+    0   0.00000e+00   0.00000e+00
+10000   1.99006e-03   0.00000e+00
+20000   4.67756e-03   5.34000e-04
+30000   9.19456e-03   3.33171e-04
+40000   1.40316e-02   3.12717e-04
+
+-- end
