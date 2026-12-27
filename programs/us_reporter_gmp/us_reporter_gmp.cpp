@@ -7201,7 +7201,7 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 	;
 
       //Parse Json
-      QMap< QString, QMap < QString, QString > > status_map = parse_autoflowStatus_json( json_str, im.key() );
+      QMap<QString, QMap<QString, QString>> status_map = parse_autoflowStatus_json( json_str, im.key() );
 
       html_assembled += tr( "<table style=\"margin-left:10px\">"
                             "<caption align=left> <b><i>Performed by: </i></b> </caption>"
@@ -7421,12 +7421,9 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
                                 "</tr>" )
                                .arg( US_RunEvents::html( dtype_opt_dropped_triples[i] ) );
        }
-	  
-	  html_assembled += tr(
-			       "</table>"
-			       );
-			       
-	}
+
+       html_assembled += tr( "</table>" );
+   }
 
       //Add comments for Dropped triples|channels|select channels (if any):
       if ( status_map. contains("Dropped") )
@@ -7452,45 +7449,45 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
                                .arg( US_RunEvents::html( dr.value() ) ) //2
              ;
        }
-	  html_assembled += tr( "</table>" );
+       html_assembled += tr( "</table>" );
 
-     // Names of the actually dropped triples / channels (recorded at 3.
-     // IMPORT; the only source for VEL-MWL, where there are no
-     // per-wavelength autoflowReports to build the list above from):
-     if ( status_map.contains( "DroppedItems" ) )
-     {
-        QString                          items_html;
-        QMap<QString, QString>::iterator di;
-        for ( di = status_map["DroppedItems"].begin(); di != status_map["DroppedItems"].end(); ++di )
-        {
-           if ( di.key() == "Triples" )
-           {
-              // skip only if the profile-based list above already contains
-              // every recorded triple
-              QStringList rec        = di.value().split( ",", Qt::SkipEmptyParts );
-              bool        all_listed = !rec.isEmpty();
-              for ( int rr = 0; rr < rec.size(); rr++ )
-              {
-                 if ( !dtype_opt_dropped_triples.contains( rec[rr].trimmed() ) )
-                 {
-                    all_listed = false;
-                 }
-              }
-              if ( all_listed )
-              {
-                 continue;
-              }
-           }
-           items_html += "<tr><td> " + di.key().toHtmlEscaped() +
-                         " dropped: </td>"
-                         "<td style=\"color:red;\"> " +
-                         di.value().toHtmlEscaped() + " </td></tr>";
-        }
-        if ( !items_html.isEmpty() )
-        {
-           html_assembled += "<table style=\"margin-left:25px\">" + items_html + "</table>";
-        }
-     }
+       // Names of the actually dropped triples / channels (recorded at 3.
+       // IMPORT; the only source for VEL-MWL, where there are no
+       // per-wavelength autoflowReports to build the list above from):
+       if ( status_map.contains( "DroppedItems" ) )
+       {
+          QString                          items_html;
+          QMap<QString, QString>::iterator di;
+          for ( di = status_map["DroppedItems"].begin(); di != status_map["DroppedItems"].end(); ++di )
+          {
+             if ( di.key() == "Triples" )
+             {
+                // skip only if the profile-based list above already contains
+                // every recorded triple
+                QStringList rec        = di.value().split( ",", Qt::SkipEmptyParts );
+                bool        all_listed = !rec.isEmpty();
+                for ( int rr = 0; rr < rec.size(); rr++ )
+                {
+                   if ( !dtype_opt_dropped_triples.contains( rec[rr].trimmed() ) )
+                   {
+                      all_listed = false;
+                   }
+                }
+                if ( all_listed )
+                {
+                   continue;
+                }
+             }
+             items_html += "<tr><td> " + di.key().toHtmlEscaped() +
+                           " dropped: </td>"
+                           "<td style=\"color:red;\"> " +
+                           di.value().toHtmlEscaped() + " </td></tr>";
+          }
+          if ( !items_html.isEmpty() )
+          {
+             html_assembled += "<table style=\"margin-left:25px\">" + items_html + "</table>";
+          }
+       }
    }
 
       //Add list of scan-count mismatches (ScanDifference) found by check_scans() (if any):
@@ -7513,8 +7510,8 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
                                .arg( US_RunEvents::html( sd.value() ) );
        }
 
-	  html_assembled += tr( "</table>" );
-	}
+       html_assembled += tr( "</table>" );
+   }
     }
    
   html_assembled += tr("<hr>");
@@ -8115,30 +8112,27 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
 
   if ( !cAP2.job3auto ) // interactive FITMEN (manual)
     {
-      
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Meniscus Position Determination from FITMEN_MANUAL stage: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   )
-	;
+       html_assembled +=
+          tr( "<table style=\"margin-left:10px\">"
+              "<caption align=left> <b><i>Meniscus Position Determination from FITMEN_MANUAL stage: </i></b> </caption>"
+              "</table>"
 
-      for ( const US_RunEvents::Event& event : menisci )
-      {
-         html_assembled += tr( "<tr>"
-                               "<td> Channel:  %1, </td>"
-                               "<td>           %2, </td>"
-                               "<td> by:       %3, </td>"
-                               "<td> at:       %4  (UTC)</td>"
-                               "</tr>" )
-                              .arg( US_RunEvents::html( event.subject ) ) //1
-                              .arg( US_RunEvents::html( event.action ) )  //2
-                              .arg( US_RunEvents::html( event.person ) )  //3
-                              .arg( US_RunEvents::html( event.time ) )    //4
-            ;
-      }
+              "<table style=\"margin-left:25px\">" );
+
+       for ( const US_RunEvents::Event& event : menisci )
+       {
+          html_assembled += tr( "<tr>"
+                                "<td> Channel:  %1, </td>"
+                                "<td>           %2, </td>"
+                                "<td> by:       %3, </td>"
+                                "<td> at:       %4  (UTC)</td>"
+                                "</tr>" )
+                               .arg( US_RunEvents::html( event.subject ) ) //1
+                               .arg( US_RunEvents::html( event.action ) )  //2
+                               .arg( US_RunEvents::html( event.person ) )  //3
+                               .arg( US_RunEvents::html( event.time ) )    //4
+             ;
+       }
 
       html_assembled += tr( "</table>" );
     }
@@ -10964,8 +10958,8 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
 	has_int = true;
       if ( !scan3.isEmpty() )
 	has_fluo = true;
-    }  
-  
+   }
+
   html_speed = tr(
     "<h3 align=left>Speed Parameters </h3>"
       "<table>"

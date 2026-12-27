@@ -1504,38 +1504,44 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 	      us_setReadOnly( te_comm1, true );
          te_comm1->setPlainText( t_comment );
 
-         row=0;
-	      genL3 -> addWidget( lb_comm,      row++,   0,  1,  6  );
-	      genL3 -> addWidget( lb_comm1,     row,     1,  1,  2  );
-	      genL3 -> addWidget( te_comm1,     row++,   3,  1,  3  );
-	      
-	      genL31 -> addLayout( genL3);
-	      genL31 -> addStretch();
-	      
-	      //assemble
-	      genL->addLayout( genL11);
-	      genL->addLayout( genL21);
-	      genL->addLayout( genL31);
-	      
-	      //Set GroupBox
-	      QString gBox_name = "Remote Operation: " + dtype_opt;
-	      QGroupBox *groupBox = new QGroupBox ( gBox_name );
-	      QPalette p = groupBox->palette();
-	      p.setColor(QPalette::Dark, Qt::white);
-	      groupBox->setPalette(p);
-	      
-	      groupBox-> setStyleSheet( "QGroupBox { font: bold;  background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #E0E0E0, stop: 1 #FFFFFF); border: 2px solid gray; border-radius: 10px; margin-top: 20px; margin-bottom: 10px; padding-top: 5px; } QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; margin: 0 5px; background-color: black; color: white; padding: 0 3px;}  QGroupBox::indicator { width: 13px; height: 13px; border: 1px solid grey; background-color: rgba(204, 204, 204, 255);} QGroupBox::indicator:hover {background-color: rgba(235, 235, 235, 255);} QLabel {background-color: rgb(105,105,105);}");
-	      
-	      groupBox->setFlat(true);
-	      
-	      groupBox->setLayout(genL);
-	      groupBoxes. push_back( groupBox );
+         row = 0;
+         genL3->addWidget( lb_comm, row++, 0, 1, 6 );
+         genL3->addWidget( lb_comm1, row, 1, 1, 2 );
+         genL3->addWidget( te_comm1, row++, 3, 1, 3 );
 
-	      //assemble html
-	      QString oper_ts = operation_types_live_update_ts[ im.key() ];
-	      assemble_GMP_live_update( status_map, dtype_opt, oper_ts );
-	    }
-	}
+         genL31->addLayout( genL3 );
+         genL31->addStretch();
+
+         //assemble
+         genL->addLayout( genL11 );
+         genL->addLayout( genL21 );
+         genL->addLayout( genL31 );
+
+         //Set GroupBox
+         QString    gBox_name = "Remote Operation: " + dtype_opt;
+         QGroupBox* groupBox  = new QGroupBox( gBox_name );
+         QPalette   p         = groupBox->palette();
+         p.setColor( QPalette::Dark, Qt::white );
+         groupBox->setPalette( p );
+
+         groupBox->setStyleSheet(
+            "QGroupBox { font: bold;  background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #E0E0E0, stop: 1 "
+            "#FFFFFF); border: 2px solid gray; border-radius: 10px; margin-top: 20px; margin-bottom: 10px; padding-top: 5px; } "
+            "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; margin: 0 5px; "
+            "background-color: black; color: white; padding: 0 3px;}  QGroupBox::indicator { width: 13px; height: 13px; border: "
+            "1px solid grey; background-color: rgba(204, 204, 204, 255);} QGroupBox::indicator:hover {background-color: rgba(235, "
+            "235, 235, 255);} QLabel {background-color: rgb(105,105,105);}" );
+
+         groupBox->setFlat( true );
+
+         groupBox->setLayout( genL );
+         groupBoxes.push_back( groupBox );
+
+         //assemble html
+         QString oper_ts = operation_types_live_update_ts[im.key()];
+         assemble_GMP_live_update( status_map, dtype_opt, oper_ts );
+       }
+   }
       html_assembled += tr("<hr>");
     }
   
@@ -1717,243 +1723,245 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 	    "N/A" : status_map[ "Comment when SAVED" ][ "comment_when_saved"];
      te_comm1->setPlainText( t_comment );
 
-     row=0;
-	  genL3 -> addWidget( lb_comm,      row++,   0,  1,  6  );
-	  genL3 -> addWidget( lb_comm1,     row,     1,  1,  2  );
-	  genL3 -> addWidget( te_comm1,     row++,   3,  1,  3  );
-	  
-	  genL31 -> addLayout( genL3);
-	  genL31 -> addStretch();
+     row = 0;
+     genL3->addWidget( lb_comm, row++, 0, 1, 6 );
+     genL3->addWidget( lb_comm1, row, 1, 1, 2 );
+     genL3->addWidget( te_comm1, row++, 3, 1, 3 );
 
-	  //assemble html
-	  QString oper_ts = data_types_import_ts[ im.key() ];
-	  assemble_GMP_import( status_map, dtype_opt, oper_ts );
+     genL31->addLayout( genL3 );
+     genL31->addStretch();
 
-	  //Dropped [if any]
-	  QGridLayout* genL4  = NULL;
-	  QVBoxLayout* genL41 = NULL;
-	  if ( !dtype_opt_dropped_triples. isEmpty() )
-	    {
-	      html_assembled += tr(
-				   "<table style=\"margin-left:10px\">"
-				   "<caption style=\"color:red;\" align=left> <b><i>List of Dropped Triples: </i></b> </caption>"
-				   "</table>"
+     //assemble html
+     QString oper_ts = data_types_import_ts[im.key()];
+     assemble_GMP_import( status_map, dtype_opt, oper_ts );
 
-				   "<table style=\"margin-left:25px\">"
-				   );
-	      
-	      genL4  = new QGridLayout();
-	      genL41 = new QVBoxLayout();
+     //Dropped [if any]
+     QGridLayout* genL4  = NULL;
+     QVBoxLayout* genL41 = NULL;
+     if ( !dtype_opt_dropped_triples.isEmpty() )
+     {
+        html_assembled += tr( "<table style=\"margin-left:10px\">"
+                              "<caption style=\"color:red;\" align=left> <b><i>List of Dropped Triples: </i></b> </caption>"
+                              "</table>"
 
-	      QLabel* lb_drop         = us_label( tr("Dropped Triples:") );
-	      lb_drop->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-	      row=0;
-	      genL4 -> addWidget( lb_drop,      row++,   0,  1,  6  );
+                              "<table style=\"margin-left:25px\">" );
 
-	      QLabel* lb_drop1        = us_label( tr("Triple List:") );
-	      genL4 -> addWidget( lb_drop1,     row,     1,  1,  2  );
+        genL4  = new QGridLayout();
+        genL41 = new QVBoxLayout();
 
-	      QStringList triples_dropped;
-	      for ( int i=0; i < dtype_opt_dropped_triples.size(); ++i )
-		{
-		  triples_dropped << dtype_opt_dropped_triples[ i ];
+        QLabel* lb_drop = us_label( tr( "Dropped Triples:" ) );
+        lb_drop->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+        row = 0;
+        genL4->addWidget( lb_drop, row++, 0, 1, 6 );
 
-        html_assembled += tr( "<tr>"
-                              "<td> Triple Name: </td> <td style=\"color:red;\"> %1 </td> "
-                              "</tr>" )
-                             .arg( US_RunEvents::html( dtype_opt_dropped_triples[i] ) );
-      }
+        QLabel* lb_drop1 = us_label( tr( "Triple List:" ) );
+        genL4->addWidget( lb_drop1, row, 1, 1, 2 );
 
-	      html_assembled += tr(
-				   "</table>"
-				   );
-	      
-	      QTextEdit* te_dropped_tr    = us_textedit();
-	      te_dropped_tr    -> setFixedHeight  ( RowHeight * 2 );
-	      te_dropped_tr    ->setFont( QFont( US_Widgets::fixedFont().family(),
-						 US_GuiSettings::fontSize() - 1) );
-	      us_setReadOnly( te_dropped_tr, true );
-	      
-	      te_dropped_tr -> setText( triples_dropped.join(",\n") );
-	      genL4 -> addWidget( te_dropped_tr,     row++,   3,  1,  3  );
-	      
-	      genL41 -> addLayout( genL4);
-	      genL41 -> addStretch();
-	    }
+        QStringList triples_dropped;
+        for ( int i = 0; i < dtype_opt_dropped_triples.size(); ++i )
+        {
+           triples_dropped << dtype_opt_dropped_triples[i];
 
-	  //Comments for Dropped [if any]
-	  QGridLayout* genL5  = NULL;
-	  QVBoxLayout* genL51 = NULL;
-	  if ( status_map. contains("Dropped") )
-	    {
-	      html_assembled += tr(
-				   "<table style=\"margin-left:10px\">"
-				   "<caption align=left> <b><i>Comments on [triples | channels | select channel] dropped: </i></b> </caption>"
-				   "</table>"
-				   
-				   "<table style=\"margin-left:25px\">"
-				   )
-		;
-	      
-	      genL5  = new QGridLayout();
-	      genL51 = new QVBoxLayout();
+           html_assembled += tr( "<tr>"
+                                 "<td> Triple Name: </td> <td style=\"color:red;\"> %1 </td> "
+                                 "</tr>" )
+                                .arg( US_RunEvents::html( dtype_opt_dropped_triples[i] ) );
+        }
 
-	      QLabel* lb_drop_c         = us_label( tr("Comments [Dropped Triple(s) | Channel(s)]:") );
-	      lb_drop_c->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-	      row=0;
-	      genL5 -> addWidget( lb_drop_c,      row++,   0,  1,  6  );
+        html_assembled += tr( "</table>" );
 
-	      QLabel* lb_drop_c1        = us_label( tr("Comment:") );
-	      genL5 -> addWidget( lb_drop_c1,     row,     1,  1,  2  );
+        QTextEdit* te_dropped_tr = us_textedit();
+        te_dropped_tr->setFixedHeight( RowHeight * 2 );
+        te_dropped_tr->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
+        us_setReadOnly( te_dropped_tr, true );
 
-	      QStringList comm_list;
-	      QMap < QString, QString >::iterator dr;
-	      for ( dr = status_map[ "Dropped" ].begin(); dr != status_map[ "Dropped" ].end(); ++dr )
-		{
-		  QString comm_curr = dr.key() + ":\n" + dr.value();
-		  comm_list << comm_curr;
+        te_dropped_tr->setText( triples_dropped.join( ",\n" ) );
+        genL4->addWidget( te_dropped_tr, row++, 3, 1, 3 );
 
-        html_assembled += tr( "<tr>"
-                              "<td> Dropped:     %1 </td>"
-                              "<td> Comment:     %2 </td>"
-                              "</tr>" )
-                             .arg( US_RunEvents::html( dr.key() ) )   //1
-                             .arg( US_RunEvents::html( dr.value() ) ) //2
-           ;
-      }
-	      html_assembled += tr( "</table>" );
+        genL41->addLayout( genL4 );
+        genL41->addStretch();
+     }
 
-         // Names of the actually dropped triples / channels (recorded
-         // at 3. IMPORT; the only source for VEL-MWL):
-         if ( status_map.contains( "DroppedItems" ) )
-         {
-            QString                          items_html;
-            QMap<QString, QString>::iterator di;
-            for ( di = status_map["DroppedItems"].begin(); di != status_map["DroppedItems"].end(); ++di )
-            {
-               if ( di.key() == "Triples" )
-               {
-                  // skip only if the profile-based list above already
-                  // contains every recorded triple
-                  QStringList rec        = di.value().split( ",", Qt::SkipEmptyParts );
-                  bool        all_listed = !rec.isEmpty();
-                  for ( int rr = 0; rr < rec.size(); rr++ )
-                  {
-                     if ( !dtype_opt_dropped_triples.contains( rec[rr].trimmed() ) )
-                     {
-                        all_listed = false;
-                     }
-                  }
-                  if ( all_listed )
-                  {
-                     continue;
-                  }
-               }
+     //Comments for Dropped [if any]
+     QGridLayout* genL5  = NULL;
+     QVBoxLayout* genL51 = NULL;
+     if ( status_map.contains( "Dropped" ) )
+     {
+        html_assembled +=
+           tr( "<table style=\"margin-left:10px\">"
+               "<caption align=left> <b><i>Comments on [triples | channels | select channel] dropped: </i></b> </caption>"
+               "</table>"
 
-               comm_list << di.key() + " dropped:\n" + di.value();
-               items_html += "<tr><td> " + di.key().toHtmlEscaped() +
-                             " dropped: </td>"
-                             "<td style=\"color:red;\"> " +
-                             di.value().toHtmlEscaped() + " </td></tr>";
-            }
-            if ( !items_html.isEmpty() )
-            {
-               html_assembled += "<table style=\"margin-left:25px\">" + items_html + "</table>";
-            }
-         }
+               "<table style=\"margin-left:25px\">" );
 
-         QTextEdit* te_drop_c1 = us_textedit();
-         te_drop_c1->setFixedHeight( RowHeight * 2 );
-         te_drop_c1->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
-         us_setReadOnly( te_drop_c1, true );
+        genL5  = new QGridLayout();
+        genL51 = new QVBoxLayout();
 
-         te_drop_c1 -> setText( comm_list.join(",\n") );
-	      genL5 -> addWidget( te_drop_c1,     row++,   3,  1,  3  );
-	 		  
-	      genL51 -> addLayout( genL5);
-	      genL51 -> addStretch();
-	    }
+        QLabel* lb_drop_c = us_label( tr( "Comments [Dropped Triple(s) | Channel(s)]:" ) );
+        lb_drop_c->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+        row = 0;
+        genL5->addWidget( lb_drop_c, row++, 0, 1, 6 );
 
-	  //Scan Count Mismatch (ScanDifference) [if any]
-	  QGridLayout* genL6  = NULL;
-	  QVBoxLayout* genL61 = NULL;
-	  if ( status_map. contains("ScanDifference") )
-	    {
-	      html_assembled += tr(
-				   "<table style=\"margin-left:10px\">"
-				   "<caption style=\"color:red;\" align=left> <b><i>Scan Count Mismatch (Expected vs. Collected): </i></b> </caption>"
-				   "</table>"
+        QLabel* lb_drop_c1 = us_label( tr( "Comment:" ) );
+        genL5->addWidget( lb_drop_c1, row, 1, 1, 2 );
 
-				   "<table style=\"margin-left:25px\">"
-				   );
+        QStringList                      comm_list;
+        QMap<QString, QString>::iterator dr;
+        for ( dr = status_map["Dropped"].begin(); dr != status_map["Dropped"].end(); ++dr )
+        {
+           QString comm_curr = dr.key() + ":\n" + dr.value();
+           comm_list << comm_curr;
 
-	      genL6  = new QGridLayout();
-	      genL61 = new QVBoxLayout();
+           html_assembled += tr( "<tr>"
+                                 "<td> Dropped:     %1 </td>"
+                                 "<td> Comment:     %2 </td>"
+                                 "</tr>" )
+                                .arg( US_RunEvents::html( dr.key() ) )   //1
+                                .arg( US_RunEvents::html( dr.value() ) ) //2
+              ;
+        }
+        html_assembled += tr( "</table>" );
 
-	      QLabel* lb_scandiff         = us_label( tr("Scan Count Mismatch:") );
-	      lb_scandiff->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-	      row=0;
-	      genL6 -> addWidget( lb_scandiff,      row++,   0,  1,  6  );
+        // Names of the actually dropped triples / channels (recorded
+        // at 3. IMPORT; the only source for VEL-MWL):
+        if ( status_map.contains( "DroppedItems" ) )
+        {
+           QString                          items_html;
+           QMap<QString, QString>::iterator di;
+           for ( di = status_map["DroppedItems"].begin(); di != status_map["DroppedItems"].end(); ++di )
+           {
+              if ( di.key() == "Triples" )
+              {
+                 // skip only if the profile-based list above already
+                 // contains every recorded triple
+                 QStringList rec        = di.value().split( ",", Qt::SkipEmptyParts );
+                 bool        all_listed = !rec.isEmpty();
+                 for ( int rr = 0; rr < rec.size(); rr++ )
+                 {
+                    if ( !dtype_opt_dropped_triples.contains( rec[rr].trimmed() ) )
+                    {
+                       all_listed = false;
+                    }
+                 }
+                 if ( all_listed )
+                 {
+                    continue;
+                 }
+              }
 
-	      QLabel* lb_scandiff1        = us_label( tr("Expected vs. Collected:") );
-	      genL6 -> addWidget( lb_scandiff1,     row,     1,  1,  2  );
+              comm_list << di.key() + " dropped:\n" + di.value();
+              items_html += "<tr><td> " + di.key().toHtmlEscaped() +
+                            " dropped: </td>"
+                            "<td style=\"color:red;\"> " +
+                            di.value().toHtmlEscaped() + " </td></tr>";
+           }
+           if ( !items_html.isEmpty() )
+           {
+              html_assembled += "<table style=\"margin-left:25px\">" + items_html + "</table>";
+           }
+        }
 
-	      QStringList scandiff_list;
-	      QMap < QString, QString >::iterator sd;
-	      for ( sd = status_map[ "ScanDifference" ].begin(); sd != status_map[ "ScanDifference" ].end(); ++sd )
-		{
-		  scandiff_list << sd.value();
+        QTextEdit* te_drop_c1 = us_textedit();
+        te_drop_c1->setFixedHeight( RowHeight * 2 );
+        te_drop_c1->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
+        us_setReadOnly( te_drop_c1, true );
 
-        html_assembled += tr( "<tr>"
-                              "<td style=\"color:red;\"> %1 </td> "
-                              "</tr>" )
-                             .arg( US_RunEvents::html( sd.value() ) );
-      }
-	      html_assembled += tr( "</table>" );
+        te_drop_c1->setText( comm_list.join( ",\n" ) );
+        genL5->addWidget( te_drop_c1, row++, 3, 1, 3 );
 
-	      QTextEdit* te_scandiff1    = us_textedit();
-	      te_scandiff1    -> setFixedHeight  ( RowHeight * 2 );
-	      te_scandiff1    ->setFont( QFont( US_Widgets::fixedFont().family(),
-						US_GuiSettings::fontSize() - 1) );
-	      us_setReadOnly( te_scandiff1, true );
+        genL51->addLayout( genL5 );
+        genL51->addStretch();
+     }
 
-	      te_scandiff1 -> setText( scandiff_list.join(",\n") );
-	      genL6 -> addWidget( te_scandiff1,     row++,   3,  1,  3  );
+     //Scan Count Mismatch (ScanDifference) [if any]
+     QGridLayout* genL6  = NULL;
+     QVBoxLayout* genL61 = NULL;
+     if ( status_map.contains( "ScanDifference" ) )
+     {
+        html_assembled +=
+           tr( "<table style=\"margin-left:10px\">"
+               "<caption style=\"color:red;\" align=left> <b><i>Scan Count Mismatch (Expected vs. Collected): </i></b> </caption>"
+               "</table>"
 
-	      genL61 -> addLayout( genL6);
-	      genL61 -> addStretch();
-	    }
-	  
-	  //assemble
-	  genL->addLayout( genL11);
-	  genL->addLayout( genL21);
-	  genL->addLayout( genL31);
+               "<table style=\"margin-left:25px\">" );
 
-	  if ( genL41 != NULL )
-	    genL_sec_row->addLayout( genL41);
-	  if ( genL51 != NULL )
-	    genL_sec_row->addLayout( genL51);
-	  if ( genL61 != NULL )
-	    genL_sec_row->addLayout( genL61);
+        genL6  = new QGridLayout();
+        genL61 = new QVBoxLayout();
 
-	  genL_v_rows->addLayout( genL);
-	  genL_v_rows->addLayout( genL_sec_row);
-	  
-	  //Set GroupBox
-	  QString gBox_name = "Data Type, Optics: " + dtype_opt;
-	  QGroupBox *groupBox = new QGroupBox ( gBox_name );
-	  QPalette p = groupBox->palette();
-	  p.setColor(QPalette::Dark, Qt::white);
-	  groupBox->setPalette(p);
-	  
-	  groupBox-> setStyleSheet( "QGroupBox { font: bold;  background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #E0E0E0, stop: 1 #FFFFFF); border: 2px solid gray; border-radius: 10px; margin-top: 20px; margin-bottom: 10px; padding-top: 5px; } QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; margin: 0 5px; background-color: black; color: white; padding: 0 3px;}  QGroupBox::indicator { width: 13px; height: 13px; border: 1px solid grey; background-color: rgba(204, 204, 204, 255);} QGroupBox::indicator:hover {background-color: rgba(235, 235, 235, 255);} QLabel {background-color: rgb(105,105,105);}");
-	  
-	  groupBox->setFlat(true);
-	  
-	  groupBox->setLayout(genL_v_rows);
-	  groupBoxes. push_back( groupBox );
-	  
-	}
+        QLabel* lb_scandiff = us_label( tr( "Scan Count Mismatch:" ) );
+        lb_scandiff->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+        row = 0;
+        genL6->addWidget( lb_scandiff, row++, 0, 1, 6 );
+
+        QLabel* lb_scandiff1 = us_label( tr( "Expected vs. Collected:" ) );
+        genL6->addWidget( lb_scandiff1, row, 1, 1, 2 );
+
+        QStringList                      scandiff_list;
+        QMap<QString, QString>::iterator sd;
+        for ( sd = status_map["ScanDifference"].begin(); sd != status_map["ScanDifference"].end(); ++sd )
+        {
+           scandiff_list << sd.value();
+
+           html_assembled += tr( "<tr>"
+                                 "<td style=\"color:red;\"> %1 </td> "
+                                 "</tr>" )
+                                .arg( US_RunEvents::html( sd.value() ) );
+        }
+        html_assembled += tr( "</table>" );
+
+        QTextEdit* te_scandiff1 = us_textedit();
+        te_scandiff1->setFixedHeight( RowHeight * 2 );
+        te_scandiff1->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
+        us_setReadOnly( te_scandiff1, true );
+
+        te_scandiff1->setText( scandiff_list.join( ",\n" ) );
+        genL6->addWidget( te_scandiff1, row++, 3, 1, 3 );
+
+        genL61->addLayout( genL6 );
+        genL61->addStretch();
+     }
+
+     //assemble
+     genL->addLayout( genL11 );
+     genL->addLayout( genL21 );
+     genL->addLayout( genL31 );
+
+     if ( genL41 != NULL )
+     {
+        genL_sec_row->addLayout( genL41 );
+     }
+     if ( genL51 != NULL )
+     {
+        genL_sec_row->addLayout( genL51 );
+     }
+     if ( genL61 != NULL )
+     {
+        genL_sec_row->addLayout( genL61 );
+     }
+
+     genL_v_rows->addLayout( genL );
+     genL_v_rows->addLayout( genL_sec_row );
+
+     //Set GroupBox
+     QString    gBox_name = "Data Type, Optics: " + dtype_opt;
+     QGroupBox* groupBox  = new QGroupBox( gBox_name );
+     QPalette   p         = groupBox->palette();
+     p.setColor( QPalette::Dark, Qt::white );
+     groupBox->setPalette( p );
+
+     groupBox->setStyleSheet(
+        "QGroupBox { font: bold;  background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #E0E0E0, stop: 1 "
+        "#FFFFFF); border: 2px solid gray; border-radius: 10px; margin-top: 20px; margin-bottom: 10px; padding-top: 5px; } "
+        "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; margin: 0 5px; "
+        "background-color: black; color: white; padding: 0 3px;}  QGroupBox::indicator { width: 13px; height: 13px; border: 1px "
+        "solid grey; background-color: rgba(204, 204, 204, 255);} QGroupBox::indicator:hover {background-color: rgba(235, 235, "
+        "235, 255);} QLabel {background-color: rgb(105,105,105);}" );
+
+     groupBox->setFlat( true );
+
+     groupBox->setLayout( genL_v_rows );
+     groupBoxes.push_back( groupBox );
+   }
       html_assembled += tr("<hr>");
     }
 
@@ -2248,110 +2256,118 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
 	  QStringList s_map_keys = status_map. keys();
 	  for (int i=0; i < s_map_keys.size(); ++i  )
 	    {
-	      QMap <QString, QString > admin_map = status_map[ s_map_keys [ i ] ];
+          QMap<QString, QString>     admin_map = status_map[s_map_keys[i]];
 
-         const US_RunEvents::Person admin  = US_RunEvents::person( admin_map["Person"] );
-         const QString              p_id   = admin.id;
-         const QString              p_name = admin.name;
+          const US_RunEvents::Person admin  = US_RunEvents::person( admin_map["Person"] );
+          const QString              p_id   = admin.id;
+          const QString              p_name = admin.name;
 
-         //Comment (replacements):
-	      QString c_repls = admin_map[ "Comment" ];
-	      QString c_repls_str;
-	      if ( c_repls. contains("replacement:") )
-		{
-		  QStringList c_repls_list = c_repls. split(";");
-		  for ( int j=0; j<c_repls_list.size(); ++j )
-           c_repls_str += US_RunEvents::html( c_repls_list[j].replace( "replacement:", ": " ) ) + "<br>";
-      }
-	      else
-            c_repls_str = US_RunEvents::html( c_repls );
+          //Comment (replacements):
+          QString                    c_repls = admin_map["Comment"];
+          QString                    c_repls_str;
+          if ( c_repls.contains( "replacement:" ) )
+          {
+             QStringList c_repls_list = c_repls.split( ";" );
+             for ( int j = 0; j < c_repls_list.size(); ++j )
+             {
+                c_repls_str += US_RunEvents::html( c_repls_list[j].replace( "replacement:", ": " ) ) + "<br>";
+             }
+          }
+          else
+          {
+             c_repls_str = US_RunEvents::html( c_repls );
+          }
 
-         QHBoxLayout* genL_i   = new QHBoxLayout();
-	      genL_i->setSpacing        ( 2 );
-	      genL_i->setContentsMargins( 20, 10, 20, 15 );
-	      
-	      //Person
-	      QLabel* lb_init         = us_label( tr("Performed by:") );
-	      QLabel* lb_ID           = us_label( tr("User ID:") );
-	      QLabel* lb_name         = us_label( tr("Name:") );
-	      QLineEdit* le_ID        = us_lineedit( p_id, 0, true);
-	      QLineEdit* le_name      = us_lineedit( p_name, 0, true);
-	      
-	      QGridLayout* genL1  = new QGridLayout();
-	      QVBoxLayout* genL11 = new QVBoxLayout();
-	      
-	      row=0;
-	      genL1 -> addWidget( lb_init,      row++,   0,  1,  6  );
-	      genL1 -> addWidget( lb_ID,        row,     1,  1,  2  );
-	      genL1 -> addWidget( le_ID,        row++,   3,  1,  3  );
-	      genL1 -> addWidget( lb_name,      row,     1,  1,  2  );
-	      genL1 -> addWidget( le_name,      row++,   3,  1,  3  );
-	  	      
-	      genL11 -> addLayout( genL1);
-	      genL11 -> addStretch();
-	      
-	      //TimeStamp
-	      QGridLayout* genL2  = new QGridLayout();
-	      QVBoxLayout* genL21 = new QVBoxLayout();
-	      
-	      QLabel* lb_time_o         = us_label( tr("TimeStamp:") );
-	      lb_time_o->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-	      QLabel* lb_time_o2        = us_label( tr("Performed on:") );
-	      QLineEdit* le_time_o2     = us_lineedit( admin_map["timeDate"], 0, true );
-	      
-	      row=0;
-	      genL2 -> addWidget( lb_time_o,      row++,   0,  1,  6  );
-	      genL2 -> addWidget( lb_time_o2,     row,     1,  1,  2  );
-	      genL2 -> addWidget( le_time_o2,     row++,   3,  1,  3  );
-	      
-	      genL21 -> addLayout( genL2);
-	      genL21 -> addStretch();
-	      
-	      //Comment
-	      QGridLayout* genL3  = new QGridLayout();
-	      QVBoxLayout* genL31 = new QVBoxLayout();
-	      
-	      QLabel* lb_comm         = us_label( tr("Reassignments:") );
-	      lb_comm->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
-	      QLabel* lb_comm1        = us_label( tr("Actions:") );
-	    	      
-	      QTextEdit* te_comm1    = us_textedit();
-	      te_comm1    -> setFixedHeight  ( RowHeight * 2 );
-	      te_comm1    ->setFont( QFont( US_Widgets::fixedFont().family(),
-					    US_GuiSettings::fontSize() - 1) );
-	      us_setReadOnly( te_comm1, true );
-         te_comm1->setHtml( c_repls_str );
+          QHBoxLayout* genL_i = new QHBoxLayout();
+          genL_i->setSpacing( 2 );
+          genL_i->setContentsMargins( 20, 10, 20, 15 );
 
-         row=0;
-	      genL3 -> addWidget( lb_comm,      row++,   0,  1,  6  );
-	      genL3 -> addWidget( lb_comm1,     row,     1,  1,  2  );
-	      genL3 -> addWidget( te_comm1,     row++,   3,  1,  3  );
-	      
-	      genL31 -> addLayout( genL3);
-	      genL31 -> addStretch();
-	      
-	      //assemble
-	      genL_i->addLayout( genL11);
-	      genL_i->addLayout( genL21);
-	      genL_i->addLayout( genL31);
+          //Person
+          QLabel*      lb_init = us_label( tr( "Performed by:" ) );
+          QLabel*      lb_ID   = us_label( tr( "User ID:" ) );
+          QLabel*      lb_name = us_label( tr( "Name:" ) );
+          QLineEdit*   le_ID   = us_lineedit( p_id, 0, true );
+          QLineEdit*   le_name = us_lineedit( p_name, 0, true );
 
-	      //Set GroupBox
-	      QString gBox_name = "Reviewers Update: " + QString::number(i+1);
-	      QGroupBox *groupBox = new QGroupBox ( gBox_name );
-	      QPalette p = groupBox->palette();
-	      p.setColor(QPalette::Dark, Qt::white);
-	      groupBox->setPalette(p);
-	      
-	      groupBox-> setStyleSheet( "QGroupBox { font: bold;  background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #E0E0E0, stop: 1 #FFFFFF); border: 2px solid gray; border-radius: 10px; margin-top: 20px; margin-bottom: 10px; padding-top: 5px; } QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; margin: 0 5px; background-color: black; color: white; padding: 0 3px;}  QGroupBox::indicator { width: 13px; height: 13px; border: 1px solid grey; background-color: rgba(204, 204, 204, 255);} QGroupBox::indicator:hover {background-color: rgba(235, 235, 235, 255);} QLabel {background-color: rgb(105,105,105);}");
-	      
-	      groupBox->setFlat(true);
-	      
-	      groupBox->setLayout(genL_i);
-	      groupBoxes. push_back( groupBox );
-	      
-	    }
-	}
-      
+          QGridLayout* genL1  = new QGridLayout();
+          QVBoxLayout* genL11 = new QVBoxLayout();
+
+          row = 0;
+          genL1->addWidget( lb_init, row++, 0, 1, 6 );
+          genL1->addWidget( lb_ID, row, 1, 1, 2 );
+          genL1->addWidget( le_ID, row++, 3, 1, 3 );
+          genL1->addWidget( lb_name, row, 1, 1, 2 );
+          genL1->addWidget( le_name, row++, 3, 1, 3 );
+
+          genL11->addLayout( genL1 );
+          genL11->addStretch();
+
+          //TimeStamp
+          QGridLayout* genL2  = new QGridLayout();
+          QVBoxLayout* genL21 = new QVBoxLayout();
+
+          QLabel*      lb_time_o = us_label( tr( "TimeStamp:" ) );
+          lb_time_o->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+          QLabel*    lb_time_o2 = us_label( tr( "Performed on:" ) );
+          QLineEdit* le_time_o2 = us_lineedit( admin_map["timeDate"], 0, true );
+
+          row = 0;
+          genL2->addWidget( lb_time_o, row++, 0, 1, 6 );
+          genL2->addWidget( lb_time_o2, row, 1, 1, 2 );
+          genL2->addWidget( le_time_o2, row++, 3, 1, 3 );
+
+          genL21->addLayout( genL2 );
+          genL21->addStretch();
+
+          //Comment
+          QGridLayout* genL3  = new QGridLayout();
+          QVBoxLayout* genL31 = new QVBoxLayout();
+
+          QLabel*      lb_comm = us_label( tr( "Reassignments:" ) );
+          lb_comm->setSizePolicy( QSizePolicy::Preferred, QSizePolicy::Fixed );
+          QLabel*    lb_comm1 = us_label( tr( "Actions:" ) );
+
+          QTextEdit* te_comm1 = us_textedit();
+          te_comm1->setFixedHeight( RowHeight * 2 );
+          te_comm1->setFont( QFont( US_Widgets::fixedFont().family(), US_GuiSettings::fontSize() - 1 ) );
+          us_setReadOnly( te_comm1, true );
+          te_comm1->setHtml( c_repls_str );
+
+          row = 0;
+          genL3->addWidget( lb_comm, row++, 0, 1, 6 );
+          genL3->addWidget( lb_comm1, row, 1, 1, 2 );
+          genL3->addWidget( te_comm1, row++, 3, 1, 3 );
+
+          genL31->addLayout( genL3 );
+          genL31->addStretch();
+
+          //assemble
+          genL_i->addLayout( genL11 );
+          genL_i->addLayout( genL21 );
+          genL_i->addLayout( genL31 );
+
+          //Set GroupBox
+          QString    gBox_name = "Reviewers Update: " + QString::number( i + 1 );
+          QGroupBox* groupBox  = new QGroupBox( gBox_name );
+          QPalette   p         = groupBox->palette();
+          p.setColor( QPalette::Dark, Qt::white );
+          groupBox->setPalette( p );
+
+          groupBox->setStyleSheet(
+             "QGroupBox { font: bold;  background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #E0E0E0, stop: 1 "
+             "#FFFFFF); border: 2px solid gray; border-radius: 10px; margin-top: 20px; margin-bottom: 10px; padding-top: 5px; } "
+             "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; margin: 0 5px; "
+             "background-color: black; color: white; padding: 0 3px;}  QGroupBox::indicator { width: 13px; height: 13px; border: "
+             "1px solid grey; background-color: rgba(204, 204, 204, 255);} QGroupBox::indicator:hover {background-color: rgba(235, "
+             "235, 235, 255);} QLabel {background-color: rgb(105,105,105);}" );
+
+          groupBox->setFlat( true );
+
+          groupBox->setLayout( genL_i );
+          groupBoxes.push_back( groupBox );
+       }
+   }
+
       //assemble html
       assemble_GMP_esign_reassign( status_map );
       
@@ -3077,27 +3093,27 @@ void US_auditTrailGMP::user_interactions_analysis( QString name, QString analysi
 	{
       for ( const US_RunEvents::Event& event : menisci )
       {
-         QLabel* lb_men1        = us_label( tr("Channel:") );
-         QLineEdit* le_men1        = us_lineedit( event.subject, 0, true );
-         QLabel* lb_men2        = us_label( tr("Type:") );
-         QLineEdit* le_men2        = us_lineedit( event.action, 0, true );
-         QLabel* lb_men3        = us_label( tr("Performed by:") );
-         QLineEdit* le_men3        = us_lineedit( event.person, 0, true );
-         QLabel* lb_men4        = us_label( tr("TimeStamp:") );
-         QLineEdit* le_men4        = us_lineedit( event.time + " (UTC)", 0, true );
+         QLabel*    lb_men1 = us_label( tr( "Channel:" ) );
+         QLineEdit* le_men1 = us_lineedit( event.subject, 0, true );
+         QLabel*    lb_men2 = us_label( tr( "Type:" ) );
+         QLineEdit* le_men2 = us_lineedit( event.action, 0, true );
+         QLabel*    lb_men3 = us_label( tr( "Performed by:" ) );
+         QLineEdit* le_men3 = us_lineedit( event.person, 0, true );
+         QLabel*    lb_men4 = us_label( tr( "TimeStamp:" ) );
+         QLineEdit* le_men4 = us_lineedit( event.time + " (UTC)", 0, true );
 
-         genL1 -> addWidget( lb_men1,     row,     1,  1,  2  );
-	      genL1 -> addWidget( le_men1,     row,     3,  1,  3  );
-	      genL1 -> addWidget( lb_men2,     row,     6,  1,  2  );
-	      genL1 -> addWidget( le_men2,     row,     8,  1,  3  );
-	      genL1 -> addWidget( lb_men3,     row,     11, 1,  2  );
-	      genL1 -> addWidget( le_men3,     row,     13, 1,  3  );
-	      genL1 -> addWidget( lb_men4,     row,     16, 1,  2  );
-	      genL1 -> addWidget( le_men4,     row++,   18, 1,  3  );
+         genL1->addWidget( lb_men1, row, 1, 1, 2 );
+         genL1->addWidget( le_men1, row, 3, 1, 3 );
+         genL1->addWidget( lb_men2, row, 6, 1, 2 );
+         genL1->addWidget( le_men2, row, 8, 1, 3 );
+         genL1->addWidget( lb_men3, row, 11, 1, 2 );
+         genL1->addWidget( le_men3, row, 13, 1, 3 );
+         genL1->addWidget( lb_men4, row, 16, 1, 2 );
+         genL1->addWidget( le_men4, row++, 18, 1, 3 );
       }
 
-     //assemble html
-     assemble_GMP_analysis_fitmen( menisci );
+      //assemble html
+      assemble_GMP_analysis_fitmen( menisci );
    }
       else //automatic mode
 	{
@@ -3123,24 +3139,24 @@ void US_auditTrailGMP::user_interactions_analysis( QString name, QString analysi
 	{
       for ( const US_RunEvents::Event& event : cancelled )
       {
-         QLabel* lb_canc1        = us_label( tr("Jobs Canceled for:") );
-         QLineEdit* le_canc1        = us_lineedit( event.subject, 0, true );
-         QLabel* lb_canc2        = us_label( tr("Canceled by:") );
-         QLineEdit* le_canc2        = us_lineedit( event.person, 0, true );
-         QLabel* lb_canc3        = us_label( tr("Reason:") );
-         QLineEdit* le_canc3        = us_lineedit( event.reason, 0, true );
-         QLabel* lb_canc4        = us_label( tr("TimeStamp:") );
-         QLineEdit* le_canc4        = us_lineedit( event.time + " (UTC)", 0, true );
+         QLabel*    lb_canc1 = us_label( tr( "Jobs Canceled for:" ) );
+         QLineEdit* le_canc1 = us_lineedit( event.subject, 0, true );
+         QLabel*    lb_canc2 = us_label( tr( "Canceled by:" ) );
+         QLineEdit* le_canc2 = us_lineedit( event.person, 0, true );
+         QLabel*    lb_canc3 = us_label( tr( "Reason:" ) );
+         QLineEdit* le_canc3 = us_lineedit( event.reason, 0, true );
+         QLabel*    lb_canc4 = us_label( tr( "TimeStamp:" ) );
+         QLineEdit* le_canc4 = us_lineedit( event.time + " (UTC)", 0, true );
 
 
-         genL1 -> addWidget( lb_canc1,     row,     1,  1,  2  );
-	      genL1 -> addWidget( le_canc1,     row,     3,  1,  3  );
-	      genL1 -> addWidget( lb_canc2,     row,     6,  1,  2  );
-	      genL1 -> addWidget( le_canc2,     row,     8,  1,  3  );
-	      genL1 -> addWidget( lb_canc3,     row,     11, 1,  2  );
-	      genL1 -> addWidget( le_canc3,     row,     13, 1,  3  );
-	      genL1 -> addWidget( lb_canc4,     row,     16, 1,  2  );
-	      genL1 -> addWidget( le_canc4,     row++,   18, 1,  3  );
+         genL1->addWidget( lb_canc1, row, 1, 1, 2 );
+         genL1->addWidget( le_canc1, row, 3, 1, 3 );
+         genL1->addWidget( lb_canc2, row, 6, 1, 2 );
+         genL1->addWidget( le_canc2, row, 8, 1, 3 );
+         genL1->addWidget( lb_canc3, row, 11, 1, 2 );
+         genL1->addWidget( le_canc3, row, 13, 1, 3 );
+         genL1->addWidget( lb_canc4, row, 16, 1, 2 );
+         genL1->addWidget( le_canc4, row++, 18, 1, 3 );
       }
    }
       else //no cancelled jobs
@@ -4404,24 +4420,26 @@ void US_auditTrailGMP::assemble_esigs( QMap<QString, QString> esigs_html )
 
    QString eStatus;
    if ( esigs_html["Status"].contains( "NOT SIGNED" ) )
+   {
       eStatus = "<td style=\"color:rgb(139, 128, 0);\"><b><i>" + US_RunEvents::html( esigs_html["Status"] ) + "</i></b></td>";
+   }
    else
    {
       if ( esigs_html[ "Status" ].contains("Approve"))
          eStatus = "<td style=\"color:green;\"><b><i>" + US_RunEvents::html( esigs_html["Status"] ) + "</i></b></td>";
       else if ( esigs_html[ "Status" ].contains("Reject") )
          eStatus = "<td style=\"color:red;\"><b><i>" + US_RunEvents::html( esigs_html["Status"] ) + "</i></b></td>";
-    }
+   }
 
-    html_assembled_esigs += tr( "<table style=\"margin-left:30px\">"
-                                "<tr><td>Role:        </td> <td> %1 </td></tr>"
-                                "<tr><td>Status:      </td>      %2      </tr>"
-                                "<tr><td>Comment:     </td> <td> %3 </td></tr>"
-                                "<tr><td>e-Signed at: </td> <td> %4 </td></tr>"
-                                "</table>" )
-                               .arg( US_RunEvents::html( esigs_html["Role"] ) )    //1
-                               .arg( eStatus )                                     //2
-                               .arg( US_RunEvents::html( esigs_html["Comment"] ) ) //3
-                               .arg( US_RunEvents::html( esigs_html["Date"] ) )    //4
-       ;
+   html_assembled_esigs += tr( "<table style=\"margin-left:30px\">"
+                               "<tr><td>Role:        </td> <td> %1 </td></tr>"
+                               "<tr><td>Status:      </td>      %2      </tr>"
+                               "<tr><td>Comment:     </td> <td> %3 </td></tr>"
+                               "<tr><td>e-Signed at: </td> <td> %4 </td></tr>"
+                               "</table>" )
+                              .arg( US_RunEvents::html( esigs_html["Role"] ) )    //1
+                              .arg( eStatus )                                     //2
+                              .arg( US_RunEvents::html( esigs_html["Comment"] ) ) //3
+                              .arg( US_RunEvents::html( esigs_html["Date"] ) )    //4
+      ;
 }
