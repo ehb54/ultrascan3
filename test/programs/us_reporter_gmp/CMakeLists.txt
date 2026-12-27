@@ -45,3 +45,10 @@ us3_add_gui_test(test_us_reporter_gmp_results
         LIBRARIES us_reporter_gmp_lib
         LABELS programs;gmp
         )
+
+# Saving the report: stored with its run moved on, or nothing changed
+us3_add_gui_test(test_us_reporter_gmp_save
+        SOURCES test_us_reporter_gmp_save.cpp
+        LIBRARIES us_reporter_gmp_lib
+        LABELS programs;gmp
+        )

@@ -253,6 +253,8 @@ The data analysis should commence immediately after the editing step has been el
 
 When all analysis steps are in “COMPLETE” stage, the GMP workflow will switch to the report generation and produce a GMP report. Review signatures from the operator, reviewers and approvers will be solicited via email, and added to the GMP report after signing. The electronic signature panel in the GMP menu will be used to review reports and provide the final signatures.
 
+The report is saved to the database and the run moves to the e-signature stage together. If the report cannot be saved, nothing is stored and the run stays at the report stage: click "Generate Again" in the message, or open the run again later. If the message says that the run is still marked as having its report saved, ask an administrator to check the run. If another program session is already saving the report, or has saved it, this session leaves the run as it is.
+
 .. image:: ../_static/images/gmp/automation/analysis.png
     :align: center
 
