@@ -490,9 +490,19 @@ class TestAuditTrailGmp : public QObject
                                " Comment at the Time of VELOCITY-MWL Analysis Completion: Comment: two species"
                                " Channels' Decisions and Species Selected for Report (Integration Results): ";
          US_auditTrailGMP window;
-         QCOMPARE(
-            section( report( window ), MwlAnalysis, ReportStage ),
-            start + "2 / A: Rejected 3 / A: Not decided 4 / A: Not decided -- (of dna) 10 / A: Approved -- dna (of dna, protein)" );
+         const QString    shown = section( report( window ), MwlAnalysis, ReportStage );
+         QVERIFY2( shown.startsWith( start ), qPrintable( shown ) );
+         // The channel order depends on the locale
+         QString channels = shown.mid( start.size() );
+         for ( const char* line : { "10 / A: Approved -- dna (of dna, protein)",
+                                    "2 / A: Rejected",
+                                    "3 / A: Not decided",
+                                    "4 / A: Not decided -- (of dna)" } )
+         {
+            QCOMPARE( channels.count( line ), 1 );
+            channels.remove( line );
+         }
+         QCOMPARE( channels.simplified(), QString() );
          QVERIFY( ( window.*reach( Html() ) ).contains( "<font color=\"red\">2 / A: Rejected</font>" ) );
          QCOMPARE( ( window.*reach( Html() ) ).count( "color=\"red\"" ), 1 );
          script.rows.remove( "read_autoflowAnalysisVelMwl_record 41" );
