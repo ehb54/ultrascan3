@@ -35,38 +35,31 @@ long int diff = std::abs(rss2 - rss1);
 EXPECT_LT(diff, 10L * 1024L) << "Consecutive RSS calls should be similar";
 }
 
-TEST_F(TestUSMemoryUnit, RssNowAfterMemoryAllocation) {
-// Test that RSS increases after allocating memory
-long int rss_before = US_Memory::rss_now();
+// A block the test has written and still holds is resident, whatever the
+// allocator reused, so rss_now() in kilobytes cannot be far below its size.
+TEST_F( TestUSMemoryUnit, RssNowCountsATouchedBlockThatIsStillHeld )
+{
+   // The pointer and the sink are volatile so that an optimizing build keeps
+   // the allocation and the writes.
+   const size_t   allocation_size = 64 * 1024 * 1024;
+   volatile char* memory_block    = new char[allocation_size];
+   for ( size_t i = 0; i < allocation_size; i += 1024 )
+   {
+      memory_block[i] = 1;
+   }
+   volatile long sink = 0;
+   for ( size_t i = 0; i < allocation_size; i += 1024 )
+   {
+      sink = sink + memory_block[i];
+   }
 
-// Allocate a significant amount of memory (10MB).  The pointer is volatile
-// and the pages are read back into a volatile sink because an optimizing
-// build is otherwise free to delete both the write loop and the allocation
-// itself -- at -O3 it does, and RSS never moves.
-const size_t allocation_size = 10 * 1024 * 1024;
-volatile char* memory_block = new char[allocation_size];
+   const long int rss_held = US_Memory::rss_now();
 
-// Touch the memory to ensure it's actually allocated
-for (size_t i = 0; i < allocation_size; i += 4096) {
-memory_block[i] = static_cast<char>(i % 256);
-}
+   delete[] memory_block;
 
-volatile long sink = 0;
-for (size_t i = 0; i < allocation_size; i += 4096) {
-sink += memory_block[i];
-}
-
-long int rss_after = US_Memory::rss_now();
-
-delete[] memory_block;
-
-// RSS should have increased (allowing for some measurement variance)
-EXPECT_GE(rss_after, rss_before)
-<< "RSS should increase after memory allocation";
-
-// The increase should be reasonable (at least 1MB, but may be more due to heap overhead)
-long int increase = rss_after - rss_before;
-EXPECT_GE(increase, 1024L) << "RSS increase should be at least 1MB";
+   EXPECT_EQ( sink, 64L * 1024L );
+   // Half the block allows for pages the system has already moved out.
+   EXPECT_GE( rss_held, 32L * 1024L ) << "64 MB are held and written";
 }
 
 // ============================================================================
