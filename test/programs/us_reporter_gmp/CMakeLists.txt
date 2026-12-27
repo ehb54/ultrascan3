@@ -52,3 +52,24 @@ us3_add_gui_test(test_us_reporter_gmp_save
         LIBRARIES us_reporter_gmp_lib
         LABELS programs;gmp
         )
+
+# What the report takes from the database: records, stages, solutions and models
+us3_add_gui_test(test_us_reporter_gmp_records
+        SOURCES test_us_reporter_gmp_records.cpp
+        LIBRARIES us_reporter_gmp_lib
+        LABELS programs;gmp
+        )
+
+# What a user can choose for the report, and the run and models it is made from
+us3_add_gui_test(test_us_reporter_gmp_choices
+        SOURCES test_us_reporter_gmp_choices.cpp
+        LIBRARIES us_reporter_gmp_lib
+        LABELS programs;gmp
+        )
+
+# The report's printed sections, the checks on its run, and a triple's simulation
+us3_add_gui_test(test_us_reporter_gmp_document
+        SOURCES test_us_reporter_gmp_document.cpp
+        LIBRARIES us_reporter_gmp_lib
+        LABELS programs;gmp
+        )
