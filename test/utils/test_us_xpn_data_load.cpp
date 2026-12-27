@@ -567,6 +567,25 @@ TEST_F( XpnLoadAucTest, ReplacesTheListsOfAnEarlierLoad )
    EXPECT_EQ( cellchans, QStringList( "4 / B" ) );
 }
 
+// The total scan count of a built run does not describe files loaded later.
+TEST_F( XpnLoadAucTest, CountsTheScansOfTheLoadedFilesAndClearsTheCount )
+{
+   absorbanceRows( xpn ) << absorbanceRow( 2, "A", 280, 1, 1, 300, 45000.0 );
+   QVector<US_DataIO::RawData> built;
+   ASSERT_EQ( xpn.build_rawData( built ), 1 );
+   ASSERT_EQ( xpn.countOf( "scan_all" ), 1 );
+
+   xpn.clear();
+   EXPECT_EQ( xpn.countOf( "scan_all" ), 0 );
+
+   add( aucData( 1, 'A', 280.0, 3, "first" ), "xpn-run.RI.1.A.280.auc" );
+   add( aucData( 1, 'A', 260.0, 2, "first" ), "xpn-run.RI.1.A.260.auc" );
+   ASSERT_TRUE( xpn.load_auc( data, paths ) );
+
+   EXPECT_EQ( xpn.countOf( "scan_all" ), 5 );
+   EXPECT_TRUE( xpn.runDetails().contains( "    Total Scans Count:        5\n" ) );
+}
+
 // Input it cannot read is refused, and the earlier load is kept.
 TEST_F( XpnLoadAucTest, RefusesNoDatasetsMissingPathsOrScanlessDatasetsAndKeepsTheEarlierLoad )
 {
