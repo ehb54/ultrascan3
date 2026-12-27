@@ -5062,6 +5062,13 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
       }
    }
 
+   if ( !us_xpn_run_id_given( new_runID ) )
+   { // Without a run ID the files would go to the folder of the run ID before
+      QMessageBox::warning(
+         this, tr( "RunId Name Missing" ), tr( "The runId name is empty.\nEnter a runId name before the export." ) );
+      return;
+   }
+
    if ( !isRaw )
    { // Name the folder the files go to, which follows the run ID
       const QString destination = US_Settings::importDir() + "/" + new_runID;
