@@ -12,6 +12,7 @@
 #include "us_db2.h"
 #include "us_global.h"
 #include "us_level_authorization.h"
+#include "us_memory_token_store.h"
 #include "us_security_registry.h"
 #include "us_settings.h"
 
@@ -387,9 +388,25 @@ void US_Session::keepUnlockInProcess( DesktopUnlock desktop )
    {
       accepted.clear();
       store.reset( new MemoryStore );
+      // Its sign-in sessions stay in this process too; a provider made earlier is dropped unused.
+      token_store.reset( new US_MemoryTokenStore );
+      configured_security.clear();
+      setup_security.clear();
       return;
    }
    store = QSharedPointer<Store>( new InProcessStore( store ) );
+}
+
+QSharedPointer<IUS_TokenStore> US_Session::tokenStore() const
+{
+   QMutexLocker locked( &mutex );
+   return token_store;
+}
+
+void US_Session::setTokenStore( QSharedPointer<IUS_TokenStore> store )
+{
+   QMutexLocker locked( &mutex );
+   token_store = store;
 }
 
 void US_Session::setPromptSources( const QList<QSharedPointer<US_CredentialSource>>& sources )
@@ -437,9 +454,15 @@ std::unique_ptr<IUS_DB2> US_Session::openDatabase( IUS_Prompt* prompt )
    }
    const QStringList profile  = US_Settings::defaultDB();
    const auto        security = resolveProvider( profile, true );
-   if ( prompt && !security->signInTo( profile, *prompt ) )
+   // Without a complete profile there is nothing to sign in to; the
+   // connection says so instead of asking for a password.
+   if ( prompt && profile.size() >= 10 && !security->signInTo( profile, *prompt ) )
    {
-      const QString reason = security->unavailableReason();
+      QString reason = security->unavailableReason();
+      if ( reason.isEmpty() )
+      {
+         reason = security->signInProblem();
+      }
       return US_SecurityRegistry::unavailable( reason.isEmpty() ? QObject::tr( "Sign-in was cancelled or refused." ) : reason )
          ->connect( profile );
    }
@@ -510,18 +533,26 @@ QStringList providerScope( const QStringList& profile )
 {
    return { profile.value( 3 ), profile.value( 2 ), profile.value( 1 ), profile.value( 9 ) };
 }
+
+// Server, database and login; the person's GUID is only known once a setup test has passed.
+QStringList setupScope( const QStringList& profile )
+{
+   return { profile.value( 3 ), profile.value( 2 ), profile.value( 1 ) };
+}
 }
 
 bool US_Session::signInForSetup( const QStringList& profile, IUS_Prompt& prompt, QSharedPointer<IUS_SecurityProvider>& security )
 {
    security = resolveProvider( profile, false );
-   if ( !security->signInTo( profile, prompt ) )
    {
-      return false;
+      // Kept before asking, so the next step of the same setup does not ask again.
+      QMutexLocker guard( &mutex );
+      setup_security = security;
+      // An installed provider answers for every profile and is never matched by name.
+      setup_name     = security == installed_security ? QString() : securityProviderName( profile );
+      setup_scope    = setupScope( profile );
    }
-   QMutexLocker guard( &mutex );
-   setup_security = security;
-   return true;
+   return security->signInForSetup( profile, prompt );
 }
 
 bool US_Session::signOut()
@@ -552,7 +583,7 @@ QString US_Session::profileConfigurationError( const QStringList& profile )
    {
       return policy;
    }
-   const auto    names     = US_SecurityRegistry::names();
+   const auto names = US_SecurityRegistry::names();
    if ( !selected.isEmpty() && !names.contains( selected ) )
    {
       return QObject::tr( "Select a supported sign-in method for this profile." );
@@ -584,7 +615,7 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
    const QString     name     = securityProviderName( profile );
    const QString     policy   = providerPolicyError( required, name );
    const QStringList scope    = providerScope( profile );
-   QMutexLocker locked( &mutex );
+   QMutexLocker      locked( &mutex );
    if ( !required.isEmpty() && ( installed_security || provider ) )
    {
       return US_SecurityRegistry::unavailable(
@@ -608,7 +639,8 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
       // Never hold the session mutex across that call.
       const auto previous = configured_security;
       locked.unlock();
-      const bool ended = previous->signOut();
+      // Another profile takes its place; that is not a sign-out for other programs.
+      const bool ended = previous->release();
       locked.relock();
       if ( !ended || previous != configured_security )
       {
@@ -620,7 +652,9 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
          setup_security.clear();
       }
    }
-   auto selected = US_SecurityRegistry::create( name, this );
+   // A sign-in made while setting up this profile carries on.
+   const bool setup    = setup_security && name == setup_name && setupScope( profile ) == setup_scope;
+   auto       selected = setup ? setup_security : US_SecurityRegistry::create( name, this );
    if ( activate )
    {
       configured_security = selected;

@@ -158,27 +158,68 @@ each database profile signs in under **Sign in with**.
   Remove a conflicting override before saving an explicit choice.
 * **Master password** unlocks the saved database and investigator passwords.
   Set or change it in the Master Password panel.
-* **Network account (AD/LDAP)** asks for your network password when you sign in.
-  The profile does not save it. Open UltraScan programs can reuse it for up to
-  12 hours. Signing out clears it. Signing in to another directory database
-  replaces the sign-in used by your other open programs. Database Configuration
-  asks for confirmation before making that change.
+* **Server account (PAM)** asks for the password of your account on the
+  database server when you sign in. The server checks it through PAM, against
+  a directory such as Active Directory or the server's own accounts. It is
+  used once, to start your session, and is not saved anywhere: the program
+  that asked keeps it in its own memory until the session has started, and
+  can use it for at most 12 hours. After three wrong passwords the sign-in stops
+  and the program says why; it also says why when the server cannot be
+  reached. The server must have been upgraded to procedure-only access, and
+  the computer needs the site's desktop account (see below).
 
-Providers with a ``-session`` suffix require server support for session tokens.
-If the server refuses a token, UltraScan reports the error without retrying
-with a password. Check server availability, then sign out and sign in again
-to start a new session.
+Signing in starts a session on the server. The programs you open use it
+without asking again, through a file that only your account can read. A
+program that cannot use that file asks you itself and keeps its own session.
+The session ends when you sign out, after an hour that no program uses it, or
+at most 12 hours after sign-in (10 hours for a server account). When it has
+ended, the next program asks you to sign in again; a program run without a
+window stops and says so. On a server without session support, your programs
+share the master password sign-in through the same file, for at most 12 hours
+or until you sign out.
 
 Administrators can require one method for this installation by setting
 ``requiredSecurityProvider`` in the native system-wide Qt settings for
-``UltraScan3/UltraScan``. For example, ``directory`` requires a network account.
+``UltraScan3/UltraScan``. For example, ``directory`` requires a server account.
 A conflicting profile, preference or environment override blocks sign-in.
 Leave the key absent to allow normal profile selection. Server account policy
 and database permissions must also be configured independently.
 
-Choose **File > Sign out** to end the selected sign-in. Closing the launcher
-leaves independently started programs running. Close those programs to end
-their open database connections.
+For server account sign-in, the administrator also sets ``desktopAccountUser``
+and ``desktopAccountPassword`` in the same system-wide settings on each
+computer: the database account every desktop at the site connects through
+once you are signed in.
+On a server upgraded to procedure-only access that account can only run
+UltraScan's procedures, and each of them needs your session, so it gives no
+access on its own.
+
+Choose **File > Sign out** to end your session. It ends on the server and is
+removed from the file your programs share, so it ends for every open
+UltraScan program, however it was started. With the master password, sign-out
+also locks every open program. A program that is still open is refused the
+next time it uses the database and asks you to sign in again. If the server
+cannot be reached, the launcher says that sign-out could not be confirmed;
+the session then ends on the server once no program has used it for an hour.
+Making another database the default is not a sign-out: programs that still
+use the previous database keep its session.
+
+Closing the launcher asks every program it started to close, so each can ask
+to save your work, and signs out once they have all closed. If a program
+stays open, the launcher stays open and signed in. Programs started outside
+the launcher keep running and ask you to sign in again when they next use the
+database.
+
+.. _sign-off-password:
+
+GMP forms that record a sign-off, such as the **GMP Run Submitter Form** and
+the **GMP e-Signing Form**, ask for a comment and for your password every
+time, even while you are signed in. The password field follows the sign-in
+method of the default database profile. With the master password it is
+**Your Password**, your own UltraScan password, or **Master Password** on a
+server without session support. With a server account it is **Your Server
+Account Password**. If the password is refused, the form says why and opens
+again. After three refused passwords it closes without signing, and you can
+start the action again.
 
     If UltraScan cannot create or attach to shared memory, it may stop before
     asking for your password. Other applications may be using all available

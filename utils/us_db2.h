@@ -73,7 +73,7 @@ public:
                                  QString& err ) override;
 
     //! Whether the database server rejected the most recent connection credentials.
-    bool loginRejected() const;
+    bool                         loginRejected() const;
 
     /*! \brief Connects to a database using the currently defined database
         stored by US_Config and \ref US_Settings. This constructor
@@ -121,12 +121,6 @@ public:
         \param err            Set to the reason on failure
         \return True if connected and authenticated
     */
-    //! \brief Connect to a database entry with its passwords already in hand,
-    //! as US_Settings::defaultDB() gives the entry. An email changed in the
-    //! database is saved back to the entry. A failure leaves the connection
-    //! reporting NOT_CONNECTED and why.
-    bool connectProfile( const QStringList& profile, const QString& databasePassword, const QString& personPassword, QString& err );
-
     bool                         connectAuthenticated( const QString& host,
                                                        const QString& dbname,
                                                        const QString& user,
@@ -134,6 +128,12 @@ public:
                                                        const QString& personGUID,
                                                        const QString& personPassword,
                                                        QString&       err );
+
+    //! \brief Connect to a database entry with its passwords already in hand,
+    //! as US_Settings::defaultDB() gives the entry. An email changed in the
+    //! database is saved back to the entry. A failure leaves the connection
+    //! reporting NOT_CONNECTED and why.
+    bool connectProfile( const QStringList& profile, const QString& databasePassword, const QString& personPassword, QString& err );
 
     //! Transaction error formats; %1 is the refused operation or the server's error text.
     static constexpr const char* transactionOpenMessage = "%1: a transaction is already open";
@@ -201,10 +201,10 @@ public:
     /*! \brief Like statusQueryRow(), and when the status is zero also returns
         the rows of the next result set in \a rows.
     */
-    int statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override;
+    int      statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override;
 
     //! \brief Runs the authenticated CALL and leaves the first result set unread.
-    void                         resultQuery( const QStringList& arguments ) override;
+    void     resultQuery( const QStringList& arguments ) override;
 
     /*! \brief Implements a query on the active database connection,
         cleaning up any unused results from a previous query. FunctionQuery()
@@ -266,7 +266,7 @@ public:
     bool isConnected() override;
 
     //! \brief The server and database a connect call reached.
-    QString                      instance() const override
+    QString  instance() const override
     {
        return reached;
     }

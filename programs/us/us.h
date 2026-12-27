@@ -58,6 +58,7 @@ public:
   };
 
   QList<procData*> procs;
+  bool             closing = false; //!< closeProcs() is waiting for the programs to end
 
   US_GetUrl notices_get_url;
 
@@ -66,7 +67,8 @@ private slots:
   void closeSplash     ( void );
   void terminated      ( int, QProcess::ExitStatus );
   void closeEvent      ( QCloseEvent* );
-  void closeProcs      ( void );
+  //! Closes the programs started here; false if one stays open.
+  bool closeProcs( void );
   void notices_ready   ();
 };
 

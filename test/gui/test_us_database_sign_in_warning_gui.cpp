@@ -1,7 +1,8 @@
 //! \file test_us_database_sign_in_warning_gui.cpp
-// Database Setup asks before a network sign-in to another database replaces the one
-// UltraScan is using now. It needs no server: the question is answered through the
-// notifier and the password box is closed, before any connection is made.
+// Database Setup signs in to a server account profile without a question about
+// the database in use, since a setup sign-in starts and ends no session, and says why a
+// sign-in failed. It needs no server: the password box is closed, or the
+// connection is refused at a closed port.
 
 #include "us3_gui_test_main.h"
 
@@ -45,18 +46,21 @@ class US_DatabaseSignInWarningTest : public QObject
       QTimer                        timer;
       QSharedPointer<AskedNotifier> notifier;
       int                           asked = 0; //!< Password boxes shown
+      QString                       typed;     //!< What to answer a password box with; empty closes it
+      QStringList                   shown;     //!< Text of each message box
 
       static constexpr const char*  current_name = "Current database";
 
       //! The window as a person left it: a network sign-in to the current database
-      US_Database*                  open( const QString& host )
+      //! \param current_host The server of the database UltraScan is using now
+      US_Database*                  open( const QString& host, const QString& current_host = "current.example.invalid" )
       {
          US_Settings::set_UltraScanPW( {} );
          US_Settings::set_databases( {} );
          US_Settings::set_defaultDB( { current_name,
                                        "alice",
                                        "current_db",
-                                       "current.example.invalid",
+                                       current_host,
                                        "",
                                        "",
                                        "alice@example.invalid",
@@ -67,6 +71,8 @@ class US_DatabaseSignInWarningTest : public QObject
          notifier.reset( new AskedNotifier );
          US_Notify::setNotifierForTests( notifier );
          asked = 0;
+         typed.clear();
+         shown.clear();
 
          auto* window = new US_Database;
          window->show();
@@ -99,10 +105,18 @@ class US_DatabaseSignInWarningTest : public QObject
                      if ( auto* ask = qobject_cast<QInputDialog*>( modal ) )
                      {
                         asked++;
-                        ask->reject();
+                        if ( typed.isEmpty() )
+                        {
+                           ask->reject();
+                           return;
+                        }
+                        ask->setTextValue( typed );
+                        ask->accept();
                      }
                      else if ( auto* box = qobject_cast<QMessageBox*>( modal ) )
                      {
+                        // macOS shows no title, so only the text is kept.
+                        shown << box->text();
                         box->accept();
                      }
                   } );
@@ -153,32 +167,16 @@ class US_DatabaseSignInWarningTest : public QObject
          delete window;
       }
 
-      void signingInToAnotherDatabaseAsksFirstAndCancelStopsBeforeAnyPassword()
+      void signingInToAnotherDatabaseAsksNoQuestionBeforeThePassword()
       {
          US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
 
          auto*              window = open( "another.example.invalid" );
-         notifier->agree           = false;
          QVERIFY( QMetaObject::invokeMethod( window, "check_add" ) );
 
-         QCOMPARE( notifier->questions.size(), 1 );
-         QVERIFY2( notifier->questions.first().contains( current_name ), qPrintable( notifier->questions.first() ) );
-         QVERIFY2( notifier->questions.first().contains( "signs you out" ), qPrintable( notifier->questions.first() ) );
-         QCOMPARE( asked, 0 );
-         QCOMPARE( US_Settings::defaultDB().value( 2 ), QString( "current_db" ) );
-         delete window;
-      }
-
-      void agreeingGoesOnToTheNetworkPassword()
-      {
-         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
-
-         auto*              window = open( "another.example.invalid" );
-         notifier->agree           = true;
-         QVERIFY( QMetaObject::invokeMethod( window, "check_add" ) );
-
-         QCOMPARE( notifier->questions.size(), 1 );
+         QCOMPARE( notifier->questions.size(), 0 );
          QCOMPARE( asked, 1 );
+         QCOMPARE( US_Settings::defaultDB().value( 2 ), QString( "current_db" ) );
          delete window;
       }
 
@@ -191,6 +189,52 @@ class US_DatabaseSignInWarningTest : public QObject
 
          QCOMPARE( notifier->questions.size(), 0 );
          QCOMPARE( asked, 1 );
+         delete window;
+      }
+
+      void aClosedPasswordBoxIsNotReportedAsAFailure()
+      {
+         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
+
+         auto*              window = open( "127.0.0.1:1", "127.0.0.1:1" );
+         bool               ok     = true;
+         QVERIFY( QMetaObject::invokeMethod( window, "test_connect", Q_RETURN_ARG( bool, ok ) ) );
+
+         QVERIFY( !ok );
+         QCOMPARE( asked, 1 );
+         QVERIFY2( shown.isEmpty(), qPrintable( shown.join( " / " ) ) );
+         delete window;
+      }
+
+      void aFailedTestSaysWhyTheSignInFailed()
+      {
+         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
+
+         // Nothing listens on port 1, so the password is never checked.
+         auto*              window = open( "127.0.0.1:1", "127.0.0.1:1" );
+         typed                     = "synthetic";
+         bool ok                   = true;
+         QVERIFY( QMetaObject::invokeMethod( window, "test_connect", Q_RETURN_ARG( bool, ok ) ) );
+
+         QVERIFY( !ok );
+         QCOMPARE( asked, 1 );
+         QCOMPARE( shown.size(), 1 );
+         QVERIFY2( shown.first().contains( "127.0.0.1" ), qPrintable( shown.first() ) );
+         delete window;
+      }
+
+      void aFailedSaveSaysWhyBeforeTheSaveMessage()
+      {
+         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
+
+         auto*              window = open( "127.0.0.1:1", "127.0.0.1:1" );
+         typed                     = "synthetic";
+         QVERIFY( QMetaObject::invokeMethod( window, "check_add" ) );
+
+         QCOMPARE( asked, 1 );
+         QCOMPARE( shown.size(), 2 );
+         QVERIFY2( shown.first().contains( "127.0.0.1" ), qPrintable( shown.first() ) );
+         QVERIFY2( shown.last().contains( "cannot be saved" ), qPrintable( shown.last() ) );
          delete window;
       }
 };

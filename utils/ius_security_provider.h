@@ -75,10 +75,17 @@ class IUS_SecurityProvider
       // Signing in
 
       //! \brief Get whatever it needs from the person before connecting.
-      //! \return False if they declined or it failed; they have been told.
+      //! \return False if they declined or it failed; signInProblem() says why.
       virtual bool signIn( IUS_Prompt& )
       {
          return true;
+      }
+
+      //! \brief Why the last sign-in failed, to show the person. Empty after
+      //! a success, when they declined, or when the prompt already told them.
+      virtual QString signInProblem()
+      {
+         return {};
       }
 
       //! \brief signIn() for a profile other than the saved one, as when a
@@ -86,6 +93,12 @@ class IUS_SecurityProvider
       virtual bool signInTo( const QStringList&, IUS_Prompt& prompt )
       {
          return signIn( prompt );
+      }
+
+      //! \brief signInTo() for a profile Database Setup is about to test or save.
+      virtual bool signInForSetup( const QStringList& profile, IUS_Prompt& prompt )
+      {
+         return signInTo( profile, prompt );
       }
 
       //! Validate a proposed profile and return its verified person GUID.
@@ -102,6 +115,13 @@ class IUS_SecurityProvider
       virtual bool signOut()
       {
          return true;
+      }
+
+      //! \brief Drop what this program holds for the sign-in, when another
+      //! profile takes its place. What the person's other programs share stays.
+      virtual bool release()
+      {
+         return signOut();
       }
 
       //! \brief A new connection for a database profile; never null. A failed
