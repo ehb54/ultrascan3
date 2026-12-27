@@ -2,7 +2,10 @@
 #include "us_termination.h"
 
 #include <QApplication>
+#include <QWidget>
 #include <atomic>
+
+#include "us_notify.h"
 
 #ifdef Q_OS_UNIX
 #include <QSocketNotifier>
@@ -31,7 +34,9 @@ void requested( int )
 void US_Termination::install()
 {
 #ifdef Q_OS_UNIX
-   if ( active.load() || qobject_cast<QApplication*>( QCoreApplication::instance() ) == nullptr )
+   // A run without windows has nothing to save and ends at once, as before.
+   if ( active.load() || qobject_cast<QApplication*>( QCoreApplication::instance() ) == nullptr ||
+        qApp->property( US_Notify::HeadlessProperty ).toBool() )
    {
       return;
    }
@@ -48,6 +53,18 @@ void US_Termination::install()
                         char       byte;
                         const auto ignored = ::read( wake[1], &byte, 1 );
                         (void) ignored;
+                        bool shown = false;
+                        for ( const QWidget* window : QApplication::topLevelWidgets() )
+                        {
+                           shown = shown || window->isVisible();
+                        }
+                        if ( !shown )
+                        {
+                           // No window can close: end as the request asks.
+                           std::signal( SIGTERM, SIG_DFL );
+                           std::raise( SIGTERM );
+                           return;
+                        }
                         // Each window may ask to save; the program ends when
                         // the last one has closed.
                         QApplication::closeAllWindows();
