@@ -535,3 +535,48 @@ TEST_F( SharedSignIn, ASignOutElsewhereLocksAProgramThatTookASignInWithoutSessio
    EXPECT_EQ( 1, idle.prompt.asked ) << "a signed-out person is asked before anything connects";
    EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
 }
+
+namespace
+{
+// A shared store that cannot be used, as when the private file cannot be made or locked.
+class UnusableStore : public IUS_TokenStore
+{
+   public:
+      bool load( const QString&, Entry&, QString& error ) override
+      {
+         return refuse( error );
+      }
+      bool save( const QString&, const Entry&, QString& error ) override
+      {
+         return refuse( error );
+      }
+      bool clear( const QString&, const QString&, QString& error ) override
+      {
+         return refuse( error );
+      }
+      bool clearAll( QString& error ) override
+      {
+         return refuse( error );
+      }
+
+   private:
+      static bool refuse( QString& error )
+      {
+         error = QStringLiteral( "the sign-in file cannot be used" );
+         return false;
+      }
+};
+} // namespace
+
+TEST_F( SharedSignIn, AProgramThatCannotShareItsSignInAsksOnceAndKeepsWorking )
+{
+   Program alone( QSharedPointer<IUS_TokenStore>( new UnusableStore ) );
+
+   auto    db = alone.open();
+   EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
+   EXPECT_EQ( 1, alone.prompt.asked ) << "the person sees the password dialog, and no error";
+
+   db = alone.open();
+   EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
+   EXPECT_EQ( 1, alone.prompt.asked ) << "the sign-in is kept in this program";
+}
