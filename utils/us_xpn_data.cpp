@@ -1929,6 +1929,7 @@ DbgLv(1) << "XpDa:LdMw: cur_dir" << cur_dir;
    trnodes.clear(); // The nodes of a database run do not describe loaded files
    tSydata.clear(); // Nor do its System Status rows and time offset
    etimoff = 0;
+   ntscan  = 0;
    fnames     .clear();
 
    for ( int trx = 0; trx < nfile; trx++ )
@@ -1936,6 +1937,7 @@ DbgLv(1) << "XpDa:LdMw: cur_dir" << cur_dir;
       US_DataIO::RawData* rdata = &allData[ trx ];
 
       nscan            = rdata->scanCount();
+      ntscan += nscan;
       mnscan           = qMin( mnscan, nscan );
       mxscan           = qMax( mxscan, nscan );
       int     icell    = rdata->cell;
@@ -2043,6 +2045,7 @@ void US_XpnData::clear()
    tWsdata    .clear();
    tSydata.clear();
    etimoff = 0;
+   ntscan  = 0;
 
    fpaths     .clear();
    fnames     .clear();
