@@ -162,7 +162,7 @@ each database profile signs in under **Sign in with**.
   database server when you sign in. The server checks it through PAM, against
   a directory such as Active Directory or the server's own accounts. The
   profile does not save it, and each UltraScan program you open asks for it.
-  A program keeps it in its own memory for at most 12 hours and then asks
+  A program can use it for at most 12 hours and then asks
   again. After three wrong passwords the sign-in stops and the program says
   why; it also says why when the server cannot be reached.
 
