@@ -19,68 +19,63 @@ QString US_DataFiles::get_filename( const QString& path, const QString& guid,
 {
    QDir f( path );
    QStringList filter( lfchar + "???????.xml" );
-   // Only numbered names (lfchar, seven digits, ".xml") take part in the GUID
-   // search and the numbering; the wildcard also matches names such as
-   // "Mbackup1.xml", whose number would read as 0.  The match ignores case
-   // like the wildcard does on case-insensitive file systems.
+   // Every name the wildcard matches is searched for the GUID, but only
+   // numbered names (lfchar, seven digits, ".xml") take part in the numbering:
+   // the number of a name such as "Mbackup1.xml" would read as 0.  The match
+   // ignores case like the wildcard does on case-insensitive file systems.
    const QRegularExpression numbered( "^" + QRegularExpression::escape( lfchar ) + "[0-9]{7}\\.xml$",
                                       QRegularExpression::CaseInsensitiveOption );
-   QStringList              f_names = f.entryList( filter, QDir::Files, QDir::Name ).filter( numbered );
-   f_names.sort( Qt::CaseInsensitive );
+   QStringList              all_names = f.entryList( filter, QDir::Files, QDir::Name );
+   all_names.sort( Qt::CaseInsensitive );
+   const QStringList f_names = all_names.filter( numbered );
    newFile             = true;   // Assume file will be new
    QString     ofname  = "";     // Start with empty output file name
    int         numFile = 1;      // Default number if no files exist
 
-   for ( int ii = 0; ii < f_names.size(); ii++ )
-   {  // Browse all the existing files in the directory
-      QString fname  = f_names[ ii ];
+   for ( int ii = 0; ii < all_names.size() && !guid.isEmpty() && newFile; ii++ )
+   { // If guid is not empty, search for a match in existing files
+      QString fname = all_names[ii];
+      QFile   m_file( path + "/" + fname );
 
-      if ( !guid.isEmpty() )
-      {  // If guid is not empty, search for a match in existing files
-         QFile m_file( path + "/" + fname );
+      if ( !m_file.open( QIODevice::ReadOnly | QIODevice::Text ) )
+      {
+         continue;
+      }
 
-         if ( ! m_file.open( QIODevice::ReadOnly | QIODevice::Text) ) continue;
+      QXmlStreamReader xml( &m_file );
 
-         QXmlStreamReader xml( &m_file );
+      while ( !xml.atEnd() )
+      { // Search for a matching tag and attribute
+         xml.readNext();
 
-         while ( ! xml.atEnd() )
-         {  // Search for a matching tag and attribute
-            xml.readNext();
+         if ( xml.isStartElement() )
+         {
+            if ( xml.name() == lkupTag )
+            { // Found the look-up tag
+               QXmlStreamAttributes a = xml.attributes();
 
-            if ( xml.isStartElement() )
-            {
-               if ( xml.name() == lkupTag )
-               {  // Found the look-up tag
-                  QXmlStreamAttributes a = xml.attributes();
-
-                  if ( a.value( lkupAtt ).toString() == guid )
-                  {  // There is a match of an attribute value to the GUID
-                     ofname    = fname;       // File name will be this one
-                     newFile   = false;       // Not a new file
-                     break;                   // We're done looking
-                  }
+               if ( a.value( lkupAtt ).toString() == guid )
+               {                   // There is a match of an attribute value to the GUID
+                  ofname  = fname; // File name will be this one
+                  newFile = false; // Not a new file
+                  break;           // We're done looking
                }
             }
          }
-
-         m_file.close();
       }
 
-      if ( newFile )
-      {  // No match yet found:  look for a gap in numbering
-         if ( ofname.isEmpty() )
-         {  // No gap was previously found
-            int numCurr = fname.mid( 1, 7 ).toInt();  // Current file numeric
-            numFile     = ii + 1;                     // Expected file numeric
+      m_file.close();
+   }
 
-            if ( numCurr > numFile )  // There is a gap: use missing number name
-               ofname = lfchar + QString::number( numFile ).rightJustified( 7, QChar( '0' ) ) + ".xml";
-         }
+   for ( int ii = 0; ii < f_names.size() && ofname.isEmpty(); ii++ )
+   {                                                 // No match found:  look for a gap in numbering
+      int numCurr = f_names[ii].mid( 1, 7 ).toInt(); // Current file numeric
+      numFile     = ii + 1;                          // Expected file numeric
+
+      if ( numCurr > numFile ) // There is a gap: use missing number name
+      {
+         ofname = lfchar + QString::number( numFile ).rightJustified( 7, QChar( '0' ) ) + ".xml";
       }
-
-      else  // A match was found in XML, so break from the file loop
-         break;
-
    }
 
    if ( ofname.isEmpty() )

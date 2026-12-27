@@ -407,3 +407,28 @@ TEST_F( US_ProjectTest, SaveToDiskLeavesAnotherProjectBesideAStrayFileUntouched 
    EXPECT_EQ( reloaded.goals, project->goals );
    EXPECT_TRUE( QFile::exists( path + "/P0000002.xml" ) );
 }
+
+// A project stored in a file whose name is not numbered is saved to that file
+// again, and the file still takes no part in the numbering
+TEST_F( US_ProjectTest, SaveToDiskKeepsTheFileThatIsNotNumbered )
+{
+   const QString guid = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+   QString       renamed;
+   writeIntoProjectsDir( createTestProjectXml( guid, 7 ), "Pabcdefg.xml", &renamed );
+   const QDir folder( QFileInfo( renamed ).absolutePath() );
+
+   populateTestProject();
+   project->projectGUID = guid;
+   project->goals       = "saved again";
+   project->saveToDisk();
+
+   EXPECT_EQ( folder.entryList( QDir::Files, QDir::Name ), QStringList( "Pabcdefg.xml" ) );
+   QFile kept( renamed );
+   ASSERT_TRUE( kept.open( QIODevice::ReadOnly ) );
+   EXPECT_TRUE( kept.readAll().contains( "saved again" ) );
+
+   project->projectGUID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+   project->saveToDisk();
+
+   EXPECT_EQ( folder.entryList( QDir::Files, QDir::Name ), ( QStringList{ "P0000001.xml", "Pabcdefg.xml" } ) );
+}

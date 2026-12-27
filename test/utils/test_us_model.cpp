@@ -377,3 +377,27 @@ TEST( US_ModelFilename, AStrayFileIsNotNumbered )
    EXPECT_EQ( US_Model::get_filename( path, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", newFile ), path + "/M0000001.xml" );
    EXPECT_FALSE( newFile );
 }
+
+// A model stored in a file whose name is not numbered keeps that file, and
+// the file still takes no part in the numbering
+TEST( US_ModelFilename, AGuidInAFileThatIsNotNumberedIsFound )
+{
+   QTemporaryDir dir;
+   ASSERT_TRUE( dir.isValid() );
+   const QString path  = dir.path();
+   auto          write = [&path]( const QString& name, const QByteArray& bytes )
+   {
+      QFile file( path + "/" + name );
+      ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
+      file.write( bytes );
+   };
+   write( "M0000001.xml", "<ModelData><model modelGUID=\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"/></ModelData>" );
+   write( "Mabcdefg.xml", "<ModelData><model modelGUID=\"cccccccc-cccc-cccc-cccc-cccccccccccc\"/></ModelData>" );
+
+   bool newFile = true;
+   EXPECT_EQ( US_Model::get_filename( path, "cccccccc-cccc-cccc-cccc-cccccccccccc", newFile ), path + "/Mabcdefg.xml" );
+   EXPECT_FALSE( newFile );
+
+   EXPECT_EQ( US_Model::get_filename( path, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", newFile ), path + "/M0000002.xml" );
+   EXPECT_TRUE( newFile );
+}
