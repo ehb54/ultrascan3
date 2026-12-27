@@ -269,7 +269,8 @@ struct StoredTriple
             US_DataIO::Scan scan;
             scan.temperature = 20, scan.rpm = 40000, scan.seconds = 900 * i, scan.wavelength = 280, scan.delta_r = 0.005;
             const double omega = 40000 * M_PI / 30;
-            scan.omega2t       = omega * omega * scan.seconds;
+            // The rotor reaches its speed in 100 seconds, which count as a third
+            scan.omega2t       = omega * omega * ( scan.seconds - 100 * 2.0 / 3.0 );
             scan.rvalues.fill( 0.5, 241 );
             scan.interpolated = QByteArray( 31, '\0' );
             raw.scanData << scan;
