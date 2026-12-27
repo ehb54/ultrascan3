@@ -43,6 +43,27 @@ us3_add_gui_test(test_us_widgets_counter
             gui
         )
 
+# A program for the termination test to run with and without a window.
+add_executable(us3_window_child
+        ${CMAKE_SOURCE_DIR}/test/common/us3_window_child.cpp
+        )
+target_link_libraries(us3_window_child PRIVATE
+        UltraScan3::Gui_Static
+        Qt::Widgets
+        )
+
+us3_add_gui_test(test_us_termination_gui
+        SOURCES
+            test_us_termination_gui.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+add_dependencies(test_us_termination_gui us3_window_child)
+target_compile_definitions(test_us_termination_gui PRIVATE
+        US3_WINDOW_CHILD_EXE="$<TARGET_FILE:us3_window_child>")
+
 us3_add_gui_test(test_us_notify_gui
         SOURCES
             test_us_notify_gui.cpp
@@ -96,6 +117,40 @@ us3_add_gui_test(test_us_investigator_gui
         LABELS
             gui
         )
+
+# Skips without a server; run_buffer_auth_live.sh provides a disposable one.
+us3_add_gui_test(test_us_buffer_auth_live
+        SOURCES
+            test_us_buffer_auth_live.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+
+# Skips without a server; test/utils/run_person_verifier_live.sh provides one.
+us3_add_gui_test(test_us_database_setup_live
+        SOURCES
+            test_us_database_setup_live.cpp
+            ${CMAKE_SOURCE_DIR}/programs/us_config/us_database.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+target_include_directories(test_us_database_setup_live PRIVATE ${CMAKE_SOURCE_DIR}/programs/us_config)
+
+# Needs no server: the window is answered at the warning and the password box.
+us3_add_gui_test(test_us_database_sign_in_warning_gui
+        SOURCES
+            test_us_database_sign_in_warning_gui.cpp
+            ${CMAKE_SOURCE_DIR}/programs/us_config/us_database.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+target_include_directories(test_us_database_sign_in_warning_gui PRIVATE ${CMAKE_SOURCE_DIR}/programs/us_config)
 
 # The import window's desktop Save; disk_run_fixture writes the run it loads.
 us3_add_gui_test(test_us_convert_gui_save
