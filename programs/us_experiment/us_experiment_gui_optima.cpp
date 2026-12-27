@@ -1,5 +1,6 @@
 //! \file us_experiment/us_experiment_gui_optima.cpp
 
+#include "us_autoflow_records.h"
 #include "us_chromatic_history.h"
 #include "us_data_delete.h"
 #include "us_db_provider.h"
@@ -8766,7 +8767,10 @@ void US_ExperGuiUpload::submitExperiment_confirm_protDev()
            //Clear data -- for non-dataDisk (Optima) source
            if ( !protocol_details["dataSource"].contains( "dataDiskAUC" ) )
            {
-              clearData_protDev();
+              if ( !clearData_protDev() )
+              {
+                 return;
+              }
            }
            else
            {
@@ -8897,7 +8901,7 @@ void US_ExperGuiUpload::submitExperiment_confirm_protDev()
 
 
 // clear edit profiles, models noises
-void US_ExperGuiUpload::clearData_protDev()
+bool US_ExperGuiUpload::clearData_protDev()
 {
 
   //Get proper filename
@@ -8931,7 +8935,18 @@ void US_ExperGuiUpload::clearData_protDev()
     {
       QMessageBox::warning( this, tr( "Connection Problem: Failed Run Cleanup" ),
 			    tr( "Read protocol: Could not connect to database \n" ) + db->lastError() );
-      return;
+      progress_msg->close();
+      return false;
+    }
+
+  // Signed data is refused before the links below are deleted
+  const QString refusal = US_AutoflowRecords::clearRefusal( db.get(), FileName );
+  if ( !refusal.isEmpty() )
+    {
+      progress_msg->close();
+      QMessageBox::warning( this, tr( "Development Run Not Created" ),
+			    tr( "%1.\nNothing was deleted and no development run was created." ).arg( refusal ) );
+      return false;
     }
   
   int status;
@@ -8972,7 +8987,7 @@ void US_ExperGuiUpload::clearData_protDev()
 		   << expID
 		   << " ) returned a negative count";
 	  progress_msg->close();
-	  return;
+	  return true;
 	}
       
       else if ( count > 0 )
@@ -8983,7 +8998,7 @@ void US_ExperGuiUpload::clearData_protDev()
 					"with a rotor calibration\n" ) );
 
 	  progress_msg->close();
-	  return;
+	  return true;
 	}
       
       int status;
@@ -9055,6 +9070,7 @@ void US_ExperGuiUpload::clearData_protDev()
   progress_msg->setValue( progress_msg->maximum() );
   qApp->processEvents();
   progress_msg->close();
+  return true;
   /** End Iterate over fileNameList ****************************************************************/
 }
 

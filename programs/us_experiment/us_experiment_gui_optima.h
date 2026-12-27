@@ -1010,7 +1010,7 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       void    submitExperiment_confirm( void );  // Submit the experiment
       void    submitExperiment_confirm_protDev( void );  // Submit the experiment when US_ProtDev
   void    submitExperiment_confirm_dataDisk( void );
-      void    clearData_protDev( void );
+      bool    clearData_protDev( void );  // False when a development run must not be made
 
       void    read_optima_machines( IUS_DB2* = nullptr );
       void    submitExperiment( void );  // Submit the experiment
