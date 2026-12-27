@@ -4387,7 +4387,11 @@ DbgLv(1) << "RDa:   rvS rvE" << r_radii[0] << r_radii[npoint-1];
    ct_from->setMaximum( nscan );
    ct_to  ->setMaximum( nscan );
 
-   xpn_data->load_auc( allData, ifpaths );
+   if ( !xpn_data->load_auc( allData, ifpaths ) )
+   { // The status line shows the reason; no control may use the data
+      haveData = false;
+      return;
+   }
 
    QString tspath = currentDir + "/" + runID + ".time_state.tmst";
    haveTmst       = QFile( tspath ).exists();
@@ -5031,20 +5035,8 @@ void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
 // Slot to export to openAUC
 void US_XpnDataViewer::export_auc()
 {
-   if ( !isRaw )
-   {
-      int status = QMessageBox::information( this,
-                                             tr( "Data Overwrite Warning..." ),
-                                             tr( "This operation will overwrite the .auc files in "
-                                                 "the same directory where these data were loaded from. "
-                                                 "An existing time state is kept. Proceed? " ),
-                                             QMessageBox::Ok | QMessageBox::Cancel,
-                                             QMessageBox::Cancel );
-      if ( !us_xpn_overwrite_confirmed( status ) )
-      {
-         return;
-      }
-   }
+   QString new_runID = runID;
+
    QString runIDt = le_runID->text();              // User given run ID text
 DbgLv(1) << "ExpAuc: runIDt" << runIDt;
 DbgLv(1) << "ExpAuc: runID" << runID;
@@ -5052,7 +5044,7 @@ DbgLv(1) << "ExpAuc: runID" << runID;
    if ( runIDt != runID )
    {  // Set runID to new entry given by user
       static QRegularExpression rx( "[^A-Za-z0-9_-]" );              // Possibly modify entry
-      QString new_runID  = runIDt;
+      new_runID          = runIDt;
       int pos            = 0;
 
       while ( ( pos = new_runID.indexOf( rx ) ) != -1 )
@@ -5068,7 +5060,42 @@ DbgLv(1) << "ExpAuc: new_runID len" << new_runID.length();
 DbgLv(1) << "ExpAuc: corr new_runID len" << new_runID.length();
 DbgLv(1) << "ExpAuc: new_runID" << new_runID;
       }
+   }
 
+   if ( !isRaw )
+   { // Name the folder the files go to, which follows the run ID
+      const QString destination = US_Settings::importDir() + "/" + new_runID;
+      QString       question;
+      if ( QDir( destination ) == QDir( currentDir ) )
+      {
+         question = tr( "This operation will overwrite the .auc files in the directory "
+                        "these data were loaded from:\n%1\n\n"
+                        "An existing time state is kept. Proceed? " );
+      }
+      else if ( QDir( destination ).exists() )
+      {
+         question = tr( "The files will be written to a directory that already exists "
+                        "and may hold another run:\n%1\n\n"
+                        "Its .auc files of the same names and its time state "
+                        "will be replaced. Proceed? " );
+      }
+      else
+      {
+         question = tr( "The files will be written to a new directory:\n%1\n\nProceed? " );
+      }
+      int status = QMessageBox::information( this,
+                                             tr( "Data Overwrite Warning..." ),
+                                             question.arg( destination ),
+                                             QMessageBox::Ok | QMessageBox::Cancel,
+                                             QMessageBox::Cancel );
+      if ( !us_xpn_overwrite_confirmed( status ) )
+      {
+         return;
+      }
+   }
+
+   if ( runIDt != runID )
+   {
       // Let the user know that the runID name has changed
       QMessageBox::warning( this,
          tr( "RunId Name Changed" ),
