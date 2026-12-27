@@ -290,10 +290,7 @@ int main( int argc, char** argv )
 
    const QString master = env( "US3_BL_MASTER_PW", "baseline-master" );
    US_Settings::set_UltraScanPW( QCryptographicHash::hash( master.toLatin1(), QCryptographicHash::Sha1 ) );
-   if ( !US_Session::instance().storeMasterPassword( master ) )
-   {
-      qFatal( "the master password could not be stored" );
-   }
+   US_Session::instance().storeMasterPassword( master );
 
    const QStringList dbpw  = US_Crypto::encrypt( env( "US3_BL_LIMS_DBPASS" ), master );
    const QStringList invpw = US_Crypto::encrypt( env( "US3_BL_USER_PASS" ), master );
