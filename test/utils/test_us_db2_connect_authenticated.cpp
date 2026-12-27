@@ -64,12 +64,24 @@ class US_DB2_LiveConnectAuthenticated : public ::testing::Test
                                   "    SELECT 0 AS status; "
                                   "    SELECT 42 AS personID, 'tester@example.com' AS email; "
                                   "  ELSE "
+                                  "    SET @US3_LAST_ERROR = 'stand-in refusal'; "
                                   "    SELECT 401 AS status; "
                                   "  END IF; "
                                   "END" )
                             .arg( QString( widePassword.toUtf8().toHex().toUpper() ) ) );
          ASSERT_TRUE( admin.lastError().isEmpty() ) << admin.lastError().toStdString();
          createdProcedure = true;
+
+         // The US3 schema's function, created only where it is missing.
+         admin.rawQuery( "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() "
+                         "AND ROUTINE_NAME = 'last_error'" );
+         ASSERT_TRUE( admin.next() );
+         createdLastError = admin.value( 0 ).toInt() == 0;
+         if ( createdLastError )
+         {
+            admin.rawQuery( "CREATE FUNCTION last_error() RETURNS TEXT NO SQL RETURN @US3_LAST_ERROR" );
+            ASSERT_TRUE( admin.lastError().isEmpty() ) << admin.lastError().toStdString();
+         }
       }
 
       void TearDown() override
@@ -79,6 +91,10 @@ class US_DB2_LiveConnectAuthenticated : public ::testing::Test
             admin.rawQuery( "DROP PROCEDURE IF EXISTS validate_user" );
             admin.rawQuery( "DROP PROCEDURE IF EXISTS us3_test_blob_password" );
          }
+         if ( createdLastError )
+         {
+            admin.rawQuery( "DROP FUNCTION IF EXISTS last_error" );
+         }
       }
 
       QString host;
@@ -87,6 +103,7 @@ class US_DB2_LiveConnectAuthenticated : public ::testing::Test
       QString password;
       US_DB2  admin;
       bool    createdProcedure = false;
+      bool    createdLastError = false;
 };
 
 TEST_F( US_DB2_LiveConnectAuthenticated, ConnectsOnlyWhenValidateUserAcceptsTheCredentials )
@@ -104,6 +121,21 @@ TEST_F( US_DB2_LiveConnectAuthenticated, ConnectsOnlyWhenValidateUserAcceptsTheC
    EXPECT_FALSE( refused.connectAuthenticated( host, name, user, password, "guid-1", "wrong", error ) );
    EXPECT_FALSE( error.isEmpty() );
    EXPECT_FALSE( refused.isConnected() );
+
+   // The refused object has no session left, so it can connect again
+   error.clear();
+   EXPECT_TRUE( refused.connectAuthenticated( host, name, user, password, "guid-1", "right", error ) ) << error.toStdString();
+   EXPECT_TRUE( refused.isConnected() );
+
+   // The settings check reports why the person was refused, and can be repeated
+   US_DB2 check;
+   error.clear();
+   EXPECT_FALSE( check.test_secure_connection( host, name, user, password, "tester@example.com", "wrong", error ) );
+   EXPECT_EQ( error, "stand-in refusal" );
+   EXPECT_EQ( check.lastError(), "stand-in refusal" );
+   error.clear();
+   EXPECT_TRUE( check.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) )
+      << error.toStdString();
 
    // A password outside latin1 is accepted, and a blob upload sends it unchanged
    US_DB2 wide;

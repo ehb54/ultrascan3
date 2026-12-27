@@ -79,10 +79,6 @@ class FakeDB : public IUS_DB2
    public:
       using Row = QVector<QVariant>;
 
-      bool connect( const QString&, QString& ) override
-      {
-         return true;
-      }
       bool connect( const QString&, const QString&, const QString&, const QString&, QString& ) override
       {
          return true;

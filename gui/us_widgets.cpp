@@ -21,29 +21,7 @@ US_Widgets::US_Widgets( bool set_position, QWidget* w, Qt::WindowFlags f ) : QFr
   // A termination request from the launcher closes this program's windows.
   US_Termination::install();
 
-  if ( ! g.isValid() )
-  {
-    // Do something for invalid global memory
-   qDebug( "us_win: invalid global memory" );
-  }
-  QPoint poit = g.global_position();
-#ifndef Q_OS_WIN
-  QString auto_positioning = US_Settings::debug_value("auto_positioning");
-  if ( !auto_positioning.isEmpty() && auto_positioning.toLower() == "true" )
-  {
-     global_positioning = set_position;
-  }
-  else
-  {
-     global_positioning = false;
-  }
-  if ( global_positioning && !auto_positioning.isEmpty() && auto_positioning.toLower() == "true" )
-  {
-    QPoint p = g.global_position();
-    g.set_global_position( p + QPoint( 30, 30 ) );
-    move( p );
-  }
-#endif
+  Q_UNUSED( set_position )
 
   vlgray = US_GuiSettings::readonlyColor();
 
@@ -51,19 +29,6 @@ US_Widgets::US_Widgets( bool set_position, QWidget* w, Qt::WindowFlags f ) : QFr
 
   QIcon us3_icon = US_Images::getIcon( US_Images::US3_ICON );
   setWindowIcon( us3_icon );
-}
-
-US_Widgets::~US_Widgets()
-{
-   QPoint poit = g.global_position();
-#ifndef Q_OS_WIN
-   QString auto_positioning = US_Settings::debug_value("auto_positioning");
-   if ( global_positioning && !auto_positioning.isEmpty() && auto_positioning.toLower() == "true" )
-   {
-      QPoint p = g.global_position();
-      g.set_global_position( p - QPoint( 30, 30 ) );
-   }
-#endif
 }
 
 // label

@@ -84,6 +84,12 @@ bool US_MasterPasswordProvider::read( Secret which, const QStringList& profile, 
 #else
    const int at = which == Secret::Database ? 4 : 7;
    value        = US_Crypto::decrypt( profile.at( at ), master, profile.at( at + 1 ) );
+   // A saved password that does not decrypt is not sent as an empty one.
+   if ( value.isEmpty() && !profile.at( at ).isEmpty() )
+   {
+      error = QObject::tr( "The saved password cannot be read with this master password." );
+      return false;
+   }
    return true;
 #endif
 }

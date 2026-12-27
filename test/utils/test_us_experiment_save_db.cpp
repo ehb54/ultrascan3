@@ -143,6 +143,14 @@ TEST_F( ExperimentSaveDb, SaveUpdatesAStoredRunOnlyWhenAllowed )
    ASSERT_TRUE( ::testing::Mock::VerifyAndClearExpectations( &db ) );
    EXPECT_CALL( db, lastError() ).Times( AnyNumber() ).WillRepeatedly( Return( QString() ) );
 
+   // Hardware and people IDs distinct from each other and from the project
+   // ID (5) and stored experiment ID (44), so each must land in its own slot.
+   experiment.labID         = 13;
+   experiment.instrumentID  = 15;
+   experiment.operatorID    = 18;
+   experiment.rotorID       = 16;
+   experiment.calibrationID = 21;
+
    QStringList written;
    QStringList step;
    {
@@ -154,7 +162,13 @@ TEST_F( ExperimentSaveDb, SaveUpdatesAStoredRunOnlyWhenAllowed )
       expectWrite( "new_speedstep", step, IUS_DB2::OK );
    }
    ASSERT_EQ( IUS_DB2::OK, save( true ) );
-   EXPECT_EQ( ( QStringList{ "update_experiment", "44", kExperimentGuid, "5", "run-1" } ), written.mid( 0, 5 ) );
+   ASSERT_EQ( 17, written.size() );
+   EXPECT_EQ(
+      ( QStringList{
+         "update_experiment", "44", kExperimentGuid, "5", "run-1", "13", "15", "18", "16", "21", "velocity", "UV/visible" } ),
+      written.mid( 0, 12 ) );
+   // Index 12 is the RI profile XML, not covered here.
+   EXPECT_EQ( ( QStringList{ "20", "Run 1", "comments", "proto-guid" } ), written.mid( 13 ) );
 }
 
 TEST_F( ExperimentSaveDb, FailedRunLookupWritesNothing )

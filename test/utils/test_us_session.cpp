@@ -1,13 +1,12 @@
 //! \file test_us_session.cpp
-// US_Session's master-password checks, caching and sources, without a GUI or
-// the user's shared memory: each case uses an in-memory store, and the test
-// runner isolates the settings the stored hash lives in.
+// US_Session's master-password checks, caching and sources, without a GUI:
+// each case uses its own in-memory store, and the test runner isolates the
+// settings the stored hash lives in.
 #include "mock_us_db2.h"
 #include "qt_test_base.h"
 #include "us_credential_source.h"
 #include "us_crypto.h"
 #include "us_db2.h"
-#include "us_global.h"
 #include "us_session.h"
 #include "us_settings.h"
 
@@ -408,7 +407,7 @@ TEST_F( US_SessionTest, NewPromptSourcesForgetAnEarlierFailure )
    EXPECT_EQ( s.unlockWithPromptSources(), US_Session::Result::Ok );
 }
 
-TEST_F( US_SessionTest, AnUnlockByAnotherProcessStillReachesARunWhosePromptFailed )
+TEST_F( US_SessionTest, AnUnlockInTheStoreStillReachesARunWhosePromptFailed )
 {
    US_Session                     s = session();
    QSharedPointer<ScriptedSource> wrong( new ScriptedSource( { provided( "wrong" ) }, 1 ) );
@@ -435,16 +434,16 @@ TEST_F( US_SessionTest, AHashInAnUnknownFormatIsNeverChecked )
    EXPECT_FALSE( s.isUnlocked() );
 }
 
-TEST_F( US_SessionTest, OnlyPasswordsTheHashAndCacheKeepWholeCanBeStored )
+TEST_F( US_SessionTest, OnlyLatin1PasswordsUpToTheLimitCanBeStored )
 {
    EXPECT_TRUE( US_Session::unstorableReason( "synthetic-master" ).isEmpty() );
    EXPECT_TRUE( US_Session::unstorableReason( QString::fromUtf8( "caf\xc3\xa9" ) ).isEmpty() );
-   EXPECT_TRUE( US_Session::unstorableReason( QString( US_Global::PasswdBytes, QLatin1Char( 'x' ) ) ).isEmpty() );
+   EXPECT_TRUE( US_Session::unstorableReason( QString( US_Session::MaxPasswordBytes, QLatin1Char( 'x' ) ) ).isEmpty() );
 
    // U+20AC and U+5BC6 are outside Latin-1; they would hash as '?'.
    EXPECT_FALSE( US_Session::unstorableReason( QString::fromUtf8( "pa\xe2\x82\xacs" ) ).isEmpty() );
    EXPECT_FALSE( US_Session::unstorableReason( QString::fromUtf8( "\xe5\xaf\x86" ) ).isEmpty() );
-   EXPECT_FALSE( US_Session::unstorableReason( QString( US_Global::PasswdBytes + 1, QLatin1Char( 'x' ) ) ).isEmpty() );
+   EXPECT_FALSE( US_Session::unstorableReason( QString( US_Session::MaxPasswordBytes + 1, QLatin1Char( 'x' ) ) ).isEmpty() );
 }
 
 namespace
@@ -642,72 +641,11 @@ TEST_F( US_SessionTest, AnInstalledProviderSuppliesTheConnection )
 }
 #endif
 
-// The shared cache field: what one process writes, another reads back.
-TEST( US_GlobalPasswdField, NonAsciiPasswordsRoundTripAsLatin1 )
-{
-   char field[US_Global::PasswdBytes];
-   US_Global::encodePasswd( QString::fromUtf8( "caf\xc3\xa9" ), field );
-   EXPECT_EQ( static_cast<unsigned char>( field[3] ), 0xe9 );
-   EXPECT_EQ( US_Global::decodePasswd( field ), QString::fromUtf8( "caf\xc3\xa9" ) );
-}
-
-TEST( US_GlobalPasswdField, ReadsNeverPassTheField )
-{
-   // 64 bytes fill the field with no terminator; the bytes after it must not
-   // be read.
-   struct
-   {
-         char field[US_Global::PasswdBytes];
-         char after[8];
-   } memory;
-   memset( memory.after, 'X', sizeof memory.after );
-   const QString exact( US_Global::PasswdBytes, QChar( 'a' ) );
-   US_Global::encodePasswd( exact, memory.field );
-   EXPECT_EQ( US_Global::decodePasswd( memory.field ), exact );
-
-   US_Global::encodePasswd( exact + "bcdef", memory.field );
-   EXPECT_EQ( US_Global::decodePasswd( memory.field ), exact );
-
-   US_Global::encodePasswd( "short", memory.field );
-   EXPECT_EQ( US_Global::decodePasswd( memory.field ), QString( "short" ) );
-}
-
-namespace
-{
-// Keeps only what the shared field can hold, as the shared-memory store does.
-class FieldStore : public US_Session::Store
-{
-   public:
-      QString load() const override
-      {
-         return US_Global::decodePasswd( field );
-      }
-      void save( const QString& password ) override
-      {
-         US_Global::encodePasswd( password, field );
-      }
-
-   private:
-      char field[US_Global::PasswdBytes] = {};
-};
-
-} // namespace
-
-TEST_F( US_SessionTest, TheAcceptedPasswordIsUsedAsEnteredNotAsCached )
-{
-   US_Settings::set_UltraScanPW( cafeLatin1Hash );
-   US_Session     s( QSharedPointer<US_Session::Store>( new FieldStore ) );
-   ScriptedSource source( { provided( QString::fromUtf8( "caf\xc3\xa9" ) ) } );
-
-   ASSERT_EQ( s.unlock( source ), US_Session::Result::Ok );
-   EXPECT_EQ( s.masterKey(), QString::fromUtf8( "caf\xc3\xa9" ) );
-}
-
-TEST_F( US_SessionTest, APasswordLongerThanTheCacheIsKeptWhole )
+TEST_F( US_SessionTest, ALongPasswordIsKeptWhole )
 {
    const QString longPassword( 70, QChar( 'p' ) );
    US_Settings::set_UltraScanPW( QCryptographicHash::hash( longPassword.toLatin1(), QCryptographicHash::Sha1 ) );
-   US_Session     s( QSharedPointer<US_Session::Store>( new FieldStore ) );
+   US_Session     s = session();
    ScriptedSource source( { provided( longPassword ) } );
 
    ASSERT_EQ( s.unlock( source ), US_Session::Result::Ok );
@@ -728,7 +666,7 @@ TEST_F( US_SessionTest, IsolatedUnlockNeitherReadsNorChangesTheDesktop )
    EXPECT_EQ( "desktop", store->value );
 }
 
-TEST_F( US_SessionTest, InProcessUnlocksAreNotWrittenToTheSharedCache )
+TEST_F( US_SessionTest, InProcessUnlocksAreNotWrittenToTheSessionStore )
 {
    US_Session s = session();
    s.keepUnlockInProcess();
@@ -740,7 +678,7 @@ TEST_F( US_SessionTest, InProcessUnlocksAreNotWrittenToTheSharedCache )
    EXPECT_EQ( store->saves, 0 );
 }
 
-TEST_F( US_SessionTest, InProcessSessionsStillUseAnotherProcesssUnlock )
+TEST_F( US_SessionTest, InProcessSessionsStillUseAnEarlierUnlock )
 {
    store->value = "synthetic-master";
    US_Session s = session();
@@ -752,33 +690,62 @@ TEST_F( US_SessionTest, InProcessSessionsStillUseAnotherProcesssUnlock )
    EXPECT_TRUE( source.attempts.isEmpty() );
 }
 
-TEST_F( US_SessionTest, APasswordChangedByAnotherProcessReachesThisOne )
+TEST_F( US_SessionTest, APasswordChangedByAnotherProgramLocksThisOne )
 {
-   QSharedPointer<FieldStore> field( new FieldStore );
-   US_Session                 s( field );
-   ScriptedSource             source( { provided( "synthetic-master" ) } );
-   ASSERT_EQ( s.unlock( source ), US_Session::Result::Ok );
+   US_Settings::set_defaultDB( savedDatabase( "synthetic-master" ) );
+   US_Session     s = session();
+   ScriptedSource first( { provided( "synthetic-master" ) } );
+   ASSERT_EQ( s.unlock( first ), US_Session::Result::Ok );
 
-   // us_config in another process changes the password and caches the new one.
-   US_Settings::set_UltraScanPW( QCryptographicHash::hash( QByteArray( "changed-master" ), QCryptographicHash::Sha1 ) );
-   field->save( "changed-master" );
+   // Another program, with its own store, re-encrypts and stores the new hash.
+   US_Settings::set_defaultDB( savedDatabase( "changed-master" ) );
+   US_Session other( QSharedPointer<MemoryStore>( new MemoryStore ) );
+   other.storeMasterPassword( "changed-master" );
 
+   EXPECT_EQ( store->value, QString( "synthetic-master" ) ) << "nothing reached this program's store";
+   EXPECT_FALSE( s.isUnlocked() );
+   EXPECT_TRUE( s.masterKey().isEmpty() ) << "the old password opens nothing any more";
+
+   ScriptedSource again( { provided( "synthetic-master" ), provided( "changed-master" ) } );
+   EXPECT_EQ( s.unlock( again ), US_Session::Result::Ok );
+   EXPECT_EQ( again.attempts.size(), 2 ) << "asked again, and the old password is refused";
    EXPECT_EQ( s.masterKey(), QString( "changed-master" ) );
 }
 
-TEST_F( US_SessionTest, ALockByAnotherProcessReachesThisOne )
+TEST_F( US_SessionTest, AnAmbiguousPasswordIsCheckedAgainOnlyWhenWhatIsSavedChanges )
 {
-   QSharedPointer<FieldStore> field( new FieldStore );
-   US_Session                 s( field );
-   ScriptedSource             source( { provided( "synthetic-master" ) } );
+   const QString ambiguous = "Pass?word1";
+   US_Settings::set_UltraScanPW( QCryptographicHash::hash( ambiguous.toLatin1(), QCryptographicHash::Sha1 ) );
+   US_Settings::set_defaultDB( savedDatabase( ambiguous ) );
+   US_Session     s = session();
+   ScriptedSource source( { provided( ambiguous ) } );
    ASSERT_EQ( s.unlock( source ), US_Session::Result::Ok );
 
-   field->save( QString() );
+   // Each check of the saved credentials derives a key, which takes tens of milliseconds.
+   const auto started = std::chrono::steady_clock::now();
+   for ( int i = 0; i < 200; i++ )
+   {
+      ASSERT_EQ( s.masterKey(), ambiguous );
+   }
+   EXPECT_LT( std::chrono::steady_clock::now() - started, std::chrono::seconds( 2 ) );
+
+   // The same Latin-1 bytes, so the same hash, but the saved credentials no longer open.
+   US_Settings::set_defaultDB( savedDatabase( passOther ) );
+   EXPECT_FALSE( s.isUnlocked() );
+}
+
+TEST_F( US_SessionTest, ALockInTheStoreReachesTheSession )
+{
+   US_Session     s = session();
+   ScriptedSource source( { provided( "synthetic-master" ) } );
+   ASSERT_EQ( s.unlock( source ), US_Session::Result::Ok );
+
+   store->value.clear();
 
    EXPECT_FALSE( s.isUnlocked() );
 }
 
-TEST_F( US_SessionTest, ALockHoldsInAnInProcessSessionThatUsedAnotherProcesssUnlock )
+TEST_F( US_SessionTest, ALockHoldsInAnInProcessSessionThatUsedAnEarlierUnlock )
 {
    store->value = "synthetic-master";
    US_Session s = session();
@@ -788,7 +755,7 @@ TEST_F( US_SessionTest, ALockHoldsInAnInProcessSessionThatUsedAnotherProcesssUnl
    s.lock();
 
    EXPECT_FALSE( s.isUnlocked() );
-   EXPECT_EQ( store->value, QString( "synthetic-master" ) ) << "the shared cache is not this process's to clear";
+   EXPECT_EQ( store->value, QString( "synthetic-master" ) ) << "the earlier store is not this session's to clear";
 }
 
 TEST_F( US_SessionTest, AnOverrideReplacesTheInstanceForItsLifetime )

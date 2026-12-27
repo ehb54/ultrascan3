@@ -163,8 +163,7 @@ qDebug() << "[AUTO] PU:l_all: dbP" << dbP;
 // protentry  Protocol entry to add.
 // protdata   Input/output list of protocol summary data entries.
 // returns    The index in the list of the new record (<0->error).
-int US_ProtocolUtil::update_list( const QStringList protentry,
-                                  QList< QStringList >& protdata )
+int US_ProtocolUtil::update_list( const QStringList& protentry, QList<QStringList>& protdata )
 {
    int nrecs        = protdata.count();   // Count of entries in list
    int newpx        = nrecs;              // Default index of added entry
@@ -194,7 +193,7 @@ int US_ProtocolUtil::update_list( const QStringList protentry,
 // xml       XML string comprising protocol record information.
 // dbP       Pointer to DB connector or NULL to write to disk.
 // returns   The db_id or filename numeric of the new record.
-int US_ProtocolUtil::write_record( const QString xml, IUS_DB2* dbP )
+int US_ProtocolUtil::write_record( const QString& xml, IUS_DB2* dbP )
 {
    int newpx        = -1;   // Default new protocol record index
 
@@ -346,7 +345,7 @@ qDebug() << "PU:wrrec:    rtn newpx" << newpx;
 // protentry  Pointer to summary protocol created.
 // dbP        Pointer to DB connector or NULL to write to disk.
 // returns    Database Id of record or filename numeric (-ve. -> error).
-int US_ProtocolUtil::read_record( const QString protname, QString* xml, QStringList* protentry, IUS_DB2* dbP )
+int US_ProtocolUtil::read_record( const QString& protname, QString* xml, QStringList* protentry, IUS_DB2* dbP )
 {
    int idprot       = -1;
 
@@ -452,11 +451,11 @@ int US_ProtocolUtil::read_record( const QString protname, QString* xml, QStringL
 }
 
 // Copy of the read_record for autoflow when inv_ID is propagated
-int US_ProtocolUtil::read_record_auto( const QString protname,
-                                       int           invID_passed,
-                                       QString*      xml,
-                                       QStringList*  protentry,
-                                       IUS_DB2*      dbP )
+int US_ProtocolUtil::read_record_auto( const QString& protname,
+                                       int            invID_passed,
+                                       QString*       xml,
+                                       QStringList*   protentry,
+                                       IUS_DB2*       dbP )
 {
    int idprot       = -1;
 
@@ -581,7 +580,7 @@ int US_ProtocolUtil::read_record_auto( const QString protname,
 // protid     Protocol db ID or file GUID
 // dbP        Pointer to DB connector or NULL to delete from disk.
 // returns    Flag if delete was successful.
-bool US_ProtocolUtil::delete_record( const QString protid, IUS_DB2* dbP )
+bool US_ProtocolUtil::delete_record( const QString& protid, IUS_DB2* dbP )
 {
    bool deleted     = false;
 

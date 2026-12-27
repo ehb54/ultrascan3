@@ -1,8 +1,7 @@
 //! \file test_us_passwd_gui.cpp
 // US_Passwd's dialogs, retry loop and caching, driven through the modal
 // dialogs it opens. Its messages are recorded through US_Notify instead of
-// shown. The session uses an in-memory store so the user's shared memory is
-// never touched.
+// shown. The session uses its own in-memory store, not the program's.
 
 #include "us3_gui_test_main.h"
 
@@ -79,7 +78,7 @@ class DialogScript : public QObject
    public:
       using Action = std::function<void( QWidget* )>;
 
-      explicit DialogScript( QList<Action> actions ) : actions( actions )
+      explicit DialogScript( const QList<Action>& actions ) : actions( actions )
       {
          connect( &timer, &QTimer::timeout, this, [this] { poll(); } );
          timer.start( 10 );

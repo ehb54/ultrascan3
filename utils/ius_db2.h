@@ -14,9 +14,6 @@ public:
     // Default constructor
     IUS_DB2() = default;
 
-    // Constructor with password parameter
-    IUS_DB2(const QString& pw) { Q_UNUSED(pw); }
-
     virtual ~IUS_DB2() = default;
 
     // Database status codes (needed for return values)
@@ -72,7 +69,6 @@ public:
     // Methods actually used in your tests and US_Project
 
     // Connection methods (used in tests)
-    virtual bool connect(const QString& masterPW, QString& err) = 0;
     virtual bool connect(const QString& host, const QString& dbname,
                          const QString& user, const QString& password,
                          QString& err) = 0;

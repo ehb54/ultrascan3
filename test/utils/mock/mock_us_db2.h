@@ -20,7 +20,6 @@ public:
     ~US_DB2_Mock() override = default;
 
     // Connection methods (overloaded)
-    MOCK_METHOD(bool, connect, (const QString& masterPW, QString& err), (override));
     MOCK_METHOD(bool, connect, (const QString& host, const QString& dbname,
             const QString& user, const QString& password,
             QString& error), (override));
@@ -94,8 +93,6 @@ public:
         ON_CALL(*mock, lastError()).WillByDefault(::testing::Return(QString()));
 
         // Default successful connections
-        ON_CALL( *mock, connect( ::testing::_, ::testing::_ ) )
-           .WillByDefault( ::testing::DoAll( ::testing::SetArgReferee<1>( QString() ), ::testing::Return( true ) ) );
         ON_CALL( *mock, connect( ::testing::_, ::testing::_, ::testing::_, ::testing::_, ::testing::_ ) )
            .WillByDefault( ::testing::DoAll( ::testing::SetArgReferee<4>( QString() ), ::testing::Return( true ) ) );
         ON_CALL( *mock, beginTransaction( ::testing::_ ) )

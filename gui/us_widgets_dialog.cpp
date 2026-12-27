@@ -17,12 +17,6 @@ US_WidgetsDialog::US_WidgetsDialog( QWidget* w, Qt::WindowFlags f, bool set_styl
       US_Theme::apply();
   US_Termination::install();
 
-  if ( ! g.isValid() )
-  {
-    // Do something for invalid global memory
-    qDebug( "us_win: invalid global memory" );
-  }
-
   vlgray = US_GuiSettings::readonlyColor();
 
   US_Theme::tag( this, US_Theme::Frame );
