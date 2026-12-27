@@ -163,7 +163,7 @@ each database profile signs in under **Sign in with**.
   a directory such as Active Directory or the server's own accounts. It is
   used once, to start your session, and is not saved anywhere: the program
   that asked keeps it in its own memory until the session has started, and
-  never longer than 12 hours. After three wrong passwords the sign-in stops
+  can use it for at most 12 hours. After three wrong passwords the sign-in stops
   and the program says why; it also says why when the server cannot be
   reached. The server must have been upgraded to procedure-only access, and
   the computer needs the site's desktop account (see below).
