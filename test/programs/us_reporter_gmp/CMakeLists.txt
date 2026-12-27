@@ -31,3 +31,17 @@ us3_add_gui_test(test_us_reporter_gmp_events
         LIBRARIES us_reporter_gmp_lib
         LABELS programs;gmp
         )
+
+# Which sections, scans, triples and ranges the report shows
+us3_add_gui_test(test_us_reporter_gmp_sections
+        SOURCES test_us_reporter_gmp_sections.cpp
+        LIBRARIES us_reporter_gmp_lib
+        LABELS programs;gmp
+        )
+
+# What the report says about results: targets, averages, missing and failed analyses
+us3_add_gui_test(test_us_reporter_gmp_results
+        SOURCES test_us_reporter_gmp_results.cpp
+        LIBRARIES us_reporter_gmp_lib
+        LABELS programs;gmp
+        )
