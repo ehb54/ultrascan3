@@ -108,8 +108,21 @@ bool US_OptimaExport::calibrationFor( const Options&       options,
       history = US_ChromaticHistory{};
       return history.profile.loadStored( options.chromoab, error );
    }
-   auto* db = startUTC.isEmpty() || !options.openLims ? nullptr : options.openLims();
-   return history.lookup( db, options.instrumentId, startUTC, error );
+   auto* db = options.openLims ? options.openLims() : nullptr;
+   QString undated;
+   if ( db && db->isConnected() )
+   {
+      // The undated profile comes from the instrument record, as on the desktop.
+      db->query( QStringList{ "get_instrument_info_new", QString::number( options.instrumentId ) } );
+      if ( db->lastErrno() != IUS_DB2::OK || !db->next() )
+      {
+         history = US_ChromaticHistory{};
+         error   = "Could not read the instrument record. " + db->lastError();
+         return false;
+      }
+      undated = db->value( 15 ).toString();
+   }
+   return history.lookup( db, options.instrumentId, startUTC, undated, error );
 }
 
 US_OptimaExport::Result US_OptimaExport::run( US_XpnData& xpn, const Options& options )

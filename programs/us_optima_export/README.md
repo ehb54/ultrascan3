@@ -8,19 +8,23 @@ instrument's Optima connection from the connector configuration and the
 Optima password from the existing stdin request. The legacy
 `chromatic_aberration` fields in that request and configuration are ignored.
 The exporter reads the native experiment start from PostgreSQL in UTC and
-requests one calibration for that instrument and instant from LIMS.
+requests one calibration for that instrument and instant from LIMS. An
+instrument without any dated entry, or on a LIMS older than 4.3, uses the
+undated profile in its LIMS record, as the desktop does.
 
 The worker needs the connector's existing `lims` configuration, including
 `host`, `user`, `secret_file` and the top-level `service_guid`. The port
 defaults to 3306 and the database defaults to the instance name. The service
-login must be able to call `get_instrument_chromatic_profile`. Check that the
+login must be able to call `get_lims_version`, `get_instrument_info_new`,
+`get_instrument_chromatic_profile` and `list_instrument_chromatic_profiles`. Check that the
 worker can read the two-line connector credential file under its existing
 service account before deployment.
 
 - A match returns `calibration_effective_utc`. The profile is already
   referenced. Only the matching wavelength offset is applied.
-- A missing start, a run before the first entry or an optical service gap
-  returns `calibration_notice` and `correct_radii` set to `NO` for optical
+- An undated profile is applied and returns a `calibration_notice` that says so.
+- An instrument with dated entries but a missing start, a run before the first
+  entry or an optical service gap returns `calibration_notice` and `correct_radii` set to `NO` for optical
   scans. Measured radii are preserved. An all-zero profile is a valid match.
 - An invalid stored profile or failed lookup returns an error before writing.
   Interference-only runs do not require a profile.

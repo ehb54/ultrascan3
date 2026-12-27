@@ -1,83 +1,15 @@
 //! \file test_us_chromatic_history.cpp
 #include "mock/mock_us_db2.h"
+#include "support/calibration_db.h"
 #include "us_chromatic_history.h"
 #include <gtest/gtest.h>
+
+using namespace calibration_lims;
 
 namespace
 {
 using testing::Return;
 using testing::StrictMock;
-
-const QString     start = "2026-03-15 09:00:00.123456";
-const QStringList lookup{ "get_instrument_chromatic_profile", "101", start };
-
-QString           storedProfile( double offset )
-{
-   QStringList rows;
-   for ( int nm = 190; nm <= 800; ++nm )
-   {
-      rows << QString( "(%1,%2)" ).arg( nm ).arg( nm == 249 ? offset : 0 );
-   }
-   return rows.join( " " );
-}
-
-// A server with dated calibrations must never use this profile.
-const QString undated = storedProfile( 0.009 );
-
-// Answers get_lims_version and the dated lookup separately. Records every call.
-class CalibrationDB : public testing::NiceMock<US_DB2_Mock>
-{
-   public:
-      struct Answer
-      {
-            Failure            failure;
-            QList<QStringList> rows;
-      };
-      Answer             version{ {}, { { "4.3.0-dev" } } };
-      Answer             profile;
-      Answer             entries{ {}, { { start, "NULL", "NULL", "past" } } }; // the instrument's whole history
-      QList<QStringList> calls;
-
-      using US_DB2_Mock::query;
-      bool isConnected() override
-      {
-         return true;
-      }
-      void query( const QStringList& args ) override
-      {
-         calls << args;
-         row = -1;
-      }
-      bool next() override
-      {
-         return ++row < current().rows.size();
-      }
-      QVariant value( unsigned i ) override
-      {
-         const QString text = current().rows.at( row ).at( i );
-         return text == "NULL" ? QVariant() : QVariant( text );
-      }
-      int lastErrno() override
-      {
-         return current().failure.status;
-      }
-      QString lastError() override
-      {
-         return current().failure.text;
-      }
-      Failure lastFailure() override
-      {
-         return current().failure;
-      }
-
-   private:
-      int           row = -1;
-      const Answer& current() const
-      {
-         const QString procedure = calls.last().first();
-         return procedure == "get_lims_version" ? version : procedure == lookup.first() ? profile : entries;
-      }
-};
 
 const QList<QStringList> datedCalls{ { "get_lims_version" }, lookup };
 
