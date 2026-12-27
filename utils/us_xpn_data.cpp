@@ -2127,30 +2127,29 @@ int US_XpnData::build_rawData( QVector< US_DataIO::RawData >& allData )
 {
 DbgLv(1) << "BldRawD IN";
 
-is_raw = true; // The triples built here replace any loaded from files
+   // First build the internal arrays and variables
+   build_internals();
 
-// First build the internal arrays and variables
-build_internals();
+   const int low_memApc = 20;
+   npoint          = a_radii.count();
 
-const int low_memApc = 20;
-npoint               = a_radii.count();
+   allData.clear();
+   is_raw = true; // The triples built here replace any loaded from files
 
-allData.clear();
+   // Set up the interpolated byte array (all one bits)
+   // int    nbytei   = ( npoint + 7 ) / 8;
+   // QByteArray interpo( nbytei, '\255' );
 
-// Set up the interpolated byte array (all one bits)
-// int    nbytei   = ( npoint + 7 ) / 8;
-// QByteArray interpo( nbytei, '\255' );
-
-// Build a raw data set for each triple
-char dtype0 = QString( runType ).toLatin1().constData()[0];
-char dtype1 = QString( runType ).toLatin1().constData()[1];
-int  ccx    = 0;
-int  wvx    = 0;
-int  scnnbr = 0;
-nscnn       = scnnbrs.count(); // ALEXEY: is nscnn, the #scans, is the same for all stages ? NO!
-int stgnbr  = 0;
-nstgn       = stgnbrs.count();
-ntscan      = 0;
+   // Build a raw data set for each triple
+   char   dtype0   = QString( runType ).toLatin1().constData()[ 0 ];
+   char   dtype1   = QString( runType ).toLatin1().constData()[ 1 ];
+   int    ccx      = 0;
+   int    wvx      = 0;
+   int    scnnbr   = 0;
+   nscnn           = scnnbrs.count();                       // ALEXEY: is nscnn, the #scans, is the same for all stages ? NO!
+   int    stgnbr   = 0;
+   nstgn           = stgnbrs.count();
+   ntscan          = 0;
 DbgLv(1) << "BldRawD szs: ccd" << ccdescs.size()
  << "wvs" << wavelns.size() << "nlambda" << nlambda << "nscnn" << nscnn;
 
