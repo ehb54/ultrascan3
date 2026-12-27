@@ -516,6 +516,38 @@ TEST_F( SecurityProviders, AFailedDirectorySignInSaysWhyThroughItsSessionTokens 
    EXPECT_TRUE( tokens.signInProblem().isEmpty() ) << tokens.signInProblem().toStdString();
 }
 
+TEST_F( SecurityProviders, ASetupSignInWithSessionTokensAsksOnceAndLeavesOtherSessionsAlone )
+{
+   const QString                  owner = QStringLiteral( "db.example.invalid:3307\nuslims3_lab\nguid" );
+   QSharedPointer<IUS_TokenStore> store( new US_MemoryTokenStore );
+   IUS_TokenStore::Entry          shared;
+   QString                        error;
+   shared.token   = "the session the open programs use";
+   shared.expires = QDateTime::currentSecsSinceEpoch() + 60;
+   ASSERT_TRUE( store->save( owner, shared, error ) );
+
+   // Another database on the same server, before its test has given the person's GUID.
+   QStringList setup = profile;
+   setup[2]          = "uslims3_other";
+   setup[9].clear();
+   auto                    directory = QSharedPointer<AcceptingDirectory>::create();
+   US_SessionTokenProvider tokens( directory, store );
+   Typing                  typing( { "synthetic" } );
+   ASSERT_TRUE( tokens.signInTo( setup, typing ) );
+   // A passed test fills in the GUID; saving and becoming the default sign in again.
+   setup[9] = "guid";
+   EXPECT_TRUE( tokens.signInTo( setup, typing ) );
+   EXPECT_TRUE( tokens.signInTo( setup, typing ) );
+   EXPECT_EQ( 1, typing.passwords ) << "asked once";
+   EXPECT_EQ( 1, directory->logins );
+
+   IUS_TokenStore::Entry kept;
+   ASSERT_TRUE( store->load( owner, kept, error ) );
+   EXPECT_EQ( shared.token, kept.token ) << "the open programs keep their session";
+   ASSERT_TRUE( store->load( QStringLiteral( "db.example.invalid:3307\nuslims3_other\nguid" ), kept, error ) );
+   EXPECT_TRUE( kept.isEmpty() ) << "a setup sign-in starts no session";
+}
+
 TEST_F( SecurityProviders, ASignInThatFailsGivesTheConnectionItsReason )
 {
    US_Settings::set_defaultDB( profile );
