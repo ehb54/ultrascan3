@@ -195,6 +195,11 @@ qint64 US_SessionTokenProvider::seconds_left( IUS_DB2& db, const QStringList& pr
 
 std::unique_ptr<IUS_DB2> US_SessionTokenProvider::connect( const QStringList& profile )
 {
+   // The historical report's read-only connection must write nothing, and a session is a written row.
+   if ( qEnvironmentVariableIsSet( "US3_DB_SHARED_SNAPSHOT" ) && !credentials->logsInAsPerson() )
+   {
+      return credentials->connect( profile );
+   }
    if ( profile.size() < 10 )
    {
       // Says the database is not configured, without asking.
