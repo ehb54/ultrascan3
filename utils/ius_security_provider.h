@@ -95,6 +95,12 @@ class IUS_SecurityProvider
          return signIn( prompt );
       }
 
+      //! \brief signInTo() for a profile Database Setup is about to test or save.
+      virtual bool signInForSetup( const QStringList& profile, IUS_Prompt& prompt )
+      {
+         return signInTo( profile, prompt );
+      }
+
       //! Validate a proposed profile and return its verified person GUID.
       //! Only editable password stores receive typed credentials. Other providers
       //! complete their own proof through signInTo before this call.

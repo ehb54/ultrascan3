@@ -2,6 +2,7 @@
 // How US_Session chooses its security provider, what the master password and
 // keychain providers do, and the level authorization. No server is needed.
 
+#include "mock_us_db2.h"
 #include "qt_test_base.h"
 #include "us_credential_source.h"
 #include "us_directory_provider.h"
@@ -700,6 +701,131 @@ TEST_F( HeadlessBesideADesktop, ARunThatAllowsTheDesktopUsesItsSignIn )
    EXPECT_TRUE( current()->signInTo( target, prompt ) );
    EXPECT_EQ( 0, prompt.asked );
    EXPECT_TRUE( US_Session::instance().isUnlocked() );
+}
+
+// Session tokens over a server that is scripted: reachable or not, and which email the session's person has.
+class TokensWithServer : public US_SessionTokenProvider
+{
+   public:
+      using US_SessionTokenProvider::US_SessionTokenProvider;
+      bool    reachable   = true;
+      bool    refuses     = false;
+      QString email       = QStringLiteral( "alice@example.invalid" );
+      int     connections = 0;
+
+   protected:
+      std::unique_ptr<IUS_DB2> tokenConnection( const QStringList&,
+                                                const QString&,
+                                                const QString&,
+                                                QString& error,
+                                                bool&    refused ) override
+      {
+         connections++;
+         if ( !reachable || refuses )
+         {
+            refused = refuses;
+            error   = refuses ? QStringLiteral( "Invalid session" ) : QStringLiteral( "Can't connect to server" );
+            return nullptr;
+         }
+         auto* db = new ::testing::NiceMock<US_DB2_Mock>;
+         ON_CALL( *db, lastErrno() ).WillByDefault( ::testing::Return( static_cast<int>( IUS_DB2::OK ) ) );
+         ON_CALL( *db, next() ).WillByDefault( ::testing::Return( true ) );
+         ON_CALL( *db, value( ::testing::_ ) ).WillByDefault( ::testing::Return( QVariant( email ) ) );
+         return std::unique_ptr<IUS_DB2>( db );
+      }
+};
+
+// Database Setup beside open programs that share a server account session for the saved profile.
+class SetupBesideASession : public SecurityProviders
+{
+   protected:
+      void SetUp() override
+      {
+         SecurityProviders::SetUp();
+         saved = profile;
+         saved << "directory";
+         US_Settings::set_defaultDB( saved );
+         IUS_TokenStore::Entry entry;
+         QString               error;
+         entry.token   = "the shared session";
+         entry.expires = QDateTime::currentSecsSinceEpoch() + 600;
+         store.reset( new US_MemoryTokenStore );
+         store->save( owner, entry, error );
+         directory = QSharedPointer<AcceptingDirectory>::create();
+         directory->setDesktopAccount( "desktop", "desktop-secret" );
+         tokens.reset( new TokensWithServer( directory, store ) );
+         US_Session::instance().setSecurityProvider( tokens );
+      }
+      void TearDown() override
+      {
+         US_Session::instance().setSecurityProvider( {} );
+         US_Settings::set_defaultDB( QStringList() );
+         SecurityProviders::TearDown();
+      }
+      //! What Test Connection does with the form: sign in, then test
+      bool test( const QStringList& form, Typing& typing, QString& guid, QString& error )
+      {
+         QSharedPointer<IUS_SecurityProvider> security;
+         return US_Session::instance().signInForSetup( form, typing, security ) &&
+                security->testProfile( form, QString(), QString(), guid, error );
+      }
+
+      const QString                      owner = QStringLiteral( "db.example.invalid:3307\nuslims3_lab\nguid" );
+      QStringList                        saved;
+      QSharedPointer<IUS_TokenStore>     store;
+      QSharedPointer<AcceptingDirectory> directory;
+      QSharedPointer<TokensWithServer>   tokens;
+};
+
+TEST_F( SetupBesideASession, TheSavedProfileIsTestedThroughItsSessionWithoutAsking )
+{
+   Typing  typing( { "synthetic" } );
+   QString guid;
+   QString error;
+   EXPECT_TRUE( test( saved, typing, guid, error ) ) << error.toStdString();
+   EXPECT_EQ( "guid", guid );
+   EXPECT_EQ( 0, typing.passwords );
+   EXPECT_EQ( 1, tokens->connections );
+}
+
+TEST_F( SetupBesideASession, AnUnreachableServerOrAnEndedSessionFailsTheTest )
+{
+   Typing  typing( { "synthetic" } );
+   QString guid;
+   QString error;
+   tokens->reachable = false;
+   EXPECT_FALSE( test( saved, typing, guid, error ) );
+   EXPECT_TRUE( error.contains( "Can't connect" ) ) << error.toStdString();
+   EXPECT_TRUE( guid.isEmpty() );
+
+   tokens->reachable = true;
+   tokens->email     = "someone.else@example.invalid";
+   EXPECT_FALSE( test( saved, typing, guid, error ) ) << "the session is another person's";
+
+   tokens->refuses = true;
+   EXPECT_FALSE( test( saved, typing, guid, error ) );
+   EXPECT_EQ( 0, typing.passwords );
+   IUS_TokenStore::Entry entry;
+   QString               ignored;
+   store->load( owner, entry, ignored );
+   EXPECT_TRUE( entry.isEmpty() ) << "the next test asks for the password";
+}
+
+TEST_F( SetupBesideASession, AnEditedProfileIsTestedWithThePasswordNotTheSession )
+{
+   for ( int field : { 1, 2, 3, 6 } )
+   {
+      QStringList edited = saved;
+      edited[field]      = field == 3 ? "other.example.invalid:1" : "edited";
+      Typing  typing( { "synthetic" } );
+      QString guid;
+      QString error;
+      EXPECT_FALSE( test( edited, typing, guid, error ) ) << "field " << field;
+      EXPECT_EQ( 1, typing.passwords ) << "field " << field;
+      EXPECT_FALSE( error.contains( "not signed in" ) ) << error.toStdString();
+      directory->signOut();
+   }
+   EXPECT_EQ( 0, tokens->connections ) << "the session of the saved profile proves nothing about another";
 }
 
 TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )

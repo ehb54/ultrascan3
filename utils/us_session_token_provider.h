@@ -38,6 +38,7 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       bool                     signIn( IUS_Prompt& prompt ) override;
       bool                     signInTo( const QStringList& profile, IUS_Prompt& prompt ) override;
       QString                  signInProblem() override;
+      bool                     signInForSetup( const QStringList& profile, IUS_Prompt& prompt ) override;
       bool                     testProfile( const QStringList& profile,
                                             const QString&     database,
                                             const QString&     person,
@@ -62,6 +63,15 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       //! \brief The token the last connection used or started, or empty. For tests.
       QString                             currentToken() const;
 
+   protected:
+      //! \brief A new connection that logs in with a session token, or nothing. Tests replace it.
+      //! \param refused Set when the server refused the token itself
+      virtual std::unique_ptr<IUS_DB2> tokenConnection( const QStringList& login,
+                                                        const QString&     password,
+                                                        const QString&     token,
+                                                        QString&           error,
+                                                        bool&              refused );
+
    private:
       QSharedPointer<US_PasswordProvider> credentials;
       QSharedPointer<IUS_TokenStore>      shared;   //!< The person's other programs see it
@@ -70,6 +80,7 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       mutable QMutex                      mutex;
       QString                             owner; //!< Server, database and person last connected
       QStringList                         connected_profile;
+      QString                             setup_session;                  //!< The owner whose session a setup test uses
       QString                             last_token;                     //!< The session this program last used
       bool                                using_sessions = false;         //!< The server has sessions
       QString                             without_sessions;               //!< The owner whose server has none
@@ -94,7 +105,10 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       //! Seconds the session has left, as the server says, or 0
       qint64                              seconds_left( IUS_DB2& db, const QStringList& profile, const QString& token );
       //! A connection with the session token, or nothing; refused says the server refused the token
-      std::unique_ptr<IUS_DB2> held_connection( const QStringList& profile, const QString& token, bool* refused = nullptr );
+      std::unique_ptr<IUS_DB2>            held_connection( const QStringList& profile,
+                                                           const QString&     token,
+                                                           bool*              refused = nullptr,
+                                                           QString*           why     = nullptr );
 };
 
 #endif

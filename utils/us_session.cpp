@@ -476,7 +476,7 @@ bool US_Session::signInForSetup( const QStringList& profile, IUS_Prompt& prompt,
       setup_name     = security == installed_security ? QString() : securityProviderName( profile );
       setup_scope    = setupScope( profile );
    }
-   return security->signInTo( profile, prompt );
+   return security->signInForSetup( profile, prompt );
 }
 
 bool US_Session::signOut()
