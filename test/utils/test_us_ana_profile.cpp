@@ -625,7 +625,7 @@ TEST_F( US_AnaProfile2DSATest, ConstantFrictionalRatioSurvivesWritingAndReadingB
    EXPECT_EQ( read.parms[1].ff0_const, 1.75 );
 }
 
-// A channel without constant_ff0 gets the default 1, not the ratio of the channel before it
+// A channel without constant_ff0 holds the default 1 for a new save, not the ratio of the channel before it
 TEST_F( US_AnaProfile2DSATest, MissingConstantFrictionalRatioReadsAsTheDefault )
 {
    const QString              xml = "<p_2dsa>"
@@ -641,7 +641,7 @@ TEST_F( US_AnaProfile2DSATest, MissingConstantFrictionalRatioReadsAsTheDefault )
    EXPECT_EQ( read.parms[1].ff0_const, 1.0 );
 }
 
-// A channel without grid_repetitions gets the default 8, not 0, which no analysis can use
+// A channel without grid_repetitions holds the default 8 for a new save, not 0, which no analysis can use
 TEST_F( US_AnaProfile2DSATest, MissingGridRepetitionsReadAsTheDefault )
 {
    const QString              xml = "<p_2dsa>"
@@ -655,6 +655,81 @@ TEST_F( US_AnaProfile2DSATest, MissingGridRepetitionsReadAsTheDefault )
    ASSERT_EQ( read.parms.size(), 2 );
    EXPECT_EQ( read.parms[0].gridreps, 3 );
    EXPECT_EQ( read.parms[1].gridreps, 8 );
+}
+
+// A stored profile without the two values reads them as not recorded, and a report says so
+TEST_F( US_AnaProfile2DSATest, ValuesMissingFromAStoredProfileAreNotRecorded )
+{
+   const QString              xml = "<p_2dsa>"
+                                    "<channel_parms channel=\"1A\" grid_repetitions=\"3\" constant_ff0=\"2.5\"/>"
+                                    "<channel_parms channel=\"2A\"/>"
+                                    "<channel_parms channel=\"3A\" constant_ff0=\"1\"/>"
+                                    "</p_2dsa>";
+
+   QXmlStreamReader           reader( xml );
+   US_AnaProfile::AnaProf2DSA read;
+   ASSERT_TRUE( read.fromXml( reader ) );
+   ASSERT_EQ( read.parms.size(), 3 );
+
+   EXPECT_TRUE( read.parms[0].gridreps_recorded );
+   EXPECT_TRUE( read.parms[0].ff0_const_recorded );
+   EXPECT_THAT( read.parms[0].gridreps_text(), QStringEq( "3" ) );
+   EXPECT_THAT( read.parms[0].ff0_const_text(), QStringEq( "2.5" ) );
+
+   EXPECT_FALSE( read.parms[1].gridreps_recorded );
+   EXPECT_FALSE( read.parms[1].ff0_const_recorded );
+   EXPECT_THAT( read.parms[1].gridreps_text(), QStringEq( "not recorded" ) );
+   EXPECT_THAT( read.parms[1].ff0_const_text(), QStringEq( "not recorded" ) );
+
+   // A stored value equal to the default is still a recorded value
+   EXPECT_FALSE( read.parms[2].gridreps_recorded );
+   EXPECT_TRUE( read.parms[2].ff0_const_recorded );
+   EXPECT_THAT( read.parms[2].gridreps_text(), QStringEq( "not recorded" ) );
+   EXPECT_THAT( read.parms[2].ff0_const_text(), QStringEq( "1" ) );
+}
+
+// A new profile holds the defaults, saves them, and reads them back as recorded
+TEST_F( US_AnaProfile2DSATest, ANewProfileSavesItsDefaultsAsRecordedValues )
+{
+   US_AnaProfile::AnaProf2DSA written;
+   ASSERT_EQ( written.parms.size(), 1 );
+   EXPECT_EQ( written.parms[0].gridreps, 8 );
+   EXPECT_EQ( written.parms[0].ff0_const, 1.0 );
+   EXPECT_TRUE( written.parms[0].gridreps_recorded );
+   EXPECT_TRUE( written.parms[0].ff0_const_recorded );
+   QString          xml;
+   QXmlStreamWriter writer( &xml );
+   ASSERT_TRUE( written.toXml( writer ) );
+   EXPECT_TRUE( xml.contains( "grid_repetitions=\"8\"" ) ) << qPrintable( xml );
+   EXPECT_TRUE( xml.contains( "constant_ff0=\"1\"" ) ) << qPrintable( xml );
+
+   QXmlStreamReader           reader( xml );
+   US_AnaProfile::AnaProf2DSA read;
+   ASSERT_TRUE( read.fromXml( reader ) );
+   ASSERT_EQ( read.parms.size(), 1 );
+   EXPECT_THAT( read.parms[0].gridreps_text(), QStringEq( "8" ) );
+   EXPECT_THAT( read.parms[0].ff0_const_text(), QStringEq( "1" ) );
+}
+
+// A profile read without the values and saved for a new run records the defaults it then holds
+TEST_F( US_AnaProfile2DSATest, SavingAProfileReadWithoutTheValuesRecordsTheDefaults )
+{
+   QXmlStreamReader           reader( QString( "<p_2dsa><channel_parms channel=\"1A\"/></p_2dsa>" ) );
+   US_AnaProfile::AnaProf2DSA old;
+   ASSERT_TRUE( old.fromXml( reader ) );
+   ASSERT_EQ( old.parms.size(), 1 );
+   EXPECT_EQ( old.parms[0].gridreps, 8 );
+   EXPECT_EQ( old.parms[0].ff0_const, 1.0 );
+
+   QString          xml;
+   QXmlStreamWriter writer( &xml );
+   ASSERT_TRUE( old.toXml( writer ) );
+   QXmlStreamReader           again( xml );
+   US_AnaProfile::AnaProf2DSA saved;
+   ASSERT_TRUE( saved.fromXml( again ) );
+   ASSERT_EQ( saved.parms.size(), 1 );
+   EXPECT_THAT( saved.parms[0].gridreps_text(), QStringEq( "8" ) );
+   EXPECT_THAT( saved.parms[0].ff0_const_text(), QStringEq( "1" ) );
 }
 
 TEST_F(US_AnaProfile2DSATest, DefaultParametersAreCorrect) {
