@@ -3,10 +3,16 @@
 // when a server is taken for one without sessions, and when it is not.
 #include "mock_us_db2.h"
 #include "qt_test_base.h"
+#include "us_credential_source.h"
+#include "us_crypto.h"
+#include "us_master_password_provider.h"
 #include "us_memory_token_store.h"
 #include "us_password_provider.h"
+#include "us_session.h"
 #include "us_session_token_provider.h"
+#include "us_settings.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QSharedPointer>
 #include <memory>
@@ -265,4 +271,170 @@ TEST( SessionTokenProvider, AServerAccountSignInNeedsTheDesktopAccountBeforeUsin
    EXPECT_NE( static_cast<int>( IUS_DB2::OK ), db->lastErrno() );
    EXPECT_TRUE( db->lastError().contains( "no desktop account" ) );
    EXPECT_EQ( 0, person->connects );
+}
+
+namespace
+{
+const QString firstMaster = QStringLiteral( "synthetic-master" );
+
+QByteArray    hashOf( const QString& master )
+{
+   return QCryptographicHash::hash( master.toLatin1(), QCryptographicHash::Sha1 );
+}
+
+// The profile with both passwords encrypted with the given master password.
+QStringList savedProfile( const QString& master )
+{
+   const QStringList account = US_Crypto::encrypt( "db-secret", master );
+   const QStringList own     = US_Crypto::encrypt( "own-secret", master );
+   QStringList       saved   = profile;
+   saved[4]                  = account.value( 0 );
+   saved[5]                  = account.value( 1 );
+   saved[7]                  = own.value( 0 );
+   saved[8]                  = own.value( 1 );
+   return saved;
+}
+
+// The master password method on a server without sessions, recording the
+// database password each connection would log in with.
+class MasterWithoutServer : public US_MasterPasswordProvider
+{
+   public:
+      explicit MasterWithoutServer( const US_Session* session ) : US_MasterPasswordProvider( session )
+      {
+      }
+
+      QStringList              sent;
+      QStringList              passwords;
+      int                      connects = 0;
+
+      std::unique_ptr<IUS_DB2> connect( const QStringList& given ) override
+      {
+         QString password;
+         QString error;
+         if ( !read( Secret::Database, given, password, error ) )
+         {
+            return noConnection( error );
+         }
+         passwords << password;
+         const int code = connects++ == 0 ? 1305 : 0;
+         return std::unique_ptr<IUS_DB2>( new OneConnection(
+            &sent, code, QStringLiteral( "MySQL error: PROCEDURE us3.server_capabilities does not exist" ), false ) );
+      }
+};
+
+// One typed candidate.
+class Typed : public US_CredentialSource
+{
+   public:
+      explicit Typed( const QString& value ) : value( value )
+      {
+      }
+      bool available() const override
+      {
+         return true;
+      }
+      Outcome request( const QString&, int, QString& secret ) override
+      {
+         secret = value;
+         return Outcome::Provided;
+      }
+      int maxAttempts() const override
+      {
+         return 1;
+      }
+
+   private:
+      QString value;
+};
+
+// The person at the password dialog: asked only while the program is locked.
+class PersonAtTheDialog : public US_MasterPasswordPrompt
+{
+   public:
+      explicit PersonAtTheDialog( US_Session& session ) : session( session )
+      {
+      }
+      bool masterPassword() override
+      {
+         if ( session.isUnlocked() )
+         {
+            return true;
+         }
+         asked++;
+         Typed source( types );
+         return session.unlock( source ) == US_Session::Result::Ok;
+      }
+
+      QString types = firstMaster;
+      int     asked = 0;
+
+   private:
+      US_Session& session;
+};
+
+// One running program: its own unlock, and the token store it shares with the others.
+struct Program
+{
+      explicit Program( QSharedPointer<IUS_TokenStore> shared ) :
+          session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ),
+          master( new MasterWithoutServer( &session ) ),
+          tokens( new US_SessionTokenProvider( master, shared ) ),
+          prompt( session )
+      {
+         session.setSecurityProvider( tokens );
+      }
+
+      // As US_DBProvider::open() does: sign in, then connect.
+      std::unique_ptr<IUS_DB2> open()
+      {
+         return session.openDatabase( &prompt );
+      }
+
+      US_Session                              session;
+      QSharedPointer<MasterWithoutServer>     master;
+      QSharedPointer<US_SessionTokenProvider> tokens;
+      PersonAtTheDialog                       prompt;
+};
+
+class SharedSignIn : public QtTestBase
+{
+   protected:
+      void SetUp() override
+      {
+         hash_before    = US_Settings::UltraScanPW();
+         profile_before = US_Settings::defaultDB();
+         US_Settings::set_UltraScanPW( hashOf( firstMaster ) );
+         US_Settings::set_UltraScanPWFormat( US_Session::CurrentHashFormat );
+         US_Settings::set_defaultDB( savedProfile( firstMaster ) );
+      }
+      void TearDown() override
+      {
+         US_Settings::set_UltraScanPW( hash_before );
+         US_Settings::set_defaultDB( profile_before );
+      }
+
+      QSharedPointer<IUS_TokenStore> shared{ new US_MemoryTokenStore };
+      QByteArray                     hash_before;
+      QStringList                    profile_before;
+};
+} // namespace
+
+TEST_F( SharedSignIn, ASecondProgramOnAServerWithoutSessionsOpensTheDatabaseWithoutAsking )
+{
+   Program one( shared );
+   ASSERT_EQ( static_cast<int>( IUS_DB2::OK ), one.open()->lastErrno() );
+   ASSERT_EQ( 1, one.prompt.asked );
+   IUS_TokenStore::Entry entry;
+   QString               error;
+   ASSERT_TRUE( shared->load( owner, entry, error ) );
+   ASSERT_TRUE( entry.token.isEmpty() ) << "no session, so no token";
+   ASSERT_EQ( firstMaster, entry.secret );
+
+   Program two( shared );
+   auto    db = two.open();
+   EXPECT_EQ( static_cast<int>( IUS_DB2::OK ), db->lastErrno() ) << db->lastError().toStdString();
+   EXPECT_EQ( 0, two.prompt.asked ) << "the person signed in once";
+   ASSERT_FALSE( two.master->passwords.isEmpty() );
+   EXPECT_EQ( "db-secret", two.master->passwords.last() );
 }

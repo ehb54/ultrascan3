@@ -114,7 +114,8 @@ bool US_SessionTokenProvider::signInTo( const QStringList& profile, IUS_Prompt& 
       QString               error;
       load( ownerOf( profile ), entry, error );
       // Another program's session, with what this one needs to use it.
-      if ( !entry.isEmpty() && credentials->adoptSessionSecret( profile, entry.secret ) )
+      // On a server without sessions the entry holds the secret and no token.
+      if ( ( !entry.isEmpty() || !entry.secret.isEmpty() ) && credentials->adoptSessionSecret( profile, entry.secret ) )
       {
          return true;
       }
