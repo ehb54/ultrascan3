@@ -28,6 +28,7 @@ Once all of the scans defined in the experiment have been collected, the **Remai
 Before import, automatic export checks the :ref:`dated calibration <optima-export-calibration>`.
 If no calibration covers the run, export keeps the measured radii and sets
 ``correctRadii`` to ``NO``. A failed lookup or invalid profile stops export.
+An instrument without any dated entry uses its undated profile.
 After restoring the database connection or resolving the profile error with
 the instrument administrator, choose **Retry Export**. To resume later, choose
 **Manage Optima Runs** and reopen the saved run.

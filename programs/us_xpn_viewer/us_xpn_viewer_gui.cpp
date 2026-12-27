@@ -3284,9 +3284,10 @@ void US_XpnDataViewer::retrieve_xpn_raw_auto( void )
    // See if we need to fix the runID
 
 
-   QString fRunId  = QString( drDesc ).section( delim, 1, 1 );
-   runInstrumentID = currentInstrument.value( "ID" ).toInt();
-   runStartUTC     = xpn_data->experimentStartUTC( fRunId.toInt() );
+   QString fRunId    = QString( drDesc ).section( delim, 1, 1 );
+   runInstrumentID   = currentInstrument.value( "ID" ).toInt();
+   runUndatedProfile = currentInstrument.value( "chromoab" );
+   runStartUTC       = xpn_data->experimentStartUTC( fRunId.toInt() );
 
    qDebug() << "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!DRDESC: " << drDesc << ", fRunId:  " << fRunId; 
 
@@ -3910,6 +3911,7 @@ DbgLv(1) << "RDr:   drDesc" << drDesc;
    QString delim     = QString( drDesc ).left( 1 );
    QString fRunId    = QString( drDesc ).section( delim, 1, 1 );
    runInstrumentID   = currentInstrument.value( "ID" ).toInt();
+   runUndatedProfile = currentInstrument.value( "chromoab" );
    runStartUTC       = xpn_data->experimentStartUTC( fRunId.toInt() );
    QString fExpNm    = QString( drDesc ).section( delim, 5, 5 );
    QString new_runID = fExpNm + "-run" + fRunId;
@@ -4275,6 +4277,7 @@ DbgLv(1) << "RDa:   **F/D MISMATCH** " << celchn << celchnf << ii;
    isRaw        = false;
    runInstrumentID = 0;
    runStartUTC.clear();
+   runUndatedProfile.clear();
    haveData     = true;
    ncellch      = cellchans .size();
    nlambda      = lambdas   .size();
@@ -5681,8 +5684,8 @@ bool US_XpnDataViewer::exportCalibration( US_ChromaticHistory& history, QString&
       return true;
    }
 
-   auto db = runStartUTC.isEmpty() ? nullptr : US_DBProvider::open();
-   if ( !history.lookup( db.get(), runInstrumentID, runStartUTC, error ) )
+   auto db = US_DBProvider::open();
+   if ( !history.lookup( db.get(), runInstrumentID, runStartUTC, runUndatedProfile, error ) )
    {
       return false;
    }
@@ -5698,14 +5701,22 @@ bool US_XpnDataViewer::exportCalibration( US_ChromaticHistory& history, QString&
          QMessageBox::information( this, tr( "No dated calibration" ), history.notice + tr( " Exporting measured radii." ) );
       }
    }
-   else if ( !auto_mode_bool &&
-             QMessageBox::question(
-                this,
-                tr( "Chromatic Aberration Correction" ),
-                tr( "Apply the calibration effective %1 UTC to the exported radii?" ).arg( history.effectiveUTC ) ) ==
-                QMessageBox::No )
+   else if ( auto_mode_bool )
    {
-      history.profile = US_ChromaticAberration{};
+      if ( history.isUndated() )
+      {
+         qWarning() << history.notice;
+      }
+   }
+   else
+   {
+      const QString prompt = history.isUndated()
+                                ? history.notice + tr( " Apply it to the exported radii?" )
+                                : tr( "Apply the calibration effective %1 UTC to the exported radii?" ).arg( history.effectiveUTC );
+      if ( QMessageBox::question( this, tr( "Chromatic Aberration Correction" ), prompt ) == QMessageBox::No )
+      {
+         history.profile = US_ChromaticAberration{};
+      }
    }
    return true;
 }

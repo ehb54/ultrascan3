@@ -8151,29 +8151,25 @@ void US_ExperGuiUpload::submitExperiment_confirm()
   // Check readiness now. Export resolves the actual run start independently.
   US_ChromaticHistory history;
   QString             profileError;
-  if ( !history.lookup(
-          dbP.get(), instrumentID, QDateTime::currentDateTimeUtc().toString( "yyyy-MM-dd HH:mm:ss.zzz" ), profileError ) )
+  if ( !history.lookup( dbP.get(),
+                        instrumentID,
+                        QDateTime::currentDateTimeUtc().toString( "yyyy-MM-dd HH:mm:ss.zzz" ),
+                        undatedProfile,
+                        profileError ) )
   {
      QMessageBox::warning( this, tr( "Optima chromatic calibration" ), profileError );
      return;
   }
-  // Keep the existing submission check for installations still dating their
-  // legacy profiles. A service entry has an effective time and cannot use this
-  // path. The export lookup never uses an undated profile.
-  US_ChromaticAberration legacy;
-  if ( history.effectiveUTC.isEmpty() && !legacy.loadStored( undatedProfile, profileError ) )
-  {
-     QMessageBox::warning( this, tr( "Invalid Optima chromatic profile" ), profileError );
-     return;
-  }
-  if ( history.profile.isEmpty() && legacy.isEmpty() )
+  if ( history.profile.isEmpty() )
   {
      QMessageBox msgBox_chromo;
      msgBox_chromo.setIcon( QMessageBox::Critical );
      msgBox_chromo.setWindowTitle( tr( "No active Optima calibration" ) );
 
      QString msg_chromo_text      = tr( "%1 has no active chromatic calibration. %2" ).arg( alias, history.notice );
-     QString msg_chromo_text_info = tr( "Record a dated calibration in the instrument settings before submitting." );
+     QString msg_chromo_text_info = history.datedSupported
+                                       ? tr( "Record a dated calibration in the instrument settings before submitting." )
+                                       : tr( "Load a chromatic aberration array in the instrument settings before submitting." );
      msg_chromo_text_info += QString( "\n Edit -> Preferences -> Instrument Preferences" );
      msg_chromo_text_info += QString( tr( "\n\nIn the meantime, you may choose to save the protocol into LIMS database." ) );
 

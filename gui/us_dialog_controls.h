@@ -20,21 +20,39 @@
 //! owns the data model and connects actions to its own workflow.
 namespace US_DialogControls
 {
+// Equal columns that follow the widest button, including after a caption changes.
+class ActionRow final : public QGridLayout
+{
+   public:
+      void invalidate() override
+      {
+         int width = 0;
+         for ( int i = 0; i < count(); ++i )
+         {
+            width = qMax( width, itemAt( i )->widget()->sizeHint().width() );
+         }
+         for ( int i = 0; i < count(); ++i )
+         {
+            // Setting a width invalidates again, so only set a new one.
+            if ( columnMinimumWidth( i ) != width )
+            {
+               setColumnMinimumWidth( i, width );
+            }
+         }
+         QGridLayout::invalidate();
+      }
+};
+
 inline QGridLayout* actionRow( std::initializer_list<QPushButton*> buttons )
 {
-   auto* row   = new QGridLayout;
-   int   width = 0;
+   auto* row    = new ActionRow;
+   int   column = 0;
    for ( auto* button : buttons )
    {
-      width = qMax( width, button->sizeHint().width() );
-   }
-   int column = 0;
-   for ( auto* button : buttons )
-   {
-      row->setColumnMinimumWidth( column, width );
       row->setColumnStretch( column, 1 );
       row->addWidget( button, 0, column++ );
    }
+   row->invalidate();
    return row;
 }
 
@@ -102,10 +120,19 @@ inline QTableView* readOnlyTable( QAbstractItemModel* model, QWidget* parent, in
    US_Theme::tag( table, US_Theme::Edit );
    table->setFont( QFont( US_GuiSettings::fontFamily(), US_GuiSettings::fontSize() ) );
    header->setSectionResizeMode( QHeaderView::Stretch );
-   if ( stretchColumn >= 0 && stretchColumn < model->columnCount() )
+   auto applyModes = [header, stretchColumn]
    {
-      header->setSectionResizeMode( QHeaderView::ResizeToContents );
-      header->setSectionResizeMode( stretchColumn, QHeaderView::Stretch );
+      // Set each section; changing the header's own mode reports the count again.
+      for ( int i = 0; stretchColumn < header->count() && i < header->count(); ++i )
+      {
+         header->setSectionResizeMode( i, i == stretchColumn ? QHeaderView::Stretch : QHeaderView::ResizeToContents );
+      }
+   };
+   if ( stretchColumn >= 0 )
+   {
+      applyModes();
+      // New sections, such as after a model reset, start with the default mode.
+      QObject::connect( header, &QHeaderView::sectionCountChanged, header, applyModes );
       table->verticalHeader()->setSectionResizeMode( QHeaderView::ResizeToContents );
       QObject::connect( header,
                         &QHeaderView::sectionResized,
@@ -132,6 +159,18 @@ inline void fitScrollableDialog( QWidget* window, QScrollArea* scroll )
    const auto available = screen->availableGeometry();
    auto       body      = scroll->widget();
    auto       layout    = window->layout();
+   // Text changed since the last layout pass is not in the cached heights yet.
+   for ( auto* child : body->findChildren<QWidget*>() )
+   {
+      if ( child->layout() )
+      {
+         child->updateGeometry();
+      }
+   }
+   for ( auto* nested : body->findChildren<QLayout*>() )
+   {
+      nested->invalidate();
+   }
    layout->activate();
    const auto metrics = window->fontMetrics();
    const int  width =

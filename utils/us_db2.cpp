@@ -694,6 +694,7 @@ void US_DB2::rawQuery( const QString& )
 void US_DB2::rawQuery( const QString& sqlQuery )
 {
    statementEndedTransaction = false;
+   server_errno              = 0;
 
    // Make sure that we clear out any unused
    //   result sets
@@ -709,7 +710,7 @@ void US_DB2::rawQuery( const QString& sqlQuery )
    server_errno     = 0;
    if ( mysql_query( db, sqlQuery.toUtf8() ) != 0 )
    {
-      server_errno = mysql_errno( db );
+      server_errno = static_cast<int>( mysql_errno( db ) );
       error        = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
    }
