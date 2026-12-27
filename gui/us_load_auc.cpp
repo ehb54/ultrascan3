@@ -5,6 +5,7 @@
 #include "us_editor.h"
 #include "us_gui_settings.h"
 #include "us_investigator.h"
+#include "us_session.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -47,9 +48,11 @@ US_LoadAUC::US_LoadAUC( bool local, QMap<QString,QString>& prot_det, QVector< US
    pb_invest = us_pushbutton( tr( "Select Investigator" ) );
    connect( pb_invest, &QAbstractButton::clicked, this, &US_LoadAUC::sel_investigator );
    investigator->addWidget( pb_invest );
-   if ( US_Settings::us_inv_level() < 3 )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
+   {
       pb_invest->setEnabled( false );
- 
+   }
+
    int id = US_Settings::us_inv_ID();
    QString number = ( id > 0 )
       ? QString::number( personID ) + ": "
@@ -177,9 +180,11 @@ US_LoadAUC::US_LoadAUC( bool local, QString auto_mode, QVector< US_DataIO::RawDa
    pb_invest = us_pushbutton( tr( "Select Investigator" ) );
    connect( pb_invest, &QAbstractButton::clicked, this, &US_LoadAUC::sel_investigator );
    investigator->addWidget( pb_invest );
-   if ( US_Settings::us_inv_level() < 3 )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
+   {
       pb_invest->setEnabled( false );
- 
+   }
+
    int id = US_Settings::us_inv_ID();
    QString number = ( id > 0 )
       ? QString::number( personID ) + ": "
@@ -305,9 +310,11 @@ US_LoadAUC::US_LoadAUC( bool local, QVector< US_DataIO::RawData >& rData,
    pb_invest = us_pushbutton( tr( "Select Investigator" ) );
    connect( pb_invest, &QAbstractButton::clicked, this, &US_LoadAUC::sel_investigator );
    investigator->addWidget( pb_invest );
-   if ( US_Settings::us_inv_level() < 3 )
+   if ( !US_Session::instance().authorization()->offers( US_Permission::SelectOtherInvestigator ) )
+   {
       pb_invest->setEnabled( false );
- 
+   }
+
    int id = US_Settings::us_inv_ID();
    QString number = ( id > 0 )
       ? QString::number( personID ) + ": "
