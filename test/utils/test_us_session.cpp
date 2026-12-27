@@ -716,6 +716,18 @@ TEST_F( US_SessionTest, APasswordLongerThanTheCacheIsKeptWhole )
    EXPECT_FALSE( s.isUnlocked() );
 }
 
+TEST_F( US_SessionTest, IsolatedUnlockNeitherReadsNorChangesTheDesktop )
+{
+   store->value = "desktop";
+   US_Session s = session();
+   s.keepUnlockInProcess( US_Session::DesktopUnlock::Ignore );
+   EXPECT_FALSE( s.isUnlocked() );
+   ScriptedSource source( { provided( "synthetic-master" ) } );
+   ASSERT_EQ( US_Session::Result::Ok, s.unlock( source ) );
+   EXPECT_EQ( "synthetic-master", s.masterKey() );
+   EXPECT_EQ( "desktop", store->value );
+}
+
 TEST_F( US_SessionTest, InProcessUnlocksAreNotWrittenToTheSharedCache )
 {
    US_Session s = session();
