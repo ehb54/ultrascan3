@@ -17,8 +17,7 @@
 namespace
 {
 // Keeps its own unlock, falling back to the store it replaced until it locks;
-// never writes that store. The fallback is only a convenience, so a store that
-// cannot be read counts as holding none.
+// never writes that store.
 class InProcessStore : public US_Session::Store
 {
    public:
@@ -26,30 +25,18 @@ class InProcessStore : public US_Session::Store
       {
       }
 
-      bool load( QString& password, QString& ) const override
+      QString load() const override
       {
-         password.clear();
          if ( locked )
          {
-            return true;
+            return QString();
          }
-         if ( !value.isEmpty() )
-         {
-            password = value;
-            return true;
-         }
-         QString unused;
-         if ( !shared->load( password, unused ) )
-         {
-            password.clear();
-         }
-         return true;
+         return value.isEmpty() ? shared->load() : value;
       }
-      bool save( const QString& password, QString& ) override
+      void save( const QString& password ) override
       {
          value  = password;
          locked = password.isEmpty();
-         return true;
       }
 
    private:
@@ -160,28 +147,8 @@ QString US_Session::describe( Result result )
       case Result::UnknownFormat:
          return QObject::tr( "The master password was saved by a newer version of UltraScan, which this version "
                              "cannot check. Use the newer version to unlock the database or change the password." );
-      case Result::StorageFailed:
-         return QObject::tr( "UltraScan could not access the shared password cache." );
    }
    return QString();
-}
-
-QString US_Session::storageError() const
-{
-   QMutexLocker locked( &mutex );
-   return storage_error;
-}
-
-bool US_Session::load( QString& cached ) const
-{
-   QString error;
-   if ( !store->load( cached, error ) )
-   {
-      cached.clear();
-      storage_error = error;
-      return false;
-   }
-   return true;
 }
 
 bool US_Session::isUnlocked() const
@@ -192,12 +159,7 @@ bool US_Session::isUnlocked() const
 US_Session::Result US_Session::unlock( US_CredentialSource& source )
 {
    QMutexLocker locked( &mutex );
-   QString      cached;
-   if ( !load( cached ) )
-   {
-      return Result::StorageFailed;
-   }
-   if ( !cached.isEmpty() )
+   if ( isUnlocked() )
    {
       return Result::Ok;
    }
@@ -226,13 +188,7 @@ US_Session::Result US_Session::unlock( US_CredentialSource& source )
 
       if ( matches( candidate ) )
       {
-         QString error;
-         if ( !store->save( candidate, error ) )
-         {
-            // Not cached means other programs cannot use it: stay locked.
-            storage_error = error;
-            return Result::StorageFailed;
-         }
+         store->save( candidate );
          return Result::Ok;
       }
       source.rejected();
@@ -243,12 +199,7 @@ US_Session::Result US_Session::unlock( US_CredentialSource& source )
 US_Session::Result US_Session::unlock( const QList<US_CredentialSource*>& sources )
 {
    QMutexLocker locked( &mutex );
-   QString      cached;
-   if ( !load( cached ) )
-   {
-      return Result::StorageFailed;
-   }
-   if ( !cached.isEmpty() )
+   if ( isUnlocked() )
    {
       return Result::Ok;
    }
@@ -270,24 +221,16 @@ US_Session::Result US_Session::unlock( const QList<US_CredentialSource*>& source
    return Result::Unavailable;
 }
 
-bool US_Session::lock()
+void US_Session::lock()
 {
    QMutexLocker locked( &mutex );
-   QString      error;
-   if ( !store->save( QString(), error ) )
-   {
-      storage_error = error;
-      return false;
-   }
-   return true;
+   store->save( QString() );
 }
 
 QString US_Session::masterKey() const
 {
    QMutexLocker locked( &mutex );
-   QString      cached;
-   load( cached );
-   return cached;
+   return store->load();
 }
 
 US_Session::Result US_Session::confirm( const QString& reason, const QString& candidate ) const
@@ -315,18 +258,12 @@ bool US_Session::matches( const QString& candidate ) const
    return ( isLatin1( candidate ) && !candidate.contains( QLatin1Char( '?' ) ) ) || savedCredentialsOpenWith( candidate );
 }
 
-bool US_Session::storeMasterPassword( const QString& password )
+void US_Session::storeMasterPassword( const QString& password )
 {
    QMutexLocker locked( &mutex );
    US_Settings::set_UltraScanPW( hashOf( password ) );
    US_Settings::set_UltraScanPWFormat( CurrentHashFormat );
-   QString error;
-   if ( !store->save( password, error ) )
-   {
-      storage_error = error;
-      return false;
-   }
-   return true;
+   store->save( password );
 }
 
 void US_Session::keepUnlockInProcess( DesktopUnlock desktop )
@@ -365,10 +302,8 @@ US_Session::Result US_Session::unlockWithPromptSources()
    {
       sources << source.data();
    }
-   const Result result = unlock( sources );
-   // A store that failed may work next time; the other failures stay.
-   prompt_failure      = result == Result::StorageFailed ? Result::Ok : result;
-   return result;
+   prompt_failure = unlock( sources );
+   return prompt_failure;
 }
 
 std::unique_ptr<IUS_DB2> US_Session::openDatabase( IUS_Prompt* prompt )
@@ -489,8 +424,8 @@ bool US_Session::signOut()
    }
    const bool setupEnded = !setup || setup == active || setup->signOut();
    const bool ended      = active->signOut() && setupEnded;
-   const bool locked     = lock();
-   return ended && locked && !isUnlocked();
+   lock();
+   return ended && !isUnlocked();
 }
 
 QString US_Session::profileConfigurationError( const QStringList& profile )

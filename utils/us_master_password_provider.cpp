@@ -1,7 +1,6 @@
 //! \file us_master_password_provider.cpp
 #include "us_master_password_provider.h"
 
-#include <QDebug>
 #include <QObject>
 
 #ifndef NO_DB
@@ -165,8 +164,5 @@ bool US_MasterPasswordProvider::adoptSessionSecret( const QStringList&, const QS
 
 void US_MasterPasswordProvider::forgetSessionSecret( const QStringList& )
 {
-   if ( !const_cast<US_Session&>( current() ).lock() )
-   {
-      qWarning() << "The master password could not be forgotten:" << current().storageError();
-   }
+   const_cast<US_Session&>( current() ).lock();
 }

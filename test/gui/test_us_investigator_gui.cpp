@@ -28,15 +28,13 @@ const QByteArray syntheticHash = QByteArray::fromHex( "536fe61853c3bd2a7c6cee662
 class MemoryStore : public US_Session::Store
 {
    public:
-      bool load( QString& password, QString& ) const override
+      QString load() const override
       {
-         password = value;
-         return true;
+         return value;
       }
-      bool save( const QString& password, QString& ) override
+      void save( const QString& password ) override
       {
          value = password;
-         return true;
       }
 
       QString value;
@@ -227,7 +225,7 @@ class US_InvestigatorGuiTest : public QObject
          const auto         store = QSharedPointer<MemoryStore>( new MemoryStore );
          US_SessionOverride session( store );
          useSyntheticDatabase( saved.at( 0 ), saved.at( 1 ) );
-         QVERIFY( US_Session::instance().storeMasterPassword( "synthetic-master" ) );
+         US_Session::instance().storeMasterPassword( "synthetic-master" );
 
          QPointer<US_Investigator> dialog = new US_Investigator;
          QPushButton*              update = editedEntry( dialog );
@@ -256,7 +254,7 @@ class US_InvestigatorGuiTest : public QObject
       {
          US_SessionOverride session( QSharedPointer<MemoryStore>( new MemoryStore ) );
          useSyntheticDatabase( "00", "00" );
-         QVERIFY( US_Session::instance().storeMasterPassword( "synthetic-master" ) );
+         US_Session::instance().storeMasterPassword( "synthetic-master" );
 
          QPointer<US_Investigator> dialog = new US_Investigator;
          QPushButton*              update = editedEntry( dialog );
