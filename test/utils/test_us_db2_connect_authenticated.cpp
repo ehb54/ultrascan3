@@ -142,6 +142,15 @@ TEST_F( US_DB2_LiveConnectAuthenticated, ConnectsOnlyWhenValidateUserAcceptsTheC
    EXPECT_TRUE( check.test_secure_connection( host, name, user, password, "tester@example.com", widePassword, error ) )
       << error.toStdString();
 
+   // A check the server refused for its database password can be repeated
+   US_DB2 retried;
+   error.clear();
+   EXPECT_FALSE( retried.test_secure_connection( host, name, user, password + "-wrong", "tester@example.com", "right", error ) );
+   EXPECT_FALSE( error.isEmpty() );
+   error.clear();
+   EXPECT_TRUE( retried.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) )
+      << error.toStdString();
+
    // A password outside latin1 is accepted, and a blob upload sends it unchanged
    US_DB2 wide;
    error.clear();
