@@ -117,6 +117,13 @@ class IUS_SecurityProvider
          return true;
       }
 
+      //! \brief Drop what this program holds for the sign-in, when another
+      //! profile takes its place. What the person's other programs share stays.
+      virtual bool release()
+      {
+         return signOut();
+      }
+
       //! \brief A new connection for a database profile; never null. A failed
       //! one reports why through lastErrno() and lastError().
       virtual std::unique_ptr<IUS_DB2> connect( const QStringList& profile ) = 0;

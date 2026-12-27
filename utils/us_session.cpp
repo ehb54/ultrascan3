@@ -563,7 +563,8 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
       // Never hold the session mutex across that call.
       const auto previous = configured_security;
       locked.unlock();
-      const bool ended = previous->signOut();
+      // Another profile takes its place; that is not a sign-out for other programs.
+      const bool ended = previous->release();
       locked.relock();
       if ( !ended || previous != configured_security )
       {

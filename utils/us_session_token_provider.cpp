@@ -137,6 +137,7 @@ bool US_SessionTokenProvider::signInTo( const QStringList& profile, IUS_Prompt& 
       // Another program's session, with what this one needs to use it.
       if ( !entry.isEmpty() && credentials->adoptSessionSecret( profile, entry.secret ) )
       {
+         signed_profile = profile;
          return true;
       }
       // The session this program used has ended: ask, not sign in unseen.
@@ -151,6 +152,7 @@ bool US_SessionTokenProvider::signInTo( const QStringList& profile, IUS_Prompt& 
    if ( signed_in )
    {
       last_token.clear();
+      signed_profile = profile;
    }
    return signed_in;
 }
@@ -598,7 +600,10 @@ void US_SessionTokenProvider::renew()
 bool US_SessionTokenProvider::signOut()
 {
    QMutexLocker      locked( &mutex );
-   const QStringList profile = connected_profile.isEmpty() ? US_Settings::defaultDB() : connected_profile;
+   // The database this program used or signed in to, not one made the default since.
+   const QStringList profile = !connected_profile.isEmpty() ? connected_profile
+                               : !signed_profile.isEmpty()  ? signed_profile
+                                                            : US_Settings::defaultDB();
    renewing                  = false;
    bool finished             = true;
    if ( profile.size() >= 10 )
@@ -621,6 +626,21 @@ bool US_SessionTokenProvider::signOut()
    last_token.clear();
    shared_without_session = false;
    return credentials->signOut() && finished;
+}
+
+bool US_SessionTokenProvider::release()
+{
+   {
+      // The session and its shared entry stay for the person's other programs.
+      QMutexLocker locked( &mutex );
+      renewing               = false;
+      shared_without_session = false;
+      last_token.clear();
+      setup_session.clear();
+      signed_profile.clear();
+      connected_profile.clear();
+   }
+   return credentials->release();
 }
 
 QString US_SessionTokenProvider::signingLabel() const

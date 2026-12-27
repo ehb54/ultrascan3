@@ -828,6 +828,95 @@ TEST_F( SetupBesideASession, AnEditedProfileIsTestedWithThePasswordNotTheSession
    EXPECT_EQ( 0, tokens->connections ) << "the session of the saved profile proves nothing about another";
 }
 
+// Two programs of one person: each its own session object, one shared token store.
+class TwoPrograms : public SecurityProviders
+{
+   protected:
+      void SetUp() override
+      {
+         SecurityProviders::SetUp();
+         old_default = profile;
+         old_default << "directory";
+         new_default    = old_default;
+         new_default[2] = "uslims3_other";
+         store.reset( new US_MemoryTokenStore );
+         put( old_owner, "the old database's session" );
+         put( new_owner, "the new database's session" );
+         config.reset( new US_Session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
+         other.reset( new US_Session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) ) );
+         config->setTokenStore( store );
+         other->setTokenStore( store );
+         US_Settings::set_defaultDB( old_default );
+      }
+      void TearDown() override
+      {
+         US_Settings::set_defaultDB( QStringList() );
+         SecurityProviders::TearDown();
+      }
+      void put( const QString& owner, const QString& token )
+      {
+         IUS_TokenStore::Entry entry;
+         QString               error;
+         entry.token   = token;
+         entry.expires = QDateTime::currentSecsSinceEpoch() + 600;
+         store->save( owner, entry, error );
+      }
+      QString token( const QString& owner )
+      {
+         IUS_TokenStore::Entry entry;
+         QString               error;
+         store->load( owner, entry, error );
+         return entry.token;
+      }
+
+      const QString                  old_owner = QStringLiteral( "db.example.invalid:3307\nuslims3_lab\nguid" );
+      const QString                  new_owner = QStringLiteral( "db.example.invalid:3307\nuslims3_other\nguid" );
+      QStringList                    old_default;
+      QStringList                    new_default;
+      QSharedPointer<IUS_TokenStore> store;
+      std::unique_ptr<US_Session>    config; //!< Database Setup, where the default is changed
+      std::unique_ptr<US_Session>    other;  //!< A program that stays open
+};
+
+TEST_F( TwoPrograms, MakingAnotherDatabaseTheDefaultEndsNoSession )
+{
+   Typing unanswered( {} );
+   ASSERT_TRUE( other->securityProvider()->signInTo( old_default, unanswered ) );
+   config->securityProvider();
+
+   US_Settings::set_defaultDB( new_default );
+   const auto now = config->securityProvider();
+   EXPECT_TRUE( now->unavailableReason().isEmpty() ) << now->unavailableReason().toStdString();
+   EXPECT_EQ( "the old database's session", token( old_owner ) );
+   EXPECT_EQ( "the new database's session", token( new_owner ) );
+   EXPECT_TRUE( other->securityProvider( old_default )->signInTo( old_default, unanswered ) );
+   EXPECT_EQ( 0, unanswered.passwords ) << "the open program was signed out";
+}
+
+TEST_F( TwoPrograms, MakingAnotherDatabaseTheDefaultAfterConnectingEndsNoSession )
+{
+   // The connection fails without a server, but the program has used the old database.
+   config->securityProvider()->connect( old_default );
+
+   US_Settings::set_defaultDB( new_default );
+   const auto now = config->securityProvider();
+   EXPECT_TRUE( now->unavailableReason().isEmpty() ) << now->unavailableReason().toStdString();
+   EXPECT_EQ( "the old database's session", token( old_owner ) );
+   EXPECT_EQ( "the new database's session", token( new_owner ) );
+}
+
+TEST_F( TwoPrograms, SignOutEndsTheSessionOfTheDatabaseTheProgramSignedInTo )
+{
+   Typing unanswered( {} );
+   ASSERT_TRUE( other->securityProvider()->signInTo( old_default, unanswered ) );
+   // Database Setup makes another database the default while this program stays as it is.
+   US_Settings::set_defaultDB( new_default );
+
+   other->signOut();
+   EXPECT_TRUE( token( old_owner ).isEmpty() ) << "its own sign-in is left";
+   EXPECT_EQ( "the new database's session", token( new_owner ) );
+}
+
 TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )
 {
    auto directory = QSharedPointer<AcceptingDirectory>::create();

@@ -45,6 +45,7 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
                                             QString&           guid,
                                             QString&           error ) override;
       bool                     signOut() override;
+      bool                     release() override;
       std::unique_ptr<IUS_DB2> connect( const QStringList& profile ) override;
       QString                  signingLabel() const override;
       QString                  signingUnavailableReason() override;
@@ -80,6 +81,7 @@ class US_UTIL_EXTERN US_SessionTokenProvider : public US_PasswordProvider
       mutable QMutex                      mutex;
       QString                             owner; //!< Server, database and person last connected
       QStringList                         connected_profile;
+      QStringList                         signed_profile;                 //!< The profile last signed in to
       QString                             setup_session;                  //!< The owner whose session a setup test uses
       QString                             last_token;                     //!< The session this program last used
       bool                                using_sessions = false;         //!< The server has sessions

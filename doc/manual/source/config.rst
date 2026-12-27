@@ -200,6 +200,8 @@ also locks every open program. A program that is still open is refused the
 next time it uses the database and asks you to sign in again. If the server
 cannot be reached, the launcher says that sign-out could not be confirmed;
 the session then ends on the server once no program has used it for an hour.
+Making another database the default is not a sign-out: programs that still
+use the previous database keep its session.
 
 Closing the launcher asks every program it started to close, so each can ask
 to save your work, and signs out once they have all closed. If a program
