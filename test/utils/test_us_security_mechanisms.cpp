@@ -3,6 +3,7 @@
 // keychain providers do, and the level authorization. No server is needed.
 
 #include "qt_test_base.h"
+#include "us_credential_source.h"
 #include "us_directory_provider.h"
 #include "us_keychain_provider.h"
 #include "us_level_authorization.h"
@@ -13,6 +14,7 @@
 #include "us_session_token_provider.h"
 #include "us_settings.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -583,6 +585,121 @@ TEST_F( SecurityProviders, ASetupSignInIsKeptThroughTestSaveAndBecomingTheDefaul
    other[10] = "master-password";
    EXPECT_NE( tested, US_Session::instance().securityProvider( other ) ) << "and so does another method";
    US_Settings::set_defaultDB( QStringList() );
+}
+
+// Gives one scripted master password, as a headless run's environment does.
+class Scripted : public US_CredentialSource
+{
+   public:
+      bool available() const override
+      {
+         return true;
+      }
+      Outcome request( const QString&, int, QString& secret ) override
+      {
+         secret = QStringLiteral( "synthetic-master" );
+         return Outcome::Provided;
+      }
+      int maxAttempts() const override
+      {
+         return 1;
+      }
+};
+
+// A headless run beside a signed-in desktop: the shared store holds the desktop's entry.
+class HeadlessBesideADesktop : public SecurityProviders
+{
+   protected:
+      void SetUp() override
+      {
+         SecurityProviders::SetUp();
+         hash_was = US_Settings::UltraScanPW();
+         US_Settings::set_UltraScanPW( QCryptographicHash::hash( QByteArray( "synthetic-master" ), QCryptographicHash::Sha1 ) );
+         // Nothing listens on port 1, so a login is tried and refused at once.
+         target          = profile;
+         target[3]       = "127.0.0.1:1";
+         desktop.token   = "the desktop's session";
+         desktop.secret  = "synthetic-master";
+         desktop.expires = QDateTime::currentSecsSinceEpoch() + 600;
+         QString error;
+         shared.reset( new US_MemoryTokenStore );
+         shared->save( owner, desktop, error );
+         US_Session::instance().setTokenStore( shared );
+      }
+      void TearDown() override
+      {
+         US_Settings::set_defaultDB( QStringList() );
+         US_Settings::set_UltraScanPW( hash_was );
+         SecurityProviders::TearDown();
+      }
+      //! The run's own unlock, then its saved passwords in the profile
+      void unlockAndSave()
+      {
+         Scripted scripted;
+         ASSERT_EQ( US_Session::Result::Ok, US_Session::instance().unlock( scripted ) );
+         QString error;
+         ASSERT_TRUE( US_Session::instance().securityProvider( target )->passwords()->write( target, "db-secret", "own", error ) );
+         US_Settings::set_defaultDB( target );
+      }
+      IUS_TokenStore::Entry sharedEntry()
+      {
+         IUS_TokenStore::Entry entry;
+         QString               error;
+         shared->load( owner, entry, error );
+         return entry;
+      }
+
+      const QString                  owner = QStringLiteral( "127.0.0.1:1\nuslims3_lab\nguid" );
+      QStringList                    target;
+      IUS_TokenStore::Entry          desktop;
+      QSharedPointer<IUS_TokenStore> shared;
+      QByteArray                     hash_was;
+};
+
+TEST_F( HeadlessBesideADesktop, ARunThatIgnoresTheDesktopNeitherUsesNorChangesItsSignIn )
+{
+   US_Settings::set_defaultDB( target );
+   // A provider made before the run isolates itself must not stay in use.
+   const auto before = current();
+   US_Session::instance().keepUnlockInProcess( US_Session::DesktopUnlock::Ignore );
+   EXPECT_NE( before, current() );
+
+   prompt.answers = false;
+   EXPECT_FALSE( current()->signInTo( target, prompt ) ) << "the desktop's sign-in was taken";
+   EXPECT_FALSE( US_Session::instance().isUnlocked() ) << "unlocked with the desktop's master password";
+   EXPECT_EQ( 1, prompt.asked );
+
+   unlockAndSave();
+   QString value;
+   QString error;
+   ASSERT_TRUE( current()->passwords()->read( IUS_PasswordStore::Secret::Database, target, value, error ) );
+   EXPECT_EQ( "db-secret", value ) << "its own password opens the saved one";
+   const auto db = current()->connect( target );
+   EXPECT_NE( IUS_DB2::OK, db->lastErrno() );
+   EXPECT_FALSE( db->lastError().contains( "session" ) ) << "tried the desktop's session: " << db->lastError().toStdString();
+   EXPECT_EQ( desktop.token, sharedEntry().token );
+
+   // A profile chosen later gets the run's own store too.
+   QStringList other = target;
+   other[2]          = "uslims3_other";
+   US_Settings::set_defaultDB( other );
+   current()->connect( other );
+   US_Settings::set_defaultDB( target );
+   current()->connect( target );
+
+   US_Session::instance().signOut();
+   EXPECT_EQ( desktop.token, sharedEntry().token ) << "the run's sign-out ended the desktop's sign-in";
+   EXPECT_EQ( desktop.secret, sharedEntry().secret );
+}
+
+TEST_F( HeadlessBesideADesktop, ARunThatAllowsTheDesktopUsesItsSignIn )
+{
+   US_Settings::set_defaultDB( target );
+   US_Session::instance().keepUnlockInProcess( US_Session::DesktopUnlock::Allow );
+   prompt.answers = false;
+   EXPECT_TRUE( current()->signInTo( target, prompt ) );
+   EXPECT_EQ( 0, prompt.asked );
+   EXPECT_TRUE( US_Session::instance().isUnlocked() );
 }
 
 TEST_F( SecurityProviders, LogoutClearsTheSignedInAccountAfterProfileChanges )
