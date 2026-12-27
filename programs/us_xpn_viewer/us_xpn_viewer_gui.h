@@ -216,6 +216,7 @@ class US_XpnDataViewer : public US_Widgets
      QwtPlotCurve* curv_temp;
      
      QString        currentDir;
+     QString                         loadedDir; //!< Directory the .auc files were loaded from
      QString        runID;
      QString        runType;
      QString        prectype;
@@ -274,6 +275,7 @@ class US_XpnDataViewer : public US_Widgets
      bool           isRaw;
      int                             runInstrumentID{ 0 };
      QString                         runStartUTC;
+     QString                         runUndatedProfile;
      bool           haveData;
      bool           haveTmst;
      bool           in_reload;

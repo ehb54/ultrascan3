@@ -1,5 +1,5 @@
 // Chromatic aberration in the headless export, as the live update applies it
-#include "mock/mock_us_db2.h"
+#include "support/calibration_db.h"
 #include "us_chromatic_aberration.h"
 #include "us_optima_export.h"
 
@@ -26,7 +26,7 @@ US_DataIO::RawData triple( double wavelength )
 }
 } // namespace
 
-TEST( US_OptimaExport, NeverFallsBackToUndatedHandoffOrConfigProfiles )
+TEST( US_OptimaExport, NeverUsesHandoffOrConfigProfiles )
 {
    const QJsonObject        inst{ { "instrument_id", 1 },
                                   { "chromatic_aberration", "(280,0.5)" },
@@ -42,10 +42,13 @@ TEST( US_OptimaExport, NeverFallsBackToUndatedHandoffOrConfigProfiles )
    ASSERT_TRUE( US_OptimaExport::handoffOptions( request, inst, options, error ) );
    EXPECT_EQ( options.instrumentId, 1 );
    EXPECT_TRUE( options.chromoab.isEmpty() );
-   ASSERT_TRUE( US_OptimaExport::calibrationFor( options, {}, history, error ) );
+   EXPECT_FALSE( US_OptimaExport::calibrationFor( options, "2026-05-01 00:00:00", history, error ) );
+   calibration_lims::CalibrationDB db;
+   db.entries.rows.clear();
+   options.openLims = [&]() { return &db; };
+   ASSERT_TRUE( US_OptimaExport::calibrationFor( options, {}, history, error ) ) << error.toStdString();
    EXPECT_TRUE( history.profile.isEmpty() );
    EXPECT_FALSE( history.notice.isEmpty() );
-   EXPECT_FALSE( US_OptimaExport::calibrationFor( options, "2026-05-01 00:00:00", history, error ) );
    request.remove( "chromatic_aberration" );
    ASSERT_TRUE( US_OptimaExport::handoffOptions( request, inst, options, error ) );
    EXPECT_TRUE( options.chromoab.isEmpty() );
@@ -55,28 +58,20 @@ TEST( US_OptimaExport, NeverFallsBackToUndatedHandoffOrConfigProfiles )
 
 TEST( US_OptimaExport, DatedHandoffMatchesDesktopFromTheSameMeasuredData )
 {
-   using testing::Return;
    QString table, error;
    for ( int nm = 190; nm <= 800; ++nm )
    {
       table += QString( " (%1,%2)" ).arg( nm ).arg( nm == 280 ? "0.002" : "0" );
    }
 
-   testing::StrictMock<US_DB2_Mock> db;
-   const QString                    start = "2026-05-01 00:00:00.123456";
-   const QStringList                query{ "get_instrument_chromatic_profile", "9", start };
-   EXPECT_CALL( db, isConnected() ).Times( 2 ).WillRepeatedly( Return( true ) );
-   EXPECT_CALL( db, query( query ) ).Times( 2 );
-   EXPECT_CALL( db, lastErrno() ).Times( 2 ).WillRepeatedly( Return( IUS_DB2::OK ) );
-   EXPECT_CALL( db, next() ).Times( 2 ).WillRepeatedly( Return( true ) );
-   EXPECT_CALL( db, value( 0 ) ).Times( 2 ).WillRepeatedly( Return( QVariant( start ) ) );
-   EXPECT_CALL( db, value( 1 ) ).Times( 2 ).WillRepeatedly( Return( QVariant( "250" ) ) );
-   EXPECT_CALL( db, value( 2 ) ).Times( 2 ).WillRepeatedly( Return( QVariant( table ) ) );
+   const QString                   start = "2026-05-01 00:00:00.123456";
+   calibration_lims::CalibrationDB db;
+   db.profile.rows = { { start, "250", table } };
    US_OptimaExport::Options options;
    options.instrumentId = 9;
    options.openLims     = [&]() { return &db; };
    US_ChromaticHistory desktop, headless;
-   ASSERT_TRUE( desktop.lookup( &db, 9, start, error ) );
+   ASSERT_TRUE( desktop.lookup( &db, 9, start, QString(), error ) );
    ASSERT_TRUE( US_OptimaExport::calibrationFor( options, start, headless, error ) );
    QVector<US_DataIO::RawData> a{ triple( 280 ), triple( 281 ) };
    auto                        b = a;
@@ -87,15 +82,57 @@ TEST( US_OptimaExport, DatedHandoffMatchesDesktopFromTheSameMeasuredData )
    EXPECT_EQ( b[1].xvalues, a[1].xvalues );
 }
 
+TEST( US_OptimaExport, UsesTheInstrumentsUndatedProfileOnlyWithoutDatedEntriesAsTheDesktopDoes )
+{
+   using calibration_lims::undated;
+   const QString                   start = calibration_lims::start;
+   calibration_lims::CalibrationDB db;
+   db.instrument.rows[0][15] = undated;
+   db.profile.failure.status = IUS_DB2::NOROWS;
+   db.entries.rows.clear();
+   US_OptimaExport::Options options;
+   options.instrumentId = 101;
+   options.openLims     = [&]() { return &db; };
+   US_ChromaticHistory desktop, headless;
+   QString             error;
+
+   // No dated entry: both use it, with or without a start time.
+   for ( const QString& when : { start, QString() } )
+   {
+      ASSERT_TRUE( desktop.lookup( &db, 101, when, undated, error ) ) << error.toStdString();
+      ASSERT_TRUE( US_OptimaExport::calibrationFor( options, when, headless, error ) ) << error.toStdString();
+      EXPECT_TRUE( headless.isUndated() );
+      EXPECT_EQ( headless.notice, desktop.notice );
+      QVector<US_DataIO::RawData> a{ triple( 249 ) }, b{ triple( 249 ) };
+      ASSERT_TRUE( desktop.profile.apply( a, error ) );
+      ASSERT_TRUE( headless.profile.apply( b, error ) );
+      EXPECT_NEAR( b[0].xvalues[0], 5.991, 1e-9 );
+      EXPECT_EQ( b[0].xvalues, a[0].xvalues );
+   }
+
+   // A LIMS from before dated calibrations.
+   db.version.failure = { IUS_DB2::DBERROR, 1305, "MySQL error: PROCEDURE uslims3_test.get_lims_version does not exist" };
+   ASSERT_TRUE( US_OptimaExport::calibrationFor( options, start, headless, error ) ) << error.toStdString();
+   EXPECT_TRUE( headless.isUndated() );
+   db.version.failure = {};
+
+   // A dated entry that does not cover the run ends its use.
+   db.entries.rows = { { "2027-01-01 00:00:00", "NULL", "NULL", "scheduled" } };
+   ASSERT_TRUE( US_OptimaExport::calibrationFor( options, start, headless, error ) ) << error.toStdString();
+   EXPECT_TRUE( headless.profile.isEmpty() );
+
+   // An instrument that cannot be read stops the export.
+   db.instrument.failure = { IUS_DB2::DBERROR, 2013, "Read failed" };
+   EXPECT_FALSE( US_OptimaExport::calibrationFor( options, start, headless, error ) );
+   EXPECT_TRUE( error.contains( "Read failed" ) ) << error.toStdString();
+}
+
 TEST( US_OptimaExport, MissingHistoryDoesNotUseAManualTable )
 {
-   using testing::Return;
-   testing::StrictMock<US_DB2_Mock> db;
-   const QString                    start = "2026-05-01 00:00:00";
-   const QStringList                query{ "get_instrument_chromatic_profile", "2", start };
-   EXPECT_CALL( db, isConnected() ).WillOnce( Return( true ) );
-   EXPECT_CALL( db, query( query ) );
-   EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::NOROWS ) );
+   const QString                   start = "2026-05-01 00:00:00";
+   calibration_lims::CalibrationDB db;
+   db.profile.failure.status = IUS_DB2::NOROWS;
+   db.entries.rows.clear();
    US_OptimaExport::Options options;
    options.instrumentId = 2;
    options.openLims     = [&]() { return &db; };
@@ -111,18 +148,10 @@ TEST( US_OptimaExport, MissingHistoryDoesNotUseAManualTable )
 
 TEST( US_OptimaExport, ServiceEndsCoverageEvenWithValidStaticOffsets )
 {
-   using testing::Return;
-   testing::StrictMock<US_DB2_Mock> db;
-   const QString                    start   = "2026-05-01 12:30:00.000001";
-   const QString                    service = "2026-05-01 12:30:00.000000";
-   const QStringList                query{ "get_instrument_chromatic_profile", "2", start };
-   EXPECT_CALL( db, isConnected() ).WillOnce( Return( true ) );
-   EXPECT_CALL( db, query( query ) );
-   EXPECT_CALL( db, lastErrno() ).WillOnce( Return( IUS_DB2::OK ) );
-   EXPECT_CALL( db, next() ).WillOnce( Return( true ) );
-   EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( service ) ) );
-   EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant() ) );
-   EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant() ) );
+   const QString                   start   = "2026-05-01 12:30:00.000001";
+   const QString                   service = "2026-05-01 12:30:00.000000";
+   calibration_lims::CalibrationDB db;
+   db.profile.rows = { { service, "NULL", "NULL" } };
    US_OptimaExport::Options options;
    options.instrumentId = 2;
    options.openLims     = [&]() { return &db; };

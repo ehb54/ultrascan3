@@ -730,4 +730,58 @@ TEST_F( US_GmpBasePdfSigningTest, BuildWithoutCompositionRefusesBeforeAnythingIs
    EXPECT_EQ( r.reason, QString( "unsupported_format" ) );
    expectUnchanged();
 }
+
+TEST_F( US_GmpSigningOperationTest, IncompleteRequestsAreNotLookedUp )
+{
+   QList<QPair<US_GmpSigner, US_GmpSignRequest>> bad;
+   for ( const int id : { 0, -1 } )
+   {
+      US_GmpSignRequest q = request();
+      q.reportID          = id;
+      bad << qMakePair( signer( 1 ), q );
+      q            = request();
+      q.autoflowID = id;
+      bad << qMakePair( signer( 1 ), q );
+      bad << qMakePair( US_GmpSigner{ id, "guid" }, request() );
+   }
+   US_GmpSignRequest q = request();
+   q.operationID       = QUuid();
+   bad << qMakePair( signer( 1 ), q );
+   bad << qMakePair( US_GmpSigner{ 1, "" }, request() );
+   for ( const auto& b : bad )
+   {
+      US_GmpSigningOperation op( store, clock, work.path() );
+      const US_GmpSignResult r = op.sign( b.first, b.second );
+      EXPECT_EQ( r.outcome, US_GmpOutcome::Invalid );
+      EXPECT_TRUE( r.message.contains( "missing" ) ) << r.message.toStdString();
+   }
+   EXPECT_EQ( store.lookups, 0 );
+   expectUnchanged();
+}
+
+TEST_F( US_GmpSigningOperationTest, TheFirstReportAndRunCanBeSigned )
+{
+   FakeGmpDb::Report report = store.db.reports.take( kReport );
+   report.id = report.runID = 1;
+   store.db.reports[1]      = report;
+   FakeGmpDb::Esign esign   = store.db.esigns.take( kRun );
+   esign.id = esign.runID = 1;
+   store.db.esigns[1]     = esign;
+   store.db.stages[1]     = FakeGmpDb::Stages();
+   US_GmpSignRequest q    = request();
+   q.reportID = q.autoflowID = 1;
+   const US_GmpSignResult r  = sign( 1, q );
+   EXPECT_EQ( r.outcome, US_GmpOutcome::Completed ) << r.message.toStdString();
+}
+
+TEST_F( US_GmpSigningOperationTest, AlreadySignedSaysWhetherOthersStillSign )
+{
+   ASSERT_EQ( sign( 1, request() ).outcome, US_GmpOutcome::Completed );
+   EXPECT_FALSE( sign( 1, request( "6f1c1e5e-0000-4000-8000-0000000000aa" ) ).allSigned );
+   ASSERT_EQ( sign( 103, requestAfter( "6f1c1e5e-0000-4000-8000-000000000002" ) ).outcome, US_GmpOutcome::Completed );
+   ASSERT_EQ( sign( 102, requestAfter( "6f1c1e5e-0000-4000-8000-000000000003" ) ).outcome, US_GmpOutcome::Completed );
+   const US_GmpSignResult r = sign( 1, requestAfter( "6f1c1e5e-0000-4000-8000-0000000000bb" ) );
+   EXPECT_EQ( r.reason, QString( "already_signed" ) );
+   EXPECT_TRUE( r.allSigned );
+}
 } // namespace

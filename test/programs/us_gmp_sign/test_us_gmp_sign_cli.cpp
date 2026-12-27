@@ -209,7 +209,145 @@ TEST_F( US_GmpSignCli, SelfTestNeedsTheBundleManifest )
    EXPECT_NE( changed.exitCode, 0 );
    EXPECT_TRUE( changed.err.contains( "bin/us_gmp_sign" ) );
 }
+
+// Qt may print a notice of its own before the program's message.
+TEST_F( US_GmpSignCli, StderrSaysWhyARequestWasNotTaken )
+{
+   const Ran unknown = run( exe, { "sign", "--no-such-option" }, "", home.path() );
+   EXPECT_EQ( unknown.exitCode, 5 );
+   EXPECT_TRUE( unknown.err.contains( "no-such-option" ) ) << unknown.err.toStdString();
+   const Ran none = run( exe, {}, "", home.path() );
+   EXPECT_TRUE( none.err.contains( "usage: us_gmp_sign sign|version|reassign" ) ) << none.err.toStdString();
+   for ( const QString& option : { "host", "database", "user", "investigator-guid", "work-dir" } )
+   {
+      QStringList args = signArgs();
+      args.removeAt( args.indexOf( "--" + option ) + 1 );
+      args.removeAll( "--" + option );
+      const Ran r = run( exe, args, "{}", home.path() );
+      EXPECT_EQ( r.exitCode, 5 ) << option.toStdString();
+      EXPECT_EQ( onlyJson( r.out ).value( "message" ).toString(), "Missing option --" + option );
+      EXPECT_TRUE( r.err.endsWith( "--" + option.toUtf8() + " is required\n" ) ) << r.err.toStdString();
+   }
+
+   QFile file( work.filePath( "file" ) );
+   ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
+   file.close();
+   QStringList args                       = signArgs();
+   args[args.indexOf( "--work-dir" ) + 1] = file.fileName();
+   const Ran r                            = run( exe, args, "{}", home.path() );
+   EXPECT_EQ( r.exitCode, 6 );
+   EXPECT_EQ( onlyJson( r.out ).value( "reason" ).toString(), QString( "workspace" ) );
+   EXPECT_TRUE( r.err.contains( "--work-dir is not a writable directory: " ) ) << r.err.toStdString();
+}
+
+TEST_F( US_GmpSignCli, RequestsUpTo64KiBAreRead )
+{
+   const QByteArray longest( 64 * 1024, ' ' );
+   const QString    path = work.filePath( "request.json" );
+   for ( const QByteArray& input : { longest, longest + " " } )
+   {
+      QFile f( path );
+      ASSERT_TRUE( f.open( QIODevice::WriteOnly ) );
+      f.write( input );
+      f.close();
+      QProcess p;
+      p.setStandardInputFile( path );
+      p.start( exe, signArgs() );
+      ASSERT_TRUE( p.waitForFinished( 60000 ) );
+      EXPECT_EQ( p.exitCode(), 5 );
+      const QString message = onlyJson( p.readAllStandardOutput() ).value( "message" ).toString();
+      EXPECT_EQ( message == "The request is too long", input.size() > longest.size() ) << message.toStdString();
+   }
+}
+
+TEST_F( US_GmpSignCli, FailuresAreLoggedWithTheirOperation )
+{
+   const QByteArray request =
+      R"({"operation_id":"6f1c1e5e-0000-4000-8000-000000000001","report_id":12,"autoflow_id":345,"signer_person_id":1,)"
+      R"("signer_guid":"00000000-0000-4000-8000-000000000001","decision":"approve","comment":"ok",)"
+      R"("reviewed_pdf_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",)"
+      R"("confirm_method":"password","confirmed_at":"2026-11-29T09:59:00Z"})";
+   const Ran signing = run( exe, signArgs(), request, home.path() );
+   EXPECT_TRUE( signing.err.contains( "connect failed: " ) ) << signing.err.toStdString();
+   EXPECT_TRUE( signing.err.contains( "operation 6f1c1e5e-0000-4000-8000-000000000001: failed" ) ) << signing.err.toStdString();
+
+   QStringList args  = signArgs();
+   args[0]           = "version";
+   const Ran version = run( exe, args, "{\"autoflow_id\":345}", home.path() );
+   EXPECT_TRUE( version.err.contains( "version 345: " ) ) << version.err.toStdString();
+}
+
+TEST_F( US_GmpSignCli, SelfTestChecksEveryFileOfTheManifest )
+{
+   const Ran none = run( exe, { "--self-test" }, "", home.path() );
+   EXPECT_EQ( none.exitCode, 1 );
+   EXPECT_TRUE( none.err.contains( "self-test failed: no bundle manifest at " ) ) << none.err.toStdString();
+
+   QTemporaryDir bundle;
+   ASSERT_TRUE( QDir().mkpath( bundle.filePath( "bin" ) ) );
+   const QString copy = bundle.filePath( "bin/us_gmp_sign" );
+   ASSERT_TRUE( QFile::copy( exe, copy ) );
+   QFile( copy ).setPermissions( QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner );
+   const auto write = []( const QString& path, const QByteArray& bytes )
+   {
+      QFile f( path );
+      EXPECT_TRUE( f.open( QIODevice::WriteOnly ) );
+      f.write( bytes );
+   };
+   const auto line = []( const QByteArray& bytes, const QByteArray& path )
+   { return QCryptographicHash::hash( bytes, QCryptographicHash::Sha256 ).toHex() + "  " + path + "\n"; };
+   write( bundle.filePath( "a.txt" ), "a" );
+   write( bundle.filePath( "b.txt" ), "b" );
+
+   const QString manifest = bundle.filePath( "manifest.sha256" );
+   write( manifest, line( "a", "a.txt" ) + "\n" + line( "b", "b.txt" ) );
+   const Ran passed = run( copy, { "--self-test" }, "", home.path() );
+   EXPECT_EQ( passed.exitCode, 0 ) << passed.err.toStdString();
+   EXPECT_EQ( passed.out, QByteArray( "self-test passed: 2 bundle files, 1 page\n" ) );
+
+   const QByteArray digest = QCryptographicHash::hash( "a", QCryptographicHash::Sha256 ).toHex();
+   for ( const QByteArray& bad : { "\n" + line( "changed", "b.txt" ),
+                                   line( "a", "missing.txt" ),
+                                   line( "a", "bin/../a.txt" ),
+                                   digest + " a.txt\n",
+                                   digest.left( 63 ) + "  a.txt\n" } )
+   {
+      write( manifest, line( "a", "a.txt" ) + bad );
+      const Ran r = run( copy, { "--self-test" }, "", home.path() );
+      EXPECT_EQ( r.exitCode, 1 ) << bad.toStdString();
+      EXPECT_TRUE( r.err.contains( "self-test failed: bundle file differs from its manifest: " ) ) << r.err.toStdString();
+   }
+}
 } // namespace
+
+TEST_F( US_GmpSignCli, SelfTestFailsWhenItCannotRender )
+{
+   QTemporaryDir bundle;
+   ASSERT_TRUE( QDir().mkpath( bundle.filePath( "bin" ) ) );
+   const QString copy = bundle.filePath( "bin/us_gmp_sign" );
+   ASSERT_TRUE( QFile::copy( exe, copy ) );
+   QFile manifest( bundle.filePath( "manifest.sha256" ) );
+   ASSERT_TRUE( manifest.open( QIODevice::WriteOnly ) );
+   manifest.write( QCryptographicHash::hash( "a", QCryptographicHash::Sha256 ).toHex() + "  a.txt\n" );
+   manifest.close();
+   QFile listed( bundle.filePath( "a.txt" ) );
+   ASSERT_TRUE( listed.open( QIODevice::WriteOnly ) );
+   listed.write( "a" );
+   listed.close();
+
+   QProcess            p;
+   QProcessEnvironment env;
+   env.insert( "PATH", "/usr/bin:/bin" );
+   env.insert( "QT_QPA_PLATFORM", "offscreen" );
+   env.insert( "HOME", home.path() );
+   env.insert( "TMPDIR", bundle.filePath( "no-such-directory" ) );
+   p.setProcessEnvironment( env );
+   p.start( copy, { "--self-test" } );
+   ASSERT_TRUE( p.waitForFinished( 60000 ) );
+   EXPECT_EQ( p.exitCode(), 1 );
+   EXPECT_TRUE( p.readAllStandardError().contains( "self-test failed: " ) );
+   EXPECT_TRUE( p.readAllStandardOutput().isEmpty() );
+}
 
 TEST_F( US_GmpSignCli, VersionAndReassignNeedNoWorkDirectoryAndCheckTheirInput )
 {

@@ -131,6 +131,8 @@ class US_UTIL_EXTERN US_Experiment
       //! \brief Whether a dataset uses the same solution as the dataset
       //!        before it.  A solution in the database is identified by its
       //!        ID; one not yet in the database (ID 0 or less) by its GUID.
+      //!        Datasets with neither have no solution assigned, and are not
+      //!        the same.
       static bool sameSolution( int previousID, const QString& previousGUID, int solutionID, const QString& solutionGUID );
 
       /*! \brief    Reads an xml file

@@ -28,6 +28,7 @@ Once all of the scans defined in the experiment have been collected, the **Remai
 Before import, automatic export checks the :ref:`dated calibration <optima-export-calibration>`.
 If no calibration covers the run, export keeps the measured radii and sets
 ``correctRadii`` to ``NO``. A failed lookup or invalid profile stops export.
+An instrument without any dated entry uses its undated profile.
 After restoring the database connection or resolving the profile error with
 the instrument administrator, choose **Retry Export**. To resume later, choose
 **Manage Optima Runs** and reopen the saved run.
@@ -42,7 +43,7 @@ Next, the program moves to the 'IMPORT' stage, which displays the last scan of e
 
 Clicking **OK** displays the converted absorbance data following the automated reference scan processing. If the user is not satisfied with the automated reference scans processing, the **Undo Reference Scans** button allows for them to be defined manually using the **Define Reference Scans** button. **Drop Selected Triples** can be used to drop unwanted Triples.
 
-The 'Save' button prompts the 'GMP Run IMPORT Form', allowing the user to add a comment and prompting them for their master password for authentication. 
+The 'Save' button prompts the 'GMP Run IMPORT Form', allowing the user to add a comment and prompting them for their password for authentication (see :ref:`sign-off password <sign-off-password>`).
 
 .. image:: ../../_static/images/gmp/data_acquisition/gmp/gmp_data_acquisition_gmp_06.png
     :align: center
@@ -57,7 +58,7 @@ The editing window presents the user with the data edited in accordance with 'Da
 .. image:: ../../_static/images/gmp/data_acquisition/gmp/gmp_data_acquisition_gmp_08.png
     :align: center
 
-The **Save Edit Profiles** button prompts the **GMP Run EDIT Form**, allowing the user to add a comment and prompting them for their master password for authentication. 
+The **Save Edit Profiles** button prompts the **GMP Run EDIT Form**, allowing the user to add a comment and prompting them for their password for authentication (see :ref:`sign-off password <sign-off-password>`).
 
 .. image:: ../../_static/images/gmp/data_acquisition/gmp/gmp_data_acquisition_gmp_09.png
     :align: center

@@ -164,6 +164,21 @@ TEST_F( TestUSCryptoUnit, GcmRejectsTamperingWithCiphertextSaltNonceAndTag )
    }
 }
 
+// Every byte of the 16-byte tag is authenticated, not just a leading prefix.
+TEST_F( TestUSCryptoUnit, GcmRejectsChangesInTheMiddleAndLastByteOfTheTag )
+{
+   const QByteArray metadata = QByteArray::fromHex( gcmMetadata.toLatin1() );
+   ASSERT_EQ( metadata.size(), 44 );
+   for ( int offset : { 28 + 8, 28 + 15 } ) // tag byte 8 and tag byte 15 (last)
+   {
+      SCOPED_TRACE( offset );
+      QByteArray changed = metadata;
+      changed[offset]    = static_cast<char>( changed[offset] ^ 0x80 );
+      EXPECT_TRUE( US_Crypto::decrypt( gcmCiphertext, gcmPassword, changed.toHex() ).isEmpty() );
+   }
+   EXPECT_EQ( gcmPlaintext, US_Crypto::decrypt( gcmCiphertext, gcmPassword, gcmMetadata ) );
+}
+
 TEST_F( TestUSCryptoUnit, RejectsUnsupportedDecodedMetadataLengths )
 {
    // Sixteen bytes intentionally selects legacy CBC; it is not an invalid size.

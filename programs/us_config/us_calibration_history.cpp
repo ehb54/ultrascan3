@@ -1,6 +1,7 @@
 //! \file us_calibration_history.cpp
 #include "us_calibration_history.h"
 #include "us_dialog_controls.h"
+#include "us_help.h"
 #include <QComboBox>
 #include <QDateTimeEdit>
 #include <QGridLayout>
@@ -55,6 +56,21 @@ class PeriodDelegate : public QStyledItemDelegate
       }
 };
 
+
+// A help for people entering or reading a time. The recorded time is always UTC.
+QString localTime( const QDateTime& utc )
+{
+   const QDateTime local = utc.toLocalTime();
+   return local.toString( "yyyy-MM-dd HH:mm " ) + local.timeZoneAbbreviation();
+}
+
+// Opens the manual at one section of the preferences page.
+QPushButton* helpButton( US_WidgetsDialog* window, const QString& section )
+{
+   auto* button = window->us_pushbutton( QObject::tr( "Help" ) );
+   QObject::connect( button, &QPushButton::clicked, window, [section] { US_Help().show_help( "config.html#" + section ); } );
+   return button;
+}
 }
 
 US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      connection,
@@ -89,10 +105,11 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
    view = us_pushbutton( tr( "View Profile" ) );
    view->setObjectName( "viewProfile" );
    auto* reload = us_pushbutton( tr( "Refresh History" ) );
-   auto* add    = us_pushbutton( tr( "New Entry..." ) );
+   add          = us_pushbutton( tr( "New Entry..." ) );
    add->setObjectName( "newEntry" );
    auto* close = us_pushbutton( tr( "Close" ) );
-   layout->addLayout( US_DialogControls::actionRow( { view, reload, add, close } ) );
+   layout->addLayout(
+      US_DialogControls::actionRow( { view, reload, add, helpButton( this, "optima-calibration-history" ), close } ) );
    connect( close, &QPushButton::clicked, this, &QDialog::reject );
    connect( reload, &QPushButton::clicked, this, &US_CalibrationHistory::refresh );
    connect( add, &QPushButton::clicked, this, &US_CalibrationHistory::newEntry );
@@ -107,17 +124,26 @@ US_CalibrationHistory::US_CalibrationHistory( IUS_DB2*                      conn
                view->setEnabled( !selected.isEmpty() && selected.first().data( Qt::UserRole ).isValid() );
             } );
    refresh();
-   resize( rows->fontMetrics().horizontalAdvance( '0' ) * 64, rows->fontMetrics().height() * 17 );
+   resize( rows->fontMetrics().horizontalAdvance( '0' ) * 76, rows->fontMetrics().height() * 17 );
 }
 
 void US_CalibrationHistory::refresh()
 {
    model->removeRows( 0, model->rowCount() );
    view->setEnabled( false );
+   add->setEnabled( true );
+   firstEntry = false;
    QString error;
-   if ( !IUS_DB2::requireConnected( db, "Calibration history", error ) )
+   bool    dated = false;
+   if ( !US_ChromaticHistory::supported( db, dated, error ) )
    {
       summary->setText( tr( "History unavailable. %1" ).arg( error ) );
+      return;
+   }
+   if ( !dated )
+   {
+      add->setEnabled( false );
+      summary->setText( tr( "This LIMS does not support dated calibrations. Exports use the instrument's undated profile." ) );
       return;
    }
    db->query( QStringList{ "list_instrument_chromatic_profiles", QString::number( instrument ) } );
@@ -165,13 +191,16 @@ void US_CalibrationHistory::refresh()
       auto* event = new QStandardItem( !valid ? tr( "Invalid profile" ) : service ? tr( "Optical service" ) : tr( "Calibration" ) );
       event->setToolTip( valid ? entry.notice : error );
       auto* date = new QStandardItem( time );
-      date->setToolTip( time + " UTC" );
+      auto  utc  = QDateTime::fromString( entry.effectiveUTC.left( 19 ), "yyyy-MM-dd HH:mm:ss" );
+      utc.setTimeZone( QTimeZone::utc() );
+      date->setToolTip( utc.isValid() ? tr( "%1 UTC\nYour local time: %2" ).arg( time, localTime( utc ) ) : time + " UTC" );
       model->appendRow(
          { badge, date, event, new QStandardItem( valid && !service ? tr( "%1 nm" ).arg( entry.referenceNm ) : tr( "—" ) ) } );
    }
    if ( model->rowCount() == 0 )
    {
-      summary->setText( tr( "No dated entries for this instrument." ) );
+      firstEntry = true;
+      summary->setText( tr( "No dated entries for this instrument. Exports use its undated profile." ) );
    }
    else
    {
@@ -213,7 +242,7 @@ void US_CalibrationHistory::inspect()
    for ( int i = 0; i < offsets.size(); ++i )
    {
       offsetsModel.appendRow( { new QStandardItem( QString::number( US_ChromaticAberration::first + i ) ),
-                                new QStandardItem( QString::number( offsets[i], 'g', 7 ) ) } );
+                                new QStandardItem( QString::number( offsets[i], 'f', 6 ) ) } );
    }
    layout.addWidget( table );
    connect( jump,
@@ -229,7 +258,7 @@ void US_CalibrationHistory::inspect()
    jump->setValue( entry.referenceNm );
    auto* close = dialog.us_pushbutton( tr( "Close" ) );
    connect( close, &QPushButton::clicked, &dialog, &QDialog::accept );
-   layout.addWidget( close );
+   layout.addLayout( US_DialogControls::actionRow( { helpButton( &dialog, "optima-calibration-history" ), close } ) );
    dialog.resize( fontMetrics().horizontalAdvance( '0' ) * 46, fontMetrics().height() * 24 );
    dialog.exec();
 }
@@ -253,18 +282,24 @@ void US_CalibrationHistory::newEntry()
    auto* effective = US_DialogControls::utcDateTimeEdit( &dialog, now.addMSecs( -now.time().msec() ) );
    form.addWidget( dialog.us_label( tr( "Effective Time (UTC):" ) ), 2, 0 );
    form.addWidget( effective, 2, 1 );
+   auto* local = dialog.us_label( QString(), -1, QFont::Normal );
+   local->setObjectName( "localTime" );
+   auto showLocal = [local]( const QDateTime& utc ) { local->setText( tr( "Your local time: %1" ).arg( localTime( utc ) ) ); };
+   showLocal( effective->dateTime() );
+   connect( effective, &QDateTimeEdit::dateTimeChanged, local, showLocal );
+   form.addWidget( local, 3, 1 );
    form.addWidget( dialog.us_textlabel( tr( "Use the actual calibration or service time.\n"
                                             "Saving records this entry immediately, even if you cancel instrument edits." ),
                                         -1,
                                         QFont::Normal ),
-                   3,
+                   4,
                    0,
                    1,
                    2 );
    auto* save = dialog.us_pushbutton( tr( "Save" ), !loaded.isEmpty() );
    save->setObjectName( "saveEntry" );
    auto* cancel = dialog.us_pushbutton( tr( "Cancel" ) );
-   form.addLayout( US_DialogControls::actionRow( { save, cancel } ), 4, 0, 1, 2 );
+   form.addLayout( US_DialogControls::actionRow( { save, helpButton( &dialog, "optima-calibration" ), cancel } ), 5, 0, 1, 2 );
    connect( event,
             qOverload<int>( &QComboBox::currentIndexChanged ),
             &dialog,
@@ -276,15 +311,22 @@ void US_CalibrationHistory::newEntry()
       &dialog,
       [&]
       {
-         QString       error;
-         const bool    service = event->currentIndex() == 1;
-         const QString question =
-            service ? tr( "Record optical service for %1 at %2 UTC?\nRuns from that time until the next calibration "
-                          "will use measured radii." )
-                         .arg( name, effective->text() )
-                    : tr( "Confirm that the loaded calibration for %1 took effect at %2 UTC with a %3 nm reference." )
-                         .arg( name, effective->text() )
-                         .arg( reference );
+         QString    error;
+         const bool service  = event->currentIndex() == 1;
+         QString    question = service
+                                  ? tr( "Record optical service for %1 at %2 UTC?\nRuns from that time until the next calibration "
+                                        "will use measured radii." )
+                                    .arg( name, effective->text() )
+                                  : tr( "Confirm that the loaded calibration for %1 took effect at %2 UTC with a %3 nm reference." )
+                                    .arg( name, effective->text() )
+                                    .arg( reference );
+         question += tr( "\nYour local time: %1" ).arg( localTime( effective->dateTime() ) );
+         if ( firstEntry )
+         {
+            question += tr( "\n\nThis is the first dated entry for this instrument. After saving, its undated profile is no "
+                            "longer used, and runs that started before this time export without correction. To keep "
+                            "correcting them, also record the earlier calibration with its actual time." );
+         }
          if ( QMessageBox::question( &dialog,
                                      tr( "Confirm effective time" ),
                                      question,

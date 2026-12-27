@@ -197,8 +197,11 @@ US_NewXpnHostDB::US_NewXpnHostDB() : US_Widgets()
    pb_cancel->setEnabled( true );
    connect( pb_cancel,      &QAbstractButton::clicked,
 	    this,           &US_NewXpnHostDB::cancel );
-   buttons->addWidget( pb_cancel, row++, 1, 1, 1 );
-   
+   auto* pb_help = us_pushbutton( tr( "Help" ) );
+   connect( pb_help, &QAbstractButton::clicked, this, &US_NewXpnHostDB::help );
+   buttons->addWidget( pb_help, row, 1, 1, 1 );
+   buttons->addWidget( pb_cancel, row++, 2, 1, 1 );
+
    topbox->addLayout( buttons );
 
    setMinimumSize( 450 , 400 );
@@ -369,7 +372,10 @@ US_NewXpnHostDB::US_NewXpnHostDB( QMap <QString,QString> currentInstrument ) : U
    pb_cancel->setEnabled( true );
    connect( pb_cancel,      &QAbstractButton::clicked,
 	    this,           &US_NewXpnHostDB::cancel );
-   buttons->addWidget( pb_cancel, row++, 1, 1, 1 );
+   auto* pb_help = us_pushbutton( tr( "Help" ) );
+   connect( pb_help, &QAbstractButton::clicked, this, &US_NewXpnHostDB::help );
+   buttons->addWidget( pb_help, row, 1, 1, 1 );
+   buttons->addWidget( pb_cancel, row++, 2, 1, 1 );
 
    topbox->addLayout( buttons );
 
@@ -528,6 +534,11 @@ void US_NewXpnHostDB::load_chromo( void )
    }
    profileError.clear();
    le_chromofile->setText( tr( "Loaded (undated)" ) );
+}
+
+void US_NewXpnHostDB::help()
+{
+   US_Help().show_help( "config.html#instrument-entry" );
 }
 
 // History is a separate append operation on a saved instrument. Canceling

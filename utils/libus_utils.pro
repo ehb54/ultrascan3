@@ -13,7 +13,7 @@ macx {
 
 win32 {
       TARGET   = us_utils
-      LIBS  += -L$${OPENSSL}/lib -lssl -lcrypto -lgdi32
+      LIBS  += -L$${OPENSSL}/lib -lssl -lcrypto -lgdi32 -lcrypt32
       DEFINES += US_MAKE_UTIL_DLL
 }
 
@@ -61,6 +61,7 @@ HEADERS      = us_ana_profile.h   \
                us_csv_data.h      \
                us_chromatic_aberration.h \
                us_chromatic_history.h \
+               us_lims_version.h \
                us_dataIO.h        \
                us_datafiles.h     \
                us_db2.h           \
@@ -69,9 +70,6 @@ HEADERS      = us_ana_profile.h   \
                us_dmga_constr.h   \
                us_eprofile.h      \
                us_experiment.h  \
-               us_global.h        \
-               us_shared_segment.h \
-               ius_shared_segment.h \
                us_hardware.h      \
                us_hydrosim.h      \
                us_http_post.h     \
@@ -91,8 +89,11 @@ HEADERS      = us_ana_profile.h   \
                us_master_password_provider.h \
                us_password_provider.h \
                us_security_registry.h \
-               us_shared_secret.h \
                us_session_token_provider.h \
+               ius_token_store.h \
+               us_memory_token_store.h \
+               us_private_directory.h \
+               us_token_file.h \
                us_level_authorization.h \
                us_project.h       \
                us_protocol_util.h \
@@ -173,8 +174,6 @@ SOURCES      = us_ana_profile.cpp   \
                us_dmga_constr.cpp   \
                us_eprofile.cpp      \
                us_experiment.cpp  \
-               us_global.cpp        \
-               us_shared_segment.cpp \
                us_hardware.cpp      \
                us_http_post.cpp     \
                us_hydrosim.cpp      \
@@ -194,8 +193,10 @@ SOURCES      = us_ana_profile.cpp   \
                us_master_password_provider.cpp \
                us_password_provider.cpp \
                us_security_registry.cpp \
-               us_shared_secret.cpp \
                us_session_token_provider.cpp \
+               us_memory_token_store.cpp \
+               us_private_directory.cpp \
+               us_token_file.cpp \
                us_level_authorization.cpp \
                us_project.cpp       \
                us_protocol_util.cpp \

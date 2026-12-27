@@ -252,30 +252,58 @@ TEST_F( UsConvertLegacyTest, ConvertsTheReadableFilesOfADirectoryWithAnUnreadabl
    EXPECT_EQ( readings[4], 0.5 );
 }
 
-TEST_F( UsConvertLegacyTest, GivesTheSecondIntensityChannelZeroReadingsWhenTheFileHasNone )
+// A scan header with no reading lines after it, as an interrupted copy leaves.
+TEST_F( UsConvertLegacyTest, LeavesOutAFileWithoutReadings )
+{
+   write( "00001.RA1", scanText( "no readings", "R 1 20.0 40000 600 1.0E+10 280 1", "" ) );
+   write( "00002.RA1", scanText( "good", "R 1 20.0 40000 900 1.0E+10 280 1", kAbsorbanceRows ) );
+
+   importAs( "RA" );
+
+   ASSERT_EQ( legacy.size(), 1 );
+   EXPECT_EQ( legacy[0].description, QString( "good" ) );
+   ASSERT_EQ( converted.size(), 1 );
+   ASSERT_EQ( converted[0].scanData.size(), 1 );
+   EXPECT_EQ( converted[0].scanData[0].seconds, 900.0 );
+   ASSERT_EQ( converted[0].scanData[0].rvalues.size(), 5 );
+   EXPECT_EQ( converted[0].scanData[0].rvalues[4], 0.5 );
+}
+
+TEST_F( UsConvertLegacyTest, ReadsNothingFromADirectoryWhoseFilesHaveNoReadings )
+{
+   write( "00001.RI1", scanText( "no readings", "I 1 20.0 40000 600 1.0E+10 280 1", "" ) );
+
+   US_Convert::readLegacyData( dir, "RI", legacy );
+
+   EXPECT_TRUE( legacy.isEmpty() );
+}
+
+TEST_F( UsConvertLegacyTest, MakesNoSecondIntensityChannelWhenItsReadingsAreAllZero )
 {
    // Every third-column value is zero, so the file carries no second reading.
    write( "00001.RI1", scanText( "i", "I 1 20.0 40000 600 1.0E+10 280 1", "6.000 1000 0\n6.001 1010 0\n" ) );
 
-   US_Convert::readLegacyData( dir, "RI", legacy );
+   importAs( "RI" );
 
-   ASSERT_EQ( legacy.size(), 2 );
+   ASSERT_EQ( legacy.size(), 1 );
    EXPECT_EQ( legacy[0].channel, 'A' );
    EXPECT_EQ( legacy[0].rvalues, ( QVector<double>{ 1000.0, 1010.0 } ) );
-   EXPECT_EQ( legacy[1].channel, 'B' );
-   EXPECT_EQ( legacy[1].rvalues, ( QVector<double>{ 0.0, 0.0 } ) );
+   ASSERT_EQ( triples.size(), 1 );
+   EXPECT_EQ( triples[0].tripleDesc, QString( "1 / A / 280" ) );
+   EXPECT_EQ( converted.size(), 1 );
 }
 
-TEST_F( UsConvertLegacyTest, GivesTheSecondIntensityChannelZeroReadingsWhenTheColumnIsMissing )
+TEST_F( UsConvertLegacyTest, MakesNoSecondIntensityChannelWhenTheColumnIsMissing )
 {
    write( "00001.RI1", scanText( "i", "I 1 20.0 40000 600 1.0E+10 280 1", "6.000 1000\n6.001 1010\n" ) );
 
-   US_Convert::readLegacyData( dir, "RI", legacy );
+   importAs( "RI" );
 
-   ASSERT_EQ( legacy.size(), 2 );
+   ASSERT_EQ( legacy.size(), 1 );
+   EXPECT_EQ( legacy[0].channel, 'A' );
    EXPECT_EQ( legacy[0].rvalues, ( QVector<double>{ 1000.0, 1010.0 } ) );
-   EXPECT_EQ( legacy[1].channel, 'B' );
-   EXPECT_EQ( legacy[1].rvalues, ( QVector<double>{ 0.0, 0.0 } ) );
+   ASSERT_EQ( triples.size(), 1 );
+   EXPECT_EQ( triples[0].tripleDesc, QString( "1 / A / 280" ) );
 }
 
 // ---------------------------------------------------------------- conversion
@@ -483,7 +511,7 @@ TEST_F( UsConvertLegacyTest, ConvertsInterferenceWithTheSpacingFromItsDescriptio
 TEST_F( UsConvertLegacyTest, DerivesTheInterferenceSpacingWhenTheDescriptionHasNone )
 {
    // With no number in the description the spacing is the full range over
-   // the point count: 0.006 cm / 3 = 0.002 cm.
+   // the number of intervals: 0.006 cm / 3 = 0.002 cm.
    write( "00001.IP1",
           scanText( "Interference data", "P 1 20.0 50000 3000 7.5E+10 660 1", "5.900 1.5\n5.902 2.5\n5.904 3.25\n5.906 4.0\n" ) );
 
@@ -499,8 +527,8 @@ TEST_F( UsConvertLegacyTest, DerivesTheInterferenceSpacingWhenTheDescriptionHasN
 
 TEST_F( UsConvertLegacyTest, DerivesTheInterferenceSpacingWhenTheDescriptionIsOneWord )
 {
-   // Readings 0.003 cm apart: the spacing is the range over the point
-   // count, 0.009 cm / 3 = 0.003 cm.
+   // Readings 0.003 cm apart: the spacing is the range over the number of
+   // intervals, 0.009 cm / 3 = 0.003 cm.
    write( "00001.IP1",
           scanText( "Interference", "P 1 20.0 50000 3000 7.5E+10 660 1", "5.900 1.5\n5.903 2.5\n5.906 3.25\n5.909 4.0\n" ) );
 

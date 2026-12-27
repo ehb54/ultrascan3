@@ -691,30 +691,7 @@ DbgLv(2) << "DT: i_details row" << irow;
    {
       QString cont1 = cdesc.contents.section( " ", 0, 1 ).simplified();
       QString cont2 = cdesc.contents.section( " ", 2, 4 ).simplified();
-      mtext = mtext + 
-         tr( "  Content Checks : " ) + cont1 + "\n" +
-             "                   "   + cont2 + "\n";
-#if 0
-if (cdesc.recType==3 && cont1!=cont2) {
-US_Passwd pw;
-US_DB2* dbP = new US_DB2( pw.getPasswd() );
-US_Model model1;
-US_Model model2;
-QString tmpdir=US_Settings::tmpDir();
-model1.load( QString::number(cdesc.recordID), dbP );
-model2.load( cdesc.filename );
-QString fname1=tmpdir+"/model1d.xml";
-QString fname2=tmpdir+"/model2f.xml";
-model1.write(fname1);
-model2.write(fname2);
-QString fname3=tmpdir+"/model3d.xml";
-QString fname4=tmpdir+"/model4f.xml";
-model1.update_coefficients();
-model2.update_coefficients();
-model1.write(fname3);
-model2.write(fname4);
-}
-#endif
+      mtext         = mtext + tr( "  Content Checks : " ) + cont1 + "\n" + "                   " + cont2 + "\n";
    }
 
    // display the text dialog
