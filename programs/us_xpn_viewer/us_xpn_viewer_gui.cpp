@@ -5142,6 +5142,7 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
    { // Nothing was written under the new run ID, so the run ID and directory before stay
       runID      = old_runID;
       currentDir = old_dir;
+      le_runID->setText( runID );
       le_dir->setText( currentDir );
       xpn_data->set_run_values( runID, runType );
    }
