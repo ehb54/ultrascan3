@@ -348,7 +348,7 @@ If the **Run Name** field in 1: General is left empty, the submission will be sa
 .. image:: ../../_static/images/gmp/data_acquisition/experiment/gmp_data_acquisition_experiment_45.png
     :align: center
 
-The **OK** button prompts the **GMP Run Submitter Form**, allowing the user to add a comment and prompting them for their master password for authentication.
+The **OK** button prompts the **GMP Run Submitter Form**, allowing the user to add a comment and prompting them for their password for authentication (see :ref:`sign-off password <sign-off-password>`).
 
 .. image:: ../../_static/images/gmp/data_acquisition/experiment/gmp_data_acquisition_experiment_46.png
     :align: center
