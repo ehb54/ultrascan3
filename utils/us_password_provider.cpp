@@ -90,20 +90,25 @@ std::unique_ptr<IUS_DB2> US_PasswordProvider::noConnection( const QString& why )
 
 US_AuthenticationResult US_PasswordProvider::identify( IUS_DB2& db )
 {
+   const auto refusal = []( int status )
+   {
+      return status == IUS_DB2::NO_ACCT || status == IUS_DB2::INACTIVE || status == IUS_DB2::BADPASS ||
+             status == IUS_DB2::NOTPERMITTED;
+   };
+
+   // A refused login closes the connection and keeps why; asking it again
+   // would only report the closed connection.
+   if ( !db.isConnected() && refusal( db.lastErrno() ) )
+   {
+      return US_AuthenticationResult::refused( db.lastError() );
+   }
+
    db.query( QStringList( "get_user_info" ) );
    const int status = db.lastErrno();
    if ( status != IUS_DB2::OK || !db.next() )
    {
-      switch ( status )
-      {
-         case IUS_DB2::NO_ACCT:
-         case IUS_DB2::INACTIVE:
-         case IUS_DB2::BADPASS:
-         case IUS_DB2::NOTPERMITTED:
-            return US_AuthenticationResult::refused( db.lastError() );
-         default:
-            return US_AuthenticationResult::unavailable( db.lastError() );
-      }
+      return refusal( status ) ? US_AuthenticationResult::refused( db.lastError() )
+                               : US_AuthenticationResult::unavailable( db.lastError() );
    }
 
    // get_user_info: ID, firstName, lastName, phone, email, userLevel

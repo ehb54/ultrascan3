@@ -17,6 +17,7 @@
 #include "us_db2.h"
 #include "us_editor.h"
 #include "us_gmp_progress.h"
+#include "us_gmp_run_save.h"
 #include "us_gui_settings.h"
 #include "us_hardware.h"
 #include "us_investigator.h"
@@ -27,6 +28,7 @@
 #include "us_protocol_util.h"
 #include "us_rotor.h"
 #include "us_run_protocol.h"
+#include "us_run_protocol_save.h"
 #include "us_select_runs.h"
 #include "us_settings.h"
 #include "us_simparms.h"
@@ -934,6 +936,9 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       US_ConvertGui*    sdiag_convert;
 
    private:
+      US_GmpRunSave::KeyMemory               gmpRunKeys;      // Request keys kept for retries
+      QList<US_RunProtocolSave::ReportEntry> pendingReports;  // Reports collected for the atomic save
+      US_RunProtocolSave::KeyMemory          protocolSaveKey; // Request key of the last atomic save
       US_ExperimentMain*   mainw;
       US_RunProtocol*       loadProto;  // Loaded RunProtocol controls pointer
       US_RunProtocol*       currProto;  // Current RunProtocol controls pointer
@@ -1009,12 +1014,16 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       bool    check_aprofile();
       bool    readAProfileBasicParms( QXmlStreamReader&, QMap<QString, QString>& );
 
-      void    saveReports ( US_AnaProfile* );  // Save the Reports
+      bool    atomicProtocolSave( void ); // The database saves a protocol with its profile in one call
+      int     saveProtocolAtomic( IUS_DB2*, US_RunProtocolSave::Report& ); // Save protocol, profile, reports
+      void    writeAprofileLocalFile( US_AnaProfile* );                    // Write the profile's local file if it has none
+
+      void    saveReports( US_AnaProfile*, bool );      // Save the Reports (collect them for the atomic save)
       int     writeReportToDB( QString, US_ReportGMP ); //Write ReportItems && Parent Report
       int     writeReportItemToDB( IUS_DB2*, QString, int, US_ReportGMP::ReportItem );
 
-      void    saveAnalysisProfile ( void );  // Save the Analysis Profile
-  
+      void    saveAnalysisProfile( bool ); // Save the Analysis Profile (collect it for the atomic save)
+
       bool    areReportMapsDifferent( US_AnaProfile, US_AnaProfile );
       bool    protocolToDataDisk( QStringList& );
       bool    samplesReferencesWvlsMatch( QStringList& );
@@ -1029,6 +1038,8 @@ class US_ExperGuiUpload : public US_WidgetsDialog
       void    add_autoflow_record( QMap< QString, QString> &protocol_details );
       void    add_autoflow_record_protDev( QMap< QString, QString> &protocol_details );
       void    add_autoflow_record_dataDisk( QMap< QString, QString> &protocol_details );
+      bool    createGmpRun( US_GmpRunSave::Variant, QMap<QString, QString>& );
+      bool    fillGmpReview( IUS_DB2*, US_GmpRunSave::CreateRequest&, bool );
 
       void    do_accept_reviewers( QMap< QString, QString >& );
       void    cancel_reviewers( QMap< QString, QString >& );

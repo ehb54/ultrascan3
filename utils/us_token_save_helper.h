@@ -42,6 +42,9 @@ class US_UTIL_EXTERN US_TokenSaveHelper
       {
             QString personGuid;
             QString token;
+            QString requestKey;       //!< The save request's key (a GUID); the token proves who, the key identifies the save
+            QString expectedRevision; //!< Empty for a create (sent as SQL NULL)
+            QString payload;          //!< The solution save payload, a JSON object, passed through unchanged
       };
 
       struct Config
@@ -67,6 +70,10 @@ class US_UTIL_EXTERN US_TokenSaveHelper
       static bool      loadConfig( const QString& path, Config& config, QString& error );
       //! The connector using US_DB2::connectProfile.
       static Connector usDb2Connector();
+      //! Calls save_solution on the authenticated connection with the request's key, revision and payload.
+      //! On a stored result (SAVED or REPLAYED) returns 0; otherwise SaveFailed text is set in error.
+      //! resultJson is one JSON object: outcome, solution_id, solution_guid, revision.
+      static int       saveSolution( IUS_DB2& db, const Request& request, QString& resultJson, QString& error );
       static Outcome   run( const Config& config, const Request& request, const Connector& connector, const Save& save );
 };
 

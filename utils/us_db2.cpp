@@ -41,15 +41,71 @@
 #ifndef NO_DB
 namespace
 {
-// Every connection talks utf8mb4, whatever the client library or server default.
-MYSQL* initUtf8mb4()
+// Returns a new, unopened connection for openConnection.
+MYSQL* initConnection()
 {
    MYSQL* conn = mysql_init( nullptr );
    if ( conn )
    {
-      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8mb4" );
+      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8" );
    }
    return conn;
+}
+
+// Closes the session on conn and leaves a new, unopened connection there, so
+// the caller can try to connect again.
+void resetConnection( MYSQL*& conn )
+{
+   mysql_close( conn );
+   conn = initConnection();
+}
+
+// Opens conn, which comes from initConnection, and sets utf8mb4 on it,
+// whatever the client library or server default.
+//
+// The login handshake asks for utf8 (utf8mb3), and the open connection is then
+// switched to utf8mb4. A MySQL 8 client asks for utf8mb4 by a collation number
+// MariaDB servers do not know, and the server would then read the user name,
+// and every later statement, as latin1. Account names are utf8mb3 on the
+// server, and passwords are compared as bytes, so utf8 is enough for logging in.
+//
+// On failure the session is closed, conn is a new, unopened connection, so the
+// caller can try to connect again, and error says why. loginErrno is then the
+// client library's error number if the server could not be reached or refused
+// the login, and 0 if only the switch to utf8mb4 failed.
+bool openConnection( MYSQL*&        conn,
+                     const QString& host,
+                     const QString& user,
+                     const QString& password,
+                     const QString& database,
+                     int            port,
+                     unsigned long  flags,
+                     QString&       error,
+                     unsigned int&  loginErrno )
+{
+   loginErrno = 0;
+   if ( !mysql_real_connect( conn,
+                             host.toUtf8().constData(),
+                             user.toUtf8().constData(),
+                             password.toUtf8().constData(),
+                             database.toUtf8().constData(),
+                             port,
+                             nullptr,
+                             flags ) )
+   {
+      loginErrno = mysql_errno( conn );
+      error      = mysql_error( conn );
+   }
+   else if ( mysql_set_character_set( conn, "utf8mb4" ) != 0 )
+   {
+      error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
+   }
+   else
+   {
+      return true;
+   }
+   resetConnection( conn );
+   return false;
 }
 } // namespace
 #endif
@@ -85,7 +141,7 @@ US_DB2::US_DB2()
 
    connected  = false;
    result     = NULL;
-   db         = initUtf8mb4();
+   db         = initConnection();
 #endif
 }
 
@@ -98,7 +154,7 @@ US_DB2::US_DB2( const QString& masterPW )
 
    connected  = false;
    result     = NULL;
-   db         = initUtf8mb4();
+   db         = initConnection();
 
    QString err;
    if ( ! connect( masterPW, err ) )
@@ -157,27 +213,23 @@ bool US_DB2::test_db_connection(
 {
    error = "";
 
-   MYSQL* conn = initUtf8mb4();
+   MYSQL* conn = initConnection();
    if ( ! conn )
    {
       error = QString( "Test connection allocation error" );
       return false;
    }
 
-   QString uhost  = host.section( ":", 0, 0 ).simplified();
-   int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
+   QString      uhost = host.section( ":", 0, 0 ).simplified();
+   int          uport = host.section( ":", 1, 1 ).simplified().toInt();
 
-   bool    status = mysql_real_connect( conn,
-                                     uhost.toUtf8().constData(),
-                                     user.toUtf8().constData(),
-                                     password.toUtf8().constData(),
-                                     dbname.toUtf8().constData(),
-                                     uport,
-                                     NULL,
-                                     CLIENT_MULTI_STATEMENTS );
+   unsigned int loginErrno = 0;
+   const bool   status = openConnection( conn, uhost, user, password, dbname, uport, CLIENT_MULTI_STATEMENTS, error, loginErrno );
 
-   if ( ! status )
-      error = QString( "Test connection open error\n" ) + mysql_error( conn );
+   if ( loginErrno != 0 )
+   {
+      error.prepend( "Test connection open error\n" );
+   }
 
    mysql_close( conn );
 
@@ -213,28 +265,17 @@ bool US_DB2::test_secure_connection(
       return false;
    }
 
-   QString uhost  = host.section( ":", 0, 0 ).simplified();
-   int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
+   QString      uhost = host.section( ":", 0, 0 ).simplified();
+   int          uport = host.section( ":", 1, 1 ).simplified().toInt();
 
-   bool    status = mysql_real_connect( db,
-                                     uhost.toUtf8().constData(),
-                                     user.toUtf8().constData(),
-                                     password.toUtf8().constData(),
-                                     dbname.toUtf8().constData(),
-                                     uport,
-                                     NULL,
-                                     CLIENT_MULTI_STATEMENTS );
-
-   if ( ! status )
+   unsigned int loginErrno = 0;
+   if ( !openConnection( db, uhost, user, password, dbname, uport, CLIENT_MULTI_STATEMENTS, err, loginErrno ) )
    {
-      error = QString( "Test secure connection open error\n" ) +
-              mysql_error( db );
-      err   = mysql_error( db );
+      error = loginErrno != 0 ? "Test secure connection open error\n" + err : err;
       return false;
    }
 
    // Let's see if the user can log in
-   status    = false;
    // validate_user takes (guid, email, password): no guid yet, and the email
    // goes in the slot composeQuery reserves for the password.
    QString q = composeQuery( "CALL", QStringList() << "validate_user" << pw, QString(), email );
@@ -365,22 +406,17 @@ bool US_DB2::connect(
       err      = error;
       return false;
    }
+   QString      openError;
+   unsigned int loginErrno = 0;
    try
    {
       // The CLIENT_MULTI_STATEMENTS flag allows for multiple queries and
       //   multiple result sets from a single stored procedure. It is required
       //   for any stored procedure that returns result sets.
-      QString uhost  = host.section( ":", 0, 0 ).simplified();
-      int     uport  = host.section( ":", 1, 1 ).simplified().toInt();
+      QString uhost = host.section( ":", 0, 0 ).simplified();
+      int     uport = host.section( ":", 1, 1 ).simplified().toInt();
 
-      connected = mysql_real_connect( db,
-                                      uhost.toUtf8().constData(),
-                                      user.toUtf8().constData(),
-                                      password.toUtf8().constData(),
-                                      dbname.toUtf8().constData(),
-                                      uport,
-                                      NULL,
-                                      CLIENT_MULTI_STATEMENTS );
+      connected = openConnection( db, uhost, user, password, dbname, uport, CLIENT_MULTI_STATEMENTS, openError, loginErrno );
    }
 
    catch ( std::exception &e )
@@ -395,12 +431,12 @@ bool US_DB2::connect(
    error = "";
    inTransaction        = false;
    rolledBackByDeadlock = false;
-   if ( ! connected )
+   if ( !connected )
    {
       db_errno = NOT_CONNECTED;
-      connectionError = mysql_errno( db );
-      error = QString( "Connect open error: " ) + mysql_error( db );
-      err = error;
+      connectionError = loginErrno;
+      error           = loginErrno != 0 ? "Connect open error: " + openError : openError;
+      err             = error;
       return false;
    }
 
@@ -451,6 +487,7 @@ bool US_DB2::connectAuthenticated( const QString& host,
 
    if ( db_errno != OK )
    {
+      resetConnection( db );
       connected = false;
       err       = error;
       return false;
@@ -1050,6 +1087,33 @@ void US_DB2::query( const QStringList& arguments )
    query( composed );
 }
 
+#ifdef NO_DB
+void US_DB2::resultQuery( const QStringList& )
+{
+}
+#else
+void US_DB2::resultQuery( const QStringList& arguments )
+{
+   const QString composed = buildQuery( arguments );
+   if ( composed.isEmpty() )
+   {
+      refuseArguments( arguments );
+      return;
+   }
+
+   db_errno = DBERROR;
+   rawQuery( composed );
+
+   if ( mysql_errno( db ) != 0 )
+   {
+      return;
+   }
+
+   db_errno = OK;
+   error    = "";
+}
+#endif
+
 QString US_DB2::escapeLiteral( QString value )
 {
    // Backslash first:  escaping the quotes first would then double the
@@ -1089,7 +1153,7 @@ QString US_DB2::composeQuery( const QString& keyword, const QStringList& argumen
 
    for ( int i = 1; i < arguments.size(); i++ )
    {
-      newquery += ", '" + escapeLiteral( arguments[i] ) + "'";
+      newquery += isNullArgument( arguments[i] ) ? QString( ", NULL" ) : ", '" + escapeLiteral( arguments[i] ) + "'";
    }
 
    newquery += ")";
@@ -1347,7 +1411,24 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
    // First result set is status
    result   = mysql_store_result( db );
-   row      = mysql_fetch_row( result );
+   row      = result ? mysql_fetch_row( result ) : nullptr;
+   if ( !row )
+   {
+      if ( result )
+      {
+         mysql_free_result( result );
+         result = nullptr;
+      }
+      error                     = QString( "readBlob: " ) + procedure + " returned no status";
+      db_errno                  = DBERROR;
+      statementEndedTransaction = false;
+      finishResults( "CALL " + procedure );
+      if ( statementEndedTransaction )
+      {
+         error = transactionLostText;
+      }
+      return db_errno;
+   }
    db_errno = atoi( row[ 0 ] );
 
    mysql_free_result( result );
@@ -1364,12 +1445,20 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
-   if ( next == 0 )
+   if ( next == 0 && ( result = mysql_store_result( db ) ) != nullptr && ( row = mysql_fetch_row( result ) ) == nullptr )
    {
-      result = mysql_store_result( db );
+      mysql_free_result( result );
+      result = nullptr;
+      if ( db_errno == OK )
+      {
+         error    = QString( "readBlob: " ) + procedure + " returned no data";
+         db_errno = NOROWS;
+      }
+   }
 
+   if ( result )
+   {
       // Make sure we get the data and the right number of bytes
-      row    = mysql_fetch_row( result );
       ulong* lengths = mysql_fetch_lengths( result );
 
       // Now convert

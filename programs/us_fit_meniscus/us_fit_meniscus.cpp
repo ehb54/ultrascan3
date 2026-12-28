@@ -19,6 +19,7 @@
 #include "us_matrix.h"
 #include "us_model.h"
 #include "us_noise.h"
+#include "us_record_delete.h"
 #include "us_report.h"
 #include "us_settings.h"
 
@@ -3818,11 +3819,12 @@ DbgLv(1) << "  Delete: " << recID << recFname.section("/",-1,-1) << recDesc;
 
             if ( recID != "-1"  &&  dbP != NULL )
             {  // Delete model (and any child noise) from DB
-               query.clear();
-               query << "delete_model" << recID;
-               int stat = dbP->statusQuery( query );
-               if ( stat != 0 )
-                  qDebug() << "delete_model error" << stat;
+               const US_RecordDelete::Report rep =
+                  US_RecordDelete::deleteForDesktop( dbP.get(), US_RecordDelete::Model, recID.toInt() );
+               if ( !rep.deleted )
+               {
+                  qDebug() << "delete_model error" << rep.legacyCode << rep.text;
+               }
 else DbgLv(1) << "     DB record deleted";
             }
          }
