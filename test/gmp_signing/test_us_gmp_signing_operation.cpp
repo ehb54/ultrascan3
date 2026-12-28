@@ -515,6 +515,40 @@ TEST_F( US_GmpSigningOperationTest, UnresolvedCommitIsOutcomeUnknown )
    EXPECT_EQ( store.commits, 1 );
 }
 
+TEST_F( US_GmpSigningOperationTest, BusyReceiptLookupCanBeRetriedWithoutSigningTwice )
+{
+   class BusyOnce : public FakeGmpSigningStore
+   {
+      public:
+         US_GmpResult<US_GmpOperation> findOperation( const QUuid& id ) override
+         {
+            if ( lookups == 0 )
+            {
+               ++lookups;
+               return US_GmpResult<US_GmpOperation>::fail( US_GmpStoreStatus::Busy, "waiting for receipt", "lock_timeout" );
+            }
+            return FakeGmpSigningStore::findOperation( id );
+         }
+   } busy;
+   busy.db = store.db;
+   US_GmpSigningOperation operation( busy, clock, work.path() );
+   const auto             q       = request();
+   const auto             blocked = operation.sign( signer( 1 ), q );
+   EXPECT_EQ( blocked.outcome, US_GmpOutcome::Busy );
+   EXPECT_EQ( blocked.reason, QString( "lock_timeout" ) );
+   EXPECT_EQ( busy.reads, 0 );
+   EXPECT_EQ( busy.commits, 0 );
+   EXPECT_TRUE( busy.db.operations.isEmpty() );
+   const auto receipt = operation.sign( signer( 1 ), q );
+   ASSERT_EQ( receipt.outcome, US_GmpOutcome::Completed );
+   const auto retry = operation.sign( signer( 1 ), q );
+   EXPECT_EQ( retry.outcome, US_GmpOutcome::Completed );
+   EXPECT_EQ( retry.signedAt, receipt.signedAt );
+   EXPECT_EQ( busy.reads, 1 );
+   EXPECT_EQ( busy.commits, 1 );
+   EXPECT_EQ( busy.db.operations.size(), 1 );
+}
+
 TEST_F( US_GmpSigningOperationTest, FailedLookupSignsNothing )
 {
    store.lookupFails        = true;
