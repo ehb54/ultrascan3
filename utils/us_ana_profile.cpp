@@ -699,16 +699,11 @@ bool US_AnaProfile::AnaProf2DSA::fromXml( QXmlStreamReader& xmli )
             parm1.k_min      = kmin;
             parm1.k_max      = kmax;
             parm1.k_grpts    = kgpts;
-            // A profile without grid_repetitions holds the default for a new save, marked as not recorded
-            parm1.gridreps_recorded         = attr.hasAttribute( "grid_repetitions" );
-            parm1.gridreps                  = parm1.gridreps_recorded ? grreps : Parm2DSA().gridreps;
+            parm1.gridreps   = grreps;
             parm1.cust_grid  = cgrid;
             parm1.cgrid_name = cgrid_n;
 	    parm1.cust_id    = cgrid_i;
             parm1.varyvbar   = US_Util::bool_flag( vvflag );
-            // A profile without constant_ff0 holds the default for a new save, marked as not recorded
-            parm1.ff0_const_recorded        = attr.hasAttribute( "constant_ff0" );
-            parm1.ff0_const  = parm1.ff0_const_recorded ? attr.value( "constant_ff0" ).toString().toDouble() : Parm2DSA().ff0_const;
             parm1.have_custg = ( ! cgrid.isEmpty()  &&
                                  cgrid.length() == 36 );
 
@@ -856,8 +851,6 @@ bool US_AnaProfile::AnaProf2DSA::toXml( QXmlStreamWriter& xmlo )
                                                     parms[ ii ].varyvbar ) );
       xmlo.writeAttribute   ( "constant_ff0",       QString::number(
                                                     parms[ ii ].ff0_const ) );
-      // fromXml reads the repetitions from this channel_parms element
-      xmlo.writeAttribute( "grid_repetitions", QString::number( parms[ii].gridreps ) );
       xmlo.writeAttribute   ( "custom_grid_guid",   parms[ ii ].cust_grid );
 
       QString m_cg_id = (parms[ ii ].cust_id > 0) ?
@@ -972,24 +965,10 @@ US_AnaProfile::AnaProf2DSA::Parm2DSA::Parm2DSA()
    gridreps   = 8;
    varyvbar   = false;
    have_custg = false;
-   // A new profile holds the defaults it will save
-   gridreps_recorded  = true;
-   ff0_const_recorded = true;
    channel    = "1A";
    cust_grid  = "";
    cgrid_name = "";
    cust_id    = -1;
-}
-
-// A report states a value only when the stored profile held it
-QString US_AnaProfile::AnaProf2DSA::Parm2DSA::gridreps_text() const
-{
-   return gridreps_recorded ? QString::number( gridreps ) : QObject::tr( "not recorded" );
-}
-
-QString US_AnaProfile::AnaProf2DSA::Parm2DSA::ff0_const_text() const
-{
-   return ff0_const_recorded ? QString::number( ff0_const ) : QObject::tr( "not recorded" );
 }
 
 // AnaProf2DSA::Parm2DSA subclass Equality operator

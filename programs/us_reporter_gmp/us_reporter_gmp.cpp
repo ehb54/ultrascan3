@@ -11999,7 +11999,7 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
 	               QString::number( cAP2.parms[ i ].k_max ) + ", " +
                        QString::number( cAP2.parms[ i ].k_grpts );
 
-      QString grid_rep = cAP2.parms[i].gridreps_text();
+      QString grid_rep =  QString::number( cAP2.parms[ i ].gridreps );
 
       QString custom_grid_n    = cAP2.parms[ i ].cgrid_name;
 
@@ -12007,7 +12007,7 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
 
       QString vary_vbar = cAP2.parms[ i ].varyvbar ? tr( "YES" ) : tr( "no" );
 
-      QString const_ff0 = cAP2.parms[i].ff0_const_text();
+      QString const_ff0 = QString::number( cAP2.parms[ i ].ff0_const );
 
       if ( custom_grid_n.isEmpty() )
 	{

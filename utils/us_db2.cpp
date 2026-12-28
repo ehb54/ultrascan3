@@ -225,10 +225,17 @@ bool US_DB2::test_secure_connection(
    if ( connected )
    {
       // A second connect on an open handle would end its session
+      // db_errno stays the status of the open session's last statement
       error = QString( "Test secure connection error: this connection is already open" );
       err   = error;
       return false;
    }
+
+   // A new check starts without the last one's row and counts as failed until it logs in
+   mysql_free_result( result );
+   result   = NULL;
+   row      = NULL;
+   db_errno = NOT_CONNECTED;
 
    if ( ! db )
    {
@@ -281,7 +288,10 @@ bool US_DB2::test_secure_connection(
 
    if ( db_errno != OK )
    {
-      // query() has set error to the reason; the refused session is closed
+      // query() has set error and db_errno to the reason; the refused session is closed
+      mysql_free_result( result );
+      result = NULL;
+      row    = NULL;
       resetConnection( db );
       err = error;
       return false;

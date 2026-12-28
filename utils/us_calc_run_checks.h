@@ -41,8 +41,8 @@ US_UTIL_EXTERN RunCheckResult check_rmsd( double rmsd, double limit );
 //! \brief Average intensity above the minimum (not equal to it).
 US_UTIL_EXTERN RunCheckResult check_minimum_intensity( double intensity, double minimum );
 
-//! \brief Whether the Minimum Intensity row is shown:  not for absorbance or
-//! pseudo-absorbance data, and not for an interference triple.
+//! \brief Whether the Minimum Intensity row is shown:  not for data imported from
+//! disk as absorbance or pseudo-absorbance, and not for an interference triple.
 US_UTIL_EXTERN bool           minimum_intensity_shown( const QString& data_source, bool interference_triple );
 
 //! \brief Loading volume against the channel's target, within tolerance percent.
