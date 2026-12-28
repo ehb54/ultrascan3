@@ -565,6 +565,8 @@ class TestReporterGmpResults : public QObject
          one.components  = { component( 4e-13, 6e-7, 60000, 1.2, 0.72, 0.6 ), component( 8e-13, 4e-7, 180000, 1.6, 0.74, 0.2 ) };
          two.dataDescrip = "Protein", two.timeCreated = "2026-01-02 00:00:00", two.variance = 0;
          two.components  = { component( 8e-13, 4e-7, 180000, 1.6, 0.74, 0.2 ) };
+         one.modelGUID   = "00000000-0000-4000-8000-000000000001";
+         two.modelGUID   = "00000000-0000-4000-8000-000000000002";
          const auto info = [&]( bool integrate )
          { return text( ( window.*reach( MwlInfo() ) )( "2A", { one, two }, { "S1", "S2" }, integrate ) ); };
 
@@ -592,7 +594,33 @@ class TestReporterGmpResults : public QObject
          QCOMPARE( entries.at( 3 ).toObject().value( "species" ).toString(), QString( "S2" ) );
          QCOMPARE( entries.at( 3 ).toObject().value( "fraction_model" ), QJsonValue( 0.0 ) );
          window.*reach( MwlSpecies() ) = Lists{ { "2A", { "S2" } } };
+         auto& stored                  = window.*reach( Results() );
+         stored.clear();
          QCOMPARE( results(), other );
+         const auto selected = stored.entries( "velmwl" );
+         QCOMPARE( selected.size(), 3 );
+         for ( const auto row : selected )
+         {
+            const auto entry = row.toObject();
+            QCOMPARE( entry.value( "model_guid" ), QJsonValue( two.modelGUID ) );
+            QCOMPARE( entry.value( "channel_tag" ), QJsonValue( "2A" ) );
+            QCOMPARE( entry.value( "species" ), QJsonValue( "S2" ) );
+            QCOMPARE( entry.value( "fraction_target" ), QJsonValue( 70.0 ) );
+            QCOMPARE( entry.value( "tolerance" ), QJsonValue( 5.0 ) );
+         }
+         QCOMPARE( selected.at( 0 ).toObject().value( "passed" ), QJsonValue( false ) );
+         QCOMPARE( selected.at( 1 ).toObject().value( "fraction_model" ), QJsonValue( 100.0 ) );
+         QVERIFY( !selected.at( 2 ).toObject().contains( "fraction_model" ) );
+         QCOMPARE( selected.at( 2 ).toObject().value( "passed" ), QJsonValue( QJsonValue::Null ) );
+         const auto rmsd = stored.entries( "rmsd" );
+         QCOMPARE( rmsd.size(), 2 );
+         QCOMPARE( rmsd.at( 0 ).toObject().value( "model_guid" ), QJsonValue( one.modelGUID ) );
+         QCOMPARE( rmsd.at( 0 ).toObject().value( "rmsd" ).toDouble(), 0.02 );
+         QCOMPARE( rmsd.at( 1 ).toObject().value( "model_guid" ), QJsonValue( two.modelGUID ) );
+         QCOMPARE( rmsd.at( 1 ).toObject().value( "rmsd" ), QJsonValue( QJsonValue::Null ) );
+         stored.clear();
+         info( false );
+         QVERIFY( stored.entries( "velmwl" ).isEmpty() );
          window.ch_reports.clear();
          QVERIFY( !info( true ).contains( "Integration Results" ) );
       }

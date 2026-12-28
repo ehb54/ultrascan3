@@ -62,6 +62,9 @@ REACH( UnselectAll, unselect_all, void ( R::* )() );
 REACH( ExpandAll, expand_all, void ( R::* )() );
 REACH( CollapseAll, collapse_all, void ( R::* )() );
 REACH( LoadRun, loadRun_auto, void ( R::* )( Texts& ) );
+REACH( MwlGuids, velmwl_chan_guids, QMap<QString, QStringList> R::* );
+REACH( MwlNames, velmwl_chan_species, QMap<QString, QStringList> R::* );
+REACH( LoadMwl, load_velmwl_models, int ( R::* )( const QString&, QList<US_Model>&, QStringList& ) );
 REACH( LoadModel, loadModel, bool ( R::* )( Texts& ) );
 REACH( Adjust, adjustModel, void ( R::* )() );
 REACH( GuidExists, modelGuidExistsForStage, bool ( R::* )( QString, QString ) );
@@ -776,6 +779,39 @@ class TestReporterGmpChoices : public QObject
          QCOMPARE( refused(), QString( "Skipped: Could not load model 41 for 2.A.280 (2DSA-IT)." ) );
          script.rows["get_model_info 41"] = { { 0, 0, modelXml( "", 0 ), "0.00001", 0, 0, "2026-01-02" } };
          QCOMPARE( refused(), QString( "Skipped: Model 41 for 2.A.280 (2DSA-IT) has no components." ) );
+      }
+
+      void velocity_models_keep_their_species_when_intermediate_records_are_invalid()
+      {
+         US_ReporterGMP window;
+         const QString  original = "00000000-0000-4000-8000-000000000003";
+         const auto     guid     = []( int n ) { return QString( "abcd0000-0000-4000-8000-00000000000%1" ).arg( n ); };
+         auto&          ids      = ( window.*reach( MwlGuids() ) )["2A"];
+         auto&          names    = ( window.*reach( MwlNames() ) )["2A"];
+         for ( int n = 1; n <= 5; ++n )
+         {
+            ids << " " + guid( n ) + " ";
+            names << QString( "S%1" ).arg( n );
+            if ( n == 2 )
+            {
+               continue; // No database row.
+            }
+            script.rows["get_modelID " + guid( n )] = { { n } };
+            // One lookup returns a different model, another has no components.
+            const QString xml = modelXml( "", n == 4 ? 0 : n ).replace( original, n == 3 ? guid( 1 ) : guid( n ).toUpper() );
+            script.rows[QString( "get_model_info %1" ).arg( n )] = { { 0, 0, xml, "0.00001", 0, 0, "2026-01-02" } };
+         }
+         QList<US_Model> models;
+         QStringList     species;
+         QCOMPARE( ( window.*reach( LoadMwl() ) )( "2A", models, species ), 2 );
+         QCOMPARE( species, ( QStringList{ "S1", "S5" } ) );
+         QCOMPARE( models.size(), 2 );
+         QCOMPARE( models.first().modelGUID.toLower(), guid( 1 ) );
+         QCOMPARE( models.last().modelGUID.toLower(), guid( 5 ) );
+         QCOMPARE( models.last().components.size(), 5 );
+         QCOMPARE( ( window.*reach( LoadMwl() ) )( "3B", models, species ), 0 );
+         QVERIFY( models.isEmpty() );
+         QVERIFY( species.isEmpty() );
       }
 
       void a_model_is_kept_as_loaded()
