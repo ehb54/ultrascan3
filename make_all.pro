@@ -24,6 +24,7 @@ gmp_signing.depends = utils
 gmp_signing.file = gmp_signing/libus_gmp_signing.pro
 gmp_signing.makefile = Makefile
 
+
 ## define subdir target doc: the Qt help manual. Its Makefile is generated
 ## as Makefile.qmake because doc/manual/Makefile is hand-written.
 SUBDIRS += doc
