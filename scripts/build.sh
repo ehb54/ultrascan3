@@ -1109,7 +1109,7 @@ fi
 # macOS PKG INSTALLER (--pkg on macOS)
 # Runs the package_macos_pkg CMake target which:
 #   1. Calls deploy_macos to stage the app tree via macdeployqt
-#   2. Builds pkgroot with the staged app + LaunchDaemon plist
+#   2. Builds pkgroot with the staged app and uninstaller
 #   3. Runs pkgbuild to create the component package
 #   4. Runs productbuild to create the final installer with UI screens
 # Output: build/<preset>/UltraScan3-<version>-macOS.pkg
@@ -1200,8 +1200,7 @@ if [ "$BUILD_PKG" = true ] && [ "$PLATFORM" = "macOS" ]; then
     echo "  sudo installer -pkg <path>.pkg -target /"
     echo ""
     echo "To verify after install:"
-    echo "  sudo launchctl list | grep ultrascan_sysctl"
-    echo "  sysctl kern.sysv.shmmax kern.sysv.shmall"
+    echo "  pkgutil --pkg-info com.aucsolutions.ultrascan3"
     echo ""
   fi
 fi
