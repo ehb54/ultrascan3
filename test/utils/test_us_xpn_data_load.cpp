@@ -719,6 +719,30 @@ class XpnExportLoadedAucTest : public Us3FileTestBase
          bool tmstampOK = false;
          return automated ? xpn.export_auc_auto( data, tmstampOK ) : xpn.export_auc( data );
       }
+
+      // Every .auc file of the run folder, sorted by name, as the viewer loads them.
+      bool loadRunFolder( US_XpnData& loaded )
+      {
+         QStringList paths;
+         data.clear();
+         for ( const QString& file : QDir( runDir() ).entryList( { "*.auc" }, QDir::Files, QDir::Name ) )
+         {
+            US_DataIO::RawData raw;
+            if ( US_DataIO::readRawData( runDir() + file, raw ) != US_DataIO::OK )
+            {
+               return false;
+            }
+            data << raw;
+            paths << runDir() + file;
+         }
+         return loaded.load_auc( data, paths );
+      }
+
+      QString descriptionIn( const QString& file )
+      {
+         US_DataIO::RawData raw;
+         return US_DataIO::readRawData( runDir() + file, raw ) == US_DataIO::OK ? raw.description : QString( "unreadable" );
+      }
 };
 
 TEST_F( XpnExportLoadedAucTest, WritesTheTripleAndATimeStateFromTheScans )
@@ -1129,6 +1153,144 @@ TEST_F( XpnExportLoadedAucTest, BuiltDatasetsWithTheSameTripleAreNotWritten )
          EXPECT_TRUE( errors[1].startsWith( "xpn-run.RI.1.A.280.auc: " ) ) << qPrintable( errors[1] );
          EXPECT_EQ( QDir( runDir() ).entryList( { "*.auc" }, QDir::Files ), QStringList( "xpn-run.RI.2.B.260.auc" ) );
       }
+   }
+}
+
+// A file whose data type differs from the type in its name is exported under
+// another name, which leaves its own name to a copy without a triple.
+TEST_F( XpnExportLoadedAucTest, ALoadedFileExportedUnderAnotherNameIsNotReplacedByACopy )
+{
+   const QString original = "xpn-run.RI.1.A.280.auc";
+   const QString copy     = "xpn-run.RI.1.A.280 copy.auc";
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      QDir( runDir() ).removeRecursively();
+      ASSERT_TRUE( QDir().mkpath( runDir() ) );
+      US_DataIO::RawData fringes = aucData( 1, 'A', 280.0, 3, "fringes" );
+      memcpy( fringes.type, "IP", 2 );
+      ASSERT_EQ( writeAuc( runDir() + original, fringes ), US_DataIO::OK );
+      ASSERT_EQ( writeAuc( runDir() + copy, aucData( 1, 'A', 280.0, 2, "backup" ) ), US_DataIO::OK );
+      US_XpnData loaded;
+      ASSERT_TRUE( loadRunFolder( loaded ) );
+      bool tmstampOK = false;
+
+      // The .auc file under the name of its own type and the two time state files
+      EXPECT_EQ( automated ? loaded.export_auc_auto( data, tmstampOK ) : loaded.export_auc( data ), 3 );
+
+      const QStringList errors = loaded.export_errors();
+      ASSERT_EQ( errors.size(), 1 );
+      EXPECT_TRUE( errors[0].startsWith( original + ": " + copy + " " ) ) << qPrintable( errors[0] );
+      EXPECT_TRUE( errors[0].endsWith( "the loaded file " + original ) ) << qPrintable( errors[0] );
+      EXPECT_EQ( descriptionIn( original ), QString( "fringes" ) );
+      EXPECT_EQ( descriptionIn( copy ), QString( "backup" ) );
+      EXPECT_EQ( descriptionIn( "xpn-run.IP.1.A.280.auc" ), QString( "fringes" ) );
+   }
+}
+
+// Each of two files holds the data type the other is named after.
+TEST_F( XpnExportLoadedAucTest, LoadedFilesNamedAfterEachOthersDataTypeAreNotSwapped )
+{
+   const QStringList files{ "xpn-run.IP.1.A.280.auc", "xpn-run.RI.1.A.280.auc" };
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      QDir( runDir() ).removeRecursively();
+      ASSERT_TRUE( QDir().mkpath( runDir() ) );
+      US_DataIO::RawData fringes = aucData( 1, 'A', 280.0, 1, "fringes" );
+      memcpy( fringes.type, "IP", 2 );
+      ASSERT_EQ( writeAuc( runDir() + files[0], aucData( 1, 'A', 280.0, 1, "intensity" ) ), US_DataIO::OK );
+      ASSERT_EQ( writeAuc( runDir() + files[1], fringes ), US_DataIO::OK );
+      US_XpnData loaded;
+      ASSERT_TRUE( loadRunFolder( loaded ) );
+      bool tmstampOK = false;
+
+      EXPECT_EQ( automated ? loaded.export_auc_auto( data, tmstampOK ) : loaded.export_auc( data ), 0 );
+
+      const QStringList errors = loaded.export_errors();
+      ASSERT_EQ( errors.size(), 2 );
+      EXPECT_TRUE( errors[0].startsWith( files[1] + ": " + files[0] + " " ) ) << qPrintable( errors[0] );
+      EXPECT_TRUE( errors[1].startsWith( files[0] + ": " + files[1] + " " ) ) << qPrintable( errors[1] );
+      EXPECT_EQ( descriptionIn( files[0] ), QString( "intensity" ) );
+      EXPECT_EQ( descriptionIn( files[1] ), QString( "fringes" ) );
+   }
+}
+
+// A lowercase channel in the data gives a name that is the same file as the
+// original's where the file system does not tell case apart.
+TEST_F( XpnExportLoadedAucTest, ANameDifferingOnlyInCaseFromALoadedFileIsRefused )
+{
+   const QString original = "xpn-run.RI.1.A.280.auc";
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      QDir( runDir() ).removeRecursively();
+      ASSERT_TRUE( QDir().mkpath( runDir() ) );
+      ASSERT_EQ( writeAuc( runDir() + original, aucData( 1, 'A', 280.0, 3, "original" ) ), US_DataIO::OK );
+      ASSERT_EQ( writeAuc( runDir() + "zzz.auc", aucData( 1, 'a', 280.0, 2, "lowercase" ) ), US_DataIO::OK );
+      US_XpnData loaded;
+      ASSERT_TRUE( loadRunFolder( loaded ) );
+      bool tmstampOK = false;
+
+      EXPECT_EQ( automated ? loaded.export_auc_auto( data, tmstampOK ) : loaded.export_auc( data ), 3 );
+
+      const QStringList errors = loaded.export_errors();
+      ASSERT_EQ( errors.size(), 1 );
+      EXPECT_TRUE( errors[0].startsWith( "xpn-run.RI.1.a.280.auc: zzz.auc " ) ) << qPrintable( errors[0] );
+      EXPECT_TRUE( errors[0].endsWith( "the loaded file " + original ) ) << qPrintable( errors[0] );
+      EXPECT_EQ( descriptionIn( original ), QString( "original" ) );
+      EXPECT_EQ( QDir( runDir() ).entryList( { "*.auc" }, QDir::Files, QDir::Name ), QStringList( { original, "zzz.auc" } ) );
+   }
+}
+
+// On every platform, so that the files of a run folder can be copied to any.
+TEST_F( XpnExportLoadedAucTest, BuiltDatasetsWhoseNamesDifferOnlyInCaseAreNotWritten )
+{
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      QDir( runDir() ).removeRecursively();
+      US_XpnData built;
+      built.set_run_values( "xpn-run", "RI" );
+      data.clear();
+      data << aucData( 1, 'A', 280.0, 1, "upper" ) << aucData( 1, 'a', 280.0, 1, "lower" ) << aucData( 2, 'B', 260.0, 1, "third" );
+      bool tmstampOK = false;
+
+      automated ? built.export_auc_auto( data, tmstampOK ) : built.export_auc( data );
+
+      const QStringList errors = built.export_errors();
+      ASSERT_EQ( errors.size(), 2 );
+      EXPECT_TRUE( errors[0].startsWith( "xpn-run.RI.1.A.280.auc: " ) && errors[0].contains( "upper and lower case" ) )
+         << qPrintable( errors[0] );
+      EXPECT_TRUE( errors[1].startsWith( "xpn-run.RI.1.a.280.auc: " ) && errors[1].contains( "upper and lower case" ) )
+         << qPrintable( errors[1] );
+      EXPECT_EQ( QDir( runDir() ).entryList( { "*.auc" }, QDir::Files ), QStringList( "xpn-run.RI.2.B.260.auc" ) );
+   }
+}
+
+// Two such files can be in one folder only where the file system tells case apart.
+TEST_F( XpnExportLoadedAucTest, LoadedFilesWhoseNamesDifferOnlyInCaseAreNotWritten )
+{
+   const QString loaded = caseWorkRoot() + "/source/xpn-run/";
+   data << aucData( 1, 'A', 280.0, 1, "first" ) << aucData( 1, 'A', 280.0, 1, "second" ) << aucData( 2, 'B', 260.0, 1, "third" );
+   ASSERT_TRUE( xpn.load_auc(
+      data, { loaded + "XPN-RUN.RI.1.A.280.AUC", loaded + "xpn-run.RI.1.A.280.auc", loaded + "xpn-run.RI.2.B.260.auc" } ) );
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      QDir( runDir() ).removeRecursively();
+
+      exportWith( automated );
+
+      const QStringList errors = xpn.export_errors();
+      ASSERT_EQ( errors.size(), 2 );
+      EXPECT_TRUE( errors[0].startsWith( "xpn-run.RI.1.A.280.auc: XPN-RUN.RI.1.A.280.AUC " ) ) << qPrintable( errors[0] );
+      EXPECT_TRUE( errors[0].contains( "the loaded file xpn-run.RI.1.A.280.auc has the same name in another case" ) )
+         << qPrintable( errors[0] );
+      EXPECT_TRUE( errors[1].contains( "the loaded file XPN-RUN.RI.1.A.280.AUC has the same name in another case" ) )
+         << qPrintable( errors[1] );
+      EXPECT_EQ( QDir( runDir() ).entryList( { "*.auc" }, QDir::Files ), QStringList( "xpn-run.RI.2.B.260.auc" ) );
    }
 }
 

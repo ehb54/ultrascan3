@@ -2551,42 +2551,66 @@ QStringList US_XpnData::export_names( const QVector<US_DataIO::RawData>& allData
    return names;
 }
 
-// Say why each dataset that shares its export file name is not written
+// Say why each dataset that may not have its export file name is not written
 QStringList US_XpnData::export_refusals( const QStringList& names ) const
 {
-   // Loaded data own the name of the file they were loaded from
-   const bool          loaded     = ( trnodes.count() != names.count() && fnames.count() == names.count() );
-   const QString       loaded_run = cur_dir.section( "/", -2, -2 ).simplified();
-   QHash<QString, int> users;
-   QHash<QString, int> owners;
-   QVector<bool>       owns( names.count(), false );
+   // A dataset is written when it alone was loaded from the file of its
+   // export name or, when no dataset was, when it alone has that name.
+   // Names are compared without regard to case, as some file systems do.
+   const bool                  loaded     = ( trnodes.count() != names.count() && fnames.count() == names.count() );
+   const QString               loaded_run = cur_dir.section( "/", -2, -2 ).simplified();
+   QStringList                 keys;    // Each export name as a file of the loaded run
+   QHash<QString, int>         users;   // Datasets that have an export name
+   QHash<QString, int>         spelled; // Datasets that have it in the same case
+   QHash<QString, QStringList> sources; // Loaded files of a name
 
    for ( int ii = 0; ii < names.count(); ii++ )
    {
-      users[names[ii]]++;
-      owns[ii] = loaded && fnames[ii] == loaded_run + names[ii].mid( runID.length() );
-      if ( owns[ii] )
+      keys << ( loaded_run + names[ii].mid( runID.length() ) ).toCaseFolded();
+      users[keys[ii]]++;
+      spelled[names[ii]]++;
+      if ( loaded )
       {
-         owners[names[ii]]++;
+         sources[fnames[ii].toCaseFolded()] << fnames[ii];
       }
    }
 
    QStringList refusals;
    for ( int ii = 0; ii < names.count(); ii++ )
    {
-      const QString& name = names[ii];
-      QString        refusal;
-      if ( users[name] > 1 && !loaded )
+      const QString&    name   = names[ii];
+      const QStringList source = sources.value( keys[ii] );
+      const bool        owns   = loaded && fnames[ii].toCaseFolded() == keys[ii];
+      QString           refusal;
+      if ( source.isEmpty() && users[keys[ii]] > 1 )
       {
-         refusal = tr( "%1: more than one dataset has this file name" ).arg( name );
+         const bool by_case = spelled[name] < users[keys[ii]];
+         if ( !loaded )
+         {
+            refusal =
+               by_case
+                  ? tr( "%1: more than one dataset has this file name when upper and lower case are taken as the same" ).arg( name )
+                  : tr( "%1: more than one dataset has this file name" ).arg( name );
+         }
+         else
+         {
+            refusal = by_case
+                         ? tr( "%1: %2 was not written, because more than one dataset has this file name "
+                               "when upper and lower case are taken as the same" )
+                              .arg( name, fnames[ii] )
+                         : tr( "%1: %2 was not written, because more than one dataset has this file name" ).arg( name, fnames[ii] );
+         }
       }
-      else if ( users[name] > 1 && owners[name] != 1 )
+      else if ( !source.isEmpty() && !owns )
       {
-         refusal = tr( "%1: %2 was not written, because more than one dataset has this file name" ).arg( name, fnames[ii] );
+         refusal =
+            tr( "%1: %2 was not written, because this name belongs to the loaded file %3" ).arg( name, fnames[ii], source[0] );
       }
-      else if ( users[name] > 1 && !owns[ii] )
+      else if ( source.count() > 1 )
       {
-         refusal = tr( "%1: %2 was not written, because this is the name of another loaded file" ).arg( name, fnames[ii] );
+         const QString other = source[source[0] == fnames[ii] ? 1 : 0];
+         refusal             = tr( "%1: %2 was not written, because the loaded file %3 has the same name in another case" )
+                      .arg( name, fnames[ii], other );
       }
       refusals << refusal;
    }
