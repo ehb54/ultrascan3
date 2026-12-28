@@ -297,6 +297,26 @@ TEST_F( US_GmpReportArchiveTest, PackedRunDirectoryUnpacksToTheSameFiles )
    }
    EXPECT_FALSE( QFile::exists( packed + ".partial" ) );
 }
+TEST_F( US_GmpReportArchiveTest, ReportNamesAndContentsSurviveRepacking )
+{
+   const QString name = QString::fromUtf8( "rôle-Δ.pdf" );
+   ASSERT_TRUE( QDir( out() ).mkpath( "Run" ) );
+   QFile f( out() + "/Run/" + name );
+   ASSERT_TRUE( f.open( QIODevice::WriteOnly ) );
+   const QByteArray bytes( "%PDF-1.4\nexample" );
+   ASSERT_EQ( f.write( bytes ), bytes.size() );
+   f.close();
+   const QString packed = work.filePath( "run.tar" );
+   QString       error, pdf;
+   ASSERT_TRUE( US_GmpReportArchive::pack( out(), "Run", packed, error ) ) << error.toStdString();
+   QTemporaryDir dest;
+   ASSERT_TRUE( dest.isValid() );
+   QStringList members;
+   ASSERT_EQ( US_GmpReportArchive::unpack( packed, "Run", dest.path(), members, error ), Status::Ok ) << error.toStdString();
+   ASSERT_EQ( US_GmpReportArchive::primaryPdf( dest.path(), members, "Run", name, pdf, error ), Status::Ok ) << error.toStdString();
+   EXPECT_EQ( contents( pdf ), bytes );
+}
+
 TEST_F( US_GmpReportArchiveTest, ArchivesThatCannotBeReadSayWhy )
 {
    QStringList   members;
@@ -315,13 +335,16 @@ TEST_F( US_GmpReportArchiveTest, ArchivesThatCannotBeReadSayWhy )
       const QString tar = work.filePath( "short.tar" );
       QFile         f( tar );
       ASSERT_TRUE( f.open( QIODevice::WriteOnly ) );
-      f.write( whole.left( size ) );
+      ASSERT_EQ( f.write( whole.left( size ) ), size );
       f.close();
       error.clear();
       EXPECT_FALSE( US_GmpReportArchive::list( tar, members, error ) ) << size;
       EXPECT_TRUE( error.startsWith( "cannot read the report archive: " ) ) << size << error.toStdString();
       error.clear();
-      EXPECT_EQ( unpackOnly( tar, "GMP-Run-Alpha", error ), Status::Invalid ) << size;
+      QTemporaryDir dest;
+      ASSERT_TRUE( dest.isValid() );
+      EXPECT_EQ( US_GmpReportArchive::unpack( tar, "GMP-Run-Alpha", dest.path(), members, error ), Status::Invalid ) << size;
+      EXPECT_TRUE( QDir( dest.path() ).isEmpty() ) << size;
       EXPECT_TRUE( error.startsWith( "cannot read the report archive: " ) ) << size << error.toStdString();
    }
 
@@ -454,6 +477,21 @@ TEST_F( US_GmpReportArchiveTest, PackingReplacesAnArchiveAndLeavesNoPartialFile 
 }
 
 #ifdef Q_OS_UNIX
+TEST_F( US_GmpReportArchiveTest, ALinkSubstitutedAfterExtractionCannotBeSigned )
+{
+   QStringList members;
+   QString     pdf, error;
+   ASSERT_EQ( US_GmpReportArchive::unpack( kFixtures + "/standard.tar", "GMP-Run-Alpha", out(), members, error ), Status::Ok );
+   ASSERT_EQ( US_GmpReportArchive::primaryPdf( out(), members, "GMP-Run-Alpha", "report_alpha.pdf", pdf, error ), Status::Ok );
+   const QString moved = work.filePath( "elsewhere.pdf" );
+   ASSERT_TRUE( QFile::rename( pdf, moved ) );
+   ASSERT_TRUE( QFile::link( moved, pdf ) );
+   pdf.clear();
+   EXPECT_EQ( US_GmpReportArchive::primaryPdf( out(), members, "GMP-Run-Alpha", "report_alpha.pdf", pdf, error ), Status::Invalid );
+   EXPECT_TRUE( pdf.isEmpty() );
+   EXPECT_EQ( error, QString( "report archive member GMP-Run-Alpha/report_alpha.pdf is not a regular file" ) );
+}
+
 TEST_F( US_GmpReportArchiveTest, OnlyReadableRegularFilesArePacked )
 {
    ASSERT_TRUE( QDir( out() ).mkpath( "Run" ) );

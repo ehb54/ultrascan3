@@ -21,6 +21,13 @@ using WriteArchive = std::unique_ptr< struct archive, int ( * )( struct archive*
 
 ReadArchive openTar( const QString& path, QString& error )
 {
+   // Reports are uncompressed tar files. Older readers can treat a partial
+   // final header as EOF and return success after extracting earlier entries.
+   if ( QFileInfo( path ).size() % 512 != 0 )
+   {
+      error = "cannot read the report archive: incomplete tar block";
+      return ReadArchive( nullptr, archive_read_free );
+   }
    ReadArchive a( archive_read_new(), archive_read_free );
    archive_read_support_format_tar( a.get() );
    if ( archive_read_open_filename( a.get(), QFile::encodeName( path ).constData(), 64 * 1024 ) != ARCHIVE_OK )
@@ -334,7 +341,9 @@ bool US_GmpReportArchive::pack( const QString& dir, const QString& runDirectory,
       }
       archive_entry_clear( entry.get() );
       const QByteArray utf8 = ( info.isDir() ? name + '/' : name ).toUtf8();
-      archive_entry_set_pathname_utf8( entry.get(), utf8.constData() );
+      // GNU tar writes raw pathname bytes. The UTF-8-only setter can leave
+      // the native pathname empty with older libarchive writers.
+      archive_entry_copy_pathname( entry.get(), utf8.constData() );
       archive_entry_set_filetype( entry.get(), info.isDir() ? AE_IFDIR : AE_IFREG );
       archive_entry_set_perm( entry.get(), info.isDir() ? 0755 : 0644 );
       archive_entry_set_mtime( entry.get(), info.lastModified().toSecsSinceEpoch(), 0 );
