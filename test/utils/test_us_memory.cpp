@@ -35,12 +35,10 @@ long int diff = std::abs(rss2 - rss1);
 EXPECT_LT(diff, 10L * 1024L) << "Consecutive RSS calls should be similar";
 }
 
-// A block the test has written and still holds is resident, whatever the
-// allocator reused, so rss_now() in kilobytes cannot be far below its size.
+// rss_now() in kilobytes covers a written block that is still held.
 TEST_F( TestUSMemoryUnit, RssNowCountsATouchedBlockThatIsStillHeld )
 {
-   // The pointer and the sink are volatile so that an optimizing build keeps
-   // the allocation and the writes.
+   // The block's bytes and the sink are volatile so an optimizing build keeps the writes.
    const size_t   allocation_size = 64 * 1024 * 1024;
    volatile char* memory_block    = new char[allocation_size];
    for ( size_t i = 0; i < allocation_size; i += 1024 )
@@ -57,9 +55,12 @@ TEST_F( TestUSMemoryUnit, RssNowCountsATouchedBlockThatIsStillHeld )
 
    delete[] memory_block;
 
-   EXPECT_EQ( sink, 64L * 1024L );
+   const long written = sink;
+   EXPECT_EQ( written, 64L * 1024L );
    // Half the block allows for pages the system has already moved out.
    EXPECT_GE( rss_held, 32L * 1024L ) << "64 MB are held and written";
+   // 4000000 kB is above any test process and below the 64 MB block counted in bytes (67108864).
+   EXPECT_LT( rss_held, 4000000L ) << "rss_now() is in kilobytes";
 }
 
 // ============================================================================
