@@ -66,6 +66,13 @@ TEST( US_GmpAssignmentTest, MultipleRolesAreFoundByPersonID )
    EXPECT_TRUE( US_GmpAssignment::multipleRoles( { { kOp1 }, { kRev3 }, { kApp2 } } ).isEmpty() );
 }
 
+TEST( US_GmpAssignmentTest, ConflictingPeopleAreReportedOnceInNumericOrder )
+{
+   const auto conflicts =
+      US_GmpAssignment::multipleRoles( { { kRev3, kOp7, kOp1 }, { kRev3, kOp7, kApp2 }, { kOp1, kRev3, kApp2 } } );
+   EXPECT_EQ( conflicts, ( QList<int>{ 1, 7, 102, 103 } ) );
+}
+
 TEST( US_GmpAssignmentTest, ChangeCommentNamesOnlyChangedRoles )
 {
    const QString c =

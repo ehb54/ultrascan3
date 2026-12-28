@@ -239,6 +239,30 @@ TEST( US_GmpAssignRequestTest, ReadsRolesAsIdsOrNull )
    EXPECT_NE( same.requestSha256(), r.requestSha256() );
 }
 
+TEST( US_GmpAssignRequestTest, RejectsInvalidConfirmationWithoutReplacingTheLastRequest )
+{
+   US_GmpAssignRequest request;
+   QString             error;
+   ASSERT_TRUE( parseAssign( goodAssign(), request, error ) );
+   const auto original = request.canonicalJson();
+
+   auto       input      = goodAssign();
+   input["autoflow_id"]  = 999;
+   input["confirmed_at"] = 123;
+   EXPECT_FALSE( parseAssign( input, request, error ) );
+   EXPECT_EQ( error, QString( "confirmed_at is not a string" ) );
+   EXPECT_EQ( request.canonicalJson(), original );
+
+   for ( const char* time : { "2026-02-29T10:00:00Z", "2026-11-30T10:00:00+00:00" } )
+   {
+      input["confirmed_at"] = QString( time );
+      error.clear();
+      EXPECT_FALSE( parseAssign( input, request, error ) ) << time;
+      EXPECT_TRUE( error.startsWith( "confirmed_at" ) );
+      EXPECT_EQ( request.canonicalJson(), original );
+   }
+}
+
 TEST( US_GmpAssignRequestTest, RefusesAnythingElse )
 {
    const QList<QPair<QString, QJsonValue>> bad = {

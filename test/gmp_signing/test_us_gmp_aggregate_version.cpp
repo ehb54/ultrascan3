@@ -97,7 +97,11 @@ TEST( US_GmpAggregateVersion, RefusesValuesThatAreNotUnsignedIntegers )
    QString    error;
    for ( const char* bad : { "-1", "01", "1.5", "", " 1" } )
    {
+      error.clear();
+      bytes = "previous";
       EXPECT_FALSE( US_GmpAggregateVersion::bytes( "x", { { "t", { { QString( bad ) } } } }, bytes, error ) ) << bad;
+      EXPECT_EQ( error, QString( "t: not an unsigned integer: %1" ).arg( bad ) );
+      EXPECT_EQ( bytes, QByteArray( "previous" ) );
    }
    EXPECT_TRUE( US_GmpAggregateVersion::bytes( "x", { { "t", { { QString(), "0" } } } }, bytes, error ) );
 }

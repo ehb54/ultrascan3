@@ -213,6 +213,33 @@ TEST( US_DbUnitOfWork, NoPersonIsRecordedAsNoneNotZero )
       << c.sent[insert].toStdString();
 }
 
+TEST( US_DbUnitOfWork, ClientAttributionKeepsExactlyTheFirst64Characters )
+{
+   ScriptedConnection c;
+   auto               op = operation();
+   const QString      name( 64, 'X' );
+   op.client = name + "suffix";
+   US_DbUnitOfWork w( c.db, op );
+   ASSERT_TRUE( w.begin() );
+   ASSERT_FALSE( c.sent.isEmpty() );
+   EXPECT_TRUE( c.sent.first().contains( "@US3_CLIENT = '" + name + "'" ) );
+}
+
+TEST( US_DbUnitOfWork, ARefusedLockClearsThePreviousReportRows )
+{
+   ScriptedConnection c;
+   US_DbUnitOfWork    w( c.db, operation() );
+   ASSERT_TRUE( w.begin() );
+   const QString            query = "SELECT ID, status FROM report_a FOR UPDATE";
+   const QList<QStringList> expected{ { "7", "signed" }, { "8", "pending" } };
+   c.rowsFor[query] = expected;
+   QList<QStringList> rows;
+   ASSERT_TRUE( w.lock( US_DbUnitOfWork::Lock::Report, query, 2, rows ) );
+   ASSERT_EQ( rows, expected );
+   ASSERT_FALSE( w.lock( US_DbUnitOfWork::Lock::Run, "SELECT ID FROM autoflow FOR UPDATE", 1, rows ) );
+   EXPECT_TRUE( rows.isEmpty() );
+}
+
 TEST( US_DbUnitOfWork, LocksAreTakenInTheGlobalOrderOnly )
 {
    ScriptedConnection c;

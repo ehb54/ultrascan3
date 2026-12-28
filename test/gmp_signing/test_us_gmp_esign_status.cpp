@@ -37,6 +37,8 @@ TEST( US_GmpEsignStatus, FirstListedPersonIsEligibleAndTheOthersWait )
    EXPECT_EQ( s.eligibility( 103 ), US_GmpEligibility::WrongOrder );
    EXPECT_EQ( s.eligibility( 102 ), US_GmpEligibility::WrongOrder );
    EXPECT_EQ( s.eligibility( 105 ), US_GmpEligibility::NotListed );
+   EXPECT_TRUE( s.waitingFor( 1 ).isEmpty() );
+   EXPECT_EQ( s.waitingFor( 103 ), QStringList{ kOperator } );
    EXPECT_EQ( s.waitingFor( 102 ), QStringList() << kOperator << kReviewer );
    EXPECT_EQ( s.statusAll(), QString( "NO" ) );
 }
@@ -147,6 +149,16 @@ TEST( US_GmpEsignStatus, MalformedStateIsRefused )
       EXPECT_FALSE( US_GmpEsignStatus::parse( json, status, error ) ) << json.toStdString();
       EXPECT_FALSE( error.isEmpty() ) << json.toStdString();
    }
+}
+
+TEST( US_GmpEsignStatus, InvalidJsonAndWrongRecordTypeAreDistinguished )
+{
+   US_GmpEsignStatus status;
+   QString           error;
+   EXPECT_FALSE( US_GmpEsignStatus::parse( "{", status, error ) );
+   EXPECT_TRUE( error.startsWith( "eSignStatusJson is not JSON:" ) );
+   EXPECT_FALSE( US_GmpEsignStatus::parse( "[]", status, error ) );
+   EXPECT_EQ( error, QString( "eSignStatusJson is not an object" ) );
 }
 
 TEST( US_GmpEsignStatus, MissingListsAreEmpty )

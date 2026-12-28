@@ -145,6 +145,16 @@ TEST_F( US_GmpReportArchiveTest, NamedPdfMissingIsReported )
 {
    QString pdf, error;
    EXPECT_EQ( select( kFixtures + "/missing.tar", "GMP-Run-Missing", "named.pdf", pdf, error ), Status::Missing );
+   EXPECT_EQ( error, QString( "the report archive has no member GMP-Run-Missing/named.pdf" ) );
+}
+
+TEST_F( US_GmpReportArchiveTest, AListedPdfMustStillBeARegularFileAtSelection )
+{
+   QString           pdf, error;
+   const QStringList members{ "Run/report.pdf" };
+   EXPECT_EQ( US_GmpReportArchive::primaryPdf( out(), members, "Run", "report.pdf", pdf, error ), Status::Invalid );
+   EXPECT_EQ( error, QString( "report archive member Run/report.pdf is not a regular file" ) );
+   EXPECT_TRUE( pdf.isEmpty() );
 }
 
 // The viewer refuses these PDFs; signing refuses the whole archive.

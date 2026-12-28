@@ -81,6 +81,17 @@ TEST( US_GmpRenderer, SignatureSheetIsTheDesktopsForOrdinaryText )
    EXPECT_EQ( US_GmpRenderer::signatureSheetHtml( status( kTwoSigned ), roles() ), expected );
 }
 
+TEST( US_GmpRenderer, AnUnsignedDecisionRemainsVisibleOnTheSignatureSheet )
+{
+   const auto record = status( R"({"signed":[{"103. Test, Level3":{"Decision":"NOT SIGNED","Comment":"Awaiting review"}}]})" );
+   const auto sheet  = US_GmpRenderer::signatureSheetHtml( record, roles() );
+   EXPECT_TRUE( sheet.contains( "NOT SIGNED" ) );
+   EXPECT_TRUE( sheet.contains( "Awaiting review" ) );
+   EXPECT_TRUE( sheet.contains( "Reviewer" ) );
+   EXPECT_FALSE( sheet.contains( ">Approve<" ) );
+   EXPECT_FALSE( sheet.contains( ">Reject<" ) );
+}
+
 TEST( US_GmpRenderer, FooterListsSignersInSigningOrder )
 {
    EXPECT_EQ( US_GmpRenderer::footerLines( status( kTwoSigned ), roles() ),

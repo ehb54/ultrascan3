@@ -416,6 +416,29 @@ TEST_F( US_GmpSigningOperationTest, ReportWithoutHtmlOrArchiveIsNotSignable )
    EXPECT_EQ( sign( 1, request() ).outcome, US_GmpOutcome::Completed );
 }
 
+TEST_F( US_GmpSigningOperationTest, InvalidReviewerListPreventsSigningWithAnOtherwiseValidStatus )
+{
+   auto&      record = store.db.esigns[kRun];
+   const auto prior  = record.status;
+   record.reviewers  = "{";
+   const auto reply  = sign( 1, request() );
+   EXPECT_EQ( reply.outcome, US_GmpOutcome::Failed );
+   EXPECT_EQ( reply.reason, QString( "esign_record_invalid" ) );
+   EXPECT_EQ( store.commits, 0 );
+   EXPECT_EQ( store.db.esigns[kRun].status, prior );
+   EXPECT_TRUE( store.db.operations.isEmpty() );
+}
+
+TEST_F( US_GmpSigningOperationTest, InvalidStatusPreventsSigningWithValidRoles )
+{
+   store.db.esigns[kRun].status = "[]";
+   const auto reply             = sign( 1, request() );
+   EXPECT_EQ( reply.outcome, US_GmpOutcome::Failed );
+   EXPECT_EQ( reply.reason, QString( "esign_record_invalid" ) );
+   EXPECT_EQ( store.commits, 0 );
+   EXPECT_TRUE( store.db.operations.isEmpty() );
+}
+
 TEST_F( US_GmpSigningOperationTest, UnsafeArchiveFails )
 {
    store.db.reports[kReport].data = contents( kFixtures + "/symlink.tar" );
