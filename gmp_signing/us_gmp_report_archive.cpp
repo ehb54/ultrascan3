@@ -10,14 +10,29 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSet>
+#include <QSaveFile>
+#include <cerrno>
 
 #include <algorithm>
 #include <memory>
 
 namespace
 {
-using ReadArchive  = std::unique_ptr< struct archive, int ( * )( struct archive* ) >;
-using WriteArchive = std::unique_ptr< struct archive, int ( * )( struct archive* ) >;
+using ReadArchive  = std::unique_ptr<struct archive, int ( * )( struct archive* )>;
+using WriteArchive = std::unique_ptr<struct archive, int ( * )( struct archive* )>;
+
+// Some libarchive versions lose a short write during the final flush.
+// QSaveFile also checks pending writes at commit and preserves the old file.
+la_ssize_t writeBlock( struct archive* writer, void* context, const void* data, size_t size )
+{
+   auto& file = *static_cast<QSaveFile*>( context );
+   if ( file.write( static_cast<const char*>( data ), qint64( size ) ) != qint64( size ) )
+   {
+      archive_set_error( writer, EIO, "cannot write archive block" );
+      return -1;
+   }
+   return la_ssize_t( size );
+}
 
 ReadArchive openTar( const QString& path, QString& error )
 {
@@ -319,24 +334,29 @@ bool US_GmpReportArchive::pack( const QString& dir, const QString& runDirectory,
    }
    std::sort( names.begin() + 1, names.end() );
 
+   QSaveFile destination( archivePath );
+   if ( !destination.open( QIODevice::WriteOnly ) )
+   {
+      error = QFileInfo( archivePath ).isDir() ? "cannot write " + archivePath
+                                               : "cannot write the report archive: " + destination.errorString();
+      return false;
+   }
    WriteArchive a( archive_write_new(), archive_write_free );
    archive_write_set_format_gnutar( a.get() );
    archive_write_add_filter_none( a.get() );
-   const QString partial = archivePath + ".partial";
-   if ( archive_write_open_filename( a.get(), QFile::encodeName( partial ).constData() ) != ARCHIVE_OK )
+   if ( archive_write_open( a.get(), &destination, nullptr, writeBlock, nullptr ) != ARCHIVE_OK )
    {
       error = QString( "cannot write the report archive: " ) + archive_error_string( a.get() );
       return false;
    }
 
-   std::unique_ptr< struct archive_entry, void ( * )( struct archive_entry* ) > entry( archive_entry_new(), archive_entry_free );
+   std::unique_ptr<struct archive_entry, void ( * )( struct archive_entry* )> entry( archive_entry_new(), archive_entry_free );
    for ( const QString& name : names )
    {
       const QFileInfo info( base.filePath( name ) );
       if ( info.isSymLink() || ( !info.isDir() && !info.isFile() ) )
       {
          error = "cannot pack " + name + ": not a regular file or directory";
-         QFile::remove( partial );
          return false;
       }
       archive_entry_clear( entry.get() );
@@ -351,7 +371,6 @@ bool US_GmpReportArchive::pack( const QString& dir, const QString& runDirectory,
       if ( archive_write_header( a.get(), entry.get() ) != ARCHIVE_OK )
       {
          error = QString( "cannot write the report archive: " ) + archive_error_string( a.get() );
-         QFile::remove( partial );
          return false;
       }
       if ( info.isFile() )
@@ -360,7 +379,6 @@ bool US_GmpReportArchive::pack( const QString& dir, const QString& runDirectory,
          if ( !in.open( QIODevice::ReadOnly ) )
          {
             error = "cannot read " + info.filePath() + ": " + in.errorString();
-            QFile::remove( partial );
             return false;
          }
          const QByteArray bytes = in.readAll();
@@ -368,7 +386,6 @@ bool US_GmpReportArchive::pack( const QString& dir, const QString& runDirectory,
               archive_write_data( a.get(), bytes.constData(), size_t( bytes.size() ) ) != la_ssize_t( bytes.size() ) )
          {
             error = "cannot pack " + info.filePath();
-            QFile::remove( partial );
             return false;
          }
       }
@@ -376,14 +393,11 @@ bool US_GmpReportArchive::pack( const QString& dir, const QString& runDirectory,
    if ( archive_write_close( a.get() ) != ARCHIVE_OK )
    {
       error = QString( "cannot write the report archive: " ) + archive_error_string( a.get() );
-      QFile::remove( partial );
       return false;
    }
-   QFile::remove( archivePath );
-   if ( !QFile::rename( partial, archivePath ) )
+   if ( !destination.commit() )
    {
-      error = "cannot write " + archivePath;
-      QFile::remove( partial );
+      error = "cannot write the report archive: " + destination.errorString();
       return false;
    }
    return true;

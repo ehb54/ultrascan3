@@ -439,6 +439,31 @@ TEST_F( US_GmpSigningOperationTest, InvalidStatusPreventsSigningWithValidRoles )
    EXPECT_TRUE( store.db.operations.isEmpty() );
 }
 
+TEST_F( US_GmpSigningOperationTest, FailedSignatureSheetDoesNotCommitOrReplaceTheReport )
+{
+   QTemporaryDir original;
+   ASSERT_TRUE( original.isValid() );
+   const auto  run = store.db.reports[kReport].runName;
+   QStringList members;
+   QString     error;
+   ASSERT_EQ( US_GmpReportArchive::unpack( kFixtures + "/standard.tar", run, original.path(), members, error ),
+              US_GmpReportArchive::Status::Ok );
+   // A directory where the sheet should go makes publication fail even as root.
+   ASSERT_TRUE( QDir( original.path() ).mkpath( run + "/eSignatures.pdf" ) );
+   const QString archive = work.filePath( "blocked.tar" );
+   ASSERT_TRUE( US_GmpReportArchive::pack( original.path(), run, archive, error ) );
+   const auto bytes               = contents( archive );
+   store.db.reports[kReport].data = bytes;
+   const auto before              = store.db.esigns[kRun].status;
+   const auto reply               = sign( 1, request() );
+   EXPECT_EQ( reply.outcome, US_GmpOutcome::Failed );
+   EXPECT_EQ( reply.reason, QString( "render_failed" ) );
+   EXPECT_EQ( store.commits, 0 );
+   EXPECT_EQ( store.db.reports[kReport].data, bytes );
+   EXPECT_EQ( store.db.esigns[kRun].status, before );
+   expectUnchanged();
+}
+
 TEST_F( US_GmpSigningOperationTest, UnsafeArchiveFails )
 {
    store.db.reports[kReport].data = contents( kFixtures + "/symlink.tar" );

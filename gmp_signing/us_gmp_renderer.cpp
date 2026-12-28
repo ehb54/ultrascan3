@@ -12,6 +12,8 @@
 #include <QPainter>
 #include <QPrinter>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <QTemporaryFile>
 #include <QTextDocument>
 
 namespace
@@ -58,23 +60,46 @@ double mmToPixels( const QPrinter& printer, int mm )
    return mm * 0.039370147 * printer.resolution();
 }
 
-void setUpPrinter( QPrinter& printer, const QString& pdfPath )
+bool setUpPrinter( QPrinter& printer, QTemporaryFile& output, const QString& pdfPath, QString& error )
 {
-   printer.setOutputFormat( QPrinter::PdfFormat );
-   printer.setPageSize( QPageSize( QPageSize::Letter ) );
-   printer.setOutputFileName( pdfPath );
-   printer.setFullPage( true );
-}
-
-bool written( const QString& pdfPath, QString& error )
-{
-   QFile pdf( pdfPath );
-   if ( !pdf.open( QIODevice::ReadOnly ) || pdf.read( 5 ) != "%PDF-" )
+   if ( !output.open() )
    {
       error = "could not write " + pdfPath;
       return false;
    }
+   output.close();
+   printer.setOutputFormat( QPrinter::PdfFormat );
+   printer.setPageSize( QPageSize( QPageSize::Letter ) );
+   printer.setOutputFileName( output.fileName() );
+   printer.setFullPage( true );
    return true;
+}
+
+// QPrinter can report success after a short write. Check the fresh output
+// before replacing an existing PDF and check every write to its destination.
+bool publishPdf( const QString& rendered, const QString& pdfPath, QString& error )
+{
+   QFile     pdf( rendered );
+   QSaveFile destination( pdfPath );
+   if ( pdf.open( QIODevice::ReadOnly ) && pdf.read( 5 ) == "%PDF-" && pdf.seek( qMax<qint64>( 0, pdf.size() - 64 ) ) &&
+        pdf.readAll().trimmed().endsWith( "%%EOF" ) && pdf.seek( 0 ) && destination.open( QIODevice::WriteOnly ) )
+   {
+      while ( pdf.pos() < pdf.size() )
+      {
+         const QByteArray block = pdf.read( 64 * 1024 );
+         if ( block.isEmpty() || destination.write( block ) != block.size() )
+         {
+            error = "could not write " + pdfPath;
+            return false;
+         }
+      }
+      if ( destination.commit() )
+      {
+         return true;
+      }
+   }
+   error = "could not write " + pdfPath;
+   return false;
 }
 
 void paintPage( int pageNumber, int pageCount, QPainter* painter, QTextDocument* doc,
@@ -184,36 +209,47 @@ bool US_GmpRenderer::writeSignatureSheet( const QString& sheetHtml, const QStrin
    QTextDocument document;
    document.setHtml( sheetHtml );
 
-   QPrinter printer( QPrinter::PrinterResolution );
-   setUpPrinter( printer, pdfPath );
+   QPrinter       printer( QPrinter::PrinterResolution );
+   QTemporaryFile output( pdfPath + ".XXXXXX" );
+   if ( !setUpPrinter( printer, output, pdfPath, error ) )
+   {
+      return false;
+   }
    printer.setPageMargins( QMarginsF( 0, 0, 0, 0 ), QPageLayout::Millimeter );
    document.print( &printer );
-   return written( pdfPath, error );
+   return publishPdf( output.fileName(), pdfPath, error );
 }
 
 QString US_GmpRenderer::reportHtmlFor( const QString& storedHtml, const QString& runDir )
 {
-   QString                       report = storedHtml;
-   static const QRegularExpression image( "<img src=\"(.*)png\"" );
-   const QRegularExpressionMatch match = image.match( report );
-   if ( !match.hasMatch() )
+   // Only relocate PNG sources under the first plot's directory. That
+   // directory can also occur in the report text, links and other run names.
+   static const QRegularExpression image( R"img(<img src="([^"]+\.png)")img" );
+   auto                            matches = image.globalMatch( storedHtml );
+   if ( !matches.hasNext() )
    {
-      return report;
+      return storedHtml;
    }
-   // The directory part of the matched src, as the desktop takes it.
-   QString path = match.captured( 0 ).split( ".png\"" )[ 0 ];
-   path.replace( path.section( '/', -1 ), "" );
-   const QStringList afterSrc = path.split( "src=\"" );
-   if ( afterSrc.size() < 2 )
+   const QString first = matches.peekNext().captured( 1 );
+   const auto    slash = first.lastIndexOf( '/' );
+   if ( slash <= 0 )
    {
-      return report;
+      return storedHtml;
    }
-   QString old_path = afterSrc[ 1 ];
-   old_path.chop( 1 );
-   if ( !old_path.isEmpty() )
+   const QString                 prefix = first.left( slash + 1 );
+   QString                       report;
+   decltype( storedHtml.size() ) copied = 0;
+   while ( matches.hasNext() )
    {
-      report.replace( old_path, runDir );
+      const auto match = matches.next();
+      if ( match.captured( 1 ).startsWith( prefix ) )
+      {
+         report += storedHtml.mid( copied, match.capturedStart( 1 ) - copied );
+         report += runDir.toHtmlEscaped();
+         copied = match.capturedStart( 1 ) + slash;
+      }
    }
+   report += storedHtml.mid( copied );
    return report;
 }
 
@@ -227,8 +263,12 @@ QStringList US_GmpRenderer::footerLines( const US_GmpEsignStatus& status, const 
    return lines;
 }
 
-bool US_GmpRenderer::writeReport( const QString& reportHtml, const QString& sheetHtml, const US_GmpEsignStatus& status,
-                                  const US_GmpRoles& roles, const QString& pdfPath, QString& error )
+bool US_GmpRenderer::writeReport( const QString&           reportHtml,
+                                  const QString&           sheetHtml,
+                                  const US_GmpEsignStatus& status,
+                                  const US_GmpRoles&       roles,
+                                  const QString&           pdfPath,
+                                  QString&                 error )
 {
    QTextDocument textDocument;
    textDocument.setHtml( reportHtml + sheetHtml );
@@ -236,8 +276,12 @@ bool US_GmpRenderer::writeReport( const QString& reportHtml, const QString& shee
    font.setPointSize( 7 );
    textDocument.setDefaultFont( font );
 
-   QPrinter printer( QPrinter::PrinterResolution );
-   setUpPrinter( printer, pdfPath );
+   QPrinter       printer( QPrinter::PrinterResolution );
+   QTemporaryFile output( pdfPath + ".XXXXXX" );
+   if ( !setUpPrinter( printer, output, pdfPath, error ) )
+   {
+      return false;
+   }
 
    const QStringList footer      = footerLines( status, roles );
    const int         textMargins = 12; // in millimeters
@@ -250,7 +294,16 @@ bool US_GmpRenderer::writeReport( const QString& reportHtml, const QString& shee
    const QSizeF pageSize     = printer.pageLayout().paintRectPixels( printer.resolution() ).size();
    const double tm           = mmToPixels( printer, textMargins );
    const qreal  footerHeight = painter.fontMetrics().height();
-   const QRectF textRect( tm, tm, pageSize.width() - 2 * tm, pageSize.height() - 2 * tm - footerHeight );
+   // Keep the existing layout for a short footer. Reserve additional space
+   // before pagination when the signer lines would extend past the page.
+   const qreal  footerSpace  = qMax<qreal>( tm + footerHeight, footer.size() * footerHeight );
+   const QRectF textRect( tm, tm, pageSize.width() - 2 * tm, pageSize.height() - tm - footerSpace );
+   if ( textRect.height() < footerHeight )
+   {
+      painter.end();
+      error = "signature footer leaves no room for the report in " + pdfPath;
+      return false;
+   }
    textDocument.setPageSize( textRect.size() );
 
    const int pageCount = textDocument.pageCount();
@@ -269,7 +322,7 @@ bool US_GmpRenderer::writeReport( const QString& reportHtml, const QString& shee
       error = "could not finish " + pdfPath;
       return false;
    }
-   return written( pdfPath, error );
+   return publishPdf( output.fileName(), pdfPath, error );
 }
 
 int US_GmpRenderer::pageCount( const QString& pdfPath )

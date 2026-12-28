@@ -17,6 +17,11 @@
 #include <QTemporaryDir>
 #include <QTransform>
 
+#ifdef Q_OS_UNIX
+#include <csignal>
+#include <sys/resource.h>
+#endif
+
 namespace
 {
 const QString kOperators = R"(["1. Admin_UL4, Admin"])";
@@ -148,6 +153,18 @@ TEST( US_GmpRenderer, ImagePathsPointAtTheExtractedRun )
       QString( "<p>a</p><img src=\"/work/req/GMP-Run/plot_1A.png\" width=200><img src=\"/work/req/GMP-Run/plot_2B.png\">" ) );
 }
 
+TEST( US_GmpRenderer, RelocatingPlotsPreservesReportTextAndUnrelatedPaths )
+{
+   const QString context  = R"(<p>Source: /old/Run</p><a href="/old/Run/raw.auc">Data</a>)";
+   const QString others   = R"(<img src="/old/Run2/other.png"><img src="/other/name.png">)";
+   const QString images   = R"(<img src="/old/Run/a.png"><img src="/old/Run/sub/b.png">)";
+   const QString expected = R"(<img src="/work/Run/a.png"><img src="/work/Run/sub/b.png">)";
+   EXPECT_EQ( US_GmpRenderer::reportHtmlFor( context + images + others, "/work/Run" ), context + expected + others );
+   EXPECT_EQ( US_GmpRenderer::reportHtmlFor( images, "/work/A&B" ), QString( expected ).replace( "Run/", "A&amp;B/" ) );
+   EXPECT_EQ( US_GmpRenderer::reportHtmlFor( R"(<img src="/old/Run/a.png"><p>/old/Run/a.png</p>)", "/work/Run" ),
+              QString( R"(<img src="/work/Run/a.png"><p>/old/Run/a.png</p>)" ) );
+}
+
 // The desktop indexes the match's captures without checking for one and
 // crashes on a report without images.
 TEST( US_GmpRenderer, ReportWithoutImagesIsUnchanged )
@@ -196,6 +213,43 @@ TEST_F( US_GmpRendererPdf, ReportPagesFollowItsLength )
    ASSERT_TRUE( US_GmpRenderer::writeReport( longHtml, sheet, s, roles(), longPdf, error ) ) << error.toStdString();
    EXPECT_GT( US_GmpRenderer::pageCount( longPdf ), 3 );
 }
+
+#ifdef Q_OS_UNIX
+TEST_F( US_GmpRendererPdf, APartialPdfIsNotASuccessfulSignature )
+{
+   const auto    signers  = status( kTwoSigned );
+   const auto    assigned = roles();
+   const QString sheet    = US_GmpRenderer::signatureSheetHtml( signers, assigned );
+   for ( bool sheetOnly : { true, false } )
+   {
+      SCOPED_TRACE( sheetOnly );
+      const QString file = work.filePath( sheetOnly ? "sheet.pdf" : "report.pdf" );
+      QString       error;
+      QFile         previous( file );
+      ASSERT_TRUE( previous.open( QIODevice::WriteOnly ) );
+      const QByteArray original( "%PDF-previous\n%%EOF\n" );
+      ASSERT_EQ( previous.write( original ), original.size() );
+      previous.close();
+      struct rlimit saved;
+      ASSERT_EQ( getrlimit( RLIMIT_FSIZE, &saved ), 0 );
+      struct rlimit limit = saved;
+      limit.rlim_cur      = 512;
+      auto handler        = signal( SIGXFSZ, SIG_IGN );
+      ASSERT_NE( handler, SIG_ERR );
+      const int  limited  = setrlimit( RLIMIT_FSIZE, &limit );
+      const bool ok       = sheetOnly ? US_GmpRenderer::writeSignatureSheet( sheet, file, error )
+                                      : US_GmpRenderer::writeReport( "<p>Body</p>", sheet, signers, assigned, file, error );
+      const int  restored = setrlimit( RLIMIT_FSIZE, &saved );
+      signal( SIGXFSZ, handler );
+      ASSERT_EQ( limited, 0 );
+      ASSERT_EQ( restored, 0 );
+      EXPECT_FALSE( ok );
+      EXPECT_TRUE( error.contains( file ) ) << error.toStdString();
+      ASSERT_TRUE( previous.open( QIODevice::ReadOnly ) );
+      EXPECT_EQ( previous.readAll(), original );
+   }
+}
+#endif
 
 TEST_F( US_GmpRendererPdf, UnwritablePathFails )
 {
@@ -432,6 +486,41 @@ TEST_F( US_GmpRendererPdf, EveryReportPageHasItsTextInTheMarginsAndTheSignersBel
          EXPECT_EQ( labels[i][5] == labels[i][7], i + 1 == labels.size() );
          EXPECT_EQ( i > 0 && labels[i][5] == labels[i - 1][5], false );
       }
+   }
+}
+
+TEST_F( US_GmpRendererPdf, EverySignerAndPageNumberFitsOnThePage )
+{
+   QStringList signedEntries;
+   US_GmpRoles people;
+   for ( int i = 1; i <= 8; ++i )
+   {
+      const QString label = QString( "%1. Reviewer %1" ).arg( i );
+      people.reviewers << label;
+      signedEntries << QString( R"json({"%1":{"Decision":"Approve","timeDate":"11-29-2026 10:00:00 (UTC)"}})json" ).arg( label );
+   }
+   const auto    record = status( "{\"signed\":[" + signedEntries.join( "," ) + "]}" );
+   const QString pdf    = work.filePath( "review.pdf" );
+   QString       error;
+   ASSERT_TRUE( US_GmpRenderer::writeReport(
+      "<p>Analysis</p>", US_GmpRenderer::signatureSheetHtml( record, people ), record, people, pdf, error ) )
+      << error.toStdString();
+   const auto pages = pagesOf( pdf );
+   ASSERT_GE( pages.size(), 2 );
+   for ( const auto& page : pages )
+   {
+      int count = 0;
+      for ( const auto& run : page )
+      {
+         if ( !run.blue )
+         {
+            continue;
+         }
+         ++count;
+         EXPECT_TRUE( run.clip.contains( run.at ) );
+         EXPECT_LT( run.at.y(), 792 );
+      }
+      EXPECT_EQ( count, 9 );
    }
 }
 

@@ -17,6 +17,8 @@
 #include <QTemporaryDir>
 
 #ifdef Q_OS_UNIX
+#include <csignal>
+#include <sys/resource.h>
 #include <unistd.h>
 #endif
 
@@ -477,6 +479,65 @@ TEST_F( US_GmpReportArchiveTest, PackingReplacesAnArchiveAndLeavesNoPartialFile 
 }
 
 #ifdef Q_OS_UNIX
+#if GTEST_HAS_DEATH_TEST
+TEST_F( US_GmpReportArchiveTest, ShortWritesKeepTheLastCompleteArchive )
+{
+   ASSERT_TRUE( QDir( out() ).mkpath( "Run" ) );
+   const QString tar = work.filePath( "signed.tar" );
+   QFile         file( out() + "/Run/report.pdf" );
+   ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
+   ASSERT_EQ( file.write( "%PDF-previous" ), 13 );
+   file.close();
+   QString error;
+   ASSERT_TRUE( US_GmpReportArchive::pack( out(), "Run", tar, error ) );
+   const auto previous = contents( tar );
+   ASSERT_FALSE( previous.isEmpty() );
+   const auto files = QDir( work.path() ).entryList( QDir::Files | QDir::Hidden );
+
+   // Fail on the final flush of a short archive and during a larger member.
+   for ( int bytes : { 64, 65536 } )
+   {
+      SCOPED_TRACE( bytes );
+      ASSERT_TRUE( file.open( QIODevice::WriteOnly | QIODevice::Truncate ) );
+      ASSERT_EQ( file.write( QByteArray( bytes, 'x' ) ), bytes );
+      file.close();
+      ASSERT_EXIT(
+         {
+            struct rlimit limit;
+            if ( getrlimit( RLIMIT_FSIZE, &limit ) != 0 )
+            {
+               _exit( 2 );
+            }
+            limit.rlim_cur = 128;
+            if ( setrlimit( RLIMIT_FSIZE, &limit ) != 0 || signal( SIGXFSZ, SIG_IGN ) == SIG_ERR )
+            {
+               _exit( 3 );
+            }
+            error.clear();
+            if ( US_GmpReportArchive::pack( out(), "Run", tar, error ) )
+            {
+               _exit( 4 );
+            }
+            if ( !error.startsWith( "cannot write the report archive: " ) && error != "cannot pack " + file.fileName() )
+            {
+               _exit( 5 );
+            }
+            if ( contents( tar ) != previous )
+            {
+               _exit( 6 );
+            }
+            if ( QDir( work.path() ).entryList( QDir::Files | QDir::Hidden ) != files )
+            {
+               _exit( 7 );
+            }
+            _exit( 0 );
+         },
+         ::testing::ExitedWithCode( 0 ),
+         "" );
+   }
+}
+#endif
+
 TEST_F( US_GmpReportArchiveTest, ALinkSubstitutedAfterExtractionCannotBeSigned )
 {
    QStringList members;
