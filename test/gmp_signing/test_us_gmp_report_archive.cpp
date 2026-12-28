@@ -375,6 +375,24 @@ TEST_F( US_GmpReportArchiveTest, NamesTheDiskRefusesAreReported )
    }
 }
 
+TEST_F( US_GmpReportArchiveTest, AWholeBlockOfInvalidInputCannotSupplyReportMembers )
+{
+   const QString tar = work.filePath( "invalid.tar" );
+   QFile         file( tar );
+   ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
+   ASSERT_EQ( file.write( QByteArray( 1024, 'x' ) ), 1024 );
+   file.close();
+   QStringList members;
+   QString     error;
+   EXPECT_FALSE( US_GmpReportArchive::list( tar, members, error ) );
+   EXPECT_TRUE( error.startsWith( "cannot read the report archive: " ) );
+   error.clear();
+   EXPECT_EQ( US_GmpReportArchive::unpack( tar, "Run", out(), members, error ), Status::Invalid );
+   EXPECT_TRUE( error.startsWith( "cannot read the report archive: " ) );
+   EXPECT_TRUE( members.isEmpty() );
+   EXPECT_TRUE( QDir( out() ).isEmpty() );
+}
+
 TEST_F( US_GmpReportArchiveTest, HolesInAMemberAreZeros )
 {
    // Data at 8192 and nothing before or after it, in a member of 20000 bytes.
@@ -528,6 +546,50 @@ TEST_F( US_GmpReportArchiveTest, IncompleteExtractedReportsAreNotAccepted )
       ASSERT_EQ( US_GmpReportArchive::unpack( tar, "Run", retry.path(), members, error ), Status::Ok );
       EXPECT_EQ( contents( retry.filePath( "Run/report.pdf" ) ), data );
    }
+}
+
+TEST_F( US_GmpReportArchiveTest, HeaderWriteFailureDoesNotReplaceTheSignedArchive )
+{
+   ASSERT_TRUE( QDir( out() ).mkpath( "Run" ) );
+   // Enough empty members to flush multiple tar blocks during header writes.
+   for ( int i = 0; i < 100; ++i )
+   {
+      QFile file( out() + QString( "/Run/plot%1" ).arg( i ) );
+      ASSERT_TRUE( file.open( QIODevice::WriteOnly ) );
+   }
+   const QString tar = work.filePath( "signed.tar" );
+   QString       error;
+   ASSERT_TRUE( US_GmpReportArchive::pack( out(), "Run", tar, error ) );
+   const QByteArray previous = contents( tar );
+   ASSERT_GT( previous.size(), 51200 );
+   const auto files = QDir( work.path() ).entryList( QDir::Files | QDir::Hidden );
+   ASSERT_EXIT(
+      {
+         struct rlimit limit;
+         if ( getrlimit( RLIMIT_FSIZE, &limit ) != 0 )
+         {
+            _exit( 2 );
+         }
+         limit.rlim_cur = 128;
+         if ( setrlimit( RLIMIT_FSIZE, &limit ) != 0 || signal( SIGXFSZ, SIG_IGN ) == SIG_ERR )
+         {
+            _exit( 3 );
+         }
+         error.clear();
+         if ( US_GmpReportArchive::pack( out(), "Run", tar, error ) )
+         {
+            _exit( 4 );
+         }
+         if ( !error.startsWith( "cannot write the report archive: " ) )
+         {
+            _exit( 5 );
+         }
+         _exit( 0 );
+      },
+      ::testing::ExitedWithCode( 0 ),
+      "" );
+   EXPECT_EQ( contents( tar ), previous );
+   EXPECT_EQ( QDir( work.path() ).entryList( QDir::Files | QDir::Hidden ), files );
 }
 
 TEST_F( US_GmpReportArchiveTest, ShortWritesKeepTheLastCompleteArchive )

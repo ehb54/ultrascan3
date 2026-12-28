@@ -524,6 +524,112 @@ TEST_F( US_GmpRendererPdf, EverySignerAndPageNumberFitsOnThePage )
    }
 }
 
+TEST_F( US_GmpRendererPdf, FooterTextScalesWithTheApplicationFont )
+{
+   struct RestoreFont
+   {
+         QFont original = QGuiApplication::font();
+         ~RestoreFont()
+         {
+            QGuiApplication::setFont( original );
+         }
+   } restore;
+   const auto signedRecord = status( kTwoSigned );
+   // Check the printed point sizes at ordinary and enlarged display settings.
+   for ( int points : { 10, 26 } )
+   {
+      SCOPED_TRACE( points );
+      QFont font = restore.original;
+      font.setPointSize( points );
+      QGuiApplication::setFont( font );
+      QString    error;
+      const auto path = work.filePath( QString( "font-%1.pdf" ).arg( points ) );
+      ASSERT_TRUE( US_GmpRenderer::writeReport( "<p>Result</p>", "", signedRecord, roles(), path, error ) ) << error.toStdString();
+      const auto pages = pagesOf( path );
+      ASSERT_EQ( pages.size(), 1 );
+      int footerRuns = 0;
+      for ( const auto& run : pages.first() )
+      {
+         if ( run.blue )
+         {
+            ++footerRuns;
+            EXPECT_EQ( run.size, points * 4 / 5 );
+            EXPECT_FALSE( run.glyphs.isEmpty() );
+         }
+      }
+      EXPECT_EQ( footerRuns, 3 );
+   }
+}
+
+TEST_F( US_GmpRendererPdf, SignatureSheetKeepsAllLinesAcrossAPageBreak )
+{
+   const QString pdf = work.filePath( "many-signers.pdf" );
+   QString       sheet, error;
+   // One text run per record. Identical records must still appear individually.
+   for ( int i = 0; i < 150; ++i )
+   {
+      sheet += "<p>Approved by reviewer</p>";
+   }
+   ASSERT_TRUE( US_GmpRenderer::writeSignatureSheet( sheet, pdf, error ) ) << error.toStdString();
+   const auto pages = pagesOf( pdf );
+   ASSERT_GT( pages.size(), 1 );
+   EXPECT_EQ( US_GmpRenderer::pageCount( pdf ), pages.size() );
+   ASSERT_FALSE( pages.first().isEmpty() );
+   const auto expected = pages.first().first().glyphs;
+   ASSERT_FALSE( expected.isEmpty() );
+   int lines = 0;
+   for ( const auto& page : pages )
+   {
+      ASSERT_FALSE( page.isEmpty() );
+      double previous = 0;
+      int    labels   = 0;
+      for ( const auto& run : page )
+      {
+         if ( !run.clip.contains( run.at ) )
+         {
+            continue;
+         }
+         // Qt adds a right-aligned page number to a multipage document.
+         if ( run.at.x() > 500 )
+         {
+            EXPECT_GT( run.at.y(), previous );
+            EXPECT_FALSE( run.glyphs.isEmpty() );
+            EXPECT_LT( run.at.x(), 612 );
+            ++labels;
+            continue;
+         }
+         EXPECT_EQ( run.glyphs, expected );
+         EXPECT_GT( run.at.y(), previous );
+         EXPECT_NEAR( run.at.x(), 2 / 2.54 * 72, 1 );
+         EXPECT_LT( run.at.y(), 792 );
+         previous = run.at.y();
+         ++lines;
+      }
+      EXPECT_EQ( labels, 1 );
+      EXPECT_GT( previous, 0 );
+   }
+   EXPECT_EQ( lines, 150 );
+}
+
+TEST_F( US_GmpRendererPdf, AFailedPublishLeavesTheDestinationAndNoTemporaryPdf )
+{
+   const QString path = work.filePath( "existing.pdf" );
+   ASSERT_TRUE( QDir().mkpath( path ) );
+   const auto    before = QDir( work.path() ).entryList( QDir::AllEntries | QDir::Hidden );
+   const auto    record = status( kTwoSigned );
+   const QString sheet  = US_GmpRenderer::signatureSheetHtml( record, roles() );
+   for ( bool sheetOnly : { true, false } )
+   {
+      QString    error;
+      const bool written = sheetOnly ? US_GmpRenderer::writeSignatureSheet( sheet, path, error )
+                                     : US_GmpRenderer::writeReport( "<p>report</p>", sheet, record, roles(), path, error );
+      EXPECT_FALSE( written );
+      EXPECT_EQ( error, "could not write " + path );
+      EXPECT_TRUE( QFileInfo( path ).isDir() );
+      EXPECT_EQ( QDir( work.path() ).entryList( QDir::AllEntries | QDir::Hidden ), before );
+   }
+}
+
 TEST_F( US_GmpRendererPdf, TheSheetUsesTheWholePage )
 {
    const QString pdf = work.filePath( "eSignatures.pdf" );
