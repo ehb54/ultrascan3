@@ -174,7 +174,9 @@ int US_Math2::nearest_curve_point( double* xs, double* ys, const int npoints,
       bool interp,   double& xgiven, double& ygiven,
       double* xnear, double* ynear,  double* zs, double* znear )
 {
-   int    jmin   = npoints / 2;
+   // The search starts from the first point and moves only to a strictly
+   // nearer one, so the first point is returned when it is the nearest.
+   int    jmin   = 0;
    int    jend   = npoints - 1;
    double xnorm  = qAbs( xs[ 0 ] - xs[ jend ] );  // X normalizing factor
    double ynorm  = qAbs( ys[ 0 ] - ys[ jend ] );  // Y normalizing factor
