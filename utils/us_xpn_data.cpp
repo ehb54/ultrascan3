@@ -2554,9 +2554,7 @@ QStringList US_XpnData::export_names( const QVector<US_DataIO::RawData>& allData
 // Say why each dataset that may not have its export file name is not written
 QStringList US_XpnData::export_refusals( const QStringList& names ) const
 {
-   // A dataset is written when it alone was loaded from the file of its
-   // export name or, when no dataset was, when it alone has that name.
-   // Names are compared without regard to case, as some file systems do.
+   // Written: the one dataset loaded from that file name, or the only one with an unowned name; case is ignored
    const bool                  loaded     = ( trnodes.count() != names.count() && fnames.count() == names.count() );
    const QString               loaded_run = cur_dir.section( "/", -2, -2 ).simplified();
    QStringList                 keys;    // Each export name as a file of the loaded run

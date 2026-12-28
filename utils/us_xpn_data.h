@@ -480,7 +480,7 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       //! \brief The file name, without a directory, of each exported dataset
       QStringList               export_names( const QVector<US_DataIO::RawData>& ) const;
 
-      //! \brief Decide which datasets that share an export file name are written
+      //! \brief Decide which datasets may be written under their export file name
       //! \param names  The export file name of each dataset
       //! \returns       For each dataset, why it is not written, or an empty string
       QStringList               export_refusals( const QStringList& names ) const;
