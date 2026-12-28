@@ -28,8 +28,6 @@ public:
             int gridreps;       //!< Number of grid repetitions
             bool varyvbar;      //!< Flag for varying vbar
             bool have_custg;    //!< Flag for having custom grid
-            bool    gridreps_recorded;  //!< False when read from a profile without grid_repetitions
-            bool    ff0_const_recorded; //!< False when read from a profile without constant_ff0
             QString channel;    //!< Channel identifier
             QString cust_grid;  //!< Custom grid
             QString cgrid_name; //!< Custom grid name
@@ -37,12 +35,6 @@ public:
 
             //! Constructor for Parm2DSA
             Parm2DSA();
-
-            //! The grid repetitions for a report, or "not recorded"
-            QString     gridreps_text() const;
-
-            //! The constant frictional ratio for a report, or "not recorded"
-            QString     ff0_const_text() const;
 
             //! Equality operator
             bool operator== (const Parm2DSA&) const;
