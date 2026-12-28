@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 
 namespace
 {
@@ -30,16 +29,15 @@ struct EdgeAverage
 //! The mask's edge positions in cm.  The first is mostly shaded by the screw ring and is not used.
 const double kKnownEdges[] = { 5.700, 5.930, 6.020, 6.100, 6.230, 6.310, 6.410, 6.550, 6.650, 6.730, 6.860, 6.940, 7.070, 7.150 };
 
-//! The square of a speed as a 32-bit integer, which wraps above US_RotorCalibrationCalc::kMaxSpeed.
-double       wrappedSquare( int rpm )
-{
-   const uint32_t u = static_cast<uint32_t>( rpm );
-   return static_cast<double>( static_cast<int32_t>( u * u ) );
-}
-
-QString exponent( double v )
+QString      exponent( double v )
 {
    return QString( "%1" ).arg( v, 0, 'e', 5 );
+}
+
+//! The mean of \a count values, or N/D without any.
+QString meanOf( double sum, int count )
+{
+   return count == 0 ? QString( "    N/D    " ) : exponent( sum / count );
 }
 
 QString stretchLine( int rpm, double value, double stdDev )
@@ -71,9 +69,10 @@ QVector<int>      speedsOf( const QVector<US_DataIO::RawData>& data, int minRpm 
    {
       for ( const US_DataIO::Scan& scan : triple.scanData )
       {
-         if ( !speeds.contains( static_cast<int>( scan.rpm ) ) && scan.rpm >= minRpm )
+         const int speed = US_RotorCalibrationCalc::speedOf( scan );
+         if ( !speeds.contains( speed ) && speed >= minRpm )
          {
-            speeds << static_cast<int>( scan.rpm );
+            speeds << speed;
          }
       }
    }
@@ -127,12 +126,6 @@ QString dataProblem( const QVector<US_DataIO::RawData>& data, const QVector<int>
             .arg( speeds[i] );
       }
    }
-   if ( speeds.last() > US_RotorCalibrationCalc::kMaxSpeed )
-   {
-      return QString( "The run has scans at %1 rpm; positions at rest are not calculated correctly above %2 rpm." )
-         .arg( speeds.last() )
-         .arg( US_RotorCalibrationCalc::kMaxSpeed );
-   }
    return QString();
 }
 
@@ -163,6 +156,11 @@ int US_RotorCalibrationCalc::channelNumber( char channel )
    return channel >= 'A' && channel <= 'H' ? channel - 'A' + 1 : 0;
 }
 
+int US_RotorCalibrationCalc::speedOf( const US_DataIO::Scan& scan )
+{
+   return qRound( scan.rpm );
+}
+
 double US_RotorCalibrationCalc::averageRadius( const QRectF& region, const US_DataIO::RawData& data, int scan )
 {
    double                 average  = 0.0;
@@ -182,7 +180,6 @@ double US_RotorCalibrationCalc::averageRadius( const QRectF& region, const US_Da
 
 US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromRegions( const QVector<US_DataIO::RawData>& data,
                                                                       const QVector<Limit>&              limits,
-                                                                      int                                maxCell,
                                                                       int                                maxChannel,
                                                                       const Source&                      source )
 {
@@ -202,7 +199,7 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromRegions( const QVec
             entry.channel = channel - 1;
          }
          entry.cell   = data[i].cell;
-         entry.rpm    = static_cast<int>( data[i].scanData[j].rpm );
+         entry.rpm    = speedOf( data[i].scanData[j] );
          entry.top    = limits[i].used[0] ? averageRadius( limits[i].rect[0], data[i], j ) : 0.0;
          entry.bottom = limits[i].used[1] ? averageRadius( limits[i].rect[1], data[i], j ) : 0.0;
          perScan << entry;
@@ -253,7 +250,7 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromRegions( const QVec
 
    // One row per cell, channel and end, one column per speed.
    QVector<QVector<double>> reading;
-   for ( int i = 0; i < maxCell; i++ )
+   for ( int i = 0; i < cells.size(); i++ )
    {
       for ( int j = 0; j < maxChannel; j++ )
       {
@@ -284,7 +281,8 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromRegions( const QVec
       double          sum1 = 0.0;
       for ( const QVector<double>& row : reading )
       {
-         if ( i < row.size() && static_cast<int>( row[i] ) != 0 )
+         // A position needs its own reference at the slowest speed.
+         if ( i < row.size() && row[i] != 0 && row[0] != 0 )
          {
             distances << row[i] - row[0];
             sum1 += row[i] - row[0];
@@ -307,8 +305,7 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromRegions( const QVec
    result.sd2.resize( size );
    for ( int i = 0; i < size; i++ )
    {
-      // stretches[i] belongs to speeds[i + 1]; the fit pairs it with speeds[i].
-      result.x[i] = speeds[i];
+      result.x[i] = speeds[i + 1];
       result.y[i] = stretches[i];
    }
    result.fitted[0] = US_Matrix::lsfit( result.coef, result.x.data(), result.y.data(), size, 3 );
@@ -340,11 +337,12 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromRegions( const QVec
    int        topCount    = 0;
    int        bottomCount = 0;
    int        lengthCount = 0;
-   const bool averaged    = cells.size() == 4 || cells.size() == 8;
+   const int  lastCell    = cells.isEmpty() ? 0 : *std::max_element( cells.cbegin(), cells.cend() );
+   const bool averaged    = lastCell == 4 || lastCell == 8;
    for ( int j = 0; j < cells.size(); j++ )
    {
-      // The averages leave out the counterbalance, the last of 4 or 8 cells.
-      const bool counted = averaged && j != cells.size() - 1;
+      // The averages leave out the counterbalance, in cell 4 or 8.
+      const bool counted = averaged && cells[j] != lastCell;
       for ( int k = 0; k < maxChannel; k++ )
       {
          double sum1 = 0.0;
@@ -359,19 +357,19 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromRegions( const QVec
                {
                   if ( static_cast<int>( a.top ) != 0 )
                   {
-                     sum1 += a.top - ( coef[1] * speed + coef[2] * wrappedSquare( speed ) );
+                     sum1 += a.top - ( coef[1] * speed + coef[2] * sq( static_cast<double>( speed ) ) );
                      m++;
                   }
                   if ( static_cast<int>( a.bottom ) != 0 )
                   {
-                     sum2 += a.bottom - ( coef[1] * speed + coef[2] * wrappedSquare( speed ) );
+                     sum2 += a.bottom - ( coef[1] * speed + coef[2] * sq( static_cast<double>( speed ) ) );
                      n++;
                   }
                }
             }
          }
          Channel row;
-         row.cell      = j + 1;
+         row.cell      = cells[j];
          row.channel   = k + 1;
          row.hasTop    = m > 0;
          row.hasBottom = n > 0;
@@ -425,10 +423,10 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromRegions( const QVec
    }
    text += "_______________________________________________________________\n";
    text += "Avgs. for CPs:  ";
-   text += exponent( topSum / topCount ) + " ";
-   text += exponent( bottomSum / bottomCount ) + " ";
-   text += exponent( lengthSum / lengthCount ) + " ";
-   text += exponent( centerSum / lengthCount ) + "\n\n";
+   text += meanOf( topSum, topCount ) + " ";
+   text += meanOf( bottomSum, bottomCount ) + " ";
+   text += meanOf( lengthSum, lengthCount ) + " ";
+   text += meanOf( centerSum, lengthCount ) + "\n\n";
    return result;
 }
 
@@ -464,7 +462,7 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromMask( const QVector
             const double radius = averageRadius( rect, triple, j );
             if ( radius != 0 )
             {
-               perScan << EdgeAverage{ radius, static_cast<int>( triple.scanData[j].rpm ), k };
+               perScan << EdgeAverage{ radius, speedOf( triple.scanData[j] ), k };
             }
          }
       }
@@ -497,10 +495,9 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromMask( const QVector
    result.y.resize( numSpeeds );
    result.sd1.resize( numSpeeds );
    result.sd2.resize( numSpeeds );
-   // The sum starts each speed after the first with the standard deviation of the speed before.
-   double sum = 0.0;
    for ( int i = 0; i < numSpeeds; i++ )
    {
+      double sum = 0.0;
       for ( int k = 0; k < edges; k++ )
       {
          sum += position[i][k] - position[0][k];
@@ -526,8 +523,7 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromMask( const QVector
       result.y[i] = result.y[i] - result.coef[0];
       result.sd1[i] += result.y[i];
       result.sd2[i] += result.y[i];
-      // The table lists half of the standard deviation.
-      result.stretches << Stretch{ speeds[i], result.y[i], ( result.sd1[i] - result.y[i] ) / 2.0 };
+      result.stretches << Stretch{ speeds[i], result.y[i], result.sd1[i] - result.y[i] };
    }
    result.fitted[1] = US_Matrix::lsfit( result.coef, result.x.data(), result.y.data(), numSpeeds, 3 );
 
@@ -539,7 +535,7 @@ US_RotorCalibrationCalc::Result US_RotorCalibrationCalc::fromMask( const QVector
       double          total = 0.0;
       for ( int j = 0; j < numSpeeds; j++ )
       {
-         atRest << position[j][k] - ( coef[0] + coef[1] * speeds[j] + coef[2] * wrappedSquare( speeds[j] ) );
+         atRest << position[j][k] - ( coef[0] + coef[1] * speeds[j] + coef[2] * sq( static_cast<double>( speeds[j] ) ) );
          total += atRest.last();
       }
       Edge edge;
@@ -585,23 +581,6 @@ QString US_RotorCalibrationCalc::regionsProblem( const QVector<US_DataIO::RawDat
    {
       return "The regions do not match the run's triples.";
    }
-   // The report counts cells by position.
-   QVector<int> cells;
-   for ( const US_DataIO::RawData& d : data )
-   {
-      if ( !cells.contains( d.cell ) )
-      {
-         cells << d.cell;
-      }
-   }
-   for ( int i = 0; i < cells.size(); i++ )
-   {
-      if ( cells[i] != i + 1 )
-      {
-         return "The report would name the wrong cells: the run's cells must be numbered from 1 without a gap, in order.";
-      }
-   }
-
    const char* const ends[] = { "top", "bottom" };
    bool              any    = false;
    for ( int i = 0; i < data.size(); i++ )
@@ -632,7 +611,7 @@ QString US_RotorCalibrationCalc::regionsProblem( const QVector<US_DataIO::RawDat
                for ( int s = 0; s < data[t].scanData.size() && !found; s++ )
                {
                   found =
-                     static_cast<int>( data[t].scanData[s].rpm ) == speed && averageRadius( limits[t].rect[e], data[t], s ) >= 1.0;
+                     speedOf( data[t].scanData[s] ) == speed && averageRadius( limits[t].rect[e], data[t], s ) >= 1.0;
                }
             }
             if ( !found )
@@ -688,7 +667,7 @@ QString US_RotorCalibrationCalc::maskProblem( const QVector<US_DataIO::RawData>&
          {
             for ( int s = 0; s < d.scanData.size() && !found; s++ )
             {
-               found = static_cast<int>( d.scanData[s].rpm ) == speed && averageRadius( rect, d, s ) != 0;
+               found = speedOf( d.scanData[s] ) == speed && averageRadius( rect, d, s ) != 0;
             }
          }
          if ( !found )

@@ -107,7 +107,8 @@ US_RotorCalibration::US_RotorCalibration() : US_Widgets()
 	}
 	minrpm=10000;
 	cb_minrpm->insertItems(0, sl);
-   connect( cb_minrpm,    &QComboBox::textHighlighted,
+	cb_minrpm->setCurrentText(QString::number(minrpm));
+   connect( cb_minrpm,    &QComboBox::currentTextChanged,
             this, &US_RotorCalibration::changeminrpm);
 
    QGridLayout* lo_6channel = us_checkbox(tr("Use 7-Slot Cal. Mask"), cb_6channel, false);
@@ -209,6 +210,9 @@ void US_RotorCalibration::reset()
    cb_wavelengths->clear();
    data.scanData.clear();
    allData.clear();
+   triples.clear();
+   bounds.clear();
+   bounds_rect.clear();
    dataPlotClear( data_plot );
    data_plot    ->replot();
    plot->btnZoom->setChecked(false);
@@ -442,6 +446,9 @@ void US_RotorCalibration::loadDB(void)
       return;
    }
 
+   // Take the last run's data away
+   reset();
+
    // Set the runID
    QStringList parts =  filenames[0].split(".");
    runID = parts[0];
@@ -615,10 +622,10 @@ void US_RotorCalibration::plotAll(void)
          c1->setPen(channelBPen);
          c2->setPen(channelAPen);
       }
-      delete x1;
-      delete y1;
-      delete x2;
-      delete y2;
+      delete[] x1;
+      delete[] y1;
+      delete[] x2;
+      delete[] y2;
    }
    if (top_of_cell)
    {
@@ -808,7 +815,9 @@ void US_RotorCalibration::calculate()
    source.rotor     = rotor;
    source.runID     = runID;
    source.performed = QDateTime::currentDateTime();
-   show_result(US_RotorCalibrationCalc::fromRegions(allData, limit, maxcell, maxchannel, source));
+   if (refused(US_RotorCalibrationCalc::regionsProblem(allData, limit)))
+      return;
+   show_result(US_RotorCalibrationCalc::fromRegions(allData, limit, maxchannel, source));
 }
 
 void US_RotorCalibration::calc_6channel(void)
@@ -818,8 +827,22 @@ void US_RotorCalibration::calc_6channel(void)
    source.runID      = runID;
    source.wavelength = cb_wavelengths->currentText();
    source.performed  = QDateTime::currentDateTime();
+   if (refused(US_RotorCalibrationCalc::maskProblem(allData, zoom_mask, bounds, minrpm)))
+      return;
    show_result(US_RotorCalibrationCalc::fromMask(allData, zoom_mask, bounds, minrpm, source));
    pb_calculate->setEnabled(false);
+}
+
+// Shows why the regions give no usable calibration; false when there is no problem
+bool US_RotorCalibration::refused(const QString& problem)
+{
+   if (problem.isEmpty())
+      return false;
+   le_instructions->setText(tr("The calibration was not calculated."));
+   pb_save->setEnabled(false);
+   pb_view->setEnabled(false);
+   QMessageBox::warning(this, tr("Data Problem"), problem);
+   return true;
 }
 
 // Keeps the coefficients and the report, and plots the stretch
@@ -952,6 +975,14 @@ void US_RotorCalibration::save(void)
    db->query( q );
    db->next();
    current.rotorGUID = db->value( 0 ).toString();
+   const QString name = db->value( 1 ).toString();
+   if (! name.isEmpty())
+   {
+      const QString line = "CALIBRATION REPORT FOR ROTOR: ";
+      fileText.replace(line + rotor + "\n", line + name + "\n");
+      rotor          = name;
+      current.report = fileText;
+   }
 
    US_RotorGui* rotorDialog = new US_RotorGui(
                               current,                    // calibration data
@@ -976,6 +1007,13 @@ void US_RotorCalibration::findTriple()
          break;
       }
       current_triple ++;
+   }
+   if (current_triple >= allData.size())
+   {
+      // No data for this cell and channel
+      current_triple = allData.size() - 1;
+      cb_assigned->setChecked(false);
+      return;
    }
    if (top_of_cell)
    {
@@ -1022,14 +1060,7 @@ void US_RotorCalibration::update_cell(double val)
 
 void US_RotorCalibration::update_channel(double val)
 {
-   if ((int) val == 1)
-   {
-      current_channel = "A";
-   }
-   else
-   {
-      current_channel = "B";
-   }
+   current_channel = QString(QChar('A' + (int) val - 1));
    findTriple();
    update_plot();
 }

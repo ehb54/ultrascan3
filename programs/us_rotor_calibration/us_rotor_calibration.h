@@ -102,6 +102,7 @@ class US_RotorCalibration : public US_Widgets
         QStringList wavelengths;                       //!< List of wavelengths
         int current_wavelength;                        //!< Current wavelength
 
+        bool refused(const QString& problem); //!< Show why the regions give no usable calibration
         void show_result(const US_RotorCalibrationCalc::Result& result); //!< Keep and plot a calculated calibration
 
     private slots:

@@ -1,4 +1,4 @@
-// The rotor calibration against the results of the dialog's own calculation, and its refusals.
+// The rotor calibration against known stretches and stored results, and its refusals.
 #include <gtest/gtest.h>
 
 #include "support/rotor_calibration_data.h"
@@ -62,7 +62,7 @@ QString problem( const data::Run& run )
 }
 } // namespace
 
-TEST( RotorCalibrationCalc, GivesTheResultsAndReportsOfTheDialogsOwnCalculation )
+TEST( RotorCalibrationCalc, GivesTheStoredResultsAndReports )
 {
    QFile file( QString( US3_SOURCE_DIR ) + "/test/utils/fixtures/rotor_calibration/reference.txt" );
    ASSERT_TRUE( file.open( QIODevice::ReadOnly ) );
@@ -93,13 +93,89 @@ TEST( RotorCalibrationCalc, TheStretchTableHasTheStretchOfItsOwnSpeed )
    }
 }
 
-// Pins the dialog's pairing of each stretch with the next lower speed.
-TEST( RotorCalibrationCalc, TheRegionsFitPairsEachStretchWithTheNextLowerSpeed )
+TEST( RotorCalibrationCalc, TheRegionsFitGivesTheStretchOfTheData )
 {
    const C::Result r = data::usable().calculate();
-   EXPECT_EQ( r.x, ( QVector<double>{ 10000, 20000, 30000 } ) );
-   EXPECT_GT( r.stretch( 40000 ), 1.25 * data::stretch( 40000 ) );
-   EXPECT_GT( r.largestMisfit(), 0.003 );
+   EXPECT_EQ( r.x, ( QVector<double>{ 20000, 30000, 40000 } ) );
+   EXPECT_LT( r.largestMisfit(), 1.0e-9 );
+   for ( const data::Run& run :
+         { data::usable(), data::regions( "fast", 4, 2, { 10000, 20000, 30000, 40000, 50000, 60000 }, 2, 0 ) } )
+   {
+      EXPECT_EQ( problem( run ), "" );
+      const C::Result fit = run.calculate();
+      EXPECT_NEAR( fit.stretch( 40000 ), data::stretch( 40000 ), 2.0e-3 ) << qPrintable( run.name );
+      EXPECT_NEAR( fit.stretch( 40000 ) - fit.stretch( 20000 ), data::stretch( 40000 ) - data::stretch( 20000 ), 5.0e-4 );
+   }
+}
+
+// Above 46340 rpm the square of the speed does not fit a 32-bit integer.
+TEST( RotorCalibrationCalc, PositionsAtRestAreRightAtHighSpeeds )
+{
+   const data::Run run = data::regions( "fast", 4, 2, { 10000, 20000, 30000, 40000, 50000, 60000 }, 2, 0 );
+   const C::Result r   = run.calculate();
+   ASSERT_EQ( r.channels.size(), 8 );
+   for ( const C::Channel& c : r.channels )
+   {
+      EXPECT_NEAR( c.top, 5.8 + 0.01 * c.cell + 0.005 * ( c.channel - 1 ), 2.0e-3 );
+   }
+   const C::Result mask = data::mask( "fast", { 10000, 20000, 30000, 40000, 50000, 60000 }, 10000, 0 ).calculate();
+   for ( const C::Edge& e : mask.edges )
+   {
+      EXPECT_NEAR( e.position, e.predicted, 2.0e-3 );
+      EXPECT_LT( e.stdDev, 1.0e-3 );
+   }
+}
+
+TEST( RotorCalibrationCalc, TheReportNamesTheRunsOwnCellsAndLeavesOutTheCounterbalance )
+{
+   data::Run run = data::usable();
+   run.data.remove( 2, 2 );
+   run.limits.remove( 2, 2 );
+   EXPECT_EQ( problem( run ), "" );
+   C::Result r = run.calculate();
+   ASSERT_EQ( r.channels.size(), 6 );
+   EXPECT_EQ( r.channels[2].cell, 3 );
+   EXPECT_EQ( r.channels[4].cell, 4 );
+   const double top = ( r.channels[0].top + r.channels[1].top + r.channels[2].top + r.channels[3].top ) / 4;
+   EXPECT_TRUE( r.report.contains( "Avgs. for CPs:  " + QString::number( top, 'e', 5 ) ) );
+   // Without a cell 4 or 8 no cell is known to hold the counterbalance
+   r = data::regions( "two", 2, 1, { 10000, 20000, 30000, 40000 }, 1, 0 ).calculate();
+   EXPECT_FALSE( r.report.contains( "nan" ) );
+   EXPECT_TRUE( r.report.contains( "Avgs. for CPs:      N/D" ) );
+}
+
+TEST( RotorCalibrationCalc, NearlyWholeSpeedsAreOneSpeed )
+{
+   data::Run run = data::usable();
+   for ( US_DataIO::RawData& d : run.data )
+   {
+      d.scanData[0].rpm = 9999.8;
+   }
+   EXPECT_EQ( problem( run ), "" );
+   EXPECT_EQ( run.calculate().stretches.size(), 3 );
+}
+
+// Every edge moves alike, so the mean of each speed is that of any edge and their deviation is small.
+TEST( RotorCalibrationCalc, AMaskSpeedTakesNothingFromTheSpeedBefore )
+{
+   data::Run       run = data::mask( "wobble", { 10000, 20000, 30000, 40000 }, 10000, 1.2e-3 );
+   const C::Result r   = run.calculate();
+   for ( int i = 0; i < r.x.size(); i++ )
+   {
+      EXPECT_NEAR( r.stretches[i].stdDev, r.sd1[i] - r.y[i], 1.0e-12 );
+      double mean = 0.0;
+      double left = run.mask.left();
+      for ( int k = 0; k < run.boundaries.size(); k++ )
+      {
+         const double right = k == run.boundaries.size() - 1 ? run.mask.right() : run.boundaries[k];
+         const QRectF rect  = data::box( left, right, run.mask.top(), run.mask.bottom() );
+         const auto   at    = [&]( int speed )
+         { return ( C::averageRadius( rect, run.data[0], 2 * speed ) + C::averageRadius( rect, run.data[0], 2 * speed + 1 ) ) / 2; };
+         mean += at( i ) - at( 0 );
+         left = right;
+      }
+      EXPECT_NEAR( r.y[i] - r.y[0], mean / run.boundaries.size(), 1.0e-12 );
+   }
 }
 
 TEST( RotorCalibrationCalc, TheMaskFitGivesTheStretchOfTheData )
@@ -163,14 +239,6 @@ TEST( RotorCalibrationCalc, RefusesRegionsThatWouldGiveAWrongResult )
    EXPECT_TRUE( refusal( []( data::Run& r ) { r.limits.fill( C::Limit() ); } ).contains( "at least one edge" ) );
    EXPECT_TRUE(
       refusal( []( data::Run& r ) { r.limits[0].rect[0] = QRectF( 6.0, 200, 0.0, 100 ); } ).contains( "lower and a higher" ) );
-   // The report counts cells by position
-   EXPECT_TRUE( refusal(
-                   []( data::Run& r )
-                   {
-                      r.data.remove( 2, 2 );
-                      r.limits.remove( 2, 2 );
-                   } )
-                   .contains( "wrong cells" ) );
    // A region that loses the edge at the slowest speed would enter as a position of zero
    EXPECT_EQ( refusal(
                  []( data::Run& r )
@@ -183,7 +251,6 @@ TEST( RotorCalibrationCalc, RefusesRegionsThatWouldGiveAWrongResult )
               "The top region of cell 1, channel A holds no data point at 10000 rpm." );
    EXPECT_TRUE(
       problem( data::regions( "few", 1, 1, { 10000, 20000, 30000 }, 1, 0 ) ).contains( "4 or more speeds; this run has 3" ) );
-   EXPECT_TRUE( problem( data::regions( "fast", 1, 1, { 10000, 20000, 30000, 50000 }, 1, 0 ) ).contains( "above 46340 rpm" ) );
 }
 
 TEST( RotorCalibrationCalc, RefusesAMaskThatWouldGiveAWrongResult )

@@ -58,18 +58,25 @@ radius of the points inside its region, so the intensity limits select the point
 
 ## Limits of the calculation
 
-The results are those the desktop gives, including these:
+The desktop's Rotor Calibration window uses the same calculation, so both give the same result.
 
-- With `regions` the fit pairs each stretch with the next lower speed. The coefficients then give too much stretch, and
-  `largest_misfit` shows by how much. With `mask` each stretch is paired with its own speed.
-- With `mask` the mean stretch of each speed after the first includes a small part carried over from the speed before,
-  and the report lists half the standard deviation.
-- "Avgs. for CPs" in the report is not a number unless the run has 4 or 8 cells.
+- The stretch is measured from the slowest speed and extrapolated to rest, so include a slow speed.
+- "Avgs. for CPs" in the report leaves out the counterbalance, in cell 4 or 8. It is N/D when the run's highest cell is
+  another one.
+- A mask has 2 to 13 edges, the ones whose positions are known.
 
-A run that the desktop's calculation would silently get wrong is refused instead: more than 64 triples or 256 MB, data
-other than RI or FI, fewer than 4 speeds with `regions` or 3 with `mask`, speeds less than 100 rpm apart or above
-46340 rpm (their square does not fit the integer the positions at rest are calculated with), cells that are not
-numbered from 1 without a gap, and a region with no data point at some speed.
+These runs are refused: more than 64 triples or 256 MB, data other than RI or FI, fewer than 4 speeds with `regions` or 3
+with `mask`, speeds less than 100 rpm apart, and a region with no data point at some speed.
+
+### Calibrations calculated by earlier versions
+
+Earlier versions of the window calculated these wrongly. Calculate such a calibration again from its data.
+
+- From top and bottom regions, each stretch was fitted to the next lower speed. The stretch came out too large.
+- Above 46340 rpm the positions at rest in the report were wrong, for regions and for a mask.
+- With a mask, the mean stretch of each speed after the first included the standard deviation of the speed before, and
+  the report listed half the standard deviation.
+- The report numbered the cells from 1 in the order of the data, not by their own numbers.
 
 ## Results
 

@@ -1,6 +1,6 @@
 //! \file rotor_calibration_data.h
 // Synthetic calibration runs whose edges move with a known stretch.  fixtures/rotor_calibration/reference.txt
-// holds what US_RotorCalibration::calculate() gave for them before its calculation left the dialog.
+// holds the results the calculation is expected to give for them.
 #ifndef ROTOR_CALIBRATION_DATA_H
 #define ROTOR_CALIBRATION_DATA_H
 
@@ -67,7 +67,6 @@ struct Run
       QString                                 name;
       QVector<US_DataIO::RawData>             data;
       QVector<US_RotorCalibrationCalc::Limit> limits;
-      int                                     maxCell    = 0;
       int                                     maxChannel = 0;
       bool                                    isMask     = false;
       QRectF                                  mask;
@@ -80,7 +79,7 @@ struct Run
             "Default Rotor", "Cal-run", "260", QDateTime( QDate( 2026, 12, 1 ), QTime( 9, 30 ) )
          };
          return isMask ? US_RotorCalibrationCalc::fromMask( data, mask, boundaries, minRpm, source )
-                       : US_RotorCalibrationCalc::fromRegions( data, limits, maxCell, maxChannel, source );
+                       : US_RotorCalibrationCalc::fromRegions( data, limits, maxChannel, source );
       }
 };
 
@@ -89,7 +88,6 @@ inline Run regions( const QString& name, int cells, int channels, const QVector<
 {
    Run run;
    run.name       = name;
-   run.maxCell    = cells;
    run.maxChannel = channels;
    for ( int c = 1; c <= cells; c++ )
    {
@@ -117,7 +115,6 @@ inline Run mask( const QString& name, const QVector<int>& speeds, int minRpm, do
    run.name       = name;
    run.isMask     = true;
    run.minRpm     = minRpm;
-   run.maxCell    = 1;
    run.maxChannel = 1;
    run.data << triple( 1, 'A', used, speeds, 2, wobble );
    run.mask = box( 5.88, used.last() + 0.06, 200, 2950 );

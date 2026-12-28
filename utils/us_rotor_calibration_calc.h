@@ -43,7 +43,7 @@ class US_UTIL_EXTERN US_RotorCalibrationCalc
       //! The estimated position of one channel at rest.
       struct Channel
       {
-            int    cell      = 0; //!< counted from 1 in the order the data lists the cells
+            int    cell      = 0; //!< the cell's number
             int    channel   = 0; //!< counted from 1
             bool   hasTop    = false;
             bool   hasBottom = false;
@@ -82,13 +82,11 @@ class US_UTIL_EXTERN US_RotorCalibrationCalc
       static const int kMinRegionSpeeds = 4;     //!< a fit of three terms to the speeds above the slowest
       static const int kMinMaskSpeeds   = 3;     //!< a fit of three terms to every speed
       static const int kMinSpeedStep    = 100;   //!< rpm; nearer speeds are one speed with a varying reading
-      static const int kMaxSpeed        = 46340; //!< rpm; the square of a faster one exceeds a 32-bit integer
 
       //! The stretch from the top and bottom regions of each triple.  \a limits has one entry per triple of
-      //! \a data; \a maxCell and \a maxChannel are the largest cell and channel numbers.
+      //! \a data; \a maxChannel is the largest channel number.
       static Result    fromRegions( const QVector<US_DataIO::RawData>& data,
                                     const QVector<Limit>&              limits,
-                                    int                                maxCell,
                                     int                                maxChannel,
                                     const Source&                      source );
 
@@ -99,6 +97,9 @@ class US_UTIL_EXTERN US_RotorCalibrationCalc
                                  const QVector<double>&             boundaries,
                                  int                                minRpm,
                                  const Source&                      source );
+
+      //! A scan's speed as a whole number of rpm.
+      static int       speedOf( const US_DataIO::Scan& scan );
 
       //! The mean radius of a scan's points in \a region, or 0 when it holds none.
       static double    averageRadius( const QRectF& region, const US_DataIO::RawData& data, int scan );

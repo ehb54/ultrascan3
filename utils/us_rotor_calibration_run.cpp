@@ -377,7 +377,7 @@ R US_RotorCalibrationRun::scans( const Data& data, const US_RotorCalibrationRequ
       QMap<int, QVector<int>>   bySpeed;
       for ( int s = 0; s < d.scanData.size(); s++ )
       {
-         bySpeed[static_cast<int>( d.scanData[s].rpm )] << s;
+         bySpeed[C::speedOf( d.scanData[s] )] << s;
       }
       const QVector<int> points = spaced( d.xvalues.size(), request.maxPoints );
       QJsonArray         radius;
@@ -457,12 +457,10 @@ R US_RotorCalibrationRun::calculate( const Data& data, const US_RotorCalibration
    else
    {
       QVector<C::Limit> limits( data.triples.size() );
-      int               maxCell    = 0;
       int               maxChannel = 0;
       for ( int t = 0; t < data.triples.size(); t++ )
       {
          limits[t]  = request.regions.value( data.names[t] );
-         maxCell    = qMax( maxCell, data.triples[t].cell );
          maxChannel = qMax( maxChannel, C::channelNumber( data.triples[t].channel ) );
       }
       for ( auto it = request.regions.constBegin(); it != request.regions.constEnd(); ++it )
@@ -483,7 +481,7 @@ R US_RotorCalibrationRun::calculate( const Data& data, const US_RotorCalibration
       }
       if ( problem.isEmpty() )
       {
-         calibration = C::fromRegions( data.triples, limits, maxCell, maxChannel, source );
+         calibration = C::fromRegions( data.triples, limits, maxChannel, source );
       }
    }
    if ( !problem.isEmpty() )
