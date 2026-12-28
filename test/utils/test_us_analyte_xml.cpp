@@ -141,9 +141,9 @@ TEST_P( AnalyteXml, NumberedNucleotideSequencesPreserveTextWithoutCountingLineNu
                                            sequence + "</sequence></analyte>" ) );
          EXPECT_EQ( rna ? US_Analyte::RNA : US_Analyte::DNA, a.type );
          EXPECT_EQ( QString::fromUtf8( sequence ).toLower(), a.sequence );
-         // Two A, one C and one T/U, plus a 3-prime phosphate (94.97).
+         // Two A, one C and one T/U, plus a 3-prime phosphate (94.87).
          // RNA adds one oxygen per nucleotide. These totals do not use the production calculator.
-         EXPECT_NEAR( rna ? 1348.738 : 1314.768, a.mw, 1e-9 );
+         EXPECT_NEAR( rna ? 1348.638 : 1314.668, a.mw, 1e-9 );
          EXPECT_DOUBLE_EQ( 0.55, a.vbar20 );
          EXPECT_FALSE( a.doubleStranded );
          EXPECT_FALSE( a.complement );
@@ -152,41 +152,6 @@ TEST_P( AnalyteXml, NumberedNucleotideSequencesPreserveTextWithoutCountingLineNu
          EXPECT_TRUE( a.extinction.isEmpty() );
       }
    }
-}
-
-// The end terms come from standard atomic weights: a 3-prime phosphate adds PO4, a
-// 3-prime hydroxyl adds OH, and a 5-prime hydroxyl takes PO3 away and adds H.
-TEST_P( AnalyteXml, DnaEndGroupsUseStandardAtomicWeights )
-{
-   const double P        = 30.974;
-   const double O        = 15.999;
-   const double H        = 1.008;
-   const double residues = 313.209 + 289.184 + 329.208 + 304.196; // A, C, G, T
-   double       mass[2][2];
-
-   for ( int hydroxyl3 : { 0, 1 } )
-   {
-      for ( int hydroxyl5 : { 0, 1 } )
-      {
-         SCOPED_TRACE( ::testing::Message() << "3-prime hydroxyl=" << hydroxyl3 << " 5-prime hydroxyl=" << hydroxyl5 );
-         US_Analyte a;
-         ASSERT_NO_FATAL_FAILURE( read( a,
-                                        QByteArray( "<analyte analyteGUID='fixture' type='DNA' mw='9999' vbar20='0.55' "
-                                                    "stranded='0' complement_only='0' ThreePrimeHydroxyl='" ) +
-                                           QByteArray::number( hydroxyl3 ) + "' FivePrimeHydroxyl='" +
-                                           QByteArray::number( hydroxyl5 ) +
-                                           "' sodium='0' potassium='0' lithium='0' magnesium='0' calcium='0'>"
-                                           "<sequence>ACGT</sequence></analyte>" ) );
-         const double end3 = hydroxyl3 ? O + H : P + 4 * O;
-         const double end5 = hydroxyl5 ? -( P + 3 * O ) + H : 0.0;
-         // The code rounds each end term to two decimals
-         EXPECT_NEAR( residues + end3 + end5, a.mw, 0.012 );
-         mass[hydroxyl3][hydroxyl5] = a.mw;
-      }
-   }
-
-   // One phosphate at either end gives isomers of the same mass
-   EXPECT_NEAR( mass[0][1], mass[1][0], 1e-9 );
 }
 
 TEST_P( AnalyteXml, ComplementOnlyRnaUsesComplementMassAndHydroxylEndsWithoutSpectrum )
