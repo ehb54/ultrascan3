@@ -1469,12 +1469,17 @@ bool US_Saxs_Util::set_control_parameters_from_experiment_file( QString filename
       }
 
    } else {
-      QRegularExpression rx_ok_line("^(\\s+|\\d+|\\.|\\d(E|e)(\\+|-|\\d))+$");
-      rx_ok_line.setPatternOptions(QRegularExpression::InvertedGreedinessOption);
+      // a line of numbers, tested one character at a time: it accepts exactly the lines that
+      // ^(\s+|\d+|\.|\d(E|e)(\+|-|\d))+$ did, without that pattern's exponential backtracking on lines that fail
+      QRegularExpression rx_ok_line( "^(?:[\\s\\d.]|(?<=[Ee])[+-]|(?<=\\d)(?<![Ee]\\d)[Ee](?=[+\\-\\d]))+$" );
+      // built once, not for every line
+      QRegularExpression rxl_hash( QStringLiteral( "^#" ) );
+      QRegularExpression rxl_lead( QStringLiteral( "^\\s+" ) );
+      QRegularExpression rxl_ws  ( QStringLiteral( "\\s+" ) );
       for ( unsigned int i = 1; i < (unsigned int) qv.size(); i++ )
       {
          QRegularExpressionMatch rx_ok_line_m = rx_ok_line.match( qv[i] );
-         if ( qv[i].contains(QRegularExpression( QStringLiteral( "^#" ) )) ||
+         if ( qv[i].contains( rxl_hash ) ||
               !rx_ok_line_m.hasMatch() )
          {
             continue;
@@ -1483,8 +1488,8 @@ bool US_Saxs_Util::set_control_parameters_from_experiment_file( QString filename
          // QStringList tokens = (qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts ),""));
          QStringList tokens;
          {
-            QString qs = qv[i].replace(QRegularExpression( QStringLiteral( "^\\s+" ) ),"");
-            tokens = (qs ).split( QRegularExpression( QStringLiteral( "\\s+" ) ) , Qt::SkipEmptyParts );
+            QString qs = qv[i].replace( rxl_lead, "" );
+            tokens = qs.split( rxl_ws, Qt::SkipEmptyParts );
          }
 
          if ( tokens.size() > 1 )
