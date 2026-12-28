@@ -4297,19 +4297,30 @@ void US_ReporterGMP::generate_report( void )
   //End of Part 2
 
   //Create .PDF file && write to Db:
-  write_pdf_report( );
-  gmp_progress_hide(); // end of the progress dialog's life for this run
-  qApp->processEvents();
+    report_saved_to_db = false;
+    write_pdf_report();
+    gmp_progress_hide(); // end of the progress dialog's life for this run
+    qApp->processEvents();
 
-  pb_view_report -> setEnabled( true );
+    pb_view_report->setEnabled( true );
 
 
-  //TEST !!!!!!!!1
-  //auto_mode = false; //REMOVE!!!
-  if ( auto_mode )
+    //TEST !!!!!!!!1
+    //auto_mode = false; //REMOVE!!!
+    if ( auto_mode )
     {
 
       pb_view_report_auto->setVisible( true );
+
+      // The GMP report was NOT saved into the DB by this session: another session did (and has moved the autoflow
+      // record on, or is doing so), or saving failed (DB connection, blob write). Either way write_gmp_report_DB()
+      // has already informed the user. This session only keeps its .PDF: updating the autoflow status, the e-Sign
+      // record and autoflowHistory, or deleting the autoflow record, would be wrong (or a duplicate).
+      if ( !report_saved_to_db )
+      {
+         qDebug() << "GMP report not saved into DB by this session: autoflow state left untouched";
+         return;
+      }
 
       /******* NOTES *******************************************
 	       
@@ -4526,6 +4537,48 @@ int US_ReporterGMP::load_velmwl_models( const QString& chan_tag, QList<US_Model>
    return models.size();
 }
 
+// VELOCITY-MWL: the species' model descriptions are sanitized analyte names ("- AAV_capsid_-_empty_VP1_..."). Where
+// such a name matches an analyte of the channel in the run protocol, show the analyte's own description instead
+// (as ABDE does); species without a match keep their name. Maps raw name -> display name.
+QMap<QString, QString> US_ReporterGMP::velmwl_species_display_names( const QString& chan_tag, const QList<US_Model>& models )
+{
+   QMap<QString, QString> names;
+
+   // Analytes of the channel's solution in the run protocol. A VELOCITY-MWL channel has no ABDE "MWL deconvolution"
+   // option, so that condition is switched off (false).
+   QString                tag = chan_tag;
+   tag.remove( " / " );
+   tag.remove( ' ' );
+
+   QMap<QString, QString> pretty = US_Norm_Profile::get_channels_analytes_mwl_abde( currProto, tag, false );
+
+   if ( pretty.isEmpty() )
+   {
+      return names;
+   }
+
+   for ( int im = 0; im < models.size(); ++im )
+   {
+      const QString raw = models[im].dataDescrip;
+      QString       key = raw.trimmed();
+
+      if ( key.startsWith( "-" ) )
+      {
+         key = key.mid( 1 ).trimmed(); // description has the form "- <name>"
+      }
+
+      const QString disp = prettify_abde_sample_name( pretty, key );
+
+      if ( disp != key )
+      {
+         names[raw] = disp;
+      }
+   }
+
+   qDebug() << "[VEL-MWL] species display names, channel" << chan_tag << "--" << names;
+   return names;
+}
+
 // VELOCITY-MWL: header of the section, same as ABDE's with own title
 QString US_ReporterGMP::html_header_velmwl( QString title, QString runName, QString chanName )
 {
@@ -4564,11 +4617,15 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
    }
    mstr += indent( 2 ) + "</table>\n";
 
+   const QMap<QString, QString> sp_names = velmwl_species_display_names( chan_tag, models );
+   auto                         sp_label = [&sp_names]( const US_Model& mdl )
+   { return sp_names.value( mdl.dataDescrip, mdl.dataDescrip ).toHtmlEscaped(); };
+
    // Species (deconvolved) whose models are used
    mstr += "\n" + indent( 2 ) + tr( "<h3>Deconvolved Species (Models Used):</h3>\n" ) + indent( 2 ) + "<table>\n";
    for ( int im = 0; im < models.size(); ++im )
    {
-      mstr += table_row( species[im] + ":", models[im].dataDescrip );
+      mstr += table_row( species[im] + ":", sp_label( models[im] ) );
    }
    mstr += indent( 2 ) + "</table>\n";
 
@@ -4594,7 +4651,7 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
                     "Signal Concentration<br>";
    for ( int im = 0; im < models.size(); ++im )
    {
-      html_d += species[im] + ": " + models[im].dataDescrip + "<br>";
+      html_d += species[im] + ": " + sp_label( models[im] ) + "<br>";
       for ( int ic = 0; ic < models[im].components.size(); ++ic )
       {
          const US_Model::SimulationComponent& sc = models[im].components[ic];
@@ -4646,7 +4703,7 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
             continue; // species not chosen for the Report
          }
 
-         QString mstr_sp = "<h4>" + species[im] + ": " + models[im].dataDescrip + " signal</h4>\n";
+         QString mstr_sp = "<h4>" + species[im] + ": " + sp_label( models[im] ) + " signal</h4>\n";
          mstr_sp += indent( 2 ) + "<table>\n";
          mstr_sp += header_trftp;
 
@@ -4802,6 +4859,8 @@ void US_ReporterGMP::process_velmwl_analysis( void )
          delete integ;
          continue;
       }
+
+      integ->set_display_names( velmwl_species_display_names( chan_tag, models ) ); // pretty names in the legends
 
       QStringList imgFiles;
       for ( int it = 0; it < todo.size(); ++it )
@@ -7697,6 +7756,7 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
          {
                QString label;  // triple or channel, shown only when there are several entries
                int     editID; // editedData ID
+               QString channel; // "cell / channel" of a triple entry (VELOCITY): triples of a channel can share one section
          };
 
          auto             db_edit = US_DBProvider::open();
@@ -7782,14 +7842,16 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
                const QStringList tp = triple.split( "." );
                entries << EditEntry{ tr( "Channel: " ) + ( tp.size() == 3 ? tp[0] + " / " + tp[1] + " / " + tp[2] : triple ),
-                                     Triple_to_ModelsDesc[triple]["eID"].toInt() };
+                                     Triple_to_ModelsDesc[triple]["eID"].toInt(),
+                                     tp.size() == 3 ? tp[0] + " / " + tp[1] : QString() };
             }
          }
 
+         // The values of every entry, as the report shows them
+         QStringList texts;
+
          for ( const EditEntry& entry : entries )
          {
-            edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( entry.label );
-
             EditProfileValues ev;
 
             if ( dbOk )
@@ -7799,17 +7861,58 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
             if ( ev.valid )
             {
-               edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Selected Meniscus: %1 cm</td></tr>"
-                                        "<tr><td style=\"padding-left:30px\"> Left Data Range Limit: %2 cm</td></tr>"
-                                        "<tr><td style=\"padding-left:30px\"> Right Data Range Limit: %3 cm</td></tr>" )
-                                       .arg( QString::number( ev.meniscus, 'f', 3 ) )
-                                       .arg( QString::number( ev.rangeLeft, 'f', 3 ) )
-                                       .arg( QString::number( ev.rangeRight, 'f', 3 ) );
+               texts << tr( "<tr><td style=\"padding-left:30px\"> Selected Meniscus: %1 cm</td></tr>"
+                            "<tr><td style=\"padding-left:30px\"> Left Data Range Limit: %2 cm</td></tr>"
+                            "<tr><td style=\"padding-left:30px\"> Right Data Range Limit: %3 cm</td></tr>" )
+                           .arg( QString::number( ev.meniscus, 'f', 3 ) )
+                           .arg( QString::number( ev.rangeLeft, 'f', 3 ) )
+                           .arg( QString::number( ev.rangeRight, 'f', 3 ) );
             }
             else
             {
-               edit_profile_rows += tr( "<tr><td style=\"padding-left:30px\"> Edit profile values not available</td></tr>" );
+               texts << tr( "<tr><td style=\"padding-left:30px\"> Edit profile values not available</td></tr>" );
             }
+         }
+
+         // Edits apply to all wavelengths of a channel: the triples of a channel whose edit profiles are all the
+         // same are shown as ONE section "Channel: <cell> / <channel>". A channel whose triples differ keeps one
+         // section per triple, so that no difference is hidden.
+         QMap<QString, QStringList> channel_texts;
+
+         for ( int ie = 0; ie < entries.size(); ++ie )
+         {
+            if ( !entries[ie].channel.isEmpty() )
+            {
+               channel_texts[entries[ie].channel] << texts[ie];
+            }
+         }
+
+         QSet<QString> channel_done;
+
+         for ( int ie = 0; ie < entries.size(); ++ie )
+         {
+            const QString& chan = entries[ie].channel;
+
+            if ( !chan.isEmpty() )
+            {
+               const QStringList& ct = channel_texts[chan];
+
+               if ( ct.count( ct.first() ) == ct.size() ) // all triples of the channel have the same profile
+               {
+                  if ( channel_done.contains( chan ) )
+                  {
+                     continue;
+                  }
+
+                  channel_done.insert( chan );
+                  edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> Channel: %1 </td></tr>" ).arg( chan );
+                  edit_profile_rows += texts[ie];
+                  continue;
+               }
+            }
+
+            edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( entries[ie].label );
+            edit_profile_rows += texts[ie];
          }
       }
 
@@ -7852,6 +7955,9 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
     user_interactions_analysis_abde( analysisABDEJson, analysisABDEts );
   else if ( expType == "VELOCITY-MWL" )
   {
+     // Meniscus positions from the FITMEN stage and the information on canceled jobs (e.g. a channel that the
+     // user stopped at the manual FITMEN stage, or that failed there), as for VELOCITY; then the species selection
+     user_interactions_analysis( analysisJson, analysisCancelJson );
      user_interactions_analysis_velmwl( analysisVelMwlJson, analysisVelMwlts );
   }
   //End of 5. ANALYSIS
@@ -8135,6 +8241,38 @@ void US_ReporterGMP::user_interactions_analysis_velmwl( QString analysisVelMwlJs
    html_assembled += tr( "<hr>" );
 }
 
+// Split a stored analysisCancel value: "CANCELED, by <user>; COMMENT, <text>; <UTC time>"
+// (older/shorter records are tolerated; a ';' inside the comment is preserved)
+static void split_cancel_value( const QString& value, QString& by, QString& comment, QString& when )
+{
+   QString rest = value;
+   int     ix   = rest.indexOf( "CANCELED, by" );
+   if ( ix >= 0 )
+   {
+      rest = rest.mid( ix + QString( "CANCELED, by" ).length() );
+   }
+
+   QStringList parts = rest.split( ";" );
+   by                = parts[0].trimmed();
+   comment           = "N/A";
+   when              = "N/A";
+
+   if ( parts.size() >= 3 )
+   {
+      when    = parts.last().trimmed();
+      comment = parts.mid( 1, parts.size() - 2 ).join( ";" ).trimmed();
+   }
+   else if ( parts.size() == 2 )
+   {
+      comment = parts[1].trimmed();
+   }
+
+   if ( comment.startsWith( "COMMENT," ) )
+   {
+      comment = comment.mid( QString( "COMMENT," ).length() ).trimmed();
+   }
+}
+
 //do user-interactions-analysis separately:
 void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString analysisCancelJson )
 {
@@ -8142,6 +8280,21 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
 
   QMap < QString, QString > analysis_status_map       = parse_autoflowStatus_analysis_json( analysisJson );
   QMap < QString, QString > analysisCancel_status_map = parse_autoflowStatus_analysis_json( analysisCancelJson );
+
+  // Were any triples cancelled because of a FITMEN failure (NaN, out-of-range, ...)?
+  bool                      fitmen_failed_found = false;
+  {
+     QMap<QString, QString>::iterator fj;
+     for ( fj = analysisCancel_status_map.begin(); fj != analysisCancel_status_map.end(); ++fj )
+     {
+        QString f_by, f_comment, f_when;
+        split_cancel_value( fj.value(), f_by, f_comment, f_when );
+        if ( f_comment.startsWith( "FITMEN FAILURE [" ) )
+        {
+           fitmen_failed_found = true;
+        }
+     }
+  }
 
   if ( !cAP2.job3auto ) // interactive FITMEN (manual)
     {
@@ -8158,42 +8311,55 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
       QMap < QString, QString >::iterator mfa;
       for ( mfa = analysis_status_map.begin(); mfa != analysis_status_map.end(); ++mfa )
 	{
-	  
-	  QString mfa_value         = mfa.value();
-	  QString pos               = mfa_value.split(", by")[0];
-	  QString performed_by_time = mfa_value.split(", by")[1];
+      QString     mfa_value         = mfa.value();
+      QStringList mfa_parts         = mfa_value.split( ", by" );
+      QString     pos               = mfa_parts[0];
+      QString     performed_by_time = mfa_parts.size() > 1 ? mfa_parts[1] : QString( "N/A" );
 
-	  QString performed_by, when;
-	  if ( performed_by_time.contains(";") )
-	    {
-	      performed_by      = performed_by_time.split(";")[0];
-	      when              = performed_by_time.split(";")[1];  
-	    }
-	  else
-	    {
-	      performed_by = performed_by_time;
-	      when         = "N/A";
-	    }
-	  html_assembled += tr(			       
-			       "<tr>"
-			       "<td> Channel:  %1, </td>"
-			       "<td>           %2, </td>"
-			       "<td> by:       %3, </td>"
-			       "<td> at:       %4  (UTC)</td>"
-			       "</tr>"
-						       )
-	    .arg( mfa.key()   )     //1
-	    .arg( pos )             //2
-	    .arg( performed_by )    //3
-	    .arg( when )            //4
-	    ;
-	}
-      
+      QString     performed_by, when;
+      if ( performed_by_time.contains( ";" ) )
+      {
+         performed_by = performed_by_time.split( ";" )[0];
+         when         = performed_by_time.split( ";" )[1];
+      }
+      else
+      {
+         performed_by = performed_by_time;
+         when         = "N/A";
+      }
+      html_assembled += tr( "<tr>"
+                            "<td> Channel:  %1, </td>"
+                            "<td>           %2, </td>"
+                            "<td> by:       %3, </td>"
+                            "<td> at:       %4  (UTC)</td>"
+                            "</tr>" )
+                           .arg( mfa.key() )    //1
+                           .arg( pos )          //2
+                           .arg( performed_by ) //3
+                           .arg( when )         //4
+         ;
+   }
+
       html_assembled += tr( "</table>" );
+
+      if ( fitmen_failed_found )
+      {
+         html_assembled += tr( "<p style=\"margin-left:25px\">Triples for which no position is listed FAILED at the FITMEN stage "
+                               "(see the failure information below).</p>" );
+      }
     }
   else  // FITMEN_AUTO (automatic)
     {
-      html_assembled += tr( "Meniscus positions have been determined automatically as best fit values for all channels." );
+       html_assembled += tr( "Meniscus positions have been determined automatically as best fit values for all channels" );
+       if ( fitmen_failed_found )
+       {
+          html_assembled +=
+             tr( ", except for the triples that FAILED at the FITMEN_AUTO stage (see the failure information below)." );
+       }
+       else
+       {
+          html_assembled += tr( "." );
+       }
     }
 
   
@@ -8214,43 +8380,104 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
       QMap < QString, QString >::iterator cj;
       for ( cj = analysisCancel_status_map.begin(); cj != analysisCancel_status_map.end(); ++cj )
 	{
-	  
-	  QString cj_value                 = cj.value();
-	  QString performed_by_reason_time = cj_value.split("CANCELED, by")[1];
-	  
-	  QString performed_by, reason, when;
-	  if ( performed_by_reason_time.contains(";") )
-	    {
-	      performed_by      = performed_by_reason_time.split(";")[0];
-	      reason            = performed_by_reason_time.split(";")[1];
-	      when              = performed_by_reason_time.split(";")[2];  
-	    }
-	  else
-	    {
-	      performed_by = performed_by_reason_time;
-	      reason       = "N/A";
-	      when         = "N/A";
-	    }
-	  html_assembled += tr(			       
-			       "<tr>"
-			       "<td> Jobs Canceled for:  %1, </td>"
-			       "</tr>"
-			       "<tr>"
-			       "<td> Jobs Canceled by:   %2, </td>"
-			       "</tr>"
-			       "<tr>"
-			       "<td> Reason:             %3, </td>"
-			       "</tr>"
-			       "<tr>"
-			       "<td> When:               %4 (UTC) </td>"
-			       "</tr>"
-						       )
-	    .arg( cj.key()   )      //1
-	    .arg( performed_by )    //2
-	    .arg( reason )          //3
-	    .arg( when )            //4
-	    ;
-	}
+      QString performed_by, reason, when;
+      split_cancel_value( cj.value(), performed_by, reason, when );
+
+      if ( reason.startsWith( "FITMEN FAILURE [" ) )
+      {
+         // Job cancellation caused by a failure at the FITMEN stage: report failure type and details
+         int     ib    = reason.indexOf( ']' );
+         QString ftype = reason.mid( QString( "FITMEN FAILURE [" ).length(), ib - QString( "FITMEN FAILURE [" ).length() );
+         QString details =
+            ( ib >= 0 && reason.mid( ib + 1 ).startsWith( ":" ) ) ? reason.mid( ib + 2 ).trimmed() : QString( "N/A" );
+
+         // Manual FITMEN: the fit failed after the user changed the Fit Order and the user chose to stop
+         // (marker written by US_FitMeniscus::handle_failed_refit())
+         const bool user_stopped_refit = ( ftype == "NAN" && !cAP2.job3auto && details.contains( ", user chose to stop:" ) );
+
+         QString    type_descr;
+         if ( user_stopped_refit )
+         {
+            type_descr = "Bad fit after a change of the Fit Order: no usable position";
+         }
+         else if ( ftype == "NAN" )
+         {
+            type_descr = "NaN meniscus/bottom position: bad fit";
+         }
+         else if ( ftype == "OUT_OF_RANGE" )
+         {
+            type_descr = cAP2.job3auto ? "Extrapolated position outside of the original radial fitting range"
+                                       : "Best-fit position outside of the allowed range of the 2DSA-FM models";
+         }
+         else if ( ftype == "NO_FM_MODELS" )
+         {
+            type_descr = "No 2DSA-FM models found";
+         }
+         else if ( ftype == "DATA_RANGE" )
+         {
+            type_descr = "Meniscus position extends into the data range";
+         }
+         else if ( ftype == "BAD_VALUES" )
+         {
+            type_descr = "Unreasonable meniscus/bottom value";
+         }
+         else
+         {
+            type_descr = ftype;
+         }
+
+         QString stage_descr = cAP2.job3auto ? "FITMEN_AUTO" : "FITMEN (manual)";
+         QString by_descr    = QString( "triple FAILED at %1 stage; jobs canceled automatically (session of: %2)" )
+                               .arg( stage_descr )
+                               .arg( performed_by );
+         if ( ( ftype == "OUT_OF_RANGE" && !cAP2.job3auto ) || user_stopped_refit )
+         {
+            by_descr = QString( "user, who chose to stop processing this triple (session of: %1)" ).arg( performed_by );
+         }
+
+         html_assembled += tr( "<tr>"
+                               "<td> Jobs Canceled for:  %1, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> Jobs Canceled by:   %2, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> Failure Type:       <span style=\"color:red;\">%3</span>, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> Reason:             %4, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> When:               %5 (UTC) </td>"
+                               "</tr>" )
+                              .arg( cj.key() )   //1
+                              .arg( by_descr )   //2
+                              .arg( type_descr ) //3
+                              .arg( details )    //4
+                              .arg( when )       //5
+            ;
+      }
+      else
+      {
+         html_assembled += tr( "<tr>"
+                               "<td> Jobs Canceled for:  %1, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> Jobs Canceled by:   %2, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> Reason:             %3, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> When:               %4 (UTC) </td>"
+                               "</tr>" )
+                              .arg( cj.key() )     //1
+                              .arg( performed_by ) //2
+                              .arg( reason )       //3
+                              .arg( when )         //4
+            ;
+      }
+   }
     }
   else
     {
@@ -12794,6 +13021,8 @@ void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf
      qry << "update_autoflowStatusReport_record" << autoflowStatusID << AutoflowID_auto << reporting_Json;
 
      db->query( qry );
+
+     report_saved_to_db = true; // report and its record are in the DB
    }
     }
   else

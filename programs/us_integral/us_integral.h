@@ -75,6 +75,19 @@ class US_Integral : public US_Widgets
         //! \param attr  0:s  1:f/f0  2:molar mass  3:D  5:vbar  6:Rh
         void     select_x_axis_auto( int attr );
 
+        //! \brief Set display names for the legend entries (GMP report): maps a species'
+        //!        model description (as the legend would show it) to the text shown instead.
+        //! \param names Raw legend text -> display text; labels not in the map are unchanged.
+        void     set_display_names( const QMap<QString, QString>& names )
+        {
+           display_names.clear();
+
+           for ( auto it = names.constBegin(); it != names.constEnd(); ++it )
+           { // keys compared trimmed: a model description may carry blanks that the legend label does not
+              display_names[it.key().trimmed()] = it.value();
+           }
+        }
+
         //! \brief Pointer to the plot (for saving image in report)
         QwtPlot* rp_data_plot( void )
         {
@@ -149,6 +162,9 @@ class US_Integral : public US_Widgets
         //! vertical lines on the plot (e.g. analysis-profile report-item
         //! ranges)
         QList<QPair<double, double>>  range_lines;
+
+        //! Legend text replacements (raw text -> display text), set by the report
+        QMap<QString, QString>        display_names;
 
         //! If true (GMP report), legend entries show only the model/species
         //! name, without the trailing " (run-info)[n]" part of the label
