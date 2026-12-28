@@ -5101,6 +5101,8 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
       }
    }
 
+   const QString old_runID = runID;
+   const QString old_dir   = currentDir;
    if ( runIDt != runID )
    {
       // Let the user know that the runID name has changed
@@ -5134,6 +5136,13 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
 
    const int nfiles = result.files;
    const QStringList& experrs = result.errors;
+   if ( nfiles == 0 && runID != old_runID && us_xpn_run_id_given( old_runID ) )
+   { // Nothing was written under the new run ID, so the run ID and directory before stay
+      runID      = old_runID;
+      currentDir = old_dir;
+      le_dir->setText( currentDir );
+      xpn_data->set_run_values( runID, runType );
+   }
    haveTmst = QFile( currentDir + "/" + runID + ".time_state.tmst" ).exists();
    pb_showtmst->setEnabled( haveTmst );
 

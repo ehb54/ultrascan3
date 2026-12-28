@@ -2687,11 +2687,18 @@ int US_XpnData::export_auc( QVector< US_DataIO::RawData >& allData )
    const QStringList refusals  = export_refusals( names ); // Decided before any file is written
    QString cur_dir   = US_Settings::importDir() + "/" + runID + "/";
    DbgLv( 1 ) << "expA: ntrips" << ntrips << "cur_dir" << cur_dir;
+   if ( !refusals.contains( QString() ) )
+   { // No directory is made for a run of which no dataset is written
+      exp_errors = refusals;
+      return nfiles;
+   }
    QDir dir;
+   bool made_dir = false;
    if ( ! dir.exists( cur_dir ) )
    {
       if ( dir.mkpath( cur_dir ) )
       {
+         made_dir = true;
          qDebug() << "Create directory " << cur_dir;
       }
       else
@@ -2741,6 +2748,10 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
 
    if ( nfiles == 0 )
    { // A folder that received no .auc file keeps the time state it has
+      if ( made_dir )
+      {
+         dir.rmdir( cur_dir ); // A directory made here and left empty is not kept
+      }
       return nfiles;
    }
 
@@ -3126,11 +3137,18 @@ int US_XpnData::export_auc_auto( QVector< US_DataIO::RawData >& allData, bool& t
    const QStringList refusals  = export_refusals( names ); // Decided before any file is written
    QString cur_dir   = US_Settings::importDir() + "/" + runID + "/";
    DbgLv( 1 ) << "expA: ntrips" << ntrips << "cur_dir" << cur_dir;
+   if ( !refusals.contains( QString() ) )
+   { // No directory is made for a run of which no dataset is written
+      exp_errors = refusals;
+      return nfiles;
+   }
    QDir dir;
+   bool made_dir = false;
    if ( ! dir.exists( cur_dir ) )
    {
       if ( dir.mkpath( cur_dir ) )
       {
+         made_dir = true;
          qDebug() << "Create directory " << cur_dir;
       }
       else
@@ -3180,6 +3198,10 @@ DbgLv(1) << "expA:   nf" << nfiles << "fname" << fname
 
    if ( nfiles == 0 )
    { // A folder that received no .auc file keeps the time state it has
+      if ( made_dir )
+      {
+         dir.rmdir( cur_dir ); // A directory made here and left empty is not kept
+      }
       return nfiles;
    }
 
