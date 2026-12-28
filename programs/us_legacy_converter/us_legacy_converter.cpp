@@ -443,11 +443,11 @@ bool US_LegacyConverter::read_beckman_files(const QString& path, QString& status
       QString log_1;
       log_1 += tr("Speed : %1\n").arg(speed);
       log_1 += tr("Run Type : %1 (%2)\n").arg(data_types.value(runtype), runtype);
-      log_1 += tr("Number of Parsed Files : %1\n").arg(subd.count());
+      log_1 += tr( "Number of Files in the Folder : %1\n" ).arg( subd.count() );
       log_1 += tr("Number of Beckman Data Objects : %1\n").arg(rawscan.count());
       qDebug().noquote() << log_1;
 
-      QString msg("Speed : %1, Run type : %2 (%3), Number of the processed files: %4");
+      QString msg( "Speed : %1, Run type : %2 (%3), Number of files in the folder: %4" );
       te_info->append(msg.arg(speed).arg(data_types.value(runtype), runtype).arg(subd.count()));
       te_info->moveCursor(QTextCursor::End);
       qApp->processEvents();

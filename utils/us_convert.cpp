@@ -170,7 +170,20 @@ void US_Convert::readLegacyData(
    for ( int i = 0; i < fileList.size(); i++ )
    {
       US_DataIO::BeckmanRawScan data;
-      US_DataIO::readLegacyFile( dir + fileList[ i ], data );
+
+      // A file that cannot be read as a scan is left out
+      if ( !US_DataIO::readLegacyFile( dir + fileList[i], data ) )
+      {
+         qDebug() << "CVT:rdLegD: left out, not a readable scan:" << fileList[i];
+         continue;
+      }
+
+      // So is one that has its header but no readings: there is nothing to convert
+      if ( data.xvalues.isEmpty() )
+      {
+         qDebug() << "CVT:rdLegD: left out, no readings:" << fileList[i];
+         continue;
+      }
 
       // Add channel
       QChar c = fileList[ i ].at( 0 );  // Get 1st character
@@ -179,12 +192,22 @@ void US_Convert::readLegacyData(
 
       if ( runType == "RI" )          // Split out the two readings in RI data
       {
+         // The third column holds the second reading.  readLegacyFile()
+         // drops that column when every value is zero or missing: the file
+         // then has no second reading, and there is no channel B.  Zeros in
+         // its place would later be taken for a measured intensity.
+         if ( data.stddevs.size() != data.rvalues.size() )
+         {
+            rawLegacyData << data;
+            continue;
+         }
+
          US_DataIO::BeckmanRawScan data2 = data;  // Alter to store 2nd dataset
          for ( int j = 0; j < data.rvalues.size(); j++ )
          {
-            data2.rvalues[ j ] = data2.stddevs[ j ]; // Reading 2 here for RI
-            data .stddevs[ j ] = 0.0;
-            data2.stddevs[ j ] = 0.0;
+            data2.rvalues[j] = data2.stddevs[j];
+            data.stddevs[j]  = 0.0;
+            data2.stddevs[j] = 0.0;
          }
 
          data2.channel = 'B';
@@ -275,7 +298,8 @@ int US_Convert::saveToDisk(
       if ( ! d.remove( rmvfiles[ ii ] ) )
          qDebug() << "Unable to remove file" << rmvfiles[ ii ];
 
-   QString wavelnp = "";
+   // File names already written, without the run ID and extension
+   QStringList usedNames;
 
    for ( int i = 0; i < triples.size(); i++ )
    {
@@ -306,10 +330,27 @@ int US_Convert::saveToDisk(
           {
              double dwlen    = wavelength.toDouble();
              wavelength      = QString::number( qRound( dwlen ) );
-             if ( wavelength == wavelnp )
-                wavelength      = wavelength + "b";
           }
-          wavelnp            = wavelength;
+          // Wavelengths of one cell and channel that round to the same whole
+          // number: the first keeps the number, later ones get the next unused
+          // letter suffix, b to z, then zb to zz and so on, so every file is kept.
+          // The suffix is only in the file name.  The experiment XML keeps the
+          // fractional wavelength, which US_Experiment::readFromDisk() does not
+          // match to the rounded wavelength of the file.
+          QString suffix;
+          while ( usedNames.contains( cell + "." + channel + "." + wavelength + suffix ) )
+          {
+             if ( suffix.isEmpty() || suffix.endsWith( 'z' ) )
+             {
+                suffix += 'b';
+             }
+             else
+             {
+                suffix[suffix.size() - 1] = QChar( suffix.back().unicode() + 1 );
+             }
+          }
+          wavelength += suffix;
+          usedNames << cell + "." + channel + "." + wavelength;
           filename           = runID      + "."
                              + runType    + "."
                              + cell       + "."
@@ -516,7 +557,8 @@ qDebug() << "Cvt:  runType" << runType;
       // Get the actual delta out of the header lines
       QStringList descriptionParts = rawLegacyData[ 0 ]
             .description.split( " ", Qt::SkipEmptyParts );
-      QString proto = descriptionParts[ 1 ].toLatin1();
+      // The spacing is the second word of the description, if there is one
+      QString proto = descriptionParts.size() > 1 ? descriptionParts[1] : QString();
       proto.remove( "," );
 
       // Some IP data doesn't have this
@@ -819,16 +861,31 @@ US_DataIO::Scan US_Convert::newScanSubset(
    s.plateau     = oldScan.plateau;
    s.delta_r     = oldScan.delta_r;
 
-   // Now copy the readings that are in this subset
+   // Now copy the readings that are in this subset, with their standard
+   // deviations when the scan has them
    s.rvalues.clear();
-   int first_reading = 0;
+   s.stddevs.clear();
+   const bool copyStddevs   = ( oldScan.nz_stddev && oldScan.stddevs.size() == oldScan.rvalues.size() );
+   int        nnz           = 0;
+   int        first_reading = -1;
    for ( int i = 0; i < oldScan.rvalues.size(); i++ )
    {
       if ( ( xvalues[ i ] >= r_start ) &&
            ( xvalues[ i ] <= r_end   ) )
       {
          s.rvalues << oldScan.rvalues[ i ];  // copy this dataset point
-         if ( first_reading == 0 ) first_reading = i;
+         if ( copyStddevs )
+         {
+            s.stddevs << oldScan.stddevs[i];
+            if ( oldScan.stddevs[i] != 0.0 )
+            {
+               nnz++;
+            }
+         }
+         if ( first_reading < 0 )
+         {
+            first_reading = i;
+         }
       }
    }
 
@@ -850,6 +907,13 @@ US_DataIO::Scan US_Convert::newScanSubset(
 
    s.interpolated = QByteArray( (char*)interpolated, bitmap_size );
    delete [] interpolated;
+
+   // The subset has standard deviations only if one of them is non-zero
+   s.nz_stddev = ( nnz > 0 );
+   if ( nnz == 0 )
+   {
+      s.stddevs.clear();
+   }
 
    return s;
 }

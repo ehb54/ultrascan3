@@ -369,13 +369,19 @@ int US_DataIO::writeRawData( const QString& file, RawData& data )
    pp.max_data2      = -1.0e99;
 
    bool    allz_stdd = true;
+   bool    some_none = false;
    int     scCount   = data.scanCount();
    int     ptCount   = data.pointCount();
 
    for ( int ii = 0; ii < scCount; ii++ )
    {
       Scan* sc          = &data.scanData[ ii ];
-      bool  nz_stddev   = ( sc->nz_stddev  &&  sc->stddevs.size() > 0 );
+      bool  nz_stddev   = ( sc->nz_stddev && sc->stddevs.size() == sc->rvalues.size() );
+
+      if ( !nz_stddev )
+      {
+         some_none = true;
+      }
 
       for ( int jj = 0; jj < ptCount; jj++ )
       {
@@ -395,6 +401,12 @@ int US_DataIO::writeRawData( const QString& file, RawData& data )
    {
       pp.min_data2      = 0.0;
       pp.max_data2      = 0.0;
+   }
+   else if ( some_none )
+   {
+      // A scan without standard deviations is written as zeros
+      pp.min_data2 = qMin( pp.min_data2, 0.0 );
+      pp.max_data2 = qMax( pp.max_data2, 0.0 );
    }
 
    // Distance between radius entries
@@ -518,8 +530,9 @@ void US_DataIO::writeScan( QDataStream&    ds, const Scan&       data,
    double  delta  = ( pp.max_data1 - pp.min_data1 ) / 65535;
    double  delta2 = ( pp.max_data2 - pp.min_data2 ) / 65535;
 
-   bool    stdDev = ( ( pp.min_data2 != 0.0  ||  pp.max_data2 != 0.0 )
-                  &&  ( data.stddevs.size() == data.rvalues.size()   ) );
+   // The reader expects standard deviations for every scan or for none
+   bool    stdDev = ( pp.min_data2 != 0.0 || pp.max_data2 != 0.0 );
+   bool    ownDev = ( data.nz_stddev && data.stddevs.size() == data.rvalues.size() );
 
    for ( int ii = 0; ii < data.rvalues.size(); ii++ )
    {
@@ -532,7 +545,7 @@ void US_DataIO::writeScan( QDataStream&    ds, const Scan&       data,
       // If applicable, write std deviation
       if ( stdDev )
       {
-         double sval = data.stddevs[ ii ];
+         double sval = ownDev ? data.stddevs[ii] : 0.0;
          si          = ( delta2 > 0.0 ) ? (quint16) qRound( ( sval - pp.min_data2 ) / delta2 ) : 0;
          qToLittleEndian( si, ui.u );
          write( ds, ui.c, 2, crc );
