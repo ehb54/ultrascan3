@@ -15,8 +15,8 @@ using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::StrictMock;
 
-// getAllFromDB is tested here on a given connection; the master-password
-// overload, which opens its own, is in test_us_buffer_component_live.cpp.
+// getAllFromDB is tested here on a given connection. The master-password
+// overload opens its own, so it needs a live database and is not tested here.
 
 namespace
 {
