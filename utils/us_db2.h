@@ -24,15 +24,6 @@ public:
     */
     US_DB2();
 
-    /*! \brief Constructor for the US_DB2 class. Initialization is performed
-        and connection is attempted. Connects to a database using the currently
-        defined database stored by US_Config and \ref US_Settings. This
-        constructor uses an SSL connection.
-
-        \param masterPW Master password to decrypt DB password
-    */
-    US_DB2( const QString& );
-
     /*! \brief Generic destructor for the US_DB2 class. Database connection
         is terminated and any resources in use are closed and deleted.
         A transaction still open is rolled back first.
@@ -74,15 +65,6 @@ public:
 
     //! Whether the database server rejected the most recent connection credentials.
     bool                         loginRejected() const;
-
-    /*! \brief Connects to a database using the currently defined database
-        stored by US_Config and \ref US_Settings. This constructor
-        uses an SSL connection.
-
-        \param masterPW Master password to decrypt DB password
-        \param err      A reference to a string for error responses.
-    */
-    bool connect( const QString& masterPW, QString& err ) override;
 
     /*! \brief Connects to a database using authentication parameters
         supplied in the argument list.
@@ -189,6 +171,23 @@ public:
     */
     int statusQuery( const QStringList& arguments ) override;
 
+    /*! \brief Like statusQuery(), but returns the columns of the first result
+        row in \a firstRow, the status first.
+
+        \param arguments A list that contains the function name and any
+                         additional arguments needed.
+        \param firstRow  Receives the columns of the first row.
+    */
+    int                          statusQueryRow( const QStringList& arguments, QStringList& firstRow ) override;
+
+    /*! \brief Like statusQueryRow(), and when the status is zero also returns
+        the rows of the next result set in \a rows.
+    */
+    int      statusQueryRows( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ) override;
+
+    //! \brief Runs the authenticated CALL and leaves the first result set unread.
+    void     resultQuery( const QStringList& arguments ) override;
+
     /*! \brief Implements a query on the active database connection,
         cleaning up any unused results from a previous query. FunctionQuery()
         returns the integer status of the query from the US3 database,
@@ -239,13 +238,17 @@ public:
     */
     QVariant value( unsigned index ) override;
 
+    //! \brief The column's bytes in the current row with their stored length, so binary
+    //! data with NUL bytes is whole. Empty for NULL or an index out of bounds.
+    QByteArray bytesValue( unsigned index ) override;
+
     /*! \brief Returns TRUE if the US3 system is connected to a database,
         or returns FALSE otherwise.
     */
     bool isConnected() override;
 
     //! \brief The server and database a connect call reached.
-    QString                      instance() const override
+    QString  instance() const override
     {
        return reached;
     }
@@ -271,6 +274,7 @@ public:
         for a text string describing the error.
     */
     int lastErrno() override;
+    Failure                      lastFailure() override;
 
     /*! \brief Returns the ID of the row resulting from the most recent INSERT or
         UPDATE statement.

@@ -139,6 +139,10 @@ bool US_DbUnitOfWork::call( const QStringList& procedure )
       return fail( Failure::Refused, QString( "%1 is not declared by %2" ).arg( name, op.kind ) );
    }
    const int status = db.statusQuery( procedure );
+   if ( status == IUS_DB2::NOTPERMITTED )
+   {
+      return fail( Failure::NotPermitted, QString( "%1 refused: %2" ).arg( name, db.lastError() ) );
+   }
    if ( status != IUS_DB2::OK )
    {
       return fromServer( QString( "%1 returned %2: %3" ).arg( name ).arg( status ).arg( db.lastError() ) );
@@ -153,6 +157,10 @@ bool US_DbUnitOfWork::upload( const QString& path, const QString& procedure, int
       return fail( Failure::Refused, QString( "%1 is not declared by %2" ).arg( procedure, op.kind ) );
    }
    const int status = db.writeBlobToDB( path, procedure, id );
+   if ( status == IUS_DB2::NOTPERMITTED )
+   {
+      return fail( Failure::NotPermitted, QString( "%1 refused: %2" ).arg( procedure, db.lastError() ) );
+   }
    if ( status != IUS_DB2::OK )
    {
       return fromServer( QString( "%1 returned %2: %3" ).arg( procedure ).arg( status ).arg( db.lastError() ) );

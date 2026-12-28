@@ -9,17 +9,30 @@
 #include "us_keychain_provider.h"
 #include "us_master_password_provider.h"
 #include "us_password_provider.h"
+#include "us_session.h"
+#include "us_session_token_provider.h"
 
 namespace
 {
 using Factory = std::function<IUS_SecurityProvider*( const US_Session* )>;
 
+// Sessions are kept where the session says, by default in the shared sign-in file.
+IUS_SecurityProvider* tokens( US_PasswordProvider* credentials, const US_Session* session )
+{
+   return new US_SessionTokenProvider( QSharedPointer<US_PasswordProvider>( credentials ),
+                                       session != nullptr ? session->tokenStore() : QSharedPointer<IUS_TokenStore>() );
+}
+
 const QMap<QString, Factory>& providers()
 {
+   // Every way of signing in starts a session and connects with its token,
+   // which the person's other programs share. An older server without the
+   // session procedures is connected to with the password, as before.
    static const QMap<QString, Factory> all = {
-      { "master-password", []( const US_Session* session ) { return new US_MasterPasswordProvider( session ); } },
-      { "keychain", []( const US_Session* ) { return new US_KeychainProvider; } },
-      { "directory", []( const US_Session* ) { return new US_DirectoryProvider; } },
+      { "master-password",
+        []( const US_Session* session ) { return tokens( new US_MasterPasswordProvider( session ), session ); } },
+      { "keychain", []( const US_Session* session ) { return tokens( new US_KeychainProvider, session ); } },
+      { "directory", []( const US_Session* session ) { return tokens( new US_DirectoryProvider, session ); } },
    };
    return all;
 }

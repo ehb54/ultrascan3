@@ -1,6 +1,6 @@
 //! \file test_us_database_sign_in_warning_gui.cpp
 // Database Setup signs in to a server account profile without a question about
-// the database in use, since each program holds its own sign-in, and says why a
+// the database in use, since a setup sign-in starts and ends no session, and says why a
 // sign-in failed. It needs no server: the password box is closed, or the
 // connection is refused at a closed port.
 

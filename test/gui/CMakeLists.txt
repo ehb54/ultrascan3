@@ -1,3 +1,12 @@
+us3_add_gui_test(test_us_dialog_controls
+        SOURCES
+            test_us_dialog_controls.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+
 us3_add_gui_test(test_us_editor_gui
         SOURCES
             test_us_editor_gui.cpp
@@ -91,6 +100,15 @@ us3_add_gui_test(test_us_passwd_gui
             gui
         )
 
+us3_add_gui_test(test_us_buffer_calc_gui
+        SOURCES
+            test_us_buffer_calc_gui.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
+        LABELS
+            gui
+        )
+
 us3_add_gui_test(test_us_buffer_gui
         SOURCES
             test_us_buffer_gui.cpp
@@ -152,6 +170,15 @@ us3_add_gui_test(test_us_convert_gui_save
             UltraScan3::Gui_Static
         INCLUDE_DIRECTORIES
             ${CMAKE_SOURCE_DIR}/test/utils/support
+        LABELS
+            gui
+        )
+
+us3_add_gui_test(test_us3_screenshot
+        SOURCES
+            test_us3_screenshot.cpp
+        LIBRARIES
+            UltraScan3::Gui_Static
         LABELS
             gui
         )

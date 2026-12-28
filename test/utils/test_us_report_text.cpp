@@ -452,6 +452,15 @@ TEST_F( TestUSReportText, SixCellRowClosesTheLastCellAndRow )
               QStringLiteral( "      <tr><td>Speed</td><td>60000</td><td>100</td><td>59995</td><td></td><td>YES</td></tr>\n" ) );
 }
 
+TEST_F( TestUSReportText, HtmlTextShowsAngleBracketsAndKeepsSavedEscapes )
+{
+   using US_ReportText::html_text;
+   EXPECT_EQ( html_text( "BSA <1 mg/ml> & buffer" ), QString( "BSA &lt;1 mg/ml&gt; & buffer" ) );
+   // As a model saved by an earlier release holds it
+   EXPECT_EQ( html_text( "BSA &lt;1 mg/ml&gt;" ), QString( "BSA &lt;1 mg/ml&gt;" ) );
+   EXPECT_EQ( html_text( "plain" ), QString( "plain" ) );
+}
+
 // Every analysis type with each suffix, description and width: FEMatch's
 // title without the (IT) mark, the reporter's with it. The cases the shared
 // version names differently are left to ModelTitlesNameEveryTypeAndSuffix.

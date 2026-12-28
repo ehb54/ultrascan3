@@ -1,8 +1,7 @@
 //! \file test_us_passwd_gui.cpp
 // US_Passwd's dialogs, retry loop and caching, driven through the modal
 // dialogs it opens. Its messages are recorded through US_Notify instead of
-// shown. The session uses an in-memory store so the user's shared memory is
-// never touched.
+// shown. The session uses its own in-memory store, not the program's.
 
 #include "us3_gui_test_main.h"
 
@@ -18,6 +17,7 @@
 #include "us_credential_source.h"
 #include "us_db2.h"
 #include "us_db_provider.h"
+#include "us_master_password_provider.h"
 #include "us_notify.h"
 #include "us_passwd.h"
 #include "us_session.h"
@@ -78,7 +78,7 @@ class DialogScript : public QObject
    public:
       using Action = std::function<void( QWidget* )>;
 
-      explicit DialogScript( QList<Action> actions ) : actions( actions )
+      explicit DialogScript( const QList<Action>& actions ) : actions( actions )
       {
          connect( &timer, &QTimer::timeout, this, [this] { poll(); } );
          timer.start( 10 );
@@ -222,6 +222,9 @@ class US_PasswdGuiTest : public QObject
          store = QSharedPointer<MemoryStore>( new MemoryStore );
          session.reset();
          session.reset( new US_SessionOverride( store ) );
+         // These cases are about the master password's own dialogs, which a
+         // server without sessions still signs with.
+         US_Session::instance().setSecurityProvider( QSharedPointer<IUS_SecurityProvider>( new US_MasterPasswordProvider ) );
          US_Settings::set_UltraScanPW( syntheticHash );
          qApp->setProperty( US_Notify::HeadlessProperty, QVariant() );
          notifier = QSharedPointer<RecordingNotifier>( new RecordingNotifier );

@@ -32,6 +32,7 @@ class US_UTIL_EXTERN US_XpnData : public QObject
             int       expId;         //!< Experiment ID
             QString   rotorSN;       //!< Rotor serial number
             QString   datapath;      //!< Data path
+            QString   startUTC;      //!< UTC with PostgreSQL microsecond precision for calibration lookup
             QDateTime expstart;      //!< Experiment start
             QString   instrSN;       //!< Instrument serial number
             QString   scimo1sn;      //!< Science module 1 serial number
@@ -227,6 +228,9 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       //! \returns       Status of connect (true->connected OK)
       bool    connect_data( const QString, const QString, const int = 5432 );
 
+      //! UTC start of a scanned Optima run, empty if unavailable.
+      QString     experimentStartUTC( int runId ) const;
+
       //! \brief Scan the DB for Runs information
       //! \param runInfo Reference for returned run info strings
       //! \returns       Number of runs (runInfo size)
@@ -284,8 +288,10 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       //! \brief Load XPN internal variables from loaded rawDatas
       //! \param allData Vector of loaded rawDatas
       //! \param ifpaths List of auc file paths
-      void    load_auc      ( QVector< US_DataIO::RawData >&,
-                              const QStringList );
+      //! \returns       False, with nothing changed, when there are no
+      //!                datasets, fewer paths than datasets, or a dataset
+      //!                with no scans; the reason goes to status_text
+      bool        load_auc( QVector<US_DataIO::RawData>&, const QStringList );
 
       //! \brief Return lambda values for raw original
       //! \param wls     Output lambdas vector for the imported data
@@ -318,11 +324,18 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       int     rebuild_rawData ( QVector< US_DataIO::RawData >& );
 
       //! \brief Export to openAUC
+      //!
+      //! Each file is named by its own data type.  An existing time state is
+      //! kept when the data were loaded from files, since the scans alone
+      //! cannot restore its second-by-second records.  Under a new run ID it is
+      //! copied from the directory the data were loaded from.
       //! \param allData Input vector of rawDatas built from XPN data
       //! \returns       Number of files actually written.  A triple the writer
       //!                rejects is not counted;  export_error() describes it.
       int     export_auc      ( QVector< US_DataIO::RawData >& );
       int     export_auc_auto ( QVector< US_DataIO::RawData >&, bool& );
+      //! As export_auc_auto, writing into \p outputDir instead of <importDir>/<runID>
+      int     export_auc_auto ( QVector< US_DataIO::RawData >&, bool&, const QString& outputDir );
 
       //! \brief Report on triples the last export failed to write
       //! \returns       Description of the failures, empty if there were none
@@ -469,6 +482,18 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       QString   runID;               //!< Run ID
       QString   runType;             //!< Run Type (usually "RI")
       QStringList exp_errors;        //!< Triples the last export could not write
+
+      //! \brief The file name, without a directory, of each exported dataset
+      QStringList               export_names( const QVector<US_DataIO::RawData>& ) const;
+
+      //! \brief Keep the time state that loaded data came with
+      //! \param tspath  Path of the time state the export is to write
+      //! \returns       Number of files copied, or -1 if there is none to keep
+      int                       keep_time_state( const QString& tspath ) const;
+
+      //! \brief Read the System Status rows again, keeping them if none come back
+      //! \param idRun  Run ID in the Optima database
+      void                      reload_status( int idRun );
 
    private slots:
 

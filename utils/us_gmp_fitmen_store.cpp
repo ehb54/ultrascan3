@@ -113,6 +113,8 @@ US_GmpFitmenResult fromUnit( const US_DbUnitOfWork& w )
       case US_DbUnitOfWork::Failure::Unknown:
          return US_GmpFitmenResult::make(
             O::OutcomeUnknown, "outcome_unknown", "Whether the decision was saved is unknown; retry to find out" );
+      case US_DbUnitOfWork::Failure::NotPermitted:
+         return US_GmpFitmenResult::make( O::NotEligible, "not_permitted", "Nothing was saved: " + w.error() );
       default:
          return US_GmpFitmenResult::make( O::Failed, "failed", "Nothing was saved: " + w.error() );
    }

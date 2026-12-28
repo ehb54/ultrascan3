@@ -13,7 +13,7 @@ macx {
 
 win32 {
       TARGET   = us_utils
-      LIBS  += -L$${OPENSSL}/lib -lssl -lcrypto -lgdi32
+      LIBS  += -L$${OPENSSL}/lib -lssl -lcrypto -lgdi32 -lcrypt32
       DEFINES += US_MAKE_UTIL_DLL
 }
 
@@ -23,6 +23,7 @@ win32 {
 HEADERS      = us_ana_profile.h   \
                us_ana_profile_loader.h \
                us_analyte.h       \
+               us_analyte_save.h  \
                us_archive.h       \
                us_astfem_math.h   \
                us_astfem_rsa.h    \
@@ -32,6 +33,23 @@ HEADERS      = us_ana_profile.h   \
                us_report_text.h \
                us_program_input.h \
                us_buffer.h        \
+               us_buffer_calc.h   \
+               us_capability.h    \
+               us_investigator_save.h \
+               us_buffer_save.h \
+               us_project_save.h \
+               us_solution_save.h \
+               us_record_delete.h \
+               us_model_save.h \
+               us_run_protocol_save.h \
+               us_data_delete.h \
+               us_gmp_run_save.h \
+               us_autoflow_records.h \
+               us_optima_artifact.h \
+               us_optima_export.h \
+               us_optima_submit.h \
+               us_gmp_esign_save.h \
+               us_run_import_save.h \
                us_cfa_data.h      \
                us_constants.h     \
                us_convert.h       \
@@ -39,6 +57,9 @@ HEADERS      = us_ana_profile.h   \
                us_crc.h           \
                us_credential_source.h \
                us_csv_data.h      \
+               us_chromatic_aberration.h \
+               us_chromatic_history.h \
+               us_lims_version.h \
                us_dataIO.h        \
                us_datafiles.h     \
                us_db2.h           \
@@ -47,7 +68,6 @@ HEADERS      = us_ana_profile.h   \
                us_dmga_constr.h   \
                us_eprofile.h      \
                us_experiment.h  \
-               us_global.h        \
                us_hardware.h      \
                us_hydrosim.h      \
                us_http_post.h     \
@@ -67,6 +87,11 @@ HEADERS      = us_ana_profile.h   \
                us_master_password_provider.h \
                us_password_provider.h \
                us_security_registry.h \
+               us_session_token_provider.h \
+               ius_token_store.h \
+               us_memory_token_store.h \
+               us_private_directory.h \
+               us_token_file.h \
                us_level_authorization.h \
                us_project.h       \
                us_protocol_util.h \
@@ -103,6 +128,7 @@ HEADERS      = us_ana_profile.h   \
 SOURCES      = us_ana_profile.cpp   \
                us_ana_profile_loader.cpp \
                us_analyte.cpp       \
+               us_analyte_save.cpp  \
                us_archive.cpp       \
                us_astfem_math.cpp   \
                us_astfem_rsa.cpp    \
@@ -111,6 +137,23 @@ SOURCES      = us_ana_profile.cpp   \
                us_model_simulation.cpp \
                us_report_text.cpp \
                us_buffer.cpp        \
+               us_buffer_calc.cpp   \
+               us_capability.cpp    \
+               us_investigator_save.cpp \
+               us_buffer_save.cpp \
+               us_project_save.cpp \
+               us_solution_save.cpp \
+               us_record_delete.cpp \
+               us_model_save.cpp \
+               us_run_protocol_save.cpp \
+               us_data_delete.cpp \
+               us_gmp_run_save.cpp \
+               us_autoflow_records.cpp \
+               us_optima_artifact.cpp \
+               us_optima_export.cpp \
+               us_optima_submit.cpp \
+               us_gmp_esign_save.cpp \
+               us_run_import_save.cpp \
                us_cfa_data.cpp      \
                us_constants.cpp     \
                us_convert.cpp       \
@@ -126,7 +169,6 @@ SOURCES      = us_ana_profile.cpp   \
                us_dmga_constr.cpp   \
                us_eprofile.cpp      \
                us_experiment.cpp  \
-               us_global.cpp        \
                us_hardware.cpp      \
                us_http_post.cpp     \
                us_hydrosim.cpp      \
@@ -146,6 +188,10 @@ SOURCES      = us_ana_profile.cpp   \
                us_master_password_provider.cpp \
                us_password_provider.cpp \
                us_security_registry.cpp \
+               us_session_token_provider.cpp \
+               us_memory_token_store.cpp \
+               us_private_directory.cpp \
+               us_token_file.cpp \
                us_level_authorization.cpp \
                us_project.cpp       \
                us_protocol_util.cpp \

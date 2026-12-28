@@ -39,6 +39,14 @@ US_ProfilePersonVerifier::Login loginAs( const QStringList& profile,
    if ( login.status == IUS_DB2::OK && db.next() )
    {
       login.personID = db.value( 0 ).toInt();
+      // A server with sign-in sessions accepts a session token above too; this
+      // refuses one. Servers without the procedure, and PAM accounts, which
+      // log in as themselves, give other answers.
+      if ( db.statusQuery( QStringList{ "confirm_password", personPassword } ) == IUS_DB2::BADPASS )
+      {
+         login.status = IUS_DB2::BADPASS;
+         login.error  = db.lastError();
+      }
    }
    else
    {

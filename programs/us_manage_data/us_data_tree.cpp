@@ -691,30 +691,7 @@ DbgLv(2) << "DT: i_details row" << irow;
    {
       QString cont1 = cdesc.contents.section( " ", 0, 1 ).simplified();
       QString cont2 = cdesc.contents.section( " ", 2, 4 ).simplified();
-      mtext = mtext + 
-         tr( "  Content Checks : " ) + cont1 + "\n" +
-             "                   "   + cont2 + "\n";
-#if 0
-if (cdesc.recType==3 && cont1!=cont2) {
-US_Passwd pw;
-US_DB2* dbP = new US_DB2( pw.getPasswd() );
-US_Model model1;
-US_Model model2;
-QString tmpdir=US_Settings::tmpDir();
-model1.load( QString::number(cdesc.recordID), dbP );
-model2.load( cdesc.filename );
-QString fname1=tmpdir+"/model1d.xml";
-QString fname2=tmpdir+"/model2f.xml";
-model1.write(fname1);
-model2.write(fname2);
-QString fname3=tmpdir+"/model3d.xml";
-QString fname4=tmpdir+"/model4f.xml";
-model1.update_coefficients();
-model2.update_coefficients();
-model1.write(fname3);
-model2.write(fname4);
-}
-#endif
+      mtext         = mtext + tr( "  Content Checks : " ) + cont1 + "\n" + "                   " + cont2 + "\n";
    }
 
    // display the text dialog
@@ -793,6 +770,14 @@ void US_DataTree::record_type( int recType, QString& item_act )
 // Format an item action text for a message box
 QString US_DataTree::action_text( QString exstext, QString acttext )
 {
+   QString warn;
+   if ( acttext.contains( "remove" ) && !exstext.startsWith( "Local" ) && cdesc.recType == 1 &&
+        da_process->raw_remove_is_whole_run() )
+   {
+      warn = tr( "<b>On this server a raw data remove deletes all raw data of the run, "
+                 "with their edits and models.</b><br>" );
+   }
+
    QString lines = ( selitems.size() == 1 )
                  ?  tr( "This item exists on %1.<br>"
                         "Are you sure you want to proceed with a %2?<ul>" )
@@ -800,9 +785,9 @@ QString US_DataTree::action_text( QString exstext, QString acttext )
                  :  tr( "These items exists on %1.<br>"
                         "Are you sure you want to proceed with %2s?<ul>" )
                     .arg( exstext ).arg( acttext );
-   return lines +
-           tr( "<li><b>No </b> to cancel the action;</li>"
-               "<li><b>Yes</b> to proceed with the action.</li></ul>" );
+   return warn + lines +
+          tr( "<li><b>No </b> to cancel the action;</li>"
+              "<li><b>Yes</b> to proceed with the action.</li></ul>" );
 }
 
 // report the result of an item action
@@ -994,6 +979,24 @@ DbgLv(1) << "ITEM do_actions" << narows << item_exs << item_act;
    {                                  // REMOVE from DB
       int  lrtyp  = 9;   // last remove type
       int  karows = 0;
+
+      // Show what else the server removes with each run's raw data, and stop if it refuses
+      for ( int jj = 0; jj < narows; jj++ )
+      {
+         QString impact;
+         int     pstat = da_process->remove_preview( actrows[jj], impact );
+
+         if ( pstat != 0 )
+         {
+            return pstat;
+         }
+
+         if ( !impact.isEmpty() &&
+              QMessageBox::question( parentw, tr( "Confirm Remove" ), impact + "\n\n" + tr( "Remove it?" ) ) != QMessageBox::Yes )
+         {
+            return 999;
+         }
+      }
 
       for ( int jj = 0; jj < narows; jj++ )
       {

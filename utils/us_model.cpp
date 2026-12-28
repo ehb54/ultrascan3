@@ -4,6 +4,7 @@
 #include "us_calc_composite.h"
 #include "us_constants.h"
 #include "us_math2.h"
+#include "us_model_save.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -1145,29 +1146,66 @@ int US_Model::write( IUS_DB2* db )
       return saveDiskCopy( lookup );
    }
 
-   if ( lookup != IUS_DB2::OK || !db->next() )
+   const bool    exists   = lookup == IUS_DB2::OK && db->next();
+   const QString storedID = exists ? db->value( 0 ).toString() : QString();
+
+   int           wstat;
+   if ( US_ModelSave::chooseMode( db, US_ModelSave::Model ) == US_ModelSave::Atomic )
    {
-      q.clear();
-      q << "new_model" << modelGUID << description << contents
-        << vari << meni << editGUID
-        << QString::number( US_Settings::us_inv_ID() );
-      message = QObject::tr( "created" );
+      US_ModelSave::ModelRequest request;
+      request.guid        = modelGUID;
+      request.ownerID     = US_Settings::us_inv_ID();
+      request.editGUID    = editGUID;
+      request.description = description;
+      request.xml         = contents;
+      request.variance    = variance;
+      request.meniscus    = meniscus;
+      request.create      = !exists;
+
+      US_ModelSave::Result result;
+      QString              error;
+      if ( exists && US_ModelSave::readRevision( db, US_ModelSave::Model, storedID.toInt(), request.expectedRevision, &error ) !=
+                        US_ModelSave::Saved )
+      {
+         result.status = US_ModelSave::DbFailed;
+         result.error  = error;
+      }
+      else
+      {
+         result = US_ModelSave::save( db, request );
+      }
+      wstat = US_ModelSave::legacyStatus( result );
+      message =
+         result.stored() ? ( exists ? QObject::tr( "updated" ) : QObject::tr( "created" ) ) : QObject::tr( "could not be written" );
+      if ( !result.stored() )
+      {
+         const QString reason = US_ModelSave::reasonFor( US_ModelSave::Model, result );
+         message += reason.isEmpty() ? QString() : ": " + reason;
+      }
    }
    else
    {
-      QString id = db->value( 0 ).toString();
-      q.clear();
-      q << "update_model" << id << description << contents
-        << vari << meni << editGUID;
-      message = QObject::tr( "updated" );
-   }
+      if ( !exists )
+      {
+         q.clear();
+         q << "new_model" << modelGUID << description << contents << vari << meni << editGUID
+           << QString::number( US_Settings::us_inv_ID() );
+         message = QObject::tr( "created" );
+      }
+      else
+      {
+         q.clear();
+         q << "update_model" << storedID << description << contents << vari << meni << editGUID;
+         message = QObject::tr( "updated" );
+      }
 
-   int wstat = db->statusQuery( q );
-   qDebug() << "model writedb message" << message << "wstat" << wstat;
-   if ( wstat != IUS_DB2::OK )
-   {
-      message = QObject::tr( "could not be written" );
+      wstat = db->statusQuery( q );
+      if ( wstat != IUS_DB2::OK )
+      {
+         message = QObject::tr( "could not be written" );
+      }
    }
+   qDebug() << "model writedb message" << message << "wstat" << wstat;
 
    return saveDiskCopy( wstat );
 }
@@ -1239,12 +1277,11 @@ void US_Model::write_stream( QXmlStreamWriter& xml )
    if ( monteCarlo )
       xml.writeAttribute   ( "monteCarlo",  "1"                             );
 
-   if ( ! dataDescrip.isEmpty() )
+   // QXmlStreamWriter escapes attribute text, so the description is written
+   // as it is and reads back unchanged.
+   if ( !dataDescrip.isEmpty() )
    {
-      dataDescrip.replace( '"', "&quot;" ); // Replace '"' character
-      dataDescrip.replace( '<', "&lt;" );   // Replace '<' character
-      dataDescrip.replace( '>', "&gt;" );   // Replace '>' character
-      xml.writeAttribute   ( "dataDescrip", dataDescrip                     );
+      xml.writeAttribute( "dataDescrip", dataDescrip );
    }
 
    // Write metadata
@@ -1401,7 +1438,11 @@ QString US_Model::get_filename( const QString& path, const QString& guid,
 {
    QDir f( path );
    QStringList filter( "M???????.xml" );
-   QStringList f_names = f.entryList( filter, QDir::Files, QDir::Name );
+   // Only numbered names ("M", seven digits, ".xml") count: the wildcard also
+   // matches names such as "Mbackup1.xml", whose number would read as 0.
+   static const QRegularExpression numbered( "^M[0-9]{7}\\.xml$", QRegularExpression::CaseInsensitiveOption );
+   QStringList                     f_names = f.entryList( filter, QDir::Files, QDir::Name ).filter( numbered );
+   f_names.sort( Qt::CaseInsensitive );
    QString fnamo;
    newFile   = true;
 
@@ -1445,7 +1486,7 @@ QString US_Model::get_filename( const QString& path, const QString& guid,
       {
          QString fnamck = "M" + QString::asprintf( "%07i", ii + 1 ) + ".xml";
 
-         if ( ! f_names.contains( fnamck ) )
+         if ( !f_names.contains( fnamck, Qt::CaseInsensitive ) )
          {  // There is a hole in the sequence, so re-use this number
             number = ii;
             break;

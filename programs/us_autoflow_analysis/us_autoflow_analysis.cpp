@@ -26,6 +26,7 @@
 #include "us_model_simulation.h"
 #include "us_notify.h"
 #include "us_protocol_util.h"
+#include "us_record_delete.h"
 #include "us_run_protocol.h"
 #include "us_settings.h"
 #include "us_sim_residuals.h"
@@ -7412,11 +7413,12 @@ DbgLv(1) << "  Delete: " << recID << recFname.section("/",-1,-1) << recDesc;
 
             if ( recID != "-1"  &&  dbP != NULL )
             {  // Delete model (and any child noise) from DB
-               query.clear();
-               query << "delete_model" << recID;
-               int stat = dbP->statusQuery( query );
-               if ( stat != 0 )
-                  qDebug() << "delete_model error" << stat;
+               const US_RecordDelete::Report rep =
+                  US_RecordDelete::deleteForDesktop( dbP.get(), US_RecordDelete::Model, recID.toInt() );
+               if ( !rep.deleted )
+               {
+                  qDebug() << "delete_model error" << rep.legacyCode << rep.text;
+               }
 else DbgLv(1) << "     DB record deleted";
             }
          }

@@ -20,7 +20,6 @@ public:
     ~US_DB2_Mock() override = default;
 
     // Connection methods (overloaded)
-    MOCK_METHOD(bool, connect, (const QString& masterPW, QString& err), (override));
     MOCK_METHOD(bool, connect, (const QString& host, const QString& dbname,
             const QString& user, const QString& password,
             QString& error), (override));
@@ -46,10 +45,15 @@ public:
     MOCK_METHOD(void, query, (const QStringList& arguments), (override));
     MOCK_METHOD(int, statusQuery, (const QString& sqlQuery), (override));
     MOCK_METHOD(int, statusQuery, (const QStringList& arguments), (override));
+    MOCK_METHOD( void, resultQuery, ( const QStringList& arguments ), ( override ) );
 
     // Other methods (no overloads)
     MOCK_METHOD(void, rawQuery, (const QString& sqlQuery), (override));
     MOCK_METHOD(int, functionQuery, (const QStringList& arguments), (override));
+    MOCK_METHOD( int,
+                 statusQueryRows,
+                 ( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ),
+                 ( override ) );
 
     // Result methods
     MOCK_METHOD(bool, next, (), (override));
@@ -95,8 +99,6 @@ public:
         ON_CALL(*mock, lastError()).WillByDefault(::testing::Return(QString()));
 
         // Default successful connections
-        ON_CALL( *mock, connect( ::testing::_, ::testing::_ ) )
-           .WillByDefault( ::testing::DoAll( ::testing::SetArgReferee<1>( QString() ), ::testing::Return( true ) ) );
         ON_CALL( *mock, connect( ::testing::_, ::testing::_, ::testing::_, ::testing::_, ::testing::_ ) )
            .WillByDefault( ::testing::DoAll( ::testing::SetArgReferee<4>( QString() ), ::testing::Return( true ) ) );
         ON_CALL( *mock, beginTransaction( ::testing::_ ) )
@@ -115,10 +117,5 @@ public:
         return mock;
     }
 };
-
-// Additional aliases used by test files
-using MockDB = US_DB2_Mock;
-using NiceMockDB = ::testing::NiceMock<US_DB2_Mock>;
-using StrictMockDB = ::testing::StrictMock<US_DB2_Mock>;
 
 #endif // US_DB2_MOCK_H

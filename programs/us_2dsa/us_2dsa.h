@@ -360,7 +360,7 @@ class US_2dsa : public US_AnalysisBase2
 
         //! \brief Write the bmap to a file.
         //! \param filename The name of the file.
-        void write_bmap(const QString filename);
+        void    write_bmap( const QString& filename );
 
         //! \brief Load the data.
         void load(void);
