@@ -1,0 +1,23 @@
+{
+  "_note": "Copy to /etc/us-optima-connector/uslims3_NAME.json (root:usoptima, 0640). Secrets are files, never values here.",
+  "instance": "uslims3_NAME",
+  "lims": {
+    "host": "localhost",
+    "port": 3306,
+    "database": "uslims3_NAME",
+    "user": "optima_conn",
+    "secret_file": "/etc/us-optima-connector/uslims3_NAME/lims.secret"
+  },
+  "service_guid": "SERVICE-PERSON-GUID",
+  "plugin_state_root": "/home/us3/lims/etc/plugins",
+  "instruments": [
+    {
+      "instrument_id": 1,
+      "tls": {
+        "client_cert": "/etc/us-optima-connector/uslims3_NAME/1/client.pem",
+        "client_key": "/etc/us-optima-connector/uslims3_NAME/1/client.key",
+        "server_ca": "/etc/us-optima-connector/uslims3_NAME/1/server-ca.pem"
+      }
+    }
+  ]
+}
