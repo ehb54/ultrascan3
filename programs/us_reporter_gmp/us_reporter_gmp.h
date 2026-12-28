@@ -673,6 +673,10 @@ class US_ReporterGMP : public US_Widgets
         QString convert_ranges( QStringList, double );
         void convert_ranges_global( QMap<QString,QString>&, double );
         void process_abde_plots( void );
+        //! \brief Name in the report the analyzed ABDE channels whose data could not be read
+        void                         assemble_missing_abde_channels();
+        //! \brief Say in the report what was left out and why
+        void                         report_skipped( const QString& );
         void get_abde_channels( QStringList& );
         void get_abde_rmsds(QMap< QString, double >&);
         void get_abde_menisc(QMap< QString, double >&);

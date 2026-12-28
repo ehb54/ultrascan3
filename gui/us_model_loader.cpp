@@ -1534,6 +1534,13 @@ void US_ModelLoader::accepted_auto( QStringList m_t_r_id )
        //get original description of the model
        QString mdesc   = alt_description( model_text, false );
        int     mdx     = modelIndex( mdesc, allmods );
+
+       // The list shows a line of text, not a model, when nothing was found
+       if ( mdx < 0 )
+       {
+          continue;
+       }
+
        QString modelID = allmods.at( mdx ).DB_id;
        
        //if ( model_text.contains( model_passed ) &&
@@ -1567,9 +1574,8 @@ void US_ModelLoader::accepted_auto( QStringList m_t_r_id )
 
    else
    {
-      QMessageBox::information( this,
-            tr( "No Model Selected" ),
-            tr( "You have not selected a model.\nSelect+Accept or Cancel" ) );
+      // No message box: it would stop an unattended report. The caller receives no models.
+      qWarning() << "No model matches" << m_t_r_id;
       return;
    }
 

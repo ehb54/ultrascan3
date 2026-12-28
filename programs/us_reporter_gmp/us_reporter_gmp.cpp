@@ -3994,6 +3994,7 @@ void US_ReporterGMP::generate_report( void )
    {
       gmp_busy( tr( "Processing ABDE plots..." ) );
       process_abde_plots();
+      assemble_missing_abde_channels();
 
       for ( int ac = 0; ac < abde_channList.size(); ++ac )
       {
@@ -4130,6 +4131,7 @@ void US_ReporterGMP::generate_report( void )
           qDebug() << "Assembling plots ABDE!";
           gmp_busy( tr( "Processing ABDE plots..." ) );
           process_abde_plots();
+          assemble_missing_abde_channels();
           for ( int ac = 0; ac < abde_channList.size(); ++ac )
           {
              QString key_m = "Channel " + abde_channList[ac];
@@ -4715,6 +4717,23 @@ void US_ReporterGMP::process_abde_plots( void )
     }
   
   //assemble_plots_html(ABDEPlotsFileNames);
+}
+
+void US_ReporterGMP::assemble_missing_abde_channels()
+{
+   const QStringList analyzed = abde_ranges_percents.keys();
+   for ( const QString& channel : analyzed )
+   {
+      if ( !abde_channList.contains( channel ) )
+      {
+         report_skipped(
+            tr( "The stored data of channel %1 could not be read, so its analysis is not in this report." ).arg( channel ) );
+      }
+   }
+   if ( analyzed.isEmpty() && abde_channList.isEmpty() )
+   {
+      report_skipped( tr( "No analyzed channels were found for this run." ) );
+   }
 }
 
 void US_ReporterGMP::get_abde_channels( QStringList& abde_cl_p)
@@ -5415,17 +5434,9 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
     const QString stage  = triple_information.value( "stage_name" );
     const int     mID    = Triple_to_ModelsDesc.value( triple ).value( stage ).toInt();
 
-    // The report says why the triple and model are missing, without a message
-    // box that would stop an unattended report
-    auto          skipped = [this]( const QString& reason )
-    {
-       qWarning().noquote() << "US_ReporterGMP:" << reason;
-       html_assembled += "<p class=\"pagebreak \">\n";
-       html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
-    };
     if ( mID <= 0 )
     {
-       skipped( tr( "No model was found for %1 (%2)." ).arg( triple, stage ) );
+       report_skipped( tr( "No model was found for %1 (%2)." ).arg( triple, stage ) );
        return false;
     }
 
@@ -5439,7 +5450,7 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
   qDebug() << "LdM:  model load rc" << rc;
   if ( rc != US_DB2::OK )
   {
-     skipped( tr( "Could not load model %1 for %2 (%3)." ).arg( mID ).arg( triple, stage ) );
+     report_skipped( tr( "Could not load model %1 for %2 (%3)." ).arg( mID ).arg( triple, stage ) );
      return false;
   }
   qApp->processEvents();
@@ -5457,7 +5468,7 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 
   if ( model.components.isEmpty() )
   {
-     skipped( tr( "Model %1 for %2 (%3) has no components." ).arg( mID ).arg( triple, stage ) );
+     report_skipped( tr( "Model %1 for %2 (%3) has no components." ).arg( mID ).arg( triple, stage ) );
      return false;
   }
 
@@ -6236,6 +6247,15 @@ void US_ReporterGMP::process_combined_plots ( QString filename_passed )
   qApp->processEvents();
 }
 
+// The report says what is missing and why, without a message box that would
+// stop an unattended report
+void US_ReporterGMP::report_skipped( const QString& reason )
+{
+   qWarning().noquote() << "US_ReporterGMP:" << reason;
+   html_assembled += "<p class=\"pagebreak \">\n";
+   html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
+}
+
 //Plot pseudo3d distr.
 void US_ReporterGMP::plot_pseudo3D( QString triple_name,  QString stage_model)
 {
@@ -6275,7 +6295,7 @@ void US_ReporterGMP::plot_pseudo3D( QString triple_name,  QString stage_model)
   qDebug() << "m_t_r_id to model_loader -- " << m_t_r_id;
   
   sdiag_pseudo3d = new US_Pseudo3D_Combine();
-  sdiag_pseudo3d -> load_distro_auto ( QString::number( invID ), m_t_r_id );
+  const bool model_found = sdiag_pseudo3d->load_distro_auto( QString::number( invID ), m_t_r_id );
 
   //Replace back for internals
   if ( triple_name.contains("Interference") )
@@ -6295,6 +6315,17 @@ void US_ReporterGMP::plot_pseudo3D( QString triple_name,  QString stage_model)
   qDebug() << "[in plot_pseudo3D()]: show_s_d -- "    << show_s_d;
   qDebug() << "[in plot_pseudo3D()]: show_mw_ff0 -- " << show_mw_ff0;
   qDebug() << "[in plot_pseudo3D()]: show_mw_d -- "   << show_mw_d;
+
+  if ( !model_found )
+  {
+     if ( show_s_ff0 || show_s_d || show_mw_ff0 || show_mw_d )
+     {
+        report_skipped(
+           tr( "The pseudo-3D plots of %1 (%2) could not be drawn: model %3 could not be loaded from the investigator's models." )
+              .arg( triple_name, stage_model, modelid ) );
+     }
+     return;
+  }
 
   if ( dataSource .contains("DiskAUC:Absorbance") && simulatedData )
     t_name = t_name. replace( "A", "S" );
