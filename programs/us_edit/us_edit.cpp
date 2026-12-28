@@ -4635,6 +4635,9 @@ void US_Edit::read_centerpiece_params( int trx )
    centerpiece_info["bottom"]  = db->value( 3 ).toString();
    centerpiece_info["pathlen"] = db->value( 6 ).toString();
    centerpiece_info["angle"]   = db->value( 7 ).toString();
+   centerpiece_info["shape"]   = db->value( 4 ).toString();
+   centerpiece_info["width"]   = db->value( 8 ).toString();
+   centerpiece_info["channel"] = cb_triple->itemText( trx ).section( "/", 1, 1 ).trimmed();
 
    //Global
    centparms_info.clear();
@@ -4654,11 +4657,21 @@ QVector<double> US_Edit::find_airGap_interference_auto()
 
 double US_Edit::find_meniscus_interference_auto()
 {
-   US_GmpEditCalc::Geometry g;
-   g.bottom     = centerpiece_info[ "bottom" ].toDouble();
-   g.pathlength = centerpiece_info[ "pathlen" ].toDouble();
-   g.angle      = centerpiece_info[ "angle" ].toDouble();
-   g.volume     = aprofile_volume;
+   US_GmpEditCalc::Geometry g = US_GmpEditCalc::channelGeometry( centerpiece_info["bottom"],
+                                                                 centerpiece_info["pathlen"].toDouble(),
+                                                                 centerpiece_info["angle"].toDouble(),
+                                                                 centerpiece_info["width"].toDouble(),
+                                                                 centerpiece_info["shape"],
+                                                                 centerpiece_info["channel"] );
+   g.volume = aprofile_volume;
+   if ( !g.usable() )
+   {
+      QMessageBox::warning( this,
+                            tr( "Centerpiece Problem" ),
+                            tr( "The centerpiece of channel %1 gives no loading volume, so its meniscus must be set by hand." )
+                               .arg( centerpiece_info["channel"] ) );
+      return 0.0;
+   }
    return US_GmpEditCalc::findMeniscusInterference( data, range_right, invert, US_GmpEditCalc::meniscusFromVolume( g ) );
 }
 

@@ -336,6 +336,31 @@ TEST( US_GmpEditCalc, InterferenceMeniscusStartsFromTheLoadVolume )
    EXPECT_NEAR( US_GmpEditCalc::meniscusFromVolume( g ), qSqrt( 7.2 * 7.2 - 460.0 * 360 / ( 1000 * 1.2 * 2.5 * M_PI ) ), 1e-12 );
 }
 
+TEST( US_GmpEditCalc, AChannelsGeometryIsOfItsOwnRowAndShape )
+{
+   const QString                  epon6 = "6.111:6.613:7.104";
+   const auto                     six   = [&]( const QString& channel )
+   { return US_GmpEditCalc::channelGeometry( epon6, 0.3, 0.0, 0.323, "rectangular", channel ); };
+   EXPECT_EQ( six( "A" ).bottom, 6.111 );
+   EXPECT_EQ( six( "B" ).bottom, 6.111 );
+   EXPECT_EQ( six( "C" ).bottom, 6.613 );
+   EXPECT_EQ( six( "F" ).bottom, 7.104 );
+   EXPECT_FALSE( six( "G" ).usable() );
+   EXPECT_FALSE( six( "" ).usable() );
+   EXPECT_FALSE( US_GmpEditCalc::channelGeometry( "7.2", 1.2, 2.5, 0.3, "circular", "A" ).usable() );
+   EXPECT_FALSE( US_GmpEditCalc::channelGeometry( "7.2", 1.2, 0.0, 0.0, "standard", "A" ).usable() );
+   EXPECT_EQ( US_GmpEditCalc::channelGeometry( "7.2", 1.2, 2.5, 0.0, "standard", "S" ).bottom, 7.2 );
+
+   // 30 uL in a channel 0.3 cm by 0.323 cm fills 0.31 cm
+   US_GmpEditCalc::Geometry g = six( "C" );
+   g.volume                   = 30.0;
+   EXPECT_TRUE( g.usable() );
+   EXPECT_NEAR( US_GmpEditCalc::meniscusFromVolume( g ), 6.613 - 30.0 / 96.9, 1e-12 );
+   EXPECT_NEAR( US_GmpEditCalc::volumeFromMeniscus( g, 0.0, US_GmpEditCalc::meniscusFromVolume( g ) ), 30.0, 1e-9 );
+   US_GmpEditCalc::Geometry sector{ 7.2, 1.2, 2.5, 460.0 };
+   EXPECT_NEAR( US_GmpEditCalc::volumeFromMeniscus( sector, 0.0, US_GmpEditCalc::meniscusFromVolume( sector ) ), 460.0, 1e-9 );
+}
+
 TEST( US_GmpEditCalc, InterferenceMeniscusIsWhereTheFringesLeaveTheLine )
 {
    US_DataIO::RawData d = interference( 20, 6.1 );

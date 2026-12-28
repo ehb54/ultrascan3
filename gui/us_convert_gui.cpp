@@ -3512,8 +3512,26 @@ void US_ConvertGui::getLabInstrumentOperatorInfo_auto( void )
    int nchans     = out_channels.count();
    int ntrips     = out_triples.count();
 
-   int     cpID = 1;  //ALEXEY rnadom abstractCenterpieceID: <-- abstractCenterpieceID from abstractCenterpiece Table !!!
-   QString cpName("");
+   int         cpID = 0;
+   QString     cpName;
+   QStringList unknownCenterpieces;
+   // The cell's centerpiece in the database; an unknown one gets ID 0, with which the run cannot be saved
+   auto        findCenterpiece = [&]( int cell )
+   {
+      cpID   = 0;
+      cpName = ProtInfo.ProtCells.cells_used.value( cell ).centerpiece;
+      for ( const listInfo& option : cent_options )
+      {
+         if ( option.text == cpName )
+         {
+            cpID = option.ID.toInt();
+         }
+      }
+      if ( cpID == 0 && !unknownCenterpieces.contains( cpName ) )
+      {
+         unknownCenterpieces << cpName;
+      }
+   };
    QString triple_desc("");
    
    qDebug() << "Sizes: out_chaninfo.size() " << out_chaninfo.size() << ", out_tripinfo.size() " <<  out_tripinfo.size();
@@ -3590,14 +3608,7 @@ void US_ConvertGui::getLabInstrumentOperatorInfo_auto( void )
    qDebug() << "SOLS 2";
 
    cellnumber = i / num_cent_holes;
-   for ( int aa = 0; aa < cent_options.size(); ++aa )
-   {
-      if ( ProtInfo.ProtCells.cells_used[cellnumber].centerpiece == cent_options[aa].text )
-      {
-         cpID   = cent_options[aa].ID.toInt();
-         cpName = cent_options[aa].text;
-      }
-   }
+   findCenterpiece( cellnumber );
 
    qDebug() << "SOLS 3";
 
@@ -3753,14 +3764,7 @@ void US_ConvertGui::getLabInstrumentOperatorInfo_auto( void )
                    << i << num_cent_holes << ProtInfo.ProtCells.cells_used.size() << cent_options.size();
 
           qDebug() << " Test HEXAL 2";
-          for ( int aa = 0; aa < cent_options.size(); ++aa )
-          {
-             if ( ProtInfo.ProtCells.cells_used[cellnumber].centerpiece == cent_options[aa].text )
-             {
-                cpID   = cent_options[aa].ID.toInt();
-                cpName = cent_options[aa].text;
-             }
-          }
+          findCenterpiece( cellnumber );
           qDebug() << " Test HEXAL 3";
 
           out_chaninfo[i].centerpiece     = cpID; //ALEXEY abstractCenterpieceIDs passed from protocol
@@ -3801,14 +3805,7 @@ void US_ConvertGui::getLabInstrumentOperatorInfo_auto( void )
 
           //Centerpiece
           cellnumber = i / num_cent_holes;
-          for ( int aa = 0; aa < cent_options.size(); ++aa )
-          {
-             if ( ProtInfo.ProtCells.cells_used[cellnumber].centerpiece == cent_options[aa].text )
-             {
-                cpID   = cent_options[aa].ID.toInt();
-                cpName = cent_options[aa].text;
-             }
-          }
+          findCenterpiece( cellnumber );
 
 
           for ( int j = 0; j < ntrips; ++j )
@@ -3875,6 +3872,15 @@ void US_ConvertGui::getLabInstrumentOperatorInfo_auto( void )
                             tr( "These protocol solutions could not be read from the database, so their "
                                 "channels have no solution:\n" ) +
                                failedSolutions.join( "\n" ) );
+   }
+
+   if ( !unknownCenterpieces.isEmpty() )
+   {
+      QMessageBox::warning( this,
+                            tr( "Centerpieces Not Found" ),
+                            tr( "These protocol centerpieces are not in the database, so their channels have none "
+                                "and the run cannot be saved:\n" ) +
+                               unknownCenterpieces.join( "\n" ) );
    }
 
    enableSaveBtn_auto();

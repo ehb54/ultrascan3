@@ -235,6 +235,14 @@ TEST_F( US_SimulationParametersTest, SetHardware_NegativeCpSelectsTheCenterpiece
    EXPECT_FALSE( simparms->band_forming );
 }
 
+TEST_F( US_SimulationParametersTest, SetHardware_RejectsAnUnknownCenterpieceSerialNumber )
+{
+   EXPECT_FALSE( simparms->setHardware( "0", -1001, 0 ) );
+   EXPECT_FALSE( simparms->centerpieceFound );
+   EXPECT_TRUE( simparms->setHardware( "0", -4, 1 ) );
+   EXPECT_TRUE( simparms->centerpieceFound );
+}
+
 TEST_F( US_SimulationParametersTest, SetHardware_RejectsOutOfRangeIndexes )
 {
    EXPECT_FALSE( simparms->setHardware( "0", 9999, 0 ) );

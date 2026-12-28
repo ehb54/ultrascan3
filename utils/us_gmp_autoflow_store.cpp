@@ -695,8 +695,6 @@ bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2&                    db,
       centerpieces << qMakePair( db.value( 0 ).toInt(), db.value( 1 ).toString() );
    }
    const int holes = US_GmpImportCalc::holesPerCell( protocol, false );
-   int       cpID  = 1;
-   QString   cpName;
    for ( int i = 0; i < allTrip.size(); i++ )
    {
       const US_GmpImportCalc::TripleProtocol tp = US_GmpImportCalc::tripleProtocol( protocol, triples, i, holes );
@@ -706,17 +704,22 @@ bool US_GmpAutoflowStore::ImportWork::build( IUS_DB2&                    db,
          result = failed( QString( "The protocol solution %1 could not be read" ).arg( tp.solutionID ) );
          return false;
       }
+      int cpID = 0;
       for ( const auto& c : centerpieces )
       {
          if ( c.second == tp.centerpieceName )
          {
-            cpID   = c.first;
-            cpName = c.second;
+            cpID = c.first;
          }
+      }
+      if ( cpID < 1 )
+      {
+         result = failed( QString( "The centerpiece of %1 is not in the database: %2" ).arg( triples[i], tp.centerpieceName ) );
+         return false;
       }
       allTrip[i].solution        = solution;
       allTrip[i].centerpiece     = cpID;
-      allTrip[i].centerpieceName = cpName;
+      allTrip[i].centerpieceName = tp.centerpieceName;
       allData[i].description     = tp.comment;
    }
    exp.syncOK = true;
@@ -2022,14 +2025,17 @@ bool US_GmpAutoflowStore::EditWork::buildPass( IUS_DB2&                  db,
             db.query( QStringList() << "get_abstractCenterpiece_info" << id );
             if ( db.next() )
             {
-               g.bottom     = db.value( 3 ).toDouble();
-               g.pathlength = db.value( 6 ).toDouble();
-               g.angle      = db.value( 7 ).toDouble();
+               g = US_GmpEditCalc::channelGeometry( db.value( 3 ).toString(),
+                                                    db.value( 6 ).toDouble(),
+                                                    db.value( 7 ).toDouble(),
+                                                    db.value( 8 ).toDouble(),
+                                                    db.value( 4 ).toString(),
+                                                    p.triples[trx].section( '/', 1, 1 ).trimmed() );
             }
          }
-         if ( g.bottom <= 0.0 || g.pathlength <= 0.0 || g.angle <= 0.0 )
+         if ( !g.usable() )
          {
-            result = failed( "The centerpiece of " + p.triples[trx] + " could not be read: " + names[trx] );
+            result = failed( "The centerpiece of " + p.triples[trx] + " gives no loading volume: " + names[trx] );
             return false;
          }
          g.volume = volumes[trx];
@@ -2097,6 +2103,11 @@ bool US_GmpAutoflowStore::EditWork::buildPass( IUS_DB2&                  db,
       // write_triple_auto: the bottom from the stored run
       US_SimulationParameters simparams;
       simparams.initFromData( &db, p.data[trx], details.value( "invID_passed" ).toInt(), false, runID, p.dataType );
+      if ( !simparams.centerpieceFound )
+      {
+         result = failed( "The centerpiece of " + p.triples[trx] + " could not be read" );
+         return false;
+      }
       p.bottoms << simparams.bottom;
    }
    return true;

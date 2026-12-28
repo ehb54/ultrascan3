@@ -1,6 +1,8 @@
 //! \file us_gmp_edit_calc.cpp
 #include "us_gmp_edit_calc.h"
+#include "us_calc_run_checks.h"
 #include "us_constants.h"
+#include "us_hardware.h"
 #include "us_math2.h"
 #include "us_settings.h"
 
@@ -160,8 +162,46 @@ double US_GmpEditCalc::findMeniscus( US_DataIO::RawData& data, double rangeRight
    return sum / ( end_scan - start_scan );
 }
 
+US_GmpEditCalc::Geometry US_GmpEditCalc::channelGeometry( const QString& bottoms,
+                                                          double         pathlength,
+                                                          double         angle,
+                                                          double         width,
+                                                          const QString& shape,
+                                                          const QString& channel )
+{
+   Geometry          g;
+   const QStringList rows = bottoms.split( ':' );
+   int               row  = 0;
+   QString           error;
+   if ( !US_AbstractCenterpiece::parse_channel( channel, row, error ) || row < 0 || row >= rows.size() )
+   {
+      return g;
+   }
+   g.bottom     = rows[row].toDouble();
+   g.pathlength = pathlength;
+   if ( shape == "rectangular" )
+   {
+      g.width = width;
+   }
+   else if ( shape != "circular" )
+   {
+      g.angle = angle;
+   }
+   return g;
+}
+
+double US_GmpEditCalc::volumeFromMeniscus( const Geometry& g, double stretch, double meniscus )
+{
+   return g.width > 0.0 ? 1000.0 * g.pathlength * g.width * ( g.bottom + stretch - meniscus )
+                        : US_Calc::Gmp::loading_volume( g.bottom, stretch, meniscus, g.pathlength, g.angle );
+}
+
 double US_GmpEditCalc::meniscusFromVolume( const Geometry& g )
 {
+   if ( g.width > 0.0 )
+   {
+      return g.bottom - g.volume / ( 1000.0 * g.pathlength * g.width );
+   }
    return sqrt( g.bottom * g.bottom - ( g.volume * 360 / ( 1000 * g.pathlength * g.angle * M_PI ) ) );
 }
 
@@ -169,7 +209,7 @@ double US_GmpEditCalc::findMeniscusInterference( US_DataIO::RawData& data, doubl
 {
    const int start_scan = int( 0.8 * data.scanData.size() );
    const int end_scan   = data.scanData.size();
-   if ( end_scan <= start_scan || data.xvalues.isEmpty() )
+   if ( end_scan <= start_scan || data.xvalues.isEmpty() || !( meniscusStart > 0.0 ) )
    {
       return 0.0;
    }

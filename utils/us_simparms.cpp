@@ -881,13 +881,14 @@ bool US_SimulationParameters::setHardware( IUS_DB2* db, QString rCalID, int cp, 
    QMap < QString, QString       > rotor_map;
    rotor_map.clear();
    bool hardware_ok = true;
+   centerpieceFound = false;
 
    if ( US_AbstractCenterpiece::read_centerpieces( db, cp_list ) )
    {
       if ( cp < 0 )
       {  // If cp given is negative, this means look for a serial number
          int cp_id = -cp;
-             cp    = 0;
+             cp    = -1;
 
          for ( int jj = 0; jj < cp_list.size(); jj++ )
          {
@@ -909,6 +910,7 @@ DbgLv(1) << "sH: cp ch cp_id" << cp << ch << cp_id;
       else
       {
          // Pick up centerpiece info by centerpiece and row indexes.
+         centerpieceFound         = true;
          const QStringList shapes = { "sector",   "standard", "rectangular", "band forming", "meniscus matching",
                                       "circular", "synthetic" };
          QString           shape  = cp_list[cp].shape;

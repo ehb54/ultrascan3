@@ -425,7 +425,7 @@ class US_ReporterGMP : public US_Widgets
 
         void assemble_run_details_html(void); //!< Assemble run details in HTML
         int                    get_expID_by_runID_invID( IUS_DB2*, QString ); //!< Get experiment ID by run ID and investigator ID
-        double get_loading_volume(int); //!< Get loading volume
+        double get_loading_volume(int, const QString&); //!< Get loading volume
 
         void                   read_autoflowStatus_record( QString&,
                                                            QString&,

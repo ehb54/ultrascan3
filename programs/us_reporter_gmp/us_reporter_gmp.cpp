@@ -37,6 +37,7 @@
 #include "us_convertio.h"
 #include "us_defines.h"
 #include "us_edited_data_loaders.h"
+#include "us_gmp_edit_calc.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_lamm_astfvm.h"
@@ -10121,7 +10122,7 @@ model_used.components[ ii ].vbar20 ),
 
    //Caclulate loading volume based on centerpiece geomentry && fitted meniscus
    //double loading_volume_measured = 451;
-   double loading_volume_measured = get_loading_volume( cellID.toInt() );
+   double loading_volume_measured = get_loading_volume( cellID.toInt(), t_name.mid( 1, 1 ) );
 
    // The checks and their rules (US_Calc "report_run_checks")
    auto   yes_no = []( const US_Calc::Gmp::RunCheckResult& r ) { return r.passed ? QString( "YES" ) : QString( "NO" ); };
@@ -10572,7 +10573,7 @@ model_used.components[ ii ].vbar20 ),
    return mstr;
 }
 
-double  US_ReporterGMP::get_loading_volume( int cellID )
+double  US_ReporterGMP::get_loading_volume( int cellID, const QString& channel )
 {
   double vol = 0;
   
@@ -10644,12 +10645,17 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
     }
 
   QString c_name       = db->value( 1 ).toString();
-  double  c_bottom     = db->value( 3 ).toString().toDouble();
-  double  c_pathlength = db->value( 6 ).toString().toDouble();
-  double  c_angle      = db->value( 7 ).toString().toDouble();
-
-  qDebug() << "In get_loading_volume(): c_name, c_bottom, c_pathlength, c_angle -- "
-	   << c_name << c_bottom << c_pathlength << c_angle;
+  const US_GmpEditCalc::Geometry geometry = US_GmpEditCalc::channelGeometry( db->value( 3 ).toString(),
+                                                                             db->value( 6 ).toDouble(),
+                                                                             db->value( 7 ).toDouble(),
+                                                                             db->value( 8 ).toDouble(),
+                                                                             db->value( 4 ).toString(),
+                                                                             channel );
+  if ( !geometry.usable() )
+    {
+      historical_missing( "abstract_centerpiece", c_name + " gives no loading volume for channel " + channel );
+      return vol;
+    }
 
   //meniscus position
   double meniscus = model_used. meniscus;
@@ -10657,7 +10663,7 @@ double  US_ReporterGMP::get_loading_volume( int cellID )
 
   // Loading volume from the centerpiece geometry, the bottom stretched for the
   // first speed step and the fitted meniscus (US_Calc "report_run_checks")
-  vol = US_Calc::Gmp::loading_volume( c_bottom, stretch, meniscus, c_pathlength, c_angle );
+  vol = US_GmpEditCalc::volumeFromMeniscus( geometry, stretch, meniscus );
 
   return vol;
 }
