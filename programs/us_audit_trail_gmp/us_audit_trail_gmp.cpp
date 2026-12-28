@@ -1735,8 +1735,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      assemble_GMP_import( status_map, dtype_opt, oper_ts );
 
      //Dropped [if any]
-     QGridLayout* genL4  = NULL;
-     QVBoxLayout* genL41 = NULL;
+     QGridLayout* genL4  = nullptr;
+     QVBoxLayout* genL41 = nullptr;
      if ( !dtype_opt_dropped_triples.isEmpty() )
      {
         html_assembled += tr( "<table style=\"margin-left:10px\">"
@@ -1782,8 +1782,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      }
 
      //Comments for Dropped [if any]
-     QGridLayout* genL5  = NULL;
-     QVBoxLayout* genL51 = NULL;
+     QGridLayout* genL5  = nullptr;
+     QVBoxLayout* genL51 = nullptr;
      if ( status_map.contains( "Dropped" ) )
      {
         html_assembled +=
@@ -1873,8 +1873,8 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      }
 
      //Scan Count Mismatch (ScanDifference) [if any]
-     QGridLayout* genL6  = NULL;
-     QVBoxLayout* genL61 = NULL;
+     QGridLayout* genL6  = nullptr;
+     QVBoxLayout* genL61 = nullptr;
      if ( status_map.contains( "ScanDifference" ) )
      {
         html_assembled +=
@@ -1925,15 +1925,15 @@ QVector< QGroupBox *> US_auditTrailGMP::createGroup_stages( QString name, QStrin
      genL->addLayout( genL21 );
      genL->addLayout( genL31 );
 
-     if ( genL41 != NULL )
+     if ( genL41 != nullptr )
      {
         genL_sec_row->addLayout( genL41 );
      }
-     if ( genL51 != NULL )
+     if ( genL51 != nullptr )
      {
         genL_sec_row->addLayout( genL51 );
      }
-     if ( genL61 != NULL )
+     if ( genL61 != nullptr )
      {
         genL_sec_row->addLayout( genL61 );
      }

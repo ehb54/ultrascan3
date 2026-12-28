@@ -358,7 +358,7 @@ class US_ReporterGMP : public US_Widgets
         int                    list_all_gmp_reports_db( QList<QStringList>&, IUS_DB2* ); //!< List all GMP reports from DB
         int list_all_autoflow_records(QList<QStringList>&); //!< List all autoflow records
         QMap<QString, QString> read_autoflow_record(int); //!< Read autoflow record
-        bool    write_pdf_report( void ); //!< Write the PDF and store an automatic report; false if it was not stored
+        bool                   write_pdf_report(); //!< Write the PDF and store an automatic report; false if it was not stored
         void remove_files_by_mask(QString, QStringList); //!< Remove files by mask
         bool    write_gmp_report_DB( QString, QString );    //!< Store the report and move its run to e-signatures, all or nothing
         bool    store_report( IUS_DB2*,
@@ -368,7 +368,7 @@ class US_ReporterGMP : public US_Widgets
                               QString&,
                               QString& );           //!< The writes of write_gmp_report_DB()
         void    report_not_saved( const QString& ); //!< Release the run's report stage and tell the user
-        bool    results_procedures_exist( void );   //!< Whether the database has the results procedures
+        bool    results_procedures_exist();         //!< Whether the database has the results procedures
         QString display_scan_excls( QList<int>, QList<int>, QList<int>, int, bool&, QString );
         
         void assemble_user_inputs_html(void); //!< Assemble user inputs in HTML

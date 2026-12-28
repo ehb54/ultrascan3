@@ -11997,7 +11997,7 @@ QString US_ReporterGMP::display_scan_excls( QList<int> scan_e_b, QList<int> scan
 }
 
 //write PDF Report
-bool US_ReporterGMP::write_pdf_report( void )
+bool US_ReporterGMP::write_pdf_report()
 {
   QString html_paragraph_close = tr( "</p>" );
 
@@ -12450,7 +12450,7 @@ void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
 // report ID gives NOROWS where the database has the results procedures.  After
 // any other answer only a successful lookup that does not find the procedure
 // says no: for a passing failure the upload is tried, and reports its error.
-bool US_ReporterGMP::results_procedures_exist( void )
+bool US_ReporterGMP::results_procedures_exist()
 {
    auto db = US_DBProvider::open();
    if ( db->lastErrno() != US_DB2::OK )
