@@ -5,6 +5,7 @@
 //Added by qt3to4:
 #include <QTextStream>
 #include <qwt_plot_layout.h>
+#include <qwt_scale_div.h>
 
 // note: this program uses cout and/or cerr and this should be replaced
 
@@ -1721,6 +1722,9 @@ void US_Hydrodyn_Saxs::pp()
       }
    }
 
+   // the q^2 range shown in a Guinier display, taken now because a redraw resets the zoom
+   const QwtScaleDiv shown = plot_saxs->axisScaleDiv( QwtPlot::xBottom );
+
    // save and restore flags since SD errorbars duplicate Err. Maybe should remove sd errorbars flag or mirror
    bool eb_set = cb_eb                  ->isChecked();
    bool sd_set = cb_resid_show_errorbars->isChecked();
@@ -1730,6 +1734,55 @@ void US_Hydrodyn_Saxs::pp()
       cb_resid_show_errorbars->setChecked( false );
       set_eb();
       set_resid_show_errorbars();
+   }
+
+   if ( cb_guinier->isChecked() )
+   {
+      // the regression line drawn over the whole curve: in the file it goes from the first to the last point shown in the
+      // window (the redraw below restores it)
+      const bool is_cs = cb_cs_guinier->isChecked();
+      const bool is_Rt = !is_cs && cb_Rt_guinier->isChecked();
+      map < unsigned int, QwtPlotCurve * > & lines =
+         is_cs ? plotted_cs_Gp_curves_full : ( is_Rt ? plotted_Rt_Gp_curves_full : plotted_Gp_curves_full );
+      map < unsigned int, double > & line_a = is_cs ? plotted_cs_guinier_a : ( is_Rt ? plotted_Rt_guinier_a : plotted_guinier_a );
+      map < unsigned int, double > & line_b = is_cs ? plotted_cs_guinier_b : ( is_Rt ? plotted_Rt_guinier_b : plotted_guinier_b );
+      const double margin = 1e-9 * shown.range();   // a point on the edge of the plot is shown
+      const QwtPlotItemList items = plot_saxs->itemList();
+
+      for ( map < unsigned int, QwtPlotCurve * >::iterator it = lines.begin();
+            it != lines.end();
+            ++it )
+      {
+         const unsigned int i = it->first;
+         if ( !items.contains( it->second ) || i >= plotted_q2.size() || !line_a.count( i ) || !line_b.count( i ) )
+         {
+            continue;
+         }
+         int points = 0;
+         vector < double > x( 2 );
+         vector < double > y( 2 );
+         for ( const double & q2 : plotted_q2[ i ] )
+         {
+            if ( q2 >= shown.lowerBound() - margin && q2 <= shown.upperBound() + margin )
+            {
+               x[ 0 ] = points ? qMin( x[ 0 ], q2 ) : q2;
+               x[ 1 ] = points ? qMax( x[ 1 ], q2 ) : q2;
+               ++points;
+            }
+         }
+         if ( points < 2 )
+         {
+            // zoomed in between the points
+            x[ 0 ] = shown.lowerBound();
+            x[ 1 ] = shown.upperBound();
+         }
+         y[ 0 ] = exp( line_a[ i ] + line_b[ i ] * x[ 0 ] );
+         y[ 1 ] = exp( line_a[ i ] + line_b[ i ] * x[ 1 ] );
+         it->second->setSamples( (double *)&(x[0]), (double *)&(y[0]), 2 );
+         it->second->setTitle( QString( "%1 %2 (window)" )
+                               .arg( is_cs ? "CS Gn." : ( is_Rt ? "TV Gn." : "Gn." ) )
+                               .arg( i < (unsigned int) qsl_plotted_iq_names.size() ? qsl_plotted_iq_names[ i ] : QString( "" ) ) );
+      }
    }
 
    if ( !US_Plot_Util::printtofile( fn, use_plot_info, errors, messages ) )

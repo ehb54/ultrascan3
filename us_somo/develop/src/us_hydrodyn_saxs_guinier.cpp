@@ -16,6 +16,7 @@
 #include "../include/us_math.h"
 #include <qwaitcondition.h>
 #include "qwt_symbol.h"
+#include <qwt_scale_div.h>
 # include <qwt_scale_engine.h>
 //Added by qt3to4:
 #include <QTextStream>
@@ -41,11 +42,11 @@ static std::basic_ostream<char>& operator<<(std::basic_ostream<char>& os, const 
    return os << qPrintable(str);
 }
 
-static vector < QString >                    guinier_names;
-static vector < vector  < double > >         guinier_q2;
-static vector < vector  < double > >         guinier_lnI;
-static vector < vector  < double > >         guinier_sd;
-static vector < map     < double, double > > guinier_removed;
+static vector < QString >             guinier_names;
+static vector < vector < double > >   guinier_q2;
+static vector < vector < double > >   guinier_lnI;
+static vector < vector < double > >   guinier_sd;
+static vector < vector < bool > >     guinier_used;   // the points used in the regression, the others are excluded from it
 
 static void clear_csv_data()
 {
@@ -53,53 +54,92 @@ static void clear_csv_data()
    guinier_q2     .clear( );
    guinier_lnI    .clear( );
    guinier_sd     .clear( );
-   guinier_removed.clear( );
+   guinier_used   .clear( );
 }
 
-static void write_csv_data( QFile * f, QString I_tag )
+// which points of a curve the regression from lowq2 to highq2 used: the ones in this range that were not removed as outliers
+static vector < bool > csv_points_used( const vector < double > & q2, double lowq2, double highq2, const map < double, double > & removed )
 {
-   int maxlen = 0;
-   for ( int i = 0; i < (int)guinier_q2.size(); ++i )
+   // the limits are squares of the q values returned by the fit, their last digits can differ from the points' q^2
+   const double margin = 1e-10;
+   vector < bool > used( q2.size(), false );
+   for ( int j = 0; j < (int) q2.size(); ++j )
    {
-      if ( maxlen < (int)guinier_q2[ i ].size() )
+      used[ j ] =
+         q2[ j ] >= lowq2  * ( 1e0 - margin ) &&
+         q2[ j ] <= highq2 * ( 1e0 + margin ) &&
+         !removed.count( q2[ j ] );
+   }
+   return used;
+}
+
+// a row for each point in the q^2 range shown in the plot, the points used in the regression and the excluded ones in
+// separate columns with a common q^2 column
+static void write_csv_data( QFile * f, QString I_tag, const QwtPlot * plot )
+{
+   const QwtScaleDiv shown = plot->axisScaleDiv( QwtPlot::xBottom );
+   const double margin     = 1e-9 * shown.range();   // a point on the edge of the plot is shown
+   const double lowq2      = shown.lowerBound() - margin;
+   const double highq2     = shown.upperBound() + margin;
+
+   vector < vector < int > > rows( guinier_names.size() );
+   int maxlen = 0;
+   for ( int i = 0; i < (int) guinier_names.size(); ++i )
+   {
+      for ( int j = 0; j < (int) guinier_q2[ i ].size(); ++j )
       {
-         maxlen = (int)guinier_q2[ i ].size();
+         if ( guinier_q2[ i ][ j ] >= lowq2 && guinier_q2[ i ][ j ] <= highq2 )
+         {
+            rows[ i ].push_back( j );
+         }
+      }
+      if ( maxlen < (int) rows[ i ].size() )
+      {
+         maxlen = (int) rows[ i ].size();
       }
    }
 
    vector < QStringList > out( maxlen + 1 ); // +1 for header
 
-   // output a column at a time
-
-   for ( int i = 0; i < (int)guinier_names.size(); ++i )
+   for ( int i = 0; i < (int) guinier_names.size(); ++i )
    {
+      const bool has_sd = guinier_sd[ i ].size() > 0;
+
       out[ 0 ] << QString( "\"%1 q^2\"" ).arg( guinier_names[ i ] );
-      for ( int j = 0; j < maxlen; ++j )
+      for ( const QString & excluded : { QString( "" ), QString( " excluded" ) } )
       {
-         out[ j + 1 ] << ( j < (int) guinier_q2[ i ].size() ? QString( "%1" ).arg( guinier_q2[ i ][ j ], 0, 'g', 8 ) : QString( "" ) );
-      }
-
-      out[ 0 ] << QString( "\"%1 %2\"" ).arg( guinier_names[ i ] ).arg( I_tag );
-
-      for ( int j = 0; j < maxlen; ++j )
-      {
-         out[ j + 1 ] << ( j < (int) guinier_lnI[ i ].size() ? QString( "%1" ).arg( guinier_lnI[ i ][ j ], 0, 'g', 8 ) : QString( "" ) );
-      }
-
-      if ( guinier_sd[ i ].size() )
-      {
-         out[ 0 ] << QString( "\"%1 S.D.\"" ).arg( guinier_names[ i ] );
-         for ( int j = 0; j < maxlen; ++j )
+         out[ 0 ] << QString( "\"%1 %2%3\"" ).arg( guinier_names[ i ] ).arg( I_tag ).arg( excluded );
+         if ( has_sd )
          {
-            out[ j + 1 ] << ( j < (int) guinier_sd[ i ].size() ? QString( "%1" ).arg( guinier_sd[ i ][ j ], 0, 'g', 8 ) : QString( "" ) );
+            out[ 0 ] << QString( "\"%1 S.D.%2\"" ).arg( guinier_names[ i ] ).arg( excluded );
          }
-         if ( guinier_removed[ i ].size() )
+      }
+
+      for ( int r = 0; r < maxlen; ++r )
+      {
+         QString q2;
+         QString lnI;
+         QString sd;
+         bool    used = false;
+         if ( r < (int) rows[ i ].size() )
          {
-            out[ 0 ] << QString( "\"%1 removed\"" ).arg( guinier_names[ i ] );
-            for ( int j = 0; j < maxlen; ++j )
+            const int j = rows[ i ][ r ];
+            used = guinier_used[ i ][ j ];
+            q2   = QString( "%1" ).arg( guinier_q2 [ i ][ j ], 0, 'g', 8 );
+            lnI  = QString( "%1" ).arg( guinier_lnI[ i ][ j ], 0, 'g', 8 );
+            if ( has_sd )
             {
-               out[ j + 1 ] <<
-                  ( j < (int) guinier_q2[ i ].size() && guinier_removed[ i ].count( guinier_q2[ i ][ j ] ) ? "\"X\"" : "" );
+               sd = QString( "%1" ).arg( guinier_sd[ i ][ j ], 0, 'g', 8 );
+            }
+         }
+
+         out[ r + 1 ] << q2;
+         for ( const bool column_used : { true, false } )
+         {
+            out[ r + 1 ] << ( used == column_used ? lnI : QString( "" ) );
+            if ( has_sd )
+            {
+               out[ r + 1 ] << ( used == column_used ? sd : QString( "" ) );
             }
          }
       }
@@ -359,7 +399,7 @@ void US_Hydrodyn_Saxs::run_guinier_Rt()
          {
             editor_msg( "red", QString(us_tr("Can not create file %1\n")).arg(f.fileName()));
          } else {
-            write_csv_data( & f, "ln q*I" );
+            write_csv_data( & f, "ln q^2*I", plot_saxs );
             editor->append(QString(us_tr("Created file %1\n")).arg(f.fileName()));
          }
       }
@@ -597,7 +637,7 @@ void US_Hydrodyn_Saxs::run_guinier_cs()
          {
             editor_msg( "red", QString(us_tr("Can not create file %1\n")).arg(f.fileName()));
          } else {
-            write_csv_data( & f, "ln q*I" );
+            write_csv_data( & f, "ln q*I", plot_saxs );
             editor->append(QString(us_tr("Created file %1\n")).arg(f.fileName()));
          }
       }
@@ -743,7 +783,7 @@ void US_Hydrodyn_Saxs::run_guinier_analysis()
          {
             editor_msg( "red", QString(us_tr("Can not create file %1\n")).arg(f.fileName()));
          } else {
-            write_csv_data( & f, "ln I" );
+            write_csv_data( & f, "ln I", plot_saxs );
             editor->append(QString(us_tr("Created file %1\n")).arg(f.fileName()));
          }
       }
@@ -1553,14 +1593,18 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
       guinier_q2 .push_back( q2  );
       guinier_lnI.push_back( lnI );
       guinier_sd .push_back( sd  );
-      if ( use_guinier_outlier_reject )
+      if ( plotted_guinier_valid.count( i ) && plotted_guinier_valid[ i ] )
       {
-         guinier_removed.push_back( plotted_guinier_pts_removed.count( i ) ?
-                                    plotted_guinier_pts_removed[ i ] : empty_removed 
-                                    );
+         guinier_used.push_back( csv_points_used( q2,
+                                                  plotted_guinier_lowq2 [ i ],
+                                                  plotted_guinier_highq2[ i ],
+                                                  use_guinier_outlier_reject && plotted_guinier_pts_removed.count( i ) ?
+                                                  plotted_guinier_pts_removed[ i ] : empty_removed
+                                                  ) );
       } else {
-         guinier_removed.push_back( empty_removed );
-      }         
+         // no regression: no point was used
+         guinier_used.push_back( vector < bool >( q2.size(), false ) );
+      }
    }
    editor_msg( iq_color( i ), plot_saxs->canvasBackground().color(), report );
    if ( ( (US_Hydrodyn *) us_hydrodyn )->gui_script )
@@ -2199,14 +2243,18 @@ bool US_Hydrodyn_Saxs::cs_guinier_analysis( unsigned int i, QString &csvlog )
       guinier_q2 .push_back( q2  );
       guinier_lnI.push_back( lnI );
       guinier_sd .push_back( sd  );
-      if ( use_guinier_outlier_reject )
+      if ( plotted_cs_guinier_valid.count( i ) && plotted_cs_guinier_valid[ i ] )
       {
-         guinier_removed.push_back( plotted_cs_guinier_pts_removed.count( i ) ?
-                                    plotted_cs_guinier_pts_removed[ i ] : empty_removed 
-                                    );
+         guinier_used.push_back( csv_points_used( q2,
+                                                  plotted_cs_guinier_lowq2 [ i ],
+                                                  plotted_cs_guinier_highq2[ i ],
+                                                  use_guinier_outlier_reject && plotted_cs_guinier_pts_removed.count( i ) ?
+                                                  plotted_cs_guinier_pts_removed[ i ] : empty_removed
+                                                  ) );
       } else {
-         guinier_removed.push_back( empty_removed );
-      }         
+         // no regression: no point was used
+         guinier_used.push_back( vector < bool >( q2.size(), false ) );
+      }
    }
    editor_msg( iq_color( i ), plot_saxs->canvasBackground().color(), report );
    if ( ( (US_Hydrodyn *) us_hydrodyn )->gui_script )
@@ -2847,14 +2895,18 @@ bool US_Hydrodyn_Saxs::Rt_guinier_analysis( unsigned int i, QString &csvlog )
       guinier_q2 .push_back( q2  );
       guinier_lnI.push_back( lnI );
       guinier_sd .push_back( sd  );
-      if ( use_guinier_outlier_reject )
+      if ( plotted_Rt_guinier_valid.count( i ) && plotted_Rt_guinier_valid[ i ] )
       {
-         guinier_removed.push_back( plotted_Rt_guinier_pts_removed.count( i ) ?
-                                    plotted_Rt_guinier_pts_removed[ i ] : empty_removed 
-                                    );
+         guinier_used.push_back( csv_points_used( q2,
+                                                  plotted_Rt_guinier_lowq2 [ i ],
+                                                  plotted_Rt_guinier_highq2[ i ],
+                                                  use_guinier_outlier_reject && plotted_Rt_guinier_pts_removed.count( i ) ?
+                                                  plotted_Rt_guinier_pts_removed[ i ] : empty_removed
+                                                  ) );
       } else {
-         guinier_removed.push_back( empty_removed );
-      }         
+         // no regression: no point was used
+         guinier_used.push_back( vector < bool >( q2.size(), false ) );
+      }
    }
    editor_msg( iq_color( i ), plot_saxs->canvasBackground().color(), report );
    if ( ( (US_Hydrodyn *) us_hydrodyn )->gui_script )
