@@ -571,12 +571,25 @@ TEST_F( TestUSArchiveExtract, CompleteTarReplacesTheExistingFile )
 {
    write( path( "ok.tar" ), tarOf( ustarEntry( "a.txt", QByteArray( 4096, 'x' ) ) ) );
    QDir().mkpath( path( "out" ) );
-   write( path( "out/a.txt" ), "old good content" );
+   const QString name = path( "out/a.txt" );
 
-   ASSERT_TRUE( archive.extract( path( "ok.tar" ), path( "out" ) ) ) << qPrintable( archive.getError() );
+   // A read-only target is replaced too, and is readable and writable afterwards
+   for ( const QFileDevice::Permissions permissions :
+         { QFileDevice::ReadOwner | QFileDevice::WriteOwner, QFileDevice::Permissions( QFileDevice::ReadOwner ) } )
+   {
+      SCOPED_TRACE( static_cast<int>( permissions ) );
+      QFile::remove( name );
+      write( name, "old good content" );
+      ASSERT_TRUE( QFile::setPermissions( name, permissions ) );
 
-   EXPECT_EQ( read( path( "out/a.txt" ) ), QByteArray( 4096, 'x' ) );
-   EXPECT_EQ( QDir( path( "out" ) ).entryList( QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot ), QStringList( "a.txt" ) );
+      ASSERT_TRUE( archive.extract( path( "ok.tar" ), path( "out" ) ) ) << qPrintable( archive.getError() );
+
+      EXPECT_EQ( read( name ), QByteArray( 4096, 'x' ) );
+      EXPECT_TRUE( QFile::permissions( name ).testFlag( QFileDevice::ReadOwner ) );
+      EXPECT_TRUE( QFile::permissions( name ).testFlag( QFileDevice::WriteOwner ) );
+      EXPECT_EQ( QDir( path( "out" ) ).entryList( QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot ),
+                 QStringList( "a.txt" ) );
+   }
 }
 
 // A tar file cut inside the second entry's header fails after extracting the first

@@ -4,6 +4,7 @@
 #include "archive.h"
 
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <cerrno>
 
 namespace
@@ -130,16 +131,22 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
           // The user flags say what this process may do, which for root is more than the owner's rights
           const QFileDevice::Permissions previous = ( existed ? target.permissions() : QFileDevice::Permissions() ) &
                                                     ~( QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser );
-          // QSaveFile refuses an existing file the owner cannot write
-          if ( existed && !previous.testFlag( QFileDevice::WriteOwner ) )
+          // QSaveFile refuses to open, and Windows to replace, an existing file the owner cannot write
+          const bool relaxed = existed && !previous.testFlag( QFileDevice::WriteOwner );
+          if ( relaxed )
           {
              QFile::setPermissions( target.absoluteFilePath(), previous | QFileDevice::WriteOwner );
           }
+          // A target that is not replaced gets its permissions back
+          auto restore = qScopeGuard(
+             [&]
+             {
+                if ( relaxed )
+                {
+                   QFile::setPermissions( target.absoluteFilePath(), previous );
+                }
+             } );
           const bool opened = file.open( QIODevice::WriteOnly );
-          if ( existed && !previous.testFlag( QFileDevice::WriteOwner ) )
-          {
-             QFile::setPermissions( target.absoluteFilePath(), previous );
-          }
           if ( opened )
           {
              // A replaced file keeps its permissions and is readable and writable afterwards
@@ -178,6 +185,7 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
              {
                 return fail_write( file );
              }
+             restore.dismiss();
              emit itemExtracted( entry_path, target.absoluteFilePath() );
              file_list_in << target.absoluteFilePath();
           }
