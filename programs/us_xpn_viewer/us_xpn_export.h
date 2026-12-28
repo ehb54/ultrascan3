@@ -25,10 +25,10 @@ US_XpnExportResult us_xpn_export_optics( const QVector<int>& optics, Export expo
    return result;
 }
 
-// The .auc files of a further optical system, whose count holds the two time state files again.
-inline int us_xpn_auc_files( int files )
+// The .auc files of a further optical system, whose time state files are not counted again.
+inline int us_xpn_auc_files( int datasets, int failed )
 {
-   return files > 2 ? files - 2 : 0; // No time state is written without an .auc file
+   return datasets > failed ? datasets - failed : 0; // Each dataset is written or gives one error
 }
 
 // The run ID names the folder and the files of an export.

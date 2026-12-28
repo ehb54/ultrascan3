@@ -1400,9 +1400,7 @@ QString US_Model::get_filename( const QString& path, const QString& guid,
 {
    QDir f( path );
    QStringList filter( "M???????.xml" );
-   // Every name the wildcard matches is searched for the GUID, but only
-   // numbered names ("M", seven digits, ".xml") take part in the numbering:
-   // the number of a name such as "Mbackup1.xml" would read as 0.
+   // Only numbered names take part in the numbering; every matched name is searched
    static const QRegularExpression numbered( "^M[0-9]{7}\\.xml$", QRegularExpression::CaseInsensitiveOption );
    QStringList                     all_names = f.entryList( filter, QDir::Files, QDir::Name );
    all_names.sort( Qt::CaseInsensitive );

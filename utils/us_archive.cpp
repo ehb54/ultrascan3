@@ -124,8 +124,7 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
              return false;
           }
 
-          // The data goes to a temporary file beside the target, which takes
-          // the target's name only after the whole entry was read
+          // The entry is written to a temporary file that replaces the target on commit
           QSaveFile                      file( target.absoluteFilePath() );
           const bool                     existed  = target.exists();
           const QFileDevice::Permissions previous = existed ? target.permissions() : QFileDevice::Permissions();
@@ -163,8 +162,7 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
              {
                 return fail_write( file );
              }
-             // ARCHIVE_EOF means all of the entry's data was read; a short
-             // or damaged archive leaves the target as it was
+             // Any result other than ARCHIVE_EOF leaves the target as it was
              if ( result != ARCHIVE_EOF )
              {
                 error = QObject::tr( "US_Archive: Error: Failed to read %1 from %2: %3" )
@@ -183,7 +181,8 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
           }
           else
           {
-             error = "US_Archive: Error: Failed to open file: " + target.absolutePath();
+             error = QObject::tr( "US_Archive: Error: Failed to open file: %1: %2" )
+                        .arg( target.absoluteFilePath(), file.errorString() );
              archive_read_close( archive );
              archive_read_free( archive );
              return false;

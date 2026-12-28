@@ -5009,7 +5009,8 @@ void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
       if ( noptsy > 1 ) cb_optsys->setCurrentIndex( osx );
       correct_radii();
       const int files = xpn_data->export_auc_auto( allData, tmstampOK );
-      return US_XpnExportResult{ noptsy > 1 ? us_xpn_auc_files( files ) : files, xpn_data->export_errors() };
+      const QStringList errors = xpn_data->export_errors();
+      return US_XpnExportResult{ noptsy > 1 ? us_xpn_auc_files( allData.count(), errors.count() ) : files, errors };
    } );
    const int nfiles = result.files;
    const QStringList& experrs = result.errors;
@@ -5101,6 +5102,8 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
       }
    }
 
+   const QString old_runID = runID;
+   const QString old_dir   = currentDir;
    if ( runIDt != runID )
    {
       // Let the user know that the runID name has changed
@@ -5128,12 +5131,20 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
       if ( osx != currsx ) cb_optsys->setCurrentIndex( osx );
       correct_radii();
       const int files = xpn_data->export_auc( allData );
-      return US_XpnExportResult{ osx != currsx ? us_xpn_auc_files( files ) : files, xpn_data->export_errors() };
+      const QStringList errors = xpn_data->export_errors();
+      return US_XpnExportResult{ osx != currsx ? us_xpn_auc_files( allData.count(), errors.count() ) : files, errors };
    } );
    if ( cb_optsys->count() > 1 ) cb_optsys->setCurrentIndex( currsx );
 
    const int nfiles = result.files;
    const QStringList& experrs = result.errors;
+   if ( nfiles == 0 && runID != old_runID && us_xpn_run_id_given( old_runID ) )
+   { // Nothing was written under the new run ID, so the run ID and directory before stay
+      runID      = old_runID;
+      currentDir = old_dir;
+      le_dir->setText( currentDir );
+      xpn_data->set_run_values( runID, runType );
+   }
    haveTmst = QFile( currentDir + "/" + runID + ".time_state.tmst" ).exists();
    pb_showtmst->setEnabled( haveTmst );
 

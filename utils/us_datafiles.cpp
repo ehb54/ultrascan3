@@ -19,10 +19,7 @@ QString US_DataFiles::get_filename( const QString& path, const QString& guid,
 {
    QDir f( path );
    QStringList filter( lfchar + "???????.xml" );
-   // Every name the wildcard matches is searched for the GUID, but only
-   // numbered names (lfchar, seven digits, ".xml") take part in the numbering:
-   // the number of a name such as "Mbackup1.xml" would read as 0.  The match
-   // ignores case like the wildcard does on case-insensitive file systems.
+   // Only numbered names take part in the numbering; every matched name is searched
    const QRegularExpression numbered( "^" + QRegularExpression::escape( lfchar ) + "[0-9]{7}\\.xml$",
                                       QRegularExpression::CaseInsensitiveOption );
    QStringList              all_names = f.entryList( filter, QDir::Files, QDir::Name );

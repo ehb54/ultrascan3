@@ -710,9 +710,7 @@ QString US_Rotor::get_filename(
 {
    QDir        f( path );
    QStringList filter( fileMask );
-   // Every name the mask matches is searched for the ID, but only numbered
-   // names (the mask's letter, seven digits, ".xml") take part in the
-   // numbering: the number of a name such as "Rbackup1.xml" would read as 0.
+   // Only numbered names take part in the numbering; every matched name is searched
    const QRegularExpression numbered( "^" + QRegularExpression::escape( fileMask.left( 1 ) ) + "[0-9]{7}\\.xml$",
                                       QRegularExpression::CaseInsensitiveOption );
    QStringList              all_names = f.entryList( filter, QDir::Files, QDir::Name );
