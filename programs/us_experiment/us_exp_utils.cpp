@@ -4052,8 +4052,18 @@ void US_ExperGuiUpload::initPanel()
    US_AnaProfile aprof_loaded = *(mainw->get_aprofile_loaded());
    
    rps_differ = false;
-   if ( mainw->currProto !=  mainw->loadProto )
-     rps_differ = true;
+
+   // A shared protocol's investigator is who the run is for, not an edit
+   US_RunProtocol loaded_cmp = mainw->loadProto;
+   if ( mainw->reviewed_shared )
+   {
+      loaded_cmp.investigator = mainw->currProto.investigator;
+   }
+
+   if ( mainw->currProto != loaded_cmp )
+   {
+      rps_differ = true;
+   }
 
    if ( aprof_curr       !=  aprof_loaded )
      rps_differ = true;

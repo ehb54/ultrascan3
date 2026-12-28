@@ -51,6 +51,10 @@ public:
     // Other methods (no overloads)
     MOCK_METHOD(void, rawQuery, (const QString& sqlQuery), (override));
     MOCK_METHOD(int, functionQuery, (const QStringList& arguments), (override));
+    MOCK_METHOD( int,
+                 statusQueryRows,
+                 ( const QStringList& arguments, QStringList& firstRow, QList<QStringList>& rows ),
+                 ( override ) );
 
     // Result methods
     MOCK_METHOD(bool, next, (), (override));
