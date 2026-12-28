@@ -233,8 +233,8 @@ bool US_DB2::test_secure_connection(
 
    // A new check starts without the last one's row and counts as failed until it logs in
    mysql_free_result( result );
-   result   = NULL;
-   row      = NULL;
+   result   = nullptr;
+   row      = nullptr;
    db_errno = NOT_CONNECTED;
 
    if ( ! db )
@@ -290,8 +290,8 @@ bool US_DB2::test_secure_connection(
    {
       // query() has set error and db_errno to the reason; the refused session is closed
       mysql_free_result( result );
-      result = NULL;
-      row    = NULL;
+      result = nullptr;
+      row    = nullptr;
       resetConnection( db );
       err = error;
       return false;
