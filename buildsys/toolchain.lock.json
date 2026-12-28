@@ -50,8 +50,8 @@
     "oraclelinux10-x64": {
       "kind": "container",
       "image": "ghcr.io/ehb54/us3-toolchain-oraclelinux10",
-      "digest": "sha256:ca896ee0518e533e869423ca0f17902c8070ac8ee57a67178536ace4a9477e51",
-      "inputs_digest": "8786965aac656d03e802ba2568bff6ee3ca3fdc27ac9d73fcc85e023d61c823c"
+      "digest": "sha256:fc20bc972d2f26b16a00f4292a8de6daa6fc6a450ab6c845ccfeeff599954f32",
+      "inputs_digest": "d31a7e19dab76e8c299024971e70c783adc1342669633133107d62ee664d0ae9"
     }
   }
 }
