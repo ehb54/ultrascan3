@@ -241,8 +241,9 @@ US_GmpReportArchive::Status US_GmpReportArchive::unpack( const QString& archiveP
          error = "cannot create the directory of " + path;
          return Status::Invalid;
       }
-      QFile out( path );
-      if ( !out.open( QIODevice::WriteOnly | QIODevice::Truncate ) )
+      // A failed extraction must not leave a partial report at its final name.
+      QSaveFile out( path );
+      if ( !out.open( QIODevice::WriteOnly ) )
       {
          error = "cannot write " + path + ": " + out.errorString();
          return Status::Invalid;
@@ -277,7 +278,11 @@ US_GmpReportArchive::Status US_GmpReportArchive::unpack( const QString& archiveP
          error = "cannot write " + path;
          return Status::Invalid;
       }
-      out.close();
+      if ( !out.commit() )
+      {
+         error = "cannot write " + path + ": " + out.errorString();
+         return Status::Invalid;
+      }
    }
 
    members = names;

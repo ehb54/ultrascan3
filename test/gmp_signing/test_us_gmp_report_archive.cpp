@@ -480,6 +480,56 @@ TEST_F( US_GmpReportArchiveTest, PackingReplacesAnArchiveAndLeavesNoPartialFile 
 
 #ifdef Q_OS_UNIX
 #if GTEST_HAS_DEATH_TEST
+TEST_F( US_GmpReportArchiveTest, IncompleteExtractedReportsAreNotAccepted )
+{
+   for ( int bytes : { 128, 65536 } )
+   {
+      SCOPED_TRACE( bytes );
+      QTemporaryDir dest;
+      ASSERT_TRUE( dest.isValid() );
+      const QByteArray data = "%PDF-" + QByteArray( bytes, 'x' );
+      const QString    tar  = writeTar( work.filePath( "input.tar" ), { { "Run/report.pdf", AE_IFREG, data } } );
+      const QString    path = dest.filePath( "Run/report.pdf" );
+      ASSERT_EXIT(
+         {
+            struct rlimit limit;
+            if ( getrlimit( RLIMIT_FSIZE, &limit ) != 0 )
+            {
+               _exit( 2 );
+            }
+            limit.rlim_cur = 64;
+            if ( setrlimit( RLIMIT_FSIZE, &limit ) != 0 || signal( SIGXFSZ, SIG_IGN ) == SIG_ERR )
+            {
+               _exit( 3 );
+            }
+            QStringList members;
+            QString     error;
+            if ( US_GmpReportArchive::unpack( tar, "Run", dest.path(), members, error ) != Status::Invalid )
+            {
+               _exit( 4 );
+            }
+            if ( !error.startsWith( "cannot write " + path ) )
+            {
+               _exit( 5 );
+            }
+            if ( !members.isEmpty() )
+            {
+               _exit( 6 );
+            }
+            _exit( 0 );
+         },
+         ::testing::ExitedWithCode( 0 ),
+         "" );
+      EXPECT_FALSE( QFile::exists( path ) );
+      QTemporaryDir retry;
+      ASSERT_TRUE( retry.isValid() );
+      QStringList members;
+      QString     error;
+      ASSERT_EQ( US_GmpReportArchive::unpack( tar, "Run", retry.path(), members, error ), Status::Ok );
+      EXPECT_EQ( contents( retry.filePath( "Run/report.pdf" ) ), data );
+   }
+}
+
 TEST_F( US_GmpReportArchiveTest, ShortWritesKeepTheLastCompleteArchive )
 {
    ASSERT_TRUE( QDir( out() ).mkpath( "Run" ) );
