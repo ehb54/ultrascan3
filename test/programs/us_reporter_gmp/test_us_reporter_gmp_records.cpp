@@ -410,7 +410,7 @@ class TestReporterGmpRecords : public QObject
          QCOMPARE( ( window.*reach( Volume() ) )( 1 ), 0.0 );
       }
 
-      void models_are_listed_with_their_run_and_data()
+      void models_are_listed_with_their_run_and_dataset()
       {
          const auto model = []( int id, const char* name, int edit )
          { return QVector<QVariant>{ id, QString( "g%1" ).arg( id ), name, 0, 0, 0, edit }; };

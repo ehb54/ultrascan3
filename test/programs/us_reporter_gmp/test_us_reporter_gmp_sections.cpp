@@ -284,6 +284,12 @@ class TestReporterGmpSections : public QObject
          QCOMPARE( file( "2A.Interference" ), QString( "Run-1-IP" ) );
          window.*reach( File() ) = "Run-1-RI";
          QCOMPARE( file( "2A.Interference" ), QString( "Run-1-RI" ) );
+         // A single run ID may contain both optics codes without being a list.
+         window.*reach( File() ) = "Run-IP-control-RI";
+         QCOMPARE( file( "2A.Interference" ), QString( "Run-IP-control-RI" ) );
+         window.*reach( File() ) = "Run-2-RI,Run-2-IP";
+         QCOMPARE( file( "2A.Interference" ), QString( "Run-2-IP" ) );
+         QCOMPARE( file( "2A.280" ), QString( "Run-2-RI" ) );
       }
 
       void simulation_ranges_are_the_profiles()
@@ -328,12 +334,16 @@ class TestReporterGmpSections : public QObject
          QCOMPARE( plot, ( Texts{ { "Plot Maximum:", "200" }, { "Plot Minimum:", "5" }, { "Gaussian Smoothing:", "0.3" } } ) );
       }
 
-      void the_heading_names_the_data()
+      void the_heading_identifies_the_edited_dataset()
       {
          US_ReporterGMP        window;
          US_DataIO::EditedData data;
          data.runID = "Run-7", data.cell = "2", data.channel = "B", data.wavelength = "260", data.editID = "E12";
-         const QString all = text( ( window.*reach( Header() ) )( "T", "2DSA-IT Analysis", &data ) );
+         const QString header = ( window.*reach( Header() ) )( "Run-7 E12", "2DSA-IT Analysis", &data );
+         QVERIFY( header.startsWith( "<?xml version=\"1.0\"?>" ) );
+         QVERIFY( header.contains( "<head>" ) );
+         QVERIFY( header.contains( "<title> Run-7 E12 </title>" ) );
+         const QString all = text( header );
          QCOMPARE(
             QString( all ).replace( QChar( 0xA0 ), ' ' ).simplified(),
             QString( "2DSA-IT Analysis Data Report for Run \"Run-7\", Cell 2, Channel B, Wavelength 260, Edited Dataset E12" ) );

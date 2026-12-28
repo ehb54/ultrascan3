@@ -9,6 +9,7 @@
 #include <QSharedPointer>
 #include <QTextDocument>
 #include <QTreeWidget>
+#include <cmath>
 
 #include "scripted_db.h"
 #include "us_reporter_gmp.h"
@@ -37,6 +38,7 @@ template <typename Tag, typename Tag::type Member> struct Reach
    };                                                                                                                              \
    template struct Reach<Name, &US_ReporterGMP::Member>
 
+REACH( Results, report_results, US_ReportResults R::* );
 REACH( Info, distrib_info, QString ( R::* )( Texts& ) );
 REACH( Model, model, US_Model R::* );
 REACH( Used, model_used, US_Model R::* );
@@ -282,6 +284,26 @@ class TestReporterGmpResults : public QObject
                             "Total Concentration 0.8 (factor 2) 5% 8.0000e-01 YES RMSD limit 0.005 0.004 YES "
                             "Experiment Duration 1 h 57 m 10% 2 h 00 m YES Minimum Intensity 500 900 YES "
                             "Loading Volume 415 10% 414.69 YES" ) );
+         const auto checks = ( t.window.*reach( Results() ) ).entries( "triple_checks" );
+         QCOMPARE( checks.size(), 5 );
+         const auto concentration = checks.at( 0 ).toObject();
+         QCOMPARE( concentration.value( "check" ).toString(), QString( "total_concentration" ) );
+         QCOMPARE( concentration.value( "target" ).toDouble(), 0.8 );
+         QCOMPARE( concentration.value( "measured" ).toDouble(), 0.8 );
+         QCOMPARE( concentration.value( "tolerance" ).toDouble(), 5.0 );
+         const auto rmsd = checks.at( 1 ).toObject();
+         QCOMPARE( rmsd.value( "rule" ).toString(), QString( "upper_limit" ) );
+         QCOMPARE( rmsd.value( "target" ).toDouble(), 0.005 );
+         QCOMPARE( rmsd.value( "measured" ).toDouble(), 0.004 );
+         QVERIFY( rmsd.value( "tolerance" ).isNull() );
+         QCOMPARE( checks.at( 2 ).toObject().value( "unit" ).toString(), QString( "s" ) );
+         QCOMPARE( checks.at( 2 ).toObject().value( "measured" ).toDouble(), 7200.0 );
+         QCOMPARE( checks.at( 3 ).toObject().value( "rule" ).toString(), QString( "exclusive_minimum" ) );
+         QCOMPARE( checks.at( 4 ).toObject().value( "unit" ).toString(), QString( "uL" ) );
+         for ( const auto& check : checks )
+         {
+            QCOMPARE( check.toObject().value( "passed" ), QJsonValue( true ) );
+         }
       }
 
       void a_result_outside_its_target_fails()
@@ -294,6 +316,12 @@ class TestReporterGmpResults : public QObject
          t.window.currAProf.l_volumes   = { 415, 300 };
          const QString all              = t.comparison();
          QCOMPARE( all.count( " NO" ), 5 );
+         const auto checks = ( t.window.*reach( Results() ) ).entries( "triple_checks" );
+         QCOMPARE( checks.size(), 5 );
+         for ( const auto& check : checks )
+         {
+            QCOMPARE( check.toObject().value( "passed" ), QJsonValue( false ) );
+         }
          QCOMPARE( all.count( " YES" ), 0 );
       }
 
@@ -317,6 +345,9 @@ class TestReporterGmpResults : public QObject
          const QString all = t.comparison();
          QVERIFY2( all.section( "PASSED ? ", 1 ).startsWith( name ), qPrintable( all ) );
          QCOMPARE( all.count( " YES" ), 1 );
+         const auto& results = t.window.*reach( Results() );
+         QCOMPARE( results.entries( "triple_checks" ).size(), 1 );
+         QVERIFY( results.entries( "integration" ).isEmpty() );
          QVERIFY( !text( t.html() ).contains( "Integration Results" ) );
          t.show( {} );
          QVERIFY( !text( t.html() ).contains( "Comparison Between" ) );
@@ -358,6 +389,20 @@ class TestReporterGmpResults : public QObject
                "s [3 - 5] 4.0000e-13 6.0000e-01 (0.5) 75.00% (70%) 5 YES "
                "s [7 - 9] 8.0000e-13 2.0000e-01 (0.5) 25.00% (70%) 5 NO "
                "D [3 - 5] 4.0000e-07 2.0000e-01 (0.5) 25.00% (25%) 1 YES" ) );
+         const auto entries = ( t.window.*reach( Results() ) ).entries( "integration" );
+         QCOMPARE( entries.size(), 3 );
+         const auto first = entries.at( 0 ).toObject();
+         QCOMPARE( first.value( "method" ).toString(), QString( "2DSA-IT" ) );
+         QCOMPARE( first.value( "weight_average" ).toDouble(), 4e-13 );
+         QCOMPARE( first.value( "integration_model" ).toDouble(), 0.6 );
+         QCOMPARE( first.value( "integration_target" ).toDouble(), 0.5 );
+         QCOMPARE( first.value( "fraction_model" ).toDouble(), 75.0 );
+         QCOMPARE( first.value( "fraction_target" ).toDouble(), 70.0 );
+         QCOMPARE( first.value( "tolerance" ).toDouble(), 5.0 );
+         QCOMPARE( first.value( "passed" ), QJsonValue( true ) );
+         QCOMPARE( entries.at( 1 ).toObject().value( "passed" ), QJsonValue( false ) );
+         QCOMPARE( entries.at( 2 ).toObject().value( "weight_average" ).toDouble(), 4e-7 );
+
          // Kept for the replicate averages, for this model's items only.
          const QVector<US_ReportGMP::ReportItem>& items = t.report().reportItems;
          QCOMPARE( items[0].total_percent_sim, 75.0 );
@@ -407,6 +452,20 @@ class TestReporterGmpResults : public QObject
                             "Type: Method: Range: Av. Integration, Model (target): St. Dev.: Av. Fraction %, Model (target): St. "
                             "Dev.: Tol.%: PASSED? "
                             "s 2DSA-IT [3 - 5] 6.0000e-01 (0.5) 8.16e-02 80.00% (70.00%) 8.16% 5 NO" ) );
+         const auto groups = ( window.*reach( Results() ) ).entries( "replicate_average" );
+         QCOMPARE( groups.size(), 2 );
+         const auto single = groups.at( 0 ).toObject();
+         QCOMPARE( single.value( "triples" ).toArray().size(), 1 );
+         QVERIFY( single.value( "integration_stdev" ).isNull() );
+         QVERIFY( single.value( "fraction_stdev" ).isNull() );
+         QCOMPARE( single.value( "passed" ), QJsonValue( true ) );
+         const auto pooled = groups.at( 1 ).toObject();
+         QCOMPARE( pooled.value( "triples" ).toArray().size(), 3 );
+         QCOMPARE( pooled.value( "group" ).toInt(), 4 );
+         QCOMPARE( pooled.value( "integration_model_avg" ).toDouble(), 0.6 );
+         QCOMPARE( pooled.value( "fraction_model_avg" ).toDouble(), 80.0 );
+         QCOMPARE( pooled.value( "fraction_stdev" ).toDouble(), std::sqrt( 200.0 / 3.0 ) );
+         QCOMPARE( pooled.value( "passed" ), QJsonValue( false ) );
          window.channdesc_to_overlapping_wvls.clear();
          QVERIFY( ( window.*reach( Averages() ) )().isEmpty() );
       }
@@ -524,6 +583,14 @@ class TestReporterGmpResults : public QObject
             "S2: Protein " + head + "s [3 - 5] 0.00% (70%) 5 NO s [7 - 9] 100.00% (70%) 5 NO Radius [1 - 2] n/a (70%) 5 n/a";
          const auto results = [&]() { return info( true ).section( "Total Concentration: ", 1 ); };
          QCOMPARE( results(), first + " " + other );
+         const auto entries = ( window.*reach( Results() ) ).entries( "velmwl" );
+         QCOMPARE( entries.size(), 6 );
+         QCOMPARE( entries.at( 0 ).toObject().value( "method" ).toString(), QString( "2DSA-IT" ) );
+         QCOMPARE( entries.at( 0 ).toObject().value( "species" ).toString(), QString( "S1" ) );
+         QCOMPARE( entries.at( 0 ).toObject().value( "fraction_model" ).toDouble(), 75.0 );
+         QVERIFY( entries.at( 2 ).toObject().value( "passed" ).isNull() );
+         QCOMPARE( entries.at( 3 ).toObject().value( "species" ).toString(), QString( "S2" ) );
+         QCOMPARE( entries.at( 3 ).toObject().value( "fraction_model" ), QJsonValue( 0.0 ) );
          window.*reach( MwlSpecies() ) = Lists{ { "2A", { "S2" } } };
          QCOMPARE( results(), other );
          window.ch_reports.clear();
@@ -557,15 +624,47 @@ class TestReporterGmpResults : public QObject
          QVERIFY( QFile::exists( US_Settings::reportDir() + "/Run-1-run79/ABDE_distro_2A.pdf" ) );
 
          const QString head    = " signal Type: Range: Fraction % from Model (target): Tolerance, %: PASSED ? ";
+         auto&         percentages    = window.*reach( AbdePercents() );
+         auto&         reportItems    = window.ch_reports[channel]["260"].reportItems;
+         auto&         stored         = window.*reach( Results() );
+         reportItems[1].total_percent = 0;
+         stored.clear();
+         const QString absent = info();
+         QVERIFY2( absent.contains( "Radius [6.5 - 7] missing (0%) 5 NO" ), qPrintable( absent ) );
+         QVERIFY( !percentages.value( "2A" ).value( "b" ).contains( "6.5-7" ) );
+         const auto absentEntry = stored.entries( "abde" ).last().toObject();
+         QCOMPARE( absentEntry.value( "fraction_model" ), QJsonValue( QJsonValue::Null ) );
+         QCOMPARE( absentEntry.value( "passed" ), QJsonValue( false ) );
+
+         percentages["2A"]["b"]["6.5-7"] = 0.0;
+         stored.clear();
+         QVERIFY( info().contains( "Radius [6.5 - 7] 0.00% (0%) 5 YES" ) );
+         const auto zeroEntry = stored.entries( "abde" ).last().toObject();
+         QCOMPARE( zeroEntry.value( "fraction_model" ), QJsonValue( 0.0 ) );
+         QCOMPARE( zeroEntry.value( "passed" ), QJsonValue( true ) );
+         percentages["2A"]["b"].remove( "6.5-7" );
+         reportItems[1].total_percent = 40;
          const QString first   = "a" + head + "Radius [6 - 6.5] 45.00% (40%) 5 YES Radius [6.5 - 7] 34.90% (40%) 5 NO";
-         const QString other   = "b" + head + "Radius [6 - 6.5] 35.00% (40%) 5 YES Radius [6.5 - 7] 0.00% (40%) 5 NO";
+         const QString other          = "b" + head + "Radius [6 - 6.5] 35.00% (40%) 5 YES Radius [6.5 - 7] missing (40%) 5 NO";
          const auto    results = [&]() { return info().section( "Total Concentration: ", 1 ); };
          QCOMPARE( results(), first + " " + other );
+         stored.clear();
          window.*reach( AbdeSignals() ) = Lists{ { "2A", { "b" } } };
          QCOMPARE( results(), other );
+         const auto entries = stored.entries( "abde" );
+         QCOMPARE( entries.size(), 2 );
+         const auto lower = entries.at( 0 ).toObject();
+         QCOMPARE( lower.value( "signal" ).toString(), QString( "b" ) );
+         QCOMPARE( lower.value( "fraction_model" ).toDouble(), 35.0 );
+         QCOMPARE( lower.value( "fraction_target" ).toDouble(), 40.0 );
+         QCOMPARE( lower.value( "tolerance" ).toDouble(), 5.0 );
+         QCOMPARE( lower.value( "passed" ), QJsonValue( true ) );
+         QCOMPARE( entries.at( 1 ).toObject().value( "passed" ), QJsonValue( false ) );
+         stored.clear();
          Texts& parts = window.perChanMask_edited_abde.ShowChannelItemParts["Channel 2A"];
          parts        = { { "Integration Results", "0" }, { "Plots", "2" } };
          QVERIFY( !info().contains( "Integration Results" ) );
+         QVERIFY( stored.entries( "abde" ).isEmpty() );
          parts = { { "Integration Results", "2" }, { "Plots", "0" } };
          QVERIFY( info().contains( "Integration Results" ) );
       }
@@ -580,6 +679,8 @@ class TestReporterGmpResults : public QObject
                    QString( "VELOCITY-MWL Analysis Data Report for Run \"Run-1\", Channel 2A" ) );
          window.currProto.rpRange.nranges = 1;
          window.currProto.rpRange.chrngs.resize( 1 );
+         window.currProto.rpRange.chrngs[0].wvlens = { 260 };
+         QVERIFY( !plain( ( window.*reach( AbdeHeader() ) )( "T", "Run-1", "2A" ) ).contains( "MWL-DECONV." ) );
          window.currProto.rpRange.chrngs[0].wvlens = { 260, 280 };
          QVERIFY(
             plain( ( window.*reach( AbdeHeader() ) )( "T", "Run-1", "2A" ) ).startsWith( "ABDE Analysis (MWL-DECONV.) Data" ) );

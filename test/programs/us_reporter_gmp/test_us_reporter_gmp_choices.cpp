@@ -47,6 +47,8 @@ template <typename Tag, typename Tag::type Member> struct Reach
 
 using Ranges = QMap<QString, QMap<QString, QMap<QString, bool>>>;
 
+REACH( ParseCombined, parse_edited_combPlots_mask_json, void ( R::* )( const QString, R::CombPlotsReportMaskStructure& ) );
+REACH( ParseChannel, parse_edited_perChan_mask_json, void ( R::* )( const QString, R::PerChanReportMaskStructure& ) );
 REACH( ParseGeneral, parse_gen_mask_json, void ( R::* )( const QString ) );
 REACH( BuildGeneral, build_genTree, void ( R::* )() );
 REACH( BuildTriples, build_perChanTree, void ( R::* )() );
@@ -507,6 +509,39 @@ class TestReporterGmpChoices : public QObject
                                   "Channel 2A / Integral Plot - Hydrodynamic Radius (Rh)" } ) );
          find( window.perChanTree, "Channel 2A" )->setCheckState( 0, Qt::Unchecked );
          QVERIFY( describe( window.perChanTree ).filter( "+" ).isEmpty() );
+      }
+
+      void combined_plot_choices_replace_the_previous_selection()
+      {
+         US_ReporterGMP window;
+         auto&          mask  = window.combPlotsMask_edited;
+         const auto     parse = [&]( const QString& json ) { ( window.*reach( ParseCombined() ) )( json, mask ); };
+         parse( R"({"s":[{"PCSA-SL":"2"},{"2DSA-IT":"0"}],"D":[{"2DSA-IT":"2"}]})" );
+         QCOMPARE( mask.has_combo_plots, 2 );
+         QCOMPARE( mask.ShowCombPlotParts.value( "s" ), ( Texts{ { "PCSA", "2" }, { "2DSA-IT", "0" } } ) );
+         QCOMPARE( mask.ShowCombPlotParts.value( "D" ).value( "2DSA-IT" ), QString( "2" ) );
+         parse( R"({"s":[{"PCSA-SL":"0"}]})" );
+         QCOMPARE( mask.has_combo_plots, 0 );
+         QVERIFY( !mask.ShowCombPlotParts.contains( "D" ) );
+         QVERIFY( !mask.ShowCombPlotParts.value( "s" ).contains( "2DSA-IT" ) );
+         parse( "{}" );
+         QVERIFY( mask.ShowCombPlotParts.isEmpty() );
+      }
+
+      void interference_plot_ranges_follow_the_optical_channel()
+      {
+         US_ReporterGMP window;
+         auto&          mask = window.perChanMask_edited;
+         const QString  json = R"({"Channel 3B-Interf.":[{"660 nm Wavelength":{"2DSA-MC Model":)"
+                               R"({"Individual Combined Distributions":{"s[1:3]":"2","s[4:6]":"0"}}}}]})";
+         ( window.*reach( ParseChannel() ) )( json, mask );
+         const auto ranges = mask.ShowTripleTypeModelRangeIndividualCombo.value( "3BInterference" ).value( "2DSA-MC" );
+         QCOMPARE( ranges, ( Texts{ { "s[1:3]", "2" }, { "s[4:6]", "0" } } ) );
+         QCOMPARE( mask.has_tripleModelIndCombo_items.value( "3BInterference" ).value( "2DSA-MC" ), 1 );
+         QVERIFY( !mask.ShowTripleTypeModelRangeIndividualCombo.contains( "3B660" ) );
+         ( window.*reach( ParseChannel() ) )( "{}", mask );
+         QVERIFY( mask.ShowTripleTypeModelRangeIndividualCombo.isEmpty() );
+         QVERIFY( mask.has_tripleModelIndCombo_items.isEmpty() );
       }
 
       void combined_plots_are_offered_by_type()

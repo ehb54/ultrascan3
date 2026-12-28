@@ -67,6 +67,7 @@ REACH( Investigator, invID, int R::* );
 REACH( Details, prot_details_at_report, Texts R::* );
 REACH( Signers, eSign_details, Texts R::* );
 REACH( Date, current_date, QString R::* );
+REACH( Results, report_results, US_ReportResults R::* );
 REACH( Storable, results_storable, bool R::* );
 REACH( Current, currentTripleName, QString R::* );
 REACH( ModelIds, Triple_to_ModelsDesc, QMap<QString, Texts> R::* );
@@ -657,12 +658,35 @@ class TestReporterGmpDocument : public QObject
          QVERIFY2( printed.startsWith( expected( "4% 1 h 00 m YES", "40000 ±4 40003.1 YES", "20 ±0.5 20.3771 0.124982 YES" ) ),
                    qPrintable( printed ) );
          // Target 3720 s: an hour is 3.2% short of it
+         const auto checks = ( window.*reach( Results() ) ).entries( "run_checks" );
+         QCOMPARE( checks.size(), 3 );
+         QMap<QString, QJsonObject> byName;
+         for ( const auto& value : checks )
+         {
+            const auto check = value.toObject();
+            QCOMPARE( check.value( "passed" ), QJsonValue( true ) );
+            byName.insert( check.value( "check" ).toString(), check );
+         }
+         QCOMPARE( byName.value( "duration" ).value( "target" ).toDouble(), 3720.0 );
+         QCOMPARE( byName.value( "duration" ).value( "measured" ).toDouble(), 3600.0 );
+         QCOMPARE( byName.value( "speed" ).value( "unit" ).toString(), QString( "rpm" ) );
+         QCOMPARE( byName.value( "speed" ).value( "tolerance" ).toDouble(), 4.0 );
+         const auto temperature = byName.value( "temperature" );
+         QCOMPARE( temperature.value( "tolerance" ).toDouble(), 0.5 );
+         QCOMPARE( temperature.value( "measured" ).toDouble(), ( 30 * 20.5 + 29 * 20.25 ) / 59 );
+         ( window.*reach( Results() ) ).clear();
          tolerance                    = 3;
          step.speed                   = 40008;
          window.currProto.temperature = 21;
          printed                      = details();
          QVERIFY2( printed.startsWith( expected( "3% 1 h 00 m NO", "40008 ±4 40003.1 NO", "21 ±0.5 20.3771 0.124982 NO" ) ),
                    qPrintable( printed ) );
+         const auto failed = ( window.*reach( Results() ) ).entries( "run_checks" );
+         QCOMPARE( failed.size(), 3 );
+         for ( const auto& value : failed )
+         {
+            QCOMPARE( value.toObject().value( "passed" ), QJsonValue( false ) );
+         }
          QCOMPARE( ( window.*reach( Html() ) ).count( "<img " ), 2 );
          const QString plots = US_Settings::reportDir() + "/Run-T-run77/RunDetails_";
          for ( const char* name : { "Temperature", "Speed" } )
