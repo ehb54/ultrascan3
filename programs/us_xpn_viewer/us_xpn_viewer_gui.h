@@ -368,7 +368,7 @@ class US_XpnDataViewer : public US_Widgets
      void   update_autoflow_runId_timeStarted( void );
      int    read_timeElapsed_offset( void );
      void   delete_autoflow_record( void );
-     void   updateautoflow_record_atLiveUpdate( void );
+     bool   updateautoflow_record_atLiveUpdate( void );
 
      int    read_autoflow_stages_record( int );
      void   revert_autoflow_stages_record( int );

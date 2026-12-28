@@ -30,6 +30,7 @@ HEADERS      = us_ana_profile.h   \
                us_sim_residuals.h \
                us_model_simulation.h \
                us_report_text.h \
+               us_program_input.h \
                us_buffer.h        \
                us_cfa_data.h      \
                us_constants.h     \
@@ -41,6 +42,7 @@ HEADERS      = us_ana_profile.h   \
                us_dataIO.h        \
                us_datafiles.h     \
                us_db2.h           \
+               us_db_unit_of_work.h \
                us_debug_text.h    \
                us_dmga_constr.h   \
                us_eprofile.h      \
@@ -119,6 +121,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_dataIO.cpp        \
                us_datafiles.cpp     \
                us_db2.cpp           \
+               us_db_unit_of_work.cpp \
                us_debug_text.cpp    \
                us_dmga_constr.cpp   \
                us_eprofile.cpp      \

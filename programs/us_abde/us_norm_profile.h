@@ -219,8 +219,8 @@ class US_Norm_Profile : public US_Widgets
         bool areAllNormalized_auto( QString& );
         int  read_autoflowAnalyisABDEstages_record( QString );
         void revert_autoflowAnalysisABDEstages_record( QString );
-        void record_AnalysisABDE_status( QMap<QString,QString> );
-        void update_autoflow_record_atAnalysisABDE( void );
+        bool                    record_AnalysisABDE_status( QMap<QString, QString> );
+        bool                    update_autoflow_record_atAnalysisABDE( void );
         QMap <QString, QString> read_autoflowAnalysisABDE_record( QString );
         void parse_abde_analysis_jsons( QString,
 					QMap <QString, QString>&,

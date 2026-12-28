@@ -41,15 +41,31 @@
 #ifndef NO_DB
 namespace
 {
-// Every connection talks utf8mb4, whatever the client library or server default.
+// Every connection talks utf8mb4, whatever the client library or server
+// default. The login handshake asks for utf8 (utf8mb3): a MySQL 8 client asks
+// for utf8mb4 by a collation number MariaDB servers do not know, and the server
+// would then read the user name, and every later statement, as latin1. Account
+// names are utf8mb3 on the server, and passwords are compared as bytes, so
+// utf8 is enough for logging in; useUtf8mb4 then switches the open connection.
 MYSQL* initUtf8mb4()
 {
    MYSQL* conn = mysql_init( nullptr );
    if ( conn )
    {
-      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8mb4" );
+      mysql_options( conn, MYSQL_SET_CHARSET_NAME, "utf8" );
    }
    return conn;
+}
+
+// Sets utf8mb4 on an open connection, with either client library and server.
+bool useUtf8mb4( MYSQL* conn, QString& error )
+{
+   if ( mysql_set_character_set( conn, "utf8mb4" ) == 0 )
+   {
+      return true;
+   }
+   error = QString( "Cannot use utf8mb4 on the connection: " ) + mysql_error( conn );
+   return false;
 }
 } // namespace
 #endif
@@ -141,6 +157,11 @@ int US_DB2::lastErrno() {
     return db_errno;
 }
 
+int US_DB2::lastServerErrno()
+{
+   return server_errno;
+}
+
 #ifdef NO_DB
 bool US_DB2::test_db_connection( const QString&, const QString&,
       const QString&, const QString&, QString& ) { return false; }
@@ -225,6 +246,12 @@ bool US_DB2::test_secure_connection(
       error = QString( "Test secure connection open error\n" ) +
               mysql_error( db );
       err   = mysql_error( db );
+      return false;
+   }
+
+   if ( !useUtf8mb4( db, error ) )
+   {
+      err = error;
       return false;
    }
 
@@ -395,6 +422,16 @@ bool US_DB2::connect(
       return false;
    }
 
+   if ( !useUtf8mb4( db, error ) )
+   {
+      mysql_close( db );
+      db        = initUtf8mb4();
+      connected = false;
+      db_errno  = NOT_CONNECTED;
+      err       = error;
+      return false;
+   }
+
    reached = installationName( host, dbname );
 
    return connected;
@@ -477,12 +514,14 @@ bool US_DB2::beginTransaction( QString& transaction_error )
 {
    if ( !connected )
    {
+      server_errno      = -1;
       transaction_error = QObject::tr( notConnectedMessage ).arg( "beginTransaction" );
       return false;
    }
 
    if ( inTransaction )
    {
+      server_errno      = -1;
       transaction_error = QObject::tr( transactionOpenMessage ).arg( "beginTransaction" );
       return false;
    }
@@ -495,9 +534,11 @@ bool US_DB2::beginTransaction( QString& transaction_error )
    // that can fail after the transaction has already ended.
    if ( mysql_query( db, "START TRANSACTION" ) != 0 )
    {
+      server_errno      = mysql_errno( db );
       transaction_error = mysql_error( db );
       return false;
    }
+   server_errno = 0;
 
    inTransaction        = true;
    rolledBackByDeadlock = false;
@@ -511,12 +552,14 @@ bool US_DB2::commitTransaction( QString& transaction_error )
 {
    if ( !connected )
    {
+      server_errno      = -1;
       transaction_error = QObject::tr( notConnectedMessage ).arg( "commitTransaction" );
       return false;
    }
 
    if ( !inTransaction )
    {
+      server_errno      = -1;
       transaction_error = QObject::tr( noTransactionMessage ).arg( "commitTransaction" );
       return false;
    }
@@ -545,6 +588,7 @@ bool US_DB2::commitTransaction( QString& transaction_error )
 
    if ( transactionLost )
    {
+      server_errno      = -1;
       transaction_error = transactionLostText;
       return false;
    }
@@ -554,6 +598,7 @@ bool US_DB2::commitTransaction( QString& transaction_error )
       // The server may have committed before the connection dropped; only a
       // lost connection leaves that open, so only then is the outcome unknown.
       const unsigned int code = mysql_errno( db );
+      server_errno            = static_cast<int>( code );
       if ( code == CR_SERVER_LOST || code == CR_SERVER_GONE_ERROR )
       {
          transaction_error = QObject::tr( commitUnknownMessage ).arg( mysql_error( db ) );
@@ -568,6 +613,7 @@ bool US_DB2::commitTransaction( QString& transaction_error )
    }
 
    inTransaction = false;
+   server_errno  = 0;
    transaction_error.clear();
    return true;
 }
@@ -577,12 +623,14 @@ bool US_DB2::rollbackTransaction( QString& transaction_error )
    if ( !connected )
    {
       inTransaction     = false;
+      server_errno      = -1;
       transaction_error = QObject::tr( notConnectedMessage ).arg( "rollbackTransaction" );
       return false;
    }
 
    if ( !inTransaction )
    {
+      server_errno      = -1;
       transaction_error = QObject::tr( noTransactionMessage ).arg( "rollbackTransaction" );
       return false;
    }
@@ -601,9 +649,11 @@ bool US_DB2::rollbackTransaction( QString& transaction_error )
 
    if ( mysql_rollback( db ) != 0 )
    {
+      server_errno      = mysql_errno( db );
       transaction_error = mysql_error( db );
       return false;
    }
+   server_errno = 0;
 
    if ( ended_early )
    {
@@ -701,9 +751,11 @@ void US_DB2::rawQuery( const QString& sqlQuery )
    }
 
    pendingStatement = sqlQuery;
+   server_errno     = 0;
    if ( mysql_query( db, sqlQuery.toUtf8() ) != 0 )
    {
-      error = QString( "MySQL error: " ) + mysql_error( db );
+      server_errno = mysql_errno( db );
+      error        = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
    }
 
@@ -715,7 +767,8 @@ void US_DB2::rawQuery( const QString& sqlQuery )
       // says that reading the result failed.
       if ( result == NULL && mysql_errno( db ) != 0 )
       {
-         error = QString( "MySQL error: " ) + mysql_error( db );
+         server_errno = mysql_errno( db );
+         error        = QString( "MySQL error: " ) + mysql_error( db );
          noteStatementError();
       }
       else
@@ -730,7 +783,8 @@ bool US_DB2::refuseAfterLostTransaction()
    statementRefused = inTransaction && transactionLost;
    if ( statementRefused )
    {
-      error = transactionLostText;
+      server_errno = -1;
+      error        = transactionLostText;
    }
    return statementRefused;
 }
@@ -794,6 +848,7 @@ bool US_DB2::finishResults( const QString& sqlQuery )
 
 QString US_DB2::noteResultError()
 {
+   server_errno           = mysql_errno( db );
    const QString reason   = QString( "MySQL error: " ) + mysql_error( db );
    const bool    was_lost = transactionLost;
    noteStatementError();
@@ -1192,12 +1247,12 @@ int US_DB2::writeBlobToDB( const QString& filename,
         QCryptographicHash::hash( blobData, QCryptographicHash::Md5 ).toHex();
 
    // Now let's start building the query
-   QString queryPart1 = "CALL " + procedure + "('" + escapeLiteral( guid ) + "', '" + escapeLiteral( userPW ) + "', " +
-                        QString::number( tableID ) + ", '";
-   const QByteArray part1 = queryPart1.toUtf8();
-   QByteArray       sqlQuery( escaped_length + part1.size() + checksum.size() + 7, '\0' );
-   strcpy( sqlQuery.data(), part1.constData() );
-   char* queryPtr = sqlQuery.data() + part1.size();
+   const QByteArray queryPart1 = ( "CALL " + procedure + "('" + escapeLiteral( guid ) + "', '" + escapeLiteral( userPW ) + "', " +
+                                   QString::number( tableID ) + ", '" )
+                                    .toUtf8();
+   QByteArray sqlQuery( escaped_length + queryPart1.size() + checksum.size() + 7, '\0' );
+   memcpy( sqlQuery.data(), queryPart1.constData(), queryPart1.size() );
+   char* queryPtr = sqlQuery.data() + queryPart1.size();
    memcpy( queryPtr, blobData_escaped.data(), escaped_length );
    queryPtr += escaped_length;
    strcpy( queryPtr, "', '" );
@@ -1229,17 +1284,33 @@ int US_DB2::writeBlobToDB( const QString& filename,
       return DBERROR;
    }
 
+   server_errno = 0;
    if ( mysql_query( db, sqlQuery.data() ) != 0 )
    {
-     error = QString( "MySQL error: " ) + mysql_error( db ); // ALEXEY: writing huge blob, MySql server has gone away...
-     noteStatementError();
+      server_errno = mysql_errno( db );
+      error        = QString( "MySQL error: " ) + mysql_error( db ); // ALEXEY: writing huge blob, MySql server has gone away...
+      noteStatementError();
 
-     db_errno = DBERROR;
-     return DBERROR;
+      db_errno = DBERROR;
+      return DBERROR;
    }
 
-   result   = mysql_store_result( db );
-   row      = mysql_fetch_row( result );
+   result = mysql_store_result( db );
+   row    = result ? mysql_fetch_row( result ) : nullptr;
+   if ( row == nullptr || row[0] == nullptr )
+   {
+      server_errno = mysql_errno( db );
+      if ( result )
+      {
+         mysql_free_result( result );
+         result = nullptr;
+      }
+      statementEndedTransaction = false;
+      finishResults( "CALL " + procedure );
+      error    = QString( "writeBlob: " ) + procedure + " returned no status";
+      db_errno = DBERROR;
+      return DBERROR;
+   }
    db_errno = atoi( row[ 0 ] );
 
    mysql_free_result( result );
@@ -1326,9 +1397,11 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
+   server_errno = 0;
    if ( mysql_query( db, sqlQuery.toUtf8() ) != OK )
    {
-      error = QString( "MySQL error: " ) + mysql_error( db );
+      server_errno = mysql_errno( db );
+      error        = QString( "MySQL error: " ) + mysql_error( db );
       noteStatementError();
       db_errno = DBERROR;
       return DBERROR;
@@ -1336,7 +1409,24 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
    // First result set is status
    result   = mysql_store_result( db );
-   row      = mysql_fetch_row( result );
+   row      = result ? mysql_fetch_row( result ) : nullptr;
+   if ( !row )
+   {
+      if ( result )
+      {
+         mysql_free_result( result );
+         result = nullptr;
+      }
+      error                     = QString( "readBlob: " ) + procedure + " returned no status";
+      db_errno                  = DBERROR;
+      statementEndedTransaction = false;
+      finishResults( "CALL " + procedure );
+      if ( statementEndedTransaction )
+      {
+         error = transactionLostText;
+      }
+      return db_errno;
+   }
    db_errno = atoi( row[ 0 ] );
 
    mysql_free_result( result );
@@ -1353,12 +1443,20 @@ int US_DB2::readBlobFromDB( const QString& filename,
       return DBERROR;
    }
 
-   if ( next == 0 )
+   if ( next == 0 && ( result = mysql_store_result( db ) ) != nullptr && ( row = mysql_fetch_row( result ) ) == nullptr )
    {
-      result = mysql_store_result( db );
+      mysql_free_result( result );
+      result = nullptr;
+      if ( db_errno == OK )
+      {
+         error    = QString( "readBlob: " ) + procedure + " returned no data";
+         db_errno = NOROWS;
+      }
+   }
 
+   if ( result )
+   {
       // Make sure we get the data and the right number of bytes
-      row    = mysql_fetch_row( result );
       ulong* lengths = mysql_fetch_lengths( result );
 
       // Now convert
