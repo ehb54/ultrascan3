@@ -1,6 +1,5 @@
 # The us_gmp_sign program contract, run as a process.  The database cases run
-# when US3_TEST_GMP_DB_* name a database loaded with us3_sql; see
-# test/gmp_signing/db/test_gmp_signing_db.cpp.
+# when US3_TEST_GMP_DB_* name a database loaded with us3_sql.
 if(TARGET us_gmp_sign)
     include(GoogleTest)
     add_executable(test_us_gmp_sign_cli test_us_gmp_sign_cli.cpp)
