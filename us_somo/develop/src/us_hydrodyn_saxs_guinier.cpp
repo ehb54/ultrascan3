@@ -3032,7 +3032,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                 );
                plotted_cs_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
                plotted_cs_Gp_curves[ i ]->attach( plot_saxs );
-               plotted_guinier_plotted[ i ] = true;
+               plotted_cs_guinier_plotted[ i ] = true;
 
                if ( plotted_q2[ i ].size() )
                {
@@ -3053,7 +3053,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                   plotted_cs_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
                   plotted_cs_Gp_curves_full[ i ]->attach( plot_saxs );
                }
-               plotted_guinier_plotted[ i ] = true;
+               plotted_cs_guinier_plotted[ i ] = true;
             }
 
             // turn regular iqq curves into points
@@ -3087,7 +3087,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                    );
                   plotted_Rt_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
                   plotted_Rt_Gp_curves[ i ]->attach( plot_saxs );
-                  plotted_guinier_plotted[ i ] = true;
+                  plotted_Rt_guinier_plotted[ i ] = true;
 
                   if ( plotted_q2[ i ].size() )
                   {
@@ -3108,7 +3108,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                      plotted_Rt_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
                      plotted_Rt_Gp_curves_full[ i ]->attach( plot_saxs );
                   }
-                  plotted_guinier_plotted[ i ] = true;
+                  plotted_Rt_guinier_plotted[ i ] = true;
                }
 
                // turn regular iqq curves into points
@@ -3462,7 +3462,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                 );
                plotted_cs_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
                plotted_cs_Gp_curves[ i ]->attach( plot_saxs );
-               plotted_guinier_plotted[ i ] = true;
+               plotted_cs_guinier_plotted[ i ] = true;
 
                if ( plotted_q2[ i ].size() )
                {
@@ -3483,7 +3483,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                   plotted_cs_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
                   plotted_cs_Gp_curves_full[ i ]->attach( plot_saxs );
                }
-               plotted_guinier_plotted[ i ] = true;
+               plotted_cs_guinier_plotted[ i ] = true;
             }
 
             // turn regular iqq curves into points
@@ -3517,7 +3517,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                    );
                   plotted_Rt_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
                   plotted_Rt_Gp_curves[ i ]->attach( plot_saxs );
-                  plotted_guinier_plotted[ i ] = true;
+                  plotted_Rt_guinier_plotted[ i ] = true;
 
                   if ( plotted_q2[ i ].size() )
                   {
@@ -3538,7 +3538,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                      plotted_Rt_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
                      plotted_Rt_Gp_curves_full[ i ]->attach( plot_saxs );
                   }
-                  plotted_guinier_plotted[ i ] = true;
+                  plotted_Rt_guinier_plotted[ i ] = true;
                }
 
                // turn regular iqq curves into points
