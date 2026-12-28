@@ -1689,14 +1689,6 @@ int US_DB2::readBlobFromDB( const QString& filename,
    mysql_free_result( result );
    result = NULL;
 
-   // A failed status has no data to read
-   if ( db_errno != OK )
-   {
-      drainResults();
-      noteRead( procedure + " " + QString::number( tableID ), db_errno, 0, QString() );
-      return db_errno;
-   }
-
    // Now get the result data
    QByteArray data;
    bool       have_data = false;
@@ -1775,6 +1767,7 @@ int US_DB2::readBlobFromDB( const QString& filename,
 
    if ( status != OK )
    {
+      noteRead( procedure + " " + QString::number( tableID ), status, 0, QString() );
       // A refusing procedure sends only its status and records the reason
       rawQuery( "SELECT last_error()" );
       if ( this->next() )
