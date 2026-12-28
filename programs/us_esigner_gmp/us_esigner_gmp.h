@@ -275,6 +275,8 @@ class US_eSignaturesGMP : public US_Widgets
         //! \param filepath The path to the file.
         //! \return The list of operators.
         QStringList read_operators(QString filepath);
+        void                   warnOperatorsFailed( const QString& error ); //!< Report a failed operator lookup
+        friend class US_ESignerOperatorTest;                                //!< test/programs/us_esigner_gmp
 
         //! \brief Read an autoflow GMP report eSign record.
         //! \param reportID The ID of the report.

@@ -82,6 +82,7 @@ class US_ExperGuiGeneral : public US_WidgetsDialog
   
 
       void check_user_level( void );
+      void         apply_operator_permits( void );
       void update_inv( void );
       void check_runname( void );
       int loaded_proto;
@@ -206,6 +207,9 @@ class US_ExperGuiRotor : public US_WidgetsDialog
       QVector< SP_SPEEDPROFILE >         speedsteps;   //!< Speed steps
   
    private:
+      QString                                permitState( void ) const;
+      QString                                built_permits; //!< permitState() when the instrument list was filled
+
       US_ExperimentMain*   mainw;
       US_RunProtocol::RunProtoRotor*      rpRotor;        // Rotor protocol
       US_RunProtocol::RunProtoSpeed*      rpSpeed;  

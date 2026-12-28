@@ -2858,6 +2858,17 @@ void US_ExperGuiRotor::setFirstLab( void )
   savePanel();
 }
 
+// What the instrument list depends on in GMP mode
+QString US_ExperGuiRotor::permitState( void ) const
+{
+   if ( !mainw->automode || US_Settings::us_inv_level() > 2 )
+   {
+      return QString();
+   }
+
+   return mainw->permit_lookup_failed ? QString( "unknown" ) : "without " + mainw->instruments_no_permit.join( "," );
+}
+
 // Read the lab list from the current data source into the lab combo box
 void US_ExperGuiRotor::loadLabs()
 {
@@ -2895,10 +2906,10 @@ void US_ExperGuiRotor::warnLookupFailed( const QString& what, const QString& err
 {
    QMessageBox::warning( this,
                          tr( "Database Problem" ),
-                         tr( "Could not read the %1 from the database:\n%2\n\n"
-                             "Check the connection and that the database has the current stored "
-                             "procedures (us3_sql pull request 33), then leave this tab and open it "
-                             "again to retry." )
+                         tr( "Could not read the %1 from the database.\n\n"
+                             "To try again, open the General tab, then return to the Lab/Rotor tab.\n"
+                             "If it fails again, contact your LIMS administrator.\n\n"
+                             "Details: %2" )
                             .arg( what, error ) );
 }
 
@@ -2970,6 +2981,7 @@ DbgLv(1) << "EGR: chgLab   rot_ent" << rot_ent << "rndx" << rndx;
 
    //Instruments
    sl_optimas.clear();
+   built_permits = permitState();
    foreach ( US_Rotor::Instrument instrument, instruments )
    {
       if(instrument.name.contains("Optima"))
@@ -3004,8 +3016,11 @@ qDebug() << "ASSIGNING INSTRUMENTS: " << instrument.name;
                   break;
                }
             }
-	    
-            if ( !optima_in_use && !optima_no_permit )
+
+            // Offer nothing while the user's permits are unknown
+            const bool permits_unknown = mainw->permit_lookup_failed && US_Settings::us_inv_level() < 3;
+
+            if ( !optima_in_use && !optima_no_permit && !permits_unknown )
             {
                sl_optimas << QString::number( instrument.ID ) + ": " + instrument.name;
                qDebug() << "ASSIGNING FREE INSTRUMENTS: " << instrument.name;

@@ -38,6 +38,7 @@ us3_add_gui_test(test_us_experiment_operator_gui
         INCLUDE_DIRECTORIES
             ${CMAKE_SOURCE_DIR}/programs
             ${CMAKE_SOURCE_DIR}/test/utils/mock
+            ${CMAKE_CURRENT_SOURCE_DIR}/..
             ${US_EXPERIMENT_DIR}
             ${US_ANALYSIS_PROFILE_DIR}
         LABELS

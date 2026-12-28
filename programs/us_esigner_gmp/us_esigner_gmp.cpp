@@ -2123,7 +2123,6 @@ void US_eSignaturesGMP::selectGMPRun( void )
   set_revOper_panel_gui();
 
   //Enable button to change/set assigned oper(s) / rev(s)
-  pb_add_oper->setEnabled( cb_choose_operator->count() > 0 );
   pb_remove_oper -> setEnabled( true );
   setUnset_AddRemove_RevAppr_bttn( "Reviewer" );
   setUnset_AddRemove_RevAppr_bttn( "Approver" );
@@ -2264,6 +2263,7 @@ void US_eSignaturesGMP::set_revOper_panel_gui( void )
   //Set Operators for Optima:
   QStringList sl_operators = read_operators( gmp_run_details[ "OptimaID" ] );
   cb_choose_operator -> addItems( sl_operators );
+  pb_add_oper->setEnabled( cb_choose_operator->count() > 0 );
 
   //Read autoflowGMPReportEsign record by autoflowID:
   eSign_details = read_autoflowGMPReportEsign_record( gmp_run_details[ "autoflowID" ] );
@@ -2858,8 +2858,19 @@ QMap< QString, QString>  US_eSignaturesGMP::read_autoflow_record( int autoflowID
 }
 
 
-
 // get operators from instrumentID
+// Report a failed operator lookup and say how to retry
+void US_eSignaturesGMP::warnOperatorsFailed( const QString& error )
+{
+   QMessageBox::warning( this,
+                         tr( "Database Problem" ),
+                         tr( "Could not read the operators from the database.\n\n"
+                             "To try again, click \"%1\" and choose the run again.\n"
+                             "If it fails again, contact your LIMS administrator.\n\n"
+                             "Details: %2" )
+                            .arg( pb_selRun_operRev_set->text(), error ) );
+}
+
 QStringList US_eSignaturesGMP::read_operators( QString optima_id )
 {
   QStringList instr_opers;
@@ -2869,10 +2880,9 @@ QStringList US_eSignaturesGMP::read_operators( QString optima_id )
 
   if ( db->lastErrno() != US_DB2::OK )
     {
-      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
-			    tr( "Could not connect to database \n" ) + db->lastError() );
+       warnOperatorsFailed( db->lastError() );
 
-      return instr_opers;
+       return instr_opers;
     }
 
   qDebug() << "OptimaID -- " << optima_id;
@@ -2897,12 +2907,7 @@ QStringList US_eSignaturesGMP::read_operators( QString optima_id )
 
     else if ( db->lastErrno() != US_DB2::NOROWS )
     {
-       QMessageBox::warning( this,
-                             tr( "Database Problem" ),
-                             tr( "Could not read the operators:\n%1\n\n"
-                                 "Check that the database has the current stored procedures "
-                                 "(us3_sql pull request 33), then select the run again to retry." )
-                                .arg( db->lastError() ) );
+       warnOperatorsFailed( db->lastError() );
     }
 
   return instr_opers;

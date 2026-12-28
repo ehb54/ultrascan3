@@ -74,9 +74,15 @@ Selection of the hardware and experiment type, along with the assignment of role
 
 A person can hold only one of the Operator, Reviewer and Approver roles in a run. **Add to List** is disabled when a list has no candidates. The same operator rule applies when roles are reassigned in the e-signature programs. Disabling an account does not change roles or signatures already recorded.
 
-If a list cannot be read, a **Database Problem** warning is shown. Check the database connection and stored procedures, then leave the tab and open it again to retry.
+If the database cannot be read, a **Database Problem** warning is shown. To try again:
 
-**For database administrators.** These lists need the stored procedures from `us3_sql pull request 33 <https://github.com/ehb54/us3_sql/pull/33>`_. Apply both scripts to every LIMS database **before** installing the matching UltraScan version:
+* **Lab, instrument, operator, reviewer, approver or SME lists:** open the **General** tab, then return to the **Lab/Rotor** tab.
+* **Operator permission check** (users below level 3): open the **Lab/Rotor** tab, then return to the **General** tab. In GMP mode no instruments are offered until the check succeeds. If you were sent back to the Run Manager, open the run again.
+* **E-signature operator list:** click the run selection button (**Select GMP Run**, or **Select Completed GMP Run with Generated Report** when reassigning) and choose the run again.
+
+If it fails again, contact your LIMS administrator.
+
+**For LIMS administrators.** These lists need the current versions of two stored procedure scripts from the ``us3_sql`` repository. Apply both to every LIMS database **before** installing the matching UltraScan version:
 
 .. code-block:: bash
 

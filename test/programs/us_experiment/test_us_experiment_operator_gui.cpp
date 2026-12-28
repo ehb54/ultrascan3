@@ -1,107 +1,12 @@
 //! \file test_us_experiment_operator_gui.cpp
-// Operator assignment on the Lab/Rotor tab, against a fake database. The labs
-// have no rotors, so the queries before the lab read end with NOROWS.
+// Operator assignment on the Lab/Rotor tab, against a fake database
 
-#include "ius_db_provider.h"
-#include "mock_us_db2.h"
+#include "common_fake_operator_db.h"
 #include "us3_gui_test_main.h"
 #include "us_experiment_gui_optima.h"
-#include "us_session.h"
-
-#include <QMessageBox>
-#include <QTimer>
-
-using ::testing::_;
-using ::testing::An;
-using ::testing::Invoke;
-using ::testing::NiceMock;
 
 namespace
 {
-//! What the fake database answers: operator rows by instrument ID
-struct Fixture
-{
-      QMap<QString, QList<QStringList>> operators;
-      QStringList                       queried;
-      bool                              failOperators = false;
-};
-
-class FakeProvider : public IUS_DBProvider
-{
-   public:
-      explicit FakeProvider( Fixture* f ) : fixture( f )
-      {
-      }
-
-      std::unique_ptr<IUS_DB2> open() override
-      {
-         struct Result
-         {
-               QList<QStringList> rows;
-               int                row    = -1;
-               int                status = IUS_DB2::OK;
-         };
-         auto     db     = std::make_unique<NiceMock<US_DB2_Mock>>();
-         auto     result = std::make_shared<Result>();
-         Fixture* f      = fixture;
-
-         ON_CALL( *db, query( An<const QStringList&>() ) )
-            .WillByDefault( Invoke(
-               [f, result]( const QStringList& q )
-               {
-                  const QString name = q[0];
-                  f->queried << name;
-                  *result = Result();
-
-                  if ( name == "get_user_info" )
-                  {
-                     result->rows << QStringList{ "8", "Jan", "Doe", "", "", "4" };
-                  }
-                  else if ( name == "get_lab_names" )
-                  {
-                     result->rows << QStringList{ "1" };
-                  }
-                  else if ( name == "get_lab_info" )
-                  {
-                     result->rows << QStringList{ "guid", "Lab", "Building", "Room" };
-                  }
-                  else if ( name == "get_instrument_names" )
-                  {
-                     result->rows << QStringList{ "5" } << QStringList{ "6" };
-                  }
-                  else if ( name == "get_instrument_info_new" )
-                  {
-                     result->rows << QStringList{ "Optima " + q[1] };
-                  }
-                  else if ( name.startsWith( "get_operator_names" ) )
-                  {
-                     result->rows = f->operators.value( q[1] );
-                  }
-
-                  result->status = result->rows.isEmpty() ? IUS_DB2::NOROWS : IUS_DB2::OK;
-
-                  if ( f->failOperators && name == "get_operator_names_active" )
-                  {
-                     result->status = IUS_DB2::DBERROR;
-                  }
-               } ) );
-         ON_CALL( *db, next() ).WillByDefault( Invoke( [result] { return ++result->row < result->rows.size(); } ) );
-         ON_CALL( *db, value( _ ) )
-            .WillByDefault( Invoke(
-               [result]( unsigned column )
-               {
-                  const int row = qMax( result->row, 0 );
-                  return row < result->rows.size() ? QVariant( result->rows[row].value( column ) ) : QVariant();
-               } ) );
-         ON_CALL( *db, lastErrno() ).WillByDefault( Invoke( [result] { return result->status; } ) );
-
-         return db;
-      }
-
-   private:
-      Fixture* fixture;
-};
-
 template <class T> T* named( QWidget* parent, const QString& name )
 {
    for ( T* widget : parent->findChildren<T*>() )
@@ -131,21 +36,7 @@ class US_ExperimentOperatorTest : public QObject
 
          QStringList warnings;
          QTimer      closeMessages;
-         connect( &closeMessages,
-                  &QTimer::timeout,
-                  [&warnings]
-                  {
-                     for ( QWidget* widget : QApplication::topLevelWidgets() )
-                     {
-                        auto* message = qobject_cast<QMessageBox*>( widget );
-                        if ( message != nullptr && message->isVisible() )
-                        {
-                           warnings << message->text();
-                           message->accept();
-                        }
-                     }
-                  } );
-         closeMessages.start( 20 );
+         collectWarnings( closeMessages, warnings );
 
          // Not deleted, as in the program's main()
          auto* window = new US_ExperimentMain;
@@ -201,6 +92,56 @@ class US_ExperimentOperatorTest : public QObject
 
          QVERIFY( fixture.queried.contains( "get_operator_names_active" ) );
          QVERIFY( !fixture.queried.contains( "get_operator_names" ) );
+      }
+
+      void failedPermitCheckOffersNoInstruments()
+      {
+         US_Settings::set_default_data_location( 1 );
+         US_Settings::set_us_inv_level( 2 );
+         US_Settings::set_us_inv_ID( 8 );
+
+         US_SessionOverride session( QSharedPointer<US_Session::Store>( new US_Session::MemoryStore ) );
+         Fixture            fixture;
+         fixture.userLevel      = 2;
+         fixture.operators["6"] = { { "8", "guid", "Doe", "Jan" } };
+         session.session().setProvider( QSharedPointer<IUS_DBProvider>( new FakeProvider( &fixture ) ) );
+
+         QStringList warnings;
+         QTimer      closeMessages;
+         collectWarnings( closeMessages, warnings );
+
+         auto* window     = new US_ExperimentMain;
+         window->automode = true; // GMP mode
+         auto* general    = window->findChild<US_ExperGuiGeneral*>();
+         auto* panel      = window->findChild<US_ExperGuiRotor*>();
+         QVERIFY( general && panel );
+         auto* lab        = named<QComboBox>( panel, "Laboratory" );
+         auto* instrument = named<QComboBox>( panel, "Instrument" );
+         QVERIFY( lab && instrument );
+
+         // good check: only the permitted instrument
+         general->initPanel();
+         panel->initPanel();
+         QCOMPARE( instrument->count(), 1 );
+         QCOMPARE( instrument->itemText( 0 ), QString( "6: Optima 6" ) );
+
+         // failed check: nothing, on opening the tab and on lab reselection
+         warnings.clear();
+         fixture.failOperators = true;
+         general->initPanel();
+         QTRY_VERIFY( !warnings.isEmpty() );
+         QVERIFY( !warnings.join( " " ).contains( "pull request" ) );
+         panel->initPanel();
+         QCOMPARE( instrument->count(), 0 );
+         emit lab->activated( 0 );
+         QCOMPARE( instrument->count(), 0 );
+
+         // successful retry restores the permitted list
+         fixture.failOperators = false;
+         general->initPanel();
+         panel->initPanel();
+         QCOMPARE( instrument->count(), 1 );
+         QCOMPARE( instrument->itemText( 0 ), QString( "6: Optima 6" ) );
       }
 };
 
