@@ -207,5 +207,41 @@ TEST_F( US_DB2_LiveConnectAuthenticated, TheSettingsCheckLeavesNoSessionAndKeeps
    EXPECT_EQ( open.value( 0 ).toInt(), 1 );
    EXPECT_TRUE( open.commitTransaction( error ) ) << error.toStdString();
 }
+
+TEST_F( US_DB2_LiveConnectAuthenticated, AFailedSettingsCheckLeavesNoRowFromAnEarlierOne )
+{
+   US_DB2  check;
+   QString error;
+   ASSERT_TRUE( check.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) )
+      << error.toStdString();
+   EXPECT_EQ( check.value( 0 ).toInt(), 42 );
+   EXPECT_EQ( check.lastErrno(), IUS_DB2::OK );
+
+   // The server refuses the database password
+   error.clear();
+   EXPECT_FALSE( check.test_secure_connection( host, name, user, password + "-wrong", "tester@example.com", "right", error ) );
+   EXPECT_FALSE( check.value( 0 ).isValid() );
+   EXPECT_EQ( check.numRows(), -1 );
+   EXPECT_EQ( check.lastErrno(), IUS_DB2::NOT_CONNECTED );
+
+   // The server refuses the person
+   error.clear();
+   ASSERT_TRUE( check.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) )
+      << error.toStdString();
+   EXPECT_EQ( check.lastErrno(), IUS_DB2::OK );
+   error.clear();
+   EXPECT_FALSE( check.test_secure_connection( host, name, user, password, "tester@example.com", "wrong", error ) );
+   EXPECT_FALSE( check.value( 0 ).isValid() );
+   EXPECT_EQ( check.numRows(), -1 );
+   EXPECT_EQ( check.lastErrno(), 401 );
+
+   // A refused check on an open session keeps the status of its last statement
+   US_DB2 open;
+   error.clear();
+   ASSERT_TRUE( open.connect( host, name, user, password, error ) ) << error.toStdString();
+   EXPECT_EQ( open.statusQuery( "SELECT 301" ), 301 );
+   EXPECT_FALSE( open.test_secure_connection( host, name, user, password, "tester@example.com", "right", error ) );
+   EXPECT_EQ( open.lastErrno(), 301 );
+}
 #endif
 } // namespace
