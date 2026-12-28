@@ -1294,6 +1294,44 @@ TEST_F( XpnExportLoadedAucTest, LoadedFilesWhoseNamesDifferOnlyInCaseAreNotWritt
    }
 }
 
+// A run folder is made for the files written into it.
+TEST_F( XpnExportLoadedAucTest, NoRunFolderIsMadeWhenEveryDatasetIsRefused )
+{
+   data << aucData( 1, 'A', 280.0, 1, "first" ) << aucData( 1, 'A', 280.0, 1, "second" );
+   ASSERT_TRUE( xpn.load_auc( data, { runDir() + "copy.auc", runDir() + "old.auc" } ) );
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      const QString runID = automated ? "fresh-auto" : "fresh";
+      xpn.set_run_values( runID, "RI" );
+
+      EXPECT_EQ( exportWith( automated ), 0 );
+
+      EXPECT_EQ( xpn.export_errors().size(), 2 );
+      EXPECT_FALSE( QDir( US_Settings::importDir() + "/" + runID ).exists() );
+   }
+}
+
+// A dataset with one radius is refused by the writer.
+TEST_F( XpnExportLoadedAucTest, NoRunFolderIsLeftWhenTheWriterRefusesEveryDataset )
+{
+   loadOneTriple( caseWorkRoot() + "/source/xpn-run/" );
+   data[0].xvalues = QVector<double>{ 6.0 };
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      const QString runID = automated ? "fresh-auto" : "fresh";
+      xpn.set_run_values( runID, "RI" );
+
+      EXPECT_EQ( exportWith( automated ), 0 );
+
+      EXPECT_EQ( xpn.export_errors().size(), 1 );
+      EXPECT_FALSE( QDir( US_Settings::importDir() + "/" + runID ).exists() );
+   }
+}
+
 // A dataset with one radius is refused by the writer.
 TEST_F( XpnExportLoadedAucTest, WithoutAWrittenAucFileTheTimeStateOfAnotherRunIsLeftAlone )
 {
