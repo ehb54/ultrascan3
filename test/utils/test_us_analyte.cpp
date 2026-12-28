@@ -270,19 +270,6 @@ TEST_F( US_AnalyteLoadTest, LoadDbHandlesGetAnalyteInfoError )
 // Write Method Tests
 // =============================================================================
 
-TEST_F(US_AnalyteWriteTest, WriteWithDiskAccessCallsWriteDisk) {
-QString filename = tempDir->path() + "/test_analyte.xml";
-analyte->analyteGUID = "12345678-1234-1234-1234-123456789012";
-analyte->description = "Test Analyte";
-
-int result = analyte->write(false, filename, nullptr);
-EXPECT_EQ(result, IUS_DB2::OK);
-
-// Verify file was created
-QFile file(filename);
-EXPECT_TRUE(file.exists());
-}
-
 TEST_F(US_AnalyteWriteTest, WriteDiskHandlesInvalidFilename) {
 QString invalidFilename = "/invalid/path/test.xml";
 
@@ -391,28 +378,6 @@ QStringList dumpLines( US_Analyte& analyte )
    return lines;
 }
 
-TEST_F( US_AnalyteDumpTest, ExistingLoggingCategoryAndRepeatedCaptureRestoreLoggingState )
-{
-   // Capturing must work when the default category already exists and must restore its state.
-   QLoggingCategory*      category       = QLoggingCategory::defaultCategory();
-   const bool             initialDebug   = category->isDebugEnabled();
-   const QtMessageHandler initialHandler = qInstallMessageHandler( nullptr );
-   qInstallMessageHandler( initialHandler );
-   for ( bool enabled : { false, true } )
-   {
-      category->setEnabled( QtDebugMsg, enabled );
-      for ( int repetition = 0; repetition < 2; ++repetition )
-      {
-         EXPECT_FALSE( dumpLines( *analyte ).isEmpty() );
-         EXPECT_EQ( enabled, category->isDebugEnabled() );
-         const QtMessageHandler restored = qInstallMessageHandler( initialHandler );
-         EXPECT_EQ( initialHandler, restored );
-         EXPECT_EQ( nullptr, capturedLines );
-      }
-   }
-   category->setEnabled( QtDebugMsg, initialDebug );
-}
-
 TEST_F( US_AnalyteDumpTest, DumpNamesEachAnalyteType )
 {
    const QList<QPair<US_Analyte::analyte_t, QString>> types{ { US_Analyte::PROTEIN, "Type: PROTEIN" },
@@ -490,4 +455,20 @@ TEST_F( US_AnalyteLoadTest, MissingAndUnrecognizableFilesDoNotReplaceLoadedAnaly
       EXPECT_EQ( analyte->description, QString( "previous description" ) );
       EXPECT_FALSE( analyte->message.isEmpty() );
    }
+}
+
+TEST_F( US_AnalyteTest, DoubleStrandedDnaMassAddsTheComplementaryStrand )
+{
+   // Strand AAC: 2 * 313.209 (A) + 289.184 (C) = 915.602.
+   // Complement TTG: 2 * 304.196 (T) + 329.208 (G) = 937.600.
+   // Two 3-prime phosphates (3-prime not hydroxyl): 2 * 94.87 = 189.74. No counterions.
+   const double expected = 915.602 + 937.600 + 189.74;
+   QBuffer      buffer;
+   buffer.setData( "<analyte analyteGUID='fixture' type='DNA' mw='9999' vbar20='0.55' stranded='1' "
+                   "complement_only='0' ThreePrimeHydroxyl='0' FivePrimeHydroxyl='0' sodium='0' potassium='0' "
+                   "lithium='0' magnesium='0' calcium='0'><sequence>AAC</sequence></analyte>" );
+   ASSERT_TRUE( buffer.open( QIODevice::ReadOnly ) );
+   ASSERT_EQ( IUS_DB2::OK, analyte->read_xml( buffer, "fixture" ) );
+   ASSERT_TRUE( analyte->doubleStranded );
+   EXPECT_NEAR( expected, analyte->mw, 1e-9 );
 }

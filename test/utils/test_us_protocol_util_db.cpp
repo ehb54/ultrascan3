@@ -51,6 +51,25 @@ TEST_F( ProtocolUtilDb, FailedListsClearStaleOutputWithoutReadingRows )
    }
 }
 
+// Each entry is name, date to the minute in UTC, database ID, GUID.
+TEST_F( ProtocolUtilDb, ListBuildsNameDateIdGuidEntries )
+{
+   const QString guid = "11111111-2222-3333-4444-555555555555";
+   EXPECT_CALL( db, query( args( { "get_protocol_desc", "23" } ) ) );
+   EXPECT_CALL( db, lastErrno() ).Times( AtLeast( 1 ) ).WillRepeatedly( Return( IUS_DB2::OK ) );
+   EXPECT_CALL( db, lastError() ).Times( AnyNumber() ).WillRepeatedly( Return( QString() ) );
+   EXPECT_CALL( db, next() ).WillOnce( Return( true ) ).WillOnce( Return( false ) );
+   EXPECT_CALL( db, value( 0 ) ).WillOnce( Return( QVariant( "41" ) ) );
+   EXPECT_CALL( db, value( 1 ) ).WillOnce( Return( QVariant( guid ) ) );
+   EXPECT_CALL( db, value( 2 ) ).WillOnce( Return( QVariant( "Velocity run" ) ) );
+   EXPECT_CALL( db, value( 5 ) ).WillOnce( Return( QVariant( "2026-11-14T12:30:05Z" ) ) );
+
+   QList<QStringList> entries{ QStringList{ "stale" } };
+   EXPECT_EQ( 1, US_ProtocolUtil::list_all( entries, &db ) );
+   ASSERT_EQ( 1, entries.size() );
+   EXPECT_EQ( ( QStringList{ "Velocity run", "2026-11-14 12:30 UTC", "41", guid } ), entries[0] );
+}
+
 TEST_F( ProtocolUtilDb, FailedWriteDoesNotReadInsertId )
 {
    const QString xml = "<protocol description='Test' guid='guid' investigator='23: Test'/>";

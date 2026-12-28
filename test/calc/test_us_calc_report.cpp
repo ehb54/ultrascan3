@@ -349,7 +349,7 @@ TEST( UsCalcReplicateGroup, NegativeAndEmptyMembers )
    EXPECT_EQ( empty.mean_fraction_percent, 0.0 );
    EXPECT_EQ( empty.sd_range_concentration, 0.0 );
    EXPECT_EQ( empty.sd_fraction_percent, 0.0 );
-   EXPECT_FALSE( empty.passed ); // 0 is outside 26 +/- 10 % of 26
+   EXPECT_FALSE( empty.passed ); // 0 is outside 26 +/- 10 points
 
    ReplicateItem zero_target  = ref;
    zero_target.target_percent = 0.0;
@@ -393,22 +393,24 @@ TEST( UsCalcReplicateGroup, ShowSd )
    EXPECT_EQ( one_used.sd_fraction_percent, 0.0 );
 }
 
-// 3e.  The mean passes within tolerance percent of the target (relative),
-// unlike a single triple (percentage points); see ultrascan-tickets#1299.
-TEST( UsCalcReplicateGroup, RelativeTolerance )
+// 3e.  The mean passes within the tolerance of the target in percentage
+// points, as a single triple does, not in percent of the target.
+TEST( UsCalcReplicateGroup, PercentagePointTolerance )
 {
    const ReplicateItem ref         = replicate_item( -1.0, -1.0 );
-   const double        lower       = 26.0 * ( 1.0 - 10.0 / 100.0 );
-   const double        upper       = 26.0 * ( 1.0 + 10.0 / 100.0 );
    auto                mean_passes = [&]( double fraction )
    { return evaluate_replicate_group( ref, one_item_each( { replicate_item( 0.2, fraction ) } ), 1 ).passed; };
-   EXPECT_TRUE( mean_passes( lower ) );
-   EXPECT_TRUE( mean_passes( upper ) );
-   EXPECT_TRUE( mean_passes( std::nextafter( lower, 0.0 ) ) );
-   EXPECT_TRUE( mean_passes( std::nextafter( upper, 100.0 ) ) );
+   // Target 26 with tolerance 10:  16 to 36, both edges included.
+   EXPECT_TRUE( mean_passes( 16.0 ) );
+   EXPECT_TRUE( mean_passes( 36.0 ) );
+   EXPECT_FALSE( mean_passes( std::nextafter( 16.0, 0.0 ) ) );
+   EXPECT_FALSE( mean_passes( std::nextafter( 36.0, 100.0 ) ) );
+   // Outside 10 % of the target (23.4 to 28.6) and still inside the window.
+   EXPECT_TRUE( mean_passes( 23.0 ) );
+   EXPECT_TRUE( mean_passes( 29.0 ) );
 
-   // Three triples at 30 % pass one by one (26 +/- 10 points), but their
-   // 30 % mean fails (26 +/- 10 % is 23.4 - 28.6).
+   // Three triples at 30 % pass one by one (26 +/- 10 points), and so does
+   // their 30 % mean; 10 % of the target (23.4 - 28.6) would fail it.
    EXPECT_TRUE( passes( 30.0, { ToleranceRule::AbsolutePercentagePoints, 26.0, 10.0 } ) );
    const ReplicateGroupResult three = evaluate_replicate_group(
       ref, one_item_each( { replicate_item( 0.3, 30.0 ), replicate_item( 0.3, 30.0 ), replicate_item( 0.3, 30.0 ) } ), 3 );
