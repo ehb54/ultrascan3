@@ -127,7 +127,9 @@ bool US_Archive::extract(const QString& filename, const QString& path, QStringLi
           // The entry is written to a temporary file that replaces the target on commit
           QSaveFile                      file( target.absoluteFilePath() );
           const bool                     existed  = target.exists();
-          const QFileDevice::Permissions previous = existed ? target.permissions() : QFileDevice::Permissions();
+          // The user flags say what this process may do, which for root is more than the owner's rights
+          const QFileDevice::Permissions previous = ( existed ? target.permissions() : QFileDevice::Permissions() ) &
+                                                    ~( QFileDevice::ReadUser | QFileDevice::WriteUser | QFileDevice::ExeUser );
           // QSaveFile refuses an existing file the owner cannot write
           if ( existed && !previous.testFlag( QFileDevice::WriteOwner ) )
           {
