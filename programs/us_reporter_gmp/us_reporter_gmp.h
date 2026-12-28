@@ -360,7 +360,7 @@ class US_ReporterGMP : public US_Widgets
         QMap<QString, QString> read_autoflow_record(int); //!< Read autoflow record
         bool                   write_pdf_report(); //!< Write the PDF and store an automatic report; false if it was not stored
         void remove_files_by_mask(QString, QStringList); //!< Remove files by mask
-        bool    write_gmp_report_DB( QString, QString );    //!< Store the report and move its run to e-signatures, all or nothing
+        bool    write_gmp_report_DB( QString, QString ); //!< Store the report and move its run to e-signatures, all or nothing
         bool    store_report( IUS_DB2*,
                               const QString&,
                               const QString&,
