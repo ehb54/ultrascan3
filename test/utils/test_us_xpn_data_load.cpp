@@ -1610,15 +1610,44 @@ TEST_F( XpnExportLoadedAucTest, AnEmptyRunIdLeavesTheRunIdOfTheDataInPlace )
 
 // ================================================================ viewer file count
 
-// A further optical system writes the two time state files again.
-TEST( XpnExportFileCount, AFurtherOpticalSystemDoesNotCountTheTimeStateAgain )
+// A further optical system counts its datasets less those that failed,
+// whether or not its export wrote or kept a time state.
+TEST( XpnExportFileCount, AFurtherOpticalSystemCountsItsWrittenDatasets )
 {
-   EXPECT_EQ( us_xpn_auc_files( 5 ), 3 );
+   EXPECT_EQ( us_xpn_auc_files( 3, 0 ), 3 );
+   EXPECT_EQ( us_xpn_auc_files( 3, 1 ), 2 );
 }
 
 TEST( XpnExportFileCount, AnOpticalSystemThatWroteNothingCountsNoFiles )
 {
-   EXPECT_EQ( us_xpn_auc_files( 0 ), 0 );
+   EXPECT_EQ( us_xpn_auc_files( 3, 3 ), 0 );
+   EXPECT_EQ( us_xpn_auc_files( 0, 0 ), 0 );
+}
+
+// The count of a further optical system relies on one error for each dataset
+// that was not written.
+TEST_F( XpnExportLoadedAucTest, EachDatasetIsWrittenOrGivesOneError )
+{
+   data << aucData( 1, 'A', 280.0, 1, "first" ) << aucData( 1, 'A', 280.0, 1, "second" ) << aucData( 2, 'B', 260.0, 1, "third" )
+        << aucData( 3, 'A', 260.0, 1, "fourth" );
+   ASSERT_TRUE( xpn.load_auc( data,
+                              { runDir() + "xpn-run.RI.1.A.280.auc",
+                                runDir() + "copy.auc",
+                                runDir() + "xpn-run.RI.2.B.260.auc",
+                                runDir() + "xpn-run.RI.3.A.260.auc" } ) );
+   data[3].xvalues = QVector<double>{ 6.0 }; // Refused by the writer
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      QDir( runDir() ).removeRecursively();
+
+      exportWith( automated );
+
+      const int written = QDir( runDir() ).entryList( { "*.auc" }, QDir::Files ).count();
+      EXPECT_EQ( written, 2 );
+      EXPECT_EQ( us_xpn_auc_files( data.count(), xpn.export_errors().count() ), written );
+   }
 }
 
 // ================================================================ counts before any data
