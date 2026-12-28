@@ -664,8 +664,7 @@ TEST( UsCalcHeaderIntegral, LevelsAreRepeatedAdditions )
 {
    const QVector<double> levels = boundary_levels( { 7, 5.0, 60.0, 1 } );
    ASSERT_EQ( levels.size(), 8 );
-   // 0.05 plus seven additions of 0.6 / 7 in doubles, calculated outside
-   // UltraScan; 0.05 + k * 0.6 / 7 differs from the third level on.
+   // 0.05 plus seven additions of 0.6 / 7; 0.05 + k * 0.6 / 7 differs from the third level on.
    const double expected[] = { 0.05,
                                0.13571428571428573,
                                0.22142857142857145,
@@ -774,7 +773,7 @@ TEST( UsCalcHeaderIntegral, OneDifferingDuplicate )
 TEST( UsCalcHeaderIntegral, SharedValuesAreKeptExactly )
 {
    int rounded = 0;
-   // vbar 0.10 to 0.85 in steps of 0.05, counted with an integer.
+   // 16 vbar values from 0.10 to 0.85 in steps of 0.05, counted with an integer.
    for ( int i = 0; i < 16; ++i )
    {
       const double vbar = 0.1 + 0.05 * i;

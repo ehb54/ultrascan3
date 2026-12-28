@@ -1,10 +1,6 @@
 //! \file test_us_calc_values.cpp
-// Outputs of the US_Calc calculations against reference values that were
-// computed outside UltraScan from the defining equations:  coefficients,
-// ranges, replicates, composites, integral distributions, smoothing,
-// statistics, tolerances, validation and the report items.  The unit
-// conversions, the run checks and the other reporter rules are checked in the
-// other test_us_calc_* files.
+// US_Calc outputs against independently computed values:  coefficients, ranges, replicates, composites,
+// integral distributions, smoothing, statistics, tolerances, validation and report items.
 
 #include <gtest/gtest.h>
 
@@ -378,11 +374,8 @@ TEST( UsCalcStatisticsValues, ConstantIterationsHaveZeroMoments )
    }
 }
 
-// The concentrations are summed in value order.  A lower limit is the first
-// value whose sum reaches its level; an upper limit is the value before the
-// first one, after the first value, whose sum is above its level.  A limit
-// whose level is never met is undefined.
-TEST( UsCalcStatisticsValues, AnUndefinedLimitIsAlwaysDiagnosed )
+// A limit whose level the running concentration sum never meets is NaN and reports EmptyRange.
+TEST( UsCalcStatisticsValues, UndefinedLimitsAreDiagnosed )
 {
    const auto limits = []( const QVector<double>& v, const QVector<double>& c )
    { return weighted_statistics( v, c, StatisticsConvention::ConcentrationDistribution ); };
