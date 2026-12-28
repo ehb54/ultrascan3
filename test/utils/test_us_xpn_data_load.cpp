@@ -1294,6 +1294,29 @@ TEST_F( XpnExportLoadedAucTest, LoadedFilesWhoseNamesDifferOnlyInCaseAreNotWritt
    }
 }
 
+// Triples built after a load have no file to own a name, although the file
+// names of the load are still held.
+TEST_F( XpnExportLoadedAucTest, BuiltTriplesOfOneNodeAfterALoadOfAsManyFilesAreNotWritten )
+{
+   data << aucData( 1, 'A', 280.0, 1, "first" ) << aucData( 2, 'B', 260.0, 1, "second" );
+   ASSERT_TRUE( xpn.load_auc( data, { runDir() + "xpn-run.RI.1.A.280.auc", runDir() + "xpn-run.RI.2.B.260.auc" } ) );
+   xpn.*memberOf( TripleNodes() ) = QStringList{ "1.A.280", "1.A.280" };
+
+   for ( const bool automated : { false, true } )
+   {
+      SCOPED_TRACE( automated ? "export_auc_auto" : "export_auc" );
+      QDir( runDir() ).removeRecursively();
+
+      EXPECT_EQ( exportWith( automated ), 0 );
+
+      const QStringList errors = xpn.export_errors();
+      ASSERT_EQ( errors.size(), 2 );
+      EXPECT_EQ( errors[0], QString( "xpn-run.RI.1.A.280.auc: more than one dataset has this file name" ) );
+      EXPECT_EQ( errors[1], errors[0] );
+      EXPECT_FALSE( QFile::exists( runDir() + "xpn-run.RI.1.A.280.auc" ) );
+   }
+}
+
 // A run folder is made for the files written into it.
 TEST_F( XpnExportLoadedAucTest, NoRunFolderIsMadeWhenEveryDatasetIsRefused )
 {
@@ -1329,6 +1352,26 @@ TEST_F( XpnExportLoadedAucTest, NoRunFolderIsLeftWhenTheWriterRefusesEveryDatase
 
       EXPECT_EQ( xpn.export_errors().size(), 1 );
       EXPECT_FALSE( QDir( US_Settings::importDir() + "/" + runID ).exists() );
+   }
+}
+
+// The automated export reports an export without files by its count and its
+// errors; the flag of the zero start check is left as it was given.
+TEST_F( XpnExportLoadedAucTest, AnAutomatedExportWithoutFilesReturnsZeroAndItsErrors )
+{
+   US_XpnData built;
+   built.set_run_values( "xpn-run", "RI" );
+   built.*memberOf( TripleNodes() ) = QStringList{ "1.A.280", "1.A.280" };
+   data << aucData( 1, 'A', 280.0, 1, "first" ) << aucData( 1, 'A', 280.0, 1, "second" );
+
+   for ( const bool given : { true, false } )
+   {
+      bool tmstampOK = given;
+
+      EXPECT_EQ( built.export_auc_auto( data, tmstampOK ), 0 );
+
+      EXPECT_EQ( built.export_errors().size(), 2 );
+      EXPECT_EQ( tmstampOK, given );
    }
 }
 
