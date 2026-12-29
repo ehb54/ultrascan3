@@ -632,7 +632,10 @@ void US_Analyte::nucleotide( void )
    else // we have phosphate
    {
       mw += 94.97;
-      if ( doubleStranded ) mw += 94.97;
+      if ( doubleStranded )
+      {
+         mw += 94.97;
+      }
    }
 
    if ( _5prime )
