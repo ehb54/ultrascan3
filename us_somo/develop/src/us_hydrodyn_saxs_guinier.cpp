@@ -47,6 +47,10 @@ static vector < vector < double > >   guinier_q2;
 static vector < vector < double > >   guinier_lnI;
 static vector < vector < double > >   guinier_sd;
 static vector < vector < bool > >     guinier_used;   // the points used in the regression, the others are excluded from it
+// the regression lines, guinier_line_a + guinier_line_b * q^2, in the units of guinier_lnI
+static vector < vector < double > >   guinier_line_q2;   // the q^2 range of the regression, empty if there is no regression
+static vector < double >              guinier_line_a;
+static vector < double >              guinier_line_b;
 
 static void clear_csv_data()
 {
@@ -55,6 +59,16 @@ static void clear_csv_data()
    guinier_lnI    .clear( );
    guinier_sd     .clear( );
    guinier_used   .clear( );
+   guinier_line_q2.clear( );
+   guinier_line_a .clear( );
+   guinier_line_b .clear( );
+}
+
+static void add_csv_line( const vector < double > & q2_range, double a, double b )
+{
+   guinier_line_q2.push_back( q2_range );
+   guinier_line_a .push_back( a );
+   guinier_line_b .push_back( b );
 }
 
 // which points of a curve the regression from lowq2 to highq2 used: the ones in this range that were not removed as outliers
@@ -74,7 +88,8 @@ static vector < bool > csv_points_used( const vector < double > & q2, double low
 }
 
 // a row for each point in the q^2 range shown in the plot, the points used in the regression and the excluded ones in
-// separate columns with a common q^2 column
+// separate columns with a common q^2 column; then the two end points of the regression line, over the points used in the
+// regression and from the first to the last row
 static void write_csv_data( QFile * f, QString I_tag, const QwtPlot * plot )
 {
    const QwtScaleDiv shown = plot->axisScaleDiv( QwtPlot::xBottom );
@@ -97,6 +112,10 @@ static void write_csv_data( QFile * f, QString I_tag, const QwtPlot * plot )
       {
          maxlen = (int) rows[ i ].size();
       }
+      if ( maxlen < (int) guinier_line_q2[ i ].size() )
+      {
+         maxlen = (int) guinier_line_q2[ i ].size();
+      }
    }
 
    vector < QStringList > out( maxlen + 1 ); // +1 for header
@@ -113,6 +132,23 @@ static void write_csv_data( QFile * f, QString I_tag, const QwtPlot * plot )
          {
             out[ 0 ] << QString( "\"%1 S.D.%2\"" ).arg( guinier_names[ i ] ).arg( excluded );
          }
+      }
+
+      vector < double > window_q2;
+      if ( guinier_line_q2[ i ].size() )
+      {
+         window_q2 = { shown.lowerBound(), shown.upperBound() };
+         if ( rows[ i ].size() > 1 )
+         {
+            window_q2 = { guinier_q2[ i ][ rows[ i ].front() ], guinier_q2[ i ][ rows[ i ].back() ] };
+         }
+      }
+      const vector < vector < double > > lines_q2 = { guinier_line_q2[ i ], window_q2 };
+      for ( const QString & line : { QString( "" ), QString( " (window)" ) } )
+      {
+         out[ 0 ]
+            << QString( "\"%1 line q^2%2\"" ).arg( guinier_names[ i ] ).arg( line )
+            << QString( "\"%1 line %2%3\"" ).arg( guinier_names[ i ] ).arg( I_tag ).arg( line );
       }
 
       for ( int r = 0; r < maxlen; ++r )
@@ -140,6 +176,17 @@ static void write_csv_data( QFile * f, QString I_tag, const QwtPlot * plot )
             if ( has_sd )
             {
                out[ r + 1 ] << ( used == column_used ? sd : QString( "" ) );
+            }
+         }
+         for ( const vector < double > & line_q2 : lines_q2 )
+         {
+            if ( r < (int) line_q2.size() )
+            {
+               out[ r + 1 ]
+                  << QString( "%1" ).arg( line_q2[ r ], 0, 'g', 8 )
+                  << QString( "%1" ).arg( guinier_line_a[ i ] + guinier_line_b[ i ] * line_q2[ r ], 0, 'g', 8 );
+            } else {
+               out[ r + 1 ] << "" << "";
             }
          }
       }
@@ -1601,9 +1648,12 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                                                   use_guinier_outlier_reject && plotted_guinier_pts_removed.count( i ) ?
                                                   plotted_guinier_pts_removed[ i ] : empty_removed
                                                   ) );
+         mw_from_I0( qsl_plotted_iq_names[ i ], exp( plotted_guinier_a[ i ] ), mw, ICL );   // as the points above
+         add_csv_line( { plotted_guinier_lowq2[ i ], plotted_guinier_highq2[ i ] }, log( mw ), plotted_guinier_b[ i ] );
       } else {
-         // no regression: no point was used
+         // no regression: no point was used and there is no line
          guinier_used.push_back( vector < bool >( q2.size(), false ) );
+         add_csv_line( vector < double >(), 0e0, 0e0 );
       }
    }
    editor_msg( iq_color( i ), plot_saxs->canvasBackground().color(), report );
@@ -2251,9 +2301,12 @@ bool US_Hydrodyn_Saxs::cs_guinier_analysis( unsigned int i, QString &csvlog )
                                                   use_guinier_outlier_reject && plotted_cs_guinier_pts_removed.count( i ) ?
                                                   plotted_cs_guinier_pts_removed[ i ] : empty_removed
                                                   ) );
+         ml_from_qI0( qsl_plotted_iq_names[ i ], exp( plotted_cs_guinier_a[ i ] ), ml, ICL );   // as the points above
+         add_csv_line( { plotted_cs_guinier_lowq2[ i ], plotted_cs_guinier_highq2[ i ] }, log( ml ), plotted_cs_guinier_b[ i ] );
       } else {
-         // no regression: no point was used
+         // no regression: no point was used and there is no line
          guinier_used.push_back( vector < bool >( q2.size(), false ) );
+         add_csv_line( vector < double >(), 0e0, 0e0 );
       }
    }
    editor_msg( iq_color( i ), plot_saxs->canvasBackground().color(), report );
@@ -2903,9 +2956,12 @@ bool US_Hydrodyn_Saxs::Rt_guinier_analysis( unsigned int i, QString &csvlog )
                                                   use_guinier_outlier_reject && plotted_Rt_guinier_pts_removed.count( i ) ?
                                                   plotted_Rt_guinier_pts_removed[ i ] : empty_removed
                                                   ) );
+         ma_from_q2I0( qsl_plotted_iq_names[ i ], exp( plotted_Rt_guinier_a[ i ] ), ma, ICL );   // as the points above
+         add_csv_line( { plotted_Rt_guinier_lowq2[ i ], plotted_Rt_guinier_highq2[ i ] }, log( ma ), plotted_Rt_guinier_b[ i ] );
       } else {
-         // no regression: no point was used
+         // no regression: no point was used and there is no line
          guinier_used.push_back( vector < bool >( q2.size(), false ) );
+         add_csv_line( vector < double >(), 0e0, 0e0 );
       }
    }
    editor_msg( iq_color( i ), plot_saxs->canvasBackground().color(), report );
