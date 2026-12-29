@@ -1,6 +1,5 @@
 //! \file test_us_person_verifier.cpp
-// How US_ProfilePersonVerifier decides, over scripted logins. The test in
-// test_us_person_verifier_live.cpp runs it against a server with PAM.
+// How US_ProfilePersonVerifier decides, over scripted logins.
 
 #include <gtest/gtest.h>
 
