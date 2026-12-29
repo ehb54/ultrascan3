@@ -58,6 +58,7 @@ HEADERS      = us_ana_profile.h   \
                us_matrix.h        \
                us_memory.h        \
                us_model.h         \
+               us_nnls.h          \
                us_noise.h         \
                us_pcsa_modelrec.h \
                us_profile_person_verifier.h \
@@ -136,6 +137,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_matrix.cpp        \
                us_memory.cpp        \
                us_model.cpp         \
+               us_nnls.cpp          \
                us_noise.cpp         \
                us_pcsa_modelrec.cpp \
                us_profile_person_verifier.cpp \

@@ -2,6 +2,8 @@
 #ifndef US_MATH_H
 #define US_MATH_H
 
+#include <atomic>
+
 #include "us_extern.h"
 #include "us_dataIO.h"
 #include "us_solution.h"
@@ -224,22 +226,24 @@ class US_UTIL_EXTERN US_Math2
       Instead of pointers for working space, NULL can be given to let this
       function to allocate and free the required memory.
       
-      \param a      The m by n matrix A. On exit, a[] contains the
-                    product matrix Q*A, where Q is an m by n orthogonal 
-                    matrix generated implicitly by this function.  The
-                    matrix is column major.
+      \param a      The m by n matrix A, column major.  Not modified by the
+                    built-in Lazy-QR solver (an external _BF_NNLS_ library,
+                    if loaded for double, may overwrite it).
       
       \param a_dim1 Since matrix A is processed as a set of vectors, 
                     a_dim1 is needed to specify the storage increment between
                     vectors in a[]
 
-      \param m      Columns
-      \param n      Rows
+      \param m      Rows
+      \param n      Columns
 
-      \param b      On entry, b[] must contain the m-vector B.
-                    On exit, b[] contains Q*B 
+      \param b      On entry, b[] must contain the m-vector B.  Not modified
+                    by the built-in Lazy-QR solver (an external _BF_NNLS_
+                    library, if loaded for double, may overwrite it).
 
-      \param x      On exit, x[] will contain the solution vector.
+      \param x      On exit, x[] will contain the solution vector.  An
+                    element may overflow to inf, with return code 0, if the
+                    true solution is not representable.
       \param rnorm  On exit, rnorm contains the Euclidean norm of the
                     residual vector.  It may be set to NULL if the 
                     returned value is not needed.
@@ -247,7 +251,8 @@ class US_UTIL_EXTERN US_Math2
       \param wp     An n-array of working space, w[].  On exit, w[] will 
                     contain the dual solution vector.
                     w[i]=0.0 for all i in set p and w[ i ] <= 0.0 for 
-                    all i in set z.
+                    all i in set z.  Unspecified if b has a value that is
+                    not finite (x is then 0).
       
       \param zzp    An m-array of working space, zz[].
       \param indexp An n-array of working space, index[].
@@ -256,6 +261,8 @@ class US_UTIL_EXTERN US_Math2
       \param abort_flag  Optional pointer to a flag checked once per outer
                     iteration; if it becomes true, the function returns 3
                     with the last feasible x (and its rnorm).
+
+      \note Delegates to US_Nnls::solve().
 
       \returns     0 = solution found, 1 = iteration limit reached (x is the
                     last feasible solution), 2 = invalid parameters,
@@ -276,14 +283,11 @@ class US_UTIL_EXTERN US_Math2
                           const std::atomic<bool>* abort_flag = nullptr );
 
       /*! \brief NNLS as above, with A, B, X and the work space in float
-                 precision (half the memory of A)
+                 precision (half the memory of A).
 
-          The algorithm and its steps are those of the double version.  Its
-          scalars, sums and products are double:  each value written back
-          to A, B or the work space is computed in double and rounded once.
-          Near-dependence of a column is judged at float precision, the
-          precision of the data.  The double version is not changed:  it
-          gives the same bits as before.
+          Delegates to US_Nnls::solve(), which streams A as float without
+          modifying A or B while keeping the active QR factorization,
+          residuals, and dual vector in double precision.
       */
       static int    nnls( float*                   a,
                           int                      a_dim1,
@@ -356,10 +360,7 @@ class US_UTIL_EXTERN US_Math2
       //! \return        The root X for Y virtually equal to goal
       static double find_root ( const double goal );
       private:
-      static QRandomGenerator& get_random_generator();
-      static void _nnls_g1 ( double a, double b, double*, double*, double* );
-      static int  _nnls_h12( int, int, int, int m, double*, int,
-                             double*, double *, int, int, int );
+         static QRandomGenerator& get_random_generator();
 };
 #endif
 
