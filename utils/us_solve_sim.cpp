@@ -1692,23 +1692,23 @@ if ( calc_ti || calc_ri )
    else
    {  // No TI or RI noise
       if ( abort ) return;
-DbgLv(2) << "   CR:210  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
+      DbgLv( 2 ) << "   CR:210  rss now" << US_Memory::rss_now() << "thrn" << thrnrank;
 
-const bool save_ab        = ( ASave != NULL && BSave != NULL );
-const bool save_ab_before = save_ab && std::is_same<T, double>::value && !US_Nnls::preserves_inputs();
+      const bool save_ab        = ( ASave != NULL && BSave != NULL );
+      const bool save_ab_before = save_ab && std::is_same<T, double>::value && !US_Nnls::preserves_inputs();
 
-if ( save_ab )
-{
-   narows = tikreg ? ( ntotal + nsolutes ) : ntotal;
-   navals = narows * nsolutes;
-   nnls_a.resize( navals );
-   if ( save_ab_before )
-   {
-      sv_nnls_a = as_doubles( nnls_a );
-      sv_nnls_b = as_doubles( nnls_b );
-      DbgLv( 1 ) << "no_ti_or_ri: CR: sv_nnls_a size" << sv_nnls_a.size() << nnls_a.size();
-   }
-}
+      if ( save_ab )
+      {
+         narows = tikreg ? ( ntotal + nsolutes ) : ntotal;
+         navals = narows * nsolutes;
+         nnls_a.resize( navals );
+         if ( save_ab_before )
+         {
+            sv_nnls_a = as_doubles( nnls_a );
+            sv_nnls_b = as_doubles( nnls_b );
+            DbgLv( 1 ) << "no_ti_or_ri: CR: sv_nnls_a size" << sv_nnls_a.size() << nnls_a.size();
+         }
+      }
 
       if ( nsolutes > 0 )
       {

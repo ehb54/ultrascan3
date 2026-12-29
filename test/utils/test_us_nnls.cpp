@@ -644,7 +644,7 @@ TEST( USNnls, DoesNotMutateAOrBWithPaddingStride )
    }
 }
 
-TEST( USNnls, BitIdenticalAvx2VsScalarDouble )
+TEST( USNnls, BitIdenticalSimdVsScalarDouble )
 {
    {
       SimdGuard g( US_Nnls::Simd::Avx );
@@ -696,7 +696,7 @@ TEST( USNnls, BitIdenticalAvx2VsScalarDouble )
    }
 }
 
-TEST( USNnls, BitIdenticalAvx2VsScalarFloat )
+TEST( USNnls, BitIdenticalSimdVsScalarFloat )
 {
    {
       SimdGuard g( US_Nnls::Simd::Avx );
@@ -1597,7 +1597,7 @@ TEST( USNnls, DualsAreComparedInTheUnitsOfA )
 namespace
 {
 template <typename T>
-void expect_avx2_scalar_bit_identical( const std::vector<T>& a, int a_dim1, int m, int n, const std::vector<T>& b, bool check_w )
+void expect_simd_scalar_bit_identical( const std::vector<T>& a, int a_dim1, int m, int n, const std::vector<T>& b, bool check_w )
 {
    const std::vector<US_Nnls::Simd> modes = available_simd_modes();
    ASSERT_GE( modes.size(), 1u );
@@ -1674,7 +1674,7 @@ TEST( USNnls, LargeSlabAndColumnGroups )
             b[i] += 0.5 * a[static_cast<size_t>( j ) * m + i];
          }
       }
-      expect_avx2_scalar_bit_identical( a, m, m, n, b, true );
+      expect_simd_scalar_bit_identical( a, m, m, n, b, true );
    }
    {
       const int                             m = 66000;
@@ -1699,7 +1699,7 @@ TEST( USNnls, LargeSlabAndColumnGroups )
             b[i] += 0.5f * a[static_cast<size_t>( j ) * m + i];
          }
       }
-      expect_avx2_scalar_bit_identical( a, m, m, n, b, true );
+      expect_simd_scalar_bit_identical( a, m, m, n, b, true );
    }
 }
 

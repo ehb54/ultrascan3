@@ -2038,13 +2038,13 @@ DbgLv(1) << "sfd: sc" << ii << "js jr" << js << jr;
          nnls_b[kk] -= ( dataList[trx].xvalues[jr] * dataList[trx].bl_corr_slope + dataList[trx].bl_corr_yintercept );
       }
          }
-DbgLv(1) << "sfd: NNLS b:" << nnls_b[0] << nnls_b[klambda-1];
+         DbgLv( 1 ) << "sfd: NNLS b:" << nnls_b[0] << nnls_b[klambda - 1];
 
-QVector<double> sv_nnls_b;
-if ( !nnls_preserves )
-{
-   sv_nnls_b = nnls_b;
-}
+         QVector<double> sv_nnls_b;
+         if ( !nnls_preserves )
+         {
+            sv_nnls_b = nnls_b;
+         }
          double rnorm;
 
          // Fit using NNLS to compute X value for each species

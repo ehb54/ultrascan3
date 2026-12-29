@@ -283,29 +283,28 @@ QString phdr = QString( "wAA:%1:%2:" ).arg(taskx).arg(thrn);
    }
 
    simdat.fill( 0.0, ntotal );     // Initialize simulation vector
-int ktot=simdat.size();
-DbgLv(1) << phdr << "  simdat fill ktot,kavl,naro" << ktot << kavl << narows
- << "rss_now" << US_Memory::rss_now();
-double* s_ptr = simdat.data();
+   int ktot = simdat.size();
+   DbgLv( 1 ) << phdr << "  simdat fill ktot,kavl,naro" << ktot << kavl << narows << "rss_now" << US_Memory::rss_now();
+   double* s_ptr = simdat.data();
 
-// Construct the output solutes and the implied simulation and xnorm-sq
-for ( int cc = 0; cc < nisols; cc++ )
-{
-   double soluval = x_ptr[cc]; // Computed concentration, this solute
-
-   if ( soluval > 0.0 )
+   // Construct the output solutes and the implied simulation and xnorm-sq
+   for ( int cc = 0; cc < nisols; cc++ )
    {
-      xnormsq += sq( soluval );
-      int aa = cc * narows;
+      double soluval = x_ptr[cc]; // Computed concentration, this solute
 
-      for ( int kk = 0; kk < ntotal; kk++ )
+      if ( soluval > 0.0 )
       {
-         s_ptr[kk] += ( soluval * a_ptr[aa++] );
-      }
+         xnormsq += sq( soluval );
+         int aa = cc * narows;
 
-      ncsols++;
+         for ( int kk = 0; kk < ntotal; kk++ )
+         {
+            s_ptr[kk] += ( soluval * a_ptr[aa++] );
+         }
+
+         ncsols++;
+      }
    }
-}
 
    // Calculate the sum for the variance computation
    for ( int kk = 0; kk < ntotal; kk++ )

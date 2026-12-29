@@ -23,7 +23,12 @@
 #endif
 #elif defined( __aarch64__ ) || defined( _M_ARM64 )
 #define US_NNLS_ARM64
+#if defined( _MSC_VER )
+#include <arm64_neon.h>
+#include <intrin.h>
+#else
 #include <arm_neon.h>
+#endif
 #endif
 
 #ifdef _BF_NNLS_
@@ -172,151 +177,6 @@ static void nnls_givens( double a, double b, double* cterm, double* sterm, doubl
 #else
 #define US_NNLS_NOINLINE __attribute__( ( noinline ) )
 #endif
-
-
-/*****************************************************************************
- *
- *  Construction and/or application of a single Householder transformation:
- *           Q = I + U*(U**T)/B
- *
- *  Function returns 0 if succesful, or >0 in case of erroneous parameters.
- *
- *  mode=1 to construct and apply a Householder transformation, or
- *  mode=2 to apply a previously constructed transformation.  lpivot is the
- *  index of the pivot element;  the transformation is constructed to zero
- *  elements indexed from l1 to m.  With mode=1, on entry, u[] must contain
- *  the pivot vector;  on exit, u[] and up contain quantities defining the
- *  vector u[] of the transformation.  With mode=2, u[] and up hold those
- *  quantities and are not modified.  u_dim1 is the storage increment between
- *  elements of u[].  cm[] holds the ncv vectors to which the transformation
- *  is applied (ice:  increment between elements, icv:  between vectors);
- *  if ncv<=0, no operations are done on cm[].
- */
-template <class T>
-US_NNLS_PLAIN static int nnls_householder( int     mode,
-                                           int     lpivot,
-                                           int     l1,
-                                           int     m,
-                                           T*      u,
-                                           int     u_dim1,
-                                           double* up,
-                                           T*      cm,
-                                           int     ice,
-                                           int     icv,
-                                           int     ncv )
-{
-   double d1, d2, b, clinv, cl, sm;
-   int    incr, k, j, i2, i3, i4;
-
-   /* Check parameters */
-   if ( mode != 1 && mode != 2 )
-   {
-      return 1;
-   }
-
-   if ( m < 1 || u == NULL || u_dim1 < 1 || cm == NULL )
-   {
-      return 2;
-   }
-
-   if ( lpivot < 0 || lpivot >= l1 || l1 >= m )
-   {
-      return 0;
-   }
-
-   /* Function Body */
-   cl = ( d1 = u[lpivot * u_dim1], fabs( d1 ) );
-
-   if ( mode == 2 ) // Apply transformation I+U*(U**T)/B to cm[]
-   {
-      if ( cl <= 0.0 )
-      {
-         return 0;
-      }
-   }
-   else // Construct the transformation
-   {
-      for ( j = l1; j < m; j++ )
-      { /* Computing MAX */
-         d2 = ( d1 = u[j * u_dim1], fabs( d1 ) );
-         if ( d2 > cl )
-         {
-            cl = d2;
-         }
-      }
-
-      if ( cl <= 0.0 )
-      {
-         return 0;
-      }
-
-      clinv = 1.0 / cl;
-
-      /* Computing 2nd power */
-      d1 = u[lpivot * u_dim1] * clinv;
-      sm = d1 * d1;
-
-      for ( j = l1; j < m; j++ )
-      {
-         d1 = u[j * u_dim1] * clinv;
-         sm += d1 * d1;
-      }
-
-      cl *= sqrt( sm );
-      if ( u[lpivot * u_dim1] > 0.0 )
-      {
-         cl = -cl;
-      }
-
-      *up                = u[lpivot * u_dim1] - cl;
-      u[lpivot * u_dim1] = (T) cl;
-   }
-
-   if ( ncv <= 0 )
-   {
-      return 0;
-   }
-
-   b = ( *up ) * u[lpivot * u_dim1];
-
-   /* b must be nonpositive here; if b>=0., then return */
-   if ( b >= 0.0 )
-   {
-      return 0;
-   }
-
-   b    = 1.0 / b;
-   i2   = 1 - icv + ice * lpivot;
-   incr = ice * ( l1 - lpivot );
-
-   for ( j = 0; j < ncv; j++ )
-   {
-      i2 += icv;
-      i3 = i2 + incr;
-      i4 = i3;
-      sm = cm[i2 - 1] * ( *up );
-
-      for ( k = l1; k < m; k++ )
-      {
-         sm += (double) cm[i3 - 1] * u[k * u_dim1];
-         i3 += ice;
-      }
-
-      if ( sm != 0.0 )
-      {
-         sm *= b;
-         cm[i2 - 1] = (T) ( cm[i2 - 1] + sm * ( *up ) );
-
-         for ( k = l1; k < m; k++ )
-         {
-            cm[i4 - 1] = (T) ( cm[i4 - 1] + sm * u[k * u_dim1] );
-            i4 += ice;
-         }
-      }
-   }
-
-   return 0;
-}
 
 
 namespace
@@ -490,11 +350,6 @@ struct NnlsAvxTraits
          return _mm256_add_pd( a, b );
       }
 
-      US_NNLS_AVX_INLINE static vec4 sub( vec4 a, vec4 b )
-      {
-         return _mm256_sub_pd( a, b );
-      }
-
       US_NNLS_AVX_INLINE static vec4 mul( vec4 a, vec4 b )
       {
          return _mm256_mul_pd( a, b );
@@ -579,11 +434,6 @@ struct NnlsSse2Traits
          return { _mm_add_pd( a.lo, b.lo ), _mm_add_pd( a.hi, b.hi ) };
       }
 
-      US_NNLS_SSE2_INLINE static vec4 sub( vec4 a, vec4 b )
-      {
-         return { _mm_sub_pd( a.lo, b.lo ), _mm_sub_pd( a.hi, b.hi ) };
-      }
-
       US_NNLS_SSE2_INLINE static vec4 mul( vec4 a, vec4 b )
       {
          return { _mm_mul_pd( a.lo, b.lo ), _mm_mul_pd( a.hi, b.hi ) };
@@ -665,11 +515,6 @@ struct NnlsNeonTraits
          return { vaddq_f64( a.lo, b.lo ), vaddq_f64( a.hi, b.hi ) };
       }
 
-      US_NNLS_NEON_INLINE static vec4 sub( vec4 a, vec4 b )
-      {
-         return { vsubq_f64( a.lo, b.lo ), vsubq_f64( a.hi, b.hi ) };
-      }
-
       US_NNLS_NEON_INLINE static vec4 mul( vec4 a, vec4 b )
       {
          return { vmulq_f64( a.lo, b.lo ), vmulq_f64( a.hi, b.hi ) };
@@ -706,7 +551,11 @@ struct NnlsNeonTraits
 
       US_NNLS_NEON_INLINE static void prefetch( const void* p )
       {
+#if defined( _MSC_VER )
+         __prefetch( p );
+#else
          __builtin_prefetch( p, 0, 3 );
+#endif
       }
 
       US_NNLS_NEON_INLINE static void zeroupper()
@@ -755,11 +604,6 @@ struct NnlsScalarTraits
       US_NNLS_PLAIN inline static vec4 add( vec4 a, vec4 b )
       {
          return { { a.v[0] + b.v[0], a.v[1] + b.v[1], a.v[2] + b.v[2], a.v[3] + b.v[3] } };
-      }
-
-      US_NNLS_PLAIN inline static vec4 sub( vec4 a, vec4 b )
-      {
-         return { { a.v[0] - b.v[0], a.v[1] - b.v[1], a.v[2] - b.v[2], a.v[3] - b.v[3] } };
       }
 
       US_NNLS_PLAIN inline static vec4 mul( vec4 a, vec4 b )
