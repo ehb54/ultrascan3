@@ -100,7 +100,11 @@ static libnnls libnnls0;
 #define US_NNLS_RESTRICT
 #endif
 
-// Do NOT use target("avx,no-fma"): GCC rejects it under -march=native/LTO.
+// Do NOT use target("avx,no-fma") or target("sse2,no-avx"): GCC rejects
+// target("avx,no-fma") under -march=native/LTO, and GCC 15 at -O0 (as well as
+// GCC 13+/14+ under -march=x86-64-v3/-march=native) rejects target("sse2,no-avx")
+// when inlining always_inline _mm_setzero_pd() into a caller with explicit no-avx.
+// SSE2 is already the architectural baseline on x86-64.
 // Disable floating-point contraction explicitly with optimize("fp-contract=off")
 // on ALL GCC backend attributes (explicit FMA intrinsics are unaffected, while
 // scalar tails stay consistent and IPA inlining never sees mismatched options).
@@ -112,8 +116,8 @@ static libnnls libnnls0;
 #define US_NNLS_AVX_FMA_INLINE __attribute__( ( target( "avx,fma" ), optimize( "fp-contract=off" ) ) ) inline
 #define US_NNLS_AVX512 __attribute__( ( target( "avx512f,avx512dq,fma" ), optimize( "fp-contract=off" ) ) )
 #define US_NNLS_AVX512_INLINE __attribute__( ( target( "avx512f,avx512dq,fma" ), optimize( "fp-contract=off" ) ) ) inline
-#define US_NNLS_SSE2 __attribute__( ( target( "sse2,no-avx" ), optimize( "fp-contract=off" ) ) )
-#define US_NNLS_SSE2_INLINE __attribute__( ( target( "sse2,no-avx" ), optimize( "fp-contract=off" ) ) ) inline
+#define US_NNLS_SSE2 __attribute__( ( optimize( "fp-contract=off" ) ) )
+#define US_NNLS_SSE2_INLINE __attribute__( ( optimize( "fp-contract=off" ) ) ) inline
 #define US_NNLS_PLAIN __attribute__( ( optimize( "fp-contract=off" ) ) )
 #elif defined( US_NNLS_X64 ) && defined( __clang__ )
 #define US_NNLS_AVX __attribute__( ( target( "avx" ) ) )
@@ -122,8 +126,8 @@ static libnnls libnnls0;
 #define US_NNLS_AVX_FMA_INLINE __attribute__( ( target( "avx,fma" ) ) ) inline
 #define US_NNLS_AVX512 __attribute__( ( target( "avx512f,avx512dq,fma" ) ) )
 #define US_NNLS_AVX512_INLINE __attribute__( ( target( "avx512f,avx512dq,fma" ) ) ) inline
-#define US_NNLS_SSE2 __attribute__( ( target( "sse2,no-avx" ) ) )
-#define US_NNLS_SSE2_INLINE __attribute__( ( target( "sse2,no-avx" ) ) ) inline
+#define US_NNLS_SSE2
+#define US_NNLS_SSE2_INLINE inline
 #define US_NNLS_PLAIN
 #elif defined( US_NNLS_X64 ) && defined( _MSC_VER )
 #define US_NNLS_AVX __declspec( noinline )
