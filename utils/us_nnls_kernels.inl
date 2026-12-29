@@ -1,5 +1,5 @@
 //! \file us_nnls_kernels.inl
-//! \brief Unified 4-lane SIMD kernels for US_Nnls, instantiated per backend.
+//! \brief Unified SIMD kernels for US_Nnls, instantiated per backend.
 //!
 //! Included multiple times by us_nnls.cpp with US_NNLS_BACKEND_NS,
 //! US_NNLS_BACKEND_ATTR, and US_NNLS_BACKEND_T defined.  Each function carries
@@ -12,20 +12,22 @@
 
 namespace US_NNLS_BACKEND_NS
 {
-using B = US_NNLS_BACKEND_T;
+using B                       = US_NNLS_BACKEND_T;
+static constexpr int        L = B::lanes;
 
-US_NNLS_BACKEND_ATTR double max_abs_dd( const double* v, int m )
+US_NNLS_BACKEND_ATTR double max_abs_dd( const double* US_NNLS_RESTRICT v, int m )
 {
-   const int        whole = m - ( m % 4 );
-   typename B::vec4 mxv   = B::zero();
-   int              nan_m = 0;
+   const int             whole = m - ( m % L );
+   typename B::vec       mxv   = B::zero();
+   typename B::nan_state nan_s = B::nan_init();
 
-   for ( int kk = 0; kk < whole; kk += 4 )
+   for ( int kk = 0; kk < whole; kk += L )
    {
-      mxv = B::abs_nan_max( B::load( v + kk ), mxv, nan_m );
+      mxv = B::abs_nan_max( B::load( v + kk ), mxv, nan_s );
    }
 
-   double mx = B::hmax( mxv );
+   bool   is_nan = B::has_nan( nan_s );
+   double mx     = B::hmax( mxv );
    B::zeroupper();
 
    for ( int kk = whole; kk < m; kk++ )
@@ -33,32 +35,32 @@ US_NNLS_BACKEND_ATTR double max_abs_dd( const double* v, int m )
       const double a = std::fabs( v[kk] );
       if ( std::isnan( a ) )
       {
-         nan_m = 1;
+         is_nan = true;
       }
       else if ( a > mx )
       {
          mx = a;
       }
    }
-   return ( nan_m != 0 ) ? std::numeric_limits<double>::quiet_NaN() : mx;
+   return is_nan ? std::numeric_limits<double>::quiet_NaN() : mx;
 }
 
-US_NNLS_BACKEND_ATTR double sumsq_dd( const double* v, int m )
+US_NNLS_BACKEND_ATTR double sumsq_dd( const double* US_NNLS_RESTRICT v, int m )
 {
    const int block     = nnls_block_of<double>();
    double    total_sum = 0.0;
 
    for ( int row = 0; row < m; row += block )
    {
-      const int        len   = std::min( block, m - row );
-      const int        whole = len - ( len % 4 );
-      const double*    vp    = v + row;
-      typename B::vec4 s0    = B::zero();
+      const int       len   = std::min( block, m - row );
+      const int       whole = len - ( len % L );
+      const double*   vp    = v + row;
+      typename B::vec s0    = B::zero();
 
-      for ( int kk = 0; kk < whole; kk += 4 )
+      for ( int kk = 0; kk < whole; kk += L )
       {
-         const typename B::vec4 vv = B::load( vp + kk );
-         s0                        = B::add( s0, B::mul( vv, vv ) );
+         const typename B::vec vv = B::load( vp + kk );
+         s0                       = B::fmadd( vv, vv, s0 );
       }
 
       double blk_sum = B::hsum( s0 );
@@ -73,10 +75,10 @@ US_NNLS_BACKEND_ATTR double sumsq_dd( const double* v, int m )
    return total_sum;
 }
 
-US_NNLS_BACKEND_ATTR void copy_fd( const float* src, double* dst, int m )
+US_NNLS_BACKEND_ATTR void copy_fd( const float* US_NNLS_RESTRICT src, double* US_NNLS_RESTRICT dst, int m )
 {
-   const int whole = m - ( m % 4 );
-   for ( int kk = 0; kk < whole; kk += 4 )
+   const int whole = m - ( m % L );
+   for ( int kk = 0; kk < whole; kk += L )
    {
       B::store( dst + kk, B::load( src + kk ) );
    }
@@ -87,12 +89,12 @@ US_NNLS_BACKEND_ATTR void copy_fd( const float* src, double* dst, int m )
    }
 }
 
-US_NNLS_BACKEND_ATTR void scale_mul_dd( double* v, int m, double inv )
+US_NNLS_BACKEND_ATTR void scale_mul_dd( double* US_NNLS_RESTRICT v, int m, double inv )
 {
-   const int              whole = m - ( m % 4 );
-   const typename B::vec4 iv    = B::set1( inv );
+   const int             whole = m - ( m % L );
+   const typename B::vec iv    = B::set1( inv );
 
-   for ( int kk = 0; kk < whole; kk += 4 )
+   for ( int kk = 0; kk < whole; kk += L )
    {
       B::store( v + kk, B::mul( B::load( v + kk ), iv ) );
    }
@@ -104,14 +106,14 @@ US_NNLS_BACKEND_ATTR void scale_mul_dd( double* v, int m, double inv )
    }
 }
 
-US_NNLS_BACKEND_ATTR double dot_dd( const double* a, const double* b, int m )
+US_NNLS_BACKEND_ATTR double dot_dd( const double* US_NNLS_RESTRICT a, const double* US_NNLS_RESTRICT b, int m )
 {
-   const int        whole = m - ( m % 4 );
-   typename B::vec4 s0    = B::zero();
+   const int       whole = m - ( m % L );
+   typename B::vec s0    = B::zero();
 
-   for ( int kk = 0; kk < whole; kk += 4 )
+   for ( int kk = 0; kk < whole; kk += L )
    {
-      s0 = B::add( s0, B::mul( B::load( a + kk ), B::load( b + kk ) ) );
+      s0 = B::fmadd( B::load( a + kk ), B::load( b + kk ), s0 );
    }
 
    double sum = B::hsum( s0 );
@@ -124,27 +126,27 @@ US_NNLS_BACKEND_ATTR double dot_dd( const double* a, const double* b, int m )
    return sum;
 }
 
-US_NNLS_BACKEND_ATTR void dot4_dd( const double* q0,
-                                   const double* q1,
-                                   const double* q2,
-                                   const double* q3,
-                                   const double* v,
-                                   int           m,
-                                   double*       out )
+US_NNLS_BACKEND_ATTR void dot4_dd( const double* US_NNLS_RESTRICT q0,
+                                   const double* US_NNLS_RESTRICT q1,
+                                   const double* US_NNLS_RESTRICT q2,
+                                   const double* US_NNLS_RESTRICT q3,
+                                   const double* US_NNLS_RESTRICT v,
+                                   int                            m,
+                                   double* US_NNLS_RESTRICT       out )
 {
-   const int        whole = m - ( m % 4 );
-   typename B::vec4 s0    = B::zero();
-   typename B::vec4 s1    = B::zero();
-   typename B::vec4 s2    = B::zero();
-   typename B::vec4 s3    = B::zero();
+   const int       whole = m - ( m % L );
+   typename B::vec s0    = B::zero();
+   typename B::vec s1    = B::zero();
+   typename B::vec s2    = B::zero();
+   typename B::vec s3    = B::zero();
 
-   for ( int kk = 0; kk < whole; kk += 4 )
+   for ( int kk = 0; kk < whole; kk += L )
    {
-      const typename B::vec4 vv = B::load( v + kk );
-      s0                        = B::add( s0, B::mul( B::load( q0 + kk ), vv ) );
-      s1                        = B::add( s1, B::mul( B::load( q1 + kk ), vv ) );
-      s2                        = B::add( s2, B::mul( B::load( q2 + kk ), vv ) );
-      s3                        = B::add( s3, B::mul( B::load( q3 + kk ), vv ) );
+      const typename B::vec vv = B::load( v + kk );
+      s0                       = B::fmadd( B::load( q0 + kk ), vv, s0 );
+      s1                       = B::fmadd( B::load( q1 + kk ), vv, s1 );
+      s2                       = B::fmadd( B::load( q2 + kk ), vv, s2 );
+      s3                       = B::fmadd( B::load( q3 + kk ), vv, s3 );
    }
 
    const double d0 = B::hsum( s0 );
@@ -168,14 +170,14 @@ US_NNLS_BACKEND_ATTR void dot4_dd( const double* q0,
    }
 }
 
-US_NNLS_BACKEND_ATTR void axpy_dd( double* y, double alpha, const double* x, int m )
+US_NNLS_BACKEND_ATTR void axpy_dd( double* US_NNLS_RESTRICT y, double alpha, const double* US_NNLS_RESTRICT x, int m )
 {
-   const int              whole = m - ( m % 4 );
-   const typename B::vec4 av    = B::set1( alpha );
+   const int             whole = m - ( m % L );
+   const typename B::vec av    = B::set1( alpha );
 
-   for ( int kk = 0; kk < whole; kk += 4 )
+   for ( int kk = 0; kk < whole; kk += L )
    {
-      B::store( y + kk, B::add( B::load( y + kk ), B::mul( av, B::load( x + kk ) ) ) );
+      B::store( y + kk, B::fmadd( av, B::load( x + kk ), B::load( y + kk ) ) );
    }
    B::zeroupper();
 
@@ -185,30 +187,30 @@ US_NNLS_BACKEND_ATTR void axpy_dd( double* y, double alpha, const double* x, int
    }
 }
 
-US_NNLS_BACKEND_ATTR void axpy4_dd( double*       y,
-                                    double        a0,
-                                    const double* x0,
-                                    double        a1,
-                                    const double* x1,
-                                    double        a2,
-                                    const double* x2,
-                                    double        a3,
-                                    const double* x3,
-                                    int           m )
+US_NNLS_BACKEND_ATTR void axpy4_dd( double* US_NNLS_RESTRICT       y,
+                                    double                         a0,
+                                    const double* US_NNLS_RESTRICT x0,
+                                    double                         a1,
+                                    const double* US_NNLS_RESTRICT x1,
+                                    double                         a2,
+                                    const double* US_NNLS_RESTRICT x2,
+                                    double                         a3,
+                                    const double* US_NNLS_RESTRICT x3,
+                                    int                            m )
 {
-   const int              whole = m - ( m % 4 );
-   const typename B::vec4 s0    = B::set1( a0 );
-   const typename B::vec4 s1    = B::set1( a1 );
-   const typename B::vec4 s2    = B::set1( a2 );
-   const typename B::vec4 s3    = B::set1( a3 );
+   const int             whole = m - ( m % L );
+   const typename B::vec s0    = B::set1( a0 );
+   const typename B::vec s1    = B::set1( a1 );
+   const typename B::vec s2    = B::set1( a2 );
+   const typename B::vec s3    = B::set1( a3 );
 
-   for ( int kk = 0; kk < whole; kk += 4 )
+   for ( int kk = 0; kk < whole; kk += L )
    {
-      typename B::vec4 yv = B::load( y + kk );
-      yv                  = B::add( yv, B::mul( s0, B::load( x0 + kk ) ) );
-      yv                  = B::add( yv, B::mul( s1, B::load( x1 + kk ) ) );
-      yv                  = B::add( yv, B::mul( s2, B::load( x2 + kk ) ) );
-      yv                  = B::add( yv, B::mul( s3, B::load( x3 + kk ) ) );
+      typename B::vec yv = B::load( y + kk );
+      yv                 = B::fmadd( s0, B::load( x0 + kk ), yv );
+      yv                 = B::fmadd( s1, B::load( x1 + kk ), yv );
+      yv                 = B::fmadd( s2, B::load( x2 + kk ), yv );
+      yv                 = B::fmadd( s3, B::load( x3 + kk ), yv );
       B::store( y + kk, yv );
    }
    B::zeroupper();
@@ -224,19 +226,19 @@ US_NNLS_BACKEND_ATTR void axpy4_dd( double*       y,
    }
 }
 
-US_NNLS_BACKEND_ATTR void rot_cols_dd( double* q0, double* q1, int m, double cc, double ss )
+US_NNLS_BACKEND_ATTR void rot_cols_dd( double* US_NNLS_RESTRICT q0, double* US_NNLS_RESTRICT q1, int m, double cc, double ss )
 {
-   const int              whole = m - ( m % 4 );
-   const typename B::vec4 ccv   = B::set1( cc );
-   const typename B::vec4 ssv   = B::set1( ss );
-   const typename B::vec4 nssv  = B::set1( -ss );
+   const int             whole = m - ( m % L );
+   const typename B::vec ccv   = B::set1( cc );
+   const typename B::vec ssv   = B::set1( ss );
+   const typename B::vec nssv  = B::set1( -ss );
 
-   for ( int kk = 0; kk < whole; kk += 4 )
+   for ( int kk = 0; kk < whole; kk += L )
    {
-      const typename B::vec4 x0 = B::load( q0 + kk );
-      const typename B::vec4 x1 = B::load( q1 + kk );
-      B::store( q0 + kk, B::add( B::mul( ccv, x0 ), B::mul( ssv, x1 ) ) );
-      B::store( q1 + kk, B::add( B::mul( nssv, x0 ), B::mul( ccv, x1 ) ) );
+      const typename B::vec x0 = B::load( q0 + kk );
+      const typename B::vec x1 = B::load( q1 + kk );
+      B::store( q0 + kk, B::fmadd( ssv, x1, B::mul( ccv, x0 ) ) );
+      B::store( q1 + kk, B::fmadd( ccv, x1, B::mul( nssv, x0 ) ) );
    }
    B::zeroupper();
 
@@ -260,7 +262,7 @@ US_NNLS_BACKEND_ATTR void compute_dual( const ColSource&         a,
                                         const std::atomic<bool>* abort_flag )
 {
    const int block     = nnls_block_of<ScalarT>();
-   const int slab_rows = nnls_dual_slab_rows<ScalarT>();
+   const int slab_rows = nnls_dual_slab_rows();
 
    for ( int slab = 0; slab < m_data; slab += slab_rows )
    {
@@ -276,7 +278,7 @@ US_NNLS_BACKEND_ATTR void compute_dual( const ColSource&         a,
          for ( int row = slab; row < slab_end; row += block )
          {
             const int     len   = std::min( block, m_data - row );
-            const int     whole = len - ( len % 4 );
+            const int     whole = len - ( len % L );
             const double* rp    = r + row;
             int           iz    = g;
 
@@ -300,18 +302,18 @@ US_NNLS_BACKEND_ATTR void compute_dual( const ColSource&         a,
                   B::prefetch( a.data_ptr( index[iz + 7] ) + row );
                }
 
-               typename B::vec4 s0 = B::zero();
-               typename B::vec4 s1 = B::zero();
-               typename B::vec4 s2 = B::zero();
-               typename B::vec4 s3 = B::zero();
+               typename B::vec s0 = B::zero();
+               typename B::vec s1 = B::zero();
+               typename B::vec s2 = B::zero();
+               typename B::vec s3 = B::zero();
 
-               for ( int kk = 0; kk < whole; kk += 4 )
+               for ( int kk = 0; kk < whole; kk += L )
                {
-                  const typename B::vec4 rv = B::load( rp + kk );
-                  s0                        = B::add( s0, B::mul( B::load( a0 + kk ), rv ) );
-                  s1                        = B::add( s1, B::mul( B::load( a1 + kk ), rv ) );
-                  s2                        = B::add( s2, B::mul( B::load( a2 + kk ), rv ) );
-                  s3                        = B::add( s3, B::mul( B::load( a3 + kk ), rv ) );
+                  const typename B::vec rv = B::load( rp + kk );
+                  s0                       = B::fmadd( B::load( a0 + kk ), rv, s0 );
+                  s1                       = B::fmadd( B::load( a1 + kk ), rv, s1 );
+                  s2                       = B::fmadd( B::load( a2 + kk ), rv, s2 );
+                  s3                       = B::fmadd( B::load( a3 + kk ), rv, s3 );
                }
 
                double t0 = B::hsum( s0 );
@@ -336,13 +338,13 @@ US_NNLS_BACKEND_ATTR void compute_dual( const ColSource&         a,
 
             for ( ; iz <= g_end; iz++ )
             {
-               const int        j  = index[iz];
-               const ScalarT*   a0 = a.data_ptr( j ) + row;
-               typename B::vec4 s0 = B::zero();
+               const int       j  = index[iz];
+               const ScalarT*  a0 = a.data_ptr( j ) + row;
+               typename B::vec s0 = B::zero();
 
-               for ( int kk = 0; kk < whole; kk += 4 )
+               for ( int kk = 0; kk < whole; kk += L )
                {
-                  s0 = B::add( s0, B::mul( B::load( a0 + kk ), B::load( rp + kk ) ) );
+                  s0 = B::fmadd( B::load( a0 + kk ), B::load( rp + kk ), s0 );
                }
 
                double t0 = B::hsum( s0 );

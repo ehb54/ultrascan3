@@ -23,10 +23,13 @@
     The \c float overload streams \c A as \c float while keeping the active
     QR factorization, residuals, and dual vector in \c double precision.
 
-    On x86-64 (AVX1 / SSE2) and AArch64 (NEON), deterministic 4-lane SIMD
-    kernels are used with floating-point contraction disabled so that
-    results are bit-identical across all SIMD backends and the scalar
-    fallback.
+    On x86-64 (AVX1 / SSE2) and AArch64 (NEON), \c Simd::Auto keeps strict
+    cross-ISA bit-identical 4-lane kernels with floating-point contraction
+    disabled (aligned with \c us_calc_fp.h), so results are bit-identical
+    across all strict SIMD backends and the scalar fallback.  The
+    \c AvxFma, \c Avx512, \c NeonFma, and \c AutoFast modes are opt-in
+    higher-throughput backends that use explicit FMA (and 8-lane vectors
+    for AVX-512) and are therefore not bit-identical to the strict backends.
 
     Instead of pointers for working space, \c nullptr can be given to let
     the solver allocate and free the required memory.
@@ -37,11 +40,15 @@ class US_UTIL_EXTERN US_Nnls
       //! \brief Runtime SIMD backend selector for US_Nnls.
       enum class Simd
       {
-         Auto,
-         Scalar,
-         Sse2,
-         Avx,
-         Neon
+         Auto,    // Fastest strict cross-ISA bit-identical backend (Avx -> Sse2 / Neon / Scalar)
+         Scalar,  // Portable 4-lane scalar fallback (strict, no FMA)
+         Sse2,    // x86-64 SSE2 4-lane (strict, no FMA)
+         Avx,     // x86-64 AVX1 4-lane (strict, no FMA)
+         Neon,    // AArch64 NEON 4-lane (strict, no FMA)
+         AvxFma,  // x86-64 AVX1 + FMA3 4-lane (opt-in; not bit-identical to strict)
+         Avx512,  // x86-64 AVX-512F + AVX-512DQ + FMA 8-lane (opt-in; not bit-identical to strict)
+         NeonFma, // AArch64 NEON + FMA 4-lane (opt-in; not bit-identical to strict)
+         AutoFast // Fastest hardware-supported backend including FMA / AVX-512 (opt-in)
       };
 
       //! \brief Optional warm-start settings for solve() and solve_tikhonov().
@@ -118,11 +125,11 @@ class US_UTIL_EXTERN US_Nnls
           double precision.  The arguments and return values are those of
           the double overload; x and wp are rounded to float on exit.
       */
-      static int  solve( float*                   a,
+      static int  solve( const float*             a,
                          int                      a_dim1,
                          int                      m,
                          int                      n,
-                         float*                   b,
+                         const float*             b,
                          float*                   x,
                          double*                  rnorm      = nullptr,
                          float*                   wp         = nullptr,
@@ -132,11 +139,11 @@ class US_UTIL_EXTERN US_Nnls
                          const std::atomic<bool>* abort_flag = nullptr );
 
       /*! \brief Non-negative least-squares solution with explicit warm-start options (float A, double QR). */
-      static int  solve( float*                   a,
+      static int  solve( const float*             a,
                          int                      a_dim1,
                          int                      m,
                          int                      n,
-                         float*                   b,
+                         const float*             b,
                          float*                   x,
                          double*                  rnorm,
                          float*                   wp,
@@ -189,17 +196,17 @@ class US_UTIL_EXTERN US_Nnls
       //! Returns true for the built-in Lazy-QR solver, and false only when
       //! built with _BF_NNLS_ and an external libnnls.so was loaded (which
       //! may overwrite A and B in place).
-      static bool preserves_inputs();
+      static bool preserves_inputs() noexcept;
 
       //! \brief Return the SIMD backend currently active in US_Nnls.
-      static Simd active_simd();
+      static Simd active_simd() noexcept;
 
       //! \brief Select the SIMD backend for US_Nnls.
       //! \return Previously configured SIMD mode.
-      static Simd set_simd( Simd mode );
+      static Simd set_simd( Simd mode ) noexcept;
 
       //! \brief Outer-loop iteration count of the most recent solve() or solve_tikhonov() call on this thread.
-      static int  last_outer_iters();
+      static int  last_outer_iters() noexcept;
 };
 
 #endif

@@ -38,23 +38,24 @@
 class libnnls
 {
    public:
-      typedef int ( *nnls_fn )( double*, int, int, int, double*, double*, double*, double*, double*, int* );
+      using nnls_fn = int ( * )( double*, int, int, int, double*, double*, double*, double*, double*, int* );
 
-      nnls_fn nnls = NULL;
+      nnls_fn nnls = nullptr;
 
       libnnls()
       {
          qDebug() << "BF-NNLS: Trying to load libnnls";
 
          lib = dlopen( "libnnls.so", RTLD_NOW );
-         if ( lib == NULL )
+         if ( lib == nullptr )
          {
             qDebug() << "BF-NNLS: Unable to load libnnls";
             return;
          }
 
-         nnls = (nnls_fn) dlsym( lib, "nnls" );
-         if ( nnls == NULL )
+         void* sym = dlsym( lib, "nnls" );
+         std::memcpy( &nnls, &sym, sizeof( nnls ) );
+         if ( nnls == nullptr )
          {
             qDebug() << "BF-NNLS: Unable to find nnls symbol inside libnnls";
             return;
@@ -63,16 +64,21 @@ class libnnls
          qDebug() << "BF-NNLS: libnnls successfully loaded";
       }
 
+      libnnls( const libnnls& )            = delete;
+      libnnls& operator=( const libnnls& ) = delete;
+      libnnls( libnnls&& )                 = delete;
+      libnnls& operator=( libnnls&& )      = delete;
+
       ~libnnls()
       {
-         if ( lib != NULL )
+         if ( lib != nullptr )
          {
             dlclose( lib );
          }
       }
 
    private:
-      void* lib = NULL;
+      void* lib = nullptr;
 };
 
 static libnnls libnnls0;
@@ -82,83 +88,70 @@ static libnnls libnnls0;
 // Lazy-QR Lawson & Hanson NNLS with a Householder solver for
 // m <= 32, explicit chunked active Q_P R_P via twice-is-enough Classical
 // Gram-Schmidt (CGS2/DGKS) for m > 32, read-only A and B, full double working
-// precision for both double and float A, and deterministic 4-lane AVX/SSE2/NEON
-// kernels (no FMA; bit-identical to the matching 4-lane scalar fallback).
+// precision for both double and float A, strict cross-ISA bit-identical 4-lane
+// AVX/SSE2/NEON kernels by default (no FMA), and opt-in AVX+FMA, AVX-512, and
+// NEON+FMA backends.
 
-/*****************************************************************************
- *
- *  Compute orthogonal rotation matrix:
- *    (C, S) so that (C, S)(A) = ( sqrt( A**2 + B**2 ) )
- *    (-S,C)         (-S,C)(B)   ( 0                 )
- *  Compute sig = sqrt(A**2+B**2):
- *    sig is computed last to allow for the possibility that sig may be in
- *    the same location as A or B.
- */
-static void nnls_givens( double a, double b, double* cterm, double* sterm, double* sig )
-{
-   double d1;
-   double xr;
-   double yr;
-
-   if ( fabs( a ) > fabs( b ) )
-   {
-      xr     = b / a;
-      d1     = xr;
-      yr     = sqrt( d1 * d1 + 1.0 );
-      d1     = 1.0 / yr;
-      *cterm = ( a >= 0.0 ? fabs( d1 ) : -fabs( d1 ) );
-      *sterm = ( *cterm ) * xr;
-      *sig   = fabs( a ) * yr;
-   }
-   else if ( b != 0.0 )
-   {
-      xr     = a / b;
-      d1     = xr;
-      yr     = sqrt( d1 * d1 + 1.0 );
-      d1     = 1.0 / yr;
-      *sterm = ( b >= 0.0 ? fabs( d1 ) : -fabs( d1 ) );
-      *cterm = ( *sterm ) * xr;
-      *sig   = fabs( b ) * yr;
-   }
-   else
-   {
-      *sig   = 0.0;
-      *cterm = 0.0;
-      *sterm = 1.0;
-   }
-}
+#if defined( _MSC_VER )
+#define US_NNLS_RESTRICT __restrict
+#elif defined( __GNUC__ ) || defined( __clang__ )
+#define US_NNLS_RESTRICT __restrict__
+#else
+#define US_NNLS_RESTRICT
+#endif
 
 // Do NOT use target("avx,no-fma"): GCC rejects it under -march=native/LTO.
 // Disable floating-point contraction explicitly with optimize("fp-contract=off")
-// on GCC (alongside us_calc_fp.h and -ffp-contract=off in CMakeLists.txt), and
-// prevent MSVC from hoisting AVX code out of non-AVX callers with noinline.
+// on ALL GCC backend attributes (explicit FMA intrinsics are unaffected, while
+// scalar tails stay consistent and IPA inlining never sees mismatched options).
+// Prevent MSVC from hoisting AVX/AVX-512 code out of non-AVX callers with noinline.
 #if defined( US_NNLS_X64 ) && defined( __GNUC__ ) && !defined( __clang__ )
 #define US_NNLS_AVX __attribute__( ( target( "avx" ), optimize( "fp-contract=off" ) ) )
 #define US_NNLS_AVX_INLINE __attribute__( ( target( "avx" ), optimize( "fp-contract=off" ) ) ) inline
+#define US_NNLS_AVX_FMA __attribute__( ( target( "avx,fma" ), optimize( "fp-contract=off" ) ) )
+#define US_NNLS_AVX_FMA_INLINE __attribute__( ( target( "avx,fma" ), optimize( "fp-contract=off" ) ) ) inline
+#define US_NNLS_AVX512 __attribute__( ( target( "avx512f,avx512dq,fma" ), optimize( "fp-contract=off" ) ) )
+#define US_NNLS_AVX512_INLINE __attribute__( ( target( "avx512f,avx512dq,fma" ), optimize( "fp-contract=off" ) ) ) inline
 #define US_NNLS_SSE2 __attribute__( ( target( "sse2,no-avx" ), optimize( "fp-contract=off" ) ) )
 #define US_NNLS_SSE2_INLINE __attribute__( ( target( "sse2,no-avx" ), optimize( "fp-contract=off" ) ) ) inline
 #define US_NNLS_PLAIN __attribute__( ( optimize( "fp-contract=off" ) ) )
 #elif defined( US_NNLS_X64 ) && defined( __clang__ )
 #define US_NNLS_AVX __attribute__( ( target( "avx" ) ) )
 #define US_NNLS_AVX_INLINE __attribute__( ( target( "avx" ) ) ) inline
+#define US_NNLS_AVX_FMA __attribute__( ( target( "avx,fma" ) ) )
+#define US_NNLS_AVX_FMA_INLINE __attribute__( ( target( "avx,fma" ) ) ) inline
+#define US_NNLS_AVX512 __attribute__( ( target( "avx512f,avx512dq,fma" ) ) )
+#define US_NNLS_AVX512_INLINE __attribute__( ( target( "avx512f,avx512dq,fma" ) ) ) inline
 #define US_NNLS_SSE2 __attribute__( ( target( "sse2,no-avx" ) ) )
 #define US_NNLS_SSE2_INLINE __attribute__( ( target( "sse2,no-avx" ) ) ) inline
 #define US_NNLS_PLAIN
 #elif defined( US_NNLS_X64 ) && defined( _MSC_VER )
 #define US_NNLS_AVX __declspec( noinline )
 #define US_NNLS_AVX_INLINE inline
+#define US_NNLS_AVX_FMA __declspec( noinline )
+#define US_NNLS_AVX_FMA_INLINE inline
+#define US_NNLS_AVX512 __declspec( noinline )
+#define US_NNLS_AVX512_INLINE inline
 #define US_NNLS_SSE2 __declspec( noinline )
 #define US_NNLS_SSE2_INLINE inline
 #define US_NNLS_PLAIN
 #elif defined( __GNUC__ ) && !defined( __clang__ )
 #define US_NNLS_AVX
 #define US_NNLS_AVX_INLINE inline
+#define US_NNLS_AVX_FMA
+#define US_NNLS_AVX_FMA_INLINE inline
+#define US_NNLS_AVX512
+#define US_NNLS_AVX512_INLINE inline
 #define US_NNLS_SSE2
 #define US_NNLS_SSE2_INLINE inline
 #define US_NNLS_PLAIN __attribute__( ( optimize( "fp-contract=off" ) ) )
 #else
 #define US_NNLS_AVX
 #define US_NNLS_AVX_INLINE inline
+#define US_NNLS_AVX_FMA
+#define US_NNLS_AVX_FMA_INLINE inline
+#define US_NNLS_AVX512
+#define US_NNLS_AVX512_INLINE inline
 #define US_NNLS_SSE2
 #define US_NNLS_SSE2_INLINE inline
 #define US_NNLS_PLAIN
@@ -178,6 +171,49 @@ static void nnls_givens( double a, double b, double* cterm, double* sterm, doubl
 #define US_NNLS_NOINLINE __attribute__( ( noinline ) )
 #endif
 
+/*****************************************************************************
+ *
+ *  Compute orthogonal rotation matrix:
+ *    (C, S) so that (C, S)(A) = ( sqrt( A**2 + B**2 ) )
+ *    (-S,C)         (-S,C)(B)   ( 0                 )
+ *  Compute sig = sqrt(A**2+B**2):
+ *    sig is computed last to allow for the possibility that sig may be in
+ *    the same location as A or B.
+ */
+US_NNLS_PLAIN static void nnls_givens( double a, double b, double* cterm, double* sterm, double* sig )
+{
+   double d1;
+   double xr;
+   double yr;
+
+   if ( std::fabs( a ) > std::fabs( b ) )
+   {
+      xr     = b / a;
+      d1     = xr;
+      yr     = std::sqrt( d1 * d1 + 1.0 );
+      d1     = 1.0 / yr;
+      *cterm = ( a >= 0.0 ? std::fabs( d1 ) : -std::fabs( d1 ) );
+      *sterm = ( *cterm ) * xr;
+      *sig   = std::fabs( a ) * yr;
+   }
+   else if ( b != 0.0 )
+   {
+      xr     = a / b;
+      d1     = xr;
+      yr     = std::sqrt( d1 * d1 + 1.0 );
+      d1     = 1.0 / yr;
+      *sterm = ( b >= 0.0 ? std::fabs( d1 ) : -std::fabs( d1 ) );
+      *cterm = ( *sterm ) * xr;
+      *sig   = std::fabs( b ) * yr;
+   }
+   else
+   {
+      *sig   = 0.0;
+      *cterm = 0.0;
+      *sterm = 1.0;
+   }
+}
+
 
 namespace
 {
@@ -185,23 +221,51 @@ std::atomic<US_Nnls::Simd> nnls_simd_mode( US_Nnls::Simd::Auto );
 thread_local int           nnls_outer_iters_last = 0;
 
 #ifdef US_NNLS_X64
-bool nnls_processor_has_avx()
+struct NnlsCpuFeatures
 {
+      bool avx    = false;
+      bool avxfma = false;
+      bool avx512 = false;
+};
+
+NnlsCpuFeatures nnls_detect_cpu()
+{
+   NnlsCpuFeatures f;
 #if defined( _MSC_VER )
-   int info[4];
+   int info[4] = { 0, 0, 0, 0 };
    __cpuid( info, 0 );
-   if ( info[0] < 1 )
+   const int max_leaf = info[0];
+   if ( max_leaf < 1 )
    {
-      return false;
+      return f;
    }
    __cpuid( info, 1 );
-   const bool saved = ( info[2] & ( 1 << 27 ) ) != 0; // OSXSAVE
-   const bool avx   = ( info[2] & ( 1 << 28 ) ) != 0; // AVX
-   return saved && avx && ( _xgetbv( 0 ) & 6 ) == 6;
+   const bool osxsave = ( info[2] & ( 1 << 27 ) ) != 0; // ECX[27]
+   const bool avx_bit = ( info[2] & ( 1 << 28 ) ) != 0; // ECX[28]
+   const bool fma_bit = ( info[2] & ( 1 << 12 ) ) != 0; // ECX[12]
+   if ( !osxsave )
+   {
+      return f;
+   }
+   const unsigned long long xcr0   = _xgetbv( 0 );
+   const bool               ymm_os = ( xcr0 & 0x06 ) == 0x06;
+   const bool               zmm_os = ( xcr0 & 0xE6 ) == 0xE6;
+   f.avx                           = ymm_os && avx_bit;
+   f.avxfma                        = f.avx && fma_bit;
+   if ( max_leaf >= 7 )
+   {
+      __cpuidex( info, 7, 0 );
+      const bool avx512f_bit  = ( info[1] & ( 1 << 16 ) ) != 0; // EBX[16]
+      const bool avx512dq_bit = ( info[1] & ( 1 << 17 ) ) != 0; // EBX[17]
+      f.avx512                = f.avxfma && zmm_os && avx512f_bit && avx512dq_bit;
+   }
 #else
    __builtin_cpu_init();
-   return __builtin_cpu_supports( "avx" );
+   f.avx    = __builtin_cpu_supports( "avx" );
+   f.avxfma = f.avx && __builtin_cpu_supports( "fma" );
+   f.avx512 = f.avxfma && __builtin_cpu_supports( "avx512f" ) && __builtin_cpu_supports( "avx512dq" );
 #endif
+   return f;
 }
 #endif
 
@@ -210,9 +274,11 @@ template <typename T> constexpr int nnls_block_of()
    return static_cast<int>( 4096 / sizeof( T ) );
 }
 
-template <typename T> constexpr int nnls_dual_slab_rows()
+// Residual r is always double; keep r slab at 128 KB (16384 rows) so r plus
+// streaming A blocks, index[], w[], and stack fit comfortably in 256 KB L2.
+constexpr int nnls_dual_slab_rows()
 {
-   return static_cast<int>( ( 256 * 1024 ) / sizeof( T ) );
+   return static_cast<int>( ( 128 * 1024 ) / sizeof( double ) );
 }
 
 constexpr int nnls_dual_col_group = 64;
@@ -316,78 +382,210 @@ US_NNLS_PLAIN double nnls_scaled_norm( const double* v, int m )
 // ============================================================================
 
 #ifdef US_NNLS_X64
+// Shared AVX/AVX+FMA helper definitions instantiated with each backend's own
+// target attribute so no cross-target inheritance or inlining mismatch occurs.
+#define US_NNLS_DEFINE_AVX_COMMON( ATTR )                                                                                          \
+   static constexpr int lanes = 4;                                                                                                 \
+   using vec                  = __m256d;                                                                                           \
+   using nan_state            = int;                                                                                               \
+                                                                                                                                   \
+   ATTR static vec zero()                                                                                                          \
+   {                                                                                                                               \
+      return _mm256_setzero_pd();                                                                                                  \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static vec set1( double x )                                                                                                \
+   {                                                                                                                               \
+      return _mm256_set1_pd( x );                                                                                                  \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static vec load( const double* p )                                                                                         \
+   {                                                                                                                               \
+      return _mm256_loadu_pd( p );                                                                                                 \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static vec load( const float* p )                                                                                          \
+   {                                                                                                                               \
+      return _mm256_cvtps_pd( _mm_loadu_ps( p ) );                                                                                 \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static void store( double* p, vec v )                                                                                      \
+   {                                                                                                                               \
+      _mm256_storeu_pd( p, v );                                                                                                    \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static vec add( vec a, vec b )                                                                                             \
+   {                                                                                                                               \
+      return _mm256_add_pd( a, b );                                                                                                \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static vec mul( vec a, vec b )                                                                                             \
+   {                                                                                                                               \
+      return _mm256_mul_pd( a, b );                                                                                                \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static nan_state nan_init()                                                                                                \
+   {                                                                                                                               \
+      return 0;                                                                                                                    \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static bool has_nan( nan_state nan_m )                                                                                     \
+   {                                                                                                                               \
+      return nan_m != 0;                                                                                                           \
+   }                                                                                                                               \
+                                                                                                                                   \
+   /* Exact in-register reduction (s[0] + s[1]) + (s[2] + s[3]) with zero */                                                       \
+   /* stack traffic, so _mm256_zeroupper() is never between a store and load. */                                                   \
+   ATTR static double hsum( vec s )                                                                                                \
+   {                                                                                                                               \
+      const __m128d lo  = _mm256_castpd256_pd128( s );                                                                             \
+      const __m128d hi  = _mm256_extractf128_pd( s, 1 );                                                                           \
+      const __m128d p01 = _mm_add_sd( lo, _mm_unpackhi_pd( lo, lo ) );                                                             \
+      const __m128d p23 = _mm_add_sd( hi, _mm_unpackhi_pd( hi, hi ) );                                                             \
+      return _mm_cvtsd_f64( _mm_add_sd( p01, p23 ) );                                                                              \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static vec abs_nan_max( vec v, vec mxv, nan_state& nan_m )                                                                 \
+   {                                                                                                                               \
+      const __m256d sign = _mm256_set1_pd( -0.0 );                                                                                 \
+      const __m256d a    = _mm256_andnot_pd( sign, v );                                                                            \
+      nan_m |= _mm256_movemask_pd( _mm256_cmp_pd( a, a, _CMP_UNORD_Q ) );                                                          \
+      return _mm256_max_pd( a, mxv );                                                                                              \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static double hmax( vec m )                                                                                                \
+   {                                                                                                                               \
+      const __m128d lo = _mm256_castpd256_pd128( m );                                                                              \
+      const __m128d hi = _mm256_extractf128_pd( m, 1 );                                                                            \
+      const __m128d m1 = _mm_max_pd( lo, hi );                                                                                     \
+      return _mm_cvtsd_f64( _mm_max_sd( m1, _mm_unpackhi_pd( m1, m1 ) ) );                                                         \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static void prefetch( const void* p )                                                                                      \
+   {                                                                                                                               \
+      _mm_prefetch( reinterpret_cast<const char*>( p ), _MM_HINT_T0 );                                                             \
+   }                                                                                                                               \
+                                                                                                                                   \
+   ATTR static void zeroupper()                                                                                                    \
+   {                                                                                                                               \
+      _mm256_zeroupper();                                                                                                          \
+   }
+
 struct NnlsAvxTraits
 {
-      using vec4 = __m256d;
+      US_NNLS_DEFINE_AVX_COMMON( US_NNLS_AVX_INLINE )
 
-      US_NNLS_AVX_INLINE static vec4 zero()
+      US_NNLS_AVX_INLINE static vec fmadd( vec a, vec b, vec c )
       {
-         return _mm256_setzero_pd();
+         return add( c, mul( a, b ) );
+      }
+};
+
+struct NnlsAvxFmaTraits
+{
+      US_NNLS_DEFINE_AVX_COMMON( US_NNLS_AVX_FMA_INLINE )
+
+      US_NNLS_AVX_FMA_INLINE static vec fmadd( vec a, vec b, vec c )
+      {
+         return _mm256_fmadd_pd( a, b, c );
+      }
+};
+
+#undef US_NNLS_DEFINE_AVX_COMMON
+
+struct NnlsAvx512Traits
+{
+      static constexpr int lanes = 8;
+      using vec                  = __m512d;
+      using nan_state            = int;
+
+      US_NNLS_AVX512_INLINE static vec zero()
+      {
+         return _mm512_setzero_pd();
       }
 
-      US_NNLS_AVX_INLINE static vec4 set1( double x )
+      US_NNLS_AVX512_INLINE static vec set1( double x )
       {
-         return _mm256_set1_pd( x );
+         return _mm512_set1_pd( x );
       }
 
-      US_NNLS_AVX_INLINE static vec4 load( const double* p )
+      US_NNLS_AVX512_INLINE static vec load( const double* p )
       {
-         return _mm256_loadu_pd( p );
+         return _mm512_loadu_pd( p );
       }
 
-      US_NNLS_AVX_INLINE static vec4 load( const float* p )
+      US_NNLS_AVX512_INLINE static vec load( const float* p )
       {
-         return _mm256_cvtps_pd( _mm_loadu_ps( p ) );
+         return _mm512_cvtps_pd( _mm256_loadu_ps( p ) );
       }
 
-      US_NNLS_AVX_INLINE static void store( double* p, vec4 v )
+      US_NNLS_AVX512_INLINE static void store( double* p, vec v )
       {
-         _mm256_storeu_pd( p, v );
+         _mm512_storeu_pd( p, v );
       }
 
-      US_NNLS_AVX_INLINE static vec4 add( vec4 a, vec4 b )
+      US_NNLS_AVX512_INLINE static vec add( vec a, vec b )
       {
-         return _mm256_add_pd( a, b );
+         return _mm512_add_pd( a, b );
       }
 
-      US_NNLS_AVX_INLINE static vec4 mul( vec4 a, vec4 b )
+      US_NNLS_AVX512_INLINE static vec mul( vec a, vec b )
       {
-         return _mm256_mul_pd( a, b );
+         return _mm512_mul_pd( a, b );
       }
 
-      // Exact in-register reduction (s[0] + s[1]) + (s[2] + s[3]) with zero
-      // stack traffic, so _mm256_zeroupper() is never between a store and load.
-      US_NNLS_AVX_INLINE static double hsum( vec4 s )
+      US_NNLS_AVX512_INLINE static vec fmadd( vec a, vec b, vec c )
       {
-         const __m128d lo  = _mm256_castpd256_pd128( s );
-         const __m128d hi  = _mm256_extractf128_pd( s, 1 );
-         const __m128d p01 = _mm_add_sd( lo, _mm_unpackhi_pd( lo, lo ) );
-         const __m128d p23 = _mm_add_sd( hi, _mm_unpackhi_pd( hi, hi ) );
+         return _mm512_fmadd_pd( a, b, c );
+      }
+
+      US_NNLS_AVX512_INLINE static nan_state nan_init()
+      {
+         return 0;
+      }
+
+      US_NNLS_AVX512_INLINE static bool has_nan( nan_state nan_m )
+      {
+         return nan_m != 0;
+      }
+
+      US_NNLS_AVX512_INLINE static double hsum( vec s )
+      {
+         const __m256d lo256 = _mm512_castpd512_pd256( s );
+         const __m256d hi256 = _mm512_extractf64x4_pd( s, 1 );
+         const __m256d sum4  = _mm256_add_pd( lo256, hi256 );
+         const __m128d lo    = _mm256_castpd256_pd128( sum4 );
+         const __m128d hi    = _mm256_extractf128_pd( sum4, 1 );
+         const __m128d p01   = _mm_add_sd( lo, _mm_unpackhi_pd( lo, lo ) );
+         const __m128d p23   = _mm_add_sd( hi, _mm_unpackhi_pd( hi, hi ) );
          return _mm_cvtsd_f64( _mm_add_sd( p01, p23 ) );
       }
 
-      US_NNLS_AVX_INLINE static vec4 abs_nan_max( vec4 v, vec4 mxv, int& nan_m )
+      US_NNLS_AVX512_INLINE static vec abs_nan_max( vec v, vec mxv, nan_state& nan_m )
       {
-         const __m256d sign = _mm256_set1_pd( -0.0 );
-         const __m256d a    = _mm256_andnot_pd( sign, v );
-         nan_m |= _mm256_movemask_pd( _mm256_cmp_pd( a, a, _CMP_UNORD_Q ) );
-         return _mm256_max_pd( a, mxv );
+         const __m512d sign = _mm512_set1_pd( -0.0 );
+         const __m512d a    = _mm512_andnot_pd( sign, v );
+         nan_m |= static_cast<int>( _mm512_cmp_pd_mask( a, a, _CMP_UNORD_Q ) );
+         return _mm512_max_pd( a, mxv );
       }
 
-      US_NNLS_AVX_INLINE static double hmax( vec4 m )
+      US_NNLS_AVX512_INLINE static double hmax( vec m )
       {
-         const __m128d lo = _mm256_castpd256_pd128( m );
-         const __m128d hi = _mm256_extractf128_pd( m, 1 );
-         const __m128d m1 = _mm_max_pd( lo, hi );
+         const __m256d lo256 = _mm512_castpd512_pd256( m );
+         const __m256d hi256 = _mm512_extractf64x4_pd( m, 1 );
+         const __m256d max4  = _mm256_max_pd( lo256, hi256 );
+         const __m128d lo    = _mm256_castpd256_pd128( max4 );
+         const __m128d hi    = _mm256_extractf128_pd( max4, 1 );
+         const __m128d m1    = _mm_max_pd( lo, hi );
          return _mm_cvtsd_f64( _mm_max_sd( m1, _mm_unpackhi_pd( m1, m1 ) ) );
       }
 
-      US_NNLS_AVX_INLINE static void prefetch( const void* p )
+      US_NNLS_AVX512_INLINE static void prefetch( const void* p )
       {
          _mm_prefetch( reinterpret_cast<const char*>( p ), _MM_HINT_T0 );
       }
 
-      US_NNLS_AVX_INLINE static void zeroupper()
+      US_NNLS_AVX512_INLINE static void zeroupper()
       {
          _mm256_zeroupper();
       }
@@ -395,58 +593,75 @@ struct NnlsAvxTraits
 
 struct NnlsSse2Traits
 {
-      struct vec4
+      static constexpr int lanes = 4;
+      struct vec
       {
             __m128d lo;
             __m128d hi;
       };
+      using nan_state = int;
 
-      US_NNLS_SSE2_INLINE static vec4 zero()
+      US_NNLS_SSE2_INLINE static vec zero()
       {
          return { _mm_setzero_pd(), _mm_setzero_pd() };
       }
 
-      US_NNLS_SSE2_INLINE static vec4 set1( double x )
+      US_NNLS_SSE2_INLINE static vec set1( double x )
       {
          const __m128d v = _mm_set1_pd( x );
          return { v, v };
       }
 
-      US_NNLS_SSE2_INLINE static vec4 load( const double* p )
+      US_NNLS_SSE2_INLINE static vec load( const double* p )
       {
          return { _mm_loadu_pd( p ), _mm_loadu_pd( p + 2 ) };
       }
 
-      US_NNLS_SSE2_INLINE static vec4 load( const float* p )
+      US_NNLS_SSE2_INLINE static vec load( const float* p )
       {
          const __m128 f4 = _mm_loadu_ps( p );
          return { _mm_cvtps_pd( f4 ), _mm_cvtps_pd( _mm_movehl_ps( f4, f4 ) ) };
       }
 
-      US_NNLS_SSE2_INLINE static void store( double* p, vec4 v )
+      US_NNLS_SSE2_INLINE static void store( double* p, vec v )
       {
          _mm_storeu_pd( p, v.lo );
          _mm_storeu_pd( p + 2, v.hi );
       }
 
-      US_NNLS_SSE2_INLINE static vec4 add( vec4 a, vec4 b )
+      US_NNLS_SSE2_INLINE static vec add( vec a, vec b )
       {
          return { _mm_add_pd( a.lo, b.lo ), _mm_add_pd( a.hi, b.hi ) };
       }
 
-      US_NNLS_SSE2_INLINE static vec4 mul( vec4 a, vec4 b )
+      US_NNLS_SSE2_INLINE static vec mul( vec a, vec b )
       {
          return { _mm_mul_pd( a.lo, b.lo ), _mm_mul_pd( a.hi, b.hi ) };
       }
 
-      US_NNLS_SSE2_INLINE static double hsum( vec4 s )
+      US_NNLS_SSE2_INLINE static vec fmadd( vec a, vec b, vec c )
+      {
+         return add( c, mul( a, b ) );
+      }
+
+      US_NNLS_SSE2_INLINE static nan_state nan_init()
+      {
+         return 0;
+      }
+
+      US_NNLS_SSE2_INLINE static bool has_nan( nan_state nan_m )
+      {
+         return nan_m != 0;
+      }
+
+      US_NNLS_SSE2_INLINE static double hsum( vec s )
       {
          const __m128d p01 = _mm_add_sd( s.lo, _mm_unpackhi_pd( s.lo, s.lo ) );
          const __m128d p23 = _mm_add_sd( s.hi, _mm_unpackhi_pd( s.hi, s.hi ) );
          return _mm_cvtsd_f64( _mm_add_sd( p01, p23 ) );
       }
 
-      US_NNLS_SSE2_INLINE static vec4 abs_nan_max( vec4 v, vec4 mxv, int& nan_m )
+      US_NNLS_SSE2_INLINE static vec abs_nan_max( vec v, vec mxv, nan_state& nan_m )
       {
          const __m128d sign = _mm_set1_pd( -0.0 );
          const __m128d alo  = _mm_andnot_pd( sign, v.lo );
@@ -456,7 +671,7 @@ struct NnlsSse2Traits
          return { _mm_max_pd( alo, mxv.lo ), _mm_max_pd( ahi, mxv.hi ) };
       }
 
-      US_NNLS_SSE2_INLINE static double hmax( vec4 m )
+      US_NNLS_SSE2_INLINE static double hmax( vec m )
       {
          const __m128d m1 = _mm_max_pd( m.lo, m.hi );
          return _mm_cvtsd_f64( _mm_max_sd( m1, _mm_unpackhi_pd( m1, m1 ) ) );
@@ -476,72 +691,81 @@ struct NnlsSse2Traits
 #ifdef US_NNLS_ARM64
 struct NnlsNeonTraits
 {
-      struct vec4
+      static constexpr int lanes = 4;
+      struct vec
       {
             float64x2_t lo;
             float64x2_t hi;
       };
+      using nan_state = uint64x2_t;
 
-      US_NNLS_NEON_INLINE static vec4 zero()
+      US_NNLS_NEON_INLINE static vec zero()
       {
          const float64x2_t z = vdupq_n_f64( 0.0 );
          return { z, z };
       }
 
-      US_NNLS_NEON_INLINE static vec4 set1( double x )
+      US_NNLS_NEON_INLINE static vec set1( double x )
       {
          const float64x2_t v = vdupq_n_f64( x );
          return { v, v };
       }
 
-      US_NNLS_NEON_INLINE static vec4 load( const double* p )
+      US_NNLS_NEON_INLINE static vec load( const double* p )
       {
          return { vld1q_f64( p ), vld1q_f64( p + 2 ) };
       }
 
-      US_NNLS_NEON_INLINE static vec4 load( const float* p )
+      US_NNLS_NEON_INLINE static vec load( const float* p )
       {
          return { vcvt_f64_f32( vld1_f32( p ) ), vcvt_f64_f32( vld1_f32( p + 2 ) ) };
       }
 
-      US_NNLS_NEON_INLINE static void store( double* p, vec4 v )
+      US_NNLS_NEON_INLINE static void store( double* p, vec v )
       {
          vst1q_f64( p, v.lo );
          vst1q_f64( p + 2, v.hi );
       }
 
-      US_NNLS_NEON_INLINE static vec4 add( vec4 a, vec4 b )
+      US_NNLS_NEON_INLINE static vec add( vec a, vec b )
       {
          return { vaddq_f64( a.lo, b.lo ), vaddq_f64( a.hi, b.hi ) };
       }
 
-      US_NNLS_NEON_INLINE static vec4 mul( vec4 a, vec4 b )
+      US_NNLS_NEON_INLINE static vec mul( vec a, vec b )
       {
          return { vmulq_f64( a.lo, b.lo ), vmulq_f64( a.hi, b.hi ) };
       }
 
-      US_NNLS_NEON_INLINE static double hsum( vec4 s )
+      US_NNLS_NEON_INLINE static vec fmadd( vec a, vec b, vec c )
+      {
+         return add( c, mul( a, b ) );
+      }
+
+      US_NNLS_NEON_INLINE static nan_state nan_init()
+      {
+         return vdupq_n_u64( ~uint64_t{ 0 } );
+      }
+
+      US_NNLS_NEON_INLINE static bool has_nan( nan_state ok_mask )
+      {
+         return ( vgetq_lane_u64( ok_mask, 0 ) & vgetq_lane_u64( ok_mask, 1 ) ) == 0;
+      }
+
+      US_NNLS_NEON_INLINE static double hsum( vec s )
       {
          const double p01 = vgetq_lane_f64( s.lo, 0 ) + vgetq_lane_f64( s.lo, 1 );
          const double p23 = vgetq_lane_f64( s.hi, 0 ) + vgetq_lane_f64( s.hi, 1 );
          return p01 + p23;
       }
 
-      US_NNLS_NEON_INLINE static vec4 abs_nan_max( vec4 v, vec4 mxv, int& nan_m )
+      US_NNLS_NEON_INLINE static vec abs_nan_max( vec v, vec mxv, nan_state& ok_mask )
       {
-         const float64x2_t alo = vabsq_f64( v.lo );
-         const float64x2_t ahi = vabsq_f64( v.hi );
-         const uint64x2_t  nlo = vceqq_f64( alo, alo );
-         const uint64x2_t  nhi = vceqq_f64( ahi, ahi );
-         if ( vgetq_lane_u64( nlo, 0 ) == 0 || vgetq_lane_u64( nlo, 1 ) == 0 || vgetq_lane_u64( nhi, 0 ) == 0 ||
-              vgetq_lane_u64( nhi, 1 ) == 0 )
-         {
-            nan_m = 1;
-         }
-         return { vmaxq_f64( alo, mxv.lo ), vmaxq_f64( ahi, mxv.hi ) };
+         ok_mask = vandq_u64( ok_mask, vandq_u64( vceqq_f64( v.lo, v.lo ), vceqq_f64( v.hi, v.hi ) ) );
+         return { vmaxq_f64( vabsq_f64( v.lo ), mxv.lo ), vmaxq_f64( vabsq_f64( v.hi ), mxv.hi ) };
       }
 
-      US_NNLS_NEON_INLINE static double hmax( vec4 m )
+      US_NNLS_NEON_INLINE static double hmax( vec m )
       {
          const float64x2_t m1 = vmaxq_f64( m.lo, m.hi );
          const double      a  = vgetq_lane_f64( m1, 0 );
@@ -562,38 +786,48 @@ struct NnlsNeonTraits
       {
       }
 };
+
+struct NnlsNeonFmaTraits : NnlsNeonTraits
+{
+      US_NNLS_NEON_INLINE static vec fmadd( vec a, vec b, vec c )
+      {
+         return { vfmaq_f64( c.lo, a.lo, b.lo ), vfmaq_f64( c.hi, a.hi, b.hi ) };
+      }
+};
 #endif // US_NNLS_ARM64
 
 struct NnlsScalarTraits
 {
-      struct vec4
+      static constexpr int lanes = 4;
+      struct vec
       {
             double v[4];
       };
+      using nan_state = int;
 
-      US_NNLS_PLAIN inline static vec4 zero()
+      US_NNLS_PLAIN inline static vec zero()
       {
          return { { 0.0, 0.0, 0.0, 0.0 } };
       }
 
-      US_NNLS_PLAIN inline static vec4 set1( double x )
+      US_NNLS_PLAIN inline static vec set1( double x )
       {
          return { { x, x, x, x } };
       }
 
-      US_NNLS_PLAIN inline static vec4 load( const double* p )
+      US_NNLS_PLAIN inline static vec load( const double* p )
       {
          return { { p[0], p[1], p[2], p[3] } };
       }
 
-      US_NNLS_PLAIN inline static vec4 load( const float* p )
+      US_NNLS_PLAIN inline static vec load( const float* p )
       {
          return {
             { static_cast<double>( p[0] ), static_cast<double>( p[1] ), static_cast<double>( p[2] ), static_cast<double>( p[3] ) }
          };
       }
 
-      US_NNLS_PLAIN inline static void store( double* p, vec4 x )
+      US_NNLS_PLAIN inline static void store( double* p, vec x )
       {
          p[0] = x.v[0];
          p[1] = x.v[1];
@@ -601,24 +835,39 @@ struct NnlsScalarTraits
          p[3] = x.v[3];
       }
 
-      US_NNLS_PLAIN inline static vec4 add( vec4 a, vec4 b )
+      US_NNLS_PLAIN inline static vec add( vec a, vec b )
       {
          return { { a.v[0] + b.v[0], a.v[1] + b.v[1], a.v[2] + b.v[2], a.v[3] + b.v[3] } };
       }
 
-      US_NNLS_PLAIN inline static vec4 mul( vec4 a, vec4 b )
+      US_NNLS_PLAIN inline static vec mul( vec a, vec b )
       {
          return { { a.v[0] * b.v[0], a.v[1] * b.v[1], a.v[2] * b.v[2], a.v[3] * b.v[3] } };
       }
 
-      US_NNLS_PLAIN inline static double hsum( vec4 s )
+      US_NNLS_PLAIN inline static vec fmadd( vec a, vec b, vec c )
+      {
+         return add( c, mul( a, b ) );
+      }
+
+      US_NNLS_PLAIN inline static nan_state nan_init()
+      {
+         return 0;
+      }
+
+      US_NNLS_PLAIN inline static bool has_nan( nan_state nan_m )
+      {
+         return nan_m != 0;
+      }
+
+      US_NNLS_PLAIN inline static double hsum( vec s )
       {
          return ( s.v[0] + s.v[1] ) + ( s.v[2] + s.v[3] );
       }
 
-      US_NNLS_PLAIN inline static vec4 abs_nan_max( vec4 v, vec4 mxv, int& nan_m )
+      US_NNLS_PLAIN inline static vec abs_nan_max( vec v, vec mxv, nan_state& nan_m )
       {
-         vec4 out;
+         vec out;
          for ( int i = 0; i < 4; i++ )
          {
             const double a = std::fabs( v.v[i] );
@@ -635,7 +884,7 @@ struct NnlsScalarTraits
          return out;
       }
 
-      US_NNLS_PLAIN inline static double hmax( vec4 m )
+      US_NNLS_PLAIN inline static double hmax( vec m )
       {
          const double a = m.v[0] > m.v[1] ? m.v[0] : m.v[1];
          const double b = m.v[2] > m.v[3] ? m.v[2] : m.v[3];
@@ -656,6 +905,22 @@ struct NnlsScalarTraits
 // ============================================================================
 
 #ifdef US_NNLS_X64
+#define US_NNLS_BACKEND_NS nnls_avx512
+#define US_NNLS_BACKEND_ATTR US_NNLS_AVX512
+#define US_NNLS_BACKEND_T NnlsAvx512Traits
+#include "us_nnls_kernels.inl"
+#undef US_NNLS_BACKEND_NS
+#undef US_NNLS_BACKEND_ATTR
+#undef US_NNLS_BACKEND_T
+
+#define US_NNLS_BACKEND_NS nnls_avxfma
+#define US_NNLS_BACKEND_ATTR US_NNLS_AVX_FMA
+#define US_NNLS_BACKEND_T NnlsAvxFmaTraits
+#include "us_nnls_kernels.inl"
+#undef US_NNLS_BACKEND_NS
+#undef US_NNLS_BACKEND_ATTR
+#undef US_NNLS_BACKEND_T
+
 #define US_NNLS_BACKEND_NS nnls_avx
 #define US_NNLS_BACKEND_ATTR US_NNLS_AVX
 #define US_NNLS_BACKEND_T NnlsAvxTraits
@@ -674,6 +939,14 @@ struct NnlsScalarTraits
 #endif
 
 #ifdef US_NNLS_ARM64
+#define US_NNLS_BACKEND_NS nnls_neonfma
+#define US_NNLS_BACKEND_ATTR US_NNLS_NEON
+#define US_NNLS_BACKEND_T NnlsNeonFmaTraits
+#include "us_nnls_kernels.inl"
+#undef US_NNLS_BACKEND_NS
+#undef US_NNLS_BACKEND_ATTR
+#undef US_NNLS_BACKEND_T
+
 #define US_NNLS_BACKEND_NS nnls_neon
 #define US_NNLS_BACKEND_ATTR US_NNLS_NEON
 #define US_NNLS_BACKEND_T NnlsNeonTraits
@@ -692,28 +965,65 @@ struct NnlsScalarTraits
 #undef US_NNLS_BACKEND_T
 
 // ============================================================================
-// Runtime SIMD dispatch wrappers
+// Runtime SIMD dispatch table and wrappers
 // ============================================================================
+struct NnlsKernels
+{
+      double ( *max_abs_dd )( const double*, int );
+      double ( *sumsq_dd )( const double*, int );
+      void ( *copy_fd )( const float*, double*, int );
+      void ( *scale_mul_dd )( double*, int, double );
+      double ( *dot_dd )( const double*, const double*, int );
+      void ( *dot4_dd )( const double*, const double*, const double*, const double*, const double*, int, double* );
+      void ( *axpy_dd )( double*, double, const double*, int );
+      void (
+         *axpy4_dd )( double*, double, const double*, double, const double*, double, const double*, double, const double*, int );
+      void ( *rot_cols_dd )( double*, double*, int, double, double );
+};
+
+#define US_NNLS_MAKE_KERNEL_TABLE( NS )                                                                                            \
+   { &NS::max_abs_dd, &NS::sumsq_dd, &NS::copy_fd,  &NS::scale_mul_dd, &NS::dot_dd,                                                \
+     &NS::dot4_dd,    &NS::axpy_dd,  &NS::axpy4_dd, &NS::rot_cols_dd }
+
+US_NNLS_PLAIN static const NnlsKernels& nnls_kernels_for( US_Nnls::Simd simd )
+{
+   static constexpr NnlsKernels kScalar = US_NNLS_MAKE_KERNEL_TABLE( nnls_scalar );
+#ifdef US_NNLS_X64
+   static constexpr NnlsKernels kSse2   = US_NNLS_MAKE_KERNEL_TABLE( nnls_sse2 );
+   static constexpr NnlsKernels kAvx    = US_NNLS_MAKE_KERNEL_TABLE( nnls_avx );
+   static constexpr NnlsKernels kAvxFma = US_NNLS_MAKE_KERNEL_TABLE( nnls_avxfma );
+   static constexpr NnlsKernels kAvx512 = US_NNLS_MAKE_KERNEL_TABLE( nnls_avx512 );
+#elif defined( US_NNLS_ARM64 )
+   static constexpr NnlsKernels kNeon    = US_NNLS_MAKE_KERNEL_TABLE( nnls_neon );
+   static constexpr NnlsKernels kNeonFma = US_NNLS_MAKE_KERNEL_TABLE( nnls_neonfma );
+#endif
+   switch ( simd )
+   {
+#ifdef US_NNLS_X64
+      case US_Nnls::Simd::Avx512:
+         return kAvx512;
+      case US_Nnls::Simd::AvxFma:
+         return kAvxFma;
+      case US_Nnls::Simd::Avx:
+         return kAvx;
+      case US_Nnls::Simd::Sse2:
+         return kSse2;
+#elif defined( US_NNLS_ARM64 )
+      case US_Nnls::Simd::NeonFma:
+         return kNeonFma;
+      case US_Nnls::Simd::Neon:
+         return kNeon;
+#endif
+      default:
+         return kScalar;
+   }
+}
+
+#undef US_NNLS_MAKE_KERNEL_TABLE
+
 US_NNLS_PLAIN double nnls_max_abs( const double* v, int m, US_Nnls::Simd simd )
 {
-#ifdef US_NNLS_X64
-   if ( simd == US_Nnls::Simd::Avx )
-   {
-      return nnls_avx::max_abs_dd( v, m );
-   }
-   if ( simd == US_Nnls::Simd::Sse2 )
-   {
-      return nnls_sse2::max_abs_dd( v, m );
-   }
-#elif defined( US_NNLS_ARM64 )
-   if ( simd == US_Nnls::Simd::Neon )
-   {
-      return nnls_neon::max_abs_dd( v, m );
-   }
-#else
-   (void) simd;
-#endif
-   return nnls_scalar::max_abs_dd( v, m );
+   return nnls_kernels_for( simd ).max_abs_dd( v, m );
 }
 
 US_NNLS_PLAIN double nnls_norm2_dd( const double* v, int m, US_Nnls::Simd simd )
@@ -722,29 +1032,7 @@ US_NNLS_PLAIN double nnls_norm2_dd( const double* v, int m, US_Nnls::Simd simd )
    {
       return 0.0;
    }
-   double sum_sq = 0.0;
-#ifdef US_NNLS_X64
-   if ( simd == US_Nnls::Simd::Avx )
-   {
-      sum_sq = nnls_avx::sumsq_dd( v, m );
-   }
-   else if ( simd == US_Nnls::Simd::Sse2 )
-   {
-      sum_sq = nnls_sse2::sumsq_dd( v, m );
-   }
-   else
-#elif defined( US_NNLS_ARM64 )
-   if ( simd == US_Nnls::Simd::Neon )
-   {
-      sum_sq = nnls_neon::sumsq_dd( v, m );
-   }
-   else
-#else
-   (void) simd;
-#endif
-   {
-      sum_sq = nnls_scalar::sumsq_dd( v, m );
-   }
+   const double sum_sq = nnls_kernels_for( simd ).sumsq_dd( v, m );
    if ( sum_sq >= 1e-200 && sum_sq <= 1e+200 )
    {
       return std::sqrt( sum_sq );
@@ -760,27 +1048,7 @@ US_NNLS_PLAIN void nnls_copy_to_double( const double* src, double* dst, int m, U
 
 US_NNLS_PLAIN void nnls_copy_to_double( const float* src, double* dst, int m, US_Nnls::Simd simd )
 {
-#ifdef US_NNLS_X64
-   if ( simd == US_Nnls::Simd::Avx )
-   {
-      nnls_avx::copy_fd( src, dst, m );
-      return;
-   }
-   if ( simd == US_Nnls::Simd::Sse2 )
-   {
-      nnls_sse2::copy_fd( src, dst, m );
-      return;
-   }
-#elif defined( US_NNLS_ARM64 )
-   if ( simd == US_Nnls::Simd::Neon )
-   {
-      nnls_neon::copy_fd( src, dst, m );
-      return;
-   }
-#else
-   (void) simd;
-#endif
-   nnls_scalar::copy_fd( src, dst, m );
+   nnls_kernels_for( simd ).copy_fd( src, dst, m );
 }
 
 template <typename T> US_NNLS_PLAIN void NnlsContigCols<T>::load_col( int j, int m, double* dst, US_Nnls::Simd simd ) const
@@ -803,52 +1071,14 @@ US_NNLS_PLAIN void NnlsTikhonovCols::load_col( int j, int m, double* dst, US_Nnl
 
 US_NNLS_PLAIN double nnls_dot( const double* a, const double* b, int m, US_Nnls::Simd simd )
 {
-#ifdef US_NNLS_X64
-   if ( simd == US_Nnls::Simd::Avx )
-   {
-      return nnls_avx::dot_dd( a, b, m );
-   }
-   if ( simd == US_Nnls::Simd::Sse2 )
-   {
-      return nnls_sse2::dot_dd( a, b, m );
-   }
-#elif defined( US_NNLS_ARM64 )
-   if ( simd == US_Nnls::Simd::Neon )
-   {
-      return nnls_neon::dot_dd( a, b, m );
-   }
-#else
-   (void) simd;
-#endif
-   return nnls_scalar::dot_dd( a, b, m );
+   return nnls_kernels_for( simd ).dot_dd( a, b, m );
 }
 
 US_NNLS_PLAIN void nnls_scale_dd( double* v, int m, double vnorm, US_Nnls::Simd simd )
 {
    if ( vnorm >= 1e-100 && vnorm <= 1e+100 )
    {
-      const double inv = 1.0 / vnorm;
-#ifdef US_NNLS_X64
-      if ( simd == US_Nnls::Simd::Avx )
-      {
-         nnls_avx::scale_mul_dd( v, m, inv );
-         return;
-      }
-      if ( simd == US_Nnls::Simd::Sse2 )
-      {
-         nnls_sse2::scale_mul_dd( v, m, inv );
-         return;
-      }
-#elif defined( US_NNLS_ARM64 )
-      if ( simd == US_Nnls::Simd::Neon )
-      {
-         nnls_neon::scale_mul_dd( v, m, inv );
-         return;
-      }
-#else
-      (void) simd;
-#endif
-      nnls_scalar::scale_mul_dd( v, m, inv );
+      nnls_kernels_for( simd ).scale_mul_dd( v, m, 1.0 / vnorm );
    }
    else
    {
@@ -888,27 +1118,32 @@ US_NNLS_PLAIN void nnls_compute_dual( const ColSource&         a,
    const int m_data = a.data_rows( m );
    if ( m_data > 0 )
    {
+      switch ( simd )
+      {
 #ifdef US_NNLS_X64
-      if ( simd == US_Nnls::Simd::Avx )
-      {
-         nnls_avx::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
-      }
-      else if ( simd == US_Nnls::Simd::Sse2 )
-      {
-         nnls_sse2::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
-      }
-      else
+         case US_Nnls::Simd::Avx512:
+            nnls_avx512::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
+            break;
+         case US_Nnls::Simd::AvxFma:
+            nnls_avxfma::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
+            break;
+         case US_Nnls::Simd::Avx:
+            nnls_avx::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
+            break;
+         case US_Nnls::Simd::Sse2:
+            nnls_sse2::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
+            break;
 #elif defined( US_NNLS_ARM64 )
-      if ( simd == US_Nnls::Simd::Neon )
-      {
-         nnls_neon::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
-      }
-      else
-#else
-      (void) simd;
+         case US_Nnls::Simd::NeonFma:
+            nnls_neonfma::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
+            break;
+         case US_Nnls::Simd::Neon:
+            nnls_neon::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
+            break;
 #endif
-      {
-         nnls_scalar::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
+         default:
+            nnls_scalar::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
+            break;
       }
    }
 
@@ -930,64 +1165,26 @@ US_NNLS_PLAIN void nnls_qt_vec( const std::vector<std::unique_ptr<double[]>>& q_
                                 double*                                       h,
                                 US_Nnls::Simd                                 simd )
 {
-   int i = 0;
+   const NnlsKernels& kernels = nnls_kernels_for( simd );
+   int                i       = 0;
    for ( ; i + 3 < k; i += 4 )
    {
       const double* q0 = q_chunks[i >> 2].get();
       const double* q1 = q0 + m;
       const double* q2 = q1 + m;
       const double* q3 = q2 + m;
-#ifdef US_NNLS_X64
-      if ( simd == US_Nnls::Simd::Avx )
-      {
-         nnls_avx::dot4_dd( q0, q1, q2, q3, v, m, h + i );
-      }
-      else if ( simd == US_Nnls::Simd::Sse2 )
-      {
-         nnls_sse2::dot4_dd( q0, q1, q2, q3, v, m, h + i );
-      }
-      else
-#elif defined( US_NNLS_ARM64 )
-      if ( simd == US_Nnls::Simd::Neon )
-      {
-         nnls_neon::dot4_dd( q0, q1, q2, q3, v, m, h + i );
-      }
-      else
-#endif
-      {
-         nnls_scalar::dot4_dd( q0, q1, q2, q3, v, m, h + i );
-      }
+      kernels.dot4_dd( q0, q1, q2, q3, v, m, h + i );
    }
    for ( ; i < k; i++ )
    {
       const double* qi = q_chunks[i >> 2].get() + static_cast<size_t>( i & 3 ) * m;
-      h[i]             = nnls_dot( qi, v, m, simd );
+      h[i]             = kernels.dot_dd( qi, v, m );
    }
 }
 
 US_NNLS_PLAIN void nnls_axpy( double* y, double alpha, const double* x, int m, US_Nnls::Simd simd )
 {
-#ifdef US_NNLS_X64
-   if ( simd == US_Nnls::Simd::Avx )
-   {
-      nnls_avx::axpy_dd( y, alpha, x, m );
-      return;
-   }
-   if ( simd == US_Nnls::Simd::Sse2 )
-   {
-      nnls_sse2::axpy_dd( y, alpha, x, m );
-      return;
-   }
-#elif defined( US_NNLS_ARM64 )
-   if ( simd == US_Nnls::Simd::Neon )
-   {
-      nnls_neon::axpy_dd( y, alpha, x, m );
-      return;
-   }
-#else
-   (void) simd;
-#endif
-   nnls_scalar::axpy_dd( y, alpha, x, m );
+   nnls_kernels_for( simd ).axpy_dd( y, alpha, x, m );
 }
 
 US_NNLS_PLAIN void nnls_sub_q_vec( double*                                       v,
@@ -997,64 +1194,26 @@ US_NNLS_PLAIN void nnls_sub_q_vec( double*                                      
                                    const double*                                 h,
                                    US_Nnls::Simd                                 simd )
 {
-   int i = 0;
+   const NnlsKernels& kernels = nnls_kernels_for( simd );
+   int                i       = 0;
    for ( ; i + 3 < k; i += 4 )
    {
       const double* q0 = q_chunks[i >> 2].get();
       const double* q1 = q0 + m;
       const double* q2 = q1 + m;
       const double* q3 = q2 + m;
-#ifdef US_NNLS_X64
-      if ( simd == US_Nnls::Simd::Avx )
-      {
-         nnls_avx::axpy4_dd( v, -h[i], q0, -h[i + 1], q1, -h[i + 2], q2, -h[i + 3], q3, m );
-      }
-      else if ( simd == US_Nnls::Simd::Sse2 )
-      {
-         nnls_sse2::axpy4_dd( v, -h[i], q0, -h[i + 1], q1, -h[i + 2], q2, -h[i + 3], q3, m );
-      }
-      else
-#elif defined( US_NNLS_ARM64 )
-      if ( simd == US_Nnls::Simd::Neon )
-      {
-         nnls_neon::axpy4_dd( v, -h[i], q0, -h[i + 1], q1, -h[i + 2], q2, -h[i + 3], q3, m );
-      }
-      else
-#endif
-      {
-         nnls_scalar::axpy4_dd( v, -h[i], q0, -h[i + 1], q1, -h[i + 2], q2, -h[i + 3], q3, m );
-      }
+      kernels.axpy4_dd( v, -h[i], q0, -h[i + 1], q1, -h[i + 2], q2, -h[i + 3], q3, m );
    }
    for ( ; i < k; i++ )
    {
       const double* qi = q_chunks[i >> 2].get() + static_cast<size_t>( i & 3 ) * m;
-      nnls_axpy( v, -h[i], qi, m, simd );
+      kernels.axpy_dd( v, -h[i], qi, m );
    }
 }
 
 US_NNLS_PLAIN void nnls_rot_cols( double* q0, double* q1, int m, double cc, double ss, US_Nnls::Simd simd )
 {
-#ifdef US_NNLS_X64
-   if ( simd == US_Nnls::Simd::Avx )
-   {
-      nnls_avx::rot_cols_dd( q0, q1, m, cc, ss );
-      return;
-   }
-   if ( simd == US_Nnls::Simd::Sse2 )
-   {
-      nnls_sse2::rot_cols_dd( q0, q1, m, cc, ss );
-      return;
-   }
-#elif defined( US_NNLS_ARM64 )
-   if ( simd == US_Nnls::Simd::Neon )
-   {
-      nnls_neon::rot_cols_dd( q0, q1, m, cc, ss );
-      return;
-   }
-#else
-   (void) simd;
-#endif
-   nnls_scalar::rot_cols_dd( q0, q1, m, cc, ss );
+   nnls_kernels_for( simd ).rot_cols_dd( q0, q1, m, cc, ss );
 }
 
 US_NNLS_PLAIN void nnls_backsolve( const double* R, int r_stride, int k, const double* c, double* zz )
@@ -1097,14 +1256,14 @@ constexpr int             nnls_small_max_m = 32;
 
 // Apply a constructed Householder transformation (u, up) to one vector.
 // b_raw = up * u[lpivot] < 0; b_inv is its inverse, or 0 where that is unsafe.
-US_NNLS_PLAIN inline void nnls_h12_apply_small( int lpivot,
-                                                int l1,
-                                                int m,
-                                                const double* __restrict u,
-                                                double up,
-                                                double b_raw,
-                                                double b_inv,
-                                                double* __restrict col )
+US_NNLS_PLAIN inline void nnls_h12_apply_small( int                            lpivot,
+                                                int                            l1,
+                                                int                            m,
+                                                const double* US_NNLS_RESTRICT u,
+                                                double                         up,
+                                                double                         b_raw,
+                                                double                         b_inv,
+                                                double* US_NNLS_RESTRICT       col )
 {
    double sm = col[lpivot] * up;
    for ( int k = l1; k < m; k++ )
@@ -1129,13 +1288,13 @@ inline double nnls_h12_inverse( double b_raw )
 
 // Unit-stride double Householder transformation of the small-m solver (handles
 // extreme/subnormal norms without overflow).  cm, if not null, is one vector.
-US_NNLS_PLAIN inline void nnls_h12_small( int mode,
-                                          int lpivot,
-                                          int l1,
-                                          int m,
-                                          double* __restrict u,
-                                          double* up,
-                                          double* __restrict cm )
+US_NNLS_PLAIN inline void nnls_h12_small( int                      mode,
+                                          int                      lpivot,
+                                          int                      l1,
+                                          int                      m,
+                                          double* US_NNLS_RESTRICT u,
+                                          double*                  up,
+                                          double* US_NNLS_RESTRICT cm )
 {
    if ( lpivot < 0 || lpivot >= l1 || l1 >= m )
    {
@@ -1212,7 +1371,7 @@ US_NNLS_PLAIN inline void nnls_h12_small( int mode,
 }
 
 // Solve R_P z = z in place, column by column; column l of R_P is aw[index[l]].
-US_NNLS_PLAIN inline void nnls_backsolve_small( const double* aw, int m, const int* index, int nsetp, double* __restrict zz )
+US_NNLS_PLAIN inline void nnls_backsolve_small( const double* aw, int m, const int* index, int nsetp, double* US_NNLS_RESTRICT zz )
 {
    for ( int l = nsetp - 1; l >= 0; l-- )
    {
@@ -1900,16 +2059,16 @@ US_NNLS_PLAIN static int nnls_remove_from_passive( int                          
 }
 } // namespace
 
-bool US_Nnls::preserves_inputs()
+bool US_Nnls::preserves_inputs() noexcept
 {
 #ifdef _BF_NNLS_
-   return libnnls0.nnls == NULL;
+   return libnnls0.nnls == nullptr;
 #else
    return true;
 #endif
 }
 
-US_Nnls::Simd US_Nnls::active_simd()
+US_Nnls::Simd US_Nnls::active_simd() noexcept
 {
    const Simd mode = nnls_simd_mode.load( std::memory_order_relaxed );
    if ( mode == Simd::Scalar )
@@ -1917,37 +2076,48 @@ US_Nnls::Simd US_Nnls::active_simd()
       return Simd::Scalar;
    }
 #ifdef US_NNLS_X64
-   static const bool has_avx = nnls_processor_has_avx();
-   if ( mode == Simd::Sse2 )
+   static const NnlsCpuFeatures cpu = nnls_detect_cpu();
+   switch ( mode )
    {
-      return Simd::Sse2;
+      case Simd::Sse2:
+         return Simd::Sse2;
+      case Simd::Avx:
+         return cpu.avx ? Simd::Avx : Simd::Sse2;
+      case Simd::AvxFma:
+         return cpu.avxfma ? Simd::AvxFma : ( cpu.avx ? Simd::Avx : Simd::Sse2 );
+      case Simd::Avx512:
+      case Simd::AutoFast:
+         return cpu.avx512 ? Simd::Avx512 : ( cpu.avxfma ? Simd::AvxFma : ( cpu.avx ? Simd::Avx : Simd::Sse2 ) );
+      case Simd::Neon:
+      case Simd::NeonFma:
+         return Simd::Scalar;
+      case Simd::Auto:
+      default:
+         return cpu.avx ? Simd::Avx : Simd::Sse2;
    }
-   if ( mode == Simd::Avx )
-   {
-      return has_avx ? Simd::Avx : Simd::Sse2;
-   }
-   if ( mode == Simd::Neon )
-   {
-      return Simd::Scalar;
-   }
-   return ( has_avx ) ? Simd::Avx : Simd::Sse2;
 #elif defined( US_NNLS_ARM64 )
-   if ( mode == Simd::Neon || mode == Simd::Auto )
+   switch ( mode )
    {
-      return Simd::Neon;
+      case Simd::Neon:
+      case Simd::Auto:
+         return Simd::Neon;
+      case Simd::NeonFma:
+      case Simd::AutoFast:
+         return Simd::NeonFma;
+      default:
+         return Simd::Scalar;
    }
-   return Simd::Scalar;
 #else
    return Simd::Scalar;
 #endif
 }
 
-US_Nnls::Simd US_Nnls::set_simd( Simd mode )
+US_Nnls::Simd US_Nnls::set_simd( Simd mode ) noexcept
 {
    return nnls_simd_mode.exchange( mode, std::memory_order_relaxed );
 }
 
-int US_Nnls::last_outer_iters()
+int US_Nnls::last_outer_iters() noexcept
 {
    return nnls_outer_iters_last;
 }
@@ -2062,6 +2232,7 @@ US_NNLS_PLAIN static int nnls_core( const ColSource&         a,
    {
       if ( static_cast<size_t>( nsetp >> 2 ) >= q_chunks.size() )
       {
+         // Intentionally uninitialized allocation in C++17 (prior to C++20 make_unique_for_overwrite).
          q_chunks.push_back( std::unique_ptr<double[]>( new double[4 * static_cast<size_t>( m )] ) );
       }
       if ( nsetp >= q_cap )
@@ -2080,7 +2251,7 @@ US_NNLS_PLAIN static int nnls_core( const ColSource&         a,
 
    // Active-set warm-starting: seed P with initial_active[0..initial_nsetp-1]
    // via CGS2, then prune any non-positive z via Givens removals before the outer loop.
-   if ( opts.initial_active != nullptr && opts.initial_nsetp > 0 )
+   if ( opts.initial_active != nullptr && opts.initial_nsetp > 0 && std::isfinite( nnls_max_abs( r, m, simd ) ) )
    {
       std::vector<int> pos( static_cast<size_t>( n ) );
       for ( int j = 0; j < n; j++ )
@@ -2245,6 +2416,18 @@ US_NNLS_PLAIN static int nnls_core( const ColSource&         a,
       const double* r_for_w = r;
       dual_exp              = 0;
 
+      if ( !std::isfinite( r_max ) )
+      {
+         if ( wp != nullptr )
+         {
+            nnls_compute_dual<T, ColSource>( a, m, index, iz1, iz2, r, w_dbl, simd, abort_flag );
+            if ( abort_flag && abort_flag->load( std::memory_order_relaxed ) )
+            {
+               ret = 3;
+            }
+         }
+         break;
+      }
       if ( r_max == 0.0 )
       {
          for ( int iz = iz1; iz <= iz2; iz++ )
@@ -2253,7 +2436,7 @@ US_NNLS_PLAIN static int nnls_core( const ColSource&         a,
          }
          break;
       }
-      else if ( std::isfinite( r_max ) )
+      else
       {
          int exp_r = 0;
          std::frexp( r_max, &exp_r );
@@ -2591,7 +2774,7 @@ int US_Nnls::solve( double*                  a,
 {
    nnls_outer_iters_last = 0;
 #ifdef _BF_NNLS_
-   if ( libnnls0.nnls != NULL && itmax <= 0 && abort_flag == NULL && opts.initial_nsetp <= 0 )
+   if ( libnnls0.nnls != nullptr && itmax <= 0 && abort_flag == nullptr && opts.initial_nsetp <= 0 )
    {
       qDebug() << "BF-NNLS: Using libnnls";
       return libnnls0.nnls( a, a_dim1, m, n, b, x, rnorm, wp, zzp, indexp );
@@ -2607,11 +2790,11 @@ int US_Nnls::solve( double*                  a,
 }
 
 // Non-negative least-squares matrix solution, in float precision
-int US_Nnls::solve( float*                   a,
+int US_Nnls::solve( const float*             a,
                     int                      a_dim1,
                     int                      m,
                     int                      n,
-                    float*                   b,
+                    const float*             b,
                     float*                   x,
                     double*                  rnorm,
                     float*                   wp,
@@ -2624,11 +2807,11 @@ int US_Nnls::solve( float*                   a,
 }
 
 // Non-negative least-squares matrix solution with explicit options (float)
-int US_Nnls::solve( float*                   a,
+int US_Nnls::solve( const float*             a,
                     int                      a_dim1,
                     int                      m,
                     int                      n,
-                    float*                   b,
+                    const float*             b,
                     float*                   x,
                     double*                  rnorm,
                     float*                   wp,
