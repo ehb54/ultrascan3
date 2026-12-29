@@ -79,7 +79,7 @@ static libnnls libnnls0;
 #endif
 
 
-// Lazy-QR Lawson & Hanson NNLS (V3b) with a Householder solver for
+// Lazy-QR Lawson & Hanson NNLS with a Householder solver for
 // m <= 32, explicit chunked active Q_P R_P via twice-is-enough Classical
 // Gram-Schmidt (CGS2/DGKS) for m > 32, read-only A and B, full double working
 // precision for both double and float A, and deterministic 4-lane AVX/SSE2/NEON
@@ -2078,7 +2078,7 @@ US_NNLS_PLAIN static int nnls_core( const ColSource&         a,
       }
    };
 
-   // Active-set warm-starting (C2): seed P with initial_active[0..initial_nsetp-1]
+   // Active-set warm-starting: seed P with initial_active[0..initial_nsetp-1]
    // via CGS2, then prune any non-positive z via Givens removals before the outer loop.
    if ( opts.initial_active != nullptr && opts.initial_nsetp > 0 )
    {
