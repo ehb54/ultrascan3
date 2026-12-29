@@ -1,14 +1,15 @@
 //! \file us_rpscan.cpp
 
 #include "us_rpscan.h"
-#include "us_pcsa.h"
-#include "us_settings.h"
 #include "us_gui_settings.h"
 #include "us_gui_util.h"
 #include "us_math2.h"
+#include "us_nnls.h"
+#include "us_pcsa.h"
+#include "us_settings.h"
 #include "us_sleep.h"
-#include <qwt_scale_widget.h>
 #include <qwt_scale_draw.h>
+#include <qwt_scale_widget.h>
 
 // Constructor:  Regularization Parameter Scan widget
 US_RpScan::US_RpScan( QList< US_SolveSim::DataSet* >&dsets,
@@ -245,7 +246,8 @@ DbgLv(1) << "ASC:  nalpha" << nalpha << kalpha << "nthr" << nthr;
       sv_nnls_b.clear();
       int    nscans      = dsets[ 0 ]->run_data.scanCount();
       int    npoints     = dsets[ 0 ]->run_data.pointCount();
-      int    nisols      = mrec.isolutes.size();
+      int          nisols      = mrec.isolutes.size();
+      QVector<int> active_seed;
       le_stattext->setText( tr( "Beginning Single-Thread Alpha Scan ..." ) );
 
       for ( int ja = 0; ja < nalpha; ja++ )
@@ -267,12 +269,12 @@ DbgLv(1) << "ASC:  nalpha" << nalpha << kalpha << "nthr" << nthr;
 
             v_vari             = sim_vals.variance;
             v_xnsq             = sim_vals.xnormsq;
+            active_seed        = solvesim->last_active();
          }
 
          else
-         {  // After 1st, regularize by modifying A matrix diagonal, then NNLS
-            apply_alpha( calpha, &sv_nnls_a, &sv_nnls_b,
-                         nscans, npoints, nisols, v_vari, v_xnsq );
+         { // After 1st, regularize by modifying A matrix diagonal, then NNLS (warm-started)
+            apply_alpha( calpha, &sv_nnls_a, &sv_nnls_b, nscans, npoints, nisols, v_vari, v_xnsq, &active_seed );
          }
 
          varias[ ja ]       = v_vari;
@@ -703,38 +705,88 @@ DbgLv(1) << "SCPJ:     new subm   tsk started" << nasubm;
    qApp->processEvents();
 }
 
-void US_RpScan::apply_alpha( const double alpha, QVector< double >* psv_nnls_a,
-      QVector< double >* psv_nnls_b, const int nscans, const int npoints,
-      const int nisols, double& variance, double& xnormsq )
+void US_RpScan::apply_alpha( const double     alpha,
+                             QVector<double>* psv_nnls_a,
+                             QVector<double>* psv_nnls_b,
+                             const int        nscans,
+                             const int        npoints,
+                             const int        nisols,
+                             double&          variance,
+                             double&          xnormsq,
+                             QVector<int>*    active_seed )
 {
-   int    ntotal   = nscans * npoints;
-   int    narows   = ntotal + nisols;
-   int    ncsols   = 0;
-          variance = 0.0;
-          xnormsq  = 0.0;
-   QVector< double > nnls_a = *psv_nnls_a;
-   QVector< double > nnls_b = *psv_nnls_b;
-   QVector< double > nnls_x;
-   QVector< double > simdat;
+   int ntotal = nscans * npoints;
+   int narows = ntotal + nisols;
+   int ncsols = 0;
+   variance   = 0.0;
+   xnormsq    = 0.0;
+   QVector<double> nnls_x;
+   QVector<double> simdat;
    nnls_x.fill( 0.0, nisols );
    simdat.fill( 0.0, ntotal );
-qDebug() << "AA: ns np ni na" << nscans << npoints << nisols << narows;
+   qDebug() << "AA: ns np ni na" << nscans << npoints << nisols << narows;
 
-   // Replace alpha in the diagonal of the lower square of A
-   int    dx       = ntotal;
-   int    dinc     = ntotal + nisols + 1;
-//qDebug() << "AA:  alf alfd" << alpha << alphad << "dx dinc" << dx << dinc;
-qDebug() << "AA:  alf" << alpha << "dx dinc" << dx << dinc;
-
-   for ( int cc = 0; cc < nisols; cc++ )
+   // Compute the X vector using NNLS (warm-started from previous alpha when provided)
+   US_Nnls::Options opts;
+   if ( active_seed != nullptr && !active_seed->isEmpty() )
    {
-      nnls_a[ dx ]    = alpha;
-      dx             += dinc;
+      opts.initial_active = active_seed->constData();
+      opts.initial_nsetp  = active_seed->size();
    }
+   if ( US_Nnls::preserves_inputs() )
+   { // Stream A and B read-only with virtual Tikhonov rows alpha * I
+      US_Nnls::solve_tikhonov( psv_nnls_a->constData(),
+                               narows,
+                               ntotal,
+                               nisols,
+                               psv_nnls_b->constData(),
+                               nnls_x.data(),
+                               alpha,
+                               nullptr,
+                               nullptr,
+                               nullptr,
+                               0,
+                               nullptr,
+                               opts );
+   }
+   else
+   { // External _BF_NNLS_ may mutate A and B: use local copies
+      int             dx     = ntotal;
+      int             dinc   = ntotal + nisols + 1;
+      QVector<double> nnls_a = *psv_nnls_a;
+      QVector<double> nnls_b = *psv_nnls_b;
 
-   // Compute the X vector using NNLS
-   US_Math2::nnls( nnls_a.data(), narows, narows, nisols,
-                   nnls_b.data(), nnls_x.data() );
+      for ( int cc = 0; cc < nisols; cc++ )
+      {
+         nnls_a[dx] = alpha;
+         dx += dinc;
+      }
+
+      US_Nnls::solve( nnls_a.data(),
+                      narows,
+                      narows,
+                      nisols,
+                      nnls_b.data(),
+                      nnls_x.data(),
+                      nullptr,
+                      nullptr,
+                      nullptr,
+                      nullptr,
+                      0,
+                      nullptr,
+                      opts );
+   }
+   if ( active_seed != nullptr )
+   {
+      active_seed->clear();
+      for ( int cc = 0; cc < nisols; cc++ )
+      {
+         if ( nnls_x[cc] > 0.0 )
+         {
+            active_seed->append( cc );
+         }
+      }
+   }
 
    // Construct the output solutes and the implied simulation and xnorm-sq
    for ( int cc = 0; cc < nisols; cc++ )

@@ -548,8 +548,13 @@ void US_MPI_Analysis::time_mc_iterations()
    }
 
    // Now do bulk of test to see if nearing allowed time
-   const QDateTime currTime        = QDateTime::currentDateTime();
-   const int       mins_so_far     = ( startTime.secsTo( currTime ) + 59 ) / 60;
+   const QDateTime currTime    = QDateTime::currentDateTime();
+   const qint64    secs_so_far = startTime.secsTo( currTime );
+   if ( secs_so_far <= 0 )
+   {
+      return; // Too little elapsed time (or clock stepped back) to estimate remaining MC iterations
+   }
+   const int       mins_so_far     = static_cast<int>( ( secs_so_far + 59 ) / 60 );
    const int       mins_left_allow = max_walltime - mins_so_far;
    int mc_iters_left   = ( mins_left_allow * mc_iteration ) / mins_so_far;
    mc_iters_left       = ( mc_iters_left / mgroup_count ) * mgroup_count;

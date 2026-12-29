@@ -11,6 +11,7 @@
 #include "us_license_t.h"
 #include "us_load_run_noise.h"
 #include "us_mwl_species_fit.h"
+#include "us_nnls.h"
 #include "us_settings.h"
 #include "us_util.h"
 
@@ -2001,6 +2002,8 @@ DbgLv(1) << "sfd: narows kscan inclsize" << narows << kscan << inclscns.size();
        synFitError[ccx].wavelenghts << (double) lambdas.at(ii);
    synFitError[ccx].xValues << synData.at(kdstart).xvalues.mid(krpad);
 
+   const bool nnls_preserves = US_Nnls::preserves_inputs();
+
    for ( int ii = 0; ii < kscan; ii++ )
    {  // Loop through non-excluded scans
       int js         = inclscns[ ii ];
@@ -2011,8 +2014,12 @@ DbgLv(1) << "sfd: sc" << ii << "js jr" << js << jr;
       QVector< QVector< QVector < double > > > orgSp_rpwl;
       for ( int jj = krpad; jj < kradp; jj++, jr++ )
       {  // Loop through radius values
-         int trx        = trpxs + lmbxs;
-         nnls_a         = sv_nnls_a;
+         int trx = trpxs + lmbxs;
+         if ( !nnls_preserves )
+         {
+            nnls_a = sv_nnls_a;
+         }
+         double* a_ptr = nnls_preserves ? sv_nnls_a.data() : nnls_a.data();
 
          for ( int kk = 0; kk < klambda; kk++, trx++ )
          {  // Store scan,radius reading for each wavelength in channel
@@ -2033,14 +2040,17 @@ DbgLv(1) << "sfd: sc" << ii << "js jr" << js << jr;
          }
 DbgLv(1) << "sfd: NNLS b:" << nnls_b[0] << nnls_b[klambda-1];
 
-         QVector< double > sv_nnls_b = nnls_b;
+QVector<double> sv_nnls_b;
+if ( !nnls_preserves )
+{
+   sv_nnls_b = nnls_b;
+}
          double rnorm;
 
          // Fit using NNLS to compute X value for each species
-         US_Math2::nnls( nnls_a.data(), narows, narows, nspecies,
-                         nnls_b.data(), nnls_x.data(), &rnorm );
-DbgLv(1) << "sfd:  NNLS  ii jj kl" << ii << jj << klambda
- << " x:" << nnls_x[0] << nnls_x[nspecies-1];
+         US_Nnls::solve( a_ptr, narows, narows, nspecies, nnls_b.data(), nnls_x.data(), &rnorm );
+         const double* b_ref = nnls_preserves ? nnls_b.constData() : sv_nnls_b.constData();
+         DbgLv( 1 ) << "sfd:  NNLS  ii jj kl" << ii << jj << klambda << " x:" << nnls_x[0] << nnls_x[nspecies - 1];
 
          // Set scan,radius value in each species data set
          kd             = kdstart;
@@ -2056,7 +2066,7 @@ DbgLv(1) << "sfd:  NNLS  ii jj kl" << ii << jj << klambda
          for (int kk = 0; kk < klambda; kk++){
              double ax_sum = 0;
              QVector< double > orgSp;
-             orgSp << sv_nnls_b.at(kk);
+             orgSp << b_ref[kk];
              for (int mm = 0; mm < nspecies; mm++){
                  int ndx_a = cntr + mm * narows;
                  double ax = sv_nnls_a.at(ndx_a) * nnls_x.at(mm);

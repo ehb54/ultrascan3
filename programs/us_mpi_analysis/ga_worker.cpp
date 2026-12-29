@@ -1,6 +1,7 @@
 #include "us_math2.h"
 #include "us_mpi_analysis.h"
 #include "us_mpi_memlimit.h"
+#include "us_nnls.h"
 
 QDateTime elapsed = QDateTime::currentDateTime();
 #define ELAPSEDNOW (elapsed.msecsTo(QDateTime::currentDateTime()))
@@ -1255,13 +1256,18 @@ double US_MPI_Analysis::update_fitness( int index, US_Vector& v )
          }
       }
 
-      // Put A and B in work vectors since NNLS corrupts them
-      w_nnls_a = nnls_a;
-      w_nnls_b = nnls_b;
+      if ( US_Nnls::preserves_inputs() )
+      { // Built-in Lazy-QR NNLS leaves A and B unmodified
+         US_Nnls::solve( nnls_a.data(), ntotal, ntotal, nsols, nnls_b.data(), nnls_x.data() );
+      }
+      else
+      { // Put A and B in work vectors since external _BF_NNLS_ may corrupt them
+         w_nnls_a = nnls_a;
+         w_nnls_b = nnls_b;
 
-      // Re-do NNLS to get X concentrations using replaced A
-      US_Math2::nnls( w_nnls_a.data(), ntotal, ntotal, nsols,
-                      w_nnls_b.data(), nnls_x.data() );
+         // Re-do NNLS to get X concentrations using replaced A
+         US_Nnls::solve( w_nnls_a.data(), ntotal, ntotal, nsols, w_nnls_b.data(), nnls_x.data() );
+      }
 
       kk     = index * ntotal;
       jj     = 0;

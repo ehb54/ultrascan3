@@ -88,8 +88,14 @@ class US_RpScan : public US_WidgetsDialog
       void mouse      ( const QPointF& );
       void process_job( WorkerThreadPc* );
       void apply_alpha( const double,
-                        QVector< double >*, QVector< double >*,
-                        const int, const int, const int, double&, double& );
+                        QVector<double>*,
+                        QVector<double>*,
+                        const int,
+                        const int,
+                        const int,
+                        double&,
+                        double&,
+                        QVector<int>* = nullptr );
 
       void help       ( void )
       { showHelp.show_help( "manual/pcsa/pcsa_rpscan.html" ); };

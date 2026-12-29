@@ -535,7 +535,7 @@ class US_MPI_Analysis : public QObject
         // Worker
         void     _2dsa_worker      ( void );
 
-        void     calc_residuals     ( int, int, SIMULATION& );
+        void                   calc_residuals( int, int, SIMULATION&, QVector<int>* = nullptr );
         void                   seed_deme_random( void );
         void                   calc_fitness_residuals( int, int, SIMULATION& );
         void                   debug_residuals( int, int, SIMULATION&, QVector<US_Solute>& );
@@ -625,8 +625,15 @@ class US_MPI_Analysis : public QObject
                                                  QVector< US_ModelRecord >& );
         void                   clean_mrecs( QVector<US_ModelRecord>& ) const;
         double  alpha_scan          ( void );
-        void apply_alpha( const double, QVector<double>*, QVector<double>*, const int, const int, const int, double&, double& )
-           const;
+        void                   apply_alpha( const double,
+                                            QVector<double>*,
+                                            QVector<double>*,
+                                            const int,
+                                            const int,
+                                            const int,
+                                            double&,
+                                            double&,
+                                            QVector<int>* = nullptr ) const;
         QString shorter_filename    ( const QString );
 
 

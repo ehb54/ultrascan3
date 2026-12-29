@@ -2,6 +2,7 @@
 #include "us_constants.h"
 #include "us_math2.h"
 #include "us_mpi_analysis.h"
+#include "us_nnls.h"
 #include "us_simparms.h"
 #include "us_sleep.h"
 #include "us_util.h"
@@ -1579,7 +1580,8 @@ double US_MPI_Analysis::alpha_scan()
    mrec          = mrecs[ 0 ];
    const int nscans  = data_sets[current_dataset]->run_data.scanCount();
    const int npoints = data_sets[current_dataset]->run_data.pointCount();
-   const int nisols  = mrec.isolutes.size();
+   const int    nisols  = mrec.isolutes.size();
+   QVector<int> active_seed;
 
    for ( int ja = 0; ja < nalpha; ja++ )
    {  // Loop to evaluate each alpha in the specified range
@@ -1598,12 +1600,12 @@ double US_MPI_Analysis::alpha_scan()
 
          v_vari             = sim_vals.variance;
          v_xnsq             = sim_vals.xnormsq;
+         active_seed        = solvesim->last_active();
       }
 
       else
-      {  // After 1st, regularize by modifying A matrix diagonal, then NNLS
-         apply_alpha( calpha, &sv_nnls_a, &sv_nnls_b,
-                      nscans, npoints, nisols, v_vari, v_xnsq );
+      { // After 1st, regularize by modifying A matrix diagonal, then NNLS (warm-started)
+         apply_alpha( calpha, &sv_nnls_a, &sv_nnls_b, nscans, npoints, nisols, v_vari, v_xnsq, &active_seed );
       }
 
       varias[ ja ]       = v_vari;
@@ -1703,33 +1705,80 @@ void US_MPI_Analysis::apply_alpha( const double     alpha_val,
                                    const int        npoints,
                                    const int        nisols,
                                    double&          variance,
-                                   double&          xnormsq ) const
+                                   double&          xnormsq,
+                                   QVector<int>*    active_seed ) const
 {
-   const int ntotal         = is_global_fit ? total_points : ( nscans * npoints );
-   const int narows         = ntotal + nisols;
-   int ncsols   = 0;
-       variance = 0.0;
-       xnormsq  = 0.0;
-   QVector< double > nnls_a = *psv_nnls_a;
-   QVector< double > nnls_b = *psv_nnls_b;
-   QVector< double > nnls_x;
-   QVector< double > simdat;
+   const int ntotal = is_global_fit ? total_points : ( nscans * npoints );
+   const int narows = ntotal + nisols;
+   int       ncsols = 0;
+   variance         = 0.0;
+   xnormsq          = 0.0;
+   QVector<double> nnls_x;
+   QVector<double> simdat;
    nnls_x.fill( 0.0, nisols );
    simdat.fill( 0.0, ntotal );
 
-   // Replace alpha in the diagonal of the lower square of A
-   int dx       = ntotal;
-   const int dinc     = ntotal + nisols + 1;
-
-   for ( int cc = 0; cc < nisols; cc++ )
+   // Compute the X vector using NNLS (warm-started from previous alpha when provided)
+   US_Nnls::Options opts;
+   if ( active_seed != nullptr && !active_seed->isEmpty() )
    {
-      nnls_a[dx] = alpha_val;
-      dx          += dinc;
+      opts.initial_active = active_seed->constData();
+      opts.initial_nsetp  = active_seed->size();
    }
+   if ( US_Nnls::preserves_inputs() )
+   { // Stream A and B read-only with virtual Tikhonov rows alpha_val * I
+      US_Nnls::solve_tikhonov( psv_nnls_a->constData(),
+                               narows,
+                               ntotal,
+                               nisols,
+                               psv_nnls_b->constData(),
+                               nnls_x.data(),
+                               alpha_val,
+                               nullptr,
+                               nullptr,
+                               nullptr,
+                               0,
+                               nullptr,
+                               opts );
+   }
+   else
+   { // External _BF_NNLS_ may mutate A and B: use local copies
+      int             dx     = ntotal;
+      const int       dinc   = ntotal + nisols + 1;
+      QVector<double> nnls_a = *psv_nnls_a;
+      QVector<double> nnls_b = *psv_nnls_b;
 
-   // Compute the X vector using NNLS
-   US_Math2::nnls( nnls_a.data(), narows, narows, nisols,
-                   nnls_b.data(), nnls_x.data() );
+      for ( int cc = 0; cc < nisols; cc++ )
+      {
+         nnls_a[dx] = alpha_val;
+         dx += dinc;
+      }
+
+      US_Nnls::solve( nnls_a.data(),
+                      narows,
+                      narows,
+                      nisols,
+                      nnls_b.data(),
+                      nnls_x.data(),
+                      nullptr,
+                      nullptr,
+                      nullptr,
+                      nullptr,
+                      0,
+                      nullptr,
+                      opts );
+   }
+   if ( active_seed != nullptr )
+   {
+      active_seed->clear();
+      for ( int cc = 0; cc < nisols; cc++ )
+      {
+         if ( nnls_x[cc] > 0.0 )
+         {
+            active_seed->append( cc );
+         }
+      }
+   }
 
    // Construct the output solutes and the implied simulation and xnorm-sq
    for ( int cc = 0; cc < nisols; cc++ )

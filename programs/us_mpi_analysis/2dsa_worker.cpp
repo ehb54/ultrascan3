@@ -4,6 +4,38 @@
 #include "us_astfem_rsa.h"
 #include "us_simparms.h"
 
+namespace
+{
+inline void fnv1a_mix( quint64& h, const void* data, size_t nbytes )
+{
+   const auto* p = static_cast<const unsigned char*>( data );
+   for ( size_t i = 0; i < nbytes; i++ )
+   {
+      h ^= static_cast<quint64>( p[i] );
+      h *= 1099511628211ull;
+   }
+}
+
+quint64 subgrid_seed_key( int offset, int dataset_count, double meniscus, double bottom, const QVector<US_Solute>& solutes )
+{
+   quint64 h = 14695981039346656037ull;
+   fnv1a_mix( h, &offset, sizeof( offset ) );
+   fnv1a_mix( h, &dataset_count, sizeof( dataset_count ) );
+   fnv1a_mix( h, &meniscus, sizeof( meniscus ) );
+   fnv1a_mix( h, &bottom, sizeof( bottom ) );
+   const int n = solutes.size();
+   fnv1a_mix( h, &n, sizeof( n ) );
+   for ( int i = 0; i < n; i++ )
+   {
+      fnv1a_mix( h, &solutes[i].s, sizeof( solutes[i].s ) );
+      fnv1a_mix( h, &solutes[i].k, sizeof( solutes[i].k ) );
+      fnv1a_mix( h, &solutes[i].d, sizeof( solutes[i].d ) );
+      fnv1a_mix( h, &solutes[i].v, sizeof( solutes[i].v ) );
+   }
+   return h;
+}
+} // namespace
+
 void US_MPI_Analysis::_2dsa_worker( void )
 {
    bool repeat_loop = true;
@@ -13,6 +45,11 @@ void US_MPI_Analysis::_2dsa_worker( void )
    // Use 4 here because the master will be reading 4 with the
    // same instruction when reading ::READY or ::RESULTS.
    int         x[4] = { 0, 0, 0, 0 };
+
+   // Bounded per-subgrid active-set warm-start cache keyed by a fingerprint of
+   // (offset, dataset_count, meniscus_value, bottom_value, solutes).
+   static constexpr int         kMaxWarmSeeds = 64;
+   QHash<quint64, QVector<int>> warm_seeds;
 
    while ( repeat_loop )
    {
@@ -74,7 +111,17 @@ void US_MPI_Analysis::_2dsa_worker( void )
                           << wsim_values.solutes[nn].k;
             }
 
-            calc_residuals( offset, dataset_count, wsim_values );
+            const quint64 seed_key = subgrid_seed_key( offset, dataset_count, meniscus_value, bottom_value, wsim_values.solutes );
+            QVector<int>  seed     = warm_seeds.value( seed_key );
+            calc_residuals( offset, dataset_count, wsim_values, &seed );
+            if ( !seed.isEmpty() )
+            {
+               if ( warm_seeds.size() >= kMaxWarmSeeds && !warm_seeds.contains( seed_key ) )
+               {
+                  warm_seeds.clear();
+               }
+               warm_seeds.insert( seed_key, seed );
+            }
 
             // Tell master we are sending back results
             int size[4] = { (int) wsim_values.solutes.size(),

@@ -394,14 +394,18 @@ qint64 US_MPI_MemLimit::allowed_capacity( qint64 wanted, qint64 job_limit, qint6
 //  simulations and 0.28 the rest;  in float precision ("SimFloatNNLS",
 //  "SimFloat") the first two take half the bytes.  A band-forming fit (with
 //  thresholds) keeps its simulations in double also with "SimFloat", so
-//  for it the estimate with float_sims is low by half the simulations.
+//  for it the estimate with float_sims is low by half the simulations.  The
+//  lazy-QR NNLS (US_Nnls::solve) keeps Q_P scratch (r, v, and active Q chunks
+//  capped at 32 columns) in double.
 qint64 US_MPI_MemLimit::solve_bytes( qint64 readings, qint64 solutes, int noise_terms, bool float_sims, bool float_nnls )
 {
    const double fixed_mb = 17.20;
    const double factor   = 0.28 + ( float_nnls ? 0.5 : 1.0 ) + ( float_sims ? 0.5 : 1.0 );
    const qint64 columns  = qMax( (qint64) 0, solutes ) + 4 + qMax( 0, noise_terms );
    const double data     = (double) qMax( (qint64) 0, readings ) * (double) columns * sizeof( double );
-   return (qint64) ( fixed_mb * MB + factor * data );
+   const double qr_scratch =
+      ( readings > 0 && solutes > 0 ) ? (double) readings * (double) ( qMin( solutes, (qint64) 32 ) + 2 ) * sizeof( double ) : 0.0;
+   return (qint64) ( fixed_mb * MB + factor * data + qr_scratch );
 }
 
 // Bytes the cache may hold while the job's own use peaks at job_peak

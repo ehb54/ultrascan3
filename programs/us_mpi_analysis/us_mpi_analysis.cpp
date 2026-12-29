@@ -2216,9 +2216,7 @@ void US_MPI_Analysis::dset_matrices( int dsx, int* nsolutesP,
 }
 
 // Calculate residuals (FE Modeling and NNLS)
-void US_MPI_Analysis::calc_residuals( int         offset,
-                                      int         dataset_count,
-                                      SIMULATION& simu_values )
+void US_MPI_Analysis::calc_residuals( int offset, int dataset_count, SIMULATION& simu_values, QVector<int>* active_seed )
 {
    count_calc_residuals++;
 
@@ -2241,7 +2239,15 @@ void US_MPI_Analysis::calc_residuals( int         offset,
 
    US_SolveSim solvesim( data_sets, my_rank, false );
    solvesim.set_sim_cache( solver_cache() );
+   if ( active_seed != nullptr && !active_seed->isEmpty() )
+   {
+      solvesim.set_initial_active( *active_seed );
+   }
    solvesim.calc_residuals( offset, dataset_count, simu_values );
+   if ( active_seed != nullptr )
+   {
+      *active_seed = solvesim.last_active();
+   }
 
    simu_values.dbg_level = dbglvsv;
 
