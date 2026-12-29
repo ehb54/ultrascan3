@@ -364,8 +364,10 @@ void US_Hydrodyn_Saxs::run_guinier_Rt()
       "\"Delta_e(p-s)\","
       "\"q min\","
       "\"q max\","
-      "\"q*Rc min\","
-      "\"q*Rc max\","
+      "\"q^2 min\","
+      "\"q^2 max\","
+      "\"q*Rt min\","
+      "\"q*Rt max\","
       "\"starting point\","
       "\"ending point\","
       "\"points used\","
@@ -602,6 +604,8 @@ void US_Hydrodyn_Saxs::run_guinier_cs()
       "\"Delta_e(p-s)\","
       "\"q min\","
       "\"q max\","
+      "\"q^2 min\","
+      "\"q^2 max\","
       "\"q*Rc min\","
       "\"q*Rc max\","
       "\"starting point\","
@@ -732,6 +736,8 @@ void US_Hydrodyn_Saxs::run_guinier_analysis()
       "\"Delta_e(p-s)\","
       "\"q min\","
       "\"q max\","
+      "\"q^2 min\","
+      "\"q^2 max\","
       "\"q*Rg min\","
       "\"q*Rg max\","
       "\"starting point\","
@@ -748,7 +754,7 @@ void US_Hydrodyn_Saxs::run_guinier_analysis()
       "\"SD weighting\","
       "\"Vc[T]\","
       "\"Qr[T]\","
-      "\"MW[RT])\","
+      "\"MW[RT]\","
       "\"Vc[T] notes\","
       ;
    
@@ -1400,9 +1406,10 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
          QString messagest;
          QString notest;
          QString warningt;
+         bool mwt_ok = false;
 
          if ( !istarq && !ihashq ) {
-            if ( US_Saxs_Util::mwt( 
+            mwt_ok = US_Saxs_Util::mwt(
                                    plotted_q[ i ],
                                    plotted_I[ i ],
                                    Rg,
@@ -1422,7 +1429,8 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                                    messagest,
                                    notest,
                                    warningt
-                                    ) )
+                                    );
+            if ( mwt_ok )
             {
                report += QString(" Vc[T] %1 Qr[T] %2 MW[RT] %3 ")
                   .arg(QString::number(Vct, 'e', 1))
@@ -1444,10 +1452,11 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
          double mwc_sd;
          QString messagesc;
          QString notesc;
+         bool mwc_ok = false;
 
          if ( started_in_expert_mode && !istarq && !ihashq )
          {
-            if (
+            mwc_ok =
                 ((US_Hydrodyn *)us_hydrodyn)->saxs_util->mwc( 
                                                              plotted_q[ i ],
                                                              plotted_I[ i ],
@@ -1464,7 +1473,8 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                                                              mwc_sd,
                                                              messagesc,
                                                              notesc
-                                                              ) )
+                                                              );
+            if ( mwc_ok )
             {
                report += QString(" Vc[%1,C] %2 Qr[C] %3 MW[C] %4 ")
                   .arg(QString::number(qm, 'f', 3))
@@ -1530,9 +1540,13 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                     "%6,"
                     "%7,"
                     "%8,"
+                    "%9,"
+                    "%10,"
                     )
             .arg( smin )
             .arg( smax )
+            .arg( smin * smin )
+            .arg( smax * smax )
             .arg( sRgmin )
             .arg( sRgmax )
             .arg( beststart + 1 )
@@ -1575,20 +1589,8 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
          }
 
          if ( !istarq && !ihashq ) {
-            csvlog += 
-               QString( 
-                       "%1,"
-                       "%2,"
-                       "%3,"
-                       "%4,"
-                        )
-               .arg( Vct )
-               .arg( Qrt )
-               .arg( mwt )
-               .arg( notest )
-               ;
-
-            if ( started_in_expert_mode )
+            // not computed: no values, the reason in the notes
+            if ( mwt_ok )
             {
                csvlog += 
                   QString( 
@@ -1597,11 +1599,34 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                           "%3,"
                           "%4,"
                            )
-                  .arg( Vcc )
-                  .arg( Qrc )
-                  .arg( mwc )
-                  .arg( notesc )
+                  .arg( Vct )
+                  .arg( Qrt )
+                  .arg( mwt )
+                  .arg( notest )
                   ;
+            } else {
+               csvlog += QString( ",,,\"%1\"," ).arg( QString( messagest + " " + notest ).trimmed() );
+            }
+
+            if ( started_in_expert_mode )
+            {
+               if ( mwc_ok )
+               {
+                  csvlog +=
+                     QString(
+                             "%1,"
+                             "%2,"
+                             "%3,"
+                             "%4,"
+                              )
+                     .arg( Vcc )
+                     .arg( Qrc )
+                     .arg( mwc )
+                     .arg( notesc )
+                     ;
+               } else {
+                  csvlog += QString( ",,,\"%1\"," ).arg( QString( messagesc + " " + notesc ).trimmed() );
+               }
             }
          }
 
@@ -2230,9 +2255,13 @@ bool US_Hydrodyn_Saxs::cs_guinier_analysis( unsigned int i, QString &csvlog )
                     "%6,"
                     "%7,"
                     "%8,"
+                    "%9,"
+                    "%10,"
                     )
             .arg( smin )
             .arg( smax )
+            .arg( smin * smin )
+            .arg( smax * smax )
             .arg( sRgmin )
             .arg( sRgmax )
             .arg( beststart + 1 )
@@ -2903,9 +2932,13 @@ bool US_Hydrodyn_Saxs::Rt_guinier_analysis( unsigned int i, QString &csvlog )
                     "%6,"
                     "%7,"
                     "%8,"
+                    "%9,"
+                    "%10,"
                     )
             .arg( smin )
             .arg( smax )
+            .arg( smin * smin )
+            .arg( smax * smax )
             .arg( sRgmin )
             .arg( sRgmax )
             .arg( beststart + 1 )
