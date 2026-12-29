@@ -1,6 +1,6 @@
 //! \file test_us_model_simulation.cpp
 // US_ModelSimulation against the code it replaced in FEMatch, autoflow analysis
-// and the GMP reporter, kept here word for word as it was at 94e74d4f3.
+// and the GMP reporter, from 94e74d4f3, except for the corrected first ramp.
 #include "qt_test_base.h"
 #include "us_astfem_math.h"
 #include "us_astfem_rsa.h"
@@ -42,6 +42,15 @@ namespace
    if ( dbg_level >= a )                                                                                                           \
    qDebug()
 #endif
+
+// makeEdited subtracts 150 full-speed seconds from the integral, so a
+// linear ramp (mean squared speed 1/3 of target squared) lasts 225 s.
+// randomSetup can move the first step time 100 s later, adding 150 s.
+int expectedRampRate( const US_SimulationParameters::SpeedProfile& step, const US_DataIO::EditedData& data )
+{
+   const int duration = step.time_first == data.scanData.first().seconds ? 225 : 375;
+   return qRound( double( step.rotorspeed ) / duration );
+}
 
 // The members and locals the old set-up code uses, with the programs' names
 struct FrozenSetup
@@ -177,17 +186,7 @@ struct FrozenFeMatchSetup : FrozenSetup
             DbgLv( 1 ) << "SimMdl: timestate file does not exist";
             if ( !simparams.sim )
             { // Compute acceleration rate for non-astfem_sim data
-               const double tfac  = ( 4.0 / 3.0 );
-               double       t2    = simparams.speed_step[0].time_first;
-               double       w2t   = simparams.speed_step[0].w2t_first;
-               double       om1t  = simparams.speed_step[0].rotorspeed * M_PI / 30.0;
-               double       w2    = sq( om1t );
-               double       t1    = tfac * ( t2 - ( w2t / w2 ) );
-               int          t_acc = (int) qRound( t1 );
-               double       rate  = (double) ( simparams.speed_step[0].rotorspeed ) / (double) t_acc;
-               DbgLv( 1 ) << "SimMdl:  accel-calc:  t1 t2 w2t t_acc speed rate" << t1 << t2 << w2t << t_acc
-                          << simparams.speed_step[0].rotorspeed << rate;
-               simparams.speed_step[0].acceleration = (int) qRound( rate );
+               simparams.speed_step[0].acceleration = expectedRampRate( simparams.speed_step[0], *edata );
             }
          }
          QStringList check_results = US_AstfemMath::check_acceleration( simparams.speed_step, edata->scanData );
@@ -309,17 +308,7 @@ struct FrozenAutoflowSetup : FrozenSetup
             qDebug() << "SimMdl: timestate file does not exist";
             if ( !simparams.sim )
             { // Compute acceleration rate for non-astfem_sim data
-               const double tfac  = ( 4.0 / 3.0 );
-               double       t2    = simparams.speed_step[0].time_first;
-               double       w2t   = simparams.speed_step[0].w2t_first;
-               double       om1t  = simparams.speed_step[0].rotorspeed * M_PI / 30.0;
-               double       w2    = sq( om1t );
-               double       t1    = tfac * ( t2 - ( w2t / w2 ) );
-               int          t_acc = (int) qRound( t1 );
-               double       rate  = (double) ( simparams.speed_step[0].rotorspeed ) / (double) t_acc;
-               qDebug() << "SimMdl:  accel-calc:  t1 t2 w2t t_acc speed rate" << t1 << t2 << w2t << t_acc
-                        << simparams.speed_step[0].rotorspeed << rate;
-               simparams.speed_step[0].acceleration = (int) qRound( rate );
+               simparams.speed_step[0].acceleration = expectedRampRate( simparams.speed_step[0], *edata );
             }
          }
          QStringList check_results = US_AstfemMath::check_acceleration( simparams.speed_step, edata->scanData );
@@ -445,17 +434,7 @@ struct FrozenReporterSetup : FrozenSetup
             qDebug() << "SimMdl: timestate file does not exist";
             if ( !simparams.sim )
             { // Compute acceleration rate for non-astfem_sim data
-               const double tfac  = ( 4.0 / 3.0 );
-               double       t2    = simparams.speed_step[0].time_first;
-               double       w2t   = simparams.speed_step[0].w2t_first;
-               double       om1t  = simparams.speed_step[0].rotorspeed * M_PI / 30.0;
-               double       w2    = sq( om1t );
-               double       t1    = tfac * ( t2 - ( w2t / w2 ) );
-               int          t_acc = (int) qRound( t1 );
-               double       rate  = (double) ( simparams.speed_step[0].rotorspeed ) / (double) t_acc;
-               qDebug() << "SimMdl:  accel-calc:  t1 t2 w2t t_acc speed rate" << t1 << t2 << w2t << t_acc
-                        << simparams.speed_step[0].rotorspeed << rate;
-               simparams.speed_step[0].acceleration = (int) qRound( rate );
+               simparams.speed_step[0].acceleration = expectedRampRate( simparams.speed_step[0], *edata );
             }
          }
          QStringList check_results = US_AstfemMath::check_acceleration( simparams.speed_step, edata->scanData );
@@ -864,7 +843,7 @@ class TestUSModelSimulation : public QtTestBase
 };
 
 // The parameters, the simulated data's time grid, the acceleration check and
-// the time state files are as each program's old code left them.
+// the time state files are as before except for the corrected ramp rate.
 TEST_F( TestUSModelSimulation, PrepareMatchesTheThreeOldCopies )
 {
    QTemporaryDir root;
@@ -1430,4 +1409,73 @@ TEST_F( TestUSModelSimulation, RefusedCoSedimentingSolverIsDeletedSafely )
    US_Buffer          buffer;
    US_ModelSimulation sim;
    EXPECT_TRUE( sim.simulate( model, simparams, data2, buffer, 0 ) );
+}
+
+TEST_F( TestUSModelSimulation, LinearRampSimulationWithoutTimeState )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937           rng( 11 );
+   auto                   edata = makeEdited( rng, false );
+   QMap<QString, QString> adv{ { "simpoints", "100" }, { "gridtype", "Moving" }, { "bandvolume", "0.015" } };
+   for ( int rpm : { 30000, 48000 } )
+   {
+      // A 120 s ramp contributes 40 s at full speed squared. Each scan therefore loses 80 s.
+      for ( auto& scan : edata.scanData )
+      {
+         scan.rpm     = rpm;
+         scan.omega2t = sq( rpm * M_PI / 30.0 ) * ( scan.seconds - 80.0 );
+      }
+      for ( double sigma : { 0.0, 0.01 } )
+      {
+         SCOPED_TRACE( ::testing::Message() << "rpm=" << rpm << " sigma=" << sigma );
+         US_Model model            = manyComponents( 3 );
+         model.components[0].sigma = sigma;
+         US_SimulationParameters params;
+         US_DataIO::RawData      data;
+         US_ModelSimulation::prepare( nullptr, -1, edata, model, adv, false, {}, root.path() + "/missing.tmst", params, data );
+         ASSERT_FALSE( params.speed_step.isEmpty() );
+         const int rate = params.speed_step.first().acceleration;
+         EXPECT_EQ( rpm / 120, rate );
+         US_ModelSimulation sim;
+         US_Buffer          buffer;
+         ASSERT_TRUE( sim.simulate( model, params, data, buffer, 0 ) );
+         double peak = 0.0;
+         for ( const auto& scan : data.scanData )
+         {
+            for ( double signal : scan.rvalues )
+            {
+               ASSERT_TRUE( std::isfinite( signal ) );
+               peak = qMax( peak, signal );
+            }
+         }
+         EXPECT_GT( peak, 0.0 );
+      }
+   }
+}
+
+TEST_F( TestUSModelSimulation, InvalidRampWarnsAndPreservesTheSuppliedRate )
+{
+   QTemporaryDir root;
+   US_Settings::set_workBaseDir( root.path() );
+   std::mt19937                                   rng( 37 );
+   auto                                           edata = makeEdited( rng, false );
+   QMap<QString, QString>                         adv{ { "simpoints", "50" }, { "gridtype", "Moving" } };
+   QVector<US_SimulationParameters::SpeedProfile> steps;
+   US_SimulationParameters::computeSpeedSteps( &edata.scanData, steps );
+   auto& first        = steps.first();
+   first.acceleration = 321;
+   for ( double loss : { 0.0, 0.25, -1.0 } )
+   {
+      first.w2t_first = sq( first.rotorspeed * M_PI / 30.0 ) * ( first.time_first - loss );
+      US_SimulationParameters params;
+      US_DataIO::RawData      data;
+      const auto              warning = US_ModelSimulation::prepare(
+         nullptr, -1, edata, manyComponents( 1 ), adv, true, steps, root.path() + "/missing.tmst", params, data );
+      ASSERT_EQ( 2, warning.size() );
+      EXPECT_EQ( "Cannot estimate rotor acceleration", warning.first() );
+      EXPECT_EQ( 321, params.speed_step.first().acceleration );
+      EXPECT_EQ( -1, US_AstfemMath::writetimestate( root.path() + "/invalid.tmst", params, data ) );
+      EXPECT_FALSE( QFileInfo::exists( root.path() + "/invalid.tmst" ) );
+   }
 }

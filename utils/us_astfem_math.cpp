@@ -6,6 +6,7 @@
 
 #include <QDir>
 #include <QTemporaryDir>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -108,6 +109,33 @@ int US_AstfemMath::writetimestate( const QString&           tmst_fpath,
    int nspeed           = simparams.speed_step.size();
 //DbgLv(1) << "AMATH:wrts::writetimestate : tmst_fpath=" << tmst_fpath;
 
+   if ( nspeed == 0 || sim_data.scanData.isEmpty() )
+   {
+      return -1;
+   }
+
+   // Validate before opening the output file so a bad estimate cannot truncate it.
+   const auto& first = simparams.speed_step.first();
+   double      rate  = 0.0;
+   int         t_acc = 0;
+   if ( simparams.sim )
+   {
+      rate = first.acceleration;
+      if ( rate <= 0.0 || first.rotorspeed <= 0 )
+      {
+         return -1;
+      }
+      t_acc = qCeil( first.rotorspeed / rate );
+   }
+   else
+   {
+      t_acc = first_acceleration( first, rate );
+      if ( t_acc == 0 )
+      {
+         return -1;
+      }
+   }
+
    if ( timestate.open_write_data( tmst_fpath, 1.0, 0.0 ) != 0 )
    { // Return an error when the time-state file cannot be opened.
       DbgLv( 0 ) << "US_AstfemMath::writetimestate: could not open time state "
@@ -139,8 +167,6 @@ if ( dbg_level > 0 )
    int    step_nbr      = 0;
    double temperature   = sim_data.scanData[ 0 ].temperature;
    int nscans           = sim_data.scanData.size(); // Used for number of scans
-   int t_acc            = 1; // Used for time when accelerated up to the specified rotor speed
-   double rate          = 1.0;
    double speed         = 1000.0;
    double ss_reso       = US_Settings::speedResolution();
    US_SimulationParameters::SpeedProfile* sp;
@@ -157,28 +183,6 @@ DbgLv(1) << "AMATH:wrts:scantimes" << scantimes[ii] << sim_data.scanData[ii].ome
  << ii << sim_data.scanData[ii].rpm;
    }
 //DbgLv(1) << " writetimestate : no of scans" << nscans;
-
-   if ( simparams.sim == false )
-   {  // Handle 1st acceleration zone for real data (compute acceleration rate)
-      // If debug_text so directs, change set_speed_low_accel
-      QString dbgval   = US_Settings::debug_value( "SetSpeedLowAcc" );
-      double low_accel = dbgval.isEmpty() ? DSS_LO_ACC : dbgval.toDouble();
-
-      // Get the 1st acceleration zone's rate and end-time
-      low_acceleration( simparams.speed_step, low_accel, rate );
-      t_acc       = (int)qRound( (double)( simparams.speed_step[ 0 ].rotorspeed )
-                                           / rate );
-DbgLv(0)<< "AMATH:wrts: computed rate:" << rate;
-   }
-   else
-   {  // Handle 1st acceleration zone for simulation (astfem_sim) data
-      sp         = &simparams.speed_step[ 0 ];
-      // Use specified acceleration rate
-      t_acc      = (int)qCeil( (double)sp->rotorspeed
-                              / (double)sp->acceleration );
-      rate       = (double)sp->acceleration;
-DbgLv(0)<< "AMATH:wrts: rate is given by user : t_acc from timestate" << t_acc << rate;
-   }
 
    int d1     = 0;
    int itime  = 0;
@@ -309,61 +313,47 @@ if((scan_nbr>0)||(ii<(d1+2))||((ii>(tacc-2))&&(ii<(tacc+2)))||((ii+3)>d2))
    return timestate.time_count();
 }
 
-// Determine if first time step's acceleration is too low
-bool US_AstfemMath::low_acceleration(
-      const QVector< US_SimulationParameters::SpeedProfile >& speedsteps,
-      const double min_accel, double& rate )
+namespace
 {
-   int dbg_level     = US_Settings::us_debug();
-   const double tfac = ( 3.0 / 2.0 );
-   double t2         = speedsteps[ 0 ].time_first;
-   double w2t        = speedsteps[ 0 ].w2t_first;
-   double om1t       = speedsteps[ 0 ].rotorspeed * M_PI / 30.0;
-   double w2         = sq( om1t ); 
-   double t1w        = w2t / w2;
-
-   // =====================================================================
-   // For the first speed step, we compute "t1", the end of the initial
-   // acceleration zone, using
-   //   "t2"   , the time in seconds for the first scan;
-   //   "w2t"  , the omega^2_t integral for the first scan time;
-   //   "w2"   , the omega^2 value for the constant zone speed;
-   //   "tfac" , a factor (==(3/2)==1.5) derived from the following.
-   //   "acc"  , the acceleration rate in radians/s^2
-   //   "rpm"  , the target/set speed in rpm
-   // The acceleration zone begins at t0=0.0.
-   // It ends at time "t1".
-   // The time between t1 and t2 is at constant speed.
-   // The time between 0 and t1 is at changing speeds averaging (rpm/2).
-   // For I1 and I2, the omega^2t integrals at t1 and t2,
-   //                    ( I2 - I1 ) = ( t2 - t1 ) * w2       (equ.1)
-   //                             I1 = acc^2 * t1^3 / 3       (equ.2)
-   //                            rpm = acc * t1 * 30 / PI
-   //                             I1 = ( rpm * PI / 30 )^2 * t1 / 3
-   //                             w2 = ( rpm * PI / 30 )^2
-   //                             I1 = ( w2 / 3 ) * t1
-   //                             I2 = w2t
-   // Substituting into equ.1, we get:
-   //  ( w2t - ( ( w2 / 3 ) * t1 ) ) = ( t2 - t1 ) * w2
-   //  t1 * ( w2 - ( w2 / 3 ) )      = t2 * w2 - w2t
-   //  t1 * ( 2 / 3 ) * w2           = t2 * w2 - w2t
-   //                            t1  = ( 3 / 2 ) * ( t2 - ( w2t / w2 ) )
-   // =====================================================================
-
-   double t1      = tfac * ( t2 - t1w );
-DbgLv(0) << "AMATH:loac: om1t w2 w2t" << om1t << w2 << w2t
- << "t1w" << t1w << "tfac" << tfac;
-
-   if ( t1 >= t2 )
-   {  // Something wrong!  set t1 to a few seconds before t2
-      t1             = t2 - 5.0;
+// For a linear ramp from rest lasting T seconds, the integral of omega^2
+// up to scan time t is omega_target^2 * (T / 3 + t - T).
+double rampSeconds( double rpm, double seconds, double omega2t )
+{
+   if ( !std::isfinite( rpm ) || rpm <= 0.0 || !std::isfinite( seconds ) || seconds <= 0.0 || !std::isfinite( omega2t ) ||
+        omega2t < 0.0 )
+   {
+      return 0.0;
    }
+   const double omega        = rpm * M_PI / 30.0;
+   const double omegaSquared = omega * omega;
+   return omegaSquared > 0.0 ? ( 3.0 / 2.0 ) * ( seconds - omega2t / omegaSquared ) : 0.0;
+}
+} // namespace
 
-   int t_acc      = (int)qRound( t1 );
-   rate           = (double)( speedsteps[ 0 ].rotorspeed ) / (double)t_acc;
-DbgLv(0) << "AMATH:loac:t1 t2" << t1 << t2 << "t_acc rate" << t_acc << rate;
+int US_AstfemMath::first_acceleration( const US_SimulationParameters::SpeedProfile& step, double& rate )
+{
+   rate           = 0.0;
+   double seconds = rampSeconds( step.rotorspeed, step.time_first, step.w2t_first );
+   if ( seconds >= step.time_first )
+   {
+      // Preserve the time-state writer's five-second margin for inconsistent scans.
+      seconds = step.time_first - 5.0;
+   }
+   if ( seconds < 0.5 )
+   {
+      return 0;
+   }
+   const int duration = qRound( seconds );
+   rate               = double( step.rotorspeed ) / duration;
+   return duration;
+}
 
-   return ( rate < min_accel );
+bool US_AstfemMath::low_acceleration( const QVector<US_SimulationParameters::SpeedProfile>& speedsteps,
+                                      double                                                min_accel,
+                                      double&                                               rate )
+{
+   rate = 0.0;
+   return !speedsteps.isEmpty() && first_acceleration( speedsteps.first(), rate ) > 0 && rate < min_accel;
 }
 
 QStringList US_AstfemMath::check_acceleration(
@@ -377,8 +367,6 @@ QStringList US_AstfemMath::check_acceleration(
 
    const bool timestate_useful = timestate != nullptr && timestate->time_count() > 0;
 
-   constexpr double kRpmToRadPerSec = M_PI / 30.0;  // convert rpm to rad/s
-   constexpr double kT1Factor       = 3.0 / 2.0;          // (3.0 / 2.0)
    constexpr double accelerationDelay = 4.0;
 
    // Inputs distilled into a single "first scan" and target speed
@@ -409,53 +397,19 @@ QStringList US_AstfemMath::check_acceleration(
       return results;
    }
 
-   // Convert to angular speed and compute omega^2
-   const double omegaAtTarget = targetRpm * kRpmToRadPerSec; // rad/s
-   const double omegaSquared  = sq( omegaAtTarget );
-
-   if ( omegaSquared <= 0.0 ) {
+   if ( targetRpm <= 0.0 || !std::isfinite( targetRpm ) )
+   {
       // Guard: cannot compute with zero target speed (w^2 == 0)
       results << "Insufficient Data - Zero Target Speed"
               << "The target speed implies zero angular velocity; acceleration checks cannot be performed.";
       return results;
    }
 
-   // =====================================================================
-   // For the first speed step, we compute "t1", the end of the initial
-   // acceleration zone, using
-   //   "t2"   , the time in seconds for the first scan;
-   //   "w2t"  , the omega^2_t integral for the first scan time;
-   //   "w2"   , the omega^2 value for the constant zone speed;
-   //   "tfac" , a factor (==(3/2)==1.5) derived from the following.
-   //   "acc"  , the acceleration rate in radians/s^2
-   //   "rpm"  , the target/set speed in rpm
-   // The acceleration zone begins at t0=0.0.
-   // It ends at time "t1".
-   // The time between t1 and t2 is at constant speed.
-   // The time between 0 and t1 is at changing speeds averaging (rpm/2).
-   // For I1 and I2, the omega^2t integrals at t1 and t2,
-   //                    ( I2 - I1 ) = ( t2 - t1 ) * w2       (equ.1)
-   //                             I1 = acc^2 * t1^3 / 3       (equ.2)
-   //                            rpm = acc * t1 * 30 / PI
-   //                             I1 = ( rpm * PI / 30 )^2 * t1 / 3
-   //                             w2 = ( rpm * PI / 30 )^2
-   //                             I1 = ( w2 / 3 ) * t1
-   //                             I2 = w2t
-   // Substituting into equ.1, we get:
-   //  ( w2t - ( ( w2 / 3 ) * t1 ) ) = ( t2 - t1 ) * w2
-   //  t1 * ( w2 - ( w2 / 3 ) )      = t2 * w2 - w2t
-   //  t1 * ( 2 / 3 ) * w2           = t2 * w2 - w2t
-   //                            t1  = ( 3 / 2 ) * ( t2 - ( w2t / w2 ) )
-   // =====================================================================
-   const double t1w     = firstScanOmega2t / omegaSquared;
-   const double accelEnd = kT1Factor * ( firstScanTime - t1w ); // seconds
-
-   if ( accelEnd <= 0.0 ) {
-      // Guard: non-positive acceleration duration not meaningful
-      results << "Bad TimeState Implied - Non-Positive Acceleration Duration";
-      results << QString( "The derived end of the acceleration period is non-positive (%1 s), "
-                          "which is inconsistent with the data and prevents a valid acceleration rate." )
-                 .arg(QString::number(accelEnd, 'g', 1));
+   const double accelEnd = rampSeconds( targetRpm, firstScanTime, firstScanOmega2t );
+   if ( accelEnd < 0.5 )
+   {
+      results << "Bad TimeState Implied - Invalid Acceleration Duration"
+              << "The first scan does not imply a positive acceleration duration on the one-second time grid.";
       return results;
    }
 
@@ -471,7 +425,8 @@ QStringList US_AstfemMath::check_acceleration(
       // acceleration rate. To avoid false positive warnings, the warning is ignored if the calculated rate with a
       // time correction of 4 seconds meets the threshold
       const double firstScanTimeCorrected = qMax(1.0, firstScanTime - accelerationDelay);
-      const double accelRateCorrected = targetRpm / ( kT1Factor * ( firstScanTimeCorrected - t1w ) );
+      const double correctedDuration      = rampSeconds( targetRpm, firstScanTimeCorrected, firstScanOmega2t );
+      const double accelRateCorrected     = correctedDuration > 0.0 ? targetRpm / correctedDuration : 0.0;
 
       if ( targetRpm < 15000.0 && accelRateCorrected > lowAccelLimit ) {
          DbgLv(1) << "Slow running experiment " << QString::number( targetRpm ) << " rpm\n"
