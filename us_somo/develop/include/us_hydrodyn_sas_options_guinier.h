@@ -73,6 +73,7 @@ class US_EXTERN US_Hydrodyn_SasOptionsGuinier : public QFrame
 
       QLabel     *lbl_pointsmin;
       QLineEdit  *le_pointsmin;
+      unsigned int pointsmin_entered;   // the minimum as entered: typing a maximum below it lowers the minimum used
 
       QLabel     *lbl_pointsmax;
       QLineEdit  *le_pointsmax;
