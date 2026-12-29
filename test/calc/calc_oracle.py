@@ -314,6 +314,8 @@ def replicate_result(members, item):
     }
     if "target" in item:
         out["pass_relative"] = relative_pass(out["fraction_mean"], item["target"], item["tolerance"])
+        # The reporter passes the mean in percentage points, as a single triple.
+        out["pass_pp"] = absolute_pp_pass(out["fraction_mean"], item["target"], item["tolerance"])
     return out
 
 
@@ -399,6 +401,11 @@ def design(models, manifest):
     for item in items["samples"]["A"]["items"]:
         if item["type"] == "s" and item["method"] == "2DSA-IT" and "note" not in item:
             items["replicate_groups"].append({"cases": a_reps, "item": item})
+    # A mean that passes in percentage points and fails in percent of the target
+    first = items["replicate_groups"][0]["item"]
+    items["replicate_groups"].append({"cases": a_reps, "item": dict(
+        first, target=first["target"] + 4,
+        note="passes in percentage points, fails in percent of the target")})
     return items
 
 
@@ -503,6 +510,11 @@ def selftest():
                                 "target": 40.0, "tolerance": 10.0})
     assert g["n"] == 3 and abs(g["fraction_mean"] - 40.0) < 1e-12, g
     assert abs(g["fraction_sd"] - math.sqrt(800.0 / 3.0)) < 1e-12, g
+    assert g["pass_pp"] and g["pass_relative"], g
+    # A mean of 40 against 45 +/- 10:  35 to 55 in points, 40.5 to 49.5 in percent.
+    g = replicate_result(reps, {"type": "s", "method": "x", "low": 4.0, "high": 5.0,
+                                "target": 45.0, "tolerance": 10.0})
+    assert g["pass_pp"] and not g["pass_relative"], g
     print("selftest: ok")
 
 

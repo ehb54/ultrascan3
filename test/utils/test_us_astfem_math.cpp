@@ -3,6 +3,7 @@
 #include "us_astfem_math.h"
 #include "us_model.h"
 #include "us_simparms.h"
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -42,33 +43,13 @@ values << 1.0 << 3.0 << 2.0;
 EXPECT_THAT(US_AstfemMath::minval(values), DoubleEq(1.0));
 }
 
-TEST_F(US_AstfemMathTest, CalcBottom) {
-double rpm = 50000.0;
-double bottom_chan = 7.0;
-double rotorcoefs[2] = {0.001, 0.000001};
+// Powers of two keep every term exact: 7 + 2^-20 * 2^15 + 2^-40 * 2^30 = 7 + 2^-5 + 2^-10
+// = 7.0322265625.
+TEST_F( US_AstfemMathTest, CalcBottomAddsTheRotorStretch )
+{
+   double rotorcoefs[2] = { std::ldexp( 1.0, -20 ), std::ldexp( 1.0, -40 ) };
 
-double result = US_AstfemMath::calc_bottom(rpm, bottom_chan, rotorcoefs);
-double expected = bottom_chan + rotorcoefs[0] * rpm + rotorcoefs[1] * rpm * rpm;
-EXPECT_THAT(result, DoubleEq(expected));
-}
-
-// Test data structures can be created and used
-TEST_F(US_AstfemMathTest, MfemInitialUsage) {
-US_AstfemMath::MfemInitial initial;
-initial.radius << 6.0 << 7.0;
-initial.concentration << 1.0 << 0.5;
-
-EXPECT_THAT(initial.radius.size(), Eq(2));
-EXPECT_THAT(initial.concentration.size(), Eq(2));
-}
-
-TEST_F(US_AstfemMathTest, MfemScanUsage) {
-US_AstfemMath::MfemScan scan;
-scan.time = 1800.0;
-scan.rpm = 50000.0;
-
-EXPECT_THAT(scan.time, DoubleEq(1800.0));
-EXPECT_THAT(scan.rpm, DoubleEq(50000.0));
+   EXPECT_EQ( US_AstfemMath::calc_bottom( 32768.0, 7.0, rotorcoefs ), 7.0322265625 );
 }
 
 // Test matrix operations
@@ -84,49 +65,63 @@ EXPECT_THAT(matrix[0][0], DoubleEq(5.0));
 US_AstfemMath::clear_2d(2, matrix);
 }
 
-// Test tridiagonal solver with simple case
-TEST_F(US_AstfemMathTest, TridiagSimple) {
-int N = 3;
-std::vector<double> a_vec(N, 0.0);  // sub-diagonal
-std::vector<double> b_vec(N, 1.0);  // main diagonal
-std::vector<double> c_vec(N, 0.0);  // super-diagonal
-std::vector<double> r_vec{1.0, 2.0, 3.0};  // RHS
-std::vector<double> u_vec(N);
+// The non-symmetric system
+//   4 u0 + 1 u1        = 6
+//   1 u0 + 4 u1 + 2 u2 = 15
+//          1 u1 + 4 u2 = 14
+// has the solution u = ( 1, 2, 3 ). a[0] and c[2] lie outside the matrix and are not used.
+TEST_F( US_AstfemMathTest, TridiagSolvesANonSymmetricSystem )
+{
+   std::vector<double> a_vec{ 99.0, 1.0, 1.0 }; // sub-diagonal
+   std::vector<double> b_vec{ 4.0, 4.0, 4.0 };  // main diagonal
+   std::vector<double> c_vec{ 1.0, 2.0, 99.0 }; // super-diagonal
+   std::vector<double> r_vec{ 6.0, 15.0, 14.0 };
+   std::vector<double> u_vec( 3, -1.0 );
 
-US_AstfemMath::tridiag(a_vec.data(), b_vec.data(), c_vec.data(),
-        r_vec.data(), u_vec.data(), N);
+   US_AstfemMath::tridiag( a_vec.data(), b_vec.data(), c_vec.data(), r_vec.data(), u_vec.data(), 3 );
 
-// Identity system should give u = r
-EXPECT_THAT(u_vec[0], DoubleNear(1.0, 1e-10));
-EXPECT_THAT(u_vec[1], DoubleNear(2.0, 1e-10));
-EXPECT_THAT(u_vec[2], DoubleNear(3.0, 1e-10));
+   // A few roundings on values near 1 to 15.
+   EXPECT_NEAR( u_vec[0], 1.0, 1e-14 );
+   EXPECT_NEAR( u_vec[1], 2.0, 1e-14 );
+   EXPECT_NEAR( u_vec[2], 3.0, 1e-14 );
 }
 
-// Test Gaussian elimination with simple 2x2 system
-TEST_F(US_AstfemMathTest, GaussElimSimple) {
-int n = 2;
-double** A = nullptr;
-US_AstfemMath::initialize_2d(n, n, &A);
-std::vector<double> b_vec{7.0, 3.0};
+// The system
+//   1 x + 2 y + 1 z = 1
+//   4 x + 1 y + 2 z = 7
+//   2 x + 3 y + 5 z = 9
+// (determinant -23) has the solution ( 1, -1, 2 ); the first column needs a row swap to pivot.
+TEST_F( US_AstfemMathTest, GaussElimSolvesASystemThatNeedsPivoting )
+{
+   const int n = 3;
+   double**  A = nullptr;
+   US_AstfemMath::initialize_2d( n, n, &A );
+   std::vector<double> b_vec{ 1.0, 7.0, 9.0 };
+   A[0][0] = 1.0;
+   A[0][1] = 2.0;
+   A[0][2] = 1.0;
+   A[1][0] = 4.0;
+   A[1][1] = 1.0;
+   A[1][2] = 2.0;
+   A[2][0] = 2.0;
+   A[2][1] = 3.0;
+   A[2][2] = 5.0;
 
-// 2x + 3y = 7, x + y = 3 -> solution: x=2, y=1
-A[0][0] = 2.0; A[0][1] = 3.0;
-A[1][0] = 1.0; A[1][1] = 1.0;
+   EXPECT_EQ( US_AstfemMath::GaussElim( n, A, b_vec.data() ), 1 );
 
-int result = US_AstfemMath::GaussElim(n, A, b_vec.data());
+   // A few roundings on values of order 1 to 10.
+   EXPECT_NEAR( b_vec[0], 1.0, 1e-13 );
+   EXPECT_NEAR( b_vec[1], -1.0, 1e-13 );
+   EXPECT_NEAR( b_vec[2], 2.0, 1e-13 );
 
-EXPECT_THAT(result, Eq(1));
-EXPECT_THAT(b_vec[0], DoubleNear(2.0, 1e-10));
-EXPECT_THAT(b_vec[1], DoubleNear(1.0, 1e-10));
-
-US_AstfemMath::clear_2d(n, A);
+   US_AstfemMath::clear_2d( n, A );
 }
 
-// Test cube root with known case
-TEST_F(US_AstfemMathTest, CubeRootSimple) {
-// x^3 - 8 = 0, root = 2
-double result = US_AstfemMath::cube_root(-8.0, 0.0, 0.0);
-EXPECT_THAT(result, DoubleNear(2.0, 1e-10));
+// (x - 2)(x^2 + 4x + 10) = x^3 + 2x^2 + 2x - 20; the quadratic has no real roots, so 2 is the
+// only real root.
+TEST_F( US_AstfemMathTest, CubeRootFindsTheSingleRealRoot )
+{
+   EXPECT_NEAR( US_AstfemMath::cube_root( -20.0, 2.0, 2.0 ), 2.0, 1e-12 );
 }
 
 // Test interpolation
@@ -143,20 +138,19 @@ US_AstfemMath::interpolate_C0(C0, C1);
 EXPECT_THAT(C1.concentration[0], DoubleNear(0.5, 1e-10));
 }
 
-// Test low acceleration with realistic values
-TEST_F(US_AstfemMathTest, LowAccelerationRealistic) {
-QVector<US_SimulationParameters::SpeedProfile> speedsteps(1);
+// 30000 rpm (w = 1000 pi rad/s) reached by a linear ramp in t1 = 120 s, first scan at t2 = 1800 s:
+// the omega^2 t integral is w^2 ( t2 - 2 t1 / 3 ) = 1720 w^2, so the rate is 30000 / 120 = 250 rpm/s.
+// A rate equal to the limit is not low.
+TEST_F( US_AstfemMathTest, LowAccelerationAtTheLimitIsNotLow )
+{
+   QVector<US_SimulationParameters::SpeedProfile> speedsteps( 1 );
+   speedsteps[0].rotorspeed = 30000;
+   speedsteps[0].time_first = 1800.0;
+   speedsteps[0].w2t_first  = 1720.0 * 1.0e6 * M_PI * M_PI;
 
-speedsteps[0].rotorspeed = 30000;
-speedsteps[0].time_first = 1800.0;
-speedsteps[0].w2t_first = 450000.0;
-
-double rate;
-bool result = US_AstfemMath::low_acceleration(speedsteps, 250.0, rate);
-
-// Just verify function completes and sets rate
-EXPECT_GE(rate, 0.0);
-EXPECT_FALSE(std::isnan(rate));
+   double rate = 0.0;
+   EXPECT_FALSE( US_AstfemMath::low_acceleration( speedsteps, 250.0, rate ) );
+   EXPECT_EQ( rate, 250.0 );
 }
 // A simulated scan has no standard deviations, so its nz_stddev must be
 // false, even when the experimental scans have them.
@@ -189,4 +183,48 @@ TEST_F( US_AstfemMathTest, InitSimDataScansHaveNoStdDevs )
          EXPECT_TRUE( scan.stddevs.isEmpty() );
       }
    }
+}
+
+// (x - 1)(x + 2)(x + 3) = x^3 + 4x^2 + x - 6 has three real roots; the one positive root is 1.
+TEST_F( US_AstfemMathTest, CubeRootPicksThePositiveRootWhenAllThreeRootsAreReal )
+{
+   EXPECT_NEAR( 1.0, US_AstfemMath::cube_root( -6.0, 1.0, 4.0 ), 1e-10 );
+}
+
+namespace
+{
+// One speed step reached by a linear ramp from rest: the ramp lasts t1 = rpm / rate seconds, so the
+// omega^2 t integral at the first scan time t2 is w^2 t1 / 3 + w^2 ( t2 - t1 ).
+QVector<US_SimulationParameters::SpeedProfile> linearRampStep( double rpm, double rpm_per_s, double t2 )
+{
+   QVector<US_SimulationParameters::SpeedProfile> steps( 1 );
+   const double                                   w  = rpm * M_PI / 30.0;
+   const double                                   w2 = w * w;
+   const double                                   t1 = rpm / rpm_per_s;
+   steps[0].rotorspeed                               = rpm;
+   steps[0].time_first                               = t2;
+   steps[0].w2t_first                                = w2 * t1 / 3.0 + w2 * ( t2 - t1 );
+   return steps;
+}
+} // namespace
+
+TEST_F( US_AstfemMathTest, CheckAccelerationRecoversTheRateOfALinearRamp )
+{
+   // 40000 rpm reached at 200 rpm/s (t1 = 200 s), first scan at 1000 s: the implied rate is
+   // 200 rpm/s, below the 250 rpm/s default limit, and is reported to one decimal.
+   const QStringList low = US_AstfemMath::check_acceleration( linearRampStep( 40000.0, 200.0, 1000.0 ), {} );
+   ASSERT_EQ( 2, low.size() );
+   EXPECT_EQ( QString( "Bad TimeState Implied - Low Acceleration Rate" ), low[0] );
+   EXPECT_TRUE( low[1].contains( "is 200.0 rpm/s" ) ) << qPrintable( low[1] );
+
+   // The same ramp at 300 rpm/s implies 300 rpm/s, above the limit, and ends well before the first scan.
+   EXPECT_TRUE( US_AstfemMath::check_acceleration( linearRampStep( 40000.0, 300.0, 1000.0 ), {} ).isEmpty() );
+}
+
+TEST_F( US_AstfemMathTest, LowAccelerationRecoversTheRateOfALinearRamp )
+{
+   // 40000 rpm at 200 rpm/s: ramp ends at 200 s, so the rate is 40000 / 200 = 200 rpm/s.
+   double rate = 0.0;
+   EXPECT_TRUE( US_AstfemMath::low_acceleration( linearRampStep( 40000.0, 200.0, 1000.0 ), 250.0, rate ) );
+   EXPECT_DOUBLE_EQ( 200.0, rate );
 }

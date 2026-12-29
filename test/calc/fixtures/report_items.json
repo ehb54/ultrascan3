@@ -12,7 +12,8 @@
   {"cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "item": {"high": 3.001, "integration": 0.25, "low": 2.001, "method": "2DSA-IT", "target": 26, "tolerance": 10.0, "type": "s"}},
   {"cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "item": {"high": 5.001, "integration": 0.4, "low": 4.001, "method": "2DSA-IT", "target": 42, "tolerance": 10.0, "type": "s"}},
   {"cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "item": {"high": 7.5, "integration": 0.3, "low": 6.5, "method": "2DSA-IT", "target": 32, "tolerance": 10.0, "type": "s"}},
-  {"cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "item": {"high": 10.001, "integration": 0.95, "low": 1.001, "method": "2DSA-IT", "target": 100, "tolerance": 10.0, "type": "s"}}
+  {"cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "item": {"high": 10.001, "integration": 0.95, "low": 1.001, "method": "2DSA-IT", "target": 100, "tolerance": 10.0, "type": "s"}},
+  {"cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "item": {"high": 3.001, "integration": 0.25, "low": 2.001, "method": "2DSA-IT", "note": "passes in percentage points, fails in percent of the target", "target": 30, "tolerance": 10.0, "type": "s"}}
  ],
  "samples": {
   "A": {

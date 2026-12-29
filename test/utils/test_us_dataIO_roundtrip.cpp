@@ -247,6 +247,52 @@ TEST( AucRoundTrip, ConstantNonZeroStandardDeviationsReturnExactly )
    }
 }
 
+TEST( AucRoundTrip, AScanWithoutStandardDeviationsReadsBackAsZerosBesideOneWithThem )
+{
+   US_DataIO::RawData source = buildRawData( 2, 8, "RA", /*withStdDev=*/true );
+   source.scanData[1].stddevs.clear();
+   source.scanData[1].nz_stddev = false;
+
+   RoundTrip trip( source );
+   ASSERT_EQ( trip.result(), US_DataIO::OK );
+   ASSERT_EQ( trip.data().scanCount(), 2 );
+
+   // The stored range is 0 to 0.008, so half a step is below 1e-7.
+   ASSERT_EQ( trip.data().scanData[0].stddevs.size(), 8 );
+   for ( int point = 0; point < 8; point++ )
+   {
+      EXPECT_NEAR( trip.data().scanData[0].stddevs[point], source.scanData[0].stddevs[point], 1e-7 );
+   }
+
+   ASSERT_EQ( trip.data().scanData[1].stddevs.size(), 8 );
+   for ( double value : trip.data().scanData[1].stddevs )
+   {
+      EXPECT_EQ( value, 0.0 );
+   }
+
+   // The readings after the scan without deviations are still aligned.
+   for ( int point = 0; point < 8; point++ )
+   {
+      EXPECT_NEAR( trip.data().scanData[1].rvalues[point], source.scanData[1].rvalues[point], 1e-4 );
+   }
+}
+
+TEST( AucRoundTrip, ZeroStandardDeviationsOfAnUnflaggedScanReadBackAsZeros )
+{
+   // The second scan keeps a full vector of zeros with its flag off.
+   US_DataIO::RawData source = buildRawData( 2, 8, "RA", /*withStdDev=*/true );
+   source.scanData[1].stddevs.fill( 0.0 );
+   source.scanData[1].nz_stddev = false;
+
+   RoundTrip trip( source );
+   ASSERT_EQ( trip.result(), US_DataIO::OK );
+   ASSERT_EQ( trip.data().scanData[1].stddevs.size(), 8 );
+   for ( double value : trip.data().scanData[1].stddevs )
+   {
+      EXPECT_EQ( value, 0.0 );
+   }
+}
+
 // ---------------------------------------------------------------------------
 // Per-scan fields
 // ---------------------------------------------------------------------------
