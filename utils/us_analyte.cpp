@@ -550,7 +550,7 @@ void US_Analyte::nucleotide( void )
    const double mw_C = 289.184;
    const double mw_G = 329.208;
    const double mw_T = 304.196;
-   const double mw_U = 274.170;
+   const double mw_U = 290.169; // Deoxyuridylate residue. RNA adds one oxygen below.
 
    mw         = 0.0;
    uint total = A + G + C + T + U;
@@ -631,8 +631,8 @@ void US_Analyte::nucleotide( void )
    }
    else // we have phosphate
    {
-      mw += 94.87;
-      if ( doubleStranded ) mw += 94.87;
+      mw += 94.97;
+      if ( doubleStranded ) mw += 94.97;
    }
 
    if ( _5prime )
