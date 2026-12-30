@@ -1411,7 +1411,7 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
 
          if ( no_vc_mw )
          {
-            messagest = us_tr( "not calculated for MALS and UV-Vis curves" );
+            messagest = us_tr( "not calculated for MALS curves" );
          } else {
             mwt_ok = US_Saxs_Util::mwt(
                                    plotted_q[ i ],
@@ -1460,7 +1460,7 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
 
          if ( no_vc_mw )
          {
-            messagesc = us_tr( "not calculated for MALS and UV-Vis curves" );
+            messagesc = us_tr( "not calculated for MALS curves" );
          } else if ( started_in_expert_mode )
          {
             mwc_ok =
