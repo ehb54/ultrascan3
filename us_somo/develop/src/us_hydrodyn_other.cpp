@@ -636,52 +636,63 @@ void US_Hydrodyn::append_options_log_atob_ovlp()
 }
 
 
-#define USE_MPLAYER
 // probably should replace with enum of event types
 // and a more through matrix of sound events
 void US_Hydrodyn::play_sounds(int type)
 {
+   // Sounds are off by default, and then Qt Multimedia must not be touched:
+   // the audio-output query below starts Qt 6.12's PipeWire backend, which
+   // crashed SOMO where PipeWire cannot start (a libpipewire that cannot load
+   // its plugins, e.g. in a vcpkg-built Qt).
+   if ( !advanced_config.use_sounds )
+   {
+      return;
+   }
+
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
    const bool haveOut = !QMediaDevices::audioOutputs().isEmpty();
 #else
    const bool haveOut = !QAudioDeviceInfo::availableDevices(QAudio::AudioOutput).isEmpty();
 #endif
 
-   if ( advanced_config.use_sounds
-        && haveOut )
+   if ( !haveOut )
    {
-      QString sound_base = USglobal->config_list.root_dir + "sounds/";
-      switch (type)
-      {
-      case 1 :
-         {
-            QString sf = sound_base + "somo_done.wav";
-            if ( QFileInfo(sf).exists() )
-            {
-#if defined(USE_MPLAYER)
-               QString cmd = QString("mplayer %1&").arg(sf).toLatin1().data();
-               QTextStream( stdout ) << cmd << Qt::endl;
-               if ( system( qPrintable( cmd ) ) ) {};
-#else
-               QSound::play(sf);
-#endif
-            }
-            else
-            {
-               QTextStream( stdout ) << "Can't locate sound file " << sf << Qt::endl;
-            }
-         }
-         break;
-      default :
-         break;
-      }
+      puts("sound not available");
+      return;
    }
-   else
+
+   QString sound_base = USglobal->config_list.root_dir + "sounds/";
+   switch (type)
    {
-      if ( advanced_config.use_sounds )
+   case 1 :
       {
-         puts("sound not available");
+         QString sf = sound_base + "somo_done.wav";
+         if ( !QFileInfo(sf).exists() )
+         {
+            QTextStream( stdout ) << "Can't locate sound file " << sf << Qt::endl;
+            break;
+         }
+         // Played by Qt Multimedia, asynchronously, so the effect must outlive
+         // this call: one QSoundEffect, a child of this window, made on the
+         // first sound and reused. play() while the file is still loading
+         // starts the sound once it has loaded.
+         QSoundEffect * effect =
+            findChild < QSoundEffect * >( "somo_sound_effect", Qt::FindDirectChildrenOnly );
+         if ( !effect )
+         {
+            effect = new QSoundEffect( this );
+            effect->setObjectName( "somo_sound_effect" );
+         }
+         const QUrl source = QUrl::fromLocalFile( sf );
+         if ( effect->source() != source )
+         {
+            effect->setSource( source );
+         }
+         effect->play();
       }
+      break;
+   default :
+      break;
    }
 }
 
