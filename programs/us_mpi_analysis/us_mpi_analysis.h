@@ -507,8 +507,8 @@ class US_MPI_Analysis : public QObject
         void     set_monteCarlo    ( void );
         void     write_output      ( void );
         void     write_global      ( void );
-        double   average_concentration( void ) const;
-        static void scale_concentrations( US_Model&, double );
+        double                 average_concentration( void ) const;
+        static void            scale_concentrations( US_Model&, double );
         void     set_gaussians     ( void );
         void     global_fit        ( void );
         void     write_model       ( const SIMULATION&, US_Model::AnalysisType,

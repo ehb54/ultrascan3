@@ -1129,7 +1129,7 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
 
    // Global-fit data are divided by each dataset's total concentration, while
    // the model's concentrations are in OD at the average of those totals
-   const double avg_conc = is_global_fit ? average_concentration() : 1.0;
+   const double        avg_conc = is_global_fit ? average_concentration() : 1.0;
 
    // Compute simulations for all data sets with the given model
    for ( int ee = offset; ee < lim_offs; ee++ )
@@ -1164,7 +1164,7 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
          model.components[ cc ].D  /= sd.D20w_correction;
       }
       if ( is_global_fit )
-      {  // Simulate at this dataset's loading
+      { // Simulate at this dataset's loading
          scale_concentrations( model, concentrations[ee] / avg_conc );
       }
       if ( group_rank < 2 && dbg_level > 0 )
@@ -1205,7 +1205,7 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
       }
 
       if ( is_global_fit )
-      {  // Normalize the simulation as the data were
+      { // Normalize the simulation as the data were
          for ( int ss = 0; ss < simdat.scanCount(); ss++ )
          {
             for ( int rr = 0; rr < simdat.pointCount(); rr++ )

@@ -388,7 +388,7 @@ int write_dmga_constraints( const QString& outdir, const QString& filename, doub
       add( C::ATYPE_FF0, ii, sc.f_f0 * 0.85, sc.f_f0 * 1.15, true );
       add( C::ATYPE_VBAR, ii, sc.vbar20, sc.vbar20, false );
       if ( loading > 0.0 )
-      {  // Within 30 % of the sample's OD at this loading
+      { // Within 30 % of the sample's OD at this loading
          const double conc = sc.signal_concentration * loading;
          add( C::ATYPE_CONC, ii, conc * 0.7, conc * 1.3, true );
       }

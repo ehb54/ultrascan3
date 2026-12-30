@@ -2867,10 +2867,10 @@ void US_MPI_Analysis::write_global( void )
 
       // The fit model is in OD at the average of the datasets' total
       // concentrations:  it is the superglobal model as it is
-      const double avg_conc = average_concentration();
+      const double   avg_conc = average_concentration();
 
-      meniscus_value      = data_sets[0]->run_data.meniscus;
-      bottom_value        = 0.0; // Bottom is not fitted
+      meniscus_value = data_sets[0]->run_data.meniscus;
+      bottom_value   = 0.0; // Bottom is not fitted
       write_superg( sim, mdl_type );
 
       for ( int ee = 0; ee < data_sets.size(); ee++ )
