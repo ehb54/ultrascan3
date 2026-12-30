@@ -1,10 +1,11 @@
 //! \file us_convert.cpp
 
 
+#include "us_convert.h"
+#include "us_astfem_math.h"
+#include "us_convertio.h"
 #include "us_math2.h"
 #include "us_util.h"
-#include "us_convert.h"
-#include "us_convertio.h"
 
 #ifdef WIN32
   #define round(x) floor( (x) + 0.5 )
@@ -1166,30 +1167,20 @@ int US_Convert::adjustSpeedstep( QVector< US_DataIO::RawData >& allData,
 {
    int stat          = 0;
 
-   // Re-check that there is a problem with low acceleration.
-   //  [ See comments for US_AstfemMath::low_acceleration() ]
-   const double tfac = ( 3.0 / 2.0 );
-   double t2         = speedsteps[ 0 ].time_first;
-   double w2t        = speedsteps[ 0 ].w2t_first;
-   double om1t       = speedsteps[ 0 ].rotorspeed * M_PI / 30.0;
-   double w2         = sq( om1t );
-   double t1w        = w2t / w2;
-   double t1         = tfac * ( t2 - t1w );
-
-   if ( t1 >= t2 )
-   {  // Something wrong!  set t1 to a few seconds before t2
-      t1             = t2 - 5.0;
-   }
-
-   int t_acc      = (int)qRound( t1 );
-   t1             = (double)t_acc;
-   double rate    = (double)( speedsteps[ 0 ].rotorspeed ) / t1;
-qDebug() << "CVT:Adj: t_acc rate" << t_acc << rate;
-
-   if ( rate >= 250.0 )
-   {  // No adjustment will be done, since acceleration is large enough.
+   if ( speedsteps.isEmpty() )
+   {
       return 1;
    }
+   const auto& first = speedsteps.first();
+   double      rate  = 0.0;
+   const int   t1    = US_AstfemMath::first_acceleration( first, rate );
+   if ( t1 == 0 || rate >= 250.0 )
+   {
+      return 1;
+   }
+   const double t2  = first.time_first;
+   const double w2t = first.w2t_first;
+   const double w2  = sq( first.rotorspeed * M_PI / 30.0 );
 
    // Determine time and omega offsets. A "t0" value is initially time-zero,
    // the beginning of the first acceleration zone. Using an acceleration

@@ -1,10 +1,13 @@
 // test_us_astfem_math.cpp
 #include "qt_test_base.h"
 #include "us_astfem_math.h"
+#include "us_convert.h"
+#include "us_math2.h"
 #include "us_model.h"
 #include "us_simparms.h"
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 using ::testing::DoubleEq;
@@ -227,4 +230,93 @@ TEST_F( US_AstfemMathTest, LowAccelerationRecoversTheRateOfALinearRamp )
    double rate = 0.0;
    EXPECT_TRUE( US_AstfemMath::low_acceleration( linearRampStep( 40000.0, 200.0, 1000.0 ), 250.0, rate ) );
    EXPECT_DOUBLE_EQ( 200.0, rate );
+}
+
+TEST_F( US_AstfemMathTest, FirstRampRejectsInvalidInputsBeforeRoundingOrDividing )
+{
+   double                                         rate = 42.0;
+   QVector<US_DataIO::RawData>                    data;
+   QVector<US_SimulationParameters::SpeedProfile> steps;
+   EXPECT_FALSE( US_AstfemMath::low_acceleration( steps, 250.0, rate ) );
+   EXPECT_EQ( 0.0, rate );
+   EXPECT_EQ( 1, US_Convert::adjustSpeedstep( data, steps ) );
+   steps      = linearRampStep( 30000, 250, 1800 );
+   auto& step = steps.first();
+   for ( double integral : { -1.0,
+                             std::numeric_limits<double>::infinity(),
+                             std::numeric_limits<double>::quiet_NaN(),
+                             1800.0 * sq( 1000.0 * M_PI ),
+                             1801.0 * sq( 1000.0 * M_PI ) } )
+   {
+      step.w2t_first = integral;
+      EXPECT_EQ( 0, US_AstfemMath::first_acceleration( step, rate ) );
+      EXPECT_EQ( 0.0, rate );
+      EXPECT_EQ( 2, US_AstfemMath::check_acceleration( steps, {} ).size() );
+      EXPECT_EQ( 1, US_Convert::adjustSpeedstep( data, steps ) );
+      EXPECT_EQ( 1800, step.time_first );
+   }
+   step.w2t_first  = 1000;
+   step.rotorspeed = 0;
+   EXPECT_EQ( 0, US_AstfemMath::first_acceleration( step, rate ) );
+   EXPECT_EQ( 2, US_AstfemMath::check_acceleration( steps, {} ).size() );
+}
+
+TEST_F( US_AstfemMathTest, ConversionUsesTheSameFirstRampAndLeavesTheThresholdAlone )
+{
+   QVector<US_DataIO::RawData> data( 1 );
+   auto                        steps = linearRampStep( 30000, 250, 1800 );
+   EXPECT_EQ( 1, US_Convert::adjustSpeedstep( data, steps ) );
+   EXPECT_EQ( 1800, steps.first().time_first );
+   steps = linearRampStep( 30000, 200, 1800 );
+   US_DataIO::Scan scan{};
+   scan.seconds = 1800;
+   scan.omega2t = steps.first().w2t_first;
+   data.first().scanData << scan;
+   EXPECT_EQ( 0, US_Convert::adjustSpeedstep( data, steps ) );
+   // 150 seconds at 200 rpm/s becomes 75 seconds at 400 rpm/s.
+   EXPECT_EQ( 1725, steps.first().time_first );
+   EXPECT_EQ( 1725, data.first().scanData.first().seconds );
+   EXPECT_NEAR( 1675 * sq( 1000.0 * M_PI ), steps.first().w2t_first, 1e-4 );
+   EXPECT_EQ( steps.first().w2t_first, data.first().scanData.first().omega2t );
+   EXPECT_EQ( 400, steps.first().acceleration );
+}
+
+TEST_F( US_AstfemMathTest, ScanCheckKeepsFractionalSecondsAndUsesEarliestScan )
+{
+   // First scan at 1000 s with a 200.4 s ramp. The warning uses the full
+   // duration (199.6 rpm/s), while time-state samples use whole seconds.
+   const auto steps = linearRampStep( 40000, 40000.0 / 200.4, 1000 );
+   double     rate  = 0.0;
+   EXPECT_EQ( 200, US_AstfemMath::first_acceleration( steps.first(), rate ) );
+   EXPECT_DOUBLE_EQ( 200.0, rate );
+   US_DataIO::Scan first{};
+   first.rpm             = 40000;
+   first.seconds         = 1000;
+   first.omega2t         = steps.first().w2t_first;
+   US_DataIO::Scan later = first;
+   later.seconds         = 1200;
+   const auto warning    = US_AstfemMath::check_acceleration( {}, { later, first } );
+   ASSERT_EQ( 2, warning.size() );
+   EXPECT_TRUE( warning.last().contains( "199.6 rpm/s" ) );
+}
+
+TEST_F( US_AstfemMathTest, LowSpeedDelayCorrectionRequiresAPositiveDuration )
+{
+   // The four-second delay correction reduces the inferred ramp by six
+   // seconds. A 45 s ramp can thus explain 10000 rpm at over 250 rpm/s.
+   EXPECT_TRUE( US_AstfemMath::check_acceleration( linearRampStep( 10000, 10000.0 / 45, 90 ), {} ).isEmpty() );
+   // A six-second ramp cannot be divided by the corrected duration of zero.
+   EXPECT_EQ( 2, US_AstfemMath::check_acceleration( linearRampStep( 1200, 200, 90 ), {} ).size() );
+}
+
+TEST_F( US_AstfemMathTest, LegacyFirstScanMarginMustLeaveAPositiveDuration )
+{
+   auto   steps = linearRampStep( 30000, 250, 100 );
+   double rate  = 0.0;
+   // The existing writer reserves five seconds when the ramp extends beyond the scan.
+   EXPECT_EQ( 95, US_AstfemMath::first_acceleration( steps.first(), rate ) );
+   EXPECT_DOUBLE_EQ( 30000.0 / 95, rate );
+   steps = linearRampStep( 1200, 200, 5 );
+   EXPECT_EQ( 0, US_AstfemMath::first_acceleration( steps.first(), rate ) );
+   EXPECT_EQ( 0.0, rate );
 }
