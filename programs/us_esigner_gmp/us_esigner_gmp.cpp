@@ -1035,14 +1035,15 @@ void US_eSignaturesGMP::loadGMPReportDB_assigned_separate( void )
   QString pdtitle( tr( "Select GMP Report to e-Sign" ) );
   QStringList hdrs;
   int         prx;
-  
+
   hdrs << "ID"
        << "Run Name"
-    //<< "Protocol Name"
+       //<< "Protocol Name"
        << "Created"
        << "Filename (.pdf)"
-       << "GMP Run ID";
-         
+       << "GMP Run ID"
+       << "Run Label";
+
   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
 
   pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -3 );
@@ -1059,8 +1060,7 @@ void US_eSignaturesGMP::loadGMPReportDB_assigned_separate( void )
       gmpReport_id_selected        = gmpReportsDBdata[ prx ][ 0 ];
       gmpReport_runname_selected_c = gmpReportsDBdata[ prx ][ 1 ];
       gmpReport_filename_pdf       = gmpReportsDBdata[ prx ][ 3 ];
-      gmpRunID_eSign               = gmpReportsDBdata[ prx ][ 4 ];
-
+      gmpRunID_eSign               = gmpReportsDBdata[prx][4];
     }
   else
     return;
@@ -4151,14 +4151,15 @@ void US_eSignaturesGMP::loadGMPReportDB_assigned( void )
   QString pdtitle( tr( "Select GMP Report" ) );
   QStringList hdrs;
   int         prx;
-  
+
   hdrs << "ID"
        << "Run Name"
-    //<< "Protocol Name"
+       //<< "Protocol Name"
        << "Created"
        << "Filename (.pdf)"
-       << "GMP Run ID";
-         
+       << "GMP Run ID"
+       << "Run Label";
+
   QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
 
   pdiag_autoflow_db = new US_SelectItem( gmpReportsDBdata, hdrs, pdtitle, &prx, autoflow_btn, -2 );
@@ -4339,6 +4340,7 @@ int US_eSignaturesGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDB
     QString autoflowHistoryName;
     QString ptime_created;
     QString filenamePdf;
+    QString label;
   };
 
   QList< GmpBaseRow > baseRows;
@@ -4357,6 +4359,7 @@ int US_eSignaturesGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDB
 	                                                           .section( ":", 0, 1 ) + " UTC";
 
       row.filenamePdf          = db->value( 5 ).toString();
+      row.label                = db->value( 6 ).toString();
 
       baseRows << row;
     }
@@ -4404,24 +4407,25 @@ int US_eSignaturesGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDB
       if ( jsonDocRevList. isArray() && jsonDocOperList. isArray()
       	   && !operatorListJson.isEmpty() && !reviewersListJson.isEmpty() )
       	{
-	  gmpreportentry << row.id << row.autoflowHistoryName
-			 << row.ptime_created
-			 << row.filenamePdf
-			 << row.autoflowHistoryID;
+            gmpreportentry << row.id << row.autoflowHistoryName << row.ptime_created << row.filenamePdf << row.autoflowHistoryID
+                           << row.label;
 
-	  //additionally filter by userID for {operator, reviewer, appr.} in case of SEPARATE const.
-	  if ( auto_separate_status )
-	    {
-	      if ( operatorListJson.contains( logged_user ) ||
-	       	   reviewersListJson.contains( logged_user ) ||
-	       	   approversListJson.contains( logged_user )  )
-		gmpReportsDBdata << gmpreportentry;
-	    }
-	  else
-	    gmpReportsDBdata << gmpreportentry;
+            //additionally filter by userID for {operator, reviewer, appr.} in case of SEPARATE const.
+            if ( auto_separate_status )
+            {
+               if ( operatorListJson.contains( logged_user ) || reviewersListJson.contains( logged_user ) ||
+                    approversListJson.contains( logged_user ) )
+               {
+                  gmpReportsDBdata << gmpreportentry;
+               }
+            }
+            else
+            {
+               gmpReportsDBdata << gmpreportentry;
+            }
 
-	  nrecs++;
-	}
+            nrecs++;
+         }
 
       if ( progress )
 	{

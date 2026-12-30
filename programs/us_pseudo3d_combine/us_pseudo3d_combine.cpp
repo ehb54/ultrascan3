@@ -822,7 +822,7 @@ void US_Pseudo3D_Combine::load_distro()
 }
 
 //Modified copy for GMP
-void US_Pseudo3D_Combine::load_distro_auto( QString invID_passed, QStringList m_t_r_id )
+bool US_Pseudo3D_Combine::load_distro_auto( QString invID_passed, QStringList m_t_r_id )
 {
    // get a model description or set of descriptions for distribution data
    QList< US_Model > models;
@@ -839,7 +839,12 @@ void US_Pseudo3D_Combine::load_distro_auto( QString invID_passed, QStringList m_
    
    need_save  = false;
    QApplication::restoreOverrideCursor();
-   
+
+   if ( models.isEmpty() )
+   {
+      return false;
+   }
+
    for ( int jj = 0; jj < models.count(); jj++ )
    {  // load each selected distribution model
       load_distro( models[ jj ], mdescs[ jj ] );
@@ -852,6 +857,7 @@ void US_Pseudo3D_Combine::load_distro_auto( QString invID_passed, QStringList m_
    pb_rmvdist->setEnabled( models.count() > 0 );
 
    update_curr_distr( (double)system.size() );
+   return true;
 }
 
 //return pointer to data_plot

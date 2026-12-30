@@ -1,7 +1,12 @@
 //! \file test_us_autoflow_profile_refusal_gui.cpp
+#include "scripted_db.h"
 #include "us3_gui_test_main.h"
 #include "us_autoflow_analysis.h"
+#include "us_session.h"
 
+#include <QCheckBox>
+#include <QMessageBox>
+#include <QSharedPointer>
 #include <QSignalSpy>
 #include <QTimer>
 
@@ -55,6 +60,57 @@ class US_AutoflowProfileRefusalTest : public QObject
          // A callback queued by the previous channel cannot advance the pipeline.
          analysis.start_next_2dsa_channel();
          QCOMPARE( analysis.twodsa_chan_idx, -1 );
+      }
+
+      void offersSpeciesInNumberOrderInAnyLocale()
+      {
+         Script script;
+         script.rows["read_autoflowAnalysisVelMwl_record"] = { { R"({"2 / A":{"models":{"S10":"ten","S2":"two"}}})" } };
+         US_Session::instance().setProvider( QSharedPointer<IUS_DBProvider>( new ScriptedProvider( script ) ) );
+
+         // Confirm the species, then leave the submission form unfilled
+         QStringList offered;
+         QTimer      answer;
+         connect( &answer,
+                  &QTimer::timeout,
+                  this,
+                  [&offered]()
+                  {
+                     auto* dialog = qobject_cast<QDialog*>( QApplication::activeModalWidget() );
+                     if ( dialog == nullptr )
+                     {
+                        return;
+                     }
+                     if ( auto* message = qobject_cast<QMessageBox*>( dialog ) )
+                     {
+                        message->done( message->button( QMessageBox::No ) != nullptr ? QMessageBox::No : QMessageBox::Ok );
+                     }
+                     else if ( dialog->windowTitle() == "Select Species for Report" )
+                     {
+                        for ( const QCheckBox* box : dialog->findChildren<QCheckBox*>() )
+                        {
+                           offered << box->text();
+                        }
+                        dialog->accept();
+                     }
+                     else
+                     {
+                        dialog->reject();
+                     }
+                  } );
+         answer.start( 20 );
+
+         const QLocale locale;
+         QLocale::setDefault( QLocale::c() );
+         {
+            US_Analysis_auto analysis;
+            analysis.autoflowID_passed = 41;
+            analysis.channels_2dsa_approved << "2 / A";
+            analysis.finalize_velmwl_species_selection();
+         }
+         QLocale::setDefault( locale );
+         US_Session::instance().setProvider( QSharedPointer<IUS_DBProvider>() );
+         QCOMPARE( offered, ( QStringList{ "S2", "S10" } ) );
       }
 };
 

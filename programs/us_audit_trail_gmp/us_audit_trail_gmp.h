@@ -10,6 +10,7 @@
 #include "us_extern.h"
 #include "us_help.h"
 #include "us_protocol_util.h"
+#include "us_run_events.h"
 #include "us_run_protocol.h"
 #include "us_select_item.h"
 #include "us_solution.h"
@@ -113,6 +114,7 @@ class US_auditTrailGMP : public US_Widgets
   void user_interactions_analysis( QString, QString, QString,  QVector< QGroupBox * >&);
   void user_interactions_analysis_abde( QString, QString, QString, QVector< QGroupBox * >& );
   void                         user_interactions_analysis_velmwl( QString, QString, QString, QVector<QGroupBox*>& );
+  void                         user_interactions_report( QString, QString, QString, QVector<QGroupBox*>& );
 
   //! \brief Reset the panel.
   void                         reset_panel( void );
@@ -163,37 +165,34 @@ class US_auditTrailGMP : public US_Widgets
   //! \param aprofileName The analysis profile name.
   //! \param aprofileGUID The analysis profile GUID.
   //! \param dataSource The data source.
-  void                   read_autoflowStatus_record( QString& status,
-                                                     QString& runID,
-                                                     QString& protocolName,
-                                                     QString& investigatorName,
-                                                     QString& expType,
-                                                     QString& date,
-                                                     QString& filename,
-                                                     QString& projectName,
-                                                     QString& solutionName,
-                                                     QString& bufferName,
-                                                     QString& analyteName,
-                                                     QString& gradientName,
-                                                     QString& hardwareName,
-                                                     QString& aprofileName,
-                                                     QString& aprofileGUID,
-                                                     QString& dataSource,
-                                                     QString&,
-                                                     QString&,
-                                                     QString& /*analysisVelMwlJson*/,
-                                                     QString& /*analysisVelMwlts*/ );
+  void                         read_autoflowStatus_record( QString& status,
+                                                           QString& runID,
+                                                           QString& protocolName,
+                                                           QString& investigatorName,
+                                                           QString& expType,
+                                                           QString& date,
+                                                           QString& filename,
+                                                           QString& projectName,
+                                                           QString& solutionName,
+                                                           QString& bufferName,
+                                                           QString& analyteName,
+                                                           QString& gradientName,
+                                                           QString& hardwareName,
+                                                           QString& aprofileName,
+                                                           QString& aprofileGUID,
+                                                           QString& dataSource,
+                                                           QString&,
+                                                           QString&,
+                                                           QString& /*analysisVelMwlJson*/,
+                                                           QString& /*analysisVelMwlts*/,
+                                                           QString& /*GMPreportJson*/,
+                                                           QString& /*GMPreportts*/ );
 
   //! \brief Parse the autoflow status JSON.
   //! \param json The JSON string.
   //! \param key The key for the JSON.
   //! \return A map of the parsed autoflow status.
   QMap<QString, QMap<QString, QString>> parse_autoflowStatus_json( const QString json, const QString key );
-
-  //! \brief Parse the autoflow status analysis JSON.
-  //! \param json The JSON string.
-  //! \return A map of the parsed analysis status.
-  QMap<QString, QString>                parse_autoflowStatus_analysis_json( QString json );
 
   //! \brief Read the report lists from the analysis profile.
   //! \param reportList The list of reports.
@@ -260,13 +259,13 @@ class US_auditTrailGMP : public US_Widgets
                                            const QList<QStringList>&             editEntries );
 
   //! \brief Assemble the GMP analysis fitmen data.
-  //! \param details The details map.
-  void        assemble_GMP_analysis_fitmen( QMap<QString, QString> details );
+  //! \param menisci The meniscus entries.
+  void               assemble_GMP_analysis_fitmen( const QList<US_RunEvents::Event>& menisci );
 
   //! \brief Assemble the GMP analysis cancelled data.
-  //! \param details The details map.
-  //! \param status The status of the GMP.
-  void        assemble_GMP_analysis_cancelled( QMap<QString, QString> details, QString status );
+  //! \param cancelled The entries of cancelled jobs.
+  //! \param analysisCancelJson The stored entries, empty if no jobs were cancelled.
+  void        assemble_GMP_analysis_cancelled( const QList<US_RunEvents::Event>& cancelled, const QString& analysisCancelJson );
 
   //! \brief Assemble the GMP eSign reassign data.
   //! \param statusMap The map of the status.

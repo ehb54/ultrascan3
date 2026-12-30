@@ -1,6 +1,5 @@
 #include "us_db_provider.h"
 #include <QCheckBox>
-#include <QCollator>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QGroupBox>
@@ -25,6 +24,7 @@
 #include "us_model_simulation.h"
 #include "us_notify.h"
 #include "us_protocol_util.h"
+#include "us_run_events.h"
 #include "us_run_protocol.h"
 #include "us_settings.h"
 #include "us_sim_residuals.h"
@@ -2677,17 +2677,12 @@ void US_Analysis_auto::finalize_velmwl_species_selection( void )
    {
       QJsonObject jobj = QJsonDocument::fromJson( db->value( 0 ).toString().toUtf8() ).object();
 
-      QCollator   collator;
-      collator.setNumericMode( true ); // S2 < S10
-
       for ( int ic = 0; ic < channels_2dsa_approved.size(); ++ic )
       {
          QString     chan  = channels_2dsa_approved[ic];
          QJsonObject mobj  = jobj.value( chan ).toObject().value( "models" ).toObject();
          QStringList specs = mobj.keys();
-         std::sort( specs.begin(),
-                    specs.end(),
-                    [&collator]( const QString& a, const QString& b ) { return collator.compare( a, b ) < 0; } );
+         std::sort( specs.begin(), specs.end(), US_RunEvents::numberedLess );
 
          for ( int is = 0; is < specs.size(); ++is )
          {

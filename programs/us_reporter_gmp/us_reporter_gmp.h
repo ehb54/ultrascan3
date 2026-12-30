@@ -17,6 +17,7 @@
 #include "us_passwd.h"
 #include "us_plot_control_fem.h"
 #include "us_protocol_util.h"
+#include "us_report_results.h"
 #include "us_resplot_fem.h"
 #include "us_run_protocol.h"
 #include "us_select_item.h"
@@ -46,22 +47,6 @@ class US_ReporterGMP : public US_Widgets
          * @param param The specified parameter
          */
         US_ReporterGMP(QString param);
-
-        /**
-         * @brief Constructor for US_ReporterGMP for testing.
-         * @param test_params The parameters for testing
-         */
-        US_ReporterGMP(QMap<QString, QString> test_params);
-
-        /**
-         * @brief Function to write GMP report to DB for testing.
-         * @param runID The run ID
-         * @param protocolID The protocol ID
-         * @param invID The investigator ID
-         * @param protocolName The protocol name
-         * @param esign The electronic signature
-         */
-        void write_gmp_report_DB_test(QString runID, QString protocolID, int invID, QString protocolName, QString esign);
 
         QTreeWidget*           genTree       = nullptr;       //!< General report tree
         QTreeWidget*           miscTree      = nullptr;       //!< Miscellaneous report tree
@@ -242,6 +227,11 @@ class US_ReporterGMP : public US_Widgets
         US_SelectItem*                  pdiag_autoflow_db = nullptr; //!< Autoflow select item dialog for DB
 
         QString html_assembled;              //!< Assembled HTML string
+        US_ReportResults                report_results;              //!< Results of the report, stored as JSON
+        QByteArray                      report_results_json;         //!< report_results as saved, once the PDF is written
+        bool results_storable = false; //!< The database has the results procedures (checked when a report starts)
+        QMap<QString, QString>
+                integration_model_guids;     //!< Model GUID behind each stored integration value, by channel, wavelength and method
         QString html_failed;                 //!< Failed HTML string
         QString html_general;                //!< General HTML string
         QString html_lab_rotor;              //!< Lab rotor HTML string
@@ -368,9 +358,17 @@ class US_ReporterGMP : public US_Widgets
         int                    list_all_gmp_reports_db( QList<QStringList>&, IUS_DB2* ); //!< List all GMP reports from DB
         int list_all_autoflow_records(QList<QStringList>&); //!< List all autoflow records
         QMap<QString, QString> read_autoflow_record(int); //!< Read autoflow record
-        void write_pdf_report(void); //!< Write PDF report
+        bool                   write_pdf_report(); //!< Write the PDF and store an automatic report; false if it was not stored
         void remove_files_by_mask(QString, QStringList); //!< Remove files by mask
-        void write_gmp_report_DB(QString, QString); //!< Write GMP report to DB
+        bool    write_gmp_report_DB( QString, QString ); //!< Store the report and move its run to e-signatures, all or nothing
+        bool    store_report( IUS_DB2*,
+                              const QString&,
+                              const QString&,
+                              const QString&,
+                              QString&,
+                              QString& );           //!< The writes of write_gmp_report_DB()
+        void    report_not_saved( const QString& ); //!< Release the run's report stage and tell the user
+        bool    results_procedures_exist();         //!< Whether the database has the results procedures
         QString display_scan_excls( QList<int>, QList<int>, QList<int>, int, bool&, QString );
         
         void assemble_user_inputs_html(void); //!< Assemble user inputs in HTML
@@ -403,8 +401,8 @@ class US_ReporterGMP : public US_Widgets
                                                            QString&,
                                                            QString& ); //!< Read autoflow status record (last 2:
                                                                        //!< analysisVelMwl json/ts)
-        QMap<QString, QMap<QString, QString>> parse_autoflowStatus_json(const QString, const QString); //!< Parse autoflow status JSON
-        QMap<QString, QString> parse_autoflowStatus_analysis_json(const QString); //!< Parse autoflow status analysis JSON
+        QMap<QString, QMap<QString, QString>> parse_autoflowStatus_json( const QString,
+                                                                         const QString ); //!< Parse autoflow status JSON
 
         void read_reportLists_from_aprofile(QStringList&, QStringList&); //!< Read report lists from analysis profile
         bool readReportLists(QXmlStreamReader&, QMap<QString, QString>&, QMap<QString, QString>&); //!< Read report lists
@@ -570,6 +568,7 @@ class US_ReporterGMP : public US_Widgets
         bool exp_steps; //!< Experimental steps flag
         bool dat_steps; //!< Data steps flag
         bool                      report_aborted = false; //!< User aborted a simulation; stop the report
+        bool                      generate_again = false; //!< User asked to generate a report again that was not saved
         QStringList               unsaved_plots;          //!< Plot files an autoflow report could not write
         bool is_dmga_mc; //!< DMGA Monte Carlo flag
 
@@ -674,6 +673,10 @@ class US_ReporterGMP : public US_Widgets
         QString convert_ranges( QStringList, double );
         void convert_ranges_global( QMap<QString,QString>&, double );
         void process_abde_plots( void );
+        //! \brief Name in the report the analyzed ABDE channels whose data could not be read
+        void                         assemble_missing_abde_channels();
+        //! \brief Say in the report what was left out and why
+        void                         report_skipped( const QString& );
         void get_abde_channels( QStringList& );
         void get_abde_rmsds(QMap< QString, double >&);
         void get_abde_menisc(QMap< QString, double >&);
@@ -681,7 +684,6 @@ class US_ReporterGMP : public US_Widgets
         void get_abde_data_per_channel(QMap< QString, QMap < QString, QVector<QVector<double>> > >&);
         void get_abde_selected_signals( QMap< QString, QStringList >& );
 
-        QMap<QString, QString> read_autoflowGMPReportEsign_record(QString); //!< Read autoflow GMP report electronic signature record
         void get_assigned_oper_revs(QJsonDocument, QStringList&); //!< Get assigned operator revisions
 
 

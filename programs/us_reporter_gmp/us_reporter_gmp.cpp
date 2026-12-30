@@ -1,5 +1,4 @@
 #include "us_db_provider.h"
-#include <QCollator>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -10,6 +9,7 @@
 #include <QPdfWriter>
 #include <QPrinter>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QTimer>
 
 #include <memory>
@@ -42,6 +42,7 @@
 #include "us_distrib_stick.h"
 #include "us_model_simulation.h"
 #include "us_report_text.h"
+#include "us_run_events.h"
 #include "us_settings.h"
 #include "us_sim_residuals.h"
 #include "us_solution_vals.h"
@@ -64,137 +65,6 @@ using US_ReportText::table_row;
 #ifndef OS_TITLE
 #define OS_TITLE "Unknown OS"
 #endif
-
-// Test case(s): Constructor
-US_ReporterGMP::US_ReporterGMP( QMap< QString, QString> t_c ) : US_Widgets()
-{
-  QString report_filepath  = "/home/alexey/ultrascan/reports/eGFP-DNA-MW-08OCT23-run1981_GMP_DB.tar";
-  QString html_filePath    = "/home/alexey/ultrascan/reports/eGFP-DNA-MW-08OCT23-run1981/html_string.html";
-  int autolfowGMPReportID  = 25;
-  
-  QString autoStatusID     = QString::number(231);
-  QString autoID           = QString::number(1002);
-
-  write_gmp_report_DB_test(report_filepath, html_filePath, autolfowGMPReportID,
-			   autoStatusID, autoID);
-}
-
-//write GMP report to DB Test
-void US_ReporterGMP::write_gmp_report_DB_test( QString report_filepath, QString html_filePath,
-					       int autolfowGMPReportID, QString autoStatusID, QString autoID )
-{
-  
-  bool clear_GMP_report_record = false;
-
-  auto db = US_DBProvider::open();
-
-  if ( db->lastErrno() != US_DB2::OK )
-  {
-     QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
-     return;
-  }
-
-
-  //Write HTML strign to file & later save to DB withing general archive
-  qDebug() << "[TEST] Writing HTML Blob of filePath -- " << html_filePath;
-
-  int writeStatus_html = db->writeBlobToDB( html_filePath, QString( "upload_gmpReportData_html" ), autolfowGMPReportID );
-
-  if ( writeStatus_html == US_DB2::DBERROR )
-    {
-       QMessageBox::warning( this,
-                             "Error",
-                             "Error processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" +
-                                "Could not open file or no data \n" );
-       clear_GMP_report_record = true;
-    }
-  
-  else if ( writeStatus_html != US_DB2::OK )
-    {
-       QMessageBox::warning( this, "Error", "returned processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" );
-
-       clear_GMP_report_record = true;
-    }
-  
-  /**********************************************************************************/
-  //// .Tar Blob
-  qDebug() << "[TEST] Writing .TAR Blob of filePath -- " << report_filepath;
-
-  int writeStatus = db->writeBlobToDB( report_filepath, QString( "upload_gmpReportData" ), autolfowGMPReportID );
-
-  if ( writeStatus == US_DB2::DBERROR )
-    {
-       QMessageBox::warning( this,
-                             "Error",
-                             "Error processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" +
-                                "Could not open file or no data \n" );
-       clear_GMP_report_record = true;
-    }
-  
-  else if ( writeStatus != US_DB2::OK )
-    {
-       QMessageBox::warning( this, "Error", "returned processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" );
-
-       clear_GMP_report_record = true;
-    }
-  
-  /*************************************************************************/
-
-  
-  /*************************************************************************/
-      
-  QStringList qry;    
-  if ( clear_GMP_report_record )
-    {
-      qDebug() << "Something went wrong!!";
-      // qry.clear();
-      // qry << "clear_autoflowGMPReportRecord" << QString::number( autolfowGMPReportID );
-      // db.query( qry );
-
-      //Maybe revert 'reporting' stage in the autoflowStages??
-    }
-  else
-    {
-      //Report generated && .PDF GMP report saved to autoflowGMPReport:
-      //No, we can write information on who/when generated report: ///////////////////////
-      
-      //get user info
-      qry.clear();
-      qry <<  QString( "get_user_info" );
-      db->query( qry );
-      db->next();
-
-      int     ID    = db->value( 0 ).toInt();
-      QString fname = db->value( 1 ).toString();
-      QString lname = db->value( 2 ).toString();
-      QString email = db->value( 4 ).toString();
-      int     level = db->value( 5 ).toInt();
-
-      QString reporting_Json;
-      
-      reporting_Json. clear();
-      reporting_Json += "{ \"Person\": ";
-      
-      reporting_Json += "[{";
-      reporting_Json += "\"ID\":\""     + QString::number( ID )     + "\",";
-      reporting_Json += "\"fname\":\""  + fname                     + "\",";
-      reporting_Json += "\"lname\":\""  + lname                     + "\",";
-      reporting_Json += "\"email\":\""  + email                     + "\",";
-      reporting_Json += "\"level\":\""  + QString::number( level )  + "\"";
-      reporting_Json += "}]}";
-      
-      qry.clear();
-      qry << "update_autoflowStatusReport_record"
-	  << autoStatusID
-	  << autoID
-	  << reporting_Json;
-
-      db->query( qry );
-    }
-}
- 
-// END Test Case /////////////////////////////////////////////////////////////////////////////////
-
 
 // Constructor
 US_ReporterGMP::US_ReporterGMP() : US_Widgets()
@@ -1483,7 +1353,8 @@ void US_ReporterGMP::load_gmp_report_db ( void )
         << "Run Name"
         //<< "Protocol Name"
         << "Created"
-        << "Filename (.pdf)";
+        << "Filename (.pdf)"
+        << "Run Label";
 
    QString autoflow_btn = "AUTOFLOW_GMP_REPORT";
 
@@ -1617,12 +1488,13 @@ int US_ReporterGMP::list_all_gmp_reports_db( QList<QStringList>& gmpReportsDBdat
 	                                             .section( ":", 0, 1 ) + " UTC";
       
       QString filenamePdf            = db->value( 5 ).toString();
-         
+      QString runLabel               = db->value( 6 ).toString();
+
       // gmpreportentry << id << autoflowHistoryName // << protocolName
       // 		     << time_created.toString() << filenamePdf;
       gmpreportentry << id << autoflowHistoryName // << protocolName
-		     << ptime_created << filenamePdf;
-      
+                     << ptime_created << filenamePdf << runLabel;
+
       gmpReportsDBdata << gmpreportentry;
       nrecs++;
     }
@@ -1968,10 +1840,17 @@ int US_ReporterGMP::list_all_autoflow_records( QList< QStringList >& autoflowdat
 	{
 	  if ( status == "LIVE_UPDATE" )
 	    autoflowentry << QString( tr( "RUNNING" ) );
-	  if ( status == "EDITING" || status == "EDIT_DATA" || status == "ANALYSIS" || status == "REPORT" || status == "E-SIGNATURES" )
-	    autoflowentry << QString( tr( "COMPLETED" ) );
-	    //autoflowentry << time_started.toString();
-	}
+     else if ( status == "EDITING" || status == "EDIT_DATA" || status == "ANALYSIS" || status == "REPORT" ||
+               status == "E-SIGNATURES" )
+     {
+        autoflowentry << QString( tr( "COMPLETED" ) );
+     }
+     else // Every run has a value in this column
+     {
+        autoflowentry << QString( tr( "UNKNOWN" ) );
+     }
+     //autoflowentry << time_started.toString();
+   }
 
       if ( status == "EDITING" )
 	status = "LIMS_IMPORT";
@@ -2827,9 +2706,6 @@ bool US_ReporterGMP::read_velmwl_channels( void )
    // missing here (older run, or nothing recorded) means "show every species".
    QJsonObject selobj = QJsonDocument::fromJson( db->value( 2 ).toString().toUtf8() ).object();
 
-   QCollator   collator;
-   collator.setNumericMode( true ); // S2 < S10
-
    for ( auto it = jobj.constBegin(); it != jobj.constEnd(); ++it )
    {
       QJsonObject chdec = it.value().toObject();
@@ -2841,9 +2717,7 @@ bool US_ReporterGMP::read_velmwl_channels( void )
 
       QJsonObject mobj    = chdec.value( "models" ).toObject();
       QStringList species = mobj.keys();
-      std::sort( species.begin(),
-                 species.end(),
-                 [&collator]( const QString& a, const QString& b ) { return collator.compare( a, b ) < 0; } );
+      std::sort( species.begin(), species.end(), US_RunEvents::numberedLess );
 
       QStringList guids;
       for ( int ii = 0; ii < species.size(); ++ii )
@@ -3980,7 +3854,14 @@ void US_ReporterGMP::generate_report( void )
   ///////////////////////////////////////////////////
 
   report_aborted = false;
+  generate_again = false;
+  report_results.clear();
+  report_results_json.clear();
+  integration_model_guids.clear();
   unsaved_plots.clear();
+  // An automatic report prints the results checksum and stores the results
+  // only on a database that has the results procedures; it is kept either way.
+  results_storable = auto_mode && results_procedures_exist();
 
   int msg_range = currProto.rpSolut.nschan + 5;
 
@@ -4114,6 +3995,7 @@ void US_ReporterGMP::generate_report( void )
    {
       gmp_busy( tr( "Processing ABDE plots..." ) );
       process_abde_plots();
+      assemble_missing_abde_channels();
 
       for ( int ac = 0; ac < abde_channList.size(); ++ac )
       {
@@ -4250,6 +4132,7 @@ void US_ReporterGMP::generate_report( void )
           qDebug() << "Assembling plots ABDE!";
           gmp_busy( tr( "Processing ABDE plots..." ) );
           process_abde_plots();
+          assemble_missing_abde_channels();
           for ( int ac = 0; ac < abde_channList.size(); ++ac )
           {
              QString key_m = "Channel " + abde_channList[ac];
@@ -4297,120 +4180,31 @@ void US_ReporterGMP::generate_report( void )
     }
   //End of Part 2
 
-  //Create .PDF file && write to Db:
-  write_pdf_report( );
-  gmp_progress_hide(); // end of the progress dialog's life for this run
-  qApp->processEvents();
+    // Write the PDF; an automatic report is also stored and its run moved on
+    const bool saved = write_pdf_report();
+    gmp_progress_hide(); // end of the progress dialog's life for this run
+    qApp->processEvents();
 
-  pb_view_report -> setEnabled( true );
+    pb_view_report->setEnabled( true );
 
 
-  //TEST !!!!!!!!1
-  //auto_mode = false; //REMOVE!!!
-  if ( auto_mode )
+    //TEST !!!!!!!!1
+    //auto_mode = false; //REMOVE!!!
+    if ( auto_mode )
     {
 
       pb_view_report_auto->setVisible( true );
 
-      /******* NOTES *******************************************
-	       
-	       1. For assigned oper/rev/appr. cases (default): 
-	          -- inform user that they are assigned && those assignees will re-attach later;
-		  -- do NOT let to proceed to 7. e-Signatures
-		  -- still enable to View GMP Report
-		  -- update autoflow's status to 'E-SIGNATURE'
-      ************************************************************/
-
-      //Update autoflow status to 'E-SIGNATURES':
-     
-
-      //Compose "{to_sign:["","",...]}" out of operatorListJson, reviewersListJson, approversListJson
-      //&& update 'eSignStatusJson' of the autoflowGMPReportEsign record with it
-      QMap< QString, QString> eSign_details = read_autoflowGMPReportEsign_record( AutoflowID_auto );
-      QStringList oper_rev_joinedList;
-
-      QJsonDocument jsonDocOperList = QJsonDocument::fromJson( eSign_details[ "operatorListJson" ] .toUtf8() );
-      get_assigned_oper_revs( jsonDocOperList, oper_rev_joinedList );
-      
-      QJsonDocument jsonDocRevList  = QJsonDocument::fromJson( eSign_details[ "reviewersListJson" ] .toUtf8() );
-      get_assigned_oper_revs( jsonDocRevList, oper_rev_joinedList );
-      
-      QJsonDocument jsonDocApprList  = QJsonDocument::fromJson( eSign_details[ "approversListJson" ] .toUtf8() );
-      get_assigned_oper_revs( jsonDocApprList, oper_rev_joinedList );
-
-      qDebug() << "OperRevAppr_list -- " << oper_rev_joinedList;
-
-      //Minimum structure of eSignStatusJson field:
-      QString eSignStatusJson = "{\"to_sign\":[";
-      for (int i=0; i<oper_rev_joinedList.size(); ++i )
-	{
-	  eSignStatusJson += "\"" + oper_rev_joinedList[i] + "\",";
-	}
-      eSignStatusJson. chop(1);
-      eSignStatusJson += "]}";
-       
-      qDebug() << "operRevToSignJsonObject -- "  << eSignStatusJson;
-
-
-      auto db = US_DBProvider::open();
-
-      if ( db->lastErrno() != US_DB2::OK )
-	{
-	  QApplication::restoreOverrideCursor();
-	  QMessageBox::information( this,
-				    tr( "DB Connection Problem" ),
-				    tr( "AutoflowHistory: there was an error connecting to the database:\n" )
-				    + db->lastError() );
-	  	  return;
-	}
-      QStringList qry;
-            
-      //Update autoflow record with 'E-SIGNATURES'
-      qry. clear();
-      // qry << "update_autoflow_at_report"
-      // 	  << runID
-      // 	  << optimaName;
-      qry << "update_autoflow_at_report"
-	  << AutoflowID_auto;
-      //db->query( qry );
-      
-      int status = db->statusQuery( qry );
-      
-      if ( status == US_DB2::NO_AUTOFLOW_RECORD )
-	{
-	  QMessageBox::warning( this,
-				tr( "Autoflow Record Not Updated" ),
-				tr( "No autoflow record\n"
-				    "associated with this experiment." ) );
-	  return;
-	}
-
-   //Update autoflowGMPReportEsign record with eSignStatusJson
-   qry.clear();
-   qry << "update_gmp_review_record_by_esigner" << eSign_details["ID"] << AutoflowID_auto << eSignStatusJson << "NO";
-
-   qDebug() << "Update \"to_sign\": qry -- " << qry;
-   db->query( qry );
-
-
-   /************************************************************************/
-   //copy autoflow record to autoflowHistory table:
-   //INSERT INTO autoflowHistory SELECT * FROM autoflow WHERE ID=${ID}//
-
-   qry.clear();
-   qry << "new_autoflow_history_record" << AutoflowID_auto;
-   qDebug() << "Query for autoflowHistory -- " << qry;
-   db->query( qry );
-
-   /*** TEST - DO NOT delete parent autoflow YET --------------------------------- **/
-   //delete autoflow record
-   qry.clear();
-   qry << "delete_autoflow_record_by_id" << AutoflowID_auto;
-   db->statusQuery( qry );
-   /****/
-
-   // Done with the database: release the connection before the modal dialog below
-   db.reset();
+      // The user has been told; the run is still at its report stage
+      if ( !saved )
+      {
+         if ( generate_again )
+         {
+            // Queued here, after the last processEvents(), so the retry does not run inside this report.
+            QTimer::singleShot( 0, this, &US_ReporterGMP::generate_report );
+         }
+         return;
+      }
 
    //Inform user of the PDF location
    QMessageBox msgBox_a;
@@ -4581,6 +4375,12 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
       double rmsd = ( vari > 0.0 ) ? sqrt( vari ) : 0.0;
       mstr += table_row( tr( "Residual RMS Deviation, " ) + species[im] + ":",
                          ( rmsd > 0.0 ) ? QString::number( rmsd ) : tr( "(none)" ) );
+      QJsonObject entry;
+      entry.insert( "channel_tag", chan_tag );
+      entry.insert( "species", species[im] );
+      entry.insert( "model_guid", models[im].modelGUID );
+      entry.insert( "rmsd", ( rmsd > 0.0 ) ? US_ReportResults::number( rmsd ) : QJsonValue( QJsonValue::Null ) );
+      report_results.add( "rmsd", entry );
       mstr += table_row( tr( "Number of Components, " ) + species[im] + ":", QString::number( models[im].components.size() ) );
    }
    mstr += indent( 2 ) + "</table>\n";
@@ -4664,6 +4464,26 @@ QString US_ReporterGMP::distrib_info_velmwl( const QString&         chan_tag,
             // The fraction and pass/fail (US_Calc "velmwl_report_item")
             const US_Calc::Gmp::VelMwlItemResult item_result = US_Calc::Gmp::evaluate_velmwl_item(
                models[im].calc_model(), { type, curr_item.method, low, high, frac_tot_r, tol_r } );
+            QJsonObject entry;
+            entry.insert( "channel_tag", chan_tag );
+            entry.insert( "species", species[im] );
+            entry.insert( "model_guid", models[im].modelGUID );
+            entry.insert( "type", type );
+            entry.insert( "method", curr_item.method );
+            entry.insert( "range_low", US_ReportResults::number( low ) );
+            entry.insert( "range_high", US_ReportResults::number( high ) );
+            entry.insert( "fraction_target", US_ReportResults::number( frac_tot_r ) );
+            entry.insert( "tolerance", US_ReportResults::number( tol_r ) );
+            if ( item_result.supported )
+            {
+               entry.insert( "fraction_model", US_ReportResults::number( item_result.fraction_percent ) );
+               entry.insert( "passed", item_result.passed );
+            }
+            else
+            {
+               entry.insert( "passed", QJsonValue( QJsonValue::Null ) ); // printed as n/a
+            }
+            report_results.add( "velmwl", entry );
 
             if ( !item_result.supported )
             {
@@ -4900,6 +4720,23 @@ void US_ReporterGMP::process_abde_plots( void )
   //assemble_plots_html(ABDEPlotsFileNames);
 }
 
+void US_ReporterGMP::assemble_missing_abde_channels()
+{
+   const QStringList analyzed = abde_ranges_percents.keys();
+   for ( const QString& channel : analyzed )
+   {
+      if ( !abde_channList.contains( channel ) )
+      {
+         report_skipped(
+            tr( "The stored data of channel %1 could not be read, so its analysis is not in this report." ).arg( channel ) );
+      }
+   }
+   if ( analyzed.isEmpty() && abde_channList.isEmpty() )
+   {
+      report_skipped( tr( "No analyzed channels were found for this run." ) );
+   }
+}
+
 void US_ReporterGMP::get_abde_channels( QStringList& abde_cl_p)
 {
   abde_channList = abde_cl_p;
@@ -4934,58 +4771,6 @@ void US_ReporterGMP::get_abde_selected_signals( QMap< QString, QStringList >& se
 }
 
 //read eSign GMP record for assigned oper(s) && rev(s) && status
-QMap< QString, QString> US_ReporterGMP::read_autoflowGMPReportEsign_record( QString aID)
-{
-  QMap< QString, QString> eSign_record;
-
-  auto                    db = US_DBProvider::open();
-
-  if ( db->lastErrno() != US_DB2::OK )
-    {
-      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
-			    tr( "Could not connect to database \n" ) + db->lastError() );
-
-      return eSign_record;
-    }
-
-  QStringList qry;
-  qry << "get_gmp_review_info_by_autoflowID" << aID;
-  qDebug() << "read eSing rec, qry -- " << qry;
-  
-  db->query( qry );
-
-  if ( db->lastErrno() == US_DB2::OK )      // e-Sign record exists
-    {
-      while ( db->next() )
-	{
-	  eSign_record[ "ID" ]                   = db->value( 0 ).toString(); 
-	  eSign_record[ "autoflowID" ]           = db->value( 1 ).toString();
-	  eSign_record[ "autoflowName" ]         = db->value( 2 ).toString();
-	  eSign_record[ "operatorListJson" ]     = db->value( 3 ).toString();
-	  eSign_record[ "reviewersListJson" ]    = db->value( 4 ).toString();
-	  eSign_record[ "eSignStatusJson" ]      = db->value( 5 ).toString();
-	  eSign_record[ "eSignStatusAll" ]       = db->value( 6 ).toString();
-	  eSign_record[ "createUpdateLogJson" ]  = db->value( 7 ).toString();
-	  eSign_record[ "approversListJson" ]    = db->value( 8 ).toString();
-	  eSign_record[ "smeListJson" ]          = db->value( 9 ).toString();
-	                
-	  eSign_record[ "isEsignRecord" ]        = QString("YES");
-	}
-    }
-  else
-    {
-      //No record, so no oper/revs assigned!
-      qDebug() << "No e-Sign GMP record exists!!";
-      eSign_record. clear();
-    }
-
-
-  //test
-    db.reset();
-
-    return eSign_record;
-}
-
 //form a string of opers/revs out of jsonDoc
 void US_ReporterGMP::get_assigned_oper_revs( QJsonDocument jsonDoc, QStringList& roa_list )
 {
@@ -5650,17 +5435,9 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
     const QString stage  = triple_information.value( "stage_name" );
     const int     mID    = Triple_to_ModelsDesc.value( triple ).value( stage ).toInt();
 
-    // The report says why the triple and model are missing, without a message
-    // box that would stop an unattended report
-    auto          skipped = [this]( const QString& reason )
-    {
-       qWarning().noquote() << "US_ReporterGMP:" << reason;
-       html_assembled += "<p class=\"pagebreak \">\n";
-       html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
-    };
     if ( mID <= 0 )
     {
-       skipped( tr( "No model was found for %1 (%2)." ).arg( triple, stage ) );
+       report_skipped( tr( "No model was found for %1 (%2)." ).arg( triple, stage ) );
        return false;
     }
 
@@ -5674,7 +5451,7 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
   qDebug() << "LdM:  model load rc" << rc;
   if ( rc != US_DB2::OK )
   {
-     skipped( tr( "Could not load model %1 for %2 (%3)." ).arg( mID ).arg( triple, stage ) );
+     report_skipped( tr( "Could not load model %1 for %2 (%3)." ).arg( mID ).arg( triple, stage ) );
      return false;
   }
   qApp->processEvents();
@@ -5692,7 +5469,7 @@ bool US_ReporterGMP::loadModel( QMap < QString, QString > & triple_information )
 
   if ( model.components.isEmpty() )
   {
-     skipped( tr( "Model %1 for %2 (%3) has no components." ).arg( mID ).arg( triple, stage ) );
+     report_skipped( tr( "Model %1 for %2 (%3) has no components." ).arg( mID ).arg( triple, stage ) );
      return false;
   }
 
@@ -6471,6 +6248,15 @@ void US_ReporterGMP::process_combined_plots ( QString filename_passed )
   qApp->processEvents();
 }
 
+// The report says what is missing and why, without a message box that would
+// stop an unattended report
+void US_ReporterGMP::report_skipped( const QString& reason )
+{
+   qWarning().noquote() << "US_ReporterGMP:" << reason;
+   html_assembled += "<p class=\"pagebreak \">\n";
+   html_assembled += indent( 2 ) + "<p><b>" + tr( "Skipped:" ) + "</b> " + reason.toHtmlEscaped() + "</p>\n";
+}
+
 //Plot pseudo3d distr.
 void US_ReporterGMP::plot_pseudo3D( QString triple_name,  QString stage_model)
 {
@@ -6510,7 +6296,7 @@ void US_ReporterGMP::plot_pseudo3D( QString triple_name,  QString stage_model)
   qDebug() << "m_t_r_id to model_loader -- " << m_t_r_id;
   
   sdiag_pseudo3d = new US_Pseudo3D_Combine();
-  sdiag_pseudo3d -> load_distro_auto ( QString::number( invID ), m_t_r_id );
+  const bool model_found = sdiag_pseudo3d->load_distro_auto( QString::number( invID ), m_t_r_id );
 
   //Replace back for internals
   if ( triple_name.contains("Interference") )
@@ -6530,6 +6316,17 @@ void US_ReporterGMP::plot_pseudo3D( QString triple_name,  QString stage_model)
   qDebug() << "[in plot_pseudo3D()]: show_s_d -- "    << show_s_d;
   qDebug() << "[in plot_pseudo3D()]: show_mw_ff0 -- " << show_mw_ff0;
   qDebug() << "[in plot_pseudo3D()]: show_mw_d -- "   << show_mw_d;
+
+  if ( !model_found )
+  {
+     if ( show_s_ff0 || show_s_d || show_mw_ff0 || show_mw_d )
+     {
+        report_skipped(
+           tr( "The pseudo-3D plots of %1 (%2) could not be drawn: model %3 could not be loaded from the investigator's models." )
+              .arg( triple_name, stage_model, modelid ) );
+     }
+     return;
+  }
 
   if ( dataSource .contains("DiskAUC:Absorbance") && simulatedData )
     t_name = t_name. replace( "A", "S" );
@@ -6815,6 +6612,7 @@ void  US_ReporterGMP::assemble_run_details_html( void )
 
           html_assembled +=
              table_row( tr( "Duration" ), val_target_hh_mm, QString::number( val_tol ) + "%", val_measured_hh_mm, "", val_passed );
+          report_results.add( "run_checks", US_ReportResults::check( "duration", "s", duration_check ) );
        }
 
        //Temperature
@@ -6835,6 +6633,9 @@ void  US_ReporterGMP::assemble_run_details_html( void )
                                        QString::number( val_measured ),
                                        QString::number( val_measured_stdd ),
                                        val_passed );
+          QJsonObject entry = US_ReportResults::check( "temperature", "C", check );
+          entry.insert( "stdev", US_ReportResults::number( val_measured_stdd ) );
+          report_results.add( "run_checks", entry );
 
           //Plot Temp. plot
           QString img01File = dirName + "/" + "RunDetails_Temperature" + svgext;
@@ -6859,6 +6660,7 @@ void  US_ReporterGMP::assemble_run_details_html( void )
                                        QString::number( val_measured ),
                                        "",
                                        val_passed );
+          report_results.add( "run_checks", US_ReportResults::check( "speed", "rpm", check ) );
 
           //Plot Raw Speed plot
           QString img01File = dirName + "/" + "RunDetails_Speed" + svgext;
@@ -7115,24 +6917,22 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
   QMap< QString, QMap < QString, QString > > status_map_c = parse_autoflowStatus_json( createdGMPrunJson, "" );
 
   //html_assembled += tr("<br>");
-  html_assembled += tr(
-		           "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Initiated by: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr><td>User ID: </td> <td>%1</td></tr>"
-			   "<tr><td>Name: </td><td> %2, %3 </td></tr>"
-			   "<tr><td>E-mail: </td><td> %4 </td> </tr>"
-			   "<tr><td>Level: </td><td> %5 </td></tr>"
-			   "</table>"
-			   )
-    .arg( status_map_c[ "Person" ][ "ID"] )                       //1
-    .arg( status_map_c[ "Person" ][ "lname" ] )                   //2
-    .arg( status_map_c[ "Person" ][ "fname" ] )                   //3
-    .arg( status_map_c[ "Person" ][ "email" ] )                   //4
-    .arg( status_map_c[ "Person" ][ "level" ] )                   //5
-    ;
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Initiated by: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr><td>User ID: </td> <td>%1</td></tr>"
+                        "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                        "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                        "<tr><td>Level: </td><td> %5 </td></tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map_c["Person"]["ID"] ) )    //1
+                       .arg( US_RunEvents::html( status_map_c["Person"]["lname"] ) ) //2
+                       .arg( US_RunEvents::html( status_map_c["Person"]["fname"] ) ) //3
+                       .arg( US_RunEvents::html( status_map_c["Person"]["email"] ) ) //4
+                       .arg( US_RunEvents::html( status_map_c["Person"]["level"] ) ) //5
+     ;
 
   html_assembled += tr(
 			   "<table style=\"margin-left:10px\">"
@@ -7153,14 +6953,12 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
   // break between them -- see printDocument()/paintPage() for why a page
   // break landing between two adjacent, separately-tabled blocks was
   // possible, and platform-dependent (see reportFontFamily()).
-  html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<tr><td><b><i>Comment at the Time of GMP Run Initiation: </i></b></td></tr>"
-			   "<tr><td style=\"padding-left:15px\"> Comment:  %1 </td></tr>"
-			   "</table>"
-			   )
-    .arg( status_map_c[ "Comment" ][ "comment"] )     //1
-    ;
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<tr><td><b><i>Comment at the Time of GMP Run Initiation: </i></b></td></tr>"
+                        "<tr><td style=\"padding-left:15px\"> Comment:  %1 </td></tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map_c["Comment"]["comment"] ) ) //1
+     ;
   html_assembled += tr("<hr>");
   
 
@@ -7203,57 +7001,51 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 	;
 
       //Parse Json
-      QMap< QString, QMap < QString, QString > > status_map = parse_autoflowStatus_json( json_str, im.key() );
-      
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Performed by: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr><td>User ID: </td> <td>%1</td></tr>"
-			   "<tr><td>Name: </td><td> %2, %3 </td></tr>"
-			   "<tr><td>E-mail: </td><td> %4 </td> </tr>"
-			   "<tr><td>Level: </td><td> %5 </td></tr>"
-			   "</table>"
-			   )
-	.arg( status_map[ "Person" ][ "ID"] )                       //1
-	.arg( status_map[ "Person" ][ "lname" ] )                   //2
-	.arg( status_map[ "Person" ][ "fname" ] )                   //3
-	.arg( status_map[ "Person" ][ "email" ] )                   //4
-	.arg( status_map[ "Person" ][ "level" ] )                   //5
-	;
+      QMap<QString, QMap<QString, QString>> status_map = parse_autoflowStatus_json( json_str, im.key() );
 
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Operation, Timestamp: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr>"
-			   "<td> Type:             %1 </td> "
-			   "<td> Performed at:     %2 (UTC) </td>"
-			   "</tr>"
-			   "</table>"
-			   )
-	.arg( status_map[ "Remote Operation" ][ "type"] )      //1
-	.arg( operation_types_live_update_ts[ im.key() ] )     //2
-	;
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<caption align=left> <b><i>Performed by: </i></b> </caption>"
+                            "</table>"
+
+                            "<table style=\"margin-left:25px\">"
+                            "<tr><td>User ID: </td> <td>%1</td></tr>"
+                            "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                            "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                            "<tr><td>Level: </td><td> %5 </td></tr>"
+                            "</table>" )
+                           .arg( US_RunEvents::html( status_map["Person"]["ID"] ) )    //1
+                           .arg( US_RunEvents::html( status_map["Person"]["lname"] ) ) //2
+                           .arg( US_RunEvents::html( status_map["Person"]["fname"] ) ) //3
+                           .arg( US_RunEvents::html( status_map["Person"]["email"] ) ) //4
+                           .arg( US_RunEvents::html( status_map["Person"]["level"] ) ) //5
+         ;
+
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<caption align=left> <b><i>Operation, Timestamp: </i></b> </caption>"
+                            "</table>"
+
+                            "<table style=\"margin-left:25px\">"
+                            "<tr>"
+                            "<td> Type:             %1 </td> "
+                            "<td> Performed at:     %2 (UTC) </td>"
+                            "</tr>"
+                            "</table>" )
+                           .arg( US_RunEvents::html( status_map["Remote Operation"]["type"] ) ) //1
+                           .arg( operation_types_live_update_ts[im.key()] )                     //2
+         ;
 
       QString t_comment = status_map[ "Comment" ][ "comment"].isEmpty() ? "N/A" : status_map[ "Comment" ][ "comment"];
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Reason for Operation: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr>"
-			   "<td> Comment:          %1 </td> "
-			   "</tr>"
-			   "</table>"
-			   )
-	.arg( t_comment )                                      //1
-	;
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<caption align=left> <b><i>Reason for Operation: </i></b> </caption>"
+                            "</table>"
+
+                            "<table style=\"margin-left:25px\">"
+                            "<tr>"
+                            "<td> Comment:          %1 </td> "
+                            "</tr>"
+                            "</table>" )
+                           .arg( US_RunEvents::html( t_comment ) ) //1
+         ;
     }
   if ( !stopOptimaJson.isEmpty() || !skipOptimaJson.isEmpty() )
     html_assembled += tr("<hr>");
@@ -7368,54 +7160,48 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
          }
       }
 
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Performed by: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr><td>User ID: </td> <td>%1</td></tr>"
-			   "<tr><td>Name: </td><td> %2, %3 </td></tr>"
-			   "<tr><td>E-mail: </td><td> %4 </td> </tr>"
-			   "<tr><td>Level: </td><td> %5 </td></tr>"
-			   "</table>"
-			   )
-	.arg( status_map[ "Person" ][ "ID"] )                       //1
-	.arg( status_map[ "Person" ][ "lname" ] )                   //2
-	.arg( status_map[ "Person" ][ "fname" ] )                   //3
-	.arg( status_map[ "Person" ][ "email" ] )                   //4
-	.arg( status_map[ "Person" ][ "level" ] )                   //5
-	;
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<caption align=left> <b><i>Performed by: </i></b> </caption>"
+                            "</table>"
+
+                            "<table style=\"margin-left:25px\">"
+                            "<tr><td>User ID: </td> <td>%1</td></tr>"
+                            "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                            "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                            "<tr><td>Level: </td><td> %5 </td></tr>"
+                            "</table>" )
+                           .arg( US_RunEvents::html( status_map["Person"]["ID"] ) )    //1
+                           .arg( US_RunEvents::html( status_map["Person"]["lname"] ) ) //2
+                           .arg( US_RunEvents::html( status_map["Person"]["fname"] ) ) //3
+                           .arg( US_RunEvents::html( status_map["Person"]["email"] ) ) //4
+                           .arg( US_RunEvents::html( status_map["Person"]["level"] ) ) //5
+         ;
 
       QString ref_scan_method = ( dataSource. contains( "Absorbance" ) ) ? "N/A" : status_map[ "RefScan" ][ "type"];
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Reference Scan, Data Saving: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr>"
-			   "<td> Ref. Scan Method:  %1 </td> "
-			   "<td> Data Saved at:     %2 (UTC)</td>"
-			   "</tr>"
-			   "</table>"
-			   )
-	.arg( ref_scan_method )                      //1
-	.arg( data_types_import_ts[ im.key() ] )     //2
-	;
-      
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<caption align=left> <b><i>Reference Scan, Data Saving: </i></b> </caption>"
+                            "</table>"
+
+                            "<table style=\"margin-left:25px\">"
+                            "<tr>"
+                            "<td> Ref. Scan Method:  %1 </td> "
+                            "<td> Data Saved at:     %2 (UTC)</td>"
+                            "</tr>"
+                            "</table>" )
+                           .arg( US_RunEvents::html( ref_scan_method ) ) //1
+                           .arg( data_types_import_ts[im.key()] )        //2
+         ;
+
       // Label + value kept in a single table (see note above) to prevent the
       // page-break/pagination drift previously seen between "Comment at the
       // Time of Data Saving:" and its "Comment: ..." value.
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<tr><td><b><i>Comment at the Time of Data Saving: </i></b></td></tr>"
-			   "<tr><td style=\"padding-left:15px\"> Comment:  %1 </td></tr>"
-			   "</table>"
-			   )
-	.arg( status_map[ "Comment when SAVED" ][ "comment_when_saved"] )     //1
-	;
-      
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<tr><td><b><i>Comment at the Time of Data Saving: </i></b></td></tr>"
+                            "<tr><td style=\"padding-left:15px\"> Comment:  %1 </td></tr>"
+                            "</table>" )
+                           .arg( US_RunEvents::html( status_map["Comment when SAVED"]["comment_when_saved"] ) ) //1
+         ;
+
 
       //Add list if dropped triples per optics system:
       if ( !dtype_opt_dropped_triples. isEmpty() )
@@ -7430,20 +7216,14 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
 	  for ( int i=0; i < dtype_opt_dropped_triples.size(); ++i )
 	    {
-	      html_assembled += tr(
-				   "<tr>"
-				   "<td> Triple Name: </td> <td style=\"color:red;\"> %1 </td> "
-				   "</tr>"
-				   )
-		.arg( dtype_opt_dropped_triples[ i ] )
-		;
-	    }
-	  
-	  html_assembled += tr(
-			       "</table>"
-			       );
-			       
-	}
+          html_assembled += tr( "<tr>"
+                                "<td> Triple Name: </td> <td style=\"color:red;\"> %1 </td> "
+                                "</tr>" )
+                               .arg( US_RunEvents::html( dtype_opt_dropped_triples[i] ) );
+       }
+
+       html_assembled += tr( "</table>" );
+   }
 
       //Add comments for Dropped triples|channels|select channels (if any):
       if ( status_map. contains("Dropped") )
@@ -7461,55 +7241,53 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 	  QMap < QString, QString >::iterator dr;
 	  for ( dr = status_map[ "Dropped" ].begin(); dr != status_map[ "Dropped" ].end(); ++dr )
 	    {
-	      html_assembled += tr(
-				   "<tr>"
-				   "<td> Dropped:     %1 </td>"
-				   "<td> Comment:     %2 </td>"
-				   "</tr>"
-				   )
-		.arg( dr.key()   )     //1
-		.arg( dr.value() )     //2
-		;
-	    }
-	  html_assembled += tr( "</table>" );
+          html_assembled += tr( "<tr>"
+                                "<td> Dropped:     %1 </td>"
+                                "<td> Comment:     %2 </td>"
+                                "</tr>" )
+                               .arg( US_RunEvents::html( dr.key() ) )   //1
+                               .arg( US_RunEvents::html( dr.value() ) ) //2
+             ;
+       }
+       html_assembled += tr( "</table>" );
 
-     // Names of the actually dropped triples / channels (recorded at 3.
-     // IMPORT; the only source for VEL-MWL, where there are no
-     // per-wavelength autoflowReports to build the list above from):
-     if ( status_map.contains( "DroppedItems" ) )
-     {
-        QString                          items_html;
-        QMap<QString, QString>::iterator di;
-        for ( di = status_map["DroppedItems"].begin(); di != status_map["DroppedItems"].end(); ++di )
-        {
-           if ( di.key() == "Triples" )
-           {
-              // skip only if the profile-based list above already contains
-              // every recorded triple
-              QStringList rec        = di.value().split( ",", Qt::SkipEmptyParts );
-              bool        all_listed = !rec.isEmpty();
-              for ( int rr = 0; rr < rec.size(); rr++ )
-              {
-                 if ( !dtype_opt_dropped_triples.contains( rec[rr].trimmed() ) )
-                 {
-                    all_listed = false;
-                 }
-              }
-              if ( all_listed )
-              {
-                 continue;
-              }
-           }
-           items_html += "<tr><td> " + di.key().toHtmlEscaped() +
-                         " dropped: </td>"
-                         "<td style=\"color:red;\"> " +
-                         di.value().toHtmlEscaped() + " </td></tr>";
-        }
-        if ( !items_html.isEmpty() )
-        {
-           html_assembled += "<table style=\"margin-left:25px\">" + items_html + "</table>";
-        }
-     }
+       // Names of the actually dropped triples / channels (recorded at 3.
+       // IMPORT; the only source for VEL-MWL, where there are no
+       // per-wavelength autoflowReports to build the list above from):
+       if ( status_map.contains( "DroppedItems" ) )
+       {
+          QString                          items_html;
+          QMap<QString, QString>::iterator di;
+          for ( di = status_map["DroppedItems"].begin(); di != status_map["DroppedItems"].end(); ++di )
+          {
+             if ( di.key() == "Triples" )
+             {
+                // skip only if the profile-based list above already contains
+                // every recorded triple
+                QStringList rec        = di.value().split( ",", Qt::SkipEmptyParts );
+                bool        all_listed = !rec.isEmpty();
+                for ( int rr = 0; rr < rec.size(); rr++ )
+                {
+                   if ( !dtype_opt_dropped_triples.contains( rec[rr].trimmed() ) )
+                   {
+                      all_listed = false;
+                   }
+                }
+                if ( all_listed )
+                {
+                   continue;
+                }
+             }
+             items_html += "<tr><td> " + di.key().toHtmlEscaped() +
+                           " dropped: </td>"
+                           "<td style=\"color:red;\"> " +
+                           di.value().toHtmlEscaped() + " </td></tr>";
+          }
+          if ( !items_html.isEmpty() )
+          {
+             html_assembled += "<table style=\"margin-left:25px\">" + items_html + "</table>";
+          }
+       }
    }
 
       //Add list of scan-count mismatches (ScanDifference) found by check_scans() (if any):
@@ -7526,17 +7304,14 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 	  QMap < QString, QString >::iterator sd;
 	  for ( sd = status_map[ "ScanDifference" ].begin(); sd != status_map[ "ScanDifference" ].end(); ++sd )
 	    {
-	      html_assembled += tr(
-				   "<tr>"
-				   "<td style=\"color:red;\"> %1 </td> "
-				   "</tr>"
-				   )
-		.arg( sd.value() )
-		;
-	    }
+          html_assembled += tr( "<tr>"
+                                "<td style=\"color:red;\"> %1 </td> "
+                                "</tr>" )
+                               .arg( US_RunEvents::html( sd.value() ) );
+       }
 
-	  html_assembled += tr( "</table>" );
-	}
+       html_assembled += tr( "</table>" );
+   }
     }
    
   html_assembled += tr("<hr>");
@@ -7586,25 +7361,23 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
       //Parse Json
       QMap< QString, QMap < QString, QString > > status_map = parse_autoflowStatus_json( json_str, im.key() );
-      
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Performed by: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr><td>User ID: </td> <td>%1</td>"
-			   "<tr><td>Name: </td><td> %2, %3 </td></tr>"
-			   "<tr><td>E-mail: </td><td> %4 </td> </tr>"
-			   "<tr><td>Level: </td><td> %5 </td></tr>"
-			   "</table>"
-			   )
-	.arg( status_map[ "Person" ][ "ID"] )                       //1
-	.arg( status_map[ "Person" ][ "lname" ] )                   //2
-	.arg( status_map[ "Person" ][ "fname" ] )                   //3
-	.arg( status_map[ "Person" ][ "email" ] )                   //4
-	.arg( status_map[ "Person" ][ "level" ] )                   //5
-	;
+
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<caption align=left> <b><i>Performed by: </i></b> </caption>"
+                            "</table>"
+
+                            "<table style=\"margin-left:25px\">"
+                            "<tr><td>User ID: </td> <td>%1</td>"
+                            "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                            "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                            "<tr><td>Level: </td><td> %5 </td></tr>"
+                            "</table>" )
+                           .arg( US_RunEvents::html( status_map["Person"]["ID"] ) )    //1
+                           .arg( US_RunEvents::html( status_map["Person"]["lname"] ) ) //2
+                           .arg( US_RunEvents::html( status_map["Person"]["fname"] ) ) //3
+                           .arg( US_RunEvents::html( status_map["Person"]["email"] ) ) //4
+                           .arg( US_RunEvents::html( status_map["Person"]["level"] ) ) //5
+         ;
 
       // Channels dropped at 3. IMPORT ("3 / B" -> "3B"): not processed, so no edit profile to report
       QStringList dropped_chans;
@@ -7682,8 +7455,8 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
                            "<td> Channel:  %1 </td>"
                            "<td> Type:     %2 </td>"
                            "</tr>" )
-                          .arg( mp.key() ) //1
-                          .arg( val_str )  //2
+                          .arg( US_RunEvents::html( mp.key() ) ) //1
+                          .arg( US_RunEvents::html( val_str ) )  //2
         ;
    }
       html_assembled += tr( "</table>" );
@@ -7789,7 +7562,8 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
 
          for ( const EditEntry& entry : entries )
          {
-            edit_profile_rows += tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( entry.label );
+            edit_profile_rows +=
+               tr( "<tr><td style=\"padding-left:15px\"> %1 </td></tr>" ).arg( US_RunEvents::html( entry.label ) );
 
             EditProfileValues ev;
 
@@ -7832,16 +7606,12 @@ void US_ReporterGMP::assemble_user_inputs_html( void )
       // Saving:" / "Comment: ...") that was previously observed splitting
       // across the page 7/8 boundary on some OS installs; kept as a single
       // table so it can no longer be separated by a page break.
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<tr><td><b><i>Comment at the Time of Data Saving: </i></b></td></tr>"
-			   "<tr><td style=\"padding-left:15px\"> Comment:  %1 </td></tr>"
-			   "</table>"
-			   )
-	.arg( status_map[ "Comment when SAVED" ][ "comment_when_saved"] )     //1
-	;
-      
-      
+      html_assembled += tr( "<table style=\"margin-left:10px\">"
+                            "<tr><td><b><i>Comment at the Time of Data Saving: </i></b></td></tr>"
+                            "<tr><td style=\"padding-left:15px\"> Comment:  %1 </td></tr>"
+                            "</table>" )
+                           .arg( US_RunEvents::html( status_map["Comment when SAVED"]["comment_when_saved"] ) ) //1
+         ;
     }
    
   html_assembled += tr("<hr>");
@@ -7867,24 +7637,22 @@ void US_ReporterGMP::user_interactions_analysis_abde( QString analysisABDEJson, 
   QMap< QString, QMap < QString, QString > > status_map_c = parse_autoflowStatus_json( analysisABDEJson, "" );
 
   //html_assembled += tr("<br>");
-  html_assembled += tr(
-		           "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Performed by: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   "<tr><td>User ID: </td> <td>%1</td></tr>"
-			   "<tr><td>Name: </td><td> %2, %3 </td></tr>"
-			   "<tr><td>E-mail: </td><td> %4 </td> </tr>"
-			   "<tr><td>Level: </td><td> %5 </td></tr>"
-			   "</table>"
-			   )
-    .arg( status_map_c[ "Person" ][ "ID"] )                       //1
-    .arg( status_map_c[ "Person" ][ "lname" ] )                   //2
-    .arg( status_map_c[ "Person" ][ "fname" ] )                   //3
-    .arg( status_map_c[ "Person" ][ "email" ] )                   //4
-    .arg( status_map_c[ "Person" ][ "level" ] )                   //5
-    ;
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<caption align=left> <b><i>Performed by: </i></b> </caption>"
+                        "</table>"
+
+                        "<table style=\"margin-left:25px\">"
+                        "<tr><td>User ID: </td> <td>%1</td></tr>"
+                        "<tr><td>Name: </td><td> %2, %3 </td></tr>"
+                        "<tr><td>E-mail: </td><td> %4 </td> </tr>"
+                        "<tr><td>Level: </td><td> %5 </td></tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map_c["Person"]["ID"] ) )    //1
+                       .arg( US_RunEvents::html( status_map_c["Person"]["lname"] ) ) //2
+                       .arg( US_RunEvents::html( status_map_c["Person"]["fname"] ) ) //3
+                       .arg( US_RunEvents::html( status_map_c["Person"]["email"] ) ) //4
+                       .arg( US_RunEvents::html( status_map_c["Person"]["level"] ) ) //5
+     ;
 
   html_assembled += tr(
 			   "<table style=\"margin-left:10px\">"
@@ -7904,14 +7672,12 @@ void US_ReporterGMP::user_interactions_analysis_abde( QString analysisABDEJson, 
   
   // Single-cell table (see note above): label and value can no longer be
   // separated by a page break.
-  html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<tr><td><b><i>Comment at the Time of ABDE Profile Processing: </i></b></td></tr>"
-			   "<tr><td style=\"padding-left:15px\"> Comment:  %1 </td></tr>"
-			   "</table>"
-			   )
-    .arg( status_map_c[ "Comment" ][ "comment"] )     //1
-    ;
+  html_assembled += tr( "<table style=\"margin-left:10px\">"
+                        "<tr><td><b><i>Comment at the Time of ABDE Profile Processing: </i></b></td></tr>"
+                        "<tr><td style=\"padding-left:15px\"> Comment:  %1 </td></tr>"
+                        "</table>" )
+                       .arg( US_RunEvents::html( status_map_c["Comment"]["comment"] ) ) //1
+     ;
   // Signals the user selected (Save Profiles dialog) for the Report's
   // Integration Results: autoflowAnalysisABDE.xnorms_percents JSON -> per
   // channel "selected_signals" (chosen) and "percents" keys (available). A
@@ -8018,11 +7784,11 @@ void US_ReporterGMP::user_interactions_analysis_velmwl( QString analysisVelMwlJs
                          "<tr><td>E-mail: </td><td> %4 </td> </tr>"
                          "<tr><td>Level: </td><td> %5 </td></tr>"
                          "</table>" )
-                        .arg( status_map_c["Person"]["ID"] )    // 1
-                        .arg( status_map_c["Person"]["lname"] ) // 2
-                        .arg( status_map_c["Person"]["fname"] ) // 3
-                        .arg( status_map_c["Person"]["email"] ) // 4
-                        .arg( status_map_c["Person"]["level"] ) // 5
+                        .arg( US_RunEvents::html( status_map_c["Person"]["ID"] ) )    // 1
+                        .arg( US_RunEvents::html( status_map_c["Person"]["lname"] ) ) // 2
+                        .arg( US_RunEvents::html( status_map_c["Person"]["fname"] ) ) // 3
+                        .arg( US_RunEvents::html( status_map_c["Person"]["email"] ) ) // 4
+                        .arg( US_RunEvents::html( status_map_c["Person"]["level"] ) ) // 5
       ;
 
    html_assembled += tr( "<table style=\"margin-left:10px\">"
@@ -8047,7 +7813,7 @@ void US_ReporterGMP::user_interactions_analysis_velmwl( QString analysisVelMwlJs
                          "Completion: </i></b></td></tr>"
                          "<tr><td style=\"padding-left:15px\"> Comment:  %1 </td></tr>"
                          "</table>" )
-                        .arg( status_map_c["Comment"]["comment"] ) // 1
+                        .arg( US_RunEvents::html( status_map_c["Comment"]["comment"] ) ) // 1
       ;
    // Species selected for the Report's Integration Results
    // (autoflowAnalysisVelMwl.speciesSelections)
@@ -8076,11 +7842,7 @@ void US_ReporterGMP::user_interactions_analysis_velmwl( QString analysisVelMwlJs
                   chan_keys << k;
                }
             }
-            QCollator collator;
-            collator.setNumericMode( true );
-            std::sort( chan_keys.begin(),
-                       chan_keys.end(),
-                       [&collator]( const QString& x, const QString& y ) { return collator.compare( x, y ) < 0; } );
+            std::sort( chan_keys.begin(), chan_keys.end(), US_RunEvents::numberedLess );
 
             for ( const QString& key : chan_keys )
             {
@@ -8141,55 +7903,33 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
 {
   html_assembled += tr( "<h3 align=left>Meniscus Position from FITMEN Stage, Job Cancellation (5. ANALYSIS)</h3>" );
 
-  QMap < QString, QString > analysis_status_map       = parse_autoflowStatus_analysis_json( analysisJson );
-  QMap < QString, QString > analysisCancel_status_map = parse_autoflowStatus_analysis_json( analysisCancelJson );
+  const QList<US_RunEvents::Event> menisci   = US_RunEvents::events( analysisJson );
+  const QList<US_RunEvents::Event> cancelled = US_RunEvents::events( analysisCancelJson );
 
   if ( !cAP2.job3auto ) // interactive FITMEN (manual)
     {
-      
-      html_assembled += tr(
-			   "<table style=\"margin-left:10px\">"
-			   "<caption align=left> <b><i>Meniscus Position Determination from FITMEN_MANUAL stage: </i></b> </caption>"
-			   "</table>"
-			   
-			   "<table style=\"margin-left:25px\">"
-			   )
-	;
-      
-      QMap < QString, QString >::iterator mfa;
-      for ( mfa = analysis_status_map.begin(); mfa != analysis_status_map.end(); ++mfa )
-	{
-	  
-	  QString mfa_value         = mfa.value();
-	  QString pos               = mfa_value.split(", by")[0];
-	  QString performed_by_time = mfa_value.split(", by")[1];
+       html_assembled +=
+          tr( "<table style=\"margin-left:10px\">"
+              "<caption align=left> <b><i>Meniscus Position Determination from FITMEN_MANUAL stage: </i></b> </caption>"
+              "</table>"
 
-	  QString performed_by, when;
-	  if ( performed_by_time.contains(";") )
-	    {
-	      performed_by      = performed_by_time.split(";")[0];
-	      when              = performed_by_time.split(";")[1];  
-	    }
-	  else
-	    {
-	      performed_by = performed_by_time;
-	      when         = "N/A";
-	    }
-	  html_assembled += tr(			       
-			       "<tr>"
-			       "<td> Channel:  %1, </td>"
-			       "<td>           %2, </td>"
-			       "<td> by:       %3, </td>"
-			       "<td> at:       %4  (UTC)</td>"
-			       "</tr>"
-						       )
-	    .arg( mfa.key()   )     //1
-	    .arg( pos )             //2
-	    .arg( performed_by )    //3
-	    .arg( when )            //4
-	    ;
-	}
-      
+              "<table style=\"margin-left:25px\">" );
+
+       for ( const US_RunEvents::Event& event : menisci )
+       {
+          html_assembled += tr( "<tr>"
+                                "<td> Channel:  %1, </td>"
+                                "<td>           %2, </td>"
+                                "<td> by:       %3, </td>"
+                                "<td> at:       %4  (UTC)</td>"
+                                "</tr>" )
+                               .arg( US_RunEvents::html( event.subject ) ) //1
+                               .arg( US_RunEvents::html( event.action ) )  //2
+                               .arg( US_RunEvents::html( event.person ) )  //3
+                               .arg( US_RunEvents::html( event.time ) )    //4
+             ;
+       }
+
       html_assembled += tr( "</table>" );
     }
   else  // FITMEN_AUTO (automatic)
@@ -8211,47 +7951,27 @@ void US_ReporterGMP::user_interactions_analysis( QString analysisJson, QString a
   if ( !analysisCancelJson. isEmpty() )
     {
       qDebug() << "analysisCancelJson QMap NOT empty!";
-      
-      QMap < QString, QString >::iterator cj;
-      for ( cj = analysisCancel_status_map.begin(); cj != analysisCancel_status_map.end(); ++cj )
-	{
-	  
-	  QString cj_value                 = cj.value();
-	  QString performed_by_reason_time = cj_value.split("CANCELED, by")[1];
-	  
-	  QString performed_by, reason, when;
-	  if ( performed_by_reason_time.contains(";") )
-	    {
-	      performed_by      = performed_by_reason_time.split(";")[0];
-	      reason            = performed_by_reason_time.split(";")[1];
-	      when              = performed_by_reason_time.split(";")[2];  
-	    }
-	  else
-	    {
-	      performed_by = performed_by_reason_time;
-	      reason       = "N/A";
-	      when         = "N/A";
-	    }
-	  html_assembled += tr(			       
-			       "<tr>"
-			       "<td> Jobs Canceled for:  %1, </td>"
-			       "</tr>"
-			       "<tr>"
-			       "<td> Jobs Canceled by:   %2, </td>"
-			       "</tr>"
-			       "<tr>"
-			       "<td> Reason:             %3, </td>"
-			       "</tr>"
-			       "<tr>"
-			       "<td> When:               %4 (UTC) </td>"
-			       "</tr>"
-						       )
-	    .arg( cj.key()   )      //1
-	    .arg( performed_by )    //2
-	    .arg( reason )          //3
-	    .arg( when )            //4
-	    ;
-	}
+
+      for ( const US_RunEvents::Event& event : cancelled )
+      {
+         html_assembled += tr( "<tr>"
+                               "<td> Jobs Canceled for:  %1, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> Jobs Canceled by:   %2, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> Reason:             %3, </td>"
+                               "</tr>"
+                               "<tr>"
+                               "<td> When:               %4 (UTC) </td>"
+                               "</tr>" )
+                              .arg( US_RunEvents::html( event.subject ) ) //1
+                              .arg( US_RunEvents::html( event.person ) )  //2
+                              .arg( US_RunEvents::html( event.reason ) )  //3
+                              .arg( US_RunEvents::html( event.time ) )    //4
+            ;
+      }
     }
   else
     {
@@ -8491,46 +8211,6 @@ void US_ReporterGMP::read_autoflowStatus_record( QString& importRIJson,
 	   << analysisJson;
 }
 
-//Parse autoflowStatus Analysis Json
-QMap < QString, QString > US_ReporterGMP::parse_autoflowStatus_analysis_json( QString statusJson )
-{
-  QMap <QString, QString>  status_map;
-
-  QJsonDocument jsonDoc = QJsonDocument::fromJson( statusJson.toUtf8() );
-  
-  if ( jsonDoc. isArray() )
-    {
-      QJsonArray json_array  = jsonDoc.array();
-      qDebug() << "IN ANALYSIS_JSON [ARRAY]: " << json_array;
-      
-      for (int i=0; i < json_array.size(); ++i )
-	{
-	  foreach(const QString& key, json_array[ i ].toObject().keys())
-	    {
-	      QJsonValue value = json_array[ i ].toObject().value(key);
-	      qDebug() << "ANALYSIS_JSON [ARRAY]: key, value: " << key << value.toString();
-	      
-	      status_map[ key ] = value.toString();
-	    }
-	}
-    }
-  else if ( jsonDoc. isObject() )
-    {
-      QJsonObject json_obj  = jsonDoc.object();
-      qDebug() << "IN ANALYSIS_JSON [OBJECT]: " << json_obj;
-
-      foreach(const QString& key, json_obj.keys())
-	{
-	  QJsonValue value = json_obj.value(key);
-	  qDebug() << "ANALYSIS_JSON [OBJECT]: key, value: " << key << value;
-
-	  status_map[ key ] = value.toString();
-	}
-    }
-    
-  return status_map;
-}
-
 //Parse autoflowStatus RI/IP Json
 QMap< QString, QMap < QString, QString > > US_ReporterGMP::parse_autoflowStatus_json( QString statusJson, QString dtype )
 {
@@ -8733,6 +8413,12 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
        
        mstr += table_row( tr( "Residual RMS Deviation:" ),
 			  QString::number( abde_rmsd[abde_channame] )  );
+       {
+          QJsonObject entry;
+          entry.insert( "channel_tag", abde_channame );
+          entry.insert( "rmsd", US_ReportResults::number( abde_rmsd[abde_channame] ) );
+          report_results.add( "rmsd", entry );
+       }
        mstr += indent( 2 ) + "</table>\n";
      }
 
@@ -8864,7 +8550,8 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
 			  tr( "Tolerance, %:"),
 			  tr( "PASSED ?" ));
 
-       QStringList chann_samples = abde_ranges_percents[abde_channame].keys();
+       const auto  channel_percentages = abde_ranges_percents.value( abde_channame );
+       QStringList chann_samples       = channel_percentages.keys();
        //If the user recorded a signal selection for this channel (via
        //show_signal_selection_dialog() at Save-Profiles time), only include
        //the samples they left checked. A channel absent from the map means
@@ -8874,58 +8561,74 @@ QString US_ReporterGMP::distrib_info_abde( QString& abde_channame  )
        for (int cs=0; cs< chann_samples.size(); ++cs )
 	 {
 	   QString c_sample = chann_samples[cs];
-	   if ( have_selection && !abde_selected_signals[abde_channame].contains( c_sample ) )
-	     continue;
-	   QString c_sample_display = prettify_abde_sample_name( channs_analytes_buffers, c_sample );
-	   
-	   QString mstr_sample = "<h4>" + c_sample_display + " signal</h4>\n";
-	   mstr_sample += indent( 2 ) + "<table>\n";
-	   mstr_sample += header_trftp;
-       
-	   for ( int kk = 0; kk < report_items_number; ++kk )
-	     {
-	       US_ReportGMP::ReportItem curr_item = reportGMP-> reportItems[ kk ];
-	       QString type           = curr_item.type;
-	       QString method         = curr_item.method;
-	       
-	       QString int_val_r      = QString::number( curr_item.integration_val );
-	       double  frac_tot_r     = curr_item.total_percent;
-	       double  frac_tot_tol_r = curr_item.tolerance ;
-	       double  low            = curr_item.range_low;
-	       double  high           = curr_item.range_high;
-	       
-	       QString range     = "[" + QString::number(low) + " - " + QString::number(high) + "]";
-	       QString range_alt = QString::number(low) + "-" + QString::number(high);
-	       
-	       //integrate over model_used
-	       double int_val_m = 0;
-	       
-	       double frac_tot_m     = abde_ranges_percents[abde_channame][ c_sample ][range_alt];
-	       
-	       QString tot_frac_passed = ( qAbs( frac_tot_m - frac_tot_r ) <= frac_tot_tol_r ) ? "YES" : "NO";
-	       
-	       // reportGMP-> reportItems[ kk ]. integration_val_sim = int_val_m;
-	       // reportGMP-> reportItems[ kk ]. total_percent_sim   = frac_tot_m;
-	       // reportGMP-> reportItems[ kk ]. passed              = tot_frac_passed;
-	       
-	       qDebug() << "In distrib_info(), fill simulated integration vals: for chann/wvl/type/method/low/high, "
-			<< "Inter. val. Sim -- "
-			<< wvl_abde
-			<< curr_item.type
-			<< curr_item.method
-			<< curr_item.range_low
-			<< curr_item.range_high
-			<< int_val_m;
-	       
-	       mstr_sample += table_row( type,
-					 range,
-					 QString::asprintf( "%5.2f%%", frac_tot_m ) + " (" + QString::number( frac_tot_r ) + "%)",
-					 QString::number( frac_tot_tol_r ),
-					 tot_frac_passed );
-	     }
-	    mstr_sample   += indent( 2 ) + "</table>\n";
-	    mstr          += mstr_sample;
-	 }
+      const auto sample_percentages = channel_percentages.value( c_sample );
+      if ( have_selection && !abde_selected_signals[abde_channame].contains( c_sample ) )
+      {
+         continue;
+      }
+      QString c_sample_display = prettify_abde_sample_name( channs_analytes_buffers, c_sample );
+
+      QString mstr_sample = "<h4>" + c_sample_display + " signal</h4>\n";
+      mstr_sample += indent( 2 ) + "<table>\n";
+      mstr_sample += header_trftp;
+
+      for ( int kk = 0; kk < report_items_number; ++kk )
+      {
+         US_ReportGMP::ReportItem curr_item = reportGMP->reportItems[kk];
+         QString                  type      = curr_item.type;
+         QString                  method    = curr_item.method;
+
+         QString                  int_val_r      = QString::number( curr_item.integration_val );
+         double                   frac_tot_r     = curr_item.total_percent;
+         double                   frac_tot_tol_r = curr_item.tolerance;
+         double                   low            = curr_item.range_low;
+         double                   high           = curr_item.range_high;
+
+         QString                  range     = "[" + QString::number( low ) + " - " + QString::number( high ) + "]";
+         QString                  range_alt = QString::number( low ) + "-" + QString::number( high );
+
+         //integrate over model_used
+         double                   int_val_m = 0;
+
+         const auto               fraction      = sample_percentages.constFind( range_alt );
+         const bool               have_fraction = fraction != sample_percentages.constEnd();
+         const double             frac_tot_m    = have_fraction ? fraction.value() : 0.0;
+         const QString            fraction_text = have_fraction ? QString::asprintf( "%5.2f%%", frac_tot_m ) : tr( "missing" );
+
+         QString tot_frac_passed = ( have_fraction && qAbs( frac_tot_m - frac_tot_r ) <= frac_tot_tol_r ) ? "YES" : "NO";
+
+         // reportGMP-> reportItems[ kk ]. integration_val_sim = int_val_m;
+         // reportGMP-> reportItems[ kk ]. total_percent_sim   = frac_tot_m;
+         // reportGMP-> reportItems[ kk ]. passed              = tot_frac_passed;
+
+         qDebug() << "In distrib_info(), fill simulated integration vals: for chann/wvl/type/method/low/high, "
+                  << "Inter. val. Sim -- " << wvl_abde << curr_item.type << curr_item.method << curr_item.range_low
+                  << curr_item.range_high << int_val_m;
+
+         mstr_sample += table_row( type,
+                                   range,
+                                   fraction_text + " (" + QString::number( frac_tot_r ) + "%)",
+                                   QString::number( frac_tot_tol_r ),
+                                   tot_frac_passed );
+
+         QJsonObject entry;
+         entry.insert( "channel_tag", abde_channame );
+         entry.insert( "signal", c_sample );
+         entry.insert( "signal_display", c_sample_display );
+         entry.insert( "type", type );
+         entry.insert( "method", method );
+         entry.insert( "range_low", US_ReportResults::number( low ) );
+         entry.insert( "range_high", US_ReportResults::number( high ) );
+         entry.insert( "fraction_model",
+                       have_fraction ? QJsonValue( US_ReportResults::number( frac_tot_m ) ) : QJsonValue( QJsonValue::Null ) );
+         entry.insert( "fraction_target", US_ReportResults::number( frac_tot_r ) );
+         entry.insert( "tolerance", US_ReportResults::number( frac_tot_tol_r ) );
+         entry.insert( "passed", tot_frac_passed == "YES" );
+         report_results.add( "abde", entry );
+      }
+      mstr_sample += indent( 2 ) + "</table>\n";
+      mstr += mstr_sample;
+    }
        //End of integration results
      }
    
@@ -9355,6 +9058,41 @@ QString US_ReporterGMP::calc_replicates_averages( void )
               percent_std_dev,
               QString::number( frac_tot_tol_r ),
               group.passed ? "YES" : "NO" );
+
+           // The triples of the subgroup and the models behind the values averaged
+           QJsonArray        triples;
+           QJsonArray        guids;
+           const QStringList channel_descs = chndescs_alt.mid( 0, currAProf.pchans.count() );
+           for ( const QString& channel : subgroup.channels )
+           {
+              triples.append( US_ReportResults::triple( channel + "." + u_wvl ) );
+              const int     index = US_Calc::Gmp::replicate_channel_index( channel_descs, channel + ":" + o_type );
+              const QString key   = index >= 0 ? channel_descs[index] + "|" + u_wvl + "|" + ref_group_item.method : QString();
+              guids.append( integration_model_guids.contains( key ) ? QJsonValue( integration_model_guids[key] )
+                                                                    : QJsonValue( QJsonValue::Null ) );
+           }
+           QJsonObject entry;
+           entry.insert( "group", replicate_group_number.toInt() );
+           entry.insert( "subgroup", j + 1 );
+           entry.insert( "wavelength", u_wvl );
+           entry.insert( "triples", triples );
+           entry.insert( "model_guids", guids );
+           entry.insert( "type", type );
+           entry.insert( "method", method );
+           entry.insert( "range_low", US_ReportResults::number( low ) );
+           entry.insert( "range_high", US_ReportResults::number( high ) );
+           entry.insert( "integration_model_avg", US_ReportResults::number( group.mean_range_concentration ) );
+           entry.insert( "integration_target", US_ReportResults::number( ref_group_item.integration_val ) );
+           entry.insert( "integration_stdev",
+                         group.show_sd ? US_ReportResults::number( group.sd_range_concentration )
+                                       : QJsonValue( QJsonValue::Null ) );
+           entry.insert( "fraction_model_avg", US_ReportResults::number( group.mean_fraction_percent ) );
+           entry.insert( "fraction_target", US_ReportResults::number( frac_tot_r ) );
+           entry.insert( "fraction_stdev",
+                         group.show_sd ? US_ReportResults::number( group.sd_fraction_percent ) : QJsonValue( QJsonValue::Null ) );
+           entry.insert( "tolerance", US_ReportResults::number( frac_tot_tol_r ) );
+           entry.insert( "passed", group.passed );
+           report_results.add( "replicate_average", entry );
         }
 
         html_str_replicate_av += indent( 3 ) + "</table>\n";
@@ -9800,6 +9538,18 @@ model_used.components[ ii ].vbar20 ),
    const int                                 channel_index        = parts.ok ? US_Calc::Gmp::report_channel_index(
                                            chndescs_alt.mid( 0, nchna ), parts.triple, interference_triple, simulated_absorbance )
                                                                              : -1;
+
+   // The model's identity in the stored results, and its RMSD as printed above
+   QJsonObject                               result_id = US_ReportResults::triple( parts.triple );
+   result_id.insert( "analysis", parts.model_name );
+   result_id.insert( "model_guid", model_used.modelGUID );
+   result_id.insert( "model_description", model_used.description );
+   {
+      QJsonObject entry = result_id;
+      entry.insert( "rmsd", US_ReportResults::number( rmsd_global.toDouble() ) );
+      entry.insert( "model_rmsd", ( rmsd_m > 0.0 ) ? US_ReportResults::number( rmsd_m ) : QJsonValue( QJsonValue::Null ) );
+      report_results.add( "rmsd", entry );
+   }
    if ( channel_index < 0 )
    {
       // Without the triple's report there is nothing to compare with.
@@ -9847,11 +9597,24 @@ model_used.components[ ii ].vbar20 ),
       US_Calc::Gmp::check_total_concentration( sum_c, tot_conc_r, tot_conc_r_factor, tot_conc_tol_r );
    tot_conc_r              = tot_conc_check.check.target;
    QString tot_conc_passed = yes_no( tot_conc_check );
-   QString exp_dur_passed  = yes_no( US_Calc::Gmp::check_experiment_duration( last_f, exp_dur_r, exp_dur_tol_r ) );
-   QString rmsd_passed     = yes_no( US_Calc::Gmp::check_rmsd( rmsd_global.toDouble(), rmsd_r ) );
-   QString av_int_passed   = yes_no( US_Calc::Gmp::check_minimum_intensity( av_int_exp, av_int_r ) );
-   QString loading_volume_passed =
-      yes_no( US_Calc::Gmp::check_loading_volume( loading_volume_measured, loading_volume_r, loading_volume_tol_r ) );
+   const US_Calc::Gmp::RunCheckResult exp_dur_check   = US_Calc::Gmp::check_experiment_duration( last_f, exp_dur_r, exp_dur_tol_r );
+   const US_Calc::Gmp::RunCheckResult rmsd_check      = US_Calc::Gmp::check_rmsd( rmsd_global.toDouble(), rmsd_r );
+   const US_Calc::Gmp::RunCheckResult av_int_check    = US_Calc::Gmp::check_minimum_intensity( av_int_exp, av_int_r );
+   const US_Calc::Gmp::RunCheckResult loading_volume_check =
+      US_Calc::Gmp::check_loading_volume( loading_volume_measured, loading_volume_r, loading_volume_tol_r );
+   QString exp_dur_passed        = yes_no( exp_dur_check );
+   QString rmsd_passed           = yes_no( rmsd_check );
+   QString av_int_passed         = yes_no( av_int_check );
+   QString loading_volume_passed = yes_no( loading_volume_check );
+   auto    add_triple_check      = [&]( const QString& name, const QString& unit, const US_Calc::Gmp::RunCheckResult& result )
+   {
+      QJsonObject entry = US_ReportResults::check( name, unit, result );
+      for ( auto it = result_id.constBegin(); it != result_id.constEnd(); ++it )
+      {
+         entry.insert( it.key(), it.value() );
+      }
+      report_results.add( "triple_checks", entry );
+   };
 
    //check what to show on the report
    t_name                            = US_Calc::Gmp::mask_triple( t_name, interference_triple );
@@ -9884,8 +9647,9 @@ model_used.components[ ii ].vbar20 ),
 			      QString::number(tot_conc_tol_r) + "%",
 			      QString::asprintf( "%6.4e", sum_c ),
 			      tot_conc_passed) ;
-	 }
-       
+      add_triple_check( "total_concentration", "", tot_conc_check );
+    }
+
        if ( show_rmsd )
 	 {
 	   mstr += table_row( tr( "RMSD limit" ),
@@ -9893,8 +9657,9 @@ model_used.components[ ii ].vbar20 ),
 			      QString(""),
 			      rmsd_global,
 			      rmsd_passed );
-	 }
-       
+      add_triple_check( "rmsd", "", rmsd_check );
+    }
+
        if ( show_exp_dur )
 	 {
 	   mstr += table_row( tr( "Experiment Duration" ),
@@ -9902,7 +9667,8 @@ model_used.components[ ii ].vbar20 ),
 			      QString::number(exp_dur_tol_r) + "%",
 			      wks,
 			      exp_dur_passed ) ;
-	 }
+      add_triple_check( "experiment_duration", "s", exp_dur_check );
+    }
 
        // Show only if not Absorbance || not Interference
        qDebug() << "Show_INTENSITY: dataSource -- " << dataSource;
@@ -9916,7 +9682,8 @@ model_used.components[ ii ].vbar20 ),
 			      QString(""),
 			      QString::number( av_int_exp ) ,
 			      av_int_passed );
-	 }
+      add_triple_check( "minimum_intensity", "", av_int_check );
+    }
 
        if ( show_loading_vol ) 
 	 {
@@ -9925,7 +9692,8 @@ model_used.components[ ii ].vbar20 ),
 			      QString::number( loading_volume_tol_r) + "%",
 			      QString::number( loading_volume_measured ) ,
 			      loading_volume_passed );
-	 }
+      add_triple_check( "loading_volume", "uL", loading_volume_check );
+    }
 
        mstr += indent( 2 ) + "</table>\n";
      }
@@ -9983,6 +9751,7 @@ model_used.components[ ii ].vbar20 ),
           reportGMP->reportItems[kk].integration_val_sim = int_val_m;
           reportGMP->reportItems[kk].total_percent_sim   = frac_tot_m;
           reportGMP->reportItems[kk].passed              = tot_frac_passed;
+          integration_model_guids[channel_desc_alt + "|" + wvl + "|" + curr_item.method] = model_used.modelGUID;
 
           qDebug() << "In distrib_info(), fill simulated integration vals: for chann/wvl/type/method/low/high, "
                    << "Inter. val. Sim -- " << wvl << curr_item.type << curr_item.method << curr_item.range_low
@@ -9995,6 +9764,20 @@ model_used.components[ ii ].vbar20 ),
                              QString::asprintf( "%5.2f%%", frac_tot_m ) + " (" + QString::number( frac_tot_r ) + "%)",
                              QString::number( frac_tot_tol_r ),
                              tot_frac_passed );
+
+          QJsonObject entry = result_id;
+          entry.insert( "type", type );
+          entry.insert( "method", curr_item.method );
+          entry.insert( "range_low", US_ReportResults::number( low ) );
+          entry.insert( "range_high", US_ReportResults::number( high ) );
+          entry.insert( "weight_average", US_ReportResults::number( wav_variable_within_range ) );
+          entry.insert( "integration_model", US_ReportResults::number( int_val_m ) );
+          entry.insert( "integration_target", US_ReportResults::number( curr_item.integration_val ) );
+          entry.insert( "fraction_model", US_ReportResults::number( frac_tot_m ) );
+          entry.insert( "fraction_target", US_ReportResults::number( frac_tot_r ) );
+          entry.insert( "tolerance", US_ReportResults::number( frac_tot_tol_r ) );
+          entry.insert( "passed", item_result.passed );
+          report_results.add( "integration", entry );
        }
     }
        mstr += indent( 2 ) + "</table>\n";
@@ -10936,6 +10719,23 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
                       "</div>" )
                      .arg( current_date )
                      .arg( us_version );
+   if ( results_storable )
+   {
+      // The checksum of the stored results, filled in by write_pdf_report()
+      html_header.insert( html_header.lastIndexOf( "</div>" ),
+                          US_ReportResults::checksum_line( US_ReportResults::checksum_placeholder ) );
+   }
+   report_results.set_run( "autoflow_id", AutoflowID_auto.toLongLong() );
+   report_results.set_run( "run_id", runID );
+   report_results.set_run( "run_name", FullRunName_auto );
+   report_results.set_run( "protocol", ProtocolName_auto );
+   report_results.set_run( "analysis_profile", currAProf.aprofname );
+   report_results.set_run( "analysis_profile_guid", AProfileGUID );
+   report_results.set_run( "experiment_type", expType );
+   report_results.set_run( "report_created", current_date );
+   report_results.set_run( "reporter_version", QString( US_Version ) );
+   report_results.set_run( "reporter_build", QString( TOSTRING( BUILDNUM ) ) );
+   report_results.set_run( "os", QString( TOSTRING( OS_TITLE ) ) );
    //HEADER: end
 
 
@@ -10952,7 +10752,7 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
 
    QString html_title = tr( "<h1 align=center>Report for Run: <br><i>%1</i></h1>"
                             "<hr>" )
-                           .arg( runName ) //1
+                           .arg( US_RunEvents::html( runName ) ) //1
       ;
    //TITLE: end
 
@@ -10976,94 +10776,93 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
 			
 			
   //GENERAL: begin
-  html_general = tr(
-    
-    "<h3 align=left>General Settings</h3>"
-      "<table>"
-        "<tr><td>Investigator: </td>                           <td>%1</td></tr>"
-        "<tr><td>Protocol Name: </td>                          <td>%2</td></tr>"
-        "<tr><td>Project:</td>                                 <td>%3</td></tr>"
-        "<tr><td>Run Temperature (&#8451;):</td>               <td>%4</td></tr>"
-        "<tr><td>Temperature-Equilibration Delay (mins):</td>  <td>%5</td></tr>"
-      "</table>"
-    "<hr>"
-			    )
-    .arg( currProto. investigator)  //1
-    .arg( currProto. protoname )    //2
-    .arg( currProto. project)       //3
-    .arg( currProto. temperature)   //4
-    .arg( currProto. temeq_delay)   //5
-    ;
-  //GENERAL: end
+   html_general = tr(
+
+                     "<h3 align=left>General Settings</h3>"
+                     "<table>"
+                     "<tr><td>Investigator: </td>                           <td>%1</td></tr>"
+                     "<tr><td>Protocol Name: </td>                          <td>%2</td></tr>"
+                     "<tr><td>Run Label: </td>                              <td>%6</td></tr>"
+                     "<tr><td>Project:</td>                                 <td>%3</td></tr>"
+                     "<tr><td>Run Temperature (&#8451;):</td>               <td>%4</td></tr>"
+                     "<tr><td>Temperature-Equilibration Delay (mins):</td>  <td>%5</td></tr>"
+                     "</table>"
+                     "<hr>" )
+                     .arg( US_RunEvents::html( currProto.investigator ) )          //1
+                     .arg( US_RunEvents::html( currProto.protoname ) )             //2
+                     .arg( US_RunEvents::html( currProto.project ) )               //3
+                     .arg( currProto.temperature )                                 //4
+                     .arg( currProto.temeq_delay )                                 //5
+                     .arg( US_RunEvents::html( prot_details_at_report["label"] ) ) //6
+      ;
+   //GENERAL: end
 
 
-  //ROTOR/LAB: begin
-  html_lab_rotor = tr(
-    "<h3 align=left>Lab/Rotor Parameters</h3>"
-      "<table>"
-        "<tr><td>Laboratory:</td>      <td>%1</td></tr>"
-        "<tr><td>Rotor: </td>          <td>%2</td></tr>"
-        "<tr><td>Calibration Date:</td><td>%3</td></tr>"
-      "</table>"
-    "<hr>"
-			      )
-    .arg( currProto. rpRotor.laboratory )  //1
-    .arg( currProto. rpRotor.rotor )       //2
-    .arg( currProto. rpRotor.calibration)  //3
-    ;
-  //ROTOR/LAB: end 	      
-  
-  //OPERATOR | REVIEWERS | APPROVERS: begin
-  QJsonDocument jsonDocOperList = QJsonDocument::fromJson( eSign_details[ "operatorListJson" ] .toUtf8() );
-  QString opers_a = get_assigned_oper_revs( jsonDocOperList );
+   //ROTOR/LAB: begin
+   html_lab_rotor = tr( "<h3 align=left>Lab/Rotor Parameters</h3>"
+                        "<table>"
+                        "<tr><td>Laboratory:</td>      <td>%1</td></tr>"
+                        "<tr><td>Rotor: </td>          <td>%2</td></tr>"
+                        "<tr><td>Calibration Date:</td><td>%3</td></tr>"
+                        "</table>"
+                        "<hr>" )
+                       .arg( US_RunEvents::html( currProto.rpRotor.laboratory ) ) //1
+                       .arg( US_RunEvents::html( currProto.rpRotor.rotor ) )      //2
+                       .arg( currProto.rpRotor.calibration )                      //3
+      ;
+   //ROTOR/LAB: end
 
-  QJsonDocument jsonDocRevList  = QJsonDocument::fromJson( eSign_details[ "reviewersListJson" ] .toUtf8() );
-  QString revs_a = get_assigned_oper_revs( jsonDocRevList );
+   //OPERATOR | REVIEWERS | APPROVERS: begin
+   QJsonDocument jsonDocOperList = QJsonDocument::fromJson( eSign_details["operatorListJson"].toUtf8() );
+   QString       opers_a         = get_assigned_oper_revs( jsonDocOperList );
 
-  QJsonDocument jsonDocApprList  = QJsonDocument::fromJson( eSign_details[ "approversListJson" ] .toUtf8() );
-  QString apprs_a = get_assigned_oper_revs( jsonDocApprList );
+   QJsonDocument jsonDocRevList = QJsonDocument::fromJson( eSign_details["reviewersListJson"].toUtf8() );
+   QString       revs_a         = get_assigned_oper_revs( jsonDocRevList );
 
-  QString run_id = ( dataSource == "INSTRUMENT" ) ? runID : "N/A";
-  QString instr_name = ( dataSource == "INSTRUMENT" ) ? currProto. rpRotor.instrname : "dataDisk";
+   QJsonDocument jsonDocApprList = QJsonDocument::fromJson( eSign_details["approversListJson"].toUtf8() );
+   QString       apprs_a         = get_assigned_oper_revs( jsonDocApprList );
 
-  // Experiment type as shown in the report: protocol's rpRotor.exptype is just
-  // "Velocity" for VELOCITY-MWL runs, so use the run's expType to report it
-  // correctly
-  QString       exp_type_disp = currProto.rpRotor.exptype;
-  if ( expType == "VELOCITY-MWL" )
-  {
-     exp_type_disp = "Velocity-MWL";
-  }
+   QString       run_id     = ( dataSource == "INSTRUMENT" ) ? runID : "N/A";
+   QString       instr_name = ( dataSource == "INSTRUMENT" ) ? currProto.rpRotor.instrname : "dataDisk";
 
-  html_operator = tr( "<h3 align=left>Optima Machine/Operator </h3>"
-                      "<table>"
-                      "<tr><td>Optima: </td>           <td>%1</td></tr>"
-                      "<tr><td>Optima's RunID: </td>   <td>%2</td></tr>"
-                      "<tr><td>Operator(s): </td>      <td>%3</td></tr>"
-                      "<tr><td>Reviewer(s): </td>      <td>%4</td></tr>"
-                      "<tr><td>Approver(s): </td>      <td>%5</td></tr>"
-                      "<tr><td>Experiment Type:</td>   <td>%6</td></tr>"
-                      "</table>"
-                      "<hr>" )
-                     .arg( instr_name ) // 1
-                     .arg( run_id )     // 2
-                     //.arg( currProto. rpRotor.opername  )   //3 <-- OLD, incorrect
-                     .arg( opers_a )       // 3
-                     .arg( revs_a )        // 4
-                     .arg( apprs_a )       // 5
-                     .arg( exp_type_disp ) // 6
-     ;
-  //OPERATOR | REVIEWERS | APPROVERS: end 	  
+   // Experiment type as shown in the report: protocol's rpRotor.exptype is just
+   // "Velocity" for VELOCITY-MWL runs, so use the run's expType to report it
+   // correctly
+   QString       exp_type_disp = currProto.rpRotor.exptype;
+   if ( expType == "VELOCITY-MWL" )
+   {
+      exp_type_disp = "Velocity-MWL";
+   }
 
-  
-  //SPEEDS: begin
-  //check for optics per channel
-  nchan_optics = currProto. rpOptic. nochan;
-  bool has_uv   = false;
-  bool has_int  = false;
-  bool has_fluo = false;
-  for ( int i=0; i<nchan_optics; ++i )
-    {
+   html_operator = tr( "<h3 align=left>Optima Machine/Operator </h3>"
+                       "<table>"
+                       "<tr><td>Optima: </td>           <td>%1</td></tr>"
+                       "<tr><td>Optima's RunID: </td>   <td>%2</td></tr>"
+                       "<tr><td>Operator(s): </td>      <td>%3</td></tr>"
+                       "<tr><td>Reviewer(s): </td>      <td>%4</td></tr>"
+                       "<tr><td>Approver(s): </td>      <td>%5</td></tr>"
+                       "<tr><td>Experiment Type:</td>   <td>%6</td></tr>"
+                       "</table>"
+                       "<hr>" )
+                      .arg( US_RunEvents::html( instr_name ) ) // 1
+                      .arg( US_RunEvents::html( run_id ) )     // 2
+                      //.arg( currProto. rpRotor.opername  )   //3 <-- OLD, incorrect
+                      .arg( US_RunEvents::html( opers_a ) ) // 3
+                      .arg( US_RunEvents::html( revs_a ) )  // 4
+                      .arg( US_RunEvents::html( apprs_a ) ) // 5
+                      .arg( exp_type_disp )                 // 6
+      ;
+   //OPERATOR | REVIEWERS | APPROVERS: end
+
+
+   //SPEEDS: begin
+   //check for optics per channel
+   nchan_optics  = currProto.rpOptic.nochan;
+   bool has_uv   = false;
+   bool has_int  = false;
+   bool has_fluo = false;
+   for ( int i = 0; i < nchan_optics; ++i )
+   {
       QString channel  = currProto. rpOptic. chopts[i].channel;
       QString scan1    = currProto. rpOptic. chopts[i].scan1;
       QString scan2    = currProto. rpOptic. chopts[i].scan2;
@@ -11075,8 +10874,8 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
 	has_int = true;
       if ( !scan3.isEmpty() )
 	has_fluo = true;
-    }  
-  
+   }
+
   html_speed = tr(
     "<h3 align=left>Speed Parameters </h3>"
       "<table>"
@@ -11175,19 +10974,17 @@ void US_ReporterGMP::assemble_pdf( US_GmpProgress* progress_msg )
 	  centerpiece = currProto. rpCells. used[i].cbalance;
 	  window = tr("N/A");
 	}
-	
-      html_cells += tr(
-		       "<tr>" 
-		       "<td>Cell Number:</td><td>%1</td> &nbsp;&nbsp;&nbsp;&nbsp;" 
-		       "<td> %2: </td><td> %3 </td> &nbsp;&nbsp;&nbsp;&nbsp;"
-		       "<td>Windows:</td><td> %4 </td>"
-		       "</tr>"
-			)
-	.arg( cell )                          //1
-	.arg( cell_label )                    //2
-	.arg( centerpiece )                   //3
-	.arg( window )                        //4 
-	;
+
+   html_cells += tr( "<tr>"
+                     "<td>Cell Number:</td><td>%1</td> &nbsp;&nbsp;&nbsp;&nbsp;"
+                     "<td> %2: </td><td> %3 </td> &nbsp;&nbsp;&nbsp;&nbsp;"
+                     "<td>Windows:</td><td> %4 </td>"
+                     "</tr>" )
+                    .arg( cell )                              //1
+                    .arg( cell_label )                        //2
+                    .arg( US_RunEvents::html( centerpiece ) ) //3
+                    .arg( US_RunEvents::html( window ) )      //4
+      ;
     }
   
   html_cells += tr(
@@ -12232,7 +12029,7 @@ QString US_ReporterGMP::display_scan_excls( QList<int> scan_e_b, QList<int> scan
 }
 
 //write PDF Report
-void US_ReporterGMP::write_pdf_report( void )
+bool US_ReporterGMP::write_pdf_report()
 {
   QString html_paragraph_close = tr( "</p>" );
 
@@ -12249,7 +12046,31 @@ void US_ReporterGMP::write_pdf_report( void )
   QString subDirName  = runName + "-run" + runID;
   QString dirName     = US_Settings::reportDir() + "/" + subDirName;
   mkdir( US_Settings::reportDir(), subDirName );
-    
+
+  // Every result is in report_results now.  The JSON goes into the report
+  // folder before it is archived, so the archive has the exact bytes whose
+  // checksum the header shows, and write_gmp_report_DB() uploads that file.
+  report_results_json = report_results.to_json();
+  if ( results_storable )
+  {
+     const QString results_filePath = dirName + "/results.json";
+     QSaveFile     file_results( results_filePath );
+     if ( file_results.open( QIODevice::WriteOnly ) && file_results.write( report_results_json ) == report_results_json.size() &&
+          file_results.commit() )
+     {
+        html_assembled.replace( US_ReportResults::checksum_placeholder, US_ReportResults::sha256( report_results_json ) );
+     }
+     else
+     {
+        results_storable = false;
+        html_assembled.replace( US_ReportResults::checksum_placeholder, tr( "results not stored" ) );
+        QMessageBox::warning( this,
+                              tr( "Results Not Saved" ),
+                              tr( "The report's results could not be written, so they are not stored with it:\n" ) +
+                                 results_filePath + "\n" + file_results.errorString() );
+     }
+  }
+
   //QString fileName  = runName + ".pdf";
   QString fileName = US_RunProtocol::sanitize_name( ProtocolName_auto ) + ".pdf"; // Use unique protocol name for .pdf filename;
                                                                                   // strip path chars (legacy names may contain "/")
@@ -12428,23 +12249,39 @@ void US_ReporterGMP::write_pdf_report( void )
       // process->setWorkingDirectory( US_Settings::reportDir() );
       // process->start("tar", QStringList() << "-czvf" << tarFilename_t << subDirName );
       //END TESTING ***********************************************************************
-            
-      QString tarFilename_t = subDirName + "_GMP_DB.tar";
-      QProcess *process = new QProcess(this);
-      process->setWorkingDirectory( US_Settings::reportDir() );
-      process->start("tar", QStringList() << "-cvf" << tarFilename_t << subDirName );
-      process -> waitForFinished();
-      process -> close();
-      qApp->processEvents();
-      
-      //Write to autoflowGMPReport table as longblob
-      write_gmp_report_DB( tarFilename_t, fileName );
-      qApp->processEvents();
-      
-      //do we need to remove created .tar?
-      QString tar_path = US_Settings::reportDir() + "/" + tarFilename_t;
+
+      const QString tarFilename_t = subDirName + "_GMP_DB.tar";
+      const QString tar_path      = US_Settings::reportDir() + "/" + tarFilename_t;
       QFile::remove( tar_path );
+      QProcess process;
+      process.setWorkingDirectory( US_Settings::reportDir() );
+      process.start( "tar", QStringList() << "-cf" << tarFilename_t << subDirName );
+      // A large report may take longer than the default 30 seconds
+      const bool archived =
+         process.waitForFinished( -1 ) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+      qApp->processEvents();
+
+      bool saved = false;
+      if ( archived )
+      {
+         saved = write_gmp_report_DB( tarFilename_t, fileName );
+      }
+      else
+      {
+         gmp_progress_hide();
+         QMessageBox::warning(
+            this,
+            tr( "GMP Report Not Saved" ),
+            tr( "The report's archive could not be written, so the report was not saved and the run is unchanged.\n\n%1" )
+               .arg( process.error() == QProcess::FailedToStart ? process.errorString()
+                                                                : QString::fromLocal8Bit( process.readAllStandardError() ) ) );
+      }
+      qApp->processEvents();
+
+      QFile::remove( tar_path );
+      return saved;
     }
+    return true;
 }
 
 
@@ -12641,166 +12478,242 @@ void US_ReporterGMP::paintPage(QPrinter& printer, int pageNumber, int pageCount,
 }
 
 
-
-//write GMP report to DB
-void US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf )
+// Whether to print the results checksum and store the results.  An unknown
+// report ID gives NOROWS where the database has the results procedures.  After
+// any other answer only a successful lookup that does not find the procedure
+// says no: for a passing failure the upload is tried, and reports its error.
+bool US_ReporterGMP::results_procedures_exist()
 {
-  QString report_filepath = US_Settings::reportDir() + "/" + filename;
-  qDebug() << "Writing Blob of filePath -- " << report_filepath;
-
-  auto db = US_DBProvider::open();
-
-  if ( db->lastErrno() != US_DB2::OK )
-  {
-     QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
-     return;
-  }
-
-  QStringList qry;
-  
-  //BEFORE writing, check if writing has been initiated, or completed from different session:
-  int status_report_unique = 0;
-  qry << "autoflow_report_status"
-      << AutoflowID_auto;
-
-  status_report_unique = db->statusQuery( qry );
-
-  qDebug() << "status_report_unique -- " << status_report_unique ;
-  
-  if ( !status_report_unique || status_report_unique < 0 )
-    {
-      QMessageBox::information( this,
-				tr( "The Program State Updated / Being Updated" ),
-				tr( "This happened because you, or different user "
-				    "has already saved the GMP Report into DB using "
-				    "different program session. \n\n"
-				    "You can still view generated GMP Report in .PDF format "
-				    "after closing this dialog window.") );
-      return;
-    }
-  ///////////////////////////////////////////////////////////////////////////////////////////
-     
-  qry. clear();
-  qry << "new_autoflow_gmp_report_record"
-      << AutoflowID_auto            
-      << FullRunName_auto           
-      << ProtocolName_auto
-      << filename_pdf;
-    
-  int autolfowGMPReportID = 0;
-  int state_new_gmpReport = db->statusQuery( qry );
-  autolfowGMPReportID     = db->lastInsertID();
-
-  bool clear_GMP_report_record = false;
-
-  qDebug() << "state_new_gmpReport, autolfowGMPReportID -- "
-	   << state_new_gmpReport
-	   << autolfowGMPReportID;
-  
-  if ( state_new_gmpReport == US_DB2::OK  && autolfowGMPReportID > 0 )
-    {
-       int writeStatus = db->writeBlobToDB( report_filepath, QString( "upload_gmpReportData" ), autolfowGMPReportID );
-
-       if ( writeStatus == US_DB2::DBERROR )
-       {
-          QMessageBox::warning( this,
-                                "Error",
-                                "Error processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" +
-                                   "Could not open file or no data \n" );
-          clear_GMP_report_record = true;
-       }
-
-      else if ( writeStatus != US_DB2::OK )
-	{
-      QMessageBox::warning( this, "Error", "returned processing file:\n" + report_filepath + "\n" + db->lastError() + "\n" );
-
-      clear_GMP_report_record = true;
-   }
-
-      /*************************************************************************/
-      //Write HTML strign to file & later save to DB withing general archive
-      QString subDirName1  = runName + "-run" + runID;
-      QString dirName1     = US_Settings::reportDir() + "/" + subDirName1;
-      QString html_filePath = dirName1 + "/" + "html_string.html";
-      QFile file_html_str( html_filePath );
-      if(!file_html_str.open(QIODevice::WriteOnly))
-	file_html_str.close();
-      else
-	{
-	  file_html_str.write( html_assembled.toUtf8() );
-	  //QTextStream out(&file_html_str); out << html_assembled;
-	  file_html_str.close();
-	}
-
-   int writeStatus_html = db->writeBlobToDB( html_filePath, QString( "upload_gmpReportData_html" ), autolfowGMPReportID );
-
-   if ( writeStatus_html == US_DB2::DBERROR )
+   auto db = US_DBProvider::open();
+   if ( db->lastErrno() != US_DB2::OK )
    {
+      return true;
+   }
+   const int status = db->statusQuery( QStringList() << "download_gmpReportData_results" << "0" );
+   if ( status == US_DB2::NOROWS || status == US_DB2::OK )
+   {
+      return true;
+   }
+   db->rawQuery( "SELECT COUNT(*) FROM information_schema.ROUTINES "
+                 "WHERE ROUTINE_SCHEMA = DATABASE() AND ROUTINE_NAME = 'download_gmpReportData_results'" );
+   // rawQuery() leaves lastErrno() as it was; a failed lookup has no row
+   return !( db->next() && db->value( 0 ).toInt() == 0 );
+}
+
+// Store an automatic report and move its run to e-signatures, all or nothing
+bool US_ReporterGMP::write_gmp_report_DB( QString filename, QString filename_pdf )
+{
+   auto db = US_DBProvider::open();
+
+   if ( db->lastErrno() != US_DB2::OK )
+   {
+      gmp_progress_hide();
+      QMessageBox::warning( this, tr( "Connection Problem" ), tr( "Could not connect to database \n" ) + db->lastError() );
+      return false;
+   }
+
+   // Who generates the report, for the run's record
+   db->query( QStringList() << "get_user_info" );
+   if ( !db->next() )
+   {
+      gmp_progress_hide();
       QMessageBox::warning( this,
-                            "Error",
-                            "Error processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" +
-                               "Could not open file or no data \n" );
-      clear_GMP_report_record = true;
+                            tr( "GMP Report Not Saved" ),
+                            tr( "Your user record could not be read, so the report was not saved and the run is unchanged.\n\n%1" )
+                               .arg( db->lastError() ) );
+      return false;
    }
+   const QJsonObject person{ { "ID", QString::number( db->value( 0 ).toInt() ) },
+                             { "fname", db->value( 1 ).toString() },
+                             { "lname", db->value( 2 ).toString() },
+                             { "email", db->value( 4 ).toString() },
+                             { "level", QString::number( db->value( 5 ).toInt() ) } };
+   const QString     generated_by =
+      QString::fromUtf8( QJsonDocument( QJsonObject{ { "Person", QJsonArray{ person } } } ).toJson( QJsonDocument::Compact ) );
 
-      else if ( writeStatus_html != US_DB2::OK )
-	{
-      QMessageBox::warning( this, "Error", "returned processing html file:\n" + html_filePath + "\n" + db->lastError() + "\n" );
-
-      clear_GMP_report_record = true;
-   }
-
-      /*************************************************************************/
-      
-      
-      if ( clear_GMP_report_record )
-	{
-	  qry.clear();
-	  qry << "clear_autoflowGMPReportRecord" << QString::number( autolfowGMPReportID );
-     db->query( qry );
-
-     //Maybe revert 'reporting' stage in the autoflowStages??
-   }
+   // Only one session may save a run's report
+   const int claimed = db->statusQuery( QStringList() << "autoflow_report_status" << AutoflowID_auto );
+   if ( claimed != 1 )
+   {
+      gmp_progress_hide();
+      if ( claimed == 0 )
+      {
+         QMessageBox::information( this,
+                                   tr( "The Report Is Handled By Another Session" ),
+                                   tr( "The GMP report of this run is being saved, or has already been saved, by you or a "
+                                       "different user in another program session. This session saved nothing and left the "
+                                       "run as it is.\n\nYou can still view the report generated here after closing this "
+                                       "dialog." ) );
+      }
       else
-	{
-	  //Report generated && .PDF GMP report saved to autoflowGMPReport:
-	  //No, we can write information on who/when generated report: ///////////////////////
-
-	  //get user info
-	  qry.clear();
-	  qry <<  QString( "get_user_info" );
-     db->query( qry );
-     db->next();
-
-     int     ID    = db->value( 0 ).toInt();
-     QString fname = db->value( 1 ).toString();
-     QString lname = db->value( 2 ).toString();
-     QString email = db->value( 4 ).toString();
-     int     level = db->value( 5 ).toInt();
-
-     QString reporting_Json;
-
-     reporting_Json.clear();
-     reporting_Json += "{ \"Person\": ";
-
-     reporting_Json += "[{";
-     reporting_Json += "\"ID\":\"" + QString::number( ID ) + "\",";
-     reporting_Json += "\"fname\":\"" + fname + "\",";
-     reporting_Json += "\"lname\":\"" + lname + "\",";
-     reporting_Json += "\"email\":\"" + email + "\",";
-     reporting_Json += "\"level\":\"" + QString::number( level ) + "\"";
-     reporting_Json += "}]}";
-
-     qry.clear();
-     qry << "update_autoflowStatusReport_record" << autoflowStatusID << AutoflowID_auto << reporting_Json;
-
-     db->query( qry );
+      {
+         QMessageBox::warning( this,
+                               tr( "GMP Report Not Saved" ),
+                               tr( "The report could not be saved and the run is unchanged.\n\n%1" ).arg( db->lastError() ) );
+      }
+      return false;
    }
-    }
-  else
-    {
-       QMessageBox::warning( this, "Error returned processing file", "File: " + report_filepath + db->lastError() );
-    }
+
+   QString           failure;
+   QString           results_error;
+   US_DB2Transaction transaction( db.get() );
+   const bool        saved =
+      transaction.begin( failure ) &&
+      store_report( db.get(), US_Settings::reportDir() + "/" + filename, filename_pdf, generated_by, failure, results_error ) &&
+      transaction.commit( failure );
+   if ( saved )
+   {
+      if ( !results_error.isEmpty() )
+      {
+         QMessageBox::warning( this,
+                               tr( "Results Not Saved" ),
+                               tr( "The GMP report was saved with its results in the report archive, but they "
+                                   "could not also be stored as JSON (autoflowGMPReport.results):\n" ) +
+                                  results_error );
+      }
+      return true;
+   }
+
+   QString rollback_error;
+   if ( !transaction.rollback( rollback_error ) )
+   {
+      qWarning() << "rollback of the GMP report not confirmed:" << rollback_error;
+   }
+   db.reset();
+   report_not_saved( failure );
+   return false;
+}
+
+// The writes of write_gmp_report_DB(), in its transaction
+bool US_ReporterGMP::store_report( IUS_DB2*       db,
+                                   const QString& archive,
+                                   const QString& filename_pdf,
+                                   const QString& generated_by,
+                                   QString&       failure,
+                                   QString&       results_error )
+{
+   const auto stored = [&]( int status, const QString& what )
+   {
+      if ( status != US_DB2::OK )
+      {
+         failure = what + ": " + db->lastError();
+      }
+      return status == US_DB2::OK;
+   };
+
+   if ( !stored( db->statusQuery( QStringList() << "new_autoflow_gmp_report_record" << AutoflowID_auto << FullRunName_auto
+                                                << ProtocolName_auto << filename_pdf ),
+                 tr( "Report record" ) ) )
+   {
+      return false;
+   }
+   const int reportID = db->lastInsertID();
+   if ( reportID <= 0 )
+   {
+      failure = tr( "Report record" ) + ": " + tr( "no record was created" );
+      return false;
+   }
+
+   if ( !stored( db->writeBlobToDB( archive, QString( "upload_gmpReportData" ), reportID ), tr( "Report archive" ) ) )
+   {
+      return false;
+   }
+
+   const QString dirName = US_Settings::reportDir() + "/" + runName + "-run" + runID;
+
+   // The results file from write_pdf_report(), stored before html_s, which
+   // prints its checksum.  If it cannot be stored, the report is kept: its
+   // archive has the file, and html_s keeps the checksum and says so.
+   if ( results_storable &&
+        db->writeBlobToDB( dirName + "/results.json", QString( "upload_gmpReportData_results" ), reportID ) != US_DB2::OK )
+   {
+      results_error        = db->lastError().isEmpty() ? tr( "unknown error" ) : db->lastError();
+      const QString sha256 = US_ReportResults::sha256( report_results_json );
+      html_assembled.replace( US_ReportResults::checksum_line( sha256 ),
+                              US_ReportResults::checksum_line( sha256 + tr( " (results stored in the report archive only)" ) ) );
+   }
+
+   const QString    html_path = dirName + "/html_string.html";
+   const QByteArray html      = html_assembled.toUtf8();
+   QFile            html_file( html_path );
+   if ( !html_file.open( QIODevice::WriteOnly ) || html_file.write( html ) != html.size() || !html_file.flush() )
+   {
+      failure = tr( "Report text" ) + ": " + html_file.errorString();
+      return false;
+   }
+   html_file.close();
+   if ( !stored( db->writeBlobToDB( html_path, QString( "upload_gmpReportData_html" ), reportID ), tr( "Report text" ) ) )
+   {
+      return false;
+   }
+
+   if ( !stored( db->statusQuery( QStringList()
+                                  << "update_autoflowStatusReport_record" << autoflowStatusID << AutoflowID_auto << generated_by ),
+                 tr( "Record of who generated the report" ) ) )
+   {
+      return false;
+   }
+
+   // Everyone assigned is still to sign
+   const QMap<QString, QString> eSign_details = read_autoflowGMPReportEsign_record( db );
+   if ( !eSign_details.value( "ID" ).isEmpty() )
+   {
+      QStringList to_sign;
+      for ( const char* role : { "operatorListJson", "reviewersListJson", "approversListJson" } )
+      {
+         get_assigned_oper_revs( QJsonDocument::fromJson( eSign_details.value( role ).toUtf8() ), to_sign );
+      }
+      const QJsonObject signing{ { "to_sign", QJsonArray::fromStringList( to_sign ) } };
+      if ( !stored( db->statusQuery( QStringList()
+                                     << "update_gmp_review_record_by_esigner" << eSign_details.value( "ID" ) << AutoflowID_auto
+                                     << QString::fromUtf8( QJsonDocument( signing ).toJson( QJsonDocument::Compact ) ) << "NO" ),
+                    tr( "List of signers" ) ) )
+      {
+         return false;
+      }
+   }
+
+   // The run moves to e-signatures, into the history and out of the live runs
+   return stored( db->statusQuery( QStringList() << "update_autoflow_at_report" << AutoflowID_auto ), tr( "Run status" ) ) &&
+          stored( db->statusQuery( QStringList() << "new_autoflow_history_record" << AutoflowID_auto ), tr( "Run history" ) ) &&
+          stored( db->statusQuery( QStringList() << "delete_autoflow_record_by_id" << AutoflowID_auto ), tr( "Live run record" ) );
+}
+
+// Tell the user that the report was not saved, and let the run's report be generated again
+void US_ReporterGMP::report_not_saved( const QString& failure )
+{
+   gmp_progress_hide();
+
+   // On a new connection, as the failure may have ended the other one.  The
+   // procedure releases nothing if a report was stored after all.
+   auto       db       = US_DBProvider::open();
+   const bool released = db->lastErrno() == US_DB2::OK &&
+                         db->statusQuery( QStringList() << "autoflow_report_status_revert" << AutoflowID_auto ) == US_DB2::OK;
+   db.reset();
+
+   QMessageBox msgBox( this );
+   msgBox.setIcon( QMessageBox::Warning );
+   msgBox.setWindowTitle( tr( "GMP Report Not Saved" ) );
+   msgBox.setText( tr( "The GMP report could not be saved to the database." ) );
+   QPushButton* bRetry = nullptr;
+   if ( released )
+   {
+      msgBox.setInformativeText( tr( "%1\n\nNothing was stored and the run is still at its report stage. Select Generate Again to "
+                                     "start the report over, or open the run again later." )
+                                    .arg( failure ) );
+      bRetry = msgBox.addButton( tr( "Generate Again" ), QMessageBox::AcceptRole );
+      msgBox.addButton( tr( "Close" ), QMessageBox::RejectRole );
+   }
+   else
+   {
+      msgBox.setInformativeText( tr( "%1\n\nThe run is still marked as having its report saved, so the report cannot be generated "
+                                     "again yet. Ask an administrator to check the run." )
+                                    .arg( failure ) );
+      msgBox.addButton( QMessageBox::Ok );
+   }
+   msgBox.exec();
+
+   generate_again = bRetry != nullptr && msgBox.clickedButton() == bRetry;
 }
 
 //remove files by extension from dirPath
@@ -13581,27 +13494,25 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
   //End of reading Solution:
 
   //add general solution details to html_solutions string:
-  html_solutions += tr(
-		       "<table style=\"margin-left:5px\">"
-		       "<caption align=left> <b><i>Solution Information </i></b> </caption>"
-		       "</table>"
-		       
-		       "<table style=\"margin-left:20px\">"
-		         "<tr><td> Solution Name: </td>               <td> %1 </td> </tr>"
-		         "<tr><td> Solution Comment: </td>            <td> %2 </td> </tr>"
-		         "<tr><td> Common VBar (20&#8451;):</td>      <td> %3 </td> </tr>"
-		         "<tr><td> Storage Temperature (&#8451;):</td><td> %4 </td> </tr>" 
-		       "</table>"
-		       )
-    .arg( solution->solutionDesc )                          //1
-    .arg( sol_comment )                                     //2
-    .arg( QString::number( solution->commonVbar20 ))        //3
-    .arg( QString::number( solution->storageTemp ))         //4
-    ;
-  
+    html_solutions += tr( "<table style=\"margin-left:5px\">"
+                          "<caption align=left> <b><i>Solution Information </i></b> </caption>"
+                          "</table>"
 
-  //Get analytes information
-  if ( genMask_edited.ShowSolutionParts[ "Analyte Information" ].toInt()  )
+                          "<table style=\"margin-left:20px\">"
+                          "<tr><td> Solution Name: </td>               <td> %1 </td> </tr>"
+                          "<tr><td> Solution Comment: </td>            <td> %2 </td> </tr>"
+                          "<tr><td> Common VBar (20&#8451;):</td>      <td> %3 </td> </tr>"
+                          "<tr><td> Storage Temperature (&#8451;):</td><td> %4 </td> </tr>"
+                          "</table>" )
+                         .arg( US_RunEvents::html( solution->solutionDesc ) ) //1
+                         .arg( US_RunEvents::html( sol_comment ) )            //2
+                         .arg( QString::number( solution->commonVbar20 ) )    //3
+                         .arg( QString::number( solution->storageTemp ) )     //4
+       ;
+
+
+    //Get analytes information
+    if ( genMask_edited.ShowSolutionParts["Analyte Information"].toInt() )
     {
       html_solutions += tr(
 			   "<table style=\"margin-left:20px\">"
@@ -13625,19 +13536,16 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
       QString a_name     = analyte.description;
       QString a_amount   = QString::number( solution->analyteInfo[ i ].amount );
 
-      analyte_gen_info += tr(
-			     "<tr>"
-			       "<td> <i>Analyte #%1: </i></td> &nbsp;&nbsp;&nbsp;&nbsp; "
-			       "<td> Name: </td>  <td> %2</td> &nbsp;&nbsp;&nbsp;&nbsp;"
-			       "<td> Molar Ratio:</td> <td>%3</td>"
-			     "</tr>"
-			     )
-	.arg( QString::number( i + 1 ) )  //1
-	.arg( a_name )                    //2
-	.arg( a_amount )                  //3
-	;
+      analyte_gen_info += tr( "<tr>"
+                              "<td> <i>Analyte #%1: </i></td> &nbsp;&nbsp;&nbsp;&nbsp; "
+                              "<td> Name: </td>  <td> %2</td> &nbsp;&nbsp;&nbsp;&nbsp;"
+                              "<td> Molar Ratio:</td> <td>%3</td>"
+                              "</tr>" )
+                             .arg( QString::number( i + 1 ) )     //1
+                             .arg( US_RunEvents::html( a_name ) ) //2
+                             .arg( a_amount )                     //3
+         ;
 
-      QString a_mw     = QString::number( analyte.mw ) + " D";
       QString a_vbar20 = QString::number( analyte.vbar20 );
       
       int seqlen       = analyte.sequence.length();
@@ -13662,17 +13570,16 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
 	  for ( int ii = 0; ii < 26; ii++ )
 	    {
 	      QString letter  = QString( QChar( 'a' + ii ) );
-	      int lcount      = analyte.sequence.count( letter );
-	      total          += lcount;
-	      if ( lcount > 0 )
-		{
-		  seqsmry     += QString::asprintf( "%d", lcount )
-		    + " " + letter.toUpper() + ", ";
-		  //seqsmry          += "\n  ";
-		}
-	    }
-	  seqsmry     += QString::asprintf( "%d", total ) + " tot";
-	}
+         int     lcount  = analyte.sequence.count( letter, Qt::CaseInsensitive );
+         total += lcount;
+         if ( lcount > 0 )
+         {
+            seqsmry += QString::asprintf( "%d", lcount ) + " " + letter.toUpper() + ", ";
+            //seqsmry          += "\n  ";
+         }
+       }
+       seqsmry += QString::asprintf( "%d", total ) + " tot";
+   }
 
       QString a_type   = tr( "Carbohydrate/Other" );
       a_type           = analyte.type == ( US_Analyte::PROTEIN ) ? tr( "Protein" ) : a_type;
@@ -13682,8 +13589,13 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
       //absorbing residues
       US_Math2::Peptide p;
       US_Math2::calc_vbar( p, analyte.sequence, 20.0 );
-      analyte.mw         = ( analyte.mw == 0.0 ) ? p.mw : analyte.mw;
-      
+      // The calculated weight is that of a peptide
+      if ( analyte.mw == 0.0 && analyte.type == US_Analyte::PROTEIN && seqlen > 0 )
+      {
+         analyte.mw = p.mw;
+      }
+      const QString a_mw = QString::number( analyte.mw ) + " D";
+
       // Absorbing residues
       int cys = int(p.c);
       int hao = int(p.j);
@@ -13765,13 +13677,11 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
   QString buffer_detailed_info = QString("");
   US_Buffer buffer = solution->buffer;
 
-  buffer_gen_info += tr(
-			"<tr>"
-			  "<td> Buffer Name: </td> <td> %1 </td> "
-			"</tr>"
-			     )
-    .arg( buffer.description )                //1
-    ;
+  buffer_gen_info += tr( "<tr>"
+                         "<td> Buffer Name: </td> <td> %1 </td> "
+                         "</tr>" )
+                        .arg( US_RunEvents::html( buffer.description ) ) //1
+     ;
 
   buffer_detailed_info += tr(
 			     "<tr><td> Density (20&#8451;, g/cm<sup>3</sup>):  </td>   <td>%1</td>  </tr>"
@@ -13796,11 +13706,8 @@ void US_ReporterGMP::add_solution_details( const QString sol_id, const QString s
 	+ ")";
 
 
-      buffer_components_info += tr(
-				   "<tr><td> Component Name:</td> &nbsp;&nbsp;  <td>%1</td>  </tr>"
-				   )
-	.arg( component_desc )
-	;
+      buffer_components_info +=
+         tr( "<tr><td> Component Name:</td> &nbsp;&nbsp;  <td>%1</td>  </tr>" ).arg( US_RunEvents::html( component_desc ) );
     }
   
 

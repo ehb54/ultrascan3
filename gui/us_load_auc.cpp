@@ -1340,6 +1340,7 @@ void US_LoadAUC::load_db( QList< DataDesc >& sdescs )
       QString  triple    = ddesc.tripID.replace( ".", " / " );
       QString  dcheck    = ddesc.dcheck;
       bool     dload_auc = true;
+      const int          nerr_before = nerr;
       int      stat      = 0;
 
       if ( QFile( filename ).exists() )
@@ -1365,8 +1366,7 @@ void US_LoadAUC::load_db( QList< DataDesc >& sdescs )
       // Download the DB record to a file (if need be)
       if ( dload_auc )
       {
-         db->readBlobFromDB( filename, "download_aucData", idRaw );
-         int stat = db->lastErrno();
+         const int stat = db->readBlobFromDB( filename, "download_aucData", idRaw );
 
          if ( stat != IUS_DB2::OK )
          {
@@ -1386,9 +1386,20 @@ void US_LoadAUC::load_db( QList< DataDesc >& sdescs )
                  .arg( stat ).arg( filebase );
       }
 
+      // A report gets no data rather than an older or damaged copy
+      if ( us_auto_mode_abde && nerr > nerr_before )
+      {
+         rdata = US_DataIO::RawData();
+      }
+
       // Accumulate lists of data and triples
       rawList << rdata;
       triples << triple;
+   }
+
+   if ( us_auto_mode_abde && nerr > 0 )
+   {
+      qWarning().noquote() << emsg.trimmed();
    }
 }
 

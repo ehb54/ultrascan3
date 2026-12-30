@@ -51,7 +51,8 @@ class US_Pseudo3D_Combine : public US_Widgets
       //! \brief Pseudo-3D Combination constructor
       US_Pseudo3D_Combine();
 
-      void load_distro_auto( QString, QStringList );
+      //! \brief Load the report's model. Returns whether there was one to load.
+      bool     load_distro_auto( QString, QStringList );
       QwtPlot* rp_data_plot();
       void reset_auto(       void );
       void select_x_axis_auto( int  );

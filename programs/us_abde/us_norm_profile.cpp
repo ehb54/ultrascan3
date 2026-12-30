@@ -891,16 +891,31 @@ void US_Norm_Profile::slt_loadAUC_auto_report(QMap<QString,QString> & protocol_d
 
   qDebug() << "workingDir, dirname, runid -- "
 	   << workingDir << dirname << runid;
-  qDebug() << "[in slt_loadAUC_auto_report() ], triples -- " << triples; 
+  qDebug() << "[in slt_loadAUC_auto_report() ], triples -- " << triples;
 
-  char chtype[ 3 ] = { 'R', 'A', '\0' };
-  strncpy( chtype, allData[ 0 ].type, 2 );
-  QString dataType = QString( chtype ).left( 2 );
-  qDebug() << "Data type -- " << dataType;
-  
+  // A channel is shown whole or not at all: its datasets are matched to its analytes by position
+  QStringList unreadable;
+  for ( int i = 0; i < triples.size(); i++ )
+  {
+     if ( i >= allData.size() || allData[i].xvalues.isEmpty() || allData[i].scanData.isEmpty() )
+     {
+        const QStringList parts = triples[i].split( u'/' );
+        unreadable << parts.value( 0 ).trimmed() + parts.value( 1 ).trimmed();
+     }
+  }
+
   for (int i = 0; i < triples.size(); i++)
     {
       QStringList triple_n_list = triples[i].split(u'/');
+      if ( unreadable.contains( triple_n_list.value( 0 ).trimmed() + triple_n_list.value( 1 ).trimmed() ) )
+      {
+         qWarning() << "The stored data could not be read:" << workingDir << triples[i];
+         continue;
+      }
+
+      char chtype[3] = { 'R', 'A', '\0' };
+      strncpy( chtype, allData[i].type, 2 );
+      const QString dataType = QString( chtype ).left( 2 );
       channList << triple_n_list[0].trimmed() + triple_n_list[1].trimmed();
       
       QStringList ccw = triples.at(i).split(u'/');
