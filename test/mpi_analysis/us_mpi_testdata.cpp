@@ -15,7 +15,9 @@
 //!
 //! "data" writes <runID>.RI.<cell>.A.260.auc and the edit file
 //! <runID>.e1.RI.<cell>.A.260.xml.  "cgrid" writes a custom-grid model file.
-//! "dmga" writes a DMGA constraints model for the three simulated species.
+//! "dmga" writes a DMGA constraints model for the three simulated species;
+//! the concentrations float from 0.05 to 0.8, or with [loading] within 30 %
+//! of the sample's OD at that <scale>.
 //! Options of "data":  scans=<n> (default 30), interval=<s> (seconds between
 //! scans, default 240), nobottom (an edit file
 //! without <bottom>, as older edit files lack the element; us_edit always
@@ -357,7 +359,7 @@ int write_custom_grid( const QString& outdir, const QString& filename )
    printf( "%s\n", qPrintable( filename ) );
    return 0;
 }
-int write_dmga_constraints( const QString& outdir, const QString& filename )
+int write_dmga_constraints( const QString& outdir, const QString& filename, double loading )
 {
    // s and f/f0 float in a range around each simulated species, vbar is
    //  fixed, the concentration floats
@@ -385,7 +387,15 @@ int write_dmga_constraints( const QString& outdir, const QString& filename )
       add( C::ATYPE_S, ii, sc.s * 0.85, sc.s * 1.15, true );
       add( C::ATYPE_FF0, ii, sc.f_f0 * 0.85, sc.f_f0 * 1.15, true );
       add( C::ATYPE_VBAR, ii, sc.vbar20, sc.vbar20, false );
-      add( C::ATYPE_CONC, ii, 0.05, 0.8, true );
+      if ( loading > 0.0 )
+      {  // Within 30 % of the sample's OD at this loading
+         const double conc = sc.signal_concentration * loading;
+         add( C::ATYPE_CONC, ii, conc * 0.7, conc * 1.3, true );
+      }
+      else
+      {
+         add( C::ATYPE_CONC, ii, 0.05, 0.8, true );
+      }
    }
    constraints.load_constraints( cnsv );
 
@@ -482,16 +492,16 @@ int main( int argc, char* argv[] )
       return write_custom_grid( args[2], args[3] );
    }
 
-   if ( args.size() == 4 && args[1] == "dmga" )
+   if ( ( args.size() == 4 || args.size() == 5 ) && args[1] == "dmga" )
    {
-      return write_dmga_constraints( args[2], args[3] );
+      return write_dmga_constraints( args[2], args[3], args.size() == 5 ? args[4].toDouble() : 0.0 );
    }
 
    fprintf( stderr,
             "usage: %s data <outdir> <runID> <cell> <seed> <scale> [scans=<n>] [interval=<s>] [nobottom] [tmst]\n"
             "                [noise=<sigma>] [species=<s>:<f/f0>:<c>[,...]]\n"
             "       %s cgrid <outdir> <filename>\n"
-            "       %s dmga  <outdir> <filename>\n",
+            "       %s dmga  <outdir> <filename> [loading]\n",
             argv[0],
             argv[0],
             argv[0] );

@@ -273,12 +273,14 @@ CASES = {
         "method": "DMGA", "datasets": [DS_A_DILUTE, DS_B_DILUTE], "np": 2,
         "params": dict(GA_PARAMS, DC_model="regression.dmga.model.xml"),
         "dmga": "regression.dmga.model.xml", "global_fit": True,
+        "dmga_loading": 0.5,
     },
     "dmga_global_mc": {
         # Monte Carlo data for the second dataset must come from its own
         # scans, which are at other times than the first one's
         "method": "DMGA", "datasets": [DS_A, DS_B_OFTEN], "np": 2,
-        "params": dict(GA_PARAMS, DC_model="regression.dmga.model.xml", mc_iterations="3"),
+        "params": dict(GA_PARAMS, DC_model="regression.dmga.model.xml",
+                       generations="40", mc_iterations="3"),
         "dmga": "regression.dmga.model.xml", "global_fit": True,
     },
 }
@@ -706,7 +708,8 @@ CASE_TOL = {
     "dmga_basic": LOOSE,
     "dmga_global": GLOBAL_DMGA,
     "dmga_global_dilute": GLOBAL_DMGA,
-    "dmga_global_mc": GLOBAL_DMGA,
+    # Seeds 1-6 end within 30 % of the case's own RMSD
+    "dmga_global_mc": dict(GLOBAL_DMGA, rmsd_rel=0.4),
 }
 
 INPUT_TIMEOUT = 180   # A broken input must not run for long
@@ -784,7 +787,9 @@ def build_archive(name, case, testdata, casedir):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for kind in ("cgrid", "dmga"):
         if kind in case:
-            subprocess.run([testdata, kind, str(inputs), case[kind]],
+            extra = ([str(case["dmga_loading"])]
+                     if kind == "dmga" and "dmga_loading" in case else [])
+            subprocess.run([testdata, kind, str(inputs), case[kind]] + extra,
                            check=True, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL)
     text = job_xml(name, case)

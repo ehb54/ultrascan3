@@ -53,8 +53,8 @@ and compare the fitted models with stored baselines.
 | `ga_np2` | GA, 3 buckets, one worker | 2 | exact |
 | `dmga_basic` | DMGA, 3 components, s, f/f0 and concentration float | 2 | loose |
 | `dmga_global` | DMGA global fit, 2 datasets: one superglobal and one model per dataset | 2 | loose |
-| `dmga_global_dilute` | the same with both datasets at half loading: constraints are in OD | 2 | loose |
-| `dmga_global_mc` | the same with Monte Carlo (3); the second dataset has its own scan times | 2 | loose |
+| `dmga_global_dilute` | the same with both datasets at half loading and the concentrations within 30 % of their true OD | 2 | loose |
+| `dmga_global_mc` | the same with Monte Carlo (3) and 40 generations; the second dataset has its own scan times | 2 | loose |
 
 "Exact" means RMSD within 1e-6 relative, moments within 1e-4 relative and
 noise within 1e-6 absolute.  The 2DSA master merges subgrid results in job
