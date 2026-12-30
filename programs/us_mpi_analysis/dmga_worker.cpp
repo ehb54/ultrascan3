@@ -1199,7 +1199,7 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
       // Save simulation for this data set
       if ( ee == offset )
       {  // Initialize simulation data with (first) sim data
-         *sdata          = simdat;
+         *sdata = simdat;
       }
       else
       {  // Append sim_data for second and subsequent data set
@@ -1228,13 +1228,13 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
          {
             const double resval = edata->value( ss, rr ) - sdata->value( ks, rr );
             variance       += sq( resval );
-            dsvari         += sq( resval );
+            dsvari += sq( resval );
 
             resid->setValue( ks, rr, resval );
          }
       }
 
-      sim_vals.variances[ ee ] = dsvari / (double)( nscans * npoints );
+      sim_vals.variances[ee] = dsvari / (double) ( nscans * npoints );
    }
 
    sim_vals.variance = variance / (double)total_points;

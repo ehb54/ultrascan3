@@ -464,8 +464,17 @@ int main( int argc, char* argv[] )
          }
       }
 
-      return write_data(
-         args[2], args[3], args[4].toInt(), args[5].toULongLong(), args[6].toDouble(), scans, nobottom, with_tmst, species, sigma, interval );
+      return write_data( args[2],
+                         args[3],
+                         args[4].toInt(),
+                         args[5].toULongLong(),
+                         args[6].toDouble(),
+                         scans,
+                         nobottom,
+                         with_tmst,
+                         species,
+                         sigma,
+                         interval );
    }
 
    if ( args.size() == 4 && args[1] == "cgrid" )

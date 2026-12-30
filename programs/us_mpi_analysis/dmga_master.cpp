@@ -796,7 +796,7 @@ void US_MPI_Analysis::set_dmga_MonteCarlo( void )
 
    mc_data.resize( total_points );
    int index = 0;
-   int ks    = 0;   // Scan index over all datasets, as in scaled_data
+   int ks    = 0; // Scan index over all datasets, as in scaled_data
 
    // Get a randomized variation of the concentrations
    // Use a gaussian distribution with the residual as the standard deviation
@@ -812,7 +812,7 @@ void US_MPI_Analysis::set_dmga_MonteCarlo( void )
          for ( int rr = 0; rr < radius_points; rr++ )
          {
             const double variation = US_Math2::box_muller( 0.0, sigmas[index] );
-            mc_data[ index ] = scaled_data.value( ks, rr ) + variation;
+            mc_data[index]         = scaled_data.value( ks, rr ) + variation;
             index++;
          }
       }
