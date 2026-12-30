@@ -4,7 +4,8 @@
 
 #include "us_extern.h"
 
-//! \brief Stiff Base object
+//! \brief Stiff Base object:  quadrature tables, set at construction and
+//!        only read afterwards, so one object may serve several threads
 class US_UTIL_EXTERN US_StiffBase
 {
    public:
@@ -33,7 +34,7 @@ class US_UTIL_EXTERN US_StiffBase
       //! \param D    Diffusion coefficient
       //! \param sw2  Omega-squared
       //! \param Stif Stif matrix
-      void CompLocalStif( int, double [4][2], double, double, double** );
+      void CompLocalStif( int, double[4][2], double, double, double** ) const;
 
       //! \brief  Integration over a rectangle [x0,x1] x [0,dt] (fixed mesh
       //!         element), equal to CompLocalStif( 4, ... ) with the same
@@ -95,10 +96,10 @@ class US_UTIL_EXTERN US_StiffBase
       void SetGauss( void );
 
       // map a Gauss point (gauss_ind) in standard elem to real elem (*x)
-      void     AffineMapping( int, double[4][2], int, double[2] );
+      void     AffineMapping( int, double[4][2], int, double[2] ) const;
 
       // Jacobian d_xi/d_x of the mapping at the Gauss pts (gauss_ind)
-      void Jacobian( int, double [4][2], int, double [5] );
+      void     Jacobian( int, double[4][2], int, double[5] ) const;
 
       // compute all basis functions and their derivatives at Gauss pts
       void LinearBasis( void );

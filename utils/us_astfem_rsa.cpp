@@ -14,6 +14,7 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <algorithm>
+#include <memory>
 #include <vector>
 
 namespace
@@ -80,6 +81,18 @@ SideStif side_stif_scratch( int nx )
    return sides;
 }
 
+// The integration tables are the same for all solves and never change after
+//  construction, so all of them share one
+const US_StiffBase& stiff_base()
+{
+   static const US_StiffBase shared;
+   return shared;
+}
+
+// Most bytes of solve storage that a thread keeps for its next solve.  Usual
+//  fits need a few MB; a larger solve frees its storage when it ends
+constexpr size_t MAX_KEPT_BYTES = 32 * 1024 * 1024;
+
 // Local stiffness matrix of one triangle element
 struct TriangleStif
 {
@@ -87,6 +100,132 @@ struct TriangleStif
       double* rows[4] = { values[0], values[1], values[2], values[3] };
 };
 } // namespace
+
+// The large blocks of a solve.  A fit solves thousands of solutes, and memory
+//  that is freed after each one may go back to the system, which then has to
+//  provide and clear the same pages again for the next one.
+struct US_Astfem_RSA::Workspace
+{
+      US_AstfemMath::MfemData            af_data{};  // Scans on the experiment grid
+      US_AstfemMath::MfemData            simdata{};  // Scans on the simulation grid
+      std::vector<QVector<double>>       spare_conc; // Concentration vectors of earlier simulated scans
+      std::vector<double>                values;     // Elements of the coefficient matrices
+      std::vector<double*>               rows;       // Rows of the coefficient matrices
+      QVector<double>                    c0;         // Concentrations on the simulation grid
+      std::unique_ptr<US_TridiagStepper> stepper;
+      int                                stepper_rows = 0; // Most rows the stepper has had
+
+      // Zeroed matrices of 3 rows each:  matrix m is the returned pointer + 3 m
+      double**                           matrices( int count, int nx )
+      {
+         values.assign( static_cast<size_t>( count ) * 3 * nx, 0.0 );
+         rows.resize( static_cast<size_t>( count ) * 3 );
+         for ( size_t ii = 0; ii < rows.size(); ii++ )
+         {
+            rows[ii] = values.data() + ii * nx;
+         }
+         return rows.data();
+      }
+
+      // Empty the simulated scans, keeping their concentration vectors
+      void clear_simdata()
+      {
+         for ( auto& scan : simdata.scan )
+         {
+            if ( scan.conc.capacity() > 0 )
+            {
+               spare_conc.push_back( std::move( scan.conc ) );
+            }
+         }
+         simdata.scan.clear();
+         simdata.radius.clear();
+      }
+
+      // A concentration vector for a simulated scan
+      QVector<double> take_conc()
+      {
+         QVector<double> conc;
+         if ( !spare_conc.empty() )
+         {
+            conc = std::move( spare_conc.back() );
+            spare_conc.pop_back();
+         }
+         return conc;
+      }
+
+      // Bytes held, about
+      size_t bytes() const
+      {
+         size_t     doubles = values.capacity() + static_cast<size_t>( c0.capacity() );
+         size_t     others  = rows.capacity() * sizeof( double* ) + spare_conc.capacity() * sizeof( QVector<double> );
+         const auto count   = [&]( const US_AstfemMath::MfemData& data )
+         {
+            others += static_cast<size_t>( data.scan.capacity() ) * sizeof( US_AstfemMath::MfemScan );
+            for ( const auto& scan : data.scan )
+            {
+               doubles += static_cast<size_t>( scan.conc.capacity() );
+            }
+         };
+         count( af_data );
+         count( simdata );
+         for ( const auto& conc : spare_conc )
+         {
+            doubles += static_cast<size_t>( conc.capacity() );
+         }
+         doubles += static_cast<size_t>( stepper_rows ) * 54; // The stepper's vectors
+         return doubles * sizeof( double ) + others;
+      }
+};
+
+// Takes the thread's kept Workspace (or a new one) for a solve, and gives it
+//  back however the solve ends.  A receiver of a progress signal may run
+//  another solve on this thread;  that one gets a Workspace of its own.
+class US_Astfem_RSA::WorkspaceLease
+{
+   public:
+      explicit WorkspaceLease( US_Astfem_RSA& user ) : owner( user ), previous( user.workspace ), held( std::move( kept() ) )
+      {
+         if ( !held )
+         {
+            held = std::make_unique<Workspace>();
+         }
+         owner.workspace = held.get();
+         std::swap( owner.af_data, held->af_data );
+      }
+
+      ~WorkspaceLease()
+      {
+         std::swap( owner.af_data, held->af_data );
+         owner.workspace = previous;
+
+         // Drop the references to radius vectors that the caller shares, and
+         //  scans that are left of an output on the simulation grid or of an
+         //  unfinished solve (nothing here may allocate)
+         held->af_data.radius = QVector<double>();
+         held->simdata.radius = QVector<double>();
+         held->simdata.scan.clear();
+
+         if ( !kept() && held->bytes() <= MAX_KEPT_BYTES )
+         {
+            kept() = std::move( held );
+         }
+      }
+
+      WorkspaceLease( const WorkspaceLease& )            = delete;
+      WorkspaceLease& operator=( const WorkspaceLease& ) = delete;
+
+   private:
+      // The Workspace a thread keeps between solves.  Freed when it ends.
+      static std::unique_ptr<Workspace>& kept()
+      {
+         static thread_local std::unique_ptr<Workspace> spare;
+         return spare;
+      }
+
+      US_Astfem_RSA&             owner;
+      Workspace*                 previous;
+      std::unique_ptr<Workspace> held;
+};
 
 #if 0                   // Set to 1 to enable RA timing prints
 #define TIMING_RA_INC 500
@@ -163,7 +302,10 @@ int US_Astfem_RSA::calculate( US_DataIO::RawData& exp_data )
 
    US_AstfemMath::MfemInitial* vC0 = NULL; // Initial concentration for multiple components
    US_AstfemMath::MfemInitial  CT0;        // Initial  concentration vector
-   US_AstfemMath::MfemData     simdata;    // Contains scans on the simulation grid
+
+   const WorkspaceLease                   lease( *this );
+   US_AstfemMath::MfemData&               simdata = workspace->simdata; // Contains scans on the simulation grid
+
    double        current_time   = 0.0;     // Initialize time
    double        current_om2t   = 0.0;     // Initialize omega square t
    double        current_speed  = 0.0;     // Initialize rotor speed
@@ -762,8 +904,7 @@ totT4+=(clcSt4.msecsTo(clcSt5));
 
             if ( !simout_flag )
             {
-               simdata.radius.clear();
-               simdata.scan  .clear();
+               workspace->clear_simdata();
             }
 
             // Set the current speed to the constant rotor
@@ -1684,17 +1825,16 @@ int US_Astfem_RSA::calculate_ni( double rpm_start, double rpm_stop, int step,
                                  US_AstfemMath::MfemData& simdata,
                                  bool accel )
 {
-   // The coefficient matrices are allocated per call (never in statics):
-   //  a process may run several solves at once in threads, and each solve
-   //  fills them with the coefficients of its own solute.
+   // The coefficient matrices belong to this solve's workspace:  a process may
+   //  run several solves at once in threads, and each solve fills them with
+   //  the coefficients of its own solute.
    double** CA  = nullptr; // Stiffness matrix on left hand side, CA[3][Nx]
    double** CB  = nullptr; // Stiffness matrix on right hand side, CB[3][Nx]
    double** CA2 = nullptr; // The same at full speed, for acceleration
    double** CB2 = nullptr;
 
-   // Clears the previous simulation grid
-   simdata.radius.clear();
-   simdata.scan  .clear();
+   // Clears the previous simulation grid (simdata is the workspace's)
+   workspace->clear_simdata();
 
    // Get the initial time and omega_2_t for simulation
    w2t_integral  = af_params.start_om2t;
@@ -1739,8 +1879,9 @@ int US_Astfem_RSA::calculate_ni( double rpm_start, double rpm_stop, int step,
    //--------------------------------------
    // Initialize the coefficient matrices
    // -------------------------------------
-   US_AstfemMath::initialize_2d( 3, Nx, &CA );
-   US_AstfemMath::initialize_2d( 3, Nx, &CB );
+   double** rows = workspace->matrices( accel ? 4 : 2, Nx );
+   CA            = rows;
+   CB            = rows + 3;
 
    // Define the simulation grid type
    bool fixedGrid = ( simparams.gridType == US_SimulationParameters::FIXED );
@@ -1765,8 +1906,8 @@ int US_Astfem_RSA::calculate_ni( double rpm_start, double rpm_stop, int step,
    }
    else // For acceleration:  matrices at zero speed and at full speed
    {
-      US_AstfemMath::initialize_2d( 3, Nx, &CA2 );
-      US_AstfemMath::initialize_2d( 3, Nx, &CB2 );
+      CA2 = rows + 6;
+      CB2 = rows + 9;
       sw2 = 0.0;
       ComputeCoefMatrixFixedMesh( af_params.D[0], sw2, CA, CB );
       sw2 = af_params.s[ 0 ] * sq( rpm_stop * M_PI / 30 );
@@ -1774,8 +1915,8 @@ int US_Astfem_RSA::calculate_ni( double rpm_start, double rpm_stop, int step,
    }
 
    // Initial condition
-   QVector<double> C0Vec( Nx, 0.0 );
-   double*         C0 = C0Vec.data(); // Concentration vector at the current time step
+   workspace->c0.fill( 0.0, Nx );
+   double* C0 = workspace->c0.data(); // Concentration vector at the current time step
 
    double time_dif    = ( af_params.time_steps > 1  &&  rpm_stop != rpm_start )
                        ? (double)( af_params.time_steps ) : 1.0;
@@ -1806,8 +1947,17 @@ DbgLv(1) << "C_ni:  Nx" << Nx << "rA0 rAn" << rA[0] << rA[Nx-1];
 
    // Time stepping of the concentration vector.  The first column of CB in a
    //  row depends on the mesh.
-   const int         offset = ( accel || fixedGrid ) ? -1 : ( ( af_params.s[0] > 0 ) ? -2 : 0 );
-   US_TridiagStepper stepper( Nx, offset );
+   const int offset = ( accel || fixedGrid ) ? -1 : ( ( af_params.s[0] > 0 ) ? -2 : 0 );
+   if ( !workspace->stepper )
+   {
+      workspace->stepper = std::make_unique<US_TridiagStepper>( Nx, offset );
+   }
+   else
+   {
+      workspace->stepper->reset( Nx, offset );
+   }
+   workspace->stepper_rows    = qMax( workspace->stepper_rows, Nx );
+   US_TridiagStepper& stepper = *workspace->stepper;
    stepper.set_conc( C0 );
    const double* conc = stepper.conc();
 
@@ -1947,6 +2097,7 @@ DbgLv(1) << "C_ni:  IS_ZERO !!  1st step time" << last_time << "rpm_stop" << rpm
       if ( keep_scan[index] )
       {
          QVector<double>& simconc = simdata.scan[index].conc;
+         simconc                  = workspace->take_conc();
          simconc.resize( Nx );
          std::copy( conc, conc + Nx, simconc.data() );
       }
@@ -2033,15 +2184,6 @@ DbgLv(1) << "RSA:emit ntime: sscn time" << simscan.time;
    emit new_time( simscan.time );
    qApp->processEvents();
 #endif
-   US_AstfemMath::clear_2d( 3, CA );
-   US_AstfemMath::clear_2d( 3, CB );
-
-   if ( accel )
-   {
-      US_AstfemMath::clear_2d( 3, CA2 );
-      US_AstfemMath::clear_2d( 3, CB2 );
-   }
-
    return 0;
 }
 
@@ -2569,7 +2711,7 @@ void US_Astfem_RSA::ComputeCoefMatrixFixedMesh(
 
    for ( int k = 0; k < Nx - 1; k++ )
    { // loop for all elem:  rectangles [ x_k, x_k+1 ] x [ 0, dt ]
-      stfb0.CompLocalStifRect( xA[k], xA[k + 1], af_params.dt, D, sw2, Stif[k] );
+      stiff_base().CompLocalStifRect( xA[k], xA[k + 1], af_params.dt, D, sw2, Stif[k] );
    }
 
    // Assemble coefficient matrices
@@ -2632,7 +2774,7 @@ void US_Astfem_RSA::ComputeCoefMatrixMovingMeshR(
    // elem[0]: triangle
    TriangleStif tri0;
    double       xd0[4][2] = { { xA[0], 0.0 }, { xA[1], dt }, { xA[0], dt }, { 0.0, 0.0 } };
-   stfb0.CompLocalStif( 3, xd0, D, sw2, tri0.rows );
+   stiff_base().CompLocalStif( 3, xd0, D, sw2, tri0.rows );
    const auto&    t0 = tri0.values;
 
    // elem[k]: k=1..(Nx-2), quadrilateral ( k-1, k ) at time 0, ( k, k+1 ) at dt
@@ -2644,12 +2786,12 @@ void US_Astfem_RSA::ComputeCoefMatrixMovingMeshR(
       lf[jj] = sides.left[jj] + 1;
       rt[jj] = sides.right[jj] + 1;
    }
-   stfb0.CompSideStif( Nx - 2, xA, xA + 1, xA + 2, xA + 1, dt, D, sw2, lf, rt );
+   stiff_base().CompSideStif( Nx - 2, xA, xA + 1, xA + 2, xA + 1, dt, D, sw2, lf, rt );
 
    // elem[Nx-1]: triangle
    TriangleStif trin;
    double       xdn[4][2] = { { xA[kl - 1], 0.0 }, { xA[kl], 0.0 }, { xA[kl], dt }, { 0.0, 0.0 } };
-   stfb0.CompLocalStif( 3, xdn, D, sw2, trin.rows );
+   stiff_base().CompLocalStif( 3, xdn, D, sw2, trin.rows );
    const auto& tn = trin.values;
 
    // Assemble coefficient matrices:  row k has the test functions of the right
@@ -2695,7 +2837,7 @@ void US_Astfem_RSA::ComputeCoefMatrixMovingMeshL(
    // elem[0]: triangle
    TriangleStif tri0;
    double       xd0[4][2] = { { xA[0], 0.0 }, { xA[1], 0.0 }, { xA[0], dt }, { 0.0, 0.0 } };
-   stfb0.CompLocalStif( 3, xd0, D, sw2, tri0.rows );
+   stiff_base().CompLocalStif( 3, xd0, D, sw2, tri0.rows );
    const auto&    t0 = tri0.values;
 
    // elem[k]: k=1..(Nx-2), quadrilateral ( k, k+1 ) at time 0, ( k-1, k ) at dt
@@ -2707,12 +2849,12 @@ void US_Astfem_RSA::ComputeCoefMatrixMovingMeshL(
       lf[jj] = sides.left[jj] + 1;
       rt[jj] = sides.right[jj] + 1;
    }
-   stfb0.CompSideStif( Nx - 2, xA + 1, xA + 2, xA + 1, xA, dt, D, sw2, lf, rt );
+   stiff_base().CompSideStif( Nx - 2, xA + 1, xA + 2, xA + 1, xA, dt, D, sw2, lf, rt );
 
    // elem[Nx-1]: triangle
    TriangleStif trin;
    double       xdn[4][2] = { { xA[kl], 0.0 }, { xA[kl], dt }, { xA[kl - 1], dt }, { 0.0, 0.0 } };
-   stfb0.CompLocalStif( 3, xdn, D, sw2, trin.rows );
+   stiff_base().CompLocalStif( 3, xdn, D, sw2, trin.rows );
    const auto& tn = trin.values;
 
    // Assemble coefficient matrices:  row k has the test functions of the right
@@ -3978,10 +4120,16 @@ DbgLv(2) << "RSA:f  r0 rn" << fdata.radius[0] << fdata.radius[nconc-1];
       fscan->rpm         = edata.scanData[ ii ].rpm;
       fscan->time        = edata.scanData[ ii ].seconds;
       fscan->omega_s_t   = edata.scanData[ ii ].omega2t;
-      fscan->conc        = edata.scanData[ ii ].rvalues;
-if ( ii<3 )
- DbgLv(2) << "RSA:f  ii c0 cn" << ii << fscan->conc[0] << fscan->conc[nconc-1]
-  << "d0 dn" << edata.scanData[ii].rvalues[0] << edata.scanData[ii].rvalues[nconc-1];
+
+      // Copy the readings into the vector kept from an earlier solve
+      const QVector<double>& readings = edata.scanData[ii].rvalues;
+      fscan->conc.resize( readings.size() );
+      std::copy( readings.cbegin(), readings.cend(), fscan->conc.begin() );
+      if ( ii < 3 )
+      {
+         DbgLv( 2 ) << "RSA:f  ii c0 cn" << ii << fscan->conc[0] << fscan->conc[nconc - 1] << "d0 dn"
+                    << edata.scanData[ii].rvalues[0] << edata.scanData[ii].rvalues[nconc - 1];
+      }
 #if 1
    }
 #endif
@@ -4032,7 +4180,14 @@ DbgLv(2) << "RSA:st_md: escan econc" << escan << econc;
       escan->seconds     = fscan->time;
       escan->omega2t     = fscan->omega_s_t;
       escan->plateau     = fdata.radius[ nconc - 1 ];
-      escan->rvalues     = fscan->conc;
+
+      // Give the caller the vector itself and keep the caller's old one for
+      //  the next solve, unless someone else shares it
+      escan->rvalues.swap( fscan->conc );
+      if ( !fscan->conc.isDetached() )
+      {
+         fscan->conc = QVector<double>();
+      }
    }
 
 DbgLv(2) << "RSA:o-f sc0 temp" << fdata.scan[0].temperature;

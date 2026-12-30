@@ -164,6 +164,33 @@ int firstDifference( const QVector<double>& aa, const QVector<double>& bb )
    return -1;
 }
 
+// All simulated values of an experiment with a number of simulation points,
+//  optionally on the simulation grid (radii and values)
+QVector<double> solve( const Experiment& exp, int simpoints, bool simout = false )
+{
+   US_Model                model = makeModel( exp );
+   US_SimulationParameters sp;
+   US_DataIO::RawData      rdata;
+   setup( exp, sp, rdata );
+   sp.simpoints = simpoints;
+
+   US_Astfem_RSA astfem( model, sp );
+   astfem.set_debug_flag( 0 );
+   astfem.set_simout_flag( simout );
+   EXPECT_EQ( astfem.calculate( rdata ), 0 );
+   return rdata.xvalues + values( rdata );
+}
+
+// The result of solve() on a new thread, which has no storage of an earlier
+//  solve
+QVector<double> solveOnNewThread( const Experiment& exp, int simpoints, bool simout = false )
+{
+   QVector<double> result;
+   std::thread     worker( [&]() { result = solve( exp, simpoints, simout ); } );
+   worker.join();
+   return result;
+}
+
 // Where a temporary timestate goes in this build variant
 QString timestateBase()
 {
@@ -512,7 +539,168 @@ TEST_F( TestUSAstfemRsaThreads, KeptScansMatchTheCompleteSimulation )
    }
 }
 
+// With two rotor speeds, each step keeps the simulated scans around its own
+//  experiment scans, and only the last step ends early.  So leaving scans out,
+//  here the later ones of both steps, does not change those that stay.
+TEST_F( TestUSAstfemRsaThreads, ScansDoNotDependOnOthersAtTwoSpeeds )
+{
+   const Experiment        exp   = { 25000, 3.0, 6.0e-13, 5.0e-7, true };
+   US_Model                model = makeModel( exp );
+   US_SimulationParameters sp;
+   US_DataIO::RawData      all;
+   setup( exp, sp, all );
+
+   // The second step:  as many scans at a higher speed
+   const int       nscans = all.scanCount();
+   US_DataIO::Scan end    = all.scanData.last();
+   for ( int ss = 0; ss < nscans; ss++ )
+   {
+      US_DataIO::Scan scan = all.scanData[ss];
+      scan.rpm             = 45000;
+      scan.seconds         = end.seconds + 300.0 + 400.0 * ss;
+      scan.omega2t         = US_AstfemMath::calc_omega2t( end.omega2t, exp.rpm, end.seconds, scan.rpm, 400, scan.seconds );
+      all.scanData << scan;
+   }
+   US_SimulationParameters::computeSpeedSteps( &all.scanData, sp.speed_step );
+   ASSERT_EQ( sp.speed_step.size(), 2 );
+
+   const QVector<int> kept = { 0, 5, 10, nscans, nscans + 4 };
+   US_DataIO::RawData some = all;
+   some.scanData.clear();
+   for ( const int ss : kept )
+   {
+      some.scanData << all.scanData[ss];
+   }
+
+   // The second solve uses the speed steps and the timestate of the first
+   US_Astfem_RSA astfem( model, sp );
+   astfem.setTimeInterpolation( true );
+   ASSERT_EQ( astfem.calculate( all ), 0 );
+   ASSERT_EQ( astfem.calculate( some ), 0 );
+
+   for ( int kk = 0; kk < kept.size(); kk++ )
+   {
+      const QVector<double>& expected = all.scanData[kept[kk]].rvalues;
+      EXPECT_GT( *std::max_element( expected.begin(), expected.end() ), 0.5 );
+      EXPECT_EQ( firstDifference( some.scanData[kk].rvalues, expected ), -1 ) << "scan " << kept[kk];
+   }
+}
+
+// A solve reuses the storage of the thread's earlier solve, whatever its size,
+//  grid type or direction of sedimentation:  nothing of it may show
+TEST_F( TestUSAstfemRsaThreads, ReusedStorageDoesNotChangeTheResult )
+{
+   struct Run
+   {
+         int  exp;
+         int  simpoints;
+         bool simout;
+   };
+   // Large before small and the other way around, fixed and both moving grids
+   const std::vector<Run> runs = { { 2, 600, false }, { 0, 100, false }, { 1, 400, false }, { 3, 100, false }, { 0, 200, true },
+                                   { 3, 600, false }, { 2, 100, false }, { 0, 200, false }, { 1, 100, false }, { 0, 200, false } };
+
+   std::vector<QVector<double>> expected;
+   for ( const Run& run : runs )
+   {
+      expected.push_back( solveOnNewThread( experiments[run.exp], run.simpoints, run.simout ) );
+   }
+
+   for ( size_t ii = 0; ii < runs.size(); ii++ )
+   {
+      const Run& run = runs[ii];
+      EXPECT_EQ( firstDifference( solve( experiments[run.exp], run.simpoints, run.simout ), expected[ii] ), -1 ) << "run " << ii;
+   }
+}
+
+// A solve that is stopped leaves nothing behind for the next one on the thread
+TEST_F( TestUSAstfemRsaThreads, AStoppedSolveDoesNotChangeTheNextResult )
+{
+   const QVector<double>   expected = solveOnNewThread( experiments[1], 200 );
+   US_Model                model    = makeModel( experiments[0] );
+   US_SimulationParameters sp;
+   US_DataIO::RawData      rdata;
+   setup( experiments[0], sp, rdata );
+
+   for ( const bool simout : { false, true } )
+   {
+      US_Astfem_RSA astfem( model, sp );
+      astfem.set_simout_flag( simout );
+      astfem.setStopFlag( true );
+      ASSERT_EQ( astfem.calculate( rdata ), 1 );
+      EXPECT_EQ( firstDifference( solve( experiments[1], 200 ), expected ), -1 ) << "simout " << simout;
+   }
+}
+
+// The caller owns a result:  a later solve on the thread must not change it,
+//  and data that shares its readings with the input keeps them
+TEST_F( TestUSAstfemRsaThreads, ResultsBelongToTheCaller )
+{
+   US_Model                model = makeModel( experiments[0] );
+   US_SimulationParameters sp;
+   US_DataIO::RawData      rdata;
+   setup( experiments[0], sp, rdata );
+   const US_DataIO::RawData input = rdata;
+
+   US_Astfem_RSA            astfem( model, sp );
+   ASSERT_EQ( astfem.calculate( rdata ), 0 );
+   US_DataIO::RawData    result = rdata; // Shares the readings
+   const QVector<double> first  = values( rdata );
+   ASSERT_GT( *std::max_element( first.cbegin(), first.cend() ), 0.5 );
+
+   for ( const US_DataIO::Scan& scan : input.scanData )
+   {
+      EXPECT_EQ( scan.rvalues.count( 0.0 ), scan.rvalues.size() );
+   }
+
+   // The second solve adds to the readings of the first, in place where it can
+   ASSERT_EQ( astfem.calculate( rdata ), 0 );
+   ASSERT_EQ( astfem.calculate( rdata ), 0 );
+   EXPECT_EQ( firstDifference( values( result ), first ), -1 );
+}
+
 #ifndef NO_DB
+// A slot of a progress signal may run another solve on the same thread (a GUI
+//  does, when it handles events).  Neither solve may disturb the other.
+TEST_F( TestUSAstfemRsaThreads, SolveInsideAProgressSlotDisturbsNeither )
+{
+   for ( const int outer_exp : { 0, 2, 3 } )
+   {
+      // While the rotor accelerates and at constant speed
+      for ( const int at_step : { 10, 130 } )
+      {
+         const Experiment&       outer          = experiments[outer_exp];
+         const Experiment&       inner          = experiments[( outer_exp + 1 ) % experiments.size()];
+         const QVector<double>   expected_outer = solveOnNewThread( outer, 200 );
+         const QVector<double>   expected_inner = solveOnNewThread( inner, 300 );
+         US_Model                model          = makeModel( outer );
+         US_SimulationParameters sp;
+         US_DataIO::RawData      rdata;
+         setup( outer, sp, rdata );
+
+         US_Astfem_RSA   astfem( model, sp );
+         int             steps = 0;
+         QVector<double> inner_result;
+         QObject::connect( &astfem,
+                           &US_Astfem_RSA::current_speed,
+                           &astfem,
+                           [&]( int )
+                           {
+                              if ( ++steps == at_step )
+                              {
+                                 inner_result = solve( inner, 300 );
+                              }
+                           } );
+         ASSERT_EQ( astfem.calculate( rdata ), 0 );
+
+         ASSERT_GE( steps, at_step );
+         EXPECT_EQ( firstDifference( rdata.xvalues + values( rdata ), expected_outer ), -1 )
+            << "outer " << outer_exp << " at step " << at_step;
+         EXPECT_EQ( firstDifference( inner_result, expected_inner ), -1 ) << "inner of " << outer_exp << " at step " << at_step;
+      }
+   }
+}
+
 // A connected receiver still gets the rotor speed of each time step (a
 //  progress display does), and does not change the solution
 TEST_F( TestUSAstfemRsaThreads, ReportsEachTimeStepToAReceiver )

@@ -2,13 +2,12 @@
 #ifndef US_ASTFEM_RSA_H
 #define US_ASTFEM_RSA_H
 
+#include "us_astfem_math.h"
+#include "us_buffer.h"
+#include "us_dataIO.h"
 #include "us_extern.h"
 #include "us_model.h"
 #include "us_simparms.h"
-#include "us_dataIO.h"
-#include "us_astfem_math.h"
-#include "us_stiffbase.h"
-#include "us_buffer.h"
 
 #ifndef DbgLv
 #define DbgLv(a) if(dbg_level>=a)qDebug() //!< debug-level-conditioned qDebug()
@@ -99,7 +98,6 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       void calc_done        ( void   );
 
    private:
-      US_TimeState timestate; //!< Keeps information for each second of the experiment
       bool stopFlag;          //!< Stop calculation, interpolate, and return
       bool time_correction;   //!< Decides if output data is time corrected
                               //!< for acceleration (true=yes, false=no)
@@ -112,8 +110,6 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
                               //!< or cleared
       bool                                    is_zero = false; //!< Set and tested for each solute point
       bool                                    multi_speed = false; //!< Experiment scans have more than one speed
-      US_StiffBase stfb0;     //!< Structure used for numerical integration
-                              //   on a quadrilateral
       double                                  density    = 0.0; //!< Density of the buffer
       double                                  compressib = 0.0; //!< Compressibility of the buffer
       double                                  d_coeff[6]{};     //!< SD Adjust buffer density coefficients
@@ -138,6 +134,10 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       US_Model&                       system;     //<! Defined model
       US_SimulationParameters&        simparams;  //<! Simulation parameters
 
+      struct Workspace;               //!< Storage a solve reuses from the thread's earlier solve
+      class WorkspaceLease;           //!< Holds a Workspace for the time of one calculate()
+      Workspace* workspace = nullptr; //!< Storage of the running calculate()
+
       // Functions:
 
       //!< Updates association vector in case of reacting
@@ -150,7 +150,7 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       //!< Output : 3. First experiment scan
       //         : 4. Last experiment scan plus one
       //!< Returns: Flag whether there is anything to interpolate
-      bool   scans_of_step( const US_AstfemMath::MfemData&, const US_SimulationParameters::SpeedProfile&, int&, int& ) const;
+      bool       scans_of_step( const US_AstfemMath::MfemData&, const US_SimulationParameters::SpeedProfile&, int&, int& ) const;
 
       //<! Gives meniscus and bottom after rotor stretch
       //!< Input  :  rotorspeed

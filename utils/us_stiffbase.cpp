@@ -69,8 +69,7 @@ US_StiffBase::~US_StiffBase()
       delete [] phiQ2;
 }
 
-void US_StiffBase::CompLocalStif( int NK, double xd[4][2], 
-      double D, double sw2, double** Stif )
+void US_StiffBase::CompLocalStif( int NK, double xd[4][2], double D, double sw2, double** Stif ) const
 {
    double xg  [ 2 ];
    double jcbv[ 5 ];
@@ -468,7 +467,7 @@ void US_StiffBase::SetGauss( void )
 }
 
 
-void US_StiffBase::AffineMapping( int NK, double xd[4][2], int gauss_ind, double x[2] )
+void US_StiffBase::AffineMapping( int NK, double xd[4][2], int gauss_ind, double x[2] ) const
 {
    x[ 0 ] = 0.0;
    x[ 1 ] = 0.0;
@@ -492,8 +491,7 @@ void US_StiffBase::AffineMapping( int NK, double xd[4][2], int gauss_ind, double
    }
 }
 
-void US_StiffBase::Jacobian( int NK, double xd[4][2], int gauss_ind, 
-      double jcbv[5] ) 
+void US_StiffBase::Jacobian( int NK, double xd[4][2], int gauss_ind, double jcbv[5] ) const
 {
    double J11 = 0.0;
    double J12 = 0.0;
