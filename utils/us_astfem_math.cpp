@@ -166,7 +166,7 @@ if ( dbg_level > 0 )
    int    scan_nbr      = 0;
    int    step_nbr      = 0;
    double temperature   = sim_data.scanData[ 0 ].temperature;
-   int nscans           = sim_data.scanData.size(); // Used for number of scans
+   int                                    nscans        = sim_data.scanData.size(); // Used for number of scans
    double speed         = 1000.0;
    double ss_reso       = US_Settings::speedResolution();
    US_SimulationParameters::SpeedProfile* sp;
