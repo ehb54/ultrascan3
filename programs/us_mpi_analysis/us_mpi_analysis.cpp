@@ -2865,30 +2865,12 @@ void US_MPI_Analysis::write_global( void )
    {                                                  // DMGA:  Output the superglobal model and each dataset model
       const US_Model fit_model = data_sets[0]->model; // Fit to scaled data
 
-      // The fit model with its concentrations scaled back up
-      auto           scaled_model = [&fit_model]( double concentration )
-      {
-         US_Model model = fit_model;
-
-         for ( int cc = 0; cc < model.components.size(); cc++ )
-         {
-            model.components[cc].signal_concentration *= concentration;
-            model.components[cc].molar_concentration *= concentration;
-         }
-
-         return model;
-      };
-
-      double avg_conc = 0.0;
-      for ( int ee = 0; ee < data_sets.size(); ee++ )
-      {
-         avg_conc += concentrations[ee];
-      }
-      avg_conc /= (double) ( data_sets.size() );
+      // The fit model is in OD at the average of the datasets' total
+      // concentrations:  it is the superglobal model as it is
+      const double avg_conc = average_concentration();
 
       meniscus_value      = data_sets[0]->run_data.meniscus;
       bottom_value        = 0.0; // Bottom is not fitted
-      data_sets[0]->model = scaled_model( avg_conc );
       write_superg( sim, mdl_type );
 
       for ( int ee = 0; ee < data_sets.size(); ee++ )
@@ -2896,7 +2878,8 @@ void US_MPI_Analysis::write_global( void )
          current_dataset     = ee;
          meniscus_value      = data_sets[ee]->run_data.meniscus;
          sim.variance        = sim.variances[ee];
-         data_sets[0]->model = scaled_model( concentrations[ee] );
+         data_sets[0]->model = fit_model;
+         scale_concentrations( data_sets[0]->model, concentrations[ee] / avg_conc );
 
          write_model( sim, mdl_type, true );
       }
@@ -3480,6 +3463,29 @@ double US_MPI_Analysis::rmsd_combined_mc_models( US_Model& model )
    variance  /= static_cast<double>( kpts );
    return variance;
 
+}
+
+// Average of the datasets' total concentrations
+double US_MPI_Analysis::average_concentration( void ) const
+{
+   double total = 0.0;
+
+   for ( int ee = 0; ee < data_sets.size(); ee++ )
+   {
+      total += concentrations[ee];
+   }
+
+   return total / (double) data_sets.size();
+}
+
+// Multiply a model's component concentrations by a factor
+void US_MPI_Analysis::scale_concentrations( US_Model& model, double factor )
+{
+   for ( int cc = 0; cc < model.components.size(); cc++ )
+   {
+      model.components[cc].signal_concentration *= factor;
+      model.components[cc].molar_concentration *= factor;
+   }
 }
 
 // Return the model type flag for a given analysis type string

@@ -91,6 +91,7 @@ set(US_MPI_CASES
     ga_np2
     dmga_basic
     dmga_global
+    dmga_global_dilute
     dmga_global_mc
 )
 
