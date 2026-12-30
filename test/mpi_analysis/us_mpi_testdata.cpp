@@ -16,7 +16,8 @@
 //! "data" writes <runID>.RI.<cell>.A.260.auc and the edit file
 //! <runID>.e1.RI.<cell>.A.260.xml.  "cgrid" writes a custom-grid model file.
 //! "dmga" writes a DMGA constraints model for the three simulated species.
-//! Options of "data":  scans=<n> (default 30), nobottom (an edit file
+//! Options of "data":  scans=<n> (default 30), interval=<s> (seconds between
+//! scans, default 240), nobottom (an edit file
 //! without <bottom>, as older edit files lack the element; us_edit always
 //! writes it, with radius 0 when it has none), tmst (also the 1-second
 //! timestate file set <runID>.time_state.tmst/.xml the data were simulated
@@ -62,7 +63,7 @@ QString      raw_guid( int cell, uint64_t seed )
    return QString( "00000000-0000-4000-8000-%1" ).arg( seed * 100 + cell, 12, 10, QChar( '0' ) );
 }
 
-US_DataIO::RawData skeleton( const QString& runID, int cell, uint64_t seed, int scans )
+US_DataIO::RawData skeleton( const QString& runID, int cell, uint64_t seed, int scans, double interval )
 {
    US_DataIO::RawData raw;
    memcpy( raw.type, "RI", 2 );
@@ -87,7 +88,7 @@ US_DataIO::RawData skeleton( const QString& runID, int cell, uint64_t seed, int 
       US_DataIO::Scan scan;
       scan.temperature = 20.0;
       scan.rpm         = kRpm;
-      scan.seconds     = 600.0 + 240.0 * ss;
+      scan.seconds     = 600.0 + interval * ss;
       scan.omega2t     = omega * omega * ( scan.seconds - 2.0 * t_acc / 3.0 );
       scan.wavelength  = 260.0;
       scan.plateau     = 0.0;
@@ -217,13 +218,14 @@ int write_data( const QString&          outdir,
                 bool                    nobottom,
                 bool                    with_tmst,
                 const QVector<Species>& species,
-                double                  sigma )
+                double                  sigma,
+                double                  interval )
 {
    QString            triple   = QString( "RI.%1.A.260" ).arg( cell );
    QString            aucname  = runID + "." + triple + ".auc";
    QString            editname = runID + ".e1." + triple + ".xml";
 
-   US_DataIO::RawData raw = skeleton( runID, cell, seed, scans );
+   US_DataIO::RawData raw = skeleton( runID, cell, seed, scans, interval );
    if ( US_DataIO::writeRawData( outdir + "/" + aucname, raw ) != US_DataIO::OK ||
         !write_edit( outdir + "/" + editname, runID, raw, cell, nobottom ? 0.0 : stretched_bottom() ) )
    {
@@ -419,6 +421,7 @@ int main( int argc, char* argv[] )
       bool             argsok    = true;
       double           sigma     = kNoiseSigma;
       QVector<Species> species   = kSample;
+      double           interval  = 240.0;
 
       for ( int ii = 7; ii < args.size(); ii++ )
       {
@@ -426,6 +429,11 @@ int main( int argc, char* argv[] )
          {
             scans  = args[ii].mid( 6 ).toInt( &argsok );
             argsok = argsok && scans > 0;
+         }
+         else if ( args[ii].startsWith( "interval=" ) )
+         {
+            interval = args[ii].mid( 9 ).toDouble( &argsok );
+            argsok   = argsok && interval > 0.0;
          }
          else if ( args[ii] == "nobottom" )
          {
@@ -457,7 +465,7 @@ int main( int argc, char* argv[] )
       }
 
       return write_data(
-         args[2], args[3], args[4].toInt(), args[5].toULongLong(), args[6].toDouble(), scans, nobottom, with_tmst, species, sigma );
+         args[2], args[3], args[4].toInt(), args[5].toULongLong(), args[6].toDouble(), scans, nobottom, with_tmst, species, sigma, interval );
    }
 
    if ( args.size() == 4 && args[1] == "cgrid" )
@@ -471,7 +479,7 @@ int main( int argc, char* argv[] )
    }
 
    fprintf( stderr,
-            "usage: %s data <outdir> <runID> <cell> <seed> <scale> [scans=<n>] [nobottom] [tmst]\n"
+            "usage: %s data <outdir> <runID> <cell> <seed> <scale> [scans=<n>] [interval=<s>] [nobottom] [tmst]\n"
             "                [noise=<sigma>] [species=<s>:<f/f0>:<c>[,...]]\n"
             "       %s cgrid <outdir> <filename>\n"
             "       %s dmga  <outdir> <filename>\n",

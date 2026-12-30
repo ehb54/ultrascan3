@@ -51,6 +51,8 @@ DS_B = ("regA", 2, 23, 0.6)
 # 31 x 185 points:  an odd number of Monte Carlo deviates per iteration
 DS_ODD = ("regA", 1, 11, 1.0, {"scans": 31})
 DS_NOBOTTOM = ("regA", 1, 11, 1.0, {"nobottom": True})
+# DS_B scanned more often, so its scan times differ from DS_A's
+DS_B_OFTEN = ("regA", 2, 23, 0.6, {"interval": 150})
 
 GRID_2DSA = {
     "s_min": "1.0", "s_max": "10.0",
@@ -257,6 +259,18 @@ CASES = {
         "method": "DMGA", "datasets": [DS_A], "np": 2,
         "params": dict(GA_PARAMS, DC_model="regression.dmga.model.xml"),
         "dmga": "regression.dmga.model.xml",
+    },
+    "dmga_global": {
+        "method": "DMGA", "datasets": [DS_A, DS_B], "np": 2,
+        "params": dict(GA_PARAMS, DC_model="regression.dmga.model.xml"),
+        "dmga": "regression.dmga.model.xml", "global_fit": True,
+    },
+    "dmga_global_mc": {
+        # Monte Carlo data for the second dataset must come from its own
+        # scans, which are at other times than the first one's
+        "method": "DMGA", "datasets": [DS_A, DS_B_OFTEN], "np": 2,
+        "params": dict(GA_PARAMS, DC_model="regression.dmga.model.xml", mc_iterations="3"),
+        "dmga": "regression.dmga.model.xml", "global_fit": True,
     },
 }
 
@@ -678,6 +692,8 @@ LOOSE = {"rmsd_rel": 0.15, "moment_rel": 0.0, "noise_abs": 0.0, "loose": True}
 CASE_TOL = {
     "ga_basic": LOOSE,
     "dmga_basic": LOOSE,
+    "dmga_global": LOOSE,
+    "dmga_global_mc": LOOSE,
 }
 
 INPUT_TIMEOUT = 180   # A broken input must not run for long
@@ -743,6 +759,7 @@ def build_archive(name, case, testdata, casedir):
     for (run_id, cell, seed, scale, *opts) in case["datasets"]:
         opts = opts[0] if opts else {}
         extra = ["scans=%d" % opts["scans"]] if "scans" in opts else []
+        extra += ["interval=%g" % opts["interval"]] if "interval" in opts else []
         extra += ["nobottom"] if opts.get("nobottom") else []
         extra += ["tmst"] if case.get("timestate") == "given" else []
         extra += ["noise=%g" % opts["noise"]] if "noise" in opts else []

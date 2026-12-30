@@ -1126,7 +1126,6 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
 
    US_DataIO::RawData* sdata = &sim_vals.sim_data;
    US_DataIO::RawData* resid = &sim_vals.residuals;
-   int jscan       = 0;
 
    // Compute simulations for all data sets with the given model
    for ( int ee = offset; ee < lim_offs; ee++ )
@@ -1136,7 +1135,6 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
       US_SolveSim::DataSet*  dset   = data_sets[ ee ];
       US_DataIO::EditedData* edata  = &dset->run_data;
       US_DataIO::RawData     simdat;
-      const int              nscans = edata->scanCount();
 
       // Initialize simulation data with experiment's grid
       US_AstfemMath::initSimData( simdat, *edata, 0.0 );
@@ -1202,19 +1200,16 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
       if ( ee == offset )
       {  // Initialize simulation data with (first) sim data
          *sdata          = simdat;
-         jscan          += nscans;
       }
       else
       {  // Append sim_data for second and subsequent data set
-         for ( int ss = 0; ss < nscans; ss++ )
-         {
-            sdata->scanData[ jscan++ ] = simdat.scanData[ ss ];
-         }
+         sdata->scanData << simdat.scanData;
       }
    }
 
    int ks          = 0;
    double variance = 0.0;
+   sim_vals.variances.resize( data_sets.size() );
 
    // Compute overall residual and variance
    for ( int ee = 0; ee < lim_offs; ee++ )
@@ -1223,6 +1218,7 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
       US_DataIO::EditedData* edata  = &dset->run_data;
       const int              npoints = dset->run_data.pointCount();
       const int              nscans  = dset->run_data.scanCount();
+      double                 dsvari  = 0.0;
 
       for ( int ss = 0; ss < nscans; ss++, ks++ )
       {
@@ -1232,10 +1228,13 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
          {
             const double resval = edata->value( ss, rr ) - sdata->value( ks, rr );
             variance       += sq( resval );
+            dsvari         += sq( resval );
 
             resid->setValue( ks, rr, resval );
          }
       }
+
+      sim_vals.variances[ ee ] = dsvari / (double)( nscans * npoints );
    }
 
    sim_vals.variance = variance / (double)total_points;
