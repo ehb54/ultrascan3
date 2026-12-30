@@ -95,6 +95,12 @@ class IUS_SecurityProvider
          return signIn( prompt );
       }
 
+      //! \brief signInTo() for a profile Database Setup is about to test or save.
+      virtual bool signInForSetup( const QStringList& profile, IUS_Prompt& prompt )
+      {
+         return signInTo( profile, prompt );
+      }
+
       //! Validate a proposed profile and return its verified person GUID.
       //! Only editable password stores receive typed credentials. Other providers
       //! complete their own proof through signInTo before this call.
@@ -109,6 +115,13 @@ class IUS_SecurityProvider
       virtual bool signOut()
       {
          return true;
+      }
+
+      //! \brief Drop what this program holds for the sign-in, when another
+      //! profile takes its place. What the person's other programs share stays.
+      virtual bool release()
+      {
+         return signOut();
       }
 
       //! \brief A new connection for a database profile; never null. A failed

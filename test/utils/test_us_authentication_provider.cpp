@@ -1,7 +1,6 @@
 //! \file test_us_authentication_provider.cpp
 // The authentication result's contract, how the password providers identify a
 // connection's person, and how the session asks its provider.
-// test/gui/test_us_buffer_auth_live.cpp runs this against a real server.
 
 #include "mock_us_db2.h"
 #include "qt_test_base.h"

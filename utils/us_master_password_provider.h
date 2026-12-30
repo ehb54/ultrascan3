@@ -31,6 +31,9 @@ class US_UTIL_EXTERN US_MasterPasswordProvider : public US_PasswordProvider
       bool             editable() const override;
       bool             read( Secret which, const QStringList& profile, QString& value, QString& error ) override;
       bool             write( QStringList& profile, const QString& database, const QString& person, QString& error ) override;
+      QString          sessionSecret( const QStringList& profile ) override;
+      bool             adoptSessionSecret( const QStringList& profile, const QString& secret ) override;
+      void             forgetSessionSecret( const QStringList& profile ) override;
 
    private:
       const US_Session& current() const;

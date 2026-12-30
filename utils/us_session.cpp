@@ -12,6 +12,7 @@
 #include "us_db2.h"
 #include "us_global.h"
 #include "us_level_authorization.h"
+#include "us_memory_token_store.h"
 #include "us_security_registry.h"
 #include "us_settings.h"
 
@@ -313,9 +314,25 @@ void US_Session::keepUnlockInProcess( DesktopUnlock desktop )
    {
       accepted.clear();
       store.reset( new MemoryStore );
+      // Its sign-in sessions stay in this process too; a provider made earlier is dropped unused.
+      token_store.reset( new US_MemoryTokenStore );
+      configured_security.clear();
+      setup_security.clear();
       return;
    }
    store = QSharedPointer<Store>( new InProcessStore( store ) );
+}
+
+QSharedPointer<IUS_TokenStore> US_Session::tokenStore() const
+{
+   QMutexLocker locked( &mutex );
+   return token_store;
+}
+
+void US_Session::setTokenStore( QSharedPointer<IUS_TokenStore> store )
+{
+   QMutexLocker locked( &mutex );
+   token_store = store;
 }
 
 void US_Session::setPromptSources( const QList<QSharedPointer<US_CredentialSource>>& sources )
@@ -459,7 +476,7 @@ bool US_Session::signInForSetup( const QStringList& profile, IUS_Prompt& prompt,
       setup_name     = security == installed_security ? QString() : securityProviderName( profile );
       setup_scope    = setupScope( profile );
    }
-   return security->signInTo( profile, prompt );
+   return security->signInForSetup( profile, prompt );
 }
 
 bool US_Session::signOut()
@@ -546,7 +563,8 @@ QSharedPointer<IUS_SecurityProvider> US_Session::resolveProvider( const QStringL
       // Never hold the session mutex across that call.
       const auto previous = configured_security;
       locked.unlock();
-      const bool ended = previous->signOut();
+      // Another profile takes its place; that is not a sign-out for other programs.
+      const bool ended = previous->release();
       locked.relock();
       if ( !ended || previous != configured_security )
       {

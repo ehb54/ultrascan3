@@ -159,3 +159,28 @@ US_SigningResult US_PasswordProvider::reconfirm( const QString&, const QString& 
    }
    return US_SigningResult::unavailable( check.message() );
 }
+
+QString US_PasswordProvider::sessionSecret( const QStringList& )
+{
+   return {};
+}
+
+bool US_PasswordProvider::adoptSessionSecret( const QStringList&, const QString& secret )
+{
+   return secret.isEmpty();
+}
+
+bool US_PasswordProvider::logsInAsPerson() const
+{
+   return false;
+}
+
+void US_PasswordProvider::forgetSessionSecret( const QStringList& )
+{
+}
+
+bool US_PasswordProvider::sessionLogin( const QStringList& profile, QString& user, QString& password, QString& error )
+{
+   user = profile.value( 1 );
+   return read( Secret::Database, profile, password, error );
+}
