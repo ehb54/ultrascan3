@@ -2,15 +2,16 @@
 #ifndef US_DATA_MODEL_H
 #define US_DATA_MODEL_H
 
-#include "us_extern.h"
-#include "us_widgets.h"
+#include "us_analyte.h"
+#include "us_buffer.h"
+#include "us_dataIO.h"
+#include "us_data_access.h"
 #include "us_db2.h"
+#include "us_extern.h"
+#include "us_help.h"
 #include "us_model.h"
 #include "us_noise.h"
-#include "us_buffer.h"
-#include "us_analyte.h"
-#include "us_help.h"
-#include "us_dataIO.h"
+#include "us_widgets.h"
 
 #ifndef DbgLv
 #define DbgLv(a) if(dbg_level>=a)qDebug()  //!< debug-level-conditioned qDebug()
@@ -127,6 +128,10 @@ class US_DataModel : public QObject
         //! \param row Row index
         //! \return Data description for the specified row
         DataDesc row_datadesc( int row );
+
+        //! \brief Get the signed-in person's access rights
+        //! \return Actor for the shared access rules
+        US_DataAccess::Actor actor( void );
 
         //! \brief Get the current data description
         //! \return Current data description
