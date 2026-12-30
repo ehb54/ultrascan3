@@ -3466,7 +3466,7 @@ double US_MPI_Analysis::rmsd_combined_mc_models( US_Model& model )
 }
 
 // Average of the datasets' total concentrations
-double US_MPI_Analysis::average_concentration( void ) const
+double US_MPI_Analysis::average_concentration() const
 {
    double total = 0.0;
 
