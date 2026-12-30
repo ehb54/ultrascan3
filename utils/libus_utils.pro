@@ -92,6 +92,7 @@ HEADERS      = us_ana_profile.h   \
                us_stiffbase.h     \
                us_time_state.h    \
                us_timer.h         \
+               us_tridiag_stepper.h \
                us_geturl.h        \
                us_util.h          \
                us_vector.h        \
@@ -171,6 +172,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_stiffbase.cpp     \
                us_time_state.cpp    \
                us_timer.cpp         \
+               us_tridiag_stepper.cpp \
                us_geturl.cpp        \
                us_util.cpp          \
                us_vector.cpp        \

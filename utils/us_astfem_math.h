@@ -198,7 +198,30 @@ class US_UTIL_EXTERN US_AstfemMath
       //! \param fscan    First update expdata scan index
       //! \param lscan    Last update expdata scan index plus one
       //! \returns Success flag: 0 -> success
-      static int    interpolate  ( MfemData&, MfemData&, bool, int, int );  
+      static int          interpolate( MfemData&, MfemData&, bool, int, int );
+
+      //! \brief Find the experiment scans within the range of a simulation
+      //! \param expdata  Experimental data, with scan times and omega^2t
+      //! \param simdata  Simulation, with scan times and omega^2t (its
+      //!                 concentrations are not read)
+      //! \param use_time Flag of whether to use time (else omega^2t)
+      //! \param fscan    Returned first expdata scan index
+      //! \param lscan    Returned last expdata scan index plus one
+      //! \returns        False if either has no scans or no points
+      static bool         scan_range( const MfemData& expdata, const MfemData& simdata, bool use_time, int& fscan, int& lscan );
+
+      //! \brief Find the simulated scans that interpolate() reads
+      //! \param expdata  Experimental data, with scan times and omega^2t
+      //! \param simdata  Simulation, with scan times and omega^2t (its
+      //!                 concentrations are not read)
+      //! \param use_time Flag of whether to use time (else omega^2t)
+      //! \param fscan    First expdata scan index
+      //! \param lscan    Last expdata scan index plus one
+      //! \returns        For each experiment scan, the index ss of the first
+      //!                 simulated scan at or after it (or the last one).  It
+      //!                 is interpolated from ss and ss - 1 (from 0 and 1 if
+      //!                 ss is 0)
+      static QVector<int> bracket_scans( const MfemData& expdata, const MfemData& simdata, bool use_time, int fscan, int lscan );
 
       //! \brief Solve Quad-diagonal system
       //! \param ai   The initial a vector

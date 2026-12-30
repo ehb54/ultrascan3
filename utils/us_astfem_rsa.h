@@ -111,6 +111,7 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       bool simout_flag;       //!< Decides whether simulated data should be stored
                               //!< or cleared
       bool                                    is_zero = false; //!< Set and tested for each solute point
+      bool                                    multi_speed = false; //!< Experiment scans have more than one speed
       US_StiffBase stfb0;     //!< Structure used for numerical integration
                               //   on a quadrilateral
       double                                  density    = 0.0; //!< Density of the buffer
@@ -142,6 +143,14 @@ class US_UTIL_EXTERN US_Astfem_RSA : public QObject
       //!< Updates association vector in case of reacting
       //   case based on stoichiometry values
       void   update_assocv  ( void );
+
+      //!< Finds the experiment scans a speed step is interpolated onto
+      //!< Input  : 1. Simulated scans of the step (times and omega^2 t)
+      //         : 2. Speed profile of the step
+      //!< Output : 3. First experiment scan
+      //         : 4. Last experiment scan plus one
+      //!< Returns: Flag whether there is anything to interpolate
+      bool   scans_of_step( const US_AstfemMath::MfemData&, const US_SimulationParameters::SpeedProfile&, int&, int& ) const;
 
       //<! Gives meniscus and bottom after rotor stretch
       //!< Input  :  rotorspeed

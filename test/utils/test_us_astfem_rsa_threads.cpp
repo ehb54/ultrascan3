@@ -17,6 +17,7 @@
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QVector>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -451,3 +452,93 @@ TEST_F( TestUSAstfemRsaThreads, ThreadsMatchSerial )
       }
    }
 }
+
+// A solve on the experiment grid keeps only the simulated scans around the
+//  experiment scans, and ends after the last of them.  It must give the same
+//  values as interpolating the complete simulation.
+TEST_F( TestUSAstfemRsaThreads, KeptScansMatchTheCompleteSimulation )
+{
+   for ( const Experiment& exp : experiments )
+   {
+      for ( const bool use_time : { true, false } )
+      {
+         US_Model                model = makeModel( exp );
+         US_SimulationParameters sp;
+         US_DataIO::RawData      rdata;
+         setup( exp, sp, rdata );
+         US_DataIO::RawData      complete = rdata;
+
+         US_AstfemMath::MfemData expdata;
+         expdata.radius = rdata.xvalues;
+         for ( const US_DataIO::Scan& scan : rdata.scanData )
+         {
+            US_AstfemMath::MfemScan escan;
+            escan.time      = scan.seconds;
+            escan.omega_s_t = scan.omega2t;
+            escan.conc      = scan.rvalues;
+            expdata.scan << escan;
+         }
+
+         US_Astfem_RSA fitted( model, sp );
+         fitted.setTimeInterpolation( use_time );
+         ASSERT_EQ( fitted.calculate( rdata ), 0 );
+
+         US_Astfem_RSA simulated( model, sp );
+         simulated.set_simout_flag( true );
+         ASSERT_EQ( simulated.calculate( complete ), 0 );
+         ASSERT_GT( complete.scanCount(), rdata.scanCount() );
+
+         US_AstfemMath::MfemData simdata;
+         simdata.radius = complete.xvalues;
+         for ( const US_DataIO::Scan& scan : complete.scanData )
+         {
+            US_AstfemMath::MfemScan sscan;
+            sscan.time      = scan.seconds;
+            sscan.omega_s_t = scan.omega2t;
+            sscan.conc      = scan.rvalues;
+            ASSERT_EQ( sscan.conc.size(), simdata.radius.size() );
+            simdata.scan << sscan;
+         }
+         ASSERT_EQ( US_AstfemMath::interpolate( expdata, simdata, use_time ), 0 );
+
+         QVector<double> expected;
+         for ( const US_AstfemMath::MfemScan& scan : expdata.scan )
+         {
+            expected << scan.conc;
+         }
+         EXPECT_GT( *std::max_element( expected.cbegin(), expected.cend() ), 0.5 );
+         EXPECT_EQ( firstDifference( values( rdata ), expected ), -1 ) << exp.rpm << " rpm, use_time " << use_time;
+      }
+   }
+}
+
+#ifndef NO_DB
+// A connected receiver still gets the rotor speed of each time step (a
+//  progress display does), and does not change the solution
+TEST_F( TestUSAstfemRsaThreads, ReportsEachTimeStepToAReceiver )
+{
+   const Experiment&       exp      = experiments[0];
+   const QVector<double>   expected = simulate( exp );
+   US_Model                model    = makeModel( exp );
+   US_SimulationParameters sp;
+   US_DataIO::RawData      rdata;
+   setup( exp, sp, rdata );
+
+   US_Astfem_RSA    astfem( model, sp );
+   std::vector<int> speeds;
+   QObject::connect( &astfem, &US_Astfem_RSA::current_speed, &astfem, [&speeds]( int speed ) { speeds.push_back( speed ); } );
+   ASSERT_EQ( astfem.calculate( rdata ), 0 );
+
+   // The rotor accelerates in 1-second steps, then stays at its speed
+   const double accel    = sp.speed_step[0].acceleration;
+   const auto   ramping  = std::count_if( speeds.begin(), speeds.end(), [&exp]( int speed ) { return speed < exp.rpm; } );
+   const auto   constant = static_cast<std::ptrdiff_t>( speeds.size() ) - ramping;
+   EXPECT_NEAR( static_cast<double>( ramping ), exp.rpm / accel, 1.0 );
+   EXPECT_GE( constant, rdata.scanCount() );
+   ASSERT_FALSE( speeds.empty() );
+   EXPECT_LT( speeds.front(), 1000 );
+   EXPECT_TRUE( std::is_sorted( speeds.begin(), speeds.end() ) );
+   EXPECT_NEAR( speeds.back(), exp.rpm, 1 );
+   EXPECT_EQ( firstDifference( values( rdata ), expected ), -1 );
+}
+#endif

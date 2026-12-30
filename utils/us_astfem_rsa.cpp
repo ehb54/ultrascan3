@@ -8,7 +8,9 @@
 #include "us_sleep.h"
 #include "us_stiffbase.h"
 #include "us_time_state.h"
+#include "us_tridiag_stepper.h"
 #include "us_util.h"
+#include <QMetaMethod>
 #include <QMutex>
 #include <QMutexLocker>
 #include <algorithm>
@@ -16,12 +18,12 @@
 
 namespace
 {
-// Local stiffness matrices Stif[ nx ][ 4 ][ 4 ] of the ComputeCoefMatrix*
-//  functions.  They run once per solve and speed step, so the storage is kept
+// Local stiffness matrices Stif[ nx ][ 4 ][ 4 ] of ComputeCoefMatrixFixedMesh
+//  (fixed mesh).  They run once per solve and speed step, so the storage is kept
 //  between calls:  one buffer per thread (solves may run in threads), owned,
 //  so that it is freed at thread exit.  It only grows.  It is not cleared:
-//  CompLocalStif and CompLocalStifRect set all 16 values of each element
-//  they compute, and only computed elements are read.
+//  CompLocalStifRect sets all 16 values of each element it computes, and only
+//  computed elements are read.
 double*** stif_scratch( int nx )
 {
    struct Scratch
@@ -51,15 +53,44 @@ double*** stif_scratch( int nx )
 
    return sc.elems.data();
 }
+
+// Sums of local stiffness matrices over the test functions of the left and
+//  the right side, of the elements of a moving mesh (CompSideStif).  Kept
+//  between calls like stif_scratch.
+struct SideStif
+{
+      double* left[4];
+      double* right[4];
+};
+
+SideStif side_stif_scratch( int nx )
+{
+   static thread_local std::vector<double> values;
+   if ( values.size() < static_cast<size_t>( nx ) * 8 )
+   {
+      values.assign( static_cast<size_t>( nx ) * 8, 0.0 );
+   }
+
+   SideStif sides;
+   for ( int jj = 0; jj < 4; jj++ )
+   {
+      sides.left[jj]  = values.data() + static_cast<size_t>( nx ) * jj;
+      sides.right[jj] = values.data() + static_cast<size_t>( nx ) * ( jj + 4 );
+   }
+   return sides;
+}
+
+// Local stiffness matrix of one triangle element
+struct TriangleStif
+{
+      double  values[4][4];
+      double* rows[4] = { values[0], values[1], values[2], values[3] };
+};
 } // namespace
 
 #if 0                   // Set to 1 to enable RA timing prints
 #define TIMING_RA_INC 500
 #define TIMING_RA
-#endif
-
-#if 0                   // Set to 1 to enable NI timing prints
-#define TIMING_NI 1
 #endif
 
 // Constructor for US_Astfem_RSA structure
@@ -397,29 +428,15 @@ DbgLv(1) << "RSA:calc: SSS:    tf tl wf wl" << time_first << time_last << w2t_fi
 DbgLv(1) << "RSA:calc: strch_rot" << strch_rot << "mspd_data" << mspd_data;
 
 // clang-format off
-   // A composite simulation contains scans from several speed steps. The
-   // generic interpolator tolerates a few scans beyond its simulated time
-   // range; for sparse multi-speed data those are scans of the NEXT step,
-   // and extrapolating into them adds invalid signal a second time.
+   multi_speed     = mspd_data;
+
+   // Interpolate a step's simulated scans onto the experiment scans it covers
    auto interpolate_step =
       [&]( US_AstfemMath::MfemData& data, US_AstfemMath::MfemData& simulated, const US_SimulationParameters::SpeedProfile& step )
    {
-      if ( !mspd_data )
-      {
-         return US_AstfemMath::interpolate( data, simulated, use_time );
-      }
-
       int first = 0;
-      while ( first < data.scan.size() && data.scan[first].time < step.time_first )
-      {
-         first++;
-      }
-      int last = first;
-      while ( last < data.scan.size() && data.scan[last].time <= step.time_last )
-      {
-         last++;
-      }
-      return first == last ? 0 : US_AstfemMath::interpolate( data, simulated, use_time, first, last );
+      int last  = 0;
+      return scans_of_step( simulated, step, first, last ) ? US_AstfemMath::interpolate( data, simulated, use_time, first, last ) : 0;
    };
 
    //----------------------------------------------------------------------------
@@ -1290,6 +1307,36 @@ DbgLv(2) << "AFRSA:  ncomp st1 st2" << ncomp << stoich1 << stoich2;
    }
 }
 
+// Find the experiment scans [first,last) that a speed step's simulated scans
+//  are interpolated onto.
+//
+// A composite simulation contains scans from several speed steps. The
+// generic interpolator tolerates a few scans beyond its simulated time
+// range; for sparse multi-speed data those are scans of the NEXT step,
+// and extrapolating into them adds invalid signal a second time.
+bool US_Astfem_RSA::scans_of_step( const US_AstfemMath::MfemData&               simulated,
+                                   const US_SimulationParameters::SpeedProfile& step,
+                                   int&                                         first,
+                                   int&                                         last ) const
+{
+   if ( !multi_speed )
+   {
+      return US_AstfemMath::scan_range( af_data, simulated, use_time, first, last );
+   }
+
+   first = 0;
+   while ( first < af_data.scan.size() && af_data.scan[first].time < step.time_first )
+   {
+      first++;
+   }
+   last = first;
+   while ( last < af_data.scan.size() && af_data.scan[last].time <= step.time_last )
+   {
+      last++;
+   }
+   return first < last;
+}
+
 // Adjusts meniscus and bottom position based on rotor coefficients
 void US_Astfem_RSA::adjust_limits( int speed )
 {
@@ -1640,40 +1687,10 @@ int US_Astfem_RSA::calculate_ni( double rpm_start, double rpm_stop, int step,
    // The coefficient matrices are allocated per call (never in statics):
    //  a process may run several solves at once in threads, and each solve
    //  fills them with the coefficients of its own solute.
-   double** CA = NULL;          // stiffness matrix on left hand side
-                                // CA[0...Ms-1][0...N-1][4]
-
-   double** CB = NULL;          // stiffness matrix on right hand side
-                                // CB[0...Ms-1][0...N-1][4]
-   double** CA1 = NULL; // for matrices used in acceleration
-   double** CA2 = NULL;
-   double** CB1 = NULL;
-   double** CB2 = NULL;
-   double*  C0 = NULL;     // C[m][j]: current/next concentration of
-                           // m-th component at x_j
-   double*  C1 = NULL;     // C[0...Ms-1][0....N-1]:
-#ifdef TIMING_NI
-static int nccall=0;
-static int ttTC=0;
-static int ttT1=0;
-static int ttT2=0;
-static int ttT3=0;
-static int ttT4=0;
-static int ttT5=0;
-static int ttT6=0;
-static int ttT7=0;
-static int ttT8=0;
-QDateTime clcSt0 = QDateTime::currentDateTime();
-QDateTime clcSt1 = clcSt0;
-QDateTime clcSt2 = clcSt0;
-QDateTime clcSt3 = clcSt0;
-QDateTime clcSt4 = clcSt0;
-QDateTime clcSt5 = clcSt0;
-QDateTime clcSt6 = clcSt0;
-QDateTime clcSt7 = clcSt0;
-QDateTime clcSt8 = clcSt0;
-QDateTime clcSt9 = clcSt0;
-#endif
+   double** CA  = nullptr; // Stiffness matrix on left hand side, CA[3][Nx]
+   double** CB  = nullptr; // Stiffness matrix on right hand side, CB[3][Nx]
+   double** CA2 = nullptr; // The same at full speed, for acceleration
+   double** CB2 = nullptr;
 
    // Clears the previous simulation grid
    simdata.radius.clear();
@@ -1728,11 +1745,6 @@ QDateTime clcSt9 = clcSt0;
    // Define the simulation grid type
    bool fixedGrid = ( simparams.gridType == US_SimulationParameters::FIXED );
 
-#ifdef TIMING_NI
-clcSt2 = QDateTime::currentDateTime();
-ttT1+=(clcSt1.msecsTo(clcSt2));
-#endif
-
    if ( ! accel ) // No acceleration
    {
       sw2 = af_params.s[ 0 ] * sq( rpm_stop * M_PI / 30.0 );
@@ -1751,36 +1763,19 @@ ttT1+=(clcSt1.msecsTo(clcSt2));
          ComputeCoefMatrixMovingMeshL( af_params.D[ 0 ], sw2, CA, CB );
       }
    }
-   else // For acceleration
+   else // For acceleration:  matrices at zero speed and at full speed
    {
-      US_AstfemMath::initialize_2d( 3, Nx, &CA1 );
       US_AstfemMath::initialize_2d( 3, Nx, &CA2 );
-      US_AstfemMath::initialize_2d( 3, Nx, &CB1 );
       US_AstfemMath::initialize_2d( 3, Nx, &CB2 );
       sw2 = 0.0;
-      ComputeCoefMatrixFixedMesh( af_params.D[ 0 ], sw2, CA1, CB1 );
+      ComputeCoefMatrixFixedMesh( af_params.D[0], sw2, CA, CB );
       sw2 = af_params.s[ 0 ] * sq( rpm_stop * M_PI / 30 );
       ComputeCoefMatrixFixedMesh( af_params.D[ 0 ], sw2, CA2, CB2 );
    }
-#ifdef TIMING_NI
-clcSt3 = QDateTime::currentDateTime();
-ttT2+=(clcSt2.msecsTo(clcSt3));
-#endif
 
    // Initial condition
-   QVector< double > C0Vec( Nx );
-   QVector< double > C1Vec( Nx );
-   QVector< double > rhVec( Nx );
-   C0 = C0Vec.data(); // Used for concentration vector at current time step
-   C1 = C1Vec.data(); // Used for concentration vector at next time step*/
-
-   // Time evolution
-
-   double* right_hand_side = rhVec.data();
-#ifdef TIMING_NI
-ttT3+=(clcSt3.msecsTo(QDateTime::currentDateTime()));
-clcSt3 = QDateTime::currentDateTime();
-#endif
+   QVector<double> C0Vec( Nx, 0.0 );
+   double*         C0 = C0Vec.data(); // Concentration vector at the current time step
 
    double time_dif    = ( af_params.time_steps > 1  &&  rpm_stop != rpm_start )
                        ? (double)( af_params.time_steps ) : 1.0;
@@ -1792,18 +1787,11 @@ clcSt3 = QDateTime::currentDateTime();
 
    int ntsteps        = af_params.time_steps; // Number of time steps
 
-   for ( int jx = 0; jx < Nx; jx++ )
-   {
-      C0[ jx ] = 0.0;
-      C1[ jx ] = 0.0;
-   }
-
    // Clears previous data on simulation grid
    //  and reserves the radial grid and scans
    simdata.scan.clear();
    simdata.scan.reserve( ntsteps );
    simdata.radius.resize( Nx );
-   simscan.conc  .resize( Nx );
    double* rA     = simdata.radius.data();
 
    // Update the radial grid
@@ -1815,6 +1803,13 @@ DbgLv(1) << "C_ni:  Nx" << Nx << "rA0 rAn" << rA[0] << rA[Nx-1];
 
    // Interpolate initial concentration vector onto C0 grid-
    US_AstfemMath::interpolate_C0( C_init, C0, x );
+
+   // Time stepping of the concentration vector.  The first column of CB in a
+   //  row depends on the mesh.
+   const int         offset = ( accel || fixedGrid ) ? -1 : ( ( af_params.s[0] > 0 ) ? -2 : 0 );
+   US_TridiagStepper stepper( Nx, offset );
+   stepper.set_conc( C0 );
+   const double* conc = stepper.conc();
 
    // Determine zero tolerance: factor of total concentration; or
    //   zero (if band-forming), so "is_zero" is never set true
@@ -1858,186 +1853,144 @@ DbgLv(1) << "C_ni:  IS_ZERO !!  1st step time" << last_time << "rpm_stop" << rpm
    }
 
 #ifndef NO_DB
-   int jti             = ( ntsteps > 100 ) ? ( ntsteps / 100 ) : 1;
+   int        jti = ( ntsteps > 100 ) ? ( ntsteps / 100 ) : 1;
+
+   // Report each time step only to a movie or a connected receiver:  a fit
+   //  has neither, and event processing would cost as much as the solve
+   const bool report_steps = show_movie || isSignalConnected( QMetaMethod::fromSignal( &US_Astfem_RSA::current_speed ) );
 #endif
-   int ltsteps         = ntsteps - 1;
+   const int ltsteps = ntsteps - 1;
+
+   // The times of the simulated scans do not depend on the solution, so set
+   //  them first.  Scan 0 is the initial state and scan jt+1 the result of
+   //  time step jt (an acceleration zone has no scan of its initial state).
+   simscan.temperature = af_data.scan[0].temperature;
+
+   if ( ntsteps > 0 && !accel )
+   {
+      simscan.rpm       = (int) rpm_start;
+      simscan.time      = last_time;
+      simscan.omega_s_t = w2t_integral;
+      simdata.scan.append( simscan );
+   }
+
+   for ( int jt = 0; jt < ntsteps; jt++ )
+   {
+      rpm_current += rpm_inc; // Update rotor speed
+
+      if ( accel )
+      { // Reads timestate recordings for rpm and omega_2t during acceleration zone
+         simscan.time      = last_time + af_params.dt;
+         simscan.rpm       = simparams.sim_speed_prof[step].rpm_timestate[jt];
+         simscan.omega_s_t = simparams.sim_speed_prof[step].w2t_timestate[jt];
+         w2t_integral      = simscan.omega_s_t;
+      }
+      else
+      { // Constant speed zone
+         // Last time for the simulation grid i.e. time for last scan
+         // should be equal to last time of the speed profile. Hence
+         // the last increment for the time step is adjusted here.
+         // Increment = last time of the speed step - time of the
+         //             previous scan.
+         if ( jt == ltsteps )
+         {
+            af_params.dt = simparams.speed_step[step].time_last - last_time;
+         }
+
+         simscan.rpm  = (int) rpm_current;
+         simscan.time = last_time + af_params.dt;
+         w2t_integral += ( simscan.time - last_time ) * sq( rpm_current * M_PI / 30.0 );
+         simscan.omega_s_t = w2t_integral;
+      }
+
+      last_time = simscan.time;
+      simdata.scan.append( simscan );
+   }
+
+   // Keep the concentrations of the scans that are read later:  all of them
+   //  for output on the simulation grid, else those that bracket an
+   //  experiment scan of this speed step (none in an acceleration zone)
+   const int     scan0 = accel ? 0 : 1; // Index of the scan of the first time step
+   QVector<bool> keep_scan( simdata.scan.size(), simout_flag );
+
+   if ( !simout_flag && !accel && ntsteps > 0 )
+   {
+      const US_SimulationParameters::SpeedProfile& sp = simparams.speed_step[step];
+
+      int                                          first     = 0;
+      int                                          last      = 0;
+      int                                          last_keep = 0;
+      const int                                    lscan     = af_data.scan.size() - 1;
+
+      if ( af_data.scan[0].time <= sp.time_last && af_data.scan[lscan].time >= sp.time_first &&
+           scans_of_step( simdata, sp, first, last ) )
+      {
+         for ( const int upper : US_AstfemMath::bracket_scans( af_data, simdata, use_time, first, last ) )
+         {
+            const int lower  = ( upper > 0 ) ? ( upper - 1 ) : 1;
+            keep_scan[upper] = true;
+            keep_scan[lower] = true;
+            last_keep        = qMax( last_keep, qMax( upper, lower ) );
+         }
+      }
+
+      // Nothing reads the state after the last speed step:  end with the last
+      //  scan needed
+      if ( step == simparams.speed_step.size() - 1 && !show_movie )
+      {
+         ntsteps = last_keep;
+      }
+   }
+
+   const auto store_scan = [&]( const int index )
+   {
+      if ( keep_scan[index] )
+      {
+         QVector<double>& simconc = simdata.scan[index].conc;
+         simconc.resize( Nx );
+         std::copy( conc, conc + Nx, simconc.data() );
+      }
+   };
+
+   if ( ntsteps > 0 && !accel )
+   {
+      store_scan( 0 );
+   }
+
+   rpm_current = rpm_start;
+
+   if ( ntsteps > 0 && accel )
+   {
+      stepper.set_varying( CA, CB, CA2, CB2 );
+   }
+   else if ( ntsteps > 0 )
+   {
+      stepper.set_constant( CA, CB );
+   }
 
    // Calculate all time steps
    for ( int jt = 0; jt < ntsteps; jt++ )
    {
-      if ( ( jt == 0 )  && ( accel == false ) )
-      {
-         simscan.rpm         = (int) rpm_start;
-         simscan.time        = last_time;
-         simscan.omega_s_t   = w2t_integral;
-         simscan.temperature = af_data.scan[ 0 ].temperature;
-
-         for ( int jx = 0; jx < Nx; jx++ )
-            simscan.conc[ jx ] = C0[ jx ];
-
-         simdata.scan.append( simscan );
-      }
-
-      //if ( accel== true )
-      //{  simscan.rpm   = simparams.sim_speed_prof[step].rpm_timestate[ jt+2 ] ;
-      //   simscan.omega_s_t   = simparams.sim_speed_prof[step].w2t_timestate[ jt+2 ] ;
-      //}
-
-#ifdef TIMING_NI
-clcSt4 = QDateTime::currentDateTime();
-ttT3+=(clcSt3.msecsTo(clcSt4));
-#endif
-
-      rpm_current   += rpm_inc; // Update rotor speed
+      rpm_current += rpm_inc; // Update rotor speed
 
 #ifndef NO_DB
-//DbgLv(1) << "RSA: EMIT0 rpm_current" << rpm_current << "rpm inc" << rpm_inc;
-      emit current_speed( (int)rpm_current );// Update current rotor speed in GUI window
-      qApp->processEvents();
+      if ( report_steps )
+      {
+         emit current_speed( (int) rpm_current ); // Update current rotor speed in GUI window
+         qApp->processEvents();
+      }
 #endif
 
-      // Last time for the simulation grid i.e. time for last scan
-      // should be equal to last time of the speed profile. Hence
-      // the last increment for the time step is adjusted here.
-      // Increment = last time of the speed step - time of the
-      //             previous scan.
-
-      if ( ( jt == ltsteps )  &&  ( accel == false ) )
+      if ( accel )
       {
-         af_params.dt =  simparams.speed_step[step].time_last -  last_time;
-      }
-
-      if  ( accel )
-      {  // We have acceleration
-         double rpm_ratio = sq( rpm_current / rpm_stop );
-         for ( int j1 = 0; j1 < 3; j1++ )
-         {
-            double* CAj  = CA [ j1 ];
-            double* CBj  = CB [ j1 ];
-            double* CA1j = CA1[ j1 ];
-            double* CA2j = CA2[ j1 ];
-            double* CB1j = CB1[ j1 ];
-            double* CB2j = CB2[ j1 ];
-            for ( int j2 = 0; j2 < Nx; j2++ )
-            {
-               CAj[ j2 ] = CA1j[ j2 ] + rpm_ratio * ( CA2j[ j2 ] - CA1j[ j2 ] );
-               CBj[ j2 ] = CB1j[ j2 ] + rpm_ratio * ( CB2j[ j2 ] - CB1j[ j2 ] );
-            }
-         }
-      } // accel based if loop
-
-      if ( accel == false )                            // Constant speed zone
-      {
-         simscan.rpm       = (int) rpm_current;        // Rotor speed of scan
-         simscan.time      = last_time + af_params.dt; // Time of the scan
-         w2t_integral     += ( simscan.time - last_time )      // Omega_2_t
-                            * sq( rpm_current * M_PI / 30.0 ); //  increment
-         simscan.omega_s_t = w2t_integral;             // Omega_2_t of the scan
-      }
-
-      else if ( accel == true ) // Reads timestate recordings for rpm and
-      {                         //  omega_2t during acceleration zone
-         simscan.time      = last_time + af_params.dt ; // Time of the scan
-         simscan.rpm       = simparams.sim_speed_prof[ step ].rpm_timestate[ jt ];
-         simscan.omega_s_t = simparams.sim_speed_prof[ step ].w2t_timestate[ jt ];
-         w2t_integral      = simscan.omega_s_t;         // Omega_2_t
-      }
-
-      last_time            = simscan.time;  // Time of the scan used to update
-                                            //  omega_2_t for next scan
-
-      simscan.temperature  = af_data.scan[ 0 ].temperature;
-#if 0
-if (jt<10 || (jt%500)==0 || (jt+10)>ntsteps) {
-int kt=(int)qRound(simscan.time) - simparams.sim_speed_prof[step].time_b_accel-1;
-DbgLv(1) << "simulation_rsa: kt jt" << kt << jt << "scan_time=" << simscan.time
- << "w2t=" << simscan.omega_s_t << "accel=" << accel
- << "dt=" << af_params.dt << "rpm" << simscan.rpm
- << "tmst: rpm w2t" << simparams.sim_speed_prof[step].rpm_timestate[kt]
- << simparams.sim_speed_prof[step].w2t_timestate[kt];
-}
-#endif
-#ifdef TIMING_NI
-clcSt5 = QDateTime::currentDateTime();
-ttT4+=(clcSt4.msecsTo(clcSt5));
-#endif
-
-      // Sedimentation part:
-      // Calculate the right hand side vector
-
-      if ( accel || fixedGrid )
-      {
-         right_hand_side[ 0 ] = - CB[ 1 ][ 0 ] * C0[ 0 ]- CB[ 2 ][ 0 ] * C0[ 1 ];
-         for ( int jx = 1; jx < Nx - 1; jx++ )
-         {
-            right_hand_side[ jx ] = - CB[ 0 ][ jx ] * C0[ jx - 1 ]
-                                    - CB[ 1 ][ jx ] * C0[ jx     ]
-                                    - CB[ 2 ][ jx ] * C0[ jx + 1 ];
-
-         }
-         int jx = Nx - 1;
-         right_hand_side[ jx ] = - CB[ 0 ][ jx ] * C0[ jx - 1 ]
-                                 - CB[ 1 ][ jx ] * C0[ jx     ];
-
+         stepper.step( sq( rpm_current / rpm_stop ) );
       }
       else
       {
-         if  ( af_params.s[ 0 ] > 0 )
-         {
-            right_hand_side[ 0 ] = - CB[ 2 ][ 0 ] * C0[ 0 ];
-            right_hand_side[ 1 ] = - CB[ 1 ][ 1 ] * C0[ 0 ]
-                                   - CB[ 2 ][ 1 ] * C0[ 1 ];
-
-            for ( int jx = 2; jx < Nx; jx++ )
-            {
-               right_hand_side[ jx ] = - CB[ 0 ][ jx ] * C0[ jx - 2 ]
-                                       - CB[ 1 ][ jx ] * C0[ jx - 1 ]
-                                       - CB[ 2 ][ jx ] * C0[ jx     ];
-            }
-         }
-         else
-         {
-            for ( int jx = 0; jx < Nx - 2; jx++ )
-            {
-               right_hand_side[ jx ] = - CB[ 0 ][ jx ] * C0[ jx     ]
-                                       - CB[ 1 ][ jx ] * C0[ jx + 1 ]
-                                       - CB[ 2 ][ jx ] * C0[ jx + 2 ];
-//qDebug() << "rhs=" << right_hand_side[jx];
-            }
-            int jx = Nx - 2;
-            right_hand_side[ jx ] = - CB[ 0 ][ jx ] * C0[ jx     ]
-                                        - CB[ 1 ][ jx ] * C0[ jx + 1 ];
-//qDebug()<<"rhs=     "<<right_hand_side[jx];
-            jx = Nx - 1;
-            right_hand_side[ jx ] = -CB[ 0 ][ jx ] * C0[ jx ];
-//qDebug()<<"rhs=     "<<right_hand_side[jx];
-         }
-      } // accel || fixedGrid based if loop ends here
-
-#ifdef TIMING_NI
-clcSt6 = QDateTime::currentDateTime();
-ttT5+=(clcSt5.msecsTo(clcSt6));
-#endif
-
-      // Get the concentration vector for next time step
-      US_AstfemMath::tridiag( CA[0], CA[1], CA[2], right_hand_side, C1, Nx );
-
-#ifdef TIMING_NI
-clcSt7 = QDateTime::currentDateTime();
-ttT6+=(clcSt6.msecsTo(clcSt7));
-#endif
-
-      // Update the 'C0' vector
-      for ( int jx = 0; jx < Nx; jx++ )
-      {
-         C0[ jx ] = C1[ jx ];
+         stepper.step();
       }
 
-      double* cA     = simscan.conc.data();
-      for ( int jx = 0; jx < Nx; jx++ )
-         cA[ jx ] = C0[ jx ];
-
-      simdata.scan.append( simscan );
+      store_scan( jt + scan0 );
 
 #ifndef NO_DB
       // Show the movie if movie_flag is true
@@ -2050,16 +2003,13 @@ ttT6+=(clcSt6.msecsTo(clcSt7));
          //qApp->processEvents();
          if ( jt < 10  ||  ( jt + 10 ) > ntsteps  ||  ( jt % jti ) == 0 )
          {
+            std::copy( conc, conc + Nx, C0 );
             emit new_scan( &x, C0 );
-            emit new_time( simscan.time );
+            emit new_time( simdata.scan[jt + scan0].time );
             qApp->processEvents();
-DbgLv(1) << "RSA:emit ntime: sscn time" << simscan.time << "jt" << jt;
+            DbgLv( 1 ) << "RSA:emit ntime: sscn time" << simdata.scan[jt + scan0].time << "jt" << jt;
          }
       }
-#endif
-#ifdef TIMING_NI
-clcSt3 = QDateTime::currentDateTime();
-ttT7+=(clcSt7.msecsTo(clcSt3));
 #endif
    } // 'jt', i.e. 'time step', loop ends here
 
@@ -2075,11 +2025,8 @@ ttT7+=(clcSt7.msecsTo(clcSt3));
    for ( int jx = 0; jx < Nx; jx++ )
    {
       C_init.radius       [ jx ] = xA[ jx ];
-      C_init.concentration[ jx ] = C0[ jx ];
+      C_init.concentration[jx]   = conc[jx];
    }
-#ifdef TIMING_NI
-clcSt8 = QDateTime::currentDateTime();
-#endif
 
 #ifndef NO_DB
 DbgLv(1) << "RSA:emit ntime: sscn time" << simscan.time;
@@ -2091,37 +2038,10 @@ DbgLv(1) << "RSA:emit ntime: sscn time" << simscan.time;
 
    if ( accel )
    {
-      US_AstfemMath::clear_2d( 3, CA1 );
-      US_AstfemMath::clear_2d( 3, CB1 );
       US_AstfemMath::clear_2d( 3, CA2 );
       US_AstfemMath::clear_2d( 3, CB2 );
    }
 
-#ifdef TIMING_NI
-clcSt9 = QDateTime::currentDateTime();
-ttT8+=(clcSt8.msecsTo(clcSt9));
-int elapsCalc=clcSt0.msecsTo(clcSt9);
-nccall++;
-ttTC+=elapsCalc;
-if((nccall%1000)==0) {
- int totTK=ttT1+ttT2+ttT3+ttT4+ttT5+ttT6+ttT7+ttT8;
- qDebug() << "   ++Elapsed calc-ni ms" << elapsCalc << " nc totC totK" << nccall
-  << ttTC << totTK << " Nx" << Nx << " acc fixG" << accel << fixedGrid;
- qDebug() << "     CN: t1 t2 t3 t4 t5 t6 t7 t8" << ttT1 << ttT2 << ttT3 << ttT4
-  << ttT5 << ttT6 << ttT7 << ttT8;
- int p0=totTK/2;
- int p1=(ttT1*100+p0)/totTK;
- int p2=(ttT2*100+p0)/totTK;
- int p3=(ttT3*100+p0)/totTK;
- int p4=(ttT4*100+p0)/totTK;
- int p5=(ttT5*100+p0)/totTK;
- int p6=(ttT6*100+p0)/totTK;
- int p7=(ttT7*100+p0)/totTK;
- int p8=(ttT8*100+p0)/totTK;
- qDebug() << "      CN: p1 p2 p3 p4 p5 p6 p7 p8" << p1 << p2 << p3 << p4
-  << p5 << p6 << p7 << p8;
-}
-#endif
    return 0;
 }
 
@@ -2704,158 +2624,126 @@ DbgLv(1) << "RSA:CCMFM: CB1 sme" << CB[1][0] << CB[1][1] << CB[1][2]
 void US_Astfem_RSA::ComputeCoefMatrixMovingMeshR(
       double D, double sw2, double** CA, double** CB )
 {
-   // Compute local stiffness matrices
-   double       xd[ 4 ][ 2 ]; // coord for verices of quad elem
    xA = x.data();
 
-   double*** Stif = stif_scratch( Nx ); // Local stiffness matrices
+   const double dt = af_params.dt;
+   const int    kl = Nx - 1; // Last element
 
    // elem[0]: triangle
-   xd[ 0 ][ 0 ] = xA[ 0 ];  xd[ 0 ][ 1 ] = 0.;
-   xd[ 1 ][ 0 ] = xA[ 1 ];  xd[ 1 ][ 1 ] = af_params.dt;
-   xd[ 2 ][ 0 ] = xA[ 0 ];  xd[ 2 ][ 1 ] = af_params.dt;
-   stfb0.CompLocalStif( 3, xd, D, sw2, Stif[ 0 ] );
+   TriangleStif tri0;
+   double       xd0[4][2] = { { xA[0], 0.0 }, { xA[1], dt }, { xA[0], dt }, { 0.0, 0.0 } };
+   stfb0.CompLocalStif( 3, xd0, D, sw2, tri0.rows );
+   const auto&    t0 = tri0.values;
 
-   // elem[k]: k=1..(Nx-2), quadrilateral
-   for ( int k = 1; k < Nx - 1; k++ ) // loop for all elem
+   // elem[k]: k=1..(Nx-2), quadrilateral ( k-1, k ) at time 0, ( k, k+1 ) at dt
+   const SideStif sides = side_stif_scratch( Nx );
+   double*        lf[4];
+   double*        rt[4];
+   for ( int jj = 0; jj < 4; jj++ )
    {
-      xd[ 0 ][ 0 ] = xA[ k - 1 ];   xd[ 0 ][ 1 ] = 0.0;
-      xd[ 1 ][ 0 ] = xA[ k     ];   xd[ 1 ][ 1 ] = 0.0;
-      xd[ 2 ][ 0 ] = xA[ k + 1 ];   xd[ 2 ][ 1 ] = af_params.dt;
-      xd[ 3 ][ 0 ] = xA[ k     ];   xd[ 3 ][ 1 ] = af_params.dt;
-      stfb0.CompLocalStif( 4, xd, D, sw2, Stif[ k ] );
+      lf[jj] = sides.left[jj] + 1;
+      rt[jj] = sides.right[jj] + 1;
+   }
+   stfb0.CompSideStif( Nx - 2, xA, xA + 1, xA + 2, xA + 1, dt, D, sw2, lf, rt );
+
+   // elem[Nx-1]: triangle
+   TriangleStif trin;
+   double       xdn[4][2] = { { xA[kl - 1], 0.0 }, { xA[kl], 0.0 }, { xA[kl], dt }, { 0.0, 0.0 } };
+   stfb0.CompLocalStif( 3, xdn, D, sw2, trin.rows );
+   const auto& tn = trin.values;
+
+   // Assemble coefficient matrices:  row k has the test functions of the right
+   //  side of elem k-1 and of the left side of elem k
+   CA[1][0] = t0[2][2];
+   CA[2][0] = t0[1][2];
+   CB[2][0] = t0[0][2];
+
+   CA[0][1] = t0[2][0] + t0[2][1];
+   CA[1][1] = t0[1][0] + t0[1][1];
+   CB[1][1] = t0[0][0] + t0[0][1];
+
+   for ( int k = 2; k < Nx; k++ )
+   { // elem k-1
+      CA[0][k] = sides.right[3][k - 1];
+      CA[1][k] = sides.right[2][k - 1];
+      CB[0][k] = sides.right[0][k - 1];
+      CB[1][k] = sides.right[1][k - 1];
+   }
+
+   for ( int k = 1; k < kl; k++ )
+   { // elem k
+      CA[1][k] += sides.left[3][k];
+      CA[2][k] = sides.left[2][k];
+      CB[1][k] += sides.left[0][k];
+      CB[2][k] = sides.left[1][k];
    }
 
    // elem[Nx-1]: triangle
-   xd[ 0 ][ 0 ] = xA[ Nx - 2 ];   xd[ 0 ][ 1 ] = 0.0;
-   xd[ 1 ][ 0 ] = xA[ Nx - 1 ];   xd[ 1 ][ 1 ] = 0.0;
-   xd[ 2 ][ 0 ] = xA[ Nx - 1 ];   xd[ 2 ][ 1 ] = af_params.dt;
-   stfb0.CompLocalStif( 3, xd, D, sw2, Stif[ Nx - 1 ] );
-
-   // assembly coefficient matrices
-
-   int k  = 0;
-   int mm = 0;
-   CA[ 1 ][ k ]  = Stif[ k ][ 2 ][ 2 ] ;
-   CA[ 2 ][ k ]  = Stif[ k ][ 1 ][ 2 ] ;
-   CB[ 2 ][ k ]  = Stif[ k ][ 0 ][ 2 ] ;
-
-   k = 1;
-   CA[ 0 ][ k ]  = Stif[ mm ][ 2 ][ 0 ] + Stif[ mm ][ 2 ][ 1 ];
-   CA[ 1 ][ k ]  = Stif[ mm ][ 1 ][ 0 ] + Stif[ mm ][ 1 ][ 1 ];
-   CA[ 1 ][ k ] += Stif[ k  ][ 3 ][ 0 ] + Stif[ k  ][ 3 ][ 3 ];
-   CA[ 2 ][ k ]  = Stif[ k  ][ 2 ][ 0 ] + Stif[ k  ][ 2 ][ 3 ] ;
-
-   CB[ 1 ][ k ]  = Stif[ mm ][ 0 ][ 0 ] + Stif[ mm ][ 0 ][ 1 ];   // j=0;
-   CB[ 1 ][ k ] += Stif[ k  ][ 0 ][ 0 ] + Stif[ k  ][ 0 ][ 3 ];   // j=0;
-   CB[ 2 ][ k ]  = Stif[ k  ][ 1 ][ 0 ] + Stif[ k  ][ 1 ][ 3 ];   // j=1;
-
-   for( k = 2; k < Nx - 1; k++ )
-   {  // loop for all elem
-      // elem k-1: i=1,2
-      mm = k - 1;
-      CA[ 0 ][ k ]  = Stif[ mm ][ 3 ][ 1 ] + Stif[ mm ][ 3 ][ 2 ];  // j=3;
-      CA[ 1 ][ k ]  = Stif[ mm ][ 2 ][ 1 ] + Stif[ mm ][ 2 ][ 2 ];  // j=2;
-      CB[ 0 ][ k ]  = Stif[ mm ][ 0 ][ 1 ] + Stif[ mm ][ 0 ][ 2 ];  // j=0;
-      CB[ 1 ][ k ]  = Stif[ mm ][ 1 ][ 1 ] + Stif[ mm ][ 1 ][ 2 ];  // j=1;
-
-      // elem k: i=0,3
-      CA[ 1 ][ k ] += Stif[ k ][ 3 ][ 0 ] + Stif[ k ][ 3 ][ 3 ];  // j=3;
-      CA[ 2 ][ k ]  = Stif[ k ][ 2 ][ 0 ] + Stif[ k ][ 2 ][ 3 ];  // j=2;
-      CB[ 1 ][ k ] += Stif[ k ][ 0 ][ 0 ] + Stif[ k ][ 0 ][ 3 ];  // j=0;
-      CB[ 2 ][ k ]  = Stif[ k ][ 1 ][ 0 ] + Stif[ k ][ 1 ][ 3 ];  // j=1;
-   }
-
-   k  = Nx - 1;
-   mm = k  - 1;
-   // elem[k-1]: quadrilateral
-   CA[ 0 ][ k ]  = Stif[ mm ][3][1] + Stif[ mm ][3][2];  // j=3;
-   CA[ 1 ][ k ]  = Stif[ mm ][2][1] + Stif[ mm ][2][2];  // j=2;
-   CB[ 0 ][ k ]  = Stif[ mm ][0][1] + Stif[ mm ][0][2];  // j=0;
-   CB[ 1 ][ k ]  = Stif[ mm ][1][1] + Stif[ mm ][1][2];  // j=1;
-
-   // elem[k]: triangle
-   CA[ 1 ][ k ] += Stif[ k  ][2][0] + Stif[ k  ][2][1] + Stif[ k ][2][2];
-   CB[ 1 ][ k ] += Stif[ k  ][0][0] + Stif[ k  ][0][1] + Stif[ k ][0][2];
-   CB[2][k] = Stif[k][1][0] + Stif[k][1][1] + Stif[k][1][2];
+   CA[1][kl] += tn[2][0] + tn[2][1] + tn[2][2];
+   CB[1][kl] += tn[0][0] + tn[0][1] + tn[0][2];
+   CB[2][kl] = tn[1][0] + tn[1][1] + tn[1][2];
 }
 
 void US_Astfem_RSA::ComputeCoefMatrixMovingMeshL(
       double D, double sw2, double** CA, double** CB )
 {
-   // compute local stiffness matrices
-   double       xd[4][2];   // coord for verices of quad elem
    xA = x.data();
 
-   double*** Stif = stif_scratch( Nx ); // Local stiffness matrices
+   const double dt = af_params.dt;
+   const int    kl = Nx - 1; // Last element
 
    // elem[0]: triangle
-   xd[0][0] = xA[0];
-   xd[0][1] = 0.0;
-   xd[1][0] = xA[1];  xd[1][1] = 0.0;
-   xd[2][0] = xA[0];  xd[2][1] = af_params.dt;
-   stfb0.CompLocalStif( 3, xd, D, sw2, Stif[ 0 ] );
+   TriangleStif tri0;
+   double       xd0[4][2] = { { xA[0], 0.0 }, { xA[1], 0.0 }, { xA[0], dt }, { 0.0, 0.0 } };
+   stfb0.CompLocalStif( 3, xd0, D, sw2, tri0.rows );
+   const auto&    t0 = tri0.values;
 
-   // elem[k]: k=1..(Nx-2), quadrilateral
-   for ( int k = 1; k < Nx - 1; k++ )
-   {  // loop for all elem
-      xd[0][0] = xA[k  ];   xd[0][1] = 0.0;
-      xd[1][0] = xA[k+1];   xd[1][1] = 0.0;
-      xd[2][0] = xA[k  ];   xd[2][1] = af_params.dt;
-      xd[3][0] = xA[k-1];   xd[3][1] = af_params.dt;
-      stfb0.CompLocalStif( 4, xd, D, sw2, Stif[ k ] );
+   // elem[k]: k=1..(Nx-2), quadrilateral ( k, k+1 ) at time 0, ( k-1, k ) at dt
+   const SideStif sides = side_stif_scratch( Nx );
+   double*        lf[4];
+   double*        rt[4];
+   for ( int jj = 0; jj < 4; jj++ )
+   {
+      lf[jj] = sides.left[jj] + 1;
+      rt[jj] = sides.right[jj] + 1;
+   }
+   stfb0.CompSideStif( Nx - 2, xA + 1, xA + 2, xA + 1, xA, dt, D, sw2, lf, rt );
+
+   // elem[Nx-1]: triangle
+   TriangleStif trin;
+   double       xdn[4][2] = { { xA[kl], 0.0 }, { xA[kl], dt }, { xA[kl - 1], dt }, { 0.0, 0.0 } };
+   stfb0.CompLocalStif( 3, xdn, D, sw2, trin.rows );
+   const auto& tn = trin.values;
+
+   // Assemble coefficient matrices:  row k has the test functions of the right
+   //  side of elem k and of the left side of elem k+1
+   CA[1][0] = t0[2][0] + t0[2][1] + t0[2][2];
+   CB[0][0] = t0[0][0] + t0[0][1] + t0[0][2];
+   CB[1][0] = t0[1][0] + t0[1][1] + t0[1][2];
+
+   for ( int k = 1; k < kl; k++ )
+   { // elem k
+      CA[0][k] = sides.right[3][k];
+      CA[1][k] = sides.right[2][k];
+      CB[0][k] = sides.right[0][k];
+      CB[1][k] = sides.right[1][k];
+   }
+
+   for ( int k = 0; k < kl - 1; k++ )
+   { // elem k+1
+      CA[1][k] += sides.left[3][k + 1];
+      CA[2][k] = sides.left[2][k + 1];
+      CB[1][k] += sides.left[0][k + 1];
+      CB[2][k] = sides.left[1][k + 1];
    }
 
    // elem[Nx-1]: triangle
-   xd[0][0] = xA[Nx-1];   xd[0][1] = 0.0;
-   xd[1][0] = xA[Nx-1];   xd[1][1] = af_params.dt;
-   xd[2][0] = xA[Nx-2];   xd[2][1] = af_params.dt;
-   stfb0.CompLocalStif( 3, xd, D, sw2, Stif[ Nx - 1 ] );
-
-   // assembly coefficient matrices
-
-   int k = 0;
-   CA[1][0] = Stif[0][2][0] + Stif[0][2][1] + Stif[0][2][2];
-   CB[0][0] = Stif[0][0][0] + Stif[0][0][1] + Stif[0][0][2] ;
-   CB[1][0] = Stif[0][1][0] + Stif[0][1][1] + Stif[0][1][2] ;
-
-   CA[1][0]+= Stif[1][3][0] + Stif[1][3][3] ;
-   CA[2][0] = Stif[1][2][0] + Stif[1][2][3] ;
-   CB[1][0]+= Stif[1][0][0] + Stif[1][0][3] ;
-   CB[2][0] = Stif[1][1][0] + Stif[1][1][3] ;
-
-   for ( int k = 1; k < Nx - 2; k++ )
-   {  // loop for all elem
-      // elem k:
-      CA[0][k]  = Stif[k  ][3][1] + Stif[k  ][3][2];  // j=3;
-      CA[1][k]  = Stif[k  ][2][1] + Stif[k  ][2][2];  // j=2;
-      CB[0][k]  = Stif[k  ][0][1] + Stif[k  ][0][2];  // j=0;
-      CB[1][k]  = Stif[k  ][1][1] + Stif[k  ][1][2];  // j=1;
-
-      // elem k+1:
-      CA[1][k] += Stif[k+1][3][0] + Stif[k+1][3][3];  // j=3;
-      CA[2][k]  = Stif[k+1][2][0] + Stif[k+1][2][3];  // j=2;
-      CB[1][k] += Stif[k+1][0][0] + Stif[k+1][0][3];  // j=0;
-      CB[2][k]  = Stif[k+1][1][0] + Stif[k+1][1][3];  // j=1;
-   }
-
-   k = Nx - 2;
-   // elem k:
-   CA[0][k]  = Stif[k  ][3][1] + Stif[k  ][3][2];  // j=3;
-   CA[1][k]  = Stif[k  ][2][1] + Stif[k  ][2][2];  // j=2;
-   CB[0][k]  = Stif[k  ][0][1] + Stif[k  ][0][2];  // j=0;
-   CB[1][k]  = Stif[k  ][1][1] + Stif[k  ][1][2];  // j=1;
-
-   // elem k+1: (triangle)
-   CA[1][k] += Stif[k+1][2][0] + Stif[k+1][2][2];  // j=3;
-   CA[2][k]  = Stif[k+1][1][0] + Stif[k+1][1][2];  // j=2;
-   CB[1][k] += Stif[k+1][0][0] + Stif[k+1][0][2];  // j=0;
-
-   k = Nx - 1;
-   // elem[k]: triangle
-   CA[0][k]  = Stif[k  ][2][1] ;
-   CA[1][k]  = Stif[k  ][1][1] ;
-   CB[0][k]  = Stif[k][0][1];
+   CA[1][kl - 1] += tn[2][0] + tn[2][2];
+   CA[2][kl - 1] = tn[1][0] + tn[1][2];
+   CB[1][kl - 1] += tn[0][0] + tn[0][2];
+   CA[0][kl] = tn[2][1];
+   CA[1][kl] = tn[1][1];
+   CB[0][kl] = tn[0][1];
 }
 
 // Given total concentration of a group of components involved,

@@ -165,9 +165,119 @@ void US_StiffBase::CompLocalStifRect( const double x0,
    }
 }
 
+// With edges at t = 0 and t = dt, the mapping is t = dt*eta and
+//  x = X(eta) + H(eta)*xi, where X and H are linear in eta.  So det(J) = H dt,
+//  d/dx = (1/H) d/dxi and d/dt = (1/dt) ( d/deta - (G/H) d/dxi ) with
+//  G(xi) = dx/deta.  The test functions of a side sum to 1-xi (left) or xi
+//  (right), and their d/dxi to -1 or 1.  This leaves, for trial function j,
+//    T = int int x ( H phi_eta - G phi_xi ) ( 1-xi or xi )
+//    S = sw2 dt int int x^2 phi
+//    F = D dt int int ( x/H ) phi_xi
+//    left = T + S - F,  right = T - S + F
+//  T and S are polynomials of at most degree 3 in xi and eta, for which the
+//  2 x 2 Gauss rule is as exact as the 5 x 5 rule of CompLocalStif.  F is
+//  linear in xi but rational in eta:  it uses the 5 points in eta of
+//  CompLocalStif, and so has the same value.
+void US_StiffBase::CompSideStif( const int     nelem,
+                                 const double* x0,
+                                 const double* x1,
+                                 const double* x2,
+                                 const double* x3,
+                                 const double  dt,
+                                 const double  D,
+                                 const double  sw2,
+                                 double* const left[4],
+                                 double* const right[4] ) const
+{
+   const double ga  = 0.5 - 0.5 / sqrt( 3.0 ); // 2-point Gauss rule on [0,1], weights 1/2
+   const double gb  = 1.0 - ga;
+   const double wd  = D * dt;
+   const double ws  = 0.25 * sw2 * dt;
+   double*      lf0 = left[0];
+   double*      lf1 = left[1];
+   double*      lf2 = left[2];
+   double*      lf3 = left[3];
+   double*      rt0 = right[0];
+   double*      rt1 = right[1];
+   double*      rt2 = right[2];
+   double*      rt3 = right[3];
+
+   for ( int kk = 0; kk < nelem; kk++ )
+   {
+      const double h0 = x1[kk] - x0[kk]; // Width at time 0
+      const double h1 = x2[kk] - x3[kk]; // Width at time dt
+      const double g0 = x3[kk] - x0[kk]; // Shift of the left edge
+      const double dh = h1 - h0;
+
+      // Diffusion:  sums of ( X/H + 1/2 ) (1-eta) and ( X/H + 1/2 ) eta
+      double       f0 = 0.0;
+      double       f1 = 0.0;
+      for ( int mm = 0; mm < 5; mm++ )
+      {
+         const double fq = wtQ[mm] * ( ( x0[kk] + etaQ[mm] * g0 ) / ( h0 + etaQ[mm] * dh ) + 0.5 );
+         f0 += fq * ( 1.0 - etaQ[mm] );
+         f1 += fq * etaQ[mm];
+      }
+      f0 *= wd;
+      f1 *= wd;
+
+      // Time derivative and sedimentation
+      double tl[4] = { 0.0, 0.0, 0.0, 0.0 };
+      double tr[4] = { 0.0, 0.0, 0.0, 0.0 };
+      double ss[4] = { 0.0, 0.0, 0.0, 0.0 };
+      for ( int pp = 0; pp < 4; pp++ )
+      {
+         const double xi  = ( pp & 1 ) ? gb : ga;
+         const double eta = ( pp & 2 ) ? gb : ga;
+         const double xm  = 1.0 - xi;
+         const double em  = 1.0 - eta;
+         const double hh  = h0 + eta * dh;
+         const double gg  = g0 + xi * dh;
+         const double xx  = x0[kk] + eta * g0 + xi * hh;
+         const double t0  = xx * ( em * gg - xm * hh );
+         const double t1  = -xx * ( em * gg + xi * hh );
+         const double t2  = xx * ( xi * hh - eta * gg );
+         const double t3  = xx * ( xm * hh + eta * gg );
+         tl[0] += t0 * xm;
+         tl[1] += t1 * xm;
+         tl[2] += t2 * xm;
+         tl[3] += t3 * xm;
+         tr[0] += t0 * xi;
+         tr[1] += t1 * xi;
+         tr[2] += t2 * xi;
+         tr[3] += t3 * xi;
+         ss[0] += xx * xx * xm * em;
+         ss[1] += xx * xx * xi * em;
+         ss[2] += xx * xx * xi * eta;
+         ss[3] += xx * xx * xm * eta;
+      }
+
+      lf0[kk] = 0.25 * tl[0] + ws * ss[0] + f0;
+      lf1[kk] = 0.25 * tl[1] + ws * ss[1] - f0;
+      lf2[kk] = 0.25 * tl[2] + ws * ss[2] - f1;
+      lf3[kk] = 0.25 * tl[3] + ws * ss[3] + f1;
+      rt0[kk] = 0.25 * tr[0] - ws * ss[0] - f0;
+      rt1[kk] = 0.25 * tr[1] - ws * ss[1] + f0;
+      rt2[kk] = 0.25 * tr[2] - ws * ss[2] + f1;
+      rt3[kk] = 0.25 * tr[3] - ws * ss[3] - f1;
+   }
+}
+
 // Reference moments for CompLocalStifRect, from the quadrilateral Gauss rule
 void US_StiffBase::RectMoments()
 {
+   // The rule is a product rule:  points mm of the first group have the eta
+   //  values, and the weights of eta value mm sum to its 1D weight
+   for ( int mm = 0; mm < 5; mm++ )
+   {
+      etaQ[mm] = xgQ[mm].y;
+      wtQ[mm]  = 0.0;
+      for ( int ii = 0; ii < 5; ii++ )
+      {
+         wtQ[mm] += xgQ[mm + 5 * ii].w;
+      }
+   }
+
    for ( int j = 0; j < 4; j++ )
    {
       for ( int i = 0; i < 4; i++ )

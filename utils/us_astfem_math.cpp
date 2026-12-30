@@ -983,79 +983,78 @@ int US_AstfemMath::GaussElim( int n, double** a, double* b )
     return 1;
 }
 
+// Experiment scans [fscan,lscan) within the range of the simulated scans
+bool US_AstfemMath::scan_range( const MfemData& expdata, const MfemData& simdata, bool use_time, int& fscan, int& lscan )
+{
+   if ( expdata.scan.size() == 0 || expdata.scan[0].conc.size() == 0 || simdata.scan.size() == 0 || simdata.radius.size() == 0 )
+   {
+      return false;
+   }
+
+   const auto   position = [use_time]( const MfemScan& scan ) { return use_time ? scan.time : scan.omega_s_t; };
+   const int    escans   = expdata.scan.size();
+   const double s_first  = position( simdata.scan.first() );
+   const double s_last   = position( simdata.scan.last() );
+
+   fscan = -1;
+   lscan = -1;
+
+   for ( int expscan = 0; expscan < escans; expscan++ )
+   {
+      const double e_pos = position( expdata.scan[expscan] );
+      if ( fscan < 0 && e_pos >= s_first )
+      {
+         fscan = expscan;
+      }
+      if ( e_pos > s_last )
+      { // Save scan upper limit (use scan count if close)
+         lscan = ( expscan > ( escans - 5 ) ) ? escans : expscan;
+         break;
+      }
+   }
+
+   fscan = ( fscan < 0 ) ? 0 : fscan;
+   lscan = ( lscan < 0 ) ? escans : lscan;
+   return true;
+}
+
+// For each experiment scan, the first simulated scan at or after it
+QVector<int> US_AstfemMath::bracket_scans( const MfemData& expdata, const MfemData& simdata, bool use_time, int fscan, int lscan )
+{
+   const auto   position = [use_time]( const MfemScan& scan ) { return use_time ? scan.time : scan.omega_s_t; };
+   const int    nsscan   = simdata.scan.size();
+   int          simscan  = 0;
+   QVector<int> uppers;
+   uppers.reserve( qMax( 0, lscan - fscan ) );
+
+   for ( int expscan = fscan; expscan < lscan; expscan++ )
+   {
+      const double e_pos = position( expdata.scan[expscan] );
+      while ( simscan < nsscan - 1 && position( simdata.scan[simscan] ) < e_pos )
+      {
+         simscan++;
+      }
+      uppers << simscan;
+   }
+
+   return uppers;
+}
+
 // Interpolation routine By B. Demeler 041708
-int US_AstfemMath::interpolate( MfemData& expdata, MfemData& simdata,
-                                bool      use_time )
+int US_AstfemMath::interpolate( MfemData& expdata, MfemData& simdata, bool use_time )
 {
    // NOTE: *expdata has to be initialized to have the proper size
    //        (filled with zeros) before using this routine!
    //        The radius also has to be assigned!
+   int fscan = 0;
+   int lscan = 0;
 
-   if ( expdata.scan.size() == 0  ||  expdata.scan[ 0 ].conc.size() == 0  ||
-        simdata.scan.size() == 0  ||  simdata.radius.size()         == 0 )
+   if ( !scan_range( expdata, simdata, use_time, fscan, lscan ) )
+   {
       return -1;
-
-   // Iterate through all experimental data scans and find the first time point
-   // in simdata that is higher or equal to each time point in expdata:
-   int dbg_level  = US_Settings::us_debug();
-   int    fscan   = -1;
-   int    lscan   = -1;
-   int    escans  = expdata.scan.size();
-   int    sscans  = simdata.scan.size();
-   double e_omega = 0.0;
-   double e_time  = 0.0;
-
-   if ( use_time )
-   {
-      double s_time  = simdata.scan[          0 ].time;
-      double l_time  = simdata.scan[ sscans - 1 ].time;
-
-      for ( int expscan = 0; expscan < escans; expscan++ )
-      { // First determine the scan range of current experiment data
-         e_time     = expdata.scan[ expscan ].time;
-         if ( fscan < 0  &&  e_time >= s_time )
-            fscan      = expscan;
-         if ( e_time > l_time  )
-         {  // Save scan upper limit (use scan count if close)
-DbgLv(2) << "MATHi: l_time e_time" << l_time << e_time << "expscan" << expscan;
-            lscan      = ( expscan > ( escans - 5 ) ) ? escans : expscan;
-            break;
-         }
-      }
-//DbgLv(1) << "MATHi: s_time e_time" << s_time << e_time
-// << "fscan lscan" << fscan << lscan <<"expscansize=" <<  escans << "simscansize="<< sscans;
-      fscan         = ( fscan < 0 ) ?      0 : fscan;
-      lscan         = ( lscan < 0 ) ? escans : lscan;
-//DbgLv(1) << "MATHi: s_time e_time" << s_time << e_time
-// << "fscan lscan" << fscan << lscan << "escans=" <<  escans << "sscans=" << sscans;
-   }
-   else // Use omega^2t integral for interpolation
-   {
-      double s_omega = simdata.scan[          0 ].omega_s_t;
-      double l_omega = simdata.scan[ sscans - 1 ].omega_s_t;
-
-      for ( int expscan = 0; expscan < escans; expscan++ )
-      { // First determine the scan range of current experiment data
-         e_omega    = expdata.scan[ expscan ].omega_s_t;
-         if ( fscan < 0  &&  e_omega >= s_omega )
-            fscan      = expscan;
-         if ( e_omega > l_omega )
-         {
-            lscan      = ( expscan > ( escans - 5 ) ) ? escans : expscan;
-            break;
-         }
-      }
-
-      fscan         = ( fscan < 0 ) ?      0 : fscan;
-      lscan         = ( lscan < 0 ) ? escans : lscan;
-//DbgLv(1) << "MATHi: s_omega l_omega" << s_omega << e_omega
-// << "fscan lscan" << fscan << lscan;
    }
 
-   if ( fscan < 0  ||  lscan < 0 )
-      return -1;
-
-   // Interpolate all radial points from each scan in tmp_data onto expdata
+   // Interpolate all radial points from each scan in simdata onto expdata
    interpolate( expdata, simdata, use_time, fscan, lscan );
 
    return 0;
@@ -1066,12 +1065,7 @@ int US_AstfemMath::interpolate( MfemData& expdata, MfemData& simdata,
                                 bool      use_time, int fscan, int lscan )
 {
    static thread_local int rrdk             = 0; // Debug message count, per thread
-   int dbg_level        = US_Settings::us_debug();
-//*TIMING*
-//static int ncall=0;
-//static int totMs=0;
-//QDateTime tStart = QDateTime::currentDateTime();
-//*TIMING*
+   const int               dbg_level        = US_Settings::us_debug();
    // NOTE: *expdata has to be initialized to have the proper size
    //        (filled with zeros) before using this routine!
    //        The radius also has to be assigned!
@@ -1083,237 +1077,17 @@ int US_AstfemMath::interpolate( MfemData& expdata, MfemData& simdata,
    if ( nescan == 0  ||  neconc == 0  ||  nsscan == 0  ||  nsconc == 0 )
       return -1;
 
-   // First, create a temporary MfemData instance (tmp_data) that has the
-   // same radial grid as simdata, but the same time grid as the experimental
-   // data. The time and w2t integral values are interpolated for the tmp_data
-   // structure.
+   // Locate each experiment radius in the simulated radial grid
 
-   MfemData tmp_data;
-   MfemScan tmp_scan;
+   const double* tdrad   = simdata.radius.constData();
+   const double* exrad   = expdata.radius.constData();
+   const int     tdradsz = nsconc;
 
-   tmp_data.scan  .clear();
-   tmp_data.radius.clear();
-   tmp_data.scan  .reserve( nescan );
-   tmp_data.radius.reserve( nsconc );
-
-   // Fill tmp_data.radius with radius positions from the simdata array:
-
-   for ( int ii = 0; ii < nsconc; ii++ )
+   if ( tdrad[0] > exrad[0] )
    {
-      tmp_data.radius << simdata.radius[ ii ];
-   }
+      qDebug() << "Radius comparison: " << tdrad[0] << " (simulated), " << exrad[0] << " (experimental)";
 
-   // Iterate through all experimental data scans and find the first time point
-   // in simdata that is higher or equal to each time point in expdata:
-
-   int    simscan = 0;
-   double e_omega = 0.0;
-   double e_time  = 0.0;
-   double s_omega1;
-   double s_omega2;
-   double s_time1;
-   double s_time2;
-
-   if ( use_time )
-   {
-      int       eftime = (int)expdata.scan[          0 ].time;
-      int       sltime = (int)simdata.scan[ nsscan - 1 ].time;
-//int ner=expdata.radius.size();
-//int nsr=simdata.radius.size();
-//int nec=expdata.scan[0].conc.size();
-//int nsc=simdata.scan[0].conc.size();
-//DbgLv(1) << "MATHi2: eftime sltime" << eftime << sltime << "fscan lscan" << fscan << lscan;
-//DbgLv(1) << "MATHi2:  erad0 eradn" << expdata.radius[0] << expdata.radius[ner-1] << ner << nec;
-//DbgLv(1) << "MATHi2:  srad0 sradn" << simdata.radius[0] << simdata.radius[nsr-1] << nsr << nsc;
-
-      for ( int expscan = fscan; expscan < lscan; expscan++ )
-      {  // Interpolate where needed to a range of experiment scans
-         MfemScan* sscan1 = &simdata.scan[ simscan ];
-         MfemScan* sscan2 = sscan1;
-         MfemScan* escan  = &expdata.scan[ expscan ];
-
-         e_omega    = escan->omega_s_t;
-         e_time     = escan->time;
-
-         while ( simdata.scan[ simscan ].time < e_time )
-         {
-            simscan ++;
-            // Make sure we don't overrun bounds:
-            if ( simscan == nsscan )
-            {  // Sim scan count has exceeded limit
-               if ( sltime <= e_time )
-               {  // Output a message if time ranges overlap
-                  qDebug() << "simulation time scan[" << simscan << "]: "
-                           << simdata.scan[ simscan - 1 ].time
-                           << ", expdata scan time[" << expscan << "]: "
-                           << expdata.scan[ expscan ].time;
-
-                  qDebug() << "The simulated data does not cover the entire "
-                              "experimental time range and ends too early!\n"
-                              "exiting...\n";
-		  // exit(-1);
-               }
-
-#ifdef NO_DB
-               //MPI_Abort( MPI_COMM_WORLD, -1 );
-#endif
-               simscan--;
-	       break;
-            }
-         }
-
-         int sscm  = ( simscan > 0 ) ? ( simscan - 1 ) : 1;
-         sscan1    = &simdata.scan[ sscm ];
-         sscan2    = &simdata.scan[ simscan ];
-         s_omega1  = sscan1->omega_s_t;
-         s_time1   = sscan1->time;
-         s_omega2  = sscan2->omega_s_t;
-         s_time2   = sscan2->time;
-
-         // Check to see if the time is equal or larger:
-         if ( s_time2 == e_time )
-         { // they are the same, so take this scan
-           // and push it onto the tmp_data array.
-            tmp_data.scan << simdata.scan[ simscan ];
-         }
-         else // interpolation is needed
-         {
-//DbgLv(1) << "MATHi2:  sscm" << sscm << "s_time1 s_time2" << s_time1 << s_time2
-// << "e_time" << e_time;
-            double a;
-            double b;
-            tmp_scan.conc.fill( 0.0, nsconc );
-            double* tsco  = tmp_scan.conc.data();
-            double* s1co  = sscan1->conc.data();
-            double* s2co  = sscan2->conc.data();
-            double tdelt  = s_time2 - s_time1;
-
-            // interpolate the concentration points:
-            for ( int ii = 0; ii < nsconc; ii++ )
-            {
-               a          = ( s2co[ ii ] - s1co[ ii ] ) / tdelt;
-
-               b          = s2co[ ii ] - a * s_time2;
-
-               tsco[ ii ] = ( a * e_time + b );
-            }
-
-            // interpolate the omega_square_t integral data:
-
-            a = ( s_omega2 - s_omega1 ) / tdelt;
-
-            b = s_omega2 - a * s_time2;
-
-            //escan->omega_s_t = a * e_time + b;
-            tmp_scan.time      = e_time;
-            tmp_scan.omega_s_t = a * e_time + b;
-
-            tmp_data.scan << tmp_scan;
-         }
-      }
-   }
-   else // Use omega^2t integral for interpolation
-   {
-      for ( int expscan = fscan; expscan < lscan; expscan++ )
-      { // Interpolate where needed to a range of experiment scans
-         MfemScan* sscan1 = &simdata.scan[ simscan ];
-         MfemScan* sscan2 = sscan1;
-         MfemScan* escan  = &expdata.scan[ expscan ];
-
-         e_omega    = escan->omega_s_t;
-         e_time     = escan->time;
-//DbgLv(1) << "MATHi: somg eomg" << simdata.scan[simscan].omega_s_t << e_omega
-// << " escn sscn" << expscan << simscan;
-
-         while ( simdata.scan[ simscan ].omega_s_t < e_omega )
-         {
-            simscan ++;
-            // Make sure we don't overrun bounds:
-            if ( simscan == (int) simdata.scan.size() )
-            {
-               qDebug() << "simulation omega^2t scan[" << simscan << "]: "
-                        << simdata.scan[ simscan - 1 ].omega_s_t
-                        << ", expdata scan omega^2t[" << expscan << "]: "
-                        << expdata.scan[ expscan ].omega_s_t;
-//DbgLv(1) << "e_omega e_time" << e_omega << e_time;
-//int lsc=expdata.scan.size()-1;
-//e_omega=expdata.scan[lsc].omega_s_t;
-//e_time=expdata.scan[lsc].time;
-//DbgLv(1) << "e-lsc e_omega e_time" << lsc << e_omega << e_time;
-//lsc=simdata.scan.size()-1;
-//e_omega=simdata.scan[lsc].omega_s_t;
-//e_time=simdata.scan[lsc].time;
-//DbgLv(1) << "s-lsc e_omega e_time" << lsc << e_omega << e_time;
-               qDebug() << "The simulated data does not cover the entire "
-                           "experimental time range and ends too early!\n"
-                           "exiting...";
-#ifdef NO_DB
-               //MPI_Abort( MPI_COMM_WORLD, -1 );
-#endif
-//               exit( -1 );
-               simscan--;
-               break;
-            }
-         }
-
-         int sscm  = ( simscan > 0 ) ? ( simscan - 1 ) : 1;
-         sscan1    = &simdata.scan[ sscm ];
-         sscan2    = &simdata.scan[ simscan ];
-         s_omega1  = sscan1->omega_s_t;
-         s_time1   = sscan1->time;
-         s_omega2  = sscan2->omega_s_t;
-         s_time2   = sscan2->time;
-
-         // Check to see if the time is equal or larger:
-         if ( s_omega2 == e_omega )
-         { // They are the same, so take this scan and
-           // push it onto the tmp_data array.
-            tmp_data.scan << simdata.scan[ simscan ];
-         }
-         else // Interpolation is needed
-         {
-            double a;
-            double b;
-            tmp_scan.conc.clear();
-            tmp_scan.conc.reserve( nsconc );
-
-            // Interpolate the concentration points:
-            for ( int ii = 0; ii < nsconc; ii++ )
-            {
-               a = ( sscan2->conc[ ii ] - sscan1->conc[ ii ] ) /
-                   ( s_omega2 - s_omega1 );
-
-               b = sscan2->conc[ ii ] - a * s_omega2;
-
-               tmp_scan.conc << ( a * e_omega + b );
-            }
-
-#if 0
-            // Interpolate the omega_square_t integral data:
-            a = ( s_time2 - s_time1 ) / ( s_omega2 - s_omega1 );
-
-            b = s_time2 - a * s_omega2;
-
-            escan->time = a * e_omega + b;
-#endif
-
-            tmp_data.scan << tmp_scan;
-         }
-      }
-   }
-
-   // Interpolate all radial points from each scan in tmp_data onto expdata
-
-   if ( tmp_data.radius[ 0 ] > expdata.radius[ 0 ] )
-   {
-      qDebug() << "Radius comparison: " << tmp_data.radius[ 0 ]
-               << " (simulated), " << expdata.radius[ 0 ]
-               << " (experimental)";
-
-      qDebug() << "jj = " << 0 << ", simdata radius: "
-               << tmp_data.radius[ 0 ] << ", expdata radius: "
-               << expdata.radius[ 0 ];  // Changed from radius[ ii ]
-                                         // ii out of scope
+      qDebug() << "jj = " << 0 << ", simdata radius: " << tdrad[0] << ", expdata radius: " << exrad[0];
 
       qDebug() << "The simulated data radial range does not include the "
                   "beginning of the experimental data's radii!\n"
@@ -1325,10 +1099,13 @@ int US_AstfemMath::interpolate( MfemData& expdata, MfemData& simdata,
       exit( -3 );
    }
 
-   int jj           = 0;
-   double* tdrad    = tmp_data.radius.data();
-   double* exrad    = expdata .radius.data();
-   int tdradsz      = tmp_data.radius.size();
+   // Experiment radius ii is interpolated from the grid points upper[ii] and
+   //  lower[ii] (the same one for a radius on a grid point), with weight[ii]
+   //  for the difference between them
+   std::vector<int>    upper( neconc );
+   std::vector<int>    lower( neconc );
+   std::vector<double> weight( neconc );
+   int                 jj = 0;
 
    for ( int ii = 0; ii < neconc; ii++ )
    {
@@ -1353,8 +1130,8 @@ if(rrdif<1.0e-4 && dbg_level>0)
 	                "\n Please check your centerpiece selection \n"
                         "and make sure the bottom of the cell is correctly defined for this experiment!"
                         "exiting...";
-DbgLv(1) << "jj ii sztrad szerad" << jj << ii << tdradsz << expdata.radius.size()
- <<  "trad erad" << tmp_data.radius[jj-1] << expdata.radius[ii] << rrdif;
+            DbgLv( 1 ) << "jj ii sztrad szerad" << jj << ii << tdradsz << expdata.radius.size() << "trad erad" << tdrad[jj - 1]
+                       << exrad[ii] << rrdif;
 #ifdef NO_DB
             //MPI_Abort( MPI_COMM_WORLD, -2 );
 #endif
@@ -1362,44 +1139,60 @@ DbgLv(1) << "jj ii sztrad szerad" << jj << ii << tdradsz << expdata.radius.size(
          }
       }
 
-      // check to see if the radius is equal or larger:
-      if ( qAbs( tdrad[ jj ] - exrad[ ii ] ) < 1.0e-8 )
-      { // they are virtually the same, so simply update the concentration value:
-         int    ee        = 0;
-         for ( int expscan = fscan; expscan < lscan; expscan++ )
-            expdata.scan[ expscan ].conc[ ii ] +=
-                             tmp_data.scan[ ee++ ].conc[ jj ];
-      }
-      else // interpolation is needed
+      const bool on_grid = qAbs( tdrad[jj] - exrad[ii] ) < 1.0e-8;
+      upper[ii]          = jj;
+      lower[ii]          = on_grid ? jj : ( jj - 1 );
+      weight[ii]         = on_grid ? 0.0 : ( exrad[ii] - tdrad[jj] ) / ( tdrad[jj] - tdrad[jj - 1] );
+   }
+
+   // Interpolate each experiment scan in time (or omega^2t) between the two
+   //  simulated scans around it, then in radius onto the experiment points
+
+   const auto          position = [use_time]( const MfemScan& scan ) { return use_time ? scan.time : scan.omega_s_t; };
+   const QVector<int>  brackets = bracket_scans( expdata, simdata, use_time, fscan, lscan );
+   std::vector<double> tmpvec( nsconc );
+
+   for ( int expscan = fscan; expscan < lscan; expscan++ )
+   {
+      const int       simscan = brackets[expscan - fscan];
+      const MfemScan& sscan1  = simdata.scan.at( ( simscan > 0 ) ? ( simscan - 1 ) : 1 );
+      const MfemScan& sscan2  = simdata.scan.at( simscan );
+      const double    s_pos1  = position( sscan1 );
+      const double    s_pos2  = position( sscan2 );
+      const double    e_pos   = position( expdata.scan.at( expscan ) );
+      const double*   tsco    = sscan2.conc.constData();
+
+      if ( s_pos2 < e_pos )
       {
-         int    ee        = 0;
-         int    mm        = jj - 1;
-         double radius1   = tdrad[ mm ];
-         double radius2   = tdrad[ jj ];
-         double eradius   = exrad[ ii ];
-         double radrange  = radius2 - radius1;
-//DbgLv(1) << "MATHi:  esize jj" << expdata.scan.size() << jj;
-//DbgLv(1) << "MATHi:   r1 r2 er rr" << radius1 << radius2 << eradius << radrange
-// << "fscan lscan" << fscan << lscan;
+         qDebug() << "simulation scan[" << simscan << "]: " << s_pos2 << ", expdata scan[" << expscan << "]: " << e_pos
+                  << ( use_time ? "(time)" : "(omega^2t)" );
+         qDebug() << "The simulated data does not cover the entire "
+                     "experimental time range and ends too early!\n";
+      }
 
-         for ( int expscan = fscan; expscan < lscan; expscan++ )
+      if ( s_pos2 != e_pos )
+      {
+         const double* s1co  = sscan1.conc.constData();
+         const double* s2co  = sscan2.conc.constData();
+         const double  wtime = ( e_pos - s_pos2 ) / ( s_pos2 - s_pos1 );
+         double*       tmpco = tmpvec.data();
+
+         for ( int ii = 0; ii < nsconc; ii++ )
          {
-            MfemScan* tscan = &tmp_data.scan[ ee++ ];
-
-            double a = ( tscan->conc[ jj ] - tscan->conc[ mm ] ) / radrange;
-
-            double b = tscan->conc[ jj ] - a * radius2;
-
-            expdata.scan[ expscan ].conc[ ii ] += ( a * eradius + b );
+            tmpco[ii] = s2co[ii] + wtime * ( s2co[ii] - s1co[ii] );
          }
+         tsco = tmpco;
+      }
+
+      double* econc = expdata.scan[expscan].conc.data();
+
+      for ( int ii = 0; ii < neconc; ii++ )
+      {
+         const double cupper = tsco[upper[ii]];
+         econc[ii] += cupper + weight[ii] * ( cupper - tsco[lower[ii]] );
       }
    }
-//*TIMING*
-//QDateTime tEnd=QDateTime::currentDateTime();
-//ncall++;
-//totMs+=tStart.msecsTo(tEnd);
-//if ((ncall%100)==1) DbgLv(1) << "interpolate() calls time-ms" << ncall << totMs;
-//*TIMING*
+
    return 0;
 }
 
