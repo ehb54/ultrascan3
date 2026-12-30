@@ -461,8 +461,8 @@ TEST_F( US_AnalyteTest, DoubleStrandedDnaMassAddsTheComplementaryStrand )
 {
    // Strand AAC: 2 * 313.209 (A) + 289.184 (C) = 915.602.
    // Complement TTG: 2 * 304.196 (T) + 329.208 (G) = 937.600.
-   // Two 3-prime phosphates (3-prime not hydroxyl): 2 * 94.87 = 189.74. No counterions.
-   const double expected = 915.602 + 937.600 + 189.74;
+   // Two 3-prime phosphates (3-prime not hydroxyl): 2 * 94.97 = 189.94. No counterions.
+   const double expected = 915.602 + 937.600 + 189.94;
    QBuffer      buffer;
    buffer.setData( "<analyte analyteGUID='fixture' type='DNA' mw='9999' vbar20='0.55' stranded='1' "
                    "complement_only='0' ThreePrimeHydroxyl='0' FivePrimeHydroxyl='0' sodium='0' potassium='0' "
