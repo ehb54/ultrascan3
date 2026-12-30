@@ -124,6 +124,8 @@ jobs:
           echo "sha     : $(git rev-parse HEAD)"
 
       - uses: ./.github/actions/build-package
+        env:
+          US3_OL10_DESKTOP_MANIFEST: ${{ inputs.target == 'oraclelinux10-x64' && inputs.profile == 'APP' && '1' || '0' }}
         with:
           profile: ${{ inputs.profile }}
           qt_variant: ${{ inputs.qt_variant }}

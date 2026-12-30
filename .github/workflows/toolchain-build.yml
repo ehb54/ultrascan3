@@ -11,7 +11,7 @@ on:
         required: false
         default: all
         type: choice
-        options: [all, macos, windows, linux]
+        options: [all, macos, windows, linux, oraclelinux10-x64]
       open_pr:
         description: "Commit the pin update (PR against main from main; onto the branch otherwise). Uncheck to build and publish only."
         required: false
@@ -130,7 +130,7 @@ jobs:
                   pin = lock["targets"].get(target, {})
                   published = (pin.get("image") and pin.get("digest") if "dockerfile" in row
                                else all(pin.get(key) for key in ("repository", "release_tag", "asset", "sha256")))
-                  if sel not in ("all", row["group"]):
+                  if sel not in ("all", row["group"], target):
                       build, reason = False, "not selected"
                   elif os.environ["EVENT"] == "workflow_dispatch":
                       build, reason = True, "manual rebuild"

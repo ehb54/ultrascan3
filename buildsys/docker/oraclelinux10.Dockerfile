@@ -7,11 +7,12 @@ ENV US3_TOOLCHAIN_ROOT=/opt/us3-toolchain \
     US3_VCPKG_CACHE=/opt/us3-toolchain/vcpkg-cache \
     US3_VCPKG_ROOT=/opt/us3-toolchain/vcpkg \
     US3_VCPKG_DOWNLOADS=/opt/us3-toolchain/downloads \
+    US3_QT_ATSPI=1 \
     CI=true
 
 # Install the prerequisites for scripts/bootstrap-linux.sh.
 # RHEL 10's system python3 is 3.12, which meson already accepts.
-RUN dnf -y install git python3 sudo which findutils tar zstd \
+RUN dnf -y install git python3 sudo which findutils tar zstd at-spi2-core-devel \
     && dnf clean all
 
 WORKDIR /src
