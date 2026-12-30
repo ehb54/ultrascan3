@@ -1361,6 +1361,7 @@ bool US_Hydrodyn_Saxs::pr_to_iq( int pos, QString name ) {
    }
    
    plot_one_iqq( q, I, name );
+   keep_scaling( qsl_plotted_iq_names.back(), last_rescaling );
 
    return true;
 }
@@ -1425,6 +1426,7 @@ bool US_Hydrodyn_Saxs::pr_to_iq( const map < double, double > & pr_exact, QStrin
    
    // setup scaling
 
+   last_rescaling = "";
    if ( ((US_Hydrodyn *)us_hydrodyn)->batch_widget && ((US_Hydrodyn *)us_hydrodyn)->batch_window->batch_job_running ) {
       if ( plotted_I.size() == 1 && plotted_I[0].size() && I[0] ) {
          double scale = plotted_I[0][0] / I[0];
@@ -1480,6 +1482,7 @@ bool US_Hydrodyn_Saxs::pr_to_iq( const map < double, double > & pr_exact, QStrin
    
 
    plot_one_iqq( q, I, name );
+   keep_scaling( qsl_plotted_iq_names.back(), last_rescaling );
 
    return true;
 }

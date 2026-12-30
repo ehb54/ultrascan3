@@ -175,6 +175,13 @@ the conversion is taken from the <i>q</i> scale set in the
 whenever that default is 1/nm.
 <p>
 <li>
+A curve that the <a href=somo_saxs.html><b><i>SAS</i></b></a> window had scaled to another one is not on its original scale any
+more, so its concentration, <b><i>Normalize</i></b> or its weight in a sum may not mean what they should. When such a curve is
+loaded from a <b>.dat</b> file saved there, or passed on by the <b><i>SAS</i></b> window, a line in the Messages area says so, with the
+scaling factor and the target curve; this is written as <b><i>Scaled:</i></b> into its header if it is saved here. The curves made
+from it do not repeat it.
+<p>
+<li>
 <b><i>Similar</i></b>, active when exactly one curve is selected, looks at the disk file that curve came from,
 turns every run of two or more digits in its name into a wildcard, and loads every not-yet-loaded file in the
 same directory matching that pattern. This is the quickest way to pick up a whole series of exposures
@@ -967,7 +974,8 @@ For example:
 <p>
 <tt>US-SOMO: SAXS: Data Utility output: lyz_avgp_00010-00050 Conc:4.8 Units:1/a Average of 41 files (frames 00010-00050), weighted by 1/sd^2, sd of the mean propagated from their sd</tt>
 <p>
-Curves loaded from files have no description, and keep none when they are cropped and saved.
+Curves loaded from files have no description, and keep none when they are cropped and saved, except for the
+<b><i>Scaled:</i></b> factor of a curve that the <b><i>SAS</i></b> window had scaled to another one.
 <p>
 
 Closing the window while produced curves remain unsaved raises a dialog listing them (up to fifteen by name)

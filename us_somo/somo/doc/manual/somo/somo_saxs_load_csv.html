@@ -23,7 +23,7 @@
 <h2>
 SOMO - SAXS/SANS Load, manage, and process SAS data Module</h2></center>
 
-<h3><center>Last updated: November 2026 </center></h3><p>
+<h3><center>Last updated: December 2026 </center></h3><p>
 
 Previously computed csv-style <i>I(q)</i> vs. <i>q</i> files, such as those generated using the <a href="somo_batch.html">US-SOMO Batch Mode</a>, can also be uploaded in the SOMO SAXS/SANS graphics window by pressing the <i><b>Load SAXS</i></b> (or <i><b>Load SANS</i></b>) button.<p>
 If one or multiple files were already loaded in the SAS window, a pop-up window will appear asking to select a target curve upon which the new data to be plotted can be rescaled:
@@ -81,7 +81,9 @@ From the  <a href="somo-SAXS_SANS_Iq_panel_new2.png"><b><i>SAXS/SANS I(q) Plotti
 </center>
 <p>
 For instance, the selected data, which are stored in rows, can be transposed into columns by pressing the <b><i>Transpose</i></b> button (the number in parentheses in the button label will show how many datasets are going to be transposed). This will bring up a save window where a path and a filename can be chosen. The transposed file will be saved in csv format.<p>
-Alternatively, a <b>Crysol</b>-compatible file can be saved by pressing the <b><i>Save .DAT</i></b> button, bringing up again a save window where a path and a filename can be chosen. Currently (December 2026) only one dataset at the time can be saved in .DAT format (2 or 3 columns, depending on the presence of SD data).<br>
+<a name="SaveDat"></a>Alternatively, a <b>Crysol</b>-compatible file can be saved by pressing the <b><i>Save .DAT</i></b> button, bringing up again a save window where a path and a filename can be chosen. Currently (December 2026) only one dataset at the time can be saved in .DAT format (2 or 3 columns, depending on the presence of SD data). If the curve had been scaled to another one when it was loaded or calculated, the first line of the file ends with the scaling factor and the target curve, for example:<br>
+<tt>'Name'&nbsp; 'model.int' Scaled:8.7632666e-09 to 'lyzexp.dat'</tt><br>
+Dividing the intensities by this factor gives the original curve. The factor is kept when the file is loaded again; if the curve is then scaled again, both factors are listed. It is not written in csv files.<br>
 Pressing the <b><i>Save</i></b> button will instead save the selected dataset(s) into another csv file maintaining the rows storage format.<br>
 Pressing <b><i>Cancel</i></b> will close this window.<p>
 More operations can be performed on multiple <i>I(q)</i> vs. <i>q</i> files within this module.<br>

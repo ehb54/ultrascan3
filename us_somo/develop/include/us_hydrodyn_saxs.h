@@ -401,6 +401,7 @@ class US_EXTERN US_Hydrodyn_Saxs : public QFrame
       map    < QString, bool >                        dup_plotted_iq_name_check;
       map    < QString, unsigned int >                plotted_iq_names_to_pos;
       map    < QString, QString >                     plotted_iq_names_to_file; // .dat/.txt/.sprr a curve was loaded from
+      map    < QString, QString >                     plotted_iq_names_to_scaling; // how a curve was scaled to others, as in a saved file's first line
       map    < QString, bool >                        dup_plotted_pr_name_check;
       vector < atom >                                 atom_list;
       vector < hybridization >                        hybrid_list;
@@ -739,6 +740,12 @@ class US_EXTERN US_Hydrodyn_Saxs : public QFrame
       double last_rescaling_multiplier;
       double last_rescaling_offset;
       double last_rescaling_chi2;
+      QString last_rescaling; // " Scaled:<factor> to '<curve>'", empty if set_scaling_target() gave no target or the curve was not scaled
+
+      // a curve scaled to another one: kept with the plotted curve and written into the first line of the file it is saved in
+      void           keep_scaling( const QString & plot_name, const QString & scaling );
+      void           restore_scaling( const map < QString, QString > & scaling ); // after replotting curves by name
+      static QString scaling_in_header( const QString & line );
 
       void rescale_iqq_curve_using_last_rescaling( vector < double > &I, bool use_offset = false );
 

@@ -2407,6 +2407,7 @@ bool US_Hydrodyn_Saxs_Buffer::load_file( QString filename )
    double this_conc = 0e0;
    double this_psv  = 0e0;
    double this_I0se = 0e0;
+   QString this_scaling;
 
    double use_units = ( ( US_Hydrodyn * ) us_hydrodyn )->saxs_options.iq_scale_angstrom ? 1.0 : 0.1;
 
@@ -2449,6 +2450,7 @@ bool US_Hydrodyn_Saxs_Buffer::load_file( QString filename )
       {
          this_I0se = rx_I0se_m.captured(1).toDouble();
       }
+      this_scaling = US_Hydrodyn_Saxs::scaling_in_header( qv[ 0 ] );
    }
 
    // we should make some configuration for matches & offsets or column mapping
@@ -2544,7 +2546,7 @@ bool US_Hydrodyn_Saxs_Buffer::load_file( QString filename )
 
    // cout << QString( "opened %1\n" ).arg( filename ) << flush;
    QString basename = QFileInfo( filename ).completeBaseName();
-   f_header    .erase( basename );
+   set_scaling( basename, this_scaling );
    f_name      [ basename ] = filename;
    f_pos       [ basename ] = f_qs.size();
    f_qs_string [ basename ] = q_string;
@@ -5557,6 +5559,11 @@ void US_Hydrodyn_Saxs_Buffer::to_saxs()
                                           this_file );
             }
 
+            if ( f_header.count( this_file ) )
+            {
+               saxs_window->keep_scaling( saxs_window->qsl_plotted_iq_names.back(), US_Hydrodyn_Saxs::scaling_in_header( f_header[ this_file ] ) );
+            }
+
             // the curve's PSV and I0se, else the defaults
             saxs_window->update_conc_csv(
                                          saxs_window->qsl_plotted_iq_names.back(),
@@ -7539,19 +7546,33 @@ void US_Hydrodyn_Saxs_Buffer::subtract_buffer()
    update_enables();
 }
 
+// a curve that the SAS window scaled to another one is not on its original scale any more: said when it arrives here, and
+// kept as its description, which is written into its header if it is saved
+void US_Hydrodyn_Saxs_Buffer::set_scaling( QString name, QString scaling )
+{
+   if ( scaling.isEmpty() )
+   {
+      f_header.erase( name );
+      return;
+   }
+   f_header[ name ] = scaling;
+   editor_msg( "dark red", QString( us_tr( "%1 was scaled to another curve in the SAS window:%2" ) ).arg( name ).arg( scaling ) );
+}
+
 void US_Hydrodyn_Saxs_Buffer::add_plot( QString           name,
                                         vector < double > q,
                                         vector < double > I,
                                         double            conc,
                                         double            psv,
-                                        double            I0se )
+                                        double            I0se,
+                                        QString           scaling )
 {
    vector < double > errors( I.size() );
    for ( unsigned int i = 0; i < ( unsigned int ) errors.size(); i++ )
    {
       errors[ i ] = 0e0;
    }
-   add_plot( name, q, I, errors, conc, psv, I0se );
+   add_plot( name, q, I, errors, conc, psv, I0se, scaling );
 }
 
 void US_Hydrodyn_Saxs_Buffer::add_plot( QString           name,
@@ -7560,7 +7581,8 @@ void US_Hydrodyn_Saxs_Buffer::add_plot( QString           name,
                                         vector < double > errors,
                                         double            conc,
                                         double            psv,
-                                        double            I0se )
+                                        double            I0se,
+                                        QString           scaling )
 {
    name.replace( QRegularExpression( "(\\s+|\"|'|\\/|\\.)" ), "_" );
    
@@ -7619,6 +7641,7 @@ void US_Hydrodyn_Saxs_Buffer::add_plot( QString           name,
       f_I0se.erase( bsub_name );
    }
    set_created_conc( bsub_name, conc > 0e0 ? conc : 0e0 );
+   set_scaling( bsub_name, scaling );
 
    // we could check if it has changed and then delete
    if ( plot_dist_zoomer )

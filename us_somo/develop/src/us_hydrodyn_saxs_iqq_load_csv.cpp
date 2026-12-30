@@ -62,6 +62,7 @@ US_Hydrodyn_Saxs_Iqq_Load_Csv::US_Hydrodyn_Saxs_Iqq_Load_Csv(
    this->extrapolate_c0       = extrapolate_c0;
    this->expert_mode          = expert_mode;
    this->us_hydrodyn          = us_hydrodyn;
+   this->row_scaling          = 0;
 
    USglobal = new US_Config();
    setPalette( PALET_FRAME );
@@ -860,6 +861,7 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::save_as_dat()
       // go through the qsl, find selected...
       
       // find data and possible errors and create a .dat file of I(q) & I(q) sd
+      QString scaling; // how the curve was scaled, if it was
 
       // find max length & build a 2d array of values
       unsigned int max_len = 0;
@@ -887,6 +889,10 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::save_as_dat()
                }
                // cout << QString("line %1 qsl_tmp.count() %2 size %3\n").arg(qsl_tmp[0]).arg(qsl_tmp.count()).arg(array_to_save.size());
                array2d_to_save.push_back(array_to_save);
+               if ( row_scaling && row_scaling->count( *it ) )
+               {
+                  scaling += (*row_scaling)[ *it ];
+               }
                if ( save_qIq && qsl_tmp[0] == sel_name )
                {
                   unsigned int pos = array2d_to_save.size() - 1;
@@ -922,7 +928,7 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::save_as_dat()
             }
             tab = "\t";
          }
-         fprintf(of, "\n");
+         fprintf(of, "%s\n", i ? "" : scaling.toLatin1().data() );
       }
       fclose(of);
       QMessageBox::information( this, "UltraScan",
