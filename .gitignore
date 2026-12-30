@@ -29,6 +29,8 @@ gui/qrc_images.cpp
 /us_somo/develop/build-docker/
 /us_somo/develop/build/
 /us_somo/develop/CMakeUserPresets.json
+# link to us_somo/somo/doc, made by makesomo.sh
+/somo/doc
 *~
 *.pro.user
 *object_script*
