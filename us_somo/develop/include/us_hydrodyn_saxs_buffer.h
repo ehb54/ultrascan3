@@ -74,13 +74,14 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
                              );
       ~US_Hydrodyn_Saxs_Buffer();
 
-      // conc < 0: none; psv, I0se <= 0: none
+      // conc < 0: none; psv, I0se <= 0: none; scaling: how the SAS window scaled the curve to others, as in a file's first line
       void add_plot( QString           name,
                      vector < double > q,
                      vector < double > I,
                      double            conc = -1e0,
                      double            psv  = -1e0,
-                     double            I0se = -1e0 );
+                     double            I0se = -1e0,
+                     QString           scaling = "" );
 
       void add_plot( QString           name,
                      vector < double > q,
@@ -88,7 +89,8 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
                      vector < double > errors,
                      double            conc = -1e0,
                      double            psv  = -1e0,
-                     double            I0se = -1e0 );
+                     double            I0se = -1e0,
+                     QString           scaling = "" );
 
       // the WS (weighted sum) button: shown in the advanced configuration's expert mode (set when the window opens,
       // and by US_Hydrodyn::set_expert when expert mode changes)
@@ -282,6 +284,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
       map < QString, double >             f_extc;
       // how a created file was made, written into its saved header line
       map < QString, QString >            f_header;
+      void                                set_scaling( QString name, QString scaling );
       // the file a created curve was last saved as
       map < QString, QString >            f_saved_as;
 

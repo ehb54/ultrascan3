@@ -692,6 +692,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_fast_bead_model()
       }
       qsl_plotted_iq_names << plot_name;
       dup_plotted_iq_name_check[plot_name] = true;
+      keep_scaling( plot_name, last_rescaling );
 
 #if QT_VERSION < 0x040000
       long Iq = plot_saxs->insertCurve( plot_name );
@@ -1350,6 +1351,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_debye_bead_model()
       }
       qsl_plotted_iq_names << plot_name;
       dup_plotted_iq_name_check[plot_name] = true;
+      keep_scaling( plot_name, last_rescaling );
 
 #if QT_VERSION < 0x040000
       long Iq = plot_saxs->insertCurve( plot_name );
@@ -2184,6 +2186,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_hybrid2_bead_model()
       }
       qsl_plotted_iq_names << plot_name;
       dup_plotted_iq_name_check[plot_name] = true;
+      keep_scaling( plot_name, last_rescaling );
 
 #if QT_VERSION < 0x040000
       long Iq = plot_saxs->insertCurve( plot_name );

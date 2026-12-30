@@ -1243,6 +1243,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_fast()
       }
       qsl_plotted_iq_names << plot_name;
       dup_plotted_iq_name_check[plot_name] = true;
+      keep_scaling( plot_name, last_rescaling );
 
 #if QT_VERSION < 0x040000
       long Iq = plot_saxs->insertCurve( plot_name );
@@ -2322,6 +2323,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_debye()
       }
       qsl_plotted_iq_names << plot_name;
       dup_plotted_iq_name_check[plot_name] = true;
+      keep_scaling( plot_name, last_rescaling );
 
 #if QT_VERSION < 0x040000
       long Iq = plot_saxs->insertCurve( plot_name );
@@ -3347,6 +3349,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_hybrid2()
       }
       qsl_plotted_iq_names << plot_name;
       dup_plotted_iq_name_check[plot_name] = true;
+      keep_scaling( plot_name, last_rescaling );
 
 #if QT_VERSION < 0x040000
       long Iq = plot_saxs->insertCurve( plot_name );
@@ -3538,6 +3541,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_hybrid2()
 
 void US_Hydrodyn_Saxs::set_scaling_target( QString &scaling_target )
 {
+   last_rescaling = "";
    if ( !our_saxs_options->iqq_default_scaling_target.isEmpty() &&
         qsl_plotted_iq_names.filter(QRegularExpression(QString("^%1$").arg(our_saxs_options->iqq_default_scaling_target))).size() )
    {

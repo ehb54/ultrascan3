@@ -5502,6 +5502,7 @@ void US_Hydrodyn_Saxs::clear_plot_saxs_data()
    dup_plotted_iq_name_check.clear( );
    plotted_iq_names_to_pos.clear( );
    plotted_iq_names_to_file.clear( );
+   plotted_iq_names_to_scaling.clear( );
    plotted_Iq.clear( );
    plotted_q.clear( );
    plotted_q2.clear( );
@@ -5580,6 +5581,7 @@ void US_Hydrodyn_Saxs::clear_plot_saxs_and_replot_experimental()
       }
    }
 
+   map < QString, QString > scaling = plotted_iq_names_to_scaling;
    clear_plot_saxs_data();
 
    plotted = false;
@@ -5588,6 +5590,7 @@ void US_Hydrodyn_Saxs::clear_plot_saxs_and_replot_experimental()
       // puts("replotting");
       plot_one_iqq( qs[ i ], Is[ i ], I_errors[ i ], names[ i ] );
    }
+   restore_scaling( scaling );
    if ( plotted )
    {
       editor_msg( "black", "I(q) plot done\n" );
@@ -6626,6 +6629,7 @@ void US_Hydrodyn_Saxs::saxs_buffer()
       get_conc_csv_values( qsl_plotted_iq_names[ i ], this_conc, this_psv, this_I0se );
       double pass_psv  = differs( this_psv,  our_saxs_options->psv    ) ? this_psv  : -1e0;
       double pass_I0se = differs( this_I0se, our_saxs_options->I0_exp ) ? this_I0se : -1e0;
+      QString scaling = plotted_iq_names_to_scaling.count( qsl_plotted_iq_names[ i ] ) ? plotted_iq_names_to_scaling[ qsl_plotted_iq_names[ i ] ] : QString( "" );
       if ( plotted_I_error[ i ].size() == plotted_I[ i ].size() )
       {
          ((US_Hydrodyn *)us_hydrodyn)->saxs_buffer_window->add_plot( qsl_plotted_iq_names[ i ],
@@ -6634,14 +6638,16 @@ void US_Hydrodyn_Saxs::saxs_buffer()
                                                                      plotted_I_error[ i ],
                                                                      this_conc,
                                                                      pass_psv,
-                                                                     pass_I0se );
+                                                                     pass_I0se,
+                                                                     scaling );
       } else {
          ((US_Hydrodyn *)us_hydrodyn)->saxs_buffer_window->add_plot( qsl_plotted_iq_names[ i ],
                                                                      plotted_q[ i ],
                                                                      plotted_I[ i ],
                                                                      this_conc,
                                                                      pass_psv,
-                                                                     pass_I0se );
+                                                                     pass_I0se,
+                                                                     scaling );
       }
    }
 }

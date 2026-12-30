@@ -996,6 +996,8 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
       }
    }         
 
+   map < QString, QString > row_scaling; // how the plotted curves were scaled, by their row in qsl
+
    // append all currently plotted I(q)s to qsl
    bool added_interpolate_msg = false;
    QString bin_msg = "";
@@ -1041,10 +1043,17 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
          // editor->append(bin_msg + "\n");
          added_interpolate_msg = true;
       }
+      QString plotted_name = qsl_plotted_iq_names[ i ];
       QString line = QString("\"%1\",\"I(q)\",%2\n")
          .arg(qsl_plotted_iq_names[i].replace( QRegularExpression( "(^[^\\\"]*\\\"|\\\"[^\\\"]*$)" ), "" ) )
          .arg(vector_double_to_csv(nic));
       qsl << line;
+      if ( plotted_iq_names_to_scaling.count( plotted_name ) )
+      {
+         row_scaling[ line ] = plotted_iq_names_to_scaling[ plotted_name ];
+         // the line above also takes the part outside the quotes off the plotted curve's name
+         keep_scaling( qsl_plotted_iq_names[ i ], row_scaling[ line ] );
+      }
       if ( is_nonzero_vector( nic_errors ) )
       {
          QString line = QString("\"%1\",\"I(q) sd\",%2\n")
@@ -1177,6 +1186,7 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
                                         1 || U_EXPT,
                                         us_hydrodyn
                                         );
+   hslc->row_scaling = &row_scaling;
    US_Hydrodyn::fixWinButtons( hslc );
    hslc->exec();
    
@@ -1297,6 +1307,7 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
 
    double avg_rescaling_multiplier = 0e0;
    double avg_rescaling_offset     = 0e0;
+   QString avg_rescaling;
    bool   rescaling_warning_shown  = false;
    
    // now go through qsl_data and load up any that map_sel_names contains
@@ -1332,6 +1343,7 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
             break;
          }
          qsl_data_lines_plotted << *it;
+         QString this_scaling = row_scaling.count( *it ) ? row_scaling[ *it ] : QString( "" );
 
          QStringList::iterator it = qsl_iq.begin();
          it += 2;
@@ -1403,6 +1415,7 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
          
          if ( !(create_avg && only_plot_stats) && !run_nnls && !run_best_fit )
          {
+            last_rescaling = "";
             if ( !scaling_target.isEmpty() && 
                  plotted_iq_names_to_pos.count(scaling_target) )
             {
@@ -1414,6 +1427,7 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
                   {
                      last_rescaling_multiplier = avg_rescaling_multiplier;
                      last_rescaling_offset     = avg_rescaling_offset;
+                     last_rescaling            = avg_rescaling;
                      rescale_iqq_curve_using_last_rescaling( I );
                   } else {
                      if ( !rescaling_warning_shown )
@@ -1439,6 +1453,7 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
                   puts("avg save");
                   avg_rescaling_multiplier = last_rescaling_multiplier;
                   avg_rescaling_offset     = last_rescaling_offset;
+                  avg_rescaling            = last_rescaling;
                }
             }
                   
@@ -1448,6 +1463,7 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
             } else {
                plot_one_iqq(this_q, I, QFileInfo(filename).fileName() + " " + qsl_tmp[0]);
             }
+            keep_scaling( qsl_plotted_iq_names.back(), this_scaling + last_rescaling );
          }
       }
    }
@@ -1470,6 +1486,7 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
       }
       vector < double > iq_avg = I;
 
+      last_rescaling = "";
       if ( !scaling_target.isEmpty() && 
            plotted_iq_names_to_pos.count(scaling_target) )
       {
@@ -1526,6 +1543,7 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
          }
 
          plot_one_iqq(this_q, iq_avg, iq_std_dev, QFileInfo(filename).fileName() + " Average");
+         keep_scaling( qsl_plotted_iq_names.back(), last_rescaling );
          
          I = sum_iq;
 
@@ -1552,6 +1570,7 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
          }
 
          plot_one_iqq(this_q, I, QFileInfo(filename).fileName() + " Average minus 1 standard deviation");
+         keep_scaling( qsl_plotted_iq_names.back(), last_rescaling );
          
          I = sum_iq;
          for ( unsigned int i = 0; i < sum_iq.size(); i++ )
@@ -1576,8 +1595,10 @@ void US_Hydrodyn_Saxs::load_iqq_csv( QString filename, bool just_plotted_curves 
             rescale_iqq_curve_using_last_rescaling( I );
          }
          plot_one_iqq(this_q, I, QFileInfo(filename).fileName() + " Average plus 1 standard deviation");
+         keep_scaling( qsl_plotted_iq_names.back(), last_rescaling );
       } else {
          plot_one_iqq(this_q, I, QFileInfo(filename).fileName() + " Average");
+         keep_scaling( qsl_plotted_iq_names.back(), last_rescaling );
       }
       if ( plotted )
       {
@@ -2067,6 +2088,7 @@ void US_Hydrodyn_Saxs::load_saxs( QString filename, bool just_plotted_curves, QS
       double this_conc = 0e0;
       double this_psv  = our_saxs_options->psv;
       double this_I0se = our_saxs_options->I0_exp;
+      QString this_scaling;
       if ( ext == "dat" || ext == "txt" || ext == "sprr" )
       {
          QRegularExpression rx_conc( "Conc:\\s*(\\S+)(\\s|$)" );
@@ -2091,6 +2113,7 @@ void US_Hydrodyn_Saxs::load_saxs( QString filename, bool just_plotted_curves, QS
             has_psv_I0se = true;
             this_I0se = rx_I0se_m.captured( 1 ).toDouble();
          }
+         this_scaling = scaling_in_header( qv[ 0 ] );
       }
 
       unsigned int number_of_fields = 0;
@@ -2452,6 +2475,7 @@ void US_Hydrodyn_Saxs::load_saxs( QString filename, bool just_plotted_curves, QS
          
       // TSO << "q_range after crop: " << q[0] << " , " << q[q.size() - 1] << Qt::endl;
 
+      last_rescaling = "";
       if ( q.size() &&
            !scaling_target.isEmpty() && 
            plotted_iq_names_to_pos.count(scaling_target) )
@@ -2537,6 +2561,7 @@ void US_Hydrodyn_Saxs::load_saxs( QString filename, bool just_plotted_curves, QS
             {
                plotted_iq_names_to_file[ plot_name ] = QFileInfo( filename ).absoluteFilePath();
             }
+            keep_scaling( plot_name, this_scaling + last_rescaling );
             // a PSV or I0se without a Conc: is kept too, with the default concentration
             if ( has_conc || has_psv_I0se )
             {
@@ -4191,6 +4216,7 @@ void US_Hydrodyn_Saxs::rescale_iqq_curve( QString scaling_target,
                                           bool do_plot_residuals
                                           )
 {
+   last_rescaling = "";
    if ( !q.size() ||
         scaling_target.isEmpty() ||
         !plotted_iq_names_to_pos.count(scaling_target) )
@@ -4544,6 +4570,7 @@ void US_Hydrodyn_Saxs::rescale_iqq_curve( QString scaling_target,
    last_rescaling_multiplier = k;
    last_rescaling_offset     = 0e0;
    last_rescaling_chi2       = chi2;
+   last_rescaling            = QString( " Scaled:%1 to '%2'" ).arg( k, 0, 'g', 8 ).arg( QString( scaling_target ).remove( QRegularExpression( "[\"']" ) ).trimmed() );
    if ( do_chi2_fitting )
    {
       last_rescaling_chi2    = sqrt( chi2 / ( use_I.size() - ( do_scale_linear_offset ? 2 : 1 ) ) );
@@ -4582,6 +4609,37 @@ void US_Hydrodyn_Saxs::rescale_iqq_curve( QString scaling_target,
    //                             save_use_I );
    //   }
 
+}
+
+void US_Hydrodyn_Saxs::keep_scaling( const QString & plot_name, const QString & scaling )
+{
+   if ( !scaling.isEmpty() )
+   {
+      plotted_iq_names_to_scaling[ plot_name ] = scaling;
+   }
+}
+
+void US_Hydrodyn_Saxs::restore_scaling( const map < QString, QString > & scaling )
+{
+   for ( int i = 0; i < (int) qsl_plotted_iq_names.size(); i++ )
+   {
+      if ( scaling.count( qsl_plotted_iq_names[ i ] ) )
+      {
+         keep_scaling( qsl_plotted_iq_names[ i ], scaling.at( qsl_plotted_iq_names[ i ] ) );
+      }
+   }
+}
+
+// every scaling the line lists, one after the other
+QString US_Hydrodyn_Saxs::scaling_in_header( const QString & line )
+{
+   QString scaling;
+   QRegularExpressionMatchIterator it = QRegularExpression( " Scaled:\\S+ to '[^']*'" ).globalMatch( line );
+   while ( it.hasNext() )
+   {
+      scaling += it.next().captured( 0 );
+   }
+   return scaling;
 }
 
 void US_Hydrodyn_Saxs::rescale_iqq_curve_using_last_rescaling( vector < double > &I, bool use_offset )
@@ -4724,6 +4782,7 @@ void US_Hydrodyn_Saxs::load_sans( QString filename, bool just_plotted_curves )
       double this_conc = 0e0;
       double this_psv  = our_saxs_options->psv;
       double this_I0se = our_saxs_options->I0_exp;
+      QString this_scaling;
       if ( ext == "dat" || ext == "txt" || ext == "sprr" )
       {
          QRegularExpression rx_conc( "Conc:\\s*(\\S+)(\\s|$)" );
@@ -4748,6 +4807,7 @@ void US_Hydrodyn_Saxs::load_sans( QString filename, bool just_plotted_curves )
             has_psv_I0se = true;
             this_I0se = rx_I0se_m.captured( 1 ).toDouble();
          }
+         this_scaling = scaling_in_header( qv[ 0 ] );
       }
 
       unsigned int number_of_fields = 0;
@@ -5020,6 +5080,7 @@ void US_Hydrodyn_Saxs::load_sans( QString filename, bool just_plotted_curves )
          
       // TSO << "q_range after crop: " << q[0] << " , " << q[q.size() - 1] << Qt::endl;
 
+      last_rescaling = "";
       if ( q.size() &&
            !scaling_target.isEmpty() && 
            plotted_iq_names_to_pos.count(scaling_target) )
@@ -5060,6 +5121,7 @@ void US_Hydrodyn_Saxs::load_sans( QString filename, bool just_plotted_curves )
             {
                plotted_iq_names_to_file[ plot_name ] = QFileInfo( filename ).absoluteFilePath();
             }
+            keep_scaling( plot_name, this_scaling + last_rescaling );
             // a PSV or I0se without a Conc: is kept too, with the default concentration
             if ( has_conc || has_psv_I0se )
             {

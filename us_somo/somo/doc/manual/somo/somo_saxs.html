@@ -24,7 +24,7 @@
 SOMO - SAXS/SANS (SAS) and MALS Data Processing and Simulation Module:</h2>
 <p>
 <p>
-<h3><center>Last updated: November 2026 </center></h3><p>
+<h3><center>Last updated: December 2026 </center></h3><p>
 
 <center><span style="color:#CC0000">NOTICE: portions of this help file are taken from the Supplementary Materials of "Brookes et al. Fibrinogen species as resolved by HPLC-SAXS data processing within the UltraScan SOlution MOdeler (US SOMO) enhanced SAS module," J. Appl. Cryst., 46:1823-1833 (2013).</span>
 </center>
@@ -54,6 +54,7 @@ The first series of buttons in the "SAS I(q) Functions" section deals with opera
 <ul>
 <li>
 Loading is done with the <b><i>Load SAXS (SANS)</i></b> button (the SAXS/SANS label will switch depending on whether SAXS or SANS operations have been chosen, see below). If one or more curves are already present in the graphics window, rescaling of the new entry is possible by selecting the target curve in a pop-up window. Multiple entries can be selected for loading. If no previous file had been uploaded, the multiple selections will not be scaled, otherwise a reference dataset for scaling can be chosen.<br>
+<span style="color:#CC0000">A rescaled curve is not on its original scale any more</span>: press <b><i>Cancel</i></b> in the pop-up window to keep the curves as they are, for instance when model curves calculated on the same scale are to be compared with each other or mixed. The pop-up window does not appear when <i>Disable I(q) scaling</i> is checked in the SAS Miscellaneous Options. When a rescaled curve is saved as a .DAT file (see <a href=somo_saxs_load_csv.html#SaveDat>here</a>) or passed to the <a href=somo_SAS_data_utility.html><b><i>Data</i></b></a> module, the scaling factor and the target curve go with it.<br>
 Besides our own data formats, including multiple datasets in a comma-separated variable (csv) format (see <a href=somo_saxs_load_csv.html>here</a>), the Crysol/Cryson format (Svergun et al., J. Appl. Cryst. 28, 768-773, 1995; Svergun et al., Proc. Natl. Acad. Sci. USA, 95, 2267-2272, 1998) is also recognized. Pressing <b><i>Load SAXS (SANS)</i></b> will open up a panel listing previously utilized directories where the appropriate file might be found:  
 <center>
 <p>
