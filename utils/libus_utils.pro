@@ -92,6 +92,7 @@ HEADERS      = us_ana_profile.h   \
                us_stiffbase.h     \
                us_time_state.h    \
                us_timer.h         \
+               us_tridiag_kernels.inl \
                us_tridiag_stepper.h \
                us_geturl.h        \
                us_util.h          \
