@@ -877,8 +877,9 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
 
    bool use_SD_weighting = our_saxs_options->guinier_use_sd;
    bool use_guinier_outlier_reject = our_saxs_options->guinier_outlier_reject;
-   bool istarq = qsl_plotted_iq_names[ i ].contains( "_Istarq_" );
-   bool ihashq = qsl_plotted_iq_names[ i ].contains( "_Ihashq_" );
+   // MW[RT] and MW[C] are computed from Vc = I(0) / sum( q * I(q) * dq ). The I#(q) and I*(q) curves are I(q) multiplied by a constant,
+   // which cancels out in Vc, so they are used as they are. The MALS and UV-Vis ones do not cover the q range these methods need
+   bool no_vc_mw = qsl_plotted_iq_names[ i ].contains( QRegularExpression( "_(MALS|UV_Vis)_I(star|hash)q_" ) );
 
    if ( use_SD_weighting )
    {
@@ -1338,7 +1339,7 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
 
          double MW;
          double MW_sd;
-         double ICL;
+         double ICL = 0e0; // stays 0 if not used
 
          //          if ( mw_from_I0( qsl_plotted_iq_names[ i ], siga, MW_sd, ICL ) )
          //          {
@@ -1408,7 +1409,10 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
          QString warningt;
          bool mwt_ok = false;
 
-         if ( !istarq && !ihashq ) {
+         if ( no_vc_mw )
+         {
+            messagest = us_tr( "not calculated for MALS and UV-Vis curves" );
+         } else {
             mwt_ok = US_Saxs_Util::mwt(
                                    plotted_q[ i ],
                                    plotted_I[ i ],
@@ -1454,7 +1458,10 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
          QString notesc;
          bool mwc_ok = false;
 
-         if ( started_in_expert_mode && !istarq && !ihashq )
+         if ( no_vc_mw )
+         {
+            messagesc = us_tr( "not calculated for MALS and UV-Vis curves" );
+         } else if ( started_in_expert_mode )
          {
             mwc_ok =
                 ((US_Hydrodyn *)us_hydrodyn)->saxs_util->mwc( 
@@ -1527,7 +1534,7 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
             .arg( siga )
             .arg( MW )
             .arg( MW_sd )
-            .arg( ICL )
+            .arg( ICL ? QString( "%1" ).arg( ICL ) : QString( "" ) )
             ;
 
          csvlog += 
@@ -1588,45 +1595,43 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                ;
          }
 
-         if ( !istarq && !ihashq ) {
-            // not computed: no values, the reason in the notes
-            if ( mwt_ok )
+         // not computed: no values, the reason in the notes
+         if ( mwt_ok )
+         {
+            csvlog +=
+               QString(
+                       "%1,"
+                       "%2,"
+                       "%3,"
+                       "%4,"
+                        )
+               .arg( Vct )
+               .arg( Qrt )
+               .arg( mwt )
+               .arg( notest )
+               ;
+         } else {
+            csvlog += QString( ",,,\"%1\"," ).arg( QString( messagest + " " + notest ).trimmed() );
+         }
+
+         if ( started_in_expert_mode )
+         {
+            if ( mwc_ok )
             {
-               csvlog += 
-                  QString( 
+               csvlog +=
+                  QString(
                           "%1,"
                           "%2,"
                           "%3,"
                           "%4,"
                            )
-                  .arg( Vct )
-                  .arg( Qrt )
-                  .arg( mwt )
-                  .arg( notest )
+                  .arg( Vcc )
+                  .arg( Qrc )
+                  .arg( mwc )
+                  .arg( notesc )
                   ;
             } else {
-               csvlog += QString( ",,,\"%1\"," ).arg( QString( messagest + " " + notest ).trimmed() );
-            }
-
-            if ( started_in_expert_mode )
-            {
-               if ( mwc_ok )
-               {
-                  csvlog +=
-                     QString(
-                             "%1,"
-                             "%2,"
-                             "%3,"
-                             "%4,"
-                              )
-                     .arg( Vcc )
-                     .arg( Qrc )
-                     .arg( mwc )
-                     .arg( notesc )
-                     ;
-               } else {
-                  csvlog += QString( ",,,\"%1\"," ).arg( QString( messagesc + " " + notesc ).trimmed() );
-               }
+               csvlog += QString( ",,,\"%1\"," ).arg( QString( messagesc + " " + notesc ).trimmed() );
             }
          }
 
@@ -2155,7 +2160,7 @@ bool US_Hydrodyn_Saxs::cs_guinier_analysis( unsigned int i, QString &csvlog )
 
          double ML;
          double ML_sd;
-         double ICL;
+         double ICL = 0e0; // stays 0 if not used
 
          // ml_from_qI0( qsl_plotted_iq_names[ i ], I0, ML_sd, ICL );
          if ( !ml_from_qI0( qsl_plotted_iq_names[ i ], I0, ML, ICL ) )
@@ -2242,7 +2247,7 @@ bool US_Hydrodyn_Saxs::cs_guinier_analysis( unsigned int i, QString &csvlog )
             .arg( siga )
             .arg( ML )
             .arg( ML_sd )
-            .arg( ICL )
+            .arg( ICL ? QString( "%1" ).arg( ICL ) : QString( "" ) )
             ;
 
          csvlog += 
@@ -2833,7 +2838,7 @@ bool US_Hydrodyn_Saxs::Rt_guinier_analysis( unsigned int i, QString &csvlog )
 
          double MA;
          double MA_sd;
-         double ICL;
+         double ICL = 0e0; // stays 0 if not used
 
          if ( !ma_from_q2I0( qsl_plotted_iq_names[ i ], I0, MA, ICL ) )
          {
@@ -2919,7 +2924,7 @@ bool US_Hydrodyn_Saxs::Rt_guinier_analysis( unsigned int i, QString &csvlog )
             .arg( siga )
             .arg( MA )
             .arg( MA_sd )
-            .arg( ICL )
+            .arg( ICL ? QString( "%1" ).arg( ICL ) : QString( "" ) )
             ;
 
          csvlog += 
