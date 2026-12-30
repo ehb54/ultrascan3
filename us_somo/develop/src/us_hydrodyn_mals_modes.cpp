@@ -1838,6 +1838,15 @@ void US_Hydrodyn_Mals::scale_update_plot_errors()
 
    bool hide = cb_scale_scroll->isChecked();
 
+   // "Use standard deviations": each curve's residuals divided by its (scaled) SDs,
+   // offered only when every curve in the analysis has them
+   bool use_sd = cb_plot_errors_sd->isChecked();
+   for ( set < QString >::iterator it = scale_selected.begin(); use_sd && it != scale_selected.end(); ++it )
+   {
+      use_sd = scale_e.count( *it ) && scale_q.count( *it ) &&
+         scale_e[ *it ].size() == scale_q[ *it ].size() && is_nonzero_vector( scale_e[ *it ] );
+   }
+
    for ( set < QString >::iterator it = scale_selected.begin();
          it != scale_selected.end();
          ++it )
@@ -1857,7 +1866,9 @@ void US_Hydrodyn_Mals::scale_update_plot_errors()
                                             y ) )
             {
                this_q   .push_back( scale_q[ *it ][ i ] );
-               this_diff.push_back( y - scale_I[ *it ][ i ] );
+               this_diff.push_back( use_sd
+                                    ? ( y - scale_I[ *it ][ i ] ) / scale_e[ *it ][ i ]
+                                    : y - scale_I[ *it ][ i ] );
                if ( diff_ymin > this_diff.back() )
                {
                   diff_ymin = this_diff.back();
@@ -1895,6 +1906,7 @@ void US_Hydrodyn_Mals::scale_update_plot_errors()
       // us_qdebug( US_Vector::qs_vector2( QString( "diff plot %1" ).arg( *it ), this_q, this_diff ) );
    }
 
+   plot_errors->setAxisTitle( QwtPlot::yLeft, us_tr( use_sd ? "delta I(q)/sd" : "delta I(q)" ) );
    plot_errors->setAxisScale( QwtPlot::yLeft  , diff_ymin * 1.1e0 , diff_ymax * 1.1e0 );
 
    if ( plot_dist_zoomer )
@@ -1950,6 +1962,7 @@ void US_Hydrodyn_Mals::scale_enables()
    pb_axis_x             ->setEnabled( true );
    pb_axis_y             ->setEnabled( true );
    pb_pp                 ->setEnabled( true );
+   pb_legend             ->setEnabled( scale_selected.size() <= 20 );
 
    ShowHide::hide_widgets( wheel_below_widgets, always_hide_widgets, !cb_scale_scroll->isChecked() );
 }

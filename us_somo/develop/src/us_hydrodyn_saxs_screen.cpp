@@ -47,6 +47,7 @@ US_Hydrodyn_Saxs_Screen::US_Hydrodyn_Saxs_Screen(
       I_errors.push_back( saxs_window->plotted_I_error     [ i ] );
       names.   push_back( saxs_window->qsl_plotted_iq_names[ i ] );
    }
+   scaling = saxs_window->plotted_iq_names_to_scaling;
 
    clear_plot_all();
 
@@ -1473,10 +1474,16 @@ void US_Hydrodyn_Saxs_Screen::do_replot_saxs()
    {
       saxs_window->plot_one_iqq( qs[ i ], Is[ i ], I_errors[ i ], names[ i ] );
    }
+   saxs_window->restore_scaling( scaling );
    if ( saxs_window->plotted )
    {
       saxs_window->editor_msg( "black", "I(q) plot done\n");
       saxs_window->plotted = false;
+   }
+   // the curves are plotted as plain lines: redraw the error bars Err asks for
+   if ( saxs_window->cb_eb->isChecked() )
+   {
+      saxs_window->set_eb();
    }
    saxs_window->rescale_plot();
 }
@@ -1584,6 +1591,14 @@ void US_Hydrodyn_Saxs_Screen::save_saxs_plot()
       Is.      push_back( saxs_window->plotted_I           [ i ] );
       I_errors.push_back( saxs_window->plotted_I_error     [ i ] );
       names.   push_back( saxs_window->qsl_plotted_iq_names[ i ] );
+   }
+   {
+      map < QString, QString > was = scaling;
+      scaling = saxs_window->plotted_iq_names_to_scaling;
+      if ( add_target && was.count( lbl_current_target->text() ) )
+      {
+         scaling[ lbl_current_target->text() ] = was[ lbl_current_target->text() ];
+      }
    }
    update_enables();
 }
