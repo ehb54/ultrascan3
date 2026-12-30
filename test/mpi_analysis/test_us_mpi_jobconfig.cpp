@@ -10,6 +10,7 @@
 
 #include "us_math2.h"
 #include "us_mpi_jobconfig.h"
+#include "us_mpi_mc_timing.h"
 
 #include <memory>
 
@@ -838,4 +839,59 @@ TEST( US_MPI_JobConfig, GaFeatureValuesAreRangeChecked )
    EXPECT_DOUBLE_EQ( from_defaults.params.ga.bucket_lambda, 1.0 );
    EXPECT_EQ( from_defaults.params.ga.ga_normal, 0 );
    EXPECT_EQ( from_defaults.params.ga.early_stop, 1 );
+}
+
+// Wall-time estimate of the parallel-masters MC iterations
+TEST( McTiming, NoEstimateWithoutElapsedTime )
+{
+   for ( long long secs : { 0LL, -1LL, -3600LL } )
+   {
+      SCOPED_TRACE( secs );
+      const US_MPI_McTimeEstimate est = us_mpi_mc_time_estimate( secs, 60, 12, 100, 4 );
+      EXPECT_FALSE( est.valid );
+      EXPECT_FALSE( est.reduce );
+      EXPECT_EQ( est.mc_iterations, 100 );
+   }
+}
+
+TEST( McTiming, KeepsIterationsThatFit )
+{
+   // 12 iterations in 10 minutes (9:01 rounds up):  50 minutes allow 60 more
+   const US_MPI_McTimeEstimate est = us_mpi_mc_time_estimate( 541, 60, 12, 100, 4 );
+   EXPECT_TRUE( est.valid );
+   EXPECT_FALSE( est.reduce ); // 72 < 100, but 60 left are not fewer than 4
+   EXPECT_EQ( est.mins_so_far, 10 );
+   EXPECT_EQ( est.mins_left_allow, 50 );
+   EXPECT_EQ( est.mc_iters_left, 60 );
+   EXPECT_EQ( est.mc_iters_estim, 72 );
+   EXPECT_EQ( est.mc_iterations, 100 );
+
+   // All iterations fit, although fewer than 4 are left
+   const US_MPI_McTimeEstimate done = us_mpi_mc_time_estimate( 3540, 60, 100, 100, 4 );
+   EXPECT_FALSE( done.reduce );
+   EXPECT_EQ( done.mc_iterations, 100 );
+}
+
+TEST( McTiming, ReducesIterationsNearTheWallTime )
+{
+   // 58 of 60 minutes used after 40 iterations:  1 more is below a group pass
+   const US_MPI_McTimeEstimate est = us_mpi_mc_time_estimate( 58 * 60, 60, 40, 100, 4 );
+   EXPECT_TRUE( est.reduce );
+   EXPECT_EQ( est.mc_iters_left, 0 );
+   EXPECT_EQ( est.mc_iters_estim, 40 );
+   EXPECT_EQ( est.ac_iters_left, 0 );
+   EXPECT_EQ( est.mc_iterations, 40 ); // Never below the iterations run
+
+   // Past the wall time, the estimate is negative
+   const US_MPI_McTimeEstimate late = us_mpi_mc_time_estimate( 90 * 60, 60, 40, 100, 4 );
+   EXPECT_TRUE( late.reduce );
+   EXPECT_EQ( late.mc_iterations, 40 );
+
+   // Single master group:  3 left, reduced to the estimate less 2
+   const US_MPI_McTimeEstimate one = us_mpi_mc_time_estimate( 57 * 60, 60, 57, 100, 1 );
+   EXPECT_TRUE( one.reduce );
+   EXPECT_EQ( one.mc_iters_left, 3 );
+   EXPECT_EQ( one.mc_iters_estim, 60 );
+   EXPECT_EQ( one.ac_iters_left, 1 );
+   EXPECT_EQ( one.mc_iterations, 58 );
 }

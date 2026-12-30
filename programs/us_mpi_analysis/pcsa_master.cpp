@@ -1580,7 +1580,7 @@ double US_MPI_Analysis::alpha_scan()
    mrec          = mrecs[ 0 ];
    const int nscans  = data_sets[current_dataset]->run_data.scanCount();
    const int npoints = data_sets[current_dataset]->run_data.pointCount();
-   const int    nisols  = mrec.isolutes.size();
+   int          nisols  = mrec.isolutes.size();
    QVector<int> active_seed;
 
    for ( int ja = 0; ja < nalpha; ja++ )
@@ -1600,6 +1600,7 @@ double US_MPI_Analysis::alpha_scan()
 
          v_vari             = sim_vals.variance;
          v_xnsq             = sim_vals.xnormsq;
+         nisols             = solvesim->last_nsolutes();
          active_seed        = solvesim->last_active();
       }
 
@@ -1718,55 +1719,48 @@ void US_MPI_Analysis::apply_alpha( const double     alpha_val,
    nnls_x.fill( 0.0, nisols );
    simdat.fill( 0.0, ntotal );
 
-   // Compute the X vector using NNLS (warm-started from previous alpha when provided)
-   US_Nnls::Options opts;
-   if ( active_seed != nullptr && !active_seed->isEmpty() )
+   // Compute the X vector using NNLS
+   if ( nisols > 0 )
    {
-      opts.initial_active = active_seed->constData();
-      opts.initial_nsetp  = active_seed->size();
-   }
-   if ( US_Nnls::preserves_inputs() )
-   { // Stream A and B read-only with virtual Tikhonov rows alpha_val * I
-      US_Nnls::solve_tikhonov( psv_nnls_a->constData(),
-                               narows,
-                               ntotal,
-                               nisols,
-                               psv_nnls_b->constData(),
-                               nnls_x.data(),
-                               alpha_val,
-                               nullptr,
-                               nullptr,
-                               nullptr,
-                               0,
-                               nullptr,
-                               opts );
-   }
-   else
-   { // External _BF_NNLS_ may mutate A and B: use local copies
-      int             dx     = ntotal;
-      const int       dinc   = ntotal + nisols + 1;
-      QVector<double> nnls_a = *psv_nnls_a;
-      QVector<double> nnls_b = *psv_nnls_b;
-
-      for ( int cc = 0; cc < nisols; cc++ )
-      {
-         nnls_a[dx] = alpha_val;
-         dx += dinc;
+      if ( US_Nnls::preserves_inputs() )
+      { // Stream A and B read-only with virtual Tikhonov rows alpha_val * I,
+         // warm-started from the previous alpha when a seed is provided
+         US_Nnls::Options opts;
+         if ( active_seed != nullptr && !active_seed->isEmpty() )
+         {
+            opts.initial_active = active_seed->constData();
+            opts.initial_nsetp  = active_seed->size();
+         }
+         US_Nnls::solve_tikhonov( psv_nnls_a->constData(),
+                                  narows,
+                                  ntotal,
+                                  nisols,
+                                  psv_nnls_b->constData(),
+                                  nnls_x.data(),
+                                  alpha_val,
+                                  nullptr,
+                                  nullptr,
+                                  nullptr,
+                                  0,
+                                  nullptr,
+                                  opts );
       }
+      else
+      { // External _BF_NNLS_ may mutate A and B: use local copies
+         int             dx     = ntotal;
+         const int       dinc   = ntotal + nisols + 1;
+         QVector<double> nnls_a = *psv_nnls_a;
+         QVector<double> nnls_b = *psv_nnls_b;
 
-      US_Nnls::solve( nnls_a.data(),
-                      narows,
-                      narows,
-                      nisols,
-                      nnls_b.data(),
-                      nnls_x.data(),
-                      nullptr,
-                      nullptr,
-                      nullptr,
-                      nullptr,
-                      0,
-                      nullptr,
-                      opts );
+         for ( int cc = 0; cc < nisols; cc++ )
+         {
+            nnls_a[dx] = alpha_val;
+            dx += dinc;
+         }
+
+         // No options, so that the solve is delegated to libnnls
+         US_Nnls::solve( nnls_a.data(), narows, narows, nisols, nnls_b.data(), nnls_x.data() );
+      }
    }
    if ( active_seed != nullptr )
    {

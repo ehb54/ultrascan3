@@ -23,13 +23,11 @@
     The \c float overload streams \c A as \c float while keeping the active
     QR factorization, residuals, and dual vector in \c double precision.
 
-    On x86-64 (AVX1 / SSE2) and AArch64 (NEON), \c Simd::Auto keeps strict
-    cross-ISA bit-identical 4-lane kernels with floating-point contraction
-    disabled (aligned with \c us_calc_fp.h), so results are bit-identical
-    across all strict SIMD backends and the scalar fallback.  The
-    \c AvxFma, \c Avx512, \c NeonFma, and \c AutoFast modes are opt-in
-    higher-throughput backends that use explicit FMA (and 8-lane vectors
-    for AVX-512) and are therefore not bit-identical to the strict backends.
+    \c Simd::Auto selects \c Avx (falling back to \c Scalar) on x86-64,
+    \c Neon on AArch64, and \c Scalar elsewhere.  Every backend uses the same
+    4-lane operation order with floating-point contraction disabled (no FMA,
+    aligned with \c us_calc_fp.h), so results are strictly cross-ISA
+    bit-identical across all backends.
 
     Instead of pointers for working space, \c nullptr can be given to let
     the solver allocate and free the required memory.
@@ -40,15 +38,10 @@ class US_UTIL_EXTERN US_Nnls
       //! \brief Runtime SIMD backend selector for US_Nnls.
       enum class Simd
       {
-         Auto,    // Fastest strict cross-ISA bit-identical backend (Avx -> Sse2 / Neon / Scalar)
-         Scalar,  // Portable 4-lane scalar fallback (strict, no FMA)
-         Sse2,    // x86-64 SSE2 4-lane (strict, no FMA)
-         Avx,     // x86-64 AVX1 4-lane (strict, no FMA)
-         Neon,    // AArch64 NEON 4-lane (strict, no FMA)
-         AvxFma,  // x86-64 AVX1 + FMA3 4-lane (opt-in; not bit-identical to strict)
-         Avx512,  // x86-64 AVX-512F + AVX-512DQ + FMA 8-lane (opt-in; not bit-identical to strict)
-         NeonFma, // AArch64 NEON + FMA 4-lane (opt-in; not bit-identical to strict)
-         AutoFast // Fastest hardware-supported backend including FMA / AVX-512 (opt-in)
+         Auto,   // Avx -> Scalar on x86-64, Neon on AArch64, Scalar elsewhere
+         Scalar, // Portable 4-lane scalar fallback (no FMA)
+         Avx,    // x86-64 AVX1 4-lane (no FMA)
+         Neon    // AArch64 NEON 4-lane (no FMA)
       };
 
       //! \brief Optional warm-start settings for solve() and solve_tikhonov().

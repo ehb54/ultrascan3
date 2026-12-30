@@ -53,6 +53,7 @@ void WorkerThreadPc::define_work( WorkPacketPc& workin )
    thrn        = workin.thrn;
    taskx       = workin.taskx;
    noisflag    = workin.noisf;
+   nnls_cols   = workin.nnls_cols;
    depth       = workin.depth;
    psv_nnls_a  = workin.psv_nnls_a;
    psv_nnls_b  = workin.psv_nnls_b;
@@ -99,6 +100,7 @@ DbgLv(1) << "PC(WT): get_result IN";
    workout.thrn     = thrn;
    workout.taskx    = taskx;
    workout.noisf    = noisflag;
+   workout.nnls_cols = nnls_cols;
    workout.depth    = depth;
 
    workout.isolutes = solutes_i;
@@ -182,7 +184,7 @@ DbgLv(1) << phdr << "sim,res ptCounts" << sim_vals.sim_data.pointCount()
    {  // Alpha scan task:  apply alpha using saved A,B matrices
       int    nscans       = dsets[ 0 ]->run_data.scanCount();
       int    npoints      = dsets[ 0 ]->run_data.pointCount();
-      int    nisols       = solutes_i.size();
+      int    nisols       = ( nnls_cols >= 0 ) ? nnls_cols : solutes_i.size();
       double variance     = 0.0;
       double xnormsq      = 0.0;
       double alpha        = sim_vals.alpha;
@@ -225,7 +227,15 @@ QString phdr = QString( "wAA:%1:%2:" ).arg(taskx).arg(thrn);
    const double*   b_ptr = nullptr;
    int             kavl  = 0;
 
-   if ( US_Nnls::preserves_inputs() )
+   if ( nisols <= 0 )
+   {
+      mutex.lock();
+      a_ptr = psv_nnls_a->constData();
+      b_ptr = psv_nnls_b->constData();
+      kavl  = psv_nnls_a->size();
+      mutex.unlock();
+   }
+   else if ( US_Nnls::preserves_inputs() )
    { // Stream shared read-only A and B with virtual Tikhonov diagonal alpha * I
       mutex.lock();
       a_ptr = psv_nnls_a->constData();
@@ -318,8 +328,7 @@ DbgLv(1) << phdr << "    ntot ncsols" << ntotal << ncsols
    variance         /= (double)ntotal;
 DbgLv(1) << phdr << " alpha" << alpha << "vari xnsq" << variance << xnormsq;
 int mm = npoints / 2;
-DbgLv(1) << phdr << " mm=" << mm << "a[m] b[m] s[m]"
- << (*psv_nnls_a)[mm] << (*psv_nnls_b)[mm] << simdat[mm]
- << "rss_now" << US_Memory::rss_now();
+DbgLv( 1 ) << phdr << " mm=" << mm << "a[m] b[m] s[m]" << ( kavl > mm ? ( *psv_nnls_a )[mm] : 0.0 ) << ( *psv_nnls_b )[mm]
+           << simdat[mm] << "rss_now" << US_Memory::rss_now();
 }
 

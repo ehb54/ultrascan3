@@ -8,8 +8,9 @@
 //! basic arithmetic of the calculations does not depend on it.
 //! utils/CMakeLists.txt also sets -ffp-contract=off on them; qmake builds
 //! rely on these pragmas alone.  Shown on macOS arm64 (clang), Linux x86_64
-//! (GCC, including -march=native and -flto) and Windows x64 (MSVC); not shown
-//! on GCC on aarch64.  pow, exp, log and
+//! (GCC) and Windows x64 (MSVC); not shown on GCC on aarch64.  With
+//! -march=native and -flto (GCC, x86_64) it was checked on us_nnls.cpp only,
+//! not on the us_calc_*.cpp files.  pow, exp, log and
 //! sqrt come from each platform's math library, so results that use them
 //! can still differ between platforms in the last bits.
 #ifndef US_CALC_FP_H

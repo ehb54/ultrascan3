@@ -40,6 +40,7 @@ SOURCES      += us_mpi_analysis.cpp  \
 
 HEADERS      += us_mpi_analysis.h \
                 us_mpi_jobconfig.h \
+                us_mpi_mc_timing.h \
                 us_mpi_sim_cache.h \
                 us_mpi_memlimit.h
 

@@ -35,7 +35,6 @@ static std::vector<US_Nnls::Simd> available_simd_modes()
 {
    std::vector<US_Nnls::Simd> modes = { US_Nnls::Simd::Scalar };
 #if defined( __x86_64__ ) || defined( _M_X64 )
-   modes.push_back( US_Nnls::Simd::Sse2 );
    {
       SimdGuard g( US_Nnls::Simd::Avx );
       if ( US_Nnls::active_simd() == US_Nnls::Simd::Avx )
@@ -1712,94 +1711,38 @@ TEST( USNnls, SimdModeSwitchRoundTrip )
    EXPECT_NE( US_Nnls::active_simd(), US_Nnls::Simd::Avx );
 
 #if defined( __x86_64__ ) || defined( _M_X64 )
-   US_Nnls::set_simd( US_Nnls::Simd::Sse2 );
-   EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::Sse2 );
-   EXPECT_NE( US_Nnls::active_simd(), US_Nnls::Simd::Avx );
-
    US_Nnls::set_simd( US_Nnls::Simd::Avx );
    const US_Nnls::Simd avx_state = US_Nnls::active_simd();
-   EXPECT_TRUE( avx_state == US_Nnls::Simd::Avx || avx_state == US_Nnls::Simd::Sse2 );
+   EXPECT_TRUE( avx_state == US_Nnls::Simd::Avx || avx_state == US_Nnls::Simd::Scalar );
    EXPECT_EQ( US_Nnls::active_simd(), avx_state );
 
    US_Nnls::set_simd( US_Nnls::Simd::Neon );
    EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::Scalar );
-   EXPECT_NE( US_Nnls::active_simd(), US_Nnls::Simd::Avx );
 
    US_Nnls::set_simd( US_Nnls::Simd::Auto );
-   {
-      const US_Nnls::Simd auto_state = US_Nnls::active_simd();
-      EXPECT_TRUE( auto_state == US_Nnls::Simd::Avx || auto_state == US_Nnls::Simd::Sse2 );
-      EXPECT_NE( auto_state, US_Nnls::Simd::AvxFma );
-      EXPECT_NE( auto_state, US_Nnls::Simd::Avx512 );
-   }
-
-   US_Nnls::set_simd( US_Nnls::Simd::AvxFma );
-   const US_Nnls::Simd fma_state = US_Nnls::active_simd();
-   EXPECT_TRUE( fma_state == US_Nnls::Simd::AvxFma || fma_state == US_Nnls::Simd::Avx || fma_state == US_Nnls::Simd::Sse2 );
-   EXPECT_EQ( US_Nnls::active_simd(), fma_state );
-
-   US_Nnls::set_simd( US_Nnls::Simd::Avx512 );
-   const US_Nnls::Simd avx512_state = US_Nnls::active_simd();
-   EXPECT_TRUE( avx512_state == US_Nnls::Simd::Avx512 || avx512_state == US_Nnls::Simd::AvxFma ||
-                avx512_state == US_Nnls::Simd::Avx || avx512_state == US_Nnls::Simd::Sse2 );
-   EXPECT_EQ( US_Nnls::active_simd(), avx512_state );
-
-   US_Nnls::set_simd( US_Nnls::Simd::NeonFma );
-   EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::Scalar );
-
-   US_Nnls::set_simd( US_Nnls::Simd::AutoFast );
-   EXPECT_EQ( US_Nnls::active_simd(), avx512_state );
+   EXPECT_EQ( US_Nnls::active_simd(), avx_state );
 #elif defined( __aarch64__ ) || defined( _M_ARM64 )
    US_Nnls::set_simd( US_Nnls::Simd::Auto );
    EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::Neon );
-   EXPECT_NE( US_Nnls::active_simd(), US_Nnls::Simd::NeonFma );
 
    US_Nnls::set_simd( US_Nnls::Simd::Neon );
    EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::Neon );
-   EXPECT_NE( US_Nnls::active_simd(), US_Nnls::Simd::Avx );
-
-   US_Nnls::set_simd( US_Nnls::Simd::NeonFma );
-   EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::NeonFma );
-
-   US_Nnls::set_simd( US_Nnls::Simd::AutoFast );
-   EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::NeonFma );
-
-   US_Nnls::set_simd( US_Nnls::Simd::Sse2 );
-   EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::Scalar );
-   EXPECT_NE( US_Nnls::active_simd(), US_Nnls::Simd::Avx );
 
    US_Nnls::set_simd( US_Nnls::Simd::Avx );
    EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::Scalar );
-   EXPECT_NE( US_Nnls::active_simd(), US_Nnls::Simd::Avx );
-
-   US_Nnls::set_simd( US_Nnls::Simd::AvxFma );
-   EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::Scalar );
-
-   US_Nnls::set_simd( US_Nnls::Simd::Avx512 );
+#else
+   US_Nnls::set_simd( US_Nnls::Simd::Auto );
    EXPECT_EQ( US_Nnls::active_simd(), US_Nnls::Simd::Scalar );
 #endif
 }
 
 TEST( USNnls, BitIdenticalAcrossAllSimdPaths )
 {
-   std::vector<US_Nnls::Simd> modes = { US_Nnls::Simd::Scalar };
-#if defined( __x86_64__ ) || defined( _M_X64 )
-   modes.push_back( US_Nnls::Simd::Sse2 );
+   const std::vector<US_Nnls::Simd> modes = available_simd_modes();
+   if ( modes.size() < 2 )
    {
-      SimdGuard g( US_Nnls::Simd::Avx );
-      if ( US_Nnls::active_simd() == US_Nnls::Simd::Avx )
-      {
-         modes.push_back( US_Nnls::Simd::Avx );
-      }
+      GTEST_SKIP() << "No SIMD backend available on this CPU (x86-64 without AVX, or another architecture)";
    }
-#elif defined( __aarch64__ ) || defined( _M_ARM64 )
-   modes.push_back( US_Nnls::Simd::Neon );
-#endif
-#if defined( __x86_64__ ) || defined( _M_X64 ) || defined( __aarch64__ ) || defined( _M_ARM64 )
-   ASSERT_GE( modes.size(), 2u );
-#else
-   GTEST_SKIP() << "No SIMD backend available on this architecture";
-#endif
 
    auto check_double = [&]( const char* label, const std::vector<double>& a, int m, int n, const std::vector<double>& b )
    {
@@ -2488,55 +2431,6 @@ TEST( USNnls, TikhonovWarmStartBitIdenticalAcrossSimd )
    }
 }
 
-namespace
-{
-const char* simd_name( US_Nnls::Simd mode )
-{
-   switch ( mode )
-   {
-      case US_Nnls::Simd::Auto:
-         return "Auto";
-      case US_Nnls::Simd::Scalar:
-         return "Scalar";
-      case US_Nnls::Simd::Sse2:
-         return "Sse2";
-      case US_Nnls::Simd::Avx:
-         return "Avx";
-      case US_Nnls::Simd::Neon:
-         return "Neon";
-      case US_Nnls::Simd::AvxFma:
-         return "AvxFma";
-      case US_Nnls::Simd::Avx512:
-         return "Avx512";
-      case US_Nnls::Simd::NeonFma:
-         return "NeonFma";
-      case US_Nnls::Simd::AutoFast:
-         return "AutoFast";
-   }
-   return "Unknown";
-}
-
-bool is_fast_simd( US_Nnls::Simd mode )
-{
-   return mode == US_Nnls::Simd::AvxFma || mode == US_Nnls::Simd::Avx512 || mode == US_Nnls::Simd::NeonFma;
-}
-
-std::vector<US_Nnls::Simd> available_fast_simd_modes()
-{
-   std::vector<US_Nnls::Simd> modes;
-   for ( US_Nnls::Simd req : { US_Nnls::Simd::AvxFma, US_Nnls::Simd::Avx512, US_Nnls::Simd::NeonFma, US_Nnls::Simd::AutoFast } )
-   {
-      SimdGuard           g( req );
-      const US_Nnls::Simd active = US_Nnls::active_simd();
-      if ( is_fast_simd( active ) && ( req == US_Nnls::Simd::AutoFast || active == req ) )
-      {
-         modes.push_back( req );
-      }
-   }
-   return modes;
-}
-} // namespace
-
 TEST( USNnls, NonFiniteBEarlyExit )
 {
    const int           m   = 40;
@@ -2590,436 +2484,110 @@ TEST( USNnls, NonFiniteBEarlyExit )
    }
 }
 
-TEST( USNnls, OptInFastBackendsCorrectnessAndEdgeCases )
+TEST( USNnls, TikhonovAlphaScanWarmStartMatchesColdAndReducesIters )
 {
-   const std::vector<US_Nnls::Simd> fast_modes = available_fast_simd_modes();
-   if ( fast_modes.empty() )
-   {
-      GTEST_SKIP() << "No opt-in fast SIMD backend available on this CPU";
+   // The sequential PCSA alpha scan:  each alpha is warm-started with the
+   // active columns of the previous one
+   const int                              m_data = 400;
+   const int                              n      = 60;
+   const int                              m      = m_data + n; // Well above the small-m solver, which ignores seeds
+   std::mt19937                           rng( 24680 );
+   std::uniform_real_distribution<double> dist( -1.0, 1.0 );
+   std::uniform_real_distribution<double> pos( 0.5, 2.0 );
+
+   std::vector<double>                    a( static_cast<size_t>( m_data ) * n );
+   for ( auto& v : a )
+   { // Columns with norms comparable to alpha
+      v = 0.02 * dist( rng );
    }
-
-   for ( US_Nnls::Simd req : fast_modes )
+   std::vector<double> b( m_data, 0.0 );
+   for ( int j = 0; j < n; j += 3 )
    {
-      SimdGuard           mode_guard( req );
-      const US_Nnls::Simd active = US_Nnls::active_simd();
-      std::cout << "[USNnls] Testing fast mode request=" << simd_name( req ) << " active=" << simd_name( active ) << std::endl;
-      SCOPED_TRACE( ::testing::Message() << "req=" << simd_name( req ) << " active=" << simd_name( active ) );
-
-      // 1. Odd tails & AVX-512 width boundaries (double & float): KKT, wp, indexp, and agreement with Scalar.
-      for ( auto mn : { std::make_pair( 33, 19 ),
-                        std::make_pair( 39, 21 ),
-                        std::make_pair( 40, 23 ),
-                        std::make_pair( 515, 29 ),
-                        std::make_pair( 4503, 27 ) } )
+      const double coef = pos( rng );
+      for ( int i = 0; i < m_data; i++ )
       {
-         const int           m = mn.first;
-         const int           n = mn.second;
-         std::vector<double> ad, bd;
-         make_sigmoid_removal_problem( m, n, 20261300u + static_cast<uint32_t>( m ), ad, bd );
-
-         std::vector<double> xd( n, 0.0 ), wd( n, 0.0 ), xs( n, 0.0 ), ws( n, 0.0 );
-         std::vector<int>    idxd( n, -1 ), idxs( n, -1 );
-         double              rd = 0.0, rs = 0.0;
-         ASSERT_EQ( US_Nnls::solve( ad.data(), m, m, n, bd.data(), xd.data(), &rd, wd.data(), nullptr, idxd.data() ), 0 );
-         {
-            SimdGuard gs( US_Nnls::Simd::Scalar );
-            ASSERT_EQ( US_Nnls::solve( ad.data(), m, m, n, bd.data(), xs.data(), &rs, ws.data(), nullptr, idxs.data() ), 0 );
-         }
-         check_kkt( ad, m, m, n, bd, xd, rd, 1e-11, 1e-11, 1e-11 );
-         EXPECT_NEAR( rd, rs, 1e-11 * ( 1.0 + rs ) );
-         std::vector<int> sorted_d = idxd, sorted_s = idxs;
-         std::sort( sorted_d.begin(), sorted_d.end() );
-         std::sort( sorted_s.begin(), sorted_s.end() );
-         for ( int j = 0; j < n; j++ )
-         {
-            EXPECT_EQ( sorted_d[j], j );
-            EXPECT_EQ( sorted_s[j], j );
-            EXPECT_NEAR( xd[j], xs[j], 1e-10 * ( 1.0 + xs[j] ) );
-            EXPECT_NEAR( wd[j], ws[j], 1e-10 * ( 1.0 + std::fabs( ws[j] ) ) );
-         }
-
-         // Float A with double QR
-         std::vector<float> af( ad.size() ), bf( bd.size() );
-         for ( size_t i = 0; i < ad.size(); i++ )
-         {
-            af[i] = static_cast<float>( ad[i] );
-         }
-         for ( size_t i = 0; i < bd.size(); i++ )
-         {
-            bf[i] = static_cast<float>( bd[i] );
-         }
-         std::vector<float> xf( n, 0.0f ), wf( n, 0.0f ), xfs( n, 0.0f ), wfs( n, 0.0f );
-         std::vector<int>   idxf( n, -1 );
-         double             rf = 0.0, rfs = 0.0;
-         ASSERT_EQ( US_Nnls::solve( af.data(), m, m, n, bf.data(), xf.data(), &rf, wf.data(), nullptr, idxf.data() ), 0 );
-         {
-            SimdGuard gs( US_Nnls::Simd::Scalar );
-            ASSERT_EQ( US_Nnls::solve( af.data(), m, m, n, bf.data(), xfs.data(), &rfs, wfs.data() ), 0 );
-         }
-         check_kkt( af, m, m, n, bf, xf, rf, 1e-5, 1e-5, 1e-5 );
-         EXPECT_NEAR( rf, rfs, 1e-5 * ( 1.0 + rfs ) );
-         std::vector<int> sorted_f = idxf;
-         std::sort( sorted_f.begin(), sorted_f.end() );
-         for ( int j = 0; j < n; j++ )
-         {
-            EXPECT_EQ( sorted_f[j], j );
-            EXPECT_NEAR( xf[j], xfs[j], 1e-4f * ( 1.0f + xfs[j] ) );
-         }
-      }
-
-      // 2. Slab & column-group crossing (m = 33000 double, m = 17000 float, n = 132).
-      {
-         const int                              n = 132;
-         const int                              m = 33000;
-         std::vector<double>                    a( static_cast<size_t>( m ) * n, 0.0 );
-         std::vector<double>                    b( m, 0.0 );
-         std::mt19937                           gen( 20261310u );
-         std::uniform_real_distribution<double> u( 0.0, 1.0 );
-         for ( int j = 0; j < n; j++ )
-         {
-            const int start = ( j * 240 ) % ( m - 256 );
-            for ( int i = 0; i < 256; i++ )
-            {
-               a[static_cast<size_t>( j ) * m + start + i] = 0.1 + u( gen );
-            }
-         }
-         for ( int j : { 3, 29, 71, 118 } )
-         {
-            a[static_cast<size_t>( j ) * m + 32800 + j] = 0.5;
-            for ( int i = 0; i < m; i++ )
-            {
-               b[i] += 0.5 * a[static_cast<size_t>( j ) * m + i];
-            }
-         }
-         std::vector<double> x( n, 0.0 ), w( n, 0.0 ), xs( n, 0.0 ), ws( n, 0.0 );
-         double              rn = 0.0, rns = 0.0;
-         ASSERT_EQ( US_Nnls::solve( a.data(), m, m, n, b.data(), x.data(), &rn, w.data() ), 0 );
-         {
-            SimdGuard gs( US_Nnls::Simd::Scalar );
-            ASSERT_EQ( US_Nnls::solve( a.data(), m, m, n, b.data(), xs.data(), &rns, ws.data() ), 0 );
-         }
-         EXPECT_NEAR( rn, rns, 1e-11 * ( 1.0 + rns ) );
-         for ( int j = 0; j < n; j++ )
-         {
-            EXPECT_GE( x[j], 0.0 );
-            EXPECT_NEAR( x[j], xs[j], 1e-10 * ( 1.0 + xs[j] ) );
-            EXPECT_NEAR( w[j], ws[j], 1e-10 * ( 1.0 + std::fabs( ws[j] ) ) );
-         }
-      }
-      {
-         const int                             n = 132;
-         const int                             m = 17000;
-         std::vector<float>                    a( static_cast<size_t>( m ) * n, 0.0f );
-         std::vector<float>                    b( m, 0.0f );
-         std::mt19937                          gen( 20261311u );
-         std::uniform_real_distribution<float> u( 0.0f, 1.0f );
-         for ( int j = 0; j < n; j++ )
-         {
-            const int start = ( j * 120 ) % ( m - 256 );
-            for ( int i = 0; i < 256; i++ )
-            {
-               a[static_cast<size_t>( j ) * m + start + i] = 0.1f + u( gen );
-            }
-         }
-         for ( int j : { 3, 29, 71, 118 } )
-         {
-            a[static_cast<size_t>( j ) * m + 16500 + j] = 0.5f;
-            for ( int i = 0; i < m; i++ )
-            {
-               b[i] += 0.5f * a[static_cast<size_t>( j ) * m + i];
-            }
-         }
-         std::vector<float> x( n, 0.0f ), w( n, 0.0f ), xs( n, 0.0f ), ws( n, 0.0f );
-         double             rn = 0.0, rns = 0.0;
-         ASSERT_EQ( US_Nnls::solve( a.data(), m, m, n, b.data(), x.data(), &rn, w.data() ), 0 );
-         {
-            SimdGuard gs( US_Nnls::Simd::Scalar );
-            ASSERT_EQ( US_Nnls::solve( a.data(), m, m, n, b.data(), xs.data(), &rns, ws.data() ), 0 );
-         }
-         EXPECT_NEAR( rn, rns, 1e-5 * ( 1.0 + rns ) );
-         for ( int j = 0; j < n; j++ )
-         {
-            EXPECT_GE( x[j], 0.0f );
-            EXPECT_NEAR( x[j], xs[j], 1e-4f * ( 1.0f + xs[j] ) );
-         }
-      }
-
-      // 3. NaN / +Inf / -Inf in b (lanes 0..7 and tail, with/without wp, plus warm-start) and in A,
-      //    plus subnormal b ~ 2^-1050.
-      {
-         const int                              m    = 45;
-         const int                              n    = 9;
-         const double                           qnan = std::numeric_limits<double>::quiet_NaN();
-         const double                           inf  = std::numeric_limits<double>::infinity();
-         std::mt19937                           gen( 20261312u );
-         std::uniform_real_distribution<double> uni( -1.0, 1.0 );
-         std::vector<double>                    a( static_cast<size_t>( m ) * n );
-         std::vector<double>                    b_base( m );
-         for ( double& v : a )
-         {
-            v = uni( gen );
-         }
-         for ( double& v : b_base )
-         {
-            v = uni( gen );
-         }
-
-         const int        seed[] = { 0, 1, 2 };
-         US_Nnls::Options warm_opts;
-         warm_opts.initial_active = seed;
-         warm_opts.initial_nsetp  = 3;
-
-         for ( int pos : { 0, 1, 2, 3, 4, 5, 6, 7, m - 1 } )
-         {
-            for ( double bad : { qnan, inf, -inf } )
-            {
-               for ( bool use_wp : { false, true } )
-               {
-                  for ( bool use_warm : { false, true } )
-                  {
-                     std::vector<double> b = b_base;
-                     b[pos]                = bad;
-                     std::vector<double> x( n, -1.0 ), w( n, 0.0 );
-                     double              rn = 0.0;
-                     ASSERT_EQ( US_Nnls::solve( a.data(),
-                                                m,
-                                                m,
-                                                n,
-                                                b.data(),
-                                                x.data(),
-                                                &rn,
-                                                use_wp ? w.data() : nullptr,
-                                                nullptr,
-                                                nullptr,
-                                                0,
-                                                nullptr,
-                                                use_warm ? warm_opts : US_Nnls::Options{} ),
-                                0 );
-                     EXPECT_EQ( US_Nnls::last_outer_iters(), 1 );
-                     for ( int j = 0; j < n; j++ )
-                     {
-                        EXPECT_EQ( x[j], 0.0 );
-                     }
-                     if ( std::isnan( bad ) )
-                     {
-                        EXPECT_TRUE( std::isnan( rn ) );
-                        if ( use_wp )
-                        {
-                           EXPECT_TRUE( std::isnan( w[0] ) );
-                        }
-                     }
-                     else
-                     {
-                        EXPECT_FALSE( std::isfinite( rn ) );
-                     }
-                  }
-               }
-            }
-         }
-
-         // Non-finite column in A must not break solving finite columns.
-         for ( double bad : { qnan, inf, -inf } )
-         {
-            std::vector<double> ab = a;
-            ab[5]                  = bad;
-            std::vector<double> x( n, -1.0 );
-            double              rn = 0.0;
-            ASSERT_EQ( US_Nnls::solve( ab.data(), m, m, n, b_base.data(), x.data(), &rn ), 0 );
-            EXPECT_EQ( x[0], 0.0 );
-            EXPECT_TRUE( std::isfinite( rn ) );
-         }
-
-         // Subnormal b ~ 2^-1050.
-         std::vector<double> b_sub( m );
-         for ( int i = 0; i < m; i++ )
-         {
-            b_sub[i] = std::ldexp( b_base[i], -1050 );
-         }
-         std::vector<double> x_sub( n, 0.0 ), w_sub( n, 0.0 ), x_sub_s( n, 0.0 ), w_sub_s( n, 0.0 );
-         double              r_sub = 0.0, r_sub_s = 0.0;
-         ASSERT_EQ( US_Nnls::solve( a.data(), m, m, n, b_sub.data(), x_sub.data(), &r_sub, w_sub.data() ), 0 );
-         {
-            SimdGuard gs( US_Nnls::Simd::Scalar );
-            ASSERT_EQ( US_Nnls::solve( a.data(), m, m, n, b_sub.data(), x_sub_s.data(), &r_sub_s, w_sub_s.data() ), 0 );
-         }
-         EXPECT_TRUE( std::isfinite( r_sub ) );
-         EXPECT_GT( r_sub, 0.0 );
-         EXPECT_NEAR( r_sub, r_sub_s, 1e-6 * r_sub_s );
-      }
-
-      // 4. solve_tikhonov (with and without warm-start) vs explicit augmented solve + KKT.
-      {
-         const int                              m_data = 160;
-         const int                              n      = 32;
-         const int                              m_tot  = m_data + n;
-         const double                           alpha  = 0.25;
-         std::mt19937                           gen( 20261313u );
-         std::uniform_real_distribution<double> u( 0.0, 1.0 );
-         std::vector<double>                    a_data( static_cast<size_t>( m_data ) * n );
-         std::vector<double>                    a_pad( static_cast<size_t>( m_tot ) * n, 0.0 );
-         std::vector<double>                    b_data( m_data, 0.0 );
-         std::vector<double>                    b_pad( m_tot, 0.0 );
-         for ( int j = 0; j < n; j++ )
-         {
-            for ( int i = 0; i < m_data; i++ )
-            {
-               const double val                              = u( gen );
-               a_data[static_cast<size_t>( j ) * m_data + i] = val;
-               a_pad[static_cast<size_t>( j ) * m_tot + i]   = val;
-            }
-            a_pad[static_cast<size_t>( j ) * m_tot + m_data + j] = alpha;
-         }
-         for ( int j : { 2, 9, 17, 25 } )
-         {
-            for ( int i = 0; i < m_data; i++ )
-            {
-               b_data[i] += 0.5 * a_data[static_cast<size_t>( j ) * m_data + i];
-            }
-         }
-         std::copy( b_data.begin(), b_data.end(), b_pad.begin() );
-
-         std::vector<double> x_aug( n, 0.0 ), w_aug( n, 0.0 );
-         double              r_aug = 0.0;
-         ASSERT_EQ( US_Nnls::solve( a_pad.data(), m_tot, m_tot, n, b_pad.data(), x_aug.data(), &r_aug, w_aug.data() ), 0 );
-
-         const int        seed[] = { 2, 9, 17 };
-         US_Nnls::Options warm_opts;
-         warm_opts.initial_active = seed;
-         warm_opts.initial_nsetp  = 3;
-
-         for ( bool use_warm : { false, true } )
-         {
-            std::vector<double> x_tik( n, 0.0 ), w_tik( n, 0.0 );
-            double              r_tik = 0.0;
-            ASSERT_EQ( US_Nnls::solve_tikhonov( a_data.data(),
-                                                m_data,
-                                                m_data,
-                                                n,
-                                                b_data.data(),
-                                                x_tik.data(),
-                                                alpha,
-                                                &r_tik,
-                                                w_tik.data(),
-                                                nullptr,
-                                                0,
-                                                nullptr,
-                                                use_warm ? warm_opts : US_Nnls::Options{} ),
-                       0 );
-            check_kkt( a_pad, m_tot, m_tot, n, b_pad, x_tik, r_tik, 1e-11, 1e-11, 1e-11 );
-            EXPECT_NEAR( r_tik, r_aug, 1e-11 * ( 1.0 + r_aug ) );
-            for ( int j = 0; j < n; j++ )
-            {
-               EXPECT_NEAR( x_tik[j], x_aug[j], 1e-10 * ( 1.0 + x_aug[j] ) );
-               EXPECT_NEAR( w_tik[j], w_aug[j], 1e-10 * ( 1.0 + std::fabs( w_aug[j] ) ) );
-            }
-         }
-      }
-
-      // 5. Warm-start options (exact, partial, duplicate/out-of-range indices).
-      {
-         const int                              m = 120;
-         const int                              n = 30;
-         std::mt19937                           gen( 20261314u );
-         std::uniform_real_distribution<double> dist( -1.0, 1.0 );
-         std::uniform_real_distribution<double> pos( 0.2, 2.0 );
-         std::vector<double>                    a( static_cast<size_t>( m ) * n );
-         for ( double& v : a )
-         {
-            v = dist( gen );
-         }
-         std::copy_n( a.data() + static_cast<size_t>( 2 ) * m, m, a.data() + static_cast<size_t>( 5 ) * m );
-         std::vector<double> b( m, 0.0 );
-         for ( int j : { 2, 7, 11, 14, 19, 25 } )
-         {
-            const double c = pos( gen );
-            for ( int i = 0; i < m; i++ )
-            {
-               b[i] += c * a[static_cast<size_t>( j ) * m + i];
-            }
-         }
-         std::vector<double> x_cold( n, 0.0 ), w_cold( n, 0.0 );
-         double              r_cold = 0.0;
-         ASSERT_EQ( US_Nnls::solve( a.data(), m, m, n, b.data(), x_cold.data(), &r_cold, w_cold.data() ), 0 );
-         std::vector<int> exact_seed;
-         for ( int j = 0; j < n; j++ )
-         {
-            if ( x_cold[j] > 0.0 )
-            {
-               exact_seed.push_back( j );
-            }
-         }
-         ASSERT_GE( exact_seed.size(), 2u );
-         std::vector<int> partial_seed( exact_seed.begin(), exact_seed.begin() + exact_seed.size() / 2 );
-         std::vector<int> bad_seed = { -5, n + 10, 2, 2, 5, 0, 29 };
-         bad_seed.insert( bad_seed.end(), exact_seed.begin(), exact_seed.end() );
-
-         for ( const std::vector<int>& seed : { exact_seed, partial_seed, bad_seed } )
-         {
-            US_Nnls::Options opts;
-            opts.initial_active = seed.data();
-            opts.initial_nsetp  = static_cast<int>( seed.size() );
-            std::vector<double> x_w( n, 0.0 ), w_w( n, 0.0 );
-            double              r_w = 0.0;
-            ASSERT_EQ(
-               US_Nnls::solve( a.data(), m, m, n, b.data(), x_w.data(), &r_w, w_w.data(), nullptr, nullptr, 0, nullptr, opts ), 0 );
-            check_kkt( a, m, m, n, b, x_w, r_w, 1e-11, 1e-11, 1e-11 );
-            EXPECT_NEAR( r_w, r_cold, 1e-11 * ( 1.0 + r_cold ) );
-            for ( int j = 0; j < n; j++ )
-            {
-               EXPECT_NEAR( x_w[j], x_cold[j], 1e-10 * ( 1.0 + x_cold[j] ) );
-            }
-         }
-      }
-
-      // 6. Interior & multi-removal Givens rotations (rot_cols_dd): KKT + wp + indexp.
-      {
-         std::vector<double> a_tie, b_tie;
-         make_exact_tie_multiremoval_problem( 520, 8, 18.0, 1.0, 2.0, a_tie, b_tie );
-         std::vector<double> x_tie( 9, 0.0 ), w_tie( 9, 0.0 );
-         std::vector<int>    idx_tie( 9, -1 );
-         double              r_tie = 0.0;
-         ASSERT_EQ(
-            US_Nnls::solve( a_tie.data(), 520, 520, 9, b_tie.data(), x_tie.data(), &r_tie, w_tie.data(), nullptr, idx_tie.data() ),
-            0 );
-         for ( int j = 0; j < 8; j++ )
-         {
-            EXPECT_EQ( x_tie[j], 0.0 );
-         }
-         EXPECT_NEAR( x_tie[8], 10.0 / 9.0, 1e-12 );
-         check_kkt( a_tie, 520, 520, 9, b_tie, x_tie, r_tie, 1e-11, 1e-11, 1e-11 );
-         std::sort( idx_tie.begin(), idx_tie.end() );
-         for ( int j = 0; j < 9; j++ )
-         {
-            EXPECT_EQ( idx_tie[j], j );
-         }
-
-         const int           mi = 41;
-         const int           ni = 5;
-         std::vector<double> ai( static_cast<size_t>( mi ) * ni, 0.0 );
-         std::vector<double> bi( mi, 0.0 );
-         ai[0 * mi + 0] = 10.0;
-         ai[1 * mi + 1] = 9.0;
-         ai[2 * mi + 2] = 8.0;
-         ai[3 * mi + 0] = 1.0;
-         ai[3 * mi + 3] = 1.0;
-         bi[0]          = 1.0;
-         bi[1]          = 1.0;
-         bi[2]          = 1.0;
-         bi[3]          = 2.0;
-         std::vector<double> xi( ni, 0.0 ), wi( ni, 0.0 );
-         std::vector<int>    idxi( ni, -1 );
-         double              ri = 0.0;
-         ASSERT_EQ( US_Nnls::solve( ai.data(), mi, mi, ni, bi.data(), xi.data(), &ri, wi.data(), nullptr, idxi.data() ), 0 );
-         EXPECT_EQ( xi[0], 0.0 );
-         EXPECT_GT( xi[1], 0.0 );
-         EXPECT_GT( xi[2], 0.0 );
-         EXPECT_NEAR( xi[3], 1.5, 1e-12 );
-         check_kkt( ai, mi, mi, ni, bi, xi, ri, 1e-11, 1e-11, 1e-11 );
-         std::sort( idxi.begin(), idxi.end() );
-         for ( int j = 0; j < ni; j++ )
-         {
-            EXPECT_EQ( idxi[j], j );
-         }
+         b[i] += coef * a[static_cast<size_t>( j ) * m_data + i];
       }
    }
+   for ( auto& v : b )
+   {
+      v += 0.02 * dist( rng );
+   }
+   const std::vector<double> a_orig = a;
+   const std::vector<double> b_orig = b;
+
+   std::vector<int>          seed;
+   int                       cold_total = 0;
+   int                       warm_total = 0;
+   int                       nsteps     = 0;
+   int                       nchanges   = 0;
+
+   for ( int step = 5; step <= 25; step++ )
+   {
+      const double alpha = 0.01 * step;
+      SCOPED_TRACE( ::testing::Message() << "alpha=" << alpha );
+
+      std::vector<double> x_cold( n, 0.0 );
+      double              r_cold = 0.0;
+      ASSERT_EQ( US_Nnls::solve_tikhonov( a.data(), m_data, m_data, n, b.data(), x_cold.data(), alpha, &r_cold ), 0 );
+      const int        cold_iters = US_Nnls::last_outer_iters();
+
+      US_Nnls::Options opts;
+      opts.initial_active = seed.empty() ? nullptr : seed.data();
+      opts.initial_nsetp  = static_cast<int>( seed.size() );
+      std::vector<double> x_warm( n, 0.0 );
+      double              r_warm = 0.0;
+      ASSERT_EQ( US_Nnls::solve_tikhonov(
+                    a.data(), m_data, m_data, n, b.data(), x_warm.data(), alpha, &r_warm, nullptr, nullptr, 0, nullptr, opts ),
+                 0 );
+      const int warm_iters = US_Nnls::last_outer_iters();
+
+      EXPECT_NEAR( r_warm, r_cold, 1e-11 * ( 1.0 + r_cold ) );
+      for ( int j = 0; j < n; j++ )
+      {
+         EXPECT_NEAR( x_warm[j], x_cold[j], 1e-11 * ( 1.0 + x_cold[j] ) ) << "col " << j;
+      }
+
+      // KKT of the explicit problem with the alpha * I rows
+      std::vector<double> ap( static_cast<size_t>( m ) * n, 0.0 );
+      std::vector<double> bp( m, 0.0 );
+      for ( int j = 0; j < n; j++ )
+      {
+         std::copy_n( a.data() + static_cast<size_t>( j ) * m_data, m_data, ap.data() + static_cast<size_t>( j ) * m );
+         ap[static_cast<size_t>( j ) * m + m_data + j] = alpha;
+      }
+      std::copy( b.begin(), b.end(), bp.begin() );
+      check_kkt( ap, m, m, n, bp, x_warm, r_warm, 1e-10, 1e-10, 1e-10 );
+
+      if ( !seed.empty() )
+      { // The first step has no seed
+         cold_total += cold_iters;
+         warm_total += warm_iters;
+         nsteps++;
+      }
+
+      const std::vector<int> prev = seed;
+      seed.clear();
+      for ( int j = 0; j < n; j++ )
+      {
+         if ( x_warm[j] > 0.0 )
+         {
+            seed.push_back( j );
+         }
+      }
+      ASSERT_GE( static_cast<int>( seed.size() ), 10 );
+      if ( !prev.empty() && seed != prev )
+      { // This step was warm-started with a seed that was not optimal
+         nchanges++;
+      }
+   }
+
+   EXPECT_EQ( nsteps, 20 );
+   EXPECT_GT( nchanges, 0 );
+   EXPECT_GT( cold_total, 4 * warm_total ) << "cold_total=" << cold_total << " warm_total=" << warm_total;
+   EXPECT_EQ( a, a_orig );
+   EXPECT_EQ( b, b_orig );
+   RecordProperty( "active_set_changes", nchanges );
+   RecordProperty( "cold_total_iters", cold_total );
+   RecordProperty( "warm_total_iters", warm_total );
 }

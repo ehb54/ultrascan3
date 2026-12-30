@@ -123,8 +123,8 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     //!                  turn), if noisflag has 2
     //! \param abort_flag Optional pointer to a flag that stops the NNLS
     //!                  solve (return code 3) when it becomes true
-    //! \param initial_active Optional warm-start active column indices in [0, nsolutes)
-    //! \param out_active     Optional output vector filled with active column indices (x > 0)
+    //! \param out_active Optional output vector filled with the active column
+    //!                  indices (x > 0, ascending);  empty if the solve failed
     //! \returns         Return code of US_Nnls::solve
     static int              nnls_noise( int                      noisflag,
                                         const QVector<int>&      nscans,
@@ -136,9 +136,8 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
                                         QVector<double>&         nnls_x,
                                         QVector<double>&         tinvec,
                                         QVector<double>&         rinvec,
-                                        const std::atomic<bool>* abort_flag     = nullptr,
-                                        const QVector<int>*      initial_active = nullptr,
-                                        QVector<int>*            out_active     = nullptr );
+                                        const std::atomic<bool>* abort_flag = nullptr,
+                                        QVector<int>*            out_active = nullptr );
 
     //! \brief nnls_noise with A, B and the concentrations in float precision
     //!        (the float NNLS of US_Nnls;  see SimFloatNNLS).  The noise
@@ -154,9 +153,8 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
                                         QVector<float>&          nnls_x,
                                         QVector<double>&         tinvec,
                                         QVector<double>&         rinvec,
-                                        const std::atomic<bool>* abort_flag     = nullptr,
-                                        const QVector<int>*      initial_active = nullptr,
-                                        QVector<int>*            out_active     = nullptr );
+                                        const std::atomic<bool>* abort_flag = nullptr,
+                                        QVector<int>*            out_active = nullptr );
 
     //! \brief Flag from debug text "SimFloatNNLS=on":  calc_residuals builds
     //!        A and B and solves the NNLS in float precision (half the memory
@@ -246,16 +244,19 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     //!        each data set, to NaN
     bool        solve_failed( void ) const;
 
-    //! \brief Set initial active column indices to warm-start NNLS.
-    void        set_initial_active( const QVector<int>& active )
-    {
-       initial_active_ = active;
-    }
-
-    //! \brief Active column indices (x > 0) produced by the most recent NNLS solve.
+    //! \brief Active column indices (x > 0, ascending) produced by the NNLS of
+    //!        the most recent calc_residuals.  The indices count the columns of
+    //!        the A matrix:  the solutes left after the column cutoffs.
     const QVector<int>& last_active() const
     {
        return last_active_;
+    }
+
+    //! \brief Number of fitted NNLS matrix columns (after any cutoffs) from
+    //!        the most recent calc_residuals() call.
+    int last_nsolutes() const
+    {
+       return last_nsolutes_;
     }
 
     //! \brief Reuse simulations from a cache, and store new ones in it
@@ -300,8 +301,8 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     US_SimCache*       simcache; // Simulation cache (or 0)
     bool                    simfloat; // Flag to round simulations to float precision
     bool                    nnlsfloat; // Flag to solve the NNLS in float precision
-    QVector<int>            initial_active_; // Optional warm-start active column indices
-    QVector<int>            last_active_;    // Active column indices from last NNLS solve
+    QVector<int>            last_active_;       // Active column indices from last NNLS solve
+    int                     last_nsolutes_ = 0; // Fitted column count from last calc_residuals()
 
     // calc_residuals with A, B and the concentrations of type T (double, or
     //  float for nnlsfloat)

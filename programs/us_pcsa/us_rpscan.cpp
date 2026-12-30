@@ -246,8 +246,7 @@ DbgLv(1) << "ASC:  nalpha" << nalpha << kalpha << "nthr" << nthr;
       sv_nnls_b.clear();
       int    nscans      = dsets[ 0 ]->run_data.scanCount();
       int    npoints     = dsets[ 0 ]->run_data.pointCount();
-      int          nisols      = mrec.isolutes.size();
-      QVector<int> active_seed;
+      int    nisols      = mrec.isolutes.size();
       le_stattext->setText( tr( "Beginning Single-Thread Alpha Scan ..." ) );
 
       for ( int ja = 0; ja < nalpha; ja++ )
@@ -269,12 +268,13 @@ DbgLv(1) << "ASC:  nalpha" << nalpha << kalpha << "nthr" << nthr;
 
             v_vari             = sim_vals.variance;
             v_xnsq             = sim_vals.xnormsq;
-            active_seed        = solvesim->last_active();
+            nisols             = solvesim->last_nsolutes();
          }
 
          else
-         { // After 1st, regularize by modifying A matrix diagonal, then NNLS (warm-started)
-            apply_alpha( calpha, &sv_nnls_a, &sv_nnls_b, nscans, npoints, nisols, v_vari, v_xnsq, &active_seed );
+         {  // After 1st, regularize by modifying A matrix diagonal, then NNLS
+            apply_alpha( calpha, &sv_nnls_a, &sv_nnls_b,
+                         nscans, npoints, nisols, v_vari, v_xnsq );
          }
 
          varias[ ja ]       = v_vari;
@@ -317,6 +317,7 @@ DbgLv(1) << "a v x" << calpha << v_vari << v_xnsq;
 
       solvesim->calc_residuals( 0, 1, sim_vals, true, &sv_nnls_a, &sv_nnls_b );
 
+      const int nnls_cols = solvesim->last_nsolutes();
       v_vari        = sim_vals.variance;
       v_xnsq        = sim_vals.xnormsq;
 qDebug() << "A0: alpha" << calpha << "vari xnsq" << v_vari << v_xnsq
@@ -353,6 +354,7 @@ qDebug() << "A0: alpha" << calpha << "vari xnsq" << v_vari << v_xnsq
          wtask.depth          = 1;
          wtask.state          = 0;
          wtask.noisf          = sim_vals.noisflag;
+         wtask.nnls_cols      = nnls_cols;
          wtask.psv_nnls_a     = &sv_nnls_a;
          wtask.psv_nnls_b     = &sv_nnls_b;
          wtask.csolutes.clear();
@@ -705,15 +707,9 @@ DbgLv(1) << "SCPJ:     new subm   tsk started" << nasubm;
    qApp->processEvents();
 }
 
-void US_RpScan::apply_alpha( const double     alpha,
-                             QVector<double>* psv_nnls_a,
-                             QVector<double>* psv_nnls_b,
-                             const int        nscans,
-                             const int        npoints,
-                             const int        nisols,
-                             double&          variance,
-                             double&          xnormsq,
-                             QVector<int>*    active_seed )
+void US_RpScan::apply_alpha( const double alpha, QVector< double >* psv_nnls_a,
+      QVector< double >* psv_nnls_b, const int nscans, const int npoints,
+      const int nisols, double& variance, double& xnormsq )
 {
    int ntotal = nscans * npoints;
    int narows = ntotal + nisols;
@@ -726,65 +722,27 @@ void US_RpScan::apply_alpha( const double     alpha,
    simdat.fill( 0.0, ntotal );
    qDebug() << "AA: ns np ni na" << nscans << npoints << nisols << narows;
 
-   // Compute the X vector using NNLS (warm-started from previous alpha when provided)
-   US_Nnls::Options opts;
-   if ( active_seed != nullptr && !active_seed->isEmpty() )
+   // Compute the X vector using NNLS
+   if ( nisols > 0 )
    {
-      opts.initial_active = active_seed->constData();
-      opts.initial_nsetp  = active_seed->size();
-   }
-   if ( US_Nnls::preserves_inputs() )
-   { // Stream A and B read-only with virtual Tikhonov rows alpha * I
-      US_Nnls::solve_tikhonov( psv_nnls_a->constData(),
-                               narows,
-                               ntotal,
-                               nisols,
-                               psv_nnls_b->constData(),
-                               nnls_x.data(),
-                               alpha,
-                               nullptr,
-                               nullptr,
-                               nullptr,
-                               0,
-                               nullptr,
-                               opts );
-   }
-   else
-   { // External _BF_NNLS_ may mutate A and B: use local copies
-      int             dx     = ntotal;
-      int             dinc   = ntotal + nisols + 1;
-      QVector<double> nnls_a = *psv_nnls_a;
-      QVector<double> nnls_b = *psv_nnls_b;
-
-      for ( int cc = 0; cc < nisols; cc++ )
-      {
-         nnls_a[dx] = alpha;
-         dx += dinc;
+      if ( US_Nnls::preserves_inputs() )
+      { // Stream A and B read-only with virtual Tikhonov rows alpha * I
+         US_Nnls::solve_tikhonov( psv_nnls_a->constData(), narows, ntotal, nisols, psv_nnls_b->constData(), nnls_x.data(), alpha );
       }
+      else
+      { // External _BF_NNLS_ may mutate A and B: use local copies
+         int             dx     = ntotal;
+         int             dinc   = ntotal + nisols + 1;
+         QVector<double> nnls_a = *psv_nnls_a;
+         QVector<double> nnls_b = *psv_nnls_b;
 
-      US_Nnls::solve( nnls_a.data(),
-                      narows,
-                      narows,
-                      nisols,
-                      nnls_b.data(),
-                      nnls_x.data(),
-                      nullptr,
-                      nullptr,
-                      nullptr,
-                      nullptr,
-                      0,
-                      nullptr,
-                      opts );
-   }
-   if ( active_seed != nullptr )
-   {
-      active_seed->clear();
-      for ( int cc = 0; cc < nisols; cc++ )
-      {
-         if ( nnls_x[cc] > 0.0 )
+         for ( int cc = 0; cc < nisols; cc++ )
          {
-            active_seed->append( cc );
+            nnls_a[dx] = alpha;
+            dx += dinc;
          }
+
+         US_Nnls::solve( nnls_a.data(), narows, narows, nisols, nnls_b.data(), nnls_x.data() );
       }
    }
 

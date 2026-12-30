@@ -88,9 +88,8 @@ static libnnls libnnls0;
 // Lazy-QR Lawson & Hanson NNLS with a Householder solver for
 // m <= 32, explicit chunked active Q_P R_P via twice-is-enough Classical
 // Gram-Schmidt (CGS2/DGKS) for m > 32, read-only A and B, full double working
-// precision for both double and float A, strict cross-ISA bit-identical 4-lane
-// AVX/SSE2/NEON kernels by default (no FMA), and opt-in AVX+FMA, AVX-512, and
-// NEON+FMA backends.
+// precision for both double and float A, and strict cross-ISA bit-identical
+// 4-lane AVX (x86-64), NEON (AArch64) and scalar kernels (no FMA).
 
 #if defined( _MSC_VER )
 #define US_NNLS_RESTRICT __restrict
@@ -100,64 +99,29 @@ static libnnls libnnls0;
 #define US_NNLS_RESTRICT
 #endif
 
-// Do NOT use target("avx,no-fma") or target("sse2,no-avx"): GCC rejects
-// target("avx,no-fma") under -march=native/LTO, and GCC 15 at -O0 (as well as
-// GCC 13+/14+ under -march=x86-64-v3/-march=native) rejects target("sse2,no-avx")
-// when inlining always_inline _mm_setzero_pd() into a caller with explicit no-avx.
-// SSE2 is already the architectural baseline on x86-64.
+// Do NOT use target("avx,no-fma"): GCC rejects it under -march=native/LTO.
 // Disable floating-point contraction explicitly with optimize("fp-contract=off")
-// on ALL GCC backend attributes (explicit FMA intrinsics are unaffected, while
-// scalar tails stay consistent and IPA inlining never sees mismatched options).
-// Prevent MSVC from hoisting AVX/AVX-512 code out of non-AVX callers with noinline.
+// on ALL GCC backend attributes, so IPA inlining never sees mismatched options.
+// Prevent MSVC from hoisting AVX code out of non-AVX callers with noinline.
 #if defined( US_NNLS_X64 ) && defined( __GNUC__ ) && !defined( __clang__ )
 #define US_NNLS_AVX __attribute__( ( target( "avx" ), optimize( "fp-contract=off" ) ) )
 #define US_NNLS_AVX_INLINE __attribute__( ( target( "avx" ), optimize( "fp-contract=off" ) ) ) inline
-#define US_NNLS_AVX_FMA __attribute__( ( target( "avx,fma" ), optimize( "fp-contract=off" ) ) )
-#define US_NNLS_AVX_FMA_INLINE __attribute__( ( target( "avx,fma" ), optimize( "fp-contract=off" ) ) ) inline
-#define US_NNLS_AVX512 __attribute__( ( target( "avx512f,avx512dq,fma" ), optimize( "fp-contract=off" ) ) )
-#define US_NNLS_AVX512_INLINE __attribute__( ( target( "avx512f,avx512dq,fma" ), optimize( "fp-contract=off" ) ) ) inline
-#define US_NNLS_SSE2 __attribute__( ( optimize( "fp-contract=off" ) ) )
-#define US_NNLS_SSE2_INLINE __attribute__( ( optimize( "fp-contract=off" ) ) ) inline
 #define US_NNLS_PLAIN __attribute__( ( optimize( "fp-contract=off" ) ) )
 #elif defined( US_NNLS_X64 ) && defined( __clang__ )
 #define US_NNLS_AVX __attribute__( ( target( "avx" ) ) )
 #define US_NNLS_AVX_INLINE __attribute__( ( target( "avx" ) ) ) inline
-#define US_NNLS_AVX_FMA __attribute__( ( target( "avx,fma" ) ) )
-#define US_NNLS_AVX_FMA_INLINE __attribute__( ( target( "avx,fma" ) ) ) inline
-#define US_NNLS_AVX512 __attribute__( ( target( "avx512f,avx512dq,fma" ) ) )
-#define US_NNLS_AVX512_INLINE __attribute__( ( target( "avx512f,avx512dq,fma" ) ) ) inline
-#define US_NNLS_SSE2
-#define US_NNLS_SSE2_INLINE inline
 #define US_NNLS_PLAIN
 #elif defined( US_NNLS_X64 ) && defined( _MSC_VER )
 #define US_NNLS_AVX __declspec( noinline )
 #define US_NNLS_AVX_INLINE inline
-#define US_NNLS_AVX_FMA __declspec( noinline )
-#define US_NNLS_AVX_FMA_INLINE inline
-#define US_NNLS_AVX512 __declspec( noinline )
-#define US_NNLS_AVX512_INLINE inline
-#define US_NNLS_SSE2 __declspec( noinline )
-#define US_NNLS_SSE2_INLINE inline
 #define US_NNLS_PLAIN
 #elif defined( __GNUC__ ) && !defined( __clang__ )
 #define US_NNLS_AVX
 #define US_NNLS_AVX_INLINE inline
-#define US_NNLS_AVX_FMA
-#define US_NNLS_AVX_FMA_INLINE inline
-#define US_NNLS_AVX512
-#define US_NNLS_AVX512_INLINE inline
-#define US_NNLS_SSE2
-#define US_NNLS_SSE2_INLINE inline
 #define US_NNLS_PLAIN __attribute__( ( optimize( "fp-contract=off" ) ) )
 #else
 #define US_NNLS_AVX
 #define US_NNLS_AVX_INLINE inline
-#define US_NNLS_AVX_FMA
-#define US_NNLS_AVX_FMA_INLINE inline
-#define US_NNLS_AVX512
-#define US_NNLS_AVX512_INLINE inline
-#define US_NNLS_SSE2
-#define US_NNLS_SSE2_INLINE inline
 #define US_NNLS_PLAIN
 #endif
 
@@ -227,9 +191,7 @@ thread_local int           nnls_outer_iters_last = 0;
 #ifdef US_NNLS_X64
 struct NnlsCpuFeatures
 {
-      bool avx    = false;
-      bool avxfma = false;
-      bool avx512 = false;
+      bool avx = false;
 };
 
 NnlsCpuFeatures nnls_detect_cpu()
@@ -238,36 +200,22 @@ NnlsCpuFeatures nnls_detect_cpu()
 #if defined( _MSC_VER )
    int info[4] = { 0, 0, 0, 0 };
    __cpuid( info, 0 );
-   const int max_leaf = info[0];
-   if ( max_leaf < 1 )
+   if ( info[0] < 1 )
    {
       return f;
    }
    __cpuid( info, 1 );
    const bool osxsave = ( info[2] & ( 1 << 27 ) ) != 0; // ECX[27]
    const bool avx_bit = ( info[2] & ( 1 << 28 ) ) != 0; // ECX[28]
-   const bool fma_bit = ( info[2] & ( 1 << 12 ) ) != 0; // ECX[12]
    if ( !osxsave )
    {
       return f;
    }
-   const unsigned long long xcr0   = _xgetbv( 0 );
-   const bool               ymm_os = ( xcr0 & 0x06 ) == 0x06;
-   const bool               zmm_os = ( xcr0 & 0xE6 ) == 0xE6;
-   f.avx                           = ymm_os && avx_bit;
-   f.avxfma                        = f.avx && fma_bit;
-   if ( max_leaf >= 7 )
-   {
-      __cpuidex( info, 7, 0 );
-      const bool avx512f_bit  = ( info[1] & ( 1 << 16 ) ) != 0; // EBX[16]
-      const bool avx512dq_bit = ( info[1] & ( 1 << 17 ) ) != 0; // EBX[17]
-      f.avx512                = f.avxfma && zmm_os && avx512f_bit && avx512dq_bit;
-   }
+   const bool ymm_os = ( _xgetbv( 0 ) & 0x06 ) == 0x06;
+   f.avx             = ymm_os && avx_bit;
 #else
    __builtin_cpu_init();
-   f.avx    = __builtin_cpu_supports( "avx" );
-   f.avxfma = f.avx && __builtin_cpu_supports( "fma" );
-   f.avx512 = f.avxfma && __builtin_cpu_supports( "avx512f" ) && __builtin_cpu_supports( "avx512dq" );
+   f.avx = __builtin_cpu_supports( "avx" );
 #endif
    return f;
 }
@@ -386,308 +334,97 @@ US_NNLS_PLAIN double nnls_scaled_norm( const double* v, int m )
 // ============================================================================
 
 #ifdef US_NNLS_X64
-// Shared AVX/AVX+FMA helper definitions instantiated with each backend's own
-// target attribute so no cross-target inheritance or inlining mismatch occurs.
-#define US_NNLS_DEFINE_AVX_COMMON( ATTR )                                                                                          \
-   static constexpr int lanes = 4;                                                                                                 \
-   using vec                  = __m256d;                                                                                           \
-   using nan_state            = int;                                                                                               \
-                                                                                                                                   \
-   ATTR static vec zero()                                                                                                          \
-   {                                                                                                                               \
-      return _mm256_setzero_pd();                                                                                                  \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static vec set1( double x )                                                                                                \
-   {                                                                                                                               \
-      return _mm256_set1_pd( x );                                                                                                  \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static vec load( const double* p )                                                                                         \
-   {                                                                                                                               \
-      return _mm256_loadu_pd( p );                                                                                                 \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static vec load( const float* p )                                                                                          \
-   {                                                                                                                               \
-      return _mm256_cvtps_pd( _mm_loadu_ps( p ) );                                                                                 \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static void store( double* p, vec v )                                                                                      \
-   {                                                                                                                               \
-      _mm256_storeu_pd( p, v );                                                                                                    \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static vec add( vec a, vec b )                                                                                             \
-   {                                                                                                                               \
-      return _mm256_add_pd( a, b );                                                                                                \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static vec mul( vec a, vec b )                                                                                             \
-   {                                                                                                                               \
-      return _mm256_mul_pd( a, b );                                                                                                \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static nan_state nan_init()                                                                                                \
-   {                                                                                                                               \
-      return 0;                                                                                                                    \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static bool has_nan( nan_state nan_m )                                                                                     \
-   {                                                                                                                               \
-      return nan_m != 0;                                                                                                           \
-   }                                                                                                                               \
-                                                                                                                                   \
-   /* Exact in-register reduction (s[0] + s[1]) + (s[2] + s[3]) with zero */                                                       \
-   /* stack traffic, so _mm256_zeroupper() is never between a store and load. */                                                   \
-   ATTR static double hsum( vec s )                                                                                                \
-   {                                                                                                                               \
-      const __m128d lo  = _mm256_castpd256_pd128( s );                                                                             \
-      const __m128d hi  = _mm256_extractf128_pd( s, 1 );                                                                           \
-      const __m128d p01 = _mm_add_sd( lo, _mm_unpackhi_pd( lo, lo ) );                                                             \
-      const __m128d p23 = _mm_add_sd( hi, _mm_unpackhi_pd( hi, hi ) );                                                             \
-      return _mm_cvtsd_f64( _mm_add_sd( p01, p23 ) );                                                                              \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static vec abs_nan_max( vec v, vec mxv, nan_state& nan_m )                                                                 \
-   {                                                                                                                               \
-      const __m256d sign = _mm256_set1_pd( -0.0 );                                                                                 \
-      const __m256d a    = _mm256_andnot_pd( sign, v );                                                                            \
-      nan_m |= _mm256_movemask_pd( _mm256_cmp_pd( a, a, _CMP_UNORD_Q ) );                                                          \
-      return _mm256_max_pd( a, mxv );                                                                                              \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static double hmax( vec m )                                                                                                \
-   {                                                                                                                               \
-      const __m128d lo = _mm256_castpd256_pd128( m );                                                                              \
-      const __m128d hi = _mm256_extractf128_pd( m, 1 );                                                                            \
-      const __m128d m1 = _mm_max_pd( lo, hi );                                                                                     \
-      return _mm_cvtsd_f64( _mm_max_sd( m1, _mm_unpackhi_pd( m1, m1 ) ) );                                                         \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static void prefetch( const void* p )                                                                                      \
-   {                                                                                                                               \
-      _mm_prefetch( reinterpret_cast<const char*>( p ), _MM_HINT_T0 );                                                             \
-   }                                                                                                                               \
-                                                                                                                                   \
-   ATTR static void zeroupper()                                                                                                    \
-   {                                                                                                                               \
-      _mm256_zeroupper();                                                                                                          \
-   }
-
 struct NnlsAvxTraits
 {
-      US_NNLS_DEFINE_AVX_COMMON( US_NNLS_AVX_INLINE )
+      static constexpr int lanes = 4;
+      using vec                  = __m256d;
+      using nan_state            = int;
+
+      US_NNLS_AVX_INLINE static vec zero()
+      {
+         return _mm256_setzero_pd();
+      }
+
+      US_NNLS_AVX_INLINE static vec set1( double x )
+      {
+         return _mm256_set1_pd( x );
+      }
+
+      US_NNLS_AVX_INLINE static vec load( const double* p )
+      {
+         return _mm256_loadu_pd( p );
+      }
+
+      US_NNLS_AVX_INLINE static vec load( const float* p )
+      {
+         return _mm256_cvtps_pd( _mm_loadu_ps( p ) );
+      }
+
+      US_NNLS_AVX_INLINE static void store( double* p, vec v )
+      {
+         _mm256_storeu_pd( p, v );
+      }
+
+      US_NNLS_AVX_INLINE static vec add( vec a, vec b )
+      {
+         return _mm256_add_pd( a, b );
+      }
+
+      US_NNLS_AVX_INLINE static vec mul( vec a, vec b )
+      {
+         return _mm256_mul_pd( a, b );
+      }
+
+      US_NNLS_AVX_INLINE static nan_state nan_init()
+      {
+         return 0;
+      }
+
+      US_NNLS_AVX_INLINE static bool has_nan( nan_state nan_m )
+      {
+         return nan_m != 0;
+      }
+
+      // Exact in-register reduction (s[0] + s[1]) + (s[2] + s[3]) with zero
+      // stack traffic, so _mm256_zeroupper() is never between a store and load.
+      US_NNLS_AVX_INLINE static double hsum( vec s )
+      {
+         const __m128d lo  = _mm256_castpd256_pd128( s );
+         const __m128d hi  = _mm256_extractf128_pd( s, 1 );
+         const __m128d p01 = _mm_add_sd( lo, _mm_unpackhi_pd( lo, lo ) );
+         const __m128d p23 = _mm_add_sd( hi, _mm_unpackhi_pd( hi, hi ) );
+         return _mm_cvtsd_f64( _mm_add_sd( p01, p23 ) );
+      }
+
+      US_NNLS_AVX_INLINE static vec abs_nan_max( vec v, vec mxv, nan_state& nan_m )
+      {
+         const __m256d sign = _mm256_set1_pd( -0.0 );
+         const __m256d a    = _mm256_andnot_pd( sign, v );
+         nan_m |= _mm256_movemask_pd( _mm256_cmp_pd( a, a, _CMP_UNORD_Q ) );
+         return _mm256_max_pd( a, mxv );
+      }
+
+      US_NNLS_AVX_INLINE static double hmax( vec m )
+      {
+         const __m128d lo = _mm256_castpd256_pd128( m );
+         const __m128d hi = _mm256_extractf128_pd( m, 1 );
+         const __m128d m1 = _mm_max_pd( lo, hi );
+         return _mm_cvtsd_f64( _mm_max_sd( m1, _mm_unpackhi_pd( m1, m1 ) ) );
+      }
+
+      US_NNLS_AVX_INLINE static void prefetch( const void* p )
+      {
+         _mm_prefetch( reinterpret_cast<const char*>( p ), _MM_HINT_T0 );
+      }
+
+      US_NNLS_AVX_INLINE static void zeroupper()
+      {
+         _mm256_zeroupper();
+      }
 
       US_NNLS_AVX_INLINE static vec fmadd( vec a, vec b, vec c )
       {
          return add( c, mul( a, b ) );
-      }
-};
-
-struct NnlsAvxFmaTraits
-{
-      US_NNLS_DEFINE_AVX_COMMON( US_NNLS_AVX_FMA_INLINE )
-
-      US_NNLS_AVX_FMA_INLINE static vec fmadd( vec a, vec b, vec c )
-      {
-         return _mm256_fmadd_pd( a, b, c );
-      }
-};
-
-#undef US_NNLS_DEFINE_AVX_COMMON
-
-struct NnlsAvx512Traits
-{
-      static constexpr int lanes = 8;
-      using vec                  = __m512d;
-      using nan_state            = int;
-
-      US_NNLS_AVX512_INLINE static vec zero()
-      {
-         return _mm512_setzero_pd();
-      }
-
-      US_NNLS_AVX512_INLINE static vec set1( double x )
-      {
-         return _mm512_set1_pd( x );
-      }
-
-      US_NNLS_AVX512_INLINE static vec load( const double* p )
-      {
-         return _mm512_loadu_pd( p );
-      }
-
-      US_NNLS_AVX512_INLINE static vec load( const float* p )
-      {
-         return _mm512_cvtps_pd( _mm256_loadu_ps( p ) );
-      }
-
-      US_NNLS_AVX512_INLINE static void store( double* p, vec v )
-      {
-         _mm512_storeu_pd( p, v );
-      }
-
-      US_NNLS_AVX512_INLINE static vec add( vec a, vec b )
-      {
-         return _mm512_add_pd( a, b );
-      }
-
-      US_NNLS_AVX512_INLINE static vec mul( vec a, vec b )
-      {
-         return _mm512_mul_pd( a, b );
-      }
-
-      US_NNLS_AVX512_INLINE static vec fmadd( vec a, vec b, vec c )
-      {
-         return _mm512_fmadd_pd( a, b, c );
-      }
-
-      US_NNLS_AVX512_INLINE static nan_state nan_init()
-      {
-         return 0;
-      }
-
-      US_NNLS_AVX512_INLINE static bool has_nan( nan_state nan_m )
-      {
-         return nan_m != 0;
-      }
-
-      US_NNLS_AVX512_INLINE static double hsum( vec s )
-      {
-         const __m256d lo256 = _mm512_castpd512_pd256( s );
-         const __m256d hi256 = _mm512_extractf64x4_pd( s, 1 );
-         const __m256d sum4  = _mm256_add_pd( lo256, hi256 );
-         const __m128d lo    = _mm256_castpd256_pd128( sum4 );
-         const __m128d hi    = _mm256_extractf128_pd( sum4, 1 );
-         const __m128d p01   = _mm_add_sd( lo, _mm_unpackhi_pd( lo, lo ) );
-         const __m128d p23   = _mm_add_sd( hi, _mm_unpackhi_pd( hi, hi ) );
-         return _mm_cvtsd_f64( _mm_add_sd( p01, p23 ) );
-      }
-
-      US_NNLS_AVX512_INLINE static vec abs_nan_max( vec v, vec mxv, nan_state& nan_m )
-      {
-         const __m512d sign = _mm512_set1_pd( -0.0 );
-         const __m512d a    = _mm512_andnot_pd( sign, v );
-         nan_m |= static_cast<int>( _mm512_cmp_pd_mask( a, a, _CMP_UNORD_Q ) );
-         return _mm512_max_pd( a, mxv );
-      }
-
-      US_NNLS_AVX512_INLINE static double hmax( vec m )
-      {
-         const __m256d lo256 = _mm512_castpd512_pd256( m );
-         const __m256d hi256 = _mm512_extractf64x4_pd( m, 1 );
-         const __m256d max4  = _mm256_max_pd( lo256, hi256 );
-         const __m128d lo    = _mm256_castpd256_pd128( max4 );
-         const __m128d hi    = _mm256_extractf128_pd( max4, 1 );
-         const __m128d m1    = _mm_max_pd( lo, hi );
-         return _mm_cvtsd_f64( _mm_max_sd( m1, _mm_unpackhi_pd( m1, m1 ) ) );
-      }
-
-      US_NNLS_AVX512_INLINE static void prefetch( const void* p )
-      {
-         _mm_prefetch( reinterpret_cast<const char*>( p ), _MM_HINT_T0 );
-      }
-
-      US_NNLS_AVX512_INLINE static void zeroupper()
-      {
-         _mm256_zeroupper();
-      }
-};
-
-struct NnlsSse2Traits
-{
-      static constexpr int lanes = 4;
-      struct vec
-      {
-            __m128d lo;
-            __m128d hi;
-      };
-      using nan_state = int;
-
-      US_NNLS_SSE2_INLINE static vec zero()
-      {
-         return { _mm_setzero_pd(), _mm_setzero_pd() };
-      }
-
-      US_NNLS_SSE2_INLINE static vec set1( double x )
-      {
-         const __m128d v = _mm_set1_pd( x );
-         return { v, v };
-      }
-
-      US_NNLS_SSE2_INLINE static vec load( const double* p )
-      {
-         return { _mm_loadu_pd( p ), _mm_loadu_pd( p + 2 ) };
-      }
-
-      US_NNLS_SSE2_INLINE static vec load( const float* p )
-      {
-         const __m128 f4 = _mm_loadu_ps( p );
-         return { _mm_cvtps_pd( f4 ), _mm_cvtps_pd( _mm_movehl_ps( f4, f4 ) ) };
-      }
-
-      US_NNLS_SSE2_INLINE static void store( double* p, vec v )
-      {
-         _mm_storeu_pd( p, v.lo );
-         _mm_storeu_pd( p + 2, v.hi );
-      }
-
-      US_NNLS_SSE2_INLINE static vec add( vec a, vec b )
-      {
-         return { _mm_add_pd( a.lo, b.lo ), _mm_add_pd( a.hi, b.hi ) };
-      }
-
-      US_NNLS_SSE2_INLINE static vec mul( vec a, vec b )
-      {
-         return { _mm_mul_pd( a.lo, b.lo ), _mm_mul_pd( a.hi, b.hi ) };
-      }
-
-      US_NNLS_SSE2_INLINE static vec fmadd( vec a, vec b, vec c )
-      {
-         return add( c, mul( a, b ) );
-      }
-
-      US_NNLS_SSE2_INLINE static nan_state nan_init()
-      {
-         return 0;
-      }
-
-      US_NNLS_SSE2_INLINE static bool has_nan( nan_state nan_m )
-      {
-         return nan_m != 0;
-      }
-
-      US_NNLS_SSE2_INLINE static double hsum( vec s )
-      {
-         const __m128d p01 = _mm_add_sd( s.lo, _mm_unpackhi_pd( s.lo, s.lo ) );
-         const __m128d p23 = _mm_add_sd( s.hi, _mm_unpackhi_pd( s.hi, s.hi ) );
-         return _mm_cvtsd_f64( _mm_add_sd( p01, p23 ) );
-      }
-
-      US_NNLS_SSE2_INLINE static vec abs_nan_max( vec v, vec mxv, nan_state& nan_m )
-      {
-         const __m128d sign = _mm_set1_pd( -0.0 );
-         const __m128d alo  = _mm_andnot_pd( sign, v.lo );
-         const __m128d ahi  = _mm_andnot_pd( sign, v.hi );
-         nan_m |= _mm_movemask_pd( _mm_cmpunord_pd( alo, alo ) );
-         nan_m |= _mm_movemask_pd( _mm_cmpunord_pd( ahi, ahi ) );
-         return { _mm_max_pd( alo, mxv.lo ), _mm_max_pd( ahi, mxv.hi ) };
-      }
-
-      US_NNLS_SSE2_INLINE static double hmax( vec m )
-      {
-         const __m128d m1 = _mm_max_pd( m.lo, m.hi );
-         return _mm_cvtsd_f64( _mm_max_sd( m1, _mm_unpackhi_pd( m1, m1 ) ) );
-      }
-
-      US_NNLS_SSE2_INLINE static void prefetch( const void* p )
-      {
-         _mm_prefetch( reinterpret_cast<const char*>( p ), _MM_HINT_T0 );
-      }
-
-      US_NNLS_SSE2_INLINE static void zeroupper()
-      {
       }
 };
 #endif // US_NNLS_X64
@@ -791,13 +528,6 @@ struct NnlsNeonTraits
       }
 };
 
-struct NnlsNeonFmaTraits : NnlsNeonTraits
-{
-      US_NNLS_NEON_INLINE static vec fmadd( vec a, vec b, vec c )
-      {
-         return { vfmaq_f64( c.lo, a.lo, b.lo ), vfmaq_f64( c.hi, a.hi, b.hi ) };
-      }
-};
 #endif // US_NNLS_ARM64
 
 struct NnlsScalarTraits
@@ -909,22 +639,6 @@ struct NnlsScalarTraits
 // ============================================================================
 
 #ifdef US_NNLS_X64
-#define US_NNLS_BACKEND_NS nnls_avx512
-#define US_NNLS_BACKEND_ATTR US_NNLS_AVX512
-#define US_NNLS_BACKEND_T NnlsAvx512Traits
-#include "us_nnls_kernels.inl"
-#undef US_NNLS_BACKEND_NS
-#undef US_NNLS_BACKEND_ATTR
-#undef US_NNLS_BACKEND_T
-
-#define US_NNLS_BACKEND_NS nnls_avxfma
-#define US_NNLS_BACKEND_ATTR US_NNLS_AVX_FMA
-#define US_NNLS_BACKEND_T NnlsAvxFmaTraits
-#include "us_nnls_kernels.inl"
-#undef US_NNLS_BACKEND_NS
-#undef US_NNLS_BACKEND_ATTR
-#undef US_NNLS_BACKEND_T
-
 #define US_NNLS_BACKEND_NS nnls_avx
 #define US_NNLS_BACKEND_ATTR US_NNLS_AVX
 #define US_NNLS_BACKEND_T NnlsAvxTraits
@@ -932,25 +646,9 @@ struct NnlsScalarTraits
 #undef US_NNLS_BACKEND_NS
 #undef US_NNLS_BACKEND_ATTR
 #undef US_NNLS_BACKEND_T
-
-#define US_NNLS_BACKEND_NS nnls_sse2
-#define US_NNLS_BACKEND_ATTR US_NNLS_SSE2
-#define US_NNLS_BACKEND_T NnlsSse2Traits
-#include "us_nnls_kernels.inl"
-#undef US_NNLS_BACKEND_NS
-#undef US_NNLS_BACKEND_ATTR
-#undef US_NNLS_BACKEND_T
 #endif
 
 #ifdef US_NNLS_ARM64
-#define US_NNLS_BACKEND_NS nnls_neonfma
-#define US_NNLS_BACKEND_ATTR US_NNLS_NEON
-#define US_NNLS_BACKEND_T NnlsNeonFmaTraits
-#include "us_nnls_kernels.inl"
-#undef US_NNLS_BACKEND_NS
-#undef US_NNLS_BACKEND_ATTR
-#undef US_NNLS_BACKEND_T
-
 #define US_NNLS_BACKEND_NS nnls_neon
 #define US_NNLS_BACKEND_ATTR US_NNLS_NEON
 #define US_NNLS_BACKEND_T NnlsNeonTraits
@@ -993,28 +691,16 @@ US_NNLS_PLAIN static const NnlsKernels& nnls_kernels_for( US_Nnls::Simd simd )
 {
    static constexpr NnlsKernels kScalar = US_NNLS_MAKE_KERNEL_TABLE( nnls_scalar );
 #ifdef US_NNLS_X64
-   static constexpr NnlsKernels kSse2   = US_NNLS_MAKE_KERNEL_TABLE( nnls_sse2 );
-   static constexpr NnlsKernels kAvx    = US_NNLS_MAKE_KERNEL_TABLE( nnls_avx );
-   static constexpr NnlsKernels kAvxFma = US_NNLS_MAKE_KERNEL_TABLE( nnls_avxfma );
-   static constexpr NnlsKernels kAvx512 = US_NNLS_MAKE_KERNEL_TABLE( nnls_avx512 );
+   static constexpr NnlsKernels kAvx = US_NNLS_MAKE_KERNEL_TABLE( nnls_avx );
 #elif defined( US_NNLS_ARM64 )
-   static constexpr NnlsKernels kNeon    = US_NNLS_MAKE_KERNEL_TABLE( nnls_neon );
-   static constexpr NnlsKernels kNeonFma = US_NNLS_MAKE_KERNEL_TABLE( nnls_neonfma );
+   static constexpr NnlsKernels kNeon = US_NNLS_MAKE_KERNEL_TABLE( nnls_neon );
 #endif
    switch ( simd )
    {
 #ifdef US_NNLS_X64
-      case US_Nnls::Simd::Avx512:
-         return kAvx512;
-      case US_Nnls::Simd::AvxFma:
-         return kAvxFma;
       case US_Nnls::Simd::Avx:
          return kAvx;
-      case US_Nnls::Simd::Sse2:
-         return kSse2;
 #elif defined( US_NNLS_ARM64 )
-      case US_Nnls::Simd::NeonFma:
-         return kNeonFma;
       case US_Nnls::Simd::Neon:
          return kNeon;
 #endif
@@ -1125,22 +811,10 @@ US_NNLS_PLAIN void nnls_compute_dual( const ColSource&         a,
       switch ( simd )
       {
 #ifdef US_NNLS_X64
-         case US_Nnls::Simd::Avx512:
-            nnls_avx512::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
-            break;
-         case US_Nnls::Simd::AvxFma:
-            nnls_avxfma::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
-            break;
          case US_Nnls::Simd::Avx:
             nnls_avx::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
             break;
-         case US_Nnls::Simd::Sse2:
-            nnls_sse2::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
-            break;
 #elif defined( US_NNLS_ARM64 )
-         case US_Nnls::Simd::NeonFma:
-            nnls_neonfma::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
-            break;
          case US_Nnls::Simd::Neon:
             nnls_neon::compute_dual<T, ColSource>( a, m_data, index, iz1, iz2, r, w, abort_flag );
             break;
@@ -2083,21 +1757,13 @@ US_Nnls::Simd US_Nnls::active_simd() noexcept
    static const NnlsCpuFeatures cpu = nnls_detect_cpu();
    switch ( mode )
    {
-      case Simd::Sse2:
-         return Simd::Sse2;
-      case Simd::Avx:
-         return cpu.avx ? Simd::Avx : Simd::Sse2;
-      case Simd::AvxFma:
-         return cpu.avxfma ? Simd::AvxFma : ( cpu.avx ? Simd::Avx : Simd::Sse2 );
-      case Simd::Avx512:
-      case Simd::AutoFast:
-         return cpu.avx512 ? Simd::Avx512 : ( cpu.avxfma ? Simd::AvxFma : ( cpu.avx ? Simd::Avx : Simd::Sse2 ) );
       case Simd::Neon:
-      case Simd::NeonFma:
+      case Simd::Scalar:
          return Simd::Scalar;
+      case Simd::Avx:
       case Simd::Auto:
       default:
-         return cpu.avx ? Simd::Avx : Simd::Sse2;
+         return cpu.avx ? Simd::Avx : Simd::Scalar;
    }
 #elif defined( US_NNLS_ARM64 )
    switch ( mode )
@@ -2105,9 +1771,8 @@ US_Nnls::Simd US_Nnls::active_simd() noexcept
       case Simd::Neon:
       case Simd::Auto:
          return Simd::Neon;
-      case Simd::NeonFma:
-      case Simd::AutoFast:
-         return Simd::NeonFma;
+      case Simd::Avx:
+      case Simd::Scalar:
       default:
          return Simd::Scalar;
    }

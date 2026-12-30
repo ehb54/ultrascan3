@@ -159,6 +159,8 @@ set(US_MPI_INPUT_CASES
     feature_no_early_stop
     feature_invalid_soft
     feature_invalid_step
+    feature_pcsa_alpha_scan
+    feature_pcsa_alpha_scan_cut
 )
 
 foreach(case ${US_MPI_CASES} ${US_MPI_INPUT_CASES})

@@ -5,6 +5,7 @@
 #include "us_astfem_math.h"
 #include "us_constants.h"
 #include "us_math2.h"
+#include "us_nnls.h"
 #include "us_settings.h"
 #include "us_sim_cache.h"
 #include "us_solve_sim.h"
@@ -247,6 +248,58 @@ TEST_F( TestUSSolveSimNnlsNoise, FittedNoiseDoesNotChangeConcentrations )
       }
       EXPECT_LT( ndiff, 1e-9 );
    }
+}
+
+TEST_F( TestUSSolveSimNnlsNoise, ReturnsActiveColumns )
+{
+   const QVector<double> data = makeData( 0.02, 0.03, 0.002, 5 );
+
+   for ( int noisflag = 0; noisflag <= 3; noisflag++ )
+   {
+      SCOPED_TRACE( noisflag );
+      QVector<double> awork = amat;
+      QVector<double> bwork = data;
+      QVector<double> xvec( nsolutes, 0.0 );
+      QVector<double> tivec( NPOINTS, 0.0 );
+      QVector<double> rivec( NSCANS, 0.0 );
+      QVector<int>    active = { 99, -1 }; // Stale content is replaced
+      ASSERT_EQ( US_SolveSim::nnls_noise( noisflag,
+                                          QVector<int>( 1, NSCANS ),
+                                          QVector<int>( 1, NPOINTS ),
+                                          nsolutes,
+                                          NTOTAL,
+                                          awork,
+                                          bwork,
+                                          xvec,
+                                          tivec,
+                                          rivec,
+                                          nullptr,
+                                          &active ),
+                 0 );
+
+      QVector<int> expected;
+      for ( int cc = 0; cc < nsolutes; cc++ )
+      {
+         if ( xvec[cc] > 0.0 )
+         {
+            expected << cc;
+         }
+      }
+      EXPECT_FALSE( expected.isEmpty() );
+      EXPECT_EQ( active, expected );
+   }
+
+   QVector<double> awork;
+   QVector<double> bwork( NTOTAL, 0.0 );
+   QVector<double> xvec;
+   QVector<double> tivec( NPOINTS, 0.0 );
+   QVector<double> rivec( NSCANS, 0.0 );
+   QVector<int>    active = { 1, 2 };
+   ASSERT_EQ(
+      US_SolveSim::nnls_noise(
+         3, QVector<int>( 1, NSCANS ), QVector<int>( 1, NPOINTS ), 0, NTOTAL, awork, bwork, xvec, tivec, rivec, nullptr, &active ),
+      0 );
+   EXPECT_TRUE( active.isEmpty() );
 }
 
 TEST_F( TestUSSolveSimNnlsNoise, SolutionIsOptimalForProjectedProblem )
@@ -1076,6 +1129,76 @@ TEST_F( TestUSSolveSimCalcResiduals, TikhonovWithNoiseKeepsColumnsAligned )
    }
 }
 
+TEST_F( TestUSSolveSimCalcResiduals, LastActiveHoldsTheFittedColumns )
+{
+   US_SolveSim::Simulation input;
+   for ( double sval : { 2.0, 4.0, 6.0 } )
+   {
+      for ( double kval : { 1.2, 2.0 } )
+      {
+         input.solutes << US_Solute( sval * 1.0e-13, kval );
+      }
+   }
+   std::sort( input.solutes.begin(), input.solutes.end() );
+
+   QVector<double> amatrix = basis( input );
+   ASSERT_EQ( amatrix.size(), input.solutes.size() * NTOTAL ); // No column is cut
+
+   const QVector<double> conc = { 0.3, 0.0, 0.5, 0.0, 0.0, 0.2 };
+   QVector<double>       tinoi, rinoi;
+   makeNoise( tinoi, rinoi );
+
+   US_SolveSim solvesim( dsets, 1, false );
+   EXPECT_TRUE( solvesim.last_active().isEmpty() );
+
+   for ( int noisflag : { 0, 1, 2, 3 } ) // No-noise solve, then nnls_noise
+   {
+      SCOPED_TRACE( noisflag );
+      QVector<double> tfit = tinoi;
+      QVector<double> rfit = rinoi;
+      if ( ( noisflag & 1 ) == 0 )
+      {
+         tfit.fill( 0.0 );
+      }
+      if ( ( noisflag & 2 ) == 0 )
+      {
+         rfit.fill( 0.0 );
+      }
+      setData( amatrix, conc, tfit, rfit );
+
+      US_SolveSim::Simulation sim = input;
+      sim.noisflag                = noisflag;
+      sim.alpha                   = 0.0;
+      sim.maxrss                  = 0;
+      solvesim.calc_residuals( 0, 1, sim );
+
+      const QVector<int> active = solvesim.last_active();
+      ASSERT_FALSE( active.isEmpty() );
+      EXPECT_TRUE( std::is_sorted( active.begin(), active.end() ) );
+      EXPECT_GE( active.first(), 0 );
+      EXPECT_LT( active.last(), input.solutes.size() );
+
+      // The active columns are those of the returned solutes, all positive
+      const QVector<double> fitted = fittedConc( input.solutes, sim.solutes );
+      QVector<int>          expected;
+      for ( int cc = 0; cc < fitted.size(); cc++ )
+      {
+         if ( fitted[cc] > 0.0 )
+         {
+            expected << cc;
+         }
+      }
+      EXPECT_EQ( active, expected );
+
+      // A fit without solutes leaves no indices of the previous one
+      US_SolveSim::Simulation none;
+      none.noisflag = noisflag;
+      none.maxrss   = 0;
+      solvesim.calc_residuals( 0, 1, none );
+      EXPECT_TRUE( solvesim.last_active().isEmpty() );
+   }
+}
+
 TEST_F( TestUSSolveSimCalcResiduals, TikhonovAfterNormCutKeepsColumnsAligned )
 {
    // Solutes sorted by x = f/f0 (y = s, z = vbar); the first one (100 S)
@@ -1111,6 +1234,82 @@ TEST_F( TestUSSolveSimCalcResiduals, TikhonovAfterNormCutKeepsColumnsAligned )
       EXPECT_LT( sim.variance, 1e-12 );
       EXPECT_LT( maxDiff( fittedConc( input.zsolutes, sim.zsolutes ), cgrid ), 1e-4 );
    }
+}
+
+TEST_F( TestUSSolveSimCalcResiduals, LastActiveAndNsolutesMatchSavedMatrixAfterCut )
+{
+   // Same pelleted leading solute (100 S) cut by the norm test: 4 input -> 3 kept.
+   dset.solute_type = ( 1 << 6 ) | ( 0 << 3 ) | 3;
+   US_SolveSim::Simulation input;
+   input.zsolutes << US_ZSolute( 1.2, 100.0e-13, 0.72, 0.0 ) << US_ZSolute( 1.5, 3.0e-13, 0.72, 0.0 )
+                  << US_ZSolute( 2.0, 5.0e-13, 0.72, 0.0 ) << US_ZSolute( 2.5, 7.0e-13, 0.72, 0.0 );
+
+   QVector<double> amatrix = basis( input );
+   ASSERT_EQ( amatrix.size(), 3 * NTOTAL ); // Leading solute was cut
+
+   const QVector<double> conc  = { 0.4, 0.0, 0.3 }; // For the 3 kept solutes
+   const QVector<double> cgrid = { 0.0, 0.4, 0.0, 0.3 };
+   QVector<double>       zeros( NTOTAL, 0.0 );
+   setData( amatrix, conc, zeros, zeros );
+
+   US_SolveSim             solvesim( dsets, 1, false );
+   US_SolveSim::Simulation sim = input;
+   sim.noisflag                = 0;
+   sim.alpha                   = 1.0e-3;
+   sim.maxrss                  = 0;
+   QVector<double> asave;
+   QVector<double> bsave;
+   solvesim.calc_residuals( 0, 1, sim, true, &asave, &bsave );
+
+   const int nkept = solvesim.last_nsolutes();
+   ASSERT_EQ( nkept, 3 );
+   ASSERT_EQ( asave.size(), ( NTOTAL + nkept ) * nkept );
+   EXPECT_LT( sim.variance, 1e-12 );
+   EXPECT_LT( maxDiff( fittedConc( input.zsolutes, sim.zsolutes ), cgrid ), 1e-4 );
+
+   // Active indices refer to the 3 kept columns of asave (after cutting solute 0).
+   // A tiny Tikhonov regularization term may lift column 1 slightly above zero.
+   const QVector<double> kept_fitted = fittedConc( input.zsolutes.mid( 1 ), sim.zsolutes );
+   QVector<int>          expected;
+   for ( int cc = 0; cc < nkept; cc++ )
+   {
+      if ( kept_fitted[cc] > 0.0 )
+      {
+         expected << cc;
+      }
+   }
+   ASSERT_TRUE( expected.contains( 0 ) && expected.contains( 2 ) );
+   EXPECT_EQ( solvesim.last_active(), expected );
+
+   // Re-solving with solve_tikhonov using last_nsolutes() and last_active() reproduces conc
+   QVector<double>    x( nkept, 0.0 );
+   US_Nnls::Options   opts;
+   const QVector<int> active = solvesim.last_active();
+   opts.initial_active       = active.constData();
+   opts.initial_nsetp        = active.size();
+   const int rc              = US_Nnls::solve_tikhonov( asave.constData(),
+                                           NTOTAL + nkept,
+                                           NTOTAL,
+                                           nkept,
+                                           bsave.constData(),
+                                           x.data(),
+                                           1.0e-3,
+                                           nullptr,
+                                           nullptr,
+                                           nullptr,
+                                           0,
+                                           nullptr,
+                                           opts );
+   ASSERT_EQ( rc, 0 );
+   EXPECT_LT( maxDiff( x, conc ), 1e-4 );
+
+   // A subsequent zero-solute fit resets both last_active() and last_nsolutes()
+   US_SolveSim::Simulation none;
+   none.noisflag = 0;
+   none.maxrss   = 0;
+   solvesim.calc_residuals( 0, 1, none );
+   EXPECT_TRUE( solvesim.last_active().isEmpty() );
+   EXPECT_EQ( solvesim.last_nsolutes(), 0 );
 }
 
 // The s20w and D20w corrections take each solute from standard (20 C, water) to experimental space:

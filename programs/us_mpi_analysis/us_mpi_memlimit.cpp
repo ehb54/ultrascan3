@@ -395,8 +395,11 @@ qint64 US_MPI_MemLimit::allowed_capacity( qint64 wanted, qint64 job_limit, qint6
 //  "SimFloat") the first two take half the bytes.  A band-forming fit (with
 //  thresholds) keeps its simulations in double also with "SimFloat", so
 //  for it the estimate with float_sims is low by half the simulations.  The
-//  lazy-QR NNLS (US_Nnls::solve) keeps Q_P scratch (r, v, and active Q chunks
-//  capped at 32 columns) in double.
+//  lazy-QR NNLS (US_Nnls::solve) keeps scratch in double:  r, v and the active
+//  columns of Q_P, which it allocates in chunks of 4 columns as needed, up to
+//  min(readings, solutes) with no hard cap.  The estimate budgets
+//  min(solutes, 64) + 2 double columns (r, v and up to 64 active columns of
+//  Q_P) as a typical high-water mark, not a bound.
 qint64 US_MPI_MemLimit::solve_bytes( qint64 readings, qint64 solutes, int noise_terms, bool float_sims, bool float_nnls )
 {
    const double fixed_mb = 17.20;
@@ -404,7 +407,7 @@ qint64 US_MPI_MemLimit::solve_bytes( qint64 readings, qint64 solutes, int noise_
    const qint64 columns  = qMax( (qint64) 0, solutes ) + 4 + qMax( 0, noise_terms );
    const double data     = (double) qMax( (qint64) 0, readings ) * (double) columns * sizeof( double );
    const double qr_scratch =
-      ( readings > 0 && solutes > 0 ) ? (double) readings * (double) ( qMin( solutes, (qint64) 32 ) + 2 ) * sizeof( double ) : 0.0;
+      ( readings > 0 && solutes > 0 ) ? (double) readings * (double) ( qMin( solutes, (qint64) 64 ) + 2 ) * sizeof( double ) : 0.0;
    return (qint64) ( fixed_mb * MB + factor * data + qr_scratch );
 }
 
