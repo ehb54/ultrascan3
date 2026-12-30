@@ -12,6 +12,9 @@
 #include <QScreen>
 #include <QGuiApplication>
 #include <QMessageBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QDir>
 #include <QCloseEvent>
 #include <qwt_symbol.h>
 #include <qwt_scale_engine.h>
@@ -148,6 +151,17 @@ static bool us_upturn_invert( vector < double > a, int n, vector < double > & in
       }
    }
    return true;
+}
+
+// fields of the csv file: a text in double quotes (those in it doubled); a number with 8 digits
+static QString us_upturn_csv_text( const QString & text )
+{
+   return "\"" + QString( text ).replace( "\"", "\"\"" ) + "\"";
+}
+
+static QString us_upturn_csv_num( double v )
+{
+   return QString::number( v, 'g', 8 );
 }
 
 US_Hydrodyn_Saxs_Buffer_Upturn::US_Hydrodyn_Saxs_Buffer_Upturn(
@@ -373,6 +387,14 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    }
    pb_make->setToolTip( us_tr( "Add a corrected copy (<name>_upc) of each curve with an upturn to the produced data;\n"
                                "with All copies start at q set, also an unchanged copy of each curve without an upturn" ) );
+   cb_csv = new QCheckBox( us_tr( "Save settings and results to a csv file" ), this );
+   cb_csv->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
+   cb_csv->setMinimumHeight( minHeight1 );
+   cb_csv->setPalette( PALET_NORMAL );
+   AUTFBACK( cb_csv );
+   cb_csv->setToolTip( us_tr( "Make corrected copies also saves a csv file with a row for each curve: the settings above, the table's values,\n"
+                              "the copy made and the points cut or with their SD increased. The rows can be added to a file saved before,\n"
+                              "to compare different settings" ) );
    connect( pb_help,  SIGNAL( clicked() ), SLOT( help() ) );
    connect( pb_make,  SIGNAL( clicked() ), SLOT( make() ) );
    connect( pb_close, SIGNAL( clicked() ), SLOT( close() ) );
@@ -406,6 +428,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    QHBoxLayout * hbl_bottom = new QHBoxLayout; hbl_bottom->setContentsMargins( 0, 0, 0, 0 ); hbl_bottom->setSpacing( 0 );
    hbl_bottom->addWidget( pb_help );
    hbl_bottom->addWidget( pb_make, 1 );
+   hbl_bottom->addWidget( cb_csv );
    hbl_bottom->addWidget( pb_close );
 
    // the table and the plot share the height left by the fields and the text, by the handle between them (where it
@@ -594,6 +617,13 @@ double US_Hydrodyn_Saxs_Buffer_Upturn::rel_fraction()
    bool   ok;
    double rel = le_rel->text().toDouble( &ok );
    return ( !ok || rel <= 0e0 ) ? 0.25 : rel;
+}
+
+double US_Hydrodyn_Saxs_Buffer_Upturn::splice_factor()
+{
+   bool   ok;
+   double end_sd = le_end_sd->text().toDouble( &ok );
+   return ( !ok || end_sd <= 0e0 ) ? 0.5 : end_sd;
 }
 
 bool US_Hydrodyn_Saxs_Buffer_Upturn::sd_max_factor( double & k )
@@ -920,11 +950,7 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
 
    // the splice: subtract below the point from which the term stays under the threshold (in the data's
    // standard deviations), but at least up to the end of the fit
-   double end_sd = le_end_sd->text().toDouble( &ok );
-   if ( !ok || end_sd <= 0e0 )
-   {
-      end_sd = 0.5;
-   }
+   double end_sd = splice_factor();
    int last_big = i0;
    for ( int i = i0; i < n; i++ )
    {
@@ -1299,6 +1325,26 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
          return;
       }
    }
+   // the csv file's rows: the curve, its copy, the settings as used, the results and what was done to the copy's points
+   QString csv_settings;
+   {
+      bool   ok;
+      double q_from = le_q_from->text().toDouble( &ok );
+      csv_settings = QString( "%1,%2,%3,%4,%5,%6" )
+         .arg( ok ? us_upturn_csv_num( q_from ) : QString( "" ) )
+         .arg( us_upturn_csv_num( le_qrg->text().toDouble() ) )
+         .arg( us_upturn_csv_num( splice_factor() ) )
+         .arg( us_upturn_csv_num( rel ) )
+         .arg( start_set ? us_upturn_csv_num( q_start ) : QString( "" ) )
+         .arg( sd_max > 0e0 ? us_upturn_csv_num( sd_max ) : QString( "" ) );
+   }
+   QStringList csv_rows;
+   auto add_csv_row = [ & ]( const QString & file, const QString & copy, const QString & below, const QString & points, const QString & note ) {
+      csv_rows << QStringList( { us_upturn_csv_text( file ), us_upturn_csv_text( copy ), csv_settings, us_upturn_csv_text( below ), csv_results( file ), points,
+                                 us_upturn_csv_text( results[ file ].msg + note ) } ).join( "," );
+   };
+   const QString no_points = ",,,";   // no copy: its first q and the numbers of points are empty
+
    int n_made   = 0;
    int n_copied = 0;
    for ( int k = 0; k < (int) files.size(); k++ )
@@ -1313,6 +1359,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
       if ( ( !r.ok || !r.upturn ) && !copy_only )
       {
          buffer->editor_msg( "dark blue", QString( us_tr( "Upturn correction: %1: %2" ) ).arg( file ).arg( r.msg ) );
+         add_csv_row( file, "", "", no_points, "" );
          continue;
       }
       const vector < double > & q  = buffer->f_qs[ file ];
@@ -1333,6 +1380,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
          {
             buffer->editor_msg( "dark red", QString( us_tr( "Upturn correction: %1: no point at or above q %2 (the common start): no copy made" ) )
                                 .arg( file ).arg( q_start, 0, 'g', 5 ) );
+            add_csv_row( file, "", "", no_points, us_tr( "; no point at or above the common start: no copy made" ) );
             continue;
          }
       }
@@ -1512,6 +1560,11 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
             }
          }
       }
+      add_csv_row( file, name,
+                   copy_only || !r.i_reliable ? "" :
+                   ( i_first >= r.i_reliable ? "cut" : ( start_set ? "kept from the common start" : "kept" ) ),
+                   QString( "%1,%2,%3,%4" ).arg( us_upturn_csv_num( q[ i_first ] ) ).arg( i_first ).arg( n_raised ).arg( n_limited ),
+                   copy_only ? us_tr( "; copied unchanged" ) : QString( "" ) );
       if ( copy_only )
       {
          buffer->editor_msg( "black", QString( us_tr( "Upturn correction: %1 copied unchanged from %2 (no upturn)%3" ) ).arg( name ).arg( file ).arg( below ) );
@@ -1528,10 +1581,120 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
       buffer->conc_window->refresh( buffer->csv_conc );
    }
    buffer->update_enables();
-   lbl_status->setText( n_copied
+   QString csv_done = cb_csv->isChecked() ? " " + save_csv( csv_rows ) : QString( "" );
+   lbl_status->setText( ( n_copied
                         ? QString( us_tr( "%1 corrected cop(ies) and %2 unchanged cop(ies) of curves without an upturn, all from q %3, "
                                           "added to the produced data." ) ).arg( n_made ).arg( n_copied ).arg( q_start, 0, 'g', 5 )
-                        : QString( us_tr( "%1 corrected cop(ies) added to the produced data." ) ).arg( n_made ) );
+                        : QString( us_tr( "%1 corrected cop(ies) added to the produced data." ) ).arg( n_made ) ) + csv_done );
+}
+
+// the csv file's columns; rows are added only to a file with the same ones
+QString US_Hydrodyn_Saxs_Buffer_Upturn::csv_header()
+{
+   return
+      "\"Curve\",\"Copy\","
+      // the settings
+      "\"Fit from q [1/A]\",\"Fit up to q Rg\",\"Subtract until the upturn is below [x SD]\","
+      "\"Reliable where the upturn is at most [x solute I(q)]\",\"All copies start at q [1/A]\","
+      "\"SDs below the reliable limit at most [x SD at the limit]\",\"Points below the reliable limit\","
+      // csv_results()
+      "\"Fit q min [1/A]\",\"Fit q max [1/A]\",\"Fitted points\",\"Solute I(0)\",\"Solute Rg [A]\","
+      "\"Large scatterer I(0)\",\"Large scatterer Rg [A]\",\"Large scatterer Rg determined\","
+      "\"Power-law amplitude\",\"Power-law slope\",\"Reduced chi^2\",\"Reliable from q [1/A]\","
+      "\"Subtracted below q [1/A]\",\"Largest term SD / corrected I\",\"Largest term SD / corrected I at q [1/A]\","
+      // the copy
+      "\"Copy from q [1/A]\",\"Points cut\",\"Points with SD increased\",\"SD increases limited\",\"Result\"";
+}
+
+QString US_Hydrodyn_Saxs_Buffer_Upturn::csv_results( const QString & file )
+{
+   const fit_result & r = results[ file ];
+   const vector < double > & q = buffer->f_qs[ file ];
+   QStringList v;
+   if ( r.par.size() )
+   {
+      v << us_upturn_csv_num( r.q_fit_from ) << us_upturn_csv_num( r.q_fit_to ) << QString::number( r.npts )
+        << us_upturn_csv_num( r.G ) << us_upturn_csv_num( r.Rg ) << us_upturn_csv_num( r.Ga ) << us_upturn_csv_num( r.Ra )
+        << ( r.upturn ? us_upturn_csv_text( r.ra_undetermined ? "no" : "yes" ) : QString( "" ) )
+        << us_upturn_csv_num( r.Ba ) << us_upturn_csv_num( r.Pa ) << us_upturn_csv_num( r.chi2r );
+   }
+   if ( r.ok && r.upturn )
+   {
+      v << us_upturn_csv_num( q[ r.i_reliable ] )
+        << ( r.i_end < (int) q.size() ? us_upturn_csv_num( q[ r.i_end ] ) : us_upturn_csv_text( "all" ) )
+        << us_upturn_csv_num( r.sd_ratio ) << us_upturn_csv_num( r.q_sd_ratio );
+   }
+   while ( v.size() < 15 )
+   {
+      v << "";
+   }
+   return v.join( "," );
+}
+
+QString US_Hydrodyn_Saxs_Buffer_Upturn::save_csv( const QStringList & rows )
+{
+   // the last file again, so that the rows of another run can be added to it
+   QString name = QFileDialog::getSaveFileName( this,
+                                                windowTitle() + us_tr( ": Save settings and results" ),
+                                                csv_file.isEmpty() ? QDir( QDir::currentPath() ).filePath( files[ 0 ] + "_upturn_results.csv" ) : csv_file,
+                                                us_tr( "csv files (*.csv);;All files (*)" ),
+                                                0,
+                                                QFileDialog::DontConfirmOverwrite );   // asked below
+   if ( name.isEmpty() )
+   {
+      return us_tr( "No csv file saved (cancelled)." );
+   }
+   if ( !name.endsWith( ".csv", Qt::CaseInsensitive ) )
+   {
+      name += ".csv";
+   }
+
+   bool add      = false;
+   bool new_line = false;   // the file's last line is not ended
+   if ( QFile::exists( name ) )
+   {
+      // the same columns, also after a spreadsheet has saved the file without the quotes
+      bool  same = false;
+      QFile f( name );
+      if ( f.open( QIODevice::ReadOnly ) )
+      {
+         same = QString::fromUtf8( f.readLine() ).trimmed().remove( '"' ) == csv_header().remove( '"' );
+         if ( same && f.seek( f.size() - 1 ) )
+         {
+            new_line = f.read( 1 ) != "\n";
+         }
+         f.close();
+      }
+      QMessageBox mb( QMessageBox::Question, windowTitle(),
+                      QString( same
+                               ? us_tr( "%1 already exists.\n\nAdd the new rows to it, or replace it?" )
+                               : us_tr( "%1 already exists, and its columns are not those of this csv file, so the new rows can not be added to it.\n\nReplace it?" ) )
+                      .arg( name ),
+                      QMessageBox::NoButton, this );
+      QPushButton * b_add     = same ? mb.addButton( us_tr( "Add the rows" ), QMessageBox::AcceptRole ) : (QPushButton *) 0;
+      QPushButton * b_replace = mb.addButton( us_tr( "Replace it" ), QMessageBox::AcceptRole );
+      QPushButton * b_cancel  = mb.addButton( QMessageBox::Cancel );
+      mb.setDefaultButton( same ? b_add : b_cancel );
+      mb.exec();
+      add = same && mb.clickedButton() == b_add;
+      if ( !add && mb.clickedButton() != b_replace )
+      {
+         return us_tr( "No csv file saved (cancelled)." );
+      }
+   }
+
+   QByteArray out = ( ( add ? QString( new_line ? "\n" : "" ) : csv_header() + "\n" ) + rows.join( "\n" ) + "\n" ).toUtf8();
+   QFile f( name );
+   if ( !f.open( add ? QIODevice::WriteOnly | QIODevice::Append : QIODevice::WriteOnly ) || f.write( out ) != out.size() || !f.flush() )
+   {
+      buffer->editor_msg( "red", QString( us_tr( "Upturn correction: can not write %1: %2" ) ).arg( name ).arg( f.errorString() ) );
+      return QString( us_tr( "No csv file saved: can not write %1." ) ).arg( name );
+   }
+   f.close();
+   csv_file = name;
+   QString done = QString( add ? us_tr( "%1 row(s) added to %2." ) : us_tr( "%1 row(s) saved in %2." ) ).arg( rows.size() ).arg( name );
+   buffer->editor_msg( "black", us_tr( "Upturn correction: settings and results: " ) + done );
+   return done;
 }
 
 void US_Hydrodyn_Saxs_Buffer_Upturn::help()

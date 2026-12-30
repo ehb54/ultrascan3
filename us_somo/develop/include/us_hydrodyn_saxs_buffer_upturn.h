@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QSplitter>
@@ -33,6 +34,7 @@ using namespace std;
 // With a common start q set, every copy starts there instead (so a series shares its q range): a curve without an
 // upturn is copied unchanged, and the points kept below a curve's reliable limit have their errors increased by how
 // far the term exceeds the reliable fraction of the solute's intensity, at most to a multiple of the error at that limit.
+// Making the copies can also save a csv file: a row for each curve with the settings, the results and its copy.
 
 class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
 {
@@ -101,6 +103,8 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       QLabel *                        lbl_status;
       QPushButton *                   pb_help;
       QPushButton *                   pb_make;
+      QCheckBox *                     cb_csv;                           // make() also saves the csv file
+      QString                         csv_file;                         // the last one saved, offered again
       QPushButton *                   pb_close;
       bool                            sizing_table;                     // size_table() running
 
@@ -109,8 +113,12 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
       void                            clear_plot();
       QTableWidgetItem *              cell( const QString & text, bool numeric = true );
       double                          rel_fraction();                   // le_rel, 0.25 when not valid
+      double                          splice_factor();                  // le_end_sd, 0.5 when not valid
       bool                            common_start( double & q_start ); // le_start: 0 when empty; false when not valid
       bool                            sd_max_factor( double & k );      // le_sd_max: 0 when empty (no limit); false when not valid
+      static QString                  csv_header();
+      QString                         csv_results( const QString & file ); // a row's values from the fit, as in the table
+      QString                         save_csv( const QStringList & rows ); // asks for the file; the text for the status line
 
    private slots:
       void                            fit();
