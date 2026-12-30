@@ -22,15 +22,18 @@ if(US3_NO_DB)
     )
 endif()
 
-# The calculations (us_calc_*.cpp), US_Nnls (us_nnls.cpp) and
-# US_TridiagStepper (us_tridiag_stepper.cpp) are compiled
-# without floating-point contraction (FMA), so their basic arithmetic does
-# not depend on it (see us_calc_fp.h, whose pragmas also cover MSVC and
-# qmake builds).
+# The calculations (us_calc_*.cpp), US_Nnls (us_nnls.cpp), US_SolveSim
+# (us_solve_sim.cpp) and US_TridiagStepper (us_tridiag_stepper.cpp) are
+# compiled without floating-point contraction (FMA), so their basic
+# arithmetic does not depend on it (see us_calc_fp.h, whose pragmas also
+# cover MSVC and qmake builds).
 if(NOT MSVC)
     file(GLOB CALC_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/us_calc_*.cpp")
-    set_source_files_properties(${CALC_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/us_nnls.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/us_tridiag_stepper.cpp" PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+    set_source_files_properties(${CALC_SOURCES}
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_nnls.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_solve_sim.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/us_tridiag_stepper.cpp"
+        PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
 # Generate build-time debug_text defaults header for both shared and static utils.

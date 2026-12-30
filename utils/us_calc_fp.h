@@ -1,7 +1,8 @@
 //! \file us_calc_fp.h
-//! \brief Floating-point policy of the calculations (us_calc_*.cpp, us_nnls.cpp).
+//! \brief Floating-point policy of the calculations (us_calc_*.cpp, us_nnls.cpp,
+//!        us_solve_sim.cpp, us_tridiag_stepper.cpp).
 //!
-//! Every us_calc source file and us_nnls.cpp include this.  Compilers may fuse
+//! Each of these source files includes this.  Compilers may fuse
 //! a multiply and an add into one instruction (FMA), which rounds once instead
 //! of twice; where they do depends on the compiler, the target and the shape
 //! of the surrounding code.  These files turn this contraction off, so the
