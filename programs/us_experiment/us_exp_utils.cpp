@@ -689,32 +689,8 @@ DbgLv(1) << "mainw->automode" << mainw->automode;
   for ( opd = ul2_operator_for_optima.begin(); opd != ul2_operator_for_optima.end(); ++opd )
     qDebug() << "Optima, operator -- " << opd.key() << opd.value();
   ///////////
-  
-   int inv_lev    = US_Settings::us_inv_level();
 
-   if ( inv_lev < 3 && mainw->automode )
-     {
-       mainw->isOperatorAny = false;
-       QMap<QString, bool>::iterator op;
-       for ( op = ul2_operator_for_optima.begin(); op != ul2_operator_for_optima.end(); ++op )
-	 {
-	   if ( op.value() )
-	     {
-	       mainw->isOperatorAny = true;
-	       break;
-	     }
-	 }
-
-       for ( op = ul2_operator_for_optima.begin(); op != ul2_operator_for_optima.end(); ++op )
-	 {
-	   QString iname = op.key();
-	   if ( !op.value() )
-	     mainw->instruments_no_permit << iname;
-	 }
-     }
-   //////////////////
-   mainw->enable_disable_prev_next_btns();
-
+  mainw->enable_disable_prev_next_btns();
 }
 
 
@@ -783,6 +759,38 @@ void US_ExperGuiGeneral::update_inv( void )
 }
 
 
+// Which instruments a non-admin may be offered in GMP mode, from the last check
+void US_ExperGuiGeneral::apply_operator_permits( void )
+{
+   int inv_lev = US_Settings::us_inv_level();
+
+   mainw->instruments_no_permit.clear();
+
+   if ( inv_lev < 3 && mainw->automode )
+   {
+      mainw->isOperatorAny = false;
+      QMap<QString, bool>::iterator op;
+      for ( op = ul2_operator_for_optima.begin(); op != ul2_operator_for_optima.end(); ++op )
+      {
+         if ( op.value() )
+         {
+            mainw->isOperatorAny = true;
+            break;
+         }
+      }
+
+      for ( op = ul2_operator_for_optima.begin(); op != ul2_operator_for_optima.end(); ++op )
+      {
+         QString iname = op.key();
+         if ( !op.value() )
+         {
+            mainw->instruments_no_permit << iname;
+         }
+      }
+   }
+   //////////////////
+}
+
 //IF USER cannot edit anything (low-level user)
 void US_ExperGuiGeneral::check_user_level()
 {
@@ -813,20 +821,26 @@ void US_ExperGuiGeneral::check_user_level()
        // 	 {  // Must read lab/instrument/operator info one time
        auto db = US_DBProvider::open();
 
-       if ( db->lastErrno() != US_DB2::OK )
-       {
-          QMessageBox::information( this, tr( "Error" ), tr( "Error making the DB connection.\n" ) );
-       }
+       mainw->permit_lookup_failed = ( db->lastErrno() != US_DB2::OK );
 
        QVector<US_Rotor::Lab> lablist;
-       if ( db->lastErrno() == US_DB2::OK )
+       if ( !mainw->permit_lookup_failed )
        {
-          const US_Rotor::Status labStatus = US_Rotor::readLabsDB( lablist, db.get() );
-          if ( labStatus != US_Rotor::ROTOR_OK && labStatus != US_Rotor::NOT_FOUND )
-          {
-             QMessageBox::warning(
-                this, tr( "Database Problem" ), tr( "Could not read the labs from the database:\n" ) + db->lastError() );
-          }
+          const US_Rotor::Status labStatus = US_Rotor::readLabsDB( lablist, db.get(), true ); // active operators only
+          mainw->permit_lookup_failed      = ( labStatus != US_Rotor::ROTOR_OK && labStatus != US_Rotor::NOT_FOUND );
+       }
+
+       if ( mainw->permit_lookup_failed )
+       {
+          const QString effect = mainw->automode ? tr( "No instruments are offered until the check succeeds. " ) : QString();
+          QMessageBox::warning( this,
+                                tr( "Database Problem" ),
+                                tr( "Could not check your operator permissions.\n\n"
+                                    "%1To try again, open the Lab/Rotor tab, then return to the General tab. "
+                                    "If you were sent back to the Run Manager, open the run again.\n"
+                                    "If it fails again, contact your LIMS administrator.\n\n"
+                                    "Details: %2" )
+                                   .arg( effect, db->lastError() ) );
        }
 
       // Without a lab list the user is an operator on no Optima
@@ -999,7 +1013,9 @@ void US_ExperGuiGeneral::check_user_level()
    // 	   DbgLv(1) << "EGGe:ckulev: SIGNAL!!!!" ;
    // 	 }
    //   }
-      
+
+
+     apply_operator_permits();
 }
 
 // Save panel controls when about to leave the panel
@@ -1101,6 +1117,19 @@ void US_ExperGuiRotor::initPanel()
      mainw->global_reset = false;
    qDebug() << "GLOBAL RESET: " << mainw->global_reset;
 
+   // Read again if the list is empty (a failed read) or the permits changed
+   if ( sibSValue( "general", "dbdisk" ) == "DB" && ( cb_optima->count() == 0 || built_permits != permitState() ) )
+   {
+      const bool save_fti = first_time_init;
+      first_time_init     = true;
+      if ( labs.isEmpty() )
+      {
+         loadLabs();
+      }
+      changeLab( qMax( cb_lab->currentIndex(), 0 ) );
+      first_time_init = save_fti;
+   }
+
    // Populate GUI settings from protocol controls
    bool was_changed     = changed;       // Save changed state
 DbgLv(1) << "EGRo: inP: was_changed" << was_changed;
@@ -1145,11 +1174,11 @@ DbgLv(1) << "EGRo: inP: calib_entr" << cal_entr;
                                     "However, due to its current unavailability, the instrument in use will be changed to the first available intrument, <b>%2</b>." )
                                 .arg(  rpRotor->instrname ).arg( mainw->currentInstrument[ "name" ] ));
 
-       if ( !message_instr_shown )
-         {
-           msg_instr_avail->show();
-           message_instr_shown = true;
-         }
+       if ( !message_instr_shown && cb_optima->count() > 0 )
+       {
+          msg_instr_avail->show();
+          message_instr_shown = true;
+       }
      }
    else
      changeOptima( cb_optima->findText( optima_name ) ); //<-- Do actual connection test in changeLab();
@@ -1310,6 +1339,12 @@ void US_ExperGuiRotor::init_grevs( void )
   qDebug() << "init_invs(), query --  " << query;
   db->query( query );
 
+  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
+  {
+     warnLookupFailed( tr( "reviewers" ), db->lastError() );
+     return;
+  }
+
   while ( db->next() )
   {
      int     g_invID     = db->value( 0 ).toInt();
@@ -1340,6 +1375,12 @@ void US_ExperGuiRotor::init_gapprs( void )
   qDebug() << "init_apprs(), query --  " << query;
   db->query( query );
 
+  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
+  {
+     warnLookupFailed( tr( "approvers" ), db->lastError() );
+     return;
+  }
+
   while ( db->next() )
   {
      int     g_invID     = db->value( 0 ).toInt();
@@ -1366,9 +1407,15 @@ void US_ExperGuiRotor::init_gsmes( void )
    }
 
   QStringList query;
-  query << "get_people" << "%" + QString("") + "%";
+  query << "get_people_gsme" << "%" + QString( "" ) + "%";
   qDebug() << "init_smes(), query --  " << query;
   db->query( query );
+
+  if ( db->lastErrno() != US_DB2::OK && db->lastErrno() != US_DB2::NOROWS )
+  {
+     warnLookupFailed( tr( "SMEs" ), db->lastError() );
+     return;
+  }
 
   while ( db->next() )
   {

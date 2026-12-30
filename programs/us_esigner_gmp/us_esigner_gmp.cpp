@@ -2123,7 +2123,6 @@ void US_eSignaturesGMP::selectGMPRun( void )
   set_revOper_panel_gui();
 
   //Enable button to change/set assigned oper(s) / rev(s)
-  pb_add_oper    -> setEnabled( true );
   pb_remove_oper -> setEnabled( true );
   setUnset_AddRemove_RevAppr_bttn( "Reviewer" );
   setUnset_AddRemove_RevAppr_bttn( "Approver" );
@@ -2216,7 +2215,6 @@ void US_eSignaturesGMP::selectGMPRun_sa( void )
   gmp_run_details = read_autoflow_record( autoflowID, "HISTORY" );   //<== TODO: autoflowHistory should be read!!
 
   //Enable button to change/set assigned oper(s) / rev(s)
-  pb_add_oper    -> setEnabled( true );
   pb_remove_oper -> setEnabled( true );
   setUnset_AddRemove_RevAppr_bttn( "Reviewer" );
   setUnset_AddRemove_RevAppr_bttn( "Approver" );
@@ -2246,7 +2244,8 @@ void US_eSignaturesGMP::reset_set_revOper_panel( void )
   gmp_run_details   .clear();
   eSign_details     .clear();
   isEsignRecord     = false;
-  
+
+  pb_add_oper->setEnabled( false );
   pb_set_operRev -> setEnabled( false );
 }
 
@@ -2264,6 +2263,7 @@ void US_eSignaturesGMP::set_revOper_panel_gui( void )
   //Set Operators for Optima:
   QStringList sl_operators = read_operators( gmp_run_details[ "OptimaID" ] );
   cb_choose_operator -> addItems( sl_operators );
+  pb_add_oper->setEnabled( cb_choose_operator->count() > 0 );
 
   //Read autoflowGMPReportEsign record by autoflowID:
   eSign_details = read_autoflowGMPReportEsign_record( gmp_run_details[ "autoflowID" ] );
@@ -2360,9 +2360,9 @@ void US_eSignaturesGMP::set_revOper_panel_gui_sa( void )
     }
   else
     {
-      pb_add_oper -> setEnabled( true );
-      pb_remove_oper -> setEnabled( true );
-      cb_choose_operator -> setEnabled( true );
+       pb_add_oper->setEnabled( cb_choose_operator->count() > 0 );
+       pb_remove_oper->setEnabled( true );
+       cb_choose_operator->setEnabled( true );
     }
   if ( reviewers_info. contains("completed") && reviewers_info["completed"] == "YES" )
     {
@@ -2858,8 +2858,19 @@ QMap< QString, QString>  US_eSignaturesGMP::read_autoflow_record( int autoflowID
 }
 
 
-
 // get operators from instrumentID
+// Report a failed operator lookup and say how to retry
+void US_eSignaturesGMP::warnOperatorsFailed( const QString& error )
+{
+   QMessageBox::warning( this,
+                         tr( "Database Problem" ),
+                         tr( "Could not read the operators from the database.\n\n"
+                             "To try again, click \"%1\" and choose the run again.\n"
+                             "If it fails again, contact your LIMS administrator.\n\n"
+                             "Details: %2" )
+                            .arg( pb_selRun_operRev_set->text(), error ) );
+}
+
 QStringList US_eSignaturesGMP::read_operators( QString optima_id )
 {
   QStringList instr_opers;
@@ -2869,17 +2880,16 @@ QStringList US_eSignaturesGMP::read_operators( QString optima_id )
 
   if ( db->lastErrno() != US_DB2::OK )
     {
-      QMessageBox::warning( this, tr( "LIMS DB Connection Problem" ),
-			    tr( "Could not connect to database \n" ) + db->lastError() );
+       warnOperatorsFailed( db->lastError() );
 
-      return instr_opers;
+       return instr_opers;
     }
 
   qDebug() << "OptimaID -- " << optima_id;
   
   //Get operators for this instrID:
   QStringList qry;
-  qry << "get_operator_names" << optima_id;
+  qry << "get_operator_names_active" << optima_id; // activated && enabled only
   db->query( qry );
 
   if ( db->lastErrno() == US_DB2::OK )
@@ -2893,6 +2903,11 @@ QStringList US_eSignaturesGMP::read_operators( QString optima_id )
 	  
 	  instr_opers << QString::number(ID) + ". " + lname + ", " + fname;
 	}
+    }
+
+    else if ( db->lastErrno() != US_DB2::NOROWS )
+    {
+       warnOperatorsFailed( db->lastError() );
     }
 
   return instr_opers;

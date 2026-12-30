@@ -66,6 +66,31 @@ Selection of the hardware and experiment type, along with the assignment of role
 .. image:: ../../_static/images/gmp/data_acquisition/experiment/gmp_data_acquisition_experiment_14.png
     :align: center
 
+**Who appears in the role lists.** Every list shows only accounts that are both activated and enabled. In addition:
+
+* **Operator:** the person must have a permit for the selected instrument.
+* **Reviewer** and **Approver:** the person must have the matching GMP role.
+* **SME:** any activated and enabled account.
+
+A person can hold only one of the Operator, Reviewer and Approver roles in a run. **Add to List** is disabled when a list has no candidates. The same operator rule applies when roles are reassigned in the e-signature programs. Disabling an account does not change roles or signatures already recorded.
+
+If the database cannot be read, a **Database Problem** warning is shown. To try again:
+
+* **Lab, instrument, operator, reviewer, approver or SME lists:** open the **General** tab, then return to the **Lab/Rotor** tab.
+* **Operator permission check** (users below level 3): open the **Lab/Rotor** tab, then return to the **General** tab. In GMP mode no instruments are offered until the check succeeds. If you were sent back to the Run Manager, open the run again.
+* **E-signature operator list:** click the run selection button (**Select GMP Run**, or **Select Completed GMP Run with Generated Report** when reassigning) and choose the run again.
+
+If it fails again, contact your LIMS administrator.
+
+**For LIMS administrators.** These lists need the current versions of two stored procedure scripts from the ``us3_sql`` repository. Apply both to every LIMS database **before** installing the matching UltraScan version:
+
+.. code-block:: bash
+
+    mysql -u us3admin -p DATABASE_NAME < us3_people_procs.sql
+    mysql -u us3admin -p DATABASE_NAME < us3_hardware_procs.sql
+
+``us3_people_procs.sql`` filters the investigator, reviewer and approver lists and adds ``get_people_gsme``. ``us3_hardware_procs.sql`` adds ``get_operator_names_active`` and leaves ``get_operator_names`` unchanged for hardware editing.
+
 
 2.1. Advanced Lab/Rotor/Calibration
 ---------------------------------------

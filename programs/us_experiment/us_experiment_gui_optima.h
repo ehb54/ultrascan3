@@ -82,6 +82,7 @@ class US_ExperGuiGeneral : public US_WidgetsDialog
   
 
       void check_user_level( void );
+      void         apply_operator_permits( void );
       void update_inv( void );
       void check_runname( void );
       int loaded_proto;
@@ -206,6 +207,9 @@ class US_ExperGuiRotor : public US_WidgetsDialog
       QVector< SP_SPEEDPROFILE >         speedsteps;   //!< Speed steps
   
    private:
+      QString                                permitState( void ) const;
+      QString                                built_permits; //!< permitState() when the instrument list was filled
+
       US_ExperimentMain*   mainw;
       US_RunProtocol::RunProtoRotor*      rpRotor;        // Rotor protocol
       US_RunProtocol::RunProtoSpeed*      rpSpeed;  
@@ -298,6 +302,8 @@ class US_ExperGuiRotor : public US_WidgetsDialog
       
    private slots:
       void changeLab  ( int );     // Slot for change in lab
+      void                       loadLabs();
+      void                       warnLookupFailed( const QString&, const QString& );
       void changeRotor( int );     // Slot for change in rotor
       void changeCalib( int );     // Slot for change in calibration
 
@@ -1184,6 +1190,7 @@ class US_ExperimentMain : public US_Widgets
       QStringList instruments_in_use;
       QStringList instruments_no_permit;
       bool isOperatorAny;
+      bool                                            permit_lookup_failed = false; //!< operator permits could not be read
 
       int tabHeight;
       int buttLHeight;
