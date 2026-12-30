@@ -598,7 +598,7 @@ class US_MPI_Analysis : public QObject
         void    dmga_worker_loop   ( void );
         DGene   new_dmga_gene      ( void );
         void    mutate_dgene       ( DGene& );
-        void    cross_dgene        ( DGene&, const QList< DGene >& );
+        void                   cross_dgene( DGene&, const QList<DGene>& );
         int     migrate_dgenes     ( void );
         double  get_fitness_dmga   ( DGene& );
         double                 get_fitness_v_dmga( const US_Vector&, const US_Vector& );
