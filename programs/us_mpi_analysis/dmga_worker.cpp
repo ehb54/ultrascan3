@@ -1135,7 +1135,7 @@ void US_MPI_Analysis::calc_residuals_dmga( int offset, int dset_count, SIMULATIO
    for ( int ee = offset; ee < lim_offs; ee++ )
    {
       US_Model               model;
-      US_Math2::SolutionData sd;
+      US_Math2::SolutionData sd{};
       US_SolveSim::DataSet*  dset   = data_sets[ ee ];
       US_DataIO::EditedData* edata  = &dset->run_data;
       US_DataIO::RawData     simdat;
