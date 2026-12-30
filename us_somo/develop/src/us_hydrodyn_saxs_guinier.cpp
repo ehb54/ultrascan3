@@ -16,6 +16,7 @@
 #include "../include/us_math.h"
 #include <qwaitcondition.h>
 #include "qwt_symbol.h"
+#include <qwt_scale_div.h>
 # include <qwt_scale_engine.h>
 //Added by qt3to4:
 #include <QTextStream>
@@ -41,11 +42,15 @@ static std::basic_ostream<char>& operator<<(std::basic_ostream<char>& os, const 
    return os << qPrintable(str);
 }
 
-static vector < QString >                    guinier_names;
-static vector < vector  < double > >         guinier_q2;
-static vector < vector  < double > >         guinier_lnI;
-static vector < vector  < double > >         guinier_sd;
-static vector < map     < double, double > > guinier_removed;
+static vector < QString >             guinier_names;
+static vector < vector < double > >   guinier_q2;
+static vector < vector < double > >   guinier_lnI;
+static vector < vector < double > >   guinier_sd;
+static vector < vector < bool > >     guinier_used;   // the points used in the regression, the others are excluded from it
+// the regression lines, guinier_line_a + guinier_line_b * q^2, in the units of guinier_lnI
+static vector < vector < double > >   guinier_line_q2;   // the q^2 range of the regression, empty if there is no regression
+static vector < double >              guinier_line_a;
+static vector < double >              guinier_line_b;
 
 static void clear_csv_data()
 {
@@ -53,53 +58,135 @@ static void clear_csv_data()
    guinier_q2     .clear( );
    guinier_lnI    .clear( );
    guinier_sd     .clear( );
-   guinier_removed.clear( );
+   guinier_used   .clear( );
+   guinier_line_q2.clear( );
+   guinier_line_a .clear( );
+   guinier_line_b .clear( );
 }
 
-static void write_csv_data( QFile * f, QString I_tag )
+static void add_csv_line( const vector < double > & q2_range, double a, double b )
 {
-   int maxlen = 0;
-   for ( int i = 0; i < (int)guinier_q2.size(); ++i )
+   guinier_line_q2.push_back( q2_range );
+   guinier_line_a .push_back( a );
+   guinier_line_b .push_back( b );
+}
+
+// which points of a curve the regression from lowq2 to highq2 used: the ones in this range that were not removed as outliers
+static vector < bool > csv_points_used( const vector < double > & q2, double lowq2, double highq2, const map < double, double > & removed )
+{
+   // the limits are squares of the q values returned by the fit, their last digits can differ from the points' q^2
+   const double margin = 1e-10;
+   vector < bool > used( q2.size(), false );
+   for ( int j = 0; j < (int) q2.size(); ++j )
    {
-      if ( maxlen < (int)guinier_q2[ i ].size() )
+      used[ j ] =
+         q2[ j ] >= lowq2  * ( 1e0 - margin ) &&
+         q2[ j ] <= highq2 * ( 1e0 + margin ) &&
+         !removed.count( q2[ j ] );
+   }
+   return used;
+}
+
+// a row for each point in the q^2 range shown in the plot, the points used in the regression and the excluded ones in
+// separate columns with a common q^2 column; then the two end points of the regression line, over the points used in the
+// regression and from the first to the last row
+static void write_csv_data( QFile * f, QString I_tag, const QwtPlot * plot )
+{
+   const QwtScaleDiv shown = plot->axisScaleDiv( QwtPlot::xBottom );
+   const double margin     = 1e-9 * shown.range();   // a point on the edge of the plot is shown
+   const double lowq2      = shown.lowerBound() - margin;
+   const double highq2     = shown.upperBound() + margin;
+
+   vector < vector < int > > rows( guinier_names.size() );
+   int maxlen = 0;
+   for ( int i = 0; i < (int) guinier_names.size(); ++i )
+   {
+      for ( int j = 0; j < (int) guinier_q2[ i ].size(); ++j )
       {
-         maxlen = (int)guinier_q2[ i ].size();
+         if ( guinier_q2[ i ][ j ] >= lowq2 && guinier_q2[ i ][ j ] <= highq2 )
+         {
+            rows[ i ].push_back( j );
+         }
+      }
+      if ( maxlen < (int) rows[ i ].size() )
+      {
+         maxlen = (int) rows[ i ].size();
+      }
+      if ( maxlen < (int) guinier_line_q2[ i ].size() )
+      {
+         maxlen = (int) guinier_line_q2[ i ].size();
       }
    }
 
    vector < QStringList > out( maxlen + 1 ); // +1 for header
 
-   // output a column at a time
-
-   for ( int i = 0; i < (int)guinier_names.size(); ++i )
+   for ( int i = 0; i < (int) guinier_names.size(); ++i )
    {
+      const bool has_sd = guinier_sd[ i ].size() > 0;
+
       out[ 0 ] << QString( "\"%1 q^2\"" ).arg( guinier_names[ i ] );
-      for ( int j = 0; j < maxlen; ++j )
+      for ( const QString & excluded : { QString( "" ), QString( " excluded" ) } )
       {
-         out[ j + 1 ] << ( j < (int) guinier_q2[ i ].size() ? QString( "%1" ).arg( guinier_q2[ i ][ j ], 0, 'g', 8 ) : QString( "" ) );
-      }
-
-      out[ 0 ] << QString( "\"%1 %2\"" ).arg( guinier_names[ i ] ).arg( I_tag );
-
-      for ( int j = 0; j < maxlen; ++j )
-      {
-         out[ j + 1 ] << ( j < (int) guinier_lnI[ i ].size() ? QString( "%1" ).arg( guinier_lnI[ i ][ j ], 0, 'g', 8 ) : QString( "" ) );
-      }
-
-      if ( guinier_sd[ i ].size() )
-      {
-         out[ 0 ] << QString( "\"%1 S.D.\"" ).arg( guinier_names[ i ] );
-         for ( int j = 0; j < maxlen; ++j )
+         out[ 0 ] << QString( "\"%1 %2%3\"" ).arg( guinier_names[ i ] ).arg( I_tag ).arg( excluded );
+         if ( has_sd )
          {
-            out[ j + 1 ] << ( j < (int) guinier_sd[ i ].size() ? QString( "%1" ).arg( guinier_sd[ i ][ j ], 0, 'g', 8 ) : QString( "" ) );
+            out[ 0 ] << QString( "\"%1 S.D.%2\"" ).arg( guinier_names[ i ] ).arg( excluded );
          }
-         if ( guinier_removed[ i ].size() )
+      }
+
+      vector < double > window_q2;
+      if ( guinier_line_q2[ i ].size() )
+      {
+         window_q2 = { shown.lowerBound(), shown.upperBound() };
+         if ( rows[ i ].size() > 1 )
          {
-            out[ 0 ] << QString( "\"%1 removed\"" ).arg( guinier_names[ i ] );
-            for ( int j = 0; j < maxlen; ++j )
+            window_q2 = { guinier_q2[ i ][ rows[ i ].front() ], guinier_q2[ i ][ rows[ i ].back() ] };
+         }
+      }
+      const vector < vector < double > > lines_q2 = { guinier_line_q2[ i ], window_q2 };
+      for ( const QString & line : { QString( "" ), QString( " (window)" ) } )
+      {
+         out[ 0 ]
+            << QString( "\"%1 line q^2%2\"" ).arg( guinier_names[ i ] ).arg( line )
+            << QString( "\"%1 line %2%3\"" ).arg( guinier_names[ i ] ).arg( I_tag ).arg( line );
+      }
+
+      for ( int r = 0; r < maxlen; ++r )
+      {
+         QString q2;
+         QString lnI;
+         QString sd;
+         bool    used = false;
+         if ( r < (int) rows[ i ].size() )
+         {
+            const int j = rows[ i ][ r ];
+            used = guinier_used[ i ][ j ];
+            q2   = QString( "%1" ).arg( guinier_q2 [ i ][ j ], 0, 'g', 8 );
+            lnI  = QString( "%1" ).arg( guinier_lnI[ i ][ j ], 0, 'g', 8 );
+            if ( has_sd )
             {
-               out[ j + 1 ] <<
-                  ( j < (int) guinier_q2[ i ].size() && guinier_removed[ i ].count( guinier_q2[ i ][ j ] ) ? "\"X\"" : "" );
+               sd = QString( "%1" ).arg( guinier_sd[ i ][ j ], 0, 'g', 8 );
+            }
+         }
+
+         out[ r + 1 ] << q2;
+         for ( const bool column_used : { true, false } )
+         {
+            out[ r + 1 ] << ( used == column_used ? lnI : QString( "" ) );
+            if ( has_sd )
+            {
+               out[ r + 1 ] << ( used == column_used ? sd : QString( "" ) );
+            }
+         }
+         for ( const vector < double > & line_q2 : lines_q2 )
+         {
+            if ( r < (int) line_q2.size() )
+            {
+               out[ r + 1 ]
+                  << QString( "%1" ).arg( line_q2[ r ], 0, 'g', 8 )
+                  << QString( "%1" ).arg( guinier_line_a[ i ] + guinier_line_b[ i ] * line_q2[ r ], 0, 'g', 8 );
+            } else {
+               out[ r + 1 ] << "" << "";
             }
          }
       }
@@ -277,8 +364,10 @@ void US_Hydrodyn_Saxs::run_guinier_Rt()
       "\"Delta_e(p-s)\","
       "\"q min\","
       "\"q max\","
-      "\"q*Rc min\","
-      "\"q*Rc max\","
+      "\"q^2 min\","
+      "\"q^2 max\","
+      "\"q*Rt min\","
+      "\"q*Rt max\","
       "\"starting point\","
       "\"ending point\","
       "\"points used\","
@@ -359,7 +448,7 @@ void US_Hydrodyn_Saxs::run_guinier_Rt()
          {
             editor_msg( "red", QString(us_tr("Can not create file %1\n")).arg(f.fileName()));
          } else {
-            write_csv_data( & f, "ln q*I" );
+            write_csv_data( & f, "ln q^2*I", plot_saxs );
             editor->append(QString(us_tr("Created file %1\n")).arg(f.fileName()));
          }
       }
@@ -397,7 +486,7 @@ void US_Hydrodyn_Saxs::guinier_frame_plot( const QString & title, const QStringL
          i < plotted_Iq.size();
          i++ )
    {
-      QColor tmp = plot_colors[ i % plot_colors.size() ];
+      QColor tmp = iq_color( i );
       color_index.push_back( (double) ( tmp.red() * 256 + tmp.green() ) * 256 + tmp.blue() );
       parameters[ QString( "%1-name" ).arg( i ) ]  = qsl_plotted_iq_names[ i ];
    }
@@ -515,6 +604,8 @@ void US_Hydrodyn_Saxs::run_guinier_cs()
       "\"Delta_e(p-s)\","
       "\"q min\","
       "\"q max\","
+      "\"q^2 min\","
+      "\"q^2 max\","
       "\"q*Rc min\","
       "\"q*Rc max\","
       "\"starting point\","
@@ -597,7 +688,7 @@ void US_Hydrodyn_Saxs::run_guinier_cs()
          {
             editor_msg( "red", QString(us_tr("Can not create file %1\n")).arg(f.fileName()));
          } else {
-            write_csv_data( & f, "ln q*I" );
+            write_csv_data( & f, "ln q*I", plot_saxs );
             editor->append(QString(us_tr("Created file %1\n")).arg(f.fileName()));
          }
       }
@@ -645,6 +736,8 @@ void US_Hydrodyn_Saxs::run_guinier_analysis()
       "\"Delta_e(p-s)\","
       "\"q min\","
       "\"q max\","
+      "\"q^2 min\","
+      "\"q^2 max\","
       "\"q*Rg min\","
       "\"q*Rg max\","
       "\"starting point\","
@@ -661,7 +754,7 @@ void US_Hydrodyn_Saxs::run_guinier_analysis()
       "\"SD weighting\","
       "\"Vc[T]\","
       "\"Qr[T]\","
-      "\"MW[RT])\","
+      "\"MW[RT]\","
       "\"Vc[T] notes\","
       ;
    
@@ -743,7 +836,7 @@ void US_Hydrodyn_Saxs::run_guinier_analysis()
          {
             editor_msg( "red", QString(us_tr("Can not create file %1\n")).arg(f.fileName()));
          } else {
-            write_csv_data( & f, "ln I" );
+            write_csv_data( & f, "ln I", plot_saxs );
             editor->append(QString(us_tr("Created file %1\n")).arg(f.fileName()));
          }
       }
@@ -784,8 +877,9 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
 
    bool use_SD_weighting = our_saxs_options->guinier_use_sd;
    bool use_guinier_outlier_reject = our_saxs_options->guinier_outlier_reject;
-   bool istarq = qsl_plotted_iq_names[ i ].contains( "_Istarq_" );
-   bool ihashq = qsl_plotted_iq_names[ i ].contains( "_Ihashq_" );
+   // MW[RT] and MW[C] are computed from Vc = I(0) / sum( q * I(q) * dq ). The I#(q) and I*(q) curves are I(q) multiplied by a constant,
+   // which cancels out in Vc, so they are used as they are. The MALS and UV-Vis ones do not cover the q range these methods need
+   bool no_vc_mw = qsl_plotted_iq_names[ i ].contains( QRegularExpression( "_(MALS|UV_Vis)_I(star|hash)q_" ) );
 
    if ( use_SD_weighting )
    {
@@ -1245,7 +1339,7 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
 
          double MW;
          double MW_sd;
-         double ICL;
+         double ICL = 0e0; // stays 0 if not used
 
          //          if ( mw_from_I0( qsl_plotted_iq_names[ i ], siga, MW_sd, ICL ) )
          //          {
@@ -1313,9 +1407,13 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
          QString messagest;
          QString notest;
          QString warningt;
+         bool mwt_ok = false;
 
-         if ( !istarq && !ihashq ) {
-            if ( US_Saxs_Util::mwt( 
+         if ( no_vc_mw )
+         {
+            messagest = us_tr( "not calculated for MALS curves" );
+         } else {
+            mwt_ok = US_Saxs_Util::mwt(
                                    plotted_q[ i ],
                                    plotted_I[ i ],
                                    Rg,
@@ -1335,7 +1433,8 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                                    messagest,
                                    notest,
                                    warningt
-                                    ) )
+                                    );
+            if ( mwt_ok )
             {
                report += QString(" Vc[T] %1 Qr[T] %2 MW[RT] %3 ")
                   .arg(QString::number(Vct, 'e', 1))
@@ -1357,10 +1456,14 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
          double mwc_sd;
          QString messagesc;
          QString notesc;
+         bool mwc_ok = false;
 
-         if ( started_in_expert_mode && !istarq && !ihashq )
+         if ( no_vc_mw )
          {
-            if (
+            messagesc = us_tr( "not calculated for MALS curves" );
+         } else if ( started_in_expert_mode )
+         {
+            mwc_ok =
                 ((US_Hydrodyn *)us_hydrodyn)->saxs_util->mwc( 
                                                              plotted_q[ i ],
                                                              plotted_I[ i ],
@@ -1377,7 +1480,8 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                                                              mwc_sd,
                                                              messagesc,
                                                              notesc
-                                                              ) )
+                                                              );
+            if ( mwc_ok )
             {
                report += QString(" Vc[%1,C] %2 Qr[C] %3 MW[C] %4 ")
                   .arg(QString::number(qm, 'f', 3))
@@ -1430,7 +1534,7 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
             .arg( siga )
             .arg( MW )
             .arg( MW_sd )
-            .arg( ICL )
+            .arg( ICL ? QString( "%1" ).arg( ICL ) : QString( "" ) )
             ;
 
          csvlog += 
@@ -1443,9 +1547,13 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                     "%6,"
                     "%7,"
                     "%8,"
+                    "%9,"
+                    "%10,"
                     )
             .arg( smin )
             .arg( smax )
+            .arg( smin * smin )
+            .arg( smax * smax )
             .arg( sRgmin )
             .arg( sRgmax )
             .arg( beststart + 1 )
@@ -1487,9 +1595,11 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                ;
          }
 
-         if ( !istarq && !ihashq ) {
-            csvlog += 
-               QString( 
+         // not computed: no values, the reason in the notes
+         if ( mwt_ok )
+         {
+            csvlog +=
+               QString(
                        "%1,"
                        "%2,"
                        "%3,"
@@ -1500,11 +1610,16 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                .arg( mwt )
                .arg( notest )
                ;
+         } else {
+            csvlog += QString( ",,,\"%1\"," ).arg( QString( messagest + " " + notest ).trimmed() );
+         }
 
-            if ( started_in_expert_mode )
+         if ( started_in_expert_mode )
+         {
+            if ( mwc_ok )
             {
-               csvlog += 
-                  QString( 
+               csvlog +=
+                  QString(
                           "%1,"
                           "%2,"
                           "%3,"
@@ -1515,6 +1630,8 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
                   .arg( mwc )
                   .arg( notesc )
                   ;
+            } else {
+               csvlog += QString( ",,,\"%1\"," ).arg( QString( messagesc + " " + notesc ).trimmed() );
             }
          }
 
@@ -1553,16 +1670,23 @@ bool US_Hydrodyn_Saxs::guinier_analysis( unsigned int i, QString &csvlog )
       guinier_q2 .push_back( q2  );
       guinier_lnI.push_back( lnI );
       guinier_sd .push_back( sd  );
-      if ( use_guinier_outlier_reject )
+      if ( plotted_guinier_valid.count( i ) && plotted_guinier_valid[ i ] )
       {
-         guinier_removed.push_back( plotted_guinier_pts_removed.count( i ) ?
-                                    plotted_guinier_pts_removed[ i ] : empty_removed 
-                                    );
+         guinier_used.push_back( csv_points_used( q2,
+                                                  plotted_guinier_lowq2 [ i ],
+                                                  plotted_guinier_highq2[ i ],
+                                                  use_guinier_outlier_reject && plotted_guinier_pts_removed.count( i ) ?
+                                                  plotted_guinier_pts_removed[ i ] : empty_removed
+                                                  ) );
+         mw_from_I0( qsl_plotted_iq_names[ i ], exp( plotted_guinier_a[ i ] ), mw, ICL );   // as the points above
+         add_csv_line( { plotted_guinier_lowq2[ i ], plotted_guinier_highq2[ i ] }, log( mw ), plotted_guinier_b[ i ] );
       } else {
-         guinier_removed.push_back( empty_removed );
-      }         
+         // no regression: no point was used and there is no line
+         guinier_used.push_back( vector < bool >( q2.size(), false ) );
+         add_csv_line( vector < double >(), 0e0, 0e0 );
+      }
    }
-   editor_msg( plot_colors[i % plot_colors.size()], plot_saxs->canvasBackground().color(), report );
+   editor_msg( iq_color( i ), plot_saxs->canvasBackground().color(), report );
    if ( ( (US_Hydrodyn *) us_hydrodyn )->gui_script )
    {
       // nobody at the keyboard: the editor is invisible, echo the report
@@ -2019,7 +2143,7 @@ bool US_Hydrodyn_Saxs::cs_guinier_analysis( unsigned int i, QString &csvlog )
 
          double ML;
          double ML_sd;
-         double ICL;
+         double ICL = 0e0; // stays 0 if not used
 
          // ml_from_qI0( qsl_plotted_iq_names[ i ], I0, ML_sd, ICL );
          if ( !ml_from_qI0( qsl_plotted_iq_names[ i ], I0, ML, ICL ) )
@@ -2106,7 +2230,7 @@ bool US_Hydrodyn_Saxs::cs_guinier_analysis( unsigned int i, QString &csvlog )
             .arg( siga )
             .arg( ML )
             .arg( ML_sd )
-            .arg( ICL )
+            .arg( ICL ? QString( "%1" ).arg( ICL ) : QString( "" ) )
             ;
 
          csvlog += 
@@ -2119,9 +2243,13 @@ bool US_Hydrodyn_Saxs::cs_guinier_analysis( unsigned int i, QString &csvlog )
                     "%6,"
                     "%7,"
                     "%8,"
+                    "%9,"
+                    "%10,"
                     )
             .arg( smin )
             .arg( smax )
+            .arg( smin * smin )
+            .arg( smax * smax )
             .arg( sRgmin )
             .arg( sRgmax )
             .arg( beststart + 1 )
@@ -2199,16 +2327,23 @@ bool US_Hydrodyn_Saxs::cs_guinier_analysis( unsigned int i, QString &csvlog )
       guinier_q2 .push_back( q2  );
       guinier_lnI.push_back( lnI );
       guinier_sd .push_back( sd  );
-      if ( use_guinier_outlier_reject )
+      if ( plotted_cs_guinier_valid.count( i ) && plotted_cs_guinier_valid[ i ] )
       {
-         guinier_removed.push_back( plotted_cs_guinier_pts_removed.count( i ) ?
-                                    plotted_cs_guinier_pts_removed[ i ] : empty_removed 
-                                    );
+         guinier_used.push_back( csv_points_used( q2,
+                                                  plotted_cs_guinier_lowq2 [ i ],
+                                                  plotted_cs_guinier_highq2[ i ],
+                                                  use_guinier_outlier_reject && plotted_cs_guinier_pts_removed.count( i ) ?
+                                                  plotted_cs_guinier_pts_removed[ i ] : empty_removed
+                                                  ) );
+         ml_from_qI0( qsl_plotted_iq_names[ i ], exp( plotted_cs_guinier_a[ i ] ), ml, ICL );   // as the points above
+         add_csv_line( { plotted_cs_guinier_lowq2[ i ], plotted_cs_guinier_highq2[ i ] }, log( ml ), plotted_cs_guinier_b[ i ] );
       } else {
-         guinier_removed.push_back( empty_removed );
-      }         
+         // no regression: no point was used and there is no line
+         guinier_used.push_back( vector < bool >( q2.size(), false ) );
+         add_csv_line( vector < double >(), 0e0, 0e0 );
+      }
    }
-   editor_msg( plot_colors[i % plot_colors.size()], plot_saxs->canvasBackground().color(), report );
+   editor_msg( iq_color( i ), plot_saxs->canvasBackground().color(), report );
    if ( ( (US_Hydrodyn *) us_hydrodyn )->gui_script )
    {
       // nobody at the keyboard: the editor is invisible, echo the report
@@ -2669,7 +2804,7 @@ bool US_Hydrodyn_Saxs::Rt_guinier_analysis( unsigned int i, QString &csvlog )
 
          double MA;
          double MA_sd;
-         double ICL;
+         double ICL = 0e0; // stays 0 if not used
 
          if ( !ma_from_q2I0( qsl_plotted_iq_names[ i ], I0, MA, ICL ) )
          {
@@ -2755,7 +2890,7 @@ bool US_Hydrodyn_Saxs::Rt_guinier_analysis( unsigned int i, QString &csvlog )
             .arg( siga )
             .arg( MA )
             .arg( MA_sd )
-            .arg( ICL )
+            .arg( ICL ? QString( "%1" ).arg( ICL ) : QString( "" ) )
             ;
 
          csvlog += 
@@ -2768,9 +2903,13 @@ bool US_Hydrodyn_Saxs::Rt_guinier_analysis( unsigned int i, QString &csvlog )
                     "%6,"
                     "%7,"
                     "%8,"
+                    "%9,"
+                    "%10,"
                     )
             .arg( smin )
             .arg( smax )
+            .arg( smin * smin )
+            .arg( smax * smax )
             .arg( sRgmin )
             .arg( sRgmax )
             .arg( beststart + 1 )
@@ -2847,16 +2986,23 @@ bool US_Hydrodyn_Saxs::Rt_guinier_analysis( unsigned int i, QString &csvlog )
       guinier_q2 .push_back( q2  );
       guinier_lnI.push_back( lnI );
       guinier_sd .push_back( sd  );
-      if ( use_guinier_outlier_reject )
+      if ( plotted_Rt_guinier_valid.count( i ) && plotted_Rt_guinier_valid[ i ] )
       {
-         guinier_removed.push_back( plotted_Rt_guinier_pts_removed.count( i ) ?
-                                    plotted_Rt_guinier_pts_removed[ i ] : empty_removed 
-                                    );
+         guinier_used.push_back( csv_points_used( q2,
+                                                  plotted_Rt_guinier_lowq2 [ i ],
+                                                  plotted_Rt_guinier_highq2[ i ],
+                                                  use_guinier_outlier_reject && plotted_Rt_guinier_pts_removed.count( i ) ?
+                                                  plotted_Rt_guinier_pts_removed[ i ] : empty_removed
+                                                  ) );
+         ma_from_q2I0( qsl_plotted_iq_names[ i ], exp( plotted_Rt_guinier_a[ i ] ), ma, ICL );   // as the points above
+         add_csv_line( { plotted_Rt_guinier_lowq2[ i ], plotted_Rt_guinier_highq2[ i ] }, log( ma ), plotted_Rt_guinier_b[ i ] );
       } else {
-         guinier_removed.push_back( empty_removed );
-      }         
+         // no regression: no point was used and there is no line
+         guinier_used.push_back( vector < bool >( q2.size(), false ) );
+         add_csv_line( vector < double >(), 0e0, 0e0 );
+      }
    }
-   editor_msg( plot_colors[i % plot_colors.size()], plot_saxs->canvasBackground().color(), report );
+   editor_msg( iq_color( i ), plot_saxs->canvasBackground().color(), report );
    if ( ( (US_Hydrodyn *) us_hydrodyn )->gui_script )
    {
       // nobody at the keyboard: the editor is invisible, echo the report
@@ -2957,7 +3103,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                           cb_Rt_guinier->isChecked() ) ? (double *)&(pI[ 0 ]) : (double *)&(plotted_I[p][0]) ),
                                       q_points
                                       );
-      plotted_Iq[ p ]->setPen( QPen( plot_colors[ p % plot_colors.size() ], pen_width, Qt::SolidLine ) );
+      plotted_Iq[ p ]->setPen( QPen( iq_color( p ), pen_width, Qt::SolidLine ) );
       plotted_Iq[ p ]->attach( plot_saxs );
    }
 
@@ -2994,15 +3140,8 @@ void US_Hydrodyn_Saxs::set_guinier()
          }
       }
 
-      if ( do_errorbars )
-      {
-         pb_saxs_legend->setEnabled( false );
-         if ( plot_saxs->legend() ) {
-            plot_saxs->legend()->setVisible( false );
-         }
-      } else {
-         pb_saxs_legend->setEnabled( true );
-      }
+      // the error bars and the Guinier lines are not in the legend: it lists the curves, as in the I(q) display
+      pb_saxs_legend->setEnabled( true );
    } else {
       pb_saxs_legend->setEnabled( true );
       plot_saxs->detachItems( QwtPlotItem::Rtti_PlotMarker );
@@ -3031,6 +3170,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                 2
                                                 );
                plotted_cs_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+               plotted_cs_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                plotted_cs_Gp_curves[ i ]->attach( plot_saxs );
                plotted_guinier_plotted[ i ] = true;
 
@@ -3051,6 +3191,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                 2
                                                 );
                   plotted_cs_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
+                  plotted_cs_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_cs_Gp_curves_full[ i ]->attach( plot_saxs );
                }
                plotted_guinier_plotted[ i ] = true;
@@ -3061,7 +3202,7 @@ void US_Hydrodyn_Saxs::set_guinier()
             QwtSymbol sym;
             sym.setStyle(QwtSymbol::Diamond);
             sym.setSize( POINT_PEN_WIDTH );
-            sym.setPen(QPen(plot_colors[i % plot_colors.size()]));
+            sym.setPen(QPen(iq_color( i )));
             sym.setBrush(Qt::white);
             plotted_Iq[ i ]->setStyle( QwtPlotCurve::Lines );
             plotted_Iq[ i ]->setSymbol( new QwtSymbol( sym.style(), sym.brush(), sym.pen(), sym.size() ) );
@@ -3086,6 +3227,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                    2
                                                    );
                   plotted_Rt_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+                  plotted_Rt_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_Rt_Gp_curves[ i ]->attach( plot_saxs );
                   plotted_guinier_plotted[ i ] = true;
 
@@ -3106,6 +3248,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                            2
                                                            );
                      plotted_Rt_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
+                     plotted_Rt_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                      plotted_Rt_Gp_curves_full[ i ]->attach( plot_saxs );
                   }
                   plotted_guinier_plotted[ i ] = true;
@@ -3116,7 +3259,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                QwtSymbol sym;
                sym.setStyle(QwtSymbol::Diamond);
                sym.setSize( POINT_PEN_WIDTH );
-               sym.setPen(QPen(plot_colors[i % plot_colors.size()]));
+               sym.setPen(QPen(iq_color( i )));
                sym.setBrush(Qt::white);
                plotted_Iq[ i ]->setStyle( QwtPlotCurve::Lines );
                plotted_Iq[ i ]->setSymbol( new QwtSymbol( sym.style(), sym.brush(), sym.pen(), sym.size() ) );
@@ -3139,6 +3282,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                 2
                                                 );
                   plotted_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+                  plotted_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_Gp_curves[ i ]->attach( plot_saxs );
 
                   if ( plotted_q2[ i ].size() )
@@ -3158,6 +3302,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                                                         2
                                                         );
                      plotted_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine) );
+                     plotted_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                      plotted_Gp_curves_full[ i ]->attach( plot_saxs );
                   }
                   plotted_guinier_plotted[ i ] = true;
@@ -3169,7 +3314,7 @@ void US_Hydrodyn_Saxs::set_guinier()
                QwtSymbol sym;
                sym.setStyle(QwtSymbol::Diamond);
                sym.setSize( POINT_PEN_WIDTH );
-               sym.setPen(QPen(plot_colors[i % plot_colors.size()]));
+               sym.setPen(QPen(iq_color( i )));
                sym.setBrush(Qt::white);
                // plotted_Iq[ i ]->setStyle( QwtPlotCurve::Lines );
                plotted_Iq[ i ]->setSymbol( new QwtSymbol( sym.style(), sym.brush(), sym.pen(), sym.size() ) );
@@ -3207,7 +3352,7 @@ void US_Hydrodyn_Saxs::set_guinier()
          sym.setStyle(QwtSymbol::NoSymbol);
          plotted_Iq[ i ]->setSymbol( new QwtSymbol( sym.style(), sym.brush(), sym.pen(), sym.size() ) );
          // plotted_Iq[ i ]->setStyle( QwtPlotCurve::Lines );
-         plotted_Iq[ i ]->setPen( QPen( plot_colors[ i % plot_colors.size() ], pen_width, Qt::SolidLine ) );
+         plotted_Iq[ i ]->setPen( QPen( iq_color( i ), pen_width, Qt::SolidLine ) );
       }
 
       {
@@ -3262,21 +3407,8 @@ void US_Hydrodyn_Saxs::set_guinier()
       }
    }
 
-   plot_saxs->setAxisTitle  ( QwtPlot::xBottom, 
-                              cb_guinier->isChecked() ? 
-                              us_tr( "q^2 (1/Angstrom^2)" ) : us_tr( "q (1/Angstrom)" ) );
-   plot_resid->setAxisTitle( QwtPlot::xBottom, plot_saxs->axisTitle( QwtPlot::xBottom ) );
-
-   plot_saxs->setAxisTitle  ( QwtPlot::yLeft,   
-                              cb_kratky ->isChecked() ? 
-                              us_tr( " q^2 * I(q)"        ) : 
-                              ( cb_guinier->isChecked() && cb_cs_guinier->isChecked() ? us_tr( "q*I(q) (log scale)" ) : 
-                                ( cb_guinier->isChecked() && cb_Rt_guinier->isChecked() ? us_tr( "q^2*I(q) (log scale)" ) : us_tr( "I(q) (log scale)" ) ) )
-                              );
-   plot_saxs->setAxisScaleEngine(QwtPlot::yLeft, 
-                                 cb_kratky->isChecked() ?
-                                 new QwtLogScaleEngine(10) :  // fix this
-                                 new QwtLogScaleEngine(10));
+   // the axes' titles and scales, linear or logarithmic as chosen (the Guinier plots: linear q^2, log intensity)
+   set_iq_axes();
    if ( plot_saxs_zoomer )
    {
       delete plot_saxs_zoomer;
@@ -3375,7 +3507,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                           cb_Rt_guinier->isChecked() ) ? (double *)&(pI[ 0 ]) : (double *)&(plotted_I[p][0]) ),
                                       q_points
                                       );
-      // plotted_Iq[ p ]->setPen( QPen( plot_colors[ p % plot_colors.size() ], pen_width, Qt::SolidLine ) );
+      // plotted_Iq[ p ]->setPen( QPen( iq_color( p ), pen_width, Qt::SolidLine ) );
       plotted_Iq[ p ]->attach( plot_saxs );
    }
 
@@ -3412,15 +3544,8 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
          }
       }
 
-      if ( do_errorbars )
-      {
-         pb_saxs_legend->setEnabled( false );
-         if ( plot_saxs->legend() ) {
-            plot_saxs->legend()->setVisible( false );
-         }
-      } else {
-         pb_saxs_legend->setEnabled( true );
-      }
+      // the error bars and the Guinier lines are not in the legend: it lists the curves, as in the I(q) display
+      pb_saxs_legend->setEnabled( true );
    } else {
       pb_saxs_legend->setEnabled( true );
       plot_saxs->detachItems( QwtPlotItem::Rtti_PlotMarker );
@@ -3461,6 +3586,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                 2
                                                 );
                plotted_cs_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+               plotted_cs_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                plotted_cs_Gp_curves[ i ]->attach( plot_saxs );
                plotted_guinier_plotted[ i ] = true;
 
@@ -3481,6 +3607,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                 2
                                                 );
                   plotted_cs_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
+                  plotted_cs_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_cs_Gp_curves_full[ i ]->attach( plot_saxs );
                }
                plotted_guinier_plotted[ i ] = true;
@@ -3491,7 +3618,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
             QwtSymbol sym;
             sym.setStyle(QwtSymbol::Diamond);
             sym.setSize( POINT_PEN_WIDTH );
-            sym.setPen(QPen(plot_colors[i % plot_colors.size()]));
+            sym.setPen(QPen(iq_color( i )));
             sym.setBrush(Qt::white);
             plotted_Iq[ i ]->setStyle( QwtPlotCurve::Lines );
             plotted_Iq[ i ]->setSymbol( new QwtSymbol( sym.style(), sym.brush(), sym.pen(), sym.size() ) );
@@ -3516,6 +3643,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                    2
                                                    );
                   plotted_Rt_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+                  plotted_Rt_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_Rt_Gp_curves[ i ]->attach( plot_saxs );
                   plotted_guinier_plotted[ i ] = true;
 
@@ -3536,6 +3664,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                            2
                                                            );
                      plotted_Rt_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine ) );
+                     plotted_Rt_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                      plotted_Rt_Gp_curves_full[ i ]->attach( plot_saxs );
                   }
                   plotted_guinier_plotted[ i ] = true;
@@ -3546,7 +3675,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                QwtSymbol sym;
                sym.setStyle(QwtSymbol::Diamond);
                sym.setSize( POINT_PEN_WIDTH );
-               sym.setPen(QPen(plot_colors[i % plot_colors.size()]));
+               sym.setPen(QPen(iq_color( i )));
                sym.setBrush(Qt::white);
                plotted_Iq[ i ]->setStyle( QwtPlotCurve::Lines );
                plotted_Iq[ i ]->setSymbol( new QwtSymbol( sym.style(), sym.brush(), sym.pen(), sym.size() ) );
@@ -3569,6 +3698,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                 2
                                                 );
                   plotted_Gp_curves[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::SolidLine ) );
+                  plotted_Gp_curves[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                   plotted_Gp_curves[ i ]->attach( plot_saxs );
 
                   if ( plotted_q2[ i ].size() )
@@ -3588,6 +3718,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                                                         2
                                                         );
                      plotted_Gp_curves_full[ i ]->setPen( QPen( QColor( "dark red" ), pen_width, Qt::DotLine) );
+                     plotted_Gp_curves_full[ i ]->setItemAttribute( QwtPlotItem::Legend, false );
                      plotted_Gp_curves_full[ i ]->attach( plot_saxs );
                   }
                   plotted_guinier_plotted[ i ] = true;
@@ -3599,7 +3730,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                QwtSymbol sym;
                sym.setStyle(QwtSymbol::Diamond);
                sym.setSize( POINT_PEN_WIDTH );
-               sym.setPen(QPen(plot_colors[i % plot_colors.size()]));
+               sym.setPen(QPen(iq_color( i )));
                sym.setBrush(Qt::white);
                // plotted_Iq[ i ]->setStyle( QwtPlotCurve::Lines );
                plotted_Iq[ i ]->setSymbol( new QwtSymbol( sym.style(), sym.brush(), sym.pen(), sym.size() ) );
@@ -3637,7 +3768,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
          sym.setStyle(QwtSymbol::NoSymbol);
          plotted_Iq[ i ]->setSymbol( new QwtSymbol( sym.style(), sym.brush(), sym.pen(), sym.size() ) );
          // plotted_Iq[ i ]->setStyle( QwtPlotCurve::Lines );
-         plotted_Iq[ i ]->setPen( QPen( plot_colors[ i % plot_colors.size() ], pen_width, Qt::SolidLine ) );
+         plotted_Iq[ i ]->setPen( QPen( iq_color( i ), pen_width, Qt::SolidLine ) );
       }
 
       {
@@ -3732,7 +3863,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
             }
          }
 
-         symbol.setPen  ( QPen( plot_colors[ i % plot_colors.size() ], useable_errors ? POINT_SYMBOL_WIDTH : use_line_width, Qt::SolidLine ) );
+         symbol.setPen  ( QPen( iq_color( i ), useable_errors ? POINT_SYMBOL_WIDTH : use_line_width, Qt::SolidLine ) );
 
          symbol.setStyle( useable_errors ? QwtSymbol::Diamond : QwtSymbol::NoSymbol );
          plotted_Iq[ i ]->setStyle( useable_errors ? QwtPlotCurve::NoCurve : QwtPlotCurve::Lines );
@@ -3752,7 +3883,7 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
                y[ 1 ] = pEhigh[ k ];
                QwtPlotCurve * curve = new QwtPlotCurve( UPU_EB_PREFIX + qsl_plotted_iq_names[ i ] );
                curve->setStyle( QwtPlotCurve::Lines );
-               curve->setPen  ( QPen( plot_colors[ i % plot_colors.size() ], ERRORBAR_WIDTH, Qt::SolidLine ) );
+               curve->setPen  ( QPen( iq_color( i ), ERRORBAR_WIDTH, Qt::SolidLine ) );
                curve->setSamples ( x, y, 2 );
                curve->setItemAttribute( QwtPlotItem::Legend, false );
                curve->setZ    (-1);
@@ -3762,21 +3893,8 @@ void US_Hydrodyn_Saxs::set_guinier_eb()
       }
    }
 
-   plot_saxs->setAxisTitle  ( QwtPlot::xBottom, 
-                              cb_guinier->isChecked() ? 
-                              us_tr( "q^2 (1/Angstrom^2)" ) : us_tr( "q (1/Angstrom)" ) );
-   plot_resid->setAxisTitle( QwtPlot::xBottom, plot_saxs->axisTitle( QwtPlot::xBottom ) );
-
-   plot_saxs->setAxisTitle  ( QwtPlot::yLeft,   
-                              cb_kratky ->isChecked() ? 
-                              us_tr( " q^2 * I(q)"        ) : 
-                              ( cb_guinier->isChecked() && cb_cs_guinier->isChecked() ? us_tr( "q*I(q) (log scale)" ) : 
-                                ( cb_guinier->isChecked() && cb_Rt_guinier->isChecked() ? us_tr( "q^2*I(q) (log scale)" ) : us_tr( "I(q) (log scale)" ) ) )
-                              );
-   plot_saxs->setAxisScaleEngine(QwtPlot::yLeft, 
-                                 cb_kratky->isChecked() ?
-                                 new QwtLogScaleEngine(10) :  // fix this
-                                 new QwtLogScaleEngine(10));
+   // the axes' titles and scales, linear or logarithmic as chosen (the Guinier plots: linear q^2, log intensity)
+   set_iq_axes();
    if ( plot_saxs_zoomer )
    {
       delete plot_saxs_zoomer;
@@ -4061,7 +4179,8 @@ void US_Hydrodyn_Saxs::plot_guinier_error_bars( int i, bool cs, bool Rt )
                                                        (double *)&(x[0]),
                                                        (double *)&(y[0]),
                                                        2 );
-            plotted_guinier_error_bars.back()->setPen( QPen( plot_colors[ i % plot_colors.size() ], pen_width, Qt::SolidLine ) );
+            plotted_guinier_error_bars.back()->setPen( QPen( iq_color( i ), pen_width, Qt::SolidLine ) );
+            plotted_guinier_error_bars.back()->setItemAttribute( QwtPlotItem::Legend, false );
             plotted_guinier_error_bars.back()->attach( plot_saxs );
          }
       }
@@ -4084,7 +4203,8 @@ void US_Hydrodyn_Saxs::plot_guinier_error_bars( int i, bool cs, bool Rt )
                                                           (double *)&(x[0]),
                                                           (double *)&(y[0]),
                                                           2 );
-               plotted_guinier_error_bars.back()->setPen( QPen( plot_colors[ i % plot_colors.size() ], pen_width, Qt::SolidLine ) );
+               plotted_guinier_error_bars.back()->setPen( QPen( iq_color( i ), pen_width, Qt::SolidLine ) );
+               plotted_guinier_error_bars.back()->setItemAttribute( QwtPlotItem::Legend, false );
                plotted_guinier_error_bars.back()->attach( plot_saxs );
             }
          }
@@ -4107,7 +4227,8 @@ void US_Hydrodyn_Saxs::plot_guinier_error_bars( int i, bool cs, bool Rt )
                                                           (double *)&(x[0]),
                                                           (double *)&(y[0]),
                                                           2 );
-               plotted_guinier_error_bars.back()->setPen( QPen( plot_colors[ i % plot_colors.size() ], pen_width, Qt::SolidLine ) );
+               plotted_guinier_error_bars.back()->setPen( QPen( iq_color( i ), pen_width, Qt::SolidLine ) );
+               plotted_guinier_error_bars.back()->setItemAttribute( QwtPlotItem::Legend, false );
                plotted_guinier_error_bars.back()->attach( plot_saxs );
             }
          }
