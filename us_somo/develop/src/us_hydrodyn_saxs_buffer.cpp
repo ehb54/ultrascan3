@@ -1265,8 +1265,8 @@ void US_Hydrodyn_Saxs_Buffer::update_enables()
    pb_avg                ->setEnabled( files_selected_count > 1 );
    pb_asum               ->setEnabled( files_selected_count );
    pb_noise              ->setEnabled( files_selected_count );
-   pb_normalize          ->setEnabled( all_selected_have_nonzero_conc() );
-   pb_conc_avg           ->setEnabled( all_selected_have_nonzero_conc() );
+   pb_normalize          ->setEnabled( all_selected_have_nonzero_conc( 1 ) );
+   pb_conc_avg           ->setEnabled( all_selected_have_nonzero_conc( 2 ) );
    pb_check_dilutions    ->setEnabled( non_buffer_non_empty_files_selected_count > 1 );
    pb_upturn             ->setEnabled( non_buffer_non_empty_files_selected_count > 0 );
    pb_set_buffer         ->setEnabled( files_selected_count == 1 &&
@@ -4890,7 +4890,7 @@ void US_Hydrodyn_Saxs_Buffer::conc_avg( QStringList files )
    update_enables();
 }
 
-bool US_Hydrodyn_Saxs_Buffer::all_selected_have_nonzero_conc()
+bool US_Hydrodyn_Saxs_Buffer::all_selected_have_nonzero_conc( unsigned int min_selected )
 {
    map < QString, double > concs = current_concs( true );
    map < QString, double > nonzero_concs;
@@ -4920,7 +4920,7 @@ bool US_Hydrodyn_Saxs_Buffer::all_selected_have_nonzero_conc()
       }
    }
 
-   return selected_count > 1;
+   return selected_count >= min_selected;
 }
 
 void US_Hydrodyn_Saxs_Buffer::delete_zoomer_if_ranges_changed()

@@ -417,7 +417,8 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer : public QFrame
       US_Hydrodyn_Saxs_Buffer_Conc *conc_window;
       bool                         conc_widget;
       void                         update_csv_conc();
-      bool                         all_selected_have_nonzero_conc();
+      // at least min_selected curves selected, other than the buffer and the blank, each with a non-zero concentration
+      bool                         all_selected_have_nonzero_conc( unsigned int min_selected );
 
       void                         delete_zoomer_if_ranges_changed();
       QString                      vector_double_to_csv( vector < double > vd );
