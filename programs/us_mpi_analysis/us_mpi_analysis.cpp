@@ -3483,7 +3483,7 @@ double US_MPI_Analysis::rmsd_combined_mc_models( US_Model& model )
 }
 
 // Return the model type flag for a given analysis type string
-US_Model::AnalysisType US_MPI_Analysis::model_type( const QString a_type )
+US_Model::AnalysisType US_MPI_Analysis::model_type( const QString& a_type )
 {
    US_Model::AnalysisType
       m_type      = US_Model::TWODSA;

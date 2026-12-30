@@ -591,7 +591,7 @@ void US_MPI_Analysis::mutate_dgene( DGene& dg )
 }
 
 // Cross-mutate a pair of discrete GA Genes
-void US_MPI_Analysis::cross_dgene( DGene& dg, QList<DGene> dglist )
+void US_MPI_Analysis::cross_dgene( DGene& dg, const QList<DGene>& dglist )
 {
    // Get the crossing gene according to an exponential distribution
    const int gndx   = e_random();
