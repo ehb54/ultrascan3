@@ -1,7 +1,9 @@
 # Builds SOMO (us_somo/develop) with CMake: on its own, as SOMO development
 # does, and as part of the root build. Linux Qt 6 builds in the pinned
-# toolchain container (buildsys/toolchain.lock.json), with Qt and Qwt from
-# its vcpkg binary cache, as the unit tests, Static Analysis and CodeQL do.
+# toolchain containers (buildsys/toolchain.lock.json), with Qt and Qwt from
+# their vcpkg binary caches, as the unit tests, Static Analysis and CodeQL do:
+# Ubuntu 24.04 for both builds, and Oracle Linux 10 for the root build, the
+# configuration its packages use.
 # Linux Qt 5 still uses the usbuildtest image (Qt and a qmake-built Qwt),
 # which the CodeQL SOMO qmake job also uses; macOS uses Homebrew's Qt 6 and
 # Qwt. MSVC is not covered: SOMO does not build with it yet
@@ -101,6 +103,8 @@ jobs:
     outputs:
       runner: ${{ steps.resolve.outputs.runner }}
       container: ${{ steps.resolve.outputs.container }}
+      ol10_runner: ${{ steps.resolve-ol10.outputs.runner }}
+      ol10_container: ${{ steps.resolve-ol10.outputs.container }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,6 +114,12 @@ jobs:
         uses: ./.github/actions/resolve-toolchain
         with:
           target: ubuntu2404-x64
+          check_freshness: "true"
+      - name: Resolve toolchain (Oracle Linux 10)
+        id: resolve-ol10
+        uses: ./.github/actions/resolve-toolchain
+        with:
+          target: oraclelinux10-x64
           check_freshness: "true"
 
   linux-somo-only-qt5:
@@ -255,6 +265,63 @@ jobs:
           # The toolchain's Qt 6.12 tries PipeWire audio first; its vcpkg
           # libpipewire cannot find its SPA plugins here, and Qt then crashes
           # in the QMediaDevices call SOMO makes before playing a sound.
+          QT_AUDIO_BACKEND: pulseaudio
+        run: |
+          b=$GITHUB_WORKSPACE/build/linux-release-qt6/us_somo/bin/us3_somo
+          export HOME=$RUNNER_TEMP/somo-home
+          w=$RUNNER_TEMP/somo-run
+          mkdir -p $HOME $w
+          cp us_somo/somo/demo/1HEL.pdb $w/
+          printf '%s' "$SOMO_BATCH" > $w/batch.txt
+          cd $w
+          for i in 1 2; do
+            timeout 600 $b -I -g batch.txt 1HEL.pdb
+          done
+          grep -a 'Translational diffusion coefficient' $HOME/ultrascan/somo/ci.hydro_res
+
+  # The same root build in the Oracle Linux 10 container (system GCC 14,
+  # glibc 2.39): the preset scripts/build.sh uses for its packages.
+  linux-root-ol10:
+    name: Linux, SOMO in the root build (Qt 6, Oracle Linux 10 toolchain)
+    needs: resolve-toolchain
+    runs-on: ${{ needs.resolve-toolchain.outputs.ol10_runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    container:
+      image: ${{ needs.resolve-toolchain.outputs.ol10_container }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Set up dependency toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          export_vcpkg_env: "true"
+
+      - name: Configure (restore vcpkg dependencies)
+        run: |
+          cmake --preset linux-release-qt6 \
+            -DUS3_BUILD_SOMO=ON \
+            -DUS3_BUILD_PROGRAMS=OFF \
+            -DBUILD_TESTING=OFF \
+            -DBUILD_DOCUMENTATION=OFF \
+            -DVCPKG_ROOT="$VCPKG_ROOT" \
+            -DVCPKG_INSTALL_OPTIONS="$VCPKG_INSTALL_OPTIONS"
+
+      - name: Build the SOMO targets
+        run: |
+          cmake --build --preset build-linux-release-qt6 --parallel "$(nproc)" \
+            --target us_somo us3_somo us3_config us_saxs_cmds_t
+
+      - name: Run a batch from the build tree
+        env:
+          QT_QPA_PLATFORM: offscreen
+          # As in linux-root: keep Qt 6.12 off its PipeWire audio backend.
           QT_AUDIO_BACKEND: pulseaudio
         run: |
           b=$GITHUB_WORKSPACE/build/linux-release-qt6/us_somo/bin/us3_somo
