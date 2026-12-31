@@ -211,6 +211,7 @@ class US_AddRefScan : public US_Widgets
         IUS_DB2*                          dbCon;       ///< Database connection
         std::unique_ptr<IUS_DB2>          dbCon_owned; //!< The connection dbCon points to
 
+        QStringList importedFiles; ///< Paths of already imported AUC files
         QStringList runIDs; ///< List of run IDs
         QString runType; ///< Run type
         int wavl_id; ///< Wavelength ID
