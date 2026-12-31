@@ -98,6 +98,18 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
       return b;
    };
    status->setTextInteractionFlags( Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse );
+   emailPanel       = new QWidget;
+   auto emailLayout = new QVBoxLayout( emailPanel );
+   emailLayout->setContentsMargins( 6, 0, 6, 0 );
+   auto emailLabel = us_label( tr( "Email address" ) );
+   email           = us_lineedit( QString() );
+   email->setAccessibleName( emailLabel->text() );
+   email->setPlaceholderText( tr( "name@example.org" ) );
+   email->setInputMethodHints( Qt::ImhEmailCharactersOnly );
+   emailLabel->setBuddy( email );
+   emailLayout->addWidget( emailLabel );
+   emailLayout->addWidget( email );
+   content->addWidget( emailPanel );
    offline = new QWidget;
    content->addWidget( offline );
    auto layout = new QVBoxLayout( offline );
@@ -126,11 +138,11 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
                   reset();
                   return;
                }
-               const auto info = QString( "UltraScan %1 / %2 / %3" )
-                                    .arg( QCoreApplication::applicationVersion(),
-                                          QSysInfo::productType(),
-                                          localExpiry() ? "registered" : "registration required" );
-               auto legacy = [this]
+               const auto info   = QString( "UltraScan %1 / %2 / %3" )
+                                      .arg( QCoreApplication::applicationVersion(),
+                                            QSysInfo::productType(),
+                                            localExpiry() ? "registered" : "registration required" );
+               auto       legacy = [this]
                {
                   reset();
                   auto panel = new US_License;
@@ -303,6 +315,7 @@ void US_RegistrationDialog::reset()
    QString    error;
    const bool expired = !end && ( US_Registration::current().status == US_Registration::Expired ||
                                   US_License_t::isValid( error ) == US_License_t::Expired );
+   renewing           = end || expired;
    expiration->setText( end ? deadline( end ) : expired ? tr( "Expired" ) : tr( "Not registered" ) );
    showStatus( end ? tr( "Registration active" ) : expired ? tr( "Registration expired" ) : tr( "UltraScan registration" ) );
    if ( end > QDateTime::currentSecsSinceEpoch() + renewalWindow )
@@ -313,15 +326,15 @@ void US_RegistrationDialog::reset()
    {
       setPage( Page::Home,
                tr( "Update / Renew" ),
-               end ? tr( "Renewal available" ) : tr( "Renew in your browser" ),
-               tr( "Renew online or choose Offline to import a new file." ) );
+               end ? tr( "Renewal available" ) : tr( "Renew by email" ),
+               tr( "Enter your registration email. You can also import a file with Offline." ) );
    }
    else
    {
       setPage( Page::Home,
                tr( "Register" ),
-               tr( "Register in your browser" ),
-               tr( "Verify your email to activate this computer.\nAlready have a file? Drop it here or choose Offline." ) );
+               tr( "Register by email" ),
+               tr( "We’ll send a link to confirm this computer.\nAlready have a file? Drop it here or choose Offline." ) );
    }
    fit();
 }
@@ -337,6 +350,7 @@ void US_RegistrationDialog::setPage( Page next, const QString& action, const QSt
       showStatus( tr( "License Status: Active" ) );
    }
    licenseStatus->setVisible( next == Page::Home || next == Page::Active );
+   emailPanel->setVisible( next == Page::Home );
    offline->setVisible( next == Page::Offline );
    logo->setVisible( next != Page::Offline );
    heading->setText( title );
@@ -390,7 +404,14 @@ void US_RegistrationDialog::setPage( Page next, const QString& action, const QSt
    }
    else
    {
-      primary->setFocus();
+      if ( next == Page::Home )
+      {
+         email->setFocus();
+      }
+      else
+      {
+         primary->setFocus();
+      }
    }
 }
 
@@ -473,14 +494,30 @@ void US_RegistrationDialog::activate()
 
 void US_RegistrationDialog::online()
 {
+   const QString address = email->text().trimmed();
+   if ( address.size() > 100 || !QRegularExpression( R"(^[^@\s]+@[^@\s]+\.[^@\s]+$)" ).match( address ).hasMatch() )
+   {
+      showStatus( tr( "Enter a valid email address" ) );
+      email->setFocus();
+      email->selectAll();
+      return;
+   }
+#if defined( Q_OS_WIN )
+   const QByteArray platform = "Windows";
+#elif defined( Q_OS_MACOS )
+   const QByteArray platform = "macOS";
+#elif defined( Q_OS_LINUX )
+   const QByteArray platform = "Linux";
+#else
+   const QByteArray platform = "Other";
+#endif
    reset();
-   showStatus( tr( "Connecting to UltraScan" ) );
-   setPage( Page::Waiting,
-            tr( "Restart" ),
-            tr( "Finish registration in your browser" ),
-            tr( "Keep this window open. After verifying your email, enter the code on the website and choose Approve device." ) );
+   showStatus( tr( "Sending confirmation email" ) );
+   setPage( Page::Waiting, tr( "Back" ), tr( "Requesting registration" ), tr( "Keep UltraScan open." ) );
    fit();
-   request( "device", "client_id=ultrascan3-desktop&scope=registration.download" );
+   request( "device",
+            "client_id=ultrascan3-desktop&scope=registration.email&email=" + QUrl::toPercentEncoding( address ) +
+               "&os=" + platform + "&intent=" + ( renewing ? "renew" : "register" ) );
 }
 void US_RegistrationDialog::failedOnline( const QString& title, const QString& message )
 {
@@ -492,8 +529,8 @@ void US_RegistrationDialog::failedOnline( const QString& title, const QString& m
 }
 void US_RegistrationDialog::codeExpired()
 {
-   failedOnline( tr( "Device code expired" ),
-                 tr( "The device code expired before it was approved. Go back and start again to get a new code." ) );
+   reset();
+   showStatus( tr( "Link expired. Request a new email." ) );
 }
 void US_RegistrationDialog::poll()
 {
@@ -571,25 +608,31 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                const auto error = obj.value( "error" ).toString();
                if ( operation == "device" && statusCode == 200 )
                {
-                  device          = obj.value( "device_code" ).toString().toLatin1();
-                  const auto code = obj.value( "user_code" ).toString();
-                  if ( !QRegularExpression( "^[A-F0-9]{10}$" ).match( code ).hasMatch() || device.size() != 64 )
+                  device = obj.value( "device_code" ).toString().toLatin1();
+                  if ( !QRegularExpression( "^[a-f0-9]{64}$" ).match( QString::fromLatin1( device ) ).hasMatch() ||
+                       obj.value( "expires_in" ).toInt() != 600 || obj.value( "interval" ).toInt() != 5 )
                   {
                      unexpected();
                      return;
                   }
                   interval = 5;
                   elapsed.start();
-                  showStatus( tr( "Approve this computer" ) );
-                  heading->setText( tr( "Device code: %1" ).arg( code ) );
-                  heading->setTextInteractionFlags( Qt::TextSelectableByMouse );
-                  if ( !QDesktopServices::openUrl( QUrl( US_Endpoints::registrationPage() + "?code=" + code ) ) )
-                  {
-                     guidance->setText( tr( "Your browser did not open. Keep this window open and go to\n%1\non any device. "
-                                            "Verify your email, enter the code and choose Approve device." )
-                                           .arg( US_Endpoints::registrationPage() ) );
-                  }
+                  showStatus( tr( "Waiting for email confirmation" ) );
+                  setPage( Page::Waiting,
+                           tr( "Back" ),
+                           tr( "Check your email" ),
+                           tr( "Open the link sent to %1 within 10 minutes and confirm on any device. "
+                               "Leave UltraScan open. Registration will finish automatically." )
+                              .arg( email->text().trimmed() ) );
                   fit();
+               }
+               else if ( operation == "device" && ( statusCode == 429 || statusCode == 422 || error == "mail_failed" ) )
+               {
+                  reset();
+                  showStatus( statusCode == 429   ? tr( "Please wait before requesting another email." )
+                              : statusCode == 422 ? tr( "Enter a valid email address." )
+                                                  : tr( "Email delivery failed. Check the address and try again." ) );
+                  return;
                }
                else if ( operation == "token" && statusCode == 200 && token.size() == 64 )
                {

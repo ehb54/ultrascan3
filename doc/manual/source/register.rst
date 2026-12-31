@@ -21,25 +21,21 @@ Register or renew online
 
 .. image:: _static/images/registration-start.png
    :align: center
-   :alt: Choose Register on the left to start online registration.
+   :alt: Enter your email in UltraScan and choose Register.
 
-1. Choose **Register** or **Update / Renew** and leave UltraScan open.
-2. Enter your email address in your browser and choose **Email me a link**.
-   Open the link within 15 minutes and select **Continue**.
-3. For a new registration, select your operating systems and choose
-   **Get registration**. For renewal, choose **Renew** during the last
-   30 days of the current term or after it expires.
-4. Under **Connect a computer**, enter the code displayed in UltraScan and
-   choose **Approve device**. Only approve a request you started yourself.
-   If the code expires, start again from the registration window.
+1. In UltraScan, enter your email and choose **Register** or **Update / Renew**.
+   UltraScan sends your email address and operating system to the registration
+   service. Leave the window open.
+2. Open the email link on any device within ten minutes. Check that you started
+   the request on the operating system shown. Choose **Confirm registration**
+   or **Confirm renewal**.
+3. Return to UltraScan. Registration finishes automatically. Check the expiration
+   date under **Help → Manage Registration**.
 
-If your browser does not open, go to https://ultrascan.aucsolutions.com/register/
-on any device and enter the code shown in UltraScan. If UltraScan cannot
-connect, it names the server and port. Ask your network administrator to
-allow outgoing HTTPS or use the file method below.
-
-If device approval is unavailable, use the file method below. Sign out when
-you finish on a shared computer.
+If the email does not arrive, check your spam folder. Choose **Back** to
+correct the address. Wait at least one minute before requesting another link.
+If the link expires, start again in UltraScan. If the desktop cannot connect,
+use the file method below.
 
 Register an offline computer
 ----------------------------

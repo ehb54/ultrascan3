@@ -114,11 +114,11 @@ int main( int argc, char** argv )
          {
             titleSize = label->font().pointSize();
          }
-         if ( label->text() == "Register in your browser" )
+         if ( label->text() == "Register by email" )
          {
             headingSize = label->font().pointSize();
          }
-         if ( label->text().startsWith( "Verify your email" ) )
+         if ( label->text().startsWith( "We’ll send a link" ) )
          {
             bodySize = label->font().pointSize();
          }
@@ -126,6 +126,11 @@ int main( int argc, char** argv )
       check( titleSize > headingSize && headingSize > bodySize && bodySize > 0,
              "title, heading and instructions have distinct type sizes" );
 
+      auto email = cancel.findChild<QLineEdit*>();
+      check( email && email->isVisible() && email->accessibleName() == "Email address", "email entry on desktop" );
+      email->setText( "invalid" );
+      action( &cancel, "Register" )->click();
+      check( email->isVisible() && email->selectedText() == "invalid", "invalid email stays editable" );
       action( &cancel, "Help" )->click();
       auto help = cancel.findChild<QMessageBox*>();
       check( help && help->isVisible() && help->isModal(), "help opens a window-modal action notice" );
@@ -168,7 +173,7 @@ int main( int argc, char** argv )
                           bool instructionsFit = false;
                           for ( auto label : panel->findChildren<QLabel*>() )
                           {
-                             if ( label->text().startsWith( "Verify your email" ) )
+                             if ( label->text().startsWith( "We’ll send a link" ) )
                              {
                                 instructionsFit =
                                    label->visibleRegion().boundingRect().height() >= label->heightForWidth( label->width() );

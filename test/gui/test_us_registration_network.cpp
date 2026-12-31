@@ -226,7 +226,7 @@ const QString     device    = "/registration/v1/device/";
 const QString     token     = "/registration/v1/token/";
 const QString     update    = "/update-license-new.php";
 const QString     newSignup = "/request-license.php";
-const QByteArray  issued    = R"({"device_code":")" + QByteArray( 64, 'a' ) + R"(","user_code":"ABCDEF1234"})";
+const QByteArray  issued    = R"({"device_code":")" + QByteArray( 64, 'a' ) + R"(","expires_in":600,"interval":5})";
 const QStringList pending   = { "Example", "Synthetic", "Lab", "n/a", "Test", "TX", "n/a", "n/a", "lab+reg@example.invalid",
                                 PLATFORM,  OS,          "4.3" };
 } // namespace
@@ -282,6 +282,9 @@ class TestRegistrationNetwork : public QObject
          useProxy( port );
          US_RegistrationDialog dialog( true );
          dialog.show();
+         auto email = dialog.findChild<QLineEdit*>();
+         QVERIFY( email );
+         email->setText( "lab+reg@example.invalid" );
          for ( int attempt = 0; attempt < 2; attempt++ )
          {
             QVERIFY( button( &dialog, "Register" ) );
@@ -302,6 +305,9 @@ class TestRegistrationNetwork : public QObject
          website->answers[device] = { 503, R"({"error":"temporarily_unavailable"})" };
          US_RegistrationDialog dialog( true );
          dialog.show();
+         auto email = dialog.findChild<QLineEdit*>();
+         QVERIFY( email );
+         email->setText( "lab+reg@example.invalid" );
          button( &dialog, "Register" )->click();
          QTRY_VERIFY( button( &dialog, "Import..." ) );
          const auto text = shown( &dialog );
@@ -310,34 +316,47 @@ class TestRegistrationNetwork : public QObject
          QTRY_VERIFY( fits( &dialog ) );
       }
 
-      void expiredCodeIsNotReportedAsConnectionProblem()
+      void expiredLinkIsNotReportedAsConnectionProblem()
       {
          website->answers[device] = { 200, issued };
          website->answers[token]  = { 400, R"({"error":"expired_token"})" };
          US_RegistrationDialog dialog( true );
          dialog.show();
+         auto email = dialog.findChild<QLineEdit*>();
+         QVERIFY( email );
+         email->setText( "lab+reg@example.invalid" );
          button( &dialog, "Register" )->click();
-         QTRY_VERIFY_WITH_TIMEOUT( button( &dialog, "Import..." ), 15000 );
+         QTRY_VERIFY_WITH_TIMEOUT( shown( &dialog ).contains( "Link expired" ), 15000 );
+         QVERIFY( email->isVisible() && button( &dialog, "Register" ) );
          const auto text = shown( &dialog );
-         QVERIFY2( text.contains( "code expired" ) && !text.contains( "Could not connect" ), qPrintable( text ) );
+         QVERIFY2( text.contains( "Link expired" ) && !text.contains( "Could not connect" ), qPrintable( text ) );
          QTRY_VERIFY( fits( &dialog ) );
       }
 
-      // The offscreen platform cannot open a browser.
-      void codeStaysUsableWhenBrowserDoesNotOpen()
+      void desktopSendsEmailAndPollsWithoutBrowser()
       {
          website->answers[device] = { 200, issued };
          website->answers[token]  = { 400, R"({"error":"authorization_pending"})" };
          US_RegistrationDialog dialog( true );
          dialog.show();
+         auto email = dialog.findChild<QLineEdit*>();
+         QVERIFY( email );
+         email->setText( "lab+reg@example.invalid" );
          button( &dialog, "Register" )->click();
          QTRY_COMPARE( website->count( device ), 1 );
-         QTRY_VERIFY( shown( &dialog ).contains( "browser did not open" ) );
+         QTRY_VERIFY( shown( &dialog ).contains( "Check your email" ) );
          const auto text = shown( &dialog );
-         QVERIFY2( text.contains( "ABCDEF1234" ) && text.contains( US_Endpoints::registrationPage() ), qPrintable( text ) );
+         QVERIFY2( text.contains( "lab+reg@example.invalid" ) && !text.contains( "Device code" ), qPrintable( text ) );
          QTRY_VERIFY( fits( &dialog ) );
          QTRY_VERIFY_WITH_TIMEOUT( website->count( token ) > 0, 15000 );
-         QVERIFY( shown( &dialog ).contains( "ABCDEF1234" ) );
+         QVERIFY( shown( &dialog ).contains( "Waiting for email confirmation" ) );
+         const auto request = website->last( device );
+         QVERIFY( request.contains( "scope=registration.email" ) );
+         QVERIFY( request.contains( "email=lab%2Breg%40example.invalid" ) );
+         QVERIFY( request.contains( "&os=" ) && request.contains( "&intent=register" ) );
+         button( &dialog, "Back" )->click();
+         QVERIFY( email->isVisible() );
+         QCOMPARE( email->text(), QString( "lab+reg@example.invalid" ) );
       }
 
       void legacyFormOffersAnotherEmail_data()

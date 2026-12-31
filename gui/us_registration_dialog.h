@@ -52,6 +52,9 @@ class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
       void                  codeExpired();
       QLabel*               status;
       QWidget*              offline;
+      QWidget*              emailPanel;
+      QLineEdit*            email;
+      bool                  renewing = false;
       QLabel*               guidance;
       QPushButton*          alternate;
       QScrollArea*          scroll;
