@@ -32,6 +32,7 @@ class US_UTIL_EXTERN US_XpnData : public QObject
             int       expId;         //!< Experiment ID
             QString   rotorSN;       //!< Rotor serial number
             QString   datapath;      //!< Data path
+            QString   startUTC;      //!< UTC with PostgreSQL microsecond precision for calibration lookup
             QDateTime expstart;      //!< Experiment start
             QString   instrSN;       //!< Instrument serial number
             QString   scimo1sn;      //!< Science module 1 serial number
@@ -226,6 +227,9 @@ class US_UTIL_EXTERN US_XpnData : public QObject
       //! \param xpnport Port value of XPN database server
       //! \returns       Status of connect (true->connected OK)
       bool    connect_data( const QString, const QString, const int = 5432 );
+
+      //! UTC start of a scanned Optima run, empty if unavailable.
+      QString     experimentStartUTC( int runId ) const;
 
       //! \brief Scan the DB for Runs information
       //! \param runInfo Reference for returned run info strings

@@ -11,6 +11,25 @@ struct US_XpnExportResult
    QStringList errors;
 };
 
+// A completed run has no reload timer left to retry the export.
+template <typename Attempt, typename Retry, typename ReturnToManager>
+bool us_xpn_retry_export( Attempt attempt, Retry retry, ReturnToManager returnToManager )
+{
+   for ( ;; )
+   {
+      QString error;
+      if ( attempt( error ) )
+      {
+         return true;
+      }
+      if ( !retry( error ) )
+      {
+         returnToManager();
+         return false;
+      }
+   }
+}
+
 // Capture each optical system's errors before the next export resets them.
 template <typename Export>
 US_XpnExportResult us_xpn_export_optics( const QVector<int>& optics, Export exportData )

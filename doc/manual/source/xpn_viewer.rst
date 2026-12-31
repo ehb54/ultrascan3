@@ -154,4 +154,25 @@ Status
 
     **Data Details**
 
+.. _optima-export-calibration:
 
+Chromatic correction during export
+===================================
+
+For raw Optima data, **Export OpenAUC** uses the latest entry for that
+instrument at or before the original run start. When prompted, choose **Yes**
+to apply the displayed calibration or **No** to keep the measured radii.
+Each export starts from the raw measurements. A zero offset leaves the radius
+unchanged. Interference data, wavelength scan axes and reopened AUC files
+receive no additional correction.
+
+A missing start time, a run before the first calibration or an optical service
+gap leaves the radii unchanged. A valid profile with all zero offsets still
+counts as a match.
+
+An instrument without any dated entry, or on a LIMS that does not support
+dated calibrations, has one undated profile. Export then says so and offers
+that profile. It is the profile stored now, so it may not match the
+calibration in effect when an older run was made. After the first dated entry
+is recorded, the undated profile is no longer used for that instrument.
+See :ref:`optima-calibration` to record a known calibration time.

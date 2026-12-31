@@ -192,11 +192,6 @@ US_XpnHostDB::US_XpnHostDB( QWidget* w, Qt::WindowFlags flags )
    buttons->addWidget( pb_testConnect, row++, 1 );
 
    QHBoxLayout* std_buttons = new QHBoxLayout;
-   pb_reset = us_pushbutton( tr( "Reset" ) );
-   // connect( pb_reset,       SIGNAL( clicked() ),
-   //          this,           SLOT  ( reset()   ) );
-   std_buttons->addWidget( pb_reset );
-
    QPushButton* pb_help = us_pushbutton( tr( "Help" ) );
    connect( pb_help,        &QAbstractButton::clicked,
 	    this,           &US_XpnHostDB::help );
