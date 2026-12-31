@@ -141,10 +141,10 @@ TEST_F( ReadDiskRunTest, ReturnsAnEmptyProfileWhenTheRunHasNoSpeedSteps )
 
 TEST_F( ReadDiskRunTest, DoesNotLetOneStepInheritThePrevioussValues )
 {
-   // speedstepFromXml() assigns only the attributes it finds, so a profile
-   // reused across elements lets a step silently inherit its predecessor's
-   // values.  A step written with a distinct acceleration must come back with
-   // its own, not the one before it.
+   // speedstepFromXml() assigns only the attributes it finds.  Each step is
+   // written with its own acceleration (100, 150, 200), then the middle step's
+   // acceleration attribute is removed from the record: that step must come
+   // back with the SpeedProfile default of 400, not the 100 of the step before.
    QVector<SP_SPEEDPROFILE> written( 3 );
 
    for ( int ii = 0; ii < written.size(); ii++ )
@@ -158,15 +158,28 @@ TEST_F( ReadDiskRunTest, DoesNotLetOneStepInheritThePrevioussValues )
    const DiskRun fixture = us3test::writeDiskRun( parentDir(), "inherit-run", "RA", { DatasetSpec{ 1, 'A', "280" } }, written );
    ASSERT_FALSE( fixture.dir.isEmpty() );
 
+   QFile xml( fixture.dir + "inherit-run.RA.xml" );
+   ASSERT_TRUE( xml.open( QIODevice::ReadOnly ) );
+   QByteArray content = xml.readAll();
+   xml.close();
+   const QByteArray middle( " acceleration=\"150\"" );
+   ASSERT_EQ( content.count( middle ), 1 );
+   content.replace( middle, QByteArray() );
+   ASSERT_TRUE( xml.open( QIODevice::WriteOnly | QIODevice::Truncate ) );
+   ASSERT_EQ( xml.write( content ), content.size() );
+   xml.close();
+
    ASSERT_EQ( read( fixture ), US_Convert::OK );
    ASSERT_EQ( run.speedSteps.size(), 3 );
 
    for ( int ii = 0; ii < written.size(); ii++ )
    {
       EXPECT_EQ( run.speedSteps[ii].rotorspeed, written[ii].rotorspeed );
-      EXPECT_EQ( run.speedSteps[ii].acceleration, written[ii].acceleration );
       EXPECT_EQ( run.speedSteps[ii].scans, written[ii].scans );
    }
+   EXPECT_EQ( run.speedSteps[0].acceleration, 100 );
+   EXPECT_EQ( run.speedSteps[1].acceleration, 400 );
+   EXPECT_EQ( run.speedSteps[2].acceleration, 200 );
 }
 
 TEST_F( ReadDiskRunTest, RefusesADirectoryNameThatCannotBeARunId )

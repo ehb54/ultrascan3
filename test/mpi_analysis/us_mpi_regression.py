@@ -51,6 +51,10 @@ DS_B = ("regA", 2, 23, 0.6)
 # 31 x 185 points:  an odd number of Monte Carlo deviates per iteration
 DS_ODD = ("regA", 1, 11, 1.0, {"scans": 31})
 DS_NOBOTTOM = ("regA", 1, 11, 1.0, {"nobottom": True})
+# DS_B scanned more often, so its scan times differ from DS_A's
+DS_B_OFTEN = ("regA", 2, 23, 0.6, {"interval": 150})
+DS_A_DILUTE = ("regA", 1, 11, 0.5)
+DS_B_DILUTE = ("regA", 2, 23, 0.5)
 
 GRID_2DSA = {
     "s_min": "1.0", "s_max": "10.0",
@@ -257,6 +261,27 @@ CASES = {
         "method": "DMGA", "datasets": [DS_A], "np": 2,
         "params": dict(GA_PARAMS, DC_model="regression.dmga.model.xml"),
         "dmga": "regression.dmga.model.xml",
+    },
+    "dmga_global": {
+        "method": "DMGA", "datasets": [DS_A, DS_B], "np": 2,
+        "params": dict(GA_PARAMS, DC_model="regression.dmga.model.xml"),
+        "dmga": "regression.dmga.model.xml", "global_fit": True,
+    },
+    "dmga_global_dilute": {
+        # Both datasets load about half the total of dmga_global's first one:
+        # the constraints are in OD, not fractions of the total
+        "method": "DMGA", "datasets": [DS_A_DILUTE, DS_B_DILUTE], "np": 2,
+        "params": dict(GA_PARAMS, DC_model="regression.dmga.model.xml"),
+        "dmga": "regression.dmga.model.xml", "global_fit": True,
+        "dmga_loading": 0.5,
+    },
+    "dmga_global_mc": {
+        # Monte Carlo data for the second dataset must come from its own
+        # scans, which are at other times than the first one's
+        "method": "DMGA", "datasets": [DS_A, DS_B_OFTEN], "np": 2,
+        "params": dict(GA_PARAMS, DC_model="regression.dmga.model.xml",
+                       generations="40", mc_iterations="3"),
+        "dmga": "regression.dmga.model.xml", "global_fit": True,
     },
 }
 
@@ -672,12 +697,19 @@ DEFAULT_TOL = {"rmsd_rel": 1e-6, "moment_rel": 1e-4, "noise_abs": 1e-6}
 # GA migrates genes asynchronously, so its result depends on message timing.
 # Only require a fit that is not markedly worse.
 LOOSE = {"rmsd_rel": 0.15, "moment_rel": 0.0, "noise_abs": 0.0, "loose": True}
+# Global DMGA also checks the concentration scaling of each written model and
+# that each has its own dataset's RMSD
+GLOBAL_DMGA = dict(LOOSE, rmsd_min_rel=0.5, total_rel=0.02)
 # DMGA with one worker is reproducible on one platform, but its mutations
 # go through log and sqrt: a last-bit libm difference sends the search down
 # another path (Linux and Windows differ by 2.4 % in RMSD).
 CASE_TOL = {
     "ga_basic": LOOSE,
     "dmga_basic": LOOSE,
+    "dmga_global": GLOBAL_DMGA,
+    "dmga_global_dilute": GLOBAL_DMGA,
+    # Seeds 1-6 end within 30 % of the case's own RMSD
+    "dmga_global_mc": dict(GLOBAL_DMGA, rmsd_rel=0.4),
 }
 
 INPUT_TIMEOUT = 180   # A broken input must not run for long
@@ -743,6 +775,7 @@ def build_archive(name, case, testdata, casedir):
     for (run_id, cell, seed, scale, *opts) in case["datasets"]:
         opts = opts[0] if opts else {}
         extra = ["scans=%d" % opts["scans"]] if "scans" in opts else []
+        extra += ["interval=%g" % opts["interval"]] if "interval" in opts else []
         extra += ["nobottom"] if opts.get("nobottom") else []
         extra += ["tmst"] if case.get("timestate") == "given" else []
         extra += ["noise=%g" % opts["noise"]] if "noise" in opts else []
@@ -754,7 +787,9 @@ def build_archive(name, case, testdata, casedir):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for kind in ("cgrid", "dmga"):
         if kind in case:
-            subprocess.run([testdata, kind, str(inputs), case[kind]],
+            extra = ([str(case["dmga_loading"])]
+                     if kind == "dmga" and "dmga_loading" in case else [])
+            subprocess.run([testdata, kind, str(inputs), case[kind]] + extra,
                            check=True, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL)
     text = job_xml(name, case)
@@ -989,6 +1024,16 @@ def compare(name, base, cur, tol):
                 if cm["rmsd"] > bm["rmsd"] * (1.0 + tol["rmsd_rel"]):
                     errors.append("%s: rmsd %.6g worse than baseline %.6g"
                                   % (where, cm["rmsd"], bm["rmsd"]))
+                # "not >=" also catches the NaN of a zero variance
+                if "rmsd_min_rel" in tol and not (
+                        cm["rmsd"] >= bm["rmsd"] * tol["rmsd_min_rel"]):
+                    errors.append("%s: rmsd %.6g implausibly low (baseline %.6g)"
+                                  % (where, cm["rmsd"], bm["rmsd"]))
+                total_b = bm["moments"]["total"]
+                total_c = cm["moments"]["total"]
+                if rel_diff(total_b, total_c) > tol.get("total_rel", float("inf")):
+                    errors.append("%s: total signal %.6g vs baseline %.6g"
+                                  % (where, total_c, total_b))
                 continue
             if rel_diff(bm["rmsd"], cm["rmsd"]) > tol["rmsd_rel"]:
                 errors.append("%s: rmsd %.10g vs baseline %.10g"

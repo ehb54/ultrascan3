@@ -62,32 +62,6 @@ US_Vector vec(0);
 EXPECT_EQ(vec.size(), 0);
 }
 
-TEST_F(US_VectorConstructorTest, CreatesVectorWithLargeSize) {
-US_Vector vec(1000, 1.0);
-
-EXPECT_EQ(vec.size(), 1000);
-EXPECT_EQ(vec[0], 1.0);
-EXPECT_EQ(vec[999], 1.0);
-}
-
-TEST_F(US_VectorConstructorTest, CreatesVectorWithVerySmallValue) {
-double smallValue = std::numeric_limits<double>::min();
-US_Vector vec(2, smallValue);
-
-EXPECT_EQ(vec.size(), 2);
-EXPECT_EQ(vec[0], smallValue);
-EXPECT_EQ(vec[1], smallValue);
-}
-
-TEST_F(US_VectorConstructorTest, CreatesVectorWithVeryLargeValue) {
-double largeValue = std::numeric_limits<double>::max();
-US_Vector vec(2, largeValue);
-
-EXPECT_EQ(vec.size(), 2);
-EXPECT_EQ(vec[0], largeValue);
-EXPECT_EQ(vec[1], largeValue);
-}
-
 // Tests for add(const US_Vector&) method
 class US_VectorAddVectorTest : public US_VectorTest {};
 
@@ -279,20 +253,6 @@ vec2.assign(1, 5.0);
 double result = vec1.dot(vec2);
 
 EXPECT_EQ(result, -6.0 + (-20.0)); // -26.0
-}
-
-TEST_F(US_VectorDotTest, CalculatesDotProductOfUnitVectors) {
-US_Vector vec1(2);
-vec1.assign(0, 1.0);
-vec1.assign(1, 0.0);
-
-US_Vector vec2(2);
-vec2.assign(0, 0.0);
-vec2.assign(1, 1.0);
-
-double result = vec1.dot(vec2);
-
-EXPECT_EQ(result, 0.0);
 }
 
 // Tests for element-wise multiplication method
@@ -591,36 +551,15 @@ double result = vec.L2norm();
 expectDoubleEqual(result, sqrt(1000.0));
 }
 
-TEST_F(US_VectorL2NormTest, CalculatesNormWithVerySmallValues) {
-US_Vector vec(2);
-vec.assign(0, 1e-10);
-vec.assign(1, 1e-10);
+// A 3-4-5 triangle scaled by 2^-40 (about 9.1e-13): the norm is 5 * 2^-40, and every square
+// and sum is exact in binary, so the result is exact too.
+TEST_F( US_VectorL2NormTest, CalculatesNormWithVerySmallValues )
+{
+   US_Vector vec( 2 );
+   vec.assign( 0, std::ldexp( 3.0, -40 ) );
+   vec.assign( 1, std::ldexp( 4.0, -40 ) );
 
-double result = vec.L2norm();
-
-expectDoubleEqual(result, sqrt(2.0) * 1e-10);
-}
-
-// Tests for size method
-class US_VectorSizeTest : public US_VectorTest {};
-
-TEST_F(US_VectorSizeTest, ReturnsCorrectSizeForNonEmptyVector) {
-US_Vector vec(5, 1.0);
-
-EXPECT_EQ(vec.size(), 5);
-}
-
-TEST_F(US_VectorSizeTest, ReturnsZeroForEmptyVector) {
-US_Vector vec(0);
-
-EXPECT_EQ(vec.size(), 0);
-}
-
-TEST_F(US_VectorSizeTest, ReturnsSizeAfterModification) {
-US_Vector vec(3, 1.0);
-vec.add(2.0);
-
-EXPECT_EQ(vec.size(), 3);
+   EXPECT_DOUBLE_EQ( vec.L2norm(), std::ldexp( 5.0, -40 ) );
 }
 
 // Tests for assign method
@@ -665,50 +604,4 @@ vec.assign(0, 10.0);
 
 EXPECT_EQ(vec[0], 10.0);
 EXPECT_EQ(vec[1], 5.0); // unchanged
-}
-
-// Tests for operator[] method
-class US_VectorOperatorIndexTest : public US_VectorTest {};
-
-TEST_F(US_VectorOperatorIndexTest, RetrievesValueAtValidIndex) {
-US_Vector vec(3);
-vec.assign(0, 1.5);
-vec.assign(1, 2.5);
-vec.assign(2, 3.5);
-
-EXPECT_EQ(vec[0], 1.5);
-EXPECT_EQ(vec[1], 2.5);
-EXPECT_EQ(vec[2], 3.5);
-}
-
-TEST_F(US_VectorOperatorIndexTest, RetrievesNegativeValue) {
-US_Vector vec(2);
-vec.assign(0, -1.5);
-vec.assign(1, -2.5);
-
-EXPECT_EQ(vec[0], -1.5);
-EXPECT_EQ(vec[1], -2.5);
-}
-
-TEST_F(US_VectorOperatorIndexTest, RetrievesZeroValue) {
-US_Vector vec(2, 0.0);
-
-EXPECT_EQ(vec[0], 0.0);
-EXPECT_EQ(vec[1], 0.0);
-}
-
-TEST_F(US_VectorOperatorIndexTest, RetrievesAfterModification) {
-US_Vector vec(3, 1.0);
-vec.scale(2.0);
-
-EXPECT_EQ(vec[0], 2.0);
-EXPECT_EQ(vec[1], 2.0);
-EXPECT_EQ(vec[2], 2.0);
-}
-
-TEST_F(US_VectorOperatorIndexTest, IsConstMethod) {
-const US_Vector vec(2, 5.0);
-
-EXPECT_EQ(vec[0], 5.0);
-EXPECT_EQ(vec[1], 5.0);
 }

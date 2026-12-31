@@ -19,6 +19,16 @@ Optimal experimental designs strongly favor intensity measurements over absorban
 
 A third complication comes from a recent addition in the UltraScan software that more precisely models the acceleration profile of the instrument with a timestate object. During acceleration, all samples will sediment and diffuse, even at slow speed, if just slightly. This change in sedimentation and diffusion can be modeled precisely, if the speed is known at each instant through the experiment. This profile is certainly affected by initial 3,000 rpm runs, and changes the expected omega2t profile if the 3,000 rpm scans are not considered in the acceleration period. In the new Optima AUC instrument, this is not a concern since the instrument can be programmed to collect speed/time/omega2t profiles during the entire run in 1 second increments, which is exactly what UltraScan will use to predict the acceleration profile. In the XLA this information needs to be deduced from the available run information, which is stored in the file header from each recorded scan. The problem is that the XLA data acquisition software does NOT record the 3,000 rpm data in the same folder as the final experimental speed scans. Therefore, UltraScan is deprived of the needed information to predict accurate acceleration profiles, and this compromises the calculation of good fits.
 
+When a measured run has no time-state file, FEMatch, autoflow analysis and
+the GMP reporter estimate the initial acceleration from the first speed
+step. The estimate assumes a linear ramp from rest followed by constant
+speed. It cannot reconstruct an intermediate hold at 3,000 rpm.
+
+If UltraScan cannot estimate the acceleration, check the first scan time,
+rotor speed and accumulated omega squared times time (ω²t). Recover the
+original time-state file when available before relying on the simulation.
+
+
 |
 
 So, how can you address this problem? There are multiple options that work:

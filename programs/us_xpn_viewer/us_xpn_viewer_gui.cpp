@@ -1195,6 +1195,10 @@ void US_XpnDataViewer::reset( void )
    currentDir    = US_Settings::importDir() + "/" + runID;
    cb_cellchn ->disconnect();
    cb_cellchn ->clear();
+   // Export visits every listed optical system, so those of the last raw run
+   // must not stay listed for data loaded from files
+   cb_optsys->disconnect();
+   cb_optsys->clear();
    le_dir     ->setText( currentDir );
    le_runID   ->setText( runID );
    //le_dbhost  ->setText( xpnhost + ":" + xpnport + "   (" + xpndesc + ")" );       //New
@@ -4272,6 +4276,7 @@ DbgLv(1) << "RDa: dir" << dir;
    // Set the runID and directory
    runID             = new_runID;
    currentDir        = dir;
+   loadedDir         = dir;
    le_runID ->setText( runID );
    le_dir   ->setText( currentDir );
 DbgLv(1) << "RDa: runID" << runID;
@@ -4383,7 +4388,11 @@ DbgLv(1) << "RDa:   rvS rvE" << r_radii[0] << r_radii[npoint-1];
    ct_from->setMaximum( nscan );
    ct_to  ->setMaximum( nscan );
 
-   xpn_data->load_auc( allData, ifpaths );
+   if ( !xpn_data->load_auc( allData, ifpaths ) )
+   { // The status line shows the reason; no control may use the data
+      haveData = false;
+      return;
+   }
 
    QString tspath = currentDir + "/" + runID + ".time_state.tmst";
    haveTmst       = QFile( tspath ).exists();
@@ -5000,8 +5009,8 @@ void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
       if ( noptsy > 1 ) cb_optsys->setCurrentIndex( osx );
       correct_radii();
       const int files = xpn_data->export_auc_auto( allData, tmstampOK );
-      return US_XpnExportResult{ files - ( noptsy > 1 ? 2 : 0 ),
-                                 xpn_data->export_errors() };
+      const QStringList errors = xpn_data->export_errors();
+      return US_XpnExportResult{ noptsy > 1 ? us_xpn_auc_files( allData.count(), errors.count() ) : files, errors };
    } );
    const int nfiles = result.files;
    const QStringList& experrs = result.errors;
@@ -5027,14 +5036,8 @@ void US_XpnDataViewer::export_auc_auto( bool& tmstampOK )
 // Slot to export to openAUC
 void US_XpnDataViewer::export_auc()
 {
-   if ( !isRaw )
-   {
-      int status = QMessageBox::information( this, tr( "Data Overwrite Warning..." ),
-               tr( "This operation will overwrite all data currently in"
-                   "the same directory where these data were loaded from. Proceed? " ),
-               QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel );
-      if ( status != 0 ) return;
-   }
+   QString new_runID = runID;
+
    QString runIDt = le_runID->text();              // User given run ID text
 DbgLv(1) << "ExpAuc: runIDt" << runIDt;
 DbgLv(1) << "ExpAuc: runID" << runID;
@@ -5042,7 +5045,7 @@ DbgLv(1) << "ExpAuc: runID" << runID;
    if ( runIDt != runID )
    {  // Set runID to new entry given by user
       static QRegularExpression rx( "[^A-Za-z0-9_-]" );              // Possibly modify entry
-      QString new_runID  = runIDt;
+      new_runID          = runIDt;
       int pos            = 0;
 
       while ( ( pos = new_runID.indexOf( rx ) ) != -1 )
@@ -5058,7 +5061,51 @@ DbgLv(1) << "ExpAuc: new_runID len" << new_runID.length();
 DbgLv(1) << "ExpAuc: corr new_runID len" << new_runID.length();
 DbgLv(1) << "ExpAuc: new_runID" << new_runID;
       }
+   }
 
+   if ( !us_xpn_run_id_given( new_runID ) )
+   { // Without a run ID the files would go to the folder of the run ID before
+      QMessageBox::warning(
+         this, tr( "RunId Name Missing" ), tr( "The runId name is empty.\nEnter a runId name before the export." ) );
+      return;
+   }
+
+   if ( !isRaw )
+   { // Name the folder the files go to, which follows the run ID
+      const QString destination = US_Settings::importDir() + "/" + new_runID;
+      QString       question;
+      if ( QDir( destination ) == QDir( loadedDir ) )
+      {
+         question = tr( "This operation will overwrite the .auc files in the directory "
+                        "these data were loaded from:\n%1\n\n"
+                        "An existing time state is kept. Proceed? " );
+      }
+      else if ( QDir( destination ).exists() )
+      {
+         question = tr( "The files will be written to a directory that already exists "
+                        "and may hold another run:\n%1\n\n"
+                        "Its .auc files of the same names and its time state "
+                        "will be replaced. Proceed? " );
+      }
+      else
+      {
+         question = tr( "The files will be written to a new directory:\n%1\n\nProceed? " );
+      }
+      int status = QMessageBox::information( this,
+                                             tr( "Data Overwrite Warning..." ),
+                                             question.arg( destination ),
+                                             QMessageBox::Ok | QMessageBox::Cancel,
+                                             QMessageBox::Cancel );
+      if ( !us_xpn_overwrite_confirmed( status ) )
+      {
+         return;
+      }
+   }
+
+   const QString old_runID = runID;
+   const QString old_dir   = currentDir;
+   if ( runIDt != runID )
+   {
       // Let the user know that the runID name has changed
       QMessageBox::warning( this,
          tr( "RunId Name Changed" ),
@@ -5084,13 +5131,21 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
       if ( osx != currsx ) cb_optsys->setCurrentIndex( osx );
       correct_radii();
       const int files = xpn_data->export_auc( allData );
-      return US_XpnExportResult{ files - ( osx != currsx ? 2 : 0 ),
-                                 xpn_data->export_errors() };
+      const QStringList errors = xpn_data->export_errors();
+      return US_XpnExportResult{ osx != currsx ? us_xpn_auc_files( allData.count(), errors.count() ) : files, errors };
    } );
    if ( cb_optsys->count() > 1 ) cb_optsys->setCurrentIndex( currsx );
 
    const int nfiles = result.files;
    const QStringList& experrs = result.errors;
+   if ( nfiles == 0 && runID != old_runID && us_xpn_run_id_given( old_runID ) )
+   { // Nothing was written under the new run ID, so the run ID and directory before stay
+      runID      = old_runID;
+      currentDir = old_dir;
+      le_runID->setText( runID );
+      le_dir->setText( currentDir );
+      xpn_data->set_run_values( runID, runType );
+   }
    haveTmst = QFile( currentDir + "/" + runID + ".time_state.tmst" ).exists();
    pb_showtmst->setEnabled( haveTmst );
 
@@ -5667,6 +5722,13 @@ DbgLv(1) << "sCM: mcolors count" << mcknt;
 // Apply a chromatic aberration correction to auc data radius values <--- New function: uses lambdas/corr. from DB
 void US_XpnDataViewer::correct_radii()
 {
+   // Files are exported with corrected radii, so the radii of loaded files
+   // are left as they are: a second correction would move them again
+   if ( !isRaw )
+   {
+      return;
+   }
+
    const double rad_inc = 1e-5;     // Radius precision
 
    char wktyp[ 3 ];
