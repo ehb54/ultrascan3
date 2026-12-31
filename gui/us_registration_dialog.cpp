@@ -12,7 +12,7 @@
 
 namespace
 {
-constexpr qint64 renewalWindow = 30 * 86400;
+constexpr qint64 renewalWindow  = 30 * 86400;
 constexpr int    timeoutSeconds = 15;
 QString          deadline( qint64 expiry )
 {
@@ -187,11 +187,11 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    field( 3, fontMetrics().height() > 22 ? tr( "Version:" ) : tr( "UltraScan III Version:" ), US_Version );
    content->addWidget( licenseStatus );
    content->addStretch();
-   alternate        = button( nullptr, tr( "Offline..." ) );
-   dismissText      = startup ? tr( "Cancel" ) : tr( "Close" );
-   secondary        = button( nullptr, dismissText );
-   primary          = button( nullptr, tr( "Register" ) );
-   auto font        = primary->font();
+   alternate   = button( nullptr, tr( "Offline..." ) );
+   dismissText = startup ? tr( "Cancel" ) : tr( "Close" );
+   secondary   = button( nullptr, dismissText );
+   primary     = button( nullptr, tr( "Register" ) );
+   auto font   = primary->font();
    font.setBold( true );
    primary->setFont( font );
    footer = new QVBoxLayout;
@@ -328,7 +328,7 @@ void US_RegistrationDialog::reset()
 
 void US_RegistrationDialog::setPage( Page next, const QString& action, const QString& title, const QString& message )
 {
-   page = next;
+   page               = next;
    const bool compact = next == Page::Active && primary->fontMetrics().height() > 22;
    introPanel->setVisible( !compact );
    licenseHeading->setVisible( !compact );
