@@ -118,7 +118,7 @@ int main( int argc, char** argv )
          {
             headingSize = label->font().pointSize();
          }
-         if ( label->text().startsWith( "We’ll send a link" ) )
+         if ( label->text().startsWith( "Complete all fields" ) )
          {
             bodySize = label->font().pointSize();
          }
@@ -129,8 +129,39 @@ int main( int argc, char** argv )
       auto email = cancel.findChild<QLineEdit*>();
       check( email && email->isVisible() && email->accessibleName() == "Email address", "email entry on desktop" );
       email->setText( "invalid" );
-      action( &cancel, "Register" )->click();
-      check( email->isVisible() && email->selectedText() == "invalid", "invalid email stays editable" );
+      auto submit = action( &cancel, "Register" );
+      check( !submit->isEnabled(), "invalid profile cannot be submitted" );
+      for ( auto edit : cancel.findChildren<QLineEdit*>() )
+      {
+         edit->setText( "Sample" );
+      }
+      auto options = cancel.findChildren<QRadioButton*>();
+      check( options.size() == 2 && options.first()->text() == "Academic" && options.first()->isChecked() &&
+                !options.last()->isChecked(),
+             "academic by default" );
+      options.last()->click();
+      check( options.last()->isChecked() && !options.first()->isChecked(), "commercial selectable" );
+      check( !submit->isEnabled(), "invalid email blocks submission" );
+      email->setText( "sample@example.invalid" );
+      check( submit->isEnabled(), "complete profile ready" );
+      for ( auto edit : cancel.findChildren<QLineEdit*>() )
+      {
+         auto value = edit->text();
+         edit->setText( "  " );
+         check( !submit->isEnabled(), "each required field blocks blank submission" );
+         edit->setText( value );
+      }
+      auto systems = cancel.findChildren<QCheckBox*>();
+      for ( auto system : systems )
+      {
+         system->setChecked( false );
+      }
+      check( !submit->isEnabled(), "at least one platform required" );
+      for ( auto system : systems )
+      {
+         system->setChecked( true );
+      }
+      check( submit->isEnabled(), "multiple platforms accepted" );
       action( &cancel, "Help" )->click();
       auto help = cancel.findChild<QMessageBox*>();
       check( help && help->isVisible() && help->isModal(), "help opens a window-modal action notice" );
@@ -173,7 +204,7 @@ int main( int argc, char** argv )
                           bool instructionsFit = false;
                           for ( auto label : panel->findChildren<QLabel*>() )
                           {
-                             if ( label->text().startsWith( "We’ll send a link" ) )
+                             if ( label->text().startsWith( "Complete all fields" ) )
                              {
                                 instructionsFit =
                                    label->visibleRegion().boundingRect().height() >= label->heightForWidth( label->width() );

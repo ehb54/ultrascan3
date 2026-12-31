@@ -19,6 +19,19 @@ QString          deadline( qint64 expiry )
    return QDateTime::fromSecsSinceEpoch( expiry ).toString( "dd MMM yyyy HH:mm:ss t" );
 }
 
+QByteArray localPlatform()
+{
+#if defined( Q_OS_WIN )
+   return "Windows";
+#elif defined( Q_OS_MACOS )
+   return "macOS";
+#elif defined( Q_OS_LINUX )
+   return "Linux";
+#else
+   return "Other";
+#endif
+}
+
 qint64 localExpiry()
 {
    auto    web    = US_Registration::current();
@@ -98,17 +111,54 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
       return b;
    };
    status->setTextInteractionFlags( Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse );
-   emailPanel       = new QWidget;
-   auto emailLayout = new QVBoxLayout( emailPanel );
-   emailLayout->setContentsMargins( 6, 0, 6, 0 );
-   auto emailLabel = us_label( tr( "Email address" ) );
-   email           = us_lineedit( QString() );
-   email->setAccessibleName( emailLabel->text() );
+   emailPanel = new QWidget;
+   auto form  = new QFormLayout( emailPanel );
+   form->setContentsMargins( 6, 0, 6, 0 );
+   form->setVerticalSpacing( 4 );
+   form->setFieldGrowthPolicy( QFormLayout::AllNonFixedFieldsGrow );
+   auto addInput = [&]( const QString& name, const QString& label, int limit )
+   {
+      auto edit = us_lineedit( QString() );
+      edit->setObjectName( name );
+      edit->setAccessibleName( label );
+      edit->setMaxLength( limit );
+      fields.insert( name, edit );
+      auto caption = us_label( label );
+      caption->setBuddy( edit );
+      form->addRow( caption, edit );
+      connect( edit, &QLineEdit::textChanged, this, &US_RegistrationDialog::validateProfile );
+      return edit;
+   };
+   email = addInput( "email", tr( "Email address" ), 100 );
    email->setPlaceholderText( tr( "name@example.org" ) );
    email->setInputMethodHints( Qt::ImhEmailCharactersOnly );
-   emailLabel->setBuddy( email );
-   emailLayout->addWidget( emailLabel );
-   emailLayout->addWidget( email );
+   addInput( "fname", tr( "First name" ), 50 );
+   addInput( "lname", tr( "Last name" ), 50 );
+   addInput( "institution", tr( "Institution" ), 100 );
+   addInput( "city", tr( "City" ), 50 );
+   addInput( "country", tr( "Country" ), 80 );
+   auto              choices   = new QGridLayout;
+   const QStringList platforms = { "Windows", "macOS", "Linux", "Other" };
+   for ( const auto& name : platforms )
+   {
+      auto option = new QCheckBox( name );
+      option->setChecked( name == QString::fromLatin1( localPlatform() ) );
+      choices->addWidget( option, systems.size() / 2, systems.size() % 2 );
+      systems.append( option );
+      connect( option, &QCheckBox::toggled, this, &US_RegistrationDialog::validateProfile );
+   }
+   form->addRow( us_label( tr( "Operating systems" ) ), choices );
+   auto licenses = new QHBoxLayout;
+   academic      = new QRadioButton( tr( "Academic" ) );
+   commercial    = new QRadioButton( tr( "Commercial" ) );
+   academic->setChecked( true );
+   for ( auto option : { academic, commercial } )
+   {
+      licenses->addWidget( option );
+      connect( option, &QRadioButton::clicked, this, [this] { licenseChosen = true; } );
+      connect( option, &QRadioButton::toggled, this, &US_RegistrationDialog::validateProfile );
+   }
+   form->addRow( us_label( tr( "License type" ) ), licenses );
    content->addWidget( emailPanel );
    offline = new QWidget;
    content->addWidget( offline );
@@ -116,9 +166,26 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    layout->setContentsMargins( 0, 0, 0, 0 );
    auto addressRow = new QHBoxLayout;
    layout->addLayout( addressRow );
-   auto address = us_label( US_Endpoints::registrationPage(), 0, QFont::Normal );
+   const QString site    = US_Endpoints::registrationPage();
+   auto          address = us_label( QString(), 0, QFont::Normal );
+   address->setObjectName( "registrationSite" );
+   address->setTextFormat( Qt::RichText );
+   address->setText( QString( "<a href=\"%1\">%1</a>" ).arg( site.toHtmlEscaped() ) );
+   address->setOpenExternalLinks( false );
+   address->setFocusPolicy( Qt::StrongFocus );
+   connect( address,
+            &QLabel::linkActivated,
+            this,
+            [this, site]( const QString& )
+            {
+               if ( !QDesktopServices::openUrl( QUrl( site ) ) )
+               {
+                  guidance->setText( tr( "Browser unavailable. Copy this address to a connected computer." ) );
+                  fit();
+               }
+            } );
    address->setAccessibleName( tr( "Registration website" ) );
-   address->setTextInteractionFlags( Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard );
+   address->setTextInteractionFlags( Qt::TextBrowserInteraction | Qt::TextSelectableByKeyboard );
    address->setWordWrap( true );
    address->setMinimumWidth( 0 );
    address->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Preferred );
@@ -126,7 +193,7 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    addressRow->addWidget( address, 1 );
    auto copy = button( addressRow, tr( "Copy" ) );
    copy->setAccessibleName( tr( "Copy registration website address" ) );
-   connect( copy, &QPushButton::clicked, this, [address] { QApplication::clipboard()->setText( address->text() ); } );
+   connect( copy, &QPushButton::clicked, this, [site] { QApplication::clipboard()->setText( site ); } );
    help = button( nullptr, tr( "Help" ) );
    connect( help,
             &QPushButton::clicked,
@@ -327,14 +394,14 @@ void US_RegistrationDialog::reset()
       setPage( Page::Home,
                tr( "Update / Renew" ),
                end ? tr( "Renewal available" ) : tr( "Renew by email" ),
-               tr( "Enter your registration email. You can also import a file with Offline." ) );
+               tr( "Complete all fields and select all systems you use." ) );
    }
    else
    {
       setPage( Page::Home,
                tr( "Register" ),
                tr( "Register by email" ),
-               tr( "We’ll send a link to confirm this computer.\nAlready have a file? Drop it here or choose Offline." ) );
+               tr( "Complete all fields. Select all systems you use.\nWe’ll send a confirmation link by email." ) );
    }
    fit();
 }
@@ -367,6 +434,7 @@ void US_RegistrationDialog::setPage( Page next, const QString& action, const QSt
    alternate->setText( next == Page::Offline ? tr( "Paste" ) : next == Page::Review ? tr( "Back" ) : tr( "Offline..." ) );
    secondary->setText( next == Page::Active ? tr( "Close" ) : dismissText );
    primary->setText( action );
+   validateProfile();
    auto font = primary->font();
    font.setBold( next != Page::Active && next != Page::Waiting );
    primary->setFont( font );
@@ -422,7 +490,7 @@ void US_RegistrationDialog::showOffline()
    setPage( Page::Offline,
             tr( "Import..." ),
             tr( "Import or paste a registration" ),
-            tr( "Get a file from this site on another device." ) );
+            tr( "Open the link here or copy it to a connected computer." ) );
    fit();
 }
 
@@ -492,32 +560,58 @@ void US_RegistrationDialog::activate()
    }
 }
 
-void US_RegistrationDialog::online()
+void US_RegistrationDialog::validateProfile()
 {
-   const QString address = email->text().trimmed();
-   if ( address.size() > 100 || !QRegularExpression( R"(^[^@\s]+@[^@\s]+\.[^@\s]+$)" ).match( address ).hasMatch() )
+   if ( page != Page::Home )
    {
-      showStatus( tr( "Enter a valid email address" ) );
-      email->setFocus();
-      email->selectAll();
+      primary->setEnabled( true );
       return;
    }
-#if defined( Q_OS_WIN )
-   const QByteArray platform = "Windows";
-#elif defined( Q_OS_MACOS )
-   const QByteArray platform = "macOS";
-#elif defined( Q_OS_LINUX )
-   const QByteArray platform = "Linux";
-#else
-   const QByteArray platform = "Other";
-#endif
+   bool valid = QRegularExpression( R"(^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$)" ).match( email->text().trimmed() ).hasMatch();
+   for ( auto edit : fields )
+   {
+      valid = valid && !edit->text().trimmed().isEmpty();
+   }
+   bool selected = false;
+   for ( auto option : systems )
+   {
+      selected = selected || option->isChecked();
+   }
+   primary->setEnabled( valid && selected && ( academic->isChecked() || commercial->isChecked() ) );
+}
+
+void US_RegistrationDialog::online()
+{
+   validateProfile();
+   if ( !primary->isEnabled() )
+   {
+      return;
+   }
+   QByteArray data = "client_id=ultrascan3-desktop&scope=registration.email";
+   for ( auto it = fields.cbegin(); it != fields.cend(); ++it )
+   {
+      data += "&" + it.key().toLatin1() + "=" + QUrl::toPercentEncoding( it.value()->text().trimmed() );
+   }
+   for ( auto option : systems )
+   {
+      if ( option->isChecked() )
+      {
+         data += "&systems%5B%5D=" + option->text().toLatin1();
+      }
+   }
+   data += academic->isChecked() ? "&license_type=academic" : "&license_type=commercial";
+   // A default must not silently reclassify an existing commercial account.
+   if ( !licenseChosen && academic->isChecked() )
+   {
+      data += "&license_default=1";
+   }
+   data += "&os=" + localPlatform();
+   data += renewing ? "&intent=renew" : "&intent=register";
    reset();
    showStatus( tr( "Sending confirmation email" ) );
    setPage( Page::Waiting, tr( "Back" ), tr( "Requesting registration" ), tr( "Keep UltraScan open." ) );
    fit();
-   request( "device",
-            "client_id=ultrascan3-desktop&scope=registration.email&email=" + QUrl::toPercentEncoding( address ) +
-               "&os=" + platform + "&intent=" + ( renewing ? "renew" : "register" ) );
+   request( "device", data );
 }
 void US_RegistrationDialog::failedOnline( const QString& title, const QString& message )
 {
@@ -630,7 +724,7 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                {
                   reset();
                   showStatus( statusCode == 429   ? tr( "Please wait before requesting another email." )
-                              : statusCode == 422 ? tr( "Enter a valid email address." )
+                              : statusCode == 422 ? tr( "Check your registration details and try again." )
                                                   : tr( "Email delivery failed. Check the address and try again." ) );
                   return;
                }

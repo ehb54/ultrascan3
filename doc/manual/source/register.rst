@@ -21,11 +21,13 @@ Register or renew online
 
 .. image:: _static/images/registration-start.png
    :align: center
-   :alt: Enter your email in UltraScan and choose Register.
+   :alt: Enter your contact details and select your operating systems and license type.
 
-1. In UltraScan, enter your email and choose **Register** or **Update / Renew**.
-   UltraScan sends your email address and operating system to the registration
-   service. Leave the window open.
+1. Enter your email address, first name, last name, institution, city and
+   country. Select all the operating systems you use. UltraScan selects the
+   current platform initially. New registrations default to **Academic**.
+   Choose **Commercial** if applicable. Choose **Register** or **Update / Renew**
+   and leave UltraScan open.
 2. Open the email link on any device within ten minutes. Check that you started
    the request on the operating system shown. Choose **Confirm registration**
    or **Confirm renewal**.
@@ -44,7 +46,8 @@ Register an offline computer
    :align: center
    :alt: Offline registration with Import, Paste, Back and Cancel.
 
-1. Go to https://ultrascan.aucsolutions.com/register/ on a connected device.
+1. Choose **Offline**. Click the registration link to open it here, or choose
+   **Copy** to use the address on a connected computer.
    Verify your email and choose **Download file**.
 2. Transfer **UltraScan.license** to the offline computer. Drop it on the
    registration window or choose **Offline → Import**. If you copied the

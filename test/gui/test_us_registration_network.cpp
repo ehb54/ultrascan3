@@ -5,6 +5,7 @@
 
 #include "us3_gui_test_main.h"
 
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QLabel>
 #include <QLineEdit>
@@ -244,6 +245,20 @@ class TestRegistrationNetwork : public QObject
          QNetworkProxy::setApplicationProxy( QNetworkProxy( QNetworkProxy::HttpProxy, "127.0.0.1", port ) );
       }
 
+      void fillProfile( US_RegistrationDialog& dialog )
+      {
+         for ( auto edit : dialog.findChildren<QLineEdit*>() )
+         {
+            edit->setText( "Sample" );
+         }
+         dialog.findChild<QLineEdit*>( "email" )->setText( "lab+reg@example.invalid" );
+         QVERIFY( dialog.findChild<QRadioButton*>()->isChecked() );
+      }
+      QUrl             opened;
+      Q_INVOKABLE void recordWebsite( const QUrl& url )
+      {
+         opened = url;
+      }
    private slots:
       void initTestCase()
       {
@@ -275,6 +290,23 @@ class TestRegistrationNetwork : public QObject
          QNetworkProxy::setApplicationProxy( QNetworkProxy::NoProxy );
       }
 
+      void offlineLinkAndCopyUseTheConfiguredSite()
+      {
+         US_RegistrationDialog dialog( true );
+         dialog.show();
+         button( &dialog, "Offline..." )->click();
+         auto link = dialog.findChild<QLabel*>( "registrationSite" );
+         QVERIFY( link && link->isVisible() );
+         QVERIFY( link->textInteractionFlags().testFlag( Qt::LinksAccessibleByMouse ) );
+         QVERIFY( link->textInteractionFlags().testFlag( Qt::LinksAccessibleByKeyboard ) );
+         QDesktopServices::setUrlHandler( "https", this, "recordWebsite" );
+         link->linkActivated( US_Endpoints::registrationPage() );
+         QDesktopServices::unsetUrlHandler( "https" );
+         QCOMPARE( opened, QUrl( US_Endpoints::registrationPage() ) );
+         button( &dialog, "Copy" )->click();
+         QCOMPARE( QApplication::clipboard()->text(), US_Endpoints::registrationPage() );
+      }
+
       void blockedConnectionIsExplainedEveryTime()
       {
          const auto port = website->serverPort();
@@ -284,7 +316,7 @@ class TestRegistrationNetwork : public QObject
          dialog.show();
          auto email = dialog.findChild<QLineEdit*>();
          QVERIFY( email );
-         email->setText( "lab+reg@example.invalid" );
+         fillProfile( dialog );
          for ( int attempt = 0; attempt < 2; attempt++ )
          {
             QVERIFY( button( &dialog, "Register" ) );
@@ -307,7 +339,7 @@ class TestRegistrationNetwork : public QObject
          dialog.show();
          auto email = dialog.findChild<QLineEdit*>();
          QVERIFY( email );
-         email->setText( "lab+reg@example.invalid" );
+         fillProfile( dialog );
          button( &dialog, "Register" )->click();
          QTRY_VERIFY( button( &dialog, "Import..." ) );
          const auto text = shown( &dialog );
@@ -324,7 +356,7 @@ class TestRegistrationNetwork : public QObject
          dialog.show();
          auto email = dialog.findChild<QLineEdit*>();
          QVERIFY( email );
-         email->setText( "lab+reg@example.invalid" );
+         fillProfile( dialog );
          button( &dialog, "Register" )->click();
          QTRY_VERIFY_WITH_TIMEOUT( shown( &dialog ).contains( "Link expired" ), 15000 );
          QVERIFY( email->isVisible() && button( &dialog, "Register" ) );
@@ -341,7 +373,7 @@ class TestRegistrationNetwork : public QObject
          dialog.show();
          auto email = dialog.findChild<QLineEdit*>();
          QVERIFY( email );
-         email->setText( "lab+reg@example.invalid" );
+         fillProfile( dialog );
          button( &dialog, "Register" )->click();
          QTRY_COMPARE( website->count( device ), 1 );
          QTRY_VERIFY( shown( &dialog ).contains( "Check your email" ) );
@@ -353,7 +385,8 @@ class TestRegistrationNetwork : public QObject
          const auto request = website->last( device );
          QVERIFY( request.contains( "scope=registration.email" ) );
          QVERIFY( request.contains( "email=lab%2Breg%40example.invalid" ) );
-         QVERIFY( request.contains( "&os=" ) && request.contains( "&intent=register" ) );
+         QVERIFY( request.contains( "license_type=academic&license_default=1" ) && request.contains( "systems%5B%5D=" ) &&
+                  request.contains( "city=Sample" ) && request.contains( "&os=" ) && request.contains( "&intent=register" ) );
          button( &dialog, "Back" )->click();
          QVERIFY( email->isVisible() );
          QCOMPARE( email->text(), QString( "lab+reg@example.invalid" ) );
