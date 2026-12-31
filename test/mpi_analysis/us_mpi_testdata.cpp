@@ -15,8 +15,11 @@
 //!
 //! "data" writes <runID>.RI.<cell>.A.260.auc and the edit file
 //! <runID>.e1.RI.<cell>.A.260.xml.  "cgrid" writes a custom-grid model file.
-//! "dmga" writes a DMGA constraints model for the three simulated species.
-//! Options of "data":  scans=<n> (default 30), nobottom (an edit file
+//! "dmga" writes a DMGA constraints model for the three simulated species;
+//! the concentrations float from 0.05 to 0.8, or with [loading] within 30 %
+//! of the sample's OD at that <scale>.
+//! Options of "data":  scans=<n> (default 30), interval=<s> (seconds between
+//! scans, default 240), nobottom (an edit file
 //! without <bottom>, as older edit files lack the element; us_edit always
 //! writes it, with radius 0 when it has none), tmst (also the 1-second
 //! timestate file set <runID>.time_state.tmst/.xml the data were simulated
@@ -62,7 +65,7 @@ QString      raw_guid( int cell, uint64_t seed )
    return QString( "00000000-0000-4000-8000-%1" ).arg( seed * 100 + cell, 12, 10, QChar( '0' ) );
 }
 
-US_DataIO::RawData skeleton( const QString& runID, int cell, uint64_t seed, int scans )
+US_DataIO::RawData skeleton( const QString& runID, int cell, uint64_t seed, int scans, double interval )
 {
    US_DataIO::RawData raw;
    memcpy( raw.type, "RI", 2 );
@@ -87,7 +90,7 @@ US_DataIO::RawData skeleton( const QString& runID, int cell, uint64_t seed, int 
       US_DataIO::Scan scan;
       scan.temperature = 20.0;
       scan.rpm         = kRpm;
-      scan.seconds     = 600.0 + 240.0 * ss;
+      scan.seconds     = 600.0 + interval * ss;
       scan.omega2t     = omega * omega * ( scan.seconds - 2.0 * t_acc / 3.0 );
       scan.wavelength  = 260.0;
       scan.plateau     = 0.0;
@@ -217,13 +220,14 @@ int write_data( const QString&          outdir,
                 bool                    nobottom,
                 bool                    with_tmst,
                 const QVector<Species>& species,
-                double                  sigma )
+                double                  sigma,
+                double                  interval )
 {
    QString            triple   = QString( "RI.%1.A.260" ).arg( cell );
    QString            aucname  = runID + "." + triple + ".auc";
    QString            editname = runID + ".e1." + triple + ".xml";
 
-   US_DataIO::RawData raw = skeleton( runID, cell, seed, scans );
+   US_DataIO::RawData raw = skeleton( runID, cell, seed, scans, interval );
    if ( US_DataIO::writeRawData( outdir + "/" + aucname, raw ) != US_DataIO::OK ||
         !write_edit( outdir + "/" + editname, runID, raw, cell, nobottom ? 0.0 : stretched_bottom() ) )
    {
@@ -355,7 +359,7 @@ int write_custom_grid( const QString& outdir, const QString& filename )
    printf( "%s\n", qPrintable( filename ) );
    return 0;
 }
-int write_dmga_constraints( const QString& outdir, const QString& filename )
+int write_dmga_constraints( const QString& outdir, const QString& filename, double loading )
 {
    // s and f/f0 float in a range around each simulated species, vbar is
    //  fixed, the concentration floats
@@ -383,7 +387,15 @@ int write_dmga_constraints( const QString& outdir, const QString& filename )
       add( C::ATYPE_S, ii, sc.s * 0.85, sc.s * 1.15, true );
       add( C::ATYPE_FF0, ii, sc.f_f0 * 0.85, sc.f_f0 * 1.15, true );
       add( C::ATYPE_VBAR, ii, sc.vbar20, sc.vbar20, false );
-      add( C::ATYPE_CONC, ii, 0.05, 0.8, true );
+      if ( loading > 0.0 )
+      { // Within 30 % of the sample's OD at this loading
+         const double conc = sc.signal_concentration * loading;
+         add( C::ATYPE_CONC, ii, conc * 0.7, conc * 1.3, true );
+      }
+      else
+      {
+         add( C::ATYPE_CONC, ii, 0.05, 0.8, true );
+      }
    }
    constraints.load_constraints( cnsv );
 
@@ -419,6 +431,7 @@ int main( int argc, char* argv[] )
       bool             argsok    = true;
       double           sigma     = kNoiseSigma;
       QVector<Species> species   = kSample;
+      double           interval  = 240.0;
 
       for ( int ii = 7; ii < args.size(); ii++ )
       {
@@ -426,6 +439,11 @@ int main( int argc, char* argv[] )
          {
             scans  = args[ii].mid( 6 ).toInt( &argsok );
             argsok = argsok && scans > 0;
+         }
+         else if ( args[ii].startsWith( "interval=" ) )
+         {
+            interval = args[ii].mid( 9 ).toDouble( &argsok );
+            argsok   = argsok && interval > 0.0;
          }
          else if ( args[ii] == "nobottom" )
          {
@@ -456,8 +474,17 @@ int main( int argc, char* argv[] )
          }
       }
 
-      return write_data(
-         args[2], args[3], args[4].toInt(), args[5].toULongLong(), args[6].toDouble(), scans, nobottom, with_tmst, species, sigma );
+      return write_data( args[2],
+                         args[3],
+                         args[4].toInt(),
+                         args[5].toULongLong(),
+                         args[6].toDouble(),
+                         scans,
+                         nobottom,
+                         with_tmst,
+                         species,
+                         sigma,
+                         interval );
    }
 
    if ( args.size() == 4 && args[1] == "cgrid" )
@@ -465,16 +492,16 @@ int main( int argc, char* argv[] )
       return write_custom_grid( args[2], args[3] );
    }
 
-   if ( args.size() == 4 && args[1] == "dmga" )
+   if ( ( args.size() == 4 || args.size() == 5 ) && args[1] == "dmga" )
    {
-      return write_dmga_constraints( args[2], args[3] );
+      return write_dmga_constraints( args[2], args[3], args.size() == 5 ? args[4].toDouble() : 0.0 );
    }
 
    fprintf( stderr,
-            "usage: %s data <outdir> <runID> <cell> <seed> <scale> [scans=<n>] [nobottom] [tmst]\n"
+            "usage: %s data <outdir> <runID> <cell> <seed> <scale> [scans=<n>] [interval=<s>] [nobottom] [tmst]\n"
             "                [noise=<sigma>] [species=<s>:<f/f0>:<c>[,...]]\n"
             "       %s cgrid <outdir> <filename>\n"
-            "       %s dmga  <outdir> <filename>\n",
+            "       %s dmga  <outdir> <filename> [loading]\n",
             argv[0],
             argv[0],
             argv[0] );

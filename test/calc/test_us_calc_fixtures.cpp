@@ -379,7 +379,8 @@ TEST_F( UsCalcFixtures, ReplicateGroupsMatchTheOracle )
       EXPECT_EQ( averaged.sd_fraction_percent, r.sd_fraction_percent );
       EXPECT_EQ( averaged.mean_range_concentration, r.mean_range_concentration );
       EXPECT_TRUE( averaged.show_sd );
-      EXPECT_EQ( averaged.passed, e["pass_relative"].toBool() );
+      ASSERT_TRUE( e["pass_pp"].isBool() );
+      EXPECT_EQ( averaged.passed, e["pass_pp"].toBool() );
    }
 }
 

@@ -126,16 +126,15 @@ QStringList US_ModelSimulation::prepare( IUS_DB2*                               
       simparams.sim_speed_prof = US_SimulationParameters().sim_speed_prof;
 
       if ( !simparams.sim )
-      { // Compute acceleration rate for non-astfem_sim data
-         const double tfac                    = ( 4.0 / 3.0 );
-         double       t2                      = simparams.speed_step[0].time_first;
-         double       w2t                     = simparams.speed_step[0].w2t_first;
-         double       om1t                    = simparams.speed_step[0].rotorspeed * M_PI / 30.0;
-         double       w2                      = sq( om1t );
-         double       t1                      = tfac * ( t2 - ( w2t / w2 ) );
-         int          t_acc                   = (int) qRound( t1 );
-         double       rate                    = (double) ( simparams.speed_step[0].rotorspeed ) / (double) t_acc;
-         simparams.speed_step[0].acceleration = (int) qRound( rate );
+      {
+         double rate = 0.0;
+         if ( simparams.speed_step.isEmpty() || US_AstfemMath::first_acceleration( simparams.speed_step.first(), rate ) == 0 ||
+              rate < 0.5 )
+         {
+            return { "Cannot estimate rotor acceleration",
+                     "Check the first scan and speed steps or supply the run's time-state file." };
+         }
+         simparams.speed_step.first().acceleration = qRound( rate );
       }
    }
 
