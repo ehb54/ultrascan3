@@ -37,13 +37,37 @@ namespace LM
 // The large-scatterer term is a Beaucage unified level whose power law is cut off at the solute's size.
 
 #define UPT_NPAR 6
+#define UPT_NPAR_GUINIER 4     // without the power law: the first four parameters
+#define UPT_NPAR_SOLUTE 2      // without the large scatterer: the first two
+#define UPT_VANISHED 1e-30     // the amplitude of a term that is left out
+#define UPT_MIN_SIZE_RATIO 2e0 // the large scatterer's Rg is at least this many times the solute's
+#define UPT_MIN_CHI2_GAIN 20e0 // a solution replaces another one when its chi^2 is lower by more than this (x the reduced chi^2)
 
 struct us_upturn_data
 {
    const double * q;
    const double * I;
    const double * s;
+   int            npar = UPT_NPAR; // fitted parameters: all; UPT_NPAR_GUINIER; or UPT_NPAR_SOLUTE
 };
+
+// the parameters of a model with fewer terms, completed with terms that have vanished
+static void us_upturn_full( const double * p, int npar, double * full )
+{
+   for ( int i = 0; i < UPT_NPAR; i++ )
+   {
+      full[ i ] = i < npar ? p[ i ] : 0e0;
+   }
+   if ( npar < UPT_NPAR )
+   {
+      full[ 4 ] = log( UPT_VANISHED );
+   }
+   if ( npar < UPT_NPAR_GUINIER )
+   {
+      full[ 2 ] = log( UPT_VANISHED );
+      full[ 3 ] = full[ 1 ];
+   }
+}
 
 static void us_upturn_par( const double * p, double & G, double & Rg, double & Ga, double & Ra, double & Ba, double & Pa )
 {
@@ -78,9 +102,12 @@ static double us_upturn_large( double q, const double * p )
 static void us_upturn_eval( const double * p, int m, const void * data, double * fvec, int * )
 {
    const us_upturn_data * d = (const us_upturn_data *) data;
+   double full[ UPT_NPAR ];
+   us_upturn_full( p, d->npar, full );
    for ( int i = 0; i < m; i++ )
    {
-      double v = us_upturn_solute( d->q[ i ], p ) + us_upturn_large( d->q[ i ], p );
+      double v = us_upturn_solute( d->q[ i ], full ) +
+         ( d->npar < UPT_NPAR ? exp( full[ 2 ] - d->q[ i ] * d->q[ i ] * exp( 2e0 * full[ 3 ] ) / 3e0 ) : us_upturn_large( d->q[ i ], full ) );
       double r = ( v - d->I[ i ] ) / d->s[ i ];
       fvec[ i ] = std::isfinite( r ) ? r : 1e10;
    }
@@ -97,6 +124,215 @@ static double us_upturn_chi2( const double * p, const us_upturn_data & d, int m 
       c += f[ i ] * f[ i ];
    }
    return c;
+}
+
+// a solution: all the parameters, and the last point of the range they were fitted in
+struct us_upturn_solution
+{
+   vector < double > p;
+   int               i1   = 0;
+   int               npar = UPT_NPAR; // the parameters that were fitted, the others' terms have vanished
+};
+
+// the curve, the first fitted point and the q Rg the range ends at
+struct us_upturn_curve
+{
+   const vector < double > & q;
+   const vector < double > & I;
+   const vector < double > & s;
+   int                       i0;
+   double                    qrg_max;
+};
+
+static us_upturn_data us_upturn_fitted( const us_upturn_curve & c, int npar = UPT_NPAR )
+{
+   us_upturn_data d;
+   d.q    = &c.q[ c.i0 ];
+   d.I    = &c.I[ c.i0 ];
+   d.s    = &c.s[ c.i0 ];
+   d.npar = npar;
+   return d;
+}
+
+static int us_upturn_last( const us_upturn_curve & c, double q_to )
+{
+   int i1 = c.i0;
+   while ( i1 + 1 < (int) c.q.size() && c.q[ i1 + 1 ] <= q_to )
+   {
+      i1++;
+   }
+   return i1;
+}
+
+static void us_upturn_starts( const us_upturn_curve & c, double q_to, vector < vector < double > > & starts )
+{
+   const vector < double > & q = c.q;
+   const vector < double > & I = c.I;
+   int    i0      = c.i0;
+   double qrg_max = c.qrg_max;
+   int    i1      = us_upturn_last( c, q_to );
+   int    m       = i1 - i0 + 1;
+
+   // starting points: the solute from the upper part of the range (Guinier corrected), the
+   // large scatterer from the excess at the first point, for a few sizes and slopes
+   double Rg0 = qrg_max / q_to;
+   vector < double > g0;
+   for ( int i = i0 + (int) ( 0.7 * ( m - 1 ) ); i <= i1; i++ )
+   {
+      g0.push_back( I[ i ] * exp( q[ i ] * q[ i ] * Rg0 * Rg0 / 3e0 ) );
+   }
+   sort( g0.begin(), g0.end() );
+   double G0 = g0.size() ? g0[ g0.size() / 2 ] : I[ i1 ];
+   if ( !( G0 > 0e0 ) )
+   {
+      G0 = fabs( I[ i1 ] ) + 1e-30;
+   }
+   double q0 = q[ i0 ];
+   double E0 = I[ i0 ] - G0 * exp( -q0 * q0 * Rg0 * Rg0 / 3e0 );
+   if ( !( E0 > 0e0 ) )
+   {
+      E0 = 0.01 * G0;
+   }
+   // the starting power laws' amplitude is set at the first point above q = 0: at q = 0 it would be 0 / 0
+   int ip = i0;
+   while ( ip < i1 && !( q[ ip ] > 0e0 ) )
+   {
+      ip++;
+   }
+   double qp = q[ ip ];
+
+   double Ras[] = { 150e0, 400e0, 1000e0 };
+   double Pas[] = { 3e0, 4e0 };
+   for ( int a = 0; a < 3; a++ )
+   {
+      for ( int b = 0; b < 2; b++ )
+      {
+         double Ra0 = Ras[ a ];
+         double Pa0 = Pas[ b ];
+         double ex  = min( 50e0, q0 * q0 * Ra0 * Ra0 / 3e0 );
+         double x   = erf( qp * Ra0 / sqrt( 6e0 ) );
+         x = x * x * x / qp;
+         double pw  = exp( -qp * qp * Rg0 * Rg0 / 3e0 ) * pow( x, Pa0 );
+         vector < double > p( UPT_NPAR );
+         p[ 0 ] = log( G0 );
+         p[ 1 ] = log( Rg0 );
+         p[ 2 ] = log( 0.5 * E0 * exp( ex ) );
+         p[ 3 ] = log( Ra0 );
+         p[ 4 ] = log( ( pw > 0e0 && std::isfinite( pw ) ) ? 0.5 * E0 / pw : 1e-30 );
+         p[ 5 ] = log( ( Pa0 - 1e0 ) / ( 4.5e0 - Pa0 ) );
+         starts.push_back( p );
+      }
+   }
+}
+
+// the noise at a point of a curve without errors: the root mean square residual of the fit
+static double us_upturn_noise( const us_upturn_curve & c, const us_upturn_solution & sol )
+{
+   int m = sol.i1 - c.i0 + 1;
+   return sqrt( us_upturn_chi2( &sol.p[ 0 ], us_upturn_fitted( c ), m ) / (double) max( 1, m - UPT_NPAR ) );
+}
+
+// an upturn: the term is well above the noise and not negligible next to the solute at the first point
+static bool us_upturn_is_upturn( double large, double solute, double noise )
+{
+   return large > 3e0 * noise && large > 0.05 * solute;
+}
+
+// a solution the correction can use: the solute's Rg is one the data can give, the large scatterer is larger than the solute
+// (or negligible in the whole range), and at the end of the range most of the intensity is the solute's
+static bool us_upturn_usable( const us_upturn_curve & c, const us_upturn_solution & sol )
+{
+   if ( sol.p.size() != UPT_NPAR )
+   {
+      return false;
+   }
+   double G, Rg, Ga, Ra, Ba, Pa;
+   us_upturn_par( &sol.p[ 0 ], G, Rg, Ga, Ra, Ba, Pa );
+   if ( !std::isfinite( G ) || !( G > 0e0 ) || !std::isfinite( Rg ) || !( Rg > 0e0 ) ||
+        c.qrg_max / Rg <= c.q[ c.i0 + 11 ] )
+   {
+      return false;
+   }
+   bool negligible = true;
+   for ( int i = c.i0; i <= sol.i1; i++ )
+   {
+      double large = us_upturn_large( c.q[ i ], &sol.p[ 0 ] );
+      if ( !std::isfinite( large ) )
+      {
+         return false;
+      }
+      if ( large > 0.01 * us_upturn_solute( c.q[ i ], &sol.p[ 0 ] ) )
+      {
+         negligible = false;
+      }
+   }
+   return
+      negligible ||
+      ( Ra >= UPT_MIN_SIZE_RATIO * Rg &&
+        us_upturn_large( c.q[ sol.i1 ], &sol.p[ 0 ] ) < us_upturn_solute( c.q[ sol.i1 ], &sol.p[ 0 ] ) );
+}
+
+// fits from one starting point, repeated until the range, which ends at q = qrg_max / Rg, no longer changes; false when it
+// does not settle on a solution the correction can use
+static bool us_upturn_settle( const us_upturn_curve & c, const vector < double > & start, int npar, double q_to, us_upturn_solution & sol )
+{
+   int    n = (int) c.q.size();
+   double p[ UPT_NPAR ];
+   for ( int i = 0; i < UPT_NPAR; i++ )
+   {
+      p[ i ] = start[ i ];
+   }
+   us_upturn_data d = us_upturn_fitted( c, npar );
+   sol.npar = npar;
+   sol.p.resize( UPT_NPAR );
+   for ( int iter = 0; iter < 20; iter++ )
+   {
+      sol.i1 = us_upturn_last( c, q_to );
+      LM::lm_control_struct control = LM::lm_control_double;
+      control.printflags = 0;
+      control.maxcall    = 300;
+      LM::lm_status_struct status;
+      LM::lm_use_norm = LM::lm_enorm;
+      LM::lmmin( npar, p, sol.i1 - c.i0 + 1, (const void *) &d, us_upturn_eval,
+                 (const LM::lm_control_struct *) &control, &status, 0 );
+      us_upturn_full( p, npar, &sol.p[ 0 ] );
+      double q_new = c.qrg_max / exp( p[ 1 ] );
+      if ( !std::isfinite( q_new ) || q_new <= c.q[ c.i0 + 11 ] )
+      {
+         return false;
+      }
+      q_new = min( q_new, c.q[ n - 1 ] );
+      // within 1%, or one point where the points are further apart than that
+      if ( fabs( q_new - q_to ) < 0.01 * q_to || abs( us_upturn_last( c, q_new ) - sol.i1 ) <= 1 )
+      {
+         return us_upturn_usable( c, sol );
+      }
+      // a range that keeps going back and forth: half way
+      q_to = iter < 7 ? q_new : sqrt( q_to * q_new );
+   }
+   return false;
+}
+
+// how much lower the chi^2 of b is than that of a, in units of the lower one's reduced chi^2, over the q range they share: each
+// solution has its own range, so their own chi^2 can not be compared
+static double us_upturn_gain( const us_upturn_curve & c, const us_upturn_solution & a, const us_upturn_solution & b )
+{
+   us_upturn_data d = us_upturn_fitted( c );
+   int    m  = min( a.i1, b.i1 ) - c.i0 + 1;
+   double ca = us_upturn_chi2( &a.p[ 0 ], d, m );
+   double cb = us_upturn_chi2( &b.p[ 0 ], d, m );
+   double c1 = min( ca, cb ) / (double) max( 1, m - UPT_NPAR );
+   return c1 > 0e0 ? ( ca - cb ) / c1 : 0e0;
+}
+
+// whether b is to be used instead of a, for solutions with the same terms: a short range is easier to fit, so the one with the
+// longer range unless it fits clearly worse, and with about the same range the one that fits better
+static bool us_upturn_better( const us_upturn_curve & c, const us_upturn_solution & a, const us_upturn_solution & b )
+{
+   double gain = us_upturn_gain( c, a, b );
+   double qa   = c.q[ a.i1 ];
+   double qb   = c.q[ b.i1 ];
+   return gain > ( qb > 1.05 * qa ? -UPT_MIN_CHI2_GAIN : ( qa > 1.05 * qb ? UPT_MIN_CHI2_GAIN : 0e0 ) );
 }
 
 // inverse of a small symmetric matrix by Gauss-Jordan elimination with partial pivoting; false if singular
@@ -720,6 +956,8 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
    vector < double > best;
    double best_chi2 = 1e300;
    int    i1        = i0;
+   bool   settled   = false;
+   us_upturn_curve curve = { q, I, s, i0, qrg_max };
    for ( int iter = 0; iter < 5; iter++ )
    {
       i1 = i0;
@@ -733,61 +971,12 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
       d.I = &I[ i0 ];
       d.s = &s[ i0 ];
 
-      // starting points: the solute from the upper part of the range (Guinier corrected), the
-      // large scatterer from the excess at the first point, for a few sizes and slopes
-      double Rg0 = qrg_max / q_to;
-      vector < double > g0;
-      for ( int i = i0 + (int) ( 0.7 * ( m - 1 ) ); i <= i1; i++ )
-      {
-         g0.push_back( I[ i ] * exp( q[ i ] * q[ i ] * Rg0 * Rg0 / 3e0 ) );
-      }
-      sort( g0.begin(), g0.end() );
-      double G0 = g0.size() ? g0[ g0.size() / 2 ] : I[ i1 ];
-      if ( !( G0 > 0e0 ) )
-      {
-         G0 = fabs( I[ i1 ] ) + 1e-30;
-      }
-      double q0 = q[ i0 ];
-      double E0 = I[ i0 ] - G0 * exp( -q0 * q0 * Rg0 * Rg0 / 3e0 );
-      if ( !( E0 > 0e0 ) )
-      {
-         E0 = 0.01 * G0;
-      }
-      // the starting power laws' amplitude is set at the first point above q = 0: at q = 0 it would be 0 / 0
-      int ip = i0;
-      while ( ip < i1 && !( q[ ip ] > 0e0 ) )
-      {
-         ip++;
-      }
-      double qp = q[ ip ];
-
       vector < vector < double > > starts;
       if ( best.size() )
       {
          starts.push_back( best );
       }
-      double Ras[] = { 150e0, 400e0, 1000e0 };
-      double Pas[] = { 3e0, 4e0 };
-      for ( int a = 0; a < 3; a++ )
-      {
-         for ( int b = 0; b < 2; b++ )
-         {
-            double Ra0 = Ras[ a ];
-            double Pa0 = Pas[ b ];
-            double ex  = min( 50e0, q0 * q0 * Ra0 * Ra0 / 3e0 );
-            double x   = erf( qp * Ra0 / sqrt( 6e0 ) );
-            x = x * x * x / qp;
-            double pw  = exp( -qp * qp * Rg0 * Rg0 / 3e0 ) * pow( x, Pa0 );
-            vector < double > p( UPT_NPAR );
-            p[ 0 ] = log( G0 );
-            p[ 1 ] = log( Rg0 );
-            p[ 2 ] = log( 0.5 * E0 * exp( ex ) );
-            p[ 3 ] = log( Ra0 );
-            p[ 4 ] = log( ( pw > 0e0 && std::isfinite( pw ) ) ? 0.5 * E0 / pw : 1e-30 );
-            p[ 5 ] = log( ( Pa0 - 1e0 ) / ( 4.5e0 - Pa0 ) );
-            starts.push_back( p );
-         }
-      }
+      us_upturn_starts( curve, q_to, starts );
 
       best_chi2 = 1e300;
       for ( int k = 0; k < (int) starts.size(); k++ )
@@ -819,11 +1008,150 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
       q_new = min( q_new, q[ n - 1 ] );
       if ( fabs( q_new - q_to ) < 0.01 * q_to )
       {
-         q_to = q_new;
+         q_to    = q_new;
+         settled = true;
          break;
       }
       q_to = q_new;
    }
+
+   bool dominated = false;
+
+   // The two terms can take each other's place, and each such solution then has its own fit range, in which it can fit as well
+   // as the right one. The solution above is kept when it can be used and no other one fits clearly better. The others: the
+   // same one with its range settled, the solute alone, the large scatterer without its power law from several sizes, and the
+   // best of those with a power law added; when none can be used, also the starting points above, each with its own range.
+   {
+      us_upturn_solution sol;
+      sol.p  = best;
+      sol.i1 = us_upturn_last( curve, q_to );
+      bool have_sol = us_upturn_usable( curve, sol );
+      if ( have_sol && !settled )
+      {
+         us_upturn_solution one;
+         have_sol = us_upturn_settle( curve, best, UPT_NPAR, q_to, one ) && us_upturn_gain( curve, one, sol ) <= UPT_MIN_CHI2_GAIN;
+         if ( have_sol )
+         {
+            sol = one;
+         }
+      }
+      const us_upturn_solution first = sol;
+      const bool first_usable = have_sol;
+
+      double q_first = min( 0.06, q[ n - 1 ] );
+      if ( q_first <= q[ i0 + 11 ] )
+      {
+         q_first = q[ min( n - 1, i0 + 40 ) ];
+      }
+      vector < vector < double > > starts;
+      us_upturn_starts( curve, q_first, starts );
+
+      us_upturn_solution alone;
+      bool have_alone = us_upturn_settle( curve, starts[ 0 ], UPT_NPAR_SOLUTE, q_first, alone );
+
+      // the large scatterer without its power law. The solute alone comes out too large when there is an upturn, so also from
+      // smaller ones (each with its longer range), with a large scatterer 2.5 times the solute; and from a few fixed sizes
+      us_upturn_solution two;
+      bool have_two = false;
+      double smaller[] = { 1e0, 0.8, 0.6 };
+      double sizes  [] = { 50e0, 150e0, 400e0, 1000e0 };
+      for ( int k = 0; k < 7; k++ )
+      {
+         vector < double > p = starts[ 0 ];
+         double q_start = q_first;
+         if ( k < 3 )
+         {
+            if ( have_alone )
+            {
+               p[ 0 ] = alone.p[ 0 ];
+               p[ 1 ] = alone.p[ 1 ];
+            }
+            p[ 0 ] += log( smaller[ k ] );
+            p[ 1 ] += log( smaller[ k ] );
+            p[ 2 ]  = p[ 0 ] + log( k ? 1e0 / smaller[ k ] - 1e0 : 0.1 );
+            p[ 3 ]  = p[ 1 ] + log( 2.5 );
+            q_start = min( qrg_max / exp( p[ 1 ] ), q[ n - 1 ] );
+         }
+         else
+         {
+            p[ 3 ] = log( sizes[ k - 3 ] );
+         }
+         us_upturn_solution one;
+         if ( us_upturn_settle( curve, p, UPT_NPAR_GUINIER, q_start, one ) &&
+              ( !have_two || us_upturn_better( curve, two, one ) ) )
+         {
+            two      = one;
+            have_two = true;
+         }
+      }
+
+      us_upturn_solution three;
+      bool have_three = false;
+      if ( have_two )
+      {
+         vector < double > p = two.p;
+         double qp = q[ i0 ] > 0e0 ? q[ i0 ] : q[ i0 + 1 ];
+         double x  = erf( qp * exp( p[ 3 ] ) / sqrt( 6e0 ) );
+         p[ 4 ]    = p[ 2 ] + log( 0.1 ) - 3e0 * log( x * x * x / qp );
+         p[ 5 ]    = log( 2e0 / 1.5e0 );
+         have_three = std::isfinite( p[ 4 ] ) && us_upturn_settle( curve, p, UPT_NPAR, q[ two.i1 ], three );
+      }
+      if ( !have_sol && !have_three )
+      {
+         for ( int k = 0; k < (int) starts.size(); k++ )
+         {
+            us_upturn_solution one;
+            if ( us_upturn_settle( curve, starts[ k ], UPT_NPAR, q_first, one ) &&
+                 ( !have_three || us_upturn_better( curve, three, one ) ) )
+            {
+               three      = one;
+               have_three = true;
+            }
+         }
+      }
+
+      // from the simplest: one with more terms has to fit clearly better
+      const us_upturn_solution * others[] = { have_alone ? &alone : 0, have_two ? &two : 0, have_three ? &three : 0 };
+      for ( int k = 0; k < 3; k++ )
+      {
+         if ( !others[ k ] || ( have_sol && us_upturn_gain( curve, sol, *others[ k ] ) <= UPT_MIN_CHI2_GAIN ) )
+         {
+            continue;
+         }
+         // not in place of a first solution that can not be used but fits clearly better: then the data have no such solute. One
+         // that also fits a longer range was not adjusted to the shared one, so there a smaller difference is clear; one with more
+         // than twice the range stays unless it fits clearly worse
+         double q_other = q[ others[ k ]->i1 ];
+         double allowed = ( q[ first.i1 ] > 2e0 * q_other ? -1e0 : ( q[ first.i1 ] > q_other ? 0.5 : 1e0 ) ) * UPT_MIN_CHI2_GAIN;
+         if ( first_usable || us_upturn_gain( curve, *others[ k ], first ) <= allowed )
+         {
+            sol      = *others[ k ];
+            have_sol = true;
+         }
+      }
+      double large  = us_upturn_large ( q[ i0 ], &sol.p[ 0 ] );
+      double solute = us_upturn_solute( q[ i0 ], &sol.p[ 0 ] );
+      bool   upturn = us_upturn_is_upturn( large, solute, have_err ? s[ i0 ] : us_upturn_noise( curve, sol ) );
+      if ( !have_sol )
+      {
+         // the first solution, when it has no upturn, or shows that there is no solute to separate
+         dominated = upturn && us_upturn_large( q[ sol.i1 ], &sol.p[ 0 ] ) >= us_upturn_solute( q[ sol.i1 ], &sol.p[ 0 ] );
+         if ( !std::isfinite( large ) || !std::isfinite( solute ) || ( upturn && !dominated ) )
+         {
+            r.msg = us_tr( "the fit failed: the solute and the large scatterer can not be told apart" );
+            return false;
+         }
+      }
+      // without an upturn, the solute alone when it fits as well: the fit can also split the solute between the two terms
+      else if ( !upturn && have_alone && us_upturn_gain( curve, sol, alone ) > -UPT_MIN_CHI2_GAIN )
+      {
+         sol = alone;
+      }
+      best   = sol.p;
+      q_to   = q[ sol.i1 ];
+      r.npar = sol.npar;
+   }
+
    // the final range
    i1 = i0;
    while ( i1 + 1 < n && q[ i1 + 1 ] <= q_to )
@@ -843,18 +1171,20 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
    r.ra_min     = 1.3e0 / q[ i0 ];
    r.q_fit_to   = q[ i1 ];
    r.npts       = m;
-   r.chi2r      = best_chi2 / (double) max( 1, m - UPT_NPAR );
+   r.chi2r      = best_chi2 / (double) max( 1, m - r.npar );
    us_upturn_par( &best[ 0 ], r.G, r.Rg, r.Ga, r.Ra, r.Ba, r.Pa );
 
+   // (a term left out of the model has no uncertainty)
+   int np = r.npar;
    // the parameters' covariance from the Jacobian of the residuals (central differences), scaled up by
    // the reduced chi^2 when that is above 1 (or by it, without errors)
-   vector < double > jac( m * UPT_NPAR );
-   vector < double > hstep( UPT_NPAR );
+   vector < double > jac( m * np );
+   vector < double > hstep( np );
    {
       vector < double > fp( m );
       vector < double > fm( m );
       int info = 0;
-      for ( int j = 0; j < UPT_NPAR; j++ )
+      for ( int j = 0; j < np; j++ )
       {
          vector < double > pp = best;
          vector < double > pm = best;
@@ -865,40 +1195,40 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
          us_upturn_eval( &pm[ 0 ], m, (const void *) &d, &fm[ 0 ], &info );
          for ( int i = 0; i < m; i++ )
          {
-            jac[ i * UPT_NPAR + j ] = ( fp[ i ] - fm[ i ] ) / ( 2e0 * hstep[ j ] );
+            jac[ i * np + j ] = ( fp[ i ] - fm[ i ] ) / ( 2e0 * hstep[ j ] );
          }
       }
    }
-   vector < double > jtj( UPT_NPAR * UPT_NPAR, 0e0 );
-   for ( int a = 0; a < UPT_NPAR; a++ )
+   vector < double > jtj( np * np, 0e0 );
+   for ( int a = 0; a < np; a++ )
    {
-      for ( int b = 0; b < UPT_NPAR; b++ )
+      for ( int b = 0; b < np; b++ )
       {
          double sum = 0e0;
          for ( int i = 0; i < m; i++ )
          {
-            sum += jac[ i * UPT_NPAR + a ] * jac[ i * UPT_NPAR + b ];
+            sum += jac[ i * np + a ] * jac[ i * np + b ];
          }
-         jtj[ a * UPT_NPAR + b ] = sum;
+         jtj[ a * np + b ] = sum;
       }
    }
    vector < double > cov;
-   bool have_cov = us_upturn_invert( jtj, UPT_NPAR, cov );
+   bool have_cov = us_upturn_invert( jtj, np, cov );
    if ( !have_cov )
    {
       // a parameter with no effect (e.g. a power law that has vanished): a tiny ridge gives it a huge
       // variance, which its zero derivative then keeps out of the propagated error
       double dmax = 0e0;
-      for ( int a = 0; a < UPT_NPAR; a++ )
+      for ( int a = 0; a < np; a++ )
       {
-         dmax = max( dmax, jtj[ a * UPT_NPAR + a ] );
+         dmax = max( dmax, jtj[ a * np + a ] );
       }
       vector < double > jtj_r = jtj;
-      for ( int a = 0; a < UPT_NPAR; a++ )
+      for ( int a = 0; a < np; a++ )
       {
-         jtj_r[ a * UPT_NPAR + a ] += 1e-12 * dmax;
+         jtj_r[ a * np + a ] += 1e-12 * dmax;
       }
-      have_cov = dmax > 0e0 && us_upturn_invert( jtj_r, UPT_NPAR, cov );
+      have_cov = dmax > 0e0 && us_upturn_invert( jtj_r, np, cov );
    }
    double cov_scale = have_err ? max( 1e0, r.chi2r ) : r.chi2r;
 
@@ -914,7 +1244,7 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
       if ( have_cov )
       {
          double g[ UPT_NPAR ];
-         for ( int j = 0; j < UPT_NPAR; j++ )
+         for ( int j = 0; j < np; j++ )
          {
             vector < double > pp = best;
             vector < double > pm = best;
@@ -922,11 +1252,11 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
             pm[ j ] -= hstep[ j ];
             g[ j ] = ( us_upturn_large( q[ i ], &pp[ 0 ] ) - us_upturn_large( q[ i ], &pm[ 0 ] ) ) / ( 2e0 * hstep[ j ] );
          }
-         for ( int a = 0; a < UPT_NPAR; a++ )
+         for ( int a = 0; a < np; a++ )
          {
-            for ( int b = 0; b < UPT_NPAR; b++ )
+            for ( int b = 0; b < np; b++ )
             {
-               var += g[ a ] * cov[ a * UPT_NPAR + b ] * g[ b ];
+               var += g[ a ] * cov[ a * np + b ] * g[ b ];
             }
          }
          var *= cov_scale;
@@ -944,9 +1274,8 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
       r.large_sd[ i ] = sd;
    }
 
-   // an upturn: the term is well above the noise and not negligible next to the solute at the first point
    double noise0 = have_err ? s[ i0 ] : sqrt( r.chi2r );
-   r.upturn = r.large[ i0 ] > 3e0 * noise0 && r.large[ i0 ] > 0.05 * r.solute[ i0 ];
+   r.upturn = us_upturn_is_upturn( r.large[ i0 ], r.solute[ i0 ], noise0 );
    if ( !r.upturn )
    {
       r.msg        = us_tr( "no upturn: left unchanged" );
@@ -979,7 +1308,7 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
          r.i_reliable = i + 1;
       }
    }
-   if ( r.i_reliable >= r.i_end )
+   if ( dominated || r.i_reliable >= r.i_end )
    {
       r.msg = us_tr( "the upturn dominates the whole fitted range: no reliable correction" );
       r.upturn = false;
@@ -1009,6 +1338,15 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
    {
       r.msg_lines << QString( us_tr( "poorly determined: the term's SD is up to %1 x the corrected I(q) (q %2)" ) )
          .arg( r.sd_ratio, 0, 'g', 3 ).arg( r.q_sd_ratio, 0, 'g', 4 );
+      r.msg += "; " + r.msg_lines.back();
+   }
+   // a large scatterer not much larger than the solute: the q range where only one of them decays is short, and the shape
+   // assumed for the large one decides how the intensity is shared
+   r.close = r.Ra < 3e0 * r.Rg;
+   if ( r.close )
+   {
+      r.msg_lines << QString( us_tr( "the large scatterer's Rg is only %1 x the solute's: the two can not be separated reliably" ) )
+         .arg( r.Ra / r.Rg, 0, 'f', 1 );
       r.msg += "; " + r.msg_lines.back();
    }
    // the large scatterer's Rg is measured by its Guinier region (q Ra below about 1.3): with Ra above 1.3 / the first
@@ -1053,11 +1391,14 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::fit()
                             .arg( r.ra_min, 0, 'f', 0 ).arg( r.q_fit_from, 0, 'g', 4 ) );
             t_results->setItem( k, 4, it );
          }
-         else
+         else if ( r.npar >= UPT_NPAR_GUINIER )
          {
             t_results->setItem( k, 4, cell( QString::number( r.Ra, 'f', 0 ) ) );
          }
-         t_results->setItem( k, 5, cell( QString::number( r.Pa, 'f', 2 ) ) );
+         if ( r.npar == UPT_NPAR )
+         {
+            t_results->setItem( k, 5, cell( QString::number( r.Pa, 'f', 2 ) ) );
+         }
          t_results->setItem( k, 6, cell( QString::number( r.chi2r, 'f', 2 ) ) );
          if ( ok && r.upturn )
          {
@@ -1535,6 +1876,11 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
             below += QString( us_tr( "; poorly determined: above the reliable limit, the term's SD is up to %1 x the corrected I(q) (at q %2)" ) )
                .arg( r.sd_ratio, 0, 'g', 3 ).arg( r.q_sd_ratio, 0, 'g', 5 );
          }
+         if ( r.close )
+         {
+            below += QString( us_tr( "; the large scatterer's Rg is only %1 x the solute's: the two can not be separated reliably" ) )
+               .arg( r.Ra / r.Rg, 0, 'f', 1 );
+         }
       }
       if ( copy_only )
       {
@@ -1542,13 +1888,16 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::make()
       }
       else
       {
-         buffer->f_header[ name ] = QString( us_tr( " Upturn corrected: %1 minus a large-scatterer term (Guinier + power law, Rg %2, "
-                                                    "slope %3) fitted with a solute Guinier (Rg %4 A) over q %5 to %6, subtracted below q %7%8" ) )
+         QString size = r.ra_undetermined
+            ? QString( us_tr( "%1 A (not determined: above 1.3 / the first fitted q = %2 A)" ) ).arg( r.Ra, 0, 'f', 0 ).arg( r.ra_min, 0, 'f', 0 )
+            : QString( us_tr( "%1 A" ) ).arg( r.Ra, 0, 'f', 0 );
+         QString term = r.npar == UPT_NPAR
+            ? QString( us_tr( "Guinier + power law, Rg %1, slope %2" ) ).arg( size ).arg( r.Pa, 0, 'f', 2 )
+            : QString( us_tr( "Guinier, Rg %1" ) ).arg( size );
+         buffer->f_header[ name ] = QString( us_tr( " Upturn corrected: %1 minus a large-scatterer term (%2) "
+                                                    "fitted with a solute Guinier (Rg %3 A) over q %4 to %5, subtracted below q %6%7" ) )
             .arg( file )
-            .arg( r.ra_undetermined
-                  ? QString( us_tr( "%1 A (not determined: above 1.3 / the first fitted q = %2 A)" ) ).arg( r.Ra, 0, 'f', 0 ).arg( r.ra_min, 0, 'f', 0 )
-                  : QString( us_tr( "%1 A" ) ).arg( r.Ra, 0, 'f', 0 ) )
-            .arg( r.Pa, 0, 'f', 2 )
+            .arg( term )
             .arg( r.Rg, 0, 'f', 2 )
             .arg( r.q_fit_from, 0, 'g', 5 )
             .arg( r.q_fit_to, 0, 'g', 5 )
@@ -1621,9 +1970,12 @@ QString US_Hydrodyn_Saxs_Buffer_Upturn::csv_results( const QString & file )
    if ( r.par.size() )
    {
       v << us_upturn_csv_num( r.q_fit_from ) << us_upturn_csv_num( r.q_fit_to ) << QString::number( r.npts )
-        << us_upturn_csv_num( r.G ) << us_upturn_csv_num( r.Rg ) << us_upturn_csv_num( r.Ga ) << us_upturn_csv_num( r.Ra )
+        << us_upturn_csv_num( r.G ) << us_upturn_csv_num( r.Rg )
+        << ( r.npar >= UPT_NPAR_GUINIER ? us_upturn_csv_num( r.Ga ) : QString( "0" ) )
+        << ( r.npar >= UPT_NPAR_GUINIER ? us_upturn_csv_num( r.Ra ) : QString( "" ) )
         << ( r.upturn ? us_upturn_csv_text( r.ra_undetermined ? "no" : "yes" ) : QString( "" ) )
-        << us_upturn_csv_num( r.Ba ) << us_upturn_csv_num( r.Pa ) << us_upturn_csv_num( r.chi2r );
+        << ( r.npar == UPT_NPAR ? us_upturn_csv_num( r.Ba ) : QString( "0" ) )
+        << ( r.npar == UPT_NPAR ? us_upturn_csv_num( r.Pa ) : QString( "" ) ) << us_upturn_csv_num( r.chi2r );
    }
    if ( r.ok && r.upturn )
    {

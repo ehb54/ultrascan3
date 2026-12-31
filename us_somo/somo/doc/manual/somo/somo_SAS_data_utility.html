@@ -406,7 +406,13 @@ Guinier factor, as in Beaucage's form for several structural levels [2], also us
 Irena [4]. The fit ends at
 <i>q</i> = 1.3/<i>R<sub>g</sub></i> (the factor can be changed), iterated as <i>R<sub>g</sub></i> is refitted;
 it is a Levenberg-Marquardt least squares weighted by the curve's standard deviations, started from several
-large-scatterer sizes and slopes. A <b><i>Fit from q</i></b> above the curve's first point is marked in the plot
+large-scatterer sizes and slopes. The two terms could also take each other's place, or the solute's could vanish, each time with
+another fit range. A solution is therefore used only when its range no longer changes, the large scatterer's
+<i>R<sub>a</sub></i> is at least twice the solute's <i>R<sub>g</sub></i> (or its term is negligible), and most of the intensity at
+the end of the range is the solute's. If another such solution, also one without the power law or with the solute alone, fits
+clearly better over the <i>q</i> range they share, it is used instead. When there is no such solution, or it fits clearly worse
+than one that can not be used, the <b><i>Result</i></b> says that the upturn dominates the whole fitted range or that the
+fit failed, and no copy is made. A <b><i>Fit from q</i></b> above the curve's first point is marked in the plot
 (<i>fit start</i>) as soon as it is entered. A point at <i>q</i> = 0 is fitted too, but the plot can not show it, as
 its <i>q</i> axis is logarithmic. The large scatterer's radius of gyration is measured by its Guinier
 region, about <i>q R<sub>a</sub></i> &lt; 1.3: when <i>R<sub>a</sub></i> times the first fitted <i>q</i> is above
@@ -423,7 +429,15 @@ moved, the table keeps the height given to it. Making the window shorter or tall
 is at its smallest. The window opens no larger than the screen.
 <p>
 A curve has an upturn when the large-scatterer term at its first point is above three standard deviations of
-the data and above 5% of the solute term; a curve without one is left unchanged.
+the data and above 5% of the solute term; a curve without one is left unchanged. When the solute alone fits such a curve as
+well, its values are the ones in the table, without a large scatterer.
+<p>
+<b>A large scatterer that is not much larger than the solute</b> can not be separated from it reliably: when
+<i>R<sub>a</sub></i> is less than three times <i>R<sub>g</sub></i>, the <b><i>Result</i></b> and the copy's header say so, and
+the solute's <i>R<sub>g</sub></i> and <i>I</i>(0) can be wrong by more than their fit suggests. For example, in simulated curves of a
+protein with an <i>R<sub>g</sub></i> of 15.0 &Aring; mixed with 5% of its decamers, the solute's <i>R<sub>g</sub></i> came out between
+15.1 and 15.4 &Aring; with elongated decamers (<i>R<sub>g</sub></i> 134 &Aring;), but between 12.6 and 14.0 &Aring; with
+compact ones (<i>R<sub>g</sub></i> 35 &Aring;).
 <p>
 <center>
 <img SRC="Upturn_corr1.png" ALT="The upturn window with lysozyme dilution series analysis" width="900">
@@ -484,7 +498,8 @@ each selected curve, also for those without an upturn and those whose fit failed
 <li>the curve, and the copy made from it (empty when there is none);
 <li>all the settings above (empty when not set), and whether the points below the reliable limit were cut or kept;
 <li>the values in the table, with more digits, together with the number of fitted points, the large scatterer's
-<i>I</i>(0) and power-law amplitude (<i>G<sub>a</sub></i> and <i>B<sub>a</sub></i> in the formula), whether its <i>R<sub>g</sub></i> is determined (<i>yes</i> or <i>no</i>),
+<i>I</i>(0) and power-law amplitude (<i>G<sub>a</sub></i> and <i>B<sub>a</sub></i> in the formula; 0 for a term that is not in the solution
+used, whose size or slope is then empty), whether its <i>R<sub>g</sub></i> is determined (<i>yes</i> or <i>no</i>),
 and the <i>q</i> at which the term's uncertainty is largest compared with the corrected intensity;
 <li>the first <i>q</i> of the copy, and the number of points cut below it, with their standard deviation increased, and with
 that increase limited;
