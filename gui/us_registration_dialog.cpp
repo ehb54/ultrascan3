@@ -194,6 +194,20 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    auto copy = button( addressRow, tr( "Copy" ) );
    copy->setAccessibleName( tr( "Copy registration website address" ) );
    connect( copy, &QPushButton::clicked, this, [site] { QApplication::clipboard()->setText( site ); } );
+   auto textRow = new QHBoxLayout;
+   textRow->setContentsMargins( 6, 0, 6, 0 );
+   auto textLabel   = us_label( tr( "Registration text" ) );
+   registrationText = us_lineedit( QString() );
+   registrationText->setObjectName( "registrationText" );
+   registrationText->setAccessibleName( textLabel->text() );
+   registrationText->setPlaceholderText( tr( "Paste registration here" ) );
+   registrationText->setClearButtonEnabled( true );
+   registrationText->setAcceptDrops( false );
+   registrationText->setMinimumWidth( 0 );
+   textLabel->setBuddy( registrationText );
+   textRow->addWidget( textLabel );
+   textRow->addWidget( registrationText, 1 );
+   layout->addLayout( textRow );
    help = button( nullptr, tr( "Help" ) );
    connect( help,
             &QPushButton::clicked,
@@ -278,6 +292,20 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
    setTabOrder( primary, alternate );
    setTabOrder( alternate, help );
    setTabOrder( help, secondary );
+   connect( registrationText,
+            &QLineEdit::textChanged,
+            this,
+            [this]( const QString& value )
+            {
+               if ( page != Page::Offline )
+               {
+                  return;
+               }
+               const bool ready = !value.trimmed().isEmpty();
+               alternate->setText( ready ? tr( "Review" ) : tr( "Paste" ) );
+               primary->setDefault( !ready );
+               alternate->setDefault( ready );
+            } );
    connect( alternate,
             &QPushButton::clicked,
             this,
@@ -285,7 +313,16 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
             {
                if ( page == Page::Offline )
                {
-                  review( QApplication::clipboard()->text().toUtf8() );
+                  if ( registrationText->text().trimmed().isEmpty() )
+                  {
+                     registrationText->setText( QApplication::clipboard()->text().trimmed() );
+                     registrationText->setFocus();
+                     registrationText->selectAll();
+                  }
+                  else
+                  {
+                     review( registrationText->text().trimmed().toUtf8() );
+                  }
                }
                else if ( page == Page::Review )
                {
@@ -377,6 +414,7 @@ void US_RegistrationDialog::reset()
    ++attempt;
    timer.stop();
    device.clear();
+   registrationText->clear();
    pending.clear();
    const auto end = localExpiry();
    QString    error;
@@ -420,6 +458,7 @@ void US_RegistrationDialog::setPage( Page next, const QString& action, const QSt
    emailPanel->setVisible( next == Page::Home );
    offline->setVisible( next == Page::Offline );
    logo->setVisible( next != Page::Offline );
+   heading->setVisible( !title.isEmpty() );
    heading->setText( title );
    guidance->setTextFormat( Qt::PlainText );
    guidance->setText( message );
@@ -487,10 +526,8 @@ void US_RegistrationDialog::showOffline()
 {
    reset();
    showStatus( tr( "Offline registration" ) );
-   setPage( Page::Offline,
-            tr( "Import..." ),
-            tr( "Import or paste a registration" ),
-            tr( "Open the link here or copy it to a connected computer." ) );
+   setPage( Page::Offline, tr( "Import..." ), QString(), tr( "Open or copy this link. Import the file or paste its text below." ) );
+   registrationText->setFocus();
    fit();
 }
 
@@ -520,6 +557,7 @@ void US_RegistrationDialog::importFile( const QString& path )
    {
       showOffline();
       showStatus( tr( "Cannot open file" ) );
+      heading->show();
       heading->setText( tr( "Choose a readable registration file." ) );
       return;
    }
@@ -533,6 +571,7 @@ void US_RegistrationDialog::review( const QByteArray& bytes )
    {
       showOffline();
       showStatus( tr( "Cannot import registration" ) );
+      heading->show();
       heading->setText( problem( candidate.status ) );
       fit();
       return;
@@ -617,6 +656,7 @@ void US_RegistrationDialog::failedOnline( const QString& title, const QString& m
 {
    showOffline();
    showStatus( title );
+   heading->show();
    heading->setText( tr( "Choose Back to retry or import a file" ) );
    guidance->setText( message );
    fit();

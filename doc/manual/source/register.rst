@@ -44,14 +44,15 @@ Register an offline computer
 
 .. image:: _static/images/registration-offline.png
    :align: center
-   :alt: Offline registration with Import, Paste, Back and Cancel.
+   :alt: Offline registration with a website link and registration text box.
 
 1. Choose **Offline**. Click the registration link to open it here, or choose
    **Copy** to use the address on a connected computer.
    Verify your email and choose **Download file**.
 2. Transfer **UltraScan.license** to the offline computer. Drop it on the
    registration window or choose **Offline → Import**. If you copied the
-   registration instead, choose **Offline → Paste**.
+   registration instead, paste it into **Registration text** or click **Paste**.
+   Choose **Review** to check the registration before saving.
 3. Check the expiration date and choose **Finish Registration**. Repeat for each
    offline computer when you renew.
 

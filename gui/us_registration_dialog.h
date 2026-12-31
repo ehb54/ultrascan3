@@ -54,6 +54,7 @@ class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
       QWidget*                  offline;
       QWidget*                  emailPanel;
       QLineEdit*                email;
+      QLineEdit*                registrationText;
       QMap<QString, QLineEdit*> fields;
       QList<QCheckBox*>         systems;
       QRadioButton*             academic;

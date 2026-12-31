@@ -133,6 +133,10 @@ int main( int argc, char** argv )
       check( !submit->isEnabled(), "invalid profile cannot be submitted" );
       for ( auto edit : cancel.findChildren<QLineEdit*>() )
       {
+         if ( !edit->isVisible() )
+         {
+            continue;
+         }
          edit->setText( "Sample" );
       }
       auto options = cancel.findChildren<QRadioButton*>();
@@ -146,6 +150,10 @@ int main( int argc, char** argv )
       check( submit->isEnabled(), "complete profile ready" );
       for ( auto edit : cancel.findChildren<QLineEdit*>() )
       {
+         if ( !edit->isVisible() )
+         {
+            continue;
+         }
          auto value = edit->text();
          edit->setText( "  " );
          check( !submit->isEnabled(), "each required field blocks blank submission" );
@@ -218,8 +226,13 @@ int main( int argc, char** argv )
                           panel->grab().save( path + "offline.png" );
                           action( panel, "Copy" )->click();
                           check( app.clipboard()->text().endsWith( "/register/" ), "offline address copies" );
+                          auto input = panel->findChild<QLineEdit*>( "registrationText" );
+                          check( input && input->isVisible(), "offline text entry is visible" );
                           app.clipboard()->setText( "bad input" );
                           action( panel, "Paste" )->click();
+                          app.processEvents();
+                          check( input->text() == "bad input", "paste fills the text box before review" );
+                          action( panel, "Review" )->click();
                           app.processEvents();
                           panel->grab().save( path + "invalid.png" );
                           check( action( panel, "Paste" )->isVisible(), "invalid paste keeps retry available" );
@@ -227,7 +240,9 @@ int main( int argc, char** argv )
                           action( panel, "Offline..." )->click();
                           check( US_Settings::license() == saved, "restart preserves old settings" );
                           QApplication::clipboard()->setText( QString::fromLatin1( artifact ) );
-                          action( panel, "Paste" )->click();
+                          input->paste();
+                          check( input->text().toUtf8() == artifact, "native paste uses the text box" );
+                          action( panel, "Review" )->click();
                           app.processEvents();
                           panel->grab().save( path + "ready.png" );
                           action( panel, "Finish Registration" )->click();
@@ -314,6 +329,7 @@ int main( int argc, char** argv )
                 "offline actions fit small window" );
          app.clipboard()->setText( QString::fromUtf8( renewed ) );
          action( form, "Paste" )->click();
+         action( form, "Review" )->click();
          form->resize( 480, 320 );
          app.processEvents();
          auto activate     = action( form, "Finish Registration" );
