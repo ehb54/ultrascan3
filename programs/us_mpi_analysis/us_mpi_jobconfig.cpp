@@ -1138,6 +1138,20 @@ void US_MPI_JobConfig::validate()
       }
    }
 
+   bool          pn_found = false;
+   const QString pn_value = debug_value( "projNormCutoff", &pn_found );
+   if ( pn_found )
+   {
+      const bool   is_off = QStringList( { "off", "false", "no" } ).contains( pn_value, Qt::CaseInsensitive );
+      bool         ok     = false;
+      const double val    = pn_value.toDouble( &ok );
+      if ( !is_off && ( !ok || !std::isfinite( val ) || val < 0.0 ) )
+      {
+         warnings << QString( "debug_text projNormCutoff \"%1\" is not off or a non-negative number: it is ignored%2" )
+                        .arg( pn_value, source_suffix( "projNormCutoff" ) );
+      }
+   }
+
    bool          nc_found = false;
    const QString nc_value = debug_value( "noiseCancelCutoff", &nc_found );
    if ( nc_found )

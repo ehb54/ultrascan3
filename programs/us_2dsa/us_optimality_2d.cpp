@@ -226,7 +226,7 @@ void US_OptimalityWorker::run()
                pnorm += pcol[ii] * pcol[ii];
             }
 
-            if ( ( noisflag & 3 ) != 0 && cutoffs.noise_cancel_cut < 100.0 )
+            if ( ( noisflag & 3 ) != 0 )
             {
                double anorm = 0.0;
                for ( int ii = 0; ii < ntot; ii++ )
@@ -234,7 +234,7 @@ void US_OptimalityWorker::run()
                   anorm += acol[ii] * acol[ii];
                }
 
-               if ( anorm > 0.0 && pnorm < anorm * ( 100.0 - cutoffs.noise_cancel_cut ) * 0.01 )
+               if ( US_SolveSim::below_noise_cancel_cutoff( pnorm, anorm, noisflag, cutoffs ) )
                {
                   US_OptimalityPoint opt;
                   opt.sol      = usols[cc];
