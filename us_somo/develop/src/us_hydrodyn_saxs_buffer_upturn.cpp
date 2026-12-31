@@ -16,6 +16,7 @@
 #include <QFileInfo>
 #include <QDir>
 #include <QCloseEvent>
+#include <QLocale>
 #include <qwt_symbol.h>
 #include <qwt_scale_engine.h>
 #include <qwt_legend.h>
@@ -506,7 +507,28 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
    le_rel    = new QLineEdit( "0.25", this );
    le_start  = new QLineEdit( "", this );
    le_sd_max = new QLineEdit( "4", this );
-   le_q_from->setToolTip( us_tr( "First q of the fit [1/Angstrom], marked in the plot (fit start); empty: the curve's first point" ) );
+   // Fit from q shows the first q of the curves, with all its digits: a rounded value could leave out that point. The lowest one
+   // when they start at different q, as each curve is then still fitted from its own first point
+   {
+      double q_first = 0e0;
+      bool   found   = false;
+      for ( int k = 0; k < (int) files.size(); k++ )
+      {
+         const vector < double > & q = buffer->f_qs[ files[ k ] ];
+         if ( q.size() && ( !found || q[ 0 ] < q_first ) )
+         {
+            q_first = q[ 0 ];
+            found   = true;
+         }
+      }
+      if ( found )
+      {
+         le_q_from->setText( QString::number( q_first, 'g', QLocale::FloatingPointShortest ) );
+         le_q_from->setCursorPosition( 0 );
+      }
+   }
+   le_q_from->setToolTip( us_tr( "First q of the fit [1/Angstrom], marked in the plot (fit start) when above the curve's first point.\n"
+                                 "At first it is the first q of the curves (the lowest one, when they differ); empty: each curve's first point" ) );
    le_qrg   ->setToolTip( us_tr( "The fit ends at q = this / (the solute's fitted Rg): the end of its Guinier range" ) );
    le_end_sd->setToolTip( us_tr( "The upturn is subtracted below the q from which it stays under this many of the data's standard deviations\n"
                                  "(but at least up to the end of the fit); above that the curve is unchanged" ) );
@@ -527,7 +549,7 @@ void US_Hydrodyn_Saxs_Buffer_Upturn::setupGUI()
       AUTFBACK( edits[ k ] );
       edits[ k ]->setFont( QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize - 1 ) );
       edits[ k ]->setMinimumHeight( minHeight1 );
-      edits[ k ]->setMaximumWidth( 70 );
+      edits[ k ]->setMaximumWidth( edits[ k ] == le_q_from ? 110 : 70 );   // a first q can have many digits
       if ( edits[ k ] != le_start && edits[ k ] != le_sd_max && edits[ k ] != le_q_from )
       {
          connect( edits[ k ], SIGNAL( textChanged( const QString & ) ), SLOT( inputs_changed() ) );
