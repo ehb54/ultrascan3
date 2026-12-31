@@ -41,6 +41,15 @@ Using this panel, the user can create a new analyte in the current database or i
 
     **Add Analyte Window - DNA/RNA View**
 
+The RNA calculation counts 306.168 Da per uridine, including those on a
+complementary strand. Moving a single terminal phosphate between the 3′
+and 5′ ends leaves the molecular weight unchanged for both DNA and RNA.
+
+When you reopen an older analyte, the calculated mass may increase by
+15.999 Da per RNA uridine and 0.10 Da per strand with a 3′ phosphate.
+Review the recalculated mass before saving. Check any molecular weights
+previously copied into model components separately.
+
 |
 
 .. image:: ../_static/images/analyte_newc.png

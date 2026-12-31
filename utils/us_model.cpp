@@ -1239,12 +1239,11 @@ void US_Model::write_stream( QXmlStreamWriter& xml )
    if ( monteCarlo )
       xml.writeAttribute   ( "monteCarlo",  "1"                             );
 
-   if ( ! dataDescrip.isEmpty() )
+   // QXmlStreamWriter escapes attribute text, so the description is written
+   // as it is and reads back unchanged.
+   if ( !dataDescrip.isEmpty() )
    {
-      dataDescrip.replace( '"', "&quot;" ); // Replace '"' character
-      dataDescrip.replace( '<', "&lt;" );   // Replace '<' character
-      dataDescrip.replace( '>', "&gt;" );   // Replace '>' character
-      xml.writeAttribute   ( "dataDescrip", dataDescrip                     );
+      xml.writeAttribute( "dataDescrip", dataDescrip );
    }
 
    // Write metadata
@@ -1401,13 +1400,17 @@ QString US_Model::get_filename( const QString& path, const QString& guid,
 {
    QDir f( path );
    QStringList filter( "M???????.xml" );
-   QStringList f_names = f.entryList( filter, QDir::Files, QDir::Name );
+   // Only numbered names take part in the numbering; every matched name is searched
+   static const QRegularExpression numbered( "^M[0-9]{7}\\.xml$", QRegularExpression::CaseInsensitiveOption );
+   QStringList                     all_names = f.entryList( filter, QDir::Files, QDir::Name );
+   all_names.sort( Qt::CaseInsensitive );
+   const QStringList f_names = all_names.filter( numbered );
    QString fnamo;
    newFile   = true;
 
-   for ( int i = 0; i < f_names.size(); i++ )
+   for ( int i = 0; i < all_names.size(); i++ )
    {
-      QFile m_file( path + "/" + f_names[ i ] );
+      QFile m_file( path + "/" + all_names[i] );
 
       if ( ! m_file.open( QIODevice::ReadOnly | QIODevice::Text) ) continue;
 
@@ -1425,7 +1428,7 @@ QString US_Model::get_filename( const QString& path, const QString& guid,
 
                if ( a.value( "modelGUID" ).toString() == guid )
                {  // Break when we have found a file with a matching GUID
-                  fnamo   = path + "/" + f_names[ i ];
+                  fnamo   = path + "/" + all_names[i];
                   newFile = false;
                   break;
                }
@@ -1445,7 +1448,7 @@ QString US_Model::get_filename( const QString& path, const QString& guid,
       {
          QString fnamck = "M" + QString::asprintf( "%07i", ii + 1 ) + ".xml";
 
-         if ( ! f_names.contains( fnamck ) )
+         if ( !f_names.contains( fnamck, Qt::CaseInsensitive ) )
          {  // There is a hole in the sequence, so re-use this number
             number = ii;
             break;

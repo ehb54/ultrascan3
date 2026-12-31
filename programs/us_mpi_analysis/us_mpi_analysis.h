@@ -507,6 +507,8 @@ class US_MPI_Analysis : public QObject
         void     set_monteCarlo    ( void );
         void     write_output      ( void );
         void     write_global      ( void );
+        double                 average_concentration() const;
+        static void            scale_concentrations( US_Model&, double );
         void     set_gaussians     ( void );
         void     global_fit        ( void );
         void     write_model       ( const SIMULATION&, US_Model::AnalysisType,
@@ -527,7 +529,7 @@ class US_MPI_Analysis : public QObject
                                      QVector< double >&, QVector< double >&,
                                      QVector< int >& );
         void     update_outputs    ( bool = false );
-        US_Model::AnalysisType model_type( const QString );
+        US_Model::AnalysisType model_type( const QString& );
         double   rmsd_combined_mc_models ( US_Model& );
 
         // Worker
@@ -598,7 +600,7 @@ class US_MPI_Analysis : public QObject
         void    dmga_worker_loop   ( void );
         DGene   new_dmga_gene      ( void );
         void    mutate_dgene       ( DGene& );
-        void    cross_dgene        ( DGene&, QList< DGene > );
+        void                   cross_dgene( DGene&, const QList<DGene>& );
         int     migrate_dgenes     ( void );
         double  get_fitness_dmga   ( DGene& );
         double                 get_fitness_v_dmga( const US_Vector&, const US_Vector& );

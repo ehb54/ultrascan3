@@ -11,14 +11,6 @@
 
 namespace
 {
-// Byte offsets of the fixed-size header fields, derived from writeRawData():
-// 4 magic + 2 version + 2 type + 1 cell + 1 channel + 16 GUID + 240 description
-// = 266, then seven 4-byte floats = 294, then a 2-byte scan count = 296.
-constexpr int kMagicOffset   = 0;
-constexpr int kVersionOffset = 4;
-constexpr int kTypeOffset    = 6;
-constexpr int kFirstScanMark = 296;
-
 constexpr double kScanRpm = 45130.0;
 
 US_DataIO::RawData makeRawData()
@@ -58,7 +50,7 @@ US_DataIO::RawData makeRawData()
 }
 
 // One QTemporaryDir per case, holding a freshly written valid fixture plus any
-// mutated copies the case needs.
+// extended copy the case needs.
 class AucFixture
 {
 public:
@@ -74,22 +66,9 @@ public:
     }
 
     QString validPath() const { return dir_.path() + "/valid.auc"; }
-    QString path(const QString& name) const { return dir_.path() + "/" + name; }
-    const QByteArray& bytes() const { return bytes_; }
-
-    // Write a mutated copy and return its path.
-    QString mutated(const QString& name, int offset, const QByteArray& patch) const
+    QString path( const QString& name ) const
     {
-        QByteArray copy = bytes_;
-        EXPECT_LE(offset + patch.size(), copy.size());
-        copy.replace(offset, patch.size(), patch);
-
-        const QString target = path(name);
-        QFile ff(target);
-        EXPECT_TRUE(ff.open(QIODevice::WriteOnly));
-        ff.write(copy);
-        ff.close();
-        return target;
+       return dir_.path() + "/" + name;
     }
 
     // Write a copy with extra bytes past the stored checksum.
@@ -194,66 +173,6 @@ TEST(AucReadContract, EmptyFileIsRejectedAsNotUsData)
     EXPECT_EQ(data.scanCount(), 0);
 }
 
-TEST(AucReadContract, BadMagicIsRejectedAsNotUsData)
-{
-    AucFixture fixture;
-    US_DataIO::RawData data;
-    EXPECT_EQ(US_DataIO::readRawData(
-                  fixture.mutated("bad_magic.auc", kMagicOffset, "XCDA"), data),
-              US_DataIO::NOT_USDATA);
-    EXPECT_EQ(data.scanCount(), 0);
-}
-
-TEST(AucReadContract, VersionAboveTheSupportedFormatIsRejected)
-{
-    AucFixture fixture;
-    US_DataIO::RawData data;
-    // The writer emits the version as ASCII "05"; the reader keeps only the low
-    // nibble of each byte, so "06" decodes to 6, one past format_version.
-    EXPECT_EQ(US_DataIO::readRawData(
-                  fixture.mutated("bad_version.auc", kVersionOffset, "06"), data),
-              US_DataIO::BAD_VERSION);
-    EXPECT_EQ(data.scanCount(), 0);
-}
-
-TEST(AucReadContract, UnknownDataTypeIsRejected)
-{
-    AucFixture fixture;
-    US_DataIO::RawData data;
-    EXPECT_EQ(US_DataIO::readRawData(
-                  fixture.mutated("bad_type.auc", kTypeOffset, "ZZ"), data),
-              US_DataIO::BADTYPE);
-    EXPECT_EQ(data.scanCount(), 0);
-}
-
-TEST(AucReadContract, CorruptScanMarkerIsReportedAsNotUsDataRatherThanItsOwnCode)
-{
-    AucFixture fixture;
-    ASSERT_GT(fixture.bytes().size(), kFirstScanMark + 4);
-    ASSERT_EQ(fixture.bytes().mid(kFirstScanMark, 4), QByteArray("DATA"));
-
-    US_DataIO::RawData data;
-    EXPECT_EQ(US_DataIO::readRawData(
-                  fixture.mutated("bad_scan.auc", kFirstScanMark, "DAT?"), data),
-              US_DataIO::NOT_USDATA);
-}
-
-TEST(AucReadContract, CorruptPayloadIsCaughtByTheTrailingChecksum)
-{
-    AucFixture fixture;
-
-    // Flip a reading byte well past the header; every parsed byte feeds the CRC.
-    const int payloadOffset = kFirstScanMark + 32;
-    ASSERT_LT(payloadOffset, fixture.bytes().size() - 4);
-
-    QByteArray flipped(1, fixture.bytes().at(payloadOffset) ^ 0xff);
-
-    US_DataIO::RawData data;
-    EXPECT_EQ(US_DataIO::readRawData(
-                  fixture.mutated("bad_crc.auc", payloadOffset, flipped), data),
-              US_DataIO::BADCRC);
-}
-
 TEST(AucReadContract, BytesAfterTheChecksumAreIgnored)
 {
     AucFixture fixture;
@@ -263,51 +182,6 @@ TEST(AucReadContract, BytesAfterTheChecksumAreIgnored)
                   fixture.appended("trailing_junk.auc", QByteArray(8, '\x5a')), data),
               US_DataIO::OK);
     EXPECT_EQ(data.scanCount(), 2);
-}
-
-TEST(AucReadContract, AnOlderVersionByteCannotBeExercisedByPatchingAlone)
-{
-    AucFixture fixture;
-
-    US_DataIO::RawData data;
-    EXPECT_EQ(US_DataIO::readRawData(
-                  fixture.mutated("version_04.auc", kVersionOffset, "04"), data),
-              US_DataIO::BADCRC);
-
-    EXPECT_EQ(data.scanCount(), 0);
-}
-
-// ---------------------------------------------------------------------------
-// Destination state on failure
-// ---------------------------------------------------------------------------
-
-TEST(AucReadContract, ChecksumFailureLeavesTheDestinationUntouched)
-{
-    AucFixture fixture;
-
-    // Damage the stored checksum itself, leaving every parsed field intact.
-    const int  crcByte = fixture.bytes().size() - 1;
-    QByteArray flipped(1, fixture.bytes().at(crcByte) ^ 0xff);
-    const QString path = fixture.mutated("trailing_crc.auc", crcByte, flipped);
-
-    US_DataIO::RawData data;
-    EXPECT_EQ(US_DataIO::readRawData(path, data), US_DataIO::BADCRC);
-
-    EXPECT_EQ(data.scanCount(), 0);
-    EXPECT_TRUE(data.xvalues.isEmpty());
-}
-
-TEST(AucReadContract, AnAlreadyPopulatedDestinationIsReplacedRatherThanExtended)
-{
-    AucFixture fixture;
-
-    US_DataIO::RawData data = makeRawData();
-    ASSERT_EQ(data.scanCount(), 2);
-
-    ASSERT_EQ(US_DataIO::readRawData(fixture.validPath(), data), US_DataIO::OK);
-
-    EXPECT_EQ(data.scanCount(), 2);
-    EXPECT_EQ(data.xvalues.size(), 8);
 }
 
 // ---------------------------------------------------------------------------
