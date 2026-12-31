@@ -69,6 +69,10 @@ class US_Spectrum : public US_Widgets
     QComboBox *cb_basis_1;                 //!< The first Basis selector for correlation angle
     QComboBox *cb_basis_2;                 //!< The second Basis selector for correlation angle
 
+    QSpinBox *sb_nwavl;                    //!< Number of wavelengths to select
+    QLineEdit *le_sel_wavl;                //!< Selected wavelengths
+    QLineEdit *le_sel_score;               //!< Score of the selected wavelengths
+
     QCheckBox *chkb_db_target;             //!< Checkbox to load the target from DB
     QCheckBox *chkb_db_basis;              //!< Checkbox to load the basis from DB    
 
@@ -127,6 +131,11 @@ class US_Spectrum : public US_Widgets
      */
     void sort(const QVector<int> &, QVector<double> &);
 
+    /**
+     * @brief Find the common wavelengths of two basis spectra and their OD values.
+     */
+    bool common_basis(int, int, QVector<double> &, QVector<double> &, QVector<double> &);
+
   private slots:
     /**
      * @brief Slot to check the table item edited.
@@ -171,6 +180,11 @@ class US_Spectrum : public US_Widgets
      * @brief Slot to save the results.
      */
     void save();
+
+    /**
+     * @brief Slot to select the wavelengths that best separate Basis 1 and Basis 2.
+     */
+    void select_wavelengths();
 };
 
 #endif

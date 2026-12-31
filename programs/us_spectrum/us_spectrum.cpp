@@ -8,6 +8,127 @@
 #include <algorithm>
 #include <cmath>
 
+namespace
+{
+    using Matrix = QVector<QVector<double>>;
+
+    // W[i, j] = (u_i * v_j - u_j * v_i) ** 2
+    Matrix pairwise_scores(const QVector<double> &u, const QVector<double> &v)
+    {
+        int n = u.size();
+        Matrix W(n, QVector<double>(n, 0.0));
+        for (int ii = 0; ii < n; ii++)
+        {
+            for (int jj = 0; jj < n; jj++)
+            {
+                double diff = u.at(ii) * v.at(jj) - u.at(jj) * v.at(ii);
+                W[ii][jj] = diff * diff;
+            }
+        }
+        return W;
+    }
+
+    double set_score(const QVector<int> &chosen, const Matrix &W)
+    {
+        double total = 0.0;
+        for (int ii : chosen)
+        {
+            for (int jj : chosen)
+            {
+                total += W.at(ii).at(jj);
+            }
+        }
+        return total / 2;  // each pair is counted twice (i,j) and (j,i)
+    }
+
+    QVector<int> best_pair(const Matrix &W)
+    {
+        int n = W.size();
+        int best_i = 0;
+        int best_j = 0;
+        double best = 0.0;
+        for (int ii = 0; ii < n; ii++)
+        {
+            for (int jj = ii + 1; jj < n; jj++)
+            {
+                if (W.at(ii).at(jj) > best)
+                {
+                    best = W.at(ii).at(jj);
+                    best_i = ii;
+                    best_j = jj;
+                }
+            }
+        }
+        return QVector<int>{best_i, best_j};
+    }
+
+    QVector<int> greedy_add(const Matrix &W, QVector<int> chosen, int num_wavelengths)
+    {
+        int n = W.size();
+        while (chosen.size() < num_wavelengths)
+        {
+            int best_index = 0;
+            double best_gain = -INFINITY;
+            for (int ii = 0; ii < n; ii++)
+            {
+                double gain = 0.0;
+                for (int jj : chosen)
+                {
+                    gain += W.at(ii).at(jj);
+                }
+                if (chosen.contains(ii))
+                {
+                    gain = -1;
+                }
+                if (gain > best_gain)
+                {
+                    best_gain = gain;
+                    best_index = ii;
+                }
+            }
+            chosen << best_index;
+        }
+        return chosen;
+    }
+
+    QVector<int> swap_check(const Matrix &W, QVector<int> chosen)
+    {
+        int n = W.size();
+        bool improved = true;
+        while (improved)
+        {
+            improved = false;
+            for (int pos = 0; pos < chosen.size(); pos++)
+            {
+                double current = set_score(chosen, W);
+                double best_gain = 0;
+                int best_candidate = -1;
+                for (int candidate = 0; candidate < n; candidate++)
+                {
+                    if (chosen.contains(candidate))
+                    {
+                        continue;
+                    }
+                    QVector<int> trial = chosen;
+                    trial[pos] = candidate;
+                    double gain = set_score(trial, W) - current;
+                    if (gain > best_gain)
+                    {
+                        best_gain = gain;
+                        best_candidate = candidate;
+                    }
+                }
+                if (best_candidate != -1)
+                {
+                    chosen[pos] = best_candidate;
+                    improved = true;
+                }
+            }
+        }
+        return chosen;
+    }
+}
+
 int main(int argc, char *argv[])
 {
     QApplication application(argc, argv);
@@ -84,6 +205,20 @@ US_Spectrum::US_Spectrum() : US_Widgets()
     cb_basis_1 = us_comboBox();
     cb_basis_2 = us_comboBox();
 
+    QLabel *lb_nwavl    = us_label(tr("No. of %1 to Select").arg(QChar(955)));
+    QLabel *lb_sel_wavl = us_label(tr("Selected %1").arg(QChar(955)));
+    QLabel *lb_sel_scr  = us_label(tr("Score"));
+    lb_nwavl->setAlignment(Qt::AlignCenter);
+    lb_sel_wavl->setAlignment(Qt::AlignCenter);
+    lb_sel_scr->setAlignment(Qt::AlignCenter);
+
+    sb_nwavl = us_spinbox();
+    sb_nwavl->setRange(2, 1000);
+    sb_nwavl->setValue(4);
+    le_sel_wavl  = us_lineedit("", 1, true);
+    le_sel_score = us_lineedit("", 1, true);
+    QPushButton *pb_select = us_pushbutton(tr("Select Wavelengths"));
+
     QGridLayout *left_lyt = new QGridLayout();
     left_lyt->setContentsMargins(0, 0, 0, 0);
     left_lyt->setSpacing(1);
@@ -120,6 +255,13 @@ US_Spectrum::US_Spectrum() : US_Widgets()
     left_lyt->addWidget(cb_basis_2,    row++, 1, 1, 1);
     left_lyt->addWidget(lb_angle,      row,   0, 1, 1);
     left_lyt->addWidget(le_angle,      row++, 1, 1, 1);
+    left_lyt->addWidget(lb_nwavl,      row,   0, 1, 1);
+    left_lyt->addWidget(sb_nwavl,      row++, 1, 1, 1);
+    left_lyt->addWidget(pb_select,     row++, 0, 1, 2);
+    left_lyt->addWidget(lb_sel_wavl,   row,   0, 1, 1);
+    left_lyt->addWidget(le_sel_wavl,   row++, 1, 1, 1);
+    left_lyt->addWidget(lb_sel_scr,    row,   0, 1, 1);
+    left_lyt->addWidget(le_sel_score,  row++, 1, 1, 1);
     left_lyt->addWidget(pb_save,       row++, 0, 1, 2);
     left_lyt->addWidget(pb_help,       row++, 0, 1, 2);
     left_lyt->addWidget(pb_close,      row++, 0, 1, 2);
@@ -163,6 +305,7 @@ US_Spectrum::US_Spectrum() : US_Widgets()
     connect(pb_close, &QPushButton::clicked, this, &US_Spectrum::close);
     connect(pb_save, &QPushButton::clicked, this, &US_Spectrum::save);
     connect(pb_fit, &QPushButton::clicked, this, &US_Spectrum::fit);
+    connect(pb_select, &QPushButton::clicked, this, &US_Spectrum::select_wavelengths);
 }
 
 QVector<int> US_Spectrum::argsort(const QVector<double> &vec)
@@ -991,4 +1134,76 @@ void US_Spectrum::save()
     {
         QString msg = tr("Cannot open the following file to write!\n%1").arg(csvfile);
     }
+}
+
+bool US_Spectrum::common_basis(int id_1, int id_2, QVector<double> &xx,
+                               QVector<double> &uu, QVector<double> &vv)
+{
+    xx.clear();
+    uu.clear();
+    vv.clear();
+    const DataProfile &basis_1 = basis_list.at(id_1);
+    const DataProfile &basis_2 = basis_list.at(id_2);
+    int id = 0;
+    for (int ii = 0; ii < basis_1.lambda.size(); ii++)
+    {
+        if (find_lambda(basis_2, basis_1.lambda.at(ii), id))
+        {
+            xx << basis_1.lambda.at(ii);
+            uu << basis_1.od.at(ii);
+            vv << basis_2.od.at(id);
+        }
+    }
+    return xx.size() >= 3;
+}
+
+void US_Spectrum::select_wavelengths()
+{
+    le_sel_wavl->clear();
+    le_sel_score->clear();
+
+    int id_1 = cb_basis_1->currentIndex();
+    int id_2 = cb_basis_2->currentIndex();
+    if (basis_list.size() < 2 || id_1 == -1 || id_2 == -1)
+    {
+        QMessageBox::warning(this, "Warning!", "At least two basis spectra are needed!");
+        return;
+    }
+    if (id_1 == id_2)
+    {
+        QMessageBox::warning(this, "Warning!", "Basis 1 and Basis 2 must be different spectra!");
+        return;
+    }
+
+    QVector<double> xx;
+    QVector<double> uu;
+    QVector<double> vv;
+    if (!common_basis(id_1, id_2, xx, uu, vv))
+    {
+        QMessageBox::warning(this, "Warning!", "Basis 1 and Basis 2 share fewer than 3 wavelength values!");
+        return;
+    }
+
+    int total = xx.size();
+    int nwavl = sb_nwavl->value();
+    if (nwavl < 2 || nwavl >= total)
+    {
+        QString msg = tr("The number of wavelengths must be between 2 and %1!").arg(total - 1);
+        QMessageBox::warning(this, "Warning!", msg);
+        return;
+    }
+
+    Matrix W = pairwise_scores(uu, vv);
+    QVector<int> chosen = best_pair(W);
+    chosen = greedy_add(W, chosen, nwavl);
+    chosen = swap_check(W, chosen);
+    std::sort(chosen.begin(), chosen.end());
+
+    QStringList wavls;
+    for (int ii : chosen)
+    {
+        wavls << QString::number(xx.at(ii));
+    }
+    le_sel_wavl->setText(wavls.join(", "));
+    le_sel_score->setText(QString::asprintf("%.6e", set_score(chosen, W)));
 }
