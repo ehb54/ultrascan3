@@ -558,6 +558,7 @@ void US_Norm_Profile::load_data_auto( QMap<QString,QString> & protocol_details )
   data_per_channel_ranges_percents_sample. clear();
   data_per_channel_processed. clear();
   data_per_channel_rmsd. clear();
+  data_per_channel_alpha. clear();
   channels_ranges = protocol_details[ "channels_to_radial_ranges" ];
   abde_etype = protocol_details["abde_etype"];
   channels_rmsds = protocol_details["rmsds_for_gmp" ];
@@ -581,6 +582,7 @@ void US_Norm_Profile::load_data_auto_report( QMap<QString,QString> & protocol_de
   data_per_channel_processed. clear();
   data_per_channel_rmsd. clear();
   data_per_channel_selected_signals. clear();
+  data_per_channel_alpha. clear();
   
   //First, read autoflowAnalysisABDE record
   QMap<QString, QString> abde_analysis_parms =
@@ -872,6 +874,92 @@ QMap< QString, QString > US_Norm_Profile::get_channels_analytes_mwl_abde(
   return analytes_buffer_map;
 }
 
+//Sector-shape correction input: centerpiece angle per channel, read from DB
+//the same way US_Buoyancy::get_data_conf_from_edit_profile() does
+//(all_cell_experiments -> centerpieceID -> get_abstractCenterpiece_info[7]).
+void US_Norm_Profile::load_centerpiece_angles( QMap<QString,QString>& protocol_details )
+{
+  data_per_channel_alpha.clear();
+
+  auto db = US_DBProvider::open();
+  if ( db->lastErrno() != US_DB2::OK )
+    {
+      qDebug() << "[load_centerpiece_angles] DB connection problem: " << db->lastError()
+               << " -- percentages will NOT be sector-corrected";
+      return;
+    }
+
+  //candidate runIDs: from the .auc names (<runID>.<type>.<cell>.<chan>.<x>),
+  //then from protocol details; also try without an "SSF-" prefix
+  QStringList runIDs;
+  if ( !filenames.isEmpty() )
+    runIDs << filenames.first().split( "." ).first();
+  runIDs << protocol_details[ "filename" ] << protocol_details[ "filename_abde" ];
+  QStringList cand;
+  foreach ( QString r, runIDs )
+    {
+      if ( r.isEmpty() ) continue;
+      cand << r;
+      if ( r.startsWith( "SSF-" ) ) cand << r.mid( 4 );
+    }
+  cand.removeDuplicates();
+
+  int invID = protocol_details[ "invID_passed" ].toInt();
+  if ( invID <= 0 )
+    invID = US_Settings::us_inv_ID();
+
+  QString expID;
+  foreach ( QString runID, cand )
+    {
+      QStringList qry;
+      qry << "get_experiment_info_by_runID" << runID << QString::number( invID );
+      db->query( qry );
+      if ( db->lastErrno() == US_DB2::OK && db->next() )
+        {
+          expID = db->value( 1 ).toString();
+          if ( !expID.isEmpty() && expID != "0" ) break;
+          expID.clear();
+        }
+    }
+  if ( expID.isEmpty() )
+    {
+      qDebug() << "[load_centerpiece_angles] experiment not found for runIDs " << cand
+               << " -- percentages will NOT be sector-corrected";
+      return;
+    }
+
+  QStringList qry;
+  qry << "all_cell_experiments" << expID;
+  db->query( qry );
+  QMap< QString, int > chan_to_cp;
+  QString letters = US_Util::channel_letters();
+  while ( db->next() )
+    {
+      QString cell = db->value( 2 ).toString();
+      QString chan = QString( letters[ qMax( 0, db->value( 3 ).toInt() ) ] );
+      chan_to_cp[ cell.trimmed() + chan ] = db->value( 4 ).toInt();
+    }
+
+  QMap< int, double > cp_angle;
+  foreach ( QString ch, chan_to_cp.keys() )
+    {
+      int cpID = chan_to_cp[ ch ];
+      if ( !cp_angle.contains( cpID ) )
+        {
+          QStringList q2;
+          q2 << "get_abstractCenterpiece_info" << QString::number( cpID );
+          db->query( q2 );
+          double a = 0.0;
+          while ( db->next() )
+            a = db->value( 7 ).toDouble();
+          cp_angle[ cpID ] = a;
+        }
+      data_per_channel_alpha[ ch ] = cp_angle[ cpID ];
+    }
+
+  qDebug() << "[load_centerpiece_angles] channel -> angle:" << data_per_channel_alpha;
+}
+
 //For use in GMP REPORTing 
 void US_Norm_Profile::slt_loadAUC_auto_report(QMap<QString,QString> & protocol_details)
 {
@@ -948,6 +1036,9 @@ void US_Norm_Profile::slt_loadAUC_auto_report(QMap<QString,QString> & protocol_d
 	;
     }
   
+  //centerpiece angles for sector-shape correction (before first trapz())
+  load_centerpiece_angles( protocol_details );
+
   //Populate channels
   cb_chann -> addItems( channList );
   cb_chann->setCurrentIndex( 0 );
@@ -1062,6 +1153,9 @@ void US_Norm_Profile::slt_loadAUC_auto( QMap<QString,QString> & protocol_details
   // //END TEST
   
   
+  //centerpiece angles for sector-shape correction (before first trapz())
+  load_centerpiece_angles( protocol_details );
+
   //Populate channels
   //channList. removeDuplicates();
   cb_chann -> addItems( channList );
@@ -1257,9 +1351,23 @@ QMap<QString, QVector<double>> US_Norm_Profile::trapz(
 	}
       }
 
+    // Sector-shape correction (analogous to US_Buoyancy::calc_total_area /
+    // calc_gauss_area): in a sectoral centerpiece the amount of material in a
+    // radial slice [x(i-1), x(i)] is weighted by the slice's area,
+    // alpha/360 * pi * (x(i)^2 - x(i-1)^2), not just by dx.
+    // alpha == 0 (or unknown) -> rectangular/uncorrected integration.
+    double alpha = 0.0;
+    if ( us_auto_mode )
+      alpha = data_per_channel_alpha.value( channame, 0.0 );
+    const bool sectoral = ( alpha != 0.0 );
+
     for (int i = 1; i < np; i++){
         dx = x[i] - x[i - 1];
-        sum += dx * ( y[i] + y[i - 1] ) * 0.5;
+        if ( sectoral )
+          sum += 0.5 * ( y[i] + y[i - 1] )
+                 * alpha / 360.0 * M_PI * ( x[i] * x[i] - x[i - 1] * x[i - 1] );
+        else
+          sum += dx * ( y[i] + y[i - 1] ) * 0.5;
         integral << sum;
         midxval << 0.5 * (x[i] + x[i - 1]);
         maxY = qMax(maxY, y[i]);
