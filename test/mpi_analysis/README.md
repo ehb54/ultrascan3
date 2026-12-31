@@ -7,7 +7,7 @@ and compare the fitted models with stored baselines.
 
 | File | Purpose |
 |---|---|
-| `us_mpi_testdata.cpp` | Writes a simulated velocity dataset, a DMGA constraints model and a custom-grid model with the UltraScan writers (`US_DataIO::writeRawData`, `US_DataIO::writeEdits`, `US_Model::write`). Three species, 30 scans, 60 krpm, edited bottom at the stretched centerpiece bottom as `us_edit` writes it, noise σ = 0.004 from the seeded `US_Math2` generator. Options of `data`: `scans=<n>`, `nobottom` (edit without `<bottom>`), `tmst` (also write the timestate file set), `noise=<sigma>` and `species=<s>:<f/f0>:<c>[,...]` (another sample). |
+| `us_mpi_testdata.cpp` | Writes a simulated velocity dataset, a DMGA constraints model and a custom-grid model with the UltraScan writers (`US_DataIO::writeRawData`, `US_DataIO::writeEdits`, `US_Model::write`). Three species, 30 scans, 60 krpm, edited bottom at the stretched centerpiece bottom as `us_edit` writes it, noise σ = 0.004 from the seeded `US_Math2` generator. Options of `data`: `scans=<n>`, `interval=<s>` (seconds between scans, default 240), `nobottom` (edit without `<bottom>`), `tmst` (also write the timestate file set), `noise=<sigma>` and `species=<s>:<f/f0>:<c>[,...]` (another sample). |
 | `ga_truth_eval.py` | Scores GA fits of samples with known composition against the truth, for several seeds and builds (see below). |
 | `us_mpi_regression.py` | Builds the job archive (hpcrequest XML in the LIMS format), runs the case, reduces `analysis-results.tar` to a JSON summary and compares it with `baseline/<case>.json`. |
 | `test_us_mpi_jobconfig.cpp` | Unit tests (GoogleTest, no MPI) of `US_MPI_JobConfig`, the hpcrequest XML reader. |
@@ -52,6 +52,9 @@ and compare the fitted models with stored baselines.
 | `ga_basic` | GA, 3 buckets | 4 | loose |
 | `ga_np2` | GA, 3 buckets, one worker | 2 | exact |
 | `dmga_basic` | DMGA, 3 components, s, f/f0 and concentration float | 2 | loose |
+| `dmga_global` | DMGA global fit, 2 datasets: one superglobal and one model per dataset | 2 | loose |
+| `dmga_global_dilute` | the same with both datasets at half loading and the concentrations within 30 % of their true OD | 2 | loose |
+| `dmga_global_mc` | the same with Monte Carlo (3) and 40 generations; the second dataset has its own scan times | 2 | loose |
 
 "Exact" means RMSD within 1e-6 relative, moments within 1e-4 relative and
 noise within 1e-6 absolute.  The 2DSA master merges subgrid results in job
@@ -66,6 +69,9 @@ the case has none of its own, and must give the same result.  With a single work
 platform.  DMGA's mutations go through `log` and `sqrt`, though, and a
 last-bit difference in the math library sends its search down another path,
 so `dmga_basic` is compared loosely.
+
+The global DMGA cases also require each model's total signal within 2 % and
+an RMSD of at least half the baseline's.
 
 ## Input cases
 
