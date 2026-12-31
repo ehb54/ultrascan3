@@ -90,14 +90,9 @@ int US_License_t::isValid( QString& ErrorMessage, const QStringList& newLicense 
   calculation.truncate(24);
 
   if ( calculation != validation )
-  { 
-    ErrorMessage = qApp->translate( "UltraScan", 
-           "The registration is invalid.\n"
-           "You will have to update your registration before\n"
-           "proceeding. Click on 'Register' to begin the registration\n" )
-            + "\n" + validation + "\n" + calculation;
-
-    return Invalid;
+  {
+     ErrorMessage = qApp->translate( "UltraScan", "Invalid registration. Open registration to try again." );
+     return Invalid;
   }
 
   if ( QDate::currentDate() > QDate::fromString( expiration ) )

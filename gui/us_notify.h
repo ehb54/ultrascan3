@@ -4,6 +4,8 @@
 
 #include <QSharedPointer>
 #include <QString>
+#include <functional>
+#include <initializer_list>
 
 #include "us_extern.h"
 
@@ -67,6 +69,22 @@ US_GUI_EXTERN bool confirm( QWidget*             parent,
                             const QString&       title,
                             const QString&       text,
                             US_Notifier::Choices choices = US_Notifier::Choices::YesOrCancel );
+//! A named action on an informational notice. The dismiss action is the safe default.
+struct Action
+{
+      QString               caption;
+      std::function<void()> run;
+};
+
+//! Show without a nested event loop. Headless and recording notifiers receive
+//! only the message. Callbacks must remain valid for the lifetime of parent.
+US_GUI_EXTERN void offerActions( QWidget*                      parent,
+                                 const QString&                title,
+                                 const QString&                text,
+                                 std::initializer_list<Action> actions,
+                                 const Action&                 dismiss,
+                                 Qt::WindowModality            modality = Qt::WindowModal,
+                                 const QString&                details  = {} );
 } // namespace US_Notify
 
 #endif

@@ -59,6 +59,46 @@ class US_NotifyGuiTest : public QObject
          US_Notify::setNotifierForTests( {} );
       }
 
+      void namedActionsAreNonBlockingAndDismissIsDefault()
+      {
+         int managed = 0, later = 0;
+         for ( bool chooseLater : { false, true } )
+         {
+            QWidget parent;
+            US_Notify::offerActions( &parent,
+                                     "Expiry",
+                                     "Continue working",
+                                     { { "Renew", [&] { ++managed; } } },
+                                     { "Later", [&] { ++later; } },
+                                     Qt::NonModal );
+            auto box = parent.findChild<QMessageBox*>();
+            QVERIFY( box && box->isVisible() && !box->isModal() );
+            QCOMPARE( box->defaultButton()->text(), QString( "Later" ) );
+            QCOMPARE( box->escapeButton()->text(), QString( "Later" ) );
+            for ( auto button : box->buttons() )
+            {
+               if ( button->text() == ( chooseLater ? "Later" : "Renew" ) )
+               {
+                  button->click();
+                  break;
+               }
+            }
+            QCOMPARE( managed, 1 );
+            QCOMPARE( later, chooseLater ? 1 : 0 );
+         }
+      }
+
+      void unattendedNoticesDoNotRunActions()
+      {
+         auto recorder = QSharedPointer<MessagesOnlyNotifier>::create();
+         US_Notify::setNotifierForTests( recorder );
+         bool ran    = false;
+         auto action = [&] { ran = true; };
+         US_Notify::offerActions( nullptr, "Notice", "Choose", { { "Open", action } }, { "Close", action } );
+         QCOMPARE( recorder->messages, QStringList{ "Notice: Choose" } );
+         QVERIFY( !ran );
+      }
+
       void testOverrideReceivesSeverityAndParent()
       {
          QWidget                           parent;
@@ -193,6 +233,16 @@ class US_NotifyGuiTest : public QObject
          if ( qEnvironmentVariableIsSet( childKey ) )
          {
             qApp->setProperty( "us_headless", true );
+            bool ran    = false;
+            auto action = [&] { ran = true; };
+            US_Notify::offerActions( nullptr,
+                                     "Registration",
+                                     "Expires soon",
+                                     { { "Renew", action } },
+                                     { "Later", action },
+                                     Qt::NonModal,
+                                     "Private details" );
+            QVERIFY( !ran );
             US_Notify::information( nullptr, "Saved", "Saved the buffer" );
             US_Notify::warning( nullptr, "Connection Problem", "Could not\n  connect" );
             US_Notify::critical( nullptr, "Error", "Failed" );
@@ -210,6 +260,8 @@ class US_NotifyGuiTest : public QObject
          QCOMPARE( child.exitStatus(), QProcess::NormalExit );
          QCOMPARE( child.exitCode(), 0 );
          const QByteArray output = child.readAllStandardError();
+         QVERIFY( output.contains( "Note: Registration: Expires soon" ) );
+         QVERIFY( !output.contains( "Private details" ) );
          QVERIFY2( output.contains( "Note: Saved: Saved the buffer" ), output.constData() );
          QVERIFY2( output.contains( "Warning: Connection Problem: Could not connect" ), output.constData() );
          QVERIFY2( output.contains( "Error: Error: Failed" ), output.constData() );

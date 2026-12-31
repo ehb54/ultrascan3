@@ -240,3 +240,14 @@ install(TARGETS us_gui
         ARCHIVE DESTINATION lib
         RUNTIME DESTINATION bin
         )
+
+# Explicit integration target, excluded from packaging and normal builds.
+if(BUILD_TESTING AND US3_REGISTRATION_KEYS)
+    add_executable(registration_acceptance EXCLUDE_FROM_ALL
+        ../test/registration/acceptance.cpp)
+    target_link_libraries(registration_acceptance PRIVATE us_gui)
+endif()
+if(BUILD_TESTING)
+    add_executable(registration_legacy EXCLUDE_FROM_ALL ../test/registration/legacy.cpp)
+    target_link_libraries(registration_legacy PRIVATE us_utils Qt::Widgets)
+endif()

@@ -524,6 +524,18 @@ else()
     message(STATUS "QSQLITE plugin already present in plugins/sqldrivers/")
 endif()
 
+# HTTPS requires a working Qt TLS backend. The certificate-only plugin
+# cannot perform a handshake and macdeployqt may omit the entire directory.
+foreach(_backend IN ITEMS libqopensslbackend.dylib libqsecuretransportbackend.dylib)
+    if(EXISTS "${VCPKG_QT6_PLUGIN_DIR}/tls/${_backend}")
+        file(COPY "${VCPKG_QT6_PLUGIN_DIR}/tls/${_backend}" DESTINATION "${S_PLUG}/tls")
+    endif()
+endforeach()
+if(NOT EXISTS "${S_PLUG}/tls/libqopensslbackend.dylib" AND
+   NOT EXISTS "${S_PLUG}/tls/libqsecuretransportbackend.dylib")
+    message(FATAL_ERROR "Missing Qt TLS backend for HTTPS registration")
+endif()
+
 # =========================================================================
 # 9c) Guarantee platform plugins (libqcocoa.dylib) in staged tree
 #     macdeployqt should handle this, but when it comes from the static triplet

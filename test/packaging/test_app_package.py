@@ -31,7 +31,7 @@ class AppPackageTest(unittest.TestCase):
         plugin = {"linux": "libqsqlite.so", "windows": "qsqlite.dll",
                   "macos": "libqsqlite.dylib"}[platform]
         for name in (f"plugins/sqldrivers/{plugin}", "plugins/platforms/qwindows.dll",
-                     "plugins/platforms/libqcocoa.dylib", "runtime/sqlite3.dll",
+                     "plugins/platforms/libqcocoa.dylib", "plugins/tls/libqopensslbackend.dylib", "runtime/sqlite3.dll",
                      f"system-qt/plugins/sqldrivers/{plugin}",
                      "system-qt/plugins/platforms/libqxcb.so"):
             p = src / name
@@ -47,6 +47,8 @@ class AppPackageTest(unittest.TestCase):
         # A Qt not from vcpkg has no vcpkg plugin dirs, only its own.
         plugin_args = ("-DQT_PLUGIN_DIR=${CMAKE_SOURCE_DIR}/system-qt/plugins"
                        if system_qt else "-DVCPKG_PLUGIN_DIR=${CMAKE_SOURCE_DIR}/plugins")
+        if platform == "macos":
+            plugin_args += " -DVCPKG_QT6_PLUGIN_DIR=${CMAKE_SOURCE_DIR}/plugins"
         script = {"linux": "LinuxDeploy.cmake", "windows": "WinDeploy.cmake",
                   "macos": "MacDeploy.cmake"}[platform]
         (src / "deploy.cmake").write_text(f'''
@@ -144,6 +146,8 @@ add_custom_target(package_fixture
                         if platform == "macos":
                             path = f"UltraScan3/bin/{binary}.app/Contents/MacOS/{binary}"
                         self.assertIn(path, names)
+                    if platform == "macos":
+                        self.assertIn("UltraScan3/plugins/tls/libqopensslbackend.dylib", names)
                     for help_file in ("manual.qch", "manual.qhc"):
                         self.assertIn(f"UltraScan3/bin/{help_file}", names)
                     assistant = "Assistant.app/Contents/MacOS/Assistant" if platform == "macos" else "assistant.exe" if platform == "windows" else "assistant"

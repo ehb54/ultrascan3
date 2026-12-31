@@ -1,82 +1,95 @@
-==========================================
-Registration / License Update Panel
-==========================================
+UltraScan registration
+======================
 
-.. toctree:: 
-  :maxdepth: 3
+Choose **Help → Manage Registration** to check when your registration expires,
+renew it or activate another computer. Older versions list this command under
+**Utilities → License Manager**. UltraScan prompts you at startup if it cannot
+find a valid registration. If your registration is active, choose **Close**.
+Under **License Status**, check your platform, expiration date and UltraScan III version.
+**Update / Renew** appears when 30 days or fewer remain and after expiration.
 
-.. contents:: Index
-  :local: 
+Choose **Help → User Manual** or press **F1** for the installed manual.
+**Help → Registration Guide** opens this page without an internet connection.
+In the registration window, choose **Help → Registration guide**.
 
-The registration control panel allows Ultrascan-III registration or update of a license. The contact fields should be filled out completely and then the Update / Renew button clicked. 
-If you are registering for the first time, you will be sent an e-mail with instructions for completing the registration process. If you are simply updating information, the process is complete after Update / Renew. 
+.. image:: _static/images/registration-active.png
+   :align: center
+   :alt: Registration active with an expiration date and Update Profile, Offline, Help and Close buttons.
 
+Register or renew online
+------------------------
 
-.. image:: _static/images/register.png
-    :align: center
+.. image:: _static/images/registration-start.png
+   :align: center
+   :alt: Enter your contact details and select your operating systems and license type.
 
-Process:
-==========
+1. Enter your email address, first name, last name, institution, city and
+   country. Select all the operating systems you use. UltraScan selects the
+   current platform initially. New registrations default to **Academic**.
+   Choose **Commercial** if applicable. Choose **Register** or **Update / Renew**
+   and leave UltraScan open.
+2. Open the email link on any device within ten minutes. Check that you started
+   the request on the operating system shown. Choose **Confirm registration**
+   or **Confirm renewal**.
+3. Return to UltraScan. Registration finishes automatically. Check the expiration
+   date under **Help → Manage Registration**.
 
-Each user must register their Ultrascan-III installation. If you have multiple computers, your registration must be repeated on each device and each account sued, but the associated license is automatically transferred, as long as the same e-mail address is used. Registration is invoked automatically the first time UltraScan is started, or when the current registration is expired. If UltraScan has not previously been registered, a dialog pops up. The registration program will auto-detect your hardware platform and operating system. Click on "Register":
+If the email does not arrive, check your spam folder. Choose **Back** to
+correct the address. After one minute, choose **Resend Email** to request a
+new link without retyping your details. Use the newest email within ten
+minutes. If the link expires, review your details and choose **Resend Email**.
+If the desktop cannot connect, use the file method below.
 
-.. image:: _static/images/register0.png
-    :align: center
+Register an offline computer
+----------------------------
 
-After clicking on "Register", the registration dialog opens up:
+.. image:: _static/images/registration-offline.png
+   :align: center
+   :alt: Offline registration with a website link and registration text box.
 
-.. image:: _static/images/register1.png
-    :align: center
+1. Choose **Offline**. Click the registration link to open it here, or choose
+   **Copy** to use the address on a connected computer.
+   Verify your email and choose **Download file**.
+2. Transfer **UltraScan.license** to the offline computer. Drop it on the
+   registration window or choose **Offline → Import**. If you copied the
+   registration instead, paste it into **Registration text** or click **Paste**.
+   Choose **Review** to check the registration before saving.
+3. Check the expiration date and choose **Finish Registration**. Repeat for each
+   offline computer when you renew.
 
-Fill in your contact information and click on "Register" to submit your registration (red arrow).
+.. image:: _static/images/registration-finish.png
+   :align: center
+   :alt: Check the expiration date and choose Finish Registration.
 
-.. note:: 
-  Your computer must be connected to the network for the registration to succeed!
+Recovery and profile changes
+----------------------------
 
-  UltraScan reaches the registration server, ultrascan.aucsolutions.com, over HTTPS (port 443).
-  Before anything is sent or saved, it checks that the server answers. If it does not, a
-  "Connection Error" message gives the reason, and you can try again. If the network otherwise
-  works, a firewall or proxy may be blocking outgoing HTTPS to ultrascan.aucsolutions.com;
-  your network administrator must allow it, at least temporarily, to obtain or renew the
-  license.
+If you lose your registration file, verify your email again and download
+another copy. Downloading a copy keeps the same expiration date. A rejected
+file leaves your working registration intact. Choose **Back** to discard a
+pending import or **Restart** to stop waiting for browser approval.
 
-A 1 year license for the free use of UltraScan will be generated remotely. An email will be sent to the registered email address with an activation link, which must be confirmed:
+Choose **Update Profile** while your registration is active or visit the
+registration website and choose **Update profile**. Verify your email if
+prompted. Saving changes keeps the same expiration date and requires no
+device approval. Contact
+https://ultrascan.aucsolutions.com/support.php to change your verified email
+address. Choose **Help → Copy support details** in the registration window
+when contacting support. Keep registration files, verification links and
+approval codes private.
 
-.. image:: _static/images/register2.png
-    :align: center
+Legacy registration form
+------------------------
 
-After confirming your UltraScan registration by clicking on the link in the email that was sent, the last step is to click on "Finish Registration" (red arrow) to confirm receipt of the license. If the registration was successful, you can finish the registration process by clicking on "Finish Registration" (red arrow): 
+Some installations still use the original registration service. If you see a
+contact form, enter your name, email, institution, city, state and license
+type. Select **NON-US** if applicable. Choose **Register**, follow the
+confirmation link in your email, then return to the form and choose
+**Finish Registration**. Use **Update / Renew** to update an existing
+registration. A changed email address requires verification. If the
+confirmation email does not arrive, choose **Finish Registration** and accept
+the offer to send another.
 
-.. image:: _static/images/register3.png
-    :align: center
-
-.. note:: 
-  Again, your computer must be connected to the network for this step of the registration to succeed. 
-
-A 1 year license for the free use of UltraScan is now associated with the user's e-mail address, and a dialog should indicate the success of this step: 
-
-.. image:: _static/images/register4.png
-    :align: center
-
-The leftmost button now should read "Update/Renew": The license will expire after one year and can be renewed by simply clicking on the **Update/Renew** button: 
-
-.. image:: _static/images/register5.png
-    :align: center
-
-License Functions:
-====================
-
-This panel is self-explanatory. For completeness, the GUI options are detailed below. Be sure to fill out all text boxes. 
-
- * **Name (first, last):** - Fill in your first and last name. 
- * **E-mail address:** - Give your best contact e-mail address. 
- * **Institution:** - Fill in the institution or company at which you will be using Ultrascan-III. 
- * **Address:** - Fill in address number and street. 
- * **City:** - Give your city name. 
- * **State:** - Select your state. 
- * **Zip:** - Fill in the postal zip code. 
- * **Phone Number:** - Give your best contact telephone number. 
- * **License:** - Enter the license type you desire:** academic or commercial. 
- * **Update / Renew** - When all the above fields are complete, click this button to complete the registration or update. 
- * **Help** - See this documentation. 
- * **Close** - Exit the registration dialog. 
+The legacy form needs an HTTPS connection to ultrascan.aucsolutions.com.
+If the connection fails, check your network or proxy settings and retry.
+Your existing registration stays in place.

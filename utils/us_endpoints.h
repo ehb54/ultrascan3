@@ -19,6 +19,10 @@ class US_UTIL_EXTERN US_Endpoints
       static QString registrationOrigin();
       //! Issuer that a signed registration must name
       static QString registrationIssuer();
+      //! Page where a person registers, approves a device or edits a profile
+      static QString registrationPage();
+      //! Registration service for one operation: device, token or current
+      static QString registrationService( const QString& operation );
       //! Receives a new registration from the license window
       static QString registrationRequest();
       //! Receives an update or renewal from the license window
@@ -33,6 +37,8 @@ class US_UTIL_EXTERN US_Endpoints
       static QString homePage();
       //! Upgrade page opened from the Help menu
       static QString downloadPage();
+      //! Copyright and license page opened from the Help menu
+      static QString licensePage();
       //! List of contributors linked from the splash screen
       static QString contributorsPage();
       //! Website address shown in the About window

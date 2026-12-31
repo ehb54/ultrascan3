@@ -5,6 +5,7 @@
 #include <QMessageBox>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QPushButton>
 #include <QTextStream>
 #include <QVariant>
 
@@ -109,4 +110,44 @@ bool US_Notify::confirm( QWidget* parent, const QString& title, const QString& t
    }
    return QMessageBox::warning( parent, title, text, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel ) ==
           QMessageBox::Yes;
+}
+
+void US_Notify::offerActions( QWidget*                      parent,
+                              const QString&                title,
+                              const QString&                text,
+                              std::initializer_list<Action> actions,
+                              const Action&                 dismiss,
+                              Qt::WindowModality            modality,
+                              const QString&                details )
+{
+   if ( notifierForTests() || noOneToAsk() )
+   {
+      information( parent, title, text );
+      return;
+   }
+   auto* box = new QMessageBox( QMessageBox::Information, title, text, QMessageBox::NoButton, parent );
+   box->setAttribute( Qt::WA_DeleteOnClose );
+   box->setTextFormat( Qt::PlainText );
+   box->setWindowModality( modality );
+   if ( !details.isEmpty() )
+   {
+      box->setDetailedText( details );
+   }
+   auto add = [box]( const Action& action, QMessageBox::ButtonRole role )
+   {
+      auto* button = box->addButton( action.caption, role );
+      if ( action.run )
+      {
+         QObject::connect( button, &QPushButton::clicked, box, action.run );
+      }
+      return button;
+   };
+   for ( const auto& action : actions )
+   {
+      add( action, QMessageBox::ActionRole );
+   }
+   auto* close = add( dismiss, QMessageBox::RejectRole );
+   box->setDefaultButton( close );
+   box->setEscapeButton( close );
+   box->show();
 }

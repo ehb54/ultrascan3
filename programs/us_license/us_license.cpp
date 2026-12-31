@@ -1,6 +1,7 @@
 //! \file programs/us_license/us_license.cpp
 //! \anchor licenseMain
 #include "us_license.h"
+#include "us_registration.h"
 
 /*! \brief Main program for us_license.  Loads translators and starts
     the class us_license
@@ -24,7 +25,13 @@ int main( int argc, char* argv[] )
   translator3.load( QString( "us_utils_" ) + locale );
   application.installTranslator( &translator3 );
 
-  US_License w;
+  if ( !US_Registration::enabled() )
+  {
+     US_License legacy;
+     legacy.show();
+     return application.exec();
+  }
+  US_RegistrationDialog w;
   w.show();
   return application.exec();
 }
