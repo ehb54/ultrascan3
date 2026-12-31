@@ -5080,28 +5080,28 @@ bool US_XpnDataViewer::tryExportAuto( bool& tmstampOK, QString& profileError )
    {
       return false;
    }
-   const auto result =
-      us_xpn_export_optics( optics,
-                            [&]( int osx )
-                            {
-                               if ( !profileError.isEmpty() )
-                               {
-                                  return US_XpnExportResult{};
-                               }
-                               if ( noptsy > 1 )
-                               {
-                                  cb_optsys->setCurrentIndex( osx );
-                               }
-                               auto output = allData;
-                               if ( !history.profile.apply( output, profileError ) )
-                               {
-                                  return US_XpnExportResult{ 0, { profileError } };
-                               }
-                               const int files = xpn_data->export_auc_auto( output, tmstampOK );
-                               const QStringList errors = xpn_data->export_errors();
-                               const int written = noptsy > 1 ? us_xpn_auc_files( output.count(), errors.count() ) : files;
-                               return US_XpnExportResult{ written, errors };
-                            } );
+   const auto         result  = us_xpn_export_optics( optics,
+                                             [&]( int osx )
+                                             {
+                                                if ( !profileError.isEmpty() )
+                                                {
+                                                   return US_XpnExportResult{};
+                                                }
+                                                if ( noptsy > 1 )
+                                                {
+                                                   cb_optsys->setCurrentIndex( osx );
+                                                }
+                                                auto output = allData;
+                                                if ( !history.profile.apply( output, profileError ) )
+                                                {
+                                                   return US_XpnExportResult{ 0, { profileError } };
+                                                }
+                                                const int         files  = xpn_data->export_auc_auto( output, tmstampOK );
+                                                const QStringList errors = xpn_data->export_errors();
+                                                const int         written =
+                                                   noptsy > 1 ? us_xpn_auc_files( output.count(), errors.count() ) : files;
+                                                return US_XpnExportResult{ written, errors };
+                                             } );
    const int nfiles = result.files;
    const QStringList& experrs = result.errors;
 
@@ -5229,28 +5229,28 @@ DbgLv(1) << "ExpAuc: new_runID" << new_runID;
    for ( int osx = 0; osx < cb_optsys->count(); ++osx )
       if ( osx != currsx ) optics << osx;
 
-   const auto result =
-      us_xpn_export_optics( optics,
-                            [&]( int osx )
-                            {
-                               if ( !profileError.isEmpty() )
-                               {
-                                  return US_XpnExportResult{};
-                               }
-                               if ( osx != currsx )
-                               {
-                                  cb_optsys->setCurrentIndex( osx );
-                               }
-                               auto output = allData;
-                               if ( !history.profile.apply( output, profileError ) )
-                               {
-                                  return US_XpnExportResult{ 0, { profileError } };
-                               }
-                               const int files = xpn_data->export_auc( output );
-                               const QStringList errors = xpn_data->export_errors();
-                               const int written = osx != currsx ? us_xpn_auc_files( output.count(), errors.count() ) : files;
-                               return US_XpnExportResult{ written, errors };
-                            } );
+   const auto result = us_xpn_export_optics( optics,
+                                             [&]( int osx )
+                                             {
+                                                if ( !profileError.isEmpty() )
+                                                {
+                                                   return US_XpnExportResult{};
+                                                }
+                                                if ( osx != currsx )
+                                                {
+                                                   cb_optsys->setCurrentIndex( osx );
+                                                }
+                                                auto output = allData;
+                                                if ( !history.profile.apply( output, profileError ) )
+                                                {
+                                                   return US_XpnExportResult{ 0, { profileError } };
+                                                }
+                                                const int         files  = xpn_data->export_auc( output );
+                                                const QStringList errors = xpn_data->export_errors();
+                                                const int         written =
+                                                   osx != currsx ? us_xpn_auc_files( output.count(), errors.count() ) : files;
+                                                return US_XpnExportResult{ written, errors };
+                                             } );
    if ( cb_optsys->count() > 1 ) cb_optsys->setCurrentIndex( currsx );
 
    const int nfiles = result.files;
