@@ -35,9 +35,10 @@ Register or renew online
    date under **Help → Manage Registration**.
 
 If the email does not arrive, check your spam folder. Choose **Back** to
-correct the address. Wait at least one minute before requesting another link.
-If the link expires, start again in UltraScan. If the desktop cannot connect,
-use the file method below.
+correct the address. After one minute, choose **Resend Email** to request a
+new link without retyping your details. Use the newest email within ten
+minutes. If the link expires, review your details and choose **Resend Email**.
+If the desktop cannot connect, use the file method below.
 
 Register an offline computer
 ----------------------------

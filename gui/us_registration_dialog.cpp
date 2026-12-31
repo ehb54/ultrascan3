@@ -110,6 +110,14 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
       }
       return b;
    };
+   resend      = button( description, tr( "Resend Email" ) );
+   resendDelay = new QTimer( this );
+   resendDelay->setObjectName( "resendDelay" );
+   resendDelay->setSingleShot( true );
+   resendDelay->setTimerType( Qt::PreciseTimer );
+   resendDelay->setInterval( 60000 );
+   connect( resendDelay, &QTimer::timeout, this, [this] { resend->setEnabled( timer.isActive() ); } );
+   connect( resend, &QPushButton::clicked, this, &US_RegistrationDialog::online );
    status->setTextInteractionFlags( Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse );
    emailPanel = new QWidget;
    auto form  = new QFormLayout( emailPanel );
@@ -393,6 +401,7 @@ US_RegistrationDialog::US_RegistrationDialog( bool startup, QWidget* parent ) : 
             {
                ++attempt;
                timer.stop();
+               resendDelay->stop();
             } );
    reset();
 }
@@ -413,6 +422,7 @@ void US_RegistrationDialog::reset()
 {
    ++attempt;
    timer.stop();
+   resendDelay->stop();
    device.clear();
    registrationText->clear();
    pending.clear();
@@ -456,6 +466,8 @@ void US_RegistrationDialog::setPage( Page next, const QString& action, const QSt
    }
    licenseStatus->setVisible( next == Page::Home || next == Page::Active );
    emailPanel->setVisible( next == Page::Home );
+   resend->setVisible( next == Page::Waiting && !device.isEmpty() );
+   resend->setEnabled( false );
    offline->setVisible( next == Page::Offline );
    logo->setVisible( next != Page::Offline );
    heading->setVisible( !title.isEmpty() );
@@ -646,6 +658,15 @@ void US_RegistrationDialog::online()
    }
    data += "&os=" + localPlatform();
    data += renewing ? "&intent=renew" : "&intent=register";
+   if ( page == Page::Waiting )
+   {
+      // Keep the existing request until the server accepts the replacement.
+      timer.stop();
+      resend->setEnabled( false );
+      showStatus( tr( "Resending email" ) );
+      request( "device", data );
+      return;
+   }
    reset();
    showStatus( tr( "Sending confirmation email" ) );
    setPage( Page::Waiting, tr( "Back" ), tr( "Requesting registration" ), tr( "Keep UltraScan open." ) );
@@ -665,6 +686,14 @@ void US_RegistrationDialog::codeExpired()
 {
    reset();
    showStatus( tr( "Link expired. Request a new email." ) );
+   if ( page == Page::Home )
+   {
+      setPage( Page::Home,
+               tr( "Resend Email" ),
+               tr( "Check your details" ),
+               tr( "Choose Resend Email to get a new confirmation link." ) );
+      fit();
+   }
 }
 void US_RegistrationDialog::poll()
 {
@@ -673,6 +702,7 @@ void US_RegistrationDialog::poll()
       codeExpired();
       return;
    }
+   resend->setEnabled( false );
    request( "token", "client_id=ultrascan3-desktop&grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=" + device );
 }
 
@@ -708,6 +738,21 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                }
                const auto bytes      = reply->read( 8193 );
                const int  statusCode = reply->attribute( QNetworkRequest::HttpStatusCodeAttribute ).toInt();
+               const bool resending  = operation == "device" && !device.isEmpty();
+               if ( resending && statusCode != 200 )
+               {
+                  if ( elapsed.elapsed() >= 600000 )
+                  {
+                     codeExpired();
+                     return;
+                  }
+                  showStatus( tr( "Could not resend email" ) );
+                  guidance->setText( tr( "The original request is still active. Check your inbox or try again in one minute." ) );
+                  resendDelay->start();
+                  timer.start( interval * 1000 );
+                  fit();
+                  return;
+               }
                if ( statusCode == 0 )
                {
                   // No HTTP answer. Only the timer aborts a current request.
@@ -751,12 +796,13 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                   }
                   interval = 5;
                   elapsed.start();
-                  showStatus( tr( "Waiting for email confirmation" ) );
+                  resendDelay->start();
+                  showStatus( resending ? tr( "Email resent" ) : tr( "Waiting for email confirmation" ) );
                   setPage( Page::Waiting,
                            tr( "Back" ),
                            tr( "Check your email" ),
-                           tr( "Open the link sent to %1 within 10 minutes and confirm on any device. "
-                               "Leave UltraScan open. Registration will finish automatically." )
+                           tr( "Confirm the newest link sent to %1 within 10 minutes. "
+                               "Keep UltraScan open. You can resend after one minute." )
                               .arg( email->text().trimmed() ) );
                   fit();
                }
@@ -788,6 +834,7 @@ void US_RegistrationDialog::request( const QString& operation, const QByteArray&
                   return;
                }
                timer.start( interval * 1000 );
+               resend->setEnabled( !resendDelay->isActive() );
             } );
 }
 

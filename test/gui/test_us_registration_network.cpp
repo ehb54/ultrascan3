@@ -194,7 +194,7 @@ QPushButton* button( QWidget* widget, const QString& name )
 {
    for ( auto b : widget->findChildren<QPushButton*>() )
    {
-      if ( b->text() == name )
+      if ( b->text() == name && !b->isHidden() )
       {
          return b;
       }
@@ -359,10 +359,47 @@ class TestRegistrationNetwork : public QObject
          fillProfile( dialog );
          button( &dialog, "Register" )->click();
          QTRY_VERIFY_WITH_TIMEOUT( shown( &dialog ).contains( "Link expired" ), 15000 );
-         QVERIFY( email->isVisible() && button( &dialog, "Register" ) );
+         QVERIFY( email->isVisible() && button( &dialog, "Resend Email" ) );
          const auto text = shown( &dialog );
          QVERIFY2( text.contains( "Link expired" ) && !text.contains( "Could not connect" ), qPrintable( text ) );
          QTRY_VERIFY( fits( &dialog ) );
+      }
+
+      void resendPreservesDetailsAndRestartsCooldown()
+      {
+         website->answers[device] = { 200, issued };
+         website->answers[token]  = { 400, R"({"error":"authorization_pending"})" };
+         US_RegistrationDialog dialog( true );
+         dialog.show();
+         fillProfile( dialog );
+         button( &dialog, "Register" )->click();
+         QTRY_VERIFY( button( &dialog, "Resend Email" ) );
+         const auto first  = website->last( device );
+         auto       resend = button( &dialog, "Resend Email" );
+         auto       delay  = dialog.findChild<QTimer*>( "resendDelay" );
+         QVERIFY( delay && delay->isActive() && delay->interval() == 60000 );
+         QVERIFY( !resend->isEnabled() );
+         resend->click();
+         QCOMPARE( website->count( device ), 1 );
+         delay->start( 1 );
+         QTRY_VERIFY( resend->isEnabled() );
+         delay->setInterval( 60000 );
+         resend->click();
+         resend->click();
+         QTRY_VERIFY( shown( &dialog ).contains( "Email resent" ) );
+         QCOMPARE( website->count( device ), 2 );
+         QCOMPARE( website->last( device ), first );
+         QVERIFY( !resend->isEnabled() && delay->isActive() );
+         QTRY_VERIFY( fits( &dialog ) );
+         website->answers[device] = { 429, R"({"error":"rate_limited"})" };
+         delay->start( 1 );
+         QTRY_VERIFY( resend->isEnabled() );
+         delay->setInterval( 60000 );
+         resend->click();
+         QTRY_VERIFY( shown( &dialog ).contains( "original request is still active" ) );
+         QTRY_VERIFY_WITH_TIMEOUT( website->count( token ) > 0, 15000 );
+         button( &dialog, "Back" )->click();
+         QVERIFY( !delay->isActive() && !resend->isVisible() );
       }
 
       void desktopSendsEmailAndPollsWithoutBrowser()

@@ -22,6 +22,8 @@ class US_GUI_EXTERN US_RegistrationDialog : public US_WidgetsDialog
       QPushButton* secondary;
       QString      dismissText;
       QPushButton* help;
+      QPushButton* resend;
+      QTimer*      resendDelay;
       QWidget*     introPanel;
       QLabel*      licenseHeading;
       QWidget*     licenseStatus;
