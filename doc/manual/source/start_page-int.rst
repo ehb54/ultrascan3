@@ -52,6 +52,9 @@ Step 3: Define the constraints
 .. note::
   For interacting models, only for reactant analyte parameters can be floated.  
 
+.. note::
+  **Global fits of several datasets:** enter concentrations in OD at the average of the datasets' total concentrations. DMGA simulates each dataset at its own total concentration, keeping the proportions of the components, and writes one superglobal model at the average and one model for each dataset. Values taken from a single dataset are wrong when the datasets' loading concentrations differ, so average them first.
+
 #. Select three Parameters that will be floated by check the **Float?** checkbox next to each parameter. 
 #. Enter the Low and High limits for each selected parameter. 
 #. Review the constraints carefully and once satisfied, click **Accept** and **Save Constraints** in the DMGA main window and edit the name of the constraints model and save.  
