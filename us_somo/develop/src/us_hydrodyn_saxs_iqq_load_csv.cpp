@@ -62,6 +62,7 @@ US_Hydrodyn_Saxs_Iqq_Load_Csv::US_Hydrodyn_Saxs_Iqq_Load_Csv(
    this->extrapolate_c0       = extrapolate_c0;
    this->expert_mode          = expert_mode;
    this->us_hydrodyn          = us_hydrodyn;
+   this->row_scaling          = 0;
 
    USglobal = new US_Config();
    setPalette( PALET_FRAME );
@@ -234,15 +235,22 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::setupGUI()
       pb_select_target->setPalette( PALET_PUSHB );
       connect(pb_select_target, SIGNAL(clicked()), SLOT(select_target()));
 
-      lbl_nnls_target = new QLabel(*nnls_target, this);
-      lbl_nnls_target->setAlignment(Qt::AlignCenter|Qt::AlignVCenter);
-      lbl_nnls_target->setMinimumHeight(minHeight2);
-      lbl_nnls_target->setPalette( PALET_LABEL );
-      AUTFBACK( lbl_nnls_target );
-      lbl_nnls_target->setFont(QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize+1, QFont::Bold));
+      // a read-only line edit, not a label: a long name (e.g. with its path) does not widen the window; the tooltip has it whole
+      le_nnls_target = new QLineEdit( this );    le_nnls_target->setObjectName( "nnls_target Line Edit" );
+      le_nnls_target->setFrame( false );
+      le_nnls_target->setReadOnly( true );
+      le_nnls_target->setFocusPolicy( Qt::ClickFocus );
+      le_nnls_target->setAlignment(Qt::AlignCenter|Qt::AlignVCenter);
+      le_nnls_target->setMinimumWidth(100);
+      le_nnls_target->setMinimumHeight(minHeight2);
+      le_nnls_target->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Preferred );
+      le_nnls_target->setPalette( PALET_LABEL );
+      AUTFBACK( le_nnls_target );
+      le_nnls_target->setFont(QFont( USglobal->config_list.fontFamily, USglobal->config_list.fontSize+1, QFont::Bold));
+      connect( le_nnls_target, &QLineEdit::textChanged, le_nnls_target, &QWidget::setToolTip );
       if ( !nnls_target->isEmpty() )
       {
-         lbl_nnls_target->setText(us_tr("Target model: ") + *nnls_target);
+         le_nnls_target->setText(us_tr("Target model: ") + *nnls_target);
       }
    }
 
@@ -346,7 +354,7 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::setupGUI()
       QHBoxLayout * hbl_nnls = new QHBoxLayout; hbl_nnls->setContentsMargins( 0, 0, 0, 0 ); hbl_nnls->setSpacing( 0 );
       hbl_nnls->addLayout(hbl_nnls_best_fit);
       hbl_nnls->addWidget(pb_select_target);
-      hbl_nnls->addWidget(lbl_nnls_target);
+      hbl_nnls->addWidget(le_nnls_target);
       background->addLayout(hbl_nnls);
    }
    background->addLayout(hbl_bottom);
@@ -619,7 +627,7 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::set_run_nnls()
       if ( !*run_nnls && !*run_best_fit && !*run_ift )
       {
          *nnls_target = "";
-         lbl_nnls_target->setText("");
+         le_nnls_target->setText("");
       }
    }         
    update_enables();
@@ -657,7 +665,7 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::set_run_ift()
       if ( !*run_nnls && !*run_best_fit && !*run_ift )
       {
          // *nnls_target = "";
-         // lbl_nnls_target->setText("");
+         // le_nnls_target->setText("");
       }
    }         
    update_enables();
@@ -679,7 +687,7 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::set_run_best_fit()
       if ( !*run_nnls && !*run_best_fit && !*run_ift )
       {
          *nnls_target = "";
-         lbl_nnls_target->setText("");
+         le_nnls_target->setText("");
       }
    }
    update_enables();
@@ -729,7 +737,7 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::select_target()
       } else {
          *nnls_target = (*qsl_names)[0];
       }
-      lbl_nnls_target->setText(us_tr("Target model: ") + *nnls_target);
+      le_nnls_target->setText(us_tr("Target model: ") + *nnls_target);
    }
 }   
 
@@ -853,6 +861,7 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::save_as_dat()
       // go through the qsl, find selected...
       
       // find data and possible errors and create a .dat file of I(q) & I(q) sd
+      QString scaling; // how the curve was scaled, if it was
 
       // find max length & build a 2d array of values
       unsigned int max_len = 0;
@@ -880,6 +889,10 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::save_as_dat()
                }
                // cout << QString("line %1 qsl_tmp.count() %2 size %3\n").arg(qsl_tmp[0]).arg(qsl_tmp.count()).arg(array_to_save.size());
                array2d_to_save.push_back(array_to_save);
+               if ( row_scaling && row_scaling->count( *it ) )
+               {
+                  scaling += (*row_scaling)[ *it ];
+               }
                if ( save_qIq && qsl_tmp[0] == sel_name )
                {
                   unsigned int pos = array2d_to_save.size() - 1;
@@ -915,7 +928,7 @@ void US_Hydrodyn_Saxs_Iqq_Load_Csv::save_as_dat()
             }
             tab = "\t";
          }
-         fprintf(of, "\n");
+         fprintf(of, "%s\n", i ? "" : scaling.toLatin1().data() );
       }
       fclose(of);
       QMessageBox::information( this, "UltraScan",
