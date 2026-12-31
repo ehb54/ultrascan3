@@ -1,7 +1,8 @@
 //! \file us_win_data.cpp
 
-#include <QString>
+#include "us_endpoints.h"
 #include <QObject>
+#include <QString>
 #include <us_win_data.h>
 /*! This namespace is used to configure data using C mechanisms instead
     of a large C++ constructor.  It is a convenience namespace used only
@@ -384,8 +385,8 @@ Process p[] = {
 //! An array of help_data
 help_data h[] = { { HELP, PAGE, QObject::tr( "Help..." ), "manual/index.html" },
                   { HELP_REG, PAGE, QObject::tr( "Registration Information..." ), "register.html" },
-                  { HELP_HOME, URL, QObject::tr( "UltraScan Home Page..." ), "http://www.ultrascan3.aucsolutions.com/" },
-                  { HELP_UPGRADE, URL, QObject::tr( "Upgrade Page..." ), "http://www.ultrascan3.aucsolutions.com/download.php" },
+                  { HELP_HOME, URL, QObject::tr( "UltraScan Home Page..." ), US_Endpoints::homePage() },
+                  { HELP_UPGRADE, URL, QObject::tr( "Upgrade Page..." ), US_Endpoints::downloadPage() },
                   { HELP_LICENSE, PAGE, QObject::tr( "License Information..." ), "register.html" },
                   { HELP_ABOUT, METHOD, QObject::tr( "About Ultrascan..." ), "" },
                   { HELP_CREDITS, METHOD, QObject::tr( "UltraScan Credits..." ), "" },

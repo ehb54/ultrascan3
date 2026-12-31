@@ -46,6 +46,18 @@ set_source_files_properties(
     PROPERTIES COMPILE_DEFINITIONS US3_HAS_DEBUG_TEXT_DEFAULTS_H
 )
 
+# Compile in the web addresses of the services the programs contact.
+include(Endpoints)
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/us_endpoints_config.h.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/us_endpoints_config.h"
+    @ONLY
+)
+set_source_files_properties(
+    "${CMAKE_CURRENT_SOURCE_DIR}/us_endpoints.cpp"
+    PROPERTIES COMPILE_DEFINITIONS US3_HAS_ENDPOINTS_CONFIG_H
+)
+
 # Create the utils library
 add_library(us_utils ${UTILS_SOURCES} ${UTILS_HEADERS})
 

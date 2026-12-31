@@ -1,3 +1,23 @@
+set(US_DIR ${CMAKE_SOURCE_DIR}/programs/us)
+
+us3_add_gui_test(test_us_launcher_addresses
+    SOURCES
+        test_us_launcher_addresses.cpp
+        ${US_DIR}/us.cpp
+        ${US_DIR}/us.h
+        ${US_DIR}/us_win_data.cpp
+        ${US_DIR}/us_win_data.h
+    LIBRARIES
+        UltraScan3::Gui_Static
+    INCLUDE_DIRECTORIES
+        ${US_DIR}
+        ${CMAKE_BINARY_DIR}
+    LABELS
+        programs;us
+)
+target_compile_definitions(test_us_launcher_addresses PRIVATE US_WIN_NO_MAIN)
+add_dependencies(test_us_launcher_addresses us_version_headers)
+
 # The launcher starts bin/<program> next to itself, so the test and a stand-in
 # program get a folder of their own.
 set(us_win_test_dir "${CMAKE_CURRENT_BINARY_DIR}/launcher/$<CONFIG>")
