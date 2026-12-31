@@ -49,6 +49,9 @@ class US_EXTERN US_Hydrodyn_Saxs_Iqq_Load_Csv : public QDialog
                                 );
       ~US_Hydrodyn_Saxs_Iqq_Load_Csv();
 
+      // how the plotted curves were scaled, by their row in qsl: Save .DAT writes it at the end of the first line
+      map < QString, QString > *row_scaling;
+
    private:
 
       QLabel *lbl_info;
@@ -72,7 +75,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Iqq_Load_Csv : public QDialog
       QCheckBox   *cb_use_SDs_for_fitting;
       QCheckBox   *cb_clear_plot_first;
       QCheckBox   *cb_extrapolate_c0;
-      QLabel      *lbl_nnls_target;
+      QLineEdit   *le_nnls_target;
 
       QPushButton *pb_select_all;
       QPushButton *pb_select_target;
