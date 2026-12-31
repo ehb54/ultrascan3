@@ -753,6 +753,13 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
       {
          E0 = 0.01 * G0;
       }
+      // the starting power laws' amplitude is set at the first point above q = 0: at q = 0 it would be 0 / 0
+      int ip = i0;
+      while ( ip < i1 && !( q[ ip ] > 0e0 ) )
+      {
+         ip++;
+      }
+      double qp = q[ ip ];
 
       vector < vector < double > > starts;
       if ( best.size() )
@@ -768,9 +775,9 @@ bool US_Hydrodyn_Saxs_Buffer_Upturn::fit_one( const QString & file, fit_result &
             double Ra0 = Ras[ a ];
             double Pa0 = Pas[ b ];
             double ex  = min( 50e0, q0 * q0 * Ra0 * Ra0 / 3e0 );
-            double x   = erf( q0 * Ra0 / sqrt( 6e0 ) );
-            x = x * x * x / q0;
-            double pw  = exp( -q0 * q0 * Rg0 * Rg0 / 3e0 ) * pow( x, Pa0 );
+            double x   = erf( qp * Ra0 / sqrt( 6e0 ) );
+            x = x * x * x / qp;
+            double pw  = exp( -qp * qp * Rg0 * Rg0 / 3e0 ) * pow( x, Pa0 );
             vector < double > p( UPT_NPAR );
             p[ 0 ] = log( G0 );
             p[ 1 ] = log( Rg0 );
