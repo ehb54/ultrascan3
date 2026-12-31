@@ -5,7 +5,7 @@
 //!                    --investigator-guid SERVICE_GUID --work-dir DIR  < request.json
 //!   us_gmp_sign version  (same database options)  < {"autoflow_id": N}
 //!   us_gmp_sign reassign (same database options)  < request.json
-//!   us_gmp_sign --version
+//!   us_gmp_sign --version  (includes the report formats it signs)
 //!   us_gmp_sign --self-test
 //!
 //! version prints the run's report aggregate version and who may take each
@@ -26,8 +26,11 @@
 #include "us_gmp_clock.h"
 #include "us_gmp_db_signing_store.h"
 #include "us_gmp_esign_status.h"
+#include "us_gmp_pdf_composer.h"
 #include "us_gmp_renderer.h"
 #include "us_gmp_report_archive.h"
+#include "us_gmp_report_format.h"
+#include "us_gmp_report_printer.h"
 #include "us_gmp_sign_request.h"
 #include "us_gmp_sign_result.h"
 #include "us_gmp_signing_operation.h"
@@ -123,6 +126,8 @@ int version()
    o.insert( "version", US_Version );
    o.insert( "api", kApi );
    o.insert( "schema", kSchema );
+   // The report formats it signs, so a caller can check before offering one.
+   o.insert( "formats", QJsonArray::fromStringList( US_GmpReportFormat::supported() ) );
    std::printf( "%s\n", QJsonDocument( o ).toJson( QJsonDocument::Compact ).constData() );
    return 0;
 }
@@ -274,7 +279,34 @@ int selfTest( const QString& root )
       return 1;
    }
    const int pages = US_GmpRenderer::pageCount( pdf );
-   std::printf( "self-test passed: %d bundle files, %d page%s\n", files, pages, pages == 1 ? "" : "s" );
+
+   // A two-page base PDF report with its signature pages appended.
+   QString composedText;
+   if ( US_GmpPdfComposer::available() )
+   {
+      const QString base     = QDir( work.path() ).filePath( "base.pdf" );
+      const QString sigPages = QDir( work.path() ).filePath( "signature-pages.pdf" );
+      const QString composed = QDir( work.path() ).filePath( "composed.pdf" );
+      if ( !US_GmpReportPrinter::print( "<h1>Self-test</h1><p>Page one</p><p style=\"page-break-before: always\">Page two</p>",
+                                        base, "Self-test", error ) ||
+           !US_GmpRenderer::writeSignaturePages( sheet, signed_, roles, "Self-test", sigPages, error ) ||
+           !US_GmpPdfComposer::compose( base, sigPages, composed, error ) ||
+           !US_GmpPdfComposer::pagesMatch( base, 0, composed, 0, 2, error ) )
+      {
+         err() << "self-test failed: base PDF report: " << error << Qt::endl;
+         return 1;
+      }
+      const int basePages = US_GmpPdfComposer::pageCount( base, error );
+      const int total     = US_GmpPdfComposer::pageCount( composed, error );
+      if ( basePages != 2 || total != basePages + US_GmpPdfComposer::pageCount( sigPages, error ) )
+      {
+         err() << "self-test failed: base PDF report: " << basePages << " base pages, " << total << " composed" << Qt::endl;
+         return 1;
+      }
+      composedText = QString( "; base PDF report %1 pages, %2 composed" ).arg( basePages ).arg( total );
+   }
+   std::printf( "self-test passed: %d bundle files, %d page%s, formats %s%s\n", files, pages, pages == 1 ? "" : "s",
+                qPrintable( US_GmpReportFormat::supported().join( "," ) ), qPrintable( composedText ) );
    return pages > 0 ? 0 : 1;
 }
 } // namespace

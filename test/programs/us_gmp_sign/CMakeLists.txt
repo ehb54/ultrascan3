@@ -7,7 +7,8 @@ if(TARGET us_gmp_sign)
     set_target_properties(test_us_gmp_sign_cli PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     add_dependencies(test_us_gmp_sign_cli us_gmp_sign)
     target_compile_definitions(test_us_gmp_sign_cli PRIVATE
-            US_GMP_SIGN_EXE="$<TARGET_FILE:us_gmp_sign>")
+            US_GMP_SIGN_EXE="$<TARGET_FILE:us_gmp_sign>"
+            $<$<BOOL:${US3_GMP_QPDF_TARGET}>:US3_EXPECT_BASE_PDF>)
     gtest_discover_tests(test_us_gmp_sign_cli
             PROPERTIES LABELS "programs;gmp-signing" TIMEOUT 120
             DISCOVERY_TIMEOUT 60)

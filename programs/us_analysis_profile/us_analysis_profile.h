@@ -472,6 +472,8 @@ class US_AnalysisProfileGui : public US_Widgets
   //! Optional progress hook for inherit_protocol(): ( done, total, detail ).
   //! Empty by default, so other users of this class are unaffected.
   std::function<void( int, int, const QString& )> progress_cb;
+  //! Called with an input name and detail when the profile's database record is missing; the program that sets it decides what that means
+  std::function<void( const QString&, const QString& )> missing_input_cb;
 
   int                                             scanCount     = 0;
   int                                             scanCount_int = 0;

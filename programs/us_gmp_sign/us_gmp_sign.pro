@@ -39,4 +39,6 @@ macx {
   DEFINES   += MAC OSX
 }
 
+!us3_no_gmp_base_pdf: LIBS += -lqpdf
+
 SOURCES      = us_gmp_sign.cpp

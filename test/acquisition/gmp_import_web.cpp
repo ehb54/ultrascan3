@@ -1,7 +1,8 @@
 // GMP import of a web-monitored run: opens a run the Optima plugin published (autoflow at EDITING with an
 // optima-artifact reference) in the real us_comproject workflow, imports it from the stored artifact and records
-// the same JSON as the acquisition baseline (31, 33, 40, 41). Settings come from US3_BL_* (as the baseline) and
-// US3_IW_* environment variables (see the acceptance README).
+// the same JSON as the acquisition baseline (31, 33, 40, 41). With US3_IW_THROUGH=edit it goes on through the
+// automatic edit and its save, which creates the analysis requests (50, 51). Settings come from US3_BL_* (as the
+// baseline) and US3_IW_* environment variables (see the acceptance README).
 
 #include <cstdlib>
 #include <QtWidgets>
@@ -16,6 +17,7 @@
 #define protected public
 #include "us_com_project_gui.h"
 #include "us_convert_gui.h"
+#include "us_edit.h"
 #include "us_select_item.h"
 #undef private
 #undef protected
@@ -64,8 +66,8 @@ class GmpImportWebTest : public QObject
       US_ConvertGui*     convert = nullptr;
       QJsonObject        limsBefore;
       QJsonObject        before;     // autoflow row before the desktop opens it
-      QMap<QString, QString> postDetails, importDetails;
-      bool               postReached = false, importDone = false, notFetched = false, blocked = false;
+      QMap<QString, QString> postDetails, importDetails, editDetails;
+      bool                   postReached = false, importDone = false, notFetched = false, blocked = false, editDone = false;
       QString            notFetchedText;
 
       // A new connection per capture; a long-lived one goes stale across the workflow's own reconnects
@@ -110,8 +112,11 @@ class GmpImportWebTest : public QObject
          QDir().mkpath( out );
          QVERIFY2( autoflowId > 0, "US3_IW_AUTOFLOW_ID is not set" );
 
-         for ( const auto& t : QList<QPair<QString, QString>>{
-                  { "experiment", "experimentID" }, { "rawData", "rawDataID" }, { "autoflowStatus", "ID" } } )
+         for ( const auto& t : QList<QPair<QString, QString>>{ { "experiment", "experimentID" },
+                                                               { "rawData", "rawDataID" },
+                                                               { "autoflowStatus", "ID" },
+                                                               { "editedData", "editedDataID" },
+                                                               { "autoflowAnalysis", "requestID" } } )
          {
             limsBefore[ t.first ] = maxId( t.first, t.second );
             QVERIFY2( limsBefore[ t.first ].toInteger() >= 0, qPrintable( "LIMS max ID unreadable: " + t.first ) );
@@ -140,6 +145,10 @@ class GmpImportWebTest : public QObject
 
          driver.addRule( "certificate-expiry", "certificate.*expire|expires in", []( QWidget* w, const DialogInfo& ) {
             return ModalDriver::click( w, "OK" ) ? "OK" : "no OK"; } );
+         // Without a route to the instrument only protocol submission is suspended; the import reads the LIMS
+         driver.addRule( "optima-unreachable",
+                         "Optima System Data Server Connection Problem",
+                         []( QWidget* w, const DialogInfo& ) { return ModalDriver::click( w, "OK" ) ? "OK" : "no OK"; } );
          // The run list: choose the published run by its ID, as an operator does
          driver.addRule( "select-run", "Select Optima Run to Follow", [this]( QWidget* w, const DialogInfo& ) {
             if ( !ModalDriver::selectRow( w, QRegularExpression( QString( "^%1 \\|" ).arg( autoflowId ) ) ) )
@@ -229,12 +238,25 @@ class GmpImportWebTest : public QObject
          } );
          driver.addRule( "save-complete", "Save is Complete", []( QWidget* w, const DialogInfo& ) {
             return ModalDriver::click( w, "OK" ) ? QString( "OK" ) : QString( "no OK" ); }, 1 );
-         convert->pb_saveUS3->click();
-         QVERIFY2( QTest::qWaitFor( [&]() { return importDone || driver.failed(); },
-                                    env( "US3_BL_IMPORT_TIMEOUT_S", "900" ).toInt() * 1000 ), "saving_complete_auto not emitted" );
-         CHECK_DRIVER( "import save" );
+         // A combined run is saved one optics type at a time: the next one loads under its own run ID
+         QStringList passes;
+         for ( int pass = 0; pass < 2 && !importDone; pass++ )
+         {
+            passes << convert->runID;
+            convert->pb_saveUS3->click();
+            QVERIFY2( QTest::qWaitFor(
+                         [&]() {
+                            return importDone || driver.failed() ||
+                                   ( convert->runID != passes.last() && convert->pb_saveUS3->isEnabled() );
+                         },
+                         env( "US3_BL_IMPORT_TIMEOUT_S", "900" ).toInt() * 1000 ),
+                      "saving_complete_auto not emitted" );
+            CHECK_DRIVER( "import save" );
+         }
+         QVERIFY2( importDone, "saving_complete_auto not emitted" );
 
          QJsonObject l = runRows();
+         l["passes"]     = QJsonArray::fromStringList( passes );
          l["details"]    = toJson( importDetails );
          l["experiment"] = rows( "experiment", QString( "experimentID > %1" ).arg( limsBefore[ "experiment" ].toVariant().toLongLong() ) );
          l["rawData"]    = rows( "rawData", QString( "rawDataID > %1" ).arg( limsBefore[ "rawData" ].toVariant().toLongLong() ) );
@@ -249,6 +271,90 @@ class GmpImportWebTest : public QObject
                                            { "rawData", l[ "rawData" ].toArray().size() } } );
          QVERIFY2( advanced, qPrintable( "autoflow status after import: " + af[ "status" ].toString() ) );
          QVERIFY2( kept, "the reference in dataPath changed on import" );
+      }
+
+      void t4_editAndRequest()
+      {
+         REQUIRE_NOT_BLOCKED();
+         if ( env( "US3_IW_THROUGH" ) != "edit" )
+         {
+            QSKIP( "US3_IW_THROUGH is not edit" );
+         }
+         const int timeout = env( "US3_BL_IMPORT_TIMEOUT_S", "900" ).toInt() * 1000;
+         US_Edit*  edit    = nullptr;
+         QVERIFY2( QTest::qWaitFor(
+                      [&]()
+                      {
+                         edit = main->epanEditing ? main->epanEditing->sdiag : nullptr;
+                         return driver.failed() || ( edit && edit->pb_write && edit->pb_write->isEnabled() );
+                      },
+                      timeout ),
+                   "the automatic edit did not become ready to save" );
+         CHECK_DRIVER( "edit load" );
+         connect( edit,
+                  &US_Edit::edit_complete_auto,
+                  this,
+                  [this]( QMap<QString, QString>& d )
+                  {
+                     editDetails = d;
+                     editDone    = true;
+                     driver.note( "edit_complete_auto" );
+                  } );
+
+         QJsonObject loaded;
+         loaded["runID"]    = edit->runID;
+         loaded["triples"]  = QJsonArray::fromStringList( edit->triples );
+         loaded["dataType"] = edit->dataType;
+         save( "50-edit-loaded.json", loaded );
+
+         driver.removeRule( "gmp-import-form" );
+         driver.addRule( "gmp-edit-form",
+                         "GMP Run EDIT Form",
+                         []( QWidget* w, const DialogInfo& )
+                         {
+                            ModalDriver::setField(
+                               w, "Comment:", env( "US3_IW_EDIT_COMMENT", "Desktop edit of a web-monitored run" ) );
+                            ModalDriver::setField( w, "Master Password:", env( "US3_BL_MASTER_PW", "baseline-master" ) );
+                            return ModalDriver::click( w, "OK" ) ? "comment + master password, OK" : "no OK";
+                         } );
+         driver.addRule(
+            "edit-saved",
+            "Saving of Edit Profiles is Complete",
+            []( QWidget* w, const DialogInfo& ) { return ModalDriver::click( w, "OK" ) ? QString( "OK" ) : QString( "no OK" ); },
+            1 );
+         QStringList passes;
+         for ( int pass = 0; pass < 2 && !editDone; pass++ )
+         {
+            passes << edit->runID;
+            edit->pb_write->click();
+            QVERIFY2( QTest::qWaitFor(
+                         [&]()
+                         { return editDone || driver.failed() || ( edit->runID != passes.last() && edit->pb_write->isEnabled() ); },
+                         timeout ),
+                      "edit_complete_auto not emitted" );
+            CHECK_DRIVER( "edit save" );
+         }
+         QVERIFY2( editDone, "edit_complete_auto not emitted" );
+
+         QJsonObject l = runRows();
+         l["passes"]   = QJsonArray::fromStringList( passes );
+         l["details"]  = toJson( editDetails );
+         l["editedData"] =
+            rows( "editedData", QString( "editedDataID > %1" ).arg( limsBefore["editedData"].toVariant().toLongLong() ) );
+         l["autoflowAnalysis"] =
+            rows( "autoflowAnalysis", QString( "requestID > %1" ).arg( limsBefore["autoflowAnalysis"].toVariant().toLongLong() ) );
+         save( "51-lims-after-edit.json", l );
+
+         const QJsonObject af       = l["autoflow"].toArray().first().toObject();
+         const bool        analysis = af["status"].toString() == "ANALYSIS";
+         save( "result.json",
+               QJsonObject{ { "ok", analysis && !l["editedData"].toArray().isEmpty() },
+                            { "autoflowID", autoflowId },
+                            { "status", af["status"] },
+                            { "analysisIDs", af["analysisIDs"] },
+                            { "editedData", l["editedData"].toArray().size() },
+                            { "requests", l["autoflowAnalysis"].toArray().size() } } );
+         QVERIFY2( analysis, qPrintable( "autoflow status after edit: " + af["status"].toString() ) );
       }
 
       void cleanupTestCase()

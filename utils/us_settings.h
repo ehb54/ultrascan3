@@ -100,6 +100,8 @@ class US_UTIL_EXTERN US_Settings
     static QString     workBaseDir();
     //! \brief Set the work base directory for archive,results,reports.etc
     static void        set_workBaseDir( const QString& );
+    //! \brief Override the work base directory for this process only; an empty string clears it.
+    static void        set_workBaseDir_override( const QString& );
 
     // License
     
@@ -191,6 +193,8 @@ class US_UTIL_EXTERN US_Settings
     static int         us_inv_ID( void );
     //! \brief Set the last set investigator ID
     static void        set_us_inv_ID( int );
+    //! \brief Override the investigator ID for this process only; -1 clears it.
+    static void        set_us_inv_ID_override( int );
 
     //! \brief Get the effective Debug text setting as a string list
     //!        (user entries merged over installation defaults in desktop builds;

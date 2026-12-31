@@ -186,6 +186,48 @@ TEST_F( US_GmpRendererPdf, ReportPagesFollowItsLength )
    EXPECT_GT( US_GmpRenderer::pageCount( longPdf ), 3 );
 }
 
+TEST( US_GmpRenderer, SignatureReferenceNamesTheRunPagesAndBaseDigest )
+{
+   const QByteArray digest( 64, 'a' );
+   EXPECT_EQ( US_GmpRenderer::signatureReference( "GMP-Run-Alpha", 12, digest ),
+              QString( "Signatures for report GMP-Run-Alpha, report pages 1-12, base PDF SHA-256 " ) + digest );
+}
+
+TEST( US_GmpRenderer, SignaturePagesAreNumberedAmongThemselves )
+{
+   EXPECT_EQ( US_GmpRenderer::signaturePageLabel( 1, 2 ), QString( "Signature page 1/2" ) );
+   EXPECT_EQ( US_GmpRenderer::signaturePageLabel( 2, 2 ), QString( "Signature page 2/2" ) );
+}
+
+TEST( US_GmpRenderer, SignaturePageFooterListsSignersThenTheReference )
+{
+   const QStringList lines = US_GmpRenderer::signatureFooterLines( status( kTwoSigned ), roles(), "REF" );
+   ASSERT_EQ( lines.size(), 3 );
+   EXPECT_EQ( lines.mid( 0, 2 ), US_GmpRenderer::footerLines( status( kTwoSigned ), roles() ) );
+   EXPECT_EQ( lines.last(), QString( "REF" ) );
+}
+
+TEST_F( US_GmpRendererPdf, SignaturePagesFollowTheSheetsLength )
+{
+   const US_GmpEsignStatus s = status( kTwoSigned );
+   QString                 error;
+   const QString           one = work.filePath( "one.pdf" );
+   ASSERT_TRUE( US_GmpRenderer::writeSignaturePages( US_GmpRenderer::signatureSheetHtml( s, roles() ), s, roles(), "REF", one,
+                                                     error ) )
+      << error.toStdString();
+   EXPECT_EQ( US_GmpRenderer::pageCount( one ), 1 );
+
+   QString sheet = US_GmpRenderer::signatureSheetHtml( s, roles() );
+   for ( int i = 0; i < 300; ++i )
+   {
+      sheet += QString( "<p>Comment line %1</p>" ).arg( i );
+   }
+   const QString many = work.filePath( "many.pdf" );
+   ASSERT_TRUE( US_GmpRenderer::writeSignaturePages( sheet, s, roles(), "REF", many, error ) ) << error.toStdString();
+   EXPECT_GT( US_GmpRenderer::pageCount( many ), 2 );
+   EXPECT_FALSE( US_GmpRenderer::writeSignaturePages( sheet, s, roles(), "REF", work.filePath( "no/such/dir/p.pdf" ), error ) );
+}
+
 TEST_F( US_GmpRendererPdf, UnwritablePathFails )
 {
    QString error;

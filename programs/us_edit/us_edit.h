@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "us_extern.h"
+#include "us_gmp_edit_calc.h"
 #include "us_widgets.h"
 #include "us_help.h"
 #include "us_plot.h"
@@ -455,6 +456,7 @@ class US_Edit : public US_Widgets
       int  create_autoflowAnalysis_record( IUS_DB2*, QString&,  QString& );
       void create_autoflowAnalysisStages_record( IUS_DB2*, int );
       QString compose_json( bool );
+      US_GmpEditCalc::Profile gmp_profile( void ) const;
 
       void delete_autoflow_record ( void );
 
@@ -595,13 +597,10 @@ class US_Edit : public US_Widgets
       QString      indent       ( int );
 
       QString      html_header  ( const QString, const QString );
-      QString      html_header_auto ( const QString, const QString, const int );
             
       QString      run_details  ( void );
-      QString      run_details_auto  ( int );
       
       QString      scan_info    ( void );
-      QString      scan_info_auto    ( int );
       
       QString      table_row    ( const QString, const QString );
       QString      table_row    ( const QString, const QString,

@@ -31,6 +31,7 @@ HEADERS      = us_ana_profile.h   \
                us_sim_residuals.h \
                us_model_simulation.h \
                us_report_text.h \
+               us_report_results.h \
                us_program_input.h \
                us_buffer.h        \
                us_buffer_calc.h   \
@@ -46,6 +47,8 @@ HEADERS      = us_ana_profile.h   \
                us_gmp_run_save.h \
                us_autoflow_records.h \
                us_optima_artifact.h \
+               us_gmp_edit_calc.h \
+               us_gmp_import_calc.h \
                us_optima_export.h \
                us_optima_submit.h \
                us_gmp_esign_save.h \
@@ -98,6 +101,7 @@ HEADERS      = us_ana_profile.h   \
                us_report.h        \
                us_report_gmp.h    \
                us_rotor.h         \
+               us_rotor_calibration_calc.h \
                us_run_protocol.h  \
                us_directory_provider.h \
                us_session.h       \
@@ -136,6 +140,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_sim_residuals.cpp \
                us_model_simulation.cpp \
                us_report_text.cpp \
+               us_report_results.cpp \
                us_buffer.cpp        \
                us_buffer_calc.cpp   \
                us_capability.cpp    \
@@ -150,6 +155,8 @@ SOURCES      = us_ana_profile.cpp   \
                us_gmp_run_save.cpp \
                us_autoflow_records.cpp \
                us_optima_artifact.cpp \
+               us_gmp_edit_calc.cpp \
+               us_gmp_import_calc.cpp \
                us_optima_export.cpp \
                us_optima_submit.cpp \
                us_gmp_esign_save.cpp \
@@ -198,6 +205,7 @@ SOURCES      = us_ana_profile.cpp   \
                us_report.cpp        \
                us_report_gmp.cpp    \
                us_rotor.cpp         \
+               us_rotor_calibration_calc.cpp \
                us_run_protocol.cpp  \
                us_directory_provider.cpp \
                us_session.cpp       \
@@ -236,6 +244,14 @@ SOURCES      += $$files(us_calc_*.cpp)
    # The manual GMP fit-meniscus decision
    HEADERS      += $$files(us_gmp_fitmen_*.h)
    SOURCES      += $$files(us_gmp_fitmen_*.cpp)
+   # The GMP import and edit stages of us_gmp_autoflow
+   HEADERS      += $$files(us_gmp_autoflow_*.h)
+   SOURCES      += $$files(us_gmp_autoflow_*.cpp)
+   # The rotor calibration of us_rotor_calc
+   HEADERS      += us_rotor_calibration_run.h
+   SOURCES      += us_rotor_calibration_run.cpp
+   HEADERS      += $$files(us_gmp_analysis_*.h)
+   SOURCES      += $$files(us_gmp_analysis_*.cpp)
 }
 contains( DEFINES, NO_DB ) {
    LIBS         += -L$${MPIPATH}/lib

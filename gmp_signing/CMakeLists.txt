@@ -7,6 +7,10 @@
 # the shared utils library for the programs, and one over the static utils
 # library for tests and static builds, so nothing links two copies of utils.
 
+# qpdf appends signature pages to a base PDF report; see Us3GmpQpdf.cmake.
+include(Us3GmpQpdf)
+us3_find_gmp_qpdf()
+
 file(GLOB GMP_SIGNING_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 file(GLOB GMP_SIGNING_HEADERS "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
 
@@ -21,6 +25,10 @@ function(us3_add_gmp_signing target utils)
             Qt::PrintSupport
             LibArchive::LibArchive
             )
+    if(US3_GMP_QPDF_TARGET)
+        target_link_libraries(${target} PUBLIC ${US3_GMP_QPDF_TARGET})
+        target_compile_definitions(${target} PRIVATE US3_HAVE_QPDF)
+    endif()
     set_target_properties(${target} PROPERTIES
             POSITION_INDEPENDENT_CODE ON
             AUTOMOC OFF AUTOUIC OFF AUTORCC OFF

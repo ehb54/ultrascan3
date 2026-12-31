@@ -26,8 +26,9 @@ struct US_GmpPublication
    QString      fileNamePdf; //!< the primary PDF's name inside the archive
    QString      archivePath; //!< the report archive to store
    QString      htmlPath;    //!< the report HTML to store
+   QString      resultsPath; //!< the report results JSON to store; empty for none
    QString      reportingJson; //!< who generated it, for autoflowStatus.GMPreport
-   //! SHA-256 of the fields and both files, lowercase hex; empty if a file cannot be read.
+   //! SHA-256 of the fields and files, lowercase hex; empty if a file cannot be read.
    QByteArray   requestSha256() const;
 };
 

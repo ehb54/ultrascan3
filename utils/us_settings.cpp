@@ -60,8 +60,14 @@ void US_Settings::set_browser( const QString& browser )
 // Directories
 
 // Work base directory (where archive,results,reports,etc hang)
+static QString workBaseDirOverride; // empty: no process-only override set
+
 QString US_Settings::workBaseDir( void )
 {
+   if ( !workBaseDirOverride.isEmpty() )
+   {
+      return workBaseDirOverride;
+   }
    US_SettingsStore settings;
    return settings.value( "workBaseDir",
                           QDir::homePath() + "/ultrascan" ).toString();
@@ -74,6 +80,11 @@ void US_Settings::set_workBaseDir( const QString& dir )
     settings.remove( "workBaseDir" );
   else
     settings.setValue( "workBaseDir", dir );
+}
+
+void US_Settings::set_workBaseDir_override( const QString& dir )
+{
+   workBaseDirOverride = dir;
 }
 
 // importDir
@@ -674,10 +685,21 @@ void US_Settings::set_us_inv_name( const QString& name )
     settings.setValue( "us_investigator_name", name );
 }
 
+static int invIDOverride = -1; // -1: no process-only override set
+
 int US_Settings::us_inv_ID( void )
 {
+   if ( invIDOverride != -1 )
+   {
+      return invIDOverride;
+   }
    US_SettingsStore settings;
    return settings.value( "us_investigator_ID", -1 ).toInt();
+}
+
+void US_Settings::set_us_inv_ID_override( int id )
+{
+   invIDOverride = id;
 }
 
 void US_Settings::set_us_inv_ID( int id )

@@ -245,6 +245,7 @@ TEST( US_AutoflowRecords, CleanupCoversBothRunsOfACombinedRun )
    EXPECT_EQ( Records::runNames( "a-IP,a-RI" ), QStringList( { "a-IP", "a-RI" } ) );
    EXPECT_EQ( Records::cleanupRunData( &s.db, "a-IP,a-RI", "5", observer ), Records::Cleaned );
    EXPECT_EQ( steps, 12 );
+   EXPECT_EQ( s.names().mid( 0, 2 ), QStringList( { "check_run_data_clear", "check_run_data_clear" } ) );
    EXPECT_EQ( failures, QStringList( { "44", "44" } ) );
    EXPECT_EQ( s.call( "delete_run_pcsa_recs" ), QStringList( { "delete_run_pcsa_recs", "a-IP" } ) );
 
@@ -253,4 +254,48 @@ TEST( US_AutoflowRecords, CleanupCoversBothRunsOfACombinedRun )
    cal.functions["count_calibration_experiments"] = 1;
    EXPECT_EQ( Records::cleanupRunData( &cal.db, "r", "5" ), Records::Calibration );
    EXPECT_FALSE( cal.called( "delete_experiment_solutions" ) );
+}
+
+TEST( US_AutoflowRecords, CleanupOfASignedRunDeletesNothing )
+{
+   scripted_db::Script s;
+   s.rows["get_experiment_info_by_runID"]       = { { "", "44" } };
+   s.functions["count_calibration_experiments"] = 0;
+   s.statuses["check_run_data_clear"]           = 564;
+   EXPECT_EQ( Records::cleanupRunData( &s.db, "a-IP,a-RI", "5" ), Records::Signed );
+   EXPECT_EQ( s.sent, QList<QStringList>( { QStringList( { "check_run_data_clear", "a-IP" } ) } ) );
+   EXPECT_EQ( Records::clearRefusal( &s.db, "a-IP,a-RI" ), QString( "database said no" ) );
+}
+
+namespace
+{
+class ServerCodeDb : public ::testing::NiceMock<US_DB2_Mock>
+{
+   public:
+      int serverCode = 0;
+
+      ServerCodeDb()
+      {
+         ON_CALL( *this, statusQuery( scripted_db::anyArgs() ) )
+            .WillByDefault( ::testing::Return( static_cast<int>( IUS_DB2::DBERROR ) ) );
+         ON_CALL( *this, lastErrno() ).WillByDefault( ::testing::Return( static_cast<int>( IUS_DB2::DBERROR ) ) );
+      }
+
+      Failure lastFailure() override
+      {
+         return Failure{ IUS_DB2::DBERROR, serverCode, QString() };
+      }
+};
+} // namespace
+
+TEST( US_AutoflowRecords, OnlyAServerWithoutTheCheckIsClearedUnasked )
+{
+   ServerCodeDb db;
+   for ( const int code : { 1305, 1370 } )
+   {
+      db.serverCode = code;
+      EXPECT_TRUE( Records::clearRefusal( &db, "a" ).isEmpty() ) << code;
+   }
+   db.serverCode = 2006; // The connection was lost
+   EXPECT_FALSE( Records::clearRefusal( &db, "a" ).isEmpty() );
 }

@@ -238,7 +238,7 @@ US_ReportGMP read_report( IUS_DB2& db, int report_id, bool abde, QStringList& er
       item.range_high          = abde ? 7.0 : 3.7;
       item.integration_val     = 0.57;
       item.tolerance           = 10;
-      item.total_percent       = 0.58;
+      item.total_percent       = 95;
       item.combined_plot       = 1;
       item.ind_combined_plot   = 1;
       item.integration_val_sim = -1;
@@ -1289,6 +1289,10 @@ US_AnaProfileLoader::Result US_AnaProfileLoader::load( const US_RunProtocol& pro
             }
          }
          result.was_saved = in_db;
+         if ( !in_db && options.missing )
+         {
+            options.missing( "analysis_profile", p.aprofGUID );
+         }
       }
 
       if ( !in_db )

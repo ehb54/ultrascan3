@@ -284,24 +284,31 @@ void US_EditSpectrum::delete_spectrum(void)
    if (  status == US_DB2::OK )
    {
       db->next();
+      bool deleted = false;
 
       if ( type == "BUFFER")
 	{
       QString bufferID = db->value( 0 ).toString();
       QString compType( "Buffer" );
-      US_ExtProfile::delete_eprofile( db.get(), bufferID.toInt(), compType );
+      deleted = US_ExtProfile::delete_eprofile( db.get(), bufferID.toInt(), compType );
    }
       if ( type == "ANALYTE")
 	{
       QString analyteID = db->value( 0 ).toString();
       QString compType( "Analyte" );
-      US_ExtProfile::delete_eprofile( db.get(), analyteID.toInt(), compType );
+      deleted = US_ExtProfile::delete_eprofile( db.get(), analyteID.toInt(), compType );
    }
        if ( type == "SOLUTION")
 	{
       QString solutionID = db->value( 0 ).toString();
       QString compType( "Sample" );
-      US_ExtProfile::delete_eprofile( db.get(), solutionID.toInt(), compType );
+      deleted = US_ExtProfile::delete_eprofile( db.get(), solutionID.toInt(), compType );
+   }
+
+   if ( !deleted )
+   {
+      QMessageBox::warning( this, tr( "Spectrum Not Deleted" ), tr( "The spectrum could not be deleted.\n\n" ) + db->lastError() );
+      return;
    }
 
       QMessageBox::information( this,

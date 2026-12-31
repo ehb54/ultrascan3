@@ -13,6 +13,7 @@ contains( PROGRAM_LIBS, gmp ) {
   DEPENDPATH     += ../../gmp_signing
   INCLUDEPATH    += ../../gmp_signing
   LIBS            = -lus_gmp_signing -larchive $$LIBS
+  !us3_no_gmp_base_pdf: LIBS += -lqpdf
   PRE_TARGETDEPS += ../../lib/$${QMAKE_PREFIX_STATICLIB}us_gmp_signing.$${QMAKE_EXTENSION_STATICLIB}
 }
 

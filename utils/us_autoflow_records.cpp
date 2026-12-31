@@ -468,6 +468,28 @@ QStringList US_AutoflowRecords::runNames( const QString& filename )
    return QStringList() << filename;
 }
 
+QString US_AutoflowRecords::clearRefusal( IUS_DB2* db, const QString& filename )
+{
+   for ( const QString& runName : runNames( filename ) )
+   {
+      if ( db->statusQuery( QStringList( { "check_run_data_clear", runName } ) ) == IUS_DB2::OK )
+      {
+         continue;
+      }
+
+      // An older server has no such procedure: unknown (1305), or not granted to a restricted account (1370)
+      const int serverCode = db->lastFailure().serverCode;
+      if ( serverCode == 1305 || serverCode == 1370 )
+      {
+         return QString();
+      }
+
+      const QString error = db->lastError();
+      return error.isEmpty() ? QObject::tr( "The data of run %1 could not be checked" ).arg( runName ) : error;
+   }
+   return QString();
+}
+
 US_AutoflowRecords::CleanupOutcome US_AutoflowRecords::cleanupRunData( IUS_DB2* db, const QString& filename,
                                                                        const QString& invID, const CleanupObserver& observer )
 {
@@ -475,6 +497,12 @@ US_AutoflowRecords::CleanupOutcome US_AutoflowRecords::cleanupRunData( IUS_DB2* 
       if ( observer.step )
          observer.step();
    };
+
+   // Asked for every run first, since the links below are deleted ahead of the data
+   if ( !clearRefusal( db, filename ).isEmpty() )
+   {
+      return Signed;
+   }
 
    for ( const QString& runName : runNames( filename ) )
    {

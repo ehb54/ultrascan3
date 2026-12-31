@@ -1,0 +1,52 @@
+{
+ "expect": {
+  "blockers": [],
+  "complete": true,
+  "desktop_complete": true,
+  "states": {
+   "1": "complete",
+   "2": "complete"
+  }
+ },
+ "snapshot": {
+  "analysis_ids": "1,2",
+  "autoflow_id": 501,
+  "data_source": "INSTRUMENT",
+  "dev_record": "NO",
+  "exp_type": "VELOCITY",
+  "failed_id": "0",
+  "fitmen": {
+   "1": "unknown",
+   "2": "unknown"
+  },
+  "gmp_run": "YES",
+  "history": [
+   {
+    "autoflow_id": 501,
+    "gfac_id": "",
+    "next_wait_status": "",
+    "request_id": 1,
+    "status": "FINISHED",
+    "status_json": "{\"to_process\":[],\"processed\":[{\"2DSA\":{\"gfacID\":\"3\",\"HPCAnalysisRequestID\":\"1\",\"status\":\"complete\",\"statusMsg\":\"\",\"updateTime\":\"2026-12-15 11:53:26\",\"createTime\":\"2026-12-15 11:42:31\"}},{\"2DSA_FM\":{\"status\":\"complete\"}},{\"FITMEN\":{\"status\":\"complete\"}},{\"2DSA_IT\":{\"status\":\"complete\"}},{\"2DSA_MC\":{\"status\":\"complete\"}},{\"PCSA\":{\"status\":\"complete\"}}]}",
+    "status_msg": "Final stage completed",
+    "triple": "2.A.280",
+    "update_time": "2026-12-15 12:28:33"
+   },
+   {
+    "autoflow_id": 501,
+    "gfac_id": "",
+    "next_wait_status": "",
+    "request_id": 2,
+    "status": "FINISHED",
+    "status_json": "{\"to_process\":[],\"processed\":[{\"2DSA\":{\"gfacID\":\"2\",\"HPCAnalysisRequestID\":\"2\",\"status\":\"complete\",\"statusMsg\":\"\",\"updateTime\":\"2026-12-15 11:53:12\",\"createTime\":\"2026-12-15 11:42:31\"}},{\"2DSA_FM\":{\"status\":\"complete\"}},{\"FITMEN\":{\"status\":\"complete\"}},{\"2DSA_IT\":{\"status\":\"complete\"}},{\"2DSA_MC\":{\"status\":\"complete\"}},{\"PCSA\":{\"status\":\"complete\"}}]}",
+    "status_msg": "Final stage completed",
+    "triple": "2.B.280",
+    "update_time": "2026-12-15 12:28:20"
+   }
+  ],
+  "live": [],
+  "optics_failed_type": "",
+  "status": "ANALYSIS"
+ },
+ "source": "derived from slurm-2dsa-fm-running"
+}

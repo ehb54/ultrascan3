@@ -1,6 +1,6 @@
 //! \file us_gmp_fitmen_store.h
-//! Preview and apply of a manual GMP FITMEN decision.  The desktop and the
-//! headless program both commit through apply().
+//! Preview and apply of a manual GMP FITMEN decision, and the automatic one.
+//! The desktop and the headless program both commit a manual one through apply().
 #ifndef US_GMP_FITMEN_STORE_H
 #define US_GMP_FITMEN_STORE_H
 
@@ -47,6 +47,14 @@ class US_UTIL_EXTERN US_GmpFitmenStore
                                 const US_GmpFitmenSettings& settings,
                                 const US_GmpFitmenChoice&   choice );
 
+      //! Commits the best fit of \a requestID, a request of run \a autoflowID at FITMEN_AUTO, as one
+      //! transaction, computed from the rows it locks.  A fit the desktop would cancel the triple for is
+      //! refused as not eligible and nothing is written, so a person decides.
+      US_GmpFitmenResult applyAutomatic( const QUuid& operationID, int autoflowID, int requestID, const US_GmpFitmenActor& actor );
+
+      //! The hash an operation record keeps for an automatic request.
+      static QByteArray  automaticSha256( int autoflowID, int requestID, const US_GmpFitmenActor& actor );
+
       //! The hash an operation record keeps for an apply request.
       static QByteArray  requestSha256( int                         requestID,
                                         const US_GmpFitmenActor&    actor,
@@ -61,7 +69,8 @@ class US_UTIL_EXTERN US_GmpFitmenStore
                                     const QByteArray&           version,
                                     const US_GmpFitmenSettings& settings,
                                     const US_GmpFitmenChoice&   choice,
-                                    const QByteArray&           sha );
+                                    const QByteArray&           sha,
+                                    int                         automaticRun = 0 );
       //! The stored outcome of \a operationID: true with \a result when found or reused.
       bool               receipt( IUS_DB2& db, const QUuid& operationID, const QByteArray& sha, US_GmpFitmenResult& result );
 

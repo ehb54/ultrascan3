@@ -7,6 +7,7 @@
 #include "us_credential_source.h"
 #include "us_crypto.h"
 #include "us_db2.h"
+#include "us_master_password_provider.h"
 #include "us_session.h"
 #include "us_settings.h"
 
@@ -623,6 +624,25 @@ TEST_F( US_SessionTest, WithoutAProviderTheSavedProfileIsUsed )
    ASSERT_NE( db, nullptr );
    EXPECT_NE( db->lastErrno(), IUS_DB2::OK );
    EXPECT_TRUE( db->lastError().contains( "not configured" ) ) << db->lastError().toStdString();
+}
+
+TEST_F( US_SessionTest, WithoutASavedProfileNothingIsAskedAndTheMissingDatabaseIsNamed )
+{
+   class Prompt : public US_MasterPasswordPrompt
+   {
+      public:
+         bool masterPassword() override
+         {
+            asked = true;
+            return false;
+         }
+         bool asked = false;
+   } prompt;
+   US_Session               s  = session();
+   std::unique_ptr<IUS_DB2> db = s.openDatabase( &prompt );
+   ASSERT_NE( db, nullptr );
+   EXPECT_TRUE( db->lastError().contains( "DB not configured" ) ) << db->lastError().toStdString();
+   EXPECT_FALSE( prompt.asked );
 }
 
 TEST_F( US_SessionTest, AnInstalledProviderSuppliesTheConnection )

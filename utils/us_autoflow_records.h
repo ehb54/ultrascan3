@@ -115,13 +115,17 @@ class US_UTIL_EXTERN US_AutoflowRecords
       {
          Cleaned,
          NegativeCount, //!< count_calibration_experiments failed; the rest was skipped
-         Calibration    //!< An experiment is in a rotor calibration; the rest was skipped
+         Calibration,   //!< An experiment is in a rotor calibration; the rest was skipped
+         Signed         //!< The data belongs to a signed GMP run or could not be checked; nothing was deleted
       };
 
       //! The runs a record's filename names: both of a combined IP and RI run.
       static QStringList    runNames( const QString& filename );
 
-      //! Deletes the edit profiles, models, noises and reports of the run's experiments.
+      //! Why the data of the run's experiments may not be cleared, or empty. A server without the check gives empty.
+      static QString        clearRefusal( IUS_DB2* db, const QString& filename );
+
+      //! Deletes the edit profiles, models, noises and reports of the run's experiments, unless clearRefusal() has a reason.
       static CleanupOutcome cleanupRunData( IUS_DB2* db, const QString& filename, const QString& invID,
                                             const CleanupObserver& observer = CleanupObserver() );
 };

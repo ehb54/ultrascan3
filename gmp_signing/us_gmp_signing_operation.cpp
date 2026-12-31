@@ -2,8 +2,10 @@
 #include "us_gmp_signing_operation.h"
 
 #include "us_gmp_esign_status.h"
+#include "us_gmp_pdf_composer.h"
 #include "us_gmp_renderer.h"
 #include "us_gmp_report_archive.h"
+#include "us_gmp_report_format.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -174,6 +176,37 @@ US_GmpSignResult US_GmpSigningOperation::prepareAndCommit( const US_GmpSigner& s
    {
       return result( US_GmpOutcome::Failed, "pdf_missing", "The report PDF cannot be found: " + error );
    }
+   // The format decides how the signature is written; one this build cannot
+   // write, or a base PDF that is not the recorded one, is refused here.
+   const QString      runPath = QDir( extracted ).filePath( runDir );
+   US_GmpReportFormat format;
+   if ( US_GmpReportFormat::read( runPath, members, runDir, snap.fileNamePdf, format, error ) != US_GmpReportFormat::Status::Ok )
+   {
+      return result( US_GmpOutcome::Failed, "format_invalid", "The report's format record cannot be read: " + error );
+   }
+   if ( format.kind == US_GmpReportFormat::Kind::Unsupported )
+   {
+      return result( US_GmpOutcome::NotEligible, "unsupported_format",
+                     QString( "This signer cannot sign reports in the format %1; it signs %2" )
+                        .arg( format.name, US_GmpReportFormat::supported().join( ", " ) ) );
+   }
+   const QString basePath = QDir( runPath ).filePath( format.basePdf );
+   if ( format.kind == US_GmpReportFormat::Kind::BasePdf )
+   {
+      // The archive's own record is not trusted alone; the store's digest decides.
+      if ( snap.basePdfSha256.isEmpty() )
+      {
+         return result( US_GmpOutcome::NotEligible, "base_pdf_unrecorded",
+                        "No published digest is recorded for the report's base PDF" );
+      }
+      bool             ok     = false;
+      const QByteArray actual = sha256Of( basePath, ok );
+      if ( !ok || actual != format.basePdfSha256 || actual != snap.basePdfSha256 )
+      {
+         return result( US_GmpOutcome::Failed, "base_pdf_changed", "The report's base PDF is not the one recorded" );
+      }
+   }
+
    if ( !request.reviewedPdfSha256.isEmpty() )
    {
       bool             ok     = false;
@@ -206,29 +239,48 @@ US_GmpSignResult US_GmpSigningOperation::prepareAndCommit( const US_GmpSigner& s
    signedAt           = signedAt.addMSecs( -signedAt.time().msec() );
    const US_GmpEsignStatus updated = status.withSignature( signer.personID, request.decision, request.comment, signedAt );
 
-   // Render: the signature sheet beside the primary PDF, and the primary PDF
-   // itself with the signatures appended and in each page's footer.
-   QFile html( snap.htmlPath );
-   if ( !html.open( QIODevice::ReadOnly ) )
-   {
-      return result( US_GmpOutcome::Failed, "report_html_unreadable", "The report HTML cannot be read" );
-   }
-   const QString storedHtml = QString::fromUtf8( html.readAll() );
-   html.close();
-   if ( storedHtml.trimmed().isEmpty() )
-   {
-      // Stored empty, it stays empty until the report is generated again.
-      return result( US_GmpOutcome::NotEligible, "report_html_missing", "The report has no stored HTML" );
-   }
-
-   const QString runPath   = QDir( extracted ).filePath( runDir );
    const QString sheetPath = QFileInfo( pdfPath ).dir().filePath( sheetFileName );
    const QString sheetHtml = US_GmpRenderer::signatureSheetHtml( updated, roles );
-   if ( !US_GmpRenderer::writeSignatureSheet( sheetHtml, sheetPath, error ) ||
-        !US_GmpRenderer::writeReport( US_GmpRenderer::reportHtmlFor( storedHtml, runPath ), sheetHtml, updated, roles,
-                                      pdfPath, error ) )
+   if ( format.kind == US_GmpReportFormat::Kind::BasePdf )
    {
-      return result( US_GmpOutcome::Failed, "render_failed", "The signed report could not be rendered: " + error );
+      // The base PDF's pages as stored, then the signature pages.
+      const QString reference = US_GmpRenderer::signatureReference( snap.runName, format.bodyPages, format.basePdfSha256 );
+      int           sheetPages = 0;
+      if ( !US_GmpRenderer::writeSignaturePages( sheetHtml, updated, roles, reference, sheetPath, error ) ||
+           ( sheetPages = US_GmpPdfComposer::pageCount( sheetPath, error ) ) < 1 ||
+           !US_GmpPdfComposer::compose( basePath, sheetPath, pdfPath, error ) )
+      {
+         return result( US_GmpOutcome::Failed, "render_failed", "The signed report could not be rendered: " + error );
+      }
+      if ( US_GmpPdfComposer::pageCount( pdfPath, error ) != format.bodyPages + sheetPages ||
+           !US_GmpPdfComposer::pagesMatch( basePath, 0, pdfPath, 0, format.bodyPages, error ) ||
+           !US_GmpPdfComposer::pagesMatch( sheetPath, 0, pdfPath, format.bodyPages, sheetPages, error ) )
+      {
+         return result( US_GmpOutcome::Failed, "render_failed", "The signed report does not keep the report pages: " + error );
+      }
+   }
+   else
+   {
+      // Render: the signature sheet beside the primary PDF, and the primary
+      // PDF itself with the signatures appended and in each page's footer.
+      QFile html( snap.htmlPath );
+      if ( !html.open( QIODevice::ReadOnly ) )
+      {
+         return result( US_GmpOutcome::Failed, "report_html_unreadable", "The report HTML cannot be read" );
+      }
+      const QString storedHtml = QString::fromUtf8( html.readAll() );
+      html.close();
+      if ( storedHtml.trimmed().isEmpty() )
+      {
+         // Stored empty, it stays empty until the report is generated again.
+         return result( US_GmpOutcome::NotEligible, "report_html_missing", "The report has no stored HTML" );
+      }
+      if ( !US_GmpRenderer::writeSignatureSheet( sheetHtml, sheetPath, error ) ||
+           !US_GmpRenderer::writeReport( US_GmpRenderer::reportHtmlFor( storedHtml, runPath ), sheetHtml, updated, roles,
+                                         pdfPath, error ) )
+      {
+         return result( US_GmpOutcome::Failed, "render_failed", "The signed report could not be rendered: " + error );
+      }
    }
    QFile::remove( QDir( runPath ).filePath( htmlFileName ) );
 

@@ -25,6 +25,7 @@ struct FakeGmpDb
             QString    fileNamePdf;
             QByteArray data;
             QByteArray html;
+            QByteArray basePdfSha256; //!< the base PDF digest recorded beside the archive, if any
             qint64     version = 0;
       };
       struct Esign
@@ -140,6 +141,7 @@ class FakeGmpSigningStore : public IUS_GmpSigningStore
          s.autoflowID  = autoflowID;
          s.runName     = r.runName;
          s.fileNamePdf = r.fileNamePdf;
+         s.basePdfSha256 = r.basePdfSha256;
          s.archivePath = QDir( dir ).filePath( "GMP_Report_from_DB.tar" );
          s.htmlPath    = QDir( dir ).filePath( "html_string.html" );
          if ( !write( s.archivePath, r.data ) || !write( s.htmlPath, r.html ) )

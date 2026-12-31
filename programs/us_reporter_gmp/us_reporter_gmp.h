@@ -2,6 +2,8 @@
 #ifndef US_REPORTER_GMP_H
 #define US_REPORTER_GMP_H
 
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QPrinter>
 
 #include "../us_abde/us_norm_profile.h"
@@ -17,6 +19,7 @@
 #include "us_passwd.h"
 #include "us_plot_control_fem.h"
 #include "us_protocol_util.h"
+#include "us_report_results.h"
 #include "us_resplot_fem.h"
 #include "us_run_protocol.h"
 #include "us_select_item.h"
@@ -197,7 +200,34 @@ class US_ReporterGMP : public US_Widgets
         QwtPlot*                data_plot1 = nullptr; //!< Data plot 1
         QwtPlot*                data_plot2 = nullptr; //!< Data plot 2
 
+        //! Headless historical report: every dialog becomes a recorded failure, and the database is never written.
+        void                    enable_historical();
+        //! Headless capture of a live run awaiting custom report input: reads the run from autoflow and
+        //! writes the report bundle to report_bundle_dir instead of storing it.
+        void                    enable_capture();
+        //! Headless publication of a live standard run at REPORT: dialogs are recorded failures as in a historical
+        //! report, and the finished report is published for the run's owner \a ownerID, the one write it makes.
+        void                    enable_publish( int ownerID );
+        QJsonObject             publish_receipt;                                                       //!< The publication's receipt when it was published
+        bool                    historical_failed( void ) const { return !historical_failures.isEmpty(); } //!< A dialog was shown during a historical report
+        bool                    eventFilter( QObject*, QEvent* ) override;                       //!< Records and closes dialogs
+        QJsonArray              historical_failures;                                                  //!< Dialogs shown during a historical report
+        QJsonObject             historical_manifest;                                                  //!< Protocol and profile a historical report read
+        QJsonArray              historical_triples;                                                   //!< Data and model each simulation used
+
      private:
+        friend class US_ReporterHistorical;
+        bool                    historical_mode  = false; //!< Headless historical report: outputs only
+        bool                    capture_mode     = false; //!< Headless capture of a live run's custom report input
+        bool                    publish_mode     = false; //!< Headless publication of a live standard run
+        int                     publish_owner    = 0;     //!< The run's owner, who a publication is made for
+        bool                    publish_session_checked = false; //!< The calculation's session was checked and ended before publishing
+        void                    publish_report_DB( const QString& filename, const QString& filename_pdf, const QString& html_filePath,
+                                                   const QString& results_filePath ); //!< The headless publication
+        QString                 custom_state;             //!< gmp_custom_report_state's state; empty when not read
+        QString                 historical_stage;         //!< Title of the report stage in progress
+        void                    historical_note_inputs( const QMap<QString, QString>& ); //!< Records the data and model a simulation used
+        void                    historical_missing( const QString& input, const QString& detail ); //!< Records an input the run needs and the database does not have
         QJsonObject json;                         //!< JSON object
         QMap<QString, QTreeWidgetItem*> topItem;  //!< Map of top items
         QMap<QString, QTreeWidgetItem*> solutionItem; //!< Map of solution items
@@ -244,6 +274,16 @@ class US_ReporterGMP : public US_Widgets
         US_SelectItem*                  pdiag_autoflow_db = nullptr; //!< Autoflow select item dialog for DB
 
         QString html_assembled;              //!< Assembled HTML string
+        US_ReportResults                report_results;              //!< Results of the report, stored as JSON
+        QByteArray                      report_results_json;         //!< report_results as saved, once the PDF is written
+        QString report_marked_html; //!< the report HTML with its section markers, once the PDF is written
+        QString report_bundle_dir;  //!< where to write the report bundle; empty for none
+        bool results_storable = false; //!< The database has the results procedures (checked when a report starts)
+        int custom_template_version = 0; //!< the run's pending custom layout; 0 for the standard report
+        int custom_input_id = 0;         //!< the run's captured input that a new capture replaces; 0 for none
+        bool custom_prepared = false;    //!< the run's input was captured for the LIMS
+        QMap<QString, QString>
+                integration_model_guids;     //!< Model GUID behind each stored integration value, by channel, wavelength and method
         QString html_failed;                 //!< Failed HTML string
         QString html_general;                //!< General HTML string
         QString html_lab_rotor;              //!< Lab rotor HTML string
@@ -373,6 +413,9 @@ class US_ReporterGMP : public US_Widgets
         void write_pdf_report(void); //!< Write PDF report
         void remove_files_by_mask(QString, QStringList); //!< Remove files by mask
         void write_gmp_report_DB(QString, QString); //!< Write GMP report to DB
+        void read_custom_report_state(); //!< Sets custom_template_version and custom_input_id
+        void prepare_custom_report(const QString& bundleDir); //!< Captures a custom run's input for the LIMS
+        bool                   results_procedures_exist( void );      //!< Whether the database has the results procedures
         QString display_scan_excls( QList<int>, QList<int>, QList<int>, int, bool&, QString );
         
         void assemble_user_inputs_html(void); //!< Assemble user inputs in HTML
@@ -382,7 +425,7 @@ class US_ReporterGMP : public US_Widgets
 
         void assemble_run_details_html(void); //!< Assemble run details in HTML
         int                    get_expID_by_runID_invID( IUS_DB2*, QString ); //!< Get experiment ID by run ID and investigator ID
-        double get_loading_volume(int); //!< Get loading volume
+        double                 get_loading_volume( int, const QString& );     //!< Get loading volume
 
         void                   read_autoflowStatus_record( QString&,
                                                            QString&,
@@ -428,7 +471,7 @@ class US_ReporterGMP : public US_Widgets
         void build_genTree(void); //!< Build general tree
         void build_miscTree(void); //!< Build miscellaneous tree
         void build_perChanTree(void); //!< Build per-channel tree
-        void build_perChanTree_abde(void); //!< Build per-channel tree
+        bool                                  build_perChanTree_abde( void ); //!< Build per-channel tree
         void    build_perChanTree_velmwl( void ); //!< Build per-channel tree: VELOCITY-MWL (Integral plots)
         bool    read_velmwl_channels( void );     //!< Read Approved channels & model
                                                   //!< GUIDs from autoflowAnalysisVelMwl
@@ -571,6 +614,7 @@ class US_ReporterGMP : public US_Widgets
         bool cnstff; //!< Constant f/f0 flag
         bool exp_steps; //!< Experimental steps flag
         bool dat_steps; //!< Data steps flag
+        bool                      abde_report_valid = false;
         bool                      report_aborted = false; //!< User aborted a simulation; stop the report
         QStringList               unsaved_plots;          //!< Plot files an autoflow report could not write
         bool is_dmga_mc; //!< DMGA Monte Carlo flag
@@ -659,6 +703,7 @@ class US_ReporterGMP : public US_Widgets
         void                   process_velmwl_analysis( void );
         int                    load_velmwl_models( const QString&, QList<US_Model>&,
                                                    QStringList& );      //!< load channel's species models by GUID
+        QString                abde_criteria_wavelength( const QString& ); //!< wavelength holding a channel's ABDE/MWL report items
         US_ReportGMP*          velmwl_channel_report( const QString& ); //!< channel's report (1st wavelength) from the
                                                                         //!< analysis profile
         QString                html_header_velmwl( QString, QString,
@@ -675,7 +720,7 @@ class US_ReporterGMP : public US_Widgets
         bool isCustomGidModel( QString );
         QString convert_ranges( QStringList, double );
         void convert_ranges_global( QMap<QString,QString>&, double );
-        void process_abde_plots( void );
+        bool                         process_abde_plots( void );
         void get_abde_channels( QStringList& );
         void get_abde_rmsds(QMap< QString, double >&);
         void get_abde_menisc(QMap< QString, double >&);
@@ -686,35 +731,6 @@ class US_ReporterGMP : public US_Widgets
         QMap<QString, QString> read_autoflowGMPReportEsign_record(QString); //!< Read autoflow GMP report electronic signature record
         void get_assigned_oper_revs(QJsonDocument, QStringList&); //!< Get assigned operator revisions
 
-
-        /**
-         * @brief Paint the page for the PDF report.
-         * @param printer The QPrinter object
-         * @param pageNumber The page number
-         * @param pageCount The total number of pages
-         * @param painter The QPainter object
-         * @param doc The QTextDocument object
-         * @param textRect The text rectangle
-         * @param footerHeight The footer height
-         */
-        void paintPage(QPrinter& printer, int pageNumber, int pageCount,
-                       QPainter* painter, QTextDocument* doc,
-                       const QRectF& textRect, qreal footerHeight);
-
-        /**
-         * @brief Print the document.
-         * @param printer The QPrinter object
-         * @param doc The QTextDocument object
-         */
-        void printDocument(QPrinter& printer, QTextDocument* doc);
-
-        /**
-         * @brief Convert millimeters to pixels.
-         * @param printer The QPrinter object
-         * @param mm The value in millimeters
-         * @return The value in pixels
-         */
-        double mmToPixels(QPrinter& printer, int mm);
 
         /**
          * @brief Return the family name of the font that must be used for the
