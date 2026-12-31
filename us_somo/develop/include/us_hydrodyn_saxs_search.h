@@ -117,6 +117,7 @@ class US_EXTERN US_Hydrodyn_Saxs_Search : public QFrame
       vector < vector < double > > Is;
       vector < vector < double > > I_errors;
       vector < QString >           names;
+      map < QString, QString >     scaling; // how the stored curves were scaled, by name
 
       vector < QString >           csv_source_name_iqq;
       vector < double >            saxs_q;

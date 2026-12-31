@@ -692,6 +692,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_fast_bead_model()
       }
       qsl_plotted_iq_names << plot_name;
       dup_plotted_iq_name_check[plot_name] = true;
+      keep_scaling( plot_name, last_rescaling );
 
 #if QT_VERSION < 0x040000
       long Iq = plot_saxs->insertCurve( plot_name );
@@ -748,7 +749,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_fast_bead_model()
                               cb_kratky ->isChecked() ?
                               (double *)&(q2I[0])           : (double *)&(plotted_I[p][0]),
                               q_points );
-      plot_saxs->setCurvePen(Iq, QPen(plot_colors[p % plot_colors.size()], pen_width, SolidLine));
+      plot_saxs->setCurvePen(Iq, QPen(iq_color( p ), pen_width, SolidLine));
 #else
       curve->setSamples(
                      cb_guinier->isChecked() ?
@@ -757,7 +758,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_fast_bead_model()
                      (double *)&(q2I[0])           : (double *)&(plotted_I[p][0]),
                      q_points
                      );
-      curve->setPen( QPen( plot_colors[ p % plot_colors.size() ], pen_width, Qt::SolidLine ) );
+      curve->setPen( QPen( iq_color( p ), pen_width, Qt::SolidLine ) );
       curve->attach( plot_saxs );
 #endif
       //      for ( unsigned int i = 0; i < q.size(); i++ )
@@ -1350,6 +1351,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_debye_bead_model()
       }
       qsl_plotted_iq_names << plot_name;
       dup_plotted_iq_name_check[plot_name] = true;
+      keep_scaling( plot_name, last_rescaling );
 
 #if QT_VERSION < 0x040000
       long Iq = plot_saxs->insertCurve( plot_name );
@@ -1402,7 +1404,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_debye_bead_model()
                               cb_kratky ->isChecked() ?
                               (double *)&(q2I[0])           : (double *)&(plotted_I[p][0]),
                               q_points );
-      plot_saxs->setCurvePen(Iq, QPen(plot_colors[p % plot_colors.size()], pen_width, SolidLine));
+      plot_saxs->setCurvePen(Iq, QPen(iq_color( p ), pen_width, SolidLine));
 #else
       curve->setSamples(
                      cb_guinier->isChecked() ?
@@ -1411,7 +1413,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_debye_bead_model()
                      (double *)&(q2I[0])           : (double *)&(plotted_I[p][0]),
                      q_points
                      );
-      curve->setPen( QPen( plot_colors[ p % plot_colors.size() ], pen_width, Qt::SolidLine ) );
+      curve->setPen( QPen( iq_color( p ), pen_width, Qt::SolidLine ) );
       curve->attach( plot_saxs );
 #endif
       cb_user_range->setChecked(false);
@@ -2184,6 +2186,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_hybrid2_bead_model()
       }
       qsl_plotted_iq_names << plot_name;
       dup_plotted_iq_name_check[plot_name] = true;
+      keep_scaling( plot_name, last_rescaling );
 
 #if QT_VERSION < 0x040000
       long Iq = plot_saxs->insertCurve( plot_name );
@@ -2236,7 +2239,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_hybrid2_bead_model()
                               cb_kratky ->isChecked() ?
                               (double *)&(q2I[0])           : (double *)&(plotted_I[p][0]),
                               q_points );
-      plot_saxs->setCurvePen(Iq, QPen(plot_colors[p % plot_colors.size()], pen_width, SolidLine));
+      plot_saxs->setCurvePen(Iq, QPen(iq_color( p ), pen_width, SolidLine));
 #else
       curve->setSamples(
                      cb_guinier->isChecked() ?
@@ -2245,7 +2248,7 @@ void US_Hydrodyn_Saxs::calc_saxs_iq_native_hybrid2_bead_model()
                      (double *)&(q2I[0])           : (double *)&(plotted_I[p][0]),
                      q_points
                      );
-      curve->setPen( QPen( plot_colors[ p % plot_colors.size() ], pen_width, Qt::SolidLine ) );
+      curve->setPen( QPen( iq_color( p ), pen_width, Qt::SolidLine ) );
       curve->attach( plot_saxs );
 #endif
       cb_user_range->setChecked(false);
