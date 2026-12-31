@@ -2862,7 +2862,29 @@ void US_MPI_Analysis::write_global( void )
    }
 
    else if ( mdl_type == US_Model::DMGA )
-   {  // DMGA:  Compute and output each dataset model
+   {                                                  // DMGA:  Output the superglobal model and each dataset model
+      const US_Model fit_model = data_sets[0]->model; // Fit to scaled data
+
+      // The fit model is in OD at the average of the datasets' total
+      // concentrations:  it is the superglobal model as it is
+      const double   avg_conc = average_concentration();
+
+      meniscus_value = data_sets[0]->run_data.meniscus;
+      bottom_value   = 0.0; // Bottom is not fitted
+      write_superg( sim, mdl_type );
+
+      for ( int ee = 0; ee < data_sets.size(); ee++ )
+      {
+         current_dataset     = ee;
+         meniscus_value      = data_sets[ee]->run_data.meniscus;
+         sim.variance        = sim.variances[ee];
+         data_sets[0]->model = fit_model;
+         scale_concentrations( data_sets[0]->model, concentrations[ee] / avg_conc );
+
+         write_model( sim, mdl_type, true );
+      }
+
+      data_sets[0]->model = fit_model;
    }
 
    current_dataset      = 0;
@@ -3443,8 +3465,31 @@ double US_MPI_Analysis::rmsd_combined_mc_models( US_Model& model )
 
 }
 
+// Average of the datasets' total concentrations
+double US_MPI_Analysis::average_concentration() const
+{
+   double total = 0.0;
+
+   for ( int ee = 0; ee < data_sets.size(); ee++ )
+   {
+      total += concentrations[ee];
+   }
+
+   return total / (double) data_sets.size();
+}
+
+// Multiply a model's component concentrations by a factor
+void US_MPI_Analysis::scale_concentrations( US_Model& model, double factor )
+{
+   for ( int cc = 0; cc < model.components.size(); cc++ )
+   {
+      model.components[cc].signal_concentration *= factor;
+      model.components[cc].molar_concentration *= factor;
+   }
+}
+
 // Return the model type flag for a given analysis type string
-US_Model::AnalysisType US_MPI_Analysis::model_type( const QString a_type )
+US_Model::AnalysisType US_MPI_Analysis::model_type( const QString& a_type )
 {
    US_Model::AnalysisType
       m_type      = US_Model::TWODSA;

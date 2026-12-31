@@ -3,6 +3,8 @@
 #include "us_settings.h"
 #include "us_util.h"
 
+#include <QRegularExpression>
+
 // The constructor clears out the data structure
 US_Rotor::US_Rotor()
 {
@@ -708,13 +710,18 @@ QString US_Rotor::get_filename(
 {
    QDir        f( path );
    QStringList filter( fileMask );
-   QStringList f_names = f.entryList( filter, QDir::Files, QDir::Name );
-   QString     filename;
+   // Only numbered names take part in the numbering; every matched name is searched
+   const QRegularExpression numbered( "^" + QRegularExpression::escape( fileMask.left( 1 ) ) + "[0-9]{7}\\.xml$",
+                                      QRegularExpression::CaseInsensitiveOption );
+   QStringList              all_names = f.entryList( filter, QDir::Files, QDir::Name );
+   all_names.sort( Qt::CaseInsensitive );
+   const QStringList f_names = all_names.filter( numbered );
+   QString           filename;
    newFile = true;
 
-   for ( int i = 0; i < f_names.size(); i++ )
+   for ( int i = 0; i < all_names.size(); i++ )
    {
-      QFile b_file( path + "/" + f_names[ i ] );
+      QFile b_file( path + "/" + all_names[i] );
 
       if ( ! b_file.open( QIODevice::ReadOnly | QIODevice::Text) ) continue;
 
@@ -733,7 +740,7 @@ QString US_Rotor::get_filename(
                if ( a.value( "id" ).toString().toInt() == lookupID )
                {
                   newFile  = false;
-                  filename = path + "/" + f_names[ i ];
+                  filename = path + "/" + all_names[i];
                }
 
                break;

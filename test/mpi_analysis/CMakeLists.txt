@@ -90,6 +90,9 @@ set(US_MPI_CASES
     ga_basic
     ga_np2
     dmga_basic
+    dmga_global
+    dmga_global_dilute
+    dmga_global_mc
 )
 
 # Input-handling cases: defective or unusual job input (see INPUT_CASES)

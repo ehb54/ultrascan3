@@ -53,14 +53,7 @@ message(STATUS "Auto-discovered ${num_sources} test source files")
 
 # Non-unit dependencies are kept out of the unit binary as well as its label.
 # This also makes direct --gtest_shuffle/--gtest_repeat runs offline.
-set(DB_TEST_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_buffer_component_live.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_charset.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_connect_authenticated.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_roundtrip.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_db2_transactions.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_person_verifier_live.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_us_session_db_connect.cpp)
+set(DB_TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/test_us_person_verifier_live.cpp)
 set(HOST_TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/test_us_memory.cpp)
 set(SOURCE_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_us_help_pages.cpp
@@ -98,9 +91,14 @@ function(us3_add_utils_suite target label)
     if(NOT US3_NO_DB AND TARGET MySQL::Client)
         target_link_libraries(${target} PRIVATE MySQL::Client)
     endif()
+    # The database tests share one scratch database, so they run one at a time.
+    set(suite_lock "")
+    if(label STREQUAL "gtest-integration-db-utils")
+        set(suite_lock RESOURCE_LOCK us3_test_db)
+    endif()
     # A single composite label avoids list splitting in discovery properties.
     gtest_discover_tests(${target}
-        PROPERTIES LABELS ${label} TIMEOUT 60
+        PROPERTIES LABELS ${label} TIMEOUT 60 ${suite_lock}
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
 

@@ -1254,10 +1254,11 @@
   {"C": 0.0, "R": 0.0, "fraction": null, "fraction_double": null, "fraction_velmwl": 0.0, "item": 6, "matched": true, "model": "edge/edge_zero_total.model.xml#model", "near_bound_values": [], "sample": "edge", "selected": 0, "supported": true, "within_mean": null}
  ],
  "replicates": [
-  {"R_mean": 0.24636642333333333, "R_sd": 0.0017090010789217072, "cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "fraction_mean": 25.933595815085294, "fraction_sd": 0.17809259231193247, "group": 0, "n": 3, "pass_relative": true},
-  {"R_mean": 0.40216902, "R_sd": 0.0007258530435287777, "cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "fraction_mean": 42.33407637731178, "fraction_sd": 0.07900935925341146, "group": 1, "n": 3, "pass_relative": true},
-  {"R_mean": 0.30035893333333336, "R_sd": 0.000516257211948554, "cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "fraction_mean": 31.6171000498004, "fraction_sd": 0.056547121464992425, "group": 2, "n": 3, "pass_relative": true},
-  {"R_mean": 0.94959009, "R_sd": 0.0003818214280314598, "cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "fraction_mean": 99.9580080180109, "fraction_sd": 0.03540522778352991, "group": 3, "n": 3, "pass_relative": true}
+  {"R_mean": 0.24636642333333333, "R_sd": 0.0017090010789217072, "cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "fraction_mean": 25.933595815085294, "fraction_sd": 0.17809259231193247, "group": 0, "n": 3, "pass_pp": true, "pass_relative": true},
+  {"R_mean": 0.40216902, "R_sd": 0.0007258530435287777, "cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "fraction_mean": 42.33407637731178, "fraction_sd": 0.07900935925341146, "group": 1, "n": 3, "pass_pp": true, "pass_relative": true},
+  {"R_mean": 0.30035893333333336, "R_sd": 0.000516257211948554, "cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "fraction_mean": 31.6171000498004, "fraction_sd": 0.056547121464992425, "group": 2, "n": 3, "pass_pp": true, "pass_relative": true},
+  {"R_mean": 0.94959009, "R_sd": 0.0003818214280314598, "cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "fraction_mean": 99.9580080180109, "fraction_sd": 0.03540522778352991, "group": 3, "n": 3, "pass_pp": true, "pass_relative": true},
+  {"R_mean": 0.24636642333333333, "R_sd": 0.0017090010789217072, "cases": ["A_2dsa_it", "A_rep2_2dsa_it", "A_rep3_2dsa_it"], "fraction_mean": 25.933595815085294, "fraction_sd": 0.17809259231193247, "group": 4, "n": 3, "pass_pp": true, "pass_relative": false}
  ],
  "schema": 1,
  "total_concentration": [

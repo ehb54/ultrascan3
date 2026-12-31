@@ -44,6 +44,18 @@ US_XpnExportResult us_xpn_export_optics( const QVector<int>& optics, Export expo
    return result;
 }
 
+// The .auc files of a further optical system, whose time state files are not counted again.
+inline int us_xpn_auc_files( int datasets, int failed )
+{
+   return datasets > failed ? datasets - failed : 0; // Each dataset is written or gives one error
+}
+
+// The run ID names the folder and the files of an export.
+inline bool us_xpn_run_id_given( const QString& runID )
+{
+   return !runID.isEmpty();
+}
+
 // The overwrite warning offers Ok and Cancel; only Ok continues the export.
 inline bool us_xpn_overwrite_confirmed( int answer )
 {

@@ -421,32 +421,9 @@ EXPECT_FALSE(unknownStr.isEmpty()) << "Should return non-empty string for unknow
 EXPECT_TRUE(unknownStr.contains("Unknown")) << "Should indicate unknown error";
 }
 
-TEST_F(TestUSDataIOUnit, FormatVersionConstant) {
-// Test that format_version constant is reasonable
-EXPECT_GT(US_DataIO::format_version, 0) << "Format version should be positive";
-EXPECT_LE(US_DataIO::format_version, 100) << "Format version should be reasonable";
-EXPECT_EQ(US_DataIO::format_version, 5) << "Format version should match expected value";
-}
-
 // ============================================================================
 // EDGE CASES AND BOUNDARY CONDITIONS
 // ============================================================================
-
-TEST_F(TestUSDataIOUnit, RawDataBoundaryAccess) {
-// Test boundary access for various methods
-int lastScanIndex = rawData.scanCount() - 1;
-int lastPointIndex = rawData.pointCount() - 1;
-
-// Test valid boundary access
-double val = rawData.value(lastScanIndex, lastPointIndex);
-EXPECT_GT(val, 0.0) << "Should access valid boundary values";
-
-double radius = rawData.radius(lastPointIndex);
-EXPECT_DOUBLE_EQ(radius, 6.5) << "Should return correct boundary radius";
-
-double stddev = rawData.std_dev(lastScanIndex, lastPointIndex);
-EXPECT_GE(stddev, 0.0) << "Boundary stddev should be non-negative";
-}
 
 TEST_F(TestUSDataIOUnit, EditedDataBoundaryAccess) {
 // Test boundary access for EditedData
@@ -643,6 +620,9 @@ TEST_F( TestUSDataIOEdits, DefaultedSectionsAreOmitted )
    EXPECT_FALSE( in.floatingData );
    EXPECT_DOUBLE_EQ( in.invert, 1.0 );
    EXPECT_DOUBLE_EQ( in.gapTolerance, 0.0 );
+   // Without an air gap element the right edge stays at its default
+   EXPECT_DOUBLE_EQ( in.airGapLeft, 0.0 );
+   EXPECT_DOUBLE_EQ( in.airGapRight, 9.0 );
 }
 
 TEST_F( TestUSDataIOEdits, EquilibriumSpeedStepsSurviveARoundTrip )

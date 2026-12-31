@@ -71,7 +71,7 @@ Load the Run
   * - **Refresh Plot**
     - Refreshes the Plot settings to default. 
   * - **Export OpenAUC**
-    - Exports .auc files to the directory location. 
+    - Exports .auc files to the directory location. For data loaded with **Load US3 AUC Data**, this overwrites the .auc files that were loaded. An existing time state file is kept. If the run ID was changed, the files go to the directory of the new run ID, and the time state is copied there, replacing one that is already there. The question before the export names the directory. An export with an empty run ID is refused. A file that was loaded is only written again from its own data. When several loaded files would be written under one file name, such as a file and a copy of it, or a loaded file would be written under the name of another loaded file, only the file that was loaded under that name is written and the others are reported; when none of them was loaded under that name, none is written. File names that differ only in upper and lower case count as one name. When no file is written, no directory is created and the run ID and directory shown stay as they were. The radii are not corrected for chromatic aberration again. 
   * - **Update Data**
     - Scans the connected instrument for updated data. 
   * - **Auto Update**

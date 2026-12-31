@@ -35,7 +35,7 @@ class US_UTIL_EXTERN US_AstfemMath
       //! \param tmst_fpath  Full path to timestate file to examine
       //! \param simparams   Simulation parameters, including speed steps info
       //! \param sim_data    Raw data with scans to examine
-      //! \returns The number of time entries written, or -1 if the file could
+      //! \returns The number of time entries written, or -1 for invalid first-step data or if the file could
       //!          not be opened for writing. Note that 0 means a successful
       //!          write of an empty time state, not a failure.
       static int  writetimestate( const QString& tmst_fpath, US_SimulationParameters& simparams,
@@ -60,6 +60,10 @@ class US_UTIL_EXTERN US_AstfemMath
       //! \returns One template per non-empty, distinct directory; an empty
       //!          directory never yields a template at the filesystem root
       static QStringList timestate_dir_templates( const QString& base, const QString& fallback );
+
+      //! Estimate a linear ramp from rest on the one-second time-state grid.
+      //! Returns the duration in seconds and sets rate in rpm/s, both zero if unavailable.
+      static int         first_acceleration( const US_SimulationParameters::SpeedProfile& step, double& rate );
 
       //! \brief Determine if first time step's acceleration is too low
       //! \param speedsteps  Vector of speed steps

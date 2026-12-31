@@ -13,6 +13,14 @@ QString US_ReportText::table_row( const QStringList& cells )
    return ( indent( 6 ) + "<tr><td>" + cells.join( "</td><td>" ) + "</td></tr>\n" );
 }
 
+QString US_ReportText::html_text( const QString& text )
+{
+   QString html = text;
+   html.replace( '<', "&lt;" );
+   html.replace( '>', "&gt;" );
+   return html;
+}
+
 QString US_ReportText::text_model( const US_Model& model, int width, bool mark_iterative )
 {
    QString stitle = model.typeText();

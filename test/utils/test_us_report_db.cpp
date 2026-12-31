@@ -184,6 +184,9 @@ TEST_F( ReportDb, DocumentReadMapsColumnsAndDownloadsTheContents )
    EXPECT_EQ( kDocumentGuid, d.documentGUID );
    EXPECT_EQ( 4, d.editedDataID );
    EXPECT_EQ( QString( "Residuals" ), d.label );
+   EXPECT_EQ( QString( "2DSA.residuals.png" ), d.filename );
+   EXPECT_EQ( QString( "2DSA" ), d.analysis );
+   EXPECT_EQ( QString( "residuals" ), d.subAnalysis );
    EXPECT_EQ( QString( "png" ), d.documentType );
 }
 

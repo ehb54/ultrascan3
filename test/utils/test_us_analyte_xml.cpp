@@ -141,9 +141,9 @@ TEST_P( AnalyteXml, NumberedNucleotideSequencesPreserveTextWithoutCountingLineNu
                                            sequence + "</sequence></analyte>" ) );
          EXPECT_EQ( rna ? US_Analyte::RNA : US_Analyte::DNA, a.type );
          EXPECT_EQ( QString::fromUtf8( sequence ).toLower(), a.sequence );
-         // Two A, one C and one T/U, plus a 3-prime phosphate (94.87).
+         // Two A, one C and one T/U, plus a 3-prime phosphate (94.97).
          // RNA adds one oxygen per nucleotide. These totals do not use the production calculator.
-         EXPECT_NEAR( rna ? 1348.638 : 1314.668, a.mw, 1e-9 );
+         EXPECT_NEAR( rna ? 1364.737 : 1314.768, a.mw, 1e-9 );
          EXPECT_DOUBLE_EQ( 0.55, a.vbar20 );
          EXPECT_FALSE( a.doubleStranded );
          EXPECT_FALSE( a.complement );
@@ -151,6 +151,22 @@ TEST_P( AnalyteXml, NumberedNucleotideSequencesPreserveTextWithoutCountingLineNu
          EXPECT_FALSE( a._5prime );
          EXPECT_TRUE( a.extinction.isEmpty() );
       }
+   }
+}
+
+TEST_P( AnalyteXml, DoubleStrandedRnaHasSameMassWithPhosphateAtEitherEnd )
+{
+   // AU and its complement each contain one A, one U and one terminal phosphate.
+   const double expected = 2 * ( 329.208 + 306.168 + 17.01 );
+   for ( const QByteArray& ends : { QByteArray( "ThreePrimeHydroxyl='1' FivePrimeHydroxyl='0'" ),
+                                    QByteArray( "ThreePrimeHydroxyl='0' FivePrimeHydroxyl='1'" ) } )
+   {
+      SCOPED_TRACE( ends.constData() );
+      US_Analyte a;
+      ASSERT_NO_FATAL_FAILURE( read( a,
+                                     "<analyte analyteGUID='fixture' type='RNA' stranded='1' complement_only='0' " + ends +
+                                        "><sequence>AU</sequence></analyte>" ) );
+      EXPECT_NEAR( expected, a.mw, 1e-9 );
    }
 }
 
@@ -167,8 +183,8 @@ TEST_P( AnalyteXml, ComplementOnlyRnaUsesComplementMassAndHydroxylEndsWithoutSpe
    EXPECT_TRUE( a.complement );
    EXPECT_TRUE( a._3prime );
    EXPECT_TRUE( a._5prime );
-   // Complement UUGC: 2*290.169 + 345.207 + 305.183 + 17.01 - 77.96.
-   EXPECT_NEAR( 1169.778, a.mw, 1e-9 );
+   // Complement UUGC: 2*306.168 + 345.207 + 305.183 + 17.01 - 77.96.
+   EXPECT_NEAR( 1201.776, a.mw, 1e-9 );
    EXPECT_DOUBLE_EQ( 0.55, a.vbar20 );
    EXPECT_DOUBLE_EQ( 0, a.sodium );
    EXPECT_DOUBLE_EQ( 0, a.potassium );
