@@ -71,6 +71,8 @@ class US_EXTERN US_Hydrodyn_Saxs_Buffer_Upturn : public QFrame
          bool              poor        = false; // sd_ratio above 0.5: the fit can not tell the two terms apart
          double            ra_min      = 0e0;   // 1.3 / the first fitted q: the largest Ra whose Guinier region is in the data
          bool              ra_undetermined = false; // with an upturn, Ra above ra_min: its Guinier region below the fitted data
+         bool              close       = false; // with an upturn, Ra below 3 Rg: the two terms can not be separated reliably
+         int               npar        = 6;     // the fitted parameters: 4 without a power law, 2 without a large scatterer
          QStringList       msg_lines;    // with an upturn, the Result's lines: the outcome, then each note (msg joins them)
       };
 
