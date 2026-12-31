@@ -78,10 +78,10 @@ class US_UTIL_EXTERN US_RotorCalibrationCalc
             double           largestMisfit() const;
       };
 
-      static const int kMaxEdges        = 13;    //!< the mask's edges with a known position, without the first
-      static const int kMinRegionSpeeds = 4;     //!< a fit of three terms to the speeds above the slowest
-      static const int kMinMaskSpeeds   = 3;     //!< a fit of three terms to every speed
-      static const int kMinSpeedStep    = 100;   //!< rpm; nearer speeds are one speed with a varying reading
+      static const int kMaxEdges        = 13;  //!< the mask's edges with a known position, without the first
+      static const int kMinRegionSpeeds = 4;   //!< a fit of three terms to the speeds above the slowest
+      static const int kMinMaskSpeeds   = 3;   //!< a fit of three terms to every speed
+      static const int kMinSpeedStep    = 100; //!< rpm; nearer speeds are one speed with a varying reading
 
       //! The stretch from the top and bottom regions of each triple.  \a limits has one entry per triple of
       //! \a data; \a maxChannel is the largest channel number.

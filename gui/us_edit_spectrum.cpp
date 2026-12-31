@@ -305,12 +305,11 @@ void US_EditSpectrum::delete_spectrum(void)
       deleted = US_ExtProfile::delete_eprofile( db.get(), solutionID.toInt(), compType );
    }
 
-      if ( !deleted )
-      {
-         QMessageBox::warning( this, tr( "Spectrum Not Deleted" ),
-                               tr( "The spectrum could not be deleted.\n\n" ) + db->lastError() );
-         return;
-      }
+   if ( !deleted )
+   {
+      QMessageBox::warning( this, tr( "Spectrum Not Deleted" ), tr( "The spectrum could not be deleted.\n\n" ) + db->lastError() );
+      return;
+   }
 
       QMessageBox::information( this,
 				tr( "Deletion: Success" ),

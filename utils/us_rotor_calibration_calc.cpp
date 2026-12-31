@@ -610,8 +610,7 @@ QString US_RotorCalibrationCalc::regionsProblem( const QVector<US_DataIO::RawDat
                }
                for ( int s = 0; s < data[t].scanData.size() && !found; s++ )
                {
-                  found =
-                     speedOf( data[t].scanData[s] ) == speed && averageRadius( limits[t].rect[e], data[t], s ) >= 1.0;
+                  found = speedOf( data[t].scanData[s] ) == speed && averageRadius( limits[t].rect[e], data[t], s ) >= 1.0;
                }
             }
             if ( !found )

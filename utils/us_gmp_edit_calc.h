@@ -91,21 +91,24 @@ class US_UTIL_EXTERN US_GmpEditCalc
             double width      = 0.0; //!< cm, of a rectangular channel, which has no angle
 
             //! Whether a meniscus and a volume can be calculated from it.
-            bool   usable() const { return bottom > 0.0 && pathlength > 0.0 && ( angle > 0.0 || width > 0.0 ); }
+            bool   usable() const
+            {
+               return bottom > 0.0 && pathlength > 0.0 && ( angle > 0.0 || width > 0.0 );
+            }
       };
 
       //! The geometry of a channel "A" to "H" or "S" from the values the database has for its centerpiece:
       //! \p bottoms has a bottom per pair of channels, "6.111:6.613:7.104".  Not usable for a circular
       //! channel or a channel the centerpiece does not have.
-      static Geometry channelGeometry( const QString& bottoms,
-                                       double         pathlength,
-                                       double         angle,
-                                       double         width,
-                                       const QString& shape,
-                                       const QString& channel );
+      static Geometry    channelGeometry( const QString& bottoms,
+                                          double         pathlength,
+                                          double         angle,
+                                          double         width,
+                                          const QString& shape,
+                                          const QString& channel );
 
       //! The volume in microlitres from the meniscus to the bottom stretched by \p stretch cm.
-      static double   volumeFromMeniscus( const Geometry& geometry, double stretch, double meniscus );
+      static double      volumeFromMeniscus( const Geometry& geometry, double stretch, double meniscus );
 
       //! The radius of the meniscus of the geometry's volume.
       static double meniscusFromVolume( const Geometry& geometry );

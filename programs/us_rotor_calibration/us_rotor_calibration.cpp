@@ -107,9 +107,8 @@ US_RotorCalibration::US_RotorCalibration() : US_Widgets()
 	}
 	minrpm=10000;
 	cb_minrpm->insertItems(0, sl);
-	cb_minrpm->setCurrentText(QString::number(minrpm));
-   connect( cb_minrpm,    &QComboBox::currentTextChanged,
-            this, &US_RotorCalibration::changeminrpm);
+   cb_minrpm->setCurrentText( QString::number( minrpm ) );
+   connect( cb_minrpm, &QComboBox::currentTextChanged, this, &US_RotorCalibration::changeminrpm );
 
    QGridLayout* lo_6channel = us_checkbox(tr("Use 7-Slot Cal. Mask"), cb_6channel, false);
    connect (cb_6channel, &QAbstractButton::clicked, this, &US_RotorCalibration::use_6channel);
@@ -815,49 +814,53 @@ void US_RotorCalibration::calculate()
    source.rotor     = rotor;
    source.runID     = runID;
    source.performed = QDateTime::currentDateTime();
-   if (refused(US_RotorCalibrationCalc::regionsProblem(allData, limit)))
+   if ( refused( US_RotorCalibrationCalc::regionsProblem( allData, limit ) ) )
+   {
       return;
-   show_result(US_RotorCalibrationCalc::fromRegions(allData, limit, maxchannel, source));
+   }
+   show_result( US_RotorCalibrationCalc::fromRegions( allData, limit, maxchannel, source ) );
 }
 
-void US_RotorCalibration::calc_6channel(void)
+void US_RotorCalibration::calc_6channel( void )
 {
    US_RotorCalibrationCalc::Source source;
    source.rotor      = rotor;
    source.runID      = runID;
    source.wavelength = cb_wavelengths->currentText();
    source.performed  = QDateTime::currentDateTime();
-   if (refused(US_RotorCalibrationCalc::maskProblem(allData, zoom_mask, bounds, minrpm)))
+   if ( refused( US_RotorCalibrationCalc::maskProblem( allData, zoom_mask, bounds, minrpm ) ) )
+   {
       return;
-   show_result(US_RotorCalibrationCalc::fromMask(allData, zoom_mask, bounds, minrpm, source));
-   pb_calculate->setEnabled(false);
+   }
+   show_result( US_RotorCalibrationCalc::fromMask( allData, zoom_mask, bounds, minrpm, source ) );
+   pb_calculate->setEnabled( false );
 }
 
 // Shows why the regions give no usable calibration; false when there is no problem
-bool US_RotorCalibration::refused(const QString& problem)
+bool US_RotorCalibration::refused( const QString& problem )
 {
-   if (problem.isEmpty())
+   if ( problem.isEmpty() )
+   {
       return false;
-   le_instructions->setText(tr("The calibration was not calculated."));
-   pb_save->setEnabled(false);
-   pb_view->setEnabled(false);
-   QMessageBox::warning(this, tr("Data Problem"), problem);
+   }
+   le_instructions->setText( tr( "The calibration was not calculated." ) );
+   pb_save->setEnabled( false );
+   pb_view->setEnabled( false );
+   QMessageBox::warning( this, tr( "Data Problem" ), problem );
    return true;
 }
 
 // Keeps the coefficients and the report, and plots the stretch
-void US_RotorCalibration::show_result(const US_RotorCalibrationCalc::Result& result)
+void US_RotorCalibration::show_result( const US_RotorCalibrationCalc::Result& result )
 {
-   for (bool fitted : result.fitted)
+   for ( bool fitted : result.fitted )
    {
-      if (! fitted)
+      if ( !fitted )
       {
-         QMessageBox::warning(this,
-               tr("Data Problem"),
-               tr("The data is inadequate for this fit order"));
+         QMessageBox::warning( this, tr( "Data Problem" ), tr( "The data is inadequate for this fit order" ) );
       }
    }
-   std::copy(result.coef, result.coef + 3, coef);
+   std::copy( result.coef, result.coef + 3, coef );
    fileText = result.report;
 
    const bool mask = cb_6channel->isChecked();
@@ -870,29 +873,29 @@ void US_RotorCalibration::show_result(const US_RotorCalibrationCalc::Result& res
    QwtSymbol* sym2 = new QwtSymbol;
 
    sym1->setStyle(QwtSymbol::Ellipse);
-   sym1->setBrush(QColor(mask ? Qt::blue : Qt::cyan));
-   sym1->setPen  (QColor(mask ? Qt::black : Qt::white));
-   sym1->setSize(mask ? 15 : 10);
+   sym1->setBrush( QColor( mask ? Qt::blue : Qt::cyan ) );
+   sym1->setPen( QColor( mask ? Qt::black : Qt::white ) );
+   sym1->setSize( mask ? 15 : 10 );
 
    sym2->setStyle(QwtSymbol::Cross);
-   sym2->setBrush(QColor(mask ? Qt::black : Qt::white));
-   sym2->setPen  (QColor(mask ? Qt::black : Qt::white));
-   sym2->setSize(mask ? 15 : 10);
+   sym2->setBrush( QColor( mask ? Qt::black : Qt::white ) );
+   sym2->setPen( QColor( mask ? Qt::black : Qt::white ) );
+   sym2->setSize( mask ? 15 : 10 );
 
-   QwtPlotCurve* c1 = us_curve(data_plot, "Rotor Stretch");
+   QwtPlotCurve* c1 = us_curve( data_plot, "Rotor Stretch" );
    c1->setSymbol (sym1);
    c1->setStyle  (QwtPlotCurve::NoCurve);
-   c1->setSamples(result.x.data(), result.y.data(), size);
+   c1->setSamples( result.x.data(), result.y.data(), size );
 
-   QwtPlotCurve* c2 = us_curve(data_plot, "+std Dev");
+   QwtPlotCurve* c2 = us_curve( data_plot, "+std Dev" );
    c2->setSymbol (sym2);
    c2->setStyle  (QwtPlotCurve::NoCurve);
-   c2->setSamples(result.x.data(), result.sd1.data(), size);
+   c2->setSamples( result.x.data(), result.sd1.data(), size );
 
-   QwtPlotCurve* c3 = us_curve(data_plot, "+std Dev");
+   QwtPlotCurve* c3 = us_curve( data_plot, "+std Dev" );
    c3->setSymbol (sym2);
    c3->setStyle  (QwtPlotCurve::NoCurve);
-   c3->setSamples(result.x.data(), result.sd2.data(), size);
+   c3->setSamples( result.x.data(), result.sd2.data(), size );
 
    QVector< double > xfit(501);
    QVector< double > yfit(501);
@@ -900,12 +903,12 @@ void US_RotorCalibration::show_result(const US_RotorCalibrationCalc::Result& res
    for (int i = 0; i < 501; i++)
    {
       xfit[i] = (double) i * 60000.0 / 500.0;
-      yfit[i] = result.stretch(xfit[i]);
+      yfit[i] = result.stretch( xfit[i] );
    }
 
-   QwtPlotCurve* c4 = us_curve(data_plot, "fit");
+   QwtPlotCurve* c4 = us_curve( data_plot, "fit" );
    c4->setStyle  (QwtPlotCurve::Lines);
-   c4->setPen    (QColor(mask ? Qt::blue : Qt::yellow));
+   c4->setPen( QColor( mask ? Qt::blue : Qt::yellow ) );
    c4->setSamples(xfit.data(), yfit.data(), 501);
 
    data_plot->setTitle(tr("Rotor Stretch\n"
@@ -976,10 +979,10 @@ void US_RotorCalibration::save(void)
    db->next();
    current.rotorGUID = db->value( 0 ).toString();
    const QString name = db->value( 1 ).toString();
-   if (! name.isEmpty())
+   if ( !name.isEmpty() )
    {
       const QString line = "CALIBRATION REPORT FOR ROTOR: ";
-      fileText.replace(line + rotor + "\n", line + name + "\n");
+      fileText.replace( line + rotor + "\n", line + name + "\n" );
       rotor          = name;
       current.report = fileText;
    }
@@ -1008,11 +1011,11 @@ void US_RotorCalibration::findTriple()
       }
       current_triple ++;
    }
-   if (current_triple >= allData.size())
+   if ( current_triple >= allData.size() )
    {
       // No data for this cell and channel
       current_triple = allData.size() - 1;
-      cb_assigned->setChecked(false);
+      cb_assigned->setChecked( false );
       return;
    }
    if (top_of_cell)
@@ -1060,7 +1063,7 @@ void US_RotorCalibration::update_cell(double val)
 
 void US_RotorCalibration::update_channel(double val)
 {
-   current_channel = QString(QChar('A' + (int) val - 1));
+   current_channel = QString( QChar( 'A' + (int) val - 1 ) );
    findTriple();
    update_plot();
 }

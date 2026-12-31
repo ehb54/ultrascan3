@@ -44,8 +44,8 @@
 #include "us_math2.h"
 #include "us_protocol_util.h"
 #include "us_reporter_gmp.h"
-#include "us_reporter_historical.h"
 #include "us_reporter_gmp_duration.h"
+#include "us_reporter_historical.h"
 #include "us_thread_worker.h"
 
 #include "us_auto_noise.h"
@@ -10122,7 +10122,7 @@ model_used.components[ ii ].vbar20 ),
 
    //Caclulate loading volume based on centerpiece geomentry && fitted meniscus
    //double loading_volume_measured = 451;
-   double loading_volume_measured = get_loading_volume( cellID.toInt(), t_name.mid( 1, 1 ) );
+   double                             loading_volume_measured = get_loading_volume( cellID.toInt(), t_name.mid( 1, 1 ) );
 
    // The checks and their rules (US_Calc "report_run_checks")
    auto   yes_no = []( const US_Calc::Gmp::RunCheckResult& r ) { return r.passed ? QString( "YES" ) : QString( "NO" ); };
@@ -10573,7 +10573,7 @@ model_used.components[ ii ].vbar20 ),
    return mstr;
 }
 
-double  US_ReporterGMP::get_loading_volume( int cellID, const QString& channel )
+double US_ReporterGMP::get_loading_volume( int cellID, const QString& channel )
 {
   double vol = 0;
   
@@ -10645,17 +10645,17 @@ double  US_ReporterGMP::get_loading_volume( int cellID, const QString& channel )
     }
 
   QString c_name       = db->value( 1 ).toString();
-  const US_GmpEditCalc::Geometry geometry = US_GmpEditCalc::channelGeometry( db->value( 3 ).toString(),
-                                                                             db->value( 6 ).toDouble(),
-                                                                             db->value( 7 ).toDouble(),
-                                                                             db->value( 8 ).toDouble(),
-                                                                             db->value( 4 ).toString(),
-                                                                             channel );
+  const US_GmpEditCalc::Geometry geometry     = US_GmpEditCalc::channelGeometry( db->value( 3 ).toString(),
+                                                                                 db->value( 6 ).toDouble(),
+                                                                                 db->value( 7 ).toDouble(),
+                                                                                 db->value( 8 ).toDouble(),
+                                                                                 db->value( 4 ).toString(),
+                                                                                 channel );
   if ( !geometry.usable() )
-    {
-      historical_missing( "abstract_centerpiece", c_name + " gives no loading volume for channel " + channel );
-      return vol;
-    }
+  {
+     historical_missing( "abstract_centerpiece", c_name + " gives no loading volume for channel " + channel );
+     return vol;
+  }
 
   //meniscus position
   double meniscus = model_used. meniscus;

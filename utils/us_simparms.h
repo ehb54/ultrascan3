@@ -226,7 +226,7 @@ class US_UTIL_EXTERN US_SimulationParameters
    double    cp_pathlen;        //!< Pathlength of centerpiece
    double    cp_angle;          //!< Angle of centerpiece sector
    double    cp_width;          //!< Width of centerpiece channel if rectangular
-   bool      centerpieceFound = true; //!< Whether setHardware() found the centerpiece and channel
+   bool                    centerpieceFound = true; //!< Whether setHardware() found the centerpiece and channel
 
    //! \brief Intensity-mode settings, from an <intensity> element.
    //! Used when a simulator writes RI data: the absorbance is turned into the

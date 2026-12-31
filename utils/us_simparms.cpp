@@ -888,7 +888,7 @@ bool US_SimulationParameters::setHardware( IUS_DB2* db, QString rCalID, int cp, 
       if ( cp < 0 )
       {  // If cp given is negative, this means look for a serial number
          int cp_id = -cp;
-             cp    = -1;
+         cp        = -1;
 
          for ( int jj = 0; jj < cp_list.size(); jj++ )
          {

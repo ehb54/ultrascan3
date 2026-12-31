@@ -276,7 +276,8 @@ class ServerCodeDb : public ::testing::NiceMock<US_DB2_Mock>
 
       ServerCodeDb()
       {
-         ON_CALL( *this, statusQuery( scripted_db::anyArgs() ) ).WillByDefault( ::testing::Return( static_cast<int>( IUS_DB2::DBERROR ) ) );
+         ON_CALL( *this, statusQuery( scripted_db::anyArgs() ) )
+            .WillByDefault( ::testing::Return( static_cast<int>( IUS_DB2::DBERROR ) ) );
          ON_CALL( *this, lastErrno() ).WillByDefault( ::testing::Return( static_cast<int>( IUS_DB2::DBERROR ) ) );
       }
 

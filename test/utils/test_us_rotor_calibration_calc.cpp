@@ -1,3 +1,4 @@
+//! \file test_us_rotor_calibration_calc.cpp
 // The rotor calibration against known stretches and stored results, and its refusals.
 #include <gtest/gtest.h>
 
@@ -170,7 +171,9 @@ TEST( RotorCalibrationCalc, AMaskSpeedTakesNothingFromTheSpeedBefore )
          const double right = k == run.boundaries.size() - 1 ? run.mask.right() : run.boundaries[k];
          const QRectF rect  = data::box( left, right, run.mask.top(), run.mask.bottom() );
          const auto   at    = [&]( int speed )
-         { return ( C::averageRadius( rect, run.data[0], 2 * speed ) + C::averageRadius( rect, run.data[0], 2 * speed + 1 ) ) / 2; };
+         {
+            return ( C::averageRadius( rect, run.data[0], 2 * speed ) + C::averageRadius( rect, run.data[0], 2 * speed + 1 ) ) / 2;
+         };
          mean += at( i ) - at( 0 );
          left = right;
       }

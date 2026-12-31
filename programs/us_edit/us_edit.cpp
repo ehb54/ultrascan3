@@ -4663,7 +4663,7 @@ double US_Edit::find_meniscus_interference_auto()
                                                                  centerpiece_info["width"].toDouble(),
                                                                  centerpiece_info["shape"],
                                                                  centerpiece_info["channel"] );
-   g.volume = aprofile_volume;
+   g.volume                   = aprofile_volume;
    if ( !g.usable() )
    {
       QMessageBox::warning( this,

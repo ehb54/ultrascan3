@@ -1406,10 +1406,12 @@ void US_InitDialogueGui::do_run_data_cleanup( QMap < QString, QString > run_deta
 				  "with a rotor calibration\n" ) );
 
   if ( outcome == US_AutoflowRecords::Signed )
-    QMessageBox::warning( this,
-			  tr( "Data Not Cleared" ),
-			  tr( "The data of this run was not cleared:\n%1." )
-			  .arg( US_AutoflowRecords::clearRefusal( db.get(), run_details[ "filename" ] ) ) );
+  {
+     QMessageBox::warning( this,
+                           tr( "Data Not Cleared" ),
+                           tr( "The data of this run was not cleared:\n%1." )
+                              .arg( US_AutoflowRecords::clearRefusal( db.get(), run_details["filename"] ) ) );
+  }
 }
 
 

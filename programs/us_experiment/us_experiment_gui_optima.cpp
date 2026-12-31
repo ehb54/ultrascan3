@@ -8939,16 +8939,17 @@ bool US_ExperGuiUpload::clearData_protDev()
       return false;
     }
 
-  // Signed data is refused before the links below are deleted
-  const QString refusal = US_AutoflowRecords::clearRefusal( db.get(), FileName );
-  if ( !refusal.isEmpty() )
+    // Signed data is refused before the links below are deleted
+    const QString refusal = US_AutoflowRecords::clearRefusal( db.get(), FileName );
+    if ( !refusal.isEmpty() )
     {
-      progress_msg->close();
-      QMessageBox::warning( this, tr( "Development Run Not Created" ),
-			    tr( "%1.\nNothing was deleted and no development run was created." ).arg( refusal ) );
-      return false;
+       progress_msg->close();
+       QMessageBox::warning( this,
+                             tr( "Development Run Not Created" ),
+                             tr( "%1.\nNothing was deleted and no development run was created." ).arg( refusal ) );
+       return false;
     }
-  
+
   int status;
   QStringList qry;
 
@@ -8987,8 +8988,8 @@ bool US_ExperGuiUpload::clearData_protDev()
 		   << expID
 		   << " ) returned a negative count";
 	  progress_msg->close();
-	  return true;
-	}
+     return true;
+   }
       
       else if ( count > 0 )
 	{
@@ -8998,8 +8999,8 @@ bool US_ExperGuiUpload::clearData_protDev()
 					"with a rotor calibration\n" ) );
 
 	  progress_msg->close();
-	  return true;
-	}
+     return true;
+   }
       
       int status;
       // Delete links between experiment and solutions

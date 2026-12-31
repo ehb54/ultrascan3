@@ -1,3 +1,4 @@
+//! \file test_us_rotor_calibration_run.cpp
 // The rotor calibration of an experiment in the database, for a caller without a window.
 #include <gtest/gtest.h>
 

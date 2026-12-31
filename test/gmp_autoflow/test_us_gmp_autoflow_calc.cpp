@@ -338,8 +338,8 @@ TEST( US_GmpEditCalc, InterferenceMeniscusStartsFromTheLoadVolume )
 
 TEST( US_GmpEditCalc, AChannelsGeometryIsOfItsOwnRowAndShape )
 {
-   const QString                  epon6 = "6.111:6.613:7.104";
-   const auto                     six   = [&]( const QString& channel )
+   const QString epon6 = "6.111:6.613:7.104";
+   const auto    six   = [&]( const QString& channel )
    { return US_GmpEditCalc::channelGeometry( epon6, 0.3, 0.0, 0.323, "rectangular", channel ); };
    EXPECT_EQ( six( "A" ).bottom, 6.111 );
    EXPECT_EQ( six( "B" ).bottom, 6.111 );
