@@ -2782,7 +2782,8 @@ QByteArray US_SolveSim::simulate( US_Model& model, DataSet* dset, US_DataIO::Edi
    }
 
    // Initialize simulation data with the experiment's grid
-   US_DataIO::RawData simdat;
+   //  (kept between simulations:  with a block store its readings are copied)
+   US_DataIO::RawData& simdat = sim_work;
    US_AstfemMath::initSimData( simdat, *edata, 0.0 );
 
    US_Astfem_RSA astfem_rsa( model, dset->simparams );
@@ -2801,8 +2802,8 @@ QByteArray US_SolveSim::simulate( US_Model& model, DataSet* dset, US_DataIO::Edi
    }
 
    // Float form (rounded to float precision, as a cache in float mode stores
-   //  it) or double form (shared)
-   sim = US_SimCache::Sim::from_raw( simdat, simfloat );
+   //  it) or double form (in a block of the cache's store or shared)
+   sim = US_SimCache::Sim::from_raw( simdat, simfloat, ( simcache != nullptr ) ? simcache->block_store() : nullptr );
 
    if ( simcache != 0 && rc == 0 )
    {

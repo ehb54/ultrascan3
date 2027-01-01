@@ -299,6 +299,7 @@ class US_UTIL_EXTERN US_SolveSim : public QObject
     QDateTime          startCalc;     // Start calc time for elapsed time prints
 
     US_SimCache*       simcache; // Simulation cache (or 0)
+    US_DataIO::RawData sim_work; // Simulation being computed
     bool                    simfloat; // Flag to round simulations to float precision
     bool                    nnlsfloat; // Flag to solve the NNLS in float precision
     QVector<int>            last_active_;       // Active column indices from last NNLS solve

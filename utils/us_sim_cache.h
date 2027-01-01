@@ -6,6 +6,7 @@
 #include <atomic>
 #include <memory>
 
+#include "us_block_store.h"
 #include "us_dataIO.h"
 #include "us_extern.h"
 #include "us_model.h"
@@ -65,15 +66,20 @@ class US_UTIL_EXTERN US_SimCache
       //! In double form it holds the simulation.  In float form its readings
       //! are floats (rounded) and the simulation holds the rest (the scans
       //! without readings);  readers take each scan's readings as floats,
-      //! which convert to the rounded doubles exactly.
+      //! which convert to the rounded doubles exactly.  In double form made
+      //! with a block store, its readings are likewise in one block of their
+      //! own, exactly as they were.
       class US_UTIL_EXTERN Sim
       {
          public:
             //! \brief A simulation, in float form (readings rounded to float
-            //!        precision) or double form (shared with simdat)
-            static Sim from_raw( const US_DataIO::RawData& simdat, bool floats );
+            //!        precision) or double form (shared with simdat or, if a
+            //!        block store is given, its readings copied to a block)
+            static Sim from_raw( const US_DataIO::RawData&             simdat,
+                                 bool                                  floats,
+                                 const std::shared_ptr<US_BlockStore>& store = nullptr );
 
-            //! \brief The simulation (in float form, readings from the floats)
+            //! \brief The simulation (readings from their block, if in one)
             void       to_raw( US_DataIO::RawData& simdat ) const;
 
             //! \brief This simulation in float form (itself if it is)
@@ -100,7 +106,7 @@ class US_UTIL_EXTERN US_SimCache
             //! \brief Readings of a scan (double form)
             const double* dscan( int ss ) const
             {
-               return simdat.scanData.at( ss ).rvalues.constData();
+               return dvalues ? dvalues.get() + offsets.at( ss ) : simdat.scanData.at( ss ).rvalues.constData();
             }
 
             //! \brief Readings of a scan (float form)
@@ -130,12 +136,15 @@ class US_UTIL_EXTERN US_SimCache
             static bool unpack( const char* data, qint64 size, Sim& sim );
 
          private:
-            US_DataIO::RawData           simdat; // All, or (float form) without readings
+            US_DataIO::RawData            simdat; // All, or (readings in a block) without readings
+            // Readings of all scans in a block of a store (double form)
+            std::shared_ptr<const double> dvalues;
+            qsizetype                     ndoubles = 0; // Number of readings in dvalues
             // Readings of all scans (float form), in a block of their own
             //  (see alloc_floats in us_sim_cache.cpp), shared by the copies
             std::shared_ptr<const float> fvalues;
             qsizetype                    nfloats = 0; // Number of readings (float form)
-            QVector<qsizetype>           offsets;     // Offset of each scan's readings (float form)
+            QVector<qsizetype>            offsets;     // Offset of each scan's readings in their block
             bool                         floats = false;
       };
 
@@ -184,6 +193,14 @@ class US_UTIL_EXTERN US_SimCache
       //! \brief Round the readings of a simulation to float precision
       //! \param simdat  Simulation whose readings are rounded
       static void         round_to_float( US_DataIO::RawData& simdat );
+
+      //! \brief Store of the readings of this cache's simulations, for
+      //!        Sim::from_raw (null if the cache has none:  a subclass with
+      //!        its own storage, or a cache not made by create_default())
+      const std::shared_ptr<US_BlockStore>& block_store() const
+      {
+         return blocks;
+      }
 
       //! \brief Flag the cache stores readings as floats (float mode)
       bool                float_mode() const
@@ -321,6 +338,7 @@ class US_UTIL_EXTERN US_SimCache
       // Evict the least recently used simulations (LRU mode)
       void                          evict_lru( qint64 );
 
+      std::shared_ptr<US_BlockStore> blocks; // Readings of the simulations (or null)
       mutable QReadWriteLock   lock;
       QHash<QByteArray, QByteArray> dskey_memo; // Data set keys by fingerprint
       QHash<QByteArray, Entry> sims;
