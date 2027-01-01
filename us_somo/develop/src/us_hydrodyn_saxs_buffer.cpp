@@ -9317,6 +9317,70 @@ bool US_Hydrodyn_Saxs_Buffer::is_zero_vector( vector < double > &v )
    return is_zero;
 }
 
+// a weighted sum's name: what the curves' names have in common, and between them the code and, for each curve, its weight and the rest of
+// its name. The common parts end and start at a _ or -, so the rest is not cut inside a word. Empty for more than 4 curves, or when
+// it would be too long for a file name
+static QString weighted_sum_name( const QStringList & files, const vector < double > & mults, const QString & code )
+{
+   if ( files.size() < 2 || files.size() > 4 || (int) mults.size() != (int) files.size() )
+   {
+      return "";
+   }
+   auto separator = []( QChar c ) { return c == '_' || c == '-'; };
+   const QString & name = files[ 0 ];
+   int  shortest = (int) name.size();
+   for ( const QString & file : files )
+   {
+      shortest = qMin( shortest, (int) file.size() );
+   }
+   auto same = [ & ]( int from_start, int from_end ) {
+      for ( const QString & file : files )
+      {
+         if ( from_end ? file[ (int) file.size() - from_end ] != name[ (int) name.size() - from_end ] : file[ from_start ] != name[ from_start ] )
+         {
+            return false;
+         }
+      }
+      return true;
+   };
+   int head = 0;
+   while ( head < shortest && same( head, 0 ) )
+   {
+      head++;
+   }
+   while ( head > 0 && !separator( name[ head - 1 ] ) )
+   {
+      head--;
+   }
+   int tail = 0;
+   while ( tail < shortest - head && same( 0, tail + 1 ) )
+   {
+      tail++;
+   }
+   while ( tail > 0 && !separator( name[ (int) name.size() - tail ] ) )
+   {
+      tail--;
+   }
+
+   QStringList terms;
+   for ( int i = 0; i < (int) files.size(); i++ )
+   {
+      QString weight = QString::number( mults[ i ], 'f', 5 );   // the decimals that can be entered
+      while ( weight.endsWith( "0" ) )
+      {
+         weight.chop( 1 );
+      }
+      if ( weight.endsWith( "." ) )
+      {
+         weight.chop( 1 );
+      }
+      QString rest = files[ i ].mid( head, (int) files[ i ].size() - head - tail );
+      terms << weight.replace( ".", "_" ) + ( rest.isEmpty() ? "" : "-" + rest );
+   }
+   QString sum_name = name.left( head ) + code + "_" + terms.join( "_" ) + name.right( tail );
+   return sum_name.size() > 200 ? QString( "" ) : sum_name;
+}
+
 void US_Hydrodyn_Saxs_Buffer::asum( QStringList files )
 {
    // create average of selected
@@ -9551,7 +9615,11 @@ void US_Hydrodyn_Saxs_Buffer::asum( QStringList files )
       tail = "_" + tail;
    }
 
-   QString wsum_name = head + "wsum" + tail;
+   auto wsum_named = [ & ]( const QString & code ) {
+      QString name = weighted_sum_name( files, mults, code );
+      return name.isEmpty() ? head + code + tail : name;
+   };
+   QString wsum_name = wsum_named( "wsum" );
 
    map < QString, bool > current_files;
    for ( int i = 0; i < (int)lb_files->count(); i++ )
@@ -9561,7 +9629,7 @@ void US_Hydrodyn_Saxs_Buffer::asum( QStringList files )
 
    while ( current_files.count( wsum_name ) )
    {
-      wsum_name = head + QString( "wsum-%1" ).arg( ++ext ) + tail;
+      wsum_name = wsum_named( QString( "wsum-%1" ).arg( ++ext ) );
    }
 
    lb_created_files->addItem( wsum_name );
